@@ -3,8 +3,16 @@
 ## 架构
 
 - [Doot 目标架构](architecture/overview.md)
+- [ADR 0001 · 使用用户安装的 Agent CLI](adr/0001-use-user-agent-cli.md)
+- [ADR 0002 · 双轨 Provider 接入](adr/0002-two-track-provider-access.md)
 
 ## 调研
 
+- [Doot 桌面应用、Agent Runtime 与 Provider 的布局方案](research/desktop-runtime-layout.md)
 - [桌面 Agent Runtime 接入调研](research/agent-runtime.md)
+- [T3 Code Provider 的安装与分发](research/t3code-provider-installation.md)
+- [T3 Code Provider 后端能力](research/t3code-provider-backend.md)
+- [Kettu Agent Host 架构](research/kettu-agent-host.md)
+- [AI 编码客户端前端依赖调研](research/frontend-stack-survey.md)
 - [Tauri 2 能力调研](research/tauri-2.md)
+- [Biome 配置与工程落地调研](research/biome-setup.md)

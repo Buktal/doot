@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="15 15 226 226" role="img" aria-labelledby="doot-logo-title">
+  <title id="doot-logo-title">Doot</title>
+  <defs>
+    <linearGradient id="doot-base" x1=".2" x2=".55" y1="0" y2="1">
+      <stop stop-color="#202123" />
+      <stop offset=".56" stop-color="#101112" />
+      <stop offset="1" stop-color="#050505" />
+    </linearGradient>
+    <linearGradient id="doot-rim" x1=".15" x2=".75" y1="0" y2="1">
+      <stop stop-color="#66686B" />
+      <stop offset=".42" stop-color="#2A2B2D" />
+      <stop offset="1" stop-color="#18191A" />
+    </linearGradient>
+    <linearGradient id="doot-letter" x1=".26" x2=".59" y1="0" y2="1">
+      <stop stop-color="#FFFFFF" />
+      <stop offset=".56" stop-color="#F4F5F5" />
+      <stop offset="1" stop-color="#CDD0D2" />
+    </linearGradient>
+    <linearGradient id="doot-letter-edge" x1="0" x2=".25" y1="0" y2="1">
+      <stop stop-color="#FFFFFF" />
+      <stop offset=".5" stop-color="#E3E5E6" />
+      <stop offset="1" stop-color="#B0B3B6" />
+    </linearGradient>
+    <path id="doot-d" fill-rule="evenodd" d="
+      M89 66 H128 C166 66 192 91 192 128 S166 190 128 190 H64 V91 Z
+      M97 100 V147 L106 156 H126 C145 156 158 145 158 128 S145 100 126 100 Z
+    " />
+  </defs>
+  <rect x="15.5" y="15.5" width="225" height="225" rx="54" fill="url(#doot-base)" stroke="url(#doot-rim)" />
+  <g transform="translate(131 126.5) scale(1.045) translate(-128 -128)">
+    <use href="#doot-d" y="3" fill="#000000" />
+    <use href="#doot-d" y="1.8" fill="#74777A" />
+    <use href="#doot-d" fill="url(#doot-letter)" stroke="url(#doot-letter-edge)" stroke-width="1.2" stroke-linejoin="round" />
+  </g>
+</svg>

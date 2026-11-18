@@ -8,11 +8,11 @@
 
 ### 1.1 脚手架与初始化
 
-| 方式 | 说明 |
-| --- | --- |
+| 方式             | 说明                                                                                                                                                                                               |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | create-tauri-app | 脚手架生成完整项目，等价命令 `npm create tauri-app@latest`、`yarn create tauri-app`、`pnpm create tauri-app`、`bun create tauri-app`、`cargo install create-tauri-app` 后 `cargo create-tauri-app` |
-| tauri init | 在已有前端项目内手动接入，`npx tauri init` / `bun tauri init` / `cargo tauri init` 等，交互式询问应用名、窗口标题、前端资源路径、devUrl 与前后置命令 |
-| CLI 安装 | JS 侧安装 devDependency `@tauri-apps/cli`（napi-rs 预编译的 cli.rs），Rust 侧 `cargo install tauri-cli --locked` |
+| tauri init       | 在已有前端项目内手动接入，`npx tauri init` / `bun tauri init` / `cargo tauri init` 等，交互式询问应用名、窗口标题、前端资源路径、devUrl 与前后置命令                                               |
+| CLI 安装         | JS 侧安装 devDependency `@tauri-apps/cli`（napi-rs 预编译的 cli.rs），Rust 侧 `cargo install tauri-cli --locked`                                                                                   |
 
 create-tauri-app 官方模板覆盖 vanilla、vue、svelte、react、solid、angular、preact 及各自 TypeScript 变体，另有 Rust 前端 yew、leptos、sycamore
 
@@ -20,47 +20,47 @@ create-tauri-app 官方模板覆盖 vanilla、vue、svelte、react、solid、ang
 
 ### 1.2 环境与版本要求
 
-| 项目 | 要求 |
-| --- | --- |
-| Rust | MSRV 1.90，官方插件仓库同样声明 Rust at least 1.90 |
-| Node.js | 仅 JS 前端需要，官方要求安装 LTS 版本，未给出最低版本号 |
-| Windows | Microsoft C++ Build Tools（MSVC）、Rust、WebView2（Win11 已预装，低版本系统经 Evergreen Bootstrapper 安装）、Node LTS |
-| macOS | 10.15 及以上，Xcode Command Line Tools |
-| Linux | 主流发行版需 `libwebkit2gtk-4.1-dev`、`build-essential`、`curl`、`wget`、`file`、`libxdo-dev`、`libssl-dev`、`libayatana-appindicator3-dev`、`librsvg2-dev`，v2 使用 webkit2gtk 4.1（对应 Ubuntu 22.04） |
-| 平台支持 | Windows 10+、macOS 10.15+、iOS/iPadOS 9+、Android 7+（当前 8+），来源 tauri 仓库 README 平台表 |
-| 移动 target | `rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`（Android）与 `aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios`（iOS） |
+| 项目        | 要求                                                                                                                                                                                                     |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rust        | MSRV 1.90，官方插件仓库同样声明 Rust at least 1.90                                                                                                                                                       |
+| Node.js     | 仅 JS 前端需要，官方要求安装 LTS 版本，未给出最低版本号                                                                                                                                                  |
+| Windows     | Microsoft C++ Build Tools（MSVC）、Rust、WebView2（Win11 已预装，低版本系统经 Evergreen Bootstrapper 安装）、Node LTS                                                                                    |
+| macOS       | 10.15 及以上，Xcode Command Line Tools                                                                                                                                                                   |
+| Linux       | 主流发行版需 `libwebkit2gtk-4.1-dev`、`build-essential`、`curl`、`wget`、`file`、`libxdo-dev`、`libssl-dev`、`libayatana-appindicator3-dev`、`librsvg2-dev`，v2 使用 webkit2gtk 4.1（对应 Ubuntu 22.04） |
+| 平台支持    | Windows 10+、macOS 10.15+、iOS/iPadOS 9+、Android 7+（当前 8+），来源 tauri 仓库 README 平台表                                                                                                           |
+| 移动 target | `rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`（Android）与 `aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios`（iOS）                 |
 
 出处 https://v2.tauri.app/start/prerequisites/ 、 https://github.com/tauri-apps/tauri/blob/dev/README.md 、 https://github.com/tauri-apps/plugins-workspace/blob/v2/README.md
 
 ### 1.3 CLI 核心命令
 
-| 命令 | 用途 |
-| --- | --- |
-| `tauri dev` | 调试运行，启动或等待前端 dev server 后编译运行应用 |
-| `tauri build` | 编译 release 版本并生成前端资源嵌入的产物 |
-| `tauri bundle` | 仅执行打包阶段生成安装包 |
-| `tauri init` | 手动初始化 src-tauri |
-| `tauri migrate` | v1 项目配置自动迁移到 v2 |
-| `tauri info` | 输出环境与版本诊断信息 |
-| `tauri add` / `tauri remove` | 添加或移除官方插件并同步依赖与 capabilities |
-| `tauri icon` | 由源图标生成全平台图标到 `icons/` |
-| `tauri signer generate` / `tauri signer sign` | 生成更新器签名密钥对、对更新产物签名 |
-| `tauri android init` / `dev` / `build` / `run` | Android 项目初始化与开发构建 |
-| `tauri ios init` / `dev` / `build` / `run` | iOS 项目初始化与开发构建 |
-| `tauri plugin new` / `init` | 创建插件项目骨架 |
-| `tauri completions` | 生成 shell 补全脚本 |
+| 命令                                           | 用途                                               |
+| ---------------------------------------------- | -------------------------------------------------- |
+| `tauri dev`                                    | 调试运行，启动或等待前端 dev server 后编译运行应用 |
+| `tauri build`                                  | 编译 release 版本并生成前端资源嵌入的产物          |
+| `tauri bundle`                                 | 仅执行打包阶段生成安装包                           |
+| `tauri init`                                   | 手动初始化 src-tauri                               |
+| `tauri migrate`                                | v1 项目配置自动迁移到 v2                           |
+| `tauri info`                                   | 输出环境与版本诊断信息                             |
+| `tauri add` / `tauri remove`                   | 添加或移除官方插件并同步依赖与 capabilities        |
+| `tauri icon`                                   | 由源图标生成全平台图标到 `icons/`                  |
+| `tauri signer generate` / `tauri signer sign`  | 生成更新器签名密钥对、对更新产物签名               |
+| `tauri android init` / `dev` / `build` / `run` | Android 项目初始化与开发构建                       |
+| `tauri ios init` / `dev` / `build` / `run`     | iOS 项目初始化与开发构建                           |
+| `tauri plugin new` / `init`                    | 创建插件项目骨架                                   |
+| `tauri completions`                            | 生成 shell 补全脚本                                |
 
 出处 https://v2.tauri.app/reference/cli/
 
 ### 1.4 打包产物
 
-| 平台 | 产物 | 说明 |
-| --- | --- | --- |
-| Windows | `.exe`（NSIS）与 `.msi`（WiX） | 经 `bundle.targets` 选择 |
-| macOS | `.app` 与 `.dmg` | macOS Application Bundle |
-| Linux | `.deb`、`.rpm`、`.AppImage` | AppImage 运行需目标机满足 FUSE 相关条件 |
-| Android | `.apk`、`.aab` | Google Play 用 `.aab` |
-| iOS | `.ipa` | App Store 分发需签名 |
+| 平台    | 产物                           | 说明                                    |
+| ------- | ------------------------------ | --------------------------------------- |
+| Windows | `.exe`（NSIS）与 `.msi`（WiX） | 经 `bundle.targets` 选择                |
+| macOS   | `.app` 与 `.dmg`               | macOS Application Bundle                |
+| Linux   | `.deb`、`.rpm`、`.AppImage`    | AppImage 运行需目标机满足 FUSE 相关条件 |
+| Android | `.apk`、`.aab`                 | Google Play 用 `.aab`                   |
+| iOS     | `.ipa`                         | App Store 分发需签名                    |
 
 `bundle.targets` 取值 `all` 或格式列表，`tauri build` 与 `tauri bundle` 产物落在 `target/release/bundle/` 各子目录
 
@@ -77,11 +77,11 @@ create-tauri-app 官方模板覆盖 vanilla、vue、svelte、react、solid、ang
 
 ### 1.6 签名
 
-| 平台 | 机制 |
-| --- | --- |
-| macOS | `bundle.macOS.signingIdentity` 指定签名身份，环境变量 `APPLE_CERTIFICATE`（p12 的 base64）与 `APPLE_CERTIFICATE_PASSWORD`，公证需 `APPLE_ID`+`APPLE_PASSWORD`+`APPLE_TEAM_ID` 或 `APPLE_API_KEY`+`APPLE_API_ISSUER`，CI 无证书时可 ad-hoc 签名（identity 置 `-`） |
-| Windows | 经 `bundle.windows.certificateThumbprint`、`digestAlgorithm`、`timestampUrl` 走 signtool，或 Azure Key Vault（relic 工具）、Azure Artifact Signing（artifact-signing-cli），或自定义 `signCommand` |
-| Linux RPM | 环境变量 `TAURI_SIGNING_RPM_KEY` 提供 ASCII-armored GPG 私钥，`TAURI_SIGNING_RPM_KEY_PASSPHRASE` 提供口令 |
+| 平台      | 机制                                                                                                                                                                                                                                                              |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS     | `bundle.macOS.signingIdentity` 指定签名身份，环境变量 `APPLE_CERTIFICATE`（p12 的 base64）与 `APPLE_CERTIFICATE_PASSWORD`，公证需 `APPLE_ID`+`APPLE_PASSWORD`+`APPLE_TEAM_ID` 或 `APPLE_API_KEY`+`APPLE_API_ISSUER`，CI 无证书时可 ad-hoc 签名（identity 置 `-`） |
+| Windows   | 经 `bundle.windows.certificateThumbprint`、`digestAlgorithm`、`timestampUrl` 走 signtool，或 Azure Key Vault（relic 工具）、Azure Artifact Signing（artifact-signing-cli），或自定义 `signCommand`                                                                |
+| Linux RPM | 环境变量 `TAURI_SIGNING_RPM_KEY` 提供 ASCII-armored GPG 私钥，`TAURI_SIGNING_RPM_KEY_PASSPHRASE` 提供口令                                                                                                                                                         |
 
 签名密钥类环境变量统一记录于 CLI 环境变量参考，包括 `TAURI_SIGNING_PRIVATE_KEY`、`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
 
@@ -93,16 +93,16 @@ tauri-action 完成构建并可选创建 GitHub Release 上传产物，官方 Gi
 
 关键 inputs 如下，来源 https://github.com/tauri-apps/tauri-action
 
-| Input | 说明 |
-| --- | --- |
-| `projectPath` | tauri 项目根相对路径，默认 `./`，monorepo 指向 src-tauri 所在目录，`--config` 相对路径按它解析 |
-| `tagName` / `releaseName` | Release 标签与名称，支持 `__VERSION__` 占位符自动替换应用版本 |
-| `releaseId` / `releaseDraft` / `prerelease` / `releaseBody` / `releaseCommitish` | 控制复用已有 Release、草稿与预发布状态 |
-| `tauriScript` | 执行 Tauri CLI 的脚本，默认自动探测 `npm`/`pnpm`/`yarn`/`bun tauri` |
-| `args` | 传给 `tauri build` 的附加参数 |
-| `uploadUpdaterJson` | 是否上传更新器 JSON，默认 `true` |
-| `updaterJsonPreferNsis` | 同时存在 NSIS 与 MSI 产物时更新器 JSON 优先 NSIS，默认 `false` |
-| `generateReleaseNotes` | 使用 GitHub Release Notes API 生成说明 |
+| Input                                                                            | 说明                                                                                           |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `projectPath`                                                                    | tauri 项目根相对路径，默认 `./`，monorepo 指向 src-tauri 所在目录，`--config` 相对路径按它解析 |
+| `tagName` / `releaseName`                                                        | Release 标签与名称，支持 `__VERSION__` 占位符自动替换应用版本                                  |
+| `releaseId` / `releaseDraft` / `prerelease` / `releaseBody` / `releaseCommitish` | 控制复用已有 Release、草稿与预发布状态                                                         |
+| `tauriScript`                                                                    | 执行 Tauri CLI 的脚本，默认自动探测 `npm`/`pnpm`/`yarn`/`bun tauri`                            |
+| `args`                                                                           | 传给 `tauri build` 的附加参数                                                                  |
+| `uploadUpdaterJson`                                                              | 是否上传更新器 JSON，默认 `true`                                                               |
+| `updaterJsonPreferNsis`                                                          | 同时存在 NSIS 与 MSI 产物时更新器 JSON 优先 NSIS，默认 `false`                                 |
+| `generateReleaseNotes`                                                           | 使用 GitHub Release Notes API 生成说明                                                         |
 
 官方示例矩阵：`macos-latest` 加 `--target aarch64-apple-darwin` 与 `--target x86_64-apple-darwin` 两路、`ubuntu-22.04`、`windows-latest`，workflow 需 `permissions: contents: write`，Ubuntu runner 需安装 `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils`，Rust 构建缓存用 `Swatinem/rust-cache@v2`，管道文档另含 ARM runner 编译说明
 
@@ -133,15 +133,15 @@ tauri-action 完成构建并可选创建 GitHub Release 上传产物，官方 Gi
         └── default.json
 ```
 
-| 文件 | 职责 |
-| --- | --- |
-| `src-tauri/tauri.conf.json` | 主配置文件，也是 Tauri CLI 定位 Rust 项目的标记 |
-| `src-tauri/capabilities/` | capability 文件默认读取目录，前端可用的命令在此授权 |
-| `src-tauri/icons/` | `tauri icon` 命令默认输出目录，经 `bundle.icon` 引用 |
-| `src-tauri/build.rs` | 调用 `tauri_build::build()` 完成构建期装配 |
-| `src-tauri/src/lib.rs` | 应用 Rust 代码与移动端入口（`#[cfg_attr(mobile, tauri::mobile_entry_point)]`），移动构建将应用编译为库并由平台框架加载 |
-| `src-tauri/src/main.rs` | 桌面入口，`main` 中调用 `<lib-name>::run()`，官方建议不改此文件只改 lib.rs，`<lib-name>` 对应 Cargo.toml 的 `[lib].name` |
-| `Cargo.lock` | 应用项目应提交 |
+| 文件                        | 职责                                                                                                                     |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `src-tauri/tauri.conf.json` | 主配置文件，也是 Tauri CLI 定位 Rust 项目的标记                                                                          |
+| `src-tauri/capabilities/`   | capability 文件默认读取目录，前端可用的命令在此授权                                                                      |
+| `src-tauri/icons/`          | `tauri icon` 命令默认输出目录，经 `bundle.icon` 引用                                                                     |
+| `src-tauri/build.rs`        | 调用 `tauri_build::build()` 完成构建期装配                                                                               |
+| `src-tauri/src/lib.rs`      | 应用 Rust 代码与移动端入口（`#[cfg_attr(mobile, tauri::mobile_entry_point)]`），移动构建将应用编译为库并由平台框架加载   |
+| `src-tauri/src/main.rs`     | 桌面入口，`main` 中调用 `<lib-name>::run()`，官方建议不改此文件只改 lib.rs，`<lib-name>` 对应 Cargo.toml 的 `[lib].name` |
+| `Cargo.lock`                | 应用项目应提交                                                                                                           |
 
 纯 Rust 项目可仅保留 `src-tauri/` 作为顶层项目或 Cargo workspace 成员
 
@@ -182,13 +182,13 @@ tauri-action 完成构建并可选创建 GitHub Release 上传产物，官方 Gi
 
 本仓库当前为官方默认布局：前端工程在仓库根（`index.html`、`src/`、`vite.config.ts`），Rust 工程在 `src-tauri/`，与 2.1 结构一致
 
-| 现状 | 对照结论 |
-| --- | --- |
-| `src-tauri/` 含 `capabilities/default.json`、`icons/`、`build.rs`、`src/lib.rs` + `src/main.rs` | 与官方结构逐项一致 |
-| Cargo.toml `[lib] name = "doot_lib"`、crate-type 含 staticlib 与 cdylib | 对应官方模板为移动端预留的库形态 |
-| `build` 配置 `beforeDevCommand: "bun run dev"`、`devUrl: "http://localhost:1420"`、`frontendDist: "../dist"` | 符合官方 Vite 推荐配置，bun 为官方受支持包管理器 |
-| `app.security.csp` 为 `null` | 官方默认值即不注入 CSP，但官方建议生产显式配置 CSP（见 3.9） |
-| `bundle.targets` 为 `"all"` | 生成当前平台全部格式产物，发布时可按需收敛 |
+| 现状                                                                                                         | 对照结论                                                     |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| `src-tauri/` 含 `capabilities/default.json`、`icons/`、`build.rs`、`src/lib.rs` + `src/main.rs`              | 与官方结构逐项一致                                           |
+| Cargo.toml `[lib] name = "doot_lib"`、crate-type 含 staticlib 与 cdylib                                      | 对应官方模板为移动端预留的库形态                             |
+| `build` 配置 `beforeDevCommand: "bun run dev"`、`devUrl: "http://localhost:1420"`、`frontendDist: "../dist"` | 符合官方 Vite 推荐配置，bun 为官方受支持包管理器             |
+| `app.security.csp` 为 `null`                                                                                 | 官方默认值即不注入 CSP，但官方建议生产显式配置 CSP（见 3.9） |
+| `bundle.targets` 为 `"all"`                                                                                  | 生成当前平台全部格式产物，发布时可按需收敛                   |
 
 ## 三、能力版图
 
@@ -263,11 +263,11 @@ tauri-action 完成构建并可选创建 GitHub Release 上传产物，官方 Gi
 
 ### 3.8 权限模型 ACL 三层
 
-| 层 | 载体 | 说明 |
-| --- | --- | --- |
-| capability | `src-tauri/capabilities/*.json` 或 `.toml` | 将 window/webview 标签集合映射到权限集，`windows` 字段支持 glob（如 `admin-*`），`platforms` 字段限定 linux/windows/macos/android/ios |
-| permission | `<plugin>:default`、`<plugin>:allow-<cmd>`、`<plugin>:deny-<cmd>` | 核心能力形如 `core:window:default`，插件默认仅 `default` 权限可用 |
-| scope | 权限实例的 `allow`/`deny` 上下文 | 同一权限可附带路径、URL、命令参数等细粒度边界，deny 优先于 allow |
+| 层         | 载体                                                              | 说明                                                                                                                                  |
+| ---------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| capability | `src-tauri/capabilities/*.json` 或 `.toml`                        | 将 window/webview 标签集合映射到权限集，`windows` 字段支持 glob（如 `admin-*`），`platforms` 字段限定 linux/windows/macos/android/ios |
+| permission | `<plugin>:default`、`<plugin>:allow-<cmd>`、`<plugin>:deny-<cmd>` | 核心能力形如 `core:window:default`，插件默认仅 `default` 权限可用                                                                     |
+| scope      | 权限实例的 `allow`/`deny` 上下文                                  | 同一权限可附带路径、URL、命令参数等细粒度边界，deny 优先于 allow                                                                      |
 
 - runtime authority 在运行时校验请求的 window、origin、命令与 scope 后才放行
 - capability 经 tauri-build/codegen 编译进二进制，构建产物在 `gen/schemas/` 生成对应 JSON Schema 供编辑器校验
@@ -326,21 +326,21 @@ tauri-action 完成构建并可选创建 GitHub Release 上传产物，官方 Gi
 
 ## 附：v1 与 v2 关键差异
 
-| 维度 | v1 | v2 |
-| --- | --- | --- |
-| 前端调用 | `@tauri-apps/api/tauri` | 更名 `@tauri-apps/api/core` |
-| API 分包 | 全部 API 在 `@tauri-apps/api` | 非核心模块拆到 `@tauri-apps/plugin-*` |
-| 能力开关 | `tauri.allowlist` | capabilities + permissions + scope 的 ACL 体系 |
-| 配置结构 | `tauri.*`、`build.distDir`、`build.devPath` | `app.*`、`build.frontendDist`、`build.devUrl`，需补 `mainBinaryName` |
-| 子进程 | `tauri::api::process::Command` | shell 插件 |
-| HTTP | `@tauri-apps/api/http` | http 插件 |
-| 更新器 | 内置 `tauri.updater` | `tauri-plugin-updater` 插件 + `createUpdaterArtifacts` |
-| 托盘 | `SystemTray` API 与 `system-tray` feature | `TrayIconBuilder` 与 `tray-icon` feature |
-| 事件 | 按 source 路由，`listen_global` | 按 target 路由，`emit` 广播、`emitTo` 定向、`listen_any` |
-| Window 类型 | `Window` | `WebviewWindow`（多 webview 在 unstable feature） |
-| Windows origin | `https://tauri.localhost` | `http://tauri.localhost`，可用 `useHttpsScheme` 恢复 https |
-| CLI 环境变量 | `TAURI_PRIVATE_KEY`、`TAURI_PLATFORM` 等 | 更名 `TAURI_SIGNING_PRIVATE_KEY`、`TAURI_ENV_*` 等 |
-| 移动端 | 无 | 一等支持（android/ios 命令与 mobile_entry_point） |
+| 维度           | v1                                          | v2                                                                   |
+| -------------- | ------------------------------------------- | -------------------------------------------------------------------- |
+| 前端调用       | `@tauri-apps/api/tauri`                     | 更名 `@tauri-apps/api/core`                                          |
+| API 分包       | 全部 API 在 `@tauri-apps/api`               | 非核心模块拆到 `@tauri-apps/plugin-*`                                |
+| 能力开关       | `tauri.allowlist`                           | capabilities + permissions + scope 的 ACL 体系                       |
+| 配置结构       | `tauri.*`、`build.distDir`、`build.devPath` | `app.*`、`build.frontendDist`、`build.devUrl`，需补 `mainBinaryName` |
+| 子进程         | `tauri::api::process::Command`              | shell 插件                                                           |
+| HTTP           | `@tauri-apps/api/http`                      | http 插件                                                            |
+| 更新器         | 内置 `tauri.updater`                        | `tauri-plugin-updater` 插件 + `createUpdaterArtifacts`               |
+| 托盘           | `SystemTray` API 与 `system-tray` feature   | `TrayIconBuilder` 与 `tray-icon` feature                             |
+| 事件           | 按 source 路由，`listen_global`             | 按 target 路由，`emit` 广播、`emitTo` 定向、`listen_any`             |
+| Window 类型    | `Window`                                    | `WebviewWindow`（多 webview 在 unstable feature）                    |
+| Windows origin | `https://tauri.localhost`                   | `http://tauri.localhost`，可用 `useHttpsScheme` 恢复 https           |
+| CLI 环境变量   | `TAURI_PRIVATE_KEY`、`TAURI_PLATFORM` 等    | 更名 `TAURI_SIGNING_PRIVATE_KEY`、`TAURI_ENV_*` 等                   |
+| 移动端         | 无                                          | 一等支持（android/ios 命令与 mobile_entry_point）                    |
 
 迁移工具 `tauri migrate` 自动处理配置与部分 API 迁移，迁移总表见官方文档
 

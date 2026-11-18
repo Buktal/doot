@@ -4,9 +4,14 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
-    "preview": "vite preview",
+    "dev": "vite apps/desktop",
+    "build": "tsc && vite build apps/desktop",
+    "build:claude": "cd providers/claude-bridge && bun install --frozen-lockfile --omit=optional --ignore-scripts && bun run build",
+    "build:contracts": "cargo test -p doot-agent-runtime export_bindings",
+    "lint": "biome check",
+    "lint:fix": "biome check --write",
+    "test": "bun test",
+    "preview": "vite preview apps/desktop",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -16,11 +21,13 @@
     "@tauri-apps/plugin-opener": "^2"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@tauri-apps/cli": "^2",
+    "@types/bun": "^1.4.4",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^6.0.2",
     "typescript": "~6.0.3",
-    "vite": "^8.0.16",
-    "@tauri-apps/cli": "^2"
+    "vite": "^8.0.16"
   }
 }
