@@ -8,7 +8,10 @@ use uuid::Uuid;
 
 use super::{
     RuntimeError,
-    model::{InteractionRequest, ProviderSettings, Thread, ThreadChange, ThreadSnapshot, Turn},
+    model::{
+        InteractionRequest, ProviderSettings, Thread, ThreadChange, ThreadSnapshot, Turn,
+        TurnStatus,
+    },
 };
 
 pub(super) struct Store {
@@ -209,11 +212,13 @@ fn read_thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
 }
 
 fn read_turn(row: &Row<'_>) -> rusqlite::Result<Turn> {
+    // 状态以字符串持久化，解析失败按列类型错误上报，避免契约 crate 依赖 rusqlite。
+    let status = row.get::<_, String>("status")?;
     Ok(Turn {
         id: row.get("id")?,
         prompt: row.get("prompt")?,
         response: row.get("response")?,
-        status: row.get("status")?,
+        status: TurnStatus::parse(&status).ok_or(rusqlite::types::FromSqlError::InvalidType)?,
         error: row.get("error")?,
     })
 }

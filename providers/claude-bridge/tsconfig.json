@@ -5,7 +5,7 @@
     "moduleResolution": "Bundler",
     "types": ["node"],
     "paths": {
-      "@contracts": ["../../crates/agent-runtime/bindings/contracts.ts"]
+      "@contracts": ["../../agent-runtime/bindings/index.ts"]
     },
     "strict": true,
     "noEmit": true,

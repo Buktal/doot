@@ -23,8 +23,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - uses: biomejs/setup-biome@v2
       - run: biome ci --error-on-warnings
-      - run: cargo test -p doot-agent-runtime export_bindings
-      - run: git diff --exit-code -- crates/agent-runtime/bindings
+      - run: cargo test -p doot-provider-api -p doot-agent-runtime export_bindings
+      - run: git diff --exit-code -- agent-runtime/bindings agent-runtime/provider-api/bindings
       - run: bun run build:claude
       - run: bunx tsc
       - run: bun test

@@ -1,3 +1,7 @@
 [workspace]
-members = ["crates/agent-runtime", "apps/desktop/src-tauri"]
+members = [
+    "agent-runtime",
+    "agent-runtime/provider-api",
+    "apps/desktop/src-tauri",
+]
 resolver = "3"

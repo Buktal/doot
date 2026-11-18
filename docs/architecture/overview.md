@@ -20,7 +20,7 @@ flowchart LR
 Doot/
 ├─ apps/
 │  └─ desktop/                          # 桌面应用壳
-│     ├─ src/                           # 前端(React,WebView)
+│     ├─ ui/                            # 前端(React,WebView)
 │     │  ├─ agent/                      # 前端唯一后端入口
 │     │  │  ├─ client.ts                # IPC 命令和事件订阅
 │     │  │  ├─ projection.ts            # 事件 → UI 状态
@@ -34,23 +34,25 @@ Doot/
 │     ├─ src-tauri/                     # Tauri 壳（Tauri CLI 约定命名）
 │     │  ├─ src/
 │     │  │  ├─ main.rs                  # 入口
-│     │  │  ├─ lib.rs                   # Tauri 装配与适配器注册
+│     │  │  ├─ lib.rs                   # Tauri 装配：资源路径交给装配入口，Runtime 启停
 │     │  │  └─ ipc.rs                   # 窗口命令与订阅转发
 │     │  └─ tauri.conf.json
 │     ├─ index.html
 │     └─ vite.config.ts
 │
-├─ crates/
-│  └─ agent-runtime/                    # Rust Agent Runtime（与宿主无关的核心）
-│     ├─ src/lib.rs                     # 统一命令、状态机和订阅
-│     ├─ src/model.rs                   # 公开命令与事件数据（TS 契约的事实来源）
-│     ├─ src/process.rs                 # 外部 CLI 发现、启动与监管
-│     ├─ src/providers/                 # 适配器接口、轮次骨架、原生协议与 ACP 广度轨道
-│     ├─ src/session.rs                 # 适配器共享的中断截止与事件发射
-│     ├─ src/store.rs                   # SQLite 持久化
-│     └─ bindings/contracts.ts          # 由 model.rs 与线协议类型单文件生成的 TS 契约（ts-rs，别名 @contracts）
-│
-├─ providers/claude-bridge/             # Claude Agent SDK 桥接进程（唯一的外置伴生资产；Pi 审批扩展内嵌于 agent-runtime）
+├─ agent-runtime/                       # Rust Agent Runtime 子系统（与宿主无关）
+│  ├─ src/                              # 编排核心：线程、轮次、订阅与 SQLite
+│  ├─ provider-api/                     # 适配器契约与共享交互类型（独立 crate）
+│  │  └─ bindings/contracts.ts          # 契约类型的 TS 生成物
+│  ├─ adapters/
+│  │  ├─ src/catalog.rs                 # 内置适配器选择与 ACP 启动声明
+│  │  ├─ claude/                        # Rust 适配器、bridge/ 下的 Node SDK 桥与回放
+│  │  ├─ codex/                         # app-server 协议与回放
+│  │  ├─ opencode/                      # 两代 HTTP/SSE 协议与回放
+│  │  ├─ pi/                            # RPC、审批扩展与回放
+│  │  ├─ acp/                           # ACP 协议实现与回放
+│  │  └─ support/                       # 多适配器共用的 CLI 发现、进程监管与轮次骨架
+│  └─ bindings/                         # Runtime 投影类型生成物与 @contracts barrel
 │
 ├─ docs/                                # 架构、协作与调研文档
 ├─ AGENTS.md / CLAUDE.md / README.md
@@ -60,8 +62,8 @@ Doot/
 
 ## 模块边界
 
-- React 组件只通过 `apps/desktop/src/agent/` 调用后端，界面草稿由 WebView 持有
-- `crates/agent-runtime/` 独立于 Tauri 类型，负责工作区、线程和审批
+- React 组件只通过 `apps/desktop/ui/agent/` 调用后端，界面草稿由 WebView 持有
+- `agent-runtime/` 子系统独立于 Tauri 类型，负责工作区、线程和审批
 - Runtime 是 SQLite 的唯一业务写入方，Agent 子进程执行任务并管理各自的原生会话、登录凭据和工具权限
 - Agent 接入模块负责协议转换，Runtime 核心和界面使用 Doot 的类型
 

@@ -935,6 +935,7 @@ name = "doot-agent-runtime"
 version = "0.1.0"
 dependencies = [
  "agent-client-protocol",
+ "doot-provider-api",
  "dunce",
  "futures",
  "reqwest",
@@ -943,6 +944,16 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
+ "ts-rs",
+ "uuid",
+]
+
+[[package]]
+name = "doot-provider-api"
+version = "0.1.0"
+dependencies = [
+ "serde",
  "tokio",
  "ts-rs",
  "uuid",

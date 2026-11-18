@@ -24,14 +24,4 @@ export type Question = { id: string, prompt: string, options: Array<InteractionO
 
 export type QuestionAnswer = { "type": "choices", optionIds: Array<string>, } | { "type": "text", text: string, };
 
-export type Thread = { id: string, workspace: string, provider: ProviderSettings, title: string | null, nativeSession: string | null, };
-
-export type ThreadChange = { "type": "turnAdded", turn: Turn, } | { "type": "textDelta", turnId: string, text: string, } | { "type": "turnState", turnId: string, status: TurnStatus, error: string | null, } | { "type": "interactionOpened", request: InteractionRequest, } | { "type": "interactionClosed", requestId: string, };
-
-export type ThreadEvent = { seq: number, change: ThreadChange, };
-
-export type ThreadSnapshot = { thread: Thread, seq: number, turns: Array<Turn>, requests: Array<InteractionRequest>, };
-
-export type Turn = { id: string, prompt: string, response: string, status: TurnStatus, error: string | null, };
-
 export type TurnStatus = "starting" | "running" | "stopping" | "completed" | "interrupted" | "failed";

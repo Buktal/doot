@@ -319,10 +319,9 @@ async fn approval_replies_validate_options_and_cancel_releases_the_request() {
 #[tokio::test]
 async fn claude_round_trips_sdk_bridge_and_resumes_the_session() {
     let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let bridge = dunce::canonicalize(
-        crate_root.join("../../providers/claude-bridge/dist/claude-bridge.mjs"),
-    )
-    .unwrap();
+    let bridge =
+        dunce::canonicalize(crate_root.join("../providers/claude-bridge/dist/claude-bridge.mjs"))
+            .unwrap();
     protocol_round_trip(
         Arc::new(ClaudeAdapter::new(bridge)),
         &crate_root.join("tests/fixtures/claude-cli.js"),
@@ -594,7 +593,7 @@ async fn claude_streams_and_restores_the_native_session() {
     let folder = tempfile::tempdir().unwrap();
     let database = folder.path().join("runtime.sqlite3");
     let bridge = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../providers/claude-bridge/dist/claude-bridge.mjs");
+        .join("../providers/claude-bridge/dist/claude-bridge.mjs");
     let claude: Arc<dyn ProviderAdapter> = Arc::new(ClaudeAdapter::new(bridge));
     let runtime = AgentRuntime::open(&database, [claude.clone()]).unwrap();
     let thread = new_thread(&runtime, folder.path(), "claude").await;

@@ -1,11 +1,36 @@
-use std::{collections::BTreeMap, path::PathBuf};
+// Provider 契约：编排核心与各协议适配器共同依赖的接口、命令、事件与共享交互类型。
+// 契约 crate 不依赖具体协议与持久化实现，依赖方向由 Cargo 保证：核心与适配器只在此汇合。
+use std::{collections::BTreeMap, future::Future, path::PathBuf, pin::Pin};
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
 use ts_rs::TS;
 use uuid::Uuid;
 
-// 契约导出文件名：所有 #[ts(export, export_to = CONTRACTS_FILE)] 类型合并写入 bindings/contracts.ts，跨点共用一份。
-pub(crate) const CONTRACTS_FILE: &str = "contracts.ts";
+// 契约导出文件名：本 crate 的 #[ts(export)] 类型合并写入 bindings/contracts.ts。
+const CONTRACTS_FILE: &str = "contracts.ts";
+
+pub type ProviderFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+
+// 适配器接口：描述自身能力，按实例配置探测可用性，为线程打开或恢复一条原生会话。
+pub trait ProviderAdapter: Send + Sync {
+    fn description(&self) -> ProviderDescription;
+    fn probe(&self, settings: ProviderSettings) -> ProviderFuture<ProviderStatus>;
+    fn connect(&self, context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>>;
+}
+
+// 打开会话所需的上下文：工作目录、实例配置与可选的原生会话标识（恢复时提供）。
+pub struct SessionContext {
+    pub workspace: PathBuf,
+    pub settings: ProviderSettings,
+    pub native_session: Option<String>,
+}
+
+// 一条已打开的原生会话：命令入口与有序事件流。
+pub struct ProviderSession {
+    pub commands: mpsc::Sender<ProviderCommand>,
+    pub events: mpsc::Receiver<ProviderEvent>,
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -56,25 +81,6 @@ pub enum ProviderStatus {
     },
 }
 
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreateThread {
-    pub workspace: PathBuf,
-    pub provider: ProviderSettings,
-}
-
-#[derive(Clone, Debug, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
-pub struct Thread {
-    pub id: Uuid,
-    #[ts(type = "string")]
-    pub workspace: PathBuf,
-    pub provider: ProviderSettings,
-    pub title: Option<String>,
-    pub native_session: Option<String>,
-}
-
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = CONTRACTS_FILE)]
@@ -88,11 +94,13 @@ pub enum TurnStatus {
 }
 
 impl TurnStatus {
+    // 是否为轮次终态；终态之后不再接受该轮次的事件。
     pub fn is_terminal(self) -> bool {
         matches!(self, Self::Completed | Self::Interrupted | Self::Failed)
     }
 
-    pub(super) fn as_str(self) -> &'static str {
+    // 持久化与线协议共用的字符串形式。
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Starting => "starting",
             Self::Running => "running",
@@ -102,32 +110,19 @@ impl TurnStatus {
             Self::Failed => "failed",
         }
     }
-}
 
-impl rusqlite::types::FromSql for TurnStatus {
-    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
-        use TurnStatus::*;
-        match value.as_str()? {
-            "starting" => Ok(Starting),
-            "running" => Ok(Running),
-            "stopping" => Ok(Stopping),
-            "completed" => Ok(Completed),
-            "interrupted" => Ok(Interrupted),
-            "failed" => Ok(Failed),
-            _ => Err(rusqlite::types::FromSqlError::InvalidType),
+    // 从持久化的字符串还原；不匹配时返回 None，由调用方决定错误处理。
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "starting" => Some(Self::Starting),
+            "running" => Some(Self::Running),
+            "stopping" => Some(Self::Stopping),
+            "completed" => Some(Self::Completed),
+            "interrupted" => Some(Self::Interrupted),
+            "failed" => Some(Self::Failed),
+            _ => None,
         }
     }
-}
-
-#[derive(Clone, Debug, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
-pub struct Turn {
-    pub id: Uuid,
-    pub prompt: String,
-    pub response: String,
-    pub status: TurnStatus,
-    pub error: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
@@ -210,7 +205,8 @@ pub enum InteractionReply {
 }
 
 impl Interaction {
-    pub(super) fn accepts(&self, reply: &InteractionReply) -> bool {
+    // 校验回复与交互的匹配：Dismiss 恒可，审批要求选项命中，问答要求逐题合法且无缺漏。
+    pub fn accepts(&self, reply: &InteractionReply) -> bool {
         match (self, reply) {
             (_, InteractionReply::Dismiss) => true,
             (Self::Approval { options, .. }, InteractionReply::Choose { option_id }) => {
@@ -239,37 +235,54 @@ impl Interaction {
     }
 }
 
-#[derive(Clone, Debug, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
-pub struct ThreadSnapshot {
-    pub thread: Thread,
-    // 序号在线上是 JSON number，覆盖 ts-rs 对 i64 的 bigint 默认映射。
-    #[ts(type = "number")]
-    pub seq: i64,
-    pub turns: Vec<Turn>,
-    pub requests: Vec<InteractionRequest>,
-}
-
-#[derive(Clone, Debug, Serialize, TS)]
+#[derive(Debug, Serialize, TS)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
 #[ts(export, export_to = CONTRACTS_FILE)]
-pub enum ThreadChange {
-    TurnAdded {
-        turn: Turn,
+pub enum ProviderCommand {
+    Start {
+        turn_id: Uuid,
+        prompt: String,
+    },
+    Interrupt {
+        turn_id: Uuid,
+    },
+    Respond {
+        request_id: Uuid,
+        reply: InteractionReply,
+    },
+    Shutdown,
+}
+
+// 事件顺序契约（Runtime 的 State 按此校验，违规事件被静默丢弃）：
+// - SessionBound：每连接至多一次，先于该连接上的所有轮次事件
+// - TurnStarted：每轮至多一次，先于该轮的 TextDelta 与 InteractionOpened
+// - TextDelta：仅轮次存活期间；空文本无意义
+// - InteractionOpened / InteractionClosed 成对；轮次终结后到达的 Opened 被丢弃
+// - TurnFinished：每轮恰一次，终结该轮；在途交互随轮次终结而关闭
+// - Disconnected：连接级终态，是本连接的最后一条事件
+// 终态的唯一裁决规则见适配器共用的 turn 骨架：停止中一律 Interrupted。
+#[derive(Debug, Deserialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum ProviderEvent {
+    SessionBound {
+        turn_id: Uuid,
+        native_session: String,
+    },
+    TurnStarted {
+        turn_id: Uuid,
     },
     TextDelta {
         turn_id: Uuid,
         text: String,
-    },
-    TurnState {
-        turn_id: Uuid,
-        status: TurnStatus,
-        error: Option<String>,
     },
     InteractionOpened {
         request: InteractionRequest,
@@ -277,12 +290,12 @@ pub enum ThreadChange {
     InteractionClosed {
         request_id: Uuid,
     },
-}
-
-#[derive(Clone, Debug, Serialize, TS)]
-#[ts(export, export_to = CONTRACTS_FILE)]
-pub struct ThreadEvent {
-    #[ts(type = "number")]
-    pub seq: i64,
-    pub change: ThreadChange,
+    TurnFinished {
+        turn_id: Uuid,
+        status: TurnStatus,
+        error: Option<String>,
+    },
+    Disconnected {
+        reason: String,
+    },
 }

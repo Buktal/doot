@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 agent-client-protocol = "5.3.0"
+doot-provider-api = { path = "provider-api" }
 dunce = "1"
 futures = "0.3"
 reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls"] }
