@@ -2,11 +2,11 @@ mod ipc;
 
 use std::sync::Arc;
 
+use doot_adapter_claude::ClaudeAdapter;
 use doot_agent_runtime::{
     AgentRuntime,
     providers::{
-        ProviderAdapter, acp, claude::ClaudeAdapter, codex::CodexAdapter,
-        opencode::OpenCodeAdapter, pi::PiAdapter,
+        ProviderAdapter, acp, codex::CodexAdapter, opencode::OpenCodeAdapter, pi::PiAdapter,
     },
 };
 use tauri::{Manager, RunEvent, path::BaseDirectory};

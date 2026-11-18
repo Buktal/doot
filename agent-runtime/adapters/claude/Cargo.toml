@@ -1,0 +1,18 @@
+[package]
+name = "doot-adapter-claude"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+doot-adapter-support = { path = "../support" }
+doot-provider-api = { path = "../../provider-api" }
+tokio = { version = "1", features = ["macros", "rt", "sync"] }
+
+[dev-dependencies]
+doot-agent-runtime = { path = "../.." }
+doot-runtime-testing = { path = "../../testing" }
+dunce = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+uuid = { version = "1", features = ["v4"] }

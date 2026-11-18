@@ -10,6 +10,7 @@
     "includes": [
       "**",
       "!agent-runtime/tests/fixtures",
+      "!agent-runtime/adapters/*/tests/fixtures",
       "!agent-runtime/bindings",
       "!agent-runtime/provider-api/bindings",
       "!bun.lock"

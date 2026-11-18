@@ -921,11 +921,26 @@ dependencies = [
 name = "doot"
 version = "0.1.0"
 dependencies = [
+ "doot-adapter-claude",
  "doot-agent-runtime",
  "serde",
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "doot-adapter-claude"
+version = "0.1.0"
+dependencies = [
+ "doot-adapter-support",
+ "doot-agent-runtime",
+ "doot-provider-api",
+ "doot-runtime-testing",
+ "dunce",
+ "tempfile",
  "tokio",
  "uuid",
 ]
@@ -968,6 +983,17 @@ dependencies = [
  "serde",
  "tokio",
  "ts-rs",
+ "uuid",
+]
+
+[[package]]
+name = "doot-runtime-testing"
+version = "0.1.0"
+dependencies = [
+ "doot-agent-runtime",
+ "doot-provider-api",
+ "tempfile",
+ "tokio",
  "uuid",
 ]
 

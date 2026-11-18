@@ -1,8 +1,10 @@
 [workspace]
 members = [
     "agent-runtime",
+    "agent-runtime/adapters/claude",
     "agent-runtime/adapters/support",
     "agent-runtime/provider-api",
+    "agent-runtime/testing",
     "apps/desktop/src-tauri",
 ]
 resolver = "3"

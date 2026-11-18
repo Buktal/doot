@@ -25,7 +25,7 @@
     "active": true,
     "targets": "all",
     "resources": {
-      "../../../providers/claude-bridge/dist/claude-bridge.mjs": "providers/claude-bridge.mjs"
+      "../../../agent-runtime/adapters/claude/bridge/dist/claude-bridge.mjs": "providers/claude-bridge.mjs"
     },
     "icon": [
       "icons/32x32.png",

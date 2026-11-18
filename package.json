@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite apps/desktop",
     "build": "tsc && vite build apps/desktop",
-    "build:claude": "cd providers/claude-bridge && bun install --frozen-lockfile --omit=optional --ignore-scripts && bun run build",
+    "build:claude": "cd agent-runtime/adapters/claude/bridge && bun install --frozen-lockfile --omit=optional --ignore-scripts && bun run build",
     "build:contracts": "cargo test -p doot-provider-api -p doot-agent-runtime export_bindings",
     "lint": "biome check",
     "lint:fix": "biome check --write",
