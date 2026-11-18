@@ -37,7 +37,7 @@ agent-runtime/
     support/                       多个适配器共用的 CLI 发现、进程监管与消息处理
 ```
 
-**Provider 与协议的对应关系。** Claude Code、Codex、Gemini 等是用户选择并保存在线程上的 Provider。以 Gemini 和 Qwen 为例，两条内置声明保留各自的 ID、命令和启动参数，共用 `adapters/acp/`。四个原生适配器各自提供自身的名称、能力和连接规则，`catalog.rs` 集中选用其实现。当前四个原生 Provider 加上十条 ACP 声明，对应五种适配器实现。旧线程中的 Provider ID 和原生会话标识应继续解析到原有接入方式。 [Doot 的 ACP 声明][doot-acp] · [按线程选择适配器][doot-runtime] · [Kettu 的协议分派][kettu-drivers]
+**Provider 与协议的对应关系。** Claude Code、Codex、Gemini 等是用户选择并保存在线程上的 Provider。以 Gemini 和 Qwen 为例，两条内置声明保留各自的 ID、命令和启动参数，共用 `adapters/acp/`。四个原生适配器各自提供自身的名称、能力和连接规则，`catalog.rs` 集中选用其实现。当前四个原生 Provider 加上十三条 ACP 声明，对应五种适配器实现。旧线程中的 Provider ID 和原生会话标识应继续解析到原有接入方式。 [Doot 的 ACP 声明][doot-acp] · [按线程选择适配器][doot-runtime] · [Kettu 的协议分派][kettu-drivers]
 
 **编译依赖与运行顺序。** 桌面将资源路径交给 `adapters` 装配入口，再把得到的适配器传给 `AgentRuntime::open`。核心与具体适配器共同依赖 `provider-api`。Rust 定义适配器命令和事件并生成 TypeScript 类型，面向界面的线程快照和订阅属于 Runtime 接口。一次 Claude 发送依次经过 Runtime、Claude 的 Rust 适配器、Node SDK 桥、用户安装的 Claude CLI。SQLite 由 Runtime 写入。 [当前 Tauri 装配][doot-host] · [现有契约][doot-provider] · [生成类型的模型][doot-model] · [前端类型入口][doot-ui-types] · [Claude 桥接][doot-claude]
 

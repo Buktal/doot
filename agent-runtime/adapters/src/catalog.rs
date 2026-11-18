@@ -9,7 +9,7 @@ use doot_adapter_opencode::OpenCodeAdapter;
 use doot_adapter_pi::PiAdapter;
 use doot_provider_api::ProviderAdapter;
 
-// 大厂 ACP agent 清单；bin 与 ACP 参数取自 Kettu catalog 的实测声明。
+// 大厂与主流 ACP agent 清单；bin 与 ACP 参数取自 Kettu catalog 的实测声明。
 pub const ACP_AGENTS: &[AcpAgentDef] = &[
     AcpAgentDef {
         id: "gemini",
@@ -70,6 +70,24 @@ pub const ACP_AGENTS: &[AcpAgentDef] = &[
         name: "Qoder CLI",
         bin: "qoder",
         args: &["--acp"],
+    },
+    AcpAgentDef {
+        id: "cursor",
+        name: "Cursor CLI",
+        bin: "cursor-agent",
+        args: &["acp"],
+    },
+    AcpAgentDef {
+        id: "amp",
+        name: "Amp",
+        bin: "amp-acp",
+        args: &[],
+    },
+    AcpAgentDef {
+        id: "junie",
+        name: "Junie",
+        bin: "junie",
+        args: &["--acp=true"],
     },
 ];
 
