@@ -89,6 +89,30 @@ pub const ACP_AGENTS: &[AcpAgentDef] = &[
         bin: "junie",
         args: &["--acp=true"],
     },
+    AcpAgentDef {
+        id: "minimax",
+        name: "MiniMax Code",
+        bin: "mcode",
+        args: &["acp"],
+    },
+    AcpAgentDef {
+        id: "deepseek",
+        name: "DeepSeek Harness",
+        bin: "dsh",
+        args: &["--profile", "acp"],
+    },
+    AcpAgentDef {
+        id: "omp",
+        name: "Oh My Pi",
+        bin: "omp",
+        args: &["acp"],
+    },
+    AcpAgentDef {
+        id: "hermes",
+        name: "Hermes Agent",
+        bin: "hermes",
+        args: &["acp"],
+    },
 ];
 
 // 装配全部内置 Provider：四个原生适配器加 ACP 目录声明；claude_bridge 为桌面打包携带的桥资源路径。
