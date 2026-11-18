@@ -1,3 +1,5 @@
+// Codex 适配器：经 stdio 连接 `codex app-server`，按版本协商 JSON-RPC，
+// 覆盖多线程复用、审批反向请求与原生会话恢复。
 mod interaction;
 
 use std::{path::PathBuf, time::Duration};
@@ -331,7 +333,7 @@ impl Session {
         let Some((interaction, pending)) = interaction::decode(id.clone(), method, params) else {
             return self.peer.reject(id).await;
         };
-        let request = crate::model::InteractionRequest {
+        let request = doot_provider_api::InteractionRequest {
             id: Uuid::new_v4(),
             turn_id: turn.driver.id(),
             interaction,

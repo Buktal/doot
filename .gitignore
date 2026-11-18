@@ -1,29 +1,34 @@
-# Logs
+# 日志
 logs
 *.log
+lerna-debug.log*
 npm-debug.log*
+pnpm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
 
+# 依赖
 node_modules
+
+# 构建产物（前端与 Rust）
 dist
 dist-ssr
+target
+
+# 本地配置
 *.local
 AGENTS.local.md
 
-# Tauri / Rust
-target
-
-# Editor directories and files
+# 编辑器与系统文件
+.DS_Store
+.idea
 .vscode/*
 !.vscode/extensions.json
-.idea
-.DS_Store
-*.suo
-*.ntvs*
 *.njsproj
+*.ntvs*
 *.sln
+*.suo
 *.sw?
+
+# 临时目录
 /.scratch/

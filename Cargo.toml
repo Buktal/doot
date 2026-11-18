@@ -2,6 +2,7 @@
 members = [
     "agent-runtime",
     "agent-runtime/adapters/claude",
+    "agent-runtime/adapters/codex",
     "agent-runtime/adapters/support",
     "agent-runtime/provider-api",
     "agent-runtime/testing",

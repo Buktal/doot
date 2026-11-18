@@ -1,10 +1,7 @@
 use std::{collections::BTreeMap, path::Path, time::Duration};
 
 use super::{
-    providers::{
-        ProviderFuture, ProviderSession, acp, codex::CodexAdapter, opencode::OpenCodeAdapter,
-        pi::PiAdapter,
-    },
+    providers::{ProviderFuture, ProviderSession, acp, opencode::OpenCodeAdapter, pi::PiAdapter},
     *,
 };
 use tokio::time::timeout;
@@ -313,13 +310,6 @@ async fn approval_replies_validate_options_and_cancel_releases_the_request() {
         Err(RuntimeError::RequestClosed)
     ));
     runtime.shutdown().await;
-}
-
-// peer 为 node 脚本 fixture，依赖系统 Node。
-#[tokio::test]
-async fn codex_round_trips_native_approvals_cancellation_and_resume() {
-    let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex.js");
-    protocol_round_trip(Arc::new(CodexAdapter), &peer).await;
 }
 
 // peer 为 node 脚本 fixture，依赖系统 Node。

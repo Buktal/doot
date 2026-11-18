@@ -922,6 +922,7 @@ name = "doot"
 version = "0.1.0"
 dependencies = [
  "doot-adapter-claude",
+ "doot-adapter-codex",
  "doot-agent-runtime",
  "serde",
  "tauri",
@@ -940,6 +941,19 @@ dependencies = [
  "doot-provider-api",
  "doot-runtime-testing",
  "dunce",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "doot-adapter-codex"
+version = "0.1.0"
+dependencies = [
+ "doot-adapter-support",
+ "doot-provider-api",
+ "doot-runtime-testing",
+ "serde_json",
  "tempfile",
  "tokio",
  "uuid",
