@@ -5,9 +5,10 @@ use std::sync::Arc;
 use doot_adapter_claude::ClaudeAdapter;
 use doot_adapter_codex::CodexAdapter;
 use doot_adapter_opencode::OpenCodeAdapter;
+use doot_adapter_pi::PiAdapter;
 use doot_agent_runtime::{
     AgentRuntime,
-    providers::{ProviderAdapter, acp, pi::PiAdapter},
+    providers::{ProviderAdapter, acp},
 };
 use tauri::{Manager, RunEvent, path::BaseDirectory};
 

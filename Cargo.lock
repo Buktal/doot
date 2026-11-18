@@ -924,6 +924,7 @@ dependencies = [
  "doot-adapter-claude",
  "doot-adapter-codex",
  "doot-adapter-opencode",
+ "doot-adapter-pi",
  "doot-agent-runtime",
  "serde",
  "tauri",
@@ -968,6 +969,20 @@ dependencies = [
  "doot-provider-api",
  "doot-runtime-testing",
  "reqwest",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "doot-adapter-pi"
+version = "0.1.0"
+dependencies = [
+ "doot-adapter-support",
+ "doot-provider-api",
+ "doot-runtime-testing",
+ "dunce",
  "serde_json",
  "tempfile",
  "tokio",

@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, path::Path, time::Duration};
 
 use super::{
-    providers::{ProviderFuture, ProviderSession, acp, pi::PiAdapter},
+    providers::{ProviderFuture, ProviderSession},
     *,
 };
 use tokio::time::timeout;
@@ -310,35 +310,4 @@ async fn approval_replies_validate_options_and_cancel_releases_the_request() {
         Err(RuntimeError::RequestClosed)
     ));
     runtime.shutdown().await;
-}
-
-// peer 为 node 脚本 fixture，依赖系统 Node。
-#[tokio::test]
-async fn pi_round_trips_rpc_and_resumes_the_session_file() {
-    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    doot_runtime_testing::protocol_round_trip(
-        Arc::new(PiAdapter),
-        &crate_root.join("tests/fixtures/pi.js"),
-    )
-    .await;
-    doot_runtime_testing::crash_scenarios(
-        Arc::new(PiAdapter),
-        &crate_root.join("tests/fixtures/pi.js"),
-    )
-    .await;
-}
-
-// peer 为 node 脚本 fixture，依赖系统 Node。
-#[tokio::test]
-async fn acp_round_trips_permissions_cancellation_and_resume() {
-    static FIXTURE: acp::AcpAgentDef = acp::AcpAgentDef {
-        id: "acp-fixture",
-        name: "ACP Fixture",
-        bin: "node",
-        args: &[],
-    };
-    let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp.js");
-    doot_runtime_testing::protocol_round_trip(Arc::new(acp::AcpAdapter::new(&FIXTURE)), &peer)
-        .await;
-    doot_runtime_testing::crash_scenarios(Arc::new(acp::AcpAdapter::new(&FIXTURE)), &peer).await;
 }

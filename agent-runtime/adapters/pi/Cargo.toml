@@ -1,0 +1,18 @@
+[package]
+name = "doot-adapter-pi"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+doot-adapter-support = { path = "../support" }
+doot-provider-api = { path = "../../provider-api" }
+dunce = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+doot-runtime-testing = { path = "../../testing" }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt"] }

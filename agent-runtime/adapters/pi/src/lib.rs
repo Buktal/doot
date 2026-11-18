@@ -1,3 +1,5 @@
+// Pi 适配器：经 stdio 连接 `pi --mode rpc`，连接前把内嵌的审批扩展物化到临时目录
+// 并经 `--extension` 注入；覆盖原生会话文件绑定、恢复与扩展界面请求。
 mod interaction;
 
 use std::{path::PathBuf, sync::OnceLock, time::Duration};
@@ -19,7 +21,7 @@ use doot_provider_api::{
 
 // 审批扩展在 Pi 进程内加载；源码内嵌本包，启动前物化到临时目录经 --extension 注入。
 // 扩展用纯 JS 编写并保持 .js 后缀，避免游离于 tsconfig 之外的 .ts 触发编辑器误报。
-const EXTENSION_SOURCE: &str = include_str!("pi/extension.js");
+const EXTENSION_SOURCE: &str = include_str!("extension.js");
 
 pub struct PiAdapter;
 

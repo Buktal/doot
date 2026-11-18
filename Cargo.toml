@@ -4,6 +4,7 @@ members = [
     "agent-runtime/adapters/claude",
     "agent-runtime/adapters/codex",
     "agent-runtime/adapters/opencode",
+    "agent-runtime/adapters/pi",
     "agent-runtime/adapters/support",
     "agent-runtime/provider-api",
     "agent-runtime/testing",
