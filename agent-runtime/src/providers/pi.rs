@@ -6,18 +6,15 @@ use serde_json::{Value, json};
 use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
 
-use super::{
-    ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
-    SessionContext,
-    turn::{NativeOutcome, TurnDriver},
-};
-use crate::{
-    model::{
-        InteractionReply, InteractionRequest, ProviderCapabilities, ProviderDescription,
-        ProviderSettings, ProviderStatus,
-    },
+use doot_adapter_support::{
     process::{self, JsonProcess},
     session,
+    turn::{NativeOutcome, TurnDriver},
+};
+use doot_provider_api::{
+    InteractionReply, InteractionRequest, ProviderAdapter, ProviderCapabilities, ProviderCommand,
+    ProviderDescription, ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings,
+    ProviderStatus, SessionContext,
 };
 
 // 审批扩展在 Pi 进程内加载；源码内嵌本包，启动前物化到临时目录经 --extension 注入。

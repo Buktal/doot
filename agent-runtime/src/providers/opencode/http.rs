@@ -13,7 +13,8 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use crate::{model::ProviderSettings, process};
+use doot_adapter_support::process;
+use doot_provider_api::ProviderSettings;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Generation {

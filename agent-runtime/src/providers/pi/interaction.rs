@@ -1,10 +1,8 @@
 // Pi 扩展界面请求与统一交互请求的互相映射。
 use serde_json::{Value, json};
 
-use crate::{
-    model::{Interaction, InteractionReply, Question, QuestionAnswer},
-    session,
-};
+use doot_adapter_support::session;
+use doot_provider_api::{Interaction, InteractionReply, Question, QuestionAnswer};
 
 pub(super) fn is_interactive(event: &Value) -> bool {
     event["id"].is_string()

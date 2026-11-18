@@ -4,7 +4,6 @@ pub mod claude;
 pub mod codex;
 pub mod opencode;
 pub mod pi;
-pub(crate) mod turn;
 
 pub use doot_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,

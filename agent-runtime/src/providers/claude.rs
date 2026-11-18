@@ -8,13 +8,10 @@ use tokio::{
     time::{Instant, sleep_until},
 };
 
-use super::{
-    ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
-    SessionContext,
-};
-use crate::{
-    model::{ProviderCapabilities, ProviderDescription, ProviderSettings, ProviderStatus},
-    process::{self, JsonProcess},
+use doot_adapter_support::process::{self, JsonProcess};
+use doot_provider_api::{
+    ProviderAdapter, ProviderCapabilities, ProviderCommand, ProviderDescription, ProviderEvent,
+    ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus, SessionContext,
 };
 
 pub struct ClaudeAdapter {

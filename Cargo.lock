@@ -931,10 +931,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "doot-adapter-support"
+version = "0.1.0"
+dependencies = [
+ "doot-provider-api",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "doot-agent-runtime"
 version = "0.1.0"
 dependencies = [
  "agent-client-protocol",
+ "doot-adapter-support",
  "doot-provider-api",
  "dunce",
  "futures",

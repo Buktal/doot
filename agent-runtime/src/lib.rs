@@ -1,7 +1,5 @@
 pub mod model;
-mod process;
 pub mod providers;
-mod session;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -515,7 +513,7 @@ async fn stop_watchdog(
     generation: Uuid,
     turn_id: Uuid,
 ) {
-    sleep_until(Instant::now() + session::INTERRUPT_DEADLINE).await;
+    sleep_until(Instant::now() + doot_adapter_support::session::INTERRUPT_DEADLINE).await;
     let Some(inner) = inner.upgrade() else {
         return;
     };

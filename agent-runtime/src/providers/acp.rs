@@ -24,17 +24,14 @@ use agent_client_protocol::{
 use tokio::{process::Child, sync::mpsc, time::timeout};
 use uuid::Uuid;
 
-use super::{
-    ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
-    SessionContext,
+use doot_adapter_support::{
+    process, session,
     turn::{NativeOutcome, terminal_status},
 };
-use crate::{
-    model::{
-        Interaction, InteractionOption, InteractionReply, InteractionRequest, ProviderCapabilities,
-        ProviderDescription, ProviderSettings, ProviderStatus,
-    },
-    process, session,
+use doot_provider_api::{
+    Interaction, InteractionOption, InteractionReply, InteractionRequest, ProviderAdapter,
+    ProviderCapabilities, ProviderCommand, ProviderDescription, ProviderEvent, ProviderFuture,
+    ProviderSession, ProviderSettings, ProviderStatus, SessionContext,
 };
 
 // 一家 ACP agent 的接入声明：bin 为用户安装的全局命令，args 进入 ACP 模式。

@@ -3,12 +3,12 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::{model::InteractionOption, providers::ProviderEvent};
+use doot_provider_api::{InteractionOption, ProviderEvent};
 
 // Provider 确认中断的最长等待，超时由 Runtime 的中断监视兜底结束轮次。
-pub(crate) const INTERRUPT_DEADLINE: Duration = Duration::from_secs(15);
+pub const INTERRUPT_DEADLINE: Duration = Duration::from_secs(15);
 
-pub(crate) async fn emit(
+pub async fn emit(
     events: &mpsc::Sender<ProviderEvent>,
     provider: &str,
     event: ProviderEvent,
@@ -19,7 +19,7 @@ pub(crate) async fn emit(
         .map_err(|_| format!("Doot 已关闭 {provider} 会话"))
 }
 
-pub(crate) fn option(id: &str, label: &str, description: Option<&str>) -> InteractionOption {
+pub fn option(id: &str, label: &str, description: Option<&str>) -> InteractionOption {
     InteractionOption {
         id: id.into(),
         label: label.into(),

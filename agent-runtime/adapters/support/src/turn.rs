@@ -4,8 +4,7 @@ use std::collections::HashMap;
 
 use uuid::Uuid;
 
-use super::ProviderEvent;
-use crate::model::TurnStatus;
+use doot_provider_api::{ProviderEvent, TurnStatus};
 
 // 原生侧报告的本轮结果事实；终态由 TurnDriver 的唯一规则裁决。
 pub enum NativeOutcome {

@@ -6,18 +6,15 @@ use serde_json::{Value, json};
 use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
 
-use super::{
-    ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
-    SessionContext,
-    turn::{NativeOutcome, TurnDriver},
-};
-use crate::{
-    model::{
-        InteractionReply, ProviderCapabilities, ProviderDescription, ProviderSettings,
-        ProviderStatus,
-    },
+use doot_adapter_support::{
     process::{self, JsonProcess},
     session,
+    turn::{NativeOutcome, TurnDriver},
+};
+use doot_provider_api::{
+    InteractionReply, ProviderAdapter, ProviderCapabilities, ProviderCommand, ProviderDescription,
+    ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus,
+    SessionContext,
 };
 use interaction::PendingRequest;
 

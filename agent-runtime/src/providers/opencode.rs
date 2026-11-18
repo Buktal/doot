@@ -17,17 +17,14 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use super::{
-    ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
-    SessionContext,
+use doot_adapter_support::{
+    process, session,
     turn::{NativeOutcome, TurnDriver},
 };
-use crate::{
-    model::{
-        InteractionReply, InteractionRequest, ProviderCapabilities, ProviderDescription,
-        ProviderSettings, ProviderStatus,
-    },
-    process, session,
+use doot_provider_api::{
+    InteractionReply, InteractionRequest, ProviderAdapter, ProviderCapabilities, ProviderCommand,
+    ProviderDescription, ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings,
+    ProviderStatus, SessionContext,
 };
 use http::{Endpoint, Generation, Sse};
 use interaction::PendingRequest;

@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "agent-runtime",
+    "agent-runtime/adapters/support",
     "agent-runtime/provider-api",
     "apps/desktop/src-tauri",
 ]

@@ -4,9 +4,9 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use super::http::{Endpoint, Generation};
-use crate::{
-    model::{Interaction, InteractionOption, InteractionReply, Question, QuestionAnswer},
-    session,
+use doot_adapter_support::session;
+use doot_provider_api::{
+    Interaction, InteractionOption, InteractionReply, Question, QuestionAnswer,
 };
 
 pub(super) struct PendingRequest {

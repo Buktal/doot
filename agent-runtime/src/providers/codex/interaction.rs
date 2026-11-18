@@ -2,10 +2,8 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use crate::{
-    model::{Interaction, InteractionReply, Question, QuestionAnswer},
-    session,
-};
+use doot_adapter_support::session;
+use doot_provider_api::{Interaction, InteractionReply, Question, QuestionAnswer};
 
 pub(super) struct PendingRequest {
     pub native_id: Value,
