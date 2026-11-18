@@ -1,5 +1,5 @@
 // ACP 适配器：经 agent-client-protocol 连接各家 agent 的 `--acp` 入口，
-// 多家大厂 agent 以目录声明（AcpAgentDef）共用本实现；声明收编至 catalog 前，宿主从此处取用。
+// 多家 agent 以目录声明（AcpAgentDef）共用本实现，声明清单由装配 crate 的 catalog 持有。
 mod transport;
 
 use std::{
@@ -43,70 +43,6 @@ pub struct AcpAgentDef {
     pub bin: &'static str,
     pub args: &'static [&'static str],
 }
-
-// 大厂 ACP agent 清单；bin 与 ACP 参数取自 Kettu catalog 的实测声明。
-pub const BIG_VENDOR_AGENTS: &[AcpAgentDef] = &[
-    AcpAgentDef {
-        id: "gemini",
-        name: "Gemini CLI",
-        bin: "gemini",
-        args: &["--acp"],
-    },
-    AcpAgentDef {
-        id: "copilot",
-        name: "GitHub Copilot CLI",
-        bin: "copilot",
-        args: &["--acp"],
-    },
-    AcpAgentDef {
-        id: "qwen",
-        name: "Qwen Code",
-        bin: "qwen",
-        args: &["--acp"],
-    },
-    AcpAgentDef {
-        id: "kimi",
-        name: "Kimi Code",
-        bin: "kimi",
-        args: &["acp"],
-    },
-    AcpAgentDef {
-        id: "codebuddy",
-        name: "CodeBuddy Code",
-        bin: "codebuddy",
-        args: &["--acp"],
-    },
-    AcpAgentDef {
-        id: "grok",
-        name: "Grok CLI",
-        bin: "grok",
-        args: &["agent", "stdio"],
-    },
-    AcpAgentDef {
-        id: "bob",
-        name: "IBM Bob",
-        bin: "bob",
-        args: &["acp"],
-    },
-    AcpAgentDef {
-        id: "mistral-vibe",
-        name: "Mistral Vibe",
-        bin: "vibe-acp",
-        args: &[],
-    },
-    AcpAgentDef {
-        id: "antigravity",
-        name: "Google Antigravity",
-        bin: "agy",
-        args: &["acp"],
-    },
-    AcpAgentDef {
-        id: "qoder",
-        name: "Qoder CLI",
-        bin: "qoder",
-        args: &["--acp"],
-    },
-];
 
 pub struct AcpAdapter {
     def: &'static AcpAgentDef,

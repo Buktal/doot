@@ -921,13 +921,8 @@ dependencies = [
 name = "doot"
 version = "0.1.0"
 dependencies = [
- "doot-adapter-acp",
- "doot-adapter-claude",
- "doot-adapter-codex",
- "doot-adapter-opencode",
- "doot-adapter-pi",
+ "doot-adapters",
  "doot-agent-runtime",
- "doot-provider-api",
  "serde",
  "tauri",
  "tauri-build",
@@ -1015,6 +1010,22 @@ dependencies = [
  "serde_json",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "doot-adapters"
+version = "0.1.0"
+dependencies = [
+ "doot-adapter-acp",
+ "doot-adapter-claude",
+ "doot-adapter-codex",
+ "doot-adapter-opencode",
+ "doot-adapter-pi",
+ "doot-agent-runtime",
+ "doot-provider-api",
+ "doot-runtime-testing",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
