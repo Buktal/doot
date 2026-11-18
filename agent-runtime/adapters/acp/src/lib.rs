@@ -1,3 +1,5 @@
+// ACP 适配器：经 agent-client-protocol 连接各家 agent 的 `--acp` 入口，
+// 多家大厂 agent 以目录声明（AcpAgentDef）共用本实现；声明收编至 catalog 前，宿主从此处取用。
 mod transport;
 
 use std::{

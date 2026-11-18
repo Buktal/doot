@@ -921,15 +921,32 @@ dependencies = [
 name = "doot"
 version = "0.1.0"
 dependencies = [
+ "doot-adapter-acp",
  "doot-adapter-claude",
  "doot-adapter-codex",
  "doot-adapter-opencode",
  "doot-adapter-pi",
  "doot-agent-runtime",
+ "doot-provider-api",
  "serde",
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "doot-adapter-acp"
+version = "0.1.0"
+dependencies = [
+ "agent-client-protocol",
+ "doot-adapter-support",
+ "doot-provider-api",
+ "doot-runtime-testing",
+ "futures",
+ "serde_json",
+ "tempfile",
  "tokio",
  "uuid",
 ]
@@ -1004,16 +1021,11 @@ dependencies = [
 name = "doot-agent-runtime"
 version = "0.1.0"
 dependencies = [
- "agent-client-protocol",
- "doot-adapter-support",
  "doot-provider-api",
- "doot-runtime-testing",
  "dunce",
- "futures",
  "reqwest",
  "rusqlite",
  "serde",
- "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

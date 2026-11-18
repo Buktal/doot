@@ -1,5 +1,4 @@
 pub mod model;
-pub mod providers;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -11,8 +10,8 @@ use std::{
     time::Duration,
 };
 
+use doot_provider_api::{ProviderAdapter, ProviderCommand, ProviderEvent, SessionContext};
 use model::*;
-use providers::{ProviderAdapter, ProviderCommand, ProviderEvent, SessionContext};
 use store::Store;
 use tokio::{
     sync::{Mutex, broadcast, mpsc, watch},
@@ -506,6 +505,9 @@ impl State {
     }
 }
 
+// Provider 确认中断的最长等待，超时由停止监视兜底结束轮次。
+const INTERRUPT_DEADLINE: Duration = Duration::from_secs(15);
+
 // Provider 未在截止时间内确认中断时，由 Runtime 兜底结束轮次并回收连接；持有弱引用，不阻止 Runtime 释放。
 async fn stop_watchdog(
     inner: Weak<RuntimeInner>,
@@ -513,7 +515,7 @@ async fn stop_watchdog(
     generation: Uuid,
     turn_id: Uuid,
 ) {
-    sleep_until(Instant::now() + doot_adapter_support::session::INTERRUPT_DEADLINE).await;
+    sleep_until(Instant::now() + INTERRUPT_DEADLINE).await;
     let Some(inner) = inner.upgrade() else {
         return;
     };

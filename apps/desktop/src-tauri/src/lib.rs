@@ -2,14 +2,13 @@ mod ipc;
 
 use std::sync::Arc;
 
+use doot_adapter_acp::{AcpAdapter, BIG_VENDOR_AGENTS};
 use doot_adapter_claude::ClaudeAdapter;
 use doot_adapter_codex::CodexAdapter;
 use doot_adapter_opencode::OpenCodeAdapter;
 use doot_adapter_pi::PiAdapter;
-use doot_agent_runtime::{
-    AgentRuntime,
-    providers::{ProviderAdapter, acp},
-};
+use doot_agent_runtime::AgentRuntime;
+use doot_provider_api::ProviderAdapter;
 use tauri::{Manager, RunEvent, path::BaseDirectory};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -28,8 +27,8 @@ pub fn run() {
             let opencode: Arc<dyn ProviderAdapter> = Arc::new(OpenCodeAdapter::default());
             let mut adapters: Vec<Arc<dyn ProviderAdapter>> = vec![claude, codex, opencode, pi];
             // 大厂 agent 经 ACP 统一接入：每家一条 catalog 声明，运行时行为由同一 adapter 提供。
-            for def in acp::BIG_VENDOR_AGENTS {
-                adapters.push(Arc::new(acp::AcpAdapter::new(def)));
+            for def in BIG_VENDOR_AGENTS {
+                adapters.push(Arc::new(AcpAdapter::new(def)));
             }
             let runtime = AgentRuntime::open(&data_dir.join("agent.sqlite3"), adapters)?;
             app.manage(runtime);

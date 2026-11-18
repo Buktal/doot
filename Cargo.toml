@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "agent-runtime",
+    "agent-runtime/adapters/acp",
     "agent-runtime/adapters/claude",
     "agent-runtime/adapters/codex",
     "agent-runtime/adapters/opencode",

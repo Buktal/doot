@@ -1,9 +1,7 @@
 use std::{collections::BTreeMap, path::Path, time::Duration};
 
-use super::{
-    providers::{ProviderFuture, ProviderSession},
-    *,
-};
+use super::*;
+use doot_provider_api::{ProviderFuture, ProviderSession};
 use tokio::time::timeout;
 
 struct ReplayAdapter(&'static str);
