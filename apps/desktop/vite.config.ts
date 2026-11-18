@@ -13,7 +13,7 @@ export default defineConfig(() => ({
 
   // 应用源码别名 @/…，与根 tsconfig 的 paths 保持一致；@contracts 为纯类型导入，无需在此注册。
   resolve: {
-    alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
+    alias: { "@": fileURLToPath(new URL("./ui", import.meta.url)) },
   },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`

@@ -13,7 +13,7 @@
     "noEmit": true,
     "types": ["@types/bun"],
     "paths": {
-      "@/*": ["./apps/desktop/src/*"],
+      "@/*": ["./apps/desktop/ui/*"],
       "@contracts": ["./agent-runtime/bindings/index.ts"]
     },
     "jsx": "react-jsx",
@@ -23,6 +23,6 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["apps/desktop/src"],
+  "include": ["apps/desktop/ui"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

@@ -10,7 +10,9 @@ use std::{
     time::Duration,
 };
 
-use doot_provider_api::{ProviderAdapter, ProviderCommand, ProviderEvent, SessionContext};
+use doot_provider_api::{
+    ProviderAdapter, ProviderCommand, ProviderEvent, SessionContext, WorkspaceBinding,
+};
 use model::*;
 use store::Store;
 use tokio::{
@@ -127,36 +129,22 @@ impl AgentRuntime {
     }
 
     pub async fn create_thread(&self, input: CreateThread) -> Result<Thread, RuntimeError> {
-        let description = self.provider(&input.provider.provider)?.description();
-        let mut provider = input.provider;
-        let workspace = if let Some(url) = provider
-            .server_url
-            .as_deref()
-            .filter(|url| !url.trim().is_empty())
-        {
-            let url =
-                reqwest::Url::parse(url.trim()).map_err(|_| RuntimeError::InvalidServerUrl)?;
-            if !description.supports_server_url
-                || !matches!(url.scheme(), "http" | "https")
-                || !url.username().is_empty()
-                || url.password().is_some()
-                || url.query().is_some()
-                || url.fragment().is_some()
-                || url.host_str().is_none()
-            {
-                return Err(RuntimeError::InvalidServerUrl);
+        // 连接规则归各适配器裁决：归一化失败按无效服务地址上报，工作目录按本地或远端语义处理。
+        let adapter = self.provider(&input.provider.provider)?;
+        let mut provider = adapter
+            .normalize_settings(input.provider)
+            .map_err(|_| RuntimeError::InvalidServerUrl)?;
+        let workspace = match adapter.workspace_binding(&provider) {
+            WorkspaceBinding::Remote => {
+                if input.workspace.as_os_str().is_empty() {
+                    return Err(RuntimeError::WorkspaceNotFound);
+                }
+                input.workspace
             }
-            provider.server_url = Some(url.into());
-            if input.workspace.as_os_str().is_empty() {
-                return Err(RuntimeError::WorkspaceNotFound);
-            }
-            input.workspace
-        } else {
-            provider.server_url = None;
-            dunce::canonicalize(&input.workspace)
+            WorkspaceBinding::Local => dunce::canonicalize(&input.workspace)
                 .ok()
                 .filter(|path| path.is_dir())
-                .ok_or(RuntimeError::WorkspaceNotFound)?
+                .ok_or(RuntimeError::WorkspaceNotFound)?,
         };
         if let Some(path) = provider.executable_path.as_mut() {
             if path.as_os_str().is_empty() {

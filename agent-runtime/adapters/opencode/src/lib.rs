@@ -26,7 +26,7 @@ use doot_adapter_support::{
 use doot_provider_api::{
     InteractionReply, InteractionRequest, ProviderAdapter, ProviderCapabilities, ProviderCommand,
     ProviderDescription, ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings,
-    ProviderStatus, SessionContext,
+    ProviderStatus, SessionContext, WorkspaceBinding,
 };
 use http::{Endpoint, Generation, Sse};
 use interaction::PendingRequest;
@@ -57,6 +57,41 @@ impl ProviderAdapter for OpenCodeAdapter {
                 question: true,
                 resume: true,
             },
+        }
+    }
+
+    // 连接规则：服务地址仅接受无凭据、无查询与片段的 http/https 主机，归一化后保存。
+    fn normalize_settings(
+        &self,
+        mut settings: ProviderSettings,
+    ) -> Result<ProviderSettings, String> {
+        let Some(url) = settings
+            .server_url
+            .as_deref()
+            .filter(|url| !url.trim().is_empty())
+        else {
+            settings.server_url = None;
+            return Ok(settings);
+        };
+        let url = reqwest::Url::parse(url.trim()).map_err(|_| "服务地址格式无效".to_string())?;
+        if !matches!(url.scheme(), "http" | "https")
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || url.host_str().is_none()
+        {
+            return Err("服务地址仅支持不含凭据与参数的 HTTP/HTTPS 地址".into());
+        }
+        settings.server_url = Some(url.into());
+        Ok(settings)
+    }
+
+    // 远端连接的工作目录由远端解释；本机 serve 的目录由 Runtime 规范化校验。
+    fn workspace_binding(&self, settings: &ProviderSettings) -> WorkspaceBinding {
+        match settings.server_url.as_deref() {
+            Some(url) if !url.trim().is_empty() => WorkspaceBinding::Remote,
+            _ => WorkspaceBinding::Local,
         }
     }
 
@@ -458,5 +493,51 @@ impl Session {
 
     async fn emit(&self, event: ProviderEvent) -> Result<(), String> {
         session::emit(&self.events, "OpenCode", event).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings(url: Option<&str>) -> ProviderSettings {
+        ProviderSettings {
+            provider: "opencode".into(),
+            executable_path: None,
+            server_url: url.map(Into::into),
+        }
+    }
+
+    // 连接规则契约：合法地址归一化保存，非法形态逐类拒绝，空值视为未设置。
+    #[test]
+    fn normalizes_and_rejects_server_urls() {
+        let adapter = OpenCodeAdapter::default();
+        let ok = adapter
+            .normalize_settings(settings(Some(" http://127.0.0.1:4096 ")))
+            .unwrap();
+        assert_eq!(ok.server_url.as_deref(), Some("http://127.0.0.1:4096/"));
+        assert_eq!(
+            adapter.workspace_binding(&ok),
+            WorkspaceBinding::Remote,
+            "远端地址应按远端语义处理工作目录"
+        );
+
+        let empty = adapter.normalize_settings(settings(Some("  "))).unwrap();
+        assert_eq!(empty.server_url, None);
+        assert_eq!(adapter.workspace_binding(&empty), WorkspaceBinding::Local);
+
+        for invalid in [
+            "ftp://127.0.0.1",
+            "http://user:pass@127.0.0.1",
+            "http://127.0.0.1/?x=1",
+            "http://127.0.0.1/#frag",
+            "http://",
+            "not a url",
+        ] {
+            assert!(
+                adapter.normalize_settings(settings(Some(invalid))).is_err(),
+                "应拒绝无效服务地址：{invalid}"
+            );
+        }
     }
 }

@@ -17,6 +17,34 @@ pub trait ProviderAdapter: Send + Sync {
     fn description(&self) -> ProviderDescription;
     fn probe(&self, settings: ProviderSettings) -> ProviderFuture<ProviderStatus>;
     fn connect(&self, context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>>;
+
+    // 归一化实例配置：空服务地址视为未设置；声明不支持服务地址的 Provider 拒绝非空值。协议专属连接规则由适配器覆写。
+    fn normalize_settings(
+        &self,
+        mut settings: ProviderSettings,
+    ) -> Result<ProviderSettings, String> {
+        match settings.server_url.as_deref() {
+            Some(url) if !url.trim().is_empty() => {
+                if !self.description().supports_server_url {
+                    return Err("此 Provider 不支持服务地址".into());
+                }
+            }
+            _ => settings.server_url = None,
+        }
+        Ok(settings)
+    }
+
+    // 工作目录语义（按归一化后的配置裁决）：本地目录由 Runtime 规范化并校验存在，远端连接的目录由远端解释、仅需非空。
+    fn workspace_binding(&self, _settings: &ProviderSettings) -> WorkspaceBinding {
+        WorkspaceBinding::Local
+    }
+}
+
+// 归一化后的工作目录归属。
+#[derive(Debug, PartialEq, Eq)]
+pub enum WorkspaceBinding {
+    Local,
+    Remote,
 }
 
 // 打开会话所需的上下文：工作目录、实例配置与可选的原生会话标识（恢复时提供）。

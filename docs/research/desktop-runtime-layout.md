@@ -1,5 +1,7 @@
 # Doot 桌面应用、Agent Runtime 与 Provider 的布局方案
 
+> 本篇评估基于 2026-11-18 的工作树；推荐方案已于后续迁移落地，文内链接随迁移指向当前代码位置，正文中的旧路径保留为当时的记录。
+
 对照 Doot 于 2026-11-18 的工作树、Kettu 同日的提交、T3 Code 于 2026-11-17 的提交以及 ZCode v3.18.2。评估依据是 Doot 的桌面优先定位、用户自备 CLI 的分发策略及原生协议与 ACP 双轨接入的决策。 [Kettu 提交 63a7d8d][kettu-revision] · [T3 Code 提交 6ef2c05][t3-revision] · [ZCode 提交 fec9759][z-revision]
 
 ## Doot 当前的职责与依赖
@@ -146,23 +148,23 @@ Kettu 在同一棵 `src/` 下组织桌面主进程 `main/`、预加载桥 `prelo
 [tauri-layout]: https://v2.tauri.app/start/project-structure/
 [vite-entry]: https://vite.dev/guide/#index-html-and-project-root
 [cargo-workspace]: https://doc.rust-lang.org/cargo/reference/workspaces.html#the-members-and-exclude-fields
-[doot-client]: ../../apps/desktop/src/agent/client.ts
+[doot-client]: ../../apps/desktop/ui/agent/client.ts
 [doot-ipc]: ../../apps/desktop/src-tauri/src/ipc.rs
 [doot-host]: ../../apps/desktop/src-tauri/src/lib.rs
-[doot-runtime]: ../../crates/agent-runtime/src/lib.rs
-[doot-store]: ../../crates/agent-runtime/src/store.rs
-[doot-provider]: ../../crates/agent-runtime/src/providers/mod.rs
-[doot-claude]: ../../crates/agent-runtime/src/providers/claude.rs
-[doot-pi]: ../../crates/agent-runtime/src/providers/pi.rs
+[doot-runtime]: ../../agent-runtime/src/lib.rs
+[doot-store]: ../../agent-runtime/src/store.rs
+[doot-provider]: ../../agent-runtime/provider-api/src/lib.rs
+[doot-claude]: ../../agent-runtime/adapters/claude/src/lib.rs
+[doot-pi]: ../../agent-runtime/adapters/pi/src/lib.rs
 [doot-bundle]: ../../apps/desktop/src-tauri/tauri.conf.json
-[doot-tests]: ../../crates/agent-runtime/src/tests.rs
+[doot-tests]: ../../agent-runtime/src/tests.rs
 [doot-readme]: ../../README.md
-[doot-opencode]: ../../crates/agent-runtime/src/providers/opencode.rs
+[doot-opencode]: ../../agent-runtime/adapters/opencode/src/lib.rs
 [doot-js]: ../../package.json
-[doot-model]: ../../crates/agent-runtime/src/model.rs
-[doot-ui-types]: ../../apps/desktop/src/agent/types.ts
-[doot-bridge-build]: ../../providers/claude-bridge/package.json
-[doot-acp]: ../../crates/agent-runtime/src/providers/acp.rs
+[doot-model]: ../../agent-runtime/src/model.rs
+[doot-ui-types]: ../../apps/desktop/ui/agent/types.ts
+[doot-bridge-build]: ../../agent-runtime/adapters/claude/bridge/package.json
+[doot-acp]: ../../agent-runtime/adapters/acp/src/lib.rs
 [kettu-revision]: https://github.com/KettuAI/Kettu/commit/63a7d8d14d4cdc86e07f10452ae67e813a2512aa
 [kettu-layout]: https://github.com/KettuAI/Kettu/blob/63a7d8d14d4cdc86e07f10452ae67e813a2512aa/AGENTS.md#L72-L88
 [kettu-workspace]: https://github.com/KettuAI/Kettu/blob/63a7d8d14d4cdc86e07f10452ae67e813a2512aa/pnpm-workspace.yaml#L1-L2
