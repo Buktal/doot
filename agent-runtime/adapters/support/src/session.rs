@@ -1,12 +1,7 @@
-// 会话共享辅助：中断截止、事件发射与交互选项构造，供各 Provider 适配器复用。
-use std::time::Duration;
-
+// 会话共享辅助：事件发射与交互选项构造，供各 Provider 适配器复用。
 use tokio::sync::mpsc;
 
 use doot_provider_api::{InteractionOption, ProviderEvent};
-
-// Provider 确认中断的最长等待，超时由 Runtime 的中断监视兜底结束轮次。
-pub const INTERRUPT_DEADLINE: Duration = Duration::from_secs(15);
 
 pub async fn emit(
     events: &mpsc::Sender<ProviderEvent>,

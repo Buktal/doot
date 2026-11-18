@@ -1,8 +1,10 @@
-// catalog 验收：内置清单完整且 ID 唯一；新增 ACP 声明按独立 Provider ID 列出、探测、启动并恢复。
+// catalog 验收：内置清单完整且 ID 唯一；新增 ACP 声明并入装配集后按独立 Provider ID 列出、探测、启动并恢复。
 use std::{path::Path, path::PathBuf, sync::Arc};
 
 use doot_adapter_acp::{AcpAdapter, AcpAgentDef};
 use doot_adapters::{ACP_AGENTS, builtin_adapters};
+use doot_agent_runtime::AgentRuntime;
+use doot_provider_api::ProviderAdapter;
 use doot_runtime_testing::protocol_round_trip;
 
 #[test]
@@ -32,7 +34,23 @@ async fn new_acp_declaration_serves_an_independent_provider_id() {
         bin: "node",
         args: &[],
     };
-    // 新声明经同一 catalog 装配路径提供：探测、双段交互、中断与重启恢复都以独立 ID 完成。
+    let extra: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::new(&EXTRA));
+
+    // 新声明并入 catalog 装配集：Runtime 列出它且不与内置 Provider 冲突。
+    let folder = tempfile::tempdir().unwrap();
+    let mut assembled = builtin_adapters(PathBuf::from("claude-bridge.mjs"));
+    assembled.push(extra.clone());
+    let runtime = AgentRuntime::open(&folder.path().join("runtime.sqlite3"), assembled).unwrap();
+    let ids: Vec<_> = runtime
+        .providers()
+        .iter()
+        .map(|description| description.id)
+        .collect();
+    assert!(ids.contains(&"acp-extra"));
+    assert!(ids.contains(&"opencode"));
+    drop(runtime);
+
+    // 探测、双段交互、中断与重启恢复以该声明的独立 Provider ID 完成。
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("acp/tests/fixtures/acp.js");
-    protocol_round_trip(Arc::new(AcpAdapter::new(&EXTRA)), &fixture).await;
+    protocol_round_trip(extra, &fixture).await;
 }
