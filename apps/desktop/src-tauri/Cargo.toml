@@ -20,6 +20,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 doot-adapter-claude = { path = "../../../agent-runtime/adapters/claude" }
 doot-adapter-codex = { path = "../../../agent-runtime/adapters/codex" }
+doot-adapter-opencode = { path = "../../../agent-runtime/adapters/opencode" }
 doot-agent-runtime = { path = "../../../agent-runtime" }
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"

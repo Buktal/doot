@@ -10,7 +10,7 @@ yarn-error.log*
 # 依赖
 node_modules
 
-# 构建产物（前端与 Rust）
+# 构建产物
 dist
 dist-ssr
 target

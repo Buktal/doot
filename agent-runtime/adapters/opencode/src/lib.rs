@@ -1,3 +1,5 @@
+// OpenCode 适配器：按需启动 `opencode serve` 或连接实例配置的 Server URL，
+// 按版本选用 1.x / 2.x 协议模块，共用 HTTP / SSE 与进程监管。
 mod http;
 mod interaction;
 

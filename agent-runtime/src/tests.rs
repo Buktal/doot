@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, path::Path, time::Duration};
 
 use super::{
-    providers::{ProviderFuture, ProviderSession, acp, opencode::OpenCodeAdapter, pi::PiAdapter},
+    providers::{ProviderFuture, ProviderSession, acp, pi::PiAdapter},
     *,
 };
 use tokio::time::timeout;
@@ -316,12 +316,12 @@ async fn approval_replies_validate_options_and_cancel_releases_the_request() {
 #[tokio::test]
 async fn pi_round_trips_rpc_and_resumes_the_session_file() {
     let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    protocol_round_trip(
+    doot_runtime_testing::protocol_round_trip(
         Arc::new(PiAdapter),
         &crate_root.join("tests/fixtures/pi.js"),
     )
     .await;
-    crash_scenarios(
+    doot_runtime_testing::crash_scenarios(
         Arc::new(PiAdapter),
         &crate_root.join("tests/fixtures/pi.js"),
     )
@@ -338,227 +338,7 @@ async fn acp_round_trips_permissions_cancellation_and_resume() {
         args: &[],
     };
     let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp.js");
-    protocol_round_trip(Arc::new(acp::AcpAdapter::new(&FIXTURE)), &peer).await;
-    crash_scenarios(Arc::new(acp::AcpAdapter::new(&FIXTURE)), &peer).await;
-}
-
-// 进程死亡是跨 provider 的运行时路径：活跃轮次失败、等待中的请求清空、
-// 线程重新发送即重开新进程并续接原生会话。
-async fn crash_scenarios(adapter: Arc<dyn ProviderAdapter>, executable: &Path) {
-    let folder = tempfile::tempdir().unwrap();
-    let database = folder.path().join("runtime.sqlite3");
-    let provider = ProviderSettings {
-        provider: adapter.description().id.into(),
-        executable_path: Some(executable.into()),
-        server_url: None,
-    };
-    let runtime = AgentRuntime::open(&database, [adapter]).unwrap();
-    let thread = runtime
-        .create_thread(CreateThread {
-            workspace: folder.path().into(),
-            provider,
-        })
-        .await
-        .unwrap()
-        .id;
-    let limit = Duration::from_secs(25);
-    let mut subscription = runtime.subscribe(thread).await.unwrap();
-
-    let mid_turn = Uuid::new_v4();
-    runtime
-        .send(thread, mid_turn, "crash".into())
-        .await
-        .unwrap();
-    let failed = next_change(&mut subscription, limit, |event| {
-        matches!(
-            event,
-            ThreadChange::TurnState {
-                status: TurnStatus::Failed,
-                ..
-            }
-        )
-    })
-    .await;
-    let ThreadChange::TurnState { turn_id, .. } = failed else {
-        unreachable!()
-    };
-    assert_eq!(turn_id, mid_turn);
-
-    // 审批等待中进程死亡：审批请求是否送达取决于竞速，两种结果都合法，
-    // 契约是轮次失败、无残留请求。
-    let during_approval = Uuid::new_v4();
-    runtime
-        .send(thread, during_approval, "crash-approval".into())
-        .await
-        .unwrap();
-    let crashed = next_change(&mut subscription, limit, |event| {
-        matches!(
-            event,
-            ThreadChange::TurnState {
-                status: TurnStatus::Failed,
-                ..
-            }
-        )
-    })
-    .await;
-    let ThreadChange::TurnState { turn_id, .. } = crashed else {
-        unreachable!()
-    };
-    assert_eq!(turn_id, during_approval);
-    assert!(runtime.snapshot(thread).await.unwrap().requests.is_empty());
-
-    let recovered = send_complete(&runtime, thread, Uuid::new_v4(), "resume", limit).await;
-    assert_eq!(
-        recovered.status,
-        TurnStatus::Completed,
-        "{:?}",
-        recovered.error
-    );
-    assert_eq!(recovered.response, "resumed");
-    assert!(
-        runtime
-            .snapshot(thread)
-            .await
-            .unwrap()
-            .thread
-            .native_session
-            .is_some()
-    );
-    runtime.shutdown().await;
-}
-
-// peer 为 node 脚本 fixture，依赖系统 Node。
-#[tokio::test]
-async fn opencode_round_trips_both_http_and_sse_protocols() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    for file in ["opencode-v1.js", "opencode-v2.js"] {
-        protocol_round_trip(Arc::new(OpenCodeAdapter::default()), &fixtures.join(file)).await;
-    }
-}
-
-async fn protocol_round_trip(adapter: Arc<dyn ProviderAdapter>, executable: &Path) {
-    let folder = tempfile::tempdir().unwrap();
-    let database = folder.path().join("runtime.sqlite3");
-    let provider = ProviderSettings {
-        provider: adapter.description().id.into(),
-        executable_path: Some(executable.into()),
-        server_url: None,
-    };
-    let runtime = AgentRuntime::open(&database, [adapter.clone()]).unwrap();
-    assert!(matches!(
-        runtime.probe(provider.clone()).await.unwrap(),
-        ProviderStatus::Available { .. }
-    ));
-    let thread = runtime
-        .create_thread(CreateThread {
-            workspace: folder.path().into(),
-            provider,
-        })
-        .await
-        .unwrap()
-        .id;
-    let limit = Duration::from_secs(25);
-    let mut subscription = runtime.subscribe(thread).await.unwrap();
-    runtime
-        .send(thread, Uuid::new_v4(), "approve".into())
-        .await
-        .unwrap();
-    let ThreadChange::InteractionOpened { request } =
-        next_change(&mut subscription, limit, |event| {
-            matches!(event, ThreadChange::InteractionOpened { .. })
-        })
-        .await
-    else {
-        unreachable!()
-    };
-    let Interaction::Approval { options, .. } = request.interaction else {
-        panic!("Expected the fixture to ask for approval");
-    };
-    runtime
-        .respond(
-            thread,
-            request.id,
-            InteractionReply::Choose {
-                option_id: options[0].id.clone(),
-            },
-        )
-        .await
-        .unwrap();
-    let ThreadChange::InteractionOpened { request } =
-        next_change(&mut subscription, limit, |event| {
-            matches!(event, ThreadChange::InteractionOpened { .. })
-        })
-        .await
-    else {
-        unreachable!()
-    };
-    // 第二段交互在原生协议里是提问；ACP 里是选项承载在权限请求上，按类型取选项作答。
-    let reply = match request.interaction {
-        Interaction::Approval { options, .. } => {
-            let chosen = options
-                .iter()
-                .find(|option| option.label == "Blue")
-                .unwrap();
-            InteractionReply::Choose {
-                option_id: chosen.id.clone(),
-            }
-        }
-        Interaction::Question { questions } => {
-            let question = &questions[0];
-            let chosen = question
-                .options
-                .iter()
-                .find(|option| option.label == "Blue")
-                .unwrap();
-            InteractionReply::Answer {
-                answers: BTreeMap::from([(
-                    question.id.clone(),
-                    QuestionAnswer::Choices {
-                        option_ids: vec![chosen.id.clone()],
-                    },
-                )]),
-            }
-        }
-    };
-    runtime.respond(thread, request.id, reply).await.unwrap();
-    next_change(&mut subscription, limit, |event| {
-        matches!(
-            event,
-            ThreadChange::TurnState {
-                status: TurnStatus::Completed,
-                ..
-            }
-        )
-    })
-    .await;
-    assert_eq!(
-        runtime.snapshot(thread).await.unwrap().turns[0]
-            .response
-            .to_lowercase(),
-        "blue"
-    );
-
-    let interrupted = Uuid::new_v4();
-    runtime
-        .send(thread, interrupted, "interrupt".into())
-        .await
-        .unwrap();
-    runtime.interrupt(thread, interrupted).await.unwrap();
-    next_change(&mut subscription, limit, |event| {
-        matches!(
-            event,
-            ThreadChange::TurnState {
-                status: TurnStatus::Interrupted,
-                ..
-            }
-        )
-    })
-    .await;
-    runtime.shutdown().await;
-    drop(runtime);
-
-    let reopened = AgentRuntime::open(&database, [adapter]).unwrap();
-    let resumed = send_complete(&reopened, thread, Uuid::new_v4(), "resume", limit).await;
-    assert_eq!(resumed.response, "resumed");
-    reopened.shutdown().await;
+    doot_runtime_testing::protocol_round_trip(Arc::new(acp::AcpAdapter::new(&FIXTURE)), &peer)
+        .await;
+    doot_runtime_testing::crash_scenarios(Arc::new(acp::AcpAdapter::new(&FIXTURE)), &peer).await;
 }

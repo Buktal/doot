@@ -20,4 +20,5 @@ ts-rs = { version = "12.0.1", features = ["uuid-impl"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [dev-dependencies]
+doot-runtime-testing = { path = "testing" }
 tempfile = "3"
