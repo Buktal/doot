@@ -20,3 +20,9 @@ bun run tauri dev
 - 前端检查：`bun run lint`（Biome）与 `bunx tsc -b`。
 
 [技术文档索引](docs/README.md)
+
+## 致谢
+
+部分设计参考了以下开源项目：
+
+[T3Code](https://github.com/pingdotgg/t3code) · [ZCode](https://github.com/zai-org/ZCode) · [LoopForge](https://github.com/Tencent/LoopForge) · [Kettu](https://github.com/kettuAI/kettu)
