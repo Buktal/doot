@@ -9,6 +9,7 @@
   "files": {
     "includes": [
       "**",
+      "!apps/desktop/ui/components/ui",
       "!core/adapters/*/tests/fixtures",
       "!core/bindings",
       "!core/provider-api/bindings",
