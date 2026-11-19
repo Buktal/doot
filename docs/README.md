@@ -3,6 +3,7 @@
 ## 架构
 
 - [Doot 目标架构](architecture/overview.md)
+- [桌面 UI 层架构](architecture/ui-layer.md)
 - [ADR 0001 · 使用用户安装的 Agent CLI](adr/0001-use-user-agent-cli.md)
 - [ADR 0002 · 双轨 Provider 接入](adr/0002-two-track-provider-access.md)
 
@@ -13,6 +14,7 @@
 - [T3 Code Provider 的安装与分发](research/t3code-provider-installation.md)
 - [T3 Code Provider 后端能力](research/t3code-provider-backend.md)
 - [Kettu Agent Host 架构](research/kettu-agent-host.md)
+- [腾讯 LoopForge 交付平台能力](research/loopforge-capabilities.md)
 - [AI 编码客户端前端依赖调研](research/frontend-stack-survey.md)
 - [Doot 前端依赖最终选型](research/frontend-stack-selections.md)
 - [Tauri 2 能力调研](research/tauri-2.md)

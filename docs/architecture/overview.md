@@ -24,11 +24,12 @@ Doot/
 │     │  ├─ agent/                      # 前端唯一后端入口
 │     │  │  ├─ client.ts                # IPC 命令和事件订阅
 │     │  │  ├─ projection.ts            # 事件 → UI 状态
-│     │  │  └─ types.ts                 # DTO 类型
-│     │  ├─ features/
-│     │  │  ├─ thread/                  # 会话界面
-│     │  │  ├─ approval/                # 审批界面
-│     │  │  └─ settings/                # 实例/工作区配置
+│     │  │  └─ types.ts                 # DTO 类型（重导出 @doot/contracts）
+│     │  ├─ components/
+│     │  │  └─ ui/                      # shadcn CLI 生成的基础组件（不手改）
+│     │  ├─ features/                   # 业务界面，按领域分子目录
+│     │  ├─ lib/                        # cn() 等共享工具
+│     │  ├─ App.css                     # 设计令牌唯一事实来源
 │     │  ├─ App.tsx
 │     │  └─ main.tsx
 │     ├─ src-tauri/                     # Tauri 壳（Tauri CLI 约定命名）
@@ -52,6 +53,7 @@ Doot/
 │  │  ├─ pi/                            # RPC、审批扩展与回放
 │  │  ├─ acp/                           # ACP 协议实现与回放
 │  │  └─ support/                       # 多适配器共用的 CLI 发现、进程监管与轮次骨架
+│  ├─ testing/                          # 集成回放 harness：真实 Runtime 驱动适配器全流程验收
 │  └─ bindings/                         # @doot/contracts 包：Runtime 投影生成物与手写 barrel（目录名为 ts-rs 默认输出目录）
 │
 ├─ docs/                                # 架构、协作与调研文档
@@ -70,3 +72,4 @@ Doot/
 ## 模块文档
 
 - [Agent Runtime 的 Provider 接入设计](agent-runtime.md)
+- [桌面 UI 层架构](ui-layer.md)
