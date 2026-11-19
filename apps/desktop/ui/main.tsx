@@ -1,7 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
-// 本地可变字体：正文与等宽，中文回退系统字体栈
+// Local variable fonts for body and monospace text; Chinese glyphs fall back to the system font stack.
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 

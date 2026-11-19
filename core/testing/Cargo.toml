@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-# Runtime 集成回放 harness：以真实 AgentRuntime 驱动各协议适配器的回放验收，仅作 dev-dependency 共用。
+# Runtime integration replay harness: drives replay acceptance for each protocol adapter through the real AgentRuntime, shared only as a dev-dependency.
 [dependencies]
 doot-agent-runtime = { path = ".." }
 doot-provider-api = { path = "../provider-api" }

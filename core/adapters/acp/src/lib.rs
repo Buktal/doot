@@ -1,5 +1,6 @@
-// ACP 适配器：经 agent-client-protocol 连接各家 agent 的 `--acp` 入口，
-// 多家 agent 以目录声明（AcpAgentDef）共用本实现，声明清单由装配 crate 的 catalog 持有。
+// ACP adapter: connects each agent's `--acp` entry over agent-client-protocol. Multiple
+// agents share this implementation through catalog declarations (AcpAgentDef), and the
+// declaration list lives in the assembly crate's catalog.
 mod transport;
 
 use std::{
@@ -36,7 +37,7 @@ use doot_provider_api::{
     ProviderSession, ProviderSettings, ProviderStatus, SessionContext,
 };
 
-// 一家 ACP agent 的接入声明：bin 为用户安装的全局命令，args 进入 ACP 模式。
+// Onboarding declaration for one ACP agent: bin is the user-installed global command, and args select ACP mode.
 pub struct AcpAgentDef {
     pub id: &'static str,
     pub name: &'static str,
@@ -54,7 +55,7 @@ impl AcpAdapter {
     }
 }
 
-// ACP v1 的请求权限是唯一交互通道；文本流、中断与恢复都在稳定面上。
+// Request permission is ACP v1's only interaction channel; text streaming, interrupts, and resume all sit on the stable surface.
 const CAPABILITIES: ProviderCapabilities = ProviderCapabilities {
     text_streaming: true,
     interrupt: true,
@@ -121,8 +122,9 @@ async fn run(
     input: mpsc::Receiver<ProviderCommand>,
     events: mpsc::Sender<ProviderEvent>,
 ) {
-    // 子进程退出即刻立牌：会话侧据此拒收新轮次并把失败交回断连路径，
-    // 避免对着已死会话发 prompt、把断连误报成协议错误。
+    // Flag subprocess exit immediately: the session side uses it to reject new turns and
+    // defer failure to the disconnect path, avoiding prompts sent to a dead session and
+    // disconnects misreported as protocol errors.
     let dead = Arc::new(AtomicBool::new(false));
     let peer = transport::bridge(stdin, stdout);
     let session_dead = dead.clone();
@@ -134,8 +136,10 @@ async fn run(
         dead.store(true, Ordering::Release);
         status
     });
-    // 协议连接在子进程退出后不会自行终止（出向仍开放），与进程退出竞速；
-    // 进程死后保留短暂窗口，让会话侧收尾，管道里已在途的消息（如审批请求）仍可送达。
+    // The protocol connection does not terminate on subprocess exit (the outbound side stays
+    // open), so it races the process exit; after death, keep a short window for the session
+    // side to wind down and for messages already in flight through the pipe (such as
+    // approval requests) to still arrive.
     let reason = tokio::select! {
         outcome = &mut protocol => match outcome {
             Ok(()) => "ACP 会话已关闭".to_string(),
@@ -168,8 +172,9 @@ struct Turn {
     started: bool,
 }
 
-// 单连接会话：首个 Start 建立或恢复 ACP 会话，之后按命令驱动轮次。
-// 审批请求的应答器暂存在 pending，用户回复或中断时回填协议响应。
+// Single-connection session: the first Start opens or resumes the ACP session, then drives
+// turns by command. Responders for approval requests wait in pending and are filled with the
+// protocol response when the user replies or the turn is interrupted.
 async fn conversation(
     cx: v1::ConnectionTo<Peer>,
     context: SessionContext,
@@ -204,7 +209,7 @@ async fn conversation(
                         return Err(agent_client_protocol::Error::internal_error());
                     }
                     if dead.load(Ordering::Acquire) {
-                        // 进程已死：不再对旧会话发 prompt，退出后由断连路径判定轮次失败。
+                        // Process already dead: send no more prompts to the stale session; the disconnect path marks the turn failed after exit.
                         return Ok(());
                     }
                     if session.is_none() {
@@ -277,8 +282,9 @@ async fn conversation(
                                     _ => NativeOutcome::Completed,
                                 },
                                 Err(_) if dead.load(Ordering::Acquire) => {
-                                    // 进程死亡导致的在途请求失败：错误细节不如断连原因准确，
-                                    // 不在此收尾，交由 Disconnected 把轮次判为进程退出失败。
+                                    // In-flight request failure caused by process death: the error
+                                    // detail is less accurate than the disconnect reason, so do not
+                                    // finish here; Disconnected rules the turn failed on process exit.
                                     return Ok(());
                                 }
                                 Err(error) => NativeOutcome::Failed(error.to_string()),
@@ -340,8 +346,9 @@ async fn start(
     .map_err(|_| agent_client_protocol::Error::internal_error())?
 }
 
-// 恢复优先走 session/resume（不重放历史，Doot 自有线程记录）；
-// agent 未声明该能力时退回 session/load 且不要求重放，两者都缺则报错。
+// Resume prefers session/resume (no history replay; Doot keeps its own thread records);
+// falls back to session/load without requesting replay when the agent does not declare the
+// capability, and errors when both are missing.
 async fn restore(
     cx: &v1::ConnectionTo<Peer>,
     native: &str,
@@ -375,7 +382,7 @@ async fn map_update(
     events: &mpsc::Sender<ProviderEvent>,
     update: SessionUpdate,
 ) -> Result<(), agent_client_protocol::Error> {
-    // 工具调用、计划、用量等 update 已在 wire 上，Doot UI 尚未消费，暂不映射。
+    // Tool call, plan, and usage updates are already on the wire but the Doot UI does not consume them yet, so they stay unmapped.
     let SessionUpdate::AgentMessageChunk(chunk) = update else {
         return Ok(());
     };

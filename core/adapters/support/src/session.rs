@@ -1,4 +1,4 @@
-// 会话共享辅助：事件发射与交互选项构造，供各 Provider 适配器复用。
+// Session sharing helpers: event emission and interaction option construction, reused by provider adapters.
 use tokio::sync::mpsc;
 
 use doot_provider_api::{InteractionOption, ProviderEvent};

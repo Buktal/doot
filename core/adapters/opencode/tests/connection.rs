@@ -1,4 +1,4 @@
-// OpenCode 连接规则契约：合法地址归一化保存、非法形态逐类拒绝、空值视为未设置。
+// OpenCode connection rules contract: valid URLs are normalized and stored, invalid shapes are rejected case by case, empty values count as unset.
 use doot_adapter_opencode::OpenCodeAdapter;
 use doot_provider_api::{ProviderAdapter, ProviderSettings, WorkspaceBinding};
 
@@ -10,7 +10,7 @@ fn settings(url: Option<&str>) -> ProviderSettings {
     }
 }
 
-// 连接规则契约：合法地址归一化保存，非法形态逐类拒绝，空值视为未设置。
+// Exercises each accepted and rejected URL shape against the adapter's rules.
 #[test]
 fn normalizes_and_rejects_server_urls() {
     let adapter = OpenCodeAdapter::default();

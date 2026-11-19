@@ -1,5 +1,6 @@
-// Claude Code 适配器：定位系统 Node 与用户安装的 Claude CLI，按需启动 bridge/ 下的 SDK 桥
-// 并经 stdio NDJSON 收发命令与事件；桥子工程保留独立构建入口，由桌面打包携带。
+// Claude Code adapter: locates the system Node and the user-installed Claude CLI, spawns the
+// SDK bridge under bridge/ on demand, and exchanges commands and events over stdio NDJSON;
+// the bridge subproject keeps its own build entry and ships with the desktop package.
 use std::{
     path::{Path, PathBuf},
     time::Duration,

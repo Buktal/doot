@@ -132,7 +132,7 @@ pub struct JsonProcess {
     stdout: Lines<BufReader<ChildStdout>>,
 }
 
-// 启动行协议子进程并拆出管道；调用方自行组帧（JsonProcess 的 NDJSON 或 ACP 的行传输）。
+// Spawns the line-protocol subprocess and splits out its pipes; the caller does its own framing (NDJSON for JsonProcess, line transport for ACP).
 pub fn spawn_piped(mut command: Command) -> Result<(Child, ChildStdin, ChildStdout), String> {
     let mut child = command
         .stdin(Stdio::piped())

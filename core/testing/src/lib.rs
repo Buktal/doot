@@ -1,5 +1,6 @@
-// Runtime 集成回放 harness：以真实 AgentRuntime 驱动适配器完成探测、创建线程、
-// 双段交互、中断与重启恢复的全流程验收；各协议工作包以 dev-dependency 复用。
+// Runtime integration replay harness: drives adapters through the real AgentRuntime for
+// end-to-end acceptance of probing, thread creation, two-stage interactions, interrupts,
+// and restart recovery; protocol work packages reuse it as a dev-dependency.
 use std::{collections::BTreeMap, path::Path, sync::Arc, time::Duration};
 
 use doot_agent_runtime::{
@@ -13,7 +14,7 @@ use doot_provider_api::{
 use tokio::time::timeout;
 use uuid::Uuid;
 
-// 在工作区内以指定 Provider 建线程，返回线程 ID。
+// Creates a thread with the given provider in the workspace and returns its ID.
 pub async fn new_thread(runtime: &AgentRuntime, workspace: &Path, provider: &str) -> Uuid {
     runtime
         .create_thread(CreateThread {
@@ -29,7 +30,7 @@ pub async fn new_thread(runtime: &AgentRuntime, workspace: &Path, provider: &str
         .id
 }
 
-// 等待下一条满足条件的线程变更，顺带校验事件序号连续。
+// Waits for the next thread change matching the predicate, also asserting event sequence continuity.
 pub async fn next_change(
     subscription: &mut ThreadSubscription,
     limit: Duration,
@@ -49,7 +50,7 @@ pub async fn next_change(
     .expect("Timed out waiting for runtime event")
 }
 
-// 发送一轮并等待终态，返回持久化后的轮次。
+// Sends one turn, waits for a terminal state, and returns the persisted turn.
 pub async fn send_complete(
     runtime: &AgentRuntime,
     thread_id: Uuid,
@@ -78,7 +79,7 @@ pub async fn send_complete(
         .unwrap()
 }
 
-// 全流程回放：探测可用、审批与提问双段交互、中断、重启后恢复原生会话。
+// Full round trip: probe availability, approval and question interactions in two stages, interrupt, and native session resume after restart.
 pub async fn protocol_round_trip(adapter: Arc<dyn ProviderAdapter>, executable: &Path) {
     let folder = tempfile::tempdir().unwrap();
     let database = folder.path().join("runtime.sqlite3");
@@ -135,7 +136,7 @@ pub async fn protocol_round_trip(adapter: Arc<dyn ProviderAdapter>, executable: 
     else {
         unreachable!()
     };
-    // 第二段交互在原生协议里是提问；ACP 里是选项承载在权限请求上，按类型取选项作答。
+    // The second interaction is a question in native protocols; ACP carries the options on a permission request, so answer by picking options per interaction type.
     let reply = match request.interaction {
         Interaction::Approval { options, .. } => {
             let chosen = options
@@ -206,8 +207,8 @@ pub async fn protocol_round_trip(adapter: Arc<dyn ProviderAdapter>, executable: 
     reopened.shutdown().await;
 }
 
-// 进程死亡是跨 provider 的运行时路径：活跃轮次失败、等待中的请求清空、
-// 线程重新发送即重开新进程并续接原生会话。
+// Process death is a provider-agnostic runtime path: active turns fail, pending requests
+// clear, and resending on the thread starts a new process and resumes the native session.
 pub async fn crash_scenarios(adapter: Arc<dyn ProviderAdapter>, executable: &Path) {
     let folder = tempfile::tempdir().unwrap();
     let database = folder.path().join("runtime.sqlite3");
@@ -248,8 +249,9 @@ pub async fn crash_scenarios(adapter: Arc<dyn ProviderAdapter>, executable: &Pat
     };
     assert_eq!(turn_id, mid_turn);
 
-    // 审批等待中进程死亡：审批请求是否送达取决于竞速，两种结果都合法，
-    // 契约是轮次失败、无残留请求。
+    // Process death while awaiting approval: whether the approval request is delivered
+    // depends on the race, so both outcomes are valid; the contract is a failed turn with
+    // no lingering requests.
     let during_approval = Uuid::new_v4();
     runtime
         .send(thread, during_approval, "crash-approval".into())

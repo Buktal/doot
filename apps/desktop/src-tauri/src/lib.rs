@@ -14,7 +14,7 @@ pub fn run() {
             let bridge = app
                 .path()
                 .resolve("providers/claude-bridge.mjs", BaseDirectory::Resource)?;
-            // 内置 Provider 的选择与 ACP 声明由装配 crate 的 catalog 持有，宿主只提供资源路径。
+            // Built-in provider selection and ACP declarations live in the assembly crate's catalog; the host only supplies resource paths.
             let runtime =
                 AgentRuntime::open(&data_dir.join("agent.sqlite3"), builtin_adapters(bridge))?;
             app.manage(runtime);

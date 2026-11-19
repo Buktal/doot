@@ -1,4 +1,4 @@
-// Pi 扩展界面请求与统一交互请求的互相映射。
+// Mapping between Pi extension UI requests and unified interaction requests.
 use serde_json::{Value, json};
 
 use doot_adapter_support::session;

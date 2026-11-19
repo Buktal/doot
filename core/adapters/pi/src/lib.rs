@@ -1,5 +1,6 @@
-// Pi 适配器：经 stdio 连接 `pi --mode rpc`，连接前把内嵌的审批扩展物化到临时目录
-// 并经 `--extension` 注入；覆盖原生会话文件绑定、恢复与扩展界面请求。
+// Pi adapter: connects to `pi --mode rpc` over stdio, materializing the embedded approval
+// extension into a temp directory before connecting and injecting it via `--extension`;
+// covers native session file binding, resume, and extension UI requests.
 mod interaction;
 
 use std::{path::PathBuf, sync::OnceLock, time::Duration};
@@ -19,8 +20,10 @@ use doot_provider_api::{
     ProviderStatus, SessionContext,
 };
 
-// 审批扩展在 Pi 进程内加载；源码内嵌本包，启动前物化到临时目录经 --extension 注入。
-// 扩展用纯 JS 编写并保持 .js 后缀，避免游离于 tsconfig 之外的 .ts 触发编辑器误报。
+// The approval extension loads inside the Pi process; its source is embedded in this crate
+// and materialized into a temp directory before launch, injected via --extension. The
+// extension is plain JS with a .js suffix so an orphaned .ts outside tsconfig does not
+// trigger editor false positives.
 const EXTENSION_SOURCE: &str = include_str!("extension.js");
 
 pub struct PiAdapter;
@@ -80,7 +83,7 @@ impl ProviderAdapter for PiAdapter {
     }
 }
 
-// 物化结果按进程缓存；失败也缓存，避免每次连接重复写入或重复报错。
+// The materialization result is cached per process, failures included, so repeated connections neither rewrite the file nor re-report the error.
 fn materialize_extension() -> Result<PathBuf, String> {
     static MATERIALIZED: OnceLock<Result<PathBuf, String>> = OnceLock::new();
     MATERIALIZED
@@ -339,7 +342,7 @@ impl Session {
             .await
     }
 
-    // 追加或对账文本块，转发骨架产生的 TextDelta。
+    // Appends to or reconciles a text block, forwarding the TextDelta produced by the skeleton.
     async fn push(&mut self, key: &str, text: &str, delta: bool) -> Result<(), String> {
         let event = self
             .turn
@@ -351,7 +354,7 @@ impl Session {
         Ok(())
     }
 
-    // 按终态唯一规则收尾当前轮次。
+    // Finishes the current turn by the single terminal-state rule.
     async fn finish(&mut self, outcome: NativeOutcome) -> Result<(), String> {
         if let Some(turn) = self.turn.take() {
             let event = turn.driver.finish(outcome);

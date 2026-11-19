@@ -212,7 +212,7 @@ fn read_thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
 }
 
 fn read_turn(row: &Row<'_>) -> rusqlite::Result<Turn> {
-    // 状态以字符串持久化，解析失败按列类型错误上报，避免契约 crate 依赖 rusqlite。
+    // Status values persist as strings; parse failures surface as column type errors so the contract crate never depends on rusqlite.
     let status = row.get::<_, String>("status")?;
     Ok(Turn {
         id: row.get("id")?,

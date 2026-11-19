@@ -1,4 +1,4 @@
-// catalog 验收：内置清单完整且 ID 唯一；新增 ACP 声明并入装配集后按独立 Provider ID 列出、探测、启动并恢复。
+// Catalog acceptance: the built-in list is complete with unique IDs; a new ACP declaration joins the assembled set and is listed, probed, started, and resumed under its own provider ID.
 use std::{path::Path, path::PathBuf, sync::Arc};
 
 use doot_adapter_acp::{AcpAdapter, AcpAgentDef};
@@ -17,7 +17,7 @@ fn catalog_lists_native_and_acp_providers_without_id_conflicts() {
     ids.sort();
     let expected = 4 + ACP_AGENTS.len();
     assert_eq!(ids.len(), expected);
-    // ID 全局唯一：Runtime 以 Provider ID 建索引，重复会让后注册者不可达。
+    // IDs are globally unique: the runtime indexes by provider ID, so duplicates would make later registrations unreachable.
     ids.dedup();
     assert_eq!(ids.len(), expected);
     for id in ["claude", "codex", "opencode", "pi"] {
@@ -25,7 +25,7 @@ fn catalog_lists_native_and_acp_providers_without_id_conflicts() {
     }
 }
 
-// peer 为 node 脚本 fixture（acp 工作包共用），依赖系统 Node。
+// The peer is a node script fixture (shared with the acp work package) and depends on system Node.
 #[tokio::test]
 async fn new_acp_declaration_serves_an_independent_provider_id() {
     static EXTRA: AcpAgentDef = AcpAgentDef {
@@ -36,7 +36,7 @@ async fn new_acp_declaration_serves_an_independent_provider_id() {
     };
     let extra: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::new(&EXTRA));
 
-    // 新声明并入 catalog 装配集：Runtime 列出它且不与内置 Provider 冲突。
+    // The new declaration joins the catalog's assembled set: the runtime lists it without conflicting with built-in providers.
     let folder = tempfile::tempdir().unwrap();
     let mut assembled = builtin_adapters(PathBuf::from("claude-bridge.mjs"));
     assembled.push(extra.clone());
@@ -50,7 +50,7 @@ async fn new_acp_declaration_serves_an_independent_provider_id() {
     assert!(ids.contains(&"opencode"));
     drop(runtime);
 
-    // 探测、双段交互、中断与重启恢复以该声明的独立 Provider ID 完成。
+    // Probing, two-stage interactions, interrupt, and restart recovery complete under the declaration's independent provider ID.
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("acp/tests/fixtures/acp.js");
     protocol_round_trip(extra, &fixture).await;
 }

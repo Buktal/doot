@@ -1,4 +1,4 @@
-// 权限与提问交互：把 SDK 的 canUseTool 回调桥接为线协议交互请求。
+// Permission and question interactions: bridges the SDK's canUseTool callback into wire-protocol interaction requests.
 import { randomUUID } from "node:crypto";
 import type {
   CanUseTool,
@@ -12,10 +12,10 @@ import type {
 import { emit, requests, runtime } from "./state";
 import { markStarted } from "./turns";
 
-// 审批选项 ID 同时用于构造请求与校验应答，共用常量避免两处字面量漂移。
+// The approval option ID builds the request and validates the reply; one shared constant keeps the two literals from drifting.
 const ALLOW_OPTION_ID = "allow";
 
-// 回应、中断、关闭三条路径先到先结算，结算时注销回调并广播 interactionClosed。
+// Reply, interrupt, and shutdown are three racing settle paths; whichever arrives first settles the request, deregistering the callback and broadcasting interactionClosed.
 function collectReply(
   request: InteractionRequest,
   signal: AbortSignal,
@@ -38,7 +38,7 @@ function collectReply(
   });
 }
 
-// 解析 AskUserQuestion 工具入参为协议问题，畸形项丢弃。
+// Parses AskUserQuestion tool input into protocol questions, dropping malformed items.
 function readQuestions(input: unknown): Question[] {
   if (!Array.isArray(input)) return [];
   return input.flatMap((item, index) => {
@@ -75,12 +75,12 @@ function readQuestions(input: unknown): Question[] {
   });
 }
 
-// 交互被拒绝或关闭时的 deny 结果。
+// Deny result used when an interaction is rejected or closed.
 function denied(): PermissionResult {
   return { behavior: "deny", message: "用户拒绝或关闭了这个请求。" };
 }
 
-// SDK 权限钩子：审批与提问转为交互请求，应答映射回权限结果。
+// SDK permission hook: approvals and questions become interaction requests, and replies map back to permission results.
 export const canUseTool: CanUseTool = async (tool, input, { signal }) => {
   const turn = runtime.active;
   if (!turn || turn.stopping || runtime.closing) return denied();

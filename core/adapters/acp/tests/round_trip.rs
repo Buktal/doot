@@ -1,10 +1,10 @@
-// ACP 工作包回放：权限审批、取消与原生会话恢复，含进程死亡场景。
+// ACP work package replay: permission approval, cancellation, and native session resume, including process death scenarios.
 use std::{path::Path, sync::Arc};
 
 use doot_adapter_acp::{AcpAdapter, AcpAgentDef};
 use doot_runtime_testing::{crash_scenarios, protocol_round_trip};
 
-// peer 为 node 脚本 fixture，依赖系统 Node。
+// The peer is a node script fixture and depends on system Node.
 #[tokio::test]
 async fn acp_round_trips_permissions_cancellation_and_resume() {
     static FIXTURE: AcpAgentDef = AcpAgentDef {

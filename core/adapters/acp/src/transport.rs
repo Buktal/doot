@@ -12,8 +12,9 @@ use tokio::{
     sync::mpsc::unbounded_channel,
 };
 
-// 子进程由 process.rs 启动，stdin/stdout 经两个 task 桥接为 crate 的行传输；
-// 读侧 EOF 或写侧失败都表现为流结束，由协议层判定断连。
+// The subprocess is spawned by process.rs; two tasks bridge stdin/stdout into the crate's
+// line transport. Read-side EOF and write-side failure both surface as stream end, and the
+// protocol layer declares the disconnect.
 pub fn bridge(stdin: ChildStdin, stdout: ChildStdout) -> impl ConnectTo<Client> {
     let (incoming_tx, incoming_rx) = mpsc::unbounded();
     tokio::spawn(async move {
@@ -37,7 +38,7 @@ pub fn bridge(stdin: ChildStdin, stdout: ChildStdout) -> impl ConnectTo<Client> 
     let (outgoing_tx, mut outgoing_rx) = unbounded_channel::<String>();
     tokio::spawn(async move {
         let mut stdin = stdin;
-        // Lines 的 sink 契约要求自带换行：crate 侧送来的是不含 \n 的完整行。
+        // The Lines sink contract expects lines to carry their own newline: the crate side delivers complete lines without \n.
         while let Some(line) = outgoing_rx.recv().await {
             let mut frame = line.into_bytes();
             frame.push(b'\n');
@@ -51,7 +52,7 @@ pub fn bridge(stdin: ChildStdin, stdout: ChildStdout) -> impl ConnectTo<Client> 
     Lines::new(Box::pin(LineSink(outgoing_tx)), Box::pin(incoming_rx))
 }
 
-// 行发送端：协议层写入的每行交给写 task；对端关闭视为管道破裂。
+// Line sender: each line written by the protocol layer goes to the write task; a closed peer surfaces as a broken pipe.
 struct LineSink(tokio::sync::mpsc::UnboundedSender<String>);
 
 impl Sink<String> for LineSink {

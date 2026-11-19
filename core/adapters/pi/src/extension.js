@@ -1,4 +1,4 @@
-// 注册 tool_call 钩子，把 Pi 的非只读工具调用转为用户确认，拒绝时阻断并说明原因。
+// Registers a tool_call hook that turns Pi's non-read-only tool calls into user confirmations; a decline blocks the call with a reason.
 export default function activate(pi) {
   const readOnly = new Set(["read", "ls", "find", "grep"]);
   pi.on("tool_call", async (event, context) => {

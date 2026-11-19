@@ -1,4 +1,4 @@
-// 入口：stdin 逐行读取命令并分发，管理桥接进程生命周期。
+// Entry point: reads commands line by line from stdin, dispatches them, and manages the bridge process lifecycle.
 import { createInterface, type Interface } from "node:readline";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ProviderCommand as Command } from "@doot/contracts";
@@ -14,7 +14,7 @@ import {
 } from "./state";
 import { finish } from "./turns";
 
-// 将一条线协议命令分发到共享运行时处理。
+// Dispatches one wire-protocol command to the shared runtime.
 async function handleCommand(command: Command) {
   switch (command.type) {
     case "start": {
@@ -63,7 +63,7 @@ async function handleCommand(command: Command) {
   }
 }
 
-// 主循环：启动校验与命令分发；异常跨函数抛给入口的统一错误出口。
+// Main loop: startup validation and command dispatch; exceptions propagate across functions to the single error exit at the entry point.
 async function main(input: Interface) {
   if (!executable) throw new Error("缺少 Claude 可执行文件路径。");
   for await (const line of input) {

@@ -10,7 +10,7 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
 
-  // 应用源码别名 @/…，与 apps/desktop/tsconfig 的 paths 保持一致；@doot/contracts 为纯类型导入（workspace 包），无需在此注册。
+  // Source alias @/… kept in sync with apps/desktop/tsconfig paths; @doot/contracts is a type-only workspace import and needs no registration here.
   resolve: {
     alias: { "@": fileURLToPath(new URL("./ui", import.meta.url)) },
   },

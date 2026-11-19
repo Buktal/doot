@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 
-// ACP v1 fixture：进程持一个会话，剧本由 prompt 文本选择。
-// approve：文本流 → 工具权限（allow_once/reject）→ 选择权限（Red/Blue）→ 完成轮次。
-// interrupt：文本流后等待取消，收到 session/cancel 即以 cancelled 收尾。
-// resume：恢复会话后直接完成。crash / crash-approval：轮次中途或审批等待中进程退出。
+// ACP v1 fixture: the process holds one session; the prompt text selects the script.
+// approve: text stream -> tool permission (allow_once/reject) -> choice permission (Red/Blue)
+// -> turn completed. interrupt: stream text, await cancellation, and finish with cancelled
+// once session/cancel arrives. resume: complete immediately after resuming the session.
+// crash / crash-approval: the process exits mid-turn or while awaiting approval.
 
 const CAPABILITIES = {
   loadSession: true,

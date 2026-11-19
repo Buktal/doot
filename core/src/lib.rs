@@ -129,7 +129,7 @@ impl AgentRuntime {
     }
 
     pub async fn create_thread(&self, input: CreateThread) -> Result<Thread, RuntimeError> {
-        // 连接规则归各适配器裁决：归一化失败按无效服务地址上报，工作目录按本地或远端语义处理。
+        // Connection rules belong to each adapter: settings normalization failures surface as an invalid server URL, and the workspace follows local or remote semantics.
         let adapter = self.provider(&input.provider.provider)?;
         let mut provider = adapter
             .normalize_settings(input.provider)
@@ -493,10 +493,10 @@ impl State {
     }
 }
 
-// Provider 确认中断的最长等待，超时由停止监视兜底结束轮次。
+// Maximum wait for the provider to acknowledge an interrupt; the stop watchdog finishes the turn on timeout.
 const INTERRUPT_DEADLINE: Duration = Duration::from_secs(15);
 
-// Provider 未在截止时间内确认中断时，由 Runtime 兜底结束轮次并回收连接；持有弱引用，不阻止 Runtime 释放。
+// Finishes the turn and reclaims the connection when the provider misses the interrupt deadline; holds a weak reference so it never keeps the runtime alive.
 async fn stop_watchdog(
     inner: Weak<RuntimeInner>,
     thread_id: Uuid,

@@ -1,5 +1,7 @@
-// Provider 契约：编排核心与各协议适配器共同依赖的接口、命令、事件与共享交互类型。
-// 契约 crate 不依赖具体协议与持久化实现，依赖方向由 Cargo 保证：核心与适配器只在此汇合。
+// Provider contracts: the interfaces, commands, events, and shared interaction types that
+// the orchestration core and protocol adapters jointly depend on. The contract crate has no
+// protocol or persistence dependencies; Cargo enforces the dependency direction, with the
+// core and adapters meeting only here.
 use std::{collections::BTreeMap, future::Future, path::PathBuf, pin::Pin};
 
 use serde::{Deserialize, Serialize};
@@ -7,18 +9,18 @@ use tokio::sync::mpsc;
 use ts_rs::TS;
 use uuid::Uuid;
 
-// 契约导出文件名：本 crate 的 #[ts(export)] 类型合并写入 bindings/contracts.ts。
+// Contract export file name: this crate's #[ts(export)] types merge into bindings/contracts.ts.
 const CONTRACTS_FILE: &str = "contracts.ts";
 
 pub type ProviderFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
-// 适配器接口：描述自身能力，按实例配置探测可用性，为线程打开或恢复一条原生会话。
+// Adapter interface: describes capabilities, probes availability for instance settings, and opens or resumes a native session for a thread.
 pub trait ProviderAdapter: Send + Sync {
     fn description(&self) -> ProviderDescription;
     fn probe(&self, settings: ProviderSettings) -> ProviderFuture<ProviderStatus>;
     fn connect(&self, context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>>;
 
-    // 归一化实例配置：空服务地址视为未设置；声明不支持服务地址的 Provider 拒绝非空值。协议专属连接规则由适配器覆写。
+    // Normalizes instance settings: an empty server URL counts as unset; providers that declare no server URL support reject non-empty values. Adapters override for protocol-specific connection rules.
     fn normalize_settings(
         &self,
         mut settings: ProviderSettings,
@@ -34,27 +36,27 @@ pub trait ProviderAdapter: Send + Sync {
         Ok(settings)
     }
 
-    // 工作目录语义（按归一化后的配置裁决）：本地目录由 Runtime 规范化并校验存在，远端连接的目录由远端解释、仅需非空。
+    // Workspace semantics, decided on normalized settings: local directories are canonicalized and existence-checked by the runtime; remote-connected directories are interpreted remotely and only need to be non-empty.
     fn workspace_binding(&self, _settings: &ProviderSettings) -> WorkspaceBinding {
         WorkspaceBinding::Local
     }
 }
 
-// 归一化后的工作目录归属。
+// Ownership of the workspace after normalization.
 #[derive(Debug, PartialEq, Eq)]
 pub enum WorkspaceBinding {
     Local,
     Remote,
 }
 
-// 打开会话所需的上下文：工作目录、实例配置与可选的原生会话标识（恢复时提供）。
+// Context needed to open a session: workspace, instance settings, and an optional native session identifier supplied on resume.
 pub struct SessionContext {
     pub workspace: PathBuf,
     pub settings: ProviderSettings,
     pub native_session: Option<String>,
 }
 
-// 一条已打开的原生会话：命令入口与有序事件流。
+// An open native session: a command entry point and an ordered event stream.
 pub struct ProviderSession {
     pub commands: mpsc::Sender<ProviderCommand>,
     pub events: mpsc::Receiver<ProviderEvent>,
@@ -122,12 +124,12 @@ pub enum TurnStatus {
 }
 
 impl TurnStatus {
-    // 是否为轮次终态；终态之后不再接受该轮次的事件。
+    // Whether this is a terminal turn state; no further events are accepted for the turn afterwards.
     pub fn is_terminal(self) -> bool {
         matches!(self, Self::Completed | Self::Interrupted | Self::Failed)
     }
 
-    // 持久化与线协议共用的字符串形式。
+    // String form shared by persistence and the wire protocol.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Starting => "starting",
@@ -139,7 +141,7 @@ impl TurnStatus {
         }
     }
 
-    // 从持久化的字符串还原；不匹配时返回 None，由调用方决定错误处理。
+    // Restores from a persisted string; returns None on mismatch so the caller chooses error handling.
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "starting" => Some(Self::Starting),
@@ -233,7 +235,7 @@ pub enum InteractionReply {
 }
 
 impl Interaction {
-    // 校验回复与交互的匹配：Dismiss 恒可，审批要求选项命中，问答要求逐题合法且无缺漏。
+    // Validates that a reply matches the interaction: Dismiss always passes, approvals require a listed option, and questions require a valid answer for every question.
     pub fn accepts(&self, reply: &InteractionReply) -> bool {
         match (self, reply) {
             (_, InteractionReply::Dismiss) => true,
@@ -285,14 +287,17 @@ pub enum ProviderCommand {
     Shutdown,
 }
 
-// 事件顺序契约（Runtime 的 State 按此校验，违规事件被静默丢弃）：
-// - SessionBound：每连接至多一次，先于该连接上的所有轮次事件
-// - TurnStarted：每轮至多一次，先于该轮的 TextDelta 与 InteractionOpened
-// - TextDelta：仅轮次存活期间；空文本无意义
-// - InteractionOpened / InteractionClosed 成对；轮次终结后到达的 Opened 被丢弃
-// - TurnFinished：每轮恰一次，终结该轮；在途交互随轮次终结而关闭
-// - Disconnected：连接级终态，是本连接的最后一条事件
-// 终态的唯一裁决规则见适配器共用的 turn 骨架：停止中一律 Interrupted。
+// Event ordering contract (enforced by the runtime State; violating events are dropped silently):
+// - SessionBound: at most once per connection, before all turn events on that connection
+// - TurnStarted: at most once per turn, before that turn's TextDelta and InteractionOpened
+// - TextDelta: only while the turn is alive; empty text carries no meaning
+// - InteractionOpened / InteractionClosed come in pairs; an Opened arriving after the turn
+//   ended is dropped
+// - TurnFinished: exactly once per turn, terminating it; in-flight interactions close with
+//   the turn
+// - Disconnected: the connection-level terminal state and the last event on that connection
+// The single terminal-state rule lives in the shared adapter turn skeleton: any turn in
+// stopping resolves to Interrupted.
 #[derive(Debug, Deserialize, TS)]
 #[serde(
     tag = "type",

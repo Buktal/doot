@@ -1,4 +1,4 @@
-# 日志
+# Logs
 logs
 *.log
 lerna-debug.log*
@@ -7,22 +7,22 @@ pnpm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# 依赖
+# Dependencies
 node_modules
 
-# 构建产物
+# Build artifacts
 dist
 dist-ssr
 target
 *.tsbuildinfo
 
-# 本地配置
+# Local configuration
 *.local
 AGENTS.local.md
 .agents/
 .claude/
 
-# 编辑器与系统文件
+# Editor and system files
 .DS_Store
 .idea
 .vscode/*
@@ -33,9 +33,9 @@ AGENTS.local.md
 *.suo
 *.sw?
 
-# 临时目录
+# Temporary directories
 /.scratch/
 /.zcode/
 
-# UI设计
+# UI design
 /.ui-design/

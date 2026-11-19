@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-# 内置适配器装配 crate：集中 Provider 选择与 ACP 启动声明，宿主只提供资源路径。
+# Built-in adapter assembly crate: centralizes provider selection and ACP launch declarations; the host only supplies resource paths.
 [dependencies]
 doot-adapter-acp = { path = "acp" }
 doot-adapter-claude = { path = "claude" }

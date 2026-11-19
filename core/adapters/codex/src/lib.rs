@@ -1,5 +1,5 @@
-// Codex 适配器：经 stdio 连接 `codex app-server`，按版本协商 JSON-RPC，
-// 覆盖多线程复用、审批反向请求与原生会话恢复。
+// Codex adapter: connects to `codex app-server` over stdio with version-negotiated JSON-RPC,
+// covering multi-thread reuse, approval reverse requests, and native session resume.
 mod interaction;
 
 use std::{path::PathBuf, time::Duration};
@@ -426,7 +426,7 @@ impl Session {
                 .is_some_and(|turn| turn.native.as_deref() == native)
     }
 
-    // 权威全文对账：只补发相对已累积部分的缺失尾部。
+    // Authoritative full-text reconciliation: forward only the missing tail relative to the accumulated portion.
     async fn complete_item(&mut self, item: &Value) -> Result<(), String> {
         if item["type"].as_str() != Some("agentMessage") {
             return Ok(());
@@ -437,7 +437,7 @@ impl Session {
         Ok(())
     }
 
-    // 追加或对账文本块，转发骨架产生的 TextDelta。
+    // Appends to or reconciles a text block, forwarding the TextDelta produced by the skeleton.
     async fn push(&mut self, key: &str, text: &str, delta: bool) -> Result<(), String> {
         let event = self
             .turn
@@ -449,7 +449,7 @@ impl Session {
         Ok(())
     }
 
-    // 收尾：保存原生轮次引用并按终态唯一规则发出 TurnFinished。
+    // Finishes: saves the native turn reference and emits TurnFinished by the single terminal-state rule.
     async fn finish(&mut self, outcome: NativeOutcome) -> Result<(), String> {
         if let Some(turn) = self.turn.take() {
             self.last_native_turn = turn.native;

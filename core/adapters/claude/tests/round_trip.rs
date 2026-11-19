@@ -1,4 +1,4 @@
-// Claude 工作包回放：经 SDK 桥的双向回放与重启恢复；真实 CLI 用例默认忽略。
+// Claude work package replay: bidirectional round trip through the SDK bridge with restart recovery; the real-CLI case is ignored by default.
 use std::{path::Path, sync::Arc, time::Duration};
 
 use doot_adapter_claude::ClaudeAdapter;
@@ -6,7 +6,7 @@ use doot_provider_api::{ProviderAdapter, TurnStatus};
 use doot_runtime_testing::{new_thread, protocol_round_trip, send_complete};
 use uuid::Uuid;
 
-// 依赖系统 Node 与已构建的 SDK 桥接（bun run build:claude）。
+// Depends on system Node and the built SDK bridge (bun run build:claude).
 #[tokio::test]
 async fn claude_round_trips_sdk_bridge_and_resumes_the_session() {
     let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));

@@ -1,7 +1,9 @@
-// 手写 barrel：@doot/contracts 包的唯一解析入口，合并两份 ts-rs 生成物。
-// 共享契约类型以 provider-api 的生成物为准（Runtime 生成物会内联同名依赖，勿从中取用），
-// 线程投影类型来自 Runtime；两侧生成物均由 CI 与 Rust 定义比对。
-// 目录名沿用 ts-rs 默认输出目录 bindings/：跨 crate 依赖生成假设该布局，属工具链必需作用域。
+// Hand-written barrel: the single resolution entry of the @doot/contracts package, merging the
+// two ts-rs generated files. Shared contract types come from the provider-api output (the
+// runtime output inlines same-named dependencies, so never import from it), and thread
+// projection types come from the runtime; CI compares both outputs against the Rust
+// definitions. The directory keeps ts-rs's default output name bindings/: cross-crate
+// generated dependencies assume that layout, making it a toolchain-mandated scope.
 export type {
   Interaction,
   InteractionOption,

@@ -1,5 +1,6 @@
-// OpenCode 适配器：按需启动 `opencode serve` 或连接实例配置的 Server URL，
-// 按版本选用 1.x / 2.x 协议模块，共用 HTTP / SSE 与进程监管。
+// OpenCode adapter: spawns `opencode serve` on demand or connects to the server URL from
+// instance settings, picks the 1.x / 2.x protocol modules by version, and shares HTTP / SSE
+// and process supervision.
 mod http;
 mod interaction;
 
@@ -60,7 +61,7 @@ impl ProviderAdapter for OpenCodeAdapter {
         }
     }
 
-    // 连接规则：服务地址仅接受无凭据、无查询与片段的 http/https 主机，归一化后保存。
+    // Connection rules: the server URL accepts only credential-free, query- and fragment-free http/https hosts, stored after normalization.
     fn normalize_settings(
         &self,
         mut settings: ProviderSettings,
@@ -87,7 +88,7 @@ impl ProviderAdapter for OpenCodeAdapter {
         Ok(settings)
     }
 
-    // 远端连接的工作目录由远端解释；本机 serve 的目录由 Runtime 规范化校验。
+    // The workspace of a remote connection is interpreted remotely; a locally served directory is canonicalized and checked by the runtime.
     fn workspace_binding(&self, settings: &ProviderSettings) -> WorkspaceBinding {
         match settings.server_url.as_deref() {
             Some(url) if !url.trim().is_empty() => WorkspaceBinding::Remote,
@@ -441,7 +442,7 @@ impl Session {
         })
     }
 
-    // 追加或对账文本块：先确保 TurnStarted，再转发骨架产生的 TextDelta。
+    // Appends to or reconciles a text block: ensure TurnStarted first, then forward the TextDelta produced by the skeleton.
     async fn text(&mut self, key: &str, text: &str, delta: bool) -> Result<(), String> {
         if text.is_empty() {
             return Ok(());
@@ -457,7 +458,7 @@ impl Session {
         Ok(())
     }
 
-    // 首个实际输出时发出 TurnStarted，由骨架保证单次。
+    // Emits TurnStarted on the first real output; the skeleton guarantees it fires once.
     async fn started(&mut self) -> Result<(), String> {
         let event = self
             .turn
@@ -469,7 +470,7 @@ impl Session {
         Ok(())
     }
 
-    // 空闲结算：停止中按中断收尾，已开始的轮次按完成收尾。
+    // Idle settlement: a stopping turn finishes as interrupted, a started turn finishes as completed.
     async fn settle_if_active(&mut self) -> Result<(), String> {
         if let Some(turn) = self.turn.as_ref() {
             if turn.driver.is_stopping() {
@@ -482,7 +483,7 @@ impl Session {
         Ok(())
     }
 
-    // 按终态唯一规则收尾当前轮次。
+    // Finishes the current turn by the single terminal-state rule.
     async fn finish(&mut self, outcome: NativeOutcome) -> Result<(), String> {
         if let Some(turn) = self.turn.take() {
             let event = turn.driver.finish(outcome);

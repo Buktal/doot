@@ -4,13 +4,13 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-// 过渡期再导出：契约类型已迁入 doot-provider-api，待各协议工作包迁出后改为直连引用。
+// Transitional re-export: contract types now live in doot-provider-api; switch to direct imports once the protocol work packages migrate.
 pub use doot_provider_api::{
     Interaction, InteractionOption, InteractionReply, InteractionRequest, ProviderCapabilities,
     ProviderDescription, ProviderSettings, ProviderStatus, Question, QuestionAnswer, TurnStatus,
 };
 
-// 契约导出文件名：本 crate 面向界面的投影类型合并写入 bindings/contracts.ts。
+// Contract export file name: UI-facing projection types from this crate merge into bindings/contracts.ts.
 pub(crate) const CONTRACTS_FILE: &str = "contracts.ts";
 
 #[derive(Clone, Debug, Deserialize)]
@@ -48,7 +48,7 @@ pub struct Turn {
 #[ts(export, export_to = CONTRACTS_FILE)]
 pub struct ThreadSnapshot {
     pub thread: Thread,
-    // 序号在线上是 JSON number，覆盖 ts-rs 对 i64 的 bigint 默认映射。
+    // Sequence numbers travel as JSON numbers; override ts-rs's default bigint mapping for i64.
     #[ts(type = "number")]
     pub seq: i64,
     pub turns: Vec<Turn>,

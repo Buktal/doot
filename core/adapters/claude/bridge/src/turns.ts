@@ -1,4 +1,4 @@
-// Turn 状态机：开始/终结事件、文本块累积与增量去重。
+// Turn state machine: start/finish events, text block accumulation, and delta deduplication.
 import { dismissRequests, emit, runtime } from "./state";
 
 export type Outcome = {
@@ -15,7 +15,7 @@ export type Turn = {
   blocks: Map<string, string>;
 };
 
-// 首个实际输出才发 turnStarted，start 命令到达不视为开始。
+// Emits turnStarted only on the first real output; arrival of the start command does not count as started.
 export function markStarted(turn: Turn) {
   if (!turn.started) {
     turn.started = true;
@@ -23,7 +23,7 @@ export function markStarted(turn: Turn) {
   }
 }
 
-// 关闭当前轮次：结算交互并发出 turnFinished。
+// Closes the current turn: settles interactions and emits turnFinished.
 export function finish(outcome: Outcome) {
   const turn = runtime.active;
   if (!turn) return;
@@ -37,7 +37,7 @@ export function finish(outcome: Outcome) {
   });
 }
 
-// 发出文本增量；置位 writing 避免最终全文重复下发。
+// Emits a text delta; sets writing so the final full text is not sent twice.
 export function writeText(turn: Turn, text: string) {
   if (!text) return;
   markStarted(turn);
@@ -45,7 +45,7 @@ export function writeText(turn: Turn, text: string) {
   emit({ type: "textDelta", turnId: turn.id, text });
 }
 
-// 累积文本块，并把新增部分作为增量下发。
+// Accumulates a text block and emits the newly added part as a delta.
 export function addBlockText(turn: Turn, key: string, text: string) {
   turn.blocks.set(key, (turn.blocks.get(key) ?? "") + text);
   writeText(turn, text);
