@@ -1,26 +1,213 @@
 /**
- * Tailwind v4 entry and shared app styles; the single source of truth for
- * theme tokens. Full base-nova tokens land with the first shadcn component.
+ * Shared desktop theme. Semantic colors and default text metrics also feed
+ * the design preview and Figma handoff.
  */
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* Transitional paper-ink palette carried over from the demo shell (see DESIGN.md). */
 :root {
+  color-scheme: light;
   font-family:
     "Inter Variable", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
-  color: #243038;
-  background: #faf9f5;
-  line-height: 1.5;
-  --muted: #5d686f;
-  --border: #d9deda;
-  --sidebar: #eaf0ee;
-  --accent: #155f56;
+  color: var(--foreground);
+  background: var(--background);
+
+  --ui-font-size: 14px;
+  --code-font-size: 13px;
+  --code-line-height: 20px;
+  --terminal-font-size: 13px;
+  --terminal-line-height: 20px;
+
+  --background: #f7f8fb;
+  --foreground: #242936;
+  --card: #ffffff;
+  --card-foreground: #242936;
+  --popover: #ffffff;
+  --popover-foreground: #242936;
+  --primary: #3653b2;
+  --primary-hover: #2e48a0;
+  --primary-foreground: #ffffff;
+  --primary-surface: #e8edff;
+  --primary-surface-foreground: #2d469b;
+  --secondary: #eceef3;
+  --secondary-foreground: #2e3545;
+  --muted: #eff1f5;
+  --muted-foreground: #545d6e;
+  --subtle-foreground: #5d6677;
+  --accent: #e8ecf3;
+  --accent-foreground: #28364f;
+  --destructive: #ab344c;
+  --destructive-hover: #922940;
+  --destructive-foreground: #ffffff;
+  --destructive-surface: #f8e8ec;
+  --destructive-surface-foreground: #8d2d44;
+  --success: #455a75;
+  --success-surface: #ebeff5;
+  --success-surface-foreground: #40546e;
+  --warning: #805210;
+  --warning-surface: #f9edd7;
+  --warning-surface-foreground: #6e470e;
+  --border: #dbdfe8;
+  --input: #ffffff;
+  --input-border: #818a9b;
+  --ring: #455fcc;
+  --sidebar: #eef0f4;
+  --sidebar-foreground: #2b3242;
+  --sidebar-accent: #e0e5ef;
+  --sidebar-accent-foreground: #26334c;
+  --message-user: #ebedf3;
+  --message-user-foreground: #242b3a;
+  --find-highlight: #f9edc6;
+  --find-highlight-active: #e8cc86;
+  --diff-added: #e7eefe;
+  --diff-added-foreground: #264f9c;
+  --diff-removed: #faeddf;
+  --diff-removed-foreground: #88411f;
+  --terminal-background: #eceff5;
+  --terminal-foreground: #273142;
+  --markdown-inline-code: #eceff6;
+  --git-modified: #77501d;
+  --git-added: #264f9c;
+  --git-deleted: #88411f;
+  --canvas-dot: #dadfea;
+  --overlay-scrim: #181d2b;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --background: #171920;
+  --foreground: #eef1f7;
+  --card: #20242e;
+  --card-foreground: #eef1f7;
+  --popover: #2a2f3b;
+  --popover-foreground: #eef1f7;
+  --primary: #aab9ff;
+  --primary-hover: #c0cbff;
+  --primary-foreground: #182349;
+  --primary-surface: #283760;
+  --primary-surface-foreground: #d8e0ff;
+  --secondary: #2b313e;
+  --secondary-foreground: #e7ebf6;
+  --muted: #262b37;
+  --muted-foreground: #acb5c8;
+  --subtle-foreground: #9ea9bd;
+  --accent: #313949;
+  --accent-foreground: #e4ebfa;
+  --destructive: #ffacba;
+  --destructive-hover: #ffc0cb;
+  --destructive-foreground: #401c27;
+  --destructive-surface: #432a34;
+  --destructive-surface-foreground: #ffc4cf;
+  --success: #b1c1de;
+  --success-surface: #293343;
+  --success-surface-foreground: #d5e0f4;
+  --warning: #f0c280;
+  --warning-surface: #3e3324;
+  --warning-surface-foreground: #f6d79e;
+  --border: #3a424f;
+  --input: #1c2029;
+  --input-border: #6c778c;
+  --ring: #a8b8ff;
+  --sidebar: #1b1e27;
+  --sidebar-foreground: #e1e6f1;
+  --sidebar-accent: #30394c;
+  --sidebar-accent-foreground: #f1f4fe;
+  --message-user: #2a303d;
+  --message-user-foreground: #eef1f7;
+  --find-highlight: #4a3f2b;
+  --find-highlight-active: #6a542e;
+  --diff-added: #283753;
+  --diff-added-foreground: #c8dcff;
+  --diff-removed: #433125;
+  --diff-removed-foreground: #ffd1aa;
+  --terminal-background: #14171e;
+  --terminal-foreground: #dfe6f4;
+  --markdown-inline-code: #303747;
+  --git-modified: #eac38c;
+  --git-added: #c8dcff;
+  --git-deleted: #ffd1aa;
+  --canvas-dot: #384457;
+  --overlay-scrim: #0c1019;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-surface: var(--primary-surface);
+  --color-primary-surface-foreground: var(--primary-surface-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-surface: var(--destructive-surface);
+  --color-destructive-surface-foreground: var(--destructive-surface-foreground);
+  --color-success: var(--success);
+  --color-success-surface: var(--success-surface);
+  --color-success-surface-foreground: var(--success-surface-foreground);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-warning-surface-foreground: var(--warning-surface-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-input-border: var(--input-border);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-message-user: var(--message-user);
+  --color-message-user-foreground: var(--message-user-foreground);
+  --color-find-highlight: var(--find-highlight);
+  --color-find-highlight-active: var(--find-highlight-active);
+  --color-diff-added: var(--diff-added);
+  --color-diff-added-foreground: var(--diff-added-foreground);
+  --color-diff-removed: var(--diff-removed);
+  --color-diff-removed-foreground: var(--diff-removed-foreground);
+  --color-terminal-background: var(--terminal-background);
+  --color-terminal-foreground: var(--terminal-foreground);
+  --color-markdown-inline-code: var(--markdown-inline-code);
+  --color-git-modified: var(--git-modified);
+  --color-git-added: var(--git-added);
+  --color-git-deleted: var(--git-deleted);
+  --color-canvas-dot: var(--canvas-dot);
+  --color-overlay-scrim: var(--overlay-scrim);
+
+  --text-ui-xs: calc(var(--ui-font-size) - 3px);
+  --text-ui-xs--line-height: calc(var(--ui-font-size) + 2px);
+  --text-ui-sm: calc(var(--ui-font-size) - 2px);
+  --text-ui-sm--line-height: calc(var(--ui-font-size) + 4px);
+  --text-ui-control: calc(var(--ui-font-size) - 1px);
+  --text-ui-control--line-height: calc(var(--ui-font-size) + 6px);
+  --text-ui-base: var(--ui-font-size);
+  --text-ui-base--line-height: calc(var(--ui-font-size) + 8px);
+  --text-ui-reading: calc(var(--ui-font-size) + 1px);
+  --text-ui-reading--line-height: calc(var(--ui-font-size) + 10px);
+  --text-ui-lg: calc(var(--ui-font-size) + 2px);
+  --text-ui-lg--line-height: calc(var(--ui-font-size) + 10px);
+  --text-ui-xl: calc(var(--ui-font-size) + 4px);
+  --text-ui-xl--line-height: calc(var(--ui-font-size) + 12px);
 }
 
 * {
   box-sizing: border-box;
 }
+
 body {
   margin: 0;
+  font-size: var(--ui-font-size);
+  line-height: calc(var(--ui-font-size) + 8px);
 }

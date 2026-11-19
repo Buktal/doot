@@ -20,22 +20,22 @@
 
 ## 接入条件
 
-| 触发 | 同步完成 |
-| --- | --- |
-| 首个 base-nova 组件 | 在 App.css 写入 `@theme inline` 与 `:root`、`.dark` 令牌块，移除 `@import` 以下的过渡样式。此前现有值仅供过渡外壳使用 |
-| 首个组件 | 配置静态检查，拦截令牌重复声明与界面内建字阶类。抽查浅色、深色的前景与背景对比度 |
-| 消息列表接入首日 | 按[消息跟随与历史滚动选型](docs/research/frontend-stack-selections.md#线程与工作台)交付并验收锚定、卸载式虚拟化和应用内线程搜索 |
-| 首个品牌界面 | 接入 Source Serif 4 Variable，替换原 Georgia 字标。大于 `text-ui-xl` 的品牌字标尺寸须在[字阶](#字阶)登记 |
-| 首个正式界面 | 在 `tauri.conf.json` 定稿窗口最小尺寸 |
-| 首个应用级快捷键 | 建立统一的快捷键清单 |
-| E2E 初始化 | 建立 Playwright 截图基线 |
+| 触发                | 同步完成                                                                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 首个 base-nova 组件 | 将生成组件接到 App.css 的现有语义令牌和界面字阶，保留本文件约定的主题值与状态映射                                               |
+| 首个组件            | 配置静态检查，拦截令牌重复声明与界面内建字阶类。抽查浅色、深色的前景与背景对比度                                                |
+| 消息列表接入首日    | 按[消息跟随与历史滚动选型](docs/research/frontend-stack-selections.md#线程与工作台)交付并验收锚定、卸载式虚拟化和应用内线程搜索 |
+| 首个品牌界面        | 接入 Source Serif 4 Variable，替换原 Georgia 字标。大于 `text-ui-xl` 的品牌字标尺寸须在[字阶](#字阶)登记                        |
+| 首个正式界面        | 在 `tauri.conf.json` 定稿窗口最小尺寸                                                                                           |
+| 首个应用级快捷键    | 建立统一的快捷键清单                                                                                                            |
+| E2E 初始化          | 建立 Playwright 截图基线                                                                                                        |
 
 ## 视觉与交互方向
 
 Doot 面向长会话、高信息密度的桌面 AI 编程工作流。
 
-- 纸墨配色以暖纸色作为浅色中性底，深色用墨色，墨绿限于局部强调。将外壳过渡配色转为令牌时保留色相，仅调整对比度与层级。
-- 装饰限于品牌字标和展示性标题的衬线字体。营销式大间距、默认渐变、大面积彩色或品牌绿背景、输入框默认发光均按缺陷处理。
+- 浅色用近白画布和灰色导航，深色用墨灰画布和逐级提升的灰色表面。钴蓝用于主操作、焦点及当前执行节点。浅深主题均采用无绿色的状态与开发内容配色。
+- 装饰限于品牌字标和展示性标题的衬线字体。营销式大间距、默认渐变、大面积彩色背景、输入框默认发光均按缺陷处理。
 - 先按结构、表面、交互或状态归类，再选令牌。优先用文字层级与留白组织密度，再按需使用边框和颜色。取舍存疑时降低视觉强调，强化信息层级。
 - 每个视图仅显示一次页面名。入口对应实际操作，次要功能归入用途明确的菜单，提示仅补充必要信息。
 
@@ -52,19 +52,23 @@ Doot 面向长会话、高信息密度的桌面 AI 编程工作流。
   - `--background`、`--foreground`。
   - `--card`、`--popover`、`--primary`、`--secondary`、`--muted`、`--accent`、`--destructive`。
   - `--border`、`--input`、`--ring`、`--chart` 系列及线程栏 `--sidebar` 系列。
-- 语义色族配套 `-foreground`，增补 `success` 和 `warning`。
+- 语义色族配套 `-foreground`，增补 `success` 和 `warning`。`--primary-surface` 与对应前景用于进行中和当前执行路径。
 - 徽标与横幅的半透明状态底用成对的 `*-surface`、`*-surface-foreground`，透明度由令牌定义。
 - 悬停和选中仅复用已有语义令牌与基座变体。新增令牌族先在[扩展令牌与立项触发](#扩展令牌与立项触发)登记。
 
 ### 扩展令牌与立项触发
 
-| 令牌族 | 用途 | 接入时机 |
-| --- | --- | --- |
-| `--find-highlight`、`--find-highlight-active` | 应用内线程搜索的命中与当前命中 | 消息列表 |
-| `--diff-added`、`--diff-removed` 及各自的 `-foreground` | Diff 增删专用，排除 `success` 和 `destructive` | 工作台 Diff 视图 |
-| `--terminal-*` | 终端底色与前景 | 终端 |
-| `--markdown-inline-code` | Markdown 行内代码底色 | 消息渲染 |
-| `--git-*` | 文件状态色 | 文件树或工作台 |
+| 令牌族                                                  | 用途                                           | 接入时机           |
+| ------------------------------------------------------- | ---------------------------------------------- | ------------------ |
+| `--find-highlight`、`--find-highlight-active`           | 应用内线程搜索的命中与当前命中                 | 消息列表           |
+| `--diff-added`、`--diff-removed` 及各自的 `-foreground` | Diff 增删专用，排除 `success` 和 `destructive` | 工作台 Diff 视图   |
+| `--terminal-*`                                          | 终端底色与前景                                 | 终端               |
+| `--markdown-inline-code`                                | Markdown 行内代码底色                          | 消息渲染           |
+| `--git-*`                                               | 文件状态色                                     | 文件树或工作台     |
+| `--message-user`、`--message-user-foreground`           | 用户消息泡表面与文字                           | 线程               |
+| `--input-border`                                        | 字段默认边界                                   | 表单和全局搜索     |
+| `--primary-hover`、`--destructive-hover`                | 保持原动作语义的悬停背景                       | 主按钮和危险按钮   |
+| `--canvas-dot`、`--overlay-scrim`                       | 流程画布参考网格与全窗遮幕                     | 工作流画布和对话框 |
 
 ### 用色
 
@@ -73,42 +77,46 @@ Doot 面向长会话、高信息密度的桌面 AI 编程工作流。
   - 常规内容容器和卡片用 `bg-card`。低强调容器用 `bg-muted` 或 `bg-secondary`。
   - 浮层用 `bg-popover` 和语义边框。
 - 悬停用低强调覆盖（如 `hover:bg-accent`），选中用可与悬停区分的稳定底色。
+- 侧栏用 `--sidebar` 与 `--sidebar-foreground`。当前项使用 `--sidebar-accent` 和对应前景，并提升字重。
 - `bg-primary text-primary-foreground` 仅用于每屏少数主操作。
 - 状态
-  - 用语义令牌和可读文字表达状态。
+  - 进行中用钴蓝，成功用灰蓝和完成标记，等待审批用琥珀，错误与危险操作用莓红。状态配合文字和图标表达。
   - 集中定义状态到令牌的映射，各视图复用。列表渲染和增量更新通过同一出口整体替换。
-- 文字分正文、次要、最低强调三级。占位和禁用文字用最低强调级令牌，随令牌块定稿，两主题均须可读。
+- 文字分正文、次要、最低强调三级。占位和禁用文字用 `--subtle-foreground`，两主题均须可读。
 - 图表单序列用 `--primary`，多序列用 `--chart` 系列。配色随 Recharts 页面接入定稿。
 
 ## 字体与字阶
 
 Fontsource 可变字体随应用分发。
 
-| 角色 | 字族 | 用途 |
-| --- | --- | --- |
-| 界面正文 | Inter Variable | 中文依次回退到微软雅黑、苹方和系统字体栈 |
-| 代码与数据 | JetBrains Mono Variable | 代码、路径、命令、标识符、哈希和终端 |
-| 品牌与展示 | Source Serif 4 Variable | 字标和展示性标题 |
-| 第二无衬线字体 | Manrope Variable | 默认停用，登记明确角色后启用 |
+| 角色           | 字族                    | 用途                                     |
+| -------------- | ----------------------- | ---------------------------------------- |
+| 界面正文       | Inter Variable          | 中文依次回退到微软雅黑、苹方和系统字体栈 |
+| 代码与数据     | JetBrains Mono Variable | 代码、路径、命令、标识符、哈希和终端     |
+| 品牌与展示     | Source Serif 4 Variable | 字标和展示性标题                         |
+| 第二无衬线字体 | Manrope Variable        | 默认停用，登记明确角色后启用             |
 
 ### 字阶
 
 App.css 的 `@theme` 以 `--text-ui-*` 定义字阶。基准 `--ui-font-size` 默认 14px。
 
-| 令牌 | 基准偏移 | 角色 |
-| --- | --- | --- |
-| `text-ui-xl` | +4px | 阅读一级标题、展示性标题 |
-| `text-ui-lg` | +2px | 区块标题 |
-| `text-ui-base` | +0px | 正文、常规控件、工作区标题 |
-| `text-ui-sm` | −2px | 次要说明、Tooltip 正文、行内代码 |
-| `text-ui-xs` | −4px | 快捷键、计数、徽标等最低强调元信息 |
+| 令牌              | 基准偏移 | 角色                                                     |
+| ----------------- | -------- | -------------------------------------------------------- |
+| `text-ui-xl`      | +4px     | 引导、设置一级标题、对话框标题、Markdown 一级标题        |
+| `text-ui-lg`      | +2px     | 工作台区块和检查器标题、Markdown 二级标题                |
+| `text-ui-reading` | +1px     | 用户和 Agent 消息正文、Composer、Markdown 正文与表格     |
+| `text-ui-base`    | +0px     | 普通正文、设置项名称、工作区和节点名称、紧凑页头         |
+| `text-ui-control` | −1px     | 按钮、侧栏行、标签页、菜单项、表单标签与内容、列表行标题 |
+| `text-ui-sm`      | −2px     | 搜索提示、辅助说明、Tooltip、徽标、工具元信息、行内代码  |
+| `text-ui-xs`      | −3px     | 快捷键、计数、时间戳与技术编号                           |
 
 - 字号设置仅修改 `--ui-font-size`，保持根字号和图标、间距、圆角等几何尺寸固定。
+- 每档默认行高随界面基准在 App.css 派生。正文用正常字重，操作与标签用 medium，标题与当前导航用 semibold。
 - 新增字阶先在此登记角色。
 - Markdown
   - `h1` 用 `text-ui-xl`，`h2` 用 `text-ui-lg`。
   - `h3` 至 `h6` 用 `text-ui-base`。`h3`、`h4` 用 semibold，`h5` 用 medium，`h6` 用 normal。
-  - 正文和表格用 `text-ui-base`，行内代码用 `font-mono text-ui-sm`。
+  - 正文和表格用 `text-ui-reading`，行内代码用 `font-mono text-ui-sm`。
 - 持续变化的计数、时间戳和耗时用 `tabular-nums` 对齐。
 
 ## 间距与尺寸
@@ -156,9 +164,11 @@ App.css 的 `@theme` 以 `--text-ui-*` 定义字阶。基准 `--ui-font-size` �
 - shadcn `base-nova` 基于 `@base-ui/react`。基座提供等价组件时复用，缺少本地生成项时通过 CLI 接入。
 - CLI 更新生成组件时逐项审查差异。定制优先用变体、令牌和包装组件。Kettu 的 `@shadcn/react` 补丁见[前端依赖选型](docs/research/frontend-stack-selections.md#许可版本和验收)。
 - 悬停与聚焦仅改变颜色、覆盖层或图标内部图形。控件尺寸、边距、位置和文本对齐保持固定。
-- 按钮用 `default`、`secondary`、`outline`、`ghost`、`destructive`、`link` 变体区分动作层级。
+- 按钮用 `default`、`secondary`、`outline`、`ghost`、`destructive`、`link` 变体区分动作层级，标签用 `text-ui-control`。
+  - 主操作的表面和悬停分别用 `--primary`、`--primary-hover`。危险按钮使用对应的 `destructive` 令牌。
+  - 次按钮用 `--secondary`，轮廓按钮用 `--card` 和语义边框，幽灵按钮使用透明默认态。三者悬停用 `--accent`。
 - 输入
-  - 用 `bg-input`、语义边框及 `--ring` 焦点环。仅校验失败时显示错误态。
+  - 用 `bg-input`、`--input-border` 和 `--ring` 焦点环。仅校验失败时显示错误态。
   - 表单状态由受控组件管理，保持无表单库依赖。独立的前端运行时 schema 按[外部输入校验](docs/research/frontend-stack-selections.md#数据时间与通用工具)的门槛引入，统一用 Zod。
 
 ### 浮层与菜单
@@ -174,7 +184,7 @@ App.css 的 `@theme` 以 `--text-ui-*` 定义字阶。基准 `--ui-font-size` �
   - 右键菜单随指针定位。Select 浮层宽度与触发器保持稳定对应关系。
   - 浮层采用较小且一致的偏移。
 - 菜单项
-  - 用紧凑操作行，统一行高、内距和 `text-ui-base`。圆角按[浮层圆角](#圆角)。
+  - 用紧凑操作行，统一行高、内距和 `text-ui-control`。圆角按[浮层圆角](#圆角)。
   - 禁用项保留布局，仅降低文字层级。分组仅用弱分隔线与排序。
   - 同一操作集的下拉与右键菜单共用列表内容。
   - 选中项用勾选、单选指示或尾部标记，背景保持低强调。
@@ -195,10 +205,11 @@ App.css 的 `@theme` 以 `--text-ui-*` 定义字阶。基准 `--ui-font-size` �
 ## 聊天与开发内容
 
 - 消息列与输入区共用 48rem 阅读宽度上界并对齐（沿用原 `.turn`）。
+- 用户消息用中性消息底和专属前景。Agent 正文随画布，证据和工具栏随中性卡片表面。用户、Agent 和输入区正文共用阅读字阶。
 - 消息列表按[接入条件](#接入条件)交付并验收。
 - 开发内容
   - 工具输出、命令、路径、哈希和 ID 优先用等宽字体。
-  - Diff 用 `--diff-*`，终端用 `--terminal-*`。
+  - Diff 新增用蓝，删除用暖橙，行内带增删符号。分别使用 `--diff-*`，终端使用 `--terminal-*`。代码、Diff 和终端字号与行高在 App.css 定义为独立值。
   - 工具与日志面板采用紧凑操作布局。
 - 后端与权限状态取自 Runtime 投影。区分回复完成与任务完成，未知状态保持未知。
 - 列表、日志、缓存按 [AGENTS.md](AGENTS.md#方案决策) 的上界显形规则设计并验收。
@@ -264,20 +275,20 @@ App.css 的 `@theme` 以 `--text-ui-*` 定义字阶。基准 `--ui-font-size` �
 
 本文未规定的细节先核查 ZCode 和 LoopForge 的设计文档，再核查对应实现。取证遵循 `AGENTS.local.md`。
 
-| 参考 | 位置 | 用途 |
-| --- | --- | --- |
-| ZCode `DESIGN.md` | `D:\github\ZCode\DESIGN.md` | 文档结构、令牌、字阶、圆角、表面层级与菜单 |
-| LoopForge `design.md` | `D:\GitHub\LoopForge\design.md` | 页面条目粒度、悬停与焦点、迟到结果、验收与交付 |
-| ZCode 应用 | `D:\github\ZCode` | 消息列表虚拟化、聊天与工具输出密度 |
-| Kettu | `D:\github\kettu` | 分栏受控回写、可见文件图标装载、终端和 Diff |
-| T3 Code | `D:\github\t3code` | Provider 交互与工作台组织 |
+| 参考                  | 位置                            | 用途                                                        |
+| --------------------- | ------------------------------- | ----------------------------------------------------------- |
+| ZCode `DESIGN.md`     | `D:\github\ZCode\DESIGN.md`     | 文档结构、令牌、字阶、圆角、表面层级与菜单                  |
+| LoopForge `design.md` | `D:\GitHub\LoopForge\design.md` | 页面条目粒度、悬停与焦点、迟到结果、验收与交付              |
+| ZCode 应用            | `D:\github\ZCode`               | 消息列表虚拟化、中性消息表面、聊天与工具密度                |
+| Kettu                 | `D:\github\kettu`               | 控件与阅读字阶、分栏受控回写、可见文件图标装载、终端和 Diff |
+| T3 Code               | `D:\github\t3code`              | 主操作色、蓝橙 Diff、Provider 交互与工作台                  |
 
 ## 例外登记
 
 例外须登记范围与理由。未登记的偏离按设计系统缺陷处理。
 
-| 条目 | 范围 | 理由 | 登记日 |
-| --- | --- | --- | --- |
+| 条目                   | 范围                       | 理由                 | 登记日     |
+| ---------------------- | -------------------------- | -------------------- | ---------- |
 | 对话框壳 `rounded-2xl` | 全部对话框（含确认、警示） | 浮层壳与内容层级分开 | 2026-11-19 |
 
 ## 验证与交付
