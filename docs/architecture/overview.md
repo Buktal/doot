@@ -12,9 +12,11 @@ flowchart LR
 ```
 
 - Tauri 宿主进程持有一个 Runtime 实例，各窗口共享线程状态
-- Tauri IPC 与本地 MCP 共用 Runtime 的命令入口
+- Tauri IPC 与本地 MCP（规划）共用 Runtime 的命令入口
 
 ## 目标目录
+
+顶层布局与 `core/`、`src-tauri/` 已按此落地；`ui/` 下的 `agent/`、`components/`、`features/` 随界面功能建立，当前 UI 为过渡外壳（`App.tsx`、`App.css` 与 `lib/`）。
 
 ```
 Doot/
@@ -58,6 +60,7 @@ Doot/
 │
 ├─ docs/                                # 架构、协作与调研文档
 ├─ AGENTS.md / CLAUDE.md / README.md
+├─ GLOSSARY.md / DESIGN.md              # 领域术语 / 设计系统
 ├─ Cargo.toml                           # Rust workspace 根
 └─ package.json / tsconfig.json / biome.json
 ```

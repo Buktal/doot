@@ -1,18 +1,18 @@
 # Doot 桌面应用、Agent Runtime 与 Provider 的布局方案
 
-> 本篇评估基于 2026-11-18 的工作树；推荐方案已于后续迁移落地，文内链接随迁移指向当前代码位置，正文中的旧路径保留为当时的记录。
+> 本篇是 `apps/desktop/` 与 `core/` 布局的决策记录：评估基于 2026-11-18 的迁移前工作树，推荐方案已迁移落地；文内链接指向当前代码，迁移前的路径以「迁移前」小节保留。
 
 对照 Doot 于 2026-11-18 的工作树、Kettu 同日的提交、T3 Code 于 2026-11-17 的提交以及 ZCode v3.18.2。评估依据是 Doot 的桌面优先定位、用户自备 CLI 的分发策略及原生协议与 ACP 双轨接入的决策。 [Kettu 提交 63a7d8d][kettu-revision] · [T3 Code 提交 6ef2c05][t3-revision] · [ZCode 提交 fec9759][z-revision]
 
-## Doot 当前的职责与依赖
+## 迁移前的职责与依赖（2026-11-18）
 
-发送消息时，React 的 `agent.send` 经 Tauri IPC 进入 `AgentRuntime::send`。Runtime 校验线程与轮次，提交 `TurnAdded`，再经 `ProviderAdapter` 向原生会话发送命令。适配器回报事件，Runtime 负责写入 SQLite 并向订阅者发布变更。桌面壳在启动时装配适配器并持有一个 Runtime。目标架构中的本地 MCP 可以作为同一 Runtime 的另一种命令入口。 [前端命令][doot-client] · [IPC 转发][doot-ipc] · [宿主装配][doot-host] · [轮次与订阅][doot-runtime] · [事务写入][doot-store]
+发送消息时，前端经 Tauri IPC 进入 `AgentRuntime::send`（迁移前 demo 以 `agent.send` 调用，该界面已随 UI 清空重建移除）。Runtime 校验线程与轮次，提交 `TurnAdded`，再经 `ProviderAdapter` 向原生会话发送命令。适配器回报事件，Runtime 负责写入 SQLite 并向订阅者发布变更。桌面壳在启动时装配适配器并持有一个 Runtime。目标架构中的本地 MCP 可以作为同一 Runtime 的另一种命令入口。 [IPC 转发][doot-ipc] · [宿主装配][doot-host] · [轮次与订阅][doot-runtime] · [事务写入][doot-store]
 
 根目录 `providers/` 只有 Claude SDK 桥。Claude 的 Rust 适配器和 Codex、OpenCode、Pi、ACP 的协议实现都位于 `crates/agent-runtime/src/providers/`。Claude 的跨语言适配分居两棵目录，Pi 的扩展则与适配器相邻。完整运行 `cargo test -p doot-agent-runtime` 前需要构建 Claude 桥，测试还要从 Runtime crate 跨目录定位桥产物。 [适配器接口与实现入口][doot-provider] · [Claude 进程启动][doot-claude] · [Pi 扩展][doot-pi] · [桥产物打包][doot-bundle] · [协议回放][doot-tests] · [本地测试入口][doot-readme]
 
 协议细节也进入了编排代码。当前只有 OpenCode 声明支持 Server URL，`AgentRuntime::create_thread` 却需要解析 URL、检查 scheme、认证段和查询参数，再决定如何处理工作目录。修改 OpenCode 的远程连接规则会同时触及适配器与线程创建流程。 [线程创建][doot-runtime] · [OpenCode 连接][doot-opencode]
 
-## 推荐方案
+## 落地布局
 
 顶层业务源码分为 `apps/desktop/` 和 `core/`。前者交付桌面应用，后者是 Doot 管理线程及其原生会话的子系统。子系统内，编排核心持有状态，适配器实现各家协议。Tauri 启动一个进程内的 Runtime，本地 MCP 按规划作为同一实例的另一种入口。
 
@@ -53,14 +53,14 @@ flowchart LR
 
 图中箭头表示编译依赖。编排核心的测试可直接注入 `ReplayAdapter`，协议工作包独立运行自己的回放。桌面构建携带 Claude 桥，Claude 适配器按需启动它。 [现有回放入口][doot-tests] · [桥的构建入口][doot-bridge-build] · [桌面资源映射][doot-bundle]
 
-## 当前代码与建议目录对照
+## 迁移对照（已执行）
 
-今天的顶层 `providers/` 只有 `claude-bridge/`。该工作包迁入 `core/adapters/claude/bridge/`。同一接入的 Rust 端来自另一处，即 `crates/agent-runtime/src/providers/claude.rs`。 [Rust 端][doot-claude] · [Node 端][doot-bridge-build]
+迁移前的顶层 `providers/` 只有 `claude-bridge/`，已迁入 `core/adapters/claude/bridge/`；同一接入的 Rust 端来自 `crates/agent-runtime/src/providers/claude.rs`，已并入 `core/adapters/claude/`。 [Rust 端][doot-claude] · [Node 端][doot-bridge-build]
 
-| 当前代码                                                                                                                  | 建议位置                                | 职责                                                             |
-| ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------- |
-| `apps/desktop/src/`                                                                                                       | `apps/desktop/ui/`                      | 展示、草稿与 IPC 客户端                                          |
-| `apps/desktop/src-tauri/`                                                                                                 | `apps/desktop/src-tauri/`               | 宿主生命周期、IPC 与资源路径。内置 Provider 的选择移交给接入清单 |
+| 迁移前代码                                                                                                                | 落地位置                       | 职责                                                             |
+| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------- |
+| `apps/desktop/src/`                                                                                                       | `apps/desktop/ui/`             | 展示、草稿与 IPC 客户端                                          |
+| `apps/desktop/src-tauri/`                                                                                                 | `apps/desktop/src-tauri/`      | 宿主生命周期、IPC 与资源路径。内置 Provider 的选择移交给接入清单 |
 | `crates/agent-runtime/src/lib.rs` 的编排逻辑、`store.rs`、`model.rs` 中的线程与快照                                       | `core/src/`                    | 线程、轮次、原生会话绑定与 SQLite                                |
 | `crates/agent-runtime/src/providers/mod.rs` 的接口与命令、事件，以及 `crates/agent-runtime/src/model.rs` 中共享的交互类型 | `core/provider-api/`           | 定义 `ProviderAdapter`、命令与事件                               |
 | `crates/agent-runtime/src/providers/claude.rs`                                                                            | `core/adapters/claude/src/`    | Rust 端定位 CLI、启动桥、收发消息                                |
@@ -72,14 +72,18 @@ flowchart LR
 | `acp.rs` 的 `BIG_VENDOR_AGENTS` 与桌面 `src-tauri/src/lib.rs` 中列举内置适配器的代码                                      | `core/adapters/src/catalog.rs` | 选择内置实现，保存使用同一协议的各家启动声明                     |
 | `crates/agent-runtime/src/process.rs`、`crates/agent-runtime/src/providers/turn.rs` 等共用实现                            | `core/adapters/support/`       | CLI 工具、子进程监管及原生输出归一化                             |
 
-**目录搬迁之外的一项职责调整**是将 OpenCode 的服务地址校验交给 OpenCode 适配器。它返回归一化后的连接配置与本地或远端工作目录语义，Runtime 按这些信息创建线程。根 `package.json` 中属于桌面的依赖归入桌面包，根脚本继续提供开发入口。 [现有连接校验][doot-runtime] · [OpenCode 配置][doot-opencode] · [桌面构建脚本][doot-js]
+**目录搬迁之外的一项职责调整**是将 OpenCode 的服务地址校验交给 OpenCode 适配器：适配器经 `normalize_settings` 返回归一化后的连接配置，经 `workspace_binding` 声明本地或远端工作目录语义，Runtime 据此创建线程。根 `package.json` 中属于桌面的依赖已归入桌面包，根脚本继续提供开发入口。 [连接校验与工作区语义][doot-opencode] · [桌面构建脚本][doot-js]
 
-## 迁移顺序与验收
+## 迁移记录
 
-1. 提取 `provider-api`，保留现有 Provider ID、命令序列化与事件顺序。用已有线程数据库验证原生会话能够恢复。
-2. 逐个迁移协议工作包、依赖及回放。Claude 的 Rust 端、Node 桥、构建脚本、测试产物路径和 Tauri 资源映射同步调整。Runtime 包的整套测试使用临时 SQLite 和回放适配器即可执行。 [协议回放][doot-tests] · [桌面打包规则][doot-bundle]
-3. 将内置装配与 ACP 启动声明迁入 `catalog.rs`，由 Tauri 提供资源路径。验收时增加一条使用现有 ACP 行为的 Agent 声明，确认能列出、探测、启动并按其独立 Provider ID 恢复。遇到新的原生协议，新增一个协议工作包并在此注册。
-4. 将协议专属的连接校验归回适配器，兼容已存储的 `ProviderSettings`。调整桌面入口并验证开发启动与安装包内的 Claude 会话。未来接入本地 MCP 时，以 IPC 和 MCP 客户端操作同一 Runtime 验证状态与事件序号。
+推荐方案已按四步迁移落地：
+
+1. 提取 `provider-api` crate，保留 Provider ID、命令序列化与事件顺序。
+2. 各协议工作包连同依赖与回放迁入 `core/adapters/`；Claude 的 Rust 端与 Node 桥归入同一目录，构建入口为根 `package.json` 的 `build:claude`，Tauri 资源映射指向 `providers/claude-bridge.mjs`。 [协议回放][doot-tests] · [桌面打包规则][doot-bundle]
+3. 内置装配与 ACP 启动声明迁入 `core/adapters/src/catalog.rs`，宿主只提供资源路径。遇到新的原生协议，新增一个协议工作包并在此注册。
+4. 协议专属的连接校验归入适配器并由 `core/adapters/opencode/tests/connection.rs` 覆盖，兼容已存储的 `ProviderSettings`。
+
+本地 MCP 仍为规划；接入时以 IPC 和 MCP 客户端操作同一 Runtime 验证状态与事件序号。
 
 ## T3 Code 的桌面壳、Server 与 Provider 工作包
 
@@ -148,7 +152,6 @@ Kettu 在同一棵 `src/` 下组织桌面主进程 `main/`、预加载桥 `prelo
 [tauri-layout]: https://v2.tauri.app/start/project-structure/
 [vite-entry]: https://vite.dev/guide/#index-html-and-project-root
 [cargo-workspace]: https://doc.rust-lang.org/cargo/reference/workspaces.html#the-members-and-exclude-fields
-[doot-client]: ../../apps/desktop/ui/agent/client.ts
 [doot-ipc]: ../../apps/desktop/src-tauri/src/ipc.rs
 [doot-host]: ../../apps/desktop/src-tauri/src/lib.rs
 [doot-runtime]: ../../core/src/lib.rs
@@ -162,7 +165,7 @@ Kettu 在同一棵 `src/` 下组织桌面主进程 `main/`、预加载桥 `prelo
 [doot-opencode]: ../../core/adapters/opencode/src/lib.rs
 [doot-js]: ../../package.json
 [doot-model]: ../../core/src/model.rs
-[doot-ui-types]: ../../apps/desktop/ui/agent/types.ts
+[doot-ui-types]: ../../core/bindings/index.ts
 [doot-bridge-build]: ../../core/adapters/claude/bridge/package.json
 [doot-acp]: ../../core/adapters/acp/src/lib.rs
 [kettu-revision]: https://github.com/KettuAI/Kettu/commit/63a7d8d14d4cdc86e07f10452ae67e813a2512aa

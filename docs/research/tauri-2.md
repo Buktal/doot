@@ -180,15 +180,17 @@ tauri-action 完成构建并可选创建 GitHub Release 上传产物，官方 Gi
 
 ### 2.5 与本仓库现状对照
 
-本仓库当前为官方默认布局：前端工程在仓库根（`index.html`、`src/`、`vite.config.ts`），Rust 工程在 `src-tauri/`，与 2.1 结构一致
+本仓库为 monorepo 布局：前端工程在 `apps/desktop/`（`index.html`、`ui/`、`vite.config.ts`），Rust 壳在 `apps/desktop/src-tauri/`，与 `core/` 各 crate 同属根 Cargo workspace（对应 2.4 的 workspace 形态）
 
-| 现状                                                                                                         | 对照结论                                                     |
-| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
-| `src-tauri/` 含 `capabilities/default.json`、`icons/`、`build.rs`、`src/lib.rs` + `src/main.rs`              | 与官方结构逐项一致                                           |
-| Cargo.toml `[lib] name = "doot_lib"`、crate-type 含 staticlib 与 cdylib                                      | 对应官方模板为移动端预留的库形态                             |
-| `build` 配置 `beforeDevCommand: "bun run dev"`、`devUrl: "http://localhost:1420"`、`frontendDist: "../dist"` | 符合官方 Vite 推荐配置，bun 为官方受支持包管理器             |
-| `app.security.csp` 为 `null`                                                                                 | 官方默认值即不注入 CSP，但官方建议生产显式配置 CSP（见 3.9） |
-| `bundle.targets` 为 `"all"`                                                                                  | 生成当前平台全部格式产物，发布时可按需收敛                   |
+| 现状                                                                                                                                      | 对照结论                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `src-tauri/` 含 `capabilities/default.json`、`icons/`、`build.rs`、`src/lib.rs` + `src/main.rs`                                           | 与官方结构逐项一致                                                           |
+| Cargo.toml `[lib] name = "doot_lib"`、crate-type 含 staticlib 与 cdylib                                                                   | 对应官方模板为移动端预留的库形态                                             |
+| `build.beforeDevCommand` / `beforeBuildCommand` 均先 `bun run build:claude` 再进入前端命令，`devUrl` 为 1420、`frontendDist` 为 `../dist` | 符合官方 Vite 推荐配置，bun 为官方受支持包管理器；构建前先产出 Claude 桥资源 |
+| `bundle.resources` 将 `core/adapters/claude/bridge/dist/claude-bridge.mjs` 映射到包内 `providers/`                                        | 桥以打包资源随应用分发，运行时经资源路径解析                                 |
+| `app.security.csp` 为 `null`                                                                                                              | 官方默认值即不注入 CSP，但官方建议生产显式配置 CSP（见 3.9）                 |
+| `capabilities/default.json` 仅授权 `core:default` 与 `opener:default`                                                                     | 权限按需开（见 3.8），dialog 等插件权限随功能接入                            |
+| `bundle.targets` 为 `"all"`                                                                                                               | 生成当前平台全部格式产物，发布时可按需收敛                                   |
 
 ## 三、能力版图
 
@@ -402,8 +404,8 @@ tauri-action 完成构建并可选创建 GitHub Release 上传产物，官方 Gi
 
 官方仓库，均为 GitHub tauri-apps 组织
 
-- https://github.com/tauri-apps/tauri ，含 README 平台表、dev 分支 Cargo.toml 的 MSRV、ARCHITECTURE.md 与 audits 目录
-- https://github.com/tauri-apps/plugins-workspace ，v2 分支 README 含插件支持矩阵与 MSRV 声明
-- https://github.com/tauri-apps/tauri-action ，README 含 inputs 清单与示例 workflow
-- https://github.com/tauri-apps/create-tauri-app ，脚手架
-- https://raw.githubusercontent.com/tauri-apps/tauri/dev/Cargo.toml ，声明 rust-version = 1.90
+- https://github.com/tauri-apps/tauri，含 README 平台表、dev 分支 Cargo.toml 的 MSRV、ARCHITECTURE.md 与 audits 目录
+- https://github.com/tauri-apps/plugins-workspace，v2 分支 README 含插件支持矩阵与 MSRV 声明
+- https://github.com/tauri-apps/tauri-action，README 含 inputs 清单与示例 workflow
+- https://github.com/tauri-apps/create-tauri-app，脚手架
+- https://raw.githubusercontent.com/tauri-apps/tauri/dev/Cargo.toml，声明 rust-version = 1.90

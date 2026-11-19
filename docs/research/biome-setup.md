@@ -286,11 +286,11 @@ VS Code 官方扩展 `biomejs.biome`（Marketplace 与 Open VSX，VSCodium/Curso
 
 出处 https://biomejs.dev/internals/versioning 、 https://biomejs.dev/guides/getting-started/
 
-## 十三、对 Doot 的配置建议
+## 十三、Doot 的落地配置
 
-以下标注【事实】的为前文已核实的官方文档/schema 事实，【推断】为基于 Doot 现状的决策建议。
+Biome 已按下列配置落地（`biome.json`、`.gitattributes`、根 `package.json`、CI），一至十二节的事实核对支撑各项选择。
 
-### 13.1 biome.json 示例
+### 13.1 biome.json
 
 ```json
 {
@@ -302,13 +302,25 @@ VS Code 官方扩展 `biomejs.biome`（Marketplace 与 Open VSX，VSCodium/Curso
     "defaultBranch": "main"
   },
   "files": {
-    "includes": ["**", "!src-tauri/crates/agent-runtime/tests/fixtures/**"]
+    "includes": [
+      "**",
+      "!apps/desktop/ui/components/ui",
+      "!core/adapters/*/tests/fixtures",
+      "!core/bindings",
+      "!core/provider-api/bindings",
+      "!bun.lock"
+    ]
   },
   "formatter": {
     "enabled": true,
     "indentStyle": "space",
     "indentWidth": 2,
     "lineEnding": "lf"
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
   },
   "linter": {
     "enabled": true,
@@ -326,26 +338,28 @@ VS Code 官方扩展 `biomejs.biome`（Marketplace 与 Open VSX，VSCodium/Curso
 
 逐项依据：
 
-| 项                                        | 依据                                                                                                                                                                                                                                                                                   |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `$schema` 指本地文件                      | 【事实】始终与安装版本一致，官方推荐优先于版本化 URL                                                                                                                                                                                                                                   |
-| `vcs.useIgnoreFile: true`                 | 【事实】复用 `.gitignore` 的 `node_modules`、`dist`、`src-tauri/target`、`providers/claude-bridge/dist`（gitignore 无斜杠 `dist` 匹配任意层级）；不必再在 `files.includes` 重复排除产物目录。【推断】保留 `"!**/dist"`、`"!**/target"` 双写亦可，属冗余防御                            |
-| `vcs.defaultBranch: "main"`               | 【推断】为将来 CI 用 `biome ci --changed` 留基线；不用 `--changed` 可省略                                                                                                                                                                                                              |
-| 排除 `fixtures/**`                        | 【推断】`src-tauri/crates/agent-runtime/tests/fixtures/*.js` 是 Rust 集成测试的输入数据（含 round-trips 忽略测试），内容形态属于测试基线；格式化或 lint 改动会牵动测试语义。`.gitignore` 不覆盖它们，必须显式排除。【事实】JS 属于 Biome 默认会处理的文件类型，不排除就会被 check 覆盖 |
-| `indentStyle: "space"` + `indentWidth: 2` | 【推断】Biome 默认 `tab` 与 Doot 现有源码（2 空格）不符，显式覆盖避免全量 reformat 产生 tab                                                                                                                                                                                            |
-| `lineEnding: "lf"`                        | 【推断】默认即 `lf`，显式写出以表明意图。工作区虽是 CRLF（`core.autocrlf=true`，index 全为 LF），配合下述 `.gitattributes` 统一为 LF 后 check 不会因行尾抖动。备选 `"crlf"` 保持 Windows 行尾，但会与 CI（ubuntu）反向打架，不推荐；`"auto"` 按平台取值，跨平台必然抖动，禁用          |
-| `quoteStyle: "double"`                    | 【推断】默认即 `double` 且与现有代码一致，写出来仅为自文档                                                                                                                                                                                                                             |
-| linter 用 `rules.preset`                  | 【事实】`rules.recommended` 已废弃，下个 major 移除                                                                                                                                                                                                                                    |
-| react domain 不配置                       | 【事实】依赖声明 react ≥16 即自动激活 react 域 recommended 规则；【推断】如需更强确定性可显式 `"domains": { "react": "recommended" }`                                                                                                                                                  |
-| `types`/`project` 域暂不开                | 【推断】全项目扫描有性能成本，且 `noUnusedLocals`/`noUnusedParameters` 已由 tsconfig 承担；后续要 `noFloatingPromises` 等再单独开                                                                                                                                                      |
-| providers/claude-bridge 不建嵌套配置      | 【推断】其 TS 源码由根配置直接覆盖（`files.includes` 默认含全部），`node_modules`/`dist` 已被忽略；只有当子项目需要独立规则集时才建 `root: false` + `extends: "//"` 的嵌套 biome.json【事实：嵌套配置机制存在】                                                                        |
-| tsconfig.json / tauri.conf.json           | 【事实】`tsconfig.json` 在 well-known JSONC 清单（注释自动合法，零配置）；`tauri.conf.json` 按严格 JSON 处理，本仓库该文件无注释，零配置                                                                                                                                               |
-| `trailingCommas`、`semicolons` 等其余选项 | 【推断】全部采用默认值（`all`/`always`/...），与现有代码风格冲突面小，首启只跑一次 `format --write` 全量对齐                                                                                                                                                                           |
+| 项                                        | 依据                                                                                                                                                                                                                                                                          |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `$schema` 指本地文件                      | 【事实】始终与安装版本一致，官方推荐优先于版本化 URL                                                                                                                                                                                                                          |
+| `vcs.useIgnoreFile: true`                 | 【事实】复用 `.gitignore` 的 `node_modules`、`dist`、`target`（无斜杠的 `dist` 匹配任意层级，覆盖 `core/adapters/claude/bridge/dist`）；不必再在 `files.includes` 重复排除产物目录。【推断】保留 `"!**/dist"`、`"!**/target"` 双写亦可，属冗余防御                            |
+| `vcs.defaultBranch: "main"`               | 【推断】为将来 CI 用 `biome ci --changed` 留基线；不用 `--changed` 可省略                                                                                                                                                                                                     |
+| 排除 `fixtures/**`                        | 【推断】`core/adapters/*/tests/fixtures` 是各协议工作包的回放基线（含 round-trip 忽略测试），格式化或 lint 改动会牵动测试语义。`.gitignore` 不覆盖它们，必须显式排除。【事实】JS 属于 Biome 默认会处理的文件类型，不排除就会被 check 覆盖                                     |
+| 排除生成目录与锁文件                      | 【推断】`!apps/desktop/ui/components/ui` 为 shadcn 生成目录，视同第三方源码（见桌面 UI 层架构）；`!core/bindings` 与 `!core/provider-api/bindings` 为 ts-rs 生成物，事实来源在 Rust；`!bun.lock` 为锁文件，均不应被格式化或 lint 改写                                         |
+| `indentStyle: "space"` + `indentWidth: 2` | 【推断】Biome 默认 `tab` 与 Doot 现有源码（2 空格）不符，显式覆盖避免全量 reformat 产生 tab                                                                                                                                                                                   |
+| `lineEnding: "lf"`                        | 【推断】默认即 `lf`，显式写出以表明意图。工作区虽是 CRLF（`core.autocrlf=true`，index 全为 LF），配合下述 `.gitattributes` 统一为 LF 后 check 不会因行尾抖动。备选 `"crlf"` 保持 Windows 行尾，但会与 CI（ubuntu）反向打架，不推荐；`"auto"` 按平台取值，跨平台必然抖动，禁用 |
+| `quoteStyle: "double"`                    | 【推断】默认即 `double` 且与现有代码一致，写出来仅为自文档                                                                                                                                                                                                                    |
+| `css.parser.tailwindDirectives: true`     | 【事实】schema 描述：解析 Tailwind CSS 4.0 的指令与函数（`@theme`、`@utility`、`@variant`、`@source`、`@apply`），默认 `false`。【推断】`apps/desktop/ui/App.css` 为 Tailwind v4 CSS-first 入口（`@import "tailwindcss"`、`@theme inline`），不开启则 CSS 解析报错            |
+| linter 用 `rules.preset`                  | 【事实】`rules.recommended` 已废弃，下个 major 移除                                                                                                                                                                                                                           |
+| react domain 不配置                       | 【事实】依赖声明 react ≥16 即自动激活 react 域 recommended 规则；【推断】如需更强确定性可显式 `"domains": { "react": "recommended" }`                                                                                                                                         |
+| `types`/`project` 域暂不开                | 【推断】全项目扫描有性能成本，且 `noUnusedLocals`/`noUnusedParameters` 已由 tsconfig 承担；后续要 `noFloatingPromises` 等再单独开                                                                                                                                             |
+| claude 桥不建嵌套配置                     | 【推断】`core/adapters/claude/bridge` 的 TS 源码由根配置直接覆盖（`files.includes` 默认含全部），`node_modules`/`dist` 已被忽略；只有当子项目需要独立规则集时才建 `root: false` + `extends: "//"` 的嵌套 biome.json【事实：嵌套配置机制存在】                                 |
+| tsconfig.json / tauri.conf.json           | 【事实】`tsconfig.json` 在 well-known JSONC 清单（注释自动合法，零配置）；`tauri.conf.json` 按严格 JSON 处理，本仓库该文件无注释，零配置                                                                                                                                      |
+| `trailingCommas`、`semicolons` 等其余选项 | 【推断】全部采用默认值（`all`/`always`/...），与现有代码风格冲突面小，首启只跑一次 `format --write` 全量对齐                                                                                                                                                                  |
 
-### 13.2 行尾与 .gitattributes
+### 13.2 行尾与 .gitattributes（已落地）
 
 【事实】git 现状：`core.autocrlf=true`，index 内全 LF，工作区 CRLF 混合；Biome `lineEnding` 默认 `lf`。
-【推断】建议加 `.gitattributes` 统一：
+仓库已引入 `.gitattributes` 统一：
 
 ```
 * text=auto eol=lf
@@ -354,40 +368,38 @@ VS Code 官方扩展 `biomejs.biome`（Marketplace 与 Open VSX，VSCodium/Curso
 *.icns binary
 ```
 
-使 checkout 即 LF，本地 `biome check` 与 CI 一致；之后可把 `core.autocrlf` 设为 `input` 或 `false` 消除双重转换。引入当日执行 `git add --renormalize .` 完成存量归一。
+checkout 即 LF，本地 `biome check` 与 CI 一致；后续可把 `core.autocrlf` 设为 `input` 或 `false` 消除双重转换。
 
-### 13.3 package.json 脚本与依赖
+### 13.3 package.json 脚本与依赖（已落地）
 
-【推断】依据【事实：`check` 三合一、`--write` 写回、`ci` 面向 CI、退出码约定】设计：
+采用最小集（`format` 系列被 `check` 覆盖，不再单列），根 `package.json` 仅两条：
 
 ```json
 {
   "scripts": {
     "lint": "biome check",
-    "lint:fix": "biome check --write",
-    "format": "biome format --write",
-    "format:check": "biome format"
+    "lint:fix": "biome check --write"
   }
 }
 ```
 
-- 依赖：`bun add -D -E @biomejs/biome`【事实：`-E` 为官方 pin 精确版本的方式；patch 也可能改格式化输出，禁止 `^` 范围】
-- 最小集可只留 `lint` 与 `lint:fix`（`format` 系列被 `check` 覆盖）；`bunx tsc` 保留，Biome 不做类型检查【事实：见十】
+- 依赖以精确版本锁定：`@biomejs/biome` 为 `2.6.8`【事实：`-E` 为官方 pin 精确版本的方式；patch 也可能改格式化输出，禁止 `^` 范围】
+- 类型检查由 `tsc -b`（根 `build` 与 CI）承担，Biome 不做类型检查【事实：见十】
 
-### 13.4 CI 接入
+### 13.4 CI 接入（已落地）
 
-【推断】在 `.github/workflows/ci.yml` 的 test job 中、`bun install` 之后追加（action 从 bun.lock 自动探测版本【事实】）：
+`.github/workflows/ci.yml` 在 `bun install` 之后执行（action 从 bun.lock 自动探测版本【事实】）：
 
 ```yaml
 - uses: biomejs/setup-biome@v2
 - run: biome ci --error-on-warnings
 ```
 
-或复用已装依赖直接 `bun run lint`；`--error-on-warnings` 使 style 组的 warning 也阻断（不加则仅 error 阻断【事实：实测退出码】）。PR 注解可换 `biome ci --reporter=github`【事实：github reporter 生成 workflow command 注解】。
+`--error-on-warnings` 使 style 组的 warning 也阻断（不加则仅 error 阻断【事实：实测退出码】）。如需 PR 内联注解，可换 `biome ci --reporter=github`【事实：github reporter 生成 workflow command 注解】。
 
-### 13.5 fixtures 取舍小结
+### 13.5 fixtures 取舍小结（已落地）
 
-【推断】结论为不纳入：它们是被测 payload 而非工程源码，lint 价值低于测试基线稳定性风险；若未来想 lint，用 override 单独降级为只跑 `noDebugger` 一类无害规则即可，不必全局开启。
+结论为不纳入：它们是被测 payload 而非工程源码，lint 价值低于测试基线稳定性风险；若未来想 lint，用 override 单独降级为只跑 `noDebugger` 一类无害规则即可，不必全局开启。
 
 ## 来源列表
 

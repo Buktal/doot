@@ -10,15 +10,15 @@
 
 Provider 接口是执行器差异的唯一归属点：`Materialize`（往工作区物化文件）、`Prepare`（产出 CommandSpec argv）、`Protocol`（CLI 事件流适配器）、`SandboxRequirements`（沙箱需要的状态目录/私有 HOME）、`RunBuiltin`、`StartObservation`、`SystemHooks`（Provider 自有 hook 合并进角色 hook 前渲染）。`internal/runtime/provider.go:52-63`。注册表内置四家专门 Provider（claude-code、codebuddy、codex、mock），其余 7 种 Agent CLI 共用一个泛化 Provider；未知 kind 回落到 `generic-json-v1` 协议的 baseProvider。`internal/runtime/provider.go:148-166`
 
-| CLI | Kind | 凭据与接入方式 |
-| --- | --- | --- |
-| CodeBuddy | `codebuddy` | 个人 Key 或管理员平台共享 Key；Docker 镜像内置。平台自有入口（澄清、通知、Bot 回复、运行评测）固定用 CodeBuddy，其他 CLI 的模型在这些入口直接 400。`README.zh-CN.md:114-124` |
-| Codex | `codex` | 个人 Key；连接的执行机器可用本机登录（runner login 写回）。镜像内置。`internal/runtime/runner_login_writeback_codex_probe_test.go` |
-| Claude Code | `claude-code` | 个人 Key 或执行机器本机登录；首次使用从 npm 安装并缓存。`internal/runtime/claude_install.go` |
-| OpenCode / Kimi Code / Pi | `opencode` `kimi` `pi` | 仅个人 Key；SOP 沙箱内首次使用从 npm 安装。`internal/runtime/cli_ondemand.go` |
-| DeepSeek Harness | `dsh` | 仅个人 Key；镜像内置 `@deepseek-ai/dsh@0.2.2-rc.1`，用 launcher `--patch` 注入模型与 MCP 配置。`internal/runtime/agent_cli.go:526-600` |
-| Cursor CLI / Antigravity | `cursor` `agy` | 仅个人 Key；首次在对话中使用时经厂商脚本安装，不装进 SOP 沙箱。`README.zh-CN.md:123` |
-| ZCode | `zcode` | 仅个人 Key；不内置，需装到服务或执行机器 PATH。`internal/runtime/agent_cli_zcode.go` |
+| CLI                       | Kind                   | 凭据与接入方式                                                                                                                                                               |
+| ------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CodeBuddy                 | `codebuddy`            | 个人 Key 或管理员平台共享 Key；Docker 镜像内置。平台自有入口（澄清、通知、Bot 回复、运行评测）固定用 CodeBuddy，其他 CLI 的模型在这些入口直接 400。`README.zh-CN.md:114-124` |
+| Codex                     | `codex`                | 个人 Key；连接的执行机器可用本机登录（runner login 写回）。镜像内置。`internal/runtime/runner_login_writeback_codex_probe_test.go`                                           |
+| Claude Code               | `claude-code`          | 个人 Key 或执行机器本机登录；首次使用从 npm 安装并缓存。`internal/runtime/claude_install.go`                                                                                 |
+| OpenCode / Kimi Code / Pi | `opencode` `kimi` `pi` | 仅个人 Key；SOP 沙箱内首次使用从 npm 安装。`internal/runtime/cli_ondemand.go`                                                                                                |
+| DeepSeek Harness          | `dsh`                  | 仅个人 Key；镜像内置 `@deepseek-ai/dsh@0.2.2-rc.1`，用 launcher `--patch` 注入模型与 MCP 配置。`internal/runtime/agent_cli.go:526-600`                                       |
+| Cursor CLI / Antigravity  | `cursor` `agy`         | 仅个人 Key；首次在对话中使用时经厂商脚本安装，不装进 SOP 沙箱。`README.zh-CN.md:123`                                                                                         |
+| ZCode                     | `zcode`                | 仅个人 Key；不内置，需装到服务或执行机器 PATH。`internal/runtime/agent_cli_zcode.go`                                                                                         |
 
 7 种 Agent CLI 每次运行在私有 HOME（`<workspace>/.agentflow/private-home/<name>`）里生成模型与 MCP 配置，一律使用需求责任人个人配置的 Key/Base URL；宿主登录类环境变量（`CURSOR_API_KEY`、`DEEPSEEK_API_KEY`、`KIMI_*`、`OPENCODE_CONFIG` 等约 30 项）在子进程一律清除，防沙箱读到宿主身份。`internal/runtime/agent_cli.go:21-29,99-119,320-322`。凭据物化按各家原生格式写文件：OpenCode 写 `opencode.json` provider 段（按 chat/responses/messages 协议选 AI SDK 包）、Kimi 写 `config.toml`（含 PreToolUse 审批 hook）、Pi 写 `models.json`、Antigravity 写 `.gemini/antigravity-cli/settings.json` 或 LLM gateway 环境变量、dsh/ZCode 走各自 patch/配置入口，MCP server 分别渲染成各家自己的配置文件。`internal/runtime/agent_cli.go:374-516`。私有 HOME 用 `os.Root` 逐级 Lstat 校验防符号链接逃逸。`internal/runtime/agent_cli.go:327-367`。每家 CLI 有独立的思考强度取值表与可选协议集（OpenAI chat / OpenAI responses / Anthropic messages / Gemini）。`internal/domain/agent.go:12-28,36-49`
 
@@ -56,15 +56,15 @@ Native 沙箱用于执行机器本地：Linux 用 bwrap（布局同 Docker：HOM
 
 ## 架构分层与技术栈
 
-| 层 | 位置 | 职责与技术 |
-| --- | --- | --- |
-| 服务进程 | `cmd/agentflow` | Go 单二进制，`-role api/worker/all` 三角色；包含 `cmd/agentflow-runner`（执行机器守护）、`cmd/agentflow-mcp`（公共 MCP）、`cmd/agentflow-gate-mcp`（节点终态工具）、`cmd/loopforge-account`（命令行建号）。`docs/architecture.md:5-9` · `cmd/agentflow/main.go` |
-| SOP 引擎 | `internal/engine` | 图调度、租约、并行分支、打回返工、门禁执行、工作区生命周期与交付。`docs/architecture.md:10` |
-| 持久化 | `internal/repo` + `migrations/` | gorm + MySQL，按业务域一个 repository；44 个显式 SQL 迁移 + 启动 AutoMigrate。`docs/architecture.md:11` · `migrations/` |
-| HTTP/MCP | `internal/httpapi` + `internal/mcpserver` + `internal/application` | gin handler 按域拆分（157 个非测试文件）；116 个操作同时暴露为 REST 与 MCP 工具（Streamable HTTP `/mcp`），有 OpenAPI 3.1 契约。`internal/application/operations.go:19-78` · `internal/mcpserver/server.go:168-176,283` |
-| 运行时/沙箱 | `internal/runtime` + `internal/runner` | 执行器协议、凭据、隔离、产物、浏览器（CDP）工具、检查点；Runner 负责执行机器上的检出/执行/集成。`docs/architecture.md:13` |
-| 前端 | `web/`（embed）+ `chatbot/`（React+Vite 构建到 `web/native-chat`） | 管理界面为无框架原生 JS + vendored Monaco，中英双语；聊天前端独立 React 包。`web/embed.go:6-8` · `Dockerfile:7-15` |
-| 旧版 Local | `local/` | Python CLI（Classic/Portable 工作流），已标 Legacy。`README.zh-CN.md:192-204` · `local/pyproject.toml` |
+| 层          | 位置                                                               | 职责与技术                                                                                                                                                                                                                                                      |
+| ----------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 服务进程    | `cmd/agentflow`                                                    | Go 单二进制，`-role api/worker/all` 三角色；包含 `cmd/agentflow-runner`（执行机器守护）、`cmd/agentflow-mcp`（公共 MCP）、`cmd/agentflow-gate-mcp`（节点终态工具）、`cmd/loopforge-account`（命令行建号）。`docs/architecture.md:5-9` · `cmd/agentflow/main.go` |
+| SOP 引擎    | `internal/engine`                                                  | 图调度、租约、并行分支、打回返工、门禁执行、工作区生命周期与交付。`docs/architecture.md:10`                                                                                                                                                                     |
+| 持久化      | `internal/repo` + `migrations/`                                    | gorm + MySQL，按业务域一个 repository；44 个显式 SQL 迁移 + 启动 AutoMigrate。`docs/architecture.md:11` · `migrations/`                                                                                                                                         |
+| HTTP/MCP    | `internal/httpapi` + `internal/mcpserver` + `internal/application` | gin handler 按域拆分（157 个非测试文件）；116 个操作同时暴露为 REST 与 MCP 工具（Streamable HTTP `/mcp`），有 OpenAPI 3.1 契约。`internal/application/operations.go:19-78` · `internal/mcpserver/server.go:168-176,283`                                         |
+| 运行时/沙箱 | `internal/runtime` + `internal/runner`                             | 执行器协议、凭据、隔离、产物、浏览器（CDP）工具、检查点；Runner 负责执行机器上的检出/执行/集成。`docs/architecture.md:13`                                                                                                                                       |
+| 前端        | `web/`（embed）+ `chatbot/`（React+Vite 构建到 `web/native-chat`） | 管理界面为无框架原生 JS + vendored Monaco，中英双语；聊天前端独立 React 包。`web/embed.go:6-8` · `Dockerfile:7-15`                                                                                                                                              |
+| 旧版 Local  | `local/`                                                           | Python CLI（Classic/Portable 工作流），已标 Legacy。`README.zh-CN.md:192-204` · `local/pyproject.toml`                                                                                                                                                          |
 
 上游是腾讯内部「工蜂」（gongfeng）平台的开源导出：模块名保留 `agentflow`、环境变量 `AGENTFLOW_*`、目录 `internal/gongfeng`/`internal/tracker`（工蜂/TAPD 适配）以降低上游合并冲突；开源评审记录显示 1718 个源 blob 做过来源核对。`docs/architecture.md:3,19` · `docs/validation.md` · `docs/upstream-sync.md`
 
