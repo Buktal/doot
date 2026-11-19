@@ -8,7 +8,7 @@ import type {
   InteractionReply,
   InteractionRequest,
   Question,
-} from "@contracts";
+} from "@doot/contracts";
 import { emit, requests, runtime } from "./state";
 import { markStarted } from "./turns";
 

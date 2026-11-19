@@ -13,4 +13,6 @@ bun run tauri dev
 
 在仓库根目录先执行 `bun run build:claude`，再执行 `cargo test --workspace`——各 Provider 工作包的本地协议回放默认包含在内（依赖系统 Node）。真实 Claude CLI 的端到端测试仍需手动：`cargo test -p doot-adapter-claude -- --ignored`。
 
+修改 Rust 契约后在仓库根目录执行 `bun run build:contracts` 重新生成 TS 契约，CI 以 git diff 校验生成物新鲜度。
+
 [技术文档索引](docs/README.md)

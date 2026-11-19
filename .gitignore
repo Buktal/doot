@@ -14,6 +14,7 @@ node_modules
 dist
 dist-ssr
 target
+*.tsbuildinfo
 
 # 本地配置
 *.local
@@ -32,3 +33,4 @@ AGENTS.local.md
 
 # 临时目录
 /.scratch/
+/.zcode/

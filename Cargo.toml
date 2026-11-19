@@ -1,15 +1,15 @@
 [workspace]
 members = [
-    "agent-runtime",
-    "agent-runtime/adapters",
-    "agent-runtime/adapters/acp",
-    "agent-runtime/adapters/claude",
-    "agent-runtime/adapters/codex",
-    "agent-runtime/adapters/opencode",
-    "agent-runtime/adapters/pi",
-    "agent-runtime/adapters/support",
-    "agent-runtime/provider-api",
-    "agent-runtime/testing",
+    "core",
+    "core/adapters",
+    "core/adapters/acp",
+    "core/adapters/claude",
+    "core/adapters/codex",
+    "core/adapters/opencode",
+    "core/adapters/pi",
+    "core/adapters/support",
+    "core/provider-api",
+    "core/testing",
     "apps/desktop/src-tauri",
 ]
 resolver = "3"

@@ -15,3 +15,5 @@ Doot 在工作区内组织由 Agent 执行的对话。
 - **轮次** 指线程内从一次提交或 Provider 发起的继续执行到产生终态的过程。
 
 - **交互请求** 指原生会话发起的待用户处理事项，包括工具审批、选择题和文本输入。
+
+- **契约（contracts）** 指 Rust 与前端共享的 TS 类型层：ts-rs 从 `provider-api` 与 Runtime 生成，经 `@doot/contracts` 包（`core/bindings`，目录名为 ts-rs 默认输出目录）消费，事实来源在 Rust。

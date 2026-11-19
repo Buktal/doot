@@ -1,6 +1,6 @@
 # Doot 工程规范
 
-本地约束见 `AGENTS.local.md`。
+必须先加载本地约束 `AGENTS.local.md`。
 
 ## Agent skills
 

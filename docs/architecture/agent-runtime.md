@@ -2,7 +2,7 @@
 
 ## 当前实现
 
-`agent-runtime/` 子系统提供统一的 `ProviderAdapter` 契约（`provider-api` crate），编排核心 crate 持有线程、轮次与 SQLite。装配 crate（`doot-adapters`）的 catalog 集中四个原生适配器的选择与十七家大厂与主流 agent 的 ACP 启动声明；Tauri 宿主只提供资源路径并把装配结果交给 Runtime。Runtime 根据线程保存的 Provider 和连接配置打开会话，适配器处理各自的连接和协议，并将原生事件转换为统一事件。轮次骨架（文本累积与对账、待决交互登记、TurnStarted 单次语义、终态唯一规则）由 `TurnDriver` 共享，事件顺序契约写在 `provider-api` 契约 crate。DTO 与线协议的 TS 契约由 ts-rs 分别从 `provider-api` 与 Runtime 的类型生成两份 `contracts.ts`，经 `agent-runtime/bindings` 的手写 barrel 合并，前端与 Claude 桥接经 `@contracts` 别名消费生成物，CI 校验两份生成物与 Rust 定义一致。
+`core/` 子系统提供统一的 `ProviderAdapter` 契约（`provider-api` crate），编排核心 crate 持有线程、轮次与 SQLite。装配 crate（`doot-adapters`）的 catalog 集中四个原生适配器的选择与十七家大厂与主流 agent 的 ACP 启动声明；Tauri 宿主只提供资源路径并把装配结果交给 Runtime。Runtime 根据线程保存的 Provider 和连接配置打开会话，适配器处理各自的连接和协议，并将原生事件转换为统一事件。轮次骨架（文本累积与对账、待决交互登记、TurnStarted 单次语义、终态唯一规则）由 `TurnDriver` 共享，事件顺序契约写在 `provider-api` 契约 crate。DTO 与线协议的 TS 契约由 ts-rs 分别从 `provider-api` 与 Runtime 的类型生成两份 `contracts.ts`，经 `core/bindings`（`@doot/contracts` 包，目录名为 ts-rs 默认输出目录）的手写 barrel 合并，前端经 workspace 包消费，Claude 桥接经 tsconfig 包名键回退到源码，CI 校验两份生成物与 Rust 定义一致。
 
 `apps/desktop/ui/agent/client.ts` 封装通用 Tauri IPC。React 使用 Runtime 返回的能力和连接选项，调用同一套命令完成探测、创建线程、流式对话、审批、问答和取消。SQLite 持久化线程、轮次和原生会话引用，供重启后恢复。订阅提供带序号的快照和增量事件。
 

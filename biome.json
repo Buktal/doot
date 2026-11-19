@@ -9,9 +9,9 @@
   "files": {
     "includes": [
       "**",
-      "!agent-runtime/adapters/*/tests/fixtures",
-      "!agent-runtime/bindings",
-      "!agent-runtime/provider-api/bindings",
+      "!core/adapters/*/tests/fixtures",
+      "!core/bindings",
+      "!core/provider-api/bindings",
       "!bun.lock"
     ]
   },

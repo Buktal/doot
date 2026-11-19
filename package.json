@@ -1,6 +1,7 @@
 {
   "workspaces": [
-    "apps/desktop"
+    "apps/desktop",
+    "core/bindings"
   ],
   "name": "doot",
   "private": true,
@@ -8,8 +9,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite apps/desktop",
-    "build": "tsc && vite build apps/desktop",
-    "build:claude": "cd agent-runtime/adapters/claude/bridge && bun install --frozen-lockfile --omit=optional --ignore-scripts && bun run build",
+    "build": "tsc -b && cd apps/desktop && bun run build",
+    "build:claude": "cd core/adapters/claude/bridge && bun install --frozen-lockfile --omit=optional --ignore-scripts && bun run build",
     "build:contracts": "cargo test -p doot-provider-api -p doot-agent-runtime export_bindings",
     "lint": "biome check",
     "lint:fix": "biome check --write",

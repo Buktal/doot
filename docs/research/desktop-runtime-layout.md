@@ -14,7 +14,7 @@
 
 ## 推荐方案
 
-顶层业务源码分为 `apps/desktop/` 和 `agent-runtime/`。前者交付桌面应用，后者是 Doot 管理线程及其原生会话的子系统。子系统内，编排核心持有状态，适配器实现各家协议。Tauri 启动一个进程内的 Runtime，本地 MCP 按规划作为同一实例的另一种入口。
+顶层业务源码分为 `apps/desktop/` 和 `core/`。前者交付桌面应用，后者是 Doot 管理线程及其原生会话的子系统。子系统内，编排核心持有状态，适配器实现各家协议。Tauri 启动一个进程内的 Runtime，本地 MCP 按规划作为同一实例的另一种入口。
 
 选择这个布局有两条依据。第一，Doot 通过 Runtime 查询 Provider、发送消息和订阅线程，目前协议连接的生产调用方就是 Runtime。Kettu 的桌面和守护进程也复用同一 Agent Host，协议驱动归在 Host 子系统内。第二，Doot 的 Claude SDK 桥、OpenCode HTTP 客户端和 ACP 库有各自的依赖、资产和回放。这里采用 T3 Code 按协议组织工作包的做法，让 Cargo 分别编译和测试它们。ZCode 的窗口宿主与自研 CLI 则说明，桌面适配和会话状态可以各有清楚的所有者。 [Doot 调用方][doot-runtime] · [Kettu 宿主装配][kettu-composition] · [T3 Provider 工作包][t3-new-provider] · [ZCode 状态归属][z-host-ownership]
 
@@ -23,7 +23,7 @@ apps/desktop/
   package.json                     React、Vite、Tauri 桌面产品的构建入口
   ui/                              WebView、IPC 客户端、事件投影
   src-tauri/                       窗口、权限、资源定位、IPC 与 Runtime 启停
-agent-runtime/
+core/
   Cargo.toml                       doot-agent-runtime 核心 crate 的清单
   src/                             线程、轮次、交互请求、订阅、SQLite
   provider-api/                    适配器契约和共享交互类型，独立 crate
@@ -55,22 +55,22 @@ flowchart LR
 
 ## 当前代码与建议目录对照
 
-今天的顶层 `providers/` 只有 `claude-bridge/`。该工作包迁入 `agent-runtime/adapters/claude/bridge/`。同一接入的 Rust 端来自另一处，即 `crates/agent-runtime/src/providers/claude.rs`。 [Rust 端][doot-claude] · [Node 端][doot-bridge-build]
+今天的顶层 `providers/` 只有 `claude-bridge/`。该工作包迁入 `core/adapters/claude/bridge/`。同一接入的 Rust 端来自另一处，即 `crates/agent-runtime/src/providers/claude.rs`。 [Rust 端][doot-claude] · [Node 端][doot-bridge-build]
 
 | 当前代码                                                                                                                  | 建议位置                                | 职责                                                             |
 | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------- |
 | `apps/desktop/src/`                                                                                                       | `apps/desktop/ui/`                      | 展示、草稿与 IPC 客户端                                          |
 | `apps/desktop/src-tauri/`                                                                                                 | `apps/desktop/src-tauri/`               | 宿主生命周期、IPC 与资源路径。内置 Provider 的选择移交给接入清单 |
-| `crates/agent-runtime/src/lib.rs` 的编排逻辑、`store.rs`、`model.rs` 中的线程与快照                                       | `agent-runtime/src/`                    | 线程、轮次、原生会话绑定与 SQLite                                |
-| `crates/agent-runtime/src/providers/mod.rs` 的接口与命令、事件，以及 `crates/agent-runtime/src/model.rs` 中共享的交互类型 | `agent-runtime/provider-api/`           | 定义 `ProviderAdapter`、命令与事件                               |
-| `crates/agent-runtime/src/providers/claude.rs`                                                                            | `agent-runtime/adapters/claude/src/`    | Rust 端定位 CLI、启动桥、收发消息                                |
-| `providers/claude-bridge/`                                                                                                | `agent-runtime/adapters/claude/bridge/` | Node 端调用 Claude Agent SDK                                     |
-| `crates/agent-runtime/src/providers/codex.rs` 和同级 `codex/`                                                             | `agent-runtime/adapters/codex/`         | Codex app-server                                                 |
-| `crates/agent-runtime/src/providers/opencode.rs`、同级 `opencode/` 及 `AgentRuntime::create_thread` 内的服务地址校验      | `agent-runtime/adapters/opencode/`      | OpenCode 本地及远端连接                                          |
-| `crates/agent-runtime/src/providers/pi.rs` 和同级 `pi/`                                                                   | `agent-runtime/adapters/pi/`            | Pi RPC 与审批扩展                                                |
-| `crates/agent-runtime/src/providers/acp.rs` 的协议实现和同级 `acp/`                                                       | `agent-runtime/adapters/acp/`           | ACP 会话、消息与传输                                             |
-| `acp.rs` 的 `BIG_VENDOR_AGENTS` 与桌面 `src-tauri/src/lib.rs` 中列举内置适配器的代码                                      | `agent-runtime/adapters/src/catalog.rs` | 选择内置实现，保存使用同一协议的各家启动声明                     |
-| `crates/agent-runtime/src/process.rs`、`crates/agent-runtime/src/providers/turn.rs` 等共用实现                            | `agent-runtime/adapters/support/`       | CLI 工具、子进程监管及原生输出归一化                             |
+| `crates/agent-runtime/src/lib.rs` 的编排逻辑、`store.rs`、`model.rs` 中的线程与快照                                       | `core/src/`                    | 线程、轮次、原生会话绑定与 SQLite                                |
+| `crates/agent-runtime/src/providers/mod.rs` 的接口与命令、事件，以及 `crates/agent-runtime/src/model.rs` 中共享的交互类型 | `core/provider-api/`           | 定义 `ProviderAdapter`、命令与事件                               |
+| `crates/agent-runtime/src/providers/claude.rs`                                                                            | `core/adapters/claude/src/`    | Rust 端定位 CLI、启动桥、收发消息                                |
+| `providers/claude-bridge/`                                                                                                | `core/adapters/claude/bridge/` | Node 端调用 Claude Agent SDK                                     |
+| `crates/agent-runtime/src/providers/codex.rs` 和同级 `codex/`                                                             | `core/adapters/codex/`         | Codex app-server                                                 |
+| `crates/agent-runtime/src/providers/opencode.rs`、同级 `opencode/` 及 `AgentRuntime::create_thread` 内的服务地址校验      | `core/adapters/opencode/`      | OpenCode 本地及远端连接                                          |
+| `crates/agent-runtime/src/providers/pi.rs` 和同级 `pi/`                                                                   | `core/adapters/pi/`            | Pi RPC 与审批扩展                                                |
+| `crates/agent-runtime/src/providers/acp.rs` 的协议实现和同级 `acp/`                                                       | `core/adapters/acp/`           | ACP 会话、消息与传输                                             |
+| `acp.rs` 的 `BIG_VENDOR_AGENTS` 与桌面 `src-tauri/src/lib.rs` 中列举内置适配器的代码                                      | `core/adapters/src/catalog.rs` | 选择内置实现，保存使用同一协议的各家启动声明                     |
+| `crates/agent-runtime/src/process.rs`、`crates/agent-runtime/src/providers/turn.rs` 等共用实现                            | `core/adapters/support/`       | CLI 工具、子进程监管及原生输出归一化                             |
 
 **目录搬迁之外的一项职责调整**是将 OpenCode 的服务地址校验交给 OpenCode 适配器。它返回归一化后的连接配置与本地或远端工作目录语义，Runtime 按这些信息创建线程。根 `package.json` 中属于桌面的依赖归入桌面包，根脚本继续提供开发入口。 [现有连接校验][doot-runtime] · [OpenCode 配置][doot-opencode] · [桌面构建脚本][doot-js]
 
@@ -151,20 +151,20 @@ Kettu 在同一棵 `src/` 下组织桌面主进程 `main/`、预加载桥 `prelo
 [doot-client]: ../../apps/desktop/ui/agent/client.ts
 [doot-ipc]: ../../apps/desktop/src-tauri/src/ipc.rs
 [doot-host]: ../../apps/desktop/src-tauri/src/lib.rs
-[doot-runtime]: ../../agent-runtime/src/lib.rs
-[doot-store]: ../../agent-runtime/src/store.rs
-[doot-provider]: ../../agent-runtime/provider-api/src/lib.rs
-[doot-claude]: ../../agent-runtime/adapters/claude/src/lib.rs
-[doot-pi]: ../../agent-runtime/adapters/pi/src/lib.rs
+[doot-runtime]: ../../core/src/lib.rs
+[doot-store]: ../../core/src/store.rs
+[doot-provider]: ../../core/provider-api/src/lib.rs
+[doot-claude]: ../../core/adapters/claude/src/lib.rs
+[doot-pi]: ../../core/adapters/pi/src/lib.rs
 [doot-bundle]: ../../apps/desktop/src-tauri/tauri.conf.json
-[doot-tests]: ../../agent-runtime/src/tests.rs
+[doot-tests]: ../../core/src/tests.rs
 [doot-readme]: ../../README.md
-[doot-opencode]: ../../agent-runtime/adapters/opencode/src/lib.rs
+[doot-opencode]: ../../core/adapters/opencode/src/lib.rs
 [doot-js]: ../../package.json
-[doot-model]: ../../agent-runtime/src/model.rs
+[doot-model]: ../../core/src/model.rs
 [doot-ui-types]: ../../apps/desktop/ui/agent/types.ts
-[doot-bridge-build]: ../../agent-runtime/adapters/claude/bridge/package.json
-[doot-acp]: ../../agent-runtime/adapters/acp/src/lib.rs
+[doot-bridge-build]: ../../core/adapters/claude/bridge/package.json
+[doot-acp]: ../../core/adapters/acp/src/lib.rs
 [kettu-revision]: https://github.com/KettuAI/Kettu/commit/63a7d8d14d4cdc86e07f10452ae67e813a2512aa
 [kettu-layout]: https://github.com/KettuAI/Kettu/blob/63a7d8d14d4cdc86e07f10452ae67e813a2512aa/AGENTS.md#L72-L88
 [kettu-workspace]: https://github.com/KettuAI/Kettu/blob/63a7d8d14d4cdc86e07f10452ae67e813a2512aa/pnpm-workspace.yaml#L1-L2

@@ -14,6 +14,7 @@
       "name": "@doot/desktop",
       "version": "0.1.0",
       "dependencies": {
+        "@doot/contracts": "workspace:*",
         "@tauri-apps/api": "^2",
         "@tauri-apps/plugin-opener": "^2",
         "react": "^19.1.0",
@@ -26,6 +27,10 @@
         "@vitejs/plugin-react": "^6.0.2",
         "vite": "^8.0.16",
       },
+    },
+    "core/bindings": {
+      "name": "@doot/contracts",
+      "version": "0.1.0",
     },
   },
   "packages": {
@@ -50,6 +55,8 @@
     "@biomejs/cli-win32-arm64": ["@biomejs/cli-win32-arm64@2.6.8", "", { "os": "win32", "cpu": "arm64" }, "sha512-ezjCEZzHIWE2pdh83a7zLVcAAcDaERcTcvfA7uWlxqz/1CuDxgtfO19pDg9B6YY4wKYIDvYBw2QCMnqIshSwmw=="],
 
     "@biomejs/cli-win32-x64": ["@biomejs/cli-win32-x64@2.6.8", "", { "os": "win32", "cpu": "x64" }, "sha512-cD6HvGczZUiAYsY8s2TxxXj2AHFzEdMomvVJfEjzOjBM45nGqIDfBpbtvwGQzDCN8X2yKKk9u1jnDZisT2nxIg=="],
+
+    "@doot/contracts": ["@doot/contracts@workspace:core/bindings"],
 
     "@doot/desktop": ["@doot/desktop@workspace:apps/desktop"],
 

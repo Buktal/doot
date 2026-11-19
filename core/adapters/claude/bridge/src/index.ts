@@ -1,7 +1,7 @@
 // 入口：stdin 逐行读取命令并分发，管理桥接进程生命周期。
 import { createInterface, type Interface } from "node:readline";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { ProviderCommand as Command } from "@contracts";
+import type { ProviderCommand as Command } from "@doot/contracts";
 import { openQuery } from "./query";
 import {
   dismissRequests,

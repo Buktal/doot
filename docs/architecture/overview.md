@@ -40,7 +40,7 @@ Doot/
 │     ├─ index.html
 │     └─ vite.config.ts
 │
-├─ agent-runtime/                       # Rust Agent Runtime 子系统（与宿主无关）
+├─ core/                                # 与宿主无关的 Rust 后端核心子系统
 │  ├─ src/                              # 编排核心：线程、轮次、订阅与 SQLite
 │  ├─ provider-api/                     # 适配器契约与共享交互类型（独立 crate）
 │  │  └─ bindings/contracts.ts          # 契约类型的 TS 生成物
@@ -52,7 +52,7 @@ Doot/
 │  │  ├─ pi/                            # RPC、审批扩展与回放
 │  │  ├─ acp/                           # ACP 协议实现与回放
 │  │  └─ support/                       # 多适配器共用的 CLI 发现、进程监管与轮次骨架
-│  └─ bindings/                         # Runtime 投影类型生成物与 @contracts barrel
+│  └─ bindings/                         # @doot/contracts 包：Runtime 投影生成物与手写 barrel（目录名为 ts-rs 默认输出目录）
 │
 ├─ docs/                                # 架构、协作与调研文档
 ├─ AGENTS.md / CLAUDE.md / README.md
@@ -63,7 +63,7 @@ Doot/
 ## 模块边界
 
 - React 组件只通过 `apps/desktop/ui/agent/` 调用后端，界面草稿由 WebView 持有
-- `agent-runtime/` 子系统独立于 Tauri 类型，负责工作区、线程和审批
+- `core/` 子系统独立于 Tauri 类型，负责工作区、线程和审批
 - Runtime 是 SQLite 的唯一业务写入方，Agent 子进程执行任务并管理各自的原生会话、登录凭据和工具权限
 - Agent 接入模块负责协议转换，Runtime 核心和界面使用 Doot 的类型
 

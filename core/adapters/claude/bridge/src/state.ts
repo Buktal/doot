@@ -1,5 +1,5 @@
 // 进程级共享状态：事件出口、交互请求登记、argv 约定与会话绑定。
-import type { InteractionReply, ProviderEvent } from "@contracts";
+import type { InteractionReply, ProviderEvent } from "@doot/contracts";
 import type { QueryRun } from "./query";
 import type { Turn } from "./turns";
 
