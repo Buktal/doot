@@ -19,6 +19,8 @@ target
 # 本地配置
 *.local
 AGENTS.local.md
+.agents/
+.claude/
 
 # 编辑器与系统文件
 .DS_Store
@@ -34,3 +36,6 @@ AGENTS.local.md
 # 临时目录
 /.scratch/
 /.zcode/
+
+# UI设计
+/.ui-design/
