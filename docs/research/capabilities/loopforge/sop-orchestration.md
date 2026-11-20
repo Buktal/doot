@@ -10,18 +10,18 @@ SOP 定义（WorkflowDefinition）是节点与边的集合，附版本（Version
 
 节点关键字段（`internal/domain/workflow.go:39-80`）：
 
-| 字段 | 语义 |
-| --- | --- |
-| `taskPrompt` | 仅 `approval` 节点读取，描述审批人要确认什么；角色节点的任务简报来自角色 prompt（`internal/domain/workflow.go:40-44`） |
-| `agentId` / `executorId` | 角色与执行器选择；解析优先级见「角色 AgentDefinition」 |
-| `sopWorkflowId` | `type=sop` 时指向子流程，必填且不得自引用（`internal/engine/workflow_graph.go:192-198`） |
-| `scriptLanguage` / `script` | 脚本节点语言（shell/python）与内容；python 经 `python3 -c` 执行（`internal/engine/node_execute.go:636-640`） |
-| `runOnWorkspaceRebuild` | 环境重建时重放该脚本（环境安装类步骤） |
-| `credentialEnv` | 声明「环境变量名 → 平台托管凭据种类」映射；责任人未保存的声明凭据使节点直接失败，密钥本身不落定义、节点配置或日志（`internal/domain/workflow.go:62-68`） |
-| `executionScope` | `run`（运行工作区根，默认）或 `repositories`（逐仓库检出执行） |
-| `artifactOutputs` | 产物契约列表（见「产物契约」） |
-| `rejectTo` / `onFailure` / `retryStrategy` / `carryOver` / `maxAttempts` / `maxReworks` | 失败与返工策略（见「失败与重试策略」「打回」） |
-| `metricStage` | 节点耗时归属的 Loop 阶段标签（clarification/development/testing/none），用于统计（`internal/domain/workflow.go:51-53,83-92`） |
+| 字段                                                                                    | 语义                                                                                                                                                     |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `taskPrompt`                                                                            | 仅 `approval` 节点读取，描述审批人要确认什么；角色节点的任务简报来自角色 prompt（`internal/domain/workflow.go:40-44`）                                   |
+| `agentId` / `executorId`                                                                | 角色与执行器选择；解析优先级见「角色 AgentDefinition」                                                                                                   |
+| `sopWorkflowId`                                                                         | `type=sop` 时指向子流程，必填且不得自引用（`internal/engine/workflow_graph.go:192-198`）                                                                 |
+| `scriptLanguage` / `script`                                                             | 脚本节点语言（shell/python）与内容；python 经 `python3 -c` 执行（`internal/engine/node_execute.go:636-640`）                                             |
+| `runOnWorkspaceRebuild`                                                                 | 环境重建时重放该脚本（环境安装类步骤）                                                                                                                   |
+| `credentialEnv`                                                                         | 声明「环境变量名 → 平台托管凭据种类」映射；责任人未保存的声明凭据使节点直接失败，密钥本身不落定义、节点配置或日志（`internal/domain/workflow.go:62-68`） |
+| `executionScope`                                                                        | `run`（运行工作区根，默认）或 `repositories`（逐仓库检出执行）                                                                                           |
+| `artifactOutputs`                                                                       | 产物契约列表（见「产物契约」）                                                                                                                           |
+| `rejectTo` / `onFailure` / `retryStrategy` / `carryOver` / `maxAttempts` / `maxReworks` | 失败与返工策略（见「失败与重试策略」「打回」）                                                                                                           |
+| `metricStage`                                                                           | 节点耗时归属的 Loop 阶段标签（clarification/development/testing/none），用于统计（`internal/domain/workflow.go:51-53,83-92`）                            |
 
 边只携带 `source/target/when`，`when` 当前仅使用 `success`（`internal/domain/workflow.go:103-108`）。运行启动时把整张图（含解析后的沙箱快照与预览契约）冻结进 `Run.WorkflowSnapshot`，之后引擎优先按快照执行，后续编辑目录定义不影响在途运行（`internal/engine/run_start.go:154-165`、`internal/engine/workflow_graph.go:41-51`）。
 
@@ -89,17 +89,17 @@ SOP 定义（WorkflowDefinition）是节点与边的集合，附版本（Version
 
 角色是跨 SOP 与对话复用的单元（`internal/domain/agent.go:64-97`），全部可配维度：
 
-| 维度 | 说明 |
-| --- | --- |
-| `prompt` | 单一自由文本简报（身份、任务、顺序、限制）；引擎在其上包裹角色名、交付物、门禁与重试段（70-75） |
-| `rules` / `skills` / `mcpServers` | 规则清单、Skill 资产、外部 MCP server 绑定 |
-| `platformMcp` | 独立开关：把保留的 `agentflow-platform` MCP（平台公共操作）作为工具注入该角色每次调用（79-83, 62） |
-| `knowledgeBase` | 绑定只读知识库 MCP，上游凭据留在平台，角色只拿短时效项目级 token（84-87） |
-| `hooks` | 角色级生命周期脚本（SessionStart/UserPromptSubmit/PreToolUse/PostToolUse/Stop；shell/python、超时、run/repositories 作用域），公共子集编译进 Claude Code/Codex/CodeBuddy 原生 hook 配置（99-113） |
-| `executorId` / `model` / `effort` | 执行器与模型/思考强度覆盖；effort 取值按 CLI 各自的等级表校验（12-23, 39-52） |
-| `loop` | 自纠错策略（见下节）（115-124） |
-| `interventions` | 人工介入点；`after_execution`/`before_publish` 由引擎强制为 required manual 门禁，`before_execution`/`on_failure` 显式预留给远端 worker（126-135、`internal/engine/node_execute.go:702-706`） |
-| `artifactOutputs` / `verification` | 角色级产物契约与门禁清单 |
+| 维度                               | 说明                                                                                                                                                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prompt`                           | 单一自由文本简报（身份、任务、顺序、限制）；引擎在其上包裹角色名、交付物、门禁与重试段（70-75）                                                                                                   |
+| `rules` / `skills` / `mcpServers`  | 规则清单、Skill 资产、外部 MCP server 绑定                                                                                                                                                        |
+| `platformMcp`                      | 独立开关：把保留的 `agentflow-platform` MCP（平台公共操作）作为工具注入该角色每次调用（79-83, 62）                                                                                                |
+| `knowledgeBase`                    | 绑定只读知识库 MCP，上游凭据留在平台，角色只拿短时效项目级 token（84-87）                                                                                                                         |
+| `hooks`                            | 角色级生命周期脚本（SessionStart/UserPromptSubmit/PreToolUse/PostToolUse/Stop；shell/python、超时、run/repositories 作用域），公共子集编译进 Claude Code/Codex/CodeBuddy 原生 hook 配置（99-113） |
+| `executorId` / `model` / `effort`  | 执行器与模型/思考强度覆盖；effort 取值按 CLI 各自的等级表校验（12-23, 39-52）                                                                                                                     |
+| `loop`                             | 自纠错策略（见下节）（115-124）                                                                                                                                                                   |
+| `interventions`                    | 人工介入点；`after_execution`/`before_publish` 由引擎强制为 required manual 门禁，`before_execution`/`on_failure` 显式预留给远端 worker（126-135、`internal/engine/node_execute.go:702-706`）     |
+| `artifactOutputs` / `verification` | 角色级产物契约与门禁清单                                                                                                                                                                          |
 
 执行器解析：`agent.executorId` > `node.executorId` > 默认 `codebuddy`；角色的 model/effort 覆盖执行器目录默认；遗留执行器 ID 按其 provider kind 映射到内置 CLI，不复用旧二进制与参数（`internal/engine/node_execute.go:189-224`）。同一角色在同一工作区检出中共享控制目录，CLI 调用按角色互斥排队（`lockAgentInvocation`）（711-716）。
 
@@ -192,14 +192,14 @@ Agent 节点（`requiresSubmit`）以 MCP 工具调用提交唯一终态，而�
 
 ## 数值上界一览
 
-| 上界 | 值 | 超限收场 |
-| --- | --- | --- |
-| SOP 嵌套层数 | 6（`internal/engine/sop_node.go:14`） | 启动子 SOP 直接失败「SOP 嵌套超过 6 层」 |
-| 循环引用 | 禁止（自引用 + 父链环检测） | 定义校验 / 启动时失败（`internal/engine/workflow_graph.go:192-198`、`internal/engine/sop_node.go:157-187`） |
-| 节点自动重试 | `maxAttempts`，有效下限 1 | 耗尽后按 onFailure 收场（`internal/engine/node_outcome.go:97`） |
-| 上游返工预算 | `maxReworks`，有效下限 1 | Agent rework 判定耗尽预算转人工决策；普通打回拒绝并报 rework limit reached（`internal/engine/node_outcome.go:60-77`、`internal/engine/run_ops.go:299-303`） |
-| Loop 迭代 | 1–12（保存校验），执行取 `max(1, ...)` | 耗尽按 `onExhausted`（human 转 waiting_approval，否则失败）（`internal/repo/catalog.go:47-55`、`internal/engine/node_execute.go:707-710, 1053-1065`） |
-| 单个产物文件 | 1 MiB | 契约校验失败（`internal/engine/artifacts.go:19, 260-264`） |
-| gate result 字段 | reason/actionRequired/summary 各 4000 字符，findings ≤50（title 500/severity 64/evidence 4000） | 工具侧与引擎侧双重拒绝（`internal/gatemcp/server.go:142-221`、`internal/engine/gate_submit.go:71-78`） |
-| runeval | 并发 2、单次 10 分钟、digest 400 条、工具重复/错误各 12 条 | 排队超时记失败；事实截断（`internal/httpapi/run_eval.go:19-22, 445-452`、`internal/runeval/facts.go:13-20`） |
-| 预览归档 | 20k 文件 / 100 MiB 压缩 / 500 MiB 解压（硬上限 50k / 500 MiB / 2 GiB），保留 30 天，归档 15 分钟 | 超限归档失败；到期过期删除（`internal/preview/config.go:11-23, 40-75`） |
+| 上界             | 值                                                                                               | 超限收场                                                                                                                                                    |
+| ---------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SOP 嵌套层数     | 6（`internal/engine/sop_node.go:14`）                                                            | 启动子 SOP 直接失败「SOP 嵌套超过 6 层」                                                                                                                    |
+| 循环引用         | 禁止（自引用 + 父链环检测）                                                                      | 定义校验 / 启动时失败（`internal/engine/workflow_graph.go:192-198`、`internal/engine/sop_node.go:157-187`）                                                 |
+| 节点自动重试     | `maxAttempts`，有效下限 1                                                                        | 耗尽后按 onFailure 收场（`internal/engine/node_outcome.go:97`）                                                                                             |
+| 上游返工预算     | `maxReworks`，有效下限 1                                                                         | Agent rework 判定耗尽预算转人工决策；普通打回拒绝并报 rework limit reached（`internal/engine/node_outcome.go:60-77`、`internal/engine/run_ops.go:299-303`） |
+| Loop 迭代        | 1–12（保存校验），执行取 `max(1, ...)`                                                           | 耗尽按 `onExhausted`（human 转 waiting_approval，否则失败）（`internal/repo/catalog.go:47-55`、`internal/engine/node_execute.go:707-710, 1053-1065`）       |
+| 单个产物文件     | 1 MiB                                                                                            | 契约校验失败（`internal/engine/artifacts.go:19, 260-264`）                                                                                                  |
+| gate result 字段 | reason/actionRequired/summary 各 4000 字符，findings ≤50（title 500/severity 64/evidence 4000）  | 工具侧与引擎侧双重拒绝（`internal/gatemcp/server.go:142-221`、`internal/engine/gate_submit.go:71-78`）                                                      |
+| runeval          | 并发 2、单次 10 分钟、digest 400 条、工具重复/错误各 12 条                                       | 排队超时记失败；事实截断（`internal/httpapi/run_eval.go:19-22, 445-452`、`internal/runeval/facts.go:13-20`）                                                |
+| 预览归档         | 20k 文件 / 100 MiB 压缩 / 500 MiB 解压（硬上限 50k / 500 MiB / 2 GiB），保留 30 天，归档 15 分钟 | 超限归档失败；到期过期删除（`internal/preview/config.go:11-23, 40-75`）                                                                                     |

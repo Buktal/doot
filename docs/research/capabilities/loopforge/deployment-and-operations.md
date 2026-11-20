@@ -115,19 +115,19 @@ Compose 层不设 CPU/内存限额（`compose.yaml`/`compose.dev.yaml` 均无 `m
 
 时间类上界：
 
-| 上界 | 值 | 证据 |
-| --- | --- | --- |
-| worker 节点沙箱并发 | 缺省 8（`-worker-concurrency`） | `cmd/agentflow/main.go:86` |
-| Runner 任务并发 | 钳位 1..32（缺省 1） | `internal/runner/daemon.go:117-122` |
-| Runner 任务租约 TTL / 续期间隔 | 120s / 30s | `internal/httpapi/runners.go:81` · `internal/runner/exec.go:26` |
-| Runner 离线判定 / 清扫周期 / 会话 TTL | 90s / 15s / 30d | `internal/httpapi/runners.go:80-84` |
-| 运行租约 TTL（引擎实例间） | 缺省 30s | `cmd/agentflow/main.go:148-155` |
-| 池绑定等待 | 10 分钟 | `internal/engine/cloud_pool.go:28-29` |
-| 停机排空上限 | 缺省 120 分钟 | `cmd/agentflow/main.go:348-356` |
-| handover 就绪等待 | 60s | `cmd/agentflow/handover.go:26` |
-| 失败运行空闲容器 / waiting 运行容器 | 30 分钟 / 2 小时后丢弃 | `internal/engine/workspace_cleanup.go:410-411` |
-| 慢网：clone 停滞 / clone 总量（执行机器）/ build 停滞 | 5m / 10m / 10m，`0` 关闭 | `docs/deployment.md:90-95` |
-| 托管 CLI 维护 / 单命令 / 人工操作超时 | 30m / 10m / 80m | `internal/managedcli/providers.go:13-14` · `cmd/agentflow/main.go:96` |
+| 上界                                                  | 值                              | 证据                                                                  |
+| ----------------------------------------------------- | ------------------------------- | --------------------------------------------------------------------- |
+| worker 节点沙箱并发                                   | 缺省 8（`-worker-concurrency`） | `cmd/agentflow/main.go:86`                                            |
+| Runner 任务并发                                       | 钳位 1..32（缺省 1）            | `internal/runner/daemon.go:117-122`                                   |
+| Runner 任务租约 TTL / 续期间隔                        | 120s / 30s                      | `internal/httpapi/runners.go:81` · `internal/runner/exec.go:26`       |
+| Runner 离线判定 / 清扫周期 / 会话 TTL                 | 90s / 15s / 30d                 | `internal/httpapi/runners.go:80-84`                                   |
+| 运行租约 TTL（引擎实例间）                            | 缺省 30s                        | `cmd/agentflow/main.go:148-155`                                       |
+| 池绑定等待                                            | 10 分钟                         | `internal/engine/cloud_pool.go:28-29`                                 |
+| 停机排空上限                                          | 缺省 120 分钟                   | `cmd/agentflow/main.go:348-356`                                       |
+| handover 就绪等待                                     | 60s                             | `cmd/agentflow/handover.go:26`                                        |
+| 失败运行空闲容器 / waiting 运行容器                   | 30 分钟 / 2 小时后丢弃          | `internal/engine/workspace_cleanup.go:410-411`                        |
+| 慢网：clone 停滞 / clone 总量（执行机器）/ build 停滞 | 5m / 10m / 10m，`0` 关闭        | `docs/deployment.md:90-95`                                            |
+| 托管 CLI 维护 / 单命令 / 人工操作超时                 | 30m / 10m / 80m                 | `internal/managedcli/providers.go:13-14` · `cmd/agentflow/main.go:96` |
 
 容量类上界：OTLP 请求体 16 MiB（`internal/httpapi/server.go:813`）；Runner 上传单产物 1 MiB（`internal/runner/daemon.go:1400-1402`）；任务管理列表只取最近 200 条（`internal/repo/runners.go:492-495`）；运行日志按字节截断、流式输出按 UTF-8 字符边界双侧截断（`internal/engine/run_events.go:207,281`）。
 

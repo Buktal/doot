@@ -646,10 +646,10 @@
 
 除桌面工作台主树外，其余客户端形态的主要界面/交互简表：
 
-| 形态 | 源码位置 | 主要界面/交互 |
-| --- | --- | --- |
-| CLI 交互式 TUI | `apps/zcode-cli/packages/tui/src/` | 输入窗格（输入历史、键盘建议、文件提及面板、排队输入）；会话记录流（Markdown/Shiki 高亮、diff 视图、工具卡）；侧栏（会话列表、MCP 状态、修改文件、子代理）；权限/提问/审批面板；模式/模型/思考深度建议面板；工作流卡与事件镜像；子代理侧栏与只读记录；主题（defaults/legacy/terminal） |
-| CLI 非交互/headless | `apps/zcode-cli/packages/cli/` | 命令行运行 Agent 会话与工具流水线，无图形界面 |
-| Web 客户端 | `packages/web/src/` | 复用桌面同一 `Root` 单页应用直连 ws relay；登录页与 OAuth 回调页（`src/auth/`）；手机远控扫码/设备列表/连接中/失败/切换账号页（`src/web-remote-control/`）；会话分享落地页只读时间线（`packages/ui` 子路径导出 `conversation-share-readonly`） |
-| 分享 Web 应用 | `packages/web-share/src/` | 会话分享落地页与 OAuth 回调页；分享管理页（分享列表与撤销/恢复/删除分享，复用 `packages/web/src/share-manage/`） |
-| 手机远控壳 | `packages/ui/src/WebRemoteControlMobileShell.tsx` | 手机端会话操作视图、主题菜单、底部抽屉 |
+| 形态                | 源码位置                                          | 主要界面/交互                                                                                                                                                                                                                                                                          |
+| ------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI 交互式 TUI      | `apps/zcode-cli/packages/tui/src/`                | 输入窗格（输入历史、键盘建议、文件提及面板、排队输入）；会话记录流（Markdown/Shiki 高亮、diff 视图、工具卡）；侧栏（会话列表、MCP 状态、修改文件、子代理）；权限/提问/审批面板；模式/模型/思考深度建议面板；工作流卡与事件镜像；子代理侧栏与只读记录；主题（defaults/legacy/terminal） |
+| CLI 非交互/headless | `apps/zcode-cli/packages/cli/`                    | 命令行运行 Agent 会话与工具流水线，无图形界面                                                                                                                                                                                                                                          |
+| Web 客户端          | `packages/web/src/`                               | 复用桌面同一 `Root` 单页应用直连 ws relay；登录页与 OAuth 回调页（`src/auth/`）；手机远控扫码/设备列表/连接中/失败/切换账号页（`src/web-remote-control/`）；会话分享落地页只读时间线（`packages/ui` 子路径导出 `conversation-share-readonly`）                                         |
+| 分享 Web 应用       | `packages/web-share/src/`                         | 会话分享落地页与 OAuth 回调页；分享管理页（分享列表与撤销/恢复/删除分享，复用 `packages/web/src/share-manage/`）                                                                                                                                                                       |
+| 手机远控壳          | `packages/ui/src/WebRemoteControlMobileShell.tsx` | 手机端会话操作视图、主题菜单、底部抽屉                                                                                                                                                                                                                                                 |

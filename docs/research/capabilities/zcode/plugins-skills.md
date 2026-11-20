@@ -104,20 +104,20 @@ ZCode（`zai-org/ZCode`，pnpm monorepo）是 AI 编程工作台，插件（plug
 
 ## 数量与版本上界速查
 
-| 项 | 上界 | 出处 |
-| --- | --- | --- |
-| 插件清单 name | 128 字符，`^[a-z0-9][a-z0-9._-]` 开头 | `apps/zcode-cli/packages/adapters/src/plugins/index.ts:125` |
-| 插槽每插件条目 | composer.status 1 / sidePane.launcher 5 / nav.primary 1 / file.viewer 5 / composer.mention 3 | `docs/plugins/extension-host.md:880-888` |
-| 插槽动态值 | text 40 字符、tooltip 200 字符 | `docs/plugins/extension-host.md:262` |
-| `composer.mention` 候选 | ≤ 50 项，insertText ≤ 4000 字符 | `docs/plugins/extension-host.md:964` |
-| `file.viewer` 扩展名 | 每条目 1–20 个 | `docs/plugins/extension-host.md:943` |
-| 激活事务 | 10 秒超时整体回滚 | `docs/plugins/extension-host.md:684` |
-| 扩展进程崩溃预算 | 5 分钟 3 次（退避 1/2/4s），探测 15s 判卡死 | `docs/plugins/extension-host.md:662-663` |
-| 扩展日志缓冲 | 2000 条、单条 4KB | `docs/plugins/extension-host.md:1049`、`:1079` |
-| 会话订阅 | 每插件 8 / 全局 32；镜像 8 MiB；事件 1 MiB；rows 200/页；列表 1000 行 | `docs/plugins/extension-host.md:1272` |
-| 通知 | 标题 64 / 正文 240 字符；每插件每分钟 1 条、每天 20 条 | `docs/plugins/extension-host.md:1548-1549` |
-| `settings.update` | ≤ 64 键、键名 128、字符串值 16384 字符 | `docs/plugins/extension-host.md:1498` |
-| 技能元数据注入 | 20000 字符预算、描述 250 字符 | `apps/zcode-cli/packages/core/src/context/sections/skills.ts:9-10` |
-| 插件同步归档 | 50 MiB | `packages/shared/src/plugin-sync.ts:15` |
-| UI 页面资源 | HTML 16 MiB、资源读 8 MiB、工具结果 64/16/32 KiB、widgetState 16 KiB | `UI_PLUGIN.md:441`、`:160` |
-| 扩展 API 版本 | `EXTENSION_API_VERSION` 1.4.0（2026-11-07 MR !3556 起） | `docs/plugins/extension-host.md:1441`、`docs/plugins/plugin-publishing.md:37` |
+| 项                      | 上界                                                                                         | 出处                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| 插件清单 name           | 128 字符，`^[a-z0-9][a-z0-9._-]` 开头                                                        | `apps/zcode-cli/packages/adapters/src/plugins/index.ts:125`                   |
+| 插槽每插件条目          | composer.status 1 / sidePane.launcher 5 / nav.primary 1 / file.viewer 5 / composer.mention 3 | `docs/plugins/extension-host.md:880-888`                                      |
+| 插槽动态值              | text 40 字符、tooltip 200 字符                                                               | `docs/plugins/extension-host.md:262`                                          |
+| `composer.mention` 候选 | ≤ 50 项，insertText ≤ 4000 字符                                                              | `docs/plugins/extension-host.md:964`                                          |
+| `file.viewer` 扩展名    | 每条目 1–20 个                                                                               | `docs/plugins/extension-host.md:943`                                          |
+| 激活事务                | 10 秒超时整体回滚                                                                            | `docs/plugins/extension-host.md:684`                                          |
+| 扩展进程崩溃预算        | 5 分钟 3 次（退避 1/2/4s），探测 15s 判卡死                                                  | `docs/plugins/extension-host.md:662-663`                                      |
+| 扩展日志缓冲            | 2000 条、单条 4KB                                                                            | `docs/plugins/extension-host.md:1049`、`:1079`                                |
+| 会话订阅                | 每插件 8 / 全局 32；镜像 8 MiB；事件 1 MiB；rows 200/页；列表 1000 行                        | `docs/plugins/extension-host.md:1272`                                         |
+| 通知                    | 标题 64 / 正文 240 字符；每插件每分钟 1 条、每天 20 条                                       | `docs/plugins/extension-host.md:1548-1549`                                    |
+| `settings.update`       | ≤ 64 键、键名 128、字符串值 16384 字符                                                       | `docs/plugins/extension-host.md:1498`                                         |
+| 技能元数据注入          | 20000 字符预算、描述 250 字符                                                                | `apps/zcode-cli/packages/core/src/context/sections/skills.ts:9-10`            |
+| 插件同步归档            | 50 MiB                                                                                       | `packages/shared/src/plugin-sync.ts:15`                                       |
+| UI 页面资源             | HTML 16 MiB、资源读 8 MiB、工具结果 64/16/32 KiB、widgetState 16 KiB                         | `UI_PLUGIN.md:441`、`:160`                                                    |
+| 扩展 API 版本           | `EXTENSION_API_VERSION` 1.4.0（2026-11-07 MR !3556 起）                                      | `docs/plugins/extension-host.md:1441`、`docs/plugins/plugin-publishing.md:37` |

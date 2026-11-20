@@ -64,17 +64,17 @@ assisted 的审查器改编自 openai/codex 的 Guardian：在一个无工具的
 
 对话工作区里的 CLI 进程注入各家原生的 PreToolUse hook，把每次原生工具调用回调到平台网关（`agentflow/nativeApproval` RPC）。注入方式按 CLI 适配：
 
-| CLI | 注入方式 |
-| --- | --- |
-| CodeBuddy / Claude Code | `--settings native-settings.json`（hooks.PreToolUse，onFailure=block） |
-| Codex | 命令行 `-c features.hooks=true -c hooks.PreToolUse=…` |
-| ZCode | 用户 hook 配置文件的 events.PreToolUse（onError=deny，保留 MCP 与 SessionStart hook） |
-| Kimi | ApprovalCommand `python3 native-approval.py \|\| exit 2`（只在退出码 2 阻断） |
-| Pi | `.pi/agent/extensions/loopforge-approval.ts`（tool_call 扩展） |
-| OpenCode | `.config/opencode/plugins/loopforge-approval.js`（tool.execute.before 插件） |
-| Cursor | `.cursor/hooks.json`（preToolUse，failClosed） |
-| Antigravity | `.gemini/config/hooks.json` |
-| DeepSeek Harness | `dsh-approval.mjs` 经 `--patch` 注入 |
+| CLI                     | 注入方式                                                                              |
+| ----------------------- | ------------------------------------------------------------------------------------- |
+| CodeBuddy / Claude Code | `--settings native-settings.json`（hooks.PreToolUse，onFailure=block）                |
+| Codex                   | 命令行 `-c features.hooks=true -c hooks.PreToolUse=…`                                 |
+| ZCode                   | 用户 hook 配置文件的 events.PreToolUse（onError=deny，保留 MCP 与 SessionStart hook） |
+| Kimi                    | ApprovalCommand `python3 native-approval.py \|\| exit 2`（只在退出码 2 阻断）         |
+| Pi                      | `.pi/agent/extensions/loopforge-approval.ts`（tool_call 扩展）                        |
+| OpenCode                | `.config/opencode/plugins/loopforge-approval.js`（tool.execute.before 插件）          |
+| Cursor                  | `.cursor/hooks.json`（preToolUse，failClosed）                                        |
+| Antigravity             | `.gemini/config/hooks.json`                                                           |
+| DeepSeek Harness        | `dsh-approval.mjs` 经 `--patch` 注入                                                  |
 
 未适配的 CLI 直接报错。Python 与 JS 两版脚本实现同一重试协议。`internal/runtime/conversation_approval.go:25-124,190-241`。
 

@@ -15,20 +15,20 @@ T3Code 通过 Driver/Instance/Adapter 三层契约接入多种 agent CLI，并�
 
 每个 Adapter 用 `OrchestrationV2ProviderCapabilities` 声明 12 组能力，编排与客户端只读能力、不读 `driverKind`（`packages/contracts/src/orchestrationV2.ts:400-417`）：
 
-| 能力组 | 关键字段 | 位置 |
-| --- | --- | --- |
-| sessions | 单会话多线程、会话内换模型/换运行模式、审批是否可跨重启存活 | `packages/contracts/src/orchestrationV2.ts:274-281` |
-| threads | 建空线程、读快照、回滚、分叉（从轮次/子 Agent/源运行中）、原生线程 ID | `packages/contracts/src/orchestrationV2.ts:283-294` |
-| turns | 原生轮次 ID、开始/终态事件、打断、活动引导（打断工具/带附件/压缩中）、中断重启引导、排队、终态质量 | `packages/contracts/src/orchestrationV2.ts:296-313` |
-| streaming | 文本/推理/工具输出/计划文本增量与消息完成事件 | `packages/contracts/src/orchestrationV2.ts:315-322` |
-| tools | 工具项 ID、开始/完成/输出事件、MCP 工具、动态工具回调 | `packages/contracts/src/orchestrationV2.ts:324-332` |
-| approvals | 命令/读文件/改文件/patch 审批、原生请求 ID、live-only、可来自子 Agent | `packages/contracts/src/orchestrationV2.ts:334-343` |
-| planning | 计划/待办/提议方案、结构化问题、计划增量带项 ID | `packages/contracts/src/orchestrationV2.ts:345-352` |
-| subagents | 支持子 Agent、子线程 ID、生命周期、等待/关闭/分叉 | `packages/contracts/src/orchestrationV2.ts:354-362` |
-| context | 系统/开发者/合成用户上下文、摘要生成与消费、增量与全量交接 | `packages/contracts/src/orchestrationV2.ts:364-374` |
-| checkpointing | 应用文件检查点、嵌套作用域、原生会话回滚/读快照/回滚返回快照 | `packages/contracts/src/orchestrationV2.ts:376-383` |
-| identity | 线程/轮次/项/请求的原生 ID 强度（strong/weak/none） | `packages/contracts/src/orchestrationV2.ts:392-398` |
-| runtimePolicy | 强制方式 `native` 或 `client-boundary`；回放旧事件默认 `client-boundary` | `packages/contracts/src/orchestrationV2.ts:386-390`、`412-415` |
+| 能力组        | 关键字段                                                                                           | 位置                                                           |
+| ------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| sessions      | 单会话多线程、会话内换模型/换运行模式、审批是否可跨重启存活                                        | `packages/contracts/src/orchestrationV2.ts:274-281`            |
+| threads       | 建空线程、读快照、回滚、分叉（从轮次/子 Agent/源运行中）、原生线程 ID                              | `packages/contracts/src/orchestrationV2.ts:283-294`            |
+| turns         | 原生轮次 ID、开始/终态事件、打断、活动引导（打断工具/带附件/压缩中）、中断重启引导、排队、终态质量 | `packages/contracts/src/orchestrationV2.ts:296-313`            |
+| streaming     | 文本/推理/工具输出/计划文本增量与消息完成事件                                                      | `packages/contracts/src/orchestrationV2.ts:315-322`            |
+| tools         | 工具项 ID、开始/完成/输出事件、MCP 工具、动态工具回调                                              | `packages/contracts/src/orchestrationV2.ts:324-332`            |
+| approvals     | 命令/读文件/改文件/patch 审批、原生请求 ID、live-only、可来自子 Agent                              | `packages/contracts/src/orchestrationV2.ts:334-343`            |
+| planning      | 计划/待办/提议方案、结构化问题、计划增量带项 ID                                                    | `packages/contracts/src/orchestrationV2.ts:345-352`            |
+| subagents     | 支持子 Agent、子线程 ID、生命周期、等待/关闭/分叉                                                  | `packages/contracts/src/orchestrationV2.ts:354-362`            |
+| context       | 系统/开发者/合成用户上下文、摘要生成与消费、增量与全量交接                                         | `packages/contracts/src/orchestrationV2.ts:364-374`            |
+| checkpointing | 应用文件检查点、嵌套作用域、原生会话回滚/读快照/回滚返回快照                                       | `packages/contracts/src/orchestrationV2.ts:376-383`            |
+| identity      | 线程/轮次/项/请求的原生 ID 强度（strong/weak/none）                                                | `packages/contracts/src/orchestrationV2.ts:392-398`            |
+| runtimePolicy | 强制方式 `native` 或 `client-boundary`；回放旧事件默认 `client-boundary`                           | `packages/contracts/src/orchestrationV2.ts:386-390`、`412-415` |
 
 能力是按协商结果收敛的产物而非静态表：ACP adapter 每次会话建立后按 agent 的 `initialize` 能力重算读快照、分叉、会话内换模型与 MCP 工具四项（`packages/provider-acp/src/server/adapter.ts:864-900`）。声明了但运行时不具备的能力视为缺陷；未声明的由编排回落。
 
@@ -55,19 +55,19 @@ AcpRegistry 把"符合 ACP 规范的任意 agent"变成动态接入：settings �
 
 ## 11 个内置 Driver 的差异
 
-| Driver | kind | 适配路径 | 强制方式 | 单会话多线程 | 会话内换模型 | 分叉 | 原生回滚 | 文本生成 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Codex | `codex` | app-server JSON-RPC（专属） | native | 是 | 是 | 是（线程/轮次/子 Agent） | 是（分页历史） | 是 |
-| Claude | `claudeAgent` | Claude Agent SDK（专属） | native | 否 | 是 | 是（含轮次） | 是 | 是 |
-| Cursor | `cursor` | `@cursor/sdk`（专属） | native | 否 | 是 | 否 | 否 | 是 |
-| Grok | `grok` | 共享 ACP flavor | client-boundary | 否 | 是 | 否 | 否（换会话） | 是（临时 ACP） |
-| Fx | `fx` | 共享 ACP flavor | client-boundary | 否 | 是 | 否 | 否（换会话） | 否 |
-| OpenCode | `opencode` | 1.x/2.x HTTP（专属双代） | native | 2.x 是 | 是 | 是 | 1.x/2.x 原生 | 是（按代路由） |
-| Antigravity | `antigravity` | 共享 ACP flavor | client-boundary | 否 | 是 | 否 | 否（换会话） | 是（受限 helper） |
-| Kiro | `kiro` | 共享 ACP flavor | client-boundary | 否 | 是 | 是（含轮次） | 否（换会话） | 否 |
-| Pi | `pi` | NDJSON RPC（专属） | client-boundary | 否 | 是 | 是（含子 Agent） | 是 | 是 |
-| Muse | `muse` | MSP SDK（专属） | native | 否 | 是 | 否 | 否 | 是 |
-| AcpRegistry | `acpRegistry` | 共享 ACP（通用） | client-boundary | 否 | 按协商 | 按协商 | 否（换会话） | 否 |
+| Driver      | kind          | 适配路径                    | 强制方式        | 单会话多线程 | 会话内换模型 | 分叉                     | 原生回滚       | 文本生成          |
+| ----------- | ------------- | --------------------------- | --------------- | ------------ | ------------ | ------------------------ | -------------- | ----------------- |
+| Codex       | `codex`       | app-server JSON-RPC（专属） | native          | 是           | 是           | 是（线程/轮次/子 Agent） | 是（分页历史） | 是                |
+| Claude      | `claudeAgent` | Claude Agent SDK（专属）    | native          | 否           | 是           | 是（含轮次）             | 是             | 是                |
+| Cursor      | `cursor`      | `@cursor/sdk`（专属）       | native          | 否           | 是           | 否                       | 否             | 是                |
+| Grok        | `grok`        | 共享 ACP flavor             | client-boundary | 否           | 是           | 否                       | 否（换会话）   | 是（临时 ACP）    |
+| Fx          | `fx`          | 共享 ACP flavor             | client-boundary | 否           | 是           | 否                       | 否（换会话）   | 否                |
+| OpenCode    | `opencode`    | 1.x/2.x HTTP（专属双代）    | native          | 2.x 是       | 是           | 是                       | 1.x/2.x 原生   | 是（按代路由）    |
+| Antigravity | `antigravity` | 共享 ACP flavor             | client-boundary | 否           | 是           | 否                       | 否（换会话）   | 是（受限 helper） |
+| Kiro        | `kiro`        | 共享 ACP flavor             | client-boundary | 否           | 是           | 是（含轮次）             | 否（换会话）   | 否                |
+| Pi          | `pi`          | NDJSON RPC（专属）          | client-boundary | 否           | 是           | 是（含子 Agent）         | 是             | 是                |
+| Muse        | `muse`        | MSP SDK（专属）             | native          | 否           | 是           | 否                       | 否             | 是                |
+| AcpRegistry | `acpRegistry` | 共享 ACP（通用）            | client-boundary | 否           | 按协商       | 按协商                   | 否（换会话）   | 否                |
 
 ### Codex（`apps/server/src/provider/Drivers/CodexDriver.ts`）
 

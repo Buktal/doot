@@ -8,30 +8,30 @@
 
 当前基线共 **116 个操作**（对 `operations.go` 逐条清点复核）。按清单内的域分组如下：
 
-| 域 | 操作数 | 操作 |
-| --- | --- | --- |
-| 系统自描述 | 4 | health_get、capabilities_get、openapi_get、bootstrap_get（`operations.go:19-22`） |
-| 业务域 | 5 | business_domains_list/save、business_domain_report、project_business_domain_assign/history（`operations.go:23-27`） |
-| 项目 | 5 | projects_list/save/get/delete/restore（`operations.go:28-32`） |
-| 仓库 | 4 | repositories_list/save/delete/get（`operations.go:33-36`） |
-| 需求与澄清 | 15 | issues_* 12 个 + clarification_chat/cancel + issues_import_tapd（`operations.go:37-51`） |
-| 执行任务 | 2 | tasks_list/get（`operations.go:52-53`） |
-| 角色定义 | 7 | agents_list/save/get、revisions 三个、agents_delete（`operations.go:54-60`） |
-| 规则 | 3 | rules_list/save/delete（`operations.go:61-63`） |
-| Skills | 3 | skills_list/save/delete（`operations.go:64-66`） |
-| MCP server | 3 | mcp_servers_list/save/import（`operations.go:67-69`） |
-| 执行器 | 2 | executors_list、executor_models_list（`operations.go:70-71`） |
-| Dockerfile | 3 | dockerfiles_list/save/delete（`operations.go:72-74`） |
-| 环境安装 | 3 | environments_list/save/delete（`operations.go:75-77`） |
-| 沙箱 profile | 3 | sandboxes_list/save/delete（`operations.go:78-80`） |
-| SOP 工作流 | 9 | workflows_list/save/get/delete、revisions 三个、publish、clone（`operations.go:81-89`） |
-| 指标与观测 | 3 | workflow_metrics_get、analytics_get、observability_spec_get（`operations.go:90-92`） |
-| 运行与审批 | 21 | runs_*（含 approve/pass/reject/retry/decline_retry/cancel/pause/resume/refresh_sop 与 eval 三个、日志/遥测/产物读取）（`operations.go:93-113`） |
-| 外部同步 | 6 | sync_config_get/save、sync_start、sync_logs_list、sync_status_get、sync_issue_create（`operations.go:114-119`） |
-| 通知 Bot | 1 | notification_bots_list（`operations.go:120`） |
-| 共享定时任务 | 3 | shared_schedule_tasks_list、shared_schedule_versions_list、schedule_jobs_publish（`operations.go:121-123`） |
-| 定时任务 | 5 | schedule_jobs_list/save/delete/run、schedule_job_executions_list（`operations.go:124-128`） |
-| 助手 | 6 | assistant_sessions_list/get、assistant_tasks_list/save/delete/run（`operations.go:129-134`） |
+| 域           | 操作数 | 操作                                                                                                                                            |
+| ------------ | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 系统自描述   | 4      | health_get、capabilities_get、openapi_get、bootstrap_get（`operations.go:19-22`）                                                               |
+| 业务域       | 5      | business_domains_list/save、business_domain_report、project_business_domain_assign/history（`operations.go:23-27`）                             |
+| 项目         | 5      | projects_list/save/get/delete/restore（`operations.go:28-32`）                                                                                  |
+| 仓库         | 4      | repositories_list/save/delete/get（`operations.go:33-36`）                                                                                      |
+| 需求与澄清   | 15     | issues_* 12 个 + clarification_chat/cancel + issues_import_tapd（`operations.go:37-51`）                                                        |
+| 执行任务     | 2      | tasks_list/get（`operations.go:52-53`）                                                                                                         |
+| 角色定义     | 7      | agents_list/save/get、revisions 三个、agents_delete（`operations.go:54-60`）                                                                    |
+| 规则         | 3      | rules_list/save/delete（`operations.go:61-63`）                                                                                                 |
+| Skills       | 3      | skills_list/save/delete（`operations.go:64-66`）                                                                                                |
+| MCP server   | 3      | mcp_servers_list/save/import（`operations.go:67-69`）                                                                                           |
+| 执行器       | 2      | executors_list、executor_models_list（`operations.go:70-71`）                                                                                   |
+| Dockerfile   | 3      | dockerfiles_list/save/delete（`operations.go:72-74`）                                                                                           |
+| 环境安装     | 3      | environments_list/save/delete（`operations.go:75-77`）                                                                                          |
+| 沙箱 profile | 3      | sandboxes_list/save/delete（`operations.go:78-80`）                                                                                             |
+| SOP 工作流   | 9      | workflows_list/save/get/delete、revisions 三个、publish、clone（`operations.go:81-89`）                                                         |
+| 指标与观测   | 3      | workflow_metrics_get、analytics_get、observability_spec_get（`operations.go:90-92`）                                                            |
+| 运行与审批   | 21     | runs_*（含 approve/pass/reject/retry/decline_retry/cancel/pause/resume/refresh_sop 与 eval 三个、日志/遥测/产物读取）（`operations.go:93-113`） |
+| 外部同步     | 6      | sync_config_get/save、sync_start、sync_logs_list、sync_status_get、sync_issue_create（`operations.go:114-119`）                                 |
+| 通知 Bot     | 1      | notification_bots_list（`operations.go:120`）                                                                                                   |
+| 共享定时任务 | 3      | shared_schedule_tasks_list、shared_schedule_versions_list、schedule_jobs_publish（`operations.go:121-123`）                                     |
+| 定时任务     | 5      | schedule_jobs_list/save/delete/run、schedule_job_executions_list（`operations.go:124-128`）                                                     |
+| 助手         | 6      | assistant_sessions_list/get、assistant_tasks_list/save/delete/run（`operations.go:129-134`）                                                    |
 
 需要区分三个层面：`PublicOperations()` 的 116 个操作是「HTTP 与 MCP 双暴露」的准确范围；HTTP 面本身还注册了大量不在清单内的端点（auth、市场、SkillHub、知识库、Space/房间、runner 机器面等，见 `internal/httpapi/server.go:227-643`）；OpenAPI 契约则介于两者之间（见下节）。
 
@@ -101,14 +101,14 @@ Token 管理端点（`GET/POST /api/auth/tokens`、`DELETE /api/auth/tokens/{id}
 
 六类资产都存于 catalog 表，模型定义集中在 `internal/domain/assets.go`：
 
-| 资产 | 模型要点 | 私有/共享 |
-| --- | --- | --- |
-| 规则 RuleDefinition | Content + Priority；`Global` 标记可绑 `WorkflowIDs`，运行时注入该 SOP 全部 Agent 节点（`assets.go:11-25`） | `ProjectID` + `Shared` 布尔 |
-| 技能 SkillDefinition | Content/Files 之外有 `FileRefs`（二进制文件清单，内容存 skill_files 表按需加载）与 `Source`（市场来源快照标记，非空时文件只读、仅市场更新流可替换）（`assets.go:27-59`） | `ProjectID` + `Shared` |
-| MCP server MCPServerDefinition | `Scope`（project/personal/空=legacy 共享）、Transport stdio/http、Command/Args/URL/Environment/Headers、InstallScript、`AuthType`（空/github-token/credential）+ `CredentialKind`、TimeoutSec 0–600、FileRefs（`assets.go:73-99,306-320`） | 三态 scope + `OwnerUserID` |
-| Dockerfile DockerfileDefinition | Content + Files，沙箱初始化时物化为临时构建上下文（`assets.go:124-133`） | `ProjectID` + `Shared` |
-| 环境 EnvironmentDefinition | Variables + PathEntries + InstallScript，以 `PREFIX` 指向隔离环境根执行一次（`assets.go:138-148`） | `ProjectID` + `Shared` |
-| 沙箱 profile SandboxProfile | Driver（local/native/docker）、DockerfileID、EnvironmentID、ReadOnlyRootFS（`assets.go:150-172`） | `ProjectID` + `Shared` |
+| 资产                            | 模型要点                                                                                                                                                                                                                                   | 私有/共享                   |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
+| 规则 RuleDefinition             | Content + Priority；`Global` 标记可绑 `WorkflowIDs`，运行时注入该 SOP 全部 Agent 节点（`assets.go:11-25`）                                                                                                                                 | `ProjectID` + `Shared` 布尔 |
+| 技能 SkillDefinition            | Content/Files 之外有 `FileRefs`（二进制文件清单，内容存 skill_files 表按需加载）与 `Source`（市场来源快照标记，非空时文件只读、仅市场更新流可替换）（`assets.go:27-59`）                                                                   | `ProjectID` + `Shared`      |
+| MCP server MCPServerDefinition  | `Scope`（project/personal/空=legacy 共享）、Transport stdio/http、Command/Args/URL/Environment/Headers、InstallScript、`AuthType`（空/github-token/credential）+ `CredentialKind`、TimeoutSec 0–600、FileRefs（`assets.go:73-99,306-320`） | 三态 scope + `OwnerUserID`  |
+| Dockerfile DockerfileDefinition | Content + Files，沙箱初始化时物化为临时构建上下文（`assets.go:124-133`）                                                                                                                                                                   | `ProjectID` + `Shared`      |
+| 环境 EnvironmentDefinition      | Variables + PathEntries + InstallScript，以 `PREFIX` 指向隔离环境根执行一次（`assets.go:138-148`）                                                                                                                                         | `ProjectID` + `Shared`      |
+| 沙箱 profile SandboxProfile     | Driver（local/native/docker）、DockerfileID、EnvironmentID、ReadOnlyRootFS（`assets.go:150-172`）                                                                                                                                          | `ProjectID` + `Shared`      |
 
 运行期由 `AgentAssetBundle` 聚合规则/技能/MCP 定义及二进制内容（SkillFiles/MCPFiles），供本地运行时与远程执行机器在沙箱内物化（`internal/domain/assets.go:109-118`）。引擎 `resolveAssets` 按角色绑定解析：规则/技能要求同项目或 Shared（否则回落通用模板），MCP 按 `roleMCPServerVisible` 过滤——scope 为空的跳过、project 必须同项目、personal 必须是本人且非市场安装（`internal/engine/assets.go:78-130,150-161`）。
 

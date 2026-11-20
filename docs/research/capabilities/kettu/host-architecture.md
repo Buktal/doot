@@ -97,19 +97,19 @@ renderer 侧的接管体验由 reset 事件补齐：宿主重启后页面收到 
 
 ## 宿主数量与资源上界
 
-| 项 | 值 | 出处 |
-| --- | --- | --- |
-| utility host 数量 | 桌面 4（agent/terminal/device/remote），daemon 同 4 | `src/main/index.ts:385-426`、`src/daemon/hosts.ts:157-161` |
-| 常驻宿主 | agent host（两端启动即起）；remote host（桌面随设置，daemon 恒起） | `src/main/index.ts:1046`、`src/daemon/hosts.ts:351-357`、`src/daemon/daemon.ts:309-311` |
-| 惰性宿主 | terminal/device host（首个端口或首次工具调用） | `src/main/terminal-host.ts:139-141`、`src/main/device-host.ts:105-107` |
-| 重启退避 | 0.5 s 起指数退避，上限 30 s；healthy 60 s 清零 | `src/main/restart-policy.ts:9-15` |
-| 崩溃预算 | 120 s 窗口 5 次，超限进入 `failed` 等用户重启 | `src/main/restart-policy.ts:13-15`、`src/main/utility-host.ts:289-295` |
-| ready 超时 | 20 s 无 ready 消息即 kill | `src/main/utility-host.ts:54` |
-| 停机时序 | shutdown 消息后等 6 s，kill 后 grace 2 s | `src/main/utility-host.ts:55-56` |
-| 遗留 agent 树清理 | SIGTERM 后 2 s 补 SIGKILL | `src/main/agent-host.ts:150-151` |
-| 宿主事件历史 | 至多 100 条 | `src/main/utility-host.ts:57` |
-| socket 单消息上限 | 256 MB | `src/shared/socket-port.ts:15` |
-| 单个配对设备的端口并发 | 至多 8 个在途请求、256 个排队，超出按 `busy` 拒绝 | `src/agent-host/rpc.ts:53-56` |
-| 配对设备 / 已知主机 / 活动事件 | 1000 / 100 / 500 | `src/main/remote-host.ts:57-59` |
+| 项                             | 值                                                                 | 出处                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| utility host 数量              | 桌面 4（agent/terminal/device/remote），daemon 同 4                | `src/main/index.ts:385-426`、`src/daemon/hosts.ts:157-161`                              |
+| 常驻宿主                       | agent host（两端启动即起）；remote host（桌面随设置，daemon 恒起） | `src/main/index.ts:1046`、`src/daemon/hosts.ts:351-357`、`src/daemon/daemon.ts:309-311` |
+| 惰性宿主                       | terminal/device host（首个端口或首次工具调用）                     | `src/main/terminal-host.ts:139-141`、`src/main/device-host.ts:105-107`                  |
+| 重启退避                       | 0.5 s 起指数退避，上限 30 s；healthy 60 s 清零                     | `src/main/restart-policy.ts:9-15`                                                       |
+| 崩溃预算                       | 120 s 窗口 5 次，超限进入 `failed` 等用户重启                      | `src/main/restart-policy.ts:13-15`、`src/main/utility-host.ts:289-295`                  |
+| ready 超时                     | 20 s 无 ready 消息即 kill                                          | `src/main/utility-host.ts:54`                                                           |
+| 停机时序                       | shutdown 消息后等 6 s，kill 后 grace 2 s                           | `src/main/utility-host.ts:55-56`                                                        |
+| 遗留 agent 树清理              | SIGTERM 后 2 s 补 SIGKILL                                          | `src/main/agent-host.ts:150-151`                                                        |
+| 宿主事件历史                   | 至多 100 条                                                        | `src/main/utility-host.ts:57`                                                           |
+| socket 单消息上限              | 256 MB                                                             | `src/shared/socket-port.ts:15`                                                          |
+| 单个配对设备的端口并发         | 至多 8 个在途请求、256 个排队，超出按 `busy` 拒绝                  | `src/agent-host/rpc.ts:53-56`                                                           |
+| 配对设备 / 已知主机 / 活动事件 | 1000 / 100 / 500                                                   | `src/main/remote-host.ts:57-59`                                                         |
 
 未设上界、随使用增长的量：每窗口一条 MessagePort（窗口数决定端口数）、`host:agent-processes` 列表长度（随 agent 进程数）、daemon 侧 socket 目录数量（每宿主一个，随惰性宿主启用数）。agent 进程数量本身无宿主侧上限声明。

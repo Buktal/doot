@@ -15,15 +15,15 @@ Runtime mode 是 thread 级的权限姿态，共四种，按授权宽度分级�
 
 Provider 实例在状态快照里声明自己支持的 mode 集合 `supportedRuntimeModes`（可选字段，`packages/provider-core/src/server/snapshotProbe.ts:102`；wire 上按前向兼容数组解码，`packages/contracts/src/server.ts:234`）。解析 runtime policy 时，未声明或集合为空视为全部支持；声明了但不含当前 mode 时降级为最窄的 `approval-required`（`apps/server/src/orchestration-v2/RuntimePolicy.ts:91-100`），与用户文档「已设在其他 mode 的线程按 Supervised 运行」一致（`docs/user/permission-modes.md:34-42`）。各 provider 的声明：
 
-| Provider | supportedRuntimeModes | 位置 |
-| --- | --- | --- |
-| OpenCode | 全部四种 | `packages/provider-opencode/src/server/status.ts:665` |
-| Pi | 除 `auto` 外三种 | `packages/provider-pi/src/server/status.ts:57` |
-| Grok | 除 `auto-accept-edits` 外三种 | `packages/provider-grok/src/server/acpSupport.ts:40-44` |
-| Antigravity | `approval-required`、`auto-accept-edits`、`full-access` | `apps/server/src/provider/AntigravityProvider.ts:191` |
-| Kiro | 仅 `approval-required`、`full-access`（Supervised/Autopilot 两种姿态） | `packages/provider-kiro/src/server/acpSupport.ts:52-56` |
-| Muse | 仅 `approval-required`、`full-access` | `packages/provider-muse/src/server/status.ts:35` |
-| fx | 仅 `approval-required`、`auto` | `packages/provider-fx/src/server/acpSupport.ts:53-56` |
+| Provider    | supportedRuntimeModes                                                  | 位置                                                    |
+| ----------- | ---------------------------------------------------------------------- | ------------------------------------------------------- |
+| OpenCode    | 全部四种                                                               | `packages/provider-opencode/src/server/status.ts:665`   |
+| Pi          | 除 `auto` 外三种                                                       | `packages/provider-pi/src/server/status.ts:57`          |
+| Grok        | 除 `auto-accept-edits` 外三种                                          | `packages/provider-grok/src/server/acpSupport.ts:40-44` |
+| Antigravity | `approval-required`、`auto-accept-edits`、`full-access`                | `apps/server/src/provider/AntigravityProvider.ts:191`   |
+| Kiro        | 仅 `approval-required`、`full-access`（Supervised/Autopilot 两种姿态） | `packages/provider-kiro/src/server/acpSupport.ts:52-56` |
+| Muse        | 仅 `approval-required`、`full-access`                                  | `packages/provider-muse/src/server/status.ts:35`        |
+| fx          | 仅 `approval-required`、`auto`                                         | `packages/provider-fx/src/server/acpSupport.ts:53-56`   |
 
 映射到原生参数的关键规则：
 

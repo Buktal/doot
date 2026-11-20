@@ -134,22 +134,22 @@ Host（utilityProcess）内的派发状态机集中在 host/index.ts:649-1368：
 
 ## 配额、并发与超限策略汇总
 
-| 维度 | 上界 | 超限策略 | 证据 |
-| --- | --- | --- | --- |
-| automation 总数 | 20 条（含全部生命周期） | 创建拒绝，错误码 `AUTOMATION_CREATE_LIMIT_REACHED` | packages/shared/src/automation-types.ts:10-11 |
-| automation 派发重试 | 5 次（30s 基数指数退避，15min 封顶） | 循环任务跳下一个正常 next_run_at；有限次任务转 failed；permanent 直接终态 | packages/services/src/session/automationRepo.ts:54-58、1055-1125 |
-| cron misfire | next_run_at 过期 > 5 分钟 | 记 skipped run 不补跑；一次性任务直接终态 | packages/desktop/src/scheduler/index.ts:38、138-161 |
-| 认领僵尸回收 | 10 分钟（cron 与 off-peak 各自独立常量） | claimed_at 过期即回收重认领 | packages/services/src/session/automationRepo.ts:58；packages/services/src/session/offPeakTaskRepo.ts:33 |
-| off-peak 派发重试 | 无限次，但 30s→15min 退避 | transient 回 queued 顺延不丢弃；permanent 立即 failed 停止消耗 ticket | packages/desktop/src/scheduler/offPeakDispatchSettlement.ts:3-5、53-87 |
-| off-peak 取号额度 | 服务端按套餐档位/自然日控制，不下发客户端 | availability 置灰 + `429/3103 + next_take_at` 兜并发竞态；到期票失败不自动补号，仅显式创建/Continue/重试可取新票 | docs/off-peak-task/spec.md:279-287、3-5 |
-| off-peak 轮询 | 5s～5min（next_poll_after 优先），批量 ≤100 票 | 失败按 10s 基数退避到 5min；无任务停止轮询 | packages/services/src/session/offPeakTaskService.ts:32-35、648-722；docs/off-peak-task/spec.md:263 |
-| 闲时模型容量 | 服务端并发准入 | 429/3105 单次等待 min(Retry-After 或 60s, 5min)，无限探测不耗 retry budget | docs/off-peak-task/glossary.md:32 |
-| off-peak 绑定任务 | 每 (workspace, session) 一条非终态 | 唯一索引拒绝并发双创建 | packages/services/src/session/offPeakTaskRepo.ts:159-167 |
-| 机器人连续消息（群话题） | 每话题连续 5 条其他机器人消息 | 第 6 条起静默忽略；真人消息清零 | docs/bots-feishu-group-collaboration.md:67-68 |
-| 群发送节流 | 每群 250ms 间隔 | 排队预留发送时间 | packages/services/src/bots/groupDeliveryThrottle.ts:1-12 |
-| Telegram 轮询退避 | 5s 基数指数退避，5min 封顶；409 特判 10s | 失败写日志并降低重试频率 | packages/services/src/bots/telegramChannelRuntime.ts:195、249-265 |
-| keep-awake | running 任务计数驱动 powerSaveBlocker | 全局开关 `keepAwakeWhileRunning`，不能阻止合盖/主动睡眠 | packages/desktop/src/scheduler/index.ts:220-235；docs/off-peak-task/glossary.md:37 |
-| off-peak 后台工作 | 后台任务/通知/换票等待不跨 App 重启恢复 | 冷启动只回收任务行状态，不还原已消失的后台进程 | docs/off-peak-task/spec.md:549 |
+| 维度                     | 上界                                           | 超限策略                                                                                                         | 证据                                                                                                    |
+| ------------------------ | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| automation 总数          | 20 条（含全部生命周期）                        | 创建拒绝，错误码 `AUTOMATION_CREATE_LIMIT_REACHED`                                                               | packages/shared/src/automation-types.ts:10-11                                                           |
+| automation 派发重试      | 5 次（30s 基数指数退避，15min 封顶）           | 循环任务跳下一个正常 next_run_at；有限次任务转 failed；permanent 直接终态                                        | packages/services/src/session/automationRepo.ts:54-58、1055-1125                                        |
+| cron misfire             | next_run_at 过期 > 5 分钟                      | 记 skipped run 不补跑；一次性任务直接终态                                                                        | packages/desktop/src/scheduler/index.ts:38、138-161                                                     |
+| 认领僵尸回收             | 10 分钟（cron 与 off-peak 各自独立常量）       | claimed_at 过期即回收重认领                                                                                      | packages/services/src/session/automationRepo.ts:58；packages/services/src/session/offPeakTaskRepo.ts:33 |
+| off-peak 派发重试        | 无限次，但 30s→15min 退避                      | transient 回 queued 顺延不丢弃；permanent 立即 failed 停止消耗 ticket                                            | packages/desktop/src/scheduler/offPeakDispatchSettlement.ts:3-5、53-87                                  |
+| off-peak 取号额度        | 服务端按套餐档位/自然日控制，不下发客户端      | availability 置灰 + `429/3103 + next_take_at` 兜并发竞态；到期票失败不自动补号，仅显式创建/Continue/重试可取新票 | docs/off-peak-task/spec.md:279-287、3-5                                                                 |
+| off-peak 轮询            | 5s～5min（next_poll_after 优先），批量 ≤100 票 | 失败按 10s 基数退避到 5min；无任务停止轮询                                                                       | packages/services/src/session/offPeakTaskService.ts:32-35、648-722；docs/off-peak-task/spec.md:263      |
+| 闲时模型容量             | 服务端并发准入                                 | 429/3105 单次等待 min(Retry-After 或 60s, 5min)，无限探测不耗 retry budget                                       | docs/off-peak-task/glossary.md:32                                                                       |
+| off-peak 绑定任务        | 每 (workspace, session) 一条非终态             | 唯一索引拒绝并发双创建                                                                                           | packages/services/src/session/offPeakTaskRepo.ts:159-167                                                |
+| 机器人连续消息（群话题） | 每话题连续 5 条其他机器人消息                  | 第 6 条起静默忽略；真人消息清零                                                                                  | docs/bots-feishu-group-collaboration.md:67-68                                                           |
+| 群发送节流               | 每群 250ms 间隔                                | 排队预留发送时间                                                                                                 | packages/services/src/bots/groupDeliveryThrottle.ts:1-12                                                |
+| Telegram 轮询退避        | 5s 基数指数退避，5min 封顶；409 特判 10s       | 失败写日志并降低重试频率                                                                                         | packages/services/src/bots/telegramChannelRuntime.ts:195、249-265                                       |
+| keep-awake               | running 任务计数驱动 powerSaveBlocker          | 全局开关 `keepAwakeWhileRunning`，不能阻止合盖/主动睡眠                                                          | packages/desktop/src/scheduler/index.ts:220-235；docs/off-peak-task/glossary.md:37                      |
+| off-peak 后台工作        | 后台任务/通知/换票等待不跨 App 重启恢复        | 冷启动只回收任务行状态，不还原已消失的后台进程                                                                   | docs/off-peak-task/spec.md:549                                                                          |
 
 ## 与调度面无直接重叠的相邻事实
 

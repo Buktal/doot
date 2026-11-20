@@ -6,16 +6,16 @@ LoopForge 把 10 种编程 Agent CLI（CodeBuddy、Codex、Claude Code、OpenCod
 
 Provider 接口是执行器差异的唯一归属点，「运行时保留共享物化、进程执行与工作区安全」的边界写在接口注释里（`internal/runtime/provider.go:50-52`）。七个方法逐一说明：
 
-| 方法 | 职责 | 默认实现（baseProvider） |
-| --- | --- | --- |
-| `Kind() string` | 执行器 kind 标识 | 返回构造时的 kind（`internal/runtime/provider.go:71`） |
-| `Materialize(*providerMaterializeContext) error` | 往工作区物化文件（MCP 配置、hook 设置、技能插件清单等） | no-op（`internal/runtime/provider.go:73`） |
-| `Prepare(providerInvocation) (CommandSpec, error)` | 产出最终 argv 的 CommandSpec | `binary + executor args + compiled args + --model + 位置提示词`（`internal/runtime/provider.go:75-86`） |
-| `Protocol(domain.ExecutorDefinition, EventSink) *protocolAdapter` | CLI 事件流适配器（解析 stdout 事件转为遥测） | 用构造时的 parser/adapter 名建适配器（`internal/runtime/provider.go:138-140`） |
-| `SandboxRequirements() SandboxRequirements` | 沙箱创建前需要的状态目录与特性 | 空（`internal/runtime/provider.go:142`） |
-| `RunBuiltin(...) (string, bool, error)` | 进程外内建执行（仅 mock 用） | 返回 `false` 表示无内建（`internal/runtime/provider.go:144-146`） |
-| `StartObservation(...) context.CancelFunc` | 启动观测协程 | 返回空 CancelFunc（`internal/runtime/provider.go:148-150`） |
-| `SystemHooks() []domain.AgentHook` | Provider 自有 hook，先于角色 hook 合并、渲染为一份生效配置 | nil（`internal/runtime/provider.go:152`；合并点 `internal/runtime/materialize.go:55`、`internal/runtime/hooks.go:40`） |
+| 方法                                                              | 职责                                                       | 默认实现（baseProvider）                                                                                               |
+| ----------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `Kind() string`                                                   | 执行器 kind 标识                                           | 返回构造时的 kind（`internal/runtime/provider.go:71`）                                                                 |
+| `Materialize(*providerMaterializeContext) error`                  | 往工作区物化文件（MCP 配置、hook 设置、技能插件清单等）    | no-op（`internal/runtime/provider.go:73`）                                                                             |
+| `Prepare(providerInvocation) (CommandSpec, error)`                | 产出最终 argv 的 CommandSpec                               | `binary + executor args + compiled args + --model + 位置提示词`（`internal/runtime/provider.go:75-86`）                |
+| `Protocol(domain.ExecutorDefinition, EventSink) *protocolAdapter` | CLI 事件流适配器（解析 stdout 事件转为遥测）               | 用构造时的 parser/adapter 名建适配器（`internal/runtime/provider.go:138-140`）                                         |
+| `SandboxRequirements() SandboxRequirements`                       | 沙箱创建前需要的状态目录与特性                             | 空（`internal/runtime/provider.go:142`）                                                                               |
+| `RunBuiltin(...) (string, bool, error)`                           | 进程外内建执行（仅 mock 用）                               | 返回 `false` 表示无内建（`internal/runtime/provider.go:144-146`）                                                      |
+| `StartObservation(...) context.CancelFunc`                        | 启动观测协程                                               | 返回空 CancelFunc（`internal/runtime/provider.go:148-150`）                                                            |
+| `SystemHooks() []domain.AgentHook`                                | Provider 自有 hook，先于角色 hook 合并、渲染为一份生效配置 | nil（`internal/runtime/provider.go:152`；合并点 `internal/runtime/materialize.go:55`、`internal/runtime/hooks.go:40`） |
 
 `SandboxRequirements` 声明五个字段：`ConversationRoot`（对话的持久原生 CLI 状态目录）、`CLIStates`（操作者家目录下需 bind 进沙箱的状态目录及相邻文件）、`PrivateHome`（需要工作区私有 HOME）、`BunFS`（Claude/CodeBuddy 的 bun 运行时需要私有 tmpfs 挂载点）、`RunnerLoginRelay`（Docker 内 Codex 账号登录需回连宿主刷新监听）（`internal/runtime/provider.go:10-25`）。多个 Provider 的需求按 `BunFS`/`RunnerLoginRelay` 布尔或、`CLIStates` 按 Directory 去重合并（`internal/runtime/provider.go:174-190`）；引擎对 SOP 每个 agent 节点收集 `ProviderRequirements(kind)` 后合并成整图需求（`internal/engine/node_execute.go:222-238`）。
 
@@ -31,13 +31,13 @@ Provider 注册表在代码里固定：4 个专门实现 `claude-code`、`codebu
 
 各 Provider 的协议适配器与沙箱需求一览：
 
-| Kind | Provider | 协议适配器 | 凭据绑定 | 沙箱需求 |
-| --- | --- | --- | --- | --- |
-| `claude-code` | claudeProvider | `anthropic-stream-v1` | BindClaudeCode + BindGit + BindMCP | PrivateHome + BunFS（`internal/runtime/provider_claude.go:92-98`） |
-| `codebuddy` | codeBuddyProvider | `anthropic-stream-v1` | BindCodeBuddy + BindGit + BindMCP | PrivateHome + BunFS（`internal/runtime/provider_codebuddy.go:87-93`） |
-| `codex` | codexProvider | `codex-jsonl-v1` | BindCodex + BindGit + BindMCP | PrivateHome（`internal/runtime/provider_codex.go:134-140`） |
-| 7 种 Agent CLI | agentCLIProvider | `agent-cli-stream-v1`（translated parser） | BindAgentCLI + BindGit + BindMCP | PrivateHome（`internal/runtime/provider_agentcli.go:20-22,68-83,291-293`） |
-| `mock` | mockProvider | `generic-json-v1`，RunBuiltin 输出确定性结果 | 无 | 空（`internal/runtime/provider_mock.go:13-38`） |
+| Kind           | Provider          | 协议适配器                                   | 凭据绑定                           | 沙箱需求                                                                   |
+| -------------- | ----------------- | -------------------------------------------- | ---------------------------------- | -------------------------------------------------------------------------- |
+| `claude-code`  | claudeProvider    | `anthropic-stream-v1`                        | BindClaudeCode + BindGit + BindMCP | PrivateHome + BunFS（`internal/runtime/provider_claude.go:92-98`）         |
+| `codebuddy`    | codeBuddyProvider | `anthropic-stream-v1`                        | BindCodeBuddy + BindGit + BindMCP  | PrivateHome + BunFS（`internal/runtime/provider_codebuddy.go:87-93`）      |
+| `codex`        | codexProvider     | `codex-jsonl-v1`                             | BindCodex + BindGit + BindMCP      | PrivateHome（`internal/runtime/provider_codex.go:134-140`）                |
+| 7 种 Agent CLI | agentCLIProvider  | `agent-cli-stream-v1`（translated parser）   | BindAgentCLI + BindGit + BindMCP   | PrivateHome（`internal/runtime/provider_agentcli.go:20-22,68-83,291-293`） |
+| `mock`         | mockProvider      | `generic-json-v1`，RunBuiltin 输出确定性结果 | 无                                 | 空（`internal/runtime/provider_mock.go:13-38`）                            |
 
 ## 命令拼装、凭据绑定与环境清洗
 
@@ -82,15 +82,15 @@ Agent CLI 另有一份宿主登录类环境变量清洗清单 `agentCLIHostEnv`�
 
 `ApplyAgentCLICredential(kind, cred, options, home, homeEnv, argv)` 是凭据物化的总入口，返回补好模型的 argv 与进程环境；总则是「key 本身留在环境里，配置文件只写变量名」（`internal/runtime/agent_cli.go:369-374`）。三个前置校验失败直接报中文错误：责任人未配 key、需要 Base URL 的 CLI（OpenCode 与 Pi 无自有官方端点，Antigravity 仅 chat 协议经网关）未填、不支持自选模型的 CLI 未指定模型（`internal/runtime/agent_cli.go:375-395,51-76`）。Antigravity 走 API-key 执行前会先清除 HOME 里崩溃账号登录残留的凭据副本（`internal/runtime/agent_cli.go:379-386`）。各家格式：
 
-| CLI | 物化位置与格式 | key 去向 |
-| --- | --- | --- |
-| OpenCode | 不写文件：整个 JSON 配置经 `OPENCODE_CONFIG_CONTENT` 环境变量携带——`provider.agentflow` 段按协议选 AI SDK 包（chat→`@ai-sdk/openai-compatible`、responses→`@ai-sdk/openai`、messages→`@ai-sdk/anthropic`，messages 时 Base URL 自动补 `/v1`），`options.apiKey` 写 `"{env:AGENTFLOW_CLI_API_KEY}"` 占位，默认模型 `agentflow/<id>`，另置 `autoupdate:false`、`share:disabled`、系统提示文件进 `instructions`（`internal/runtime/agent_cli.go:399-423`） | `AGENTFLOW_CLI_API_KEY` 环境变量 |
-| Cursor | 不写文件；`--model` 在绑定时对责任人保存的目录重新解析为带 effort 后缀的模型 ID（`internal/runtime/agent_cli.go:424-428,657-670`） | `CURSOR_API_KEY` 环境变量 |
-| Antigravity | chat 协议走 LLM gateway 四环境变量（`AGY_LLM_GATEWAY_URL/API_KEY/WIRE_PROTOCOL=openai/MODELS`）；gemini 协议写 `HOME/.gemini/antigravity-cli/settings.json` `{"modelProvider":"gemini"}` 加 `GEMINI_API_KEY`（可选 `GOOGLE_GEMINI_BASE_URL`/`GEMINI_BASE_URL`）；AI 对话的只读 deny 规则经 `--settings` 内联（`internal/runtime/agent_cli.go:429-454`） | 环境变量（gateway key 或 `GEMINI_API_KEY`） |
-| Kimi Code | 写 `HOME/.kimi-code/config.toml`：`default_model="agentflow"`、`[providers.agentflow]`（官方端点 `type="kimi"`，网关按协议 `openai/openai_responses/anthropic` + `base_url`）、`api_key_env`、`[models.agentflow]`（`max_context_size=262144`、`capabilities=["thinking","tool_use"]`）、可选 `[[hooks]] PreToolUse`（审批命令，`timeout=600`——Kimi 校验 1–600 秒且超时放行，hook 自身重试预算远小于此）；`KIMI_CODE_HOME` 指向该目录；effort 经 `KIMI_MODEL_THINKING_EFFORT`（`none→off`、`thinking→on`），第三方网关禁设 effort（`internal/runtime/agent_cli.go:455-496`） | `AGENTFLOW_CLI_API_KEY` 环境变量 |
-| Pi | 写 `HOME/.pi/agent/models.json`：`providers.agentflow = {baseUrl, api: openai-completions/openai-responses/anthropic-messages, apiKey: "$AGENTFLOW_CLI_API_KEY", models:[{id, reasoning:true}]}`；`PI_CODING_AGENT_DIR` 指向该目录（`internal/runtime/agent_cli.go:497-522`） | `AGENTFLOW_CLI_API_KEY` 环境变量（文件内 `$` 引用） |
-| DeepSeek Harness | 写 `HOME/.dsh/agentflow-model.json` launcher patch：官方端点（或 deepseek 官方模型 + messages 协议 + effort）走 `DEEPSEEK_API_KEY` + `agent-default-model` 选 `deepseek-official`；网关端点走 `llm-pi-ai` 插件注入 provider `agentflow`（displayName/apiKeyEnv/api/baseURL/models），选了 effort 时另建 `agentflow-reasoning` provider 携带 `reasoningEfforts` 映射（off:nil, low, high, max）与 `thinkingFormat:"deepseek"` 兼容标记，使恢复会话不把显式 effort 继承给未配置路由；`--patch` 旗标插到 profile 自有参数之前，MCP patch 存在时一并追加；官方端点空白 effort 补默认 `high`；`DSH_HOME` 指向该目录（`internal/runtime/agent_cli.go:524-600`） | 官方端点 `DEEPSEEK_API_KEY`，网关 `AGENTFLOW_CLI_API_KEY` |
-| ZCode | 唯一把 key 写进文件的 CLI：`HOME/.zcode/v2/provider_config.<sessionID>.json`（每次调用独立文件，并发调用不互删 key）——`schemaVersion:1`、`providerRules` 里 `access:{type:"api-key", apiKey:<key>}`、`api:{type, baseUrl}`、`personalModelIds`、`defaultModelSelection`；同时向 `.zcode/cli/config.json` 合并 SessionStart hook（保留 MCP 配置已写的 hooks），hook 命令 `rm -f "$ZCODE_PERSONAL_PROVIDER_CONFIG_FILE"` 在 CLI 读取后删掉 key 文件；argv 外包 `sh -c 'unset <ZCode host env>; trap "rm -f ..." EXIT; ...'`，trap 兜底早退场景与 CLI 重建的空文件；未指定模型时默认 BigModel Anthropic 兼容端点 `https://open.bigmodel.cn/api/anthropic` + `glm-5.3`（自定义端点必须显式指定模型）；effort 经 `modelConfigRules` 的 `optionSpecs.reasoningLevel.map` 注入 per-call wire 映射（anthropic-messages→`thinking+output_config.effort`，chat→`reasoning_effort` 等）；环境 `ZCODE_PERSONAL_PROVIDER_CONFIG_FILE`/`ZCODE_DATA_BASE_DIR`/`USERPROFILE` 指向私有 HOME（`internal/runtime/agent_cli_zcode.go:14-28,73-179`） | key 短暂落盘、读后即删（会话 ID 文件名 + trap） |
+| CLI              | 物化位置与格式                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | key 去向                                                  |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| OpenCode         | 不写文件：整个 JSON 配置经 `OPENCODE_CONFIG_CONTENT` 环境变量携带——`provider.agentflow` 段按协议选 AI SDK 包（chat→`@ai-sdk/openai-compatible`、responses→`@ai-sdk/openai`、messages→`@ai-sdk/anthropic`，messages 时 Base URL 自动补 `/v1`），`options.apiKey` 写 `"{env:AGENTFLOW_CLI_API_KEY}"` 占位，默认模型 `agentflow/<id>`，另置 `autoupdate:false`、`share:disabled`、系统提示文件进 `instructions`（`internal/runtime/agent_cli.go:399-423`）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `AGENTFLOW_CLI_API_KEY` 环境变量                          |
+| Cursor           | 不写文件；`--model` 在绑定时对责任人保存的目录重新解析为带 effort 后缀的模型 ID（`internal/runtime/agent_cli.go:424-428,657-670`）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `CURSOR_API_KEY` 环境变量                                 |
+| Antigravity      | chat 协议走 LLM gateway 四环境变量（`AGY_LLM_GATEWAY_URL/API_KEY/WIRE_PROTOCOL=openai/MODELS`）；gemini 协议写 `HOME/.gemini/antigravity-cli/settings.json` `{"modelProvider":"gemini"}` 加 `GEMINI_API_KEY`（可选 `GOOGLE_GEMINI_BASE_URL`/`GEMINI_BASE_URL`）；AI 对话的只读 deny 规则经 `--settings` 内联（`internal/runtime/agent_cli.go:429-454`）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 环境变量（gateway key 或 `GEMINI_API_KEY`）               |
+| Kimi Code        | 写 `HOME/.kimi-code/config.toml`：`default_model="agentflow"`、`[providers.agentflow]`（官方端点 `type="kimi"`，网关按协议 `openai/openai_responses/anthropic` + `base_url`）、`api_key_env`、`[models.agentflow]`（`max_context_size=262144`、`capabilities=["thinking","tool_use"]`）、可选 `[[hooks]] PreToolUse`（审批命令，`timeout=600`——Kimi 校验 1–600 秒且超时放行，hook 自身重试预算远小于此）；`KIMI_CODE_HOME` 指向该目录；effort 经 `KIMI_MODEL_THINKING_EFFORT`（`none→off`、`thinking→on`），第三方网关禁设 effort（`internal/runtime/agent_cli.go:455-496`）                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `AGENTFLOW_CLI_API_KEY` 环境变量                          |
+| Pi               | 写 `HOME/.pi/agent/models.json`：`providers.agentflow = {baseUrl, api: openai-completions/openai-responses/anthropic-messages, apiKey: "$AGENTFLOW_CLI_API_KEY", models:[{id, reasoning:true}]}`；`PI_CODING_AGENT_DIR` 指向该目录（`internal/runtime/agent_cli.go:497-522`）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `AGENTFLOW_CLI_API_KEY` 环境变量（文件内 `$` 引用）       |
+| DeepSeek Harness | 写 `HOME/.dsh/agentflow-model.json` launcher patch：官方端点（或 deepseek 官方模型 + messages 协议 + effort）走 `DEEPSEEK_API_KEY` + `agent-default-model` 选 `deepseek-official`；网关端点走 `llm-pi-ai` 插件注入 provider `agentflow`（displayName/apiKeyEnv/api/baseURL/models），选了 effort 时另建 `agentflow-reasoning` provider 携带 `reasoningEfforts` 映射（off:nil, low, high, max）与 `thinkingFormat:"deepseek"` 兼容标记，使恢复会话不把显式 effort 继承给未配置路由；`--patch` 旗标插到 profile 自有参数之前，MCP patch 存在时一并追加；官方端点空白 effort 补默认 `high`；`DSH_HOME` 指向该目录（`internal/runtime/agent_cli.go:524-600`）                                                                                                                                                                                                                                                                                                                                                                        | 官方端点 `DEEPSEEK_API_KEY`，网关 `AGENTFLOW_CLI_API_KEY` |
+| ZCode            | 唯一把 key 写进文件的 CLI：`HOME/.zcode/v2/provider_config.<sessionID>.json`（每次调用独立文件，并发调用不互删 key）——`schemaVersion:1`、`providerRules` 里 `access:{type:"api-key", apiKey:<key>}`、`api:{type, baseUrl}`、`personalModelIds`、`defaultModelSelection`；同时向 `.zcode/cli/config.json` 合并 SessionStart hook（保留 MCP 配置已写的 hooks），hook 命令 `rm -f "$ZCODE_PERSONAL_PROVIDER_CONFIG_FILE"` 在 CLI 读取后删掉 key 文件；argv 外包 `sh -c 'unset <ZCode host env>; trap "rm -f ..." EXIT; ...'`，trap 兜底早退场景与 CLI 重建的空文件；未指定模型时默认 BigModel Anthropic 兼容端点 `https://open.bigmodel.cn/api/anthropic` + `glm-5.3`（自定义端点必须显式指定模型）；effort 经 `modelConfigRules` 的 `optionSpecs.reasoningLevel.map` 注入 per-call wire 映射（anthropic-messages→`thinking+output_config.effort`，chat→`reasoning_effort` 等）；环境 `ZCODE_PERSONAL_PROVIDER_CONFIG_FILE`/`ZCODE_DATA_BASE_DIR`/`USERPROFILE` 指向私有 HOME（`internal/runtime/agent_cli_zcode.go:14-28,73-179`） | key 短暂落盘、读后即删（会话 ID 文件名 + trap）           |
 
 ### 私有 HOME 与符号链接防御
 
@@ -100,15 +100,15 @@ Agent CLI 另有一份宿主登录类环境变量清洗清单 `agentCLIHostEnv`�
 
 角色绑定的 MCP server 先归一为统一入口形态 `{"type":"http","url","headers"}` 或 `{"command","args","cwd","env"}`（`mcpConfigEntries`），再按各家原生格式渲染到私有 HOME 里的固定路径，整体替换上次调用的残留（`internal/runtime/agent_cli.go:121-151`）：
 
-| CLI | MCP 配置文件（HOME 相对） | 格式要点 |
-| --- | --- | --- |
-| OpenCode | `.config/opencode/opencode.json` | `mcp` 段：remote `{type:"remote",url,headers,enabled,timeout:600000}` / local `{type:"local",command:[argv],environment,enabled,timeout}`；同文件带 `permission` 段（SOP 全 allow，AI 对话全 deny）与 `autoupdate:false`、`share:disabled`（`internal/runtime/agent_cli.go:111-119,154-155,190-195,227-249`） |
-| Cursor | `.cursor/mcp.json` | 通用 `mcpServers` 段；另写 `.cursor/cli-config.json` `permissions.deny`（配合 `--force`：未拒绝即放行）（`internal/runtime/agent_cli.go:211-221`） |
-| Antigravity | `.gemini/config/mcp_config.json` | URL 键名为 `serverUrl`；不接受 `cwd`（`internal/runtime/agent_cli.go:161-176`） |
-| Kimi | `.kimi-code/mcp.json` | 通用段 + 每服务器 `toolTimeoutMs:600000`（Kimi 默认 60s 放弃 MCP 调用，而审批网关最长等 9 分钟）（`internal/runtime/agent_cli.go:179-186`） |
-| Pi | `.pi/agent/mcp.json` | 通用 `mcpServers` 段（`internal/runtime/agent_cli.go:111-119,204-205`） |
-| dsh | `.dsh/agentflow-mcp.json` | patch 数组形态：每个 server 渲染为 dsh-mcp-client 插件 insert `{id:"agentflow-mcp-<name>", name:"@deepseek-ai/dsh-mcp-client", config:{serverName, transport:streamable-http|stdio, toolCallTimeoutMs:600000, ...}}`；server 名清洗非法字符并截断到 32 字符；该文件存在时由 `--patch` 追加进 launcher（`internal/runtime/agent_cli.go:128,158-159,196-201,251-274,592-596`） |
-| ZCode | `.zcode/cli/config.json` | `features.mcp:true` + `mcp.servers`；http `{type:"http",url,headers}` / stdio `{type:"stdio",command,timeoutMs:600000,enabled,args,cwd,env}`——ZCode 丢弃携带未知或空字段的服务器，只复制非空字段（`internal/runtime/agent_cli.go:156-157,202-203` · `internal/runtime/agent_cli_zcode.go:43-60`） |
+| CLI         | MCP 配置文件（HOME 相对）        | 格式要点                                                                                                                                                                                                                                                                                                      |
+| ----------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenCode    | `.config/opencode/opencode.json` | `mcp` 段：remote `{type:"remote",url,headers,enabled,timeout:600000}` / local `{type:"local",command:[argv],environment,enabled,timeout}`；同文件带 `permission` 段（SOP 全 allow，AI 对话全 deny）与 `autoupdate:false`、`share:disabled`（`internal/runtime/agent_cli.go:111-119,154-155,190-195,227-249`） |
+| Cursor      | `.cursor/mcp.json`               | 通用 `mcpServers` 段；另写 `.cursor/cli-config.json` `permissions.deny`（配合 `--force`：未拒绝即放行）（`internal/runtime/agent_cli.go:211-221`）                                                                                                                                                            |
+| Antigravity | `.gemini/config/mcp_config.json` | URL 键名为 `serverUrl`；不接受 `cwd`（`internal/runtime/agent_cli.go:161-176`）                                                                                                                                                                                                                               |
+| Kimi        | `.kimi-code/mcp.json`            | 通用段 + 每服务器 `toolTimeoutMs:600000`（Kimi 默认 60s 放弃 MCP 调用，而审批网关最长等 9 分钟）（`internal/runtime/agent_cli.go:179-186`）                                                                                                                                                                   |
+| Pi          | `.pi/agent/mcp.json`             | 通用 `mcpServers` 段（`internal/runtime/agent_cli.go:111-119,204-205`）                                                                                                                                                                                                                                       |
+| dsh         | `.dsh/agentflow-mcp.json`        | patch 数组形态：每个 server 渲染为 dsh-mcp-client 插件 insert `{id:"agentflow-mcp-<name>", name:"@deepseek-ai/dsh-mcp-client", config:{serverName, transport:streamable-http                                                                                                                                  | stdio, toolCallTimeoutMs:600000, ...}}`；server 名清洗非法字符并截断到 32 字符；该文件存在时由 `--patch` 追加进 launcher（`internal/runtime/agent_cli.go:128,158-159,196-201,251-274,592-596`） |
+| ZCode       | `.zcode/cli/config.json`         | `features.mcp:true` + `mcp.servers`；http `{type:"http",url,headers}` / stdio `{type:"stdio",command,timeoutMs:600000,enabled,args,cwd,env}`——ZCode 丢弃携带未知或空字段的服务器，只复制非空字段（`internal/runtime/agent_cli.go:156-157,202-203` · `internal/runtime/agent_cli_zcode.go:43-60`）             |
 
 Kimi 的 AI 对话另有 agent 定义文件（`--agent-file`）：系统提示为正文、前置元数据 `disallowedTools` 列出 Bash/Edit/Write/FetchURL/WebSearch/Agent/AgentSwarm/Cron*/TaskOutput/TaskStop/WaitFor（`internal/runtime/provider_agentcli.go:265-289`）。
 
@@ -116,17 +116,17 @@ Kimi 的 AI 对话另有 agent 定义文件（`--agent-file`）：系统提示�
 
 **思考强度取值表**（`domain.ExecutorEffortLevels`，空值表示用 CLI 默认；`ValidateAgentEffort` 校验角色选择）（`internal/domain/agent.go:10-52`）：
 
-| Kind | 取值 |
-| --- | --- |
-| claude-code / codebuddy | low, medium, high, xhigh, max, ultracode |
-| codex | low, medium, high, xhigh, max, ultra |
-| opencode | low, medium, high |
-| cursor | none, minimal, low, medium, high, xhigh, max, ultra |
-| agy | low, medium, high, xhigh, max |
-| kimi | none, thinking, low, high, max |
-| pi | minimal, low, medium, high, xhigh, max |
-| dsh | none, low, high, max |
-| zcode | low, high, max |
+| Kind                    | 取值                                                |
+| ----------------------- | --------------------------------------------------- |
+| claude-code / codebuddy | low, medium, high, xhigh, max, ultracode            |
+| codex                   | low, medium, high, xhigh, max, ultra                |
+| opencode                | low, medium, high                                   |
+| cursor                  | none, minimal, low, medium, high, xhigh, max, ultra |
+| agy                     | low, medium, high, xhigh, max                       |
+| kimi                    | none, thinking, low, high, max                      |
+| pi                      | minimal, low, medium, high, xhigh, max              |
+| dsh                     | none, low, high, max                                |
+| zcode                   | low, high, max                                      |
 
 **线协议集**（个人配置 Base URL 所说协议，第一项为默认，未知值回落默认；Cursor 不在表内、只连 Cursor 官方）（`internal/domain/user.go:224-256`）：opencode / kimi / pi / dsh 均为 `{chat, responses, messages}`；zcode 为 `{messages, chat, responses}`；agy 为 `{gemini, chat}`。协议映射到各家配置：OpenCode 选 AI SDK npm 包、Kimi 选 provider type、Pi 选 api 名、dsh/ZCode 选 api/apiType、Antigravity 决定 gateway 变量还是 Gemini 直连。
 
@@ -144,12 +144,12 @@ Kimi 的 AI 对话另有 agent 定义文件（`--agent-file`）：系统提示�
 
 **按需安装目录**（`onDemandCLICatalog`）固定 9 项——engine id 只能二选一「npm 包名」或「厂商安装脚本 URL」，请求方选 engine、永远选不了 URL 或包（`internal/runtime/cli_ondemand.go:14-56`）：
 
-| Engine | 方式 | 包/脚本 | 镜像内置 |
-| --- | --- | --- | --- |
-| codex / codebuddy / dsh | npm | `@openai/codex` · `@tencent-ai/codebuddy-code` · `@deepseek-ai/dsh@0.2.2-rc.1`（dsh 每个版本都是 prerelease 且要求比镜像更新的 Node，必须显式带版本并 `--engine-strict=false`） | 是 |
-| claude-code / opencode / kimi / pi | npm | `@anthropic-ai/claude-code` · `opencode-ai` · `@moonshot-ai/kimi-code` · `@earendil-works/pi-coding-agent` | 否 |
-| cursor / agy | 厂商脚本 | `https://cursor.com/install` · `https://antigravity.google/cli/install.sh`（curl|bash） | 否 |
-| zcode | —（不在目录，不可从对话安装，须预装到服务或执行机器 PATH） | | |
+| Engine                             | 方式                                                       | 包/脚本                                                                                                                                                                         | 镜像内置 |
+| ---------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| codex / codebuddy / dsh            | npm                                                        | `@openai/codex` · `@tencent-ai/codebuddy-code` · `@deepseek-ai/dsh@0.2.2-rc.1`（dsh 每个版本都是 prerelease 且要求比镜像更新的 Node，必须显式带版本并 `--engine-strict=false`） | 是       |
+| claude-code / opencode / kimi / pi | npm                                                        | `@anthropic-ai/claude-code` · `opencode-ai` · `@moonshot-ai/kimi-code` · `@earendil-works/pi-coding-agent`                                                                      | 否       |
+| cursor / agy                       | 厂商脚本                                                   | `https://cursor.com/install` · `https://antigravity.google/cli/install.sh`（curl                                                                                                | bash）   | 否  |
+| zcode                              | —（不在目录，不可从对话安装，须预装到服务或执行机器 PATH） |                                                                                                                                                                                 |          |
 
 安装路径：npm 类落 `AGENTFLOW_RUNTIME_CLI_DIR/<engine>/current/node_modules/.bin/<binary>`（该目录对平台进程与宿主 Docker 守护必须是同一绝对路径，因为沙箱以只读 bind 挂载它，`internal/runtime/claude_install.go:20-26`），脚本类落执行用户 `~/.local/bin`（`internal/runtime/cli_ondemand.go:58-95`）。安装流程：全局互斥 + 已装复用；npm 先装进临时 stage、验证可执行后 rename 替换 `current` 原子激活；错误消息截到 180 字符（`internal/runtime/cli_ondemand.go:97-123,138-192,214-226`）。触发面是对话因 CLI 缺失失败后的用户点击：engine id 经白名单校验、安装任务 10 分钟超时且在后台上下文运行（浏览器关页不取消 npm/脚本下载），页面刷新后可查 installing/failed/missing 状态（`internal/httpapi/assistant_cli_install.go:12-80,107-131`）。
 
@@ -172,17 +172,17 @@ Claude Code 有独立的 pinned 安装器：发布镜像不再分发 Claude Code
 
 ## 上界与超限策略
 
-| 项 | 上界 | 超限策略 |
-| --- | --- | --- |
-| argv 单参数提示词 | 96 KiB（低于 Linux MAX_ARG_STRLEN） | SOP 改为指向任务书文件的一句指示；对话改走 stdin（`internal/runtime/provider.go:99-136`） |
-| Runner 登录文件 | 1 MiB 且必须为合法 JSON（源与沙箱两侧同限） | 报 invalid login file，拒绝读取/提升（`internal/runtime/runner_login_manager.go:156` · `internal/runtime/conversation_runner_login.go:229-255,312-336`） |
-| OAuth 刷新响应 | 1 MiB | 截断即判失败、凭据保留（`internal/runtime/runner_login_manager.go:534-541`） |
-| Codex 刷新端点请求体 | 16 KiB | 超限/格式错回 `invalid_request`（`internal/runtime/runner_login_lease.go:175-184`） |
-| 刷新 nonce 重放表 | 4 代 | 清空重建，旧 handle 失效（`internal/runtime/runner_login_lease.go:221-226`） |
-| 登录 staging / issuer 刷新 / 租约 HTTP | 35 s / 30 s（不可取消上下文）/ 25 s 客户端超时 | 超时报「暂时无法续期」，凭据保留（`internal/runtime/conversation_runner_login.go:151-153` · `internal/runtime/runner_login_manager.go:435,527`） |
-| 账号模型发现 | 15 s 整体超时；Codex `model/list` limit 100 | 超时报「查询超时」，提示检查 CLI 版本与登录（`internal/runtime/conversation_login_models.go:58,151`） |
-| 对话触发安装 | 单任务 10 分钟；错误消息 180 字符截断 | 超时/失败标记 failed，页面可重试（`internal/httpapi/assistant_cli_install.go:16-18` · `internal/runtime/cli_ondemand.go:221-225`） |
-| dsh MCP server 名 | 32 字符（非法字符替换 `_`） | 截断（`internal/runtime/agent_cli.go:253-257`） |
-| Kimi hook / 各家 MCP 工具超时 | hook `timeout=600`（Kimi 上限 600 s）；MCP `toolTimeoutMs/toolTimeoutMs=600000` | 超时由 CLI 放行或按各家语义处理（`internal/runtime/agent_cli.go:179-186,486-490`） |
-| macOS keychain 更新命令 | 4000 字符；读取 5 s 超时 | 报「keychain item is too large」/读取失败（`internal/runtime/runner_login_antigravity.go:177-179,202-207`） |
-| Claude 登录续期初始化等待 | 20 s；CLI 版本 < 2.1.326 直接失败 | 报「请更新 CLI」（`internal/runtime/runner_login_claude.go:80-83,135-141`） |
+| 项                                     | 上界                                                                            | 超限策略                                                                                                                                                 |
+| -------------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| argv 单参数提示词                      | 96 KiB（低于 Linux MAX_ARG_STRLEN）                                             | SOP 改为指向任务书文件的一句指示；对话改走 stdin（`internal/runtime/provider.go:99-136`）                                                                |
+| Runner 登录文件                        | 1 MiB 且必须为合法 JSON（源与沙箱两侧同限）                                     | 报 invalid login file，拒绝读取/提升（`internal/runtime/runner_login_manager.go:156` · `internal/runtime/conversation_runner_login.go:229-255,312-336`） |
+| OAuth 刷新响应                         | 1 MiB                                                                           | 截断即判失败、凭据保留（`internal/runtime/runner_login_manager.go:534-541`）                                                                             |
+| Codex 刷新端点请求体                   | 16 KiB                                                                          | 超限/格式错回 `invalid_request`（`internal/runtime/runner_login_lease.go:175-184`）                                                                      |
+| 刷新 nonce 重放表                      | 4 代                                                                            | 清空重建，旧 handle 失效（`internal/runtime/runner_login_lease.go:221-226`）                                                                             |
+| 登录 staging / issuer 刷新 / 租约 HTTP | 35 s / 30 s（不可取消上下文）/ 25 s 客户端超时                                  | 超时报「暂时无法续期」，凭据保留（`internal/runtime/conversation_runner_login.go:151-153` · `internal/runtime/runner_login_manager.go:435,527`）         |
+| 账号模型发现                           | 15 s 整体超时；Codex `model/list` limit 100                                     | 超时报「查询超时」，提示检查 CLI 版本与登录（`internal/runtime/conversation_login_models.go:58,151`）                                                    |
+| 对话触发安装                           | 单任务 10 分钟；错误消息 180 字符截断                                           | 超时/失败标记 failed，页面可重试（`internal/httpapi/assistant_cli_install.go:16-18` · `internal/runtime/cli_ondemand.go:221-225`）                       |
+| dsh MCP server 名                      | 32 字符（非法字符替换 `_`）                                                     | 截断（`internal/runtime/agent_cli.go:253-257`）                                                                                                          |
+| Kimi hook / 各家 MCP 工具超时          | hook `timeout=600`（Kimi 上限 600 s）；MCP `toolTimeoutMs/toolTimeoutMs=600000` | 超时由 CLI 放行或按各家语义处理（`internal/runtime/agent_cli.go:179-186,486-490`）                                                                       |
+| macOS keychain 更新命令                | 4000 字符；读取 5 s 超时                                                        | 报「keychain item is too large」/读取失败（`internal/runtime/runner_login_antigravity.go:177-179,202-207`）                                              |
+| Claude 登录续期初始化等待              | 20 s；CLI 版本 < 2.1.326 直接失败                                               | 报「请更新 CLI」（`internal/runtime/runner_login_claude.go:80-83,135-141`）                                                                              |

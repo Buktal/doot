@@ -6,15 +6,15 @@
 
 关口统一落在一个节点状态上：节点转 `waiting_approval`、`FinishedAt` 记录等待时刻，运行随之转 `waiting`（调度器退出，`internal/engine/node_outcome.go:13-20`、`internal/engine/node_execute.go:141-151`）。到达该状态的路径不止 `approval` 节点一种：
 
-| 入口 | 触发条件 | 留痕 |
-| --- | --- | --- |
-| 人工关口节点 | `approval` 类型节点执行即等待；等待理由由 `ApprovalWaitReason` 生成（上游已完成步骤、确认后继续的下游、`rejectTo` 打回目标、节点审查要求），拼进等待消息 | `gate.waiting` 事件（`internal/engine/node_execute.go:372-397` · `internal/domain/approval_reason.go:11-45`） |
-| 必选 manual 门禁 | Agent 节点执行成功后存在 `mode=manual, required` 的门禁或必选介入点 | `gate.waiting`「等待人工验证」（`internal/engine/node_execute.go:1094-1097`） |
-| 对话轮次用尽 | 执行器返回 max turns 类错误 | `agent.turns.exhausted` 事件，Activity「对话轮次用尽，等待确认是否重试」（`internal/engine/node_execute.go:1025-1035`） |
-| 失败策略转人工 | 终态决策为 human、门禁 `onFailure=human`、MR 门禁不可核验、`submit_gate_result` 缺失且无可恢复 session 等 | `gate.waiting`「Agent 请求人工确认」（附 ActionRequired 或截断到 300 字符的失败详情）（`internal/engine/node_execute.go:1036-1052,1208-1215`） |
-| 自修正耗尽 | Loop 开启且 `onExhausted=human`，迭代用完仍失败 | `agent.loop.exhausted` 事件（`internal/engine/node_execute.go:1053-1063`） |
-| 返工预算耗尽 | Agent 终态为 rework 但 `RejectTo` 节点的 `MaxReworks` 已用尽：不按 failed 终止，而是停人工门（批准=接受当前上游结果继续，其余仍由人定） | `gate.waiting`，Error 写明预算与 Agent 理由（`internal/engine/node_outcome.go:60-77`） |
-| 用户暂停 | 暂停请求打断在执行节点 | `node.paused`，Activity「已由用户暂停，等待补充信息」；脚本节点提示继续后将从头执行（`internal/engine/node_outcome.go:186-208,266-294`） |
+| 入口             | 触发条件                                                                                                                                                 | 留痕                                                                                                                                           |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 人工关口节点     | `approval` 类型节点执行即等待；等待理由由 `ApprovalWaitReason` 生成（上游已完成步骤、确认后继续的下游、`rejectTo` 打回目标、节点审查要求），拼进等待消息 | `gate.waiting` 事件（`internal/engine/node_execute.go:372-397` · `internal/domain/approval_reason.go:11-45`）                                  |
+| 必选 manual 门禁 | Agent 节点执行成功后存在 `mode=manual, required` 的门禁或必选介入点                                                                                      | `gate.waiting`「等待人工验证」（`internal/engine/node_execute.go:1094-1097`）                                                                  |
+| 对话轮次用尽     | 执行器返回 max turns 类错误                                                                                                                              | `agent.turns.exhausted` 事件，Activity「对话轮次用尽，等待确认是否重试」（`internal/engine/node_execute.go:1025-1035`）                        |
+| 失败策略转人工   | 终态决策为 human、门禁 `onFailure=human`、MR 门禁不可核验、`submit_gate_result` 缺失且无可恢复 session 等                                                | `gate.waiting`「Agent 请求人工确认」（附 ActionRequired 或截断到 300 字符的失败详情）（`internal/engine/node_execute.go:1036-1052,1208-1215`） |
+| 自修正耗尽       | Loop 开启且 `onExhausted=human`，迭代用完仍失败                                                                                                          | `agent.loop.exhausted` 事件（`internal/engine/node_execute.go:1053-1063`）                                                                     |
+| 返工预算耗尽     | Agent 终态为 rework 但 `RejectTo` 节点的 `MaxReworks` 已用尽：不按 failed 终止，而是停人工门（批准=接受当前上游结果继续，其余仍由人定）                  | `gate.waiting`，Error 写明预算与 Agent 理由（`internal/engine/node_outcome.go:60-77`）                                                         |
+| 用户暂停         | 暂停请求打断在执行节点                                                                                                                                   | `node.paused`，Activity「已由用户暂停，等待补充信息」；脚本节点提示继续后将从头执行（`internal/engine/node_outcome.go:186-208,266-294`）       |
 
 例外：基线对齐运行（`BaselineAlignWorkflowID` 或 `AlignOnly` 仓库）的 approval 节点无需人工确认，执行与恢复路径都自动通过并记 `gate.auto_approved` 事件（`internal/engine/align.go:38-89` · `internal/engine/node_execute.go:372-389` · `internal/engine/run_recovery.go:128-147`）。
 
@@ -146,18 +146,18 @@ SOP 侧接入点：Retry 发现工作区已清理时先 `restoreCheckpointBefore
 
 数值上界汇总：
 
-| 资源 | 上界 | 超限策略 |
-| --- | --- | --- |
-| 运行租约 TTL | 默认 30 秒（可配置） | 过期即可被接管，Generation 递增 fencing 旧持有者 |
-| 续约/心跳间隔 | `leaseTTL/3`（约 10 秒） | 失租自取消调度器 |
-| 恢复认领循环 | 2 秒 | —— |
-| 沙箱清扫循环 | 20 秒 | —— |
-| 失败运行容器 | 空闲 30 分钟 | 丢容器留目录，重试时重建 |
-| waiting 运行容器 | 空闲 2 小时 | 同上 |
-| 对话工作区空闲 | 1 小时（follow-up 从最近使用起算） | 保存快照后回收目录 |
-| 工作区使用租约 | 15 分钟 | 过期可被前台/恢复抢占 |
-| 后台保存/恢复预算 | 保存 5 分钟；恢复 10 分钟 | 超时按失败/中断记档，退避或重新发起 |
-| 保存失败退避 | 计数上限 12，间隔 `min(5min·2^(n-1), 6h)` | 退避期间空闲清扫不回收 |
-| 快照内联/归档/分块/展开 | 12 MiB / 512 MiB / 4 MiB / 2 GiB | 存不下即保存失败，绝不授权删除 |
-| 人工附言单条 | 8000 字节 | 截断 |
-| 人工门详情 | 300 字符 | 截断加省略号 |
+| 资源                    | 上界                                      | 超限策略                                         |
+| ----------------------- | ----------------------------------------- | ------------------------------------------------ |
+| 运行租约 TTL            | 默认 30 秒（可配置）                      | 过期即可被接管，Generation 递增 fencing 旧持有者 |
+| 续约/心跳间隔           | `leaseTTL/3`（约 10 秒）                  | 失租自取消调度器                                 |
+| 恢复认领循环            | 2 秒                                      | ——                                               |
+| 沙箱清扫循环            | 20 秒                                     | ——                                               |
+| 失败运行容器            | 空闲 30 分钟                              | 丢容器留目录，重试时重建                         |
+| waiting 运行容器        | 空闲 2 小时                               | 同上                                             |
+| 对话工作区空闲          | 1 小时（follow-up 从最近使用起算）        | 保存快照后回收目录                               |
+| 工作区使用租约          | 15 分钟                                   | 过期可被前台/恢复抢占                            |
+| 后台保存/恢复预算       | 保存 5 分钟；恢复 10 分钟                 | 超时按失败/中断记档，退避或重新发起              |
+| 保存失败退避            | 计数上限 12，间隔 `min(5min·2^(n-1), 6h)` | 退避期间空闲清扫不回收                           |
+| 快照内联/归档/分块/展开 | 12 MiB / 512 MiB / 4 MiB / 2 GiB          | 存不下即保存失败，绝不授权删除                   |
+| 人工附言单条            | 8000 字节                                 | 截断                                             |
+| 人工门详情              | 300 字符                                  | 截断加省略号                                     |

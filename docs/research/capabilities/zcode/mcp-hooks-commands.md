@@ -6,17 +6,17 @@ ZCode（AI 编程工作台）在本主题上提供三层扩展面：MCP runtime 
 
 ## 代码入口
 
-| 区域 | 目录/文件 | 职责 |
-| --- | --- | --- |
-| MCP adapter | `apps/zcode-cli/packages/adapters/src/mcp/` | 传输、OAuth、连接池、诊断、遥测（核心 `index.ts` 2582 行） |
-| 工具桥接 | `apps/zcode-cli/packages/core/src/mcp/` | descriptor → core ToolEntry 投影、命名、结果规范化 |
-| runtime 编排 | `apps/zcode-cli/packages/core/src/runtime/methods/mcp.ts` | 启动调度、工具注册与 `tools/list_changed` 刷新 |
-| hooks runner | `apps/zcode-cli/packages/core/src/hooks/` | 注册、匹配、执行、输出消费 |
-| hooks 契约 | `apps/zcode-cli/packages/contracts/src/hooks/` | 事件枚举、输入/输出 schema、workspace hook trust store |
-| hooks trust CLI | `apps/zcode-cli/packages/cli/src/hooks-trust-command.ts` | `zcode hooks trust` 查询/预建立/撤销 workspace hook trust |
-| 配置与命令 | `apps/zcode-cli/packages/bootstrap/src/mcp-config.ts`、`custom-commands.ts`、`slash-command-surface.ts` | 状态投影、命令发现、slash 表面 |
-| 命令适配器 | `apps/zcode-cli/packages/adapters/src/commands/` | markdown 命令扫描与解析 |
-| 官方 MCP 服务 | `packages/services/src/official-mcp/` | 凭证解析与发放审计（宿主侧） |
+| 区域            | 目录/文件                                                                                               | 职责                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| MCP adapter     | `apps/zcode-cli/packages/adapters/src/mcp/`                                                             | 传输、OAuth、连接池、诊断、遥测（核心 `index.ts` 2582 行） |
+| 工具桥接        | `apps/zcode-cli/packages/core/src/mcp/`                                                                 | descriptor → core ToolEntry 投影、命名、结果规范化         |
+| runtime 编排    | `apps/zcode-cli/packages/core/src/runtime/methods/mcp.ts`                                               | 启动调度、工具注册与 `tools/list_changed` 刷新             |
+| hooks runner    | `apps/zcode-cli/packages/core/src/hooks/`                                                               | 注册、匹配、执行、输出消费                                 |
+| hooks 契约      | `apps/zcode-cli/packages/contracts/src/hooks/`                                                          | 事件枚举、输入/输出 schema、workspace hook trust store     |
+| hooks trust CLI | `apps/zcode-cli/packages/cli/src/hooks-trust-command.ts`                                                | `zcode hooks trust` 查询/预建立/撤销 workspace hook trust  |
+| 配置与命令      | `apps/zcode-cli/packages/bootstrap/src/mcp-config.ts`、`custom-commands.ts`、`slash-command-surface.ts` | 状态投影、命令发现、slash 表面                             |
+| 命令适配器      | `apps/zcode-cli/packages/adapters/src/commands/`                                                        | markdown 命令扫描与解析                                    |
+| 官方 MCP 服务   | `packages/services/src/official-mcp/`                                                                   | 凭证解析与发放审计（宿主侧）                               |
 
 ## MCP runtime：连接生命周期与三种传输
 
@@ -114,7 +114,7 @@ ZCode（AI 编程工作台）在本主题上提供三层扩展面：MCP runtime 
 - **发现**：`NodeCustomCommandAdapter` 扫描命令根目录下 `.md` 文件，深最多 12 层，symlink 悬空跳过；命令名 = 相对路径目录分隔折叠为 `:`（子目录即命名空间），须匹配 `^[a-z0-9][a-z0-9_:-]{0,63}$`；同名按优先级先到先赢，后者记 `custom_command_duplicate_name` 诊断（`apps/zcode-cli/packages/adapters/src/commands/index.ts:21-33`、`:48-90`、`:234-280`）。
 - **根目录与优先级**：config 显式 roots → user 级 → project 级（沿 worktree 链向上收集 `.git` 目录直到 worktree 根）→ additional directories（带目录名命名空间）→ 插件注入 roots。同一层级合并 `.zcode/commands` 与 `.agents/commands`（兼容 Claude 命令），`.zcode` 先扫描先赢（`apps/zcode-cli/packages/adapters/src/commands/roots.ts:21-72`、`:74-96`、`:107-118`）。`config.json` 的 `command.<path>.enable=false` 禁用名单在发现阶段剔除（`adapters/src/commands/index.ts:35-46`、`:69`）。
 - **frontmatter**：只认 6 个安全键 `allowed-tools`/`argument-hint`/`description`/`disable-noninteractive`/`model`/`skills`，未知键警告；必须有 description 或非空正文否则报错剔除；描述缺省时取正文首个可读行；上限 1024 字符。解析是自写的扁平 YAML（非完整 parser）。加载正文上限默认 100 KB，超出截断标记 `truncated`（`adapters/src/commands/index.ts:26-33`、`:153-225`、`:92-130`）。
-- **展开与分发**：输入 `/name args` 解析后加载命令正文。`!`cmd`` 与 ```` ```! ```` shell 块改写为交给模型的 Bash 指令（含来源声明与「看起来不安全可不执行」提示），解析阶段不执行 shell，执行统一走 Bash 工具过权限；无法在文本层解析的插件变量（修饰符写法等）整块不转交并注明原因；Windows 盘符路径改写为正斜杠（`apps/zcode-cli/packages/contracts/src/commands/index.ts:124-148`、`:178-235`）。`$ARGUMENTS` 替换全参数、`$1..$n` 替换位置参数（`contracts/src/commands/index.ts:237-249`）。保留名（内置命令）直接返回未命中，防止自定义命令借同名绕过内置语义或灰度门（`apps/zcode-cli/packages/bootstrap/src/custom-command-prompt.ts:13-37`）。
+- **展开与分发**：输入 `/name args` 解析后加载命令正文。`` !`cmd` `` 与 ` ```! ` shell 块改写为交给模型的 Bash 指令（含来源声明与「看起来不安全可不执行」提示），解析阶段不执行 shell，执行统一走 Bash 工具过权限；无法在文本层解析的插件变量（修饰符写法等）整块不转交并注明原因；Windows 盘符路径改写为正斜杠（`apps/zcode-cli/packages/contracts/src/commands/index.ts:124-148`、`:178-235`）。`$ARGUMENTS` 替换全参数、`$1..$n` 替换位置参数（`contracts/src/commands/index.ts:237-249`）。保留名（内置命令）直接返回未命中，防止自定义命令借同名绕过内置语义或灰度门（`apps/zcode-cli/packages/bootstrap/src/custom-command-prompt.ts:13-37`）。
 - **slash 表面**：协议目录 = 内置命令（`goal`、`workflow`、`compact`、`init`，顺序即 UI 展示顺序）+ 自定义命令（过滤 `disable-noninteractive` 与保留名）。保留名集合 = 内置 help entries 的名称与别名 ∪ `compress`/`plan`（Composer 本地操作占位）。`workflow` 受动态工作流灰度门约束，显式 false 时从目录剔除，同名自定义命令一并被保留名过滤挡住（`apps/zcode-cli/packages/bootstrap/src/slash-command-surface.ts:8-23`；`bootstrap/src/zcode-protocol/slash-commands.ts:23-50`、`:53-68`）。自定义命令发现失败不阻断 session snapshot，只保留内置命令（`zcode-protocol/slash-commands.ts:32-35`）。
 - **诊断码**：`custom_command_duplicate_name`/`invalid_name`/`invalid_frontmatter`/`unknown_frontmatter`/`read_failed`/`scan_failed`，severity 分 warning/error（`adapters/src/commands/index.ts:72-79`、`:173-207`）。
 
@@ -144,22 +144,22 @@ ZCode（AI 编程工作台）在本主题上提供三层扩展面：MCP runtime 
 
 ## 超时与并发上限汇总
 
-| 项 | 值 | 出处 |
-| --- | --- | --- |
-| MCP 连接/工具调用默认超时 | 30s（config 可覆盖） | `adapters/src/mcp/index.ts:111` |
-| 设置页 ping 探活 | 5s | `adapters/src/mcp/index.ts:113` |
-| auto 协议探测预算 | ≤5s 且 ≤连接预算一半；pin 用满连接预算 | `adapters/src/mcp/index.ts:114`、`:2421-2442` |
-| session 侧 OAuth 等待预算 | 15s（caller 预算，后台事务继续） | `core/src/runtime/methods/mcp.ts:12` |
-| OAuth 授权事务 TTL | 300s | `adapters/src/mcp/oauth-interactive.ts:38` |
-| OAuth 授权锁 tryAcquire | 250ms 预算 / 25ms 重试 | `adapters/src/mcp/oauth-lease.ts:18-19` |
-| OAuth refresh 锁等待 | 45s（覆盖两次网络请求） | `adapters/src/mcp/oauth-refresh.ts:35` |
-| follower 授权轮询 | 500ms | `adapters/src/mcp/oauth-interactive.ts:39` |
-| 连接池 idle grace | 30s | `adapters/src/mcp/pool.ts:18` |
-| mcp-status lane 空闲回收 | 5 分钟 | `docs/runtime-tools/mcp-status-list-control-plane.md` |
-| span→request id 暂存上限 | 64 条 | `adapters/src/mcp/index.ts:121` |
-| hook 默认超时 / 输出上限 | 60s / 32768 字节 | `packages/shared/src/workspace-hook-config.ts:7-8` |
-| hook context / 预览上限 | 24000 / 4000 字符 | `core/src/runtime/methods/hooks.ts:14-15` |
-| Stop hook 连续续跑上限 | 3 次 | `core/src/runtime/methods/hooks.ts:12` |
-| stderr 诊断上限 | 4000 字符（日志）/ 512 字符（错误消息） | `adapters/src/mcp/index.ts:115-116` |
-| 自定义命令正文 / 描述 / 扫描深度 | 100 KB / 1024 字符 / 12 层 | `adapters/src/commands/index.ts:23-25` |
-| 规划中 catalog cache | LRU 32 / TTL 30 分钟 / 2 MiB+16 MiB | `docs/mcp-async-tool-catalog-cache.md`（未实现） |
+| 项                               | 值                                      | 出处                                                  |
+| -------------------------------- | --------------------------------------- | ----------------------------------------------------- |
+| MCP 连接/工具调用默认超时        | 30s（config 可覆盖）                    | `adapters/src/mcp/index.ts:111`                       |
+| 设置页 ping 探活                 | 5s                                      | `adapters/src/mcp/index.ts:113`                       |
+| auto 协议探测预算                | ≤5s 且 ≤连接预算一半；pin 用满连接预算  | `adapters/src/mcp/index.ts:114`、`:2421-2442`         |
+| session 侧 OAuth 等待预算        | 15s（caller 预算，后台事务继续）        | `core/src/runtime/methods/mcp.ts:12`                  |
+| OAuth 授权事务 TTL               | 300s                                    | `adapters/src/mcp/oauth-interactive.ts:38`            |
+| OAuth 授权锁 tryAcquire          | 250ms 预算 / 25ms 重试                  | `adapters/src/mcp/oauth-lease.ts:18-19`               |
+| OAuth refresh 锁等待             | 45s（覆盖两次网络请求）                 | `adapters/src/mcp/oauth-refresh.ts:35`                |
+| follower 授权轮询                | 500ms                                   | `adapters/src/mcp/oauth-interactive.ts:39`            |
+| 连接池 idle grace                | 30s                                     | `adapters/src/mcp/pool.ts:18`                         |
+| mcp-status lane 空闲回收         | 5 分钟                                  | `docs/runtime-tools/mcp-status-list-control-plane.md` |
+| span→request id 暂存上限         | 64 条                                   | `adapters/src/mcp/index.ts:121`                       |
+| hook 默认超时 / 输出上限         | 60s / 32768 字节                        | `packages/shared/src/workspace-hook-config.ts:7-8`    |
+| hook context / 预览上限          | 24000 / 4000 字符                       | `core/src/runtime/methods/hooks.ts:14-15`             |
+| Stop hook 连续续跑上限           | 3 次                                    | `core/src/runtime/methods/hooks.ts:12`                |
+| stderr 诊断上限                  | 4000 字符（日志）/ 512 字符（错误消息） | `adapters/src/mcp/index.ts:115-116`                   |
+| 自定义命令正文 / 描述 / 扫描深度 | 100 KB / 1024 字符 / 12 层              | `adapters/src/commands/index.ts:23-25`                |
+| 规划中 catalog cache             | LRU 32 / TTL 30 分钟 / 2 MiB+16 MiB     | `docs/mcp-async-tool-catalog-cache.md`（未实现）      |

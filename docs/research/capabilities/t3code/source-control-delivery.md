@@ -16,15 +16,15 @@ server 侧组装：每个 forge 包导出 `SourceControlDriver`，其 `make` 构
 
 注册表 7 项定义对应 8 个用户可见主机：Forgejo 定义同时服务 Forgejo 与 Gitea（`pickerLabel: "Forgejo / Gitea"`，按主机名含 `forgejo`/`gitea` 或 Codeberg 识别，docs/user/source-control.md:3-4 与 packages/source-control-forgejo/src/shared/definition.ts:73-96）。清单与主要差异：
 
-| kind | 主机/识别 | 凭据形态 | `changeRequestActions` |
-| --- | --- | --- | --- |
-| `github` | publicHost `github.com`；企业主机靠凭据认领 | 保存的 token > `GH_TOKEN` > `gh` CLI 登录；另有 app sign-in（packages/source-control-github/src/shared/definition.ts:62-79；packages/source-control-core/src/shared/definition.ts:189-217） | merge/ready/draft/close/reopen/delete-branch/update-branch/启停 auto-merge/revert/approve-workflows（github:116-128） |
-| `cursor-origin` | `origin.cursor.com` | Origin CLI | merge/ready/draft/close/reopen（cursor-origin:60） |
-| `gitlab` | publicHost `gitlab.com` | `glab` CLI | 同 GitHub 去 approve-workflows，含 revert（gitlab:60-71） |
-| `gitcafe` | publicHost `git.cafe` | `cafe` CLI 或保存的 token | ready/draft/close/reopen/merge/update-branch（gitcafe:82-89） |
-| `forgejo` | 任意主机（Codeberg 为公共实例）；端口属身份 | `fj`/`tea` CLI | merge/close/reopen/update-branch（forgejo:114） |
-| `bitbucket` | publicHost `bitbucket.org` | 设置里保存 access token 或 email+API token | 仅 merge/close（bitbucket:107） |
-| `azure-devops` | `dev.azure.com`/`*.visualstudio.com` | `az` CLI | merge/ready/draft/close/reopen/启停 auto-merge（azure-devops:137-145） |
+| kind            | 主机/识别                                   | 凭据形态                                                                                                                                                                                    | `changeRequestActions`                                                                                                |
+| --------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `github`        | publicHost `github.com`；企业主机靠凭据认领 | 保存的 token > `GH_TOKEN` > `gh` CLI 登录；另有 app sign-in（packages/source-control-github/src/shared/definition.ts:62-79；packages/source-control-core/src/shared/definition.ts:189-217） | merge/ready/draft/close/reopen/delete-branch/update-branch/启停 auto-merge/revert/approve-workflows（github:116-128） |
+| `cursor-origin` | `origin.cursor.com`                         | Origin CLI                                                                                                                                                                                  | merge/ready/draft/close/reopen（cursor-origin:60）                                                                    |
+| `gitlab`        | publicHost `gitlab.com`                     | `glab` CLI                                                                                                                                                                                  | 同 GitHub 去 approve-workflows，含 revert（gitlab:60-71）                                                             |
+| `gitcafe`       | publicHost `git.cafe`                       | `cafe` CLI 或保存的 token                                                                                                                                                                   | ready/draft/close/reopen/merge/update-branch（gitcafe:82-89）                                                         |
+| `forgejo`       | 任意主机（Codeberg 为公共实例）；端口属身份 | `fj`/`tea` CLI                                                                                                                                                                              | merge/close/reopen/update-branch（forgejo:114）                                                                       |
+| `bitbucket`     | publicHost `bitbucket.org`                  | 设置里保存 access token 或 email+API token                                                                                                                                                  | 仅 merge/close（bitbucket:107）                                                                                       |
+| `azure-devops`  | `dev.azure.com`/`*.visualstudio.com`        | `az` CLI                                                                                                                                                                                    | merge/ready/draft/close/reopen/启停 auto-merge（azure-devops:137-145）                                                |
 
 主要差异面：
 

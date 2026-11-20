@@ -15,12 +15,12 @@
 
 ## 差距统计（两轮合并）
 
-| 项目 | 缺失能力域 | 覆盖不足 | 边界/矩阵问题 | README 自相矛盾 |
-| --- | --- | --- | --- | --- |
-| [T3Code](#t3code) | 9（一轮 5 + 二轮 4）＋ 次要 UI 集群 8 项 | 4 | 0 | 0 |
-| [ZCode](#zcode) | 15（一轮 5 + 二轮 10） | 13（一轮 6 + 二轮 7） | 1（矩阵注记部分不成立） | 2 |
-| [Kettu](#kettu) | 5（一轮 2 + 二轮 3） | 3 | 2（理由不精确/指向不完整） | 0 |
-| [LoopForge](#loopforge) | 7（一轮 4 + 二轮 3） | 6（一轮 8，二轮撤销 2） | 1（矩阵论断错误） | 0 |
+| 项目                    | 缺失能力域                               | 覆盖不足                | 边界/矩阵问题              | README 自相矛盾 |
+| ----------------------- | ---------------------------------------- | ----------------------- | -------------------------- | --------------- |
+| [T3Code](#t3code)       | 9（一轮 5 + 二轮 4）＋ 次要 UI 集群 8 项 | 4                       | 0                          | 0               |
+| [ZCode](#zcode)         | 15（一轮 5 + 二轮 10）                   | 13（一轮 6 + 二轮 7）   | 1（矩阵注记部分不成立）    | 2               |
+| [Kettu](#kettu)         | 5（一轮 2 + 二轮 3）                     | 3                       | 2（理由不精确/指向不完整） | 0               |
+| [LoopForge](#loopforge) | 7（一轮 4 + 二轮 3）                     | 6（一轮 8，二轮撤销 2） | 1（矩阵论断错误）          | 0               |
 
 各文档集对主干运行时域（编排/provider/会话/权限/沙箱/交付）覆盖密度普遍很高，绝大多数边界论断在基线下成立；缺口集中在「账户与人侧」「设备与浏览器侧」「工作台客户端侧」「工程基础设施侧」四个扇面。
 
@@ -38,7 +38,7 @@
 
 1. **后台活动策略与主机保活**：三档 preset（performance/balanced/battery-saver）统一控制 git fetch 间隔、provider health 刷新、电源采样及暂停条件（`packages/shared/src/backgroundActivitySettings.ts:7-17`）；策略服务与客户端活动租约（`apps/server/src/background/BackgroundPolicy.ts:14-31`）；run 间 60 秒宽限防睡眠与 caffeinate/systemd-inhibit/Windows inhibitor（`apps/server/src/background/KeepAwake.ts:17-35`）。文档仅 usage-observability.md:24、workspace-checkpoints.md:33 顺带引用。建议归属：usage-observability.md 新增一节。
 2. **项目脚本系统（t3.json / ProjectScript）**：`runOnWorktreeCreate/runOnSettle/stopOnSettle/async/previewUrl` 等契约（`packages/contracts/src/project.ts:35-46`）；设置面（`packages/contracts/src/settings.ts:1419-1424`）；执行器 `apps/server/src/project/ProjectSetupScriptRunner.ts`。建议归属：workspace-checkpoints.md + thread-management.md（settlement 联动）。
-3. **分支/Diff 审查面（review.* RPC）**：`apps/server/src/review/ReviewService.ts:31-42`、diff 源类型契约（`packages/contracts/src/review.ts:3-15`）。与已覆盖的 PR review guide（source-control-delivery.md:87-97）是两个域。建议归属：source-control-delivery.md 并列一节。
+3. **分支/Diff 审查面（`review.*` RPC）**：`apps/server/src/review/ReviewService.ts:31-42`、diff 源类型契约（`packages/contracts/src/review.ts:3-15`）。与已覆盖的 PR review guide（source-control-delivery.md:87-97）是两个域。建议归属：source-control-delivery.md 并列一节。
 4. **存储清理与保留策略**（偏小）：清理 RPC 与检查点/终端/worktree/线程壳清理器（`apps/server/src/storageCleanup.ts`、`apps/server/src/ws.ts:2688-2691`）。建议归属：orchestration-core.md。
 5. **客户端键位自定义**（偏小）：server RPC 面（`apps/server/src/ws.ts:2682-2687`）、契约（`packages/contracts/src/keybindings.ts:130-141`）、官方 docs/user/keybindings.md。建议归属：clients-and-remote.md。
 

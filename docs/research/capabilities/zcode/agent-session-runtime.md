@@ -148,21 +148,21 @@ goal（target）续跑：`continueActiveTargetIfIdle`/`continueActiveTargetLoop`
 
 ## 数值上界汇总
 
-| 项 | 上界 | 出处 |
-| --- | --- | --- |
-| steer 输入单条 | 200,000 UTF-8 字节 | apps/zcode-cli/packages/core/src/runtime/helpers/steering.ts:11 |
-| steer 输入预览 | 200 字符 | apps/zcode-cli/packages/core/src/runtime/helpers/steering.ts:13 |
-| checkpoint 列表预览 | 140 字符 | apps/zcode-cli/packages/core/src/runtime/helpers/rewind.ts:166 |
-| runtime command 队列长度 | 无显式上界 | apps/zcode-cli/packages/core/src/runtime/command-queue.ts:213-215 |
-| turn 内 pendingInputs | 无显式上界 | apps/zcode-cli/packages/core/src/runtime/methods/steering.ts:174 |
-| rapid-refill 熔断 | 连续 3 次 / 距上次 compact 不足 3 个工具轮 | apps/zcode-cli/packages/core/src/runtime/methods/turn-loop-state.ts:24-25 |
-| auto compact 连续失败熔断 | 3 次 | apps/zcode-cli/packages/core/src/compact/policy.ts:14 |
-| auto compact 单次尝试 | 3 次 | apps/zcode-cli/packages/core/src/runtime/methods/compact-active.ts:101 |
-| compact 摘要 prompt-too-long 重试 | MAX_COMPACT_PROMPT_TOO_LONG_RETRIES（上限后失败） | apps/zcode-cli/packages/core/src/runtime/helpers/compact-selection.ts:177-186 |
-| compact 保留组 | 基础 1 组，上限组数减 1 | apps/zcode-cli/packages/core/src/runtime/helpers/compact-selection.ts:37,42-45 |
-| memory recall 会话累计 | 61,440 字符 | apps/zcode-cli/packages/core/src/memory/recall/index.ts:20 |
-| memory 提取最低输入 | 3 词 | apps/zcode-cli/packages/core/src/memory/extraction.ts:8 |
-| goal run 心跳 | 15 秒 | apps/zcode-cli/packages/core/src/runtime/methods/turn.ts:102 |
-| CLI resident 池 idle TTL | 10 分钟 | apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-resident-pool.ts:9 |
-| CLI resident 池高/低水位 | 16 / 8 | apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-resident-pool.ts:7-8 |
-| 高频事件摘要聚合 | 100 条 flush | apps/zcode-cli/packages/core/src/runtime/methods/events.ts:34 |
+| 项                                | 上界                                              | 出处                                                                              |
+| --------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------- |
+| steer 输入单条                    | 200,000 UTF-8 字节                                | apps/zcode-cli/packages/core/src/runtime/helpers/steering.ts:11                   |
+| steer 输入预览                    | 200 字符                                          | apps/zcode-cli/packages/core/src/runtime/helpers/steering.ts:13                   |
+| checkpoint 列表预览               | 140 字符                                          | apps/zcode-cli/packages/core/src/runtime/helpers/rewind.ts:166                    |
+| runtime command 队列长度          | 无显式上界                                        | apps/zcode-cli/packages/core/src/runtime/command-queue.ts:213-215                 |
+| turn 内 pendingInputs             | 无显式上界                                        | apps/zcode-cli/packages/core/src/runtime/methods/steering.ts:174                  |
+| rapid-refill 熔断                 | 连续 3 次 / 距上次 compact 不足 3 个工具轮        | apps/zcode-cli/packages/core/src/runtime/methods/turn-loop-state.ts:24-25         |
+| auto compact 连续失败熔断         | 3 次                                              | apps/zcode-cli/packages/core/src/compact/policy.ts:14                             |
+| auto compact 单次尝试             | 3 次                                              | apps/zcode-cli/packages/core/src/runtime/methods/compact-active.ts:101            |
+| compact 摘要 prompt-too-long 重试 | MAX_COMPACT_PROMPT_TOO_LONG_RETRIES（上限后失败） | apps/zcode-cli/packages/core/src/runtime/helpers/compact-selection.ts:177-186     |
+| compact 保留组                    | 基础 1 组，上限组数减 1                           | apps/zcode-cli/packages/core/src/runtime/helpers/compact-selection.ts:37,42-45    |
+| memory recall 会话累计            | 61,440 字符                                       | apps/zcode-cli/packages/core/src/memory/recall/index.ts:20                        |
+| memory 提取最低输入               | 3 词                                              | apps/zcode-cli/packages/core/src/memory/extraction.ts:8                           |
+| goal run 心跳                     | 15 秒                                             | apps/zcode-cli/packages/core/src/runtime/methods/turn.ts:102                      |
+| CLI resident 池 idle TTL          | 10 分钟                                           | apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-resident-pool.ts:9   |
+| CLI resident 池高/低水位          | 16 / 8                                            | apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-resident-pool.ts:7-8 |
+| 高频事件摘要聚合                  | 100 条 flush                                      | apps/zcode-cli/packages/core/src/runtime/methods/events.ts:34                     |

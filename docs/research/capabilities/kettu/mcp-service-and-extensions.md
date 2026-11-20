@@ -24,21 +24,21 @@ Kettu 在 agent-host 内建一个本机 MCP 服务（名为 `kettu`），把宿�
 
 各组事实：
 
-| 组 | 工具 | 数量 | 关键配额/条件 |
-| --- | --- | --- | --- |
-| artifacts | create/read/update/list/delete_artifact、list_artifact_versions、restore_artifact_version、list/read_artifact_type、create_artifact_from_type、read/reply/resolve_comment | 13 | 每会话 60 次写/分钟（失败返还名额）；单次 `edits` ≤50（src/agent-host/artifacts/tools.ts:65-67、1053-1077）。文件/版本上限与模型见 artifacts-and-git-delivery.md |
-| artifacts data | read_artifact_data、write_artifact_data | 2 | 依赖 `ArtifactData`，无则调用报「本机不可用」（src/agent-host/artifacts/runtime/data-tools.ts:66、120；src/agent-host/artifacts/service.ts:805-815） |
-| sessions | list_agents、list_sessions、get_session、rename_session、archive_session、start_session、read_session_history、send_message | 8 | 同时会话发起上限 3、本地日发起 10、连续报告上限 10（src/agent-host/session-tools.ts:32-35、352-486；read_session_history 定义于 src/agent-host/carried-context.ts:17） |
-| plan | set_plan | 1 | 展示任务进度（src/agent-host/plan-tool.ts:13） |
-| reports | report_problem | 1 | 只为 Kettu 自身问题起草报告（src/agent-host/report-tool.ts:9） |
-| browser | browser_navigate/navigate_back/reload/snapshot/click/type/press_key/scroll/select_option/take_screenshot/wait_for/console_messages/network_requests/evaluate/ask_user/tabs | 16 | 宿主未带 browserCall 时每个调用返回 no_page（src/agent-host/artifacts/browser-tools.ts:113-393；src/agent-host/artifacts/service.ts:308-321） |
-| devices | device_list/open/close/snapshot/tap/fill/type/scroll/swipe/press_button/rotate/screenshot/install_app/launch_app/terminate_app/open_url/logs/set_appearance/set_location/set_permission | 20 | 宿主无 device-host 时不可用（src/agent-host/devices/tools.ts:38-237；src/agent-host/artifacts/service.ts:777-787） |
-| terminals | terminal_run/read/wait/input/stop | 5 | 宿主无 terminal-host 时不可用（src/agent-host/terminals/tools.ts:42-82；src/agent-host/artifacts/service.ts:788-798） |
-| computer | computer_list_apps/list_windows/get_window_state/click/type_text/press_key/hotkey/scroll/drag/invoke_menu | 10 | 仅宿主携带 computer use driver 时列出（src/agent-host/computer/tools.ts:55-238；src/agent-host/artifacts/service.ts:185-186、799-804） |
-| memory | list_memories、read_memory、remember、update_memory、forget_memory | 5 | memory 开启才列出；关闭时调用答复「已关闭」（src/agent-host/memory/tools.ts:23-36、259-265） |
-| workflows | list_workflows、suggest_workflow、create_workflow（普通会话）；report_step、pick_step_agents（仅步骤会话） | 5 | 步骤工具只出现在步骤会话的 tools/list（src/agent-host/workflow/tools.ts:25-34；src/agent-host/workflow/prompts.ts:10-11；src/agent-host/artifacts/service.ts:453） |
-| marketplace | marketplace_check、marketplace_publish、marketplace_mine、marketplace_unlist | 4 | 登录且 Kettu 服务开启才列出；未登录调用答复原因（src/agent-host/marketplace/publish-tools.ts:42-47、57-170；src/agent-host/artifacts/service.ts:759-768） |
-| guide | read_kettu_guide | 1 | 按开启特性答复 11 个主题（src/agent-host/guide/guide.ts:23、217-275） |
+| 组             | 工具                                                                                                                                                                                    | 数量 | 关键配额/条件                                                                                                                                                          |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| artifacts      | create/read/update/list/delete_artifact、list_artifact_versions、restore_artifact_version、list/read_artifact_type、create_artifact_from_type、read/reply/resolve_comment               | 13   | 每会话 60 次写/分钟（失败返还名额）；单次 `edits` ≤50（src/agent-host/artifacts/tools.ts:65-67、1053-1077）。文件/版本上限与模型见 artifacts-and-git-delivery.md       |
+| artifacts data | read_artifact_data、write_artifact_data                                                                                                                                                 | 2    | 依赖 `ArtifactData`，无则调用报「本机不可用」（src/agent-host/artifacts/runtime/data-tools.ts:66、120；src/agent-host/artifacts/service.ts:805-815）                   |
+| sessions       | list_agents、list_sessions、get_session、rename_session、archive_session、start_session、read_session_history、send_message                                                             | 8    | 同时会话发起上限 3、本地日发起 10、连续报告上限 10（src/agent-host/session-tools.ts:32-35、352-486；read_session_history 定义于 src/agent-host/carried-context.ts:17） |
+| plan           | set_plan                                                                                                                                                                                | 1    | 展示任务进度（src/agent-host/plan-tool.ts:13）                                                                                                                         |
+| reports        | report_problem                                                                                                                                                                          | 1    | 只为 Kettu 自身问题起草报告（src/agent-host/report-tool.ts:9）                                                                                                         |
+| browser        | browser_navigate/navigate_back/reload/snapshot/click/type/press_key/scroll/select_option/take_screenshot/wait_for/console_messages/network_requests/evaluate/ask_user/tabs              | 16   | 宿主未带 browserCall 时每个调用返回 no_page（src/agent-host/artifacts/browser-tools.ts:113-393；src/agent-host/artifacts/service.ts:308-321）                          |
+| devices        | device_list/open/close/snapshot/tap/fill/type/scroll/swipe/press_button/rotate/screenshot/install_app/launch_app/terminate_app/open_url/logs/set_appearance/set_location/set_permission | 20   | 宿主无 device-host 时不可用（src/agent-host/devices/tools.ts:38-237；src/agent-host/artifacts/service.ts:777-787）                                                     |
+| terminals      | terminal_run/read/wait/input/stop                                                                                                                                                       | 5    | 宿主无 terminal-host 时不可用（src/agent-host/terminals/tools.ts:42-82；src/agent-host/artifacts/service.ts:788-798）                                                  |
+| computer       | computer_list_apps/list_windows/get_window_state/click/type_text/press_key/hotkey/scroll/drag/invoke_menu                                                                               | 10   | 仅宿主携带 computer use driver 时列出（src/agent-host/computer/tools.ts:55-238；src/agent-host/artifacts/service.ts:185-186、799-804）                                 |
+| memory         | list_memories、read_memory、remember、update_memory、forget_memory                                                                                                                      | 5    | memory 开启才列出；关闭时调用答复「已关闭」（src/agent-host/memory/tools.ts:23-36、259-265）                                                                           |
+| workflows      | list_workflows、suggest_workflow、create_workflow（普通会话）；report_step、pick_step_agents（仅步骤会话）                                                                              | 5    | 步骤工具只出现在步骤会话的 tools/list（src/agent-host/workflow/tools.ts:25-34；src/agent-host/workflow/prompts.ts:10-11；src/agent-host/artifacts/service.ts:453）     |
+| marketplace    | marketplace_check、marketplace_publish、marketplace_mine、marketplace_unlist                                                                                                            | 4    | 登录且 Kettu 服务开启才列出；未登录调用答复原因（src/agent-host/marketplace/publish-tools.ts:42-47、57-170；src/agent-host/artifacts/service.ts:759-768）              |
+| guide          | read_kettu_guide                                                                                                                                                                        | 1    | 按开启特性答复 11 个主题（src/agent-host/guide/guide.ts:23、217-275）                                                                                                  |
 
 调用路由在 `mcpServer` 的 `CallToolRequest` 处理器中按工具名分派到各组实现；未知工具名返回 InvalidParams，组内异常统一转 `ErrorCode.InternalError`（src/agent-host/artifacts/service.ts:702-826）。caller 解析把 FolderGrant 调用映射到其指名的会话，worktree 会话读取源码用 worktree 目录、交付物仍归项目（src/agent-host/artifacts/service.ts:594-609）。
 
@@ -117,16 +117,16 @@ renderer 的 `features/marketplace/`（marketplace-page.tsx、directory.tsx、co
 
 ## 落盘与缓存汇总
 
-| 状态 | 位置/上界 | 源码 |
-| --- | --- | --- |
-| 服务 token | 仅内存；会话/进程生命周期 | src/agent-host/artifacts/service.ts:278-283 |
-| memory 条目 | `<userData>/memory/{global,projects/*}`，每层 ≤300 条，undo ≤500 条/30 天 | src/agent-host/memory/service.ts:50-52、107-116 |
-| kettu 自有技能 | `<userData>/marketplace/kettu-skills`（按内容 hash 命名） | src/agent-host/marketplace/skills.ts:356-358 |
-| project-mcp / hooks 应答 | `state/project-mcp.json`、`state/project-hooks.json`（写不防抖） | src/agent-host/storage.ts:1277-1301 |
-| Registry 目录缓存 | `state/market-catalog.json`，24 小时 | src/agent-host/marketplace/catalog.ts:139-148 |
-| 社区插件记录 | `state/market-community.json`；插件文件在 `<home>/.kettu/plugins` | src/agent-host/marketplace/community.ts:253-262、276-279 |
-| bundle 记录 | `state/market-bundles.json`；文件在 `<userData>/marketplace/mcpb` | src/agent-host/marketplace/bundles.ts:95-104、219-222 |
-| 插件目录缓存 | `state/market-plugins.json`，1 小时 | src/agent-host/marketplace/plugins.ts:162-173 |
-| skills 副本 | `<userData>/marketplace/{catalog,skills}`，24 小时/ETag | src/agent-host/marketplace/skills.ts:347-358 |
-| 发布草稿 | `state/market-drafts.json`，≤100 条草稿/200 listing/500 版本 | src/agent-host/marketplace/publish-drafts.ts:21-24 |
-| OAuth sign-in | main 加密保存；≤1000 条、每条 ≤64 KiB | src/agent-host/marketplace/oauth.ts:84-98 |
+| 状态                     | 位置/上界                                                                 | 源码                                                     |
+| ------------------------ | ------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 服务 token               | 仅内存；会话/进程生命周期                                                 | src/agent-host/artifacts/service.ts:278-283              |
+| memory 条目              | `<userData>/memory/{global,projects/*}`，每层 ≤300 条，undo ≤500 条/30 天 | src/agent-host/memory/service.ts:50-52、107-116          |
+| kettu 自有技能           | `<userData>/marketplace/kettu-skills`（按内容 hash 命名）                 | src/agent-host/marketplace/skills.ts:356-358             |
+| project-mcp / hooks 应答 | `state/project-mcp.json`、`state/project-hooks.json`（写不防抖）          | src/agent-host/storage.ts:1277-1301                      |
+| Registry 目录缓存        | `state/market-catalog.json`，24 小时                                      | src/agent-host/marketplace/catalog.ts:139-148            |
+| 社区插件记录             | `state/market-community.json`；插件文件在 `<home>/.kettu/plugins`         | src/agent-host/marketplace/community.ts:253-262、276-279 |
+| bundle 记录              | `state/market-bundles.json`；文件在 `<userData>/marketplace/mcpb`         | src/agent-host/marketplace/bundles.ts:95-104、219-222    |
+| 插件目录缓存             | `state/market-plugins.json`，1 小时                                       | src/agent-host/marketplace/plugins.ts:162-173            |
+| skills 副本              | `<userData>/marketplace/{catalog,skills}`，24 小时/ETag                   | src/agent-host/marketplace/skills.ts:347-358             |
+| 发布草稿                 | `state/market-drafts.json`，≤100 条草稿/200 listing/500 版本              | src/agent-host/marketplace/publish-drafts.ts:21-24       |
+| OAuth sign-in            | main 加密保存；≤1000 条、每条 ≤64 KiB                                     | src/agent-host/marketplace/oauth.ts:84-98                |

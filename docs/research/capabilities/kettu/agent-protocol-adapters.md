@@ -8,12 +8,12 @@
 
 driver 分 process 型与 hosted 型（src/agent-host/driver.ts:1-4）：process 型由 launcher 统一 spawn 一个 agent 进程、driver 在其 stdio 上组帧，`connect(transport, context)` 直接产出连接；hosted 型在 agent host 进程内自行 spawn（如 Claude 每个会话一个 CLI 进程），经 `HostedSpawn` 把每个进程记入 agent 的进程树，随 agent 停止、重启、退出或崩溃一并终止（src/agent-host/driver.ts:69-95）。两者都可选声明 `reads`（agent 未启动即可直读的能力，如 limits/context）与 `restoreConfig`（不开 agent 即升级存储配置）（src/agent-host/driver.ts:28-56）。
 
-| 协议 | driver | 型 | 接线 | 生产/含测试行数 |
-| --- | --- | --- | --- | --- |
-| acp（45 家，默认） | `ACP_DRIVER` | process | 官方 SDK `@agentclientprotocol/sdk/unstable`，stdio + NDJSON | 3528 / 6977 |
-| claude-sdk（仅 Claude Code） | `CLAUDE_SDK_DRIVER` | hosted | SDK 以 `library:true` 装入数据目录后动态 `import()`，每会话一个 CLI 进程 | 5979 / 10601 |
-| codex-app-server（仅 Codex） | `CODEX_DRIVER` | process | 用户自备 `codex app-server`，自有 JSON-RPC 2.0 NDJSON | 5416 / 7889 |
-| dsh-sdk（仅 DeepSeek） | `DSH_DRIVER` | hosted | host 内每会话 spawn `dsh --profile sdk` | 2214 / 2806 |
+| 协议                         | driver              | 型      | 接线                                                                     | 生产/含测试行数 |
+| ---------------------------- | ------------------- | ------- | ------------------------------------------------------------------------ | --------------- |
+| acp（45 家，默认）           | `ACP_DRIVER`        | process | 官方 SDK `@agentclientprotocol/sdk/unstable`，stdio + NDJSON             | 3528 / 6977     |
+| claude-sdk（仅 Claude Code） | `CLAUDE_SDK_DRIVER` | hosted  | SDK 以 `library:true` 装入数据目录后动态 `import()`，每会话一个 CLI 进程 | 5979 / 10601    |
+| codex-app-server（仅 Codex） | `CODEX_DRIVER`      | process | 用户自备 `codex app-server`，自有 JSON-RPC 2.0 NDJSON                    | 5416 / 7889     |
+| dsh-sdk（仅 DeepSeek）       | `DSH_DRIVER`        | hosted  | host 内每会话 spawn `dsh --profile sdk`                                  | 2214 / 2806     |
 
 transport 抽象有两态：`StdioTransport`（进程 stdio）与 `MessageTransport`（进程内流，测试与开发直连），process driver 对两者都能组帧（src/agent-host/driver.ts:12-26、src/agent-host/acp/connection.ts:117-152）。
 

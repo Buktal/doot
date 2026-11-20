@@ -5,29 +5,50 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - name: Install JavaScript dependencies
+        run: bun install --frozen-lockfile
+      - name: Check formatting and lint
+        run: bunx --no-install biome ci --error-on-warnings --reporter=github
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Check Rust formatting
+        run: cargo fmt --all --check
       - uses: Swatinem/rust-cache@v2
-      - run: bun install --frozen-lockfile
-      - uses: biomejs/setup-biome@v2
-      - run: biome ci --error-on-warnings
-      - run: bun run build:contracts
-      - run: git diff --exit-code -- core/bindings core/provider-api/bindings
-      - run: bun run build:claude
-      - run: bunx tsc -b && bunx tsc -p apps/desktop/tsconfig.test.json
-      - run: bun test
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - name: Verify generated TypeScript contracts
+        run: |
+          bun run build:contracts
+          git diff --exit-code -- core/bindings core/provider-api/bindings
+      - name: Build Claude bridge
+        run: bun run build:claude
+      - name: Type-check the app and its tests
+        run: |
+          bunx --no-install tsc -b
+          bunx --no-install tsc -p apps/desktop/tsconfig.test.json
+      - name: Run TypeScript tests
+        run: bun test
+      - name: Install Ubuntu build dependencies
+        run: bash .github/scripts/install-ubuntu-build-dependencies.sh
+      - name: Check Rust lints
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Run Rust tests
+        run: cargo test --locked --workspace

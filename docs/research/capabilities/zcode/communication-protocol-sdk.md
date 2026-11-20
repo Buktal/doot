@@ -42,7 +42,7 @@ Host 侧每条 MessagePort attachment 的装配链：`wrapElectronPort` → `Mes
 
 ZCode Protocol 是 App、Host 与 `zcode-cli` 之间唯一的 Agent 协议；CLI 是 conversation 事实源，UI 只拥有草稿/滚动等纯本地状态（docs/zcode-protocol.md:3-11）。传输拓扑：Renderer →(MessagePort RPC)→ Host Process →(stdio NDJSON)→ zcode-cli app-server，其内含 command inbox、ProductProjection reducer 与 conversation topic publisher（docs/zcode-protocol.md:15-26）。V4 物理 wire 协议版本为 3（`V4_WIRE_PROTOCOL_VERSION`，packages/shared/src/zcode-protocol-v4/core.ts:8），projection snapshot 内部仍用 `protocolVersion: 1`（snapshot.ts:535）。
 
-Host→CLI 的 JSON envelope 以 NDJSON 传输。写侧固定 `output.write(\`${JSON.stringify(message)}\n\`)`（apps/zcode-cli/packages/bootstrap/src/zcode-protocol/transport.ts:138）；读侧按 LF `0x0a` 分帧，逐行 `.trim()` 后 `JSON.parse` 并过 strict schema，解析失败回 `-32700` parse error，schema 失败回 `-32600`（transport.ts:144-156、305-329）。连接关闭后保留 100 ms EOF drain 让半关闭的短请求完成响应（transport.ts:26、158-176）。普通请求按序串行处理，但 V4 的 `v4/command`、`v4/conversation/subscribe`、`v4/commands/query` 与 session lifecycle、插件读请求等进入并发集合，不被前序长请求阻塞（transport.ts:30-59）。Host 侧对 V4 conversation 通道"只做透传，不落任何业务状态"（packages/services/src/zcode-agent/zcodeAgentService.ts:6779）。
+Host→CLI 的 JSON envelope 以 NDJSON 传输。写侧固定 `output.write(\`${JSON.stringify(message)}\n\`)`（apps/zcode-cli/packages/bootstrap/src/zcode-protocol/transport.ts:138）；读侧按 LF `0x0a`分帧，逐行`.trim()`后`JSON.parse`并过 strict schema，解析失败回`-32700`parse error，schema 失败回`-32600`（transport.ts:144-156、305-329）。连接关闭后保留 100 ms EOF drain 让半关闭的短请求完成响应（transport.ts:26、158-176）。普通请求按序串行处理，但 V4 的 `v4/command`、`v4/conversation/subscribe`、`v4/commands/query` 与 session lifecycle、插件读请求等进入并发集合，不被前序长请求阻塞（transport.ts:30-59）。Host 侧对 V4 conversation 通道"只做透传，不落任何业务状态"（packages/services/src/zcode-agent/zcodeAgentService.ts:6779）。
 
 连接握手双向：Host 向下发的 `hello` 携带 `protocolVersion`、`connectionId`、`clientMode`、`deliveryProfile`、`serverTime`（首次时钟校准）与 `hostCapabilities`，superRefine 强制 `clientMode` 与 `deliveryProfile` 匹配（desktop-continuous ↔ continuous，其余 ↔ replayable）；`clientHello` 上行的 capabilities 是 `.strict()` 的，客户端只有在 Host hello 里见到对应能力位为 true 才能声明，否则旧 Host 整条解析失败握不上手（packages/shared/src/zcode-protocol-v4/transport.ts:24-103、66-75、86-99）。Host 侧 hello 构造在 zcodeAgentService.ts:6783-6807（`workflowRunDeltas: true` 等能力位）。
 
@@ -85,13 +85,13 @@ CLI 的 `ConversationTopicPublisher` 做订阅裁决（apps/zcode-cli/packages/b
 
 两种 delivery profile 定义在 CLI flush 管线的参数表里，客户端代码禁止出现 profile 变量（core.ts:23、35-60）：
 
-| | `continuous` | `replayable` |
-| --- | --- | --- |
-| 绑定 clientMode | `desktop-continuous`（桌面，含 SSH/WSL/Docker 窗口） | `web-remote-replayable`（手机远控/WebSocket） |
-| flush 窗口 | 30 ms | 150 ms |
-| 流式路径 | text/inputText/output.text/summaryText 全开 | 仅 text |
-| 单条流式输出上限 | 262144 字节 | 0（不投递） |
-| toolProgress | false | true |
+|                  | `continuous`                                         | `replayable`                                  |
+| ---------------- | ---------------------------------------------------- | --------------------------------------------- |
+| 绑定 clientMode  | `desktop-continuous`（桌面，含 SSH/WSL/Docker 窗口） | `web-remote-replayable`（手机远控/WebSocket） |
+| flush 窗口       | 30 ms                                                | 150 ms                                        |
+| 流式路径         | text/inputText/output.text/summaryText 全开          | 仅 text                                       |
+| 单条流式输出上限 | 262144 字节                                          | 0（不投递）                                   |
+| toolProgress     | false                                                | true                                          |
 
 profile 由可信连接注入：UI 和 subscribe 参数不含 profile，connection-scoped facade 按 Host 注入的 `clientMode` 选唯一 profile；hello 握手强制两者匹配（core.ts:23；docs/v4-refactor/05-transport-and-backpressure.md:77-99；transport.ts:66-75）。profile 只影响中间帧：每订阅 flush 管线第一步 filter（`row.delta` 按 streamPaths 开关过滤）→ coalesce → 打帧，恢复回放走同一函数保证确定性重投递；收口不变量是"被 profile 过滤的事件必须最终被某个不可过滤的事件收口"（如被滤掉的 inputText delta 由定稿时的 `row.upserted` 携带完整 inputText 补齐），黄金测试要求两 profile 终态逐字段一致（packages/shared/src/zcode-protocol-v4/profiles.ts:1-35；05-transport-and-backpressure.md:99）。未声明 `workflowRunDeltas` 能力的订阅在扇出时被抹平：批内 `workflowRun.*` op 丢弃，替换为一条按旧界 256 钳位的整键 `state.updated{workflowRuns}`（05-transport-and-backpressure.md:56-69）。
 
