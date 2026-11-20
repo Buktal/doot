@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Checks and opens an app copied from its DMG, as Finder does.
+set -euo pipefail
+
+architecture="$1"
+workspace="$PWD"
+cd desktop-package
+shasum -a 256 -c SHA256SUMS
+images=(./*.dmg)
+test "${#images[@]}" -eq 1
+product=$(node -p 'require("./build.json").product')
+identifier=$(node -p 'require("./build.json").identifier')
+version=$(node -p 'require("./build.json").version')
+
+work=$(mktemp -d)
+mounted=false
+pid=
+cleanup() {
+  if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
+  if "$mounted"; then hdiutil detach "$work/mount" -quiet || true; fi
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
+
+mkdir "$work/mount" "$work/Applications"
+hdiutil attach -nobrowse -readonly -mountpoint "$work/mount" "${images[0]}" -quiet
+mounted=true
+test "$(readlink "$work/mount/Applications")" = '/Applications'
+application="$work/Applications/$product.app"
+ditto "$work/mount/$product.app" "$application"
+plist="$application/Contents/Info.plist"
+test "$(plutil -extract CFBundleIdentifier raw "$plist")" = "$identifier"
+test "$(plutil -extract CFBundleDisplayName raw "$plist")" = "$product"
+test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$version"
+command=$(plutil -extract CFBundleExecutable raw "$plist")
+binary="$application/Contents/MacOS/$command"
+test "$(lipo -archs "$binary")" = "$architecture"
+icon=$(plutil -extract CFBundleIconFile raw "$plist")
+cmp "$workspace/apps/desktop/src-tauri/icons/icon.icns" "$application/Contents/Resources/$icon"
+cmp "$workspace/core/adapters/claude/bridge/dist/claude-bridge.mjs" \
+  "$application/Contents/Resources/providers/claude-bridge.mjs"
+
+database="$HOME/Library/Application Support/$identifier/agent.sqlite3"
+test ! -e "$database"
+open -n "$application"
+for attempt in {1..40}; do
+  pid=$(pgrep -f "^$binary$" || true)
+  if [[ -n "$pid" && -s "$database" ]]; then
+    echo "Doot launched through Launch Services and created the local database."
+    exit 0
+  fi
+  sleep 0.5
+done
+echo "Doot did not launch and create its database within 20 seconds." >&2
+exit 1

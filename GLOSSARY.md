@@ -16,4 +16,8 @@ Doot 在工作区内组织由 Agent 执行的对话。
 
 - **交互请求** 指原生会话发起的待用户处理事项，包括工具审批、选择题和文本输入。
 
+- **Doot 安装目录** 指一次安装中存放 Doot 程序和随包资源的目录。
+
+- **Doot 用户数据目录** 指某个系统用户的 Doot 持久数据所在的目录，包括线程历史和应用设置。
+
 - **契约（contracts）** 指 Rust 与前端共享的 TS 类型层：ts-rs 从 `provider-api` 与 Runtime 生成，经 `@doot/contracts` 包（`core/bindings`，目录名为 ts-rs 默认输出目录）消费，事实来源在 Rust。

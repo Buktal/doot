@@ -1,18 +1,18 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "doot",
+  "productName": "Doot",
   "version": "0.1.0",
   "identifier": "win.buktal.doot",
   "build": {
-    "beforeDevCommand": "bun run build:claude && bun run dev",
+    "beforeDevCommand": "bun run --cwd ../.. build:claude && bun run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "bun run build:claude && bun run build",
+    "beforeBuildCommand": "bun run --cwd ../.. build:claude && bun run --cwd ../.. build",
     "frontendDist": "../dist"
   },
   "app": {
     "windows": [
       {
-        "title": "doot",
+        "title": "Doot",
         "width": 800,
         "height": 600
       }
@@ -23,7 +23,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "category": "DeveloperTool",
     "resources": {
       "../../../core/adapters/claude/bridge/dist/claude-bridge.mjs": "providers/claude-bridge.mjs"
     },
@@ -33,12 +33,6 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ],
-    "windows": {
-      "nsis": {
-        "installerIcon": "icons/icon.ico",
-        "uninstallerIcon": "icons/icon.ico"
-      }
-    }
+    ]
   }
 }

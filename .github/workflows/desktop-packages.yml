@@ -1,0 +1,91 @@
+name: Desktop packages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Package ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            format: nsis
+          - platform: macos-arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+            format: dmg
+            architecture: arm64
+          - platform: macos-x64
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+            format: dmg
+            architecture: x86_64
+          - platform: ubuntu-x64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            format: deb
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install Ubuntu build dependencies
+        if: runner.os == 'Linux'
+        run: bash .github/scripts/install-ubuntu-build-dependencies.sh
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: package-${{ matrix.target }}
+          cache-on-failure: true
+      - run: bun install --frozen-lockfile
+      - name: Build native package
+        run: bun run tauri build --target ${{ matrix.target }}
+      - name: Verify locked dependencies
+        run: git diff --exit-code -- Cargo.lock bun.lock core/adapters/claude/bridge/bun.lock
+      - name: Record package and checksum
+        run: node .github/scripts/collect-desktop-package.mjs ${{ matrix.target }} ${{ matrix.format }}
+      - name: Install and start on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $build = Get-Content -LiteralPath desktop-package/build.json -Raw | ConvertFrom-Json
+          & .github/scripts/smoke-windows-package.ps1 -SetupPath (Join-Path desktop-package $build.artifact)
+      - name: Open the installed macOS app
+        if: runner.os == 'macOS'
+        run: bash .github/scripts/smoke-macos-package.sh ${{ matrix.architecture }}
+      - name: Install and start on Ubuntu 24.04 and 26.04
+        if: runner.os == 'Linux'
+        run: |
+          for release in 24.04 26.04; do
+            docker run --rm \
+              --mount "type=bind,src=$PWD/desktop-package,dst=/package,readonly" \
+              --mount "type=bind,src=$PWD/.github/scripts/smoke-ubuntu-package.sh,dst=/smoke.sh,readonly" \
+              "ubuntu:$release" bash /smoke.sh
+          done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: doot-${{ matrix.platform }}-${{ github.sha }}
+          path: desktop-package/
+          if-no-files-found: error
+          compression-level: 0

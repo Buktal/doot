@@ -13,6 +13,12 @@ bun run tauri dev
 
 `tauri dev` 先执行 `bun run build:claude` 构建 Claude 桥，再启动前端 dev server 与 Rust 宿主。
 
+## 安装包
+
+在目标系统的仓库根目录执行 `bun install --frozen-lockfile` 和 `bun run tauri build`。Windows x64 生成 NSIS 安装程序，macOS 为当前架构生成 DMG，Ubuntu 24.04 x64 生成 DEB。通过 `--target` 指定 Rust 目标时，产物目录为 `target/<目标>/release/bundle/`。默认使用 `target/release/bundle/`。
+
+[桌面打包工作流](.github/workflows/desktop-packages.yml)为 Windows x64、macOS 两种架构和 Ubuntu x64 生成测试包。各产物提供源码 revision、版本和 SHA-256。对外发布前准备 Windows 代码签名身份、macOS Developer ID Application 证书和公证凭据，按[桌面端实施顺序](docs/roadmap.md)第 29 步接入发布流程。
+
 ## 测试与校验
 
 - 协议回放与 Runtime 测试：先在仓库根执行 `bun run build:claude`（回放依赖桥产物与系统 Node），再执行 `cargo test --workspace`，各 Provider 工作包的本地协议回放默认包含在内。真实 Claude CLI 的端到端测试需手动执行：`cargo test -p doot-adapter-claude -- --ignored`。
