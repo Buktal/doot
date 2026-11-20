@@ -1,6 +1,6 @@
 # LoopForge HTTP/MCP API 与资产扩展面
 
-源码基线为 `6f606cf2a7354f05d1dbf2085f4eb832b7e89ccb`（2026-11-19）。本文覆盖 LoopForge 对外的横切扩展面：116 个公共操作的 REST 与 MCP 双暴露机制、OpenAPI 3.1 契约与自描述入口、认证（密码 Cookie 会话 / 个人 `afp_` Bearer Token）与请求体上限、角色资产（规则 / Skills / MCP server / Dockerfile / 环境安装脚本 / 沙箱 profile）的模型与共享/私有边界、MCP 市场与 SkillHub 的导入导出及条目凭据认证（#1072）、外部工作项同步（工蜂/TAPD）的配置与触发端点、平台保留 MCP server（`agentflow-platform`）与知识库只读 MCP（`agentflow-knowledge`，项目级短时效 token）。各操作域的业务语义（定时任务、统计成本、交付闭环等）另有专篇，本文只写 API 与资产面的机制；新增第三方 CLI 需改代码的注册表事实见 [executor-providers.md](./executor-providers.md)。
+源码基线为 `6f606cf2a7354f05d1dbf2085f4eb832b7e89ccb`（2026-11-19）。本文覆盖 LoopForge 对外的横切扩展面：116 个公共操作的 REST 与 MCP 双暴露机制、OpenAPI 3.1 契约与自描述入口、认证与账号管理面（密码 Cookie 会话 / 个人 `afp_` Bearer Token / 企业 SSO 与本地登录入口 / 平台账号与共享 Key 管理）与请求体上限、项目与仓库目录的归档与标识推导语义、角色资产（规则 / Skills / MCP server / Dockerfile / 环境安装脚本 / 沙箱 profile）的模型与共享/私有边界、MCP 市场与 SkillHub 的导入导出及条目凭据认证（#1072）、外部工作项同步（工蜂/TAPD）的配置与触发端点、平台保留 MCP server（`agentflow-platform`）与知识库只读 MCP（`agentflow-knowledge`，项目级短时效 token）。各操作域的业务语义（定时任务、统计成本、交付闭环等）另有专篇，本文只写 API 与资产面的机制；新增第三方 CLI 需改代码的注册表事实见 [executor-providers.md](./executor-providers.md)。
 
 ## 操作清单：HTTP 与 MCP 的单一事实来源
 
@@ -34,6 +34,14 @@
 | 助手 | 6 | assistant_sessions_list/get、assistant_tasks_list/save/delete/run（`operations.go:129-134`） |
 
 需要区分三个层面：`PublicOperations()` 的 116 个操作是「HTTP 与 MCP 双暴露」的准确范围；HTTP 面本身还注册了大量不在清单内的端点（auth、市场、SkillHub、知识库、Space/房间、runner 机器面等，见 `internal/httpapi/server.go:227-643`）；OpenAPI 契约则介于两者之间（见下节）。
+
+## 项目与仓库目录管理语义
+
+操作清单「项目」「仓库」两域的目录管理语义（`internal/application/operations.go:28-36`）：
+
+- **项目删除是归档式软删除**：`projects_delete` 把项目标记归档——从各列表隐藏，需求、运行、设置与成员全量保留，ID 不释放，`projects_restore` 清除归档标记即恢复（`operations.go:31-32` · `internal/httpapi/projects.go:213-249`）。存储层列表只返回未归档项目、单查仍返回归档项目，使历史页面与恢复路径继续可用（`internal/repo/projects.go:20-21`）。仍有未结束运行或启用中的定时任务时拒绝删除并以 409 逐项报出阻塞项；删除与恢复限项目 Owner 或平台管理员（`internal/httpapi/projects.go:222-236,274-295`）。
+- **仓库保存自动推导标识**：`repositories_save` 接受任意一种粘贴的仓库引用（网页地址 / SSH / clone / `git clone` 前缀 / `owner/repo` 路径），name、仓库身份、网页与克隆地址自动推导；显式 `repoUrl` 是权威值，与 `url`/`cloneUrl` 指向不同仓库即拒绝，推导字段不得把地址悄悄改指别仓（`internal/httpapi/catalog.go:185-240`）。GitHub 身份统一归一为 `github:owner/repo` 前缀形态的远端标识（避免与企业项目 ID 冲突），接受 `github:` 简写、`git@github.com:`、`ssh://git@github.com/`、`github.com/` 前缀与 https 网页地址并剥 `.git` 后缀（`internal/domain/public_repository.go:9-38`）；SSH 粘贴保留 SSH transport（119-146），未知 HTTPS 主机按通用 Git transport 处理（150-182）；`localPath` 从执行宿主复制目录进任务工作区，仅平台管理员可设（103-110）。
+- **integrateBranch 是可选集成分支**：保存时仅做空白归一；空值表示该仓库不使用集成基线——定时 SOP 跳过 default→integrate 的对齐与运行后合入共享分支（`internal/domain/sync.go:28-33`）。集成例程对它的消费见 [delivery-loop.md](./delivery-loop.md#工作分支集成例程定时-sop)。
 
 ## OpenAPI 3.1 契约与自描述入口
 
@@ -72,6 +80,22 @@ Token 管理端点（`GET/POST /api/auth/tokens`、`DELETE /api/auth/tokens/{id}
 是否强制认证由 `AGENTFLOW_AUTH_REQUIRED` 门控，默认关闭；开启后受保护路径未认证返回 401 + `WWW-Authenticate: Bearer realm="AgentFlow"`（`internal/httpapi/auth_tokens.go:24-31,37-63`）。`/mcp` 属受保护路径；auth 流程（登录/登出/注册/头像等）、洞察接入（自带项目级凭据）与 runner 机器面（一次性绑定码/会话 token）豁免（`internal/httpapi/auth_tokens.go:65-91` · `internal/httpapi/server.go:620-622`）。另有 `-basic-user`/`-basic-pass` 部署级 Basic Auth 兼容层，同样豁免机器面（`internal/httpapi/server.go:222-224,866-890`）。
 
 请求体上限分层：通用 JSON 解码 `decode` 统一 2 MiB（`internal/httpapi/gin_helpers.go:73-88`，文档同口径 `docs/api/README.md:15`）；`/mcp` JSON-RPC 4 MiB（`internal/mcpserver/server.go:196`）；知识库代理 1 MiB（`internal/httpapi/knowledge_proxy.go:86`）；密码/注册 4 KiB（`internal/httpapi/auth_password.go:92`）；技能/MCP 文件上传走 multipart、请求体上限 65 MiB 且受单文件与总量约束（见下节）。
+
+## 登录入口与账号管理面
+
+登录入口全部注册在 HTTP 面、不进操作清单（`internal/httpapi/server.go:238-260`）。`GET /api/auth/current` 是前端会话探针，判定顺序为认证网关透传的员工身份 Header → `agentflow_user` Cookie → 预览本地登录 → 访客兜底（附 SSO `loginUrl`）（`internal/httpapi/auth.go:212-282`）。网关身份信任须 `AGENTFLOW_TRUST_IDENTITY_HEADERS=true` 且请求直接来自回环；配置 `AGENTFLOW_IDENTITY_HEADER_SECRET` 后网关必须携带 `X-AgentFlow-Gateway-Secret`，凡带 `X-Forwarded-For`/`Forwarded`/`X-Real-IP` 的透传请求一律拒绝——否则同宿主反向代理背后的客户端可冒充任意账号（`internal/httpapi/auth.go:39-69`）。Cookie 会话 TTL 为 7 天，超期即清除并落访客分支（`internal/httpapi/auth.go:23-33`）。
+
+- **企业 SSO code 兑换**：`GET/POST /api/auth/exchange` 把 SSO 回跳携带的 code 换成员工身份（`internal/httpapi/auth.go:284-319`）。SSO 客户端配置来自 `AGENTFLOW_SSO_PAAS_ID/APP_TOKEN/AUTH_HOST/AUTH_URI/PHOTO_URI/LOGIN_URL` 与 `AGENTFLOW_APP_DOMAIN` 环境变量（`internal/auth/client.go:102-125`），对认证网关的请求以 RIO 签名头鉴权（`SHA256(timestamp+appToken+nonce+timestamp)` 大写 hex，`internal/auth/client.go:185-205`）。降级设计：网关未配置凭证、网络失败、非 200、响应不可解析或业务失败码一律记日志回落访客身份，不抛阻断异常（`internal/auth/client.go:221-267` · `internal/httpapi/auth.go:299-302`）；兑换到合法员工身份时落库 users 表并回读 ID（304-310）。
+- **回跳防 Open Redirect**：登录回跳只接受 `return_url`/`Referer` 中指向本站（请求 Host 或 `AGENTFLOW_APP_DOMAIN` 及其子域）的 http(s) 地址与站内相对路径（拒绝 `//host` 协议相对形式、userinfo 与非 http(s) scheme），否则回落站点根（`internal/httpapi/auth.go:123-178`）。未配置 SSO 时 `LoginURL` 直接返回本地登录页 `/login.html`（`internal/auth/client.go:164-168`）。
+- **本地验收登录**：`GET/POST /api/auth/local` 仅当设置 `AGENTFLOW_LOCAL_LOGIN_USER` 且请求直接来自回环（携带任何转发头即拒绝）时开放，POST 另要求 Origin 与请求 Host 同源；满足即签入该环境变量指定的用户，供本机验收免 SSO（`internal/httpapi/auth.go:80-105`）。
+- **首管理员与注册开关**：`GET /api/auth/setup` 报告 `needsSetup`（本地账号数为 0）与 `signupEnabled`（`internal/httpapi/auth_register.go:34-37`）。`POST /api/auth/register` 创建的第一个本地账号即为平台管理员；此后自助注册默认开放，`AGENTFLOW_ALLOW_SIGNUP=0/false/no/off` 关闭（代码注释明示公网部署应关闭），关闭后注册返回 403 要求管理员建号；非首个注册账号自动加入内置 welcome 项目（`internal/httpapi/auth_register.go:24-32,61-119`）。密码登录 `POST /api/auth/password` 要求同源 Origin，并与注册共享每 IP 每分钟 10 次、总量 4096 个 IP 的爆破预算——每次请求先扣预算再查询（`internal/httpapi/auth_password.go:17-28,81-115`）；密码长度界为 6–72 字节（bcrypt 只用前 72 字节，`internal/repo/local_accounts.go:20-27`）。
+- **头像代理**：登录用户的 `AvatarURL` 统一指向 `GET /api/auth/photo/:spec/:username`（`internal/auth/photo.go:73-81`）。handler 清洗用户名防路径穿越后代理企业 SSO 头像服务（规格归一为 48/100/150/500、签名请求拉员工照片，服务端缓存 1 小时 × 2000 条、响应缓存一天；未配置 SSO 时返回姓名首字母 SVG）（`internal/httpapi/auth.go:369-425` · `internal/auth/photo.go:27-42,177-234`）。
+
+平台管理面集中在 `internal/httpapi/server.go:261-269`，全部要求平台管理员；管理员判定先查库内 `platform_admins` 授权，无库时回落 `AGENTFLOW_PLATFORM_ADMINS` 白名单（逗号/分号/空白分隔）（`internal/httpapi/auth_tokens.go:189-197` · `internal/repo/platform_admin.go:8-29`）。管理面写操作额外要求 Bearer Token 或同源浏览器请求——仅凭 Cookie 不放行（`internal/httpapi/platform_settings.go:21-37`）：
+
+- **成员目录与平台角色**：`GET /api/users` 返回脱敏用户目录（凭据字段剥离，`internal/httpapi/users.go:20-26` · `internal/domain/user.go:169-175,258-263`）；`GET/PUT /api/platform/admins` 授予或撤销 `admin` 平台角色（role 为空/`none`/`revoke` 即撤销，`internal/httpapi/users.go:86-129`）。
+- **建号与重置密码**：`GET/POST /api/platform/accounts` 列出成员账号并附当前 `signupEnabled`；POST 由管理员建用户名密码账号（用户名 2–64 位受限字符集、密码 6–72 字节、用户名占用返回 409、创建即加入 welcome 项目，`internal/httpapi/platform_settings.go:39-101`）。`PUT /api/platform/accounts/:id/password` 是管理员重置密码入口，仅适用于密码账号——GitHub 或网关登录的账号不能在此加设密码（`internal/httpapi/platform_settings.go:113-150`）。个人凭据 `PUT /api/users/:id/credentials` 只能由本人修改（CodeBuddy 网络环境枚举与各家 CLI 自定义 Base URL 的无凭据 HTTP(S) 校验，`internal/httpapi/users.go:28-84` · 路由 `internal/httpapi/server.go:270-289`）。
+- **平台共享 CodeBuddy Key**：`GET/PUT/DELETE /api/platform/codebuddy-key` 维护平台级共享 Key——Key 本身只写不读，响应只报是否已配置；PUT 校验 Key ≤4096 字符且无空白、网络环境限国际站（空）/国内站（`internal`）/iOA（`ioa`）三态、可用模型白名单按提交顺序去重且 1–32 个（`internal/httpapi/platform_settings.go:152-272` · 上限常量 `internal/repo/codebuddy_sponsor.go:29-30`）。
 
 ## 角色资产模型与共享/私有边界
 

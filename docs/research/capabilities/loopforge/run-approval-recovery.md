@@ -1,6 +1,6 @@
 # LoopForge 审批与可恢复运行（SOP 引擎侧）
 
-源码基线为 `6f606cf2a7354f05d1dbf2085f4eb832b7e89ccb`（2026-11-19）。本文覆盖 SOP 引擎侧的人工关口操作集与 decision 留痕、运行租约 + Generation 写栅栏、服务重启恢复（ResumeInterruptedRuns）、工作区检查点/恢复链路与空闲回收上界。对话（Main Bot）侧三档确认模式与 PreToolUse 审批网关见 [conversation-workbench.md](./conversation-workbench.md)，门禁（VerificationGate 三模式与 `submit_gate_result` 终态）的定义见 [sop-orchestration.md](./sop-orchestration.md)。
+源码基线为 `6f606cf2a7354f05d1dbf2085f4eb832b7e89ccb`（2026-11-19）。本文覆盖 SOP 引擎侧的人工关口操作集与 decision 留痕、「待我确认」跨运行收件箱页、运行租约 + Generation 写栅栏、服务重启恢复（ResumeInterruptedRuns）、工作区检查点/恢复链路与空闲回收上界。对话（Main Bot）侧三档确认模式与 PreToolUse 审批网关见 [conversation-workbench.md](./conversation-workbench.md)，门禁（VerificationGate 三模式与 `submit_gate_result` 终态）的定义见 [sop-orchestration.md](./sop-orchestration.md)。
 
 ## 关口等待：waiting_approval 的入口
 
@@ -59,6 +59,12 @@ ResumePaused 与审批是独立操作，不动普通人工关口。子 SOP 先�
 ### RefreshRunSOP
 
 仅停止的运行（waiting 或终态、无活动节点）可把冻结的 `WorkflowSnapshot` 换成最新发布 SOP：同 ID 已完成节点保留结果，新节点 pending，已物化的沙箱环境冻结不换（`SandboxProfileID`/`SandboxSnapshot` 保持原值）。版本无变化时为空操作。记 `run.workflow_refreshed` 事件（`internal/engine/run_ops.go:815-866`）。
+
+## 「待我确认」收件箱页
+
+管理页的「待我确认」（导航文案 `web/index.html:96-98` · 视图标题 `web/app.js:1784`，`web/app/approvals.js`，文件头注释「待办验收」）把跨运行的等待关口聚合成一个收件箱：从运行列表筛 `status=waiting` 的 SOP 运行，排除工作区运行、已退役群协作与自动通过不再等人的基线对齐；登录用户只看分派给自己的流程，`responsibleUserId=0` 的历史/无主流程对所有人可见，避免升级后旧数据被藏没（`web/app/approvals.js:333-346`）。首屏单独拉一次 `/api/runs` 预取以点亮导航徽标（`/api/bootstrap` 不带 runs，347-348）。
+
+收件箱复用单运行的操作集而非另起语义。等待理由由 `approvalWaitReason` 按 `internal/domain/approval_reason.go` 同规则同文案在页面重放（`web/app/approvals.js:30-49`）；每条带人工补充上下文输入框，提交时并入 `context` 字段并追加进 `reason`（`withHumanContext`，11-16）；按钮集对应上文操作集——通过、退回上游、补充信息重跑当前节点、轮次用尽的「不重试」、脚本 pass、暂停、换最新 SOP（`bindWaitingActions` 323-332；`approve`/`reject` 353-354 · pass 175 · retry 256 · decline-retry 258 · refresh-sop 311 · pause 263），全部打同一批 `/api/runs/:id/*` 端点，完成后刷新收件箱并联动需求抽屉。排队中的运行不可直接操作，先取消排队（22）。批量模式仍是「每次运行 × 节点」一次判定，只把同一组逐条执行并汇总结果，批量通过不携带卡片里填的补充上下文（359-361,397,414）。
 
 ## 决策留痕
 

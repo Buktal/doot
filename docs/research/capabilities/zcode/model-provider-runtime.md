@@ -1,6 +1,6 @@
 # 模型与 Provider 接入
 
-本文覆盖 ZCode 的模型接入与执行层：Provider registry 与 Built-in/Personal 配置合并、模型目录与选项规则、AI SDK adapter（Anthropic Messages / OpenAI Responses / OpenAI-compatible）、失败分类与重试、多模态 gating、token 预算，以及套餐 provider（zhipu-account）与端点路由。基线 commit `fec975905a2abd4c07e35c40d51fa097a2258ec9`（2026-11-13，v3.18.2 sync）。会话 turn 循环归 agent-session-runtime.md；usage 统计归 config-storage-telemetry.md。
+本文覆盖 ZCode 的模型接入与执行层：Provider registry 与 Built-in/Personal 配置合并、模型目录与选项规则、AI SDK adapter（Anthropic Messages / OpenAI Responses / OpenAI-compatible）、失败分类与重试、多模态 gating、token 预算，以及套餐 provider（zhipu-account）、账户订阅与支付、高速卡回合加速与端点路由。基线 commit `fec975905a2abd4c07e35c40d51fa097a2258ec9`（2026-11-13，v3.18.2 sync）。会话 turn 循环归 agent-session-runtime.md；usage 统计归 config-storage-telemetry.md。
 
 ## 总体分层
 
@@ -182,12 +182,38 @@ Node 侧文件持久化与远端同步由 `packages/provider-node` 承担；Host
 - BigModel Coding Plan 权益：个人订阅 `status=VALID` 且 `inCurrentPeriod=true`（packages/services/src/bigmodel/codingPlanEntitlement.ts:45-56）；团队走 `querySubscribeDetail` 并附 `bigmodel-organization`/`bigmodel-project` 头，`EFFECTIVE`+`memberGrantStatus=VALID` 才算 available，未验证的新枚举保持 unknown 不擅自解释（:98-132）。
 - Start Plan 独立于付费连接：未开通/查询失败只改状态面板，不回退付费额度；推荐弹窗只接受至多 60 秒前采样成功且额度桶未过期的快照（docs/zai-start-plan-provider.md:91-108）。
 
+### 高速卡运行时（highspeed）
+
+- 高速卡是对当前账号 Coding Plan 权益的回合级抽取，与 Off-Peak 同规则按账号 Family 拆分（隐藏 provider 与端点见上文「zhipu-account 接入类别」）。服务契约 `IHighspeedCardService` 五个方法：`prepareTurn` / `getSnapshot` / `invalidateCard` / `getCurrentOwnerKey` / `healthy`（packages/services/src/highspeed/highspeedCard.ts:10-16）。
+- `prepareTurn` 是发送前抽卡入口，整体受 1 秒发送预算约束：预算从进入 prepareTurn 起算，门禁判定、加速鉴权解析与 draw 等待共享同一截止时间，耗尽按对应 fallback 原因放行普通发送，后台 draw 继续完成供下一轮使用（packages/services/src/highspeed/highspeedCardService.ts:72、227-232；发送侧预算常量 packages/ui/src/highspeed/highspeedSend.ts:104-107）。Automation 派发的输入轮不参与抽卡——本轮带 `automationId` 即直接 fallback，不读 Task 上粘性的 cronAutomationId（highspeedCardService.ts:223-225）。
+- draw 请求的 `provider` 字段只接受服务端白名单的 Coding Plan builtin 身份（`builtin:zai-coding-plan` / `builtin:bigmodel-coding-plan`），由服务层从会话选择的 providerId 解析；Start Plan、Off-Peak、API Key 与自定义 Provider 解析不出白名单值直接降级，把完整 providerId 或账号 Family 透传会被服务端以 3001 参数错误拒绝（packages/shared/src/highspeed.ts:47-62；highspeedCardService.ts:253-261）。新 draw 前还有两道门禁：会话模型必须属于所选 Coding Plan Provider 的模型目录（陈旧的 provider+已下线模型组合按 unavailable 降级）、当前账号支持 Coding Plan；判定异常按不通过处理（highspeedCardService.ts:332-339、356-370）。
+- 抽中（`accelerated`）返回本轮执行材料：加速只换端点不换模型——modelSelection 沿用抽卡时提交的模型并带上会话 reasoning 档位（缺档位会被 CLI Registry 以 reasoning-level-missing 拒绝），requestAuth 为 Coding Plan 双 JWT + Team 身份头再加 `X-Highspeed-Card-ID`，并携带声明式 selectionFallback（卡过期业务码 3402 与其他加速失败两条规则，退回目标固定为抽卡时的提交选择，而非 CLI 内存里的会话常驻选择）（packages/shared/src/highspeed.ts:199-222；highspeedCardService.ts:127-182、163-180；3402 语义 highspeed.ts:9-13）。`fallback`（automation/冷却/未抽中/超时/过期/他卡/无套餐/不可用八种原因，highspeed.ts:158-166）不改变本轮普通推理。
+- 一张卡绑定 `task_id/provider/model` 三元组；卡有效且属于当前 Task 时模型选择器锁定，过期自动解锁；`next_draw_at` 是服务端冷却权威，冷却期内不重复抽卡（docs/highspeed/highspeed-card-spec.md:19-23）。1 秒预算只结束等待不取消请求；HTTP 传输侧给单次 draw/healthy 请求 20 秒生命期上限，保证慢但合法的 draw 仍能后台落地（packages/services/src/highspeed/highspeedHttpTransport.ts:16-17）。
+- `getSnapshot` 返回 `{card, nextDrawAt, drawing}` 供投影与统计卡消费，读取前先做过期结算（highspeedCardService.ts:290-297；消息级卡快照 schema packages/shared/src/highspeed.ts:76-106）；`invalidateCard` 按 cardId 精确作废当前卡——加速 Provider 从 Registry 下架时 Renderer 解锁选择器，旧事件不能误删随后抽到的新卡，冷却时间不变（highspeedCardService.ts:299-306）；`healthy` 以 ownerKey 归属校验卡用量，旧卡不能被当前登录认领，请求前后身份快照一致才返回，产出 prompt/completion tokens 与 duration_seconds 供节省时长统计（highspeedCardService.ts:312-324；packages/shared/src/highspeed.ts:123-132、140-145）。
+- 消费链：Renderer 发送路径经 `prepareHighspeedSendContext` 统一拼装单轮 override 与统计卡数据，CLI 仍是最终 admission 权威（packages/ui/src/highspeed/highspeedSend.ts:91-101；SessionPane 调用点 packages/ui/src/v4/SessionPane.tsx:3822-3830）；普通 Decode TPS 的装饰性读取只等发送预算剩余（上限 300ms），超时不阻塞发送、由 Service 层继续完成并缓存（highspeedSend.ts:109-158）。CLI 侧 turn 准入冻结加速卡回退快照、runner 对派生模式统一走执行作用域 requestAuth（见 agent-session-runtime.md「Turn 执行生命周期」与上文「请求期动态鉴权」）；手机远控链路由 Host 注入 prepareTurn 代理，远程 renderer 不可用时以 unavailable fallback 降级（packages/desktop/src/host/windowHostAttachmentRpcPolicy.ts:176-190；packages/desktop/src/renderer/src/remoteWorkspaceSessionServices.ts:8-13）。
+
+### 账户订阅与支付
+
+- 契约面：`ICodingPlanSubscriptionService`（Host 频道 `CodingPlanSubscription`，packages/services/src/coding-plan-subscription/codingPlanSubscription.ts:129-130）在「权益查询」之外补齐购买与订单面：购买预览 `preview`（:85）、支付结果校验 `checkPayment`（:88）、待支付订单 `checkPendingOrders`（:89-91）、Stripe 卡查询/绑定/解绑/支付（:92-97）、PayPal 支持探测 `checkPaypalSupport` 与 setup token/订阅（:98-106）、企业定价/余额/订单试算/下单/待付订单/取消/续付/状态查询（:107-126），以及协议签署 `createSign`/`updateSign`（:86-87）。
+- 实现按 family 双 provider 装配：`createCodingPlanSubscriptionService` 同时持有 bigmodel 与 zai 两个 provider 实例，企业读路径（`getEnterprisePricing`）按 `request.family` 路由、缺省走 bigmodel；企业购买闭环（balance/order/pending/cancel/continue/status）按产品决策只走 bigmodel 域，zai Team Plan 仅「读定价 + 团队上下文」（packages/services/src/coding-plan-subscription/codingPlanSubscriptionService.ts:21-44；packages/services/src/coding-plan-subscription/zaiCodingPlanSubscriptionProvider.ts:29-41）。
+- 端点与预算：Coding Plan 业务接口 BigModel 走 `<host>/api/biz`、Z.ai 支付走 `<host>/api/pay` 前缀，单请求超时统一 15 秒（packages/services/src/coding-plan-subscription/bigmodelCodingPlanSubscriptionProvider.ts:98-101）。支付校验 `GET /api/biz/pay/check?bizId` 返回 status 字符串（:541-550）；待支付订单 `GET /api/biz/pay/check-pending-orders`（:552-562）。
+- 支付路由：Stripe 与 PayPal 全套操作走 `/api/pay/stripe/{query,bind,unbind,pay}` 与 `/api/pay/paypal/{isSupport,setupToken,subscribe}`，并断言 provider 为 zai Coding Plan（非 zai 直接抛错，bigmodelCodingPlanSubscriptionProvider.ts:564-644、825）；协议签署（createSign/updateSign，payType 缺省 `ALI`）遇到 zai providerId 直接抛 `coding_plan_zai_overseas_payment_required`（:508-536、:103）。
+- 企业订单会话一致性：enterprise pricing 与组织/项目查询必须同一 OAuth 会话——每次请求前后校验账号材料指纹，中途换号抛 `oauth_account_changed`；token 缺失或 bigmodel token 退化为 zcode JWT 时抛 `<family>_oauth_required`（bigmodelCodingPlanSubscriptionProvider.ts:660-694）。企业订单闭环端点为 `/api/biz/subscription/enterprise/v2/` 下的 `pricing`（带团队项目 enrich）、`balance`、`order/calculate`、`order`（创建）、`orders/pending`、`order/<orderNo>/{cancel,pay,status}`（bigmodelCodingPlanSubscriptionProvider.ts:642-766）。
+- Start Plan 预览/认领是独立端点：`GET /api/v1/zcode-plan/billing/preview`（:282）与 `billing/claim`（:349），与 Coding Plan 的按 providerId 解析 preview 路径（:491-506、resolvePreviewPath :1321）不同源。
+- 仓库能力图把该域列为 host 侧独立能力群「账户与权益」：OAuth、Credential、Plan Identity、Start/Coding/Team Plan、支付与远端额度（apps/dev-docs/src/data/productCapabilityMap.ts:177-183）。
+
 ### 端点路由（endpoint routing）
 
 - 契约：`ProviderEndpointRoutingPort.resolve(requestUrl)` 返回 `{routed, url, headers}` 决策，实现可按需刷新远端配置但不得修改或持久化 provider baseURL（apps/zcode-cli/packages/contracts/src/interfaces/provider-endpoint-routing.port.ts:14-25）。
 - 当前唯一实现是静态网关映射：BigModel/Z.ai 的 Anthropic messages 请求分别改写到 `https://zcode.z.ai/api/v1/ultra/anthropic/v1/messages` 与 `/api/v1/ultra-zai/anthropic/v1/messages`，保留 query，其余请求直连（apps/zcode-cli/packages/adapters/src/model/official-coding-plan-gateway.ts:8-38；工厂入口 apps/zcode-cli/packages/adapters/src/model/endpoint-routing-edition/index.ts:5-9）。
 - fetch 包装层应用决策：改写请求 URL、合并决策头并删除 `host` 头；`apiKeyId` 只接受账号 owner 返回的 ID，禁止从模型 PAT 或手工 Key 推导（apps/zcode-cli/packages/adapters/src/model/provider-endpoint-routing-fetch.ts:7-50）。
 - bootstrap 按 endpointOrigin + 网络配置（proxy/CA）为 key 缓存进程级 routing port，ZCode JWT 从共享凭据 store 读取（apps/zcode-cli/packages/bootstrap/src/provider-endpoint-routing.ts:43-118）；默认网关 origin 为 `https://zcode.z.ai`（packages/shared/src/zcodeEndpoint.ts:2）。
+
+## Prompt Enhance（当前基线已移除的历史能力）
+
+设计文档描述的 Prompt Enhance 是发送前的草稿润色：UI 只负责收集当前草稿与最近对话上下文，把草稿交给已选中的自定义模型供应商润色后回填 composer；真正的网络请求下沉到 `modelProviderService.enhancePrompt()`，由 Host 侧按 `modelProviderId` 重读最新 provider 配置，仅覆盖「自定义模型供应商」场景，原生 CLI/native 模型未接入（docs/prompt-enhance.md:3-19）。协议侧曾把它与 `session/compact` 一起异步化：`prompt/enhance` 保持 composer 草稿工具语义、结果走独立 job notification 不写入会话 timeline，`prompt/enhance/cancel` 与 stop 类控制消息一样绕过 NDJSON 串行处理队列（docs/zcode-protocol-model-backed-control-requests.md:7、15-20、26-33）。
+
+当前基线该能力已整体下线：旧 ZCode Protocol 的 `prompt/enhance` 全簇（含 promptEnhanceResult 通知）已连根删除，删除边界注释把它列入死词清单（packages/shared/src/zcode-protocol/index.ts:26-32）；`enhancePrompt` 在 packages/services 与 CLI 源码中均无实现，`prompt/enhance/cancel` 的 transport bypass 也无对应代码。残留只有三处无生产者的防御性痕迹：UI 对 `prompt_enhance` querySource 的轨迹标签映射（packages/ui/src/ModelTrajectoryPaneParts.tsx:144）、context meter 把这类 sidecar 请求排除出主会话上下文口径的守卫（packages/ui/src/lib/zcodeSessionProjection.ts:3243-3245），以及不再被消费的 `chat.promptEnhance.*` i18n 键（packages/ui/src/i18n/locales/en-US.ts:6407-6417）。docs/prompt-enhance.md 所述「按 provider 运行时选择协议优先级」引用的 claude/codex/gemini 运行时 ID 亦已归一化为 `glm`（packages/shared/src/zcode-agent-policy.ts:5），引用该文档时须注明其描述的是历史形态。
 
 ## 服务装配边界
 

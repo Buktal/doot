@@ -65,6 +65,14 @@ ZCode（`zai-org/ZCode`，pnpm monorepo）是 AI 编程工作台，插件（plug
 - 降级与回退：seed 失败按 degraded 告警并回退到可用旧版本缓存（版本目录数字感知降序，跳过 `.backup`/`.seed-lock`/`.tmp-`）；但 android-emulator 与 computer-use 安全更新失败时宁可不注册也不用旧缓存（frame contract 随 wrapper 原子升级）（`apps/zcode-cli/packages/bootstrap/src/app/bundled-plugins.ts:719-753`、`:464-472`；扫描逻辑同 `packages/services/src/plugins/officialPluginCache.ts:53-59`、`:67-69`）。
 - node-repl-host 是非面向用户的 seed 单元：无 skill、无 listing、不进市场，唯一职责是携带 Browser Use 与 Computer Use 共用的 `dist/mcp/server.js`，使任一能力插件单独启用都能拿到宿主（`official-plugin-definitions.ts:24-34`、`:174-193`）。
 
+### 移动开发插件（android-emulator / ios-simulator）
+
+两个官方插件把「model-driven 移动应用开发」投影为 skill + slash command + stdio MCP server 三件套：
+
+- android-emulator（0.1.1，macOS/Windows；Linux 在 P0 明确不支持，`android_preflight` 报 unsupported host）：启用后加载 `.zcode-plugin/plugin.json`（元数据与 skill/command 路径）、`.mcp.json`（stdio MCP server）、`skills/android-dev/SKILL.md`（模型工作流）与 `commands/android-dev.md`（便捷 slash 命令）（`apps/zcode-cli/packages/android-emulator-plugin/README.md:11-16`、`:95-97`）。职能：无工程时创建最小 Kotlin + Jetpack Compose 应用；发现 Gradle roots/modules/variants/applicationId/APK 输出；Gradle wrapper 或 Gradle 构建；按 serial 复用已有设备/模拟器或新起 GUI 模拟器（`android_start_emulator` 不复用既有设备），install/launch/terminate/open URL/screenshot/logs 走 Android SDK 工具与 ADB；可选 UI 动作经 ADB + UI Automator（`README.md:58-65`、`:112-114`）。22 个 `android_*` MCP 工具（preflight/discover/create/build/build_and_run/设备与 AVD 生命周期/install/launch/terminate/open_url/screenshot/logs/ui_status…ui_keyevent）（`README.md:67-91`）。SDK 路径、默认 AVD、API level、build-tools、system image 变体/ABI、JDK 大版本经插件 userConfig 配置（`README.md:109-110`）。
+- ios-simulator（0.1.0，仅 macOS，要求 `xcode-select` 的完整 Xcode 与已装 iOS Simulator runtime）：同样四件套（`.mcp.json` stdio + `skills/ios-dev/SKILL.md` + `commands/ios-dev.md`）（`apps/zcode-cli/packages/ios-simulator-plugin/README.md:11-16`、`:84-90`）。职能：无工程时创建最小 SwiftUI 应用；发现 project/scheme/bundle identifier；`xcodebuild` 为 iOS Simulator 构建；boot/show/install/launch/terminate/open URL/screenshot/logs 走 `simctl`；可选 UI 动作经隔离的 `idb` 后端（`README.md:52-59`）。19 个 `ios_*` MCP 工具（`README.md:61-82`）。
+- 模型可见工具名经宿主归一化：server 名 `android-emulator`/`ios-simulator` 折叠为 `mcp__android_emulator__<tool>` 与 `mcp__ios_simulator__<tool>`，MCP server 侧仍实现原始工具名，宿主双向映射（`android-emulator-plugin/README.md:49-53`、`ios-simulator-plugin/README.md:48`）。SEA 构建会把官方插件清单改写为经内部 plugin host 从缓存目录拉起 MCP server、使用内嵌 Node 运行时；第三方插件不改写、保留自声明 `command`（`android-emulator-plugin/README.md:23-28`；seed 缓存与安全更新降级特例见上文「内置插件族」）。
+
 ## 技能（skills）：发现、注入与锁文件
 
 - 技能是「`SKILL.md` 为核心的目录」，发现根每级双目录：`<base>/.zcode/skills`（原生，优先）与 `<base>/.agents/skills`（兼容别名，合并而非 fallback）；scope 分 `user`（home）与 `project`（工作目录及其 git worktree 上溯链），每根按 10 步进优先级（`apps/zcode-cli/packages/adapters/src/skills/roots.ts:8-11`、`:46-55`、`:74-96`、`:107-118`）。
@@ -84,6 +92,15 @@ ZCode（`zai-org/ZCode`，pnpm monorepo）是 AI 编程工作台，插件（plug
   - 市场：内置 `claude-plugins-official` 目录来源（GitHub `anthropics/claude-plugins-official`），复用同一套市场协议，并对 Claude 市场条目做图标补全与缓存 enrich（`packages/shared/src/plugin-marketplaces.ts:49-57`、`apps/zcode-cli/packages/bootstrap/src/plugins.ts:504-515`、`apps/zcode-cli/packages/adapters/src/plugins/index.ts:67-69`）。
   - 技能目录：项目级与用户级同时扫描 `.claude` 生态的 `.agents/skills` 兼容目录（`apps/zcode-cli/packages/adapters/src/skills/roots.ts:11`、`:112-117`）；skills adapter 的清单探测同样覆盖 `.claude-plugin` 与 `.codex-plugin` 路径（`apps/zcode-cli/packages/adapters/src/skills/index.ts:32-33`）。
 - 插件发的会话消息带 `source {kind:"extension", pluginId}`，桌面与手机统一显示「来自插件 X」，来源经能力位与协议校验拒绝伪造（`docs/plugins/extension-host.md:1226-1228`、`:1352`）。
+
+## CLI 管理子命令面
+
+桌面设置页之外，`zcode` CLI 自身提供插件/技能/命令的管理分发面。顶层命令分派在参数解析后的 switch：`help`、`version`、`app-server`（兼容别名 `agent-server`）、`doctor`、`login [zai|bigmodel]`、`logout`、`commands`、`plugin`/`plugins`、`skills`、`tui`（`apps/zcode-cli/packages/cli/src/run.ts:601-659`；帮助文案 `apps/zcode-cli/packages/i18n/src/locales/en-US.ts:10-26`）。另有一组不进严格参数解析的前置入口：`storage-migrate`、`__internal-search`、plugin host 自 re-exec、DWF 子进程，以及 `hooks`（预建立 workspace hook trust，契约见 mcp-hooks-commands.md「hooks trust CLI」）（`run.ts:306-358`）。无 command 时默认打开全屏 TUI；`--prompt`/`--target` 走 headless 单轮，`--resume <sessionId>`/`-c`/`--continue` 恢复持久会话（`run.ts:565-599`；`en-US.ts:29-55`）。
+
+- `plugins`（别名 `plugin`）：`list [--json] [--available]`、`install <plugin>[@marketplace] [-s <scope>]`、`uninstall [--keep-data] [--force]`、`enable`、`disable [-a|--all]`、`update`、`validate <path>` 与 `marketplace add|list|remove|update`，scope 分 user（缺省）/project（`apps/zcode-cli/packages/cli/src/plugins-command.ts:28-44`）。能力实现与桌面设置页共用同一 bootstrap 层与 CLI 权威（设置页薄服务转发给 CLI agent 进程，见上文「安装、升级与生命周期」节）。
+- `skills`：`list`（缺省）与 `inspect <name>`，走 bootstrap 的 `listZCodeSkills`/`inspectZCodeSkill`（`apps/zcode-cli/packages/cli/src/skills-command.ts:25-50`）。
+- `commands`：`list`（缺省）与 `inspect <name>`，走 `listZCodeCustomCommands`/`inspectZCodeCustomCommand`（`apps/zcode-cli/packages/cli/src/commands-command.ts:27-52`）。
+- `doctor` 检查运行时与打包假设（`run.ts:617-618`）；`login`/`logout` 管理共享 Z.AI 登录凭据，`--no-browser` 只打印 OAuth URL（`apps/zcode-cli/packages/cli/src/login-command.ts:17`、`en-US.ts:21-22`）。
 
 ## 数量与版本上界速查
 

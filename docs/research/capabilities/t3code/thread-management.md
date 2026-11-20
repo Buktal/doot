@@ -219,6 +219,14 @@ ProviderTurnStartService 是 run 从 `starting` 进入 provider 执行的唯一�
 
 自动结算候选条件（`apps/server/src/orchestration-v2/ThreadSettlementService.ts:161-178`）：未归档、无 settledOverride、未 pin、未禁用自动结算、无 pending 运行时请求、无 pending 客人消息、无活跃 run、后台任务不持有完成、无 PR watch 任务、2 分钟排队 turn 宽限窗外（`QUEUED_TURN_START_GRACE_MS`，50；114-136）、不处于有效贪睡（181-211；失败唤醒打破贪睡）。结算时间决策（213-263）：PR 链接必须有快照；open 链接阻止 merge 判定；merge（`autoSettleOnMerge`）或 close 发生在用户锚点之后 → 以活动时间为 settledAt；否则按 `sidebarAutoSettleAfterDays` 不活动天数（上界即配置天数，无默认强制）；`sidebarAutoSettleKeepPullRequests` 使带 PR 的线程豁免不活动结算。subagent 线程随父线程结算（372-383）。结算动作（settle 脚本、终端关闭）按 settledAt 幂等执行一次（700-748）。
 
+### settle 时的项目脚本与终端清理
+
+`thread.settled` 事件触发 `cleanUpSettledThread`（`apps/server/src/orchestration-v2/ThreadSettlementService.ts:698-750`），按 settledAt 幂等——每线程记录上次执行时的 settledAtMs，重复 sweep 不重跑：
+
+1. 先 `terminals.closeOnSettle({ threadId })` 关闭带 `stopOnSettle` 标记的终端与子进程；该标记来自脚本契约的 `stopOnSettle`，在脚本终端 open 时写入、可就地更新（`apps/server/src/terminal/Manager.ts:326,3292,3319,3916`）。
+2. 关闭与 worktree I/O 之后复核线程仍为 settled 且 worktree 存在，才执行脚本；共享父 worktree 的 subagent 线程跳过（父 worktree 属于父线程）；然后以 trigger `settle` 调 `ProjectSetupScriptRunner` 运行 `runOnSettle` 脚本并观测 completion，启动后 completion 异步等待、失败只记日志（`ThreadSettlementService.ts:703-742`）。执行器机制（shell 包装、完成哨兵、每次运行独立的 settle 终端 id）见 [workspace-checkpoints](workspace-checkpoints.md) 的项目脚本节。
+3. `async` 与 `previewUrl` 不参与 settle 联动：`async` 仅对 `runOnWorktreeCreate` 生效（agent 是否等脚本退出），`previewUrl` 只在桌面端手动运行时打开预览（`packages/contracts/src/t3ProjectFile.ts:55-75`）。
+
 ### Idle compaction（Claude 专属，beta）
 
 触发窗口由 prompt 缓存过期时间推导（`apps/server/src/orchestration-v2/IdleCompaction.ts:32-106`）：最新 run 必须 completed 且其消息不是 `/compact`（"一次空闲只压缩一次"，63-64）；无 pending 运行时请求、无 pending merge-back transfer、无 pending 后台工作（66-83）；活跃 provider thread 必须是该线程当前 claudeAgent 实例上的原生会话（84-94）；最新用量不低于 `MIN_CONTEXT_TOKENS`（注释：Claude 的 idleCompaction 默认 200K、下限 100K，低于该值冷读便宜，6-9）；缓存过期时间已知且未过（100-105）。窗口 = `[过期前 2 分钟, 过期]`（`LEAD_MS`，10-12）。
@@ -260,3 +268,4 @@ commandId/messageId 按 `(task, startedAt, trigger)` 确定性生成，重放幂
 - 命令回执、事件存储、EffectOutbox 的实现细节（本文仅引用其语义：`commandId` 幂等、进程绑定 effect 取消、`provider-runtime.continue`/`provider-turn.start`/`checkpoint.capture` effects）归 [orchestration-core.md](orchestration-core.md)。
 - 运行时请求（审批、结构化问题、密钥请求）的投影与恢复策略归 [permissions-approvals.md](permissions-approvals.md)；本文只涉及其取消与降级（`not_resumable`、user_input → message 能力）。
 - 检查点捕获/回滚的 Git 机制归 [workspace-checkpoints.md](workspace-checkpoints.md)；本文只约定 `waiting → completed` 的提升点与 stopped run 的回滚点捕获。
+- 周期性后台活动（git fetch、provider health 刷新、电源采样、机会性扫描）的暂停条件、客户端活动租约与 run 间防睡眠保活归 [usage-observability.md](usage-observability.md) 的后台活动策略节；PR 分支发现兜底扫描等消费方见 [source-control-delivery.md](source-control-delivery.md)。

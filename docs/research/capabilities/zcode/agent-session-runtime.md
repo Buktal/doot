@@ -17,6 +17,18 @@ ZCode 的 Agent 会话运行时内核是 `apps/zcode-cli/packages/core/src/runti
 
 与 Host 的权属边界：CLI（runtime）持有 turn、被接受的输入队列、工具交互与会话事实；Host 的 owner/lease 只做路由，不保存第二份 accepted input queue，FIFO 以 CLI 串行 admission 顺序为准（docs/agents/runtime-boundaries.md:61）。
 
+## CLI 进程内 Session 常驻池
+
+上文 `SessionLifecycle` 只管理当前进程内运行实例的启停；在这一层之外，CLI bootstrap 还有容量维度——`SessionResidentPool`（apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-resident-pool.ts:1-5）。它是「容量与生命周期控制器，不拥有 session 内容」，只维护 idle TTL、LRU touch、operation lease 与去激活 gate；宿主提供 resident registry、同步安全事实与去激活执行面。规格 docs/session-idle-deactivation.md 状态为「已确认，按本 spec 实现」，并声明 protected/idle/LRU 分类只表达回收策略，不是第二套生命周期状态（docs/session-idle-deactivation.md:3-7）。
+
+- 数值上界：每 CLI 进程 idle TTL 10 分钟、数量迟滞 highWater 16 / lowWater（targetCount）8（session-resident-pool.ts:7-9）。pool 在协议 server 构造时创建；兼容字段 `sessionResidentTargetCount` 只覆盖 low-water，仅配置 target 且超过默认 high 时隐式抬升 high，防止迟滞窗口塌为 0（apps/zcode-cli/packages/bootstrap/src/zcode-protocol/server.ts:384-405）。
+- 触发节奏：每个协议请求的 operation lease 释放后触发一次 rebalance，使 create/resume/unsubscribe 后及时更新计时或收敛；既有进程资源 sampler 的 60 秒节拍只作兜底，不新增 per-session 定时器，因此 TTL 的实际回收窗口是成为 eligible 后约 10-11 分钟（server.ts:407-412；docs/session-idle-deactivation.md:250-259）。
+- 回收判定是保护事实的并集：已持久化（`persistence === "immediate"`）、无 runtime 阻塞工作（`AgentRuntime.hasResidencyBlockingWork()` 聚合 active/queued turn、runtime command queue、后台 task registry、detached sidecar 与 memory extraction/recall prefetch）、无协议收尾（`residencyFinalizationCount === 0`）、无 pending interaction、无 V4 command queue/inbox pin、无 conversation 订阅者、无 legacy stream 订阅（旧 `session/subscribe` 无 unsubscribe，保守保护到 CLI 退出）、无协议请求在途（operation lease）（apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-residency.ts:264-283；docs/session-idle-deactivation.md:169-186）。任一保护事实存在即受保护，允许 resident 暂时超过 highWater。
+- 两条回收路径：TTL 到期候选无视当前 resident 数量；resident 超过 highWater 时按 `lastUsedAt`（max(updatedAt, lastTouchedAt)）LRU 回收到 lowWater 或没有候选（session-resident-pool.ts:161、195-205；docs/session-idle-deactivation.md:250-255）。
+- 回收执行面与显式 close/delete 语义不同：resident 回收先 `assertSessionRuntimeDeactivatable` 纯校验（失败不产生副作用），通过后 unsubscribe → `deactivateSession`（清 publisher/cache/inbox，不发 `session.removed`，也不向 renderer 发回收通知）→ 同步摘除 registry record → `app.close()` 异步收尾；新请求要么先取得 operation lease 阻止回收，要么看到 DEACTIVATING 等待后走冷恢复，不会命中半拆除 record（session-residency.ts:105-123、125-240；docs/session-idle-deactivation.md:268-286）。回收后的内存状态与「CLI 刚启动、该 session 从未加载」完全等价，后续订阅按既有 cold resume 恢复，不新增第二条恢复链路（docs/session-idle-deactivation.md:31-33）。
+- 同一套 residency 事实还服务两个消费者：`readSessionBusyState`（会话忙/闲查询）与彻底删除前的预检 `session/releaseUnderDirectory` 复用同一判定（session-residency.ts:242-255）；插件安装后的 Session Reload 也在同一事实上等待空闲窗口（见 plugins-skills.md「安装、升级与生命周期」）。
+- 边界：pool 位于实际承载 session 的 CLI 进程——SSH/WSL/Docker workspace 的 pool 在对应远端 CLI，不下沉到 relay、desktop main 或 Host；renderer 不镜像 CLI 常驻池、不接收回收通知，pane 关闭走自己的 keep-warm 30s → unsubscribe → 投影 store 关闭链（docs/session-idle-deactivation.md:290-309、317-318）。
+
 ## Turn 状态机
 
 turn 的阶段与合法转移集中在 `apps/zcode-cli/packages/core/src/agent/turn-state.ts`：
@@ -151,4 +163,6 @@ goal（target）续跑：`continueActiveTargetIfIdle`/`continueActiveTargetLoop`
 | memory recall 会话累计 | 61,440 字符 | apps/zcode-cli/packages/core/src/memory/recall/index.ts:20 |
 | memory 提取最低输入 | 3 词 | apps/zcode-cli/packages/core/src/memory/extraction.ts:8 |
 | goal run 心跳 | 15 秒 | apps/zcode-cli/packages/core/src/runtime/methods/turn.ts:102 |
+| CLI resident 池 idle TTL | 10 分钟 | apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-resident-pool.ts:9 |
+| CLI resident 池高/低水位 | 16 / 8 | apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-resident-pool.ts:7-8 |
 | 高频事件摘要聚合 | 100 条 flush | apps/zcode-cli/packages/core/src/runtime/methods/events.ts:34 |

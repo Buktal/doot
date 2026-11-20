@@ -1,6 +1,6 @@
 # LoopForge 沙箱隔离与凭据边界
 
-LoopForge 以「每运行一个沙箱」为执行前提：SOP 与对话工作区的所有 Agent CLI 命令都跑在隔离环境中，平台进程持有全部凭据、按命令生命周期借出。本文覆盖 Docker 容器参数与网络策略、bwrap/seatbelt native 沙箱、沙箱资产在容器内的生效机制、每运行 Agent 浏览器、Git HTTPS/SSH 凭据的按轮注入与清扫、gitegress 出网白名单，以及明示的可信团队边界。基线 commit `6f606cf2a7354f05d1dbf2085f4eb832b7e89ccb`（2026-11-19）。
+LoopForge 以「每运行一个沙箱」为执行前提：SOP 与对话工作区的所有 Agent CLI 命令都跑在隔离环境中，平台进程持有全部凭据、按命令生命周期借出。本文覆盖 Docker 容器参数与网络策略、bwrap/seatbelt native 沙箱、沙箱资产在容器内的生效机制、每运行 Agent 浏览器、Git HTTPS/SSH 凭据的按轮注入与清扫、凭据的来源与管理面、gitegress 出网白名单，以及明示的可信团队边界。基线 commit `6f606cf2a7354f05d1dbf2085f4eb832b7e89ccb`（2026-11-19）。
 
 ## 沙箱驱动与选择
 
@@ -87,7 +87,7 @@ Agent CLI 与需要独立 HOME 的命令在 `<workspace>/.agentflow/private-home
 
 ## Git HTTPS 凭据按轮注入
 
-`RunCredentials` 只存活于内存中的沙箱句柄，不序列化进任何 domain 对象、run-context 或工作区文件（`internal/runtime/runtime.go:53-56`）。令牌出借有两条等价路径（SOP 的 `BindGit` 与对话工作区的 `BindGitWorkspace`），共同机制是「命令生命周期会话中继」：
+`RunCredentials` 只存活于内存中的沙箱句柄，不序列化进任何 domain 对象、run-context 或工作区文件（`internal/runtime/runtime.go:53-56`）。凭据从哪里来、用户如何维护它们，见下文「凭据来源与管理面」。令牌出借有两条等价路径（SOP 的 `BindGit` 与对话工作区的 `BindGitWorkspace`），共同机制是「命令生命周期会话中继」：
 
 - 平台进程起一个本地 HTTP 中继（docker 沙箱时监听 `0.0.0.0` 并解析同网可达地址），URL 路径含 24 字节随机 hex token：`<base>/internal/agent-tools/<token>/mcp`，注入为 `AGENTFLOW_SESSION_GATEWAY`（`internal/runtime/run_git_credentials.go:49-77`、`internal/runtime/conversation_process.go:788-832`）。中继只应答 `agentflow/gitCredential` 方法、`protocol=https` 且主机经 `HTTPSHostScope` 规整后与快照完全匹配的请求，请求体上限 4 MB（`internal/runtime/run_git_credentials.go:54-72`、`internal/runtime/conversation_process.go:797-818`）。`HTTPSHostScope` 拒绝 IP 字面量、通配符、userinfo、非 443 端口省略等一切非精确主机名形式，一份凭据只能匹配一个命名主机（`internal/gitwork/https_host.go:23-67`）。
 - 沙箱内安装平台二进制为 `agentflow-helper`，Git 侧以 `GIT_CONFIG_COUNT` 注入两条 `credential.helper`：先空条目清除 system/global/仓库级全部既有 helper，再 `!<helper> git-credential`（`internal/runtime/command_binding.go:345-365`）。helper 只应答 `get`，`store`/`erase` 接受并忽略；无凭据主机不输出，Git 走默认行为（`internal/runtime/git_credential_helper.go:62-89`）。helper 经 `AGENTFLOW_SESSION_GATEWAY` 用无代理 HTTP 客户端请求中继（109-146）。`AGENTFLOW_GIT_HOSTS` 只携带 `host=platform` 信息列表，不含令牌（`internal/runtime/run_git_credentials.go:23-31`、`internal/runtime/command_binding.go:377-394`）。
@@ -103,6 +103,16 @@ SSH 私钥按 `host:port` 端点绑定到用户个人配置，格式限 OpenSSH/
 - 主机公钥必须固定：平台内置 GitHub 官方公布的 `github.com:22` 与 `ssh.github.com:443` 三种算法公钥，其余主机由管理员经 `AGENTFLOW_GIT_SSH_KNOWN_HOSTS` 提供，两者合并（配置文件的 `@revoked` 行先生效）；未固定端点直接报错，GitHub 之外的主机拿不到 SSH（`internal/gitwork/ssh.go:56-107`、`docs/deployment.md:103`）。
 - 生成的 ssh config 末尾 `Host *` 兜底块设 `ProxyCommand /bin/false`（未匹配任何绑定的主机一律拒连）、`IdentityAgent none`、`UserKnownHostsFile /dev/null`、`GlobalKnownHostsFile /dev/null`、`StrictHostKeyChecking yes`、`CheckHostIP no`、`UpdateHostKeys no`、`BatchMode yes`、`PreferredAuthentications publickey`、`IdentitiesOnly yes`、`ForwardAgent no`、`ClearAllForwardings yes`、`ControlMaster no`、`ConnectTimeout 15`；每绑定自己的 `Match` 块用 `./known_hosts` 与 `./<alias>.pub` 精确限定（`internal/gitwork/ssh.go:213-247`）。
 - Unix socket 路径超 100 字节时经 `/tmp` 短别名 symlink 绑定（`internal/gitwork/ssh.go:288-304`）。SOP 的 SSH 凭据按冻结的远端 URL 键控、对话工作区按 `host:port` 键控（`internal/runtime/git_ssh.go:14-64`）。交互终端仅在 bwrap（会话目录私有 bind 进该终端）与 local（0700 目录置于工作区之外）提供个人 SSH 身份；Docker/seatbelt 的工作区所有进程共享一个文件系统视图，socket 会暴露给同工作区全部终端，因此不提供，终端内 SSH 直接失败并提示改用平台提交/推送（`internal/runtime/git_ssh.go:70-121`、`docs/deployment.md:107`）。
+
+## 凭据来源与管理面
+
+上文注入机制消费的 Git 凭据全部来自每用户个人配置，存储与维护面在 HTTP API（路由 `internal/httpapi/server.go:280-289`）；管理面只负责来源与维护，进沙箱的注入与清扫仍走上文两节。
+
+- **HTTPS 访问凭据**：`GET/PUT /api/users/:id/git-http-credentials` 与 `DELETE /api/users/:id/git-http-credentials/:credID` 维护「每用户 × 每主机」一条凭据，host 经 `HTTPSHostScope` 归一（`internal/httpapi/git_http_credentials.go:28-45,100-132`）；迁移 `migrations/036_git_http_credentials.sql` 以 host 的 SHA-256 为行 ID 保证幂等，token 永不经设置 API 回读。名称 ≤80 字符、平台限 github/gitlab/other、username ≤128 且无冒号/控制字符、token ≤4096 且无空白（100-132）。`POST .../verify` 用该凭据请求对应平台的 `/user` 端点做连通性校验（经 gitegress 出网），工蜂 managed 凭据改走工蜂校验；凭据存在时恒以 200 + 结构化结论应答（`internal/httpapi/git_http_credentials.go:26,137-192`）。
+- **GitHub OAuth App device flow（免 PAT）**：`GET /api/auth/github`、`PUT /api/auth/github/config`、`POST /api/auth/github/device`、`POST /api/auth/github/poll`、`GET /api/auth/github/repositories`（`internal/httpapi/server.go:248-252`）。status 报 enabled/canConfigure/managed，Client ID 取 `AGENTFLOW_GITHUB_CLIENT_ID` 环境变量或库内配置，缺省内置 OAuth App（`internal/httpapi/github_auth.go:31,61-83`）；管理员只能配置 Client ID（显式拒绝 Secret/令牌形态），环境变量托管的实例拒绝改动（85-120）。device 流程按用户在内存登记 grant：`start` 向 `github.com/login/device/code` 请求 scope=repo 的设备码（校验 expires ≤30 分钟、verification_uri 必须是官方端点），`poll` 以 device_code 换 token 并请求 `/user` 核对身份，`slow_down` 按规范加 5 秒间隔，拒绝会过期的 token，成功即落为 github.com 的 HTTPS 凭据（用户名 `x-access-token`）（`internal/httpapi/github_auth.go:153-322`）；`repositories` 用该凭据分页列出用户可访问仓库（324-352）。Web 端 `web/app/github-connect.js` 引导连接——文案明示「无需复制令牌」（`web/app/github-connect.js:1-3`），展示设备码并轮询 poll 直至 connected。
+- **工蜂 OAuth 用户级仓库凭据**：`GET /api/auth/gongfeng`、`/start`、`/callback`（`internal/httpapi/server.go:245-247`）发起浏览器授权：state 用会话 secret HMAC 签名（无内置兜底密钥）、TTL 10 分钟，回调必须与当前登录名一致，成功页经 BroadcastChannel 通知发起者标签页（`internal/httpapi/gongfeng_oauth.go:24,89-93,116-119,138-148,150-155`）。授权所得是**用户级**仓库凭据：access token 以 `private:` basic-auth 密码形态供 Git 使用，scope 固定 `read_repository write_repository`，生命周期缺省 2 小时（`internal/gongfeng/oauth.go:1-3,23-25`）。刷新由每用户互斥 gate 串行化：距过期不足 10 分钟才刷、单次刷新 20 秒超时、失败后 1 分钟内直接复用旧值（`internal/repo/gongfeng_credential.go:14-38,59-71`）。
+- **Git SSH 密钥**：`GET/PUT/DELETE /api/users/:id/git-ssh-keys` 只能管理本人；每 `host[:port]` 一条（迁移 `migrations/028_git_ssh_credentials.sql`），名称 ≤80 字符，私钥经 `NormalizeSSHPrivateKey` 归一后落库、API 回读只给描述不给私钥（`internal/httpapi/git_ssh_keys.go:17-86`）。
+- **plain git_token 已退役**：迁移 036 把存量明文个人 token 搬入 `user_git_http_credentials`（github.com），迁移 037 清空 `user_configs.git_token` 并删除 `expose_to_workspace` 开关——执行不再回落旧字段；部署适配器的 `oauth2:`/`private:` 刷新型授权保留在 user_configs，以只读 managed 凭据形态经主机凭据解析器暴露（`migrations/036_git_http_credentials.sql:19-27` · `migrations/037_retire_plain_git_token.sql:1-20`）。工蜂 PAT 校验端点 `GET/POST /api/users/:id/git-token/verify`（GET 校验已存令牌、POST 校验未保存的输入）目标固定为工蜂 v3 API，要求 `read_repository write_repository` 两个 scope（`internal/httpapi/git_token_verify.go:16-24,41-80`）。
 
 ## 凭据清扫与脱敏
 

@@ -1,6 +1,6 @@
 # 内置工具、子代理与工作流
 
-ZCode CLI 的工具执行面由三件套构成：registry（注册与查找）、executor（单调用生命周期）、scheduler（并发分组调度）；其上是 subagent runner（前台/后台子代理）、runtime-task registry（后台任务统一账本）、动态工作流引擎（DWF，写 TypeScript 脚本编排多个子代理）与三个执行环境（browser-use 浏览器、Node REPL、headless CLI）。本文写这层执行面的事实；turn 循环编排见 agent-session-runtime.md，CUA 权限信任链见 permission-mode-approval.md。基线：`fec975905a2abd4c07e35c40d51fa097a2258ec9`（2026-11-13，v3.18.2 sync），行号相对 ZCode 仓库根目录。
+ZCode CLI 的工具执行面由三件套构成：registry（注册与查找）、executor（单调用生命周期）、scheduler（并发分组调度）；其上是 subagent runner（前台/后台子代理）、runtime-task registry（后台任务统一账本）、动态工作流引擎（DWF，写 TypeScript 脚本编排多个子代理）、App Control 产品会话控制工具与三个执行环境（browser-use 浏览器、Node REPL、headless CLI）。本文写这层执行面的事实；turn 循环编排见 agent-session-runtime.md，CUA 权限信任链见 permission-mode-approval.md。基线：`fec975905a2abd4c07e35c40d51fa097a2258ec9`（2026-11-13，v3.18.2 sync），行号相对 ZCode 仓库根目录。
 
 ## 工具 registry
 
@@ -156,6 +156,13 @@ DWF 让主代理用「写程序」代替「多轮会话」编排子代理：模�
 - headless（`-p`）是 CLI 的 print 模式运行形态：`browserUse` 全局选项取值 `"headless"` 时创建托管 CDP 浏览器 runtime（Playwright Chromium），否则不创建（`apps/zcode-cli/packages/cli/src/headless-browser.ts:8-22`；选项类型 packages/shared-types/src/index.ts:32）。该 runtime 无 `forChildSession` 实现，子会话直接用本端口（browser-control.port.ts:565）。
 - headless 无交互审批窗：从不构造 permissionBroker，core 退到 deny broker，而 CreateWorkflow/AmendWorkflow 的 alwaysAsk 门在任何模式都要过 broker，二者合流会使 DWF 在 `-p` 下必然被立即拒绝；CLI 因此提供 `createHeadlessPermissionBroker`——只按工具名放行这两个工具，其余工具委托同一 deny broker（结构性保证其余语义不变；PermissionRequest hook 仍先于 broker 应答，权限事件照常发射）（`apps/zcode-cli/packages/cli/src/headless-workflow.ts:14-51`）。
 - 模式与门禁：显式 `--mode` 与 headless 默认 yolo 都属调用级覆盖，必须高于历史 session mode（`apps/zcode-cli/packages/core/src/runtime/types.ts:301-305`）；`standaloneSessionControl` 仅独立 TUI/headless 入口可开，不得由模型或项目配置指定（`apps/zcode-cli/packages/bootstrap/src/app/types.ts:149-150`）；`--workflow-mode` 由 TUI/headless 显式传 true/false（runtime/types.ts:229-233）。
+
+## App Control：模型驱动的产品会话控制
+
+App Control 把「列表/读正文/等待/fork 产品会话」暴露为模型工具，运行位置分两档：独立 CLI 的 Agent 注册共有 8 个工具（ListSessions/ReadSession/CreateSession/ForkSession/SendToSession/WaitSessions/InterruptSession/RenameSession），由 CliSessionControl 直接读本机 CLI 会话库；App 托管的 Agent 另有 4 个（ListProjects/OpenSession/SetSessionArchived/SetSessionPinned），经专用 appControl 反向 RPC 由 Host 执行（AppSessionControl）（`docs/architecture/zcode-app-control-design.md:12-19`）。运行位置由可信启动装配决定、模型不能切换；模型只看到当前运行位置注册的一份 schema，工具声明只维护一份，权限规则名统一为 `session_control.<method>`（同文件:22-24），仍走本文 executor 的同一条权限链；子代理、workflow 子会话与辅助会话不注册这些工具（同文件:59）。
+
+- ReadSession 读其他持久会话：任意会话 ID 均可读（含子会话与历史会话），只读持久层、不恢复/不启动 runtime/不认领；本进程托管的根才带实时状态与 executionId，其余会话 status 为 `unknown`、availableActions 只含 `readSession`；写工具仍要求唯一 owner（`docs/architecture/zcode-app-control-design.md:44-54`）。正文从最早消息起按时间分页、只返回 active 分支，并按产品对话界面同一判据（`getConversationMessageProjectionPolicy`）过滤——运行时提醒、环境信息与中断标记虽以 user 消息落库也不返回（同文件:53）。该工具承接 2026-11-03 删除的 ReadSessionContext（`docs/session-context-tool.md:3-9`）。
+- Host 侧授权边界（`packages/services/src/app-control/CONTRACT.md`）：正文与控制的 `allowedScopes` 绑定所属 Host，项目仅作组织与筛选条件、不阻止跨项目读取/打开/原有会话操作；列表用独立 `discoveryScopes`，默认发现当前 Host 及窗口已连接来源中已添加项目的元信息；远端 source、workspaceIdentity 与真实 cwd 必须匹配，不回落本机路径（CONTRACT.md:3）。Project/Task/Controller 是项目与组织态 owner，CLI 是标题、正文和执行 owner；执行只调用既有 V4 命令准入、不直接写 CLI 数据库，新建明确用普通 build 权限、不继承调用会话 bypass（CONTRACT.md:9）。wait 基于同 sourceCommandId 的 turnHeader/queue/activeWorks 事实、用独立连接订阅，不替换桌面 continuous 或手机 replayable 订阅（CONTRACT.md:11）；观察缓冲按 8 MiB 与 64 个待消费状态限额保护，超限显式 invalidated、核心返回 unknown（CONTRACT.md:13）；fork 以 rowsRange 分页定位稳定 entityId、按返回水位 CAS 提交，owner epoch 变化拒绝（同文件:13）。来源失败不能静默当作无会话——`searchScope.unavailableSources` 只含稳定来源 ID 与安全原因码（CONTRACT.md:7）。`AppControlService` 由 `createLocalServices` 的 `onAppControlServiceCreated` 回调交给进程内扩展网关，不注册进 ServiceCollection、不出现在 RPC 上；客户端类调用方的 create/send 需要独立来源标识，支持前显式 `unavailable`、不退化成不标来源（CONTRACT.md:21,23）。Host 装配指针归 [desktop-host-process.md](./desktop-host-process.md) 服务清单。
 
 ## 边界与归属
 

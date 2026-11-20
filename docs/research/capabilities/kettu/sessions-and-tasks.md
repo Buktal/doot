@@ -1,6 +1,6 @@
 # Kettu 会话生命周期与任务编排
 
-源码基线为 `f5fc36b7e820e79683c411b28f0f671fff3dd6a2`（2026-11-19）。本文覆盖会话状态机（创建/加载/恢复/分叉/接管）、轮次（prompt Promise 完成判定、cancel 兜底、steer、排队）、carried-context 跨会话携带、子代理与 hand-off、问题卡与 plan 工具、workflow 任务引擎、routines 定时触发、任务板与 Overview 总览页。协议适配与连接建立归 agent-protocol-adapters.md，审批策略与安全归 permissions-and-safety.md，线程持久化存储模型归 data-and-usage.md。 [会话管理器][sessions-head] · [连接契约][connection]
+源码基线为 `f5fc36b7e820e79683c411b28f0f671fff3dd6a2`（2026-11-19）。本文覆盖会话状态机（创建/加载/恢复/分叉/接管）、轮次（prompt Promise 完成判定、cancel 兜底、steer、排队）、idle-release 闲置释放三模式、carried-context 跨会话携带、子代理与 hand-off、问题卡与 plan 工具、workflow 任务引擎、routines 定时触发、任务板与 Overview 总览页。协议适配与连接建立归 agent-protocol-adapters.md，审批策略与安全归 permissions-and-safety.md，线程持久化存储模型归 data-and-usage.md。 [会话管理器][sessions-head] · [连接契约][connection]
 
 ## 会话模型与状态机
 
@@ -27,6 +27,14 @@ workflow 步骤与 routine 各有专用入口：`createStep`（`src/agent-host/s
 闲置释放与唤回是恢复路径的另一半：`holdReason`（`src/agent-host/sessions.ts:5596-5609`）列出让 agent 留住的七种理由（轮次、attach、后台工作、scheduled 任务、待答审批、上下文读取、side question、工作中的子代理），无理由的会话按 `releaseShownMs/releaseHiddenMs/releaseUnusedMs` 释放连接；`revive`（`src/agent-host/sessions.ts:5933-5984`）等释放完成后从线程存储回填整棵子树（`fill`），外部程序仍持有（`heldBy`）或已在外部写入（`writtenOutside`）时改走 agent 侧历史。`attachStored`（`src/agent-host/sessions.ts:6091-6196`）是唤回的实际 attach：优先 `resumeSession`，失败时 carry 会话回退为从头携带；resume 后发现的模式漂移由 `modeLost` 记录通知并把等待中的 prompt 退回暂停队列队首（`src/agent-host/sessions.ts:6203-6234`）。
 
 `retry`（`src/agent-host/sessions.ts:5528-5586`）按 `Failure` 分类重试：`create` 重跑 `startNew`、`prompt` 用原 entryId 重开轮次、`load/resume` 重跑 `runOpening`（resume 失败可回退为 load 重放）；重启后可从存量线程找到可重试轮次（`retryableTurn`）。
+
+## idle-release：闲置释放的三种模式
+
+前节 `releaseShownMs/releaseHiddenMs/releaseUnusedMs` 是非 Claude Code 会话的固定时序；Claude Code 会话（闲置进程内存占用大，是这套机制的目标）改按 Settings › Agents › Idle sessions 的规则释放（`src/shared/idle-release.ts:1-2`）。规则有三种模式 `IDLE_RELEASE_MODES = ['auto', 'custom', 'never']`：auto 按系统内存定档、custom 用用户自选值、never 对闲置不释放（`src/shared/idle-release.ts:5`）。设置节为 `idleSessions{release, outOfView, inView, limit}`，custom 的档位固定枚举：离开视图 {1, 5, 15, 30, 60} 分钟、视图内闲置 {5, 15, 30, 60} 分钟、闲置进程上限 {不限, 1, 2, 3, 5}（`src/main/settings-schema.ts:200-205`、`src/shared/idle-release.ts:9-13`）。
+
+auto 按每分钟读一次的系统内存定档（`MEMORY_READ_MS`，`src/agent-host/idle-release.ts:17`）：macOS 用 `kern.memorystatus_vm_pressure_level` 压力级加可用比例（free 页数长期接近 0 不可用）、Linux 读 `/proc/meminfo` 的 MemAvailable、Windows 用 `os.freemem` 占比；可用 ≥20% 为 plenty、<10% 为 critical、其间 tight（`src/agent-host/idle-release.ts:60-95`、`src/agent-host/idle-release.ts:23-24`）。档位到时序：critical 立即释放全部闲置会话（`now: true`），tight 用 1/5 分钟，plenty 用 15/30 分钟；进程上限按「每个闲置 Claude Code 进程约 300 MB（实测 173-294 MB）、闲置合计不超内存 10%」推得，内存读不出时沿用 plenty 时序但不上限（`src/agent-host/idle-release.ts:19-21`、`src/agent-host/idle-release.ts:97-119`）。页面经 `sessions.idleRelease` 读取各主机的现行状态（内存档位、规则、fallback 版本），并由 `idleRelease.changed` 事件保持最新（`src/renderer/src/stores/idle-release.ts:1-2`、`src/renderer/src/app/bootstrap.ts:172`）。
+
+例外是 prompt cache 守卫：resume 后缓存未过期时的首个请求若读到的上下文不足释放前的一半记为 miss（阈值 `MISS_SHARE = 0.5`），同一 Claude Code 版本连续两次 miss 即进 fallback——该版本的会话无视规则保留 agent，直到 prompt cache 过期为止（内存 critical 除外）；该版本不再被任何 agent 运行即解除（`src/agent-host/idle-release.ts:29-31`、`src/agent-host/idle-release.ts:121-178`；miss 判定与登记在 `checkResumeRead`，`src/agent-host/sessions.ts:5883-5910`）。释放时刻的完整裁定在 `releaseAt`（`src/agent-host/sessions.ts:5755-5789`）：规则只作用于 Claude Code，其余 harness 用固定时序；释放从不早于闲置后 `releaseUnusedMs` 的下限；cache 即将过期时提前到过期点——过期后下一轮本来就要重写全部上下文，进程留着所省无几。超上限时按「视图外的先走（各按离开视图或闲置时刻），视图内的后走（按闲置时长），最久优先」逐个释放（`src/agent-host/sessions.ts:5822-5848`）；规则、内存档位或 fallback 一变，全部闲置会话重新计时（`src/agent-host/sessions.ts:5850-5855`）。
 
 ## 分叉 fork 与跨 agent 接管
 

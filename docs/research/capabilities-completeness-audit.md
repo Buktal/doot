@@ -74,13 +74,13 @@
 
 ### 第二轮新增缺失能力域
 
-6. **Prompt Enhance 提示词增强**：发送前把草稿交所选模型润色回填 composer（`docs/prompt-enhance.md:1-10`、`packages/shared/src/zcode-protocol/index.ts:31`）。文档集零提及。
+6. **Prompt Enhance 提示词增强**（后续修正：HEAD `fec9759` 已整体下线——`packages/shared/src/zcode-protocol/index.ts:31` 实为旧协议死词删除注释，`enhancePrompt` 与 `prompt/enhance` 协议簇均无实现，按历史能力记载，见 model-provider-runtime.md「Prompt Enhance」节）
 7. **App Control 模型驱动会话控制**：appControl 反向 RPC 跨项目列表/读正文/等待/fork 产品会话（`packages/services/src/app-control/CONTRACT.md:1`、`docs/zcode-app-control-design.md`）。仅 desktop-host-process.md:43 服务清单四字带过。
 8. **`/expert` 专家工作流**：CLI 内置 slash 命令（`apps/zcode-cli/packages/i18n/src/locales/en-US.ts:61`、`apps/zcode-cli/packages/cli/src/command-center/handlers/expert.ts`）。
 9. **任务搜索与统一 Command Center（Cmd/Ctrl+K）**：跨命令/任务正文/文件搜索，`searchable_text` 列 20 万字上限（`docs/task-search.md:1-4`）。另构成 README 矛盾（见下）。
 10. **任务分组（task-groups）**：跨 workspace 分组组织态（`packages/services/src/task-groups/CONTRACT.md:1-5`、`docs/grouped-task-workspace-bootstrap.md`）。
 11. **CLI Session 混合常驻池**：protected/idle/LRU 回收策略（`docs/session-idle-deactivation.md:1-6`、`apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-residency.ts`）。agent-session-runtime 只写进程内 SessionLifecycle。
-12. **ZCode Lite 静态分发**：免桌面 App 的本地 Web 形态（`docs/zcode-lite-static-distribution.md:1-5`）。
+12. **ZCode Lite 静态分发**：免桌面 App 的本地 Web 形态（`docs/zcode-lite-static-distribution.md:1-5`；后续修正：设计文档与 HEAD 有落差——`zcode-lite serve` 入口与构建脚本未见实现，已落地为 server 侧 Lite token 鉴权与静态托管，见 remote-workspace-delivery.md「ZCode Lite 静态分发」节的双层口径）。
 13. **存储管理设置页**：扫描 `.zcode` 数据根、按类别聚合与清理（`packages/services/src/storage/CONTRACT.md:1-8`、`docs/settings-storage-management.md`）。
 14. **资源管理器 UI**：CPU/内存指标卡与分组进程列表（`apps/dev-docs/src/data/productCapabilityMap.ts:386`）。
 15. **What's New 弹窗**（量级低）：`docs/help-menu-whats-new.md`。
@@ -154,11 +154,10 @@ Main Bot 的 SOP 移交提案（`internal/domain/assistant_proposal.go:3-14`、�
 
 ## P0 修补进度（2026-11-21）
 
-P0 六项已全部补录：
+P0 六项与 P1/P2 清单已全部补录（2026-11-21）。P0：LoopForge 浏览器能力（sandbox-isolation.md「每运行 Agent 浏览器」、conversation-workbench.md「运行面板的实时浏览器视图」）与外部同步面（api-mcp-and-assets.md「外部工作项同步（工蜂/TAPD）」，delivery-loop.md:3 断链消除）；ZCode 工程基础设施（新建 release-and-quality-engineering.md）；Kettu 终端宿主与宿主日志诊断（host-architecture.md）、浏览器登录带入与「四类面」修正（browser-computer-devices.md）、Overview 页（sessions-and-tasks.md）。
 
-- LoopForge 浏览器能力：sandbox-isolation.md 新增「每运行 Agent 浏览器」、conversation-workbench.md 新增「运行面板的实时浏览器视图」（行号已按 HEAD 实测修正）；外部同步面：api-mcp-and-assets.md 新增「外部工作项同步（工蜂/TAPD）」，delivery-loop.md:3 的前向引用断链消除。
-- ZCode 工程基础设施：新建 release-and-quality-engineering.md（构建发布脚本群/CI 流水线/打包分发/E2E 测试平台/质量数据）。
-- Kettu：host-architecture.md 新增「终端宿主」与「宿主日志与诊断」；browser-computer-devices.md 新增「浏览器登录带入」并把接管模型修正为「四类面」；sessions-and-tasks.md 新增「Overview 页」，兑现索引既有承诺。
-- 矩阵注记同步修正：「浏览器/设备操控」LoopForge 单元格改指真实承载；「部署与运维」ZCode 单元格改指新篇。
+P1：T3Code 后台活动策略与主机保活（usage-observability.md）、t3.json 项目脚本（workspace-checkpoints.md + thread-management.md）、review.* 审查面（source-control-delivery.md）、多机负载均衡与单实例锁（clients-and-remote.md）、provider.uploadFeedback 数据出境面（permissions-approvals.md）；ZCode 订阅支付（model-provider-runtime.md）、CLI 常驻池（agent-session-runtime.md）、ZCode Lite 与 Android 壳（remote-workspace-delivery.md）、反馈工单/受管 worktree/任务分组/命令中心/语音输入（ui-workbench-rendering.md + desktop-host-process.md）、App Control（tools-subagents-workflow.md）、存储管理页（config-storage-telemetry.md）、CLI 子命令与移动插件/深链信任边界（plugins-skills.md / mcp-hooks-commands.md / permission-mode-approval.md）、stdio Tap Proxy（mcp-hooks-commands.md）；Kettu Files 面板与问题报告归位（desktop-app-and-ui.md）、idle-release 三模式（sessions-and-tasks.md）、站点图标（browser-computer-devices.md）；LoopForge 登录入口与账号管理面（api-mcp-and-assets.md）、Git 凭据来源与管理面（sandbox-isolation.md）、运行工作区在线编辑面与 fork/edit（conversation-workbench.md）、待办验收收件箱（run-approval-recovery.md）、目录管理语义（api-mcp-and-assets.md）。
 
-P1/P2 清单仍然有效，待后续补录。另：四篇前端功能目录（各子目录 `ui-feature-tree.md`）已按 12 类用户入口做独立收敛复核，确证遗漏 21 处（T3Code 4、ZCode 8、Kettu 7、LoopForge 2）与误收录 1 处（LoopForge「恢复项目」无前端入口）均已修正；如需形式化收敛验收，可再跑一轮点验（预期新增 0）。
+P2 措辞修正同步完成：zcode/README.md「30 天保留」矛盾修正与索引行同步、Kettu provider 归并理由改写（矩阵「agent 安装/登录生命周期并入 agent-protocol-adapters」）、矩阵「内置工具」Kettu 单元格指向按承载面拆分、conversation-workbench.md 向导括注补「GitHub 访问」、loopforge/README.md 增 LoopForge Local 边界备注。两处审计条目按 HEAD 事实收窄：Prompt Enhance（基线已下线，按历史能力记载）、ZCode Lite（设计文档与实现有落差，双层口径记载）。T3Code 次要 UI 集群 7 项属界面清单主题，由各 ui-feature-tree.md 承载，不入能力域文档。
+
+另：四篇前端功能目录（各子目录 `ui-feature-tree.md`）已按 12 类用户入口做独立收敛复核，确证遗漏 21 处（T3Code 4、ZCode 8、Kettu 7、LoopForge 2）与误收录 1 处（LoopForge「恢复项目」无前端入口）均已修正；如需形式化收敛验收，可再跑一轮点验（预期新增 0）。

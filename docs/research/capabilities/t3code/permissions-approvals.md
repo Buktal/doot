@@ -1,6 +1,6 @@
 # T3 Code 权限模式、审批与策略密钥
 
-T3 Code 用四种 runtime mode 控制 agent 何时需要用户审批，按 provider 能力映射为各家 CLI 的原生权限参数并在不支持时降级；provider 运行中产生的审批、结构化问题与 MCP elicitation 统一为 runtime request 投影，客户端经事务化命令回复后由 adapter 回放给 provider 会话。托管策略（managed policy）在 server 启动时读取一次，为设置提供默认与锁定，并以 `maxRuntimeMode` 上限约束所有线程的 mode。密钥请求让 agent 以私密卡片收凭证，值保存在 server 密钥库的一次性引用或 owner-only 文件中，引用型答案由 1Password secret provider 经 `op` CLI 供给。源码基线为 `6ef2c05410b43a06eea6493a0dc66c1c92f5592f`（2026-11-17）；MCP 工具的访问控制归 `mcp-tool-surface.md`，provider 进程/账号/配置目录的隔离事实归 provider 两篇，本文只在 sandbox 交叉处简述。
+T3 Code 用四种 runtime mode 控制 agent 何时需要用户审批，按 provider 能力映射为各家 CLI 的原生权限参数并在不支持时降级；provider 运行中产生的审批、结构化问题与 MCP elicitation 统一为 runtime request 投影，客户端经事务化命令回复后由 adapter 回放给 provider 会话。托管策略（managed policy）在 server 启动时读取一次，为设置提供默认与锁定，并以 `maxRuntimeMode` 上限约束所有线程的 mode。密钥请求让 agent 以私密卡片收凭证，值保存在 server 密钥库的一次性引用或 owner-only 文件中，引用型答案由 1Password secret provider 经 `op` CLI 供给。用户还可主动把当前线程的会话反馈上传给 provider 厂商（见「会话反馈上传」节）。源码基线为 `6ef2c05410b43a06eea6493a0dc66c1c92f5592f`（2026-11-17）；MCP 工具的访问控制归 `mcp-tool-surface.md`，provider 进程/账号/配置目录的隔离事实归 provider 两篇，本文只在 sandbox 交叉处简述。
 
 ## Runtime mode 契约
 
@@ -104,6 +104,13 @@ Agent 需要凭证时不进聊天流，而是发 secret request 卡片；值只�
 ## 客户端 RPC 权限面
 
 `CLIENT_GUARDED_RPC_SCOPES` 把约 50 个写向 RPC 方法映射到环境鉴权 scope（providers/preview/terminal/settings/maintain/orchestration/source-control/access 等），是客户端的增量守卫——server 对每个请求仍然全量鉴权（`packages/contracts/src/clientRpcPermissions.ts:18-89`）。两个方法按输入动态决定 scope：worktree 模式的 PR 准备线程需要 source-control 写 + orchestration operate；带 threadId 的 stacked PR 动作需要 source-control 写 + orchestration read（`:95-115`）。未列出的方法无客户端守卫要求（`:112-114`）。注释逐条给出职责类比，如「停 server 如同关终端会发信号」「列模型消耗存储的 API key，故归模型选择者」「guest 链接如配对链接般交出线程访问」（`:22-29`、`:83-88`）。
+
+## 会话反馈上传（provider.uploadFeedback，数据出境面）
+
+- WS 方法 `provider.uploadFeedback`（`packages/contracts/src/rpc.ts:469,1650-1655`）把当前线程的会话反馈直接上传给 provider 厂商后端；入参仅 `threadId` 与可选 `reason`（用户自由文本，`packages/contracts/src/provider.ts:29-33`）。server 侧取线程的活跃 provider thread 与其会话 runtime：线程从未跑过 provider 会话、会话已停止、driver 未实现反馈上传，三种情形分别拒绝并给出面向用户的文案（`apps/server/src/ws.ts:2568-2608`）。
+- 适配器侧是可选端口 `uploadFeedback`（`packages/provider-core/src/server/ProviderAdapter.ts:797`），当前仅 Codex 实现：向 OpenAI 发 `feedback/upload` 请求，`classification` 固定 `"bug"`、`includeLogs: true`（Codex 随请求上传其会话日志）并携带原生 threadId 与可选 reason（`apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts:8684-8698`）。
+- 这是用户主动触发的数据出境通道：客户端入口是 composer 的 `/feedback [reason]` 命令（解析后整条命令不进入线程消息流），要求线程已有活跃 provider turn 否则提示「先开始 Codex 线程再提交反馈」；上传各阶段以 toast 明示「Sending feedback to OpenAI...」，成功展示返回的线程 id（`packages/client-runtime/src/state/threadFeedback.ts:22-29`；`apps/web/src/components/chat/useComposerSend.ts:690-737`）。
+- 边界：与运行时请求（审批/问题）无关——反馈不经 provider 会话回放，而是直连厂商后端；非 Codex driver 没有该通道。
 
 ## 上界与超时汇总
 

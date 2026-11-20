@@ -108,6 +108,14 @@ UsageStats 服务把两条数据源隔离：App Usage 只读 agent 数据库（`
 
 与 sessions-index 的关系：sessions-index 是 CLI 权威、客户端只读的会话活性 topic，只含纯会话状态；pin/archive/groups/unread 等组织态由 tasks-index 持有，侧栏在客户端做 join——task-index row 做左表，summary 命中补实时字段，缺失保留持久行（docs/v4-refactor/14-sessions-index.md:5-8,33-39,198-209）。任务创建后 Host 在 task row 提交后发出 `task_created`，驱动 renderer 换代 membership 读取（同文件:211-215）。SSH/WSL 历史会话归属迁移用 host 提供的 taskId allowlist 做一次性原子 claim，禁止按路径猜测（同文件:77-101）。
 
+## 存储管理（扫描与清理）
+
+「存储管理」的服务端是 packages/services 的 storage 模块：扫描本机 `.zcode` 数据根、按类别聚合、按类别清理（`packages/services/src/storage/CONTRACT.md:3`）。UI 落位在资源管理器窗口「存储」tab（2026-09-10 从设置页「数据与统计」迁入，与 CPU/内存并列，设置页不再有入口；`docs/settings-storage-management.md:7-8`）；Bash 输出写入系统 tmp 的部分暂不计入占用统计（同文件:3-5）。
+
+- 数据根：由注入的 `RootsResolverPort` 提供，desktop 传 `homedir()` 与 `getDataBaseDir()`，模块内不读环境变量、不读设置文件（`storage/CONTRACT.md:11`）。实际扫描两个根：`~/.zcode` 永远存在（cli/、agents/、computer-use/ 等），`{dataBaseDir}/.zcode` 仅设置了数据存储路径且 ≠ HOME 时存在（v2/、workspace/ 等）——只有 app 侧 v2 跟随数据存储路径、agent 侧留在 home 的分裂本期如实展示、不修复（`docs/settings-storage-management.md:39-43`）。
+- 单 running job 状态机：同一时刻至多一个 running job，`startScan` 隐式取消旧 job，`cancelScan(jobId)` 对非当前 job 是 no-op；同一 job 内进度快照 `bytes` 只增不减，`status` 只能从 `scanning` 到 `complete | cancelled | failed`（`storage/CONTRACT.md:7-8`）。
+- 聚合与清理上界：`entries` 只聚合到规则命中路径的下一级并有数量上限，快照体积与文件总数无关（`storage/CONTRACT.md:10`）；`clean` 只删除 catalog 显式匹配且通过 `cleanPlan` 校验的路径，受保护白名单在任何类别下都不删，失败逐路径记入 `failures` 不抛整体异常（同文件:9）。只做桌面端，不进入 task realtime 链路（同文件:12）。
+
 ## settings 同步
 
 ZCode 的"settings 同步"由三块组成，语义不同：

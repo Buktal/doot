@@ -71,6 +71,16 @@ packages/web 是浏览器端单页应用（React），按入口分为三块（pa
 
 Web 页面不启动 Host 或 Agent runtime；服务和工具能力由桌面侧 attachment allowlist 决定，终端、任务首页、时间线等能力边界见下节与 docs/web-remote-control/ 专题文档。
 
+## ZCode Lite 静态分发
+
+ZCode Lite 是「不安装 Desktop App 的本地 Web 形态」：内网下载源只托管静态发布资源（`install.sh`、`latest.json`、按版本 tarball + `sha256.txt`），用户机器自己运行 Node.js、本地 HTTP server、ZCode services 与 agent runtime（docs/zcode-lite-static-distribution.md:5-14）。
+
+- 运行形态：`zcode-lite serve` 起一个 Node 本地 server——托管 `packages/web/dist` 静态资源、同源 `/ws` RPC、`createLocalServices()` 与捆绑的 `zcode.cjs` app-server `--stdio` 子进程，浏览器直接访问该 server。它与手机远控是两条链路：Lite 是 browser → local server → local services → local runtime，不经 relay，也不改变 `/remote` 的 replayable 恢复语义（docs/zcode-lite-static-distribution.md:31-69）。
+- 命令行为与安全边界：`--host` 缺省 `127.0.0.1`、`--port` 缺省随机可用端口、本机绑定默认自动打开浏览器；显式 `--host 0.0.0.0` 时不自动开浏览器且默认生成访问 token。token 校验覆盖 `/api/*` 与 `/ws`；静态资源可被局域网读取，真正能读写文件、执行命令、访问 agent 的 RPC 入口必须受 token 保护；浏览器首次以 `?token=...` 访问时 server 写同源 cookie（docs/zcode-lite-static-distribution.md:21-22、101-127）。HEAD 已落地的 server 侧事实：token 中间件接受 Bearer、query `?token=`（换发 `zcode_lite_token` HttpOnly cookie）与 cookie 三形态，token 保护路径判定 `/ws`、`/ws/*`、`/api/*`，其余路径放行静态回退（packages/server/src/http.ts:205、245-270、353-364）；静态托管复用 `ZCODE_WEB_STATIC_ROOT` + SPA fallback 与盘符/越界防护（见上文「server 包 HTTP/WS 入口与远端 stdio」节）。
+- 当前支持边界：普通 Web / Lite 没有桌面窗口级 Local Host 进程，因此没有 Window Host Controller——依赖 Controller 聚合本地与远端 source 的左侧全局任务列表暂不支持，且不在 renderer 另做 fallback；其余 `/ws` 能力（静态页面、文件、终端、会话等）不受此限制（docs/zcode-lite-static-distribution.md:71-99）。
+- 演进方向：docs/architecture/unified-zcode-lite-server-multi-server-plan.md 定义「Browser Web → Lite Controller Runtime → Local/Remote Server sources」的统一多端目标架构（Lite 可管理本机与多个远端 Server、Lite 之间可互连、手机 Remote Controller 可附着已有 Desktop 或 Lite 控制端），文档状态为「产品边界已确认，等待分阶段实施」——Controller Runtime 是目标架构而非当前实现。
+- 分发物现状：设计文档引用的 `zcode-lite serve` 入口与 `scripts/build-zcode-lite.mjs` 构建脚本在本基线源码树中无对应实现；当前可确认的只有上述 server 侧静态托管与 token 鉴权事实，引用分发流程时须注明出自设计文档而非已落地代码。
+
 ## 手机远控：relay 与 replayable
 
 - 拓扑：手机浏览器 → 外部 relay（`/api/v1/remote/ws2`，鉴权、配对、心跳、`data.payload` 透传，不解析业务）→ Desktop main（attachment 调度）→ 目标窗口 Window Host 的 workspace scope；同一 task 的 runtime owner 唯一，桌面 `desktop-continuous`、手机 `web-remote-replayable`（docs/web-remote-control/web-remote-control-architecture.md:7-43、64-70）。
@@ -82,6 +92,16 @@ Web 页面不启动 Host 或 Agent runtime；服务和工具能力由桌面侧 a
 - 断开的远程工作区可从手机首页触发桌面已有重连流程（`workspace-reconnect-request`），连接成功前不能打开或新建其中任务；客户端重连超时预算 120s、出站 payload 缓冲 5s（packages/shared/src/web-remote-control.ts:28-29、474-493；docs/web-remote-control/web-remote-control-architecture.md:19-20）。
 - 手机终端：allowlist 显式含 `terminal` 频道；PTY owner 由 main 分配 `terminalOwnerId`、Window Host 唯一持有，同页 bridge 换代保留 PTY，失联超过 3 秒宽限后回收（docs/web-remote-control/web-remote-control-architecture.md:510-617）。
 - 远控启用状态可跨应用重启恢复（「上次是否开启」解释为用户意图），但 `remoteSessionId` 属进程内身份，禁止持久化；重启后由窗口快照重新同步（docs/web-remote-control/web-remote-control-architecture.md:260-294）。
+
+### Android 原生壳应用
+
+`packages/android` 是手机远控的 Android 原生壳（Kotlin + Jetpack Compose，applicationId `com.example.zcode_mobile`，minSdk 24 / target & compile SDK 36，packages/android/app/build.gradle.kts:6-25）。第一版不重写 Agent、relay 或 RPC 协议，用原生入口承载现有 `/remote` 手机 Web 远控页面（docs/mobile-remote-control-android.md:3-4）：
+
+- 入口四种：粘贴/分享 `https://zcode.z.ai/remote?...` 链接、扫描桌面端生成的远控二维码、`zcode://remote?...` deep link（manifest 同时注册 `zcode://remote` 与 `https://zcode.z.ai/remote` 两个 VIEW intent filter，packages/android/app/src/main/AndroidManifest.xml）、首页最近 5 条成功打开过的链接（只展示设备名/host/时间，完整链接存 App 私有 SharedPreferences）（docs/mobile-remote-control-android.md:8-12）。
+- URL 准入：生产包只允许打开 `https://zcode.z.ai/remote`（BuildConfig `REMOTE_CONTROL_DEFAULT_URL`，build.gradle.kts:24、30）；debug 包额外放开 localhost/局域网 http(s) 真机调试，但路径仍必须以 `/remote` 开头，避免壳退化为任意浏览器（packages/android/app/src/main/java/com/example/zcode_mobile/remote/RemoteControlUrlPolicy.kt:35-64）。扫码结果同样先经 `RemoteControlUrlPolicy` 校验才进 WebView（docs/mobile-remote-control-android.md:19-20）。
+- 扫码实现：CameraX 预览 + ML Kit Barcode Scanning，只识别 QR Code（docs/mobile-remote-control-android.md:17-20；依赖声明 packages/android/app/build.gradle.kts:60-63）。
+- 后台稳定性：远控页打开后启动前台服务（`foregroundServiceType="dataSync"` 的 `RemoteControlKeepAliveService`）并保持屏幕常亮，降低 Android 后台回收进程或收紧网络的概率；它不改变业务事实源——断线与恢复仍依赖 Web 远控的 `web-remote-replayable` 语义、bridge 重建和 task snapshot 对齐（docs/mobile-remote-control-android.md:22-26；packages/android/app/src/main/AndroidManifest.xml）。
+- 壳不创建独立 Agent runtime、local host 或 SSH/WSL/Docker session，手机端仍只能 attach 到桌面窗口已存在的 host（docs/mobile-remote-control-android.md:28-29）。
 
 ## 会话分享
 

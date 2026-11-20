@@ -13,6 +13,7 @@ ZCode（AI 编程工作台）在本主题上提供三层扩展面：MCP runtime 
 | runtime 编排 | `apps/zcode-cli/packages/core/src/runtime/methods/mcp.ts` | 启动调度、工具注册与 `tools/list_changed` 刷新 |
 | hooks runner | `apps/zcode-cli/packages/core/src/hooks/` | 注册、匹配、执行、输出消费 |
 | hooks 契约 | `apps/zcode-cli/packages/contracts/src/hooks/` | 事件枚举、输入/输出 schema、workspace hook trust store |
+| hooks trust CLI | `apps/zcode-cli/packages/cli/src/hooks-trust-command.ts` | `zcode hooks trust` 查询/预建立/撤销 workspace hook trust |
 | 配置与命令 | `apps/zcode-cli/packages/bootstrap/src/mcp-config.ts`、`custom-commands.ts`、`slash-command-surface.ts` | 状态投影、命令发现、slash 表面 |
 | 命令适配器 | `apps/zcode-cli/packages/adapters/src/commands/` | markdown 命令扫描与解析 |
 | 官方 MCP 服务 | `packages/services/src/official-mcp/` | 凭证解析与发放审计（宿主侧） |
@@ -99,6 +100,15 @@ ZCode（AI 编程工作台）在本主题上提供三层扩展面：MCP runtime 
 - 阻断原因随终态事件持久化（不只放 TurnResult），重放/移动端恢复可判断是哪条 hook 拦截；被阻断时的 diagnostics 经展示脱敏并截断 4000 字符（`runner.ts:172-186`、`:489-506`）。
 - runtime 分发点：SessionStart 按 source（startup/resume/fork/clear/compact，compact 每次压缩后运行，其余每 runtime 一次）触发并先激活 workspace admission；UserPromptSubmit/PreToolUse/PermissionRequest/PostToolUse/PostToolUseFailure/Stop 分别在回合循环、工具执行器与停止路径调用（`core/src/runtime/methods/hooks.ts:17`、`:30-63` 及后续导出函数）。
 
+## hooks trust CLI（无交互预建立信任）
+
+`zcode hooks` 目前只有 `trust` 一个子命令，且在全局参数解析之前分派（`apps/zcode-cli/packages/cli/src/run.ts:356-358`）。trust 门禁、状态机与软门禁交互归 permission-mode-approval.md；本节只写 CLI 分发面：
+
+- 四个动作（`apps/zcode-cli/packages/cli/src/hooks-trust-command.ts:13-19`）：`status`（缺省）与 `review` 走 `inspectWorkspaceHookTrust`，`grant` 走 `grantWorkspaceHookTrust`，`revoke` 走 `revokeWorkspaceHookTrustCli`；`--json` 输出结构化状态，缺省人读格式逐条列出 trustState/enabled/event/matcher/命令展示/来源路径/声明 digest（`hooks-trust-command.ts:60-94`、`:144-160`）。
+- 授权粒度跟随门禁的逐条 digest 模型：`grant --hook-digest <sha256>` 可重复多次精确预建立；`grant --all-current --bundle-digest <sha256>` 一次信任当前启用声明的精确 bundle；`revoke` 支持按 digest 列表或 `--all`（`hooks-trust-command.ts:16-18`、`:64-80`）。
+- `--workspace` 接受本地路径或 workspace identity（按 `local|remote|ssh|container|wsl:` 前缀判定）；受管 worktree 的 trust identity 是源仓库路径，提示命令按此回填，本地路径一律回填当前 workspacePath（`hooks-trust-command.ts:113-142`）。
+- 输出内嵌恢复指引：pending 状态打印两条 grant 示例命令（精确 digest 或 `--all-current --bundle-digest`）；trust store 损坏时提示 grant/revoke 被拒绝、损坏文件已移为 `workspace-hook-trust-v1.json.corrupt-<timestamp>`，须恢复备份或移除残留后重跑（`hooks-trust-command.ts:161-176`）。
+
 ## markdown 自定义命令与 slash 表面
 
 - **发现**：`NodeCustomCommandAdapter` 扫描命令根目录下 `.md` 文件，深最多 12 层，symlink 悬空跳过；命令名 = 相对路径目录分隔折叠为 `:`（子目录即命名空间），须匹配 `^[a-z0-9][a-z0-9_:-]{0,63}$`；同名按优先级先到先赢，后者记 `custom_command_duplicate_name` 诊断（`apps/zcode-cli/packages/adapters/src/commands/index.ts:21-33`、`:48-90`、`:234-280`）。
@@ -127,6 +137,10 @@ ZCode（AI 编程工作台）在本主题上提供三层扩展面：MCP runtime 
 - **workspace 身份**：状态查找统一 `workspaceIdentity?.trim() || workspacePath`，workspacePath 只用于文件读写/执行 cwd（`docs/runtime-tools/mcp-status-list-control-plane.md`；`pool.ts:636-640`）。
 - **远端同步**：跨设备 MCP 配置同步（导出/导入用户级 server 清单、`enabled:false` 表达停用、首版不含 plugin MCP）仍为规划规格 `docs/superpowers/specs/2026-07-03-remote-mcp-sync-design.md`，本基线未见落地实现。
 - **hooks 配置**：设置页对 `.zcode` hooks 增删改启停（user/workspace scope），插件 hooks 只读分组，`.agents`/`.claude` 来源只读可导入；未知扩展字段往返保留；修改仅对新 session 生效（`docs/hooks-runtime-contract.md:225-253`）。
+
+## stdio Tap Proxy（开发期抓包旁路）
+
+仅本地开发构建在 Help 菜单提供 `Capture Agent stdio Traffic`：app 与 ZCode Agent 之间的 stdio NDJSON 经旁路 proxy 转发并落盘抓包（`~/.zcode/v2/dev/stdio-traffic/<workspaceHash>/`，`latest.txt` 指向最近一份 `.ndjson`；开关态写入 `~/.zcode/v2/dev/zcode-stdio-tap.json`）。测试/正式安装包不显示该入口；已运行 agent 不重启，仅影响后续新启动进程（`docs/zcode-stdio-tap-proxy.md:1-12`）。
 
 ## 超时与并发上限汇总
 

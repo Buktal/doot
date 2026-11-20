@@ -1,6 +1,6 @@
 # T3Code 客户端工作台、连接与远端访问
 
-T3Code 以「一台 server（environment）为唯一执行面、多端客户端经鉴权 RPC 连入」为核心形态：Web、桌面（Electron）、移动（Expo）三端共享 `packages/client-runtime` 的连接驱动与领域状态，经 WS RPC 控制同一组 thread；直连、LAN、Tailscale、SSH 与托管的 T3 Connect 只是到达该 server 的不同通道，不引入第二种执行模型（docs/internals/remote.md:3-6）。本文覆盖客户端形态、连接与鉴权、composer 上下文、终端与进程、工作台功能面（预览/语音/SnapShot/访客/triage）、relay、SSH/Tailscale、peer 委派、`t3` CLI 与桌面分发。源码基线 commit `6ef2c05410b43a06eea6493a0dc66c1c92f5592f`（2026-11-17），所有行号以该基线为准。对外 MCP 服务归 `mcp-tool-surface.md`。
+T3Code 以「一台 server（environment）为唯一执行面、多端客户端经鉴权 RPC 连入」为核心形态：Web、桌面（Electron）、移动（Expo）三端共享 `packages/client-runtime` 的连接驱动与领域状态，经 WS RPC 控制同一组 thread；直连、LAN、Tailscale、SSH 与托管的 T3 Connect 只是到达该 server 的不同通道，不引入第二种执行模型（docs/internals/remote.md:3-6）。本文覆盖客户端形态、连接与鉴权、composer 上下文与发送路由（含多机负载均衡）、终端与进程、工作台功能面（预览/语音/SnapShot/访客/triage）、relay、SSH/Tailscale、peer 委派、`t3` CLI、桌面分发与 server 单实例所有权。源码基线 commit `6ef2c05410b43a06eea6493a0dc66c1c92f5592f`（2026-11-17），所有行号以该基线为准。对外 MCP 服务归 `mcp-tool-surface.md`。
 
 ## 三端客户端与共享 client-runtime
 
@@ -60,6 +60,19 @@ T3Code 以「一台 server（environment）为唯一执行面、多端客户端�
 - 剪贴板：复制写出 canonical Markdown 与结构化片段（`web application/x-t3-context-fragment+json`，含 records 无字节）；粘贴时先解码片段，跨线程/环境粘贴经源环境 asset URL 重取字节，无 server 端克隆，源不可达则 chip 保持 unresolved（docs/internals/composer-context-references.md:171-192）。
 - 持久化：records 存 `projection_thread_messages.context_json`，重启后 chip 保持可解析；prompt stash 携带 records 并经同一导入路径回填（docs/internals/composer-context-references.md:194-205）。
 
+## composer 发送路由与多机负载均衡
+
+- 客户端设置 `loadBalancingEnabled`（默认关）与 `loadBalancingWeights`（environmentId → 0-100 整数权重，缺省 50）控制发送侧路由：开启后自动环境的新草稿不再固定落单机，而是在候选机器间按权重与实时资源选取（packages/contracts/src/settings.ts:415-416,337-341）。
+- 候选集为承载当前项目且已连接的环境，逐台过滤：权重 > 0、composer 引用的全部 thread 上下文在该机可读、所选 provider 已安装/启用/已认证/可用且实例与当前选择匹配（apps/web/src/components/chat/useDraftEnvironmentRouting.ts:111-141）。
+- 打分逻辑在 client-runtime 共享模块：逐台取 `serverGetHostResources` 快照（新鲜窗 15 秒，用客户端接收时刻避免跨机时钟比较），剔除 cpuUtilization ≥ 0.95、可用内存占比 ≤ 5%、快照过期或来自未来的机器，score = weight × cpuCount × (1 − cpuUtilization) × 可用内存占比，取最高分（packages/client-runtime/src/load-balancing.ts:6-40；apps/web/src/hooks/useLoadBalancedEnvironment.ts:11-40）。仅未解析的自动草稿挂载该 hook，空闲客户端不轮询资源（useLoadBalancedEnvironment.ts:53-70）。
+- 选中环境写入草稿的 `loadBalancedEnvironmentId`；发送前以 5 秒超时强制刷新各候选快照，并复核草稿、权重、候选集未变，变了则丢弃本次选择重选（useDraftEnvironmentRouting.ts:150-219）。无法自动选出时，发送给出「Checking machine resources」（仍在检查）或「Choose a machine to continue」警告——后者描述区分「没有机器能读全部附带线程」与「没有合格机器有可用资源」（apps/web/src/components/chat/composerSend.logic.ts:38-58）。
+
+## assistant 引用、skills 菜单与 prompt links
+
+- assistant citations：助手消息中的引用是正文里的 `[Assistant quote](t3-citation://v1/<environmentId>/<threadId>/<messageId>?text&start&end&prefix&suffix[&comment])` 链接，随消息文本携带；契约限 id ≤ 4,096 字符、引文 8,000、前后缀上下文各 32、UTF-16 偏移（packages/contracts/src/assistantCitations.ts:5-30；packages/shared/src/assistantCitations.ts:11-58,197-200）。回复某条较早回复时产生 `response` context record，只携带身份与开头引文，agent 按 itemId 经 `t3_thread_read` 取回全文——回复成本不随原回复长度增长（packages/contracts/src/composerContext.ts:236-259；packages/shared/src/composerContextReferences.ts:353-368）。发给 provider 前，共享 formatter 把链接替换为 `[assistant-quote-N]` 标记并在文末追加 `<assistant_citations>` JSON 信封（注明引文是参考材料而非指令），无引用的文本原样返回；Markdown 渲染管线按 `t3-citation` scheme 识别（packages/shared/src/assistantCitations.ts:148-171；packages/shared/src/composerContextReferences.ts:398-410；packages/shared/src/markdownPipeline.ts:235）。
+- skills 侧边链：provider skills 经 `showSkillsInSlashMenu`（默认开）进入 slash 菜单，条目 `/skill:<name>` 与内置及 provider 斜杠命令并列；仅列 enabled 且 userInvocable 的 skill、按名去重，并与同名斜杠命令互斥（packages/contracts/src/settings.ts:528；apps/web/src/components/chat/useComposerMenuItems.ts:280-310；packages/client-runtime/src/providerSkills.ts:42-61）。skill 也是 v1 context record 的一个 kind（name 上限 255 字符，packages/contracts/src/composerContext.ts:205-210）；线程搜索文本把内联 skill 提及归一为 skill 显示名（packages/shared/src/threadFindText.ts:118,200-208）。
+- prompt links：指向 app.t3.codes 的 prompt 深链由客户端解析落点——按 repository identity（github.com/git.cafe 双主机同名归一）匹配最近使用的项目、按 PR 键匹配最新关联线程（排除 side chat），打开为草稿或线程（packages/client-runtime/src/promptLinks.ts:15-52；docs/user/default-browser.md:14-15）。
+
 ## 终端与进程启动
 
 - 所有权：environment server 拥有 PTY、会话寿命与保留输出，所有客户端（含桌面 renderer）一律经环境连接附加，客户端可重连或共享在跑会话；renderer 选择留在客户端本地（docs/internals/terminal-runtime.md:3-6）。
@@ -76,6 +89,9 @@ T3Code 以「一台 server（environment）为唯一执行面、多端客户端�
 - 端口扫描发现本地 dev server（preview/PortScanner.ts，`PROC_FD_WALK_LIMIT = 50_000` 上界，PortScanner.ts:93）。
 - HTML 渲染（apps/server/src/htmlRender/HtmlRender.ts）：headless Chrome 将 HTML 文件/字符串渲染为 thread 内图像；页面上界 25 MiB、内联本地图单文件 10 MiB（HtmlRender.ts:43-44）；拒绝视口高度单位以防自增长死循环（HtmlRender.ts:100）；另有 `headlessChrome.ts` 与 `publicProxy.ts`（公开代理通道）。
 - 同域能力由 MCP preview 工具复用（自动化 broker），细节归 `mcp-tool-surface.md`。
+- 浏览器 cookie 导入（登录态迁移）支持十源：Chrome、Edge、Brave、Vivaldi、Opera、Arc、Helium、Firefox、Zen、Safari，逐 profile 列举并可带 cookie 数；不可用原因含 notInstalled、macOS keychain 待批准/条目缺失、需要完全磁盘访问（Full Disk Access）、browserRunning、unsupportedPlatform，失败原因再补 keychainUnavailable、unknownSource/unknownSourceProfile、sessionUnavailable、profileNotSaved、profileLimitReached、readFailed（packages/contracts/src/browserImport.ts:5-50）。
+- 导入受托管策略 `limits.browserCookieImport` 开关约束，并出现在客户端可见的策略摘要 limits 里（packages/contracts/src/managedPolicy.ts:83,97）。
+- macOS 上桌面 app 可注册为系统默认浏览器：其它应用打开的 http/https 链接由 DesktopWebLinks 排队，renderer 就绪后经专用 IPC 通道投递到当前线程的浏览器面板（无线程则开无项目新线程并最大化面板）；连接项目的 PR 链接可改开 PR 视图；renderer 主框架导航离开即停止接收（docs/user/default-browser.md:3-16；apps/desktop/src/app/DesktopWebLinks.ts:10-15,27-86）。
 
 ## 语音输入
 
@@ -84,6 +100,7 @@ T3Code 以「一台 server（environment）为唯一执行面、多端客户端�
 - server 端本地转写（apps/server/src/speech/）：模型目录 catalog.json 提供 Whisper GGUF 系列（small/medium/Large-v3-Turbo 等，catalog.json:176-180,1145-1149,1347-1349），Silero VAD 断句（SpeechService.ts:38），原生 GPU 设备列举与模型加载（speech/native.ts）；16 kHz PCM，最长 5 分钟（SpeechService.ts:45-49），一次一个原生请求（SpeechService.ts:200）。
 - 云端转写（speech/CloudSpeech.ts）：仅 `openai`（`gpt-transcribe`）与 `xai` 两 provider，凭据经 SecretResolver 供给（CloudSpeech.ts:31,70）；WS 入口 `environment.voice.transcribe` 与 `transcribeCloud`（speech/http.ts:108-218）。
 - 后处理：口头填充词删除与自定义词纠错（SpeechService.ts:26-27）；「清理转写」需独立默认关闭的授权，只发文本到草稿所属环境的文本生成模型（docs/internals/voice-input.md:39-41）。
+- 听写语言与翻译：`speechLanguage`（默认 auto）选择口述语言，`speechTranslateToEnglish`（默认关）把非英语口述整句翻译为英文后插入草稿（packages/contracts/src/settings.ts:571-573）。
 
 ## SnapShot、访客链接与 triage
 
@@ -140,6 +157,13 @@ T3Code 以「一台 server（environment）为唯一执行面、多端客户端�
 - 更新双轨：桌面壳走 electron-updater（feed URL + 频道，AppImage 重启前关闭继承的描述符防挂留，apps/desktop/src/electron/ElectronUpdater.ts:12-20,176）；内嵌 server 走 WS `serverUpdateServer`/`serverUpdateServerWithProgress`/`serverCommitDesktopUpdate`（packages/contracts/src/rpc.ts:841-854），进程替换属于 launcher 的 update protocol，连接运行时只处理随后的断开（docs/internals/remote.md:176-180）；更新交接期隧道保留以免路由传播延迟（docs/internals/t3-connect.md:106-110）。
 - 无本地环境的桌面：设置 `localEnvironmentEnabled=false` 后重启，主进程跳过端口选择、server 暴露与 primary/WSL 后端，renderer 仅连保存的环境（配对/relay/SSH）（apps/desktop/src/settings/DesktopAppSettings.ts，docs/internals/remote.md:182-192）。
 
+## server 单实例所有权与 launcher 监督
+
+- 一个 T3 home（state 目录）至多一个 server：所有权锁是 state 目录下 `server-owner.sqlite` 上的 SQLite `BEGIN EXCLUSIVE` 事务——库本身永不存数据、server 运行期绝不可删除；OS 在进程退出（含 SIGKILL）时释放锁，崩溃的 owner 不会阻塞下次启动。拿不到锁（SQLITE_BUSY）即 `ServerAlreadyRunningError`，以专用退出码退出让监督者停止重启（apps/server/src/serverOwnership.ts:167-201,28-42）。
+- 取得所有权时生成 ownerId 写入持久化运行时状态，释放时若是自己的记录则清除（serverOwnership.ts:203-233）。两道共存探测：pre-lock 旧版 owner 要求「进程存活且进程启动时间早于记录时间」的实证才判在跑（防 PID 复用误判，:96-122）；旧版 boot service（launchd plist 或 systemd 用户单元指向同一 home、服务版本早于 0.1.0，或有延期更新待重启）拒绝启动并给出 `t3 update`/`t3 service restart`/重装指引（:44-57,125-166）。空闲 service launcher 只短暂探测锁，锁的 busy_timeout 250 ms 容忍这种探测（:182-184）。
+- 运行期监督：每 5 秒 stat 锁文件，发现被删除或替换（dev/ino 变化——关闭另一进程的描述符即释放 SQLite POSIX 锁，故只按路径 stat）即记错误日志「另一 server 可能已共享本 home」（serverOwnership.ts:236-287）。
+- desktop launcher 失联监督：内嵌 server 后端启动时捕获父 PID，每 2 秒轮询 ppid，任何父变化（含被 Linux subreaper 收养）即判定 launcher 失联并关停后端——否则孤儿后端会继续握住所有权锁、阻塞替换启动；Windows（保留已退出父进程的 id）与 init 直启（ppid ≤ 1）跳过监督（apps/server/src/launcherWatch.ts:5-32）。
+
 ## 发现清单外的内容
 
 写作中发现但按主题边界未展开、可供后续文档取舍：
@@ -147,4 +171,4 @@ T3Code 以「一台 server（environment）为唯一执行面、多端客户端�
 - `apps/web/src/cloud/` 与 `apps/web/src/browser*`（内置浏览器历史/favicon 状态）属工作台功能细节，本文从简。
 - relay 侧 `previewTunnelSweep`（infra/relay/src/previewTunnelSweep.ts）与 preview 隧道清扫未深挖，可能属于预览能力的云端面。
 - `apps/server/src/cli/consoleStdin.ts`（`t3 thread send` 类命令的 stdin 管道）与 `home-owned`、`keep-server`、`pick-port` 等子命令细节未逐个展开。
-- `packages/client-runtime/src/mcpApps/`、`handoff.ts`、`promptLinks.ts` 等领域模块与本文交叠较浅，未覆盖。
+- `packages/client-runtime/src/mcpApps/` 与 `handoff.ts` 等领域模块与本文交叠较浅，未覆盖；`promptLinks.ts` 的深链落点解析已并入上文「assistant 引用、skills 菜单与 prompt links」。

@@ -20,6 +20,10 @@ Kettu 可把用户自有浏览器（Chrome、Edge、Brave、Arc、Firefox）的�
 
 IPC 面是七个通道 `sign-ins:sources/sites/bring/cancel/brought/remove/offer`（`src/shared/ipc.ts:477-488`）、`sign-ins:changed` 事件（`src/shared/ipc.ts:541`）与 preload 暴露的 `kettu.signIns`（`src/shared/ipc.ts:998-1008`），main 侧注册在 `src/main/ipc.ts:1042-1048`；请求校验限制单次至多 10_000 个站点（`src/main/browser/signins/validate.ts:9`）。开发形态可用 `KETTU_DEV_SIGNIN_HOME` 指向替身主目录连同 `safe-storage.json` 里的测试密码，打包版忽略（`src/main/browser/signins/index.ts:16-20`）。
 
+## 站点图标：回复链接与页面 favicon
+
+回复里的链接与会话打开过的站点显示站点图标，由 main 的 `SiteIcons` 统一管理（`src/main/browser/site-icons.ts`，412 行，装配在 `src/main/index.ts:314-355`）。会话的页面打开一个 origin 即记录该站点；页面声明的图标里取第一个可保留的——http(s) 或 `data:`，且公网页面声明的地址不得指向本机或内网网段（`pickFavicon`，`src/main/browser/site-icons.ts:90-101`），经浏览器自身分区加载：不带 cookie（`credentials: 'omit'`）、`force-cache`、10 秒超时（`src/main/browser/site-icons.ts:374-381`）。同一站点至多 5 秒启动一次加载，画布型页面每帧改名时只保留最新一个（`src/main/browser/site-icons.ts:21`、216-229、326-345）。从未打开过的站点由回复链接触发、从 Google favicon 服务补图——只发主机名且须在 ICANN 公共后缀之下，IP、内网名与带凭据的 URL 一律不发（`src/main/browser/site-icons.ts:103-118`）；加载失败按 30 秒起逐倍退避、上限 10 分钟重试，加载成功的图标不再重复加载（`src/main/browser/site-icons.ts:23-25`、46-48、231-261）。上界：单图标 16 KiB、至多 200 个站点（最久未打开的先出局），持久化在 `state/site-icons.json`（version 1，旧者在前；读取宽松，不合式条目丢弃、文件从不挪作隔离）（`src/main/browser/site-icons.ts:17-19`、147-169、282-292）。窗口经 `browser:site-icons` 一次取全量、`browser:site-icon` 事件跟增量（`src/shared/ipc.ts:499`、539）；「清除浏览数据」时 `clear()` 一并忘掉全部站点（`src/main/browser/site-icons.ts:263-275`）。链接补图不把站点记为「已打开」，首次访问该站点的 origin 确认因此不受影响（`src/main/browser/site-icons.ts:231-238`）。
+
 ## CDP 协议面：可访问性树快照与真实输入
 
 `BrowserCdp` 复用 views 为应答对话框而附着的 debugger（每个页面常驻 attach 1.3），启用 `DOM/Runtime/Log/Network/Accessibility` 五个域并取 frame 树（`src/main/browser/cdp.ts:1-3`、`src/main/browser/cdp.ts:515-549`）。页面快照即可访问性树：对主 frame 与同源子 frame 各取 `Accessibility.getFullAXTree` 合并，`buildOutline` 折叠透明包装节点与重复文本，给每个可操作元素（link/button/textbox/option 等 18 类）编 `eN` ref（映射到 backend DOM id），输出缩进行文本，上限 2000 行后跟"… N more lines"（`src/main/browser/cdp.ts:911-938`、`src/main/browser/cdp.ts:250-314`、`src/main/browser/cdp.ts:175-197`、`src/main/browser/cdp.ts:16`）。

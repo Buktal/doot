@@ -1,6 +1,6 @@
 # T3Code 源码控制、PR 交付与 issue 跟踪
 
-本文覆盖 T3Code 的源码控制集成与 PR 交付闭环：source-control 三层包架构与 8 家 forge、commit-push-PR 一键流、PR 与线程的链接/同步/watch/settlement 联动、review guide 生成、Linear issue 绑定。证据取自源码基线 commit `6ef2c05410b43a06eea6493a0dc66c1c92f5592f`（2026-11-17），引用路径相对 T3Code 仓库根目录。Git 状态、工作区、worktree 与 checkpoint 见 [workspace-checkpoints.md](workspace-checkpoints.md)，本文从 commit 开始。
+本文覆盖 T3Code 的源码控制集成与 PR 交付闭环：source-control 三层包架构与 8 家 forge、commit-push-PR 一键流、PR 与线程的链接/同步/watch/settlement 联动、review guide 生成、分支/diff 审查面（review.* RPC）、Linear issue 绑定。证据取自源码基线 commit `6ef2c05410b43a06eea6493a0dc66c1c92f5592f`（2026-11-17），引用路径相对 T3Code 仓库根目录。Git 状态、工作区、worktree 与 checkpoint 见 [workspace-checkpoints.md](workspace-checkpoints.md)，本文从 commit 开始。
 
 ## source-control 三层包架构
 
@@ -95,6 +95,15 @@ review guide 由设置 `reviewGuidesEnabled` 总开关，关闭时 generate 直�
 5. **归一化**：生成结果对照真实 diff 归一（`normalizeReviewGuide`/`parseReviewGuideChange`），保证引用的行与文件真实存在，随 guide 保存 headSha 与模型选择，供客户端判断 guide 是否已过期（PullRequestReviewGuideService.ts:417-427）。
 
 agent 侧工具为 `write_pull_request_guides`（批量发起，逐项目走各自 checkout）与 `read_pull_request_guide`（apps/server/src/mcp/toolkits/pullRequests/tools.ts:387-420）。
+
+## 分支与 diff 审查面（review.* RPC）
+
+review.* 三个 WS 方法（`review.getBranchCommits`/`review.getDiffPreview`/`review.getDiffFileContents`，packages/contracts/src/rpc.ts:499-501）是客户端在本仓库上检查分支差异与未提交改动的读取面，与上节 PR review guide（面向单个 PR 的生成式产物）是两个域：review.* 无 PR、无生成、直接读本地 git。
+
+- 服务面 `ReviewService` 暴露同名三方法（apps/server/src/review/ReviewService.ts:31-42）。入参 cwd 先 realpath 再校验必须落在 server workspace root 或已知工作区内，否则拒绝（ReviewService.ts:81-101）；无仓库时 `getDiffPreview` 返回空 sources，`getBranchCommits`/`getDiffFileContents` 以「需要 Git 仓库」报错（:102-154）。
+- diff 源类型三种：`working-tree`（未提交改动）、`branch-range`（相对基点的分支区间）、`commit`（单提交，仅单文件读取）；输入可选 `ignoreWhitespace`、`trackedOnly`（跳过 untracked 扫描）、`metadataOnly`（只取统计不要 patch）（packages/contracts/src/review.ts:6-22,42-46）。`getBranchCommits` 返回 sha/subject/committedAt 列表并带 truncated 标记（review.ts:30-41）；preview 源带 diffHash、truncated、`patchesDeferred` 与逐文件 stat（changeType 五类 change/rename-pure/rename-changed/new/deleted 加 additions/deletions）（review.ts:58-82）；`getDiffFileContents` 返回单文件新旧全文，用于展开未变更 diff（review.ts:83-98）。
+- git 实现：working-tree diff 经临时 index 生成——`read-tree --empty` 后加入 untracked 文件，超过 5,000 个文件或 256 MiB 直接不进 review 索引并报告 incomplete；staged deletions 仍从真实 index 读取（apps/server/src/vcs/GitVcsDriverCore.ts:96-98,3628-3735）。branch-range 的基点解析 merge-base，分支基点可固化在 git config `branch.<name>.t3-merge-base-ref`（GitVcsDriverCore.ts:2121,3356-3359,3836）；patch 输出上限 120,000 字节、元数据 16 MiB（GitVcsDriverCore.ts:93-94）。
+- 客户端消费（packages/client-runtime/src/state/review.ts:23-51）：环境域查询原子族，staleTime 5 秒；旧 server 兼容预检——整仓 preview 未完成时先以 `trackedOnly: true` 取一轮（旧 server 忽略该参数、直接返回完整结果），不完整才先发 tracked 部分再取全量；patch 读取经 4 并发信号量。
 
 ## Linear issue 绑定与状态同步
 

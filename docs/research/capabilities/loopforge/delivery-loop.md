@@ -1,6 +1,6 @@
 # LoopForge 需求与交付闭环
 
-源码基线为 `6f606cf2a7354f05d1dbf2085f4eb832b7e89ccb`（2026-11-19）。本文覆盖需求（Issue）实体模型与状态机、AI 澄清（chat-clarify）工作区、SOP 派发操作、「发起 MR」节点的产出契约与 mr 门禁在交付链路中的行为、定时 SOP 的工作分支集成例程（直推与工蜂 MR 自动合并）、GitHub PR 与工蜂 MR 的交付状态跟踪轮询、需求完结与重开，以及对话工作区中 Agent 自推 PR/MR 的自动登记归属。门禁（command/manual/mr）的定义模型与节点内执行顺序归 [sop-orchestration.md](./sop-orchestration.md)；Git/平台凭据的注入机制归 [sandbox-isolation.md](./sandbox-isolation.md)；TAPD/工蜂同步的 API 面与适配器细节归 [api-mcp-and-assets.md](./api-mcp-and-assets.md)（本文只写同步结果对需求生命周期的约束）。
+源码基线为 `6f606cf2a7354f05d1dbf2085f4eb832b7e89ccb`（2026-11-19）。本文覆盖需求（Issue）实体模型与状态机、AI 澄清（chat-clarify）工作区、SOP 派发操作、「发起 MR」节点的产出契约与 mr 门禁在交付链路中的行为、定时 SOP 的工作分支集成例程（直推与工蜂 MR 自动合并）、GitHub PR 与工蜂 MR 的交付状态跟踪轮询、需求完结与重开，以及对话工作区中 Agent 自推 PR/MR 的自动登记归属。门禁（command/manual/mr）的定义模型与节点内执行顺序归 [sop-orchestration.md](./sop-orchestration.md)；Git/平台凭据的注入机制与来源管理归 [sandbox-isolation.md](./sandbox-isolation.md)；TAPD/工蜂同步的 API 面与适配器细节归 [api-mcp-and-assets.md](./api-mcp-and-assets.md)（本文只写同步结果对需求生命周期的约束）。
 
 ## 需求实体与状态机
 
@@ -12,7 +12,7 @@
 
 ## 工作分支命名与多仓库绑定
 
-派发未选择已有分支时，工作分支名由 `DefaultWorkBranch` 生成：TAPD 需求 `feature/story-{tapdId}-{时间戳}`、工蜂 issue `feature/fix-issue-{iid}-{时间戳}`、平台需求 `feature/requirement-{number}-{时间戳}`，时间戳粒度为分钟（`internal/domain/work_branch.go:9-40`）；任意值经 `SafeGitRefSegment` 清洗为单段 git ref（小写字母/数字/`-`/`_`，64 字符截断，清洗为空回落 `run`，`internal/domain/work_branch.go:63-80`）。逐仓库分支解析 `WorkBranchForRepository`：`RepositoryBranches` 优先，仅单仓库时回落 legacy `BaseBranch`（`internal/domain/issue.go:141-150`）。仓库校验集中在 `bindIssueRepositories`：仓库必须属于需求所在项目，空列表回落项目默认仓库（`internal/httpapi/issues.go:628-651`）。
+派发未选择已有分支时，工作分支名由 `DefaultWorkBranch` 生成：TAPD 需求 `feature/story-{tapdId}-{时间戳}`、工蜂 issue `feature/fix-issue-{iid}-{时间戳}`、平台需求 `feature/requirement-{number}-{时间戳}`，时间戳粒度为分钟（`internal/domain/work_branch.go:9-40`）；任意值经 `SafeGitRefSegment` 清洗为单段 git ref（小写字母/数字/`-`/`_`，64 字符截断，清洗为空回落 `run`，`internal/domain/work_branch.go:63-80`）。逐仓库分支解析 `WorkBranchForRepository`：`RepositoryBranches` 优先，仅单仓库时回落 legacy `BaseBranch`（`internal/domain/issue.go:141-150`）。仓库校验集中在 `bindIssueRepositories`：仓库必须属于需求所在项目，空列表回落项目默认仓库（`internal/httpapi/issues.go:628-651`）。项目目录的归档式删除与仓库标识/集成分支的保存推导语义归 [api-mcp-and-assets.md](./api-mcp-and-assets.md#项目与仓库目录管理语义)。
 
 ## AI 澄清（chat-clarify）
 

@@ -29,14 +29,14 @@
 | 能力域 | T3Code | ZCode | Kettu | LoopForge |
 | --- | --- | --- | --- | --- |
 | Agent/Provider 接入与协议适配 | [provider-adapters](t3code/provider-adapters.md) | [model-provider-runtime](zcode/model-provider-runtime.md) | [agent-protocol-adapters](kettu/agent-protocol-adapters.md) | [executor-providers](loopforge/executor-providers.md) |
-| Provider 安装/授权/凭据 | [provider-lifecycle](t3code/provider-lifecycle.md) | —（内置 Provider 配置，见 model-provider-runtime） | —（用户自备 CLI，见 agent-protocol-adapters） | （并入 executor-providers） |
+| Provider 安装/授权/凭据 | [provider-lifecycle](t3code/provider-lifecycle.md) | —（内置 Provider 配置，见 model-provider-runtime） | —（agent 安装/登录生命周期并入 [agent-protocol-adapters](kettu/agent-protocol-adapters.md)） | （并入 executor-providers） |
 | 会话运行时与编排 | [thread-management](t3code/thread-management.md)、[orchestration-core](t3code/orchestration-core.md) | [agent-session-runtime](zcode/agent-session-runtime.md) | [sessions-and-tasks](kettu/sessions-and-tasks.md) | [sop-orchestration](loopforge/sop-orchestration.md) |
 | 宿主/进程架构 | —（server 单进程，见 orchestration-core） | [desktop-host-process](zcode/desktop-host-process.md) | [host-architecture](kettu/host-architecture.md) | [deployment-and-operations](loopforge/deployment-and-operations.md) |
 | 权限、审批与安全 | [permissions-approvals](t3code/permissions-approvals.md) | [permission-mode-approval](zcode/permission-mode-approval.md) | [permissions-and-safety](kettu/permissions-and-safety.md) | [run-approval-recovery](loopforge/run-approval-recovery.md) |
 | 沙箱与隔离 | —（无容器沙箱，见 permissions-approvals 边界） | —（进程隔离，见 desktop-host-process） | —（无容器沙箱，见 permissions-and-safety 边界） | [sandbox-isolation](loopforge/sandbox-isolation.md) |
 | MCP/hooks/命令扩展 | [mcp-tool-surface](t3code/mcp-tool-surface.md) | [mcp-hooks-commands](zcode/mcp-hooks-commands.md) | [mcp-service-and-extensions](kettu/mcp-service-and-extensions.md) | [api-mcp-and-assets](loopforge/api-mcp-and-assets.md) |
 | 插件与技能体系 | —（无插件体系） | [plugins-skills](zcode/plugins-skills.md) | —（marketplace 见 mcp-service-and-extensions） | —（角色资产见 api-mcp-and-assets） |
-| 内置工具与子代理 | （并入 provider-adapters/thread-management） | [tools-subagents-workflow](zcode/tools-subagents-workflow.md) | （并入 sessions-and-tasks） | （角色即子代理，见 sop-orchestration/conversation-workbench） |
+| 内置工具与子代理 | （并入 provider-adapters/thread-management） | [tools-subagents-workflow](zcode/tools-subagents-workflow.md)（含 App Control 产品会话控制） | （会话工具与 hand-off 见 sessions-and-tasks；终端工具见 host-architecture「终端宿主」，browser/computer/device 见 browser-computer-devices，Kettu MCP 服务工具组见 mcp-service-and-extensions） | （角色即子代理，见 sop-orchestration/conversation-workbench） |
 | 工作区、检查点与回滚 | [workspace-checkpoints](t3code/workspace-checkpoints.md) | （fork/rewind 见 agent-session-runtime） | （worktree 见 artifacts-and-git-delivery） | （工作区生命周期见 run-approval-recovery） |
 | Git/PR 交付闭环 | [source-control-delivery](t3code/source-control-delivery.md) | （Git 面板见 ui-workbench-rendering） | [artifacts-and-git-delivery](kettu/artifacts-and-git-delivery.md) | [delivery-loop](loopforge/delivery-loop.md) |
 | 自动化调度与渠道 | （定时任务见 thread-management） | [automation-bots-channels](zcode/automation-bots-channels.md) | （routines 见 sessions-and-tasks） | [scheduled-tasks](loopforge/scheduled-tasks.md) |

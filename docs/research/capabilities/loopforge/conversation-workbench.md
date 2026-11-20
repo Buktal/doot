@@ -1,6 +1,6 @@
 # LoopForge 对话工作台与前端
 
-源码基线 `6f606cf2a7354f05d1dbf2085f4eb832b7e89ccb`（2026-11-19）。本文覆盖 LoopForge 的对话工作台子系统：Main Bot 会话模型与排队/引导、Space/Room 协作模型（含已退役的群组任务遗产）、角色原生子 Agent 调用、三档确认模式与 PreToolUse 审批网关、会话 MCP 网关（CLI 的平台工具面）、对话工作区生命周期、运行面板的实时浏览器视图与 dev server 原生预览、企业微信 Bot 卡片与通知，以及 React chatbot + 原生 JS 管理界面两套前端形态。SOP 引擎侧的审批操作集与运行恢复见 run-approval-recovery.md；沙箱隔离与 Git 凭据见 sandbox-isolation.md；REST/MCP API 整体面见 api-mcp-and-assets.md。
+源码基线 `6f606cf2a7354f05d1dbf2085f4eb832b7e89ccb`（2026-11-19）。本文覆盖 LoopForge 的对话工作台子系统：Main Bot 会话模型与排队/引导、会话 fork/edit、Space/Room 协作模型（含已退役的群组任务遗产）、角色原生子 Agent 调用、三档确认模式与 PreToolUse 审批网关、会话 MCP 网关（CLI 的平台工具面）、对话工作区生命周期、运行面板的实时浏览器视图与 dev server 原生预览、运行工作区在线编辑面、企业微信 Bot 卡片与通知，以及 React chatbot + 原生 JS 管理界面两套前端形态。SOP 引擎侧的审批操作集与运行恢复见 run-approval-recovery.md；沙箱隔离与 Git 凭据见 sandbox-isolation.md；REST/MCP API 整体面见 api-mcp-and-assets.md。
 
 ## Main Bot 会话模型与排队/转向
 
@@ -10,7 +10,9 @@
 
 排队发生在前端：回复运行期间发送的消息进入按会话划分的 localStorage 队列（`agentflow.native-chat.queue.v1`），轮次结束后逐条发出；用户停止回复时队列挂起（held），发送失败的消息回到队首并默认等待用户而非循环重试；页面重载后队列一律挂起，不会在用户背后自动发送。`chatbot/src/message-queue.js:1-100`。生成中的会话还可以「转向」（steer）：`POST /api/assistant/sessions/:id/generation/steer` 在运行中写入一条新指令，当前轮被标记 USER_STEER 终止后保留已写出的段落与工具行，平台自动以新指令开启下一轮 generation（followSteer）；转向可在途中更换模型与审批模式，拒绝换 CLI 时当前轮继续运行。`internal/httpapi/server.go:311-316`、`internal/httpapi/assistant_generation.go:435-465,468-583,633-679`。
 
-首次使用的引导由 QuickAccessWizard 承担：四步向导依次是「凭据与授权」（CodeBuddy Key 或平台共享 Key）、「项目与仓库」、「默认角色与 SOP」（默认绑定 generic-backend-delivery）、「完成」。`chatbot/src/QuickAccessWizard.jsx:50-65`。会话标题默认取首条用户消息前 36 个字符（后台模型可再生成，用户改名后不再覆盖）。`internal/httpapi/assistant_generation.go:168-182`、`internal/domain/assistant.go:193-199`。
+会话还支持消息级编辑与分叉，都只作用于用户消息（路由 `internal/httpapi/server.go:327,333`）。`POST /api/assistant/sessions/:id/edit` 用新内容替换该用户消息起的后续历史：乐观锁要求请求携带的 `updatedAt` 与会话当前值一致，否则 409；跨用户的附件按原属主复制给编辑者；共享 SOP 会话的分支会话编辑会写回主会话；已执行动作的副作用与幂等回执存放在独立存储中，不随历史改写（`internal/httpapi/assistant_fork.go:147-219`）。`POST /api/assistant/sessions/:id/fork` 复制所选用户消息之前的全部历史并放入改写后的这条消息，生成分支会话：标题取「分支 · 」加新消息前 28 字，落 `ParentSessionID`/`RootSessionID`/`ForkMessageIndex` 分支字段（RootSessionID 为空时根指向原会话），共享会话的分支 ID 加 `sop-branch-` 前缀；继承的 assistant 草稿标 `inherited` 只作历史展示、不再是待审批按钮；跨用户附件同样复制；原会话生成进行中须先停止（`internal/httpapi/assistant_fork.go:17-114`）。chatbot 在用户消息上提供「编辑消息」与「从此处创建分支」两个入口，分别调 edit 与 fork（`chatbot/src/App.jsx:1646-1672`、`chatbot/src/useChat.js:1119-1122`）；两条路径都触碰上文「重复提交拒绝」所依赖的历史比对——任何已存消息被改动后，提交新消息一律要求重新打开会话。
+
+首次使用的引导由 QuickAccessWizard 承担：四步向导依次是「凭据与授权」（第一步描述即「GitHub 访问与模型密钥」：GitHub 连接或访问令牌，加上 CodeBuddy Key 或平台共享 Key）、「项目与仓库」、「默认角色与 SOP」（默认绑定 generic-backend-delivery）、「完成」。`chatbot/src/QuickAccessWizard.jsx:47-70`，GitHub 连接的凭据面见 sandbox-isolation.md「凭据来源与管理面」。会话标题默认取首条用户消息前 36 个字符（后台模型可再生成，用户改名后不再覆盖）。`internal/httpapi/assistant_generation.go:168-182`、`internal/domain/assistant.go:193-199`。
 
 项目会话在入口统一校验项目访问权限：所有具备访问权限的成员（含 viewer）拥有同一会话的完整操作权限（继续讨论、编辑消息、停止任意成员发起的回复、选环境、用工作区），内部不再按创建者或项目角色二次限制；但模型调用、Git 推送与 PR 每轮使用**当前发言人**的个人凭据。`docs/conversation-workspaces.md:13`。
 
@@ -115,6 +117,17 @@ assisted 的审查器改编自 openai/codex 的 Guardian：在一个无工具的
 WebSocket 流把帧长轮询搬到浏览器一侧、经一条连接推送（`internal/httpapi/browser_stream.go:17-19`）：面板下行只发 BrowserRequest JSON（读限 256 KiB），上行二进制消息是 JPEG 帧、文本消息是剩余状态或操作错误（58-61、88-108）。帧侧常驻 3 个并行 frame 长轮询（每个在浏览器侧最多等 3 秒、发起间隔 15ms），帧一捕获即推送，而不是等上一帧送达后再跑一个往返（26-36、195-272）；状态消息按内容去重、帧按序号去重，面板重开导致序列号倒退时重置（308-343）；输入命令按序执行并合并排队中的批量指针事件，慢往返不重放过时的移动（110-170）；20 秒 ping / 60 秒 pong 保持连接，每 10 秒重读运行现场（浏览器可能已换执行端，274-305）。权限分两档：status/frame 等只读操作登录即可，其余操作要求对该运行的控制权（`internal/httpapi/browser.go:27,49-52`、`internal/httpapi/browser_stream.go:143-148`）。只有操作浏览器才登记为工作区使用（每分钟去重一次），忘关的面板页不会把沙箱钉住（`internal/httpapi/browser.go:29-31,116-134`）。
 
 dev server 原生预览：`devServerHost` 中间件挂在路由之前（`internal/httpapi/server.go:208`），把 `/devpreview/{runID}/{port}/` 前缀下的请求经浏览器操作通道转发进沙箱网络命名空间里的开发服务器，用户的浏览器原生渲染页面（输入、滚动、devtools），markup、module imports 与 stylesheets 按前缀重写并注入 history shim（`internal/httpapi/browser_devserver.go:24-33,66-98`）；dev 页面漏到根路径的请求（模块导入、资源、链接、表单）按 Referer 重定向回前缀（100-131）；Agent 以 file:// 打开的工作区文件同样经 `/devpreview/{runID}/file/{绝对路径}` 原生转发、始终 `no-cache` 重验证（434-501）。转发请求按白名单过滤头（Authorization 与 `X-Forwarded-*` 等身份/代理头留在平台侧）、Cookie 按运行+端口命名空间化、剔除妨碍侧栏嵌入的响应头并改写 Location/Set-Cookie/ETag（223-283、287-335、337-415）；目标浏览器未启动时先 Ensure 再转发，失败在此应答（188-207）；WebSocket 升级不支持（热更新），提示改后刷新（135-138）。前端 AgentBrowser 对 dev server 地址与 file:// 地址走原生 iframe、其余走实况投屏，回复里的页面地址可点击直达该页签（`chatbot/src/AgentBrowser.jsx:15-22`、`chatbot/src/agent-browser-links.js`）。
+
+## 运行工作区在线编辑面
+
+任务面板的 WorkspaceIDE 组件让人在 Agent 运行的同时在线编辑运行工作区（CHANGELOG 0.4.0 #211；表结构 `migrations/011_run_workspace_editor.sql` 给 runs 加 `workspace_editor_id` 与 `workspace_edit_until`）。路由集中在 `internal/httpapi/server.go:527-544`：takeover/release（527-528）、快照恢复（529-530）、preparation/use（531-533）、文件写（534）与终端（535）是写面，workspace 的 tree/file/log/commit/diff/search（538-544）是只读面；浏览器流（536-537）见上文。写操作的权限入口 `workspaceEditActor`（`internal/httpapi/run_workspace_edit.go:18-52`）：登录 + `workspaceEditAllowed`——平台管理员、项目 Owner、无主无成员的项目、非 viewer 项目成员，个人工作区仅责任人本人（133-156）；子 SOP 运行的工作区归属父运行，提示从父任务进入（42-50）；会话网关代发的对话工具沿用其认证入口的项目访问，不适用任务面板编辑策略（37-40）。
+
+- **takeover/release**：takeover 保留给旧客户端，不暂停任何东西——人随时可以编辑；其作用是拿 `AcquireWorkspaceEditor` 编辑租约并返回 15 分钟 `expiresAt`。release 释放租约，并顺带关闭该用户在本运行的全部终端（本地与 runner 两侧）（`internal/httpapi/run_workspace_edit.go:53-75,266-284`）。
+- **文件写**：请求体 ≤2 MiB，`path/content/expectedSha256` 乐观并发（SHA 不符即 409）；runner 执行的运行经 runner 工作区通道转发写入，本地运行落 `runtime.WriteWorkspaceFile`；写入成功即追加 `workspace.changed` 事件——「工作区文件已修改，之前的检查仅供历史参考」（`internal/httpapi/run_workspace_edit.go:76-131`）。
+- **终端**：open/input 经 PTY，按运行现场三路派发（本地、runner、远端宿主）；runner 在创建 PTY 前先拒绝忙租约，冲突以可重试的 `workspace_busy` 码返回；终端收到输入同样追加 `workspace.changed`（173-265）。
+- **租约与栅栏的衔接**：全部写操作经 `withWorkspaceWriter` 取/续对话工作区租约并确保快照已恢复，再按「Main Bot 共享工作区 / 普通任务编辑」选择编辑租约（286-310）；仍在运行的 SOP 上的 IDE 请求带 `ConcurrentEdit` 标记，与 Agent 任务并发共存（共享其栅栏）而非等待其停机，已结束运行保持独占栅栏（312-317）；Main Bot 会话工作区按 live 规则处理（无 SOP 栅栏，319-326）。只读探测 `workspaceWritable`：Main Bot 要求活工作区、waiting-且-请求暂停或终态，SOP 运行要求 `HumanEditable` 加编辑权限（158-171）。
+
+快照恢复与空闲回收机制归 [run-approval-recovery.md](./run-approval-recovery.md)；按轮租约的对话工作区生命周期见上文「对话工作区」。
 
 ## Bot 卡片与通知
 
