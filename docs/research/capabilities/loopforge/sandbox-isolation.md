@@ -1,6 +1,6 @@
 # LoopForge 沙箱隔离与凭据边界
 
-LoopForge 以「每运行一个沙箱」为执行前提：SOP 与对话工作区的所有 Agent CLI 命令都跑在隔离环境中，平台进程持有全部凭据、按命令生命周期借出。本文覆盖 Docker 容器参数与网络策略、bwrap/seatbelt native 沙箱、沙箱资产在容器内的生效机制、Git HTTPS/SSH 凭据的按轮注入与清扫、gitegress 出网白名单，以及明示的可信团队边界。基线 commit `6f606cf2a7354f05d1dbf2085f4eb832b7e89ccb`（2026-11-19）。
+LoopForge 以「每运行一个沙箱」为执行前提：SOP 与对话工作区的所有 Agent CLI 命令都跑在隔离环境中，平台进程持有全部凭据、按命令生命周期借出。本文覆盖 Docker 容器参数与网络策略、bwrap/seatbelt native 沙箱、沙箱资产在容器内的生效机制、每运行 Agent 浏览器、Git HTTPS/SSH 凭据的按轮注入与清扫、gitegress 出网白名单，以及明示的可信团队边界。基线 commit `6f606cf2a7354f05d1dbf2085f4eb832b7e89ccb`（2026-11-19）。
 
 ## 沙箱驱动与选择
 
@@ -65,6 +65,19 @@ macOS 无每进程挂载命名空间，seatbelt 以策略文件实现（`interna
 - 环境定义（install.sh）：仅 process/local 驱动激活。目录内环境写入工作区 `.agentflow/environment/<id>`，`install.sh` 以内容哈希 stamp 幂等执行（沙箱内跑 `sh install.sh`，成功后写 `.install-stamp`），激活 overlay 注入 `AGENTFLOW_ENVIRONMENT`/`AGENTFLOW_ENVIRONMENT_ROOT`/`PREFIX` 并把环境 bin 目录前置到 PATH，同时写 `ZDOTDIR`/`BASH_ENV` 登录 shell 钩子防止登录 shell 重置 PATH（`internal/runtime/sandbox_environment.go:43-131,165-184`）。Docker 驱动不激活环境定义，一切依赖来自镜像（44-47）。
 - Dockerfile 定义：构建上下文写入工作区 `.agentflow/docker/<id>`（附属文件经相对路径校验防逃逸），按「Dockerfile 内容 + 排序后的附属文件」内容哈希生成 `agentflow-img-*` 缓存标签，命中即不重建（`internal/runtime/sandbox_docker.go:864-924`）。构建无输出 10 分钟判停（`AGENTFLOW_DOCKER_BUILD_STALL_TIMEOUT`），默认无总时长上限（928-947）。内容恰好等于内置 `IsolatedDockerfile`（node:22-bookworm + git/openssh-client/python3/ripgrep/curl + npm 全局装 codex/claude-code/codebuddy）时不构建，直接要求 `AGENTFLOW_ISOLATED_IMAGE` 指向的镜像已存在（949-958）；平台启动时后台预热一次（30 分钟超时，962-978）。
 - 按需 CLI 安装：沙箱镜像缺 CLI 时，先以任务用户 PATH 探测（exit 127 判缺失），再以 `docker exec --user 0:0` 在 `/opt/loopforge/conversation-cli` 安装并保持任务 UID 身份（含 `/etc/passwd` NSS 条目补写），最后以任务用户验证可执行；10 分钟超时，同容器并发安装串行化（`internal/runtime/conversation_sandbox.go:184-260`）。平台自带的 Node/npm/Python 工具链目录只读挂载、按 `.interp` ELF 解释器探测后追加到 PATH 尾部，镜像自带工具优先（`internal/runtime/toolchain.go:16-38`、`docs/deployment.md:18`）。
+
+## 每运行 Agent 浏览器
+
+每个运行默认附带一个专属 Agent 浏览器：平台按沙箱类型就地准备一份真实 Chromium，以保留 MCP server `agentflow-browser`（Transport http/stdio）挂进本次调用，Agent 经 Playwright MCP 工具（`mcp__agentflow-browser__*`）打开网页、点击、填表、截图（`internal/runtime/browser.go:32-38`、`131-138`）。任务面板实时查看并接管同一浏览器的视图与转发面归 conversation-workbench.md。`AGENTFLOW_BROWSER=off`（或 `0`/`false`/`no`）关闭默认开启（`internal/runtime/browser.go:42-48`）；进程内 mock provider 与 go test 下的执行器默认跳过，`AGENTFLOW_BROWSER=always` 强制开启（`internal/runtime/browser.go:52-60`）。
+
+挂接点在 `ExecutorRunner.Run`：MCP 资产物化前发现 `options.BrowserMCP` 为空且执行器需要浏览器时调用 `EnsureSandboxBrowser`（`internal/runtime/runner.go:26-27`；SOP agent 节点经 `internal/engine/node_execute.go:806` 进入该路径，远程执行机器的 runner 守护进程同样挂接，`internal/runner/daemon.go:853-854`）。浏览器 MCP 在执行宿主上解析，不随调用定义发给 runner（`internal/runtime/runtime.go:95-96`）；解析成功即并入调用的 MCP server 列表，并在提示词尾部追加使用指引——这是真实浏览器、不要自行安装或启动浏览器、用户能在面板实时看到并接管、截图等输出写 `.agentflow/browser/`（`internal/runtime/materialize.go:170-175`）。
+
+`EnsureSandboxBrowser` 按 unwrap 后的沙箱类型分派（`internal/runtime/browser.go:87-114`），失败只发 `browser.unavailable` warn 遥测、不阻断节点——本节点没有浏览器工具继续跑（107-112）：
+
+- **Docker 沙箱 → sidecar 容器**：镜像由 embed 的 `browser_assets/{Dockerfile,entrypoint.sh,cdp-relay.mjs}` 构建，按资产内容哈希命名 `agentflow-browser-<sha256 前 16>`，可 `AGENTFLOW_BROWSER_IMAGE` 覆盖或预拉取（embed `internal/runtime/browser.go:29-30`、命名 156-177；构建 15 分钟超时，242-243）。镜像基于 node:22-bookworm-slim 安装 Chromium 与中文字体、npm 全局装官方 `@playwright/mcp@0.0.83`；entrypoint.sh 以崩溃重启循环跑 headless Chromium（CDP 监听 127.0.0.1:9222），经 cdp-relay.mjs 等待 CDP 就绪（最长 60 秒）后由 playwright-mcp 监听 8931（`internal/runtime/browser_assets/Dockerfile`、`internal/runtime/browser_assets/entrypoint.sh`）；cdp-relay 把浏览器级 CDP WebSocket 桥成 stdio 行分隔 JSON，控制面经 `docker exec` 到达 Chromium 而不暴露端口（`internal/runtime/browser_assets/cdp-relay.mjs`）。sidecar 容器名 `<沙箱容器名>-browser`，`--network container:<沙箱容器>` 共享沙箱网络命名空间（因此先 `ensureStarted` 起沙箱），`--cap-drop=ALL --security-opt no-new-privileges --shm-size 512m`，工作区以同路径 bind 进容器并注入 `AGENTFLOW_BROWSER_OUTPUT=/workspace/.agentflow/browser`（`internal/runtime/browser.go:229-260`）。就绪探测在容器内轮询 `127.0.0.1:8931/mcp`，上限 60 秒（261-264、268-284），返回 `URL = http://127.0.0.1:8931/mcp` 的 HTTP MCP（265）。
+- **其余驱动（无沙箱、local、process/seatbelt/bwrap）→ 宿主 Chromium 子进程**：`FindChromium` 按 `AGENTFLOW_CHROMIUM` → PATH 常见二进制名（chromium/google-chrome/edge 等）→ macOS 应用路径 → Playwright 缓存目录定位（`internal/runtime/browser.go:492-521`）；Chromium 以独立进程组 `--headless=new --remote-debugging-port=0` 启动（root 下追加 `--no-sandbox --disable-dev-shm-usage`），profile 置于系统临时目录 `<tmp>/agentflow-browser/<runID清洗>/profile`，等待 `DevToolsActivePort` 最多 20 秒后把含 PID/属主/WS 地址的 endpoint.json 落盘（316-375）；`agentflow-browser` 以 stdio 形态返回 `npx -y @playwright/mcp@0.0.83 --cdp-endpoint http://127.0.0.1:<port> --shared-browser-context --output-dir <workspace>/.agentflow/browser`（本机有 `playwright-mcp` 二进制时直用，369-374）。
+
+同一运行的浏览器只准备一份、后续调用复用：sidecar 按「容器存活 + 镜像一致 + run label 匹配」复用，否则删掉重建（249-260）；宿主浏览器按 runID 复用未退出的实例（324-331）。生命周期随沙箱：Docker sidecar 在沙箱容器拆除时一并删除（`internal/runtime/sandbox_docker.go:91`）；宿主浏览器按工作区关联，local/process 沙箱关闭时停止（`internal/runtime/sandbox_local.go:27`、`internal/runtime/sandbox_process.go:105`），另有每分钟一次的收割——工作区已消失或属主进程已死的实例按 endpoint.json 清理，覆盖无 Close 钩子的普通 runner 任务与属主崩溃场景（`internal/runtime/browser.go:437-484`）。渲染缩放 `AGENTFLOW_BROWSER_SCALE` 取 1–3、默认 2（144-150）。
 
 ## 私有 HOME 与符号链接逃逸防护
 

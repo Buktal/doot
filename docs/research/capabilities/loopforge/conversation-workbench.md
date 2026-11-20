@@ -1,6 +1,6 @@
 # LoopForge 对话工作台与前端
 
-源码基线 `6f606cf2a7354f05d1dbf2085f4eb832b7e89ccb`（2026-11-19）。本文覆盖 LoopForge 的对话工作台子系统：Main Bot 会话模型与排队/引导、Space/Room 协作模型（含已退役的群组任务遗产）、角色原生子 Agent 调用、三档确认模式与 PreToolUse 审批网关、会话 MCP 网关（CLI 的平台工具面）、对话工作区生命周期、企业微信 Bot 卡片与通知，以及 React chatbot + 原生 JS 管理界面两套前端形态。SOP 引擎侧的审批操作集与运行恢复见 run-approval-recovery.md；沙箱隔离与 Git 凭据见 sandbox-isolation.md；REST/MCP API 整体面见 api-mcp-and-assets.md。
+源码基线 `6f606cf2a7354f05d1dbf2085f4eb832b7e89ccb`（2026-11-19）。本文覆盖 LoopForge 的对话工作台子系统：Main Bot 会话模型与排队/引导、Space/Room 协作模型（含已退役的群组任务遗产）、角色原生子 Agent 调用、三档确认模式与 PreToolUse 审批网关、会话 MCP 网关（CLI 的平台工具面）、对话工作区生命周期、运行面板的实时浏览器视图与 dev server 原生预览、企业微信 Bot 卡片与通知，以及 React chatbot + 原生 JS 管理界面两套前端形态。SOP 引擎侧的审批操作集与运行恢复见 run-approval-recovery.md；沙箱隔离与 Git 凭据见 sandbox-isolation.md；REST/MCP API 整体面见 api-mcp-and-assets.md。
 
 ## Main Bot 会话模型与排队/转向
 
@@ -108,6 +108,14 @@ assisted 的审查器改编自 openai/codex 的 Guardian：在一个无工具的
 
 交付闭环：项目对话中 agent 自己推的 PR 由平台在每轮回复保存前自动登记——扫描工作区两层目录内的 git 检出，用本轮发言人 Token 查 github.com 最近创建的 PR，满足「作者是该 Token 用户、创建晚于工作区创建、头提交是工作区某本地分支当前提交、未关闭或已合入、且无其他需求跟踪」才登记，避免误登记同一用户在别处开的 PR；未关联需求时优先复用会话已关联的未完成需求，否则以首个 PR 标题建本地需求。`docs/conversation-workspaces.md:62-66`。
 
+## 运行面板的实时浏览器视图
+
+任务侧栏的「浏览器」页签（chatbot 的 AgentBrowser 组件）实时展示并接管运行自带的 Agent 浏览器——与 sandbox-isolation.md 描述的每运行浏览器是同一实例；Main Bot 与阶段 Agent 经会话网关的 `workbench_browser_*` 平台工具（navigate/snapshot/click/type/press/screenshot/tabs）驱动它，普通对话未开工作区时报错引导先 `workbench_workspace_open`（`internal/httpapi/assistant_browser.go:17-56`）。控制面入口两个：`POST /api/runs/:id/browser`（单次 BrowserRequest 派发）与 `GET /api/runs/:id/browser/stream`（面板常驻的 WebSocket 推送）（`internal/httpapi/server.go:536-537`）。浏览器不随面板所在进程走，handler 按运行现场三路派发：runner 执行的运行经 runner 控制通道转发、工作区在远端宿主的经 checkpoint 通道转发、同进程的直接处理（`internal/httpapi/browser.go:64-109`；超时 15 秒，dev server 的 http/file 操作 90 秒，首次 Ensure 给镜像构建留 4 分钟，68-76）。
+
+WebSocket 流把帧长轮询搬到浏览器一侧、经一条连接推送（`internal/httpapi/browser_stream.go:17-19`）：面板下行只发 BrowserRequest JSON（读限 256 KiB），上行二进制消息是 JPEG 帧、文本消息是剩余状态或操作错误（58-61、88-108）。帧侧常驻 3 个并行 frame 长轮询（每个在浏览器侧最多等 3 秒、发起间隔 15ms），帧一捕获即推送，而不是等上一帧送达后再跑一个往返（26-36、195-272）；状态消息按内容去重、帧按序号去重，面板重开导致序列号倒退时重置（308-343）；输入命令按序执行并合并排队中的批量指针事件，慢往返不重放过时的移动（110-170）；20 秒 ping / 60 秒 pong 保持连接，每 10 秒重读运行现场（浏览器可能已换执行端，274-305）。权限分两档：status/frame 等只读操作登录即可，其余操作要求对该运行的控制权（`internal/httpapi/browser.go:27,49-52`、`internal/httpapi/browser_stream.go:143-148`）。只有操作浏览器才登记为工作区使用（每分钟去重一次），忘关的面板页不会把沙箱钉住（`internal/httpapi/browser.go:29-31,116-134`）。
+
+dev server 原生预览：`devServerHost` 中间件挂在路由之前（`internal/httpapi/server.go:208`），把 `/devpreview/{runID}/{port}/` 前缀下的请求经浏览器操作通道转发进沙箱网络命名空间里的开发服务器，用户的浏览器原生渲染页面（输入、滚动、devtools），markup、module imports 与 stylesheets 按前缀重写并注入 history shim（`internal/httpapi/browser_devserver.go:24-33,66-98`）；dev 页面漏到根路径的请求（模块导入、资源、链接、表单）按 Referer 重定向回前缀（100-131）；Agent 以 file:// 打开的工作区文件同样经 `/devpreview/{runID}/file/{绝对路径}` 原生转发、始终 `no-cache` 重验证（434-501）。转发请求按白名单过滤头（Authorization 与 `X-Forwarded-*` 等身份/代理头留在平台侧）、Cookie 按运行+端口命名空间化、剔除妨碍侧栏嵌入的响应头并改写 Location/Set-Cookie/ETag（223-283、287-335、337-415）；目标浏览器未启动时先 Ensure 再转发，失败在此应答（188-207）；WebSocket 升级不支持（热更新），提示改后刷新（135-138）。前端 AgentBrowser 对 dev server 地址与 file:// 地址走原生 iframe、其余走实况投屏，回复里的页面地址可点击直达该页签（`chatbot/src/AgentBrowser.jsx:15-22`、`chatbot/src/agent-browser-links.js`）。
+
 ## Bot 卡片与通知
 
 通知渠道是企业微信 AI Bot。平台为每个启用交互的 Bot 维持到 `wss://openws.work.weixin.qq.com`（可用 `AGENTFLOW_WECOM_WS_URL` 覆盖）的 WebSocket 长连接：3 秒对账循环增删连接，连接以租约声明所有权并每 10 秒续租，断线按 1 秒起指数退避重连（上限 30 秒）。消息与卡片回调规范化后入库排队（正文 16000 字符截断，支持文本与语音，卡片事件须为 template_card_event）；处理循环每 300ms 领取一条，普通消息先流式回「已收到，正在处理…」再调模型（单轮 2 分钟超时）；排队超过 10 分钟未处理的消息停止自动执行并要求用户重发；`/new` 等指令可开新会话。`internal/botinteraction/service.go:44-49,126-192,197-247,299-462`。
@@ -122,4 +130,4 @@ Bot 身份与平台账号经 BotUserBinding 绑定（按外部 Bot ID 划分命�
 
 平台有两套前端。管理界面在 `web/`，无框架原生 JS + vendored Monaco（boot.js/app.js + 按域拆分的 app/*.js，含 flow-canvas 编排画布、approvals、bots 等），随 Go 二进制 embed；中英双语。`web/embed.go:5-6`。聊天前端是独立 React 包 `chatbot/`（React 19.3.1 + Vite 6.4.5 构建到 `web/native-chat`，由 Docker 构建阶段产物校验 `web/native-chat/index.html`），依赖 react-markdown + remark-gfm + dompurify 渲染、mermaid 画图、pptxgenjs 导出演示；测试用 vitest + Playwright。`chatbot/package.json:10-37`、`chatbot/vite.config.js:7`、`Dockerfile:6-12,28`。
 
-chatbot 的会话视图围绕对话工作台组装：ActivityTrace（执行流，按 Parent 归组子 Agent 派发）、SubagentSession（子 Agent 的 Input/Output 侧栏）、NativeApprovalPanel（原生审批卡）、QueuedMessages（排队消息）、PermissionPicker（三档审批模式选择，未绑定账号时强制 confirm）、SandboxPicker/ExecutionMachinePicker（环境与执行机器）、SopRunPanel（lane 投影）、ArtifactPanel/ChangesPanel（产物与工作区变更）、AgentBrowser（浏览器工具）、WorkspaceIDE 等。`chatbot/src/`（组件清单）。生成流式更新优先走 SSE：`EventSource` 订阅 `/api/assistant/sessions/{id}/generation?stream=1`，断开或不可用时回退 2 秒轮询（带 `after` 序号游标增量拉取），轮次结束后拉取已存会话；转向开启的新 generation 会先加载被打断轮已保存的段落。`chatbot/src/useChat.js:400-504`。环境选择默认隐藏，技术人员经「＋ → 高级设置 → 显示运行环境选择」开启，偏好按浏览器保存。`docs/conversation-workspaces.md:72`。
+chatbot 的会话视图围绕对话工作台组装：ActivityTrace（执行流，按 Parent 归组子 Agent 派发）、SubagentSession（子 Agent 的 Input/Output 侧栏）、NativeApprovalPanel（原生审批卡）、QueuedMessages（排队消息）、PermissionPicker（三档审批模式选择，未绑定账号时强制 confirm）、SandboxPicker/ExecutionMachinePicker（环境与执行机器）、SopRunPanel（lane 投影）、ArtifactPanel/ChangesPanel（产物与工作区变更）、AgentBrowser（浏览器工具，端点与推送机制见上文「运行面板的实时浏览器视图」）、WorkspaceIDE 等。`chatbot/src/`（组件清单）。生成流式更新优先走 SSE：`EventSource` 订阅 `/api/assistant/sessions/{id}/generation?stream=1`，断开或不可用时回退 2 秒轮询（带 `after` 序号游标增量拉取），轮次结束后拉取已存会话；转向开启的新 generation 会先加载被打断轮已保存的段落。`chatbot/src/useChat.js:400-504`。环境选择默认隐藏，技术人员经「＋ → 高级设置 → 显示运行环境选择」开启，偏好按浏览器保存。`docs/conversation-workspaces.md:72`。

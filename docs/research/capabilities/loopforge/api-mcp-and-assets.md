@@ -1,6 +1,6 @@
 # LoopForge HTTP/MCP API 与资产扩展面
 
-源码基线为 `6f606cf2a7354f05d1dbf2085f4eb832b7e89ccb`（2026-11-19）。本文覆盖 LoopForge 对外的横切扩展面：116 个公共操作的 REST 与 MCP 双暴露机制、OpenAPI 3.1 契约与自描述入口、认证（密码 Cookie 会话 / 个人 `afp_` Bearer Token）与请求体上限、角色资产（规则 / Skills / MCP server / Dockerfile / 环境安装脚本 / 沙箱 profile）的模型与共享/私有边界、MCP 市场与 SkillHub 的导入导出及条目凭据认证（#1072）、平台保留 MCP server（`agentflow-platform`）与知识库只读 MCP（`agentflow-knowledge`，项目级短时效 token）。各操作域的业务语义（定时任务、统计成本、交付闭环等）另有专篇，本文只写 API 与资产面的机制；新增第三方 CLI 需改代码的注册表事实见 [executor-providers.md](./executor-providers.md)。
+源码基线为 `6f606cf2a7354f05d1dbf2085f4eb832b7e89ccb`（2026-11-19）。本文覆盖 LoopForge 对外的横切扩展面：116 个公共操作的 REST 与 MCP 双暴露机制、OpenAPI 3.1 契约与自描述入口、认证（密码 Cookie 会话 / 个人 `afp_` Bearer Token）与请求体上限、角色资产（规则 / Skills / MCP server / Dockerfile / 环境安装脚本 / 沙箱 profile）的模型与共享/私有边界、MCP 市场与 SkillHub 的导入导出及条目凭据认证（#1072）、外部工作项同步（工蜂/TAPD）的配置与触发端点、平台保留 MCP server（`agentflow-platform`）与知识库只读 MCP（`agentflow-knowledge`，项目级短时效 token）。各操作域的业务语义（定时任务、统计成本、交付闭环等）另有专篇，本文只写 API 与资产面的机制；新增第三方 CLI 需改代码的注册表事实见 [executor-providers.md](./executor-providers.md)。
 
 ## 操作清单：HTTP 与 MCP 的单一事实来源
 
@@ -106,6 +106,18 @@ MCP 资产的响应脱敏：全部 Headers 字面值与键名含 TOKEN/SECRET/PA
 **自定义与导入**：`POST /api/mcp-servers/custom` 支持 project（项目须存在）与 personal（须登录，记 OwnerUserID）两种 scope，ID 统一名名空间化为 `mcp-custom-<id>-<scope>-<owner>`（超 64 字符折叠为前缀+哈希）（`internal/httpapi/mcp_market.go:246-300,62-74`）。`POST /api/mcp-servers/import` 接受单对象、数组、`{mcpServers|servers:...}` 包裹或按 id 的映射四种 JSON 形态（`internal/domain/assets.go:433-475`），导入平台级需管理员、项目级需项目写权限（`internal/httpapi/mcp.go:81-105`）。
 
 **SkillHub 技能市场**（上游 `https://skillhub.cn`，`internal/httpapi/skillhub_client.go:23`）是只读代理 + 安装快照模式：列表/分类/详情/版本/单文件预览/评测九个 GET 端点转发上游并白名单化参数（分页 ≤50、排序字段白名单、单文件预览 ≤1 MiB 且二进制只给 previewable=false）（`internal/httpapi/skillhub_market.go:22-37,128-159,303-358`）。`POST /api/skillhub/install` 把一个版本下载解包（ZIP ≤65 MiB、文件数 ≤500）后以 `PutSkillSnapshot` 落为**项目技能快照**，`Source` 记录 provider=skillhub/namespace/slug/version；此后普通 PUT 编辑不可篡改 FileRefs/Files/Content/Source（`internal/httpapi/skillhub_market.go:401-493` · `internal/httpapi/catalog.go:703-716`）。`POST /api/skillhub/update` 仅对 skillhub 来源技能生效，更新 Source 版本号并整体替换文件，重读保留并发的元数据编辑；安装/更新用互斥锁串行化查写窗口（`internal/httpapi/skillhub_market.go:511-575,43-46,477-482`）。slug 仅在发布者命名空间内唯一，因此 Source 同时保留 namespace 与 slug（`internal/domain/assets.go:49-59`）。
+
+## 外部工作项同步（工蜂/TAPD）
+
+外部同步的配置与触发端点由 `syncHandlers` 承载（`internal/httpapi/sync.go:12`），路由注册在 `internal/httpapi/server.go:570-576`：`GET/PUT/POST /api/sync/config`、`POST /api/sync/now`、`GET /api/sync/logs`、`GET /api/sync/status`、`POST /api/sync/create`。上文操作清单表「外部同步」域的 6 个操作（`operations.go:114-119`）与这些路由一一对应、HTTP 与 MCP 双暴露；注意两个路由名与操作名不直译——`sync_start` 打 `/api/sync/now`、`sync_issue_create` 打 `/api/sync/create`。
+
+配置模型 `domain.SyncConfig` 持有平台级的工蜂/TAPD MCP URL、自动同步开关、间隔秒数与最近一次同步结果（LastSyncAt/Status/Error）（`internal/domain/sync.go:12-24`）；TAPD workspace/iteration 属于每个 Project，sync_config 上的 legacy TAPD 字段启动时迁移、保存时显式清空，同时保留 LastSync* 与 PlaybookSeedRev 不被请求体覆盖（`internal/domain/sync.go:10-11`、`internal/httpapi/sync.go:30-37`）。保存即生效：PUT/POST /api/sync/config 在 `AutoSyncIntervalSec <= 0` 时缺省 300 秒（`internal/httpapi/sync.go:27-29`），先 `configureSync`（把配置与项目仓库装进同步服务，`internal/httpapi/server.go:50-56`）再 `StartAutoSync`，最后落库（38-44）。自动同步按配置间隔起后台 ticker 周期执行 `PullAll`，间隔下限 30 秒，`AutoSyncEnabled` 关闭或间隔非正时不启动（`internal/tracker/service.go:201-227`）。
+
+`PullAll` 是同步引擎的唯一入口（`internal/tracker/service.go:295-364`）：单飞互斥（进行中再触发报错），逐 GitHub provider 仓库导入 issues、逐带工蜂项目 ID 的仓库经工蜂 MCP client 拉取 issues、再拉全部 TAPD 池的 story/bug，最后清理重复外部需求并把 LastSyncAt/Status/Error 写回配置；每轮按 direction（pull/push）、source（github/gongfeng/tapd）、action、status、count、projectId 记 SyncLog（`internal/domain/sync.go:219-232`）。手动触发 `POST /api/sync/now` 先从 `~/.codebuddy/mcp.json` 重载 MCP 认证 token，再异步执行 PullAll，立即返回 `{"status":"started","syncing":true}`（`internal/httpapi/sync.go:49-59`）。查询两端点：`sync_logs_list` 返回日志，`sync_status_get` 聚合 syncing + config + logs（61-67）。
+
+经外部连接器建单：`POST /api/sync/create` 接受 `issueId + target`（gongfeng/tapd）；需求已手动关联 TAPD ID 时返回 409（要求先清空统计关联 ID 才能新建外部单据，`internal/httpapi/sync.go:86-89`）；gongfeng 目标缺仓库时回落项目默认仓库（90-94）；重载 token 后按 target 调 `CreateGongfengIssue` / `CreateTAPDStory`（98-107）。
+
+管理页在 `web/app/sync-schedule.js`：同步面板内嵌在需求视图（文件注释「Sync Panel (embedded in Issues view)」，`web/app/sync-schedule.js:5-8`），提供来源徽标与按来源的数量统计、最近同步时间与失败诊断摘要（失败消息按分号拆分聚合，32-34）、工蜂/TAPD MCP URL 与自动同步开关/间隔的配置表单（间隔空值展示缺省 300，44-53）、「立即同步」按钮（同步中禁用，56）与最近 20 条同步日志（57）。同步结果对需求生命周期的约束（外部关闭封锁执行、交付锁定、定时认领门槛）归 delivery-loop.md。
 
 ## 平台保留 MCP server（agentflow-platform）
 

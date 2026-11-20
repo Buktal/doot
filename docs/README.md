@@ -17,8 +17,14 @@
 ## 调研
 
 - [参考项目能力地图](research/capabilities/README.md)（T3Code / ZCode / Kettu / LoopForge，按项目分目录、按能力域切分）
+- [能力地图完备性审计](research/capabilities-completeness-audit.md)（2026-11-20，含逐平台差距清单与矩阵修正项）
+- [Doot 桌面实施顺序的依据](research/desktop-lifecycle-capabilities.md)
 - [Doot 桌面应用、Agent Runtime 与 Provider 的布局方案](research/desktop-runtime-layout.md)
 - [AI 编码客户端前端依赖调研](research/frontend-stack-survey.md)
 - [Doot 前端依赖最终选型](research/frontend-stack-selections.md)
 - [Tauri 2 能力调研](research/tauri-2.md)
 - [Biome 配置与工程落地调研](research/biome-setup.md)
+
+## 规划
+
+- [Doot 桌面端实施顺序](roadmap.md)

@@ -2,6 +2,8 @@
 
 本目录收录 Doot 四个参考项目的完整能力调研：按项目建子目录，每个子目录内按能力域切分子文档。每篇子文档基于当前源码基线写成，关键论断引用 `源码相对路径:行号`；各项目子目录的 README 提供项目定位、基线与该目录的能力索引。
 
+各子目录另含一篇 `ui-feature-tree.md` 前端功能目录：按功能模块分树（`##` 一节一树），枚举该平台用户可达的界面功能，与能力域文档互补——能力域文档写机制与行为，功能目录只写界面上有什么。
+
 子目录（每目录先读其 README）：
 
 - [T3Code](t3code/README.md) — 开源 coding agent 控制台，驱动用户已登录的 agent CLI（11 个内置 Driver + ACP）。
@@ -40,10 +42,10 @@
 | 自动化调度与渠道 | （定时任务见 thread-management） | [automation-bots-channels](zcode/automation-bots-channels.md) | （routines 见 sessions-and-tasks） | [scheduled-tasks](loopforge/scheduled-tasks.md) |
 | 对话工作台/UI | [clients-and-remote](t3code/clients-and-remote.md) | [ui-workbench-rendering](zcode/ui-workbench-rendering.md) | [desktop-app-and-ui](kettu/desktop-app-and-ui.md) | [conversation-workbench](loopforge/conversation-workbench.md) |
 | 远程访问与多端 | （T3 Connect/SSH/Tailscale，见 clients-and-remote） | [remote-workspace-delivery](zcode/remote-workspace-delivery.md) | [remote-access-and-daemon](kettu/remote-access-and-daemon.md) | （Runner 拓扑见 deployment-and-operations） |
-| 浏览器/设备操控 | （Device Manager 见 mcp-tool-surface） | （browser-use 见 tools-subagents-workflow） | [browser-computer-devices](kettu/browser-computer-devices.md) | —（CDP 工具见 sandbox-isolation） |
+| 浏览器/设备操控 | （Device Manager 见 mcp-tool-surface） | （browser-use 见 tools-subagents-workflow） | [browser-computer-devices](kettu/browser-computer-devices.md) | （每运行 Agent 浏览器见 [sandbox-isolation](loopforge/sandbox-isolation.md)；运行面板实时视图见 [conversation-workbench](loopforge/conversation-workbench.md)） |
 | 数据、用量与成本 | [usage-observability](t3code/usage-observability.md) | [config-storage-telemetry](zcode/config-storage-telemetry.md) | [data-and-usage](kettu/data-and-usage.md) | [analytics-and-cost](loopforge/analytics-and-cost.md) |
 | API/SDK 面 | —（对外 MCP + t3 CLI，见 mcp-tool-surface/clients-and-remote） | [communication-protocol-sdk](zcode/communication-protocol-sdk.md) | —（kettu MCP 服务见 mcp-service-and-extensions） | [api-mcp-and-assets](loopforge/api-mcp-and-assets.md) |
-| 部署与运维 | —（桌面分发见 clients-and-remote） | —（发布工程散见各篇） | （更新/打包见 desktop-app-and-ui） | [deployment-and-operations](loopforge/deployment-and-operations.md) |
+| 部署与运维 | —（桌面分发见 clients-and-remote） | [release-and-quality-engineering](zcode/release-and-quality-engineering.md)（CI/构建/发布流水线、打包签名公证、E2E 平台与质量数据） | （更新/打包见 desktop-app-and-ui） | [deployment-and-operations](loopforge/deployment-and-operations.md) |
 
 ## 使用约定
 

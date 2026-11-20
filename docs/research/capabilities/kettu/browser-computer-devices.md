@@ -1,6 +1,6 @@
 # Kettu 浏览器、Computer Use 与移动设备
 
-源码基线为 `f5fc36b7e820e79683c411b28f0f671fff3dd6a2`（2026-11-19）。Kettu 给 agent 三类真实设备面：内置浏览器（每个会话一个侧栏浏览器，主进程持有 WebContentsView，经 CDP 以可访问性树快照读写、以真实输入事件操作）、computer use（`cua-driver` 驱动用户桌面上的原生应用，单会话持有、按应用审批）、设备宿主（独立 utility 进程管理 iOS 模拟器/真机与 Android 模拟器/真机，scrcpy 与 Rust/Swift native 辅助出图与输入）。三类面共用同一套 `SurfaceControls` 接管模型与"首次使用先问用户"的挂点。 [视图宿主][views] · [CDP 驱动][cdp] · [computer 服务][cservice] · [设备宿主][dhost]
+源码基线为 `f5fc36b7e820e79683c411b28f0f671fff3dd6a2`（2026-11-19）。Kettu 给 agent 三类真实设备面：内置浏览器（每个会话一个侧栏浏览器，主进程持有 WebContentsView，经 CDP 以可访问性树快照读写、以真实输入事件操作）、computer use（`cua-driver` 驱动用户桌面上的原生应用，单会话持有、按应用审批）、设备宿主（独立 utility 进程管理 iOS 模拟器/真机与 Android 模拟器/真机，scrcpy 与 Rust/Swift native 辅助出图与输入）。这三类面与终端宿主持有的终端面（见 host-architecture.md「终端宿主」节）共四类，共用同一套 `SurfaceControls` 接管模型与"首次使用先问用户"的挂点。 [视图宿主][views] · [CDP 驱动][cdp] · [computer 服务][cservice] · [设备宿主][dhost]
 
 ## 内置浏览器的宿主机制
 
@@ -9,6 +9,16 @@
 标签簿记在 `TabStrip`：用户选中的标签与 agent 的当前标签是两个独立游标，用户的点选不改变 agent 的标签；agent 首次操作时若无自己的标签则收编当前选中者（`src/main/browser/tabs.ts:29-117`、`src/main/browser/tabs.ts:88-95`）。单会话最多 50 个标签（`src/shared/browser.ts:73`），全局同时存活 8 个页面（`src/main/browser/tabs.ts:6`）：超出时按"最久未展示优先"释放离屏页面，屏幕上的、turn 正在用的 agent 标签和正在新建的除外，释放的标签记录 URL，再被选中或被 agent 调用时重新加载（`src/main/browser/views.ts:868-896`、`src/main/browser/tabs.ts:133-142`、`src/main/browser/views.ts:429-434`）。`window.open` 弹窗成为紧跟 opener 的标签并保留 opener 关联，供登录弹窗回跳；agent 调用产生的弹窗成为它的当前标签，指向未允许新站点的弹窗先走 origin 审批（`src/main/browser/views.ts:941-985`）。agent turn 使用页面期间关闭后台节流，turn 结束恢复（`src/main/browser/views.ts:371-377`）。页面自身的 alert/confirm/prompt 经 debugger 的 `Page.javascriptDialogOpening` 立即应答（alert 接受、其余关闭），绝不挂起 agent 或 pane（`src/main/browser/views.ts:1160-1178`）。页面崩溃或无响应时置 notice、结束等待中的导航，并把该会话在途的浏览器调用立即判失败（`src/main/browser/views.ts:1054-1073`、`src/main/browser/cdp.ts:660-664`）。
 
 新 origin 门控：本地开发主机（localhost、`127.0.0.1`、`::1`、`*.localhost`、`*.test`）与空文档无需询问（`src/main/browser/origins.ts:38-47`、`src/main/browser/policy.ts:39-48`）；其余未允许的 origin 在 agent 导航（含 `will-navigate`/`will-redirect` 的链接与重定向）时向用户请求，等 120 秒（`ORIGIN_WAIT_MS`），超时按拒绝计，调用以 `not_allowed` 失败；允许可只在本会话内存生效，或写入项目的 `state/browser-origins.json`（`src/shared/browser.ts:37`、`src/main/browser/origins.ts:181-200`、`src/main/browser/origins.ts:239-270`、`src/main/browser/origins.ts:70-125`、`src/main/browser/views.ts:687-703`、`src/main/browser/views.ts:725-753`）。等待期间调用的自身时限延长到与等待一致，避免先于 origin 答案超时（`src/main/browser/views.ts:226-237`、`src/main/browser/tools.ts:160-168`）。
+
+## 浏览器登录带入（sign-ins import）
+
+Kettu 可把用户自有浏览器（Chrome、Edge、Brave、Arc、Firefox）的站点登录 cookie 复制进内置浏览器的 `persist:kettu-browser` 分区，使 agent 以现成登录态访问站点。Safari 只列出并给出不可选原因（其 cookie 需全盘访问权限才读得到），Windows 上 Chrome/Edge 的库被浏览器自身锁住、Linux 上密钥在系统钥匙环，均列为不可选（`src/shared/signins.ts:6`、`src/shared/signins.ts:23-31`）。共享契约 `src/shared/signins.ts`（110 行）在文件头定下边界：只有名称、主机与时间跨进程到窗口，cookie 值留在 main（`src/shared/signins.ts:1-3`）。实现集中在 `src/main/browser/signins/`（16 个文件约 2600 行，含测试）。
+
+读取在 main 的 worker_threads 线程进行：每个请求起一个 worker、答完即结束，cookie 值只回传 main（`src/main/browser/signins/worker.ts:1-4`）；每份数据库先复制再读，绝不打开或改动浏览器自己的文件（`src/main/browser/signins/reader.ts:1-4`）。macOS 上 Chromium 系浏览器的 cookie 值是 AES-128-CBC，密钥派生自钥匙串 "<Browser> Safe Storage" 条目——读取时 macOS 弹窗请用户确认，Kettu 只拿到 denied/missing 两种拒绝结论（`src/main/browser/signins/chromium.ts:1-3`、`src/main/browser/signins/keychain.ts:1-14`）；Firefox 全平台从 `profiles.ini` 找 profile，`cookies.sqlite` 的值是明文（`src/main/browser/signins/firefox.ts:1-2`）。站点清单只凭 cookie 的主机与时间即可列出、无需密钥（`src/main/browser/signins/sites.ts:1-4`），30 天内用过的默认勾选（`RECENT_MS`，`src/main/browser/signins/sites.ts:9`），邮箱、银行与单点登录默认不选，Google 系站点永不带入（`src/main/browser/signins/sites.ts:143-150`、`src/main/browser/signins/sites.ts:191`）。
+
+带入由 main 侧 `SignIns` 编排（`src/main/browser/signins/service.ts:1-4`）：同一时刻只跑一个读取，新请求取消前一个（`src/main/browser/signins/service.ts:80-92`）；只写用户所选站点的 cookie，任何 cookie 都不进日志（`src/main/browser/signins/write.ts:1-3`）。已带入站点记录在 `state/brought-sign-ins.json`（站点、来源浏览器与 profile、时间；不含 cookie，至多 2000 条，`src/main/browser/signins/brought.ts:1-11`）；`brought()` 只列出 Kettu 浏览器里还确有 cookie 的站点——随浏览数据清除或全局登出即遗忘（`src/main/browser/signins/service.ts:125-142`）；`remove()` 删站点 cookie 并忘掉记录（`src/main/browser/signins/service.ts:143-147`）。页面访问的站点若 Kettu 浏览器没有登录态而用户自有浏览器有时，`offer(url)` 给出候选（仅 http(s)、Google 系除外，基于周期刷新的站点索引，`src/main/browser/signins/service.ts:149-169`），地址条以 chip 呈现一键带入、agent 驾驶页面时隐藏（`src/renderer/src/features/browser/sign-in-offer.tsx:18-23`）。renderer store `src/renderer/src/stores/sign-ins.ts` 持带入对话框（整档 all / 单站 one 两态）与 brought/sources 缓存（`src/renderer/src/stores/sign-ins.ts:7-23`），设置页的已带入站点列表在 `features/settings/sign-ins-rows.tsx`。
+
+IPC 面是七个通道 `sign-ins:sources/sites/bring/cancel/brought/remove/offer`（`src/shared/ipc.ts:477-488`）、`sign-ins:changed` 事件（`src/shared/ipc.ts:541`）与 preload 暴露的 `kettu.signIns`（`src/shared/ipc.ts:998-1008`），main 侧注册在 `src/main/ipc.ts:1042-1048`；请求校验限制单次至多 10_000 个站点（`src/main/browser/signins/validate.ts:9`）。开发形态可用 `KETTU_DEV_SIGNIN_HOME` 指向替身主目录连同 `safe-storage.json` 里的测试密码，打包版忽略（`src/main/browser/signins/index.ts:16-20`）。
 
 ## CDP 协议面：可访问性树快照与真实输入
 
@@ -60,7 +70,7 @@ agent 侧动作统一经 `agent-device`（MIT，npm 包）：每个 Kettu 会话
 
 ## 双端接管机制与上界
 
-三类面共用 `SurfaceControls`（`src/shared/control.ts:126`）：turn 首次使用某面即归 agent，用户可从标签、浮层药丸或线程卡片 Take over——此后该面的 agent 调用不再执行而是分段等待，每次以 `user_has_control` 语义返回并提示再次调用以继续等（等待期计入调用 45 秒截止时间内，`src/shared/control.ts:66`）；Hand back 后等待中的调用继续。交还时把用户持有时长回报线程（browser：`src/main/browser/tools.ts:26-27`；computer：`src/agent-host/computer/service.ts:269`；device：`src/device-host/devices.ts:118-121`）。
+四类面共用 `SurfaceControls`（`src/shared/control.ts:126`；终端面消费者见 host-architecture.md「终端宿主」节）：turn 首次使用某面即归 agent，用户可从标签、浮层药丸或线程卡片 Take over——此后该面的 agent 调用不再执行而是分段等待，每次以 `user_has_control` 语义返回并提示再次调用以继续等（等待期计入调用 45 秒截止时间内，`src/shared/control.ts:66`）；Hand back 后等待中的调用继续。交还时把用户持有时长回报线程（browser：`src/main/browser/tools.ts:26-27`；computer：`src/agent-host/computer/service.ts:269`；device：`src/device-host/devices.ts:118-121`）。
 
 浏览器面：agent 持有期间代理页面之上盖一层全幅 overlay（app 自有页面），用户的点击与按键在 `before-input-event`/`before-mouse-event` 被扣下并显示在 overlay 上（滚轮与悬停放行，滚轮经 `Input.dispatchMouseEvent` 穿透到页面原位）；agent 注入输入期间（`isInjecting`）用户输入不扣；pane 的地址/前进/后退在 agent 持有期改为轻推其药丸（`src/main/browser/overlay.ts:1-4`、`src/main/browser/views.ts:1092-1118`、`src/main/browser/views.ts:1212-1221`、`src/main/browser/views.ts:1255-1269`、`src/main/browser/views.ts:1184-1189`）。overlay 页面只有一条与 main 的私有通道，导航与弹窗全禁（`src/main/browser/overlay.ts:165-206`）。
 

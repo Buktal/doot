@@ -1,6 +1,6 @@
 # Kettu 会话生命周期与任务编排
 
-源码基线为 `f5fc36b7e820e79683c411b28f0f671fff3dd6a2`（2026-11-19）。本文覆盖会话状态机（创建/加载/恢复/分叉/接管）、轮次（prompt Promise 完成判定、cancel 兜底、steer、排队）、carried-context 跨会话携带、子代理与 hand-off、问题卡与 plan 工具、workflow 任务引擎、routines 定时触发与任务板 UI。协议适配与连接建立归 agent-protocol-adapters.md，审批策略与安全归 permissions-and-safety.md，线程持久化存储模型归 data-and-usage.md。 [会话管理器][sessions-head] · [连接契约][connection]
+源码基线为 `f5fc36b7e820e79683c411b28f0f671fff3dd6a2`（2026-11-19）。本文覆盖会话状态机（创建/加载/恢复/分叉/接管）、轮次（prompt Promise 完成判定、cancel 兜底、steer、排队）、carried-context 跨会话携带、子代理与 hand-off、问题卡与 plan 工具、workflow 任务引擎、routines 定时触发、任务板与 Overview 总览页。协议适配与连接建立归 agent-protocol-adapters.md，审批策略与安全归 permissions-and-safety.md，线程持久化存储模型归 data-and-usage.md。 [会话管理器][sessions-head] · [连接契约][connection]
 
 ## 会话模型与状态机
 
@@ -93,6 +93,12 @@ run 的会话即 `createRun` 创建的 routine 会话：scope 由 `withinScope` 
 renderer 的任务板有两层。会话级 Board（`src/renderer/src/features/board/`）聚合一个会话的进行中事项：后台任务列表（运行中按启动时间倒序、已结束按结束时间倒序，`src/renderer/src/features/board/board-model.ts:17-24`）、子代理（等用户的排前，`src/renderer/src/features/board/board-model.ts:35-38`）、线程写过的 artifact（`src/renderer/src/features/board/board-model.ts:91-111`）；`useBoardActivity` 汇出 `running/needs` 计数驱动入口徽标（`src/renderer/src/features/board/use-board-activity.ts:33-41`）。后台任务是 agent 汇报的进程级工作：host 侧 `stopTask`（要求连接声明 `stopTask/taskOutput` 能力，`src/agent-host/sessions.ts:8394-8402`）与 `taskOutput`（输出至多 8KiB，`src/agent-host/connection.ts:475-477`）；mapper 的 `background/backgroundRunning/scheduled/tasks` effect 维护 `Live.background/scheduled` 与任务视图（`src/agent-host/session-updates.ts:94-102`）。
 
 workflow 任务页（`src/renderer/src/features/tasks/task-page.tsx`）在顶栏给出进度与两种视图：Timeline（轮次时间线）与 Flowchart（流程图渲染，`flowchart.tsx` + `flow-layout.ts`）；需要用户的步骤以 NeedCards 呈现（`src/renderer/src/features/tasks/needs.tsx:52`）。任务列表/取消/删除/钉选/归档由 `task-menu.tsx` 与 `actions.ts` 提供，store 为 `useTasksStore`。
+
+## Overview 页：跨会话任务总览
+
+Overview 页（`src/renderer/src/features/overview/`，9 个文件约 1970 行，含样式表）把每个已连主机列出的 workflow 任务与顶层会话聚合成一份行清单（`src/renderer/src/features/overview/model.ts:1-2`），按四种状态分栏：`ready`（做完待取）、`you`（等用户回答）、`running`、`stopped`，页头给出各状态计数（`src/renderer/src/features/overview/model.ts:10-11`、`src/renderer/src/features/overview/overview-page.tsx:1-2`）。行有两个来源：`useTasksStore` 的任务摘要与会话树 `liveTree(byId)`（`src/renderer/src/features/overview/use-overview.ts:5-11`）；行上的 `hostId` 由项目路径解析出所属主机，组内按更新时间倒序（`src/renderer/src/features/overview/model.ts:57-91`）。状态归类（`src/renderer/src/features/overview/model.ts:38-53`）：任务非 running 且未读即 ready、出错即 stopped、`needsYou` 即 you、归档不列；会话有待答审批即 you、出错或 failed 即 stopped、运行中或 starting 即 running、自身或子会话未读即 ready，其余不列。
+
+三个视图切换的是同一份行（`OverviewView`，`src/renderer/src/features/overview/use-overview.ts:21-22`）：Inbox 只看与用户相关的 ready/you 行（`src/renderer/src/features/overview/inbox-view.tsx:1-10`），Flow 表格化呈现并按状态或项目分组（默认视图，分组键 `GroupBy`），Timeline 把任务与会话画成以当下结尾的时间条（`src/renderer/src/features/overview/flow-view.tsx:1-10`、`src/renderer/src/features/overview/timeline-view.tsx:11-13`）；视图与分组偏好持久化在 `kettu:overview`，跨启动保留（`src/renderer/src/features/overview/use-overview.ts:29-37`）。侧栏入口的待处理计数取 ready 与 you 两态之和（`useOverviewCount`，`src/renderer/src/features/overview/use-overview.ts:15-19`）；行内呈现任务的步骤与 workflow 名需任务全貌，由 `useTaskViews` 对列出的任务惰性读取（`src/renderer/src/features/overview/use-overview.ts:54-61`）。
 
 ## 与能力协商的关系
 

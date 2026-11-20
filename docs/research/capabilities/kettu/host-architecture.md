@@ -1,6 +1,6 @@
 # Kettu 宿主进程架构与控制面
 
-源码基线为 `f5fc36b7e820e79683c411b28f0f671fff3dd6a2`（2026-11-19）。Kettu 的进程模型是「一个控制进程 + 四个 utility host」：桌面形态下控制进程是 Electron main，四个宿主是 Electron utility process；daemon（`kettu run`）形态下控制进程是纯 Node CLI 进程，四个宿主由 `child_process.fork` 启动同一批宿主 bundle。main 只承担窗口、托盘、通知、浏览器页面和系统集成，agent 会话、终端、移动设备与远程访问分别跑在 agent host、terminal host、device host、remote host 四个宿主进程里，崩溃互不牵连。本文只写进程拓扑、通道协议、监督与接管；agent 协议适配归 agent-protocol-adapters.md，会话生命周期归 sessions-and-tasks.md，远程访问的配对与中继归 remote-access-and-daemon.md。
+源码基线为 `f5fc36b7e820e79683c411b28f0f671fff3dd6a2`（2026-11-19）。Kettu 的进程模型是「一个控制进程 + 四个 utility host」：桌面形态下控制进程是 Electron main，四个宿主是 Electron utility process；daemon（`kettu run`）形态下控制进程是纯 Node CLI 进程，四个宿主由 `child_process.fork` 启动同一批宿主 bundle。main 只承担窗口、托盘、通知、浏览器页面和系统集成，agent 会话、终端、移动设备与远程访问分别跑在 agent host、terminal host、device host、remote host 四个宿主进程里，崩溃互不牵连。本文只写进程拓扑、通道协议、监督与接管，并深入终端宿主与日志诊断两个子系统；agent 协议适配归 agent-protocol-adapters.md，会话生命周期归 sessions-and-tasks.md，远程访问的配对与中继归 remote-access-and-daemon.md。
 
 ## 进程拓扑与启动顺序（桌面形态）
 
@@ -55,6 +55,17 @@ main 与 daemon 是宿主的「外置器官」：宿主进程内不做任何系�
 - daemon 侧 `Hosts` 以同构方式响应同一协议，但把无窗口形态做不到的显式降级：browser 调用直接回 `unavailable`、trash 调用回「本机无可用回收站」（`src/daemon/hosts.ts:53`、`src/daemon/hosts.ts:1009-1022`）；terminal/device 调用由 daemon 中转，应答以 `terminal-result`/`device-result` 回灌 agent host（`src/daemon/hosts.ts:255-311`、`src/daemon/hosts.ts:779-826`）；attention/waiting/seen 转投 remote host 以驱动设备通知（`src/daemon/hosts.ts:1023-1037`）。
 - 两侧都在 agent host 死后接管其进程树：宿主平时经 `host:agent-processes` 上报 agent 进程根，非清洁退出时 main/daemon 用 `stopTrees` 按 SIGTERM→2 秒→SIGKILL 清理遗留树（`src/main/agent-host.ts:1035-1049`、`src/daemon/hosts.ts:1063-1083`、`src/daemon/hosts.ts:62-63`）。
 
+## 终端宿主
+
+终端宿主（`src/terminal-host/`，15 个文件 2389 行）持有全部 PTY：用户的终端标签与 agent 的 `terminal_*` 调用落在同一批终端对象上，端口归组按项目的 canonical 路径（Windows 不分大小写，`src/terminal-host/projects.ts:10-13`），方法参数先过 `validate.ts` 的手写校验（`src/terminal-host/validate.ts:80`），shell 按平台与设置解析（`resolveShell`，`src/terminal-host/shell.ts:37`）。宿主的进程形态、惰性启动与 daemon 侧 `host:terminal-call` 转发见前文各节，此节写宿主内部的机制。
+
+- 输出分发统一批处理：PTY 数据积攒进 pending，5ms 一拍 flush（`TERMINAL_FLOW.batchMs`，`src/shared/terminal-host.ts:115-123`），一拍内同时喂回放缓冲、流扫描器与全部窗口/设备端口（`src/terminal-host/terminals.ts:693-716`）。`OutputScanner` 只从流里读两样：程序以 OSC 0/2 设置的窗口标题与 shell 是否开启 bracketed paste（DECSET 2004）（`src/terminal-host/output-scanner.ts:1-9`）；标题在 Windows 上替代前台进程名（`src/terminal-host/terminals.ts:767-768`），bracketed paste 决定 agent 的命令能否整段插入（`src/terminal-host/terminals.ts:796-804`）。`ReplayBuffer` 保留每终端输出的最后 1 MiB 并对齐行首（`src/terminal-host/replay.ts:8-35`）：窗口或设备端口接上即拿快照整屏回填，reload 后恢复现场（`src/terminal-host/terminals.ts:307-313`、`src/terminal-host/terminals.ts:566`）。
+- 流控照搬 VS Code pty host（MIT）的高低水位：按端口计未确认字符，任一端口落后超过高水位 100_000 即暂停 PTY，全部端口回到低水位 5_000 以内才恢复，输出永不跑赢最慢的窗口；端口消失即不再拖住 PTY（`src/terminal-host/flow.ts:5-9`、`src/shared/terminal-host.ts:117-119`；确认 `ack` 在 `src/terminal-host/terminals.ts:559-561`，端口移除在 `:611`，发送计数在 `:709`）。
+- 口令等待检测：输出停止 300ms（`PASSWORD_CHECK_MS`，`src/terminal-host/terminals.ts:99`）后 `checkPassword` 只查光标所在的完整提示行（`src/terminal-host/terminals.ts:737-755`）。Windows 没有 tty mode，退化为按提示词匹配——password/passphrase/密码/口令后接冒号结尾（`src/terminal-host/password.ts:28-33`）；其余平台对 PTY 设备跑 `stty -a`（macOS `-f`、Linux `-F`，`src/terminal-host/password.ts:36-53`），echo 关而 canonical input 开即口令等待——sudo/ssh/git 读口令时正是这个组合，iTerm2 同法判定（`src/terminal-host/password.ts:1-4`、`src/terminal-host/password.ts:24-26`）。新输出立即清除等待标记，静默后重查（`src/terminal-host/terminals.ts:721-735`）。
+- agent 工具面是 5 个 `terminal_*` 工具：`terminal_run/read/wait/input/stop`（`TERMINAL_TOOL_NAMES`，`src/shared/terminal-agent.ts:7-14`；声明与参数校验在 `src/agent-host/terminals/tools.ts:1-4`、`src/agent-host/terminals/tools.ts:40`——"用户看得见、可接管"），登记在 Kettu MCP 服务的 terminal 组（`src/agent-host/artifacts/service.ts:102`、`src/agent-host/artifacts/service.ts:117`），调用经 `host:terminal-call` 到终端宿主（`src/agent-host/host.ts:2225-2234`、`src/shared/host-control.ts:347`）。`terminal_wait` 按 exited/password/ended/idle/quiet/timeout 六种原因返回（`src/terminal-host/terminals.ts:459-495`；上限 `TERMINAL_WAIT_MS` 40s、静默判定 3s，`src/shared/terminal-agent.ts:81-83`）；会话自有终端的调用在口令等待期间同步等待，到 `CONTROL_WAIT_MS` 截止仍等则回答 `password`（`src/terminal-host/terminals.ts:504-514`）——口令只有用户能敲。
+- 终端是 `SurfaceControls` 接管模型的第四个消费者（`src/terminal-host/terminals.ts:2`、`src/terminal-host/terminals.ts:169-173`，模型定义 `src/shared/control.ts:126`）：agent turn 使用终端期间，用户的键入只有 Ctrl+C 放行，程序等待口令时除外——那时只放行口令字符（`src/terminal-host/terminals.ts:315-322`）；Take over 经 `controls.takeOver`（`src/terminal-host/terminals.ts:324-328`）。用户对回复里 shell 代码块的 Run 也落在同一批终端：开一个从回复启动、归用户日常输入的终端（`src/shared/terminal-agent.ts:23-30`）。
+- UI 面在 `src/renderer/src/features/terminal/`（9 个文件约 1600 行）：面板的标签、分栏与重命名（`terminal-panel.tsx`）、xterm 视图与本地字体（`src/renderer/src/features/terminal/terminal-view.tsx:164`、`xterm-registry.ts`、`local-fonts.ts`、`font-stack.ts`）、归属条 `OwnerBar`（agent 标记、启动说明与 Stop，`src/renderer/src/features/terminal/terminal-owner.tsx:29-32`）、放行键判定（修饰键、Ctrl+C 与 macOS Cmd 放行，其余被扣，`src/renderer/src/features/terminal/held-keys.ts:13-27`）。
+
 ## 崩溃接管链路（prepared-sessions.json 与 agent-processes.json）
 
 接管有两条独立链路，分别针对「agent 侧遗留会话」与「遗留 agent 进程」。
@@ -64,6 +75,17 @@ prepared-sessions.json 针对会话。为「新会话」预先打开的 agent �
 agent-processes.json 针对进程。宿主 spawn 的每个 agent 进程根记录到 `state/agent-processes.json`，直到确认死亡才移除；宿主或整个应用崩溃、退出未等待时，下一任宿主读出并补杀（`src/agent-host/agent-trees.ts:1-3`、`src/agent-host/storage.ts:1315-1317`、`src/agent-host/agent-trees.ts:153`）。这条链在宿主侧是 `stopLeftovers`（ready 后执行，`src/agent-host/host.ts:1301`），在控制面侧是前节的 `host:agent-processes` + `stopTrees`。两条链路合起来保证：宿主任意时刻死亡，agent 进程与会话状态都不会成为孤儿——前者由控制面补杀，后者由下一任宿主向 agent 声明作废。
 
 renderer 侧的接管体验由 reset 事件补齐：宿主重启后页面收到 `<channel>:reset`，PortClient 弃端口、在途请求以 `host_restarted` 拒绝、转入 reconnecting 重新领端口后整页状态重读（`src/preload/port-client.ts:174-188`、`src/shared/port-rpc.ts:36-39`）。
+
+## 宿主日志与诊断
+
+每个进程一份日志：main、四个宿主与 daemon 都经 `openProcessLog` 打开各自「一行一条 JSON 记录」的轮转日志文件，先脱敏再落盘，日志文件打开前的记录缓存待补写（`src/shared/log/process-log.ts:1-4`、`src/shared/log/process-log.ts:80`）。轮转按大小切 `name.log`、`name.1.log`…`name.<files-1>.log`，写入缓冲、退出时 `flushSync`（`src/shared/log/rotating-file.ts:1-2`）。脱敏器覆盖 Kettu 已知值、常见密钥形态与用户主目录路径，短于 8 字符的值不按值脱敏（`src/shared/log/redact.ts:1-7`）；运行中可动态增删脱敏值（`src/shared/log/process-log.ts:166-176`）。
+
+- 请求日志把一次客户端调用缩成动作记录：方法名加参数里的 id、枚举与数字，文本一律只记长度；名字命中 key/token/secret/passw/credential 的参数值记为 omitted；超过 250ms 的慢应答与超过 64KiB 的大应答单独标记（`src/shared/log/requests.ts:1-3`、`src/shared/log/requests.ts:37`、`src/shared/log/requests.ts:89-91`、`src/shared/log/requests.ts:118-121`）。
+- 调试模式给每个进程开 inspector：宿主在 init 环境带 `KETTU_INSPECT=1` 时自开 inspector 并回报地址，随后删掉该环境变量，避免被 agent 与 shell 继承（`src/shared/log/debug-inspector.ts:12`、`src/shared/log/debug-inspector.ts:38-47`）；调试运行把各 inspector 端口写进日志目录的 ports 文件，运行结束即删（`src/shared/log/debug-inspector.ts:61-83`）。
+- main 侧收口在 `src/main/app-log.ts`（214 行）：启动最早打开 main 日志（`--verbose`/debug 直接 debug 级），崩溃转储只留本机、不上传（`src/main/app-log.ts:38-62`）；页面进程与子进程异常退出记入日志（`src/main/app-log.ts:98-112`）；自身页面的 console 警告与错误转写日志（`src/main/app-log.ts:126-134`）。
+- 详细记录（verbose）是带时限的开关：`applyVerbose` 按设置的 `verboseUntil` 切级别与 verbose 记录、到点自动过期，并把变化推给 agent host（`src/main/app-log.ts:172-200`、`src/main/index.ts:913-917`）；设置页的清除经 `diagnostics:clear-verbose` 删掉 `verbose-` 前缀文件（`src/main/app-log.ts:201-210`、`src/shared/ipc.ts:267`）。daemon 的 `kettu logs`/`kettu verbose`/`kettu report` 命令归 remote-access-and-daemon.md 的 daemon 命令面一节，此处不重复。
+- 用户动作记录：窗口把用户做了什么以 `ActionReport` 报给 main——只有 id、计数与开关，绝无文本（`src/shared/ipc.ts:79-84`）；main 侧 `src/main/action-records.ts` 把它当不可信输入过滤：名字须是点分小写段、至多 8 个字段、单值至多 128 字符、一批至多 100 条（`src/main/action-records.ts:1-14`），通道为 `diagnostics:actions`（`src/shared/ipc.ts:566`）。
+- 问题报告的 bundle 由 `src/shared/log/report-bundle.ts` 打包：必带事实、指定时间段的日志记录与用户勾选的附加物；打包时每个文本文件再过一遍脱敏，用户审阅的内容即离开本机的内容（`src/shared/log/report-bundle.ts:1-3`）。
 
 ## 单实例锁
 
