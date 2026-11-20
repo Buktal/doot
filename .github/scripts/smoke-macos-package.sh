@@ -32,8 +32,8 @@ plist="$application/Contents/Info.plist"
 test "$(plutil -extract CFBundleIdentifier raw "$plist")" = "$identifier"
 test "$(plutil -extract CFBundleDisplayName raw "$plist")" = "$product"
 test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$version"
-command=$(plutil -extract CFBundleExecutable raw "$plist")
-binary="$application/Contents/MacOS/$command"
+executable=$(plutil -extract CFBundleExecutable raw "$plist")
+binary="$application/Contents/MacOS/$executable"
 test "$(lipo -archs "$binary")" = "$architecture"
 icon=$(plutil -extract CFBundleIconFile raw "$plist")
 cmp "$workspace/apps/desktop/src-tauri/icons/icon.icns" "$application/Contents/Resources/$icon"
@@ -42,14 +42,26 @@ cmp "$workspace/core/adapters/claude/bridge/dist/claude-bridge.mjs" \
 
 database="$HOME/Library/Application Support/$identifier/agent.sqlite3"
 test ! -e "$database"
-open -n "$application"
-for attempt in {1..40}; do
-  pid=$(pgrep -f "^$binary$" || true)
+if pgrep -x "$executable" >/dev/null; then
+  echo "Another Doot process is already running." >&2
+  exit 1
+fi
+stdout="$work/launch.stdout"
+stderr="$work/launch.stderr"
+touch "$stdout" "$stderr"
+open -n --stdout "$stdout" --stderr "$stderr" "$application"
+# Launch Services can canonicalize the temporary bundle's executable path.
+for attempt in {1..60}; do
+  pid=$(pgrep -n -x "$executable" || true)
   if [[ -n "$pid" && -s "$database" ]]; then
+    ps -p "$pid" -o pid=,comm=
     echo "Doot launched through Launch Services and created the local database."
     exit 0
   fi
   sleep 0.5
 done
-echo "Doot did not launch and create its database within 20 seconds." >&2
+echo "Doot startup did not complete within 30 seconds." >&2
+echo "Detected process ${pid:-none}" >&2
+if [[ -s "$database" ]]; then echo "Doot created its database at $database." >&2; fi
+tail -n 25 "$stdout" "$stderr" >&2
 exit 1
