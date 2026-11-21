@@ -23,6 +23,7 @@
 - [AI 编码客户端前端依赖调研](research/frontend-stack-survey.md)
 - [Doot 前端依赖最终选型](research/frontend-stack-selections.md)
 - [Tauri 2 能力调研](research/tauri-2.md)
+- [桌面打包与 CI 审计](research/desktop-packaging-and-ci-audit.md)
 - [Biome 配置与工程落地调研](research/biome-setup.md)
 
 ## 规划

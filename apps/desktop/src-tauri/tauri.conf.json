@@ -6,7 +6,10 @@
   "build": {
     "beforeDevCommand": "bun run --cwd ../.. build:claude && bun run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "bun run --cwd ../.. build:claude && bun run --cwd ../.. build",
+    "beforeBuildCommand": {
+      "cwd": "../../..",
+      "script": "bun run build:claude && bun run build"
+    },
     "frontendDist": "../dist"
   },
   "app": {
