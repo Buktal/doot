@@ -20,4 +20,8 @@ Doot 在工作区内组织由 Agent 执行的对话。
 
 - **Doot 用户数据目录** 指某个系统用户的 Doot 持久数据所在的目录，包括线程历史和应用设置。
 
+- **Doot 启动就绪** 指首屏已完成渲染并确认可以与桌面宿主通信。
+
+- **Doot 错误编号** 指一次故障的诊断标识。同一次故障在界面、宿主和本地日志中共用该编号。
+
 - **契约（contracts）** 指 Rust 与前端共享的 TS 类型层：ts-rs 从 `provider-api` 与 Runtime 生成，经 `@doot/contracts` 包（`core/bindings`，目录名为 ts-rs 默认输出目录）消费，事实来源在 Rust。

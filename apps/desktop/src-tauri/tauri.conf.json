@@ -15,6 +15,8 @@
   "app": {
     "windows": [
       {
+        "create": false,
+        "label": "main",
         "title": "Doot",
         "width": 800,
         "height": 600

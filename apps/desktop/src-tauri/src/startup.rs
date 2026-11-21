@@ -1,0 +1,391 @@
+//! Starts storage and the main WebView in order, handles activation, and verifies UI readiness.
+//! All startup failures use controlled summaries before any user-facing native prompt.
+
+use std::{
+    fs,
+    sync::atomic::{AtomicBool, AtomicU8, Ordering},
+    time::Duration,
+};
+
+use doot_adapters::builtin_adapters;
+use doot_agent_runtime::diagnostics::stage;
+use doot_agent_runtime::{AgentRuntime, diagnostics};
+use serde::Deserialize;
+use tauri::{
+    AppHandle, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, path::BaseDirectory,
+};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_opener::OpenerExt;
+use uuid::Uuid;
+
+use crate::{ipc::IpcSubscriptions, local_logs::LocalLogs, run_marker::RunMarker};
+
+const MAIN_WINDOW: &str = "main";
+const UI_TIMEOUT: Duration = Duration::from_secs(20);
+const WAITING: u8 = 0;
+const READY: u8 = 1;
+const FAILED: u8 = 2;
+
+/// Shares readiness and activation state between the host and main WebView commands.
+#[derive(Default)]
+pub struct Startup {
+    phase: AtomicU8,
+    pending_activation: AtomicBool,
+}
+
+impl Startup {
+    // Returns whether this command performed the first successful readiness transition.
+    fn mark_ready(&self) -> Result<bool, &'static str> {
+        match self
+            .phase
+            .compare_exchange(WAITING, READY, Ordering::AcqRel, Ordering::Acquire)
+        {
+            Ok(_) => Ok(true),
+            Err(READY) => Ok(false),
+            Err(_) => Err("Doot 启动失败"),
+        }
+    }
+
+    // Claims a fatal failure once, optionally restricting it to startup.
+    fn mark_failed(&self, startup_only: bool) -> Option<u8> {
+        self.phase
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |phase| {
+                (phase == WAITING || (phase == READY && !startup_only)).then_some(FAILED)
+            })
+            .ok()
+    }
+}
+
+/// Accepts only known categories from the React root and browser error handlers.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiFailure {
+    Render,
+    Recoverable,
+    Script,
+    UnhandledRejection,
+}
+
+/// Describes one host failure for diagnostics records and native prompts.
+struct FailureNotice {
+    stage: &'static str,
+    phase: &'static str,
+    summary: &'static str,
+}
+
+/// Chooses whether a native prompt ends the run or lets the session continue.
+enum IssueSeverity {
+    Fatal,
+    Warning,
+}
+
+/// Initializes diagnostics, then opens storage on a background worker.
+pub fn initialize(app: &AppHandle) {
+    let run_id = Uuid::new_v4();
+    app.manage(crate::local_logs::start(app, run_id));
+    std::panic::set_hook(Box::new(|_| {
+        diagnostics::failure(stage::HOST, "桌面宿主发生异常");
+    }));
+    diagnostics::info(stage::STARTUP, "开始启动 Doot");
+
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = open_storage(&app, run_id);
+        let host = app.clone();
+        let _ = app.run_on_main_thread(move || match result {
+            Ok(runtime) => create_main_window(&host, runtime),
+            Err(summary) => {
+                fail_startup(
+                    &host,
+                    FailureNotice {
+                        stage: stage::STORAGE,
+                        phase: "用户数据",
+                        summary,
+                    },
+                );
+            }
+        });
+    });
+}
+
+// Opens the existing database and writes the run marker while its lock is held.
+fn open_storage(app: &AppHandle, run_id: Uuid) -> Result<AgentRuntime, &'static str> {
+    let data = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "无法确定 Doot 用户数据目录")?;
+    fs::create_dir_all(&data).map_err(|_| "无法创建 Doot 用户数据目录")?;
+    let bridge = app
+        .path()
+        .resolve("providers/claude-bridge.mjs", BaseDirectory::Resource)
+        .map_err(|_| "无法定位随安装包提供的 Provider 资源")?;
+    let runtime = AgentRuntime::open(&data.join("agent.sqlite3"), builtin_adapters(bridge))
+        .map_err(|error| error.summary())?;
+
+    match RunMarker::start(&data, run_id) {
+        Ok(marker) => {
+            app.manage(marker);
+        }
+        Err(_) => {
+            diagnostics::failure(stage::STARTUP, "无法记录本次运行状态");
+        }
+    }
+    diagnostics::info(stage::STORAGE, "已打开会话数据库");
+    Ok(runtime)
+}
+
+// Builds the configured main window and schedules the first-screen deadline.
+fn create_main_window(app: &AppHandle, runtime: AgentRuntime) {
+    app.manage(runtime);
+    app.manage(IpcSubscriptions::default());
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|config| config.label == MAIN_WINDOW);
+    let window = config.and_then(|config| {
+        WebviewWindowBuilder::from_config(app, config)
+            .and_then(WebviewWindowBuilder::build)
+            .ok()
+    });
+    if window.is_none() {
+        fail_startup(
+            app,
+            FailureNotice {
+                stage: stage::WINDOW,
+                phase: "创建主窗口",
+                summary: "无法创建 Doot 主窗口",
+            },
+        );
+        return;
+    }
+
+    diagnostics::info(stage::WINDOW, "已创建主窗口");
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(UI_TIMEOUT).await;
+        let host = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            fail_startup(
+                &host,
+                FailureNotice {
+                    stage: stage::UI,
+                    phase: "首屏就绪",
+                    summary: "等待 Doot 首屏就绪超时",
+                },
+            );
+        });
+    });
+}
+
+/// Uses the dialog plugin's native backend when an AppHandle could not be built.
+pub fn show_host_initialization_failure() -> ! {
+    let id = Uuid::new_v4();
+    let message =
+        diagnostics::numbered_message("阶段：初始化桌面宿主\n无法初始化 Doot 桌面宿主", id);
+    eprintln!("{message}");
+    rfd::MessageDialog::new()
+        .set_title("Doot 启动失败")
+        .set_description(message)
+        .set_level(rfd::MessageLevel::Error)
+        .show();
+    std::process::exit(1);
+}
+
+/// Restores and focuses the primary window or coalesces requests during startup.
+pub fn activate(app: &AppHandle) {
+    let host = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let startup = host.state::<Startup>();
+        match startup.phase.load(Ordering::Acquire) {
+            WAITING => startup.pending_activation.store(true, Ordering::Release),
+            READY => focus_main_window(&host),
+            _ => {}
+        }
+    });
+}
+
+// Restores the window using the official Tauri window operations.
+fn focus_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        if window
+            .unminimize()
+            .and_then(|()| window.show())
+            .and_then(|()| window.set_focus())
+            .is_ok()
+        {
+            diagnostics::info(stage::ACTIVATION, "已唤起已有主窗口");
+        } else {
+            diagnostics::failure(stage::ACTIVATION, "无法唤起已有主窗口");
+        }
+    }
+}
+
+/// Acknowledges the first React render and its round trip to the desktop host.
+#[tauri::command]
+pub fn main_window_ready(window: WebviewWindow) -> Result<(), &'static str> {
+    require_main_window(&window)?;
+    let app = window.app_handle();
+    let startup = app.state::<Startup>();
+    if startup.mark_ready()? {
+        diagnostics::info(stage::READY, "首屏已就绪");
+        if startup.pending_activation.swap(false, Ordering::AcqRel) {
+            focus_main_window(app);
+        }
+        if let Some(id) = app.state::<LocalLogs>().log_failure_id {
+            show_issue(
+                app,
+                "Doot 日志不可用",
+                &FailureNotice {
+                    stage: stage::LOGGING,
+                    phase: "本地日志",
+                    summary: "无法写入本地日志",
+                },
+                id,
+                IssueSeverity::Warning,
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Records a UI failure without retaining exception data from scripts or React.
+#[tauri::command]
+pub fn report_ui_failure(window: WebviewWindow, kind: UiFailure) -> Result<Uuid, &'static str> {
+    require_main_window(&window)?;
+    let app = window.app_handle();
+    let summary = match kind {
+        UiFailure::Render => "Doot 界面渲染失败",
+        UiFailure::Recoverable => "Doot 界面从渲染异常中恢复",
+        UiFailure::Script => "Doot 界面脚本发生异常",
+        UiFailure::UnhandledRejection => "Doot 界面异步操作发生异常",
+    };
+    if matches!(kind, UiFailure::Render) {
+        let notice = FailureNotice {
+            stage: stage::UI,
+            phase: "界面渲染",
+            summary,
+        };
+        return fail_after_ready(app, notice).ok_or("Doot 已报告界面失败");
+    }
+    Ok(diagnostics::failure(stage::UI, summary))
+}
+
+// Limits lifecycle IPC to the application's main WebView.
+fn require_main_window(window: &WebviewWindow) -> Result<(), &'static str> {
+    (window.label() == MAIN_WINDOW)
+        .then_some(())
+        .ok_or("当前窗口无法报告启动状态")
+}
+
+// Makes a startup-phase failure fatal and visible once.
+fn fail_startup(app: &AppHandle, notice: FailureNotice) -> Option<Uuid> {
+    fail_once(app, notice, true)
+}
+
+// Reports a UI failure that may arrive after the first screen became ready.
+fn fail_after_ready(app: &AppHandle, notice: FailureNotice) -> Option<Uuid> {
+    fail_once(app, notice, false)
+}
+
+// Makes the first fatal failure visible even when no WebView or log file is available.
+fn fail_once(app: &AppHandle, notice: FailureNotice, startup_only: bool) -> Option<Uuid> {
+    let previous = app.state::<Startup>().mark_failed(startup_only)?;
+    let id = diagnostics::failure(notice.stage, notice.summary);
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        let _ = window.hide();
+    }
+    let title = if previous == READY {
+        "Doot 界面错误"
+    } else {
+        "Doot 启动失败"
+    };
+    show_issue(app, title, &notice, id, IssueSeverity::Fatal);
+    Some(id)
+}
+
+// Shows a native prompt with the incident number and an available system log directory.
+fn show_issue(
+    app: &AppHandle,
+    title: &str,
+    notice: &FailureNotice,
+    id: Uuid,
+    severity: IssueSeverity,
+) {
+    let fatal = matches!(severity, IssueSeverity::Fatal);
+    let logs = app.state::<LocalLogs>();
+    let mut message = diagnostics::numbered_message(
+        format_args!("阶段：{}\n{}", notice.phase, notice.summary),
+        id,
+    );
+    if fatal && logs.log_failure_id.is_some() {
+        message.push_str("\n本地日志不可写。");
+    }
+    let directory = logs.directory.clone();
+    let dismiss = if fatal { "退出" } else { "继续" };
+    let buttons = if let Some(path) = &directory {
+        message.push_str(&format!("\n\n日志目录：\n{}", path.display()));
+        MessageDialogButtons::OkCancelCustom("打开日志目录".into(), dismiss.into())
+    } else {
+        MessageDialogButtons::OkCustom(dismiss.into())
+    };
+    let kind = if fatal {
+        MessageDialogKind::Error
+    } else {
+        MessageDialogKind::Warning
+    };
+    let host = app.clone();
+    app.dialog()
+        .message(message)
+        .title(title)
+        .kind(kind)
+        .buttons(buttons)
+        .show(move |open| {
+            if open && let Some(path) = directory {
+                let _ = host
+                    .opener()
+                    .open_path(path.to_string_lossy(), None::<&str>);
+            }
+            if fatal {
+                host.exit(1);
+            }
+        });
+}
+
+/// Handles operating-system reopen events and finalizes the run on normal exit.
+pub fn on_event(app: &AppHandle, event: RunEvent) {
+    match event {
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => activate(app),
+        RunEvent::Exit => {
+            if let Some(runtime) = app.try_state::<AgentRuntime>() {
+                tauri::async_runtime::block_on(runtime.shutdown());
+            }
+            if let Some(marker) = app.try_state::<RunMarker>()
+                && marker.finish().is_err()
+            {
+                diagnostics::failure(stage::EXIT, "无法清除本次运行标记");
+            }
+            diagnostics::info(stage::EXIT, "Doot 进程已退出");
+            log::logger().flush();
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Confirms duplicates are harmless and a startup timeout cannot follow readiness.
+    #[test]
+    fn readiness_disarms_timeout() {
+        let state = Startup::default();
+        assert_eq!(state.mark_ready(), Ok(true));
+        assert_eq!(state.mark_ready(), Ok(false));
+        assert_eq!(state.mark_failed(true), None);
+        assert_eq!(state.mark_failed(false), Some(READY));
+        assert_eq!(state.mark_failed(false), None);
+    }
+}

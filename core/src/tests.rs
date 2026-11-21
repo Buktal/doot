@@ -57,6 +57,17 @@ impl ProviderAdapter for ReplayAdapter {
                                 .send(ProviderEvent::TurnStarted { turn_id })
                                 .await
                                 .unwrap();
+                            if prompt == "fail" {
+                                output
+                                    .send(ProviderEvent::TurnFinished {
+                                        turn_id,
+                                        status: TurnStatus::Failed,
+                                        error: Some("Fixture provider error".into()),
+                                    })
+                                    .await
+                                    .unwrap();
+                                continue;
+                            }
                             if prompt == "approve" {
                                 let request = InteractionRequest {
                                     id: Uuid::new_v4(),
@@ -219,6 +230,36 @@ async fn routes_two_adapters_and_restores_the_binding_on_restart() {
     assert_eq!(restored.response, "first:resumed");
     assert_eq!(reopened.snapshot(first).await.unwrap().turns.len(), 2);
     reopened.shutdown().await;
+}
+
+// Verifies that the provider's reason and its incident identifier survive persistence.
+#[tokio::test]
+async fn provider_failure_carries_an_error_identifier() {
+    let folder = tempfile::tempdir().unwrap();
+    let runtime = runtime_at(&folder.path().join("runtime.sqlite3"));
+    let thread = new_thread(&runtime, folder.path(), "first").await;
+    let mut subscription = runtime.subscribe(thread).await.unwrap();
+    runtime
+        .send(thread, Uuid::new_v4(), "fail".into())
+        .await
+        .unwrap();
+    next_change(&mut subscription, Duration::from_secs(3), |change| {
+        matches!(
+            change,
+            ThreadChange::TurnState {
+                status: TurnStatus::Failed,
+                ..
+            }
+        )
+    })
+    .await;
+    let snapshot = runtime.snapshot(thread).await.unwrap();
+    let error = snapshot.turns[0].error.as_deref().unwrap();
+    let id = error
+        .strip_prefix("Fixture provider error\n错误编号：")
+        .unwrap();
+    assert!(Uuid::parse_str(id).is_ok());
+    runtime.shutdown().await;
 }
 
 #[tokio::test]

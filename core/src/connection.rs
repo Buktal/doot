@@ -1,0 +1,163 @@
+//! Drives provider connections and settles their active turns when they end.
+//! Connection tasks do not keep the runtime alive.
+
+use std::{
+    sync::{Arc, Weak},
+    time::Duration,
+};
+
+use doot_provider_api::{
+    ProviderAdapter, ProviderCommand, ProviderEvent, ProviderSession, SessionContext,
+};
+use tokio::{
+    sync::{mpsc, watch},
+    time::{Instant, sleep_until},
+};
+use uuid::Uuid;
+
+use super::{RuntimeError, RuntimeInner, State, TurnStatus, diagnostics};
+
+// Maximum wait for the provider to acknowledge an interrupt.
+const INTERRUPT_DEADLINE: Duration = Duration::from_secs(15);
+
+/// Owns one provider connection and signals the runtime when it closes.
+pub(super) struct ConnectionTask {
+    pub runtime: Weak<RuntimeInner>,
+    pub thread_id: Uuid,
+    pub generation: Uuid,
+    pub provider: Arc<dyn ProviderAdapter>,
+    pub context: SessionContext,
+    pub input: mpsc::Receiver<ProviderCommand>,
+    pub _close_signal: watch::Sender<()>,
+}
+
+// Opens the provider and settles an active turn if the connection ends.
+pub(super) async fn run_connection(task: ConnectionTask) {
+    let ConnectionTask {
+        runtime,
+        thread_id,
+        generation,
+        provider,
+        context,
+        input,
+        _close_signal,
+    } = task;
+    let (reason, closing) = match provider.connect(context).await {
+        Ok(session) => forward_messages(session, input, &runtime, thread_id, generation).await,
+        Err(error) => (error, false),
+    };
+    let Some(runtime) = runtime.upgrade() else {
+        return;
+    };
+    let mut state = runtime.state.lock().await;
+    let Some(connection) = state
+        .connections
+        .get(&thread_id)
+        .filter(|connection| connection.generation == generation)
+    else {
+        return;
+    };
+    if let Some(turn) = connection.turn {
+        let (status, error) = if closing || turn.status == TurnStatus::Stopping {
+            (TurnStatus::Interrupted, None)
+        } else {
+            (TurnStatus::Failed, Some(reason))
+        };
+        let _ = state.finish(thread_id, turn.id, status, error);
+    }
+    state.connections.remove(&thread_id);
+}
+
+// Relays commands and provider events until either end closes or fails.
+async fn forward_messages(
+    mut session: ProviderSession,
+    mut input: mpsc::Receiver<ProviderCommand>,
+    runtime: &Weak<RuntimeInner>,
+    thread_id: Uuid,
+    generation: Uuid,
+) -> (String, bool) {
+    let mut closing = false;
+    let reason = loop {
+        tokio::select! {
+            command = input.recv(), if !closing => {
+                let command = command.unwrap_or(ProviderCommand::Shutdown);
+                closing = matches!(command, ProviderCommand::Shutdown);
+                if session.commands.send_timeout(command, Duration::from_secs(5)).await.is_err() {
+                    break "Provider 无法接收命令".into();
+                }
+            }
+            event = session.events.recv() => match event {
+                Some(ProviderEvent::Disconnected { reason }) => break reason,
+                Some(event) => {
+                    let Some(runtime) = runtime.upgrade() else {
+                        break "Doot 会话已关闭".into();
+                    };
+                    if let Err(error) = runtime.state.lock().await.receive(thread_id, generation, event) {
+                        break error.to_string();
+                    }
+                }
+                None => break "Provider 连接已关闭".into(),
+            }
+        }
+    };
+    (reason, closing)
+}
+
+// Settles a turn and reclaims its connection when the interrupt deadline expires.
+pub(super) async fn stop_watchdog(
+    inner: Weak<RuntimeInner>,
+    thread_id: Uuid,
+    generation: Uuid,
+    turn_id: Uuid,
+) {
+    sleep_until(Instant::now() + INTERRUPT_DEADLINE).await;
+    let Some(inner) = inner.upgrade() else {
+        return;
+    };
+    let mut state = inner.state.lock().await;
+    let Some(connection) = state
+        .connections
+        .get(&thread_id)
+        .filter(|connection| connection.generation == generation)
+    else {
+        return;
+    };
+    if !connection
+        .turn
+        .is_some_and(|turn| turn.id == turn_id && turn.status == TurnStatus::Stopping)
+    {
+        return;
+    }
+    let _ = state.finish(thread_id, turn_id, TurnStatus::Interrupted, None);
+    state.connections.remove(&thread_id);
+}
+
+impl State {
+    // Settles a turn and links any provider failure to the diagnostic stream.
+    pub(super) fn finish(
+        &mut self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+        status: TurnStatus,
+        mut error: Option<String>,
+    ) -> Result<(), RuntimeError> {
+        let summary = "Provider 轮次失败";
+        let error_id = (status == TurnStatus::Failed)
+            .then(|| diagnostics::failure(diagnostics::stage::PROVIDER, summary));
+        if let Some(id) = error_id {
+            error = Some(diagnostics::numbered_message(
+                error.as_deref().unwrap_or(summary),
+                id,
+            ));
+        }
+        self.close_requests(thread_id)
+            .and_then(|()| self.set_status(thread_id, turn_id, status, error))
+            .inspect_err(|_| {
+                diagnostics::failure_with_id(
+                    diagnostics::stage::RUNTIME,
+                    error_id.unwrap_or_else(Uuid::new_v4),
+                    "无法保存轮次终态",
+                );
+            })
+    }
+}

@@ -1,3 +1,5 @@
+mod connection;
+pub mod diagnostics;
 pub mod model;
 mod store;
 #[cfg(test)]
@@ -6,19 +8,17 @@ mod tests;
 use std::{
     collections::{BTreeMap, HashMap},
     path::Path,
-    sync::{Arc, Weak},
+    sync::Arc,
     time::Duration,
 };
 
+use connection::{ConnectionTask, run_connection, stop_watchdog};
 use doot_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, SessionContext, WorkspaceBinding,
 };
 use model::*;
 use store::Store;
-use tokio::{
-    sync::{Mutex, broadcast, mpsc, watch},
-    time::{Instant, sleep_until},
-};
+use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
@@ -57,6 +57,31 @@ pub enum RuntimeError {
     Io(#[from] std::io::Error),
     #[error("会话数据库错误：{0}")]
     Database(#[from] rusqlite::Error),
+}
+
+impl RuntimeError {
+    /// Returns the controlled summary for diagnostics, dropping dynamic payloads.
+    pub fn summary(&self) -> &'static str {
+        match self {
+            Self::UnknownProvider(_) => "Provider 未接入",
+            Self::ThreadNotFound => "线程不存在",
+            Self::TurnInProgress => "线程已有正在执行的轮次",
+            Self::TurnNotActive => "轮次已经结束或不存在",
+            Self::RequestClosed => "交互请求已经关闭或不存在",
+            Self::InvalidReply => "回复与交互请求不匹配",
+            Self::EmptyMessage => "请输入消息",
+            Self::CommandConflict => "命令 ID 已用于其他消息",
+            Self::WorkspaceNotFound => "请选择有效的工作目录",
+            Self::InvalidServerUrl => "请填写此 Provider 支持的 HTTP 或 HTTPS 服务地址",
+            Self::InvalidPath => "路径无法用 UTF-8 表示",
+            Self::UnexpectedSession => "收到的原生会话与线程绑定不一致",
+            Self::ConnectionUnavailable => "Provider 连接当前无法接收命令",
+            Self::DatabaseInUse => "已有一个 Doot 进程打开此数据库",
+            Self::ShuttingDown => "Doot 正在退出",
+            Self::Io(_) => "文件系统错误",
+            Self::Database(_) => "会话数据库错误",
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -124,8 +149,14 @@ impl AgentRuntime {
             .collect()
     }
 
+    // Preserves the probe result and attaches a diagnostic identifier to an unavailable provider.
     pub async fn probe(&self, settings: ProviderSettings) -> Result<ProviderStatus, RuntimeError> {
-        Ok(self.provider(&settings.provider)?.probe(settings).await)
+        let mut status = self.provider(&settings.provider)?.probe(settings).await;
+        if let ProviderStatus::Unavailable { reason } = &mut status {
+            let id = diagnostics::failure(diagnostics::stage::PROVIDER, "Provider 探测不可用");
+            *reason = diagnostics::numbered_message(&*reason, id);
+        }
+        Ok(status)
     }
 
     pub async fn create_thread(&self, input: CreateThread) -> Result<Thread, RuntimeError> {
@@ -416,17 +447,6 @@ impl State {
         Ok(())
     }
 
-    fn finish(
-        &mut self,
-        thread_id: Uuid,
-        turn_id: Uuid,
-        status: TurnStatus,
-        error: Option<String>,
-    ) -> Result<(), RuntimeError> {
-        self.close_requests(thread_id)?;
-        self.set_status(thread_id, turn_id, status, error)
-    }
-
     fn receive(
         &mut self,
         thread_id: Uuid,
@@ -491,110 +511,4 @@ impl State {
         }
         Ok(())
     }
-}
-
-// Maximum wait for the provider to acknowledge an interrupt; the stop watchdog finishes the turn on timeout.
-const INTERRUPT_DEADLINE: Duration = Duration::from_secs(15);
-
-// Finishes the turn and reclaims the connection when the provider misses the interrupt deadline; holds a weak reference so it never keeps the runtime alive.
-async fn stop_watchdog(
-    inner: Weak<RuntimeInner>,
-    thread_id: Uuid,
-    generation: Uuid,
-    turn_id: Uuid,
-) {
-    sleep_until(Instant::now() + INTERRUPT_DEADLINE).await;
-    let Some(inner) = inner.upgrade() else {
-        return;
-    };
-    let mut state = inner.state.lock().await;
-    let Some(connection) = state
-        .connections
-        .get(&thread_id)
-        .filter(|connection| connection.generation == generation)
-    else {
-        return;
-    };
-    if !connection
-        .turn
-        .is_some_and(|turn| turn.id == turn_id && turn.status == TurnStatus::Stopping)
-    {
-        return;
-    }
-    let _ = state.finish(thread_id, turn_id, TurnStatus::Interrupted, None);
-    state.connections.remove(&thread_id);
-}
-
-struct ConnectionTask {
-    runtime: Weak<RuntimeInner>,
-    thread_id: Uuid,
-    generation: Uuid,
-    provider: Arc<dyn ProviderAdapter>,
-    context: SessionContext,
-    input: mpsc::Receiver<ProviderCommand>,
-    _close_signal: watch::Sender<()>,
-}
-
-async fn run_connection(task: ConnectionTask) {
-    let ConnectionTask {
-        runtime,
-        thread_id,
-        generation,
-        provider,
-        context,
-        mut input,
-        _close_signal,
-    } = task;
-    let (reason, closing) = match provider.connect(context).await {
-        Ok(mut session) => {
-            let mut closing = false;
-            let reason = loop {
-                tokio::select! {
-                    command = input.recv(), if !closing => {
-                        let command = command.unwrap_or(ProviderCommand::Shutdown);
-                        closing = matches!(command, ProviderCommand::Shutdown);
-                        if session.commands.send_timeout(command, Duration::from_secs(5)).await.is_err() {
-                            break "Provider 无法接收命令".into();
-                        }
-                    }
-                    event = session.events.recv() => match event {
-                        Some(ProviderEvent::Disconnected { reason }) => break reason,
-                        Some(event) => {
-                            let Some(runtime) = runtime.upgrade() else {
-                                break "Doot 会话已关闭".into();
-                            };
-                            if let Err(error) = runtime.state.lock().await.receive(thread_id, generation, event) {
-                                break error.to_string();
-                            }
-                        }
-                        None => break "Provider 连接已关闭".into(),
-                    }
-                }
-            };
-            (reason, closing)
-        }
-        Err(error) => (error, false),
-    };
-    let Some(runtime) = runtime.upgrade() else {
-        return;
-    };
-    let mut state = runtime.state.lock().await;
-    let Some(connection) = state
-        .connections
-        .get(&thread_id)
-        .filter(|c| c.generation == generation)
-    else {
-        return;
-    };
-    if let Some(turn) = connection.turn {
-        let (status, error) = if closing || turn.status == TurnStatus::Stopping {
-            (TurnStatus::Interrupted, None)
-        } else {
-            (TurnStatus::Failed, Some(reason))
-        };
-        if let Err(error) = state.finish(thread_id, turn.id, status, error) {
-            eprintln!("{error}");
-        }
-    }
-    state.connections.remove(&thread_id);
 }

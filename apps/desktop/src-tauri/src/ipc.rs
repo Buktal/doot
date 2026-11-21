@@ -9,7 +9,7 @@ use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
 use doot_agent_runtime::{
-    AgentRuntime, RuntimeError,
+    AgentRuntime, RuntimeError, diagnostics,
     model::{
         CreateThread, InteractionReply, ProviderDescription, ProviderSettings, ProviderStatus,
         Thread, ThreadEvent, ThreadSnapshot,
@@ -28,8 +28,10 @@ pub enum StreamMessage {
     Event(ThreadEvent),
 }
 
+// Numbers every runtime failure while preserving the existing command error contract.
 fn ipc_error(error: RuntimeError) -> String {
-    error.to_string()
+    let id = diagnostics::failure(diagnostics::stage::RUNTIME, error.summary());
+    diagnostics::numbered_message(error, id)
 }
 
 #[tauri::command]

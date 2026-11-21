@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Installs the desktop package in a fresh Ubuntu container and opens its desktop entry.
+# The "stage" tokens matched in the startup log mirror core/src/diagnostics.rs.
 set -euo pipefail
 
 cd /package
@@ -41,13 +42,28 @@ entry=$(basename "$desktop" .desktop)
 runuser -u doot-smoke -- xvfb-run -a dbus-run-session -- bash -euo pipefail -c '
   gtk-launch "$1"
   database="$HOME/.local/share/win.buktal.doot/agent.sqlite3"
+  startup_log="$HOME/.local/share/win.buktal.doot/logs/doot.log"
   for attempt in {1..40}; do
-    if test -s "$database" && xdotool search --onlyvisible --name "^Doot$" >/dev/null; then
-      echo "Doot opened from its desktop entry and created the local database."
+    if test -s "$database" && xdotool search --onlyvisible --name "^Doot$" >/dev/null &&
+       grep -Fq "\"stage\":\"ready\"" "$startup_log" 2>/dev/null; then
+      echo "Doot opened its local database and confirmed UI readiness from the desktop entry."
+      break
+    fi
+    if [[ "$attempt" == 40 ]]; then
+      echo "Doot did not open the database and confirm UI readiness within 20 seconds." >&2
+      exit 1
+    fi
+    sleep 0.5
+  done
+
+  gtk-launch "$1"
+  for attempt in {1..20}; do
+    if grep -Fq '"stage":"activation"' "$startup_log"; then
+      echo "A second desktop launch activated the running Doot window."
       exit 0
     fi
     sleep 0.5
   done
-  echo "Doot did not open a window and create its database within 20 seconds." >&2
+  echo "The second launch did not activate the running Doot window." >&2
   exit 1
 ' -- "$entry"

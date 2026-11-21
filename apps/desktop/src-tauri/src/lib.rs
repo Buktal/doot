@@ -1,27 +1,28 @@
+//! Assembles the desktop host: plugin registration, managed state, and IPC commands.
+//! Startup sequencing and window lifecycle are delegated to the `startup` module.
+
 mod ipc;
+mod local_logs;
+mod run_marker;
+mod startup;
 
-use doot_adapters::builtin_adapters;
-use doot_agent_runtime::AgentRuntime;
-use tauri::{Manager, RunEvent, path::BaseDirectory};
-
+/// Builds the desktop host with the single-instance plugin registered before other plugins.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        .manage(startup::Startup::default())
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            startup::activate(app)
+        }))
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let data_dir = app.path().app_data_dir()?;
-            std::fs::create_dir_all(&data_dir)?;
-            let bridge = app
-                .path()
-                .resolve("providers/claude-bridge.mjs", BaseDirectory::Resource)?;
-            // Built-in provider selection and ACP declarations live in the assembly crate's catalog; the host only supplies resource paths.
-            let runtime =
-                AgentRuntime::open(&data_dir.join("agent.sqlite3"), builtin_adapters(bridge))?;
-            app.manage(runtime);
-            app.manage(ipc::IpcSubscriptions::default());
+            startup::initialize(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            startup::main_window_ready,
+            startup::report_ui_failure,
             ipc::agent_providers,
             ipc::agent_probe,
             ipc::agent_threads,
@@ -33,12 +34,9 @@ pub fn run() {
             ipc::agent_subscribe,
             ipc::agent_unsubscribe,
         ])
-        .build(tauri::generate_context!())
-        .expect("error while building Doot")
-        .run(|app, event| {
-            if matches!(event, RunEvent::Exit) {
-                let runtime = app.state::<AgentRuntime>();
-                tauri::async_runtime::block_on(runtime.shutdown());
-            }
-        });
+        .build(tauri::generate_context!());
+    match app {
+        Ok(app) => app.run(startup::on_event),
+        Err(_) => startup::show_host_initialization_failure(),
+    }
 }

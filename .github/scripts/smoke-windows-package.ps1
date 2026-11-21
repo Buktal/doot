@@ -1,6 +1,7 @@
 <#
   Installs a Windows package under a disposable user profile and exercises
   default installation, a custom path, the shell shortcut, and a reinstall.
+  The "stage" token matched in the startup log mirrors core/src/diagnostics.rs.
 #>
 param(
     [Parameter(Mandatory)]
@@ -14,6 +15,7 @@ $config = Get-Content -LiteralPath 'apps/desktop/src-tauri/tauri.conf.json' -Raw
 $defaultLocation = Join-Path $env:LOCALAPPDATA $config.productName
 $data = Join-Path $env:APPDATA $config.identifier
 $database = Join-Path $data 'agent.sqlite3'
+$startupLog = Join-Path $env:LOCALAPPDATA "$($config.identifier)/logs/doot.log"
 $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$($config.productName)"
 $publisher = $config.identifier.Split('.')[-2]
 $locationKey = "HKCU:\Software\$publisher\$($config.productName)"
@@ -79,7 +81,7 @@ function Assert-InstalledPackage([string]$Location) {
     }
 }
 
-# Opens Doot from its Start menu shortcut and verifies first-run storage.
+# Opens Doot from its Start menu shortcut and verifies first-run storage and UI readiness.
 function Assert-StartMenuLaunch([string]$Location) {
     $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "$($config.productName).lnk"
     $application = Join-Path $Location 'doot.exe'
@@ -92,13 +94,15 @@ function Assert-StartMenuLaunch([string]$Location) {
             $runningApp = Get-Process -Name 'doot' -ErrorAction SilentlyContinue |
                 Where-Object { $_.Path -eq $application } | Select-Object -First 1
             if ($runningApp -and $runningApp.MainWindowHandle -ne 0 -and
-                (Test-Path -LiteralPath $database -PathType Leaf)) {
-                Write-Output "Doot started from the Start menu and opened its user database."
+                (Test-Path -LiteralPath $database -PathType Leaf) -and
+                (Test-Path -LiteralPath $startupLog -PathType Leaf) -and
+                (Select-String -LiteralPath $startupLog -SimpleMatch '"stage":"ready"' -Quiet)) {
+                Write-Output 'Doot opened its user database and confirmed UI readiness from the Start menu launch.'
                 return
             }
             Start-Sleep -Milliseconds 500
         }
-        throw 'Doot did not open a window and its user database within 20 seconds.'
+        throw 'Doot did not open its user database and confirm UI readiness within 20 seconds.'
     } finally {
         $env:Path = $savedPath
         if ($runningApp -and -not $runningApp.HasExited) {

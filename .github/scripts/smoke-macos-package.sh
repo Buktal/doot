@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Checks and opens an app copied from its DMG, as Finder does.
+# The "stage" token matched in the startup log mirrors core/src/diagnostics.rs.
 set -euo pipefail
 
 architecture="$1"
@@ -41,6 +42,7 @@ cmp "$workspace/core/adapters/claude/bridge/dist/claude-bridge.mjs" \
   "$application/Contents/Resources/providers/claude-bridge.mjs"
 
 database="$HOME/Library/Application Support/$identifier/agent.sqlite3"
+startup_log="$HOME/Library/Logs/$identifier/doot.log"
 test ! -e "$database"
 if pgrep -x "$executable" >/dev/null; then
   echo "Another Doot process is already running." >&2
@@ -53,9 +55,9 @@ open -n --stdout "$stdout" --stderr "$stderr" "$application"
 # Launch Services can canonicalize the temporary bundle's executable path.
 for attempt in {1..60}; do
   pid=$(pgrep -n -x "$executable" || true)
-  if [[ -n "$pid" && -s "$database" ]]; then
+  if [[ -n "$pid" && -s "$database" ]] && grep -Fq '"stage":"ready"' "$startup_log" 2>/dev/null; then
     ps -p "$pid" -o pid=,comm=
-    echo "Doot launched through Launch Services and created the local database."
+    echo "Doot opened its local database and confirmed UI readiness through Launch Services."
     exit 0
   fi
   sleep 0.5
