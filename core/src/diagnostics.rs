@@ -39,11 +39,13 @@ pub fn failure(stage: &'static str, summary: &'static str) -> Uuid {
 /// Records an unfinished prior run and returns its new failure identifier.
 pub fn unfinished_run(stage: &'static str, summary: &'static str, previous_run_id: Uuid) -> Uuid {
     let id = Uuid::new_v4();
+    let error_id = id.to_string();
+    let previous = previous_run_id.to_string();
     log::warn!(
         target: LOG_TARGET,
         stage = stage,
-        error_id = id.to_string(),
-        previous_run_id = previous_run_id.to_string();
+        error_id = error_id.as_str(),
+        previous_run_id = previous.as_str();
         "{summary}"
     );
     id
@@ -51,7 +53,8 @@ pub fn unfinished_run(stage: &'static str, summary: &'static str, previous_run_i
 
 /// Records another observation of an existing failure.
 pub fn failure_with_id(stage: &'static str, id: Uuid, summary: &'static str) {
-    log::error!(target: LOG_TARGET, stage = stage, error_id = id.to_string(); "{summary}");
+    let error_id = id.to_string();
+    log::error!(target: LOG_TARGET, stage = stage, error_id = error_id.as_str(); "{summary}");
 }
 
 /// Attaches the identifier to an existing user-facing error message.
