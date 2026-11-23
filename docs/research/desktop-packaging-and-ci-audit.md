@@ -2,7 +2,7 @@
 
 核查基线为 `fd3e7d5`。`bun.lock` 和本机执行结果均指向 Tauri CLI 2.12.5，该版本内置 bundler 2.10.5，Windows 由 NSIS 3.13 生成安装包。应用的 Rust `tauri` 依赖为 2.12.6。基线的 CI 和四项桌面打包均成功，运行日志显示使用 Rust 1.100.0。下载并复核了四个安装文件的字节数、SHA-256 和元数据记录的源码 revision。 [Bun 锁文件](../../bun.lock) · [Rust 锁文件](../../Cargo.lock) · [Tauri bundler 版本](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.12.5/crates/tauri-bundler/Cargo.toml#L1-L15) · [NSIS 工具版本](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.12.5/crates/tauri-bundler/src/bundle/windows/nsis/mod.rs#L37-L43) · [CI 实录](https://github.com/Buktal/doot/actions/runs/44825462275) · [桌面打包实录](https://github.com/Buktal/doot/actions/runs/44825462314)
 
-标准 Windows 安装包可由内置 NSIS 直接生成。Doot 的模板承担现有安装向导的页面、文案和视觉定制。两个工作流已经使用 GitHub Actions 的原生编排，五个脚本承担宿主依赖、安装文件追溯及各平台安装验收。以现有体验和每次 PR 的验证为约束，优先收敛可重复的构建校验，保留向导差异及平台验收。 [Tauri Windows 安装模板](https://v2.tauri.app/distribute/windows-installer/#installer-template) · [GitHub job 矩阵](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations) · [Doot 第 01 步验收](../roadmap.md#第-01-步安装要求)
+标准 Windows 安装包可由内置 NSIS 直接生成。Doot 的模板承担现有安装向导的页面、文案和视觉定制。两个工作流已经使用 GitHub Actions 的原生编排，五个脚本承担宿主依赖、安装文件追溯及各平台安装验收。以现有体验和每次 PR 的验证为约束，优先收敛可重复的构建校验，保留向导差异及平台验收。 [Tauri Windows 安装模板](https://v2.tauri.app/distribute/windows-installer/#installer-template) · [GitHub job 矩阵](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations) · [Doot 第 01 步验收](../ROADMAP.md#第-01-步安装要求)
 
 ## Tauri 打包
 
@@ -27,7 +27,7 @@
 
 ### Ubuntu x64
 
-Tauri 内置 DEB 生成应用菜单入口、图标与运行依赖。下载的包实际声明 `libwebkit2gtk-4.1-0`、`libgtk-3-0`。Tauri 指导在计划支持且可提供 WebKitGTK 4.1 的最老系统构建，以保留 glibc 兼容性。Doot 支持目标从 Ubuntu 24.04 起，在 24.04 构建并用干净的 24.04、26.04 容器安装同一个包，符合这一原则。官方文档将 22.04 和 Debian 12 列为可选基线示例。 [Doot Linux 配置](../../apps/desktop/src-tauri/tauri.linux.conf.json) · [Doot 平台要求](../roadmap.md#第-01-步安装要求) · [Tauri Debian 指南](https://v2.tauri.app/distribute/debian/) · [基线 DEB 产物](https://github.com/Buktal/doot/actions/runs/44825462314)
+Tauri 内置 DEB 生成应用菜单入口、图标与运行依赖。下载的包实际声明 `libwebkit2gtk-4.1-0`、`libgtk-3-0`。Tauri 指导在计划支持且可提供 WebKitGTK 4.1 的最老系统构建，以保留 glibc 兼容性。Doot 支持目标从 Ubuntu 24.04 起，在 24.04 构建并用干净的 24.04、26.04 容器安装同一个包，符合这一原则。官方文档将 22.04 和 Debian 12 列为可选基线示例。 [Doot Linux 配置](../../apps/desktop/src-tauri/tauri.linux.conf.json) · [Doot 平台要求](../ROADMAP.md#第-01-步安装要求) · [Tauri Debian 指南](https://v2.tauri.app/distribute/debian/) · [基线 DEB 产物](https://github.com/Buktal/doot/actions/runs/44825462314)
 
 ## GitHub Actions
 
@@ -57,4 +57,4 @@ Tauri 和 GitHub 示例负责构建以及上传。`tauri-action` 能构建并上
 
 当前结果是 GitHub Actions 测试产物，Windows 下载件的 Authenticode 状态为 `NotSigned`。公开发布按路线图第 29 步接入发布凭据与发行渠道。Windows 使用代码签名，系统的 SmartScreen 信誉仍需积累。macOS 站外发行使用 Developer ID Application、签名和 Apple 公证。Ubuntu 若采用 APT 源，信任链由发布方签名的 `Release` 或 `InRelease` 提供。正式发布 job 再申请所需的写权限和受保护签名凭据。 [README 的测试包说明](../../README.md#安装包) · [GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases) · [Windows 签名](https://v2.tauri.app/distribute/sign/windows/) · [macOS 签名和公证](https://v2.tauri.app/distribute/sign/macos/) · [APT 信任链](https://manpages.debian.org/stable/apt/apt-secure.8.en.html) · [GitHub 部署环境](https://docs.github.com/en/actions/concepts/workflows-and-actions/deployment-environments)
 
-Doot 的 Windows 安装验收覆盖同版安装包的原地重装。应用内更新还需配置 updater 插件、签名密钥、更新端点，并用旧版本到新版本的样本验证。Tauri 文档列出 NSIS、macOS `.app.tar.gz` 和 Linux AppImage，CLI 2.12.5 源码也会对 DEB 与 RPM 签更新文件，官方 updater 2.14.1 可按包类型调用 `dpkg -i`。Ubuntu 后续可按选定的 DEB 分发渠道验证更新、权限与数据迁移。 [Doot 第 29 步](../roadmap.md) · [Tauri updater 指南](https://v2.tauri.app/plugin/updater/#building) · [CLI 2.12.5 的签名产物](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.12.5/crates/tauri-cli/src/bundle.rs#L237-L260) · [Updater 2.14.1 的 DEB 安装](https://github.com/tauri-apps/plugins-workspace/blob/updater-v2.14.1/plugins/updater/src/updater.rs#L1329-L1340)
+Doot 的 Windows 安装验收覆盖同版安装包的原地重装。应用内更新还需配置 updater 插件、签名密钥、更新端点，并用旧版本到新版本的样本验证。Tauri 文档列出 NSIS、macOS `.app.tar.gz` 和 Linux AppImage，CLI 2.12.5 源码也会对 DEB 与 RPM 签更新文件，官方 updater 2.14.1 可按包类型调用 `dpkg -i`。Ubuntu 后续可按选定的 DEB 分发渠道验证更新、权限与数据迁移。 [Doot 第 29 步](../ROADMAP.md) · [Tauri updater 指南](https://v2.tauri.app/plugin/updater/#building) · [CLI 2.12.5 的签名产物](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.12.5/crates/tauri-cli/src/bundle.rs#L237-L260) · [Updater 2.14.1 的 DEB 安装](https://github.com/tauri-apps/plugins-workspace/blob/updater-v2.14.1/plugins/updater/src/updater.rs#L1329-L1340)

@@ -1,12 +1,12 @@
 # 第 02 步日志与 SQLite 依赖调研
 
-2026-11-21 核对 Doot `ab1b99c`、Tauri 2 官方文档、日志插件 2.10.2 与 SQL 插件 2.6.0。第 02 步要求在数据库和 WebView 启动前准备本地诊断日志。路线图给出的内测基线是轮转日志总量 50 MiB、最多保留 7 天。[第 02 步验收](../roadmap.md#L12) · [容量基线](../roadmap.md#容量和异常的验收样本)
+2026-11-21 核对 Doot `ab1b99c`、Tauri 2 官方文档、日志插件 2.10.2 与 SQL 插件 2.6.0。第 02 步要求在数据库和 WebView 启动前准备本地诊断日志。路线图给出的内测基线是轮转日志总量 50 MiB、最多保留 7 天。[第 02 步验收](../ROADMAP.md#L12) · [容量基线](../ROADMAP.md#容量和异常的验收样本)
 
 ## 本地日志
 
 - **官方能力。** `tauri-plugin-log` 是 Tauri 2 的官方日志插件。它接收 Rust `log` 记录，支持系统日志目录、自定义目录、级别和格式配置。2.10.2 修复了同一秒内多次轮转时的归档命名和清理问题。[Tauri 日志文档](https://v2.tauri.app/plugin/logging/) · [2.10.2 发布说明](https://v2.tauri.app/release/log/v2.10.2/)
 - **保留语义。** `max_file_size` 是单文件轮转阈值，默认 40,000 字节。`KeepOne` 轮转时丢弃前一文件，`KeepSome(n)` 按文件数清理归档，`KeepAll` 保留全部归档。插件在写入前比较文件大小并整块写入，单次写入大于阈值时可产生超限文件。源码中的清理按文件数触发，七天到期与目录总字节数须由应用落实。[默认配置](https://github.com/tauri-apps/plugins-workspace/blob/log-v2.10.2/plugins/log/src/lib.rs#L486-L495) · [轮转与清理](https://github.com/tauri-apps/plugins-workspace/blob/log-v2.10.2/plugins/log/src/lib.rs#L219-L329) · [写入行为](https://github.com/tauri-apps/plugins-workspace/blob/log-v2.10.2/plugins/log/src/lib.rs#L332-L358)
-- **Doot 选型。** 采用官方插件作为宿主日志入口，由 Doot 生成版本、阶段、错误编号和受控摘要，并补上总量与期限清理、日志不可写时的宿主错误摘要。验收覆盖刚到 50 MiB 后再写一条、无新日志时清理七天前的记录，以及日志目录不可写时仍可查看摘要。[第 02 步验收](../roadmap.md#L12) · [容量基线](../roadmap.md#容量和异常的验收样本)
+- **Doot 选型。** 采用官方插件作为宿主日志入口，由 Doot 生成版本、阶段、错误编号和受控摘要，并补上总量与期限清理、日志不可写时的宿主错误摘要。验收覆盖刚到 50 MiB 后再写一条、无新日志时清理七天前的记录，以及日志目录不可写时仍可查看摘要。[第 02 步验收](../ROADMAP.md#L12) · [容量基线](../ROADMAP.md#容量和异常的验收样本)
 
 ## Runtime 的 SQLite
 
