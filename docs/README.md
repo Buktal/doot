@@ -7,6 +7,7 @@
 - [桌面 UI 层架构](architecture/ui-layer.md)
 - [ADR 0001 · 使用用户安装的 Agent CLI](adr/0001-use-user-agent-cli.md)
 - [ADR 0002 · 双轨 Provider 接入](adr/0002-two-track-provider-access.md)
+- [ADR 0003 · 本地数据所有权与版本保护](adr/0003-local-data-ownership.md)
 
 ## 协作
 
