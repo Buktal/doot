@@ -1,0 +1,72 @@
+//! Defines runtime error variants and their controlled diagnostic summaries.
+//! Summaries drop dynamic payloads so logs and native prompts never leak paths or secrets.
+
+use crate::diagnostics::UNSUPPORTED_DATA_VERSION_SUMMARY;
+
+/// Represents all recoverable and startup errors surfaced by `AgentRuntime`.
+/// Each variant maps to a controlled summary string for host dialogs and structured logs.
+#[derive(Debug, thiserror::Error)]
+pub enum RuntimeError {
+    #[error("Provider 未接入：{0}")]
+    UnknownProvider(String),
+    #[error("线程不存在")]
+    ThreadNotFound,
+    #[error("线程已有正在执行的轮次")]
+    TurnInProgress,
+    #[error("轮次已经结束或不存在")]
+    TurnNotActive,
+    #[error("交互请求已经关闭或不存在")]
+    RequestClosed,
+    #[error("回复与交互请求不匹配")]
+    InvalidReply,
+    #[error("请输入消息")]
+    EmptyMessage,
+    #[error("命令 ID 已用于其他消息")]
+    CommandConflict,
+    #[error("请选择有效的工作目录")]
+    WorkspaceNotFound,
+    #[error("请填写此 Provider 支持的 HTTP 或 HTTPS 服务地址")]
+    InvalidServerUrl,
+    #[error("路径无法用 UTF-8 表示")]
+    InvalidPath,
+    #[error("收到的原生会话与线程绑定不一致")]
+    UnexpectedSession,
+    #[error("Provider 连接当前无法接收命令")]
+    ConnectionUnavailable,
+    #[error("已有一个 Doot 进程打开此数据库")]
+    DatabaseInUse,
+    #[error("{UNSUPPORTED_DATA_VERSION_SUMMARY}")]
+    UnsupportedDatabaseVersion,
+    #[error("Doot 正在退出")]
+    ShuttingDown,
+    #[error("文件系统错误：{0}")]
+    Io(#[from] std::io::Error),
+    #[error("会话数据库错误：{0}")]
+    Database(#[from] rusqlite::Error),
+}
+
+impl RuntimeError {
+    /// Returns the controlled summary for diagnostics, dropping dynamic payloads.
+    pub fn summary(&self) -> &'static str {
+        match self {
+            Self::UnknownProvider(_) => "Provider 未接入",
+            Self::ThreadNotFound => "线程不存在",
+            Self::TurnInProgress => "线程已有正在执行的轮次",
+            Self::TurnNotActive => "轮次已经结束或不存在",
+            Self::RequestClosed => "交互请求已经关闭或不存在",
+            Self::InvalidReply => "回复与交互请求不匹配",
+            Self::EmptyMessage => "请输入消息",
+            Self::CommandConflict => "命令 ID 已用于其他消息",
+            Self::WorkspaceNotFound => "请选择有效的工作目录",
+            Self::InvalidServerUrl => "请填写此 Provider 支持的 HTTP 或 HTTPS 服务地址",
+            Self::InvalidPath => "路径无法用 UTF-8 表示",
+            Self::UnexpectedSession => "收到的原生会话与线程绑定不一致",
+            Self::ConnectionUnavailable => "Provider 连接当前无法接收命令",
+            Self::DatabaseInUse => "已有一个 Doot 进程打开此数据库",
+            Self::UnsupportedDatabaseVersion => UNSUPPORTED_DATA_VERSION_SUMMARY,
+            Self::ShuttingDown => "Doot 正在退出",
+            Self::Io(_) => "文件系统错误",
+            Self::Database(_) => "会话数据库错误",
+        }
+    }
+}

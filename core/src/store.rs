@@ -1,9 +1,12 @@
+//! Owns the SQLite session store, process file lock, and ordered schema migrations.
+//! Databases created by newer Doot versions are rejected before any schema write occurs.
+
 use std::{
     fs::{File, OpenOptions},
     path::Path,
 };
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use uuid::Uuid;
 
 use super::{
@@ -14,58 +17,42 @@ use super::{
     },
 };
 
+/// Current SQLite schema version supported by this runtime build.
+pub(crate) const CURRENT_SCHEMA_VERSION: i64 = 1;
+
+/// Describes one forward schema migration step targeting `target_version`.
+/// Migrations run sequentially inside the opening transaction and advance `user_version`.
+struct Migration {
+    target_version: i64,
+    apply: fn(&Transaction<'_>) -> Result<(), rusqlite::Error>,
+}
+
+const MIGRATIONS: &[Migration] = &[Migration {
+    target_version: 1,
+    apply: migrate_to_v1,
+}];
+
+/// Persists threads, turns, and native session bindings behind an exclusive file lock.
+/// Owned exclusively by the runtime so no other process or module writes `agent.sqlite3`.
 pub(super) struct Store {
     connection: Connection,
     _lock: File,
 }
 
 impl Store {
+    /// Opens the session store, verifies schema compatibility, migrates forward, and settles unfinished turns.
     pub fn open(path: &Path) -> Result<Self, RuntimeError> {
-        let lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path.with_extension("lock"))?;
-        lock.try_lock().map_err(|error| match error {
-            std::fs::TryLockError::WouldBlock => RuntimeError::DatabaseInUse,
-            std::fs::TryLockError::Error(error) => RuntimeError::Io(error),
-        })?;
-
+        let lock = acquire_lock(path)?;
         let mut connection = Connection::open(path)?;
-        connection.execute_batch(
-            "PRAGMA foreign_keys = ON;
-             CREATE TABLE IF NOT EXISTS threads (
-                 id BLOB PRIMARY KEY NOT NULL,
-                 workspace TEXT NOT NULL,
-                 provider TEXT NOT NULL,
-                 executable_path TEXT,
-                 native_session TEXT,
-                 seq INTEGER NOT NULL DEFAULT 0
-             );
-             CREATE TABLE IF NOT EXISTS turns (
-                 thread_id BLOB NOT NULL REFERENCES threads(id),
-                 id BLOB NOT NULL,
-                 prompt TEXT NOT NULL,
-                 response TEXT NOT NULL DEFAULT '',
-                 status TEXT NOT NULL,
-                 error TEXT,
-                 PRIMARY KEY (thread_id, id)
-             );",
-        )?;
-        let tx = connection.transaction()?;
-        let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version == 0 {
-            tx.execute_batch("ALTER TABLE threads ADD COLUMN server_url TEXT;")?;
-            tx.pragma_update(None, "user_version", 1)?;
+        // Check user_version before any DDL or transaction write so newer databases remain untouched.
+        let version = read_schema_version(&connection)?;
+        if !(0..=CURRENT_SCHEMA_VERSION).contains(&version) {
+            return Err(RuntimeError::UnsupportedDatabaseVersion);
         }
-        tx.execute_batch(
-            "UPDATE threads SET seq = seq + 1 WHERE id IN (
-                 SELECT thread_id FROM turns WHERE status IN ('starting', 'running', 'stopping')
-             );
-             UPDATE turns SET status = 'interrupted', error = 'Doot 重启前的轮次未结束'
-             WHERE status IN ('starting', 'running', 'stopping');",
-        )?;
+        connection.execute_batch("PRAGMA foreign_keys = ON;")?;
+        let tx = connection.transaction()?;
+        apply_migrations(&tx, version)?;
+        reconcile_interrupted_turns(&tx)?;
         tx.commit()?;
         Ok(Self {
             connection,
@@ -221,4 +208,195 @@ fn read_turn(row: &Row<'_>) -> rusqlite::Result<Turn> {
         status: TurnStatus::parse(&status).ok_or(rusqlite::types::FromSqlError::InvalidType)?,
         error: row.get("error")?,
     })
+}
+
+/// Acquires an exclusive sidecar lock file so only one runtime writes the database at a time.
+fn acquire_lock(path: &Path) -> Result<File, RuntimeError> {
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path.with_extension("lock"))?;
+    lock.try_lock().map_err(|error| match error {
+        std::fs::TryLockError::WouldBlock => RuntimeError::DatabaseInUse,
+        std::fs::TryLockError::Error(error) => RuntimeError::Io(error),
+    })?;
+    Ok(lock)
+}
+
+/// Reads SQLite's `PRAGMA user_version` without starting a write transaction.
+fn read_schema_version(connection: &Connection) -> Result<i64, rusqlite::Error> {
+    connection.pragma_query_value(None, "user_version", |row| row.get(0))
+}
+
+/// Runs every pending migration in strict version order inside the caller's transaction.
+fn apply_migrations(tx: &Transaction<'_>, initial_version: i64) -> Result<(), RuntimeError> {
+    let mut version = initial_version;
+    for migration in MIGRATIONS {
+        if migration.target_version <= version {
+            continue;
+        }
+        // Enforce strict continuity even in release builds so a broken migration table cannot leave a half-migrated DB.
+        if migration.target_version != version + 1 {
+            return Err(RuntimeError::UnsupportedDatabaseVersion);
+        }
+        (migration.apply)(tx)?;
+        tx.pragma_update(None, "user_version", migration.target_version)?;
+        version = migration.target_version;
+    }
+    if version != CURRENT_SCHEMA_VERSION {
+        return Err(RuntimeError::UnsupportedDatabaseVersion);
+    }
+    Ok(())
+}
+
+/// Creates the baseline schema for new databases and upgrades legacy v0 databases to v1.
+fn migrate_to_v1(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS threads (
+             id BLOB PRIMARY KEY NOT NULL,
+             workspace TEXT NOT NULL,
+             provider TEXT NOT NULL,
+             executable_path TEXT,
+             native_session TEXT,
+             seq INTEGER NOT NULL DEFAULT 0
+         );
+         CREATE TABLE IF NOT EXISTS turns (
+             thread_id BLOB NOT NULL REFERENCES threads(id),
+             id BLOB NOT NULL,
+             prompt TEXT NOT NULL,
+             response TEXT NOT NULL DEFAULT '',
+             status TEXT NOT NULL,
+             error TEXT,
+             PRIMARY KEY (thread_id, id)
+         );
+         ALTER TABLE threads ADD COLUMN server_url TEXT;",
+    )
+}
+
+/// Marks unfinished turns from a prior process as interrupted and advances affected thread sequences.
+fn reconcile_interrupted_turns(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    tx.execute_batch(
+        "UPDATE threads SET seq = seq + 1 WHERE id IN (
+             SELECT thread_id FROM turns WHERE status IN ('starting', 'running', 'stopping')
+         );
+         UPDATE turns SET status = 'interrupted', error = 'Doot 重启前的轮次未结束'
+         WHERE status IN ('starting', 'running', 'stopping');",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Verifies legacy v0 databases upgrade in order while preserving existing threads and turns.
+    #[test]
+    fn migrates_legacy_v0_database_to_current_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent.sqlite3");
+        let thread_id = Uuid::new_v4();
+        let turn_id = Uuid::new_v4();
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE threads (
+                     id BLOB PRIMARY KEY NOT NULL,
+                     workspace TEXT NOT NULL,
+                     provider TEXT NOT NULL,
+                     executable_path TEXT,
+                     native_session TEXT,
+                     seq INTEGER NOT NULL DEFAULT 0
+                 );
+                 CREATE TABLE turns (
+                     thread_id BLOB NOT NULL REFERENCES threads(id),
+                     id BLOB NOT NULL,
+                     prompt TEXT NOT NULL,
+                     response TEXT NOT NULL DEFAULT '',
+                     status TEXT NOT NULL,
+                     error TEXT,
+                     PRIMARY KEY (thread_id, id)
+                 );",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO threads (id, workspace, provider, native_session, seq) VALUES (?, ?, ?, ?, ?)",
+                params![thread_id, "/tmp/demo", "codex", "native-1", 3_i64],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO turns (thread_id, id, prompt, response, status) VALUES (?, ?, ?, ?, ?)",
+                params![thread_id, turn_id, "hi", "hello", "completed"],
+            )
+            .unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+        assert_eq!(
+            read_schema_version(&store.connection).unwrap(),
+            CURRENT_SCHEMA_VERSION
+        );
+        let snapshot = store.snapshot(thread_id, Vec::new()).unwrap();
+        assert_eq!(snapshot.thread.native_session.as_deref(), Some("native-1"));
+        assert_eq!(snapshot.thread.provider.server_url, None);
+        assert_eq!(snapshot.turns.len(), 1);
+        assert_eq!(snapshot.turns[0].response, "hello");
+    }
+
+    /// Verifies databases from newer Doot versions are rejected without modifying their contents.
+    #[test]
+    fn rejects_newer_database_version_without_modifying_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent.sqlite3");
+        let future_version = CURRENT_SCHEMA_VERSION + 1;
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("CREATE TABLE future_state (key TEXT PRIMARY KEY);")
+                .unwrap();
+            conn.pragma_update(None, "user_version", future_version)
+                .unwrap();
+        }
+
+        let error = match Store::open(&path) {
+            Ok(_) => panic!("expected newer database version to be rejected"),
+            Err(error) => error,
+        };
+        assert!(matches!(error, RuntimeError::UnsupportedDatabaseVersion));
+
+        let conn = Connection::open(&path).unwrap();
+        assert_eq!(read_schema_version(&conn).unwrap(), future_version);
+        let threads_table: Option<String> = conn
+            .query_row(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'threads'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .unwrap();
+        assert_eq!(threads_table, None);
+    }
+
+    /// Verifies a second store open against the same database path fails with DatabaseInUse.
+    #[test]
+    fn rejects_concurrent_database_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent.sqlite3");
+        let _first = Store::open(&path).unwrap();
+        let error = match Store::open(&path) {
+            Ok(_) => panic!("expected second open to fail with lock conflict"),
+            Err(error) => error,
+        };
+        assert!(matches!(error, RuntimeError::DatabaseInUse));
+    }
+
+    /// Verifies the registered migration table covers versions 1..=CURRENT_SCHEMA_VERSION without gaps.
+    #[test]
+    fn migration_table_is_strictly_contiguous() {
+        let versions: Vec<i64> = MIGRATIONS
+            .iter()
+            .map(|migration| migration.target_version)
+            .collect();
+        let expected: Vec<i64> = (1..=CURRENT_SCHEMA_VERSION).collect();
+        assert_eq!(versions, expected);
+    }
 }

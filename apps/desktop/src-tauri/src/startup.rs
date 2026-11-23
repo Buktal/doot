@@ -18,9 +18,15 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
-use crate::{ipc::IpcSubscriptions, local_logs::LocalLogs, run_marker::RunMarker};
+use crate::{
+    ipc::IpcSubscriptions,
+    local_logs::LocalLogs,
+    run_marker::RunMarker,
+    settings::{PendingSettings, SettingsStore},
+};
 
 const MAIN_WINDOW: &str = "main";
+const DATABASE_FILE_NAME: &str = "agent.sqlite3";
 const UI_TIMEOUT: Duration = Duration::from_secs(20);
 const WAITING: u8 = 0;
 const READY: u8 = 1;
@@ -93,7 +99,7 @@ pub fn initialize(app: &AppHandle) {
         let result = open_storage(&app, run_id);
         let host = app.clone();
         let _ = app.run_on_main_thread(move || match result {
-            Ok(runtime) => create_main_window(&host, runtime),
+            Ok((settings, runtime)) => create_main_window(&host, settings, runtime),
             Err(summary) => {
                 fail_startup(
                     &host,
@@ -108,19 +114,20 @@ pub fn initialize(app: &AppHandle) {
     });
 }
 
-// Opens the existing database and writes the run marker while its lock is held.
-fn open_storage(app: &AppHandle, run_id: Uuid) -> Result<AgentRuntime, &'static str> {
+// Opens desktop settings and the session database, then writes the run marker while locked.
+fn open_storage(
+    app: &AppHandle,
+    run_id: Uuid,
+) -> Result<(SettingsStore, AgentRuntime), &'static str> {
     let data = app
         .path()
         .app_data_dir()
         .map_err(|_| "无法确定 Doot 用户数据目录")?;
-    fs::create_dir_all(&data).map_err(|_| "无法创建 Doot 用户数据目录")?;
     let bridge = app
         .path()
         .resolve("providers/claude-bridge.mjs", BaseDirectory::Resource)
         .map_err(|_| "无法定位随安装包提供的 Provider 资源")?;
-    let runtime = AgentRuntime::open(&data.join("agent.sqlite3"), builtin_adapters(bridge))
-        .map_err(|error| error.summary())?;
+    let (settings, runtime) = open_storage_at(&data, bridge)?;
 
     match RunMarker::start(&data, run_id) {
         Ok(marker) => {
@@ -130,12 +137,26 @@ fn open_storage(app: &AppHandle, run_id: Uuid) -> Result<AgentRuntime, &'static 
             diagnostics::failure(stage::STARTUP, "无法记录本次运行状态");
         }
     }
-    diagnostics::info(stage::STORAGE, "已打开会话数据库");
-    Ok(runtime)
+    diagnostics::info(stage::STORAGE, "已打开用户设置与会话数据库");
+    Ok((settings, runtime))
+}
+
+// Inspects settings read-only, opens SQLite, and commits settings only after both version gates pass.
+fn open_storage_at(
+    data: &std::path::Path,
+    bridge: std::path::PathBuf,
+) -> Result<(SettingsStore, AgentRuntime), &'static str> {
+    fs::create_dir_all(data).map_err(|_| "无法创建 Doot 用户数据目录")?;
+    let pending_settings = PendingSettings::inspect(data).map_err(|error| error.summary())?;
+    let runtime = AgentRuntime::open(&data.join(DATABASE_FILE_NAME), builtin_adapters(bridge))
+        .map_err(|error| error.summary())?;
+    let settings = pending_settings.commit().map_err(|error| error.summary())?;
+    Ok((settings, runtime))
 }
 
 // Builds the configured main window and schedules the first-screen deadline.
-fn create_main_window(app: &AppHandle, runtime: AgentRuntime) {
+fn create_main_window(app: &AppHandle, settings: SettingsStore, runtime: AgentRuntime) {
+    app.manage(settings);
     app.manage(runtime);
     app.manage(IpcSubscriptions::default());
     let config = app
@@ -377,6 +398,16 @@ pub fn on_event(app: &AppHandle, event: RunEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::{DesktopSettings, SETTINGS_FILE_NAME};
+    use doot_agent_runtime::diagnostics::UNSUPPORTED_DATA_VERSION_SUMMARY;
+
+    // Patches SQLite's documented 4-byte big-endian user_version field at header offset 60.
+    fn write_sqlite_user_version(path: &std::path::Path, version: u32) {
+        let mut bytes = fs::read(path).unwrap();
+        assert!(bytes.len() >= 64);
+        bytes[60..64].copy_from_slice(&version.to_be_bytes());
+        fs::write(path, bytes).unwrap();
+    }
 
     // Confirms duplicates are harmless and a startup timeout cannot follow readiness.
     #[test]
@@ -387,5 +418,61 @@ mod tests {
         assert_eq!(state.mark_failed(true), None);
         assert_eq!(state.mark_failed(false), Some(READY));
         assert_eq!(state.mark_failed(false), None);
+    }
+
+    // Confirms an unsupported settings version aborts startup before touching SQLite.
+    #[test]
+    fn newer_settings_abort_before_opening_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings_path = dir.path().join(SETTINGS_FILE_NAME);
+        let raw = r#"{"version": 99}"#;
+        fs::write(&settings_path, raw).unwrap();
+
+        let error = match open_storage_at(dir.path(), dir.path().join("claude-bridge.mjs")) {
+            Ok(_) => panic!("expected startup storage to reject newer settings version"),
+            Err(summary) => summary,
+        };
+        assert_eq!(error, UNSUPPORTED_DATA_VERSION_SUMMARY);
+        assert!(!dir.path().join(DATABASE_FILE_NAME).exists());
+        assert_eq!(fs::read_to_string(&settings_path).unwrap(), raw);
+    }
+
+    // Confirms a newer SQLite version aborts startup without quarantining or mutating settings.json.
+    #[test]
+    fn newer_database_aborts_without_modifying_either_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let bridge = dir.path().join("claude-bridge.mjs");
+        {
+            let (_settings, runtime) = open_storage_at(dir.path(), bridge.clone()).unwrap();
+            drop(runtime);
+        }
+        let db_path = dir.path().join(DATABASE_FILE_NAME);
+        write_sqlite_user_version(&db_path, 99);
+        let db_before = fs::read(&db_path).unwrap();
+
+        // Plant corrupt settings to prove inspection does not quarantine before SQLite passes version checks.
+        let settings_path = dir.path().join(SETTINGS_FILE_NAME);
+        let raw_settings = "{ corrupt before version gate";
+        fs::write(&settings_path, raw_settings).unwrap();
+
+        let error = match open_storage_at(dir.path(), bridge) {
+            Ok(_) => panic!("expected startup storage to reject newer database version"),
+            Err(summary) => summary,
+        };
+        assert_eq!(error, UNSUPPORTED_DATA_VERSION_SUMMARY);
+        assert_eq!(fs::read(&db_path).unwrap(), db_before);
+        assert_eq!(fs::read_to_string(&settings_path).unwrap(), raw_settings);
+    }
+
+    // Confirms corrupt settings are isolated while startup still opens the session database.
+    #[test]
+    fn corrupt_settings_still_allow_opening_storage() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(SETTINGS_FILE_NAME), "not-json").unwrap();
+
+        let (settings, _runtime) =
+            open_storage_at(dir.path(), dir.path().join("claude-bridge.mjs")).unwrap();
+        assert_eq!(settings.current(), DesktopSettings::default());
+        assert!(dir.path().join(DATABASE_FILE_NAME).exists());
     }
 }

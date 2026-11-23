@@ -4,6 +4,7 @@
 mod ipc;
 mod local_logs;
 mod run_marker;
+mod settings;
 mod startup;
 
 /// Builds the desktop host with the single-instance plugin registered before other plugins.

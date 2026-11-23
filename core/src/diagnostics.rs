@@ -5,6 +5,10 @@ use uuid::Uuid;
 
 pub const LOG_TARGET: &str = "doot::diagnostics";
 
+/// Shared user-facing summary when local SQLite or desktop settings require a newer Doot build.
+pub const UNSUPPORTED_DATA_VERSION_SUMMARY: &str =
+    "本地数据来自更高版本的 Doot，请升级 Doot 后再打开";
+
 /// Stage names for diagnostic records; the single source shared by the runtime and hosts.
 pub mod stage {
     pub const HOST: &str = "host";
