@@ -5,7 +5,9 @@ mod ipc;
 mod local_logs;
 mod run_marker;
 mod settings;
+mod shell_ipc;
 mod startup;
+mod window_state;
 
 /// Builds the desktop host with the single-instance plugin registered before other plugins.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -24,6 +26,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             startup::main_window_ready,
             startup::report_ui_failure,
+            shell_ipc::shell_get_settings,
+            shell_ipc::shell_update_settings,
+            shell_ipc::shell_host_info,
+            shell_ipc::shell_open_log_dir,
             ipc::agent_providers,
             ipc::agent_probe,
             ipc::agent_threads,

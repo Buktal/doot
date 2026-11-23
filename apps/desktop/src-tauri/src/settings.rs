@@ -198,7 +198,6 @@ impl SettingsStore {
     }
 
     /// Returns a snapshot of the current desktop settings.
-    #[allow(dead_code)]
     pub fn current(&self) -> DesktopSettings {
         self.current
             .lock()
@@ -207,7 +206,6 @@ impl SettingsStore {
     }
 
     /// Validates an update, persists it atomically, and commits it to memory only on success.
-    #[allow(dead_code)]
     pub fn update(
         &self,
         mutate: impl FnOnce(&mut DesktopSettings),

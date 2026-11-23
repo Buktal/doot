@@ -23,6 +23,11 @@ use crate::{
     local_logs::LocalLogs,
     run_marker::RunMarker,
     settings::{PendingSettings, SettingsStore},
+    shell_ipc,
+    window_state::{
+        MIN_HEIGHT, MIN_WIDTH, attach_window_state_listener, available_monitor_rects,
+        resolve_window_placement,
+    },
 };
 
 const MAIN_WINDOW: &str = "main";
@@ -31,6 +36,9 @@ const UI_TIMEOUT: Duration = Duration::from_secs(20);
 const WAITING: u8 = 0;
 const READY: u8 = 1;
 const FAILED: u8 = 2;
+// Overrides Tauri's default Windows window icon, which decodes entry 0 (16x16) of icon.ico and blurs on HiDPI taskbars.
+#[cfg(not(target_os = "macos"))]
+const WINDOW_ICON: tauri::image::Image<'_> = tauri::include_image!("icons/128x128.png");
 
 /// Shares readiness and activation state between the host and main WebView commands.
 #[derive(Default)]
@@ -154,23 +162,25 @@ fn open_storage_at(
     Ok((settings, runtime))
 }
 
-// Builds the configured main window and schedules the first-screen deadline.
+// Builds the configured main window with pre-paint theme, restored bounds, and platform chrome.
 fn create_main_window(app: &AppHandle, settings: SettingsStore, runtime: AgentRuntime) {
+    let initial = settings.current();
+    let monitors = available_monitor_rects(app);
+    let placement = resolve_window_placement(initial.window, &monitors);
     app.manage(settings);
     app.manage(runtime);
     app.manage(IpcSubscriptions::default());
+    #[cfg(target_os = "macos")]
+    install_macos_menu(app);
+
     let config = app
         .config()
         .app
         .windows
         .iter()
         .find(|config| config.label == MAIN_WINDOW);
-    let window = config.and_then(|config| {
-        WebviewWindowBuilder::from_config(app, config)
-            .and_then(WebviewWindowBuilder::build)
-            .ok()
-    });
-    if window.is_none() {
+    let window = config.and_then(|config| build_main_window(app, config, &initial, placement));
+    let Some(window) = window else {
         fail_startup(
             app,
             FailureNotice {
@@ -180,7 +190,11 @@ fn create_main_window(app: &AppHandle, settings: SettingsStore, runtime: AgentRu
             },
         );
         return;
+    };
+    if placement.maximized {
+        let _ = window.maximize();
     }
+    attach_window_state_listener(&window);
 
     diagnostics::info(stage::WINDOW, "已创建主窗口");
     let app = app.clone();
@@ -198,6 +212,95 @@ fn create_main_window(app: &AppHandle, settings: SettingsStore, runtime: AgentRu
             );
         });
     });
+}
+
+// Applies platform titlebar chrome, pre-paint theme injection, and validated bounds before show.
+fn build_main_window(
+    app: &AppHandle,
+    config: &tauri::utils::config::WindowConfig,
+    initial: &crate::settings::DesktopSettings,
+    placement: crate::window_state::WindowPlacement,
+) -> Option<WebviewWindow> {
+    let mut builder = WebviewWindowBuilder::from_config(app, config)
+        .ok()?
+        .initialization_script(shell_ipc::first_frame_theme_script(initial.theme))
+        .theme(shell_ipc::to_tauri_theme(initial.theme))
+        .inner_size(placement.width as f64, placement.height as f64)
+        .min_inner_size(MIN_WIDTH as f64, MIN_HEIGHT as f64);
+    if let Some((x, y)) = placement.position {
+        builder = builder.position(x as f64, y as f64);
+    } else {
+        builder = builder.center();
+    }
+    if let Some(background) = shell_ipc::window_background_color(initial.theme) {
+        builder = builder.background_color(background);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        builder = builder.decorations(false).icon(WINDOW_ICON).ok()?;
+    }
+    builder.build().ok()
+}
+
+// Installs the minimal native application menu bar on macOS and forwards actions to the main window.
+#[cfg(target_os = "macos")]
+fn install_macos_menu(app: &AppHandle) {
+    use tauri::{
+        Emitter,
+        menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
+    };
+    let Ok(about) = MenuItem::with_id(app, "open-about", "关于 Doot", true, None::<&str>) else {
+        return;
+    };
+    let Ok(settings) = MenuItem::with_id(app, "open-settings", "设置…", true, Some("CmdOrCtrl+,"))
+    else {
+        return;
+    };
+    let Ok(toggle) =
+        MenuItem::with_id(app, "toggle-sidebar", "切换侧栏", true, Some("CmdOrCtrl+B"))
+    else {
+        return;
+    };
+    let Ok(sep1) = PredefinedMenuItem::separator(app) else {
+        return;
+    };
+    let Ok(sep2) = PredefinedMenuItem::separator(app) else {
+        return;
+    };
+    let Ok(hide) = PredefinedMenuItem::hide(app, None) else {
+        return;
+    };
+    let Ok(quit) = PredefinedMenuItem::quit(app, None) else {
+        return;
+    };
+    let Ok(app_menu) = Submenu::with_items(
+        app,
+        "Doot",
+        true,
+        &[&about, &sep1, &settings, &sep2, &hide, &quit],
+    ) else {
+        return;
+    };
+    let Ok(view_menu) = Submenu::with_items(app, "视图", true, &[&toggle]) else {
+        return;
+    };
+    let Ok(menu) = Menu::with_items(app, &[&app_menu, &view_menu]) else {
+        return;
+    };
+    if app.set_menu(menu).is_ok() {
+        app.on_menu_event(|host, event| {
+            let id = event.id().as_ref();
+            if matches!(id, "open-about" | "open-settings" | "toggle-sidebar") {
+                let _ = host.emit_to(MAIN_WINDOW, "doot://menu-action", id);
+            }
+        });
+    }
 }
 
 /// Uses the dialog plugin's native backend when an AppHandle could not be built.
@@ -293,8 +396,8 @@ pub fn report_ui_failure(window: WebviewWindow, kind: UiFailure) -> Result<Uuid,
     Ok(diagnostics::failure(stage::UI, summary))
 }
 
-// Limits lifecycle IPC to the application's main WebView.
-fn require_main_window(window: &WebviewWindow) -> Result<(), &'static str> {
+// Limits desktop shell and lifecycle IPC to the application's main WebView.
+pub(crate) fn require_main_window(window: &WebviewWindow) -> Result<(), &'static str> {
     (window.label() == MAIN_WINDOW)
         .then_some(())
         .ok_or("当前窗口无法报告启动状态")

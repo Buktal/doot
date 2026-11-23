@@ -1,16 +1,20 @@
 /**
- * Shared desktop theme. Semantic colors and default text metrics also feed
- * the design preview and Figma handoff.
+ * Single source of truth for Doot's semantic color tokens, surface roles, and UI typography scale.
+ * Directly modeled on ZCode's Zai Light and Zai Dark neutral comfort themes.
  */
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* Bind Tailwind dark: utilities to the explicit .dark class toggled by host and theme store. */
+@custom-variant dark (&:is(.dark *));
+
 :root {
   color-scheme: light;
   font-family:
-    "Inter Variable", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    "Inter Variable", "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui,
+    sans-serif;
   color: var(--foreground);
-  background: var(--background);
+  background: var(--sidebar);
 
   --ui-font-size: 14px;
   --code-font-size: 13px;
@@ -18,126 +22,183 @@
   --terminal-font-size: 13px;
   --terminal-line-height: 20px;
 
-  --background: #f7f8fb;
-  --foreground: #242936;
+  /* ZCode Zai Light surface architecture: outer frame/sidebar (#f0f0f0) framing a #f8f8f8 rounded canvas */
+  --sidebar: #f0f0f0;
+  --sidebar-foreground: #171717;
+  --sidebar-accent: rgb(13 13 13 / 6%);
+  --sidebar-accent-foreground: #0d0d0d;
+
+  --background: #f8f8f8;
+  --foreground: #171717;
+  --panel: #ffffff;
+  --composer-tray: #f0f0f0;
+  --shadow-composer: 0 1px 3px rgb(0 0 0 / 4%), 0 6px 18px rgb(0 0 0 / 5%);
   --card: #ffffff;
-  --card-foreground: #242936;
+  --card-foreground: #171717;
   --popover: #ffffff;
-  --popover-foreground: #242936;
-  --primary: #3653b2;
-  --primary-hover: #2e48a0;
+  --popover-foreground: #171717;
+
+  /* Interactive neutral translucent surfaces */
+  --surface: rgb(13 13 13 / 3%);
+  --surface-hover: rgb(13 13 13 / 6%);
+  --selected: rgb(13 13 13 / 7%);
+  --watermark: rgb(13 13 13 / 4%);
+
+  /* High-contrast monochrome primary action */
+  --primary: #000000;
+  --primary-hover: #262626;
   --primary-foreground: #ffffff;
-  --primary-surface: #e8edff;
-  --primary-surface-foreground: #2d469b;
-  --secondary: #eceef3;
-  --secondary-foreground: #2e3545;
-  --muted: #eff1f5;
-  --muted-foreground: #545d6e;
-  --subtle-foreground: #5d6677;
-  --accent: #e8ecf3;
-  --accent-foreground: #28364f;
-  --destructive: #ab344c;
-  --destructive-hover: #922940;
-  --destructive-foreground: #ffffff;
-  --destructive-surface: #f8e8ec;
-  --destructive-surface-foreground: #8d2d44;
-  --success: #455a75;
-  --success-surface: #ebeff5;
-  --success-surface-foreground: #40546e;
-  --warning: #805210;
-  --warning-surface: #f9edd7;
-  --warning-surface-foreground: #6e470e;
-  --border: #dbdfe8;
+  --primary-surface: rgb(13 13 13 / 6%);
+  --primary-surface-foreground: #171717;
+
+  --secondary: #e6e6e6;
+  --secondary-foreground: #171717;
+  --muted: rgb(13 13 13 / 4%);
+  --muted-foreground: #595959;
+  --subtle-foreground: #737373;
+  --accent: rgb(13 13 13 / 5%);
+  --accent-foreground: #0d0d0d;
+
+  /* Hairline borders */
+  --border: rgb(13 13 13 / 10%);
+  --border-subtle: rgb(13 13 13 / 6%);
+  --border-hover: rgb(13 13 13 / 18%);
   --input: #ffffff;
-  --input-border: #818a9b;
-  --ring: #455fcc;
-  --sidebar: #eef0f4;
-  --sidebar-foreground: #2b3242;
-  --sidebar-accent: #e0e5ef;
-  --sidebar-accent-foreground: #26334c;
-  --message-user: #ebedf3;
-  --message-user-foreground: #242b3a;
-  --find-highlight: #f9edc6;
-  --find-highlight-active: #e8cc86;
-  --diff-added: #e7eefe;
-  --diff-added-foreground: #264f9c;
-  --diff-removed: #faeddf;
-  --diff-removed-foreground: #88411f;
-  --terminal-background: #eceff5;
-  --terminal-foreground: #273142;
-  --markdown-inline-code: #eceff6;
-  --git-modified: #77501d;
-  --git-added: #264f9c;
-  --git-deleted: #88411f;
-  --canvas-dot: #dadfea;
-  --overlay-scrim: #181d2b;
+  --input-border: rgb(13 13 13 / 12%);
+  --ring: #0b7fff;
+
+  /* Semantic runtime states */
+  --info: #0b7fff;
+  --info-surface: #ebf4ff;
+  --info-surface-foreground: #0066dd;
+  --success: #1e8a3e;
+  --success-surface: #eaf7ee;
+  --success-surface-foreground: #166b32;
+  --warning: #e07b00;
+  --warning-surface: #fff4e5;
+  --warning-surface-foreground: #914e00;
+  --destructive: #e03131;
+  --destructive-hover: #c92a2a;
+  --destructive-foreground: #ffffff;
+  --destructive-surface: #fef2f2;
+  --destructive-surface-foreground: #b42020;
+
+  /* Conversation & developer content tokens */
+  --message-user: rgb(13 13 13 / 5%);
+  --message-user-foreground: #171717;
+  --find-highlight: #fff4eb;
+  --find-highlight-active: #ffb26b;
+  --diff-added: #eaf7ee;
+  --diff-added-foreground: #166b32;
+  --diff-removed: #fef2f2;
+  --diff-removed-foreground: #b42020;
+  --terminal-background: #f0f0f0;
+  --terminal-foreground: #171717;
+  --markdown-inline-code: rgb(13 13 13 / 6%);
+  --git-modified: #e07b00;
+  --git-added: #1e8a3e;
+  --git-deleted: #e03131;
+  --canvas-dot: #d4d4d4;
+  --overlay-scrim: rgb(0 0 0 / 32%);
 }
 
 .dark {
   color-scheme: dark;
 
-  --background: #171920;
-  --foreground: #eef1f7;
-  --card: #20242e;
-  --card-foreground: #eef1f7;
-  --popover: #2a2f3b;
-  --popover-foreground: #eef1f7;
-  --primary: #aab9ff;
-  --primary-hover: #c0cbff;
-  --primary-foreground: #182349;
-  --primary-surface: #283760;
-  --primary-surface-foreground: #d8e0ff;
-  --secondary: #2b313e;
-  --secondary-foreground: #e7ebf6;
-  --muted: #262b37;
-  --muted-foreground: #acb5c8;
-  --subtle-foreground: #9ea9bd;
-  --accent: #313949;
-  --accent-foreground: #e4ebfa;
-  --destructive: #ffacba;
-  --destructive-hover: #ffc0cb;
-  --destructive-foreground: #401c27;
-  --destructive-surface: #432a34;
-  --destructive-surface-foreground: #ffc4cf;
-  --success: #b1c1de;
-  --success-surface: #293343;
-  --success-surface-foreground: #d5e0f4;
-  --warning: #f0c280;
-  --warning-surface: #3e3324;
-  --warning-surface-foreground: #f6d79e;
-  --border: #3a424f;
-  --input: #1c2029;
-  --input-border: #6c778c;
-  --ring: #a8b8ff;
-  --sidebar: #1b1e27;
-  --sidebar-foreground: #e1e6f1;
-  --sidebar-accent: #30394c;
-  --sidebar-accent-foreground: #f1f4fe;
-  --message-user: #2a303d;
-  --message-user-foreground: #eef1f7;
-  --find-highlight: #4a3f2b;
-  --find-highlight-active: #6a542e;
-  --diff-added: #283753;
-  --diff-added-foreground: #c8dcff;
-  --diff-removed: #433125;
-  --diff-removed-foreground: #ffd1aa;
-  --terminal-background: #14171e;
-  --terminal-foreground: #dfe6f4;
-  --markdown-inline-code: #303747;
-  --git-modified: #eac38c;
-  --git-added: #c8dcff;
-  --git-deleted: #ffd1aa;
-  --canvas-dot: #384457;
-  --overlay-scrim: #0c1019;
+  /* ZCode Zai Dark surface architecture: matte #202020 outer shell/sidebar framing a #161616 rounded canvas */
+  --sidebar: #202020;
+  --sidebar-foreground: #e5e5e5;
+  --sidebar-accent: rgb(255 255 255 / 9%);
+  --sidebar-accent-foreground: #ffffff;
+
+  --background: #161616;
+  --foreground: #e5e5e5;
+  --panel: #202020;
+  --composer-tray: #202020;
+  --shadow-composer: none;
+  --card: #2b2b2b;
+  --card-foreground: #f2f2f2;
+  --popover: #2b2b2b;
+  --popover-foreground: #f5f5f5;
+
+  /* Interactive neutral translucent surfaces */
+  --surface: rgb(255 255 255 / 4%);
+  --surface-hover: rgb(255 255 255 / 9%);
+  --selected: rgb(255 255 255 / 10%);
+  --watermark: rgb(255 255 255 / 4%);
+
+  /* High-contrast monochrome primary action */
+  --primary: #ffffff;
+  --primary-hover: #e5e5e5;
+  --primary-foreground: #161616;
+  --primary-surface: rgb(255 255 255 / 8%);
+  --primary-surface-foreground: #ffffff;
+
+  --secondary: #2b2b2b;
+  --secondary-foreground: #e5e5e5;
+  --muted: rgb(255 255 255 / 5%);
+  --muted-foreground: #a3a3a3;
+  --subtle-foreground: #737373;
+  --accent: rgb(255 255 255 / 7%);
+  --accent-foreground: #ffffff;
+
+  /* Soft hairline borders */
+  --border: rgb(255 255 255 / 10%);
+  --border-subtle: rgb(255 255 255 / 6%);
+  --border-hover: rgb(255 255 255 / 16%);
+  --input: #2b2b2b;
+  --input-border: rgb(255 255 255 / 10%);
+  --ring: #60a5fa;
+
+  /* Semantic runtime states */
+  --info: #60a5fa;
+  --info-surface: rgb(59 130 246 / 16%);
+  --info-surface-foreground: #93c5fd;
+  --success: #4ade80;
+  --success-surface: rgb(34 197 94 / 16%);
+  --success-surface-foreground: #86efac;
+  --warning: #f59e0b;
+  --warning-surface: rgb(245 158 11 / 16%);
+  --warning-surface-foreground: #fcd34d;
+  --destructive: #ef4444;
+  --destructive-hover: #f87171;
+  --destructive-foreground: #ffffff;
+  --destructive-surface: rgb(239 68 68 / 16%);
+  --destructive-surface-foreground: #fca5a5;
+
+  /* Conversation & developer content tokens */
+  --message-user: rgb(255 255 255 / 8%);
+  --message-user-foreground: #f2f2f2;
+  --find-highlight: #542500;
+  --find-highlight-active: #ff8a30;
+  --diff-added: rgb(34 197 94 / 16%);
+  --diff-added-foreground: #86efac;
+  --diff-removed: rgb(239 68 68 / 16%);
+  --diff-removed-foreground: #fca5a5;
+  --terminal-background: #161616;
+  --terminal-foreground: #e5e5e5;
+  --markdown-inline-code: rgb(255 255 255 / 8%);
+  --git-modified: #f59e0b;
+  --git-added: #4ade80;
+  --git-deleted: #f87171;
+  --canvas-dot: #333333;
+  --overlay-scrim: rgb(0 0 0 / 56%);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-panel: var(--panel);
+  --color-composer-tray: var(--composer-tray);
+  --shadow-composer-soft: var(--shadow-composer);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
+  --color-surface: var(--surface);
+  --color-surface-hover: var(--surface-hover);
+  --color-selected: var(--selected);
+  --color-watermark: var(--watermark);
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
   --color-primary-foreground: var(--primary-foreground);
@@ -150,6 +211,9 @@
   --color-subtle-foreground: var(--subtle-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-info: var(--info);
+  --color-info-surface: var(--info-surface);
+  --color-info-surface-foreground: var(--info-surface-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-hover: var(--destructive-hover);
   --color-destructive-foreground: var(--destructive-foreground);
@@ -162,6 +226,8 @@
   --color-warning-surface: var(--warning-surface);
   --color-warning-surface-foreground: var(--warning-surface-foreground);
   --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-hover: var(--border-hover);
   --color-input: var(--input);
   --color-input-border: var(--input-border);
   --color-ring: var(--ring);
@@ -186,6 +252,14 @@
   --color-canvas-dot: var(--canvas-dot);
   --color-overlay-scrim: var(--overlay-scrim);
 
+  --font-sans:
+    "Inter Variable", "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui,
+    sans-serif;
+  --font-mono:
+    "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas,
+    monospace;
+  --font-serif: "Source Serif 4 Variable", Georgia, serif;
+
   --text-ui-xs: calc(var(--ui-font-size) - 3px);
   --text-ui-xs--line-height: calc(var(--ui-font-size) + 2px);
   --text-ui-sm: calc(var(--ui-font-size) - 2px);
@@ -198,8 +272,8 @@
   --text-ui-reading--line-height: calc(var(--ui-font-size) + 10px);
   --text-ui-lg: calc(var(--ui-font-size) + 2px);
   --text-ui-lg--line-height: calc(var(--ui-font-size) + 10px);
-  --text-ui-xl: calc(var(--ui-font-size) + 4px);
-  --text-ui-xl--line-height: calc(var(--ui-font-size) + 12px);
+  --text-ui-xl: calc(var(--ui-font-size) + 8px);
+  --text-ui-xl--line-height: calc(var(--ui-font-size) + 16px);
 }
 
 * {
@@ -210,4 +284,31 @@ body {
   margin: 0;
   font-size: var(--ui-font-size);
   line-height: calc(var(--ui-font-size) + 8px);
+  background: var(--sidebar);
+  color: var(--foreground);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Global thin scrollbars styled exclusively with semantic tokens. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+::selection {
+  background: var(--info-surface);
+  color: var(--info-surface-foreground);
+}
+
+/* Unlayered reduced-motion rules override Tailwind utility layers without needing !important. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
+    scroll-behavior: auto;
+  }
 }

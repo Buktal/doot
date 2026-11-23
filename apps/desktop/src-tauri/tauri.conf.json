@@ -18,12 +18,14 @@
         "create": false,
         "label": "main",
         "title": "Doot",
-        "width": 800,
-        "height": 600
+        "width": 1120,
+        "height": 740,
+        "minWidth": 800,
+        "minHeight": 560
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost"
     }
   },
   "bundle": {

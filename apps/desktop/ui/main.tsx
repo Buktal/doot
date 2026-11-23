@@ -2,9 +2,11 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { reportUiFailure, watchUiFailures } from "./agent/startup";
-// Local variable fonts for body and monospace text; Chinese glyphs fall back to the system font stack.
+import "./lib/i18n";
+// Local variable fonts for UI body, monospace code, and brand wordmark; Chinese falls back to system fonts.
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
+import "@fontsource-variable/source-serif-4";
 
 watchUiFailures();
 const root = document.getElementById("root");
