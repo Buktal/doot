@@ -68,7 +68,7 @@
 
 ## 界面与样式
 
-- 改动界面或样式前，读取并遵循 [DESIGN.md](DESIGN.md)。
+- 改动界面或样式前，读取并遵循 [DESIGN.md](DESIGN.md)（前端视觉与交互以 ZCode 为首要参考，令牌单源在 `apps/desktop/ui/App.css`）；验证须通过 `bun run check:design`。
 - `apps/desktop/ui/` 下的组件目录
   - `components/ui/` 视同第三方源码，仅由 `bunx shadcn` 维护。
   - 定制组合组件归入 `components/`。

@@ -58,7 +58,7 @@ flowchart TD
 
 ## 样式与令牌
 
-- `apps/desktop/ui/App.css` 是语义色、界面字阶和开发内容默认字号的唯一来源。base-nova 组件与 Figma 交付引用这套角色。
+- `apps/desktop/ui/App.css` 是语义色、界面字阶和开发内容默认字号的唯一来源。base-nova 组件引用这套角色。
 - 组件不得引入裸色值或未登记的 Tailwind 调色板类，规则见 DESIGN.md。
 - LoopForge 以 Go 测试守护令牌只出现在 `harness-ui.css`（`web/harness_design_system_test.go`）；本仓现阶段以 DESIGN.md 约定与评审兜底，越界案例出现再引入等价守护。
 
