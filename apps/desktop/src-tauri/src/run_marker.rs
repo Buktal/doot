@@ -32,9 +32,13 @@ impl RunMarker {
         Ok(Self(path))
     }
 
-    // Clears the marker only after the runtime finishes shutdown.
+    // Clears the marker idempotently once shutdown settles cleanly.
     pub fn finish(&self) -> io::Result<()> {
-        fs::remove_file(&self.0)
+        match fs::remove_file(&self.0) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 }
 

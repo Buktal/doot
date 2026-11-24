@@ -3,10 +3,13 @@
  * Frontend code never hand-writes runtime DTOs; regenerate via `bun run build:contracts`.
  */
 export type {
+  ActiveTurnSummary,
   Interaction,
   InteractionOption,
   InteractionReply,
   InteractionRequest,
+  PendingInteractionKind,
+  PendingInteractionSummary,
   ProviderAuthStatus,
   ProviderCapabilities,
   ProviderCommand,
@@ -16,6 +19,8 @@ export type {
   ProviderStatus,
   Question,
   QuestionAnswer,
+  ReconciledTurn,
+  RuntimeExitSummary,
   StreamMessage,
   Thread,
   ThreadChange,

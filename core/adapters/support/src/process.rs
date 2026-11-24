@@ -10,9 +10,11 @@ use std::{
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
-    process::{Child, ChildStdin, ChildStdout, Command},
+    process::{ChildStdin, ChildStdout, Command},
     time::timeout,
 };
+
+pub use crate::process_tree::{MAX_MANAGED_PROCESSES, ManagedChild, reclaim_all_managed_processes};
 
 // npm/pnpm/scoop `.cmd` wrappers are tiny scripts; cap reads to avoid scanning real binaries.
 const MAX_CMD_SHIM_BYTES: u64 = 64 * 1024;
@@ -258,21 +260,22 @@ pub async fn read_version_within(
 }
 
 pub struct JsonProcess {
-    child: Child,
+    child: ManagedChild,
     stdin: ChildStdin,
     stdout: Lines<BufReader<ChildStdout>>,
 }
 
-// Spawns the line-protocol subprocess and splits out its pipes; the caller does its own framing (NDJSON for JsonProcess, line transport for ACP).
-pub fn spawn_piped(mut command: Command) -> Result<(Child, ChildStdin, ChildStdout), String> {
-    let mut child = command
+// Spawns the line-protocol subprocess under verified process-tree ownership and splits out its pipes.
+pub fn spawn_piped(
+    mut command: Command,
+) -> Result<(ManagedChild, ChildStdin, ChildStdout), String> {
+    command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|error| format!("无法启动 Provider 进程：{error}"))?;
-    let stdin = child.stdin.take().ok_or("Provider 缺少 stdin")?;
-    let stdout = child.stdout.take().ok_or("Provider 缺少 stdout")?;
+        .stderr(Stdio::null());
+    let mut child = ManagedChild::spawn(command)?;
+    let stdin = child.take_stdin().ok_or("Provider 缺少 stdin")?;
+    let stdout = child.take_stdout().ok_or("Provider 缺少 stdout")?;
     Ok((child, stdin, stdout))
 }
 
@@ -313,7 +316,7 @@ impl JsonProcess {
         } = self;
         drop(stdin);
         if timeout(Duration::from_secs(4), child.wait()).await.is_err() {
-            let _ = child.kill().await;
+            let _ = child.kill_tree().await;
         }
     }
 }

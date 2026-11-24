@@ -24,7 +24,7 @@ use agent_client_protocol::{
         },
     },
 };
-use tokio::{process::Child, sync::mpsc, time::timeout};
+use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
 
 use doot_adapter_support::{
@@ -158,7 +158,7 @@ fn locate(def: &AcpAgentDef, settings: &ProviderSettings) -> Result<std::path::P
 }
 
 async fn run(
-    mut child: Child,
+    mut child: process::ManagedChild,
     stdin: tokio::process::ChildStdin,
     stdout: tokio::process::ChildStdout,
     context: SessionContext,
@@ -198,7 +198,7 @@ async fn run(
     };
     drop(exited);
     if timeout(Duration::from_secs(4), child.wait()).await.is_err() {
-        let _ = child.kill().await;
+        let _ = child.kill_tree().await;
     }
 
     let _ = events.send(ProviderEvent::Disconnected { reason }).await;

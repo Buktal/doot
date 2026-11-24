@@ -152,7 +152,7 @@ export function ApprovalInteractionCard({
     <section
       aria-label={t("thread.approvalCardTitle")}
       onKeyDown={handleCardKeyDown}
-      className="flex flex-col gap-3 rounded-2xl border border-warning bg-card p-3.5 shadow-composer-soft"
+      className="flex flex-col gap-3 rounded-2xl border border-border bg-panel p-3.5 shadow-composer-soft"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">

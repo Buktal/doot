@@ -7,12 +7,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowUp,
-  Folder,
-  FolderOpen,
-  GitBranch,
-  Plus,
   RefreshCw,
-  Search,
   ShieldCheck,
   Square,
   X,
@@ -27,14 +22,11 @@ import {
 } from "@/agent/projectionStore";
 import type { Thread, Workspace } from "@/agent/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { useShellStore } from "@/features/shell/shellStore";
-import {
-  providerDisplayLabel,
-  truncatePathMiddle,
-} from "@/features/workspaces/workspaceUtils";
+import { providerDisplayLabel } from "@/features/workspaces/workspaceUtils";
 import { isImeComposing, matchAppShortcut } from "@/lib/shortcuts";
 import { extractErrorMessage } from "@/lib/utils";
 import { ConversationTimeline } from "./ConversationTimeline";
@@ -44,6 +36,8 @@ import {
   isTurnNotActiveError,
   shouldEscapeTriggerStop,
 } from "./interactionModel";
+import { findPendingThreadRecovery } from "./recoveryModel";
+import { ThreadRecoveryBanner } from "./ThreadRecoveryBanner";
 import { ThreadSearchBar } from "./ThreadSearchBar";
 import {
   buildTimelineRows,
@@ -58,6 +52,9 @@ import {
 interface ThreadViewProps {
   thread: Thread;
   workspace: Workspace | null;
+  searchOpen: boolean;
+  searchFocusNonce: number;
+  onSearchOpenChange: (open: boolean) => void;
   onRelocateWorkspace: (workspaceId: string) => Promise<Workspace | null>;
 }
 
@@ -65,17 +62,27 @@ interface ThreadViewProps {
 export function ThreadView({
   thread,
   workspace,
+  searchOpen,
+  searchFocusNonce,
+  onSearchOpenChange,
   onRelocateWorkspace,
 }: ThreadViewProps) {
   const { t } = useTranslation();
   const platform = useShellStore((state) => state.hostInfo.platform);
-  const startNewTask = useShellStore((state) => state.startNewTask);
   const draft = useShellStore((state) => state.threadDrafts[thread.id] ?? "");
   const setThreadDraft = useShellStore((state) => state.setThreadDraft);
   const sendError = useShellStore(
     (state) => state.threadSendErrors[thread.id] ?? null,
   );
   const setThreadSendError = useShellStore((state) => state.setThreadSendError);
+  const exitSettling = useLifecycleStore((state) => state.exitSettling);
+  const reconciledTurns = useLifecycleStore((state) => state.reconciledTurns);
+  const dismissedRecoveryTurnIds = useLifecycleStore(
+    (state) => state.dismissedRecoveryTurnIds,
+  );
+  const dismissRecoveryTurn = useLifecycleStore(
+    (state) => state.dismissRecoveryTurn,
+  );
 
   const projection = useThreadProjection(thread.id);
   const snapshot = projection?.snapshot ?? null;
@@ -88,12 +95,11 @@ export function ThreadView({
   const activeTurnInterruptible = activeTurn !== null && !activeTurnStopping;
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isConfirmingRecovery, setIsConfirmingRecovery] = useState(false);
   const [isInterrupting, setIsInterrupting] = useState(false);
   const interruptInFlightRef = useRef<string | null>(null);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
-  const [searchFocusNonce, setSearchFocusNonce] = useState(0);
   const [searchJumpNonce, setSearchJumpNonce] = useState(0);
   const submitGuard = threadSubmitRegistry.get(thread.id);
 
@@ -112,16 +118,21 @@ export function ThreadView({
 
   // Opens and focuses the Mod+F search overlay bar.
   const openSearch = useCallback(() => {
-    setSearchOpen(true);
-    setSearchFocusNonce((value) => value + 1);
-  }, []);
+    onSearchOpenChange(true);
+  }, [onSearchOpenChange]);
 
-  // Closes the in-thread search bar and clears highlights.
+  // Closes the in-thread search bar; state reset runs in the effect below for both Esc/X and TitleBar toggles.
   const closeSearch = useCallback(() => {
-    setSearchOpen(false);
-    setSearchQuery("");
-    setActiveMatchIndex(0);
-  }, []);
+    onSearchOpenChange(false);
+  }, [onSearchOpenChange]);
+
+  // Clears query and match selection whenever search closes from any trigger (TitleBar, X, Esc, or thread switch).
+  useEffect(() => {
+    if (!searchOpen) {
+      setSearchQuery("");
+      setActiveMatchIndex(0);
+    }
+  }, [searchOpen]);
 
   // Steps to the next or previous search hit and drives virtualizer scrolling.
   const stepSearch = useCallback(
@@ -183,8 +194,10 @@ export function ThreadView({
       }
       if (matched !== "close-view") return;
 
-      const aboutOpen = useShellStore.getState().aboutOpen;
-      if (searchOpen && !aboutOpen) {
+      const blockingModalOpen =
+        useShellStore.getState().aboutOpen ||
+        useLifecycleStore.getState().exitPrompt !== null;
+      if (searchOpen && !blockingModalOpen) {
         event.preventDefault();
         closeSearch();
         return;
@@ -194,7 +207,7 @@ export function ThreadView({
         shouldEscapeTriggerStop({
           defaultPrevented: event.defaultPrevented,
           isComposing: isImeComposing(event),
-          aboutOpen,
+          blockingModalOpen,
           searchOpen,
           hasPendingInteraction: pendingRequests.length > 0,
           hasInterruptibleTurn: activeTurnInterruptible,
@@ -218,16 +231,58 @@ export function ThreadView({
   ]);
 
   const providerLabel = providerDisplayLabel(projectedThread.provider.provider);
-  const workspaceName =
-    workspace?.name ?? truncatePathMiddle(projectedThread.workspace, 24);
   const workspaceMissing = workspace !== null && !workspace.available;
+  const pendingRecovery = useMemo(
+    () =>
+      findPendingThreadRecovery({
+        snapshot,
+        reconciledTurns,
+        dismissedTurnIds: dismissedRecoveryTurnIds,
+      }),
+    [dismissedRecoveryTurnIds, reconciledTurns, snapshot],
+  );
   const hasDraft = draft.trim().length > 0;
   const sendDisabled =
-    !hasDraft || workspaceMissing || isSubmitting || activeTurnRunning;
+    !hasDraft ||
+    workspaceMissing ||
+    isSubmitting ||
+    isConfirmingRecovery ||
+    activeTurnRunning ||
+    exitSettling;
+
+  // Explicitly resumes an interrupted thread only after the user confirms via the recovery card.
+  const handleConfirmRecovery = async () => {
+    if (
+      !pendingRecovery ||
+      workspaceMissing ||
+      activeTurnRunning ||
+      isConfirmingRecovery ||
+      exitSettling
+    ) {
+      return;
+    }
+    setIsConfirmingRecovery(true);
+    setThreadSendError(thread.id, null);
+    try {
+      await sendTurn({
+        threadId: thread.id,
+        turnId: crypto.randomUUID(),
+        prompt: pendingRecovery.resumePrompt,
+      });
+      dismissRecoveryTurn(pendingRecovery.turnId);
+    } catch (error) {
+      setThreadSendError(
+        thread.id,
+        extractErrorMessage(error) || t("errors.sendTurnFailed"),
+      );
+    } finally {
+      setIsConfirmingRecovery(false);
+    }
+  };
 
   // Dispatches one idempotent turn reading live draft state and clearing it before releasing the guard lock.
   const handleSend = async () => {
-    if (workspaceMissing || activeTurnRunning) return;
+    if (workspaceMissing || activeTurnRunning || exitSettling) return;
     await dispatchIdempotentTurn({
       guard: submitGuard,
       threadId: thread.id,
@@ -235,7 +290,10 @@ export function ThreadView({
       send: sendTurn,
       onSubmittingChange: setIsSubmitting,
       onBeforeSend: () => setThreadSendError(thread.id, null),
-      onSuccess: () => setThreadDraft(thread.id, ""),
+      onSuccess: () => {
+        setThreadDraft(thread.id, "");
+        if (pendingRecovery) dismissRecoveryTurn(pendingRecovery.turnId);
+      },
       onFailure: (message) => setThreadSendError(thread.id, message),
       fallbackError: t("errors.sendTurnFailed"),
     });
@@ -255,93 +313,19 @@ export function ThreadView({
   const streamConnecting =
     projection === null ||
     (projection.status === "connecting" && snapshot === null);
-  const streamRecovering = projection?.status === "recovering";
   const streamError =
     projection?.status === "error"
       ? (projection.error ?? t("thread.streamErrorFallback"))
       : null;
+  const isStopping = activeTurnStopping || isInterrupting;
+  const stopActionLabel = isStopping
+    ? t("thread.stoppingLabel")
+    : t("thread.stopLabel");
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-6 py-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <h1 className="truncate text-ui-base font-semibold text-foreground">
-            {projectedThread.title ?? t("thread.untitled")}
-          </h1>
-
-          <Badge
-            variant="secondary"
-            className="h-5 gap-1 rounded-md border border-border-subtle bg-surface px-2 text-ui-xs font-normal text-muted-foreground"
-          >
-            <FolderOpen className="size-3 shrink-0" />
-            <span className="max-w-44 truncate">{workspaceName}</span>
-          </Badge>
-
-          {workspace?.available &&
-            workspace.isGitRepo &&
-            workspace.gitBranch && (
-              <Badge
-                variant="secondary"
-                className="h-5 gap-1 rounded-md border border-border-subtle bg-surface px-2 font-mono text-ui-xs font-normal text-muted-foreground"
-              >
-                <GitBranch className="size-3 shrink-0" />
-                <span className="max-w-36 truncate">{workspace.gitBranch}</span>
-              </Badge>
-            )}
-
-          {workspace?.available && !workspace.isGitRepo && (
-            <Badge
-              variant="secondary"
-              className="h-5 gap-1 rounded-md border border-border-subtle bg-surface px-2 text-ui-xs font-normal text-muted-foreground"
-            >
-              <Folder className="size-3 shrink-0" />
-              <span>{t("thread.repoTypePlain")}</span>
-            </Badge>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          {streamRecovering && (
-            <span className="inline-flex items-center gap-1.5 text-ui-xs text-info-surface-foreground">
-              <Spinner className="size-3" />
-              <span>{t("thread.recoveringStream")}</span>
-            </span>
-          )}
-
-          <Badge
-            variant="secondary"
-            className="h-5 rounded-md border border-border-subtle bg-surface px-2 text-ui-xs font-medium text-foreground"
-          >
-            {providerLabel}
-          </Badge>
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t("thread.searchToggle")}
-            aria-expanded={searchOpen}
-            onClick={searchOpen ? closeSearch : openSearch}
-            className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-          >
-            <Search />
-          </Button>
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            onClick={() => startNewTask(workspace?.id ?? thread.workspaceId)}
-            className="gap-1 text-ui-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-          >
-            <Plus className="size-3" />
-            <span>{t("thread.backToHome")}</span>
-          </Button>
-        </div>
-      </header>
-
       {searchOpen && (
-        <div className="pointer-events-none absolute top-14 right-6 z-20 flex justify-end">
+        <div className="pointer-events-none absolute top-2 right-6 z-20 flex justify-end">
           <div className="pointer-events-auto">
             <ThreadSearchBar
               query={searchQuery}
@@ -433,7 +417,6 @@ export function ThreadView({
         <ConversationTimeline
           threadId={thread.id}
           rows={rows}
-          providerLabel={providerLabel}
           isStreaming={activeTurnRunning}
           matches={matches}
           activeMatchIndex={effectiveActiveMatchIndex}
@@ -446,6 +429,16 @@ export function ThreadView({
         />
       )}
 
+      {pendingRecovery && pendingRequests.length === 0 && (
+        <ThreadRecoveryBanner
+          recovery={pendingRecovery}
+          workspaceMissing={workspaceMissing}
+          isConfirming={isConfirmingRecovery}
+          onConfirmContinue={() => void handleConfirmRecovery()}
+          onDismiss={() => dismissRecoveryTurn(pendingRecovery.turnId)}
+        />
+      )}
+
       <InteractionDock
         threadId={thread.id}
         requests={pendingRequests}
@@ -453,9 +446,9 @@ export function ThreadView({
       />
 
       <div className="shrink-0 px-6 pb-5">
-        <div className="mx-auto flex w-full max-w-3xl flex-col rounded-2xl border border-border bg-composer-tray p-1.5 shadow-composer-soft transition-colors focus-within:border-border-hover">
+        <div className="mx-auto flex w-full max-w-3xl flex-col rounded-2xl border border-border bg-panel shadow-composer-soft transition-colors focus-within:border-border-hover">
           {sendError && (
-            <div className="flex items-start justify-between gap-2 px-3 pt-1 pb-1.5 text-ui-xs text-destructive">
+            <div className="flex items-start justify-between gap-2 border-b border-border-subtle px-4 py-2 text-ui-xs text-destructive">
               <span className="min-w-0 whitespace-pre-wrap break-words">
                 {sendError}
               </span>
@@ -470,87 +463,65 @@ export function ThreadView({
             </div>
           )}
 
-          {activeTurnRunning && !sendError && (
-            <div className="flex items-center gap-1.5 px-3 pt-1 pb-1.5 text-ui-xs text-muted-foreground">
-              <Spinner className="size-3" />
-              <span>
-                {activeTurnStopping || isInterrupting
-                  ? t("thread.stoppingTurnNotice")
-                  : t("thread.sendingTurnNotice")}
-              </span>
+          <textarea
+            rows={2}
+            value={draft}
+            onChange={(event) => {
+              const next = event.target.value;
+              setThreadDraft(thread.id, next);
+              submitGuard.onDraftChanged(next);
+              if (sendError) setThreadSendError(thread.id, null);
+            }}
+            onKeyDown={handleComposerKeyDown}
+            placeholder={t("thread.composerPlaceholder", {
+              provider: providerLabel,
+            })}
+            aria-label={t("home.composerLabel")}
+            className="w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-ui-reading text-foreground placeholder:text-subtle-foreground focus:outline-none"
+          />
+
+          <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
+            <div className="flex items-center gap-1.5 text-ui-sm text-warning">
+              <ShieldCheck className="size-3.5" />
+              <span>{t("home.permissionReadOnly")}</span>
             </div>
-          )}
 
-          <div className="flex flex-col rounded-xl border border-border-subtle bg-card">
-            <textarea
-              rows={2}
-              value={draft}
-              onChange={(event) => {
-                const next = event.target.value;
-                setThreadDraft(thread.id, next);
-                submitGuard.onDraftChanged(next);
-                if (sendError) setThreadSendError(thread.id, null);
-              }}
-              onKeyDown={handleComposerKeyDown}
-              placeholder={t("thread.composerPlaceholder", {
-                provider: providerLabel,
-              })}
-              aria-label={t("home.composerLabel")}
-              className="w-full resize-none bg-transparent px-3.5 pt-3 pb-2 text-ui-reading text-card-foreground placeholder:text-subtle-foreground focus:outline-none"
-            />
-
-            <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5">
-              <div className="flex items-center gap-1.5 text-ui-sm text-warning">
-                <ShieldCheck className="size-3.5" />
-                <span>{t("home.permissionReadOnly")}</span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="text-ui-xs text-muted-foreground">
-                  {providerLabel}
-                </span>
-                {activeTurnRunning ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    aria-label={
-                      activeTurnStopping || isInterrupting
-                        ? t("thread.stoppingLabel")
-                        : t("thread.stopLabel")
-                    }
-                    disabled={activeTurnStopping || isInterrupting}
-                    onClick={() => void handleInterrupt()}
-                    className="h-7 gap-1.5 rounded-full bg-destructive px-3 text-ui-xs font-medium text-destructive-foreground hover:bg-destructive-hover"
-                  >
-                    {activeTurnStopping || isInterrupting ? (
-                      <>
-                        <Spinner className="size-3" />
-                        <span>{t("thread.stoppingLabel")}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Square className="size-3 fill-current" />
-                        <span>{t("thread.stopLabel")}</span>
-                      </>
-                    )}
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    aria-label={t("thread.sendLabel")}
-                    disabled={sendDisabled}
-                    onClick={() => void handleSend()}
-                    className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
-                  >
-                    {isSubmitting ? (
-                      <Spinner className="size-3.5" />
-                    ) : (
-                      <ArrowUp />
-                    )}
-                  </Button>
-                )}
-              </div>
+            <div className="flex items-center gap-2">
+              <span className="text-ui-xs text-muted-foreground">
+                {providerLabel}
+              </span>
+              {activeTurnRunning ? (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  aria-label={stopActionLabel}
+                  title={stopActionLabel}
+                  disabled={isStopping || exitSettling}
+                  onClick={() => void handleInterrupt()}
+                  className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
+                >
+                  {isStopping ? (
+                    <Spinner className="size-3.5" />
+                  ) : (
+                    <Square className="size-2.5 fill-current" />
+                  )}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  aria-label={t("thread.sendLabel")}
+                  disabled={sendDisabled}
+                  onClick={() => void handleSend()}
+                  className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
+                >
+                  {isSubmitting ? (
+                    <Spinner className="size-3.5" />
+                  ) : (
+                    <ArrowUp />
+                  )}
+                </Button>
+              )}
             </div>
           </div>
         </div>

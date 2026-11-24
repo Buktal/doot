@@ -1,31 +1,119 @@
 /**
  * Renders the active ZCode-style settings section inside the floating main canvas.
- * Pairs with SettingsSidebar on the left (modeled on zcode-settings-dark.png).
+ * Pairs with SettingsSidebar on the left (modeled on zcode-settings-general-dark.png and zcode-settings-appearance-dark.png).
  */
-import { FolderOpen, Monitor, Moon, RefreshCw, Sun } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  FolderOpen,
+  Monitor,
+  Moon,
+  RefreshCw,
+  Sun,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { LanguagePreference, ThemePreference } from "@/agent/shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ProviderSetupPanel } from "@/features/providers/ProviderSetupPanel";
 import { useCoreProviders } from "@/features/providers/useCoreProviders";
 import { useShellStore } from "@/features/shell/shellStore";
 import { APP_SHORTCUTS, formatShortcutKeys } from "@/lib/shortcuts";
 
-// Validates a ToggleGroup selection value as a known ThemePreference.
-function isThemePreference(value: string): value is ThemePreference {
-  return value === "system" || value === "light" || value === "dark";
+interface SelectOption<T extends string> {
+  value: T;
+  labelKey: string;
+  icon?: typeof Monitor;
 }
 
-// Validates a ToggleGroup selection value as a known LanguagePreference.
-function isLanguagePreference(value: string): value is LanguagePreference {
-  return value === "system" || value === "zh-cn" || value === "en-us";
+const LANGUAGE_OPTIONS: readonly SelectOption<LanguagePreference>[] = [
+  { value: "system", labelKey: "settings.languageSystem" },
+  { value: "zh-cn", labelKey: "settings.languageZh" },
+  { value: "en-us", labelKey: "settings.languageEn" },
+];
+
+const THEME_OPTIONS: readonly SelectOption<ThemePreference>[] = [
+  { value: "system", labelKey: "settings.themeSystem", icon: Monitor },
+  { value: "dark", labelKey: "settings.themeDark", icon: Moon },
+  { value: "light", labelKey: "settings.themeLight", icon: Sun },
+];
+
+// Reusable ZCode-style settings dropdown selector supporting optional leading icons and active checkmark.
+function SettingsSelectDropdown<T extends string>({
+  ariaLabel,
+  value,
+  options,
+  onSelect,
+}: {
+  ariaLabel: string;
+  value: T;
+  options: readonly SelectOption<T>[];
+  onSelect: (next: T) => void;
+}) {
+  const { t } = useTranslation();
+  const activeOption =
+    options.find((item) => item.value === value) ?? options[0];
+  const ActiveIcon = activeOption?.icon;
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <button
+            type="button"
+            aria-label={ariaLabel}
+            className="inline-flex h-9 min-w-44 items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 text-ui-control text-foreground transition-colors hover:border-border-hover hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        }
+      >
+        <span className="inline-flex items-center gap-2">
+          {ActiveIcon && (
+            <ActiveIcon className="size-3.5 text-muted-foreground" />
+          )}
+          <span>{activeOption ? t(activeOption.labelKey) : ""}</span>
+        </span>
+        <ChevronDown className="size-3.5 text-subtle-foreground" />
+      </DropdownMenuTrigger>
+
+      <DropdownMenuContent
+        align="end"
+        side="bottom"
+        sideOffset={6}
+        className="w-44 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground"
+      >
+        {options.map((option) => {
+          const OptionIcon = option.icon;
+          return (
+            <DropdownMenuItem
+              key={option.value}
+              onClick={() => onSelect(option.value)}
+              className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-ui-control"
+            >
+              <span className="inline-flex items-center gap-2">
+                {OptionIcon && (
+                  <OptionIcon className="size-3.5 text-muted-foreground" />
+                )}
+                <span>{t(option.labelKey)}</span>
+              </span>
+              {option.value === value && (
+                <Check className="size-3.5 shrink-0 text-foreground" />
+              )}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
-// Right-hand settings canvas rendering the currently selected section with ZCode proportions.
+// Right-hand settings canvas rendering the currently selected section with ZCode proportions and dropdown controls.
 export function SettingsView() {
   const { t } = useTranslation();
   const section = useShellStore((state) => state.settingsSection);
@@ -50,9 +138,9 @@ export function SettingsView() {
               </p>
             </div>
 
-            <div className="flex flex-col rounded-xl border border-border bg-panel p-5">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex flex-col gap-1">
+            <div className="flex flex-col divide-y divide-border-subtle rounded-xl border border-border-subtle bg-panel">
+              <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+                <div className="flex flex-col gap-0.5">
                   <span className="text-ui-base font-medium text-foreground">
                     {t("settings.languageLabel")}
                   </span>
@@ -60,28 +148,13 @@ export function SettingsView() {
                     {t("settings.languageHint")}
                   </span>
                 </div>
-                <ToggleGroup
-                  variant="outline"
-                  spacing={0}
-                  value={[settings.language]}
-                  onValueChange={(values) => {
-                    const next = values[0];
-                    if (next && isLanguagePreference(next)) {
-                      void setLanguage(next);
-                    }
-                  }}
-                  aria-label={t("settings.languageLabel")}
-                >
-                  <ToggleGroupItem value="system" className="text-ui-control">
-                    {t("settings.languageSystem")}
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="zh-cn" className="text-ui-control">
-                    {t("settings.languageZh")}
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="en-us" className="text-ui-control">
-                    {t("settings.languageEn")}
-                  </ToggleGroupItem>
-                </ToggleGroup>
+
+                <SettingsSelectDropdown
+                  ariaLabel={t("settings.languageLabel")}
+                  value={settings.language}
+                  options={LANGUAGE_OPTIONS}
+                  onSelect={(next) => void setLanguage(next)}
+                />
               </div>
             </div>
           </>
@@ -98,9 +171,9 @@ export function SettingsView() {
               </p>
             </div>
 
-            <div className="flex flex-col rounded-xl border border-border bg-panel p-5">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex flex-col gap-1">
+            <div className="flex flex-col divide-y divide-border-subtle rounded-xl border border-border-subtle bg-panel">
+              <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+                <div className="flex flex-col gap-0.5">
                   <span className="text-ui-base font-medium text-foreground">
                     {t("settings.themeLabel")}
                   </span>
@@ -108,31 +181,13 @@ export function SettingsView() {
                     {t("settings.themeHint")}
                   </span>
                 </div>
-                <ToggleGroup
-                  variant="outline"
-                  spacing={0}
-                  value={[settings.theme]}
-                  onValueChange={(values) => {
-                    const next = values[0];
-                    if (next && isThemePreference(next)) {
-                      void setTheme(next);
-                    }
-                  }}
-                  aria-label={t("settings.themeLabel")}
-                >
-                  <ToggleGroupItem value="system" className="text-ui-control">
-                    <Monitor />
-                    {t("settings.themeSystem")}
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="light" className="text-ui-control">
-                    <Sun />
-                    {t("settings.themeLight")}
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="dark" className="text-ui-control">
-                    <Moon />
-                    {t("settings.themeDark")}
-                  </ToggleGroupItem>
-                </ToggleGroup>
+
+                <SettingsSelectDropdown
+                  ariaLabel={t("settings.themeLabel")}
+                  value={settings.theme}
+                  options={THEME_OPTIONS}
+                  onSelect={(next) => void setTheme(next)}
+                />
               </div>
             </div>
           </>
@@ -181,27 +236,25 @@ export function SettingsView() {
               </p>
             </div>
 
-            <div className="flex flex-col gap-3 rounded-xl border border-border bg-panel p-5">
-              {APP_SHORTCUTS.map((spec, index) => (
-                <div key={spec.id} className="flex flex-col gap-3">
-                  {index > 0 && <Separator />}
-                  <div className="flex items-center justify-between gap-4">
-                    <span className="text-ui-base text-foreground">
-                      {t(spec.labelKey)}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      {formatShortcutKeys(spec, hostInfo.platform).map(
-                        (key) => (
-                          <Badge
-                            key={key}
-                            variant="secondary"
-                            className="font-mono text-ui-xs"
-                          >
-                            {key}
-                          </Badge>
-                        ),
-                      )}
-                    </div>
+            <div className="flex flex-col divide-y divide-border-subtle rounded-xl border border-border-subtle bg-panel">
+              {APP_SHORTCUTS.map((spec) => (
+                <div
+                  key={spec.id}
+                  className="flex items-center justify-between gap-4 px-5 py-3.5"
+                >
+                  <span className="text-ui-base text-foreground">
+                    {t(spec.labelKey)}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {formatShortcutKeys(spec, hostInfo.platform).map((key) => (
+                      <Badge
+                        key={key}
+                        variant="secondary"
+                        className="font-mono text-ui-xs"
+                      >
+                        {key}
+                      </Badge>
+                    ))}
                   </div>
                 </div>
               ))}
@@ -231,8 +284,8 @@ export function SettingsView() {
               </Button>
             </div>
 
-            <div className="flex flex-col gap-4 rounded-xl border border-border bg-panel p-5">
-              <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-col divide-y divide-border-subtle rounded-xl border border-border-subtle bg-panel">
+              <div className="flex items-center justify-between gap-4 px-5 py-4">
                 <span className="text-ui-base text-muted-foreground">
                   {t("settings.versionLabel")}
                 </span>
@@ -240,8 +293,7 @@ export function SettingsView() {
                   v{hostInfo.version}
                 </span>
               </div>
-              <Separator />
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1 px-5 py-4">
                 <span className="text-ui-base text-muted-foreground">
                   {t("settings.logDirLabel")}
                 </span>

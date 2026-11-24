@@ -23,6 +23,17 @@ pub struct IpcSubscriptions {
     cancellations: Arc<Mutex<HashMap<Uuid, oneshot::Sender<()>>>>,
 }
 
+impl IpcSubscriptions {
+    /// Cancels all active stream subscriptions during desktop shutdown.
+    pub fn cancel_all(&self) {
+        if let Ok(mut cancellations) = self.cancellations.lock() {
+            for (_, cancel) in cancellations.drain() {
+                let _ = cancel.send(());
+            }
+        }
+    }
+}
+
 // Numbers every runtime failure while preserving the existing command error contract.
 fn ipc_error(error: RuntimeError) -> String {
     let id = diagnostics::failure(diagnostics::stage::RUNTIME, error.summary());

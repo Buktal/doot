@@ -1,34 +1,15 @@
 /**
  * Renders individual user and assistant conversation rows, semantic-token search highlights, and CVA-styled turn lifecycle status badges.
  */
-import { cva } from "class-variance-authority";
 import { AlertCircle, Ban } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { isTurnStatusActive } from "@/agent/projection";
 import type { TurnStatus } from "@/agent/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
+import { interruptedReasonKey } from "./recoveryModel";
 import { splitTextByMatches, type TimelineSearchMatch } from "./timelineModel";
-
-// Single CVA definition for non-completed turn status pills using DESIGN.md semantic tokens.
-const turnStatusPillVariants = cva(
-  "h-5 gap-1 rounded-md border px-1.5 text-ui-xs font-normal",
-  {
-    variants: {
-      tone: {
-        active:
-          "border-border-subtle bg-info-surface text-info-surface-foreground",
-        stopping:
-          "border-border-subtle bg-warning-surface text-warning-surface-foreground",
-        interrupted: "border-border-subtle bg-surface text-muted-foreground",
-        failed:
-          "border-destructive bg-destructive-surface text-destructive-surface-foreground",
-      },
-    },
-  },
-);
 
 interface HighlightedTextProps {
   text: string;
@@ -72,7 +53,7 @@ interface UserMessageRowProps {
   activeMatchIndex: number;
 }
 
-// Renders one right-aligned user prompt bubble styled with ZCode's calm neutral user-message surface.
+// Renders one right-aligned user prompt bubble styled with ZCode's calm borderless neutral surface.
 export function UserMessageRow({
   text,
   matches,
@@ -80,7 +61,7 @@ export function UserMessageRow({
 }: UserMessageRowProps) {
   return (
     <div className="flex justify-end">
-      <div className="max-w-2xl rounded-2xl border border-border-subtle bg-message-user px-4 py-2.5 text-ui-reading whitespace-pre-wrap break-words text-message-user-foreground">
+      <div className="max-w-2xl rounded-2xl bg-message-user px-4 py-2.5 text-ui-reading whitespace-pre-wrap break-words text-message-user-foreground">
         <HighlightedText
           text={text}
           matches={matches}
@@ -92,7 +73,6 @@ export function UserMessageRow({
 }
 
 interface AssistantMessageRowProps {
-  providerLabel: string;
   text: string;
   status: TurnStatus;
   error: string | null;
@@ -100,9 +80,8 @@ interface AssistantMessageRowProps {
   activeMatchIndex: number;
 }
 
-// Renders one assistant response row with live streaming state, plain-text body, and explicit terminal/error banners.
+// Renders one assistant response row with quiet ZCode prose, subtle inline working indicator, and terminal banners.
 export function AssistantMessageRow({
-  providerLabel,
   text,
   status,
   error,
@@ -111,16 +90,19 @@ export function AssistantMessageRow({
 }: AssistantMessageRowProps) {
   const { t } = useTranslation();
   const active = isTurnStatusActive(status);
+  const reasonKey = interruptedReasonKey(error);
+  const interruptedNotice = reasonKey
+    ? t(reasonKey)
+    : (error ?? t("thread.turnInterruptedNotice"));
+  const activeHint =
+    status === "stopping"
+      ? t("thread.stoppingTurnNotice")
+      : status === "starting"
+        ? t("thread.statusStartingHint")
+        : t("thread.statusRunningHint");
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <span className="text-ui-xs font-medium text-muted-foreground">
-          {providerLabel}
-        </span>
-        <TurnStatusPill status={status} />
-      </div>
-
       {text.length > 0 ? (
         <div className="text-ui-reading whitespace-pre-wrap break-words text-foreground">
           <HighlightedText
@@ -129,20 +111,18 @@ export function AssistantMessageRow({
             activeMatchIndex={activeMatchIndex}
           />
         </div>
-      ) : active ? (
-        <div className="flex items-center gap-2 text-ui-control text-muted-foreground">
-          <Spinner className="size-3.5" />
-          <span>
-            {status === "starting"
-              ? t("thread.statusStartingHint")
-              : t("thread.statusRunningHint")}
-          </span>
-        </div>
       ) : status === "completed" ? (
         <p className="text-ui-sm text-subtle-foreground">
           {t("thread.emptyResponse")}
         </p>
       ) : null}
+
+      {active && (
+        <div className="flex items-center gap-2 text-ui-sm text-muted-foreground">
+          <Spinner className="size-3.5 shrink-0" />
+          <span>{activeHint}</span>
+        </div>
+      )}
 
       {status === "failed" && (
         <Alert
@@ -163,38 +143,10 @@ export function AssistantMessageRow({
 
       {status === "interrupted" && (
         <div className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-2.5 py-1 text-ui-xs text-muted-foreground">
-          <Ban className="size-3" />
-          <span>{t("thread.turnInterruptedNotice")}</span>
+          <Ban className="size-3 shrink-0" />
+          <span>{interruptedNotice}</span>
         </div>
       )}
     </div>
-  );
-}
-
-const TURN_STATUS_META: Record<
-  Exclude<TurnStatus, "completed">,
-  { tone: "active" | "stopping" | "interrupted" | "failed"; labelKey: string }
-> = {
-  starting: { tone: "active", labelKey: "thread.statusStarting" },
-  running: { tone: "active", labelKey: "thread.statusRunning" },
-  stopping: { tone: "stopping", labelKey: "thread.statusStopping" },
-  interrupted: { tone: "interrupted", labelKey: "thread.statusInterrupted" },
-  failed: { tone: "failed", labelKey: "thread.statusFailed" },
-};
-
-// Displays a compact CVA-styled semantic badge for active or non-completed turn lifecycle states.
-function TurnStatusPill({ status }: { status: TurnStatus }) {
-  const { t } = useTranslation();
-  if (status === "completed") return null;
-
-  const meta = TURN_STATUS_META[status];
-  return (
-    <Badge
-      variant="secondary"
-      className={turnStatusPillVariants({ tone: meta.tone })}
-    >
-      {isTurnStatusActive(status) && <Spinner className="size-2.5" />}
-      <span>{t(meta.labelKey)}</span>
-    </Badge>
   );
 }

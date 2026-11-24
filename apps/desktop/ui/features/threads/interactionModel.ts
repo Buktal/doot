@@ -50,7 +50,7 @@ export type QuestionRequestDraft = Record<string, QuestionAnswerDraft>;
 export interface EscapeStopContext {
   defaultPrevented: boolean;
   isComposing: boolean;
-  aboutOpen: boolean;
+  blockingModalOpen: boolean;
   searchOpen: boolean;
   hasPendingInteraction: boolean;
   hasInterruptibleTurn: boolean;
@@ -448,7 +448,7 @@ export function shouldEscapeTriggerStop(context: EscapeStopContext): boolean {
   if (
     context.defaultPrevented ||
     context.isComposing ||
-    context.aboutOpen ||
+    context.blockingModalOpen ||
     context.searchOpen ||
     context.hasPendingInteraction ||
     !context.hasInterruptibleTurn

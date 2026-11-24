@@ -1,9 +1,20 @@
 /**
- * Renders the top window chrome strip integrated into the floating main canvas (ZCode style).
- * Hosts the drag region, sidebar toggle when collapsed, help trigger, and Windows/Linux window buttons.
+ * Renders the single unified top window strip integrated into the floating main canvas (ZCode style).
+ * Hosts thread title and workspace context when viewing a thread, drag region, utility triggers, and Win/Linux window buttons.
  */
 
-import { Copy, HelpCircle, Minus, PanelLeft, Square, X } from "lucide-react";
+import {
+  Copy,
+  FolderOpen,
+  GitBranch,
+  HelpCircle,
+  Minus,
+  PanelLeft,
+  PlusCircle,
+  Search,
+  Square,
+  X,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -14,7 +25,9 @@ import {
   toggleMaximizeWindow,
 } from "@/agent/shell";
 import { BrandBadge } from "@/components/BrandMark";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Tooltip,
   TooltipContent,
@@ -26,11 +39,63 @@ import { cn } from "@/lib/utils";
 
 const TOGGLE_SIDEBAR_SPEC = APP_SHORTCUTS[0];
 
-// Canvas-integrated top bar providing window dragging, utility triggers, and native-feel controls.
-export function TitleBar() {
+export interface TitleBarThreadChrome {
+  title: string;
+  workspaceName: string;
+  workspacePath: string;
+  gitBranch: string | null;
+  isRecovering: boolean;
+  searchOpen: boolean;
+  onToggleSearch: () => void;
+}
+
+interface TitleBarProps {
+  threadChrome?: TitleBarThreadChrome | null;
+}
+
+// Reusable tooltip-wrapped sidebar visibility toggle used in both collapsed and expanded header states.
+function SidebarToggleButton({
+  sidebarOpen,
+  shortcutLabel,
+  onToggle,
+}: {
+  sidebarOpen: boolean;
+  shortcutLabel: string;
+  onToggle: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t("titlebar.toggleSidebar")}
+            aria-pressed={sidebarOpen}
+            onClick={onToggle}
+            className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+          />
+        }
+      >
+        <PanelLeft />
+      </TooltipTrigger>
+      <TooltipContent side="bottom">
+        <span className="text-ui-sm">
+          {t("titlebar.toggleSidebar")} ({shortcutLabel})
+        </span>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+// Single canvas-integrated h-11 top bar unifying window dragging, thread header, utilities, and native-feel controls.
+export function TitleBar({ threadChrome = null }: TitleBarProps) {
   const { t } = useTranslation();
   const sidebarOpen = useShellStore((state) => state.sidebarOpen);
   const toggleSidebar = useShellStore((state) => state.toggleSidebar);
+  const startNewTask = useShellStore((state) => state.startNewTask);
   const setAboutOpen = useShellStore((state) => state.setAboutOpen);
   const platform = useShellStore((state) => state.hostInfo.platform);
   const [maximized, setMaximized] = useState(false);
@@ -60,16 +125,22 @@ export function TitleBar() {
   }, []);
 
   return (
-    <header className="flex h-11 shrink-0 items-center justify-between px-3 select-none">
+    <header className="flex h-11 shrink-0 items-center justify-between gap-2 px-3 select-none">
       <div
         className={cn(
-          "flex items-center gap-2",
+          "flex min-w-0 items-center gap-2",
           !sidebarOpen && isMac && "pl-18",
         )}
       >
         {!sidebarOpen && (
-          <>
+          <div className="flex shrink-0 items-center gap-1">
             <BrandBadge />
+            <SidebarToggleButton
+              sidebarOpen={sidebarOpen}
+              shortcutLabel={shortcutLabel}
+              onToggle={toggleSidebar}
+            />
+
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -77,28 +148,88 @@ export function TitleBar() {
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={t("titlebar.toggleSidebar")}
-                    onClick={toggleSidebar}
+                    aria-label={t("sidebar.newTask")}
+                    onClick={() => startNewTask()}
                     className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
                   />
                 }
               >
-                <PanelLeft />
+                <PlusCircle />
               </TooltipTrigger>
               <TooltipContent side="bottom">
-                <span className="text-ui-sm">
-                  {t("titlebar.toggleSidebar")} ({shortcutLabel})
-                </span>
+                <span className="text-ui-sm">{t("sidebar.newTask")}</span>
               </TooltipContent>
             </Tooltip>
-          </>
+          </div>
+        )}
+
+        {threadChrome && (
+          <div className="flex min-w-0 items-center gap-2 pl-1">
+            <FolderOpen className="size-3.5 shrink-0 text-subtle-foreground" />
+            <h1 className="truncate text-ui-control font-medium text-foreground">
+              {threadChrome.title}
+            </h1>
+            {threadChrome.isRecovering && (
+              <span className="inline-flex shrink-0 items-center gap-1 text-ui-xs text-info-surface-foreground">
+                <Spinner className="size-3" />
+                <span>{t("thread.recoveringStream")}</span>
+              </span>
+            )}
+          </div>
         )}
       </div>
 
       {/* Native Tauri drag region covers the top empty strip of the floating canvas. */}
-      <div data-tauri-drag-region className="h-full min-w-0 flex-1" />
+      <div data-tauri-drag-region className="h-full min-w-6 flex-1" />
 
-      <div className="flex items-center gap-0.5">
+      <div className="flex shrink-0 items-center gap-0.5">
+        {threadChrome && (
+          <div className="mr-1.5 flex items-center gap-1.5">
+            <Badge
+              variant="secondary"
+              title={threadChrome.workspacePath}
+              className="hidden h-6 gap-1.5 rounded-md border border-border-subtle bg-surface px-2 text-ui-xs font-normal text-muted-foreground sm:inline-flex"
+            >
+              <span className="max-w-32 truncate">
+                {threadChrome.workspaceName}
+              </span>
+              {threadChrome.gitBranch && (
+                <>
+                  <span className="text-subtle-foreground">/</span>
+                  <GitBranch className="size-3 shrink-0" />
+                  <span className="max-w-28 truncate font-mono">
+                    {threadChrome.gitBranch}
+                  </span>
+                </>
+              )}
+            </Badge>
+
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t("thread.searchToggle")}
+                    aria-expanded={threadChrome.searchOpen}
+                    onClick={threadChrome.onToggleSearch}
+                    className={cn(
+                      "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                      threadChrome.searchOpen && "bg-selected text-foreground",
+                    )}
+                  />
+                }
+              >
+                <Search />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                <span className="text-ui-sm">{t("thread.searchToggle")}</span>
+              </TooltipContent>
+            </Tooltip>
+          </div>
+        )}
+
         <Tooltip>
           <TooltipTrigger
             render={
@@ -119,28 +250,13 @@ export function TitleBar() {
           </TooltipContent>
         </Tooltip>
 
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={t("titlebar.toggleSidebar")}
-                aria-pressed={sidebarOpen}
-                onClick={toggleSidebar}
-                className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-              />
-            }
-          >
-            <PanelLeft />
-          </TooltipTrigger>
-          <TooltipContent side="bottom">
-            <span className="text-ui-sm">
-              {t("titlebar.toggleSidebar")} ({shortcutLabel})
-            </span>
-          </TooltipContent>
-        </Tooltip>
+        {sidebarOpen && (
+          <SidebarToggleButton
+            sidebarOpen={sidebarOpen}
+            shortcutLabel={shortcutLabel}
+            onToggle={toggleSidebar}
+          />
+        )}
 
         {showWindowControls && (
           <div className="ml-1 flex items-center gap-0.5">

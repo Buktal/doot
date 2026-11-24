@@ -7,13 +7,10 @@ use std::{
 
 use reqwest::{Client, Method, Response, StatusCode, Url};
 use serde_json::Value;
-use tokio::{
-    process::Child,
-    time::{Instant, sleep},
-};
+use tokio::time::{Instant, sleep};
 use uuid::Uuid;
 
-use doot_adapter_support::process;
+use doot_adapter_support::process::{self, ManagedChild};
 use doot_provider_api::ProviderSettings;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -214,7 +211,7 @@ pub(super) fn locate(settings: &ProviderSettings) -> Result<PathBuf, String> {
 pub(super) async fn launch(
     executable: &Path,
     workspace: &Path,
-) -> Result<(Endpoint, Child, Generation), String> {
+) -> Result<(Endpoint, ManagedChild, Generation), String> {
     let version = process::read_version(process::cli_command(executable)?, "OpenCode").await?;
     let generation = Generation::from_version(&version)?;
     let listener =
@@ -238,9 +235,8 @@ pub(super) async fn launch(
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     drop(listener);
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("无法启动 OpenCode：{error}"))?;
+    let mut child =
+        ManagedChild::spawn(command).map_err(|error| format!("无法启动 OpenCode：{error}"))?;
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {

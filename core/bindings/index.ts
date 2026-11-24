@@ -22,6 +22,11 @@ export type {
 } from "../provider-api/bindings/contracts";
 
 export type {
+  ActiveTurnSummary,
+  PendingInteractionKind,
+  PendingInteractionSummary,
+  ReconciledTurn,
+  RuntimeExitSummary,
   StreamMessage,
   Thread,
   ThreadChange,

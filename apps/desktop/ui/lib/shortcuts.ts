@@ -9,6 +9,7 @@ export type ShortcutId =
   | "toggle-sidebar"
   | "find-in-thread"
   | "open-settings"
+  | "quit-app"
   | "close-view";
 
 export interface ShortcutSpec {
@@ -42,6 +43,12 @@ export const APP_SHORTCUTS: readonly ShortcutSpec[] = [
     id: "open-settings",
     labelKey: "settings.shortcutOpenSettings",
     key: ",",
+    requiresMod: true,
+  },
+  {
+    id: "quit-app",
+    labelKey: "settings.shortcutQuitApp",
+    key: "q",
     requiresMod: true,
   },
   {

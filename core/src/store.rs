@@ -13,11 +13,23 @@ use uuid::Uuid;
 use super::{
     RuntimeError,
     model::{
-        InteractionRequest, ProviderSettings, Thread, ThreadChange, ThreadSnapshot, Turn,
-        TurnStatus,
+        InteractionRequest, ProviderSettings, ReconciledTurn, Thread, ThreadChange, ThreadSnapshot,
+        Turn, TurnStatus,
     },
     workspace::{CanonicalWorkspace, identity_key_for_stored_path, now_epoch_millis},
 };
+
+/// Controlled interruption reason recorded when an executing turn is reconciled on startup.
+pub const INTERRUPTED_BY_RESTART_REASON: &str = "Doot 重启前的轮次未结束";
+
+/// Controlled interruption reason recorded when a `starting` turn (never accepted by provider) is reconciled on startup.
+pub const INTERRUPTED_UNSTARTED_BY_RESTART_REASON: &str = "Doot 重启前尚未送达 Provider";
+
+/// Controlled interruption reason recorded when an executing turn is stopped during explicit exit.
+pub const INTERRUPTED_BY_EXIT_REASON: &str = "Doot 退出时已停止本轮";
+
+/// Controlled interruption reason recorded when a `starting` turn is stopped during explicit exit.
+pub const INTERRUPTED_UNSTARTED_BY_EXIT_REASON: &str = "Doot 退出时该消息尚未送达 Provider";
 
 /// Current SQLite schema version supported by this runtime build.
 pub(crate) const CURRENT_SCHEMA_VERSION: i64 = 2;
@@ -62,7 +74,7 @@ pub(super) struct Store {
 
 impl Store {
     /// Opens the session store, verifies schema compatibility, migrates forward, and settles unfinished turns.
-    pub fn open(path: &Path) -> Result<Self, RuntimeError> {
+    pub fn open(path: &Path) -> Result<(Self, Vec<ReconciledTurn>), RuntimeError> {
         let lock = acquire_lock(path)?;
         let mut connection = Connection::open(path)?;
         // Check user_version before any DDL or transaction write so newer databases remain untouched.
@@ -73,12 +85,15 @@ impl Store {
         connection.execute_batch("PRAGMA foreign_keys = ON;")?;
         let tx = connection.transaction()?;
         apply_migrations(&tx, version)?;
-        reconcile_interrupted_turns(&tx)?;
+        let reconciled = reconcile_interrupted_turns(&tx)?;
         tx.commit()?;
-        Ok(Self {
-            connection,
-            _lock: lock,
-        })
+        Ok((
+            Self {
+                connection,
+                _lock: lock,
+            },
+            reconciled,
+        ))
     }
 
     /// Lists all registered local workspaces ordered by most recently opened first.
@@ -560,15 +575,55 @@ fn migrate_to_v2(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
     Ok(())
 }
 
-/// Marks unfinished turns from a prior process as interrupted and advances affected thread sequences.
-fn reconcile_interrupted_turns(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
-    tx.execute_batch(
+/// Marks unfinished turns from a prior process as interrupted, advances affected thread sequences,
+/// and returns details of every reconciled turn so the desktop UI can surface explicit confirmation.
+fn reconcile_interrupted_turns(
+    tx: &Transaction<'_>,
+) -> Result<Vec<ReconciledTurn>, rusqlite::Error> {
+    let mut statement = tx.prepare(
+        "SELECT turns.thread_id, turns.id, turns.status, threads.native_session
+         FROM turns
+         JOIN threads ON threads.id = turns.thread_id
+         WHERE turns.status IN ('starting', 'running', 'stopping')
+         ORDER BY turns.rowid ASC",
+    )?;
+    let reconciled = statement
+        .query_map([], |row| {
+            let status_raw: String = row.get(2)?;
+            let previous_status =
+                TurnStatus::parse(&status_raw).ok_or(rusqlite::types::FromSqlError::InvalidType)?;
+            let native_session: Option<String> = row.get(3)?;
+            Ok(ReconciledTurn {
+                thread_id: row.get(0)?,
+                turn_id: row.get(1)?,
+                previous_status,
+                has_native_session: native_session
+                    .as_deref()
+                    .is_some_and(|session| !session.trim().is_empty()),
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(statement);
+
+    if reconciled.is_empty() {
+        return Ok(reconciled);
+    }
+
+    tx.execute(
         "UPDATE threads SET seq = seq + 1 WHERE id IN (
-             SELECT thread_id FROM turns WHERE status IN ('starting', 'running', 'stopping')
-         );
-         UPDATE turns SET status = 'interrupted', error = 'Doot 重启前的轮次未结束'
-         WHERE status IN ('starting', 'running', 'stopping');",
-    )
+             SELECT DISTINCT thread_id FROM turns WHERE status IN ('starting', 'running', 'stopping')
+         )",
+        [],
+    )?;
+    tx.execute(
+        "UPDATE turns SET status = 'interrupted', error = CASE WHEN status = 'starting' THEN ? ELSE ? END
+         WHERE status IN ('starting', 'running', 'stopping')",
+        params![
+            INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
+            INTERRUPTED_BY_RESTART_REASON,
+        ],
+    )?;
+    Ok(reconciled)
 }
 
 #[cfg(test)]
@@ -634,7 +689,8 @@ mod tests {
             .unwrap();
         }
 
-        let store = Store::open(&path).unwrap();
+        let (store, reconciled) = Store::open(&path).unwrap();
+        assert!(reconciled.is_empty());
         assert_eq!(
             read_schema_version(&store.connection).unwrap(),
             CURRENT_SCHEMA_VERSION
@@ -688,7 +744,7 @@ mod tests {
     fn rejects_concurrent_database_open() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("agent.sqlite3");
-        let _first = Store::open(&path).unwrap();
+        let (_first, _) = Store::open(&path).unwrap();
         let error = match Store::open(&path) {
             Ok(_) => panic!("expected second open to fail with lock conflict"),
             Err(error) => error,
@@ -716,7 +772,7 @@ mod tests {
         std::fs::create_dir_all(repo_a.join("sub")).unwrap();
         std::fs::create_dir_all(&repo_b).unwrap();
 
-        let mut store = Store::open(&dir.path().join("agent.sqlite3")).unwrap();
+        let (mut store, _) = Store::open(&dir.path().join("agent.sqlite3")).unwrap();
         let first = store
             .upsert_workspace(&canonicalize_local_workspace(&repo_a).unwrap(), 100)
             .unwrap();
@@ -748,7 +804,7 @@ mod tests {
         std::fs::create_dir_all(&moved_dir).unwrap();
         std::fs::create_dir_all(&existing_dir).unwrap();
 
-        let mut store = Store::open(&dir.path().join("agent.sqlite3")).unwrap();
+        let (mut store, _) = Store::open(&dir.path().join("agent.sqlite3")).unwrap();
         let old_canonical = canonicalize_local_workspace(&old_dir).unwrap();
         let mut thread_a = sample_thread(old_canonical.path.clone(), "codex");
         store
@@ -783,7 +839,7 @@ mod tests {
     #[test]
     fn enforces_max_workspaces_at_exact_cap_and_overflow() {
         let dir = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&dir.path().join("agent.sqlite3")).unwrap();
+        let (mut store, _) = Store::open(&dir.path().join("agent.sqlite3")).unwrap();
 
         let mut first_empty_id = None;
         for index in 0..MAX_WORKSPACES {
@@ -844,7 +900,7 @@ mod tests {
         std::fs::create_dir_all(&ws_dir).unwrap();
         let canonical = canonicalize_local_workspace(&ws_dir).unwrap();
 
-        let mut store = Store::open(&dir.path().join("agent.sqlite3")).unwrap();
+        let (mut store, _) = Store::open(&dir.path().join("agent.sqlite3")).unwrap();
         let empty_ws = store.upsert_workspace(&canonical, 100).unwrap();
         store.remove_workspace(empty_ws.id).unwrap();
         assert!(store.list_workspaces().unwrap().is_empty());

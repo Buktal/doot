@@ -14,14 +14,14 @@ use std::{
 use reqwest::Method;
 use serde_json::{Value, json};
 use tokio::{
-    process::Child,
     sync::{Mutex, mpsc},
     time::timeout,
 };
 use uuid::Uuid;
 
 use doot_adapter_support::{
-    process, session,
+    process::{self, ManagedChild},
+    session,
     turn::{NativeOutcome, TurnDriver},
 };
 use doot_provider_api::{
@@ -42,7 +42,7 @@ type LocalServers = Mutex<HashMap<PathBuf, Weak<LocalServer>>>;
 struct LocalServer {
     endpoint: Endpoint,
     generation: Generation,
-    child: Mutex<Child>,
+    child: Mutex<ManagedChild>,
 }
 
 impl ProviderAdapter for OpenCodeAdapter {

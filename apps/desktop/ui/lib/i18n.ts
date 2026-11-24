@@ -120,6 +120,7 @@ const resources = {
         shortcutToggleSidebar: "展开或收起侧栏",
         shortcutFindInThread: "在当前线程内搜索",
         shortcutOpenSettings: "打开全局设置",
+        shortcutQuitApp: "退出 Doot",
         shortcutCloseView: "返回工作区",
         aboutTitle: "关于与诊断",
         aboutDescription:
@@ -222,6 +223,42 @@ const resources = {
         description: "桌面端本地 Coding Agent 工作台。",
         close: "关闭",
         goToSettings: "前往设置",
+      },
+      exit: {
+        confirmTitle: "仍有任务未结束，确认退出？",
+        confirmDescription:
+          "确认退出后将停止接收新任务，尝试在限时内结算在途轮次，旧审批请求将失效，并回收 Doot 启动的子进程。",
+        settlingTitle: "正在安全退出…",
+        settlingDescription:
+          "正在结算活跃会话并回收 Doot 启动的子进程，最长等待 15 秒。",
+        activeTurnsHeading: "在途轮次（{{count}}）",
+        pendingInteractionsHeading: "待处理审批与问答（{{count}}）",
+        pendingInteractionFallback: "等待用户确认",
+        kindApproval: "待审批",
+        kindQuestion: "待问答",
+        stayAction: "继续停留",
+        confirmAction: "确认退出",
+        settlingButton: "正在退出…",
+      },
+      recovery: {
+        bannerTitle: "上次会话已中断",
+        nativeSessionReady: "已保留原生会话",
+        nativeSessionPending: "尚未绑定原生会话",
+        interruptedDescription:
+          "上一轮因 Doot 退出或重启中断，之前的审批与问答请求均已失效。Doot 不会自动续跑，请确认后再继续执行。",
+        neverStartedDescription:
+          "上次提交的消息在 Provider 确认接收前中断，旧请求已失效。可确认重新发送，或在下方直接输入新消息。",
+        continueAction: "确认继续执行",
+        resendAction: "确认重发上次消息",
+        confirmingAction: "正在发送…",
+        laterAction: "稍后再说",
+        dismissAction: "关闭恢复提示",
+        interruptedByRestartNotice: "Doot 重启前的轮次未结束。",
+        interruptedUnstartedByRestartNotice:
+          "Doot 重启前该消息尚未送达 Provider。",
+        interruptedByExitNotice: "Doot 退出时已停止本轮。",
+        interruptedUnstartedByExitNotice:
+          "Doot 退出时该消息尚未送达 Provider。",
       },
       thread: {
         untitled: "新线程",
@@ -441,6 +478,7 @@ const resources = {
         shortcutToggleSidebar: "Toggle sidebar",
         shortcutFindInThread: "Find in thread",
         shortcutOpenSettings: "Open settings",
+        shortcutQuitApp: "Quit Doot",
         shortcutCloseView: "Return to workspace",
         aboutTitle: "About & Diagnostics",
         aboutDescription:
@@ -546,6 +584,42 @@ const resources = {
         description: "Local desktop workbench for coding agents.",
         close: "Close",
         goToSettings: "Open settings",
+      },
+      exit: {
+        confirmTitle: "Active work is still running. Quit Doot?",
+        confirmDescription:
+          "Confirming stops new tasks, settles active turns within the exit budget, invalidates pending approvals, and reclaims Doot-started subprocesses.",
+        settlingTitle: "Shutting down safely…",
+        settlingDescription:
+          "Settling active sessions and reclaiming Doot-started subprocesses (up to 15 seconds).",
+        activeTurnsHeading: "Active turns ({{count}})",
+        pendingInteractionsHeading: "Pending approvals & questions ({{count}})",
+        pendingInteractionFallback: "Waiting for user response",
+        kindApproval: "Approval",
+        kindQuestion: "Question",
+        stayAction: "Stay",
+        confirmAction: "Confirm quit",
+        settlingButton: "Quitting…",
+      },
+      recovery: {
+        bannerTitle: "Previous turn was interrupted",
+        nativeSessionReady: "Native session preserved",
+        nativeSessionPending: "No native session bound yet",
+        interruptedDescription:
+          "The last turn stopped when Doot exited or restarted, and all earlier approvals or questions have expired. Doot will not resume automatically until you confirm.",
+        neverStartedDescription:
+          "Your previous prompt was interrupted before the provider confirmed receipt. Confirm to resend it, or write a new message below.",
+        continueAction: "Confirm & continue",
+        resendAction: "Confirm & resend",
+        confirmingAction: "Sending…",
+        laterAction: "Not now",
+        dismissAction: "Dismiss recovery notice",
+        interruptedByRestartNotice: "Interrupted before Doot restarted.",
+        interruptedUnstartedByRestartNotice:
+          "Interrupted before the provider accepted this message.",
+        interruptedByExitNotice: "Stopped when Doot exited.",
+        interruptedUnstartedByExitNotice:
+          "Stopped during exit before the provider accepted this message.",
       },
       thread: {
         untitled: "New thread",

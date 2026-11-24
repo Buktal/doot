@@ -7,8 +7,16 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { threadProjectionStore } from "@/agent/projectionStore";
-import { subscribeMenuActions } from "@/agent/shell";
+import {
+  threadProjectionStore,
+  useThreadProjection,
+} from "@/agent/projectionStore";
+import {
+  requestAppExit,
+  subscribeExitPrompt,
+  subscribeExitSettling,
+  subscribeMenuActions,
+} from "@/agent/shell";
 import { notifyMainWindowReady } from "@/agent/startup";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -23,15 +31,18 @@ import { useCoreProviders } from "@/features/providers/useCoreProviders";
 import { SettingsSidebar } from "@/features/settings/SettingsSidebar";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { AboutDialog } from "@/features/shell/AboutDialog";
+import { ExitConfirmDialog } from "@/features/shell/ExitConfirmDialog";
 import { HomeView } from "@/features/shell/HomeView";
+import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { Sidebar } from "@/features/shell/Sidebar";
 import { useShellStore } from "@/features/shell/shellStore";
-import { TitleBar } from "@/features/shell/TitleBar";
+import { TitleBar, type TitleBarThreadChrome } from "@/features/shell/TitleBar";
 import { ThreadView } from "@/features/threads/ThreadView";
 import {
   THREADS_QUERY_KEY,
   useWorkspaces,
 } from "@/features/workspaces/useWorkspaces";
+import { truncatePathMiddle } from "@/features/workspaces/workspaceUtils";
 import { matchAppShortcut } from "@/lib/shortcuts";
 import { watchSystemTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -56,6 +67,8 @@ function App() {
   const { workspaces, activeThread, relocateWorkspaceWithPicker } =
     useWorkspaces();
   const [onboardingEngaged, setOnboardingEngaged] = useState(false);
+  const [threadSearchOpen, setThreadSearchOpen] = useState(false);
+  const [threadSearchFocusNonce, setThreadSearchFocusNonce] = useState(0);
 
   const initialProbing = isInitialOnboardingProbing({
     hydrated,
@@ -91,7 +104,32 @@ function App() {
   useEffect(() => {
     notifyMainWindowReady();
     void bootstrap();
+    void useLifecycleStore.getState().loadStartupRecovery();
   }, [bootstrap]);
+
+  // Subscribes to desktop host exit confirmation and settling lifecycle events.
+  useEffect(() => {
+    let active = true;
+    const unlisteners: Array<() => void> = [];
+    void Promise.all([
+      subscribeExitPrompt((summary) => {
+        if (active) useLifecycleStore.getState().openExitPrompt(summary);
+      }),
+      subscribeExitSettling(() => {
+        if (active) useLifecycleStore.getState().markExitSettling();
+      }),
+    ]).then((disposers) => {
+      if (active) {
+        unlisteners.push(...disposers);
+      } else {
+        for (const dispose of disposers) dispose();
+      }
+    });
+    return () => {
+      active = false;
+      for (const dispose of unlisteners) dispose();
+    };
+  }, []);
 
   useEffect(() => watchSystemTheme(theme), [theme]);
 
@@ -100,10 +138,40 @@ function App() {
     activeView === "home" && !showOnboarding && activeThread
       ? activeThread.id
       : null;
+  const activeThreadProjection = useThreadProjection(subscribedThreadId);
 
   useEffect(() => {
     void threadProjectionStore.getState().activateThread(subscribedThreadId);
+    setThreadSearchOpen(false);
   }, [subscribedThreadId]);
+
+  // Opens or closes the active thread search bar and bumps focus when opening.
+  const setThreadSearchState = (open: boolean) => {
+    setThreadSearchOpen(open);
+    if (open) setThreadSearchFocusNonce((value) => value + 1);
+  };
+
+  const projectedActiveThread =
+    activeThreadProjection?.snapshot?.thread ?? activeThread;
+  const titleBarThreadChrome: TitleBarThreadChrome | null =
+    subscribedThreadId && projectedActiveThread
+      ? {
+          title: projectedActiveThread.title ?? t("thread.untitled"),
+          workspaceName:
+            activeThreadWorkspace?.name ??
+            truncatePathMiddle(projectedActiveThread.workspace, 24),
+          workspacePath: projectedActiveThread.workspace,
+          gitBranch:
+            activeThreadWorkspace?.available &&
+            activeThreadWorkspace.isGitRepo &&
+            activeThreadWorkspace.gitBranch
+              ? activeThreadWorkspace.gitBranch
+              : null,
+          isRecovering: activeThreadProjection?.status === "recovering",
+          searchOpen: threadSearchOpen,
+          onToggleSearch: () => setThreadSearchState(!threadSearchOpen),
+        }
+      : null;
 
   // Refreshes sidebar thread titles, recency order, and native session bindings when turns start or finish.
   useEffect(() => {
@@ -148,9 +216,13 @@ function App() {
       } else if (matched === "open-settings") {
         event.preventDefault();
         store.setActiveView("settings");
+      } else if (matched === "quit-app") {
+        event.preventDefault();
+        void requestAppExit();
       } else if (
         matched === "close-view" &&
         !store.aboutOpen &&
+        useLifecycleStore.getState().exitPrompt === null &&
         store.activeView === "settings"
       ) {
         event.preventDefault();
@@ -174,7 +246,7 @@ function App() {
           )}
         >
           <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-background text-foreground">
-            <TitleBar />
+            <TitleBar threadChrome={titleBarThreadChrome} />
 
             {visibleError && (
               <div className="shrink-0 px-8 pt-2">
@@ -223,6 +295,9 @@ function App() {
                 key={activeThread.id}
                 thread={activeThread}
                 workspace={activeThreadWorkspace}
+                searchOpen={threadSearchOpen}
+                searchFocusNonce={threadSearchFocusNonce}
+                onSearchOpenChange={setThreadSearchState}
                 onRelocateWorkspace={relocateWorkspaceWithPicker}
               />
             ) : (
@@ -232,6 +307,7 @@ function App() {
         </div>
 
         <AboutDialog />
+        <ExitConfirmDialog />
       </div>
     </TooltipProvider>
   );

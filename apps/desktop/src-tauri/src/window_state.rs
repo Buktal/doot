@@ -11,7 +11,10 @@ use std::{
 
 use tauri::{Manager, WebviewWindow, WindowEvent};
 
-use crate::settings::{SettingsStore, WindowState};
+use crate::{
+    exit::{ExitCoordinator, WindowCloseBehavior, classify_window_close, request_exit},
+    settings::{SettingsStore, WindowState},
+};
 
 /// Default window width in logical pixels on first launch.
 pub const DEFAULT_WIDTH: u32 = 1120;
@@ -92,14 +95,31 @@ pub fn available_monitor_rects(app: &tauri::AppHandle) -> Vec<MonitorRect> {
         .collect()
 }
 
-/// Persists debounced window geometry on move/resize and flushes immediately on close.
+/// Persists debounced window geometry on move/resize and routes close requests through the exit barrier.
 pub fn attach_window_state_listener(window: &WebviewWindow) {
     let generation = Arc::new(AtomicU64::new(0));
     let handle = window.clone();
     window.on_window_event(move |event| match event {
-        WindowEvent::CloseRequested { .. } => {
+        WindowEvent::CloseRequested { api, .. } => {
             generation.fetch_add(1, Ordering::AcqRel);
             persist_current_window_state(&handle);
+            let app = handle.app_handle();
+            if app.state::<ExitCoordinator>().is_ready_to_exit() {
+                return;
+            }
+            api.prevent_close();
+            let is_fullscreen = handle.is_fullscreen().unwrap_or(false);
+            match classify_window_close(cfg!(target_os = "macos"), is_fullscreen) {
+                WindowCloseBehavior::LeaveFullScreen => {
+                    let _ = handle.set_fullscreen(false);
+                }
+                WindowCloseBehavior::HideWindow => {
+                    let _ = handle.hide();
+                }
+                WindowCloseBehavior::RequestExit => {
+                    request_exit(app);
+                }
+            }
         }
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
             let next = generation.fetch_add(1, Ordering::AcqRel) + 1;
@@ -118,7 +138,7 @@ pub fn attach_window_state_listener(window: &WebviewWindow) {
 }
 
 /// Snapshots the window's logical bounds and maximized state into `SettingsStore`.
-fn persist_current_window_state(window: &WebviewWindow) {
+pub(crate) fn persist_current_window_state(window: &WebviewWindow) {
     if window.is_minimized().unwrap_or(false) {
         return;
     }

@@ -1,6 +1,7 @@
 //! Assembles the desktop host: plugin registration, managed state, and IPC commands.
 //! Startup sequencing and window lifecycle are delegated to the `startup` module.
 
+mod exit;
 mod ipc;
 mod local_logs;
 mod run_marker;
@@ -14,6 +15,7 @@ mod window_state;
 pub fn run() {
     let app = tauri::Builder::default()
         .manage(startup::Startup::default())
+        .manage(exit::ExitCoordinator::default())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             startup::activate(app)
         }))
@@ -26,6 +28,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             startup::main_window_ready,
             startup::report_ui_failure,
+            exit::shell_request_exit,
+            exit::shell_cancel_exit,
+            exit::shell_confirm_exit,
+            exit::shell_startup_recovery,
             shell_ipc::shell_get_settings,
             shell_ipc::shell_update_settings,
             shell_ipc::shell_host_info,

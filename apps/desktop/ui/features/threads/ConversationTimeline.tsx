@@ -28,7 +28,6 @@ import {
 interface ConversationTimelineProps {
   threadId: string;
   rows: readonly TimelineRow[];
-  providerLabel: string;
   isStreaming: boolean;
   matches: readonly TimelineSearchMatch[];
   activeMatchIndex: number;
@@ -39,7 +38,6 @@ interface ConversationTimelineProps {
 export function ConversationTimeline({
   threadId,
   rows,
-  providerLabel,
   isStreaming,
   matches,
   activeMatchIndex,
@@ -280,7 +278,6 @@ export function ConversationTimeline({
                   />
                 ) : (
                   <AssistantMessageRow
-                    providerLabel={providerLabel}
                     text={row.text}
                     status={row.status}
                     error={row.error}

@@ -309,7 +309,7 @@ describe("shouldEscapeTriggerStop", () => {
     const base = {
       defaultPrevented: false,
       isComposing: false,
-      aboutOpen: false,
+      blockingModalOpen: false,
       searchOpen: false,
       hasPendingInteraction: false,
       hasInterruptibleTurn: true,
@@ -320,7 +320,9 @@ describe("shouldEscapeTriggerStop", () => {
     expect(shouldEscapeTriggerStop({ ...base, defaultPrevented: true })).toBe(
       false,
     );
-    expect(shouldEscapeTriggerStop({ ...base, aboutOpen: true })).toBe(false);
+    expect(shouldEscapeTriggerStop({ ...base, blockingModalOpen: true })).toBe(
+      false,
+    );
     expect(shouldEscapeTriggerStop({ ...base, searchOpen: true })).toBe(false);
     expect(
       shouldEscapeTriggerStop({ ...base, hasPendingInteraction: true }),

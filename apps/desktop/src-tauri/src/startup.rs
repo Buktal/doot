@@ -19,6 +19,7 @@ use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
 use crate::{
+    exit,
     ipc::IpcSubscriptions,
     local_logs::LocalLogs,
     run_marker::RunMarker,
@@ -30,7 +31,7 @@ use crate::{
     },
 };
 
-const MAIN_WINDOW: &str = "main";
+pub(crate) const MAIN_WINDOW: &str = "main";
 const DATABASE_FILE_NAME: &str = "agent.sqlite3";
 const UI_TIMEOUT: Duration = Duration::from_secs(20);
 const WAITING: u8 = 0;
@@ -58,6 +59,11 @@ impl Startup {
             Err(READY) => Ok(false),
             Err(_) => Err("Doot 启动失败"),
         }
+    }
+
+    // Reports whether the main WebView has completed its first render readiness handshake.
+    pub fn is_ready(&self) -> bool {
+        self.phase.load(Ordering::Acquire) == READY
     }
 
     // Claims a fatal failure once, optionally restricting it to startup.
@@ -259,15 +265,40 @@ fn install_macos_menu(app: &AppHandle) {
     const ACTION_ABOUT: &str = "open-about";
     const ACTION_SETTINGS: &str = "open-settings";
     const ACTION_TOGGLE_SIDEBAR: &str = "toggle-sidebar";
+    const ACTION_QUIT: &str = "quit-app";
 
     let english = matches!(
         app.state::<SettingsStore>().current().language,
         crate::settings::LanguagePreference::EnUs
     );
-    let (about_label, settings_label, edit_label, view_label, toggle_label) = if english {
-        ("About Doot", "Settings…", "Edit", "View", "Toggle Sidebar")
+    let (
+        about_label,
+        settings_label,
+        quit_label,
+        edit_label,
+        view_label,
+        toggle_label,
+        window_label,
+    ) = if english {
+        (
+            "About Doot",
+            "Settings…",
+            "Quit Doot",
+            "Edit",
+            "View",
+            "Toggle Sidebar",
+            "Window",
+        )
     } else {
-        ("关于 Doot", "设置…", "编辑", "视图", "切换侧栏")
+        (
+            "关于 Doot",
+            "设置…",
+            "退出 Doot",
+            "编辑",
+            "视图",
+            "切换侧栏",
+            "窗口",
+        )
     };
 
     let Ok(about) = MenuItem::with_id(app, ACTION_ABOUT, about_label, true, None::<&str>) else {
@@ -282,6 +313,10 @@ fn install_macos_menu(app: &AppHandle) {
     ) else {
         return;
     };
+    let Ok(quit) = MenuItem::with_id(app, ACTION_QUIT, quit_label, true, Some("CmdOrCtrl+Q"))
+    else {
+        return;
+    };
     let Ok(toggle) = MenuItem::with_id(
         app,
         ACTION_TOGGLE_SIDEBAR,
@@ -291,11 +326,10 @@ fn install_macos_menu(app: &AppHandle) {
     ) else {
         return;
     };
-    let (Ok(sep1), Ok(sep2), Ok(hide), Ok(quit)) = (
+    let (Ok(sep1), Ok(sep2), Ok(hide)) = (
         PredefinedMenuItem::separator(app),
         PredefinedMenuItem::separator(app),
         PredefinedMenuItem::hide(app, None),
-        PredefinedMenuItem::quit(app, None),
     ) else {
         return;
     };
@@ -329,13 +363,25 @@ fn install_macos_menu(app: &AppHandle) {
     let Ok(view_menu) = Submenu::with_items(app, view_label, true, &[&toggle]) else {
         return;
     };
-    let Ok(menu) = Menu::with_items(app, &[&app_menu, &edit_menu, &view_menu]) else {
+    let (Ok(minimize), Ok(close_window)) = (
+        PredefinedMenuItem::minimize(app, None),
+        PredefinedMenuItem::close_window(app, None),
+    ) else {
+        return;
+    };
+    let Ok(window_menu) = Submenu::with_items(app, window_label, true, &[&minimize, &close_window])
+    else {
+        return;
+    };
+    let Ok(menu) = Menu::with_items(app, &[&app_menu, &edit_menu, &view_menu, &window_menu]) else {
         return;
     };
     if app.set_menu(menu).is_ok() {
         app.on_menu_event(|host, event| {
             let id = event.id().as_ref();
-            if matches!(id, ACTION_ABOUT | ACTION_SETTINGS | ACTION_TOGGLE_SIDEBAR) {
+            if id == ACTION_QUIT {
+                exit::request_exit(host);
+            } else if matches!(id, ACTION_ABOUT | ACTION_SETTINGS | ACTION_TOGGLE_SIDEBAR) {
                 let _ = host.emit_to(MAIN_WINDOW, MENU_ACTION_EVENT, id);
             }
         });
@@ -370,7 +416,7 @@ pub fn activate(app: &AppHandle) {
 }
 
 // Restores the window using the official Tauri window operations.
-fn focus_main_window(app: &AppHandle) {
+pub(crate) fn focus_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         if window
             .unminimize()
@@ -511,28 +557,24 @@ fn show_issue(
                     .open_path(path.to_string_lossy(), None::<&str>);
             }
             if fatal {
+                exit::allow_immediate_exit(&host);
                 host.exit(1);
             }
         });
 }
 
-/// Handles operating-system reopen events and finalizes the run on normal exit.
+/// Handles operating-system reopen events, guarded exit requests, and finalizes the run on normal exit.
 pub fn on_event(app: &AppHandle, event: RunEvent) {
     match event {
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => activate(app),
-        RunEvent::Exit => {
-            if let Some(runtime) = app.try_state::<AgentRuntime>() {
-                tauri::async_runtime::block_on(runtime.shutdown());
+        RunEvent::ExitRequested { api, .. } => {
+            if !app.state::<exit::ExitCoordinator>().is_ready_to_exit() {
+                api.prevent_exit();
+                exit::request_exit(app);
             }
-            if let Some(marker) = app.try_state::<RunMarker>()
-                && marker.finish().is_err()
-            {
-                diagnostics::failure(stage::EXIT, "无法清除本次运行标记");
-            }
-            diagnostics::info(stage::EXIT, "Doot 进程已退出");
-            log::logger().flush();
         }
+        RunEvent::Exit => exit::finalize_on_host_exit(app),
         _ => {}
     }
 }

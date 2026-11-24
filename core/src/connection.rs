@@ -15,7 +15,10 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use super::{RuntimeError, RuntimeInner, State, TurnStatus, diagnostics};
+use super::{
+    INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_EXIT_REASON, RuntimeError, RuntimeInner,
+    State, TurnStatus, diagnostics,
+};
 
 /// Maximum wait for the provider to acknowledge an interrupt before forced settlement.
 pub(super) const INTERRUPT_DEADLINE: Duration = Duration::from_secs(15);
@@ -58,7 +61,14 @@ pub(super) async fn run_connection(task: ConnectionTask) {
         return;
     };
     if let Some(turn) = connection.turn {
-        let (status, error) = if closing || turn.status == TurnStatus::Stopping {
+        let (status, error) = if closing {
+            let reason = if turn.status == TurnStatus::Starting {
+                INTERRUPTED_UNSTARTED_BY_EXIT_REASON
+            } else {
+                INTERRUPTED_BY_EXIT_REASON
+            };
+            (TurnStatus::Interrupted, Some(reason.into()))
+        } else if turn.status == TurnStatus::Stopping {
             (TurnStatus::Interrupted, None)
         } else {
             (TurnStatus::Failed, Some(reason))

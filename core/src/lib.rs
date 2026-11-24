@@ -2,6 +2,8 @@ mod connection;
 pub mod diagnostics;
 mod error;
 #[cfg(test)]
+mod exit_tests;
+#[cfg(test)]
 mod interaction_tests;
 pub mod model;
 mod store;
@@ -22,6 +24,10 @@ use doot_provider_api::{
 };
 pub use error::RuntimeError;
 use model::*;
+pub use store::{
+    INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_BY_RESTART_REASON,
+    INTERRUPTED_UNSTARTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
+};
 use store::{Store, StoredWorkspace};
 use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use uuid::Uuid;
@@ -31,6 +37,16 @@ use workspace::{canonicalize_local_workspace, inspect_workspace, now_epoch_milli
 /// Slow subscribers that lag beyond this limit must re-fetch a sequenced snapshot.
 pub const SUBSCRIPTION_BUFFER_CAPACITY: usize = 512;
 
+/// Maximum graceful wait for active provider sessions to settle during runtime shutdown.
+pub const RUNTIME_SHUTDOWN_DEADLINE: Duration = Duration::from_secs(9);
+
+/// Reports whether runtime shutdown completed gracefully or required forced turn settlement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShutdownOutcome {
+    pub graceful: bool,
+    pub forced_turns: usize,
+}
+
 #[derive(Clone)]
 pub struct AgentRuntime {
     inner: Arc<RuntimeInner>,
@@ -38,6 +54,7 @@ pub struct AgentRuntime {
 
 struct RuntimeInner {
     providers: BTreeMap<&'static str, Arc<dyn ProviderAdapter>>,
+    reconciled_turns: Vec<ReconciledTurn>,
     state: Mutex<State>,
 }
 
@@ -73,20 +90,77 @@ impl AgentRuntime {
         database_path: &Path,
         providers: impl IntoIterator<Item = Arc<dyn ProviderAdapter>>,
     ) -> Result<Self, RuntimeError> {
+        let (store, reconciled_turns) = Store::open(database_path)?;
         Ok(Self {
             inner: Arc::new(RuntimeInner {
                 providers: providers
                     .into_iter()
                     .map(|provider| (provider.description().id, provider))
                     .collect(),
+                reconciled_turns,
                 state: Mutex::new(State {
-                    store: Store::open(database_path)?,
+                    store,
                     connections: HashMap::new(),
                     subscriptions: HashMap::new(),
                     shutting_down: false,
                 }),
             }),
         })
+    }
+
+    /// Returns turns reconciled from unfinished states to `interrupted` when this runtime opened SQLite.
+    pub fn reconciled_turns(&self) -> Vec<ReconciledTurn> {
+        self.inner.reconciled_turns.clone()
+    }
+
+    /// Summarizes all currently active turns and pending interaction requests across live connections.
+    pub async fn exit_summary(&self) -> RuntimeExitSummary {
+        let state = self.inner.state.lock().await;
+        let mut active_turns = Vec::new();
+        let mut pending_interactions = Vec::new();
+        let mut thread_ids: Vec<Uuid> = state.connections.keys().copied().collect();
+        thread_ids.sort();
+
+        for thread_id in thread_ids {
+            let Some(connection) = state.connections.get(&thread_id) else {
+                continue;
+            };
+            let thread = state.store.thread(thread_id).ok();
+            let thread_title = thread.as_ref().and_then(|record| record.title.clone());
+            let provider = thread
+                .as_ref()
+                .map(|record| record.provider.provider.clone())
+                .unwrap_or_default();
+
+            if let Some(turn) = connection.turn {
+                active_turns.push(ActiveTurnSummary {
+                    thread_id,
+                    thread_title: thread_title.clone(),
+                    provider,
+                    turn_id: turn.id,
+                    status: turn.status,
+                    pending_requests: connection.requests.len(),
+                });
+            }
+
+            for request in &connection.requests {
+                let (kind, summary) = summarize_interaction_request(request);
+                pending_interactions.push(PendingInteractionSummary {
+                    thread_id,
+                    thread_title: thread_title.clone(),
+                    turn_id: request.turn_id,
+                    request_id: request.id,
+                    kind,
+                    summary,
+                });
+            }
+        }
+
+        RuntimeExitSummary {
+            shutting_down: state.shutting_down,
+            active_turns,
+            pending_interactions,
+        }
     }
 
     pub fn providers(&self) -> Vec<ProviderDescription> {
@@ -189,12 +263,15 @@ impl AgentRuntime {
             native_session: None,
             updated_at: now_ms,
         };
-        self.inner
-            .state
-            .lock()
-            .await
-            .store
-            .insert_thread_with_workspace(canonical_workspace.as_ref(), &mut thread, now_ms)?;
+        let mut state = self.inner.state.lock().await;
+        if state.shutting_down {
+            return Err(RuntimeError::ShuttingDown);
+        }
+        state.store.insert_thread_with_workspace(
+            canonical_workspace.as_ref(),
+            &mut thread,
+            now_ms,
+        )?;
         Ok(thread)
     }
 
@@ -339,6 +416,9 @@ impl AgentRuntime {
         reply: InteractionReply,
     ) -> Result<(), RuntimeError> {
         let mut state = self.inner.state.lock().await;
+        if state.shutting_down {
+            return Err(RuntimeError::ShuttingDown);
+        }
         let connection = state
             .connections
             .get(&thread_id)
@@ -358,25 +438,72 @@ impl AgentRuntime {
         state.close_request(thread_id, request_id)
     }
 
-    pub async fn shutdown(&self) {
+    /// Stops accepting new work, closes pending interactions, waits up to `RUNTIME_SHUTDOWN_DEADLINE`
+    /// for active sessions to exit cleanly, and forcefully settles any remaining turns on timeout.
+    pub async fn shutdown(&self) -> ShutdownOutcome {
         let connections = {
             let mut state = self.inner.state.lock().await;
             state.shutting_down = true;
+            let thread_ids: Vec<Uuid> = state.connections.keys().copied().collect();
+            for thread_id in thread_ids {
+                let _ = state.close_requests(thread_id);
+            }
             state
                 .connections
                 .values()
                 .map(|connection| (connection.commands.clone(), connection.closed.clone()))
                 .collect::<Vec<_>>()
         };
-        let _ = tokio::time::timeout(Duration::from_secs(9), async {
-            for (commands, _) in &connections {
-                let _ = commands.send(ProviderCommand::Shutdown).await;
+
+        let graceful = tokio::time::timeout(RUNTIME_SHUTDOWN_DEADLINE, async {
+            let mut handles = Vec::with_capacity(connections.len());
+            for (commands, mut closed) in connections {
+                handles.push(tokio::spawn(async move {
+                    let _ = tokio::time::timeout(
+                        Duration::from_secs(2),
+                        commands.send(ProviderCommand::Shutdown),
+                    )
+                    .await;
+                    let _ = closed.changed().await;
+                }));
             }
-            for (_, mut closed) in connections {
-                let _ = closed.changed().await;
+            for handle in handles {
+                let _ = handle.await;
             }
         })
-        .await;
+        .await
+        .is_ok();
+
+        let mut forced_turns = 0usize;
+        let mut state = self.inner.state.lock().await;
+        let remaining_threads: Vec<Uuid> = state.connections.keys().copied().collect();
+        for thread_id in remaining_threads {
+            let active_turn = state
+                .connections
+                .get(&thread_id)
+                .and_then(|connection| connection.turn);
+            let _ = state.close_requests(thread_id);
+            if let Some(turn) = active_turn {
+                let reason = if turn.status == TurnStatus::Starting {
+                    INTERRUPTED_UNSTARTED_BY_EXIT_REASON
+                } else {
+                    INTERRUPTED_BY_EXIT_REASON
+                };
+                let _ = state.finish(
+                    thread_id,
+                    turn.id,
+                    TurnStatus::Interrupted,
+                    Some(reason.into()),
+                );
+                forced_turns += 1;
+            }
+            state.connections.remove(&thread_id);
+        }
+
+        ShutdownOutcome {
+            graceful: graceful && forced_turns == 0,
+            forced_turns,
+        }
     }
 
     fn provider(&self, id: &str) -> Result<Arc<dyn ProviderAdapter>, RuntimeError> {
@@ -496,6 +623,7 @@ impl State {
             }
             ProviderEvent::InteractionOpened { request }
                 if request.turn_id == turn.id
+                    && !self.shutting_down
                     && turn.status != TurnStatus::Stopping
                     && !connection
                         .requests
@@ -522,11 +650,38 @@ impl State {
                 status,
                 error,
             } if turn_id == turn.id && status.is_terminal() => {
-                self.finish(thread_id, turn_id, status, error)?;
+                let resolved_error =
+                    if self.shutting_down && status == TurnStatus::Interrupted && error.is_none() {
+                        Some(
+                            if turn.status == TurnStatus::Starting {
+                                INTERRUPTED_UNSTARTED_BY_EXIT_REASON
+                            } else {
+                                INTERRUPTED_BY_EXIT_REASON
+                            }
+                            .into(),
+                        )
+                    } else {
+                        error
+                    };
+                self.finish(thread_id, turn_id, status, resolved_error)?;
             }
             _ => {}
         }
         Ok(())
+    }
+}
+
+/// Extracts a typed interaction kind and display summary from a pending interaction request.
+fn summarize_interaction_request(request: &InteractionRequest) -> (PendingInteractionKind, String) {
+    match &request.interaction {
+        Interaction::Approval { title, .. } => (PendingInteractionKind::Approval, title.clone()),
+        Interaction::Question { questions } => {
+            let summary = questions
+                .first()
+                .map(|question| question.prompt.clone())
+                .unwrap_or_default();
+            (PendingInteractionKind::Question, summary)
+        }
     }
 }
 

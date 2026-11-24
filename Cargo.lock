@@ -1031,10 +1031,12 @@ name = "doot-adapter-support"
 version = "0.1.0"
 dependencies = [
  "doot-provider-api",
+ "libc",
  "serde",
  "serde_json",
  "tokio",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1046,6 +1048,7 @@ dependencies = [
  "doot-adapter-codex",
  "doot-adapter-opencode",
  "doot-adapter-pi",
+ "doot-adapter-support",
  "doot-agent-runtime",
  "doot-provider-api",
  "doot-runtime-testing",

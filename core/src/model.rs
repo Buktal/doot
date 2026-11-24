@@ -119,3 +119,66 @@ pub enum StreamMessage {
     Snapshot { snapshot: ThreadSnapshot },
     Event(ThreadEvent),
 }
+
+/// Summary of one in-flight turn reported before confirming desktop exit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct ActiveTurnSummary {
+    pub thread_id: Uuid,
+    pub thread_title: Option<String>,
+    pub provider: String,
+    pub turn_id: Uuid,
+    pub status: TurnStatus,
+    pub pending_requests: usize,
+}
+
+/// Discriminates pending user interaction categories reported before desktop exit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum PendingInteractionKind {
+    Approval,
+    Question,
+}
+
+/// Summary of one pending user approval or question request blocking clean exit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct PendingInteractionSummary {
+    pub thread_id: Uuid,
+    pub thread_title: Option<String>,
+    pub turn_id: Uuid,
+    pub request_id: Uuid,
+    pub kind: PendingInteractionKind,
+    pub summary: String,
+}
+
+/// Snapshot of active turns and pending interactions queried by the desktop exit barrier.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct RuntimeExitSummary {
+    pub shutting_down: bool,
+    pub active_turns: Vec<ActiveTurnSummary>,
+    pub pending_interactions: Vec<PendingInteractionSummary>,
+}
+
+impl RuntimeExitSummary {
+    /// Returns whether any active turn or pending interaction requires user exit confirmation.
+    pub fn has_pending_work(&self) -> bool {
+        !self.active_turns.is_empty() || !self.pending_interactions.is_empty()
+    }
+}
+
+/// Describes one unfinished turn reconciled to `interrupted` when reopening the database.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct ReconciledTurn {
+    pub thread_id: Uuid,
+    pub turn_id: Uuid,
+    pub previous_status: TurnStatus,
+    pub has_native_session: bool,
+}

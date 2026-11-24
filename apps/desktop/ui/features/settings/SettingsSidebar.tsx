@@ -112,14 +112,11 @@ export function SettingsSidebar() {
       <div
         data-tauri-drag-region
         className={cn(
-          "flex h-12 shrink-0 items-center gap-2.5 px-3.5",
+          "flex h-12 shrink-0 items-center gap-2 px-3.5",
           isMac && "pl-20",
         )}
       >
         <BrandBadge />
-        <span className="text-ui-base font-medium tracking-tight text-foreground">
-          {t("app.name")}
-        </span>
       </div>
 
       <div className="flex flex-col gap-2 px-3 pb-3">

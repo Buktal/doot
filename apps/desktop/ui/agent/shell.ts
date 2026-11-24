@@ -1,10 +1,18 @@
 /**
- * Desktop shell IPC boundary: settings, host diagnostics info, native pickers, window controls, and menu events.
- * Mirrors apps/desktop/src-tauri/src/{settings,shell_ipc,startup}.rs as the single source of truth.
+ * Desktop shell IPC boundary: settings, host diagnostics info, native pickers, window controls, menu events, and exit/recovery lifecycle.
+ * Mirrors apps/desktop/src-tauri/src/{exit,settings,shell_ipc,startup}.rs as the single source of truth.
  */
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import type {
+  ActiveTurnSummary,
+  PendingInteractionKind,
+  PendingInteractionSummary,
+  ReconciledTurn,
+  RuntimeExitSummary,
+  TurnStatus,
+} from "./types";
 
 export type ThemePreference = "system" | "light" | "dark";
 export type LanguagePreference = "system" | "zh-cn" | "en-us";
@@ -63,6 +71,8 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
 };
 
 const MENU_ACTION_EVENT = "doot://menu-action";
+const EXIT_PROMPT_EVENT = "doot://exit-requested";
+const EXIT_SETTLING_EVENT = "doot://exit-settling";
 
 // Trims whitespace and one outer pair of matching quotes from a user-entered path.
 export function normalizePathInput(raw: string): string | null {
@@ -120,6 +130,70 @@ function isMenuAction(value: unknown): value is MenuAction {
     value === "open-settings" ||
     value === "open-about" ||
     value === "toggle-sidebar"
+  );
+}
+
+// Validates a TurnStatus union string delivered across the host event boundary.
+function isTurnStatus(value: unknown): value is TurnStatus {
+  return (
+    value === "starting" ||
+    value === "running" ||
+    value === "stopping" ||
+    value === "completed" ||
+    value === "interrupted" ||
+    value === "failed"
+  );
+}
+
+// Validates a PendingInteractionKind union string delivered across the host event boundary.
+function isPendingInteractionKind(
+  value: unknown,
+): value is PendingInteractionKind {
+  return value === "approval" || value === "question";
+}
+
+// Validates an ActiveTurnSummary item delivered across the host event boundary.
+function isActiveTurnSummary(value: unknown): value is ActiveTurnSummary {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  return (
+    typeof item.threadId === "string" &&
+    (item.threadTitle === null || typeof item.threadTitle === "string") &&
+    typeof item.provider === "string" &&
+    typeof item.turnId === "string" &&
+    isTurnStatus(item.status) &&
+    typeof item.pendingRequests === "number"
+  );
+}
+
+// Validates a PendingInteractionSummary item delivered across the host event boundary.
+function isPendingInteractionSummary(
+  value: unknown,
+): value is PendingInteractionSummary {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  return (
+    typeof item.threadId === "string" &&
+    (item.threadTitle === null || typeof item.threadTitle === "string") &&
+    typeof item.turnId === "string" &&
+    typeof item.requestId === "string" &&
+    isPendingInteractionKind(item.kind) &&
+    typeof item.summary === "string"
+  );
+}
+
+// Validates a RuntimeExitSummary payload emitted by the desktop host exit coordinator.
+export function isRuntimeExitSummary(
+  value: unknown,
+): value is RuntimeExitSummary {
+  if (!value || typeof value !== "object") return false;
+  const payload = value as Record<string, unknown>;
+  return (
+    typeof payload.shuttingDown === "boolean" &&
+    Array.isArray(payload.activeTurns) &&
+    payload.activeTurns.every(isActiveTurnSummary) &&
+    Array.isArray(payload.pendingInteractions) &&
+    payload.pendingInteractions.every(isPendingInteractionSummary)
   );
 }
 
@@ -224,5 +298,53 @@ export async function subscribeMenuActions(
     if (isMenuAction(event.payload)) {
       onAction(event.payload);
     }
+  });
+}
+
+// Fetches turns reconciled from unfinished states to interrupted when this run opened SQLite.
+export async function getStartupRecovery(): Promise<ReconciledTurn[]> {
+  if (!isTauri()) {
+    return [];
+  }
+  return invoke<ReconciledTurn[]>("shell_startup_recovery");
+}
+
+// Routes an explicit quit command (such as Mod+Q) through the host exit barrier.
+export async function requestAppExit(): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("shell_request_exit");
+}
+
+// Cancels an open exit confirmation prompt on the desktop host.
+export async function cancelAppExit(): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("shell_cancel_exit");
+}
+
+// Confirms desktop exit and begins bounded 15-second settlement and child process reclamation.
+export async function confirmAppExit(): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("shell_confirm_exit");
+}
+
+// Subscribes to host exit confirmation prompts carrying active turns and pending interactions.
+export async function subscribeExitPrompt(
+  onPrompt: (summary: RuntimeExitSummary) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri()) return () => {};
+  return listen<unknown>(EXIT_PROMPT_EVENT, (event) => {
+    if (isRuntimeExitSummary(event.payload)) {
+      onPrompt(event.payload);
+    }
+  });
+}
+
+// Subscribes to host exit-settling notifications so the UI locks controls during bounded shutdown.
+export async function subscribeExitSettling(
+  onSettling: () => void,
+): Promise<UnlistenFn> {
+  if (!isTauri()) return () => {};
+  return listen<unknown>(EXIT_SETTLING_EVENT, () => {
+    onSettling();
   });
 }

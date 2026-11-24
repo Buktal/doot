@@ -11,6 +11,7 @@ doot-adapter-claude = { path = "claude" }
 doot-adapter-codex = { path = "codex" }
 doot-adapter-opencode = { path = "opencode" }
 doot-adapter-pi = { path = "pi" }
+doot-adapter-support = { path = "support" }
 doot-provider-api = { path = "../provider-api" }
 
 [dev-dependencies]

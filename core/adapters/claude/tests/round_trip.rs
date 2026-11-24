@@ -3,7 +3,7 @@ use std::{path::Path, sync::Arc, time::Duration};
 
 use doot_adapter_claude::ClaudeAdapter;
 use doot_agent_runtime::{
-    RuntimeError,
+    INTERRUPTED_BY_EXIT_REASON, RuntimeError,
     model::{Interaction, InteractionReply, ThreadChange},
 };
 use doot_provider_api::{ProviderAdapter, TurnStatus};
@@ -214,4 +214,117 @@ async fn claude_handles_real_tool_approval_and_interrupt() {
     );
     assert!(follow_up.response.contains("RESUMED-08"));
     runtime.shutdown().await;
+}
+
+/// Exercises Step 09 against real Claude Code: exit while awaiting tool approval, invalidate stale approval,
+/// reclaim managed child processes, reopen SQLite, and resume the native session only after explicit follow-up.
+#[tokio::test]
+#[ignore = "uses the existing Claude Code installation and its model access"]
+async fn claude_exit_while_pending_approval_reclaims_and_resumes_after_restart() {
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let bridge = Path::new(env!("CARGO_MANIFEST_DIR")).join("bridge/dist/claude-bridge.mjs");
+    let claude: Arc<dyn ProviderAdapter> = Arc::new(ClaudeAdapter::new(bridge));
+    let limit = Duration::from_secs(90);
+
+    let (thread, stale_request_id, bound_session) = {
+        let runtime = doot_agent_runtime::AgentRuntime::open(&database, [claude.clone()]).unwrap();
+        let thread = new_thread(&runtime, folder.path(), "claude").await;
+
+        let setup = send_complete(
+            &runtime,
+            thread,
+            Uuid::new_v4(),
+            "Remember the recovery marker DOOT-EXIT-09. Reply ONLY OK using no tools.",
+            limit,
+        )
+        .await;
+        assert_eq!(setup.status, TurnStatus::Completed, "{:?}", setup.error);
+        let bound_session = runtime
+            .snapshot(thread)
+            .await
+            .unwrap()
+            .thread
+            .native_session
+            .expect("Expected Claude to bind a native session");
+
+        let mut sub = runtime.subscribe(thread).await.unwrap();
+        let blocked_turn = Uuid::new_v4();
+        runtime
+            .send(
+                thread,
+                blocked_turn,
+                "Use the Write tool to create doot-exit-unwritten.txt containing NEVER.".into(),
+            )
+            .await
+            .unwrap();
+
+        let request_id = timeout(limit, async {
+            loop {
+                let event = sub.events.recv().await.unwrap();
+                if let ThreadChange::InteractionOpened { request } = event.change
+                    && request.turn_id == blocked_turn
+                {
+                    return request.id;
+                }
+            }
+        })
+        .await
+        .expect("Timed out waiting for Claude approval request before exit");
+
+        let summary = runtime.exit_summary().await;
+        assert!(summary.has_pending_work());
+        assert_eq!(summary.active_turns.len(), 1);
+        assert_eq!(summary.pending_interactions.len(), 1);
+        assert_eq!(summary.pending_interactions[0].request_id, request_id);
+
+        let outcome = runtime.shutdown().await;
+        assert!(outcome.graceful, "Expected graceful Claude shutdown");
+        let snap = runtime.snapshot(thread).await.unwrap();
+        assert!(snap.requests.is_empty());
+        assert_eq!(snap.turns.last().unwrap().status, TurnStatus::Interrupted);
+        assert_eq!(
+            snap.turns.last().unwrap().error.as_deref(),
+            Some(INTERRUPTED_BY_EXIT_REASON)
+        );
+        assert!(!folder.path().join("doot-exit-unwritten.txt").exists());
+        (thread, request_id, bound_session)
+    };
+
+    // Reopen fresh runtime: stale approval fails and explicit follow-up resumes the preserved native session.
+    let reopened = doot_agent_runtime::AgentRuntime::open(&database, [claude]).unwrap();
+    assert!(matches!(
+        reopened
+            .respond(
+                thread,
+                stale_request_id,
+                InteractionReply::Choose {
+                    option_id: "allow".into(),
+                }
+            )
+            .await,
+        Err(RuntimeError::RequestClosed)
+    ));
+    assert_eq!(
+        reopened
+            .snapshot(thread)
+            .await
+            .unwrap()
+            .thread
+            .native_session
+            .as_deref(),
+        Some(bound_session.as_str())
+    );
+
+    let resumed = send_complete(
+        &reopened,
+        thread,
+        Uuid::new_v4(),
+        "Reply ONLY with the recovery marker from earlier in this session, using no tools.",
+        limit,
+    )
+    .await;
+    assert_eq!(resumed.status, TurnStatus::Completed, "{:?}", resumed.error);
+    assert!(resumed.response.contains("DOOT-EXIT-09"));
+    reopened.shutdown().await;
 }
