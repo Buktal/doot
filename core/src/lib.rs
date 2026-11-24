@@ -25,6 +25,10 @@ use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use uuid::Uuid;
 use workspace::{canonicalize_local_workspace, inspect_workspace, now_epoch_millis};
 
+/// Per-thread broadcast buffer upper bound for live subscribers.
+/// Slow subscribers that lag beyond this limit must re-fetch a sequenced snapshot.
+pub const SUBSCRIPTION_BUFFER_CAPACITY: usize = 512;
+
 #[derive(Clone)]
 pub struct AgentRuntime {
     inner: Arc<RuntimeInner>,
@@ -205,7 +209,7 @@ impl AgentRuntime {
         let events = state
             .subscriptions
             .entry(thread_id)
-            .or_insert_with(|| broadcast::channel(512).0)
+            .or_insert_with(|| broadcast::channel(SUBSCRIPTION_BUFFER_CAPACITY).0)
             .subscribe();
         Ok(ThreadSubscription { snapshot, events })
     }

@@ -19,6 +19,7 @@ import {
 import type { CoreProviderId } from "@/features/providers/providerCatalog";
 import { applyLanguagePreference } from "@/lib/i18n";
 import { applyThemePreference } from "@/lib/theme";
+import { MAX_CACHED_THREADS, upsertLruRecord } from "@/lib/utils";
 
 export type ShellView = "home" | "settings";
 export type SettingsSection =
@@ -34,6 +35,8 @@ interface ShellState {
   activeWorkspaceId: string | null;
   activeThreadId: string | null;
   threadDrafts: Record<string, string>;
+  threadSendErrors: Record<string, string>;
+  threadSendErrorOrder: string[];
   settingsSection: SettingsSection;
   selectedSettingsProvider: CoreProviderId;
   settingsSearch: string;
@@ -51,6 +54,7 @@ interface ShellState {
   selectThread: (threadId: string | null, workspaceId?: string | null) => void;
   startNewTask: (workspaceId?: string | null) => void;
   setThreadDraft: (threadId: string, draft: string) => void;
+  setThreadSendError: (threadId: string, error: string | null) => void;
   setSettingsSection: (section: SettingsSection) => void;
   openProviderSettings: (provider?: CoreProviderId) => void;
   setSelectedSettingsProvider: (provider: CoreProviderId) => void;
@@ -89,6 +93,8 @@ export const useShellStore = create<ShellState>((set, get) => ({
   activeWorkspaceId: null,
   activeThreadId: null,
   threadDrafts: {},
+  threadSendErrors: {},
+  threadSendErrorOrder: [],
   settingsSection: "appearance",
   selectedSettingsProvider: "codex",
   settingsSearch: "",
@@ -162,6 +168,31 @@ export const useShellStore = create<ShellState>((set, get) => ({
         next[threadId] = draft;
       }
       return { threadDrafts: next };
+    }),
+
+  // Stores or clears an ephemeral per-thread send error, bounded by MAX_CACHED_THREADS LRU eviction.
+  setThreadSendError: (threadId, error) =>
+    set((state) => {
+      if (!error) {
+        if (!(threadId in state.threadSendErrors)) return state;
+        const next = { ...state.threadSendErrors };
+        delete next[threadId];
+        return {
+          threadSendErrors: next,
+          threadSendErrorOrder: state.threadSendErrorOrder.filter(
+            (id) => id !== threadId,
+          ),
+        };
+      }
+      const { record, order } = upsertLruRecord(
+        state.threadSendErrors,
+        state.threadSendErrorOrder,
+        threadId,
+        error,
+        state.activeThreadId,
+        MAX_CACHED_THREADS,
+      );
+      return { threadSendErrors: record, threadSendErrorOrder: order };
     }),
 
   // Selects the active category inside the ZCode-style settings view.

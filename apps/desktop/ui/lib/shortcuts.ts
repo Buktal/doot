@@ -7,6 +7,7 @@ import type { HostPlatform } from "@/agent/shell";
 export type ShortcutId =
   | "new-task"
   | "toggle-sidebar"
+  | "find-in-thread"
   | "open-settings"
   | "close-view";
 
@@ -29,6 +30,12 @@ export const APP_SHORTCUTS: readonly ShortcutSpec[] = [
     id: "toggle-sidebar",
     labelKey: "settings.shortcutToggleSidebar",
     key: "b",
+    requiresMod: true,
+  },
+  {
+    id: "find-in-thread",
+    labelKey: "settings.shortcutFindInThread",
+    key: "f",
     requiresMod: true,
   },
   {

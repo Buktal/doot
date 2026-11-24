@@ -1,19 +1,67 @@
 /**
- * Guards the shadcn class-name exit (cn) that every component variant must
- * go through, per DESIGN.md's single class-name exit rule.
+ * Guards shared renderer utilities: cn(), extractErrorMessage(), and bounded LRU Map/Record eviction.
  */
 import { describe, expect, test } from "bun:test";
-import { cn } from "./utils";
+import {
+  cn,
+  extractErrorMessage,
+  MAX_CACHED_THREADS,
+  setBoundedMapEntry,
+  upsertLruRecord,
+} from "./utils";
 
-// Suite covering conditional join and Tailwind conflict dedupe of cn().
 describe("cn", () => {
-  // Joins only the truthy conditional class fragments, in order.
   test("merges conditional classes", () => {
     expect(cn("a", false, undefined, "c")).toBe("a c");
   });
 
-  // Resolves conflicting utilities by keeping the last one.
   test("keeps the last conflicting utility", () => {
     expect(cn("px-2", "px-4")).toBe("px-4");
+  });
+});
+
+describe("extractErrorMessage and bounded LRU helpers", () => {
+  test("extracts trimmed messages from strings and Error objects", () => {
+    expect(extractErrorMessage("  boom  ")).toBe("boom");
+    expect(extractErrorMessage(new Error("failure"))).toBe("failure");
+    expect(extractErrorMessage("   ")).toBeNull();
+    expect(extractErrorMessage(null)).toBeNull();
+  });
+
+  test("enforces exact cap and LRU eviction on Maps and records while protecting active key", () => {
+    const map = new Map<string, number>();
+    setBoundedMapEntry(map, "a", 1, 2);
+    setBoundedMapEntry(map, "b", 2, 2);
+    setBoundedMapEntry(map, "a", 10, 2);
+    setBoundedMapEntry(map, "c", 3, 2);
+    expect([...map.keys()]).toEqual(["a", "c"]);
+
+    let record: Record<string, string> = {};
+    let order: string[] = [];
+    for (let i = 1; i <= MAX_CACHED_THREADS; i += 1) {
+      ({ record, order } = upsertLruRecord(
+        record,
+        order,
+        `t-${i}`,
+        `err-${i}`,
+        "t-1",
+        MAX_CACHED_THREADS,
+      ));
+    }
+    expect(Object.keys(record)).toHaveLength(MAX_CACHED_THREADS);
+
+    // 21st entry must evict t-2 instead of the protected active thread t-1.
+    ({ record, order } = upsertLruRecord(
+      record,
+      order,
+      `t-${MAX_CACHED_THREADS + 1}`,
+      "err-overflow",
+      "t-1",
+      MAX_CACHED_THREADS,
+    ));
+    expect(Object.keys(record)).toHaveLength(MAX_CACHED_THREADS);
+    expect(record["t-1"]).toBe("err-1");
+    expect(record["t-2"]).toBeUndefined();
+    expect(record[`t-${MAX_CACHED_THREADS + 1}`]).toBe("err-overflow");
   });
 });

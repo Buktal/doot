@@ -4,7 +4,6 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use serde::Serialize;
 use tauri::{State, WebviewWindow, ipc::Channel};
 use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
@@ -13,7 +12,7 @@ use doot_agent_runtime::{
     AgentRuntime, RuntimeError, diagnostics,
     model::{
         CreateThread, InteractionReply, ProviderDescription, ProviderSettings, ProviderStatus,
-        Thread, ThreadEvent, ThreadSnapshot, Workspace,
+        StreamMessage, Thread, ThreadSnapshot, Workspace,
     },
 };
 
@@ -22,13 +21,6 @@ use crate::startup::require_main_window;
 #[derive(Clone, Default)]
 pub struct IpcSubscriptions {
     cancellations: Arc<Mutex<HashMap<Uuid, oneshot::Sender<()>>>>,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum StreamMessage {
-    Snapshot { snapshot: ThreadSnapshot },
-    Event(ThreadEvent),
 }
 
 // Numbers every runtime failure while preserving the existing command error contract.
@@ -255,4 +247,53 @@ pub fn agent_unsubscribe(
         let _ = cancel.send(());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use doot_agent_runtime::model::{ThreadChange, ThreadEvent};
+
+    /// Verifies StreamMessage serializes with the exact tagged JSON layout expected by the UI projection store.
+    #[test]
+    fn stream_message_serializes_snapshot_and_event_variants() {
+        let thread_id = Uuid::new_v4();
+        let turn_id = Uuid::new_v4();
+        let snapshot_msg = StreamMessage::Snapshot {
+            snapshot: ThreadSnapshot {
+                thread: Thread {
+                    id: thread_id,
+                    workspace_id: None,
+                    workspace: PathBuf::from("/tmp/demo"),
+                    provider: ProviderSettings {
+                        provider: "claude".into(),
+                        executable_path: None,
+                        server_url: None,
+                    },
+                    title: None,
+                    native_session: None,
+                    updated_at: 1,
+                },
+                seq: 3,
+                turns: vec![],
+                requests: vec![],
+            },
+        };
+        let snapshot_json = serde_json::to_value(&snapshot_msg).unwrap();
+        assert_eq!(snapshot_json["type"], "snapshot");
+        assert_eq!(snapshot_json["snapshot"]["seq"], 3);
+
+        let event_msg = StreamMessage::Event(ThreadEvent {
+            seq: 4,
+            change: ThreadChange::TextDelta {
+                turn_id,
+                text: "hi".into(),
+            },
+        });
+        let event_json = serde_json::to_value(&event_msg).unwrap();
+        assert_eq!(event_json["type"], "event");
+        assert_eq!(event_json["seq"], 4);
+        assert_eq!(event_json["change"]["type"], "textDelta");
+        assert_eq!(event_json["change"]["text"], "hi");
+    }
 }

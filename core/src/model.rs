@@ -110,3 +110,12 @@ pub struct ThreadEvent {
     pub seq: i64,
     pub change: ThreadChange,
 }
+
+/// Tagged stream frame pushed from runtime IPC subscriptions to the desktop UI.
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum StreamMessage {
+    Snapshot { snapshot: ThreadSnapshot },
+    Event(ThreadEvent),
+}

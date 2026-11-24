@@ -16,20 +16,10 @@ import { isDesktopHost, pickWorkspaceDirectory } from "@/agent/shell";
 import type { ProviderSettings, Thread, Workspace } from "@/agent/types";
 import type { CoreProviderId } from "@/features/providers/providerCatalog";
 import { useShellStore } from "@/features/shell/shellStore";
+import { extractErrorMessage } from "@/lib/utils";
 
 const WORKSPACES_QUERY_KEY = ["workspaces"] as const;
-const THREADS_QUERY_KEY = ["threads"] as const;
-
-// Extracts a displayable error message from a rejected host IPC invocation.
-function extractErrorMessage(error: unknown): string | null {
-  if (typeof error === "string" && error.trim().length > 0) {
-    return error.trim();
-  }
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message.trim();
-  }
-  return null;
-}
+export const THREADS_QUERY_KEY = ["threads"] as const;
 
 // Provides recent workspaces, bound threads, and mutations for opening, relocating, and creating threads.
 export function useWorkspaces() {

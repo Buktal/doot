@@ -16,6 +16,7 @@ export type {
   ProviderStatus,
   Question,
   QuestionAnswer,
+  StreamMessage,
   Thread,
   ThreadChange,
   ThreadEvent,

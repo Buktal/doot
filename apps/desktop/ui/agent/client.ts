@@ -1,21 +1,37 @@
 /**
- * Agent Runtime IPC boundary: provider probing, workspace registration/relocation, and thread creation.
+ * Agent Runtime IPC boundary: provider probing, workspace management, thread creation, turn submission, and live streaming.
  * Keeps all `@tauri-apps/api` runtime invocations encapsulated inside `apps/desktop/ui/agent/`.
  */
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { THREAD_TITLE_MAX_CHARS } from "./projection";
 import type {
   CreateThreadInput,
   ProviderSettings,
   ProviderStatus,
+  StreamMessage,
   Thread,
+  ThreadSnapshot,
+  Turn,
   Workspace,
 } from "./types";
 
 // Sentinel reason returned outside the desktop WebView so UI renders a localized message.
 export const BROWSER_PREVIEW_UNAVAILABLE_REASON = "DESKTOP_HOST_REQUIRED";
 
+export interface ThreadSubscriptionHandle {
+  subscriptionId: string;
+  unsubscribe: () => Promise<void>;
+}
+
+interface PreviewThreadState {
+  seq: number;
+  turns: Turn[];
+  listeners: Set<(message: StreamMessage) => void>;
+}
+
 let previewWorkspaces: Workspace[] = [];
 let previewThreads: Thread[] = [];
+const previewStates = new Map<string, PreviewThreadState>();
 
 // Normalizes a path string for browser-preview deduplication when running outside Tauri.
 function normalizePreviewKey(rawPath: string): string {
@@ -30,6 +46,40 @@ function previewFolderName(rawPath: string): string {
   const cleaned = rawPath.trim().replace(/[\\/]+$/, "");
   const segments = cleaned.split(/[\\/]/).filter(Boolean);
   return segments[segments.length - 1] ?? cleaned;
+}
+
+// Retrieves or initializes in-memory preview turn state for a thread outside Tauri.
+function getPreviewThreadState(threadId: string): PreviewThreadState {
+  let existing = previewStates.get(threadId);
+  if (!existing) {
+    existing = { seq: 0, turns: [], listeners: new Set() };
+    previewStates.set(threadId, existing);
+  }
+  return existing;
+}
+
+// Builds a ThreadSnapshot from browser-preview state.
+function buildPreviewSnapshot(threadId: string): ThreadSnapshot {
+  const thread = previewThreads.find((entry) => entry.id === threadId);
+  if (!thread) {
+    throw new Error("Thread not found");
+  }
+  const state = getPreviewThreadState(threadId);
+  return {
+    thread: { ...thread },
+    seq: state.seq,
+    turns: state.turns.map((turn) => ({ ...turn })),
+    requests: [],
+  };
+}
+
+// Broadcasts one preview event to all listeners subscribed to a preview thread.
+function emitPreviewEvent(threadId: string, message: StreamMessage): void {
+  const state = previewStates.get(threadId);
+  if (!state) return;
+  for (const listener of state.listeners) {
+    listener(message);
+  }
 }
 
 // Probes a provider's CLI executable availability, version, and account login status.
@@ -141,4 +191,140 @@ export async function createThread(input: CreateThreadInput): Promise<Thread> {
     return created;
   }
   return invoke<Thread>("agent_create_thread", { input });
+}
+
+// Submits one user turn with a caller-generated idempotent turnId to prevent duplicate execution.
+export async function sendTurn(params: {
+  threadId: string;
+  turnId: string;
+  prompt: string;
+}): Promise<void> {
+  if (!isTauri()) {
+    const trimmed = params.prompt.trim();
+    if (!trimmed) throw new Error("Message cannot be empty");
+    const state = getPreviewThreadState(params.threadId);
+    const existing = state.turns.find((turn) => turn.id === params.turnId);
+    if (existing) {
+      if (existing.prompt === params.prompt) return;
+      throw new Error("Turn ID conflict");
+    }
+    const turn: Turn = {
+      id: params.turnId,
+      prompt: params.prompt,
+      response: "",
+      status: "starting",
+      error: null,
+    };
+    state.turns.push(turn);
+    previewThreads = previewThreads.map((thread) =>
+      thread.id === params.threadId
+        ? {
+            ...thread,
+            title:
+              thread.title ?? params.prompt.slice(0, THREAD_TITLE_MAX_CHARS),
+            updatedAt: Date.now(),
+          }
+        : thread,
+    );
+    state.seq += 1;
+    emitPreviewEvent(params.threadId, {
+      type: "event",
+      seq: state.seq,
+      change: { type: "turnAdded", turn: { ...turn } },
+    });
+    const reply = `[Preview] Received: ${params.prompt}`;
+    setTimeout(() => {
+      turn.status = "running";
+      state.seq += 1;
+      emitPreviewEvent(params.threadId, {
+        type: "event",
+        seq: state.seq,
+        change: {
+          type: "turnState",
+          turnId: params.turnId,
+          status: "running",
+          error: null,
+        },
+      });
+      turn.response += reply;
+      state.seq += 1;
+      emitPreviewEvent(params.threadId, {
+        type: "event",
+        seq: state.seq,
+        change: { type: "textDelta", turnId: params.turnId, text: reply },
+      });
+      turn.status = "completed";
+      state.seq += 1;
+      emitPreviewEvent(params.threadId, {
+        type: "event",
+        seq: state.seq,
+        change: {
+          type: "turnState",
+          turnId: params.turnId,
+          status: "completed",
+          error: null,
+        },
+      });
+    }, 80);
+    return;
+  }
+
+  await invoke("agent_send", {
+    threadId: params.threadId,
+    turnId: params.turnId,
+    prompt: params.prompt,
+  });
+}
+
+// Fetches an authoritative sequenced snapshot for gap recovery or initial hydration.
+export async function fetchThreadSnapshot(
+  threadId: string,
+): Promise<ThreadSnapshot> {
+  if (!isTauri()) {
+    return buildPreviewSnapshot(threadId);
+  }
+  return invoke<ThreadSnapshot>("agent_snapshot", { threadId });
+}
+
+// Opens a live Tauri channel subscription for a thread and guarantees cleanup via agent_unsubscribe.
+export async function subscribeThread(
+  threadId: string,
+  onMessage: (message: StreamMessage) => void,
+): Promise<ThreadSubscriptionHandle> {
+  const subscriptionId = crypto.randomUUID();
+
+  if (!isTauri()) {
+    const state = getPreviewThreadState(threadId);
+    state.listeners.add(onMessage);
+    onMessage({ type: "snapshot", snapshot: buildPreviewSnapshot(threadId) });
+    return {
+      subscriptionId,
+      async unsubscribe() {
+        state.listeners.delete(onMessage);
+      },
+    };
+  }
+
+  let closed = false;
+  const channel = new Channel<StreamMessage>();
+  channel.onmessage = (message) => {
+    if (!closed) {
+      onMessage(message);
+    }
+  };
+
+  await invoke("agent_subscribe", {
+    threadId,
+    subscriptionId,
+    events: channel,
+  });
+
+  return {
+    subscriptionId,
+    async unsubscribe() {
+      if (closed) return;
+      closed = true;
+      await invoke("agent_unsubscribe", { subscriptionId }).catch(() => {});
+    },
+  };
 }

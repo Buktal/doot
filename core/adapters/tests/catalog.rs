@@ -28,12 +28,7 @@ fn catalog_lists_native_and_acp_providers_without_id_conflicts() {
 // The peer is a node script fixture (shared with the acp work package) and depends on system Node.
 #[tokio::test]
 async fn new_acp_declaration_serves_an_independent_provider_id() {
-    static EXTRA: AcpAgentDef = AcpAgentDef {
-        id: "acp-extra",
-        name: "Extra ACP Agent",
-        bin: "node",
-        args: &[],
-    };
+    static EXTRA: AcpAgentDef = AcpAgentDef::standard("acp-extra", "Extra ACP Agent", "node", &[]);
     let extra: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::new(&EXTRA));
 
     // The new declaration joins the catalog's assembled set: the runtime lists it without conflicting with built-in providers.

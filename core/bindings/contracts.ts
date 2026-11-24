@@ -8,6 +8,11 @@ export type ProviderSettings = { provider: string, executablePath: string | null
 
 export type Question = { id: string, prompt: string, options: Array<InteractionOption>, multiple: boolean, allowsText: boolean, sensitive: boolean, };
 
+/**
+ * Tagged stream frame pushed from runtime IPC subscriptions to the desktop UI.
+ */
+export type StreamMessage = { "type": "snapshot", snapshot: ThreadSnapshot, } | { "type": "event" } & ThreadEvent;
+
 export type Thread = { id: string, workspaceId: string | null, workspace: string, provider: ProviderSettings, title: string | null, nativeSession: string | null, updatedAt: number, };
 
 export type ThreadChange = { "type": "turnAdded", turn: Turn, } | { "type": "textDelta", turnId: string, text: string, } | { "type": "turnState", turnId: string, status: TurnStatus, error: string | null, } | { "type": "interactionOpened", request: InteractionRequest, } | { "type": "interactionClosed", requestId: string, };

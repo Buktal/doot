@@ -22,8 +22,9 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { sendTurn } from "@/agent/client";
 import { BrandWatermark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,6 +38,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { readinessBadgeSpec } from "@/features/providers/providerReadiness";
 import { useCoreProviders } from "@/features/providers/useCoreProviders";
 import { useShellStore } from "@/features/shell/shellStore";
+import {
+  dispatchIdempotentTurn,
+  TurnSubmitGuard,
+  threadSubmitRegistry,
+} from "@/features/threads/turnSubmitGuard";
 import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
 import { truncatePathMiddle } from "@/features/workspaces/workspaceUtils";
 import { isImeComposing } from "@/lib/shortcuts";
@@ -54,6 +60,8 @@ export function HomeView() {
   const { t } = useTranslation();
   const setActiveView = useShellStore((state) => state.setActiveView);
   const selectWorkspace = useShellStore((state) => state.selectWorkspace);
+  const setThreadDraft = useShellStore((state) => state.setThreadDraft);
+  const setThreadSendError = useShellStore((state) => state.setThreadSendError);
   const openProviderSettings = useShellStore(
     (state) => state.openProviderSettings,
   );
@@ -66,11 +74,15 @@ export function HomeView() {
     openWorkspaceWithPicker,
     relocateWorkspaceWithPicker,
     createWorkspaceThread,
+    refreshWorkspaces,
   } = useWorkspaces();
   const [draft, setDraft] = useState("");
   const [noticeVisible, setNoticeVisible] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitGuardRef = useRef<TurnSubmitGuard>(new TurnSubmitGuard());
 
   const hasDraft = draft.trim().length > 0;
+  const busy = isBusy || isSubmitting;
   const greetingKey = greetingKeyForHour(new Date().getHours());
   const activeBadge = readinessBadgeSpec(activeProvider.readiness.kind);
   const activeShortName = t(activeProvider.meta.shortNameKey);
@@ -84,15 +96,17 @@ export function HomeView() {
 
   const noticeText = workspaceMissing
     ? t("home.workspaceMissingNotice")
-    : activeProvider.readiness.kind === "checking"
-      ? t("home.providerCheckingNotice", { name: activeShortName })
-      : activeProvider.readiness.kind === "auth-unknown"
-        ? t("home.providerAuthUnknownNotice", { name: activeShortName })
-        : t("home.workspaceNotSelectedNotice", { name: activeShortName });
+    : needsSetup
+      ? t("home.providerSetupRequiredNotice", { name: activeShortName })
+      : activeProvider.readiness.kind === "checking"
+        ? t("home.providerCheckingNotice", { name: activeShortName })
+        : activeProvider.readiness.kind === "auth-unknown"
+          ? t("home.providerAuthUnknownNotice", { name: activeShortName })
+          : t("home.workspaceNotSelectedNotice", { name: activeShortName });
 
-  // Creates a bound thread for the active workspace and carries any typed draft into memory.
+  // Creates a bound thread and immediately dispatches the first turn when a prompt was entered.
   const handleCreateOrPrompt = async () => {
-    if (isBusy) return;
+    if (busy) return;
     if (!activeWorkspace) {
       setNoticeVisible(true);
       if (hostActionsAvailable) {
@@ -104,18 +118,66 @@ export function HomeView() {
       setNoticeVisible(true);
       return;
     }
-    const created = await createWorkspaceThread({
-      workspace: activeWorkspace,
-      providerId: activeProvider.meta.id,
-      initialDraft: draft,
-    });
-    if (created) {
-      setDraft("");
-      setNoticeVisible(false);
+    if (needsSetup && hasDraft) {
+      setNoticeVisible(true);
+      return;
+    }
+
+    if (!hasDraft) {
+      const created = await createWorkspaceThread({
+        workspace: activeWorkspace,
+        providerId: activeProvider.meta.id,
+      });
+      if (created) {
+        setNoticeVisible(false);
+      }
+      return;
+    }
+
+    const promptToSend = draft;
+    const guard = submitGuardRef.current;
+
+    setIsSubmitting(true);
+    try {
+      const created = await createWorkspaceThread({
+        workspace: activeWorkspace,
+        providerId: activeProvider.meta.id,
+      });
+      if (!created) return;
+
+      const sent = await dispatchIdempotentTurn({
+        guard,
+        threadId: created.id,
+        readDraft: () => promptToSend,
+        send: sendTurn,
+        onSubmittingChange: () => {},
+        onBeforeSend: () => {
+          setDraft("");
+          setNoticeVisible(false);
+          setThreadSendError(created.id, null);
+        },
+        onSuccess: () => {},
+        onFailure: (message, submission) => {
+          // Hand off the failed prompt and its original turnId to ThreadView so retry stays idempotent.
+          threadSubmitRegistry.seedPending(
+            created.id,
+            submission.prompt,
+            submission.turnId,
+          );
+          setThreadDraft(created.id, submission.prompt);
+          setThreadSendError(created.id, message);
+        },
+        fallbackError: t("errors.sendTurnFailed"),
+      });
+      if (sent) {
+        await refreshWorkspaces();
+      }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
-  // Handles Enter-to-create while yielding cleanly to active CJK IME composition.
+  // Handles Enter to create a thread and send the first turn while yielding cleanly to CJK IME composition.
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (isImeComposing(event.nativeEvent)) return;
     if (event.key === "Enter" && !event.shiftKey) {
@@ -290,11 +352,18 @@ export function HomeView() {
           </div>
 
           <div className="flex flex-col rounded-xl border border-border-subtle bg-card">
+            {noticeVisible && needsSetup && (
+              <div className="border-b border-border-subtle px-3.5 py-1.5 text-ui-xs text-warning">
+                {noticeText}
+              </div>
+            )}
             <textarea
               rows={3}
               value={draft}
               onChange={(event) => {
-                setDraft(event.target.value);
+                const next = event.target.value;
+                setDraft(next);
+                submitGuardRef.current.onDraftChanged(next);
                 if (noticeVisible) setNoticeVisible(false);
               }}
               onKeyDown={handleKeyDown}
@@ -412,16 +481,16 @@ export function HomeView() {
                 <Button
                   type="button"
                   size="icon-sm"
-                  aria-label={t("home.send")}
+                  aria-label={
+                    hasDraft ? t("home.send") : t("home.createEmptyThread")
+                  }
                   disabled={
-                    isBusy ||
-                    workspaceMissing ||
-                    (!activeWorkspace && !hasDraft)
+                    busy || workspaceMissing || (!activeWorkspace && !hasDraft)
                   }
                   onClick={() => void handleCreateOrPrompt()}
                   className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
                 >
-                  {isBusy ? <Spinner className="size-3.5" /> : <ArrowUp />}
+                  {busy ? <Spinner className="size-3.5" /> : <ArrowUp />}
                 </Button>
               </div>
             </div>

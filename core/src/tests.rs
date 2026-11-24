@@ -437,3 +437,186 @@ async fn workspace_registration_deduplication_and_relocation() {
     assert_eq!(reloaded_thread.workspace_id, Some(plain_ws_id));
     runtime.shutdown().await;
 }
+
+/// Adapter that emits a configurable number of text deltas per turn for buffer-boundary testing.
+struct BurstDeltaAdapter;
+
+impl ProviderAdapter for BurstDeltaAdapter {
+    fn description(&self) -> ProviderDescription {
+        ProviderDescription {
+            id: "burst",
+            name: "Burst",
+            supports_server_url: false,
+            capabilities: ProviderCapabilities {
+                text_streaming: true,
+                interrupt: false,
+                approval: false,
+                question: false,
+                resume: false,
+            },
+        }
+    }
+
+    fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
+        Box::pin(async {
+            ProviderStatus::Unavailable {
+                reason: "burst".into(),
+            }
+        })
+    }
+
+    fn connect(&self, _context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>> {
+        Box::pin(async {
+            let (commands, mut input) = mpsc::channel(8);
+            let (output, events) = mpsc::channel(1024);
+            tokio::spawn(async move {
+                while let Some(command) = input.recv().await {
+                    match command {
+                        ProviderCommand::Start { turn_id, prompt } => {
+                            let count: usize = prompt.parse().unwrap_or(1);
+                            output
+                                .send(ProviderEvent::TurnStarted { turn_id })
+                                .await
+                                .unwrap();
+                            for index in 0..count {
+                                output
+                                    .send(ProviderEvent::TextDelta {
+                                        turn_id,
+                                        text: format!("{index},"),
+                                    })
+                                    .await
+                                    .unwrap();
+                            }
+                            output
+                                .send(ProviderEvent::TurnFinished {
+                                    turn_id,
+                                    status: TurnStatus::Completed,
+                                    error: None,
+                                })
+                                .await
+                                .unwrap();
+                        }
+                        ProviderCommand::Shutdown => break,
+                        _ => {}
+                    }
+                }
+            });
+            Ok(ProviderSession { commands, events })
+        })
+    }
+}
+
+/// Polls a thread snapshot until its first turn reaches `TurnStatus::Completed`.
+async fn wait_for_first_turn_completed(runtime: &AgentRuntime, thread_id: Uuid) {
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let snap = runtime.snapshot(thread_id).await.unwrap();
+            if snap
+                .turns
+                .first()
+                .is_some_and(|turn| turn.status == TurnStatus::Completed)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Verifies exact 512-event delivery succeeds without lag while 513 queued events trigger lag and snapshot recovery.
+#[tokio::test]
+async fn subscription_buffer_exact_512_and_513_lag_snapshot_recovery() {
+    let folder = tempfile::tempdir().unwrap();
+    let runtime = AgentRuntime::open(
+        &folder.path().join("burst.sqlite3"),
+        [Arc::new(BurstDeltaAdapter) as _],
+    )
+    .unwrap();
+
+    // Exact boundary: 1 TurnAdded + 1 TurnStarted + (512 - 3) TextDelta + 1 TurnFinished = 512 events.
+    let exact_thread = new_thread(&runtime, folder.path(), "burst").await;
+    let mut exact_sub = runtime.subscribe(exact_thread).await.unwrap();
+    let exact_deltas = SUBSCRIPTION_BUFFER_CAPACITY - 3;
+    let exact_turn = Uuid::new_v4();
+    runtime
+        .send(exact_thread, exact_turn, exact_deltas.to_string())
+        .await
+        .unwrap();
+
+    // Wait until the turn reaches terminal status in SQLite before draining the broadcast buffer.
+    wait_for_first_turn_completed(&runtime, exact_thread).await;
+
+    let mut expected_seq = exact_sub.snapshot.seq;
+    for _ in 0..SUBSCRIPTION_BUFFER_CAPACITY {
+        let event = exact_sub.events.recv().await.unwrap();
+        expected_seq += 1;
+        assert_eq!(event.seq, expected_seq);
+    }
+    assert_eq!(expected_seq, SUBSCRIPTION_BUFFER_CAPACITY as i64);
+
+    // Overflow boundary: 513 events queued without reading must report Lagged(1) and recover cleanly via re-subscribe snapshot.
+    let overflow_thread = new_thread(&runtime, folder.path(), "burst").await;
+    let mut overflow_sub = runtime.subscribe(overflow_thread).await.unwrap();
+    let overflow_deltas = SUBSCRIPTION_BUFFER_CAPACITY - 2;
+    let overflow_turn = Uuid::new_v4();
+    runtime
+        .send(overflow_thread, overflow_turn, overflow_deltas.to_string())
+        .await
+        .unwrap();
+
+    wait_for_first_turn_completed(&runtime, overflow_thread).await;
+
+    let lag = overflow_sub.events.recv().await.unwrap_err();
+    assert_eq!(lag, broadcast::error::RecvError::Lagged(1));
+
+    let recovered = runtime.subscribe(overflow_thread).await.unwrap();
+    assert_eq!(
+        recovered.snapshot.seq,
+        (SUBSCRIPTION_BUFFER_CAPACITY + 1) as i64
+    );
+    assert_eq!(recovered.snapshot.turns.len(), 1);
+    assert_eq!(recovered.snapshot.turns[0].status, TurnStatus::Completed);
+    let expected_body: String = (0..overflow_deltas).map(|i| format!("{i},")).collect();
+    assert_eq!(recovered.snapshot.turns[0].response, expected_body);
+    runtime.shutdown().await;
+}
+
+/// Verifies repeated turn_id is idempotent, mismatched prompt conflicts, and concurrent sends reject cleanly.
+#[tokio::test]
+async fn idempotent_send_and_conflict_guards() {
+    let folder = tempfile::tempdir().unwrap();
+    let runtime = runtime_at(&folder.path().join("idem.sqlite3"));
+    let thread = new_thread(&runtime, folder.path(), "first").await;
+    let turn_id = Uuid::new_v4();
+
+    // Submit an approval turn so it stays in flight while we probe idempotency and concurrency.
+    let mut subscription = runtime.subscribe(thread).await.unwrap();
+    runtime
+        .send(thread, turn_id, "approve".into())
+        .await
+        .unwrap();
+    next_change(&mut subscription, Duration::from_secs(3), |change| {
+        matches!(change, ThreadChange::InteractionOpened { .. })
+    })
+    .await;
+
+    // Duplicate send with identical turn_id and prompt must succeed without starting a second turn.
+    runtime
+        .send(thread, turn_id, "approve".into())
+        .await
+        .unwrap();
+    // Reusing turn_id with a different prompt must fail with CommandConflict.
+    assert!(matches!(
+        runtime.send(thread, turn_id, "different".into()).await,
+        Err(RuntimeError::CommandConflict)
+    ));
+    // Submitting a brand-new turn_id while one is active must fail with TurnInProgress.
+    assert!(matches!(
+        runtime.send(thread, Uuid::new_v4(), "second".into()).await,
+        Err(RuntimeError::TurnInProgress)
+    ));
+    assert_eq!(runtime.snapshot(thread).await.unwrap().turns.len(), 1);
+    runtime.shutdown().await;
+}

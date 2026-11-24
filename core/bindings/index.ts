@@ -22,6 +22,7 @@ export type {
 } from "../provider-api/bindings/contracts";
 
 export type {
+  StreamMessage,
   Thread,
   ThreadChange,
   ThreadEvent,

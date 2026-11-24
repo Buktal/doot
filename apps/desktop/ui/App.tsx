@@ -3,9 +3,11 @@
  * Switches the left rail between workspace mode and settings mode while floating the main sheet.
  */
 import "./App.css";
+import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { threadProjectionStore } from "@/agent/projectionStore";
 import { subscribeMenuActions } from "@/agent/shell";
 import { notifyMainWindowReady } from "@/agent/startup";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -26,7 +28,10 @@ import { Sidebar } from "@/features/shell/Sidebar";
 import { useShellStore } from "@/features/shell/shellStore";
 import { TitleBar } from "@/features/shell/TitleBar";
 import { ThreadView } from "@/features/threads/ThreadView";
-import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
+import {
+  THREADS_QUERY_KEY,
+  useWorkspaces,
+} from "@/features/workspaces/useWorkspaces";
 import { matchAppShortcut } from "@/lib/shortcuts";
 import { watchSystemTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -34,6 +39,7 @@ import { cn } from "@/lib/utils";
 // Root desktop shell mounting the full-height sidebar and inset rounded work canvas.
 function App() {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const hydrated = useShellStore((state) => state.hydrated);
   const activeView = useShellStore((state) => state.activeView);
   const sidebarOpen = useShellStore((state) => state.sidebarOpen);
@@ -88,6 +94,23 @@ function App() {
   }, [bootstrap]);
 
   useEffect(() => watchSystemTheme(theme), [theme]);
+
+  // Synchronizes the single active runtime stream subscription with the visible thread stage.
+  const subscribedThreadId =
+    activeView === "home" && !showOnboarding && activeThread
+      ? activeThread.id
+      : null;
+
+  useEffect(() => {
+    void threadProjectionStore.getState().activateThread(subscribedThreadId);
+  }, [subscribedThreadId]);
+
+  // Refreshes sidebar thread titles, recency order, and native session bindings when turns start or finish.
+  useEffect(() => {
+    return threadProjectionStore.getState().subscribeMetadataChanges(() => {
+      void queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY });
+    });
+  }, [queryClient]);
 
   useEffect(() => {
     let active = true;
@@ -197,6 +220,7 @@ function App() {
               <OnboardingView />
             ) : activeThread ? (
               <ThreadView
+                key={activeThread.id}
                 thread={activeThread}
                 workspace={activeThreadWorkspace}
                 onRelocateWorkspace={relocateWorkspaceWithPicker}

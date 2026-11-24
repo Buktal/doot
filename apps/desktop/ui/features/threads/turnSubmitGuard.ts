@@ -1,0 +1,151 @@
+/**
+ * Idempotent turn submission guard, bounded per-thread guard registry, and shared send dispatcher.
+ * Prevents duplicate execution on rapid clicks/Enter and preserves the original turnId across Home-to-Thread retry handoffs.
+ */
+import {
+  extractErrorMessage,
+  MAX_CACHED_THREADS,
+  setBoundedMapEntry,
+} from "@/lib/utils";
+
+export interface PreparedSubmission {
+  turnId: string;
+  prompt: string;
+}
+
+/**
+ * Coordinates in-flight submission locking and stable turnId assignment for one composer or thread.
+ */
+export class TurnSubmitGuard {
+  private inFlight = false;
+  private pendingPrompt: string | null = null;
+  private pendingTurnId: string | null = null;
+
+  constructor(
+    private readonly createTurnId: () => string = () => crypto.randomUUID(),
+  ) {}
+
+  // Seeds an existing failed prompt and turnId so retrying in another view reuses the same idempotent turnId.
+  seedPending(prompt: string, turnId: string): void {
+    if (this.inFlight) return;
+    this.pendingPrompt = prompt;
+    this.pendingTurnId = turnId;
+  }
+
+  // Begins one submission, returning null when blank or already in flight, or a stable turnId otherwise.
+  begin(rawPrompt: string): PreparedSubmission | null {
+    if (this.inFlight) return null;
+    if (rawPrompt.trim().length === 0) return null;
+
+    if (this.pendingPrompt !== rawPrompt || this.pendingTurnId === null) {
+      this.pendingPrompt = rawPrompt;
+      this.pendingTurnId = this.createTurnId();
+    }
+
+    this.inFlight = true;
+    return {
+      turnId: this.pendingTurnId,
+      prompt: rawPrompt,
+    };
+  }
+
+  // Clears the in-flight lock and resets the pending turnId after a confirmed send.
+  succeed(): void {
+    this.inFlight = false;
+    this.pendingPrompt = null;
+    this.pendingTurnId = null;
+  }
+
+  // Releases the in-flight lock on failure while retaining pendingTurnId for idempotent retry of the same text.
+  fail(): void {
+    this.inFlight = false;
+  }
+
+  // Invalidates the cached pendingTurnId once the user edits the draft while idle.
+  onDraftChanged(nextDraft: string): void {
+    if (this.inFlight) return;
+    if (nextDraft !== this.pendingPrompt) {
+      this.pendingPrompt = null;
+      this.pendingTurnId = null;
+    }
+  }
+}
+
+/**
+ * Bounded LRU registry mapping thread IDs to TurnSubmitGuard instances so failed sends preserve turnId across view transitions.
+ */
+export class TurnSubmitRegistry {
+  private readonly guards = new Map<string, TurnSubmitGuard>();
+
+  constructor(
+    private readonly maxEntries: number = MAX_CACHED_THREADS,
+    private readonly createTurnId: () => string = () => crypto.randomUUID(),
+  ) {}
+
+  // Returns the guard for threadId, creating and caching it within the LRU bound.
+  get(threadId: string): TurnSubmitGuard {
+    const existing = this.guards.get(threadId);
+    if (existing) {
+      setBoundedMapEntry(this.guards, threadId, existing, this.maxEntries);
+      return existing;
+    }
+    const created = new TurnSubmitGuard(this.createTurnId);
+    setBoundedMapEntry(this.guards, threadId, created, this.maxEntries);
+    return created;
+  }
+
+  // Hands off a failed submission's prompt and turnId to a thread's guard so retrying preserves idempotency.
+  seedPending(threadId: string, prompt: string, turnId: string): void {
+    this.get(threadId).seedPending(prompt, turnId);
+  }
+}
+
+/** Shared bounded per-thread submit guard registry for Home-to-Thread handoff and thread composers. */
+export const threadSubmitRegistry = new TurnSubmitRegistry(MAX_CACHED_THREADS);
+
+export interface DispatchIdempotentTurnOptions {
+  guard: TurnSubmitGuard;
+  threadId: string;
+  readDraft: () => string;
+  send: (params: {
+    threadId: string;
+    turnId: string;
+    prompt: string;
+  }) => Promise<void>;
+  onSubmittingChange: (submitting: boolean) => void;
+  onBeforeSend: () => void;
+  onSuccess: () => void;
+  onFailure: (message: string, submission: PreparedSubmission) => void;
+  fallbackError: string;
+}
+
+// Executes one idempotent turn send, running onSuccess (such as draft clearing) before unlocking the guard.
+export async function dispatchIdempotentTurn(
+  options: DispatchIdempotentTurnOptions,
+): Promise<boolean> {
+  const submission = options.guard.begin(options.readDraft());
+  if (!submission) return false;
+
+  options.onSubmittingChange(true);
+  options.onBeforeSend();
+  try {
+    await options.send({
+      threadId: options.threadId,
+      turnId: submission.turnId,
+      prompt: submission.prompt,
+    });
+    // Clear draft / update store state BEFORE releasing the guard lock to close rapid double-click races.
+    options.onSuccess();
+    options.guard.succeed();
+    return true;
+  } catch (error) {
+    options.guard.fail();
+    options.onFailure(
+      extractErrorMessage(error) ?? options.fallbackError,
+      submission,
+    );
+    return false;
+  } finally {
+    options.onSubmittingChange(false);
+  }
+}

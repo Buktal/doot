@@ -1,31 +1,51 @@
 /**
- * Renders the active thread workbench stage showing workspace context, provider/session bindings, missing-folder recovery, and the thread composer.
- * Preserves per-thread drafts in WebView memory (ADR 0003) and prepares cleanly for streaming turn execution.
+ * Active thread workbench stage backed by the read-only thread projection store.
+ * Hosts live streaming turns, virtualized scrolling with anchoring, Mod+F in-thread search, idempotent turn sending, and per-thread in-memory drafts.
  */
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowUp,
   Folder,
   FolderOpen,
   GitBranch,
-  Link2,
   Plus,
   RefreshCw,
+  Search,
   ShieldCheck,
-  Terminal,
+  X,
 } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { sendTurn } from "@/agent/client";
+import { hasActiveTurn } from "@/agent/projection";
+import {
+  threadProjectionStore,
+  useThreadProjection,
+} from "@/agent/projectionStore";
 import type { Thread, Workspace } from "@/agent/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { useShellStore } from "@/features/shell/shellStore";
 import {
   providerDisplayLabel,
   truncatePathMiddle,
 } from "@/features/workspaces/workspaceUtils";
-import { isImeComposing } from "@/lib/shortcuts";
+import { isImeComposing, matchAppShortcut } from "@/lib/shortcuts";
+import { ConversationTimeline } from "./ConversationTimeline";
+import { EmptyThreadOverview } from "./EmptyThreadOverview";
+import { ThreadSearchBar } from "./ThreadSearchBar";
+import {
+  buildTimelineRows,
+  findTimelineMatches,
+  stepSearchMatchIndex,
+} from "./timelineModel";
+import {
+  dispatchIdempotentTurn,
+  threadSubmitRegistry,
+} from "./turnSubmitGuard";
 
 interface ThreadViewProps {
   thread: Thread;
@@ -33,45 +53,154 @@ interface ThreadViewProps {
   onRelocateWorkspace: (workspaceId: string) => Promise<Workspace | null>;
 }
 
-// Displays one persisted thread's workspace, connection config, native session state, and in-memory draft composer.
+// Renders one active conversation thread with streaming projection, virtualized timeline, Mod+F search, and idempotent composer.
 export function ThreadView({
   thread,
   workspace,
   onRelocateWorkspace,
 }: ThreadViewProps) {
   const { t } = useTranslation();
+  const platform = useShellStore((state) => state.hostInfo.platform);
   const startNewTask = useShellStore((state) => state.startNewTask);
   const draft = useShellStore((state) => state.threadDrafts[thread.id] ?? "");
   const setThreadDraft = useShellStore((state) => state.setThreadDraft);
-  const [sendNoticeVisible, setSendNoticeVisible] = useState(false);
+  const sendError = useShellStore(
+    (state) => state.threadSendErrors[thread.id] ?? null,
+  );
+  const setThreadSendError = useShellStore((state) => state.setThreadSendError);
 
-  const providerLabel = providerDisplayLabel(thread.provider.provider);
+  const projection = useThreadProjection(thread.id);
+  const snapshot = projection?.snapshot ?? null;
+  const projectedThread = snapshot?.thread ?? thread;
+  const turns = snapshot?.turns ?? [];
+  const pendingRequests = snapshot?.requests ?? [];
+  const activeTurnRunning = hasActiveTurn(snapshot);
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+  const [searchFocusNonce, setSearchFocusNonce] = useState(0);
+  const [searchJumpNonce, setSearchJumpNonce] = useState(0);
+  const submitGuard = threadSubmitRegistry.get(thread.id);
+
+  const rows = useMemo(() => buildTimelineRows(turns), [turns]);
+  const matches = useMemo(
+    () => (searchOpen ? findTimelineMatches(rows, searchQuery) : []),
+    [rows, searchOpen, searchQuery],
+  );
+  // Derive an always-valid match index during render so streaming hits never flash "0 / 1".
+  const effectiveActiveMatchIndex =
+    matches.length === 0
+      ? -1
+      : activeMatchIndex >= 0 && activeMatchIndex < matches.length
+        ? activeMatchIndex
+        : 0;
+
+  // Opens and focuses the Mod+F search overlay bar.
+  const openSearch = useCallback(() => {
+    setSearchOpen(true);
+    setSearchFocusNonce((value) => value + 1);
+  }, []);
+
+  // Closes the in-thread search bar and clears highlights.
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setActiveMatchIndex(0);
+  }, []);
+
+  // Steps to the next or previous search hit and drives virtualizer scrolling.
+  const stepSearch = useCallback(
+    (direction: 1 | -1) => {
+      if (matches.length === 0) return;
+      setActiveMatchIndex((prev) =>
+        stepSearchMatchIndex(prev, matches.length, direction),
+      );
+      setSearchJumpNonce((value) => value + 1);
+    },
+    [matches.length],
+  );
+
+  // Updates search query and jumps to the first match when non-empty.
+  const handleSearchQueryChange = useCallback((nextQuery: string) => {
+    setSearchQuery(nextQuery);
+    setActiveMatchIndex(0);
+    if (nextQuery.trim().length > 0) {
+      setSearchJumpNonce((value) => value + 1);
+    }
+  }, []);
+
+  // Registers the centralized Mod+F shortcut (and Escape when search is open and no modal dialog is open).
+  useEffect(() => {
+    const handleGlobalKeyDown = (event: KeyboardEvent) => {
+      const matched = matchAppShortcut(event, platform);
+      if (matched === "find-in-thread") {
+        event.preventDefault();
+        openSearch();
+      } else if (
+        matched === "close-view" &&
+        searchOpen &&
+        !useShellStore.getState().aboutOpen
+      ) {
+        event.preventDefault();
+        closeSearch();
+      }
+    };
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, [closeSearch, openSearch, platform, searchOpen]);
+
+  const providerLabel = providerDisplayLabel(projectedThread.provider.provider);
   const workspaceName =
-    workspace?.name ?? truncatePathMiddle(thread.workspace, 24);
+    workspace?.name ?? truncatePathMiddle(projectedThread.workspace, 24);
   const workspaceMissing = workspace !== null && !workspace.available;
   const hasDraft = draft.trim().length > 0;
+  const sendDisabled =
+    !hasDraft || workspaceMissing || isSubmitting || activeTurnRunning;
 
-  // Surfaces a calm readiness notice until streaming turn execution lands in the next milestone.
-  const handleAttemptSend = () => {
-    if (!hasDraft) return;
-    setSendNoticeVisible(true);
+  // Dispatches one idempotent turn reading live draft state and clearing it before releasing the guard lock.
+  const handleSend = async () => {
+    if (workspaceMissing || activeTurnRunning) return;
+    await dispatchIdempotentTurn({
+      guard: submitGuard,
+      threadId: thread.id,
+      readDraft: () => useShellStore.getState().threadDrafts[thread.id] ?? "",
+      send: sendTurn,
+      onSubmittingChange: setIsSubmitting,
+      onBeforeSend: () => setThreadSendError(thread.id, null),
+      onSuccess: () => setThreadDraft(thread.id, ""),
+      onFailure: (message) => setThreadSendError(thread.id, message),
+      fallbackError: t("errors.sendTurnFailed"),
+    });
   };
 
-  // Handles Enter submission while yielding cleanly to active CJK IME composition.
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+  // Submits on Enter while yielding cleanly to Shift+Enter newlines and CJK IME composition.
+  const handleComposerKeyDown = (
+    event: React.KeyboardEvent<HTMLTextAreaElement>,
+  ) => {
     if (isImeComposing(event.nativeEvent)) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      handleAttemptSend();
+      void handleSend();
     }
   };
 
+  const streamConnecting =
+    projection === null ||
+    (projection.status === "connecting" && snapshot === null);
+  const streamRecovering = projection?.status === "recovering";
+  const streamError =
+    projection?.status === "error"
+      ? (projection.error ?? t("thread.streamErrorFallback"))
+      : null;
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-6 py-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <h1 className="truncate text-ui-base font-semibold text-foreground">
-            {thread.title ?? t("thread.untitled")}
+            {projectedThread.title ?? t("thread.untitled")}
           </h1>
 
           <Badge
@@ -106,12 +235,32 @@ export function ThreadView({
         </div>
 
         <div className="flex items-center gap-2">
+          {streamRecovering && (
+            <span className="inline-flex items-center gap-1.5 text-ui-xs text-info-surface-foreground">
+              <Spinner className="size-3" />
+              <span>{t("thread.recoveringStream")}</span>
+            </span>
+          )}
+
           <Badge
             variant="secondary"
             className="h-5 rounded-md border border-border-subtle bg-surface px-2 text-ui-xs font-medium text-foreground"
           >
             {providerLabel}
           </Badge>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={t("thread.searchToggle")}
+            aria-expanded={searchOpen}
+            onClick={searchOpen ? closeSearch : openSearch}
+            className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+          >
+            <Search />
+          </Button>
+
           <Button
             type="button"
             variant="ghost"
@@ -124,6 +273,23 @@ export function ThreadView({
           </Button>
         </div>
       </header>
+
+      {searchOpen && (
+        <div className="pointer-events-none absolute top-14 right-6 z-20 flex justify-end">
+          <div className="pointer-events-auto">
+            <ThreadSearchBar
+              query={searchQuery}
+              matchCount={matches.length}
+              activeMatchIndex={effectiveActiveMatchIndex}
+              focusNonce={searchFocusNonce}
+              onQueryChange={handleSearchQueryChange}
+              onNext={() => stepSearch(1)}
+              onPrev={() => stepSearch(-1)}
+              onClose={closeSearch}
+            />
+          </div>
+        </div>
+      )}
 
       {workspaceMissing && workspace && (
         <div className="shrink-0 px-6 pt-4">
@@ -155,52 +321,107 @@ export function ThreadView({
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-8">
-        <div className="flex w-full max-w-2xl flex-col gap-4 rounded-2xl border border-border bg-panel p-5">
-          <div className="flex flex-col gap-1">
-            <h2 className="text-ui-lg font-semibold text-foreground">
-              {t("thread.bindingHeading")}
-            </h2>
-            <p className="text-ui-sm text-muted-foreground">
-              {t("thread.bindingSubtitle")}
-            </p>
-          </div>
-
-          <div className="grid gap-3 rounded-xl border border-border-subtle bg-card p-4 text-ui-sm">
-            <BindingRow
-              icon={<FolderOpen className="size-3.5 text-muted-foreground" />}
-              label={t("thread.workspaceLabel")}
-              value={thread.workspace}
-              mono
-            />
-            <BindingRow
-              icon={<Terminal className="size-3.5 text-muted-foreground" />}
-              label={t("thread.providerLabel")}
-              value={providerLabel}
-            />
-            <BindingRow
-              icon={<Terminal className="size-3.5 text-muted-foreground" />}
-              label={t("thread.executableLabel")}
-              value={
-                thread.provider.executablePath ?? t("thread.executableAuto")
+      {streamError !== null && (
+        <div className="shrink-0 px-6 pt-3">
+          <Alert
+            variant="destructive"
+            className="flex items-start justify-between gap-3 rounded-xl border-destructive bg-destructive-surface text-destructive-surface-foreground"
+          >
+            <div className="flex min-w-0 items-start gap-2.5">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <AlertTitle className="text-ui-control font-semibold text-destructive-surface-foreground">
+                  {t("thread.streamErrorTitle")}
+                </AlertTitle>
+                {streamError.length > 0 && (
+                  <AlertDescription className="text-ui-sm text-destructive-surface-foreground">
+                    {streamError}
+                  </AlertDescription>
+                )}
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                void threadProjectionStore.getState().retryActiveSubscription()
               }
-              mono={thread.provider.executablePath !== null}
-            />
-            <BindingRow
-              icon={<Link2 className="size-3.5 text-muted-foreground" />}
-              label={t("thread.nativeSessionLabel")}
-              value={thread.nativeSession ?? t("thread.nativeSessionPending")}
-              mono={thread.nativeSession !== null}
-            />
+              className="shrink-0 gap-1.5 border-destructive bg-card text-ui-sm text-foreground hover:bg-surface-hover"
+            >
+              <RefreshCw className="size-3.5" />
+              <span>{t("thread.streamRetryAction")}</span>
+            </Button>
+          </Alert>
+        </div>
+      )}
+
+      {streamConnecting ? (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 py-8 text-muted-foreground">
+          <Spinner className="size-4" />
+          <span className="text-ui-control">
+            {t("thread.connectingStream")}
+          </span>
+        </div>
+      ) : rows.length > 0 ? (
+        <ConversationTimeline
+          threadId={thread.id}
+          rows={rows}
+          providerLabel={providerLabel}
+          isStreaming={activeTurnRunning}
+          matches={matches}
+          activeMatchIndex={effectiveActiveMatchIndex}
+          jumpNonce={searchJumpNonce}
+        />
+      ) : (
+        <EmptyThreadOverview
+          thread={projectedThread}
+          providerLabel={providerLabel}
+        />
+      )}
+
+      {pendingRequests.length > 0 && (
+        <div className="shrink-0 px-6 pb-2">
+          <div className="mx-auto w-full max-w-3xl">
+            <Alert className="rounded-xl border border-warning bg-warning-surface text-warning-surface-foreground">
+              <AlertTriangle className="size-4 shrink-0 text-warning" />
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <AlertTitle className="text-ui-control font-semibold text-warning-surface-foreground">
+                  {t("thread.pendingInteractionTitle", {
+                    count: pendingRequests.length,
+                  })}
+                </AlertTitle>
+                <AlertDescription className="text-ui-sm text-warning-surface-foreground">
+                  {t("thread.pendingInteractionDescription")}
+                </AlertDescription>
+              </div>
+            </Alert>
           </div>
         </div>
-      </div>
+      )}
 
       <div className="shrink-0 px-6 pb-5">
-        <div className="mx-auto flex w-full max-w-2xl flex-col rounded-2xl border border-border bg-composer-tray p-1.5 shadow-composer-soft transition-colors focus-within:border-border-hover">
-          {sendNoticeVisible && (
-            <div className="px-3 pt-1 pb-1.5 text-ui-xs text-warning">
-              {t("thread.turnSendingComingSoon")}
+        <div className="mx-auto flex w-full max-w-3xl flex-col rounded-2xl border border-border bg-composer-tray p-1.5 shadow-composer-soft transition-colors focus-within:border-border-hover">
+          {sendError && (
+            <div className="flex items-start justify-between gap-2 px-3 pt-1 pb-1.5 text-ui-xs text-destructive">
+              <span className="min-w-0 whitespace-pre-wrap break-words">
+                {sendError}
+              </span>
+              <button
+                type="button"
+                aria-label={t("errors.dismiss")}
+                onClick={() => setThreadSendError(thread.id, null)}
+                className="shrink-0 rounded-sm p-0.5 text-destructive hover:bg-surface-hover"
+              >
+                <X className="size-3" />
+              </button>
+            </div>
+          )}
+
+          {activeTurnRunning && !sendError && (
+            <div className="flex items-center gap-1.5 px-3 pt-1 pb-1.5 text-ui-xs text-muted-foreground">
+              <Spinner className="size-3" />
+              <span>{t("thread.sendingTurnNotice")}</span>
             </div>
           )}
 
@@ -209,10 +430,12 @@ export function ThreadView({
               rows={2}
               value={draft}
               onChange={(event) => {
-                setThreadDraft(thread.id, event.target.value);
-                if (sendNoticeVisible) setSendNoticeVisible(false);
+                const next = event.target.value;
+                setThreadDraft(thread.id, next);
+                submitGuard.onDraftChanged(next);
+                if (sendError) setThreadSendError(thread.id, null);
               }}
-              onKeyDown={handleKeyDown}
+              onKeyDown={handleComposerKeyDown}
               placeholder={t("thread.composerPlaceholder", {
                 provider: providerLabel,
               })}
@@ -233,47 +456,22 @@ export function ThreadView({
                 <Button
                   type="button"
                   size="icon-sm"
-                  aria-label={t("thread.sendDisabledLabel")}
-                  disabled={!hasDraft || workspaceMissing}
-                  onClick={handleAttemptSend}
+                  aria-label={t("thread.sendLabel")}
+                  disabled={sendDisabled}
+                  onClick={() => void handleSend()}
                   className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
                 >
-                  <ArrowUp />
+                  {isSubmitting ? (
+                    <Spinner className="size-3.5" />
+                  ) : (
+                    <ArrowUp />
+                  )}
                 </Button>
               </div>
             </div>
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-interface BindingRowProps {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  mono?: boolean;
-}
-
-// Displays a single key-value row in the thread binding summary card.
-function BindingRow({ icon, label, value, mono }: BindingRowProps) {
-  return (
-    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-      <span className="inline-flex shrink-0 items-center gap-1.5 text-ui-sm text-muted-foreground">
-        {icon}
-        <span>{label}</span>
-      </span>
-      <span
-        title={value}
-        className={
-          mono
-            ? "truncate font-mono text-ui-sm text-card-foreground"
-            : "truncate text-ui-sm font-medium text-card-foreground"
-        }
-      >
-        {value}
-      </span>
     </div>
   );
 }

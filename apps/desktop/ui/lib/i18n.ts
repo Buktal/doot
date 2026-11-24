@@ -63,7 +63,10 @@ const resources = {
           "向 Doot 提问，使用 @ 添加上下文，或描述要修改的代码…",
         composerLabel: "对话输入框",
         permissionReadOnly: "只读模式",
-        send: "创建线程",
+        send: "发送消息",
+        createEmptyThread: "创建空白线程",
+        providerSetupRequiredNotice:
+          "{{name}} 尚未就绪，请先在设置中完成 CLI 配置或账户登录。",
         workspaceNotSelectedNotice:
           "{{name}} 已就绪，请先打开或选择一个本地工作区。",
         workspaceMissingNotice:
@@ -115,6 +118,7 @@ const resources = {
           "输入法组合态下自动让位给选词，避免误触应用快捷键。",
         shortcutNewTask: "新建任务",
         shortcutToggleSidebar: "展开或收起侧栏",
+        shortcutFindInThread: "在当前线程内搜索",
         shortcutOpenSettings: "打开全局设置",
         shortcutCloseView: "返回工作区",
         aboutTitle: "关于与诊断",
@@ -237,14 +241,42 @@ const resources = {
         executableAuto: "系统 PATH 自动探测",
         nativeSessionLabel: "原生会话",
         nativeSessionPending: "待首条消息建立原生会话",
-        turnSendingComingSoon:
-          "线程与绑定已就绪，草稿已保留在内存中；消息发送与流式回复即将接入。",
         composerPlaceholder: "输入要发送给 {{provider}} 的消息…",
-        sendDisabledLabel: "发送消息",
+        sendLabel: "发送消息",
+        sendingTurnNotice: "当前轮次正在执行中，请等待本轮结束…",
+        searchToggle: "在线程内搜索",
+        searchLabel: "在当前线程内搜索消息",
+        searchPlaceholder: "搜索当前线程…",
+        searchNoMatches: "0 / 0",
+        searchPrev: "上一个匹配项",
+        searchNext: "下一个匹配项",
+        searchClose: "关闭搜索",
+        scrollToBottom: "回到底部",
+        scrollToBottomStreaming: "有新输出 · 回到底部",
+        connectingStream: "正在连接会话流…",
+        recoveringStream: "正在同步最新快照…",
+        streamErrorTitle: "会话订阅已中断",
+        streamErrorFallback: "无法连接到线程流，请点击重新连接。",
+        streamRetryAction: "重新连接",
+        statusStarting: "启动中",
+        statusRunning: "输出中",
+        statusStopping: "停止中",
+        statusInterrupted: "已中断",
+        statusFailed: "执行失败",
+        statusStartingHint: "正在启动会话并等待响应…",
+        statusRunningHint: "正在接收响应…",
+        emptyResponse: "本轮未返回文本内容。",
+        turnFailedTitle: "轮次执行失败",
+        turnFailedFallback: "Provider 未能完成本轮，请查看本地诊断日志。",
+        turnInterruptedNotice: "本轮已中断。",
+        pendingInteractionTitle: "等待交互确认（{{count}}）",
+        pendingInteractionDescription:
+          "当前轮次收到了来自 Provider 的权限或问答请求，完整交互审批卡片将在下一步接入。",
       },
       errors: {
         title: "操作未能完成",
         dismiss: "关闭提示",
+        sendTurnFailed: "发送消息失败，草稿已保留，请重试。",
         loadSettingsFailed: "无法读取桌面设置，当前使用默认配置。",
         saveSettingsFailed: "无法保存设置更改，请检查用户数据目录权限后重试。",
         openLogDirFailed: "无法打开本地日志目录。",
@@ -314,7 +346,10 @@ const resources = {
           "Ask Doot anything, use @ to add context, or describe a change…",
         composerLabel: "Message composer",
         permissionReadOnly: "Read-only",
-        send: "Create thread",
+        send: "Send message",
+        createEmptyThread: "Create empty thread",
+        providerSetupRequiredNotice:
+          "{{name}} is not ready yet — configure its CLI or sign in from Settings first.",
         workspaceNotSelectedNotice:
           "{{name}} is ready — open or select a local workspace first.",
         workspaceMissingNotice:
@@ -370,6 +405,7 @@ const resources = {
           "Yields to active IME composition so CJK input is never interrupted.",
         shortcutNewTask: "New task",
         shortcutToggleSidebar: "Toggle sidebar",
+        shortcutFindInThread: "Find in thread",
         shortcutOpenSettings: "Open settings",
         shortcutCloseView: "Return to workspace",
         aboutTitle: "About & Diagnostics",
@@ -495,14 +531,46 @@ const resources = {
         executableAuto: "Auto-detect on PATH",
         nativeSessionLabel: "Native session",
         nativeSessionPending: "Bound on first message",
-        turnSendingComingSoon:
-          "Thread and bindings are ready and your draft stays in memory; live message streaming is coming next.",
         composerPlaceholder: "Write a message for {{provider}}…",
-        sendDisabledLabel: "Send message",
+        sendLabel: "Send message",
+        sendingTurnNotice:
+          "A turn is currently running — wait for it to finish…",
+        searchToggle: "Find in thread",
+        searchLabel: "Search messages in this thread",
+        searchPlaceholder: "Find in thread…",
+        searchNoMatches: "0 / 0",
+        searchPrev: "Previous match",
+        searchNext: "Next match",
+        searchClose: "Close search",
+        scrollToBottom: "Jump to bottom",
+        scrollToBottomStreaming: "New output · Jump to bottom",
+        connectingStream: "Connecting to thread stream…",
+        recoveringStream: "Syncing latest snapshot…",
+        streamErrorTitle: "Thread stream disconnected",
+        streamErrorFallback:
+          "Could not subscribe to this thread stream. Click Reconnect to try again.",
+        streamRetryAction: "Reconnect",
+        statusStarting: "Starting",
+        statusRunning: "Streaming",
+        statusStopping: "Stopping",
+        statusInterrupted: "Interrupted",
+        statusFailed: "Failed",
+        statusStartingHint: "Starting session and waiting for response…",
+        statusRunningHint: "Receiving response…",
+        emptyResponse: "No text response was returned for this turn.",
+        turnFailedTitle: "Turn failed",
+        turnFailedFallback:
+          "The provider could not complete this turn. Check the local diagnostic log for details.",
+        turnInterruptedNotice: "Turn was interrupted.",
+        pendingInteractionTitle: "Waiting for interaction ({{count}})",
+        pendingInteractionDescription:
+          "This turn received an approval or question request from the provider. Interactive approval cards arrive in the next milestone.",
       },
       errors: {
         title: "Action could not be completed",
         dismiss: "Dismiss",
+        sendTurnFailed:
+          "Could not send the message. Your draft has been kept so you can retry.",
         loadSettingsFailed:
           "Could not read desktop settings; using defaults for now.",
         saveSettingsFailed:
@@ -531,9 +599,9 @@ export function resolveLocale(preference: LanguagePreference): ResolvedLocale {
   if (preference === "zh-cn") return "zh-CN";
   if (preference === "en-us") return "en-US";
   const candidate = (
-    navigator.languages?.[0] ??
-    navigator.language ??
-    ""
+    (typeof navigator !== "undefined"
+      ? (navigator.languages?.[0] ?? navigator.language)
+      : "") ?? ""
   ).toLowerCase();
   if (candidate.startsWith("en")) return "en-US";
   return "zh-CN";
@@ -542,7 +610,9 @@ export function resolveLocale(preference: LanguagePreference): ResolvedLocale {
 // Applies the resolved locale to i18next and syncs the document lang attribute.
 export function applyLanguagePreference(preference: LanguagePreference): void {
   const locale = resolveLocale(preference);
-  document.documentElement.lang = locale;
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = locale;
+  }
   if (i18n.language !== locale) {
     void i18n.changeLanguage(locale);
   }
@@ -550,7 +620,9 @@ export function applyLanguagePreference(preference: LanguagePreference): void {
 
 if (!i18n.isInitialized) {
   const initialLocale = resolveLocale("system");
-  document.documentElement.lang = initialLocale;
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = initialLocale;
+  }
   void i18n.use(initReactI18next).init({
     resources,
     lng: initialLocale,
