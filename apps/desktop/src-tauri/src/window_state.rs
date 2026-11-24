@@ -92,24 +92,28 @@ pub fn available_monitor_rects(app: &tauri::AppHandle) -> Vec<MonitorRect> {
         .collect()
 }
 
-/// Persists debounced window geometry updates whenever the primary window moves or resizes.
+/// Persists debounced window geometry on move/resize and flushes immediately on close.
 pub fn attach_window_state_listener(window: &WebviewWindow) {
     let generation = Arc::new(AtomicU64::new(0));
     let handle = window.clone();
-    window.on_window_event(move |event| {
-        if !matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
-            return;
+    window.on_window_event(move |event| match event {
+        WindowEvent::CloseRequested { .. } => {
+            generation.fetch_add(1, Ordering::AcqRel);
+            persist_current_window_state(&handle);
         }
-        let next = generation.fetch_add(1, Ordering::AcqRel) + 1;
-        let current_gen = Arc::clone(&generation);
-        let win = handle.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(SAVE_DEBOUNCE).await;
-            if current_gen.load(Ordering::Acquire) != next {
-                return;
-            }
-            persist_current_window_state(&win);
-        });
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            let next = generation.fetch_add(1, Ordering::AcqRel) + 1;
+            let current_gen = Arc::clone(&generation);
+            let win = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(SAVE_DEBOUNCE).await;
+                if current_gen.load(Ordering::Acquire) != next {
+                    return;
+                }
+                persist_current_window_state(&win);
+            });
+        }
+        _ => {}
     });
 }
 

@@ -2,6 +2,7 @@
 //! Loading splits into read-only inspection and commit so startup can gate both stores before mutating disk.
 
 use std::{
+    collections::BTreeMap,
     fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -12,11 +13,11 @@ use std::{
 
 use doot_agent_runtime::diagnostics::{self, UNSUPPORTED_DATA_VERSION_SUMMARY, stage};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 /// Current settings schema version supported by this desktop build.
-pub const CURRENT_SETTINGS_VERSION: u32 = 1;
+pub const CURRENT_SETTINGS_VERSION: u32 = 2;
 
 /// Filename for desktop shell preferences inside the Doot user data directory.
 pub const SETTINGS_FILE_NAME: &str = "settings.json";
@@ -24,6 +25,9 @@ pub const SETTINGS_FILE_NAME: &str = "settings.json";
 const CORRUPT_PREFIX: &str = "settings.json.corrupt-";
 const VERSION_FIELD: &str = "version";
 const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
+const MAX_PROVIDER_PREFERENCES: usize = 64;
+const MAX_PROVIDER_ID_LEN: usize = 64;
+const MAX_EXECUTABLE_PATH_LEN: usize = 4096;
 const RENAME_ATTEMPTS: usize = 4;
 const RENAME_BACKOFF_MS: u64 = 50;
 // Windows ERROR_ACCESS_DENIED (5) and ERROR_SHARING_VIOLATION (32) can occur transiently during rename.
@@ -64,6 +68,14 @@ pub struct WindowState {
     pub maximized: bool,
 }
 
+/// Per-provider local CLI path override persisted inside `settings.json`.
+/// Never stores credentials or tokens; authentication stays owned by the user's CLI.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderPreference {
+    pub executable_path: Option<String>,
+}
+
 /// Versioned desktop shell preferences stored in `settings.json`.
 /// Owned exclusively by the Tauri host so `core/` stays decoupled from window state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,16 +85,22 @@ pub struct DesktopSettings {
     pub theme: ThemePreference,
     pub language: LanguagePreference,
     pub window: Option<WindowState>,
+    pub providers: BTreeMap<String, ProviderPreference>,
+    pub default_provider: Option<String>,
+    pub onboarding_dismissed: bool,
 }
 
 impl Default for DesktopSettings {
-    /// Returns the baseline v1 settings used on first launch or after quarantine.
+    /// Returns the baseline settings used on first launch or after quarantine.
     fn default() -> Self {
         Self {
             version: CURRENT_SETTINGS_VERSION,
             theme: ThemePreference::System,
             language: LanguagePreference::System,
             window: None,
+            providers: BTreeMap::new(),
+            default_provider: None,
+            onboarding_dismissed: false,
         }
     }
 }
@@ -121,7 +139,25 @@ struct SettingsMigration {
     apply: fn(&mut Value) -> bool,
 }
 
-const MIGRATIONS: &[SettingsMigration] = &[];
+/// Migrates v1 desktop settings by adding default provider overrides and onboarding state.
+fn migrate_v1_to_v2(value: &mut Value) -> bool {
+    let Some(object) = value.as_object_mut() else {
+        return false;
+    };
+    object
+        .entry("providers")
+        .or_insert_with(|| Value::Object(Map::new()));
+    object.entry("defaultProvider").or_insert(Value::Null);
+    object
+        .entry("onboardingDismissed")
+        .or_insert_with(|| Value::Bool(false));
+    true
+}
+
+const MIGRATIONS: &[SettingsMigration] = &[SettingsMigration {
+    target_version: 2,
+    apply: migrate_v1_to_v2,
+}];
 
 /// Result of reading `settings.json` under the configured byte limit.
 /// Distinguishes missing files from oversized files so oversized input is quarantined.
@@ -322,11 +358,40 @@ fn run_migrations(
     version == target_version
 }
 
-/// Rejects impossible geometry values inside an otherwise well-formed settings struct.
+/// Rejects impossible geometry or unbounded provider path overrides inside settings.
 fn is_valid(settings: &DesktopSettings) -> bool {
-    settings
+    let window_ok = settings
         .window
-        .is_none_or(|window| window.width > 0 && window.height > 0)
+        .is_none_or(|window| window.width > 0 && window.height > 0);
+    let providers_ok = settings.providers.len() <= MAX_PROVIDER_PREFERENCES
+        && settings
+            .providers
+            .iter()
+            .all(|(id, pref)| is_valid_provider_id(id) && is_valid_provider_pref(pref));
+    let default_provider_ok = settings
+        .default_provider
+        .as_deref()
+        .is_none_or(is_valid_provider_id);
+    window_ok && providers_ok && default_provider_ok
+}
+
+/// Checks whether a provider key is a bounded ASCII identifier.
+fn is_valid_provider_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_PROVIDER_ID_LEN
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+/// Checks whether a provider's optional executable path is non-blank, single-line, and bounded.
+fn is_valid_provider_pref(pref: &ProviderPreference) -> bool {
+    pref.executable_path.as_deref().is_none_or(|path| {
+        let trimmed = path.trim();
+        !trimmed.is_empty()
+            && path.len() <= MAX_EXECUTABLE_PATH_LEN
+            && !path.chars().any(|ch| matches!(ch, '\0' | '\r' | '\n'))
+    })
 }
 
 /// Moves an unreadable settings file aside so the original bytes remain recoverable for inspection.
@@ -409,9 +474,9 @@ mod tests {
         assert!(!dir.path().join(SETTINGS_FILE_NAME).exists());
     }
 
-    /// Verifies updates persist atomically and reload cleanly with all v1 fields intact.
+    /// Verifies updates persist atomically and reload cleanly with all v2 fields intact.
     #[test]
-    fn persists_and_reloads_v1_settings_atomically() {
+    fn persists_and_reloads_v2_settings_atomically() {
         let dir = tempfile::tempdir().unwrap();
         let store = SettingsStore::load(dir.path()).unwrap();
         let updated = store
@@ -425,6 +490,13 @@ mod tests {
                     y: 80,
                     maximized: true,
                 });
+                settings.providers.insert(
+                    "codex".into(),
+                    ProviderPreference {
+                        executable_path: Some(r"C:\Tools\codex.exe".into()),
+                    },
+                );
+                settings.onboarding_dismissed = true;
             })
             .unwrap();
 
@@ -459,12 +531,77 @@ mod tests {
         assert!(!dir.path().join(SETTINGS_FILE_NAME).exists());
     }
 
+    /// Verifies provider count, ID length, and path length bounds accept exact limits and reject over-limit writes.
+    #[test]
+    fn enforces_provider_preference_bounds() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SettingsStore::load(dir.path()).unwrap();
+
+        // Exact bounds succeed.
+        store
+            .update(|settings| {
+                settings.providers.insert(
+                    "p".repeat(MAX_PROVIDER_ID_LEN),
+                    ProviderPreference {
+                        executable_path: Some("a".repeat(MAX_EXECUTABLE_PATH_LEN)),
+                    },
+                );
+                for index in 1..MAX_PROVIDER_PREFERENCES {
+                    settings.providers.insert(
+                        format!("provider-{index}"),
+                        ProviderPreference {
+                            executable_path: Some("/usr/bin/codex".into()),
+                        },
+                    );
+                }
+            })
+            .unwrap();
+
+        let over_count = store
+            .update(|settings| {
+                settings.providers.insert(
+                    "provider-overflow".into(),
+                    ProviderPreference {
+                        executable_path: Some("/usr/bin/codex".into()),
+                    },
+                );
+            })
+            .unwrap_err();
+        assert!(matches!(over_count, SettingsError::InvalidSettings));
+
+        let long_id = store
+            .update(|settings| {
+                settings.providers.clear();
+                settings.providers.insert(
+                    "p".repeat(MAX_PROVIDER_ID_LEN + 1),
+                    ProviderPreference {
+                        executable_path: Some("/usr/bin/codex".into()),
+                    },
+                );
+            })
+            .unwrap_err();
+        assert!(matches!(long_id, SettingsError::InvalidSettings));
+
+        let long_path = store
+            .update(|settings| {
+                settings.providers.clear();
+                settings.providers.insert(
+                    "codex".into(),
+                    ProviderPreference {
+                        executable_path: Some("a".repeat(MAX_EXECUTABLE_PATH_LEN + 1)),
+                    },
+                );
+            })
+            .unwrap_err();
+        assert!(matches!(long_path, SettingsError::InvalidSettings));
+    }
+
     /// Verifies newer settings versions are rejected before typed decoding and never modified.
     #[test]
     fn rejects_newer_settings_version_even_with_breaking_schema() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(SETTINGS_FILE_NAME);
-        let raw = r#"{"version": 2, "theme": {"mode": "midnight"}, "unknown": true}"#;
+        let raw = r#"{"version": 99, "theme": {"mode": "midnight"}, "unknown": true}"#;
         fs::write(&path, raw).unwrap();
 
         let error = match SettingsStore::load(dir.path()) {
@@ -473,6 +610,32 @@ mod tests {
         };
         assert!(matches!(error, SettingsError::UnsupportedVersion));
         assert_eq!(fs::read_to_string(&path).unwrap(), raw);
+    }
+
+    /// Verifies legacy v1 settings files migrate in place to v2 on commit while preserving preferences.
+    #[test]
+    fn migrates_v1_settings_file_to_v2_on_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE_NAME);
+        fs::write(
+            &path,
+            r#"{"version":1,"theme":"dark","language":"en-us","window":null}"#,
+        )
+        .unwrap();
+
+        let store = SettingsStore::load(dir.path()).unwrap();
+        let current = store.current();
+        assert_eq!(current.version, CURRENT_SETTINGS_VERSION);
+        assert_eq!(current.theme, ThemePreference::Dark);
+        assert_eq!(current.language, LanguagePreference::EnUs);
+        assert!(current.providers.is_empty());
+        assert!(!current.onboarding_dismissed);
+
+        let persisted: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            persisted["version"].as_u64(),
+            Some(u64::from(CURRENT_SETTINGS_VERSION))
+        );
     }
 
     /// Verifies malformed settings files are quarantined aside and replaced in memory by defaults.
@@ -534,7 +697,7 @@ mod tests {
     fn enforces_max_settings_size_bound() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(SETTINGS_FILE_NAME);
-        let prefix = r#"{"version":1,"theme":"dark","language":"zh-cn","window":null}"#;
+        let prefix = r#"{"version":2,"theme":"dark","language":"zh-cn","window":null,"providers":{},"defaultProvider":null,"onboardingDismissed":false}"#;
         let pad_len = (MAX_SETTINGS_BYTES as usize) - prefix.len();
         let exact = format!("{prefix}{}", " ".repeat(pad_len));
         assert_eq!(exact.len() as u64, MAX_SETTINGS_BYTES);
@@ -555,8 +718,8 @@ mod tests {
     /// Verifies ordered migrations transform older raw JSON values step by step to the target version.
     #[test]
     fn runs_ordered_settings_migrations_across_versions() {
-        /// Maps legacy `"auto"` theme values to `"system"` during the fixture v1-to-v2 step.
-        fn v1_to_v2(value: &mut Value) -> bool {
+        /// Maps legacy `"auto"` theme values to `"system"` during a fixture v2-to-v3 step.
+        fn v2_to_v3(value: &mut Value) -> bool {
             let Some(object) = value.as_object_mut() else {
                 return false;
             };
@@ -566,21 +729,29 @@ mod tests {
             true
         }
 
-        let migrations = [SettingsMigration {
-            target_version: 2,
-            apply: v1_to_v2,
-        }];
+        let migrations = [
+            SettingsMigration {
+                target_version: 2,
+                apply: migrate_v1_to_v2,
+            },
+            SettingsMigration {
+                target_version: 3,
+                apply: v2_to_v3,
+            },
+        ];
         let input = serde_json::json!({
             "version": 1,
             "theme": "auto",
             "language": "zh-cn",
             "window": null
         });
-        match parse_and_migrate(input, 2, &migrations) {
+        match parse_and_migrate(input, 3, &migrations) {
             ParsedSettings::Migrated(settings) => {
-                assert_eq!(settings.version, 2);
+                assert_eq!(settings.version, 3);
                 assert_eq!(settings.theme, ThemePreference::System);
                 assert_eq!(settings.language, LanguagePreference::ZhCn);
+                assert!(settings.providers.is_empty());
+                assert!(!settings.onboarding_dismissed);
             }
             _ => panic!("expected legacy settings value to migrate cleanly"),
         }

@@ -93,6 +93,30 @@ pub struct ProviderDescription {
     pub supports_server_url: bool,
 }
 
+/// Account authentication status reported independently of CLI launchability.
+/// Keeps unknown or unsupported probes distinct from confirmed unauthenticated states.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum ProviderAuthStatus {
+    Authenticated {
+        label: Option<String>,
+        account: Option<String>,
+    },
+    Unauthenticated {
+        detail: Option<String>,
+    },
+    Unknown {
+        detail: Option<String>,
+    },
+}
+
+/// Probe result separating CLI executable availability from account login status.
+/// Only `Available` carries version, resolved path, and independent authentication state.
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(
     tag = "status",
@@ -105,6 +129,7 @@ pub enum ProviderStatus {
         version: String,
         #[ts(type = "string | null")]
         executable_path: Option<PathBuf>,
+        auth: ProviderAuthStatus,
     },
     Unavailable {
         reason: String,

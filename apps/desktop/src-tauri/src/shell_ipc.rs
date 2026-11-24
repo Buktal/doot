@@ -1,13 +1,17 @@
-//! Exposes desktop shell IPC commands for settings, host metadata, and local log access.
+//! Exposes desktop shell IPC commands for settings, host metadata, local logs, executable picking, and allowlisted provider docs.
 //! Also provides first-frame theme helpers shared with window creation in startup.rs.
 
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, Theme, WebviewWindow, window::Color};
+use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_opener::OpenerExt;
+use tokio::sync::oneshot;
 
 use crate::{
     local_logs::LocalLogs,
-    settings::{DesktopSettings, LanguagePreference, SettingsStore, ThemePreference},
+    settings::{
+        DesktopSettings, LanguagePreference, ProviderPreference, SettingsStore, ThemePreference,
+    },
     startup::require_main_window,
 };
 
@@ -15,13 +19,25 @@ use crate::{
 const LIGHT_SHELL_BG: Color = Color(240, 240, 240, 255);
 const DARK_SHELL_BG: Color = Color(32, 32, 32, 255);
 
-/// Partial update sent by the UI when the user changes theme or language preferences.
+/// Single-provider executable path update sent from the UI to persist or reset a CLI override.
+/// Passing `None` or a blank string removes the custom override and returns to PATH auto-detection.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderPathPatch {
+    pub provider: String,
+    pub executable_path: Option<String>,
+}
+
+/// Partial update sent by the UI when the user changes preferences or provider CLI overrides.
 /// Only desktop shell fields are accepted; window geometry is tracked exclusively by the host.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopSettingsPatch {
     pub theme: Option<ThemePreference>,
     pub language: Option<LanguagePreference>,
+    pub provider_path: Option<ProviderPathPatch>,
+    pub default_provider: Option<String>,
+    pub onboarding_dismissed: Option<bool>,
 }
 
 /// Read-only host diagnostics metadata surfaced in Settings and the About dialog.
@@ -58,10 +74,58 @@ pub fn shell_update_settings(
             if let Some(language) = patch.language {
                 settings.language = language;
             }
+            if let Some(provider_patch) = patch.provider_path {
+                apply_provider_path_patch(settings, provider_patch);
+            }
+            if let Some(default_provider) = patch.default_provider {
+                let trimmed = default_provider.trim();
+                settings.default_provider = (!trimmed.is_empty()).then(|| trimmed.to_string());
+            }
+            if let Some(dismissed) = patch.onboarding_dismissed {
+                settings.onboarding_dismissed = dismissed;
+            }
         })
         .map_err(|error| error.summary())?;
     let _ = window.set_theme(to_tauri_theme(updated.theme));
     Ok(updated)
+}
+
+/// Normalizes and applies a single provider executable path patch inside desktop settings.
+fn apply_provider_path_patch(settings: &mut DesktopSettings, patch: ProviderPathPatch) {
+    let provider = patch.provider.trim().to_string();
+    let cleaned = patch
+        .executable_path
+        .as_deref()
+        .map(normalize_executable_input)
+        .filter(|value| !value.is_empty());
+    match cleaned {
+        Some(path) => {
+            settings.providers.insert(
+                provider,
+                ProviderPreference {
+                    executable_path: Some(path),
+                },
+            );
+        }
+        None => {
+            settings.providers.remove(&provider);
+        }
+    }
+}
+
+/// Trims whitespace and one outer pair of matching quotes from a user-supplied path.
+fn normalize_executable_input(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let unquoted = trimmed
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .or_else(|| {
+            trimmed
+                .strip_prefix('\'')
+                .and_then(|rest| rest.strip_suffix('\''))
+        })
+        .unwrap_or(trimmed);
+    unquoted.trim().to_string()
 }
 
 /// Returns application version, runtime OS identifier, and the writable log directory if available.
@@ -94,6 +158,81 @@ pub fn shell_open_log_dir(window: WebviewWindow) -> Result<(), &'static str> {
         .map_err(|_| "无法打开本地日志目录")
 }
 
+/// Opens a native single-file dialog so the user can pick a local CLI executable path.
+#[tauri::command]
+pub async fn shell_pick_provider_executable(
+    window: WebviewWindow,
+) -> Result<Option<String>, &'static str> {
+    require_main_window(&window)?;
+    let (tx, rx) = oneshot::channel();
+    let mut dialog = window.app_handle().dialog().file().set_parent(&window);
+    #[cfg(target_os = "windows")]
+    {
+        dialog = dialog
+            .add_filter("CLI Executable", &["exe", "cmd", "bat", "js", "mjs", "cjs"])
+            .add_filter("All Files", &["*"]);
+    }
+    dialog.pick_file(move |selection| {
+        let _ = tx.send(selection);
+    });
+    let selection = rx.await.map_err(|_| "无法读取文件选择结果")?;
+    Ok(selection.and_then(file_path_to_string))
+}
+
+/// Opens a native folder dialog so the user can choose or relocate a local workspace directory.
+#[tauri::command]
+pub async fn shell_pick_workspace_directory(
+    window: WebviewWindow,
+) -> Result<Option<String>, &'static str> {
+    require_main_window(&window)?;
+    let (tx, rx) = oneshot::channel();
+    window
+        .app_handle()
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .pick_folder(move |selection| {
+            let _ = tx.send(selection);
+        });
+    let selection = rx.await.map_err(|_| "无法读取目录选择结果")?;
+    Ok(selection.and_then(file_path_to_string))
+}
+
+/// Opens an allowlisted official provider documentation URL in the default system browser.
+#[tauri::command]
+pub fn shell_open_provider_docs(
+    window: WebviewWindow,
+    provider_id: String,
+) -> Result<(), &'static str> {
+    require_main_window(&window)?;
+    let Some(url) = allowlisted_provider_docs_url(&provider_id) else {
+        return Err("不支持的 Provider 文档入口");
+    };
+    window
+        .app_handle()
+        .opener()
+        .open_url(url, None::<&str>)
+        .map_err(|_| "无法打开官方文档链接")
+}
+
+/// Returns the static official documentation URL for a supported provider identifier.
+fn allowlisted_provider_docs_url(provider_id: &str) -> Option<&'static str> {
+    match provider_id {
+        "codex" => Some("https://developers.openai.com/codex/cli"),
+        "claude" => Some("https://docs.anthropic.com/en/docs/claude-code/overview"),
+        "antigravity" => Some("https://antigravity.google/docs/cli/acp"),
+        _ => None,
+    }
+}
+
+/// Converts a desktop dialog file selection into an owned UTF-8 path string.
+fn file_path_to_string(path: FilePath) -> Option<String> {
+    match path {
+        FilePath::Path(path_buf) => Some(path_buf.to_string_lossy().into_owned()),
+        FilePath::Url(_) => None,
+    }
+}
+
 /// Converts a Doot theme preference to Tauri's optional native window theme override.
 pub fn to_tauri_theme(preference: ThemePreference) -> Option<Theme> {
     match preference {
@@ -112,7 +251,7 @@ pub fn window_background_color(preference: ThemePreference) -> Option<Color> {
     }
 }
 
-/// Builds a pre-paint initialization script that sets `.dark` and `colorScheme` before first paint.
+/// Builds a pre-paint initialization script that safely applies `.dark` even if `documentElement` is not yet parsed.
 pub fn first_frame_theme_script(preference: ThemePreference) -> String {
     let mode = match preference {
         ThemePreference::System => "system",
@@ -120,7 +259,7 @@ pub fn first_frame_theme_script(preference: ThemePreference) -> String {
         ThemePreference::Dark => "dark",
     };
     format!(
-        "(function(){{var m='{mode}';var d=m==='dark'||(m==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);var r=document.documentElement;r.classList.toggle('dark',d);r.style.colorScheme=d?'dark':'light';}})();"
+        "(function(){{var m='{mode}';function a(){{var r=document.documentElement;if(!r)return false;var d=m==='dark'||(m==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);r.classList.toggle('dark',d);r.style.colorScheme=d?'dark':'light';return true;}}if(!a()){{document.addEventListener('DOMContentLoaded',a,{{once:true}});}}}})();"
     )
 }
 
@@ -145,5 +284,53 @@ mod tests {
         assert!(first_frame_theme_script(ThemePreference::Dark).contains("var m='dark'"));
         assert!(first_frame_theme_script(ThemePreference::Light).contains("var m='light'"));
         assert!(first_frame_theme_script(ThemePreference::System).contains("var m='system'"));
+    }
+
+    /// Verifies provider path patches strip quotes, persist non-empty paths, and remove cleared entries.
+    #[test]
+    fn normalizes_and_clears_provider_path_patches() {
+        let mut settings = DesktopSettings::default();
+        apply_provider_path_patch(
+            &mut settings,
+            ProviderPathPatch {
+                provider: " codex ".into(),
+                executable_path: Some(r#"  "C:\Tools\codex.exe"  "#.into()),
+            },
+        );
+        assert_eq!(
+            settings
+                .providers
+                .get("codex")
+                .and_then(|pref| pref.executable_path.as_deref()),
+            Some(r"C:\Tools\codex.exe")
+        );
+
+        apply_provider_path_patch(
+            &mut settings,
+            ProviderPathPatch {
+                provider: "codex".into(),
+                executable_path: Some("   ".into()),
+            },
+        );
+        assert!(!settings.providers.contains_key("codex"));
+    }
+
+    /// Verifies external provider documentation lookup allows only static official URLs.
+    #[test]
+    fn allowlists_only_known_provider_docs_urls() {
+        assert_eq!(
+            allowlisted_provider_docs_url("codex"),
+            Some("https://developers.openai.com/codex/cli")
+        );
+        assert_eq!(
+            allowlisted_provider_docs_url("claude"),
+            Some("https://docs.anthropic.com/en/docs/claude-code/overview")
+        );
+        assert_eq!(
+            allowlisted_provider_docs_url("antigravity"),
+            Some("https://antigravity.google/docs/cli/acp")
+        );
+        assert_eq!(allowlisted_provider_docs_url("https://evil.example"), None);
+        assert_eq!(allowlisted_provider_docs_url(""), None);
     }
 }

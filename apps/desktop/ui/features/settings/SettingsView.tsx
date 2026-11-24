@@ -2,13 +2,16 @@
  * Renders the active ZCode-style settings section inside the floating main canvas.
  * Pairs with SettingsSidebar on the left (modeled on zcode-settings-dark.png).
  */
-import { FolderOpen, Monitor, Moon, Sun } from "lucide-react";
+import { FolderOpen, Monitor, Moon, RefreshCw, Sun } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { LanguagePreference, ThemePreference } from "@/agent/shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ProviderSetupPanel } from "@/features/providers/ProviderSetupPanel";
+import { useCoreProviders } from "@/features/providers/useCoreProviders";
 import { useShellStore } from "@/features/shell/shellStore";
 import { APP_SHORTCUTS, formatShortcutKeys } from "@/lib/shortcuts";
 
@@ -31,6 +34,7 @@ export function SettingsView() {
   const setTheme = useShellStore((state) => state.setTheme);
   const setLanguage = useShellStore((state) => state.setLanguage);
   const openLogDir = useShellStore((state) => state.openLogDir);
+  const { anyProbing, recheckAll } = useCoreProviders();
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-10 pt-4 pb-12">
@@ -131,6 +135,38 @@ export function SettingsView() {
                 </ToggleGroup>
               </div>
             </div>
+          </>
+        )}
+
+        {section === "providers" && (
+          <>
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div className="flex flex-col gap-1.5">
+                <h1 className="text-ui-xl font-semibold tracking-tight text-foreground">
+                  {t("settings.providersTitle")}
+                </h1>
+                <p className="text-ui-sm text-muted-foreground">
+                  {t("settings.providersDescription")}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={anyProbing}
+                onClick={() => void recheckAll()}
+                className="text-ui-control"
+              >
+                {anyProbing ? (
+                  <Spinner data-icon="inline-start" />
+                ) : (
+                  <RefreshCw data-icon="inline-start" />
+                )}
+                {t("provider.recheckAll")}
+              </Button>
+            </div>
+
+            <ProviderSetupPanel />
           </>
         )}
 

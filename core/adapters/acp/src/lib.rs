@@ -33,8 +33,8 @@ use doot_adapter_support::{
 };
 use doot_provider_api::{
     Interaction, InteractionOption, InteractionReply, InteractionRequest, ProviderAdapter,
-    ProviderCapabilities, ProviderCommand, ProviderDescription, ProviderEvent, ProviderFuture,
-    ProviderSession, ProviderSettings, ProviderStatus, SessionContext,
+    ProviderAuthStatus, ProviderCapabilities, ProviderCommand, ProviderDescription, ProviderEvent,
+    ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus, SessionContext,
 };
 
 // Onboarding declaration for one ACP agent: bin is the user-installed global command, and args select ACP mode.
@@ -43,6 +43,27 @@ pub struct AcpAgentDef {
     pub name: &'static str,
     pub bin: &'static str,
     pub args: &'static [&'static str],
+    pub version_timeout_secs: u64,
+    pub windows_local_app_data_subpath: Option<&'static str>,
+}
+
+impl AcpAgentDef {
+    /// Creates a standard ACP agent declaration with the default 6-second probe budget.
+    pub const fn standard(
+        id: &'static str,
+        name: &'static str,
+        bin: &'static str,
+        args: &'static [&'static str],
+    ) -> Self {
+        Self {
+            id,
+            name,
+            bin,
+            args,
+            version_timeout_secs: 6,
+            windows_local_app_data_subpath: None,
+        }
+    }
 }
 
 pub struct AcpAdapter {
@@ -75,18 +96,22 @@ impl ProviderAdapter for AcpAdapter {
     }
 
     fn probe(&self, settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
-        let bin = self.def.bin;
+        let def = self.def;
         Box::pin(async move {
             let result = async {
-                let path = locate(bin, &settings)?;
-                let version = process::read_version(process::cli_command(&path)?, bin).await?;
-                Ok((path, version))
+                let path = locate(def, &settings)?;
+                let deadline = Duration::from_secs(def.version_timeout_secs.max(1));
+                let version =
+                    process::read_version_within(process::cli_command(&path)?, def.name, deadline)
+                        .await?;
+                Ok::<_, String>((path, version))
             }
             .await;
             match result {
                 Ok((executable_path, version)) => ProviderStatus::Available {
                     executable_path: Some(executable_path),
                     version,
+                    auth: ProviderAuthStatus::Unknown { detail: None },
                 },
                 Err(reason) => ProviderStatus::Unavailable { reason },
             }
@@ -96,7 +121,7 @@ impl ProviderAdapter for AcpAdapter {
     fn connect(&self, context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>> {
         let def = self.def;
         Box::pin(async move {
-            let path = locate(def.bin, &context.settings)?;
+            let path = locate(def, &context.settings)?;
             let mut command = process::cli_command(&path)?;
             command.args(def.args).current_dir(&context.workspace);
             let (child, stdin, stdout) = process::spawn_piped(command)?;
@@ -108,10 +133,28 @@ impl ProviderAdapter for AcpAdapter {
     }
 }
 
-fn locate(bin: &str, settings: &ProviderSettings) -> Result<std::path::PathBuf, String> {
-    process::resolve_executable(bin, settings.executable_path.as_deref(), |path| {
-        process::native_entry(path).or_else(|| process::node_script_entry(path))
-    })
+/// Resolves an ACP agent executable from a custom override, PATH, or declared vendor install dirs.
+fn locate(def: &AcpAgentDef, settings: &ProviderSettings) -> Result<std::path::PathBuf, String> {
+    let mut fallbacks = Vec::new();
+    if let (Some(subpath), Some(dir)) = (
+        def.windows_local_app_data_subpath,
+        process::local_app_data_dir(),
+    ) {
+        fallbacks.push(dir.join(subpath));
+    }
+    if let Some(dir) = process::local_bin_dir() {
+        fallbacks.push(dir);
+    }
+    process::resolve_executable_with_fallbacks(
+        def.bin,
+        settings.executable_path.as_deref(),
+        &fallbacks,
+        |path| {
+            process::native_entry(path)
+                .or_else(|| process::node_script_entry(path))
+                .or_else(|| process::cmd_shim_entry(path))
+        },
+    )
 }
 
 async fn run(

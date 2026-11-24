@@ -3,8 +3,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import {
-  APP_SHORTCUTS,
   formatShortcutKeys,
+  getShortcutSpec,
   matchAppShortcut,
 } from "./shortcuts";
 
@@ -24,6 +24,12 @@ function keyEvent(overrides: Partial<KeyboardEvent>): KeyboardEvent {
 
 describe("shortcuts", () => {
   test("matches Ctrl shortcuts on Windows/Linux and Cmd shortcuts on macOS", () => {
+    expect(
+      matchAppShortcut(keyEvent({ key: "n", ctrlKey: true }), "windows"),
+    ).toBe("new-task");
+    expect(
+      matchAppShortcut(keyEvent({ key: "n", metaKey: true }), "macos"),
+    ).toBe("new-task");
     expect(
       matchAppShortcut(keyEvent({ key: "b", ctrlKey: true }), "windows"),
     ).toBe("toggle-sidebar");
@@ -54,11 +60,22 @@ describe("shortcuts", () => {
   });
 
   test("formats platform-specific shortcut labels", () => {
-    expect(formatShortcutKeys(APP_SHORTCUTS[0], "windows")).toEqual([
+    expect(formatShortcutKeys(getShortcutSpec("new-task"), "windows")).toEqual([
       "Ctrl",
-      "B",
+      "N",
     ]);
-    expect(formatShortcutKeys(APP_SHORTCUTS[0], "macos")).toEqual(["⌘", "B"]);
-    expect(formatShortcutKeys(APP_SHORTCUTS[2], "windows")).toEqual(["Esc"]);
+    expect(formatShortcutKeys(getShortcutSpec("new-task"), "macos")).toEqual([
+      "⌘",
+      "N",
+    ]);
+    expect(
+      formatShortcutKeys(getShortcutSpec("toggle-sidebar"), "windows"),
+    ).toEqual(["Ctrl", "B"]);
+    expect(
+      formatShortcutKeys(getShortcutSpec("toggle-sidebar"), "macos"),
+    ).toEqual(["⌘", "B"]);
+    expect(
+      formatShortcutKeys(getShortcutSpec("close-view"), "windows"),
+    ).toEqual(["Esc"]);
   });
 });

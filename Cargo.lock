@@ -979,6 +979,7 @@ dependencies = [
  "doot-provider-api",
  "doot-runtime-testing",
  "dunce",
+ "serde_json",
  "tempfile",
  "tokio",
  "uuid",

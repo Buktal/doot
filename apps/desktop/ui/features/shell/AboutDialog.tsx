@@ -1,5 +1,5 @@
 /**
- * Renders the compact About and Diagnostics dialog reachable from the sidebar footer or macOS menu.
+ * Renders the compact About and Diagnostics dialog reachable from the title bar Help trigger or macOS menu.
  * Follows DESIGN.md's registered rounded-2xl exception for top-level dialog shells.
  */
 import { FolderOpen, Settings } from "lucide-react";

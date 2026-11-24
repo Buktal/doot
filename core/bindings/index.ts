@@ -9,6 +9,7 @@ export type {
   InteractionOption,
   InteractionReply,
   InteractionRequest,
+  ProviderAuthStatus,
   ProviderCapabilities,
   ProviderCommand,
   ProviderDescription,
@@ -20,4 +21,11 @@ export type {
   TurnStatus,
 } from "../provider-api/bindings/contracts";
 
-export type { Thread, ThreadChange, ThreadEvent, ThreadSnapshot, Turn } from "./contracts";
+export type {
+  Thread,
+  ThreadChange,
+  ThreadEvent,
+  ThreadSnapshot,
+  Turn,
+  Workspace,
+} from "./contracts";

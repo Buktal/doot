@@ -16,7 +16,8 @@ const RAW_PALETTE_CLASS =
   /(?:^|[\s"'`])(?:[a-z0-9-]+:)*(?:bg|text|border|ring)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d+(?:\/\d+)?(?=[\s"'`]|$)/g;
 const ADHOC_OPACITY_CLASS =
   /(?:^|[\s"'`])(?:[a-z0-9-]+:)*(?:bg|text|border|ring)-(?:white|black|[a-z-]+)\/\d+(?=[\s"'`]|$)/g;
-const RAW_COLOR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\boklch\(/g;
+const RAW_COLOR_LITERAL =
+  /#[0-9a-fA-F]{3,8}\b|\b(?:oklch|rgb|rgba|hsl|hsla)\(/g;
 const CSS_TOKEN_DECL = /^\s*(--[a-z0-9-]+)\s*:/gm;
 
 const violations = [];
@@ -74,7 +75,10 @@ function checkCssFile(file) {
 }
 
 for (const file of walkFiles(UI_ROOT)) {
-  if (file.endsWith(".tsx")) {
+  if (
+    file.endsWith(".tsx") ||
+    (file.endsWith(".ts") && !file.endsWith(".test.ts"))
+  ) {
     checkScriptFile(file);
   } else if (file.endsWith(".css")) {
     checkCssFile(file);

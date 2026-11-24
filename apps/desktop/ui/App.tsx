@@ -4,13 +4,20 @@
  */
 import "./App.css";
 import { AlertCircle, X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { subscribeMenuActions } from "@/agent/shell";
 import { notifyMainWindowReady } from "@/agent/startup";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { OnboardingView } from "@/features/providers/OnboardingView";
+import {
+  isInitialOnboardingProbing,
+  shouldShowFirstLaunchOnboarding,
+} from "@/features/providers/providerReadiness";
+import { useCoreProviders } from "@/features/providers/useCoreProviders";
 import { SettingsSidebar } from "@/features/settings/SettingsSidebar";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { AboutDialog } from "@/features/shell/AboutDialog";
@@ -18,6 +25,8 @@ import { HomeView } from "@/features/shell/HomeView";
 import { Sidebar } from "@/features/shell/Sidebar";
 import { useShellStore } from "@/features/shell/shellStore";
 import { TitleBar } from "@/features/shell/TitleBar";
+import { ThreadView } from "@/features/threads/ThreadView";
+import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
 import { matchAppShortcut } from "@/lib/shortcuts";
 import { watchSystemTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -25,20 +34,60 @@ import { cn } from "@/lib/utils";
 // Root desktop shell mounting the full-height sidebar and inset rounded work canvas.
 function App() {
   const { t } = useTranslation();
+  const hydrated = useShellStore((state) => state.hydrated);
   const activeView = useShellStore((state) => state.activeView);
   const sidebarOpen = useShellStore((state) => state.sidebarOpen);
   const theme = useShellStore((state) => state.settings.theme);
+  const onboardingDismissed = useShellStore(
+    (state) => state.settings.onboardingDismissed,
+  );
   const platform = useShellStore((state) => state.hostInfo.platform);
   const errorKey = useShellStore((state) => state.errorKey);
+  const errorMessage = useShellStore((state) => state.errorMessage);
   const bootstrap = useShellStore((state) => state.bootstrap);
   const dismissError = useShellStore((state) => state.dismissError);
+  const { readinessMap } = useCoreProviders();
+  const { workspaces, activeThread, relocateWorkspaceWithPicker } =
+    useWorkspaces();
+  const [onboardingEngaged, setOnboardingEngaged] = useState(false);
+
+  const initialProbing = isInitialOnboardingProbing({
+    hydrated,
+    onboardingDismissed,
+    readinessMap,
+  });
+  const needsOnboarding = shouldShowFirstLaunchOnboarding({
+    hydrated,
+    onboardingDismissed,
+    readinessMap,
+  });
+
+  useEffect(() => {
+    if (onboardingDismissed) {
+      setOnboardingEngaged(false);
+    } else if (needsOnboarding) {
+      setOnboardingEngaged(true);
+    }
+  }, [needsOnboarding, onboardingDismissed]);
+
+  const showOnboarding =
+    !onboardingDismissed && (needsOnboarding || onboardingEngaged);
+
+  const activeThreadWorkspace = activeThread
+    ? (workspaces.find(
+        (ws) =>
+          ws.id === activeThread.workspaceId ||
+          ws.path === activeThread.workspace,
+      ) ?? null)
+    : null;
+  const visibleError = errorMessage ?? (errorKey ? t(errorKey) : null);
 
   useEffect(() => {
     notifyMainWindowReady();
     void bootstrap();
   }, [bootstrap]);
 
-  useEffect(() => watchSystemTheme(theme, () => {}), [theme]);
+  useEffect(() => watchSystemTheme(theme), [theme]);
 
   useEffect(() => {
     let active = true;
@@ -67,7 +116,10 @@ function App() {
       const matched = matchAppShortcut(event, platform);
       if (!matched) return;
       const store = useShellStore.getState();
-      if (matched === "toggle-sidebar") {
+      if (matched === "new-task") {
+        event.preventDefault();
+        store.startNewTask();
+      } else if (matched === "toggle-sidebar") {
         event.preventDefault();
         store.toggleSidebar();
       } else if (matched === "open-settings") {
@@ -101,7 +153,7 @@ function App() {
           <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-background text-foreground">
             <TitleBar />
 
-            {errorKey && (
+            {visibleError && (
               <div className="shrink-0 px-8 pt-2">
                 <Alert
                   variant="destructive"
@@ -114,7 +166,7 @@ function App() {
                         {t("errors.title")}
                       </AlertTitle>
                       <AlertDescription className="text-ui-sm text-destructive-surface-foreground">
-                        {t(errorKey)}
+                        {visibleError}
                       </AlertDescription>
                     </div>
                   </div>
@@ -132,7 +184,26 @@ function App() {
               </div>
             )}
 
-            {activeView === "settings" ? <SettingsView /> : <HomeView />}
+            {activeView === "settings" ? (
+              <SettingsView />
+            ) : initialProbing && !onboardingEngaged ? (
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 pb-12 text-muted-foreground">
+                <Spinner className="size-5" />
+                <span className="text-ui-control">
+                  {t("onboarding.checking")}
+                </span>
+              </div>
+            ) : showOnboarding ? (
+              <OnboardingView />
+            ) : activeThread ? (
+              <ThreadView
+                thread={activeThread}
+                workspace={activeThreadWorkspace}
+                onRelocateWorkspace={relocateWorkspaceWithPicker}
+              />
+            ) : (
+              <HomeView />
+            )}
           </main>
         </div>
 

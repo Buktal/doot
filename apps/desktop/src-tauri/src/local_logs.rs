@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 const LOG_NAME: &str = "doot";
 const MAX_FILE_BYTES: u64 = 5 * 1024 * 1024;
+const MAX_TOTAL_BYTES: u64 = 50 * 1024 * 1024;
 const ARCHIVE_COUNT: usize = 9;
 const RETENTION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const SWEEP_INTERVAL: Duration = Duration::from_secs(60 * 60);
@@ -188,10 +189,13 @@ async fn maintain(
     }
 }
 
-// Expires only Doot log files and rejects oversized files left by previous builds.
+// Expires aged logs and trims the oldest closed archives whenever total size exceeds ~50 MiB.
 fn sweep(directory: &Path, now: SystemTime, include_active: bool) -> io::Result<()> {
     let active_name = format!("{LOG_NAME}.log");
     let archive_prefix = format!("{LOG_NAME}_");
+    let mut total_bytes: u64 = 0;
+    let mut archives: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
+
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
         let name = entry.file_name();
@@ -199,7 +203,7 @@ fn sweep(directory: &Path, now: SystemTime, include_active: bool) -> io::Result<
         let is_active = name == active_name;
         let is_archive = name.starts_with(&archive_prefix)
             && (name.ends_with(".log") || name.ends_with(".log.bak"));
-        if !(is_archive || (include_active && is_active)) {
+        if !is_archive && !is_active {
             continue;
         }
         let kind = entry.file_type()?;
@@ -208,12 +212,33 @@ fn sweep(directory: &Path, now: SystemTime, include_active: bool) -> io::Result<
                 "The active log path is not a regular file",
             ));
         }
-        if kind.is_file() {
-            let metadata = entry.metadata()?;
-            let age = now.duration_since(metadata.modified()?).unwrap_or_default();
-            if age >= RETENTION || metadata.len() > MAX_FILE_BYTES {
-                fs::remove_file(entry.path())?;
+        if !kind.is_file() {
+            continue;
+        }
+        let metadata = entry.metadata()?;
+        let modified = metadata.modified().unwrap_or(UNIX_EPOCH);
+        let size = metadata.len();
+        let age = now.duration_since(modified).unwrap_or_default();
+
+        if age >= RETENTION && (is_archive || include_active) {
+            fs::remove_file(entry.path())?;
+            continue;
+        }
+        total_bytes = total_bytes.saturating_add(size);
+        if is_archive {
+            archives.push((modified, size, entry.path()));
+        }
+    }
+
+    if total_bytes > MAX_TOTAL_BYTES {
+        // Delete oldest archives first until total log footprint falls within the ~50 MiB budget.
+        archives.sort_by_key(|(modified, _, _)| *modified);
+        for (_, size, path) in archives {
+            if total_bytes <= MAX_TOTAL_BYTES {
+                break;
             }
+            fs::remove_file(path)?;
+            total_bytes = total_bytes.saturating_sub(size);
         }
     }
     Ok(())
@@ -223,7 +248,7 @@ fn sweep(directory: &Path, now: SystemTime, include_active: bool) -> io::Result<
 mod tests {
     use super::*;
 
-    // Removes only expired or oversized logs, while retaining the active log during a sweep.
+    /// Removes expired logs while keeping fresh archives (including slightly-over-5MiB rotations) and unrelated files.
     #[test]
     fn sweeps_only_owned_closed_logs() {
         let directory = tempfile::tempdir().unwrap();
@@ -235,18 +260,45 @@ mod tests {
                 .set_modified(old)
                 .unwrap();
         }
-        File::create(directory.path().join("doot_large.log"))
-            .unwrap()
-            .set_len(MAX_FILE_BYTES + 1)
-            .unwrap();
+        let fresh_rotated = File::create(directory.path().join("doot_fresh.log")).unwrap();
+        fresh_rotated.set_len(MAX_FILE_BYTES + 256).unwrap();
+        fresh_rotated.set_modified(now).unwrap();
 
         sweep(directory.path(), now, false).unwrap();
         assert!(directory.path().join("doot.log").exists());
         assert!(directory.path().join("unrelated.log").exists());
+        assert!(directory.path().join("doot_fresh.log").exists());
         assert!(!directory.path().join("doot_old.log").exists());
-        assert!(!directory.path().join("doot_large.log").exists());
 
         sweep(directory.path(), now, true).unwrap();
         assert!(!directory.path().join("doot.log").exists());
+    }
+
+    /// Retains archives right at the ~50 MiB budget and prunes the oldest archive once exceeded.
+    #[test]
+    fn trims_oldest_archives_when_total_exceeds_budget() {
+        let directory = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let chunk = MAX_TOTAL_BYTES / 5;
+        for index in 0..5 {
+            let file = File::create(directory.path().join(format!("doot_{index}.log"))).unwrap();
+            file.set_len(chunk).unwrap();
+            file.set_modified(now - Duration::from_secs((10 - index) as u64))
+                .unwrap();
+        }
+
+        // At exact budget: all 5 archives remain.
+        sweep(directory.path(), now, false).unwrap();
+        assert!(directory.path().join("doot_0.log").exists());
+
+        // Pushing over the budget trims the oldest archive (`doot_0.log`) while keeping newer ones.
+        let active = File::create(directory.path().join("doot.log")).unwrap();
+        active.set_len(1024).unwrap();
+        active.set_modified(now).unwrap();
+
+        sweep(directory.path(), now, false).unwrap();
+        assert!(!directory.path().join("doot_0.log").exists());
+        assert!(directory.path().join("doot_4.log").exists());
+        assert!(directory.path().join("doot.log").exists());
     }
 }

@@ -8,6 +8,12 @@ export type InteractionReply = { "type": "choose", optionId: string, } | { "type
 
 export type InteractionRequest = { id: string, turnId: string, } & ({ "kind": "approval", title: string, detail: string, options: Array<InteractionOption>, } | { "kind": "question", questions: Array<Question>, });
 
+/**
+ * Account authentication status reported independently of CLI launchability.
+ * Keeps unknown or unsupported probes distinct from confirmed unauthenticated states.
+ */
+export type ProviderAuthStatus = { "status": "authenticated", label: string | null, account: string | null, } | { "status": "unauthenticated", detail: string | null, } | { "status": "unknown", detail: string | null, };
+
 export type ProviderCapabilities = { textStreaming: boolean, interrupt: boolean, approval: boolean, question: boolean, resume: boolean, };
 
 export type ProviderCommand = { "type": "start", turnId: string, prompt: string, } | { "type": "interrupt", turnId: string, } | { "type": "respond", requestId: string, reply: InteractionReply, } | { "type": "shutdown" };
@@ -18,7 +24,11 @@ export type ProviderEvent = { "type": "sessionBound", turnId: string, nativeSess
 
 export type ProviderSettings = { provider: string, executablePath: string | null, serverUrl: string | null, };
 
-export type ProviderStatus = { "status": "available", version: string, executablePath: string | null, } | { "status": "unavailable", reason: string, };
+/**
+ * Probe result separating CLI executable availability from account login status.
+ * Only `Available` carries version, resolved path, and independent authentication state.
+ */
+export type ProviderStatus = { "status": "available", version: string, executablePath: string | null, auth: ProviderAuthStatus, } | { "status": "unavailable", reason: string, };
 
 export type Question = { id: string, prompt: string, options: Array<InteractionOption>, multiple: boolean, allowsText: boolean, sensitive: boolean, };
 

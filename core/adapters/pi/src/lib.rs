@@ -15,9 +15,9 @@ use doot_adapter_support::{
     turn::{NativeOutcome, TurnDriver},
 };
 use doot_provider_api::{
-    InteractionReply, InteractionRequest, ProviderAdapter, ProviderCapabilities, ProviderCommand,
-    ProviderDescription, ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings,
-    ProviderStatus, SessionContext,
+    InteractionReply, InteractionRequest, ProviderAdapter, ProviderAuthStatus,
+    ProviderCapabilities, ProviderCommand, ProviderDescription, ProviderEvent, ProviderFuture,
+    ProviderSession, ProviderSettings, ProviderStatus, SessionContext,
 };
 
 // The approval extension loads inside the Pi process; its source is embedded in this crate
@@ -56,6 +56,7 @@ impl ProviderAdapter for PiAdapter {
                 Ok((executable_path, version)) => ProviderStatus::Available {
                     executable_path: Some(executable_path),
                     version,
+                    auth: ProviderAuthStatus::Unknown { detail: None },
                 },
                 Err(reason) => ProviderStatus::Unavailable { reason },
             }

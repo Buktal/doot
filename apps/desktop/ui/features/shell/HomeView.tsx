@@ -1,16 +1,23 @@
 /**
  * Renders the centered ZCode-inspired home workbench canvas (modeled on zcode-home-dark.png).
- * Features a subtle brand watermark, time-of-day greeting, double-layered composer, and starter pills.
+ * Features a subtle brand watermark, time-of-day greeting, double-layered composer with real workspace/branch and multi-provider selectors, and starter pills.
  */
 
 import {
+  AlertTriangle,
+  ArrowRight,
   ArrowUp,
   Bug,
+  Check,
   ChevronDown,
+  Folder,
   FolderOpen,
+  FolderPlus,
   GitBranch,
   Layers,
   Plus,
+  RefreshCw,
+  Settings,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -19,8 +26,21 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BrandWatermark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Spinner } from "@/components/ui/spinner";
+import { readinessBadgeSpec } from "@/features/providers/providerReadiness";
+import { useCoreProviders } from "@/features/providers/useCoreProviders";
 import { useShellStore } from "@/features/shell/shellStore";
+import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
+import { truncatePathMiddle } from "@/features/workspaces/workspaceUtils";
 import { isImeComposing } from "@/lib/shortcuts";
+import { cn } from "@/lib/utils";
 
 // Picks a natural time-of-day greeting translation key based on local wall-clock hour.
 function greetingKeyForHour(hour: number): string {
@@ -33,30 +53,82 @@ function greetingKeyForHour(hour: number): string {
 export function HomeView() {
   const { t } = useTranslation();
   const setActiveView = useShellStore((state) => state.setActiveView);
+  const selectWorkspace = useShellStore((state) => state.selectWorkspace);
+  const openProviderSettings = useShellStore(
+    (state) => state.openProviderSettings,
+  );
+  const { providers, activeProvider, selectProvider } = useCoreProviders();
+  const {
+    workspaces,
+    activeWorkspace,
+    isBusy,
+    hostActionsAvailable,
+    openWorkspaceWithPicker,
+    relocateWorkspaceWithPicker,
+    createWorkspaceThread,
+  } = useWorkspaces();
   const [draft, setDraft] = useState("");
   const [noticeVisible, setNoticeVisible] = useState(false);
 
   const hasDraft = draft.trim().length > 0;
   const greetingKey = greetingKeyForHour(new Date().getHours());
+  const activeBadge = readinessBadgeSpec(activeProvider.readiness.kind);
+  const activeShortName = t(activeProvider.meta.shortNameKey);
+  const workspaceMissing =
+    activeWorkspace !== null && !activeWorkspace.available;
+  const needsSetup =
+    activeProvider.readiness.kind === "cli-missing" ||
+    activeProvider.readiness.kind === "path-invalid" ||
+    activeProvider.readiness.kind === "cli-unavailable" ||
+    activeProvider.readiness.kind === "unauthenticated";
 
-  // Surfaces a calm readiness notice until Provider onboarding and workspace binding land.
-  const handleAttemptSend = () => {
-    if (!hasDraft) return;
-    setNoticeVisible(true);
+  const noticeText = workspaceMissing
+    ? t("home.workspaceMissingNotice")
+    : activeProvider.readiness.kind === "checking"
+      ? t("home.providerCheckingNotice", { name: activeShortName })
+      : activeProvider.readiness.kind === "auth-unknown"
+        ? t("home.providerAuthUnknownNotice", { name: activeShortName })
+        : t("home.workspaceNotSelectedNotice", { name: activeShortName });
+
+  // Creates a bound thread for the active workspace and carries any typed draft into memory.
+  const handleCreateOrPrompt = async () => {
+    if (isBusy) return;
+    if (!activeWorkspace) {
+      setNoticeVisible(true);
+      if (hostActionsAvailable) {
+        await openWorkspaceWithPicker();
+      }
+      return;
+    }
+    if (!activeWorkspace.available) {
+      setNoticeVisible(true);
+      return;
+    }
+    const created = await createWorkspaceThread({
+      workspace: activeWorkspace,
+      providerId: activeProvider.meta.id,
+      initialDraft: draft,
+    });
+    if (created) {
+      setDraft("");
+      setNoticeVisible(false);
+    }
   };
 
-  // Handles Enter-to-send while yielding cleanly to active CJK IME composition.
+  // Handles Enter-to-create while yielding cleanly to active CJK IME composition.
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (isImeComposing(event.nativeEvent)) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      handleAttemptSend();
+      if (hasDraft) {
+        void handleCreateOrPrompt();
+      }
     }
   };
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 pb-14">
-      <BrandWatermark className="absolute top-12 size-64" />
+      <BrandWatermark className="pointer-events-none absolute top-12 size-64" />
 
       <div className="relative z-10 flex w-full max-w-2xl flex-col items-center gap-7">
         <h1 className="text-center text-ui-xl font-semibold tracking-tight text-foreground">
@@ -65,30 +137,155 @@ export function HomeView() {
 
         <div className="flex w-full flex-col rounded-2xl border border-border bg-composer-tray p-1.5 shadow-composer-soft transition-colors focus-within:border-border-hover">
           <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 pt-1 pb-2">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setNoticeVisible(true)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-ui-control text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <FolderOpen className="size-3.5 text-muted-foreground" />
-                <span>{t("home.workspacePlaceholder")}</span>
-                <ChevronDown className="size-3 text-subtle-foreground" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setNoticeVisible(true)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-ui-control text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <GitBranch className="size-3.5 text-subtle-foreground" />
-                <span>{t("home.branchPlaceholder")}</span>
-              </button>
+            <div className="flex min-w-0 items-center gap-1">
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <button
+                      type="button"
+                      className="inline-flex h-7 max-w-52 items-center gap-1.5 rounded-md px-2 text-ui-control text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                  }
+                >
+                  {workspaceMissing ? (
+                    <AlertTriangle className="size-3.5 shrink-0 text-warning" />
+                  ) : (
+                    <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="truncate">
+                    {activeWorkspace
+                      ? activeWorkspace.name
+                      : t("home.workspacePlaceholder")}
+                  </span>
+                  <ChevronDown className="size-3 shrink-0 text-subtle-foreground" />
+                </DropdownMenuTrigger>
+
+                <DropdownMenuContent
+                  align="start"
+                  side="bottom"
+                  sideOffset={6}
+                  className="w-72 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground"
+                >
+                  {workspaces.length > 0 && (
+                    <div className="px-2.5 py-1 text-ui-xs font-medium text-subtle-foreground">
+                      {t("home.recentWorkspacesLabel")}
+                    </div>
+                  )}
+
+                  {workspaces.map((ws) => {
+                    const isSelected = activeWorkspace?.id === ws.id;
+                    return (
+                      <DropdownMenuItem
+                        key={ws.id}
+                        onClick={() => {
+                          selectWorkspace(ws.id);
+                          setNoticeVisible(false);
+                        }}
+                        className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-ui-control"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          {ws.available ? (
+                            <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" />
+                          ) : (
+                            <AlertTriangle className="size-3.5 shrink-0 text-warning" />
+                          )}
+                          <div className="flex min-w-0 flex-col">
+                            <span className="truncate font-medium text-foreground">
+                              {ws.name}
+                            </span>
+                            <span className="truncate font-mono text-ui-xs text-muted-foreground">
+                              {ws.available
+                                ? truncatePathMiddle(ws.path, 34)
+                                : t("sidebar.workspaceMissing")}
+                            </span>
+                          </div>
+                        </div>
+                        {isSelected && (
+                          <Check className="size-3.5 shrink-0 text-foreground" />
+                        )}
+                      </DropdownMenuItem>
+                    );
+                  })}
+
+                  {workspaces.length > 0 && (
+                    <DropdownMenuSeparator className="my-1 bg-border-subtle" />
+                  )}
+
+                  <DropdownMenuItem
+                    disabled={!hostActionsAvailable}
+                    onClick={() => void openWorkspaceWithPicker()}
+                    className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-ui-control text-foreground"
+                  >
+                    <FolderPlus className="size-3.5 text-muted-foreground" />
+                    <span>{t("home.openWorkspaceMenuAction")}</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              {workspaceMissing && activeWorkspace ? (
+                <button
+                  type="button"
+                  disabled={!hostActionsAvailable}
+                  onClick={() =>
+                    void relocateWorkspaceWithPicker(activeWorkspace.id)
+                  }
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-ui-xs font-medium text-warning transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <RefreshCw className="size-3" />
+                  <span>{t("home.workspaceMissingChip")}</span>
+                </button>
+              ) : activeWorkspace ? (
+                activeWorkspace.isGitRepo && activeWorkspace.gitBranch ? (
+                  <span
+                    title={activeWorkspace.path}
+                    className="inline-flex h-7 max-w-44 items-center gap-1.5 rounded-md px-2 font-mono text-ui-control text-muted-foreground"
+                  >
+                    <GitBranch className="size-3.5 shrink-0 text-subtle-foreground" />
+                    <span className="truncate">
+                      {activeWorkspace.gitBranch}
+                    </span>
+                  </span>
+                ) : (
+                  <span
+                    title={activeWorkspace.path}
+                    className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-ui-control text-muted-foreground"
+                  >
+                    <Folder className="size-3.5 shrink-0 text-subtle-foreground" />
+                    <span>{t("home.plainFolderLabel")}</span>
+                  </span>
+                )
+              ) : (
+                <button
+                  type="button"
+                  disabled={!hostActionsAvailable}
+                  onClick={() => void openWorkspaceWithPicker()}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-ui-control text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <FolderPlus className="size-3.5 text-subtle-foreground" />
+                  <span>{t("sidebar.openWorkspace")}</span>
+                </button>
+              )}
             </div>
 
-            {noticeVisible && (
-              <span className="truncate text-ui-xs text-warning">
-                {t("home.notReadyNotice")}
-              </span>
+            {needsSetup ? (
+              <button
+                type="button"
+                onClick={() => openProviderSettings(activeProvider.meta.id)}
+                className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-ui-xs font-medium text-warning transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span>
+                  {activeProvider.readiness.kind === "unauthenticated"
+                    ? t("home.configureLoginCta", { name: activeShortName })
+                    : t("home.configureProviderCta", { name: activeShortName })}
+                </span>
+                <ArrowRight className="size-3" />
+              </button>
+            ) : (
+              noticeVisible && (
+                <span className="truncate text-ui-xs text-warning">
+                  {noticeText}
+                </span>
+              )
             )}
           </div>
 
@@ -110,43 +307,121 @@ export function HomeView() {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  aria-label={t("home.workspacePlaceholder")}
-                  onClick={() => setNoticeVisible(true)}
+                  disabled={!hostActionsAvailable}
+                  aria-label={t("sidebar.openWorkspace")}
+                  onClick={() => void openWorkspaceWithPicker()}
                   className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Plus className="size-4" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setNoticeVisible(true)}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-ui-sm text-warning transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
+                <span className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-ui-sm text-warning">
                   <ShieldCheck className="size-3.5" />
                   <span>{t("home.permissionReadOnly")}</span>
-                  <ChevronDown className="size-3" />
-                </button>
+                </span>
               </div>
 
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setNoticeVisible(true)}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-ui-sm text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Sparkles className="size-3.5 text-subtle-foreground" />
-                  <span>{t("home.providerPlaceholder")}</span>
-                  <ChevronDown className="size-3 text-subtle-foreground" />
-                </button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label={t("home.switchProviderLabel")}
+                        className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-ui-sm text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                    }
+                  >
+                    {activeProvider.isProbing ? (
+                      <Spinner className="size-3" />
+                    ) : (
+                      <span
+                        className={cn(
+                          "size-1.5 rounded-full",
+                          activeBadge.dotClass,
+                        )}
+                      />
+                    )}
+                    <span className="text-foreground">{activeShortName}</span>
+                    {activeProvider.readiness.kind !== "ready" && (
+                      <span className="text-ui-xs text-muted-foreground">
+                        · {t(activeBadge.labelKey)}
+                      </span>
+                    )}
+                    <ChevronDown className="size-3 text-subtle-foreground" />
+                  </DropdownMenuTrigger>
+
+                  <DropdownMenuContent
+                    align="end"
+                    side="top"
+                    sideOffset={6}
+                    className="w-60 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground"
+                  >
+                    {providers.map((entry) => {
+                      const entryBadge = readinessBadgeSpec(
+                        entry.readiness.kind,
+                      );
+                      const isSelected =
+                        entry.meta.id === activeProvider.meta.id;
+                      return (
+                        <DropdownMenuItem
+                          key={entry.meta.id}
+                          onClick={() => void selectProvider(entry.meta.id)}
+                          className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-ui-control"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            {entry.isProbing ? (
+                              <Spinner className="size-3 shrink-0" />
+                            ) : (
+                              <span
+                                className={cn(
+                                  "size-1.5 shrink-0 rounded-full",
+                                  entryBadge.dotClass,
+                                )}
+                              />
+                            )}
+                            <div className="flex min-w-0 flex-col">
+                              <span className="truncate font-medium text-foreground">
+                                {t(entry.meta.shortNameKey)}
+                              </span>
+                              <span className="truncate text-ui-xs text-muted-foreground">
+                                {t(entryBadge.labelKey)}
+                              </span>
+                            </div>
+                          </div>
+                          {isSelected && (
+                            <Check className="size-3.5 shrink-0 text-foreground" />
+                          )}
+                        </DropdownMenuItem>
+                      );
+                    })}
+
+                    <DropdownMenuSeparator className="my-1 bg-border-subtle" />
+
+                    <DropdownMenuItem
+                      onClick={() =>
+                        openProviderSettings(activeProvider.meta.id)
+                      }
+                      className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-ui-sm text-muted-foreground"
+                    >
+                      <Settings className="size-3.5" />
+                      <span>{t("home.manageProviders")}</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
 
                 <Button
                   type="button"
                   size="icon-sm"
                   aria-label={t("home.send")}
-                  disabled={!hasDraft}
-                  onClick={handleAttemptSend}
+                  disabled={
+                    isBusy ||
+                    workspaceMissing ||
+                    (!activeWorkspace && !hasDraft)
+                  }
+                  onClick={() => void handleCreateOrPrompt()}
                   className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
                 >
-                  <ArrowUp />
+                  {isBusy ? <Spinner className="size-3.5" /> : <ArrowUp />}
                 </Button>
               </div>
             </div>

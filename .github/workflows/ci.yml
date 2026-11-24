@@ -28,6 +28,8 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Check formatting and lint
         run: bunx --no-install biome ci --error-on-warnings --reporter=github
+      - name: Check design system tokens
+        run: bun run check:design
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
           toolchain: stable

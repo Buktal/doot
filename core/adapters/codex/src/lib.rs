@@ -1,6 +1,7 @@
 // Codex adapter: connects to `codex app-server` over stdio with version-negotiated JSON-RPC,
 // covering multi-thread reuse, approval reverse requests, and native session resume.
 mod interaction;
+mod probe;
 
 use std::{path::PathBuf, time::Duration};
 
@@ -39,21 +40,7 @@ impl ProviderAdapter for CodexAdapter {
     }
 
     fn probe(&self, settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
-        Box::pin(async move {
-            let result = async {
-                let path = locate(&settings)?;
-                let version = process::read_version(process::cli_command(&path)?, "Codex").await?;
-                Ok((path, version))
-            }
-            .await;
-            match result {
-                Ok((executable_path, version)) => ProviderStatus::Available {
-                    version,
-                    executable_path: Some(executable_path),
-                },
-                Err(reason) => ProviderStatus::Unavailable { reason },
-            }
-        })
+        Box::pin(probe::run_probe(settings))
     }
 
     fn connect(&self, context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>> {
@@ -70,18 +57,41 @@ impl ProviderAdapter for CodexAdapter {
     }
 }
 
-fn locate(settings: &ProviderSettings) -> Result<PathBuf, String> {
-    process::resolve_executable("codex", settings.executable_path.as_deref(), |path| {
-        process::npm_entry(path, &["@openai/codex/bin/codex.js"])
-    })
+pub(crate) fn locate(settings: &ProviderSettings) -> Result<PathBuf, String> {
+    let mut fallbacks = Vec::new();
+    if let Some(dir) = process::local_app_data_dir() {
+        fallbacks.push(
+            dir.join("Programs")
+                .join("OpenAI")
+                .join("Codex")
+                .join("bin"),
+        );
+    }
+    if let Some(dir) = process::local_bin_dir() {
+        fallbacks.push(dir);
+    }
+    process::resolve_executable_with_fallbacks(
+        "codex",
+        settings.executable_path.as_deref(),
+        &fallbacks,
+        |path| process::npm_entry(path, &["@openai/codex/bin/codex.js"]),
+    )
 }
 
-struct Peer {
-    process: JsonProcess,
+pub(crate) struct Peer {
+    pub(crate) process: JsonProcess,
     next_request: u64,
 }
 
 impl Peer {
+    /// Creates a new JSON-RPC peer wrapping an active `codex app-server` process.
+    pub(crate) fn new(process: JsonProcess) -> Self {
+        Self {
+            process,
+            next_request: 0,
+        }
+    }
+
     async fn send(&mut self, method: &str, params: Value) -> Result<u64, String> {
         self.next_request += 1;
         let id = self.next_request;
@@ -92,8 +102,19 @@ impl Peer {
     }
 
     async fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.call_within(method, params, Duration::from_secs(20))
+            .await
+    }
+
+    /// Sends a JSON-RPC request and awaits its matching response within a caller-supplied deadline.
+    pub(crate) async fn call_within(
+        &mut self,
+        method: &str,
+        params: Value,
+        deadline: Duration,
+    ) -> Result<Value, String> {
         let id = self.send(method, params).await?;
-        timeout(Duration::from_secs(20), async {
+        timeout(deadline, async {
             loop {
                 let frame: Value = self.process.receive().await?.ok_or("Codex 进程已退出")?;
                 if frame.get("method").is_none() && frame["id"].as_u64() == Some(id) {

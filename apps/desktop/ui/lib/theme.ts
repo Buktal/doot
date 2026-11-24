@@ -21,16 +21,10 @@ export function applyThemePreference(preference: ThemePreference): void {
 }
 
 // Subscribes to OS color-scheme changes while the user has "system" selected.
-export function watchSystemTheme(
-  preference: ThemePreference,
-  onChange: () => void,
-): () => void {
+export function watchSystemTheme(preference: ThemePreference): () => void {
   if (preference !== "system") return () => {};
   const media = window.matchMedia(DARK_MEDIA_QUERY);
-  const handleChange = () => {
-    applyThemePreference("system");
-    onChange();
-  };
+  const handleChange = () => applyThemePreference("system");
   media.addEventListener("change", handleChange);
   return () => media.removeEventListener("change", handleChange);
 }

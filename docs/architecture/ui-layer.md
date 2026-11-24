@@ -12,7 +12,7 @@ flowchart TD
     Agent -->|"Tauri IPC"| Runtime["Rust Agent Runtime"]
 ```
 
-当前 UI 为过渡外壳（`App.tsx`、`App.css` 与 `lib/utils.ts` 的 `cn()`），本篇的目录分层与状态三轨随聊天和工作台界面落地。
+当前 UI 已落地 ZCode 风格的桌面壳、设置页与首启引导，会话投影 store 与虚拟列表随第 07 步对话线程界面落地。
 
 三条主裁决，均与三个参考项目的同构实践对齐：
 
@@ -22,10 +22,10 @@ flowchart TD
 
 ## 后端边界（agent/）
 
-- `client.ts` 封装 Tauri IPC 的命令与订阅，是 `@tauri-apps/api` 在 UI 内的唯一 import 点。
+- `ui/agent/`（`client.ts`、`shell.ts`、`startup.ts`）是 `@tauri-apps/api` 在 UI 内的唯一 import 目录，分别收口 Runtime IPC、桌面壳/设置/文件对话框与启动就绪上报。
 - `projection.ts` 把订阅的快照与增量事件投影为线程视图状态。
 - `types.ts` 只从 `@doot/contracts` 重导出，前端不手写 DTO。
-- 平台能力（文件对话框、打开外部链接等）同样经 agent 层包装，组件不感知宿主。
+- 平台能力（文件对话框、打开外部链接、宿主检测等）同样经 agent 层包装，组件不感知宿主。
 
 参考证据：ZCode 把 IPC 收口在 `@zcode/client` 连接层与 `@zcode/services` 服务描述符，组件只经 `useServices()` / `usePlatform()` 访问，`D:\GitHub\ZCode\packages\ui\AGENTS.md` 明文禁止直接调用 `window.zcode`；T3Code 将全部 server 调用收进共享包 `packages/client-runtime`（WS RPC + HTTP client），web/mobile/desktop 三端复用；LoopForge 双前端各有单一 `api()` fetch 包装。共同点：业务组件中零散的后端调用都会被治理回单一出口。
 
@@ -59,8 +59,7 @@ flowchart TD
 ## 样式与令牌
 
 - `apps/desktop/ui/App.css` 是语义色、界面字阶和开发内容默认字号的唯一来源。base-nova 组件引用这套角色。
-- 组件不得引入裸色值或未登记的 Tailwind 调色板类，规则见 DESIGN.md。
-- LoopForge 以 Go 测试守护令牌只出现在 `harness-ui.css`（`web/harness_design_system_test.go`）；本仓现阶段以 DESIGN.md 约定与评审兜底，越界案例出现再引入等价守护。
+- 组件不得引入裸色值或未登记的 Tailwind 调色板类，规则见 DESIGN.md，并由 `scripts/check-design-tokens.mjs`（`bun run check:design`）与 CI 自动校验。
 
 ## 参考项目对照
 

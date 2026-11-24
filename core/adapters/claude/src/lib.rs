@@ -1,6 +1,8 @@
 // Claude Code adapter: locates the system Node and the user-installed Claude CLI, spawns the
 // SDK bridge under bridge/ on demand, and exchanges commands and events over stdio NDJSON;
 // the bridge subproject keeps its own build entry and ships with the desktop package.
+mod probe;
+
 use std::{
     path::{Path, PathBuf},
     time::Duration,
@@ -21,9 +23,9 @@ pub struct ClaudeAdapter {
     bridge: PathBuf,
 }
 
-struct Paths {
-    claude: PathBuf,
-    node: PathBuf,
+pub(crate) struct Paths {
+    pub(crate) claude: PathBuf,
+    pub(crate) node: PathBuf,
 }
 
 impl ClaudeAdapter {
@@ -50,15 +52,7 @@ impl ProviderAdapter for ClaudeAdapter {
 
     fn probe(&self, settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
         let bridge = self.bridge.clone();
-        Box::pin(async move {
-            match probe(&bridge, settings).await {
-                Ok((version, executable_path)) => ProviderStatus::Available {
-                    version,
-                    executable_path: Some(executable_path),
-                },
-                Err(reason) => ProviderStatus::Unavailable { reason },
-            }
-        })
+        Box::pin(async move { probe::run_probe(&bridge, settings).await })
     }
 
     fn connect(&self, context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>> {
@@ -83,23 +77,14 @@ impl ProviderAdapter for ClaudeAdapter {
     }
 }
 
-async fn probe(bridge: &Path, settings: ProviderSettings) -> Result<(String, PathBuf), String> {
-    let paths = locate(bridge, &settings).await?;
-    let mut command = if process::is_node_script(&paths.claude) {
-        let mut command = process::command(&paths.node);
-        command.arg(&paths.claude);
-        command
-    } else {
-        process::command(&paths.claude)
-    };
-    command.env("DISABLE_AUTOUPDATER", "1");
-    let version = process::read_version(command, "Claude Code").await?;
-    Ok((version, paths.claude))
-}
-
-async fn locate(bridge: &Path, settings: &ProviderSettings) -> Result<Paths, String> {
-    let claude =
-        process::resolve_executable("claude", settings.executable_path.as_deref(), claude_entry)?;
+pub(crate) async fn locate(bridge: &Path, settings: &ProviderSettings) -> Result<Paths, String> {
+    let fallbacks: Vec<PathBuf> = process::local_bin_dir().into_iter().collect();
+    let claude = process::resolve_executable_with_fallbacks(
+        "claude",
+        settings.executable_path.as_deref(),
+        &fallbacks,
+        claude_entry,
+    )?;
     let node = process::resolve_executable("node", None, process::native_entry)?;
     let version = process::read_version(process::command(&node), "Node.js").await?;
     let major = version
@@ -121,6 +106,9 @@ async fn locate(bridge: &Path, settings: &ProviderSettings) -> Result<Paths, Str
 fn claude_entry(path: &Path) -> Option<PathBuf> {
     if let Some(script) = process::node_script_entry(path) {
         return Some(script);
+    }
+    if let Some(shim_target) = process::cmd_shim_entry(path) {
+        return Some(shim_target);
     }
     #[cfg(windows)]
     if path.is_file()

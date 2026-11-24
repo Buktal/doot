@@ -9,7 +9,7 @@ const lightTheme = /^:root\s*\{([^{}]*)\}/m.exec(stylesheet)?.[1] ?? "";
 const tokens = [
   ["DOOT_SURFACE_COLOR", "card"],
   ["DOOT_TEXT_COLOR", "card-foreground"],
-  ["DOOT_SIDEBAR_COLOR", "primary-surface"],
+  ["DOOT_SIDEBAR_COLOR", "sidebar"],
 ];
 
 // Reads a six-digit light theme token as an NSIS hexadecimal value.

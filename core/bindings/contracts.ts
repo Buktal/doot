@@ -8,7 +8,7 @@ export type ProviderSettings = { provider: string, executablePath: string | null
 
 export type Question = { id: string, prompt: string, options: Array<InteractionOption>, multiple: boolean, allowsText: boolean, sensitive: boolean, };
 
-export type Thread = { id: string, workspace: string, provider: ProviderSettings, title: string | null, nativeSession: string | null, };
+export type Thread = { id: string, workspaceId: string | null, workspace: string, provider: ProviderSettings, title: string | null, nativeSession: string | null, updatedAt: number, };
 
 export type ThreadChange = { "type": "turnAdded", turn: Turn, } | { "type": "textDelta", turnId: string, text: string, } | { "type": "turnState", turnId: string, status: TurnStatus, error: string | null, } | { "type": "interactionOpened", request: InteractionRequest, } | { "type": "interactionClosed", requestId: string, };
 
@@ -19,3 +19,5 @@ export type ThreadSnapshot = { thread: Thread, seq: number, turns: Array<Turn>, 
 export type Turn = { id: string, prompt: string, response: string, status: TurnStatus, error: string | null, };
 
 export type TurnStatus = "starting" | "running" | "stopping" | "completed" | "interrupted" | "failed";
+
+export type Workspace = { id: string, path: string, name: string, available: boolean, isGitRepo: boolean, gitBranch: string | null, lastOpenedAt: number, };

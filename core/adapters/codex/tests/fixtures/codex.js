@@ -26,6 +26,17 @@ function complete(text) {
 
 if (process.argv.includes("--version")) {
   console.log("codex-cli 0.170.0");
+} else if (process.argv.includes("login") && process.argv.includes("status")) {
+  const mode = process.env.DOOT_CODEX_AUTH_MODE ?? "chatgpt";
+  if (mode === "fallback-logged-in") {
+    console.log("Logged in using ChatGPT");
+  } else if (mode === "fallback-unauthenticated") {
+    console.error("Not logged in");
+    process.exit(1);
+  } else {
+    console.error("Unable to determine status");
+    process.exit(1);
+  }
 } else {
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   for await (const line of lines) {
@@ -34,6 +45,22 @@ if (process.argv.includes("--version")) {
       case "initialize":
         reply(id, { userAgent: "Codex fixture" });
         break;
+      case "account/read": {
+        const mode = process.env.DOOT_CODEX_AUTH_MODE ?? "chatgpt";
+        if (mode === "chatgpt") {
+          reply(id, {
+            account: { type: "chatgpt", planType: "plus", email: "dev@example.com" },
+            requiresOpenaiAuth: true,
+          });
+        } else if (mode === "unauthenticated") {
+          reply(id, { account: null, requiresOpenaiAuth: true });
+        } else if (mode === "unknown") {
+          reply(id, { account: null, requiresOpenaiAuth: false });
+        } else {
+          send({ id, error: { code: -32601, message: "Method not found" } });
+        }
+        break;
+      }
       case "thread/resume":
         if (params.threadId !== threadId) throw new Error("Resume must reuse the original ID");
         resumed = true;

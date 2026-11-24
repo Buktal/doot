@@ -6,8 +6,9 @@ use uuid::Uuid;
 
 // Transitional re-export: contract types now live in doot-provider-api; switch to direct imports once the protocol work packages migrate.
 pub use doot_provider_api::{
-    Interaction, InteractionOption, InteractionReply, InteractionRequest, ProviderCapabilities,
-    ProviderDescription, ProviderSettings, ProviderStatus, Question, QuestionAnswer, TurnStatus,
+    Interaction, InteractionOption, InteractionReply, InteractionRequest, ProviderAuthStatus,
+    ProviderCapabilities, ProviderDescription, ProviderSettings, ProviderStatus, Question,
+    QuestionAnswer, TurnStatus,
 };
 
 // Contract export file name: UI-facing projection types from this crate merge into bindings/contracts.ts.
@@ -23,13 +24,31 @@ pub struct CreateThread {
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = CONTRACTS_FILE)]
+pub struct Workspace {
+    pub id: Uuid,
+    #[ts(type = "string")]
+    pub path: PathBuf,
+    pub name: String,
+    pub available: bool,
+    pub is_git_repo: bool,
+    pub git_branch: Option<String>,
+    #[ts(type = "number")]
+    pub last_opened_at: i64,
+}
+
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
 pub struct Thread {
     pub id: Uuid,
+    pub workspace_id: Option<Uuid>,
     #[ts(type = "string")]
     pub workspace: PathBuf,
     pub provider: ProviderSettings,
     pub title: Option<String>,
     pub native_session: Option<String>,
+    #[ts(type = "number")]
+    pub updated_at: i64,
 }
 
 #[derive(Clone, Debug, Serialize, TS)]

@@ -12,108 +12,31 @@ use doot_provider_api::ProviderAdapter;
 
 // Vendor and mainstream ACP agent list; binary names and ACP arguments come from field-tested declarations in the Kettu catalog.
 pub const ACP_AGENTS: &[AcpAgentDef] = &[
-    AcpAgentDef {
-        id: "gemini",
-        name: "Gemini CLI",
-        bin: "gemini",
-        args: &["--acp"],
-    },
-    AcpAgentDef {
-        id: "copilot",
-        name: "GitHub Copilot CLI",
-        bin: "copilot",
-        args: &["--acp"],
-    },
-    AcpAgentDef {
-        id: "qwen",
-        name: "Qwen Code",
-        bin: "qwen",
-        args: &["--acp"],
-    },
-    AcpAgentDef {
-        id: "kimi",
-        name: "Kimi Code",
-        bin: "kimi",
-        args: &["acp"],
-    },
-    AcpAgentDef {
-        id: "codebuddy",
-        name: "CodeBuddy Code",
-        bin: "codebuddy",
-        args: &["--acp"],
-    },
-    AcpAgentDef {
-        id: "grok",
-        name: "Grok CLI",
-        bin: "grok",
-        args: &["agent", "stdio"],
-    },
-    AcpAgentDef {
-        id: "bob",
-        name: "IBM Bob",
-        bin: "bob",
-        args: &["acp"],
-    },
-    AcpAgentDef {
-        id: "mistral-vibe",
-        name: "Mistral Vibe",
-        bin: "vibe-acp",
-        args: &[],
-    },
+    AcpAgentDef::standard("gemini", "Gemini CLI", "gemini", &["--acp"]),
+    AcpAgentDef::standard("copilot", "GitHub Copilot CLI", "copilot", &["--acp"]),
+    AcpAgentDef::standard("qwen", "Qwen Code", "qwen", &["--acp"]),
+    AcpAgentDef::standard("kimi", "Kimi Code", "kimi", &["acp"]),
+    AcpAgentDef::standard("codebuddy", "CodeBuddy Code", "codebuddy", &["--acp"]),
+    AcpAgentDef::standard("grok", "Grok CLI", "grok", &["agent", "stdio"]),
+    AcpAgentDef::standard("bob", "IBM Bob", "bob", &["acp"]),
+    AcpAgentDef::standard("mistral-vibe", "Mistral Vibe", "vibe-acp", &[]),
+    // Antigravity's one-file binary unpacks on cold start and installs under %LOCALAPPDATA%\agy\bin on Windows.
     AcpAgentDef {
         id: "antigravity",
         name: "Google Antigravity",
         bin: "agy",
         args: &["acp"],
+        version_timeout_secs: 12,
+        windows_local_app_data_subpath: Some("agy\\bin"),
     },
-    AcpAgentDef {
-        id: "qoder",
-        name: "Qoder CLI",
-        bin: "qoder",
-        args: &["--acp"],
-    },
-    AcpAgentDef {
-        id: "cursor",
-        name: "Cursor CLI",
-        bin: "cursor-agent",
-        args: &["acp"],
-    },
-    AcpAgentDef {
-        id: "amp",
-        name: "Amp",
-        bin: "amp-acp",
-        args: &[],
-    },
-    AcpAgentDef {
-        id: "junie",
-        name: "Junie",
-        bin: "junie",
-        args: &["--acp=true"],
-    },
-    AcpAgentDef {
-        id: "minimax",
-        name: "MiniMax Code",
-        bin: "mcode",
-        args: &["acp"],
-    },
-    AcpAgentDef {
-        id: "deepseek",
-        name: "DeepSeek Harness",
-        bin: "dsh",
-        args: &["--profile", "acp"],
-    },
-    AcpAgentDef {
-        id: "omp",
-        name: "Oh My Pi",
-        bin: "omp",
-        args: &["acp"],
-    },
-    AcpAgentDef {
-        id: "hermes",
-        name: "Hermes Agent",
-        bin: "hermes",
-        args: &["acp"],
-    },
+    AcpAgentDef::standard("qoder", "Qoder CLI", "qoder", &["--acp"]),
+    AcpAgentDef::standard("cursor", "Cursor CLI", "cursor-agent", &["acp"]),
+    AcpAgentDef::standard("amp", "Amp", "amp-acp", &[]),
+    AcpAgentDef::standard("junie", "Junie", "junie", &["--acp=true"]),
+    AcpAgentDef::standard("minimax", "MiniMax Code", "mcode", &["acp"]),
+    AcpAgentDef::standard("deepseek", "DeepSeek Harness", "dsh", &["--profile", "acp"]),
+    AcpAgentDef::standard("omp", "Oh My Pi", "omp", &["acp"]),
+    AcpAgentDef::standard("hermes", "Hermes Agent", "hermes", &["acp"]),
 ];
 
 // Assembles all built-in providers: four native adapters plus the ACP catalog declarations; claude_bridge is the bridge resource path bundled with the desktop package.

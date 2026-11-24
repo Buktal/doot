@@ -25,9 +25,9 @@ use doot_adapter_support::{
     turn::{NativeOutcome, TurnDriver},
 };
 use doot_provider_api::{
-    InteractionReply, InteractionRequest, ProviderAdapter, ProviderCapabilities, ProviderCommand,
-    ProviderDescription, ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings,
-    ProviderStatus, SessionContext, WorkspaceBinding,
+    InteractionReply, InteractionRequest, ProviderAdapter, ProviderAuthStatus,
+    ProviderCapabilities, ProviderCommand, ProviderDescription, ProviderEvent, ProviderFuture,
+    ProviderSession, ProviderSettings, ProviderStatus, SessionContext, WorkspaceBinding,
 };
 use http::{Endpoint, Generation, Sse};
 use interaction::PendingRequest;
@@ -114,6 +114,7 @@ impl ProviderAdapter for OpenCodeAdapter {
                 Ok((version, executable_path)) => ProviderStatus::Available {
                     version,
                     executable_path,
+                    auth: ProviderAuthStatus::Unknown { detail: None },
                 },
                 Err(reason) => ProviderStatus::Unavailable { reason },
             }

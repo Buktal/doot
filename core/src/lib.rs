@@ -5,10 +5,11 @@ pub mod model;
 mod store;
 #[cfg(test)]
 mod tests;
+mod workspace;
 
 use std::{
     collections::{BTreeMap, HashMap},
-    path::Path,
+    path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
@@ -19,9 +20,10 @@ use doot_provider_api::{
 };
 pub use error::RuntimeError;
 use model::*;
-use store::Store;
+use store::{Store, StoredWorkspace};
 use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use uuid::Uuid;
+use workspace::{canonicalize_local_workspace, inspect_workspace, now_epoch_millis};
 
 #[derive(Clone)]
 pub struct AgentRuntime {
@@ -98,23 +100,70 @@ impl AgentRuntime {
         Ok(status)
     }
 
+    /// Lists all registered local workspaces enriched with live availability and Git branch metadata.
+    pub async fn workspaces(&self) -> Result<Vec<Workspace>, RuntimeError> {
+        let stored = self.inner.state.lock().await.store.list_workspaces()?;
+        Ok(stored.into_iter().map(hydrate_workspace).collect())
+    }
+
+    /// Canonicalizes and registers a local workspace directory, deduplicating physical aliases.
+    pub async fn register_workspace(&self, path: PathBuf) -> Result<Workspace, RuntimeError> {
+        let canonical = canonicalize_local_workspace(&path)?;
+        let now_ms = now_epoch_millis();
+        let stored = self
+            .inner
+            .state
+            .lock()
+            .await
+            .store
+            .upsert_workspace(&canonical, now_ms)?;
+        Ok(hydrate_workspace(stored))
+    }
+
+    /// Relocates a registered workspace and all of its threads to a new canonical local directory.
+    pub async fn relocate_workspace(
+        &self,
+        workspace_id: Uuid,
+        path: PathBuf,
+    ) -> Result<Workspace, RuntimeError> {
+        let canonical = canonicalize_local_workspace(&path)?;
+        let now_ms = now_epoch_millis();
+        let stored = self.inner.state.lock().await.store.relocate_workspace(
+            workspace_id,
+            &canonical,
+            now_ms,
+        )?;
+        Ok(hydrate_workspace(stored))
+    }
+
+    /// Removes a registered workspace from the recent list when it has no bound threads.
+    pub async fn remove_workspace(&self, workspace_id: Uuid) -> Result<(), RuntimeError> {
+        self.inner
+            .state
+            .lock()
+            .await
+            .store
+            .remove_workspace(workspace_id)
+    }
+
     pub async fn create_thread(&self, input: CreateThread) -> Result<Thread, RuntimeError> {
         // Connection rules belong to each adapter: settings normalization failures surface as an invalid server URL, and the workspace follows local or remote semantics.
         let adapter = self.provider(&input.provider.provider)?;
         let mut provider = adapter
             .normalize_settings(input.provider)
             .map_err(|_| RuntimeError::InvalidServerUrl)?;
-        let workspace = match adapter.workspace_binding(&provider) {
+        let (canonical_workspace, workspace) = match adapter.workspace_binding(&provider) {
             WorkspaceBinding::Remote => {
                 if input.workspace.as_os_str().is_empty() {
                     return Err(RuntimeError::WorkspaceNotFound);
                 }
-                input.workspace
+                (None, input.workspace)
             }
-            WorkspaceBinding::Local => dunce::canonicalize(&input.workspace)
-                .ok()
-                .filter(|path| path.is_dir())
-                .ok_or(RuntimeError::WorkspaceNotFound)?,
+            WorkspaceBinding::Local => {
+                let canonical = canonicalize_local_workspace(&input.workspace)?;
+                let path = canonical.path.clone();
+                (Some(canonical), path)
+            }
         };
         if let Some(path) = provider.executable_path.as_mut() {
             if path.as_os_str().is_empty() {
@@ -123,14 +172,22 @@ impl AgentRuntime {
                 *path = std::path::absolute(&*path)?;
             }
         }
-        let thread = Thread {
+        let now_ms = now_epoch_millis();
+        let mut thread = Thread {
             id: Uuid::new_v4(),
+            workspace_id: None,
             workspace,
             provider,
             title: None,
             native_session: None,
+            updated_at: now_ms,
         };
-        self.inner.state.lock().await.store.insert_thread(&thread)?;
+        self.inner
+            .state
+            .lock()
+            .await
+            .store
+            .insert_thread_with_workspace(canonical_workspace.as_ref(), &mut thread, now_ms)?;
         Ok(thread)
     }
 
@@ -449,5 +506,19 @@ impl State {
             _ => {}
         }
         Ok(())
+    }
+}
+
+/// Combines a persisted workspace record with live directory availability and Git metadata.
+fn hydrate_workspace(stored: StoredWorkspace) -> Workspace {
+    let probe = inspect_workspace(&stored.path);
+    Workspace {
+        id: stored.id,
+        path: stored.path,
+        name: stored.name,
+        available: probe.available,
+        is_git_repo: probe.is_git_repo,
+        git_branch: probe.git_branch,
+        last_opened_at: stored.last_opened_at,
     }
 }

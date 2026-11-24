@@ -25,6 +25,10 @@ pub enum RuntimeError {
     CommandConflict,
     #[error("请选择有效的工作目录")]
     WorkspaceNotFound,
+    #[error("该工作区仍有线程，无法直接移除")]
+    WorkspaceHasThreads,
+    #[error("已登记的工作区数量达到上限")]
+    WorkspaceLimitReached,
     #[error("请填写此 Provider 支持的 HTTP 或 HTTPS 服务地址")]
     InvalidServerUrl,
     #[error("路径无法用 UTF-8 表示")]
@@ -58,6 +62,8 @@ impl RuntimeError {
             Self::EmptyMessage => "请输入消息",
             Self::CommandConflict => "命令 ID 已用于其他消息",
             Self::WorkspaceNotFound => "请选择有效的工作目录",
+            Self::WorkspaceHasThreads => "该工作区仍有线程，无法直接移除",
+            Self::WorkspaceLimitReached => "已登记的工作区数量达到上限",
             Self::InvalidServerUrl => "请填写此 Provider 支持的 HTTP 或 HTTPS 服务地址",
             Self::InvalidPath => "路径无法用 UTF-8 表示",
             Self::UnexpectedSession => "收到的原生会话与线程绑定不一致",

@@ -1,5 +1,7 @@
 use std::{
     env,
+    fs::File,
+    io::Read,
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -12,23 +14,83 @@ use tokio::{
     time::timeout,
 };
 
+// npm/pnpm/scoop `.cmd` wrappers are tiny scripts; cap reads to avoid scanning real binaries.
+const MAX_CMD_SHIM_BYTES: u64 = 64 * 1024;
+
+/// Returns a trimmed owned string only when the optional input contains visible characters.
+pub fn non_empty_trimmed(value: Option<&str>) -> Option<String> {
+    let trimmed = value?.trim();
+    (!trimmed.is_empty()).then(|| trimmed.into())
+}
+
+/// Normalizes a manually configured executable path by trimming whitespace and outer quotes.
+pub fn sanitize_configured_path(raw: Option<&Path>) -> Option<PathBuf> {
+    let text = raw?.to_str()?.trim();
+    let unquoted = text
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .or_else(|| {
+            text.strip_prefix('\'')
+                .and_then(|rest| rest.strip_suffix('\''))
+        })
+        .unwrap_or(text)
+        .trim();
+    (!unquoted.is_empty()).then(|| PathBuf::from(unquoted))
+}
+
+/// Returns the user-local binary directory (`%USERPROFILE%\.local\bin` or `$HOME/.local/bin`).
+pub fn local_bin_dir() -> Option<PathBuf> {
+    let home = if cfg!(windows) {
+        env::var_os("USERPROFILE")
+    } else {
+        env::var_os("HOME")
+    }?;
+    let path = PathBuf::from(home).join(".local").join("bin");
+    path.is_absolute().then_some(path)
+}
+
+/// Returns `%LOCALAPPDATA%` on Windows for vendor-managed CLI installer locations.
+pub fn local_app_data_dir() -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let path = PathBuf::from(env::var_os("LOCALAPPDATA")?);
+    path.is_absolute().then_some(path)
+}
+
+/// Resolves an executable from a custom path override or from `PATH`.
 pub fn resolve_executable(
     name: &str,
     configured: Option<&Path>,
     entry_point: impl Fn(&Path) -> Option<PathBuf>,
 ) -> Result<PathBuf, String> {
-    if let Some(path) = configured.filter(|path| !path.as_os_str().is_empty()) {
-        return entry_point(path)
+    resolve_executable_with_fallbacks(name, configured, &[], entry_point)
+}
+
+/// Resolves an executable from a custom override, `PATH`, or vendor default install directories.
+pub fn resolve_executable_with_fallbacks(
+    name: &str,
+    configured: Option<&Path>,
+    fallback_dirs: &[PathBuf],
+    entry_point: impl Fn(&Path) -> Option<PathBuf>,
+) -> Result<PathBuf, String> {
+    if let Some(path) = sanitize_configured_path(configured) {
+        return entry_point(&path)
             .ok_or_else(|| format!("找不到可执行的 {}：{}", name, path.display()));
     }
 
     let path = env::var_os("PATH").unwrap_or_default();
     let names = if cfg!(windows) {
-        vec![format!("{name}.exe"), format!("{name}.cmd")]
+        vec![
+            format!("{name}.exe"),
+            format!("{name}.cmd"),
+            format!("{name}.bat"),
+        ]
     } else {
         vec![name.into()]
     };
     env::split_paths(&path)
+        .chain(fallback_dirs.iter().cloned())
         .filter(|directory| directory.is_absolute())
         .flat_map(|directory| names.iter().map(move |name| directory.join(name)))
         .find_map(|candidate| entry_point(&candidate))
@@ -72,9 +134,68 @@ pub fn node_script_entry(path: &Path) -> Option<PathBuf> {
     None
 }
 
+/// Resolves a Windows `.cmd`/`.bat` shim to the native binary or Node script it launches.
+pub fn cmd_shim_entry(path: &Path) -> Option<PathBuf> {
+    if !cfg!(windows) || !path.is_file() {
+        return None;
+    }
+    let is_cmd = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
+    if !is_cmd {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    File::open(path)
+        .ok()?
+        .take(MAX_CMD_SHIM_BYTES)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    let target = parse_cmd_shim_target(&text, path)?;
+    native_entry(&target).or_else(|| node_script_entry(&target))
+}
+
+/// Extracts the last relative `%dp0%...` or `%~dp0...` executable target from a Windows shim.
+fn parse_cmd_shim_target(text: &str, shim: &Path) -> Option<PathBuf> {
+    let base = shim.parent()?;
+    let mut candidate: Option<PathBuf> = None;
+    let mut rest = text;
+    while let Some(start) = rest.find('"') {
+        rest = &rest[start + 1..];
+        let Some(end) = rest.find('"') else { break };
+        let token = &rest[..end];
+        rest = &rest[end + 1..];
+        let relative = token
+            .strip_prefix("%dp0%\\")
+            .or_else(|| token.strip_prefix("%~dp0\\"))
+            .or_else(|| token.strip_prefix("%dp0%/"))
+            .or_else(|| token.strip_prefix("%~dp0/"))
+            .or_else(|| token.strip_prefix("%~dp0"));
+        let Some(relative) = relative.filter(|value| !value.is_empty()) else {
+            continue;
+        };
+        if relative.contains('%') {
+            continue;
+        }
+        let target = base.join(relative);
+        let is_node = target
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| {
+                name.eq_ignore_ascii_case("node") || name.eq_ignore_ascii_case("node.exe")
+            });
+        if !is_node {
+            candidate = Some(target);
+        }
+    }
+    candidate
+}
+
 pub fn npm_entry(path: &Path, scripts: &[&str]) -> Option<PathBuf> {
     native_entry(path)
         .or_else(|| node_script_entry(path))
+        .or_else(|| cmd_shim_entry(path))
         .or_else(|| {
             let is_shim = cfg!(windows)
                 && path.extension().is_some_and(|extension| {
@@ -109,9 +230,19 @@ pub fn command(path: &Path) -> Command {
     command
 }
 
-pub async fn read_version(mut command: Command, name: &str) -> Result<String, String> {
+/// Runs `--version` against a CLI command with the default 6-second probe timeout.
+pub async fn read_version(command: Command, name: &str) -> Result<String, String> {
+    read_version_within(command, name, Duration::from_secs(6)).await
+}
+
+/// Runs `--version` against a CLI command with a caller-specified timeout budget.
+pub async fn read_version_within(
+    mut command: Command,
+    name: &str,
+    deadline: Duration,
+) -> Result<String, String> {
     command.arg("--version").stdin(Stdio::null());
-    let output = timeout(Duration::from_secs(6), command.output())
+    let output = timeout(deadline, command.output())
         .await
         .map_err(|_| format!("{name} 版本探测超时"))?
         .map_err(|error| format!("无法启动 {name}：{error}"))?;
@@ -184,5 +315,44 @@ impl JsonProcess {
         if timeout(Duration::from_secs(4), child.wait()).await.is_err() {
             let _ = child.kill().await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Verifies pasted paths strip surrounding whitespace and one matching quote pair.
+    #[test]
+    fn sanitizes_quoted_and_blank_paths() {
+        assert_eq!(sanitize_configured_path(None), None);
+        assert_eq!(sanitize_configured_path(Some(Path::new("   "))), None);
+        assert_eq!(
+            sanitize_configured_path(Some(Path::new(r#"  "C:\Tools\agy.exe"  "#))),
+            Some(PathBuf::from(r#"C:\Tools\agy.exe"#))
+        );
+        assert_eq!(
+            sanitize_configured_path(Some(Path::new("'/usr/local/bin/claude'"))),
+            Some(PathBuf::from("/usr/local/bin/claude"))
+        );
+    }
+
+    /// Verifies Windows `.cmd`/`.bat` shim parsing handles both `%dp0%\...` and `%~dp0...` formats.
+    #[test]
+    fn parses_npm_cmd_shim_target() {
+        let shim = Path::new(r"C:\Users\dev\AppData\Roaming\npm\agy.cmd");
+        let text =
+            "@ECHO off\r\n\"%dp0%\\node.exe\"  \"%dp0%\\node_modules\\agy\\bin\\agy.js\" %*\r\n";
+        assert_eq!(
+            parse_cmd_shim_target(text, shim),
+            Some(PathBuf::from(
+                r"C:\Users\dev\AppData\Roaming\npm\node_modules\agy\bin\agy.js"
+            ))
+        );
+        let direct_bat = "@ECHO off\r\n\"%~dp0agy.exe\" %*\r\n";
+        assert_eq!(
+            parse_cmd_shim_target(direct_bat, shim),
+            Some(PathBuf::from(r"C:\Users\dev\AppData\Roaming\npm\agy.exe"))
+        );
     }
 }

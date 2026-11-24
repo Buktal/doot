@@ -1,8 +1,5 @@
-// shadcn class-name merge utility: joins conditional classes then normalizes Tailwind conflicts.
-import { type ClassValue, clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
-
-// The single exit shared by shadcn-generated components and hand-written variants.
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
+/**
+ * Single class-name merge utility shared between hand-written components and shadcn primitives.
+ * Re-exports shadcn-ui's official `cn` package so the bundle carries one merge implementation.
+ */
+export { cn } from "cn";

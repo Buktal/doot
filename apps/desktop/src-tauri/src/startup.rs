@@ -248,35 +248,66 @@ fn build_main_window(
     builder.build().ok()
 }
 
-// Installs the minimal native application menu bar on macOS and forwards actions to the main window.
+// Installs the native macOS menu bar (including standard Edit shortcuts) and forwards actions to the main window.
 #[cfg(target_os = "macos")]
 fn install_macos_menu(app: &AppHandle) {
     use tauri::{
         Emitter,
         menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     };
-    let Ok(about) = MenuItem::with_id(app, "open-about", "关于 Doot", true, None::<&str>) else {
+    const MENU_ACTION_EVENT: &str = "doot://menu-action";
+    const ACTION_ABOUT: &str = "open-about";
+    const ACTION_SETTINGS: &str = "open-settings";
+    const ACTION_TOGGLE_SIDEBAR: &str = "toggle-sidebar";
+
+    let english = matches!(
+        app.state::<SettingsStore>().current().language,
+        crate::settings::LanguagePreference::EnUs
+    );
+    let (about_label, settings_label, edit_label, view_label, toggle_label) = if english {
+        ("About Doot", "Settings…", "Edit", "View", "Toggle Sidebar")
+    } else {
+        ("关于 Doot", "设置…", "编辑", "视图", "切换侧栏")
+    };
+
+    let Ok(about) = MenuItem::with_id(app, ACTION_ABOUT, about_label, true, None::<&str>) else {
         return;
     };
-    let Ok(settings) = MenuItem::with_id(app, "open-settings", "设置…", true, Some("CmdOrCtrl+,"))
-    else {
+    let Ok(settings) = MenuItem::with_id(
+        app,
+        ACTION_SETTINGS,
+        settings_label,
+        true,
+        Some("CmdOrCtrl+,"),
+    ) else {
         return;
     };
-    let Ok(toggle) =
-        MenuItem::with_id(app, "toggle-sidebar", "切换侧栏", true, Some("CmdOrCtrl+B"))
-    else {
+    let Ok(toggle) = MenuItem::with_id(
+        app,
+        ACTION_TOGGLE_SIDEBAR,
+        toggle_label,
+        true,
+        Some("CmdOrCtrl+B"),
+    ) else {
         return;
     };
-    let Ok(sep1) = PredefinedMenuItem::separator(app) else {
+    let (Ok(sep1), Ok(sep2), Ok(hide), Ok(quit)) = (
+        PredefinedMenuItem::separator(app),
+        PredefinedMenuItem::separator(app),
+        PredefinedMenuItem::hide(app, None),
+        PredefinedMenuItem::quit(app, None),
+    ) else {
         return;
     };
-    let Ok(sep2) = PredefinedMenuItem::separator(app) else {
-        return;
-    };
-    let Ok(hide) = PredefinedMenuItem::hide(app, None) else {
-        return;
-    };
-    let Ok(quit) = PredefinedMenuItem::quit(app, None) else {
+    let (Ok(undo), Ok(redo), Ok(edit_sep), Ok(cut), Ok(copy), Ok(paste), Ok(select_all)) = (
+        PredefinedMenuItem::undo(app, None),
+        PredefinedMenuItem::redo(app, None),
+        PredefinedMenuItem::separator(app),
+        PredefinedMenuItem::cut(app, None),
+        PredefinedMenuItem::copy(app, None),
+        PredefinedMenuItem::paste(app, None),
+        PredefinedMenuItem::select_all(app, None),
+    ) else {
         return;
     };
     let Ok(app_menu) = Submenu::with_items(
@@ -287,17 +318,25 @@ fn install_macos_menu(app: &AppHandle) {
     ) else {
         return;
     };
-    let Ok(view_menu) = Submenu::with_items(app, "视图", true, &[&toggle]) else {
+    let Ok(edit_menu) = Submenu::with_items(
+        app,
+        edit_label,
+        true,
+        &[&undo, &redo, &edit_sep, &cut, &copy, &paste, &select_all],
+    ) else {
         return;
     };
-    let Ok(menu) = Menu::with_items(app, &[&app_menu, &view_menu]) else {
+    let Ok(view_menu) = Submenu::with_items(app, view_label, true, &[&toggle]) else {
+        return;
+    };
+    let Ok(menu) = Menu::with_items(app, &[&app_menu, &edit_menu, &view_menu]) else {
         return;
     };
     if app.set_menu(menu).is_ok() {
         app.on_menu_event(|host, event| {
             let id = event.id().as_ref();
-            if matches!(id, "open-about" | "open-settings" | "toggle-sidebar") {
-                let _ = host.emit_to(MAIN_WINDOW, "doot://menu-action", id);
+            if matches!(id, ACTION_ABOUT | ACTION_SETTINGS | ACTION_TOGGLE_SIDEBAR) {
+                let _ = host.emit_to(MAIN_WINDOW, MENU_ACTION_EVENT, id);
             }
         });
     }
@@ -396,11 +435,11 @@ pub fn report_ui_failure(window: WebviewWindow, kind: UiFailure) -> Result<Uuid,
     Ok(diagnostics::failure(stage::UI, summary))
 }
 
-// Limits desktop shell and lifecycle IPC to the application's main WebView.
+// Limits desktop shell, lifecycle, and runtime IPC to the application's main WebView.
 pub(crate) fn require_main_window(window: &WebviewWindow) -> Result<(), &'static str> {
     (window.label() == MAIN_WINDOW)
         .then_some(())
-        .ok_or("当前窗口无法报告启动状态")
+        .ok_or("仅主窗口允许调用该宿主能力")
 }
 
 // Makes a startup-phase failure fatal and visible once.

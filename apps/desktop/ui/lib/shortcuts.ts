@@ -4,7 +4,11 @@
  */
 import type { HostPlatform } from "@/agent/shell";
 
-export type ShortcutId = "toggle-sidebar" | "open-settings" | "close-view";
+export type ShortcutId =
+  | "new-task"
+  | "toggle-sidebar"
+  | "open-settings"
+  | "close-view";
 
 export interface ShortcutSpec {
   id: ShortcutId;
@@ -15,6 +19,12 @@ export interface ShortcutSpec {
 
 // Single source of truth for registered application shortcuts.
 export const APP_SHORTCUTS: readonly ShortcutSpec[] = [
+  {
+    id: "new-task",
+    labelKey: "settings.shortcutNewTask",
+    key: "n",
+    requiresMod: true,
+  },
   {
     id: "toggle-sidebar",
     labelKey: "settings.shortcutToggleSidebar",
@@ -34,6 +44,15 @@ export const APP_SHORTCUTS: readonly ShortcutSpec[] = [
     requiresMod: false,
   },
 ];
+
+// Finds a registered shortcut specification by identifier.
+export function getShortcutSpec(id: ShortcutId): ShortcutSpec {
+  const spec = APP_SHORTCUTS.find((entry) => entry.id === id);
+  if (!spec) {
+    throw new Error(`Unknown shortcut id: ${id}`);
+  }
+  return spec;
+}
 
 // Detects active IME composition, including WebKit/WebView2 keyCode 229 fallback.
 export function isImeComposing(event: KeyboardEvent): boolean {

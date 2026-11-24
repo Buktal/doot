@@ -350,3 +350,90 @@ async fn approval_replies_validate_options_and_cancel_releases_the_request() {
     ));
     runtime.shutdown().await;
 }
+
+/// Verifies Git and plain workspaces deduplicate, bind threads/sessions, detect missing directories, and relocate cleanly.
+#[tokio::test]
+async fn workspace_registration_deduplication_and_relocation() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("agent.sqlite3");
+    let git_repo = dir.path().join("GitProject");
+    let plain_dir = dir.path().join("PlainNotes");
+    let moved_plain_dir = dir.path().join("PlainNotesMoved");
+    std::fs::create_dir_all(git_repo.join(".git")).unwrap();
+    std::fs::create_dir_all(git_repo.join("nested")).unwrap();
+    std::fs::write(git_repo.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::create_dir_all(&plain_dir).unwrap();
+
+    let runtime = AgentRuntime::open(&db, [Arc::new(ReplayAdapter("codex")) as _]).unwrap();
+
+    let ws_git = runtime.register_workspace(git_repo.clone()).await.unwrap();
+    assert!(ws_git.available);
+    assert!(ws_git.is_git_repo);
+    assert_eq!(ws_git.git_branch.as_deref(), Some("main"));
+
+    // Registering the same physical directory via a relative `..` path must not duplicate it.
+    let ws_git_dup = runtime
+        .register_workspace(git_repo.join("nested").join(".."))
+        .await
+        .unwrap();
+    assert_eq!(ws_git.id, ws_git_dup.id);
+    assert_eq!(runtime.workspaces().await.unwrap().len(), 1);
+
+    let git_thread = runtime
+        .create_thread(CreateThread {
+            workspace: git_repo.clone(),
+            provider: ProviderSettings {
+                provider: "codex".into(),
+                executable_path: Some(dir.path().join("custom-codex")),
+                server_url: None,
+            },
+        })
+        .await
+        .unwrap();
+    assert_eq!(git_thread.workspace_id, Some(ws_git.id));
+    assert_eq!(
+        git_thread.provider.executable_path.as_deref(),
+        Some(dir.path().join("custom-codex").as_path())
+    );
+
+    let plain_thread = runtime
+        .create_thread(CreateThread {
+            workspace: plain_dir.clone(),
+            provider: ProviderSettings {
+                provider: "codex".into(),
+                executable_path: None,
+                server_url: None,
+            },
+        })
+        .await
+        .unwrap();
+    let plain_ws_id = plain_thread.workspace_id.unwrap();
+    assert_ne!(plain_ws_id, ws_git.id);
+
+    // Move the plain directory away and verify live inspection flags it as unavailable.
+    std::fs::rename(&plain_dir, &moved_plain_dir).unwrap();
+    let listed = runtime.workspaces().await.unwrap();
+    let missing = listed.iter().find(|ws| ws.id == plain_ws_id).unwrap();
+    assert!(!missing.available);
+    assert!(!missing.is_git_repo);
+    assert_eq!(missing.git_branch, None);
+
+    // Relocate the moved workspace and verify both workspace and bound thread point to the new canonical path.
+    let relocated = runtime
+        .relocate_workspace(plain_ws_id, moved_plain_dir.clone())
+        .await
+        .unwrap();
+    assert!(relocated.available);
+    assert_eq!(relocated.id, plain_ws_id);
+    assert_eq!(relocated.name, "PlainNotesMoved");
+    let reloaded_thread = runtime
+        .threads()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|thread| thread.id == plain_thread.id)
+        .unwrap();
+    assert_eq!(reloaded_thread.workspace, relocated.path);
+    assert_eq!(reloaded_thread.workspace_id, Some(plain_ws_id));
+    runtime.shutdown().await;
+}

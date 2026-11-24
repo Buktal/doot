@@ -1,10 +1,11 @@
 use std::{
     collections::HashMap,
+    path::PathBuf,
     sync::{Arc, Mutex},
 };
 
 use serde::Serialize;
-use tauri::{State, ipc::Channel};
+use tauri::{State, WebviewWindow, ipc::Channel};
 use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
@@ -12,9 +13,11 @@ use doot_agent_runtime::{
     AgentRuntime, RuntimeError, diagnostics,
     model::{
         CreateThread, InteractionReply, ProviderDescription, ProviderSettings, ProviderStatus,
-        Thread, ThreadEvent, ThreadSnapshot,
+        Thread, ThreadEvent, ThreadSnapshot, Workspace,
     },
 };
+
+use crate::startup::require_main_window;
 
 #[derive(Clone, Default)]
 pub struct IpcSubscriptions {
@@ -35,38 +38,102 @@ fn ipc_error(error: RuntimeError) -> String {
 }
 
 #[tauri::command]
-pub fn agent_providers(runtime: State<'_, AgentRuntime>) -> Vec<ProviderDescription> {
-    runtime.providers()
+pub fn agent_providers(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+) -> Result<Vec<ProviderDescription>, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    Ok(runtime.providers())
 }
 
 #[tauri::command]
 pub async fn agent_probe(
+    window: WebviewWindow,
     runtime: State<'_, AgentRuntime>,
     settings: ProviderSettings,
 ) -> Result<ProviderStatus, String> {
+    require_main_window(&window).map_err(str::to_string)?;
     runtime.probe(settings).await.map_err(ipc_error)
 }
 
+/// Lists all registered local workspaces with live availability and Git branch metadata.
 #[tauri::command]
-pub async fn agent_threads(runtime: State<'_, AgentRuntime>) -> Result<Vec<Thread>, String> {
+pub async fn agent_workspaces(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+) -> Result<Vec<Workspace>, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime.workspaces().await.map_err(ipc_error)
+}
+
+/// Canonicalizes and registers a local workspace directory without duplicating physical aliases.
+#[tauri::command]
+pub async fn agent_register_workspace(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    path: PathBuf,
+) -> Result<Workspace, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime.register_workspace(path).await.map_err(ipc_error)
+}
+
+/// Relocates a moved workspace directory and updates its bound threads in SQLite.
+#[tauri::command]
+pub async fn agent_relocate_workspace(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    workspace_id: Uuid,
+    path: PathBuf,
+) -> Result<Workspace, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .relocate_workspace(workspace_id, path)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Removes an empty workspace from the recent list while refusing workspaces that hold threads.
+#[tauri::command]
+pub async fn agent_remove_workspace(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    workspace_id: Uuid,
+) -> Result<(), String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .remove_workspace(workspace_id)
+        .await
+        .map_err(ipc_error)
+}
+
+#[tauri::command]
+pub async fn agent_threads(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+) -> Result<Vec<Thread>, String> {
+    require_main_window(&window).map_err(str::to_string)?;
     runtime.threads().await.map_err(ipc_error)
 }
 
 #[tauri::command]
 pub async fn agent_create_thread(
+    window: WebviewWindow,
     runtime: State<'_, AgentRuntime>,
     input: CreateThread,
 ) -> Result<Thread, String> {
+    require_main_window(&window).map_err(str::to_string)?;
     runtime.create_thread(input).await.map_err(ipc_error)
 }
 
 #[tauri::command]
 pub async fn agent_send(
+    window: WebviewWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
     turn_id: Uuid,
     prompt: String,
 ) -> Result<(), String> {
+    require_main_window(&window).map_err(str::to_string)?;
     runtime
         .send(thread_id, turn_id, prompt)
         .await
@@ -75,10 +142,12 @@ pub async fn agent_send(
 
 #[tauri::command]
 pub async fn agent_interrupt(
+    window: WebviewWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
     turn_id: Uuid,
 ) -> Result<(), String> {
+    require_main_window(&window).map_err(str::to_string)?;
     runtime
         .interrupt(thread_id, turn_id)
         .await
@@ -87,11 +156,13 @@ pub async fn agent_interrupt(
 
 #[tauri::command]
 pub async fn agent_respond(
+    window: WebviewWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
     request_id: Uuid,
     reply: InteractionReply,
 ) -> Result<(), String> {
+    require_main_window(&window).map_err(str::to_string)?;
     runtime
         .respond(thread_id, request_id, reply)
         .await
@@ -100,20 +171,24 @@ pub async fn agent_respond(
 
 #[tauri::command]
 pub async fn agent_snapshot(
+    window: WebviewWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
 ) -> Result<ThreadSnapshot, String> {
+    require_main_window(&window).map_err(str::to_string)?;
     runtime.snapshot(thread_id).await.map_err(ipc_error)
 }
 
 #[tauri::command]
 pub async fn agent_subscribe(
+    window: WebviewWindow,
     runtime: State<'_, AgentRuntime>,
     subscriptions: State<'_, IpcSubscriptions>,
     thread_id: Uuid,
     subscription_id: Uuid,
     events: Channel<StreamMessage>,
 ) -> Result<(), String> {
+    require_main_window(&window).map_err(str::to_string)?;
     let subscription = runtime.subscribe(thread_id).await.map_err(ipc_error)?;
     let (cancel, mut cancelled) = oneshot::channel();
     {
@@ -167,9 +242,11 @@ pub async fn agent_subscribe(
 
 #[tauri::command]
 pub fn agent_unsubscribe(
+    window: WebviewWindow,
     subscriptions: State<'_, IpcSubscriptions>,
     subscription_id: Uuid,
 ) -> Result<(), String> {
+    require_main_window(&window).map_err(str::to_string)?;
     let mut cancellations = subscriptions
         .cancellations
         .lock()

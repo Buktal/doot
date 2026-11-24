@@ -4,6 +4,7 @@
  */
 import {
   ArrowLeft,
+  Box,
   Info,
   Keyboard,
   Palette,
@@ -25,6 +26,7 @@ interface SettingsNavItem {
   id: SettingsSection;
   group: "basic" | "diagnostics";
   labelKey: string;
+  keywords: readonly string[];
   icon: typeof SlidersHorizontal;
 }
 
@@ -33,24 +35,48 @@ const SETTINGS_NAV_ITEMS: readonly SettingsNavItem[] = [
     id: "general",
     group: "basic",
     labelKey: "settings.navGeneral",
+    keywords: ["language", "locale", "语言", "常规"],
     icon: SlidersHorizontal,
   },
   {
     id: "appearance",
     group: "basic",
     labelKey: "settings.navAppearance",
+    keywords: ["theme", "dark", "light", "主题", "外观"],
     icon: Palette,
+  },
+  {
+    id: "providers",
+    group: "basic",
+    labelKey: "settings.navProviders",
+    keywords: [
+      "codex",
+      "claude",
+      "antigravity",
+      "agy",
+      "反重力",
+      "cli",
+      "provider",
+      "model",
+      "auth",
+      "模型",
+      "登录",
+      "路径",
+    ],
+    icon: Box,
   },
   {
     id: "shortcuts",
     group: "basic",
     labelKey: "settings.navShortcuts",
+    keywords: ["keyboard", "hotkey", "快捷键"],
     icon: Keyboard,
   },
   {
     id: "about",
     group: "diagnostics",
     labelKey: "settings.navAbout",
+    keywords: ["version", "log", "diagnostics", "版本", "日志", "关于"],
     icon: Info,
   },
 ];
@@ -68,7 +94,10 @@ export function SettingsSidebar() {
   const isMac = platform === "macos";
   const query = settingsSearch.trim().toLowerCase();
   const filtered = SETTINGS_NAV_ITEMS.filter((item) =>
-    query.length === 0 ? true : t(item.labelKey).toLowerCase().includes(query),
+    query.length === 0
+      ? true
+      : t(item.labelKey).toLowerCase().includes(query) ||
+        item.keywords.some((keyword) => keyword.includes(query)),
   );
   const basicItems = filtered.filter((item) => item.group === "basic");
   const diagnosticItems = filtered.filter(

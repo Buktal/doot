@@ -37,6 +37,24 @@ function result(text) {
 
 if (process.argv.includes("--version")) {
   console.log("2.1.317 (Claude fixture)");
+} else if (process.argv.includes("auth") && process.argv.includes("status")) {
+  const mode = process.env.DOOT_CLAUDE_AUTH_MODE ?? "authenticated";
+  if (mode === "authenticated") {
+    console.log(
+      JSON.stringify({
+        loggedIn: true,
+        authMethod: "claude.ai",
+        subscriptionType: "max",
+        email: "dev@example.com",
+      }),
+    );
+  } else if (mode === "unauthenticated") {
+    console.log(JSON.stringify({ loggedIn: false }));
+    process.exit(1);
+  } else {
+    console.error("unknown status");
+    process.exit(1);
+  }
 } else {
   let turn = 0;
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });

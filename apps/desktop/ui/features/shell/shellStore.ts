@@ -1,9 +1,11 @@
 /**
- * Holds top-level desktop shell state: view mode, settings section, sidebar state, settings mirror, and errors.
+ * Holds top-level desktop shell state: view mode, active workspace/thread selection, ephemeral in-memory drafts, settings mirror, and errors.
  * All persistence and host calls delegate exclusively through apps/desktop/ui/agent/shell.ts.
  */
 import { create } from "zustand";
 import {
+  applySettingsPatch,
+  DEFAULT_DESKTOP_SETTINGS,
   type DesktopSettings,
   type DesktopSettingsPatch,
   getDesktopSettings,
@@ -14,16 +16,26 @@ import {
   type ThemePreference,
   updateDesktopSettings,
 } from "@/agent/shell";
+import type { CoreProviderId } from "@/features/providers/providerCatalog";
 import { applyLanguagePreference } from "@/lib/i18n";
 import { applyThemePreference } from "@/lib/theme";
 
 export type ShellView = "home" | "settings";
-export type SettingsSection = "general" | "appearance" | "shortcuts" | "about";
+export type SettingsSection =
+  | "general"
+  | "appearance"
+  | "providers"
+  | "shortcuts"
+  | "about";
 
 interface ShellState {
   hydrated: boolean;
   activeView: ShellView;
+  activeWorkspaceId: string | null;
+  activeThreadId: string | null;
+  threadDrafts: Record<string, string>;
   settingsSection: SettingsSection;
+  selectedSettingsProvider: CoreProviderId;
   settingsSearch: string;
   sidebarOpen: boolean;
   sidebarSearchOpen: boolean;
@@ -32,9 +44,16 @@ interface ShellState {
   settings: DesktopSettings;
   hostInfo: HostInfo;
   errorKey: string | null;
+  errorMessage: string | null;
   bootstrap: () => Promise<void>;
   setActiveView: (view: ShellView) => void;
+  selectWorkspace: (workspaceId: string | null) => void;
+  selectThread: (threadId: string | null, workspaceId?: string | null) => void;
+  startNewTask: (workspaceId?: string | null) => void;
+  setThreadDraft: (threadId: string, draft: string) => void;
   setSettingsSection: (section: SettingsSection) => void;
+  openProviderSettings: (provider?: CoreProviderId) => void;
+  setSelectedSettingsProvider: (provider: CoreProviderId) => void;
   setSettingsSearch: (query: string) => void;
   toggleSidebar: () => void;
   setSidebarSearchOpen: (open: boolean) => void;
@@ -43,16 +62,17 @@ interface ShellState {
   setTheme: (theme: ThemePreference) => Promise<void>;
   cycleTheme: () => Promise<void>;
   setLanguage: (language: LanguagePreference) => Promise<void>;
+  setProviderExecutablePath: (
+    provider: string,
+    executablePath: string | null,
+  ) => Promise<boolean>;
+  setDefaultProvider: (provider: CoreProviderId) => Promise<boolean>;
+  completeOnboarding: (defaultProvider?: CoreProviderId) => Promise<boolean>;
   openLogDir: () => Promise<void>;
+  setErrorKey: (key: string | null) => void;
+  setErrorMessage: (message: string | null) => void;
   dismissError: () => void;
 }
-
-const INITIAL_SETTINGS: DesktopSettings = {
-  version: 1,
-  theme: "system",
-  language: "system",
-  window: null,
-};
 
 const INITIAL_HOST_INFO: HostInfo = {
   version: "0.1.0",
@@ -66,15 +86,20 @@ const THEME_CYCLE: readonly ThemePreference[] = ["system", "light", "dark"];
 export const useShellStore = create<ShellState>((set, get) => ({
   hydrated: false,
   activeView: "home",
+  activeWorkspaceId: null,
+  activeThreadId: null,
+  threadDrafts: {},
   settingsSection: "appearance",
+  selectedSettingsProvider: "codex",
   settingsSearch: "",
   sidebarOpen: true,
   sidebarSearchOpen: false,
   sidebarFilter: "",
   aboutOpen: false,
-  settings: INITIAL_SETTINGS,
+  settings: DEFAULT_DESKTOP_SETTINGS,
   hostInfo: INITIAL_HOST_INFO,
   errorKey: null,
+  errorMessage: null,
 
   // Loads persisted settings and host metadata once on startup.
   bootstrap: async () => {
@@ -85,20 +110,75 @@ export const useShellStore = create<ShellState>((set, get) => ({
       ]);
       applyThemePreference(settings.theme);
       applyLanguagePreference(settings.language);
-      set({ hydrated: true, settings, hostInfo, errorKey: null });
+      set({
+        hydrated: true,
+        settings,
+        hostInfo,
+        errorKey: null,
+        errorMessage: null,
+      });
     } catch {
-      applyThemePreference(INITIAL_SETTINGS.theme);
-      applyLanguagePreference(INITIAL_SETTINGS.language);
-      set({ hydrated: true, errorKey: "errors.loadSettingsFailed" });
+      applyThemePreference(DEFAULT_DESKTOP_SETTINGS.theme);
+      applyLanguagePreference(DEFAULT_DESKTOP_SETTINGS.language);
+      set({
+        hydrated: true,
+        errorKey: "errors.loadSettingsFailed",
+        errorMessage: null,
+      });
     }
   },
 
   // Switches the shell between workspace mode and settings mode.
   setActiveView: (activeView) => set({ activeView }),
 
+  // Selects the active workspace for new tasks without forcing a view jump from settings.
+  selectWorkspace: (activeWorkspaceId) => set({ activeWorkspaceId }),
+
+  // Opens a persisted thread in the main workspace canvas and aligns the active workspace.
+  selectThread: (activeThreadId, workspaceId) =>
+    set((state) => ({
+      activeView: "home",
+      activeThreadId,
+      activeWorkspaceId:
+        workspaceId !== undefined ? workspaceId : state.activeWorkspaceId,
+    })),
+
+  // Returns to the home composer to start a new thread, optionally targeting a specific workspace.
+  startNewTask: (workspaceId) =>
+    set((state) => ({
+      activeView: "home",
+      activeThreadId: null,
+      activeWorkspaceId:
+        workspaceId !== undefined ? workspaceId : state.activeWorkspaceId,
+    })),
+
+  // Keeps per-thread composer drafts purely in WebView memory (ADR 0003).
+  setThreadDraft: (threadId, draft) =>
+    set((state) => {
+      const next = { ...state.threadDrafts };
+      if (draft.length === 0) {
+        delete next[threadId];
+      } else {
+        next[threadId] = draft;
+      }
+      return { threadDrafts: next };
+    }),
+
   // Selects the active category inside the ZCode-style settings view.
   setSettingsSection: (settingsSection) =>
     set({ activeView: "settings", settingsSection }),
+
+  // Jumps directly to the Providers settings section, optionally focusing a specific provider.
+  openProviderSettings: (provider) =>
+    set((state) => ({
+      activeView: "settings",
+      settingsSection: "providers",
+      selectedSettingsProvider: provider ?? state.selectedSettingsProvider,
+    })),
+
+  // Selects which provider card is currently expanded inside Settings -> Providers.
+  setSelectedSettingsProvider: (selectedSettingsProvider) =>
+    set({ selectedSettingsProvider }),
 
   // Updates the live search filter inside the settings navigation sidebar.
   setSettingsSearch: (settingsSearch) => set({ settingsSearch }),
@@ -137,17 +217,40 @@ export const useShellStore = create<ShellState>((set, get) => ({
     await commitSettingsPatch(get, set, { language });
   },
 
+  // Persists or resets a custom CLI executable path override for a single provider.
+  setProviderExecutablePath: async (provider, executablePath) =>
+    commitSettingsPatch(get, set, {
+      providerPath: { provider, executablePath },
+    }),
+
+  // Persists the user's preferred active provider for the workbench composer.
+  setDefaultProvider: async (provider) =>
+    commitSettingsPatch(get, set, { defaultProvider: provider }),
+
+  // Atomically marks onboarding finished and optionally records the chosen default provider.
+  completeOnboarding: async (defaultProvider) =>
+    commitSettingsPatch(get, set, {
+      onboardingDismissed: true,
+      ...(defaultProvider ? { defaultProvider } : {}),
+    }),
+
   // Requests the desktop host to open the writable local log directory.
   openLogDir: async () => {
     try {
       await openLocalLogDir();
     } catch {
-      set({ errorKey: "errors.openLogDirFailed" });
+      set({ errorKey: "errors.openLogDirFailed", errorMessage: null });
     }
   },
 
+  // Surfaces a controlled localized error banner for recoverable host IPC failures.
+  setErrorKey: (errorKey) => set({ errorKey, errorMessage: null }),
+
+  // Surfaces a numbered runtime error returned directly by the Rust host.
+  setErrorMessage: (errorMessage) => set({ errorKey: null, errorMessage }),
+
   // Clears the controlled inline error banner.
-  dismissError: () => set({ errorKey: null }),
+  dismissError: () => set({ errorKey: null, errorMessage: null }),
 }));
 
 // Applies a settings patch optimistically, persists via IPC, and restores prior state on error.
@@ -155,20 +258,26 @@ async function commitSettingsPatch(
   get: () => ShellState,
   set: (partial: Partial<ShellState>) => void,
   patch: DesktopSettingsPatch,
-): Promise<void> {
+): Promise<boolean> {
   const previous = get().settings;
-  const optimistic: DesktopSettings = { ...previous, ...patch };
+  const optimistic = applySettingsPatch(previous, patch);
   applyThemePreference(optimistic.theme);
   applyLanguagePreference(optimistic.language);
-  set({ settings: optimistic, errorKey: null });
+  set({ settings: optimistic, errorKey: null, errorMessage: null });
   try {
     const saved = await updateDesktopSettings(patch);
     applyThemePreference(saved.theme);
     applyLanguagePreference(saved.language);
     set({ settings: saved });
+    return true;
   } catch {
     applyThemePreference(previous.theme);
     applyLanguagePreference(previous.language);
-    set({ settings: previous, errorKey: "errors.saveSettingsFailed" });
+    set({
+      settings: previous,
+      errorKey: "errors.saveSettingsFailed",
+      errorMessage: null,
+    });
+    return false;
   }
 }
