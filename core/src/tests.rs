@@ -143,7 +143,7 @@ fn runtime_at(path: &Path) -> AgentRuntime {
     AgentRuntime::open(path, [first, second]).unwrap()
 }
 
-async fn new_thread(runtime: &AgentRuntime, workspace: &Path, provider: &str) -> Uuid {
+pub(super) async fn new_thread(runtime: &AgentRuntime, workspace: &Path, provider: &str) -> Uuid {
     runtime
         .create_thread(CreateThread {
             workspace: workspace.into(),
@@ -158,7 +158,7 @@ async fn new_thread(runtime: &AgentRuntime, workspace: &Path, provider: &str) ->
         .id
 }
 
-async fn next_change(
+pub(super) async fn next_change(
     subscription: &mut ThreadSubscription,
     limit: Duration,
     wanted: impl Fn(&ThreadChange) -> bool,

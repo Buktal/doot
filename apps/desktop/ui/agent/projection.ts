@@ -8,6 +8,7 @@ import type {
   StreamMessage,
   ThreadChange,
   ThreadSnapshot,
+  Turn,
   TurnStatus,
 } from "./types";
 
@@ -48,10 +49,21 @@ export function isTurnStatusTerminal(status: TurnStatus): boolean {
   return !isTurnStatusActive(status);
 }
 
+// Returns the currently active (non-terminal) turn in a snapshot, or null when idle.
+export function getActiveTurn(snapshot: ThreadSnapshot | null): Turn | null {
+  if (!snapshot) return null;
+  for (let index = snapshot.turns.length - 1; index >= 0; index -= 1) {
+    const turn = snapshot.turns[index];
+    if (turn && isTurnStatusActive(turn.status)) {
+      return turn;
+    }
+  }
+  return null;
+}
+
 // Checks whether a snapshot currently has any non-terminal turn in progress.
 export function hasActiveTurn(snapshot: ThreadSnapshot | null): boolean {
-  if (!snapshot) return false;
-  return snapshot.turns.some((turn) => isTurnStatusActive(turn.status));
+  return getActiveTurn(snapshot) !== null;
 }
 
 // Applies a single stream message against the current snapshot without mutating inputs or calling side-effectful globals.

@@ -1,6 +1,8 @@
 mod connection;
 pub mod diagnostics;
 mod error;
+#[cfg(test)]
+mod interaction_tests;
 pub mod model;
 mod store;
 #[cfg(test)]
@@ -51,7 +53,8 @@ struct Connection {
     commands: mpsc::Sender<ProviderCommand>,
     closed: watch::Receiver<()>,
     turn: Option<ActiveTurn>,
-    requests: BTreeMap<Uuid, InteractionRequest>,
+    // Preserves FIFO arrival order so snapshots and live deltas present the same queue head.
+    requests: Vec<InteractionRequest>,
 }
 
 #[derive(Clone, Copy)]
@@ -274,7 +277,7 @@ impl AgentRuntime {
                 commands,
                 closed,
                 turn: None,
-                requests: BTreeMap::new(),
+                requests: Vec::new(),
             }
         });
         connection.turn = Some(ActiveTurn {
@@ -342,7 +345,8 @@ impl AgentRuntime {
             .ok_or(RuntimeError::RequestClosed)?;
         let request = connection
             .requests
-            .get(&request_id)
+            .iter()
+            .find(|request| request.id == request_id)
             .ok_or(RuntimeError::RequestClosed)?;
         if !request.interaction.accepts(&reply) {
             return Err(RuntimeError::InvalidReply);
@@ -389,7 +393,7 @@ impl State {
         let requests = self
             .connections
             .get(&thread_id)
-            .map(|connection| connection.requests.values().cloned().collect())
+            .map(|connection| connection.requests.clone())
             .unwrap_or_default();
         self.store.snapshot(thread_id, requests)
     }
@@ -428,8 +432,12 @@ impl State {
 
     fn close_request(&mut self, thread_id: Uuid, request_id: Uuid) -> Result<(), RuntimeError> {
         if let Some(connection) = self.connections.get_mut(&thread_id)
-            && connection.requests.remove(&request_id).is_some()
+            && let Some(index) = connection
+                .requests
+                .iter()
+                .position(|request| request.id == request_id)
         {
+            connection.requests.remove(index);
             self.publish(thread_id, ThreadChange::InteractionClosed { request_id })?;
         }
         Ok(())
@@ -439,7 +447,13 @@ impl State {
         let request_ids = self
             .connections
             .get(&thread_id)
-            .map(|connection| connection.requests.keys().copied().collect::<Vec<_>>())
+            .map(|connection| {
+                connection
+                    .requests
+                    .iter()
+                    .map(|request| request.id)
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
         for request_id in request_ids {
             self.close_request(thread_id, request_id)?;
@@ -483,7 +497,10 @@ impl State {
             ProviderEvent::InteractionOpened { request }
                 if request.turn_id == turn.id
                     && turn.status != TurnStatus::Stopping
-                    && !connection.requests.contains_key(&request.id) =>
+                    && !connection
+                        .requests
+                        .iter()
+                        .any(|existing| existing.id == request.id) =>
             {
                 self.publish(
                     thread_id,
@@ -495,7 +512,7 @@ impl State {
                     .get_mut(&thread_id)
                     .unwrap()
                     .requests
-                    .insert(request.id, request);
+                    .push(request);
             }
             ProviderEvent::InteractionClosed { request_id } => {
                 self.close_request(thread_id, request_id)?

@@ -17,8 +17,8 @@ use uuid::Uuid;
 
 use super::{RuntimeError, RuntimeInner, State, TurnStatus, diagnostics};
 
-// Maximum wait for the provider to acknowledge an interrupt.
-const INTERRUPT_DEADLINE: Duration = Duration::from_secs(15);
+/// Maximum wait for the provider to acknowledge an interrupt before forced settlement.
+pub(super) const INTERRUPT_DEADLINE: Duration = Duration::from_secs(15);
 
 /// Owns one provider connection and signals the runtime when it closes.
 pub(super) struct ConnectionTask {

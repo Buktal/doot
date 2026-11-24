@@ -430,4 +430,50 @@ describe("ThreadProjectionStore", () => {
       "fresher",
     );
   });
+
+  test("syncActiveThreadSnapshot clears closed interaction requests monotonically", async () => {
+    let fetchedSnapshot = makeSnapshot("t1", 3, [
+      makeTurn("u1", "hi", "", "interrupted"),
+    ]);
+    const transport: ThreadStreamTransport = {
+      async subscribeThread(threadId, onMessage) {
+        onMessage({
+          type: "snapshot",
+          snapshot: {
+            ...makeSnapshot(threadId, 2, [makeTurn("u1", "hi", "", "running")]),
+            requests: [
+              {
+                id: "req-stale",
+                turnId: "u1",
+                kind: "approval",
+                title: "Bash",
+                detail: "{}",
+                options: [{ id: "allow", label: "Allow", description: null }],
+              },
+            ],
+          },
+        });
+        return {
+          subscriptionId: "sub-sync",
+          async unsubscribe() {},
+        };
+      },
+      async fetchThreadSnapshot() {
+        return fetchedSnapshot;
+      },
+    };
+
+    const store = createThreadProjectionStore(transport);
+    await store.getState().activateThread("t1");
+    expect(store.getState().projections.t1?.snapshot?.requests).toHaveLength(1);
+
+    await store.getState().syncActiveThreadSnapshot();
+    expect(store.getState().projections.t1?.snapshot?.seq).toBe(3);
+    expect(store.getState().projections.t1?.snapshot?.requests).toHaveLength(0);
+
+    // An older fetched snapshot must never roll back seq 3.
+    fetchedSnapshot = makeSnapshot("t1", 1, [makeTurn("u1", "hi")]);
+    await store.getState().syncActiveThreadSnapshot();
+    expect(store.getState().projections.t1?.snapshot?.seq).toBe(3);
+  });
 });

@@ -1,11 +1,14 @@
 /**
  * Agent Runtime IPC boundary: provider probing, workspace management, thread creation, turn submission, and live streaming.
  * Keeps all `@tauri-apps/api` runtime invocations encapsulated inside `apps/desktop/ui/agent/`.
+ * Mirrored runtime error summaries below originate from `core/src/error.rs` as the single source of truth.
  */
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
-import { THREAD_TITLE_MAX_CHARS } from "./projection";
+import { isTurnStatusTerminal, THREAD_TITLE_MAX_CHARS } from "./projection";
 import type {
   CreateThreadInput,
+  InteractionReply,
+  InteractionRequest,
   ProviderSettings,
   ProviderStatus,
   StreamMessage,
@@ -18,6 +21,12 @@ import type {
 // Sentinel reason returned outside the desktop WebView so UI renders a localized message.
 export const BROWSER_PREVIEW_UNAVAILABLE_REASON = "DESKTOP_HOST_REQUIRED";
 
+/** Mirrored from core/src/error.rs::RuntimeError::RequestClosed. */
+export const RUNTIME_ERROR_REQUEST_CLOSED = "交互请求已经关闭或不存在";
+
+/** Mirrored from core/src/error.rs::RuntimeError::TurnNotActive. */
+export const RUNTIME_ERROR_TURN_NOT_ACTIVE = "轮次已经结束或不存在";
+
 export interface ThreadSubscriptionHandle {
   subscriptionId: string;
   unsubscribe: () => Promise<void>;
@@ -26,6 +35,7 @@ export interface ThreadSubscriptionHandle {
 interface PreviewThreadState {
   seq: number;
   turns: Turn[];
+  requests: InteractionRequest[];
   listeners: Set<(message: StreamMessage) => void>;
 }
 
@@ -52,7 +62,7 @@ function previewFolderName(rawPath: string): string {
 function getPreviewThreadState(threadId: string): PreviewThreadState {
   let existing = previewStates.get(threadId);
   if (!existing) {
-    existing = { seq: 0, turns: [], listeners: new Set() };
+    existing = { seq: 0, turns: [], requests: [], listeners: new Set() };
     previewStates.set(threadId, existing);
   }
   return existing;
@@ -69,7 +79,7 @@ function buildPreviewSnapshot(threadId: string): ThreadSnapshot {
     thread: { ...thread },
     seq: state.seq,
     turns: state.turns.map((turn) => ({ ...turn })),
-    requests: [],
+    requests: state.requests.map((request) => ({ ...request })),
   };
 }
 
@@ -273,6 +283,92 @@ export async function sendTurn(params: {
     threadId: params.threadId,
     turnId: params.turnId,
     prompt: params.prompt,
+  });
+}
+
+// Submits a user reply (choice, answers, or dismiss) to a pending interaction request.
+export async function respondInteraction(params: {
+  threadId: string;
+  requestId: string;
+  reply: InteractionReply;
+}): Promise<void> {
+  if (!isTauri()) {
+    const state = getPreviewThreadState(params.threadId);
+    const index = state.requests.findIndex(
+      (request) => request.id === params.requestId,
+    );
+    if (index === -1) {
+      throw new Error(RUNTIME_ERROR_REQUEST_CLOSED);
+    }
+    state.requests.splice(index, 1);
+    state.seq += 1;
+    emitPreviewEvent(params.threadId, {
+      type: "event",
+      seq: state.seq,
+      change: { type: "interactionClosed", requestId: params.requestId },
+    });
+    return;
+  }
+
+  await invoke("agent_respond", {
+    threadId: params.threadId,
+    requestId: params.requestId,
+    reply: params.reply,
+  });
+}
+
+// Requests cancellation of the currently active turn and closes its pending interaction cards.
+export async function interruptTurn(params: {
+  threadId: string;
+  turnId: string;
+}): Promise<void> {
+  if (!isTauri()) {
+    const state = getPreviewThreadState(params.threadId);
+    const turn = state.turns.find((entry) => entry.id === params.turnId);
+    if (!turn || isTurnStatusTerminal(turn.status)) {
+      throw new Error(RUNTIME_ERROR_TURN_NOT_ACTIVE);
+    }
+    if (turn.status === "stopping") return;
+    turn.status = "stopping";
+    state.seq += 1;
+    emitPreviewEvent(params.threadId, {
+      type: "event",
+      seq: state.seq,
+      change: {
+        type: "turnState",
+        turnId: params.turnId,
+        status: "stopping",
+        error: null,
+      },
+    });
+    const openIds = state.requests.map((request) => request.id);
+    state.requests = [];
+    for (const requestId of openIds) {
+      state.seq += 1;
+      emitPreviewEvent(params.threadId, {
+        type: "event",
+        seq: state.seq,
+        change: { type: "interactionClosed", requestId },
+      });
+    }
+    turn.status = "interrupted";
+    state.seq += 1;
+    emitPreviewEvent(params.threadId, {
+      type: "event",
+      seq: state.seq,
+      change: {
+        type: "turnState",
+        turnId: params.turnId,
+        status: "interrupted",
+        error: null,
+      },
+    });
+    return;
+  }
+
+  await invoke("agent_interrupt", {
+    threadId: params.threadId,
+    turnId: params.turnId,
   });
 }
 

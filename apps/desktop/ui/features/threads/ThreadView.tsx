@@ -1,6 +1,7 @@
 /**
  * Active thread workbench stage backed by the read-only thread projection store.
- * Hosts live streaming turns, virtualized scrolling with anchoring, Mod+F in-thread search, idempotent turn sending, and per-thread in-memory drafts.
+ * Hosts live streaming turns, virtualized scrolling with anchoring, Mod+F in-thread search,
+ * docked approval/question interactions, turn interruption, idempotent turn sending, and per-thread drafts.
  */
 import {
   AlertCircle,
@@ -13,12 +14,13 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Square,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { sendTurn } from "@/agent/client";
-import { hasActiveTurn } from "@/agent/projection";
+import { interruptTurn, sendTurn } from "@/agent/client";
+import { getActiveTurn } from "@/agent/projection";
 import {
   threadProjectionStore,
   useThreadProjection,
@@ -34,8 +36,14 @@ import {
   truncatePathMiddle,
 } from "@/features/workspaces/workspaceUtils";
 import { isImeComposing, matchAppShortcut } from "@/lib/shortcuts";
+import { extractErrorMessage } from "@/lib/utils";
 import { ConversationTimeline } from "./ConversationTimeline";
 import { EmptyThreadOverview } from "./EmptyThreadOverview";
+import { InteractionDock } from "./InteractionDock";
+import {
+  isTurnNotActiveError,
+  shouldEscapeTriggerStop,
+} from "./interactionModel";
 import { ThreadSearchBar } from "./ThreadSearchBar";
 import {
   buildTimelineRows,
@@ -74,9 +82,14 @@ export function ThreadView({
   const projectedThread = snapshot?.thread ?? thread;
   const turns = snapshot?.turns ?? [];
   const pendingRequests = snapshot?.requests ?? [];
-  const activeTurnRunning = hasActiveTurn(snapshot);
+  const activeTurn = getActiveTurn(snapshot);
+  const activeTurnRunning = activeTurn !== null;
+  const activeTurnStopping = activeTurn?.status === "stopping";
+  const activeTurnInterruptible = activeTurn !== null && !activeTurnStopping;
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isInterrupting, setIsInterrupting] = useState(false);
+  const interruptInFlightRef = useRef<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
@@ -131,25 +144,78 @@ export function ThreadView({
     }
   }, []);
 
-  // Registers the centralized Mod+F shortcut (and Escape when search is open and no modal dialog is open).
+  // Interrupts the active turn once per turnId, settling cleanly if the turn already finished.
+  const handleInterrupt = useCallback(async () => {
+    if (!activeTurn || activeTurn.status === "stopping") return;
+    if (interruptInFlightRef.current === activeTurn.id) return;
+
+    interruptInFlightRef.current = activeTurn.id;
+    setIsInterrupting(true);
+    setThreadSendError(thread.id, null);
+    try {
+      await interruptTurn({ threadId: thread.id, turnId: activeTurn.id });
+    } catch (error) {
+      const message = extractErrorMessage(error);
+      if (isTurnNotActiveError(message)) {
+        void threadProjectionStore.getState().syncActiveThreadSnapshot();
+      } else {
+        setThreadSendError(
+          thread.id,
+          message || t("errors.interruptTurnFailed"),
+        );
+      }
+    } finally {
+      if (interruptInFlightRef.current === activeTurn.id) {
+        interruptInFlightRef.current = null;
+      }
+      setIsInterrupting(false);
+    }
+  }, [activeTurn, setThreadSendError, t, thread.id]);
+
+  // Registers the centralized Mod+F shortcut, Escape-to-close search, and guarded Escape-to-stop generation.
   useEffect(() => {
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
       const matched = matchAppShortcut(event, platform);
       if (matched === "find-in-thread") {
         event.preventDefault();
         openSearch();
-      } else if (
-        matched === "close-view" &&
-        searchOpen &&
-        !useShellStore.getState().aboutOpen
-      ) {
+        return;
+      }
+      if (matched !== "close-view") return;
+
+      const aboutOpen = useShellStore.getState().aboutOpen;
+      if (searchOpen && !aboutOpen) {
         event.preventDefault();
         closeSearch();
+        return;
+      }
+
+      if (
+        shouldEscapeTriggerStop({
+          defaultPrevented: event.defaultPrevented,
+          isComposing: isImeComposing(event),
+          aboutOpen,
+          searchOpen,
+          hasPendingInteraction: pendingRequests.length > 0,
+          hasInterruptibleTurn: activeTurnInterruptible,
+          composedPath: event.composedPath(),
+        })
+      ) {
+        event.preventDefault();
+        void handleInterrupt();
       }
     };
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [closeSearch, openSearch, platform, searchOpen]);
+  }, [
+    activeTurnInterruptible,
+    closeSearch,
+    handleInterrupt,
+    openSearch,
+    pendingRequests.length,
+    platform,
+    searchOpen,
+  ]);
 
   const providerLabel = providerDisplayLabel(projectedThread.provider.provider);
   const workspaceName =
@@ -380,25 +446,11 @@ export function ThreadView({
         />
       )}
 
-      {pendingRequests.length > 0 && (
-        <div className="shrink-0 px-6 pb-2">
-          <div className="mx-auto w-full max-w-3xl">
-            <Alert className="rounded-xl border border-warning bg-warning-surface text-warning-surface-foreground">
-              <AlertTriangle className="size-4 shrink-0 text-warning" />
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <AlertTitle className="text-ui-control font-semibold text-warning-surface-foreground">
-                  {t("thread.pendingInteractionTitle", {
-                    count: pendingRequests.length,
-                  })}
-                </AlertTitle>
-                <AlertDescription className="text-ui-sm text-warning-surface-foreground">
-                  {t("thread.pendingInteractionDescription")}
-                </AlertDescription>
-              </div>
-            </Alert>
-          </div>
-        </div>
-      )}
+      <InteractionDock
+        threadId={thread.id}
+        requests={pendingRequests}
+        snapshotHydrated={snapshot !== null}
+      />
 
       <div className="shrink-0 px-6 pb-5">
         <div className="mx-auto flex w-full max-w-3xl flex-col rounded-2xl border border-border bg-composer-tray p-1.5 shadow-composer-soft transition-colors focus-within:border-border-hover">
@@ -421,7 +473,11 @@ export function ThreadView({
           {activeTurnRunning && !sendError && (
             <div className="flex items-center gap-1.5 px-3 pt-1 pb-1.5 text-ui-xs text-muted-foreground">
               <Spinner className="size-3" />
-              <span>{t("thread.sendingTurnNotice")}</span>
+              <span>
+                {activeTurnStopping || isInterrupting
+                  ? t("thread.stoppingTurnNotice")
+                  : t("thread.sendingTurnNotice")}
+              </span>
             </div>
           )}
 
@@ -453,20 +509,47 @@ export function ThreadView({
                 <span className="text-ui-xs text-muted-foreground">
                   {providerLabel}
                 </span>
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  aria-label={t("thread.sendLabel")}
-                  disabled={sendDisabled}
-                  onClick={() => void handleSend()}
-                  className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
-                >
-                  {isSubmitting ? (
-                    <Spinner className="size-3.5" />
-                  ) : (
-                    <ArrowUp />
-                  )}
-                </Button>
+                {activeTurnRunning ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    aria-label={
+                      activeTurnStopping || isInterrupting
+                        ? t("thread.stoppingLabel")
+                        : t("thread.stopLabel")
+                    }
+                    disabled={activeTurnStopping || isInterrupting}
+                    onClick={() => void handleInterrupt()}
+                    className="h-7 gap-1.5 rounded-full bg-destructive px-3 text-ui-xs font-medium text-destructive-foreground hover:bg-destructive-hover"
+                  >
+                    {activeTurnStopping || isInterrupting ? (
+                      <>
+                        <Spinner className="size-3" />
+                        <span>{t("thread.stoppingLabel")}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Square className="size-3 fill-current" />
+                        <span>{t("thread.stopLabel")}</span>
+                      </>
+                    )}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    aria-label={t("thread.sendLabel")}
+                    disabled={sendDisabled}
+                    onClick={() => void handleSend()}
+                    className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
+                  >
+                    {isSubmitting ? (
+                      <Spinner className="size-3.5" />
+                    ) : (
+                      <ArrowUp />
+                    )}
+                  </Button>
+                )}
               </div>
             </div>
           </div>

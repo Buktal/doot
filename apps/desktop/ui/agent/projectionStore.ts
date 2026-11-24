@@ -32,6 +32,7 @@ export interface ThreadProjectionStoreState {
   projectionOrder: string[];
   activateThread: (threadId: string | null) => Promise<void>;
   retryActiveSubscription: () => Promise<void>;
+  syncActiveThreadSnapshot: () => Promise<void>;
   subscribeMetadataChanges: (
     listener: (threadId: string) => void,
   ) => () => void;
@@ -89,6 +90,33 @@ export function createThreadProjectionStore(
       });
     }
 
+    // Fetches an authoritative snapshot and commits it monotonically without downgrading a fresher seq.
+    async function fetchAndCommitMonotonicSnapshot(
+      threadId: string,
+      expectedGen: number,
+      nextStatus: (
+        prev: ThreadProjection | undefined,
+      ) => ThreadProjection["status"],
+    ): Promise<ThreadSnapshot | null> {
+      const fetched = await transport.fetchThreadSnapshot(threadId);
+      if (generation !== expectedGen) return null;
+
+      // Never overwrite a fresher backend snapshot that arrived while fetchThreadSnapshot was in flight.
+      const current = get().projections[threadId]?.snapshot ?? null;
+      const authoritative =
+        current !== null && current.seq > fetched.seq ? current : fetched;
+
+      writeProjection(threadId, (prev) => ({
+        threadId,
+        snapshot: authoritative,
+        status: nextStatus(prev),
+        error: null,
+        gapRecoveries: prev?.gapRecoveries ?? 0,
+      }));
+      notifyMetadataChanged(threadId);
+      return authoritative;
+    }
+
     // Re-fetches an authoritative snapshot on seq gap without guessing, preserving monotonicity and catching trailing gaps.
     async function recoverGap(
       threadId: string,
@@ -109,22 +137,12 @@ export function createThreadProjectionStore(
 
       let followUpSeq = 0;
       try {
-        const fetched = await transport.fetchThreadSnapshot(threadId);
-        if (generation !== expectedGen) return;
-
-        // Never overwrite a fresher backend snapshot that arrived while fetchThreadSnapshot was in flight.
-        const current = get().projections[threadId]?.snapshot ?? null;
-        const authoritative =
-          current !== null && current.seq > fetched.seq ? current : fetched;
-
-        writeProjection(threadId, (prev) => ({
+        const authoritative = await fetchAndCommitMonotonicSnapshot(
           threadId,
-          snapshot: authoritative,
-          status: "live",
-          error: null,
-          gapRecoveries: prev?.gapRecoveries ?? 1,
-        }));
-        notifyMetadataChanged(threadId);
+          expectedGen,
+          () => "live",
+        );
+        if (!authoritative) return;
 
         if (highestGapSeq > authoritative.seq) {
           followUpSeq = highestGapSeq;
@@ -260,6 +278,19 @@ export function createThreadProjectionStore(
         const threadId = get().activeThreadId;
         if (!threadId) return;
         await resetAndSubscribe(threadId);
+      },
+
+      // Pulls an authoritative monotonic snapshot for the active thread (e.g. after a stale interaction rejection).
+      syncActiveThreadSnapshot: async () => {
+        const threadId = get().activeThreadId;
+        if (!threadId) return;
+        try {
+          await fetchAndCommitMonotonicSnapshot(threadId, generation, (prev) =>
+            prev?.status === "error" ? "live" : (prev?.status ?? "live"),
+          );
+        } catch {
+          // Keep the existing projection intact if an opportunistic re-sync fails.
+        }
       },
 
       // Registers a listener invoked whenever a subscribed thread's title or terminal status updates.

@@ -2,8 +2,13 @@
 use std::{path::Path, sync::Arc, time::Duration};
 
 use doot_adapter_claude::ClaudeAdapter;
+use doot_agent_runtime::{
+    RuntimeError,
+    model::{Interaction, InteractionReply, ThreadChange},
+};
 use doot_provider_api::{ProviderAdapter, TurnStatus};
 use doot_runtime_testing::{new_thread, protocol_round_trip, send_complete};
+use tokio::time::timeout;
 use uuid::Uuid;
 
 // Depends on system Node and the built SDK bridge (bun run build:claude).
@@ -69,4 +74,144 @@ async fn claude_streams_and_restores_the_native_session() {
         binding
     );
     reopened.shutdown().await;
+}
+
+/// Exercises real Claude Code tool approval (verbatim option ID) and live interruption during a pending approval.
+#[tokio::test]
+#[ignore = "uses the existing Claude Code installation and its model access"]
+async fn claude_handles_real_tool_approval_and_interrupt() {
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let bridge = Path::new(env!("CARGO_MANIFEST_DIR")).join("bridge/dist/claude-bridge.mjs");
+    let claude: Arc<dyn ProviderAdapter> = Arc::new(ClaudeAdapter::new(bridge));
+    let runtime = doot_agent_runtime::AgentRuntime::open(&database, [claude]).unwrap();
+    let thread = new_thread(&runtime, folder.path(), "claude").await;
+    let mut sub = runtime.subscribe(thread).await.unwrap();
+    let limit = Duration::from_secs(90);
+
+    // Turn 1: prompt a file write so Claude triggers canUseTool approval, then approve with the verbatim option ID.
+    let approval_turn = Uuid::new_v4();
+    runtime
+        .send(
+            thread,
+            approval_turn,
+            "Use the Write tool to create a file named doot-approval-ok.txt containing exactly OK-08, then reply DONE.".into(),
+        )
+        .await
+        .unwrap();
+
+    let mut approved_once = false;
+    timeout(limit, async {
+        loop {
+            let event = sub.events.recv().await.unwrap();
+            match event.change {
+                ThreadChange::InteractionOpened { request } => {
+                    let Interaction::Approval { options, .. } = &request.interaction else {
+                        panic!(
+                            "Expected approval interaction, got {:?}",
+                            request.interaction
+                        );
+                    };
+                    let allow = options
+                        .iter()
+                        .find(|option| option.id == "allow")
+                        .expect("Expected verbatim allow option");
+                    runtime
+                        .respond(
+                            thread,
+                            request.id,
+                            InteractionReply::Choose {
+                                option_id: allow.id.clone(),
+                            },
+                        )
+                        .await
+                        .unwrap();
+                    // Immediate duplicate reply on the settled request must be rejected cleanly.
+                    assert!(matches!(
+                        runtime
+                            .respond(thread, request.id, InteractionReply::Dismiss)
+                            .await,
+                        Err(RuntimeError::RequestClosed)
+                    ));
+                    approved_once = true;
+                }
+                ThreadChange::TurnState {
+                    turn_id, status, ..
+                } if turn_id == approval_turn && status.is_terminal() => {
+                    assert_eq!(status, TurnStatus::Completed);
+                    break;
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("Timed out waiting for approved Claude turn");
+    assert!(approved_once, "Claude did not request tool approval");
+    assert!(folder.path().join("doot-approval-ok.txt").is_file());
+
+    // Turn 2: prompt another write and interrupt as soon as approval opens, verifying clean settlement and closed request.
+    let interrupt_turn = Uuid::new_v4();
+    runtime
+        .send(
+            thread,
+            interrupt_turn,
+            "Use the Write tool to create a file named doot-interrupt-stop.txt containing STOP-08."
+                .into(),
+        )
+        .await
+        .unwrap();
+
+    let mut stale_request_id = None;
+    timeout(limit, async {
+        loop {
+            let event = sub.events.recv().await.unwrap();
+            match event.change {
+                ThreadChange::InteractionOpened { request }
+                    if request.turn_id == interrupt_turn =>
+                {
+                    stale_request_id = Some(request.id);
+                    runtime.interrupt(thread, interrupt_turn).await.unwrap();
+                }
+                ThreadChange::TurnState {
+                    turn_id, status, ..
+                } if turn_id == interrupt_turn && status.is_terminal() => {
+                    assert_eq!(status, TurnStatus::Interrupted);
+                    break;
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("Timed out waiting for interrupted Claude turn");
+
+    let snap = runtime.snapshot(thread).await.unwrap();
+    assert!(snap.requests.is_empty());
+    if let Some(request_id) = stale_request_id {
+        assert!(matches!(
+            runtime
+                .respond(thread, request_id, InteractionReply::Dismiss)
+                .await,
+            Err(RuntimeError::RequestClosed)
+        ));
+    }
+
+    // Turn 3: follow-up turn after interrupt must still resume the same thread cleanly.
+    let follow_up = send_complete(
+        &runtime,
+        thread,
+        Uuid::new_v4(),
+        "Reply only RESUMED-08 using no tools.",
+        limit,
+    )
+    .await;
+    assert_eq!(
+        follow_up.status,
+        TurnStatus::Completed,
+        "{:?}",
+        follow_up.error
+    );
+    assert!(follow_up.response.contains("RESUMED-08"));
+    runtime.shutdown().await;
 }
