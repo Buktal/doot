@@ -1,9 +1,18 @@
 /**
- * Projects persisted turns into virtualized user/assistant timeline rows and provides case-insensitive in-thread search.
- * Operates on the full projected row array so Mod+F locates matches even in unmounted virtualized rows.
+ * Projects persisted turns into virtualized user/assistant timeline rows, partitions frozen history
+ * from the active streaming tail, and provides case-insensitive in-thread search across unmounted rows.
  */
+import { isTurnStatusActive } from "@/agent/projection";
 import type { Turn, TurnStatus } from "@/agent/types";
-import { isLatestFailedTurn } from "./turnFailureModel";
+import { isLatestFailedTurn, resolveTurnFailure } from "./turnFailureModel";
+import {
+  buildTurnWorkPresentation,
+  deriveToolDisplaySummary,
+  failureTargetId,
+  type ToolCallTurnItem,
+  type TurnContentSegment,
+  toolDisclosureKey,
+} from "./turnWorkModel";
 
 export type TimelineRow =
   | {
@@ -23,10 +32,21 @@ export type TimelineRow =
       canRetry: boolean;
     };
 
+export type TimelineSearchTargetKind =
+  | "user_prompt"
+  | "assistant_text"
+  | "tool_call"
+  | "failure_summary";
+
+export type SearchTargetHighlight = "none" | "match" | "active";
+
 export interface TimelineSearchMatch {
   matchIndex: number;
   rowIndex: number;
   rowKey: string;
+  targetKind: TimelineSearchTargetKind;
+  targetId: string | null;
+  expandKeys: readonly string[];
   start: number;
   end: number;
 }
@@ -36,6 +56,16 @@ export interface TextHighlightSegment {
   text: string;
   highlighted: boolean;
   active: boolean;
+}
+
+export interface LiveTailRowEntry {
+  row: TimelineRow;
+  rowIndex: number;
+}
+
+export interface TimelinePartition {
+  frozenRows: TimelineRow[];
+  liveTailRows: LiveTailRowEntry[];
 }
 
 // Expands each Turn into two stable-keyed timeline rows (user prompt followed by assistant reply).
@@ -62,7 +92,133 @@ export function buildTimelineRows(turns: readonly Turn[]): TimelineRow[] {
   return rows;
 }
 
-// Scans all timeline rows with case-insensitive substring matching, including rows unmounted by virtualization.
+// Splits frozen historical turns (virtualized) from the active streaming tail turn (normal flow outside virtualizer).
+export function partitionTimelineRows(
+  rows: readonly TimelineRow[],
+): TimelinePartition {
+  const lastRow = rows[rows.length - 1];
+  if (lastRow?.kind !== "assistant" || !isTurnStatusActive(lastRow.status)) {
+    return { frozenRows: [...rows], liveTailRows: [] };
+  }
+
+  let splitIndex = rows.length - 1;
+  while (splitIndex > 0 && rows[splitIndex - 1]?.turnId === lastRow.turnId) {
+    splitIndex -= 1;
+  }
+
+  return {
+    frozenRows: rows.slice(0, splitIndex),
+    liveTailRows: rows.slice(splitIndex).map((row, offset) => ({
+      row,
+      rowIndex: splitIndex + offset,
+    })),
+  };
+}
+
+interface ScanRowContext {
+  matches: TimelineSearchMatch[];
+  turnId: string;
+  rowIndex: number;
+  rowKey: string;
+  needle: string;
+}
+
+// Appends all case-insensitive occurrences of needle in text to matches with the given target metadata.
+function pushFieldMatches(
+  ctx: ScanRowContext,
+  text: string | null | undefined,
+  targetKind: TimelineSearchTargetKind,
+  targetId: string | null,
+  expandKeys: readonly string[],
+): void {
+  if (!text || text.length === 0) return;
+  const haystack = text.toLowerCase();
+  let offset = 0;
+  while (offset <= haystack.length - ctx.needle.length) {
+    const found = haystack.indexOf(ctx.needle, offset);
+    if (found === -1) break;
+    ctx.matches.push({
+      matchIndex: ctx.matches.length,
+      rowIndex: ctx.rowIndex,
+      rowKey: ctx.rowKey,
+      targetKind,
+      targetId,
+      expandKeys,
+      start: found,
+      end: found + ctx.needle.length,
+    });
+    offset = found + ctx.needle.length;
+  }
+}
+
+// Scans one tool call's title, command, and error summary while explicitly excluding 64 KiB output and raw payloads.
+function scanToolCallMatches(
+  ctx: ScanRowContext,
+  item: ToolCallTurnItem,
+  ancestors: readonly string[],
+): void {
+  const summary = deriveToolDisplaySummary(item);
+  const seenFields = new Set<string>();
+
+  const scanCandidate = (
+    value: string | null | undefined,
+    needsToolExpand: boolean,
+  ) => {
+    const trimmed = value?.trim();
+    if (!trimmed) return;
+    const normalizedKey = trimmed.toLowerCase();
+    if (seenFields.has(normalizedKey)) return;
+    seenFields.add(normalizedKey);
+    pushFieldMatches(
+      ctx,
+      trimmed,
+      "tool_call",
+      item.id,
+      needsToolExpand
+        ? [...ancestors, toolDisclosureKey(ctx.turnId, item.id)]
+        : ancestors,
+    );
+  };
+
+  scanCandidate(summary, false);
+  scanCandidate(item.title, false);
+  scanCandidate(item.command, true);
+  scanCandidate(item.error, true);
+}
+
+// Walks segmented turn content in visual order, carrying work-fold and activity-group disclosure ancestry.
+function scanSegmentsMatches(
+  ctx: ScanRowContext,
+  segments: readonly TurnContentSegment[],
+  ancestors: readonly string[],
+): void {
+  for (const segment of segments) {
+    if (segment.kind === "assistant_text") {
+      pushFieldMatches(
+        ctx,
+        segment.text,
+        "assistant_text",
+        segment.id,
+        ancestors,
+      );
+      continue;
+    }
+    if (segment.kind === "tool_call") {
+      scanToolCallMatches(ctx, segment.item, ancestors);
+      continue;
+    }
+    if (segment.kind === "activity_group") {
+      const groupAncestors = [...ancestors, segment.id];
+      for (const item of segment.items) {
+        if (item.kind === "tool_call") {
+          scanToolCallMatches(ctx, item, groupAncestors);
+        }
+      }
+    }
+  }
+}
+
+// Scans all timeline rows (prompts, raw Markdown, tool title/command/error, and failure summary), including unmounted rows.
 export function findTimelineMatches(
   rows: readonly TimelineRow[],
   rawQuery: string,
@@ -73,20 +229,38 @@ export function findTimelineMatches(
   const matches: TimelineSearchMatch[] = [];
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
     const row = rows[rowIndex];
-    if (!row || row.text.length === 0) continue;
-    const haystack = row.text.toLowerCase();
-    let offset = 0;
-    while (offset <= haystack.length - needle.length) {
-      const found = haystack.indexOf(needle, offset);
-      if (found === -1) break;
-      matches.push({
-        matchIndex: matches.length,
-        rowIndex,
-        rowKey: row.key,
-        start: found,
-        end: found + needle.length,
-      });
-      offset = found + needle.length;
+    if (!row) continue;
+    const ctx: ScanRowContext = {
+      matches,
+      turnId: row.turnId,
+      rowIndex,
+      rowKey: row.key,
+      needle,
+    };
+    if (row.kind === "user") {
+      pushFieldMatches(ctx, row.text, "user_prompt", null, []);
+      continue;
+    }
+
+    const presentation = buildTurnWorkPresentation(row.turn);
+    if (presentation.workFold) {
+      scanSegmentsMatches(ctx, presentation.workFold.segments, [
+        presentation.workFold.id,
+      ]);
+    }
+    scanSegmentsMatches(ctx, presentation.segments, []);
+
+    if (row.turn.status === "failed") {
+      const failure = resolveTurnFailure(row.turn);
+      if (failure?.summary) {
+        pushFieldMatches(
+          ctx,
+          failure.summary,
+          "failure_summary",
+          failureTargetId(row.turnId),
+          [],
+        );
+      }
     }
   }
   return matches;

@@ -2,15 +2,17 @@
  * Behavior tests for timeline row projection, bounded row-height & scroll caches, scroll anchoring, in-thread search, and idempotent turn submission.
  */
 import { describe, expect, test } from "bun:test";
-import type { Turn } from "@/agent/types";
+import type { Turn, TurnItem } from "@/agent/types";
+import { computeTextRunMatchRanges } from "./markdownFindHighlight";
+import { computeNextAnchorOnScroll, isNearBottom } from "./scrollAnchor";
 import {
-  computeNextAnchorOnScroll,
-  isNearBottom,
-  ThreadScrollMemory,
-} from "./scrollAnchor";
+  MAX_DISCLOSURE_KEYS_PER_THREAD,
+  ThreadViewMemory,
+} from "./threadViewMemory";
 import {
   buildTimelineRows,
   findTimelineMatches,
+  partitionTimelineRows,
   splitTextByMatches,
   stepSearchMatchIndex,
 } from "./timelineModel";
@@ -24,6 +26,7 @@ import {
   TurnSubmitGuard,
   TurnSubmitRegistry,
 } from "./turnSubmitGuard";
+import { toolDisclosureKey } from "./turnWorkModel";
 
 // Builds a Turn fixture for timeline and search tests.
 function turn(id: string, prompt: string, response: string): Turn {
@@ -101,6 +104,200 @@ describe("timelineModel and in-thread search", () => {
       { start: 0, text: "Inspect ", highlighted: false, active: false },
       { start: 8, text: "Claude", highlighted: true, active: true },
       { start: 14, text: " adapter", highlighted: false, active: false },
+    ]);
+  });
+
+  test("partitions frozen historical turns from the active streaming tail turn", () => {
+    const completedRows = buildTimelineRows([
+      turn("t-1", "First", "Done 1"),
+      turn("t-2", "Second", "Done 2"),
+    ]);
+    const settled = partitionTimelineRows(completedRows);
+    expect(settled.frozenRows).toHaveLength(4);
+    expect(settled.liveTailRows).toHaveLength(0);
+
+    const runningTurn: Turn = {
+      ...turn("t-3", "Stream me", "Partial"),
+      status: "running",
+      completedAt: null,
+    };
+    const streamingRows = buildTimelineRows([
+      turn("t-1", "First", "Done 1"),
+      runningTurn,
+    ]);
+    const partitioned = partitionTimelineRows(streamingRows);
+    expect(partitioned.frozenRows.map((row) => row.key)).toEqual([
+      "t-1:user",
+      "t-1:assistant",
+    ]);
+    expect(partitioned.liveTailRows).toEqual([
+      { row: streamingRows[2], rowIndex: 2 },
+      { row: streamingRows[3], rowIndex: 3 },
+    ]);
+
+    const startingRows = buildTimelineRows([
+      {
+        ...turn("t-4", "Just sent", ""),
+        status: "starting",
+        completedAt: null,
+      },
+    ]);
+    const startingPartition = partitionTimelineRows(startingRows);
+    expect(startingPartition.frozenRows).toHaveLength(0);
+    expect(
+      startingPartition.liveTailRows.map((entry) => entry.rowIndex),
+    ).toEqual([0, 1]);
+  });
+
+  test("indexes tool title, command, error summary, and failure summary while excluding 64 KiB output and recording expandKeys", () => {
+    const collapsedTools: TurnItem[] = [
+      {
+        kind: "tool_call",
+        id: "tool-1",
+        callId: "c-1",
+        toolKind: "command",
+        toolName: "Bash",
+        title: "Verify migration needle",
+        status: "failed",
+        command: "cargo test --filter needle_cmd",
+        input: JSON.stringify({ note: "needle_input_ignored" }),
+        inputTruncated: false,
+        output: "needle_output_64k_excluded ".repeat(100),
+        outputTruncated: true,
+        result: "needle_result_excluded",
+        resultTruncated: false,
+        exitCode: 1,
+        error: "needle_error_summary failed",
+        hasMoreDetail: true,
+        startedAt: 1000,
+        completedAt: 2000,
+      },
+      {
+        kind: "tool_call",
+        id: "tool-2",
+        callId: "c-2",
+        toolKind: "file_read",
+        toolName: "Read",
+        title: "Read schema",
+        status: "completed",
+        command: null,
+        input: JSON.stringify({ file_path: "core/src/store.rs" }),
+        inputTruncated: false,
+        output: null,
+        outputTruncated: false,
+        result: null,
+        resultTruncated: false,
+        exitCode: 0,
+        error: null,
+        hasMoreDetail: false,
+        startedAt: 2000,
+        completedAt: 2500,
+      },
+      {
+        kind: "assistant_text",
+        id: "txt-final",
+        text: "Final Markdown mentions **needle_markdown** here.",
+        createdAt: 3000,
+      },
+    ];
+
+    const completedTurnWithFold: Turn = {
+      id: "turn-folded",
+      prompt: "Check needle_prompt",
+      response: "Final Markdown mentions **needle_markdown** here.",
+      status: "completed",
+      error: null,
+      items: collapsedTools,
+      failure: null,
+      startedAt: 1000,
+      completedAt: 5000,
+    };
+
+    const failedTurn: Turn = {
+      id: "turn-failed",
+      prompt: "Run deploy",
+      response: "",
+      status: "failed",
+      error: "Rate limited",
+      items: [],
+      failure: {
+        category: "rate_limit",
+        code: "429",
+        summary: "Upstream needle_failure quota reached",
+        errorId: "err-1234",
+        retryable: true,
+        rawDetail: "needle_raw_detail_not_indexed",
+        rawDetailTruncated: false,
+      },
+      startedAt: 6000,
+      completedAt: 7000,
+    };
+
+    const rows = buildTimelineRows([completedTurnWithFold, failedTurn]);
+
+    // Excludes 64 KiB tool output, result, input, and raw failure detail from Mod+F index.
+    expect(
+      findTimelineMatches(rows, "needle_output_64k_excluded"),
+    ).toHaveLength(0);
+    expect(findTimelineMatches(rows, "needle_result_excluded")).toHaveLength(0);
+    expect(findTimelineMatches(rows, "needle_input_ignored")).toHaveLength(0);
+    expect(
+      findTimelineMatches(rows, "needle_raw_detail_not_indexed"),
+    ).toHaveLength(0);
+
+    // Matches command inside collapsed completed work fold + activity group and carries both expand keys.
+    const cmdMatches = findTimelineMatches(rows, "needle_cmd");
+    expect(cmdMatches).toHaveLength(1);
+    expect(cmdMatches[0]).toMatchObject({
+      rowKey: "turn-folded:assistant",
+      targetKind: "tool_call",
+      targetId: "tool-1",
+      expandKeys: ["turn-folded:work-fold", "turn-folded:group:tool-1"],
+    });
+
+    // Matches tool title distinct from command summary.
+    const titleMatches = findTimelineMatches(rows, "Verify migration needle");
+    expect(titleMatches).toHaveLength(1);
+    expect(titleMatches[0]?.expandKeys).toEqual([
+      "turn-folded:work-fold",
+      "turn-folded:group:tool-1",
+    ]);
+
+    // Matches tool error summary and also expands the tool row detail panel.
+    const errMatches = findTimelineMatches(rows, "needle_error_summary");
+    expect(errMatches).toHaveLength(1);
+    expect(errMatches[0]?.expandKeys).toEqual([
+      "turn-folded:work-fold",
+      "turn-folded:group:tool-1",
+      toolDisclosureKey("turn-folded", "tool-1"),
+    ]);
+
+    // Matches raw Markdown text and failure summary.
+    const mdMatches = findTimelineMatches(rows, "needle_markdown");
+    expect(mdMatches).toHaveLength(1);
+    expect(mdMatches[0]).toMatchObject({
+      rowKey: "turn-folded:assistant",
+      targetKind: "assistant_text",
+      targetId: "txt-final",
+      expandKeys: [],
+    });
+
+    const failureMatches = findTimelineMatches(rows, "needle_failure");
+    expect(failureMatches).toHaveLength(1);
+    expect(failureMatches[0]).toMatchObject({
+      rowKey: "turn-failed:assistant",
+      targetKind: "failure_summary",
+      targetId: "turn-failed:failure",
+      expandKeys: [],
+    });
+  });
+
+  test("maps case-insensitive search hits across split Shiki/Markdown text runs without mutating DOM", () => {
+    const runs = ["const ", "Streaming", "Tail", " = true; // streamingtail"];
+    const ranges = computeTextRunMatchRanges(runs, "streamingtail");
+    expect(ranges).toEqual([
+      { startRun: 1, startOffset: 0, endRun: 2, endOffset: 4 },
+      { startRun: 3, startOffset: 12, endRun: 3, endOffset: 25 },
     ]);
   });
 });
@@ -183,22 +380,89 @@ describe("scrollAnchor and ThreadScrollMemory", () => {
       null,
     );
     expect(repinned.pinnedToBottom).toBe(true);
+
+    // Upward scroll even inside the bottom 36px threshold immediately unpins instead of snapping back.
+    const slightUpwardScroll = computeNextAnchorOnScroll(
+      { pinnedToBottom: true, scrollTop: 1000 },
+      { scrollTop: 985, clientHeight: 400, scrollHeight: 1400 },
+      null,
+    );
+    expect(slightUpwardScroll.pinnedToBottom).toBe(false);
+    expect(slightUpwardScroll.scrollTop).toBe(985);
+
+    // A stale same-offset scroll event right after an upward wheel unpin does not re-pin.
+    const staleAfterWheelUnpin = computeNextAnchorOnScroll(
+      { pinnedToBottom: false, scrollTop: 1000 },
+      { scrollTop: 1000, clientHeight: 400, scrollHeight: 1400 },
+      null,
+    );
+    expect(staleAfterWheelUnpin.pinnedToBottom).toBe(false);
+
+    // Collapsing a tool while pinned shrinks scrollHeight and clamps scrollTop to the exact bottom edge: stays pinned.
+    const clampedShrink = computeNextAnchorOnScroll(
+      { pinnedToBottom: true, scrollTop: 1000 },
+      { scrollTop: 820, clientHeight: 400, scrollHeight: 1220 },
+      null,
+    );
+    expect(clampedShrink.pinnedToBottom).toBe(true);
+    expect(clampedShrink.scrollTop).toBe(820);
   });
 
-  test("preserves per-thread reading positions up to the 20-thread LRU cap", () => {
-    const memory = new ThreadScrollMemory(20);
+  test("preserves per-thread reading positions and disclosure states up to the 20-thread LRU cap", () => {
+    const memory = new ThreadViewMemory(20);
     for (let i = 1; i <= 20; i += 1) {
-      memory.save(`t-${i}`, { pinnedToBottom: false, scrollTop: i * 100 });
+      memory.saveScroll(`t-${i}`, {
+        pinnedToBottom: false,
+        scrollTop: i * 100,
+      });
+      memory.setDisclosureExpanded(`t-${i}`, `fold-${i}`, true);
     }
-    expect(memory.get("t-1")).toEqual({
+    expect(memory.getScroll("t-1")).toEqual({
       pinnedToBottom: false,
       scrollTop: 100,
     });
+    expect(memory.isDisclosureExpanded("t-1", "fold-1")).toBe(true);
 
-    // 21st thread evicts least recently saved thread (t-1).
-    memory.save("t-21", { pinnedToBottom: true, scrollTop: 0 });
-    expect(memory.get("t-1")).toBeUndefined();
-    expect(memory.get("t-21")).toEqual({ pinnedToBottom: true, scrollTop: 0 });
+    // Toggle and batch-expand disclosures notify subscribers and preserve scroll offset.
+    let notifications = 0;
+    const unsubscribe = memory.subscribe("t-2", () => {
+      notifications += 1;
+    });
+    memory.expandDisclosures("t-2", ["work-fold", "group-1", "tool-1"]);
+    expect(notifications).toBe(1);
+    expect(memory.isDisclosureExpanded("t-2", "work-fold")).toBe(true);
+    expect(memory.isDisclosureExpanded("t-2", "group-1")).toBe(true);
+    expect(memory.isDisclosureExpanded("t-2", "tool-1")).toBe(true);
+    expect(memory.getScroll("t-2")).toEqual({
+      pinnedToBottom: false,
+      scrollTop: 200,
+    });
+    memory.toggleDisclosure("t-2", "group-1");
+    expect(memory.isDisclosureExpanded("t-2", "group-1")).toBe(false);
+    expect(notifications).toBe(2);
+    unsubscribe();
+
+    // 21st thread evicts least recently saved/updated thread (t-1) along with its disclosures.
+    memory.saveScroll("t-21", { pinnedToBottom: true, scrollTop: 0 });
+    expect(memory.getScroll("t-1")).toBeUndefined();
+    expect(memory.isDisclosureExpanded("t-1", "fold-1")).toBe(false);
+    expect(memory.getScroll("t-21")).toEqual({
+      pinnedToBottom: true,
+      scrollTop: 0,
+    });
+
+    // Enforces explicit per-thread disclosure upper bound without unbounded growth.
+    const capMemory = new ThreadViewMemory(4);
+    for (let i = 0; i < MAX_DISCLOSURE_KEYS_PER_THREAD + 5; i += 1) {
+      capMemory.setDisclosureExpanded("cap-thread", `key-${i}`, true);
+    }
+    expect(capMemory.isDisclosureExpanded("cap-thread", "key-0")).toBe(false);
+    expect(
+      capMemory.isDisclosureExpanded(
+        "cap-thread",
+        `key-${MAX_DISCLOSURE_KEYS_PER_THREAD + 4}`,
+      ),
+    ).toBe(true);
   });
 });
 

@@ -12,6 +12,12 @@ import {
   computeAnsiScrollFollow,
 } from "./turnWorkModel";
 
+// Unwrap CJS default export across both Bun test runtime and Vite 8 browser builds.
+const AnsiRenderer: typeof Ansi =
+  typeof Ansi === "function"
+    ? Ansi
+    : ((Ansi as unknown as { default?: typeof Ansi }).default ?? Ansi);
+
 interface AnsiOutputBoxProps {
   text: string;
   streaming: boolean;
@@ -92,7 +98,7 @@ export function AnsiOutputBox({
         data-testid="ansi-output-viewport"
         className="doot-terminal-body m-0 max-h-[5lh] overflow-y-auto px-3 py-2 font-mono whitespace-pre-wrap break-words text-terminal-foreground"
       >
-        <Ansi linkify={false}>{text}</Ansi>
+        <AnsiRenderer linkify={false}>{text}</AnsiRenderer>
       </pre>
     </div>
   );

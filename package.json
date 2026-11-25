@@ -19,7 +19,8 @@
     "check:design": "node scripts/check-design-tokens.mjs",
     "lint": "biome check",
     "lint:fix": "biome check --write",
-    "test": "bun test"
+    "test": "bun test",
+    "test:e2e": "bun run --cwd apps/desktop test:e2e"
   },
   "dependencies": {},
   "devDependencies": {

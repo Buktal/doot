@@ -1,6 +1,8 @@
 /**
- * Unmounting virtualized conversation timeline powered by @tanstack/react-virtual with shared row-height caching and scroll anchoring.
- * Preserves upward reading positions during streaming, restores per-thread scroll offsets without clamping, and jumps to off-screen Mod+F matches.
+ * Partitioned conversation timeline: frozen historical turns run inside @tanstack/react-virtual
+ * with shared row-height caching, while the active streaming tail turn mounts in normal flow outside
+ * virtualization to eliminate per-frame offset jitter. Disables native overflow-anchor, enforces upward
+ * user scroll precedence, and restores per-thread scroll + disclosure states without overwriting clamped restores.
  */
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown } from "lucide-react";
@@ -13,17 +15,23 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { isImeComposing } from "@/lib/shortcuts";
 import {
   computeNextAnchorOnScroll,
   type ScrollAnchorState,
-  threadScrollMemory,
 } from "./scrollAnchor";
 import { AssistantMessageRow, UserMessageRow } from "./TurnMessageRows";
-import type { TimelineRow, TimelineSearchMatch } from "./timelineModel";
+import { threadViewMemory } from "./threadViewMemory";
+import {
+  partitionTimelineRows,
+  type TimelineRow,
+  type TimelineSearchMatch,
+} from "./timelineModel";
 import {
   DEFAULT_ROW_HEIGHT_ESTIMATE_PX,
   timelineRowHeightCache,
 } from "./timelineRowHeightCache";
+import { useTimelineSearchSync } from "./useTimelineSearchSync";
 
 interface ConversationTimelineProps {
   threadId: string;
@@ -32,10 +40,13 @@ interface ConversationTimelineProps {
   pendingInteractionTurnId: string | null;
   retryDisabled: boolean;
   onRetryTurn: (turnId: string, prompt: string) => void;
+  searchQuery: string;
   matches: readonly TimelineSearchMatch[];
   activeMatchIndex: number;
   jumpNonce: number;
 }
+
+const UPWARD_SCROLL_KEYS = new Set(["PageUp", "ArrowUp", "Home"]);
 
 // Summarizes an assistant row's streaming content footprint so pinned timelines follow tool/reasoning updates.
 function computeRowContentLength(row: TimelineRow | undefined): number {
@@ -58,7 +69,7 @@ function computeRowContentLength(row: TimelineRow | undefined): number {
   return total;
 }
 
-// Virtualized conversation message stage supporting scroll anchoring, shared row-height caching, and explicit search jumps.
+// Partitioned conversation message stage supporting frozen virtualization, normal-flow live tail, and Mod+F search jumps.
 export function ConversationTimeline({
   threadId,
   rows,
@@ -66,19 +77,18 @@ export function ConversationTimeline({
   pendingInteractionTurnId,
   retryDisabled,
   onRetryTurn,
+  searchQuery,
   matches,
   activeMatchIndex,
   jumpNonce,
 }: ConversationTimelineProps) {
   const { t } = useTranslation();
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const liveTailRef = useRef<HTMLDivElement | null>(null);
   const lastWidthRef = useRef<number>(0);
   const expectedProgrammaticTopRef = useRef<number | null>(null);
   const programmaticFrameRef = useRef<number | null>(null);
-  const matchesRef = useRef(matches);
-  const activeMatchIndexRef = useRef(activeMatchIndex);
-  matchesRef.current = matches;
-  activeMatchIndexRef.current = activeMatchIndex;
+  const pendingRestoreTopRef = useRef<number | null>(null);
 
   const anchorRef = useRef<ScrollAnchorState>({
     pinnedToBottom: true,
@@ -86,7 +96,12 @@ export function ConversationTimeline({
   });
   const [pinnedToBottom, setPinnedToBottom] = useState(true);
 
-  // Index search matches by rowIndex so each mounted virtual row renders highlights in O(matches-in-row).
+  const { frozenRows, liveTailRows } = useMemo(
+    () => partitionTimelineRows(rows),
+    [rows],
+  );
+
+  // Index search matches by global rowIndex so both frozen and live-tail rows render highlights in O(matches-in-row).
   const matchesByRow = useMemo(() => {
     const map = new Map<number, TimelineSearchMatch[]>();
     for (const match of matches) {
@@ -101,12 +116,12 @@ export function ConversationTimeline({
   }, [matches]);
 
   const virtualizer = useVirtualizer({
-    count: rows.length,
+    count: frozenRows.length,
     getScrollElement: () => scrollContainerRef.current,
-    getItemKey: (index) => rows[index]?.key ?? index,
+    getItemKey: (index) => frozenRows[index]?.key ?? index,
     estimateSize: (index) =>
       timelineRowHeightCache.estimate(
-        rows[index]?.key,
+        frozenRows[index]?.key,
         DEFAULT_ROW_HEIGHT_ESTIMATE_PX,
       ),
     overscan: 6,
@@ -129,9 +144,13 @@ export function ConversationTimeline({
     };
   }, []);
 
-  // Runs a programmatic scroll adjustment while recording the exact expected scrollTop without overwriting later user unpins.
+  // Runs a programmatic scroll adjustment while recording expected scrollTop and optionally preserving saved restore offsets.
   const runProgrammaticScroll = useCallback(
-    (action: (node: HTMLDivElement) => void, nextPinned: boolean) => {
+    (
+      action: (node: HTMLDivElement) => void,
+      nextPinned: boolean,
+      options?: { persist?: boolean },
+    ) => {
       const node = scrollContainerRef.current;
       if (!node) return;
       if (programmaticFrameRef.current !== null) {
@@ -145,7 +164,9 @@ export function ConversationTimeline({
         scrollTop: targetTop,
       };
       setPinnedToBottom(nextPinned);
-      threadScrollMemory.save(threadId, anchorRef.current);
+      if (options?.persist !== false) {
+        threadViewMemory.saveScroll(threadId, anchorRef.current);
+      }
       // Clear expectedProgrammaticTop on the next frame without touching anchorRef so user scrolls are never overwritten.
       programmaticFrameRef.current = requestAnimationFrame(() => {
         expectedProgrammaticTopRef.current = null;
@@ -155,25 +176,66 @@ export function ConversationTimeline({
     [threadId],
   );
 
+  // Immediately unpins automatic bottom-following when the user initiates upward movement.
+  const unpinImmediately = useCallback(() => {
+    const node = scrollContainerRef.current;
+    pendingRestoreTopRef.current = null;
+    if (!node || !anchorRef.current.pinnedToBottom) return;
+    if (node.scrollHeight <= node.clientHeight) return;
+    expectedProgrammaticTopRef.current = null;
+    anchorRef.current = { pinnedToBottom: false, scrollTop: node.scrollTop };
+    setPinnedToBottom(false);
+    threadViewMemory.saveScroll(threadId, anchorRef.current);
+  }, [threadId]);
+
   // Scrolls immediately to the bottom edge and re-pins automatic following.
   const scrollToBottom = useCallback(() => {
+    pendingRestoreTopRef.current = null;
     runProgrammaticScroll((node) => {
       node.scrollTop = node.scrollHeight;
     }, true);
   }, [runProgrammaticScroll]);
 
-  // Restores saved scroll anchor whenever switching active threads (retaining shared measured heights).
+  // Restores saved scroll anchor on thread switch without overwriting saved offset if layout is still measuring.
   useLayoutEffect(() => {
-    const saved = threadScrollMemory.get(threadId) ?? {
+    const saved = threadViewMemory.getScroll(threadId) ?? {
       pinnedToBottom: true,
       scrollTop: 0,
     };
-    runProgrammaticScroll((node) => {
-      node.scrollTop = saved.pinnedToBottom
-        ? node.scrollHeight
-        : saved.scrollTop;
-    }, saved.pinnedToBottom);
+    pendingRestoreTopRef.current = saved.pinnedToBottom
+      ? null
+      : saved.scrollTop;
+    runProgrammaticScroll(
+      (node) => {
+        node.scrollTop = saved.pinnedToBottom
+          ? node.scrollHeight
+          : saved.scrollTop;
+        if (!saved.pinnedToBottom && node.scrollTop >= saved.scrollTop - 2) {
+          pendingRestoreTopRef.current = null;
+        }
+      },
+      saved.pinnedToBottom,
+      { persist: saved.pinnedToBottom },
+    );
   }, [runProgrammaticScroll, threadId]);
+
+  // Re-applies a deferred thread-switch scroll restore once measured virtualizer height catches up.
+  const totalSize = virtualizer.getTotalSize();
+  useLayoutEffect(() => {
+    const targetTop = pendingRestoreTopRef.current;
+    if (targetTop === null || anchorRef.current.pinnedToBottom) return;
+    void totalSize;
+    runProgrammaticScroll(
+      (node) => {
+        node.scrollTop = targetTop;
+        if (node.scrollTop >= targetTop - 2) {
+          pendingRestoreTopRef.current = null;
+        }
+      },
+      false,
+      { persist: false },
+    );
+  }, [runProgrammaticScroll, totalSize]);
 
   // Invalidates measured heights when the scroll viewport width changes materially.
   useEffect(() => {
@@ -197,8 +259,41 @@ export function ConversationTimeline({
     return () => observer.disconnect();
   }, [virtualizer]);
 
-  // Keep pinned timelines glued to the bottom edge as rows stream in or grow after DOM height measurement.
-  const totalSize = virtualizer.getTotalSize();
+  // Tracks live-tail heights into timelineRowHeightCache (for smooth freeze transitions) and follows bottom while pinned.
+  const liveTailCount = liveTailRows.length;
+  useEffect(() => {
+    const tailNode = liveTailRef.current;
+    if (
+      !tailNode ||
+      liveTailCount === 0 ||
+      typeof ResizeObserver === "undefined"
+    ) {
+      return;
+    }
+    const syncTailHeights = () => {
+      const rowElements = tailNode.querySelectorAll<HTMLElement>(
+        "[data-live-tail='true'][data-row-key]",
+      );
+      for (const element of rowElements) {
+        const key = element.getAttribute("data-row-key");
+        const height = element.getBoundingClientRect().height;
+        if (key && height > 0) {
+          timelineRowHeightCache.set(key, height);
+        }
+      }
+      if (anchorRef.current.pinnedToBottom) {
+        runProgrammaticScroll((node) => {
+          node.scrollTop = node.scrollHeight;
+        }, true);
+      }
+    };
+    syncTailHeights();
+    const observer = new ResizeObserver(syncTailHeights);
+    observer.observe(tailNode);
+    return () => observer.disconnect();
+  }, [liveTailCount, runProgrammaticScroll]);
+
+  // Keeps pinned timelines glued to the bottom edge as rows stream in or grow after DOM height measurement.
   const lastRow = rows[rows.length - 1];
   const lastRowKey = lastRow?.key ?? "";
   const lastRowTextLength = computeRowContentLength(lastRow);
@@ -222,34 +317,55 @@ export function ConversationTimeline({
     totalSize,
   ]);
 
-  // Scrolls the virtualizer to the active Mod+F match only on explicit user search actions (jumpNonce).
+  // Unpins immediately on upward keyboard navigation inside the timeline viewport while yielding to CJK IME.
   useEffect(() => {
-    if (jumpNonce === 0) return;
-    const activeIndex = activeMatchIndexRef.current;
-    const activeMatch =
-      activeIndex >= 0 ? matchesRef.current[activeIndex] : undefined;
-    if (!activeMatch) return;
+    const node = scrollContainerRef.current;
+    if (!node) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isImeComposing(event)) return;
+      if (UPWARD_SCROLL_KEYS.has(event.key)) {
+        unpinImmediately();
+      }
+    };
+    node.addEventListener("keydown", onKeyDown);
+    return () => node.removeEventListener("keydown", onKeyDown);
+  }, [unpinImmediately]);
 
-    runProgrammaticScroll(() => {
-      virtualizer.scrollToIndex(activeMatch.rowIndex, { align: "center" });
-    }, false);
-  }, [jumpNonce, runProgrammaticScroll, virtualizer]);
+  const virtualItems = virtualizer.getVirtualItems();
+  const virtualWindowKey = virtualItems.map((item) => item.index).join(",");
+
+  const showMarkdownFallbackRing = useTimelineSearchSync({
+    threadId,
+    scrollContainerRef,
+    virtualizer,
+    frozenCount: frozenRows.length,
+    rows,
+    liveTailCount,
+    virtualWindowKey,
+    searchQuery,
+    matches,
+    activeMatchIndex,
+    jumpNonce,
+    runProgrammaticScroll,
+  });
 
   // Unpins immediately on upward wheel gestures so streaming deltas never pull the user back down.
   const handleWheel = (event: React.WheelEvent<HTMLDivElement>) => {
-    if (event.deltaY < 0 && anchorRef.current.pinnedToBottom) {
-      expectedProgrammaticTopRef.current = null;
-      const scrollTop = scrollContainerRef.current?.scrollTop ?? 0;
-      anchorRef.current = { pinnedToBottom: false, scrollTop };
-      setPinnedToBottom(false);
-      threadScrollMemory.save(threadId, anchorRef.current);
+    if (event.deltaY < 0) {
+      unpinImmediately();
     }
   };
 
-  // Updates scroll anchoring state and persists per-thread reading position on scroll.
+  // Updates scroll anchoring state and persists per-thread reading position on user scrolls.
   const handleScroll = () => {
     const node = scrollContainerRef.current;
     if (!node) return;
+    const expectedTop = expectedProgrammaticTopRef.current;
+    const isProgrammatic =
+      expectedTop !== null && Math.abs(node.scrollTop - expectedTop) <= 2;
+    if (!isProgrammatic) {
+      pendingRestoreTopRef.current = null;
+    }
     const next = computeNextAnchorOnScroll(
       anchorRef.current,
       {
@@ -257,17 +373,44 @@ export function ConversationTimeline({
         clientHeight: node.clientHeight,
         scrollHeight: node.scrollHeight,
       },
-      expectedProgrammaticTopRef.current,
+      expectedTop,
     );
     if (!next.pinnedToBottom) {
       expectedProgrammaticTopRef.current = null;
     }
     anchorRef.current = next;
     setPinnedToBottom(next.pinnedToBottom);
-    threadScrollMemory.save(threadId, next);
+    if (pendingRestoreTopRef.current === null) {
+      threadViewMemory.saveScroll(threadId, next);
+    }
   };
 
-  const virtualItems = virtualizer.getVirtualItems();
+  // Renders either a user bubble or an assistant turn row with matched search highlights.
+  const renderTimelineRow = (row: TimelineRow, rowIndex: number) => {
+    const rowMatches = matchesByRow.get(rowIndex) ?? [];
+    if (row.kind === "user") {
+      return (
+        <UserMessageRow
+          text={row.text}
+          matches={rowMatches}
+          activeMatchIndex={activeMatchIndex}
+        />
+      );
+    }
+    return (
+      <AssistantMessageRow
+        threadId={threadId}
+        turn={row.turn}
+        hasPendingInteraction={pendingInteractionTurnId === row.turnId}
+        canRetry={row.canRetry}
+        retryDisabled={retryDisabled}
+        onRetryTurn={onRetryTurn}
+        matches={rowMatches}
+        activeMatchIndex={activeMatchIndex}
+        showRowHighlightRing={showMarkdownFallbackRing}
+      />
+    );
+  };
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -276,57 +419,61 @@ export function ConversationTimeline({
         onScroll={handleScroll}
         onWheel={handleWheel}
         data-testid="conversation-timeline"
-        className="min-h-0 flex-1 overflow-y-auto px-6 py-5"
+        className="doot-timeline-scroll min-h-0 flex-1 overflow-y-auto px-6 py-5"
       >
-        <div
-          className="relative mx-auto w-full max-w-3xl"
-          style={{ height: `${totalSize}px` }}
-        >
-          {virtualItems.map((virtualRow) => {
-            const row = rows[virtualRow.index];
-            if (!row) return null;
-            const rowMatches = matchesByRow.get(virtualRow.index) ?? [];
-            return (
+        {frozenRows.length > 0 && (
+          <div
+            data-testid="timeline-frozen-history"
+            className="relative mx-auto w-full max-w-3xl"
+            style={{ height: `${totalSize}px` }}
+          >
+            {virtualItems.map((virtualRow) => {
+              const row = frozenRows[virtualRow.index];
+              if (!row) return null;
+              return (
+                <div
+                  key={row.key}
+                  ref={virtualizer.measureElement}
+                  data-index={virtualRow.index}
+                  data-row-key={row.key}
+                  className="absolute top-0 left-0 w-full pb-4"
+                  style={{
+                    transform: `translateY(${virtualRow.start}px)`,
+                  }}
+                >
+                  {renderTimelineRow(row, virtualRow.index)}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {liveTailRows.length > 0 && (
+          <div
+            ref={liveTailRef}
+            data-testid="timeline-live-tail"
+            className="mx-auto flex w-full max-w-3xl flex-col"
+          >
+            {liveTailRows.map(({ row, rowIndex }) => (
               <div
                 key={row.key}
-                ref={virtualizer.measureElement}
-                data-index={virtualRow.index}
+                data-index={rowIndex}
                 data-row-key={row.key}
-                className="absolute top-0 left-0 w-full pb-4"
-                style={{
-                  transform: `translateY(${virtualRow.start}px)`,
-                }}
+                data-live-tail="true"
+                className="w-full pb-4"
               >
-                {row.kind === "user" ? (
-                  <UserMessageRow
-                    text={row.text}
-                    matches={rowMatches}
-                    activeMatchIndex={activeMatchIndex}
-                  />
-                ) : (
-                  <AssistantMessageRow
-                    threadId={threadId}
-                    turn={row.turn}
-                    hasPendingInteraction={
-                      pendingInteractionTurnId === row.turnId
-                    }
-                    canRetry={row.canRetry}
-                    retryDisabled={retryDisabled}
-                    onRetryTurn={onRetryTurn}
-                    matches={rowMatches}
-                    activeMatchIndex={activeMatchIndex}
-                  />
-                )}
+                {renderTimelineRow(row, rowIndex)}
               </div>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {!pinnedToBottom && rows.length > 0 && (
         <div className="pointer-events-none absolute right-0 bottom-3 left-0 flex justify-center">
           <button
             type="button"
+            data-testid="scroll-to-bottom-button"
             onClick={scrollToBottom}
             className="pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-popover px-3 text-ui-control text-popover-foreground shadow-composer-soft transition-colors hover:border-border-hover hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >

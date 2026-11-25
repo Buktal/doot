@@ -489,6 +489,7 @@ export function ThreadView({
             (latestTurnId !== null && retriedFailedTurnId === latestTurnId)
           }
           onRetryTurn={(turnId, prompt) => void handleRetryTurn(turnId, prompt)}
+          searchQuery={searchOpen ? searchQuery : ""}
           matches={matches}
           activeMatchIndex={effectiveActiveMatchIndex}
           jumpNonce={searchJumpNonce}

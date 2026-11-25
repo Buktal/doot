@@ -4,7 +4,12 @@
  * Mirrored runtime error summaries below originate from `core/src/error.rs` as the single source of truth.
  */
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
-import { isTurnStatusTerminal, THREAD_TITLE_MAX_CHARS } from "./projection";
+import {
+  applyStreamMessage,
+  isTurnStatusTerminal,
+  THREAD_TITLE_MAX_CHARS,
+  turnItemDetailKey,
+} from "./projection";
 import type {
   CreateThreadInput,
   ExecutionPlan,
@@ -39,12 +44,75 @@ interface PreviewThreadState {
   turns: Turn[];
   requests: InteractionRequest[];
   plan: ExecutionPlan | null;
+  itemDetails: Map<string, TurnItemDetail>;
   listeners: Set<(message: StreamMessage) => void>;
 }
 
 let previewWorkspaces: Workspace[] = [];
 let previewThreads: Thread[] = [];
 const previewStates = new Map<string, PreviewThreadState>();
+
+export interface PreviewSeedThreadData {
+  snapshot: ThreadSnapshot;
+  itemDetails?: Record<string, TurnItemDetail>;
+}
+
+// Clones snapshot payload arrays so browser-preview state stays isolated from caller mutations.
+function clonePreviewSnapshotFields(snapshot: ThreadSnapshot): {
+  seq: number;
+  turns: Turn[];
+  requests: InteractionRequest[];
+  plan: ExecutionPlan | null;
+} {
+  return {
+    seq: snapshot.seq,
+    turns: snapshot.turns.map((turn) => ({ ...turn, items: [...turn.items] })),
+    requests: snapshot.requests.map((req) => ({ ...req })),
+    plan: snapshot.plan
+      ? { ...snapshot.plan, steps: [...snapshot.plan.steps] }
+      : null,
+  };
+}
+
+// Seeds workspaces, threads, snapshots, and on-demand item details for non-Tauri browser preview tests.
+export function seedPreviewRuntimeData(seed: {
+  workspaces: Workspace[];
+  threads: Thread[];
+  snapshots: Record<string, PreviewSeedThreadData>;
+}): void {
+  if (isTauri()) return;
+  previewWorkspaces = seed.workspaces.map((ws) => ({ ...ws }));
+  previewThreads = seed.threads.map((thread) => ({ ...thread }));
+  previewStates.clear();
+  for (const [threadId, entry] of Object.entries(seed.snapshots)) {
+    const details = new Map<string, TurnItemDetail>();
+    if (entry.itemDetails) {
+      for (const [key, detail] of Object.entries(entry.itemDetails)) {
+        details.set(key, detail);
+      }
+    }
+    previewStates.set(threadId, {
+      ...clonePreviewSnapshotFields(entry.snapshot),
+      itemDetails: details,
+      listeners: new Set(),
+    });
+  }
+}
+
+// Injects one live StreamMessage into a browser-preview thread, updating preview state and notifying subscribers.
+export function pushPreviewStreamMessage(
+  threadId: string,
+  message: StreamMessage,
+): void {
+  if (isTauri()) return;
+  const state = getPreviewThreadState(threadId);
+  const current = buildPreviewSnapshot(threadId);
+  const applied = applyStreamMessage(current, message, Date.now());
+  if (applied.kind === "replaced" || applied.kind === "applied") {
+    Object.assign(state, clonePreviewSnapshotFields(applied.snapshot));
+  }
+  emitPreviewEvent(threadId, message);
+}
 
 // Normalizes a path string for browser-preview deduplication when running outside Tauri.
 function normalizePreviewKey(rawPath: string): string {
@@ -70,6 +138,7 @@ function getPreviewThreadState(threadId: string): PreviewThreadState {
       turns: [],
       requests: [],
       plan: null,
+      itemDetails: new Map(),
       listeners: new Set(),
     };
     previewStates.set(threadId, existing);
@@ -429,6 +498,12 @@ export async function getTurnItemDetail(params: {
 }): Promise<TurnItemDetail> {
   if (!isTauri()) {
     const state = getPreviewThreadState(params.threadId);
+    const seeded = state.itemDetails.get(
+      turnItemDetailKey(params.turnId, params.itemId),
+    );
+    if (seeded) {
+      return seeded;
+    }
     const turn = state.turns.find((entry) => entry.id === params.turnId);
     const item = turn?.items.find((entry) => entry.id === params.itemId);
     if (item?.kind === "reasoning") {

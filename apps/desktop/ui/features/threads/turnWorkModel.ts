@@ -82,6 +82,21 @@ export interface AnsiScrollMetrics {
 /** Bottom tolerance in CSS pixels for treating an ANSI output container as scrolled to bottom. */
 export const ANSI_BOTTOM_THRESHOLD_PX = 16;
 
+// Builds the stable per-thread disclosure key for one expandable tool call item.
+export function toolDisclosureKey(turnId: string, itemId: string): string {
+  return `${turnId}:tool:${itemId}`;
+}
+
+// Builds the stable per-thread disclosure key for one expandable reasoning item.
+export function reasoningDisclosureKey(turnId: string, itemId: string): string {
+  return `${turnId}:reasoning:${itemId}`;
+}
+
+// Builds the stable search-target identifier for a turn-level failure card.
+export function failureTargetId(turnId: string): string {
+  return `${turnId}:failure`;
+}
+
 // Checks whether a TurnItem is an intermediate work item eligible for activity grouping.
 function isWorkTurnItem(item: TurnItem): item is WorkTurnItem {
   return (

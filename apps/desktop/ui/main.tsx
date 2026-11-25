@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { installDevPreviewBridge } from "./agent/previewBridge";
 import { reportUiFailure, watchUiFailures } from "./agent/startup";
 import "./lib/i18n";
 // Local variable fonts for UI body, monospace code, and brand wordmark; Chinese falls back to system fonts.
@@ -20,6 +21,9 @@ const queryClient = new QueryClient({
   },
 });
 
+if (import.meta.env.DEV) {
+  installDevPreviewBridge();
+}
 watchUiFailures();
 const root = document.getElementById("root");
 if (root) {

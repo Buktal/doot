@@ -22,6 +22,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useCopyFeedback } from "@/lib/useCopyFeedback";
+import { cn } from "@/lib/utils";
+import type { SearchTargetHighlight } from "./timelineModel";
 import { formatFailureDiagnosticsText } from "./turnFailureModel";
 
 /** Localized category labels indexed exhaustively by FailureCategory. */
@@ -76,6 +78,8 @@ interface TurnFailureCardProps {
   canRetry: boolean;
   retryDisabled: boolean;
   onRetry: () => void;
+  targetId?: string;
+  searchHighlight?: SearchTargetHighlight;
 }
 
 // Renders a turn-level failure banner inline, keeping full raw details inside a modal dialog to avoid scroll jumps.
@@ -84,6 +88,8 @@ export function TurnFailureCard({
   canRetry,
   retryDisabled,
   onRetry,
+  targetId,
+  searchHighlight = "none",
 }: TurnFailureCardProps) {
   const { t } = useTranslation();
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -116,8 +122,13 @@ export function TurnFailureCard({
   return (
     <div
       data-testid="turn-failure-card"
+      data-search-target-id={targetId}
       data-failure-category={detail.category}
-      className="flex flex-col gap-2.5 rounded-xl border border-border bg-surface px-3.5 py-2.5 text-foreground"
+      className={cn(
+        "flex flex-col gap-2.5 rounded-xl border border-border bg-surface px-3.5 py-2.5 text-foreground",
+        searchHighlight === "active" && "ring-1 ring-ring",
+        searchHighlight === "match" && "ring-1 ring-border-hover",
+      )}
     >
       <div className="flex items-start gap-2.5">
         <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" />

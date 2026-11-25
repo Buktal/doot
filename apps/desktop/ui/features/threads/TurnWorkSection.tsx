@@ -10,13 +10,17 @@ import {
   ListTodo,
   RefreshCw,
 } from "lucide-react";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ToolKind } from "@/agent/types";
 import { MarkdownContent } from "@/components/markdown/MarkdownContent";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { TOOL_KIND_LABEL_KEYS, ToolCallRow, ToolKindIcon } from "./ToolCallRow";
+import { useThreadDisclosure } from "./threadViewMemory";
+import type {
+  SearchTargetHighlight,
+  TimelineSearchMatch,
+} from "./timelineModel";
 import {
   type CompletedWorkFold,
   deriveToolDisplaySummary,
@@ -24,6 +28,7 @@ import {
   formatWorkDurationParts,
   type PlanUpdateTurnItem,
   type ReasoningTurnItem,
+  reasoningDisclosureKey,
   type TurnContentSegment,
   type WorkItemSummary,
   type WorkTurnItem,
@@ -85,6 +90,22 @@ function formatLiveWorkTicker(item: WorkTurnItem | null, t: TFunction): string {
   return `${t("thread.planUpdateRowLabel")} · ${t("thread.planUpdateRowSummary", { completed, total: item.steps.length })}`;
 }
 
+// Resolves the visual search-highlight state for a specific item or failure card target ID inside a row.
+export function resolveSearchTargetHighlight(
+  matches: readonly TimelineSearchMatch[] | undefined,
+  activeMatchIndex: number | undefined,
+  targetId: string,
+): SearchTargetHighlight {
+  if (!matches || matches.length === 0) return "none";
+  let matched = false;
+  for (const match of matches) {
+    if (match.targetId !== targetId) continue;
+    if (match.matchIndex === activeMatchIndex) return "active";
+    matched = true;
+  }
+  return matched ? "match" : "none";
+}
+
 interface ReasoningRowProps {
   threadId: string;
   turnId: string;
@@ -94,7 +115,10 @@ interface ReasoningRowProps {
 // Renders one compact expandable reasoning row with on-demand historical detail loading and truncation notice.
 export function ReasoningRow({ threadId, turnId, item }: ReasoningRowProps) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, toggleExpanded] = useThreadDisclosure(
+    threadId,
+    reasoningDisclosureKey(turnId, item.id),
+  );
   const { entry: detailEntry, retry: handleRetryDetail } =
     useLazyTurnItemDetail(
       threadId,
@@ -121,7 +145,7 @@ export function ReasoningRow({ threadId, turnId, item }: ReasoningRowProps) {
       <button
         type="button"
         aria-expanded={expanded}
-        onClick={() => setExpanded((current) => !current)}
+        onClick={toggleExpanded}
         className="group/reasoning flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-left text-ui-control transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Brain className="size-3.5 shrink-0 text-subtle-foreground transition-colors group-hover/reasoning:text-foreground" />
@@ -222,13 +246,28 @@ function WorkItemRow({
   threadId,
   turnId,
   item,
+  matches,
+  activeMatchIndex,
 }: {
   threadId: string;
   turnId: string;
   item: WorkTurnItem;
+  matches?: readonly TimelineSearchMatch[];
+  activeMatchIndex?: number;
 }) {
   if (item.kind === "tool_call") {
-    return <ToolCallRow threadId={threadId} turnId={turnId} item={item} />;
+    return (
+      <ToolCallRow
+        threadId={threadId}
+        turnId={turnId}
+        item={item}
+        searchHighlight={resolveSearchTargetHighlight(
+          matches,
+          activeMatchIndex,
+          item.id,
+        )}
+      />
+    );
   }
   if (item.kind === "reasoning") {
     return <ReasoningRow threadId={threadId} turnId={turnId} item={item} />;
@@ -240,6 +279,8 @@ interface ActivityGroupRowProps {
   threadId: string;
   turnId: string;
   segment: Extract<TurnContentSegment, { kind: "activity_group" }>;
+  matches?: readonly TimelineSearchMatch[];
+  activeMatchIndex?: number;
 }
 
 // Renders Level-1 consecutive activity groups with running ticker or settled stats and a left guide-rail list.
@@ -247,9 +288,11 @@ function ActivityGroupRow({
   threadId,
   turnId,
   segment,
+  matches,
+  activeMatchIndex,
 }: ActivityGroupRowProps) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, toggleExpanded] = useThreadDisclosure(threadId, segment.id);
 
   const label = segment.isRunning
     ? formatLiveWorkTicker(segment.latestActiveItem, t)
@@ -268,14 +311,18 @@ function ActivityGroupRow({
     );
 
   return (
-    <div data-testid="activity-group" className="flex flex-col gap-1">
+    <div
+      data-testid="activity-group"
+      data-disclosure-key={segment.id}
+      className="flex flex-col gap-1"
+    >
       <button
         type="button"
         aria-expanded={expanded}
         aria-label={t("thread.toolGroupToggle", {
           count: segment.items.length,
         })}
-        onClick={() => setExpanded((current) => !current)}
+        onClick={toggleExpanded}
         className="group/activity flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-left text-ui-control transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {leadingIcon}
@@ -307,6 +354,8 @@ function ActivityGroupRow({
                 threadId={threadId}
                 turnId={turnId}
                 item={item}
+                matches={matches}
+                activeMatchIndex={activeMatchIndex}
               />
             ))}
           </div>
@@ -321,6 +370,8 @@ interface TurnSegmentsListProps {
   turnId: string;
   segments: readonly TurnContentSegment[];
   streaming: boolean;
+  matches?: readonly TimelineSearchMatch[];
+  activeMatchIndex?: number;
 }
 
 // Renders an ordered sequence of assistant prose, single work rows, and activity groups.
@@ -329,6 +380,8 @@ export function TurnSegmentsList({
   turnId,
   segments,
   streaming,
+  matches,
+  activeMatchIndex,
 }: TurnSegmentsListProps) {
   return (
     <div className="flex flex-col gap-2">
@@ -336,11 +389,12 @@ export function TurnSegmentsList({
         if (segment.kind === "assistant_text") {
           const isLastSegment = index === segments.length - 1;
           return (
-            <MarkdownContent
-              key={segment.id}
-              content={segment.text}
-              streaming={streaming && isLastSegment}
-            />
+            <div key={segment.id} data-search-target-id={segment.id}>
+              <MarkdownContent
+                content={segment.text}
+                streaming={streaming && isLastSegment}
+              />
+            </div>
           );
         }
         if (segment.kind === "activity_group") {
@@ -350,6 +404,8 @@ export function TurnSegmentsList({
               threadId={threadId}
               turnId={turnId}
               segment={segment}
+              matches={matches}
+              activeMatchIndex={activeMatchIndex}
             />
           );
         }
@@ -360,6 +416,11 @@ export function TurnSegmentsList({
               threadId={threadId}
               turnId={turnId}
               item={segment.item}
+              searchHighlight={resolveSearchTargetHighlight(
+                matches,
+                activeMatchIndex,
+                segment.item.id,
+              )}
             />
           );
         }
@@ -385,6 +446,8 @@ interface CompletedWorkFoldRowProps {
   startedAt: number;
   completedAt: number | null;
   fold: CompletedWorkFold;
+  matches?: readonly TimelineSearchMatch[];
+  activeMatchIndex?: number;
 }
 
 // Renders Level-2 completed-turn "Worked for Xs >" disclosure row hiding pre-final intermediate work by default.
@@ -394,9 +457,11 @@ export function CompletedWorkFoldRow({
   startedAt,
   completedAt,
   fold,
+  matches,
+  activeMatchIndex,
 }: CompletedWorkFoldRowProps) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, toggleExpanded] = useThreadDisclosure(threadId, fold.id);
   const { minutes, seconds } = formatWorkDurationParts(startedAt, completedAt);
   const durationLabel =
     minutes > 0
@@ -404,12 +469,16 @@ export function CompletedWorkFoldRow({
       : t("thread.workedSeconds", { seconds });
 
   return (
-    <div data-testid="completed-work-fold" className="flex flex-col gap-1.5">
+    <div
+      data-testid="completed-work-fold"
+      data-disclosure-key={fold.id}
+      className="flex flex-col gap-1.5"
+    >
       <button
         type="button"
         aria-expanded={expanded}
         aria-label={t("thread.workFoldToggle", { count: fold.workItemCount })}
-        onClick={() => setExpanded((current) => !current)}
+        onClick={toggleExpanded}
         className="group/work-fold inline-flex w-fit cursor-pointer items-center gap-1 rounded-md py-0.5 text-ui-control text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span>{durationLabel}</span>
@@ -428,6 +497,8 @@ export function CompletedWorkFoldRow({
             turnId={turnId}
             segments={fold.segments}
             streaming={false}
+            matches={matches}
+            activeMatchIndex={activeMatchIndex}
           />
         </div>
       )}

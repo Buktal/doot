@@ -29,10 +29,13 @@ import {
 import { useCopyFeedback } from "@/lib/useCopyFeedback";
 import { cn } from "@/lib/utils";
 import { AnsiOutputBox } from "./AnsiOutputBox";
+import { useThreadDisclosure } from "./threadViewMemory";
+import type { SearchTargetHighlight } from "./timelineModel";
 import {
   deriveToolDisplaySummary,
   extractNonCommandDetailSummary,
   type ToolCallTurnItem,
+  toolDisclosureKey,
 } from "./turnWorkModel";
 import { useLazyTurnItemDetail } from "./useLazyTurnItemDetail";
 
@@ -94,12 +97,21 @@ interface ToolCallRowProps {
   threadId: string;
   turnId: string;
   item: ToolCallTurnItem;
+  searchHighlight?: SearchTargetHighlight;
 }
 
 // Renders one compact tool call row and toggles its expandable command or per-kind detail panel.
-export function ToolCallRow({ threadId, turnId, item }: ToolCallRowProps) {
+export function ToolCallRow({
+  threadId,
+  turnId,
+  item,
+  searchHighlight = "none",
+}: ToolCallRowProps) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, toggleExpanded] = useThreadDisclosure(
+    threadId,
+    toolDisclosureKey(turnId, item.id),
+  );
   const [copiedError, copyError] = useCopyFeedback();
 
   const { entry: detailEntry, retry: handleRetryDetail } =
@@ -153,9 +165,14 @@ export function ToolCallRow({ threadId, turnId, item }: ToolCallRowProps) {
   return (
     <div
       data-testid="tool-call-row"
+      data-search-target-id={item.id}
       data-tool-kind={item.toolKind}
       data-tool-status={item.status}
-      className="@container/tool-row flex flex-col gap-1.5"
+      className={cn(
+        "@container/tool-row flex flex-col gap-1.5 rounded-md",
+        searchHighlight === "active" && "bg-find-highlight ring-1 ring-ring",
+        searchHighlight === "match" && "ring-1 ring-border-hover",
+      )}
     >
       <div className="group/tool-row flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 transition-colors hover:bg-surface">
         <button
@@ -163,7 +180,7 @@ export function ToolCallRow({ threadId, turnId, item }: ToolCallRowProps) {
           aria-expanded={expanded}
           disabled={!hasExpandableDetail}
           onClick={() => {
-            if (hasExpandableDetail) setExpanded((current) => !current);
+            if (hasExpandableDetail) toggleExpanded();
           }}
           className={cn(
             "flex min-w-0 flex-1 items-center gap-2 text-left text-ui-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -223,8 +240,7 @@ export function ToolCallRow({ threadId, turnId, item }: ToolCallRowProps) {
                     type="button"
                     data-testid="tool-error-badge"
                     onClick={() => {
-                      if (hasExpandableDetail)
-                        setExpanded((current) => !current);
+                      if (hasExpandableDetail) toggleExpanded();
                     }}
                     className="cursor-help border-b border-dashed border-destructive bg-transparent p-0 text-ui-xs font-medium text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   />

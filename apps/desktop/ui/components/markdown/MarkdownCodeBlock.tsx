@@ -183,7 +183,10 @@ export function MarkdownCodeBlock({
       data-highlighted={highlighted ? "true" : "false"}
       className="my-3 overflow-hidden rounded-xl border border-border bg-panel text-foreground"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-border-subtle px-3 py-1.5 text-ui-xs text-muted-foreground">
+      <div
+        data-markdown-code-chrome=""
+        className="flex items-center justify-between gap-2 border-b border-border-subtle px-3 py-1.5 text-ui-xs text-muted-foreground"
+      >
         <span className="truncate font-mono lowercase select-none">
           {normalizedLanguage}
         </span>

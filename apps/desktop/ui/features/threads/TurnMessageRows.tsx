@@ -11,10 +11,14 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { interruptedReasonKey } from "./recoveryModel";
 import { TurnFailureCard } from "./TurnFailureCard";
-import { CompletedWorkFoldRow, TurnSegmentsList } from "./TurnWorkSection";
+import {
+  CompletedWorkFoldRow,
+  resolveSearchTargetHighlight,
+  TurnSegmentsList,
+} from "./TurnWorkSection";
 import { splitTextByMatches, type TimelineSearchMatch } from "./timelineModel";
 import { resolveTurnFailure } from "./turnFailureModel";
-import { buildTurnWorkPresentation } from "./turnWorkModel";
+import { buildTurnWorkPresentation, failureTargetId } from "./turnWorkModel";
 
 interface HighlightedTextProps {
   text: string;
@@ -86,6 +90,7 @@ interface AssistantMessageRowProps {
   onRetryTurn: (turnId: string, prompt: string) => void;
   matches: readonly TimelineSearchMatch[];
   activeMatchIndex: number;
+  showRowHighlightRing?: boolean;
 }
 
 // Renders one assistant response row with two-level work folding, Markdown prose, calm failure card, and status banners.
@@ -98,6 +103,7 @@ export function AssistantMessageRow({
   onRetryTurn,
   matches,
   activeMatchIndex,
+  showRowHighlightRing = true,
 }: AssistantMessageRowProps) {
   const { t } = useTranslation();
   const active = isTurnStatusActive(turn.status);
@@ -130,14 +136,16 @@ export function AssistantMessageRow({
     (match) => match.matchIndex === activeMatchIndex,
   );
   const hasAnyMatch = matches.length > 0;
+  const failureTarget = failureTargetId(turn.id);
 
   return (
     <div
       className={cn(
         "flex flex-col gap-2 rounded-lg transition-colors",
-        hasActiveMatch
-          ? "ring-1 ring-ring"
-          : hasAnyMatch && "ring-1 ring-border-hover",
+        showRowHighlightRing &&
+          (hasActiveMatch
+            ? "ring-1 ring-ring"
+            : hasAnyMatch && "ring-1 ring-border-hover"),
       )}
     >
       {presentation.workFold && (
@@ -147,6 +155,8 @@ export function AssistantMessageRow({
           startedAt={turn.startedAt}
           completedAt={turn.completedAt}
           fold={presentation.workFold}
+          matches={matches}
+          activeMatchIndex={activeMatchIndex}
         />
       )}
 
@@ -156,6 +166,8 @@ export function AssistantMessageRow({
           turnId={turn.id}
           segments={presentation.segments}
           streaming={active}
+          matches={matches}
+          activeMatchIndex={activeMatchIndex}
         />
       )}
 
@@ -184,6 +196,12 @@ export function AssistantMessageRow({
           canRetry={canRetry}
           retryDisabled={retryDisabled}
           onRetry={() => onRetryTurn(turn.id, turn.prompt)}
+          targetId={failureTarget}
+          searchHighlight={resolveSearchTargetHighlight(
+            matches,
+            activeMatchIndex,
+            failureTarget,
+          )}
         />
       )}
 
