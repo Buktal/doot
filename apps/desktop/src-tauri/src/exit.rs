@@ -86,11 +86,21 @@ impl ExitCoordinator {
 
     // Claims shutdown ownership once from either IDLE or PROMPTING; returns false if already shutting down.
     pub fn begin_shutdown(&self) -> bool {
-        self.phase
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |phase| {
-                matches!(phase, PHASE_IDLE | PHASE_PROMPTING).then_some(PHASE_SHUTTING_DOWN)
-            })
-            .is_ok()
+        let mut current = self.phase.load(Ordering::Acquire);
+        loop {
+            if !matches!(current, PHASE_IDLE | PHASE_PROMPTING) {
+                return false;
+            }
+            match self.phase.compare_exchange_weak(
+                current,
+                PHASE_SHUTTING_DOWN,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return true,
+                Err(observed) => current = observed,
+            }
+        }
     }
 
     // Marks shutdown complete so Tauri's ExitRequested and CloseRequested allow immediate exit.

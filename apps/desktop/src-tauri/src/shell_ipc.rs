@@ -165,13 +165,11 @@ pub async fn shell_pick_provider_executable(
 ) -> Result<Option<String>, &'static str> {
     require_main_window(&window)?;
     let (tx, rx) = oneshot::channel();
-    let mut dialog = window.app_handle().dialog().file().set_parent(&window);
+    let dialog = window.app_handle().dialog().file().set_parent(&window);
     #[cfg(target_os = "windows")]
-    {
-        dialog = dialog
-            .add_filter("CLI Executable", &["exe", "cmd", "bat", "js", "mjs", "cjs"])
-            .add_filter("All Files", &["*"]);
-    }
+    let dialog = dialog
+        .add_filter("CLI Executable", &["exe", "cmd", "bat", "js", "mjs", "cjs"])
+        .add_filter("All Files", &["*"]);
     dialog.pick_file(move |selection| {
         let _ = tx.send(selection);
     });

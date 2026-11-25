@@ -68,11 +68,21 @@ impl Startup {
 
     // Claims a fatal failure once, optionally restricting it to startup.
     fn mark_failed(&self, startup_only: bool) -> Option<u8> {
-        self.phase
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |phase| {
-                (phase == WAITING || (phase == READY && !startup_only)).then_some(FAILED)
-            })
-            .ok()
+        let mut current = self.phase.load(Ordering::Acquire);
+        loop {
+            if !(current == WAITING || (current == READY && !startup_only)) {
+                return None;
+            }
+            match self.phase.compare_exchange_weak(
+                current,
+                FAILED,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(previous) => return Some(previous),
+                Err(observed) => current = observed,
+            }
+        }
     }
 }
 
