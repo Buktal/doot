@@ -13,8 +13,13 @@ use uuid::Uuid;
 use super::{
     RuntimeError,
     model::{
-        InteractionRequest, ProviderSettings, ReconciledTurn, Thread, ThreadChange, ThreadSnapshot,
-        Turn, TurnStatus,
+        ExecutionPlan, FailureDetail, InteractionRequest, PlanStep, ProviderSettings,
+        ReconciledTurn, Thread, ThreadSnapshot, ToolCallStatus, Turn, TurnItem, TurnItemDetail,
+        TurnStatus,
+    },
+    turn_items::{
+        extract_item_detail, legacy_text_item_id, project_item_for_snapshot,
+        synthesize_legacy_failure_detail,
     },
     workspace::{CanonicalWorkspace, identity_key_for_stored_path, now_epoch_millis},
 };
@@ -32,7 +37,7 @@ pub const INTERRUPTED_BY_EXIT_REASON: &str = "Doot 退出时已停止本轮";
 pub const INTERRUPTED_UNSTARTED_BY_EXIT_REASON: &str = "Doot 退出时该消息尚未送达 Provider";
 
 /// Current SQLite schema version supported by this runtime build.
-pub(crate) const CURRENT_SCHEMA_VERSION: i64 = 2;
+pub(crate) const CURRENT_SCHEMA_VERSION: i64 = 3;
 
 /// Maximum number of local workspaces persisted in `agent.sqlite3`.
 /// Exceeding the cap evicts the oldest workspace with zero threads, or rejects when all workspaces hold threads.
@@ -45,6 +50,18 @@ pub(crate) struct StoredWorkspace {
     pub path: PathBuf,
     pub name: String,
     pub last_opened_at: i64,
+}
+
+/// Batched turn state persisted atomically on item boundaries, periodic checkpoints, and turn settlement.
+pub(crate) struct TurnCheckpoint<'a> {
+    pub turn_id: Uuid,
+    pub response: &'a str,
+    pub status: TurnStatus,
+    pub error: Option<&'a str>,
+    pub failure: Option<&'a FailureDetail>,
+    pub completed_at: Option<i64>,
+    pub items: &'a [(i64, TurnItem)],
+    pub plan: Option<&'a ExecutionPlan>,
 }
 
 /// Describes one forward schema migration step targeting `target_version`.
@@ -63,13 +80,18 @@ const MIGRATIONS: &[Migration] = &[
         target_version: 2,
         apply: migrate_to_v2,
     },
+    Migration {
+        target_version: 3,
+        apply: migrate_to_v3,
+    },
 ];
 
-/// Persists workspaces, threads, turns, and native session bindings behind an exclusive file lock.
+/// Persists workspaces, threads, turns, turn items, and execution plans behind an exclusive file lock.
 /// Owned exclusively by the runtime so no other process or module writes `agent.sqlite3`.
 pub(super) struct Store {
     connection: Connection,
     _lock: File,
+    write_tx_count: usize,
 }
 
 impl Store {
@@ -91,9 +113,16 @@ impl Store {
             Self {
                 connection,
                 _lock: lock,
+                write_tx_count: 0,
             },
             reconciled,
         ))
+    }
+
+    /// Returns the number of committed runtime write transactions since this store was opened.
+    #[cfg(test)]
+    pub fn write_tx_count(&self) -> usize {
+        self.write_tx_count
     }
 
     /// Lists all registered local workspaces ordered by most recently opened first.
@@ -115,6 +144,7 @@ impl Store {
         let tx = self.connection.transaction()?;
         let stored = upsert_workspace_in_tx(&tx, canonical, now_ms)?;
         tx.commit()?;
+        self.write_tx_count += 1;
         Ok(stored)
     }
 
@@ -176,6 +206,7 @@ impl Store {
         };
 
         tx.commit()?;
+        self.write_tx_count += 1;
         Ok(StoredWorkspace {
             id: surviving_id,
             path: target.path.clone(),
@@ -200,6 +231,7 @@ impl Store {
             return Err(RuntimeError::WorkspaceNotFound);
         }
         tx.commit()?;
+        self.write_tx_count += 1;
         Ok(())
     }
 
@@ -235,6 +267,7 @@ impl Store {
             ],
         )?;
         tx.commit()?;
+        self.write_tx_count += 1;
         Ok(())
     }
 
@@ -257,39 +290,139 @@ impl Store {
             .ok_or(RuntimeError::ThreadNotFound)
     }
 
-    /// Builds a consistent snapshot of a thread, its sequence number, turns, and pending interactions.
+    /// Reads the persisted monotonic sequence number for a thread.
+    pub fn thread_seq(&self, id: Uuid) -> Result<i64, RuntimeError> {
+        self.connection
+            .query_row("SELECT seq FROM threads WHERE id = ?", [id], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .ok_or(RuntimeError::ThreadNotFound)
+    }
+
+    /// Loads the latest persisted thread-level execution plan, if any.
+    pub fn thread_plan(&self, thread_id: Uuid) -> Result<Option<ExecutionPlan>, RuntimeError> {
+        self.connection
+            .query_row(
+                "SELECT explanation, steps_json, updated_at FROM thread_plans WHERE thread_id = ?",
+                [thread_id],
+                |row| {
+                    let explanation: Option<String> = row.get(0)?;
+                    let steps_json: String = row.get(1)?;
+                    let updated_at: i64 = row.get(2)?;
+                    let steps: Vec<PlanStep> = serde_json::from_str(&steps_json)
+                        .map_err(|_| rusqlite::types::FromSqlError::InvalidType)?;
+                    Ok(ExecutionPlan {
+                        explanation,
+                        steps,
+                        updated_at,
+                    })
+                },
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    /// Builds a lightweight snapshot of a thread, projecting completed tool/reasoning items to `<= 4 KiB` previews.
     pub fn snapshot(
         &self,
         id: Uuid,
         requests: Vec<InteractionRequest>,
     ) -> Result<ThreadSnapshot, RuntimeError> {
         let thread = self.thread(id)?;
-        let seq =
-            self.connection
-                .query_row("SELECT seq FROM threads WHERE id = ?", [id], |row| {
-                    row.get(0)
-                })?;
-        let mut statement = self.connection.prepare(
-            "SELECT id, prompt, response, status, error FROM turns WHERE thread_id = ? ORDER BY rowid",
+        let seq = self.thread_seq(id)?;
+        let plan = self.thread_plan(id)?;
+
+        let mut item_stmt = self.connection.prepare(
+            "SELECT turn_id, payload_json FROM turn_items WHERE thread_id = ? ORDER BY turn_id, ordinal ASC",
         )?;
-        let turns = statement
+        let mut items_by_turn: HashMap<Uuid, Vec<TurnItem>> = HashMap::new();
+        let item_rows = item_stmt.query_map([id], |row| {
+            let turn_id: Uuid = row.get(0)?;
+            let payload_json: String = row.get(1)?;
+            let item: TurnItem = serde_json::from_str(&payload_json)
+                .map_err(|_| rusqlite::types::FromSqlError::InvalidType)?;
+            Ok((turn_id, item))
+        })?;
+        for row in item_rows {
+            let (turn_id, item) = row?;
+            items_by_turn
+                .entry(turn_id)
+                .or_default()
+                .push(project_item_for_snapshot(&item, false));
+        }
+
+        let mut statement = self.connection.prepare(
+            "SELECT id, prompt, response, status, error, started_at, completed_at, failure_json
+             FROM turns WHERE thread_id = ? ORDER BY rowid",
+        )?;
+        let raw_turns = statement
             .query_map([id], read_turn)?
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
+        let turns = raw_turns
+            .into_iter()
+            .map(|mut turn| {
+                let mut items = items_by_turn.remove(&turn.id).unwrap_or_default();
+                if items.is_empty() && !turn.response.is_empty() {
+                    items.push(TurnItem::AssistantText {
+                        id: legacy_text_item_id(turn.id),
+                        text: turn.response.clone(),
+                        created_at: turn.started_at,
+                    });
+                }
+                if turn.status == TurnStatus::Failed && turn.failure.is_none() {
+                    if let Some(error_text) = turn.error.as_deref() {
+                        turn.failure = Some(synthesize_legacy_failure_detail(turn.id, error_text));
+                    }
+                }
+                turn.items = items;
+                turn
+            })
+            .collect();
+
         Ok(ThreadSnapshot {
             thread,
             seq,
             turns,
             requests,
+            plan,
         })
     }
 
     /// Reads an individual persisted turn by thread and turn identifiers.
     pub fn turn(&self, thread_id: Uuid, turn_id: Uuid) -> Result<Option<Turn>, RuntimeError> {
-        Ok(self.connection.query_row(
-            "SELECT id, prompt, response, status, error FROM turns WHERE thread_id = ? AND id = ?",
-            params![thread_id, turn_id],
-            read_turn,
-        ).optional()?)
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT id, prompt, response, status, error, started_at, completed_at, failure_json
+                 FROM turns WHERE thread_id = ? AND id = ?",
+                params![thread_id, turn_id],
+                read_turn,
+            )
+            .optional()?)
+    }
+
+    /// Loads the full retained payload of one persisted reasoning or tool item for on-demand expansion.
+    pub fn get_turn_item_detail(
+        &self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+        item_id: &str,
+    ) -> Result<Option<TurnItemDetail>, RuntimeError> {
+        let payload_json: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT payload_json FROM turn_items WHERE thread_id = ? AND turn_id = ? AND item_id = ?",
+                params![thread_id, turn_id, item_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(json) = payload_json else {
+            return Ok(None);
+        };
+        let item: TurnItem = serde_json::from_str(&json)
+            .map_err(|_| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, "invalid turn_item json".into()))?;
+        Ok(extract_item_detail(&item))
     }
 
     /// Binds a provider's native session identifier to a thread, rejecting conflicting rebinds.
@@ -304,47 +437,140 @@ impl Store {
         Ok(())
     }
 
-    /// Applies one thread state change atomically, advances `seq`, and bumps recency timestamps.
-    pub fn commit(&mut self, thread_id: Uuid, change: &ThreadChange) -> Result<i64, RuntimeError> {
-        let now_ms = now_epoch_millis();
+    /// Inserts a newly started turn row and advances the thread's persisted `seq` and recency timestamps.
+    pub fn insert_turn(
+        &mut self,
+        thread_id: Uuid,
+        turn: &Turn,
+        seq: i64,
+        now_ms: i64,
+    ) -> Result<(), RuntimeError> {
         let tx = self.connection.transaction()?;
-        match change {
-            ThreadChange::TurnAdded { turn } => {
-                tx.execute(
-                    "INSERT INTO turns (thread_id, id, prompt, status) VALUES (?, ?, ?, ?)",
-                    params![thread_id, turn.id, turn.prompt, turn.status.as_str()],
-                )?;
-            }
-            ThreadChange::TextDelta { turn_id, text } => {
-                tx.execute(
-                    "UPDATE turns SET response = response || ? WHERE thread_id = ? AND id = ?",
-                    params![text, thread_id, turn_id],
-                )?;
-            }
-            ThreadChange::TurnState {
-                turn_id,
-                status,
-                error,
-            } => {
-                tx.execute(
-                    "UPDATE turns SET status = ?, error = ? WHERE thread_id = ? AND id = ?",
-                    params![status.as_str(), error, thread_id, turn_id],
-                )?;
-            }
-            ThreadChange::InteractionOpened { .. } | ThreadChange::InteractionClosed { .. } => {}
-        }
-        let seq = tx.query_row(
-            "UPDATE threads SET seq = seq + 1, updated_at = ? WHERE id = ? RETURNING seq",
-            params![now_ms, thread_id],
-            |row| row.get(0),
-        )?;
         tx.execute(
-            "UPDATE workspaces SET last_opened_at = ? WHERE id = (SELECT workspace_id FROM threads WHERE id = ?)",
-            params![now_ms, thread_id],
+            "INSERT INTO turns (thread_id, id, prompt, status, started_at) VALUES (?, ?, ?, ?, ?)",
+            params![
+                thread_id,
+                turn.id,
+                turn.prompt,
+                turn.status.as_str(),
+                turn.started_at,
+            ],
         )?;
+        advance_thread_seq(&tx, thread_id, seq, now_ms)?;
         tx.commit()?;
-        Ok(seq)
+        self.write_tx_count += 1;
+        Ok(())
     }
+
+    /// Atomically persists a turn checkpoint (response, status, failure, dirty items, optional plan, and seq).
+    pub fn persist_turn_checkpoint(
+        &mut self,
+        thread_id: Uuid,
+        checkpoint: &TurnCheckpoint<'_>,
+        seq: i64,
+        now_ms: i64,
+    ) -> Result<(), RuntimeError> {
+        let tx = self.connection.transaction()?;
+        let failure_json = checkpoint
+            .failure
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
+        tx.execute(
+            "UPDATE turns
+             SET response = ?, status = ?, error = ?, failure_json = ?, completed_at = ?
+             WHERE thread_id = ? AND id = ?",
+            params![
+                checkpoint.response,
+                checkpoint.status.as_str(),
+                checkpoint.error,
+                failure_json,
+                checkpoint.completed_at,
+                thread_id,
+                checkpoint.turn_id,
+            ],
+        )?;
+
+        if !checkpoint.items.is_empty() {
+            let mut stmt = tx.prepare(
+                "INSERT INTO turn_items (thread_id, turn_id, item_id, ordinal, kind, status, payload_json, created_at, completed_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(thread_id, turn_id, item_id) DO UPDATE SET
+                     ordinal = excluded.ordinal,
+                     kind = excluded.kind,
+                     status = excluded.status,
+                     payload_json = excluded.payload_json,
+                     created_at = excluded.created_at,
+                     completed_at = excluded.completed_at",
+            )?;
+            for (ordinal, item) in checkpoint.items {
+                let payload_json = serde_json::to_string(item)
+                    .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
+                stmt.execute(params![
+                    thread_id,
+                    checkpoint.turn_id,
+                    item.id(),
+                    ordinal,
+                    item.kind_str(),
+                    item.status_str(),
+                    payload_json,
+                    item.created_at(),
+                    item.completed_at(),
+                ])?;
+            }
+        }
+
+        if let Some(plan) = checkpoint.plan {
+            let steps_json = serde_json::to_string(&plan.steps)
+                .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
+            tx.execute(
+                "INSERT INTO thread_plans (thread_id, explanation, steps_json, updated_at)
+                 VALUES (?, ?, ?, ?)
+                 ON CONFLICT(thread_id) DO UPDATE SET
+                     explanation = excluded.explanation,
+                     steps_json = excluded.steps_json,
+                     updated_at = excluded.updated_at",
+                params![thread_id, plan.explanation, steps_json, plan.updated_at],
+            )?;
+        }
+
+        advance_thread_seq(&tx, thread_id, seq, now_ms)?;
+        tx.commit()?;
+        self.write_tx_count += 1;
+        Ok(())
+    }
+
+    /// Advances a thread's persisted `seq` and recency timestamps without modifying turn rows.
+    pub fn persist_seq_only(
+        &mut self,
+        thread_id: Uuid,
+        seq: i64,
+        now_ms: i64,
+    ) -> Result<(), RuntimeError> {
+        let tx = self.connection.transaction()?;
+        advance_thread_seq(&tx, thread_id, seq, now_ms)?;
+        tx.commit()?;
+        self.write_tx_count += 1;
+        Ok(())
+    }
+}
+
+/// Updates `threads.seq` monotonically and refreshes thread/workspace recency inside a transaction.
+fn advance_thread_seq(
+    tx: &Transaction<'_>,
+    thread_id: Uuid,
+    seq: i64,
+    now_ms: i64,
+) -> Result<(), rusqlite::Error> {
+    tx.execute(
+        "UPDATE threads SET seq = MAX(seq, ?), updated_at = ? WHERE id = ?",
+        params![seq, now_ms, thread_id],
+    )?;
+    tx.execute(
+        "UPDATE workspaces SET last_opened_at = ? WHERE id = (SELECT workspace_id FROM threads WHERE id = ?)",
+        params![now_ms, thread_id],
+    )?;
+    Ok(())
 }
 
 /// Upserts a canonical workspace inside an open transaction while enforcing `MAX_WORKSPACES`.
@@ -445,16 +671,27 @@ fn read_thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
     })
 }
 
-/// Maps a `turns` query row into the public `Turn` model.
+/// Maps a `turns` query row into the public `Turn` model (without hydrating `items`).
 fn read_turn(row: &Row<'_>) -> rusqlite::Result<Turn> {
     // Status values persist as strings; parse failures surface as column type errors so the contract crate never depends on rusqlite.
     let status = row.get::<_, String>("status")?;
+    let failure_json: Option<String> = row.get("failure_json")?;
+    let failure = failure_json
+        .map(|json| {
+            serde_json::from_str::<FailureDetail>(&json)
+                .map_err(|_| rusqlite::types::FromSqlError::InvalidType)
+        })
+        .transpose()?;
     Ok(Turn {
         id: row.get("id")?,
         prompt: row.get("prompt")?,
         response: row.get("response")?,
         status: TurnStatus::parse(&status).ok_or(rusqlite::types::FromSqlError::InvalidType)?,
         error: row.get("error")?,
+        items: Vec::new(),
+        failure,
+        started_at: row.get("started_at")?,
+        completed_at: row.get("completed_at")?,
     })
 }
 
@@ -575,8 +812,65 @@ fn migrate_to_v2(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
     Ok(())
 }
 
-/// Marks unfinished turns from a prior process as interrupted, advances affected thread sequences,
-/// and returns details of every reconciled turn so the desktop UI can surface explicit confirmation.
+/// Adds `turn_items`, `thread_plans`, turn timing/failure columns, and backfills M1 plain-text responses as items.
+fn migrate_to_v3(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    tx.execute_batch(
+        "ALTER TABLE turns ADD COLUMN started_at INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE turns ADD COLUMN completed_at INTEGER;
+         ALTER TABLE turns ADD COLUMN failure_json TEXT;
+         CREATE TABLE turn_items (
+             thread_id BLOB NOT NULL,
+             turn_id BLOB NOT NULL,
+             item_id TEXT NOT NULL,
+             ordinal INTEGER NOT NULL,
+             kind TEXT NOT NULL,
+             status TEXT,
+             payload_json TEXT NOT NULL,
+             created_at INTEGER NOT NULL DEFAULT 0,
+             completed_at INTEGER,
+             PRIMARY KEY (thread_id, turn_id, item_id),
+             FOREIGN KEY (thread_id, turn_id) REFERENCES turns(thread_id, id) ON DELETE CASCADE
+         );
+         CREATE INDEX idx_turn_items_turn_ordinal ON turn_items(thread_id, turn_id, ordinal);
+         CREATE TABLE thread_plans (
+             thread_id BLOB PRIMARY KEY NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+             explanation TEXT,
+             steps_json TEXT NOT NULL,
+             updated_at INTEGER NOT NULL
+         );",
+    )?;
+
+    // Backfill legacy M1 turns with non-empty text responses into `turn_items` without altering `turns.response`.
+    let mut statement = tx.prepare(
+        "SELECT thread_id, id, response FROM turns WHERE response != '' ORDER BY rowid ASC",
+    )?;
+    let rows: Vec<(Uuid, Uuid, String)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    drop(statement);
+
+    if !rows.is_empty() {
+        let mut insert_stmt = tx.prepare(
+            "INSERT OR IGNORE INTO turn_items (thread_id, turn_id, item_id, ordinal, kind, status, payload_json, created_at, completed_at)
+             VALUES (?, ?, ?, 0, 'assistant_text', NULL, ?, 0, NULL)",
+        )?;
+        for (thread_id, turn_id, response) in rows {
+            let item_id = legacy_text_item_id(turn_id);
+            let item = TurnItem::AssistantText {
+                id: item_id.clone(),
+                text: response,
+                created_at: 0,
+            };
+            let payload_json = serde_json::to_string(&item)
+                .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
+            insert_stmt.execute(params![thread_id, turn_id, item_id, payload_json])?;
+        }
+    }
+    Ok(())
+}
+
+/// Marks unfinished turns and any in-flight tool/reasoning items from a prior process as interrupted,
+/// advances affected thread sequences, and returns every reconciled turn for desktop confirmation.
 fn reconcile_interrupted_turns(
     tx: &Transaction<'_>,
 ) -> Result<Vec<ReconciledTurn>, rusqlite::Error> {
@@ -609,6 +903,58 @@ fn reconcile_interrupted_turns(
         return Ok(reconciled);
     }
 
+    let now_ms = now_epoch_millis();
+
+    // Settle any running tool calls or open reasoning items belonging to reconciled turns.
+    let mut item_stmt = tx.prepare(
+        "SELECT ti.thread_id, ti.turn_id, ti.item_id, ti.payload_json
+         FROM turn_items ti
+         JOIN turns t ON t.thread_id = ti.thread_id AND t.id = ti.turn_id
+         WHERE t.status IN ('starting', 'running', 'stopping')
+           AND ((ti.kind = 'tool_call' AND ti.status = 'running') OR (ti.kind = 'reasoning' AND ti.completed_at IS NULL))",
+    )?;
+    let open_items: Vec<(Uuid, Uuid, String, String)> = item_stmt
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    drop(item_stmt);
+
+    if !open_items.is_empty() {
+        let mut update_item = tx.prepare(
+            "UPDATE turn_items SET status = ?, payload_json = ?, completed_at = ?
+             WHERE thread_id = ? AND turn_id = ? AND item_id = ?",
+        )?;
+        for (thread_id, turn_id, item_id, payload_json) in open_items {
+            if let Ok(mut item) = serde_json::from_str::<TurnItem>(&payload_json) {
+                match &mut item {
+                    TurnItem::ToolCall {
+                        status,
+                        completed_at,
+                        ..
+                    } => {
+                        *status = ToolCallStatus::Interrupted;
+                        *completed_at = Some(now_ms);
+                    }
+                    TurnItem::Reasoning { completed_at, .. } => {
+                        *completed_at = Some(now_ms);
+                    }
+                    _ => {}
+                }
+                let updated_json = serde_json::to_string(&item)
+                    .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
+                update_item.execute(params![
+                    item.status_str(),
+                    updated_json,
+                    item.completed_at(),
+                    thread_id,
+                    turn_id,
+                    item_id,
+                ])?;
+            }
+        }
+    }
+
     tx.execute(
         "UPDATE threads SET seq = seq + 1 WHERE id IN (
              SELECT DISTINCT thread_id FROM turns WHERE status IN ('starting', 'running', 'stopping')
@@ -616,302 +962,20 @@ fn reconcile_interrupted_turns(
         [],
     )?;
     tx.execute(
-        "UPDATE turns SET status = 'interrupted', error = CASE WHEN status = 'starting' THEN ? ELSE ? END
+        "UPDATE turns
+         SET status = 'interrupted',
+             error = CASE WHEN status = 'starting' THEN ? ELSE ? END,
+             completed_at = COALESCE(completed_at, ?)
          WHERE status IN ('starting', 'running', 'stopping')",
         params![
             INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
             INTERRUPTED_BY_RESTART_REASON,
+            now_ms,
         ],
     )?;
     Ok(reconciled)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::workspace::canonicalize_local_workspace;
-
-    /// Builds a dummy `Thread` bound to the given workspace path and provider identifier.
-    fn sample_thread(workspace: PathBuf, provider: &str) -> Thread {
-        Thread {
-            id: Uuid::new_v4(),
-            workspace_id: None,
-            workspace,
-            provider: ProviderSettings {
-                provider: provider.into(),
-                executable_path: None,
-                server_url: None,
-            },
-            title: None,
-            native_session: None,
-            updated_at: 1000,
-        }
-    }
-
-    /// Verifies legacy v0 databases upgrade in order, backfill workspaces, and preserve existing threads and turns.
-    #[test]
-    fn migrates_legacy_v0_database_to_current_version() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("agent.sqlite3");
-        let thread_id = Uuid::new_v4();
-        let turn_id = Uuid::new_v4();
-        {
-            let conn = Connection::open(&path).unwrap();
-            conn.execute_batch(
-                "CREATE TABLE threads (
-                     id BLOB PRIMARY KEY NOT NULL,
-                     workspace TEXT NOT NULL,
-                     provider TEXT NOT NULL,
-                     executable_path TEXT,
-                     native_session TEXT,
-                     seq INTEGER NOT NULL DEFAULT 0
-                 );
-                 CREATE TABLE turns (
-                     thread_id BLOB NOT NULL REFERENCES threads(id),
-                     id BLOB NOT NULL,
-                     prompt TEXT NOT NULL,
-                     response TEXT NOT NULL DEFAULT '',
-                     status TEXT NOT NULL,
-                     error TEXT,
-                     PRIMARY KEY (thread_id, id)
-                 );",
-            )
-            .unwrap();
-            conn.execute(
-                "INSERT INTO threads (id, workspace, provider, native_session, seq) VALUES (?, ?, ?, ?, ?)",
-                params![thread_id, "/tmp/demo", "codex", "native-1", 3_i64],
-            )
-            .unwrap();
-            conn.execute(
-                "INSERT INTO turns (thread_id, id, prompt, response, status) VALUES (?, ?, ?, ?, ?)",
-                params![thread_id, turn_id, "hi", "hello", "completed"],
-            )
-            .unwrap();
-        }
-
-        let (store, reconciled) = Store::open(&path).unwrap();
-        assert!(reconciled.is_empty());
-        assert_eq!(
-            read_schema_version(&store.connection).unwrap(),
-            CURRENT_SCHEMA_VERSION
-        );
-        let workspaces = store.list_workspaces().unwrap();
-        assert_eq!(workspaces.len(), 1);
-        assert_eq!(workspaces[0].name, "demo");
-        let snapshot = store.snapshot(thread_id, Vec::new()).unwrap();
-        assert_eq!(snapshot.thread.workspace_id, Some(workspaces[0].id));
-        assert_eq!(snapshot.thread.native_session.as_deref(), Some("native-1"));
-        assert_eq!(snapshot.thread.provider.server_url, None);
-        assert_eq!(snapshot.turns.len(), 1);
-        assert_eq!(snapshot.turns[0].response, "hello");
-    }
-
-    /// Verifies databases from newer Doot versions are rejected without modifying their contents.
-    #[test]
-    fn rejects_newer_database_version_without_modifying_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("agent.sqlite3");
-        let future_version = CURRENT_SCHEMA_VERSION + 1;
-        {
-            let conn = Connection::open(&path).unwrap();
-            conn.execute_batch("CREATE TABLE future_state (key TEXT PRIMARY KEY);")
-                .unwrap();
-            conn.pragma_update(None, "user_version", future_version)
-                .unwrap();
-        }
-
-        let error = match Store::open(&path) {
-            Ok(_) => panic!("expected newer database version to be rejected"),
-            Err(error) => error,
-        };
-        assert!(matches!(error, RuntimeError::UnsupportedDatabaseVersion));
-
-        let conn = Connection::open(&path).unwrap();
-        assert_eq!(read_schema_version(&conn).unwrap(), future_version);
-        let threads_table: Option<String> = conn
-            .query_row(
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'threads'",
-                [],
-                |row| row.get(0),
-            )
-            .optional()
-            .unwrap();
-        assert_eq!(threads_table, None);
-    }
-
-    /// Verifies a second store open against the same database path fails with DatabaseInUse.
-    #[test]
-    fn rejects_concurrent_database_open() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("agent.sqlite3");
-        let (_first, _) = Store::open(&path).unwrap();
-        let error = match Store::open(&path) {
-            Ok(_) => panic!("expected second open to fail with lock conflict"),
-            Err(error) => error,
-        };
-        assert!(matches!(error, RuntimeError::DatabaseInUse));
-    }
-
-    /// Verifies the registered migration table covers versions 1..=CURRENT_SCHEMA_VERSION without gaps.
-    #[test]
-    fn migration_table_is_strictly_contiguous() {
-        let versions: Vec<i64> = MIGRATIONS
-            .iter()
-            .map(|migration| migration.target_version)
-            .collect();
-        let expected: Vec<i64> = (1..=CURRENT_SCHEMA_VERSION).collect();
-        assert_eq!(versions, expected);
-    }
-
-    /// Verifies registering the same physical directory via different paths deduplicates and bumps recency.
-    #[test]
-    fn deduplicates_workspace_and_orders_by_recency() {
-        let dir = tempfile::tempdir().unwrap();
-        let repo_a = dir.path().join("Alpha");
-        let repo_b = dir.path().join("Beta");
-        std::fs::create_dir_all(repo_a.join("sub")).unwrap();
-        std::fs::create_dir_all(&repo_b).unwrap();
-
-        let (mut store, _) = Store::open(&dir.path().join("agent.sqlite3")).unwrap();
-        let first = store
-            .upsert_workspace(&canonicalize_local_workspace(&repo_a).unwrap(), 100)
-            .unwrap();
-        let second = store
-            .upsert_workspace(&canonicalize_local_workspace(&repo_b).unwrap(), 200)
-            .unwrap();
-        let reopened = store
-            .upsert_workspace(
-                &canonicalize_local_workspace(&repo_a.join("sub").join("..")).unwrap(),
-                300,
-            )
-            .unwrap();
-
-        assert_eq!(first.id, reopened.id);
-        let listed = store.list_workspaces().unwrap();
-        assert_eq!(listed.len(), 2);
-        assert_eq!(listed[0].id, first.id);
-        assert_eq!(listed[1].id, second.id);
-    }
-
-    /// Verifies relocating a workspace updates bound threads and merges cleanly when targeting an existing workspace.
-    #[test]
-    fn relocates_and_merges_workspaces_without_losing_threads() {
-        let dir = tempfile::tempdir().unwrap();
-        let old_dir = dir.path().join("OldRepo");
-        let moved_dir = dir.path().join("MovedRepo");
-        let existing_dir = dir.path().join("ExistingRepo");
-        std::fs::create_dir_all(&old_dir).unwrap();
-        std::fs::create_dir_all(&moved_dir).unwrap();
-        std::fs::create_dir_all(&existing_dir).unwrap();
-
-        let (mut store, _) = Store::open(&dir.path().join("agent.sqlite3")).unwrap();
-        let old_canonical = canonicalize_local_workspace(&old_dir).unwrap();
-        let mut thread_a = sample_thread(old_canonical.path.clone(), "codex");
-        store
-            .insert_thread_with_workspace(Some(&old_canonical), &mut thread_a, 100)
-            .unwrap();
-        store.bind_session(thread_a.id, "native-session-a").unwrap();
-        let ws_a_id = thread_a.workspace_id.unwrap();
-
-        let moved_canonical = canonicalize_local_workspace(&moved_dir).unwrap();
-        let relocated = store
-            .relocate_workspace(ws_a_id, &moved_canonical, 200)
-            .unwrap();
-        assert_eq!(relocated.id, ws_a_id);
-        assert_eq!(relocated.path, moved_canonical.path);
-        let loaded = store.thread(thread_a.id).unwrap();
-        assert_eq!(loaded.workspace, moved_canonical.path);
-        assert_eq!(loaded.native_session.as_deref(), Some("native-session-a"));
-
-        let existing_canonical = canonicalize_local_workspace(&existing_dir).unwrap();
-        let ws_existing = store.upsert_workspace(&existing_canonical, 250).unwrap();
-        let merged = store
-            .relocate_workspace(ws_a_id, &existing_canonical, 300)
-            .unwrap();
-        assert_eq!(merged.id, ws_existing.id);
-        assert_eq!(store.list_workspaces().unwrap().len(), 1);
-        let reloaded = store.thread(thread_a.id).unwrap();
-        assert_eq!(reloaded.workspace_id, Some(ws_existing.id));
-        assert_eq!(reloaded.workspace, existing_canonical.path);
-    }
-
-    /// Verifies `MAX_WORKSPACES` allows the exact cap, evicts empty oldest on overflow, and rejects when all have threads.
-    #[test]
-    fn enforces_max_workspaces_at_exact_cap_and_overflow() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut store, _) = Store::open(&dir.path().join("agent.sqlite3")).unwrap();
-
-        let mut first_empty_id = None;
-        for index in 0..MAX_WORKSPACES {
-            let ws_path = PathBuf::from(format!("/virtual/ws-{index}"));
-            let canonical = CanonicalWorkspace {
-                path: ws_path.clone(),
-                path_str: ws_path.to_string_lossy().into_owned(),
-                identity_key: format!("/virtual/ws-{index}"),
-                name: format!("ws-{index}"),
-            };
-            if index == 0 {
-                let stored = store.upsert_workspace(&canonical, index as i64).unwrap();
-                first_empty_id = Some(stored.id);
-            } else {
-                let mut thread = sample_thread(ws_path, "codex");
-                store
-                    .insert_thread_with_workspace(Some(&canonical), &mut thread, index as i64)
-                    .unwrap();
-            }
-        }
-        assert_eq!(store.list_workspaces().unwrap().len(), MAX_WORKSPACES);
-
-        // Overflow #1: evicts the oldest workspace with zero threads (ws-0).
-        let extra_one = CanonicalWorkspace {
-            path: PathBuf::from("/virtual/ws-overflow-1"),
-            path_str: "/virtual/ws-overflow-1".into(),
-            identity_key: "/virtual/ws-overflow-1".into(),
-            name: "ws-overflow-1".into(),
-        };
-        let mut extra_thread = sample_thread(extra_one.path.clone(), "claude");
-        store
-            .insert_thread_with_workspace(Some(&extra_one), &mut extra_thread, 999)
-            .unwrap();
-        let after_eviction = store.list_workspaces().unwrap();
-        assert_eq!(after_eviction.len(), MAX_WORKSPACES);
-        assert!(
-            after_eviction
-                .iter()
-                .all(|ws| Some(ws.id) != first_empty_id)
-        );
-
-        // Overflow #2: all MAX_WORKSPACES now have threads, so another new workspace is rejected cleanly.
-        let extra_two = CanonicalWorkspace {
-            path: PathBuf::from("/virtual/ws-overflow-2"),
-            path_str: "/virtual/ws-overflow-2".into(),
-            identity_key: "/virtual/ws-overflow-2".into(),
-            name: "ws-overflow-2".into(),
-        };
-        let error = store.upsert_workspace(&extra_two, 1000).unwrap_err();
-        assert!(matches!(error, RuntimeError::WorkspaceLimitReached));
-    }
-
-    /// Verifies removing a workspace succeeds when empty and fails while threads remain bound.
-    #[test]
-    fn removes_only_empty_workspaces() {
-        let dir = tempfile::tempdir().unwrap();
-        let ws_dir = dir.path().join("Removable");
-        std::fs::create_dir_all(&ws_dir).unwrap();
-        let canonical = canonicalize_local_workspace(&ws_dir).unwrap();
-
-        let (mut store, _) = Store::open(&dir.path().join("agent.sqlite3")).unwrap();
-        let empty_ws = store.upsert_workspace(&canonical, 100).unwrap();
-        store.remove_workspace(empty_ws.id).unwrap();
-        assert!(store.list_workspaces().unwrap().is_empty());
-
-        let mut thread = sample_thread(canonical.path.clone(), "codex");
-        store
-            .insert_thread_with_workspace(Some(&canonical), &mut thread, 200)
-            .unwrap();
-        let error = store
-            .remove_workspace(thread.workspace_id.unwrap())
-            .unwrap_err();
-        assert!(matches!(error, RuntimeError::WorkspaceHasThreads));
-    }
-}
+#[path = "store_tests.rs"]
+mod tests;

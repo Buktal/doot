@@ -7,6 +7,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { isTurnStatusTerminal, THREAD_TITLE_MAX_CHARS } from "./projection";
 import type {
   CreateThreadInput,
+  ExecutionPlan,
   InteractionReply,
   InteractionRequest,
   ProviderSettings,
@@ -15,6 +16,7 @@ import type {
   Thread,
   ThreadSnapshot,
   Turn,
+  TurnItemDetail,
   Workspace,
 } from "./types";
 
@@ -36,6 +38,7 @@ interface PreviewThreadState {
   seq: number;
   turns: Turn[];
   requests: InteractionRequest[];
+  plan: ExecutionPlan | null;
   listeners: Set<(message: StreamMessage) => void>;
 }
 
@@ -62,7 +65,13 @@ function previewFolderName(rawPath: string): string {
 function getPreviewThreadState(threadId: string): PreviewThreadState {
   let existing = previewStates.get(threadId);
   if (!existing) {
-    existing = { seq: 0, turns: [], requests: [], listeners: new Set() };
+    existing = {
+      seq: 0,
+      turns: [],
+      requests: [],
+      plan: null,
+      listeners: new Set(),
+    };
     previewStates.set(threadId, existing);
   }
   return existing;
@@ -78,8 +87,9 @@ function buildPreviewSnapshot(threadId: string): ThreadSnapshot {
   return {
     thread: { ...thread },
     seq: state.seq,
-    turns: state.turns.map((turn) => ({ ...turn })),
+    turns: state.turns.map((turn) => ({ ...turn, items: [...turn.items] })),
     requests: state.requests.map((request) => ({ ...request })),
+    plan: state.plan ? { ...state.plan, steps: [...state.plan.steps] } : null,
   };
 }
 
@@ -218,12 +228,17 @@ export async function sendTurn(params: {
       if (existing.prompt === params.prompt) return;
       throw new Error("Turn ID conflict");
     }
+    const startedAt = Date.now();
     const turn: Turn = {
       id: params.turnId,
       prompt: params.prompt,
       response: "",
       status: "starting",
       error: null,
+      items: [],
+      failure: null,
+      startedAt,
+      completedAt: null,
     };
     state.turns.push(turn);
     previewThreads = previewThreads.map((thread) =>
@@ -232,7 +247,7 @@ export async function sendTurn(params: {
             ...thread,
             title:
               thread.title ?? params.prompt.slice(0, THREAD_TITLE_MAX_CHARS),
-            updatedAt: Date.now(),
+            updatedAt: startedAt,
           }
         : thread,
     );
@@ -240,9 +255,10 @@ export async function sendTurn(params: {
     emitPreviewEvent(params.threadId, {
       type: "event",
       seq: state.seq,
-      change: { type: "turnAdded", turn: { ...turn } },
+      change: { type: "turnAdded", turn: { ...turn, items: [] } },
     });
     const reply = `[Preview] Received: ${params.prompt}`;
+    const textItemId = `text-${params.turnId}-0`;
     setTimeout(() => {
       turn.status = "running";
       state.seq += 1;
@@ -254,16 +270,31 @@ export async function sendTurn(params: {
           turnId: params.turnId,
           status: "running",
           error: null,
+          failure: null,
+          completedAt: null,
         },
       });
       turn.response += reply;
+      turn.items.push({
+        kind: "assistant_text",
+        id: textItemId,
+        text: reply,
+        createdAt: Date.now(),
+      });
       state.seq += 1;
       emitPreviewEvent(params.threadId, {
         type: "event",
         seq: state.seq,
-        change: { type: "textDelta", turnId: params.turnId, text: reply },
+        change: {
+          type: "textDelta",
+          turnId: params.turnId,
+          itemId: textItemId,
+          text: reply,
+        },
       });
+      const completedAt = Date.now();
       turn.status = "completed";
+      turn.completedAt = completedAt;
       state.seq += 1;
       emitPreviewEvent(params.threadId, {
         type: "event",
@@ -273,6 +304,8 @@ export async function sendTurn(params: {
           turnId: params.turnId,
           status: "completed",
           error: null,
+          failure: null,
+          completedAt,
         },
       });
     }, 80);
@@ -339,6 +372,8 @@ export async function interruptTurn(params: {
         turnId: params.turnId,
         status: "stopping",
         error: null,
+        failure: null,
+        completedAt: null,
       },
     });
     const openIds = state.requests.map((request) => request.id);
@@ -351,7 +386,9 @@ export async function interruptTurn(params: {
         change: { type: "interactionClosed", requestId },
       });
     }
+    const completedAt = Date.now();
     turn.status = "interrupted";
+    turn.completedAt = completedAt;
     state.seq += 1;
     emitPreviewEvent(params.threadId, {
       type: "event",
@@ -361,6 +398,8 @@ export async function interruptTurn(params: {
         turnId: params.turnId,
         status: "interrupted",
         error: null,
+        failure: null,
+        completedAt,
       },
     });
     return;
@@ -380,6 +419,46 @@ export async function fetchThreadSnapshot(
     return buildPreviewSnapshot(threadId);
   }
   return invoke<ThreadSnapshot>("agent_snapshot", { threadId });
+}
+
+// Fetches the full retained payload (up to 64 KiB / 32 KiB) of one historical reasoning or tool item on demand.
+export async function getTurnItemDetail(params: {
+  threadId: string;
+  turnId: string;
+  itemId: string;
+}): Promise<TurnItemDetail> {
+  if (!isTauri()) {
+    const state = getPreviewThreadState(params.threadId);
+    const turn = state.turns.find((entry) => entry.id === params.turnId);
+    const item = turn?.items.find((entry) => entry.id === params.itemId);
+    if (item?.kind === "reasoning") {
+      return {
+        kind: "reasoning",
+        itemId: item.id,
+        text: item.text,
+        truncated: item.truncated,
+      };
+    }
+    if (item?.kind === "tool_call") {
+      return {
+        kind: "tool_call",
+        itemId: item.id,
+        input: item.input,
+        inputTruncated: item.inputTruncated,
+        output: item.output,
+        outputTruncated: item.outputTruncated,
+        result: item.result,
+        resultTruncated: item.resultTruncated,
+        error: item.error,
+      };
+    }
+    throw new Error("Turn item detail not found");
+  }
+  return invoke<TurnItemDetail>("agent_get_turn_item_detail", {
+    threadId: params.threadId,
+    turnId: params.turnId,
+    itemId: params.itemId,
+  });
 }
 
 // Opens a live Tauri channel subscription for a thread and guarantees cleanup via agent_unsubscribe.

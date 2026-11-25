@@ -24,6 +24,7 @@ async function handleCommand(command: Command) {
           turnId: command.turnId,
           status: "failed",
           error: "Claude 正在处理另一轮请求。",
+          failure: null,
         });
         break;
       }

@@ -5,6 +5,21 @@
  */
 export type ActiveTurnSummary = { threadId: string, threadTitle: string | null, provider: string, turnId: string, status: TurnStatus, pendingRequests: number, };
 
+/**
+ * Thread-level structured execution plan persisted across turns.
+ */
+export type ExecutionPlan = { explanation: string | null, steps: Array<PlanStep>, updatedAt: number, };
+
+/**
+ * Structured category for a turn-level failure.
+ */
+export type FailureCategory = "auth" | "rate_limit" | "network" | "provider" | "process" | "internal" | "unknown";
+
+/**
+ * Runtime-normalized, redacted, and error-numbered diagnostic record for a turn-level failure.
+ */
+export type FailureDetail = { category: FailureCategory, code: string | null, summary: string, errorId: string, retryable: boolean, rawDetail: string | null, rawDetailTruncated: boolean, };
+
 export type InteractionOption = { id: string, label: string, description: string | null, };
 
 export type InteractionRequest = { id: string, turnId: string, } & ({ "kind": "approval", title: string, detail: string, options: Array<InteractionOption>, } | { "kind": "question", questions: Array<Question>, });
@@ -18,6 +33,16 @@ export type PendingInteractionKind = "approval" | "question";
  * Summary of one pending user approval or question request blocking clean exit.
  */
 export type PendingInteractionSummary = { threadId: string, threadTitle: string | null, turnId: string, requestId: string, kind: PendingInteractionKind, summary: string, };
+
+/**
+ * One step in a thread-level execution plan maintained across turns.
+ */
+export type PlanStep = { id: string, content: string, status: PlanStepStatus, };
+
+/**
+ * Progress state of one step in a thread-level execution plan.
+ */
+export type PlanStepStatus = "pending" | "in_progress" | "completed";
 
 export type ProviderSettings = { provider: string, executablePath: string | null, serverUrl: string | null, };
 
@@ -40,13 +65,40 @@ export type StreamMessage = { "type": "snapshot", snapshot: ThreadSnapshot, } | 
 
 export type Thread = { id: string, workspaceId: string | null, workspace: string, provider: ProviderSettings, title: string | null, nativeSession: string | null, updatedAt: number, };
 
-export type ThreadChange = { "type": "turnAdded", turn: Turn, } | { "type": "textDelta", turnId: string, text: string, } | { "type": "turnState", turnId: string, status: TurnStatus, error: string | null, } | { "type": "interactionOpened", request: InteractionRequest, } | { "type": "interactionClosed", requestId: string, };
+export type ThreadChange = { "type": "turnAdded", turn: Turn, } | { "type": "textDelta", turnId: string, itemId: string, text: string, } | { "type": "turnItemUpserted", turnId: string, item: TurnItem, } | { "type": "turnItemDelta", turnId: string, itemId: string, field: TurnItemDeltaField, text: string, replace: boolean, truncated: boolean, } | { "type": "planUpdated", plan: ExecutionPlan, } | { "type": "turnState", turnId: string, status: TurnStatus, error: string | null, failure: FailureDetail | null, completedAt: number | null, } | { "type": "interactionOpened", request: InteractionRequest, } | { "type": "interactionClosed", requestId: string, };
 
 export type ThreadEvent = { seq: number, change: ThreadChange, };
 
-export type ThreadSnapshot = { thread: Thread, seq: number, turns: Array<Turn>, requests: Array<InteractionRequest>, };
+export type ThreadSnapshot = { thread: Thread, seq: number, turns: Array<Turn>, requests: Array<InteractionRequest>, plan: ExecutionPlan | null, };
 
-export type Turn = { id: string, prompt: string, response: string, status: TurnStatus, error: string | null, };
+/**
+ * Lifecycle state of a single tool invocation within a turn.
+ */
+export type ToolCallStatus = "running" | "completed" | "failed" | "interrupted";
+
+/**
+ * Stable cross-provider tool classification used for grouping, icons, and summary copy.
+ */
+export type ToolKind = "command" | "file_read" | "file_change" | "search" | "web" | "mcp" | "other";
+
+export type Turn = { id: string, prompt: string, response: string, status: TurnStatus, error: string | null, items: Array<TurnItem>, failure: FailureDetail | null, startedAt: number, completedAt: number | null, };
+
+/**
+ * Ordered execution item within a turn.
+ * For completed tool and reasoning items inside `ThreadSnapshot`, large text fields are capped
+ * to compact previews (`<= 4 KiB`) and `has_more_detail` signals on-demand IPC loading.
+ */
+export type TurnItem = { "kind": "assistant_text", id: string, text: string, createdAt: number, } | { "kind": "reasoning", id: string, text: string, truncated: boolean, hasMoreDetail: boolean, createdAt: number, completedAt: number | null, } | { "kind": "tool_call", id: string, callId: string, toolKind: ToolKind, toolName: string, title: string, status: ToolCallStatus, command: string | null, input: string | null, inputTruncated: boolean, output: string | null, outputTruncated: boolean, result: string | null, resultTruncated: boolean, exitCode: number | null, error: string | null, hasMoreDetail: boolean, startedAt: number, completedAt: number | null, } | { "kind": "plan_update", id: string, explanation: string | null, steps: Array<PlanStep>, createdAt: number, } | { "kind": "failure", id: string, detail: FailureDetail, createdAt: number, };
+
+/**
+ * Identifies which streaming text field on a turn item is targeted by `ThreadChange::TurnItemDelta`.
+ */
+export type TurnItemDeltaField = "reasoning_text" | "tool_output";
+
+/**
+ * Full retained payload for one historical reasoning or tool item fetched via `get_turn_item_detail`.
+ */
+export type TurnItemDetail = { "kind": "reasoning", itemId: string, text: string, truncated: boolean, } | { "kind": "tool_call", itemId: string, input: string | null, inputTruncated: boolean, output: string | null, outputTruncated: boolean, result: string | null, resultTruncated: boolean, error: string | null, };
 
 export type TurnStatus = "starting" | "running" | "stopping" | "completed" | "interrupted" | "failed";
 

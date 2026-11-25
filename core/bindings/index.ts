@@ -5,19 +5,27 @@
 // definitions. The directory keeps ts-rs's default output name bindings/: cross-crate
 // generated dependencies assume that layout, making it a toolchain-mandated scope.
 export type {
+  ExecutionPlan,
+  FailureCategory,
+  FailureDetail,
   Interaction,
   InteractionOption,
   InteractionReply,
   InteractionRequest,
+  PlanStep,
+  PlanStepStatus,
   ProviderAuthStatus,
   ProviderCapabilities,
   ProviderCommand,
   ProviderDescription,
   ProviderEvent,
+  ProviderFailure,
   ProviderSettings,
   ProviderStatus,
   Question,
   QuestionAnswer,
+  ToolCallStatus,
+  ToolKind,
   TurnStatus,
 } from "../provider-api/bindings/contracts";
 
@@ -33,5 +41,8 @@ export type {
   ThreadEvent,
   ThreadSnapshot,
   Turn,
+  TurnItem,
+  TurnItemDeltaField,
+  TurnItemDetail,
   Workspace,
 } from "./contracts";

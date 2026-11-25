@@ -49,6 +49,7 @@ pub fn run() {
             ipc::agent_threads,
             ipc::agent_create_thread,
             ipc::agent_snapshot,
+            ipc::agent_get_turn_item_detail,
             ipc::agent_send,
             ipc::agent_interrupt,
             ipc::agent_respond,

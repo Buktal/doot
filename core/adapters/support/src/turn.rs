@@ -124,6 +124,7 @@ impl<P> TurnDriver<P> {
             turn_id: self.id,
             status,
             error,
+            failure: None,
         }
     }
 }

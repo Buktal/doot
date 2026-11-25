@@ -141,6 +141,7 @@ async fn drive_replay_session(
                         turn_id,
                         status: TurnStatus::Interrupted,
                         error: None,
+                        failure: None,
                     })
                     .await
                     .unwrap();
@@ -164,6 +165,7 @@ async fn emit_completed(output: &mpsc::Sender<ProviderEvent>, turn_id: Uuid, tex
             turn_id,
             status: TurnStatus::Completed,
             error: None,
+            failure: None,
         })
         .await
         .unwrap();

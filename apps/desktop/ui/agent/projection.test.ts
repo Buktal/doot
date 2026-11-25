@@ -1,17 +1,27 @@
 /**
  * Behavior tests for the read-only thread projection reducer and store.
- * Verifies snapshot replacement, strict seq continuity, gap recovery, 20-thread LRU eviction, and active subscription lifecycle.
+ * Verifies snapshot replacement, strict seq continuity, structured TurnItem/plan/failure events,
+ * on-demand item detail caching, gap recovery, 20-thread LRU eviction, and active subscription lifecycle.
  */
 import { describe, expect, test } from "bun:test";
 import {
   applyStreamMessage,
   MAX_CACHED_THREAD_PROJECTIONS,
+  turnItemDetailKey,
 } from "./projection";
 import {
   createThreadProjectionStore,
   type ThreadStreamTransport,
 } from "./projectionStore";
-import type { StreamMessage, ThreadSnapshot, Turn, TurnStatus } from "./types";
+import type {
+  ExecutionPlan,
+  StreamMessage,
+  ThreadSnapshot,
+  Turn,
+  TurnItem,
+  TurnItemDetail,
+  TurnStatus,
+} from "./types";
 
 // Builds a minimal deterministic ThreadSnapshot fixture for projection tests.
 function makeSnapshot(
@@ -19,6 +29,7 @@ function makeSnapshot(
   seq: number,
   turns: Turn[] = [],
   title: string | null = null,
+  plan: ExecutionPlan | null = null,
 ): ThreadSnapshot {
   return {
     thread: {
@@ -33,28 +44,50 @@ function makeSnapshot(
     seq,
     turns,
     requests: [],
+    plan,
   };
 }
 
-// Builds a minimal Turn fixture with sensible defaults.
+// Builds a minimal Turn fixture with Step 10 defaults.
 function makeTurn(
   id: string,
   prompt: string,
   response = "",
   status: TurnStatus = "starting",
   error: string | null = null,
+  items: TurnItem[] = [],
 ): Turn {
-  return { id, prompt, response, status, error };
+  return {
+    id,
+    prompt,
+    response,
+    status,
+    error,
+    items,
+    failure: null,
+    startedAt: 1_000,
+    completedAt:
+      status === "completed" || status === "interrupted" || status === "failed"
+        ? 1_100
+        : null,
+  };
 }
 
-// Creates a controllable fake stream transport to drive subscription events and snapshot recovery.
+// Creates a controllable fake stream transport to drive subscription events, snapshots, and item detail fetches.
 function createFakeTransport() {
   const listeners = new Map<string, (message: StreamMessage) => void>();
   const subscribeCalls: string[] = [];
   const unsubscribeCalls: string[] = [];
   const snapshotCalls: string[] = [];
+  const detailCalls: Array<{
+    threadId: string;
+    turnId: string;
+    itemId: string;
+  }> = [];
   const snapshots = new Map<string, ThreadSnapshot>();
+  const itemDetails = new Map<string, TurnItemDetail>();
   let failNextSubscribe: Error | null = null;
+  let failNextDetail: Error | null = null;
 
   const transport: ThreadStreamTransport = {
     async subscribeThread(threadId, onMessage) {
@@ -87,6 +120,20 @@ function createFakeTransport() {
       }
       return found;
     },
+    async getTurnItemDetail(params) {
+      detailCalls.push(params);
+      if (failNextDetail) {
+        const error = failNextDetail;
+        failNextDetail = null;
+        throw error;
+      }
+      const key = `${params.threadId}:${params.turnId}:${params.itemId}`;
+      const found = itemDetails.get(key);
+      if (!found) {
+        throw new Error(`Missing detail for ${key}`);
+      }
+      return found;
+    },
   };
 
   return {
@@ -94,12 +141,17 @@ function createFakeTransport() {
     subscribeCalls,
     unsubscribeCalls,
     snapshotCalls,
+    detailCalls,
     snapshots,
+    itemDetails,
     push(threadId: string, message: StreamMessage) {
       listeners.get(threadId)?.(message);
     },
     failNext(error: Error) {
       failNextSubscribe = error;
+    },
+    failNextDetailFetch(error: Error) {
+      failNextDetail = error;
     },
   };
 }
@@ -144,17 +196,28 @@ describe("applyStreamMessage", () => {
     const delta = applyStreamMessage(added.snapshot, {
       type: "event",
       seq: 2,
-      change: { type: "textDelta", turnId: "u1", text: "Hi there" },
+      change: {
+        type: "textDelta",
+        turnId: "u1",
+        itemId: "text-u1-0",
+        text: "Hi there",
+      },
     });
     expect(delta.kind).toBe("applied");
     if (delta.kind !== "applied") return;
     expect(delta.snapshot.turns[0]?.response).toBe("Hi there");
+    expect(delta.snapshot.turns[0]?.items).toHaveLength(1);
 
     // Stale duplicate event must be ignored without changing snapshot.
     const stale = applyStreamMessage(delta.snapshot, {
       type: "event",
       seq: 2,
-      change: { type: "textDelta", turnId: "u1", text: " duplicate" },
+      change: {
+        type: "textDelta",
+        turnId: "u1",
+        itemId: "text-u1-0",
+        text: " duplicate",
+      },
     });
     expect(stale.kind).toBe("ignored-stale");
     if (stale.kind === "ignored-stale") {
@@ -165,7 +228,12 @@ describe("applyStreamMessage", () => {
     const gap = applyStreamMessage(delta.snapshot, {
       type: "event",
       seq: 4,
-      change: { type: "textDelta", turnId: "u1", text: " skipped" },
+      change: {
+        type: "textDelta",
+        turnId: "u1",
+        itemId: "text-u1-0",
+        text: " skipped",
+      },
     });
     expect(gap).toEqual({
       kind: "gap-detected",
@@ -173,6 +241,147 @@ describe("applyStreamMessage", () => {
       receivedSeq: 4,
     });
     expect(delta.snapshot.turns[0]?.response).toBe("Hi there");
+  });
+
+  test("projects structured turn items, append/replace deltas, cross-turn plan evolution, and failure details", () => {
+    const base = makeSnapshot("t1", 1, [makeTurn("u1", "Build project")]);
+
+    // 1. Upsert a running command tool call.
+    const started = applyStreamMessage(base, {
+      type: "event",
+      seq: 2,
+      change: {
+        type: "turnItemUpserted",
+        turnId: "u1",
+        item: {
+          kind: "tool_call",
+          id: "tool-1",
+          callId: "c1",
+          toolKind: "command",
+          toolName: "Bash",
+          title: "bun test",
+          status: "running",
+          command: "bun test",
+          input: null,
+          inputTruncated: false,
+          output: null,
+          outputTruncated: false,
+          result: null,
+          resultTruncated: false,
+          exitCode: null,
+          error: null,
+          hasMoreDetail: false,
+          startedAt: 1_010,
+          completedAt: null,
+        },
+      },
+    });
+    expect(started.kind).toBe("applied");
+    if (started.kind !== "applied") return;
+
+    // 2. Append streaming output chunk (`replace: false`).
+    const out1 = applyStreamMessage(started.snapshot, {
+      type: "event",
+      seq: 3,
+      change: {
+        type: "turnItemDelta",
+        turnId: "u1",
+        itemId: "tool-1",
+        field: "tool_output",
+        text: "10%",
+        replace: false,
+        truncated: false,
+      },
+    });
+    expect(out1.kind).toBe("applied");
+    if (out1.kind !== "applied") return;
+    expect(out1.snapshot.turns[0]?.items[0]).toMatchObject({
+      kind: "tool_call",
+      output: "10%",
+      outputTruncated: false,
+    });
+
+    // 3. Replace normalized output after `\r` / 64 KiB tail truncation (`replace: true`).
+    const out2 = applyStreamMessage(out1.snapshot, {
+      type: "event",
+      seq: 4,
+      change: {
+        type: "turnItemDelta",
+        turnId: "u1",
+        itemId: "tool-1",
+        field: "tool_output",
+        text: "100% done",
+        replace: true,
+        truncated: true,
+      },
+    });
+    expect(out2.kind).toBe("applied");
+    if (out2.kind !== "applied") return;
+    expect(out2.snapshot.turns[0]?.items[0]).toMatchObject({
+      kind: "tool_call",
+      output: "100% done",
+      outputTruncated: true,
+    });
+
+    // 4. Plan update sets thread-level execution plan and survives into turn 2.
+    const planV1: ExecutionPlan = {
+      explanation: "Phase 1",
+      steps: [
+        { id: "s1", content: "Run tests", status: "in_progress" },
+        { id: "s2", content: "Ship", status: "pending" },
+      ],
+      updatedAt: 1_050,
+    };
+    const withPlan = applyStreamMessage(out2.snapshot, {
+      type: "event",
+      seq: 5,
+      change: { type: "planUpdated", plan: planV1 },
+    });
+    expect(withPlan.kind).toBe("applied");
+    if (withPlan.kind !== "applied") return;
+    expect(withPlan.snapshot.plan).toEqual(planV1);
+
+    // 5. Turn fails with structured FailureDetail + completedAt.
+    const failed = applyStreamMessage(withPlan.snapshot, {
+      type: "event",
+      seq: 6,
+      change: {
+        type: "turnState",
+        turnId: "u1",
+        status: "failed",
+        error: "Rate limited\n错误编号：err-1",
+        failure: {
+          category: "rate_limit",
+          code: "HTTP_429",
+          summary: "Rate limited",
+          errorId: "err-1",
+          retryable: true,
+          rawDetail: "Retry-After: 30",
+          rawDetailTruncated: false,
+        },
+        completedAt: 1_200,
+      },
+    });
+    expect(failed.kind).toBe("applied");
+    if (failed.kind !== "applied") return;
+    expect(failed.snapshot.turns[0]?.failure?.errorId).toBe("err-1");
+    expect(failed.snapshot.turns[0]?.completedAt).toBe(1_200);
+
+    // 6. Delta targeting a missing item must report gap-detected rather than corrupting state.
+    const missingItemGap = applyStreamMessage(failed.snapshot, {
+      type: "event",
+      seq: 7,
+      change: {
+        type: "turnItemDelta",
+        turnId: "u1",
+        itemId: "unknown-tool",
+        field: "tool_output",
+        text: "oops",
+        replace: false,
+        truncated: false,
+      },
+    });
+    expect(missingItemGap.kind).toBe("gap-detected");
   });
 
   test("preserves ordering and completeness across 200 and 201 turns", () => {
@@ -219,7 +428,12 @@ describe("ThreadProjectionStore", () => {
     fake.push("t1", {
       type: "event",
       seq: 4,
-      change: { type: "textDelta", turnId: "u1", text: "lost" },
+      change: {
+        type: "textDelta",
+        turnId: "u1",
+        itemId: "text-u1-0",
+        text: "lost",
+      },
     });
 
     // Wait for async snapshot recovery to settle.
@@ -237,7 +451,12 @@ describe("ThreadProjectionStore", () => {
     fake.push("t1", {
       type: "event",
       seq: 6,
-      change: { type: "textDelta", turnId: "u1", text: "!" },
+      change: {
+        type: "textDelta",
+        turnId: "u1",
+        itemId: "text-u1-0",
+        text: "!",
+      },
     });
     expect(store.getState().projections.t1?.snapshot?.turns[0]?.response).toBe(
       "recovered!",
@@ -264,15 +483,122 @@ describe("ThreadProjectionStore", () => {
     expect(entry?.snapshot?.turns[0]?.response).toBe("all 513 events folded");
   });
 
-  test("unsubscribes previous thread on switch and evicts LRU entries beyond 20-thread cap", async () => {
+  test("caches on-demand turn item details, retries failures, enforces per-thread cap, and evolves plan across turns", async () => {
+    const fake = createFakeTransport();
+    fake.snapshots.set(
+      "t1",
+      makeSnapshot("t1", 2, [makeTurn("u1", "check", "done", "completed")]),
+    );
+    const fullDetail: TurnItemDetail = {
+      kind: "tool_call",
+      itemId: "tool-1",
+      input: '{"cmd":"cargo test"}',
+      inputTruncated: false,
+      output: "full 64KiB ANSI tail",
+      outputTruncated: true,
+      result: null,
+      resultTruncated: false,
+      error: null,
+    };
+    fake.itemDetails.set("t1:u1:tool-1", fullDetail);
+
+    const store = createThreadProjectionStore(fake.transport, 20, 2);
+    await store.getState().activateThread("t1");
+
+    // First attempt fails -> error recorded, retry succeeds and caches.
+    fake.failNextDetailFetch(new Error("IPC transient error"));
+    const first = await store
+      .getState()
+      .loadTurnItemDetail("t1", "u1", "tool-1");
+    expect(first).toBeNull();
+    const detailKey = turnItemDetailKey("u1", "tool-1");
+    expect(
+      store.getState().projections.t1?.itemDetails[detailKey]?.status,
+    ).toBe("error");
+
+    const second = await store
+      .getState()
+      .loadTurnItemDetail("t1", "u1", "tool-1");
+    expect(second).toEqual(fullDetail);
+    expect(fake.detailCalls).toHaveLength(2);
+
+    // Repeat call returns cached detail without hitting transport again.
+    const cached = await store
+      .getState()
+      .loadTurnItemDetail("t1", "u1", "tool-1");
+    expect(cached).toEqual(fullDetail);
+    expect(fake.detailCalls).toHaveLength(2);
+
+    // Enforces per-thread detail LRU cap (cap = 2 -> loading 2 more evicts tool-1).
+    fake.itemDetails.set("t1:u1:tool-2", {
+      kind: "reasoning",
+      itemId: "tool-2",
+      text: "r2",
+      truncated: false,
+    });
+    fake.itemDetails.set("t1:u1:tool-3", {
+      kind: "reasoning",
+      itemId: "tool-3",
+      text: "r3",
+      truncated: false,
+    });
+    await store.getState().loadTurnItemDetail("t1", "u1", "tool-2");
+    await store.getState().loadTurnItemDetail("t1", "u1", "tool-3");
+    const keys = Object.keys(
+      store.getState().projections.t1?.itemDetails ?? {},
+    );
+    expect(keys).toHaveLength(2);
+    expect(keys.includes(detailKey)).toBe(false);
+
+    // Cross-turn plan evolution: turn 2 updates the persisted thread plan cleanly.
+    fake.push("t1", {
+      type: "event",
+      seq: 3,
+      change: { type: "turnAdded", turn: makeTurn("u2", "next step") },
+    });
+    const planV2: ExecutionPlan = {
+      explanation: "Phase 2",
+      steps: [
+        { id: "s1", content: "Run tests", status: "completed" },
+        { id: "s2", content: "Ship", status: "completed" },
+      ],
+      updatedAt: 2_000,
+    };
+    fake.push("t1", {
+      type: "event",
+      seq: 4,
+      change: { type: "planUpdated", plan: planV2 },
+    });
+    expect(store.getState().projections.t1?.snapshot?.plan).toEqual(planV2);
+    expect(store.getState().projections.t1?.snapshot?.turns).toHaveLength(2);
+  });
+
+  test("unsubscribes previous thread on switch and evicts LRU entries (including cached item details) beyond 20-thread cap", async () => {
     const fake = createFakeTransport();
     const totalThreads = MAX_CACHED_THREAD_PROJECTIONS + 1;
     for (let i = 1; i <= totalThreads; i += 1) {
-      fake.snapshots.set(`t-${i}`, makeSnapshot(`t-${i}`, 1));
+      fake.snapshots.set(
+        `t-${i}`,
+        makeSnapshot(`t-${i}`, 1, [
+          makeTurn(`u-${i}`, "hi", "ok", "completed"),
+        ]),
+      );
     }
+    fake.itemDetails.set("t-1:u-1:tool-1", {
+      kind: "reasoning",
+      itemId: "tool-1",
+      text: "cached on t-1",
+      truncated: false,
+    });
 
     const store = createThreadProjectionStore(fake.transport);
-    for (let i = 1; i <= MAX_CACHED_THREAD_PROJECTIONS; i += 1) {
+    await store.getState().activateThread("t-1");
+    await store.getState().loadTurnItemDetail("t-1", "u-1", "tool-1");
+    expect(
+      Object.keys(store.getState().projections["t-1"]?.itemDetails ?? {}),
+    ).toHaveLength(1);
+
+    for (let i = 2; i <= MAX_CACHED_THREAD_PROJECTIONS; i += 1) {
       await store.getState().activateThread(`t-${i}`);
     }
     expect(Object.keys(store.getState().projections)).toHaveLength(
@@ -282,7 +608,7 @@ describe("ThreadProjectionStore", () => {
       MAX_CACHED_THREAD_PROJECTIONS - 1,
     );
 
-    // Activating the 21st thread must evict the least-recently-used thread (t-1).
+    // Activating the 21st thread must evict the least-recently-used thread (t-1) and its cached item details.
     await store.getState().activateThread(`t-${totalThreads}`);
     const cachedIds = Object.keys(store.getState().projections);
     expect(cachedIds).toHaveLength(MAX_CACHED_THREAD_PROJECTIONS);
@@ -340,6 +666,9 @@ describe("ThreadProjectionStore", () => {
           makeTurn("u1", "hi", "done", "completed"),
         ]);
       },
+      async getTurnItemDetail() {
+        throw new Error("unused");
+      },
     };
 
     const store = createThreadProjectionStore(transport);
@@ -349,7 +678,12 @@ describe("ThreadProjectionStore", () => {
     listeners.get("t1")?.({
       type: "event",
       seq: 4,
-      change: { type: "textDelta", turnId: "u1", text: "mid" },
+      change: {
+        type: "textDelta",
+        turnId: "u1",
+        itemId: "text-u1-0",
+        text: "mid",
+      },
     });
     listeners.get("t1")?.({
       type: "event",
@@ -359,6 +693,8 @@ describe("ThreadProjectionStore", () => {
         turnId: "u1",
         status: "completed",
         error: null,
+        failure: null,
+        completedAt: 1_200,
       },
     });
 
@@ -398,6 +734,9 @@ describe("ThreadProjectionStore", () => {
           resolveFetch = resolve;
         });
       },
+      async getTurnItemDetail() {
+        throw new Error("unused");
+      },
     };
 
     const store = createThreadProjectionStore(transport);
@@ -407,7 +746,12 @@ describe("ThreadProjectionStore", () => {
     listeners.get("t1")?.({
       type: "event",
       seq: 4,
-      change: { type: "textDelta", turnId: "u1", text: "x" },
+      change: {
+        type: "textDelta",
+        turnId: "u1",
+        itemId: "text-u1-0",
+        text: "x",
+      },
     });
 
     // While recovery is in flight, backend pushes an authoritative seq 10 snapshot.
@@ -460,6 +804,9 @@ describe("ThreadProjectionStore", () => {
       },
       async fetchThreadSnapshot() {
         return fetchedSnapshot;
+      },
+      async getTurnItemDetail() {
+        throw new Error("unused");
       },
     };
 

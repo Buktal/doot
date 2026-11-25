@@ -340,6 +340,7 @@ async fn conversation(
                                 turn_id: current.id,
                                 status,
                                 error,
+                                failure: None,
                             },
                         )
                         .await

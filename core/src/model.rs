@@ -6,9 +6,10 @@ use uuid::Uuid;
 
 // Transitional re-export: contract types now live in doot-provider-api; switch to direct imports once the protocol work packages migrate.
 pub use doot_provider_api::{
-    Interaction, InteractionOption, InteractionReply, InteractionRequest, ProviderAuthStatus,
-    ProviderCapabilities, ProviderDescription, ProviderSettings, ProviderStatus, Question,
-    QuestionAnswer, TurnStatus,
+    ExecutionPlan, FailureCategory, FailureDetail, Interaction, InteractionOption,
+    InteractionReply, InteractionRequest, PlanStep, PlanStepStatus, ProviderAuthStatus,
+    ProviderCapabilities, ProviderDescription, ProviderFailure, ProviderSettings, ProviderStatus,
+    Question, QuestionAnswer, ToolCallStatus, ToolKind, TurnStatus,
 };
 
 // Contract export file name: UI-facing projection types from this crate merge into bindings/contracts.ts.
@@ -51,6 +52,158 @@ pub struct Thread {
     pub updated_at: i64,
 }
 
+/// Ordered execution item within a turn.
+/// For completed tool and reasoning items inside `ThreadSnapshot`, large text fields are capped
+/// to compact previews (`<= 4 KiB`) and `has_more_detail` signals on-demand IPC loading.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum TurnItem {
+    AssistantText {
+        id: String,
+        text: String,
+        #[ts(type = "number")]
+        created_at: i64,
+    },
+    Reasoning {
+        id: String,
+        text: String,
+        truncated: bool,
+        has_more_detail: bool,
+        #[ts(type = "number")]
+        created_at: i64,
+        #[ts(type = "number | null")]
+        completed_at: Option<i64>,
+    },
+    ToolCall {
+        id: String,
+        call_id: String,
+        tool_kind: ToolKind,
+        tool_name: String,
+        title: String,
+        status: ToolCallStatus,
+        command: Option<String>,
+        input: Option<String>,
+        input_truncated: bool,
+        output: Option<String>,
+        output_truncated: bool,
+        result: Option<String>,
+        result_truncated: bool,
+        exit_code: Option<i32>,
+        error: Option<String>,
+        has_more_detail: bool,
+        #[ts(type = "number")]
+        started_at: i64,
+        #[ts(type = "number | null")]
+        completed_at: Option<i64>,
+    },
+    PlanUpdate {
+        id: String,
+        explanation: Option<String>,
+        steps: Vec<PlanStep>,
+        #[ts(type = "number")]
+        created_at: i64,
+    },
+    Failure {
+        id: String,
+        detail: FailureDetail,
+        #[ts(type = "number")]
+        created_at: i64,
+    },
+}
+
+impl TurnItem {
+    /// Returns the stable item identifier within its parent turn.
+    pub fn id(&self) -> &str {
+        match self {
+            Self::AssistantText { id, .. }
+            | Self::Reasoning { id, .. }
+            | Self::ToolCall { id, .. }
+            | Self::PlanUpdate { id, .. }
+            | Self::Failure { id, .. } => id,
+        }
+    }
+
+    /// Returns the persisted lowercase kind tag matching `TurnItem`'s serde discriminator.
+    pub fn kind_str(&self) -> &'static str {
+        match self {
+            Self::AssistantText { .. } => "assistant_text",
+            Self::Reasoning { .. } => "reasoning",
+            Self::ToolCall { .. } => "tool_call",
+            Self::PlanUpdate { .. } => "plan_update",
+            Self::Failure { .. } => "failure",
+        }
+    }
+
+    /// Returns the creation/start epoch millisecond timestamp for this item.
+    pub fn created_at(&self) -> i64 {
+        match self {
+            Self::AssistantText { created_at, .. }
+            | Self::Reasoning { created_at, .. }
+            | Self::PlanUpdate { created_at, .. }
+            | Self::Failure { created_at, .. } => *created_at,
+            Self::ToolCall { started_at, .. } => *started_at,
+        }
+    }
+
+    /// Returns the optional completion epoch millisecond timestamp for this item.
+    pub fn completed_at(&self) -> Option<i64> {
+        match self {
+            Self::Reasoning { completed_at, .. } | Self::ToolCall { completed_at, .. } => {
+                *completed_at
+            }
+            Self::AssistantText { .. } | Self::PlanUpdate { .. } | Self::Failure { .. } => None,
+        }
+    }
+
+    /// Returns the persisted lifecycle status string for tool items, or `None` for other variants.
+    pub fn status_str(&self) -> Option<&'static str> {
+        match self {
+            Self::ToolCall { status, .. } => Some(status.as_str()),
+            _ => None,
+        }
+    }
+}
+
+/// Full retained payload for one historical reasoning or tool item fetched via `get_turn_item_detail`.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum TurnItemDetail {
+    Reasoning {
+        item_id: String,
+        text: String,
+        truncated: bool,
+    },
+    ToolCall {
+        item_id: String,
+        input: Option<String>,
+        input_truncated: bool,
+        output: Option<String>,
+        output_truncated: bool,
+        result: Option<String>,
+        result_truncated: bool,
+        error: Option<String>,
+    },
+}
+
+/// Identifies which streaming text field on a turn item is targeted by `ThreadChange::TurnItemDelta`.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum TurnItemDeltaField {
+    ReasoningText,
+    ToolOutput,
+}
+
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = CONTRACTS_FILE)]
@@ -60,6 +213,12 @@ pub struct Turn {
     pub response: String,
     pub status: TurnStatus,
     pub error: Option<String>,
+    pub items: Vec<TurnItem>,
+    pub failure: Option<FailureDetail>,
+    #[ts(type = "number")]
+    pub started_at: i64,
+    #[ts(type = "number | null")]
+    pub completed_at: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, TS)]
@@ -72,6 +231,7 @@ pub struct ThreadSnapshot {
     pub seq: i64,
     pub turns: Vec<Turn>,
     pub requests: Vec<InteractionRequest>,
+    pub plan: Option<ExecutionPlan>,
 }
 
 #[derive(Clone, Debug, Serialize, TS)]
@@ -87,12 +247,31 @@ pub enum ThreadChange {
     },
     TextDelta {
         turn_id: Uuid,
+        item_id: String,
         text: String,
+    },
+    TurnItemUpserted {
+        turn_id: Uuid,
+        item: TurnItem,
+    },
+    TurnItemDelta {
+        turn_id: Uuid,
+        item_id: String,
+        field: TurnItemDeltaField,
+        text: String,
+        replace: bool,
+        truncated: bool,
+    },
+    PlanUpdated {
+        plan: ExecutionPlan,
     },
     TurnState {
         turn_id: Uuid,
         status: TurnStatus,
         error: Option<String>,
+        failure: Option<FailureDetail>,
+        #[ts(type = "number | null")]
+        completed_at: Option<i64>,
     },
     InteractionOpened {
         request: InteractionRequest,

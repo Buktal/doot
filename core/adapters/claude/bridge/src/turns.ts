@@ -34,6 +34,7 @@ export function finish(outcome: Outcome) {
     turnId: turn.id,
     status: outcome.status,
     error: outcome.error ?? null,
+    failure: null,
   });
 }
 

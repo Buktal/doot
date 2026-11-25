@@ -15,6 +15,8 @@ pub enum RuntimeError {
     TurnInProgress,
     #[error("轮次已经结束或不存在")]
     TurnNotActive,
+    #[error("轮次项不存在或不包含按需详情")]
+    TurnItemNotFound,
     #[error("交互请求已经关闭或不存在")]
     RequestClosed,
     #[error("回复与交互请求不匹配")]
@@ -57,6 +59,7 @@ impl RuntimeError {
             Self::ThreadNotFound => "线程不存在",
             Self::TurnInProgress => "线程已有正在执行的轮次",
             Self::TurnNotActive => "轮次已经结束或不存在",
+            Self::TurnItemNotFound => "轮次项不存在或不包含按需详情",
             Self::RequestClosed => "交互请求已经关闭或不存在",
             Self::InvalidReply => "回复与交互请求不匹配",
             Self::EmptyMessage => "请输入消息",

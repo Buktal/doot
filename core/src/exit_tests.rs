@@ -142,6 +142,7 @@ impl ProviderAdapter for ExitFixtureAdapter {
                                     turn_id,
                                     status: TurnStatus::Completed,
                                     error: None,
+                                    failure: None,
                                 })
                                 .await;
                         }
@@ -172,6 +173,7 @@ impl ProviderAdapter for ExitFixtureAdapter {
                                         turn_id,
                                         status: TurnStatus::Interrupted,
                                         error: None,
+                                        failure: None,
                                     })
                                     .await;
                                 break;

@@ -312,14 +312,122 @@ pub enum ProviderCommand {
     Shutdown,
 }
 
+/// Stable cross-provider tool classification used for grouping, icons, and summary copy.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum ToolKind {
+    Command,
+    FileRead,
+    FileChange,
+    Search,
+    Web,
+    Mcp,
+    Other,
+}
+
+/// Lifecycle state of a single tool invocation within a turn.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum ToolCallStatus {
+    Running,
+    Completed,
+    Failed,
+    Interrupted,
+}
+
+impl ToolCallStatus {
+    /// Returns the persisted lowercase identifier for this tool call status.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::Interrupted => "interrupted",
+        }
+    }
+}
+
+/// Progress state of one step in a thread-level execution plan.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum PlanStepStatus {
+    Pending,
+    InProgress,
+    Completed,
+}
+
+/// One step in a thread-level execution plan maintained across turns.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct PlanStep {
+    pub id: String,
+    pub content: String,
+    pub status: PlanStepStatus,
+}
+
+/// Thread-level structured execution plan persisted across turns.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct ExecutionPlan {
+    pub explanation: Option<String>,
+    pub steps: Vec<PlanStep>,
+    #[ts(type = "number")]
+    pub updated_at: i64,
+}
+
+/// Structured category for a turn-level failure.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum FailureCategory {
+    Auth,
+    RateLimit,
+    Network,
+    Provider,
+    Process,
+    Internal,
+    Unknown,
+}
+
+/// Provider-reported structured failure payload prior to runtime redaction and error numbering.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct ProviderFailure {
+    pub category: FailureCategory,
+    pub code: Option<String>,
+    pub summary: String,
+    pub detail: Option<String>,
+    pub retryable: bool,
+}
+
+/// Runtime-normalized, redacted, and error-numbered diagnostic record for a turn-level failure.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct FailureDetail {
+    pub category: FailureCategory,
+    pub code: Option<String>,
+    pub summary: String,
+    pub error_id: Uuid,
+    pub retryable: bool,
+    pub raw_detail: Option<String>,
+    pub raw_detail_truncated: bool,
+}
+
 // Event ordering contract (enforced by the runtime State; violating events are dropped silently):
 // - SessionBound: at most once per connection, before all turn events on that connection
-// - TurnStarted: at most once per turn, before that turn's TextDelta and InteractionOpened
-// - TextDelta: only while the turn is alive; empty text carries no meaning
+// - TurnStarted: at most once per turn, before that turn's streaming/tool/plan/interaction events
+// - TextDelta / ReasoningDelta / ToolCall* / PlanUpdated: only while the turn is alive
 // - InteractionOpened / InteractionClosed come in pairs; an Opened arriving after the turn
 //   ended is dropped
-// - TurnFinished: exactly once per turn, terminating it; in-flight interactions close with
-//   the turn
+// - TurnFinished: exactly once per turn, terminating it; in-flight interactions and running tool
+//   calls settle with the turn
 // - Disconnected: the connection-level terminal state and the last event on that connection
 // The single terminal-state rule lives in the shared adapter turn skeleton: any turn in
 // stopping resolves to Interrupted.
@@ -342,6 +450,64 @@ pub enum ProviderEvent {
         turn_id: Uuid,
         text: String,
     },
+    ReasoningDelta {
+        turn_id: Uuid,
+        item_id: String,
+        text: String,
+    },
+    ReasoningCompleted {
+        turn_id: Uuid,
+        item_id: String,
+    },
+    ToolCallStarted {
+        turn_id: Uuid,
+        call_id: String,
+        kind: ToolKind,
+        tool_name: String,
+        title: String,
+        #[serde(default)]
+        command: Option<String>,
+        #[serde(default)]
+        input: Option<String>,
+    },
+    ToolCallUpdated {
+        turn_id: Uuid,
+        call_id: String,
+        #[serde(default)]
+        kind: Option<ToolKind>,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        command: Option<String>,
+        #[serde(default)]
+        input: Option<String>,
+        #[serde(default)]
+        status: Option<ToolCallStatus>,
+    },
+    ToolCallOutputDelta {
+        turn_id: Uuid,
+        call_id: String,
+        chunk: String,
+    },
+    ToolCallCompleted {
+        turn_id: Uuid,
+        call_id: String,
+        status: ToolCallStatus,
+        #[serde(default)]
+        output: Option<String>,
+        #[serde(default)]
+        result: Option<String>,
+        #[serde(default)]
+        exit_code: Option<i32>,
+        #[serde(default)]
+        error: Option<String>,
+    },
+    PlanUpdated {
+        turn_id: Uuid,
+        #[serde(default)]
+        explanation: Option<String>,
+        steps: Vec<PlanStep>,
+    },
     InteractionOpened {
         request: InteractionRequest,
     },
@@ -352,6 +518,8 @@ pub enum ProviderEvent {
         turn_id: Uuid,
         status: TurnStatus,
         error: Option<String>,
+        #[serde(default)]
+        failure: Option<ProviderFailure>,
     },
     Disconnected {
         reason: String,

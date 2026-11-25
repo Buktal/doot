@@ -12,7 +12,7 @@ use doot_agent_runtime::{
     AgentRuntime, RuntimeError, diagnostics,
     model::{
         CreateThread, InteractionReply, ProviderDescription, ProviderSettings, ProviderStatus,
-        StreamMessage, Thread, ThreadSnapshot, Workspace,
+        StreamMessage, Thread, ThreadSnapshot, TurnItemDetail, Workspace,
     },
 };
 
@@ -182,6 +182,22 @@ pub async fn agent_snapshot(
     runtime.snapshot(thread_id).await.map_err(ipc_error)
 }
 
+/// Fetches the full retained payload (up to 64 KiB / 32 KiB) of one historical reasoning or tool item on demand.
+#[tauri::command]
+pub async fn agent_get_turn_item_detail(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_id: Uuid,
+    turn_id: Uuid,
+    item_id: String,
+) -> Result<TurnItemDetail, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .get_turn_item_detail(thread_id, turn_id, &item_id)
+        .await
+        .map_err(ipc_error)
+}
+
 #[tauri::command]
 pub async fn agent_subscribe(
     window: WebviewWindow,
@@ -288,6 +304,7 @@ mod tests {
                 seq: 3,
                 turns: vec![],
                 requests: vec![],
+                plan: None,
             },
         };
         let snapshot_json = serde_json::to_value(&snapshot_msg).unwrap();
@@ -298,6 +315,7 @@ mod tests {
             seq: 4,
             change: ThreadChange::TextDelta {
                 turn_id,
+                item_id: "text-1".into(),
                 text: "hi".into(),
             },
         });
@@ -305,6 +323,7 @@ mod tests {
         assert_eq!(event_json["type"], "event");
         assert_eq!(event_json["seq"], 4);
         assert_eq!(event_json["change"]["type"], "textDelta");
+        assert_eq!(event_json["change"]["itemId"], "text-1");
         assert_eq!(event_json["change"]["text"], "hi");
     }
 }

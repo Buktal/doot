@@ -7,7 +7,8 @@ use std::{
 };
 
 use doot_provider_api::{
-    ProviderAdapter, ProviderCommand, ProviderEvent, ProviderSession, SessionContext,
+    ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFailure, ProviderSession,
+    SessionContext,
 };
 use tokio::{
     sync::{mpsc, watch},
@@ -17,7 +18,9 @@ use uuid::Uuid;
 
 use super::{
     INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_EXIT_REASON, RuntimeError, RuntimeInner,
-    State, TurnStatus, diagnostics,
+    State, ThreadChange, TurnStatus, diagnostics,
+    failure::{DEFAULT_TURN_FAILURE_SUMMARY, build_failure_detail},
+    workspace::now_epoch_millis,
 };
 
 /// Maximum wait for the provider to acknowledge an interrupt before forced settlement.
@@ -34,7 +37,7 @@ pub(super) struct ConnectionTask {
     pub _close_signal: watch::Sender<()>,
 }
 
-// Opens the provider and settles an active turn if the connection ends.
+/// Opens the provider and settles an active turn if the connection ends.
 pub(super) async fn run_connection(task: ConnectionTask) {
     let ConnectionTask {
         runtime,
@@ -73,12 +76,12 @@ pub(super) async fn run_connection(task: ConnectionTask) {
         } else {
             (TurnStatus::Failed, Some(reason))
         };
-        let _ = state.finish(thread_id, turn.id, status, error);
+        let _ = state.finish(thread_id, turn.id, status, error, None);
     }
     state.connections.remove(&thread_id);
 }
 
-// Relays commands and provider events until either end closes or fails.
+/// Relays commands and provider events until either end closes or fails.
 async fn forward_messages(
     mut session: ProviderSession,
     mut input: mpsc::Receiver<ProviderCommand>,
@@ -99,10 +102,16 @@ async fn forward_messages(
             event = session.events.recv() => match event {
                 Some(ProviderEvent::Disconnected { reason }) => break reason,
                 Some(event) => {
-                    let Some(runtime) = runtime.upgrade() else {
+                    let Some(runtime_arc) = runtime.upgrade() else {
                         break "Doot 会话已关闭".into();
                     };
-                    if let Err(error) = runtime.state.lock().await.receive(thread_id, generation, event) {
+                    let streaming = runtime_arc.streaming;
+                    if let Err(error) = runtime_arc
+                        .state
+                        .lock()
+                        .await
+                        .receive(runtime, streaming, thread_id, generation, event)
+                    {
                         break error.to_string();
                     }
                 }
@@ -113,7 +122,7 @@ async fn forward_messages(
     (reason, closing)
 }
 
-// Settles a turn and reclaims its connection when the interrupt deadline expires.
+/// Settles a turn and reclaims its connection when the interrupt deadline expires.
 pub(super) async fn stop_watchdog(
     inner: Weak<RuntimeInner>,
     thread_id: Uuid,
@@ -138,36 +147,79 @@ pub(super) async fn stop_watchdog(
     {
         return;
     }
-    let _ = state.finish(thread_id, turn_id, TurnStatus::Interrupted, None);
+    let _ = state.finish(thread_id, turn_id, TurnStatus::Interrupted, None, None);
     state.connections.remove(&thread_id);
 }
 
 impl State {
-    // Settles a turn and links any provider failure to the diagnostic stream.
+    /// Flushes queued deltas, settles open items, builds redacted failure detail when failed,
+    /// links provider failures to the diagnostic stream, and persists final turn state.
     pub(super) fn finish(
         &mut self,
         thread_id: Uuid,
         turn_id: Uuid,
         status: TurnStatus,
         mut error: Option<String>,
+        provider_failure: Option<ProviderFailure>,
     ) -> Result<(), RuntimeError> {
-        let summary = "Provider 轮次失败";
+        let now_ms = now_epoch_millis();
+        self.flush_pending_deltas(thread_id)?;
+
         let error_id = (status == TurnStatus::Failed)
-            .then(|| diagnostics::failure(diagnostics::stage::PROVIDER, summary));
-        if let Some(id) = error_id {
-            error = Some(diagnostics::numbered_message(
-                error.as_deref().unwrap_or(summary),
+            .then(|| diagnostics::failure(diagnostics::stage::PROVIDER, DEFAULT_TURN_FAILURE_SUMMARY));
+        let failure_detail = if let Some(id) = error_id {
+            let detail = build_failure_detail(
+                provider_failure,
+                error.as_deref(),
+                DEFAULT_TURN_FAILURE_SUMMARY,
                 id,
-            ));
-        }
-        self.close_requests(thread_id)
-            .and_then(|()| self.set_status(thread_id, turn_id, status, error))
-            .inspect_err(|_| {
-                diagnostics::failure_with_id(
-                    diagnostics::stage::RUNTIME,
-                    error_id.unwrap_or_else(Uuid::new_v4),
-                    "无法保存轮次终态",
-                );
-            })
+            );
+            error = Some(diagnostics::numbered_message(&detail.summary, id));
+            Some(detail)
+        } else {
+            None
+        };
+
+        let result = (|| {
+            self.close_requests(thread_id)?;
+            let settled_items = self
+                .live_turns
+                .get_mut(&thread_id)
+                .filter(|live| live.turn_id == turn_id)
+                .map(|live| live.settle_open_items(status, now_ms))
+                .unwrap_or_default();
+            for item in settled_items {
+                self.broadcast_change(thread_id, ThreadChange::TurnItemUpserted { turn_id, item })?;
+            }
+            if let Some(detail) = failure_detail.clone() {
+                if let Some(item) = self
+                    .live_turns
+                    .get_mut(&thread_id)
+                    .filter(|live| live.turn_id == turn_id)
+                    .map(|live| live.record_failure_item(detail, now_ms))
+                {
+                    self.broadcast_change(
+                        thread_id,
+                        ThreadChange::TurnItemUpserted { turn_id, item },
+                    )?;
+                }
+            }
+            self.set_status(
+                thread_id,
+                turn_id,
+                status,
+                error,
+                failure_detail,
+                Some(now_ms),
+            )
+        })();
+
+        result.inspect_err(|_| {
+            diagnostics::failure_with_id(
+                diagnostics::stage::RUNTIME,
+                error_id.unwrap_or_else(Uuid::new_v4),
+                "无法保存轮次终态",
+            );
+        })
     }
 }

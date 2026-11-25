@@ -33,6 +33,19 @@ function turn(id: string, prompt: string, response: string): Turn {
     response,
     status: "completed",
     error: null,
+    items: response
+      ? [
+          {
+            kind: "assistant_text",
+            id: `text-${id}-0`,
+            text: response,
+            createdAt: 1000,
+          },
+        ]
+      : [],
+    failure: null,
+    startedAt: 1000,
+    completedAt: 1100,
   };
 }
 

@@ -63,6 +63,7 @@ impl ProviderAdapter for ReplayAdapter {
                                         turn_id,
                                         status: TurnStatus::Failed,
                                         error: Some("Fixture provider error".into()),
+                                        failure: None,
                                     })
                                     .await
                                     .unwrap();
@@ -109,6 +110,7 @@ impl ProviderAdapter for ReplayAdapter {
                                     turn_id,
                                     status: TurnStatus::Interrupted,
                                     error: None,
+                                    failure: None,
                                 })
                                 .await
                                 .unwrap();
@@ -132,6 +134,7 @@ async fn complete_turn(output: &mpsc::Sender<ProviderEvent>, turn_id: Uuid, text
             turn_id,
             status: TurnStatus::Completed,
             error: None,
+            failure: None,
         })
         .await
         .unwrap();
@@ -478,20 +481,52 @@ impl ProviderAdapter for BurstDeltaAdapter {
                                 .send(ProviderEvent::TurnStarted { turn_id })
                                 .await
                                 .unwrap();
-                            for index in 0..count {
+                            // Emit boundary tool-call updates so each step produces one discrete ThreadEvent
+                            // to verify the exact broadcast channel capacity (512 vs 513 lag).
+                            output
+                                .send(ProviderEvent::ToolCallStarted {
+                                    turn_id,
+                                    call_id: "burst-call".into(),
+                                    kind: ToolKind::Other,
+                                    tool_name: "Burst".into(),
+                                    title: "step-0".into(),
+                                    command: None,
+                                    input: None,
+                                })
+                                .await
+                                .unwrap();
+                            for index in 1..count.saturating_sub(1) {
                                 output
-                                    .send(ProviderEvent::TextDelta {
+                                    .send(ProviderEvent::ToolCallUpdated {
                                         turn_id,
-                                        text: format!("{index},"),
+                                        call_id: "burst-call".into(),
+                                        kind: None,
+                                        title: Some(format!("step-{index}")),
+                                        command: None,
+                                        input: None,
+                                        status: None,
                                     })
                                     .await
                                     .unwrap();
                             }
                             output
+                                .send(ProviderEvent::ToolCallCompleted {
+                                    turn_id,
+                                    call_id: "burst-call".into(),
+                                    status: ToolCallStatus::Completed,
+                                    output: None,
+                                    result: Some(format!("steps:{count}")),
+                                    exit_code: None,
+                                    error: None,
+                                })
+                                .await
+                                .unwrap();
+                            output
                                 .send(ProviderEvent::TurnFinished {
                                     turn_id,
                                     status: TurnStatus::Completed,
                                     error: None,
+                                    failure: None,
                                 })
                                 .await
                                 .unwrap();
@@ -578,8 +613,10 @@ async fn subscription_buffer_exact_512_and_513_lag_snapshot_recovery() {
     );
     assert_eq!(recovered.snapshot.turns.len(), 1);
     assert_eq!(recovered.snapshot.turns[0].status, TurnStatus::Completed);
-    let expected_body: String = (0..overflow_deltas).map(|i| format!("{i},")).collect();
-    assert_eq!(recovered.snapshot.turns[0].response, expected_body);
+    assert!(matches!(
+        recovered.snapshot.turns[0].items.first(),
+        Some(TurnItem::ToolCall { result: Some(res), .. }) if res == &format!("steps:{overflow_deltas}")
+    ));
     runtime.shutdown().await;
 }
 

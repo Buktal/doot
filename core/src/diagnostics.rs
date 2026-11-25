@@ -57,7 +57,10 @@ pub fn failure_with_id(stage: &'static str, id: Uuid, summary: &'static str) {
     log::error!(target: LOG_TARGET, stage = stage, error_id = error_id.as_str(); "{summary}");
 }
 
+/// Delimiter prefix shared between formatted diagnostic messages and legacy failure parsing.
+pub const ERROR_ID_PREFIX: &str = "\n错误编号：";
+
 /// Attaches the identifier to an existing user-facing error message.
 pub fn numbered_message(message: impl std::fmt::Display, id: Uuid) -> String {
-    format!("{message}\n错误编号：{id}")
+    format!("{message}{ERROR_ID_PREFIX}{id}")
 }

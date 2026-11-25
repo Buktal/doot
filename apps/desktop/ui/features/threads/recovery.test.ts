@@ -3,7 +3,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { isRuntimeExitSummary } from "@/agent/shell";
-import type { ReconciledTurn, ThreadSnapshot } from "@/agent/types";
+import type { ReconciledTurn, ThreadSnapshot, Turn } from "@/agent/types";
 import {
   MAX_DISMISSED_RECOVERY_IDS,
   useLifecycleStore,
@@ -18,6 +18,22 @@ import {
   RESTART_CONTINUATION_PROMPT,
 } from "./recoveryModel";
 
+// Builds a Turn fixture with Step 10 defaults for recovery tests.
+function makeTurn(overrides: Partial<Turn> = {}): Turn {
+  return {
+    id: "turn-1",
+    prompt: "Inspect the logs",
+    response: "Checking logs...",
+    status: "interrupted",
+    error: INTERRUPTED_BY_RESTART_REASON,
+    items: [],
+    failure: null,
+    startedAt: 1000,
+    completedAt: 1100,
+    ...overrides,
+  };
+}
+
 // Builds a deterministic ThreadSnapshot fixture for recovery banner tests.
 function makeSnapshot(overrides: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
   return {
@@ -31,16 +47,9 @@ function makeSnapshot(overrides: Partial<ThreadSnapshot> = {}): ThreadSnapshot {
       updatedAt: 1000,
     },
     seq: 2,
-    turns: [
-      {
-        id: "turn-1",
-        prompt: "Inspect the logs",
-        response: "Checking logs...",
-        status: "interrupted",
-        error: INTERRUPTED_BY_RESTART_REASON,
-      },
-    ],
+    turns: [makeTurn()],
     requests: [],
+    plan: null,
     ...overrides,
   };
 }
@@ -78,13 +87,13 @@ describe("findPendingThreadRecovery", () => {
         updatedAt: 1000,
       },
       turns: [
-        {
+        makeTurn({
           id: "turn-1",
           prompt: "Original user task",
           response: "",
           status: "interrupted",
           error: INTERRUPTED_BY_RESTART_REASON,
-        },
+        }),
       ],
     });
     const reconciled: ReconciledTurn[] = [
@@ -108,20 +117,20 @@ describe("findPendingThreadRecovery", () => {
   test("treats turn 2+ interrupted in starting during explicit exit as unstarted even with bound native session", () => {
     const snapshot = makeSnapshot({
       turns: [
-        {
+        makeTurn({
           id: "turn-1",
           prompt: "first",
           response: "done",
           status: "completed",
           error: null,
-        },
-        {
+        }),
+        makeTurn({
           id: "turn-2",
           prompt: "Second turn never accepted",
           response: "",
           status: "interrupted",
           error: INTERRUPTED_UNSTARTED_BY_EXIT_REASON,
-        },
+        }),
       ],
     });
     const model = findPendingThreadRecovery({
@@ -149,13 +158,13 @@ describe("findPendingThreadRecovery", () => {
   test("ignores manual user stop and already dismissed recovery turns", () => {
     const manualStop = makeSnapshot({
       turns: [
-        {
+        makeTurn({
           id: "turn-1",
           prompt: "hello",
           response: "partial",
           status: "interrupted",
           error: null,
-        },
+        }),
       ],
     });
     expect(
@@ -168,13 +177,13 @@ describe("findPendingThreadRecovery", () => {
 
     const exitStopped = makeSnapshot({
       turns: [
-        {
+        makeTurn({
           id: "turn-1",
           prompt: "hello",
           response: "partial",
           status: "interrupted",
           error: INTERRUPTED_BY_EXIT_REASON,
-        },
+        }),
       ],
     });
     expect(
@@ -189,20 +198,20 @@ describe("findPendingThreadRecovery", () => {
   test("clears recovery banner once a follow-up turn exists or is active", () => {
     const withFollowup = makeSnapshot({
       turns: [
-        {
+        makeTurn({
           id: "turn-1",
           prompt: "first",
           response: "partial",
           status: "interrupted",
           error: INTERRUPTED_BY_RESTART_REASON,
-        },
-        {
+        }),
+        makeTurn({
           id: "turn-2",
           prompt: "continue",
           response: "done",
           status: "completed",
           error: null,
-        },
+        }),
       ],
     });
     expect(

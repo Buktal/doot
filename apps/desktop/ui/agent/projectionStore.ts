@@ -1,22 +1,28 @@
 /**
- * Read-only Zustand projection store for live conversation threads.
- * Only the subscription and snapshot-recovery callbacks inside this module write projections; UI components read via selectors.
+ * Read-only Zustand projection store for live conversation threads and bounded on-demand item details.
+ * Only subscription, snapshot-recovery, and detail-fetch callbacks inside this module write projections;
+ * UI components read via selectors.
  */
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { extractErrorMessage, upsertLruRecord } from "@/lib/utils";
 import {
   fetchThreadSnapshot,
+  getTurnItemDetail,
   subscribeThread,
   type ThreadSubscriptionHandle,
 } from "./client";
 import {
   applyStreamMessage,
   changeAffectsThreadMetadata,
+  MAX_CACHED_ITEM_DETAILS_PER_THREAD,
   MAX_CACHED_THREAD_PROJECTIONS,
+  pruneTurnItemDetailsForSnapshot,
   type ThreadProjection,
+  type TurnItemDetailEntry,
+  turnItemDetailKey,
 } from "./projection";
-import type { StreamMessage, ThreadSnapshot } from "./types";
+import type { StreamMessage, ThreadSnapshot, TurnItemDetail } from "./types";
 
 export interface ThreadStreamTransport {
   subscribeThread: (
@@ -24,6 +30,11 @@ export interface ThreadStreamTransport {
     onMessage: (message: StreamMessage) => void,
   ) => Promise<ThreadSubscriptionHandle>;
   fetchThreadSnapshot: (threadId: string) => Promise<ThreadSnapshot>;
+  getTurnItemDetail: (params: {
+    threadId: string;
+    turnId: string;
+    itemId: string;
+  }) => Promise<TurnItemDetail>;
 }
 
 export interface ThreadProjectionStoreState {
@@ -33,15 +44,57 @@ export interface ThreadProjectionStoreState {
   activateThread: (threadId: string | null) => Promise<void>;
   retryActiveSubscription: () => Promise<void>;
   syncActiveThreadSnapshot: () => Promise<void>;
+  loadTurnItemDetail: (
+    threadId: string,
+    turnId: string,
+    itemId: string,
+  ) => Promise<TurnItemDetail | null>;
   subscribeMetadataChanges: (
     listener: (threadId: string) => void,
   ) => () => void;
+}
+
+// Builds a ThreadProjection entry while preserving existing detail caches unless a replacement snapshot prunes them.
+function buildProjectionEntry(
+  threadId: string,
+  previous: ThreadProjection | undefined,
+  fields: {
+    snapshot?: ThreadSnapshot | null;
+    status: ThreadProjection["status"];
+    error: string | null;
+    gapRecoveries?: number;
+    pruneForSnapshot?: ThreadSnapshot;
+  },
+): ThreadProjection {
+  const details = fields.pruneForSnapshot
+    ? pruneTurnItemDetailsForSnapshot(
+        previous?.itemDetails ?? {},
+        previous?.itemDetailOrder ?? [],
+        fields.pruneForSnapshot,
+      )
+    : {
+        itemDetails: previous?.itemDetails ?? {},
+        itemDetailOrder: previous?.itemDetailOrder ?? [],
+      };
+  return {
+    threadId,
+    snapshot:
+      fields.snapshot !== undefined
+        ? fields.snapshot
+        : (previous?.snapshot ?? null),
+    status: fields.status,
+    error: fields.error,
+    gapRecoveries: fields.gapRecoveries ?? previous?.gapRecoveries ?? 0,
+    itemDetails: details.itemDetails,
+    itemDetailOrder: details.itemDetailOrder,
+  };
 }
 
 // Creates an isolated read-only thread projection store bound to the given stream transport.
 export function createThreadProjectionStore(
   transport: ThreadStreamTransport,
   maxCachedThreads: number = MAX_CACHED_THREAD_PROJECTIONS,
+  maxCachedItemDetailsPerThread: number = MAX_CACHED_ITEM_DETAILS_PER_THREAD,
 ) {
   // Generation counter discards stale async completions when threads switch rapidly.
   let generation = 0;
@@ -90,6 +143,36 @@ export function createThreadProjectionStore(
       });
     }
 
+    // Updates one cached item detail entry inside an already-cached thread projection without resurrecting evicted threads.
+    function writeItemDetail(
+      threadId: string,
+      detailKey: string,
+      entry: TurnItemDetailEntry,
+    ): void {
+      set((state) => {
+        const existing = state.projections[threadId];
+        if (!existing) return state;
+        const { record, order } = upsertLruRecord(
+          existing.itemDetails,
+          existing.itemDetailOrder,
+          detailKey,
+          entry,
+          null,
+          maxCachedItemDetailsPerThread,
+        );
+        return {
+          projections: {
+            ...state.projections,
+            [threadId]: {
+              ...existing,
+              itemDetails: record,
+              itemDetailOrder: order,
+            },
+          },
+        };
+      });
+    }
+
     // Fetches an authoritative snapshot and commits it monotonically without downgrading a fresher seq.
     async function fetchAndCommitMonotonicSnapshot(
       threadId: string,
@@ -106,13 +189,14 @@ export function createThreadProjectionStore(
       const authoritative =
         current !== null && current.seq > fetched.seq ? current : fetched;
 
-      writeProjection(threadId, (prev) => ({
-        threadId,
-        snapshot: authoritative,
-        status: nextStatus(prev),
-        error: null,
-        gapRecoveries: prev?.gapRecoveries ?? 0,
-      }));
+      writeProjection(threadId, (prev) =>
+        buildProjectionEntry(threadId, prev, {
+          snapshot: authoritative,
+          status: nextStatus(prev),
+          error: null,
+          pruneForSnapshot: authoritative,
+        }),
+      );
       notifyMetadataChanged(threadId);
       return authoritative;
     }
@@ -127,13 +211,13 @@ export function createThreadProjectionStore(
       if (recoveringGeneration === expectedGen) return;
       recoveringGeneration = expectedGen;
 
-      writeProjection(threadId, (prev) => ({
-        threadId,
-        snapshot: prev?.snapshot ?? null,
-        status: "recovering",
-        error: null,
-        gapRecoveries: (prev?.gapRecoveries ?? 0) + 1,
-      }));
+      writeProjection(threadId, (prev) =>
+        buildProjectionEntry(threadId, prev, {
+          status: "recovering",
+          error: null,
+          gapRecoveries: (prev?.gapRecoveries ?? 0) + 1,
+        }),
+      );
 
       let followUpSeq = 0;
       try {
@@ -149,13 +233,13 @@ export function createThreadProjectionStore(
         }
       } catch (error) {
         if (generation !== expectedGen) return;
-        writeProjection(threadId, (prev) => ({
-          threadId,
-          snapshot: prev?.snapshot ?? null,
-          status: "error",
-          error: extractErrorMessage(error),
-          gapRecoveries: prev?.gapRecoveries ?? 1,
-        }));
+        writeProjection(threadId, (prev) =>
+          buildProjectionEntry(threadId, prev, {
+            status: "error",
+            error: extractErrorMessage(error),
+            gapRecoveries: prev?.gapRecoveries ?? 1,
+          }),
+        );
       } finally {
         if (recoveringGeneration === expectedGen) {
           recoveringGeneration = null;
@@ -180,24 +264,25 @@ export function createThreadProjectionStore(
 
       if (result.kind === "replaced") {
         highestGapSeq = Math.max(highestGapSeq, result.snapshot.seq);
-        writeProjection(threadId, (prev) => ({
-          threadId,
-          snapshot: result.snapshot,
-          status: "live",
-          error: null,
-          gapRecoveries: prev?.gapRecoveries ?? 0,
-        }));
+        writeProjection(threadId, (prev) =>
+          buildProjectionEntry(threadId, prev, {
+            snapshot: result.snapshot,
+            status: "live",
+            error: null,
+            pruneForSnapshot: result.snapshot,
+          }),
+        );
         return;
       }
 
       if (result.kind === "applied") {
-        writeProjection(threadId, (prev) => ({
-          threadId,
-          snapshot: result.snapshot,
-          status: "live",
-          error: null,
-          gapRecoveries: prev?.gapRecoveries ?? 0,
-        }));
+        writeProjection(threadId, (prev) =>
+          buildProjectionEntry(threadId, prev, {
+            snapshot: result.snapshot,
+            status: "live",
+            error: null,
+          }),
+        );
         if (changeAffectsThreadMetadata(result.change)) {
           notifyMetadataChanged(threadId);
         }
@@ -214,13 +299,12 @@ export function createThreadProjectionStore(
       threadId: string,
       expectedGen: number,
     ): Promise<void> {
-      writeProjection(threadId, (prev) => ({
-        threadId,
-        snapshot: prev?.snapshot ?? null,
-        status: "connecting",
-        error: null,
-        gapRecoveries: prev?.gapRecoveries ?? 0,
-      }));
+      writeProjection(threadId, (prev) =>
+        buildProjectionEntry(threadId, prev, {
+          status: "connecting",
+          error: null,
+        }),
+      );
 
       try {
         const handle = await transport.subscribeThread(threadId, (message) =>
@@ -233,13 +317,12 @@ export function createThreadProjectionStore(
         activeHandle = handle;
       } catch (error) {
         if (generation !== expectedGen) return;
-        writeProjection(threadId, (prev) => ({
-          threadId,
-          snapshot: prev?.snapshot ?? null,
-          status: "error",
-          error: extractErrorMessage(error),
-          gapRecoveries: prev?.gapRecoveries ?? 0,
-        }));
+        writeProjection(threadId, (prev) =>
+          buildProjectionEntry(threadId, prev, {
+            status: "error",
+            error: extractErrorMessage(error),
+          }),
+        );
       }
     }
 
@@ -293,6 +376,47 @@ export function createThreadProjectionStore(
         }
       },
 
+      // Fetches and caches the full retained payload of one historical reasoning or tool item on demand.
+      loadTurnItemDetail: async (threadId, turnId, itemId) => {
+        const projection = get().projections[threadId];
+        if (!projection) return null;
+        const detailKey = turnItemDetailKey(turnId, itemId);
+        const existing = projection.itemDetails[detailKey];
+        if (existing?.status === "loaded" && existing.detail) {
+          return existing.detail;
+        }
+        if (existing?.status === "loading") {
+          return null;
+        }
+
+        writeItemDetail(threadId, detailKey, {
+          status: "loading",
+          detail: null,
+          error: null,
+        });
+
+        try {
+          const detail = await transport.getTurnItemDetail({
+            threadId,
+            turnId,
+            itemId,
+          });
+          writeItemDetail(threadId, detailKey, {
+            status: "loaded",
+            detail,
+            error: null,
+          });
+          return detail;
+        } catch (error) {
+          writeItemDetail(threadId, detailKey, {
+            status: "error",
+            detail: null,
+            error: extractErrorMessage(error),
+          });
+          return null;
+        }
+      },
+
       // Registers a listener invoked whenever a subscribed thread's title or terminal status updates.
       subscribeMetadataChanges: (listener) => {
         metadataListeners.add(listener);
@@ -309,6 +433,7 @@ export function createThreadProjectionStore(
 const defaultTransport: ThreadStreamTransport = {
   subscribeThread,
   fetchThreadSnapshot,
+  getTurnItemDetail,
 };
 
 /** Singleton read-only thread projection store shared across the desktop renderer. */
@@ -323,5 +448,17 @@ export function useThreadProjection(
 ): ThreadProjection | null {
   return useStore(threadProjectionStore, (state) =>
     threadId ? (state.projections[threadId] ?? null) : null,
+  );
+}
+
+// React selector hook exposing the on-demand detail load state for one turn item.
+export function useTurnItemDetail(
+  threadId: string | null,
+  turnId: string,
+  itemId: string,
+): TurnItemDetailEntry | null {
+  const key = turnItemDetailKey(turnId, itemId);
+  return useStore(threadProjectionStore, (state) =>
+    threadId ? (state.projections[threadId]?.itemDetails[key] ?? null) : null,
   );
 }
