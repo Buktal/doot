@@ -39,6 +39,7 @@ pub fn run() {
             shell_ipc::shell_pick_provider_executable,
             shell_ipc::shell_pick_workspace_directory,
             shell_ipc::shell_open_provider_docs,
+            shell_ipc::shell_open_external_url,
             ipc::agent_providers,
             ipc::agent_probe,
             ipc::agent_workspaces,

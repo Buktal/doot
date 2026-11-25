@@ -100,6 +100,8 @@
   --git-deleted: #e03131;
   --canvas-dot: #d4d4d4;
   --overlay-scrim: rgb(0 0 0 / 32%);
+  --table-edge-shadow-left: inset 12px 0 12px -12px rgb(0 0 0 / 16%);
+  --table-edge-shadow-right: inset -12px 0 12px -12px rgb(0 0 0 / 16%);
 }
 
 .dark {
@@ -183,6 +185,8 @@
   --git-deleted: #f87171;
   --canvas-dot: #333333;
   --overlay-scrim: rgb(0 0 0 / 56%);
+  --table-edge-shadow-left: inset 12px 0 12px -12px rgb(0 0 0 / 48%);
+  --table-edge-shadow-right: inset -12px 0 12px -12px rgb(0 0 0 / 48%);
 }
 
 @theme inline {
@@ -299,6 +303,31 @@ body {
 ::selection {
   background: var(--info-surface);
   color: var(--info-surface-foreground);
+}
+
+/* Numeric developer typography and scroll shadows bound solely to App.css tokens. */
+.doot-code-body {
+  font-size: var(--code-font-size);
+  line-height: var(--code-line-height);
+}
+
+.doot-table-shadow-left {
+  box-shadow: var(--table-edge-shadow-left);
+}
+
+.doot-table-shadow-right {
+  box-shadow: var(--table-edge-shadow-right);
+}
+
+.doot-markdown .katex-display {
+  margin: 0.75rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}
+
+.doot-markdown .katex {
+  font-size: 1em;
 }
 
 /* Unlayered reduced-motion rules override Tailwind utility layers without needing !important. */

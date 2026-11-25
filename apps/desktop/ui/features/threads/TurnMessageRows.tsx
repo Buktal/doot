@@ -5,6 +5,7 @@ import { AlertCircle, Ban } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { isTurnStatusActive } from "@/agent/projection";
 import type { TurnStatus } from "@/agent/types";
+import { MarkdownContent } from "@/components/markdown/MarkdownContent";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -101,16 +102,22 @@ export function AssistantMessageRow({
         ? t("thread.statusStartingHint")
         : t("thread.statusRunningHint");
 
+  const hasActiveMatch = matches.some(
+    (match) => match.matchIndex === activeMatchIndex,
+  );
+  const hasAnyMatch = matches.length > 0;
+
   return (
-    <div className="flex flex-col gap-2">
+    <div
+      className={cn(
+        "flex flex-col gap-2 rounded-lg transition-colors",
+        hasActiveMatch
+          ? "ring-1 ring-ring"
+          : hasAnyMatch && "ring-1 ring-border-hover",
+      )}
+    >
       {text.length > 0 ? (
-        <div className="text-ui-reading whitespace-pre-wrap break-words text-foreground">
-          <HighlightedText
-            text={text}
-            matches={matches}
-            activeMatchIndex={activeMatchIndex}
-          />
-        </div>
+        <MarkdownContent content={text} streaming={active} />
       ) : status === "completed" ? (
         <p className="text-ui-sm text-subtle-foreground">
           {t("thread.emptyResponse")}

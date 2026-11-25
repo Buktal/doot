@@ -1,7 +1,20 @@
 /**
  * Shared renderer utilities: single class-name merge exit (`cn`), IPC error extraction, and bounded LRU cache helpers.
  */
-export { cn } from "cn";
+import { createCn } from "cn/config";
+
+// Registers Doot's semantic text-ui-* scale under font-size so cn() never strips size utilities beside text-* colors.
+export const cn = createCn({
+  extend: {
+    classGroups: {
+      "font-size": [
+        {
+          "text-ui": ["xs", "sm", "control", "base", "reading", "lg", "xl"],
+        },
+      ],
+    },
+  },
+});
 
 /** Shared LRU upper bound for per-thread renderer caches (projections, scroll positions, send errors, submit guards). */
 export const MAX_CACHED_THREADS = 20;

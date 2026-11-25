@@ -342,6 +342,18 @@ const resources = {
         interactionExpiredNotice:
           "该交互请求已过期或已关闭，已自动同步最新状态。",
       },
+      markdown: {
+        copied: "已复制",
+        copyCode: "复制代码",
+        codeEnableWrap: "开启自动换行",
+        codeDisableWrap: "关闭自动换行",
+        copyTableMarkdown: "复制 Markdown 表格",
+        copyLink: "复制链接",
+        externalImageFallbackTitle: "外部图片",
+        externalImageHint: "来自 {{host}} · 为保护隐私未自动加载",
+        openExternalImage: "打开链接",
+        blockedImageLabel: "已拦截不安全的图片地址",
+      },
       errors: {
         title: "操作未能完成",
         dismiss: "关闭提示",
@@ -705,6 +717,18 @@ const resources = {
         interactionSubmitting: "Submitting response…",
         interactionExpiredNotice:
           "This interaction already expired or closed; synced to the latest state.",
+      },
+      markdown: {
+        copied: "Copied",
+        copyCode: "Copy code",
+        codeEnableWrap: "Wrap long lines",
+        codeDisableWrap: "Disable line wrap",
+        copyTableMarkdown: "Copy Markdown table",
+        copyLink: "Copy link",
+        externalImageFallbackTitle: "External image",
+        externalImageHint: "From {{host}} · Not fetched automatically",
+        openExternalImage: "Open link",
+        blockedImageLabel: "Blocked unsafe image source",
       },
       errors: {
         title: "Action could not be completed",

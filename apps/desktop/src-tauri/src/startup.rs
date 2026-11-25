@@ -230,6 +230,7 @@ fn build_main_window(
     let mut builder = WebviewWindowBuilder::from_config(app, config)
         .ok()?
         .initialization_script(shell_ipc::first_frame_theme_script(initial.theme))
+        .on_navigation(|url| is_allowed_webview_navigation(url, cfg!(debug_assertions)))
         .theme(shell_ipc::to_tauri_theme(initial.theme))
         .inner_size(placement.width as f64, placement.height as f64)
         .min_inner_size(MIN_WIDTH as f64, MIN_HEIGHT as f64);
@@ -488,6 +489,22 @@ pub(crate) fn require_main_window(window: &WebviewWindow) -> Result<(), &'static
         .ok_or("仅主窗口允许调用该宿主能力")
 }
 
+// Permits only same-origin Tauri bundle navigations (plus the configured Vite dev server in debug builds).
+pub(crate) fn is_allowed_webview_navigation(url: &tauri::Url, is_dev: bool) -> bool {
+    const DEV_SERVER_PORT: u16 = 1420;
+    match url.scheme() {
+        "tauri" => url.host_str() == Some("localhost") && url.port().is_none(),
+        "http" | "https" if url.host_str() == Some("tauri.localhost") && url.port().is_none() => {
+            true
+        }
+        "http" if is_dev => {
+            matches!(url.host_str(), Some("localhost" | "127.0.0.1"))
+                && url.port() == Some(DEV_SERVER_PORT)
+        }
+        _ => false,
+    }
+}
+
 // Makes a startup-phase failure fatal and visible once.
 fn fail_startup(app: &AppHandle, notice: FailureNotice) -> Option<Uuid> {
     fail_once(app, notice, true)
@@ -658,5 +675,26 @@ mod tests {
             open_storage_at(dir.path(), dir.path().join("claude-bridge.mjs")).unwrap();
         assert_eq!(settings.current(), DesktopSettings::default());
         assert!(dir.path().join(DATABASE_FILE_NAME).exists());
+    }
+
+    // Verifies the WebView navigation guard allows only same-origin app URLs and blocks external top-level jumps.
+    #[test]
+    fn webview_navigation_guard_blocks_cross_origin_and_unsafe_targets() {
+        let parse = |raw: &str| tauri::Url::parse(raw).unwrap();
+
+        assert!(is_allowed_webview_navigation(&parse("tauri://localhost/index.html"), false));
+        assert!(is_allowed_webview_navigation(&parse("http://tauri.localhost/"), false));
+        assert!(is_allowed_webview_navigation(&parse("https://tauri.localhost/thread"), false));
+        assert!(is_allowed_webview_navigation(&parse("http://localhost:1420/"), true));
+        assert!(is_allowed_webview_navigation(&parse("http://127.0.0.1:1420/"), true));
+
+        assert!(!is_allowed_webview_navigation(&parse("http://localhost:1420/"), false));
+        assert!(!is_allowed_webview_navigation(&parse("http://localhost:9999/"), true));
+        assert!(!is_allowed_webview_navigation(&parse("https://example.com/"), true));
+        assert!(!is_allowed_webview_navigation(&parse("https://tauri.localhost.evil.com/"), true));
+        assert!(!is_allowed_webview_navigation(&parse("file:///etc/passwd"), true));
+        assert!(!is_allowed_webview_navigation(&parse("javascript:alert(1)"), true));
+        assert!(!is_allowed_webview_navigation(&parse("data:text/html,hi"), true));
+        assert!(!is_allowed_webview_navigation(&parse("mailto:user@example.com"), true));
     }
 }

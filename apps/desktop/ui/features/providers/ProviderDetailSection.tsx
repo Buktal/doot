@@ -13,7 +13,7 @@ import {
   RotateCcw,
   Terminal,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BROWSER_PREVIEW_UNAVAILABLE_REASON } from "@/agent/client";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,7 @@ import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { useShellStore } from "@/features/shell/shellStore";
 import { isImeComposing } from "@/lib/shortcuts";
+import { useCopyFeedback } from "@/lib/useCopyFeedback";
 import { cn } from "@/lib/utils";
 import type { CoreProviderId } from "./providerCatalog";
 import {
@@ -40,32 +41,6 @@ interface ProviderDetailSectionProps {
   onResetPath: (id: CoreProviderId) => Promise<boolean>;
   onBrowse: () => Promise<string | null>;
   onOpenDocs: (id: CoreProviderId) => Promise<void>;
-}
-
-// Copies text to the clipboard with a short-lived copied confirmation and unmount timer cleanup.
-function useCopyFeedback(): [boolean, (text: string) => Promise<void>] {
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<number | null>(null);
-
-  useEffect(
-    () => () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    },
-    [],
-  );
-
-  const copy = useCallback(async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-      timerRef.current = window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
-    }
-  }, []);
-
-  return [copied, copy];
 }
 
 // Formats the secondary account-status card title and localized explanation from live probe results.

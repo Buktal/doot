@@ -8,6 +8,7 @@ import "./lib/i18n";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "@fontsource-variable/source-serif-4";
+import "katex/dist/katex.min.css";
 
 // Shared query client for request/response runtime queries (provider discovery and probing).
 const queryClient = new QueryClient({

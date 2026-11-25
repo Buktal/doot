@@ -1,4 +1,4 @@
-//! Exposes desktop shell IPC commands for settings, host metadata, local logs, executable picking, and allowlisted provider docs.
+//! Exposes desktop shell IPC commands for settings, host metadata, local logs, executable picking, allowlisted provider docs, and controlled external URLs.
 //! Also provides first-frame theme helpers shared with window creation in startup.rs.
 
 use serde::{Deserialize, Serialize};
@@ -215,6 +215,42 @@ pub fn shell_open_provider_docs(
         .map_err(|_| "无法打开官方文档链接")
 }
 
+/// Validates and opens an external `http:`, `https:`, or `mailto:` URL in the OS default handler.
+#[tauri::command]
+pub fn shell_open_external_url(window: WebviewWindow, url: String) -> Result<(), &'static str> {
+    require_main_window(&window)?;
+    let validated = validate_external_url(&url)?;
+    window
+        .app_handle()
+        .opener()
+        .open_url(validated, None::<&str>)
+        .map_err(|_| "无法在系统浏览器中打开外部链接")
+}
+
+/// Validates that an untrusted URL string uses only `http`, `https`, or `mailto` with a well-formed target.
+pub fn validate_external_url(raw: &str) -> Result<String, &'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return Err("仅允许打开格式有效的 http、https 或 mailto 链接");
+    }
+    let parsed = tauri::Url::parse(trimmed)
+        .map_err(|_| "仅允许打开格式有效的 http、https 或 mailto 链接")?;
+    match parsed.scheme() {
+        "http" | "https" => {
+            if !parsed.has_host() {
+                return Err("仅允许打开包含有效域名的 http 或 https 链接");
+            }
+        }
+        "mailto" => {
+            if parsed.path().trim().is_empty() {
+                return Err("仅允许打开包含收件地址的 mailto 链接");
+            }
+        }
+        _ => return Err("仅允许打开 http、https 或 mailto 协议链接"),
+    }
+    Ok(parsed.into())
+}
+
 /// Returns the static official documentation URL for a supported provider identifier.
 fn allowlisted_provider_docs_url(provider_id: &str) -> Option<&'static str> {
     match provider_id {
@@ -332,5 +368,45 @@ mod tests {
         );
         assert_eq!(allowlisted_provider_docs_url("https://evil.example"), None);
         assert_eq!(allowlisted_provider_docs_url(""), None);
+    }
+
+    /// Verifies controlled external URL validation accepts only http, https, and mailto URLs.
+    #[test]
+    fn validates_external_url_allowlist_and_rejects_unsafe_schemes() {
+        assert_eq!(
+            validate_external_url("https://example.com/docs?q=1#top"),
+            Ok("https://example.com/docs?q=1#top".into())
+        );
+        assert_eq!(
+            validate_external_url("  HTTP://Example.COM/path  "),
+            Ok("http://example.com/path".into())
+        );
+        assert_eq!(
+            validate_external_url("mailto:support@example.com?subject=Doot"),
+            Ok("mailto:support@example.com?subject=Doot".into())
+        );
+
+        for rejected in [
+            "javascript:alert(1)",
+            "JAVASCRIPT:void(0)",
+            "file:///C:/Windows/win.ini",
+            "file:///etc/passwd",
+            "data:text/html,<script>alert(1)</script>",
+            "vbscript:msgbox(1)",
+            "blob:https://example.com/123",
+            "about:blank",
+            "https://",
+            "mailto:",
+            "mailto:   ",
+            "not-a-url",
+            "",
+            "   ",
+            "https://example.com/\nnewline",
+        ] {
+            assert!(
+                validate_external_url(rejected).is_err(),
+                "expected external URL validator to reject {rejected:?}"
+            );
+        }
     }
 }

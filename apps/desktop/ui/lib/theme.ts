@@ -1,8 +1,11 @@
 /**
  * Resolves and applies the active light/dark theme class on documentElement.
- * Keeps system theme synchronized with prefers-color-scheme changes at runtime.
+ * Keeps system theme synchronized with prefers-color-scheme changes and exposes a reactive hook for components.
  */
+import { useEffect, useState } from "react";
 import type { ThemePreference } from "@/agent/shell";
+
+export type ResolvedThemeMode = "light" | "dark";
 
 const DARK_MEDIA_QUERY = "(prefers-color-scheme: dark)";
 
@@ -11,6 +14,16 @@ export function resolveIsDark(preference: ThemePreference): boolean {
   if (preference === "dark") return true;
   if (preference === "light") return false;
   return window.matchMedia(DARK_MEDIA_QUERY).matches;
+}
+
+// Reads the currently applied light/dark mode from the document root class or OS media query.
+export function readDocumentThemeMode(): ResolvedThemeMode {
+  if (typeof document !== "undefined") {
+    return document.documentElement.classList.contains("dark")
+      ? "dark"
+      : "light";
+  }
+  return "dark";
 }
 
 // Toggles the .dark class on <html> so semantic CSS variables and Tailwind dark: utilities align.
@@ -27,4 +40,28 @@ export function watchSystemTheme(preference: ThemePreference): () => void {
   const handleChange = () => applyThemePreference("system");
   media.addEventListener("change", handleChange);
   return () => media.removeEventListener("change", handleChange);
+}
+
+// Reactively tracks the active light/dark mode applied to documentElement without coupling to feature stores.
+export function useResolvedThemeMode(): ResolvedThemeMode {
+  const [mode, setMode] = useState<ResolvedThemeMode>(readDocumentThemeMode);
+
+  useEffect(() => {
+    if (
+      typeof document === "undefined" ||
+      typeof MutationObserver === "undefined"
+    ) {
+      return;
+    }
+    const sync = () => setMode(readDocumentThemeMode());
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  return mode;
 }

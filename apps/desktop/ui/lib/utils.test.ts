@@ -18,6 +18,16 @@ describe("cn", () => {
   test("keeps the last conflicting utility", () => {
     expect(cn("px-2", "px-4")).toBe("px-4");
   });
+
+  test("preserves text-ui-* font sizes alongside text-* color tokens", () => {
+    expect(cn("text-ui-lg", "text-foreground")).toBe(
+      "text-ui-lg text-foreground",
+    );
+    expect(cn("text-muted-foreground", "text-ui-sm")).toBe(
+      "text-muted-foreground text-ui-sm",
+    );
+    expect(cn("text-ui-sm", "text-ui-xl")).toBe("text-ui-xl");
+  });
 });
 
 describe("extractErrorMessage and bounded LRU helpers", () => {

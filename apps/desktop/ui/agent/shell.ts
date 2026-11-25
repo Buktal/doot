@@ -5,6 +5,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { classifyExternalUrl } from "@/lib/externalUrl";
 import type {
   ActiveTurnSummary,
   PendingInteractionKind,
@@ -237,6 +238,19 @@ export async function pickWorkspaceDirectory(): Promise<string | null> {
 export async function openProviderDocs(providerId: string): Promise<void> {
   if (!isTauri()) return;
   await invoke("shell_open_provider_docs", { providerId });
+}
+
+// Opens a validated http:, https:, or mailto: external URL via the desktop host opener.
+export async function openExternalUrl(url: string): Promise<void> {
+  const classified = classifyExternalUrl(url);
+  if (classified.kind !== "allowed") {
+    throw new Error("Unsupported external URL protocol");
+  }
+  if (!isTauri()) {
+    window.open(classified.url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  await invoke("shell_open_external_url", { url: classified.url });
 }
 
 // Fetches application version, host OS platform, and writable log directory.
