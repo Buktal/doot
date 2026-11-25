@@ -273,7 +273,7 @@ fn projects_lightweight_snapshot_previews_and_loads_full_item_details_and_plan()
             thread.id,
             &TurnCheckpoint {
                 turn_id,
-                response: "All green".into(),
+                response: "All green",
                 status: TurnStatus::Completed,
                 error: None,
                 failure: None,

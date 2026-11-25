@@ -637,7 +637,7 @@ describe("ThreadProjectionStore", () => {
   });
 
   test("preserves fresher snapshots and catches trailing events arriving during gap recovery", async () => {
-    let resolveFirstFetch: ((snap: ThreadSnapshot) => void) | null = null;
+    const firstFetch: { resolve?: (snap: ThreadSnapshot) => void } = {};
     let fetchCount = 0;
     const listeners = new Map<string, (message: StreamMessage) => void>();
 
@@ -659,7 +659,7 @@ describe("ThreadProjectionStore", () => {
         fetchCount += 1;
         if (fetchCount === 1) {
           return new Promise<ThreadSnapshot>((resolve) => {
-            resolveFirstFetch = resolve;
+            firstFetch.resolve = resolve;
           });
         }
         return makeSnapshot(threadId, 8, [
@@ -699,7 +699,7 @@ describe("ThreadProjectionStore", () => {
     });
 
     // First fetch resolves with seq 5 (< observed seq 8) — must trigger a follow-up fetch to seq 8.
-    resolveFirstFetch?.(
+    firstFetch.resolve?.(
       makeSnapshot("t1", 5, [makeTurn("u1", "hi", "partial", "running")]),
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -712,7 +712,7 @@ describe("ThreadProjectionStore", () => {
   });
 
   test("does not overwrite a fresher backend snapshot with a stale in-flight recovery snapshot", async () => {
-    let resolveFetch: ((snap: ThreadSnapshot) => void) | null = null;
+    const pendingFetch: { resolve?: (snap: ThreadSnapshot) => void } = {};
     const listeners = new Map<string, (message: StreamMessage) => void>();
 
     const transport: ThreadStreamTransport = {
@@ -731,7 +731,7 @@ describe("ThreadProjectionStore", () => {
       },
       async fetchThreadSnapshot() {
         return new Promise<ThreadSnapshot>((resolve) => {
-          resolveFetch = resolve;
+          pendingFetch.resolve = resolve;
         });
       },
       async getTurnItemDetail() {
@@ -763,7 +763,7 @@ describe("ThreadProjectionStore", () => {
     });
 
     // Stale seq 5 fetch resolves afterwards and must not downgrade seq 10.
-    resolveFetch?.(
+    pendingFetch.resolve?.(
       makeSnapshot("t1", 5, [makeTurn("u1", "hi", "stale", "running")]),
     );
     await Promise.resolve();

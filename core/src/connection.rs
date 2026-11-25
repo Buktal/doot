@@ -165,8 +165,9 @@ impl State {
         let now_ms = now_epoch_millis();
         self.flush_pending_deltas(thread_id)?;
 
-        let error_id = (status == TurnStatus::Failed)
-            .then(|| diagnostics::failure(diagnostics::stage::PROVIDER, DEFAULT_TURN_FAILURE_SUMMARY));
+        let error_id = (status == TurnStatus::Failed).then(|| {
+            diagnostics::failure(diagnostics::stage::PROVIDER, DEFAULT_TURN_FAILURE_SUMMARY)
+        });
         let failure_detail = if let Some(id) = error_id {
             let detail = build_failure_detail(
                 provider_failure,
@@ -191,18 +192,14 @@ impl State {
             for item in settled_items {
                 self.broadcast_change(thread_id, ThreadChange::TurnItemUpserted { turn_id, item })?;
             }
-            if let Some(detail) = failure_detail.clone() {
-                if let Some(item) = self
+            if let Some(detail) = failure_detail.clone()
+                && let Some(item) = self
                     .live_turns
                     .get_mut(&thread_id)
                     .filter(|live| live.turn_id == turn_id)
                     .map(|live| live.record_failure_item(detail, now_ms))
-                {
-                    self.broadcast_change(
-                        thread_id,
-                        ThreadChange::TurnItemUpserted { turn_id, item },
-                    )?;
-                }
+            {
+                self.broadcast_change(thread_id, ThreadChange::TurnItemUpserted { turn_id, item })?;
             }
             self.set_status(
                 thread_id,

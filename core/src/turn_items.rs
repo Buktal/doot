@@ -23,7 +23,8 @@ pub(crate) fn legacy_text_item_id(turn_id: Uuid) -> String {
 pub(crate) fn project_item_for_snapshot(item: &TurnItem, is_live_turn: bool) -> TurnItem {
     let mut projected = item.clone();
     match &mut projected {
-        TurnItem::AssistantText { .. } | TurnItem::PlanUpdate { .. } | TurnItem::Failure { .. } => {}
+        TurnItem::AssistantText { .. } | TurnItem::PlanUpdate { .. } | TurnItem::Failure { .. } => {
+        }
         TurnItem::Reasoning {
             text,
             has_more_detail,

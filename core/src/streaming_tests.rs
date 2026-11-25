@@ -4,10 +4,7 @@
 //! and crash-restart reconciliation, on-demand `get_turn_item_detail`, execution plan
 //! persistence across turns, and secret-redacted failure details.
 
-use std::{
-    sync::Arc,
-    time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 
 use doot_provider_api::{
     FailureCategory, PlanStep, PlanStepStatus, ProviderAdapter, ProviderCapabilities,
@@ -115,7 +112,9 @@ impl ProviderAdapter for StructuredReplayAdapter {
                                             tool_name: "Bash".into(),
                                             title: "cargo test".into(),
                                             command: Some("cargo test --all".into()),
-                                            input: Some("p".repeat(MAX_STRUCTURED_ITEM_BYTES + 256)),
+                                            input: Some(
+                                                "p".repeat(MAX_STRUCTURED_ITEM_BYTES + 256),
+                                            ),
                                         })
                                         .await;
                                     // Stream > 64 KiB of ANSI colored output in rapid chunks.
@@ -299,7 +298,9 @@ impl ProviderAdapter for StructuredReplayAdapter {
                                             output: None,
                                             result: None,
                                             exit_code: Some(1),
-                                            error: Some("E".repeat(MAX_SNAPSHOT_PREVIEW_BYTES + 1024)),
+                                            error: Some(
+                                                "E".repeat(MAX_SNAPSHOT_PREVIEW_BYTES + 1024),
+                                            ),
                                         })
                                         .await;
                                     let _ = output
@@ -541,8 +542,8 @@ async fn merges_live_snapshot_monotonically_and_reconciles_after_checkpoint_cras
 async fn maintains_strict_seq_continuity_across_mid_stream_subscribe_to_completion() {
     let dir = tempfile::tempdir().unwrap();
     let (adapter, ready, gate) = StructuredReplayAdapter::new();
-    let runtime = AgentRuntime::open(&dir.path().join("seq.sqlite3"), [Arc::new(adapter) as _])
-        .unwrap();
+    let runtime =
+        AgentRuntime::open(&dir.path().join("seq.sqlite3"), [Arc::new(adapter) as _]).unwrap();
 
     let thread_id = new_thread(&runtime, dir.path(), "structured").await;
     let turn_id = Uuid::new_v4();
@@ -612,11 +613,13 @@ async fn persists_execution_plan_and_redacts_structured_failure_details() {
                     assert!(!detail.retryable);
                     assert!(!detail.summary.contains("secret_token_1234567890"));
                     assert!(detail.summary.contains("Bearer [REDACTED]"));
-                    assert!(!detail
-                        .raw_detail
-                        .as_deref()
-                        .unwrap()
-                        .contains("secret_token_1234567890"));
+                    assert!(
+                        !detail
+                            .raw_detail
+                            .as_deref()
+                            .unwrap()
+                            .contains("secret_token_1234567890")
+                    );
                     break;
                 }
                 _ => {}
@@ -634,7 +637,9 @@ async fn persists_execution_plan_and_redacts_structured_failure_details() {
     let (reopen_adapter, _, _) = StructuredReplayAdapter::new();
     let reopened = AgentRuntime::open(&db_path, [Arc::new(reopen_adapter) as _]).unwrap();
     let snap = reopened.snapshot(thread_id).await.unwrap();
-    let plan = snap.plan.expect("execution plan must persist across restarts");
+    let plan = snap
+        .plan
+        .expect("execution plan must persist across restarts");
     assert_eq!(plan.explanation.as_deref(), Some("Implement Step 10"));
     assert_eq!(plan.steps.len(), 2);
     assert_eq!(plan.steps[0].status, PlanStepStatus::Completed);
@@ -659,8 +664,11 @@ async fn persists_execution_plan_and_redacts_structured_failure_details() {
 async fn preserves_distinct_reasoning_items_and_bounds_large_tool_errors_in_snapshots() {
     let dir = tempfile::tempdir().unwrap();
     let (adapter, _, _) = StructuredReplayAdapter::new();
-    let runtime = AgentRuntime::open(&dir.path().join("reason-err.sqlite3"), [Arc::new(adapter) as _])
-        .unwrap();
+    let runtime = AgentRuntime::open(
+        &dir.path().join("reason-err.sqlite3"),
+        [Arc::new(adapter) as _],
+    )
+    .unwrap();
     let thread_id = new_thread(&runtime, dir.path(), "structured").await;
     let mut sub = runtime.subscribe(thread_id).await.unwrap();
     let turn_id = Uuid::new_v4();

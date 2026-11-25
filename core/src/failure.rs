@@ -126,7 +126,8 @@ pub fn build_failure_detail(
                 .unwrap_or(default_summary);
             let (category, retryable) = classify_failure(raw_text);
             let redacted = redact_secrets(raw_text);
-            let (summary, summary_truncated) = truncate_utf8_head(&redacted, MAX_FAILURE_SUMMARY_BYTES);
+            let (summary, summary_truncated) =
+                truncate_utf8_head(&redacted, MAX_FAILURE_SUMMARY_BYTES);
             // Keep full redacted detail when it spans multiple lines or exceeds the compact summary.
             let (raw_detail, raw_detail_truncated) =
                 if summary_truncated || redacted.contains('\n') || redacted != summary {
@@ -158,7 +159,9 @@ fn redact_url_credentials(input: &str) -> String {
         let authority_start = scheme_sep + 3;
         let after_scheme = &rest[authority_start..];
         let authority_end = after_scheme
-            .find(|ch: char| ch.is_whitespace() || matches!(ch, '/' | '?' | '#' | '"' | '\'' | ')' | '>' | ']'))
+            .find(|ch: char| {
+                ch.is_whitespace() || matches!(ch, '/' | '?' | '#' | '"' | '\'' | ')' | '>' | ']')
+            })
             .unwrap_or(after_scheme.len());
         let authority = &after_scheme[..authority_end];
         if let Some(at_pos) = authority.rfind('@') {
@@ -226,50 +229,49 @@ fn redact_key_value_secrets(input: &str) -> String {
 
     while idx < bytes.len() {
         if is_key_start_byte(bytes[idx]) && (idx == 0 || !is_key_byte(bytes[idx - 1])) {
-            let key_end = idx
-                + input[idx..]
-                    .bytes()
-                    .take_while(|b| is_key_byte(*b))
-                    .count();
+            let key_end = idx + input[idx..].bytes().take_while(|b| is_key_byte(*b)).count();
             let key = &input[idx..key_end];
-            if is_sensitive_key(key) {
-                if let Some((val_start, val_end)) = locate_assigned_value(input, key_end) {
-                    let raw_val = &input[val_start..val_end];
-                    // For `Authorization: <scheme> <credential>`, preserve the scheme word and redact the credential token.
-                    if key.eq_ignore_ascii_case("authorization") {
-                        let after_val = &input[val_end..];
-                        let ws_len = after_val
+            if is_sensitive_key(key)
+                && let Some((val_start, val_end)) = locate_assigned_value(input, key_end)
+            {
+                let raw_val = &input[val_start..val_end];
+                // For `Authorization: <scheme> <credential>`, preserve the scheme word and redact the credential token.
+                if key.eq_ignore_ascii_case("authorization") {
+                    let after_val = &input[val_end..];
+                    let ws_len = after_val
+                        .bytes()
+                        .take_while(|b| *b == b' ' || *b == b'\t')
+                        .count();
+                    if ws_len > 0 {
+                        let cred_start = val_end + ws_len;
+                        if input[cred_start..].starts_with(REDACTED_MARKER) {
+                            out.push_str(&input[idx..cred_start + REDACTED_MARKER.len()]);
+                            idx = cred_start + REDACTED_MARKER.len();
+                            continue;
+                        }
+                        let cred_len = input[cred_start..]
                             .bytes()
-                            .take_while(|b| *b == b' ' || *b == b'\t')
+                            .take_while(|b| {
+                                !b.is_ascii_whitespace()
+                                    && !matches!(
+                                        *b,
+                                        b',' | b';' | b')' | b']' | b'}' | b'"' | b'\''
+                                    )
+                            })
                             .count();
-                        if ws_len > 0 {
-                            let cred_start = val_end + ws_len;
-                            if input[cred_start..].starts_with(REDACTED_MARKER) {
-                                out.push_str(&input[idx..cred_start + REDACTED_MARKER.len()]);
-                                idx = cred_start + REDACTED_MARKER.len();
-                                continue;
-                            }
-                            let cred_len = input[cred_start..]
-                                .bytes()
-                                .take_while(|b| {
-                                    !b.is_ascii_whitespace()
-                                        && !matches!(*b, b',' | b';' | b')' | b']' | b'}' | b'"' | b'\'')
-                                })
-                                .count();
-                            if cred_len > 0 {
-                                out.push_str(&input[idx..cred_start]);
-                                out.push_str(REDACTED_MARKER);
-                                idx = cred_start + cred_len;
-                                continue;
-                            }
+                        if cred_len > 0 {
+                            out.push_str(&input[idx..cred_start]);
+                            out.push_str(REDACTED_MARKER);
+                            idx = cred_start + cred_len;
+                            continue;
                         }
                     }
-                    if !raw_val.is_empty() && raw_val != REDACTED_MARKER {
-                        out.push_str(&input[idx..val_start]);
-                        out.push_str(REDACTED_MARKER);
-                        idx = val_end;
-                        continue;
-                    }
+                }
+                if !raw_val.is_empty() && raw_val != REDACTED_MARKER {
+                    out.push_str(&input[idx..val_start]);
+                    out.push_str(REDACTED_MARKER);
+                    idx = val_end;
+                    continue;
                 }
             }
         }
@@ -428,7 +430,9 @@ fn is_known_secret_token(token: &str) -> bool {
     }
     if token.len() == 20
         && token.starts_with("AKIA")
-        && token[4..].bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        && token[4..]
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
     {
         return true;
     }

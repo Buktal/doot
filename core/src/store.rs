@@ -370,10 +370,11 @@ impl Store {
                         created_at: turn.started_at,
                     });
                 }
-                if turn.status == TurnStatus::Failed && turn.failure.is_none() {
-                    if let Some(error_text) = turn.error.as_deref() {
-                        turn.failure = Some(synthesize_legacy_failure_detail(turn.id, error_text));
-                    }
+                if turn.status == TurnStatus::Failed
+                    && turn.failure.is_none()
+                    && let Some(error_text) = turn.error.as_deref()
+                {
+                    turn.failure = Some(synthesize_legacy_failure_detail(turn.id, error_text));
                 }
                 turn.items = items;
                 turn
@@ -420,8 +421,13 @@ impl Store {
         let Some(json) = payload_json else {
             return Ok(None);
         };
-        let item: TurnItem = serde_json::from_str(&json)
-            .map_err(|_| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, "invalid turn_item json".into()))?;
+        let item: TurnItem = serde_json::from_str(&json).map_err(|_| {
+            rusqlite::Error::FromSqlConversionFailure(
+                0,
+                rusqlite::types::Type::Text,
+                "invalid turn_item json".into(),
+            )
+        })?;
         Ok(extract_item_detail(&item))
     }
 

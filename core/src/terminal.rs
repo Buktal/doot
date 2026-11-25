@@ -376,8 +376,9 @@ impl TerminalNormalizer {
             };
         }
 
-        let is_pure_append =
-            !mutated_existing && rendered.len() >= prev_len && rendered.starts_with(&self.last_rendered);
+        let is_pure_append = !mutated_existing
+            && rendered.len() >= prev_len
+            && rendered.starts_with(&self.last_rendered);
         let delta = if is_pure_append {
             let suffix = rendered[prev_len..].to_string();
             NormalizeDelta {

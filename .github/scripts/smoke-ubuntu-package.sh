@@ -58,7 +58,7 @@ runuser -u doot-smoke -- xvfb-run -a dbus-run-session -- bash -euo pipefail -c '
 
   gtk-launch "$1"
   for attempt in {1..20}; do
-    if grep -Fq '"stage":"activation"' "$startup_log"; then
+    if grep -Fq "\"stage\":\"activation\"" "$startup_log"; then
       echo "A second desktop launch activated the running Doot window."
       exit 0
     fi

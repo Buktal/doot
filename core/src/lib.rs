@@ -29,17 +29,15 @@ use doot_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, SessionContext, WorkspaceBinding,
 };
 pub use error::RuntimeError;
-pub use live::{STREAM_BATCH_INTERVAL, STREAM_CHECKPOINT_INTERVAL};
 use live::{LiveTurnState, StreamingConfig};
+pub use live::{STREAM_BATCH_INTERVAL, STREAM_CHECKPOINT_INTERVAL};
 use model::*;
 pub use store::{
     INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_BY_RESTART_REASON,
     INTERRUPTED_UNSTARTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
 };
 use store::{Store, StoredWorkspace};
-pub use terminal::{
-    MAX_SNAPSHOT_PREVIEW_BYTES, MAX_STRUCTURED_ITEM_BYTES, MAX_TOOL_OUTPUT_BYTES,
-};
+pub use terminal::{MAX_SNAPSHOT_PREVIEW_BYTES, MAX_STRUCTURED_ITEM_BYTES, MAX_TOOL_OUTPUT_BYTES};
 use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use uuid::Uuid;
 use workspace::{canonicalize_local_workspace, inspect_workspace, now_epoch_millis};
@@ -394,7 +392,8 @@ impl AgentRuntime {
             started_at: now_ms,
             completed_at: None,
         };
-        let seq = state.broadcast_change(thread_id, ThreadChange::TurnAdded { turn: turn.clone() })?;
+        let seq =
+            state.broadcast_change(thread_id, ThreadChange::TurnAdded { turn: turn.clone() })?;
         state.store.insert_turn(thread_id, &turn, seq, now_ms)?;
         state
             .live_turns
@@ -750,11 +749,13 @@ impl State {
         {
             connection.requests.remove(index);
             self.flush_pending_deltas(thread_id)?;
-            let seq = self.broadcast_change(
-                thread_id,
-                ThreadChange::InteractionClosed { request_id },
-            )?;
-            if self.live_turns.get(&thread_id).is_some_and(|l| l.dirty_for_disk) {
+            let seq =
+                self.broadcast_change(thread_id, ThreadChange::InteractionClosed { request_id })?;
+            if self
+                .live_turns
+                .get(&thread_id)
+                .is_some_and(|l| l.dirty_for_disk)
+            {
                 self.persist_live_turn(thread_id)?;
             } else {
                 self.store
@@ -1028,7 +1029,11 @@ impl State {
                         request: request.clone(),
                     },
                 )?;
-                if self.live_turns.get(&thread_id).is_some_and(|l| l.dirty_for_disk) {
+                if self
+                    .live_turns
+                    .get(&thread_id)
+                    .is_some_and(|l| l.dirty_for_disk)
+                {
                     self.persist_live_turn(thread_id)?;
                 } else {
                     self.store.persist_seq_only(thread_id, seq, now_ms)?;

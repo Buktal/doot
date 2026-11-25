@@ -493,12 +493,13 @@ pub(crate) fn require_main_window(window: &WebviewWindow) -> Result<(), &'static
 pub(crate) fn is_allowed_webview_navigation(url: &tauri::Url, is_dev: bool) -> bool {
     const DEV_SERVER_PORT: u16 = 1420;
     match url.scheme() {
+        "about" => url.as_str() == "about:blank",
         "tauri" => url.host_str() == Some("localhost") && url.port().is_none(),
         "http" | "https" if url.host_str() == Some("tauri.localhost") && url.port().is_none() => {
             true
         }
         "http" if is_dev => {
-            matches!(url.host_str(), Some("localhost" | "127.0.0.1"))
+            matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
                 && url.port() == Some(DEV_SERVER_PORT)
         }
         _ => false,
@@ -682,19 +683,64 @@ mod tests {
     fn webview_navigation_guard_blocks_cross_origin_and_unsafe_targets() {
         let parse = |raw: &str| tauri::Url::parse(raw).unwrap();
 
-        assert!(is_allowed_webview_navigation(&parse("tauri://localhost/index.html"), false));
-        assert!(is_allowed_webview_navigation(&parse("http://tauri.localhost/"), false));
-        assert!(is_allowed_webview_navigation(&parse("https://tauri.localhost/thread"), false));
-        assert!(is_allowed_webview_navigation(&parse("http://localhost:1420/"), true));
-        assert!(is_allowed_webview_navigation(&parse("http://127.0.0.1:1420/"), true));
+        assert!(is_allowed_webview_navigation(&parse("about:blank"), false));
+        assert!(is_allowed_webview_navigation(
+            &parse("tauri://localhost/index.html"),
+            false
+        ));
+        assert!(is_allowed_webview_navigation(
+            &parse("http://tauri.localhost/"),
+            false
+        ));
+        assert!(is_allowed_webview_navigation(
+            &parse("https://tauri.localhost/thread"),
+            false
+        ));
+        assert!(is_allowed_webview_navigation(
+            &parse("http://localhost:1420/"),
+            true
+        ));
+        assert!(is_allowed_webview_navigation(
+            &parse("http://127.0.0.1:1420/"),
+            true
+        ));
+        assert!(is_allowed_webview_navigation(
+            &parse("http://[::1]:1420/"),
+            true
+        ));
+        assert!(!is_allowed_webview_navigation(&parse("about:srcdoc"), true));
 
-        assert!(!is_allowed_webview_navigation(&parse("http://localhost:1420/"), false));
-        assert!(!is_allowed_webview_navigation(&parse("http://localhost:9999/"), true));
-        assert!(!is_allowed_webview_navigation(&parse("https://example.com/"), true));
-        assert!(!is_allowed_webview_navigation(&parse("https://tauri.localhost.evil.com/"), true));
-        assert!(!is_allowed_webview_navigation(&parse("file:///etc/passwd"), true));
-        assert!(!is_allowed_webview_navigation(&parse("javascript:alert(1)"), true));
-        assert!(!is_allowed_webview_navigation(&parse("data:text/html,hi"), true));
-        assert!(!is_allowed_webview_navigation(&parse("mailto:user@example.com"), true));
+        assert!(!is_allowed_webview_navigation(
+            &parse("http://localhost:1420/"),
+            false
+        ));
+        assert!(!is_allowed_webview_navigation(
+            &parse("http://localhost:9999/"),
+            true
+        ));
+        assert!(!is_allowed_webview_navigation(
+            &parse("https://example.com/"),
+            true
+        ));
+        assert!(!is_allowed_webview_navigation(
+            &parse("https://tauri.localhost.evil.com/"),
+            true
+        ));
+        assert!(!is_allowed_webview_navigation(
+            &parse("file:///etc/passwd"),
+            true
+        ));
+        assert!(!is_allowed_webview_navigation(
+            &parse("javascript:alert(1)"),
+            true
+        ));
+        assert!(!is_allowed_webview_navigation(
+            &parse("data:text/html,hi"),
+            true
+        ));
+        assert!(!is_allowed_webview_navigation(
+            &parse("mailto:user@example.com"),
+            true
+        ));
     }
 }

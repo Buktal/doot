@@ -138,9 +138,7 @@ impl LiveTurnState {
         let existing_len = self.items.len();
         let (index, item_id) = match self.items.last_mut() {
             Some(TurnItem::AssistantText {
-                id,
-                text: existing,
-                ..
+                id, text: existing, ..
             }) => {
                 existing.push_str(text);
                 (existing_len - 1, id.clone())
@@ -256,6 +254,7 @@ impl LiveTurnState {
     }
 
     /// Starts (or idempotently updates) a tool call item with 32 KiB head-bounded input.
+    #[allow(clippy::too_many_arguments)]
     pub fn start_tool_call(
         &mut self,
         call_id: String,
@@ -300,8 +299,10 @@ impl LiveTurnState {
         let item_id = format!("tool-{call_id}");
         self.call_id_to_item_id
             .insert(call_id.clone(), item_id.clone());
-        self.normalizers
-            .insert(item_id.clone(), TerminalNormalizer::new(MAX_TOOL_OUTPUT_BYTES));
+        self.normalizers.insert(
+            item_id.clone(),
+            TerminalNormalizer::new(MAX_TOOL_OUTPUT_BYTES),
+        );
         let item = TurnItem::ToolCall {
             id: item_id,
             call_id,
@@ -329,6 +330,7 @@ impl LiveTurnState {
     }
 
     /// Updates progressive metadata, input, or status on an existing tool call item.
+    #[allow(clippy::too_many_arguments)]
     pub fn update_tool_call(
         &mut self,
         call_id: &str,
@@ -414,11 +416,18 @@ impl LiveTurnState {
         self.dirty_item_indices.insert(index);
         self.dirty_for_disk = true;
 
-        self.enqueue_tool_output_delta(item_id, delta.text, delta.replace, is_truncated, &full_output);
+        self.enqueue_tool_output_delta(
+            item_id,
+            delta.text,
+            delta.replace,
+            is_truncated,
+            &full_output,
+        );
         true
     }
 
     /// Finalizes a tool call item with normalized output, bounded structured result, exit code, and redacted error.
+    #[allow(clippy::too_many_arguments)]
     pub fn complete_tool_call(
         &mut self,
         call_id: &str,
@@ -457,12 +466,12 @@ impl LiveTurnState {
             *cur_error = Some(bounded);
         }
         // Only apply completion-supplied terminal output when no streaming chunks were already captured.
-        if cur_output.as_deref().is_none_or(str::is_empty) {
-            if let Some(raw_output) = output.filter(|text| !text.is_empty()) {
-                let (normalized, truncated) = normalize_terminal_output(&raw_output);
-                *cur_output = Some(normalized);
-                *cur_output_trunc = truncated;
-            }
+        if cur_output.as_deref().is_none_or(str::is_empty)
+            && let Some(raw_output) = output.filter(|text| !text.is_empty())
+        {
+            let (normalized, truncated) = normalize_terminal_output(&raw_output);
+            *cur_output = Some(normalized);
+            *cur_output_trunc = truncated;
         }
         if let Some(raw_result) = result {
             let (bounded, truncated) = truncate_utf8_head(&raw_result, MAX_STRUCTURED_ITEM_BYTES);
@@ -703,9 +712,9 @@ impl LiveTurnState {
             text: existing_text,
             truncated: existing_trunc,
             ..
-        }) = self.pending_deltas.iter_mut().rev().find(|entry| {
-            matches!(entry, PendingDelta::Reasoning { item_id: id, .. } if id == &item_id)
-        }) {
+        }) = self.pending_deltas.iter_mut().rev().find(
+            |entry| matches!(entry, PendingDelta::Reasoning { item_id: id, .. } if id == &item_id),
+        ) {
             existing_text.push_str(&text);
             *existing_trunc = truncated;
             return;
@@ -731,9 +740,9 @@ impl LiveTurnState {
             replace: existing_replace,
             truncated: existing_trunc,
             ..
-        }) = self.pending_deltas.iter_mut().rev().find(|entry| {
-            matches!(entry, PendingDelta::ToolOutput { item_id: id, .. } if id == &item_id)
-        }) {
+        }) = self.pending_deltas.iter_mut().rev().find(
+            |entry| matches!(entry, PendingDelta::ToolOutput { item_id: id, .. } if id == &item_id),
+        ) {
             if !replace && !*existing_replace {
                 existing_text.push_str(&text);
             } else {

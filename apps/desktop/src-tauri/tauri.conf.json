@@ -4,7 +4,10 @@
   "version": "0.1.0",
   "identifier": "win.buktal.doot",
   "build": {
-    "beforeDevCommand": "bun run --cwd ../.. build:claude && bun run dev",
+    "beforeDevCommand": {
+      "cwd": "../../..",
+      "script": "bun run build:claude && bun run dev"
+    },
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": {
       "cwd": "../../..",
