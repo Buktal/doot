@@ -98,6 +98,11 @@ export class TurnSubmitRegistry {
   seedPending(threadId: string, prompt: string, turnId: string): void {
     this.get(threadId).seedPending(prompt, turnId);
   }
+
+  // Removes any cached submit guard when a thread is deleted.
+  clear(threadId: string): void {
+    this.guards.delete(threadId);
+  }
 }
 
 /** Shared bounded per-thread submit guard registry for Home-to-Thread handoff and thread composers. */

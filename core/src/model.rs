@@ -47,9 +47,44 @@ pub struct Thread {
     pub workspace: PathBuf,
     pub provider: ProviderSettings,
     pub title: Option<String>,
+    pub title_locked: bool,
     pub native_session: Option<String>,
+    #[ts(type = "number | null")]
+    pub pinned_at: Option<i64>,
+    #[ts(type = "number | null")]
+    pub archived_at: Option<i64>,
+    #[ts(type = "number")]
+    pub created_at: i64,
     #[ts(type = "number")]
     pub updated_at: i64,
+}
+
+/// Impact summary displayed before permanently deleting a local thread.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct ThreadDeletePreview {
+    pub thread_id: Uuid,
+    pub thread_title: Option<String>,
+    pub provider: String,
+    #[ts(type = "number")]
+    pub local_turn_count: u64,
+    pub has_active_turn: bool,
+    pub pending_interaction_count: usize,
+    pub has_native_session: bool,
+    pub is_archived: bool,
+}
+
+/// Outcome reported after permanently deleting a local thread and running incremental vacuum.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct DeleteThreadResult {
+    pub thread_id: Uuid,
+    pub stopped_active_turn: bool,
+    pub closed_pending_interactions: usize,
+    #[ts(type = "number")]
+    pub reclaimed_pages: u64,
 }
 
 /// Ordered execution item within a turn.
@@ -278,6 +313,14 @@ pub enum ThreadChange {
     },
     InteractionClosed {
         request_id: Uuid,
+    },
+    ThreadMetadataUpdated {
+        title: Option<String>,
+        title_locked: bool,
+        #[ts(type = "number | null")]
+        pinned_at: Option<i64>,
+        #[ts(type = "number | null")]
+        archived_at: Option<i64>,
     },
 }
 

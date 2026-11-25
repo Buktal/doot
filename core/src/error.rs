@@ -23,6 +23,12 @@ pub enum RuntimeError {
     InvalidReply,
     #[error("请输入消息")]
     EmptyMessage,
+    #[error("会话标题不能为空")]
+    EmptyThreadTitle,
+    #[error("会话标题不能超过 120 个字符")]
+    ThreadTitleTooLong,
+    #[error("已归档会话无法置顶")]
+    ArchivedThreadCannotPin,
     #[error("命令 ID 已用于其他消息")]
     CommandConflict,
     #[error("请选择有效的工作目录")]
@@ -63,6 +69,9 @@ impl RuntimeError {
             Self::RequestClosed => "交互请求已经关闭或不存在",
             Self::InvalidReply => "回复与交互请求不匹配",
             Self::EmptyMessage => "请输入消息",
+            Self::EmptyThreadTitle => "会话标题不能为空",
+            Self::ThreadTitleTooLong => "会话标题不能超过 120 个字符",
+            Self::ArchivedThreadCannotPin => "已归档会话无法置顶",
             Self::CommandConflict => "命令 ID 已用于其他消息",
             Self::WorkspaceNotFound => "请选择有效的工作目录",
             Self::WorkspaceHasThreads => "该工作区仍有线程，无法直接移除",

@@ -8,17 +8,22 @@ mod failure;
 mod interaction_tests;
 mod live;
 pub mod model;
+mod search_index;
 mod store;
+mod store_threads;
 #[cfg(test)]
 mod streaming_tests;
 mod terminal;
 #[cfg(test)]
 mod tests;
+mod thread_ops;
+#[cfg(test)]
+mod thread_ops_tests;
 mod turn_items;
 mod workspace;
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{Arc, Weak},
     time::Duration,
@@ -37,6 +42,7 @@ pub use store::{
     INTERRUPTED_UNSTARTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
 };
 use store::{Store, StoredWorkspace};
+pub use store_threads::MAX_THREAD_TITLE_CHARS;
 pub use terminal::{MAX_SNAPSHOT_PREVIEW_BYTES, MAX_STRUCTURED_ITEM_BYTES, MAX_TOOL_OUTPUT_BYTES};
 use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use uuid::Uuid;
@@ -74,6 +80,7 @@ struct State {
     live_turns: HashMap<Uuid, LiveTurnState>,
     thread_seqs: HashMap<Uuid, i64>,
     subscriptions: HashMap<Uuid, broadcast::Sender<ThreadEvent>>,
+    deleting_threads: HashSet<Uuid>,
     shutting_down: bool,
 }
 
@@ -127,6 +134,7 @@ impl AgentRuntime {
                     live_turns: HashMap::new(),
                     thread_seqs: HashMap::new(),
                     subscriptions: HashMap::new(),
+                    deleting_threads: HashSet::new(),
                     shutting_down: false,
                 }),
             }),
@@ -293,7 +301,11 @@ impl AgentRuntime {
             workspace,
             provider,
             title: None,
+            title_locked: false,
             native_session: None,
+            pinned_at: None,
+            archived_at: None,
+            created_at: now_ms,
             updated_at: now_ms,
         };
         let mut state = self.inner.state.lock().await;
@@ -315,7 +327,11 @@ impl AgentRuntime {
 
     /// Returns a sequenced snapshot merging SQLite history with any live in-memory active turn state.
     pub async fn snapshot(&self, thread_id: Uuid) -> Result<ThreadSnapshot, RuntimeError> {
-        self.inner.state.lock().await.snapshot(thread_id)
+        let mut state = self.inner.state.lock().await;
+        if state.deleting_threads.contains(&thread_id) {
+            return Err(RuntimeError::ThreadNotFound);
+        }
+        state.snapshot(thread_id)
     }
 
     /// Loads the full retained payload (up to 64 KiB / 32 KiB) of one reasoning or tool item on demand.
@@ -342,6 +358,9 @@ impl AgentRuntime {
     /// Subscribes to live sequenced thread events starting immediately after the returned snapshot.
     pub async fn subscribe(&self, thread_id: Uuid) -> Result<ThreadSubscription, RuntimeError> {
         let mut state = self.inner.state.lock().await;
+        if state.deleting_threads.contains(&thread_id) {
+            return Err(RuntimeError::ThreadNotFound);
+        }
         let snapshot = state.snapshot(thread_id)?;
         let events = state
             .subscriptions
@@ -364,6 +383,9 @@ impl AgentRuntime {
         let mut state = self.inner.state.lock().await;
         if state.shutting_down {
             return Err(RuntimeError::ShuttingDown);
+        }
+        if state.deleting_threads.contains(&thread_id) {
+            return Err(RuntimeError::ThreadNotFound);
         }
         if let Some(previous) = state.store.turn(thread_id, turn_id)? {
             return (previous.prompt == prompt)
@@ -491,6 +513,9 @@ impl AgentRuntime {
         if state.shutting_down {
             return Err(RuntimeError::ShuttingDown);
         }
+        if state.deleting_threads.contains(&thread_id) {
+            return Err(RuntimeError::ThreadNotFound);
+        }
         let connection = state
             .connections
             .get(&thread_id)
@@ -591,7 +616,7 @@ impl AgentRuntime {
 
 impl State {
     /// Returns the authoritative monotonic sequence number for `thread_id`, seeding from SQLite on first access.
-    fn current_seq(&mut self, thread_id: Uuid) -> Result<i64, RuntimeError> {
+    pub(crate) fn current_seq(&mut self, thread_id: Uuid) -> Result<i64, RuntimeError> {
         if let Some(&seq) = self.thread_seqs.get(&thread_id) {
             return Ok(seq);
         }
@@ -600,8 +625,24 @@ impl State {
         Ok(seq)
     }
 
+    /// Commits a pre-persisted metadata sequence update into memory and broadcasts it to live subscribers.
+    pub(crate) fn publish_metadata_update(
+        &mut self,
+        thread_id: Uuid,
+        next_seq: i64,
+        change: ThreadChange,
+    ) {
+        self.thread_seqs.insert(thread_id, next_seq);
+        if let Some(subscribers) = self.subscriptions.get(&thread_id) {
+            let _ = subscribers.send(ThreadEvent {
+                seq: next_seq,
+                change,
+            });
+        }
+    }
+
     /// Advances the thread's in-memory `seq` and broadcasts one change to live subscribers without writing SQLite.
-    fn broadcast_change(
+    pub(crate) fn broadcast_change(
         &mut self,
         thread_id: Uuid,
         change: ThreadChange,

@@ -208,10 +208,11 @@ function applyThreadChange(
     case "turnAdded": {
       const exists = current.turns.some((turn) => turn.id === change.turn.id);
       const turns = exists ? current.turns : [...current.turns, change.turn];
-      // Mirror core/src/store.rs title derivation (first THREAD_TITLE_MAX_CHARS characters of the first turn prompt).
-      const derivedTitle =
-        current.thread.title ??
-        change.turn.prompt.slice(0, THREAD_TITLE_MAX_CHARS);
+      // Mirror core/src/store.rs: locked titles never get overwritten by the first prompt.
+      const derivedTitle = current.thread.titleLocked
+        ? current.thread.title
+        : (current.thread.title ??
+          change.turn.prompt.slice(0, THREAD_TITLE_MAX_CHARS));
       return {
         ...current,
         seq: nextSeq,
@@ -343,12 +344,27 @@ function applyThreadChange(
         requests: current.requests.filter((req) => req.id !== change.requestId),
       };
     }
+    case "threadMetadataUpdated": {
+      return {
+        ...current,
+        seq: nextSeq,
+        thread: {
+          ...current.thread,
+          title: change.title,
+          titleLocked: change.titleLocked,
+          pinnedAt: change.pinnedAt,
+          archivedAt: change.archivedAt,
+        },
+      };
+    }
   }
 }
 
-// Checks whether a thread change affects sidebar metadata (title, recency, or terminal state).
+// Checks whether a thread change affects sidebar metadata (title, pin/archive flags, recency, or terminal state).
 export function changeAffectsThreadMetadata(change: ThreadChange): boolean {
-  if (change.type === "turnAdded") return true;
+  if (change.type === "turnAdded" || change.type === "threadMetadataUpdated") {
+    return true;
+  }
   if (change.type === "turnState" && isTurnStatusTerminal(change.status)) {
     return true;
   }

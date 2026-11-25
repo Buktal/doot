@@ -631,7 +631,11 @@ export function buildStep10PreviewSeed(options: {
     workspace: workspace.path,
     provider: { provider },
     title,
+    titleLocked: false,
     nativeSession: null,
+    pinnedAt: null,
+    archivedAt: null,
+    createdAt: BASE_TIME + 500_000 - offset,
     updatedAt: BASE_TIME + 500_000 - offset,
   });
 

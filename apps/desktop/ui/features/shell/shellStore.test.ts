@@ -31,4 +31,21 @@ describe("shellStore threadSendErrors bound", () => {
     }
     useShellStore.getState().selectThread(null);
   });
+
+  test("clears ephemeral drafts and send errors for a deleted thread without touching siblings", () => {
+    useShellStore.getState().setThreadDraft("t-del", "unsent draft");
+    useShellStore.getState().setThreadDraft("t-keep", "keep me");
+    useShellStore.getState().setThreadSendError("t-del", "err-del");
+    useShellStore.getState().setThreadSendError("t-keep", "err-keep");
+
+    useShellStore.getState().clearThreadEphemeralState("t-del");
+
+    const state = useShellStore.getState();
+    expect(state.threadDrafts["t-del"]).toBeUndefined();
+    expect(state.threadSendErrors["t-del"]).toBeUndefined();
+    expect(state.threadDrafts["t-keep"]).toBe("keep me");
+    expect(state.threadSendErrors["t-keep"]).toBe("err-keep");
+
+    useShellStore.getState().clearThreadEphemeralState("t-keep");
+  });
 });

@@ -4,6 +4,7 @@
  */
 export type {
   ActiveTurnSummary,
+  DeleteThreadResult,
   ExecutionPlan,
   FailureCategory,
   FailureDetail,
@@ -30,6 +31,7 @@ export type {
   StreamMessage,
   Thread,
   ThreadChange,
+  ThreadDeletePreview,
   ThreadEvent,
   ThreadSnapshot,
   ToolCallStatus,

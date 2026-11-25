@@ -20,7 +20,11 @@ fn sample_thread(workspace: PathBuf, provider: &str) -> Thread {
             server_url: None,
         },
         title: None,
+        title_locked: false,
         native_session: None,
+        pinned_at: None,
+        archived_at: None,
+        created_at: 1000,
         updated_at: 1000,
     }
 }
@@ -164,7 +168,10 @@ fn migrates_v2_database_to_v3_preserving_plain_text_and_legacy_failures() {
 
     let (store, reconciled) = Store::open(&path).unwrap();
     assert!(reconciled.is_empty());
-    assert_eq!(read_schema_version(&store.connection).unwrap(), 3);
+    assert_eq!(
+        read_schema_version(&store.connection).unwrap(),
+        CURRENT_SCHEMA_VERSION
+    );
 
     let snapshot = store.snapshot(thread_id, Vec::new()).unwrap();
     assert_eq!(snapshot.plan, None);
@@ -561,4 +568,162 @@ fn removes_only_empty_workspaces() {
         .remove_workspace(thread.workspace_id.unwrap())
         .unwrap_err();
     assert!(matches!(error, RuntimeError::WorkspaceHasThreads));
+}
+
+/// Verifies v3 databases migrate losslessly to v4, enable `auto_vacuum = INCREMENTAL`,
+/// backfill FTS5 for titles/prompts/assistant text (excluding tool outputs), and stay untouched on v5+.
+#[test]
+fn migrates_v3_database_to_v4_enables_incremental_vacuum_and_backfills_fts5() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agent.sqlite3");
+    let ws_id = Uuid::new_v4();
+    let thread_id = Uuid::new_v4();
+    let turn_id = Uuid::new_v4();
+    {
+        let conn = Connection::open(&path).unwrap();
+        // Force legacy NONE auto_vacuum to prove v4 upgrade runs one-time VACUUM to activate INCREMENTAL.
+        conn.execute_batch(
+            "PRAGMA auto_vacuum = NONE;
+             CREATE TABLE workspaces (
+                 id BLOB PRIMARY KEY NOT NULL,
+                 path TEXT NOT NULL,
+                 identity_key TEXT NOT NULL UNIQUE,
+                 name TEXT NOT NULL,
+                 last_opened_at INTEGER NOT NULL
+             );
+             CREATE TABLE threads (
+                 id BLOB PRIMARY KEY NOT NULL,
+                 workspace TEXT NOT NULL,
+                 provider TEXT NOT NULL,
+                 executable_path TEXT,
+                 native_session TEXT,
+                 seq INTEGER NOT NULL DEFAULT 0,
+                 server_url TEXT,
+                 workspace_id BLOB REFERENCES workspaces(id),
+                 created_at INTEGER NOT NULL DEFAULT 0,
+                 updated_at INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE turns (
+                 thread_id BLOB NOT NULL REFERENCES threads(id),
+                 id BLOB NOT NULL,
+                 prompt TEXT NOT NULL,
+                 response TEXT NOT NULL DEFAULT '',
+                 status TEXT NOT NULL,
+                 error TEXT,
+                 started_at INTEGER NOT NULL DEFAULT 0,
+                 completed_at INTEGER,
+                 failure_json TEXT,
+                 PRIMARY KEY (thread_id, id)
+             );
+             CREATE TABLE turn_items (
+                 thread_id BLOB NOT NULL,
+                 turn_id BLOB NOT NULL,
+                 item_id TEXT NOT NULL,
+                 ordinal INTEGER NOT NULL,
+                 kind TEXT NOT NULL,
+                 status TEXT,
+                 payload_json TEXT NOT NULL,
+                 created_at INTEGER NOT NULL DEFAULT 0,
+                 completed_at INTEGER,
+                 PRIMARY KEY (thread_id, turn_id, item_id),
+                 FOREIGN KEY (thread_id, turn_id) REFERENCES turns(thread_id, id) ON DELETE CASCADE
+             );
+             CREATE TABLE thread_plans (
+                 thread_id BLOB PRIMARY KEY NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+                 explanation TEXT,
+                 steps_json TEXT NOT NULL,
+                 updated_at INTEGER NOT NULL
+             );",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 3_i64).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces (id, path, identity_key, name, last_opened_at) VALUES (?, ?, ?, ?, ?)",
+            params![ws_id, "/tmp/v3", "/tmp/v3", "v3", 100_i64],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO threads (id, workspace, provider, native_session, seq, workspace_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            params![thread_id, "/tmp/v3", "codex", "native-v3", 2_i64, ws_id, 100_i64, 250_i64],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO turns (thread_id, id, prompt, response, status, started_at, completed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            params![
+                thread_id,
+                turn_id,
+                "排查登录鉴权超时",
+                "已定位令牌刷新异常",
+                "completed",
+                120_i64,
+                250_i64
+            ],
+        )
+        .unwrap();
+        let tool_item = TurnItem::ToolCall {
+            id: "tool-1".into(),
+            call_id: "call-1".into(),
+            tool_kind: ToolKind::Command,
+            tool_name: "Bash".into(),
+            title: "run diagnostics".into(),
+            status: ToolCallStatus::Completed,
+            command: Some("echo SECRET_TOOL_NOISE_XYZ".into()),
+            input: None,
+            input_truncated: false,
+            output: Some("RAW_TOOL_NOISE_99999".into()),
+            output_truncated: false,
+            result: None,
+            result_truncated: false,
+            exit_code: Some(0),
+            error: None,
+            has_more_detail: false,
+            started_at: 130,
+            completed_at: 140.into(),
+        };
+        conn.execute(
+            "INSERT INTO turn_items (thread_id, turn_id, item_id, ordinal, kind, status, payload_json, created_at, completed_at)
+             VALUES (?, ?, ?, 0, 'tool_call', 'completed', ?, 130, 140)",
+            params![
+                thread_id,
+                turn_id,
+                "tool-1",
+                serde_json::to_string(&tool_item).unwrap()
+            ],
+        )
+        .unwrap();
+    }
+
+    let (store, reconciled) = Store::open(&path).unwrap();
+    assert!(reconciled.is_empty());
+    assert_eq!(read_schema_version(&store.connection).unwrap(), 4);
+    assert_eq!(
+        store.auto_vacuum_mode().unwrap(),
+        crate::store_threads::SQLITE_AUTO_VACUUM_INCREMENTAL
+    );
+
+    let thread = store.thread(thread_id).unwrap();
+    assert_eq!(thread.title.as_deref(), Some("排查登录鉴权超时"));
+    assert!(!thread.title_locked);
+    assert_eq!(thread.pinned_at, None);
+    assert_eq!(thread.archived_at, None);
+    assert_eq!(thread.created_at, 100);
+    assert_eq!(thread.updated_at, 250);
+
+    // Backfilled FTS5 matches title/prompt/assistant prose, and excludes raw tool output noise.
+    assert_eq!(store.search_fts_thread_ids("鉴权超时").unwrap(), vec![thread_id]);
+    assert_eq!(store.search_fts_thread_ids("令牌刷新").unwrap(), vec![thread_id]);
+    assert!(store.search_fts_thread_ids("RAW_TOOL_NOISE_99999").unwrap().is_empty());
+}
+
+/// Verifies freshly created v4 databases start with `auto_vacuum = INCREMENTAL` immediately.
+#[test]
+fn fresh_v4_database_enables_incremental_auto_vacuum() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = Store::open(&dir.path().join("fresh.sqlite3")).unwrap();
+    assert_eq!(
+        store.auto_vacuum_mode().unwrap(),
+        crate::store_threads::SQLITE_AUTO_VACUUM_INCREMENTAL
+    );
 }

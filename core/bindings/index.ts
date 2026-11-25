@@ -31,6 +31,7 @@ export type {
 
 export type {
   ActiveTurnSummary,
+  DeleteThreadResult,
   PendingInteractionKind,
   PendingInteractionSummary,
   ReconciledTurn,
@@ -38,6 +39,7 @@ export type {
   StreamMessage,
   Thread,
   ThreadChange,
+  ThreadDeletePreview,
   ThreadEvent,
   ThreadSnapshot,
   Turn,

@@ -17,6 +17,11 @@ use super::{
         ReconciledTurn, Thread, ThreadSnapshot, ToolCallStatus, Turn, TurnItem, TurnItemDetail,
         TurnStatus,
     },
+    search_index::{
+        DOC_KIND_ASSISTANT, DOC_KIND_PROMPT, extract_assistant_text_for_turn, upsert_title_index,
+        upsert_turn_doc_index,
+    },
+    store_threads::{derive_auto_title, ensure_incremental_auto_vacuum, migrate_to_v4},
     turn_items::{
         extract_item_detail, legacy_text_item_id, project_item_for_snapshot,
         synthesize_legacy_failure_detail,
@@ -37,7 +42,7 @@ pub const INTERRUPTED_BY_EXIT_REASON: &str = "Doot 退出时已停止本轮";
 pub const INTERRUPTED_UNSTARTED_BY_EXIT_REASON: &str = "Doot 退出时该消息尚未送达 Provider";
 
 /// Current SQLite schema version supported by this runtime build.
-pub(crate) const CURRENT_SCHEMA_VERSION: i64 = 3;
+pub(crate) const CURRENT_SCHEMA_VERSION: i64 = 4;
 
 /// Maximum number of local workspaces persisted in `agent.sqlite3`.
 /// Exceeding the cap evicts the oldest workspace with zero threads, or rejects when all workspaces hold threads.
@@ -84,12 +89,16 @@ const MIGRATIONS: &[Migration] = &[
         target_version: 3,
         apply: migrate_to_v3,
     },
+    Migration {
+        target_version: 4,
+        apply: migrate_to_v4,
+    },
 ];
 
 /// Persists workspaces, threads, turns, turn items, and execution plans behind an exclusive file lock.
 /// Owned exclusively by the runtime so no other process or module writes `agent.sqlite3`.
 pub(super) struct Store {
-    connection: Connection,
+    pub(crate) connection: Connection,
     _lock: File,
     write_tx_count: usize,
 }
@@ -105,10 +114,18 @@ impl Store {
             return Err(RuntimeError::UnsupportedDatabaseVersion);
         }
         connection.execute_batch("PRAGMA foreign_keys = ON;")?;
+        // Fresh databases set incremental auto-vacuum before creating tables so no post-migration VACUUM is needed.
+        if version == 0 {
+            connection.execute_batch("PRAGMA auto_vacuum = INCREMENTAL;")?;
+        }
         let tx = connection.transaction()?;
         apply_migrations(&tx, version)?;
         let reconciled = reconcile_interrupted_turns(&tx)?;
         tx.commit()?;
+        // Existing databases upgraded from pre-v4 schemas run one VACUUM outside a transaction to activate INCREMENTAL mode.
+        if version < CURRENT_SCHEMA_VERSION {
+            ensure_incremental_auto_vacuum(&connection)?;
+        }
         Ok((
             Self {
                 connection,
@@ -117,6 +134,11 @@ impl Store {
             },
             reconciled,
         ))
+    }
+
+    /// Increments the committed write transaction counter from sibling store modules.
+    pub(crate) fn record_write_tx(&mut self) {
+        self.write_tx_count += 1;
     }
 
     /// Returns the number of committed runtime write transactions since this store was opened.
@@ -271,10 +293,12 @@ impl Store {
         Ok(())
     }
 
-    /// Lists all persisted threads ordered by most recently updated first.
+    /// Lists all active (non-archived) threads ordered pinned-first (most recently pinned first), then by recency.
     pub fn list_threads(&self) -> Result<Vec<Thread>, RuntimeError> {
         let mut statement = self.connection.prepare(&format!(
-            "{THREAD_SELECT} ORDER BY t.updated_at DESC, t.rowid DESC"
+            "{THREAD_SELECT}
+             WHERE t.archived_at IS NULL
+             ORDER BY (t.pinned_at IS NOT NULL) DESC, t.pinned_at DESC, t.updated_at DESC, t.rowid DESC"
         ))?;
         Ok(statement
             .query_map([], read_thread)?
@@ -443,7 +467,7 @@ impl Store {
         Ok(())
     }
 
-    /// Inserts a newly started turn row and advances the thread's persisted `seq` and recency timestamps.
+    /// Inserts a newly started turn row, updates unlocked auto-title and FTS5 index, and advances `seq`.
     pub fn insert_turn(
         &mut self,
         thread_id: Uuid,
@@ -462,6 +486,15 @@ impl Store {
                 turn.started_at,
             ],
         )?;
+        let auto_title = derive_auto_title(&turn.prompt);
+        let auto_titled = tx.execute(
+            "UPDATE threads SET title = ? WHERE id = ? AND title_locked = 0 AND title IS NULL",
+            params![&auto_title, thread_id],
+        )?;
+        if auto_titled > 0 {
+            upsert_title_index(&tx, thread_id, Some(&auto_title))?;
+        }
+        upsert_turn_doc_index(&tx, thread_id, turn.id, DOC_KIND_PROMPT, &turn.prompt)?;
         advance_thread_seq(&tx, thread_id, seq, now_ms)?;
         tx.commit()?;
         self.write_tx_count += 1;
@@ -540,6 +573,15 @@ impl Store {
             )?;
         }
 
+        let assistant_text =
+            extract_assistant_text_for_turn(&tx, thread_id, checkpoint.turn_id, checkpoint.response)?;
+        upsert_turn_doc_index(
+            &tx,
+            thread_id,
+            checkpoint.turn_id,
+            DOC_KIND_ASSISTANT,
+            &assistant_text,
+        )?;
         advance_thread_seq(&tx, thread_id, seq, now_ms)?;
         tx.commit()?;
         self.write_tx_count += 1;
@@ -559,6 +601,19 @@ impl Store {
         self.write_tx_count += 1;
         Ok(())
     }
+}
+
+/// Updates `threads.seq` monotonically without disturbing conversation recency timestamps.
+pub(crate) fn advance_thread_seq_preserving_recency(
+    tx: &Transaction<'_>,
+    thread_id: Uuid,
+    seq: i64,
+) -> Result<(), rusqlite::Error> {
+    tx.execute(
+        "UPDATE threads SET seq = MAX(seq, ?) WHERE id = ?",
+        params![seq, thread_id],
+    )?;
+    Ok(())
 }
 
 /// Updates `threads.seq` monotonically and refreshes thread/workspace recency inside a transaction.
@@ -644,9 +699,13 @@ fn upsert_workspace_in_tx(
 }
 
 const THREAD_SELECT: &str =
-    "SELECT t.id, t.workspace_id, t.workspace, t.provider, t.executable_path, t.native_session, t.server_url, t.updated_at,
-        (SELECT substr(prompt, 1, 80) FROM turns WHERE thread_id = t.id ORDER BY rowid LIMIT 1) AS title
-     FROM threads t";
+    "SELECT t.id, t.workspace_id, t.workspace, t.provider, t.executable_path, t.native_session,
+         t.server_url, t.title_locked, t.pinned_at, t.archived_at, t.created_at, t.updated_at,
+         COALESCE(
+             t.title,
+             (SELECT substr(prompt, 1, 80) FROM turns WHERE thread_id = t.id ORDER BY rowid LIMIT 1)
+         ) AS title
+      FROM threads t";
 
 /// Maps a `workspaces` table row into an internal `StoredWorkspace`.
 fn read_workspace(row: &Row<'_>) -> rusqlite::Result<StoredWorkspace> {
@@ -672,7 +731,11 @@ fn read_thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
             server_url: row.get("server_url")?,
         },
         title: row.get("title")?,
+        title_locked: row.get::<_, i64>("title_locked")? != 0,
         native_session: row.get("native_session")?,
+        pinned_at: row.get("pinned_at")?,
+        archived_at: row.get("archived_at")?,
+        created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
     })
 }

@@ -42,6 +42,7 @@ export interface ThreadProjectionStoreState {
   projections: Record<string, ThreadProjection>;
   projectionOrder: string[];
   activateThread: (threadId: string | null) => Promise<void>;
+  evictThread: (threadId: string) => Promise<void>;
   retryActiveSubscription: () => Promise<void>;
   syncActiveThreadSnapshot: () => Promise<void>;
   loadTurnItemDetail: (
@@ -354,6 +355,28 @@ export function createThreadProjectionStore(
           return;
         }
         await resetAndSubscribe(threadId);
+      },
+
+      // Releases any active subscription for a deleted thread and purges its cached projection and item details.
+      evictThread: async (threadId) => {
+        if (get().activeThreadId === threadId) {
+          generation += 1;
+          recoveringGeneration = null;
+          highestGapSeq = 0;
+          set({ activeThreadId: null });
+          await releaseActiveHandle();
+        }
+        set((state) => {
+          if (!(threadId in state.projections)) return state;
+          const nextProjections = { ...state.projections };
+          delete nextProjections[threadId];
+          return {
+            projections: nextProjections,
+            projectionOrder: state.projectionOrder.filter(
+              (id) => id !== threadId,
+            ),
+          };
+        });
       },
 
       // Retries subscribing to the currently active thread after a connection or recovery failure.

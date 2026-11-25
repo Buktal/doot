@@ -6,17 +6,32 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 import {
   createThread,
+  deleteThread,
   listThreads,
   listWorkspaces,
+  previewThreadDelete,
   registerWorkspace,
   relocateWorkspace,
   removeWorkspace,
+  renameThread,
+  setThreadPinned,
 } from "@/agent/client";
+import { threadProjectionStore } from "@/agent/projectionStore";
 import { isDesktopHost, pickWorkspaceDirectory } from "@/agent/shell";
-import type { ProviderSettings, Thread, Workspace } from "@/agent/types";
+import type {
+  DeleteThreadResult,
+  ProviderSettings,
+  Thread,
+  ThreadDeletePreview,
+  Workspace,
+} from "@/agent/types";
 import type { CoreProviderId } from "@/features/providers/providerCatalog";
 import { useShellStore } from "@/features/shell/shellStore";
+import { useQuestionDraftStore } from "@/features/threads/questionDraftStore";
+import { threadViewMemory } from "@/features/threads/threadViewMemory";
+import { threadSubmitRegistry } from "@/features/threads/turnSubmitGuard";
 import { extractErrorMessage } from "@/lib/utils";
+import { selectNextActiveThreadAfterRemoval } from "./workspaceUtils";
 
 const WORKSPACES_QUERY_KEY = ["workspaces"] as const;
 export const THREADS_QUERY_KEY = ["threads"] as const;
@@ -163,6 +178,59 @@ export function useWorkspaces() {
     onError: (error) => reportError(error, "errors.createThreadFailed"),
   });
 
+  const renameThreadMutation = useMutation({
+    mutationFn: ({ threadId, title }: { threadId: string; title: string }) =>
+      renameThread({ threadId, title }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY });
+    },
+    onError: (error) => reportError(error, "errors.renameThreadFailed"),
+  });
+
+  const pinThreadMutation = useMutation({
+    mutationFn: ({ threadId, pinned }: { threadId: string; pinned: boolean }) =>
+      setThreadPinned({ threadId, pinned }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY });
+    },
+    onError: (error) => reportError(error, "errors.pinThreadFailed"),
+  });
+
+  const deleteThreadMutation = useMutation({
+    mutationFn: async (thread: Thread) => {
+      const result = await deleteThread(thread.id);
+      return { thread, result };
+    },
+    onSuccess: async ({ thread }) => {
+      // Purge all renderer-side caches and ephemeral drafts for the deleted thread before switching focus.
+      await threadProjectionStore.getState().evictThread(thread.id);
+      useShellStore.getState().clearThreadEphemeralState(thread.id);
+      threadViewMemory.clearThread(thread.id);
+      useQuestionDraftStore.getState().clearThreadDrafts(thread.id);
+      threadSubmitRegistry.clear(thread.id);
+
+      if (useShellStore.getState().activeThreadId === thread.id) {
+        const currentThreads =
+          queryClient.getQueryData<Thread[]>(THREADS_QUERY_KEY) ?? threads;
+        const fallback = selectNextActiveThreadAfterRemoval(
+          currentThreads,
+          thread,
+        );
+        if (fallback.nextThreadId !== null) {
+          selectThread(fallback.nextThreadId, fallback.workspaceId);
+        } else {
+          startNewTask(fallback.workspaceId);
+        }
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY }),
+      ]);
+    },
+    onError: (error) => reportError(error, "errors.deleteThreadFailed"),
+  });
+
   // Opens the native OS folder dialog and registers the selected local directory.
   const openWorkspaceWithPicker = useCallback(async () => {
     try {
@@ -225,6 +293,50 @@ export function useWorkspaces() {
     [createThreadMutation],
   );
 
+  // Renames a thread manually and locks its title against future automatic overwrites.
+  const renameWorkspaceThread = useCallback(
+    async (threadId: string, title: string): Promise<Thread | null> => {
+      try {
+        return await renameThreadMutation.mutateAsync({ threadId, title });
+      } catch {
+        return null;
+      }
+    },
+    [renameThreadMutation],
+  );
+
+  // Pins or unpins an active thread in its workspace list.
+  const toggleThreadPinned = useCallback(
+    async (threadId: string, pinned: boolean): Promise<Thread | null> => {
+      try {
+        return await pinThreadMutation.mutateAsync({ threadId, pinned });
+      } catch {
+        return null;
+      }
+    },
+    [pinThreadMutation],
+  );
+
+  // Queries local turn count, live execution state, and native session binding before thread deletion.
+  const inspectThreadDeleteImpact = useCallback(
+    async (threadId: string): Promise<ThreadDeletePreview> =>
+      previewThreadDelete(threadId),
+    [],
+  );
+
+  // Permanently deletes a local thread, cleans up renderer caches, and selects the next active fallback.
+  const deleteWorkspaceThread = useCallback(
+    async (thread: Thread): Promise<DeleteThreadResult | null> => {
+      try {
+        const { result } = await deleteThreadMutation.mutateAsync(thread);
+        return result;
+      } catch {
+        return null;
+      }
+    },
+    [deleteThreadMutation],
+  );
+
   // Re-checks workspace availability, Git branch state, and thread list from the host.
   const refreshWorkspaces = useCallback(async () => {
     await Promise.all([
@@ -242,12 +354,19 @@ export function useWorkspaces() {
     isBusy:
       registerMutation.isPending ||
       relocateMutation.isPending ||
-      createThreadMutation.isPending,
+      createThreadMutation.isPending ||
+      renameThreadMutation.isPending ||
+      pinThreadMutation.isPending ||
+      deleteThreadMutation.isPending,
     hostActionsAvailable: isDesktopHost(),
     openWorkspaceWithPicker,
     relocateWorkspaceWithPicker,
     removeEmptyWorkspace,
     createWorkspaceThread,
+    renameWorkspaceThread,
+    toggleThreadPinned,
+    inspectThreadDeleteImpact,
+    deleteWorkspaceThread,
     refreshWorkspaces,
   };
 }

@@ -23,6 +23,7 @@ interface QuestionDraftStoreState {
     answers: QuestionRequestDraft,
   ) => void;
   clearQuestionDraft: (requestId: string) => void;
+  clearThreadDrafts: (threadId: string) => void;
   pruneThreadClosedDrafts: (
     threadId: string,
     openRequestIds: readonly string[],
@@ -57,6 +58,25 @@ export const useQuestionDraftStore = create<QuestionDraftStoreState>((set) => ({
       return {
         drafts: next,
         draftOrder: state.draftOrder.filter((id) => id !== requestId),
+      };
+    }),
+
+  // Removes all cached multi-question drafts owned by a deleted or archived thread.
+  clearThreadDrafts: (threadId) =>
+    set((state) => {
+      let changed = false;
+      const next: Record<string, StoredQuestionDraft> = {};
+      for (const [requestId, entry] of Object.entries(state.drafts)) {
+        if (entry.threadId === threadId) {
+          changed = true;
+          continue;
+        }
+        next[requestId] = entry;
+      }
+      if (!changed) return state;
+      return {
+        drafts: next,
+        draftOrder: state.draftOrder.filter((id) => id in next),
       };
     }),
 

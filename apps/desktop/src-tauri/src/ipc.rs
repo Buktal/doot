@@ -11,8 +11,9 @@ use uuid::Uuid;
 use doot_agent_runtime::{
     AgentRuntime, RuntimeError, diagnostics,
     model::{
-        CreateThread, InteractionReply, ProviderDescription, ProviderSettings, ProviderStatus,
-        StreamMessage, Thread, ThreadSnapshot, TurnItemDetail, Workspace,
+        CreateThread, DeleteThreadResult, InteractionReply, ProviderDescription, ProviderSettings,
+        ProviderStatus, StreamMessage, Thread, ThreadDeletePreview, ThreadSnapshot, TurnItemDetail,
+        Workspace,
     },
 };
 
@@ -126,6 +127,61 @@ pub async fn agent_create_thread(
 ) -> Result<Thread, String> {
     require_main_window(&window).map_err(str::to_string)?;
     runtime.create_thread(input).await.map_err(ipc_error)
+}
+
+/// Renames a thread with a validated manual title (<= 120 chars) and locks it against auto-overwrite.
+#[tauri::command]
+pub async fn agent_rename_thread(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_id: Uuid,
+    title: String,
+) -> Result<Thread, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .rename_thread(thread_id, title)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Pins or unpins an active (non-archived) thread in its workspace list.
+#[tauri::command]
+pub async fn agent_set_thread_pinned(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_id: Uuid,
+    pinned: bool,
+) -> Result<Thread, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .set_thread_pinned(thread_id, pinned)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Returns local turn count, active execution state, and native session binding before thread deletion.
+#[tauri::command]
+pub async fn agent_preview_thread_delete(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_id: Uuid,
+) -> Result<ThreadDeletePreview, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .preview_thread_delete(thread_id)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Safely stops any active turn/pending interaction, hard-deletes local records, and reclaims SQLite pages.
+#[tauri::command]
+pub async fn agent_delete_thread(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_id: Uuid,
+) -> Result<DeleteThreadResult, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime.delete_thread(thread_id).await.map_err(ipc_error)
 }
 
 #[tauri::command]
@@ -298,7 +354,11 @@ mod tests {
                         server_url: None,
                     },
                     title: None,
+                    title_locked: false,
                     native_session: None,
+                    pinned_at: None,
+                    archived_at: None,
+                    created_at: 1,
                     updated_at: 1,
                 },
                 seq: 3,

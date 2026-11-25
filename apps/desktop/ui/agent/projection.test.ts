@@ -38,7 +38,11 @@ function makeSnapshot(
       workspace: "D:\\Project\\Doot",
       provider: { provider: "claude", executablePath: null, serverUrl: null },
       title,
+      titleLocked: false,
       nativeSession: null,
+      pinnedAt: null,
+      archivedAt: null,
+      createdAt: 1_000,
       updatedAt: 1_000 + seq,
     },
     seq,
@@ -408,6 +412,39 @@ describe("applyStreamMessage", () => {
       expect(added201.snapshot.turns[0]?.id).toBe("turn-0");
       expect(added201.snapshot.turns[200]?.id).toBe("turn-200");
     }
+  });
+
+  test("applies threadMetadataUpdated and preserves locked custom titles on subsequent turns", () => {
+    const base = makeSnapshot("t-lock", 1, []);
+    const renamed = applyStreamMessage(base, {
+      type: "event",
+      seq: 2,
+      change: {
+        type: "threadMetadataUpdated",
+        title: "锁定标题",
+        titleLocked: true,
+        pinnedAt: 5_000,
+        archivedAt: null,
+      },
+    });
+    expect(renamed.kind).toBe("applied");
+    if (renamed.kind !== "applied") return;
+    expect(renamed.snapshot.thread.title).toBe("锁定标题");
+    expect(renamed.snapshot.thread.titleLocked).toBe(true);
+    expect(renamed.snapshot.thread.pinnedAt).toBe(5_000);
+
+    const withTurn = applyStreamMessage(renamed.snapshot, {
+      type: "event",
+      seq: 3,
+      change: {
+        type: "turnAdded",
+        turn: makeTurn("u1", "First prompt must not overwrite locked title"),
+      },
+    });
+    expect(withTurn.kind).toBe("applied");
+    if (withTurn.kind !== "applied") return;
+    expect(withTurn.snapshot.thread.title).toBe("锁定标题");
+    expect(withTurn.snapshot.thread.titleLocked).toBe(true);
   });
 });
 
@@ -822,5 +859,23 @@ describe("ThreadProjectionStore", () => {
     fetchedSnapshot = makeSnapshot("t1", 1, [makeTurn("u1", "hi")]);
     await store.getState().syncActiveThreadSnapshot();
     expect(store.getState().projections.t1?.snapshot?.seq).toBe(3);
+  });
+
+  test("evictThread unsubscribes active thread and purges cached projection and item details", async () => {
+    const fake = createFakeTransport();
+    fake.snapshots.set("t1", makeSnapshot("t1", 2, [makeTurn("u1", "hi")]));
+    fake.snapshots.set("t2", makeSnapshot("t2", 1, [makeTurn("u2", "keep")]));
+
+    const store = createThreadProjectionStore(fake.transport);
+    await store.getState().activateThread("t2");
+    await store.getState().activateThread("t1");
+    expect(store.getState().activeThreadId).toBe("t1");
+    expect(store.getState().projections.t1).toBeDefined();
+
+    await store.getState().evictThread("t1");
+    expect(store.getState().activeThreadId).toBeNull();
+    expect(store.getState().projections.t1).toBeUndefined();
+    expect(store.getState().projections.t2).toBeDefined();
+    expect(fake.unsubscribeCalls[fake.unsubscribeCalls.length - 1]).toBe("t1");
   });
 });

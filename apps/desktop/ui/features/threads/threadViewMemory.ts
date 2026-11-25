@@ -116,6 +116,12 @@ export class ThreadViewMemory {
     return changed;
   }
 
+  // Removes remembered scroll position and disclosure keys for a deleted thread.
+  clearThread(threadId: string): void {
+    if (!this.entries.delete(threadId)) return;
+    this.notify(threadId);
+  }
+
   // Subscribes to disclosure state changes for a single thread and returns an unsubscribe cleanup function.
   subscribe(threadId: string, listener: () => void): () => void {
     let threadListeners = this.listeners.get(threadId);

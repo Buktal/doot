@@ -6,6 +6,11 @@
 export type ActiveTurnSummary = { threadId: string, threadTitle: string | null, provider: string, turnId: string, status: TurnStatus, pendingRequests: number, };
 
 /**
+ * Outcome reported after permanently deleting a local thread and running incremental vacuum.
+ */
+export type DeleteThreadResult = { threadId: string, stoppedActiveTurn: boolean, closedPendingInteractions: number, reclaimedPages: number, };
+
+/**
  * Thread-level structured execution plan persisted across turns.
  */
 export type ExecutionPlan = { explanation: string | null, steps: Array<PlanStep>, updatedAt: number, };
@@ -63,9 +68,14 @@ export type RuntimeExitSummary = { shuttingDown: boolean, activeTurns: Array<Act
  */
 export type StreamMessage = { "type": "snapshot", snapshot: ThreadSnapshot, } | { "type": "event" } & ThreadEvent;
 
-export type Thread = { id: string, workspaceId: string | null, workspace: string, provider: ProviderSettings, title: string | null, nativeSession: string | null, updatedAt: number, };
+export type Thread = { id: string, workspaceId: string | null, workspace: string, provider: ProviderSettings, title: string | null, titleLocked: boolean, nativeSession: string | null, pinnedAt: number | null, archivedAt: number | null, createdAt: number, updatedAt: number, };
 
-export type ThreadChange = { "type": "turnAdded", turn: Turn, } | { "type": "textDelta", turnId: string, itemId: string, text: string, } | { "type": "turnItemUpserted", turnId: string, item: TurnItem, } | { "type": "turnItemDelta", turnId: string, itemId: string, field: TurnItemDeltaField, text: string, replace: boolean, truncated: boolean, } | { "type": "planUpdated", plan: ExecutionPlan, } | { "type": "turnState", turnId: string, status: TurnStatus, error: string | null, failure: FailureDetail | null, completedAt: number | null, } | { "type": "interactionOpened", request: InteractionRequest, } | { "type": "interactionClosed", requestId: string, };
+export type ThreadChange = { "type": "turnAdded", turn: Turn, } | { "type": "textDelta", turnId: string, itemId: string, text: string, } | { "type": "turnItemUpserted", turnId: string, item: TurnItem, } | { "type": "turnItemDelta", turnId: string, itemId: string, field: TurnItemDeltaField, text: string, replace: boolean, truncated: boolean, } | { "type": "planUpdated", plan: ExecutionPlan, } | { "type": "turnState", turnId: string, status: TurnStatus, error: string | null, failure: FailureDetail | null, completedAt: number | null, } | { "type": "interactionOpened", request: InteractionRequest, } | { "type": "interactionClosed", requestId: string, } | { "type": "threadMetadataUpdated", title: string | null, titleLocked: boolean, pinnedAt: number | null, archivedAt: number | null, };
+
+/**
+ * Impact summary displayed before permanently deleting a local thread.
+ */
+export type ThreadDeletePreview = { threadId: string, threadTitle: string | null, provider: string, localTurnCount: number, hasActiveTurn: boolean, pendingInteractionCount: number, hasNativeSession: boolean, isArchived: boolean, };
 
 export type ThreadEvent = { seq: number, change: ThreadChange, };
 

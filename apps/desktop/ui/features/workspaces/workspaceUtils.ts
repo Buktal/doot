@@ -2,7 +2,14 @@
  * Pure formatting and grouping utilities for recent workspaces and their bound threads.
  * Kept React-free so sidebar filtering, grouping, and recency formatting remain directly testable.
  */
+import { MAX_THREAD_TITLE_CHARS } from "@/agent/client";
 import type { Thread, Workspace } from "@/agent/types";
+
+/** Number of unpinned threads shown by default per workspace before rendering the "Show more" control. */
+export const DEFAULT_VISIBLE_UNPINNED_THREADS = 10;
+
+/** Incremental number of additional unpinned threads revealed per "Show more" click. */
+export const SHOW_MORE_THREADS_STEP = 10;
 
 const PROVIDER_DISPLAY_LABELS: Readonly<Record<string, string>> = {
   codex: "Codex",
@@ -35,7 +42,97 @@ export function providerDisplayLabel(providerId: string): string {
   return PROVIDER_DISPLAY_LABELS[providerId] ?? providerId;
 }
 
-// Groups threads under their owning workspace and applies case-insensitive search filtering.
+// Sorts active threads pinned-first (most recently pinned first), then by most recently updated.
+export function sortWorkspaceThreads(threads: readonly Thread[]): Thread[] {
+  return [...threads].sort((a, b) => {
+    const aPinned = a.pinnedAt !== null;
+    const bPinned = b.pinnedAt !== null;
+    if (aPinned !== bPinned) return aPinned ? -1 : 1;
+    if (
+      a.pinnedAt !== null &&
+      b.pinnedAt !== null &&
+      a.pinnedAt !== b.pinnedAt
+    ) {
+      return b.pinnedAt - a.pinnedAt;
+    }
+    return b.updatedAt - a.updatedAt;
+  });
+}
+
+// Returns all pinned threads plus up to `unpinnedLimit` unpinned threads (or all when filtering).
+export function sliceVisibleWorkspaceThreads(
+  threads: readonly Thread[],
+  unpinnedLimit: number,
+  showAll: boolean,
+): { visible: Thread[]; remainingCount: number } {
+  if (showAll) {
+    return { visible: [...threads], remainingCount: 0 };
+  }
+  const pinned: Thread[] = [];
+  const unpinned: Thread[] = [];
+  for (const thread of threads) {
+    if (thread.pinnedAt !== null) {
+      pinned.push(thread);
+    } else {
+      unpinned.push(thread);
+    }
+  }
+  const boundedLimit = Math.max(0, unpinnedLimit);
+  const visibleUnpinned = unpinned.slice(0, boundedLimit);
+  return {
+    visible: [...pinned, ...visibleUnpinned],
+    remainingCount: Math.max(0, unpinned.length - visibleUnpinned.length),
+  };
+}
+
+// Selects the next active thread in the same workspace after removing `removedThread`, or null to return to Home.
+export function selectNextActiveThreadAfterRemoval(
+  threads: readonly Thread[],
+  removedThread: Thread,
+): { nextThreadId: string | null; workspaceId: string | null } {
+  const removedPathKey = normalizePathForMatch(removedThread.workspace);
+  const sameWorkspace = sortWorkspaceThreads(
+    threads.filter((thread) => {
+      if (thread.archivedAt !== null) return false;
+      if (removedThread.workspaceId && thread.workspaceId) {
+        return thread.workspaceId === removedThread.workspaceId;
+      }
+      return normalizePathForMatch(thread.workspace) === removedPathKey;
+    }),
+  );
+  const removedIndex = sameWorkspace.findIndex(
+    (thread) => thread.id === removedThread.id,
+  );
+  const remaining = sameWorkspace.filter(
+    (thread) => thread.id !== removedThread.id,
+  );
+  if (remaining.length === 0) {
+    return { nextThreadId: null, workspaceId: removedThread.workspaceId };
+  }
+  const targetIndex =
+    removedIndex >= 0 ? Math.min(removedIndex, remaining.length - 1) : 0;
+  const next = remaining[targetIndex] ?? null;
+  return {
+    nextThreadId: next?.id ?? null,
+    workspaceId: next?.workspaceId ?? removedThread.workspaceId,
+  };
+}
+
+// Trims and validates a user-entered manual thread title against the 120-character limit.
+export function validateThreadTitleInput(
+  raw: string,
+): { ok: true; title: string } | { ok: false; reason: "empty" | "too-long" } {
+  const normalized = raw.replace(/[\r\n]+/g, " ").trim();
+  if (normalized.length === 0) {
+    return { ok: false, reason: "empty" };
+  }
+  if (Array.from(normalized).length > MAX_THREAD_TITLE_CHARS) {
+    return { ok: false, reason: "too-long" };
+  }
+  return { ok: true, title: normalized };
+}
+
+// Groups active (non-archived) threads under their owning workspace, preserving pinned-first order and search filtering.
 export function groupThreadsByWorkspace(
   workspaces: readonly Workspace[],
   threads: readonly Thread[],
@@ -51,6 +148,7 @@ export function groupThreadsByWorkspace(
 
   const unmatchedThreads: Thread[] = [];
   for (const thread of threads) {
+    if (thread.archivedAt !== null) continue;
     const ownerId =
       (thread.workspaceId && threadsByWorkspaceId.has(thread.workspaceId)
         ? thread.workspaceId
@@ -65,7 +163,9 @@ export function groupThreadsByWorkspace(
 
   const groups: WorkspaceThreadGroup[] = [];
   for (const workspace of workspaces) {
-    const owned = threadsByWorkspaceId.get(workspace.id) ?? [];
+    const owned = sortWorkspaceThreads(
+      threadsByWorkspaceId.get(workspace.id) ?? [],
+    );
     if (!query) {
       groups.push({ workspace, threads: owned });
       continue;
@@ -79,7 +179,10 @@ export function groupThreadsByWorkspace(
     }
   }
 
-  return { groups, unmatchedThreads };
+  return {
+    groups,
+    unmatchedThreads: sortWorkspaceThreads(unmatchedThreads),
+  };
 }
 
 // Checks whether a workspace's name, path, or Git branch matches the normalized search query.

@@ -4,9 +4,14 @@
 import { describe, expect, test } from "bun:test";
 import type { Thread, Workspace } from "@/agent/types";
 import {
+  DEFAULT_VISIBLE_UNPINNED_THREADS,
   formatRelativeTime,
   groupThreadsByWorkspace,
+  selectNextActiveThreadAfterRemoval,
+  sliceVisibleWorkspaceThreads,
+  sortWorkspaceThreads,
   truncatePathMiddle,
+  validateThreadTitleInput,
 } from "./workspaceUtils";
 
 const WS_DOOT: Workspace = {
@@ -35,7 +40,11 @@ const THREAD_A: Thread = {
   workspace: "D:\\Project\\Doot",
   provider: { provider: "codex", executablePath: null, serverUrl: null },
   title: "Fix sidebar layout",
+  titleLocked: false,
   nativeSession: "sess-1",
+  pinnedAt: null,
+  archivedAt: null,
+  createdAt: 2000,
   updatedAt: 2500,
 };
 
@@ -45,9 +54,30 @@ const THREAD_B: Thread = {
   workspace: "d:\\docs\\plainnotes\\",
   provider: { provider: "claude", executablePath: null, serverUrl: null },
   title: null,
+  titleLocked: false,
   nativeSession: null,
+  pinnedAt: null,
+  archivedAt: null,
+  createdAt: 1000,
   updatedAt: 1500,
 };
+
+// Builds a test Thread fixture with sensible active-thread defaults.
+function makeThread(overrides: Partial<Thread> & { id: string }): Thread {
+  return {
+    workspaceId: "ws-doot",
+    workspace: "D:\\Project\\Doot",
+    provider: { provider: "codex", executablePath: null, serverUrl: null },
+    title: overrides.id,
+    titleLocked: false,
+    nativeSession: null,
+    pinnedAt: null,
+    archivedAt: null,
+    createdAt: 1000,
+    updatedAt: 1000,
+    ...overrides,
+  };
+}
 
 describe("groupThreadsByWorkspace", () => {
   test("groups threads by workspaceId with normalized path fallback", () => {
@@ -104,5 +134,124 @@ describe("truncatePathMiddle", () => {
     expect(shortened.length).toBe(28);
     expect(shortened.includes("…")).toBe(true);
     expect(shortened.endsWith("ProjectName")).toBe(true);
+  });
+});
+
+describe("thread organization helpers", () => {
+  test("sorts pinned threads first (most recently pinned first) and excludes archived threads from workspace groups", () => {
+    const tOld = makeThread({ id: "t-old", updatedAt: 100 });
+    const tNew = makeThread({ id: "t-new", updatedAt: 500 });
+    const tPin1 = makeThread({ id: "t-pin-1", updatedAt: 200, pinnedAt: 1000 });
+    const tPin2 = makeThread({ id: "t-pin-2", updatedAt: 50, pinnedAt: 2000 });
+    const tArchived = makeThread({
+      id: "t-archived",
+      updatedAt: 9999,
+      archivedAt: 3000,
+    });
+
+    const sorted = sortWorkspaceThreads([tOld, tNew, tPin1, tPin2]);
+    expect(sorted.map((t) => t.id)).toEqual([
+      "t-pin-2",
+      "t-pin-1",
+      "t-new",
+      "t-old",
+    ]);
+
+    const grouped = groupThreadsByWorkspace(
+      [WS_DOOT],
+      [tOld, tNew, tPin1, tPin2, tArchived],
+      "",
+    );
+    expect(grouped.groups[0]?.threads.map((t) => t.id)).toEqual([
+      "t-pin-2",
+      "t-pin-1",
+      "t-new",
+      "t-old",
+    ]);
+  });
+
+  test("slices all pinned threads plus bounded unpinned batches until showAll is enabled", () => {
+    const pinned = [
+      makeThread({ id: "p-1", pinnedAt: 2000 }),
+      makeThread({ id: "p-2", pinnedAt: 1000 }),
+    ];
+    const unpinned = Array.from({ length: 14 }, (_, idx) =>
+      makeThread({ id: `u-${idx}`, updatedAt: 1000 - idx }),
+    );
+    const all = [...pinned, ...unpinned];
+
+    const firstPage = sliceVisibleWorkspaceThreads(
+      all,
+      DEFAULT_VISIBLE_UNPINNED_THREADS,
+      false,
+    );
+    expect(firstPage.visible).toHaveLength(12);
+    expect(firstPage.visible.slice(0, 2).map((t) => t.id)).toEqual([
+      "p-1",
+      "p-2",
+    ]);
+    expect(firstPage.remainingCount).toBe(4);
+
+    const filtered = sliceVisibleWorkspaceThreads(
+      all,
+      DEFAULT_VISIBLE_UNPINNED_THREADS,
+      true,
+    );
+    expect(filtered.visible).toHaveLength(16);
+    expect(filtered.remainingCount).toBe(0);
+  });
+
+  test("selects next active thread in the same workspace or falls back to Home keeping workspaceId", () => {
+    const t1 = makeThread({ id: "t-1", updatedAt: 300 });
+    const t2 = makeThread({ id: "t-2", updatedAt: 200 });
+    const t3 = makeThread({ id: "t-3", updatedAt: 100 });
+    const otherWs = makeThread({
+      id: "t-other",
+      workspaceId: "ws-notes",
+      workspace: WS_NOTES.path,
+      updatedAt: 900,
+    });
+
+    // Deleting top thread picks the next thread in the same workspace.
+    expect(
+      selectNextActiveThreadAfterRemoval([t1, t2, t3, otherWs], t1),
+    ).toEqual({
+      nextThreadId: "t-2",
+      workspaceId: "ws-doot",
+    });
+
+    // Deleting last thread in workspace picks previous sibling.
+    expect(
+      selectNextActiveThreadAfterRemoval([t1, t2, t3, otherWs], t3),
+    ).toEqual({
+      nextThreadId: "t-2",
+      workspaceId: "ws-doot",
+    });
+
+    // Deleting sole thread in workspace returns null nextThreadId while keeping workspaceId.
+    expect(selectNextActiveThreadAfterRemoval([t1, otherWs], t1)).toEqual({
+      nextThreadId: null,
+      workspaceId: "ws-doot",
+    });
+  });
+
+  test("validates manual thread titles against empty and 120-character bounds", () => {
+    expect(validateThreadTitleInput("   \n\t ")).toEqual({
+      ok: false,
+      reason: "empty",
+    });
+    const exact120 = "会".repeat(120);
+    expect(validateThreadTitleInput(`  ${exact120}  `)).toEqual({
+      ok: true,
+      title: exact120,
+    });
+    expect(validateThreadTitleInput("会".repeat(121))).toEqual({
+      ok: false,
+      reason: "too-long",
+    });
+    expect(validateThreadTitleInput("  First line\nSecond line  ")).toEqual({
+      ok: true,
+      title: "First line Second line",
+    });
   });
 });

@@ -1,0 +1,281 @@
+/**
+ * Renders one ZCode-styled thread row inside a workspace sidebar group.
+ * Supports pinned indicators, right-click and hover `···` menus, and CJK-IME-safe inline renaming.
+ */
+import { MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { MAX_THREAD_TITLE_CHARS } from "@/agent/client";
+import type { Thread } from "@/agent/types";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  formatRelativeTime,
+  providerDisplayLabel,
+  validateThreadTitleInput,
+} from "@/features/workspaces/workspaceUtils";
+import { isImeComposing } from "@/lib/shortcuts";
+import { cn } from "@/lib/utils";
+
+interface SidebarThreadRowProps {
+  thread: Thread;
+  isSelected: boolean;
+  locale: string;
+  onSelect: () => void;
+  onRename: (thread: Thread, title: string) => Promise<boolean>;
+  onTogglePin: (thread: Thread, pinned: boolean) => Promise<void>;
+  onRequestDelete: (thread: Thread) => void;
+}
+
+// Displays a single sidebar session item with inline rename and context/overflow action menu.
+export function SidebarThreadRow({
+  thread,
+  isSelected,
+  locale,
+  onSelect,
+  onRename,
+  onTogglePin,
+  onRequestDelete,
+}: SidebarThreadRowProps) {
+  const { t } = useTranslation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draftTitle, setDraftTitle] = useState("");
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [savingRename, setSavingRename] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  // Prevents blur from re-submitting or fighting an explicit Enter/Escape resolution.
+  const renameSettledRef = useRef(false);
+
+  const isPinned = thread.pinnedAt !== null;
+  const providerLabel = providerDisplayLabel(thread.provider.provider);
+  const displayTitle =
+    thread.title ??
+    t("sidebar.newThreadFallbackTitle", {
+      provider: providerLabel,
+    });
+
+  useEffect(() => {
+    if (!editing) return;
+    const input = inputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [editing]);
+
+  // Enters inline rename mode pre-populated with the thread's current title.
+  const beginRename = () => {
+    renameSettledRef.current = false;
+    setMenuOpen(false);
+    setDraftTitle(thread.title ?? "");
+    setRenameError(null);
+    setEditing(true);
+  };
+
+  // Cancels inline editing and restores the persisted title.
+  const cancelRename = () => {
+    renameSettledRef.current = true;
+    setEditing(false);
+    setRenameError(null);
+  };
+
+  // Validates and persists the inline rename input, returning focus on validation failure.
+  const commitRename = async (allowEmptyCancel: boolean) => {
+    if (savingRename || renameSettledRef.current) return;
+    const validation = validateThreadTitleInput(draftTitle);
+    if (!validation.ok) {
+      if (allowEmptyCancel && validation.reason === "empty") {
+        cancelRename();
+        return;
+      }
+      setRenameError(
+        validation.reason === "empty"
+          ? t("sidebar.renameEmptyError")
+          : t("sidebar.renameTooLongError"),
+      );
+      inputRef.current?.focus();
+      return;
+    }
+
+    if (thread.titleLocked && validation.title === thread.title) {
+      cancelRename();
+      return;
+    }
+
+    renameSettledRef.current = true;
+    setSavingRename(true);
+    setRenameError(null);
+    const saved = await onRename(thread, validation.title);
+    setSavingRename(false);
+    if (saved) {
+      setEditing(false);
+    } else {
+      renameSettledRef.current = false;
+      setRenameError(t("errors.renameThreadFailed"));
+      inputRef.current?.focus();
+    }
+  };
+
+  // Handles Enter/Escape inside the rename field while yielding to active CJK IME composition.
+  const handleRenameKeyDown = (
+    event: React.KeyboardEvent<HTMLInputElement>,
+  ) => {
+    if (isImeComposing(event.nativeEvent)) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void commitRename(false);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelRename();
+    }
+  };
+
+  // Opens the session action menu on right-click along the session row button.
+  const handleContextMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (editing) return;
+    event.preventDefault();
+    setMenuOpen(true);
+  };
+
+  if (editing) {
+    return (
+      <div className="flex flex-col gap-1 px-1 py-0.5">
+        <input
+          ref={inputRef}
+          type="text"
+          value={draftTitle}
+          maxLength={MAX_THREAD_TITLE_CHARS + 20}
+          disabled={savingRename}
+          aria-label={t("sidebar.renameInputLabel")}
+          aria-invalid={renameError !== null}
+          onChange={(event) => {
+            setDraftTitle(event.target.value);
+            if (renameError) setRenameError(null);
+          }}
+          onKeyDown={handleRenameKeyDown}
+          onBlur={() => void commitRename(true)}
+          className={cn(
+            "h-7 w-full min-w-0 rounded-md border bg-input px-2 text-ui-control text-foreground focus-visible:outline-none focus-visible:ring-1",
+            renameError
+              ? "border-destructive focus-visible:ring-destructive"
+              : "border-input-border focus-visible:border-ring focus-visible:ring-ring",
+          )}
+        />
+        {renameError && (
+          <span className="px-1 text-ui-xs text-destructive">
+            {renameError}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        "group/thread relative flex h-8 w-full items-center gap-1 rounded-lg px-2 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+        isSelected
+          ? "bg-selected font-medium text-foreground"
+          : "text-muted-foreground",
+      )}
+    >
+      <button
+        type="button"
+        onClick={onSelect}
+        onContextMenu={handleContextMenu}
+        title={displayTitle}
+        className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left text-ui-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {isPinned && (
+          <Pin
+            aria-label={t("sidebar.pinnedBadge")}
+            className="size-3 shrink-0 text-muted-foreground"
+          />
+        )}
+        <span className="truncate">{displayTitle}</span>
+      </button>
+
+      <div className="relative flex shrink-0 items-center">
+        <span
+          className={cn(
+            "font-mono text-ui-xs text-subtle-foreground transition-opacity",
+            menuOpen
+              ? "opacity-0"
+              : "group-hover/thread:opacity-0 group-focus-within/thread:opacity-0",
+          )}
+        >
+          {formatRelativeTime(thread.updatedAt, locale)}
+        </span>
+
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger
+            render={
+              <button
+                type="button"
+                aria-label={t("sidebar.threadMoreActions")}
+                onClick={(event) => event.stopPropagation()}
+                className={cn(
+                  "absolute right-0 inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-opacity hover:bg-surface-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  menuOpen
+                    ? "opacity-100"
+                    : "opacity-0 group-hover/thread:opacity-100 group-focus-within/thread:opacity-100",
+                )}
+              />
+            }
+          >
+            <MoreHorizontal className="size-3.5" />
+          </DropdownMenuTrigger>
+
+          <DropdownMenuContent
+            align="end"
+            side="bottom"
+            sideOffset={4}
+            className="w-40 rounded-lg border border-border bg-popover p-1 text-popover-foreground"
+          >
+            <DropdownMenuItem
+              onClick={beginRename}
+              className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
+            >
+              <Pencil className="size-3.5" />
+              <span>{t("sidebar.renameThread")}</span>
+            </DropdownMenuItem>
+
+            <DropdownMenuItem
+              onClick={() => void onTogglePin(thread, !isPinned)}
+              className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
+            >
+              {isPinned ? (
+                <>
+                  <PinOff className="size-3.5" />
+                  <span>{t("sidebar.unpinThread")}</span>
+                </>
+              ) : (
+                <>
+                  <Pin className="size-3.5" />
+                  <span>{t("sidebar.pinThread")}</span>
+                </>
+              )}
+            </DropdownMenuItem>
+
+            <DropdownMenuSeparator />
+
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => onRequestDelete(thread)}
+              className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
+            >
+              <Trash2 className="size-3.5" />
+              <span>{t("sidebar.deleteThread")}</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </div>
+  );
+}

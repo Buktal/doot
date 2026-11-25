@@ -55,6 +55,7 @@ interface ShellState {
   startNewTask: (workspaceId?: string | null) => void;
   setThreadDraft: (threadId: string, draft: string) => void;
   setThreadSendError: (threadId: string, error: string | null) => void;
+  clearThreadEphemeralState: (threadId: string) => void;
   setSettingsSection: (section: SettingsSection) => void;
   openProviderSettings: (provider?: CoreProviderId) => void;
   setSelectedSettingsProvider: (provider: CoreProviderId) => void;
@@ -193,6 +194,29 @@ export const useShellStore = create<ShellState>((set, get) => ({
         MAX_CACHED_THREADS,
       );
       return { threadSendErrors: record, threadSendErrorOrder: order };
+    }),
+
+  // Purges all ephemeral draft and send-error state belonging to a deleted or archived thread.
+  clearThreadEphemeralState: (threadId) =>
+    set((state) => {
+      const hasDraft = threadId in state.threadDrafts;
+      const hasError = threadId in state.threadSendErrors;
+      if (!hasDraft && !hasError) return state;
+      const nextDrafts = hasDraft
+        ? { ...state.threadDrafts }
+        : state.threadDrafts;
+      if (hasDraft) delete nextDrafts[threadId];
+      const nextErrors = hasError
+        ? { ...state.threadSendErrors }
+        : state.threadSendErrors;
+      if (hasError) delete nextErrors[threadId];
+      return {
+        threadDrafts: nextDrafts,
+        threadSendErrors: nextErrors,
+        threadSendErrorOrder: hasError
+          ? state.threadSendErrorOrder.filter((id) => id !== threadId)
+          : state.threadSendErrorOrder,
+      };
     }),
 
   // Selects the active category inside the ZCode-style settings view.

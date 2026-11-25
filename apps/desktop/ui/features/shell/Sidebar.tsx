@@ -1,25 +1,19 @@
 /**
  * Renders the full-height ZCode-style workspace sidebar on the left edge of the outer shell.
- * Pairs a clean brand header, flat primary actions, expandable search, recent workspace/thread tree, and compact footer.
+ * Pairs a clean brand header, flat primary actions, expandable search, workspace/thread tree, delete modal, and compact footer.
  */
 import {
-  AlertTriangle,
-  ChevronDown,
-  ChevronRight,
   FolderOpen,
   FolderPlus,
   Monitor,
   Moon,
-  Plus,
   PlusCircle,
-  RefreshCw,
   Search,
   Settings,
   Sun,
-  Trash2,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ThemePreference } from "@/agent/shell";
 import type { Thread, Workspace } from "@/agent/types";
@@ -33,13 +27,11 @@ import {
 import { useCoreProviders } from "@/features/providers/useCoreProviders";
 import { useShellStore } from "@/features/shell/shellStore";
 import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
-import {
-  formatRelativeTime,
-  groupThreadsByWorkspace,
-  providerDisplayLabel,
-} from "@/features/workspaces/workspaceUtils";
+import { groupThreadsByWorkspace } from "@/features/workspaces/workspaceUtils";
 import { formatShortcutKeys, getShortcutSpec } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+import { ThreadDeleteDialog } from "./ThreadDeleteDialog";
+import { WorkspaceSidebarGroup } from "./WorkspaceSidebarGroup";
 
 // Selects the icon representing the currently active theme preference.
 function ThemeIcon({ theme }: { theme: ThemePreference }) {
@@ -75,9 +67,16 @@ export function Sidebar() {
     relocateWorkspaceWithPicker,
     removeEmptyWorkspace,
     createWorkspaceThread,
+    renameWorkspaceThread,
+    toggleThreadPinned,
+    inspectThreadDeleteImpact,
+    deleteWorkspaceThread,
   } = useWorkspaces();
 
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
+  const [pendingDeleteThread, setPendingDeleteThread] = useState<Thread | null>(
+    null,
+  );
 
   const isMac = platform === "macos";
   const hasFilter = sidebarFilter.trim().length > 0;
@@ -106,6 +105,32 @@ export function Sidebar() {
       providerId: activeProvider.meta.id,
     });
   };
+
+  // Persists a manually edited sidebar thread title.
+  const handleRenameThread = useCallback(
+    async (thread: Thread, title: string): Promise<boolean> => {
+      const updated = await renameWorkspaceThread(thread.id, title);
+      return updated !== null;
+    },
+    [renameWorkspaceThread],
+  );
+
+  // Toggles pin state for a thread row.
+  const handleTogglePinThread = useCallback(
+    async (thread: Thread, pinned: boolean): Promise<void> => {
+      await toggleThreadPinned(thread.id, pinned);
+    },
+    [toggleThreadPinned],
+  );
+
+  // Executes confirmed deletion for the thread currently staged in the confirmation modal.
+  const handleConfirmDeleteThread = useCallback(
+    async (thread: Thread): Promise<boolean> => {
+      const result = await deleteWorkspaceThread(thread);
+      return result !== null;
+    },
+    [deleteWorkspaceThread],
+  );
 
   return (
     <aside
@@ -265,6 +290,7 @@ export function Sidebar() {
                     activeThreadId={activeThreadId}
                     isSelectedWorkspace={isSelectedWorkspace}
                     isCollapsed={isCollapsed}
+                    isFiltering={hasFilter}
                     locale={i18n.language}
                     hostActionsAvailable={hostActionsAvailable}
                     onToggleCollapse={() =>
@@ -281,6 +307,9 @@ export function Sidebar() {
                     onRemoveEmpty={() =>
                       void removeEmptyWorkspace(workspace.id)
                     }
+                    onRenameThread={handleRenameThread}
+                    onTogglePinThread={handleTogglePinThread}
+                    onRequestDeleteThread={setPendingDeleteThread}
                   />
                 );
               })}
@@ -341,164 +370,13 @@ export function Sidebar() {
           </Tooltip>
         </div>
       </div>
+
+      <ThreadDeleteDialog
+        thread={pendingDeleteThread}
+        onInspectImpact={inspectThreadDeleteImpact}
+        onConfirmDelete={handleConfirmDeleteThread}
+        onClose={() => setPendingDeleteThread(null)}
+      />
     </aside>
-  );
-}
-
-interface WorkspaceSidebarGroupProps {
-  workspace: Workspace;
-  threads: Thread[];
-  activeThreadId: string | null;
-  isSelectedWorkspace: boolean;
-  isCollapsed: boolean;
-  locale: string;
-  hostActionsAvailable: boolean;
-  onToggleCollapse: () => void;
-  onSelectWorkspace: () => void;
-  onSelectThread: (thread: Thread) => void;
-  onQuickNewThread: () => void;
-  onRelocate: () => void;
-  onRemoveEmpty: () => void;
-}
-
-// Renders one workspace folder header and its bound thread list in ZCode's sidebar style.
-function WorkspaceSidebarGroup({
-  workspace,
-  threads,
-  activeThreadId,
-  isSelectedWorkspace,
-  isCollapsed,
-  locale,
-  hostActionsAvailable,
-  onToggleCollapse,
-  onSelectWorkspace,
-  onSelectThread,
-  onQuickNewThread,
-  onRelocate,
-  onRemoveEmpty,
-}: WorkspaceSidebarGroupProps) {
-  const { t } = useTranslation();
-
-  return (
-    <div className="flex flex-col gap-0.5">
-      <div
-        className={cn(
-          "group flex h-8 items-center justify-between gap-1 rounded-lg px-1.5 transition-colors hover:bg-sidebar-accent",
-          isSelectedWorkspace && "bg-selected",
-        )}
-      >
-        <div className="flex min-w-0 flex-1 items-center gap-1">
-          <button
-            type="button"
-            aria-label={workspace.name}
-            aria-expanded={!isCollapsed}
-            onClick={onToggleCollapse}
-            className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-subtle-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {isCollapsed ? (
-              <ChevronRight className="size-3" />
-            ) : (
-              <ChevronDown className="size-3" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            title={workspace.path}
-            onClick={onSelectWorkspace}
-            className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-ui-control font-medium text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {workspace.available ? (
-              <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" />
-            ) : (
-              <AlertTriangle className="size-3.5 shrink-0 text-warning" />
-            )}
-            <span className="truncate">{workspace.name}</span>
-          </button>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-0.5">
-          {!workspace.available ? (
-            <button
-              type="button"
-              disabled={!hostActionsAvailable}
-              title={t("sidebar.relocateWorkspace")}
-              onClick={onRelocate}
-              className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-ui-xs font-medium text-warning hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <RefreshCw className="size-3" />
-              <span>{t("sidebar.workspaceMissing")}</span>
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                aria-label={t("sidebar.newThreadInWorkspace", {
-                  name: workspace.name,
-                })}
-                title={t("sidebar.newThreadInWorkspace", {
-                  name: workspace.name,
-                })}
-                onClick={onQuickNewThread}
-                className="inline-flex size-6 items-center justify-center rounded-md text-subtle-foreground opacity-0 transition-opacity hover:bg-surface-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
-              >
-                <Plus className="size-3.5" />
-              </button>
-              {threads.length === 0 && (
-                <button
-                  type="button"
-                  aria-label={t("sidebar.removeWorkspace")}
-                  title={t("sidebar.removeWorkspace")}
-                  onClick={onRemoveEmpty}
-                  className="inline-flex size-6 items-center justify-center rounded-md text-subtle-foreground opacity-0 transition-opacity hover:bg-surface-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
-                >
-                  <Trash2 className="size-3" />
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-
-      {!isCollapsed && (
-        <div className="flex flex-col gap-0.5 pl-5">
-          {threads.length === 0 ? (
-            <span className="px-2 py-1 text-ui-xs text-subtle-foreground">
-              {t("sidebar.noThreadsInWorkspace")}
-            </span>
-          ) : (
-            threads.map((thread) => {
-              const isSelected = activeThreadId === thread.id;
-              const providerLabel = providerDisplayLabel(
-                thread.provider.provider,
-              );
-              const title =
-                thread.title ??
-                t("sidebar.newThreadFallbackTitle", {
-                  provider: providerLabel,
-                });
-              return (
-                <button
-                  key={thread.id}
-                  type="button"
-                  onClick={() => onSelectThread(thread)}
-                  className={cn(
-                    "flex h-8 w-full items-center justify-between gap-2 rounded-lg px-2 text-left text-ui-control transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    isSelected
-                      ? "bg-selected font-medium text-foreground"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  <span className="truncate">{title}</span>
-                  <span className="shrink-0 font-mono text-ui-xs text-subtle-foreground">
-                    {formatRelativeTime(thread.updatedAt, locale)}
-                  </span>
-                </button>
-              );
-            })
-          )}
-        </div>
-      )}
-    </div>
   );
 }

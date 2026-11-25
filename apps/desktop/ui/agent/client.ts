@@ -12,6 +12,7 @@ import {
 } from "./projection";
 import type {
   CreateThreadInput,
+  DeleteThreadResult,
   ExecutionPlan,
   InteractionReply,
   InteractionRequest,
@@ -19,6 +20,7 @@ import type {
   ProviderStatus,
   StreamMessage,
   Thread,
+  ThreadDeletePreview,
   ThreadSnapshot,
   Turn,
   TurnItemDetail,
@@ -27,6 +29,9 @@ import type {
 
 // Sentinel reason returned outside the desktop WebView so UI renders a localized message.
 export const BROWSER_PREVIEW_UNAVAILABLE_REASON = "DESKTOP_HOST_REQUIRED";
+
+/** Mirrored from core/src/store_threads.rs::MAX_THREAD_TITLE_CHARS. */
+export const MAX_THREAD_TITLE_CHARS = 120;
 
 /** Mirrored from core/src/error.rs::RuntimeError::RequestClosed. */
 export const RUNTIME_ERROR_REQUEST_CLOSED = "交互请求已经关闭或不存在";
@@ -255,10 +260,23 @@ export async function removeWorkspace(workspaceId: string): Promise<void> {
   await invoke("agent_remove_workspace", { workspaceId });
 }
 
-// Lists all persisted threads ordered by most recently updated first.
+// Orders active threads matching core/src/store.rs: pinned first (most recently pinned first), then updatedAt DESC.
+function compareActiveThreads(a: Thread, b: Thread): number {
+  const aPinned = a.pinnedAt !== null;
+  const bPinned = b.pinnedAt !== null;
+  if (aPinned !== bPinned) return aPinned ? -1 : 1;
+  if (a.pinnedAt !== null && b.pinnedAt !== null && a.pinnedAt !== b.pinnedAt) {
+    return b.pinnedAt - a.pinnedAt;
+  }
+  return b.updatedAt - a.updatedAt;
+}
+
+// Lists all active (non-archived) persisted threads ordered pinned-first, then by recency.
 export async function listThreads(): Promise<Thread[]> {
   if (!isTauri()) {
-    return [...previewThreads].sort((a, b) => b.updatedAt - a.updatedAt);
+    return previewThreads
+      .filter((thread) => thread.archivedAt === null)
+      .sort(compareActiveThreads);
   }
   return invoke<Thread[]>("agent_threads");
 }
@@ -267,19 +285,170 @@ export async function listThreads(): Promise<Thread[]> {
 export async function createThread(input: CreateThreadInput): Promise<Thread> {
   if (!isTauri()) {
     const workspace = await registerWorkspace(input.workspace);
+    const now = Date.now();
     const created: Thread = {
       id: crypto.randomUUID(),
       workspaceId: workspace.id,
       workspace: workspace.path,
       provider: input.provider,
       title: null,
+      titleLocked: false,
       nativeSession: null,
-      updatedAt: Date.now(),
+      pinnedAt: null,
+      archivedAt: null,
+      createdAt: now,
+      updatedAt: now,
     };
     previewThreads = [created, ...previewThreads];
     return created;
   }
   return invoke<Thread>("agent_create_thread", { input });
+}
+
+// Renames a thread with a validated manual title (<= 120 chars) and locks it against automatic overwrites.
+export async function renameThread(params: {
+  threadId: string;
+  title: string;
+}): Promise<Thread> {
+  if (!isTauri()) {
+    const normalized = params.title.replace(/[\r\n]+/g, " ").trim();
+    if (!normalized) {
+      throw new Error("会话标题不能为空");
+    }
+    if (Array.from(normalized).length > MAX_THREAD_TITLE_CHARS) {
+      throw new Error("会话标题不能超过 120 个字符");
+    }
+    const existing = previewThreads.find(
+      (entry) => entry.id === params.threadId,
+    );
+    if (!existing) {
+      throw new Error("线程不存在");
+    }
+    const updated: Thread = {
+      ...existing,
+      title: normalized,
+      titleLocked: true,
+    };
+    previewThreads = previewThreads.map((entry) =>
+      entry.id === params.threadId ? updated : entry,
+    );
+    const state = getPreviewThreadState(params.threadId);
+    state.seq += 1;
+    emitPreviewEvent(params.threadId, {
+      type: "event",
+      seq: state.seq,
+      change: {
+        type: "threadMetadataUpdated",
+        title: updated.title,
+        titleLocked: updated.titleLocked,
+        pinnedAt: updated.pinnedAt,
+        archivedAt: updated.archivedAt,
+      },
+    });
+    return { ...updated };
+  }
+  return invoke<Thread>("agent_rename_thread", {
+    threadId: params.threadId,
+    title: params.title,
+  });
+}
+
+// Pins or unpins a non-archived thread in its workspace list.
+export async function setThreadPinned(params: {
+  threadId: string;
+  pinned: boolean;
+}): Promise<Thread> {
+  if (!isTauri()) {
+    const existing = previewThreads.find(
+      (entry) => entry.id === params.threadId,
+    );
+    if (!existing) {
+      throw new Error("线程不存在");
+    }
+    if (params.pinned && existing.archivedAt !== null) {
+      throw new Error("已归档会话无法置顶");
+    }
+    const updated: Thread = {
+      ...existing,
+      pinnedAt: params.pinned ? Date.now() : null,
+    };
+    previewThreads = previewThreads.map((entry) =>
+      entry.id === params.threadId ? updated : entry,
+    );
+    const state = getPreviewThreadState(params.threadId);
+    state.seq += 1;
+    emitPreviewEvent(params.threadId, {
+      type: "event",
+      seq: state.seq,
+      change: {
+        type: "threadMetadataUpdated",
+        title: updated.title,
+        titleLocked: updated.titleLocked,
+        pinnedAt: updated.pinnedAt,
+        archivedAt: updated.archivedAt,
+      },
+    });
+    return { ...updated };
+  }
+  return invoke<Thread>("agent_set_thread_pinned", {
+    threadId: params.threadId,
+    pinned: params.pinned,
+  });
+}
+
+// Summarizes local turn count, live activity, and native session binding before thread deletion.
+export async function previewThreadDelete(
+  threadId: string,
+): Promise<ThreadDeletePreview> {
+  if (!isTauri()) {
+    const existing = previewThreads.find((entry) => entry.id === threadId);
+    if (!existing) {
+      throw new Error("线程不存在");
+    }
+    const state = previewStates.get(threadId);
+    const turns = state?.turns ?? [];
+    const hasActiveTurn = turns.some(
+      (turn) => !isTurnStatusTerminal(turn.status),
+    );
+    return {
+      threadId: existing.id,
+      threadTitle: existing.title,
+      provider: existing.provider.provider,
+      localTurnCount: turns.length,
+      hasActiveTurn,
+      pendingInteractionCount: state?.requests.length ?? 0,
+      hasNativeSession: Boolean(existing.nativeSession?.trim()),
+      isArchived: existing.archivedAt !== null,
+    };
+  }
+  return invoke<ThreadDeletePreview>("agent_preview_thread_delete", {
+    threadId,
+  });
+}
+
+// Safely stops any active turn, hard-deletes local records, and reclaims SQLite pages.
+export async function deleteThread(
+  threadId: string,
+): Promise<DeleteThreadResult> {
+  if (!isTauri()) {
+    const existing = previewThreads.find((entry) => entry.id === threadId);
+    if (!existing) {
+      throw new Error("线程不存在");
+    }
+    const state = previewStates.get(threadId);
+    const stoppedActiveTurn =
+      state?.turns.some((turn) => !isTurnStatusTerminal(turn.status)) ?? false;
+    const closedPendingInteractions = state?.requests.length ?? 0;
+    previewThreads = previewThreads.filter((entry) => entry.id !== threadId);
+    previewStates.delete(threadId);
+    return {
+      threadId,
+      stoppedActiveTurn,
+      closedPendingInteractions,
+      reclaimedPages: 0,
+    };
+  }
+  return invoke<DeleteThreadResult>("agent_delete_thread", { threadId });
 }
 
 // Submits one user turn with a caller-generated idempotent turnId to prevent duplicate execution.
@@ -314,8 +483,10 @@ export async function sendTurn(params: {
       thread.id === params.threadId
         ? {
             ...thread,
-            title:
-              thread.title ?? params.prompt.slice(0, THREAD_TITLE_MAX_CHARS),
+            title: thread.titleLocked
+              ? thread.title
+              : (thread.title ??
+                params.prompt.slice(0, THREAD_TITLE_MAX_CHARS)),
             updatedAt: startedAt,
           }
         : thread,
