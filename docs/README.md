@@ -8,6 +8,7 @@
 - [ADR 0001 · 使用用户安装的 Agent CLI](adr/0001-use-user-agent-cli.md)
 - [ADR 0002 · 双轨 Provider 接入](adr/0002-two-track-provider-access.md)
 - [ADR 0003 · 本地数据所有权与版本保护](adr/0003-local-data-ownership.md)
+- [ADR 0004 · 轮次项合批流式持久化与工具输出上界分层](adr/0004-batched-turn-items-and-bounded-tool-output.md)
 
 ## 协作
 
