@@ -34,6 +34,7 @@ import type {
 } from "@/agent/types";
 import type { CoreProviderId } from "@/features/providers/providerCatalog";
 import { useShellStore } from "@/features/shell/shellStore";
+import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage/useStorageQuota";
 import { useQuestionDraftStore } from "@/features/threads/questionDraftStore";
 import { threadViewMemory } from "@/features/threads/threadViewMemory";
 import { threadSubmitRegistry } from "@/features/threads/turnSubmitGuard";
@@ -199,6 +200,7 @@ export function useWorkspaces() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: STORAGE_QUOTA_QUERY_KEY }),
       ]);
       if (initialDraft && initialDraft.trim().length > 0) {
         setThreadDraft(thread.id, initialDraft);
@@ -299,6 +301,7 @@ export function useWorkspaces() {
         queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ARCHIVED_THREADS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: STORAGE_QUOTA_QUERY_KEY }),
       ]);
     },
     onError: (error) => reportError(error, "errors.deleteThreadFailed"),
@@ -321,6 +324,7 @@ export function useWorkspaces() {
         queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ARCHIVED_THREADS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: STORAGE_QUOTA_QUERY_KEY }),
       ]);
     },
     onError: (error) => reportError(error, "errors.deleteThreadFailed"),
@@ -476,12 +480,13 @@ export function useWorkspaces() {
     [batchDeleteArchivedMutation],
   );
 
-  // Re-checks workspace availability, Git branch state, and thread lists from the host.
+  // Re-checks workspace availability, Git branch state, thread lists, and storage quota from the host.
   const refreshWorkspaces = useCallback(async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY }),
       queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY }),
       queryClient.invalidateQueries({ queryKey: ARCHIVED_THREADS_QUERY_KEY }),
+      queryClient.invalidateQueries({ queryKey: STORAGE_QUOTA_QUERY_KEY }),
     ]);
   }, [queryClient]);
 

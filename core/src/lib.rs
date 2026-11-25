@@ -3,12 +3,18 @@ pub mod diagnostics;
 mod error;
 #[cfg(test)]
 mod exit_tests;
+mod export;
+#[cfg(test)]
+mod export_tests;
 mod failure;
 #[cfg(test)]
 mod interaction_tests;
 mod live;
 pub mod model;
 mod search_index;
+mod storage_quota;
+#[cfg(test)]
+mod storage_quota_tests;
 mod store;
 mod store_threads;
 #[cfg(test)]
@@ -41,6 +47,11 @@ pub use store::{
     INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_BY_RESTART_REASON,
     INTERRUPTED_UNSTARTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
 };
+pub use storage_quota::{
+    DEFAULT_HISTORY_QUOTA_BYTES, DEFAULT_WARNING_THRESHOLD_PERCENT, HISTORY_QUOTA_ENV_VAR,
+    StorageQuotaConfig,
+};
+use storage_quota::QUOTA_EVENT_CAPACITY;
 use store::{Store, StoredWorkspace};
 pub use store_threads::MAX_THREAD_TITLE_CHARS;
 pub use terminal::{MAX_SNAPSHOT_PREVIEW_BYTES, MAX_STRUCTURED_ITEM_BYTES, MAX_TOOL_OUTPUT_BYTES};
@@ -71,11 +82,15 @@ struct RuntimeInner {
     providers: BTreeMap<&'static str, Arc<dyn ProviderAdapter>>,
     reconciled_turns: Vec<ReconciledTurn>,
     streaming: StreamingConfig,
+    quota_events: broadcast::Sender<StorageQuotaStatus>,
     state: Mutex<State>,
 }
 
 struct State {
     store: Store,
+    quota: StorageQuotaConfig,
+    quota_events: broadcast::Sender<StorageQuotaStatus>,
+    last_quota_status: Option<StorageQuotaStatus>,
     connections: HashMap<Uuid, Connection>,
     live_turns: HashMap<Uuid, LiveTurnState>,
     thread_seqs: HashMap<Uuid, i64>,
@@ -110,16 +125,47 @@ impl AgentRuntime {
         database_path: &Path,
         providers: impl IntoIterator<Item = Arc<dyn ProviderAdapter>>,
     ) -> Result<Self, RuntimeError> {
-        Self::open_with_streaming(database_path, providers, StreamingConfig::default())
+        Self::open_with_options(
+            database_path,
+            providers,
+            StreamingConfig::default(),
+            StorageQuotaConfig::from_env(),
+        )
+    }
+
+    /// Opens the runtime with an explicit storage quota configuration for deterministic quota enforcement and testing.
+    pub fn open_with_quota(
+        database_path: &Path,
+        providers: impl IntoIterator<Item = Arc<dyn ProviderAdapter>>,
+        quota: StorageQuotaConfig,
+    ) -> Result<Self, RuntimeError> {
+        Self::open_with_options(database_path, providers, StreamingConfig::default(), quota)
     }
 
     /// Opens the runtime with custom batch and checkpoint intervals for deterministic timing tests.
+    #[cfg(test)]
     pub(crate) fn open_with_streaming(
         database_path: &Path,
         providers: impl IntoIterator<Item = Arc<dyn ProviderAdapter>>,
         streaming: StreamingConfig,
     ) -> Result<Self, RuntimeError> {
+        Self::open_with_options(
+            database_path,
+            providers,
+            streaming,
+            StorageQuotaConfig::from_env(),
+        )
+    }
+
+    /// Opens the runtime with explicit streaming and storage quota configurations.
+    fn open_with_options(
+        database_path: &Path,
+        providers: impl IntoIterator<Item = Arc<dyn ProviderAdapter>>,
+        streaming: StreamingConfig,
+        quota: StorageQuotaConfig,
+    ) -> Result<Self, RuntimeError> {
         let (store, reconciled_turns) = Store::open(database_path)?;
+        let (quota_events, _) = broadcast::channel(QUOTA_EVENT_CAPACITY);
         Ok(Self {
             inner: Arc::new(RuntimeInner {
                 providers: providers
@@ -128,8 +174,12 @@ impl AgentRuntime {
                     .collect(),
                 reconciled_turns,
                 streaming,
+                quota_events: quota_events.clone(),
                 state: Mutex::new(State {
                     store,
+                    quota,
+                    quota_events,
+                    last_quota_status: None,
                     connections: HashMap::new(),
                     live_turns: HashMap::new(),
                     thread_seqs: HashMap::new(),
@@ -312,11 +362,13 @@ impl AgentRuntime {
         if state.shutting_down {
             return Err(RuntimeError::ShuttingDown);
         }
+        state.ensure_writable_quota()?;
         state.store.insert_thread_with_workspace(
             canonical_workspace.as_ref(),
             &mut thread,
             now_ms,
         )?;
+        state.publish_quota_if_changed();
         Ok(thread)
     }
 
@@ -396,6 +448,7 @@ impl AgentRuntime {
                 .then_some(())
                 .ok_or(RuntimeError::CommandConflict);
         }
+        state.ensure_writable_quota()?;
         let provider = self.provider(&record.provider.provider)?;
         if state
             .connections
@@ -420,6 +473,7 @@ impl AgentRuntime {
         let seq =
             state.broadcast_change(thread_id, ThreadChange::TurnAdded { turn: turn.clone() })?;
         state.store.insert_turn(thread_id, &turn, seq, now_ms)?;
+        state.publish_quota_if_changed();
         state
             .live_turns
             .insert(thread_id, LiveTurnState::new(&turn));
@@ -691,6 +745,7 @@ impl State {
         self.store
             .persist_turn_checkpoint(thread_id, &checkpoint, seq, now_ms)?;
         live.mark_persisted();
+        self.publish_quota_if_changed();
         Ok(())
     }
 
@@ -769,6 +824,7 @@ impl State {
             };
             self.store
                 .persist_turn_checkpoint(thread_id, &checkpoint, seq, now_ms)?;
+            self.publish_quota_if_changed();
         }
         if status.is_terminal() {
             self.live_turns.remove(&thread_id);

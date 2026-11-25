@@ -7,7 +7,9 @@ import {
   AlertCircle,
   AlertTriangle,
   Archive,
+  ArrowRight,
   ArrowUp,
+  HardDrive,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -35,6 +37,8 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { useShellStore } from "@/features/shell/shellStore";
+import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
+import { useStorageQuota } from "@/features/storage/useStorageQuota";
 import { providerDisplayLabel } from "@/features/workspaces/workspaceUtils";
 import { isImeComposing, matchAppShortcut } from "@/lib/shortcuts";
 import { extractErrorMessage } from "@/lib/utils";
@@ -93,6 +97,10 @@ export function ThreadView({
     (state) => state.threadSendErrors[thread.id] ?? null,
   );
   const setThreadSendError = useShellStore((state) => state.setThreadSendError);
+  const openArchiveSettings = useShellStore(
+    (state) => state.openArchiveSettings,
+  );
+  const { isReadOnly: quotaReadOnly } = useStorageQuota();
   const exitSettling = useLifecycleStore((state) => state.exitSettling);
   const reconciledTurns = useLifecycleStore((state) => state.reconciledTurns);
   const dismissedRecoveryTurnIds = useLifecycleStore(
@@ -270,6 +278,7 @@ export function ThreadView({
   const sendDisabled =
     !hasDraft ||
     isArchived ||
+    quotaReadOnly ||
     workspaceMissing ||
     isSubmitting ||
     isConfirmingRecovery ||
@@ -292,6 +301,7 @@ export function ThreadView({
     if (
       !pendingRecovery ||
       isArchived ||
+      quotaReadOnly ||
       workspaceMissing ||
       activeTurnRunning ||
       isConfirmingRecovery ||
@@ -335,6 +345,7 @@ export function ThreadView({
     async (failedTurnId: string, failedPrompt: string) => {
       if (
         isArchived ||
+        quotaReadOnly ||
         workspaceMissing ||
         activeTurnRunning ||
         isConfirmingRecovery ||
@@ -367,6 +378,7 @@ export function ThreadView({
       isArchived,
       isConfirmingRecovery,
       pendingRecovery,
+      quotaReadOnly,
       setThreadSendError,
       submitGuard,
       t,
@@ -377,7 +389,13 @@ export function ThreadView({
 
   // Dispatches one idempotent turn reading live draft state and clearing it before releasing the guard lock.
   const handleSend = async () => {
-    if (isArchived || workspaceMissing || activeTurnRunning || exitSettling) {
+    if (
+      isArchived ||
+      quotaReadOnly ||
+      workspaceMissing ||
+      activeTurnRunning ||
+      exitSettling
+    ) {
       return;
     }
     await dispatchIdempotentTurn({
@@ -529,6 +547,7 @@ export function ThreadView({
           pendingInteractionTurnId={pendingRequests[0]?.turnId ?? null}
           retryDisabled={
             isArchived ||
+            quotaReadOnly ||
             workspaceMissing ||
             isSubmitting ||
             isConfirmingRecovery ||
@@ -549,15 +568,18 @@ export function ThreadView({
         />
       )}
 
-      {!isArchived && pendingRecovery && pendingRequests.length === 0 && (
-        <ThreadRecoveryBanner
-          recovery={pendingRecovery}
-          workspaceMissing={workspaceMissing}
-          isConfirming={isConfirmingRecovery}
-          onConfirmContinue={() => void handleConfirmRecovery()}
-          onDismiss={() => dismissRecoveryTurn(pendingRecovery.turnId)}
-        />
-      )}
+      {!isArchived &&
+        !quotaReadOnly &&
+        pendingRecovery &&
+        pendingRequests.length === 0 && (
+          <ThreadRecoveryBanner
+            recovery={pendingRecovery}
+            workspaceMissing={workspaceMissing}
+            isConfirming={isConfirmingRecovery}
+            onConfirmContinue={() => void handleConfirmRecovery()}
+            onDismiss={() => dismissRecoveryTurn(pendingRecovery.turnId)}
+          />
+        )}
 
       {!isArchived && (
         <InteractionDock
@@ -596,6 +618,42 @@ export function ThreadView({
                 <span>{t("archive.restoreToContinue")}</span>
               </Button>
             )}
+          </div>
+        ) : quotaReadOnly && !activeTurnRunning ? (
+          <div
+            data-testid="quota-composer-readonly"
+            className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive bg-destructive-surface px-4 py-3 text-destructive-surface-foreground"
+          >
+            <div className="flex min-w-0 flex-1 items-start gap-2.5">
+              <HardDrive className="mt-0.5 size-4 shrink-0 text-destructive" />
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-ui-control font-semibold">
+                  {t("storage.composerReadOnlyTitle")}
+                </span>
+                <span className="text-ui-sm">
+                  {t("storage.composerReadOnlyDescription")}
+                </span>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <ThreadExportMenu
+                thread={projectedThread}
+                label={t("export.exportCurrentSession")}
+                buttonVariant="outline"
+                testId="quota-composer-export"
+              />
+              <Button
+                type="button"
+                data-testid="quota-composer-cleanup"
+                size="sm"
+                variant="secondary"
+                onClick={openArchiveSettings}
+                className="shrink-0 gap-1.5 text-ui-control"
+              >
+                <span>{t("storage.goToCleanupAction")}</span>
+                <ArrowRight className="size-3.5" />
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="mx-auto flex w-full max-w-3xl flex-col rounded-2xl border border-border bg-panel shadow-composer-soft transition-colors focus-within:border-border-hover">

@@ -57,6 +57,8 @@ pub fn run() {
             ipc::agent_delete_archived_threads,
             ipc::agent_preview_thread_delete,
             ipc::agent_delete_thread,
+            ipc::agent_storage_quota,
+            ipc::agent_export_thread,
             ipc::agent_snapshot,
             ipc::agent_get_turn_item_detail,
             ipc::agent_send,

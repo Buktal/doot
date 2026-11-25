@@ -4,6 +4,8 @@
  */
 import {
   Archive,
+  FileCode2,
+  FileText,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -13,7 +15,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MAX_THREAD_TITLE_CHARS } from "@/agent/client";
-import type { Thread } from "@/agent/types";
+import type { Thread, ThreadExportFormat } from "@/agent/types";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,6 +39,7 @@ interface SidebarThreadRowProps {
   onRename: (thread: Thread, title: string) => Promise<boolean>;
   onTogglePin: (thread: Thread, pinned: boolean) => Promise<void>;
   onArchive: (thread: Thread) => Promise<void>;
+  onExport: (thread: Thread, format: ThreadExportFormat) => Promise<void>;
   onRequestDelete: (thread: Thread) => void;
 }
 
@@ -49,6 +52,7 @@ export function SidebarThreadRow({
   onRename,
   onTogglePin,
   onArchive,
+  onExport,
   onRequestDelete,
 }: SidebarThreadRowProps) {
   const { t } = useTranslation();
@@ -245,7 +249,7 @@ export function SidebarThreadRow({
             align="end"
             side="bottom"
             sideOffset={4}
-            className="w-40 rounded-lg border border-border bg-popover p-1 text-popover-foreground"
+            className="w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground"
           >
             <DropdownMenuItem
               onClick={beginRename}
@@ -278,6 +282,26 @@ export function SidebarThreadRow({
             >
               <Archive className="size-3.5" />
               <span>{t("sidebar.archiveThread")}</span>
+            </DropdownMenuItem>
+
+            <DropdownMenuSeparator />
+
+            <DropdownMenuItem
+              data-testid="sidebar-export-markdown"
+              onClick={() => void onExport(thread, "markdown")}
+              className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
+            >
+              <FileText className="size-3.5" />
+              <span>{t("sidebar.exportMarkdown")}</span>
+            </DropdownMenuItem>
+
+            <DropdownMenuItem
+              data-testid="sidebar-export-json"
+              onClick={() => void onExport(thread, "json")}
+              className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
+            >
+              <FileCode2 className="size-3.5" />
+              <span>{t("sidebar.exportJson")}</span>
             </DropdownMenuItem>
 
             <DropdownMenuSeparator />

@@ -33,6 +33,8 @@ pub enum RuntimeError {
     ActiveTurnCannotArchive,
     #[error("已归档会话为只读状态，请先恢复后再发送消息")]
     ArchivedThreadReadOnly,
+    #[error("本地历史存储已达上限，当前处于只读模式，请导出备份或删除旧会话后重试")]
+    StorageQuotaExceeded,
     #[error("命令 ID 已用于其他消息")]
     CommandConflict,
     #[error("请选择有效的工作目录")]
@@ -78,6 +80,7 @@ impl RuntimeError {
             Self::ArchivedThreadCannotPin => "已归档会话无法置顶",
             Self::ActiveTurnCannotArchive => "会话有正在执行的轮次或待处理交互，请先停止后再归档",
             Self::ArchivedThreadReadOnly => "已归档会话为只读状态，请先恢复后再发送消息",
+            Self::StorageQuotaExceeded => "本地历史存储已达上限",
             Self::CommandConflict => "命令 ID 已用于其他消息",
             Self::WorkspaceNotFound => "请选择有效的工作目录",
             Self::WorkspaceHasThreads => "该工作区仍有线程，无法直接移除",

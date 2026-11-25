@@ -741,7 +741,7 @@ pub(crate) fn read_thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
 }
 
 /// Maps a `turns` query row into the public `Turn` model (without hydrating `items`).
-fn read_turn(row: &Row<'_>) -> rusqlite::Result<Turn> {
+pub(crate) fn read_turn(row: &Row<'_>) -> rusqlite::Result<Turn> {
     // Status values persist as strings; parse failures surface as column type errors so the contract crate never depends on rusqlite.
     let status = row.get::<_, String>("status")?;
     let failure_json: Option<String> = row.get("failure_json")?;

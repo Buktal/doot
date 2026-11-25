@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Thread, Workspace } from "@/agent/types";
+import type { Thread, ThreadExportFormat, Workspace } from "@/agent/types";
 import {
   DEFAULT_VISIBLE_UNPINNED_THREADS,
   SHOW_MORE_THREADS_STEP,
@@ -31,6 +31,7 @@ export interface WorkspaceSidebarGroupProps {
   isFiltering: boolean;
   locale: string;
   hostActionsAvailable: boolean;
+  quotaReadOnly: boolean;
   onToggleCollapse: () => void;
   onSelectWorkspace: () => void;
   onSelectThread: (thread: Thread) => void;
@@ -40,6 +41,7 @@ export interface WorkspaceSidebarGroupProps {
   onRenameThread: (thread: Thread, title: string) => Promise<boolean>;
   onTogglePinThread: (thread: Thread, pinned: boolean) => Promise<void>;
   onArchiveThread: (thread: Thread) => Promise<void>;
+  onExportThread: (thread: Thread, format: ThreadExportFormat) => Promise<void>;
   onRequestDeleteThread: (thread: Thread) => void;
 }
 
@@ -53,6 +55,7 @@ export function WorkspaceSidebarGroup({
   isFiltering,
   locale,
   hostActionsAvailable,
+  quotaReadOnly,
   onToggleCollapse,
   onSelectWorkspace,
   onSelectThread,
@@ -62,6 +65,7 @@ export function WorkspaceSidebarGroup({
   onRenameThread,
   onTogglePinThread,
   onArchiveThread,
+  onExportThread,
   onRequestDeleteThread,
 }: WorkspaceSidebarGroupProps) {
   const { t } = useTranslation();
@@ -129,14 +133,19 @@ export function WorkspaceSidebarGroup({
             <>
               <button
                 type="button"
+                disabled={quotaReadOnly}
                 aria-label={t("sidebar.newThreadInWorkspace", {
                   name: workspace.name,
                 })}
-                title={t("sidebar.newThreadInWorkspace", {
-                  name: workspace.name,
-                })}
+                title={
+                  quotaReadOnly
+                    ? t("sidebar.newThreadBlockedByQuota")
+                    : t("sidebar.newThreadInWorkspace", {
+                        name: workspace.name,
+                      })
+                }
                 onClick={onQuickNewThread}
-                className="inline-flex size-6 items-center justify-center rounded-md text-subtle-foreground opacity-0 transition-opacity hover:bg-surface-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+                className="inline-flex size-6 items-center justify-center rounded-md text-subtle-foreground opacity-0 transition-opacity hover:bg-surface-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 group-hover:opacity-100"
               >
                 <Plus className="size-3.5" />
               </button>
@@ -174,6 +183,7 @@ export function WorkspaceSidebarGroup({
                   onRename={onRenameThread}
                   onTogglePin={onTogglePinThread}
                   onArchive={onArchiveThread}
+                  onExport={onExportThread}
                   onRequestDelete={onRequestDeleteThread}
                 />
               ))}
