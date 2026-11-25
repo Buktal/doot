@@ -69,6 +69,7 @@ export function Sidebar() {
     createWorkspaceThread,
     renameWorkspaceThread,
     toggleThreadPinned,
+    archiveWorkspaceThread,
     inspectThreadDeleteImpact,
     deleteWorkspaceThread,
   } = useWorkspaces();
@@ -121,6 +122,14 @@ export function Sidebar() {
       await toggleThreadPinned(thread.id, pinned);
     },
     [toggleThreadPinned],
+  );
+
+  // Archives an idle thread from the sidebar row menu.
+  const handleArchiveThread = useCallback(
+    async (thread: Thread): Promise<void> => {
+      await archiveWorkspaceThread(thread);
+    },
+    [archiveWorkspaceThread],
   );
 
   // Executes confirmed deletion for the thread currently staged in the confirmation modal.
@@ -309,6 +318,7 @@ export function Sidebar() {
                     }
                     onRenameThread={handleRenameThread}
                     onTogglePinThread={handleTogglePinThread}
+                    onArchiveThread={handleArchiveThread}
                     onRequestDeleteThread={setPendingDeleteThread}
                   />
                 );

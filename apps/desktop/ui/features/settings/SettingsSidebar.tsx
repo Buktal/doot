@@ -3,6 +3,7 @@
  * Provides a back-to-workspace pill, live settings search input, and grouped category links.
  */
 import {
+  Archive,
   ArrowLeft,
   Box,
   Info,
@@ -24,7 +25,7 @@ import { cn } from "@/lib/utils";
 
 interface SettingsNavItem {
   id: SettingsSection;
-  group: "basic" | "diagnostics";
+  group: "basic" | "data" | "diagnostics";
   labelKey: string;
   keywords: readonly string[];
   icon: typeof SlidersHorizontal;
@@ -73,6 +74,25 @@ const SETTINGS_NAV_ITEMS: readonly SettingsNavItem[] = [
     icon: Keyboard,
   },
   {
+    id: "archive",
+    group: "data",
+    labelKey: "settings.navArchive",
+    keywords: [
+      "archive",
+      "archived",
+      "history",
+      "cleanup",
+      "delete",
+      "restore",
+      "归档",
+      "归档管理",
+      "历史",
+      "清理",
+      "恢复",
+    ],
+    icon: Archive,
+  },
+  {
     id: "about",
     group: "diagnostics",
     labelKey: "settings.navAbout",
@@ -100,6 +120,7 @@ export function SettingsSidebar() {
         item.keywords.some((keyword) => keyword.includes(query)),
   );
   const basicItems = filtered.filter((item) => item.group === "basic");
+  const dataItems = filtered.filter((item) => item.group === "data");
   const diagnosticItems = filtered.filter(
     (item) => item.group === "diagnostics",
   );
@@ -159,6 +180,35 @@ export function SettingsSidebar() {
               {t("settings.groupBasic")}
             </div>
             {basicItems.map((item) => {
+              const Icon = item.icon;
+              const active = settingsSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSettingsSection(item.id)}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-ui-control transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    active
+                      ? "bg-selected font-medium text-foreground"
+                      : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                  )}
+                >
+                  <Icon className="size-4 shrink-0" />
+                  <span className="truncate">{t(item.labelKey)}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {dataItems.length > 0 && (
+          <div className="flex flex-col gap-0.5">
+            <div className="px-2.5 pb-1 text-ui-xs font-medium text-subtle-foreground">
+              {t("settings.groupData")}
+            </div>
+            {dataItems.map((item) => {
               const Icon = item.icon;
               const active = settingsSection === item.id;
               return (

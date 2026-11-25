@@ -19,6 +19,9 @@ import {
   turnItemDetailKey,
 } from "./projection";
 import type {
+  ArchivedThreadsQuery,
+  BatchDeleteThreadsResult,
+  BatchThreadDeletePreview,
   CreateThreadInput,
   DeleteThreadResult,
   ExecutionPlan,
@@ -291,9 +294,15 @@ export async function relocateWorkspace(
   return invoke<Workspace>("agent_relocate_workspace", { workspaceId, path });
 }
 
-// Removes an empty workspace from the recent list when no threads are bound to it.
+// Removes an empty workspace from the recent list when no threads (active or archived) are bound to it.
 export async function removeWorkspace(workspaceId: string): Promise<void> {
   if (!isTauri()) {
+    const hasThreads = previewThreads.some(
+      (thread) => thread.workspaceId === workspaceId,
+    );
+    if (hasThreads) {
+      throw new Error("该工作区仍有线程，无法直接移除");
+    }
     previewWorkspaces = previewWorkspaces.filter((ws) => ws.id !== workspaceId);
     return;
   }
@@ -436,6 +445,194 @@ export async function setThreadPinned(params: {
   });
 }
 
+// Archives an idle thread (auto-unpinning it) while rejecting threads with active turns or pending interactions.
+export async function archiveThread(threadId: string): Promise<Thread> {
+  if (!isTauri()) {
+    const existing = previewThreads.find((entry) => entry.id === threadId);
+    if (!existing) {
+      throw new Error("线程不存在");
+    }
+    const state = previewStates.get(threadId);
+    const hasActiveTurn =
+      state?.turns.some((turn) => !isTurnStatusTerminal(turn.status)) ?? false;
+    const hasPendingRequests = (state?.requests.length ?? 0) > 0;
+    if (hasActiveTurn || hasPendingRequests) {
+      throw new Error("会话有正在执行的轮次或待处理交互，请先停止后再归档");
+    }
+    const updated: Thread = {
+      ...existing,
+      pinnedAt: null,
+      archivedAt: existing.archivedAt ?? Date.now(),
+    };
+    previewThreads = previewThreads.map((entry) =>
+      entry.id === threadId ? updated : entry,
+    );
+    const previewState = getPreviewThreadState(threadId);
+    previewState.seq += 1;
+    emitPreviewEvent(threadId, {
+      type: "event",
+      seq: previewState.seq,
+      change: {
+        type: "threadMetadataUpdated",
+        title: updated.title,
+        titleLocked: updated.titleLocked,
+        pinnedAt: updated.pinnedAt,
+        archivedAt: updated.archivedAt,
+      },
+    });
+    return { ...updated };
+  }
+  return invoke<Thread>("agent_archive_thread", { threadId });
+}
+
+// Restores an archived thread back to its workspace's active thread list.
+export async function restoreThread(threadId: string): Promise<Thread> {
+  if (!isTauri()) {
+    const existing = previewThreads.find((entry) => entry.id === threadId);
+    if (!existing) {
+      throw new Error("线程不存在");
+    }
+    const updated: Thread = {
+      ...existing,
+      archivedAt: null,
+    };
+    previewThreads = previewThreads.map((entry) =>
+      entry.id === threadId ? updated : entry,
+    );
+    const previewState = getPreviewThreadState(threadId);
+    previewState.seq += 1;
+    emitPreviewEvent(threadId, {
+      type: "event",
+      seq: previewState.seq,
+      change: {
+        type: "threadMetadataUpdated",
+        title: updated.title,
+        titleLocked: updated.titleLocked,
+        pinnedAt: updated.pinnedAt,
+        archivedAt: updated.archivedAt,
+      },
+    });
+    return { ...updated };
+  }
+  return invoke<Thread>("agent_restore_thread", { threadId });
+}
+
+// Lists archived threads filtered by workspace, keyword, and sort order.
+export async function listArchivedThreads(
+  query?: Partial<ArchivedThreadsQuery>,
+): Promise<Thread[]> {
+  const normalized: ArchivedThreadsQuery = {
+    workspaceId: query?.workspaceId ?? null,
+    query: query?.query ?? null,
+    sort: query?.sort ?? "updatedAt",
+  };
+  if (!isTauri()) {
+    const needle = normalized.query?.trim().toLowerCase() ?? "";
+    const workspaceNameById = new Map(
+      previewWorkspaces.map((ws) => [ws.id, ws.name.toLowerCase()]),
+    );
+    return previewThreads
+      .filter((thread) => {
+        if (thread.archivedAt === null) return false;
+        if (
+          normalized.workspaceId !== null &&
+          thread.workspaceId !== normalized.workspaceId
+        ) {
+          return false;
+        }
+        if (!needle) return true;
+        const wsName = thread.workspaceId
+          ? (workspaceNameById.get(thread.workspaceId) ?? "")
+          : "";
+        return (
+          (thread.title?.toLowerCase().includes(needle) ?? false) ||
+          thread.provider.provider.toLowerCase().includes(needle) ||
+          thread.workspace.toLowerCase().includes(needle) ||
+          wsName.includes(needle)
+        );
+      })
+      .sort((a, b) => {
+        const diff =
+          normalized.sort === "createdAt"
+            ? b.createdAt - a.createdAt
+            : b.updatedAt - a.updatedAt;
+        if (diff !== 0) return diff;
+        return (b.archivedAt ?? 0) - (a.archivedAt ?? 0);
+      });
+  }
+  return invoke<Thread[]>("agent_archived_threads", { query: normalized });
+}
+
+// Summarizes aggregated turn counts and native session bindings before batch deletion.
+export async function previewBatchThreadDelete(
+  threadIds: string[],
+): Promise<BatchThreadDeletePreview> {
+  if (!isTauri()) {
+    const uniqueIds = Array.from(new Set(threadIds));
+    let threadCount = 0;
+    let totalLocalTurnCount = 0;
+    let nativeSessionCount = 0;
+    let activeTurnCount = 0;
+    let pendingInteractionCount = 0;
+    for (const threadId of uniqueIds) {
+      const existing = previewThreads.find((entry) => entry.id === threadId);
+      if (!existing) continue;
+      threadCount += 1;
+      const state = previewStates.get(threadId);
+      totalLocalTurnCount += state?.turns.length ?? 0;
+      if (existing.nativeSession?.trim()) {
+        nativeSessionCount += 1;
+      }
+      if (state?.turns.some((turn) => !isTurnStatusTerminal(turn.status))) {
+        activeTurnCount += 1;
+      }
+      pendingInteractionCount += state?.requests.length ?? 0;
+    }
+    return {
+      threadCount,
+      totalLocalTurnCount,
+      nativeSessionCount,
+      activeTurnCount,
+      pendingInteractionCount,
+    };
+  }
+  return invoke<BatchThreadDeletePreview>("agent_preview_batch_thread_delete", {
+    threadIds,
+  });
+}
+
+// Permanently deletes a batch of archived threads and reclaims freed SQLite pages.
+export async function deleteArchivedThreads(
+  threadIds: string[],
+): Promise<BatchDeleteThreadsResult> {
+  if (!isTauri()) {
+    const uniqueIds = Array.from(new Set(threadIds));
+    const deletedThreadIds: string[] = [];
+    const skippedThreadIds: string[] = [];
+    for (const threadId of uniqueIds) {
+      const existing = previewThreads.find((entry) => entry.id === threadId);
+      if (!existing || existing.archivedAt === null) {
+        skippedThreadIds.push(threadId);
+        continue;
+      }
+      deletedThreadIds.push(threadId);
+      previewStates.delete(threadId);
+    }
+    const deletedSet = new Set(deletedThreadIds);
+    previewThreads = previewThreads.filter(
+      (entry) => !deletedSet.has(entry.id),
+    );
+    return {
+      deletedThreadIds,
+      skippedThreadIds,
+      reclaimedPages: 0,
+    };
+  }
+  return invoke<BatchDeleteThreadsResult>("agent_delete_archived_threads", {
+    threadIds,
+  });
+}
+
 // Summarizes local turn count, live activity, and native session binding before thread deletion.
 export async function previewThreadDelete(
   threadId: string,
@@ -500,6 +697,12 @@ export async function sendTurn(params: {
   if (!isTauri()) {
     const trimmed = params.prompt.trim();
     if (!trimmed) throw new Error("Message cannot be empty");
+    const targetThread = previewThreads.find(
+      (entry) => entry.id === params.threadId,
+    );
+    if (targetThread && targetThread.archivedAt !== null) {
+      throw new Error("已归档会话为只读状态，请先恢复后再发送消息");
+    }
     const state = getPreviewThreadState(params.threadId);
     const existing = state.turns.find((turn) => turn.id === params.turnId);
     if (existing) {

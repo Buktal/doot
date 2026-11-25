@@ -4,6 +4,10 @@
  */
 export type {
   ActiveTurnSummary,
+  ArchivedThreadSort,
+  ArchivedThreadsQuery,
+  BatchDeleteThreadsResult,
+  BatchThreadDeletePreview,
   DeleteThreadResult,
   ExecutionPlan,
   FailureCategory,

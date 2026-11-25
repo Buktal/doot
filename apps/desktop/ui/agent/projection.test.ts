@@ -486,6 +486,38 @@ describe("applyStreamMessage", () => {
     if (withTurn.kind !== "applied") return;
     expect(withTurn.snapshot.thread.title).toBe("锁定标题");
     expect(withTurn.snapshot.thread.titleLocked).toBe(true);
+
+    // Archiving via threadMetadataUpdated clears pinnedAt and sets archivedAt; restoring clears archivedAt.
+    const archived = applyStreamMessage(withTurn.snapshot, {
+      type: "event",
+      seq: 4,
+      change: {
+        type: "threadMetadataUpdated",
+        title: "锁定标题",
+        titleLocked: true,
+        pinnedAt: null,
+        archivedAt: 9_000,
+      },
+    });
+    expect(archived.kind).toBe("applied");
+    if (archived.kind !== "applied") return;
+    expect(archived.snapshot.thread.pinnedAt).toBeNull();
+    expect(archived.snapshot.thread.archivedAt).toBe(9_000);
+
+    const restored = applyStreamMessage(archived.snapshot, {
+      type: "event",
+      seq: 5,
+      change: {
+        type: "threadMetadataUpdated",
+        title: "锁定标题",
+        titleLocked: true,
+        pinnedAt: null,
+        archivedAt: null,
+      },
+    });
+    expect(restored.kind).toBe("applied");
+    if (restored.kind !== "applied") return;
+    expect(restored.snapshot.thread.archivedAt).toBeNull();
   });
 });
 

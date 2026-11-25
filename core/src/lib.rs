@@ -444,12 +444,15 @@ impl AgentRuntime {
         if state.deleting_threads.contains(&thread_id) {
             return Err(RuntimeError::ThreadNotFound);
         }
+        let record = state.store.thread(thread_id)?;
+        if record.archived_at.is_some() {
+            return Err(RuntimeError::ArchivedThreadReadOnly);
+        }
         if let Some(previous) = state.store.turn(thread_id, turn_id)? {
             return (previous.prompt == prompt)
                 .then_some(())
                 .ok_or(RuntimeError::CommandConflict);
         }
-        let record = state.store.thread(thread_id)?;
         let provider = self.provider(&record.provider.provider)?;
         if state
             .connections
@@ -572,6 +575,9 @@ impl AgentRuntime {
         }
         if state.deleting_threads.contains(&thread_id) {
             return Err(RuntimeError::ThreadNotFound);
+        }
+        if state.store.thread(thread_id)?.archived_at.is_some() {
+            return Err(RuntimeError::ArchivedThreadReadOnly);
         }
         let connection = state
             .connections

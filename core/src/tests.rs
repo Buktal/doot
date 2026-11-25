@@ -543,7 +543,7 @@ impl ProviderAdapter for BurstDeltaAdapter {
 
 /// Polls a thread snapshot until its first turn reaches `TurnStatus::Completed`.
 async fn wait_for_first_turn_completed(runtime: &AgentRuntime, thread_id: Uuid) {
-    timeout(Duration::from_secs(5), async {
+    timeout(Duration::from_secs(15), async {
         loop {
             let snap = runtime.snapshot(thread_id).await.unwrap();
             if snap

@@ -33,6 +33,7 @@ export type SettingsSection =
   | "appearance"
   | "providers"
   | "shortcuts"
+  | "archive"
   | "about";
 
 interface ShellState {
