@@ -16,6 +16,15 @@
 
 探索代码或命名领域概念时，按 `docs/agents/domain.md` 的单一上下文布局查阅领域文档。
 
+### Worktree 与并行实施
+
+`/implement-spec` 及多 worktree 任务遵守以下约束：
+
+- 根目录与 `apps/desktop` 的 `node_modules` 链接至主工作区（Windows 用 `mklink /J`，Unix 用 `ln -s`）。
+- 执行 `cargo` 时将 `CARGO_TARGET_DIR` 指向主工作区 `target/`。
+- 开发中不在子 worktree 内单独安装依赖，确需增改依赖时先在主工作区统一安装。
+- 合入集成分支后立即清理。
+
 ## 方案决策
 
 - 以用户反复强调的维度为首要决策依据。涉及该维度时，按本地约束核查参考项目的对应实现，以文件内证据给出明确建议。

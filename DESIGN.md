@@ -1,80 +1,173 @@
 # Doot Design System
 
-Agent-facing visual and interaction specification for `apps/desktop/ui/`. **ZCode** (`D:\GitHub\ZCode`, screenshots in `.references/`) is the primary visual, layout, and interaction benchmark for all Doot desktop UI; underlying runtime semantics, protocols, and recovery behavior reference **T3 Code**.
+Single source of truth for visual rules, token intent, and layout contracts in `apps/desktop/ui/`.
 
-Numeric theme values live solely in [App.css](apps/desktop/ui/App.css). Frontend libraries live in [frontend-stack-selections.md](docs/research/frontend-stack-selections.md); UI state and IPC boundaries live in [ui-layer.md](docs/architecture/ui-layer.md).
+Numeric theme values live solely in [App.css](apps/desktop/ui/App.css); keep them out of documentation. Frontend library choices live in [frontend-stack-selections.md](docs/research/frontend-stack-selections.md); UI state and IPC boundaries live in [ui-layer.md](docs/architecture/ui-layer.md). Visual baseline screenshots live in `.references/`.
 
-## Non-Negotiable Guardrails
+## Highest-Priority Constraints
 
-Every rule below is enforced by `bun run check:design` and `bun run lint`:
+Rules enforced by `bun run check:design` and `bun run lint`:
 
-1. **Semantic tokens only.** Style all surfaces, text, borders, and states with variables from [App.css](apps/desktop/ui/App.css). Keep hex/oklch literals, raw Tailwind palette classes (`bg-blue-500`), and ad-hoc opacity suffixes (`text-white/60`) out of hand-written components.
-2. **`text-ui-*` typography only.** Size all interface text with `text-ui-xl`, `text-ui-lg`, `text-ui-reading`, `text-ui-base`, `text-ui-control`, `text-ui-sm`, or `text-ui-xs`. Code, Diff, and terminal content areas use their own numeric CSS variables; surrounding chrome uses `text-ui-*`.
-3. **Single class-merge exit.** Join conditional classes with `cn()` from `apps/desktop/ui/lib/utils.ts` and define variants with CVA.
-4. **CLI-owned primitives.** Keep `apps/desktop/ui/components/ui/` managed solely by `shadcn` (`base-nova`). Customize via semantic tokens, variants, or wrappers in `apps/desktop/ui/components/`.
+- **Semantic tokens only.** Style surfaces, text, borders, and states with semantic tokens from [App.css](apps/desktop/ui/App.css). Keep raw color literals (`#...`, `rgb(...)`, `oklch(...)`), built-in Tailwind palette classes (`bg-blue-500`), and ad-hoc opacity utilities (`text-white/60`) out of hand-written UI files.
+- **`text-ui-*` scale only.** Size interface text with `text-ui-xl`, `text-ui-lg`, `text-ui-reading`, `text-ui-base`, `text-ui-control`, `text-ui-sm`, or `text-ui-xs`. Keep built-in Tailwind `text-xs`–`text-9xl` and arbitrary `text-[...]` sizes out of application UI.
+- **Single token file.** Declare custom CSS variables solely in [App.css](apps/desktop/ui/App.css).
+- **Single class-merge exit.** Join conditional classes with `cn()` from `apps/desktop/ui/lib/utils.ts` and define variants with CVA.
+- **CLI-owned primitives.** Keep `apps/desktop/ui/components/ui/` managed solely by `bunx shadcn` (`base-nova`). Add custom styling or wrappers in `apps/desktop/ui/components/`.
 
-## Visual Language & Surface Hierarchy (ZCode Baseline)
+## Aesthetic & Themes
 
-Doot adopts ZCode's calm, eye-friendly neutral dark/light palette—avoiding harsh pitch-black `#000` (eye strain) and muddy blue-purple grays:
+- Doot is a desktop-first AI workbench aligned with ZCode's calm, dense, operational aesthetic (Zai Light / Zai Dark neutral comfort baseline).
+- Supported theme modes are `system`, `light`, and `dark`; dark mode binds to the `.dark` class on the root element.
+- Every surface, border, and state must preserve clear layering and legible contrast in both Light and Dark themes.
 
-- **Framed floating-canvas architecture.** The outer window shell and full-height left sidebar sit on `--sidebar` (warm matte `#202020` in dark, soft `#f0f0f0` in light). The primary right-hand workspace floats inside the shell with slight outer padding (`p-1.5`) as a clean all-corners-rounded (`rounded-xl`) `--background` sheet (`#161616` in dark, `#f8f8f8` in light) with a hairline `--border-subtle`.
-- **Surface roles inside the canvas.**
-  - **Canvas (`--background`)**: primary reading, home, thread, and settings stage (`#161616` dark / `#f8f8f8` light).
-  - **Container / Thread Composer (`--panel`)**: thread single-shell composer, grouped settings cards, and docked section containers (`#202020` dark / `#ffffff` light).
-  - **Elevated Card / Input (`--card`, `--input`)**: home composer inner input box, nested option rows, secondary cards (`#2b2b2b` dark / `#ffffff` light).
-  - **Floating Overlay (`--popover`)**: dropdown menus, composer popovers (permissions, model picker, context/quota, file changes, plan checklist, active subagents), dialogs, tooltips (`#2b2b2b` dark / `#ffffff` light).
-  - **Interactive Surfaces (`--surface`, `--surface-hover`, `--selected`)**: subtle translucent neutral pills for buttons, starter chips, and active sidebar rows.
-- **High-contrast monochrome primary actions.** Primary action buttons (Send, Stop, primary CTAs) use solid `#ffffff` with dark text in dark mode and `#000000` with white text in light mode. Reserve chromatic colors for focus rings (`--ring`), real runtime states, permissions, and diffs.
-- **Hairline borders.** Use subtle neutral hairlines (`--border`, `--border-subtle`, `--border-hover`) rather than heavy bright outlines.
+## Color Palette
 
-## Shell, Top Strip, Sidebar & Settings Layout
+### Surfaces
 
-Follow the exact ZCode spatial model verified in `.references/zcode-*.png`:
+| Role | Tokens | Use |
+| --- | --- | --- |
+| Outer shell & sidebar | `--sidebar`, `--sidebar-foreground`, `--sidebar-accent`, `--sidebar-accent-foreground` | Full-height window frame and left navigation rail |
+| Canvas | `--background`, `--foreground` | Primary workspace stage for Home, Thread, and Settings |
+| Panel | `--panel` | Docked containers, single-shell thread composer, grouped settings cards |
+| Composer tray | `--composer-tray` | Outer tray wrapping the Home double-layered composer |
+| Card | `--card`, `--card-foreground` | Elevated content cards and recessed inner prompt box on Home |
+| Popover | `--popover`, `--popover-foreground` | Floating overlays: menus, composer popovers, dialogs, tooltips |
+| Input | `--input`, `--input-border` | Editable fields and recessed search inputs |
+| Neutral fills | `--surface`, `--surface-hover`, `--selected`, `--muted`, `--accent`, `--accent-foreground` | Low-elevation pills, starter chips, hover fills, active rows |
+| Utility overlays | `--watermark`, `--overlay-scrim`, `--canvas-dot` | Home watermark, modal backdrop scrim, canvas dot pattern |
 
-- **Single unified top strip (`h-11`) — never stack a second header.** The left sidebar runs full height from top to bottom. Inside the right-hand rounded canvas, a single `h-11` top strip spans the entire top edge (`data-tauri-drag-region` fills the middle gap):
-  - **Home / Settings mode**: clean left side (showing Brand mark + sidebar toggle + quick New Task `+` only when the sidebar is collapsed), right side utility triggers (Help `?`, sidebar toggle) and Windows/Linux window controls (`−`, `□`, `×`).
-  - **Thread mode**: left side displays the active thread title (`text-ui-control font-medium`) and optional stream-sync indicator directly in the single `h-11` strip—never add a second stacked header bar underneath. Right side hosts the compact workspace/branch pill, thread Search (`Mod+F`), Help, sidebar toggle, and window controls (matching `zcode-thread-changes-popover-dark.png`).
-  - **macOS (`TitleBarStyle::Overlay` + `hiddenTitle`)**: reserve left top inset in the sidebar (or top strip when collapsed) for traffic lights and mount a minimal native app menu (`Quit`, `Close Window`, `Edit`, `View`).
-- **Dual-mode left sidebar (`w-64`, collapsible via `Mod+B`).**
-  - **Workspace mode**: compact brand mark + flat primary action rows (`新建任务` with `Ctrl+N` hint), hairline divider, `任务列表` / `线程列表` header with inline folder/search icons (expandable search input, not permanently boxed), workspace/thread tree with right-aligned relative timestamps, and a compact bottom strip with quick theme toggle and `⚙` Settings icon.
-  - **Settings mode**: clicking Settings transitions the _left sidebar itself_ into the Settings navigation rail (`← 返回工作区` pill, recessed `搜索设置` input, and grouped category items with a soft `bg-selected` active pill).
-- **Home workbench canvas.** Center a calm time-of-day greeting over a barely-there subtle brand watermark, followed by ZCode's **double-layered home composer** (`--composer-tray` outer bar with workspace/branch selector + recessed `--card` prompt input with left `+`/permission controls and right Provider/circular monochrome Send button), and a single horizontal row of compact starter pills (`h-8`) underneath. Never place roadmap step numbers or developer checklists on the home screen.
+### Text, Borders & Actions
 
-## Thread Canvas, Composer & Overlays
+| Role | Tokens | Use |
+| --- | --- | --- |
+| Text hierarchy | `--foreground`, `--muted-foreground`, `--subtle-foreground` | Primary copy → secondary metadata/labels → placeholders/weak hints |
+| Borders & focus | `--border`, `--border-subtle`, `--border-hover`, `--ring` | Default separators, hairline frames/dividers, hover borders, focus rings |
+| Primary action | `--primary`, `--primary-hover`, `--primary-foreground`, `--primary-surface`, `--primary-surface-foreground` | High-contrast monochrome primary CTAs (Send, Stop) |
+| Secondary action | `--secondary`, `--secondary-foreground` | Neutral secondary actions |
 
-Match ZCode's thread screenshots (`zcode-thread-*.png` and `zcode-composer-*.png`):
+### Semantic States & Developer Tokens
 
-- **Conversation timeline.**
-  - **User messages**: right-aligned soft neutral bubble (`max-w-2xl rounded-2xl bg-message-user px-4 py-2.5 text-ui-reading text-message-user-foreground`) without heavy borders.
-  - **Assistant messages**: quiet, readable prose flowing directly on `--background` without repetitive provider headings on completed turns. Display subtle muted working/thinking status lines during active turns, clean bordered cards for tables/code blocks (M2), and calm semantic banners only for interrupted or failed states.
-- **Single-shell thread composer.** Unlike the Home screen's workspace-selecting double tray, an active thread uses a clean single-shell `rounded-2xl border border-border bg-panel shadow-composer-soft` container (matching `#202020` in dark and `#ffffff` in light) with textarea above and a compact bottom control row: left permission indicator (plus `+` attachment trigger starting in M2 Step 12), right provider/model control and a **circular monochrome Send / Stop button** (`size-7 rounded-full bg-primary text-primary-foreground`, switching to `<Square>` while streaming and `<Spinner>` while stopping). Never stack an extra status strip inside the composer while a turn is running; keep active status inline in the timeline.
-- **Docked cards & status pills above the composer.** Dock approval cards, multi-question cards, restart recovery banners (`rounded-2xl`), and compact status pills (file changes, plan progress, active subagents in M2+) centered to `max-w-3xl` directly above the thread composer.
-- **Popovers & split panes.** Floating composer/status popovers use `rounded-xl border border-border bg-popover text-popover-foreground` with compact item rows (`rounded-lg`). Future M2/M3 side panes (subagents, diffs, file previews) sit beside the thread canvas as sibling `rounded-xl border border-border-subtle bg-background` sheets inside the `--sidebar` frame.
-- **Settings sections.** Render a bold `text-ui-xl` page title, optional section headings, and grouped `rounded-xl border border-border-subtle bg-panel` containers with `divide-y divide-border-subtle` rows and clean dropdown selectors (`DropdownMenu` / `Select`) or toggle switches rather than oversized segmented toolbars.
+| Role | Tokens | Use |
+| --- | --- | --- |
+| Runtime states | `--info`, `--success`, `--warning`, `--destructive` (each with `*-surface` / `*-surface-foreground`; plus `--destructive-hover` / `--destructive-foreground`) | Real runtime, permission, validation, or failure states |
+| User message | `--message-user`, `--message-user-foreground` | Right-aligned user chat bubbles |
+| In-thread find | `--find-highlight`, `--find-highlight-active` | Search match highlights (`Mod+F`) |
+| Diff | `--diff-added`, `--diff-added-foreground`, `--diff-removed`, `--diff-removed-foreground` | Added and removed diff lines |
+| Terminal | `--terminal-background`, `--terminal-foreground` | Terminal output regions |
+| Inline code | `--markdown-inline-code` | Markdown inline code background |
+| Git status | `--git-added`, `--git-modified`, `--git-deleted` | Git file status indicators |
 
-## Typography & Fonts
+### Color Usage Rules
 
-Ship local Fontsource variable fonts (`Inter Variable` for UI sans, `JetBrains Mono Variable` for code/paths/shortcuts/versions with `tabular-nums`); fall back cleanly to PingFang SC / Microsoft YaHei for Chinese. Scale UI text solely via `--ui-font-size` (default `14px`):
+- Reserve chromatic semantic tokens (`info`, `success`, `warning`, `destructive`) for real runtime, permission, or validation states; pair every `*-surface` fill with its matching `*-surface-foreground`.
+- Express hierarchy through typography and neutral surface layering before adding borders or color.
+- Use `text-git-*` for Git file statuses and `bg-diff-*` for diff lines rather than borrowing generic status tokens.
 
-| Token             | Offset | Role                                                    |
-| ----------------- | ------ | ------------------------------------------------------- |
-| `text-ui-xl`      | +8px   | Home greeting, settings page H1, dialog title           |
-| `text-ui-lg`      | +2px   | Card/section headings, Markdown H2                      |
-| `text-ui-reading` | +1px   | Conversation messages, composer textarea, Markdown body |
-| `text-ui-base`    | +0px   | Setting item labels, workspace titles, standard body    |
-| `text-ui-control` | −1px   | Sidebar rows, buttons, inputs, menu items, pills        |
-| `text-ui-sm`      | −2px   | Descriptions, metadata, tooltips, badges, inline code   |
-| `text-ui-xs`      | −3px   | Sidebar group eyebrows, shortcut hints, timestamps      |
+## Typography
 
-## Semantic States, Components & Accessibility
+### Font Families
 
-- **Semantic states**: green (`--success`), amber (`--warning`), red (`--destructive`), and blue (`--info` / `--ring`) express real runtime, permission, or diff status with >= 4.5:1 contrast.
-- **Base UI patterns**: use `render` on triggers (never `asChild`), array values on `ToggleGroup`, and `items` on `Select`. Use `rounded-2xl` on dialog shells and `rounded-xl` → `rounded-lg` → `rounded-md` → `rounded-sm` inward.
-- **Keyboard & CJK IME**: register all global shortcuts in `apps/desktop/ui/lib/shortcuts.ts` and yield whenever `event.isComposing || event.keyCode === 229`. Hover changes only surface/border/color—never geometry.
-- **Localization & Motion**: support Chinese and English via `i18next` with ~1.3× text-expansion headroom; keep transitions 120–200ms on `opacity`/`transform` and honor `prefers-reduced-motion: reduce`.
+- **UI sans (`font-sans`)**: `Inter Variable`, falling back to `PingFang SC`, `Microsoft YaHei`, `Segoe UI`, `system-ui`.
+- **UI mono (`font-mono`)**: `JetBrains Mono Variable` with `tabular-nums` for code, paths, commands, shortcuts, versions, and timestamps.
+
+### UI Font Scale
+
+Scale interface typography solely via `--ui-font-size` (default `14px`). Keep root `html` font size untouched so `rem`-based spacing, radii, and icons stay fixed.
+
+| Token | Formula | Default | Primary roles |
+| --- | --- | ---: | --- |
+| `text-ui-xl` | `--ui-font-size + 8px` | 22px | Home greeting, Settings H1, dialog title |
+| `text-ui-lg` | `--ui-font-size + 2px` | 16px | Card and section headings, Markdown H2 |
+| `text-ui-reading` | `--ui-font-size + 1px` | 15px | Conversation messages, composer textarea, Markdown body |
+| `text-ui-base` | `--ui-font-size` | 14px | Setting labels, workspace titles, standard body, tables |
+| `text-ui-control` | `--ui-font-size - 1px` | 13px | Sidebar rows, buttons, inputs, menu items, pills |
+| `text-ui-sm` | `--ui-font-size - 2px` | 12px | Descriptions, metadata, tooltips, badges, inline code |
+| `text-ui-xs` | `--ui-font-size - 3px` | 11px | Sidebar eyebrows, shortcut hints, compact timestamps |
+
+### Typography Rules
+
+- Code, Diff, and terminal bodies use their independent numeric classes (`.doot-code-body`, `.doot-terminal-body`); surrounding headers, controls, and metadata use `text-ui-*`.
+- Prefer `font-medium` for labels and headings; reserve `font-semibold` for page or section titles.
+- Keep size and color hierarchy independent: pair secondary copy with `text-muted-foreground` and weak metadata with `text-subtle-foreground`.
+
+## Spacing & Sizing
+
+Base spacing unit is `4px`.
+
+- **Spacing rhythm**: `4px` (icon/text gap), `8px` (compact control padding and inline gaps), `12px` (list items and menu rows), `16px` (standard card and panel padding), `20px`–`24px` (dialog interiors and major sections).
+- **Flex & scroll resilience**: add `min-w-0` on flex children that truncate or shrink; add `min-h-0` on nested scrollable or split containers.
+- **Icon sizes**: `size-3`, `size-3.5`, `size-4` (default), `size-5`.
+- **Control heights**: reuse `Button` size variants (`xs: h-6`, `sm: h-7`, `default: h-8`, `lg: h-9`, plus matching square `icon-xs` / `icon-sm` / `icon` / `icon-lg`).
+- **Fluid widths**: prefer `w-full` + `max-w-*` for content; use fixed widths only for stable sidebars, menus, popovers, and dialogs.
+
+## Radius
+
+Radius follows visible container nesting, stepping inward from `rounded-xl` → `rounded-lg` → `rounded-md` → `rounded-sm`:
+
+- **Layout wrappers** (flex containers, dividers, non-rounded regions) add zero radius levels.
+- **Standard containers** (workspace sheet, cards, panels, standalone popovers, split panes) start at `rounded-xl`.
+- **Approved `rounded-2xl` exceptions**: dialog shells, composer shells, user message bubbles, and docked approval/recovery cards above the composer. Inside dialogs, content containers restart at `rounded-xl`.
+- **Menus** (`DropdownMenu`, context menus): `rounded-lg` shell with `rounded-md` item rows.
+- **Standalone popovers** (composer popovers, status panels): `rounded-xl` shell with `rounded-lg` item rows.
+- **Pills & circles**: reserve `rounded-full` strictly for deliberate pills, circular Send/Stop buttons, and status dots.
+- **Basic controls** (buttons, inputs, triggers):
+
+| Nearest rounded parent | Control radius |
+| --- | --- |
+| None, or `rounded-xl` and above | `rounded-lg` |
+| `rounded-lg` | `rounded-md` |
+| `rounded-md` / `rounded-sm` | `rounded-sm` |
+
+## Components
+
+- **Base UI (`base-nova`)**: pass `render` props on triggers instead of `asChild`; pass array values to `ToggleGroup`.
+- **Buttons**: use `Button` variants (`default`, `outline`, `secondary`, `ghost`, `destructive`, `link`) from [button.tsx](apps/desktop/ui/components/ui/button.tsx); keep icon-only buttons square and preserve one primary CTA per action group.
+- **Inputs**: use `bg-input border-input-border text-foreground` with `--ring` focus states; apply destructive styling solely for validation errors.
+- **Cards & panels**: use `bg-panel border-border-subtle` for grouped settings and docked containers, and `bg-card` for elevated content cards.
+- **Menus, popovers & dialogs**: use `bg-popover border-border` with compact scannable rows, `bg-surface-hover` hover states, and checkmarks or trailing indicators for selected options.
+- **Conversation & developer UI**: right-aligned `bg-message-user` bubbles for user messages; assistant prose directly on `bg-background`; `.doot-shimmer-text` for active turn status; monospace bordered cards for code blocks, tables, and tool output.
+
+## Elevation & Motion
+
+- **Depth**: layer primarily with background contrast and hairline borders; reserve `shadow-composer-soft` for composer shells and light shadows for floating overlays.
+- **Hover**: change surface, border, or text color only; keep geometry fixed.
+- **Motion**: keep transitions `120ms`–`200ms` on `opacity` and `transform`; honor `prefers-reduced-motion: reduce` (globally enforced in [App.css](apps/desktop/ui/App.css)).
+
+## Workspace Layout
+
+Follow the ZCode spatial architecture verified in `.references/zcode-*.png`.
+
+### Shell & Top Strip
+
+- Full-height left sidebar (`w-64`, collapsible via `Mod+B`) sits on `bg-sidebar`; the primary right workspace floats inside `p-1.5` as a `rounded-xl border border-border-subtle bg-background` sheet.
+- Side panes sit beside the primary workspace as sibling `rounded-xl border border-border-subtle bg-background` sheets inside the same `bg-sidebar` frame.
+- A single `h-11` top strip spans the workspace top edge with `data-tauri-drag-region` in the center gap; render active thread title and stream indicator inline in this strip rather than stacking a second header.
+- Left strip area stays minimal on Home/Settings (showing brand, sidebar toggle, and New Task `+` only when sidebar is collapsed). Right strip area holds workspace/branch pill (Thread), Search (`Mod+F`), Help, sidebar toggle, and Windows/Linux window controls (`−`, `□`, `×`).
+- macOS uses `TitleBarStyle::Overlay` + `hiddenTitle`, reserving top-left inset for traffic lights in the sidebar (or top strip when collapsed) with a minimal native app menu (`Quit`, `Close Window`, `Edit`, `View`).
+
+### Sidebar
+
+- **Workspace mode**: compact brand header, primary New Task row (`Ctrl+N` / `⌘N`), divider, expandable search/folder controls, workspace/thread tree with right-aligned timestamps, and a compact bottom strip (theme toggle + Settings).
+- **Settings mode**: entering Settings transforms the left sidebar itself into the Settings navigation rail (`←` back control, recessed search input, grouped category items with `bg-selected`).
+
+### Home & Thread
+
+- **Home**: center a time-of-day greeting over `--watermark`, a double-layered composer (`bg-composer-tray` outer workspace/branch bar + `bg-card` inner prompt input), and one horizontal row of compact starter pills (`h-8`).
+- **Thread composer**: single-shell `rounded-2xl border border-border bg-panel shadow-composer-soft` container with circular monochrome Send/Stop (`size-7 rounded-full bg-primary text-primary-foreground`).
+- **Docked cards**: dock approval, question, restart-recovery cards (`rounded-2xl`), and compact status pills centered at `max-w-3xl` directly above the thread composer.
+
+### Settings
+
+- Render a `text-ui-xl` page title, optional section headings, and grouped `rounded-xl border border-border-subtle bg-panel` containers with `divide-y divide-border-subtle` rows and compact dropdown or switch controls.
+
+## Accessibility & Localization
+
+- **Keyboard & CJK IME**: register every global shortcut in [shortcuts.ts](apps/desktop/ui/lib/shortcuts.ts) and yield whenever `event.isComposing || event.keyCode === 229`.
+- **Contrast**: maintain >= 4.5:1 text contrast on all semantic and neutral surfaces in both themes; pair semantic status colors with readable text.
+- **Localization**: support `zh` and `en` via `i18next` with ~1.3× text-expansion headroom; keep layouts resilient without relying solely on aggressive truncation.
 
 ## Verification Gate
 
 1. `bun run check:design` passes with zero violations.
 2. `bun run lint` and `bun run build` pass cleanly.
-3. Visual check in Dark and Light themes against `.references/zcode-*.png`, at default (`1120×740`) and narrow (`800×560`) sizes, with keyboard navigation and CJK IME verified.
+3. Visual inspection passes in Light and Dark themes at default (`1120×740`) and narrow (`800×560`) sizes against `.references/zcode-*.png`, with keyboard navigation and CJK IME verified.

@@ -1,35 +1,77 @@
 # Doot
 
-Doot 在工作区内组织由 Agent 执行的对话。
+Doot 是在本地工作区内组织由 Agent 驱动对话的桌面工作台。
 
-## 术语
+## Language
 
-- **Provider** 指一种 Agent 运行时，如 Claude Code、Codex、OpenCode 或 Pi。
+### 工作区与对话
 
-- **Provider 实例** 指某个 Provider 的连接方式、运行配置和账号上下文。同一 Provider 可以有多个实例。
+**工作区（Workspace）**:
+与本地目录或代码仓库绑定的顶层隔离单元，用于归属和组织线程及其配置。
+_Avoid_: 项目（Project）、仓库（Repo）、目录（Folder）
 
-- **线程** 指 Doot 管理的持久对话。线程在执行时绑定一个 Provider 实例的原生会话，切换实例后可保留历史绑定。
+**线程（Thread）**:
+Doot 在工作区内管理的持久对话单元；执行时绑定一个 Provider 实例的原生会话，切换实例时保留历史绑定。
+_Avoid_: 会话（Session）、对话（Conversation）、任务（Task）、聊天（Chat）
 
-- **原生会话** 指 Provider 管理的对话及其历史。Doot 通过所属实例与原生标识定位会话。
+**归档线程（Archived Thread）**:
+从工作区主列表移出、在只读归档视图中保存的线程。
+_Avoid_: 已关闭线程、历史线程、隐藏线程
 
-- **轮次** 指线程内从一次提交或 Provider 发起的继续执行到产生终态的过程。
+### 执行与交互
 
-- **轮次项（Turn Item）** 指轮次内按时间顺序记录的一条执行内容，包括回复正文、思考过程、工具调用、计划更新或失败记录。
+**轮次（Turn）**:
+线程内从一次用户输入或 Provider 继续执行触发、直至到达终态的单次执行周期。
+_Avoid_: 消息（Message）、请求（Request）、回合（Round）
 
-- **工具调用（Tool Call）** 指 Agent 在轮次内发起的一次外部或内置操作（如命令执行、文件变更、检索或扩展工具），包含生命周期状态、摘要、入参与受限输出。
+**轮次项（Turn Item）**:
+轮次内按时间顺序产生的一条结构化执行记录，包括回复正文、思考过程、工具调用、计划更新或失败记录。
+_Avoid_: 消息块（Message Block）、事件（Event）、片段（Chunk）
 
-- **执行计划（Execution Plan）** 指线程内由 Provider 持续维护的结构化任务步骤清单，可跨轮次演进并反映各步骤的待办、进行中与完成状态。
+**工具调用（Tool Call）**:
+Agent 在轮次内发起的一次外部或内置操作，包含执行状态、摘要、入参与输出。
+_Avoid_: 函数调用（Function Call）、命令（Command）、动作（Action）
 
-- **失败详情（Failure Detail）** 指轮次级失败的结构化诊断信息，包含错误分类、脱敏摘要、Doot 错误编号与受限原始详情；区别于单个工具调用自身的错误输出。
+**执行计划（Execution Plan）**:
+线程内由 Provider 持续维护的结构化任务步骤清单，反映跨轮次演进的步骤状态。
+_Avoid_: 待办列表（Todo List）、路线图（Roadmap）、Checklist
 
-- **交互请求** 指原生会话发起的待用户处理事项，包括工具审批、选择题和文本输入。
+**交互请求（Interaction Request）**:
+原生会话在执行中向用户发起的阻塞式待办事项，包括工具审批、选择题和文本输入。
+_Avoid_: 审批弹窗、提问（Prompt）、确认框（Confirm）
 
-- **Doot 安装目录** 指一次安装中存放 Doot 程序和随包资源的目录。
+**失败详情（Failure Detail）**:
+轮次级失败的结构化诊断记录，区别于单个工具调用自身的错误输出。
+_Avoid_: 错误日志、异常堆栈、工具报错
 
-- **Doot 用户数据目录** 指某个系统用户的 Doot 持久数据所在的目录，包括线程历史和应用设置。
+### 运行时与接入
 
-- **Doot 启动就绪** 指首屏已完成渲染并确认可以与桌面宿主通信。
+**Provider**:
+Doot 接入的一类外部 Agent 运行时，如 Claude Code、Codex、OpenCode 或 Pi。
+_Avoid_: 引擎（Engine）、后端（Backend）、模型（Model）
 
-- **Doot 错误编号** 指一次故障的诊断标识。同一次故障在界面、宿主和本地日志中共用该编号。
+**Provider 实例（Provider Instance）**:
+某个 Provider 的具体连接配置、运行参数与账号上下文；同一 Provider 可存在多个实例。
+_Avoid_: Provider 账号、连接（Connection）、Profile
 
-- **契约（contracts）** 指 Rust 与前端共享的 TS 类型层：ts-rs 从 `provider-api` 与 Runtime 生成，经 `@doot/contracts` 包（`core/bindings`，目录名为 ts-rs 默认输出目录）消费，事实来源在 Rust。
+**原生会话（Native Session）**:
+由外部 Provider 自身维护的底层对话及其历史，通过所属 Provider 实例与原生标识定位。
+_Avoid_: 远端会话、底层线程、Provider 线程
+
+### 存储与运行环境
+
+**历史存储配额（History Storage Quota）**:
+Doot 本地线程历史存储允许占用的磁盘空间上限。
+_Avoid_: 缓存上限、磁盘限制、容量阈值
+
+**Doot 安装目录（Install Directory）**:
+单次安装中存放 Doot 程序与随包资源的目录。
+_Avoid_: 应用目录、运行目录、工作目录
+
+**Doot 用户数据目录（User Data Directory）**:
+当前系统用户存放 Doot 持久数据的目录，包含线程历史与应用设置。
+_Avoid_: 缓存目录、配置目录、本地目录
+
+**Doot 错误编号（Error ID）**:
+单次故障的跨层诊断标识，在界面、桌面宿主与本地日志中共用。
+_Avoid_: 错误码（Error Code）、状态码、日志编号
