@@ -1,0 +1,425 @@
+// Tool classification, title extraction, and structured failure mapping for the Claude bridge.
+// Mirrors `core/adapters/support/src/tools.rs` and `core/adapters/support/src/failure.rs`
+// (Rust single source of truth) so Claude emits identical ToolKind and FailureCategory values.
+import type {
+  FailureCategory,
+  ProviderFailure,
+  ToolKind,
+} from "@doot/contracts";
+
+const MAX_TITLE_CHARS = 120;
+
+const COMMAND_NAMES = new Set([
+  "bash",
+  "shell",
+  "sh",
+  "zsh",
+  "powershell",
+  "pwsh",
+  "cmd",
+  "terminal",
+  "execute",
+  "execute_command",
+  "commandexecution",
+  "command_execution",
+  "run_command",
+  "run_shell_command",
+  "run_terminal_cmd",
+  "exec",
+  "exec_command",
+  "shell_command",
+  "code_execution",
+  "bash_code_execution",
+]);
+
+const FILE_READ_NAMES = new Set([
+  "read",
+  "view",
+  "read_file",
+  "view_file",
+  "view_file_outline",
+  "view_code_item",
+  "notebookread",
+  "notebook_read",
+  "file_read",
+  "fileread",
+  "read_many_files",
+  "open_file",
+  "cat",
+]);
+
+const FILE_CHANGE_NAMES = new Set([
+  "edit",
+  "write",
+  "multiedit",
+  "multi_edit",
+  "notebookedit",
+  "notebook_edit",
+  "filechange",
+  "file_change",
+  "apply_patch",
+  "write_file",
+  "write_to_file",
+  "edit_file",
+  "replace_file_content",
+  "multi_replace_file_content",
+  "create_file",
+  "delete",
+  "delete_file",
+  "remove_file",
+  "move",
+  "move_file",
+  "rename_file",
+  "patch",
+  "str_replace",
+  "str_replace_editor",
+  "text_editor",
+]);
+
+const SEARCH_NAMES = new Set([
+  "grep",
+  "glob",
+  "ls",
+  "find",
+  "ripgrep",
+  "rg",
+  "search",
+  "find_files",
+  "find_by_name",
+  "grep_search",
+  "list_dir",
+  "list_directory",
+  "list_files",
+  "code_search",
+  "file_search",
+  "search_files",
+]);
+
+const WEB_NAMES = new Set([
+  "websearch",
+  "web_search",
+  "webfetch",
+  "web_fetch",
+  "fetch",
+  "fetch_url",
+  "read_url_content",
+  "search_web",
+  "open_url",
+  "http_request",
+]);
+
+const MCP_NAMES = new Set([
+  "mcp",
+  "mcptoolcall",
+  "mcp_tool_call",
+  "call_mcp_tool",
+]);
+
+// Narrowly checks whether an unknown value is a plain JSON object record.
+export function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+// Classifies a native tool name into Doot's 7 stable ToolKind categories (mirrors support/src/tools.rs).
+export function classifyToolKind(nameOrKind: string): ToolKind {
+  const lower = nameOrKind.trim().toLowerCase();
+  if (!lower) return "other";
+  // Check MCP prefixes first so tools like `mcp__github__search_code` stay classified as MCP.
+  if (
+    lower.startsWith("mcp__") ||
+    lower.startsWith("mcp::") ||
+    lower.startsWith("mcp_") ||
+    MCP_NAMES.has(lower)
+  ) {
+    return "mcp";
+  }
+  if (COMMAND_NAMES.has(lower)) return "command";
+  if (FILE_READ_NAMES.has(lower)) return "file_read";
+  if (FILE_CHANGE_NAMES.has(lower)) return "file_change";
+  if (SEARCH_NAMES.has(lower)) return "search";
+  if (WEB_NAMES.has(lower)) return "web";
+  return "other";
+}
+
+// Collapses whitespace and truncates a display title to a concise single line.
+export function compactTitle(raw: string): string {
+  const collapsed = raw.trim().replace(/\s+/g, " ");
+  if (collapsed.length <= MAX_TITLE_CHARS) return collapsed;
+  return `${collapsed.slice(0, MAX_TITLE_CHARS)}...`;
+}
+
+// Returns the first non-empty string field found among candidate keys.
+function firstString(
+  record: Record<string, unknown> | undefined,
+  keys: readonly string[],
+): string | undefined {
+  if (!record) return undefined;
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim().length > 0) {
+      return value.trim();
+    }
+  }
+  return undefined;
+}
+
+// Extracts a command line string for command tools from structured tool arguments.
+export function extractCommand(
+  kind: ToolKind,
+  input: Record<string, unknown> | undefined,
+): string | null {
+  if (kind !== "command") return null;
+  return (
+    firstString(input, [
+      "command",
+      "CommandLine",
+      "command_line",
+      "commandLine",
+      "cmd",
+    ]) ?? null
+  );
+}
+
+// Derives a concise display title for a tool invocation from its kind, name, and input.
+export function extractToolTitle(
+  toolName: string,
+  kind: ToolKind,
+  input: Record<string, unknown> | undefined,
+): string {
+  let candidate: string | undefined;
+  switch (kind) {
+    case "command":
+      candidate = firstString(input, [
+        "command",
+        "CommandLine",
+        "command_line",
+        "commandLine",
+        "description",
+      ]);
+      break;
+    case "file_read":
+    case "file_change":
+      candidate = firstString(input, [
+        "file_path",
+        "path",
+        "notebook_path",
+        "target_file",
+        "filePath",
+      ]);
+      break;
+    case "search":
+      candidate = firstString(input, ["pattern", "query", "path", "glob"]);
+      break;
+    case "web":
+      candidate = firstString(input, ["url", "query"]);
+      break;
+    case "mcp":
+      candidate = firstString(input, ["query", "path", "url", "title"]);
+      break;
+    case "other":
+      candidate = firstString(input, [
+        "description",
+        "subject",
+        "skill",
+        "prompt",
+      ]);
+      break;
+  }
+  return compactTitle(candidate || toolName || "Tool");
+}
+
+// Formats a structured JSON value into a readable string payload, omitting empty values.
+export function formatPayload(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "string") return value.length > 0 ? value : null;
+  try {
+    const formatted = JSON.stringify(value, null, 2);
+    return formatted && formatted !== "{}" ? formatted : null;
+  } catch {
+    return String(value);
+  }
+}
+
+// Classifies a Claude failure code and message into FailureCategory and retryability (exact mirror of core/adapters/support/src/failure.rs).
+export function classifyProviderFailure(
+  code: string | null | undefined,
+  message: string,
+): { category: FailureCategory; retryable: boolean } {
+  const normalizedCode = code?.trim().toLowerCase() ?? "";
+  if (normalizedCode) {
+    if (
+      [
+        "auth",
+        "auth_required",
+        "authentication_failed",
+        "unauthenticated",
+        "unauthorized",
+        "invalid_api_key",
+        "oauth_org_not_allowed",
+        "account_on_hold",
+        "verification_required",
+        "billing_error",
+        "cloud_credential_error",
+        "-32000",
+      ].includes(normalizedCode)
+    ) {
+      return { category: "auth", retryable: false };
+    }
+    if (
+      [
+        "rate_limit",
+        "rate_limit_exceeded",
+        "usage_limit_exceeded",
+        "usagelimitexceeded",
+        "too_many_requests",
+        "overloaded",
+        "quota_exceeded",
+      ].includes(normalizedCode)
+    ) {
+      return { category: "rate_limit", retryable: true };
+    }
+    if (
+      [
+        "network",
+        "network_error",
+        "timeout",
+        "httpconnectionfailed",
+        "http_connection_failed",
+        "responsestreamdisconnected",
+        "response_stream_disconnected",
+        "connection_error",
+      ].includes(normalizedCode)
+    ) {
+      return { category: "network", retryable: true };
+    }
+    if (
+      [
+        "process_exited",
+        "spawn_failed",
+        "sandboxerror",
+        "sandbox_error",
+      ].includes(normalizedCode)
+    ) {
+      return { category: "process", retryable: true };
+    }
+    if (
+      [
+        "internal",
+        "internal_error",
+        "internalservererror",
+        "-32600",
+        "-32601",
+        "-32602",
+        "-32603",
+        "-32700",
+      ].includes(normalizedCode)
+    ) {
+      return { category: "internal", retryable: false };
+    }
+    if (
+      [
+        "error_max_turns",
+        "error_max_budget_usd",
+        "error_max_structured_output_retries",
+        "invalid_request",
+        "model_not_found",
+        "max_output_tokens",
+        "contextwindowexceeded",
+        "context_window_exceeded",
+        "badrequest",
+        "bad_request",
+      ].includes(normalizedCode)
+    ) {
+      return { category: "provider", retryable: false };
+    }
+    if (
+      [
+        "error_during_execution",
+        "server_error",
+        "provider_error",
+        "other",
+        "responsetoomanyfailedattempts",
+      ].includes(normalizedCode)
+    ) {
+      return { category: "provider", retryable: true };
+    }
+  }
+
+  const trimmed = message.trim();
+  if (!trimmed) return { category: "unknown", retryable: true };
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.includes("401") ||
+    lower.includes("403") ||
+    lower.includes("unauthorized") ||
+    lower.includes("unauthenticated") ||
+    lower.includes("invalid api key") ||
+    lower.includes("invalid_api_key") ||
+    lower.includes("authentication") ||
+    trimmed.includes("未登录") ||
+    trimmed.includes("认证失败")
+  ) {
+    return { category: "auth", retryable: false };
+  }
+  if (
+    lower.includes("429") ||
+    lower.includes("rate limit") ||
+    lower.includes("rate_limit") ||
+    lower.includes("too many requests") ||
+    lower.includes("quota") ||
+    lower.includes("overloaded") ||
+    trimmed.includes("限流") ||
+    trimmed.includes("配额")
+  ) {
+    return { category: "rate_limit", retryable: true };
+  }
+  if (
+    lower.includes("timeout") ||
+    lower.includes("timed out") ||
+    lower.includes("connection refused") ||
+    lower.includes("connection reset") ||
+    lower.includes("dns") ||
+    lower.includes("network") ||
+    lower.includes("tls") ||
+    lower.includes("econnreset") ||
+    lower.includes("enotfound") ||
+    trimmed.includes("网络") ||
+    trimmed.includes("超时")
+  ) {
+    return { category: "network", retryable: true };
+  }
+  if (
+    lower.includes("exited") ||
+    lower.includes("spawn") ||
+    lower.includes("broken pipe") ||
+    trimmed.includes("进程已退出") ||
+    trimmed.includes("连接已断开") ||
+    trimmed.includes("连接已关闭")
+  ) {
+    return { category: "process", retryable: true };
+  }
+  return { category: "provider", retryable: true };
+}
+
+// Builds a structured ProviderFailure payload from optional code, summary, and detail.
+export function buildProviderFailure(params: {
+  code?: string | null;
+  summary: string;
+  detail?: string | null;
+}): ProviderFailure {
+  const code = params.code?.trim() || null;
+  const summary = params.summary.trim() || "Claude 未能完成本轮。";
+  const rawDetail = params.detail?.trim() || null;
+  // Retain detail whenever it adds context or holds multi-line/long output that summary may truncate.
+  const keepDetail =
+    rawDetail !== null &&
+    (rawDetail !== summary ||
+      rawDetail.includes("\n") ||
+      rawDetail.length > 240);
+  const detail = keepDetail ? rawDetail : null;
+  const combined = detail ? `${summary}\n${detail}` : summary;
+  const { category, retryable } = classifyProviderFailure(code, combined);
+  return { category, code, summary, detail, retryable };
+}

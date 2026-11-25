@@ -2,6 +2,7 @@
 import { createInterface, type Interface } from "node:readline";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ProviderCommand as Command } from "@doot/contracts";
+import { buildProviderFailure } from "./classify";
 import { openQuery } from "./query";
 import {
   dismissRequests,
@@ -12,29 +13,27 @@ import {
   runtime,
   session,
 } from "./state";
-import { finish } from "./turns";
+import { createTurn, finish } from "./turns";
 
 // Dispatches one wire-protocol command to the shared runtime.
 async function handleCommand(command: Command) {
   switch (command.type) {
     case "start": {
       if (runtime.active || runtime.closing) {
+        const message = "Claude 正在处理另一轮请求。";
         emit({
           type: "turnFinished",
           turnId: command.turnId,
           status: "failed",
-          error: "Claude 正在处理另一轮请求。",
-          failure: null,
+          error: message,
+          failure: buildProviderFailure({
+            code: "internal_error",
+            summary: message,
+          }),
         });
         break;
       }
-      runtime.active = {
-        id: command.turnId,
-        started: false,
-        stopping: false,
-        writing: false,
-        blocks: new Map(),
-      };
+      runtime.active = createTurn(command.turnId);
       try {
         const run = runtime.current ?? openQuery();
         run.prompts.write({
@@ -44,7 +43,12 @@ async function handleCommand(command: Command) {
           session_id: session() ?? "",
         } satisfies SDKUserMessage);
       } catch (error) {
-        finish({ status: "failed", error: errorText(error) });
+        const message = errorText(error);
+        finish({
+          status: "failed",
+          error: message,
+          failure: buildProviderFailure({ summary: message }),
+        });
       }
       break;
     }

@@ -311,6 +311,63 @@ body {
   line-height: var(--code-line-height);
 }
 
+.doot-terminal-body {
+  font-size: var(--terminal-font-size);
+  line-height: var(--terminal-line-height);
+}
+
+@keyframes doot-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+/* Subtle shimmer sweep for running tool rows and active activity groups without per-row spinners. */
+.doot-shimmer-text {
+  background-image: linear-gradient(
+    90deg,
+    var(--muted-foreground) 0%,
+    var(--muted-foreground) 35%,
+    var(--foreground) 50%,
+    var(--muted-foreground) 65%,
+    var(--muted-foreground) 100%
+  );
+  background-size: 220% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: doot-shimmer 2.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doot-shimmer-text {
+    animation: none;
+    background-image: none;
+    color: var(--muted-foreground);
+  }
+}
+
+/* Soft vertical fade mask on expanded scrollable activity group lists. */
+.doot-activity-scroll-mask {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    black 10px,
+    black calc(100% - 10px),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    black 10px,
+    black calc(100% - 10px),
+    transparent 100%
+  );
+}
+
 .doot-table-shadow-left {
   box-shadow: var(--table-edge-shadow-left);
 }

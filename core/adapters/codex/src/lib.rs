@@ -1,23 +1,30 @@
 // Codex adapter: connects to `codex app-server` over stdio with version-negotiated JSON-RPC,
-// covering multi-thread reuse, approval reverse requests, and native session resume.
+// covering multi-thread reuse, structured reasoning/tool/plan events, approval reverse requests,
+// and native session resume.
+mod events;
 mod interaction;
 mod probe;
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    time::Duration,
+};
 
 use serde_json::{Value, json};
 use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
 
 use doot_adapter_support::{
+    failure::build_provider_failure,
     process::{self, JsonProcess},
     session,
     turn::{NativeOutcome, TurnDriver},
 };
 use doot_provider_api::{
     InteractionReply, ProviderAdapter, ProviderCapabilities, ProviderCommand, ProviderDescription,
-    ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus,
-    SessionContext,
+    ProviderEvent, ProviderFailure, ProviderFuture, ProviderSession, ProviderSettings,
+    ProviderStatus, SessionContext, ToolKind,
 };
 use interaction::PendingRequest;
 
@@ -146,11 +153,23 @@ fn unpack(frame: Value) -> Result<Value, String> {
     Ok(frame.get("result").cloned().unwrap_or(Value::Null))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReasoningChannel {
+    Summary,
+    Content,
+}
+
 struct Turn {
     driver: TurnDriver<PendingRequest>,
     start_request: u64,
     native: Option<String>,
     interrupt_request: Option<u64>,
+    reasoning_seen: HashMap<String, String>,
+    reasoning_channel: HashMap<String, ReasoningChannel>,
+    completed_reasoning: HashSet<String>,
+    started_tools: HashSet<String>,
+    completed_tools: HashSet<String>,
+    last_failure: Option<ProviderFailure>,
 }
 
 struct Session {
@@ -268,6 +287,12 @@ impl Session {
             start_request,
             native: None,
             interrupt_request: None,
+            reasoning_seen: HashMap::new(),
+            reasoning_channel: HashMap::new(),
+            completed_reasoning: HashSet::new(),
+            started_tools: HashSet::new(),
+            completed_tools: HashSet::new(),
+            last_failure: None,
         });
         Ok(())
     }
@@ -334,7 +359,11 @@ impl Session {
         if request_id == Some(turn.start_request) {
             match unpack(frame) {
                 Ok(response) => self.started(&response["turn"]).await?,
-                Err(error) => self.finish(NativeOutcome::Failed(error)).await?,
+                Err(error) => {
+                    let failure = build_provider_failure(None, None, error.clone(), None);
+                    self.finish(NativeOutcome::Failed(error), Some(failure))
+                        .await?
+                }
             }
         } else if request_id.is_some() && request_id == turn.interrupt_request {
             unpack(frame)?;
@@ -375,18 +404,71 @@ impl Session {
                     }
                 }
                 match turn["status"].as_str() {
-                    Some("completed") => self.finish(NativeOutcome::Completed).await,
-                    Some("interrupted") => self.finish(NativeOutcome::Interrupted).await,
+                    Some("completed") => self.finish(NativeOutcome::Completed, None).await,
+                    Some("interrupted") => self.finish(NativeOutcome::Interrupted, None).await,
                     _ => {
-                        self.finish(NativeOutcome::Failed(
-                            turn["error"]["message"]
-                                .as_str()
-                                .unwrap_or("Codex 未能完成本轮")
-                                .into(),
-                        ))
-                        .await
+                        let fallback_failure =
+                            self.turn.as_mut().and_then(|t| t.last_failure.take());
+                        let failure = if !turn["error"].is_null() {
+                            events::parse_codex_failure(&turn["error"], "Codex 未能完成本轮")
+                        } else if let Some(captured) = fallback_failure {
+                            captured
+                        } else {
+                            build_provider_failure(None, None, "Codex 未能完成本轮", None)
+                        };
+                        let summary = failure.summary.clone();
+                        self.finish(NativeOutcome::Failed(summary), Some(failure))
+                            .await
                     }
                 }
+            }
+            "turn/plan/updated" if self.matches_turn(params["turnId"].as_str()) => {
+                let Some(turn_id) = self.turn.as_ref().map(|t| t.driver.id()) else {
+                    return Ok(());
+                };
+                if let Some(event) = events::parse_plan_update(turn_id, params) {
+                    self.emit(event).await?;
+                }
+                Ok(())
+            }
+            "item/started" if self.matches_turn(params["turnId"].as_str()) => {
+                self.start_item(&params["item"]).await
+            }
+            "item/reasoning/summaryTextDelta" if self.matches_turn(params["turnId"].as_str()) => {
+                if let (Some(item), Some(text)) =
+                    (params["itemId"].as_str(), params["delta"].as_str())
+                {
+                    self.push_reasoning(item, text, true, Some(ReasoningChannel::Summary))
+                        .await?;
+                }
+                Ok(())
+            }
+            "item/reasoning/textDelta" if self.matches_turn(params["turnId"].as_str()) => {
+                if let (Some(item), Some(text)) =
+                    (params["itemId"].as_str(), params["delta"].as_str())
+                {
+                    self.push_reasoning(item, text, true, Some(ReasoningChannel::Content))
+                        .await?;
+                }
+                Ok(())
+            }
+            "item/commandExecution/outputDelta" if self.matches_turn(params["turnId"].as_str()) => {
+                if let (Some(item), Some(chunk)) =
+                    (params["itemId"].as_str(), params["delta"].as_str())
+                {
+                    self.push_tool_output(item, chunk, ToolKind::Command, "commandExecution")
+                        .await?;
+                }
+                Ok(())
+            }
+            "item/fileChange/outputDelta" if self.matches_turn(params["turnId"].as_str()) => {
+                if let (Some(item), Some(chunk)) =
+                    (params["itemId"].as_str(), params["delta"].as_str())
+                {
+                    self.push_tool_output(item, chunk, ToolKind::FileChange, "fileChange")
+                        .await?;
+                }
+                Ok(())
             }
             "item/agentMessage/delta" if self.matches_turn(params["turnId"].as_str()) => {
                 if let (Some(item), Some(text)) =
@@ -398,6 +480,19 @@ impl Session {
             }
             "item/completed" if self.matches_turn(params["turnId"].as_str()) => {
                 self.complete_item(&params["item"]).await
+            }
+            "error" => {
+                // Retain the latest structured turn error so `turn/completed` inherits code/HTTP info.
+                let matches = params["turnId"]
+                    .as_str()
+                    .is_none_or(|id| self.matches_turn(Some(id)));
+                if matches && let Some(turn) = self.turn.as_mut() {
+                    turn.last_failure = Some(events::parse_codex_failure(
+                        &params["error"],
+                        "Codex 执行失败",
+                    ));
+                }
+                Ok(())
             }
             "serverRequest/resolved" => {
                 let resolved = self.turn.as_mut().and_then(|turn| {
@@ -447,13 +542,200 @@ impl Session {
                 .is_some_and(|turn| turn.native.as_deref() == native)
     }
 
-    // Authoritative full-text reconciliation: forward only the missing tail relative to the accumulated portion.
-    async fn complete_item(&mut self, item: &Value) -> Result<(), String> {
-        if item["type"].as_str() != Some("agentMessage") {
+    /// Handles an `item/started` notification for reasoning and tool items.
+    async fn start_item(&mut self, item: &Value) -> Result<(), String> {
+        let Some(item_type) = item["type"].as_str() else {
+            return Ok(());
+        };
+        if item_type == "reasoning" {
+            if let Some(id) = item["id"].as_str() {
+                let prefer_content = self.turn.as_ref().is_some_and(|t| {
+                    t.reasoning_channel.get(id) == Some(&ReasoningChannel::Content)
+                });
+                let text = events::extract_reasoning_text(item, prefer_content);
+                if !text.is_empty() {
+                    self.push_reasoning(id, &text, false, None).await?;
+                }
+            }
             return Ok(());
         }
-        if let (Some(id), Some(text)) = (item["id"].as_str(), item["text"].as_str()) {
-            self.push(id, text, false).await?;
+        if let Some(started) = events::parse_started_tool(item) {
+            self.emit_tool_started(started).await?;
+        }
+        Ok(())
+    }
+
+    // Authoritative item completion: reconciles assistant text, reasoning blocks, and tool calls without duplicates.
+    async fn complete_item(&mut self, item: &Value) -> Result<(), String> {
+        let Some(item_type) = item["type"].as_str() else {
+            return Ok(());
+        };
+        if item_type == "agentMessage" {
+            if let (Some(id), Some(text)) = (item["id"].as_str(), item["text"].as_str()) {
+                self.push(id, text, false).await?;
+            }
+            return Ok(());
+        }
+        if item_type == "reasoning" {
+            if let Some(id) = item["id"].as_str() {
+                let prefer_content = self.turn.as_ref().is_some_and(|t| {
+                    t.reasoning_channel.get(id) == Some(&ReasoningChannel::Content)
+                });
+                let text = events::extract_reasoning_text(item, prefer_content);
+                if !text.is_empty() {
+                    self.push_reasoning(id, &text, false, None).await?;
+                }
+                self.complete_reasoning(id).await?;
+            }
+            return Ok(());
+        }
+        if events::is_tool_item_type(item_type) {
+            if let Some(started) = events::parse_started_tool(item) {
+                self.emit_tool_started(started).await?;
+            }
+            if let Some(completed) = events::parse_completed_tool(item) {
+                let event = self.turn.as_mut().and_then(|turn| {
+                    if !turn.completed_tools.insert(completed.call_id.clone()) {
+                        return None;
+                    }
+                    Some(ProviderEvent::ToolCallCompleted {
+                        turn_id: turn.driver.id(),
+                        call_id: completed.call_id,
+                        status: completed.status,
+                        output: completed.output,
+                        result: completed.result,
+                        exit_code: completed.exit_code,
+                        error: completed.error,
+                    })
+                });
+                if let Some(event) = event {
+                    self.emit(event).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Emits `ToolCallStarted` once per call ID so late or repeated items never duplicate rows.
+    async fn emit_tool_started(&mut self, started: events::StartedTool) -> Result<(), String> {
+        let event = self.turn.as_mut().and_then(|turn| {
+            if !turn.started_tools.insert(started.call_id.clone()) {
+                return None;
+            }
+            Some(ProviderEvent::ToolCallStarted {
+                turn_id: turn.driver.id(),
+                call_id: started.call_id,
+                kind: started.kind,
+                tool_name: started.tool_name,
+                title: started.title,
+                command: started.command,
+                input: started.input,
+            })
+        });
+        if let Some(event) = event {
+            self.emit(event).await?;
+        }
+        Ok(())
+    }
+
+    /// Appends or reconciles reasoning text for an item, keeping summary/content streams separated within a 32 KiB tracker.
+    async fn push_reasoning(
+        &mut self,
+        key: &str,
+        text: &str,
+        delta: bool,
+        channel: Option<ReasoningChannel>,
+    ) -> Result<(), String> {
+        const MAX_REASONING_TRACK_BYTES: usize = 32 * 1024;
+        let event = self.turn.as_mut().and_then(|turn| {
+            if let Some(incoming) = channel {
+                match turn.reasoning_channel.get(key).copied() {
+                    Some(existing) if existing != incoming => return None,
+                    None => {
+                        turn.reasoning_channel.insert(key.to_string(), incoming);
+                    }
+                    _ => {}
+                }
+            }
+            let seen = turn.reasoning_seen.entry(key.to_string()).or_default();
+            let addition = if delta {
+                text
+            } else if let Some(tail) = text.strip_prefix(seen.as_str()) {
+                tail
+            } else if seen.is_empty() {
+                text
+            } else {
+                ""
+            };
+            if addition.is_empty() {
+                return None;
+            }
+            if seen.len() < MAX_REASONING_TRACK_BYTES {
+                let remaining = MAX_REASONING_TRACK_BYTES - seen.len();
+                let mut take = remaining.min(addition.len());
+                while take > 0 && !addition.is_char_boundary(take) {
+                    take -= 1;
+                }
+                seen.push_str(&addition[..take]);
+            }
+            Some(ProviderEvent::ReasoningDelta {
+                turn_id: turn.driver.id(),
+                item_id: key.to_string(),
+                text: addition.to_string(),
+            })
+        });
+        if let Some(event) = event {
+            self.emit(event).await?;
+        }
+        Ok(())
+    }
+
+    /// Emits `ReasoningCompleted` once for a reasoning item that received text.
+    async fn complete_reasoning(&mut self, key: &str) -> Result<(), String> {
+        let event = self.turn.as_mut().and_then(|turn| {
+            if !turn.reasoning_seen.contains_key(key)
+                || !turn.completed_reasoning.insert(key.to_string())
+            {
+                return None;
+            }
+            Some(ProviderEvent::ReasoningCompleted {
+                turn_id: turn.driver.id(),
+                item_id: key.to_string(),
+            })
+        });
+        if let Some(event) = event {
+            self.emit(event).await?;
+        }
+        Ok(())
+    }
+
+    /// Forwards a streaming tool output chunk, starting the tool call first if no `item/started` arrived.
+    async fn push_tool_output(
+        &mut self,
+        call_id: &str,
+        chunk: &str,
+        fallback_kind: ToolKind,
+        fallback_name: &str,
+    ) -> Result<(), String> {
+        if chunk.is_empty() {
+            return Ok(());
+        }
+        self.emit_tool_started(events::StartedTool {
+            call_id: call_id.to_string(),
+            kind: fallback_kind,
+            tool_name: fallback_name.to_string(),
+            title: fallback_name.to_string(),
+            command: None,
+            input: None,
+        })
+        .await?;
+        if let Some(turn_id) = self.turn.as_ref().map(|t| t.driver.id()) {
+            self.emit(ProviderEvent::ToolCallOutputDelta {
+                turn_id,
+                call_id: call_id.to_string(),
+                chunk: chunk.to_string(),
+            })
+            .await?;
         }
         Ok(())
     }
@@ -471,10 +753,14 @@ impl Session {
     }
 
     // Finishes: saves the native turn reference and emits TurnFinished by the single terminal-state rule.
-    async fn finish(&mut self, outcome: NativeOutcome) -> Result<(), String> {
+    async fn finish(
+        &mut self,
+        outcome: NativeOutcome,
+        failure: Option<ProviderFailure>,
+    ) -> Result<(), String> {
         if let Some(turn) = self.turn.take() {
             self.last_native_turn = turn.native;
-            let event = turn.driver.finish(outcome);
+            let event = turn.driver.finish_with_failure(outcome, failure);
             self.emit(event).await?;
         }
         Ok(())

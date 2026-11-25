@@ -12,6 +12,8 @@ tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [dev-dependencies]
+doot-agent-runtime = { path = "../.." }
 doot-runtime-testing = { path = "../../testing" }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt"] }
+uuid = { version = "1", features = ["v4"] }

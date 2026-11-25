@@ -3,6 +3,7 @@
  * Operates on the full projected row array so Mod+F locates matches even in unmounted virtualized rows.
  */
 import type { Turn, TurnStatus } from "@/agent/types";
+import { isLatestFailedTurn } from "./turnFailureModel";
 
 export type TimelineRow =
   | {
@@ -15,9 +16,11 @@ export type TimelineRow =
       key: string;
       kind: "assistant";
       turnId: string;
+      turn: Turn;
       text: string;
       status: TurnStatus;
       error: string | null;
+      canRetry: boolean;
     };
 
 export interface TimelineSearchMatch {
@@ -49,9 +52,11 @@ export function buildTimelineRows(turns: readonly Turn[]): TimelineRow[] {
       key: `${turn.id}:assistant`,
       kind: "assistant",
       turnId: turn.id,
+      turn,
       text: turn.response,
       status: turn.status,
       error: turn.error,
+      canRetry: isLatestFailedTurn(turns, turn.id),
     });
   }
   return rows;

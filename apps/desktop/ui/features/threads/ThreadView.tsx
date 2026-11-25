@@ -31,6 +31,7 @@ import { isImeComposing, matchAppShortcut } from "@/lib/shortcuts";
 import { extractErrorMessage } from "@/lib/utils";
 import { ConversationTimeline } from "./ConversationTimeline";
 import { EmptyThreadOverview } from "./EmptyThreadOverview";
+import { ExecutionPlanCapsule } from "./ExecutionPlanCapsule";
 import { InteractionDock } from "./InteractionDock";
 import {
   isTurnNotActiveError,
@@ -89,6 +90,7 @@ export function ThreadView({
   const projectedThread = snapshot?.thread ?? thread;
   const turns = snapshot?.turns ?? [];
   const pendingRequests = snapshot?.requests ?? [];
+  const executionPlan = snapshot?.plan ?? null;
   const activeTurn = getActiveTurn(snapshot);
   const activeTurnRunning = activeTurn !== null;
   const activeTurnStopping = activeTurn?.status === "stopping";
@@ -97,6 +99,10 @@ export function ThreadView({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isConfirmingRecovery, setIsConfirmingRecovery] = useState(false);
   const [isInterrupting, setIsInterrupting] = useState(false);
+  const [retriedFailedTurnId, setRetriedFailedTurnId] = useState<string | null>(
+    null,
+  );
+  const retriedFailedTurnIdRef = useRef<string | null>(null);
   const interruptInFlightRef = useRef<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
@@ -280,6 +286,61 @@ export function ThreadView({
     }
   };
 
+  // Clears the retry latch once the thread advances past that failed turn or switches threads.
+  const latestTurnId = turns[turns.length - 1]?.id ?? null;
+  useEffect(() => {
+    if (
+      retriedFailedTurnIdRef.current !== null &&
+      latestTurnId !== retriedFailedTurnIdRef.current
+    ) {
+      retriedFailedTurnIdRef.current = null;
+      setRetriedFailedTurnId(null);
+    }
+  }, [latestTurnId]);
+
+  // Retries the latest failed turn by submitting its original prompt as a new appended turn under the same idempotent guard.
+  const handleRetryTurn = useCallback(
+    async (failedTurnId: string, failedPrompt: string) => {
+      if (
+        workspaceMissing ||
+        activeTurnRunning ||
+        isConfirmingRecovery ||
+        exitSettling ||
+        retriedFailedTurnIdRef.current === failedTurnId
+      ) {
+        return;
+      }
+      await dispatchIdempotentTurn({
+        guard: submitGuard,
+        threadId: thread.id,
+        readDraft: () => failedPrompt,
+        send: sendTurn,
+        onSubmittingChange: setIsSubmitting,
+        onBeforeSend: () => setThreadSendError(thread.id, null),
+        onSuccess: () => {
+          // Latch the retried turnId BEFORE unlocking submitGuard so rapid clicks before turnAdded cannot fire a duplicate turn.
+          retriedFailedTurnIdRef.current = failedTurnId;
+          setRetriedFailedTurnId(failedTurnId);
+          if (pendingRecovery) dismissRecoveryTurn(pendingRecovery.turnId);
+        },
+        onFailure: (message) => setThreadSendError(thread.id, message),
+        fallbackError: t("errors.sendTurnFailed"),
+      });
+    },
+    [
+      activeTurnRunning,
+      dismissRecoveryTurn,
+      exitSettling,
+      isConfirmingRecovery,
+      pendingRecovery,
+      setThreadSendError,
+      submitGuard,
+      t,
+      thread.id,
+      workspaceMissing,
+    ],
+  );
+
   // Dispatches one idempotent turn reading live draft state and clearing it before releasing the guard lock.
   const handleSend = async () => {
     if (workspaceMissing || activeTurnRunning || exitSettling) return;
@@ -418,6 +479,16 @@ export function ThreadView({
           threadId={thread.id}
           rows={rows}
           isStreaming={activeTurnRunning}
+          pendingInteractionTurnId={pendingRequests[0]?.turnId ?? null}
+          retryDisabled={
+            workspaceMissing ||
+            isSubmitting ||
+            isConfirmingRecovery ||
+            activeTurnRunning ||
+            exitSettling ||
+            (latestTurnId !== null && retriedFailedTurnId === latestTurnId)
+          }
+          onRetryTurn={(turnId, prompt) => void handleRetryTurn(turnId, prompt)}
           matches={matches}
           activeMatchIndex={effectiveActiveMatchIndex}
           jumpNonce={searchJumpNonce}
@@ -444,6 +515,8 @@ export function ThreadView({
         requests={pendingRequests}
         snapshotHydrated={snapshot !== null}
       />
+
+      <ExecutionPlanCapsule plan={executionPlan} />
 
       <div className="shrink-0 px-6 pb-5">
         <div className="mx-auto flex w-full max-w-3xl flex-col rounded-2xl border border-border bg-panel shadow-composer-soft transition-colors focus-within:border-border-hover">

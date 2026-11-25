@@ -338,6 +338,13 @@ describe("shouldEscapeTriggerStop", () => {
       shouldEscapeTriggerStop({ ...base, composedPath: [dialogNode] }),
     ).toBe(false);
 
+    const popoverNode = {
+      dataset: { slot: "popover-content" },
+    } as unknown as EventTarget;
+    expect(
+      shouldEscapeTriggerStop({ ...base, composedPath: [popoverNode] }),
+    ).toBe(false);
+
     const dockNode = {
       dataset: { interactionDock: "true" },
     } as unknown as EventTarget;

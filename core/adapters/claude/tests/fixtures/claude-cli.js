@@ -35,6 +35,189 @@ function result(text) {
   });
 }
 
+function emitStream(event, parentToolUseId = null) {
+  send({
+    type: "stream_event",
+    event,
+    parent_tool_use_id: parentToolUseId,
+    session_id: session,
+    uuid: randomUUID(),
+  });
+}
+
+function emitStructuredScenario() {
+  const msgId = "msg-structured-1";
+  // 1. Streamed thinking block + streamed Bash tool_use with partial JSON + authoritative assistant message.
+  emitStream({ type: "message_start", message: { id: msgId } });
+  emitStream({
+    type: "content_block_start",
+    index: 0,
+    content_block: { type: "thinking", thinking: "Inspecting " },
+  });
+  emitStream({
+    type: "content_block_delta",
+    index: 0,
+    delta: { type: "thinking_delta", thinking: "workspace state." },
+  });
+  emitStream({ type: "content_block_stop", index: 0 });
+
+  emitStream({
+    type: "content_block_start",
+    index: 1,
+    content_block: { type: "tool_use", id: "tool-cmd-1", name: "Bash", input: {} },
+  });
+  emitStream({
+    type: "content_block_delta",
+    index: 1,
+    delta: { type: "input_json_delta", partial_json: '{"command":"echo hi"}' },
+  });
+  emitStream({ type: "content_block_stop", index: 1 });
+
+  // Authoritative assistant message repeats the same thinking & Bash tool_use plus 5 other tool kinds + TodoWrite + Agent parent.
+  send({
+    type: "assistant",
+    parent_tool_use_id: null,
+    session_id: session,
+    uuid: randomUUID(),
+    message: {
+      id: msgId,
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "Inspecting workspace state." },
+        { type: "tool_use", id: "tool-cmd-1", name: "Bash", input: { command: "echo hi" } },
+        { type: "tool_use", id: "tool-cmd-fail", name: "Bash", input: { command: "false" } },
+        { type: "tool_use", id: "tool-read-1", name: "Read", input: { file_path: "README.md" } },
+        { type: "tool_use", id: "tool-edit-1", name: "Edit", input: { file_path: "src/app.rs", old_string: "a", new_string: "b" } },
+        { type: "tool_use", id: "tool-search-1", name: "Grep", input: { pattern: "ToolKind" } },
+        { type: "tool_use", id: "tool-web-1", name: "WebFetch", input: { url: "https://example.com" } },
+        { type: "tool_use", id: "tool-mcp-1", name: "mcp__github__search_code", input: { query: "doot" } },
+        {
+          type: "tool_use",
+          id: "tool-todo-1",
+          name: "TodoWrite",
+          input: {
+            todos: [
+              { id: "1", content: "Inspect repository", status: "completed" },
+              { id: "2", content: "Run tests", status: "in_progress" },
+            ],
+          },
+        },
+        { type: "tool_use", id: "tool-task-create", name: "TaskCreate", input: { subject: "Verify build" } },
+        { type: "tool_use", id: "tool-task-update", name: "TaskUpdate", input: { taskId: "3", status: "completed" } },
+        { type: "tool_use", id: "tool-agent-1", name: "Agent", input: { description: "Run child researcher" } },
+      ],
+    },
+  });
+
+  // Top-level tool progress for Bash command.
+  send({
+    type: "tool_progress",
+    tool_use_id: "tool-cmd-1",
+    tool_name: "Bash",
+    parent_tool_use_id: null,
+    elapsed_time_seconds: 1,
+    session_id: session,
+    uuid: randomUUID(),
+  });
+
+  // Nested subagent messages with parent_tool_use_id != null MUST be completely ignored.
+  emitStream({ type: "message_start", message: { id: "msg-child-1" } }, "tool-agent-1");
+  emitStream({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "CHILD_SECRET_THINKING" } }, "tool-agent-1");
+  emitStream({ type: "content_block_start", index: 1, content_block: { type: "text", text: "CHILD_SECRET_TEXT" } }, "tool-agent-1");
+  send({
+    type: "assistant",
+    parent_tool_use_id: "tool-agent-1",
+    session_id: session,
+    uuid: randomUUID(),
+    message: {
+      id: "msg-child-1",
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "CHILD_SECRET_THINKING" },
+        { type: "tool_use", id: "child-tool-1", name: "Bash", input: { command: "echo child" } },
+        { type: "text", text: "CHILD_SECRET_TEXT" },
+      ],
+    },
+  });
+  send({
+    type: "tool_progress",
+    tool_use_id: "child-tool-1",
+    tool_name: "Bash",
+    parent_tool_use_id: "tool-agent-1",
+    elapsed_time_seconds: 1,
+    session_id: session,
+    uuid: randomUUID(),
+  });
+  send({
+    type: "user",
+    parent_tool_use_id: "tool-agent-1",
+    session_id: session,
+    uuid: randomUUID(),
+    message: {
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: "child-tool-1", content: "child output" }],
+    },
+  });
+
+  // Top-level tool results for main thread calls.
+  send({
+    type: "user",
+    parent_tool_use_id: null,
+    session_id: session,
+    uuid: randomUUID(),
+    tool_use_result: { stdout: "hi\n", stderr: "", exitCode: 0 },
+    message: {
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: "tool-cmd-1", content: "hi\n" }],
+    },
+  });
+  send({
+    type: "user",
+    parent_tool_use_id: null,
+    session_id: session,
+    uuid: randomUUID(),
+    message: {
+      role: "user",
+      content: [
+        { type: "tool_result", tool_use_id: "tool-cmd-fail", content: "Exit code 2: permission denied", is_error: true },
+        { type: "tool_result", tool_use_id: "tool-read-1", content: [{ type: "text", text: "# Doot" }] },
+        { type: "tool_result", tool_use_id: "tool-edit-1", content: "Updated src/app.rs" },
+        { type: "tool_result", tool_use_id: "tool-search-1", content: "core/provider-api/src/lib.rs:319" },
+        { type: "tool_result", tool_use_id: "tool-web-1", content: "Example Domain" },
+        { type: "tool_result", tool_use_id: "tool-mcp-1", content: "Found 3 matches" },
+        { type: "tool_result", tool_use_id: "tool-todo-1", content: "Todos updated" },
+        { type: "tool_result", tool_use_id: "tool-task-create", content: "Created task 3" },
+        { type: "tool_result", tool_use_id: "tool-task-update", content: "Updated task 3" },
+        { type: "tool_result", tool_use_id: "tool-agent-1", content: "Subagent finished summary" },
+      ],
+    },
+  });
+
+  emitStream({ type: "message_start", message: { id: "msg-final-1" } });
+  emitStream({ type: "content_block_start", index: 0, content_block: { type: "text", text: "Structured complete." } });
+  emitStream({ type: "content_block_stop", index: 0 });
+  result("Structured complete.");
+}
+
+function emitFailureScenario() {
+  send({
+    type: "assistant",
+    parent_tool_use_id: null,
+    error: "rate_limit",
+    session_id: session,
+    uuid: randomUUID(),
+    message: { id: "msg-err-1", role: "assistant", content: [] },
+  });
+  send({
+    type: "result",
+    subtype: "error_during_execution",
+    is_error: true,
+    session_id: session,
+    uuid: randomUUID(),
+    errors: ["HTTP 429 rate limit exceeded", "Please retry after 10s"],
+  });
+}
+
 if (process.argv.includes("--version")) {
   console.log("2.1.317 (Claude fixture)");
 } else if (process.argv.includes("auth") && process.argv.includes("status")) {
@@ -87,6 +270,10 @@ if (process.argv.includes("--version")) {
           : "";
       if (text === "resume") {
         result("resumed");
+      } else if (text === "structured") {
+        emitStructuredScenario();
+      } else if (text === "fail") {
+        emitFailureScenario();
       } else {
         request("approval-" + turn, "Write", { file_path: "fixture.txt", content: "fixture" });
       }

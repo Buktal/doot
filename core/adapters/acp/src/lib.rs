@@ -1,6 +1,7 @@
 // ACP adapter: connects each agent's `--acp` entry over agent-client-protocol. Multiple
 // agents share this implementation through catalog declarations (AcpAgentDef), and the
 // declaration list lives in the assembly crate's catalog.
+mod events;
 mod transport;
 
 use std::{
@@ -18,9 +19,9 @@ use agent_client_protocol::{
     v1::{
         self,
         schema::{
-            AgentCapabilities, CancelNotification, ContentBlock, InitializeRequest,
-            RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-            SelectedPermissionOutcome, SessionNotification, SessionUpdate, StopReason,
+            AgentCapabilities, CancelNotification, InitializeRequest, RequestPermissionOutcome,
+            RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
+            SessionNotification, SessionUpdate, StopReason,
         },
     },
 };
@@ -34,8 +35,9 @@ use doot_adapter_support::{
 use doot_provider_api::{
     Interaction, InteractionOption, InteractionReply, InteractionRequest, ProviderAdapter,
     ProviderAuthStatus, ProviderCapabilities, ProviderCommand, ProviderDescription, ProviderEvent,
-    ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus, SessionContext,
+    ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus, SessionContext, TurnStatus,
 };
+use events::Turn;
 
 // Onboarding declaration for one ACP agent: bin is the user-installed global command, and args select ACP mode.
 pub struct AcpAgentDef {
@@ -209,12 +211,6 @@ const HANDSHAKE: Duration = Duration::from_secs(15);
 type Peer = agent_client_protocol::Agent;
 type Active = v1::ActiveSession<'static, Peer>;
 
-struct Turn {
-    id: Uuid,
-    stopping: bool,
-    started: bool,
-}
-
 // Single-connection session: the first Start opens or resumes the ACP session, then drives
 // turns by command. Responders for approval requests wait in pending and are filled with the
 // protocol response when the user replies or the turn is interrupted.
@@ -281,7 +277,7 @@ async fn conversation(
                         .as_mut()
                         .expect("session was just opened")
                         .send_prompt(prompt)?;
-                    turn = Some(Turn { id: turn_id, stopping: false, started: false });
+                    turn = Some(Turn::new(turn_id));
                 }
                 Some(ProviderCommand::Respond { request_id, reply }) => {
                     if let Some(responder) = pending.remove(&request_id) {
@@ -314,25 +310,34 @@ async fn conversation(
                 let message = message?;
                 match message {
                     v1::SessionMessage::PromptResponse(result) => {
-                        let Some(current) = turn.take() else {
+                        let Some(mut current) = turn.take() else {
                             continue;
                         };
-                        let (status, error) = terminal_status(
-                            current.stopping,
-                            match result {
-                                Ok(response) => match response.stop_reason {
-                                    StopReason::Cancelled => NativeOutcome::Interrupted,
-                                    _ => NativeOutcome::Completed,
-                                },
-                                Err(_) if dead.load(Ordering::Acquire) => {
-                                    // In-flight request failure caused by process death: the error
-                                    // detail is less accurate than the disconnect reason, so do not
-                                    // finish here; Disconnected rules the turn failed on process exit.
-                                    return Ok(());
-                                }
-                                Err(error) => NativeOutcome::Failed(error.to_string()),
+                        let mut closing_events = Vec::new();
+                        current.close_active_reasoning(&mut closing_events);
+                        for closing_event in closing_events {
+                            session::emit(&events, "ACP", closing_event)
+                                .await
+                                .map_err(|_| agent_client_protocol::Error::internal_error())?;
+                        }
+                        let (outcome, failure) = match result {
+                            Ok(response) => match response.stop_reason {
+                                StopReason::Cancelled => (NativeOutcome::Interrupted, None),
+                                _ => (NativeOutcome::Completed, None),
                             },
-                        );
+                            Err(_) if dead.load(Ordering::Acquire) => {
+                                // In-flight request failure caused by process death: the error
+                                // detail is less accurate than the disconnect reason, so do not
+                                // finish here; Disconnected rules the turn failed on process exit.
+                                return Ok(());
+                            }
+                            Err(error) => {
+                                let structured = events::classify_acp_error(&error);
+                                let summary = structured.summary.clone();
+                                (NativeOutcome::Failed(summary), Some(structured))
+                            }
+                        };
+                        let (status, error) = terminal_status(current.stopping, outcome);
                         session::emit(
                             &events,
                             "ACP",
@@ -340,7 +345,11 @@ async fn conversation(
                                 turn_id: current.id,
                                 status,
                                 error,
-                                failure: None,
+                                failure: if status == TurnStatus::Failed {
+                                    failure
+                                } else {
+                                    None
+                                },
                             },
                         )
                         .await
@@ -426,36 +435,15 @@ async fn map_update(
     events: &mpsc::Sender<ProviderEvent>,
     update: SessionUpdate,
 ) -> Result<(), agent_client_protocol::Error> {
-    // Tool call, plan, and usage updates are already on the wire but the Doot UI does not consume them yet, so they stay unmapped.
-    let SessionUpdate::AgentMessageChunk(chunk) = update else {
-        return Ok(());
-    };
-    let ContentBlock::Text(text) = chunk.content else {
-        return Ok(());
-    };
     let Some(current) = turn.as_mut() else {
         return Ok(());
     };
-    if text.text.is_empty() {
-        return Ok(());
-    }
-    let turn_id = current.id;
-    if !current.started {
-        current.started = true;
-        session::emit(events, "ACP", ProviderEvent::TurnStarted { turn_id })
+    for event in events::translate_update(current, update) {
+        session::emit(events, "ACP", event)
             .await
             .map_err(|_| agent_client_protocol::Error::internal_error())?;
     }
-    session::emit(
-        events,
-        "ACP",
-        ProviderEvent::TextDelta {
-            turn_id,
-            text: text.text,
-        },
-    )
-    .await
-    .map_err(|_| agent_client_protocol::Error::internal_error())
+    Ok(())
 }
 
 async fn open_permission(

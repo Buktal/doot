@@ -6,6 +6,7 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import { buildProviderFailure } from "./classify";
 import { canUseTool } from "./interactions";
 import {
   bindSession,
@@ -15,8 +16,8 @@ import {
   runtime,
   session,
 } from "./state";
+import { consumeStructuredMessage } from "./structured";
 import {
-  addBlockText,
   finish,
   markStarted,
   type Outcome,
@@ -36,9 +37,14 @@ function consumeMessage(turn: Turn, message: SDKMessage): Outcome | undefined {
   if (message.type === "system" && message.subtype === "init") {
     const bound = session();
     if (bound && bound !== message.session_id) {
+      const error = "Claude 返回了与线程绑定不同的会话 ID。";
       return {
         status: "failed",
-        error: "Claude 返回了与线程绑定不同的会话 ID。",
+        error,
+        failure: buildProviderFailure({
+          code: "internal_error",
+          summary: error,
+        }),
       };
     }
     bindSession(message.session_id);
@@ -50,36 +56,7 @@ function consumeMessage(turn: Turn, message: SDKMessage): Outcome | undefined {
     markStarted(turn);
     return;
   }
-  if (message.type === "stream_event" && message.parent_tool_use_id === null) {
-    const event = message.event;
-    if (event.type === "message_start") {
-      turn.messageId = event.message.id;
-    } else if (
-      event.type === "content_block_start" &&
-      event.content_block.type === "text"
-    ) {
-      addBlockText(
-        turn,
-        `${turn.messageId}:${event.index}`,
-        event.content_block.text,
-      );
-    } else if (
-      event.type === "content_block_delta" &&
-      event.delta.type === "text_delta"
-    ) {
-      addBlockText(turn, `${turn.messageId}:${event.index}`, event.delta.text);
-    }
-    return;
-  }
-  // The assistant message is the authoritative full text; prefix-diff it against the accumulated streaming deltas and forward only the missing part.
-  if (message.type === "assistant" && message.parent_tool_use_id === null) {
-    message.message.content.forEach((block, index) => {
-      if (block.type !== "text") return;
-      const key = `${message.message.id}:${index}`;
-      const seen = turn.blocks.get(key) ?? "";
-      if (block.text.startsWith(seen))
-        addBlockText(turn, key, block.text.slice(seen.length));
-    });
+  if (consumeStructuredMessage(turn, message)) {
     return;
   }
   if (message.type !== "result") return;
@@ -87,16 +64,36 @@ function consumeMessage(turn: Turn, message: SDKMessage): Outcome | undefined {
     if (!turn.writing && message.result) writeText(turn, message.result);
     return { status: "completed" };
   }
-  const error =
+  const rawError =
     message.subtype === "success" ? message.result : message.errors?.join("\n");
-  return { status: "failed", error: error || "Claude 未能完成本轮。" };
+  const trimmedError = rawError?.trim() ?? "";
+  const firstLine =
+    trimmedError
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) ?? "";
+  const summary = firstLine || "Claude 未能完成本轮。";
+  const code =
+    turn.lastAssistantError ??
+    (message.subtype !== "success" ? message.subtype : null);
+  const detail = trimmedError.length > 0 ? trimmedError : null;
+  return {
+    status: "failed",
+    error: summary,
+    failure: buildProviderFailure({ code, summary, detail }),
+  };
 }
 
 // Consumes one query's message stream and finishes the current turn per the outcome.
 async function consume(run: QueryRun) {
+  const closedError = "Claude 会话在轮次结束前关闭。";
   let outcome: Outcome = {
     status: "failed",
-    error: "Claude 会话在轮次结束前关闭。",
+    error: closedError,
+    failure: buildProviderFailure({
+      code: "process_exited",
+      summary: closedError,
+    }),
   };
   try {
     for await (const message of run.handle) {
@@ -111,7 +108,12 @@ async function consume(run: QueryRun) {
       if (result) finish(result);
     }
   } catch (error) {
-    outcome = { status: "failed", error: errorText(error) };
+    const message = errorText(error);
+    outcome = {
+      status: "failed",
+      error: message,
+      failure: buildProviderFailure({ summary: message }),
+    };
   } finally {
     run.prompts.end();
     if (runtime.current === run) runtime.current = undefined;

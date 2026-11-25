@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use uuid::Uuid;
 
-use doot_provider_api::{ProviderEvent, TurnStatus};
+use doot_provider_api::{ProviderEvent, ProviderFailure, TurnStatus};
 
 // The turn's outcome fact as reported by the native side; terminal states are ruled by TurnDriver's single rule.
 pub enum NativeOutcome {
@@ -119,12 +119,25 @@ impl<P> TurnDriver<P> {
 
     // Rules the terminal state and produces TurnFinished; pending interactions clear with the skeleton.
     pub fn finish(self, outcome: NativeOutcome) -> ProviderEvent {
+        self.finish_with_failure(outcome, None)
+    }
+
+    // Rules the terminal state and attaches structured failure details when the turn finishes as failed.
+    pub fn finish_with_failure(
+        self,
+        outcome: NativeOutcome,
+        failure: Option<ProviderFailure>,
+    ) -> ProviderEvent {
         let (status, error) = terminal_status(self.stopping, outcome);
         ProviderEvent::TurnFinished {
             turn_id: self.id,
             status,
             error,
-            failure: None,
+            failure: if status == TurnStatus::Failed {
+                failure
+            } else {
+                None
+            },
         }
     }
 }

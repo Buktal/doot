@@ -1,9 +1,12 @@
-// Turn state machine: start/finish events, text block accumulation, and delta deduplication.
+// Turn state machine: start/finish events, text/reasoning block accumulation, tool tracking, and delta deduplication.
+import type { ProviderFailure } from "@doot/contracts";
 import { dismissRequests, emit, runtime } from "./state";
+import type { StreamBlockState, TrackedToolCall } from "./structured";
 
 export type Outcome = {
   status: "completed" | "interrupted" | "failed";
   error?: string;
+  failure?: ProviderFailure | null;
 };
 
 export type Turn = {
@@ -12,8 +15,28 @@ export type Turn = {
   stopping: boolean;
   writing: boolean;
   messageId?: string;
+  lastAssistantError?: string;
   blocks: Map<string, string>;
+  reasoningBlocks: Map<string, string>;
+  completedReasoning: Set<string>;
+  streamBlocks: Map<number, StreamBlockState>;
+  toolCalls: Map<string, TrackedToolCall>;
 };
+
+// Creates a fresh turn state container keyed by the Doot turn ID.
+export function createTurn(id: string): Turn {
+  return {
+    id,
+    started: false,
+    stopping: false,
+    writing: false,
+    blocks: new Map(),
+    reasoningBlocks: new Map(),
+    completedReasoning: new Set(),
+    streamBlocks: new Map(),
+    toolCalls: new Map(),
+  };
+}
 
 // Emits turnStarted only on the first real output; arrival of the start command does not count as started.
 export function markStarted(turn: Turn) {
@@ -34,7 +57,7 @@ export function finish(outcome: Outcome) {
     turnId: turn.id,
     status: outcome.status,
     error: outcome.error ?? null,
-    failure: null,
+    failure: outcome.status === "failed" ? (outcome.failure ?? null) : null,
   });
 }
 

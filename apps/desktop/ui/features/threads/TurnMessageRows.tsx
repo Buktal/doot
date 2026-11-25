@@ -1,16 +1,20 @@
 /**
- * Renders individual user and assistant conversation rows, semantic-token search highlights, and CVA-styled turn lifecycle status badges.
+ * Renders individual user and assistant conversation rows, two-level collapsible work items,
+ * semantic-token search highlights, calm ZCode turn failure cards, and terminal lifecycle badges.
  */
-import { AlertCircle, Ban } from "lucide-react";
+import { Ban } from "lucide-react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { isTurnStatusActive } from "@/agent/projection";
-import type { TurnStatus } from "@/agent/types";
-import { MarkdownContent } from "@/components/markdown/MarkdownContent";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import type { Turn } from "@/agent/types";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { interruptedReasonKey } from "./recoveryModel";
+import { TurnFailureCard } from "./TurnFailureCard";
+import { CompletedWorkFoldRow, TurnSegmentsList } from "./TurnWorkSection";
 import { splitTextByMatches, type TimelineSearchMatch } from "./timelineModel";
+import { resolveTurnFailure } from "./turnFailureModel";
+import { buildTurnWorkPresentation } from "./turnWorkModel";
 
 interface HighlightedTextProps {
   text: string;
@@ -74,34 +78,54 @@ export function UserMessageRow({
 }
 
 interface AssistantMessageRowProps {
-  text: string;
-  status: TurnStatus;
-  error: string | null;
+  threadId: string;
+  turn: Turn;
+  hasPendingInteraction: boolean;
+  canRetry: boolean;
+  retryDisabled: boolean;
+  onRetryTurn: (turnId: string, prompt: string) => void;
   matches: readonly TimelineSearchMatch[];
   activeMatchIndex: number;
 }
 
-// Renders one assistant response row with quiet ZCode prose, subtle inline working indicator, and terminal banners.
+// Renders one assistant response row with two-level work folding, Markdown prose, calm failure card, and status banners.
 export function AssistantMessageRow({
-  text,
-  status,
-  error,
+  threadId,
+  turn,
+  hasPendingInteraction,
+  canRetry,
+  retryDisabled,
+  onRetryTurn,
   matches,
   activeMatchIndex,
 }: AssistantMessageRowProps) {
   const { t } = useTranslation();
-  const active = isTurnStatusActive(status);
-  const reasonKey = interruptedReasonKey(error);
+  const active = isTurnStatusActive(turn.status);
+  const reasonKey = interruptedReasonKey(turn.error);
   const interruptedNotice = reasonKey
     ? t(reasonKey)
-    : (error ?? t("thread.turnInterruptedNotice"));
+    : (turn.error ?? t("thread.turnInterruptedNotice"));
   const activeHint =
-    status === "stopping"
+    turn.status === "stopping"
       ? t("thread.stoppingTurnNotice")
-      : status === "starting"
+      : turn.status === "starting"
         ? t("thread.statusStartingHint")
         : t("thread.statusRunningHint");
 
+  const presentation = useMemo(
+    () => buildTurnWorkPresentation(turn, { hasPendingInteraction }),
+    [hasPendingInteraction, turn],
+  );
+  const failureDetail = useMemo(() => resolveTurnFailure(turn), [turn]);
+
+  const hasActiveRunningWork = presentation.segments.some(
+    (segment) =>
+      (segment.kind === "activity_group" && segment.isRunning) ||
+      (segment.kind === "tool_call" && segment.item.status === "running") ||
+      (segment.kind === "reasoning" && segment.item.completedAt === null),
+  );
+  const hasVisibleContent =
+    presentation.workFold !== null || presentation.segments.length > 0;
   const hasActiveMatch = matches.some(
     (match) => match.matchIndex === activeMatchIndex,
   );
@@ -116,39 +140,54 @@ export function AssistantMessageRow({
           : hasAnyMatch && "ring-1 ring-border-hover",
       )}
     >
-      {text.length > 0 ? (
-        <MarkdownContent content={text} streaming={active} />
-      ) : status === "completed" ? (
+      {presentation.workFold && (
+        <CompletedWorkFoldRow
+          threadId={threadId}
+          turnId={turn.id}
+          startedAt={turn.startedAt}
+          completedAt={turn.completedAt}
+          fold={presentation.workFold}
+        />
+      )}
+
+      {presentation.segments.length > 0 && (
+        <TurnSegmentsList
+          threadId={threadId}
+          turnId={turn.id}
+          segments={presentation.segments}
+          streaming={active}
+        />
+      )}
+
+      {!hasVisibleContent && turn.status === "completed" && (
         <p className="text-ui-sm text-subtle-foreground">
           {t("thread.emptyResponse")}
         </p>
-      ) : null}
+      )}
 
-      {active && (
+      {active && (turn.status === "stopping" || !hasActiveRunningWork) && (
         <div className="flex items-center gap-2 text-ui-sm text-muted-foreground">
-          <Spinner className="size-3.5 shrink-0" />
-          <span>{activeHint}</span>
+          {turn.status === "stopping" && (
+            <Spinner className="size-3.5 shrink-0" />
+          )}
+          <span
+            className={cn(turn.status !== "stopping" && "doot-shimmer-text")}
+          >
+            {activeHint}
+          </span>
         </div>
       )}
 
-      {status === "failed" && (
-        <Alert
-          variant="destructive"
-          className="rounded-xl border-destructive bg-destructive-surface text-destructive-surface-foreground"
-        >
-          <AlertCircle className="size-4 shrink-0" />
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <AlertTitle className="text-ui-control font-semibold text-destructive-surface-foreground">
-              {t("thread.turnFailedTitle")}
-            </AlertTitle>
-            <AlertDescription className="text-ui-sm whitespace-pre-wrap break-words text-destructive-surface-foreground">
-              {error ?? t("thread.turnFailedFallback")}
-            </AlertDescription>
-          </div>
-        </Alert>
+      {turn.status === "failed" && failureDetail && (
+        <TurnFailureCard
+          detail={failureDetail}
+          canRetry={canRetry}
+          retryDisabled={retryDisabled}
+          onRetry={() => onRetryTurn(turn.id, turn.prompt)}
+        />
       )}
 
-      {status === "interrupted" && (
+      {turn.status === "interrupted" && (
         <div className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-2.5 py-1 text-ui-xs text-muted-foreground">
           <Ban className="size-3 shrink-0" />
           <span>{interruptedNotice}</span>

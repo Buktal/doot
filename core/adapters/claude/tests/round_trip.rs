@@ -4,9 +4,12 @@ use std::{path::Path, sync::Arc, time::Duration};
 use doot_adapter_claude::ClaudeAdapter;
 use doot_agent_runtime::{
     INTERRUPTED_BY_EXIT_REASON, RuntimeError,
-    model::{Interaction, InteractionReply, ThreadChange},
+    model::{CreateThread, Interaction, InteractionReply, ThreadChange, TurnItem},
 };
-use doot_provider_api::{ProviderAdapter, TurnStatus};
+use doot_provider_api::{
+    FailureCategory, PlanStepStatus, ProviderAdapter, ProviderSettings, ToolCallStatus, ToolKind,
+    TurnStatus,
+};
 use doot_runtime_testing::{new_thread, protocol_round_trip, send_complete};
 use tokio::time::timeout;
 use uuid::Uuid;
@@ -21,6 +24,153 @@ async fn claude_round_trips_sdk_bridge_and_resumes_the_session() {
         &crate_root.join("tests/fixtures/claude-cli.js"),
     )
     .await;
+}
+
+/// Verifies Claude structured events: thinking, all 7 ToolKinds, deduplication, plan tracking,
+/// nested subagent filtering (`parent_tool_use_id != null`), and structured turn failure.
+#[tokio::test]
+async fn claude_replays_structured_events_subagent_filtering_and_failures() {
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let bridge = dunce::canonicalize(crate_root.join("bridge/dist/claude-bridge.mjs")).unwrap();
+    let fixture = crate_root.join("tests/fixtures/claude-cli.js");
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(ClaudeAdapter::new(bridge));
+    let runtime = doot_agent_runtime::AgentRuntime::open(&database, [adapter]).unwrap();
+    let thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: ProviderSettings {
+                provider: "claude".into(),
+                executable_path: Some(fixture),
+                server_url: None,
+            },
+        })
+        .await
+        .unwrap()
+        .id;
+    let limit = Duration::from_secs(25);
+
+    let structured = send_complete(&runtime, thread, Uuid::new_v4(), "structured", limit).await;
+    assert_eq!(
+        structured.status,
+        TurnStatus::Completed,
+        "{:?}",
+        structured.error
+    );
+    assert_eq!(structured.response, "Structured complete.");
+    assert!(
+        !structured.response.contains("CHILD_SECRET_TEXT"),
+        "Nested subagent text leaked into main thread response"
+    );
+
+    // Verify single deduplicated reasoning item with no subagent thinking leaked.
+    let reasonings: Vec<&str> = structured
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            TurnItem::Reasoning {
+                text, completed_at, ..
+            } => {
+                assert!(completed_at.is_some(), "Reasoning item should be completed");
+                Some(text.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reasonings, vec!["Inspecting workspace state."]);
+
+    // Verify all 7 ToolKinds and deduplication, plus absence of child-tool-1.
+    let mut tools = std::collections::HashMap::new();
+    for item in &structured.items {
+        if let TurnItem::ToolCall {
+            call_id,
+            tool_kind,
+            status,
+            command,
+            output,
+            result,
+            exit_code,
+            error,
+            ..
+        } = item
+        {
+            assert!(
+                tools
+                    .insert(
+                        call_id.clone(),
+                        (
+                            *tool_kind,
+                            *status,
+                            command.clone(),
+                            output.clone(),
+                            result.clone(),
+                            *exit_code,
+                            error.clone()
+                        )
+                    )
+                    .is_none(),
+                "Duplicate tool call item emitted for {call_id}"
+            );
+        }
+    }
+    assert!(
+        !tools.contains_key("child-tool-1"),
+        "Subagent tool leaked into main thread"
+    );
+    assert_eq!(tools["tool-cmd-1"].0, ToolKind::Command);
+    assert_eq!(tools["tool-cmd-1"].1, ToolCallStatus::Completed);
+    assert_eq!(tools["tool-cmd-1"].2.as_deref(), Some("echo hi"));
+    assert_eq!(tools["tool-cmd-1"].3.as_deref(), Some("hi\n"));
+    assert_eq!(tools["tool-cmd-1"].5, Some(0));
+
+    assert_eq!(tools["tool-cmd-fail"].0, ToolKind::Command);
+    assert_eq!(tools["tool-cmd-fail"].1, ToolCallStatus::Failed);
+    assert_eq!(tools["tool-cmd-fail"].5, Some(2));
+    assert!(
+        tools["tool-cmd-fail"]
+            .6
+            .as_deref()
+            .unwrap_or("")
+            .contains("permission denied")
+    );
+
+    assert_eq!(tools["tool-read-1"].0, ToolKind::FileRead);
+    assert_eq!(tools["tool-read-1"].4.as_deref(), Some("# Doot"));
+    assert_eq!(tools["tool-edit-1"].0, ToolKind::FileChange);
+    assert_eq!(tools["tool-search-1"].0, ToolKind::Search);
+    assert_eq!(tools["tool-web-1"].0, ToolKind::Web);
+    assert_eq!(tools["tool-mcp-1"].0, ToolKind::Mcp);
+    assert_eq!(tools["tool-agent-1"].0, ToolKind::Other);
+    assert_eq!(tools["tool-agent-1"].1, ToolCallStatus::Completed);
+    assert_eq!(
+        tools["tool-agent-1"].4.as_deref(),
+        Some("Subagent finished summary")
+    );
+
+    // Verify TodoWrite + TaskCreate + TaskUpdate produced the final 3-step plan on the thread.
+    let snap = runtime.snapshot(thread).await.unwrap();
+    let plan = snap
+        .plan
+        .expect("Expected thread plan from TodoWrite/TaskCreate/TaskUpdate");
+    assert_eq!(plan.steps.len(), 3);
+    assert_eq!(plan.steps[0].content, "Inspect repository");
+    assert_eq!(plan.steps[0].status, PlanStepStatus::Completed);
+    assert_eq!(plan.steps[1].content, "Run tests");
+    assert_eq!(plan.steps[1].status, PlanStepStatus::InProgress);
+    assert_eq!(plan.steps[2].content, "Verify build");
+    assert_eq!(plan.steps[2].status, PlanStepStatus::Completed);
+
+    // Verify structured turn failure classification (`rate_limit` -> RateLimit, retryable).
+    let failed = send_complete(&runtime, thread, Uuid::new_v4(), "fail", limit).await;
+    assert_eq!(failed.status, TurnStatus::Failed);
+    let failure = failed.failure.expect("Expected structured FailureDetail");
+    assert_eq!(failure.category, FailureCategory::RateLimit);
+    assert_eq!(failure.code.as_deref(), Some("rate_limit"));
+    assert!(failure.retryable);
+    assert!(failure.summary.contains("429"));
+
+    runtime.shutdown().await;
 }
 
 #[tokio::test]

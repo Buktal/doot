@@ -961,6 +961,7 @@ version = "0.1.0"
 dependencies = [
  "agent-client-protocol",
  "doot-adapter-support",
+ "doot-agent-runtime",
  "doot-provider-api",
  "doot-runtime-testing",
  "futures",
@@ -990,6 +991,7 @@ name = "doot-adapter-codex"
 version = "0.1.0"
 dependencies = [
  "doot-adapter-support",
+ "doot-agent-runtime",
  "doot-provider-api",
  "doot-runtime-testing",
  "serde_json",

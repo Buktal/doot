@@ -437,6 +437,7 @@ function isInsideProtectedOverlay(
     };
     return (
       candidate.dataset?.slot === "dialog-content" ||
+      candidate.dataset?.slot === "popover-content" ||
       candidate.dataset?.interactionDock === "true" ||
       candidate.getAttribute?.("role") === "dialog"
     );

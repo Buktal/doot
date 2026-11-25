@@ -29,9 +29,33 @@ interface ConversationTimelineProps {
   threadId: string;
   rows: readonly TimelineRow[];
   isStreaming: boolean;
+  pendingInteractionTurnId: string | null;
+  retryDisabled: boolean;
+  onRetryTurn: (turnId: string, prompt: string) => void;
   matches: readonly TimelineSearchMatch[];
   activeMatchIndex: number;
   jumpNonce: number;
+}
+
+// Summarizes an assistant row's streaming content footprint so pinned timelines follow tool/reasoning updates.
+function computeRowContentLength(row: TimelineRow | undefined): number {
+  if (!row) return 0;
+  if (row.kind === "user") return row.text.length;
+  let total = row.text.length + row.turn.items.length * 16;
+  for (const item of row.turn.items) {
+    if (item.kind === "assistant_text" || item.kind === "reasoning") {
+      total += item.text.length;
+    } else if (item.kind === "tool_call") {
+      total +=
+        item.title.length +
+        (item.output?.length ?? 0) +
+        (item.result?.length ?? 0) +
+        (item.error?.length ?? 0);
+    } else if (item.kind === "plan_update") {
+      total += item.steps.length * 8;
+    }
+  }
+  return total;
 }
 
 // Virtualized conversation message stage supporting scroll anchoring, shared row-height caching, and explicit search jumps.
@@ -39,6 +63,9 @@ export function ConversationTimeline({
   threadId,
   rows,
   isStreaming,
+  pendingInteractionTurnId,
+  retryDisabled,
+  onRetryTurn,
   matches,
   activeMatchIndex,
   jumpNonce,
@@ -174,7 +201,7 @@ export function ConversationTimeline({
   const totalSize = virtualizer.getTotalSize();
   const lastRow = rows[rows.length - 1];
   const lastRowKey = lastRow?.key ?? "";
-  const lastRowTextLength = lastRow?.text.length ?? 0;
+  const lastRowTextLength = computeRowContentLength(lastRow);
   const lastRowStatus = lastRow?.kind === "assistant" ? lastRow.status : "";
 
   useLayoutEffect(() => {
@@ -278,9 +305,14 @@ export function ConversationTimeline({
                   />
                 ) : (
                   <AssistantMessageRow
-                    text={row.text}
-                    status={row.status}
-                    error={row.error}
+                    threadId={threadId}
+                    turn={row.turn}
+                    hasPendingInteraction={
+                      pendingInteractionTurnId === row.turnId
+                    }
+                    canRetry={row.canRetry}
+                    retryDisabled={retryDisabled}
+                    onRetryTurn={onRetryTurn}
                     matches={rowMatches}
                     activeMatchIndex={activeMatchIndex}
                   />

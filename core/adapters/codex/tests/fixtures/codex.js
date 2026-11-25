@@ -24,6 +24,111 @@ function complete(text) {
   notify("turn/completed", { turn: { id: turnId, status: "completed", items: [item] } });
 }
 
+function emitStructuredScenario() {
+  const reasoningItem = {
+    type: "reasoning",
+    id: "rs-1",
+    summary: ["Checking workspace tests."],
+    content: [],
+  };
+  notify("item/started", { turnId, item: { type: "reasoning", id: "rs-1", summary: [], content: [] } });
+  notify("item/reasoning/summaryTextDelta", { turnId, itemId: "rs-1", delta: "Checking " });
+  notify("item/reasoning/summaryTextDelta", { turnId, itemId: "rs-1", delta: "workspace tests." });
+  notify("item/completed", { turnId, item: reasoningItem });
+
+  notify("turn/plan/updated", {
+    turnId,
+    explanation: "Execute build and inspect changes",
+    plan: [
+      { step: "Inspect files", status: "completed" },
+      { step: "Run cargo test", status: "inProgress" },
+      { step: "Summarize results", status: "pending" },
+    ],
+  });
+
+  const cmdOk = {
+    type: "commandExecution",
+    id: "cmd-ok",
+    command: "cargo test --quiet",
+    cwd: "/workspace",
+    status: "completed",
+    exitCode: 0,
+    aggregatedOutput: "running 2 tests\nok\n",
+  };
+  notify("item/started", { turnId, item: { ...cmdOk, status: "inProgress", exitCode: null, aggregatedOutput: null } });
+  notify("item/commandExecution/outputDelta", { turnId, itemId: "cmd-ok", delta: "running 2 tests\n" });
+  notify("item/commandExecution/outputDelta", { turnId, itemId: "cmd-ok", delta: "ok\n" });
+  notify("item/completed", { turnId, item: cmdOk });
+
+  const cmdFail = {
+    type: "commandExecution",
+    id: "cmd-fail",
+    command: "cargo clippy",
+    status: "failed",
+    exitCode: 101,
+    aggregatedOutput: "error: unused variable\n",
+  };
+  notify("item/started", { turnId, item: { ...cmdFail, status: "inProgress", exitCode: null, aggregatedOutput: null } });
+  notify("item/commandExecution/outputDelta", { turnId, itemId: "cmd-fail", delta: "error: unused variable\n" });
+  notify("item/completed", { turnId, item: cmdFail });
+
+  const fileChange = {
+    type: "fileChange",
+    id: "fc-1",
+    status: "completed",
+    changes: [
+      { path: "src/main.rs", kind: { type: "update" }, diff: "+println!(\"hi\");" },
+      { path: "src/lib.rs", kind: "update" },
+    ],
+  };
+  notify("item/started", { turnId, item: { ...fileChange, status: "inProgress" } });
+  notify("item/fileChange/outputDelta", { turnId, itemId: "fc-1", delta: "Applied patch to 2 files\n" });
+  notify("item/completed", { turnId, item: fileChange });
+
+  const mcpCall = {
+    type: "mcpToolCall",
+    id: "mcp-1",
+    server: "linear",
+    tool: "list_issues",
+    status: "completed",
+    arguments: { team: "DOOT" },
+    result: { count: 4 },
+  };
+  notify("item/started", { turnId, item: { ...mcpCall, status: "inProgress", result: null } });
+  notify("item/completed", { turnId, item: mcpCall });
+
+  const webSearch = {
+    type: "webSearch",
+    id: "web-1",
+    query: "rust tokio select",
+    status: "completed",
+    results: [{ title: "tokio::select", url: "https://tokio.rs" }],
+  };
+  notify("item/started", { turnId, item: { ...webSearch, status: "inProgress", results: null } });
+  notify("item/completed", { turnId, item: webSearch });
+
+  const msg = { type: "agentMessage", id: "msg-1", text: "All Codex items replayed." };
+  notify("item/agentMessage/delta", { turnId, itemId: msg.id, delta: msg.text });
+  notify("item/completed", { turnId, item: msg });
+  notify("turn/completed", {
+    turn: {
+      id: turnId,
+      status: "completed",
+      items: [reasoningItem, cmdOk, cmdFail, fileChange, mcpCall, webSearch, msg],
+    },
+  });
+}
+
+function emitFailureScenario() {
+  const err = {
+    message: "Too many requests from upstream",
+    codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 429 } },
+    additionalDetails: "Retry-After: 5s",
+  };
+  notify("error", { turnId, error: err, willRetry: false });
+  notify("turn/completed", { turn: { id: turnId, status: "failed", error: err, items: [] } });
+}
+
 if (process.argv.includes("--version")) {
   console.log("codex-cli 0.170.0");
 } else if (process.argv.includes("login") && process.argv.includes("status")) {
@@ -82,6 +187,10 @@ if (process.argv.includes("--version")) {
             method: "item/commandExecution/requestApproval",
             params: { threadId, turnId, command: "echo fixture", availableDecisions: ["accept", "cancel"] },
           });
+        } else if (prompt === "structured") {
+          emitStructuredScenario();
+        } else if (prompt === "fail") {
+          emitFailureScenario();
         } else if (prompt !== "interrupt") {
           complete(resumed ? "resumed" : "new");
         }

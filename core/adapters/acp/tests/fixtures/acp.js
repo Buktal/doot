@@ -39,6 +39,116 @@ function chunk(text) {
   update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
 }
 
+function thought(text) {
+  update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text } });
+}
+
+function emitStructuredScenario(id) {
+  thought("Planning ");
+  thought("ACP steps.");
+
+  update({
+    sessionUpdate: "plan",
+    entries: [
+      { content: "Read config", priority: "high", status: "completed" },
+      { content: "Run tests", priority: "medium", status: "in_progress" },
+      { content: "Report status", priority: "low", status: "pending" },
+    ],
+  });
+
+  // Command execution: tool_call -> cumulative tool_call_update output -> completed.
+  update({
+    sessionUpdate: "tool_call",
+    toolCallId: "acp-cmd-ok",
+    title: "Run tests",
+    kind: "execute",
+    status: "in_progress",
+    rawInput: { CommandLine: "bun test" },
+  });
+  update({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "acp-cmd-ok",
+    status: "in_progress",
+    content: [{ type: "content", content: { type: "text", text: "line 1\n" } }],
+  });
+  update({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "acp-cmd-ok",
+    status: "in_progress",
+    content: [{ type: "content", content: { type: "text", text: "line 1\nline 2\n" } }],
+  });
+  update({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "acp-cmd-ok",
+    status: "completed",
+    rawOutput: { exitCode: 0, combinedOutput: "line 1\nline 2\n" },
+  });
+
+  // Failing command.
+  update({
+    sessionUpdate: "tool_call",
+    toolCallId: "acp-cmd-fail",
+    title: "Lint code",
+    kind: "execute",
+    status: "in_progress",
+    rawInput: { command: "eslint ." },
+  });
+  update({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "acp-cmd-fail",
+    status: "failed",
+    rawOutput: { exitCode: 1, stderr: "boom" },
+  });
+
+  // FileRead, FileChange (with Diff), Search, Web, and proxied MCP.
+  update({
+    sessionUpdate: "tool_call",
+    toolCallId: "acp-read-1",
+    title: "Read Cargo.toml",
+    name: "read_file",
+    kind: "read",
+    status: "completed",
+    locations: [{ path: "/workspace/Cargo.toml", line: 1 }],
+    content: [{ type: "content", content: { type: "text", text: "[workspace]" } }],
+  });
+  update({
+    sessionUpdate: "tool_call",
+    toolCallId: "acp-edit-1",
+    title: "Edit main.rs",
+    kind: "edit",
+    status: "completed",
+    content: [{ type: "diff", path: "/workspace/src/main.rs", oldText: "a", newText: "b" }],
+  });
+  update({
+    sessionUpdate: "tool_call",
+    toolCallId: "acp-search-1",
+    title: "Find ToolKind",
+    kind: "search",
+    status: "completed",
+    rawOutput: { matches: 3 },
+  });
+  update({
+    sessionUpdate: "tool_call",
+    toolCallId: "acp-web-1",
+    title: "Fetch docs",
+    kind: "fetch",
+    status: "completed",
+    rawOutput: "Docs body",
+  });
+  update({
+    sessionUpdate: "tool_call",
+    toolCallId: "acp-mcp-1",
+    title: "MCP Tool get_issue",
+    kind: "execute",
+    status: "completed",
+    rawInput: { ServerName: "linear", ToolName: "get_issue", Arguments: { id: "DOOT-24" } },
+    rawOutput: { issue: "DOOT-24" },
+  });
+
+  chunk("ACP structured done.");
+  return result(id, { stopReason: "end_turn" });
+}
+
 function askPermission(toolCall, options) {
   const id = randomUUID();
   return new Promise((resolve) => {
@@ -106,6 +216,17 @@ async function runPrompt(id, text) {
       chunk("working");
       await cancelledOnce();
       return result(id, { stopReason: "cancelled" });
+    }
+    if (text === "structured") {
+      return emitStructuredScenario(id);
+    }
+    if (text === "fail") {
+      send({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32000, message: "Authentication required" },
+      });
+      return;
     }
     chunk(text === "resume" ? "resumed" : `echo ${text}`);
     result(id, { stopReason: "end_turn" });

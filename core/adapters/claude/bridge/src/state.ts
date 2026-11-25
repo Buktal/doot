@@ -1,5 +1,6 @@
 // Process-wide shared state: event emission, interaction request bookkeeping, argv conventions, and session binding.
 import type { InteractionReply, ProviderEvent } from "@doot/contracts";
+import { PlanTracker } from "./plan";
 import type { QueryRun } from "./query";
 import type { Turn } from "./turns";
 
@@ -11,6 +12,7 @@ export const runtime = {
   active: undefined as Turn | undefined,
   current: undefined as QueryRun | undefined,
   closing: false,
+  plan: new PlanTracker(),
 };
 
 // The bound native session ID; undefined before the first turn.
