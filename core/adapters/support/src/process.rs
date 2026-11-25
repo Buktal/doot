@@ -343,19 +343,18 @@ mod tests {
     /// Verifies Windows `.cmd`/`.bat` shim parsing handles both `%dp0%\...` and `%~dp0...` formats.
     #[test]
     fn parses_npm_cmd_shim_target() {
-        let shim = Path::new(r"C:\Users\dev\AppData\Roaming\npm\agy.cmd");
+        let dir = Path::new("/npm");
+        let shim = dir.join("agy.cmd");
         let text =
             "@ECHO off\r\n\"%dp0%\\node.exe\"  \"%dp0%\\node_modules\\agy\\bin\\agy.js\" %*\r\n";
         assert_eq!(
-            parse_cmd_shim_target(text, shim),
-            Some(PathBuf::from(
-                r"C:\Users\dev\AppData\Roaming\npm\node_modules\agy\bin\agy.js"
-            ))
+            parse_cmd_shim_target(text, &shim),
+            Some(dir.join(r"node_modules\agy\bin\agy.js"))
         );
         let direct_bat = "@ECHO off\r\n\"%~dp0agy.exe\" %*\r\n";
         assert_eq!(
-            parse_cmd_shim_target(direct_bat, shim),
-            Some(PathBuf::from(r"C:\Users\dev\AppData\Roaming\npm\agy.exe"))
+            parse_cmd_shim_target(direct_bat, &shim),
+            Some(dir.join("agy.exe"))
         );
     }
 }
