@@ -4,7 +4,15 @@
 import { describe, expect, test } from "bun:test";
 import type { Turn, TurnItem } from "@/agent/types";
 import { computeTextRunMatchRanges } from "./markdownFindHighlight";
-import { computeNextAnchorOnScroll, isNearBottom } from "./scrollAnchor";
+import {
+  computeNextAnchorOnScroll,
+  computePrependedRowCount,
+  computePrependedScrollTop,
+  isNearBottom,
+  shouldAutoloadOlderHistory,
+  TOP_AUTOLOAD_THRESHOLD_PX,
+} from "./scrollAnchor";
+import { shouldShowSearchScopeNotice } from "./ThreadSearchBar";
 import {
   MAX_DISCLOSURE_KEYS_PER_THREAD,
   ThreadViewMemory,
@@ -541,5 +549,100 @@ describe("TurnSubmitGuard", () => {
     });
     expect(duplicate).toBe(false);
     expect(sentTurnIds).toEqual(["home-turn-1"]);
+  });
+});
+
+describe("history pagination scroll compensation and Mod+F scope notice", () => {
+  test("triggers top autoload only near top edge when scrollable and more history is available", () => {
+    const scrollable = {
+      scrollTop: TOP_AUTOLOAD_THRESHOLD_PX,
+      clientHeight: 600,
+      scrollHeight: 2400,
+    };
+    expect(shouldAutoloadOlderHistory(scrollable, true, false)).toBe(true);
+    expect(shouldAutoloadOlderHistory(scrollable, true, true)).toBe(false);
+    expect(shouldAutoloadOlderHistory(scrollable, false, false)).toBe(false);
+    expect(
+      shouldAutoloadOlderHistory(
+        {
+          scrollTop: TOP_AUTOLOAD_THRESHOLD_PX + 20,
+          clientHeight: 600,
+          scrollHeight: 2400,
+        },
+        true,
+        false,
+      ),
+    ).toBe(false);
+    expect(
+      shouldAutoloadOlderHistory(
+        { scrollTop: 0, clientHeight: 600, scrollHeight: 600 },
+        true,
+        false,
+      ),
+    ).toBe(false);
+  });
+
+  test("detects prepended rows and compensates scrollTop without jumping reading position", () => {
+    const previousKeys = [
+      "t-3:user",
+      "t-3:assistant",
+      "t-4:user",
+      "t-4:assistant",
+    ];
+    const prependedKeys = [
+      "t-1:user",
+      "t-1:assistant",
+      "t-2:user",
+      "t-2:assistant",
+      ...previousKeys,
+    ];
+    expect(computePrependedRowCount(previousKeys, prependedKeys)).toBe(4);
+
+    // Simultaneous prepend + tail append still detects the exact prepended prefix count.
+    expect(
+      computePrependedRowCount(previousKeys, [...prependedKeys, "t-5:user"]),
+    ).toBe(4);
+
+    // Disjoint window replacement (e.g. anchor jump) returns 0 so scroll compensation does not run.
+    expect(
+      computePrependedRowCount(previousKeys, [
+        "t-10:user",
+        "t-10:assistant",
+        "t-11:user",
+        "t-11:assistant",
+        "t-12:user",
+      ]),
+    ).toBe(0);
+
+    // Compensated scrollTop shifts downward by the exact height of prepended rows.
+    expect(computePrependedScrollTop(90, 1_240)).toBe(1_330);
+    expect(computePrependedScrollTop(0, 800)).toBe(800);
+  });
+
+  test("shows Mod+F loaded-scope notice whenever older or newer history remains unloaded", () => {
+    expect(
+      shouldShowSearchScopeNotice({
+        hasMoreHistory: true,
+        hasNewerHistory: false,
+        loadedTurnCount: 200,
+        totalTurnCount: 350,
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowSearchScopeNotice({
+        hasMoreHistory: false,
+        hasNewerHistory: true,
+        loadedTurnCount: 150,
+        totalTurnCount: 350,
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowSearchScopeNotice({
+        hasMoreHistory: false,
+        hasNewerHistory: false,
+        loadedTurnCount: 200,
+        totalTurnCount: 200,
+      }),
+    ).toBe(false);
   });
 });

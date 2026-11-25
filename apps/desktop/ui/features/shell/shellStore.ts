@@ -17,9 +17,15 @@ import {
   updateDesktopSettings,
 } from "@/agent/shell";
 import type { CoreProviderId } from "@/features/providers/providerCatalog";
+import { useQuestionDraftStore } from "@/features/threads/questionDraftStore";
 import { applyLanguagePreference } from "@/lib/i18n";
 import { applyThemePreference } from "@/lib/theme";
 import { MAX_CACHED_THREADS, upsertLruRecord } from "@/lib/utils";
+import {
+  clearDraftTruncatedNotice,
+  removeBoundedDraft,
+  upsertBoundedDraft,
+} from "./draftMemory";
 
 export type ShellView = "home" | "settings";
 export type SettingsSection =
@@ -35,6 +41,8 @@ interface ShellState {
   activeWorkspaceId: string | null;
   activeThreadId: string | null;
   threadDrafts: Record<string, string>;
+  threadDraftOrder: string[];
+  threadDraftTruncated: Record<string, true>;
   threadSendErrors: Record<string, string>;
   threadSendErrorOrder: string[];
   settingsSection: SettingsSection;
@@ -54,6 +62,7 @@ interface ShellState {
   selectThread: (threadId: string | null, workspaceId?: string | null) => void;
   startNewTask: (workspaceId?: string | null) => void;
   setThreadDraft: (threadId: string, draft: string) => void;
+  dismissThreadDraftTruncated: (threadId: string) => void;
   setThreadSendError: (threadId: string, error: string | null) => void;
   clearThreadEphemeralState: (threadId: string) => void;
   setSettingsSection: (section: SettingsSection) => void;
@@ -94,6 +103,8 @@ export const useShellStore = create<ShellState>((set, get) => ({
   activeWorkspaceId: null,
   activeThreadId: null,
   threadDrafts: {},
+  threadDraftOrder: [],
+  threadDraftTruncated: {},
   threadSendErrors: {},
   threadSendErrorOrder: [],
   settingsSection: "appearance",
@@ -159,16 +170,37 @@ export const useShellStore = create<ShellState>((set, get) => ({
         workspaceId !== undefined ? workspaceId : state.activeWorkspaceId,
     })),
 
-  // Keeps per-thread composer drafts purely in WebView memory (ADR 0003).
+  // Keeps per-thread composer drafts purely in WebView memory (ADR 0003) with 64-thread LRU and 256 KiB cap.
   setThreadDraft: (threadId, draft) =>
     set((state) => {
-      const next = { ...state.threadDrafts };
-      if (draft.length === 0) {
-        delete next[threadId];
-      } else {
-        next[threadId] = draft;
-      }
-      return { threadDrafts: next };
+      const next = upsertBoundedDraft(
+        {
+          drafts: state.threadDrafts,
+          order: state.threadDraftOrder,
+          truncated: state.threadDraftTruncated,
+        },
+        threadId,
+        draft,
+      );
+      return {
+        threadDrafts: next.drafts,
+        threadDraftOrder: next.order,
+        threadDraftTruncated: next.truncated,
+      };
+    }),
+
+  // Dismisses the 256 KiB truncation banner for one thread without modifying its draft text.
+  dismissThreadDraftTruncated: (threadId) =>
+    set((state) => {
+      const next = clearDraftTruncatedNotice(
+        {
+          drafts: state.threadDrafts,
+          order: state.threadDraftOrder,
+          truncated: state.threadDraftTruncated,
+        },
+        threadId,
+      );
+      return { threadDraftTruncated: next.truncated };
     }),
 
   // Stores or clears an ephemeral per-thread send error, bounded by MAX_CACHED_THREADS LRU eviction.
@@ -196,28 +228,38 @@ export const useShellStore = create<ShellState>((set, get) => ({
       return { threadSendErrors: record, threadSendErrorOrder: order };
     }),
 
-  // Purges all ephemeral draft and send-error state belonging to a deleted or archived thread.
-  clearThreadEphemeralState: (threadId) =>
+  // Purges all ephemeral composer drafts, truncation flags, send errors, and question drafts for a deleted or archived thread.
+  clearThreadEphemeralState: (threadId) => {
+    useQuestionDraftStore.getState().clearThreadDrafts(threadId);
     set((state) => {
-      const hasDraft = threadId in state.threadDrafts;
+      const nextDraftState = removeBoundedDraft(
+        {
+          drafts: state.threadDrafts,
+          order: state.threadDraftOrder,
+          truncated: state.threadDraftTruncated,
+        },
+        threadId,
+      );
       const hasError = threadId in state.threadSendErrors;
-      if (!hasDraft && !hasError) return state;
-      const nextDrafts = hasDraft
-        ? { ...state.threadDrafts }
-        : state.threadDrafts;
-      if (hasDraft) delete nextDrafts[threadId];
+      const draftChanged =
+        nextDraftState.drafts !== state.threadDrafts ||
+        nextDraftState.truncated !== state.threadDraftTruncated;
+      if (!draftChanged && !hasError) return state;
       const nextErrors = hasError
         ? { ...state.threadSendErrors }
         : state.threadSendErrors;
       if (hasError) delete nextErrors[threadId];
       return {
-        threadDrafts: nextDrafts,
+        threadDrafts: nextDraftState.drafts,
+        threadDraftOrder: nextDraftState.order,
+        threadDraftTruncated: nextDraftState.truncated,
         threadSendErrors: nextErrors,
         threadSendErrorOrder: hasError
           ? state.threadSendErrorOrder.filter((id) => id !== threadId)
           : state.threadSendErrorOrder,
       };
-    }),
+    });
+  },
 
   // Selects the active category inside the ZCode-style settings view.
   setSettingsSection: (settingsSection) =>

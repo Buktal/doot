@@ -267,6 +267,38 @@ pub struct ThreadSnapshot {
     pub turns: Vec<Turn>,
     pub requests: Vec<InteractionRequest>,
     pub plan: Option<ExecutionPlan>,
+    pub older_cursor: Option<String>,
+    pub has_more_history: bool,
+    #[ts(type = "number")]
+    pub total_turn_count: u64,
+}
+
+/// Direction for cursor-based thread history pagination.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum HistoryPageDirection {
+    #[default]
+    Older,
+    Newer,
+}
+
+/// One bounded page or target-anchored window of historical turns for a thread.
+#[derive(Clone, Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct ThreadHistoryPage {
+    pub thread_id: Uuid,
+    #[ts(type = "number")]
+    pub seq: i64,
+    pub turns: Vec<Turn>,
+    pub older_cursor: Option<String>,
+    pub has_more_history: bool,
+    pub newer_cursor: Option<String>,
+    pub has_newer_history: bool,
+    #[ts(type = "number")]
+    pub total_turn_count: u64,
+    pub anchor_turn_id: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Serialize, TS)]

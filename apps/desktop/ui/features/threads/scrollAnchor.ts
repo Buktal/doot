@@ -7,6 +7,9 @@
 /** Distance in pixels from the bottom edge within which the timeline counts as pinned to bottom. */
 export const BOTTOM_PIN_THRESHOLD_PX = 36;
 
+/** Distance in pixels from the top edge within which scrolling automatically loads an older history page. */
+export const TOP_AUTOLOAD_THRESHOLD_PX = 160;
+
 /** Pixel tolerance for recognizing a scroll event that matches our own programmatic scrollTop assignment. */
 const PROGRAMMATIC_SCROLL_TOLERANCE_PX = 2;
 
@@ -89,4 +92,46 @@ export function computeNextAnchorOnScroll(
     pinnedToBottom: false,
     scrollTop: metrics.scrollTop,
   };
+}
+
+// Determines whether scrolling near the top edge should automatically load an older history page.
+export function shouldAutoloadOlderHistory(
+  metrics: ScrollMetrics,
+  hasMoreHistory: boolean,
+  isLoadingOlder: boolean,
+  thresholdPx: number = TOP_AUTOLOAD_THRESHOLD_PX,
+): boolean {
+  if (!hasMoreHistory || isLoadingOlder) return false;
+  if (metrics.scrollHeight <= metrics.clientHeight) return false;
+  return metrics.scrollTop <= thresholdPx;
+}
+
+// Counts how many older rows were prepended ahead of the previous leading row, or returns 0 when unchanged/replaced.
+export function computePrependedRowCount(
+  previousKeys: readonly string[],
+  nextKeys: readonly string[],
+): number {
+  const previousFirst = previousKeys[0];
+  if (!previousFirst || nextKeys.length <= previousKeys.length) {
+    return 0;
+  }
+  const shiftedIndex = nextKeys.indexOf(previousFirst);
+  if (shiftedIndex <= 0) {
+    return 0;
+  }
+  if (
+    previousKeys.length > 1 &&
+    nextKeys[shiftedIndex + 1] !== previousKeys[1]
+  ) {
+    return 0;
+  }
+  return shiftedIndex;
+}
+
+// Computes the compensated scrollTop after prepending older rows of total height addedHeightPx so reading position stays fixed.
+export function computePrependedScrollTop(
+  previousScrollTop: number,
+  addedHeightPx: number,
+): number {
+  return Math.max(0, previousScrollTop + Math.max(0, addedHeightPx));
 }

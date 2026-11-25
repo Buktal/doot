@@ -25,6 +25,11 @@ export type FailureCategory = "auth" | "rate_limit" | "network" | "provider" | "
  */
 export type FailureDetail = { category: FailureCategory, code: string | null, summary: string, errorId: string, retryable: boolean, rawDetail: string | null, rawDetailTruncated: boolean, };
 
+/**
+ * Direction for cursor-based thread history pagination.
+ */
+export type HistoryPageDirection = "older" | "newer";
+
 export type InteractionOption = { id: string, label: string, description: string | null, };
 
 export type InteractionRequest = { id: string, turnId: string, } & ({ "kind": "approval", title: string, detail: string, options: Array<InteractionOption>, } | { "kind": "question", questions: Array<Question>, });
@@ -79,7 +84,12 @@ export type ThreadDeletePreview = { threadId: string, threadTitle: string | null
 
 export type ThreadEvent = { seq: number, change: ThreadChange, };
 
-export type ThreadSnapshot = { thread: Thread, seq: number, turns: Array<Turn>, requests: Array<InteractionRequest>, plan: ExecutionPlan | null, };
+/**
+ * One bounded page or target-anchored window of historical turns for a thread.
+ */
+export type ThreadHistoryPage = { threadId: string, seq: number, turns: Array<Turn>, olderCursor: string | null, hasMoreHistory: boolean, newerCursor: string | null, hasNewerHistory: boolean, totalTurnCount: number, anchorTurnId: string | null, };
+
+export type ThreadSnapshot = { thread: Thread, seq: number, turns: Array<Turn>, requests: Array<InteractionRequest>, plan: ExecutionPlan | null, olderCursor: string | null, hasMoreHistory: boolean, totalTurnCount: number, };
 
 /**
  * Lifecycle state of a single tool invocation within a turn.

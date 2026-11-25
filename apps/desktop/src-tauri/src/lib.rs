@@ -53,6 +53,8 @@ pub fn run() {
             ipc::agent_preview_thread_delete,
             ipc::agent_delete_thread,
             ipc::agent_snapshot,
+            ipc::agent_get_thread_history_page,
+            ipc::agent_get_thread_history_around_turn,
             ipc::agent_get_turn_item_detail,
             ipc::agent_send,
             ipc::agent_interrupt,

@@ -16,10 +16,18 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { isImeComposing } from "@/lib/shortcuts";
+import { cn } from "@/lib/utils";
 import {
   computeNextAnchorOnScroll,
+  computePrependedRowCount,
+  computePrependedScrollTop,
   type ScrollAnchorState,
+  shouldAutoloadOlderHistory,
 } from "./scrollAnchor";
+import {
+  ThreadHistoryBottomBar,
+  ThreadHistoryTopBar,
+} from "./ThreadHistoryControls";
 import { AssistantMessageRow, UserMessageRow } from "./TurnMessageRows";
 import { threadViewMemory } from "./threadViewMemory";
 import {
@@ -44,6 +52,17 @@ interface ConversationTimelineProps {
   matches: readonly TimelineSearchMatch[];
   activeMatchIndex: number;
   jumpNonce: number;
+  loadedTurnCount?: number;
+  totalTurnCount?: number;
+  hasMoreHistory?: boolean;
+  hasNewerHistory?: boolean;
+  loadingOlder?: boolean;
+  loadingNewer?: boolean;
+  historyError?: string | null;
+  anchoredTurnId?: string | null;
+  onLoadOlderHistory?: () => void;
+  onLoadNewerHistory?: () => void;
+  onJumpToLatestHistory?: () => void;
 }
 
 const UPWARD_SCROLL_KEYS = new Set(["PageUp", "ArrowUp", "Home"]);
@@ -81,6 +100,17 @@ export function ConversationTimeline({
   matches,
   activeMatchIndex,
   jumpNonce,
+  loadedTurnCount = 0,
+  totalTurnCount = 0,
+  hasMoreHistory = false,
+  hasNewerHistory = false,
+  loadingOlder = false,
+  loadingNewer = false,
+  historyError = null,
+  anchoredTurnId = null,
+  onLoadOlderHistory,
+  onLoadNewerHistory,
+  onJumpToLatestHistory,
 }: ConversationTimelineProps) {
   const { t } = useTranslation();
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -89,6 +119,11 @@ export function ConversationTimeline({
   const expectedProgrammaticTopRef = useRef<number | null>(null);
   const programmaticFrameRef = useRef<number | null>(null);
   const pendingRestoreTopRef = useRef<number | null>(null);
+  const prevFrozenKeysRef = useRef<readonly string[]>([]);
+  const prevTotalSizeRef = useRef<number>(0);
+  const prevThreadIdRef = useRef<string>(threadId);
+  const suppressAutoloadRef = useRef<boolean>(false);
+  const lastScrolledAnchorRef = useRef<string | null>(null);
 
   const anchorRef = useRef<ScrollAnchorState>({
     pinnedToBottom: true,
@@ -221,6 +256,81 @@ export function ConversationTimeline({
 
   // Re-applies a deferred thread-switch scroll restore once measured virtualizer height catches up.
   const totalSize = virtualizer.getTotalSize();
+  const frozenRowKeys = useMemo(
+    () => frozenRows.map((row) => row.key),
+    [frozenRows],
+  );
+
+  // Compensates scrollTop by the exact height delta when older history pages prepend ahead of visible rows.
+  useLayoutEffect(() => {
+    if (prevThreadIdRef.current !== threadId) {
+      prevThreadIdRef.current = threadId;
+      prevFrozenKeysRef.current = frozenRowKeys;
+      prevTotalSizeRef.current = totalSize;
+      lastScrolledAnchorRef.current = null;
+      return;
+    }
+
+    const prependedCount = computePrependedRowCount(
+      prevFrozenKeysRef.current,
+      frozenRowKeys,
+    );
+    const deltaHeight = Math.max(0, totalSize - prevTotalSizeRef.current);
+    prevFrozenKeysRef.current = frozenRowKeys;
+    prevTotalSizeRef.current = totalSize;
+
+    if (
+      prependedCount > 0 &&
+      deltaHeight > 0 &&
+      !anchorRef.current.pinnedToBottom
+    ) {
+      const node = scrollContainerRef.current;
+      if (node) {
+        const compensatedTop = computePrependedScrollTop(
+          node.scrollTop,
+          deltaHeight,
+        );
+        suppressAutoloadRef.current = true;
+        runProgrammaticScroll((el) => {
+          el.scrollTop = compensatedTop;
+        }, false);
+        requestAnimationFrame(() => {
+          suppressAutoloadRef.current = false;
+        });
+      }
+    }
+  }, [frozenRowKeys, runProgrammaticScroll, threadId, totalSize]);
+
+  // Centers the viewport on an anchor-loaded turn (e.g. from cross-page workspace search jump).
+  useEffect(() => {
+    if (!anchoredTurnId || lastScrolledAnchorRef.current === anchoredTurnId) {
+      return;
+    }
+    const targetRowIndex = rows.findIndex(
+      (row) => row.turnId === anchoredTurnId,
+    );
+    if (targetRowIndex === -1) return;
+    lastScrolledAnchorRef.current = anchoredTurnId;
+    pendingRestoreTopRef.current = null;
+    runProgrammaticScroll((node) => {
+      if (targetRowIndex < frozenRows.length) {
+        virtualizer.scrollToIndex(targetRowIndex, { align: "center" });
+      } else {
+        const rowKey = rows[targetRowIndex]?.key;
+        const rowEl = rowKey
+          ? node.querySelector<HTMLElement>(`[data-row-key="${rowKey}"]`)
+          : null;
+        rowEl?.scrollIntoView({ block: "center", behavior: "instant" });
+      }
+    }, false);
+  }, [
+    anchoredTurnId,
+    frozenRows.length,
+    rows,
+    runProgrammaticScroll,
+    virtualizer,
+  ]);
+
   useLayoutEffect(() => {
     const targetTop = pendingRestoreTopRef.current;
     if (targetTop === null || anchorRef.current.pinnedToBottom) return;
@@ -383,6 +493,22 @@ export function ConversationTimeline({
     if (pendingRestoreTopRef.current === null) {
       threadViewMemory.saveScroll(threadId, next);
     }
+    if (
+      !isProgrammatic &&
+      !suppressAutoloadRef.current &&
+      onLoadOlderHistory &&
+      shouldAutoloadOlderHistory(
+        {
+          scrollTop: node.scrollTop,
+          clientHeight: node.clientHeight,
+          scrollHeight: node.scrollHeight,
+        },
+        hasMoreHistory,
+        loadingOlder,
+      )
+    ) {
+      onLoadOlderHistory();
+    }
   };
 
   // Renders either a user bubble or an assistant turn row with matched search highlights.
@@ -421,6 +547,17 @@ export function ConversationTimeline({
         data-testid="conversation-timeline"
         className="doot-timeline-scroll min-h-0 flex-1 overflow-y-auto px-6 py-5"
       >
+        {onLoadOlderHistory && (
+          <ThreadHistoryTopBar
+            loadedTurnCount={loadedTurnCount}
+            totalTurnCount={totalTurnCount}
+            hasMoreHistory={hasMoreHistory}
+            loadingOlder={loadingOlder}
+            historyError={historyError}
+            onLoadOlder={onLoadOlderHistory}
+          />
+        )}
+
         {frozenRows.length > 0 && (
           <div
             data-testid="timeline-frozen-history"
@@ -430,13 +567,19 @@ export function ConversationTimeline({
             {virtualItems.map((virtualRow) => {
               const row = frozenRows[virtualRow.index];
               if (!row) return null;
+              const isAnchored =
+                anchoredTurnId !== null && row.turnId === anchoredTurnId;
               return (
                 <div
                   key={row.key}
                   ref={virtualizer.measureElement}
                   data-index={virtualRow.index}
                   data-row-key={row.key}
-                  className="absolute top-0 left-0 w-full pb-4"
+                  data-anchored-turn={isAnchored ? "true" : undefined}
+                  className={cn(
+                    "absolute top-0 left-0 w-full pb-4",
+                    isAnchored && "rounded-xl ring-2 ring-ring",
+                  )}
                   style={{
                     transform: `translateY(${virtualRow.start}px)`,
                   }}
@@ -466,6 +609,15 @@ export function ConversationTimeline({
               </div>
             ))}
           </div>
+        )}
+
+        {onLoadNewerHistory && onJumpToLatestHistory && (
+          <ThreadHistoryBottomBar
+            hasNewerHistory={hasNewerHistory}
+            loadingNewer={loadingNewer}
+            onLoadNewer={onLoadNewerHistory}
+            onJumpToLatest={onJumpToLatestHistory}
+          />
         )}
       </div>
 
