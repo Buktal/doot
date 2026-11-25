@@ -6,6 +6,26 @@
 export type ActiveTurnSummary = { threadId: string, threadTitle: string | null, provider: string, turnId: string, status: TurnStatus, pendingRequests: number, };
 
 /**
+ * Sort order supported when listing archived threads in Archive Management.
+ */
+export type ArchivedThreadSort = "updatedAt" | "createdAt";
+
+/**
+ * Filter and ordering parameters for listing archived threads.
+ */
+export type ArchivedThreadsQuery = { workspaceId: string | null, query: string | null, sort: ArchivedThreadSort, };
+
+/**
+ * Outcome reported after batch-deleting archived threads and reclaiming freed SQLite pages.
+ */
+export type BatchDeleteThreadsResult = { deletedThreadIds: Array<string>, skippedThreadIds: Array<string>, reclaimedPages: number, };
+
+/**
+ * Aggregated impact summary displayed before permanently deleting a batch of threads.
+ */
+export type BatchThreadDeletePreview = { threadCount: number, totalLocalTurnCount: number, nativeSessionCount: number, activeTurnCount: number, pendingInteractionCount: number, };
+
+/**
  * Outcome reported after permanently deleting a local thread and running incremental vacuum.
  */
 export type DeleteThreadResult = { threadId: string, stoppedActiveTurn: boolean, closedPendingInteractions: number, reclaimedPages: number, };

@@ -44,6 +44,7 @@ export interface TitleBarThreadChrome {
   workspaceName: string;
   workspacePath: string;
   gitBranch: string | null;
+  isArchived?: boolean;
   isRecovering: boolean;
   searchOpen: boolean;
   onToggleSearch: () => void;
@@ -169,6 +170,14 @@ export function TitleBar({ threadChrome = null }: TitleBarProps) {
             <h1 className="truncate text-ui-control font-medium text-foreground">
               {threadChrome.title}
             </h1>
+            {threadChrome.isArchived && (
+              <Badge
+                variant="secondary"
+                className="h-5 shrink-0 rounded-md px-1.5 text-ui-xs font-normal text-muted-foreground"
+              >
+                {t("archive.archivedBadge")}
+              </Badge>
+            )}
             {threadChrome.isRecovering && (
               <span className="inline-flex shrink-0 items-center gap-1 text-ui-xs text-info-surface-foreground">
                 <Spinner className="size-3" />

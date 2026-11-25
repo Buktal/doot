@@ -5,20 +5,27 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 import {
+  archiveThread,
   createThread,
+  deleteArchivedThreads,
   deleteThread,
+  listArchivedThreads,
   listThreads,
   listWorkspaces,
+  previewBatchThreadDelete,
   previewThreadDelete,
   registerWorkspace,
   relocateWorkspace,
   removeWorkspace,
   renameThread,
+  restoreThread,
   setThreadPinned,
 } from "@/agent/client";
 import { threadProjectionStore } from "@/agent/projectionStore";
 import { isDesktopHost, pickWorkspaceDirectory } from "@/agent/shell";
 import type {
+  BatchDeleteThreadsResult,
+  BatchThreadDeletePreview,
   DeleteThreadResult,
   ProviderSettings,
   Thread,
@@ -35,6 +42,16 @@ import { selectNextActiveThreadAfterRemoval } from "./workspaceUtils";
 
 const WORKSPACES_QUERY_KEY = ["workspaces"] as const;
 export const THREADS_QUERY_KEY = ["threads"] as const;
+export const ARCHIVED_THREADS_QUERY_KEY = ["archived-threads"] as const;
+
+// Purges renderer-side projection caches, drafts, and view memory for a single removed or archived thread.
+async function purgeThreadRendererState(threadId: string): Promise<void> {
+  await threadProjectionStore.getState().evictThread(threadId);
+  useShellStore.getState().clearThreadEphemeralState(threadId);
+  threadViewMemory.clearThread(threadId);
+  useQuestionDraftStore.getState().clearThreadDrafts(threadId);
+  threadSubmitRegistry.clear(threadId);
+}
 
 // Provides recent workspaces, bound threads, and mutations for opening, relocating, and creating threads.
 export function useWorkspaces() {
@@ -63,8 +80,16 @@ export function useWorkspaces() {
     refetchOnWindowFocus: true,
   });
 
+  const archivedThreadsQuery = useQuery({
+    queryKey: ARCHIVED_THREADS_QUERY_KEY,
+    queryFn: () => listArchivedThreads(),
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
+  });
+
   const workspaces = workspacesQuery.data ?? [];
   const threads = threadsQuery.data ?? [];
+  const archivedThreads = archivedThreadsQuery.data ?? [];
 
   // Keep activeWorkspaceId pointing to a valid recent workspace whenever the list changes.
   useEffect(() => {
@@ -87,9 +112,13 @@ export function useWorkspaces() {
     [activeWorkspaceId, workspaces],
   );
 
+  // Resolves activeThread across both active and archived lists so archived threads open directly in read-only mode.
   const activeThread = useMemo(
-    () => threads.find((thread) => thread.id === activeThreadId) ?? null,
-    [activeThreadId, threads],
+    () =>
+      threads.find((thread) => thread.id === activeThreadId) ??
+      archivedThreads.find((thread) => thread.id === activeThreadId) ??
+      null,
+    [activeThreadId, archivedThreads, threads],
   );
 
   // Surfaces numbered Rust errors directly or falls back to a localized generic error key.
@@ -126,6 +155,7 @@ export function useWorkspaces() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ARCHIVED_THREADS_QUERY_KEY }),
       ]);
       selectWorkspace(workspace.id);
     },
@@ -196,18 +226,13 @@ export function useWorkspaces() {
     onError: (error) => reportError(error, "errors.pinThreadFailed"),
   });
 
-  const deleteThreadMutation = useMutation({
+  const archiveThreadMutation = useMutation({
     mutationFn: async (thread: Thread) => {
-      const result = await deleteThread(thread.id);
-      return { thread, result };
+      const archived = await archiveThread(thread.id);
+      return { thread, archived };
     },
     onSuccess: async ({ thread }) => {
-      // Purge all renderer-side caches and ephemeral drafts for the deleted thread before switching focus.
-      await threadProjectionStore.getState().evictThread(thread.id);
-      useShellStore.getState().clearThreadEphemeralState(thread.id);
-      threadViewMemory.clearThread(thread.id);
-      useQuestionDraftStore.getState().clearThreadDrafts(thread.id);
-      threadSubmitRegistry.clear(thread.id);
+      await purgeThreadRendererState(thread.id);
 
       if (useShellStore.getState().activeThreadId === thread.id) {
         const currentThreads =
@@ -225,6 +250,76 @@ export function useWorkspaces() {
 
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ARCHIVED_THREADS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY }),
+      ]);
+    },
+    onError: (error) => reportError(error, "errors.archiveThreadFailed"),
+  });
+
+  const restoreThreadMutation = useMutation({
+    mutationFn: (threadId: string) => restoreThread(threadId),
+    onSuccess: async (restored) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ARCHIVED_THREADS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY }),
+      ]);
+      if (useShellStore.getState().activeThreadId === restored.id) {
+        await threadProjectionStore.getState().syncActiveThreadSnapshot();
+      }
+    },
+    onError: (error) => reportError(error, "errors.restoreThreadFailed"),
+  });
+
+  const deleteThreadMutation = useMutation({
+    mutationFn: async (thread: Thread) => {
+      const result = await deleteThread(thread.id);
+      return { thread, result };
+    },
+    onSuccess: async ({ thread }) => {
+      // Purge all renderer-side caches and ephemeral drafts for the deleted thread before switching focus.
+      await purgeThreadRendererState(thread.id);
+
+      if (useShellStore.getState().activeThreadId === thread.id) {
+        const currentThreads =
+          queryClient.getQueryData<Thread[]>(THREADS_QUERY_KEY) ?? threads;
+        const fallback = selectNextActiveThreadAfterRemoval(
+          currentThreads,
+          thread,
+        );
+        if (fallback.nextThreadId !== null) {
+          selectThread(fallback.nextThreadId, fallback.workspaceId);
+        } else {
+          startNewTask(fallback.workspaceId);
+        }
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ARCHIVED_THREADS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY }),
+      ]);
+    },
+    onError: (error) => reportError(error, "errors.deleteThreadFailed"),
+  });
+
+  const batchDeleteArchivedMutation = useMutation({
+    mutationFn: (threadIds: string[]) => deleteArchivedThreads(threadIds),
+    onSuccess: async (result) => {
+      const deletedSet = new Set(result.deletedThreadIds);
+      for (const id of result.deletedThreadIds) {
+        await purgeThreadRendererState(id);
+      }
+
+      const currentActiveId = useShellStore.getState().activeThreadId;
+      if (currentActiveId !== null && deletedSet.has(currentActiveId)) {
+        startNewTask(useShellStore.getState().activeWorkspaceId);
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ARCHIVED_THREADS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY }),
       ]);
     },
@@ -317,10 +412,42 @@ export function useWorkspaces() {
     [pinThreadMutation],
   );
 
+  // Archives an idle thread, cleans up renderer state, and transitions active focus cleanly.
+  const archiveWorkspaceThread = useCallback(
+    async (thread: Thread): Promise<Thread | null> => {
+      try {
+        const { archived } = await archiveThreadMutation.mutateAsync(thread);
+        return archived;
+      } catch {
+        return null;
+      }
+    },
+    [archiveThreadMutation],
+  );
+
+  // Restores an archived thread back to its workspace's active thread list.
+  const restoreWorkspaceThread = useCallback(
+    async (threadId: string): Promise<Thread | null> => {
+      try {
+        return await restoreThreadMutation.mutateAsync(threadId);
+      } catch {
+        return null;
+      }
+    },
+    [restoreThreadMutation],
+  );
+
   // Queries local turn count, live execution state, and native session binding before thread deletion.
   const inspectThreadDeleteImpact = useCallback(
     async (threadId: string): Promise<ThreadDeletePreview> =>
       previewThreadDelete(threadId),
+    [],
+  );
+
+  // Queries aggregated impact counts before permanently deleting a batch of archived threads.
+  const inspectBatchThreadDeleteImpact = useCallback(
+    async (threadIds: string[]): Promise<BatchThreadDeletePreview> =>
+      previewBatchThreadDelete(threadIds),
     [],
   );
 
@@ -337,17 +464,31 @@ export function useWorkspaces() {
     [deleteThreadMutation],
   );
 
-  // Re-checks workspace availability, Git branch state, and thread list from the host.
+  // Permanently deletes a batch of archived threads and cleans up renderer caches.
+  const deleteArchivedWorkspaceThreads = useCallback(
+    async (threadIds: string[]): Promise<BatchDeleteThreadsResult | null> => {
+      try {
+        return await batchDeleteArchivedMutation.mutateAsync(threadIds);
+      } catch {
+        return null;
+      }
+    },
+    [batchDeleteArchivedMutation],
+  );
+
+  // Re-checks workspace availability, Git branch state, and thread lists from the host.
   const refreshWorkspaces = useCallback(async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY }),
       queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY }),
+      queryClient.invalidateQueries({ queryKey: ARCHIVED_THREADS_QUERY_KEY }),
     ]);
   }, [queryClient]);
 
   return {
     workspaces,
     threads,
+    archivedThreads,
     activeWorkspace,
     activeThread,
     isLoading: workspacesQuery.isLoading || threadsQuery.isLoading,
@@ -357,7 +498,10 @@ export function useWorkspaces() {
       createThreadMutation.isPending ||
       renameThreadMutation.isPending ||
       pinThreadMutation.isPending ||
-      deleteThreadMutation.isPending,
+      archiveThreadMutation.isPending ||
+      restoreThreadMutation.isPending ||
+      deleteThreadMutation.isPending ||
+      batchDeleteArchivedMutation.isPending,
     hostActionsAvailable: isDesktopHost(),
     openWorkspaceWithPicker,
     relocateWorkspaceWithPicker,
@@ -365,8 +509,12 @@ export function useWorkspaces() {
     createWorkspaceThread,
     renameWorkspaceThread,
     toggleThreadPinned,
+    archiveWorkspaceThread,
+    restoreWorkspaceThread,
     inspectThreadDeleteImpact,
+    inspectBatchThreadDeleteImpact,
     deleteWorkspaceThread,
+    deleteArchivedWorkspaceThreads,
     refreshWorkspaces,
   };
 }

@@ -6,13 +6,22 @@
 import {
   AlertCircle,
   AlertTriangle,
+  Archive,
   ArrowUp,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Square,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { interruptTurn, sendTurn } from "@/agent/client";
 import { getActiveTurn } from "@/agent/projection";
@@ -29,6 +38,7 @@ import { useShellStore } from "@/features/shell/shellStore";
 import { providerDisplayLabel } from "@/features/workspaces/workspaceUtils";
 import { isImeComposing, matchAppShortcut } from "@/lib/shortcuts";
 import { extractErrorMessage } from "@/lib/utils";
+import { ArchivedThreadBanner } from "./ArchivedThreadBanner";
 import { ConversationTimeline } from "./ConversationTimeline";
 import { EmptyThreadOverview } from "./EmptyThreadOverview";
 import { ExecutionPlanCapsule } from "./ExecutionPlanCapsule";
@@ -57,6 +67,10 @@ interface ThreadViewProps {
   searchFocusNonce: number;
   onSearchOpenChange: (open: boolean) => void;
   onRelocateWorkspace: (workspaceId: string) => Promise<Workspace | null>;
+  onRestoreThread?: (threadId: string) => Promise<Thread | null>;
+  onRequestDeleteThread?: (thread: Thread) => void;
+  /** Optional extra action slot rendered in the archived read-only banner (reserved for export in #31). */
+  archivedBannerExtraActions?: ReactNode;
 }
 
 // Renders one active conversation thread with streaming projection, virtualized timeline, Mod+F search, and idempotent composer.
@@ -67,8 +81,11 @@ export function ThreadView({
   searchFocusNonce,
   onSearchOpenChange,
   onRelocateWorkspace,
+  onRestoreThread,
+  onRequestDeleteThread,
+  archivedBannerExtraActions,
 }: ThreadViewProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const platform = useShellStore((state) => state.hostInfo.platform);
   const draft = useShellStore((state) => state.threadDrafts[thread.id] ?? "");
   const setThreadDraft = useShellStore((state) => state.setThreadDraft);
@@ -88,6 +105,7 @@ export function ThreadView({
   const projection = useThreadProjection(thread.id);
   const snapshot = projection?.snapshot ?? null;
   const projectedThread = snapshot?.thread ?? thread;
+  const isArchived = projectedThread.archivedAt !== null;
   const turns = snapshot?.turns ?? [];
   const pendingRequests = snapshot?.requests ?? [];
   const executionPlan = snapshot?.plan ?? null;
@@ -99,6 +117,7 @@ export function ThreadView({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isConfirmingRecovery, setIsConfirmingRecovery] = useState(false);
   const [isInterrupting, setIsInterrupting] = useState(false);
+  const [isRestoringArchive, setIsRestoringArchive] = useState(false);
   const [retriedFailedTurnId, setRetriedFailedTurnId] = useState<string | null>(
     null,
   );
@@ -250,16 +269,29 @@ export function ThreadView({
   const hasDraft = draft.trim().length > 0;
   const sendDisabled =
     !hasDraft ||
+    isArchived ||
     workspaceMissing ||
     isSubmitting ||
     isConfirmingRecovery ||
     activeTurnRunning ||
     exitSettling;
 
+  // Restores an archived thread in place so the user can resume sending turns immediately.
+  const handleRestoreArchived = useCallback(async () => {
+    if (!onRestoreThread || isRestoringArchive) return;
+    setIsRestoringArchive(true);
+    try {
+      await onRestoreThread(projectedThread.id);
+    } finally {
+      setIsRestoringArchive(false);
+    }
+  }, [isRestoringArchive, onRestoreThread, projectedThread.id]);
+
   // Explicitly resumes an interrupted thread only after the user confirms via the recovery card.
   const handleConfirmRecovery = async () => {
     if (
       !pendingRecovery ||
+      isArchived ||
       workspaceMissing ||
       activeTurnRunning ||
       isConfirmingRecovery ||
@@ -302,6 +334,7 @@ export function ThreadView({
   const handleRetryTurn = useCallback(
     async (failedTurnId: string, failedPrompt: string) => {
       if (
+        isArchived ||
         workspaceMissing ||
         activeTurnRunning ||
         isConfirmingRecovery ||
@@ -331,6 +364,7 @@ export function ThreadView({
       activeTurnRunning,
       dismissRecoveryTurn,
       exitSettling,
+      isArchived,
       isConfirmingRecovery,
       pendingRecovery,
       setThreadSendError,
@@ -343,7 +377,9 @@ export function ThreadView({
 
   // Dispatches one idempotent turn reading live draft state and clearing it before releasing the guard lock.
   const handleSend = async () => {
-    if (workspaceMissing || activeTurnRunning || exitSettling) return;
+    if (isArchived || workspaceMissing || activeTurnRunning || exitSettling) {
+      return;
+    }
     await dispatchIdempotentTurn({
       guard: submitGuard,
       threadId: thread.id,
@@ -400,6 +436,17 @@ export function ThreadView({
             />
           </div>
         </div>
+      )}
+
+      {isArchived && (
+        <ArchivedThreadBanner
+          thread={projectedThread}
+          locale={i18n.language}
+          restoring={isRestoringArchive}
+          onRestore={() => void handleRestoreArchived()}
+          onRequestDelete={() => onRequestDeleteThread?.(projectedThread)}
+          extraActions={archivedBannerExtraActions}
+        />
       )}
 
       {workspaceMissing && workspace && (
@@ -481,6 +528,7 @@ export function ThreadView({
           isStreaming={activeTurnRunning}
           pendingInteractionTurnId={pendingRequests[0]?.turnId ?? null}
           retryDisabled={
+            isArchived ||
             workspaceMissing ||
             isSubmitting ||
             isConfirmingRecovery ||
@@ -501,7 +549,7 @@ export function ThreadView({
         />
       )}
 
-      {pendingRecovery && pendingRequests.length === 0 && (
+      {!isArchived && pendingRecovery && pendingRequests.length === 0 && (
         <ThreadRecoveryBanner
           recovery={pendingRecovery}
           workspaceMissing={workspaceMissing}
@@ -511,94 +559,125 @@ export function ThreadView({
         />
       )}
 
-      <InteractionDock
-        threadId={thread.id}
-        requests={pendingRequests}
-        snapshotHydrated={snapshot !== null}
-      />
+      {!isArchived && (
+        <InteractionDock
+          threadId={thread.id}
+          requests={pendingRequests}
+          snapshotHydrated={snapshot !== null}
+        />
+      )}
 
       <ExecutionPlanCapsule plan={executionPlan} />
 
       <div className="shrink-0 px-6 pb-5">
-        <div className="mx-auto flex w-full max-w-3xl flex-col rounded-2xl border border-border bg-panel shadow-composer-soft transition-colors focus-within:border-border-hover">
-          {sendError && (
-            <div className="flex items-start justify-between gap-2 border-b border-border-subtle px-4 py-2 text-ui-xs text-destructive">
-              <span className="min-w-0 whitespace-pre-wrap break-words">
-                {sendError}
-              </span>
-              <button
+        {isArchived ? (
+          <div
+            data-testid="archived-composer-readonly"
+            className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-panel px-4 py-3"
+          >
+            <div className="flex min-w-0 items-center gap-2 text-ui-control text-muted-foreground">
+              <Archive className="size-4 shrink-0 text-subtle-foreground" />
+              <span>{t("archive.composerReadOnlyNotice")}</span>
+            </div>
+            {onRestoreThread && (
+              <Button
                 type="button"
-                aria-label={t("errors.dismiss")}
-                onClick={() => setThreadSendError(thread.id, null)}
-                className="shrink-0 rounded-sm p-0.5 text-destructive hover:bg-surface-hover"
+                size="sm"
+                variant="secondary"
+                disabled={isRestoringArchive}
+                onClick={() => void handleRestoreArchived()}
+                className="shrink-0 gap-1.5 text-ui-control"
               >
-                <X className="size-3" />
-              </button>
-            </div>
-          )}
-
-          <textarea
-            rows={2}
-            value={draft}
-            onChange={(event) => {
-              const next = event.target.value;
-              setThreadDraft(thread.id, next);
-              submitGuard.onDraftChanged(next);
-              if (sendError) setThreadSendError(thread.id, null);
-            }}
-            onKeyDown={handleComposerKeyDown}
-            placeholder={t("thread.composerPlaceholder", {
-              provider: providerLabel,
-            })}
-            aria-label={t("home.composerLabel")}
-            className="w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-ui-reading text-foreground placeholder:text-subtle-foreground focus:outline-none"
-          />
-
-          <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
-            <div className="flex items-center gap-1.5 text-ui-sm text-warning">
-              <ShieldCheck className="size-3.5" />
-              <span>{t("home.permissionReadOnly")}</span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-ui-xs text-muted-foreground">
-                {providerLabel}
-              </span>
-              {activeTurnRunning ? (
-                <Button
+                {isRestoringArchive ? (
+                  <Spinner className="size-3.5" />
+                ) : (
+                  <RotateCcw className="size-3.5" />
+                )}
+                <span>{t("archive.restoreToContinue")}</span>
+              </Button>
+            )}
+          </div>
+        ) : (
+          <div className="mx-auto flex w-full max-w-3xl flex-col rounded-2xl border border-border bg-panel shadow-composer-soft transition-colors focus-within:border-border-hover">
+            {sendError && (
+              <div className="flex items-start justify-between gap-2 border-b border-border-subtle px-4 py-2 text-ui-xs text-destructive">
+                <span className="min-w-0 whitespace-pre-wrap break-words">
+                  {sendError}
+                </span>
+                <button
                   type="button"
-                  size="icon-sm"
-                  aria-label={stopActionLabel}
-                  title={stopActionLabel}
-                  disabled={isStopping || exitSettling}
-                  onClick={() => void handleInterrupt()}
-                  className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
+                  aria-label={t("errors.dismiss")}
+                  onClick={() => setThreadSendError(thread.id, null)}
+                  className="shrink-0 rounded-sm p-0.5 text-destructive hover:bg-surface-hover"
                 >
-                  {isStopping ? (
-                    <Spinner className="size-3.5" />
-                  ) : (
-                    <Square className="size-2.5 fill-current" />
-                  )}
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  aria-label={t("thread.sendLabel")}
-                  disabled={sendDisabled}
-                  onClick={() => void handleSend()}
-                  className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
-                >
-                  {isSubmitting ? (
-                    <Spinner className="size-3.5" />
-                  ) : (
-                    <ArrowUp />
-                  )}
-                </Button>
-              )}
+                  <X className="size-3" />
+                </button>
+              </div>
+            )}
+
+            <textarea
+              rows={2}
+              value={draft}
+              onChange={(event) => {
+                const next = event.target.value;
+                setThreadDraft(thread.id, next);
+                submitGuard.onDraftChanged(next);
+                if (sendError) setThreadSendError(thread.id, null);
+              }}
+              onKeyDown={handleComposerKeyDown}
+              placeholder={t("thread.composerPlaceholder", {
+                provider: providerLabel,
+              })}
+              aria-label={t("home.composerLabel")}
+              className="w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-ui-reading text-foreground placeholder:text-subtle-foreground focus:outline-none"
+            />
+
+            <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
+              <div className="flex items-center gap-1.5 text-ui-sm text-warning">
+                <ShieldCheck className="size-3.5" />
+                <span>{t("home.permissionReadOnly")}</span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="text-ui-xs text-muted-foreground">
+                  {providerLabel}
+                </span>
+                {activeTurnRunning ? (
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    aria-label={stopActionLabel}
+                    title={stopActionLabel}
+                    disabled={isStopping || exitSettling}
+                    onClick={() => void handleInterrupt()}
+                    className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
+                  >
+                    {isStopping ? (
+                      <Spinner className="size-3.5" />
+                    ) : (
+                      <Square className="size-2.5 fill-current" />
+                    )}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    aria-label={t("thread.sendLabel")}
+                    disabled={sendDisabled}
+                    onClick={() => void handleSend()}
+                    className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
+                  >
+                    {isSubmitting ? (
+                      <Spinner className="size-3.5" />
+                    ) : (
+                      <ArrowUp />
+                    )}
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

@@ -87,6 +87,51 @@ pub struct DeleteThreadResult {
     pub reclaimed_pages: u64,
 }
 
+/// Sort order supported when listing archived threads in Archive Management.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum ArchivedThreadSort {
+    #[default]
+    UpdatedAt,
+    CreatedAt,
+}
+
+/// Filter and ordering parameters for listing archived threads.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct ArchivedThreadsQuery {
+    pub workspace_id: Option<Uuid>,
+    pub query: Option<String>,
+    #[serde(default)]
+    pub sort: ArchivedThreadSort,
+}
+
+/// Aggregated impact summary displayed before permanently deleting a batch of threads.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct BatchThreadDeletePreview {
+    pub thread_count: usize,
+    #[ts(type = "number")]
+    pub total_local_turn_count: u64,
+    pub native_session_count: usize,
+    pub active_turn_count: usize,
+    pub pending_interaction_count: usize,
+}
+
+/// Outcome reported after batch-deleting archived threads and reclaiming freed SQLite pages.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct BatchDeleteThreadsResult {
+    pub deleted_thread_ids: Vec<Uuid>,
+    pub skipped_thread_ids: Vec<Uuid>,
+    #[ts(type = "number")]
+    pub reclaimed_pages: u64,
+}
+
 /// Ordered execution item within a turn.
 /// For completed tool and reasoning items inside `ThreadSnapshot`, large text fields are capped
 /// to compact previews (`<= 4 KiB`) and `has_more_detail` signals on-demand IPC loading.

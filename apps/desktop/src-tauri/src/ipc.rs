@@ -11,7 +11,8 @@ use uuid::Uuid;
 use doot_agent_runtime::{
     AgentRuntime, RuntimeError, diagnostics,
     model::{
-        CreateThread, DeleteThreadResult, InteractionReply, ProviderDescription, ProviderSettings,
+        ArchivedThreadsQuery, BatchDeleteThreadsResult, BatchThreadDeletePreview, CreateThread,
+        DeleteThreadResult, InteractionReply, ProviderDescription, ProviderSettings,
         ProviderStatus, StreamMessage, Thread, ThreadDeletePreview, ThreadSnapshot, TurnItemDetail,
         Workspace,
     },
@@ -155,6 +156,70 @@ pub async fn agent_set_thread_pinned(
     require_main_window(&window).map_err(str::to_string)?;
     runtime
         .set_thread_pinned(thread_id, pinned)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Archives an idle thread, automatically unpinning it and tearing down any idle provider session.
+#[tauri::command]
+pub async fn agent_archive_thread(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_id: Uuid,
+) -> Result<Thread, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime.archive_thread(thread_id).await.map_err(ipc_error)
+}
+
+/// Restores an archived thread back to its workspace's active thread list.
+#[tauri::command]
+pub async fn agent_restore_thread(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_id: Uuid,
+) -> Result<Thread, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime.restore_thread(thread_id).await.map_err(ipc_error)
+}
+
+/// Lists archived threads filtered by optional workspace, keyword, and sort order.
+#[tauri::command]
+pub async fn agent_archived_threads(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    query: Option<ArchivedThreadsQuery>,
+) -> Result<Vec<Thread>, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .list_archived_threads(query.unwrap_or_default())
+        .await
+        .map_err(ipc_error)
+}
+
+/// Summarizes aggregated impact before permanently deleting a batch of threads.
+#[tauri::command]
+pub async fn agent_preview_batch_thread_delete(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_ids: Vec<Uuid>,
+) -> Result<BatchThreadDeletePreview, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .preview_batch_thread_delete(thread_ids)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Permanently deletes a batch of archived threads and runs bounded incremental vacuum.
+#[tauri::command]
+pub async fn agent_delete_archived_threads(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_ids: Vec<Uuid>,
+) -> Result<BatchDeleteThreadsResult, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .delete_archived_threads(thread_ids)
         .await
         .map_err(ipc_error)
 }

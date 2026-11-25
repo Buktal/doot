@@ -698,7 +698,7 @@ fn upsert_workspace_in_tx(
     })
 }
 
-const THREAD_SELECT: &str =
+pub(crate) const THREAD_SELECT: &str =
     "SELECT t.id, t.workspace_id, t.workspace, t.provider, t.executable_path, t.native_session,
          t.server_url, t.title_locked, t.pinned_at, t.archived_at, t.created_at, t.updated_at,
          COALESCE(
@@ -718,7 +718,7 @@ fn read_workspace(row: &Row<'_>) -> rusqlite::Result<StoredWorkspace> {
 }
 
 /// Maps a `threads` query row into the public `Thread` model.
-fn read_thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
+pub(crate) fn read_thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
     Ok(Thread {
         id: row.get("id")?,
         workspace_id: row.get("workspace_id")?,

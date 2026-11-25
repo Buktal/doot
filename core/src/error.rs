@@ -29,6 +29,10 @@ pub enum RuntimeError {
     ThreadTitleTooLong,
     #[error("已归档会话无法置顶")]
     ArchivedThreadCannotPin,
+    #[error("会话有正在执行的轮次或待处理交互，请先停止后再归档")]
+    ActiveTurnCannotArchive,
+    #[error("已归档会话为只读状态，请先恢复后再发送消息")]
+    ArchivedThreadReadOnly,
     #[error("命令 ID 已用于其他消息")]
     CommandConflict,
     #[error("请选择有效的工作目录")]
@@ -72,6 +76,8 @@ impl RuntimeError {
             Self::EmptyThreadTitle => "会话标题不能为空",
             Self::ThreadTitleTooLong => "会话标题不能超过 120 个字符",
             Self::ArchivedThreadCannotPin => "已归档会话无法置顶",
+            Self::ActiveTurnCannotArchive => "会话有正在执行的轮次或待处理交互，请先停止后再归档",
+            Self::ArchivedThreadReadOnly => "已归档会话为只读状态，请先恢复后再发送消息",
             Self::CommandConflict => "命令 ID 已用于其他消息",
             Self::WorkspaceNotFound => "请选择有效的工作目录",
             Self::WorkspaceHasThreads => "该工作区仍有线程，无法直接移除",

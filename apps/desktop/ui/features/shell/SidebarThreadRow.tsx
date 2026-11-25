@@ -2,7 +2,14 @@
  * Renders one ZCode-styled thread row inside a workspace sidebar group.
  * Supports pinned indicators, right-click and hover `···` menus, and CJK-IME-safe inline renaming.
  */
-import { MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import {
+  Archive,
+  MoreHorizontal,
+  Pencil,
+  Pin,
+  PinOff,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MAX_THREAD_TITLE_CHARS } from "@/agent/client";
@@ -29,6 +36,7 @@ interface SidebarThreadRowProps {
   onSelect: () => void;
   onRename: (thread: Thread, title: string) => Promise<boolean>;
   onTogglePin: (thread: Thread, pinned: boolean) => Promise<void>;
+  onArchive: (thread: Thread) => Promise<void>;
   onRequestDelete: (thread: Thread) => void;
 }
 
@@ -40,6 +48,7 @@ export function SidebarThreadRow({
   onSelect,
   onRename,
   onTogglePin,
+  onArchive,
   onRequestDelete,
 }: SidebarThreadRowProps) {
   const { t } = useTranslation();
@@ -261,6 +270,14 @@ export function SidebarThreadRow({
                   <span>{t("sidebar.pinThread")}</span>
                 </>
               )}
+            </DropdownMenuItem>
+
+            <DropdownMenuItem
+              onClick={() => void onArchive(thread)}
+              className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
+            >
+              <Archive className="size-3.5" />
+              <span>{t("sidebar.archiveThread")}</span>
             </DropdownMenuItem>
 
             <DropdownMenuSeparator />

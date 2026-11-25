@@ -31,6 +31,10 @@ export type {
 
 export type {
   ActiveTurnSummary,
+  ArchivedThreadSort,
+  ArchivedThreadsQuery,
+  BatchDeleteThreadsResult,
+  BatchThreadDeletePreview,
   DeleteThreadResult,
   PendingInteractionKind,
   PendingInteractionSummary,

@@ -39,6 +39,7 @@ export interface WorkspaceSidebarGroupProps {
   onRemoveEmpty: () => void;
   onRenameThread: (thread: Thread, title: string) => Promise<boolean>;
   onTogglePinThread: (thread: Thread, pinned: boolean) => Promise<void>;
+  onArchiveThread: (thread: Thread) => Promise<void>;
   onRequestDeleteThread: (thread: Thread) => void;
 }
 
@@ -60,6 +61,7 @@ export function WorkspaceSidebarGroup({
   onRemoveEmpty,
   onRenameThread,
   onTogglePinThread,
+  onArchiveThread,
   onRequestDeleteThread,
 }: WorkspaceSidebarGroupProps) {
   const { t } = useTranslation();
@@ -171,6 +173,7 @@ export function WorkspaceSidebarGroup({
                   onSelect={() => onSelectThread(thread)}
                   onRename={onRenameThread}
                   onTogglePin={onTogglePinThread}
+                  onArchive={onArchiveThread}
                   onRequestDelete={onRequestDeleteThread}
                 />
               ))}

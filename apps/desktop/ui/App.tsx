@@ -5,7 +5,7 @@
 import "./App.css";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   threadProjectionStore,
@@ -18,6 +18,7 @@ import {
   subscribeMenuActions,
 } from "@/agent/shell";
 import { notifyMainWindowReady } from "@/agent/startup";
+import type { Thread } from "@/agent/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -36,9 +37,11 @@ import { HomeView } from "@/features/shell/HomeView";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { Sidebar } from "@/features/shell/Sidebar";
 import { useShellStore } from "@/features/shell/shellStore";
+import { ThreadDeleteDialog } from "@/features/shell/ThreadDeleteDialog";
 import { TitleBar, type TitleBarThreadChrome } from "@/features/shell/TitleBar";
 import { ThreadView } from "@/features/threads/ThreadView";
 import {
+  ARCHIVED_THREADS_QUERY_KEY,
   THREADS_QUERY_KEY,
   useWorkspaces,
 } from "@/features/workspaces/useWorkspaces";
@@ -64,11 +67,29 @@ function App() {
   const bootstrap = useShellStore((state) => state.bootstrap);
   const dismissError = useShellStore((state) => state.dismissError);
   const { readinessMap } = useCoreProviders();
-  const { workspaces, activeThread, relocateWorkspaceWithPicker } =
-    useWorkspaces();
+  const {
+    workspaces,
+    activeThread,
+    relocateWorkspaceWithPicker,
+    restoreWorkspaceThread,
+    inspectThreadDeleteImpact,
+    deleteWorkspaceThread,
+  } = useWorkspaces();
   const [onboardingEngaged, setOnboardingEngaged] = useState(false);
   const [threadSearchOpen, setThreadSearchOpen] = useState(false);
   const [threadSearchFocusNonce, setThreadSearchFocusNonce] = useState(0);
+  const [pendingBannerDelete, setPendingBannerDelete] = useState<Thread | null>(
+    null,
+  );
+
+  // Confirms permanent deletion triggered from an archived thread's read-only banner.
+  const handleConfirmBannerDelete = useCallback(
+    async (thread: Thread): Promise<boolean> => {
+      const result = await deleteWorkspaceThread(thread);
+      return result !== null;
+    },
+    [deleteWorkspaceThread],
+  );
 
   const initialProbing = isInitialOnboardingProbing({
     hydrated,
@@ -167,6 +188,7 @@ function App() {
             activeThreadWorkspace.gitBranch
               ? activeThreadWorkspace.gitBranch
               : null,
+          isArchived: projectedActiveThread.archivedAt !== null,
           isRecovering: activeThreadProjection?.status === "recovering",
           searchOpen: threadSearchOpen,
           onToggleSearch: () => setThreadSearchState(!threadSearchOpen),
@@ -177,6 +199,9 @@ function App() {
   useEffect(() => {
     return threadProjectionStore.getState().subscribeMetadataChanges(() => {
       void queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY });
+      void queryClient.invalidateQueries({
+        queryKey: ARCHIVED_THREADS_QUERY_KEY,
+      });
     });
   }, [queryClient]);
 
@@ -299,6 +324,8 @@ function App() {
                 searchFocusNonce={threadSearchFocusNonce}
                 onSearchOpenChange={setThreadSearchState}
                 onRelocateWorkspace={relocateWorkspaceWithPicker}
+                onRestoreThread={restoreWorkspaceThread}
+                onRequestDeleteThread={setPendingBannerDelete}
               />
             ) : (
               <HomeView />
@@ -308,6 +335,12 @@ function App() {
 
         <AboutDialog />
         <ExitConfirmDialog />
+        <ThreadDeleteDialog
+          thread={pendingBannerDelete}
+          onInspectImpact={inspectThreadDeleteImpact}
+          onConfirmDelete={handleConfirmBannerDelete}
+          onClose={() => setPendingBannerDelete(null)}
+        />
       </div>
     </TooltipProvider>
   );

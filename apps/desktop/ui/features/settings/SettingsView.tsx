@@ -26,6 +26,7 @@ import { ProviderSetupPanel } from "@/features/providers/ProviderSetupPanel";
 import { useCoreProviders } from "@/features/providers/useCoreProviders";
 import { useShellStore } from "@/features/shell/shellStore";
 import { APP_SHORTCUTS, formatShortcutKeys } from "@/lib/shortcuts";
+import { ArchiveManagementSection } from "./ArchiveManagementSection";
 
 interface SelectOption<T extends string> {
   value: T;
@@ -261,6 +262,8 @@ export function SettingsView() {
             </div>
           </>
         )}
+
+        {section === "archive" && <ArchiveManagementSection />}
 
         {section === "about" && (
           <>
