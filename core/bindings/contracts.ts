@@ -231,11 +231,31 @@ export type TurnStatus = "queued" | "starting" | "running" | "stopping" | "compl
 export type Workspace = { id: string, path: string, name: string, available: boolean, isGitRepo: boolean, gitBranch: string | null, lastOpenedAt: number, };
 
 /**
+ * One indexed file or directory inside a canonical local workspace returned by `@` reference search.
+ */
+export type WorkspaceFileEntry = { relativePath: string, label: string, kind: WorkspaceReferenceKind, };
+
+/**
+ * Bounded response returned by `AgentRuntime::search_workspace_files`.
+ */
+export type WorkspaceFileSearchResponse = { query: string, entries: Array<WorkspaceFileEntry>, truncated: boolean, rescanned: boolean, };
+
+/**
  * Lightweight structured reference pointing to a validated file or directory inside the thread workspace.
  */
 export type WorkspaceReference = { relativePath: string, label: string, kind: WorkspaceReferenceKind, };
 
 /**
+ * Structured reason categorizing why a workspace reference failed pre-submit validation.
+ */
+export type WorkspaceReferenceIssue = "missing" | "out_of_workspace" | "unreadable";
+
+/**
  * Discriminates whether a structured workspace reference targets a file or a directory.
  */
 export type WorkspaceReferenceKind = "file" | "directory";
+
+/**
+ * Per-reference validation status returned before turn submission.
+ */
+export type WorkspaceReferenceValidation = { relativePath: string, valid: boolean, kind: WorkspaceReferenceKind | null, issue: WorkspaceReferenceIssue | null, };

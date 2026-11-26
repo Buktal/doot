@@ -73,4 +73,8 @@ export type {
   TurnItemDetail,
   TurnQueueSummary,
   Workspace,
+  WorkspaceFileEntry,
+  WorkspaceFileSearchResponse,
+  WorkspaceReferenceIssue,
+  WorkspaceReferenceValidation,
 } from "./contracts";

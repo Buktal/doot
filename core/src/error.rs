@@ -49,6 +49,8 @@ pub enum RuntimeError {
     AttachmentCancelled,
     #[error("附件无效：{0}")]
     AttachmentInvalid(String),
+    #[error("包含无效的工作区引用，请移除或恢复目标文件后重试")]
+    InvalidWorkspaceReference,
     #[error("命令 ID 已用于其他消息")]
     CommandConflict,
     #[error("请选择有效的工作目录")]
@@ -102,6 +104,7 @@ impl RuntimeError {
             Self::AttachmentNotFound => "待发送附件不存在或已过期",
             Self::AttachmentCancelled => "已取消附件接入",
             Self::AttachmentInvalid(_) => "附件无效或无法读取",
+            Self::InvalidWorkspaceReference => "工作区引用无效",
             Self::CommandConflict => "命令 ID 已用于其他消息",
             Self::WorkspaceNotFound => "请选择有效的工作目录",
             Self::WorkspaceHasThreads => "该工作区仍有会话，无法直接移除",

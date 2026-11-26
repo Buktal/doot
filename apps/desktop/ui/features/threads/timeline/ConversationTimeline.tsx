@@ -566,6 +566,8 @@ export function ConversationTimeline({
           threadId={threadId}
           text={row.text}
           attachments={row.attachments}
+          references={row.references}
+          searchQuery={searchQuery}
           matches={rowMatches}
           activeMatchIndex={activeMatchIndex}
         />

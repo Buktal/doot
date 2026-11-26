@@ -22,6 +22,8 @@ import type {
   ThreadSnapshot,
   TurnItemDetail,
   Workspace,
+  WorkspaceFileSearchResponse,
+  WorkspaceReferenceValidation,
 } from "../types";
 
 /** Host event emitted when SQLite history storage quota metrics change. */
@@ -58,6 +60,21 @@ export const tauriAgentAdapter: AgentTransport = {
   removeWorkspace: async (workspaceId) => {
     await invoke("agent_remove_workspace", { workspaceId });
   },
+  searchWorkspaceFiles: (params) =>
+    invoke<WorkspaceFileSearchResponse>("agent_search_workspace_files", {
+      workspacePath: params.workspacePath,
+      query: params.query,
+      forceRescan: params.forceRescan ?? false,
+      limit: params.limit ?? null,
+    }),
+  validateWorkspaceReferences: (params) =>
+    invoke<WorkspaceReferenceValidation[]>(
+      "agent_validate_workspace_references",
+      {
+        workspacePath: params.workspacePath,
+        references: params.references,
+      },
+    ),
   listThreads: () => invoke<Thread[]>("agent_threads"),
   searchThreads: (query) =>
     invoke<ThreadSearchResponse>("agent_search_threads", { query }),

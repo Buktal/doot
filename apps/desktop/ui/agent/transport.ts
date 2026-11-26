@@ -38,6 +38,9 @@ import type {
   TurnInput,
   TurnItemDetail,
   Workspace,
+  WorkspaceFileSearchResponse,
+  WorkspaceReference,
+  WorkspaceReferenceValidation,
 } from "./types";
 
 export interface ThreadSubscriptionHandle {
@@ -53,6 +56,16 @@ export interface AgentTransport {
   registerWorkspace(path: string): Promise<Workspace>;
   relocateWorkspace(workspaceId: string, path: string): Promise<Workspace>;
   removeWorkspace(workspaceId: string): Promise<void>;
+  searchWorkspaceFiles(params: {
+    workspacePath: string;
+    query: string;
+    forceRescan?: boolean;
+    limit?: number;
+  }): Promise<WorkspaceFileSearchResponse>;
+  validateWorkspaceReferences(params: {
+    workspacePath: string;
+    references: WorkspaceReference[];
+  }): Promise<WorkspaceReferenceValidation[]>;
   listThreads(): Promise<Thread[]>;
   searchThreads(query: ThreadSearchQuery): Promise<ThreadSearchResponse>;
   createThread(input: CreateThreadInput): Promise<Thread>;

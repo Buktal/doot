@@ -21,17 +21,24 @@ import {
   AttachmentStrip,
   type ComposerAttachmentItem,
   ComposerDropOverlay,
+  ComposerEditor,
+  type ComposerEditorChange,
+  type ComposerEditorHandle,
+  type ComposerRichDraftPayload,
   PermissionModeSelector,
   type ProviderAttachmentWarning,
 } from "@/features/composer";
 import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
+import { cn } from "@/lib/utils";
 
 interface ThreadComposerAreaProps {
   thread: Thread;
+  workspacePath: string | null;
   providerLabel: string;
   isArchived: boolean;
   isRestoringArchive: boolean;
   quotaReadOnly: boolean;
+  hiddenByInteraction?: boolean;
   activeTurnRunning: boolean;
   isStopping: boolean;
   exitSettling: boolean;
@@ -39,37 +46,46 @@ interface ThreadComposerAreaProps {
   permissionModeUpdating: boolean;
   sendDisabled: boolean;
   draft: string;
+  richDraft?: ComposerRichDraftPayload | null;
   draftTruncated: boolean;
   sendError: string | null;
-  attachments: readonly ComposerAttachmentItem[];
-  attachmentError: string | null;
-  providerWarnings: readonly ProviderAttachmentWarning[];
-  isDragOver: boolean;
-  dropZoneRef: RefObject<HTMLDivElement | null>;
+  attachments?: readonly ComposerAttachmentItem[];
+  attachmentError?: string | null;
+  providerWarnings?: readonly ProviderAttachmentWarning[];
+  isDragOver?: boolean;
+  dropZoneRef?: RefObject<HTMLDivElement | null>;
   canRestoreArchived: boolean;
+  composerEditorRef?: RefObject<ComposerEditorHandle | null>;
   onRestoreArchived: () => void;
   onOpenArchiveSettings: () => void;
   onPermissionModeChange: (nextMode: PermissionMode) => void;
-  onDraftChange: (nextDraft: string) => void;
-  onComposerKeyDown: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
-  onComposerPaste: (event: React.ClipboardEvent<HTMLTextAreaElement>) => void;
-  onPickAttachments: () => void;
-  onRemoveAttachment: (id: string) => void;
-  onRetryAttachment: (id: string) => void;
-  onDismissAttachmentError: () => void;
+  onDraftChange: (change: ComposerEditorChange) => void;
+  onComposerPasteFiles?: (event: ClipboardEvent) => void;
+  onDropNonWorkspaceFiles?: (files: FileList) => void;
+  allowEmptySubmit?: boolean;
+  onPickAttachments?: () => void;
+  onRemoveAttachment?: (id: string) => void;
+  onRetryAttachment?: (id: string) => void;
+  onDismissAttachmentError?: () => void;
   onDismissDraftTruncated: () => void;
   onDismissSendError: () => void;
   onInterrupt: () => void;
   onSend: () => void;
 }
 
+const EMPTY_ATTACHMENTS: readonly ComposerAttachmentItem[] = [];
+const EMPTY_WARNINGS: readonly ProviderAttachmentWarning[] = [];
+const NOOP = () => {};
+
 // Renders the active thread's bottom footer in archived read-only, quota read-only, or interactive composer mode.
 export function ThreadComposerArea({
   thread,
+  workspacePath,
   providerLabel,
   isArchived,
   isRestoringArchive,
   quotaReadOnly,
+  hiddenByInteraction = false,
   activeTurnRunning,
   isStopping,
   exitSettling,
@@ -77,24 +93,27 @@ export function ThreadComposerArea({
   permissionModeUpdating,
   sendDisabled,
   draft,
+  richDraft = null,
   draftTruncated,
   sendError,
-  attachments,
-  attachmentError,
-  providerWarnings,
-  isDragOver,
+  attachments = EMPTY_ATTACHMENTS,
+  attachmentError = null,
+  providerWarnings = EMPTY_WARNINGS,
+  isDragOver = false,
   dropZoneRef,
   canRestoreArchived,
+  composerEditorRef,
   onRestoreArchived,
   onOpenArchiveSettings,
   onPermissionModeChange,
   onDraftChange,
-  onComposerKeyDown,
-  onComposerPaste,
-  onPickAttachments,
-  onRemoveAttachment,
-  onRetryAttachment,
-  onDismissAttachmentError,
+  onComposerPasteFiles,
+  onDropNonWorkspaceFiles,
+  allowEmptySubmit = false,
+  onPickAttachments = NOOP,
+  onRemoveAttachment = NOOP,
+  onRetryAttachment = NOOP,
+  onDismissAttachmentError = NOOP,
   onDismissDraftTruncated,
   onDismissSendError,
   onInterrupt,
@@ -106,7 +125,11 @@ export function ThreadComposerArea({
     : t("thread.stopLabel");
 
   return (
-    <div className="shrink-0 px-6 pb-5">
+    <div
+      data-testid="thread-composer-area"
+      aria-hidden={hiddenByInteraction || undefined}
+      className={cn("shrink-0 px-6 pb-5", hiddenByInteraction && "hidden")}
+    >
       {isArchived ? (
         <div
           data-testid="archived-composer-readonly"
@@ -222,17 +245,23 @@ export function ThreadComposerArea({
             </div>
           )}
 
-          <textarea
-            rows={2}
+          <ComposerEditor
+            ref={composerEditorRef}
+            editorKey={thread.id}
+            workspacePath={workspacePath}
             value={draft}
-            onChange={(event) => onDraftChange(event.target.value)}
-            onKeyDown={onComposerKeyDown}
-            onPaste={onComposerPaste}
+            richDraft={richDraft}
             placeholder={t("thread.composerPlaceholder", {
               provider: providerLabel,
             })}
-            aria-label={t("home.composerLabel")}
-            className="w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-ui-reading text-foreground placeholder:text-subtle-foreground focus:outline-none"
+            ariaLabel={t("home.composerLabel")}
+            disabled={exitSettling}
+            allowEmptySubmit={allowEmptySubmit}
+            minRows={2}
+            onChange={onDraftChange}
+            onSubmit={onSend}
+            onPasteFiles={onComposerPasteFiles}
+            onDropNonWorkspaceFiles={onDropNonWorkspaceFiles}
           />
 
           <div className="flex items-center justify-between gap-2 px-3 pb-2.5">

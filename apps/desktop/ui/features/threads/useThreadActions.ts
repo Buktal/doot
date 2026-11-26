@@ -2,7 +2,13 @@
  * Thread turn-execution actions (idempotent send, retry latch, recovery confirmation,
  * turn interruption, archive restore) and pure Escape-to-stop / turn-not-active guards.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   interruptTurn,
@@ -17,9 +23,13 @@ import type {
   Turn,
   TurnAttachmentMeta,
   TurnInput,
+  WorkspaceReference,
 } from "@/agent/types";
+import {
+  type ComposerEditorHandle,
+  validateReferencesBeforeSubmit,
+} from "@/features/composer";
 import { useShellStore } from "@/features/shell/shellStore";
-import { isImeComposing } from "@/lib/shortcuts";
 import { extractErrorMessage } from "@/lib/utils";
 import type { ThreadRecoveryBannerModel } from "./recoveryModel";
 import {
@@ -80,10 +90,11 @@ export function shouldEscapeTriggerStop(context: EscapeStopContext): boolean {
 interface UseThreadActionsParams {
   threadId: string;
   projectedThreadId: string;
+  workspacePath: string | null;
   providerId: string;
   permissionMode: PermissionMode;
-  modelId?: string | null;
-  reasoningEffort?: string | null;
+  modelId: string | null;
+  reasoningEffort: string | null;
   activeTurn: Turn | null;
   latestTurnId: string | null;
   isArchived: boolean;
@@ -94,6 +105,7 @@ interface UseThreadActionsParams {
   readReadyAttachments: () => TurnAttachmentMeta[];
   onClearSubmittedAttachments: () => void;
   pendingRecovery: ThreadRecoveryBannerModel | null;
+  composerEditorRef?: RefObject<ComposerEditorHandle | null>;
   dismissRecoveryTurn: (turnId: string) => void;
   onRestoreThread?: (threadId: string) => Promise<Thread | null>;
 }
@@ -102,10 +114,11 @@ interface UseThreadActionsParams {
 export function useThreadActions({
   threadId,
   projectedThreadId,
+  workspacePath,
   providerId,
   permissionMode,
-  modelId = null,
-  reasoningEffort = null,
+  modelId,
+  reasoningEffort,
   activeTurn,
   latestTurnId,
   isArchived,
@@ -116,6 +129,7 @@ export function useThreadActions({
   readReadyAttachments,
   onClearSubmittedAttachments,
   pendingRecovery,
+  composerEditorRef,
   dismissRecoveryTurn,
   onRestoreThread,
 }: UseThreadActionsParams) {
@@ -346,7 +360,7 @@ export function useThreadActions({
     ],
   );
 
-  // Dispatches one idempotent turn reading live draft and ready staged attachments, clearing both before unlocking.
+  // Validates structured `@` workspace references and ready attachments before dispatching one idempotent turn.
   const handleSend = useCallback(async () => {
     if (
       isArchived ||
@@ -358,31 +372,82 @@ export function useThreadActions({
     ) {
       return;
     }
+
     const attachments = readReadyAttachments();
+    const liveSnapshot = composerEditorRef?.current?.getSnapshot();
+    const rawPrompt =
+      liveSnapshot?.text ??
+      useShellStore.getState().threadDrafts[threadId] ??
+      "";
+    const structuredReferences: WorkspaceReference[] =
+      liveSnapshot?.references ??
+      useShellStore.getState().threadRichDrafts[threadId]?.references ??
+      [];
+
+    if (
+      rawPrompt.trim().length === 0 &&
+      structuredReferences.length === 0 &&
+      attachments.length === 0
+    ) {
+      return;
+    }
+
+    let validatedReferences: WorkspaceReference[] = [];
+    if (structuredReferences.length > 0) {
+      setIsSubmitting(true);
+      try {
+        const result = await validateReferencesBeforeSubmit({
+          workspacePath,
+          references: structuredReferences,
+          applyValidations: (validations) =>
+            composerEditorRef?.current?.applyReferenceValidations(
+              validations,
+            ) ?? 0,
+        });
+        if (!result.ok) {
+          setThreadSendError(
+            threadId,
+            t("composer.invalidReferencesBlocked", {
+              count: result.invalidCount,
+            }),
+          );
+          return;
+        }
+        validatedReferences = result.references;
+      } catch (error) {
+        setThreadSendError(
+          threadId,
+          extractErrorMessage(error) || t("errors.sendTurnFailed"),
+        );
+        return;
+      } finally {
+        setIsSubmitting(false);
+      }
+    }
+
     await dispatchIdempotentTurn({
       guard: submitGuard,
       threadId,
-      readDraft: () => useShellStore.getState().threadDrafts[threadId] ?? "",
-      allowEmptyPrompt: attachments.length > 0,
+      readDraft: () => rawPrompt,
+      allowEmptyPrompt:
+        attachments.length > 0 || validatedReferences.length > 0,
       send: (params) =>
         sendTurnOnLatestTail({
           ...params,
-          input:
-            attachments.length > 0
-              ? {
-                  prompt: params.prompt,
-                  attachments,
-                  references: [],
-                  permissionMode,
-                  modelId,
-                  reasoningEffort,
-                }
-              : undefined,
+          input: {
+            prompt: params.prompt,
+            attachments,
+            references: validatedReferences,
+            permissionMode,
+            modelId,
+            reasoningEffort,
+          },
         }),
       onSubmittingChange: setIsSubmitting,
       onBeforeSend: () => setThreadSendError(threadId, null),
       onSuccess: () => {
-        setThreadDraft(threadId, "");
+        setThreadDraft(threadId, "", null);
+        composerEditorRef?.current?.clear();
         if (attachments.length > 0) {
           onClearSubmittedAttachments();
         }
@@ -395,6 +460,7 @@ export function useThreadActions({
   }, [
     activeTurnRunning,
     attachmentsCanSubmit,
+    composerEditorRef,
     dismissRecoveryTurn,
     exitSettling,
     isArchived,
@@ -414,19 +480,8 @@ export function useThreadActions({
     t,
     threadId,
     workspaceMissing,
+    workspacePath,
   ]);
-
-  // Submits on Enter while yielding cleanly to Shift+Enter newlines and CJK IME composition.
-  const handleComposerKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (isImeComposing(event.nativeEvent)) return;
-      if (event.key === "Enter" && !event.shiftKey) {
-        event.preventDefault();
-        void handleSend();
-      }
-    },
-    [handleSend],
-  );
 
   return {
     submitGuard,
@@ -442,6 +497,5 @@ export function useThreadActions({
     handleConfirmRecovery,
     handleRetryTurn,
     handleSend,
-    handleComposerKeyDown,
   };
 }

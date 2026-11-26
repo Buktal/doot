@@ -66,8 +66,12 @@ export type {
   TurnQueueSummary,
   TurnStatus,
   Workspace,
+  WorkspaceFileEntry,
+  WorkspaceFileSearchResponse,
   WorkspaceReference,
+  WorkspaceReferenceIssue,
   WorkspaceReferenceKind,
+  WorkspaceReferenceValidation,
 } from "@doot/contracts";
 
 // Payload mirrored from core/src/model.rs::CreateThread for agent_create_thread IPC calls.

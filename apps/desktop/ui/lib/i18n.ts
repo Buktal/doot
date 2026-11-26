@@ -647,6 +647,19 @@ const resources = {
         warningImagePathFallback:
           "{{provider}} 当前不支持图片原生内联，图片附件将自动通过本地文件路径传递。",
       },
+      composer: {
+        mentionPopoverTitle: "工作区文件与目录",
+        mentionNoMatches: "未找到与「{{query}}」匹配的工作区文件",
+        mentionEmptyWorkspace: "当前工作区暂无可引用的文件或目录",
+        mentionSearchFailed: "检索工作区文件失败，请重试",
+        mentionKeyboardHint: "↑↓ 选择 · Enter / Tab 插入 · Esc 关闭",
+        refIssueMissing: "文件已删除或移动",
+        refIssueOutOfWorkspace: "超出工作区边界",
+        refIssueUnreadable: "目标不可读",
+        removeInvalidReference: "移除无效引用 {{label}}",
+        invalidReferencesBlocked:
+          "包含 {{count}} 项无效的工作区引用，请先点击红色令牌上的移除按钮或恢复原文件后再发送。",
+      },
       errors: {
         title: "操作未能完成",
         dismiss: "关闭提示",
@@ -1336,6 +1349,20 @@ const resources = {
           "{{provider}} does not support native inline PDFs; PDF files will be passed via local file path.",
         warningImagePathFallback:
           "{{provider}} does not support native inline images; image files will be passed via local file path.",
+      },
+      composer: {
+        mentionPopoverTitle: "Workspace files & folders",
+        mentionNoMatches: 'No workspace files matching "{{query}}"',
+        mentionEmptyWorkspace:
+          "No referenceable files or folders in this workspace",
+        mentionSearchFailed: "Failed to search workspace files",
+        mentionKeyboardHint: "↑↓ Navigate · Enter / Tab Insert · Esc Dismiss",
+        refIssueMissing: "Missing or moved",
+        refIssueOutOfWorkspace: "Outside workspace",
+        refIssueUnreadable: "Unreadable",
+        removeInvalidReference: "Remove invalid reference {{label}}",
+        invalidReferencesBlocked:
+          "{{count}} workspace reference(s) are invalid. Remove the red token(s) or restore the file(s) before sending.",
       },
       errors: {
         title: "Action could not be completed",

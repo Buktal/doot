@@ -32,6 +32,10 @@ use crate::{
     time::now_epoch_millis,
     turn::live::{LiveTurnState, StreamingConfig},
     workspace::{canonicalize_local_workspace, inspect_workspace},
+    workspace_files::{
+        WorkspaceFileIndexCache, validate_remote_workspace_references,
+        validate_workspace_references as validate_workspace_references_sync,
+    },
 };
 
 pub use self::connection::INTERRUPT_DEADLINE;
@@ -141,6 +145,9 @@ impl AgentRuntime {
             streaming: options.streaming,
             attachments: attachments.clone(),
             quota_events: quota_events.clone(),
+            workspace_file_index: Arc::new(std::sync::Mutex::new(
+                WorkspaceFileIndexCache::default(),
+            )),
             state: Mutex::new(State {
                 weak_inner: weak_inner.clone(),
                 store,
@@ -322,6 +329,45 @@ impl AgentRuntime {
             .await
             .store
             .remove_workspace(workspace_id)
+    }
+
+    /// Searches files and directories inside a local workspace for `@` reference completion.
+    /// Enforces `realpath` boundary checks, excludes `.git` and ignored dirs, and rescans once on zero hits.
+    pub async fn search_workspace_files(
+        &self,
+        workspace_path: PathBuf,
+        query: String,
+        force_rescan: bool,
+        limit: Option<usize>,
+    ) -> Result<WorkspaceFileSearchResponse, RuntimeError> {
+        let index = self.inner.workspace_file_index.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut guard = index
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.search(&workspace_path, &query, force_rescan, limit)
+        })
+        .await
+        .map_err(|_| {
+            RuntimeError::Io(std::io::Error::other("workspace file search task failed"))
+        })?
+    }
+
+    /// Batch-validates structured workspace references for `realpath` boundary, existence, and readability.
+    pub async fn validate_workspace_references(
+        &self,
+        workspace_path: PathBuf,
+        references: Vec<WorkspaceReference>,
+    ) -> Result<Vec<WorkspaceReferenceValidation>, RuntimeError> {
+        tokio::task::spawn_blocking(move || {
+            validate_workspace_references_sync(&workspace_path, &references)
+        })
+        .await
+        .map_err(|_| {
+            RuntimeError::Io(std::io::Error::other(
+                "workspace reference validation task failed",
+            ))
+        })?
     }
 
     /// Creates and persists a new thread bound to a workspace and provider instance.
@@ -570,7 +616,10 @@ impl AgentRuntime {
         turn_id: Uuid,
         mut input: TurnInput,
     ) -> Result<(), RuntimeError> {
-        if input.prompt.trim().is_empty() && input.attachments.is_empty() {
+        if input.prompt.trim().is_empty()
+            && input.attachments.is_empty()
+            && input.references.is_empty()
+        {
             return Err(RuntimeError::EmptyMessage);
         }
         let mut state = self.inner.state.lock().await;
@@ -588,6 +637,20 @@ impl AgentRuntime {
         let provider = self.provider(&record.provider.provider)?;
         if state.has_active_or_queued_turn(thread_id) {
             return Err(RuntimeError::TurnInProgress);
+        }
+        if !input.references.is_empty() {
+            match provider.workspace_binding(&record.provider) {
+                WorkspaceBinding::Local => {
+                    let results =
+                        validate_workspace_references_sync(&record.workspace, &input.references)?;
+                    if results.iter().any(|item| !item.valid) {
+                        return Err(RuntimeError::InvalidWorkspaceReference);
+                    }
+                }
+                WorkspaceBinding::Remote => {
+                    validate_remote_workspace_references(&input.references)?;
+                }
+            }
         }
 
         let claimed_batch = state.attachments.claim_for_turn(

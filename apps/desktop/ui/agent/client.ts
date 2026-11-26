@@ -47,6 +47,9 @@ import type {
   TurnInput,
   TurnItemDetail,
   Workspace,
+  WorkspaceFileSearchResponse,
+  WorkspaceReference,
+  WorkspaceReferenceValidation,
 } from "./types";
 
 export {
@@ -101,6 +104,24 @@ export function relocateWorkspace(
 // Removes an empty workspace from the recent list when no threads (active or archived) are bound to it.
 export function removeWorkspace(workspaceId: string): Promise<void> {
   return resolveAgentTransport().removeWorkspace(workspaceId);
+}
+
+// Searches files and directories inside a local workspace for `@` reference completion.
+export function searchWorkspaceFiles(params: {
+  workspacePath: string;
+  query: string;
+  forceRescan?: boolean;
+  limit?: number;
+}): Promise<WorkspaceFileSearchResponse> {
+  return resolveAgentTransport().searchWorkspaceFiles(params);
+}
+
+// Batch-validates structured workspace references before turn submission.
+export function validateWorkspaceReferences(params: {
+  workspacePath: string;
+  references: WorkspaceReference[];
+}): Promise<WorkspaceReferenceValidation[]> {
+  return resolveAgentTransport().validateWorkspaceReferences(params);
 }
 
 // Lists all active (non-archived) persisted threads ordered pinned-first, then by recency.
