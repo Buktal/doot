@@ -2,6 +2,7 @@
 // agents share this implementation through catalog declarations (AcpAgentDef), and the
 // declaration list lives in the assembly crate's catalog.
 mod events;
+mod policy;
 mod transport;
 
 use std::{
@@ -21,7 +22,7 @@ use agent_client_protocol::{
         schema::{
             AgentCapabilities, CancelNotification, InitializeRequest, RequestPermissionOutcome,
             RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
-            SessionNotification, SessionUpdate, StopReason,
+            SessionModeId, SessionNotification, SessionUpdate, SetSessionModeRequest, StopReason,
         },
     },
 };
@@ -33,11 +34,13 @@ use doot_adapter_support::{
     turn::{NativeOutcome, terminal_status},
 };
 use doot_provider_api::{
-    Interaction, InteractionOption, InteractionReply, InteractionRequest, ProviderAdapter,
-    ProviderAuthStatus, ProviderCapabilities, ProviderCommand, ProviderDescription, ProviderEvent,
-    ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus, SessionContext, TurnStatus,
+    Interaction, InteractionOption, InteractionReply, InteractionRequest, PermissionMode,
+    ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderCommand,
+    ProviderDescription, ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings,
+    ProviderStatus, SessionContext, TurnStatus,
 };
 use events::Turn;
+use policy::{GateDecision, evaluate_permission_request, pick_read_only_mode_id};
 
 // Onboarding declaration for one ACP agent: bin is the user-installed global command, and args select ACP mode.
 pub struct AcpAgentDef {
@@ -85,6 +88,14 @@ const CAPABILITIES: ProviderCapabilities = ProviderCapabilities {
     approval: true,
     question: false,
     resume: true,
+    image_inline: true,
+    pdf_inline: false,
+    max_inline_attachment_bytes: Some(20 * 1024 * 1024),
+    max_inline_total_bytes: Some(50 * 1024 * 1024),
+    model_catalog: true,
+    slash_commands: true,
+    hot_switch_model: true,
+    hot_switch_permission: true,
 };
 
 impl ProviderAdapter for AcpAdapter {
@@ -231,6 +242,10 @@ async fn conversation(
     let capabilities = initialize.agent_capabilities;
 
     let mut session: Option<Active> = None;
+    let mut default_acp_mode: Option<String> = None;
+    let mut read_only_acp_mode: Option<String> = None;
+    let mut applied_acp_mode: Option<String> = None;
+    let mut active_permission_mode = context.permission_mode;
     let mut turn: Option<Turn> = None;
     let mut pending: HashMap<Uuid, agent_client_protocol::Responder<RequestPermissionResponse>> =
         HashMap::new();
@@ -243,7 +258,7 @@ async fn conversation(
         };
         tokio::select! {
             command = input.recv() => match command {
-                Some(ProviderCommand::Start { turn_id, prompt }) => {
+                Some(ProviderCommand::Start { turn_id, input: turn_input }) => {
                     if turn.is_some() {
                         return Err(agent_client_protocol::Error::internal_error());
                     }
@@ -256,7 +271,30 @@ async fn conversation(
                             Some(native) => restore(&cx, native, &context.workspace, &capabilities).await?,
                             None => start(&cx, &context.workspace).await?,
                         };
-                        session = Some(opened);
+                        default_acp_mode = opened.default_mode;
+                        read_only_acp_mode = opened.read_only_mode;
+                        applied_acp_mode = default_acp_mode.clone();
+                        session = Some(opened.active);
+                    }
+                    active_permission_mode = turn_input.permission_mode;
+                    let desired_acp_mode = if active_permission_mode == PermissionMode::ReadOnly {
+                        read_only_acp_mode.clone()
+                    } else {
+                        default_acp_mode.clone()
+                    };
+                    if let (Some(open), Some(target_mode)) = (session.as_ref(), desired_acp_mode)
+                        && applied_acp_mode.as_deref() != Some(target_mode.as_str())
+                    {
+                        let req = SetSessionModeRequest::new(
+                            open.session_id().clone(),
+                            SessionModeId::from(target_mode.clone()),
+                        );
+                        if timeout(Duration::from_secs(5), cx.send_request(req).block_task())
+                            .await
+                            .is_ok_and(|res| res.is_ok())
+                        {
+                            applied_acp_mode = Some(target_mode);
+                        }
                     }
                     let native_session = session
                         .as_ref()
@@ -276,7 +314,7 @@ async fn conversation(
                     session
                         .as_mut()
                         .expect("session was just opened")
-                        .send_prompt(prompt)?;
+                        .send_prompt(turn_input.prompt)?;
                     turn = Some(Turn::new(turn_id));
                 }
                 Some(ProviderCommand::Respond { request_id, reply }) => {
@@ -366,8 +404,16 @@ async fn conversation(
                             .if_request(
                                 async |request: RequestPermissionRequest,
                                        responder: agent_client_protocol::Responder<RequestPermissionResponse>| {
-                                    open_permission(&mut turn, &mut pending, &events, request, responder)
-                                        .await
+                                    open_permission(
+                                        &mut turn,
+                                        active_permission_mode,
+                                        &context.workspace,
+                                        &mut pending,
+                                        &events,
+                                        request,
+                                        responder,
+                                    )
+                                    .await
                                 },
                             )
                             .await
@@ -384,16 +430,47 @@ fn cancelled_response() -> RequestPermissionResponse {
     RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled)
 }
 
+/// Opened ACP session paired with any read-only/default session mode identifiers advertised by the agent.
+struct OpenedAcpSession {
+    active: Active,
+    default_mode: Option<String>,
+    read_only_mode: Option<String>,
+}
+
+/// Extracts default and read-only session mode IDs from an ACP `SessionModeState` if advertised.
+fn extract_session_modes(
+    modes: Option<&v1::schema::SessionModeState>,
+) -> (Option<String>, Option<String>) {
+    let Some(state) = modes else {
+        return (None, None);
+    };
+    let default_mode = Some(state.current_mode_id.to_string());
+    let mode_ids: Vec<String> = state
+        .available_modes
+        .iter()
+        .map(|mode| mode.id.to_string())
+        .collect();
+    let read_only_mode = pick_read_only_mode_id(&mode_ids);
+    (default_mode, read_only_mode)
+}
+
 async fn start(
     cx: &v1::ConnectionTo<Peer>,
     workspace: &std::path::Path,
-) -> Result<Active, agent_client_protocol::Error> {
+) -> Result<OpenedAcpSession, agent_client_protocol::Error> {
     timeout(HANDSHAKE, async {
         cx.build_session(workspace)
             .block_task()
             .start_session()
             .await
-            .map(|setup| setup.session)
+            .map(|setup| {
+                let (default_mode, read_only_mode) = extract_session_modes(setup.response.modes.as_ref());
+                OpenedAcpSession {
+                    active: setup.session,
+                    default_mode,
+                    read_only_mode,
+                }
+            })
     })
     .await
     .map_err(|_| agent_client_protocol::Error::internal_error())?
@@ -407,7 +484,7 @@ async fn restore(
     native: &str,
     workspace: &std::path::Path,
     capabilities: &AgentCapabilities,
-) -> Result<Active, agent_client_protocol::Error> {
+) -> Result<OpenedAcpSession, agent_client_protocol::Error> {
     timeout(HANDSHAKE, async {
         let native = native.to_string();
         if capabilities.session_capabilities.resume.is_some() {
@@ -415,13 +492,29 @@ async fn restore(
                 .block_task()
                 .start_session()
                 .await
-                .map(|setup| setup.session)
+                .map(|setup| {
+                    let (default_mode, read_only_mode) =
+                        extract_session_modes(setup.response.modes.as_ref());
+                    OpenedAcpSession {
+                        active: setup.session,
+                        default_mode,
+                        read_only_mode,
+                    }
+                })
         } else if capabilities.load_session {
             cx.load_session(native, workspace)
                 .block_task()
                 .start_session()
                 .await
-                .map(|setup| setup.session)
+                .map(|setup| {
+                    let (default_mode, read_only_mode) =
+                        extract_session_modes(setup.response.modes.as_ref());
+                    OpenedAcpSession {
+                        active: setup.session,
+                        default_mode,
+                        read_only_mode,
+                    }
+                })
         } else {
             Err(agent_client_protocol::Error::internal_error())
         }
@@ -446,8 +539,11 @@ async fn map_update(
     Ok(())
 }
 
+/// Evaluates an incoming ACP permission request against the client permission gate before prompting.
 async fn open_permission(
     turn: &mut Option<Turn>,
+    permission_mode: PermissionMode,
+    workspace: &std::path::Path,
     pending: &mut HashMap<Uuid, agent_client_protocol::Responder<RequestPermissionResponse>>,
     events: &mpsc::Sender<ProviderEvent>,
     request: RequestPermissionRequest,
@@ -457,6 +553,13 @@ async fn open_permission(
         responder.respond(cancelled_response())?;
         return Ok(());
     };
+    match evaluate_permission_request(permission_mode, workspace, &request) {
+        GateDecision::Respond(response) => {
+            responder.respond(response)?;
+            return Ok(());
+        }
+        GateDecision::PromptUser => {}
+    }
     let fields = &request.tool_call.fields;
     let title = fields
         .title

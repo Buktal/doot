@@ -1,6 +1,7 @@
 //! Exposes desktop shell IPC commands for settings, host metadata, local logs, executable picking, allowlisted provider docs, and controlled external URLs.
 //! Also provides first-frame theme helpers shared with window creation in startup.rs.
 
+use doot_agent_runtime::model::PermissionMode;
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, Theme, WebviewWindow, window::Color};
 use tauri_plugin_dialog::{DialogExt, FilePath};
@@ -10,7 +11,7 @@ use tokio::sync::oneshot;
 use crate::{
     local_logs::LocalLogs,
     settings::{
-        DesktopSettings, LanguagePreference, ProviderPreference, SettingsStore, ThemePreference,
+        DesktopSettings, LanguagePreference, SettingsStore, ThemePreference,
     },
     startup::require_main_window,
 };
@@ -28,6 +29,20 @@ pub struct ProviderPathPatch {
     pub executable_path: Option<String>,
 }
 
+/// Per-provider last successful turn defaults updated only after a turn submits cleanly.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderDefaultsPatch {
+    pub provider: String,
+    pub last_permission_mode: Option<PermissionMode>,
+    pub last_model_id: Option<String>,
+    pub last_reasoning_effort: Option<String>,
+    #[serde(default)]
+    pub clear_model_id: bool,
+    #[serde(default)]
+    pub clear_reasoning_effort: bool,
+}
+
 /// Partial update sent by the UI when the user changes preferences or provider CLI overrides.
 /// Only desktop shell fields are accepted; window geometry is tracked exclusively by the host.
 #[derive(Debug, Deserialize)]
@@ -36,6 +51,7 @@ pub struct DesktopSettingsPatch {
     pub theme: Option<ThemePreference>,
     pub language: Option<LanguagePreference>,
     pub provider_path: Option<ProviderPathPatch>,
+    pub provider_defaults: Option<ProviderDefaultsPatch>,
     pub default_provider: Option<String>,
     pub onboarding_dismissed: Option<bool>,
 }
@@ -77,6 +93,9 @@ pub fn shell_update_settings(
             if let Some(provider_patch) = patch.provider_path {
                 apply_provider_path_patch(settings, provider_patch);
             }
+            if let Some(defaults_patch) = patch.provider_defaults {
+                apply_provider_defaults_patch(settings, defaults_patch);
+            }
             if let Some(default_provider) = patch.default_provider {
                 let trimmed = default_provider.trim();
                 settings.default_provider = (!trimmed.is_empty()).then(|| trimmed.to_string());
@@ -100,16 +119,41 @@ fn apply_provider_path_patch(settings: &mut DesktopSettings, patch: ProviderPath
         .filter(|value| !value.is_empty());
     match cleaned {
         Some(path) => {
-            settings.providers.insert(
-                provider,
-                ProviderPreference {
-                    executable_path: Some(path),
-                },
-            );
+            let entry = settings.providers.entry(provider).or_default();
+            entry.executable_path = Some(path);
         }
         None => {
-            settings.providers.remove(&provider);
+            if let Some(entry) = settings.providers.get_mut(&provider) {
+                entry.executable_path = None;
+                if entry.is_empty() {
+                    settings.providers.remove(&provider);
+                }
+            }
         }
+    }
+}
+
+/// Applies per-provider last successful turn defaults (permission mode, model, reasoning effort).
+fn apply_provider_defaults_patch(settings: &mut DesktopSettings, patch: ProviderDefaultsPatch) {
+    let provider = patch.provider.trim().to_string();
+    let entry = settings.providers.entry(provider.clone()).or_default();
+    if let Some(mode) = patch.last_permission_mode {
+        entry.last_permission_mode = Some(mode);
+    }
+    if patch.clear_model_id {
+        entry.last_model_id = None;
+    } else if let Some(model_id) = patch.last_model_id {
+        let trimmed = model_id.trim();
+        entry.last_model_id = (!trimmed.is_empty()).then(|| trimmed.to_string());
+    }
+    if patch.clear_reasoning_effort {
+        entry.last_reasoning_effort = None;
+    } else if let Some(effort) = patch.last_reasoning_effort {
+        let trimmed = effort.trim();
+        entry.last_reasoning_effort = (!trimmed.is_empty()).then(|| trimmed.to_string());
+    }
+    if entry.is_empty() {
+        settings.providers.remove(&provider);
     }
 }
 

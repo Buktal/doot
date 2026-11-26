@@ -69,6 +69,11 @@ export const tauriAgentAdapter: AgentTransport = {
       threadId: params.threadId,
       pinned: params.pinned,
     }),
+  setThreadPermissionMode: (params) =>
+    invoke<Thread>("agent_set_thread_permission_mode", {
+      threadId: params.threadId,
+      permissionMode: params.permissionMode,
+    }),
   archiveThread: (threadId) =>
     invoke<Thread>("agent_archive_thread", { threadId }),
   restoreThread: (threadId) =>
@@ -92,6 +97,7 @@ export const tauriAgentAdapter: AgentTransport = {
       threadId: params.threadId,
       turnId: params.turnId,
       prompt: params.prompt,
+      input: params.input ?? null,
     });
   },
   respondInteraction: async (params) => {

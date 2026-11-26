@@ -22,6 +22,9 @@ pub(super) async fn new_thread(runtime: &AgentRuntime, workspace: &Path, provide
                 executable_path: None,
                 server_url: None,
             },
+            permission_mode: None,
+            model_id: None,
+            reasoning_effort: None,
         })
         .await
         .unwrap()

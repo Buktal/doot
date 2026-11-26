@@ -22,6 +22,7 @@ import type {
   CreateThreadInput,
   DeleteThreadResult,
   HistoryPageDirection,
+  PermissionMode,
   StorageQuotaStatus,
   StreamMessage,
   Thread,
@@ -33,6 +34,7 @@ import type {
   ThreadSearchResponse,
   ThreadSnapshot,
   Turn,
+  TurnInput,
   TurnItemDetail,
   Workspace,
 } from "../types";
@@ -202,6 +204,9 @@ export function previewCreateThread(input: CreateThreadInput): Thread {
     title: null,
     titleLocked: false,
     nativeSession: null,
+    permissionMode: input.permissionMode ?? "read_only",
+    modelId: input.modelId ?? null,
+    reasoningEffort: input.reasoningEffort ?? null,
     pinnedAt: null,
     archivedAt: null,
     createdAt: now,
@@ -246,6 +251,21 @@ export function previewSetThreadPinned(
   return commitPreviewThreadMetadata({
     ...existing,
     pinnedAt: pinned ? Date.now() : null,
+  });
+}
+
+// Updates a single preview thread's permission mode without modifying any other thread.
+export function previewSetThreadPermissionMode(
+  threadId: string,
+  permissionMode: PermissionMode,
+): Thread {
+  const existing = previewStore.threads.find((entry) => entry.id === threadId);
+  if (!existing) {
+    throw new Error(RUNTIME_ERROR_THREAD_NOT_FOUND);
+  }
+  return commitPreviewThreadMetadata({
+    ...existing,
+    permissionMode,
   });
 }
 
@@ -439,6 +459,7 @@ export function previewSendTurn(params: {
   threadId: string;
   turnId: string;
   prompt: string;
+  input?: TurnInput;
 }): void {
   const trimmed = params.prompt.trim();
   if (!trimmed) throw new Error("请输入消息");
@@ -465,6 +486,13 @@ export function previewSendTurn(params: {
     prompt: params.prompt,
     response: "",
     status: "starting",
+    permissionMode:
+      params.input?.permissionMode ??
+      targetThread?.permissionMode ??
+      "read_only",
+    attachments: params.input?.attachments ?? [],
+    references: params.input?.references ?? [],
+    queue: null,
     error: null,
     items: [],
     failure: null,
@@ -505,6 +533,7 @@ export function previewSendTurn(params: {
         error: null,
         failure: null,
         completedAt: null,
+        queue: null,
       },
     });
     turn.response += reply;
@@ -539,6 +568,7 @@ export function previewSendTurn(params: {
         error: null,
         failure: null,
         completedAt,
+        queue: null,
       },
     });
   }, 80);
@@ -571,6 +601,27 @@ export function previewInterruptTurn(threadId: string, turnId: string): void {
     throw new Error(RUNTIME_ERROR_TURN_NOT_ACTIVE);
   }
   if (turn.status === "stopping") return;
+  if (turn.status === "queued") {
+    const completedAt = Date.now();
+    turn.status = "interrupted";
+    turn.completedAt = completedAt;
+    turn.queue = null;
+    state.seq += 1;
+    emitPreviewEvent(threadId, {
+      type: "event",
+      seq: state.seq,
+      change: {
+        type: "turnState",
+        turnId,
+        status: "interrupted",
+        error: null,
+        failure: null,
+        completedAt,
+        queue: null,
+      },
+    });
+    return;
+  }
   turn.status = "stopping";
   state.seq += 1;
   emitPreviewEvent(threadId, {
@@ -583,6 +634,7 @@ export function previewInterruptTurn(threadId: string, turnId: string): void {
       error: null,
       failure: null,
       completedAt: null,
+      queue: null,
     },
   });
   const openIds = state.requests.map((request) => request.id);
@@ -609,6 +661,7 @@ export function previewInterruptTurn(threadId: string, turnId: string): void {
       error: null,
       failure: null,
       completedAt,
+      queue: null,
     },
   });
 }

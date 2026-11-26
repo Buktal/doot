@@ -54,6 +54,27 @@ describe("shortcuts", () => {
     expect(
       matchAppShortcut(keyEvent({ key: "b", ctrlKey: true }), "macos"),
     ).toBeNull();
+    expect(
+      matchAppShortcut(
+        keyEvent({ key: "M", ctrlKey: true, shiftKey: true }),
+        "windows",
+      ),
+    ).toBe("cycle-permission-mode");
+    expect(
+      matchAppShortcut(
+        keyEvent({ key: "m", metaKey: true, shiftKey: true }),
+        "macos",
+      ),
+    ).toBe("cycle-permission-mode");
+    expect(
+      matchAppShortcut(keyEvent({ key: "m", ctrlKey: true }), "windows"),
+    ).toBeNull();
+    expect(
+      matchAppShortcut(
+        keyEvent({ key: "b", ctrlKey: true, shiftKey: true }),
+        "windows",
+      ),
+    ).toBeNull();
   });
 
   test("ignores keyboard events during active IME composition", () => {
@@ -66,6 +87,17 @@ describe("shortcuts", () => {
     expect(
       matchAppShortcut(
         keyEvent({ key: "b", ctrlKey: true, keyCode: 229 }),
+        "windows",
+      ),
+    ).toBeNull();
+    expect(
+      matchAppShortcut(
+        keyEvent({
+          key: "m",
+          ctrlKey: true,
+          shiftKey: true,
+          isComposing: true,
+        }),
         "windows",
       ),
     ).toBeNull();
@@ -86,6 +118,12 @@ describe("shortcuts", () => {
     expect(
       formatShortcutKeys(getShortcutSpec("toggle-sidebar"), "macos"),
     ).toEqual(["⌘", "B"]);
+    expect(
+      formatShortcutKeys(getShortcutSpec("cycle-permission-mode"), "windows"),
+    ).toEqual(["Ctrl", "Shift", "M"]);
+    expect(
+      formatShortcutKeys(getShortcutSpec("cycle-permission-mode"), "macos"),
+    ).toEqual(["⌘", "⇧", "M"]);
     expect(
       formatShortcutKeys(getShortcutSpec("close-view"), "windows"),
     ).toEqual(["Esc"]);

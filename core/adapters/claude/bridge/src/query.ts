@@ -8,6 +8,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { buildProviderFailure } from "./classify";
 import { canUseTool } from "./interactions";
+import type { ClaudeQueryPolicy } from "./policy";
 import {
   bindSession,
   emit,
@@ -26,6 +27,7 @@ import {
 } from "./turns";
 
 export type QueryRun = {
+  policyKey: string;
   prompts: PassThrough;
   abort: AbortController;
   handle: Query;
@@ -126,8 +128,8 @@ async function consume(run: QueryRun) {
   }
 }
 
-// Opens a resumable SDK query and registers the run handle in the shared runtime.
-export function openQuery() {
+// Opens a resumable SDK query configured with the resolved permission/model policy and registers it in runtime.
+export function openQuery(policy: ClaudeQueryPolicy): QueryRun {
   const prompts = new PassThrough({ objectMode: true });
   const abort = new AbortController();
   const resume = session();
@@ -140,7 +142,17 @@ export function openQuery() {
       pathToClaudeCodeExecutable: executable,
       ...(resume ? { resume } : {}),
       includePartialMessages: true,
-      permissionMode: "default",
+      permissionMode: policy.sdkPermissionMode,
+      ...(policy.allowDangerouslySkipPermissions
+        ? { allowDangerouslySkipPermissions: true }
+        : {}),
+      ...(policy.tools ? { tools: policy.tools } : {}),
+      ...(policy.allowedTools ? { allowedTools: policy.allowedTools } : {}),
+      ...(policy.disallowedTools
+        ? { disallowedTools: policy.disallowedTools }
+        : {}),
+      ...(policy.modelId ? { model: policy.modelId } : {}),
+      ...(policy.effort ? { effort: policy.effort } : {}),
       settingSources: ["user", "project", "local"],
       persistSession: true,
       canUseTool,
@@ -149,8 +161,24 @@ export function openQuery() {
     },
   });
   // done is a placeholder reassigned by consume to break the self-reference; the placeholder is never observed.
-  const run: QueryRun = { prompts, abort, handle, done: Promise.resolve() };
+  const run: QueryRun = {
+    policyKey: policy.key,
+    prompts,
+    abort,
+    handle,
+    done: Promise.resolve(),
+  };
   runtime.current = run;
   run.done = consume(run);
   return run;
+}
+
+// Gracefully closes an idle query so the next turn can reopen with updated policy and resume the native session.
+export async function closeIdleQuery(run: QueryRun): Promise<void> {
+  if (runtime.current === run) {
+    runtime.current = undefined;
+  }
+  run.prompts.end();
+  run.abort.abort();
+  await run.done;
 }

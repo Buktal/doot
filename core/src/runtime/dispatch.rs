@@ -131,7 +131,15 @@ impl State {
                 if turn_id == turn.id && turn.status == TurnStatus::Starting =>
             {
                 self.flush_pending_deltas(thread_id)?;
-                self.set_status(thread_id, turn_id, TurnStatus::Running, None, None, None)?;
+                self.set_status(
+                    thread_id,
+                    turn_id,
+                    TurnStatus::Running,
+                    None,
+                    None,
+                    None,
+                    None,
+                )?;
             }
             ProviderEvent::TextDelta { turn_id, text }
                 if turn_id == turn.id && !text.is_empty() =>
@@ -360,11 +368,15 @@ impl State {
                 thread_id,
                 turn_id,
                 status,
+                None,
                 error,
                 failure_detail,
                 Some(now_ms),
             )
         })();
+
+        // Always release the workspace write lease once the holding turn settles so FIFO waiters never starve.
+        self.release_write_lease_and_promote(thread_id, Some(turn_id));
 
         result.inspect_err(|_| {
             diagnostics::failure_with_id(

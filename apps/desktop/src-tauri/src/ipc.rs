@@ -13,10 +13,11 @@ use doot_agent_runtime::{
     AgentRuntime, RuntimeError, diagnostics,
     model::{
         ArchivedThreadsQuery, BatchDeleteThreadsResult, BatchThreadDeletePreview, CreateThread,
-        DeleteThreadResult, HistoryPageDirection, InteractionReply, ProviderDescription,
-        ProviderSettings, ProviderStatus, StorageQuotaStatus, StreamMessage, Thread,
-        ThreadDeletePreview, ThreadExportFormat, ThreadExportResult, ThreadHistoryPage,
-        ThreadSearchQuery, ThreadSearchResponse, ThreadSnapshot, TurnItemDetail, Workspace,
+        DeleteThreadResult, HistoryPageDirection, InteractionReply, PermissionMode,
+        ProviderDescription, ProviderSettings, ProviderStatus, StorageQuotaStatus, StreamMessage,
+        Thread, ThreadDeletePreview, ThreadExportFormat, ThreadExportResult, ThreadHistoryPage,
+        ThreadSearchQuery, ThreadSearchResponse, ThreadSnapshot, TurnInput, TurnItemDetail,
+        Workspace,
     },
 };
 
@@ -329,6 +330,21 @@ pub async fn agent_export_thread(
     })
 }
 
+/// Updates a thread's persisted permission mode (taking effect on the next submitted turn).
+#[tauri::command]
+pub async fn agent_set_thread_permission_mode(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_id: Uuid,
+    permission_mode: PermissionMode,
+) -> Result<Thread, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .set_thread_permission_mode(thread_id, permission_mode)
+        .await
+        .map_err(ipc_error)
+}
+
 #[tauri::command]
 pub async fn agent_send(
     window: WebviewWindow,
@@ -336,12 +352,19 @@ pub async fn agent_send(
     thread_id: Uuid,
     turn_id: Uuid,
     prompt: String,
+    input: Option<TurnInput>,
 ) -> Result<(), String> {
     require_main_window(&window).map_err(str::to_string)?;
-    runtime
-        .send(thread_id, turn_id, prompt)
-        .await
-        .map_err(ipc_error)
+    match input {
+        Some(turn_input) => runtime
+            .send_turn(thread_id, turn_id, turn_input)
+            .await
+            .map_err(ipc_error),
+        None => runtime
+            .send(thread_id, turn_id, prompt)
+            .await
+            .map_err(ipc_error),
+    }
 }
 
 #[tauri::command]
@@ -532,6 +555,9 @@ mod tests {
                     title: None,
                     title_locked: false,
                     native_session: None,
+                    permission_mode: PermissionMode::ReadOnly,
+                    model_id: None,
+                    reasoning_effort: None,
                     pinned_at: None,
                     archived_at: None,
                     created_at: 1,

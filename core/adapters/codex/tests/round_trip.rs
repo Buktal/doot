@@ -7,8 +7,8 @@ use doot_agent_runtime::{
     model::{CreateThread, TurnItem},
 };
 use doot_provider_api::{
-    FailureCategory, PlanStepStatus, ProviderAdapter, ProviderSettings, ToolCallStatus, ToolKind,
-    TurnStatus,
+    FailureCategory, PermissionMode, PlanStepStatus, ProviderAdapter, ProviderSettings,
+    ToolCallStatus, ToolKind, TurnStatus,
 };
 use doot_runtime_testing::{protocol_round_trip, send_complete};
 use uuid::Uuid;
@@ -37,6 +37,9 @@ async fn codex_replays_structured_events_plans_and_failures() {
                 executable_path: Some(peer),
                 server_url: None,
             },
+            permission_mode: None,
+            model_id: None,
+            reasoning_effort: None,
         })
         .await
         .unwrap()
@@ -169,6 +172,74 @@ async fn codex_replays_structured_events_plans_and_failures() {
     );
     assert!(failure.retryable);
     assert!(failure.summary.contains("Too many requests"));
+
+    runtime.shutdown().await;
+}
+
+/// Verifies Codex per-turn `sandboxPolicy` + `approvalPolicy` across all 4 permission modes
+/// and verifies switching permission mode calls `thread/resume` to invalidate session approval caches.
+#[tokio::test]
+async fn codex_applies_per_turn_permission_policies_and_invalidates_cache_on_switch() {
+    let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex.js");
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(CodexAdapter);
+    let runtime = AgentRuntime::open(&database, [adapter]).unwrap();
+    let limit = Duration::from_secs(25);
+
+    let thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: ProviderSettings {
+                provider: "codex".into(),
+                executable_path: Some(peer),
+                server_url: None,
+            },
+            permission_mode: Some(PermissionMode::ReadOnly),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap()
+        .id;
+
+    let ro = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    assert_eq!(ro.status, TurnStatus::Completed, "{:?}", ro.error);
+    let ro_json: serde_json::Value = serde_json::from_str(&ro.response).unwrap();
+    assert_eq!(ro_json["approvalPolicy"], "untrusted");
+    assert_eq!(ro_json["sandboxPolicy"]["type"], "readOnly");
+    assert_eq!(ro_json["resumeCount"], 0);
+
+    runtime
+        .set_thread_permission_mode(thread, PermissionMode::Ask)
+        .await
+        .unwrap();
+    let ask = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    let ask_json: serde_json::Value = serde_json::from_str(&ask.response).unwrap();
+    assert_eq!(ask_json["approvalPolicy"], "untrusted");
+    assert_eq!(ask_json["sandboxPolicy"]["type"], "workspaceWrite");
+    assert_eq!(ask_json["resumeCount"], 1);
+
+    runtime
+        .set_thread_permission_mode(thread, PermissionMode::AutoEdit)
+        .await
+        .unwrap();
+    let auto = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    let auto_json: serde_json::Value = serde_json::from_str(&auto.response).unwrap();
+    assert_eq!(auto_json["approvalPolicy"], "on-request");
+    assert_eq!(auto_json["sandboxPolicy"]["type"], "workspaceWrite");
+    assert_eq!(auto_json["resumeCount"], 2);
+
+    runtime
+        .set_thread_permission_mode(thread, PermissionMode::FullAccess)
+        .await
+        .unwrap();
+    let full = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    let full_json: serde_json::Value = serde_json::from_str(&full.response).unwrap();
+    assert_eq!(full_json["sandboxPolicy"]["type"], "dangerFullAccess");
+    assert_eq!(full_json["approvalPolicy"]["granular"]["mcp_elicitations"], true);
+    assert_eq!(full_json["approvalPolicy"]["granular"]["request_permissions"], false);
+    assert_eq!(full_json["resumeCount"], 3);
 
     runtime.shutdown().await;
 }

@@ -46,6 +46,14 @@ impl ProviderAdapter for ClaudeAdapter {
                 approval: true,
                 question: true,
                 resume: true,
+                image_inline: true,
+                pdf_inline: true,
+                max_inline_attachment_bytes: Some(28 * 1024 * 1024),
+                max_inline_total_bytes: Some(28 * 1024 * 1024),
+                model_catalog: true,
+                slash_commands: true,
+                hot_switch_model: true,
+                hot_switch_permission: true,
             },
         }
     }

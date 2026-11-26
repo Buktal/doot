@@ -10,7 +10,7 @@ use crate::{
     RuntimeError,
     model::{
         ArchivedThreadsQuery, BatchDeleteThreadsResult, BatchThreadDeletePreview,
-        DeleteThreadResult, Thread, ThreadChange, ThreadDeletePreview,
+        DeleteThreadResult, PermissionMode, Thread, ThreadChange, ThreadDeletePreview,
     },
     storage::normalize_and_validate_title,
     time::now_epoch_millis,
@@ -18,7 +18,87 @@ use crate::{
 
 use super::{AgentRuntime, connection::teardown_provider_connection};
 
+/// Builds a `ThreadChange::ThreadMetadataUpdated` payload mirroring all live metadata fields of `thread`.
+fn metadata_update_change(thread: &Thread) -> ThreadChange {
+    ThreadChange::ThreadMetadataUpdated {
+        title: thread.title.clone(),
+        title_locked: thread.title_locked,
+        pinned_at: thread.pinned_at,
+        archived_at: thread.archived_at,
+        permission_mode: thread.permission_mode,
+        model_id: thread.model_id.clone(),
+        reasoning_effort: thread.reasoning_effort.clone(),
+    }
+}
+
 impl AgentRuntime {
+    /// Updates a thread's persisted permission mode (taking effect on the next turn) and broadcasts metadata update.
+    pub async fn set_thread_permission_mode(
+        &self,
+        thread_id: Uuid,
+        permission_mode: PermissionMode,
+    ) -> Result<Thread, RuntimeError> {
+        let mut state = self.inner.state.lock().await;
+        state.ensure_thread_mutable(thread_id)?;
+        let existing = state.store.thread(thread_id)?;
+        if existing.archived_at.is_some() {
+            return Err(RuntimeError::ArchivedThreadReadOnly);
+        }
+        let next_seq = state.current_seq(thread_id)? + 1;
+        let updated = state.store.update_thread_execution_settings(
+            thread_id,
+            permission_mode,
+            existing.model_id.as_deref(),
+            existing.reasoning_effort.as_deref(),
+            next_seq,
+        )?;
+        state.publish_metadata_update(thread_id, next_seq, metadata_update_change(&updated));
+        Ok(updated)
+    }
+
+    /// Updates a thread's persisted execution settings (permission mode, optional model and reasoning effort).
+    pub async fn set_thread_execution_settings(
+        &self,
+        thread_id: Uuid,
+        permission_mode: Option<PermissionMode>,
+        model_id: Option<Option<String>>,
+        reasoning_effort: Option<Option<String>>,
+    ) -> Result<Thread, RuntimeError> {
+        let mut state = self.inner.state.lock().await;
+        state.ensure_thread_mutable(thread_id)?;
+        let existing = state.store.thread(thread_id)?;
+        if existing.archived_at.is_some() {
+            return Err(RuntimeError::ArchivedThreadReadOnly);
+        }
+        let next_mode = permission_mode.unwrap_or(existing.permission_mode);
+        let next_model = match model_id {
+            Some(value) => value
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string),
+            None => existing.model_id,
+        };
+        let next_effort = match reasoning_effort {
+            Some(value) => value
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string),
+            None => existing.reasoning_effort,
+        };
+        let next_seq = state.current_seq(thread_id)? + 1;
+        let updated = state.store.update_thread_execution_settings(
+            thread_id,
+            next_mode,
+            next_model.as_deref(),
+            next_effort.as_deref(),
+            next_seq,
+        )?;
+        state.publish_metadata_update(thread_id, next_seq, metadata_update_change(&updated));
+        Ok(updated)
+    }
+
     /// Renames a thread with a validated non-empty title (<= 120 chars), locks it, and broadcasts metadata update.
     pub async fn rename_thread(
         &self,
@@ -28,21 +108,12 @@ impl AgentRuntime {
         let normalized = normalize_and_validate_title(&raw_title)?;
         let mut state = self.inner.state.lock().await;
         state.ensure_thread_mutable(thread_id)?;
-        let existing = state.store.thread(thread_id)?;
+        let _existing = state.store.thread(thread_id)?;
         let next_seq = state.current_seq(thread_id)? + 1;
         let updated = state
             .store
             .rename_thread(thread_id, &normalized, next_seq)?;
-        state.publish_metadata_update(
-            thread_id,
-            next_seq,
-            ThreadChange::ThreadMetadataUpdated {
-                title: updated.title.clone(),
-                title_locked: updated.title_locked,
-                pinned_at: updated.pinned_at,
-                archived_at: existing.archived_at,
-            },
-        );
+        state.publish_metadata_update(thread_id, next_seq, metadata_update_change(&updated));
         Ok(updated)
     }
 
@@ -59,21 +130,12 @@ impl AgentRuntime {
         let updated = state
             .store
             .set_thread_pinned(thread_id, pinned_at, next_seq)?;
-        state.publish_metadata_update(
-            thread_id,
-            next_seq,
-            ThreadChange::ThreadMetadataUpdated {
-                title: updated.title.clone(),
-                title_locked: updated.title_locked,
-                pinned_at: updated.pinned_at,
-                archived_at: updated.archived_at,
-            },
-        );
+        state.publish_metadata_update(thread_id, next_seq, metadata_update_change(&updated));
         Ok(updated)
     }
 
     /// Archives an idle thread (auto-unpinning it and tearing down any idle provider session)
-    /// while rejecting threads that still have an active turn or pending interaction request.
+    /// while rejecting threads that still have an active/queued turn or pending interaction request.
     pub async fn archive_thread(&self, thread_id: Uuid) -> Result<Thread, RuntimeError> {
         let (updated, idle_connection) = {
             let mut state = self.inner.state.lock().await;
@@ -84,7 +146,8 @@ impl AgentRuntime {
                 .connections
                 .get(&thread_id)
                 .is_some_and(|conn| conn.turn.is_some() || !conn.requests.is_empty())
-                || state.live_turns.contains_key(&thread_id);
+                || state.live_turns.contains_key(&thread_id)
+                || state.write_leases.has_queued_turn(thread_id);
             if has_live_work {
                 return Err(RuntimeError::ActiveTurnCannotArchive);
             }
@@ -93,16 +156,7 @@ impl AgentRuntime {
             let updated = state
                 .store
                 .archive_thread(thread_id, now_epoch_millis(), next_seq)?;
-            state.publish_metadata_update(
-                thread_id,
-                next_seq,
-                ThreadChange::ThreadMetadataUpdated {
-                    title: updated.title.clone(),
-                    title_locked: updated.title_locked,
-                    pinned_at: updated.pinned_at,
-                    archived_at: updated.archived_at,
-                },
-            );
+            state.publish_metadata_update(thread_id, next_seq, metadata_update_change(&updated));
 
             // Detach any idle provider connection so archived threads do not retain live child processes.
             let idle = state
@@ -125,16 +179,7 @@ impl AgentRuntime {
         state.ensure_thread_mutable(thread_id)?;
         let next_seq = state.current_seq(thread_id)? + 1;
         let updated = state.store.restore_thread(thread_id, next_seq)?;
-        state.publish_metadata_update(
-            thread_id,
-            next_seq,
-            ThreadChange::ThreadMetadataUpdated {
-                title: updated.title.clone(),
-                title_locked: updated.title_locked,
-                pinned_at: updated.pinned_at,
-                archived_at: updated.archived_at,
-            },
-        );
+        state.publish_metadata_update(thread_id, next_seq, metadata_update_change(&updated));
         Ok(updated)
     }
 
@@ -181,10 +226,10 @@ impl AgentRuntime {
             {
                 native_session_count += 1;
             }
+            if state.has_active_or_queued_turn(thread_id) {
+                active_turn_count += 1;
+            }
             if let Some(conn) = state.connections.get(&thread_id) {
-                if conn.turn.is_some() {
-                    active_turn_count += 1;
-                }
                 pending_interaction_count += conn.requests.len();
             }
         }
@@ -232,6 +277,12 @@ impl AgentRuntime {
                 }
                 state.deleting_threads.insert(thread_id);
                 state.live_turns.remove(&thread_id);
+                if let Some((_, updates)) = state.write_leases.remove_queued(thread_id, None) {
+                    state.publish_queue_updates(updates);
+                }
+                if state.write_leases.holds_lease(thread_id) {
+                    state.release_write_lease_and_promote(thread_id, None);
+                }
                 if let Some(connection) = state.connections.remove(&thread_id) {
                     connections.push((connection.turn, connection.commands, connection.closed));
                 }
@@ -269,11 +320,12 @@ impl AgentRuntime {
         state.ensure_thread_visible(thread_id)?;
         let thread = state.store.thread(thread_id)?;
         let local_turn_count = state.store.count_turns(thread_id)?;
-        let (has_active_turn, pending_interaction_count) = state
+        let has_active_turn = state.has_active_or_queued_turn(thread_id);
+        let pending_interaction_count = state
             .connections
             .get(&thread_id)
-            .map(|conn| (conn.turn.is_some(), conn.requests.len()))
-            .unwrap_or((false, 0));
+            .map(|conn| conn.requests.len())
+            .unwrap_or(0);
 
         Ok(ThreadDeletePreview {
             thread_id,
@@ -302,9 +354,18 @@ impl AgentRuntime {
             // Detach the connection immediately so late provider events cannot write to SQLite during teardown.
             let detached = state.connections.remove(&thread_id);
             state.live_turns.remove(&thread_id);
+            let mut stopped_queued = false;
+            if let Some((_, updates)) = state.write_leases.remove_queued(thread_id, None) {
+                stopped_queued = true;
+                state.publish_queue_updates(updates);
+            }
+            let held_lease = state.write_leases.holds_lease(thread_id);
+            if held_lease {
+                state.release_write_lease_and_promote(thread_id, None);
+            }
 
             if let Some(connection) = detached {
-                let stopped = connection.turn.is_some();
+                let stopped = connection.turn.is_some() || stopped_queued;
                 let closed_count = connection.requests.len();
                 for request in &connection.requests {
                     let _ = state.broadcast_change(
@@ -320,7 +381,7 @@ impl AgentRuntime {
                     Some((connection.turn, connection.commands, connection.closed)),
                 )
             } else {
-                (false, 0, None)
+                (stopped_queued, 0, None)
             }
         };
 

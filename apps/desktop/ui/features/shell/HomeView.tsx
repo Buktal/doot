@@ -18,13 +18,13 @@ import {
   Plus,
   RefreshCw,
   Settings,
-  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sendTurn } from "@/agent/client";
+import type { PermissionMode } from "@/agent/types";
 import { BrandWatermark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,6 +35,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
+import {
+  PermissionModeSelector,
+  resolveProviderSeedPermissionMode,
+} from "@/features/composer";
+import type { CoreProviderId } from "@/features/providers/providerCatalog";
 import { readinessBadgeSpec } from "@/features/providers/providerReadiness";
 import { useCoreProviders } from "@/features/providers/useCoreProviders";
 import { useShellStore } from "@/features/shell/shellStore";
@@ -61,6 +66,10 @@ export function HomeView() {
   const { t } = useTranslation();
   const setActiveView = useShellStore((state) => state.setActiveView);
   const selectWorkspace = useShellStore((state) => state.selectWorkspace);
+  const settings = useShellStore((state) => state.settings);
+  const setProviderDefaultPermissionMode = useShellStore(
+    (state) => state.setProviderDefaultPermissionMode,
+  );
   const setThreadDraft = useShellStore((state) => state.setThreadDraft);
   const setThreadSendError = useShellStore((state) => state.setThreadSendError);
   const openProviderSettings = useShellStore(
@@ -84,7 +93,14 @@ export function HomeView() {
   const [draft, setDraft] = useState("");
   const [noticeVisible, setNoticeVisible] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [permissionOverrides, setPermissionOverrides] = useState<
+    Partial<Record<CoreProviderId, PermissionMode>>
+  >({});
   const submitGuardRef = useRef<TurnSubmitGuard>(new TurnSubmitGuard());
+
+  const selectedPermissionMode =
+    permissionOverrides[activeProvider.meta.id] ??
+    resolveProviderSeedPermissionMode(settings, activeProvider.meta.id);
 
   const hasDraft = draft.trim().length > 0;
   const busy = isBusy || isSubmitting;
@@ -132,6 +148,7 @@ export function HomeView() {
       const created = await createWorkspaceThread({
         workspace: activeWorkspace,
         providerId: activeProvider.meta.id,
+        permissionMode: selectedPermissionMode,
       });
       if (created) {
         setNoticeVisible(false);
@@ -140,13 +157,16 @@ export function HomeView() {
     }
 
     const promptToSend = draft;
+    const providerId = activeProvider.meta.id;
+    const permissionModeToSubmit = selectedPermissionMode;
     const guard = submitGuardRef.current;
 
     setIsSubmitting(true);
     try {
       const created = await createWorkspaceThread({
         workspace: activeWorkspace,
-        providerId: activeProvider.meta.id,
+        providerId,
+        permissionMode: permissionModeToSubmit,
       });
       if (!created) return;
 
@@ -161,7 +181,13 @@ export function HomeView() {
           setNoticeVisible(false);
           setThreadSendError(created.id, null);
         },
-        onSuccess: () => {},
+        onSuccess: () => {
+          // Persist the provider's default permission seed only after a turn submits successfully.
+          void setProviderDefaultPermissionMode(
+            providerId,
+            permissionModeToSubmit,
+          );
+        },
         onFailure: (message, submission) => {
           // Hand off the failed prompt and its original turnId to ThreadView so retry stays idempotent.
           threadSubmitRegistry.seedPending(
@@ -407,10 +433,16 @@ export function HomeView() {
                 >
                   <Plus className="size-4" />
                 </button>
-                <span className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-ui-sm text-warning">
-                  <ShieldCheck className="size-3.5" />
-                  <span>{t("home.permissionReadOnly")}</span>
-                </span>
+                <PermissionModeSelector
+                  value={selectedPermissionMode}
+                  disabled={busy || quotaReadOnly}
+                  onChange={(nextMode) => {
+                    setPermissionOverrides((prev) => ({
+                      ...prev,
+                      [activeProvider.meta.id]: nextMode,
+                    }));
+                  }}
+                />
               </div>
 
               <div className="flex items-center gap-1.5">

@@ -26,6 +26,9 @@ fn create_thread_input(workspace: PathBuf, provider: &str) -> CreateThread {
             executable_path: None,
             server_url: None,
         },
+        permission_mode: None,
+        model_id: None,
+        reasoning_effort: None,
     }
 }
 
@@ -45,6 +48,7 @@ impl ProviderAdapter for QuotaFixtureAdapter {
                 approval: false,
                 question: false,
                 resume: true,
+                ..ProviderCapabilities::default()
             },
         }
     }
@@ -69,7 +73,8 @@ impl ProviderAdapter for QuotaFixtureAdapter {
             tokio::spawn(async move {
                 while let Some(command) = input.recv().await {
                     match command {
-                        ProviderCommand::Start { turn_id, prompt } => {
+                        ProviderCommand::Start { turn_id, input } => {
+                            let prompt = input.prompt;
                             let _ = output.send(ProviderEvent::TurnStarted { turn_id }).await;
                             if prompt == "hold-active" {
                                 continue;

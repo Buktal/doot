@@ -14,6 +14,7 @@ import type { Thread, Workspace } from "@/agent/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { QueuedTurnBanner } from "@/features/composer";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { useShellStore } from "@/features/shell/shellStore";
 import { useStorageQuota } from "@/features/storage/useStorageQuota";
@@ -129,6 +130,8 @@ export function ThreadView({
   const actions = useThreadActions({
     threadId: thread.id,
     projectedThreadId: projectedThread.id,
+    providerId: projectedThread.provider.provider,
+    permissionMode: projectedThread.permissionMode,
     activeTurn,
     latestTurnId,
     isArchived,
@@ -368,6 +371,15 @@ export function ThreadView({
 
       <ExecutionPlanCapsule plan={executionPlan} />
 
+      {!isArchived && activeTurn?.status === "queued" && (
+        <QueuedTurnBanner
+          turn={activeTurn}
+          cancelling={isStopping}
+          disabled={exitSettling}
+          onCancel={() => void actions.handleInterrupt()}
+        />
+      )}
+
       <ThreadComposerArea
         thread={projectedThread}
         providerLabel={providerLabel}
@@ -378,6 +390,7 @@ export function ThreadView({
         isStopping={isStopping}
         exitSettling={exitSettling}
         isSubmitting={actions.isSubmitting}
+        permissionModeUpdating={actions.isUpdatingPermissionMode}
         sendDisabled={sendDisabled}
         draft={draft}
         draftTruncated={draftTruncated}
@@ -385,6 +398,9 @@ export function ThreadView({
         canRestoreArchived={Boolean(onRestoreThread)}
         onRestoreArchived={() => void actions.handleRestoreArchived()}
         onOpenArchiveSettings={openArchiveSettings}
+        onPermissionModeChange={(mode) =>
+          void actions.handleChangePermissionMode(mode)
+        }
         onDraftChange={(next) => {
           setThreadDraft(thread.id, next);
           actions.submitGuard.onDraftChanged(next);

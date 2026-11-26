@@ -190,6 +190,9 @@ export function commitPreviewThreadMetadata(updated: Thread): Thread {
       titleLocked: updated.titleLocked,
       pinnedAt: updated.pinnedAt,
       archivedAt: updated.archivedAt,
+      permissionMode: updated.permissionMode,
+      modelId: updated.modelId,
+      reasoningEffort: updated.reasoningEffort,
     },
   });
   return { ...updated };

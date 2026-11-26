@@ -104,7 +104,12 @@ export function pruneTurnItemDetailsForSnapshot(
 
 // Checks whether a turn status is still in progress and has not reached a terminal state.
 export function isTurnStatusActive(status: TurnStatus): boolean {
-  return status === "starting" || status === "running" || status === "stopping";
+  return (
+    status === "queued" ||
+    status === "starting" ||
+    status === "running" ||
+    status === "stopping"
+  );
 }
 
 // Checks whether a turn status is terminal (completed, interrupted, or failed).
@@ -515,6 +520,7 @@ function applyThreadChange(
           error: change.error,
           failure: change.failure ?? target.failure,
           completedAt: change.completedAt ?? target.completedAt,
+          queue: change.queue,
         }),
         nowMs ?? current.thread.updatedAt,
         detachedTail,
@@ -550,6 +556,9 @@ function applyThreadChange(
           titleLocked: change.titleLocked,
           pinnedAt: change.pinnedAt,
           archivedAt: change.archivedAt,
+          permissionMode: change.permissionMode,
+          modelId: change.modelId,
+          reasoningEffort: change.reasoningEffort,
         },
       };
     }

@@ -24,6 +24,7 @@ function result(id, value) {
 }
 
 let session = null;
+let currentMode = "default";
 let cancelled = null;
 let cancellers = [];
 
@@ -212,6 +213,38 @@ async function runPrompt(id, text) {
       chunk(second.outcome.optionId);
       return result(id, { stopReason: "end_turn" });
     }
+    if (text === "perm-read") {
+      const res = await askPermission(
+        { toolCallId: "read-1", title: "Read file", kind: "read", locations: [{ path: "Cargo.toml" }] },
+        WRITE_OPTIONS,
+      );
+      chunk(JSON.stringify({ outcome: res.outcome, mode: currentMode }));
+      return result(id, { stopReason: "end_turn" });
+    }
+    if (text === "perm-edit-in") {
+      const res = await askPermission(
+        { toolCallId: "edit-in", title: "Edit inside", kind: "edit", locations: [{ path: "inside.txt" }] },
+        WRITE_OPTIONS,
+      );
+      chunk(JSON.stringify({ outcome: res.outcome, mode: currentMode }));
+      return result(id, { stopReason: "end_turn" });
+    }
+    if (text === "perm-edit-out") {
+      const res = await askPermission(
+        { toolCallId: "edit-out", title: "Edit outside", kind: "edit", locations: [{ path: "../outside.txt" }] },
+        WRITE_OPTIONS,
+      );
+      chunk(JSON.stringify({ outcome: res.outcome, mode: currentMode }));
+      return result(id, { stopReason: "end_turn" });
+    }
+    if (text === "perm-exec") {
+      const res = await askPermission(
+        { toolCallId: "exec-1", title: "Run shell", kind: "execute", rawInput: { command: "echo hi" } },
+        WRITE_OPTIONS,
+      );
+      chunk(JSON.stringify({ outcome: res.outcome, mode: currentMode }));
+      return result(id, { stopReason: "end_turn" });
+    }
     if (text === "interrupt") {
       chunk("working");
       await cancelledOnce();
@@ -253,7 +286,21 @@ if (process.argv.includes("--version")) {
           break;
         case "session/new":
           session = randomUUID();
-          result(message.id, { sessionId: session });
+          currentMode = "default";
+          result(message.id, {
+            sessionId: session,
+            modes: {
+              availableModes: [
+                { id: "default", name: "Default" },
+                { id: "plan", name: "Plan" },
+              ],
+              currentModeId: currentMode,
+            },
+          });
+          break;
+        case "session/set_mode":
+          currentMode = message.params.modeId;
+          result(message.id, {});
           break;
         case "session/resume":
           session = message.params.sessionId;

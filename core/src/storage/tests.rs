@@ -37,6 +37,9 @@ fn sample_thread(workspace: PathBuf, provider: &str) -> Thread {
         title: None,
         title_locked: false,
         native_session: None,
+        permission_mode: PermissionMode::ReadOnly,
+        model_id: None,
+        reasoning_effort: None,
         pinned_at: None,
         archived_at: None,
         created_at: 1000,
@@ -226,6 +229,10 @@ fn projects_lightweight_snapshot_previews_and_loads_full_item_details_and_plan()
         prompt: "run checks".into(),
         response: String::new(),
         status: TurnStatus::Running,
+        permission_mode: PermissionMode::ReadOnly,
+        attachments: Vec::new(),
+        references: Vec::new(),
+        queue: None,
         error: None,
         items: Vec::new(),
         failure: None,
@@ -712,7 +719,10 @@ fn migrates_v3_database_to_v4_enables_incremental_vacuum_and_backfills_fts5() {
 
     let (store, reconciled) = Store::open(&path).unwrap();
     assert!(reconciled.is_empty());
-    assert_eq!(read_schema_version(&store.connection).unwrap(), 4);
+    assert_eq!(
+        read_schema_version(&store.connection).unwrap(),
+        CURRENT_SCHEMA_VERSION
+    );
     assert_eq!(
         store.auto_vacuum_mode().unwrap(),
         SQLITE_AUTO_VACUUM_INCREMENTAL
@@ -743,13 +753,141 @@ fn migrates_v3_database_to_v4_enables_incremental_vacuum_and_backfills_fts5() {
     );
 }
 
-/// Verifies freshly created v4 databases start with `auto_vacuum = INCREMENTAL` immediately.
+/// Verifies freshly created v5 databases start with `auto_vacuum = INCREMENTAL` immediately.
 #[test]
-fn fresh_v4_database_enables_incremental_auto_vacuum() {
+fn fresh_v5_database_enables_incremental_auto_vacuum() {
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = Store::open(&dir.path().join("fresh.sqlite3")).unwrap();
+    assert_eq!(
+        read_schema_version(&store.connection).unwrap(),
+        CURRENT_SCHEMA_VERSION
+    );
     assert_eq!(
         store.auto_vacuum_mode().unwrap(),
         SQLITE_AUTO_VACUUM_INCREMENTAL
     );
+}
+
+/// Verifies v4 databases migrate losslessly to v5 with safe `read_only` defaults,
+/// preserve `auto_vacuum = INCREMENTAL`, and reconcile `'queued'` turns on startup restart.
+#[test]
+fn migrates_v4_database_to_v5_and_reconciles_queued_turns_on_startup() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agent.sqlite3");
+    let ws_id = Uuid::new_v4();
+    let thread_id = Uuid::new_v4();
+    let completed_turn = Uuid::new_v4();
+    let queued_turn = Uuid::new_v4();
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "PRAGMA auto_vacuum = INCREMENTAL;
+             CREATE TABLE workspaces (
+                 id BLOB PRIMARY KEY NOT NULL,
+                 path TEXT NOT NULL,
+                 identity_key TEXT NOT NULL UNIQUE,
+                 name TEXT NOT NULL,
+                 last_opened_at INTEGER NOT NULL
+             );
+             CREATE TABLE threads (
+                 id BLOB PRIMARY KEY NOT NULL,
+                 workspace TEXT NOT NULL,
+                 provider TEXT NOT NULL,
+                 executable_path TEXT,
+                 native_session TEXT,
+                 seq INTEGER NOT NULL DEFAULT 0,
+                 server_url TEXT,
+                 workspace_id BLOB REFERENCES workspaces(id),
+                 created_at INTEGER NOT NULL DEFAULT 0,
+                 updated_at INTEGER NOT NULL DEFAULT 0,
+                 title TEXT,
+                 title_locked INTEGER NOT NULL DEFAULT 0,
+                 pinned_at INTEGER,
+                 archived_at INTEGER
+             );
+             CREATE TABLE turns (
+                 thread_id BLOB NOT NULL REFERENCES threads(id),
+                 id BLOB NOT NULL,
+                 prompt TEXT NOT NULL,
+                 response TEXT NOT NULL DEFAULT '',
+                 status TEXT NOT NULL,
+                 error TEXT,
+                 started_at INTEGER NOT NULL DEFAULT 0,
+                 completed_at INTEGER,
+                 failure_json TEXT,
+                 PRIMARY KEY (thread_id, id)
+             );
+             CREATE TABLE turn_items (
+                 thread_id BLOB NOT NULL,
+                 turn_id BLOB NOT NULL,
+                 item_id TEXT NOT NULL,
+                 ordinal INTEGER NOT NULL,
+                 kind TEXT NOT NULL,
+                 status TEXT,
+                 payload_json TEXT NOT NULL,
+                 created_at INTEGER NOT NULL DEFAULT 0,
+                 completed_at INTEGER,
+                 PRIMARY KEY (thread_id, turn_id, item_id),
+                 FOREIGN KEY (thread_id, turn_id) REFERENCES turns(thread_id, id) ON DELETE CASCADE
+             );
+             CREATE TABLE thread_plans (
+                 thread_id BLOB PRIMARY KEY NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+                 explanation TEXT,
+                 steps_json TEXT NOT NULL,
+                 updated_at INTEGER NOT NULL
+             );",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 4_i64).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces (id, path, identity_key, name, last_opened_at) VALUES (?, ?, ?, ?, ?)",
+            params![ws_id, "/tmp/v4", "/tmp/v4", "v4", 100_i64],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO threads (id, workspace, provider, seq, workspace_id, created_at, updated_at, title)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            params![thread_id, "/tmp/v4", "claude", 4_i64, ws_id, 100_i64, 200_i64, "Legacy v4"],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO turns (thread_id, id, prompt, response, status, started_at, completed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            params![thread_id, completed_turn, "hello", "world", "completed", 110_i64, 150_i64],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO turns (thread_id, id, prompt, response, status, started_at)
+             VALUES (?, ?, ?, ?, ?, ?)",
+            params![thread_id, queued_turn, "pending edit", "", "queued", 180_i64],
+        )
+        .unwrap();
+    }
+
+    let (store, reconciled) = Store::open(&path).unwrap();
+    assert_eq!(read_schema_version(&store.connection).unwrap(), 5);
+    assert_eq!(
+        store.auto_vacuum_mode().unwrap(),
+        SQLITE_AUTO_VACUUM_INCREMENTAL
+    );
+
+    assert_eq!(reconciled.len(), 1);
+    assert_eq!(reconciled[0].thread_id, thread_id);
+    assert_eq!(reconciled[0].turn_id, queued_turn);
+    assert_eq!(reconciled[0].previous_status, TurnStatus::Queued);
+
+    let snapshot = snapshot_default(&store, thread_id, Vec::new()).unwrap();
+    assert_eq!(snapshot.thread.permission_mode, PermissionMode::ReadOnly);
+    assert_eq!(snapshot.thread.model_id, None);
+    assert_eq!(snapshot.thread.reasoning_effort, None);
+    assert_eq!(snapshot.turns.len(), 2);
+    assert_eq!(snapshot.turns[0].permission_mode, PermissionMode::ReadOnly);
+    assert!(snapshot.turns[0].attachments.is_empty());
+    assert!(snapshot.turns[0].references.is_empty());
+    assert_eq!(snapshot.turns[1].status, TurnStatus::Interrupted);
+    assert_eq!(
+        snapshot.turns[1].error.as_deref(),
+        Some(INTERRUPTED_UNSTARTED_BY_RESTART_REASON)
+    );
+    assert_eq!(snapshot.turns[1].queue, None);
 }

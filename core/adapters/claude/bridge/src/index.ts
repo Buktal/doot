@@ -3,7 +3,8 @@ import { createInterface, type Interface } from "node:readline";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ProviderCommand as Command } from "@doot/contracts";
 import { buildProviderFailure } from "./classify";
-import { openQuery } from "./query";
+import { resolveClaudeQueryPolicy } from "./policy";
+import { closeIdleQuery, openQuery } from "./query";
 import {
   dismissRequests,
   emit,
@@ -33,16 +34,28 @@ async function handleCommand(command: Command) {
         });
         break;
       }
-      runtime.active = createTurn(command.turnId);
       try {
-        const run = runtime.current ?? openQuery();
+        const policy = await resolveClaudeQueryPolicy(
+          command.input,
+          process.cwd(),
+        );
+        // Restart the SDK query and resume the bound native session whenever the effective policy key changes.
+        if (runtime.current && runtime.current.policyKey !== policy.key) {
+          await closeIdleQuery(runtime.current);
+        }
+        runtime.active = createTurn(command.turnId);
+        runtime.activePermissionMode = policy.mode;
+        const run = runtime.current ?? openQuery(policy);
         run.prompts.write({
           type: "user",
-          message: { role: "user", content: command.prompt },
+          message: { role: "user", content: command.input.prompt },
           parent_tool_use_id: null,
           session_id: session() ?? "",
         } satisfies SDKUserMessage);
       } catch (error) {
+        if (!runtime.active) {
+          runtime.active = createTurn(command.turnId);
+        }
         const message = errorText(error);
         finish({
           status: "failed",

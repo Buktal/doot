@@ -1,4 +1,4 @@
-//! Ordered forward SQLite schema migrations (v1..v4), incremental auto-vacuum enablement,
+//! Ordered forward SQLite schema migrations (v1..v5), incremental auto-vacuum enablement,
 //! and startup reconciliation of unfinished turns from prior process exits.
 
 use std::collections::HashMap;
@@ -32,7 +32,7 @@ pub const INTERRUPTED_BY_EXIT_REASON: &str = "Doot 退出时已停止本轮";
 pub const INTERRUPTED_UNSTARTED_BY_EXIT_REASON: &str = "Doot 退出时该消息尚未送达 Provider";
 
 /// Current SQLite schema version supported by this runtime build.
-pub(super) const CURRENT_SCHEMA_VERSION: i64 = 4;
+pub(super) const CURRENT_SCHEMA_VERSION: i64 = 5;
 
 /// Describes one forward schema migration step targeting `target_version`.
 /// Migrations run sequentially inside the opening transaction and advance `user_version`.
@@ -57,6 +57,10 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     Migration {
         target_version: 4,
         apply: migrate_to_v4,
+    },
+    Migration {
+        target_version: 5,
+        apply: migrate_to_v5,
     },
 ];
 
@@ -262,6 +266,20 @@ fn migrate_to_v4(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
     Ok(())
 }
 
+/// Upgrades a v4 database to v5: adds thread execution settings (`permission_mode`, `model_id`, `reasoning_effort`)
+/// and lightweight turn metadata columns (`permission_mode`, `attachments_json`, `references_json`).
+fn migrate_to_v5(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    tx.execute_batch(
+        "ALTER TABLE threads ADD COLUMN permission_mode TEXT NOT NULL DEFAULT 'read_only';
+         ALTER TABLE threads ADD COLUMN model_id TEXT;
+         ALTER TABLE threads ADD COLUMN reasoning_effort TEXT;
+         ALTER TABLE turns ADD COLUMN permission_mode TEXT NOT NULL DEFAULT 'read_only';
+         ALTER TABLE turns ADD COLUMN attachments_json TEXT;
+         ALTER TABLE turns ADD COLUMN references_json TEXT;",
+    )?;
+    Ok(())
+}
+
 /// Marks unfinished turns and any in-flight tool/reasoning items from a prior process as interrupted,
 /// advances affected thread sequences, and returns every reconciled turn for desktop confirmation.
 pub(super) fn reconcile_interrupted_turns(
@@ -271,7 +289,7 @@ pub(super) fn reconcile_interrupted_turns(
         "SELECT turns.thread_id, turns.id, turns.status, threads.native_session
          FROM turns
          JOIN threads ON threads.id = turns.thread_id
-         WHERE turns.status IN ('starting', 'running', 'stopping')
+         WHERE turns.status IN ('queued', 'starting', 'running', 'stopping')
          ORDER BY turns.rowid ASC",
     )?;
     let reconciled = statement
@@ -303,7 +321,7 @@ pub(super) fn reconcile_interrupted_turns(
         "SELECT ti.thread_id, ti.turn_id, ti.item_id, ti.payload_json
          FROM turn_items ti
          JOIN turns t ON t.thread_id = ti.thread_id AND t.id = ti.turn_id
-         WHERE t.status IN ('starting', 'running', 'stopping')
+         WHERE t.status IN ('queued', 'starting', 'running', 'stopping')
            AND ((ti.kind = 'tool_call' AND ti.status = 'running') OR (ti.kind = 'reasoning' AND ti.completed_at IS NULL))",
     )?;
     let open_items: Vec<(Uuid, Uuid, String, String)> = item_stmt
@@ -350,16 +368,16 @@ pub(super) fn reconcile_interrupted_turns(
 
     tx.execute(
         "UPDATE threads SET seq = seq + 1 WHERE id IN (
-             SELECT DISTINCT thread_id FROM turns WHERE status IN ('starting', 'running', 'stopping')
+             SELECT DISTINCT thread_id FROM turns WHERE status IN ('queued', 'starting', 'running', 'stopping')
          )",
         [],
     )?;
     tx.execute(
         "UPDATE turns
          SET status = 'interrupted',
-             error = CASE WHEN status = 'starting' THEN ? ELSE ? END,
+             error = CASE WHEN status IN ('queued', 'starting') THEN ? ELSE ? END,
              completed_at = COALESCE(completed_at, ?)
-         WHERE status IN ('starting', 'running', 'stopping')",
+         WHERE status IN ('queued', 'starting', 'running', 'stopping')",
         params![
             INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
             INTERRUPTED_BY_RESTART_REASON,

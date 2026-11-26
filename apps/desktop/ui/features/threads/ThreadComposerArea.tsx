@@ -8,14 +8,14 @@ import {
   ArrowUp,
   HardDrive,
   RotateCcw,
-  ShieldCheck,
   Square,
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { Thread } from "@/agent/types";
+import type { PermissionMode, Thread } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { PermissionModeSelector } from "@/features/composer";
 import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
 
 interface ThreadComposerAreaProps {
@@ -28,6 +28,7 @@ interface ThreadComposerAreaProps {
   isStopping: boolean;
   exitSettling: boolean;
   isSubmitting: boolean;
+  permissionModeUpdating: boolean;
   sendDisabled: boolean;
   draft: string;
   draftTruncated: boolean;
@@ -35,6 +36,7 @@ interface ThreadComposerAreaProps {
   canRestoreArchived: boolean;
   onRestoreArchived: () => void;
   onOpenArchiveSettings: () => void;
+  onPermissionModeChange: (nextMode: PermissionMode) => void;
   onDraftChange: (nextDraft: string) => void;
   onComposerKeyDown: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   onDismissDraftTruncated: () => void;
@@ -54,6 +56,7 @@ export function ThreadComposerArea({
   isStopping,
   exitSettling,
   isSubmitting,
+  permissionModeUpdating,
   sendDisabled,
   draft,
   draftTruncated,
@@ -61,6 +64,7 @@ export function ThreadComposerArea({
   canRestoreArchived,
   onRestoreArchived,
   onOpenArchiveSettings,
+  onPermissionModeChange,
   onDraftChange,
   onComposerKeyDown,
   onDismissDraftTruncated,
@@ -188,10 +192,13 @@ export function ThreadComposerArea({
           />
 
           <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
-            <div className="flex items-center gap-1.5 text-ui-sm text-warning">
-              <ShieldCheck className="size-3.5" />
-              <span>{t("home.permissionReadOnly")}</span>
-            </div>
+            <PermissionModeSelector
+              value={thread.permissionMode}
+              disabled={
+                activeTurnRunning || exitSettling || permissionModeUpdating
+              }
+              onChange={onPermissionModeChange}
+            />
 
             <div className="flex items-center gap-2">
               <span className="text-ui-xs text-muted-foreground">

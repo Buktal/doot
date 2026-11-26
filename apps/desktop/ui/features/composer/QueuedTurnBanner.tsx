@@ -1,0 +1,81 @@
+/**
+ * Docked status banner rendered directly above ThreadComposerArea when the active turn is queued
+ * waiting for a workspace write lease, exposing queue position, holder summary, and instant cancel.
+ */
+import { Clock, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import type { Turn } from "@/agent/types";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+
+export interface QueuedTurnBannerProps {
+  turn: Turn;
+  cancelling: boolean;
+  disabled: boolean;
+  onCancel: () => void;
+}
+
+// Displays FIFO write-lease queue waiting state and lets the user cancel the queued turn immediately.
+export function QueuedTurnBanner({
+  turn,
+  cancelling,
+  disabled,
+  onCancel,
+}: QueuedTurnBannerProps) {
+  const { t } = useTranslation();
+  const queue = turn.queue;
+  const holderTitle = queue?.holderThreadTitle?.trim() || null;
+
+  return (
+    <div className="shrink-0 px-6 pb-2">
+      <div
+        role="status"
+        data-testid="queued-turn-banner"
+        className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning bg-warning-surface px-4 py-2.5 text-warning-surface-foreground"
+      >
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          <Clock className="mt-0.5 size-4 shrink-0 text-warning" />
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-ui-control font-semibold">
+                {t("writeLease.queuedTitle")}
+              </span>
+              {queue && (
+                <span
+                  data-testid="queued-turn-position"
+                  className="inline-flex items-center rounded-md border border-warning bg-panel px-1.5 py-0.5 text-ui-xs font-medium text-warning-surface-foreground"
+                >
+                  {t("writeLease.queuedPosition", {
+                    position: queue.position,
+                  })}
+                </span>
+              )}
+            </div>
+            <span className="text-ui-sm leading-snug">
+              {holderTitle
+                ? t("writeLease.queuedWaitingForNamed", { holder: holderTitle })
+                : t("writeLease.queuedWaitingGeneric")}
+            </span>
+          </div>
+        </div>
+
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={disabled || cancelling}
+          data-testid="queued-turn-cancel-button"
+          onClick={onCancel}
+          className="shrink-0 gap-1.5 border-warning bg-card text-ui-sm text-foreground hover:bg-surface-hover"
+        >
+          {cancelling ? (
+            <Spinner className="size-3.5" />
+          ) : (
+            <X className="size-3.5" />
+          )}
+          <span>{t("writeLease.cancelQueuedAction")}</span>
+        </Button>
+      </div>
+    </div>
+  );
+}

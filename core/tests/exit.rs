@@ -61,6 +61,7 @@ impl ProviderAdapter for ExitFixtureAdapter {
                 approval: true,
                 question: true,
                 resume: true,
+                ..ProviderCapabilities::default()
             },
         }
     }
@@ -94,7 +95,8 @@ impl ProviderAdapter for ExitFixtureAdapter {
                 let mut emit_on_shutdown = false;
                 while let Some(command) = input.recv().await {
                     match command {
-                        ProviderCommand::Start { turn_id, prompt } => {
+                        ProviderCommand::Start { turn_id, input } => {
+                            let prompt = input.prompt;
                             current_turn = Some(turn_id);
                             if prompt == "stay-starting" {
                                 // Never emit TurnStarted or SessionBound to simulate crash before provider acceptance.
@@ -278,6 +280,9 @@ async fn exit_summary_and_cooperative_shutdown_block_new_work() {
                     executable_path: None,
                     server_url: None,
                 },
+                permission_mode: None,
+                model_id: None,
+                reasoning_effort: None,
             })
             .await,
         Err(RuntimeError::ShuttingDown)

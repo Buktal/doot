@@ -16,6 +16,7 @@ import {
   type ThemePreference,
   updateDesktopSettings,
 } from "@/agent/shell";
+import type { PermissionMode } from "@/agent/types";
 import type { CoreProviderId } from "@/features/providers/providerCatalog";
 import { applyLanguagePreference } from "@/lib/i18n";
 import { applyThemePreference } from "@/lib/theme";
@@ -96,6 +97,10 @@ interface ShellState {
   setProviderExecutablePath: (
     provider: string,
     executablePath: string | null,
+  ) => Promise<boolean>;
+  setProviderDefaultPermissionMode: (
+    provider: string,
+    permissionMode: PermissionMode,
   ) => Promise<boolean>;
   setDefaultProvider: (provider: CoreProviderId) => Promise<boolean>;
   completeOnboarding: (defaultProvider?: CoreProviderId) => Promise<boolean>;
@@ -366,6 +371,12 @@ export const useShellStore = create<ShellState>((set, get) => ({
   setProviderExecutablePath: async (provider, executablePath) =>
     commitSettingsPatch(get, set, {
       providerPath: { provider, executablePath },
+    }),
+
+  // Persists the last successfully submitted permission mode seed for one provider.
+  setProviderDefaultPermissionMode: async (provider, permissionMode) =>
+    commitSettingsPatch(get, set, {
+      providerDefaults: { provider, lastPermissionMode: permissionMode },
     }),
 
   // Persists the user's preferred active provider for the workbench composer.

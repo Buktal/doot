@@ -59,6 +59,7 @@ impl ProviderAdapter for OrgFixtureAdapter {
                 approval: true,
                 question: true,
                 resume: true,
+                ..ProviderCapabilities::default()
             },
         }
     }
@@ -85,7 +86,8 @@ impl ProviderAdapter for OrgFixtureAdapter {
             tokio::spawn(async move {
                 while let Some(command) = input.recv().await {
                     match command {
-                        ProviderCommand::Start { turn_id, prompt } => {
+                        ProviderCommand::Start { turn_id, input } => {
+                            let prompt = input.prompt;
                             let _ = output
                                 .send(ProviderEvent::SessionBound {
                                     turn_id,
@@ -209,6 +211,7 @@ async fn renames_thread_with_validation_title_lock_and_fts_sync() {
             title_locked: true,
             pinned_at: None,
             archived_at: None,
+            ..
         } if t == &exact_120
     ));
 

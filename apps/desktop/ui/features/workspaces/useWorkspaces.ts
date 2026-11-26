@@ -27,6 +27,7 @@ import type {
   BatchDeleteThreadsResult,
   BatchThreadDeletePreview,
   DeleteThreadResult,
+  PermissionMode,
   ProviderSettings,
   Thread,
   ThreadDeletePreview,
@@ -175,12 +176,21 @@ export function useWorkspaces() {
       workspace,
       providerId,
       initialDraft,
+      permissionMode,
+      modelId,
+      reasoningEffort,
     }: {
       workspace: Workspace;
       providerId: CoreProviderId;
       initialDraft?: string;
+      permissionMode?: PermissionMode;
+      modelId?: string | null;
+      reasoningEffort?: string | null;
     }) => {
-      const customPath = settings.providers[providerId]?.executablePath ?? null;
+      const providerPref = settings.providers[providerId];
+      const customPath = providerPref?.executablePath ?? null;
+      const resolvedPermissionMode =
+        permissionMode ?? providerPref?.lastPermissionMode ?? "read_only";
       const provider: ProviderSettings = {
         provider: providerId,
         executablePath: customPath,
@@ -189,6 +199,10 @@ export function useWorkspaces() {
       const thread = await createThread({
         workspace: workspace.path,
         provider,
+        permissionMode: resolvedPermissionMode,
+        modelId: modelId ?? providerPref?.lastModelId ?? null,
+        reasoningEffort:
+          reasoningEffort ?? providerPref?.lastReasoningEffort ?? null,
       });
       return { thread, initialDraft };
     },
@@ -377,6 +391,9 @@ export function useWorkspaces() {
       workspace: Workspace;
       providerId: CoreProviderId;
       initialDraft?: string;
+      permissionMode?: PermissionMode;
+      modelId?: string | null;
+      reasoningEffort?: string | null;
     }): Promise<Thread | null> => {
       try {
         const { thread } = await createThreadMutation.mutateAsync(params);
