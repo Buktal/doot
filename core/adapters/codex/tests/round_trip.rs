@@ -38,8 +38,9 @@ async fn codex_replays_structured_events_plans_and_failures() {
             provider: ProviderSettings {
                 provider: "codex".into(),
                 executable_path: Some(peer),
-                server_url: None,
+                ..ProviderSettings::default()
             },
+            instance_id: None,
             permission_mode: None,
             model_id: None,
             reasoning_effort: None,
@@ -196,8 +197,9 @@ async fn codex_applies_per_turn_permission_policies_and_invalidates_cache_on_swi
             provider: ProviderSettings {
                 provider: "codex".into(),
                 executable_path: Some(peer),
-                server_url: None,
+                ..ProviderSettings::default()
             },
+            instance_id: None,
             permission_mode: Some(PermissionMode::ReadOnly),
             model_id: None,
             reasoning_effort: None,
@@ -260,7 +262,7 @@ async fn codex_discovers_paginated_models_and_passes_model_effort_per_turn() {
     let settings = ProviderSettings {
         provider: "codex".into(),
         executable_path: Some(peer),
-        server_url: None,
+        ..ProviderSettings::default()
     };
 
     let catalog = runtime
@@ -284,6 +286,7 @@ async fn codex_discovers_paginated_models_and_passes_model_effort_per_turn() {
         .create_thread(CreateThread {
             workspace: folder.path().into(),
             provider: settings,
+            instance_id: None,
             permission_mode: Some(PermissionMode::ReadOnly),
             model_id: Some("gpt-5.4".into()),
             reasoning_effort: Some("high".into()),
@@ -334,8 +337,9 @@ async fn codex_delivers_data_url_images_and_degrades_non_images_to_paths() {
             provider: ProviderSettings {
                 provider: "codex".into(),
                 executable_path: Some(peer),
-                server_url: None,
+                ..ProviderSettings::default()
             },
+            instance_id: None,
             permission_mode: Some(PermissionMode::ReadOnly),
             model_id: None,
             reasoning_effort: None,

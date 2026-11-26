@@ -6,6 +6,7 @@
 import { ArrowRight, ArrowUp, X } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { getInstanceExecutablePath } from "@/agent/shell";
 import type { PermissionMode, ProviderSettings } from "@/agent/types";
 import { BrandWatermark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
@@ -114,15 +115,16 @@ export function HomeView() {
       ? executionOverride.reasoningEffort
       : seedDefaults.reasoningEffort;
 
-  const activeProviderSettings = useMemo<ProviderSettings>(
-    () => ({
+  const activeProviderSettings = useMemo<ProviderSettings>(() => {
+    const instance = settings.providerInstances[activeProvider.meta.id];
+    return {
       provider: activeProvider.meta.id,
-      executablePath:
-        settings.providers[activeProvider.meta.id]?.executablePath ?? null,
+      instanceId: activeProvider.meta.id,
+      executablePath: getInstanceExecutablePath(instance),
       serverUrl: null,
-    }),
-    [activeProvider.meta.id, settings.providers],
-  );
+      driverConfig: instance?.config ?? null,
+    };
+  }, [activeProvider.meta.id, settings.providerInstances]);
 
   // Routes zero-side-effect local `/` commands to their corresponding HomeView composer popovers.
   const handleExecuteLocalSlashCommand = useCallback(

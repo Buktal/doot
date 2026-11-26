@@ -114,6 +114,7 @@ export function ThreadView({
   const snapshot = projection?.snapshot ?? null;
   const projectedThread = snapshot?.thread ?? thread;
   const isArchived = projectedThread.archivedAt !== null;
+  const isInstanceDeleted = projectedThread.instanceDeleted;
   const turns = snapshot?.turns ?? [];
   const totalTurnCount = snapshot?.totalTurnCount ?? turns.length;
   const hasMoreHistory = snapshot?.hasMoreHistory ?? false;
@@ -131,7 +132,9 @@ export function ThreadView({
   const activeTurnInterruptible = activeTurn !== null && !activeTurnStopping;
   const latestTurnId = turns[turns.length - 1]?.id ?? null;
 
-  const providerLabel = providerDisplayLabel(projectedThread.provider.provider);
+  const providerLabel =
+    projectedThread.instanceDisplayName?.trim() ||
+    providerDisplayLabel(projectedThread.provider.provider);
   const workspaceMissing = workspace !== null && !workspace.available;
   const rows = useMemo(() => buildTimelineRows(turns), [turns]);
   const pendingRecovery = useMemo(
@@ -154,7 +157,12 @@ export function ThreadView({
         composerEditorRef.current?.insertWorkspaceReference(ref);
       }
     },
-    disabled: isArchived || quotaReadOnly || activeTurnRunning || exitSettling,
+    disabled:
+      isArchived ||
+      isInstanceDeleted ||
+      quotaReadOnly ||
+      activeTurnRunning ||
+      exitSettling,
   });
 
   const readReadyAttachments = useCallback(() => {
@@ -221,6 +229,7 @@ export function ThreadView({
     !hasSubmitContent ||
     !attachments.guard.canSubmit ||
     isArchived ||
+    isInstanceDeleted ||
     quotaReadOnly ||
     workspaceMissing ||
     actions.isSubmitting ||
@@ -271,6 +280,26 @@ export function ThreadView({
           onRequestDelete={() => onRequestDeleteThread?.(projectedThread)}
           extraActions={archivedBannerExtraActions}
         />
+      )}
+
+      {isInstanceDeleted && (
+        <div className="shrink-0 px-6 pt-4">
+          <Alert className="flex items-start justify-between gap-3 rounded-xl border border-warning bg-warning-surface text-warning-surface-foreground">
+            <div className="flex min-w-0 items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <AlertTitle className="text-ui-control font-semibold text-warning-surface-foreground">
+                  {t("thread.instanceDeletedTitle")}
+                </AlertTitle>
+                <AlertDescription className="text-ui-sm text-warning-surface-foreground">
+                  {t("thread.instanceDeletedDescription", {
+                    instance: providerLabel,
+                  })}
+                </AlertDescription>
+              </div>
+            </div>
+          </Alert>
+        </div>
       )}
 
       {workspaceMissing && workspace && (
@@ -353,6 +382,7 @@ export function ThreadView({
           pendingInteractionTurnId={pendingRequests[0]?.turnId ?? null}
           retryDisabled={
             isArchived ||
+            isInstanceDeleted ||
             quotaReadOnly ||
             workspaceMissing ||
             actions.isSubmitting ||

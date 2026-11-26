@@ -45,6 +45,7 @@ impl ProviderAdapter for ClaudeAdapter {
             supports_server_url: false,
             capabilities: ProviderCapabilities {
                 text_streaming: true,
+                tool_progress: true,
                 interrupt: true,
                 approval: true,
                 question: true,

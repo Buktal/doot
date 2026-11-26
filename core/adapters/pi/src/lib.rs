@@ -36,6 +36,7 @@ impl ProviderAdapter for PiAdapter {
             supports_server_url: false,
             capabilities: ProviderCapabilities {
                 text_streaming: true,
+                tool_progress: true,
                 interrupt: true,
                 approval: true,
                 question: true,
@@ -47,19 +48,19 @@ impl ProviderAdapter for PiAdapter {
 
     fn probe(&self, settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
         Box::pin(async move {
-            let result = async {
+            let result: Result<_, String> = async {
                 let path = locate(&settings)?;
                 let version = process::read_version(process::cli_command(&path)?, "Pi").await?;
                 Ok((path, version))
             }
             .await;
             match result {
-                Ok((executable_path, version)) => ProviderStatus::Available {
-                    executable_path: Some(executable_path),
+                Ok((executable_path, version)) => ProviderStatus::available(
                     version,
-                    auth: ProviderAuthStatus::Unknown { detail: None },
-                },
-                Err(reason) => ProviderStatus::Unavailable { reason },
+                    Some(executable_path),
+                    ProviderAuthStatus::Unknown { detail: None },
+                ),
+                Err(reason) => ProviderStatus::unavailable(reason),
             }
         })
     }

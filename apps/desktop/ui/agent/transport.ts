@@ -13,6 +13,7 @@ import type {
   ArchivedThreadsQuery,
   BatchDeleteThreadsResult,
   BatchThreadDeletePreview,
+  CreateProviderInstanceInput,
   CreateThreadInput,
   DeleteThreadResult,
   HistoryPageDirection,
@@ -20,6 +21,7 @@ import type {
   PermissionMode,
   ProviderCatalogSnapshot,
   ProviderDescription,
+  ProviderInstanceConfig,
   ProviderSettings,
   ProviderStatus,
   ReconciledTurn,
@@ -38,6 +40,7 @@ import type {
   ThreadSnapshot,
   TurnInput,
   TurnItemDetail,
+  UpdateProviderInstanceInput,
   Workspace,
   WorkspaceFileSearchResponse,
   WorkspaceReference,
@@ -53,8 +56,14 @@ export interface ThreadSubscriptionHandle {
 export interface AgentTransport {
   listProviders(): Promise<ProviderDescription[]>;
   probeProvider(settings: ProviderSettings): Promise<ProviderStatus>;
+  probeProviderInstance(instanceId: string): Promise<ProviderStatus>;
   listProviderCatalog(params: {
     settings: ProviderSettings;
+    workspacePath: string;
+    forceRefresh?: boolean;
+  }): Promise<ProviderCatalogSnapshot>;
+  listInstanceCatalog(params: {
+    instanceId: string;
     workspacePath: string;
     forceRefresh?: boolean;
   }): Promise<ProviderCatalogSnapshot>;
@@ -154,6 +163,22 @@ export interface AgentTransport {
 export interface ShellTransport {
   getDesktopSettings(): Promise<DesktopSettings>;
   updateDesktopSettings(patch: DesktopSettingsPatch): Promise<DesktopSettings>;
+  listProviderInstances(): Promise<ProviderInstanceConfig[]>;
+  createProviderInstance(
+    input: CreateProviderInstanceInput,
+  ): Promise<ProviderInstanceConfig>;
+  updateProviderInstance(
+    input: UpdateProviderInstanceInput,
+  ): Promise<ProviderInstanceConfig>;
+  cloneProviderInstance(params: {
+    instanceId: string;
+    newId?: string | null;
+    displayName?: string | null;
+  }): Promise<ProviderInstanceConfig>;
+  deleteProviderInstance(instanceId: string): Promise<void>;
+  setDefaultProviderInstance(
+    instanceId: string | null,
+  ): Promise<DesktopSettings>;
   pickProviderExecutable(): Promise<string | null>;
   pickWorkspaceDirectory(): Promise<string | null>;
   pickAttachments(): Promise<string[]>;

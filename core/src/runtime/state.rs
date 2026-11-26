@@ -8,7 +8,8 @@ use std::{
 };
 
 use doot_provider_api::{
-    PermissionMode, ProviderAdapter, ProviderCommand, ProviderSettings, SessionContext, TurnInput,
+    PermissionMode, ProviderAdapter, ProviderCapabilities, ProviderCommand,
+    ProviderInstanceResolver, ProviderSettings, SessionContext, TurnInput,
 };
 use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use uuid::Uuid;
@@ -36,6 +37,7 @@ use super::{
 /// Shared immutable and mutex-guarded state backing cloned `AgentRuntime` handles.
 pub(super) struct RuntimeInner {
     pub providers: BTreeMap<&'static str, Arc<dyn ProviderAdapter>>,
+    pub instance_resolver: Option<Arc<dyn ProviderInstanceResolver>>,
     pub reconciled_turns: Vec<ReconciledTurn>,
     pub streaming: StreamingConfig,
     pub attachments: AttachmentManager,
@@ -74,6 +76,8 @@ pub(super) struct Connection {
     pub requests: Vec<InteractionRequest>,
     pub provider_settings: ProviderSettings,
     pub workspace: PathBuf,
+    pub negotiated_capabilities: Option<ProviderCapabilities>,
+    pub active_secret_values: Vec<String>,
     pub supports_hot_switch_model: bool,
     pub supports_hot_switch_permission: bool,
     pub applied_permission_mode: PermissionMode,
@@ -212,6 +216,14 @@ impl State {
         {
             snapshot.plan = Some(plan.clone());
         }
+        if let Some(connection) = self.connections.get(&thread_id) {
+            snapshot.capabilities = connection.negotiated_capabilities;
+        }
+        if let Some(inner) = self.weak_inner.upgrade()
+            && let Some(resolver) = &inner.instance_resolver
+        {
+            snapshot.thread.instance_deleted = !resolver.exists(&snapshot.thread.instance_id);
+        }
         Ok(snapshot)
     }
 
@@ -332,19 +344,23 @@ impl State {
 
     /// Sends a `Starting` turn to its thread's provider connection, spawning the connection if needed.
     /// Tears down and reconnects preserving `native_session` whenever an idle connection was marked
-    /// dirty or the adapter does not support hot-switching the updated model/effort/permission settings.
+    /// dirty, its instance config fingerprint changed, or the adapter does not support hot-switching.
     /// Returns `false` if dispatching failed immediately and the turn was settled as `Failed`.
     pub(super) fn dispatch_turn_to_provider(
         &mut self,
         thread_id: Uuid,
         turn_id: Uuid,
         record: Thread,
+        runtime_settings: ProviderSettings,
         provider: Arc<dyn ProviderAdapter>,
         input: TurnInput,
     ) -> Result<bool, RuntimeError> {
         let should_restart = self.connections.get(&thread_id).is_some_and(|conn| {
+            let fingerprint_changed = conn.provider_settings.runtime.config_fingerprint
+                != runtime_settings.runtime.config_fingerprint;
             conn.turn.is_none()
                 && (conn.needs_restart
+                    || fingerprint_changed
                     || (!conn.supports_hot_switch_model
                         && (conn.applied_model_id != input.model_id
                             || conn.applied_reasoning_effort != input.reasoning_effort))
@@ -365,10 +381,13 @@ impl State {
             let generation = Uuid::new_v4();
             let (commands, rx) = mpsc::channel(64);
             let (close_signal, closed) = watch::channel(());
-            let provider_settings = record.provider.clone();
+            let mut cached_settings = runtime_settings.sanitized();
+            cached_settings.runtime.config_fingerprint =
+                runtime_settings.runtime.config_fingerprint.clone();
+            let active_secret_values = runtime_settings.runtime.secret_values.clone();
             let workspace = record.workspace.clone();
             let context = SessionContext {
-                settings: record.provider,
+                settings: runtime_settings,
                 workspace: record.workspace,
                 native_session: record.native_session,
                 permission_mode: input.permission_mode,
@@ -390,8 +409,10 @@ impl State {
                 closed,
                 turn: None,
                 requests: Vec::new(),
-                provider_settings,
+                provider_settings: cached_settings,
                 workspace,
+                negotiated_capabilities: None,
+                active_secret_values,
                 supports_hot_switch_model: capabilities.hot_switch_model,
                 supports_hot_switch_permission: capabilities.hot_switch_permission,
                 applied_permission_mode: input.permission_mode,
@@ -452,7 +473,8 @@ impl State {
                     continue;
                 }
             };
-            let provider = self.weak_inner.upgrade().and_then(|inner| {
+            let inner = self.weak_inner.upgrade();
+            let provider = inner.as_ref().and_then(|inner| {
                 inner
                     .providers
                     .get(record.provider.provider.as_str())
@@ -467,6 +489,42 @@ impl State {
                     None,
                 );
                 return;
+            };
+            let runtime_settings = if let Some(resolver) =
+                inner.as_ref().and_then(|inner| inner.instance_resolver.as_ref())
+            {
+                match resolver.resolve(&record.instance_id) {
+                    Ok(resolved) if resolved.enabled => resolved.runtime_settings,
+                    Ok(resolved) => {
+                        let _ = self.finish(
+                            next.thread_id,
+                            next.turn_id,
+                            TurnStatus::Failed,
+                            Some(
+                                RuntimeError::ProviderInstanceDisabled(resolved.display_name)
+                                    .to_string(),
+                            ),
+                            None,
+                        );
+                        return;
+                    }
+                    Err(_) => {
+                        let label = record
+                            .instance_display_name
+                            .clone()
+                            .unwrap_or_else(|| record.instance_id.clone());
+                        let _ = self.finish(
+                            next.thread_id,
+                            next.turn_id,
+                            TurnStatus::Failed,
+                            Some(RuntimeError::ProviderInstanceDeleted(label).to_string()),
+                            None,
+                        );
+                        return;
+                    }
+                }
+            } else {
+                record.provider.clone()
             };
             if self
                 .set_status(
@@ -487,6 +545,7 @@ impl State {
                 next.thread_id,
                 next.turn_id,
                 record,
+                runtime_settings,
                 provider,
                 next.input,
             );

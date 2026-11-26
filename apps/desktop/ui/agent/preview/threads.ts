@@ -73,11 +73,22 @@ export function previewCreateThread(input: CreateThreadInput): Thread {
   }
   const workspace = previewRegisterWorkspace(input.workspace);
   const now = Date.now();
+  const resolvedInstanceId =
+    input.instanceId?.trim() ||
+    input.provider.instanceId?.trim() ||
+    input.provider.provider;
   const created: Thread = {
     id: crypto.randomUUID(),
     workspaceId: workspace.id,
     workspace: workspace.path,
-    provider: input.provider,
+    provider: {
+      ...input.provider,
+      instanceId: resolvedInstanceId,
+    },
+    instanceId: resolvedInstanceId,
+    instanceDisplayName: null,
+    instanceAccentColor: null,
+    instanceDeleted: false,
     title: null,
     titleLocked: false,
     nativeSession: null,

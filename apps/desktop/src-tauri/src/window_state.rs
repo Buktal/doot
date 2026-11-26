@@ -158,7 +158,7 @@ pub(crate) fn persist_current_window_state(window: &WebviewWindow) {
     let x = (pos.x as f64 / scale).round() as i32;
     let y = (pos.y as f64 / scale).round() as i32;
 
-    let store = window.app_handle().state::<SettingsStore>();
+    let store = window.app_handle().state::<Arc<SettingsStore>>();
     let _ = store.update(|settings| {
         if maximized {
             // Preserve the last non-maximized size and position so restoring returns cleanly.

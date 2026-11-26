@@ -39,12 +39,12 @@ async fn reports_invalid_custom_path_as_unavailable() {
         .probe(ProviderSettings {
             provider: "codex".into(),
             executable_path: Some(missing),
-            server_url: None,
+            ..ProviderSettings::default()
         })
         .await;
 
     match status {
-        ProviderStatus::Unavailable { reason } => {
+        ProviderStatus::Unavailable { reason, .. } => {
             assert!(reason.contains("找不到可执行的 codex"));
         }
         other => panic!("expected Unavailable for invalid custom path, got {other:?}"),
@@ -61,7 +61,7 @@ async fn distinguishes_cli_availability_from_account_auth_states() {
         .probe(ProviderSettings {
             provider: "codex".into(),
             executable_path: Some(authenticated_path),
-            server_url: None,
+            ..ProviderSettings::default()
         })
         .await;
     match ready {
@@ -83,7 +83,7 @@ async fn distinguishes_cli_availability_from_account_auth_states() {
         .probe(ProviderSettings {
             provider: "codex".into(),
             executable_path: Some(unauth_path),
-            server_url: None,
+            ..ProviderSettings::default()
         })
         .await;
     match unauth {
@@ -99,7 +99,7 @@ async fn distinguishes_cli_availability_from_account_auth_states() {
         .probe(ProviderSettings {
             provider: "codex".into(),
             executable_path: Some(unknown_path),
-            server_url: None,
+            ..ProviderSettings::default()
         })
         .await;
     match unknown {
@@ -115,7 +115,7 @@ async fn distinguishes_cli_availability_from_account_auth_states() {
         .probe(ProviderSettings {
             provider: "codex".into(),
             executable_path: Some(fallback_path),
-            server_url: None,
+            ..ProviderSettings::default()
         })
         .await;
     match fallback {

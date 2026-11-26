@@ -18,7 +18,9 @@ use std::{
     time::Duration,
 };
 
-use doot_provider_api::{ProviderAdapter, ProviderCommand, TurnInput, WorkspaceBinding};
+use doot_provider_api::{
+    ProviderAdapter, ProviderCommand, ProviderInstanceResolver, TurnInput, WorkspaceBinding,
+};
 use tokio::sync::{Mutex, broadcast};
 use uuid::Uuid;
 
@@ -130,11 +132,35 @@ impl AgentRuntime {
         )
     }
 
+    /// Opens the runtime with an explicit host `ProviderInstanceResolver` and default options.
+    pub fn open_with_resolver(
+        database_path: &Path,
+        providers: impl IntoIterator<Item = Arc<dyn ProviderAdapter>>,
+        instance_resolver: Arc<dyn ProviderInstanceResolver>,
+    ) -> Result<Self, RuntimeError> {
+        Self::open_with_options_and_resolver(
+            database_path,
+            providers,
+            RuntimeOptions::default(),
+            Some(instance_resolver),
+        )
+    }
+
     /// Opens the runtime with explicit streaming, storage quota, pagination, and search policies.
     pub fn open_with_options(
         database_path: &Path,
         providers: impl IntoIterator<Item = Arc<dyn ProviderAdapter>>,
         options: RuntimeOptions,
+    ) -> Result<Self, RuntimeError> {
+        Self::open_with_options_and_resolver(database_path, providers, options, None)
+    }
+
+    /// Opens the runtime with explicit policies and an optional host `ProviderInstanceResolver`.
+    pub fn open_with_options_and_resolver(
+        database_path: &Path,
+        providers: impl IntoIterator<Item = Arc<dyn ProviderAdapter>>,
+        options: RuntimeOptions,
+        instance_resolver: Option<Arc<dyn ProviderInstanceResolver>>,
     ) -> Result<Self, RuntimeError> {
         let (store, reconciled_turns) = Store::open(database_path)?;
         let attachments = AttachmentManager::for_database(database_path);
@@ -147,6 +173,7 @@ impl AgentRuntime {
             .collect::<BTreeMap<_, _>>();
         let inner = Arc::new_cyclic(|weak_inner| RuntimeInner {
             providers,
+            instance_resolver,
             reconciled_turns,
             streaming: options.streaming,
             attachments: attachments.clone(),
@@ -215,14 +242,63 @@ impl AgentRuntime {
             .collect()
     }
 
+    /// Resolves `instance_id` via the host resolver and probes its availability, auth, and capabilities.
+    pub async fn probe_instance(&self, instance_id: &str) -> Result<ProviderStatus, RuntimeError> {
+        let resolved = self
+            .inner
+            .instance_resolver
+            .as_ref()
+            .ok_or_else(|| RuntimeError::ProviderInstanceNotFound(instance_id.into()))?
+            .resolve(instance_id)
+            .map_err(|_| RuntimeError::ProviderInstanceNotFound(instance_id.into()))?;
+        self.probe_resolved(resolved.runtime_settings).await
+    }
+
     /// Preserves the probe result and attaches a diagnostic identifier to an unavailable provider.
     pub async fn probe(&self, settings: ProviderSettings) -> Result<ProviderStatus, RuntimeError> {
+        let effective = self.hydrate_settings_if_resolved(settings)?;
+        self.probe_resolved(effective).await
+    }
+
+    /// Probes an adapter using already-hydrated runtime settings and scrubs any active secret values from errors.
+    async fn probe_resolved(
+        &self,
+        settings: ProviderSettings,
+    ) -> Result<ProviderStatus, RuntimeError> {
+        let secret_values = settings.runtime.secret_values.clone();
         let mut status = self.provider(&settings.provider)?.probe(settings).await;
-        if let ProviderStatus::Unavailable { reason } = &mut status {
+        if let ProviderStatus::Unavailable { reason, .. } = &mut status {
+            let scrubbed =
+                crate::turn::failure::redact_secrets_with_values(reason, &secret_values);
             let id = diagnostics::failure(diagnostics::stage::PROVIDER, "Provider 探测不可用");
-            *reason = diagnostics::numbered_message(&*reason, id);
+            *reason = diagnostics::numbered_message(scrubbed, id);
         }
         Ok(status)
+    }
+
+    /// Hydrates runtime secrets and `data_dir` via `instance_resolver` whenever an instance ID is present.
+    pub(super) fn hydrate_settings_if_resolved(
+        &self,
+        settings: ProviderSettings,
+    ) -> Result<ProviderSettings, RuntimeError> {
+        let Some(resolver) = &self.inner.instance_resolver else {
+            return Ok(settings);
+        };
+        let lookup_id = settings.effective_instance_id();
+        match resolver.resolve(lookup_id) {
+            Ok(resolved) => Ok(resolved.runtime_settings),
+            Err(_) if settings.instance_id.is_some() => {
+                Err(RuntimeError::ProviderInstanceNotFound(lookup_id.into()))
+            }
+            Err(_) => Ok(settings),
+        }
+    }
+
+    /// Marks `thread.instance_deleted` by checking the host `instance_resolver`, if configured.
+    pub(super) fn annotate_thread_instance_status(&self, thread: &mut Thread) {
+        if let Some(resolver) = &self.inner.instance_resolver {
+            thread.instance_deleted = !resolver.exists(&thread.instance_id);
+        }
     }
 
     /// Lists all registered local workspaces enriched with live availability and Git branch metadata.
@@ -273,10 +349,53 @@ impl AgentRuntime {
 
     /// Creates and persists a new thread bound to a workspace and provider instance.
     pub async fn create_thread(&self, input: CreateThread) -> Result<Thread, RuntimeError> {
+        let requested_instance_id = input
+            .instance_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                input
+                    .provider
+                    .instance_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_string)
+            });
+
+        let (raw_provider, instance_id, instance_display_name, instance_accent_color) =
+            if let Some(resolver) = &self.inner.instance_resolver {
+                let lookup_id = requested_instance_id
+                    .as_deref()
+                    .unwrap_or(&input.provider.provider);
+                let resolved = resolver
+                    .resolve(lookup_id)
+                    .map_err(|_| RuntimeError::ProviderInstanceNotFound(lookup_id.into()))?;
+                if !resolved.enabled {
+                    return Err(RuntimeError::ProviderInstanceDisabled(
+                        resolved.display_name,
+                    ));
+                }
+                (
+                    resolved.sanitized_settings,
+                    resolved.instance_id,
+                    Some(resolved.display_name),
+                    resolved.accent_color,
+                )
+            } else {
+                let fallback_id = requested_instance_id
+                    .unwrap_or_else(|| input.provider.provider.clone());
+                let mut sanitized = input.provider.sanitized();
+                sanitized.instance_id = Some(fallback_id.clone());
+                (sanitized, fallback_id, None, None)
+            };
+
         // Connection rules belong to each adapter: settings normalization failures surface as an invalid server URL, and the workspace follows local or remote semantics.
-        let adapter = self.provider(&input.provider.provider)?;
+        let adapter = self.provider(&raw_provider.provider)?;
         let mut provider = adapter
-            .normalize_settings(input.provider)
+            .normalize_settings(raw_provider)
             .map_err(|_| RuntimeError::InvalidServerUrl)?;
         let (canonical_workspace, workspace) = match adapter.workspace_binding(&provider) {
             WorkspaceBinding::Remote => {
@@ -304,6 +423,10 @@ impl AgentRuntime {
             workspace_id: None,
             workspace,
             provider,
+            instance_id,
+            instance_display_name,
+            instance_accent_color,
+            instance_deleted: false,
             title: None,
             title_locked: false,
             native_session: None,
@@ -339,7 +462,11 @@ impl AgentRuntime {
 
     /// Lists all persisted threads ordered by most recently updated first.
     pub async fn threads(&self) -> Result<Vec<Thread>, RuntimeError> {
-        self.inner.state.lock().await.store.list_threads()
+        let mut threads = self.inner.state.lock().await.store.list_threads()?;
+        for thread in &mut threads {
+            self.annotate_thread_instance_status(thread);
+        }
+        Ok(threads)
     }
 
     /// Searches active (non-archived) threads across titles, user prompts, and assistant responses.
@@ -535,12 +662,29 @@ impl AgentRuntime {
                 .ok_or(RuntimeError::CommandConflict);
         }
         state.ensure_writable_quota()?;
-        let provider = self.provider(&record.provider.provider)?;
+        let runtime_settings = if let Some(resolver) = &self.inner.instance_resolver {
+            let resolved = resolver.resolve(&record.instance_id).map_err(|_| {
+                let label = record
+                    .instance_display_name
+                    .clone()
+                    .unwrap_or_else(|| record.instance_id.clone());
+                RuntimeError::ProviderInstanceDeleted(label)
+            })?;
+            if !resolved.enabled {
+                return Err(RuntimeError::ProviderInstanceDisabled(
+                    resolved.display_name,
+                ));
+            }
+            resolved.runtime_settings
+        } else {
+            record.provider.clone()
+        };
+        let provider = self.provider(&runtime_settings.provider)?;
         if state.has_active_or_queued_turn(thread_id) {
             return Err(RuntimeError::TurnInProgress);
         }
         if !input.references.is_empty() {
-            match provider.workspace_binding(&record.provider) {
+            match provider.workspace_binding(&runtime_settings) {
                 WorkspaceBinding::Local => {
                     let results =
                         validate_workspace_references_sync(&record.workspace, &input.references)?;
@@ -554,11 +698,15 @@ impl AgentRuntime {
             }
         }
 
-        let claimed_batch = state.attachments.claim_for_turn(
-            thread_id,
-            &input.attachments,
-            provider.description().capabilities,
-        )?;
+        let effective_caps = state
+            .connections
+            .get(&thread_id)
+            .and_then(|conn| conn.negotiated_capabilities)
+            .unwrap_or_else(|| provider.description().capabilities);
+        let claimed_batch =
+            state
+                .attachments
+                .claim_for_turn(thread_id, &input.attachments, effective_caps)?;
         input.attachments = claimed_batch.attachments.clone();
 
         let now_ms = now_epoch_millis();
@@ -625,7 +773,14 @@ impl AgentRuntime {
             return Ok(());
         }
 
-        state.dispatch_turn_to_provider(thread_id, turn_id, record, provider, input)?;
+        state.dispatch_turn_to_provider(
+            thread_id,
+            turn_id,
+            record,
+            runtime_settings,
+            provider,
+            input,
+        )?;
         Ok(())
     }
 

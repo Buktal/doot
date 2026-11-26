@@ -17,11 +17,8 @@ pub(super) async fn new_thread(runtime: &AgentRuntime, workspace: &Path, provide
     runtime
         .create_thread(CreateThread {
             workspace: workspace.to_path_buf(),
-            provider: ProviderSettings {
-                provider: provider.into(),
-                executable_path: None,
-                server_url: None,
-            },
+            provider: ProviderSettings::new(provider),
+            instance_id: None,
             permission_mode: None,
             model_id: None,
             reasoning_effort: None,

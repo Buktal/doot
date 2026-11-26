@@ -13,7 +13,7 @@ use crate::{
     storage::{INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_EXIT_REASON},
     time::now_epoch_millis,
     turn::{
-        failure::{DEFAULT_TURN_FAILURE_SUMMARY, build_failure_detail},
+        failure::{DEFAULT_TURN_FAILURE_SUMMARY, build_failure_detail_with_secrets},
         live::{LiveTurnState, StreamingConfig},
     },
 };
@@ -127,6 +127,15 @@ impl State {
             let key = build_catalog_cache_key(&connection.provider_settings, &connection.workspace);
             self.catalog_cache
                 .merge_live_update(&key, models, slash_commands);
+            return Ok(());
+        }
+        if let ProviderEvent::CapabilitiesUpdated { capabilities } = event {
+            if let Some(conn) = self.connections.get_mut(&thread_id) {
+                conn.negotiated_capabilities = Some(capabilities);
+                conn.supports_hot_switch_model = capabilities.hot_switch_model;
+                conn.supports_hot_switch_permission = capabilities.hot_switch_permission;
+            }
+            self.broadcast_change(thread_id, ThreadChange::CapabilitiesUpdated { capabilities })?;
             return Ok(());
         }
         let Some(turn) = connection.turn else {
@@ -344,12 +353,18 @@ impl State {
         let error_id = (status == TurnStatus::Failed).then(|| {
             diagnostics::failure(diagnostics::stage::PROVIDER, DEFAULT_TURN_FAILURE_SUMMARY)
         });
+        let known_secrets: Vec<String> = self
+            .connections
+            .get(&thread_id)
+            .map(|conn| conn.active_secret_values.clone())
+            .unwrap_or_default();
         let failure_detail = if let Some(id) = error_id {
-            let detail = build_failure_detail(
+            let detail = build_failure_detail_with_secrets(
                 provider_failure,
                 error.as_deref(),
                 DEFAULT_TURN_FAILURE_SUMMARY,
                 id,
+                &known_secrets,
             );
             error = Some(diagnostics::numbered_message(&detail.summary, id));
             Some(detail)

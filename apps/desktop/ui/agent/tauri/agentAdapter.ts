@@ -53,9 +53,17 @@ export const tauriAgentAdapter: AgentTransport = {
   listProviders: () => invoke<ProviderDescription[]>("agent_providers"),
   probeProvider: (settings) =>
     invoke<ProviderStatus>("agent_probe", { settings }),
+  probeProviderInstance: (instanceId) =>
+    invoke<ProviderStatus>("agent_probe_instance", { instanceId }),
   listProviderCatalog: (params) =>
     invoke<ProviderCatalogSnapshot>("agent_list_provider_catalog", {
       settings: params.settings,
+      workspacePath: params.workspacePath,
+      forceRefresh: params.forceRefresh ?? false,
+    }),
+  listInstanceCatalog: (params) =>
+    invoke<ProviderCatalogSnapshot>("agent_list_instance_catalog", {
+      instanceId: params.instanceId,
       workspacePath: params.workspacePath,
       forceRefresh: params.forceRefresh ?? false,
     }),

@@ -41,12 +41,12 @@ async fn reports_invalid_custom_path_as_unavailable() {
         .probe(ProviderSettings {
             provider: "claude".into(),
             executable_path: Some(dir.path().join("missing-claude.exe")),
-            server_url: None,
+            ..ProviderSettings::default()
         })
         .await;
 
     match status {
-        ProviderStatus::Unavailable { reason } => {
+        ProviderStatus::Unavailable { reason, .. } => {
             assert!(reason.contains("找不到可执行的 claude"));
         }
         other => panic!("expected Unavailable for invalid custom path, got {other:?}"),
@@ -66,7 +66,7 @@ async fn distinguishes_claude_cli_availability_from_auth_states() {
         .probe(ProviderSettings {
             provider: "claude".into(),
             executable_path: Some(ready_path),
-            server_url: None,
+            ..ProviderSettings::default()
         })
         .await;
     match ready {
@@ -88,7 +88,7 @@ async fn distinguishes_claude_cli_availability_from_auth_states() {
         .probe(ProviderSettings {
             provider: "claude".into(),
             executable_path: Some(unauth_path),
-            server_url: None,
+            ..ProviderSettings::default()
         })
         .await;
     match unauth {
@@ -103,7 +103,7 @@ async fn distinguishes_claude_cli_availability_from_auth_states() {
         .probe(ProviderSettings {
             provider: "claude".into(),
             executable_path: Some(unknown_path),
-            server_url: None,
+            ..ProviderSettings::default()
         })
         .await;
     match unknown {

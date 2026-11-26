@@ -94,11 +94,7 @@ impl ProviderAdapter for CatalogTestAdapter {
     }
 
     fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
-        Box::pin(async {
-            ProviderStatus::Unavailable {
-                reason: "test".into(),
-            }
-        })
+        Box::pin(async { ProviderStatus::unavailable("test") })
     }
 
     fn list_catalog(
@@ -249,11 +245,7 @@ async fn catalog_is_on_demand_cached_and_preserves_stale_data_on_error_or_empty(
     // Cold startup must NEVER invoke list_catalog.
     assert_eq!(adapter.probe_count(), 0);
 
-    let settings = ProviderSettings {
-        provider: "mock-cat".into(),
-        executable_path: None,
-        server_url: None,
-    };
+    let settings = ProviderSettings::new("mock-cat");
 
     // 1. First on-demand fetch probes once and populates cache.
     let first = runtime
@@ -327,11 +319,7 @@ async fn catalog_cache_evicts_oldest_workspace_past_max_bound() {
         },
     )
     .unwrap();
-    let settings = ProviderSettings {
-        provider: "mock-lru".into(),
-        executable_path: None,
-        server_url: None,
-    };
+    let settings = ProviderSettings::new("mock-lru");
 
     let mut workspaces = Vec::new();
     for i in 0..17 {
@@ -439,11 +427,7 @@ async fn apply_on_next_turn_and_restart_resume_preserve_native_session_and_threa
     );
 
     // Live `CatalogUpdated` emitted during connect must have populated the cache without probing `list_catalog`.
-    let settings = ProviderSettings {
-        provider: "mock-no-hot".into(),
-        executable_path: None,
-        server_url: None,
-    };
+    let settings = ProviderSettings::new("mock-no-hot");
     let catalog = runtime
         .list_provider_catalog(settings, ws.clone(), false)
         .await

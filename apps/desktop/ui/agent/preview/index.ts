@@ -6,14 +6,20 @@ import { isTauri } from "@tauri-apps/api/core";
 import { BROWSER_PREVIEW_UNAVAILABLE_REASON } from "../runtimeConstants";
 import {
   applySettingsPatch,
+  createDefaultBuiltinInstances,
   DEFAULT_DESKTOP_SETTINGS,
   type DesktopSettings,
   type DesktopSettingsPatch,
+  getInstanceExecutablePath,
   type HostPlatform,
   type WindowDragDropEvent,
 } from "../shell";
 import type { AgentTransport, ShellTransport } from "../transport";
-import type { StageAttachmentInput, StagedAttachment } from "../types";
+import type {
+  ProviderInstanceConfig,
+  StageAttachmentInput,
+  StagedAttachment,
+} from "../types";
 import {
   formatPreviewExportContent,
   sanitizePreviewExportFileName,
@@ -98,7 +104,10 @@ let previewPickAttachmentsOverride: (() => Promise<string[]>) | null = null;
 // Lazily initializes preview settings to avoid ESM circular-import TDZ errors with `../shell`.
 function currentPreviewSettings(): DesktopSettings {
   if (previewSettings === null) {
-    previewSettings = DEFAULT_DESKTOP_SETTINGS;
+    previewSettings = {
+      ...DEFAULT_DESKTOP_SETTINGS,
+      providerInstances: createDefaultBuiltinInstances(),
+    };
   }
   return previewSettings;
 }
@@ -154,7 +163,29 @@ export const previewAgentAdapter: AgentTransport = {
     status: "unavailable",
     reason: BROWSER_PREVIEW_UNAVAILABLE_REASON,
   }),
+  probeProviderInstance: async () => ({
+    status: "unavailable",
+    reason: BROWSER_PREVIEW_UNAVAILABLE_REASON,
+  }),
   listProviderCatalog: async (params) => previewListProviderCatalog(params),
+  listInstanceCatalog: async (params) => {
+    const instance =
+      currentPreviewSettings().providerInstances[params.instanceId];
+    return previewListProviderCatalog({
+      settings: {
+        provider: instance?.driver ?? params.instanceId,
+        instanceId: params.instanceId,
+        executablePath: getInstanceExecutablePath(instance),
+        serverUrl:
+          instance?.config.driver === "opencode"
+            ? instance.config.serverUrl
+            : null,
+        driverConfig: instance?.config ?? null,
+      },
+      workspacePath: params.workspacePath,
+      forceRefresh: params.forceRefresh,
+    });
+  },
   listWorkspaces: async () => previewListWorkspaces(),
   registerWorkspace: async (path) => previewRegisterWorkspace(path),
   relocateWorkspace: async (workspaceId, path) =>
@@ -228,6 +259,137 @@ export const previewShellAdapter: ShellTransport = {
   getDesktopSettings: async () => currentPreviewSettings(),
   updateDesktopSettings: async (patch) => {
     previewSettings = applySettingsPatch(currentPreviewSettings(), patch);
+    return previewSettings;
+  },
+  listProviderInstances: async () =>
+    Object.values(currentPreviewSettings().providerInstances),
+  createProviderInstance: async (input) => {
+    const current = currentPreviewSettings();
+    if (Object.keys(current.providerInstances).length >= 64) {
+      throw new Error("Provider 实例数量已达上限（最多 64 个）");
+    }
+    const id =
+      input.id?.trim() || `${input.driver}-${crypto.randomUUID().slice(0, 8)}`;
+    const created: ProviderInstanceConfig = {
+      id,
+      driver: input.driver,
+      displayName: input.displayName.trim(),
+      accentColor: input.accentColor ?? null,
+      enabled: input.enabled,
+      builtinDefault: false,
+      environment: input.environment.map((entry) => ({
+        name: entry.name.trim(),
+        sensitive: entry.sensitive,
+        value: entry.sensitive ? null : (entry.value ?? ""),
+        secretRef: entry.sensitive ? `sec_preview_${entry.name.trim()}` : null,
+      })),
+      config: input.config,
+      lastPermissionMode: null,
+      lastModelId: null,
+      lastReasoningEffort: null,
+    };
+    previewSettings = {
+      ...current,
+      providerInstances: {
+        ...current.providerInstances,
+        [id]: created,
+      },
+    };
+    return created;
+  },
+  updateProviderInstance: async (input) => {
+    const current = currentPreviewSettings();
+    const existing = current.providerInstances[input.id];
+    if (!existing) {
+      throw new Error(`找不到 Provider 实例：${input.id}`);
+    }
+    const updated: ProviderInstanceConfig = {
+      ...existing,
+      displayName:
+        input.displayName !== undefined && input.displayName !== null
+          ? input.displayName.trim()
+          : existing.displayName,
+      accentColor:
+        input.accentColor !== undefined
+          ? input.accentColor
+          : existing.accentColor,
+      enabled:
+        input.enabled !== undefined && input.enabled !== null
+          ? input.enabled
+          : existing.enabled,
+      config:
+        input.config !== undefined && input.config !== null
+          ? input.config
+          : existing.config,
+    };
+    previewSettings = {
+      ...current,
+      providerInstances: {
+        ...current.providerInstances,
+        [updated.id]: updated,
+      },
+    };
+    return updated;
+  },
+  cloneProviderInstance: async (params) => {
+    const current = currentPreviewSettings();
+    const source = current.providerInstances[params.instanceId];
+    if (!source) {
+      throw new Error(`找不到 Provider 实例：${params.instanceId}`);
+    }
+    if (Object.keys(current.providerInstances).length >= 64) {
+      throw new Error("Provider 实例数量已达上限（最多 64 个）");
+    }
+    const id =
+      params.newId?.trim() ||
+      `${source.driver}-${crypto.randomUUID().slice(0, 8)}`;
+    const cloned: ProviderInstanceConfig = {
+      ...source,
+      id,
+      displayName: params.displayName?.trim() || `${source.displayName} Copy`,
+      builtinDefault: false,
+      environment: source.environment.map((entry) => ({
+        ...entry,
+        secretRef: null,
+      })),
+    };
+    previewSettings = {
+      ...current,
+      providerInstances: {
+        ...current.providerInstances,
+        [id]: cloned,
+      },
+    };
+    return cloned;
+  },
+  deleteProviderInstance: async (instanceId) => {
+    const current = currentPreviewSettings();
+    const existing = current.providerInstances[instanceId];
+    if (!existing) return;
+    if (existing.builtinDefault) {
+      throw new Error("内置默认 Provider 实例不可删除，可将其禁用");
+    }
+    const next = { ...current.providerInstances };
+    delete next[instanceId];
+    previewSettings = {
+      ...current,
+      providerInstances: next,
+      defaultProviderInstanceId:
+        current.defaultProviderInstanceId === instanceId
+          ? null
+          : current.defaultProviderInstanceId,
+    };
+  },
+  setDefaultProviderInstance: async (instanceId) => {
+    const current = currentPreviewSettings();
+    const normalized = instanceId?.trim() || null;
+    if (normalized && !current.providerInstances[normalized]) {
+      throw new Error(`找不到 Provider 实例：${normalized}`);
+    }
+    previewSettings = {
+      ...current,
+      defaultProviderInstanceId: normalized,
+    };
     return previewSettings;
   },
   pickProviderExecutable: async () => null,

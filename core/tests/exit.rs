@@ -68,14 +68,14 @@ impl ProviderAdapter for ExitFixtureAdapter {
 
     fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
         Box::pin(async {
-            ProviderStatus::Available {
-                version: "1.0.0".into(),
-                executable_path: None,
-                auth: ProviderAuthStatus::Authenticated {
+            ProviderStatus::available(
+                "1.0.0",
+                None,
+                ProviderAuthStatus::Authenticated {
                     label: Some("Fixture".into()),
                     account: None,
                 },
-            }
+            )
         })
     }
 
@@ -275,11 +275,8 @@ async fn exit_summary_and_cooperative_shutdown_block_new_work() {
         runtime
             .create_thread(CreateThread {
                 workspace: folder.path().into(),
-                provider: ProviderSettings {
-                    provider: "exit-coop".into(),
-                    executable_path: None,
-                    server_url: None,
-                },
+                provider: ProviderSettings::new("exit-coop"),
+                instance_id: None,
                 permission_mode: None,
                 model_id: None,
                 reasoning_effort: None,

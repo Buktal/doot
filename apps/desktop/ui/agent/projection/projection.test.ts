@@ -42,10 +42,22 @@ function makeSnapshot(
       id: threadId,
       workspaceId: "ws-1",
       workspace: "D:\\Project\\Doot",
-      provider: { provider: "claude", executablePath: null, serverUrl: null },
+      provider: {
+        provider: "claude",
+        instanceId: "claude",
+        executablePath: null,
+        serverUrl: null,
+      },
+      instanceId: "claude",
+      instanceDisplayName: "Claude Code",
+      instanceAccentColor: "orange",
+      instanceDeleted: false,
       title,
       titleLocked: false,
       nativeSession: null,
+      permissionMode: "read_only",
+      modelId: null,
+      reasoningEffort: null,
       pinnedAt: null,
       archivedAt: null,
       createdAt: 1_000,
@@ -55,6 +67,7 @@ function makeSnapshot(
     turns,
     requests: [],
     plan,
+    capabilities: null,
     olderCursor: paging?.olderCursor ?? null,
     hasMoreHistory: paging?.hasMoreHistory ?? false,
     totalTurnCount: paging?.totalTurnCount ?? turns.length,
@@ -284,6 +297,41 @@ describe("applyStreamMessage", () => {
       receivedSeq: 4,
     });
     expect(delta.snapshot.turns[0]?.response).toBe("Hi there");
+  });
+
+  test("applies dynamic capabilitiesUpdated events onto ThreadSnapshot.capabilities", () => {
+    const base = makeSnapshot("t-cap", 1, []);
+    expect(base.capabilities).toBeNull();
+
+    const updated = applyStreamMessage(base, {
+      type: "event",
+      seq: 2,
+      change: {
+        type: "capabilitiesUpdated",
+        capabilities: {
+          textStreaming: true,
+          toolProgress: true,
+          interrupt: true,
+          approval: true,
+          question: false,
+          resume: true,
+          imageInline: true,
+          pdfInline: false,
+          maxInlineAttachmentBytes: 1024,
+          maxInlineTotalBytes: 4096,
+          modelCatalog: true,
+          slashCommands: true,
+          hotSwitchModel: false,
+          hotSwitchPermission: false,
+        },
+      },
+    });
+    expect(updated.kind).toBe("applied");
+    if (updated.kind === "applied") {
+      expect(updated.snapshot.capabilities?.toolProgress).toBe(true);
+      expect(updated.snapshot.capabilities?.slashCommands).toBe(true);
+      expect(updated.snapshot.capabilities?.imageInline).toBe(true);
+    }
   });
 
   test("projects structured turn items, append/replace deltas, cross-turn plan evolution, and failure details", () => {

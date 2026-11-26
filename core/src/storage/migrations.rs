@@ -32,7 +32,7 @@ pub const INTERRUPTED_BY_EXIT_REASON: &str = "Doot 退出时已停止本轮";
 pub const INTERRUPTED_UNSTARTED_BY_EXIT_REASON: &str = "Doot 退出时该消息尚未送达 Provider";
 
 /// Current SQLite schema version supported by this runtime build.
-pub(super) const CURRENT_SCHEMA_VERSION: i64 = 5;
+pub(super) const CURRENT_SCHEMA_VERSION: i64 = 6;
 
 /// Describes one forward schema migration step targeting `target_version`.
 /// Migrations run sequentially inside the opening transaction and advance `user_version`.
@@ -61,6 +61,10 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     Migration {
         target_version: 5,
         apply: migrate_to_v5,
+    },
+    Migration {
+        target_version: 6,
+        apply: migrate_to_v6,
     },
 ];
 
@@ -276,6 +280,20 @@ fn migrate_to_v5(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
          ALTER TABLE turns ADD COLUMN permission_mode TEXT NOT NULL DEFAULT 'read_only';
          ALTER TABLE turns ADD COLUMN attachments_json TEXT;
          ALTER TABLE turns ADD COLUMN references_json TEXT;",
+    )?;
+    Ok(())
+}
+
+/// Upgrades a v5 database to v6: adds per-thread `instance_id` binding and secret-free connection snapshot columns
+/// so threads stay bound to specific provider instances and remain readable after instance deletion.
+fn migrate_to_v6(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    tx.execute_batch(
+        "ALTER TABLE threads ADD COLUMN instance_id TEXT;
+         ALTER TABLE threads ADD COLUMN instance_display_name TEXT;
+         ALTER TABLE threads ADD COLUMN instance_accent_color TEXT;
+         ALTER TABLE threads ADD COLUMN instance_config_snapshot TEXT;
+         UPDATE threads SET instance_id = provider WHERE instance_id IS NULL;
+         CREATE INDEX idx_threads_instance_id ON threads(instance_id);",
     )?;
     Ok(())
 }

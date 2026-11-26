@@ -7,13 +7,18 @@ import { createInterface } from "node:readline";
 // once session/cancel arrives. resume: complete immediately after resuming the session.
 // crash / crash-approval: the process exits mid-turn or while awaiting approval.
 
+const SUPPORTS_RESUME = !process.argv.includes("--no-resume");
+const SUPPORTS_CONFIG = !process.argv.includes("--no-config");
+const SUPPORTS_MODES = !process.argv.includes("--no-modes");
+const SUPPORTS_COMMANDS = !process.argv.includes("--no-commands");
+
 const CAPABILITIES = {
-  loadSession: true,
+  loadSession: SUPPORTS_RESUME,
   promptCapabilities: {
     image: process.argv.includes("--image-cap"),
   },
   mcpCapabilities: {},
-  sessionCapabilities: { resume: {} },
+  sessionCapabilities: SUPPORTS_RESUME ? { resume: {} } : {},
   auth: {},
 };
 
@@ -298,6 +303,10 @@ async function runPrompt(id, text) {
       chunk(JSON.stringify({ model: currentModel, thought: currentThought, mode: currentMode }));
       return result(id, { stopReason: "end_turn" });
     }
+    if (text === "inspect-env") {
+      chunk(JSON.stringify({ tag: process.env.ACP_TEST_TAG ?? null, argv: process.argv.slice(2) }));
+      return result(id, { stopReason: "end_turn" });
+    }
     if (text.startsWith("/")) {
       chunk(`VERBATIM:${text}`);
       return result(id, { stopReason: "end_turn" });
@@ -325,30 +334,36 @@ if (process.argv.includes("--version")) {
             agentInfo: { name: "acp-fixture", version: "1.0.0" },
           });
           break;
-        case "session/new":
+        case "session/new": {
           session = randomUUID();
           currentMode = "default";
           currentModel = "gemini-2.5-pro";
           currentThought = "medium";
-          result(message.id, {
-            sessionId: session,
-            modes: {
+          const newResult = { sessionId: session };
+          if (SUPPORTS_MODES) {
+            newResult.modes = {
               availableModes: [
                 { id: "default", name: "Default" },
                 { id: "plan", name: "Plan" },
               ],
               currentModeId: currentMode,
-            },
-            configOptions: buildConfigOptions(),
-          });
-          update({
-            sessionUpdate: "available_commands_update",
-            availableCommands: [
-              { name: "plan", description: "Create a plan", input: { hint: "<goal>" } },
-              { name: "review", description: "Review workspace diff" },
-            ],
-          });
+            };
+          }
+          if (SUPPORTS_CONFIG) {
+            newResult.configOptions = buildConfigOptions();
+          }
+          result(message.id, newResult);
+          if (SUPPORTS_COMMANDS) {
+            update({
+              sessionUpdate: "available_commands_update",
+              availableCommands: [
+                { name: "plan", description: "Create a plan", input: { hint: "<goal>" } },
+                { name: "review", description: "Review workspace diff" },
+              ],
+            });
+          }
           break;
+        }
         case "session/set_mode":
           currentMode = message.params.modeId;
           result(message.id, {});

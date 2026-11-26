@@ -29,11 +29,11 @@ fn sample_thread(workspace: PathBuf, provider: &str) -> Thread {
         id: Uuid::new_v4(),
         workspace_id: None,
         workspace,
-        provider: ProviderSettings {
-            provider: provider.into(),
-            executable_path: None,
-            server_url: None,
-        },
+        provider: ProviderSettings::new(provider),
+        instance_id: provider.into(),
+        instance_display_name: None,
+        instance_accent_color: None,
+        instance_deleted: false,
         title: None,
         title_locked: false,
         native_session: None,
@@ -865,7 +865,10 @@ fn migrates_v4_database_to_v5_and_reconciles_queued_turns_on_startup() {
     }
 
     let (store, reconciled) = Store::open(&path).unwrap();
-    assert_eq!(read_schema_version(&store.connection).unwrap(), 5);
+    assert_eq!(
+        read_schema_version(&store.connection).unwrap(),
+        CURRENT_SCHEMA_VERSION
+    );
     assert_eq!(
         store.auto_vacuum_mode().unwrap(),
         SQLITE_AUTO_VACUUM_INCREMENTAL

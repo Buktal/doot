@@ -1,7 +1,15 @@
-// ACP work package replay: permission approval, cancellation, structured events, and native session resume, including process death scenarios.
-use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+//! ACP work package replay: permission approval, cancellation, structured events, native session
+//! resume, crash recovery, AND parallel generic ACP multi-instance local commands with honest
+//! dynamic capability negotiation and environment injection.
 
-use doot_adapter_acp::{AcpAdapter, AcpAgentDef};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{Arc, RwLock},
+    time::Duration,
+};
+
+use doot_adapter_acp::AcpAdapter;
 use doot_agent_runtime::{
     AgentRuntime,
     model::{
@@ -10,40 +18,83 @@ use doot_agent_runtime::{
     },
 };
 use doot_provider_api::{
-    FailureCategory, PermissionMode, PlanStepStatus, ProviderAdapter, ProviderSettings,
-    ToolCallStatus, ToolKind, TurnStatus,
+    AcpInstanceConfig, AcpSourceKind, FailureCategory, PermissionMode, PlanStepStatus,
+    ProviderAccentColor, ProviderAdapter, ProviderDriverConfig, ProviderInstanceResolver,
+    ProviderSettings, ResolvedProviderInstance, ResolvedRuntimeContext, ToolCallStatus, ToolKind,
+    TurnStatus,
 };
-use doot_runtime_testing::{crash_scenarios, protocol_round_trip, send_complete};
+use doot_runtime_testing::{crash_scenarios, next_change, protocol_round_trip, send_complete};
 use tokio::time::timeout;
 use uuid::Uuid;
+
+/// Simple in-memory resolver for parallel multi-instance generic ACP runtime integration tests.
+struct MapInstanceResolver {
+    instances: RwLock<HashMap<String, ResolvedProviderInstance>>,
+}
+
+impl MapInstanceResolver {
+    /// Initializes an in-memory instance table for runtime tests.
+    fn new(entries: Vec<ResolvedProviderInstance>) -> Self {
+        let map = entries
+            .into_iter()
+            .map(|entry| (entry.instance_id.clone(), entry))
+            .collect();
+        Self {
+            instances: RwLock::new(map),
+        }
+    }
+}
+
+impl ProviderInstanceResolver for MapInstanceResolver {
+    fn resolve(&self, instance_id: &str) -> Result<ResolvedProviderInstance, String> {
+        self.instances
+            .read()
+            .unwrap()
+            .get(instance_id)
+            .cloned()
+            .ok_or_else(|| format!("missing instance {instance_id}"))
+    }
+}
+
+/// Builds a `ProviderSettings` targeting the generic ACP `local` fixture with literal `args`.
+fn generic_acp_settings(peer: &Path, instance_id: &str, args: Vec<&str>) -> ProviderSettings {
+    ProviderSettings {
+        provider: "acp".into(),
+        instance_id: Some(instance_id.into()),
+        executable_path: Some(peer.to_path_buf()),
+        server_url: None,
+        driver_config: Some(ProviderDriverConfig::Acp(AcpInstanceConfig {
+            source: AcpSourceKind::Local,
+            command_path: Some(peer.to_string_lossy().into_owned()),
+            command_args: args.into_iter().map(str::to_string).collect(),
+            ..AcpInstanceConfig::default()
+        })),
+        runtime: ResolvedRuntimeContext::default(),
+    }
+}
 
 // The peer is a node script fixture and depends on system Node.
 #[tokio::test]
 async fn acp_round_trips_permissions_cancellation_and_resume() {
-    static FIXTURE: AcpAgentDef = AcpAgentDef::standard("acp-fixture", "ACP Fixture", "node", &[]);
     let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp.js");
-    protocol_round_trip(Arc::new(AcpAdapter::new(&FIXTURE)), &peer).await;
-    crash_scenarios(Arc::new(AcpAdapter::new(&FIXTURE)), &peer).await;
+    protocol_round_trip(Arc::new(AcpAdapter::generic()), &peer).await;
+    crash_scenarios(Arc::new(AcpAdapter::generic()), &peer).await;
 }
 
 /// Verifies ACP structured events: thought chunks closing on transition, tool_call/tool_call_update
 /// lifecycles with cumulative output diffing, plan updates, and JSON-RPC error failure classification.
 #[tokio::test]
 async fn acp_replays_structured_events_plans_and_failures() {
-    static FIXTURE: AcpAgentDef = AcpAgentDef::standard("acp-fixture", "ACP Fixture", "node", &[]);
     let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp.js");
     let folder = tempfile::tempdir().unwrap();
     let database = folder.path().join("runtime.sqlite3");
-    let adapter: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::new(&FIXTURE));
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::generic());
     let runtime = AgentRuntime::open(&database, [adapter]).unwrap();
     let thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
-            provider: ProviderSettings {
-                provider: "acp-fixture".into(),
-                executable_path: Some(peer),
-                server_url: None,
-            },
+            provider: generic_acp_settings(&peer, "acp-structured", vec![]),
+            instance_id: Some("acp-structured".into()),
             permission_mode: None,
             model_id: None,
             reasoning_effort: None,
@@ -135,8 +186,9 @@ async fn acp_replays_structured_events_plans_and_failures() {
     assert_eq!(tools["acp-web-1"].4.as_deref(), Some("Docs body"));
     assert_eq!(tools["acp-mcp-1"].0, ToolKind::Mcp);
 
-    // Plan update persisted on thread snapshot.
+    // Plan update persisted on thread snapshot, and negotiated `tool_progress` flipped to true.
     let snap = runtime.snapshot(thread).await.unwrap();
+    assert_eq!(snap.capabilities.map(|c| c.tool_progress), Some(true));
     let plan = snap
         .plan
         .expect("Expected thread execution plan from ACP plan update");
@@ -160,19 +212,18 @@ async fn acp_replays_structured_events_plans_and_failures() {
     runtime.shutdown().await;
 }
 
-/// Verifies Antigravity ACP client-side permission gate across all 4 permission modes:
+/// Verifies ACP client-side permission gate across all 4 permission modes:
 /// `read_only` switches to advertised `plan` mode, auto-allows `read`, and hard-rejects `edit`/`execute`;
 /// `auto_edit` auto-allows in-workspace `edit` while prompting out-of-workspace `edit` and `execute`;
 /// `full_access` auto-allows writes and `execute`.
 #[tokio::test]
 async fn acp_enforces_client_permission_gate_and_workspace_realpath_boundary() {
-    static FIXTURE: AcpAgentDef = AcpAgentDef::standard("acp-fixture", "ACP Fixture", "node", &[]);
     let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp.js");
     let folder = tempfile::tempdir().unwrap();
     let workspace = folder.path().join("repo");
     std::fs::create_dir_all(&workspace).unwrap();
     let database = folder.path().join("runtime.sqlite3");
-    let adapter: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::new(&FIXTURE));
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::generic());
     let runtime = AgentRuntime::open(&database, [adapter]).unwrap();
     let limit = Duration::from_secs(25);
 
@@ -180,11 +231,8 @@ async fn acp_enforces_client_permission_gate_and_workspace_realpath_boundary() {
     let ro_thread = runtime
         .create_thread(CreateThread {
             workspace: workspace.clone(),
-            provider: ProviderSettings {
-                provider: "acp-fixture".into(),
-                executable_path: Some(peer.clone()),
-                server_url: None,
-            },
+            provider: generic_acp_settings(&peer, "acp-ro", vec![]),
+            instance_id: Some("acp-ro".into()),
             permission_mode: Some(PermissionMode::ReadOnly),
             model_id: None,
             reasoning_effort: None,
@@ -209,11 +257,8 @@ async fn acp_enforces_client_permission_gate_and_workspace_realpath_boundary() {
     let auto_thread = runtime
         .create_thread(CreateThread {
             workspace: workspace.clone(),
-            provider: ProviderSettings {
-                provider: "acp-fixture".into(),
-                executable_path: Some(peer.clone()),
-                server_url: None,
-            },
+            provider: generic_acp_settings(&peer, "acp-auto", vec![]),
+            instance_id: Some("acp-auto".into()),
             permission_mode: Some(PermissionMode::AutoEdit),
             model_id: None,
             reasoning_effort: None,
@@ -300,11 +345,8 @@ async fn acp_enforces_client_permission_gate_and_workspace_realpath_boundary() {
     let full_thread = runtime
         .create_thread(CreateThread {
             workspace,
-            provider: ProviderSettings {
-                provider: "acp-fixture".into(),
-                executable_path: Some(peer),
-                server_url: None,
-            },
+            provider: generic_acp_settings(&peer, "acp-full", vec![]),
+            instance_id: Some("acp-full".into()),
             permission_mode: Some(PermissionMode::FullAccess),
             model_id: None,
             reasoning_effort: None,
@@ -319,24 +361,17 @@ async fn acp_enforces_client_permission_gate_and_workspace_realpath_boundary() {
     runtime.shutdown().await;
 }
 
-/// Verifies Antigravity ACP on-demand catalog discovery (models, thought levels, and
-/// `available_commands_update`), `session/set_config_option` model/effort switching, and
-/// verbatim `/<cmd> [args]` prompt passthrough.
+/// Verifies ACP on-demand catalog discovery (models, thought levels, and `available_commands_update`),
+/// `session/set_config_option` model/effort switching, and verbatim `/<cmd> [args]` passthrough.
 #[tokio::test]
 async fn acp_discovers_catalog_switches_config_options_and_passes_slash_commands_verbatim() {
-    static FIXTURE: AcpAgentDef =
-        AcpAgentDef::standard("acp-fixture", "ACP Fixture", "node", &["--image-cap"]);
     let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp.js");
     let folder = tempfile::tempdir().unwrap();
     let database = folder.path().join("runtime.sqlite3");
-    let adapter: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::new(&FIXTURE));
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::generic());
     let runtime = AgentRuntime::open(&database, [adapter]).unwrap();
     let limit = Duration::from_secs(25);
-    let settings = ProviderSettings {
-        provider: "acp-fixture".into(),
-        executable_path: Some(peer),
-        server_url: None,
-    };
+    let settings = generic_acp_settings(&peer, "acp-catalog", vec!["--image-cap"]);
 
     // 1. On-demand catalog probe reads models/efforts from `configOptions` + `available_commands_update`.
     let catalog = runtime
@@ -365,6 +400,7 @@ async fn acp_discovers_catalog_switches_config_options_and_passes_slash_commands
         .create_thread(CreateThread {
             workspace: folder.path().into(),
             provider: settings,
+            instance_id: Some("acp-catalog".into()),
             permission_mode: Some(PermissionMode::ReadOnly),
             model_id: Some("gemini-2.5-flash".into()),
             reasoning_effort: Some("high".into()),
@@ -379,7 +415,7 @@ async fn acp_discovers_catalog_switches_config_options_and_passes_slash_commands
     assert_eq!(config_json["model"], "gemini-2.5-flash");
     assert_eq!(config_json["thought"], "high");
 
-    // 3. Switching model and reasoning effort back to Default (`None`) must restore the session's initial defaults.
+    // 3. Switching model and reasoning effort back to Default (`None`) restores the session's initial defaults.
     runtime
         .set_thread_execution_settings(thread, None, Some(None), Some(None))
         .await
@@ -426,26 +462,18 @@ async fn acp_discovers_catalog_switches_config_options_and_passes_slash_commands
     runtime.shutdown().await;
 }
 
-/// Verifies Antigravity ACP attachment delivery under both `promptCapabilities.image = true`
-/// (sending `ContentBlock::Image` alongside path-appended text) and `promptCapabilities.image = false`
-/// (degrading images cleanly to path-only text blocks).
+/// Verifies ACP attachment delivery under both `promptCapabilities.image = true` and `false`
+/// using two distinct generic ACP `local` instances configured via literal `commandArgs`.
 #[tokio::test]
 async fn acp_negotiates_image_capability_and_degrades_when_unsupported() {
     const TINY_PNG_BASE64: &str =
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-    static WITH_IMAGE: AcpAgentDef =
-        AcpAgentDef::standard("acp-img", "ACP Image", "node", &["--image-cap"]);
-    static WITHOUT_IMAGE: AcpAgentDef =
-        AcpAgentDef::standard("acp-no-img", "ACP No Image", "node", &[]);
     let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp.js");
     let folder = tempfile::tempdir().unwrap();
     let database = folder.path().join("runtime.sqlite3");
     let runtime = AgentRuntime::open(
         &database,
-        [
-            Arc::new(AcpAdapter::new(&WITH_IMAGE)) as Arc<dyn ProviderAdapter>,
-            Arc::new(AcpAdapter::new(&WITHOUT_IMAGE)) as Arc<dyn ProviderAdapter>,
-        ],
+        [Arc::new(AcpAdapter::generic()) as Arc<dyn ProviderAdapter>],
     )
     .unwrap();
     let limit = Duration::from_secs(25);
@@ -468,11 +496,8 @@ async fn acp_negotiates_image_capability_and_degrades_when_unsupported() {
     let img_thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
-            provider: ProviderSettings {
-                provider: "acp-img".into(),
-                executable_path: Some(peer.clone()),
-                server_url: None,
-            },
+            provider: generic_acp_settings(&peer, "acp-img", vec!["--image-cap"]),
+            instance_id: Some("acp-img".into()),
             permission_mode: Some(PermissionMode::ReadOnly),
             model_id: None,
             reasoning_effort: None,
@@ -549,11 +574,8 @@ async fn acp_negotiates_image_capability_and_degrades_when_unsupported() {
     let no_img_thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
-            provider: ProviderSettings {
-                provider: "acp-no-img".into(),
-                executable_path: Some(peer),
-                server_url: None,
-            },
+            provider: generic_acp_settings(&peer, "acp-no-img", vec![]),
+            instance_id: Some("acp-no-img".into()),
             permission_mode: Some(PermissionMode::ReadOnly),
             model_id: None,
             reasoning_effort: None,
@@ -612,4 +634,198 @@ async fn acp_negotiates_image_capability_and_degrades_when_unsupported() {
     assert!(text2.contains("shot2.png"));
 
     runtime.shutdown().await;
+}
+
+/// Ticket #41 end-to-end acceptance: runs TWO parallel generic ACP `local` instances under the single
+/// `acp` driver with distinct literal args and injected env vars, verifying honest dynamic capability
+/// negotiation (minimal instance never fakes unsupported caps; rich instance reports real caps),
+/// streaming, approval, interrupt, and restart resume.
+#[tokio::test]
+async fn generic_acp_supports_parallel_local_instances_with_dynamic_capabilities_and_env() {
+    let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp.js");
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let limit = Duration::from_secs(25);
+
+    let mut minimal_runtime_settings = generic_acp_settings(
+        &peer,
+        "acp-alpha",
+        vec!["--no-resume", "--no-config", "--no-modes", "--no-commands"],
+    );
+    minimal_runtime_settings
+        .runtime
+        .environment
+        .push(("ACP_TEST_TAG".into(), "alpha-isolated".into()));
+    minimal_runtime_settings.runtime.config_fingerprint = Some("fp-alpha".into());
+
+    let mut rich_runtime_settings =
+        generic_acp_settings(&peer, "acp-beta", vec!["--image-cap", "--custom-arg with space"]);
+    rich_runtime_settings
+        .runtime
+        .environment
+        .push(("ACP_TEST_TAG".into(), "beta-isolated".into()));
+    rich_runtime_settings.runtime.config_fingerprint = Some("fp-beta".into());
+
+    let resolver = Arc::new(MapInstanceResolver::new(vec![
+        ResolvedProviderInstance {
+            instance_id: "acp-alpha".into(),
+            display_name: "Alpha Minimal ACP".into(),
+            accent_color: Some(ProviderAccentColor::Slate),
+            enabled: true,
+            sanitized_settings: minimal_runtime_settings.sanitized(),
+            runtime_settings: minimal_runtime_settings,
+        },
+        ResolvedProviderInstance {
+            instance_id: "acp-beta".into(),
+            display_name: "Beta Rich ACP".into(),
+            accent_color: Some(ProviderAccentColor::Cyan),
+            enabled: true,
+            sanitized_settings: rich_runtime_settings.sanitized(),
+            runtime_settings: rich_runtime_settings,
+        },
+    ]));
+
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::generic());
+    let runtime = AgentRuntime::open_with_resolver(&database, [adapter.clone()], resolver.clone()).unwrap();
+
+    // 1. Create two threads bound to two distinct generic ACP local instances in parallel.
+    let alpha_thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: ProviderSettings::new("acp"),
+            instance_id: Some("acp-alpha".into()),
+            permission_mode: Some(PermissionMode::Ask),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap();
+    let beta_thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: ProviderSettings::new("acp"),
+            instance_id: Some("acp-beta".into()),
+            permission_mode: Some(PermissionMode::Ask),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(alpha_thread.instance_id, "acp-alpha");
+    assert_eq!(alpha_thread.instance_display_name.as_deref(), Some("Alpha Minimal ACP"));
+    assert_eq!(beta_thread.instance_id, "acp-beta");
+    assert_eq!(beta_thread.instance_display_name.as_deref(), Some("Beta Rich ACP"));
+
+    // 2. Alpha runs `inspect-env` -> verifies env injection AND minimal negotiated capabilities (no fake caps!).
+    let alpha_turn = send_complete(&runtime, alpha_thread.id, Uuid::new_v4(), "inspect-env", limit).await;
+    assert_eq!(alpha_turn.status, TurnStatus::Completed, "{:?}", alpha_turn.error);
+    let alpha_env: serde_json::Value = serde_json::from_str(&alpha_turn.response).unwrap();
+    assert_eq!(alpha_env["tag"], "alpha-isolated");
+    let alpha_caps = runtime
+        .snapshot(alpha_thread.id)
+        .await
+        .unwrap()
+        .capabilities
+        .expect("expected negotiated capabilities on alpha snapshot");
+    assert!(alpha_caps.text_streaming);
+    assert!(alpha_caps.approval);
+    assert!(alpha_caps.interrupt);
+    assert!(!alpha_caps.resume, "alpha must not fake resume");
+    assert!(!alpha_caps.image_inline, "alpha must not fake image_inline");
+    assert!(!alpha_caps.model_catalog, "alpha must not fake model_catalog");
+    assert!(!alpha_caps.slash_commands, "alpha must not fake slash_commands");
+    assert!(!alpha_caps.hot_switch_model, "alpha must not fake hot_switch_model");
+    assert!(!alpha_caps.hot_switch_permission, "alpha must not fake hot_switch_permission");
+    assert!(!alpha_caps.tool_progress, "alpha must not fake tool_progress");
+
+    // 3. Beta runs `inspect-env` -> verifies literal arg with spaces preserved + isolated env + rich negotiated caps!
+    let beta_turn = send_complete(&runtime, beta_thread.id, Uuid::new_v4(), "inspect-env", limit).await;
+    assert_eq!(beta_turn.status, TurnStatus::Completed, "{:?}", beta_turn.error);
+    let beta_env: serde_json::Value = serde_json::from_str(&beta_turn.response).unwrap();
+    assert_eq!(beta_env["tag"], "beta-isolated");
+    let beta_argv: Vec<&str> = beta_env["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    assert!(
+        beta_argv.contains(&"--custom-arg with space"),
+        "literal commandArgs with spaces must not be shell-split: {beta_argv:?}"
+    );
+    let beta_caps = runtime
+        .snapshot(beta_thread.id)
+        .await
+        .unwrap()
+        .capabilities
+        .expect("expected negotiated capabilities on beta snapshot");
+    assert!(beta_caps.resume);
+    assert!(beta_caps.image_inline);
+    assert!(beta_caps.model_catalog);
+    assert!(beta_caps.slash_commands);
+    assert!(beta_caps.hot_switch_model);
+    assert!(beta_caps.hot_switch_permission);
+
+    // 4. Beta completes approval, interrupt, and restart resume cleanly.
+    let mut sub = runtime.subscribe(beta_thread.id).await.unwrap();
+    let approve_turn = Uuid::new_v4();
+    runtime
+        .send(beta_thread.id, approve_turn, "approve".into())
+        .await
+        .unwrap();
+    let ThreadChange::InteractionOpened { request } =
+        next_change(&mut sub, limit, |ev| matches!(ev, ThreadChange::InteractionOpened { .. })).await
+    else {
+        unreachable!()
+    };
+    runtime
+        .respond(
+            beta_thread.id,
+            request.id,
+            InteractionReply::Choose {
+                option_id: "allow_once".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let ThreadChange::InteractionOpened { request: choice } =
+        next_change(&mut sub, limit, |ev| matches!(ev, ThreadChange::InteractionOpened { .. })).await
+    else {
+        unreachable!()
+    };
+    runtime
+        .respond(
+            beta_thread.id,
+            choice.id,
+            InteractionReply::Choose {
+                option_id: "blue".into(),
+            },
+        )
+        .await
+        .unwrap();
+    next_change(&mut sub, limit, |ev| {
+        matches!(ev, ThreadChange::TurnState { status: TurnStatus::Completed, .. })
+    })
+    .await;
+
+    let interrupted = Uuid::new_v4();
+    runtime
+        .send(beta_thread.id, interrupted, "interrupt".into())
+        .await
+        .unwrap();
+    runtime.interrupt(beta_thread.id, interrupted).await.unwrap();
+    next_change(&mut sub, limit, |ev| {
+        matches!(ev, ThreadChange::TurnState { status: TurnStatus::Interrupted, .. })
+    })
+    .await;
+
+    runtime.shutdown().await;
+    drop(runtime);
+
+    // Restart runtime and resume beta's native session.
+    let reopened = AgentRuntime::open_with_resolver(&database, [adapter], resolver).unwrap();
+    let resumed = send_complete(&reopened, beta_thread.id, Uuid::new_v4(), "resume", limit).await;
+    assert_eq!(resumed.status, TurnStatus::Completed);
+    assert_eq!(resumed.response, "resumed");
+    reopened.shutdown().await;
 }

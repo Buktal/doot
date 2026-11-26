@@ -7,6 +7,7 @@ fn settings(url: Option<&str>) -> ProviderSettings {
         provider: "opencode".into(),
         executable_path: None,
         server_url: url.map(Into::into),
+        ..ProviderSettings::default()
     }
 }
 

@@ -112,7 +112,7 @@ export function resolveProviderSeedExecutionSettings(
   settings: DesktopSettings,
   providerId: string,
 ): ProviderExecutionSeed {
-  const pref = settings.providers[providerId];
+  const pref = settings.providerInstances[providerId];
   return {
     permissionMode: pref?.lastPermissionMode ?? "read_only",
     modelId: pref?.lastModelId?.trim() || null,

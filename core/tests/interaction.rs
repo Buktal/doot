@@ -67,11 +67,7 @@ impl ProviderAdapter for InteractionReplayAdapter {
 
     // Reports unavailable for probe since this adapter is strictly for deterministic protocol replay.
     fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
-        Box::pin(async {
-            ProviderStatus::Unavailable {
-                reason: "interaction-replay".into(),
-            }
-        })
+        Box::pin(async { ProviderStatus::unavailable("interaction-replay") })
     }
 
     // Spawns a deterministic session handling multi-question prompts, FIFO queues, and hanging interrupts.

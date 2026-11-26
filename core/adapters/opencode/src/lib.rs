@@ -53,6 +53,7 @@ impl ProviderAdapter for OpenCodeAdapter {
             supports_server_url: true,
             capabilities: ProviderCapabilities {
                 text_streaming: true,
+                tool_progress: true,
                 interrupt: true,
                 approval: true,
                 question: true,
@@ -99,7 +100,7 @@ impl ProviderAdapter for OpenCodeAdapter {
 
     fn probe(&self, settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
         Box::pin(async move {
-            let result = async {
+            let result: Result<_, String> = async {
                 if let Some(url) = settings.server_url.as_deref().filter(|url| !url.is_empty()) {
                     let (_, version) = Endpoint::external(url)?.version(None).await?;
                     return Ok((version, None));
@@ -112,12 +113,12 @@ impl ProviderAdapter for OpenCodeAdapter {
             }
             .await;
             match result {
-                Ok((version, executable_path)) => ProviderStatus::Available {
+                Ok((version, executable_path)) => ProviderStatus::available(
                     version,
                     executable_path,
-                    auth: ProviderAuthStatus::Unknown { detail: None },
-                },
-                Err(reason) => ProviderStatus::Unavailable { reason },
+                    ProviderAuthStatus::Unknown { detail: None },
+                ),
+                Err(reason) => ProviderStatus::unavailable(reason),
             }
         })
     }
