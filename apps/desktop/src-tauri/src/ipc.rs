@@ -17,7 +17,7 @@ use doot_agent_runtime::{
         ProviderDescription, ProviderSettings, ProviderStatus, StorageQuotaStatus, StreamMessage,
         Thread, ThreadDeletePreview, ThreadExportFormat, ThreadExportResult, ThreadHistoryPage,
         ThreadSearchQuery, ThreadSearchResponse, ThreadSnapshot, TurnInput, TurnItemDetail,
-        Workspace,
+        Workspace, WorkspaceFileSearchResponse, WorkspaceReference, WorkspaceReferenceValidation,
     },
 };
 
@@ -110,6 +110,38 @@ pub async fn agent_remove_workspace(
     require_main_window(&window).map_err(str::to_string)?;
     runtime
         .remove_workspace(workspace_id)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Searches files and directories inside a local workspace for `@` reference completion.
+#[tauri::command]
+pub async fn agent_search_workspace_files(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    workspace_path: PathBuf,
+    query: String,
+    force_rescan: Option<bool>,
+    limit: Option<usize>,
+) -> Result<WorkspaceFileSearchResponse, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .search_workspace_files(workspace_path, query, force_rescan.unwrap_or(false), limit)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Batch-validates structured workspace references before turn submission.
+#[tauri::command]
+pub async fn agent_validate_workspace_references(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    workspace_path: PathBuf,
+    references: Vec<WorkspaceReference>,
+) -> Result<Vec<WorkspaceReferenceValidation>, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .validate_workspace_references(workspace_path, references)
         .await
         .map_err(ipc_error)
 }

@@ -637,3 +637,45 @@ pub struct ThreadExportResult {
     #[ts(type = "number")]
     pub bytes_written: u64,
 }
+
+/// One indexed file or directory inside a canonical local workspace returned by `@` reference search.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct WorkspaceFileEntry {
+    pub relative_path: String,
+    pub label: String,
+    pub kind: WorkspaceReferenceKind,
+}
+
+/// Bounded response returned by `AgentRuntime::search_workspace_files`.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct WorkspaceFileSearchResponse {
+    pub query: String,
+    pub entries: Vec<WorkspaceFileEntry>,
+    pub truncated: bool,
+    pub rescanned: bool,
+}
+
+/// Structured reason categorizing why a workspace reference failed pre-submit validation.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum WorkspaceReferenceIssue {
+    Missing,
+    OutOfWorkspace,
+    Unreadable,
+}
+
+/// Per-reference validation status returned before turn submission.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct WorkspaceReferenceValidation {
+    pub relative_path: String,
+    pub valid: bool,
+    pub kind: Option<WorkspaceReferenceKind>,
+    pub issue: Option<WorkspaceReferenceIssue>,
+}

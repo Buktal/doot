@@ -1,6 +1,8 @@
 /**
- * Composer controls barrel exporting permission mode selector, Full Access confirmation dialog, and queued banner.
+ * Composer controls barrel exporting the Lexical rich-token editor, virtualized token popover,
+ * permission mode selector, Full Access confirmation dialog, and queued banner.
  */
+export * from "./editor";
 export {
   FullAccessConfirmDialog,
   type FullAccessConfirmDialogProps,

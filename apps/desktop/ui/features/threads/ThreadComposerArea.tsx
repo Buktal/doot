@@ -11,19 +11,29 @@ import {
   Square,
   X,
 } from "lucide-react";
+import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { PermissionMode, Thread } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { PermissionModeSelector } from "@/features/composer";
+import {
+  ComposerEditor,
+  type ComposerEditorChange,
+  type ComposerEditorHandle,
+  type ComposerRichDraftPayload,
+  PermissionModeSelector,
+} from "@/features/composer";
 import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
+import { cn } from "@/lib/utils";
 
 interface ThreadComposerAreaProps {
   thread: Thread;
+  workspacePath: string | null;
   providerLabel: string;
   isArchived: boolean;
   isRestoringArchive: boolean;
   quotaReadOnly: boolean;
+  hiddenByInteraction?: boolean;
   activeTurnRunning: boolean;
   isStopping: boolean;
   exitSettling: boolean;
@@ -31,14 +41,15 @@ interface ThreadComposerAreaProps {
   permissionModeUpdating: boolean;
   sendDisabled: boolean;
   draft: string;
+  richDraft?: ComposerRichDraftPayload | null;
   draftTruncated: boolean;
   sendError: string | null;
   canRestoreArchived: boolean;
+  composerEditorRef?: RefObject<ComposerEditorHandle | null>;
   onRestoreArchived: () => void;
   onOpenArchiveSettings: () => void;
   onPermissionModeChange: (nextMode: PermissionMode) => void;
-  onDraftChange: (nextDraft: string) => void;
-  onComposerKeyDown: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  onDraftChange: (change: ComposerEditorChange) => void;
   onDismissDraftTruncated: () => void;
   onDismissSendError: () => void;
   onInterrupt: () => void;
@@ -48,10 +59,12 @@ interface ThreadComposerAreaProps {
 // Renders the active thread's bottom footer in archived read-only, quota read-only, or interactive composer mode.
 export function ThreadComposerArea({
   thread,
+  workspacePath,
   providerLabel,
   isArchived,
   isRestoringArchive,
   quotaReadOnly,
+  hiddenByInteraction = false,
   activeTurnRunning,
   isStopping,
   exitSettling,
@@ -59,14 +72,15 @@ export function ThreadComposerArea({
   permissionModeUpdating,
   sendDisabled,
   draft,
+  richDraft = null,
   draftTruncated,
   sendError,
   canRestoreArchived,
+  composerEditorRef,
   onRestoreArchived,
   onOpenArchiveSettings,
   onPermissionModeChange,
   onDraftChange,
-  onComposerKeyDown,
   onDismissDraftTruncated,
   onDismissSendError,
   onInterrupt,
@@ -78,7 +92,11 @@ export function ThreadComposerArea({
     : t("thread.stopLabel");
 
   return (
-    <div className="shrink-0 px-6 pb-5">
+    <div
+      data-testid="thread-composer-area"
+      aria-hidden={hiddenByInteraction || undefined}
+      className={cn("shrink-0 px-6 pb-5", hiddenByInteraction && "hidden")}
+    >
       {isArchived ? (
         <div
           data-testid="archived-composer-readonly"
@@ -179,16 +197,20 @@ export function ThreadComposerArea({
             </div>
           )}
 
-          <textarea
-            rows={2}
+          <ComposerEditor
+            ref={composerEditorRef}
+            editorKey={thread.id}
+            workspacePath={workspacePath}
             value={draft}
-            onChange={(event) => onDraftChange(event.target.value)}
-            onKeyDown={onComposerKeyDown}
+            richDraft={richDraft}
             placeholder={t("thread.composerPlaceholder", {
               provider: providerLabel,
             })}
-            aria-label={t("home.composerLabel")}
-            className="w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-ui-reading text-foreground placeholder:text-subtle-foreground focus:outline-none"
+            ariaLabel={t("home.composerLabel")}
+            disabled={exitSettling}
+            minRows={2}
+            onChange={onDraftChange}
+            onSubmit={onSend}
           />
 
           <div className="flex items-center justify-between gap-2 px-3 pb-2.5">

@@ -20,11 +20,12 @@ import {
   Settings,
   SlidersHorizontal,
   Sparkles,
+  X,
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sendTurn } from "@/agent/client";
-import type { PermissionMode } from "@/agent/types";
+import type { PermissionMode, WorkspaceReference } from "@/agent/types";
 import { BrandWatermark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,8 +37,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import {
+  ComposerEditor,
+  type ComposerEditorHandle,
+  type ComposerRichDraftPayload,
   PermissionModeSelector,
   resolveProviderSeedPermissionMode,
+  validateReferencesBeforeSubmit,
 } from "@/features/composer";
 import type { CoreProviderId } from "@/features/providers/providerCatalog";
 import { readinessBadgeSpec } from "@/features/providers/providerReadiness";
@@ -51,8 +56,7 @@ import {
 } from "@/features/threads";
 import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
 import { truncatePathMiddle } from "@/features/workspaces/workspaceUtils";
-import { isImeComposing } from "@/lib/shortcuts";
-import { cn } from "@/lib/utils";
+import { cn, extractErrorMessage } from "@/lib/utils";
 
 // Picks a natural time-of-day greeting translation key based on local wall-clock hour.
 function greetingKeyForHour(hour: number): string {
@@ -91,18 +95,24 @@ export function HomeView() {
     refreshWorkspaces,
   } = useWorkspaces();
   const [draft, setDraft] = useState("");
+  const [richDraft, setRichDraft] = useState<ComposerRichDraftPayload | null>(
+    null,
+  );
+  const [composerError, setComposerError] = useState<string | null>(null);
   const [noticeVisible, setNoticeVisible] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [permissionOverrides, setPermissionOverrides] = useState<
     Partial<Record<CoreProviderId, PermissionMode>>
   >({});
   const submitGuardRef = useRef<TurnSubmitGuard>(new TurnSubmitGuard());
+  const composerEditorRef = useRef<ComposerEditorHandle | null>(null);
 
   const selectedPermissionMode =
     permissionOverrides[activeProvider.meta.id] ??
     resolveProviderSeedPermissionMode(settings, activeProvider.meta.id);
 
-  const hasDraft = draft.trim().length > 0;
+  const hasDraft =
+    draft.trim().length > 0 || (richDraft?.references.length ?? 0) > 0;
   const busy = isBusy || isSubmitting;
   const greetingKey = greetingKeyForHour(new Date().getHours());
   const activeBadge = readinessBadgeSpec(activeProvider.readiness.kind);
@@ -156,13 +166,43 @@ export function HomeView() {
       return;
     }
 
-    const promptToSend = draft;
+    const liveSnapshot = composerEditorRef.current?.getSnapshot();
+    const promptToSend = liveSnapshot?.text ?? draft;
+    const rawReferences: WorkspaceReference[] =
+      liveSnapshot?.references ?? richDraft?.references ?? [];
+    const richDraftSnapshot: ComposerRichDraftPayload | null = liveSnapshot
+      ? {
+          editorStateJson: liveSnapshot.editorStateJson,
+          references: liveSnapshot.references,
+        }
+      : richDraft;
     const providerId = activeProvider.meta.id;
     const permissionModeToSubmit = selectedPermissionMode;
     const guard = submitGuardRef.current;
 
     setIsSubmitting(true);
+    setComposerError(null);
     try {
+      let validatedReferences: WorkspaceReference[] = [];
+      if (rawReferences.length > 0) {
+        const validation = await validateReferencesBeforeSubmit({
+          workspacePath: activeWorkspace.path,
+          references: rawReferences,
+          applyValidations: (validations) =>
+            composerEditorRef.current?.applyReferenceValidations(validations) ??
+            0,
+        });
+        if (!validation.ok) {
+          setComposerError(
+            t("composer.invalidReferencesBlocked", {
+              count: validation.invalidCount,
+            }),
+          );
+          return;
+        }
+        validatedReferences = validation.references;
+      }
+
       const created = await createWorkspaceThread({
         workspace: activeWorkspace,
         providerId,
@@ -174,10 +214,24 @@ export function HomeView() {
         guard,
         threadId: created.id,
         readDraft: () => promptToSend,
-        send: sendTurn,
+        send: (params) =>
+          sendTurn({
+            ...params,
+            input: {
+              prompt: params.prompt,
+              attachments: [],
+              references: validatedReferences,
+              permissionMode: permissionModeToSubmit,
+              modelId: null,
+              reasoningEffort: null,
+            },
+          }),
         onSubmittingChange: () => {},
         onBeforeSend: () => {
           setDraft("");
+          setRichDraft(null);
+          setComposerError(null);
+          composerEditorRef.current?.clear();
           setNoticeVisible(false);
           setThreadSendError(created.id, null);
         },
@@ -189,13 +243,13 @@ export function HomeView() {
           );
         },
         onFailure: (message, submission) => {
-          // Hand off the failed prompt and its original turnId to ThreadView so retry stays idempotent.
+          // Hand off the failed prompt, Lexical rich draft, and original turnId to ThreadView so retry stays idempotent.
           threadSubmitRegistry.seedPending(
             created.id,
             submission.prompt,
             submission.turnId,
           );
-          setThreadDraft(created.id, submission.prompt);
+          setThreadDraft(created.id, submission.prompt, richDraftSnapshot);
           setThreadSendError(created.id, message);
         },
         fallbackError: t("errors.sendTurnFailed"),
@@ -203,19 +257,12 @@ export function HomeView() {
       if (sent) {
         await refreshWorkspaces();
       }
+    } catch (error) {
+      setComposerError(
+        extractErrorMessage(error) || t("errors.sendTurnFailed"),
+      );
     } finally {
       setIsSubmitting(false);
-    }
-  };
-
-  // Handles Enter to create a thread and send the first turn while yielding cleanly to CJK IME composition.
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (isImeComposing(event.nativeEvent)) return;
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      if (hasDraft) {
-        void handleCreateOrPrompt();
-      }
     }
   };
 
@@ -406,20 +453,51 @@ export function HomeView() {
                 </div>
               )
             )}
-            <textarea
-              rows={3}
+            {composerError && (
+              <div
+                data-testid="home-composer-error"
+                className="flex items-start justify-between gap-2 border-b border-border-subtle px-3.5 py-2 text-ui-xs text-destructive"
+              >
+                <span className="min-w-0 whitespace-pre-wrap break-words">
+                  {composerError}
+                </span>
+                <button
+                  type="button"
+                  aria-label={t("errors.dismiss")}
+                  onClick={() => setComposerError(null)}
+                  className="shrink-0 rounded-sm p-0.5 text-destructive hover:bg-surface-hover"
+                >
+                  <X className="size-3" />
+                </button>
+              </div>
+            )}
+            <ComposerEditor
+              ref={composerEditorRef}
+              editorKey="home-composer"
+              workspacePath={activeWorkspace?.path ?? null}
               value={draft}
+              richDraft={richDraft}
               disabled={quotaReadOnly}
-              onChange={(event) => {
-                const next = event.target.value;
-                setDraft(next);
-                submitGuardRef.current.onDraftChanged(next);
-                if (noticeVisible) setNoticeVisible(false);
-              }}
-              onKeyDown={handleKeyDown}
+              minRows={3}
               placeholder={t("home.composerPlaceholder")}
-              aria-label={t("home.composerLabel")}
-              className="w-full resize-none bg-transparent px-3.5 pt-3 pb-2 text-ui-reading text-card-foreground placeholder:text-subtle-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              ariaLabel={t("home.composerLabel")}
+              onChange={(change) => {
+                setDraft(change.text);
+                setRichDraft({
+                  editorStateJson: change.editorStateJson,
+                  references: change.references,
+                });
+                submitGuardRef.current.onDraftChanged(change.text);
+                if (noticeVisible) setNoticeVisible(false);
+                if (composerError && !change.hasInvalidReferences) {
+                  setComposerError(null);
+                }
+              }}
+              onSubmit={() => {
+                if (hasDraft) {
+                  void handleCreateOrPrompt();
+                }
+              }}
             />
 
             <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5">
@@ -560,7 +638,9 @@ export function HomeView() {
           <button
             type="button"
             onClick={() => {
-              setDraft(t("home.pillFixBugPrompt"));
+              const prompt = t("home.pillFixBugPrompt");
+              setDraft(prompt);
+              composerEditorRef.current?.setText(prompt);
               setNoticeVisible(false);
             }}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-ui-control text-muted-foreground transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -572,7 +652,9 @@ export function HomeView() {
           <button
             type="button"
             onClick={() => {
-              setDraft(t("home.pillReviewPrompt"));
+              const prompt = t("home.pillReviewPrompt");
+              setDraft(prompt);
+              composerEditorRef.current?.setText(prompt);
               setNoticeVisible(false);
             }}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-ui-control text-muted-foreground transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -584,7 +666,9 @@ export function HomeView() {
           <button
             type="button"
             onClick={() => {
-              setDraft(t("home.pillArchPrompt"));
+              const prompt = t("home.pillArchPrompt");
+              setDraft(prompt);
+              composerEditorRef.current?.setText(prompt);
               setNoticeVisible(false);
             }}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-ui-control text-muted-foreground transition-colors hover:border-border-hover hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

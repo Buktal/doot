@@ -3,12 +3,18 @@
  * Enforces an explicit 64-thread LRU eviction cap and a 256 KiB UTF-8 per-draft byte limit
  * with Unicode-scalar-safe truncation so surrogate pairs and CJK characters are never corrupted.
  */
+import type { WorkspaceReference } from "@/agent/types";
 
 /** Maximum number of threads whose unsent composer drafts are retained simultaneously in memory. */
 export const MAX_THREAD_DRAFTS = 64;
 
 /** Maximum UTF-8 byte length allowed for one thread's in-memory composer draft (256 KiB). */
 export const MAX_THREAD_DRAFT_BYTES = 256 * 1024;
+
+export interface ComposerRichDraft {
+  editorStateJson: string;
+  references: WorkspaceReference[];
+}
 
 export interface DraftTruncationResult {
   text: string;
@@ -18,6 +24,7 @@ export interface DraftTruncationResult {
 
 export interface BoundedDraftState {
   drafts: Record<string, string>;
+  richDrafts?: Record<string, ComposerRichDraft>;
   order: string[];
   truncated: Record<string, true>;
 }
@@ -72,15 +79,17 @@ export function truncateDraftToUtf8ByteLimit(
   };
 }
 
-// Upserts one thread's draft with 256 KiB UTF-8 truncation and 64-thread LRU eviction.
+// Upserts one thread's draft (and optional serialized Lexical state) with 256 KiB UTF-8 truncation and 64-thread LRU eviction.
 export function upsertBoundedDraft(
   state: BoundedDraftState,
   threadId: string,
   rawDraft: string,
   maxThreads: number = MAX_THREAD_DRAFTS,
   maxBytes: number = MAX_THREAD_DRAFT_BYTES,
+  richDraft?: ComposerRichDraft | null,
 ): BoundedDraftState {
-  if (rawDraft.length === 0) {
+  const hasReferences = Boolean(richDraft && richDraft.references.length > 0);
+  if (rawDraft.length === 0 && !hasReferences) {
     return removeBoundedDraft(state, threadId);
   }
 
@@ -89,6 +98,24 @@ export function upsertBoundedDraft(
     ...state.drafts,
     [threadId]: text,
   };
+  const nextRichDrafts: Record<string, ComposerRichDraft> = {
+    ...(state.richDrafts ?? {}),
+  };
+  // Only retain serialized Lexical JSON when the draft stayed within the 256 KiB UTF-8 budget.
+  if (
+    !truncated &&
+    richDraft &&
+    richDraft.editorStateJson.length > 0 &&
+    utf8ByteLength(richDraft.editorStateJson) <= maxBytes
+  ) {
+    nextRichDrafts[threadId] = {
+      editorStateJson: richDraft.editorStateJson,
+      references: richDraft.references.map((ref) => ({ ...ref })),
+    };
+  } else {
+    delete nextRichDrafts[threadId];
+  }
+
   const nextOrder = state.order.filter((id) => id !== threadId);
   nextOrder.push(threadId);
 
@@ -103,34 +130,45 @@ export function upsertBoundedDraft(
     const victim = nextOrder.shift();
     if (victim !== undefined) {
       delete nextDrafts[victim];
+      delete nextRichDrafts[victim];
       delete nextTruncated[victim];
     }
   }
 
   return {
     drafts: nextDrafts,
+    richDrafts: nextRichDrafts,
     order: nextOrder,
     truncated: nextTruncated,
   };
 }
 
-// Removes a thread's draft, LRU entry, and truncation notice immediately.
+// Removes a thread's draft, serialized rich state, LRU entry, and truncation notice immediately.
 export function removeBoundedDraft(
   state: BoundedDraftState,
   threadId: string,
 ): BoundedDraftState {
   const hasDraft = threadId in state.drafts;
+  const hasRich = Boolean(state.richDrafts && threadId in state.richDrafts);
   const hasTruncated = threadId in state.truncated;
-  if (!hasDraft && !hasTruncated) {
+  if (!hasDraft && !hasRich && !hasTruncated) {
     return state;
   }
   const nextDrafts = hasDraft ? { ...state.drafts } : state.drafts;
   if (hasDraft) delete nextDrafts[threadId];
+  const nextRichDrafts = hasRich
+    ? { ...(state.richDrafts ?? {}) }
+    : state.richDrafts;
+  if (hasRich && nextRichDrafts) delete nextRichDrafts[threadId];
   const nextTruncated = hasTruncated ? { ...state.truncated } : state.truncated;
   if (hasTruncated) delete nextTruncated[threadId];
   return {
     drafts: nextDrafts,
-    order: hasDraft ? state.order.filter((id) => id !== threadId) : state.order,
+    richDrafts: nextRichDrafts,
+    order:
+      hasDraft || hasRich
+        ? state.order.filter((id) => id !== threadId)
+        : state.order,
     truncated: nextTruncated,
   };
 }
@@ -147,6 +185,7 @@ export function clearDraftTruncatedNotice(
   delete nextTruncated[threadId];
   return {
     drafts: state.drafts,
+    richDrafts: state.richDrafts,
     order: state.order,
     truncated: nextTruncated,
   };

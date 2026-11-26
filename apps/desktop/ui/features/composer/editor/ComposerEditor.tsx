@@ -1,0 +1,587 @@
+/**
+ * Shared Lexical rich-token composer editor used by both HomeView and ThreadComposerArea.
+ * Supports atomic inline `WorkspaceReferenceNode` tokens, `@` virtualized popover, CJK IME safety,
+ * auto-grow scroll, in-workspace drag-drop conversion, bounded in-memory draft hydration, and
+ * extension hooks for Ticket #38 slash command nodes/plugins.
+ */
+import { LexicalComposer } from "@lexical/react/LexicalComposer";
+import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
+import { ContentEditable } from "@lexical/react/LexicalContentEditable";
+import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
+import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin";
+import { PlainTextPlugin } from "@lexical/react/LexicalPlainTextPlugin";
+import {
+  $createParagraphNode,
+  $createTextNode,
+  $getRoot,
+  $getSelection,
+  $isRangeSelection,
+  CLEAR_HISTORY_COMMAND,
+  COMMAND_PRIORITY_HIGH,
+  COMMAND_PRIORITY_LOW,
+  COMPOSITION_END_COMMAND,
+  COMPOSITION_START_COMMAND,
+  KEY_ENTER_COMMAND,
+  type Klass,
+  type LexicalEditor,
+  type LexicalNode,
+} from "lexical";
+import {
+  forwardRef,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
+import { validateWorkspaceReferences } from "@/agent/client";
+import type {
+  WorkspaceReference,
+  WorkspaceReferenceValidation,
+} from "@/agent/types";
+import { isImeComposing } from "@/lib/shortcuts";
+import { cn } from "@/lib/utils";
+import { ComposerClipboardPlugin } from "./ComposerClipboardPlugin";
+import {
+  buildInvalidReferenceIssueMap,
+  normalizeWorkspaceRelativePath,
+} from "./referenceMarkdown";
+import {
+  resolveDroppedWorkspacePaths,
+  shouldSubmitComposerEnter,
+} from "./tokenTriggers";
+import { WorkspaceMentionPlugin } from "./WorkspaceMentionPlugin";
+import {
+  $applyWorkspaceReferenceIssues,
+  $collectWorkspaceReferenceNodes,
+  $collectWorkspaceReferences,
+  $createWorkspaceReferenceNode,
+  $getComposerPromptMarkdown,
+  WorkspaceReferenceNode,
+} from "./WorkspaceReferenceNode";
+
+const PROGRAMMATIC_UPDATE_TAG = "doot-composer-programmatic";
+
+export interface ComposerRichDraftPayload {
+  editorStateJson: string;
+  references: WorkspaceReference[];
+}
+
+export interface ComposerEditorChange {
+  text: string;
+  editorStateJson: string;
+  references: WorkspaceReference[];
+  hasInvalidReferences: boolean;
+}
+
+export interface ComposerEditorHandle {
+  focus: () => void;
+  clear: () => void;
+  setText: (text: string) => void;
+  insertWorkspaceReference: (reference: WorkspaceReference) => void;
+  applyReferenceValidations: (
+    validations: readonly WorkspaceReferenceValidation[],
+  ) => number;
+  getSnapshot: () => ComposerEditorChange;
+}
+
+export interface ComposerEditorProps {
+  editorKey: string;
+  workspacePath: string | null;
+  value: string;
+  richDraft?: ComposerRichDraftPayload | null;
+  placeholder: string;
+  ariaLabel: string;
+  disabled?: boolean;
+  minRows?: 2 | 3;
+  className?: string;
+  extraNodes?: readonly Klass<LexicalNode>[];
+  extraPlugins?: ReactNode;
+  onChange: (change: ComposerEditorChange) => void;
+  onSubmit: () => void;
+  onDropNonWorkspaceFiles?: (files: FileList) => void;
+  onPasteFiles?: (event: ClipboardEvent) => void;
+}
+
+// Replaces editor contents with plain text paragraphs without triggering user-edit loops.
+function replaceEditorWithPlainText(editor: LexicalEditor, text: string): void {
+  editor.update(
+    () => {
+      const root = $getRoot();
+      root.clear();
+      const lines = text.split("\n");
+      for (const line of lines) {
+        const paragraph = $createParagraphNode();
+        if (line.length > 0) {
+          paragraph.append($createTextNode(line));
+        }
+        root.append(paragraph);
+      }
+      root.selectEnd();
+    },
+    { tag: PROGRAMMATIC_UPDATE_TAG },
+  );
+}
+
+// Reads the current prompt Markdown, serialized JSON, structured references, and invalid-token flag.
+function readEditorSnapshot(editor: LexicalEditor): ComposerEditorChange {
+  const editorState = editor.getEditorState();
+  let text = "";
+  let references: WorkspaceReference[] = [];
+  let hasInvalidReferences = false;
+  editorState.read(() => {
+    text = $getComposerPromptMarkdown();
+    references = $collectWorkspaceReferences();
+    hasInvalidReferences = $collectWorkspaceReferenceNodes().some(
+      (node) => node.getInvalidIssue() !== null,
+    );
+  });
+  return {
+    text,
+    editorStateJson: JSON.stringify(editorState.toJSON()),
+    references,
+    hasInvalidReferences,
+  };
+}
+
+// Extracts candidate filesystem paths from a browser/WebView DragEvent DataTransfer payload.
+function extractDroppedPathsFromTransfer(dataTransfer: DataTransfer): string[] {
+  const paths: string[] = [];
+  const uriList = dataTransfer.getData("text/uri-list");
+  if (uriList) {
+    for (const line of uriList.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (trimmed && !trimmed.startsWith("#")) {
+        paths.push(trimmed);
+      }
+    }
+  }
+  const plainText = dataTransfer.getData("text/plain");
+  if (plainText && paths.length === 0) {
+    for (const line of plainText.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (trimmed) {
+        paths.push(trimmed);
+      }
+    }
+  }
+  for (const file of Array.from(dataTransfer.files)) {
+    const hostPath = (file as File & { path?: unknown }).path;
+    if (typeof hostPath === "string" && hostPath.trim().length > 0) {
+      paths.push(hostPath.trim());
+    }
+  }
+  return paths;
+}
+
+interface ComposerInnerBridgeProps {
+  editorKey: string;
+  value: string;
+  richDraft?: ComposerRichDraftPayload | null;
+  disabled: boolean;
+  popoverOpenRef: React.RefObject<boolean>;
+  onChange: (change: ComposerEditorChange) => void;
+  onSubmit: () => void;
+  editorHandleRef: React.ForwardedRef<ComposerEditorHandle>;
+}
+
+// Internal Lexical plugin bridging imperative handles, draft hydration, IME-safe Enter submit, and change listeners.
+function ComposerInnerBridge({
+  editorKey,
+  value,
+  richDraft,
+  disabled,
+  popoverOpenRef,
+  onChange,
+  onSubmit,
+  editorHandleRef,
+}: ComposerInnerBridgeProps) {
+  const [editor] = useLexicalComposerContext();
+  const composingRef = useRef(false);
+  const lastEmittedTextRef = useRef<string>(value);
+  const lastHydratedKeyRef = useRef<string | null>(null);
+  const onChangeRef = useRef(onChange);
+  const onSubmitRef = useRef(onSubmit);
+  onChangeRef.current = onChange;
+  onSubmitRef.current = onSubmit;
+
+  // Keeps Lexical editability synchronized with the disabled prop.
+  useEffect(() => {
+    editor.setEditable(!disabled);
+  }, [disabled, editor]);
+
+  // Tracks Lexical composition events for CJK IME Enter protection.
+  useEffect(() => {
+    const unregisterStart = editor.registerCommand(
+      COMPOSITION_START_COMMAND,
+      () => {
+        composingRef.current = true;
+        return false;
+      },
+      COMMAND_PRIORITY_LOW,
+    );
+    const unregisterEnd = editor.registerCommand(
+      COMPOSITION_END_COMMAND,
+      () => {
+        composingRef.current = false;
+        return false;
+      },
+      COMMAND_PRIORITY_LOW,
+    );
+    return () => {
+      unregisterStart();
+      unregisterEnd();
+    };
+  }, [editor]);
+
+  // Hydrates editor state when switching threads/keys (restoring rich JSON tokens if available).
+  useEffect(() => {
+    if (lastHydratedKeyRef.current === editorKey) {
+      return;
+    }
+    lastHydratedKeyRef.current = editorKey;
+    if (richDraft?.editorStateJson) {
+      try {
+        const parsed = editor.parseEditorState(richDraft.editorStateJson);
+        editor.setEditorState(parsed, { tag: PROGRAMMATIC_UPDATE_TAG });
+        editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
+        lastEmittedTextRef.current = readEditorSnapshot(editor).text;
+        return;
+      } catch {
+        // Fall back cleanly to plain-text draft hydration if serialized state is incompatible.
+      }
+    }
+    replaceEditorWithPlainText(editor, value);
+    editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
+    lastEmittedTextRef.current = value;
+  }, [editor, editorKey, richDraft, value]);
+
+  // Synchronizes external draft resets (e.g. send clear, starter pills, or 256 KiB truncation).
+  useEffect(() => {
+    if (value === lastEmittedTextRef.current) {
+      return;
+    }
+    replaceEditorWithPlainText(editor, value);
+    lastEmittedTextRef.current = value;
+  }, [editor, value]);
+
+  // Emits structured text + rich JSON + workspace references on every user-driven update.
+  useEffect(() => {
+    return editor.registerUpdateListener(
+      ({ dirtyElements, dirtyLeaves, tags }) => {
+        if (tags.has(PROGRAMMATIC_UPDATE_TAG)) return;
+        if (dirtyElements.size === 0 && dirtyLeaves.size === 0) return;
+        const snapshot = readEditorSnapshot(editor);
+        lastEmittedTextRef.current = snapshot.text;
+        onChangeRef.current(snapshot);
+      },
+    );
+  }, [editor]);
+
+  // Submits on plain Enter while yielding to Shift+Enter, modifiers, open popovers, and CJK IME composition.
+  useEffect(() => {
+    return editor.registerCommand(
+      KEY_ENTER_COMMAND,
+      (event) => {
+        if (disabled) return false;
+        const composing =
+          composingRef.current ||
+          editor.isComposing() ||
+          Boolean(event && isImeComposing(event));
+        const snapshot = readEditorSnapshot(editor);
+        const shouldSubmit = shouldSubmitComposerEnter({
+          shiftKey: event?.shiftKey,
+          ctrlKey: event?.ctrlKey,
+          metaKey: event?.metaKey,
+          altKey: event?.altKey,
+          isComposing: composing,
+          popoverOpen: popoverOpenRef.current,
+          hasContent:
+            snapshot.text.trim().length > 0 || snapshot.references.length > 0,
+        });
+        if (!shouldSubmit) {
+          return false;
+        }
+        event?.preventDefault();
+        onSubmitRef.current();
+        return true;
+      },
+      COMMAND_PRIORITY_HIGH,
+    );
+  }, [disabled, editor, popoverOpenRef]);
+
+  // Exposes imperative focus, clear, text replacement, reference insertion, and validation marking to callers.
+  useImperativeHandle(
+    editorHandleRef,
+    () => ({
+      focus: () => {
+        editor.focus();
+      },
+      clear: () => {
+        replaceEditorWithPlainText(editor, "");
+        editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
+        lastEmittedTextRef.current = "";
+      },
+      setText: (nextText: string) => {
+        replaceEditorWithPlainText(editor, nextText);
+        lastEmittedTextRef.current = nextText;
+        onChangeRef.current(readEditorSnapshot(editor));
+      },
+      insertWorkspaceReference: (reference: WorkspaceReference) => {
+        editor.update(() => {
+          const refNode = $createWorkspaceReferenceNode(reference);
+          const trailingSpace = $createTextNode(" ");
+          const selection = $getSelection();
+          if ($isRangeSelection(selection)) {
+            selection.insertNodes([refNode, trailingSpace]);
+            trailingSpace.selectEnd();
+          } else {
+            const root = $getRoot();
+            const last = root.getLastChild();
+            if (last && "append" in last && typeof last.append === "function") {
+              last.append(refNode, trailingSpace);
+            } else {
+              const paragraph = $createParagraphNode();
+              paragraph.append(refNode, trailingSpace);
+              root.append(paragraph);
+            }
+            trailingSpace.selectEnd();
+          }
+        });
+      },
+      applyReferenceValidations: (
+        validations: readonly WorkspaceReferenceValidation[],
+      ) => {
+        const issues = buildInvalidReferenceIssueMap(validations);
+        let invalidCount = 0;
+        editor.update(
+          () => {
+            invalidCount = $applyWorkspaceReferenceIssues(issues);
+          },
+          { discrete: true, tag: PROGRAMMATIC_UPDATE_TAG },
+        );
+        const snapshot = readEditorSnapshot(editor);
+        lastEmittedTextRef.current = snapshot.text;
+        onChangeRef.current(snapshot);
+        return invalidCount;
+      },
+      getSnapshot: () => readEditorSnapshot(editor),
+    }),
+    [editor],
+  );
+
+  return null;
+}
+
+// Shared Lexical rich-token composer editor supporting atomic `@` workspace references, IME safety, and drag-drop.
+export const ComposerEditor = forwardRef<
+  ComposerEditorHandle,
+  ComposerEditorProps
+>(function ComposerEditor(
+  {
+    editorKey,
+    workspacePath,
+    value,
+    richDraft,
+    placeholder,
+    ariaLabel,
+    disabled = false,
+    minRows = 2,
+    className,
+    extraNodes = [],
+    extraPlugins,
+    onChange,
+    onSubmit,
+    onDropNonWorkspaceFiles,
+    onPasteFiles,
+  },
+  forwardedRef,
+) {
+  const [dragOver, setDragOver] = useState(false);
+  const popoverOpenRef = useRef(false);
+  const innerHandleRef = useRef<ComposerEditorHandle | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useImperativeHandle(
+    forwardedRef,
+    () => ({
+      focus: () => innerHandleRef.current?.focus(),
+      clear: () => innerHandleRef.current?.clear(),
+      setText: (text) => innerHandleRef.current?.setText(text),
+      insertWorkspaceReference: (ref) =>
+        innerHandleRef.current?.insertWorkspaceReference(ref),
+      applyReferenceValidations: (validations) =>
+        innerHandleRef.current?.applyReferenceValidations(validations) ?? 0,
+      getSnapshot: () =>
+        innerHandleRef.current?.getSnapshot() ?? {
+          text: value,
+          editorStateJson: richDraft?.editorStateJson ?? "",
+          references: richDraft?.references ?? [],
+          hasInvalidReferences: false,
+        },
+    }),
+    [richDraft, value],
+  );
+
+  // LexicalComposer reads initialConfig once on mount; editability updates live via ComposerInnerBridge.
+  const [initialConfig] = useState(() => ({
+    namespace: "doot-composer",
+    editable: !disabled,
+    nodes: [WorkspaceReferenceNode, ...extraNodes],
+    onError: (error: Error) => {
+      throw error;
+    },
+    theme: {
+      paragraph: "m-0 leading-6",
+    },
+  }));
+
+  const handlePopoverOpenChange = useCallback((open: boolean) => {
+    popoverOpenRef.current = open;
+  }, []);
+
+  // Converts dropped in-workspace file/directory paths directly into atomic WorkspaceReferenceNode tokens.
+  const handleNativeDrop = useCallback(
+    async (event: DragEvent) => {
+      setDragOver(false);
+      if (disabled || !event.dataTransfer) return;
+      const rawPaths = extractDroppedPathsFromTransfer(event.dataTransfer);
+      const workspaceCandidates = resolveDroppedWorkspacePaths(
+        rawPaths,
+        workspacePath,
+      );
+
+      if (workspaceCandidates.length > 0 && workspacePath) {
+        event.preventDefault();
+        event.stopPropagation();
+        try {
+          const validations = await validateWorkspaceReferences({
+            workspacePath,
+            references: workspaceCandidates,
+          });
+          const validationByPath = new Map(
+            validations.map((item) => [
+              normalizeWorkspaceRelativePath(item.relativePath),
+              item,
+            ]),
+          );
+          for (const candidate of workspaceCandidates) {
+            const validated = validationByPath.get(
+              normalizeWorkspaceRelativePath(candidate.relativePath),
+            );
+            innerHandleRef.current?.insertWorkspaceReference({
+              relativePath: candidate.relativePath,
+              label: candidate.label,
+              kind: validated?.kind ?? candidate.kind,
+            });
+          }
+          if (validations.some((item) => !item.valid)) {
+            innerHandleRef.current?.applyReferenceValidations(validations);
+          }
+        } catch {
+          for (const candidate of workspaceCandidates) {
+            innerHandleRef.current?.insertWorkspaceReference(candidate);
+          }
+        }
+        return;
+      }
+
+      if (event.dataTransfer.files.length > 0 && onDropNonWorkspaceFiles) {
+        event.preventDefault();
+        onDropNonWorkspaceFiles(event.dataTransfer.files);
+      }
+    },
+    [disabled, onDropNonWorkspaceFiles, workspacePath],
+  );
+
+  // Attaches native drag-drop and paste listeners to the composer wrapper without making the container an interactive role.
+  useEffect(() => {
+    const node = containerRef.current;
+    if (!node) return;
+    const onDragOver = (event: DragEvent) => {
+      if (disabled) return;
+      event.preventDefault();
+      setDragOver(true);
+    };
+    const onDragLeave = () => {
+      setDragOver(false);
+    };
+    const onDrop = (event: DragEvent) => {
+      void handleNativeDrop(event);
+    };
+    const onPaste = (event: ClipboardEvent) => {
+      if (!disabled && onPasteFiles) {
+        onPasteFiles(event);
+      }
+    };
+    node.addEventListener("dragover", onDragOver);
+    node.addEventListener("dragleave", onDragLeave);
+    node.addEventListener("drop", onDrop);
+    node.addEventListener("paste", onPaste);
+    return () => {
+      node.removeEventListener("dragover", onDragOver);
+      node.removeEventListener("dragleave", onDragLeave);
+      node.removeEventListener("drop", onDrop);
+      node.removeEventListener("paste", onPaste);
+    };
+  }, [disabled, handleNativeDrop, onPasteFiles]);
+
+  const minHeightClass = minRows === 3 ? "min-h-20" : "min-h-14";
+
+  return (
+    <div
+      ref={containerRef}
+      data-testid="composer-editor-container"
+      data-drag-over={dragOver ? "true" : undefined}
+      className={cn(
+        "relative w-full transition-colors",
+        dragOver && "rounded-xl bg-surface-hover",
+        className,
+      )}
+    >
+      <LexicalComposer initialConfig={initialConfig}>
+        <WorkspaceMentionPlugin
+          workspacePath={workspacePath}
+          disabled={disabled}
+          onOpenChange={handlePopoverOpenChange}
+        />
+        {extraPlugins}
+        <div className="relative w-full">
+          <PlainTextPlugin
+            contentEditable={
+              <ContentEditable
+                aria-label={ariaLabel}
+                aria-placeholder={placeholder}
+                data-testid="composer-lexical-input"
+                placeholder={
+                  <div className="pointer-events-none absolute top-0 left-0 right-0 select-none truncate px-4 pt-3 text-ui-reading text-subtle-foreground">
+                    {placeholder}
+                  </div>
+                }
+                className={cn(
+                  "max-h-48 w-full overflow-y-auto bg-transparent px-4 pt-3 pb-2 text-ui-reading text-foreground break-words focus:outline-none",
+                  minHeightClass,
+                  disabled && "cursor-not-allowed opacity-60",
+                )}
+              />
+            }
+            ErrorBoundary={LexicalErrorBoundary}
+          />
+        </div>
+        <HistoryPlugin />
+        <ComposerClipboardPlugin />
+        <ComposerInnerBridge
+          editorKey={editorKey}
+          value={value}
+          richDraft={richDraft}
+          disabled={disabled}
+          popoverOpenRef={popoverOpenRef}
+          onChange={onChange}
+          onSubmit={onSubmit}
+          editorHandleRef={innerHandleRef}
+        />
+      </LexicalComposer>
+    </div>
+  );
+});

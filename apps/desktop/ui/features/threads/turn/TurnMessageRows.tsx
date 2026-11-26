@@ -2,11 +2,11 @@
  * Renders individual user and assistant conversation rows, two-level collapsible work items,
  * semantic-token search highlights, calm ZCode turn failure cards, and terminal lifecycle badges.
  */
-import { Ban } from "lucide-react";
+import { Ban, FileText, Folder } from "lucide-react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { isTurnStatusActive } from "@/agent/projection";
-import type { Turn } from "@/agent/types";
+import type { Turn, WorkspaceReference } from "@/agent/types";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { interruptedReasonKey } from "../recoveryModel";
@@ -58,19 +58,86 @@ function HighlightedText({
 
 interface UserMessageRowProps {
   text: string;
+  references?: readonly WorkspaceReference[];
+  searchQuery?: string;
   matches: readonly TimelineSearchMatch[];
   activeMatchIndex: number;
 }
 
-// Renders one right-aligned user prompt bubble styled with ZCode's calm borderless neutral surface.
+// Finds inline case-insensitive highlight ranges inside a workspace reference label for Mod+F parity.
+function buildReferenceLabelMatches(
+  label: string,
+  searchQuery: string | undefined,
+): TimelineSearchMatch[] {
+  const needle = searchQuery?.trim().toLowerCase() ?? "";
+  if (!needle) return [];
+  const haystack = label.toLowerCase();
+  const hits: TimelineSearchMatch[] = [];
+  let offset = 0;
+  while (offset <= haystack.length - needle.length) {
+    const found = haystack.indexOf(needle, offset);
+    if (found === -1) break;
+    hits.push({
+      matchIndex: -1,
+      rowIndex: -1,
+      rowKey: "",
+      targetKind: "user_prompt",
+      targetId: null,
+      expandKeys: [],
+      start: found,
+      end: found + needle.length,
+    });
+    offset = found + needle.length;
+  }
+  return hits;
+}
+
+// Renders one right-aligned user prompt bubble with validated workspace reference chips and Mod+F search highlights.
 export function UserMessageRow({
   text,
+  references,
+  searchQuery,
   matches,
   activeMatchIndex,
 }: UserMessageRowProps) {
   return (
     <div className="flex justify-end">
       <div className="max-w-2xl rounded-2xl bg-message-user px-4 py-2.5 text-ui-reading whitespace-pre-wrap break-words text-message-user-foreground">
+        {references && references.length > 0 && (
+          <div
+            data-testid="user-message-references"
+            className="mb-1.5 flex flex-wrap gap-1.5"
+          >
+            {references.map((ref) => {
+              const labelMatches = buildReferenceLabelMatches(
+                ref.label,
+                searchQuery,
+              );
+              return (
+                <span
+                  key={`${ref.kind}:${ref.relativePath}`}
+                  title={ref.relativePath}
+                  data-testid="user-message-reference-chip"
+                  data-workspace-ref={ref.relativePath}
+                  className="inline-flex max-w-full items-center gap-1 rounded-md border border-border-subtle bg-surface px-1.5 py-0.5 text-ui-xs font-medium text-foreground"
+                >
+                  {ref.kind === "directory" ? (
+                    <Folder className="size-3 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <FileText className="size-3 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="truncate">
+                    <HighlightedText
+                      text={ref.label}
+                      matches={labelMatches}
+                      activeMatchIndex={-2}
+                    />
+                  </span>
+                </span>
+              );
+            })}
+          </div>
+        )}
         <HighlightedText
           text={text}
           matches={matches}

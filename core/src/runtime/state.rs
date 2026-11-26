@@ -3,7 +3,7 @@
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    sync::{Arc, Weak},
+    sync::{Arc, Mutex as StdMutex, Weak},
 };
 
 use doot_provider_api::{ProviderAdapter, ProviderCommand, SessionContext, TurnInput};
@@ -19,6 +19,7 @@ use crate::{
     storage::{HistoryPagePolicy, SearchPolicy, Store, TurnCheckpoint},
     time::now_epoch_millis,
     turn::live::{LiveTurnState, StreamingConfig},
+    workspace_files::WorkspaceFileIndexCache,
 };
 
 use super::{
@@ -33,6 +34,7 @@ pub(super) struct RuntimeInner {
     pub reconciled_turns: Vec<ReconciledTurn>,
     pub streaming: StreamingConfig,
     pub quota_events: broadcast::Sender<StorageQuotaStatus>,
+    pub workspace_file_index: Arc<StdMutex<WorkspaceFileIndexCache>>,
     pub state: Mutex<State>,
 }
 
