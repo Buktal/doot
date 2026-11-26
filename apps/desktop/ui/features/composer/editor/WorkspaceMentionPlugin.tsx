@@ -1,8 +1,7 @@
 /**
  * Lexical plugin implementing ZCode-style `@` workspace file/directory mention completion.
- * Supports start-of-line, post-whitespace, and post-CJK `@` triggers (exempting email addresses),
- * CJK IME composition freezing, Escape dismissal memory, wrap-around keyboard navigation, and
- * atomic `WorkspaceReferenceNode` insertion + trailing space.
+ * Reuses `useLexicalTokenPopover` for IME freezing, Escape memory, and keyboard navigation,
+ * queries Rust's `realpath`-bounded workspace index, and inserts atomic `WorkspaceReferenceNode` chips.
  */
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import {
@@ -10,22 +9,12 @@ import {
   $getSelection,
   $isRangeSelection,
   $isTextNode,
-  BLUR_COMMAND,
-  COMMAND_PRIORITY_CRITICAL,
-  COMMAND_PRIORITY_LOW,
-  COMPOSITION_END_COMMAND,
-  COMPOSITION_START_COMMAND,
-  KEY_ARROW_DOWN_COMMAND,
-  KEY_ARROW_UP_COMMAND,
-  KEY_ENTER_COMMAND,
-  KEY_ESCAPE_COMMAND,
-  KEY_TAB_COMMAND,
+  type EditorState,
 } from "lexical";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { searchWorkspaceFiles } from "@/agent/client";
 import type { WorkspaceFileEntry } from "@/agent/types";
-import { isImeComposing } from "@/lib/shortcuts";
 import { extractErrorMessage } from "@/lib/utils";
 import {
   ComposerTokenPopover,
@@ -34,12 +23,10 @@ import {
 import {
   type ActiveComposerTokenSnapshot,
   type ComposerTextSelectionSnapshot,
-  getComposerTriggerSignature,
   getTokenReplacementRange,
-  getWrappedPopoverIndex,
   reconcileActiveTokenSnapshot,
-  shouldFreezeTriggerWhileComposing,
 } from "./tokenTriggers";
+import { useLexicalTokenPopover } from "./useLexicalTokenPopover";
 import { $createWorkspaceReferenceNode } from "./WorkspaceReferenceNode";
 
 export interface WorkspaceMentionPluginProps {
@@ -87,139 +74,62 @@ export function WorkspaceMentionPlugin({
 }: WorkspaceMentionPluginProps) {
   const [editor] = useLexicalComposerContext();
   const { t } = useTranslation();
-  const [activeToken, setActiveToken] =
-    useState<ActiveComposerTokenSnapshot | null>(null);
   const [entries, setEntries] = useState<WorkspaceFileEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
-  const [selectedIndex, setSelectedIndex] = useState(0);
 
-  const activeTokenRef = useRef<ActiveComposerTokenSnapshot | null>(null);
-  const dismissedSignatureRef = useRef<string | null>(null);
-  const composingRef = useRef(false);
   const requestSeqRef = useRef(0);
   const debounceTimerRef = useRef<number | null>(null);
+  const commitEntryRef = useRef<(index: number) => void>(() => {});
 
-  const isOpen =
-    !disabled &&
-    Boolean(workspacePath?.trim()) &&
-    activeToken !== null &&
-    activeToken.trigger === "@";
-
-  // Notifies parent editor whenever the mention popover visibility changes so Enter handling stays coordinated.
-  useEffect(() => {
-    onOpenChange?.(isOpen);
-  }, [isOpen, onOpenChange]);
-
-  // Tracks IME composition start/end on the Lexical instance so intermediate pinyin never retriggers search.
-  useEffect(() => {
-    const unregisterStart = editor.registerCommand(
-      COMPOSITION_START_COMMAND,
-      () => {
-        composingRef.current = true;
-        return false;
-      },
-      COMMAND_PRIORITY_LOW,
-    );
-    const unregisterEnd = editor.registerCommand(
-      COMPOSITION_END_COMMAND,
-      () => {
-        composingRef.current = false;
-        return false;
-      },
-      COMMAND_PRIORITY_LOW,
-    );
-    const unregisterBlur = editor.registerCommand(
-      BLUR_COMMAND,
-      () => {
-        activeTokenRef.current = null;
-        setActiveToken(null);
-        return false;
-      },
-      COMMAND_PRIORITY_LOW,
-    );
-    return () => {
-      unregisterStart();
-      unregisterEnd();
-      unregisterBlur();
-    };
-  }, [editor]);
-
-  // Recomputes active `@` token state on Lexical updates while honoring IME freeze and Escape dismissal memory.
-  useEffect(() => {
-    return editor.registerUpdateListener(
-      ({ editorState, dirtyElements, dirtyLeaves }) => {
-        if (disabled || !workspacePath?.trim()) {
-          if (activeTokenRef.current !== null) {
-            activeTokenRef.current = null;
-            setActiveToken(null);
-          }
+  // Extracts the active `@` token from the current collapsed text selection.
+  const readNextToken = useCallback(
+    ({
+      editorState,
+      previousToken,
+      selectionOnly,
+    }: {
+      editorState: EditorState;
+      previousToken: ActiveComposerTokenSnapshot | null;
+      selectionOnly: boolean;
+    }) => {
+      let nextToken: ActiveComposerTokenSnapshot | null = null;
+      editorState.read(() => {
+        const current = readCurrentTextSelection();
+        if (!current) {
+          nextToken = null;
           return;
         }
-        if (
-          shouldFreezeTriggerWhileComposing(
-            composingRef.current || editor.isComposing(),
-          )
-        ) {
-          return;
-        }
-
-        const selectionOnly =
-          dirtyElements.size === 0 && dirtyLeaves.size === 0;
-        let nextToken: ActiveComposerTokenSnapshot | null = null;
-        editorState.read(() => {
-          const current = readCurrentTextSelection();
-          if (!current) {
-            nextToken = null;
-            return;
-          }
-          nextToken = reconcileActiveTokenSnapshot(
-            activeTokenRef.current,
-            current.snapshot,
-            selectionOnly,
-            ["@"],
-          );
-        });
-
-        const nextSignature = getComposerTriggerSignature(nextToken);
-        if (nextSignature === null) {
-          dismissedSignatureRef.current = null;
-          if (activeTokenRef.current !== null) {
-            activeTokenRef.current = null;
-            setActiveToken(null);
-          }
-          return;
-        }
-
-        if (dismissedSignatureRef.current === nextSignature) {
-          if (activeTokenRef.current !== null) {
-            activeTokenRef.current = null;
-            setActiveToken(null);
-          }
-          return;
-        }
-
-        dismissedSignatureRef.current = null;
-        const prevSignature = getComposerTriggerSignature(
-          activeTokenRef.current,
+        nextToken = reconcileActiveTokenSnapshot(
+          previousToken,
+          current.snapshot,
+          selectionOnly,
+          ["@"],
         );
-        activeTokenRef.current = nextToken;
-        if (prevSignature !== nextSignature) {
-          setActiveToken(nextToken);
-          setSelectedIndex(0);
-        }
-      },
-    );
-  }, [disabled, editor, workspacePath]);
+      });
+      return { nextToken };
+    },
+    [],
+  );
+
+  const popover = useLexicalTokenPopover({
+    trigger: "@",
+    enabled: !disabled && Boolean(workspacePath?.trim()),
+    itemCount: entries.length,
+    readNextToken,
+    onCommitIndex: (index) => commitEntryRef.current(index),
+    onOpenChange,
+  });
 
   // Queries Rust workspace file index whenever the active `@` query or workspacePath changes.
-  const activeQuery = activeToken?.query ?? "";
+  const activeQuery = popover.activeToken?.query ?? "";
+  const setSelectedIndex = popover.setSelectedIndex;
   useEffect(() => {
     if (debounceTimerRef.current !== null) {
       window.clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
-    if (!isOpen || !workspacePath?.trim()) {
+    if (!popover.isOpen || !workspacePath?.trim()) {
       setEntries([]);
       setLoading(false);
       setErrorText(null);
@@ -266,13 +176,13 @@ export function WorkspaceMentionPlugin({
         debounceTimerRef.current = null;
       }
     };
-  }, [activeQuery, isOpen, t, workspacePath]);
+  }, [activeQuery, popover.isOpen, setSelectedIndex, t, workspacePath]);
 
   // Replaces the active `@query` span with an atomic WorkspaceReferenceNode followed by a trailing space.
   const commitEntry = useCallback(
     (index: number) => {
       const entry = entries[index];
-      const snapshot = activeTokenRef.current;
+      const snapshot = popover.activeTokenRef.current;
       if (!entry || !snapshot) return;
 
       editor.update(() => {
@@ -303,93 +213,11 @@ export function WorkspaceMentionPlugin({
         trailingNode.select(1, 1);
       });
 
-      activeTokenRef.current = null;
-      dismissedSignatureRef.current = null;
-      setActiveToken(null);
-      setSelectedIndex(0);
+      popover.clearActiveToken();
     },
-    [editor, entries],
+    [editor, entries, popover],
   );
-
-  // Handles ArrowUp/Down wrap navigation, Enter/Tab insertion, and Escape dismissal while popover is open.
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const unregisterDown = editor.registerCommand(
-      KEY_ARROW_DOWN_COMMAND,
-      (event) => {
-        if (event && isImeComposing(event)) return false;
-        if (entries.length === 0) return false;
-        event?.preventDefault();
-        setSelectedIndex((current) =>
-          getWrappedPopoverIndex(current, 1, entries.length),
-        );
-        return true;
-      },
-      COMMAND_PRIORITY_CRITICAL,
-    );
-
-    const unregisterUp = editor.registerCommand(
-      KEY_ARROW_UP_COMMAND,
-      (event) => {
-        if (event && isImeComposing(event)) return false;
-        if (entries.length === 0) return false;
-        event?.preventDefault();
-        setSelectedIndex((current) =>
-          getWrappedPopoverIndex(current, -1, entries.length),
-        );
-        return true;
-      },
-      COMMAND_PRIORITY_CRITICAL,
-    );
-
-    const unregisterEnter = editor.registerCommand(
-      KEY_ENTER_COMMAND,
-      (event) => {
-        if (event && isImeComposing(event)) return false;
-        if (entries.length === 0) return false;
-        event?.preventDefault();
-        commitEntry(selectedIndex);
-        return true;
-      },
-      COMMAND_PRIORITY_CRITICAL,
-    );
-
-    const unregisterTab = editor.registerCommand(
-      KEY_TAB_COMMAND,
-      (event) => {
-        if (event && isImeComposing(event)) return false;
-        if (entries.length === 0) return false;
-        event?.preventDefault();
-        commitEntry(selectedIndex);
-        return true;
-      },
-      COMMAND_PRIORITY_CRITICAL,
-    );
-
-    const unregisterEscape = editor.registerCommand(
-      KEY_ESCAPE_COMMAND,
-      (event) => {
-        if (event && isImeComposing(event)) return false;
-        event?.preventDefault();
-        dismissedSignatureRef.current = getComposerTriggerSignature(
-          activeTokenRef.current,
-        );
-        activeTokenRef.current = null;
-        setActiveToken(null);
-        return true;
-      },
-      COMMAND_PRIORITY_CRITICAL,
-    );
-
-    return () => {
-      unregisterDown();
-      unregisterUp();
-      unregisterEnter();
-      unregisterTab();
-      unregisterEscape();
-    };
-  }, [commitEntry, editor, entries.length, isOpen, selectedIndex]);
+  commitEntryRef.current = commitEntry;
 
   const popoverItems = useMemo<ComposerTokenPopoverItem[]>(
     () =>
@@ -405,11 +233,11 @@ export function WorkspaceMentionPlugin({
 
   return (
     <ComposerTokenPopover
-      open={isOpen}
+      open={popover.isOpen}
       trigger="@"
       title={t("composer.mentionPopoverTitle")}
       items={popoverItems}
-      selectedIndex={selectedIndex}
+      selectedIndex={popover.selectedIndex}
       loading={loading}
       errorText={errorText}
       emptyText={
@@ -419,7 +247,7 @@ export function WorkspaceMentionPlugin({
       }
       footerHint={t("composer.mentionKeyboardHint")}
       onSelect={commitEntry}
-      onHover={setSelectedIndex}
+      onHover={popover.setSelectedIndex}
     />
   );
 }

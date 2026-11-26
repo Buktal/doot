@@ -1,33 +1,9 @@
-//! Zero-dependency RFC 4648 base64 codec, MIME sniffing, and safe filename/ID helpers for managed attachments.
+//! Base64 decoding, MIME sniffing, and safe filename/ID helpers for managed attachments.
+//! Re-exports shared RFC 4648 base64 encoding and native inline image checks from `doot_provider_api::util`.
 
 use std::path::Path;
 
-const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/// Encodes raw bytes into standard base64 with `=` padding.
-pub(crate) fn encode_base64(input: &[u8]) -> String {
-    let mut output = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
-        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-
-        output.push(BASE64_TABLE[((triple >> 18) & 0x3F) as usize] as char);
-        output.push(BASE64_TABLE[((triple >> 12) & 0x3F) as usize] as char);
-        if chunk.len() > 1 {
-            output.push(BASE64_TABLE[((triple >> 6) & 0x3F) as usize] as char);
-        } else {
-            output.push('=');
-        }
-        if chunk.len() > 2 {
-            output.push(BASE64_TABLE[(triple & 0x3F) as usize] as char);
-        } else {
-            output.push('=');
-        }
-    }
-    output
-}
+pub(crate) use doot_provider_api::util::{encode_base64, is_native_inline_image};
 
 /// Decodes a standard base64 string (ignoring ASCII whitespace and optional data URL prefix) into raw bytes.
 pub(crate) fn decode_base64(raw: &str) -> Result<Vec<u8>, String> {
@@ -164,14 +140,6 @@ fn mime_from_extension(file_name: &str) -> Option<&'static str> {
         "zip" => Some("application/zip"),
         _ => None,
     }
-}
-
-/// Returns whether a MIME type is a natively inlineable raster image across core providers.
-pub(crate) fn is_native_inline_image(mime_type: &str) -> bool {
-    matches!(
-        mime_type,
-        "image/png" | "image/jpeg" | "image/gif" | "image/webp"
-    )
 }
 
 /// Sanitizes an arbitrary filename to a safe basename without path separators or control characters.

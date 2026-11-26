@@ -29,14 +29,26 @@ pub struct ProviderPathPatch {
     pub executable_path: Option<String>,
 }
 
+/// Deserializes a JSON field distinguishing omitted (`None`), explicit `null` (`Some(None)`), and value (`Some(Some(T))`).
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
+
 /// Per-provider last successful turn defaults updated only after a turn submits cleanly.
+/// Supports both explicit JSON `null` (`Some(None)`) and legacy `clear*` booleans to reset seeds back to default.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderDefaultsPatch {
     pub provider: String,
     pub last_permission_mode: Option<PermissionMode>,
-    pub last_model_id: Option<String>,
-    pub last_reasoning_effort: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub last_model_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub last_reasoning_effort: Option<Option<String>>,
     #[serde(default)]
     pub clear_model_id: bool,
     #[serde(default)]
@@ -142,15 +154,19 @@ fn apply_provider_defaults_patch(settings: &mut DesktopSettings, patch: Provider
     }
     if patch.clear_model_id {
         entry.last_model_id = None;
-    } else if let Some(model_id) = patch.last_model_id {
-        let trimmed = model_id.trim();
-        entry.last_model_id = (!trimmed.is_empty()).then(|| trimmed.to_string());
+    } else if let Some(model_update) = patch.last_model_id {
+        entry.last_model_id = model_update.and_then(|model_id| {
+            let trimmed = model_id.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        });
     }
     if patch.clear_reasoning_effort {
         entry.last_reasoning_effort = None;
-    } else if let Some(effort) = patch.last_reasoning_effort {
-        let trimmed = effort.trim();
-        entry.last_reasoning_effort = (!trimmed.is_empty()).then(|| trimmed.to_string());
+    } else if let Some(effort_update) = patch.last_reasoning_effort {
+        entry.last_reasoning_effort = effort_update.and_then(|effort| {
+            let trimmed = effort.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        });
     }
     if entry.is_empty() {
         settings.providers.remove(&provider);
@@ -412,6 +428,45 @@ mod tests {
             },
         );
         assert!(!settings.providers.contains_key("codex"));
+    }
+
+    /// Verifies saving model/effort defaults and resetting them to `null` (Default) persists `None` across JSON patches.
+    #[test]
+    fn saves_preserves_and_clears_provider_defaults_via_json_null() {
+        let mut settings = DesktopSettings::default();
+
+        // 1. Persist permission mode, model, and effort seed.
+        let save_patch: DesktopSettingsPatch = serde_json::from_str(
+            r#"{"providerDefaults":{"provider":"codex","lastPermissionMode":"auto_edit","lastModelId":"o3","lastReasoningEffort":"high"}}"#,
+        )
+        .unwrap();
+        apply_provider_defaults_patch(&mut settings, save_patch.provider_defaults.unwrap());
+        let saved = settings.providers.get("codex").unwrap();
+        assert_eq!(saved.last_permission_mode, Some(PermissionMode::AutoEdit));
+        assert_eq!(saved.last_model_id.as_deref(), Some("o3"));
+        assert_eq!(saved.last_reasoning_effort.as_deref(), Some("high"));
+
+        // 2. Omitting model/effort fields preserves existing saved values.
+        let partial_patch: DesktopSettingsPatch = serde_json::from_str(
+            r#"{"providerDefaults":{"provider":"codex","lastPermissionMode":"ask"}}"#,
+        )
+        .unwrap();
+        apply_provider_defaults_patch(&mut settings, partial_patch.provider_defaults.unwrap());
+        let preserved = settings.providers.get("codex").unwrap();
+        assert_eq!(preserved.last_permission_mode, Some(PermissionMode::Ask));
+        assert_eq!(preserved.last_model_id.as_deref(), Some("o3"));
+        assert_eq!(preserved.last_reasoning_effort.as_deref(), Some("high"));
+
+        // 3. Explicit JSON `null` clears model/effort back to `None` (Default) without requiring `clear*` flags.
+        let reset_patch: DesktopSettingsPatch = serde_json::from_str(
+            r#"{"providerDefaults":{"provider":"codex","lastPermissionMode":"ask","lastModelId":null,"lastReasoningEffort":null}}"#,
+        )
+        .unwrap();
+        apply_provider_defaults_patch(&mut settings, reset_patch.provider_defaults.unwrap());
+        let cleared = settings.providers.get("codex").unwrap();
+        assert_eq!(cleared.last_permission_mode, Some(PermissionMode::Ask));
+        assert_eq!(cleared.last_model_id, None);
+        assert_eq!(cleared.last_reasoning_effort, None);
     }
 
     /// Verifies external provider documentation lookup allows only static official URLs.

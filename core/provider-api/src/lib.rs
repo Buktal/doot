@@ -2,6 +2,8 @@
 // the orchestration core and protocol adapters jointly depend on. The contract crate has no
 // protocol or persistence dependencies; Cargo enforces the dependency direction, with the
 // core and adapters meeting only here.
+pub mod util;
+
 use std::{collections::BTreeMap, future::Future, path::PathBuf, pin::Pin};
 
 use serde::{Deserialize, Serialize};

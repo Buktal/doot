@@ -2,6 +2,9 @@
  * Formats Claude SDK user message content blocks for claimed turn attachments.
  * Appends claimed file paths cleanly after prompt text (preserving leading `/command` prefixes),
  * inlines supported raster images, and inlines PDF documents within the 28 MiB / 100-page session budget.
+ *
+ * Authoritative source for `CLAUDE_MAX_INLINE_BYTES` (`28 * 1024 * 1024`) and inline capability limits:
+ * `core/adapters/claude/src/lib.rs` (`ProviderCapabilities::max_inline_attachment_bytes` / `max_inline_total_bytes`).
  */
 import { readFile } from "node:fs/promises";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";

@@ -2,17 +2,35 @@
 //! Evaluates incoming `session/request_permission` requests against the thread's `PermissionMode`
 //! and canonical workspace `realpath` boundaries before deciding to auto-allow, hard-reject, or prompt.
 
-use std::path::{Component, Path, PathBuf};
+use std::{
+    collections::VecDeque,
+    ffi::OsString,
+    fs,
+    io::ErrorKind,
+    path::{Component, Path, PathBuf},
+};
 
 use agent_client_protocol::v1::schema::{
     self, PermissionOption, PermissionOptionKind, RequestPermissionOutcome,
     RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
 };
-use doot_provider_api::PermissionMode;
+use doot_provider_api::{PermissionMode, util::is_within_canonical_root};
 use serde_json::Value;
 
+/// Maximum symlink/junction resolution hops tolerated before failing closed on a potential cycle.
+const MAX_SYMLINK_HOPS: usize = 40;
+
+/// Owned path component used while iteratively resolving symlinks (including dangling symlinks).
+enum PathStep {
+    Prefix(OsString),
+    RootDir,
+    CurDir,
+    ParentDir,
+    Normal(OsString),
+}
+
 /// Outcome of evaluating an ACP permission request on the client side.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum GateDecision {
     /// Respond immediately without opening a user interaction card.
     Respond(RequestPermissionResponse),
@@ -147,7 +165,7 @@ fn hard_reject_response(options: &[PermissionOption]) -> RequestPermissionRespon
 }
 
 /// Verifies that at least one target path is declared and every target resolves via `realpath`
-/// inside `workspace_root` without escaping through `..` or symlinks.
+/// inside `workspace_root` without escaping through `..`, existing symlinks, or dangling symlinks.
 pub(super) fn all_targets_within_workspace(
     workspace_root: &Path,
     locations: &[schema::ToolCallLocation],
@@ -212,8 +230,22 @@ fn collect_input_paths(input: &Value, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Resolves `candidate` relative to `canonical_root` (handling non-existent leaf files via their
-/// nearest existing ancestor) and verifies the resolved realpath stays inside `canonical_root`.
+/// Converts a `Path` into owned `PathStep` components for iterative symlink-aware resolution.
+fn path_to_steps(path: &Path) -> Vec<PathStep> {
+    path.components()
+        .map(|component| match component {
+            Component::Prefix(prefix) => PathStep::Prefix(prefix.as_os_str().to_os_string()),
+            Component::RootDir => PathStep::RootDir,
+            Component::CurDir => PathStep::CurDir,
+            Component::ParentDir => PathStep::ParentDir,
+            Component::Normal(part) => PathStep::Normal(part.to_os_string()),
+        })
+        .collect()
+}
+
+/// Resolves `candidate` relative to `canonical_root` component-by-component using `symlink_metadata`
+/// and `read_link` so dangling symlinks, NTFS junctions, symlink chains, and `..` traversals cannot
+/// escape `canonical_root`. Fails closed whenever any component cannot be proven inside the root.
 fn is_path_within_canonical_root(canonical_root: &Path, candidate: &Path) -> bool {
     let joined = if candidate.is_absolute() {
         candidate.to_path_buf()
@@ -222,51 +254,62 @@ fn is_path_within_canonical_root(canonical_root: &Path, candidate: &Path) -> boo
     };
 
     if let Ok(resolved) = dunce::canonicalize(&joined) {
-        return path_starts_with_root(&resolved, canonical_root);
+        return is_within_canonical_root(canonical_root, &resolved);
     }
 
-    // For new files not yet created on disk, canonicalize the deepest existing ancestor
-    // and ensure no parent-traversal (`..`) escapes above the root.
-    let mut missing_tail = Vec::new();
-    let mut cursor = joined.as_path();
-    loop {
-        if cursor.exists() {
-            let Ok(canonical_ancestor) = dunce::canonicalize(cursor) else {
-                return false;
-            };
-            let mut normalized = canonical_ancestor;
-            for segment in missing_tail.into_iter().rev() {
-                match segment {
-                    Component::Normal(part) => normalized.push(part),
-                    Component::CurDir => {}
-                    _ => return false,
+    let mut queue: VecDeque<PathStep> = path_to_steps(dunce::simplified(&joined)).into();
+    let mut resolved = PathBuf::new();
+    let mut symlink_hops = 0usize;
+
+    while let Some(step) = queue.pop_front() {
+        match step {
+            PathStep::Prefix(prefix) => resolved.push(prefix),
+            PathStep::RootDir => resolved.push(Component::RootDir.as_os_str()),
+            PathStep::CurDir => {}
+            PathStep::ParentDir => {
+                if !resolved.pop() {
+                    return false;
                 }
             }
-            return path_starts_with_root(&normalized, canonical_root);
+            PathStep::Normal(part) => {
+                resolved.push(part);
+                match fs::symlink_metadata(&resolved) {
+                    Ok(meta) => {
+                        // Inspect both POSIX/Windows symlinks and Windows directory junctions via `read_link`.
+                        if let Ok(target) = fs::read_link(&resolved) {
+                            if symlink_hops >= MAX_SYMLINK_HOPS {
+                                return false;
+                            }
+                            symlink_hops += 1;
+                            let simplified_target = dunce::simplified(&target);
+                            let next_steps = path_to_steps(simplified_target);
+                            if simplified_target.is_absolute() {
+                                resolved.clear();
+                            } else {
+                                resolved.pop();
+                            }
+                            for next in next_steps.into_iter().rev() {
+                                queue.push_front(next);
+                            }
+                        } else if meta.file_type().is_symlink() {
+                            // Unreadable symlink target: fail closed so auto-edit never approves it.
+                            return false;
+                        } else if let Ok(canonical) = dunce::canonicalize(&resolved) {
+                            resolved = canonical;
+                        } else {
+                            return false;
+                        }
+                    }
+                    Err(err) if err.kind() == ErrorKind::NotFound => {
+                        // Truly missing path segment (not a dangling symlink): keep traversing lexically.
+                    }
+                    Err(_) => return false,
+                }
+            }
         }
-        let Some(name) = cursor.file_name() else {
-            return false;
-        };
-        missing_tail.push(Component::Normal(name));
-        let Some(parent) = cursor.parent() else {
-            return false;
-        };
-        cursor = parent;
     }
-}
 
-/// Compares canonical paths respecting Windows case-insensitive filesystem semantics.
-fn path_starts_with_root(resolved: &Path, canonical_root: &Path) -> bool {
-    #[cfg(windows)]
-    {
-        let resolved_lower = PathBuf::from(resolved.to_string_lossy().to_lowercase());
-        let root_lower = PathBuf::from(canonical_root.to_string_lossy().to_lowercase());
-        resolved_lower.starts_with(&root_lower)
-    }
-    #[cfg(not(windows))]
-    {
-        resolved.starts_with(canonical_root)
-    }
+    is_within_canonical_root(canonical_root, &resolved)
 }
 
 /// Picks a read-only/plan session mode identifier from agent-advertised ACP session modes, if any.
@@ -286,4 +329,112 @@ pub(super) fn pick_read_only_mode_id(mode_ids: &[String]) -> Option<String> {
             lower.contains("read") || lower.contains("plan")
         })
         .cloned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Creates a dangling file/dir symlink or Windows junction pointing to an out-of-workspace missing target.
+    fn create_dangling_escape_link(workspace: &Path, outside_missing: &Path) -> Option<PathBuf> {
+        let link_path = workspace.join("escape");
+        #[cfg(unix)]
+        {
+            if std::os::unix::fs::symlink(outside_missing, &link_path).is_ok() {
+                return Some(link_path);
+            }
+            None
+        }
+        #[cfg(windows)]
+        {
+            if std::os::windows::fs::symlink_file(outside_missing, &link_path).is_ok() {
+                return Some(link_path);
+            }
+            // Fallback for Windows environments without Developer Mode symlink privilege:
+            // create a directory junction to an external directory and then delete the target so it dangles.
+            let outside_dir = outside_missing.parent()?.join("dangling-target-dir");
+            fs::create_dir_all(&outside_dir).ok()?;
+            let status = std::process::Command::new("cmd")
+                .args([
+                    "/C",
+                    "mklink",
+                    "/J",
+                    link_path.to_str()?,
+                    outside_dir.to_str()?,
+                ])
+                .status()
+                .ok()?;
+            if !status.success() {
+                return None;
+            }
+            fs::remove_dir(&outside_dir).ok()?;
+            Some(link_path)
+        }
+    }
+
+    /// Verifies `auto_edit` rejects dangling symlinks/junctions pointing outside the workspace root
+    /// while still permitting plain non-existent new files strictly inside the workspace.
+    #[test]
+    fn auto_edit_blocks_dangling_symlink_escape_outside_workspace() {
+        let outer = tempfile::tempdir().unwrap();
+        let workspace = outer.path().join("workspace");
+        let outside = outer.path().join("outside");
+        fs::create_dir_all(&workspace).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+
+        let canonical_root = dunce::canonicalize(&workspace).unwrap();
+
+        // Plain new file under workspace is allowed.
+        assert!(is_path_within_canonical_root(
+            &canonical_root,
+            Path::new("src/new_file.rs")
+        ));
+        // Parent traversal out of workspace is blocked.
+        assert!(!is_path_within_canonical_root(
+            &canonical_root,
+            Path::new("src/../../outside/new.txt")
+        ));
+
+        let outside_missing = outside.join("new.txt");
+        let escape_link = create_dangling_escape_link(&workspace, &outside_missing)
+            .expect("expected dangling symlink or Windows junction to be created");
+
+        // Writing directly to the dangling link or beneath it must NOT be treated as inside workspace.
+        assert!(!is_path_within_canonical_root(
+            &canonical_root,
+            Path::new("escape")
+        ));
+        assert!(!is_path_within_canonical_root(
+            &canonical_root,
+            &escape_link
+        ));
+        assert!(!is_path_within_canonical_root(
+            &canonical_root,
+            Path::new("escape/nested.txt")
+        ));
+
+        // Verify full `evaluate_permission_request` in `AutoEdit` mode prompts instead of auto-allowing.
+        let mut fields = schema::ToolCallUpdateFields::new();
+        fields.kind = Some(schema::ToolKind::Edit);
+        fields.locations = Some(vec![schema::ToolCallLocation::new(PathBuf::from("escape"))]);
+        let tool_call = schema::ToolCallUpdate::new(schema::ToolCallId::from("edit-1"), fields);
+        let request = RequestPermissionRequest::new(
+            schema::SessionId::from("sess-1"),
+            tool_call,
+            vec![
+                PermissionOption::new(
+                    schema::PermissionOptionId::from("allow_once"),
+                    "Allow",
+                    PermissionOptionKind::AllowOnce,
+                ),
+                PermissionOption::new(
+                    schema::PermissionOptionId::from("reject_once"),
+                    "Reject",
+                    PermissionOptionKind::RejectOnce,
+                ),
+            ],
+        );
+        let decision = evaluate_permission_request(PermissionMode::AutoEdit, &workspace, &request);
+        assert_eq!(decision, GateDecision::PromptUser);
+    }
 }

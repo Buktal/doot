@@ -21,6 +21,7 @@ import type {
   TurnAttachmentMeta,
 } from "@/agent/types";
 import { UserMessageRow } from "@/features/threads/turn/TurnMessageRows";
+import { MAX_CACHED_THREADS } from "@/lib/utils";
 import { AttachmentStrip } from "./AttachmentStrip";
 import {
   type ComposerAttachmentItem,
@@ -36,6 +37,7 @@ import {
 } from "./attachmentModel";
 import { ComposerDropOverlay } from "./ComposerDropOverlay";
 import {
+  getActiveStagingScopeCount,
   HOME_ATTACHMENT_SCOPE,
   useComposerAttachmentStore,
 } from "./composerAttachmentStore";
@@ -320,6 +322,33 @@ describe("composerAttachmentStore concurrency, cancellation, retry, paste, and h
     });
     unlisten();
     expect(observed).toEqual(["/tmp/dropped.md"]);
+  });
+
+  test("bounds activeStagingByScope to 0 on completion and prunes evicted scopeErrors past LRU cap", async () => {
+    const store = useComposerAttachmentStore.getState();
+
+    // Stage across MAX_CACHED_THREADS + 6 distinct scopes with an error attached to every scope.
+    const totalScopes = MAX_CACHED_THREADS + 6;
+    for (let i = 0; i < totalScopes; i += 1) {
+      const scope = `bounded-scope-${i}`;
+      store.enqueueLocalPaths(scope, [`/tmp/file-${i}.txt`], "picker");
+      store.setScopeError(scope, "attachments.pickFailed");
+    }
+    await flushAsync(40);
+
+    // Every completed scope must be deleted from activeStagingByScope (no empty Set leaks).
+    expect(getActiveStagingScopeCount()).toBe(0);
+
+    // Evicted scopes must also be pruned from scopeErrors so both maps stay <= MAX_CACHED_THREADS.
+    const state = useComposerAttachmentStore.getState();
+    expect(Object.keys(state.scopes).length).toBeLessThanOrEqual(
+      MAX_CACHED_THREADS,
+    );
+    expect(Object.keys(state.scopeErrors).length).toBeLessThanOrEqual(
+      MAX_CACHED_THREADS,
+    );
+    expect(state.scopes["bounded-scope-0"]).toBeUndefined();
+    expect(state.scopeErrors["bounded-scope-0"]).toBeUndefined();
   });
 });
 

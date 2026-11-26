@@ -1,0 +1,353 @@
+//! Unit tests for workspace file indexing, LRU cache eviction, and `realpath` reference validation.
+
+use std::{fs, path::Path};
+
+use crate::model::{WorkspaceReference, WorkspaceReferenceIssue, WorkspaceReferenceKind};
+
+use super::*;
+
+/// Verifies search excludes `.git`, `node_modules`, and `target`, and supports single zero-hit forced rescan.
+#[test]
+fn search_excludes_ignored_dirs_and_rescans_on_zero_hits() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".git/objects")).unwrap();
+    fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+    fs::write(root.join("node_modules/pkg/index.js"), "").unwrap();
+    fs::create_dir_all(root.join("target/debug")).unwrap();
+    fs::write(root.join("target/debug/app"), "").unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
+    fs::write(root.join("README.md"), "# Doot").unwrap();
+
+    let mut cache = WorkspaceFileIndexCache::default();
+    let initial = cache.search(root, "", false, None).unwrap();
+    let paths: Vec<&str> = initial
+        .entries
+        .iter()
+        .map(|entry| entry.relative_path.as_str())
+        .collect();
+    assert!(paths.contains(&"src"));
+    assert!(paths.contains(&"src/main.rs"));
+    assert!(paths.contains(&"README.md"));
+    assert!(!paths.iter().any(|p| p.contains(".git")));
+    assert!(!paths.iter().any(|p| p.contains("node_modules")));
+    assert!(!paths.iter().any(|p| p.contains("target")));
+    assert!(!initial.rescanned);
+
+    // Create a brand-new file externally after the cache is warm; a non-empty query returning 0 hits must auto-rescan once.
+    fs::write(root.join("src/newly_added_file.rs"), "// hi").unwrap();
+    let discovered = cache
+        .search(root, "newly_added_file", false, None)
+        .unwrap();
+    assert!(discovered.rescanned);
+    assert_eq!(discovered.entries.len(), 1);
+    assert_eq!(discovered.entries[0].relative_path, "src/newly_added_file.rs");
+
+    // Subsequent query hitting the freshly populated cache should NOT rescan again.
+    let cached_hit = cache
+        .search(root, "newly_added_file", false, None)
+        .unwrap();
+    assert!(!cached_hit.rescanned);
+    assert_eq!(cached_hit.entries.len(), 1);
+}
+
+/// Verifies the workspace index cache enforces the 16-workspace LRU eviction upper bound.
+#[test]
+fn workspace_index_cache_enforces_lru_bound() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cache = WorkspaceFileIndexCache::default();
+    let mut roots = Vec::new();
+    for idx in 0..=WORKSPACE_INDEX_MAX_CACHED_WORKSPACES {
+        let ws = dir.path().join(format!("ws-{idx}"));
+        fs::create_dir_all(&ws).unwrap();
+        fs::write(ws.join("index.ts"), "export {}").unwrap();
+        roots.push(ws);
+    }
+
+    for ws in &roots[..WORKSPACE_INDEX_MAX_CACHED_WORKSPACES] {
+        cache.search(ws, "", false, None).unwrap();
+    }
+    assert_eq!(cache.indices.len(), WORKSPACE_INDEX_MAX_CACHED_WORKSPACES);
+
+    // Touch ws-0 so ws-1 becomes the LRU victim when inserting the 17th workspace.
+    cache.search(&roots[0], "index", false, None).unwrap();
+    cache
+        .search(&roots[WORKSPACE_INDEX_MAX_CACHED_WORKSPACES], "", false, None)
+        .unwrap();
+    assert_eq!(cache.indices.len(), WORKSPACE_INDEX_MAX_CACHED_WORKSPACES);
+    assert!(cache.indices.contains_key(&dunce::canonicalize(&roots[0]).unwrap()));
+    assert!(!cache.indices.contains_key(&dunce::canonicalize(&roots[1]).unwrap()));
+}
+
+/// Verifies batch validation distinguishes valid files/dirs from missing, out-of-workspace, and unreadable references.
+#[test]
+fn validate_distinguishes_valid_missing_out_of_workspace_and_unreadable() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("src/lib.rs"), "pub fn ok() {}").unwrap();
+    let locked_path = root.join("src/locked.txt");
+    fs::write(&locked_path, "secret").unwrap();
+
+    // Hold an exclusive non-shared handle on Windows or chmod 000 on Unix to make `locked.txt` genuinely unreadable.
+    #[cfg(windows)]
+    let _exclusive_guard = {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(&locked_path)
+            .unwrap()
+    };
+    #[cfg(unix)]
+    let _chmod_guard = {
+        use std::os::unix::fs::PermissionsExt;
+        use std::path::PathBuf;
+        fs::set_permissions(&locked_path, fs::Permissions::from_mode(0o000)).unwrap();
+        struct Restore(PathBuf);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o644));
+            }
+        }
+        Restore(locked_path.clone())
+    };
+
+    let refs = vec![
+        WorkspaceReference {
+            relative_path: "src/lib.rs".into(),
+            label: "lib.rs".into(),
+            kind: WorkspaceReferenceKind::File,
+        },
+        WorkspaceReference {
+            relative_path: "src".into(),
+            label: "src".into(),
+            kind: WorkspaceReferenceKind::Directory,
+        },
+        WorkspaceReference {
+            relative_path: "src/deleted.rs".into(),
+            label: "deleted.rs".into(),
+            kind: WorkspaceReferenceKind::File,
+        },
+        WorkspaceReference {
+            relative_path: "../outside.txt".into(),
+            label: "outside.txt".into(),
+            kind: WorkspaceReferenceKind::File,
+        },
+        WorkspaceReference {
+            relative_path: "/etc/passwd".into(),
+            label: "passwd".into(),
+            kind: WorkspaceReferenceKind::File,
+        },
+        WorkspaceReference {
+            relative_path: "C:\\Windows\\System32\\drivers\\etc\\hosts".into(),
+            label: "hosts".into(),
+            kind: WorkspaceReferenceKind::File,
+        },
+        WorkspaceReference {
+            relative_path: ".git/HEAD".into(),
+            label: "HEAD".into(),
+            kind: WorkspaceReferenceKind::File,
+        },
+        WorkspaceReference {
+            relative_path: "src/locked.txt".into(),
+            label: "locked.txt".into(),
+            kind: WorkspaceReferenceKind::File,
+        },
+    ];
+
+    let results = validate_workspace_references(root, &refs).unwrap();
+    assert_eq!(results.len(), refs.len());
+
+    assert!(results[0].valid);
+    assert_eq!(results[0].kind, Some(WorkspaceReferenceKind::File));
+    assert_eq!(results[0].issue, None);
+
+    assert!(results[1].valid);
+    assert_eq!(results[1].kind, Some(WorkspaceReferenceKind::Directory));
+    assert_eq!(results[1].issue, None);
+
+    assert!(!results[2].valid);
+    assert_eq!(results[2].issue, Some(WorkspaceReferenceIssue::Missing));
+
+    assert!(!results[3].valid);
+    assert_eq!(results[3].issue, Some(WorkspaceReferenceIssue::OutOfWorkspace));
+
+    assert!(!results[4].valid);
+    assert_eq!(results[4].issue, Some(WorkspaceReferenceIssue::OutOfWorkspace));
+
+    assert!(!results[5].valid);
+    assert_eq!(results[5].issue, Some(WorkspaceReferenceIssue::OutOfWorkspace));
+
+    assert!(!results[6].valid);
+    assert_eq!(results[6].issue, Some(WorkspaceReferenceIssue::OutOfWorkspace));
+
+    assert!(!results[7].valid);
+    assert_eq!(results[7].issue, Some(WorkspaceReferenceIssue::Unreadable));
+}
+
+/// Verifies escaped symlinks and cyclic symlinks are excluded from search and rejected during validation.
+#[test]
+fn rejects_escaped_and_cyclic_symlinks_safely() {
+    let outer = tempfile::tempdir().unwrap();
+    let workspace = outer.path().join("workspace");
+    let outside_dir = outer.path().join("outside");
+    fs::create_dir_all(workspace.join("sub")).unwrap();
+    fs::create_dir_all(&outside_dir).unwrap();
+    fs::write(outside_dir.join("secret.txt"), "top-secret").unwrap();
+    fs::write(workspace.join("sub/inside.txt"), "safe").unwrap();
+
+    let escape_file_link = workspace.join("escape_file.txt");
+    let escape_dir_link = workspace.join("escape_dir");
+    let cycle_link = workspace.join("sub").join("cycle_parent");
+    let inside_link = workspace.join("inside_link.txt");
+
+    let link_created = create_test_symlinks(
+        &outside_dir.join("secret.txt"),
+        &escape_file_link,
+        &outside_dir,
+        &escape_dir_link,
+        &workspace,
+        &cycle_link,
+        &workspace.join("sub/inside.txt"),
+        &inside_link,
+    );
+
+    if !link_created {
+        #[cfg(windows)]
+        {
+            let status = std::process::Command::new("cmd")
+                .args([
+                    "/C",
+                    "mklink",
+                    "/J",
+                    escape_dir_link.to_str().unwrap(),
+                    outside_dir.to_str().unwrap(),
+                ])
+                .status();
+            let cycle_status = std::process::Command::new("cmd")
+                .args([
+                    "/C",
+                    "mklink",
+                    "/J",
+                    cycle_link.to_str().unwrap(),
+                    workspace.to_str().unwrap(),
+                ])
+                .status();
+            if status.is_ok_and(|s| s.success()) && cycle_status.is_ok_and(|s| s.success()) {
+                let mut cache = WorkspaceFileIndexCache::default();
+                let found = cache.search(&workspace, "", false, None).unwrap();
+                assert!(!found
+                    .entries
+                    .iter()
+                    .any(|entry| entry.relative_path.contains("escape_dir")));
+                assert!(!found
+                    .entries
+                    .iter()
+                    .any(|entry| entry.relative_path.contains("secret.txt")));
+                assert!(!found
+                    .entries
+                    .iter()
+                    .any(|entry| entry.relative_path.contains("cycle_parent/sub/cycle_parent")));
+
+                let validated = validate_workspace_references(
+                    &workspace,
+                    &[WorkspaceReference {
+                        relative_path: "escape_dir/secret.txt".into(),
+                        label: "secret.txt".into(),
+                        kind: WorkspaceReferenceKind::File,
+                    }],
+                )
+                .unwrap();
+                assert!(!validated[0].valid);
+                assert_eq!(
+                    validated[0].issue,
+                    Some(WorkspaceReferenceIssue::OutOfWorkspace)
+                );
+            } else {
+                panic!("expected Windows mklink /J to succeed for boundary/cycle test");
+            }
+        }
+        return;
+    }
+
+    let mut cache = WorkspaceFileIndexCache::default();
+    let found = cache.search(&workspace, "", false, None).unwrap();
+    let paths: Vec<&str> = found
+        .entries
+        .iter()
+        .map(|entry| entry.relative_path.as_str())
+        .collect();
+    assert!(paths.contains(&"sub/inside.txt"));
+    assert!(paths.contains(&"inside_link.txt"));
+    assert!(!paths.iter().any(|p| p.contains("escape_file")));
+    assert!(!paths.iter().any(|p| p.contains("escape_dir")));
+    assert!(!paths.iter().any(|p| p.contains("secret.txt")));
+
+    let validated = validate_workspace_references(
+        &workspace,
+        &[
+            WorkspaceReference {
+                relative_path: "escape_file.txt".into(),
+                label: "escape_file.txt".into(),
+                kind: WorkspaceReferenceKind::File,
+            },
+            WorkspaceReference {
+                relative_path: "escape_dir/secret.txt".into(),
+                label: "secret.txt".into(),
+                kind: WorkspaceReferenceKind::File,
+            },
+            WorkspaceReference {
+                relative_path: "inside_link.txt".into(),
+                label: "inside_link.txt".into(),
+                kind: WorkspaceReferenceKind::File,
+            },
+        ],
+    )
+    .unwrap();
+    assert!(!validated[0].valid);
+    assert_eq!(
+        validated[0].issue,
+        Some(WorkspaceReferenceIssue::OutOfWorkspace)
+    );
+    assert!(!validated[1].valid);
+    assert_eq!(
+        validated[1].issue,
+        Some(WorkspaceReferenceIssue::OutOfWorkspace)
+    );
+    assert!(validated[2].valid);
+    assert_eq!(validated[2].kind, Some(WorkspaceReferenceKind::File));
+}
+
+/// Creates OS file/directory symlinks for boundary and cycle tests, returning `false` if OS privileges deny symlink creation.
+#[allow(clippy::too_many_arguments)]
+fn create_test_symlinks(
+    outside_file: &Path,
+    escape_file_link: &Path,
+    outside_dir: &Path,
+    escape_dir_link: &Path,
+    workspace_root: &Path,
+    cycle_link: &Path,
+    inside_file: &Path,
+    inside_link: &Path,
+) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink(outside_file, escape_file_link).is_ok()
+            && symlink(outside_dir, escape_dir_link).is_ok()
+            && symlink(workspace_root, cycle_link).is_ok()
+            && symlink(inside_file, inside_link).is_ok()
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::{symlink_dir, symlink_file};
+        symlink_file(outside_file, escape_file_link).is_ok()
+            && symlink_dir(outside_dir, escape_dir_link).is_ok()
+            && symlink_dir(workspace_root, cycle_link).is_ok()
+            && symlink_file(inside_file, inside_link).is_ok()
+    }
+}

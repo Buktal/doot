@@ -5,41 +5,7 @@
 use std::{collections::HashSet, fs};
 
 use doot_provider_api::TurnAttachmentMeta;
-
-const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/// Encodes raw bytes into standard RFC 4648 base64 with `=` padding.
-pub fn encode_base64(input: &[u8]) -> String {
-    let mut output = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
-        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-
-        output.push(BASE64_TABLE[((triple >> 18) & 0x3F) as usize] as char);
-        output.push(BASE64_TABLE[((triple >> 12) & 0x3F) as usize] as char);
-        if chunk.len() > 1 {
-            output.push(BASE64_TABLE[((triple >> 6) & 0x3F) as usize] as char);
-        } else {
-            output.push('=');
-        }
-        if chunk.len() > 2 {
-            output.push(BASE64_TABLE[(triple & 0x3F) as usize] as char);
-        } else {
-            output.push('=');
-        }
-    }
-    output
-}
-
-/// Returns whether `mime_type` is a natively inlineable raster image across core providers.
-pub fn is_native_inline_image(mime_type: &str) -> bool {
-    matches!(
-        mime_type,
-        "image/png" | "image/jpeg" | "image/gif" | "image/webp"
-    )
-}
+pub use doot_provider_api::util::{encode_base64, is_native_inline_image};
 
 /// Reads and base64-encodes a claimed raster image if it fits within single-file and remaining total caps.
 pub fn read_inline_image_base64(
