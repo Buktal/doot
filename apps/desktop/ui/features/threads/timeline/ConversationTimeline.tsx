@@ -564,6 +564,8 @@ export function ConversationTimeline({
       return (
         <UserMessageRow
           text={row.text}
+          references={row.references}
+          searchQuery={searchQuery}
           matches={rowMatches}
           activeMatchIndex={activeMatchIndex}
         />

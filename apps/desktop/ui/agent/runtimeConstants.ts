@@ -48,3 +48,6 @@ export const RUNTIME_ERROR_WORKSPACE_HAS_THREADS =
 
 /** Mirrored from core/src/error.rs::RuntimeError::StorageQuotaExceeded summary. */
 export const RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED = "本地历史存储已达上限";
+
+/** Mirrored from core/src/error.rs::RuntimeError::InvalidWorkspaceReference summary. */
+export const RUNTIME_ERROR_INVALID_WORKSPACE_REFERENCE = "工作区引用无效";

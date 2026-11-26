@@ -26,6 +26,8 @@ import type {
   Turn,
   TurnItemDetail,
   Workspace,
+  WorkspaceFileEntry,
+  WorkspaceReferenceIssue,
 } from "../types";
 import { encodePreviewCursor, selectPreviewTurnsBackward } from "./history";
 
@@ -59,6 +61,11 @@ export const previewStore = {
   workspaces: [] as Workspace[],
   threads: [] as Thread[],
   states: new Map<string, PreviewThreadState>(),
+  workspaceFiles: new Map<string, WorkspaceFileEntry[]>(),
+  workspaceReferenceIssues: new Map<
+    string,
+    Map<string, WorkspaceReferenceIssue>
+  >(),
   quotaOverride: null as StorageQuotaStatus | null,
   quotaListeners: new Set<(status: StorageQuotaStatus) => void>(),
 };
@@ -274,12 +281,39 @@ export function seedPreviewRuntimeData(seed: {
   }
 }
 
+// Seeds indexed file entries and optional validation issues for one workspace in browser preview / tests.
+export function seedPreviewWorkspaceFiles(
+  workspacePath: string,
+  entries: readonly WorkspaceFileEntry[],
+  issues?: Record<string, WorkspaceReferenceIssue>,
+): void {
+  if (isTauri()) return;
+  const key = workspacePath
+    .trim()
+    .replace(/[\\/]+$/, "")
+    .toLowerCase();
+  previewStore.workspaceFiles.set(
+    key,
+    entries.map((entry) => ({ ...entry })),
+  );
+  if (issues) {
+    previewStore.workspaceReferenceIssues.set(
+      key,
+      new Map(Object.entries(issues)),
+    );
+  } else {
+    previewStore.workspaceReferenceIssues.delete(key);
+  }
+}
+
 // Resets all in-memory browser-preview workspaces, threads, stream states, and quota overrides.
 export function resetPreviewRuntimeData(): void {
   if (isTauri()) return;
   previewStore.workspaces = [];
   previewStore.threads = [];
   previewStore.states.clear();
+  previewStore.workspaceFiles.clear();
+  previewStore.workspaceReferenceIssues.clear();
   previewStore.quotaOverride = null;
   previewStore.quotaListeners.clear();
 }

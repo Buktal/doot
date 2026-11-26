@@ -22,7 +22,10 @@ import { applyLanguagePreference } from "@/lib/i18n";
 import { applyThemePreference } from "@/lib/theme";
 import { MAX_CACHED_THREADS, upsertLruRecord } from "@/lib/utils";
 import {
+  type ComposerRichDraft,
   clearDraftTruncatedNotice,
+  MAX_THREAD_DRAFT_BYTES,
+  MAX_THREAD_DRAFTS,
   removeBoundedDraft,
   upsertBoundedDraft,
 } from "./draftMemory";
@@ -50,6 +53,7 @@ interface ShellState {
   activeWorkspaceId: string | null;
   activeThreadId: string | null;
   threadDrafts: Record<string, string>;
+  threadRichDrafts: Record<string, ComposerRichDraft>;
   threadDraftOrder: string[];
   threadDraftTruncated: Record<string, true>;
   threadSendErrors: Record<string, string>;
@@ -71,7 +75,11 @@ interface ShellState {
   selectWorkspace: (workspaceId: string | null) => void;
   selectThread: (threadId: string | null, workspaceId?: string | null) => void;
   startNewTask: (workspaceId?: string | null) => void;
-  setThreadDraft: (threadId: string, draft: string) => void;
+  setThreadDraft: (
+    threadId: string,
+    draft: string,
+    richDraft?: ComposerRichDraft | null,
+  ) => void;
   dismissThreadDraftTruncated: (threadId: string) => void;
   setThreadSendError: (threadId: string, error: string | null) => void;
   clearThreadEphemeralState: (threadId: string) => void;
@@ -127,6 +135,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
   activeWorkspaceId: null,
   activeThreadId: null,
   threadDrafts: {},
+  threadRichDrafts: {},
   threadDraftOrder: [],
   threadDraftTruncated: {},
   threadSendErrors: {},
@@ -196,19 +205,24 @@ export const useShellStore = create<ShellState>((set, get) => ({
     })),
 
   // Keeps per-thread composer drafts purely in WebView memory (ADR 0003) with 64-thread LRU and 256 KiB cap.
-  setThreadDraft: (threadId, draft) =>
+  setThreadDraft: (threadId, draft, richDraft) =>
     set((state) => {
       const next = upsertBoundedDraft(
         {
           drafts: state.threadDrafts,
+          richDrafts: state.threadRichDrafts,
           order: state.threadDraftOrder,
           truncated: state.threadDraftTruncated,
         },
         threadId,
         draft,
+        MAX_THREAD_DRAFTS,
+        MAX_THREAD_DRAFT_BYTES,
+        richDraft,
       );
       return {
         threadDrafts: next.drafts,
+        threadRichDrafts: next.richDrafts ?? {},
         threadDraftOrder: next.order,
         threadDraftTruncated: next.truncated,
       };
@@ -220,6 +234,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
       const next = clearDraftTruncatedNotice(
         {
           drafts: state.threadDrafts,
+          richDrafts: state.threadRichDrafts,
           order: state.threadDraftOrder,
           truncated: state.threadDraftTruncated,
         },
@@ -259,6 +274,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
       const nextDraftState = removeBoundedDraft(
         {
           drafts: state.threadDrafts,
+          richDrafts: state.threadRichDrafts,
           order: state.threadDraftOrder,
           truncated: state.threadDraftTruncated,
         },
@@ -267,6 +283,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
       const hasError = threadId in state.threadSendErrors;
       const draftChanged =
         nextDraftState.drafts !== state.threadDrafts ||
+        nextDraftState.richDrafts !== state.threadRichDrafts ||
         nextDraftState.truncated !== state.threadDraftTruncated;
       if (!draftChanged && !hasError) return state;
       const nextErrors = hasError
@@ -275,6 +292,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
       if (hasError) delete nextErrors[threadId];
       return {
         threadDrafts: nextDraftState.drafts,
+        threadRichDrafts: nextDraftState.richDrafts ?? {},
         threadDraftOrder: nextDraftState.order,
         threadDraftTruncated: nextDraftState.truncated,
         threadSendErrors: nextErrors,

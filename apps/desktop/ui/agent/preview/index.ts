@@ -37,12 +37,14 @@ import {
   previewRespondInteraction,
   previewRestoreThread,
   previewSearchThreads,
+  previewSearchWorkspaceFiles,
   previewSendTurn,
   previewSetThreadPermissionMode,
   previewSetThreadPinned,
   previewSingleDeleteImpact,
   previewSubscribeStorageQuota,
   previewSubscribeThread,
+  previewValidateWorkspaceReferences,
 } from "./runtime";
 import { searchPreviewThreads } from "./search";
 import {
@@ -53,6 +55,7 @@ import {
   resetPreviewRuntimeData,
   seedPreviewRuntimeData,
   seedPreviewStorageQuota,
+  seedPreviewWorkspaceFiles,
 } from "./store";
 
 export {
@@ -64,6 +67,7 @@ export {
   searchPreviewThreads,
   seedPreviewRuntimeData,
   seedPreviewStorageQuota,
+  seedPreviewWorkspaceFiles,
 };
 
 let previewSettings: DesktopSettings = DEFAULT_DESKTOP_SETTINGS;
@@ -95,6 +99,9 @@ export const previewAgentAdapter: AgentTransport = {
   removeWorkspace: async (workspaceId) => {
     previewRemoveWorkspace(workspaceId);
   },
+  searchWorkspaceFiles: async (params) => previewSearchWorkspaceFiles(params),
+  validateWorkspaceReferences: async (params) =>
+    previewValidateWorkspaceReferences(params),
   listThreads: async () => previewListThreads(),
   searchThreads: async (query) => previewSearchThreads(query),
   createThread: async (input) => previewCreateThread(input),

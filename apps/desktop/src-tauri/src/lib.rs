@@ -46,6 +46,8 @@ pub fn run() {
             ipc::agent_register_workspace,
             ipc::agent_relocate_workspace,
             ipc::agent_remove_workspace,
+            ipc::agent_search_workspace_files,
+            ipc::agent_validate_workspace_references,
             ipc::agent_threads,
             ipc::agent_search_threads,
             ipc::agent_create_thread,
