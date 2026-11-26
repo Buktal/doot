@@ -4,6 +4,14 @@
  * Mirrored runtime error summaries below originate from `core/src/error.rs` as the single source of truth.
  */
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import {
+  DEFAULT_HISTORY_QUOTA_BYTES,
+  DEFAULT_WARNING_THRESHOLD_PERCENT,
+  formatPreviewExportContent,
+  RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED,
+  sanitizePreviewExportFileName,
+} from "@/features/storage/storageUtils";
 import {
   buildPreviewAnchorWindow,
   buildPreviewHistoryPage,
@@ -31,9 +39,13 @@ import type {
   InteractionRequest,
   ProviderSettings,
   ProviderStatus,
+  StorageQuotaLevel,
+  StorageQuotaStatus,
   StreamMessage,
   Thread,
   ThreadDeletePreview,
+  ThreadExportFormat,
+  ThreadExportResult,
   ThreadHistoryPage,
   ThreadSearchQuery,
   ThreadSearchResponse,
@@ -57,6 +69,9 @@ export const RUNTIME_ERROR_REQUEST_CLOSED = "交互请求已经关闭或不存�
 /** Mirrored from core/src/error.rs::RuntimeError::TurnNotActive. */
 export const RUNTIME_ERROR_TURN_NOT_ACTIVE = "轮次已经结束或不存在";
 
+/** Host event emitted when SQLite history storage quota metrics change. */
+const STORAGE_QUOTA_EVENT = "doot://storage-quota-changed";
+
 export interface ThreadSubscriptionHandle {
   subscriptionId: string;
   unsubscribe: () => Promise<void>;
@@ -76,6 +91,96 @@ interface PreviewThreadState {
 let previewWorkspaces: Workspace[] = [];
 let previewThreads: Thread[] = [];
 const previewStates = new Map<string, PreviewThreadState>();
+let previewQuotaOverride: StorageQuotaStatus | null = null;
+const previewQuotaListeners = new Set<(status: StorageQuotaStatus) => void>();
+
+// Evaluates a StorageQuotaStatus from raw used/limit byte counts for browser preview parity.
+function buildPreviewQuotaStatus(
+  usedBytes: number,
+  limitBytes = DEFAULT_HISTORY_QUOTA_BYTES,
+  reclaimableBytes = 0,
+): StorageQuotaStatus {
+  const safeLimit = Math.max(1, limitBytes);
+  const safeUsed = Math.max(0, usedBytes);
+  const warningBytes = Math.floor(
+    (safeLimit * DEFAULT_WARNING_THRESHOLD_PERCENT) / 100,
+  );
+  const readOnly = safeUsed >= safeLimit;
+  const level: StorageQuotaLevel = readOnly
+    ? "exceeded"
+    : safeUsed >= warningBytes
+      ? "warning"
+      : "normal";
+  return {
+    level,
+    usedBytes: safeUsed,
+    limitBytes: safeLimit,
+    warningBytes,
+    totalFileBytes: safeUsed + Math.max(0, reclaimableBytes),
+    reclaimableBytes: Math.max(0, reclaimableBytes),
+    usageRatio: safeUsed / safeLimit,
+    readOnly,
+  };
+}
+
+// Estimates current browser-preview quota status, preferring an explicit test override when seeded.
+function currentPreviewQuotaStatus(): StorageQuotaStatus {
+  if (previewQuotaOverride) {
+    return { ...previewQuotaOverride };
+  }
+  let estimatedBytes = 65_536;
+  for (const state of previewStates.values()) {
+    for (const turn of state.turns) {
+      estimatedBytes += (turn.prompt.length + turn.response.length) * 2 + 1024;
+    }
+  }
+  return buildPreviewQuotaStatus(estimatedBytes);
+}
+
+// Notifies browser-preview storage quota listeners after a seeded or deletion change.
+function emitPreviewQuotaChange(): void {
+  const next = currentPreviewQuotaStatus();
+  for (const listener of previewQuotaListeners) {
+    listener(next);
+  }
+}
+
+// Seeds a deterministic storage quota status in non-Tauri browser preview and Playwright tests.
+export function seedPreviewStorageQuota(
+  override: {
+    usedBytes: number;
+    limitBytes?: number;
+    reclaimableBytes?: number;
+  } | null,
+): void {
+  if (isTauri()) return;
+  previewQuotaOverride = override
+    ? buildPreviewQuotaStatus(
+        override.usedBytes,
+        override.limitBytes ?? DEFAULT_HISTORY_QUOTA_BYTES,
+        override.reclaimableBytes ?? 0,
+      )
+    : null;
+  emitPreviewQuotaChange();
+}
+
+// Validates a StorageQuotaStatus payload delivered across the Tauri host event boundary.
+function isStorageQuotaStatus(value: unknown): value is StorageQuotaStatus {
+  if (!value || typeof value !== "object") return false;
+  const payload = value as Record<string, unknown>;
+  return (
+    (payload.level === "normal" ||
+      payload.level === "warning" ||
+      payload.level === "exceeded") &&
+    typeof payload.usedBytes === "number" &&
+    typeof payload.limitBytes === "number" &&
+    typeof payload.warningBytes === "number" &&
+    typeof payload.totalFileBytes === "number" &&
+    typeof payload.reclaimableBytes === "number" &&
+    typeof payload.usageRatio === "number" &&
+    typeof payload.readOnly === "boolean"
+  );
+}
 
 export interface PreviewSeedThreadData {
   snapshot: ThreadSnapshot;
@@ -355,6 +460,11 @@ export async function searchThreads(
 // Creates a new thread bound to a canonical workspace and provider connection settings.
 export async function createThread(input: CreateThreadInput): Promise<Thread> {
   if (!isTauri()) {
+    if (currentPreviewQuotaStatus().readOnly) {
+      throw new Error(
+        `${RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED}，当前处于只读模式，请导出备份或删除旧会话后重试`,
+      );
+    }
     const workspace = await registerWorkspace(input.workspace);
     const now = Date.now();
     const created: Thread = {
@@ -644,10 +754,18 @@ export async function deleteArchivedThreads(
     previewThreads = previewThreads.filter(
       (entry) => !deletedSet.has(entry.id),
     );
+    if (deletedThreadIds.length > 0 && previewQuotaOverride) {
+      previewQuotaOverride = buildPreviewQuotaStatus(
+        Math.floor(previewQuotaOverride.usedBytes * 0.5),
+        previewQuotaOverride.limitBytes,
+        0,
+      );
+    }
+    emitPreviewQuotaChange();
     return {
       deletedThreadIds,
       skippedThreadIds,
-      reclaimedPages: 0,
+      reclaimedPages: deletedThreadIds.length > 0 ? 16 : 0,
     };
   }
   return invoke<BatchDeleteThreadsResult>("agent_delete_archived_threads", {
@@ -700,11 +818,19 @@ export async function deleteThread(
     const closedPendingInteractions = state?.requests.length ?? 0;
     previewThreads = previewThreads.filter((entry) => entry.id !== threadId);
     previewStates.delete(threadId);
+    if (previewQuotaOverride) {
+      previewQuotaOverride = buildPreviewQuotaStatus(
+        Math.floor(previewQuotaOverride.usedBytes * 0.5),
+        previewQuotaOverride.limitBytes,
+        0,
+      );
+    }
+    emitPreviewQuotaChange();
     return {
       threadId,
       stoppedActiveTurn,
       closedPendingInteractions,
-      reclaimedPages: 0,
+      reclaimedPages: 8,
     };
   }
   return invoke<DeleteThreadResult>("agent_delete_thread", { threadId });
@@ -730,6 +856,11 @@ export async function sendTurn(params: {
     if (existing) {
       if (existing.prompt === params.prompt) return;
       throw new Error("Turn ID conflict");
+    }
+    if (currentPreviewQuotaStatus().readOnly) {
+      throw new Error(
+        `${RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED}，当前处于只读模式，请导出备份或删除旧会话后重试`,
+      );
     }
     const startedAt = Date.now();
     const turn: Turn = {
@@ -1061,4 +1192,84 @@ export async function subscribeThread(
       await invoke("agent_unsubscribe", { subscriptionId }).catch(() => {});
     },
   };
+}
+
+// Queries current local SQLite history storage consumption and read-only quota gate state.
+export async function getStorageQuota(): Promise<StorageQuotaStatus> {
+  if (!isTauri()) {
+    return currentPreviewQuotaStatus();
+  }
+  return invoke<StorageQuotaStatus>("agent_storage_quota");
+}
+
+// Subscribes to live storage quota transitions pushed from the desktop runtime host.
+export async function subscribeStorageQuota(
+  onStatus: (status: StorageQuotaStatus) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri()) {
+    previewQuotaListeners.add(onStatus);
+    return () => {
+      previewQuotaListeners.delete(onStatus);
+    };
+  }
+  return listen<unknown>(STORAGE_QUOTA_EVENT, (event) => {
+    if (isStorageQuotaStatus(event.payload)) {
+      onStatus(event.payload);
+    }
+  });
+}
+
+// Exports one thread's complete history to Markdown or JSON via native Save dialog (or browser blob download in preview).
+export async function exportThread(params: {
+  threadId: string;
+  format: ThreadExportFormat;
+}): Promise<ThreadExportResult> {
+  if (!isTauri()) {
+    const state = getPreviewThreadState(params.threadId);
+    const snapshot: ThreadSnapshot = {
+      ...buildPreviewSnapshot(params.threadId),
+      turns: state.turns.map((turn) => ({ ...turn, items: [...turn.items] })),
+      olderCursor: null,
+      hasMoreHistory: false,
+      totalTurnCount: state.turns.length,
+    };
+    const content = formatPreviewExportContent(snapshot, params.format);
+    const fileName = sanitizePreviewExportFileName(
+      snapshot.thread.title,
+      snapshot.thread.id,
+      params.format,
+    );
+    const bytesWritten = new TextEncoder().encode(content).byteLength;
+    if (
+      typeof document !== "undefined" &&
+      typeof URL !== "undefined" &&
+      typeof URL.createObjectURL === "function"
+    ) {
+      const mime =
+        params.format === "markdown"
+          ? "text/markdown;charset=utf-8"
+          : "application/json;charset=utf-8";
+      const blob = new Blob([content], { type: mime });
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = href;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 1_000);
+    }
+    return {
+      saved: true,
+      filePath: fileName,
+      format: params.format,
+      turnCount: snapshot.turns.length,
+      bytesWritten,
+    };
+  }
+
+  return invoke<ThreadExportResult>("agent_export_thread", {
+    threadId: params.threadId,
+    format: params.format,
+  });
 }

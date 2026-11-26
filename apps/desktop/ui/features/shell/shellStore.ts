@@ -66,6 +66,7 @@ interface ShellState {
   hostInfo: HostInfo;
   errorKey: string | null;
   errorMessage: string | null;
+  noticeMessage: string | null;
   bootstrap: () => Promise<void>;
   setActiveView: (view: ShellView) => void;
   selectWorkspace: (workspaceId: string | null) => void;
@@ -77,6 +78,7 @@ interface ShellState {
   clearThreadEphemeralState: (threadId: string) => void;
   setSettingsSection: (section: SettingsSection) => void;
   openProviderSettings: (provider?: CoreProviderId) => void;
+  openArchiveSettings: () => void;
   setSelectedSettingsProvider: (provider: CoreProviderId) => void;
   setSettingsSearch: (query: string) => void;
   toggleSidebar: () => void;
@@ -104,6 +106,8 @@ interface ShellState {
   setErrorKey: (key: string | null) => void;
   setErrorMessage: (message: string | null) => void;
   dismissError: () => void;
+  setNoticeMessage: (message: string | null) => void;
+  dismissNotice: () => void;
 }
 
 const INITIAL_HOST_INFO: HostInfo = {
@@ -138,6 +142,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
   hostInfo: INITIAL_HOST_INFO,
   errorKey: null,
   errorMessage: null,
+  noticeMessage: null,
 
   // Loads persisted settings and host metadata once on startup.
   bootstrap: async () => {
@@ -293,6 +298,13 @@ export const useShellStore = create<ShellState>((set, get) => ({
       selectedSettingsProvider: provider ?? state.selectedSettingsProvider,
     })),
 
+  // Jumps directly to Settings -> Archive Management for storage inspection and cleanup.
+  openArchiveSettings: () =>
+    set({
+      activeView: "settings",
+      settingsSection: "archive",
+    }),
+
   // Selects which provider card is currently expanded inside Settings -> Providers.
   setSelectedSettingsProvider: (selectedSettingsProvider) =>
     set({ selectedSettingsProvider }),
@@ -399,6 +411,12 @@ export const useShellStore = create<ShellState>((set, get) => ({
 
   // Clears the controlled inline error banner.
   dismissError: () => set({ errorKey: null, errorMessage: null }),
+
+  // Surfaces a transient confirmation notice (such as a completed thread export).
+  setNoticeMessage: (noticeMessage) => set({ noticeMessage }),
+
+  // Clears the inline confirmation notice banner.
+  dismissNotice: () => set({ noticeMessage: null }),
 }));
 
 // Applies a settings patch optimistically, persists via IPC, and restores prior state on error.

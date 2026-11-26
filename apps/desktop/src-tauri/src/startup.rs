@@ -12,7 +12,7 @@ use doot_agent_runtime::diagnostics::stage;
 use doot_agent_runtime::{AgentRuntime, diagnostics};
 use serde::Deserialize;
 use tauri::{
-    AppHandle, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, path::BaseDirectory,
+    AppHandle, Emitter, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, path::BaseDirectory,
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
@@ -32,6 +32,7 @@ use crate::{
 };
 
 pub(crate) const MAIN_WINDOW: &str = "main";
+const STORAGE_QUOTA_EVENT: &str = "doot://storage-quota-changed";
 const DATABASE_FILE_NAME: &str = "agent.sqlite3";
 const UI_TIMEOUT: Duration = Duration::from_secs(20);
 const WAITING: u8 = 0;
@@ -183,6 +184,7 @@ fn create_main_window(app: &AppHandle, settings: SettingsStore, runtime: AgentRu
     let initial = settings.current();
     let monitors = available_monitor_rects(app);
     let placement = resolve_window_placement(initial.window, &monitors);
+    spawn_storage_quota_forwarder(app.clone(), runtime.clone());
     app.manage(settings);
     app.manage(runtime);
     app.manage(IpcSubscriptions::default());
@@ -227,6 +229,26 @@ fn create_main_window(app: &AppHandle, settings: SettingsStore, runtime: AgentRu
                 },
             );
         });
+    });
+}
+
+// Forwards runtime storage quota status transitions to the primary WebView.
+fn spawn_storage_quota_forwarder(app: AppHandle, runtime: AgentRuntime) {
+    let mut receiver = runtime.subscribe_storage_quota();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match receiver.recv().await {
+                Ok(status) => {
+                    let _ = app.emit_to(MAIN_WINDOW, STORAGE_QUOTA_EVENT, status);
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    if let Ok(status) = runtime.storage_quota_status().await {
+                        let _ = app.emit_to(MAIN_WINDOW, STORAGE_QUOTA_EVENT, status);
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
     });
 }
 

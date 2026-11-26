@@ -15,7 +15,7 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   closeWindow,
@@ -48,6 +48,7 @@ export interface TitleBarThreadChrome {
   isRecovering: boolean;
   searchOpen: boolean;
   onToggleSearch: () => void;
+  extraActions?: ReactNode;
 }
 
 interface TitleBarProps {
@@ -236,6 +237,8 @@ export function TitleBar({ threadChrome = null }: TitleBarProps) {
                 <span className="text-ui-sm">{t("thread.searchToggle")}</span>
               </TooltipContent>
             </Tooltip>
+
+            {threadChrome.extraActions}
           </div>
         )}
 

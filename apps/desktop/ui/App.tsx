@@ -4,7 +4,7 @@
  */
 import "./App.css";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -40,6 +40,9 @@ import { useShellStore } from "@/features/shell/shellStore";
 import { ThreadDeleteDialog } from "@/features/shell/ThreadDeleteDialog";
 import { ThreadSearchDialog } from "@/features/shell/ThreadSearchDialog";
 import { TitleBar, type TitleBarThreadChrome } from "@/features/shell/TitleBar";
+import { StorageQuotaBanner } from "@/features/storage/StorageQuotaBanner";
+import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
+import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage/useStorageQuota";
 import {
   type PrimedThreadSearch,
   ThreadView,
@@ -68,8 +71,10 @@ function App() {
   const platform = useShellStore((state) => state.hostInfo.platform);
   const errorKey = useShellStore((state) => state.errorKey);
   const errorMessage = useShellStore((state) => state.errorMessage);
+  const noticeMessage = useShellStore((state) => state.noticeMessage);
   const bootstrap = useShellStore((state) => state.bootstrap);
   const dismissError = useShellStore((state) => state.dismissError);
+  const dismissNotice = useShellStore((state) => state.dismissNotice);
   const { readinessMap } = useCoreProviders();
   const {
     workspaces,
@@ -164,6 +169,15 @@ function App() {
 
   useEffect(() => watchSystemTheme(theme), [theme]);
 
+  // Automatically dismisses transient export/status notices after 5 seconds.
+  useEffect(() => {
+    if (!noticeMessage) return;
+    const timer = window.setTimeout(() => {
+      dismissNotice();
+    }, 5_000);
+    return () => window.clearTimeout(timer);
+  }, [dismissNotice, noticeMessage]);
+
   // Synchronizes the single active runtime stream subscription with the visible thread stage.
   const subscribedThreadId =
     activeView === "home" && !showOnboarding && activeThread
@@ -234,16 +248,24 @@ function App() {
           isRecovering: activeThreadProjection?.status === "recovering",
           searchOpen: threadSearchOpen,
           onToggleSearch: () => setThreadSearchState(!threadSearchOpen),
+          extraActions: (
+            <ThreadExportMenu
+              thread={projectedActiveThread}
+              variant="icon"
+              testId="titlebar-thread-export"
+            />
+          ),
         }
       : null;
 
-  // Refreshes sidebar thread titles, recency order, and native session bindings when turns start or finish.
+  // Refreshes sidebar thread titles, recency order, storage quota, and native session bindings when turns start or finish.
   useEffect(() => {
     return threadProjectionStore.getState().subscribeMetadataChanges(() => {
       void queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY });
       void queryClient.invalidateQueries({
         queryKey: ARCHIVED_THREADS_QUERY_KEY,
       });
+      void queryClient.invalidateQueries({ queryKey: STORAGE_QUOTA_QUERY_KEY });
     });
   }, [queryClient]);
 
@@ -319,6 +341,33 @@ function App() {
           <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-background text-foreground">
             <TitleBar threadChrome={titleBarThreadChrome} />
 
+            <StorageQuotaBanner activeThread={projectedActiveThread} />
+
+            {noticeMessage && (
+              <div
+                data-testid="status-notice-banner"
+                role="status"
+                className="shrink-0 px-8 pt-2"
+              >
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-success bg-success-surface px-3.5 py-2 text-ui-sm text-success-surface-foreground">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <CheckCircle2 className="size-4 shrink-0 text-success" />
+                    <span className="min-w-0 truncate">{noticeMessage}</span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={t("errors.dismiss")}
+                    onClick={dismissNotice}
+                    className="shrink-0 text-success-surface-foreground hover:bg-surface-hover"
+                  >
+                    <X />
+                  </Button>
+                </div>
+              </div>
+            )}
+
             {visibleError && (
               <div className="shrink-0 px-8 pt-2">
                 <Alert
@@ -373,6 +422,13 @@ function App() {
                 onRelocateWorkspace={relocateWorkspaceWithPicker}
                 onRestoreThread={restoreWorkspaceThread}
                 onRequestDeleteThread={setPendingBannerDelete}
+                archivedBannerExtraActions={
+                  <ThreadExportMenu
+                    thread={projectedActiveThread ?? activeThread}
+                    buttonVariant="outline"
+                    testId="archived-banner-export"
+                  />
+                }
               />
             ) : (
               <HomeView />

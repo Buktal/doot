@@ -21,6 +21,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
 import { providerDisplayLabel } from "@/features/workspaces/workspaceUtils";
 import { cn } from "@/lib/utils";
 import {
@@ -199,6 +200,12 @@ export function ArchiveGroupCard({
                   </button>
 
                   <div className="ml-auto flex shrink-0 items-center gap-2">
+                    <ThreadExportMenu
+                      thread={thread}
+                      variant="icon"
+                      disabled={busy}
+                      testId="archive-row-export"
+                    />
                     <Button
                       type="button"
                       data-testid="archive-row-delete"

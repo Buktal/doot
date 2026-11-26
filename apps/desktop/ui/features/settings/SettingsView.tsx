@@ -25,6 +25,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { ProviderSetupPanel } from "@/features/providers/ProviderSetupPanel";
 import { useCoreProviders } from "@/features/providers/useCoreProviders";
 import { useShellStore } from "@/features/shell/shellStore";
+import { StorageQuotaCard } from "@/features/storage/StorageQuotaCard";
 import { APP_SHORTCUTS, formatShortcutKeys } from "@/lib/shortcuts";
 import { ArchiveManagementSection } from "./ArchiveManagementSection";
 
@@ -263,7 +264,9 @@ export function SettingsView() {
           </>
         )}
 
-        {section === "archive" && <ArchiveManagementSection />}
+        {section === "archive" && (
+          <ArchiveManagementSection headerSlot={<StorageQuotaCard />} />
+        )}
 
         {section === "about" && (
           <>

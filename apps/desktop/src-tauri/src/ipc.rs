@@ -4,7 +4,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use tauri::{State, WebviewWindow, ipc::Channel};
+use tauri::{Manager, State, WebviewWindow, ipc::Channel};
+use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
@@ -13,9 +14,9 @@ use doot_agent_runtime::{
     model::{
         ArchivedThreadsQuery, BatchDeleteThreadsResult, BatchThreadDeletePreview, CreateThread,
         DeleteThreadResult, HistoryPageDirection, InteractionReply, ProviderDescription,
-        ProviderSettings, ProviderStatus, StreamMessage, Thread, ThreadDeletePreview,
-        ThreadHistoryPage, ThreadSearchQuery, ThreadSearchResponse, ThreadSnapshot, TurnItemDetail,
-        Workspace,
+        ProviderSettings, ProviderStatus, StorageQuotaStatus, StreamMessage, Thread,
+        ThreadDeletePreview, ThreadExportFormat, ThreadExportResult, ThreadHistoryPage,
+        ThreadSearchQuery, ThreadSearchResponse, ThreadSnapshot, TurnItemDetail, Workspace,
     },
 };
 
@@ -259,6 +260,73 @@ pub async fn agent_delete_thread(
 ) -> Result<DeleteThreadResult, String> {
     require_main_window(&window).map_err(str::to_string)?;
     runtime.delete_thread(thread_id).await.map_err(ipc_error)
+}
+
+/// Returns current local SQLite history storage consumption and 1 GiB quota gate state.
+#[tauri::command]
+pub async fn agent_storage_quota(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+) -> Result<StorageQuotaStatus, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime.storage_quota_status().await.map_err(ipc_error)
+}
+
+/// Exports one thread's complete history to Markdown or JSON at a user-selected native Save path.
+/// The host owns the OS save dialog so the renderer can never supply arbitrary filesystem targets.
+#[tauri::command]
+pub async fn agent_export_thread(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_id: Uuid,
+    format: ThreadExportFormat,
+) -> Result<ThreadExportResult, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    let exported = runtime
+        .export_thread_content(thread_id, format)
+        .await
+        .map_err(ipc_error)?;
+
+    let (filter_label, extension) = match format {
+        ThreadExportFormat::Markdown => ("Markdown", "md"),
+        ThreadExportFormat::Json => ("JSON", "json"),
+    };
+    let (tx, rx) = oneshot::channel();
+    window
+        .app_handle()
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_file_name(&exported.suggested_file_name)
+        .add_filter(filter_label, &[extension])
+        .save_file(move |selection| {
+            let _ = tx.send(selection);
+        });
+    let selection = rx
+        .await
+        .map_err(|_| "无法读取导出文件保存路径".to_string())?;
+    let Some(FilePath::Path(target_path)) = selection else {
+        return Ok(ThreadExportResult {
+            saved: false,
+            file_path: None,
+            format,
+            turn_count: exported.turn_count,
+            bytes_written: 0,
+        });
+    };
+
+    let bytes = exported.content.as_bytes();
+    tokio::fs::write(&target_path, bytes)
+        .await
+        .map_err(|error| ipc_error(RuntimeError::Io(error)))?;
+
+    Ok(ThreadExportResult {
+        saved: true,
+        file_path: Some(target_path.to_string_lossy().into_owned()),
+        format,
+        turn_count: exported.turn_count,
+        bytes_written: bytes.len() as u64,
+    })
 }
 
 #[tauri::command]

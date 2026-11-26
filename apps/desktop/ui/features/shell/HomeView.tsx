@@ -38,6 +38,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { readinessBadgeSpec } from "@/features/providers/providerReadiness";
 import { useCoreProviders } from "@/features/providers/useCoreProviders";
 import { useShellStore } from "@/features/shell/shellStore";
+import { useStorageQuota } from "@/features/storage/useStorageQuota";
 import {
   dispatchIdempotentTurn,
   TurnSubmitGuard,
@@ -65,6 +66,10 @@ export function HomeView() {
   const openProviderSettings = useShellStore(
     (state) => state.openProviderSettings,
   );
+  const openArchiveSettings = useShellStore(
+    (state) => state.openArchiveSettings,
+  );
+  const { isReadOnly: quotaReadOnly } = useStorageQuota();
   const { providers, activeProvider, selectProvider } = useCoreProviders();
   const {
     workspaces,
@@ -106,7 +111,7 @@ export function HomeView() {
 
   // Creates a bound thread and immediately dispatches the first turn when a prompt was entered.
   const handleCreateOrPrompt = async () => {
-    if (busy) return;
+    if (busy || quotaReadOnly) return;
     if (!activeWorkspace) {
       setNoticeVisible(true);
       if (hostActionsAvailable) {
@@ -352,14 +357,33 @@ export function HomeView() {
           </div>
 
           <div className="flex flex-col rounded-xl border border-border-subtle bg-card">
-            {noticeVisible && needsSetup && (
-              <div className="border-b border-border-subtle px-3.5 py-1.5 text-ui-xs text-warning">
-                {noticeText}
+            {quotaReadOnly ? (
+              <div
+                data-testid="home-quota-readonly"
+                className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-destructive-surface px-3.5 py-2 text-ui-xs text-destructive-surface-foreground"
+              >
+                <span>{t("storage.homeReadOnlyNotice")}</span>
+                <button
+                  type="button"
+                  onClick={openArchiveSettings}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span>{t("storage.goToCleanupAction")}</span>
+                  <ArrowRight className="size-3" />
+                </button>
               </div>
+            ) : (
+              noticeVisible &&
+              needsSetup && (
+                <div className="border-b border-border-subtle px-3.5 py-1.5 text-ui-xs text-warning">
+                  {noticeText}
+                </div>
+              )
             )}
             <textarea
               rows={3}
               value={draft}
+              disabled={quotaReadOnly}
               onChange={(event) => {
                 const next = event.target.value;
                 setDraft(next);
@@ -369,7 +393,7 @@ export function HomeView() {
               onKeyDown={handleKeyDown}
               placeholder={t("home.composerPlaceholder")}
               aria-label={t("home.composerLabel")}
-              className="w-full resize-none bg-transparent px-3.5 pt-3 pb-2 text-ui-reading text-card-foreground placeholder:text-subtle-foreground focus:outline-none"
+              className="w-full resize-none bg-transparent px-3.5 pt-3 pb-2 text-ui-reading text-card-foreground placeholder:text-subtle-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
             />
 
             <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5">
@@ -485,7 +509,10 @@ export function HomeView() {
                     hasDraft ? t("home.send") : t("home.createEmptyThread")
                   }
                   disabled={
-                    busy || workspaceMissing || (!activeWorkspace && !hasDraft)
+                    busy ||
+                    quotaReadOnly ||
+                    workspaceMissing ||
+                    (!activeWorkspace && !hasDraft)
                   }
                   onClick={() => void handleCreateOrPrompt()}
                   className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"

@@ -15,7 +15,7 @@ import {
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ThemePreference } from "@/agent/shell";
-import type { Thread, Workspace } from "@/agent/types";
+import type { Thread, ThreadExportFormat, Workspace } from "@/agent/types";
 import { BrandBadge } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,6 +25,10 @@ import {
 } from "@/components/ui/tooltip";
 import { useCoreProviders } from "@/features/providers/useCoreProviders";
 import { useShellStore } from "@/features/shell/shellStore";
+import {
+  useStorageQuota,
+  useThreadExport,
+} from "@/features/storage/useStorageQuota";
 import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
 import { groupThreadsByWorkspace } from "@/features/workspaces/workspaceUtils";
 import { formatShortcutKeys, getShortcutSpec } from "@/lib/shortcuts";
@@ -56,6 +60,8 @@ export function Sidebar() {
   const cycleTheme = useShellStore((state) => state.cycleTheme);
 
   const { activeProvider } = useCoreProviders();
+  const { isReadOnly: quotaReadOnly } = useStorageQuota();
+  const { runExport } = useThreadExport();
   const {
     workspaces,
     threads,
@@ -101,6 +107,7 @@ export function Sidebar() {
 
   // Creates a new thread bound to a specific workspace using the currently active provider.
   const handleQuickNewThread = (workspace: Workspace) => {
+    if (quotaReadOnly) return;
     void createWorkspaceThread({
       workspace,
       providerId: activeProvider.meta.id,
@@ -130,6 +137,14 @@ export function Sidebar() {
       await archiveWorkspaceThread(thread);
     },
     [archiveWorkspaceThread],
+  );
+
+  // Exports a single thread's full history as Markdown or JSON from the sidebar menu.
+  const handleExportThread = useCallback(
+    async (thread: Thread, format: ThreadExportFormat): Promise<void> => {
+      await runExport(thread, format);
+    },
+    [runExport],
   );
 
   // Executes confirmed deletion for the thread currently staged in the confirmation modal.
@@ -288,6 +303,7 @@ export function Sidebar() {
                     isFiltering={false}
                     locale={i18n.language}
                     hostActionsAvailable={hostActionsAvailable}
+                    quotaReadOnly={quotaReadOnly}
                     onToggleCollapse={() =>
                       toggleWorkspaceCollapsed(workspace.id)
                     }
@@ -305,6 +321,7 @@ export function Sidebar() {
                     onRenameThread={handleRenameThread}
                     onTogglePinThread={handleTogglePinThread}
                     onArchiveThread={handleArchiveThread}
+                    onExportThread={handleExportThread}
                     onRequestDeleteThread={setPendingDeleteThread}
                   />
                 );
