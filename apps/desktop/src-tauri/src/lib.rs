@@ -47,6 +47,7 @@ pub fn run() {
             ipc::agent_relocate_workspace,
             ipc::agent_remove_workspace,
             ipc::agent_threads,
+            ipc::agent_search_threads,
             ipc::agent_create_thread,
             ipc::agent_rename_thread,
             ipc::agent_set_thread_pinned,

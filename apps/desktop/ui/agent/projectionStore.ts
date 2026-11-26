@@ -58,11 +58,18 @@ export interface ThreadStreamTransport {
   }) => Promise<TurnItemDetail>;
 }
 
+export interface ActivateThreadOptions {
+  anchorTurnId?: string | null;
+}
+
 export interface ThreadProjectionStoreState {
   activeThreadId: string | null;
   projections: Record<string, ThreadProjection>;
   projectionOrder: string[];
-  activateThread: (threadId: string | null) => Promise<void>;
+  activateThread: (
+    threadId: string | null,
+    options?: ActivateThreadOptions,
+  ) => Promise<void>;
   evictThread: (threadId: string) => Promise<void>;
   retryActiveSubscription: () => Promise<void>;
   syncActiveThreadSnapshot: () => Promise<void>;
@@ -151,6 +158,12 @@ export function createThreadProjectionStore(
   let recoveringGeneration: number | null = null;
   // Tracks the highest seq observed during an in-flight gap recovery so trailing events trigger a follow-up sync.
   let highestGapSeq = 0;
+  // Queues a target turn jump to run immediately after the initial subscription snapshot lands for the same generation.
+  let pendingAnchor: {
+    generation: number;
+    threadId: string;
+    turnId: string;
+  } | null = null;
   const metadataListeners = new Set<(threadId: string) => void>();
 
   // Notifies external observers (such as React Query thread lists) when title or terminal state changed.
@@ -348,6 +361,15 @@ export function createThreadProjectionStore(
             anchoredTurnId: null,
           }),
         );
+        if (
+          pendingAnchor &&
+          pendingAnchor.generation === expectedGen &&
+          pendingAnchor.threadId === threadId
+        ) {
+          const targetTurnId = pendingAnchor.turnId;
+          pendingAnchor = null;
+          void get().loadHistoryAroundTurn(threadId, targetTurnId);
+        }
         return;
       }
 
@@ -403,11 +425,18 @@ export function createThreadProjectionStore(
     }
 
     // Resets the generation token, closes any prior handle, and opens a fresh subscription when threadId is non-null.
-    async function resetAndSubscribe(threadId: string | null): Promise<void> {
+    async function resetAndSubscribe(
+      threadId: string | null,
+      anchorTurnId: string | null = null,
+    ): Promise<void> {
       generation += 1;
       const currentGen = generation;
       recoveringGeneration = null;
       highestGapSeq = 0;
+      pendingAnchor =
+        threadId !== null && anchorTurnId
+          ? { generation: currentGen, threadId, turnId: anchorTurnId }
+          : null;
       set({ activeThreadId: threadId });
       await releaseActiveHandle();
       if (threadId === null || generation !== currentGen) return;
@@ -419,17 +448,21 @@ export function createThreadProjectionStore(
       projections: {},
       projectionOrder: [],
 
-      // Switches the sole active subscription to threadId (or releases it when null).
-      activateThread: async (threadId) => {
+      // Switches the sole active subscription to threadId (or releases it when null), optionally anchoring on a target turn.
+      activateThread: async (threadId, options) => {
+        const anchorTurnId = options?.anchorTurnId ?? null;
         if (
           threadId !== null &&
           get().activeThreadId === threadId &&
           activeHandle !== null &&
           get().projections[threadId]?.status !== "error"
         ) {
+          if (anchorTurnId) {
+            await get().loadHistoryAroundTurn(threadId, anchorTurnId);
+          }
           return;
         }
-        await resetAndSubscribe(threadId);
+        await resetAndSubscribe(threadId, anchorTurnId);
       },
 
       // Releases any active subscription for a deleted thread and purges its cached projection and item details.
@@ -438,6 +471,7 @@ export function createThreadProjectionStore(
           generation += 1;
           recoveringGeneration = null;
           highestGapSeq = 0;
+          pendingAnchor = null;
           set({ activeThreadId: null });
           await releaseActiveHandle();
         }
@@ -611,6 +645,7 @@ export function createThreadProjectionStore(
 
       // Loads a contiguous history window centered on turnId (used by cross-page search jumps) or highlights it if already loaded.
       loadHistoryAroundTurn: async (threadId, turnId) => {
+        const expectedGen = generation;
         const existing = get().projections[threadId];
         if (existing?.snapshot?.turns.some((turn) => turn.id === turnId)) {
           writeProjection(threadId, (prev) =>
@@ -635,10 +670,12 @@ export function createThreadProjectionStore(
           const baseSnapshot =
             get().projections[threadId]?.snapshot ??
             (await transport.fetchThreadSnapshot(threadId));
+          if (generation !== expectedGen) return false;
           const page = await transport.getThreadHistoryAroundTurn({
             threadId,
             turnId,
           });
+          if (generation !== expectedGen) return false;
           const latestSnapshot =
             get().projections[threadId]?.snapshot ?? baseSnapshot;
           const anchored = applyAnchoredHistoryPage(latestSnapshot, page);
@@ -659,7 +696,9 @@ export function createThreadProjectionStore(
           );
           return true;
         } catch (error) {
-          if (!(threadId in get().projections)) return false;
+          if (generation !== expectedGen || !(threadId in get().projections)) {
+            return false;
+          }
           writeProjection(threadId, (prev) =>
             buildProjectionEntry(threadId, prev, {
               status: prev?.status ?? "live",

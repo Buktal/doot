@@ -36,6 +36,13 @@ export type SettingsSection =
   | "archive"
   | "about";
 
+export interface PendingSearchJump {
+  threadId: string;
+  turnId: string;
+  query: string;
+  nonce: number;
+}
+
 interface ShellState {
   hydrated: boolean;
   activeView: ShellView;
@@ -52,6 +59,8 @@ interface ShellState {
   sidebarOpen: boolean;
   sidebarSearchOpen: boolean;
   sidebarFilter: string;
+  searchDialogOpen: boolean;
+  pendingSearchJump: PendingSearchJump | null;
   aboutOpen: boolean;
   settings: DesktopSettings;
   hostInfo: HostInfo;
@@ -73,6 +82,14 @@ interface ShellState {
   toggleSidebar: () => void;
   setSidebarSearchOpen: (open: boolean) => void;
   setSidebarFilter: (value: string) => void;
+  setSearchDialogOpen: (open: boolean) => void;
+  openSearchHit: (params: {
+    threadId: string;
+    workspaceId: string | null;
+    turnId: string | null;
+    query: string;
+  }) => void;
+  clearPendingSearchJump: (nonce?: number) => void;
   setAboutOpen: (open: boolean) => void;
   setTheme: (theme: ThemePreference) => Promise<void>;
   cycleTheme: () => Promise<void>;
@@ -114,6 +131,8 @@ export const useShellStore = create<ShellState>((set, get) => ({
   sidebarOpen: true,
   sidebarSearchOpen: false,
   sidebarFilter: "",
+  searchDialogOpen: false,
+  pendingSearchJump: null,
   aboutOpen: false,
   settings: DEFAULT_DESKTOP_SETTINGS,
   hostInfo: INITIAL_HOST_INFO,
@@ -293,6 +312,37 @@ export const useShellStore = create<ShellState>((set, get) => ({
 
   // Updates the live workspace/thread search query.
   setSidebarFilter: (sidebarFilter) => set({ sidebarFilter }),
+
+  // Opens or closes the global workspace/thread full-text search dialog.
+  setSearchDialogOpen: (searchDialogOpen) => set({ searchDialogOpen }),
+
+  // Opens a clicked search hit, exiting Settings if open and staging a cross-page turn jump when turnId is present.
+  openSearchHit: ({ threadId, workspaceId, turnId, query }) =>
+    set((state) => ({
+      activeView: "home",
+      activeThreadId: threadId,
+      activeWorkspaceId:
+        workspaceId !== null ? workspaceId : state.activeWorkspaceId,
+      searchDialogOpen: false,
+      pendingSearchJump: turnId
+        ? {
+            threadId,
+            turnId,
+            query: query.trim(),
+            nonce: (state.pendingSearchJump?.nonce ?? 0) + 1,
+          }
+        : null,
+    })),
+
+  // Clears a staged search jump once App/ThreadView has handed it to the projection store.
+  clearPendingSearchJump: (nonce) =>
+    set((state) => {
+      if (!state.pendingSearchJump) return state;
+      if (nonce !== undefined && state.pendingSearchJump.nonce !== nonce) {
+        return state;
+      }
+      return { pendingSearchJump: null };
+    }),
 
   // Opens or closes the About & Diagnostics modal dialog.
   setAboutOpen: (aboutOpen) => set({ aboutOpen }),

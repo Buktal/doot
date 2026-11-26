@@ -6,6 +6,7 @@ import type { HostPlatform } from "@/agent/shell";
 
 export type ShortcutId =
   | "new-task"
+  | "search-threads"
   | "toggle-sidebar"
   | "find-in-thread"
   | "open-settings"
@@ -25,6 +26,12 @@ export const APP_SHORTCUTS: readonly ShortcutSpec[] = [
     id: "new-task",
     labelKey: "settings.shortcutNewTask",
     key: "n",
+    requiresMod: true,
+  },
+  {
+    id: "search-threads",
+    labelKey: "settings.shortcutSearchThreads",
+    key: "k",
     requiresMod: true,
   },
   {

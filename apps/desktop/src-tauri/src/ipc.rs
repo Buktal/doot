@@ -14,7 +14,8 @@ use doot_agent_runtime::{
         ArchivedThreadsQuery, BatchDeleteThreadsResult, BatchThreadDeletePreview, CreateThread,
         DeleteThreadResult, HistoryPageDirection, InteractionReply, ProviderDescription,
         ProviderSettings, ProviderStatus, StreamMessage, Thread, ThreadDeletePreview,
-        ThreadHistoryPage, ThreadSnapshot, TurnItemDetail, Workspace,
+        ThreadHistoryPage, ThreadSearchQuery, ThreadSearchResponse, ThreadSnapshot, TurnItemDetail,
+        Workspace,
     },
 };
 
@@ -118,6 +119,17 @@ pub async fn agent_threads(
 ) -> Result<Vec<Thread>, String> {
     require_main_window(&window).map_err(str::to_string)?;
     runtime.threads().await.map_err(ipc_error)
+}
+
+/// Searches active (non-archived) threads across titles, prompts, and assistant responses.
+#[tauri::command]
+pub async fn agent_search_threads(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    query: ThreadSearchQuery,
+) -> Result<ThreadSearchResponse, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime.search_threads(query).await.map_err(ipc_error)
 }
 
 #[tauri::command]

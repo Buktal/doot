@@ -60,11 +60,18 @@ import {
   threadSubmitRegistry,
 } from "./turnSubmitGuard";
 
+export interface PrimedThreadSearch {
+  query: string;
+  turnId: string;
+  nonce: number;
+}
+
 interface ThreadViewProps {
   thread: Thread;
   workspace: Workspace | null;
   searchOpen: boolean;
   searchFocusNonce: number;
+  primedSearch?: PrimedThreadSearch | null;
   onSearchOpenChange: (open: boolean) => void;
   onRelocateWorkspace: (workspaceId: string) => Promise<Workspace | null>;
   onRestoreThread?: (threadId: string) => Promise<Thread | null>;
@@ -79,6 +86,7 @@ export function ThreadView({
   workspace,
   searchOpen,
   searchFocusNonce,
+  primedSearch = null,
   onSearchOpenChange,
   onRelocateWorkspace,
   onRestoreThread,
@@ -172,6 +180,28 @@ export function ThreadView({
     }
   }, [searchOpen]);
 
+  // Primes in-thread search highlighting from a workspace search jump once the target turn is loaded.
+  const appliedPrimedNonceRef = useRef<number>(0);
+  useEffect(() => {
+    if (!primedSearch || primedSearch.nonce === appliedPrimedNonceRef.current) {
+      return;
+    }
+    appliedPrimedNonceRef.current = primedSearch.nonce;
+    setSearchQuery(primedSearch.query);
+  }, [primedSearch]);
+
+  // Aligns active match highlight to the first match inside the anchored turn after cross-page jump hydration.
+  useEffect(() => {
+    if (!primedSearch || !searchOpen || !anchoredTurnId) return;
+    if (anchoredTurnId !== primedSearch.turnId) return;
+    const matchIdx = matches.findIndex(
+      (match) => rows[match.rowIndex]?.turnId === primedSearch.turnId,
+    );
+    if (matchIdx >= 0) {
+      setActiveMatchIndex(matchIdx);
+    }
+  }, [anchoredTurnId, matches, primedSearch, rows, searchOpen]);
+
   // Steps to the next or previous search hit and drives virtualizer scrolling.
   const stepSearch = useCallback(
     (direction: 1 | -1) => {
@@ -249,6 +279,7 @@ export function ThreadView({
 
       const blockingModalOpen =
         useShellStore.getState().aboutOpen ||
+        useShellStore.getState().searchDialogOpen ||
         useLifecycleStore.getState().exitPrompt !== null;
       if (searchOpen && !blockingModalOpen) {
         event.preventDefault();

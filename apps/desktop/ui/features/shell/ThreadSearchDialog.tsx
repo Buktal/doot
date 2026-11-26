@@ -1,0 +1,593 @@
+/**
+ * ZCode-aligned workspace and global full-text search dialog (Mod+K or sidebar trigger).
+ * Queries active threads via Rust FTS5 / bounded short-scan IPC with debouncing, stale-response guards,
+ * highlighted snippets, keyboard navigation, and cross-page turn jumping.
+ */
+import {
+  AlertTriangle,
+  CornerDownLeft,
+  Info,
+  MessageSquareText,
+  Search,
+  Sparkles,
+  User,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { searchThreads } from "@/agent/client";
+import type {
+  Thread,
+  ThreadSearchHit,
+  ThreadSearchMatchKind,
+  ThreadSearchResponse,
+} from "@/agent/types";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Spinner } from "@/components/ui/spinner";
+import { useShellStore } from "@/features/shell/shellStore";
+import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
+import {
+  formatRelativeTime,
+  providerDisplayLabel,
+} from "@/features/workspaces/workspaceUtils";
+import { isImeComposing } from "@/lib/shortcuts";
+import { cn, extractErrorMessage } from "@/lib/utils";
+import {
+  buildSearchHighlightSegments,
+  groupSearchHits,
+  resolveDefaultSearchScope,
+  searchHitKey,
+  stepSearchSelectionIndex,
+  type ThreadSearchScope,
+} from "./threadSearchModel";
+
+const SEARCH_DEBOUNCE_MS = 140;
+const RECENT_SESSION_LIMIT = 8;
+
+// Renders text with safe semantic <mark> spans highlighting matched query terms.
+function HighlightedSnippet({ text, query }: { text: string; query: string }) {
+  const segments = useMemo(
+    () => buildSearchHighlightSegments(text, query),
+    [query, text],
+  );
+  return (
+    <>
+      {segments.map((segment) =>
+        segment.matched ? (
+          <mark
+            key={`m-${segment.start}`}
+            className="rounded-sm bg-find-highlight px-0.5 text-foreground"
+          >
+            {segment.text}
+          </mark>
+        ) : (
+          <span key={`t-${segment.start}`}>{segment.text}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+// Maps a search match kind to its localized badge label and icon.
+function MatchKindBadge({ kind }: { kind: ThreadSearchMatchKind }) {
+  const { t } = useTranslation();
+  if (kind === "title") {
+    return (
+      <Badge
+        variant="secondary"
+        className="h-5 shrink-0 gap-1 rounded-md px-1.5 text-ui-xs font-normal text-muted-foreground"
+      >
+        <MessageSquareText className="size-3" />
+        <span>{t("threadSearch.kindTitle")}</span>
+      </Badge>
+    );
+  }
+  if (kind === "user") {
+    return (
+      <Badge
+        variant="secondary"
+        className="h-5 shrink-0 gap-1 rounded-md px-1.5 text-ui-xs font-normal text-muted-foreground"
+      >
+        <User className="size-3" />
+        <span>{t("threadSearch.kindUser")}</span>
+      </Badge>
+    );
+  }
+  return (
+    <Badge
+      variant="secondary"
+      className="h-5 shrink-0 gap-1 rounded-md px-1.5 text-ui-xs font-normal text-muted-foreground"
+    >
+      <Sparkles className="size-3" />
+      <span>{t("threadSearch.kindAssistant")}</span>
+    </Badge>
+  );
+}
+
+// Converts a recent active Thread into a title-style row when the search input is blank.
+function recentThreadToHit(
+  thread: Thread,
+  workspaceNameById: ReadonlyMap<string, string>,
+  fallbackTitle: string,
+): ThreadSearchHit {
+  const title = thread.title ?? fallbackTitle;
+  return {
+    threadId: thread.id,
+    workspaceId: thread.workspaceId,
+    workspaceName: thread.workspaceId
+      ? (workspaceNameById.get(thread.workspaceId) ?? null)
+      : null,
+    workspacePath: thread.workspace,
+    threadTitle: title,
+    turnId: null,
+    kind: "title",
+    snippet: title,
+    matchedAt: thread.updatedAt,
+    threadUpdatedAt: thread.updatedAt,
+  };
+}
+
+// Global command-style dialog for searching active session titles and conversation history.
+export function ThreadSearchDialog() {
+  const { t, i18n } = useTranslation();
+  const open = useShellStore((state) => state.searchDialogOpen);
+  const setSearchDialogOpen = useShellStore(
+    (state) => state.setSearchDialogOpen,
+  );
+  const activeWorkspaceId = useShellStore((state) => state.activeWorkspaceId);
+  const openSearchHit = useShellStore((state) => state.openSearchHit);
+  const { workspaces, threads, activeWorkspace } = useWorkspaces();
+
+  const [query, setQuery] = useState("");
+  const [scope, setScope] = useState<ThreadSearchScope>(() =>
+    resolveDefaultSearchScope(activeWorkspaceId),
+  );
+  const [response, setResponse] = useState<ThreadSearchResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const requestIdRef = useRef(0);
+
+  const effectiveScope: ThreadSearchScope =
+    scope === "current" && activeWorkspaceId === null ? "all" : scope;
+  const scopedWorkspaceId =
+    effectiveScope === "current" ? activeWorkspaceId : null;
+  const trimmedQuery = query.trim();
+  const hasQuery = trimmedQuery.length > 0;
+
+  const workspaceNameById = useMemo(
+    () => new Map(workspaces.map((ws) => [ws.id, ws.name])),
+    [workspaces],
+  );
+
+  // Resets query, scope default, and focus cleanly whenever the dialog opens or closes.
+  useEffect(() => {
+    if (open) {
+      setScope(resolveDefaultSearchScope(activeWorkspaceId));
+      setSelectedIndex(0);
+      setSearchError(null);
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      });
+      return;
+    }
+    requestIdRef.current += 1;
+    setQuery("");
+    setResponse(null);
+    setLoading(false);
+    setSearchError(null);
+    setSelectedIndex(0);
+  }, [activeWorkspaceId, open]);
+
+  // Runs debounced Rust/preview search with request-id guard against stale out-of-order responses.
+  useEffect(() => {
+    if (!open) return;
+    if (!hasQuery) {
+      requestIdRef.current += 1;
+      setResponse(null);
+      setLoading(false);
+      setSearchError(null);
+      setSelectedIndex(0);
+      return;
+    }
+
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+    setLoading(true);
+    setSearchError(null);
+
+    const timer = window.setTimeout(() => {
+      void searchThreads({
+        query: trimmedQuery,
+        workspaceId: scopedWorkspaceId,
+        limit: null,
+      })
+        .then((result) => {
+          if (requestIdRef.current !== requestId) return;
+          setResponse(result);
+          setSelectedIndex(result.hits.length > 0 ? 0 : -1);
+          setLoading(false);
+        })
+        .catch((error) => {
+          if (requestIdRef.current !== requestId) return;
+          setResponse(null);
+          setSearchError(
+            extractErrorMessage(error) || t("threadSearch.errorFallback"),
+          );
+          setLoading(false);
+        });
+    }, SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [hasQuery, open, scopedWorkspaceId, t, trimmedQuery]);
+
+  const recentHits = useMemo<ThreadSearchHit[]>(() => {
+    if (hasQuery) return [];
+    return threads
+      .filter(
+        (thread) =>
+          scopedWorkspaceId === null ||
+          thread.workspaceId === scopedWorkspaceId,
+      )
+      .slice(0, RECENT_SESSION_LIMIT)
+      .map((thread) =>
+        recentThreadToHit(
+          thread,
+          workspaceNameById,
+          t("sidebar.newThreadFallbackTitle", {
+            provider: providerDisplayLabel(thread.provider.provider),
+          }),
+        ),
+      );
+  }, [hasQuery, scopedWorkspaceId, t, threads, workspaceNameById]);
+
+  const grouped = useMemo(
+    () => groupSearchHits(hasQuery ? (response?.hits ?? []) : recentHits),
+    [hasQuery, recentHits, response?.hits],
+  );
+  const flatHits = grouped.flatHits;
+  const activeSelectedIndex =
+    flatHits.length === 0
+      ? -1
+      : selectedIndex >= 0 && selectedIndex < flatHits.length
+        ? selectedIndex
+        : 0;
+
+  // Keeps the active keyboard-selected row scrolled inside the dialog viewport.
+  useEffect(() => {
+    if (activeSelectedIndex < 0) return;
+    const container = listRef.current;
+    if (!container) return;
+    const activeEl = container.querySelector<HTMLElement>(
+      `[data-search-index="${activeSelectedIndex}"]`,
+    );
+    activeEl?.scrollIntoView({ block: "nearest" });
+  }, [activeSelectedIndex]);
+
+  // Opens the chosen search hit, exiting Settings and triggering cross-page turn anchoring when applicable.
+  const handleSelectHit = useCallback(
+    (hit: ThreadSearchHit) => {
+      openSearchHit({
+        threadId: hit.threadId,
+        workspaceId: hit.workspaceId,
+        turnId: hit.turnId,
+        query: hasQuery ? trimmedQuery : "",
+      });
+    },
+    [hasQuery, openSearchHit, trimmedQuery],
+  );
+
+  // Drives ArrowUp/ArrowDown/Enter/Escape keyboard navigation while yielding to CJK IME composition.
+  const handleInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(event.nativeEvent)) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setSelectedIndex((prev) =>
+        stepSearchSelectionIndex(prev, flatHits.length, 1),
+      );
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setSelectedIndex((prev) =>
+        stepSearchSelectionIndex(prev, flatHits.length, -1),
+      );
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      const target =
+        activeSelectedIndex >= 0 ? flatHits[activeSelectedIndex] : undefined;
+      if (target) {
+        handleSelectHit(target);
+      }
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      setSearchDialogOpen(false);
+    }
+  };
+
+  // Renders one selectable search hit row with thread title, workspace metadata, match kind, and highlighted snippet.
+  const renderHitRow = (hit: ThreadSearchHit, linearIndex: number) => {
+    const isSelected = linearIndex === activeSelectedIndex;
+    const titleText = hit.threadTitle ?? t("thread.untitled");
+    const workspaceLabel = hit.workspaceName ?? hit.workspacePath;
+    const timestamp = formatRelativeTime(hit.matchedAt, i18n.language);
+    const isMessageHit = hit.kind !== "title";
+
+    return (
+      <button
+        key={searchHitKey(hit)}
+        type="button"
+        role="option"
+        aria-selected={isSelected}
+        data-testid="thread-search-hit"
+        data-search-index={linearIndex}
+        data-hit-kind={hit.kind}
+        data-thread-id={hit.threadId}
+        data-turn-id={hit.turnId ?? ""}
+        onMouseEnter={() => setSelectedIndex(linearIndex)}
+        onClick={() => handleSelectHit(hit)}
+        className={cn(
+          "flex w-full flex-col gap-1 rounded-lg px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          isSelected
+            ? "bg-selected text-foreground"
+            : "text-foreground hover:bg-surface-hover",
+        )}
+      >
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {hasQuery && <MatchKindBadge kind={hit.kind} />}
+            <span className="min-w-0 truncate text-ui-control font-medium text-foreground">
+              {hasQuery && hit.kind === "title" ? (
+                <HighlightedSnippet text={titleText} query={trimmedQuery} />
+              ) : (
+                titleText
+              )}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-2 text-ui-xs text-subtle-foreground">
+            <span className="max-w-28 truncate">{workspaceLabel}</span>
+            <span className="font-mono tabular-nums">{timestamp}</span>
+          </div>
+        </div>
+
+        {isMessageHit && (
+          <p className="line-clamp-2 pl-0.5 text-ui-sm text-muted-foreground">
+            <HighlightedSnippet text={hit.snippet} query={trimmedQuery} />
+          </p>
+        )}
+      </button>
+    );
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setSearchDialogOpen}>
+      <DialogContent
+        showCloseButton={false}
+        data-testid="thread-search-dialog"
+        className="gap-0 overflow-hidden rounded-2xl border border-border bg-popover p-0 text-popover-foreground sm:max-w-2xl"
+      >
+        <DialogTitle className="sr-only">{t("threadSearch.title")}</DialogTitle>
+        <DialogDescription className="sr-only">
+          {t("threadSearch.description")}
+        </DialogDescription>
+
+        <div className="flex items-center gap-2.5 border-b border-border-subtle px-4 py-3">
+          <Search className="size-4 shrink-0 text-subtle-foreground" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={handleInputKeyDown}
+            placeholder={t("threadSearch.inputPlaceholder")}
+            aria-label={t("threadSearch.inputLabel")}
+            data-testid="thread-search-input"
+            className="min-w-0 flex-1 bg-transparent text-ui-base text-foreground placeholder:text-subtle-foreground focus:outline-none"
+          />
+          {loading && (
+            <Spinner className="size-3.5 shrink-0 text-muted-foreground" />
+          )}
+          {hasQuery && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label={t("threadSearch.clearQuery")}
+              onClick={() => {
+                setQuery("");
+                inputRef.current?.focus();
+              }}
+              className="shrink-0 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+            >
+              <X />
+            </Button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-surface px-4 py-2">
+          <div
+            role="tablist"
+            aria-label={t("threadSearch.scopeLabel")}
+            className="inline-flex items-center gap-1 rounded-lg border border-border-subtle bg-popover p-0.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveScope === "current"}
+              disabled={activeWorkspaceId === null}
+              data-testid="thread-search-scope-current"
+              onClick={() => setScope("current")}
+              className={cn(
+                "rounded-md px-2.5 py-1 text-ui-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+                effectiveScope === "current"
+                  ? "bg-selected text-foreground"
+                  : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+              )}
+            >
+              {activeWorkspace
+                ? t("threadSearch.scopeCurrentWorkspaceNamed", {
+                    name: activeWorkspace.name,
+                  })
+                : t("threadSearch.scopeCurrentWorkspace")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveScope === "all"}
+              data-testid="thread-search-scope-all"
+              onClick={() => setScope("all")}
+              className={cn(
+                "rounded-md px-2.5 py-1 text-ui-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                effectiveScope === "all"
+                  ? "bg-selected text-foreground"
+                  : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+              )}
+            >
+              {t("threadSearch.scopeAllWorkspaces")}
+            </button>
+          </div>
+
+          {hasQuery && response && !loading && (
+            <span className="font-mono text-ui-xs tabular-nums text-subtle-foreground">
+              {response.truncated
+                ? t("threadSearch.resultCountTruncated", {
+                    count: response.hits.length,
+                  })
+                : t("threadSearch.resultCount", {
+                    count: response.hits.length,
+                  })}
+            </span>
+          )}
+        </div>
+
+        {hasQuery && response?.degradedShortQuery && (
+          <div
+            data-testid="thread-search-short-notice"
+            className="flex items-center gap-2 border-b border-border-subtle bg-info-surface px-4 py-1.5 text-ui-xs text-info-surface-foreground"
+          >
+            <Info className="size-3.5 shrink-0" />
+            <span>{t("threadSearch.shortQueryNotice")}</span>
+          </div>
+        )}
+
+        {hasQuery && response?.truncated && (
+          <div
+            data-testid="thread-search-truncated-notice"
+            className="flex items-center gap-2 border-b border-border-subtle bg-warning-surface px-4 py-1.5 text-ui-xs text-warning-surface-foreground"
+          >
+            <AlertTriangle className="size-3.5 shrink-0" />
+            <span>{t("threadSearch.truncatedNotice")}</span>
+          </div>
+        )}
+
+        <div
+          ref={listRef}
+          role="listbox"
+          aria-label={t("threadSearch.title")}
+          data-testid="thread-search-results"
+          className="max-h-96 min-h-40 overflow-y-auto px-2 py-2"
+        >
+          {searchError ? (
+            <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-10 text-center text-ui-sm text-destructive">
+              <span>{searchError}</span>
+            </div>
+          ) : loading && flatHits.length === 0 ? (
+            <div className="flex items-center justify-center gap-2 px-4 py-10 text-ui-control text-muted-foreground">
+              <Spinner className="size-4" />
+              <span>{t("threadSearch.loading")}</span>
+            </div>
+          ) : flatHits.length === 0 ? (
+            <div
+              data-testid="thread-search-empty"
+              className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center"
+            >
+              <p className="text-ui-control text-muted-foreground">
+                {hasQuery
+                  ? t("threadSearch.emptyMatches", { query: trimmedQuery })
+                  : t("threadSearch.emptyRecent")}
+              </p>
+              {hasQuery && (
+                <p className="text-ui-xs text-subtle-foreground">
+                  {t("threadSearch.emptyHint")}
+                </p>
+              )}
+              {hasQuery && effectiveScope === "current" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setScope("all")}
+                  className="mt-1 text-ui-xs"
+                >
+                  {t("threadSearch.switchToAllWorkspaces")}
+                </Button>
+              )}
+            </div>
+          ) : !hasQuery ? (
+            <div className="flex flex-col gap-0.5">
+              <div className="px-2.5 py-1 text-ui-xs font-medium text-subtle-foreground">
+                {t("threadSearch.recentHeading")}
+              </div>
+              {flatHits.map((hit, index) => renderHitRow(hit, index))}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {grouped.titleHits.length > 0 && (
+                <div
+                  data-testid="thread-search-group-title"
+                  className="flex flex-col gap-0.5"
+                >
+                  <div className="px-2.5 py-1 text-ui-xs font-medium text-subtle-foreground">
+                    {t("threadSearch.titleMatchesHeading")}
+                  </div>
+                  {grouped.titleHits.map((hit, index) =>
+                    renderHitRow(hit, index),
+                  )}
+                </div>
+              )}
+
+              {grouped.messageHits.length > 0 && (
+                <div
+                  data-testid="thread-search-group-messages"
+                  className="flex flex-col gap-0.5"
+                >
+                  <div className="px-2.5 py-1 text-ui-xs font-medium text-subtle-foreground">
+                    {t("threadSearch.messageMatchesHeading")}
+                  </div>
+                  {grouped.messageHits.map((hit, index) =>
+                    renderHitRow(hit, grouped.titleHits.length + index),
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 border-t border-border-subtle bg-surface px-4 py-2 text-ui-xs text-subtle-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <CornerDownLeft className="size-3" />
+            <span>{t("threadSearch.keyboardHint")}</span>
+          </span>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

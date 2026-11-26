@@ -11,6 +11,9 @@ mod interaction_tests;
 mod live;
 pub mod model;
 mod search_index;
+mod search_query;
+#[cfg(test)]
+mod search_tests;
 mod store;
 mod store_history;
 mod store_threads;
@@ -40,6 +43,10 @@ pub use error::RuntimeError;
 use live::{LiveTurnState, StreamingConfig};
 pub use live::{STREAM_BATCH_INTERVAL, STREAM_CHECKPOINT_INTERVAL};
 use model::*;
+pub use search_query::{
+    SEARCH_CANDIDATE_LIMIT, SEARCH_FTS_MIN_CHARS, SEARCH_MAX_QUERY_CHARS, SEARCH_MAX_RESULTS,
+    SEARCH_SHORT_SCAN_LIMIT, SEARCH_SNIPPET_MAX_CHARS,
+};
 pub use store::{
     INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_BY_RESTART_REASON,
     INTERRUPTED_UNSTARTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
@@ -328,6 +335,15 @@ impl AgentRuntime {
     /// Lists all persisted threads ordered by most recently updated first.
     pub async fn threads(&self) -> Result<Vec<Thread>, RuntimeError> {
         self.inner.state.lock().await.store.list_threads()
+    }
+
+    /// Searches active (non-archived) threads across titles, user prompts, and assistant responses.
+    /// Uses FTS5 trigram for >= 3-char queries and bounded newest-doc scanning for 1-2-char queries.
+    pub async fn search_threads(
+        &self,
+        query: ThreadSearchQuery,
+    ) -> Result<ThreadSearchResponse, RuntimeError> {
+        self.inner.state.lock().await.store.search_threads(&query)
     }
 
     /// Returns a sequenced snapshot merging SQLite history with any live in-memory active turn state.

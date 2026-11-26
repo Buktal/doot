@@ -109,6 +109,31 @@ export type ThreadEvent = { seq: number, change: ThreadChange, };
  */
 export type ThreadHistoryPage = { threadId: string, seq: number, turns: Array<Turn>, olderCursor: string | null, hasMoreHistory: boolean, newerCursor: string | null, hasNewerHistory: boolean, totalTurnCount: number, anchorTurnId: string | null, };
 
+/**
+ * One title or message hit returned by workspace/global thread full-text search.
+ */
+export type ThreadSearchHit = { threadId: string, workspaceId: string | null, workspaceName: string | null, workspacePath: string, threadTitle: string | null, turnId: string | null, kind: ThreadSearchMatchKind, snippet: string, matchedAt: number, threadUpdatedAt: number, };
+
+/**
+ * Identifies which indexed source matched a thread search hit.
+ */
+export type ThreadSearchMatchKind = "title" | "user" | "assistant";
+
+/**
+ * Reports which execution strategy served a thread search query.
+ */
+export type ThreadSearchMode = "empty" | "fts_trigram" | "short_scan";
+
+/**
+ * Request payload for full-text search across active (non-archived) threads.
+ */
+export type ThreadSearchQuery = { query: string, workspaceId: string | null, limit: number | null, };
+
+/**
+ * Bounded response returned by `AgentRuntime::search_threads`.
+ */
+export type ThreadSearchResponse = { query: string, mode: ThreadSearchMode, hits: Array<ThreadSearchHit>, truncated: boolean, degradedShortQuery: boolean, };
+
 export type ThreadSnapshot = { thread: Thread, seq: number, turns: Array<Turn>, requests: Array<InteractionRequest>, plan: ExecutionPlan | null, olderCursor: string | null, hasMoreHistory: boolean, totalTurnCount: number, };
 
 /**

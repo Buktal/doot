@@ -31,6 +31,12 @@ describe("shortcuts", () => {
       matchAppShortcut(keyEvent({ key: "n", metaKey: true }), "macos"),
     ).toBe("new-task");
     expect(
+      matchAppShortcut(keyEvent({ key: "k", ctrlKey: true }), "windows"),
+    ).toBe("search-threads");
+    expect(
+      matchAppShortcut(keyEvent({ key: "k", metaKey: true }), "macos"),
+    ).toBe("search-threads");
+    expect(
       matchAppShortcut(keyEvent({ key: "b", ctrlKey: true }), "windows"),
     ).toBe("toggle-sidebar");
     expect(

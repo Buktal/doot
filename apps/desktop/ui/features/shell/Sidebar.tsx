@@ -11,7 +11,6 @@ import {
   Search,
   Settings,
   Sun,
-  X,
 } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -49,12 +48,10 @@ export function Sidebar() {
   const setActiveView = useShellStore((state) => state.setActiveView);
   const selectThread = useShellStore((state) => state.selectThread);
   const startNewTask = useShellStore((state) => state.startNewTask);
-  const sidebarSearchOpen = useShellStore((state) => state.sidebarSearchOpen);
-  const setSidebarSearchOpen = useShellStore(
-    (state) => state.setSidebarSearchOpen,
+  const searchDialogOpen = useShellStore((state) => state.searchDialogOpen);
+  const setSearchDialogOpen = useShellStore(
+    (state) => state.setSearchDialogOpen,
   );
-  const sidebarFilter = useShellStore((state) => state.sidebarFilter);
-  const setSidebarFilter = useShellStore((state) => state.setSidebarFilter);
   const theme = useShellStore((state) => state.settings.theme);
   const cycleTheme = useShellStore((state) => state.cycleTheme);
 
@@ -80,15 +77,18 @@ export function Sidebar() {
   );
 
   const isMac = platform === "macos";
-  const hasFilter = sidebarFilter.trim().length > 0;
   const newTaskShortcut = formatShortcutKeys(
     getShortcutSpec("new-task"),
     platform,
   ).join(isMac ? "" : "+");
+  const searchShortcut = formatShortcutKeys(
+    getShortcutSpec("search-threads"),
+    platform,
+  ).join(isMac ? "" : "+");
 
   const grouped = useMemo(
-    () => groupThreadsByWorkspace(workspaces, threads, sidebarFilter),
-    [sidebarFilter, threads, workspaces],
+    () => groupThreadsByWorkspace(workspaces, threads, ""),
+    [threads, workspaces],
   );
 
   // Toggles expanded/collapsed state for a single workspace folder group.
@@ -171,6 +171,22 @@ export function Sidebar() {
             {newTaskShortcut}
           </span>
         </Button>
+
+        <Button
+          type="button"
+          variant="ghost"
+          data-testid="sidebar-search-button"
+          onClick={() => setSearchDialogOpen(true)}
+          className="h-9 w-full justify-between rounded-lg px-2.5 text-ui-control text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+        >
+          <span className="flex items-center gap-2.5">
+            <Search className="size-4 text-muted-foreground" />
+            <span>{t("sidebar.searchButton")}</span>
+          </span>
+          <span className="font-mono text-ui-xs text-subtle-foreground">
+            {searchShortcut}
+          </span>
+        </Button>
       </div>
 
       <div className="mx-3 h-px bg-border-subtle" />
@@ -209,9 +225,10 @@ export function Sidebar() {
                     type="button"
                     variant="ghost"
                     size="icon-xs"
+                    data-testid="sidebar-search-trigger"
                     aria-label={t("sidebar.searchToggle")}
-                    aria-expanded={sidebarSearchOpen}
-                    onClick={() => setSidebarSearchOpen(!sidebarSearchOpen)}
+                    aria-expanded={searchDialogOpen}
+                    onClick={() => setSearchDialogOpen(true)}
                     className="text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                   />
                 }
@@ -225,30 +242,6 @@ export function Sidebar() {
           </div>
         </div>
 
-        {sidebarSearchOpen && (
-          <div className="relative mb-2 flex items-center px-1">
-            <Search className="pointer-events-none absolute left-3.5 size-3.5 text-subtle-foreground" />
-            <input
-              type="text"
-              value={sidebarFilter}
-              onChange={(event) => setSidebarFilter(event.target.value)}
-              placeholder={t("sidebar.searchPlaceholder")}
-              aria-label={t("sidebar.searchLabel")}
-              className="h-8 w-full min-w-0 rounded-lg border border-border bg-surface pr-7 pl-8 text-ui-control text-foreground placeholder:text-subtle-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            />
-            {hasFilter && (
-              <button
-                type="button"
-                aria-label={t("sidebar.clearSearch")}
-                onClick={() => setSidebarFilter("")}
-                className="absolute right-2.5 inline-flex size-5 items-center justify-center rounded-sm text-subtle-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <X className="size-3" />
-              </button>
-            )}
-          </div>
-        )}
-
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1">
           <div className="px-1.5 pb-1.5 text-ui-xs font-medium text-subtle-foreground">
             {t("sidebar.projectsGroup")}
@@ -258,18 +251,12 @@ export function Sidebar() {
             <div className="flex flex-col gap-2 px-1.5 py-2">
               <div className="flex items-center gap-2 text-ui-control text-muted-foreground">
                 <FolderOpen className="size-3.5 text-subtle-foreground" />
-                <span>
-                  {hasFilter
-                    ? t("sidebar.noMatchesTitle")
-                    : t("sidebar.emptyTitle")}
-                </span>
+                <span>{t("sidebar.emptyTitle")}</span>
               </div>
               <p className="pl-5 text-ui-sm text-subtle-foreground">
-                {hasFilter
-                  ? t("sidebar.noMatchesDescription")
-                  : t("sidebar.emptyDescription")}
+                {t("sidebar.emptyDescription")}
               </p>
-              {!hasFilter && hostActionsAvailable && (
+              {hostActionsAvailable && (
                 <div className="pl-5 pt-1">
                   <Button
                     type="button"
@@ -287,8 +274,7 @@ export function Sidebar() {
           ) : (
             <div className="flex flex-col gap-1.5 pb-2">
               {grouped.groups.map(({ workspace, threads: ownedThreads }) => {
-                const isCollapsed =
-                  Boolean(collapsedIds[workspace.id]) && !hasFilter;
+                const isCollapsed = Boolean(collapsedIds[workspace.id]);
                 const isSelectedWorkspace =
                   activeWorkspaceId === workspace.id && activeThreadId === null;
                 return (
@@ -299,7 +285,7 @@ export function Sidebar() {
                     activeThreadId={activeThreadId}
                     isSelectedWorkspace={isSelectedWorkspace}
                     isCollapsed={isCollapsed}
-                    isFiltering={hasFilter}
+                    isFiltering={false}
                     locale={i18n.language}
                     hostActionsAvailable={hostActionsAvailable}
                     onToggleCollapse={() =>

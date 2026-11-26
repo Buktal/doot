@@ -5,7 +5,7 @@
 import "./App.css";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   threadProjectionStore,
@@ -38,8 +38,12 @@ import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { Sidebar } from "@/features/shell/Sidebar";
 import { useShellStore } from "@/features/shell/shellStore";
 import { ThreadDeleteDialog } from "@/features/shell/ThreadDeleteDialog";
+import { ThreadSearchDialog } from "@/features/shell/ThreadSearchDialog";
 import { TitleBar, type TitleBarThreadChrome } from "@/features/shell/TitleBar";
-import { ThreadView } from "@/features/threads/ThreadView";
+import {
+  type PrimedThreadSearch,
+  ThreadView,
+} from "@/features/threads/ThreadView";
 import {
   ARCHIVED_THREADS_QUERY_KEY,
   THREADS_QUERY_KEY,
@@ -78,8 +82,14 @@ function App() {
   const [onboardingEngaged, setOnboardingEngaged] = useState(false);
   const [threadSearchOpen, setThreadSearchOpen] = useState(false);
   const [threadSearchFocusNonce, setThreadSearchFocusNonce] = useState(0);
+  const [primedThreadSearch, setPrimedThreadSearch] =
+    useState<PrimedThreadSearch | null>(null);
   const [pendingBannerDelete, setPendingBannerDelete] = useState<Thread | null>(
     null,
+  );
+  const pendingSearchJump = useShellStore((state) => state.pendingSearchJump);
+  const clearPendingSearchJump = useShellStore(
+    (state) => state.clearPendingSearchJump,
   );
 
   // Confirms permanent deletion triggered from an archived thread's read-only banner.
@@ -161,10 +171,42 @@ function App() {
       : null;
   const activeThreadProjection = useThreadProjection(subscribedThreadId);
 
+  const prevSubscribedThreadIdRef = useRef<string | null>(null);
   useEffect(() => {
+    const matchingJump =
+      subscribedThreadId !== null &&
+      pendingSearchJump !== null &&
+      pendingSearchJump.threadId === subscribedThreadId
+        ? pendingSearchJump
+        : null;
+
+    if (matchingJump) {
+      prevSubscribedThreadIdRef.current = subscribedThreadId;
+      clearPendingSearchJump(matchingJump.nonce);
+      void threadProjectionStore.getState().activateThread(subscribedThreadId, {
+        anchorTurnId: matchingJump.turnId,
+      });
+      if (matchingJump.query.length > 0) {
+        setPrimedThreadSearch({
+          query: matchingJump.query,
+          turnId: matchingJump.turnId,
+          nonce: matchingJump.nonce,
+        });
+        setThreadSearchOpen(true);
+      } else {
+        setPrimedThreadSearch(null);
+      }
+      return;
+    }
+
+    if (prevSubscribedThreadIdRef.current === subscribedThreadId) {
+      return;
+    }
+    prevSubscribedThreadIdRef.current = subscribedThreadId;
     void threadProjectionStore.getState().activateThread(subscribedThreadId);
     setThreadSearchOpen(false);
-  }, [subscribedThreadId]);
+    setPrimedThreadSearch(null);
+  }, [clearPendingSearchJump, pendingSearchJump, subscribedThreadId]);
 
   // Opens or closes the active thread search bar and bumps focus when opening.
   const setThreadSearchState = (open: boolean) => {
@@ -235,6 +277,9 @@ function App() {
       if (matched === "new-task") {
         event.preventDefault();
         store.startNewTask();
+      } else if (matched === "search-threads") {
+        event.preventDefault();
+        store.setSearchDialogOpen(!store.searchDialogOpen);
       } else if (matched === "toggle-sidebar") {
         event.preventDefault();
         store.toggleSidebar();
@@ -247,6 +292,7 @@ function App() {
       } else if (
         matched === "close-view" &&
         !store.aboutOpen &&
+        !store.searchDialogOpen &&
         useLifecycleStore.getState().exitPrompt === null &&
         store.activeView === "settings"
       ) {
@@ -322,6 +368,7 @@ function App() {
                 workspace={activeThreadWorkspace}
                 searchOpen={threadSearchOpen}
                 searchFocusNonce={threadSearchFocusNonce}
+                primedSearch={primedThreadSearch}
                 onSearchOpenChange={setThreadSearchState}
                 onRelocateWorkspace={relocateWorkspaceWithPicker}
                 onRestoreThread={restoreWorkspaceThread}
@@ -335,6 +382,7 @@ function App() {
 
         <AboutDialog />
         <ExitConfirmDialog />
+        <ThreadSearchDialog />
         <ThreadDeleteDialog
           thread={pendingBannerDelete}
           onInspectImpact={inspectThreadDeleteImpact}

@@ -12,6 +12,7 @@ import {
   HISTORY_PAGE_MAX_TURNS,
   selectPreviewTurnsBackward,
 } from "./previewHistory";
+import { searchPreviewThreads } from "./previewSearch";
 import {
   applyStreamMessage,
   isTurnStatusTerminal,
@@ -34,6 +35,8 @@ import type {
   Thread,
   ThreadDeletePreview,
   ThreadHistoryPage,
+  ThreadSearchQuery,
+  ThreadSearchResponse,
   ThreadSnapshot,
   Turn,
   TurnItemDetail,
@@ -328,6 +331,25 @@ export async function listThreads(): Promise<Thread[]> {
       .sort(compareActiveThreads);
   }
   return invoke<Thread[]>("agent_threads");
+}
+
+// Searches active (non-archived) threads across titles, prompts, and assistant responses via FTS5 or bounded short-scan.
+export async function searchThreads(
+  query: ThreadSearchQuery,
+): Promise<ThreadSearchResponse> {
+  if (!isTauri()) {
+    const turnsByThreadId = new Map<string, readonly Turn[]>();
+    for (const [threadId, state] of previewStates.entries()) {
+      turnsByThreadId.set(threadId, state.turns);
+    }
+    return searchPreviewThreads({
+      query,
+      workspaces: previewWorkspaces,
+      threads: previewThreads,
+      turnsByThreadId,
+    });
+  }
+  return invoke<ThreadSearchResponse>("agent_search_threads", { query });
 }
 
 // Creates a new thread bound to a canonical workspace and provider connection settings.

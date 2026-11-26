@@ -1,7 +1,7 @@
 //! Manages the contentless SQLite FTS5 `trigram` search index for thread titles, user prompts,
 //! and assistant responses (ADR 0005). Excludes raw tool outputs, reasoning, plans, and failures.
 
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
 use crate::model::TurnItem;
@@ -152,12 +152,12 @@ pub(crate) fn delete_thread_index(
 
 /// Extracts concatenated assistant prose for a turn, preferring `assistant_text` items over legacy `response`.
 pub(crate) fn extract_assistant_text_for_turn(
-    tx: &Transaction<'_>,
+    conn: &Connection,
     thread_id: Uuid,
     turn_id: Uuid,
     fallback_response: &str,
 ) -> Result<String, rusqlite::Error> {
-    let mut stmt = tx.prepare(
+    let mut stmt = conn.prepare(
         "SELECT payload_json FROM turn_items
          WHERE thread_id = ? AND turn_id = ? AND kind = 'assistant_text'
          ORDER BY ordinal ASC",
