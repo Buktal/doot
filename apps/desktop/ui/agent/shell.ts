@@ -23,6 +23,14 @@ export type LanguagePreference = "system" | "zh-cn" | "en-us";
 export type HostPlatform = "windows" | "macos" | "linux";
 export type MenuAction = "open-settings" | "open-about" | "toggle-sidebar";
 
+export type WindowDragDropEvent =
+  | {
+      type: "enter" | "over" | "drop";
+      paths: string[];
+      position: { x: number; y: number };
+    }
+  | { type: "leave" };
+
 export interface WindowState {
   width: number;
   height: number;
@@ -266,6 +274,18 @@ export function pickProviderExecutable(): Promise<string | null> {
 // Opens a native folder dialog so the user can select or relocate a local workspace directory.
 export function pickWorkspaceDirectory(): Promise<string | null> {
   return resolveShellTransport().pickWorkspaceDirectory();
+}
+
+// Opens a native multi-file dialog so the user can pick one or more files to attach to a turn.
+export function pickAttachments(): Promise<string[]> {
+  return resolveShellTransport().pickAttachments();
+}
+
+// Subscribes to native OS file drag-and-drop events delivered over the primary desktop window.
+export function subscribeDragDrop(
+  onEvent: (event: WindowDragDropEvent) => void,
+): Promise<UnlistenFn> {
+  return resolveShellTransport().subscribeDragDrop(onEvent);
 }
 
 // Opens an allowlisted official provider documentation page in the system browser.

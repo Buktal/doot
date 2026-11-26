@@ -4,7 +4,10 @@ use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 use doot_adapter_acp::{AcpAdapter, AcpAgentDef};
 use doot_agent_runtime::{
     AgentRuntime,
-    model::{CreateThread, InteractionReply, ThreadChange, TurnItem},
+    model::{
+        CreateThread, InteractionReply, StageAttachmentInput, ThreadChange, TurnAttachmentDelivery,
+        TurnAttachmentMeta, TurnAttachmentSource, TurnInput, TurnItem,
+    },
 };
 use doot_provider_api::{
     FailureCategory, PermissionMode, PlanStepStatus, ProviderAdapter, ProviderSettings,
@@ -312,6 +315,194 @@ async fn acp_enforces_client_permission_gate_and_workspace_realpath_boundary() {
     let full_exec = send_complete(&runtime, full_thread, Uuid::new_v4(), "perm-exec", limit).await;
     let full_exec_json: serde_json::Value = serde_json::from_str(&full_exec.response).unwrap();
     assert_eq!(full_exec_json["outcome"]["optionId"], "allow_once");
+
+    runtime.shutdown().await;
+}
+
+/// Verifies Antigravity ACP attachment delivery under both `promptCapabilities.image = true`
+/// (sending `ContentBlock::Image` alongside path-appended text) and `promptCapabilities.image = false`
+/// (degrading images cleanly to path-only text blocks).
+#[tokio::test]
+async fn acp_negotiates_image_capability_and_degrades_when_unsupported() {
+    const TINY_PNG_BASE64: &str =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    static WITH_IMAGE: AcpAgentDef =
+        AcpAgentDef::standard("acp-img", "ACP Image", "node", &["--image-cap"]);
+    static WITHOUT_IMAGE: AcpAgentDef =
+        AcpAgentDef::standard("acp-no-img", "ACP No Image", "node", &[]);
+    let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp.js");
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let runtime = AgentRuntime::open(
+        &database,
+        [
+            Arc::new(AcpAdapter::new(&WITH_IMAGE)) as Arc<dyn ProviderAdapter>,
+            Arc::new(AcpAdapter::new(&WITHOUT_IMAGE)) as Arc<dyn ProviderAdapter>,
+        ],
+    )
+    .unwrap();
+    let limit = Duration::from_secs(25);
+
+    let pdf_path = folder.path().join("doc.pdf");
+    std::fs::write(&pdf_path, b"%PDF-1.4\n<< /Type /Page >>\n").unwrap();
+
+    let to_meta = |s: &doot_agent_runtime::model::StagedAttachment| TurnAttachmentMeta {
+        id: s.id.clone(),
+        file_name: s.file_name.clone(),
+        mime_type: s.mime_type.clone(),
+        size_bytes: s.size_bytes,
+        source: s.source,
+        delivery: TurnAttachmentDelivery::PathReference,
+        claimed_path: None,
+        thumbnail_data_url: s.thumbnail_data_url.clone(),
+    };
+
+    // Case 1: Agent advertises `promptCapabilities.image = true` -> sends Text + Image, PDF stays path-only.
+    let img_thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: ProviderSettings {
+                provider: "acp-img".into(),
+                executable_path: Some(peer.clone()),
+                server_url: None,
+            },
+            permission_mode: Some(PermissionMode::ReadOnly),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let s_img1 = runtime
+        .stage_attachment(
+            img_thread.to_string(),
+            None,
+            StageAttachmentInput::InlineBytes {
+                file_name: "shot.png".into(),
+                mime_type: Some("image/png".into()),
+                data_base64: TINY_PNG_BASE64.into(),
+                source: TurnAttachmentSource::Paste,
+            },
+        )
+        .await
+        .unwrap();
+    let s_pdf1 = runtime
+        .stage_attachment(
+            img_thread.to_string(),
+            None,
+            StageAttachmentInput::LocalFile {
+                path: pdf_path.to_string_lossy().into_owned(),
+                source: TurnAttachmentSource::Picker,
+            },
+        )
+        .await
+        .unwrap();
+    let turn1 = Uuid::new_v4();
+    runtime
+        .send_turn(
+            img_thread,
+            turn1,
+            TurnInput {
+                prompt: "/inspect-attachments acp-with-img".into(),
+                attachments: vec![to_meta(&s_img1), to_meta(&s_pdf1)],
+                references: Vec::new(),
+                permission_mode: PermissionMode::ReadOnly,
+                model_id: None,
+                reasoning_effort: None,
+            },
+        )
+        .await
+        .unwrap();
+    let res1 = timeout(limit, async {
+        loop {
+            let snap = runtime.snapshot(img_thread).await.unwrap();
+            if let Some(turn) = snap.turns.iter().find(|t| t.id == turn1)
+                && turn.status.is_terminal()
+            {
+                return turn.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(res1.status, TurnStatus::Completed, "{:?}", res1.error);
+    let json1: serde_json::Value = serde_json::from_str(&res1.response).unwrap();
+    let blocks1 = json1["blocks"].as_array().unwrap();
+    assert_eq!(blocks1.len(), 2, "expected Text + Image blocks when image cap is true");
+    let text1 = blocks1[0]["text"].as_str().unwrap();
+    assert!(text1.starts_with("/inspect-attachments acp-with-img"));
+    assert!(text1.contains("shot.png"));
+    assert!(text1.contains("doc.pdf"));
+    assert_eq!(blocks1[1]["type"], "image");
+    assert_eq!(blocks1[1]["mimeType"], "image/png");
+    assert!(blocks1[1]["dataLen"].as_u64().unwrap() > 0);
+
+    // Case 2: Agent advertises `promptCapabilities.image = false` -> image degrades to path-only Text block.
+    let no_img_thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: ProviderSettings {
+                provider: "acp-no-img".into(),
+                executable_path: Some(peer),
+                server_url: None,
+            },
+            permission_mode: Some(PermissionMode::ReadOnly),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let s_img2 = runtime
+        .stage_attachment(
+            no_img_thread.to_string(),
+            None,
+            StageAttachmentInput::InlineBytes {
+                file_name: "shot2.png".into(),
+                mime_type: Some("image/png".into()),
+                data_base64: TINY_PNG_BASE64.into(),
+                source: TurnAttachmentSource::Paste,
+            },
+        )
+        .await
+        .unwrap();
+    let turn2 = Uuid::new_v4();
+    runtime
+        .send_turn(
+            no_img_thread,
+            turn2,
+            TurnInput {
+                prompt: "/inspect-attachments acp-no-img".into(),
+                attachments: vec![to_meta(&s_img2)],
+                references: Vec::new(),
+                permission_mode: PermissionMode::ReadOnly,
+                model_id: None,
+                reasoning_effort: None,
+            },
+        )
+        .await
+        .unwrap();
+    let res2 = timeout(limit, async {
+        loop {
+            let snap = runtime.snapshot(no_img_thread).await.unwrap();
+            if let Some(turn) = snap.turns.iter().find(|t| t.id == turn2)
+                && turn.status.is_terminal()
+            {
+                return turn.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(res2.status, TurnStatus::Completed, "{:?}", res2.error);
+    let json2: serde_json::Value = serde_json::from_str(&res2.response).unwrap();
+    let blocks2 = json2["blocks"].as_array().unwrap();
+    assert_eq!(blocks2.len(), 1, "expected text-only block when image cap is false");
+    let text2 = blocks2[0]["text"].as_str().unwrap();
+    assert!(text2.starts_with("/inspect-attachments acp-no-img"));
+    assert!(text2.contains("shot2.png"));
 
     runtime.shutdown().await;
 }

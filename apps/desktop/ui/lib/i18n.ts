@@ -625,6 +625,28 @@ const resources = {
           "当前目录有其他写入任务正在执行，释放后将按顺序自动开始。",
         cancelQueuedAction: "取消排队",
       },
+      attachments: {
+        addAction: "添加附件",
+        dropOverlayTitle: "松开以添加附件",
+        dropOverlayHint: "单次最多 8 个文件，合计不超过 50 MiB",
+        stagingStatus: "正在接入…",
+        stageFailedShort: "接入失败",
+        removeAction: "移除 {{name}}",
+        retryAction: "重试接入 {{name}}",
+        countLimitExceeded: "单次提交最多可附带 8 个附件，请先移除多余文件。",
+        sizeLimitExceeded:
+          "单次提交附件合计体积超过 50 MiB 上限，请移除部分附件后再发送。",
+        pickFailed: "无法打开系统文件选择对话框，请重试。",
+        pasteReadFailed: "无法读取剪贴板中的文件或图片，请重试。",
+        warningInlineLimitLower:
+          "{{provider}} 原生内联上限为 {{limit}}（低于 50 MiB）；超出内联上限的附件将自动降级为本地路径传递。",
+        warningOversizedInlineFallback:
+          "当前附件超出 {{provider}} 原生内联上限（{{limit}}），超出部分将自动降级为本地路径传递。",
+        warningPdfPathFallback:
+          "{{provider}} 暂不支持 PDF 原生内联，PDF 附件将自动通过本地文件路径传递。",
+        warningImagePathFallback:
+          "{{provider}} 当前不支持图片原生内联，图片附件将自动通过本地文件路径传递。",
+      },
       composer: {
         mentionPopoverTitle: "工作区文件与目录",
         mentionNoMatches: "未找到与「{{query}}」匹配的工作区文件",
@@ -1303,6 +1325,30 @@ const resources = {
         queuedWaitingGeneric:
           "Another mutating session holds this directory's write lease. Your turn will start automatically in FIFO order.",
         cancelQueuedAction: "Cancel queue",
+      },
+      attachments: {
+        addAction: "Add attachments",
+        dropOverlayTitle: "Drop files to attach",
+        dropOverlayHint: "Up to 8 files and 50 MiB total per message",
+        stagingStatus: "Staging…",
+        stageFailedShort: "Failed",
+        removeAction: "Remove {{name}}",
+        retryAction: "Retry {{name}}",
+        countLimitExceeded:
+          "You can attach up to 8 files per message. Remove extra items before sending.",
+        sizeLimitExceeded:
+          "Total attachment size exceeds the 50 MiB per-message limit. Remove items before sending.",
+        pickFailed: "Could not open the native file picker. Please try again.",
+        pasteReadFailed:
+          "Could not read the pasted file or image from the clipboard.",
+        warningInlineLimitLower:
+          "{{provider}} supports native inline uploads up to {{limit}} (below 50 MiB); larger items fall back to local file paths.",
+        warningOversizedInlineFallback:
+          "Attachments exceed {{provider}}'s native inline cap ({{limit}}); over-cap items will be passed as local file paths.",
+        warningPdfPathFallback:
+          "{{provider}} does not support native inline PDFs; PDF files will be passed via local file path.",
+        warningImagePathFallback:
+          "{{provider}} does not support native inline images; image files will be passed via local file path.",
       },
       composer: {
         mentionPopoverTitle: "Workspace files & folders",

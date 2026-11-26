@@ -6,8 +6,13 @@ import { Ban, FileText, Folder } from "lucide-react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { isTurnStatusActive } from "@/agent/projection";
-import type { Turn, WorkspaceReference } from "@/agent/types";
+import type {
+  Turn,
+  TurnAttachmentMeta,
+  WorkspaceReference,
+} from "@/agent/types";
 import { Spinner } from "@/components/ui/spinner";
+import { TurnAttachmentsList } from "@/features/composer";
 import { cn } from "@/lib/utils";
 import { interruptedReasonKey } from "../recoveryModel";
 import {
@@ -57,7 +62,9 @@ function HighlightedText({
 }
 
 interface UserMessageRowProps {
+  threadId?: string;
   text: string;
+  attachments?: readonly TurnAttachmentMeta[];
   references?: readonly WorkspaceReference[];
   searchQuery?: string;
   matches: readonly TimelineSearchMatch[];
@@ -92,9 +99,11 @@ function buildReferenceLabelMatches(
   return hits;
 }
 
-// Renders one right-aligned user prompt bubble with validated workspace reference chips and Mod+F search highlights.
+// Renders one right-aligned user prompt bubble with attachment thumbnails/chips, workspace reference chips, and Mod+F highlights.
 export function UserMessageRow({
+  threadId = "",
   text,
+  attachments = [],
   references,
   searchQuery,
   matches,
@@ -103,6 +112,9 @@ export function UserMessageRow({
   return (
     <div className="flex justify-end">
       <div className="max-w-2xl rounded-2xl bg-message-user px-4 py-2.5 text-ui-reading whitespace-pre-wrap break-words text-message-user-foreground">
+        {attachments.length > 0 && (
+          <TurnAttachmentsList threadId={threadId} attachments={attachments} />
+        )}
         {references && references.length > 0 && (
           <div
             data-testid="user-message-references"
@@ -138,11 +150,13 @@ export function UserMessageRow({
             })}
           </div>
         )}
-        <HighlightedText
-          text={text}
-          matches={matches}
-          activeMatchIndex={activeMatchIndex}
-        />
+        {text.length > 0 && (
+          <HighlightedText
+            text={text}
+            matches={matches}
+            activeMatchIndex={activeMatchIndex}
+          />
+        )}
       </div>
     </div>
   );

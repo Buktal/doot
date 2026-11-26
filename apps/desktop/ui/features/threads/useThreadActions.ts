@@ -21,6 +21,7 @@ import type {
   PermissionMode,
   Thread,
   Turn,
+  TurnAttachmentMeta,
   TurnInput,
   WorkspaceReference,
 } from "@/agent/types";
@@ -100,6 +101,9 @@ interface UseThreadActionsParams {
   quotaReadOnly: boolean;
   workspaceMissing: boolean;
   exitSettling: boolean;
+  attachmentsCanSubmit: boolean;
+  readReadyAttachments: () => TurnAttachmentMeta[];
+  onClearSubmittedAttachments: () => void;
   pendingRecovery: ThreadRecoveryBannerModel | null;
   composerEditorRef?: RefObject<ComposerEditorHandle | null>;
   dismissRecoveryTurn: (turnId: string) => void;
@@ -121,6 +125,9 @@ export function useThreadActions({
   quotaReadOnly,
   workspaceMissing,
   exitSettling,
+  attachmentsCanSubmit,
+  readReadyAttachments,
+  onClearSubmittedAttachments,
   pendingRecovery,
   composerEditorRef,
   dismissRecoveryTurn,
@@ -353,18 +360,20 @@ export function useThreadActions({
     ],
   );
 
-  // Validates structured `@` workspace references before dispatching one idempotent turn.
+  // Validates structured `@` workspace references and ready attachments before dispatching one idempotent turn.
   const handleSend = useCallback(async () => {
     if (
       isArchived ||
       quotaReadOnly ||
       workspaceMissing ||
       activeTurnRunning ||
-      exitSettling
+      exitSettling ||
+      !attachmentsCanSubmit
     ) {
       return;
     }
 
+    const attachments = readReadyAttachments();
     const liveSnapshot = composerEditorRef?.current?.getSnapshot();
     const rawPrompt =
       liveSnapshot?.text ??
@@ -375,7 +384,11 @@ export function useThreadActions({
       useShellStore.getState().threadRichDrafts[threadId]?.references ??
       [];
 
-    if (rawPrompt.trim().length === 0 && structuredReferences.length === 0) {
+    if (
+      rawPrompt.trim().length === 0 &&
+      structuredReferences.length === 0 &&
+      attachments.length === 0
+    ) {
       return;
     }
 
@@ -416,12 +429,14 @@ export function useThreadActions({
       guard: submitGuard,
       threadId,
       readDraft: () => rawPrompt,
+      allowEmptyPrompt:
+        attachments.length > 0 || validatedReferences.length > 0,
       send: (params) =>
         sendTurnOnLatestTail({
           ...params,
           input: {
             prompt: params.prompt,
-            attachments: [],
+            attachments,
             references: validatedReferences,
             permissionMode,
             modelId,
@@ -433,6 +448,9 @@ export function useThreadActions({
       onSuccess: () => {
         setThreadDraft(threadId, "", null);
         composerEditorRef?.current?.clear();
+        if (attachments.length > 0) {
+          onClearSubmittedAttachments();
+        }
         void setProviderDefaultPermissionMode(providerId, permissionMode);
         if (pendingRecovery) dismissRecoveryTurn(pendingRecovery.turnId);
       },
@@ -441,15 +459,18 @@ export function useThreadActions({
     });
   }, [
     activeTurnRunning,
+    attachmentsCanSubmit,
     composerEditorRef,
     dismissRecoveryTurn,
     exitSettling,
     isArchived,
     modelId,
+    onClearSubmittedAttachments,
     pendingRecovery,
     permissionMode,
     providerId,
     quotaReadOnly,
+    readReadyAttachments,
     reasoningEffort,
     sendTurnOnLatestTail,
     setProviderDefaultPermissionMode,

@@ -1,6 +1,7 @@
 //! Host-independent Rust agent runtime crate owning workspace registration, thread orchestration,
 //! live turn streaming, SQLite persistence, FTS5 search, storage quota gating, and thread export.
 
+mod attachments;
 pub mod diagnostics;
 mod error;
 mod export;
@@ -12,6 +13,10 @@ mod turn;
 mod workspace;
 mod workspace_files;
 
+pub use attachments::{
+    MAX_STAGING_CONCURRENCY_PER_SCOPE, MAX_TURN_ATTACHMENTS, MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
+    OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, STAGED_FILE_TTL, STAGED_PART_TTL,
+};
 pub use error::RuntimeError;
 pub use runtime::{
     AgentRuntime, DEFAULT_HISTORY_QUOTA_BYTES, DEFAULT_WARNING_THRESHOLD_PERCENT,

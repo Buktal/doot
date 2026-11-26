@@ -240,6 +240,27 @@ pub async fn shell_pick_workspace_directory(
     Ok(selection.and_then(file_path_to_string))
 }
 
+/// Opens a native multi-file dialog so the user can pick one or more local files to stage as turn attachments.
+#[tauri::command]
+pub async fn shell_pick_attachments(window: WebviewWindow) -> Result<Vec<String>, &'static str> {
+    require_main_window(&window)?;
+    let (tx, rx) = oneshot::channel();
+    window
+        .app_handle()
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .pick_files(move |selection| {
+            let _ = tx.send(selection);
+        });
+    let selection = rx.await.map_err(|_| "无法读取附件文件选择结果")?;
+    Ok(selection
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(file_path_to_string)
+        .collect())
+}
+
 /// Opens an allowlisted official provider documentation URL in the default system browser.
 #[tauri::command]
 pub fn shell_open_provider_docs(

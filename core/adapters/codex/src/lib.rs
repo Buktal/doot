@@ -16,6 +16,7 @@ use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
 
 use doot_adapter_support::{
+    attachments::{append_attachment_paths, read_inline_image_base64},
     failure::build_provider_failure,
     process::{self, JsonProcess},
     session,
@@ -190,6 +191,37 @@ struct Session {
     events: mpsc::Sender<ProviderEvent>,
 }
 
+/// Maximum per-image and cumulative inline byte budgets for Codex `turn/start` data URL images.
+const CODEX_MAX_INLINE_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+const CODEX_MAX_INLINE_TOTAL_BYTES: u64 = 50 * 1024 * 1024;
+
+/// Builds Codex `turn/start` `input` items: text with appended claimed paths plus data URL image blocks.
+fn build_codex_turn_input(input: &TurnInput) -> Vec<Value> {
+    let mut remaining_inline = CODEX_MAX_INLINE_TOTAL_BYTES;
+    let mut inlined_ids: HashSet<&str> = HashSet::new();
+    let mut image_items = Vec::new();
+
+    for attachment in &input.attachments {
+        if let Some((mime, b64)) = read_inline_image_base64(
+            attachment,
+            CODEX_MAX_INLINE_IMAGE_BYTES,
+            &mut remaining_inline,
+        ) {
+            inlined_ids.insert(attachment.id.as_str());
+            image_items.push(json!({
+                "type": "image",
+                "url": format!("data:{mime};base64,{b64}"),
+            }));
+        }
+    }
+
+    let prompt_text = append_attachment_paths(&input.prompt, &input.attachments, &inlined_ids);
+    let mut items = Vec::with_capacity(1 + image_items.len());
+    items.push(json!({ "type": "text", "text": prompt_text }));
+    items.extend(image_items);
+    items
+}
+
 /// Maps a Doot `PermissionMode` to Codex app-server's per-turn `(approvalPolicy, sandboxPolicy)` pair.
 fn codex_turn_policy(mode: PermissionMode) -> (Value, Value) {
     match mode {
@@ -322,9 +354,10 @@ impl Session {
         })
         .await?;
         let (approval_policy, sandbox_policy) = codex_turn_policy(input.permission_mode);
+        let codex_input = build_codex_turn_input(&input);
         let mut params = json!({
             "threadId": self.native_session,
-            "input": [{ "type": "text", "text": input.prompt }],
+            "input": codex_input,
             "approvalPolicy": approval_policy,
             "sandboxPolicy": sandbox_policy,
         });

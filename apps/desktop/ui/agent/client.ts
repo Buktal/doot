@@ -10,7 +10,11 @@ import {
   BROWSER_PREVIEW_UNAVAILABLE_REASON,
   HISTORY_PAGE_MAX_BYTES,
   HISTORY_PAGE_MAX_TURNS,
+  MAX_STAGING_CONCURRENCY_PER_SCOPE,
   MAX_THREAD_TITLE_CHARS,
+  MAX_TURN_ATTACHMENTS,
+  MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
+  OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES,
   RUNTIME_ERROR_REQUEST_CLOSED,
   RUNTIME_ERROR_TURN_NOT_ACTIVE,
 } from "./runtimeConstants";
@@ -25,8 +29,11 @@ import type {
   HistoryPageDirection,
   InteractionReply,
   PermissionMode,
+  ProviderDescription,
   ProviderSettings,
   ProviderStatus,
+  StageAttachmentInput,
+  StagedAttachment,
   StorageQuotaStatus,
   StreamMessage,
   Thread,
@@ -49,7 +56,11 @@ export {
   BROWSER_PREVIEW_UNAVAILABLE_REASON,
   HISTORY_PAGE_MAX_BYTES,
   HISTORY_PAGE_MAX_TURNS,
+  MAX_STAGING_CONCURRENCY_PER_SCOPE,
   MAX_THREAD_TITLE_CHARS,
+  MAX_TURN_ATTACHMENTS,
+  MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
+  OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES,
   RUNTIME_ERROR_REQUEST_CLOSED,
   RUNTIME_ERROR_TURN_NOT_ACTIVE,
   type ThreadSubscriptionHandle,
@@ -58,6 +69,11 @@ export {
 // Resolves the concrete AgentTransport adapter for the current host environment.
 function resolveAgentTransport(): AgentTransport {
   return isTauri() ? tauriAgentAdapter : previewAgentAdapter;
+}
+
+// Lists all registered runtime providers and their authoritative capability declarations.
+export function listProviders(): Promise<ProviderDescription[]> {
+  return resolveAgentTransport().listProviders();
 }
 
 // Probes a provider's CLI executable availability, version, and account login status.
@@ -195,6 +211,28 @@ export function previewThreadDelete(
 // Safely stops any active turn, hard-deletes local records, and reclaims SQLite pages.
 export function deleteThread(threadId: string): Promise<DeleteThreadResult> {
   return resolveAgentTransport().deleteThread(threadId);
+}
+
+// Phase-1 attachment staging into the managed `attachments/staged/` directory.
+export function stageAttachment(params: {
+  scopeKey: string;
+  stagingId?: string | null;
+  input: StageAttachmentInput;
+}): Promise<StagedAttachment> {
+  return resolveAgentTransport().stageAttachment(params);
+}
+
+// Aborts an in-flight attachment staging operation or removes an already-staged pending file.
+export function cancelStagedAttachment(attachmentId: string): Promise<void> {
+  return resolveAgentTransport().cancelStagedAttachment(attachmentId);
+}
+
+// Fetches a bounded base64 `data:` image preview URL for a staged or claimed attachment.
+export function getAttachmentPreview(params: {
+  threadId: string | null;
+  attachmentId: string;
+}): Promise<string | null> {
+  return resolveAgentTransport().getAttachmentPreview(params);
 }
 
 // Submits one user turn with a caller-generated idempotent turnId to prevent duplicate execution.
