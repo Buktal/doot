@@ -61,18 +61,22 @@ const ANTIGRAVITY_CAPABILITIES: ProviderCapabilities = ProviderCapabilities {
 pub struct AntigravityFlavor;
 
 impl AcpFlavor for AntigravityFlavor {
+    /// Returns the registered driver identifier for Google Antigravity.
     fn id(&self) -> &'static str {
         "antigravity"
     }
 
+    /// Returns the display name for Google Antigravity.
     fn name(&self) -> &'static str {
         "Google Antigravity"
     }
 
+    /// Returns the static capability baseline advertised before live ACP negotiation.
     fn baseline_capabilities(&self) -> ProviderCapabilities {
         ANTIGRAVITY_CAPABILITIES
     }
 
+    /// Resolves the `agy` executable, isolated profile, temp guard, and scrubbed environment.
     fn resolve_command(&self, settings: &ProviderSettings) -> Result<ResolvedAcpCommand, String> {
         let executable = locate_agy(settings)?;
         if let Some(data_dir) = settings.runtime.data_dir.as_deref() {
@@ -98,6 +102,7 @@ impl AcpFlavor for AntigravityFlavor {
         })
     }
 
+    /// Probes Antigravity readiness using the fingerprint version cache and local auth inspection.
     fn probe(&self, settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
         Box::pin(async move {
             let executable = match locate_agy(&settings) {
@@ -130,6 +135,7 @@ impl AcpFlavor for AntigravityFlavor {
         })
     }
 
+    /// Probes Antigravity's per-model thought-level catalog and disk cache for `workspace`.
     fn list_catalog(
         &self,
         workspace: PathBuf,
@@ -140,12 +146,14 @@ impl AcpFlavor for AntigravityFlavor {
         }))
     }
 
+    /// Persists advertised ACP session mode IDs into the instance's profile directory.
     fn on_session_modes_observed(&self, settings: &ProviderSettings, modes: &[String]) {
         let profile_dir = resolve_profile_dir(settings);
         let auth_method = profile::configured_auth_method(settings);
         let _ = profile::save_runtime_modes(&profile_dir, auth_method, modes);
     }
 
+    /// Maps Doot's permission mode to a safe `agy` ACP session mode while enforcing writes client-side.
     fn preferred_acp_session_mode(
         &self,
         settings: &ProviderSettings,

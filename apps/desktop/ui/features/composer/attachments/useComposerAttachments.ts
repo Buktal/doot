@@ -5,6 +5,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { pickAttachments } from "@/agent/shell";
 import type { ProviderCapabilities, WorkspaceReference } from "@/agent/types";
+import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
 import {
   extractClipboardFiles,
   readFileAsBase64,
@@ -16,7 +17,6 @@ import {
   type ComposerAttachmentItem,
   evaluateAttachmentSubmissionGuard,
   evaluateProviderAttachmentWarnings,
-  fallbackProviderCapabilities,
   isImageAttachmentMime,
   shouldConvertPastedTextToAttachment,
   sortComposerAttachments,
@@ -182,7 +182,7 @@ export function useComposerAttachments({
     () =>
       explicitCapabilities ??
       capabilitiesMap[providerId] ??
-      fallbackProviderCapabilities(providerId),
+      getDefaultDriverCapabilities(providerId),
     [capabilitiesMap, explicitCapabilities, providerId],
   );
   const providerWarnings = useMemo(

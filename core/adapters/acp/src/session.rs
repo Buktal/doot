@@ -39,7 +39,10 @@ use doot_provider_api::{
 
 use crate::{
     HANDSHAKE,
-    catalog::{AcpConfigCatalog, extract_catalog_from_config_options, extract_slash_commands},
+    catalog::{
+        AcpConfigCatalog, authenticate_if_configured, extract_catalog_from_config_options,
+        extract_slash_commands, merge_generic_acp_custom_models,
+    },
     events::{self, Turn},
     flavor::{
         ACP_MAX_INLINE_IMAGE_BYTES, ACP_MAX_INLINE_TOTAL_BYTES, AcpFlavor,
@@ -106,6 +109,7 @@ pub(crate) async fn conversation(
     .await
     .map_err(|_| agent_client_protocol::Error::internal_error())??;
     let capabilities = initialize.agent_capabilities;
+    authenticate_if_configured(&cx, &context.settings).await?;
     let negotiated = flavor.refine_capabilities(
         negotiate_initialize_capabilities(flavor.baseline_capabilities(), &capabilities),
         &capabilities,
@@ -232,8 +236,9 @@ impl AcpConversation {
             self.flavor
                 .on_session_modes_observed(&self.context.settings, &opened.available_modes);
         }
-        let parsed =
+        let mut parsed =
             extract_catalog_from_config_options(opened.config_options.as_deref(), self.supports_vision);
+        merge_generic_acp_custom_models(&mut parsed.models, &self.context.settings, self.supports_vision);
         self.model_config_id = parsed.model_config_id;
         self.thought_config_id = parsed.thought_config_id;
         self.applied_model_id = parsed.current_model_id.clone();

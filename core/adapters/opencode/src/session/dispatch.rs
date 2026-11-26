@@ -1,255 +1,33 @@
-//! Active OpenCode 2.x session lifecycle: connecting to remote or shared local servers,
-//! hot-switching models and 4-tier permission rules, dispatching prompts, attachments, and native
-//! slash commands, and translating SSE frames into Doot `ProviderEvent`s.
+//! Turn input dispatch, model switching, prompt payload construction, and SSE event handlers
+//! for an active OpenCode 2.x session.
 
-use std::{
-    collections::{HashMap, HashSet},
-    path::PathBuf,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashSet, time::Duration};
 
 use reqwest::Method;
 use serde_json::{Value, json};
-use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
 
 use doot_adapter_support::{
     attachments::{append_attachment_paths, read_inline_image_base64},
-    failure::build_provider_failure,
-    session,
-    turn::{NativeOutcome, TurnDriver},
+    turn::NativeOutcome,
 };
-use doot_provider_api::{
-    InteractionReply, InteractionRequest, PermissionMode, ProviderCommand, ProviderEvent,
-    ProviderFailure, SessionContext, TurnInput,
-};
+use doot_provider_api::{InteractionRequest, ProviderEvent, TurnInput};
 
+use super::Session;
 use crate::{
     OPENCODE_MAX_INLINE_IMAGE_BYTES, OPENCODE_MAX_INLINE_TOTAL_BYTES, catalog,
     events::{self, TrackedTool},
-    http::{self, Endpoint, LocalServer, LocalServers, Sse},
+    http::{self, Endpoint},
     interaction::{self, PendingRequest},
     policy::{self, PermissionDecision},
 };
 
-/// Active per-turn streaming, reasoning, and tool deduplication state.
-struct Turn {
-    driver: TurnDriver<PendingRequest>,
-    reasoning_seen: HashMap<String, String>,
-    completed_reasoning: HashSet<String>,
-    tools: HashMap<String, TrackedTool>,
-    started_tools: HashSet<String>,
-    completed_tools: HashSet<String>,
-}
-
-/// Stateful OpenCode 2.x session multiplexing Doot commands against `/api/event` SSE frames.
-pub(crate) struct Session {
-    api: Endpoint,
-    stream: Sse,
-    id: String,
-    workspace: PathBuf,
-    directory: String,
-    active_permission_mode: PermissionMode,
-    active_model: (Option<String>, Option<String>),
-    known_commands: Option<HashSet<String>>,
-    events: mpsc::Sender<ProviderEvent>,
-    turn: Option<Turn>,
-}
-
-/// Opens or resumes an OpenCode 2.x session against a remote server or shared local server.
-pub(crate) async fn open(
-    context: SessionContext,
-    events: mpsc::Sender<ProviderEvent>,
-    servers: &LocalServers,
-) -> Result<(Session, Option<Arc<LocalServer>>), String> {
-    let (api, server) = if let Some(url) = http::effective_server_url(&context.settings) {
-        let api = Endpoint::external(url, context.settings.runtime.server_password.as_deref())?;
-        api.probe_v2_version().await.map_err(|error| error.message)?;
-        (api, None)
-    } else {
-        let server = http::acquire_local_server(servers, &context.settings, &context.workspace)
-            .await
-            .map_err(|error| error.message)?;
-        (server.endpoint.clone(), Some(server))
-    };
-
-    let directory = context
-        .workspace
-        .to_str()
-        .ok_or("工作目录无法用 UTF-8 表示")?
-        .to_string();
-    let stream = api.events().await?;
-
-    let initial_model_ref = context
-        .model_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(|model_id| catalog::parse_model_ref(model_id, context.reasoning_effort.as_deref()))
-        .transpose()?;
-
-    let permissions = policy::session_permission_rules(context.permission_mode);
-    let response = if let Some(id) = context.native_session.as_deref() {
-        let existing = api.call(Method::GET, &["api", "session", id], None).await?;
-        let _ = api
-            .call(
-                Method::PATCH,
-                &["api", "session", id],
-                Some(json!({ "permissions": permissions })),
-            )
-            .await;
-        if let Some(ref model_ref) = initial_model_ref {
-            let _ = apply_session_model(&api, id, model_ref).await;
-        }
-        existing
-    } else {
-        let mut body = json!({
-            "location": { "directory": directory },
-            "permissions": permissions,
-        });
-        if let Some(model_ref) = initial_model_ref {
-            body["model"] = model_ref;
-        }
-        api.call(Method::POST, &["api", "session"], Some(body))
-            .await?
-    };
-
-    let id = response["id"]
-        .as_str()
-        .ok_or("OpenCode 未返回原生会话 ID")?;
-    if context
-        .native_session
-        .as_deref()
-        .is_some_and(|expected| expected != id)
-    {
-        return Err("OpenCode 返回了未绑定的会话".into());
-    }
-
-    let session = Session {
-        api,
-        stream,
-        id: id.into(),
-        workspace: context.workspace,
-        directory,
-        active_permission_mode: context.permission_mode,
-        active_model: (context.model_id, context.reasoning_effort),
-        known_commands: None,
-        events,
-        turn: None,
-    };
-    Ok((session, server))
-}
-
 impl Session {
-    /// Drives the bidirectional command and SSE loop until `Shutdown` or unrecoverable disconnect.
-    pub(crate) async fn run(
-        &mut self,
-        mut input: mpsc::Receiver<ProviderCommand>,
-    ) -> Result<(), String> {
-        loop {
-            tokio::select! {
-                command = input.recv() => match command {
-                    Some(ProviderCommand::Start { turn_id, input }) => self.start(turn_id, input).await?,
-                    Some(ProviderCommand::Interrupt { turn_id }) => self.interrupt(turn_id).await?,
-                    Some(ProviderCommand::Respond { request_id, reply }) => self.respond(request_id, reply).await?,
-                    Some(ProviderCommand::Shutdown) | None => {
-                        if let Some(id) = self.turn.as_ref().map(|turn| turn.driver.id()) {
-                            let _ = timeout(Duration::from_secs(2), self.interrupt(id)).await;
-                        }
-                        return Ok(());
-                    }
-                },
-                frame = self.stream.next() => match frame? {
-                    Some(event) => self.receive(event).await?,
-                    None if self.turn.is_none() => self.stream = self.api.events().await?,
-                    None => return Err("OpenCode 事件流断开。可从已保存会话继续。".into()),
-                },
-            }
-        }
-    }
-
-    /// Starts one turn, hot-switching permission rules and model selection when changed, then sends prompt or command.
-    async fn start(&mut self, turn_id: Uuid, input: TurnInput) -> Result<(), String> {
-        if self.turn.is_some() {
-            return Err("OpenCode 已有正在执行的轮次".into());
-        }
-        self.emit(ProviderEvent::SessionBound {
-            turn_id,
-            native_session: self.id.clone(),
-        })
-        .await?;
-
-        // Hot-switch session permission rules whenever the thread's permission mode changes.
-        if input.permission_mode != self.active_permission_mode {
-            let rules = policy::session_permission_rules(input.permission_mode);
-            self.api
-                .call(
-                    Method::PATCH,
-                    &["api", "session", &self.id],
-                    Some(json!({ "permissions": rules })),
-                )
-                .await?;
-            self.active_permission_mode = input.permission_mode;
-        }
-
-        // Hot-switch model and reasoning effort whenever requested settings differ from the active session.
-        let desired_model = (
-            input
-                .model_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(ToOwned::to_owned),
-            input
-                .reasoning_effort
-                .as_deref()
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(ToOwned::to_owned),
-        );
-        if desired_model.0.is_some() && desired_model != self.active_model {
-            let model_ref = match catalog::parse_model_ref(
-                desired_model.0.as_deref().unwrap_or_default(),
-                desired_model.1.as_deref(),
-            ) {
-                Ok(value) => value,
-                Err(error) => {
-                    let failure = build_provider_failure(
-                        Some("invalid_request".into()),
-                        None,
-                        error.clone(),
-                        None,
-                    );
-                    let driver = TurnDriver::<PendingRequest>::new(turn_id);
-                    self.emit(driver.finish_with_failure(NativeOutcome::Failed(error), Some(failure)))
-                        .await?;
-                    return Ok(());
-                }
-            };
-            apply_session_model(&self.api, &self.id, &model_ref).await?;
-            self.active_model = desired_model;
-        }
-
-        self.turn = Some(Turn {
-            driver: TurnDriver::new(turn_id),
-            reasoning_seen: HashMap::new(),
-            completed_reasoning: HashSet::new(),
-            tools: HashMap::new(),
-            started_tools: HashSet::new(),
-            completed_tools: HashSet::new(),
-        });
-
-        if let Err(err) = self.dispatch_turn_input(&input).await {
-            let failure = build_provider_failure(None, err.status, err.message.clone(), None);
-            self.finish(NativeOutcome::Failed(err.message), Some(failure))
-                .await?;
-        }
-        Ok(())
-    }
-
     /// Dispatches a turn either as a native OpenCode 2.x slash command (`/compact` or `/cmd`) or as a prompt.
-    async fn dispatch_turn_input(&mut self, input: &TurnInput) -> Result<(), http::HttpError> {
+    pub(super) async fn dispatch_turn_input(
+        &mut self,
+        input: &TurnInput,
+    ) -> Result<(), http::HttpError> {
         let trimmed = input.prompt.trim();
         if input.attachments.is_empty()
             && let Some((name, rest)) = parse_slash_command(trimmed)
@@ -297,55 +75,8 @@ impl Session {
         Ok(())
     }
 
-    /// Checks whether `name` is advertised by the server's `/api/command` catalog, caching per session.
-    async fn is_known_command(&mut self, name: &str) -> bool {
-        if self.known_commands.is_none() {
-            let names = catalog::fetch_command_names(&self.api, &self.directory).await;
-            self.known_commands = Some(names);
-        }
-        self.known_commands
-            .as_ref()
-            .is_some_and(|commands| commands.contains(name))
-    }
-
-    /// Sends an OpenCode 2.x interrupt request for the active turn and settles immediately if already idle.
-    async fn interrupt(&mut self, turn_id: Uuid) -> Result<(), String> {
-        let Some(turn) = self
-            .turn
-            .as_mut()
-            .filter(|turn| turn.driver.id() == turn_id && !turn.driver.is_stopping())
-        else {
-            return Ok(());
-        };
-        turn.driver.mark_stopping();
-        let response = self
-            .api
-            .call(
-                Method::POST,
-                &["api", "session", &self.id, "interrupt"],
-                None,
-            )
-            .await?;
-        if response["interrupted"] == false || response == false {
-            self.finish(NativeOutcome::Interrupted, None).await?;
-        }
-        Ok(())
-    }
-
-    /// Forwards a user interaction reply to the matching OpenCode 2.x permission or form endpoint.
-    async fn respond(&mut self, request_id: Uuid, reply: InteractionReply) -> Result<(), String> {
-        let Some(request) = self
-            .turn
-            .as_mut()
-            .and_then(|turn| turn.driver.take_request(request_id))
-        else {
-            return Ok(());
-        };
-        interaction::reply(&self.api, &self.id, request, reply).await
-    }
-
     /// Handles one OpenCode 2.x SSE event envelope belonging to this session.
-    async fn receive(&mut self, event: Value) -> Result<(), String> {
+    pub(super) async fn receive(&mut self, event: Value) -> Result<(), String> {
         let event = event.get("payload").unwrap_or(&event);
         let kind = event["type"].as_str().unwrap_or_default();
         let data = &event["data"];
@@ -405,9 +136,10 @@ impl Session {
                     .and_then(|t| data["id"].as_str().and_then(|id| t.tools.get(id)))
                     .map(|t| t.name.clone());
                 if let Some(desc) = events::parse_tool_descriptor(data, fallback_name.as_deref()) {
-                    if let Some(steps) =
-                        events::parse_todo_plan(&desc.tool_name, data.get("input").unwrap_or(&Value::Null))
-                    {
+                    if let Some(steps) = events::parse_todo_plan(
+                        &desc.tool_name,
+                        data.get("input").unwrap_or(&Value::Null),
+                    ) {
                         self.started().await?;
                         let turn_id = self.turn.as_ref().expect("active turn").driver.id();
                         self.emit(ProviderEvent::PlanUpdated {
@@ -481,14 +213,8 @@ impl Session {
             &resources,
         ) {
             PermissionDecision::AutoAllow => {
-                let _ = interaction::reply_permission(
-                    &self.api,
-                    &self.id,
-                    request_id,
-                    "once",
-                    None,
-                )
-                .await;
+                let _ = interaction::reply_permission(&self.api, &self.id, request_id, "once", None)
+                    .await;
                 Ok(())
             }
             PermissionDecision::HardReject(reason) => {
@@ -652,7 +378,12 @@ impl Session {
     }
 
     /// Appends or reconciles a reasoning block and forwards any resulting `ReasoningDelta`.
-    async fn push_reasoning(&mut self, item_id: &str, text: &str, delta: bool) -> Result<(), String> {
+    async fn push_reasoning(
+        &mut self,
+        item_id: &str,
+        text: &str,
+        delta: bool,
+    ) -> Result<(), String> {
         if text.is_empty() {
             return Ok(());
         }
@@ -693,39 +424,20 @@ impl Session {
         .await
     }
 
-    /// Emits `TurnStarted` once on the first meaningful event of the active turn.
-    async fn started(&mut self) -> Result<(), String> {
-        let event = self
-            .turn
-            .as_mut()
-            .and_then(|turn| turn.driver.mark_started());
-        if let Some(event) = event {
-            self.emit(event).await?;
+    /// Checks whether `name` is advertised by the server's `/api/command` catalog, caching per session.
+    async fn is_known_command(&mut self, name: &str) -> bool {
+        if self.known_commands.is_none() {
+            let names = catalog::fetch_command_names(&self.api, &self.directory).await;
+            self.known_commands = Some(names);
         }
-        Ok(())
-    }
-
-    /// Settles the active turn using the single terminal-state rule and attaches optional failure detail.
-    async fn finish(
-        &mut self,
-        outcome: NativeOutcome,
-        failure: Option<ProviderFailure>,
-    ) -> Result<(), String> {
-        if let Some(turn) = self.turn.take() {
-            let event = turn.driver.finish_with_failure(outcome, failure);
-            self.emit(event).await?;
-        }
-        Ok(())
-    }
-
-    /// Sends one `ProviderEvent` to the runtime channel.
-    async fn emit(&self, event: ProviderEvent) -> Result<(), String> {
-        session::emit(&self.events, "OpenCode", event).await
+        self.known_commands
+            .as_ref()
+            .is_some_and(|commands| commands.contains(name))
     }
 }
 
 /// Switches the active session model via `POST /api/session/{id}/model`, falling back to `PATCH /api/session/{id}`.
-async fn apply_session_model(
+pub(super) async fn apply_session_model(
     api: &Endpoint,
     session_id: &str,
     model_ref: &Value,
@@ -784,9 +496,7 @@ fn build_prompt_payload(input: &TurnInput) -> Value {
 
 /// Extracts a stable block key (`{assistantMessageID}:{ordinal}`) for OpenCode 2.x text/reasoning streams.
 fn block_key(data: &Value) -> String {
-    let msg_id = data["assistantMessageID"]
-        .as_str()
-        .unwrap_or("assistant");
+    let msg_id = data["assistantMessageID"].as_str().unwrap_or("assistant");
     let ordinal = data["ordinal"].as_u64().unwrap_or(0);
     format!("{msg_id}:{ordinal}")
 }

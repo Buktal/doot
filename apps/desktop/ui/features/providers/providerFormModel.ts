@@ -302,6 +302,69 @@ export function compileUpdateInstanceInput(
   };
 }
 
+// Returns whether the local form draft differs from the persisted ProviderInstanceConfig (including pending secret edits).
+export function isInstanceDraftDirty(
+  existing: ProviderInstanceConfig,
+  draft: ProviderInstanceFormDraft,
+): boolean {
+  const compiled = compileUpdateInstanceInput(existing, draft);
+  if (compiled.displayName !== existing.displayName) return true;
+  if (
+    (compiled.accentColor ?? null) !==
+    (existing.accentColor ??
+      PROVIDER_DRIVER_CATALOG[existing.driver].defaultAccentColor)
+  ) {
+    return true;
+  }
+  if (compiled.enabled !== existing.enabled) return true;
+  if (compiled.apiKey && compiled.apiKey.action !== "keep") return true;
+  if (compiled.serverPassword && compiled.serverPassword.action !== "keep") {
+    return true;
+  }
+  if (JSON.stringify(compiled.config) !== JSON.stringify(existing.config)) {
+    return true;
+  }
+
+  const patches = compiled.environment ?? [];
+  if (patches.length !== existing.environment.length) return true;
+  for (let i = 0; i < patches.length; i += 1) {
+    const patch = patches[i];
+    const prev = existing.environment[i];
+    if (!patch || !prev) return true;
+    if (patch.name !== prev.name || patch.sensitive !== prev.sensitive) {
+      return true;
+    }
+    if (patch.sensitive) {
+      if (patch.secret && patch.secret.action !== "keep") return true;
+    } else if ((patch.value ?? "") !== (prev.value ?? "")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Persists unsaved draft changes before invoking an Antigravity host action (Sign In / Refresh Models);
+// returns false if persistence failed so callers never invoke backend actions with stale config.
+export async function persistDraftBeforeAction(params: {
+  existing: ProviderInstanceConfig;
+  draft: ProviderInstanceFormDraft;
+  onUpdate: (
+    input: UpdateProviderInstanceInput,
+  ) => Promise<ProviderInstanceConfig | null>;
+  onSaved?: (saved: ProviderInstanceConfig) => void;
+}): Promise<boolean> {
+  if (!isInstanceDraftDirty(params.existing, params.draft)) {
+    return true;
+  }
+  const payload = compileUpdateInstanceInput(params.existing, params.draft);
+  const saved = await params.onUpdate(payload);
+  if (!saved) {
+    return false;
+  }
+  params.onSaved?.(saved);
+  return true;
+}
+
 // Validates a new provider instance dialog submission including the strict 64-instance ceiling.
 export function validateAddInstanceDraft(
   draft: AddInstanceDraft,

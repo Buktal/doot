@@ -47,7 +47,6 @@ export interface ProviderSetupPanelViewProps {
     input: import("@/agent/types").UpdateProviderInstanceInput,
   ) => Promise<ProviderInstanceConfig | null>;
   onSetDefault: (instanceId: string) => Promise<void>;
-  onClone: (instance: ProviderInstanceConfig) => Promise<void>;
   onRequestDelete: (instance: ProviderInstanceConfig) => void;
   onBrowseExecutable: () => Promise<string | null>;
   onBrowseDirectory: () => Promise<string | null>;
@@ -67,7 +66,6 @@ export function ProviderSetupPanelView({
   onRecheck,
   onUpdate,
   onSetDefault,
-  onClone,
   onRequestDelete,
   onBrowseExecutable,
   onBrowseDirectory,
@@ -161,13 +159,11 @@ export function ProviderSetupPanelView({
         <ProviderDetailSection
           key={active.instance.id}
           active={active}
-          atInstanceLimit={atInstanceLimit}
           hostActionsAvailable={hostActionsAvailable}
           onRecheck={onRecheck}
           onUpdate={onUpdate}
           onToggleEnabled={async (id, enabled) => onToggleEnabled(id, enabled)}
           onSetDefault={onSetDefault}
-          onClone={onClone}
           onRequestDelete={onRequestDelete}
           onBrowseExecutable={onBrowseExecutable}
           onBrowseDirectory={onBrowseDirectory}
@@ -302,7 +298,6 @@ export function ProviderSetupPanel({
     recheckInstance,
     createInstance,
     updateInstance,
-    cloneInstance,
     deleteInstance,
     toggleInstanceEnabled,
     browseExecutable,
@@ -312,16 +307,6 @@ export function ProviderSetupPanel({
 
   const active =
     instances.find((entry) => entry.instance.id === selectedId) ?? instances[0];
-
-  const handleClone = async (source: ProviderInstanceConfig) => {
-    const cloned = await cloneInstance({
-      instanceId: source.id,
-      displayName: `${source.displayName} Copy`,
-    });
-    if (cloned) {
-      setSelectedId(cloned.id);
-    }
-  };
 
   return (
     <>
@@ -339,7 +324,6 @@ export function ProviderSetupPanel({
         onRecheck={recheckInstance}
         onUpdate={updateInstance}
         onSetDefault={selectDefaultInstance}
-        onClone={handleClone}
         onRequestDelete={setPendingDelete}
         onBrowseExecutable={browseExecutable}
         onBrowseDirectory={browseDirectory}

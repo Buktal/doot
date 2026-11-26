@@ -10,10 +10,10 @@ use agent_client_protocol::{
     v1::{
         self,
         schema::{
-            AvailableCommandInput, AvailableCommandsUpdate, InitializeRequest, SessionConfigId,
-            SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory,
-            SessionConfigSelectOption, SessionConfigSelectOptions, SessionNotification,
-            SessionUpdate,
+            AuthMethodId, AuthenticateRequest, AvailableCommandInput, AvailableCommandsUpdate,
+            InitializeRequest, SessionConfigId, SessionConfigKind, SessionConfigOption,
+            SessionConfigOptionCategory, SessionConfigSelectOption, SessionConfigSelectOptions,
+            SessionNotification, SessionUpdate,
         },
     },
 };
@@ -21,7 +21,8 @@ use tokio::time::timeout;
 
 use doot_adapter_support::process;
 use doot_provider_api::{
-    ModelInfo, ProviderCatalog, ProviderSettings, SlashCommandInfo, SlashCommandSource,
+    ModelInfo, ProviderCatalog, ProviderDriverConfig, ProviderSettings, SlashCommandInfo,
+    SlashCommandSource,
 };
 
 use crate::{
@@ -188,6 +189,66 @@ pub(crate) fn extract_slash_commands(update: &AvailableCommandsUpdate) -> Vec<Sl
         .collect()
 }
 
+/// Extracts the trimmed non-empty `authMethodId` configured on a generic ACP instance, if any.
+pub(crate) fn configured_acp_auth_method_id(settings: &ProviderSettings) -> Option<String> {
+    match &settings.driver_config {
+        Some(ProviderDriverConfig::Acp(cfg)) => cfg
+            .auth_method_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        _ => None,
+    }
+}
+
+/// Sends ACP `authenticate` immediately after `initialize` when a generic ACP instance configures `authMethodId`.
+pub(crate) async fn authenticate_if_configured(
+    cx: &v1::ConnectionTo<agent_client_protocol::Agent>,
+    settings: &ProviderSettings,
+) -> Result<(), agent_client_protocol::Error> {
+    let Some(method_id) = configured_acp_auth_method_id(settings) else {
+        return Ok(());
+    };
+    timeout(HANDSHAKE, async {
+        cx.send_request(AuthenticateRequest::new(AuthMethodId::from(method_id)))
+            .block_task()
+            .await
+    })
+    .await
+    .map_err(|_| agent_client_protocol::Error::internal_error())??;
+    Ok(())
+}
+
+/// Appends user-configured generic ACP `custom_models` onto `models` without case-insensitive duplicates.
+pub(crate) fn merge_generic_acp_custom_models(
+    models: &mut Vec<ModelInfo>,
+    settings: &ProviderSettings,
+    supports_vision: bool,
+) {
+    let Some(ProviderDriverConfig::Acp(cfg)) = &settings.driver_config else {
+        return;
+    };
+    for raw in &cfg.custom_models {
+        let id = raw.trim();
+        if id.is_empty()
+            || models
+                .iter()
+                .any(|existing| existing.id.eq_ignore_ascii_case(id))
+        {
+            continue;
+        }
+        models.push(ModelInfo {
+            id: id.to_string(),
+            display_name: id.to_string(),
+            description: None,
+            supports_vision,
+            effort_levels: Vec::new(),
+            default_effort: None,
+        });
+    }
+}
+
 /// Probes an ACP agent on demand by opening one temporary session, reading its `config_options`
 /// and any immediate `available_commands_update`, then cleanly terminating the subprocess.
 pub(crate) async fn run_list_catalog(
@@ -214,6 +275,7 @@ pub(crate) async fn run_list_catalog(
                 .await
                 .map_err(|_| agent_client_protocol::Error::internal_error())??;
                 let supports_vision = initialize.agent_capabilities.prompt_capabilities.image;
+                authenticate_if_configured(&cx, &settings).await?;
 
                 let setup = timeout(HANDSHAKE, async {
                     cx.build_session(&workspace)
@@ -268,6 +330,7 @@ pub(crate) async fn run_list_catalog(
                     }
                 }
 
+                merge_generic_acp_custom_models(&mut parsed.models, &settings, supports_vision);
                 Ok::<ProviderCatalog, agent_client_protocol::Error>(ProviderCatalog {
                     models: parsed.models,
                     slash_commands,
@@ -285,5 +348,42 @@ pub(crate) async fn run_list_catalog(
         Ok(Ok(catalog)) => Ok(catalog),
         Ok(Err(error)) => Err(format!("ACP 模型目录查询失败：{error}")),
         Err(_) => Err("ACP 模型目录查询超时".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use doot_provider_api::AcpInstanceConfig;
+
+    use super::*;
+
+    /// Verifies generic ACP custom models are merged case-insensitively without duplicating discovered models.
+    #[test]
+    fn merges_generic_acp_custom_models_deduplicated() {
+        let mut models = vec![ModelInfo {
+            id: "gemini-2.5-pro".into(),
+            display_name: "Gemini 2.5 Pro".into(),
+            description: None,
+            supports_vision: true,
+            effort_levels: vec!["high".into()],
+            default_effort: Some("high".into()),
+        }];
+        let settings = ProviderSettings {
+            provider: "acp".into(),
+            driver_config: Some(ProviderDriverConfig::Acp(AcpInstanceConfig {
+                custom_models: vec![
+                    "GEMINI-2.5-PRO".into(),
+                    "  custom-acp-model  ".into(),
+                    "custom-acp-model".into(),
+                    "   ".into(),
+                ],
+                ..AcpInstanceConfig::default()
+            })),
+            ..ProviderSettings::default()
+        };
+
+        merge_generic_acp_custom_models(&mut models, &settings, false);
+        let ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, vec!["gemini-2.5-pro", "custom-acp-model"]);
     }
 }

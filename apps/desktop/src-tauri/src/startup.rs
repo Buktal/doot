@@ -22,6 +22,7 @@ use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
 use crate::{
+    codex_auth_watcher::CodexAuthWatcher,
     exit,
     ipc::IpcSubscriptions,
     local_logs::LocalLogs,
@@ -228,6 +229,11 @@ fn create_main_window(
     let monitors = available_monitor_rects(app);
     let placement = resolve_window_placement(initial.window, &monitors);
     spawn_storage_quota_forwarder(app.clone(), runtime.clone());
+    app.manage(CodexAuthWatcher::start(
+        app.clone(),
+        settings.clone(),
+        runtime.clone(),
+    ));
     app.manage(settings);
     app.manage(secrets);
     app.manage(resolver);

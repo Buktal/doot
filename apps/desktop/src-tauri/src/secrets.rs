@@ -8,13 +8,13 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::Mutex,
-    thread,
-    time::Duration,
 };
 
 use doot_agent_runtime::model::{SECRET_REF_PREFIX, is_valid_secret_ref};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::fs_atomic::rename_with_retry;
 
 /// Subdirectory inside Doot's user data directory holding per-instance secret files.
 pub const SECRETS_DIR_NAME: &str = "secrets";
@@ -24,11 +24,6 @@ const MAX_SECRET_FILE_BYTES: u64 = 64 * 1024;
 
 /// Maximum UTF-8 byte size for a single secret value stored by the user (16 KiB).
 pub const MAX_SECRET_VALUE_BYTES: usize = 16 * 1024;
-
-const RENAME_ATTEMPTS: usize = 4;
-const RENAME_BACKOFF_MS: u64 = 50;
-const WIN_ERROR_ACCESS_DENIED: i32 = 5;
-const WIN_ERROR_SHARING_VIOLATION: i32 = 32;
 
 /// Serialized envelope stored inside `<data_dir>/secrets/<secret_ref>.secret`.
 #[derive(Deserialize, Serialize)]
@@ -350,29 +345,6 @@ fn current_windows_user_sid() -> Result<&'static str, SecretStoreError> {
         Ok(sid) => Ok(sid.as_str()),
         Err(_) => Err(SecretStoreError::PermissionDenied),
     }
-}
-
-/// Retries atomic replacement briefly to absorb transient Windows antivirus/indexer locks.
-fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
-    for attempt in 0..RENAME_ATTEMPTS {
-        match fs::rename(from, to) {
-            Ok(()) => return Ok(()),
-            Err(error)
-                if (error.kind() == io::ErrorKind::PermissionDenied
-                    || matches!(
-                        error.raw_os_error(),
-                        Some(WIN_ERROR_ACCESS_DENIED | WIN_ERROR_SHARING_VIOLATION)
-                    ))
-                    && attempt + 1 < RENAME_ATTEMPTS =>
-            {
-                thread::sleep(Duration::from_millis(
-                    RENAME_BACKOFF_MS * (attempt as u64 + 1),
-                ));
-            }
-            Err(error) => return Err(error),
-        }
-    }
-    unreachable!("RENAME_ATTEMPTS is always non-zero")
 }
 
 #[cfg(test)]

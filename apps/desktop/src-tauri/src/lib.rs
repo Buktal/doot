@@ -2,7 +2,9 @@
 //! Startup sequencing and window lifecycle are delegated to the `startup` module.
 
 mod antigravity_auth;
+mod codex_auth_watcher;
 mod exit;
+mod fs_atomic;
 mod installer;
 mod ipc;
 mod local_logs;
@@ -43,7 +45,6 @@ pub fn run() {
             provider_instances::shell_list_provider_instances,
             provider_instances::shell_create_provider_instance,
             provider_instances::shell_update_provider_instance,
-            provider_instances::shell_clone_provider_instance,
             provider_instances::shell_delete_provider_instance,
             provider_instances::shell_set_default_provider_instance,
             antigravity_auth::antigravity_start_login,

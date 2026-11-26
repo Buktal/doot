@@ -409,6 +409,7 @@ async fn run_login_task(
     let mut startup_deadline = Some(now + timeouts.startup_hint);
     let mut emitted_url = false;
     let mut last_error_line: Option<String> = None;
+    let mut lines_open = true;
 
     let mut wait_fut = Box::pin(child.wait());
 
@@ -450,20 +451,26 @@ async fn run_login_task(
                     }).await;
                 }
             }
-            maybe_line = line_rx.recv() => {
-                if let Some(line) = maybe_line {
-                    if !emitted_url && let Some(url) = extract_and_validate_oauth_url(&line) {
-                        emitted_url = true;
-                        startup_deadline = None;
-                        let _ = events.send(AntigravityAuthEvent::AuthUrl {
-                            instance_id: instance_id.clone(),
-                            url,
-                        }).await;
-                    } else {
-                        let trimmed = line.trim();
-                        if !trimmed.is_empty() {
-                            last_error_line = Some(trimmed.chars().take(200).collect());
+            // Guard against busy-spinning once both stdout and stderr pipes close before process exit.
+            maybe_line = line_rx.recv(), if lines_open => {
+                match maybe_line {
+                    Some(line) => {
+                        if !emitted_url && let Some(url) = extract_and_validate_oauth_url(&line) {
+                            emitted_url = true;
+                            startup_deadline = None;
+                            let _ = events.send(AntigravityAuthEvent::AuthUrl {
+                                instance_id: instance_id.clone(),
+                                url,
+                            }).await;
+                        } else {
+                            let trimmed = line.trim();
+                            if !trimmed.is_empty() {
+                                last_error_line = Some(trimmed.chars().take(200).collect());
+                            }
                         }
+                    }
+                    None => {
+                        lines_open = false;
                     }
                 }
             }
@@ -549,5 +556,65 @@ mod tests {
                 "expected URL validator to reject {rejected}"
             );
         }
+    }
+
+    /// Verifies `run_login_task` parks cleanly without busy-spinning when stdout/stderr close before process exit.
+    #[tokio::test]
+    async fn login_task_does_not_busy_spin_when_stdio_closes_before_exit() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut command = tokio::process::Command::new("node");
+        command
+            .arg("-e")
+            .arg(
+                "console.log('https://accounts.google.com/o/oauth2/v2/auth?client_id=test'); \
+                 process.stdout.end(); \
+                 process.stderr.end(); \
+                 setTimeout(() => process.exit(0), 250);",
+            )
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+
+        let child = ManagedChild::spawn(command).unwrap();
+        let (_cancel_tx, cancel_rx) = oneshot::channel();
+        let (tx, mut rx) = mpsc::channel(16);
+        let settings = ProviderSettings::new("antigravity");
+
+        let started_at = std::time::Instant::now();
+        let handle = tokio::spawn(run_login_task(
+            "antigravity".into(),
+            settings,
+            dir.path().to_path_buf(),
+            child,
+            cancel_rx,
+            AntigravityLoginTimeouts {
+                overall: Duration::from_secs(5),
+                startup_hint: Duration::from_secs(4),
+                connectivity_hint: Duration::from_secs(4),
+            },
+            tx,
+        ));
+
+        let mut saw_url = false;
+        let mut saw_completed = false;
+        while let Some(event) = rx.recv().await {
+            match event {
+                AntigravityAuthEvent::AuthUrl { url, .. } => {
+                    assert!(url.starts_with("https://accounts.google.com/"));
+                    saw_url = true;
+                }
+                AntigravityAuthEvent::Completed { .. } => {
+                    saw_completed = true;
+                }
+                _ => {}
+            }
+        }
+        handle.await.unwrap();
+        assert!(saw_url, "expected validated OAuth URL before stdio closed");
+        assert!(saw_completed, "expected clean completion after delayed exit");
+        assert!(
+            started_at.elapsed() < Duration::from_secs(4),
+            "login task took unexpectedly long"
+        );
     }
 }

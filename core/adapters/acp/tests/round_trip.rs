@@ -829,3 +829,72 @@ async fn generic_acp_supports_parallel_local_instances_with_dynamic_capabilities
     assert_eq!(resumed.response, "resumed");
     reopened.shutdown().await;
 }
+
+/// Verifies generic ACP sends `authenticate` after `initialize` when `authMethodId` is configured
+/// and merges deduplicated `customModels` into the discovered model catalog.
+#[tokio::test]
+async fn acp_wires_authenticate_method_id_and_merges_custom_models() {
+    let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp.js");
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::generic());
+
+    let settings = ProviderSettings {
+        provider: "acp".into(),
+        instance_id: Some("acp-auth".into()),
+        executable_path: Some(peer.to_path_buf()),
+        server_url: None,
+        driver_config: Some(ProviderDriverConfig::Acp(AcpInstanceConfig {
+            source: AcpSourceKind::Local,
+            command_path: Some(peer.to_string_lossy().into_owned()),
+            command_args: vec![],
+            auth_method_id: Some("oauth-token".into()),
+            custom_models: vec!["gemini-2.5-pro".into(), "custom-local-llm".into()],
+            ..AcpInstanceConfig::default()
+        })),
+        runtime: ResolvedRuntimeContext::default(),
+    };
+
+    // 1. Verify `list_catalog` authenticates cleanly and merges custom models deduplicated.
+    let catalog = adapter
+        .list_catalog(folder.path().into(), settings.clone())
+        .await
+        .expect("expected ACP catalog probe to succeed");
+    let model_ids: Vec<&str> = catalog.models.iter().map(|m| m.id.as_str()).collect();
+    assert!(model_ids.contains(&"gemini-2.5-pro"), "{model_ids:?}");
+    assert!(model_ids.contains(&"custom-local-llm"), "{model_ids:?}");
+    assert_eq!(
+        model_ids
+            .iter()
+            .filter(|id| id.eq_ignore_ascii_case("gemini-2.5-pro"))
+            .count(),
+        1
+    );
+
+    // 2. Verify live session handshake sends `authenticate` with the configured `authMethodId`.
+    let runtime = AgentRuntime::open(&database, [adapter]).unwrap();
+    let thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: settings,
+            instance_id: Some("acp-auth".into()),
+            permission_mode: None,
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let turn = send_complete(
+        &runtime,
+        thread,
+        Uuid::new_v4(),
+        "inspect-auth",
+        Duration::from_secs(20),
+    )
+    .await;
+    assert_eq!(turn.status, TurnStatus::Completed, "{:?}", turn.error);
+    let payload: serde_json::Value = serde_json::from_str(&turn.response).unwrap();
+    assert_eq!(payload["authMethodId"], "oauth-token");
+    runtime.shutdown().await;
+}

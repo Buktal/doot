@@ -3,6 +3,10 @@
  */
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  AntigravityAuthEvent,
+  AntigravityLoginStartResult,
+} from "./antigravityAuth";
+import type {
   InstallerSnapshot,
   InstallPlan,
   InstallTaskHandle,
@@ -13,6 +17,7 @@ import type {
   DesktopSettingsPatch,
   HostInfo,
   MenuAction,
+  ProviderAuthChangedEvent,
   WindowDragDropEvent,
 } from "./shell";
 import type {
@@ -25,6 +30,7 @@ import type {
   HistoryPageDirection,
   InteractionReply,
   PermissionMode,
+  ProviderAuthStatus,
   ProviderCatalogSnapshot,
   ProviderDescription,
   ProviderInstanceConfig,
@@ -176,15 +182,25 @@ export interface ShellTransport {
   updateProviderInstance(
     input: UpdateProviderInstanceInput,
   ): Promise<ProviderInstanceConfig>;
-  cloneProviderInstance(params: {
-    instanceId: string;
-    newId?: string | null;
-    displayName?: string | null;
-  }): Promise<ProviderInstanceConfig>;
   deleteProviderInstance(instanceId: string): Promise<void>;
   setDefaultProviderInstance(
     instanceId: string | null,
   ): Promise<DesktopSettings>;
+  startAntigravityLogin(
+    instanceId: string,
+  ): Promise<AntigravityLoginStartResult>;
+  cancelAntigravityLogin(instanceId: string): Promise<boolean>;
+  logoutAntigravity(instanceId: string): Promise<ProviderAuthStatus>;
+  refreshAntigravityModels(params: {
+    instanceId: string;
+    workspacePath: string;
+  }): Promise<ProviderCatalogSnapshot>;
+  subscribeAntigravityAuthEvents(
+    onEvent: (event: AntigravityAuthEvent) => void,
+  ): Promise<UnlistenFn>;
+  subscribeProviderAuthChanged(
+    onEvent: (event: ProviderAuthChangedEvent) => void,
+  ): Promise<UnlistenFn>;
   inspectProviderInstallPlan(params: {
     driver: string;
     instanceId?: string | null;

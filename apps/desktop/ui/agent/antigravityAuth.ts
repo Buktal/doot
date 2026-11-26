@@ -1,45 +1,18 @@
 /**
  * Desktop IPC facade for Google Antigravity in-app OAuth login, cancellation, logout,
- * and explicit per-model catalog refresh (`antigravity_auth.rs`).
- * Mirrors `apps/desktop/src-tauri/src/antigravity_auth.rs` event and command contracts.
+ * and explicit per-model catalog refresh.
+ * Mirrors `apps/desktop/src-tauri/src/antigravity_auth.rs` event and command contracts
+ * and delegates through the shared `ShellTransport` seam.
  */
-import { invoke, isTauri } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { isTauri } from "@tauri-apps/api/core";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { previewShellAdapter } from "./preview";
+import { tauriShellAdapter } from "./tauri/shellAdapter";
+import type { ShellTransport } from "./transport";
 import type { ProviderAuthStatus, ProviderCatalogSnapshot } from "./types";
 
 /** Tauri event channel emitted by `antigravity_auth.rs` during in-app OAuth login. */
 export const ANTIGRAVITY_AUTH_EVENT = "doot://antigravity-auth-event";
-
-interface PreviewAntigravityAuthHandlers {
-  startLogin?: (instanceId: string) => Promise<AntigravityLoginStartResult>;
-  cancelLogin?: (instanceId: string) => Promise<boolean>;
-  logout?: (instanceId: string) => Promise<ProviderAuthStatus>;
-  refreshModels?: (params: {
-    instanceId: string;
-    workspacePath: string;
-  }) => Promise<ProviderCatalogSnapshot>;
-}
-
-const previewAuthListeners = new Set<(event: AntigravityAuthEvent) => void>();
-let previewAuthHandlers: PreviewAntigravityAuthHandlers | null = null;
-
-// Registers optional non-Tauri test interceptors for Antigravity auth and model-refresh commands.
-export function setPreviewAntigravityAuthHandlers(
-  handlers: PreviewAntigravityAuthHandlers | null,
-): void {
-  if (isTauri()) return;
-  previewAuthHandlers = handlers;
-}
-
-// Emits a synthetic Antigravity auth event to registered non-Tauri preview listeners in tests.
-export function emitPreviewAntigravityAuthEvent(
-  event: AntigravityAuthEvent,
-): void {
-  if (isTauri()) return;
-  for (const listener of previewAuthListeners) {
-    listener(event);
-  }
-}
 
 /** Immediate result returned when an Antigravity OAuth login flow starts. */
 export interface AntigravityLoginStartResult {
@@ -98,43 +71,28 @@ export function isAntigravityAuthEvent(
   }
 }
 
+// Resolves the active ShellTransport for Antigravity auth commands and event subscriptions.
+function resolveAuthTransport(): ShellTransport {
+  return isTauri() ? tauriShellAdapter : previewShellAdapter;
+}
+
 // Starts an in-app Google OAuth login flow for one configured Antigravity instance.
 export function startAntigravityLogin(
   instanceId: string,
 ): Promise<AntigravityLoginStartResult> {
-  if (!isTauri()) {
-    if (previewAuthHandlers?.startLogin) {
-      return previewAuthHandlers.startLogin(instanceId);
-    }
-    return Promise.resolve({ instanceId, started: false });
-  }
-  return invoke<AntigravityLoginStartResult>("antigravity_start_login", {
-    instanceId,
-  });
+  return resolveAuthTransport().startAntigravityLogin(instanceId);
 }
 
 // Cancels an active in-app Antigravity OAuth login flow and terminates its child process tree.
 export function cancelAntigravityLogin(instanceId: string): Promise<boolean> {
-  if (!isTauri()) {
-    if (previewAuthHandlers?.cancelLogin) {
-      return previewAuthHandlers.cancelLogin(instanceId);
-    }
-    return Promise.resolve(false);
-  }
-  return invoke<boolean>("antigravity_cancel_login", { instanceId });
+  return resolveAuthTransport().cancelAntigravityLogin(instanceId);
 }
 
 // Logs out an Antigravity instance, removing its isolated OAuth credentials and invalidating caches.
 export function logoutAntigravity(
   instanceId: string,
 ): Promise<ProviderAuthStatus> {
-  if (!isTauri()) {
-    if (previewAuthHandlers?.logout) {
-      return previewAuthHandlers.logout(instanceId);
-    }
-    return Promise.resolve({ status: "unauthenticated", detail: null });
-  }
-  return invoke<ProviderAuthStatus>("antigravity_logout", { instanceId });
+  return resolveAuthTransport().logoutAntigravity(instanceId);
 }
 
 // Forces a fresh per-model thought-level catalog probe for one Antigravity instance + workspace.
@@ -142,37 +100,12 @@ export function refreshAntigravityModels(params: {
   instanceId: string;
   workspacePath: string;
 }): Promise<ProviderCatalogSnapshot> {
-  if (!isTauri()) {
-    if (previewAuthHandlers?.refreshModels) {
-      return previewAuthHandlers.refreshModels(params);
-    }
-    return Promise.resolve({
-      models: [],
-      slashCommands: [],
-      fetchedAt: null,
-      stale: false,
-      error: null,
-    });
-  }
-  return invoke<ProviderCatalogSnapshot>("antigravity_refresh_models", {
-    instanceId: params.instanceId,
-    workspacePath: params.workspacePath,
-  });
+  return resolveAuthTransport().refreshAntigravityModels(params);
 }
 
 // Subscribes to live Antigravity OAuth login URL, hint, completion, cancel, and error events.
 export function subscribeAntigravityAuthEvents(
   onEvent: (event: AntigravityAuthEvent) => void,
 ): Promise<UnlistenFn> {
-  if (!isTauri()) {
-    previewAuthListeners.add(onEvent);
-    return Promise.resolve(() => {
-      previewAuthListeners.delete(onEvent);
-    });
-  }
-  return listen<unknown>(ANTIGRAVITY_AUTH_EVENT, (event) => {
-    if (isAntigravityAuthEvent(event.payload)) {
-      onEvent(event.payload);
-    }
-  });
+  return resolveAuthTransport().subscribeAntigravityAuthEvents(onEvent);
 }

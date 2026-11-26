@@ -37,6 +37,21 @@ const ANTIGRAVITY_AUTH_METHODS: readonly {
   { id: "agent-platform", labelKey: "provider.agyAuthAgentPlatform" },
 ];
 
+export interface AntigravityAuthControllerView {
+  phase: AntigravityLoginPhase;
+  isLoginInProgress: boolean;
+  authUrl: string | null;
+  hint: string | null;
+  error: string | null;
+  isLoggingOut: boolean;
+  isRefreshingModels: boolean;
+  refreshedModelCount: number | null;
+  startLogin: () => void;
+  cancelLogin: () => void;
+  logout: () => void;
+  refreshModels: () => void;
+}
+
 export interface ProviderAuthSectionProps {
   active: ProviderInstanceState;
   authMethod: AntigravityAuthMethod;
@@ -47,19 +62,8 @@ export interface ProviderAuthSectionProps {
   onApiKeyChange: (next: SecretFieldDraft) => void;
   onGcpProjectChange: (value: string) => void;
   onGcpLocationChange: (value: string) => void;
-  // Antigravity live OAuth controller state
-  agyPhase: AntigravityLoginPhase;
-  agyLoginInProgress: boolean;
-  agyAuthUrl: string | null;
-  agyHint: string | null;
-  agyError: string | null;
-  agyLoggingOut: boolean;
-  agyRefreshingModels: boolean;
-  agyRefreshedModelCount: number | null;
-  onAgyStartLogin: () => void;
-  onAgyCancelLogin: () => void;
-  onAgyLogout: () => void;
-  onAgyRefreshModels: () => void;
+  /** Cohesive live OAuth & model-refresh controller state for Antigravity instances. */
+  antigravityAuth: AntigravityAuthControllerView;
 }
 
 // Formats account authentication status summary cleanly across all drivers.
@@ -113,19 +117,22 @@ export function ProviderAuthSection({
   onApiKeyChange,
   onGcpProjectChange,
   onGcpLocationChange,
-  agyPhase,
-  agyLoginInProgress,
-  agyAuthUrl,
-  agyHint,
-  agyError,
-  agyLoggingOut,
-  agyRefreshingModels,
-  agyRefreshedModelCount,
-  onAgyStartLogin,
-  onAgyCancelLogin,
-  onAgyLogout,
-  onAgyRefreshModels,
+  antigravityAuth,
 }: ProviderAuthSectionProps) {
+  const {
+    phase: agyPhase,
+    isLoginInProgress: agyLoginInProgress,
+    authUrl: agyAuthUrl,
+    hint: agyHint,
+    error: agyError,
+    isLoggingOut: agyLoggingOut,
+    isRefreshingModels: agyRefreshingModels,
+    refreshedModelCount: agyRefreshedModelCount,
+    startLogin: onAgyStartLogin,
+    cancelLogin: onAgyCancelLogin,
+    logout: onAgyLogout,
+    refreshModels: onAgyRefreshModels,
+  } = antigravityAuth;
   const { t } = useTranslation();
   const [copiedCmd, copyCmd] = useCopyFeedback();
   const [copiedUrl, copyUrl] = useCopyFeedback();

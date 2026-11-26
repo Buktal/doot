@@ -1,5 +1,6 @@
 /**
  * Desktop shell facade: settings, host diagnostics info, native pickers, window controls, menu events, and exit/recovery lifecycle.
+ * Mirrors Rust host contracts in `apps/desktop/src-tauri/src/{settings,shell_ipc,exit,codex_auth_watcher}.rs` and `core/provider-api/src/instances/`.
  * Delegates host calls across the `ShellTransport` seam to either the Tauri desktop adapter or browser-preview adapter.
  */
 import { isTauri } from "@tauri-apps/api/core";
@@ -26,6 +27,25 @@ export type ThemePreference = "system" | "light" | "dark";
 export type LanguagePreference = "system" | "zh-cn" | "en-us";
 export type HostPlatform = "windows" | "macos" | "linux";
 export type MenuAction = "open-settings" | "open-about" | "toggle-sidebar";
+
+/** Event channel emitted when an external provider credential file (e.g. Codex `auth.json`) changes. */
+export const PROVIDER_AUTH_CHANGED_EVENT = "doot://provider-auth-changed";
+
+export interface ProviderAuthChangedEvent {
+  instanceId: string;
+  driver: string;
+}
+
+// Runtime type guard validating incoming `doot://provider-auth-changed` payloads.
+export function isProviderAuthChangedEvent(
+  value: unknown,
+): value is ProviderAuthChangedEvent {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.instanceId === "string" && typeof record.driver === "string"
+  );
+}
 
 export type WindowDragDropEvent =
   | {
@@ -402,15 +422,6 @@ export function updateProviderInstance(
   return resolveShellTransport().updateProviderInstance(input);
 }
 
-// Clones an existing provider instance without sharing or duplicating stored secret references.
-export function cloneProviderInstance(params: {
-  instanceId: string;
-  newId?: string | null;
-  displayName?: string | null;
-}): Promise<ProviderInstanceConfig> {
-  return resolveShellTransport().cloneProviderInstance(params);
-}
-
 // Deletes a custom provider instance and removes all owned host secret files.
 export function deleteProviderInstance(instanceId: string): Promise<void> {
   return resolveShellTransport().deleteProviderInstance(instanceId);
@@ -421,6 +432,13 @@ export function setDefaultProviderInstance(
   instanceId: string | null,
 ): Promise<DesktopSettings> {
   return resolveShellTransport().setDefaultProviderInstance(instanceId);
+}
+
+// Subscribes to external provider credential change notifications (e.g. Codex `auth.json` watcher).
+export function subscribeProviderAuthChanged(
+  onEvent: (event: ProviderAuthChangedEvent) => void,
+): Promise<UnlistenFn> {
+  return resolveShellTransport().subscribeProviderAuthChanged(onEvent);
 }
 
 // Opens a native single-file dialog so the user can choose a local CLI executable.

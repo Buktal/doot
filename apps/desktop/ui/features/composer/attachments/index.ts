@@ -10,7 +10,6 @@ export {
   createPastedTextFilename,
   evaluateAttachmentSubmissionGuard,
   evaluateProviderAttachmentWarnings,
-  fallbackProviderCapabilities,
   formatAttachmentBytes,
   isImageAttachmentMime,
   MAX_STAGING_CONCURRENCY_PER_SCOPE,

@@ -92,7 +92,7 @@ interface UseThreadActionsParams {
   threadId: string;
   projectedThreadId: string;
   workspacePath: string | null;
-  providerId: string;
+  instanceId: string;
   permissionMode: PermissionMode;
   modelId: string | null;
   reasoningEffort: string | null;
@@ -116,7 +116,7 @@ export function useThreadActions({
   threadId,
   projectedThreadId,
   workspacePath,
-  providerId,
+  instanceId,
   permissionMode,
   modelId,
   reasoningEffort,
@@ -326,7 +326,7 @@ export function useThreadActions({
         turnId: crypto.randomUUID(),
         prompt: pendingRecovery.resumePrompt,
       });
-      void setProviderExecutionDefaults(providerId, {
+      void setProviderExecutionDefaults(instanceId, {
         lastPermissionMode: permissionMode,
         lastModelId: modelId,
         lastReasoningEffort: reasoningEffort,
@@ -344,12 +344,12 @@ export function useThreadActions({
     activeTurnRunning,
     dismissRecoveryTurn,
     exitSettling,
+    instanceId,
     isArchived,
     isConfirmingRecovery,
     modelId,
     pendingRecovery,
     permissionMode,
-    providerId,
     quotaReadOnly,
     reasoningEffort,
     sendTurnOnLatestTail,
@@ -385,7 +385,7 @@ export function useThreadActions({
           // Latch the retried turnId BEFORE unlocking submitGuard so rapid clicks before turnAdded cannot fire a duplicate turn.
           retriedFailedTurnIdRef.current = failedTurnId;
           setRetriedFailedTurnId(failedTurnId);
-          void setProviderExecutionDefaults(providerId, {
+          void setProviderExecutionDefaults(instanceId, {
             lastPermissionMode: permissionMode,
             lastModelId: modelId,
             lastReasoningEffort: reasoningEffort,
@@ -400,12 +400,12 @@ export function useThreadActions({
       activeTurnRunning,
       dismissRecoveryTurn,
       exitSettling,
+      instanceId,
       isArchived,
       isConfirmingRecovery,
       modelId,
       pendingRecovery,
       permissionMode,
-      providerId,
       quotaReadOnly,
       reasoningEffort,
       sendTurnOnLatestTail,
@@ -509,7 +509,7 @@ export function useThreadActions({
         if (attachments.length > 0) {
           onClearSubmittedAttachments();
         }
-        void setProviderExecutionDefaults(providerId, {
+        void setProviderExecutionDefaults(instanceId, {
           lastPermissionMode: permissionMode,
           lastModelId: modelId,
           lastReasoningEffort: reasoningEffort,
@@ -525,12 +525,12 @@ export function useThreadActions({
     composerEditorRef,
     dismissRecoveryTurn,
     exitSettling,
+    instanceId,
     isArchived,
     modelId,
     onClearSubmittedAttachments,
     pendingRecovery,
     permissionMode,
-    providerId,
     quotaReadOnly,
     readReadyAttachments,
     reasoningEffort,

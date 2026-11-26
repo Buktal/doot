@@ -12,22 +12,24 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
 import {
-  emitPreviewAntigravityAuthEvent,
   logoutAntigravity,
   refreshAntigravityModels,
-  setPreviewAntigravityAuthHandlers,
   startAntigravityLogin,
   subscribeAntigravityAuthEvents,
 } from "@/agent/antigravityAuth";
 import type { InstallerSnapshot, InstallPlan } from "@/agent/installer";
 import {
+  emitPreviewAntigravityAuthEvent,
+  emitPreviewProviderAuthChangedEvent,
   resetPreviewInstallerState,
   resetPreviewRuntimeData,
   resetPreviewSettings,
+  setPreviewAntigravityAuthHandlers,
 } from "@/agent/preview";
 import {
   createDefaultBuiltinInstances,
   DEFAULT_DESKTOP_SETTINGS,
+  subscribeProviderAuthChanged,
 } from "@/agent/shell";
 import type {
   ProviderCapabilities,
@@ -51,6 +53,8 @@ import {
   compileCreateInstanceInput,
   compileUpdateInstanceInput,
   createInstanceFormDraft,
+  isInstanceDraftDirty,
+  persistDraftBeforeAction,
   validateAddInstanceDraft,
 } from "./providerFormModel";
 import { deriveProviderReadiness } from "./providerReadiness";
@@ -203,7 +207,6 @@ describe("AC #1 — Multi-Instance CRUD, Enable/Disable, Delete Confirmation & 6
         onRecheck: async () => {},
         onUpdate: async () => null,
         onSetDefault: async () => {},
-        onClone: async () => {},
         onRequestDelete: () => {},
         onBrowseExecutable: async () => null,
         onBrowseDirectory: async () => null,
@@ -550,18 +553,20 @@ describe("AC #2 — One-Click Installer Lifecycle, Manual-Only Fallback, Diagnos
         onApiKeyChange: () => {},
         onGcpProjectChange: () => {},
         onGcpLocationChange: () => {},
-        agyPhase: "awaiting_browser",
-        agyLoginInProgress: true,
-        agyAuthUrl: "https://accounts.google.com/o/oauth2/auth?state=xyz",
-        agyHint: "Complete Google sign-in in your browser",
-        agyError: null,
-        agyLoggingOut: false,
-        agyRefreshingModels: false,
-        agyRefreshedModelCount: 4,
-        onAgyStartLogin: () => {},
-        onAgyCancelLogin: () => {},
-        onAgyLogout: () => {},
-        onAgyRefreshModels: () => {},
+        antigravityAuth: {
+          phase: "awaiting_browser",
+          isLoginInProgress: true,
+          authUrl: "https://accounts.google.com/o/oauth2/auth?state=xyz",
+          hint: "Complete Google sign-in in your browser",
+          error: null,
+          isLoggingOut: false,
+          isRefreshingModels: false,
+          refreshedModelCount: 4,
+          startLogin: () => {},
+          cancelLogin: () => {},
+          logout: () => {},
+          refreshModels: () => {},
+        },
       }),
     );
     expect(oauthHtml).toContain("agy-auth-method-oauth-personal");
@@ -585,18 +590,20 @@ describe("AC #2 — One-Click Installer Lifecycle, Manual-Only Fallback, Diagnos
         onApiKeyChange: () => {},
         onGcpProjectChange: () => {},
         onGcpLocationChange: () => {},
-        agyPhase: "idle",
-        agyLoginInProgress: false,
-        agyAuthUrl: null,
-        agyHint: null,
-        agyError: null,
-        agyLoggingOut: false,
-        agyRefreshingModels: false,
-        agyRefreshedModelCount: null,
-        onAgyStartLogin: () => {},
-        onAgyCancelLogin: () => {},
-        onAgyLogout: () => {},
-        onAgyRefreshModels: () => {},
+        antigravityAuth: {
+          phase: "idle",
+          isLoginInProgress: false,
+          authUrl: null,
+          hint: null,
+          error: null,
+          isLoggingOut: false,
+          isRefreshingModels: false,
+          refreshedModelCount: null,
+          startLogin: () => {},
+          cancelLogin: () => {},
+          logout: () => {},
+          refreshModels: () => {},
+        },
       }),
     );
     expect(enterpriseHtml).toContain("agy-gcp-project-input");
@@ -805,5 +812,70 @@ describe("AC #3 — Secret Redaction (Zero Plaintext Echo) & Honest Capability M
     expect(acpNegotiatedHtml).toContain(
       'data-testid="capability-row-slashCommands" data-capability-state="unsupported"',
     );
+  });
+
+  test("persists unsaved Antigravity auth draft before Sign In / Refresh Models and aborts on save failure", async () => {
+    resetState();
+    const agyInstance = createDefaultBuiltinInstances().antigravity;
+    if (!agyInstance) throw new Error("expected default antigravity instance");
+
+    const cleanDraft = createInstanceFormDraft(agyInstance);
+    expect(isInstanceDraftDirty(agyInstance, cleanDraft)).toBe(false);
+
+    // Switch auth method + GCP project/location locally without clicking Save first.
+    const dirtyDraft = {
+      ...cleanDraft,
+      authMethod: "oauth-business" as const,
+      gcpProject: "corp-prod-gcp",
+      gcpLocation: "us-central1",
+    };
+    expect(isInstanceDraftDirty(agyInstance, dirtyDraft)).toBe(true);
+
+    const callOrder: string[] = [];
+    const savedOk = await persistDraftBeforeAction({
+      existing: agyInstance,
+      draft: dirtyDraft,
+      onUpdate: async (input) => {
+        callOrder.push("save");
+        expect(input.config?.driver).toBe("antigravity");
+        if (input.config?.driver === "antigravity") {
+          expect(input.config.authMethod).toBe("oauth-business");
+          expect(input.config.gcpProject).toBe("corp-prod-gcp");
+          expect(input.config.gcpLocation).toBe("us-central1");
+        }
+        return useShellStore.getState().updateProviderInstance(input);
+      },
+      onSaved: () => callOrder.push("synced-draft"),
+    });
+    expect(savedOk).toBe(true);
+    expect(callOrder).toEqual(["save", "synced-draft"]);
+
+    // When persistence fails (returns null), action must abort so stale backend config is never used.
+    const failedSave = await persistDraftBeforeAction({
+      existing: agyInstance,
+      draft: dirtyDraft,
+      onUpdate: async () => null,
+    });
+    expect(failedSave).toBe(false);
+  });
+
+  test("unifies Pi npm package name and routes Codex auth-changed events through ShellTransport", async () => {
+    expect(
+      PROVIDER_DRIVER_CATALOG.pi.installCommands.windows[0]?.command,
+    ).toContain("@earendil-works/pi-coding-agent");
+    expect(
+      PROVIDER_DRIVER_CATALOG.pi.installCommands.macos[0]?.command,
+    ).toContain("@earendil-works/pi-coding-agent");
+
+    const received: string[] = [];
+    const unlisten = await subscribeProviderAuthChanged((ev) => {
+      received.push(`${ev.driver}:${ev.instanceId}`);
+    });
+    emitPreviewProviderAuthChangedEvent({
+      driver: "codex",
+      instanceId: "codex-work",
+    });
+    expect(received).toEqual(["codex:codex-work"]);
+    unlisten();
   });
 });
