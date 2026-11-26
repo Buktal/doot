@@ -159,4 +159,28 @@ describe("shellStore bounded in-memory drafts (64 LRU / 256 KiB)", () => {
       useShellStore.getState().threadDraftTruncated["t-keep"],
     ).toBeUndefined();
   });
+
+  test("preserves draft across interrupted/failed sends and truncates 256 KiB + 1 byte cleanly", () => {
+    // Interrupted send failure records sendError while keeping the user's draft intact across thread switches.
+    useShellStore.getState().setThreadDraft("t-fail", "unsent retry prompt");
+    useShellStore.getState().setThreadSendError("t-fail", "网络中断，请重试");
+    useShellStore.getState().selectThread("t-other");
+    useShellStore.getState().selectThread("t-fail");
+    expect(useShellStore.getState().threadDrafts["t-fail"]).toBe(
+      "unsent retry prompt",
+    );
+    expect(useShellStore.getState().threadSendErrors["t-fail"]).toBe(
+      "网络中断，请重试",
+    );
+
+    // Exact 256 KiB + 1 ASCII byte triggers truncation to exact 256 KiB.
+    const overByOne = "b".repeat(MAX_THREAD_DRAFT_BYTES + 1);
+    useShellStore.getState().setThreadDraft("cap-plus-1", overByOne);
+    expect(
+      utf8ByteLength(useShellStore.getState().threadDrafts["cap-plus-1"] ?? ""),
+    ).toBe(MAX_THREAD_DRAFT_BYTES);
+    expect(useShellStore.getState().threadDraftTruncated["cap-plus-1"]).toBe(
+      true,
+    );
+  });
 });

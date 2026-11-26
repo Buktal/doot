@@ -294,6 +294,67 @@ describe("searchPreviewThreads parity with Rust Runtime", () => {
     expect(cappedRes.hits).toHaveLength(SEARCH_MAX_RESULTS);
     expect(cappedRes.truncated).toBe(true);
   });
+
+  test("distinguishes exact 50 hits and exact 240-char snippets from over-cap truncation", () => {
+    const ws = makeWorkspace("ws-exact", "Exact");
+    const thread = makeThread("t-exact", "ws-exact", { title: "Boundary" });
+    const exact240 = `Exact240Needle${"x".repeat(SEARCH_SNIPPET_MAX_CHARS - 14)}`;
+    const over241 = `Over241Needle${"y".repeat(SEARCH_SNIPPET_MAX_CHARS + 1 - 13)}`;
+
+    const exactTurns: Turn[] = [
+      makeTurn("t-240", "p-240", exact240, 1_000),
+      makeTurn("t-241", "p-241", over241, 1_001),
+    ];
+    for (let i = 0; i < SEARCH_MAX_RESULTS; i += 1) {
+      exactTurns.push(
+        makeTurn(`t-hit-${i}`, `exact50token-${i}`, "ok", 2_000 + i),
+      );
+    }
+
+    const res240 = searchPreviewThreads({
+      query: { query: "Exact240Needle", workspaceId: null, limit: null },
+      workspaces: [ws],
+      threads: [thread],
+      turnsByThreadId: new Map([[thread.id, exactTurns]]),
+    });
+    expect(res240.hits).toHaveLength(1);
+    expect(res240.hits[0]?.snippet).toBe(exact240);
+    expect(res240.hits[0]?.snippet.includes("…")).toBe(false);
+
+    const res241 = searchPreviewThreads({
+      query: { query: "Over241Needle", workspaceId: null, limit: null },
+      workspaces: [ws],
+      threads: [thread],
+      turnsByThreadId: new Map([[thread.id, exactTurns]]),
+    });
+    expect(res241.hits).toHaveLength(1);
+    expect(
+      Array.from(res241.hits[0]?.snippet ?? "").length,
+    ).toBeLessThanOrEqual(SEARCH_SNIPPET_MAX_CHARS);
+    expect(res241.hits[0]?.snippet.includes("…")).toBe(true);
+
+    const at50 = searchPreviewThreads({
+      query: { query: "exact50token", workspaceId: null, limit: null },
+      workspaces: [ws],
+      threads: [thread],
+      turnsByThreadId: new Map([[thread.id, exactTurns]]),
+    });
+    expect(at50.hits).toHaveLength(SEARCH_MAX_RESULTS);
+    expect(at50.truncated).toBe(false);
+
+    const over51Turns = [
+      ...exactTurns,
+      makeTurn("t-hit-50", "exact50token-50", "ok", 3_000),
+    ];
+    const over51 = searchPreviewThreads({
+      query: { query: "exact50token", workspaceId: null, limit: null },
+      workspaces: [ws],
+      threads: [thread],
+      turnsByThreadId: new Map([[thread.id, over51Turns]]),
+    });
+    expect(over51.hits).toHaveLength(SEARCH_MAX_RESULTS);
+    expect(over51.truncated).toBe(true);
+  });
 });
 
 describe("cross-page search jump coordination", () => {

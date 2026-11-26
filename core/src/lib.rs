@@ -19,6 +19,8 @@ mod search_query;
 mod search_tests;
 mod storage_quota;
 #[cfg(test)]
+mod step11_capacity_tests;
+#[cfg(test)]
 mod storage_quota_tests;
 mod store;
 mod store_history;
