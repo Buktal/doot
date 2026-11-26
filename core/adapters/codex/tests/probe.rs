@@ -4,7 +4,10 @@
 use std::{fs, path::Path};
 
 use doot_adapter_codex::CodexAdapter;
-use doot_provider_api::{ProviderAdapter, ProviderAuthStatus, ProviderSettings, ProviderStatus};
+use doot_provider_api::{
+    CodexInstanceConfig, ProviderAdapter, ProviderAuthStatus, ProviderDriverConfig,
+    ProviderSettings, ProviderStatus, ResolvedRuntimeContext,
+};
 
 /// Creates a lightweight JS fixture wrapper that pins DOOT_CODEX_AUTH_MODE without mutating test env.
 fn write_mode_wrapper(dir: &Path, name: &str, mode: &str) -> std::path::PathBuf {
@@ -130,5 +133,122 @@ async fn distinguishes_cli_availability_from_account_auth_states() {
             );
         }
         other => panic!("expected Available + fallback Authenticated, got {other:?}"),
+    }
+}
+
+/// Verifies Codex multi-instance `homePath` and `shadowHomePath` isolate `auth.json` / `auth.lock` /
+/// `models_cache.json` while linking shared subdirectories (`skills`, `sessions`, etc.) from base home.
+#[tokio::test]
+async fn isolates_codex_home_and_shadow_home_auth_while_sharing_subdirs() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex.js");
+
+    let base_home = dir.path().join("codex-base");
+    let shadow_home = dir.path().join("codex-shadow");
+    fs::create_dir_all(base_home.join("skills")).unwrap();
+    fs::create_dir_all(base_home.join("sessions")).unwrap();
+    fs::create_dir_all(&shadow_home).unwrap();
+
+    fs::write(base_home.join("skills").join("review.md"), "# Shared Skill").unwrap();
+    fs::write(base_home.join("sessions").join("s1.jsonl"), "{}\n").unwrap();
+    fs::write(
+        base_home.join("auth.json"),
+        r#"{"account":{"type":"chatgpt","planType":"plus","email":"base@example.com"},"requiresOpenaiAuth":true}"#,
+    )
+    .unwrap();
+    fs::write(base_home.join("models_cache.json"), r#"{"owner":"base"}"#).unwrap();
+
+    fs::write(
+        shadow_home.join("auth.json"),
+        r#"{"account":{"type":"chatgpt","planType":"pro","email":"shadow@example.com"},"requiresOpenaiAuth":true}"#,
+    )
+    .unwrap();
+    fs::write(shadow_home.join("models_cache.json"), r#"{"owner":"shadow"}"#).unwrap();
+
+    let base_status = CodexAdapter
+        .probe(ProviderSettings {
+            provider: "codex".into(),
+            instance_id: Some("codex-base".into()),
+            driver_config: Some(ProviderDriverConfig::Codex(CodexInstanceConfig {
+                binary_path: Some(fixture.to_string_lossy().into_owned()),
+                home_path: Some(base_home.to_string_lossy().into_owned()),
+                shadow_home_path: None,
+                custom_models: vec![],
+            })),
+            ..ProviderSettings::default()
+        })
+        .await;
+    match base_status {
+        ProviderStatus::Available { auth, .. } => {
+            assert_eq!(
+                auth,
+                ProviderAuthStatus::Authenticated {
+                    label: Some("ChatGPT Plus".into()),
+                    account: Some("base@example.com".into()),
+                }
+            );
+        }
+        other => panic!("expected base Codex authenticated, got {other:?}"),
+    }
+
+    let shadow_settings = ProviderSettings {
+        provider: "codex".into(),
+        instance_id: Some("codex-shadow".into()),
+        driver_config: Some(ProviderDriverConfig::Codex(CodexInstanceConfig {
+            binary_path: Some(fixture.to_string_lossy().into_owned()),
+            home_path: Some(base_home.to_string_lossy().into_owned()),
+            shadow_home_path: Some(shadow_home.to_string_lossy().into_owned()),
+            custom_models: vec![],
+        })),
+        runtime: ResolvedRuntimeContext {
+            environment: vec![("DOOT_CODEX_CUSTOM_TAG".into(), "shadow".into())],
+            ..ResolvedRuntimeContext::default()
+        },
+        ..ProviderSettings::default()
+    };
+
+    let shadow_status = CodexAdapter.probe(shadow_settings.clone()).await;
+    match shadow_status {
+        ProviderStatus::Available { auth, .. } => {
+            assert_eq!(
+                auth,
+                ProviderAuthStatus::Authenticated {
+                    label: Some("ChatGPT Pro".into()),
+                    account: Some("shadow@example.com".into()),
+                }
+            );
+        }
+        other => panic!("expected shadow Codex authenticated as shadow user, got {other:?}"),
+    }
+
+    // Shared subdirectories must be linked into shadow_home from base_home.
+    assert_eq!(
+        fs::read_to_string(shadow_home.join("skills").join("review.md")).unwrap(),
+        "# Shared Skill"
+    );
+    assert_eq!(
+        fs::read_to_string(shadow_home.join("sessions").join("s1.jsonl")).unwrap(),
+        "{}\n"
+    );
+    // Isolated files must stay distinct between base_home and shadow_home.
+    assert!(fs::read_to_string(base_home.join("models_cache.json"))
+        .unwrap()
+        .contains("base"));
+    assert!(fs::read_to_string(shadow_home.join("models_cache.json"))
+        .unwrap()
+        .contains("shadow"));
+
+    // Updating shadow_home/auth.json reflects immediately on re-probe without touching base_home.
+    fs::write(
+        shadow_home.join("auth.json"),
+        r#"{"account":null,"requiresOpenaiAuth":true}"#,
+    )
+    .unwrap();
+    let refreshed = CodexAdapter.probe(shadow_settings).await;
+    match refreshed {
+        ProviderStatus::Available { auth, .. } => {
+            assert_eq!(auth, ProviderAuthStatus::Unauthenticated { detail: None });
+        }
+        other => panic!("expected refreshed shadow Codex unauthenticated, got {other:?}"),
     }
 }

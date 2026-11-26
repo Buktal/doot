@@ -54,6 +54,7 @@ type Active = v1::ActiveSession<'static, Peer>;
 /// Opened ACP session paired with advertised modes and session configuration options.
 struct OpenedAcpSession {
     active: Active,
+    available_modes: Vec<String>,
     default_mode: Option<String>,
     read_only_mode: Option<String>,
     has_mode_switching: bool,
@@ -63,6 +64,7 @@ struct OpenedAcpSession {
 /// Live state for one ACP connection driving sequential turns and permission responders.
 struct AcpConversation {
     cx: v1::ConnectionTo<Peer>,
+    flavor: Arc<dyn AcpFlavor>,
     context: SessionContext,
     events: mpsc::Sender<ProviderEvent>,
     dead: Arc<AtomicBool>,
@@ -123,6 +125,7 @@ pub(crate) async fn conversation(
 
     let mut state = AcpConversation {
         cx,
+        flavor,
         context,
         events,
         dead,
@@ -225,6 +228,10 @@ impl AcpConversation {
         self.default_acp_mode = opened.default_mode;
         self.read_only_acp_mode = opened.read_only_mode;
         self.applied_acp_mode = self.default_acp_mode.clone();
+        if !opened.available_modes.is_empty() {
+            self.flavor
+                .on_session_modes_observed(&self.context.settings, &opened.available_modes);
+        }
         let parsed =
             extract_catalog_from_config_options(opened.config_options.as_deref(), self.supports_vision);
         self.model_config_id = parsed.model_config_id;
@@ -298,13 +305,14 @@ impl AcpConversation {
         }
     }
 
-    /// Applies `SetSessionModeRequest` when switching between `ReadOnly` and writable modes.
+    /// Applies `SetSessionModeRequest` according to the active flavor's permission-mode mapping.
     async fn sync_acp_session_mode(&mut self) {
-        let desired_acp_mode = if self.active_permission_mode == PermissionMode::ReadOnly {
-            self.read_only_acp_mode.clone()
-        } else {
-            self.default_acp_mode.clone()
-        };
+        let desired_acp_mode = self.flavor.preferred_acp_session_mode(
+            &self.context.settings,
+            self.active_permission_mode,
+            self.default_acp_mode.as_deref(),
+            self.read_only_acp_mode.as_deref(),
+        );
         if let (Some(open), Some(target_mode)) = (self.session.as_ref(), desired_acp_mode)
             && self.applied_acp_mode.as_deref() != Some(target_mode.as_str())
         {
@@ -765,12 +773,12 @@ fn cancelled_response() -> RequestPermissionResponse {
     RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled)
 }
 
-/// Extracts default/read-only mode IDs and whether mode switching is advertised by `SessionModeState`.
+/// Extracts advertised mode IDs, default/read-only mode IDs, and whether mode switching is advertised.
 fn extract_session_modes(
     modes: Option<&v1::schema::SessionModeState>,
-) -> (Option<String>, Option<String>, bool) {
+) -> (Vec<String>, Option<String>, Option<String>, bool) {
     let Some(state) = modes else {
-        return (None, None, false);
+        return (Vec::new(), None, None, false);
     };
     let default_mode = Some(state.current_mode_id.to_string());
     let mode_ids: Vec<String> = state
@@ -780,7 +788,7 @@ fn extract_session_modes(
         .collect();
     let has_mode_switching = mode_ids.len() > 1;
     let read_only_mode = pick_read_only_mode_id(&mode_ids);
-    (default_mode, read_only_mode, has_mode_switching)
+    (mode_ids, default_mode, read_only_mode, has_mode_switching)
 }
 
 /// Opens a fresh ACP session bound to `workspace`.
@@ -794,10 +802,11 @@ async fn start(
             .start_session()
             .await
             .map(|setup| {
-                let (default_mode, read_only_mode, has_mode_switching) =
+                let (available_modes, default_mode, read_only_mode, has_mode_switching) =
                     extract_session_modes(setup.response.modes.as_ref());
                 OpenedAcpSession {
                     active: setup.session,
+                    available_modes,
                     default_mode,
                     read_only_mode,
                     has_mode_switching,
@@ -824,10 +833,11 @@ async fn restore(
                 .start_session()
                 .await
                 .map(|setup| {
-                    let (default_mode, read_only_mode, has_mode_switching) =
+                    let (available_modes, default_mode, read_only_mode, has_mode_switching) =
                         extract_session_modes(setup.response.modes.as_ref());
                     OpenedAcpSession {
                         active: setup.session,
+                        available_modes,
                         default_mode,
                         read_only_mode,
                         has_mode_switching,
@@ -840,10 +850,11 @@ async fn restore(
                 .start_session()
                 .await
                 .map(|setup| {
-                    let (default_mode, read_only_mode, has_mode_switching) =
+                    let (available_modes, default_mode, read_only_mode, has_mode_switching) =
                         extract_session_modes(setup.response.modes.as_ref());
                     OpenedAcpSession {
                         active: setup.session,
+                        available_modes,
                         default_mode,
                         read_only_mode,
                         has_mode_switching,

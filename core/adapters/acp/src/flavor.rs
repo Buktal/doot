@@ -2,7 +2,9 @@
 //! ACP flavors (such as Google Antigravity in `antigravity/`).
 
 use std::{
+    any::Any,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -15,8 +17,8 @@ use tokio::time::timeout;
 
 use doot_adapter_support::process;
 use doot_provider_api::{
-    AcpSourceKind, ProviderAuthStatus, ProviderCapabilities, ProviderDriverConfig, ProviderFuture,
-    ProviderSettings, ProviderStatus,
+    AcpSourceKind, PermissionMode, ProviderAuthStatus, ProviderCapabilities, ProviderCatalog,
+    ProviderDriverConfig, ProviderFuture, ProviderSettings, ProviderStatus,
 };
 
 use crate::{HANDSHAKE, transport};
@@ -26,16 +28,19 @@ pub(crate) const ACP_MAX_INLINE_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 pub(crate) const ACP_MAX_INLINE_TOTAL_BYTES: u64 = 50 * 1024 * 1024;
 
 /// Concrete executable, literal argument vector, and environment mutations for spawning an ACP subprocess.
+/// Carries an optional RAII `temp_guard` dropped after the subprocess exits (used by Antigravity run-temp cleanup).
 #[derive(Clone, Debug)]
 pub struct ResolvedAcpCommand {
     pub executable: PathBuf,
     pub args: Vec<String>,
     pub env_set: Vec<(String, String)>,
     pub env_remove: Vec<String>,
+    pub temp_guard: Option<Arc<dyn Any + Send + Sync>>,
 }
 
 /// Extension hook allowing vendor flavors (e.g. Antigravity) to customize discovery, probing,
-/// environment isolation, and capability refinement while sharing the ACP v1 session engine.
+/// environment isolation, catalog refresh, runtime mode memory, and capability refinement while
+/// sharing the ACP v1 session engine.
 pub trait AcpFlavor: Send + Sync {
     /// Returns the registered provider driver identifier (e.g. `"acp"` or `"antigravity"`).
     fn id(&self) -> &'static str;
@@ -51,6 +56,34 @@ pub trait AcpFlavor: Send + Sync {
 
     /// Probes availability, version, auth status, and optional negotiated capabilities for `settings`.
     fn probe(&self, settings: ProviderSettings) -> ProviderFuture<ProviderStatus>;
+
+    /// Optional flavor-specific catalog probe (returns `None` to use the generic ACP catalog probe).
+    fn list_catalog(
+        &self,
+        _workspace: PathBuf,
+        _settings: ProviderSettings,
+    ) -> Option<ProviderFuture<Result<ProviderCatalog, String>>> {
+        None
+    }
+
+    /// Optional flavor hook invoked when ACP `session/new` or `session/resume` reports advertised mode IDs.
+    fn on_session_modes_observed(&self, _settings: &ProviderSettings, _modes: &[String]) {}
+
+    /// Selects the target ACP `session/set_mode` identifier for `permission_mode`.
+    /// Defaults to `read_only_mode` under `PermissionMode::ReadOnly` and `default_mode` otherwise.
+    fn preferred_acp_session_mode(
+        &self,
+        _settings: &ProviderSettings,
+        permission_mode: PermissionMode,
+        default_mode: Option<&str>,
+        read_only_mode: Option<&str>,
+    ) -> Option<String> {
+        if permission_mode == PermissionMode::ReadOnly {
+            read_only_mode.map(str::to_string)
+        } else {
+            default_mode.map(str::to_string)
+        }
+    }
 
     /// Optional flavor hook refining negotiated capabilities after ACP `initialize`.
     fn refine_capabilities(
@@ -210,6 +243,7 @@ impl AcpFlavor for GenericLocalFlavor {
             args,
             env_set: settings.runtime.environment.clone(),
             env_remove: Vec::new(),
+            temp_guard: None,
         })
     }
 

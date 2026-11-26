@@ -917,3 +917,90 @@ async fn claude_exit_while_pending_approval_reclaims_and_resumes_after_restart()
     assert!(resumed.response.contains("DOOT-EXIT-09"));
     reopened.shutdown().await;
 }
+
+/// Verifies live Claude SDK bridge sessions receive isolated `CLAUDE_CONFIG_DIR` and custom env
+/// without overwriting global `HOME`/`USERPROFILE` and without leaking host Claude session vars.
+#[tokio::test]
+async fn claude_live_session_isolates_config_dir_and_env() {
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let bridge = dunce::canonicalize(crate_root.join("bridge/dist/claude-bridge.mjs")).unwrap();
+    let fixture = crate_root.join("tests/fixtures/claude-cli.js");
+    let folder = tempfile::tempdir().unwrap();
+    let home_dir = folder.path().join("claude-isolated-home");
+    let database = folder.path().join("runtime.sqlite3");
+
+    let mut settings = ProviderSettings {
+        provider: "claude".into(),
+        instance_id: Some("claude-work".into()),
+        driver_config: Some(doot_provider_api::ProviderDriverConfig::Claude(
+            doot_provider_api::ClaudeInstanceConfig {
+                binary_path: Some(fixture.to_string_lossy().into_owned()),
+                home_path: Some(home_dir.to_string_lossy().into_owned()),
+                custom_models: vec![],
+            },
+        )),
+        ..ProviderSettings::default()
+    };
+    settings
+        .runtime
+        .environment
+        .push(("DOOT_CLAUDE_CUSTOM_TAG".into(), "work-isolated".into()));
+
+    struct StaticResolver(doot_provider_api::ResolvedProviderInstance);
+    impl doot_provider_api::ProviderInstanceResolver for StaticResolver {
+        fn resolve(
+            &self,
+            instance_id: &str,
+        ) -> Result<doot_provider_api::ResolvedProviderInstance, String> {
+            if instance_id == self.0.instance_id {
+                Ok(self.0.clone())
+            } else {
+                Err(format!("missing {instance_id}"))
+            }
+        }
+    }
+
+    let resolver = Arc::new(StaticResolver(doot_provider_api::ResolvedProviderInstance {
+        instance_id: "claude-work".into(),
+        display_name: "Claude Work".into(),
+        accent_color: None,
+        enabled: true,
+        sanitized_settings: settings.sanitized(),
+        runtime_settings: settings,
+    }));
+
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(ClaudeAdapter::new(bridge));
+    let runtime = doot_agent_runtime::AgentRuntime::open_with_resolver(
+        &database,
+        [adapter],
+        resolver,
+    )
+    .unwrap();
+    let thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: ProviderSettings::new("claude"),
+            instance_id: Some("claude-work".into()),
+            permission_mode: Some(PermissionMode::ReadOnly),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap()
+        .id;
+
+    let turn = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-env", Duration::from_secs(25)).await;
+    assert_eq!(turn.status, TurnStatus::Completed, "{:?}", turn.error);
+    let observed: serde_json::Value = serde_json::from_str(&turn.response).unwrap();
+    assert_eq!(
+        observed["claudeConfigDir"].as_str(),
+        Some(home_dir.to_string_lossy().as_ref())
+    );
+    assert_eq!(observed["customTag"].as_str(), Some("work-isolated"));
+    assert_eq!(observed["hasHome"].as_bool(), Some(true));
+    assert!(observed["leakedClaudeCode"].is_null());
+    assert!(observed["leakedSessionId"].is_null());
+    assert!(observed["leakedElectron"].is_null());
+
+    runtime.shutdown().await;
+}

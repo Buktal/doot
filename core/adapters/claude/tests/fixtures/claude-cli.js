@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const session = "bc07228b-fc86-4ae1-91e0-fedc175ba234";
@@ -256,22 +258,42 @@ function inspectObservedPolicy() {
 if (process.argv.includes("--version")) {
   console.log("2.1.317 (Claude fixture)");
 } else if (process.argv.includes("auth") && process.argv.includes("status")) {
-  const mode = process.env.DOOT_CLAUDE_AUTH_MODE ?? "authenticated";
-  if (mode === "authenticated") {
+  const configDir = process.env.CLAUDE_CONFIG_DIR;
+  const profileAuthPath = configDir ? join(configDir, "auth-state.json") : null;
+  if (profileAuthPath && existsSync(profileAuthPath)) {
+    const profilePayload = JSON.parse(readFileSync(profileAuthPath, "utf8"));
     console.log(
       JSON.stringify({
-        loggedIn: true,
-        authMethod: "claude.ai",
-        subscriptionType: "max",
-        email: "dev@example.com",
+        ...profilePayload,
+        observedConfigDir: configDir,
+        observedCustomTag: process.env.DOOT_CLAUDE_CUSTOM_TAG ?? null,
+        observedLeakedSession: process.env.CLAUDE_CODE_SESSION_ID ?? null,
+        observedLeakedClaudeCode: process.env.CLAUDECODE ?? null,
+        observedElectronRunAsNode: process.env.ELECTRON_RUN_AS_NODE ?? null,
+        hasHome: Boolean(process.env.HOME || process.env.USERPROFILE),
       }),
     );
-  } else if (mode === "unauthenticated") {
-    console.log(JSON.stringify({ loggedIn: false }));
-    process.exit(1);
+    if (!profilePayload.loggedIn) {
+      process.exit(1);
+    }
   } else {
-    console.error("unknown status");
-    process.exit(1);
+    const mode = process.env.DOOT_CLAUDE_AUTH_MODE ?? "authenticated";
+    if (mode === "authenticated") {
+      console.log(
+        JSON.stringify({
+          loggedIn: true,
+          authMethod: "claude.ai",
+          subscriptionType: "max",
+          email: "dev@example.com",
+        }),
+      );
+    } else if (mode === "unauthenticated") {
+      console.log(JSON.stringify({ loggedIn: false }));
+      process.exit(1);
+    } else {
+      console.error("unknown status");
+      process.exit(1);
+    }
   }
 } else {
   let turn = 0;
@@ -331,6 +353,17 @@ if (process.argv.includes("--version")) {
           : "";
       if (text === "resume") {
         result("resumed");
+      } else if (text === "inspect-env") {
+        result(
+          JSON.stringify({
+            claudeConfigDir: process.env.CLAUDE_CONFIG_DIR ?? null,
+            customTag: process.env.DOOT_CLAUDE_CUSTOM_TAG ?? null,
+            hasHome: Boolean(process.env.HOME || process.env.USERPROFILE),
+            leakedClaudeCode: process.env.CLAUDECODE ?? null,
+            leakedSessionId: process.env.CLAUDE_CODE_SESSION_ID ?? null,
+            leakedElectron: process.env.ELECTRON_RUN_AS_NODE ?? null,
+          }),
+        );
       } else if (text === "inspect-policy") {
         result(inspectObservedPolicy());
       } else if (text.startsWith("/inspect-attachments")) {

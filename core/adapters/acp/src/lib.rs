@@ -77,6 +77,9 @@ impl ProviderAdapter for AcpAdapter {
         workspace: std::path::PathBuf,
         settings: ProviderSettings,
     ) -> ProviderFuture<Result<ProviderCatalog, String>> {
+        if let Some(custom) = self.flavor.list_catalog(workspace.clone(), settings.clone()) {
+            return custom;
+        }
         let flavor = self.flavor.clone();
         Box::pin(async move { catalog::run_list_catalog(flavor.as_ref(), workspace, settings).await })
     }
@@ -85,17 +88,21 @@ impl ProviderAdapter for AcpAdapter {
         let flavor = self.flavor.clone();
         Box::pin(async move {
             let resolved = flavor.resolve_command(&context.settings)?;
+            let temp_guard = resolved.temp_guard.clone();
             let command = flavor::build_spawn_command(&resolved, Some(&context.workspace))?;
             let (child, stdin, stdout) = process::spawn_piped(command)?;
             let (commands, input) = mpsc::channel(64);
             let (output, events) = mpsc::channel(128);
-            tokio::spawn(run(child, stdin, stdout, flavor, context, input, output));
+            tokio::spawn(run(
+                child, stdin, stdout, flavor, context, input, output, temp_guard,
+            ));
             Ok(ProviderSession { commands, events })
         })
     }
 }
 
 /// Supervises the ACP subprocess lifetime alongside the protocol loop and emits `Disconnected` on exit.
+#[allow(clippy::too_many_arguments)]
 async fn run(
     mut child: process::ManagedChild,
     stdin: tokio::process::ChildStdin,
@@ -104,6 +111,7 @@ async fn run(
     context: SessionContext,
     input: mpsc::Receiver<ProviderCommand>,
     events: mpsc::Sender<ProviderEvent>,
+    temp_guard: Option<Arc<dyn std::any::Any + Send + Sync>>,
 ) {
     // Flag subprocess exit immediately: the session side uses it to reject new turns and
     // defer failure to the disconnect path, avoiding prompts sent to a dead session and
@@ -140,6 +148,7 @@ async fn run(
     if timeout(Duration::from_secs(4), child.wait()).await.is_err() {
         let _ = child.kill_tree().await;
     }
+    drop(temp_guard);
 
     let _ = events.send(ProviderEvent::Disconnected { reason }).await;
 }

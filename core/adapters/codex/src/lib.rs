@@ -4,6 +4,7 @@
 
 mod catalog;
 mod events;
+mod home;
 mod interaction;
 mod probe;
 mod session;
@@ -65,8 +66,13 @@ impl ProviderAdapter for CodexAdapter {
     fn connect(&self, context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>> {
         Box::pin(async move {
             let path = locate(&context.settings)?;
+            let resolved_home = home::prepare_codex_home(&context.settings);
             let mut command = process::cli_command(&path)?;
-            command.arg("app-server").current_dir(&context.workspace);
+            command
+                .args(&resolved_home.extra_args)
+                .arg("app-server")
+                .current_dir(&context.workspace);
+            home::apply_codex_env(&mut command, &context.settings, &resolved_home);
             let process = JsonProcess::spawn(command)?;
             let (commands, input) = mpsc::channel(64);
             let (output, events) = mpsc::channel(128);
@@ -78,6 +84,7 @@ impl ProviderAdapter for CodexAdapter {
 
 /// Resolves the Codex CLI executable from settings override, PATH, or standard install directories.
 pub(crate) fn locate(settings: &ProviderSettings) -> Result<PathBuf, String> {
+    let configured = home::configured_binary_path(settings);
     let mut fallbacks = Vec::new();
     if let Some(dir) = process::local_app_data_dir() {
         fallbacks.push(
@@ -92,7 +99,7 @@ pub(crate) fn locate(settings: &ProviderSettings) -> Result<PathBuf, String> {
     }
     process::resolve_executable_with_fallbacks(
         "codex",
-        settings.executable_path.as_deref(),
+        configured.as_deref(),
         &fallbacks,
         |path| process::npm_entry(path, &["@openai/codex/bin/codex.js"]),
     )
