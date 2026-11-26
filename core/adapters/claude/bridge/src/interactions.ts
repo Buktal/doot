@@ -9,6 +9,7 @@ import type {
   InteractionRequest,
   Question,
 } from "@doot/contracts";
+import { isClaudeReadOnlyTool } from "./policy";
 import { emit, requests, runtime } from "./state";
 import { markStarted } from "./turns";
 
@@ -76,11 +77,12 @@ function readQuestions(input: unknown): Question[] {
 }
 
 // Deny result used when an interaction is rejected or closed.
-function denied(): PermissionResult {
-  return { behavior: "deny", message: "用户拒绝或关闭了这个请求。" };
+function denied(message = "用户拒绝或关闭了这个请求。"): PermissionResult {
+  return { behavior: "deny", message };
 }
 
-// SDK permission hook: approvals and questions become interaction requests, and replies map back to permission results.
+// SDK permission hook: enforces read-only hard denial, forwards approvals/questions as interaction requests,
+// and maps replies back to SDK permission results.
 export const canUseTool: CanUseTool = async (tool, input, { signal }) => {
   const turn = runtime.active;
   if (!turn || turn.stopping || runtime.closing) return denied();
@@ -112,6 +114,14 @@ export const canUseTool: CanUseTool = async (tool, input, { signal }) => {
       }
     }
     return { behavior: "allow", updatedInput: { ...input, answers } };
+  }
+
+  // Hard-deny every non-read-only tool in `read_only` mode without prompting the user.
+  if (runtime.activePermissionMode === "read_only") {
+    if (isClaudeReadOnlyTool(tool)) {
+      return { behavior: "allow", updatedInput: input };
+    }
+    return denied("当前线程处于只读权限模式，已拒绝写入或命令执行操作。");
   }
 
   const reply = await collectReply(

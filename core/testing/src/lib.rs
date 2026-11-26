@@ -8,8 +8,8 @@ use doot_agent_runtime::{
     model::{CreateThread, ThreadChange, Turn},
 };
 use doot_provider_api::{
-    Interaction, InteractionReply, ProviderAdapter, ProviderSettings, ProviderStatus,
-    QuestionAnswer, TurnStatus,
+    Interaction, InteractionReply, PermissionMode, ProviderAdapter, ProviderSettings,
+    ProviderStatus, QuestionAnswer, TurnStatus,
 };
 use tokio::time::timeout;
 use uuid::Uuid;
@@ -24,6 +24,9 @@ pub async fn new_thread(runtime: &AgentRuntime, workspace: &Path, provider: &str
                 executable_path: None,
                 server_url: None,
             },
+            permission_mode: None,
+            model_id: None,
+            reasoning_effort: None,
         })
         .await
         .unwrap()
@@ -97,6 +100,9 @@ pub async fn protocol_round_trip(adapter: Arc<dyn ProviderAdapter>, executable: 
         .create_thread(CreateThread {
             workspace: folder.path().into(),
             provider,
+            permission_mode: Some(PermissionMode::Ask),
+            model_id: None,
+            reasoning_effort: None,
         })
         .await
         .unwrap()
@@ -222,6 +228,9 @@ pub async fn crash_scenarios(adapter: Arc<dyn ProviderAdapter>, executable: &Pat
         .create_thread(CreateThread {
             workspace: folder.path().into(),
             provider,
+            permission_mode: Some(PermissionMode::Ask),
+            model_id: None,
+            reasoning_effort: None,
         })
         .await
         .unwrap()

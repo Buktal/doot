@@ -10,6 +10,7 @@
 - [ADR 0003 · 本地数据所有权与版本保护](adr/0003-local-data-ownership.md)
 - [ADR 0004 · 轮次项合批流式持久化与工具输出上界分层](adr/0004-batched-turn-items-and-bounded-tool-output.md)
 - [ADR 0005 · 线程硬删除、FTS5 检索与 1 GiB 历史存储配额](adr/0005-thread-storage-fts5-and-quota.md)
+- [ADR 0006 · 轮次附件受管存储、权限模式与同工作区写租约](adr/0006-composer-attachments-permissions-and-write-lease.md)
 
 ## 协作
 

@@ -1,11 +1,14 @@
-// ACP adapter: connects each agent's `--acp` entry over agent-client-protocol. Multiple
-// agents share this implementation through catalog declarations (AcpAgentDef), and the
-// declaration list lives in the assembly crate's catalog.
+//! ACP adapter: connects each agent's `--acp` entry over agent-client-protocol. Multiple
+//! agents share this implementation through catalog declarations (`AcpAgentDef`), and the
+//! declaration list lives in the assembly crate's catalog.
+
+mod catalog;
 mod events;
+mod policy;
+mod session;
 mod transport;
 
 use std::{
-    collections::HashMap,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -13,33 +16,21 @@ use std::{
     time::Duration,
 };
 
-use agent_client_protocol::{
-    Client,
-    schema::ProtocolVersion,
-    v1::{
-        self,
-        schema::{
-            AgentCapabilities, CancelNotification, InitializeRequest, RequestPermissionOutcome,
-            RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
-            SessionNotification, SessionUpdate, StopReason,
-        },
-    },
-};
+use agent_client_protocol::Client;
 use tokio::{sync::mpsc, time::timeout};
-use uuid::Uuid;
 
-use doot_adapter_support::{
-    process, session,
-    turn::{NativeOutcome, terminal_status},
-};
+use doot_adapter_support::process;
 use doot_provider_api::{
-    Interaction, InteractionOption, InteractionReply, InteractionRequest, ProviderAdapter,
-    ProviderAuthStatus, ProviderCapabilities, ProviderCommand, ProviderDescription, ProviderEvent,
-    ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus, SessionContext, TurnStatus,
+    ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderCatalog, ProviderCommand,
+    ProviderDescription, ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings,
+    ProviderStatus, SessionContext,
 };
-use events::Turn;
 
-// Onboarding declaration for one ACP agent: bin is the user-installed global command, and args select ACP mode.
+/// Handshake timeout shared across ACP session setup and catalog probes.
+pub(crate) const HANDSHAKE: Duration = Duration::from_secs(15);
+
+/// Onboarding declaration for one ACP agent: `bin` is the user-installed global command,
+/// and `args` select ACP mode.
 pub struct AcpAgentDef {
     pub id: &'static str,
     pub name: &'static str,
@@ -68,11 +59,13 @@ impl AcpAgentDef {
     }
 }
 
+/// Protocol adapter driving an ACP-compatible CLI agent over stdio JSON-RPC.
 pub struct AcpAdapter {
     def: &'static AcpAgentDef,
 }
 
 impl AcpAdapter {
+    /// Creates an ACP adapter bound to a static agent declaration.
     pub fn new(def: &'static AcpAgentDef) -> Self {
         Self { def }
     }
@@ -85,6 +78,14 @@ const CAPABILITIES: ProviderCapabilities = ProviderCapabilities {
     approval: true,
     question: false,
     resume: true,
+    image_inline: true,
+    pdf_inline: false,
+    max_inline_attachment_bytes: Some(20 * 1024 * 1024),
+    max_inline_total_bytes: Some(50 * 1024 * 1024),
+    model_catalog: true,
+    slash_commands: true,
+    hot_switch_model: true,
+    hot_switch_permission: true,
 };
 
 impl ProviderAdapter for AcpAdapter {
@@ -120,6 +121,15 @@ impl ProviderAdapter for AcpAdapter {
         })
     }
 
+    fn list_catalog(
+        &self,
+        workspace: std::path::PathBuf,
+        settings: ProviderSettings,
+    ) -> ProviderFuture<Result<ProviderCatalog, String>> {
+        let def = self.def;
+        Box::pin(async move { catalog::run_list_catalog(def, workspace, settings).await })
+    }
+
     fn connect(&self, context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>> {
         let def = self.def;
         Box::pin(async move {
@@ -136,7 +146,10 @@ impl ProviderAdapter for AcpAdapter {
 }
 
 /// Resolves an ACP agent executable from a custom override, PATH, or declared vendor install dirs.
-fn locate(def: &AcpAgentDef, settings: &ProviderSettings) -> Result<std::path::PathBuf, String> {
+pub(crate) fn locate(
+    def: &AcpAgentDef,
+    settings: &ProviderSettings,
+) -> Result<std::path::PathBuf, String> {
     let mut fallbacks = Vec::new();
     if let (Some(subpath), Some(dir)) = (
         def.windows_local_app_data_subpath,
@@ -159,6 +172,7 @@ fn locate(def: &AcpAgentDef, settings: &ProviderSettings) -> Result<std::path::P
     )
 }
 
+/// Supervises the ACP subprocess lifetime alongside the protocol loop and emits `Disconnected` on exit.
 async fn run(
     mut child: process::ManagedChild,
     stdin: tokio::process::ChildStdin,
@@ -174,7 +188,7 @@ async fn run(
     let peer = transport::bridge(stdin, stdout);
     let session_dead = dead.clone();
     let mut protocol = Box::pin(Client.v1().name("Doot").connect_with(peer, async |cx| {
-        conversation(cx, context, input, events.clone(), session_dead).await
+        session::conversation(cx, context, input, events.clone(), session_dead).await
     }));
     let mut exited = Box::pin(async {
         let status = child.wait().await;
@@ -204,295 +218,4 @@ async fn run(
     }
 
     let _ = events.send(ProviderEvent::Disconnected { reason }).await;
-}
-
-const HANDSHAKE: Duration = Duration::from_secs(15);
-
-type Peer = agent_client_protocol::Agent;
-type Active = v1::ActiveSession<'static, Peer>;
-
-// Single-connection session: the first Start opens or resumes the ACP session, then drives
-// turns by command. Responders for approval requests wait in pending and are filled with the
-// protocol response when the user replies or the turn is interrupted.
-async fn conversation(
-    cx: v1::ConnectionTo<Peer>,
-    context: SessionContext,
-    mut input: mpsc::Receiver<ProviderCommand>,
-    events: mpsc::Sender<ProviderEvent>,
-    dead: Arc<AtomicBool>,
-) -> Result<(), agent_client_protocol::Error> {
-    let initialize = timeout(HANDSHAKE, async {
-        cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
-            .block_task()
-            .await
-    })
-    .await
-    .map_err(|_| agent_client_protocol::Error::internal_error())??;
-    let capabilities = initialize.agent_capabilities;
-
-    let mut session: Option<Active> = None;
-    let mut turn: Option<Turn> = None;
-    let mut pending: HashMap<Uuid, agent_client_protocol::Responder<RequestPermissionResponse>> =
-        HashMap::new();
-    loop {
-        let next = async {
-            match session.as_mut() {
-                Some(active) => active.read_update().await,
-                None => std::future::pending().await,
-            }
-        };
-        tokio::select! {
-            command = input.recv() => match command {
-                Some(ProviderCommand::Start { turn_id, prompt }) => {
-                    if turn.is_some() {
-                        return Err(agent_client_protocol::Error::internal_error());
-                    }
-                    if dead.load(Ordering::Acquire) {
-                        // Process already dead: send no more prompts to the stale session; the disconnect path marks the turn failed after exit.
-                        return Ok(());
-                    }
-                    if session.is_none() {
-                        let opened = match context.native_session.as_deref() {
-                            Some(native) => restore(&cx, native, &context.workspace, &capabilities).await?,
-                            None => start(&cx, &context.workspace).await?,
-                        };
-                        session = Some(opened);
-                    }
-                    let native_session = session
-                        .as_ref()
-                        .expect("session was just opened")
-                        .session_id()
-                        .to_string();
-                    session::emit(
-                        &events,
-                        "ACP",
-                        ProviderEvent::SessionBound {
-                            turn_id,
-                            native_session,
-                        },
-                    )
-                    .await
-                    .map_err(|_| agent_client_protocol::Error::internal_error())?;
-                    session
-                        .as_mut()
-                        .expect("session was just opened")
-                        .send_prompt(prompt)?;
-                    turn = Some(Turn::new(turn_id));
-                }
-                Some(ProviderCommand::Respond { request_id, reply }) => {
-                    if let Some(responder) = pending.remove(&request_id) {
-                        let outcome = match reply {
-                            InteractionReply::Choose { option_id } => {
-                                RequestPermissionOutcome::Selected(
-                                    SelectedPermissionOutcome::new(option_id),
-                                )
-                            }
-                            _ => RequestPermissionOutcome::Cancelled,
-                        };
-                        responder.respond(RequestPermissionResponse::new(outcome))?;
-                    }
-                }
-                Some(ProviderCommand::Interrupt { turn_id }) => {
-                    if let Some(active) = turn.as_mut().filter(|turn| turn.id == turn_id && !turn.stopping) {
-                        active.stopping = true;
-                        if let Some(open) = session.as_ref() {
-                            open.connection()
-                                .send_notification(CancelNotification::new(open.session_id().clone()))?;
-                        }
-                        for (_, responder) in pending.drain() {
-                            responder.respond(cancelled_response())?;
-                        }
-                    }
-                }
-                Some(ProviderCommand::Shutdown) | None => return Ok(()),
-            },
-            message = next => {
-                let message = message?;
-                match message {
-                    v1::SessionMessage::PromptResponse(result) => {
-                        let Some(mut current) = turn.take() else {
-                            continue;
-                        };
-                        let mut closing_events = Vec::new();
-                        current.close_active_reasoning(&mut closing_events);
-                        for closing_event in closing_events {
-                            session::emit(&events, "ACP", closing_event)
-                                .await
-                                .map_err(|_| agent_client_protocol::Error::internal_error())?;
-                        }
-                        let (outcome, failure) = match result {
-                            Ok(response) => match response.stop_reason {
-                                StopReason::Cancelled => (NativeOutcome::Interrupted, None),
-                                _ => (NativeOutcome::Completed, None),
-                            },
-                            Err(_) if dead.load(Ordering::Acquire) => {
-                                // In-flight request failure caused by process death: the error
-                                // detail is less accurate than the disconnect reason, so do not
-                                // finish here; Disconnected rules the turn failed on process exit.
-                                return Ok(());
-                            }
-                            Err(error) => {
-                                let structured = events::classify_acp_error(&error);
-                                let summary = structured.summary.clone();
-                                (NativeOutcome::Failed(summary), Some(structured))
-                            }
-                        };
-                        let (status, error) = terminal_status(current.stopping, outcome);
-                        session::emit(
-                            &events,
-                            "ACP",
-                            ProviderEvent::TurnFinished {
-                                turn_id: current.id,
-                                status,
-                                error,
-                                failure: if status == TurnStatus::Failed {
-                                    failure
-                                } else {
-                                    None
-                                },
-                            },
-                        )
-                        .await
-                        .map_err(|_| agent_client_protocol::Error::internal_error())?;
-                    }
-                    v1::SessionMessage::Message(dispatch) => {
-                        agent_client_protocol::util::MatchDispatch::new(dispatch.into_raw())
-                            .if_notification(
-                                async |notification: SessionNotification| {
-                                    map_update(&mut turn, &events, notification.update).await
-                                },
-                            )
-                            .await
-                            .if_request(
-                                async |request: RequestPermissionRequest,
-                                       responder: agent_client_protocol::Responder<RequestPermissionResponse>| {
-                                    open_permission(&mut turn, &mut pending, &events, request, responder)
-                                        .await
-                                },
-                            )
-                            .await
-                            .otherwise_ignore()?;
-                    }
-                    _ => {}
-                }
-            }
-        }
-    }
-}
-
-fn cancelled_response() -> RequestPermissionResponse {
-    RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled)
-}
-
-async fn start(
-    cx: &v1::ConnectionTo<Peer>,
-    workspace: &std::path::Path,
-) -> Result<Active, agent_client_protocol::Error> {
-    timeout(HANDSHAKE, async {
-        cx.build_session(workspace)
-            .block_task()
-            .start_session()
-            .await
-            .map(|setup| setup.session)
-    })
-    .await
-    .map_err(|_| agent_client_protocol::Error::internal_error())?
-}
-
-// Resume prefers session/resume (no history replay; Doot keeps its own thread records);
-// falls back to session/load without requesting replay when the agent does not declare the
-// capability, and errors when both are missing.
-async fn restore(
-    cx: &v1::ConnectionTo<Peer>,
-    native: &str,
-    workspace: &std::path::Path,
-    capabilities: &AgentCapabilities,
-) -> Result<Active, agent_client_protocol::Error> {
-    timeout(HANDSHAKE, async {
-        let native = native.to_string();
-        if capabilities.session_capabilities.resume.is_some() {
-            cx.resume_session(native, workspace)
-                .block_task()
-                .start_session()
-                .await
-                .map(|setup| setup.session)
-        } else if capabilities.load_session {
-            cx.load_session(native, workspace)
-                .block_task()
-                .start_session()
-                .await
-                .map(|setup| setup.session)
-        } else {
-            Err(agent_client_protocol::Error::internal_error())
-        }
-    })
-    .await
-    .map_err(|_| agent_client_protocol::Error::internal_error())?
-}
-
-async fn map_update(
-    turn: &mut Option<Turn>,
-    events: &mpsc::Sender<ProviderEvent>,
-    update: SessionUpdate,
-) -> Result<(), agent_client_protocol::Error> {
-    let Some(current) = turn.as_mut() else {
-        return Ok(());
-    };
-    for event in events::translate_update(current, update) {
-        session::emit(events, "ACP", event)
-            .await
-            .map_err(|_| agent_client_protocol::Error::internal_error())?;
-    }
-    Ok(())
-}
-
-async fn open_permission(
-    turn: &mut Option<Turn>,
-    pending: &mut HashMap<Uuid, agent_client_protocol::Responder<RequestPermissionResponse>>,
-    events: &mpsc::Sender<ProviderEvent>,
-    request: RequestPermissionRequest,
-    responder: agent_client_protocol::Responder<RequestPermissionResponse>,
-) -> Result<(), agent_client_protocol::Error> {
-    let Some(current) = turn.as_mut().filter(|turn| !turn.stopping) else {
-        responder.respond(cancelled_response())?;
-        return Ok(());
-    };
-    let fields = &request.tool_call.fields;
-    let title = fields
-        .title
-        .clone()
-        .or_else(|| fields.name.clone())
-        .unwrap_or_else(|| "ACP 工具调用".into());
-    let detail = fields
-        .raw_input
-        .as_ref()
-        .map(|input| serde_json::to_string_pretty(input).unwrap_or_default())
-        .unwrap_or_default();
-    let interaction = InteractionRequest {
-        id: Uuid::new_v4(),
-        turn_id: current.id,
-        interaction: Interaction::Approval {
-            title,
-            detail,
-            options: request
-                .options
-                .iter()
-                .map(|option| InteractionOption {
-                    id: option.option_id.to_string(),
-                    label: option.name.clone(),
-                    description: None,
-                })
-                .collect(),
-        },
-    };
-    pending.insert(interaction.id, responder);
-    session::emit(
-        events,
-        "ACP",
-        ProviderEvent::InteractionOpened {
-            request: interaction,
-        },
-    )
-    .await
-    .map_err(|_| agent_client_protocol::Error::internal_error())
 }

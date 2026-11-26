@@ -1,6 +1,7 @@
 //! Exposes desktop shell IPC commands for settings, host metadata, local logs, executable picking, allowlisted provider docs, and controlled external URLs.
 //! Also provides first-frame theme helpers shared with window creation in startup.rs.
 
+use doot_agent_runtime::model::PermissionMode;
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, Theme, WebviewWindow, window::Color};
 use tauri_plugin_dialog::{DialogExt, FilePath};
@@ -10,7 +11,7 @@ use tokio::sync::oneshot;
 use crate::{
     local_logs::LocalLogs,
     settings::{
-        DesktopSettings, LanguagePreference, ProviderPreference, SettingsStore, ThemePreference,
+        DesktopSettings, LanguagePreference, SettingsStore, ThemePreference,
     },
     startup::require_main_window,
 };
@@ -28,6 +29,32 @@ pub struct ProviderPathPatch {
     pub executable_path: Option<String>,
 }
 
+/// Deserializes a JSON field distinguishing omitted (`None`), explicit `null` (`Some(None)`), and value (`Some(Some(T))`).
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
+
+/// Per-provider last successful turn defaults updated only after a turn submits cleanly.
+/// Supports both explicit JSON `null` (`Some(None)`) and legacy `clear*` booleans to reset seeds back to default.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderDefaultsPatch {
+    pub provider: String,
+    pub last_permission_mode: Option<PermissionMode>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub last_model_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub last_reasoning_effort: Option<Option<String>>,
+    #[serde(default)]
+    pub clear_model_id: bool,
+    #[serde(default)]
+    pub clear_reasoning_effort: bool,
+}
+
 /// Partial update sent by the UI when the user changes preferences or provider CLI overrides.
 /// Only desktop shell fields are accepted; window geometry is tracked exclusively by the host.
 #[derive(Debug, Deserialize)]
@@ -36,6 +63,7 @@ pub struct DesktopSettingsPatch {
     pub theme: Option<ThemePreference>,
     pub language: Option<LanguagePreference>,
     pub provider_path: Option<ProviderPathPatch>,
+    pub provider_defaults: Option<ProviderDefaultsPatch>,
     pub default_provider: Option<String>,
     pub onboarding_dismissed: Option<bool>,
 }
@@ -77,6 +105,9 @@ pub fn shell_update_settings(
             if let Some(provider_patch) = patch.provider_path {
                 apply_provider_path_patch(settings, provider_patch);
             }
+            if let Some(defaults_patch) = patch.provider_defaults {
+                apply_provider_defaults_patch(settings, defaults_patch);
+            }
             if let Some(default_provider) = patch.default_provider {
                 let trimmed = default_provider.trim();
                 settings.default_provider = (!trimmed.is_empty()).then(|| trimmed.to_string());
@@ -100,16 +131,45 @@ fn apply_provider_path_patch(settings: &mut DesktopSettings, patch: ProviderPath
         .filter(|value| !value.is_empty());
     match cleaned {
         Some(path) => {
-            settings.providers.insert(
-                provider,
-                ProviderPreference {
-                    executable_path: Some(path),
-                },
-            );
+            let entry = settings.providers.entry(provider).or_default();
+            entry.executable_path = Some(path);
         }
         None => {
-            settings.providers.remove(&provider);
+            if let Some(entry) = settings.providers.get_mut(&provider) {
+                entry.executable_path = None;
+                if entry.is_empty() {
+                    settings.providers.remove(&provider);
+                }
+            }
         }
+    }
+}
+
+/// Applies per-provider last successful turn defaults (permission mode, model, reasoning effort).
+fn apply_provider_defaults_patch(settings: &mut DesktopSettings, patch: ProviderDefaultsPatch) {
+    let provider = patch.provider.trim().to_string();
+    let entry = settings.providers.entry(provider.clone()).or_default();
+    if let Some(mode) = patch.last_permission_mode {
+        entry.last_permission_mode = Some(mode);
+    }
+    if patch.clear_model_id {
+        entry.last_model_id = None;
+    } else if let Some(model_update) = patch.last_model_id {
+        entry.last_model_id = model_update.and_then(|model_id| {
+            let trimmed = model_id.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        });
+    }
+    if patch.clear_reasoning_effort {
+        entry.last_reasoning_effort = None;
+    } else if let Some(effort_update) = patch.last_reasoning_effort {
+        entry.last_reasoning_effort = effort_update.and_then(|effort| {
+            let trimmed = effort.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        });
+    }
+    if entry.is_empty() {
+        settings.providers.remove(&provider);
     }
 }
 
@@ -194,6 +254,27 @@ pub async fn shell_pick_workspace_directory(
         });
     let selection = rx.await.map_err(|_| "无法读取目录选择结果")?;
     Ok(selection.and_then(file_path_to_string))
+}
+
+/// Opens a native multi-file dialog so the user can pick one or more local files to stage as turn attachments.
+#[tauri::command]
+pub async fn shell_pick_attachments(window: WebviewWindow) -> Result<Vec<String>, &'static str> {
+    require_main_window(&window)?;
+    let (tx, rx) = oneshot::channel();
+    window
+        .app_handle()
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .pick_files(move |selection| {
+            let _ = tx.send(selection);
+        });
+    let selection = rx.await.map_err(|_| "无法读取附件文件选择结果")?;
+    Ok(selection
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(file_path_to_string)
+        .collect())
 }
 
 /// Opens an allowlisted official provider documentation URL in the default system browser.
@@ -347,6 +428,45 @@ mod tests {
             },
         );
         assert!(!settings.providers.contains_key("codex"));
+    }
+
+    /// Verifies saving model/effort defaults and resetting them to `null` (Default) persists `None` across JSON patches.
+    #[test]
+    fn saves_preserves_and_clears_provider_defaults_via_json_null() {
+        let mut settings = DesktopSettings::default();
+
+        // 1. Persist permission mode, model, and effort seed.
+        let save_patch: DesktopSettingsPatch = serde_json::from_str(
+            r#"{"providerDefaults":{"provider":"codex","lastPermissionMode":"auto_edit","lastModelId":"o3","lastReasoningEffort":"high"}}"#,
+        )
+        .unwrap();
+        apply_provider_defaults_patch(&mut settings, save_patch.provider_defaults.unwrap());
+        let saved = settings.providers.get("codex").unwrap();
+        assert_eq!(saved.last_permission_mode, Some(PermissionMode::AutoEdit));
+        assert_eq!(saved.last_model_id.as_deref(), Some("o3"));
+        assert_eq!(saved.last_reasoning_effort.as_deref(), Some("high"));
+
+        // 2. Omitting model/effort fields preserves existing saved values.
+        let partial_patch: DesktopSettingsPatch = serde_json::from_str(
+            r#"{"providerDefaults":{"provider":"codex","lastPermissionMode":"ask"}}"#,
+        )
+        .unwrap();
+        apply_provider_defaults_patch(&mut settings, partial_patch.provider_defaults.unwrap());
+        let preserved = settings.providers.get("codex").unwrap();
+        assert_eq!(preserved.last_permission_mode, Some(PermissionMode::Ask));
+        assert_eq!(preserved.last_model_id.as_deref(), Some("o3"));
+        assert_eq!(preserved.last_reasoning_effort.as_deref(), Some("high"));
+
+        // 3. Explicit JSON `null` clears model/effort back to `None` (Default) without requiring `clear*` flags.
+        let reset_patch: DesktopSettingsPatch = serde_json::from_str(
+            r#"{"providerDefaults":{"provider":"codex","lastPermissionMode":"ask","lastModelId":null,"lastReasoningEffort":null}}"#,
+        )
+        .unwrap();
+        apply_provider_defaults_patch(&mut settings, reset_patch.provider_defaults.unwrap());
+        let cleared = settings.providers.get("codex").unwrap();
+        assert_eq!(cleared.last_permission_mode, Some(PermissionMode::Ask));
+        assert_eq!(cleared.last_model_id, None);
+        assert_eq!(cleared.last_reasoning_effort, None);
     }
 
     /// Verifies external provider documentation lookup allows only static official URLs.

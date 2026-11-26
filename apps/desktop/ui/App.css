@@ -100,6 +100,7 @@
   --git-deleted: #e03131;
   --canvas-dot: #d4d4d4;
   --overlay-scrim: rgb(0 0 0 / 32%);
+  --drop-overlay: rgb(255 255 255 / 80%);
   --table-edge-shadow-left: inset 12px 0 12px -12px rgb(0 0 0 / 16%);
   --table-edge-shadow-right: inset -12px 0 12px -12px rgb(0 0 0 / 16%);
 }
@@ -185,6 +186,7 @@
   --git-deleted: #f87171;
   --canvas-dot: #333333;
   --overlay-scrim: rgb(0 0 0 / 56%);
+  --drop-overlay: rgb(32 32 32 / 82%);
   --table-edge-shadow-left: inset 12px 0 12px -12px rgb(0 0 0 / 48%);
   --table-edge-shadow-right: inset -12px 0 12px -12px rgb(0 0 0 / 48%);
 }
@@ -255,6 +257,7 @@
   --color-git-deleted: var(--git-deleted);
   --color-canvas-dot: var(--canvas-dot);
   --color-overlay-scrim: var(--overlay-scrim);
+  --color-drop-overlay: var(--drop-overlay);
 
   --font-sans:
     "Inter Variable", "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui,
@@ -401,6 +404,30 @@ body {
 
 .doot-markdown .katex {
   font-size: 1em;
+}
+
+/* ZCode-inspired semantic gradient fill for the discrete reasoning effort slider. */
+.doot-effort-slider-fill {
+  background-image: linear-gradient(90deg, var(--success) 0%, var(--info) 100%);
+}
+
+.doot-effort-slider-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.doot-effort-slider-range::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  cursor: pointer;
 }
 
 /* Unlayered reduced-motion rules override Tailwind utility layers without needing !important. */

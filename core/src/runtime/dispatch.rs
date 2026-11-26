@@ -18,7 +18,10 @@ use crate::{
     },
 };
 
-use super::state::{RuntimeInner, State};
+use super::{
+    catalog::build_catalog_cache_key,
+    state::{RuntimeInner, State},
+};
 
 impl State {
     /// Handles the periodic ~90ms batch timer callback by broadcasting coalesced streaming deltas.
@@ -116,6 +119,16 @@ impl State {
         else {
             return Ok(());
         };
+        if let ProviderEvent::CatalogUpdated {
+            models,
+            slash_commands,
+        } = event
+        {
+            let key = build_catalog_cache_key(&connection.provider_settings, &connection.workspace);
+            self.catalog_cache
+                .merge_live_update(&key, models, slash_commands);
+            return Ok(());
+        }
         let Some(turn) = connection.turn else {
             return Ok(());
         };
@@ -131,7 +144,15 @@ impl State {
                 if turn_id == turn.id && turn.status == TurnStatus::Starting =>
             {
                 self.flush_pending_deltas(thread_id)?;
-                self.set_status(thread_id, turn_id, TurnStatus::Running, None, None, None)?;
+                self.set_status(
+                    thread_id,
+                    turn_id,
+                    TurnStatus::Running,
+                    None,
+                    None,
+                    None,
+                    None,
+                )?;
             }
             ProviderEvent::TextDelta { turn_id, text }
                 if turn_id == turn.id && !text.is_empty() =>
@@ -360,11 +381,15 @@ impl State {
                 thread_id,
                 turn_id,
                 status,
+                None,
                 error,
                 failure_detail,
                 Some(now_ms),
             )
         })();
+
+        // Always release the workspace write lease once the holding turn settles so FIFO waiters never starve.
+        self.release_write_lease_and_promote(thread_id, Some(turn_id));
 
         result.inspect_err(|_| {
             diagnostics::failure_with_id(

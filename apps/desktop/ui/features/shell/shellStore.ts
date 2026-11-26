@@ -16,12 +16,17 @@ import {
   type ThemePreference,
   updateDesktopSettings,
 } from "@/agent/shell";
+import type { PermissionMode } from "@/agent/types";
+import { useComposerAttachmentStore } from "@/features/composer";
 import type { CoreProviderId } from "@/features/providers/providerCatalog";
 import { applyLanguagePreference } from "@/lib/i18n";
 import { applyThemePreference } from "@/lib/theme";
 import { MAX_CACHED_THREADS, upsertLruRecord } from "@/lib/utils";
 import {
+  type ComposerRichDraft,
   clearDraftTruncatedNotice,
+  MAX_THREAD_DRAFT_BYTES,
+  MAX_THREAD_DRAFTS,
   removeBoundedDraft,
   upsertBoundedDraft,
 } from "./draftMemory";
@@ -49,6 +54,7 @@ interface ShellState {
   activeWorkspaceId: string | null;
   activeThreadId: string | null;
   threadDrafts: Record<string, string>;
+  threadRichDrafts: Record<string, ComposerRichDraft>;
   threadDraftOrder: string[];
   threadDraftTruncated: Record<string, true>;
   threadSendErrors: Record<string, string>;
@@ -70,7 +76,11 @@ interface ShellState {
   selectWorkspace: (workspaceId: string | null) => void;
   selectThread: (threadId: string | null, workspaceId?: string | null) => void;
   startNewTask: (workspaceId?: string | null) => void;
-  setThreadDraft: (threadId: string, draft: string) => void;
+  setThreadDraft: (
+    threadId: string,
+    draft: string,
+    richDraft?: ComposerRichDraft | null,
+  ) => void;
   dismissThreadDraftTruncated: (threadId: string) => void;
   setThreadSendError: (threadId: string, error: string | null) => void;
   clearThreadEphemeralState: (threadId: string) => void;
@@ -97,6 +107,18 @@ interface ShellState {
     provider: string,
     executablePath: string | null,
   ) => Promise<boolean>;
+  setProviderDefaultPermissionMode: (
+    provider: string,
+    permissionMode: PermissionMode,
+  ) => Promise<boolean>;
+  setProviderExecutionDefaults: (
+    provider: string,
+    defaults: {
+      lastPermissionMode?: PermissionMode | null;
+      lastModelId?: string | null;
+      lastReasoningEffort?: string | null;
+    },
+  ) => Promise<boolean>;
   setDefaultProvider: (provider: CoreProviderId) => Promise<boolean>;
   completeOnboarding: (defaultProvider?: CoreProviderId) => Promise<boolean>;
   openLogDir: () => Promise<void>;
@@ -122,6 +144,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
   activeWorkspaceId: null,
   activeThreadId: null,
   threadDrafts: {},
+  threadRichDrafts: {},
   threadDraftOrder: [],
   threadDraftTruncated: {},
   threadSendErrors: {},
@@ -191,19 +214,24 @@ export const useShellStore = create<ShellState>((set, get) => ({
     })),
 
   // Keeps per-thread composer drafts purely in WebView memory (ADR 0003) with 64-thread LRU and 256 KiB cap.
-  setThreadDraft: (threadId, draft) =>
+  setThreadDraft: (threadId, draft, richDraft) =>
     set((state) => {
       const next = upsertBoundedDraft(
         {
           drafts: state.threadDrafts,
+          richDrafts: state.threadRichDrafts,
           order: state.threadDraftOrder,
           truncated: state.threadDraftTruncated,
         },
         threadId,
         draft,
+        MAX_THREAD_DRAFTS,
+        MAX_THREAD_DRAFT_BYTES,
+        richDraft,
       );
       return {
         threadDrafts: next.drafts,
+        threadRichDrafts: next.richDrafts ?? {},
         threadDraftOrder: next.order,
         threadDraftTruncated: next.truncated,
       };
@@ -215,6 +243,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
       const next = clearDraftTruncatedNotice(
         {
           drafts: state.threadDrafts,
+          richDrafts: state.threadRichDrafts,
           order: state.threadDraftOrder,
           truncated: state.threadDraftTruncated,
         },
@@ -248,12 +277,16 @@ export const useShellStore = create<ShellState>((set, get) => ({
       return { threadSendErrors: record, threadSendErrorOrder: order };
     }),
 
-  // Purges all ephemeral composer drafts, truncation flags, and send errors owned by shellStore for one thread.
+  // Purges all ephemeral composer drafts, staged attachments, truncation flags, and send errors for one thread.
   clearThreadEphemeralState: (threadId) => {
+    useComposerAttachmentStore
+      .getState()
+      .clearScope(threadId, { cancelRemote: true });
     set((state) => {
       const nextDraftState = removeBoundedDraft(
         {
           drafts: state.threadDrafts,
+          richDrafts: state.threadRichDrafts,
           order: state.threadDraftOrder,
           truncated: state.threadDraftTruncated,
         },
@@ -262,6 +295,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
       const hasError = threadId in state.threadSendErrors;
       const draftChanged =
         nextDraftState.drafts !== state.threadDrafts ||
+        nextDraftState.richDrafts !== state.threadRichDrafts ||
         nextDraftState.truncated !== state.threadDraftTruncated;
       if (!draftChanged && !hasError) return state;
       const nextErrors = hasError
@@ -270,6 +304,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
       if (hasError) delete nextErrors[threadId];
       return {
         threadDrafts: nextDraftState.drafts,
+        threadRichDrafts: nextDraftState.richDrafts ?? {},
         threadDraftOrder: nextDraftState.order,
         threadDraftTruncated: nextDraftState.truncated,
         threadSendErrors: nextErrors,
@@ -366,6 +401,35 @@ export const useShellStore = create<ShellState>((set, get) => ({
   setProviderExecutablePath: async (provider, executablePath) =>
     commitSettingsPatch(get, set, {
       providerPath: { provider, executablePath },
+    }),
+
+  // Persists the last successfully submitted permission mode seed for one provider.
+  setProviderDefaultPermissionMode: async (provider, permissionMode) =>
+    commitSettingsPatch(get, set, {
+      providerDefaults: { provider, lastPermissionMode: permissionMode },
+    }),
+
+  // Persists the last successfully submitted permission mode, model, and reasoning effort seeds for one provider.
+  setProviderExecutionDefaults: async (provider, defaults) =>
+    commitSettingsPatch(get, set, {
+      providerDefaults: {
+        provider,
+        ...(defaults.lastPermissionMode !== undefined
+          ? { lastPermissionMode: defaults.lastPermissionMode }
+          : {}),
+        ...(defaults.lastModelId !== undefined
+          ? {
+              lastModelId: defaults.lastModelId,
+              clearModelId: defaults.lastModelId === null,
+            }
+          : {}),
+        ...(defaults.lastReasoningEffort !== undefined
+          ? {
+              lastReasoningEffort: defaults.lastReasoningEffort,
+              clearReasoningEffort: defaults.lastReasoningEffort === null,
+            }
+          : {}),
+      },
     }),
 
   // Persists the user's preferred active provider for the workbench composer.

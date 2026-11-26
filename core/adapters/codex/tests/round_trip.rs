@@ -4,11 +4,14 @@ use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 use doot_adapter_codex::CodexAdapter;
 use doot_agent_runtime::{
     AgentRuntime,
-    model::{CreateThread, TurnItem},
+    model::{
+        CreateThread, StageAttachmentInput, TurnAttachmentDelivery, TurnAttachmentMeta,
+        TurnAttachmentSource, TurnInput, TurnItem,
+    },
 };
 use doot_provider_api::{
-    FailureCategory, PlanStepStatus, ProviderAdapter, ProviderSettings, ToolCallStatus, ToolKind,
-    TurnStatus,
+    FailureCategory, PermissionMode, PlanStepStatus, ProviderAdapter, ProviderSettings,
+    ToolCallStatus, ToolKind, TurnStatus,
 };
 use doot_runtime_testing::{protocol_round_trip, send_complete};
 use uuid::Uuid;
@@ -37,6 +40,9 @@ async fn codex_replays_structured_events_plans_and_failures() {
                 executable_path: Some(peer),
                 server_url: None,
             },
+            permission_mode: None,
+            model_id: None,
+            reasoning_effort: None,
         })
         .await
         .unwrap()
@@ -169,6 +175,252 @@ async fn codex_replays_structured_events_plans_and_failures() {
     );
     assert!(failure.retryable);
     assert!(failure.summary.contains("Too many requests"));
+
+    runtime.shutdown().await;
+}
+
+/// Verifies Codex per-turn `sandboxPolicy` + `approvalPolicy` across all 4 permission modes
+/// and verifies switching permission mode calls `thread/resume` to invalidate session approval caches.
+#[tokio::test]
+async fn codex_applies_per_turn_permission_policies_and_invalidates_cache_on_switch() {
+    let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex.js");
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(CodexAdapter);
+    let runtime = AgentRuntime::open(&database, [adapter]).unwrap();
+    let limit = Duration::from_secs(25);
+
+    let thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: ProviderSettings {
+                provider: "codex".into(),
+                executable_path: Some(peer),
+                server_url: None,
+            },
+            permission_mode: Some(PermissionMode::ReadOnly),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap()
+        .id;
+
+    let ro = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    assert_eq!(ro.status, TurnStatus::Completed, "{:?}", ro.error);
+    let ro_json: serde_json::Value = serde_json::from_str(&ro.response).unwrap();
+    assert_eq!(ro_json["approvalPolicy"], "untrusted");
+    assert_eq!(ro_json["sandboxPolicy"]["type"], "readOnly");
+    assert_eq!(ro_json["resumeCount"], 0);
+
+    runtime
+        .set_thread_permission_mode(thread, PermissionMode::Ask)
+        .await
+        .unwrap();
+    let ask = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    let ask_json: serde_json::Value = serde_json::from_str(&ask.response).unwrap();
+    assert_eq!(ask_json["approvalPolicy"], "untrusted");
+    assert_eq!(ask_json["sandboxPolicy"]["type"], "workspaceWrite");
+    assert_eq!(ask_json["resumeCount"], 1);
+
+    runtime
+        .set_thread_permission_mode(thread, PermissionMode::AutoEdit)
+        .await
+        .unwrap();
+    let auto = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    let auto_json: serde_json::Value = serde_json::from_str(&auto.response).unwrap();
+    assert_eq!(auto_json["approvalPolicy"], "on-request");
+    assert_eq!(auto_json["sandboxPolicy"]["type"], "workspaceWrite");
+    assert_eq!(auto_json["resumeCount"], 2);
+
+    runtime
+        .set_thread_permission_mode(thread, PermissionMode::FullAccess)
+        .await
+        .unwrap();
+    let full = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    let full_json: serde_json::Value = serde_json::from_str(&full.response).unwrap();
+    assert_eq!(full_json["sandboxPolicy"]["type"], "dangerFullAccess");
+    assert_eq!(full_json["approvalPolicy"]["granular"]["mcp_elicitations"], true);
+    assert_eq!(full_json["approvalPolicy"]["granular"]["request_permissions"], false);
+    assert_eq!(full_json["resumeCount"], 3);
+
+    runtime.shutdown().await;
+}
+
+/// Verifies Codex paginated `model/list` catalog discovery (with effort levels and zero fabricated
+/// slash commands) and per-turn `"model"` / `"effort"` passthrough on `turn/start`.
+#[tokio::test]
+async fn codex_discovers_paginated_models_and_passes_model_effort_per_turn() {
+    let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex.js");
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(CodexAdapter);
+    let runtime = AgentRuntime::open(&database, [adapter]).unwrap();
+    let limit = Duration::from_secs(25);
+    let settings = ProviderSettings {
+        provider: "codex".into(),
+        executable_path: Some(peer),
+        server_url: None,
+    };
+
+    let catalog = runtime
+        .list_provider_catalog(settings.clone(), folder.path().into(), false)
+        .await
+        .unwrap();
+    assert!(!catalog.stale);
+    assert!(catalog.error.is_none());
+    let model_ids: Vec<&str> = catalog.models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(model_ids, vec!["gpt-5.4", "gpt-5.4-mini"]);
+    assert!(catalog.models[0].supports_vision);
+    assert!(!catalog.models[1].supports_vision);
+    assert_eq!(catalog.models[0].effort_levels, vec!["low", "medium", "high"]);
+    assert_eq!(catalog.models[0].default_effort.as_deref(), Some("medium"));
+    assert!(
+        catalog.slash_commands.is_empty(),
+        "Codex must not fabricate unimplemented Step 22 slash commands"
+    );
+
+    let thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: settings,
+            permission_mode: Some(PermissionMode::ReadOnly),
+            model_id: Some("gpt-5.4".into()),
+            reasoning_effort: Some("high".into()),
+        })
+        .await
+        .unwrap()
+        .id;
+
+    let first = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    let first_json: serde_json::Value = serde_json::from_str(&first.response).unwrap();
+    assert_eq!(first_json["model"], "gpt-5.4");
+    assert_eq!(first_json["effort"], "high");
+
+    // Switch model & effort for the next turn without restarting or losing the session.
+    runtime
+        .set_thread_execution_settings(
+            thread,
+            None,
+            Some(Some("gpt-5.4-mini".into())),
+            Some(Some("low".into())),
+        )
+        .await
+        .unwrap();
+    let second = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    let second_json: serde_json::Value = serde_json::from_str(&second.response).unwrap();
+    assert_eq!(second_json["model"], "gpt-5.4-mini");
+    assert_eq!(second_json["effort"], "low");
+
+    runtime.shutdown().await;
+}
+
+/// Verifies Codex `turn/start` input delivery: sends data URL image entries for raster images,
+/// degrades non-images (PDF/text) to appended claimed paths, and preserves leading `/command` text.
+#[tokio::test]
+async fn codex_delivers_data_url_images_and_degrades_non_images_to_paths() {
+    const TINY_PNG_BASE64: &str =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex.js");
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(CodexAdapter);
+    let runtime = AgentRuntime::open(&database, [adapter]).unwrap();
+    let limit = Duration::from_secs(25);
+
+    let thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: ProviderSettings {
+                provider: "codex".into(),
+                executable_path: Some(peer),
+                server_url: None,
+            },
+            permission_mode: Some(PermissionMode::ReadOnly),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap()
+        .id;
+
+    let pdf_path = folder.path().join("spec.pdf");
+    std::fs::write(&pdf_path, b"%PDF-1.4\n<< /Type /Page >>\n").unwrap();
+
+    let staged_img = runtime
+        .stage_attachment(
+            thread.to_string(),
+            None,
+            StageAttachmentInput::InlineBytes {
+                file_name: "ui.png".into(),
+                mime_type: Some("image/png".into()),
+                data_base64: TINY_PNG_BASE64.into(),
+                source: TurnAttachmentSource::Paste,
+            },
+        )
+        .await
+        .unwrap();
+    let staged_pdf = runtime
+        .stage_attachment(
+            thread.to_string(),
+            None,
+            StageAttachmentInput::LocalFile {
+                path: pdf_path.to_string_lossy().into_owned(),
+                source: TurnAttachmentSource::Picker,
+            },
+        )
+        .await
+        .unwrap();
+
+    let to_meta = |s: &doot_agent_runtime::model::StagedAttachment| TurnAttachmentMeta {
+        id: s.id.clone(),
+        file_name: s.file_name.clone(),
+        mime_type: s.mime_type.clone(),
+        size_bytes: s.size_bytes,
+        source: s.source,
+        delivery: TurnAttachmentDelivery::PathReference,
+        claimed_path: None,
+        thumbnail_data_url: s.thumbnail_data_url.clone(),
+    };
+
+    let turn_id = Uuid::new_v4();
+    runtime
+        .send_turn(
+            thread,
+            turn_id,
+            TurnInput {
+                prompt: "/inspect-attachments analyze".into(),
+                attachments: vec![to_meta(&staged_img), to_meta(&staged_pdf)],
+                references: Vec::new(),
+                permission_mode: PermissionMode::ReadOnly,
+                model_id: None,
+                reasoning_effort: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let deadline = tokio::time::Instant::now() + limit;
+    let completed = loop {
+        let snap = runtime.snapshot(thread).await.unwrap();
+        if let Some(turn) = snap.turns.iter().find(|t| t.id == turn_id)
+            && turn.status.is_terminal()
+        {
+            break turn.clone();
+        }
+        assert!(tokio::time::Instant::now() < deadline, "codex attachment turn timed out");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert_eq!(completed.status, TurnStatus::Completed, "{:?}", completed.error);
+    let payload: serde_json::Value = serde_json::from_str(&completed.response).unwrap();
+    let items = payload["input"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "expected 1 text item + 1 inline image item");
+    let text = items[0]["text"].as_str().unwrap();
+    assert!(text.starts_with("/inspect-attachments analyze"));
+    assert!(text.contains("ui.png"));
+    assert!(text.contains("spec.pdf"));
+    assert_eq!(items[1]["type"], "image");
+    assert_eq!(items[1]["urlPrefix"], "data:image/png;base64,iVBORw0KGg");
 
     runtime.shutdown().await;
 }

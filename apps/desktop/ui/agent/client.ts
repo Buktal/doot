@@ -10,7 +10,11 @@ import {
   BROWSER_PREVIEW_UNAVAILABLE_REASON,
   HISTORY_PAGE_MAX_BYTES,
   HISTORY_PAGE_MAX_TURNS,
+  MAX_STAGING_CONCURRENCY_PER_SCOPE,
   MAX_THREAD_TITLE_CHARS,
+  MAX_TURN_ATTACHMENTS,
+  MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
+  OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES,
   RUNTIME_ERROR_REQUEST_CLOSED,
   RUNTIME_ERROR_TURN_NOT_ACTIVE,
 } from "./runtimeConstants";
@@ -24,8 +28,13 @@ import type {
   DeleteThreadResult,
   HistoryPageDirection,
   InteractionReply,
+  PermissionMode,
+  ProviderCatalogSnapshot,
+  ProviderDescription,
   ProviderSettings,
   ProviderStatus,
+  StageAttachmentInput,
+  StagedAttachment,
   StorageQuotaStatus,
   StreamMessage,
   Thread,
@@ -36,15 +45,23 @@ import type {
   ThreadSearchQuery,
   ThreadSearchResponse,
   ThreadSnapshot,
+  TurnInput,
   TurnItemDetail,
   Workspace,
+  WorkspaceFileSearchResponse,
+  WorkspaceReference,
+  WorkspaceReferenceValidation,
 } from "./types";
 
 export {
   BROWSER_PREVIEW_UNAVAILABLE_REASON,
   HISTORY_PAGE_MAX_BYTES,
   HISTORY_PAGE_MAX_TURNS,
+  MAX_STAGING_CONCURRENCY_PER_SCOPE,
   MAX_THREAD_TITLE_CHARS,
+  MAX_TURN_ATTACHMENTS,
+  MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
+  OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES,
   RUNTIME_ERROR_REQUEST_CLOSED,
   RUNTIME_ERROR_TURN_NOT_ACTIVE,
   type ThreadSubscriptionHandle,
@@ -55,11 +72,25 @@ function resolveAgentTransport(): AgentTransport {
   return isTauri() ? tauriAgentAdapter : previewAgentAdapter;
 }
 
+// Lists all registered runtime providers and their authoritative capability declarations.
+export function listProviders(): Promise<ProviderDescription[]> {
+  return resolveAgentTransport().listProviders();
+}
+
 // Probes a provider's CLI executable availability, version, and account login status.
 export function probeProvider(
   settings: ProviderSettings,
 ): Promise<ProviderStatus> {
   return resolveAgentTransport().probeProvider(settings);
+}
+
+// Fetches the cached or freshly probed model and native slash-command catalog for one provider + workspace.
+export function listProviderCatalog(params: {
+  settings: ProviderSettings;
+  workspacePath: string;
+  forceRefresh?: boolean;
+}): Promise<ProviderCatalogSnapshot> {
+  return resolveAgentTransport().listProviderCatalog(params);
 }
 
 // Lists all registered local workspaces enriched with live availability and Git metadata.
@@ -83,6 +114,24 @@ export function relocateWorkspace(
 // Removes an empty workspace from the recent list when no threads (active or archived) are bound to it.
 export function removeWorkspace(workspaceId: string): Promise<void> {
   return resolveAgentTransport().removeWorkspace(workspaceId);
+}
+
+// Searches files and directories inside a local workspace for `@` reference completion.
+export function searchWorkspaceFiles(params: {
+  workspacePath: string;
+  query: string;
+  forceRescan?: boolean;
+  limit?: number;
+}): Promise<WorkspaceFileSearchResponse> {
+  return resolveAgentTransport().searchWorkspaceFiles(params);
+}
+
+// Batch-validates structured workspace references before turn submission.
+export function validateWorkspaceReferences(params: {
+  workspacePath: string;
+  references: WorkspaceReference[];
+}): Promise<WorkspaceReferenceValidation[]> {
+  return resolveAgentTransport().validateWorkspaceReferences(params);
 }
 
 // Lists all active (non-archived) persisted threads ordered pinned-first, then by recency.
@@ -116,6 +165,24 @@ export function setThreadPinned(params: {
   pinned: boolean;
 }): Promise<Thread> {
   return resolveAgentTransport().setThreadPinned(params);
+}
+
+// Updates a single thread's persisted permission mode without affecting other threads or provider defaults.
+export function setThreadPermissionMode(params: {
+  threadId: string;
+  permissionMode: PermissionMode;
+}): Promise<Thread> {
+  return resolveAgentTransport().setThreadPermissionMode(params);
+}
+
+// Updates a single thread's persisted execution settings (permission mode, model, and/or reasoning effort).
+export function setThreadExecutionSettings(params: {
+  threadId: string;
+  permissionMode?: PermissionMode;
+  modelId?: string | null;
+  reasoningEffort?: string | null;
+}): Promise<Thread> {
+  return resolveAgentTransport().setThreadExecutionSettings(params);
 }
 
 // Archives an idle thread (auto-unpinning it) while rejecting threads with active turns or pending interactions.
@@ -166,11 +233,34 @@ export function deleteThread(threadId: string): Promise<DeleteThreadResult> {
   return resolveAgentTransport().deleteThread(threadId);
 }
 
+// Phase-1 attachment staging into the managed `attachments/staged/` directory.
+export function stageAttachment(params: {
+  scopeKey: string;
+  stagingId?: string | null;
+  input: StageAttachmentInput;
+}): Promise<StagedAttachment> {
+  return resolveAgentTransport().stageAttachment(params);
+}
+
+// Aborts an in-flight attachment staging operation or removes an already-staged pending file.
+export function cancelStagedAttachment(attachmentId: string): Promise<void> {
+  return resolveAgentTransport().cancelStagedAttachment(attachmentId);
+}
+
+// Fetches a bounded base64 `data:` image preview URL for a staged or claimed attachment.
+export function getAttachmentPreview(params: {
+  threadId: string | null;
+  attachmentId: string;
+}): Promise<string | null> {
+  return resolveAgentTransport().getAttachmentPreview(params);
+}
+
 // Submits one user turn with a caller-generated idempotent turnId to prevent duplicate execution.
 export function sendTurn(params: {
   threadId: string;
   turnId: string;
   prompt: string;
+  input?: TurnInput;
 }): Promise<void> {
   return resolveAgentTransport().sendTurn(params);
 }

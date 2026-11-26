@@ -10,8 +10,10 @@ import {
   type DesktopSettings,
   type DesktopSettingsPatch,
   type HostPlatform,
+  type WindowDragDropEvent,
 } from "../shell";
 import type { AgentTransport, ShellTransport } from "../transport";
+import type { StageAttachmentInput, StagedAttachment } from "../types";
 import {
   formatPreviewExportContent,
   sanitizePreviewExportFileName,
@@ -19,15 +21,19 @@ import {
 import {
   previewArchiveThread,
   previewBatchDeleteImpact,
+  previewCancelStagedAttachment,
   previewCreateThread,
   previewDeleteArchivedThreads,
   previewDeleteThread,
   previewExportThread,
+  previewGetAttachmentPreview,
   previewGetThreadHistoryAroundTurn,
   previewGetThreadHistoryPage,
   previewGetTurnItemDetail,
   previewInterruptTurn,
   previewListArchivedThreads,
+  previewListProviderCatalog,
+  previewListProviders,
   previewListThreads,
   previewListWorkspaces,
   previewRegisterWorkspace,
@@ -37,11 +43,16 @@ import {
   previewRespondInteraction,
   previewRestoreThread,
   previewSearchThreads,
+  previewSearchWorkspaceFiles,
   previewSendTurn,
+  previewSetThreadExecutionSettings,
+  previewSetThreadPermissionMode,
   previewSetThreadPinned,
   previewSingleDeleteImpact,
+  previewStageAttachment,
   previewSubscribeStorageQuota,
   previewSubscribeThread,
+  previewValidateWorkspaceReferences,
 } from "./runtime";
 import { searchPreviewThreads } from "./search";
 import {
@@ -50,8 +61,11 @@ import {
   type PreviewSeedThreadData,
   pushPreviewStreamMessage,
   resetPreviewRuntimeData,
+  seedPreviewProviderCatalog,
   seedPreviewRuntimeData,
   seedPreviewStorageQuota,
+  seedPreviewWorkspaceFiles,
+  setPreviewProviderCatalogFetcher,
 } from "./store";
 
 export {
@@ -61,11 +75,63 @@ export {
   resetPreviewRuntimeData,
   sanitizePreviewExportFileName,
   searchPreviewThreads,
+  seedPreviewProviderCatalog,
   seedPreviewRuntimeData,
   seedPreviewStorageQuota,
+  seedPreviewWorkspaceFiles,
+  setPreviewProviderCatalogFetcher,
 };
 
-let previewSettings: DesktopSettings = DEFAULT_DESKTOP_SETTINGS;
+let previewSettings: DesktopSettings | null = null;
+const previewDragDropListeners = new Set<
+  (event: WindowDragDropEvent) => void
+>();
+let previewStageAttachmentOverride:
+  | ((params: {
+      scopeKey: string;
+      stagingId?: string | null;
+      input: StageAttachmentInput;
+    }) => Promise<StagedAttachment>)
+  | null = null;
+let previewPickAttachmentsOverride: (() => Promise<string[]>) | null = null;
+
+// Lazily initializes preview settings to avoid ESM circular-import TDZ errors with `../shell`.
+function currentPreviewSettings(): DesktopSettings {
+  if (previewSettings === null) {
+    previewSettings = DEFAULT_DESKTOP_SETTINGS;
+  }
+  return previewSettings;
+}
+
+// Installs an optional test interceptor for preview attachment staging (non-Tauri tests only).
+export function setPreviewStageAttachmentHandler(
+  handler:
+    | ((params: {
+        scopeKey: string;
+        stagingId?: string | null;
+        input: StageAttachmentInput;
+      }) => Promise<StagedAttachment>)
+    | null,
+): void {
+  if (isTauri()) return;
+  previewStageAttachmentOverride = handler;
+}
+
+// Installs an optional test interceptor for native attachment file picker in non-Tauri tests.
+export function setPreviewPickAttachmentsHandler(
+  handler: (() => Promise<string[]>) | null,
+): void {
+  if (isTauri()) return;
+  previewPickAttachmentsOverride = handler;
+}
+
+// Emits a synthetic native window drag-drop event to registered preview listeners in tests.
+export function emitPreviewDragDropEvent(event: WindowDragDropEvent): void {
+  if (isTauri()) return;
+  for (const listener of previewDragDropListeners) {
+    listener(event);
+  }
+}
 
 // Detects the runtime platform when previewed outside Tauri.
 function detectBrowserPlatform(): HostPlatform {
@@ -83,10 +149,12 @@ export function seedPreviewSettings(patch: DesktopSettingsPatch): void {
 
 /** In-memory browser-preview adapter implementing `AgentTransport`. */
 export const previewAgentAdapter: AgentTransport = {
+  listProviders: async () => previewListProviders(),
   probeProvider: async () => ({
     status: "unavailable",
     reason: BROWSER_PREVIEW_UNAVAILABLE_REASON,
   }),
+  listProviderCatalog: async (params) => previewListProviderCatalog(params),
   listWorkspaces: async () => previewListWorkspaces(),
   registerWorkspace: async (path) => previewRegisterWorkspace(path),
   relocateWorkspace: async (workspaceId, path) =>
@@ -94,6 +162,9 @@ export const previewAgentAdapter: AgentTransport = {
   removeWorkspace: async (workspaceId) => {
     previewRemoveWorkspace(workspaceId);
   },
+  searchWorkspaceFiles: async (params) => previewSearchWorkspaceFiles(params),
+  validateWorkspaceReferences: async (params) =>
+    previewValidateWorkspaceReferences(params),
   listThreads: async () => previewListThreads(),
   searchThreads: async (query) => previewSearchThreads(query),
   createThread: async (input) => previewCreateThread(input),
@@ -101,6 +172,10 @@ export const previewAgentAdapter: AgentTransport = {
     previewRenameThread(params.threadId, params.title),
   setThreadPinned: async (params) =>
     previewSetThreadPinned(params.threadId, params.pinned),
+  setThreadPermissionMode: async (params) =>
+    previewSetThreadPermissionMode(params.threadId, params.permissionMode),
+  setThreadExecutionSettings: async (params) =>
+    previewSetThreadExecutionSettings(params),
   archiveThread: async (threadId) => previewArchiveThread(threadId),
   restoreThread: async (threadId) => previewRestoreThread(threadId),
   listArchivedThreads: async (query) => previewListArchivedThreads(query),
@@ -110,6 +185,14 @@ export const previewAgentAdapter: AgentTransport = {
     previewDeleteArchivedThreads(threadIds),
   previewThreadDelete: async (threadId) => previewSingleDeleteImpact(threadId),
   deleteThread: async (threadId) => previewDeleteThread(threadId),
+  stageAttachment: async (params) =>
+    previewStageAttachmentOverride
+      ? previewStageAttachmentOverride(params)
+      : previewStageAttachment(params),
+  cancelStagedAttachment: async (attachmentId) => {
+    previewCancelStagedAttachment(attachmentId);
+  },
+  getAttachmentPreview: async (params) => previewGetAttachmentPreview(params),
   sendTurn: async (params) => {
     previewSendTurn(params);
   },
@@ -142,13 +225,21 @@ export const previewAgentAdapter: AgentTransport = {
 
 /** Browser-preview adapter implementing `ShellTransport` outside Tauri. */
 export const previewShellAdapter: ShellTransport = {
-  getDesktopSettings: async () => previewSettings,
+  getDesktopSettings: async () => currentPreviewSettings(),
   updateDesktopSettings: async (patch) => {
-    previewSettings = applySettingsPatch(previewSettings, patch);
+    previewSettings = applySettingsPatch(currentPreviewSettings(), patch);
     return previewSettings;
   },
   pickProviderExecutable: async () => null,
   pickWorkspaceDirectory: async () => null,
+  pickAttachments: async () =>
+    previewPickAttachmentsOverride ? previewPickAttachmentsOverride() : [],
+  subscribeDragDrop: async (onEvent) => {
+    previewDragDropListeners.add(onEvent);
+    return () => {
+      previewDragDropListeners.delete(onEvent);
+    };
+  },
   openProviderDocs: async () => {},
   openExternalUrl: async (validatedUrl) => {
     window.open(validatedUrl, "_blank", "noopener,noreferrer");

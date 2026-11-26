@@ -4,11 +4,14 @@ use std::{path::Path, sync::Arc, time::Duration};
 use doot_adapter_claude::ClaudeAdapter;
 use doot_agent_runtime::{
     INTERRUPTED_BY_EXIT_REASON, RuntimeError,
-    model::{CreateThread, Interaction, InteractionReply, ThreadChange, TurnItem},
+    model::{
+        CreateThread, Interaction, InteractionReply, StageAttachmentInput, ThreadChange,
+        TurnAttachmentDelivery, TurnAttachmentMeta, TurnAttachmentSource, TurnInput, TurnItem,
+    },
 };
 use doot_provider_api::{
-    FailureCategory, PlanStepStatus, ProviderAdapter, ProviderSettings, ToolCallStatus, ToolKind,
-    TurnStatus,
+    FailureCategory, PermissionMode, PlanStepStatus, ProviderAdapter, ProviderSettings,
+    ToolCallStatus, ToolKind, TurnStatus,
 };
 use doot_runtime_testing::{new_thread, protocol_round_trip, send_complete};
 use tokio::time::timeout;
@@ -45,6 +48,9 @@ async fn claude_replays_structured_events_subagent_filtering_and_failures() {
                 executable_path: Some(fixture),
                 server_url: None,
             },
+            permission_mode: None,
+            model_id: None,
+            reasoning_effort: None,
         })
         .await
         .unwrap()
@@ -169,6 +175,434 @@ async fn claude_replays_structured_events_subagent_filtering_and_failures() {
     assert_eq!(failure.code.as_deref(), Some("rate_limit"));
     assert!(failure.retryable);
     assert!(failure.summary.contains("429"));
+
+    runtime.shutdown().await;
+}
+
+/// Verifies Claude permission enforcement across all 4 modes:
+/// `read_only` hard-denies Write without prompting UI, `ask`/`auto_edit`/`full_access` map SDK flags,
+/// changing permission mode restarts and resumes the native session, and workspace settings disabling
+/// bypass mode fail closed without passing `--dangerously-skip-permissions`.
+#[tokio::test]
+async fn claude_enforces_permission_modes_restart_resume_and_bypass_fail_closed() {
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let bridge = dunce::canonicalize(crate_root.join("bridge/dist/claude-bridge.mjs")).unwrap();
+    let fixture = crate_root.join("tests/fixtures/claude-cli.js");
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(ClaudeAdapter::new(bridge.clone()));
+    let runtime = doot_agent_runtime::AgentRuntime::open(&database, [adapter]).unwrap();
+    let limit = Duration::from_secs(25);
+
+    // 1. Thread starts in `read_only`: inspect CLI flags and verify Write is hard-denied with zero approval UI.
+    let thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: ProviderSettings {
+                provider: "claude".into(),
+                executable_path: Some(fixture.clone()),
+                server_url: None,
+            },
+            permission_mode: Some(PermissionMode::ReadOnly),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let mut sub = runtime.subscribe(thread).await.unwrap();
+
+    let ro_policy_turn = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    assert_eq!(ro_policy_turn.status, TurnStatus::Completed, "{:?}", ro_policy_turn.error);
+    let ro_policy: serde_json::Value = serde_json::from_str(&ro_policy_turn.response).unwrap();
+    assert!(ro_policy["tools"].as_str().unwrap_or("").contains("Read"));
+    assert!(
+        ro_policy["disallowedTools"]
+            .as_str()
+            .unwrap_or("")
+            .contains("Write")
+    );
+    assert_eq!(ro_policy["dangerouslySkipPermissions"], false);
+    let ro_pid = ro_policy["pid"].as_i64().unwrap();
+    let initial_session = runtime
+        .snapshot(thread)
+        .await
+        .unwrap()
+        .thread
+        .native_session
+        .expect("expected native session binding");
+
+    // Attempting a Write tool call in `read_only` must be hard-denied immediately without opening an interaction.
+    let denied_turn = send_complete(&runtime, thread, Uuid::new_v4(), "write", limit).await;
+    assert_eq!(denied_turn.status, TurnStatus::Completed);
+    assert_eq!(denied_turn.response, "Declined");
+    while let Ok(ev) = sub.events.try_recv() {
+        assert!(
+            !matches!(ev.change, ThreadChange::InteractionOpened { .. }),
+            "read_only must hard-deny Write without opening an approval interaction"
+        );
+    }
+
+    // 2. Switch to `auto_edit` on the SAME thread: bridge must restart query (new PID) and pass `--resume`.
+    runtime
+        .set_thread_permission_mode(thread, PermissionMode::AutoEdit)
+        .await
+        .unwrap();
+    let auto_turn = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    assert_eq!(auto_turn.status, TurnStatus::Completed, "{:?}", auto_turn.error);
+    let auto_policy: serde_json::Value = serde_json::from_str(&auto_turn.response).unwrap();
+    assert_eq!(auto_policy["permissionMode"], "acceptEdits");
+    assert_eq!(auto_policy["dangerouslySkipPermissions"], false);
+    assert_eq!(auto_policy["resume"].as_str(), Some(initial_session.as_str()));
+    assert_ne!(auto_policy["pid"].as_i64().unwrap(), ro_pid);
+
+    // 3. Switch to `full_access`: passes `bypassPermissions` + `--dangerously-skip-permissions`.
+    runtime
+        .set_thread_permission_mode(thread, PermissionMode::FullAccess)
+        .await
+        .unwrap();
+    let full_turn = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    assert_eq!(full_turn.status, TurnStatus::Completed, "{:?}", full_turn.error);
+    let full_policy: serde_json::Value = serde_json::from_str(&full_turn.response).unwrap();
+    assert_eq!(full_policy["permissionMode"], "bypassPermissions");
+    assert_eq!(full_policy["dangerouslySkipPermissions"], true);
+
+    // 4. Local workspace settings disabling bypass mode must fail closed on `full_access`.
+    let restricted_ws = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(restricted_ws.path().join(".claude")).unwrap();
+    std::fs::write(
+        restricted_ws.path().join(".claude/settings.json"),
+        r#"{"permissions":{"disableBypassPermissionsMode":"disable"}}"#,
+    )
+    .unwrap();
+    let restricted_thread = runtime
+        .create_thread(CreateThread {
+            workspace: restricted_ws.path().into(),
+            provider: ProviderSettings {
+                provider: "claude".into(),
+                executable_path: Some(fixture),
+                server_url: None,
+            },
+            permission_mode: Some(PermissionMode::FullAccess),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let downgraded = send_complete(
+        &runtime,
+        restricted_thread,
+        Uuid::new_v4(),
+        "inspect-policy",
+        limit,
+    )
+    .await;
+    assert_eq!(downgraded.status, TurnStatus::Completed, "{:?}", downgraded.error);
+    let downgraded_policy: serde_json::Value = serde_json::from_str(&downgraded.response).unwrap();
+    assert_ne!(downgraded_policy["permissionMode"], "bypassPermissions");
+    assert_eq!(downgraded_policy["dangerouslySkipPermissions"], false);
+
+    runtime.shutdown().await;
+}
+
+/// Verifies Claude on-demand catalog discovery (models, effort levels, vision, native slash commands),
+/// live `setModel` hot-switching, effort change restart-and-resume preserving `native_session`,
+/// and verbatim `/<cmd> [args]` passthrough at prompt start.
+#[tokio::test]
+async fn claude_discovers_catalog_switches_model_effort_and_passes_slash_commands_verbatim() {
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let bridge = dunce::canonicalize(crate_root.join("bridge/dist/claude-bridge.mjs")).unwrap();
+    let fixture = crate_root.join("tests/fixtures/claude-cli.js");
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(ClaudeAdapter::new(bridge));
+    let runtime = doot_agent_runtime::AgentRuntime::open(&database, [adapter]).unwrap();
+    let limit = Duration::from_secs(25);
+    let settings = ProviderSettings {
+        provider: "claude".into(),
+        executable_path: Some(fixture),
+        server_url: None,
+    };
+
+    // 1. On-demand catalog query returns dynamic models (excluding synthetic `default`) & native slash commands.
+    let catalog = runtime
+        .list_provider_catalog(settings.clone(), folder.path().into(), false)
+        .await
+        .unwrap();
+    assert!(!catalog.stale);
+    assert!(catalog.error.is_none());
+    let model_ids: Vec<&str> = catalog.models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(model_ids, vec!["claude-sonnet-4-6", "claude-opus-4-6"]);
+    assert!(catalog.models[0].supports_vision);
+    assert_eq!(
+        catalog.models[1].effort_levels,
+        vec!["low", "medium", "high", "max"]
+    );
+    let cmd_names: Vec<&str> = catalog
+        .slash_commands
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(cmd_names, vec!["review", "init"]);
+
+    // 2. Create thread with initial model + effort, inspect policy, then hot-switch model only (same PID).
+    let thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: settings,
+            permission_mode: Some(PermissionMode::ReadOnly),
+            model_id: Some("claude-sonnet-4-6".into()),
+            reasoning_effort: Some("medium".into()),
+        })
+        .await
+        .unwrap()
+        .id;
+
+    let first = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    assert_eq!(first.status, TurnStatus::Completed, "{:?}", first.error);
+    let first_policy: serde_json::Value = serde_json::from_str(&first.response).unwrap();
+    assert_eq!(first_policy["model"], "claude-sonnet-4-6");
+    assert_eq!(first_policy["effort"], "medium");
+    let initial_pid = first_policy["pid"].as_i64().unwrap();
+    let initial_session = runtime
+        .snapshot(thread)
+        .await
+        .unwrap()
+        .thread
+        .native_session
+        .expect("expected native session");
+
+    // Hot-switch model only via setModel without restarting process.
+    runtime
+        .set_thread_execution_settings(thread, None, Some(Some("claude-opus-4-6".into())), None)
+        .await
+        .unwrap();
+    let hot = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    let hot_policy: serde_json::Value = serde_json::from_str(&hot.response).unwrap();
+    assert_eq!(hot_policy["pid"].as_i64().unwrap(), initial_pid);
+    assert_eq!(hot_policy["hotSwitchedModel"], "claude-opus-4-6");
+
+    // Changing effort restarts SDK query preserving `--resume <native_session>` and `--effort max`.
+    runtime
+        .set_thread_execution_settings(thread, None, None, Some(Some("max".into())))
+        .await
+        .unwrap();
+    let restarted = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    let restarted_policy: serde_json::Value = serde_json::from_str(&restarted.response).unwrap();
+    assert_ne!(restarted_policy["pid"].as_i64().unwrap(), initial_pid);
+    assert_eq!(restarted_policy["effort"], "max");
+    assert_eq!(restarted_policy["model"], "claude-opus-4-6");
+    assert_eq!(
+        restarted_policy["resume"].as_str(),
+        Some(initial_session.as_str())
+    );
+
+    // 3. Verbatim native `/<cmd> [args]` passthrough without prepended prefix text.
+    let slash_turn = send_complete(
+        &runtime,
+        thread,
+        Uuid::new_v4(),
+        "/review src/main.rs --strict",
+        limit,
+    )
+    .await;
+    assert_eq!(slash_turn.status, TurnStatus::Completed);
+    assert_eq!(slash_turn.response, "VERBATIM:/review src/main.rs --strict");
+
+    runtime.shutdown().await;
+}
+
+/// Verifies Claude attachment delivery: preserves leading `/command`, appends all claimed paths,
+/// inlines PNG images and PDFs within the 28 MiB / 100-page session budget, and degrades over-budget PDFs
+/// and generic text files to path-only references.
+#[tokio::test]
+async fn claude_delivers_inline_images_budgeted_pdfs_and_degrades_over_budget_pdfs() {
+    const TINY_PNG_BASE64: &str =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let bridge = dunce::canonicalize(crate_root.join("bridge/dist/claude-bridge.mjs")).unwrap();
+    let fixture = crate_root.join("tests/fixtures/claude-cli.js");
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(ClaudeAdapter::new(bridge));
+    let runtime = doot_agent_runtime::AgentRuntime::open(&database, [adapter]).unwrap();
+    let limit = Duration::from_secs(25);
+
+    let thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: ProviderSettings {
+                provider: "claude".into(),
+                executable_path: Some(fixture),
+                server_url: None,
+            },
+            permission_mode: Some(PermissionMode::ReadOnly),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap()
+        .id;
+
+    // Create a 3-page PDF, a 99-page PDF, and a plain text log.
+    let small_pdf = folder.path().join("brief.pdf");
+    std::fs::write(
+        &small_pdf,
+        b"%PDF-1.4\n<< /Type /Pages /Count 3 >>\n<< /Type /Page >>\n<< /Type /Page >>\n<< /Type /Page >>\n",
+    )
+    .unwrap();
+    let big_pdf = folder.path().join("manual.pdf");
+    std::fs::write(&big_pdf, b"%PDF-1.4\n<< /Type /Pages /Count 99 >>\n").unwrap();
+    let note_txt = folder.path().join("notes.txt");
+    std::fs::write(&note_txt, "hello notes").unwrap();
+
+    let staged_img = runtime
+        .stage_attachment(
+            thread.to_string(),
+            None,
+            StageAttachmentInput::InlineBytes {
+                file_name: "shot.png".into(),
+                mime_type: Some("image/png".into()),
+                data_base64: TINY_PNG_BASE64.into(),
+                source: TurnAttachmentSource::Paste,
+            },
+        )
+        .await
+        .unwrap();
+    let staged_pdf = runtime
+        .stage_attachment(
+            thread.to_string(),
+            None,
+            StageAttachmentInput::LocalFile {
+                path: small_pdf.to_string_lossy().into_owned(),
+                source: TurnAttachmentSource::Picker,
+            },
+        )
+        .await
+        .unwrap();
+    let staged_txt = runtime
+        .stage_attachment(
+            thread.to_string(),
+            None,
+            StageAttachmentInput::LocalFile {
+                path: note_txt.to_string_lossy().into_owned(),
+                source: TurnAttachmentSource::Drop,
+            },
+        )
+        .await
+        .unwrap();
+
+    let to_meta = |s: &doot_agent_runtime::model::StagedAttachment| TurnAttachmentMeta {
+        id: s.id.clone(),
+        file_name: s.file_name.clone(),
+        mime_type: s.mime_type.clone(),
+        size_bytes: s.size_bytes,
+        source: s.source,
+        delivery: TurnAttachmentDelivery::PathReference,
+        claimed_path: None,
+        thumbnail_data_url: s.thumbnail_data_url.clone(),
+    };
+
+    // Turn 1: image + 3-page PDF inline; txt degrades to path; leading `/inspect-attachments` preserved.
+    let turn1 = Uuid::new_v4();
+    runtime
+        .send_turn(
+            thread,
+            turn1,
+            TurnInput {
+                prompt: "/inspect-attachments check these".into(),
+                attachments: vec![to_meta(&staged_img), to_meta(&staged_pdf), to_meta(&staged_txt)],
+                references: Vec::new(),
+                permission_mode: PermissionMode::ReadOnly,
+                model_id: None,
+                reasoning_effort: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let t1 = timeout(limit, async {
+        loop {
+            let snap = runtime.snapshot(thread).await.unwrap();
+            if let Some(turn) = snap.turns.iter().find(|t| t.id == turn1)
+                && turn.status.is_terminal()
+            {
+                return turn.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(t1.status, TurnStatus::Completed, "{:?}", t1.error);
+    let payload1: serde_json::Value = serde_json::from_str(&t1.response).unwrap();
+    assert_eq!(payload1["isArray"], true);
+    let blocks1 = payload1["blocks"].as_array().unwrap();
+    assert_eq!(blocks1.len(), 3, "expected text + image + pdf document blocks");
+    let text1 = blocks1[0]["text"].as_str().unwrap();
+    assert!(
+        text1.starts_with("/inspect-attachments check these"),
+        "leading slash command must never be prefixed: {text1}"
+    );
+    assert!(text1.contains("shot.png"));
+    assert!(text1.contains("brief.pdf"));
+    assert!(text1.contains("notes.txt"));
+    assert_eq!(blocks1[1]["type"], "image");
+    assert_eq!(blocks1[1]["mediaType"], "image/png");
+    assert_eq!(blocks1[2]["type"], "document");
+    assert_eq!(blocks1[2]["mediaType"], "application/pdf");
+
+    // Turn 2: 99-page PDF exceeds remaining 97-page session budget -> degrades cleanly to path-only.
+    let staged_big_pdf = runtime
+        .stage_attachment(
+            thread.to_string(),
+            None,
+            StageAttachmentInput::LocalFile {
+                path: big_pdf.to_string_lossy().into_owned(),
+                source: TurnAttachmentSource::Picker,
+            },
+        )
+        .await
+        .unwrap();
+    let turn2 = Uuid::new_v4();
+    runtime
+        .send_turn(
+            thread,
+            turn2,
+            TurnInput {
+                prompt: "/inspect-attachments second".into(),
+                attachments: vec![to_meta(&staged_big_pdf)],
+                references: Vec::new(),
+                permission_mode: PermissionMode::ReadOnly,
+                model_id: None,
+                reasoning_effort: None,
+            },
+        )
+        .await
+        .unwrap();
+    let t2 = timeout(limit, async {
+        loop {
+            let snap = runtime.snapshot(thread).await.unwrap();
+            if let Some(turn) = snap.turns.iter().find(|t| t.id == turn2)
+                && turn.status.is_terminal()
+            {
+                return turn.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(t2.status, TurnStatus::Completed, "{:?}", t2.error);
+    let payload2: serde_json::Value = serde_json::from_str(&t2.response).unwrap();
+    assert_eq!(
+        payload2["isArray"], false,
+        "over-budget PDF must degrade to text path reference only"
+    );
+    let text2 = payload2["blocks"][0]["text"].as_str().unwrap();
+    assert!(text2.starts_with("/inspect-attachments second"));
+    assert!(text2.contains("manual.pdf"));
 
     runtime.shutdown().await;
 }

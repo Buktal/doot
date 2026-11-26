@@ -67,11 +67,25 @@ impl StorageQuotaConfig {
         ((self.limit_bytes as u128 * self.warning_percent as u128) / 100) as u64
     }
 
-    /// Evaluates SQLite page metrics into a `StorageQuotaStatus` snapshot.
+    /// Evaluates SQLite page metrics (without external attachment bytes) into a `StorageQuotaStatus` snapshot.
+    #[cfg(test)]
     pub(crate) fn evaluate(&self, metrics: SqlitePageMetrics) -> StorageQuotaStatus {
+        self.evaluate_with_attachments(metrics, 0)
+    }
+
+    /// Evaluates SQLite active page bytes plus claimed `attachments/<thread_id>/` bytes into a `StorageQuotaStatus` snapshot.
+    pub(crate) fn evaluate_with_attachments(
+        &self,
+        metrics: SqlitePageMetrics,
+        claimed_attachment_bytes: u64,
+    ) -> StorageQuotaStatus {
         let used_pages = metrics.page_count.saturating_sub(metrics.freelist_count);
-        let used_bytes = used_pages.saturating_mul(metrics.page_size);
-        let total_file_bytes = metrics.page_count.saturating_mul(metrics.page_size);
+        let sqlite_used_bytes = used_pages.saturating_mul(metrics.page_size);
+        let used_bytes = sqlite_used_bytes.saturating_add(claimed_attachment_bytes);
+        let total_file_bytes = metrics
+            .page_count
+            .saturating_mul(metrics.page_size)
+            .saturating_add(claimed_attachment_bytes);
         let reclaimable_bytes = metrics.freelist_count.saturating_mul(metrics.page_size);
         let warning_bytes = self.warning_bytes();
         let read_only = used_bytes >= self.limit_bytes;
@@ -101,10 +115,11 @@ impl StorageQuotaConfig {
 }
 
 impl State {
-    /// Computes the current storage quota snapshot directly from SQLite pager counters.
+    /// Computes the current storage quota snapshot combining SQLite active pages and claimed attachment disk bytes.
     pub(super) fn current_quota_status(&self) -> Result<StorageQuotaStatus, RuntimeError> {
         let metrics = self.store.storage_page_metrics()?;
-        Ok(self.quota.evaluate(metrics))
+        let claimed_bytes = self.attachments.claimed_bytes();
+        Ok(self.quota.evaluate_with_attachments(metrics, claimed_bytes))
     }
 
     /// Rejects write operations (`create_thread`, `send`) when storage consumption reaches the hard limit.

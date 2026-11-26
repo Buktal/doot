@@ -2,17 +2,35 @@
  * Thread turn-execution actions (idempotent send, retry latch, recovery confirmation,
  * turn interruption, archive restore) and pure Escape-to-stop / turn-not-active guards.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   interruptTurn,
   RUNTIME_ERROR_TURN_NOT_ACTIVE,
   sendTurn,
+  setThreadExecutionSettings,
+  setThreadPermissionMode,
 } from "@/agent/client";
 import { threadProjectionStore } from "@/agent/projection";
-import type { Thread, Turn } from "@/agent/types";
+import type {
+  PermissionMode,
+  Thread,
+  Turn,
+  TurnAttachmentMeta,
+  TurnInput,
+  WorkspaceReference,
+} from "@/agent/types";
+import {
+  type ComposerEditorHandle,
+  validateReferencesBeforeSubmit,
+} from "@/features/composer";
 import { useShellStore } from "@/features/shell/shellStore";
-import { isImeComposing } from "@/lib/shortcuts";
 import { extractErrorMessage } from "@/lib/utils";
 import type { ThreadRecoveryBannerModel } from "./recoveryModel";
 import {
@@ -73,13 +91,22 @@ export function shouldEscapeTriggerStop(context: EscapeStopContext): boolean {
 interface UseThreadActionsParams {
   threadId: string;
   projectedThreadId: string;
+  workspacePath: string | null;
+  providerId: string;
+  permissionMode: PermissionMode;
+  modelId: string | null;
+  reasoningEffort: string | null;
   activeTurn: Turn | null;
   latestTurnId: string | null;
   isArchived: boolean;
   quotaReadOnly: boolean;
   workspaceMissing: boolean;
   exitSettling: boolean;
+  attachmentsCanSubmit: boolean;
+  readReadyAttachments: () => TurnAttachmentMeta[];
+  onClearSubmittedAttachments: () => void;
   pendingRecovery: ThreadRecoveryBannerModel | null;
+  composerEditorRef?: RefObject<ComposerEditorHandle | null>;
   dismissRecoveryTurn: (turnId: string) => void;
   onRestoreThread?: (threadId: string) => Promise<Thread | null>;
 }
@@ -88,24 +115,40 @@ interface UseThreadActionsParams {
 export function useThreadActions({
   threadId,
   projectedThreadId,
+  workspacePath,
+  providerId,
+  permissionMode,
+  modelId,
+  reasoningEffort,
   activeTurn,
   latestTurnId,
   isArchived,
   quotaReadOnly,
   workspaceMissing,
   exitSettling,
+  attachmentsCanSubmit,
+  readReadyAttachments,
+  onClearSubmittedAttachments,
   pendingRecovery,
+  composerEditorRef,
   dismissRecoveryTurn,
   onRestoreThread,
 }: UseThreadActionsParams) {
   const { t } = useTranslation();
   const setThreadDraft = useShellStore((state) => state.setThreadDraft);
   const setThreadSendError = useShellStore((state) => state.setThreadSendError);
+  const setProviderExecutionDefaults = useShellStore(
+    (state) => state.setProviderExecutionDefaults,
+  );
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isConfirmingRecovery, setIsConfirmingRecovery] = useState(false);
   const [isInterrupting, setIsInterrupting] = useState(false);
   const [isRestoringArchive, setIsRestoringArchive] = useState(false);
+  const [isUpdatingPermissionMode, setIsUpdatingPermissionMode] =
+    useState(false);
+  const [isUpdatingExecutionSettings, setIsUpdatingExecutionSettings] =
+    useState(false);
   const [retriedFailedTurnId, setRetriedFailedTurnId] = useState<string | null>(
     null,
   );
@@ -128,7 +171,12 @@ export function useThreadActions({
 
   // Re-attaches the live history tail before sending a turn so new turns stream visibly even from an anchored older window.
   const sendTurnOnLatestTail = useCallback(
-    async (params: { threadId: string; turnId: string; prompt: string }) => {
+    async (params: {
+      threadId: string;
+      turnId: string;
+      prompt: string;
+      input?: TurnInput;
+    }) => {
       if (
         threadProjectionStore.getState().projections[params.threadId]
           ?.hasNewerHistory
@@ -181,6 +229,82 @@ export function useThreadActions({
     }
   }, [isRestoringArchive, onRestoreThread, projectedThreadId]);
 
+  // Updates only this thread's persisted permission mode without touching other threads or provider defaults.
+  const handleChangePermissionMode = useCallback(
+    async (nextMode: PermissionMode) => {
+      if (isArchived || exitSettling || isUpdatingPermissionMode) return;
+      if (nextMode === permissionMode) return;
+      setIsUpdatingPermissionMode(true);
+      setThreadSendError(threadId, null);
+      try {
+        await setThreadPermissionMode({
+          threadId: projectedThreadId,
+          permissionMode: nextMode,
+        });
+      } catch (error) {
+        setThreadSendError(
+          threadId,
+          extractErrorMessage(error) || t("permission.updateFailed"),
+        );
+      } finally {
+        setIsUpdatingPermissionMode(false);
+      }
+    },
+    [
+      exitSettling,
+      isArchived,
+      isUpdatingPermissionMode,
+      permissionMode,
+      projectedThreadId,
+      setThreadSendError,
+      t,
+      threadId,
+    ],
+  );
+
+  // Updates only this thread's model & reasoning effort (apply_on_next_turn, permitted even mid-turn).
+  const handleChangeExecutionSettings = useCallback(
+    async (next: {
+      modelId: string | null;
+      reasoningEffort: string | null;
+    }) => {
+      if (isArchived || exitSettling || isUpdatingExecutionSettings) return;
+      if (
+        next.modelId === modelId &&
+        next.reasoningEffort === reasoningEffort
+      ) {
+        return;
+      }
+      setIsUpdatingExecutionSettings(true);
+      setThreadSendError(threadId, null);
+      try {
+        await setThreadExecutionSettings({
+          threadId: projectedThreadId,
+          modelId: next.modelId,
+          reasoningEffort: next.reasoningEffort,
+        });
+      } catch (error) {
+        setThreadSendError(
+          threadId,
+          extractErrorMessage(error) || t("composer.modelPickerUpdateFailed"),
+        );
+      } finally {
+        setIsUpdatingExecutionSettings(false);
+      }
+    },
+    [
+      exitSettling,
+      isArchived,
+      isUpdatingExecutionSettings,
+      modelId,
+      projectedThreadId,
+      reasoningEffort,
+      setThreadSendError,
+      t,
+      threadId,
+    ],
+  );
+
   // Explicitly resumes an interrupted thread only after the user confirms via the recovery card.
   const handleConfirmRecovery = useCallback(async () => {
     if (
@@ -202,6 +326,11 @@ export function useThreadActions({
         turnId: crypto.randomUUID(),
         prompt: pendingRecovery.resumePrompt,
       });
+      void setProviderExecutionDefaults(providerId, {
+        lastPermissionMode: permissionMode,
+        lastModelId: modelId,
+        lastReasoningEffort: reasoningEffort,
+      });
       dismissRecoveryTurn(pendingRecovery.turnId);
     } catch (error) {
       setThreadSendError(
@@ -217,9 +346,14 @@ export function useThreadActions({
     exitSettling,
     isArchived,
     isConfirmingRecovery,
+    modelId,
     pendingRecovery,
+    permissionMode,
+    providerId,
     quotaReadOnly,
+    reasoningEffort,
     sendTurnOnLatestTail,
+    setProviderExecutionDefaults,
     setThreadSendError,
     t,
     threadId,
@@ -251,6 +385,11 @@ export function useThreadActions({
           // Latch the retried turnId BEFORE unlocking submitGuard so rapid clicks before turnAdded cannot fire a duplicate turn.
           retriedFailedTurnIdRef.current = failedTurnId;
           setRetriedFailedTurnId(failedTurnId);
+          void setProviderExecutionDefaults(providerId, {
+            lastPermissionMode: permissionMode,
+            lastModelId: modelId,
+            lastReasoningEffort: reasoningEffort,
+          });
           if (pendingRecovery) dismissRecoveryTurn(pendingRecovery.turnId);
         },
         onFailure: (message) => setThreadSendError(threadId, message),
@@ -263,9 +402,14 @@ export function useThreadActions({
       exitSettling,
       isArchived,
       isConfirmingRecovery,
+      modelId,
       pendingRecovery,
+      permissionMode,
+      providerId,
       quotaReadOnly,
+      reasoningEffort,
       sendTurnOnLatestTail,
+      setProviderExecutionDefaults,
       setThreadSendError,
       submitGuard,
       t,
@@ -274,26 +418,102 @@ export function useThreadActions({
     ],
   );
 
-  // Dispatches one idempotent turn reading live draft state and clearing it before releasing the guard lock.
+  // Validates structured `@` workspace references and ready attachments before dispatching one idempotent turn.
   const handleSend = useCallback(async () => {
     if (
       isArchived ||
       quotaReadOnly ||
       workspaceMissing ||
       activeTurnRunning ||
-      exitSettling
+      exitSettling ||
+      !attachmentsCanSubmit
     ) {
       return;
     }
+
+    const attachments = readReadyAttachments();
+    const liveSnapshot = composerEditorRef?.current?.getSnapshot();
+    const rawPrompt =
+      liveSnapshot?.text ??
+      useShellStore.getState().threadDrafts[threadId] ??
+      "";
+    const structuredReferences: WorkspaceReference[] =
+      liveSnapshot?.references ??
+      useShellStore.getState().threadRichDrafts[threadId]?.references ??
+      [];
+
+    if (
+      rawPrompt.trim().length === 0 &&
+      structuredReferences.length === 0 &&
+      attachments.length === 0
+    ) {
+      return;
+    }
+
+    let validatedReferences: WorkspaceReference[] = [];
+    if (structuredReferences.length > 0) {
+      setIsSubmitting(true);
+      try {
+        const result = await validateReferencesBeforeSubmit({
+          workspacePath,
+          references: structuredReferences,
+          applyValidations: (validations) =>
+            composerEditorRef?.current?.applyReferenceValidations(
+              validations,
+            ) ?? 0,
+        });
+        if (!result.ok) {
+          setThreadSendError(
+            threadId,
+            t("composer.invalidReferencesBlocked", {
+              count: result.invalidCount,
+            }),
+          );
+          return;
+        }
+        validatedReferences = result.references;
+      } catch (error) {
+        setThreadSendError(
+          threadId,
+          extractErrorMessage(error) || t("errors.sendTurnFailed"),
+        );
+        return;
+      } finally {
+        setIsSubmitting(false);
+      }
+    }
+
     await dispatchIdempotentTurn({
       guard: submitGuard,
       threadId,
-      readDraft: () => useShellStore.getState().threadDrafts[threadId] ?? "",
-      send: sendTurnOnLatestTail,
+      readDraft: () => rawPrompt,
+      allowEmptyPrompt:
+        attachments.length > 0 || validatedReferences.length > 0,
+      send: (params) =>
+        sendTurnOnLatestTail({
+          ...params,
+          input: {
+            prompt: params.prompt,
+            attachments,
+            references: validatedReferences,
+            permissionMode,
+            modelId,
+            reasoningEffort,
+          },
+        }),
       onSubmittingChange: setIsSubmitting,
       onBeforeSend: () => setThreadSendError(threadId, null),
       onSuccess: () => {
-        setThreadDraft(threadId, "");
+        setThreadDraft(threadId, "", null);
+        composerEditorRef?.current?.clear();
+        if (attachments.length > 0) {
+          onClearSubmittedAttachments();
+        }
+        void setProviderExecutionDefaults(providerId, {
+          lastPermissionMode: permissionMode,
+          lastModelId: modelId,
+          lastReasoningEffort: reasoningEffort,
+        });
         if (pendingRecovery) dismissRecoveryTurn(pendingRecovery.turnId);
       },
       onFailure: (message) => setThreadSendError(threadId, message),
@@ -301,31 +521,29 @@ export function useThreadActions({
     });
   }, [
     activeTurnRunning,
+    attachmentsCanSubmit,
+    composerEditorRef,
     dismissRecoveryTurn,
     exitSettling,
     isArchived,
+    modelId,
+    onClearSubmittedAttachments,
     pendingRecovery,
+    permissionMode,
+    providerId,
     quotaReadOnly,
+    readReadyAttachments,
+    reasoningEffort,
     sendTurnOnLatestTail,
+    setProviderExecutionDefaults,
     setThreadDraft,
     setThreadSendError,
     submitGuard,
     t,
     threadId,
     workspaceMissing,
+    workspacePath,
   ]);
-
-  // Submits on Enter while yielding cleanly to Shift+Enter newlines and CJK IME composition.
-  const handleComposerKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (isImeComposing(event.nativeEvent)) return;
-      if (event.key === "Enter" && !event.shiftKey) {
-        event.preventDefault();
-        void handleSend();
-      }
-    },
-    [handleSend],
-  );
 
   return {
     submitGuard,
@@ -333,12 +551,15 @@ export function useThreadActions({
     isConfirmingRecovery,
     isInterrupting,
     isRestoringArchive,
+    isUpdatingPermissionMode,
+    isUpdatingExecutionSettings,
     retriedFailedTurnId,
     handleInterrupt,
     handleRestoreArchived,
+    handleChangePermissionMode,
+    handleChangeExecutionSettings,
     handleConfirmRecovery,
     handleRetryTurn,
     handleSend,
-    handleComposerKeyDown,
   };
 }

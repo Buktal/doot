@@ -9,11 +9,44 @@ import { createInterface } from "node:readline";
 
 const CAPABILITIES = {
   loadSession: true,
-  promptCapabilities: {},
+  promptCapabilities: {
+    image: process.argv.includes("--image-cap"),
+  },
   mcpCapabilities: {},
   sessionCapabilities: { resume: {} },
   auth: {},
 };
+
+let currentModel = "gemini-2.5-pro";
+let currentThought = "medium";
+
+function buildConfigOptions() {
+  return [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: currentModel,
+      options: [
+        { value: "gemini-2.5-pro", name: "Gemini 2.5 Pro", description: "High capability model" },
+        { value: "gemini-2.5-flash", name: "Gemini 2.5 Flash", description: "Fast multimodal model" },
+      ],
+    },
+    {
+      id: "thought_level",
+      name: "Thought Level",
+      category: "thought_level",
+      type: "select",
+      currentValue: currentThought,
+      options: [
+        { value: "low", name: "Low" },
+        { value: "medium", name: "Medium" },
+        { value: "high", name: "High" },
+      ],
+    },
+  ];
+}
 
 function send(message) {
   process.stdout.write(JSON.stringify(message) + "\n");
@@ -24,6 +57,7 @@ function result(id, value) {
 }
 
 let session = null;
+let currentMode = "default";
 let cancelled = null;
 let cancellers = [];
 
@@ -212,6 +246,38 @@ async function runPrompt(id, text) {
       chunk(second.outcome.optionId);
       return result(id, { stopReason: "end_turn" });
     }
+    if (text === "perm-read") {
+      const res = await askPermission(
+        { toolCallId: "read-1", title: "Read file", kind: "read", locations: [{ path: "Cargo.toml" }] },
+        WRITE_OPTIONS,
+      );
+      chunk(JSON.stringify({ outcome: res.outcome, mode: currentMode }));
+      return result(id, { stopReason: "end_turn" });
+    }
+    if (text === "perm-edit-in") {
+      const res = await askPermission(
+        { toolCallId: "edit-in", title: "Edit inside", kind: "edit", locations: [{ path: "inside.txt" }] },
+        WRITE_OPTIONS,
+      );
+      chunk(JSON.stringify({ outcome: res.outcome, mode: currentMode }));
+      return result(id, { stopReason: "end_turn" });
+    }
+    if (text === "perm-edit-out") {
+      const res = await askPermission(
+        { toolCallId: "edit-out", title: "Edit outside", kind: "edit", locations: [{ path: "../outside.txt" }] },
+        WRITE_OPTIONS,
+      );
+      chunk(JSON.stringify({ outcome: res.outcome, mode: currentMode }));
+      return result(id, { stopReason: "end_turn" });
+    }
+    if (text === "perm-exec") {
+      const res = await askPermission(
+        { toolCallId: "exec-1", title: "Run shell", kind: "execute", rawInput: { command: "echo hi" } },
+        WRITE_OPTIONS,
+      );
+      chunk(JSON.stringify({ outcome: res.outcome, mode: currentMode }));
+      return result(id, { stopReason: "end_turn" });
+    }
     if (text === "interrupt") {
       chunk("working");
       await cancelledOnce();
@@ -227,6 +293,14 @@ async function runPrompt(id, text) {
         error: { code: -32000, message: "Authentication required" },
       });
       return;
+    }
+    if (text === "inspect-config") {
+      chunk(JSON.stringify({ model: currentModel, thought: currentThought, mode: currentMode }));
+      return result(id, { stopReason: "end_turn" });
+    }
+    if (text.startsWith("/")) {
+      chunk(`VERBATIM:${text}`);
+      return result(id, { stopReason: "end_turn" });
     }
     chunk(text === "resume" ? "resumed" : `echo ${text}`);
     result(id, { stopReason: "end_turn" });
@@ -253,17 +327,64 @@ if (process.argv.includes("--version")) {
           break;
         case "session/new":
           session = randomUUID();
-          result(message.id, { sessionId: session });
+          currentMode = "default";
+          currentModel = "gemini-2.5-pro";
+          currentThought = "medium";
+          result(message.id, {
+            sessionId: session,
+            modes: {
+              availableModes: [
+                { id: "default", name: "Default" },
+                { id: "plan", name: "Plan" },
+              ],
+              currentModeId: currentMode,
+            },
+            configOptions: buildConfigOptions(),
+          });
+          update({
+            sessionUpdate: "available_commands_update",
+            availableCommands: [
+              { name: "plan", description: "Create a plan", input: { hint: "<goal>" } },
+              { name: "review", description: "Review workspace diff" },
+            ],
+          });
+          break;
+        case "session/set_mode":
+          currentMode = message.params.modeId;
+          result(message.id, {});
+          break;
+        case "session/set_config_option":
+          if (message.params.configId === "model") {
+            currentModel = message.params.value;
+          } else if (message.params.configId === "thought_level") {
+            currentThought = message.params.value;
+          }
+          result(message.id, { configOptions: buildConfigOptions() });
           break;
         case "session/resume":
           session = message.params.sessionId;
-          result(message.id, {});
+          result(message.id, { configOptions: buildConfigOptions() });
           break;
         case "session/prompt": {
-          const text = (message.params.prompt ?? [])
+          const blocks = message.params.prompt ?? [];
+          const text = blocks
             .map((block) => block?.text ?? "")
             .join("");
           cancelled = false;
+          if (text.startsWith("/inspect-attachments")) {
+            chunk(
+              JSON.stringify({
+                blocks: blocks.map((block) => ({
+                  type: block.type,
+                  text: block.type === "text" ? block.text : null,
+                  mimeType: block.type === "image" ? block.mimeType : null,
+                  dataLen: block.type === "image" ? (block.data?.length ?? 0) : 0,
+                })),
+              }),
+            );
+            result(message.id, { stopReason: "end_turn" });
+            break;
+          }
           runPrompt(message.id, text);
           break;
         }

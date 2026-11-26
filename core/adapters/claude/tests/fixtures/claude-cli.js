@@ -218,6 +218,41 @@ function emitFailureScenario() {
   });
 }
 
+function readArgValue(flag) {
+  const prefix = flag + "=";
+  for (let i = 0; i < process.argv.length; i += 1) {
+    const arg = process.argv[i];
+    if (arg === flag && i + 1 < process.argv.length) {
+      return process.argv[i + 1];
+    }
+    if (arg.startsWith(prefix)) {
+      return arg.slice(prefix.length);
+    }
+  }
+  return null;
+}
+
+let hotSwitchedModel = null;
+
+function inspectObservedPolicy() {
+  return JSON.stringify({
+    pid: process.pid,
+    argv: process.argv.slice(2),
+    permissionMode: readArgValue("--permission-mode"),
+    tools: readArgValue("--tools"),
+    allowedTools: readArgValue("--allowedTools"),
+    disallowedTools: readArgValue("--disallowedTools"),
+    model: hotSwitchedModel ?? readArgValue("--model"),
+    cliModel: readArgValue("--model"),
+    hotSwitchedModel,
+    effort: readArgValue("--effort"),
+    dangerouslySkipPermissions:
+      process.argv.includes("--dangerously-skip-permissions") ||
+      process.argv.includes("--allow-dangerously-skip-permissions"),
+    resume: readArgValue("--resume"),
+  });
+}
+
 if (process.argv.includes("--version")) {
   console.log("2.1.317 (Claude fixture)");
 } else if (process.argv.includes("auth") && process.argv.includes("status")) {
@@ -244,17 +279,43 @@ if (process.argv.includes("--version")) {
   for await (const line of lines) {
     const message = JSON.parse(line);
     if (message.type === "control_request") {
+      if (message.request?.subtype === "set_model") {
+        hotSwitchedModel = message.request.model ?? null;
+      }
       send({
         type: "control_response",
         response: {
           subtype: "success",
           request_id: message.request_id,
           response: {
-            commands: [],
+            commands: [
+              { name: "review", description: "Review code changes", argumentHint: "[path]" },
+              { name: "init", description: "Initialize CLAUDE.md", argumentHint: "" },
+            ],
             agents: [],
             output_style: "default",
             available_output_styles: ["default"],
-            models: [],
+            models: [
+              {
+                value: "default",
+                displayName: "Default",
+                description: "CLI default",
+              },
+              {
+                value: "claude-sonnet-4-6",
+                displayName: "Claude Sonnet 4.6",
+                description: "Balanced coding model",
+                supportsEffort: true,
+                supportedEffortLevels: ["low", "medium", "high"],
+              },
+              {
+                value: "claude-opus-4-6",
+                displayName: "Claude Opus 4.6",
+                description: "Deep reasoning model",
+                supportsEffort: true,
+                supportedEffortLevels: ["low", "medium", "high", "max"],
+              },
+            ],
             account: {},
           },
         },
@@ -270,6 +331,24 @@ if (process.argv.includes("--version")) {
           : "";
       if (text === "resume") {
         result("resumed");
+      } else if (text === "inspect-policy") {
+        result(inspectObservedPolicy());
+      } else if (text.startsWith("/inspect-attachments")) {
+        result(
+          JSON.stringify({
+            isArray: Array.isArray(content),
+            blocks: Array.isArray(content)
+              ? content.map((part) => ({
+                  type: part.type,
+                  text: part.type === "text" ? part.text : null,
+                  mediaType: part.source?.media_type ?? null,
+                  dataLen: part.source?.data?.length ?? 0,
+                }))
+              : [{ type: "text", text: content, mediaType: null, dataLen: 0 }],
+          }),
+        );
+      } else if (text.startsWith("/")) {
+        result(`VERBATIM:${text}`);
       } else if (text === "structured") {
         emitStructuredScenario();
       } else if (text === "fail") {

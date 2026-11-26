@@ -964,6 +964,7 @@ dependencies = [
  "doot-agent-runtime",
  "doot-provider-api",
  "doot-runtime-testing",
+ "dunce",
  "futures",
  "serde_json",
  "tempfile",

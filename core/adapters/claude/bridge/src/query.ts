@@ -6,8 +6,10 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import { collectCatalogFromQuery, mapClaudeSlashCommands } from "./catalog";
 import { buildProviderFailure } from "./classify";
 import { canUseTool } from "./interactions";
+import type { ClaudeQueryPolicy } from "./policy";
 import {
   bindSession,
   emit,
@@ -26,14 +28,43 @@ import {
 } from "./turns";
 
 export type QueryRun = {
+  policyKey: string;
+  basePolicyKey: string;
+  modelId: string | undefined;
+  catalogSynced: boolean;
   prompts: PassThrough;
   abort: AbortController;
   handle: Query;
   done: Promise<void>;
 };
 
+// Queries the active SDK session for dynamic models and slash commands once per query lifecycle.
+function syncCatalogForQuery(run: QueryRun) {
+  if (run.catalogSynced) return;
+  run.catalogSynced = true;
+  void collectCatalogFromQuery(run.handle)
+    .then((catalog) => {
+      if (catalog.models.length === 0 && catalog.slashCommands.length === 0) {
+        return;
+      }
+      emit({
+        type: "catalogUpdated",
+        models: catalog.models.length > 0 ? catalog.models : null,
+        slashCommands:
+          catalog.slashCommands.length > 0 ? catalog.slashCommands : null,
+      });
+    })
+    .catch(() => {
+      // Catalog discovery is advisory and must never fail an active turn.
+    });
+}
+
 // Returns undefined to continue the turn, or an Outcome when the turn has ended.
-function consumeMessage(turn: Turn, message: SDKMessage): Outcome | undefined {
+function consumeMessage(
+  run: QueryRun,
+  turn: Turn,
+  message: SDKMessage,
+): Outcome | undefined {
   if (message.type === "system" && message.subtype === "init") {
     const bound = session();
     if (bound && bound !== message.session_id) {
@@ -53,6 +84,7 @@ function consumeMessage(turn: Turn, message: SDKMessage): Outcome | undefined {
       turnId: turn.id,
       nativeSession: message.session_id,
     });
+    syncCatalogForQuery(run);
     markStarted(turn);
     return;
   }
@@ -97,9 +129,18 @@ async function consume(run: QueryRun) {
   };
   try {
     for await (const message of run.handle) {
+      if (message.type === "system" && message.subtype === "commands_changed") {
+        const slashCommands = mapClaudeSlashCommands(message.commands ?? []);
+        emit({
+          type: "catalogUpdated",
+          models: null,
+          slashCommands,
+        });
+        continue;
+      }
       const turn = runtime.active;
       if (!turn || turn.stopping) continue;
-      const result = consumeMessage(turn, message);
+      const result = consumeMessage(run, turn, message);
       if (result?.status === "failed") {
         outcome = result;
         run.abort.abort();
@@ -126,8 +167,8 @@ async function consume(run: QueryRun) {
   }
 }
 
-// Opens a resumable SDK query and registers the run handle in the shared runtime.
-export function openQuery() {
+// Opens a resumable SDK query configured with the resolved permission/model policy and registers it in runtime.
+export function openQuery(policy: ClaudeQueryPolicy): QueryRun {
   const prompts = new PassThrough({ objectMode: true });
   const abort = new AbortController();
   const resume = session();
@@ -140,7 +181,17 @@ export function openQuery() {
       pathToClaudeCodeExecutable: executable,
       ...(resume ? { resume } : {}),
       includePartialMessages: true,
-      permissionMode: "default",
+      permissionMode: policy.sdkPermissionMode,
+      ...(policy.allowDangerouslySkipPermissions
+        ? { allowDangerouslySkipPermissions: true }
+        : {}),
+      ...(policy.tools ? { tools: policy.tools } : {}),
+      ...(policy.allowedTools ? { allowedTools: policy.allowedTools } : {}),
+      ...(policy.disallowedTools
+        ? { disallowedTools: policy.disallowedTools }
+        : {}),
+      ...(policy.modelId ? { model: policy.modelId } : {}),
+      ...(policy.effort ? { effort: policy.effort } : {}),
       settingSources: ["user", "project", "local"],
       persistSession: true,
       canUseTool,
@@ -149,8 +200,27 @@ export function openQuery() {
     },
   });
   // done is a placeholder reassigned by consume to break the self-reference; the placeholder is never observed.
-  const run: QueryRun = { prompts, abort, handle, done: Promise.resolve() };
+  const run: QueryRun = {
+    policyKey: policy.key,
+    basePolicyKey: policy.baseKey,
+    modelId: policy.modelId,
+    catalogSynced: false,
+    prompts,
+    abort,
+    handle,
+    done: Promise.resolve(),
+  };
   runtime.current = run;
   run.done = consume(run);
   return run;
+}
+
+// Gracefully closes an idle query so the next turn can reopen with updated policy and resume the native session.
+export async function closeIdleQuery(run: QueryRun): Promise<void> {
+  if (runtime.current === run) {
+    runtime.current = undefined;
+  }
+  run.prompts.end();
+  run.abort.abort();
+  await run.done;
 }

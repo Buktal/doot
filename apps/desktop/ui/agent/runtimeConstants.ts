@@ -48,3 +48,18 @@ export const RUNTIME_ERROR_WORKSPACE_HAS_THREADS =
 
 /** Mirrored from core/src/error.rs::RuntimeError::StorageQuotaExceeded summary. */
 export const RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED = "本地历史存储已达上限";
+
+/** Mirrored from core/src/error.rs::RuntimeError::InvalidWorkspaceReference summary. */
+export const RUNTIME_ERROR_INVALID_WORKSPACE_REFERENCE = "工作区引用无效";
+
+/** Mirrored from core/src/attachments/mod.rs::MAX_TURN_ATTACHMENTS. */
+export const MAX_TURN_ATTACHMENTS = 8;
+
+/** Mirrored from core/src/attachments/mod.rs::MAX_TURN_ATTACHMENTS_TOTAL_BYTES (50 MiB). */
+export const MAX_TURN_ATTACHMENTS_TOTAL_BYTES = 50 * 1024 * 1024;
+
+/** Mirrored from core/src/attachments/mod.rs::OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES (15 KiB). */
+export const OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES = 15 * 1024;
+
+/** Mirrored from core/src/attachments/mod.rs::MAX_STAGING_CONCURRENCY_PER_SCOPE. */
+export const MAX_STAGING_CONCURRENCY_PER_SCOPE = 2;

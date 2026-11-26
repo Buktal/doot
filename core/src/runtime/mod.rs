@@ -1,11 +1,15 @@
 //! Top-level `AgentRuntime` orchestration interface, configuration options, workspace/provider
 //! commands, history pagination, turn submission, interruption, interaction replies, export, and shutdown.
 
+mod catalog;
+mod composer_ops;
 mod connection;
 mod dispatch;
+mod lifecycle;
 mod quota;
 mod state;
 mod thread_ops;
+mod write_lease;
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -14,32 +18,40 @@ use std::{
     time::Duration,
 };
 
-use doot_provider_api::{ProviderAdapter, ProviderCommand, SessionContext, WorkspaceBinding};
-use tokio::sync::{Mutex, broadcast, mpsc, watch};
+use doot_provider_api::{ProviderAdapter, ProviderCommand, TurnInput, WorkspaceBinding};
+use tokio::sync::{Mutex, broadcast};
 use uuid::Uuid;
 
 use crate::{
-    RuntimeError, diagnostics,
+    RuntimeError,
+    attachments::{AttachmentManager, PERIODIC_SWEEP_INTERVAL, STAGED_FILE_TTL, STAGED_PART_TTL},
+    diagnostics,
     export::{format_thread_json, format_thread_markdown, sanitize_export_file_name},
     model::*,
-    storage::{
-        HistoryPagePolicy, INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_EXIT_REASON,
-        SearchPolicy, Store, StoredWorkspace,
-    },
+    storage::{HistoryPagePolicy, SearchPolicy, Store, StoredWorkspace},
     time::now_epoch_millis,
     turn::live::{LiveTurnState, StreamingConfig},
     workspace::{canonicalize_local_workspace, inspect_workspace},
+    workspace_files::{
+        WorkspaceFileIndexCache, validate_remote_workspace_references,
+        validate_workspace_references as validate_workspace_references_sync,
+    },
 };
 
+pub use self::catalog::{
+    CatalogCachePolicy, DEFAULT_CATALOG_TTL, MAX_CATALOG_WORKSPACES_PER_PROVIDER,
+};
 pub use self::connection::INTERRUPT_DEADLINE;
 pub use self::quota::{
     DEFAULT_HISTORY_QUOTA_BYTES, DEFAULT_WARNING_THRESHOLD_PERCENT, HISTORY_QUOTA_ENV_VAR,
     StorageQuotaConfig,
 };
 use self::{
-    connection::{ConnectionTask, run_connection, stop_watchdog},
+    catalog::ProviderCatalogCache,
+    connection::stop_watchdog,
     quota::QUOTA_EVENT_CAPACITY,
-    state::{ActiveTurn, Connection, RuntimeInner, State},
+    state::{RuntimeInner, State},
+    write_lease::{LeaseAcquisition, WriteLeaseRegistry, lease_key_for_thread},
 };
 
 /// Per-thread broadcast buffer upper bound for live subscribers.
@@ -65,6 +77,7 @@ pub struct RuntimeOptions {
     pub quota: StorageQuotaConfig,
     pub history_page: HistoryPagePolicy,
     pub search: SearchPolicy,
+    pub catalog: CatalogCachePolicy,
 }
 
 impl Default for RuntimeOptions {
@@ -75,6 +88,7 @@ impl Default for RuntimeOptions {
             quota: StorageQuotaConfig::from_env(),
             history_page: HistoryPagePolicy::default(),
             search: SearchPolicy::default(),
+            catalog: CatalogCachePolicy::default(),
         }
     }
 }
@@ -123,32 +137,62 @@ impl AgentRuntime {
         options: RuntimeOptions,
     ) -> Result<Self, RuntimeError> {
         let (store, reconciled_turns) = Store::open(database_path)?;
+        let attachments = AttachmentManager::for_database(database_path);
+        // Perform a non-fatal startup sweep of expired `.part` (>1h) and unclaimed staged (>24h) files.
+        let _ = attachments.sweep_expired(STAGED_PART_TTL, STAGED_FILE_TTL);
         let (quota_events, _) = broadcast::channel(QUOTA_EVENT_CAPACITY);
-        Ok(Self {
-            inner: Arc::new(RuntimeInner {
-                providers: providers
-                    .into_iter()
-                    .map(|provider| (provider.description().id, provider))
-                    .collect::<BTreeMap<_, _>>(),
-                reconciled_turns,
-                streaming: options.streaming,
-                quota_events: quota_events.clone(),
-                state: Mutex::new(State {
-                    store,
-                    quota: options.quota,
-                    history_page: options.history_page,
-                    search: options.search,
-                    quota_events,
-                    last_quota_status: None,
-                    connections: HashMap::new(),
-                    live_turns: HashMap::new(),
-                    thread_seqs: HashMap::new(),
-                    subscriptions: HashMap::new(),
-                    deleting_threads: HashSet::new(),
-                    shutting_down: false,
-                }),
+        let providers = providers
+            .into_iter()
+            .map(|provider| (provider.description().id, provider))
+            .collect::<BTreeMap<_, _>>();
+        let inner = Arc::new_cyclic(|weak_inner| RuntimeInner {
+            providers,
+            reconciled_turns,
+            streaming: options.streaming,
+            attachments: attachments.clone(),
+            quota_events: quota_events.clone(),
+            workspace_file_index: Arc::new(std::sync::Mutex::new(
+                WorkspaceFileIndexCache::default(),
+            )),
+            state: Mutex::new(State {
+                weak_inner: weak_inner.clone(),
+                store,
+                attachments,
+                quota: options.quota,
+                history_page: options.history_page,
+                search: options.search,
+                quota_events,
+                last_quota_status: None,
+                connections: HashMap::new(),
+                live_turns: HashMap::new(),
+                write_leases: WriteLeaseRegistry::default(),
+                catalog_cache: ProviderCatalogCache::new(options.catalog),
+                thread_seqs: HashMap::new(),
+                subscriptions: HashMap::new(),
+                deleting_threads: HashSet::new(),
+                shutting_down: false,
             }),
-        })
+        });
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let weak = Arc::downgrade(&inner);
+            handle.spawn(async move {
+                let mut ticker = tokio::time::interval(PERIODIC_SWEEP_INTERVAL);
+                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                ticker.tick().await;
+                loop {
+                    ticker.tick().await;
+                    let Some(inner) = weak.upgrade() else {
+                        break;
+                    };
+                    let attachments = inner.attachments.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        let _ = attachments.sweep_expired(STAGED_PART_TTL, STAGED_FILE_TTL);
+                    })
+                    .await;
+                }
+            });
+        }
+        Ok(Self { inner })
     }
 
     /// Returns the number of committed SQLite write transactions executed by this runtime.
@@ -160,56 +204,6 @@ impl AgentRuntime {
     /// Returns turns reconciled from unfinished states to `interrupted` when this runtime opened SQLite.
     pub fn reconciled_turns(&self) -> Vec<ReconciledTurn> {
         self.inner.reconciled_turns.clone()
-    }
-
-    /// Summarizes all currently active turns and pending interaction requests across live connections.
-    pub async fn exit_summary(&self) -> RuntimeExitSummary {
-        let state = self.inner.state.lock().await;
-        let mut active_turns = Vec::new();
-        let mut pending_interactions = Vec::new();
-        let mut thread_ids: Vec<Uuid> = state.connections.keys().copied().collect();
-        thread_ids.sort();
-
-        for thread_id in thread_ids {
-            let Some(connection) = state.connections.get(&thread_id) else {
-                continue;
-            };
-            let thread = state.store.thread(thread_id).ok();
-            let thread_title = thread.as_ref().and_then(|record| record.title.clone());
-            let provider = thread
-                .as_ref()
-                .map(|record| record.provider.provider.clone())
-                .unwrap_or_default();
-
-            if let Some(turn) = connection.turn {
-                active_turns.push(ActiveTurnSummary {
-                    thread_id,
-                    thread_title: thread_title.clone(),
-                    provider,
-                    turn_id: turn.id,
-                    status: turn.status,
-                    pending_requests: connection.requests.len(),
-                });
-            }
-
-            for request in &connection.requests {
-                let (kind, summary) = summarize_interaction_request(request);
-                pending_interactions.push(PendingInteractionSummary {
-                    thread_id,
-                    thread_title: thread_title.clone(),
-                    turn_id: request.turn_id,
-                    request_id: request.id,
-                    kind,
-                    summary,
-                });
-            }
-        }
-
-        RuntimeExitSummary {
-            shutting_down: state.shutting_down,
-            active_turns,
-            pending_interactions,
-        }
     }
 
     /// Lists all registered provider descriptions.
@@ -313,6 +307,19 @@ impl AgentRuntime {
             title: None,
             title_locked: false,
             native_session: None,
+            permission_mode: input.permission_mode.unwrap_or_default(),
+            model_id: input
+                .model_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string),
+            reasoning_effort: input
+                .reasoning_effort
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string),
             pinned_at: None,
             archived_at: None,
             created_at: now_ms,
@@ -474,14 +481,46 @@ impl AgentRuntime {
         Ok(ThreadSubscription { snapshot, events })
     }
 
-    /// Submits one idempotent user prompt turn to the thread's provider session.
+    /// Submits one idempotent user prompt turn using the thread's persisted execution settings.
     pub async fn send(
         &self,
         thread_id: Uuid,
         turn_id: Uuid,
         prompt: String,
     ) -> Result<(), RuntimeError> {
-        if prompt.trim().is_empty() {
+        let (permission_mode, model_id, reasoning_effort) = {
+            let state = self.inner.state.lock().await;
+            state.ensure_thread_mutable(thread_id)?;
+            let record = state.store.thread(thread_id)?;
+            (record.permission_mode, record.model_id, record.reasoning_effort)
+        };
+        self.send_turn(
+            thread_id,
+            turn_id,
+            TurnInput {
+                prompt,
+                attachments: Vec::new(),
+                references: Vec::new(),
+                permission_mode,
+                model_id,
+                reasoning_effort,
+            },
+        )
+        .await
+    }
+
+    /// Submits one idempotent structured turn input, claiming any staged attachments, enforcing per-physical-workspace
+    /// FIFO write leases for mutating permission modes, and rolling back claimed files on persistence failure.
+    pub async fn send_turn(
+        &self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+        mut input: TurnInput,
+    ) -> Result<(), RuntimeError> {
+        if input.prompt.trim().is_empty()
+            && input.attachments.is_empty()
+            && input.references.is_empty()
+        {
             return Err(RuntimeError::EmptyMessage);
         }
         let mut state = self.inner.state.lock().await;
@@ -491,26 +530,70 @@ impl AgentRuntime {
             return Err(RuntimeError::ArchivedThreadReadOnly);
         }
         if let Some(previous) = state.store.turn(thread_id, turn_id)? {
-            return (previous.prompt == prompt)
+            return (previous.prompt == input.prompt)
                 .then_some(())
                 .ok_or(RuntimeError::CommandConflict);
         }
         state.ensure_writable_quota()?;
         let provider = self.provider(&record.provider.provider)?;
-        if state
-            .connections
-            .get(&thread_id)
-            .is_some_and(|connection| connection.turn.is_some())
-        {
+        if state.has_active_or_queued_turn(thread_id) {
             return Err(RuntimeError::TurnInProgress);
         }
+        if !input.references.is_empty() {
+            match provider.workspace_binding(&record.provider) {
+                WorkspaceBinding::Local => {
+                    let results =
+                        validate_workspace_references_sync(&record.workspace, &input.references)?;
+                    if results.iter().any(|item| !item.valid) {
+                        return Err(RuntimeError::InvalidWorkspaceReference);
+                    }
+                }
+                WorkspaceBinding::Remote => {
+                    validate_remote_workspace_references(&input.references)?;
+                }
+            }
+        }
+
+        let claimed_batch = state.attachments.claim_for_turn(
+            thread_id,
+            &input.attachments,
+            provider.description().capabilities,
+        )?;
+        input.attachments = claimed_batch.attachments.clone();
 
         let now_ms = now_epoch_millis();
+        let lease_result = if input.permission_mode.requires_write_lease() {
+            let identity_key = lease_key_for_thread(&record);
+            Some(state.write_leases.acquire_or_enqueue(
+                identity_key,
+                thread_id,
+                turn_id,
+                input.clone(),
+            ))
+        } else {
+            None
+        };
+
+        let (initial_status, queue_summary) = match lease_result {
+            Some(LeaseAcquisition::Queued {
+                position,
+                holder_thread_id,
+            }) => (
+                TurnStatus::Queued,
+                Some(state.build_queue_summary(position, holder_thread_id)),
+            ),
+            _ => (TurnStatus::Starting, None),
+        };
+
         let turn = Turn {
             id: turn_id,
-            prompt: prompt.clone(),
+            prompt: input.prompt.clone(),
             response: String::new(),
-            status: TurnStatus::Starting,
+            status: initial_status,
+            permission_mode: input.permission_mode,
+            attachments: input.attachments.clone(),
+            references: input.references.clone(),
+            queue: queue_summary,
             error: None,
             items: Vec::new(),
             failure: None,
@@ -519,61 +602,51 @@ impl AgentRuntime {
         };
         let seq =
             state.broadcast_change(thread_id, ThreadChange::TurnAdded { turn: turn.clone() })?;
-        state.store.insert_turn(thread_id, &turn, seq, now_ms)?;
+        if let Err(error) = state.store.insert_turn(thread_id, &turn, seq, now_ms) {
+            // Roll back claimed attachment copies and any acquired/queued write lease if SQLite insert failed.
+            state.attachments.rollback_claimed(&claimed_batch);
+            if initial_status == TurnStatus::Queued {
+                if let Some((_, updates)) = state.write_leases.remove_queued(thread_id, Some(turn_id))
+                {
+                    state.publish_queue_updates(updates);
+                }
+            } else if input.permission_mode.requires_write_lease() {
+                state.release_write_lease_and_promote(thread_id, Some(turn_id));
+            }
+            return Err(error);
+        }
+        state.attachments.commit_claimed(&claimed_batch);
         state.publish_quota_if_changed();
         state
             .live_turns
             .insert(thread_id, LiveTurnState::new(&turn));
 
-        let connection = state.connections.entry(thread_id).or_insert_with(|| {
-            let generation = Uuid::new_v4();
-            let (commands, input) = mpsc::channel(64);
-            let (close_signal, closed) = watch::channel(());
-            let context = SessionContext {
-                settings: record.provider,
-                workspace: record.workspace,
-                native_session: record.native_session,
-            };
-            tokio::spawn(run_connection(ConnectionTask {
-                runtime: Arc::downgrade(&self.inner),
-                thread_id,
-                generation,
-                provider,
-                context,
-                input,
-                _close_signal: close_signal,
-            }));
-            Connection {
-                generation,
-                commands,
-                closed,
-                turn: None,
-                requests: Vec::new(),
-            }
-        });
-        connection.turn = Some(ActiveTurn {
-            id: turn_id,
-            status: TurnStatus::Starting,
-        });
-        if connection
-            .commands
-            .try_send(ProviderCommand::Start { turn_id, prompt })
-            .is_err()
-        {
-            state.finish(
-                thread_id,
-                turn_id,
-                TurnStatus::Failed,
-                Some("Provider 连接已断开".into()),
-                None,
-            )?;
+        if initial_status == TurnStatus::Queued {
+            return Ok(());
         }
+
+        state.dispatch_turn_to_provider(thread_id, turn_id, record, provider, input)?;
         Ok(())
     }
 
-    /// Requests cancellation of an active turn and starts the forced settlement watchdog.
+    /// Requests cancellation of an active or queued turn.
+    /// Queued turns dequeue and settle immediately as `Interrupted` without waiting on a provider.
     pub async fn interrupt(&self, thread_id: Uuid, turn_id: Uuid) -> Result<(), RuntimeError> {
         let mut state = self.inner.state.lock().await;
+        if let Some((_, queue_updates)) = state.write_leases.remove_queued(thread_id, Some(turn_id)) {
+            let now_ms = now_epoch_millis();
+            state.set_status(
+                thread_id,
+                turn_id,
+                TurnStatus::Interrupted,
+                None,
+                None,
+                None,
+                Some(now_ms),
+            )?;
+            state.publish_queue_updates(queue_updates);
+            return Ok(());
+        }
         let connection = state
             .connections
             .get(&thread_id)
@@ -588,7 +661,15 @@ impl AgentRuntime {
         let generation = connection.generation;
         let commands = connection.commands.clone();
         state.flush_pending_deltas(thread_id)?;
-        state.set_status(thread_id, turn_id, TurnStatus::Stopping, None, None, None)?;
+        state.set_status(
+            thread_id,
+            turn_id,
+            TurnStatus::Stopping,
+            None,
+            None,
+            None,
+            None,
+        )?;
         state.close_requests(thread_id)?;
         if commands
             .try_send(ProviderCommand::Interrupt { turn_id })
@@ -637,75 +718,6 @@ impl AgentRuntime {
         state.close_request(thread_id, request_id)
     }
 
-    /// Stops accepting new work, closes pending interactions, waits up to `RUNTIME_SHUTDOWN_DEADLINE`
-    /// for active sessions to exit cleanly, and forcefully settles any remaining turns on timeout.
-    pub async fn shutdown(&self) -> ShutdownOutcome {
-        let connections = {
-            let mut state = self.inner.state.lock().await;
-            state.shutting_down = true;
-            let thread_ids: Vec<Uuid> = state.connections.keys().copied().collect();
-            for thread_id in thread_ids {
-                let _ = state.close_requests(thread_id);
-            }
-            state
-                .connections
-                .values()
-                .map(|connection| (connection.commands.clone(), connection.closed.clone()))
-                .collect::<Vec<_>>()
-        };
-
-        let graceful = tokio::time::timeout(RUNTIME_SHUTDOWN_DEADLINE, async {
-            let mut handles = Vec::with_capacity(connections.len());
-            for (commands, mut closed) in connections {
-                handles.push(tokio::spawn(async move {
-                    let _ = tokio::time::timeout(
-                        Duration::from_secs(2),
-                        commands.send(ProviderCommand::Shutdown),
-                    )
-                    .await;
-                    let _ = closed.changed().await;
-                }));
-            }
-            for handle in handles {
-                let _ = handle.await;
-            }
-        })
-        .await
-        .is_ok();
-
-        let mut forced_turns = 0usize;
-        let mut state = self.inner.state.lock().await;
-        let remaining_threads: Vec<Uuid> = state.connections.keys().copied().collect();
-        for thread_id in remaining_threads {
-            let active_turn = state
-                .connections
-                .get(&thread_id)
-                .and_then(|connection| connection.turn);
-            let _ = state.close_requests(thread_id);
-            if let Some(turn) = active_turn {
-                let reason = if turn.status == TurnStatus::Starting {
-                    INTERRUPTED_UNSTARTED_BY_EXIT_REASON
-                } else {
-                    INTERRUPTED_BY_EXIT_REASON
-                };
-                let _ = state.finish(
-                    thread_id,
-                    turn.id,
-                    TurnStatus::Interrupted,
-                    Some(reason.into()),
-                    None,
-                );
-                forced_turns += 1;
-            }
-            state.connections.remove(&thread_id);
-        }
-
-        ShutdownOutcome {
-            graceful: graceful && forced_turns == 0,
-            forced_turns,
-        }
-    }
-
     /// Resolves a registered provider adapter by identifier.
     fn provider(&self, id: &str) -> Result<Arc<dyn ProviderAdapter>, RuntimeError> {
         self.inner
@@ -713,20 +725,6 @@ impl AgentRuntime {
             .get(id)
             .cloned()
             .ok_or_else(|| RuntimeError::UnknownProvider(id.into()))
-    }
-}
-
-/// Extracts a typed interaction kind and display summary from a pending interaction request.
-fn summarize_interaction_request(request: &InteractionRequest) -> (PendingInteractionKind, String) {
-    match &request.interaction {
-        Interaction::Approval { title, .. } => (PendingInteractionKind::Approval, title.clone()),
-        Interaction::Question { questions } => {
-            let summary = questions
-                .first()
-                .map(|question| question.prompt.clone())
-                .unwrap_or_default();
-            (PendingInteractionKind::Question, summary)
-        }
     }
 }
 

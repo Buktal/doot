@@ -7,6 +7,7 @@ import type {
   DesktopSettingsPatch,
   HostInfo,
   MenuAction,
+  WindowDragDropEvent,
 } from "./shell";
 import type {
   ArchivedThreadsQuery,
@@ -16,10 +17,15 @@ import type {
   DeleteThreadResult,
   HistoryPageDirection,
   InteractionReply,
+  PermissionMode,
+  ProviderCatalogSnapshot,
+  ProviderDescription,
   ProviderSettings,
   ProviderStatus,
   ReconciledTurn,
   RuntimeExitSummary,
+  StageAttachmentInput,
+  StagedAttachment,
   StorageQuotaStatus,
   StreamMessage,
   Thread,
@@ -30,8 +36,12 @@ import type {
   ThreadSearchQuery,
   ThreadSearchResponse,
   ThreadSnapshot,
+  TurnInput,
   TurnItemDetail,
   Workspace,
+  WorkspaceFileSearchResponse,
+  WorkspaceReference,
+  WorkspaceReferenceValidation,
 } from "./types";
 
 export interface ThreadSubscriptionHandle {
@@ -41,11 +51,27 @@ export interface ThreadSubscriptionHandle {
 
 /** Transport seam satisfied by both the Tauri IPC adapter and the in-memory browser-preview adapter. */
 export interface AgentTransport {
+  listProviders(): Promise<ProviderDescription[]>;
   probeProvider(settings: ProviderSettings): Promise<ProviderStatus>;
+  listProviderCatalog(params: {
+    settings: ProviderSettings;
+    workspacePath: string;
+    forceRefresh?: boolean;
+  }): Promise<ProviderCatalogSnapshot>;
   listWorkspaces(): Promise<Workspace[]>;
   registerWorkspace(path: string): Promise<Workspace>;
   relocateWorkspace(workspaceId: string, path: string): Promise<Workspace>;
   removeWorkspace(workspaceId: string): Promise<void>;
+  searchWorkspaceFiles(params: {
+    workspacePath: string;
+    query: string;
+    forceRescan?: boolean;
+    limit?: number;
+  }): Promise<WorkspaceFileSearchResponse>;
+  validateWorkspaceReferences(params: {
+    workspacePath: string;
+    references: WorkspaceReference[];
+  }): Promise<WorkspaceReferenceValidation[]>;
   listThreads(): Promise<Thread[]>;
   searchThreads(query: ThreadSearchQuery): Promise<ThreadSearchResponse>;
   createThread(input: CreateThreadInput): Promise<Thread>;
@@ -53,6 +79,16 @@ export interface AgentTransport {
   setThreadPinned(params: {
     threadId: string;
     pinned: boolean;
+  }): Promise<Thread>;
+  setThreadPermissionMode(params: {
+    threadId: string;
+    permissionMode: PermissionMode;
+  }): Promise<Thread>;
+  setThreadExecutionSettings(params: {
+    threadId: string;
+    permissionMode?: PermissionMode;
+    modelId?: string | null;
+    reasoningEffort?: string | null;
   }): Promise<Thread>;
   archiveThread(threadId: string): Promise<Thread>;
   restoreThread(threadId: string): Promise<Thread>;
@@ -63,10 +99,21 @@ export interface AgentTransport {
   deleteArchivedThreads(threadIds: string[]): Promise<BatchDeleteThreadsResult>;
   previewThreadDelete(threadId: string): Promise<ThreadDeletePreview>;
   deleteThread(threadId: string): Promise<DeleteThreadResult>;
+  stageAttachment(params: {
+    scopeKey: string;
+    stagingId?: string | null;
+    input: StageAttachmentInput;
+  }): Promise<StagedAttachment>;
+  cancelStagedAttachment(attachmentId: string): Promise<void>;
+  getAttachmentPreview(params: {
+    threadId: string | null;
+    attachmentId: string;
+  }): Promise<string | null>;
   sendTurn(params: {
     threadId: string;
     turnId: string;
     prompt: string;
+    input?: TurnInput;
   }): Promise<void>;
   respondInteraction(params: {
     threadId: string;
@@ -109,6 +156,10 @@ export interface ShellTransport {
   updateDesktopSettings(patch: DesktopSettingsPatch): Promise<DesktopSettings>;
   pickProviderExecutable(): Promise<string | null>;
   pickWorkspaceDirectory(): Promise<string | null>;
+  pickAttachments(): Promise<string[]>;
+  subscribeDragDrop(
+    onEvent: (event: WindowDragDropEvent) => void,
+  ): Promise<UnlistenFn>;
   openProviderDocs(providerId: string): Promise<void>;
   openExternalUrl(validatedUrl: string): Promise<void>;
   getHostInfo(): Promise<HostInfo>;

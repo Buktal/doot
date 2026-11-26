@@ -39,6 +39,7 @@ const exitStatusPillVariants = cva(
 
 // Maps active turn statuses to localized exit dialog labels.
 function exitTurnStatusKey(status: TurnStatus): string {
+  if (status === "queued") return "thread.statusQueued";
   if (status === "starting") return "thread.statusStarting";
   if (status === "stopping") return "thread.statusStopping";
   return "thread.statusRunning";

@@ -1,0 +1,285 @@
+//! Antigravity ACP model, thought-level, and slash-command catalog discovery and config parsing.
+//! Reads models and thought levels from ACP v1 `SessionConfigOption` lists, translates
+//! `AvailableCommandsUpdate` notifications, and provides bounded on-demand catalog probing.
+
+use std::{path::PathBuf, time::Duration};
+
+use agent_client_protocol::{
+    Client,
+    schema::ProtocolVersion,
+    v1::{
+        self,
+        schema::{
+            AvailableCommandInput, AvailableCommandsUpdate, InitializeRequest, SessionConfigId,
+            SessionConfigKind, SessionConfigOption, SessionConfigOptionCategory,
+            SessionConfigSelectOption, SessionConfigSelectOptions, SessionNotification,
+            SessionUpdate,
+        },
+    },
+};
+use tokio::time::timeout;
+
+use doot_adapter_support::process;
+use doot_provider_api::{
+    ModelInfo, ProviderCatalog, ProviderSettings, SlashCommandInfo, SlashCommandSource,
+};
+
+use crate::{AcpAgentDef, HANDSHAKE, locate, transport};
+
+/// Total bounded time budget for one standalone ACP catalog probe.
+const ACP_CATALOG_PROBE_TIMEOUT: Duration = Duration::from_secs(12);
+
+/// Quiet window after `session/new` to collect immediate `available_commands_update` pushes.
+const ACP_CATALOG_SETTLE_WINDOW: Duration = Duration::from_millis(250);
+
+/// Parsed model and reasoning-effort configuration descriptors extracted from ACP `SessionConfigOption`s.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct AcpConfigCatalog {
+    pub models: Vec<ModelInfo>,
+    pub model_config_id: Option<SessionConfigId>,
+    pub current_model_id: Option<String>,
+    pub thought_config_id: Option<SessionConfigId>,
+    pub current_thought_level: Option<String>,
+}
+
+/// Flattens ungrouped or grouped ACP select options into an ordered slice of option records.
+fn flatten_select_options(options: &SessionConfigSelectOptions) -> Vec<&SessionConfigSelectOption> {
+    match options {
+        SessionConfigSelectOptions::Ungrouped(items) => items.iter().collect(),
+        SessionConfigSelectOptions::Grouped(groups) => {
+            groups.iter().flat_map(|group| group.options.iter()).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Checks whether a `SessionConfigOption` represents the session's model selector.
+fn is_model_config_option(option: &SessionConfigOption) -> bool {
+    if option.category == Some(SessionConfigOptionCategory::Model) {
+        return true;
+    }
+    option.id.to_string().eq_ignore_ascii_case("model")
+}
+
+/// Checks whether a `SessionConfigOption` represents the session's thought/reasoning effort selector.
+fn is_thought_config_option(option: &SessionConfigOption) -> bool {
+    if option.category == Some(SessionConfigOptionCategory::ThoughtLevel) {
+        return true;
+    }
+    let id = option.id.to_string();
+    id.eq_ignore_ascii_case("thought_level")
+        || id.eq_ignore_ascii_case("reasoning_effort")
+        || id.eq_ignore_ascii_case("effort")
+}
+
+/// Extracts available models, effort levels, and config option IDs from ACP `SessionConfigOption`s.
+pub(crate) fn extract_catalog_from_config_options(
+    options: Option<&[SessionConfigOption]>,
+    supports_vision: bool,
+) -> AcpConfigCatalog {
+    let Some(options) = options else {
+        return AcpConfigCatalog::default();
+    };
+
+    let mut thought_config_id = None;
+    let mut current_thought_level = None;
+    let mut effort_levels = Vec::new();
+    for option in options {
+        if !is_thought_config_option(option) {
+            continue;
+        }
+        if let SessionConfigKind::Select(select) = &option.kind {
+            thought_config_id = Some(option.id.clone());
+            let current = select.current_value.to_string();
+            if !current.trim().is_empty() {
+                current_thought_level = Some(current.trim().to_ascii_lowercase());
+            }
+            for item in flatten_select_options(&select.options) {
+                let value = item.value.to_string().trim().to_ascii_lowercase();
+                if !value.is_empty() && !effort_levels.contains(&value) {
+                    effort_levels.push(value);
+                }
+            }
+            break;
+        }
+    }
+
+    let mut model_config_id = None;
+    let mut current_model_id = None;
+    let mut models = Vec::new();
+    for option in options {
+        if !is_model_config_option(option) {
+            continue;
+        }
+        if let SessionConfigKind::Select(select) = &option.kind {
+            model_config_id = Some(option.id.clone());
+            let current = select.current_value.to_string();
+            if !current.trim().is_empty() {
+                current_model_id = Some(current.trim().to_string());
+            }
+            for item in flatten_select_options(&select.options) {
+                let id = item.value.to_string().trim().to_string();
+                if id.is_empty() {
+                    continue;
+                }
+                let display_name = if item.name.trim().is_empty() {
+                    id.clone()
+                } else {
+                    item.name.trim().to_string()
+                };
+                models.push(ModelInfo {
+                    id,
+                    display_name,
+                    description: item
+                        .description
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string),
+                    supports_vision,
+                    effort_levels: effort_levels.clone(),
+                    default_effort: current_thought_level.clone(),
+                });
+            }
+            break;
+        }
+    }
+
+    AcpConfigCatalog {
+        models,
+        model_config_id,
+        current_model_id,
+        thought_config_id,
+        current_thought_level,
+    }
+}
+
+/// Translates an ACP `AvailableCommandsUpdate` notification into Doot native `SlashCommandInfo` items.
+pub(crate) fn extract_slash_commands(update: &AvailableCommandsUpdate) -> Vec<SlashCommandInfo> {
+    update
+        .available_commands
+        .iter()
+        .filter_map(|cmd| {
+            let name = cmd.name.trim().trim_start_matches('/').to_string();
+            if name.is_empty() {
+                return None;
+            }
+            let description = Some(cmd.description.trim())
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let argument_hint = cmd.input.as_ref().and_then(|input| match input {
+                AvailableCommandInput::Unstructured(unstructured) => {
+                    let hint = unstructured.hint.trim();
+                    (!hint.is_empty()).then(|| hint.to_string())
+                }
+                _ => None,
+            });
+            Some(SlashCommandInfo {
+                name,
+                description,
+                argument_hint,
+                source: SlashCommandSource::Native,
+            })
+        })
+        .collect()
+}
+
+/// Probes an ACP agent on demand by opening one temporary session, reading its `config_options`
+/// and any immediate `available_commands_update`, then cleanly terminating the subprocess.
+pub(crate) async fn run_list_catalog(
+    def: &'static AcpAgentDef,
+    workspace: PathBuf,
+    settings: ProviderSettings,
+) -> Result<ProviderCatalog, String> {
+    let path = locate(def, &settings)?;
+    let mut command = process::cli_command(&path)?;
+    command.args(def.args).current_dir(&workspace);
+    let (mut child, stdin, stdout) = process::spawn_piped(command)?;
+    let peer = transport::bridge(stdin, stdout);
+
+    let probe = timeout(ACP_CATALOG_PROBE_TIMEOUT, async {
+        Client
+            .v1()
+            .name("Doot")
+            .connect_with(peer, async |cx| {
+                let initialize = timeout(HANDSHAKE, async {
+                    cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                        .block_task()
+                        .await
+                })
+                .await
+                .map_err(|_| agent_client_protocol::Error::internal_error())??;
+                let supports_vision = initialize.agent_capabilities.prompt_capabilities.image;
+
+                let setup = timeout(HANDSHAKE, async {
+                    cx.build_session(&workspace)
+                        .block_task()
+                        .start_session()
+                        .await
+                })
+                .await
+                .map_err(|_| agent_client_protocol::Error::internal_error())??;
+
+                let mut parsed = extract_catalog_from_config_options(
+                    setup.response.config_options.as_deref(),
+                    supports_vision,
+                );
+                let mut slash_commands = Vec::new();
+                let mut active = setup.session;
+
+                // Collect immediate session notifications (e.g. `available_commands_update`) within a brief window.
+                let deadline = tokio::time::Instant::now() + ACP_CATALOG_SETTLE_WINDOW;
+                loop {
+                    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                    if remaining.is_zero() {
+                        break;
+                    }
+                    let Ok(Ok(message)) = timeout(remaining, active.read_update()).await else {
+                        break;
+                    };
+                    if let v1::SessionMessage::Message(dispatch) = message {
+                        let _ = agent_client_protocol::util::MatchDispatch::new(
+                            dispatch.into_raw(),
+                        )
+                        .if_notification(async |notification: SessionNotification| {
+                            match notification.update {
+                                SessionUpdate::AvailableCommandsUpdate(upd) => {
+                                    slash_commands = extract_slash_commands(&upd);
+                                }
+                                SessionUpdate::ConfigOptionUpdate(upd) => {
+                                    let updated = extract_catalog_from_config_options(
+                                        Some(&upd.config_options),
+                                        supports_vision,
+                                    );
+                                    if !updated.models.is_empty() {
+                                        parsed = updated;
+                                    }
+                                }
+                                _ => {}
+                            }
+                            Ok(())
+                        })
+                        .await
+                        .otherwise_ignore();
+                    }
+                }
+
+                Ok::<ProviderCatalog, agent_client_protocol::Error>(ProviderCatalog {
+                    models: parsed.models,
+                    slash_commands,
+                })
+            })
+            .await
+    })
+    .await;
+
+    if timeout(Duration::from_secs(2), child.wait()).await.is_err() {
+        let _ = child.kill_tree().await;
+    }
+
+    match probe {
+        Ok(Ok(catalog)) => Ok(catalog),
+        Ok(Err(error)) => Err(format!("ACP 模型目录查询失败：{error}")),
+        Err(_) => Err("ACP 模型目录查询超时".into()),
+    }
+}

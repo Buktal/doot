@@ -18,6 +18,9 @@ import {
 import type {
   ExecutionPlan,
   InteractionRequest,
+  ProviderCatalogSnapshot,
+  ProviderDescription,
+  StagedAttachment,
   StorageQuotaLevel,
   StorageQuotaStatus,
   StreamMessage,
@@ -26,6 +29,8 @@ import type {
   Turn,
   TurnItemDetail,
   Workspace,
+  WorkspaceFileEntry,
+  WorkspaceReferenceIssue,
 } from "../types";
 import { encodePreviewCursor, selectPreviewTurnsBackward } from "./history";
 
@@ -55,10 +60,92 @@ export interface PreviewSeedThreadData {
   pageMaxBytes?: number;
 }
 
+export const DEFAULT_PREVIEW_PROVIDERS: readonly ProviderDescription[] = [
+  {
+    id: "codex",
+    name: "Codex",
+    supportsServerUrl: false,
+    capabilities: {
+      textStreaming: true,
+      interrupt: true,
+      approval: true,
+      question: true,
+      resume: true,
+      imageInline: true,
+      pdfInline: false,
+      maxInlineAttachmentBytes: 20 * 1024 * 1024,
+      maxInlineTotalBytes: 50 * 1024 * 1024,
+      modelCatalog: true,
+      slashCommands: false,
+      hotSwitchModel: true,
+      hotSwitchPermission: true,
+    },
+  },
+  {
+    id: "claude",
+    name: "Claude Code",
+    supportsServerUrl: false,
+    capabilities: {
+      textStreaming: true,
+      interrupt: true,
+      approval: true,
+      question: true,
+      resume: true,
+      imageInline: true,
+      pdfInline: true,
+      maxInlineAttachmentBytes: 28 * 1024 * 1024,
+      maxInlineTotalBytes: 28 * 1024 * 1024,
+      modelCatalog: true,
+      slashCommands: true,
+      hotSwitchModel: true,
+      hotSwitchPermission: true,
+    },
+  },
+  {
+    id: "antigravity",
+    name: "Google Antigravity",
+    supportsServerUrl: false,
+    capabilities: {
+      textStreaming: true,
+      interrupt: true,
+      approval: true,
+      question: false,
+      resume: true,
+      imageInline: true,
+      pdfInline: false,
+      maxInlineAttachmentBytes: 20 * 1024 * 1024,
+      maxInlineTotalBytes: 50 * 1024 * 1024,
+      modelCatalog: true,
+      slashCommands: true,
+      hotSwitchModel: true,
+      hotSwitchPermission: true,
+    },
+  },
+];
+
 export const previewStore = {
+  providers: DEFAULT_PREVIEW_PROVIDERS.map((entry) => ({
+    ...entry,
+    capabilities: { ...entry.capabilities },
+  })),
   workspaces: [] as Workspace[],
   threads: [] as Thread[],
   states: new Map<string, PreviewThreadState>(),
+  stagedAttachments: new Map<string, StagedAttachment>(),
+  claimedPreviews: new Map<string, string>(),
+  workspaceFiles: new Map<string, WorkspaceFileEntry[]>(),
+  workspaceReferenceIssues: new Map<
+    string,
+    Map<string, WorkspaceReferenceIssue>
+  >(),
+  providerCatalogs: new Map<string, ProviderCatalogSnapshot>(),
+  providerCatalogFetcher: null as
+    | ((params: {
+        provider: string;
+        workspacePath: string;
+        forceRefresh: boolean;
+      }) => Promise<ProviderCatalogSnapshot> | ProviderCatalogSnapshot)
+    | null,
   quotaOverride: null as StorageQuotaStatus | null,
   quotaListeners: new Set<(status: StorageQuotaStatus) => void>(),
 };
@@ -190,6 +277,9 @@ export function commitPreviewThreadMetadata(updated: Thread): Thread {
       titleLocked: updated.titleLocked,
       pinnedAt: updated.pinnedAt,
       archivedAt: updated.archivedAt,
+      permissionMode: updated.permissionMode,
+      modelId: updated.modelId,
+      reasoningEffort: updated.reasoningEffort,
     },
   });
   return { ...updated };
@@ -271,12 +361,91 @@ export function seedPreviewRuntimeData(seed: {
   }
 }
 
-// Resets all in-memory browser-preview workspaces, threads, stream states, and quota overrides.
+// Seeds indexed file entries and optional validation issues for one workspace in browser preview / tests.
+export function seedPreviewWorkspaceFiles(
+  workspacePath: string,
+  entries: readonly WorkspaceFileEntry[],
+  issues?: Record<string, WorkspaceReferenceIssue>,
+): void {
+  if (isTauri()) return;
+  const key = workspacePath
+    .trim()
+    .replace(/[\\/]+$/, "")
+    .toLowerCase();
+  previewStore.workspaceFiles.set(
+    key,
+    entries.map((entry) => ({ ...entry })),
+  );
+  if (issues) {
+    previewStore.workspaceReferenceIssues.set(
+      key,
+      new Map(Object.entries(issues)),
+    );
+  } else {
+    previewStore.workspaceReferenceIssues.delete(key);
+  }
+}
+
+// Seeds a deterministic provider catalog snapshot for browser preview and frontend unit tests.
+export function seedPreviewProviderCatalog(
+  provider: string,
+  snapshot: ProviderCatalogSnapshot,
+  workspacePath?: string,
+): void {
+  if (isTauri()) return;
+  const key = buildPreviewCatalogKey(provider, workspacePath ?? "");
+  previewStore.providerCatalogs.set(key, {
+    ...snapshot,
+    models: snapshot.models.map((m) => ({
+      ...m,
+      effortLevels: [...m.effortLevels],
+    })),
+    slashCommands: snapshot.slashCommands.map((c) => ({ ...c })),
+  });
+}
+
+// Installs a custom catalog fetcher hook in browser preview / unit tests for error, retry, and refresh assertions.
+export function setPreviewProviderCatalogFetcher(
+  fetcher:
+    | ((params: {
+        provider: string;
+        workspacePath: string;
+        forceRefresh: boolean;
+      }) => Promise<ProviderCatalogSnapshot> | ProviderCatalogSnapshot)
+    | null,
+): void {
+  if (isTauri()) return;
+  previewStore.providerCatalogFetcher = fetcher;
+}
+
+// Builds a normalized lookup key for seeded preview provider catalogs.
+export function buildPreviewCatalogKey(
+  provider: string,
+  workspacePath: string,
+): string {
+  const normalizedWs = workspacePath
+    .trim()
+    .replace(/[\\/]+$/, "")
+    .toLowerCase();
+  return `${provider.trim().toLowerCase()}|${normalizedWs}`;
+}
+
+// Resets all in-memory browser-preview workspaces, threads, stream states, attachments, workspace files, catalogs, and quota overrides.
 export function resetPreviewRuntimeData(): void {
   if (isTauri()) return;
+  previewStore.providers = DEFAULT_PREVIEW_PROVIDERS.map((entry) => ({
+    ...entry,
+    capabilities: { ...entry.capabilities },
+  }));
   previewStore.workspaces = [];
   previewStore.threads = [];
   previewStore.states.clear();
+  previewStore.stagedAttachments.clear();
+  previewStore.claimedPreviews.clear();
+  previewStore.workspaceFiles.clear();
+  previewStore.workspaceReferenceIssues.clear();
+  previewStore.providerCatalogs.clear();
+  previewStore.providerCatalogFetcher = null;
   previewStore.quotaOverride = null;
   previewStore.quotaListeners.clear();
 }

@@ -13,10 +13,12 @@ use doot_agent_runtime::{
     AgentRuntime, RuntimeError, diagnostics,
     model::{
         ArchivedThreadsQuery, BatchDeleteThreadsResult, BatchThreadDeletePreview, CreateThread,
-        DeleteThreadResult, HistoryPageDirection, InteractionReply, ProviderDescription,
-        ProviderSettings, ProviderStatus, StorageQuotaStatus, StreamMessage, Thread,
+        DeleteThreadResult, HistoryPageDirection, InteractionReply, PermissionMode,
+        ProviderCatalogSnapshot, ProviderDescription, ProviderSettings, ProviderStatus,
+        StageAttachmentInput, StagedAttachment, StorageQuotaStatus, StreamMessage, Thread,
         ThreadDeletePreview, ThreadExportFormat, ThreadExportResult, ThreadHistoryPage,
-        ThreadSearchQuery, ThreadSearchResponse, ThreadSnapshot, TurnItemDetail, Workspace,
+        ThreadSearchQuery, ThreadSearchResponse, ThreadSnapshot, TurnInput, TurnItemDetail,
+        Workspace, WorkspaceFileSearchResponse, WorkspaceReference, WorkspaceReferenceValidation,
     },
 };
 
@@ -61,6 +63,22 @@ pub async fn agent_probe(
 ) -> Result<ProviderStatus, String> {
     require_main_window(&window).map_err(str::to_string)?;
     runtime.probe(settings).await.map_err(ipc_error)
+}
+
+/// Returns the cached or freshly probed model and native slash-command catalog for one provider + workspace.
+#[tauri::command]
+pub async fn agent_list_provider_catalog(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    settings: ProviderSettings,
+    workspace_path: PathBuf,
+    force_refresh: Option<bool>,
+) -> Result<ProviderCatalogSnapshot, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .list_provider_catalog(settings, workspace_path, force_refresh.unwrap_or(false))
+        .await
+        .map_err(ipc_error)
 }
 
 /// Lists all registered local workspaces with live availability and Git branch metadata.
@@ -109,6 +127,38 @@ pub async fn agent_remove_workspace(
     require_main_window(&window).map_err(str::to_string)?;
     runtime
         .remove_workspace(workspace_id)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Searches files and directories inside a local workspace for `@` reference completion.
+#[tauri::command]
+pub async fn agent_search_workspace_files(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    workspace_path: PathBuf,
+    query: String,
+    force_rescan: Option<bool>,
+    limit: Option<usize>,
+) -> Result<WorkspaceFileSearchResponse, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .search_workspace_files(workspace_path, query, force_rescan.unwrap_or(false), limit)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Batch-validates structured workspace references before turn submission.
+#[tauri::command]
+pub async fn agent_validate_workspace_references(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    workspace_path: PathBuf,
+    references: Vec<WorkspaceReference>,
+) -> Result<Vec<WorkspaceReferenceValidation>, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .validate_workspace_references(workspace_path, references)
         .await
         .map_err(ipc_error)
 }
@@ -329,6 +379,107 @@ pub async fn agent_export_thread(
     })
 }
 
+/// Deserializes a JSON field distinguishing omitted (`None`), explicit `null` (`Some(None)`), and value (`Some(Some(T))`).
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: serde::Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    serde::Deserialize::deserialize(deserializer).map(Some)
+}
+
+/// Partial execution settings patch for one thread (`apply_on_next_turn`).
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadExecutionSettingsPatch {
+    #[serde(default)]
+    pub permission_mode: Option<PermissionMode>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub model_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub reasoning_effort: Option<Option<String>>,
+}
+
+/// Updates a thread's persisted permission mode (taking effect on the next submitted turn).
+#[tauri::command]
+pub async fn agent_set_thread_permission_mode(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_id: Uuid,
+    permission_mode: PermissionMode,
+) -> Result<Thread, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .set_thread_permission_mode(thread_id, permission_mode)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Updates a thread's persisted permission mode, model, and/or reasoning effort (`apply_on_next_turn`).
+#[tauri::command]
+pub async fn agent_set_thread_execution_settings(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_id: Uuid,
+    patch: ThreadExecutionSettingsPatch,
+) -> Result<Thread, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .set_thread_execution_settings(
+            thread_id,
+            patch.permission_mode,
+            patch.model_id,
+            patch.reasoning_effort,
+        )
+        .await
+        .map_err(ipc_error)
+}
+
+/// Phase-1 attachment staging command writing validated inputs into `<data>/attachments/staged/`.
+#[tauri::command]
+pub async fn agent_stage_attachment(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    scope_key: String,
+    staging_id: Option<String>,
+    input: StageAttachmentInput,
+) -> Result<StagedAttachment, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .stage_attachment(scope_key, staging_id, input)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Cancels an in-flight staging job or deletes an already-staged pending attachment file.
+#[tauri::command]
+pub async fn agent_cancel_staged_attachment(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    attachment_id: String,
+) -> Result<(), String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .cancel_staged_attachment(&attachment_id)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Reads an image attachment preview as a bounded `data:<mime>;base64,...` URL from claimed or staged storage.
+#[tauri::command]
+pub async fn agent_get_attachment_preview(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_id: Option<Uuid>,
+    attachment_id: String,
+) -> Result<Option<String>, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .get_attachment_preview(thread_id, &attachment_id)
+        .await
+        .map_err(ipc_error)
+}
+
 #[tauri::command]
 pub async fn agent_send(
     window: WebviewWindow,
@@ -336,12 +487,19 @@ pub async fn agent_send(
     thread_id: Uuid,
     turn_id: Uuid,
     prompt: String,
+    input: Option<TurnInput>,
 ) -> Result<(), String> {
     require_main_window(&window).map_err(str::to_string)?;
-    runtime
-        .send(thread_id, turn_id, prompt)
-        .await
-        .map_err(ipc_error)
+    match input {
+        Some(turn_input) => runtime
+            .send_turn(thread_id, turn_id, turn_input)
+            .await
+            .map_err(ipc_error),
+        None => runtime
+            .send(thread_id, turn_id, prompt)
+            .await
+            .map_err(ipc_error),
+    }
 }
 
 #[tauri::command]
@@ -532,6 +690,9 @@ mod tests {
                     title: None,
                     title_locked: false,
                     native_session: None,
+                    permission_mode: PermissionMode::ReadOnly,
+                    model_id: None,
+                    reasoning_effort: None,
                     pinned_at: None,
                     archived_at: None,
                     created_at: 1,
@@ -564,5 +725,19 @@ mod tests {
         assert_eq!(event_json["change"]["type"], "textDelta");
         assert_eq!(event_json["change"]["itemId"], "text-1");
         assert_eq!(event_json["change"]["text"], "hi");
+    }
+
+    /// Verifies ThreadExecutionSettingsPatch distinguishes omitted fields, explicit JSON null, and string values.
+    #[test]
+    fn thread_execution_settings_patch_distinguishes_omitted_and_null() {
+        let omitted: ThreadExecutionSettingsPatch = serde_json::from_str("{}").unwrap();
+        assert_eq!(omitted.permission_mode, None);
+        assert_eq!(omitted.model_id, None);
+        assert_eq!(omitted.reasoning_effort, None);
+
+        let cleared: ThreadExecutionSettingsPatch =
+            serde_json::from_str(r#"{"modelId":null,"reasoningEffort":"high"}"#).unwrap();
+        assert_eq!(cleared.model_id, Some(None));
+        assert_eq!(cleared.reasoning_effort, Some(Some("high".to_string())));
     }
 }

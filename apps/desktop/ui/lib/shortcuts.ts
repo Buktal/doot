@@ -9,6 +9,9 @@ export type ShortcutId =
   | "search-threads"
   | "toggle-sidebar"
   | "find-in-thread"
+  | "open-model-picker"
+  | "cycle-reasoning-effort"
+  | "cycle-permission-mode"
   | "open-settings"
   | "quit-app"
   | "close-view";
@@ -18,6 +21,7 @@ export interface ShortcutSpec {
   labelKey: string;
   key: string;
   requiresMod: boolean;
+  requiresShift?: boolean;
 }
 
 // Single source of truth for registered application shortcuts.
@@ -45,6 +49,25 @@ export const APP_SHORTCUTS: readonly ShortcutSpec[] = [
     labelKey: "settings.shortcutFindInThread",
     key: "f",
     requiresMod: true,
+  },
+  {
+    id: "open-model-picker",
+    labelKey: "settings.shortcutOpenModelPicker",
+    key: "m",
+    requiresMod: true,
+  },
+  {
+    id: "cycle-reasoning-effort",
+    labelKey: "settings.shortcutCycleReasoningEffort",
+    key: "t",
+    requiresMod: true,
+  },
+  {
+    id: "cycle-permission-mode",
+    labelKey: "settings.shortcutCyclePermissionMode",
+    key: "m",
+    requiresMod: true,
+    requiresShift: true,
   },
   {
     id: "open-settings",
@@ -86,8 +109,15 @@ export function formatShortcutKeys(
   platform: HostPlatform,
 ): string[] {
   const keyLabel = spec.key === "Escape" ? "Esc" : spec.key.toUpperCase();
-  if (!spec.requiresMod) return [keyLabel];
-  return [platform === "macos" ? "⌘" : "Ctrl", keyLabel];
+  const keys: string[] = [];
+  if (spec.requiresMod) {
+    keys.push(platform === "macos" ? "⌘" : "Ctrl");
+  }
+  if (spec.requiresShift) {
+    keys.push(platform === "macos" ? "⇧" : "Shift");
+  }
+  keys.push(keyLabel);
+  return keys;
 }
 
 // Matches a keyboard event against the registered application shortcuts.
@@ -95,7 +125,7 @@ export function matchAppShortcut(
   event: KeyboardEvent,
   platform: HostPlatform,
 ): ShortcutId | null {
-  if (isImeComposing(event) || event.altKey || event.shiftKey) return null;
+  if (isImeComposing(event) || event.altKey) return null;
   const modPressed =
     platform === "macos"
       ? event.metaKey && !event.ctrlKey
@@ -105,6 +135,7 @@ export function matchAppShortcut(
 
   for (const spec of APP_SHORTCUTS) {
     if (spec.requiresMod !== modPressed) continue;
+    if (Boolean(spec.requiresShift) !== event.shiftKey) continue;
     if (normalizedKey === spec.key) return spec.id;
   }
   return null;

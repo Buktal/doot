@@ -60,6 +60,7 @@ impl ProviderAdapter for InteractionReplayAdapter {
                 approval: true,
                 question: true,
                 resume: false,
+                ..ProviderCapabilities::default()
             },
         }
     }
@@ -95,7 +96,8 @@ async fn drive_replay_session(
     let mut ignore_interrupt = false;
     while let Some(command) = input.recv().await {
         match command {
-            ProviderCommand::Start { turn_id, prompt } => {
+            ProviderCommand::Start { turn_id, input } => {
+                let prompt = input.prompt;
                 output
                     .send(ProviderEvent::TurnStarted { turn_id })
                     .await

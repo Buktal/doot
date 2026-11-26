@@ -18,12 +18,16 @@ export type {
   InteractionOption,
   InteractionReply,
   InteractionRequest,
+  ModelInfo,
   PendingInteractionKind,
   PendingInteractionSummary,
+  PermissionMode,
   PlanStep,
   PlanStepStatus,
   ProviderAuthStatus,
   ProviderCapabilities,
+  ProviderCatalog,
+  ProviderCatalogSnapshot,
   ProviderCommand,
   ProviderDescription,
   ProviderEvent,
@@ -34,6 +38,10 @@ export type {
   QuestionAnswer,
   ReconciledTurn,
   RuntimeExitSummary,
+  SlashCommandInfo,
+  SlashCommandSource,
+  StageAttachmentInput,
+  StagedAttachment,
   StorageQuotaLevel,
   StorageQuotaStatus,
   StreamMessage,
@@ -53,15 +61,29 @@ export type {
   ToolCallStatus,
   ToolKind,
   Turn,
+  TurnAttachmentDelivery,
+  TurnAttachmentMeta,
+  TurnAttachmentSource,
+  TurnInput,
   TurnItem,
   TurnItemDeltaField,
   TurnItemDetail,
+  TurnQueueSummary,
   TurnStatus,
   Workspace,
+  WorkspaceFileEntry,
+  WorkspaceFileSearchResponse,
+  WorkspaceReference,
+  WorkspaceReferenceIssue,
+  WorkspaceReferenceKind,
+  WorkspaceReferenceValidation,
 } from "@doot/contracts";
 
 // Payload mirrored from core/src/model.rs::CreateThread for agent_create_thread IPC calls.
 export interface CreateThreadInput {
   workspace: string;
   provider: import("@doot/contracts").ProviderSettings;
+  permissionMode?: import("@doot/contracts").PermissionMode | null;
+  modelId?: string | null;
+  reasoningEffort?: string | null;
 }

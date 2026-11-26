@@ -2,6 +2,8 @@
 // the orchestration core and protocol adapters jointly depend on. The contract crate has no
 // protocol or persistence dependencies; Cargo enforces the dependency direction, with the
 // core and adapters meeting only here.
+pub mod util;
+
 use std::{collections::BTreeMap, future::Future, path::PathBuf, pin::Pin};
 
 use serde::{Deserialize, Serialize};
@@ -40,6 +42,16 @@ pub trait ProviderAdapter: Send + Sync {
     fn workspace_binding(&self, _settings: &ProviderSettings) -> WorkspaceBinding {
         WorkspaceBinding::Local
     }
+
+    // On-demand discovery of available models and native slash commands for one workspace + provider instance.
+    // Adapters that do not support catalog probing inherit this default empty result.
+    fn list_catalog(
+        &self,
+        _workspace: PathBuf,
+        _settings: ProviderSettings,
+    ) -> ProviderFuture<Result<ProviderCatalog, String>> {
+        Box::pin(async { Ok(ProviderCatalog::default()) })
+    }
 }
 
 // Ownership of the workspace after normalization.
@@ -49,11 +61,140 @@ pub enum WorkspaceBinding {
     Remote,
 }
 
-// Context needed to open a session: workspace, instance settings, and an optional native session identifier supplied on resume.
+// Context needed to open a session: workspace, instance settings, optional native session identifier,
+// and the thread's initial execution settings (permission mode, optional model and reasoning effort).
 pub struct SessionContext {
     pub workspace: PathBuf,
     pub settings: ProviderSettings,
     pub native_session: Option<String>,
+    pub permission_mode: PermissionMode,
+    pub model_id: Option<String>,
+    pub reasoning_effort: Option<String>,
+}
+
+/// Controls read/write boundaries and approval enforcement for turns executed on a thread.
+/// New threads default to `ReadOnly` so writes require explicit user authorization.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum PermissionMode {
+    #[default]
+    ReadOnly,
+    Ask,
+    AutoEdit,
+    FullAccess,
+}
+
+impl PermissionMode {
+    /// Returns the persisted lowercase snake_case identifier for this permission mode.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ReadOnly => "read_only",
+            Self::Ask => "ask",
+            Self::AutoEdit => "auto_edit",
+            Self::FullAccess => "full_access",
+        }
+    }
+
+    /// Restores a permission mode from its persisted string representation.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "read_only" => Some(Self::ReadOnly),
+            "ask" => Some(Self::Ask),
+            "auto_edit" => Some(Self::AutoEdit),
+            "full_access" => Some(Self::FullAccess),
+            _ => None,
+        }
+    }
+
+    /// Returns whether turns executing under this permission mode may mutate workspace files
+    /// and therefore require an exclusive per-directory write lease.
+    pub fn requires_write_lease(self) -> bool {
+        !matches!(self, Self::ReadOnly)
+    }
+}
+
+/// Origin of a turn attachment staged by the user.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum TurnAttachmentSource {
+    #[default]
+    Picker,
+    Drop,
+    Paste,
+    OversizedText,
+}
+
+/// Delivery strategy used to transmit a claimed attachment to the provider.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum TurnAttachmentDelivery {
+    InlineImage,
+    InlinePdf,
+    #[default]
+    PathReference,
+}
+
+/// Lightweight metadata describing one claimed turn attachment without storing raw binary payloads in SQLite.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct TurnAttachmentMeta {
+    pub id: String,
+    pub file_name: String,
+    pub mime_type: String,
+    #[ts(type = "number")]
+    pub size_bytes: u64,
+    #[serde(default)]
+    pub source: TurnAttachmentSource,
+    #[serde(default)]
+    pub delivery: TurnAttachmentDelivery,
+    #[serde(default)]
+    pub claimed_path: Option<String>,
+    #[serde(default)]
+    pub thumbnail_data_url: Option<String>,
+}
+
+/// Discriminates whether a structured workspace reference targets a file or a directory.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum WorkspaceReferenceKind {
+    #[default]
+    File,
+    Directory,
+}
+
+/// Lightweight structured reference pointing to a validated file or directory inside the thread workspace.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct WorkspaceReference {
+    pub relative_path: String,
+    pub label: String,
+    #[serde(default)]
+    pub kind: WorkspaceReferenceKind,
+}
+
+/// Unified per-turn execution input carrying prompt text, attachments, workspace references,
+/// effective permission mode, and optional model/reasoning overrides.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct TurnInput {
+    pub prompt: String,
+    #[serde(default)]
+    pub attachments: Vec<TurnAttachmentMeta>,
+    #[serde(default)]
+    pub references: Vec<WorkspaceReference>,
+    #[serde(default)]
+    pub permission_mode: PermissionMode,
+    #[serde(default)]
+    pub model_id: Option<String>,
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
 }
 
 // An open native session: a command entry point and an ordered event stream.
@@ -72,7 +213,7 @@ pub struct ProviderSettings {
     pub server_url: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, TS)]
+#[derive(Clone, Copy, Debug, Default, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = CONTRACTS_FILE)]
 pub struct ProviderCapabilities {
@@ -81,6 +222,81 @@ pub struct ProviderCapabilities {
     pub approval: bool,
     pub question: bool,
     pub resume: bool,
+    pub image_inline: bool,
+    pub pdf_inline: bool,
+    #[ts(type = "number | null")]
+    pub max_inline_attachment_bytes: Option<u64>,
+    #[ts(type = "number | null")]
+    pub max_inline_total_bytes: Option<u64>,
+    pub model_catalog: bool,
+    pub slash_commands: bool,
+    pub hot_switch_model: bool,
+    pub hot_switch_permission: bool,
+}
+
+/// One model advertised by a provider catalog, including optional vision capability and reasoning effort levels.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct ModelInfo {
+    pub id: String,
+    pub display_name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub supports_vision: bool,
+    #[serde(default)]
+    pub effort_levels: Vec<String>,
+    #[serde(default)]
+    pub default_effort: Option<String>,
+}
+
+/// Origin of a slash command entry surfaced in the composer `/` completion popover.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum SlashCommandSource {
+    #[default]
+    Native,
+    Local,
+}
+
+/// One slash command advertised by a provider or provided locally by the desktop UI.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct SlashCommandInfo {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub argument_hint: Option<String>,
+    #[serde(default)]
+    pub source: SlashCommandSource,
+}
+
+/// Raw models and native slash commands returned by a provider adapter catalog probe.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct ProviderCatalog {
+    #[serde(default)]
+    pub models: Vec<ModelInfo>,
+    #[serde(default)]
+    pub slash_commands: Vec<SlashCommandInfo>,
+}
+
+/// Cached per-(provider instance, workspace) catalog snapshot returned to the desktop UI.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct ProviderCatalogSnapshot {
+    pub models: Vec<ModelInfo>,
+    pub slash_commands: Vec<SlashCommandInfo>,
+    #[ts(type = "number | null")]
+    pub fetched_at: Option<i64>,
+    pub stale: bool,
+    pub error: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, TS)]
@@ -140,6 +356,7 @@ pub enum ProviderStatus {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = CONTRACTS_FILE)]
 pub enum TurnStatus {
+    Queued,
     Starting,
     Running,
     Stopping,
@@ -157,6 +374,7 @@ impl TurnStatus {
     // String form shared by persistence and the wire protocol.
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Queued => "queued",
             Self::Starting => "starting",
             Self::Running => "running",
             Self::Stopping => "stopping",
@@ -169,6 +387,7 @@ impl TurnStatus {
     // Restores from a persisted string; returns None on mismatch so the caller chooses error handling.
     pub fn parse(value: &str) -> Option<Self> {
         match value {
+            "queued" => Some(Self::Queued),
             "starting" => Some(Self::Starting),
             "running" => Some(Self::Running),
             "stopping" => Some(Self::Stopping),
@@ -300,7 +519,7 @@ impl Interaction {
 pub enum ProviderCommand {
     Start {
         turn_id: Uuid,
-        prompt: String,
+        input: TurnInput,
     },
     Interrupt {
         turn_id: Uuid,
@@ -520,6 +739,12 @@ pub enum ProviderEvent {
         error: Option<String>,
         #[serde(default)]
         failure: Option<ProviderFailure>,
+    },
+    CatalogUpdated {
+        #[serde(default)]
+        models: Option<Vec<ModelInfo>>,
+        #[serde(default)]
+        slash_commands: Option<Vec<SlashCommandInfo>>,
     },
     Disconnected {
         reason: String,

@@ -7,9 +7,12 @@ use uuid::Uuid;
 // Transitional re-export: contract types now live in doot-provider-api; switch to direct imports once the protocol work packages migrate.
 pub use doot_provider_api::{
     ExecutionPlan, FailureCategory, FailureDetail, Interaction, InteractionOption,
-    InteractionReply, InteractionRequest, PlanStep, PlanStepStatus, ProviderAuthStatus,
-    ProviderCapabilities, ProviderDescription, ProviderFailure, ProviderSettings, ProviderStatus,
-    Question, QuestionAnswer, ToolCallStatus, ToolKind, TurnStatus,
+    InteractionReply, InteractionRequest, ModelInfo, PermissionMode, PlanStep, PlanStepStatus,
+    ProviderAuthStatus, ProviderCapabilities, ProviderCatalog, ProviderCatalogSnapshot,
+    ProviderDescription, ProviderFailure, ProviderSettings, ProviderStatus, Question,
+    QuestionAnswer, SlashCommandInfo, SlashCommandSource, ToolCallStatus, ToolKind,
+    TurnAttachmentDelivery, TurnAttachmentMeta, TurnAttachmentSource, TurnInput, TurnStatus,
+    WorkspaceReference, WorkspaceReferenceKind,
 };
 
 // Contract export file name: UI-facing projection types from this crate merge into bindings/contracts.ts.
@@ -20,6 +23,12 @@ pub(crate) const CONTRACTS_FILE: &str = "contracts.ts";
 pub struct CreateThread {
     pub workspace: PathBuf,
     pub provider: ProviderSettings,
+    #[serde(default)]
+    pub permission_mode: Option<PermissionMode>,
+    #[serde(default)]
+    pub model_id: Option<String>,
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, TS)]
@@ -49,6 +58,9 @@ pub struct Thread {
     pub title: Option<String>,
     pub title_locked: bool,
     pub native_session: Option<String>,
+    pub permission_mode: PermissionMode,
+    pub model_id: Option<String>,
+    pub reasoning_effort: Option<String>,
     #[ts(type = "number | null")]
     pub pinned_at: Option<i64>,
     #[ts(type = "number | null")]
@@ -284,6 +296,16 @@ pub enum TurnItemDeltaField {
     ToolOutput,
 }
 
+/// Live queue metadata describing a `Queued` turn waiting on a workspace write lease.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct TurnQueueSummary {
+    pub position: usize,
+    pub holder_thread_id: Uuid,
+    pub holder_thread_title: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = CONTRACTS_FILE)]
@@ -292,6 +314,10 @@ pub struct Turn {
     pub prompt: String,
     pub response: String,
     pub status: TurnStatus,
+    pub permission_mode: PermissionMode,
+    pub attachments: Vec<TurnAttachmentMeta>,
+    pub references: Vec<WorkspaceReference>,
+    pub queue: Option<TurnQueueSummary>,
     pub error: Option<String>,
     pub items: Vec<TurnItem>,
     pub failure: Option<FailureDetail>,
@@ -380,6 +406,7 @@ pub enum ThreadChange {
     TurnState {
         turn_id: Uuid,
         status: TurnStatus,
+        queue: Option<TurnQueueSummary>,
         error: Option<String>,
         failure: Option<FailureDetail>,
         #[ts(type = "number | null")]
@@ -398,6 +425,9 @@ pub enum ThreadChange {
         pinned_at: Option<i64>,
         #[ts(type = "number | null")]
         archived_at: Option<i64>,
+        permission_mode: PermissionMode,
+        model_id: Option<String>,
+        reasoning_effort: Option<String>,
     },
 }
 
@@ -607,4 +637,97 @@ pub struct ThreadExportResult {
     pub turn_count: u64,
     #[ts(type = "number")]
     pub bytes_written: u64,
+}
+
+/// Request payload for Phase-1 staging of one attachment into the managed staging area.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum StageAttachmentInput {
+    LocalFile {
+        path: String,
+        #[serde(default)]
+        source: TurnAttachmentSource,
+    },
+    InlineBytes {
+        file_name: String,
+        mime_type: Option<String>,
+        data_base64: String,
+        #[serde(default)]
+        source: TurnAttachmentSource,
+    },
+    Text {
+        file_name: Option<String>,
+        text: String,
+        #[serde(default)]
+        source: TurnAttachmentSource,
+    },
+}
+
+/// Lightweight handle returned once Phase-1 staging completes for a pending attachment.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct StagedAttachment {
+    pub id: String,
+    pub file_name: String,
+    pub mime_type: String,
+    #[ts(type = "number")]
+    pub size_bytes: u64,
+    pub source: TurnAttachmentSource,
+    pub thumbnail_data_url: Option<String>,
+}
+
+/// Summary of expired `.part` fragments and unclaimed staged files removed by an expiration sweep.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentSweepReport {
+    pub removed_parts: usize,
+    pub removed_staged: usize,
+}
+
+/// One indexed file or directory inside a canonical local workspace returned by `@` reference search.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct WorkspaceFileEntry {
+    pub relative_path: String,
+    pub label: String,
+    pub kind: WorkspaceReferenceKind,
+}
+
+/// Bounded response returned by `AgentRuntime::search_workspace_files`.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct WorkspaceFileSearchResponse {
+    pub query: String,
+    pub entries: Vec<WorkspaceFileEntry>,
+    pub truncated: bool,
+    pub rescanned: bool,
+}
+
+/// Structured reason categorizing why a workspace reference failed pre-submit validation.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum WorkspaceReferenceIssue {
+    Missing,
+    OutOfWorkspace,
+    Unreadable,
+}
+
+/// Per-reference validation status returned before turn submission.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct WorkspaceReferenceValidation {
+    pub relative_path: String,
+    pub valid: bool,
+    pub kind: Option<WorkspaceReferenceKind>,
+    pub issue: Option<WorkspaceReferenceIssue>,
 }

@@ -3,7 +3,7 @@
  * Composes timeline virtualization, Mod+F search, banners, interaction dock, execution plan capsule, and composer.
  */
 import { AlertCircle, AlertTriangle, RefreshCw } from "lucide-react";
-import { type ReactNode, useCallback, useMemo } from "react";
+import { type ReactNode, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   getActiveTurn,
@@ -14,6 +14,17 @@ import type { Thread, Workspace } from "@/agent/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import {
+  type ComposerEditorHandle,
+  QueuedTurnBanner,
+  toTurnAttachmentMetas,
+  useComposerAttachmentStore,
+  useComposerAttachments,
+} from "@/features/composer";
+import {
+  CORE_PROVIDER_IDS,
+  type CoreProviderId,
+} from "@/features/providers/providerCatalog";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { useShellStore } from "@/features/shell/shellStore";
 import { useStorageQuota } from "@/features/storage/useStorageQuota";
@@ -68,9 +79,13 @@ export function ThreadView({
   const { t, i18n } = useTranslation();
   const platform = useShellStore((state) => state.hostInfo.platform);
   const draft = useShellStore((state) => state.threadDrafts[thread.id] ?? "");
+  const richDraft = useShellStore(
+    (state) => state.threadRichDrafts[thread.id] ?? null,
+  );
   const draftTruncated = useShellStore((state) =>
     Boolean(state.threadDraftTruncated[thread.id]),
   );
+  const composerEditorRef = useRef<ComposerEditorHandle | null>(null);
   const setThreadDraft = useShellStore((state) => state.setThreadDraft);
   const dismissThreadDraftTruncated = useShellStore(
     (state) => state.dismissThreadDraftTruncated,
@@ -81,6 +96,9 @@ export function ThreadView({
   const setThreadSendError = useShellStore((state) => state.setThreadSendError);
   const openArchiveSettings = useShellStore(
     (state) => state.openArchiveSettings,
+  );
+  const openProviderSettings = useShellStore(
+    (state) => state.openProviderSettings,
   );
   const { isReadOnly: quotaReadOnly } = useStorageQuota();
   const exitSettling = useLifecycleStore((state) => state.exitSettling);
@@ -126,16 +144,43 @@ export function ThreadView({
     [dismissedRecoveryTurnIds, reconciledTurns, snapshot],
   );
 
+  const resolvedWorkspacePath = workspace?.path ?? projectedThread.workspace;
+  const attachments = useComposerAttachments({
+    scopeKey: thread.id,
+    providerId: projectedThread.provider.provider,
+    workspacePath: resolvedWorkspacePath,
+    onDropWorkspaceReferences: (refs) => {
+      for (const ref of refs) {
+        composerEditorRef.current?.insertWorkspaceReference(ref);
+      }
+    },
+    disabled: isArchived || quotaReadOnly || activeTurnRunning || exitSettling,
+  });
+
+  const readReadyAttachments = useCallback(() => {
+    const items = useComposerAttachmentStore.getState().scopes[thread.id] ?? [];
+    return toTurnAttachmentMetas(items);
+  }, [thread.id]);
+
   const actions = useThreadActions({
     threadId: thread.id,
     projectedThreadId: projectedThread.id,
+    workspacePath: workspace?.path ?? projectedThread.workspace,
+    providerId: projectedThread.provider.provider,
+    permissionMode: projectedThread.permissionMode,
+    modelId: projectedThread.modelId,
+    reasoningEffort: projectedThread.reasoningEffort,
     activeTurn,
     latestTurnId,
     isArchived,
     quotaReadOnly,
     workspaceMissing,
     exitSettling,
+    attachmentsCanSubmit: attachments.guard.canSubmit,
+    readReadyAttachments,
+    onClearSubmittedAttachments: attachments.clearSubmittedAttachments,
     pendingRecovery,
+    composerEditorRef,
     dismissRecoveryTurn,
     onRestoreThread,
   });
@@ -168,8 +213,13 @@ export function ThreadView({
     void threadProjectionStore.getState().jumpToLatestHistory(thread.id);
   }, [thread.id]);
 
+  const hasSubmitContent =
+    draft.trim().length > 0 ||
+    (richDraft?.references.length ?? 0) > 0 ||
+    attachments.readyMetas.length > 0;
   const sendDisabled =
-    draft.trim().length === 0 ||
+    !hasSubmitContent ||
+    !attachments.guard.canSubmit ||
     isArchived ||
     quotaReadOnly ||
     workspaceMissing ||
@@ -368,29 +418,77 @@ export function ThreadView({
 
       <ExecutionPlanCapsule plan={executionPlan} />
 
+      {!isArchived && activeTurn?.status === "queued" && (
+        <QueuedTurnBanner
+          turn={activeTurn}
+          cancelling={isStopping}
+          disabled={exitSettling}
+          onCancel={() => void actions.handleInterrupt()}
+        />
+      )}
+
       <ThreadComposerArea
         thread={projectedThread}
+        workspacePath={workspace?.path ?? projectedThread.workspace}
         providerLabel={providerLabel}
         isArchived={isArchived}
         isRestoringArchive={actions.isRestoringArchive}
         quotaReadOnly={quotaReadOnly}
+        hiddenByInteraction={!isArchived && pendingRequests.length > 0}
         activeTurnRunning={activeTurnRunning}
         isStopping={isStopping}
         exitSettling={exitSettling}
         isSubmitting={actions.isSubmitting}
+        permissionModeUpdating={actions.isUpdatingPermissionMode}
+        executionSettingsUpdating={actions.isUpdatingExecutionSettings}
         sendDisabled={sendDisabled}
         draft={draft}
+        richDraft={richDraft}
         draftTruncated={draftTruncated}
         sendError={sendError}
+        attachments={attachments.items}
+        attachmentError={attachments.scopeError}
+        providerWarnings={attachments.providerWarnings}
+        isDragOver={attachments.isDragOver}
+        dropZoneRef={attachments.dropZoneRef}
         canRestoreArchived={Boolean(onRestoreThread)}
+        composerEditorRef={composerEditorRef}
         onRestoreArchived={() => void actions.handleRestoreArchived()}
         onOpenArchiveSettings={openArchiveSettings}
-        onDraftChange={(next) => {
-          setThreadDraft(thread.id, next);
-          actions.submitGuard.onDraftChanged(next);
-          if (sendError) setThreadSendError(thread.id, null);
+        onOpenProviderSettings={() => {
+          const providerId = projectedThread.provider.provider;
+          const coreProvider = (
+            CORE_PROVIDER_IDS as readonly string[]
+          ).includes(providerId)
+            ? (providerId as CoreProviderId)
+            : undefined;
+          openProviderSettings(coreProvider);
         }}
-        onComposerKeyDown={actions.handleComposerKeyDown}
+        onPermissionModeChange={(mode) =>
+          void actions.handleChangePermissionMode(mode)
+        }
+        onExecutionSettingsChange={(next) =>
+          void actions.handleChangeExecutionSettings(next)
+        }
+        onDraftChange={(change) => {
+          setThreadDraft(thread.id, change.text, {
+            editorStateJson: change.editorStateJson,
+            references: change.references,
+          });
+          actions.submitGuard.onDraftChanged(change.text);
+          if (sendError && !change.hasInvalidReferences) {
+            setThreadSendError(thread.id, null);
+          }
+        }}
+        onComposerPasteFiles={attachments.handleNativePaste}
+        onDropNonWorkspaceFiles={(files) =>
+          attachments.stageFileList(files, "drop")
+        }
+        allowEmptySubmit={attachments.readyMetas.length > 0}
+        onPickAttachments={() => void attachments.handlePickAttachments()}
+        onRemoveAttachment={attachments.removeAttachment}
+        onRetryAttachment={attachments.retryAttachment}
+        onDismissAttachmentError={attachments.dismissError}
         onDismissDraftTruncated={() => dismissThreadDraftTruncated(thread.id)}
         onDismissSendError={() => setThreadSendError(thread.id, null)}
         onInterrupt={() => void actions.handleInterrupt()}

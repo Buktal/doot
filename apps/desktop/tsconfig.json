@@ -4,9 +4,16 @@
     "composite": true,
     "lib": ["ES2020", "DOM"],
     "types": ["vite/client"],
-    "paths": { "@/*": ["./ui/*"] },
+    "paths": {
+      "@/*": ["./ui/*"],
+      "@doot/contracts": ["../../core/bindings/index.ts"]
+    },
     "jsx": "react-jsx"
   },
-  "include": ["ui"],
+  "include": [
+    "ui",
+    "../../core/bindings/*.ts",
+    "../../core/provider-api/bindings/*.ts"
+  ],
   "exclude": ["**/*.test.ts"]
 }

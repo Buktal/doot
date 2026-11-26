@@ -24,6 +24,17 @@ export type InteractionReply = { "type": "choose", optionId: string, } | { "type
 export type InteractionRequest = { id: string, turnId: string, } & ({ "kind": "approval", title: string, detail: string, options: Array<InteractionOption>, } | { "kind": "question", questions: Array<Question>, });
 
 /**
+ * One model advertised by a provider catalog, including optional vision capability and reasoning effort levels.
+ */
+export type ModelInfo = { id: string, displayName: string, description: string | null, supportsVision: boolean, effortLevels: Array<string>, defaultEffort: string | null, };
+
+/**
+ * Controls read/write boundaries and approval enforcement for turns executed on a thread.
+ * New threads default to `ReadOnly` so writes require explicit user authorization.
+ */
+export type PermissionMode = "read_only" | "ask" | "auto_edit" | "full_access";
+
+/**
  * One step in a thread-level execution plan maintained across turns.
  */
 export type PlanStep = { id: string, content: string, status: PlanStepStatus, };
@@ -39,13 +50,23 @@ export type PlanStepStatus = "pending" | "in_progress" | "completed";
  */
 export type ProviderAuthStatus = { "status": "authenticated", label: string | null, account: string | null, } | { "status": "unauthenticated", detail: string | null, } | { "status": "unknown", detail: string | null, };
 
-export type ProviderCapabilities = { textStreaming: boolean, interrupt: boolean, approval: boolean, question: boolean, resume: boolean, };
+export type ProviderCapabilities = { textStreaming: boolean, interrupt: boolean, approval: boolean, question: boolean, resume: boolean, imageInline: boolean, pdfInline: boolean, maxInlineAttachmentBytes: number | null, maxInlineTotalBytes: number | null, modelCatalog: boolean, slashCommands: boolean, hotSwitchModel: boolean, hotSwitchPermission: boolean, };
 
-export type ProviderCommand = { "type": "start", turnId: string, prompt: string, } | { "type": "interrupt", turnId: string, } | { "type": "respond", requestId: string, reply: InteractionReply, } | { "type": "shutdown" };
+/**
+ * Raw models and native slash commands returned by a provider adapter catalog probe.
+ */
+export type ProviderCatalog = { models: Array<ModelInfo>, slashCommands: Array<SlashCommandInfo>, };
+
+/**
+ * Cached per-(provider instance, workspace) catalog snapshot returned to the desktop UI.
+ */
+export type ProviderCatalogSnapshot = { models: Array<ModelInfo>, slashCommands: Array<SlashCommandInfo>, fetchedAt: number | null, stale: boolean, error: string | null, };
+
+export type ProviderCommand = { "type": "start", turnId: string, input: TurnInput, } | { "type": "interrupt", turnId: string, } | { "type": "respond", requestId: string, reply: InteractionReply, } | { "type": "shutdown" };
 
 export type ProviderDescription = { id: string, name: string, capabilities: ProviderCapabilities, supportsServerUrl: boolean, };
 
-export type ProviderEvent = { "type": "sessionBound", turnId: string, nativeSession: string, } | { "type": "turnStarted", turnId: string, } | { "type": "textDelta", turnId: string, text: string, } | { "type": "reasoningDelta", turnId: string, itemId: string, text: string, } | { "type": "reasoningCompleted", turnId: string, itemId: string, } | { "type": "toolCallStarted", turnId: string, callId: string, kind: ToolKind, toolName: string, title: string, command: string | null, input: string | null, } | { "type": "toolCallUpdated", turnId: string, callId: string, kind: ToolKind | null, title: string | null, command: string | null, input: string | null, status: ToolCallStatus | null, } | { "type": "toolCallOutputDelta", turnId: string, callId: string, chunk: string, } | { "type": "toolCallCompleted", turnId: string, callId: string, status: ToolCallStatus, output: string | null, result: string | null, exitCode: number | null, error: string | null, } | { "type": "planUpdated", turnId: string, explanation: string | null, steps: Array<PlanStep>, } | { "type": "interactionOpened", request: InteractionRequest, } | { "type": "interactionClosed", requestId: string, } | { "type": "turnFinished", turnId: string, status: TurnStatus, error: string | null, failure: ProviderFailure | null, } | { "type": "disconnected", reason: string, };
+export type ProviderEvent = { "type": "sessionBound", turnId: string, nativeSession: string, } | { "type": "turnStarted", turnId: string, } | { "type": "textDelta", turnId: string, text: string, } | { "type": "reasoningDelta", turnId: string, itemId: string, text: string, } | { "type": "reasoningCompleted", turnId: string, itemId: string, } | { "type": "toolCallStarted", turnId: string, callId: string, kind: ToolKind, toolName: string, title: string, command: string | null, input: string | null, } | { "type": "toolCallUpdated", turnId: string, callId: string, kind: ToolKind | null, title: string | null, command: string | null, input: string | null, status: ToolCallStatus | null, } | { "type": "toolCallOutputDelta", turnId: string, callId: string, chunk: string, } | { "type": "toolCallCompleted", turnId: string, callId: string, status: ToolCallStatus, output: string | null, result: string | null, exitCode: number | null, error: string | null, } | { "type": "planUpdated", turnId: string, explanation: string | null, steps: Array<PlanStep>, } | { "type": "interactionOpened", request: InteractionRequest, } | { "type": "interactionClosed", requestId: string, } | { "type": "turnFinished", turnId: string, status: TurnStatus, error: string | null, failure: ProviderFailure | null, } | { "type": "catalogUpdated", models: Array<ModelInfo> | null, slashCommands: Array<SlashCommandInfo> | null, } | { "type": "disconnected", reason: string, };
 
 /**
  * Provider-reported structured failure payload prior to runtime redaction and error numbering.
@@ -65,6 +86,16 @@ export type Question = { id: string, prompt: string, options: Array<InteractionO
 export type QuestionAnswer = { "type": "choices", optionIds: Array<string>, } | { "type": "text", text: string, };
 
 /**
+ * One slash command advertised by a provider or provided locally by the desktop UI.
+ */
+export type SlashCommandInfo = { name: string, description: string | null, argumentHint: string | null, source: SlashCommandSource, };
+
+/**
+ * Origin of a slash command entry surfaced in the composer `/` completion popover.
+ */
+export type SlashCommandSource = "native" | "local";
+
+/**
  * Lifecycle state of a single tool invocation within a turn.
  */
 export type ToolCallStatus = "running" | "completed" | "failed" | "interrupted";
@@ -74,4 +105,35 @@ export type ToolCallStatus = "running" | "completed" | "failed" | "interrupted";
  */
 export type ToolKind = "command" | "file_read" | "file_change" | "search" | "web" | "mcp" | "other";
 
-export type TurnStatus = "starting" | "running" | "stopping" | "completed" | "interrupted" | "failed";
+/**
+ * Delivery strategy used to transmit a claimed attachment to the provider.
+ */
+export type TurnAttachmentDelivery = "inline_image" | "inline_pdf" | "path_reference";
+
+/**
+ * Lightweight metadata describing one claimed turn attachment without storing raw binary payloads in SQLite.
+ */
+export type TurnAttachmentMeta = { id: string, fileName: string, mimeType: string, sizeBytes: number, source: TurnAttachmentSource, delivery: TurnAttachmentDelivery, claimedPath: string | null, thumbnailDataUrl: string | null, };
+
+/**
+ * Origin of a turn attachment staged by the user.
+ */
+export type TurnAttachmentSource = "picker" | "drop" | "paste" | "oversized_text";
+
+/**
+ * Unified per-turn execution input carrying prompt text, attachments, workspace references,
+ * effective permission mode, and optional model/reasoning overrides.
+ */
+export type TurnInput = { prompt: string, attachments: Array<TurnAttachmentMeta>, references: Array<WorkspaceReference>, permissionMode: PermissionMode, modelId: string | null, reasoningEffort: string | null, };
+
+export type TurnStatus = "queued" | "starting" | "running" | "stopping" | "completed" | "interrupted" | "failed";
+
+/**
+ * Lightweight structured reference pointing to a validated file or directory inside the thread workspace.
+ */
+export type WorkspaceReference = { relativePath: string, label: string, kind: WorkspaceReferenceKind, };
+
+/**
+ * Discriminates whether a structured workspace reference targets a file or a directory.
+ */
+export type WorkspaceReferenceKind = "file" | "directory";

@@ -8,73 +8,158 @@ import {
   ArrowUp,
   HardDrive,
   RotateCcw,
-  ShieldCheck,
   Square,
   X,
 } from "lucide-react";
+import { type RefObject, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Thread } from "@/agent/types";
+import type { PermissionMode, Thread } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import {
+  AttachmentStrip,
+  type ComposerAttachmentItem,
+  ComposerDropOverlay,
+  ComposerEditor,
+  type ComposerEditorChange,
+  type ComposerEditorHandle,
+  type ComposerRichDraftPayload,
+  ComposerToolbar,
+  type LocalSlashCommandAction,
+  type ProviderAttachmentWarning,
+  SlashCommandNode,
+  SlashCommandPlugin,
+} from "@/features/composer";
 import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
+import { cn } from "@/lib/utils";
+
+const THREAD_COMPOSER_EXTRA_NODES = [SlashCommandNode] as const;
 
 interface ThreadComposerAreaProps {
   thread: Thread;
+  workspacePath: string | null;
   providerLabel: string;
   isArchived: boolean;
   isRestoringArchive: boolean;
   quotaReadOnly: boolean;
+  hiddenByInteraction?: boolean;
   activeTurnRunning: boolean;
   isStopping: boolean;
   exitSettling: boolean;
   isSubmitting: boolean;
+  permissionModeUpdating: boolean;
+  executionSettingsUpdating?: boolean;
   sendDisabled: boolean;
   draft: string;
+  richDraft?: ComposerRichDraftPayload | null;
   draftTruncated: boolean;
   sendError: string | null;
+  attachments?: readonly ComposerAttachmentItem[];
+  attachmentError?: string | null;
+  providerWarnings?: readonly ProviderAttachmentWarning[];
+  isDragOver?: boolean;
+  dropZoneRef?: RefObject<HTMLDivElement | null>;
   canRestoreArchived: boolean;
+  composerEditorRef?: RefObject<ComposerEditorHandle | null>;
   onRestoreArchived: () => void;
   onOpenArchiveSettings: () => void;
-  onDraftChange: (nextDraft: string) => void;
-  onComposerKeyDown: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  onOpenProviderSettings?: () => void;
+  onPermissionModeChange: (nextMode: PermissionMode) => void;
+  onExecutionSettingsChange?: (next: {
+    modelId: string | null;
+    reasoningEffort: string | null;
+  }) => void;
+  onDraftChange: (change: ComposerEditorChange) => void;
+  onComposerPasteFiles?: (event: ClipboardEvent) => void;
+  onDropNonWorkspaceFiles?: (files: FileList) => void;
+  allowEmptySubmit?: boolean;
+  onPickAttachments?: () => void;
+  onRemoveAttachment?: (id: string) => void;
+  onRetryAttachment?: (id: string) => void;
+  onDismissAttachmentError?: () => void;
   onDismissDraftTruncated: () => void;
   onDismissSendError: () => void;
   onInterrupt: () => void;
   onSend: () => void;
 }
 
+const EMPTY_ATTACHMENTS: readonly ComposerAttachmentItem[] = [];
+const EMPTY_WARNINGS: readonly ProviderAttachmentWarning[] = [];
+const NOOP = () => {};
+
 // Renders the active thread's bottom footer in archived read-only, quota read-only, or interactive composer mode.
 export function ThreadComposerArea({
   thread,
+  workspacePath,
   providerLabel,
   isArchived,
   isRestoringArchive,
   quotaReadOnly,
+  hiddenByInteraction = false,
   activeTurnRunning,
   isStopping,
   exitSettling,
   isSubmitting,
+  permissionModeUpdating,
+  executionSettingsUpdating = false,
   sendDisabled,
   draft,
+  richDraft = null,
   draftTruncated,
   sendError,
+  attachments = EMPTY_ATTACHMENTS,
+  attachmentError = null,
+  providerWarnings = EMPTY_WARNINGS,
+  isDragOver = false,
+  dropZoneRef,
   canRestoreArchived,
+  composerEditorRef,
   onRestoreArchived,
   onOpenArchiveSettings,
+  onOpenProviderSettings,
+  onPermissionModeChange,
+  onExecutionSettingsChange,
   onDraftChange,
-  onComposerKeyDown,
+  onComposerPasteFiles,
+  onDropNonWorkspaceFiles,
+  allowEmptySubmit = false,
+  onPickAttachments = NOOP,
+  onRemoveAttachment = NOOP,
+  onRetryAttachment = NOOP,
+  onDismissAttachmentError = NOOP,
   onDismissDraftTruncated,
   onDismissSendError,
   onInterrupt,
   onSend,
 }: ThreadComposerAreaProps) {
   const { t } = useTranslation();
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [permissionMenuOpen, setPermissionMenuOpen] = useState(false);
+  const [slashPopoverOpen, setSlashPopoverOpen] = useState(false);
   const stopActionLabel = isStopping
     ? t("thread.stoppingLabel")
     : t("thread.stopLabel");
 
+  // Routes zero-side-effect local `/` commands to their corresponding composer popovers.
+  const handleExecuteLocalSlashCommand = useCallback(
+    (action: LocalSlashCommandAction) => {
+      if (action === "model") {
+        setModelPickerOpen(true);
+      } else if (action === "mode") {
+        if (!activeTurnRunning && !exitSettling && !permissionModeUpdating) {
+          setPermissionMenuOpen(true);
+        }
+      }
+    },
+    [activeTurnRunning, exitSettling, permissionModeUpdating],
+  );
+
   return (
-    <div className="shrink-0 px-6 pb-5">
+    <div
+      data-testid="thread-composer-area"
+      aria-hidden={hiddenByInteraction || undefined}
+      className={cn("shrink-0 px-6 pb-5", hiddenByInteraction && "hidden")}
+    >
       {isArchived ? (
         <div
           data-testid="archived-composer-readonly"
@@ -139,7 +224,22 @@ export function ThreadComposerArea({
           </div>
         </div>
       ) : (
-        <div className="mx-auto flex w-full max-w-3xl flex-col rounded-2xl border border-border bg-panel shadow-composer-soft transition-colors focus-within:border-border-hover">
+        <div
+          ref={dropZoneRef}
+          className="relative mx-auto flex w-full max-w-3xl flex-col rounded-2xl border border-border bg-panel shadow-composer-soft transition-colors focus-within:border-border-hover"
+        >
+          <ComposerDropOverlay visible={isDragOver} />
+
+          <AttachmentStrip
+            items={attachments}
+            scopeError={attachmentError}
+            providerWarnings={providerWarnings}
+            providerLabel={providerLabel}
+            onRemove={onRemoveAttachment}
+            onRetry={onRetryAttachment}
+            onDismissError={onDismissAttachmentError}
+          />
+
           {draftTruncated && (
             <div
               data-testid="draft-truncated-notice"
@@ -175,29 +275,68 @@ export function ThreadComposerArea({
             </div>
           )}
 
-          <textarea
-            rows={2}
+          <ComposerEditor
+            ref={composerEditorRef}
+            editorKey={thread.id}
+            workspacePath={workspacePath}
             value={draft}
-            onChange={(event) => onDraftChange(event.target.value)}
-            onKeyDown={onComposerKeyDown}
+            richDraft={richDraft}
             placeholder={t("thread.composerPlaceholder", {
               provider: providerLabel,
             })}
-            aria-label={t("home.composerLabel")}
-            className="w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-ui-reading text-foreground placeholder:text-subtle-foreground focus:outline-none"
+            ariaLabel={t("home.composerLabel")}
+            disabled={exitSettling}
+            allowEmptySubmit={allowEmptySubmit}
+            minRows={2}
+            extraNodes={THREAD_COMPOSER_EXTRA_NODES}
+            extraPopoverOpen={slashPopoverOpen}
+            extraPlugins={
+              <SlashCommandPlugin
+                providerSettings={thread.provider}
+                workspacePath={workspacePath}
+                disabled={exitSettling}
+                onOpenChange={setSlashPopoverOpen}
+                onExecuteLocalCommand={handleExecuteLocalSlashCommand}
+              />
+            }
+            onChange={onDraftChange}
+            onSubmit={onSend}
+            onPasteFiles={onComposerPasteFiles}
+            onDropNonWorkspaceFiles={onDropNonWorkspaceFiles}
           />
 
-          <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
-            <div className="flex items-center gap-1.5 text-ui-sm text-warning">
-              <ShieldCheck className="size-3.5" />
-              <span>{t("home.permissionReadOnly")}</span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-ui-xs text-muted-foreground">
-                {providerLabel}
-              </span>
-              {activeTurnRunning ? (
+          <ComposerToolbar
+            providerSettings={thread.provider}
+            providerLabel={providerLabel}
+            workspacePath={workspacePath}
+            workspaceAvailable={Boolean(workspacePath?.trim())}
+            permissionMode={thread.permissionMode}
+            modelId={thread.modelId}
+            reasoningEffort={thread.reasoningEffort}
+            plusDisabled={activeTurnRunning || exitSettling || quotaReadOnly}
+            permissionDisabled={
+              activeTurnRunning || exitSettling || permissionModeUpdating
+            }
+            modelDisabled={exitSettling || executionSettingsUpdating}
+            shortcutsEnabled={!hiddenByInteraction && !isArchived}
+            permissionMenuOpen={permissionMenuOpen}
+            onPermissionMenuOpenChange={setPermissionMenuOpen}
+            modelPickerOpen={modelPickerOpen}
+            onModelPickerOpenChange={setModelPickerOpen}
+            onPickAttachments={onPickAttachments}
+            onInsertMention={() =>
+              composerEditorRef?.current?.insertMentionTrigger()
+            }
+            onInsertSlash={() =>
+              composerEditorRef?.current?.insertSlashTrigger()
+            }
+            onPermissionModeChange={onPermissionModeChange}
+            onExecutionSettingsChange={(next) =>
+              onExecutionSettingsChange?.(next)
+            }
+            onOpenProviderSettings={onOpenProviderSettings}
+            submitControl={
+              activeTurnRunning ? (
                 <Button
                   type="button"
                   size="icon-sm"
@@ -205,7 +344,7 @@ export function ThreadComposerArea({
                   title={stopActionLabel}
                   disabled={isStopping || exitSettling}
                   onClick={onInterrupt}
-                  className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
+                  className="size-7 shrink-0 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
                 >
                   {isStopping ? (
                     <Spinner className="size-3.5" />
@@ -220,7 +359,7 @@ export function ThreadComposerArea({
                   aria-label={t("thread.sendLabel")}
                   disabled={sendDisabled}
                   onClick={onSend}
-                  className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
+                  className="size-7 shrink-0 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
                 >
                   {isSubmitting ? (
                     <Spinner className="size-3.5" />
@@ -228,9 +367,9 @@ export function ThreadComposerArea({
                     <ArrowUp />
                   )}
                 </Button>
-              )}
-            </div>
-          </div>
+              )
+            }
+          />
         </div>
       )}
     </div>

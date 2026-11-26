@@ -40,6 +40,7 @@ impl ProviderAdapter for PiAdapter {
                 approval: true,
                 question: true,
                 resume: true,
+                ..ProviderCapabilities::default()
             },
         }
     }
@@ -196,7 +197,7 @@ impl Session {
         loop {
             tokio::select! {
                 command = input.recv() => match command {
-                    Some(ProviderCommand::Start { turn_id, prompt }) => self.start(turn_id, prompt).await?,
+                    Some(ProviderCommand::Start { turn_id, input }) => self.start(turn_id, input.prompt).await?,
                     Some(ProviderCommand::Respond { request_id, reply }) => self.respond(request_id, reply).await?,
                     Some(ProviderCommand::Interrupt { turn_id }) => self.interrupt(turn_id).await?,
                     Some(ProviderCommand::Shutdown) | None => return Ok(()),

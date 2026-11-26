@@ -13,6 +13,12 @@ const DARK_MEDIA_QUERY = "(prefers-color-scheme: dark)";
 export function resolveIsDark(preference: ThemePreference): boolean {
   if (preference === "dark") return true;
   if (preference === "light") return false;
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return false;
+  }
   return window.matchMedia(DARK_MEDIA_QUERY).matches;
 }
 
@@ -28,6 +34,7 @@ export function readDocumentThemeMode(): ResolvedThemeMode {
 
 // Toggles the .dark class on <html> so semantic CSS variables and Tailwind dark: utilities align.
 export function applyThemePreference(preference: ThemePreference): void {
+  if (typeof document === "undefined") return;
   const isDark = resolveIsDark(preference);
   document.documentElement.classList.toggle("dark", isDark);
   document.documentElement.style.colorScheme = isDark ? "dark" : "light";

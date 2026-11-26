@@ -4,6 +4,7 @@ const threadId = "fixture-thread";
 let turnNumber = 0;
 let turnId;
 let resumed = false;
+let resumeCount = 0;
 
 function send(message) {
   process.stdout.write(JSON.stringify(message) + "\n");
@@ -166,9 +167,48 @@ if (process.argv.includes("--version")) {
         }
         break;
       }
+      case "model/list":
+        if (!params?.cursor) {
+          reply(id, {
+            data: [
+              {
+                model: "gpt-5.4",
+                displayName: "GPT-5.4",
+                description: "Flagship Codex model",
+                inputModalities: ["text", "image"],
+                defaultReasoningEffort: "medium",
+                supportedReasoningEfforts: [
+                  { reasoningEffort: "low" },
+                  { reasoningEffort: "medium" },
+                  { reasoningEffort: "high" },
+                ],
+              },
+            ],
+            nextCursor: "page-2",
+          });
+        } else {
+          reply(id, {
+            data: [
+              {
+                model: "gpt-5.4-mini",
+                displayName: "GPT-5.4 Mini",
+                description: "Fast lightweight model",
+                inputModalities: ["text"],
+                defaultReasoningEffort: "low",
+                supportedReasoningEfforts: [
+                  { reasoningEffort: "low" },
+                  { reasoningEffort: "medium" },
+                ],
+              },
+            ],
+            nextCursor: null,
+          });
+        }
+        break;
       case "thread/resume":
         if (params.threadId !== threadId) throw new Error("Resume must reuse the original ID");
         resumed = true;
+        resumeCount += 1;
         reply(id, { thread: { id: threadId } });
         break;
       case "thread/start":
@@ -187,6 +227,35 @@ if (process.argv.includes("--version")) {
             method: "item/commandExecution/requestApproval",
             params: { threadId, turnId, command: "echo fixture", availableDecisions: ["accept", "cancel"] },
           });
+        } else if (prompt === "inspect-policy") {
+          complete(
+            JSON.stringify({
+              approvalPolicy: params.approvalPolicy ?? null,
+              sandboxPolicy: params.sandboxPolicy ?? null,
+              model: params.model ?? null,
+              effort: params.effort ?? null,
+              resumeCount,
+            }),
+          );
+        } else if (prompt.startsWith("/inspect-attachments")) {
+          complete(
+            JSON.stringify({
+              input: params.input.map((item) => ({
+                type: item.type,
+                text: item.type === "text" ? item.text : null,
+                urlPrefix:
+                  item.type === "image" && typeof item.url === "string"
+                    ? item.url.slice(0, 32)
+                    : null,
+                urlLen:
+                  item.type === "image" && typeof item.url === "string"
+                    ? item.url.length
+                    : 0,
+              })),
+            }),
+          );
+        } else if (prompt.startsWith("/")) {
+          complete(`VERBATIM:${prompt}`);
         } else if (prompt === "structured") {
           emitStructuredScenario();
         } else if (prompt === "fail") {

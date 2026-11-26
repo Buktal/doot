@@ -9,7 +9,10 @@ import type {
   BatchDeleteThreadsResult,
   BatchThreadDeletePreview,
   DeleteThreadResult,
+  ProviderCatalogSnapshot,
+  ProviderDescription,
   ProviderStatus,
+  StagedAttachment,
   StorageQuotaStatus,
   StreamMessage,
   Thread,
@@ -20,6 +23,8 @@ import type {
   ThreadSnapshot,
   TurnItemDetail,
   Workspace,
+  WorkspaceFileSearchResponse,
+  WorkspaceReferenceValidation,
 } from "../types";
 
 /** Host event emitted when SQLite history storage quota metrics change. */
@@ -45,8 +50,15 @@ function isStorageQuotaStatus(value: unknown): value is StorageQuotaStatus {
 
 /** Concrete Tauri IPC adapter for all `AgentRuntime` commands and subscriptions. */
 export const tauriAgentAdapter: AgentTransport = {
+  listProviders: () => invoke<ProviderDescription[]>("agent_providers"),
   probeProvider: (settings) =>
     invoke<ProviderStatus>("agent_probe", { settings }),
+  listProviderCatalog: (params) =>
+    invoke<ProviderCatalogSnapshot>("agent_list_provider_catalog", {
+      settings: params.settings,
+      workspacePath: params.workspacePath,
+      forceRefresh: params.forceRefresh ?? false,
+    }),
   listWorkspaces: () => invoke<Workspace[]>("agent_workspaces"),
   registerWorkspace: (path) =>
     invoke<Workspace>("agent_register_workspace", { path }),
@@ -55,6 +67,21 @@ export const tauriAgentAdapter: AgentTransport = {
   removeWorkspace: async (workspaceId) => {
     await invoke("agent_remove_workspace", { workspaceId });
   },
+  searchWorkspaceFiles: (params) =>
+    invoke<WorkspaceFileSearchResponse>("agent_search_workspace_files", {
+      workspacePath: params.workspacePath,
+      query: params.query,
+      forceRescan: params.forceRescan ?? false,
+      limit: params.limit ?? null,
+    }),
+  validateWorkspaceReferences: (params) =>
+    invoke<WorkspaceReferenceValidation[]>(
+      "agent_validate_workspace_references",
+      {
+        workspacePath: params.workspacePath,
+        references: params.references,
+      },
+    ),
   listThreads: () => invoke<Thread[]>("agent_threads"),
   searchThreads: (query) =>
     invoke<ThreadSearchResponse>("agent_search_threads", { query }),
@@ -69,6 +96,27 @@ export const tauriAgentAdapter: AgentTransport = {
       threadId: params.threadId,
       pinned: params.pinned,
     }),
+  setThreadPermissionMode: (params) =>
+    invoke<Thread>("agent_set_thread_permission_mode", {
+      threadId: params.threadId,
+      permissionMode: params.permissionMode,
+    }),
+  setThreadExecutionSettings: (params) => {
+    const patch: Record<string, unknown> = {};
+    if (params.permissionMode !== undefined) {
+      patch.permissionMode = params.permissionMode;
+    }
+    if (params.modelId !== undefined) {
+      patch.modelId = params.modelId;
+    }
+    if (params.reasoningEffort !== undefined) {
+      patch.reasoningEffort = params.reasoningEffort;
+    }
+    return invoke<Thread>("agent_set_thread_execution_settings", {
+      threadId: params.threadId,
+      patch,
+    });
+  },
   archiveThread: (threadId) =>
     invoke<Thread>("agent_archive_thread", { threadId }),
   restoreThread: (threadId) =>
@@ -87,11 +135,26 @@ export const tauriAgentAdapter: AgentTransport = {
     invoke<ThreadDeletePreview>("agent_preview_thread_delete", { threadId }),
   deleteThread: (threadId) =>
     invoke<DeleteThreadResult>("agent_delete_thread", { threadId }),
+  stageAttachment: (params) =>
+    invoke<StagedAttachment>("agent_stage_attachment", {
+      scopeKey: params.scopeKey,
+      stagingId: params.stagingId ?? null,
+      input: params.input,
+    }),
+  cancelStagedAttachment: async (attachmentId) => {
+    await invoke("agent_cancel_staged_attachment", { attachmentId });
+  },
+  getAttachmentPreview: (params) =>
+    invoke<string | null>("agent_get_attachment_preview", {
+      threadId: params.threadId,
+      attachmentId: params.attachmentId,
+    }),
   sendTurn: async (params) => {
     await invoke("agent_send", {
       threadId: params.threadId,
       turnId: params.turnId,
       prompt: params.prompt,
+      input: params.input ?? null,
     });
   },
   respondInteraction: async (params) => {

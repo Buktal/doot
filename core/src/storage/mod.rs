@@ -22,8 +22,8 @@ use uuid::Uuid;
 use crate::{
     RuntimeError,
     model::{
-        ExecutionPlan, FailureDetail, PlanStep, ProviderSettings, ReconciledTurn, Thread, Turn,
-        TurnItem, TurnItemDetail, TurnStatus,
+        ExecutionPlan, FailureDetail, PermissionMode, PlanStep, ProviderSettings, ReconciledTurn,
+        Thread, Turn, TurnAttachmentMeta, TurnItem, TurnItemDetail, TurnStatus, WorkspaceReference,
     },
     turn::{extract_item_detail, hydrate_turn_items},
     workspace::CanonicalWorkspace,
@@ -65,12 +65,16 @@ pub(super) const THREAD_TITLE_SQL: &str = "COALESCE(
 
 /// Shared SQL projection selecting all `Thread` columns from `threads t`.
 pub(super) const THREAD_SELECT: &str = "SELECT t.id, t.workspace_id, t.workspace, t.provider, t.executable_path, t.native_session,
-     t.server_url, t.title_locked, t.pinned_at, t.archived_at, t.created_at, t.updated_at,
+     t.server_url, t.permission_mode, t.model_id, t.reasoning_effort,
+     t.title_locked, t.pinned_at, t.archived_at, t.created_at, t.updated_at,
      COALESCE(
          t.title,
          (SELECT substr(prompt, 1, 80) FROM turns WHERE thread_id = t.id ORDER BY rowid LIMIT 1)
      ) AS title
   FROM threads t";
+
+/// Shared SQL column list selecting all persisted `Turn` columns from `turns`.
+pub(super) const TURN_COLUMNS: &str = "id, prompt, response, status, permission_mode, attachments_json, references_json, error, started_at, completed_at, failure_json";
 
 /// Persisted workspace row before live filesystem and Git status probing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -301,8 +305,8 @@ impl Store {
             thread.workspace_id = Some(stored.id);
         }
         tx.execute(
-            "INSERT INTO threads (id, workspace_id, workspace, provider, executable_path, server_url, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO threads (id, workspace_id, workspace, provider, executable_path, server_url, permission_mode, model_id, reasoning_effort, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 thread.id,
                 thread.workspace_id,
@@ -315,6 +319,9 @@ impl Store {
                     .map(|path| path.to_str().ok_or(RuntimeError::InvalidPath))
                     .transpose()?,
                 thread.provider.server_url,
+                thread.permission_mode.as_str(),
+                thread.model_id,
+                thread.reasoning_effort,
                 now_ms,
                 thread.updated_at,
             ],
@@ -406,12 +413,12 @@ impl Store {
             items_by_turn.entry(turn_id).or_default().push(item);
         }
 
-        let mut turn_stmt = self.connection.prepare(
-            "SELECT id, prompt, response, status, error, started_at, completed_at, failure_json
+        let mut turn_stmt = self.connection.prepare(&format!(
+            "SELECT {TURN_COLUMNS}
              FROM turns
              WHERE thread_id = ?
-             ORDER BY rowid ASC",
-        )?;
+             ORDER BY rowid ASC"
+        ))?;
         let raw_turns = turn_stmt
             .query_map([thread_id], read_turn)?
             .collect::<Result<Vec<_>, _>>()?;
@@ -433,14 +440,10 @@ impl Store {
 
     /// Reads an individual persisted turn by thread and turn identifiers.
     pub fn turn(&self, thread_id: Uuid, turn_id: Uuid) -> Result<Option<Turn>, RuntimeError> {
+        let sql = format!("SELECT {TURN_COLUMNS} FROM turns WHERE thread_id = ? AND id = ?");
         Ok(self
             .connection
-            .query_row(
-                "SELECT id, prompt, response, status, error, started_at, completed_at, failure_json
-                 FROM turns WHERE thread_id = ? AND id = ?",
-                params![thread_id, turn_id],
-                read_turn,
-            )
+            .query_row(&sql, params![thread_id, turn_id], read_turn)
             .optional()?)
     }
 
@@ -484,7 +487,7 @@ impl Store {
         Ok(())
     }
 
-    /// Inserts a newly started turn row, updates unlocked auto-title and FTS5 index, and advances `seq`.
+    /// Inserts a newly started or queued turn row, updates unlocked auto-title and FTS5 index, and advances `seq`.
     pub fn insert_turn(
         &mut self,
         thread_id: Uuid,
@@ -493,23 +496,44 @@ impl Store {
         now_ms: i64,
     ) -> Result<(), RuntimeError> {
         let tx = self.connection.transaction()?;
+        let attachments_json = (!turn.attachments.is_empty())
+            .then(|| serde_json::to_string(&turn.attachments))
+            .transpose()
+            .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
+        let references_json = (!turn.references.is_empty())
+            .then(|| serde_json::to_string(&turn.references))
+            .transpose()
+            .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
         tx.execute(
-            "INSERT INTO turns (thread_id, id, prompt, status, started_at) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO turns (thread_id, id, prompt, status, permission_mode, attachments_json, references_json, started_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 thread_id,
                 turn.id,
                 turn.prompt,
                 turn.status.as_str(),
+                turn.permission_mode.as_str(),
+                attachments_json,
+                references_json,
                 turn.started_at,
             ],
         )?;
-        let auto_title = derive_auto_title(&turn.prompt);
-        let auto_titled = tx.execute(
-            "UPDATE threads SET title = ? WHERE id = ? AND title_locked = 0 AND title IS NULL",
-            params![&auto_title, thread_id],
-        )?;
-        if auto_titled > 0 {
-            upsert_title_index(&tx, thread_id, Some(&auto_title))?;
+        let auto_title = if turn.prompt.trim().is_empty() {
+            turn.attachments
+                .first()
+                .map(|attachment| derive_auto_title(&attachment.file_name))
+                .unwrap_or_default()
+        } else {
+            derive_auto_title(&turn.prompt)
+        };
+        if !auto_title.is_empty() {
+            let auto_titled = tx.execute(
+                "UPDATE threads SET title = ? WHERE id = ? AND title_locked = 0 AND title IS NULL",
+                params![&auto_title, thread_id],
+            )?;
+            if auto_titled > 0 {
+                upsert_title_index(&tx, thread_id, Some(&auto_title))?;
+            }
         }
         upsert_turn_doc_index(&tx, thread_id, turn.id, DOC_KIND_PROMPT, &turn.prompt)?;
         advance_thread_seq(&tx, thread_id, seq, now_ms)?;
@@ -731,6 +755,9 @@ fn read_workspace(row: &Row<'_>) -> rusqlite::Result<StoredWorkspace> {
 
 /// Maps a `threads` query row into the public `Thread` model.
 pub(super) fn read_thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
+    let permission_raw: String = row.get("permission_mode")?;
+    let permission_mode =
+        PermissionMode::parse(&permission_raw).ok_or(rusqlite::types::FromSqlError::InvalidType)?;
     Ok(Thread {
         id: row.get("id")?,
         workspace_id: row.get("workspace_id")?,
@@ -745,6 +772,9 @@ pub(super) fn read_thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
         title: row.get("title")?,
         title_locked: row.get::<_, i64>("title_locked")? != 0,
         native_session: row.get("native_session")?,
+        permission_mode,
+        model_id: row.get("model_id")?,
+        reasoning_effort: row.get("reasoning_effort")?,
         pinned_at: row.get("pinned_at")?,
         archived_at: row.get("archived_at")?,
         created_at: row.get("created_at")?,
@@ -754,8 +784,27 @@ pub(super) fn read_thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
 
 /// Maps a `turns` query row into the public `Turn` model (without hydrating `items`).
 pub(super) fn read_turn(row: &Row<'_>) -> rusqlite::Result<Turn> {
-    // Status values persist as strings; parse failures surface as column type errors so the contract crate never depends on rusqlite.
+    // Status and permission values persist as strings; parse failures surface as column type errors so the contract crate never depends on rusqlite.
     let status = row.get::<_, String>("status")?;
+    let permission_raw = row.get::<_, String>("permission_mode")?;
+    let permission_mode =
+        PermissionMode::parse(&permission_raw).ok_or(rusqlite::types::FromSqlError::InvalidType)?;
+    let attachments_json: Option<String> = row.get("attachments_json")?;
+    let attachments = attachments_json
+        .map(|json| {
+            serde_json::from_str::<Vec<TurnAttachmentMeta>>(&json)
+                .map_err(|_| rusqlite::types::FromSqlError::InvalidType)
+        })
+        .transpose()?
+        .unwrap_or_default();
+    let references_json: Option<String> = row.get("references_json")?;
+    let references = references_json
+        .map(|json| {
+            serde_json::from_str::<Vec<WorkspaceReference>>(&json)
+                .map_err(|_| rusqlite::types::FromSqlError::InvalidType)
+        })
+        .transpose()?
+        .unwrap_or_default();
     let failure_json: Option<String> = row.get("failure_json")?;
     let failure = failure_json
         .map(|json| {
@@ -768,6 +817,10 @@ pub(super) fn read_turn(row: &Row<'_>) -> rusqlite::Result<Turn> {
         prompt: row.get("prompt")?,
         response: row.get("response")?,
         status: TurnStatus::parse(&status).ok_or(rusqlite::types::FromSqlError::InvalidType)?,
+        permission_mode,
+        attachments,
+        references,
+        queue: None,
         error: row.get("error")?,
         items: Vec::new(),
         failure,
