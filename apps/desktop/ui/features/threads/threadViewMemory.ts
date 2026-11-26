@@ -4,7 +4,7 @@
  */
 import { useCallback, useSyncExternalStore } from "react";
 import { MAX_CACHED_THREADS, setBoundedMapEntry } from "@/lib/utils";
-import type { ScrollAnchorState } from "./scrollAnchor";
+import type { ScrollAnchorState } from "./timeline/scrollAnchor";
 
 /** Maximum expanded disclosure keys retained per thread so long histories cannot grow renderer memory unboundedly. */
 export const MAX_DISCLOSURE_KEYS_PER_THREAD = 512;

@@ -7,10 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CheckCircle2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  threadProjectionStore,
-  useThreadProjection,
-} from "@/agent/projectionStore";
+import { threadProjectionStore, useThreadProjection } from "@/agent/projection";
 import {
   requestAppExit,
   subscribeExitPrompt,
@@ -43,10 +40,7 @@ import { TitleBar, type TitleBarThreadChrome } from "@/features/shell/TitleBar";
 import { StorageQuotaBanner } from "@/features/storage/StorageQuotaBanner";
 import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
 import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage/useStorageQuota";
-import {
-  type PrimedThreadSearch,
-  ThreadView,
-} from "@/features/threads/ThreadView";
+import { type PrimedThreadSearch, ThreadView } from "@/features/threads";
 import {
   ARCHIVED_THREADS_QUERY_KEY,
   THREADS_QUERY_KEY,

@@ -16,7 +16,7 @@ flowchart LR
 
 ## 目标目录
 
-顶层布局与 `core/`、`src-tauri/` 已按此落地；`ui/` 下的 `agent/`、`components/`、`features/` 随界面功能建立，当前 UI 为过渡外壳（`App.tsx`、`App.css` 与 `lib/`）。
+顶层布局与 `core/`、`src-tauri/`、`ui/` 已按此落地。
 
 ```
 Doot/
@@ -24,12 +24,19 @@ Doot/
 │  └─ desktop/                          # 桌面应用壳
 │     ├─ ui/                            # 前端(React,WebView)
 │     │  ├─ agent/                      # 前端唯一后端入口
-│     │  │  ├─ client.ts                # IPC 命令和事件订阅
-│     │  │  ├─ projection.ts            # 事件 → UI 状态
-│     │  │  └─ types.ts                 # DTO 类型（重导出 @doot/contracts）
+│     │  │  ├─ client.ts                # Runtime 命令与订阅门面（经 transport seam 分发）
+│     │  │  ├─ shell.ts                 # 桌面壳/设置/对话框/退出门面（经 transport seam 分发）
+│     │  │  ├─ startup.ts               # 启动就绪与未捕获故障上报
+│     │  │  ├─ transport.ts             # AgentTransport / ShellTransport 适配器契约
+│     │  │  ├─ runtimeConstants.ts      # Rust 运行时容量与错误摘要镜像常量
+│     │  │  ├─ types.ts                 # DTO 类型（重导出 @doot/contracts）
+│     │  │  ├─ tauri/                   # Tauri IPC 具体适配器（唯一 @tauri-apps/api 调用层）
+│     │  │  ├─ preview/                 # 浏览器预览与单测适配器及测试控台
+│     │  │  └─ projection/              # 只读线程投影 reducer、LRU store 与内部历史动作
 │     │  ├─ components/
-│     │  │  └─ ui/                      # shadcn CLI 生成的基础组件（不手改）
-│     │  ├─ features/                   # 业务界面，按领域分子目录
+│     │  │  ├─ ui/                      # shadcn CLI 生成的基础组件（不手改）
+│     │  │  └─ markdown/                # 深模块：MarkdownContent 门面及就近共存的渲染/安全/高亮实现
+│     │  ├─ features/                   # 业务界面，按领域分子目录（如 threads/{timeline,turn,interactions}）
 │     │  ├─ lib/                        # cn() 等共享工具
 │     │  ├─ App.css                     # 设计令牌唯一事实来源
 │     │  ├─ App.tsx
@@ -44,7 +51,12 @@ Doot/
 │     └─ vite.config.ts
 │
 ├─ core/                                # 与宿主无关的 Rust 后端核心子系统
-│  ├─ src/                              # 编排核心：线程、轮次、订阅与 SQLite
+│  ├─ src/                              # 编排核心（薄 lib.rs 门面）
+│  │  ├─ runtime/                       # AgentRuntime 编排、状态机、事件派发、连接监管与配额门禁
+│  │  ├─ storage/                       # SQLite 独占持久化（connection 私有）、迁移、分页、FTS5 检索
+│  │  ├─ turn/                          # 活跃轮次流式缓冲、预览投影、ANSI 终端归一化与脱敏失败详情
+│  │  └─ export.rs / workspace.rs / model.rs / error.rs / diagnostics.rs
+│  ├─ tests/                            # 经 AgentRuntime 公共接口与 RuntimeOptions 的黑盒集成测试
 │  ├─ provider-api/                     # 适配器契约与共享交互类型（独立 crate）
 │  │  └─ bindings/contracts.ts          # 契约类型的 TS 生成物
 │  ├─ adapters/

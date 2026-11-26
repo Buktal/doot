@@ -1,0 +1,756 @@
+/**
+ * In-memory browser-preview runtime operations used outside the Tauri desktop WebView and in unit tests.
+ * Mirrors core/src/error.rs summaries, thread lifecycle semantics, pagination, FTS search, storage quota, and exports.
+ */
+import {
+  AUTO_THREAD_TITLE_MAX_CHARS,
+  isTurnStatusTerminal,
+  turnItemDetailKey,
+} from "../projection/reducer";
+import {
+  MAX_THREAD_TITLE_CHARS,
+  RUNTIME_ERROR_REQUEST_CLOSED,
+  RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED,
+  RUNTIME_ERROR_THREAD_NOT_FOUND,
+  RUNTIME_ERROR_TURN_NOT_ACTIVE,
+  RUNTIME_ERROR_WORKSPACE_HAS_THREADS,
+} from "../runtimeConstants";
+import type {
+  ArchivedThreadsQuery,
+  BatchDeleteThreadsResult,
+  BatchThreadDeletePreview,
+  CreateThreadInput,
+  DeleteThreadResult,
+  HistoryPageDirection,
+  StorageQuotaStatus,
+  StreamMessage,
+  Thread,
+  ThreadDeletePreview,
+  ThreadExportFormat,
+  ThreadExportResult,
+  ThreadHistoryPage,
+  ThreadSearchQuery,
+  ThreadSearchResponse,
+  ThreadSnapshot,
+  Turn,
+  TurnItemDetail,
+  Workspace,
+} from "../types";
+import {
+  formatPreviewExportContent,
+  sanitizePreviewExportFileName,
+} from "./export";
+import { buildPreviewAnchorWindow, buildPreviewHistoryPage } from "./history";
+import { searchPreviewThreads } from "./search";
+import {
+  buildPreviewSnapshot,
+  commitPreviewThreadMetadata,
+  currentPreviewQuotaStatus,
+  emitPreviewEvent,
+  getPreviewThreadState,
+  type PreviewSeedThreadData,
+  previewStore,
+  pushPreviewStreamMessage,
+  reclaimPreviewQuotaAfterDelete,
+  resetPreviewRuntimeData,
+  seedPreviewRuntimeData,
+  seedPreviewStorageQuota,
+} from "./store";
+
+export {
+  buildPreviewSnapshot,
+  currentPreviewQuotaStatus,
+  MAX_THREAD_TITLE_CHARS,
+  type PreviewSeedThreadData,
+  pushPreviewStreamMessage,
+  RUNTIME_ERROR_REQUEST_CLOSED,
+  RUNTIME_ERROR_TURN_NOT_ACTIVE,
+  resetPreviewRuntimeData,
+  seedPreviewRuntimeData,
+  seedPreviewStorageQuota,
+};
+
+// Normalizes a path string for browser-preview deduplication when running outside Tauri.
+function normalizePreviewKey(rawPath: string): string {
+  return rawPath
+    .trim()
+    .replace(/[\\/]+$/, "")
+    .toLowerCase();
+}
+
+// Extracts the trailing folder name for browser-preview workspaces.
+function previewFolderName(rawPath: string): string {
+  const cleaned = rawPath.trim().replace(/[\\/]+$/, "");
+  const segments = cleaned.split(/[\\/]/).filter(Boolean);
+  return segments[segments.length - 1] ?? cleaned;
+}
+
+// Orders active threads matching core/src/store.rs: pinned first (most recently pinned first), then updatedAt DESC.
+function compareActiveThreads(a: Thread, b: Thread): number {
+  const aPinned = a.pinnedAt !== null;
+  const bPinned = b.pinnedAt !== null;
+  if (aPinned !== bPinned) return aPinned ? -1 : 1;
+  if (a.pinnedAt !== null && b.pinnedAt !== null && a.pinnedAt !== b.pinnedAt) {
+    return b.pinnedAt - a.pinnedAt;
+  }
+  return b.updatedAt - a.updatedAt;
+}
+
+// Lists preview workspaces ordered by most recently opened.
+export function previewListWorkspaces(): Workspace[] {
+  return [...previewStore.workspaces].sort(
+    (a, b) => b.lastOpenedAt - a.lastOpenedAt,
+  );
+}
+
+// Registers or updates a workspace entry in browser preview memory.
+export function previewRegisterWorkspace(path: string): Workspace {
+  const key = normalizePreviewKey(path);
+  const now = Date.now();
+  const existing = previewStore.workspaces.find(
+    (ws) => normalizePreviewKey(ws.path) === key,
+  );
+  if (existing) {
+    existing.lastOpenedAt = now;
+    return { ...existing };
+  }
+  const created: Workspace = {
+    id: crypto.randomUUID(),
+    path: path.trim(),
+    name: previewFolderName(path),
+    available: true,
+    isGitRepo: false,
+    gitBranch: null,
+    lastOpenedAt: now,
+  };
+  previewStore.workspaces = [created, ...previewStore.workspaces];
+  return created;
+}
+
+// Relocates a workspace path in browser preview memory and updates its bound threads.
+export function previewRelocateWorkspace(
+  workspaceId: string,
+  path: string,
+): Workspace {
+  const now = Date.now();
+  const name = previewFolderName(path);
+  previewStore.workspaces = previewStore.workspaces.map((ws) =>
+    ws.id === workspaceId
+      ? { ...ws, path: path.trim(), name, available: true, lastOpenedAt: now }
+      : ws,
+  );
+  previewStore.threads = previewStore.threads.map((thread) =>
+    thread.workspaceId === workspaceId
+      ? { ...thread, workspace: path.trim() }
+      : thread,
+  );
+  const updated = previewStore.workspaces.find((ws) => ws.id === workspaceId);
+  if (!updated) throw new Error("请选择有效的工作目录");
+  return { ...updated };
+}
+
+// Removes a workspace in browser preview memory if no active or archived threads remain bound to it.
+export function previewRemoveWorkspace(workspaceId: string): void {
+  const hasThreads = previewStore.threads.some(
+    (thread) => thread.workspaceId === workspaceId,
+  );
+  if (hasThreads) {
+    throw new Error(RUNTIME_ERROR_WORKSPACE_HAS_THREADS);
+  }
+  previewStore.workspaces = previewStore.workspaces.filter(
+    (ws) => ws.id !== workspaceId,
+  );
+}
+
+// Lists active preview threads ordered pinned-first, then by updatedAt descending.
+export function previewListThreads(): Thread[] {
+  return previewStore.threads
+    .filter((thread) => thread.archivedAt === null)
+    .sort(compareActiveThreads);
+}
+
+// Searches active preview threads using the browser-preview search mirror.
+export function previewSearchThreads(
+  query: ThreadSearchQuery,
+): ThreadSearchResponse {
+  const turnsByThreadId = new Map<string, readonly Turn[]>();
+  for (const [threadId, state] of previewStore.states.entries()) {
+    turnsByThreadId.set(threadId, state.turns);
+  }
+  return searchPreviewThreads({
+    query,
+    workspaces: previewStore.workspaces,
+    threads: previewStore.threads,
+    turnsByThreadId,
+  });
+}
+
+// Creates a preview thread when storage quota allows writes.
+export function previewCreateThread(input: CreateThreadInput): Thread {
+  if (currentPreviewQuotaStatus().readOnly) {
+    throw new Error(
+      `${RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED}，当前处于只读模式，请导出备份或删除旧会话后重试`,
+    );
+  }
+  const workspace = previewRegisterWorkspace(input.workspace);
+  const now = Date.now();
+  const created: Thread = {
+    id: crypto.randomUUID(),
+    workspaceId: workspace.id,
+    workspace: workspace.path,
+    provider: input.provider,
+    title: null,
+    titleLocked: false,
+    nativeSession: null,
+    pinnedAt: null,
+    archivedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  previewStore.threads = [created, ...previewStore.threads];
+  return created;
+}
+
+// Validates and persists a manual locked title for one preview thread.
+export function previewRenameThread(threadId: string, title: string): Thread {
+  const normalized = title.replace(/[\r\n]+/g, " ").trim();
+  if (!normalized) {
+    throw new Error("会话标题不能为空");
+  }
+  if (Array.from(normalized).length > MAX_THREAD_TITLE_CHARS) {
+    throw new Error("会话标题不能超过 120 个字符");
+  }
+  const existing = previewStore.threads.find((entry) => entry.id === threadId);
+  if (!existing) {
+    throw new Error(RUNTIME_ERROR_THREAD_NOT_FOUND);
+  }
+  return commitPreviewThreadMetadata({
+    ...existing,
+    title: normalized,
+    titleLocked: true,
+  });
+}
+
+// Pins or unpins a non-archived preview thread and broadcasts updated metadata.
+export function previewSetThreadPinned(
+  threadId: string,
+  pinned: boolean,
+): Thread {
+  const existing = previewStore.threads.find((entry) => entry.id === threadId);
+  if (!existing) {
+    throw new Error(RUNTIME_ERROR_THREAD_NOT_FOUND);
+  }
+  if (pinned && existing.archivedAt !== null) {
+    throw new Error("已归档会话无法置顶");
+  }
+  return commitPreviewThreadMetadata({
+    ...existing,
+    pinnedAt: pinned ? Date.now() : null,
+  });
+}
+
+// Archives an idle preview thread while rejecting threads with active turns or pending interactions.
+export function previewArchiveThread(threadId: string): Thread {
+  const existing = previewStore.threads.find((entry) => entry.id === threadId);
+  if (!existing) {
+    throw new Error(RUNTIME_ERROR_THREAD_NOT_FOUND);
+  }
+  const state = previewStore.states.get(threadId);
+  const hasActiveTurn =
+    state?.turns.some((turn) => !isTurnStatusTerminal(turn.status)) ?? false;
+  const hasPendingRequests = (state?.requests.length ?? 0) > 0;
+  if (hasActiveTurn || hasPendingRequests) {
+    throw new Error("会话有正在执行的轮次或待处理交互，请先停止后再归档");
+  }
+  return commitPreviewThreadMetadata({
+    ...existing,
+    pinnedAt: null,
+    archivedAt: existing.archivedAt ?? Date.now(),
+  });
+}
+
+// Restores an archived preview thread back to its workspace's active list.
+export function previewRestoreThread(threadId: string): Thread {
+  const existing = previewStore.threads.find((entry) => entry.id === threadId);
+  if (!existing) {
+    throw new Error(RUNTIME_ERROR_THREAD_NOT_FOUND);
+  }
+  return commitPreviewThreadMetadata({
+    ...existing,
+    archivedAt: null,
+  });
+}
+
+// Lists archived preview threads filtered by workspace, keyword, and sort order.
+export function previewListArchivedThreads(
+  query: ArchivedThreadsQuery,
+): Thread[] {
+  const needle = query.query?.trim().toLowerCase() ?? "";
+  const workspaceNameById = new Map(
+    previewStore.workspaces.map((ws) => [ws.id, ws.name.toLowerCase()]),
+  );
+  return previewStore.threads
+    .filter((thread) => {
+      if (thread.archivedAt === null) return false;
+      if (
+        query.workspaceId !== null &&
+        thread.workspaceId !== query.workspaceId
+      ) {
+        return false;
+      }
+      if (!needle) return true;
+      const wsName = thread.workspaceId
+        ? (workspaceNameById.get(thread.workspaceId) ?? "")
+        : "";
+      return (
+        (thread.title?.toLowerCase().includes(needle) ?? false) ||
+        thread.provider.provider.toLowerCase().includes(needle) ||
+        thread.workspace.toLowerCase().includes(needle) ||
+        wsName.includes(needle)
+      );
+    })
+    .sort((a, b) => {
+      const diff =
+        query.sort === "createdAt"
+          ? b.createdAt - a.createdAt
+          : b.updatedAt - a.updatedAt;
+      if (diff !== 0) return diff;
+      return (b.archivedAt ?? 0) - (a.archivedAt ?? 0);
+    });
+}
+
+// Summarizes batch deletion impact across preview threads.
+export function previewBatchDeleteImpact(
+  threadIds: string[],
+): BatchThreadDeletePreview {
+  const uniqueIds = Array.from(new Set(threadIds));
+  let threadCount = 0;
+  let totalLocalTurnCount = 0;
+  let nativeSessionCount = 0;
+  let activeTurnCount = 0;
+  let pendingInteractionCount = 0;
+  for (const threadId of uniqueIds) {
+    const existing = previewStore.threads.find(
+      (entry) => entry.id === threadId,
+    );
+    if (!existing) continue;
+    threadCount += 1;
+    const state = previewStore.states.get(threadId);
+    totalLocalTurnCount += state?.turns.length ?? 0;
+    if (existing.nativeSession?.trim()) {
+      nativeSessionCount += 1;
+    }
+    if (state?.turns.some((turn) => !isTurnStatusTerminal(turn.status))) {
+      activeTurnCount += 1;
+    }
+    pendingInteractionCount += state?.requests.length ?? 0;
+  }
+  return {
+    threadCount,
+    totalLocalTurnCount,
+    nativeSessionCount,
+    activeTurnCount,
+    pendingInteractionCount,
+  };
+}
+
+// Permanently deletes archived preview threads and updates preview storage quota.
+export function previewDeleteArchivedThreads(
+  threadIds: string[],
+): BatchDeleteThreadsResult {
+  const uniqueIds = Array.from(new Set(threadIds));
+  const deletedThreadIds: string[] = [];
+  const skippedThreadIds: string[] = [];
+  for (const threadId of uniqueIds) {
+    const existing = previewStore.threads.find(
+      (entry) => entry.id === threadId,
+    );
+    if (!existing || existing.archivedAt === null) {
+      skippedThreadIds.push(threadId);
+      continue;
+    }
+    deletedThreadIds.push(threadId);
+    previewStore.states.delete(threadId);
+  }
+  const deletedSet = new Set(deletedThreadIds);
+  previewStore.threads = previewStore.threads.filter(
+    (entry) => !deletedSet.has(entry.id),
+  );
+  if (deletedThreadIds.length > 0) {
+    reclaimPreviewQuotaAfterDelete();
+  }
+  return {
+    deletedThreadIds,
+    skippedThreadIds,
+    reclaimedPages: deletedThreadIds.length > 0 ? 16 : 0,
+  };
+}
+
+// Summarizes single-thread deletion impact in browser preview memory.
+export function previewSingleDeleteImpact(
+  threadId: string,
+): ThreadDeletePreview {
+  const existing = previewStore.threads.find((entry) => entry.id === threadId);
+  if (!existing) {
+    throw new Error(RUNTIME_ERROR_THREAD_NOT_FOUND);
+  }
+  const state = previewStore.states.get(threadId);
+  const turns = state?.turns ?? [];
+  const hasActiveTurn = turns.some(
+    (turn) => !isTurnStatusTerminal(turn.status),
+  );
+  return {
+    threadId: existing.id,
+    threadTitle: existing.title,
+    provider: existing.provider.provider,
+    localTurnCount: turns.length,
+    hasActiveTurn,
+    pendingInteractionCount: state?.requests.length ?? 0,
+    hasNativeSession: Boolean(existing.nativeSession?.trim()),
+    isArchived: existing.archivedAt !== null,
+  };
+}
+
+// Permanently deletes one preview thread and emits an updated storage quota status.
+export function previewDeleteThread(threadId: string): DeleteThreadResult {
+  const existing = previewStore.threads.find((entry) => entry.id === threadId);
+  if (!existing) {
+    throw new Error(RUNTIME_ERROR_THREAD_NOT_FOUND);
+  }
+  const state = previewStore.states.get(threadId);
+  const stoppedActiveTurn =
+    state?.turns.some((turn) => !isTurnStatusTerminal(turn.status)) ?? false;
+  const closedPendingInteractions = state?.requests.length ?? 0;
+  previewStore.threads = previewStore.threads.filter(
+    (entry) => entry.id !== threadId,
+  );
+  previewStore.states.delete(threadId);
+  reclaimPreviewQuotaAfterDelete();
+  return {
+    threadId,
+    stoppedActiveTurn,
+    closedPendingInteractions,
+    reclaimedPages: 8,
+  };
+}
+
+// Submits and simulates a streaming preview turn with idempotent turnId handling.
+export function previewSendTurn(params: {
+  threadId: string;
+  turnId: string;
+  prompt: string;
+}): void {
+  const trimmed = params.prompt.trim();
+  if (!trimmed) throw new Error("请输入消息");
+  const targetThread = previewStore.threads.find(
+    (entry) => entry.id === params.threadId,
+  );
+  if (targetThread && targetThread.archivedAt !== null) {
+    throw new Error("已归档会话为只读状态，请先恢复后再发送消息");
+  }
+  const state = getPreviewThreadState(params.threadId);
+  const existing = state.turns.find((turn) => turn.id === params.turnId);
+  if (existing) {
+    if (existing.prompt === params.prompt) return;
+    throw new Error("命令 ID 已用于其他消息");
+  }
+  if (currentPreviewQuotaStatus().readOnly) {
+    throw new Error(
+      `${RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED}，当前处于只读模式，请导出备份或删除旧会话后重试`,
+    );
+  }
+  const startedAt = Date.now();
+  const turn: Turn = {
+    id: params.turnId,
+    prompt: params.prompt,
+    response: "",
+    status: "starting",
+    error: null,
+    items: [],
+    failure: null,
+    startedAt,
+    completedAt: null,
+  };
+  state.turns.push(turn);
+  previewStore.threads = previewStore.threads.map((thread) =>
+    thread.id === params.threadId
+      ? {
+          ...thread,
+          title: thread.titleLocked
+            ? thread.title
+            : (thread.title ??
+              params.prompt.slice(0, AUTO_THREAD_TITLE_MAX_CHARS)),
+          updatedAt: startedAt,
+        }
+      : thread,
+  );
+  state.seq += 1;
+  emitPreviewEvent(params.threadId, {
+    type: "event",
+    seq: state.seq,
+    change: { type: "turnAdded", turn: { ...turn, items: [] } },
+  });
+  const reply = `[Preview] Received: ${params.prompt}`;
+  const textItemId = `text-${params.turnId}-0`;
+  setTimeout(() => {
+    turn.status = "running";
+    state.seq += 1;
+    emitPreviewEvent(params.threadId, {
+      type: "event",
+      seq: state.seq,
+      change: {
+        type: "turnState",
+        turnId: params.turnId,
+        status: "running",
+        error: null,
+        failure: null,
+        completedAt: null,
+      },
+    });
+    turn.response += reply;
+    turn.items.push({
+      kind: "assistant_text",
+      id: textItemId,
+      text: reply,
+      createdAt: Date.now(),
+    });
+    state.seq += 1;
+    emitPreviewEvent(params.threadId, {
+      type: "event",
+      seq: state.seq,
+      change: {
+        type: "textDelta",
+        turnId: params.turnId,
+        itemId: textItemId,
+        text: reply,
+      },
+    });
+    const completedAt = Date.now();
+    turn.status = "completed";
+    turn.completedAt = completedAt;
+    state.seq += 1;
+    emitPreviewEvent(params.threadId, {
+      type: "event",
+      seq: state.seq,
+      change: {
+        type: "turnState",
+        turnId: params.turnId,
+        status: "completed",
+        error: null,
+        failure: null,
+        completedAt,
+      },
+    });
+  }, 80);
+}
+
+// Closes one pending preview interaction request and broadcasts interactionClosed.
+export function previewRespondInteraction(
+  threadId: string,
+  requestId: string,
+): void {
+  const state = getPreviewThreadState(threadId);
+  const index = state.requests.findIndex((request) => request.id === requestId);
+  if (index === -1) {
+    throw new Error(RUNTIME_ERROR_REQUEST_CLOSED);
+  }
+  state.requests.splice(index, 1);
+  state.seq += 1;
+  emitPreviewEvent(threadId, {
+    type: "event",
+    seq: state.seq,
+    change: { type: "interactionClosed", requestId },
+  });
+}
+
+// Interrupts an active preview turn and closes its pending interactions.
+export function previewInterruptTurn(threadId: string, turnId: string): void {
+  const state = getPreviewThreadState(threadId);
+  const turn = state.turns.find((entry) => entry.id === turnId);
+  if (!turn || isTurnStatusTerminal(turn.status)) {
+    throw new Error(RUNTIME_ERROR_TURN_NOT_ACTIVE);
+  }
+  if (turn.status === "stopping") return;
+  turn.status = "stopping";
+  state.seq += 1;
+  emitPreviewEvent(threadId, {
+    type: "event",
+    seq: state.seq,
+    change: {
+      type: "turnState",
+      turnId,
+      status: "stopping",
+      error: null,
+      failure: null,
+      completedAt: null,
+    },
+  });
+  const openIds = state.requests.map((request) => request.id);
+  state.requests = [];
+  for (const requestId of openIds) {
+    state.seq += 1;
+    emitPreviewEvent(threadId, {
+      type: "event",
+      seq: state.seq,
+      change: { type: "interactionClosed", requestId },
+    });
+  }
+  const completedAt = Date.now();
+  turn.status = "interrupted";
+  turn.completedAt = completedAt;
+  state.seq += 1;
+  emitPreviewEvent(threadId, {
+    type: "event",
+    seq: state.seq,
+    change: {
+      type: "turnState",
+      turnId,
+      status: "interrupted",
+      error: null,
+      failure: null,
+      completedAt,
+    },
+  });
+}
+
+// Builds one bounded older/newer preview history page relative to cursor.
+export function previewGetThreadHistoryPage(params: {
+  threadId: string;
+  cursor: string;
+  direction: HistoryPageDirection;
+}): ThreadHistoryPage {
+  const state = getPreviewThreadState(params.threadId);
+  return buildPreviewHistoryPage({
+    threadId: params.threadId,
+    seq: state.seq,
+    turns: state.turns,
+    cursor: params.cursor,
+    direction: params.direction,
+    maxTurns: state.pageMaxTurns,
+    maxBytes: state.pageMaxBytes,
+  });
+}
+
+// Builds a bounded contiguous preview history window centered on turnId.
+export function previewGetThreadHistoryAroundTurn(params: {
+  threadId: string;
+  turnId: string;
+}): ThreadHistoryPage {
+  const state = getPreviewThreadState(params.threadId);
+  return buildPreviewAnchorWindow({
+    threadId: params.threadId,
+    seq: state.seq,
+    turns: state.turns,
+    turnId: params.turnId,
+    maxTurns: state.pageMaxTurns,
+    maxBytes: state.pageMaxBytes,
+  });
+}
+
+// Resolves full on-demand reasoning or tool item details from preview state.
+export function previewGetTurnItemDetail(params: {
+  threadId: string;
+  turnId: string;
+  itemId: string;
+}): TurnItemDetail {
+  const state = getPreviewThreadState(params.threadId);
+  const seeded = state.itemDetails.get(
+    turnItemDetailKey(params.turnId, params.itemId),
+  );
+  if (seeded) return seeded;
+  const turn = state.turns.find((entry) => entry.id === params.turnId);
+  const item = turn?.items.find((entry) => entry.id === params.itemId);
+  if (item?.kind === "reasoning") {
+    return {
+      kind: "reasoning",
+      itemId: item.id,
+      text: item.text,
+      truncated: item.truncated,
+    };
+  }
+  if (item?.kind === "tool_call") {
+    return {
+      kind: "tool_call",
+      itemId: item.id,
+      input: item.input,
+      inputTruncated: item.inputTruncated,
+      output: item.output,
+      outputTruncated: item.outputTruncated,
+      result: item.result,
+      resultTruncated: item.resultTruncated,
+      error: item.error,
+    };
+  }
+  throw new Error("轮次项不存在或不包含按需详情");
+}
+
+// Registers a preview stream subscriber, emits the initial snapshot, and returns its unsubscribe callback.
+export function previewSubscribeThread(
+  threadId: string,
+  onMessage: (message: StreamMessage) => void,
+): () => void {
+  const state = getPreviewThreadState(threadId);
+  state.listeners.add(onMessage);
+  onMessage({ type: "snapshot", snapshot: buildPreviewSnapshot(threadId) });
+  return () => {
+    state.listeners.delete(onMessage);
+  };
+}
+
+// Registers a listener for preview storage quota changes and returns an unsubscribe callback.
+export function previewSubscribeStorageQuota(
+  onStatus: (status: StorageQuotaStatus) => void,
+): () => void {
+  previewStore.quotaListeners.add(onStatus);
+  return () => {
+    previewStore.quotaListeners.delete(onStatus);
+  };
+}
+
+// Formats a preview thread's complete history and triggers a browser blob download when running in a DOM.
+export function previewExportThread(params: {
+  threadId: string;
+  format: ThreadExportFormat;
+}): ThreadExportResult {
+  const state = getPreviewThreadState(params.threadId);
+  const snapshot: ThreadSnapshot = {
+    ...buildPreviewSnapshot(params.threadId),
+    turns: state.turns.map((turn) => ({ ...turn, items: [...turn.items] })),
+    olderCursor: null,
+    hasMoreHistory: false,
+    totalTurnCount: state.turns.length,
+  };
+  const content = formatPreviewExportContent(snapshot, params.format);
+  const fileName = sanitizePreviewExportFileName(
+    snapshot.thread.title,
+    snapshot.thread.id,
+    params.format,
+  );
+  const bytesWritten = new TextEncoder().encode(content).byteLength;
+  if (
+    typeof document !== "undefined" &&
+    typeof URL !== "undefined" &&
+    typeof URL.createObjectURL === "function"
+  ) {
+    const mime =
+      params.format === "markdown"
+        ? "text/markdown;charset=utf-8"
+        : "application/json;charset=utf-8";
+    const blob = new Blob([content], { type: mime });
+    const href = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = href;
+    anchor.download = fileName;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 1_000);
+  }
+  return {
+    saved: true,
+    filePath: fileName,
+    format: params.format,
+    turnCount: snapshot.turns.length,
+    bytesWritten,
+  };
+}

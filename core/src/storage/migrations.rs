@@ -1,0 +1,370 @@
+//! Ordered forward SQLite schema migrations (v1..v4), incremental auto-vacuum enablement,
+//! and startup reconciliation of unfinished turns from prior process exits.
+
+use std::collections::HashMap;
+
+use rusqlite::{Connection, Transaction, params};
+use uuid::Uuid;
+
+use crate::{
+    RuntimeError,
+    model::{ReconciledTurn, ToolCallStatus, TurnItem, TurnStatus},
+    time::now_epoch_millis,
+    turn::legacy_text_item_id,
+    workspace::identity_key_for_stored_path,
+};
+
+use super::{
+    search_index::{backfill_v4_index, create_search_index_schema},
+    threads::SQLITE_AUTO_VACUUM_INCREMENTAL,
+};
+
+/// Controlled interruption reason recorded when an executing turn is reconciled on startup.
+pub const INTERRUPTED_BY_RESTART_REASON: &str = "Doot 重启前的轮次未结束";
+
+/// Controlled interruption reason recorded when a `starting` turn (never accepted by provider) is reconciled on startup.
+pub const INTERRUPTED_UNSTARTED_BY_RESTART_REASON: &str = "Doot 重启前尚未送达 Provider";
+
+/// Controlled interruption reason recorded when an executing turn is stopped during explicit exit.
+pub const INTERRUPTED_BY_EXIT_REASON: &str = "Doot 退出时已停止本轮";
+
+/// Controlled interruption reason recorded when a `starting` turn is stopped during explicit exit.
+pub const INTERRUPTED_UNSTARTED_BY_EXIT_REASON: &str = "Doot 退出时该消息尚未送达 Provider";
+
+/// Current SQLite schema version supported by this runtime build.
+pub(super) const CURRENT_SCHEMA_VERSION: i64 = 4;
+
+/// Describes one forward schema migration step targeting `target_version`.
+/// Migrations run sequentially inside the opening transaction and advance `user_version`.
+pub(super) struct Migration {
+    pub(super) target_version: i64,
+    apply: fn(&Transaction<'_>) -> Result<(), rusqlite::Error>,
+}
+
+pub(super) const MIGRATIONS: &[Migration] = &[
+    Migration {
+        target_version: 1,
+        apply: migrate_to_v1,
+    },
+    Migration {
+        target_version: 2,
+        apply: migrate_to_v2,
+    },
+    Migration {
+        target_version: 3,
+        apply: migrate_to_v3,
+    },
+    Migration {
+        target_version: 4,
+        apply: migrate_to_v4,
+    },
+];
+
+/// Reads SQLite's `PRAGMA user_version` without starting a write transaction.
+pub(super) fn read_schema_version(connection: &Connection) -> Result<i64, rusqlite::Error> {
+    connection.pragma_query_value(None, "user_version", |row| row.get(0))
+}
+
+/// Runs every pending migration in strict version order inside the caller's transaction.
+pub(super) fn apply_migrations(
+    tx: &Transaction<'_>,
+    initial_version: i64,
+) -> Result<(), RuntimeError> {
+    let mut version = initial_version;
+    for migration in MIGRATIONS {
+        if migration.target_version <= version {
+            continue;
+        }
+        // Enforce strict continuity even in release builds so a broken migration table cannot leave a half-migrated DB.
+        if migration.target_version != version + 1 {
+            return Err(RuntimeError::UnsupportedDatabaseVersion);
+        }
+        (migration.apply)(tx)?;
+        tx.pragma_update(None, "user_version", migration.target_version)?;
+        version = migration.target_version;
+    }
+    if version != CURRENT_SCHEMA_VERSION {
+        return Err(RuntimeError::UnsupportedDatabaseVersion);
+    }
+    Ok(())
+}
+
+/// Enables `PRAGMA auto_vacuum = INCREMENTAL` on an existing database via a one-time `VACUUM` if needed.
+/// Must be called outside any open transaction after schema migrations have committed.
+pub(super) fn ensure_incremental_auto_vacuum(
+    connection: &Connection,
+) -> Result<(), rusqlite::Error> {
+    let mode: i64 = connection.pragma_query_value(None, "auto_vacuum", |row| row.get(0))?;
+    if mode != SQLITE_AUTO_VACUUM_INCREMENTAL {
+        connection.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;")?;
+    }
+    Ok(())
+}
+
+/// Creates the baseline schema for new databases and upgrades legacy v0 databases to v1.
+fn migrate_to_v1(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS threads (
+             id BLOB PRIMARY KEY NOT NULL,
+             workspace TEXT NOT NULL,
+             provider TEXT NOT NULL,
+             executable_path TEXT,
+             native_session TEXT,
+             seq INTEGER NOT NULL DEFAULT 0
+         );
+         CREATE TABLE IF NOT EXISTS turns (
+             thread_id BLOB NOT NULL REFERENCES threads(id),
+             id BLOB NOT NULL,
+             prompt TEXT NOT NULL,
+             response TEXT NOT NULL DEFAULT '',
+             status TEXT NOT NULL,
+             error TEXT,
+             PRIMARY KEY (thread_id, id)
+         );
+         ALTER TABLE threads ADD COLUMN server_url TEXT;",
+    )
+}
+
+/// Adds the `workspaces` table, thread timestamps, and backfills existing local threads into deduplicated workspaces.
+fn migrate_to_v2(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    tx.execute_batch(
+        "CREATE TABLE workspaces (
+             id BLOB PRIMARY KEY NOT NULL,
+             path TEXT NOT NULL,
+             identity_key TEXT NOT NULL UNIQUE,
+             name TEXT NOT NULL,
+             last_opened_at INTEGER NOT NULL
+         );
+         ALTER TABLE threads ADD COLUMN workspace_id BLOB REFERENCES workspaces(id);
+         ALTER TABLE threads ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE threads ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+         CREATE INDEX idx_threads_workspace_id ON threads(workspace_id);",
+    )?;
+
+    let mut statement = tx
+        .prepare("SELECT id, workspace FROM threads WHERE server_url IS NULL ORDER BY rowid ASC")?;
+    let rows: Vec<(Uuid, String)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    drop(statement);
+
+    let now_ms = now_epoch_millis();
+    let mut registered_by_key: HashMap<String, (Uuid, String)> = HashMap::new();
+    for (index, (thread_id, raw_workspace)) in rows.into_iter().enumerate() {
+        let (canonical_path, identity_key, name) = identity_key_for_stored_path(&raw_workspace);
+        let timestamp = now_ms.saturating_add(index as i64);
+        let (workspace_id, stored_path) = match registered_by_key.get(&identity_key) {
+            Some(existing) => existing.clone(),
+            None => {
+                let workspace_id = Uuid::new_v4();
+                tx.execute(
+                    "INSERT INTO workspaces (id, path, identity_key, name, last_opened_at) VALUES (?, ?, ?, ?, ?)",
+                    params![workspace_id, &canonical_path, &identity_key, &name, timestamp],
+                )?;
+                registered_by_key.insert(identity_key, (workspace_id, canonical_path.clone()));
+                (workspace_id, canonical_path)
+            }
+        };
+        tx.execute(
+            "UPDATE workspaces SET last_opened_at = ? WHERE id = ?",
+            params![timestamp, workspace_id],
+        )?;
+        tx.execute(
+            "UPDATE threads SET workspace_id = ?, workspace = ?, created_at = ?, updated_at = ? WHERE id = ?",
+            params![workspace_id, &stored_path, timestamp, timestamp, thread_id],
+        )?;
+    }
+    Ok(())
+}
+
+/// Adds `turn_items`, `thread_plans`, turn timing/failure columns, and backfills M1 plain-text responses as items.
+fn migrate_to_v3(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    tx.execute_batch(
+        "ALTER TABLE turns ADD COLUMN started_at INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE turns ADD COLUMN completed_at INTEGER;
+         ALTER TABLE turns ADD COLUMN failure_json TEXT;
+         CREATE TABLE turn_items (
+             thread_id BLOB NOT NULL,
+             turn_id BLOB NOT NULL,
+             item_id TEXT NOT NULL,
+             ordinal INTEGER NOT NULL,
+             kind TEXT NOT NULL,
+             status TEXT,
+             payload_json TEXT NOT NULL,
+             created_at INTEGER NOT NULL DEFAULT 0,
+             completed_at INTEGER,
+             PRIMARY KEY (thread_id, turn_id, item_id),
+             FOREIGN KEY (thread_id, turn_id) REFERENCES turns(thread_id, id) ON DELETE CASCADE
+         );
+         CREATE INDEX idx_turn_items_turn_ordinal ON turn_items(thread_id, turn_id, ordinal);
+         CREATE TABLE thread_plans (
+             thread_id BLOB PRIMARY KEY NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+             explanation TEXT,
+             steps_json TEXT NOT NULL,
+             updated_at INTEGER NOT NULL
+         );",
+    )?;
+
+    // Backfill legacy M1 turns with non-empty text responses into `turn_items` without altering `turns.response`.
+    let mut statement = tx.prepare(
+        "SELECT thread_id, id, response FROM turns WHERE response != '' ORDER BY rowid ASC",
+    )?;
+    let rows: Vec<(Uuid, Uuid, String)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    drop(statement);
+
+    if !rows.is_empty() {
+        let mut insert_stmt = tx.prepare(
+            "INSERT OR IGNORE INTO turn_items (thread_id, turn_id, item_id, ordinal, kind, status, payload_json, created_at, completed_at)
+             VALUES (?, ?, ?, 0, 'assistant_text', NULL, ?, 0, NULL)",
+        )?;
+        for (thread_id, turn_id, response) in rows {
+            let item_id = legacy_text_item_id(turn_id);
+            let item = TurnItem::AssistantText {
+                id: item_id.clone(),
+                text: response,
+                created_at: 0,
+            };
+            let payload_json = serde_json::to_string(&item)
+                .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
+            insert_stmt.execute(params![thread_id, turn_id, item_id, payload_json])?;
+        }
+    }
+    Ok(())
+}
+
+/// Upgrades a v3 database to v4: adds thread organization columns, indexes, and the backfilled FTS5 index.
+fn migrate_to_v4(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    tx.execute_batch(
+        "ALTER TABLE threads ADD COLUMN title TEXT;
+         ALTER TABLE threads ADD COLUMN title_locked INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE threads ADD COLUMN pinned_at INTEGER;
+         ALTER TABLE threads ADD COLUMN archived_at INTEGER;
+         CREATE INDEX idx_threads_active_order
+             ON threads(archived_at, workspace_id, pinned_at DESC, updated_at DESC);
+         CREATE INDEX idx_threads_archived_order
+             ON threads(archived_at DESC, workspace_id, updated_at DESC, created_at DESC);",
+    )?;
+
+    // Backfill persisted auto-titles from the earliest turn prompt while leaving `title_locked = 0`.
+    tx.execute(
+        "UPDATE threads
+         SET title = (
+             SELECT substr(prompt, 1, 80) FROM turns WHERE thread_id = threads.id ORDER BY rowid LIMIT 1
+         )
+         WHERE title IS NULL",
+        [],
+    )?;
+
+    create_search_index_schema(tx)?;
+    backfill_v4_index(tx)?;
+    Ok(())
+}
+
+/// Marks unfinished turns and any in-flight tool/reasoning items from a prior process as interrupted,
+/// advances affected thread sequences, and returns every reconciled turn for desktop confirmation.
+pub(super) fn reconcile_interrupted_turns(
+    tx: &Transaction<'_>,
+) -> Result<Vec<ReconciledTurn>, rusqlite::Error> {
+    let mut statement = tx.prepare(
+        "SELECT turns.thread_id, turns.id, turns.status, threads.native_session
+         FROM turns
+         JOIN threads ON threads.id = turns.thread_id
+         WHERE turns.status IN ('starting', 'running', 'stopping')
+         ORDER BY turns.rowid ASC",
+    )?;
+    let reconciled = statement
+        .query_map([], |row| {
+            let status_raw: String = row.get(2)?;
+            let previous_status =
+                TurnStatus::parse(&status_raw).ok_or(rusqlite::types::FromSqlError::InvalidType)?;
+            let native_session: Option<String> = row.get(3)?;
+            Ok(ReconciledTurn {
+                thread_id: row.get(0)?,
+                turn_id: row.get(1)?,
+                previous_status,
+                has_native_session: native_session
+                    .as_deref()
+                    .is_some_and(|session| !session.trim().is_empty()),
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(statement);
+
+    if reconciled.is_empty() {
+        return Ok(reconciled);
+    }
+
+    let now_ms = now_epoch_millis();
+
+    // Settle any running tool calls or open reasoning items belonging to reconciled turns.
+    let mut item_stmt = tx.prepare(
+        "SELECT ti.thread_id, ti.turn_id, ti.item_id, ti.payload_json
+         FROM turn_items ti
+         JOIN turns t ON t.thread_id = ti.thread_id AND t.id = ti.turn_id
+         WHERE t.status IN ('starting', 'running', 'stopping')
+           AND ((ti.kind = 'tool_call' AND ti.status = 'running') OR (ti.kind = 'reasoning' AND ti.completed_at IS NULL))",
+    )?;
+    let open_items: Vec<(Uuid, Uuid, String, String)> = item_stmt
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    drop(item_stmt);
+
+    if !open_items.is_empty() {
+        let mut update_item = tx.prepare(
+            "UPDATE turn_items SET status = ?, payload_json = ?, completed_at = ?
+             WHERE thread_id = ? AND turn_id = ? AND item_id = ?",
+        )?;
+        for (thread_id, turn_id, item_id, payload_json) in open_items {
+            if let Ok(mut item) = serde_json::from_str::<TurnItem>(&payload_json) {
+                match &mut item {
+                    TurnItem::ToolCall {
+                        status,
+                        completed_at,
+                        ..
+                    } => {
+                        *status = ToolCallStatus::Interrupted;
+                        *completed_at = Some(now_ms);
+                    }
+                    TurnItem::Reasoning { completed_at, .. } => {
+                        *completed_at = Some(now_ms);
+                    }
+                    _ => {}
+                }
+                let updated_json = serde_json::to_string(&item)
+                    .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
+                update_item.execute(params![
+                    item.status_str(),
+                    updated_json,
+                    item.completed_at(),
+                    thread_id,
+                    turn_id,
+                    item_id,
+                ])?;
+            }
+        }
+    }
+
+    tx.execute(
+        "UPDATE threads SET seq = seq + 1 WHERE id IN (
+             SELECT DISTINCT thread_id FROM turns WHERE status IN ('starting', 'running', 'stopping')
+         )",
+        [],
+    )?;
+    tx.execute(
+        "UPDATE turns
+         SET status = 'interrupted',
+             error = CASE WHEN status = 'starting' THEN ? ELSE ? END,
+             completed_at = COALESCE(completed_at, ?)
+         WHERE status IN ('starting', 'running', 'stopping')",
+        params![
+            INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
+            INTERRUPTED_BY_RESTART_REASON,
+            now_ms,
+        ],
+    )?;
+    Ok(reconciled)
+}

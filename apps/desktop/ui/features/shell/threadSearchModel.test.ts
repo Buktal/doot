@@ -3,15 +3,15 @@
  * keyboard navigation stepping, shellStore jump staging, and race-free cross-page anchor jumps.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  SEARCH_MAX_RESULTS,
-  SEARCH_SNIPPET_MAX_CHARS,
-  searchPreviewThreads,
-} from "@/agent/previewSearch";
+import { searchPreviewThreads } from "@/agent/preview";
 import {
   createThreadProjectionStore,
   type ThreadStreamTransport,
-} from "@/agent/projectionStore";
+} from "@/agent/projection";
+import {
+  SEARCH_MAX_RESULTS,
+  SEARCH_SNIPPET_MAX_CHARS,
+} from "@/agent/runtimeConstants";
 import type {
   StreamMessage,
   Thread,

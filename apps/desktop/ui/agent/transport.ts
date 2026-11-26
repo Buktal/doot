@@ -1,0 +1,133 @@
+/**
+ * Explicit transport seams separating `agent/` facades from the concrete Tauri IPC and browser-preview adapters.
+ */
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import type {
+  DesktopSettings,
+  DesktopSettingsPatch,
+  HostInfo,
+  MenuAction,
+} from "./shell";
+import type {
+  ArchivedThreadsQuery,
+  BatchDeleteThreadsResult,
+  BatchThreadDeletePreview,
+  CreateThreadInput,
+  DeleteThreadResult,
+  HistoryPageDirection,
+  InteractionReply,
+  ProviderSettings,
+  ProviderStatus,
+  ReconciledTurn,
+  RuntimeExitSummary,
+  StorageQuotaStatus,
+  StreamMessage,
+  Thread,
+  ThreadDeletePreview,
+  ThreadExportFormat,
+  ThreadExportResult,
+  ThreadHistoryPage,
+  ThreadSearchQuery,
+  ThreadSearchResponse,
+  ThreadSnapshot,
+  TurnItemDetail,
+  Workspace,
+} from "./types";
+
+export interface ThreadSubscriptionHandle {
+  subscriptionId: string;
+  unsubscribe: () => Promise<void>;
+}
+
+/** Transport seam satisfied by both the Tauri IPC adapter and the in-memory browser-preview adapter. */
+export interface AgentTransport {
+  probeProvider(settings: ProviderSettings): Promise<ProviderStatus>;
+  listWorkspaces(): Promise<Workspace[]>;
+  registerWorkspace(path: string): Promise<Workspace>;
+  relocateWorkspace(workspaceId: string, path: string): Promise<Workspace>;
+  removeWorkspace(workspaceId: string): Promise<void>;
+  listThreads(): Promise<Thread[]>;
+  searchThreads(query: ThreadSearchQuery): Promise<ThreadSearchResponse>;
+  createThread(input: CreateThreadInput): Promise<Thread>;
+  renameThread(params: { threadId: string; title: string }): Promise<Thread>;
+  setThreadPinned(params: {
+    threadId: string;
+    pinned: boolean;
+  }): Promise<Thread>;
+  archiveThread(threadId: string): Promise<Thread>;
+  restoreThread(threadId: string): Promise<Thread>;
+  listArchivedThreads(query: ArchivedThreadsQuery): Promise<Thread[]>;
+  previewBatchThreadDelete(
+    threadIds: string[],
+  ): Promise<BatchThreadDeletePreview>;
+  deleteArchivedThreads(threadIds: string[]): Promise<BatchDeleteThreadsResult>;
+  previewThreadDelete(threadId: string): Promise<ThreadDeletePreview>;
+  deleteThread(threadId: string): Promise<DeleteThreadResult>;
+  sendTurn(params: {
+    threadId: string;
+    turnId: string;
+    prompt: string;
+  }): Promise<void>;
+  respondInteraction(params: {
+    threadId: string;
+    requestId: string;
+    reply: InteractionReply;
+  }): Promise<void>;
+  interruptTurn(params: { threadId: string; turnId: string }): Promise<void>;
+  fetchThreadSnapshot(threadId: string): Promise<ThreadSnapshot>;
+  getThreadHistoryPage(params: {
+    threadId: string;
+    cursor: string;
+    direction: HistoryPageDirection;
+  }): Promise<ThreadHistoryPage>;
+  getThreadHistoryAroundTurn(params: {
+    threadId: string;
+    turnId: string;
+  }): Promise<ThreadHistoryPage>;
+  getTurnItemDetail(params: {
+    threadId: string;
+    turnId: string;
+    itemId: string;
+  }): Promise<TurnItemDetail>;
+  subscribeThread(
+    threadId: string,
+    onMessage: (message: StreamMessage) => void,
+  ): Promise<ThreadSubscriptionHandle>;
+  getStorageQuota(): Promise<StorageQuotaStatus>;
+  subscribeStorageQuota(
+    onStatus: (status: StorageQuotaStatus) => void,
+  ): Promise<UnlistenFn>;
+  exportThread(params: {
+    threadId: string;
+    format: ThreadExportFormat;
+  }): Promise<ThreadExportResult>;
+}
+
+/** Host-shell transport seam satisfied by both the Tauri desktop adapter and the browser-preview adapter. */
+export interface ShellTransport {
+  getDesktopSettings(): Promise<DesktopSettings>;
+  updateDesktopSettings(patch: DesktopSettingsPatch): Promise<DesktopSettings>;
+  pickProviderExecutable(): Promise<string | null>;
+  pickWorkspaceDirectory(): Promise<string | null>;
+  openProviderDocs(providerId: string): Promise<void>;
+  openExternalUrl(validatedUrl: string): Promise<void>;
+  getHostInfo(): Promise<HostInfo>;
+  openLocalLogDir(): Promise<void>;
+  minimizeWindow(): Promise<void>;
+  toggleMaximizeWindow(): Promise<boolean>;
+  closeWindow(): Promise<void>;
+  subscribeWindowMaximized(
+    onChange: (maximized: boolean) => void,
+  ): Promise<UnlistenFn>;
+  subscribeMenuActions(
+    onAction: (action: MenuAction) => void,
+  ): Promise<UnlistenFn>;
+  getStartupRecovery(): Promise<ReconciledTurn[]>;
+  requestAppExit(): Promise<void>;
+  cancelAppExit(): Promise<void>;
+  confirmAppExit(): Promise<void>;
+  subscribeExitPrompt(
+    onPrompt: (summary: RuntimeExitSummary) => void,
+  ): Promise<UnlistenFn>;
+  subscribeExitSettling(onSettling: () => void): Promise<UnlistenFn>;
+}

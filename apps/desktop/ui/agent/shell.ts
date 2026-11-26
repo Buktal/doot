@@ -1,11 +1,13 @@
 /**
- * Desktop shell IPC boundary: settings, host diagnostics info, native pickers, window controls, menu events, and exit/recovery lifecycle.
- * Mirrors apps/desktop/src-tauri/src/{exit,settings,shell_ipc,startup}.rs as the single source of truth.
+ * Desktop shell facade: settings, host diagnostics info, native pickers, window controls, menu events, and exit/recovery lifecycle.
+ * Delegates host calls across the `ShellTransport` seam to either the Tauri desktop adapter or browser-preview adapter.
  */
-import { invoke, isTauri } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isTauri } from "@tauri-apps/api/core";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import { classifyExternalUrl } from "@/lib/externalUrl";
+import { previewShellAdapter } from "./preview";
+import { tauriShellAdapter } from "./tauri/shellAdapter";
+import type { ShellTransport } from "./transport";
 import type {
   ActiveTurnSummary,
   PendingInteractionKind,
@@ -71,10 +73,6 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   onboardingDismissed: false,
 };
 
-const MENU_ACTION_EVENT = "doot://menu-action";
-const EXIT_PROMPT_EVENT = "doot://exit-requested";
-const EXIT_SETTLING_EVENT = "doot://exit-settling";
-
 // Trims whitespace and one outer pair of matching quotes from a user-entered path.
 export function normalizePathInput(raw: string): string | null {
   const trimmed = raw.trim();
@@ -117,24 +115,7 @@ export function applySettingsPatch(
   };
 }
 
-// Detects the runtime platform when previewed outside Tauri.
-function detectBrowserPlatform(): HostPlatform {
-  const agent = navigator.userAgent.toLowerCase();
-  if (agent.includes("mac")) return "macos";
-  if (agent.includes("linux")) return "linux";
-  return "windows";
-}
-
-// Validates that an incoming menu action matches a known application command.
-function isMenuAction(value: unknown): value is MenuAction {
-  return (
-    value === "open-settings" ||
-    value === "open-about" ||
-    value === "toggle-sidebar"
-  );
-}
-
-// Validates a TurnStatus union string delivered across the host event boundary.
+// Validates a TurnStatus union string delivered across the host event seam.
 function isTurnStatus(value: unknown): value is TurnStatus {
   return (
     value === "starting" ||
@@ -146,14 +127,14 @@ function isTurnStatus(value: unknown): value is TurnStatus {
   );
 }
 
-// Validates a PendingInteractionKind union string delivered across the host event boundary.
+// Validates a PendingInteractionKind union string delivered across the host event seam.
 function isPendingInteractionKind(
   value: unknown,
 ): value is PendingInteractionKind {
   return value === "approval" || value === "question";
 }
 
-// Validates an ActiveTurnSummary item delivered across the host event boundary.
+// Validates an ActiveTurnSummary item delivered across the host event seam.
 function isActiveTurnSummary(value: unknown): value is ActiveTurnSummary {
   if (!value || typeof value !== "object") return false;
   const item = value as Record<string, unknown>;
@@ -167,7 +148,7 @@ function isActiveTurnSummary(value: unknown): value is ActiveTurnSummary {
   );
 }
 
-// Validates a PendingInteractionSummary item delivered across the host event boundary.
+// Validates a PendingInteractionSummary item delivered across the host event seam.
 function isPendingInteractionSummary(
   value: unknown,
 ): value is PendingInteractionSummary {
@@ -203,168 +184,116 @@ export function isDesktopHost(): boolean {
   return isTauri();
 }
 
-let previewSettings: DesktopSettings = DEFAULT_DESKTOP_SETTINGS;
-
-// Seeds initial desktop settings for non-Tauri browser preview and unit tests.
-export function seedPreviewSettings(patch: DesktopSettingsPatch): void {
-  if (isTauri()) return;
-  previewSettings = applySettingsPatch(DEFAULT_DESKTOP_SETTINGS, patch);
+// Resolves the concrete ShellTransport adapter for the current host environment.
+function resolveShellTransport(): ShellTransport {
+  return isTauri() ? tauriShellAdapter : previewShellAdapter;
 }
 
 // Reads current persisted desktop settings from the host or browser fallback.
-export async function getDesktopSettings(): Promise<DesktopSettings> {
-  if (!isTauri()) return previewSettings;
-  return invoke<DesktopSettings>("shell_get_settings");
+export function getDesktopSettings(): Promise<DesktopSettings> {
+  return resolveShellTransport().getDesktopSettings();
 }
 
 // Persists a validated settings patch atomically via the desktop host.
-export async function updateDesktopSettings(
+export function updateDesktopSettings(
   patch: DesktopSettingsPatch,
 ): Promise<DesktopSettings> {
-  if (!isTauri()) {
-    previewSettings = applySettingsPatch(previewSettings, patch);
-    return previewSettings;
-  }
-  return invoke<DesktopSettings>("shell_update_settings", { patch });
+  return resolveShellTransport().updateDesktopSettings(patch);
 }
 
 // Opens a native single-file dialog so the user can choose a local CLI executable.
-export async function pickProviderExecutable(): Promise<string | null> {
-  if (!isTauri()) return null;
-  return invoke<string | null>("shell_pick_provider_executable");
+export function pickProviderExecutable(): Promise<string | null> {
+  return resolveShellTransport().pickProviderExecutable();
 }
 
 // Opens a native folder dialog so the user can select or relocate a local workspace directory.
-export async function pickWorkspaceDirectory(): Promise<string | null> {
-  if (!isTauri()) return null;
-  return invoke<string | null>("shell_pick_workspace_directory");
+export function pickWorkspaceDirectory(): Promise<string | null> {
+  return resolveShellTransport().pickWorkspaceDirectory();
 }
 
 // Opens an allowlisted official provider documentation page in the system browser.
-export async function openProviderDocs(providerId: string): Promise<void> {
-  if (!isTauri()) return;
-  await invoke("shell_open_provider_docs", { providerId });
+export function openProviderDocs(providerId: string): Promise<void> {
+  return resolveShellTransport().openProviderDocs(providerId);
 }
 
 // Opens a validated http:, https:, or mailto: external URL via the desktop host opener.
-export async function openExternalUrl(url: string): Promise<void> {
+export function openExternalUrl(url: string): Promise<void> {
   const classified = classifyExternalUrl(url);
   if (classified.kind !== "allowed") {
-    throw new Error("Unsupported external URL protocol");
+    return Promise.reject(new Error("Unsupported external URL protocol"));
   }
-  if (!isTauri()) {
-    window.open(classified.url, "_blank", "noopener,noreferrer");
-    return;
-  }
-  await invoke("shell_open_external_url", { url: classified.url });
+  return resolveShellTransport().openExternalUrl(classified.url);
 }
 
 // Fetches application version, host OS platform, and writable log directory.
-export async function getHostInfo(): Promise<HostInfo> {
-  if (!isTauri()) {
-    return {
-      version: "0.1.0",
-      platform: detectBrowserPlatform(),
-      logDir: null,
-    };
-  }
-  return invoke<HostInfo>("shell_host_info");
+export function getHostInfo(): Promise<HostInfo> {
+  return resolveShellTransport().getHostInfo();
 }
 
 // Opens the host-owned diagnostic log directory in the system file manager.
-export async function openLocalLogDir(): Promise<void> {
-  if (!isTauri()) return;
-  await invoke("shell_open_log_dir");
+export function openLocalLogDir(): Promise<void> {
+  return resolveShellTransport().openLocalLogDir();
 }
 
 // Minimizes the primary desktop window.
-export async function minimizeWindow(): Promise<void> {
-  if (!isTauri()) return;
-  await getCurrentWindow().minimize();
+export function minimizeWindow(): Promise<void> {
+  return resolveShellTransport().minimizeWindow();
 }
 
 // Toggles the primary desktop window between maximized and restored states.
-export async function toggleMaximizeWindow(): Promise<boolean> {
-  if (!isTauri()) return false;
-  const current = getCurrentWindow();
-  await current.toggleMaximize();
-  return current.isMaximized();
+export function toggleMaximizeWindow(): Promise<boolean> {
+  return resolveShellTransport().toggleMaximizeWindow();
 }
 
 // Closes the primary desktop window.
-export async function closeWindow(): Promise<void> {
-  if (!isTauri()) return;
-  await getCurrentWindow().close();
+export function closeWindow(): Promise<void> {
+  return resolveShellTransport().closeWindow();
 }
 
 // Subscribes to native window resize events so custom window controls reflect maximize state.
-export async function subscribeWindowMaximized(
+export function subscribeWindowMaximized(
   onChange: (maximized: boolean) => void,
 ): Promise<UnlistenFn> {
-  if (!isTauri()) return () => {};
-  const current = getCurrentWindow();
-  onChange(await current.isMaximized());
-  return current.onResized(async () => {
-    onChange(await current.isMaximized());
-  });
+  return resolveShellTransport().subscribeWindowMaximized(onChange);
 }
 
 // Subscribes to native menu commands dispatched by the desktop host (primarily macOS app menu).
-export async function subscribeMenuActions(
+export function subscribeMenuActions(
   onAction: (action: MenuAction) => void,
 ): Promise<UnlistenFn> {
-  if (!isTauri()) return () => {};
-  return listen<unknown>(MENU_ACTION_EVENT, (event) => {
-    if (isMenuAction(event.payload)) {
-      onAction(event.payload);
-    }
-  });
+  return resolveShellTransport().subscribeMenuActions(onAction);
 }
 
 // Fetches turns reconciled from unfinished states to interrupted when this run opened SQLite.
-export async function getStartupRecovery(): Promise<ReconciledTurn[]> {
-  if (!isTauri()) {
-    return [];
-  }
-  return invoke<ReconciledTurn[]>("shell_startup_recovery");
+export function getStartupRecovery(): Promise<ReconciledTurn[]> {
+  return resolveShellTransport().getStartupRecovery();
 }
 
 // Routes an explicit quit command (such as Mod+Q) through the host exit barrier.
-export async function requestAppExit(): Promise<void> {
-  if (!isTauri()) return;
-  await invoke("shell_request_exit");
+export function requestAppExit(): Promise<void> {
+  return resolveShellTransport().requestAppExit();
 }
 
 // Cancels an open exit confirmation prompt on the desktop host.
-export async function cancelAppExit(): Promise<void> {
-  if (!isTauri()) return;
-  await invoke("shell_cancel_exit");
+export function cancelAppExit(): Promise<void> {
+  return resolveShellTransport().cancelAppExit();
 }
 
 // Confirms desktop exit and begins bounded 15-second settlement and child process reclamation.
-export async function confirmAppExit(): Promise<void> {
-  if (!isTauri()) return;
-  await invoke("shell_confirm_exit");
+export function confirmAppExit(): Promise<void> {
+  return resolveShellTransport().confirmAppExit();
 }
 
 // Subscribes to host exit confirmation prompts carrying active turns and pending interactions.
-export async function subscribeExitPrompt(
+export function subscribeExitPrompt(
   onPrompt: (summary: RuntimeExitSummary) => void,
 ): Promise<UnlistenFn> {
-  if (!isTauri()) return () => {};
-  return listen<unknown>(EXIT_PROMPT_EVENT, (event) => {
-    if (isRuntimeExitSummary(event.payload)) {
-      onPrompt(event.payload);
-    }
-  });
+  return resolveShellTransport().subscribeExitPrompt(onPrompt);
 }
 
 // Subscribes to host exit-settling notifications so the UI locks controls during bounded shutdown.
-export async function subscribeExitSettling(
+export function subscribeExitSettling(
   onSettling: () => void,
 ): Promise<UnlistenFn> {
-  if (!isTauri()) return () => {};
-  return listen<unknown>(EXIT_SETTLING_EVENT, () => {
-    onSettling();
-  });
+  return resolveShellTransport().subscribeExitSettling(onSettling);
 }

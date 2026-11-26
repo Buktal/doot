@@ -1,0 +1,216 @@
+/**
+ * Renders individual user and assistant conversation rows, two-level collapsible work items,
+ * semantic-token search highlights, calm ZCode turn failure cards, and terminal lifecycle badges.
+ */
+import { Ban } from "lucide-react";
+import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import { isTurnStatusActive } from "@/agent/projection";
+import type { Turn } from "@/agent/types";
+import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
+import { interruptedReasonKey } from "../recoveryModel";
+import {
+  resolveSearchTargetHighlight,
+  splitTextByMatches,
+  type TimelineSearchMatch,
+} from "../timeline/timelineModel";
+import { TurnFailureCard } from "./TurnFailureCard";
+import { CompletedWorkFoldRow, TurnSegmentsList } from "./TurnWorkSection";
+import { resolveTurnFailure } from "./turnFailureModel";
+import { buildTurnWorkPresentation, failureTargetId } from "./turnWorkModel";
+
+interface HighlightedTextProps {
+  text: string;
+  matches: readonly TimelineSearchMatch[];
+  activeMatchIndex: number;
+}
+
+// Renders plain text with semantic-token search highlights for matched substrings.
+function HighlightedText({
+  text,
+  matches,
+  activeMatchIndex,
+}: HighlightedTextProps) {
+  const segments = splitTextByMatches(text, matches, activeMatchIndex);
+  return (
+    <>
+      {segments.map((segment) =>
+        segment.highlighted ? (
+          <mark
+            key={`m-${segment.start}`}
+            className={cn(
+              "rounded-sm px-0.5 text-foreground",
+              segment.active
+                ? "bg-find-highlight-active font-medium"
+                : "bg-find-highlight",
+            )}
+          >
+            {segment.text}
+          </mark>
+        ) : (
+          <span key={`t-${segment.start}`}>{segment.text}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+interface UserMessageRowProps {
+  text: string;
+  matches: readonly TimelineSearchMatch[];
+  activeMatchIndex: number;
+}
+
+// Renders one right-aligned user prompt bubble styled with ZCode's calm borderless neutral surface.
+export function UserMessageRow({
+  text,
+  matches,
+  activeMatchIndex,
+}: UserMessageRowProps) {
+  return (
+    <div className="flex justify-end">
+      <div className="max-w-2xl rounded-2xl bg-message-user px-4 py-2.5 text-ui-reading whitespace-pre-wrap break-words text-message-user-foreground">
+        <HighlightedText
+          text={text}
+          matches={matches}
+          activeMatchIndex={activeMatchIndex}
+        />
+      </div>
+    </div>
+  );
+}
+
+interface AssistantMessageRowProps {
+  threadId: string;
+  turn: Turn;
+  hasPendingInteraction: boolean;
+  canRetry: boolean;
+  retryDisabled: boolean;
+  onRetryTurn: (turnId: string, prompt: string) => void;
+  matches: readonly TimelineSearchMatch[];
+  activeMatchIndex: number;
+  showRowHighlightRing?: boolean;
+}
+
+// Renders one assistant response row with two-level work folding, Markdown prose, calm failure card, and status banners.
+export function AssistantMessageRow({
+  threadId,
+  turn,
+  hasPendingInteraction,
+  canRetry,
+  retryDisabled,
+  onRetryTurn,
+  matches,
+  activeMatchIndex,
+  showRowHighlightRing = true,
+}: AssistantMessageRowProps) {
+  const { t } = useTranslation();
+  const active = isTurnStatusActive(turn.status);
+  const reasonKey = interruptedReasonKey(turn.error);
+  const interruptedNotice = reasonKey
+    ? t(reasonKey)
+    : (turn.error ?? t("thread.turnInterruptedNotice"));
+  const activeHint =
+    turn.status === "stopping"
+      ? t("thread.stoppingTurnNotice")
+      : turn.status === "starting"
+        ? t("thread.statusStartingHint")
+        : t("thread.statusRunningHint");
+
+  const presentation = useMemo(
+    () => buildTurnWorkPresentation(turn, { hasPendingInteraction }),
+    [hasPendingInteraction, turn],
+  );
+  const failureDetail = useMemo(() => resolveTurnFailure(turn), [turn]);
+
+  const hasActiveRunningWork = presentation.segments.some(
+    (segment) =>
+      (segment.kind === "activity_group" && segment.isRunning) ||
+      (segment.kind === "tool_call" && segment.item.status === "running") ||
+      (segment.kind === "reasoning" && segment.item.completedAt === null),
+  );
+  const hasVisibleContent =
+    presentation.workFold !== null || presentation.segments.length > 0;
+  const hasActiveMatch = matches.some(
+    (match) => match.matchIndex === activeMatchIndex,
+  );
+  const hasAnyMatch = matches.length > 0;
+  const failureTarget = failureTargetId(turn.id);
+
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-2 rounded-lg transition-colors",
+        showRowHighlightRing &&
+          (hasActiveMatch
+            ? "ring-1 ring-ring"
+            : hasAnyMatch && "ring-1 ring-border-hover"),
+      )}
+    >
+      {presentation.workFold && (
+        <CompletedWorkFoldRow
+          threadId={threadId}
+          turnId={turn.id}
+          startedAt={turn.startedAt}
+          completedAt={turn.completedAt}
+          fold={presentation.workFold}
+          matches={matches}
+          activeMatchIndex={activeMatchIndex}
+        />
+      )}
+
+      {presentation.segments.length > 0 && (
+        <TurnSegmentsList
+          threadId={threadId}
+          turnId={turn.id}
+          segments={presentation.segments}
+          streaming={active}
+          matches={matches}
+          activeMatchIndex={activeMatchIndex}
+        />
+      )}
+
+      {!hasVisibleContent && turn.status === "completed" && (
+        <p className="text-ui-sm text-subtle-foreground">
+          {t("thread.emptyResponse")}
+        </p>
+      )}
+
+      {active && (turn.status === "stopping" || !hasActiveRunningWork) && (
+        <div className="flex items-center gap-2 text-ui-sm text-muted-foreground">
+          {turn.status === "stopping" && (
+            <Spinner className="size-3.5 shrink-0" />
+          )}
+          <span
+            className={cn(turn.status !== "stopping" && "doot-shimmer-text")}
+          >
+            {activeHint}
+          </span>
+        </div>
+      )}
+
+      {turn.status === "failed" && failureDetail && (
+        <TurnFailureCard
+          detail={failureDetail}
+          canRetry={canRetry}
+          retryDisabled={retryDisabled}
+          onRetry={() => onRetryTurn(turn.id, turn.prompt)}
+          targetId={failureTarget}
+          searchHighlight={resolveSearchTargetHighlight(
+            matches,
+            activeMatchIndex,
+            failureTarget,
+          )}
+        />
+      )}
+
+      {turn.status === "interrupted" && (
+        <div className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-2.5 py-1 text-ui-xs text-muted-foreground">
+          <Ban className="size-3 shrink-0" />
+          <span>{interruptedNotice}</span>
+        </div>
+      )}
+    </div>
+  );
+}

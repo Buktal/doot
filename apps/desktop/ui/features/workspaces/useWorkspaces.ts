@@ -21,7 +21,7 @@ import {
   restoreThread,
   setThreadPinned,
 } from "@/agent/client";
-import { threadProjectionStore } from "@/agent/projectionStore";
+import { threadProjectionStore } from "@/agent/projection";
 import { isDesktopHost, pickWorkspaceDirectory } from "@/agent/shell";
 import type {
   BatchDeleteThreadsResult,
@@ -35,9 +35,7 @@ import type {
 import type { CoreProviderId } from "@/features/providers/providerCatalog";
 import { useShellStore } from "@/features/shell/shellStore";
 import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage/useStorageQuota";
-import { useQuestionDraftStore } from "@/features/threads/questionDraftStore";
-import { threadViewMemory } from "@/features/threads/threadViewMemory";
-import { threadSubmitRegistry } from "@/features/threads/turnSubmitGuard";
+import { clearThreadUiState } from "@/features/threads";
 import { extractErrorMessage } from "@/lib/utils";
 import { selectNextActiveThreadAfterRemoval } from "./workspaceUtils";
 
@@ -45,13 +43,11 @@ const WORKSPACES_QUERY_KEY = ["workspaces"] as const;
 export const THREADS_QUERY_KEY = ["threads"] as const;
 export const ARCHIVED_THREADS_QUERY_KEY = ["archived-threads"] as const;
 
-// Purges renderer-side projection caches, drafts, and view memory for a single removed or archived thread.
+// Purges renderer-side projection caches, shell drafts, and thread UI memory for a single removed or archived thread.
 async function purgeThreadRendererState(threadId: string): Promise<void> {
   await threadProjectionStore.getState().evictThread(threadId);
   useShellStore.getState().clearThreadEphemeralState(threadId);
-  threadViewMemory.clearThread(threadId);
-  useQuestionDraftStore.getState().clearThreadDrafts(threadId);
-  threadSubmitRegistry.clear(threadId);
+  clearThreadUiState(threadId);
 }
 
 // Provides recent workspaces, bound threads, and mutations for opening, relocating, and creating threads.

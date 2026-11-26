@@ -340,6 +340,12 @@ const MARKDOWN_COMPONENTS: Components = {
 };
 
 // Renders controlled, ZCode-styled assistant Markdown with streaming code fences, KaTeX, GFM tables, and safe external links/images.
+/** DOM attribute marking a MarkdownContent root for non-destructive CSS find-highlighting. */
+export const MARKDOWN_CONTENT_ATTR = "data-markdown-content";
+
+/** DOM attribute marking code-block header chrome excluded from in-thread find-highlighting. */
+export const MARKDOWN_CODE_CHROME_ATTR = "data-markdown-code-chrome";
+
 export const MarkdownContent = memo(function MarkdownContent({
   content,
   streaming = false,

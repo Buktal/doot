@@ -1,0 +1,377 @@
+//! Provider event intake, coalesced streaming timer callbacks, and terminal turn settlement.
+//! Consolidates all provider-driven state transitions (`receive`, `finish`, and live timers)
+//! inside one runtime submodule.
+
+use std::sync::Weak;
+
+use doot_provider_api::{ProviderEvent, ProviderFailure};
+use uuid::Uuid;
+
+use crate::{
+    RuntimeError, diagnostics,
+    model::{ThreadChange, TurnItem, TurnStatus},
+    storage::{INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_EXIT_REASON},
+    time::now_epoch_millis,
+    turn::{
+        failure::{DEFAULT_TURN_FAILURE_SUMMARY, build_failure_detail},
+        live::{LiveTurnState, StreamingConfig},
+    },
+};
+
+use super::state::{RuntimeInner, State};
+
+impl State {
+    /// Handles the periodic ~90ms batch timer callback by broadcasting coalesced streaming deltas.
+    fn on_batch_timer(&mut self, thread_id: Uuid, turn_id: Uuid) {
+        let Some(live) = self.live_turns.get_mut(&thread_id) else {
+            return;
+        };
+        if live.turn_id() != turn_id {
+            return;
+        }
+        live.clear_batch_timer();
+        let _ = self.flush_pending_deltas(thread_id);
+    }
+
+    /// Handles the periodic ~2s checkpoint timer callback by persisting dirty live turn state to SQLite.
+    fn on_checkpoint_timer(&mut self, thread_id: Uuid, turn_id: Uuid) {
+        let Some(live) = self.live_turns.get_mut(&thread_id) else {
+            return;
+        };
+        if live.turn_id() != turn_id {
+            return;
+        }
+        if live.clear_checkpoint_timer() {
+            let _ = self.persist_live_turn(thread_id);
+        }
+    }
+
+    /// Schedules one-shot batch broadcast and periodic checkpoint timers for `thread_id` if not already armed.
+    fn ensure_live_timers(
+        &mut self,
+        weak_inner: &Weak<RuntimeInner>,
+        streaming: StreamingConfig,
+        thread_id: Uuid,
+        turn_id: Uuid,
+    ) {
+        let Some(live) = self.live_turns.get_mut(&thread_id) else {
+            return;
+        };
+        if live.turn_id() != turn_id {
+            return;
+        }
+        if live.try_arm_batch_timer() {
+            let weak = weak_inner.clone();
+            let delay = streaming.batch_interval;
+            tokio::spawn(async move {
+                tokio::time::sleep(delay).await;
+                let Some(inner) = weak.upgrade() else {
+                    return;
+                };
+                inner.state.lock().await.on_batch_timer(thread_id, turn_id);
+            });
+        }
+        if live.try_arm_checkpoint_timer() {
+            let weak = weak_inner.clone();
+            let delay = streaming.checkpoint_interval;
+            tokio::spawn(async move {
+                tokio::time::sleep(delay).await;
+                let Some(inner) = weak.upgrade() else {
+                    return;
+                };
+                inner
+                    .state
+                    .lock()
+                    .await
+                    .on_checkpoint_timer(thread_id, turn_id);
+            });
+        }
+    }
+
+    /// Flushes queued streaming deltas, broadcasts one `TurnItemUpserted` event, and checkpoints to SQLite.
+    fn upsert_turn_item_and_persist(
+        &mut self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+        item: TurnItem,
+    ) -> Result<(), RuntimeError> {
+        self.flush_pending_deltas(thread_id)?;
+        self.broadcast_change(thread_id, ThreadChange::TurnItemUpserted { turn_id, item })?;
+        self.persist_live_turn(thread_id)
+    }
+
+    /// Processes one incoming provider event for the active turn of the matching connection generation.
+    pub(super) fn receive(
+        &mut self,
+        weak_inner: &Weak<RuntimeInner>,
+        streaming: StreamingConfig,
+        thread_id: Uuid,
+        generation: Uuid,
+        event: ProviderEvent,
+    ) -> Result<(), RuntimeError> {
+        let Some(connection) = self
+            .connections
+            .get(&thread_id)
+            .filter(|c| c.generation == generation)
+        else {
+            return Ok(());
+        };
+        let Some(turn) = connection.turn else {
+            return Ok(());
+        };
+        let now_ms = now_epoch_millis();
+        match event {
+            ProviderEvent::SessionBound {
+                turn_id,
+                native_session,
+            } if turn_id == turn.id => {
+                self.store.bind_session(thread_id, &native_session)?;
+            }
+            ProviderEvent::TurnStarted { turn_id }
+                if turn_id == turn.id && turn.status == TurnStatus::Starting =>
+            {
+                self.flush_pending_deltas(thread_id)?;
+                self.set_status(thread_id, turn_id, TurnStatus::Running, None, None, None)?;
+            }
+            ProviderEvent::TextDelta { turn_id, text }
+                if turn_id == turn.id && !text.is_empty() =>
+            {
+                if let Some(live) = self.live_turns.get_mut(&thread_id) {
+                    live.push_text_delta(&text, now_ms);
+                }
+                self.ensure_live_timers(weak_inner, streaming, thread_id, turn_id);
+            }
+            ProviderEvent::ReasoningDelta {
+                turn_id,
+                item_id,
+                text,
+            } if turn_id == turn.id && !text.is_empty() => {
+                let created = self
+                    .live_turns
+                    .get_mut(&thread_id)
+                    .and_then(|live| live.push_reasoning_delta(&item_id, &text, now_ms));
+                if let Some(item) = created {
+                    self.upsert_turn_item_and_persist(thread_id, turn_id, item)?;
+                } else {
+                    self.ensure_live_timers(weak_inner, streaming, thread_id, turn_id);
+                }
+            }
+            ProviderEvent::ReasoningCompleted { turn_id, item_id } if turn_id == turn.id => {
+                let completed = self
+                    .live_turns
+                    .get_mut(&thread_id)
+                    .and_then(|live| live.complete_reasoning(&item_id, now_ms));
+                if let Some(item) = completed {
+                    self.upsert_turn_item_and_persist(thread_id, turn_id, item)?;
+                }
+            }
+            ProviderEvent::ToolCallStarted {
+                turn_id,
+                call_id,
+                kind,
+                tool_name,
+                title,
+                command,
+                input,
+            } if turn_id == turn.id => {
+                let started = self.live_turns.get_mut(&thread_id).map(|live| {
+                    live.start_tool_call(call_id, kind, tool_name, title, command, input, now_ms)
+                });
+                if let Some(item) = started {
+                    self.upsert_turn_item_and_persist(thread_id, turn_id, item)?;
+                }
+            }
+            ProviderEvent::ToolCallUpdated {
+                turn_id,
+                call_id,
+                kind,
+                title,
+                command,
+                input,
+                status,
+            } if turn_id == turn.id => {
+                let updated = self.live_turns.get_mut(&thread_id).and_then(|live| {
+                    live.update_tool_call(&call_id, kind, title, command, input, status, now_ms)
+                });
+                if let Some(item) = updated {
+                    self.upsert_turn_item_and_persist(thread_id, turn_id, item)?;
+                }
+            }
+            ProviderEvent::ToolCallOutputDelta {
+                turn_id,
+                call_id,
+                chunk,
+            } if turn_id == turn.id && !chunk.is_empty() => {
+                let changed = self
+                    .live_turns
+                    .get_mut(&thread_id)
+                    .is_some_and(|live| live.push_tool_output_delta(&call_id, &chunk));
+                if changed {
+                    self.ensure_live_timers(weak_inner, streaming, thread_id, turn_id);
+                }
+            }
+            ProviderEvent::ToolCallCompleted {
+                turn_id,
+                call_id,
+                status,
+                output,
+                result,
+                exit_code,
+                error,
+            } if turn_id == turn.id => {
+                let completed = self.live_turns.get_mut(&thread_id).and_then(|live| {
+                    live.complete_tool_call(
+                        &call_id, status, output, result, exit_code, error, now_ms,
+                    )
+                });
+                if let Some(item) = completed {
+                    self.upsert_turn_item_and_persist(thread_id, turn_id, item)?;
+                }
+            }
+            ProviderEvent::PlanUpdated {
+                turn_id,
+                explanation,
+                steps,
+            } if turn_id == turn.id => {
+                let recorded = self
+                    .live_turns
+                    .get_mut(&thread_id)
+                    .map(|live| live.record_plan_update(explanation, steps, now_ms));
+                if let Some((plan, item)) = recorded {
+                    self.flush_pending_deltas(thread_id)?;
+                    self.broadcast_change(
+                        thread_id,
+                        ThreadChange::TurnItemUpserted { turn_id, item },
+                    )?;
+                    self.broadcast_change(thread_id, ThreadChange::PlanUpdated { plan })?;
+                    self.persist_live_turn(thread_id)?;
+                }
+            }
+            ProviderEvent::InteractionOpened { request }
+                if request.turn_id == turn.id
+                    && !self.shutting_down
+                    && turn.status != TurnStatus::Stopping
+                    && !connection
+                        .requests
+                        .iter()
+                        .any(|existing| existing.id == request.id) =>
+            {
+                self.flush_pending_deltas(thread_id)?;
+                let seq = self.broadcast_change(
+                    thread_id,
+                    ThreadChange::InteractionOpened {
+                        request: request.clone(),
+                    },
+                )?;
+                if self
+                    .live_turns
+                    .get(&thread_id)
+                    .is_some_and(LiveTurnState::is_dirty_for_disk)
+                {
+                    self.persist_live_turn(thread_id)?;
+                } else {
+                    self.store.persist_seq_only(thread_id, seq, now_ms)?;
+                }
+                self.connections
+                    .get_mut(&thread_id)
+                    .unwrap()
+                    .requests
+                    .push(request);
+            }
+            ProviderEvent::InteractionClosed { request_id } => {
+                self.close_request(thread_id, request_id)?;
+            }
+            ProviderEvent::TurnFinished {
+                turn_id,
+                status,
+                error,
+                failure,
+            } if turn_id == turn.id && status.is_terminal() => {
+                let resolved_error =
+                    if self.shutting_down && status == TurnStatus::Interrupted && error.is_none() {
+                        Some(
+                            if turn.status == TurnStatus::Starting {
+                                INTERRUPTED_UNSTARTED_BY_EXIT_REASON
+                            } else {
+                                INTERRUPTED_BY_EXIT_REASON
+                            }
+                            .into(),
+                        )
+                    } else {
+                        error
+                    };
+                self.finish(thread_id, turn_id, status, resolved_error, failure)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Flushes queued deltas, settles open items, builds redacted failure detail when failed,
+    /// links provider failures to the diagnostic stream, and persists final turn state.
+    pub(super) fn finish(
+        &mut self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+        status: TurnStatus,
+        mut error: Option<String>,
+        provider_failure: Option<ProviderFailure>,
+    ) -> Result<(), RuntimeError> {
+        let now_ms = now_epoch_millis();
+        self.flush_pending_deltas(thread_id)?;
+
+        let error_id = (status == TurnStatus::Failed).then(|| {
+            diagnostics::failure(diagnostics::stage::PROVIDER, DEFAULT_TURN_FAILURE_SUMMARY)
+        });
+        let failure_detail = if let Some(id) = error_id {
+            let detail = build_failure_detail(
+                provider_failure,
+                error.as_deref(),
+                DEFAULT_TURN_FAILURE_SUMMARY,
+                id,
+            );
+            error = Some(diagnostics::numbered_message(&detail.summary, id));
+            Some(detail)
+        } else {
+            None
+        };
+
+        let result = (|| {
+            self.close_requests(thread_id)?;
+            let settled_items = self
+                .live_turns
+                .get_mut(&thread_id)
+                .filter(|live| live.turn_id() == turn_id)
+                .map(|live| live.settle_open_items(status, now_ms))
+                .unwrap_or_default();
+            for item in settled_items {
+                self.broadcast_change(thread_id, ThreadChange::TurnItemUpserted { turn_id, item })?;
+            }
+            if let Some(detail) = failure_detail.clone()
+                && let Some(item) = self
+                    .live_turns
+                    .get_mut(&thread_id)
+                    .filter(|live| live.turn_id() == turn_id)
+                    .map(|live| live.record_failure_item(detail, now_ms))
+            {
+                self.broadcast_change(thread_id, ThreadChange::TurnItemUpserted { turn_id, item })?;
+            }
+            self.set_status(
+                thread_id,
+                turn_id,
+                status,
+                error,
+                failure_detail,
+                Some(now_ms),
+            )
+        })();
+
+        result.inspect_err(|_| {
+            diagnostics::failure_with_id(
+                diagnostics::stage::RUNTIME,
+                error_id.unwrap_or_else(Uuid::new_v4),
+                "无法保存轮次终态",
+            );
+        })
+    }
+}

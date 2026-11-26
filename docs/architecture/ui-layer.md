@@ -22,9 +22,9 @@ flowchart TD
 
 ## 后端边界（agent/）
 
-- `ui/agent/`（`client.ts`、`shell.ts`、`startup.ts`）是 `@tauri-apps/api` 在 UI 内的唯一 import 目录，分别收口 Runtime IPC、桌面壳/设置/文件对话框与启动就绪上报。
-- `projection.ts` 把订阅的快照与增量事件投影为线程视图状态。
-- `types.ts` 只从 `@doot/contracts` 重导出，前端不手写 DTO。
+- `ui/agent/` 是 `@tauri-apps/api` 在 UI 内的唯一 import 目录：`client.ts` 与 `shell.ts` 通过 `transport.ts` 定义的 `AgentTransport` / `ShellTransport` seam 统一分发至 `tauri/`（生产 IPC）或 `preview/`（浏览器预览与单测适配器），`startup.ts` 负责启动就绪与未捕获故障上报。
+- `projection/`（出口 `projection/index.ts`）将订阅快照与增量事件投影为只读线程视图状态，内部隐藏分页动作实现（`historyActions.ts`）。
+- `runtimeConstants.ts` 集中镜像 Rust 运行时容量上界与错误摘要；`types.ts` 只从 `@doot/contracts` 重导出，前端不手写 DTO。
 - 平台能力（文件对话框、打开外部链接、宿主检测等）同样经 agent 层包装，组件不感知宿主。
 
 参考证据：ZCode 把 IPC 收口在 `@zcode/client` 连接层与 `@zcode/services` 服务描述符，组件只经 `useServices()` / `usePlatform()` 访问，`D:\GitHub\ZCode\packages\ui\AGENTS.md` 明文禁止直接调用 `window.zcode`；T3Code 将全部 server 调用收进共享包 `packages/client-runtime`（WS RPC + HTTP client），web/mobile/desktop 三端复用；LoopForge 双前端各有单一 `api()` fetch 包装。共同点：业务组件中零散的后端调用都会被治理回单一出口。
@@ -41,7 +41,7 @@ flowchart TD
 
 - 唯一写入方是订阅回调，UI 只读。
 - 快照到达时整体替换，绝不与旧状态合并。
-- 增量仅在序号衔接时应用，断档不猜测，重新拉取快照。Doot 运行时已具备该语义的地基：提交按线程单调递增 `seq` 并随 `ThreadEvent` 派发（`core/src/lib.rs`），SQLite 以 `threads.seq` 列持久化（`core/src/store.rs`）。
+- 增量仅在序号衔接时应用，断档不猜测，重新拉取快照。Doot 运行时已具备该语义的地基：提交按线程单调递增 `seq` 并随 `ThreadEvent` 派发（`core/src/runtime/state.rs`），SQLite 以 `threads.seq` 列持久化（`core/src/storage/mod.rs`）。
 
 会话时间线等随时长增长的列表用 `@tanstack/react-virtual` 虚拟化并维护行高缓存（ZCode `v4/ConversationTimeline.tsx` + `v4/timelineRowHeightCache.ts` 同构），行数上界与超限策略遵循 AGENTS.md 上界显形规则。
 

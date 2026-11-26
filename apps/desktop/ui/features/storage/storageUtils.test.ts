@@ -7,20 +7,22 @@ import {
   deleteThread,
   exportThread,
   getStorageQuota,
-  seedPreviewRuntimeData,
-  seedPreviewStorageQuota,
   sendTurn,
   subscribeStorageQuota,
 } from "@/agent/client";
+import {
+  formatPreviewExportContent,
+  sanitizePreviewExportFileName,
+  seedPreviewRuntimeData,
+  seedPreviewStorageQuota,
+} from "@/agent/preview";
 import type { StorageQuotaStatus, ThreadSnapshot } from "@/agent/types";
 import {
   computeStorageUsagePercent,
   DEFAULT_HISTORY_QUOTA_BYTES,
-  formatPreviewExportContent,
   formatStorageBytes,
   isStorageQuotaExceededError,
   RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED,
-  sanitizePreviewExportFileName,
 } from "./storageUtils";
 
 // Builds a deterministic archived thread snapshot fixture for storage and export unit tests.

@@ -1,0 +1,164 @@
+/**
+ * Tauri IPC adapter implementing `AgentTransport`.
+ * Encapsulates all `@tauri-apps/api` runtime invocations and channel subscriptions.
+ */
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type { AgentTransport } from "../transport";
+import type {
+  BatchDeleteThreadsResult,
+  BatchThreadDeletePreview,
+  DeleteThreadResult,
+  ProviderStatus,
+  StorageQuotaStatus,
+  StreamMessage,
+  Thread,
+  ThreadDeletePreview,
+  ThreadExportResult,
+  ThreadHistoryPage,
+  ThreadSearchResponse,
+  ThreadSnapshot,
+  TurnItemDetail,
+  Workspace,
+} from "../types";
+
+/** Host event emitted when SQLite history storage quota metrics change. */
+const STORAGE_QUOTA_EVENT = "doot://storage-quota-changed";
+
+// Validates a StorageQuotaStatus payload delivered across the Tauri host event seam.
+function isStorageQuotaStatus(value: unknown): value is StorageQuotaStatus {
+  if (!value || typeof value !== "object") return false;
+  const payload = value as Record<string, unknown>;
+  return (
+    (payload.level === "normal" ||
+      payload.level === "warning" ||
+      payload.level === "exceeded") &&
+    typeof payload.usedBytes === "number" &&
+    typeof payload.limitBytes === "number" &&
+    typeof payload.warningBytes === "number" &&
+    typeof payload.totalFileBytes === "number" &&
+    typeof payload.reclaimableBytes === "number" &&
+    typeof payload.usageRatio === "number" &&
+    typeof payload.readOnly === "boolean"
+  );
+}
+
+/** Concrete Tauri IPC adapter for all `AgentRuntime` commands and subscriptions. */
+export const tauriAgentAdapter: AgentTransport = {
+  probeProvider: (settings) =>
+    invoke<ProviderStatus>("agent_probe", { settings }),
+  listWorkspaces: () => invoke<Workspace[]>("agent_workspaces"),
+  registerWorkspace: (path) =>
+    invoke<Workspace>("agent_register_workspace", { path }),
+  relocateWorkspace: (workspaceId, path) =>
+    invoke<Workspace>("agent_relocate_workspace", { workspaceId, path }),
+  removeWorkspace: async (workspaceId) => {
+    await invoke("agent_remove_workspace", { workspaceId });
+  },
+  listThreads: () => invoke<Thread[]>("agent_threads"),
+  searchThreads: (query) =>
+    invoke<ThreadSearchResponse>("agent_search_threads", { query }),
+  createThread: (input) => invoke<Thread>("agent_create_thread", { input }),
+  renameThread: (params) =>
+    invoke<Thread>("agent_rename_thread", {
+      threadId: params.threadId,
+      title: params.title,
+    }),
+  setThreadPinned: (params) =>
+    invoke<Thread>("agent_set_thread_pinned", {
+      threadId: params.threadId,
+      pinned: params.pinned,
+    }),
+  archiveThread: (threadId) =>
+    invoke<Thread>("agent_archive_thread", { threadId }),
+  restoreThread: (threadId) =>
+    invoke<Thread>("agent_restore_thread", { threadId }),
+  listArchivedThreads: (query) =>
+    invoke<Thread[]>("agent_archived_threads", { query }),
+  previewBatchThreadDelete: (threadIds) =>
+    invoke<BatchThreadDeletePreview>("agent_preview_batch_thread_delete", {
+      threadIds,
+    }),
+  deleteArchivedThreads: (threadIds) =>
+    invoke<BatchDeleteThreadsResult>("agent_delete_archived_threads", {
+      threadIds,
+    }),
+  previewThreadDelete: (threadId) =>
+    invoke<ThreadDeletePreview>("agent_preview_thread_delete", { threadId }),
+  deleteThread: (threadId) =>
+    invoke<DeleteThreadResult>("agent_delete_thread", { threadId }),
+  sendTurn: async (params) => {
+    await invoke("agent_send", {
+      threadId: params.threadId,
+      turnId: params.turnId,
+      prompt: params.prompt,
+    });
+  },
+  respondInteraction: async (params) => {
+    await invoke("agent_respond", {
+      threadId: params.threadId,
+      requestId: params.requestId,
+      reply: params.reply,
+    });
+  },
+  interruptTurn: async (params) => {
+    await invoke("agent_interrupt", {
+      threadId: params.threadId,
+      turnId: params.turnId,
+    });
+  },
+  fetchThreadSnapshot: (threadId) =>
+    invoke<ThreadSnapshot>("agent_snapshot", { threadId }),
+  getThreadHistoryPage: (params) =>
+    invoke<ThreadHistoryPage>("agent_get_thread_history_page", {
+      threadId: params.threadId,
+      cursor: params.cursor,
+      direction: params.direction,
+    }),
+  getThreadHistoryAroundTurn: (params) =>
+    invoke<ThreadHistoryPage>("agent_get_thread_history_around_turn", {
+      threadId: params.threadId,
+      turnId: params.turnId,
+    }),
+  getTurnItemDetail: (params) =>
+    invoke<TurnItemDetail>("agent_get_turn_item_detail", {
+      threadId: params.threadId,
+      turnId: params.turnId,
+      itemId: params.itemId,
+    }),
+  subscribeThread: async (threadId, onMessage) => {
+    const subscriptionId = crypto.randomUUID();
+    let closed = false;
+    const channel = new Channel<StreamMessage>();
+    channel.onmessage = (message) => {
+      if (!closed) {
+        onMessage(message);
+      }
+    };
+    await invoke("agent_subscribe", {
+      threadId,
+      subscriptionId,
+      events: channel,
+    });
+    return {
+      subscriptionId,
+      async unsubscribe() {
+        if (closed) return;
+        closed = true;
+        await invoke("agent_unsubscribe", { subscriptionId }).catch(() => {});
+      },
+    };
+  },
+  getStorageQuota: () => invoke<StorageQuotaStatus>("agent_storage_quota"),
+  subscribeStorageQuota: (onStatus) =>
+    listen<unknown>(STORAGE_QUOTA_EVENT, (event) => {
+      if (isStorageQuotaStatus(event.payload)) {
+        onStatus(event.payload);
+      }
+    }),
+  exportThread: (params) =>
+    invoke<ThreadExportResult>("agent_export_thread", {
+      threadId: params.threadId,
+      format: params.format,
+    }),
+};

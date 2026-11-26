@@ -1,20 +1,15 @@
-//! Serializes a thread's complete persisted history (all turns, items, and plan)
-//! into Markdown (`.md`) or structured JSON (`.json`) independent of UI snapshot pagination.
+//! Pure single-thread export serializers rendering complete thread records into
+//! Markdown (`.md`) or structured JSON (`.json`) with cross-platform filename sanitization.
 
-use std::{collections::HashMap, fmt::Write};
+use std::fmt::Write;
 
 use serde::Serialize;
 use uuid::Uuid;
 
 use crate::{
-    AgentRuntime, RuntimeError,
-    model::{
-        ExecutionPlan, ExportedThreadContent, PlanStepStatus, Thread, ThreadExportFormat, Turn,
-        TurnItem, TurnStatus,
-    },
-    store::{Store, read_turn},
-    turn_items::{legacy_text_item_id, synthesize_legacy_failure_detail},
-    workspace::now_epoch_millis,
+    RuntimeError,
+    model::{ExecutionPlan, PlanStepStatus, Thread, ThreadExportFormat, Turn, TurnItem},
+    storage::FullThreadExportRecord,
 };
 
 /// Current JSON schema version embedded in single-thread JSON exports.
@@ -22,13 +17,6 @@ const THREAD_EXPORT_SCHEMA_VERSION: u32 = 1;
 
 /// Maximum stem character length for suggested export filenames before extension.
 const MAX_EXPORT_FILENAME_STEM_CHARS: usize = 60;
-
-/// Full unpaginated thread payload assembled from SQLite and optional live memory state.
-pub(crate) struct FullThreadExportRecord {
-    pub thread: Thread,
-    pub plan: Option<ExecutionPlan>,
-    pub turns: Vec<Turn>,
-}
 
 /// Top-level structured document serialized for `.json` single-thread exports.
 #[derive(Serialize)]
@@ -42,121 +30,8 @@ struct JsonThreadExport<'a> {
     turns: &'a [Turn],
 }
 
-impl Store {
-    /// Loads a thread, its execution plan, and every persisted turn/item in chronological order
-    /// without applying UI snapshot pagination or 4 KiB preview truncation.
-    pub(crate) fn load_full_thread_for_export(
-        &self,
-        thread_id: Uuid,
-    ) -> Result<FullThreadExportRecord, RuntimeError> {
-        let thread = self.thread(thread_id)?;
-        let plan = self.thread_plan(thread_id)?;
-
-        let mut item_stmt = self.connection.prepare(
-            "SELECT turn_id, payload_json
-             FROM turn_items
-             WHERE thread_id = ?
-             ORDER BY turn_id, ordinal ASC",
-        )?;
-        let mut items_by_turn: HashMap<Uuid, Vec<TurnItem>> = HashMap::new();
-        let item_rows = item_stmt.query_map([thread_id], |row| {
-            let turn_id: Uuid = row.get(0)?;
-            let payload_json: String = row.get(1)?;
-            let item: TurnItem = serde_json::from_str(&payload_json)
-                .map_err(|_| rusqlite::types::FromSqlError::InvalidType)?;
-            Ok((turn_id, item))
-        })?;
-        for row in item_rows {
-            let (turn_id, item) = row?;
-            items_by_turn.entry(turn_id).or_default().push(item);
-        }
-
-        let mut turn_stmt = self.connection.prepare(
-            "SELECT id, prompt, response, status, error, started_at, completed_at, failure_json
-             FROM turns
-             WHERE thread_id = ?
-             ORDER BY rowid ASC",
-        )?;
-        let raw_turns = turn_stmt
-            .query_map([thread_id], read_turn)?
-            .collect::<Result<Vec<_>, _>>()?;
-        let turns = raw_turns
-            .into_iter()
-            .map(|mut turn| {
-                let mut items = items_by_turn.remove(&turn.id).unwrap_or_default();
-                if items.is_empty() && !turn.response.is_empty() {
-                    items.push(TurnItem::AssistantText {
-                        id: legacy_text_item_id(turn.id),
-                        text: turn.response.clone(),
-                        created_at: turn.started_at,
-                    });
-                }
-                if turn.status == TurnStatus::Failed
-                    && turn.failure.is_none()
-                    && let Some(error_text) = turn.error.as_deref()
-                {
-                    turn.failure = Some(synthesize_legacy_failure_detail(turn.id, error_text));
-                }
-                turn.items = items;
-                turn
-            })
-            .collect();
-
-        Ok(FullThreadExportRecord {
-            thread,
-            plan,
-            turns,
-        })
-    }
-}
-
-impl AgentRuntime {
-    /// Exports one thread's complete chronological history (active or archived) as Markdown or JSON.
-    /// Always permitted while storage quota is exceeded so users can back up data before deleting.
-    pub async fn export_thread_content(
-        &self,
-        thread_id: Uuid,
-        format: ThreadExportFormat,
-    ) -> Result<ExportedThreadContent, RuntimeError> {
-        let mut state = self.inner.state.lock().await;
-        if state.deleting_threads.contains(&thread_id) {
-            return Err(RuntimeError::ThreadNotFound);
-        }
-        state.flush_pending_deltas(thread_id)?;
-        let mut record = state.store.load_full_thread_for_export(thread_id)?;
-        if let Some(live) = state.live_turns.get(&thread_id) {
-            let live_turn = live.to_snapshot_turn();
-            if let Some(slot) = record.turns.iter_mut().find(|turn| turn.id == live_turn.id) {
-                *slot = live_turn;
-            } else {
-                record.turns.push(live_turn);
-            }
-            if let Some(plan) = &live.latest_plan {
-                record.plan = Some(plan.clone());
-            }
-        }
-        drop(state);
-
-        let exported_at = now_epoch_millis();
-        let content = match format {
-            ThreadExportFormat::Markdown => format_thread_markdown(&record, exported_at),
-            ThreadExportFormat::Json => format_thread_json(&record, exported_at)?,
-        };
-        let suggested_file_name =
-            sanitize_export_file_name(record.thread.title.as_deref(), thread_id, format);
-
-        Ok(ExportedThreadContent {
-            thread_id,
-            format,
-            suggested_file_name,
-            content,
-            turn_count: record.turns.len() as u64,
-        })
-    }
-}
-
 /// Serializes the full thread record into a pretty-printed JSON payload.
-fn format_thread_json(
+pub(crate) fn format_thread_json(
     record: &FullThreadExportRecord,
     exported_at: i64,
 ) -> Result<String, RuntimeError> {
@@ -173,7 +48,7 @@ fn format_thread_json(
 }
 
 /// Renders the full thread record into a readable Markdown transcript.
-fn format_thread_markdown(record: &FullThreadExportRecord, exported_at: i64) -> String {
+pub(crate) fn format_thread_markdown(record: &FullThreadExportRecord, exported_at: i64) -> String {
     let mut out = String::new();
     let title = record
         .thread
@@ -224,6 +99,45 @@ fn format_thread_markdown(record: &FullThreadExportRecord, exported_at: i64) -> 
         append_turn_markdown(&mut out, index + 1, turn);
     }
     out
+}
+
+/// Builds a cross-platform safe filename from an optional thread title and export format.
+pub(crate) fn sanitize_export_file_name(
+    title: Option<&str>,
+    thread_id: Uuid,
+    format: ThreadExportFormat,
+) -> String {
+    let ext = match format {
+        ThreadExportFormat::Markdown => "md",
+        ThreadExportFormat::Json => "json",
+    };
+    let mut stem = String::new();
+    let mut prev_sep = false;
+    if let Some(raw) = title {
+        for ch in raw.trim().chars() {
+            if stem.chars().count() >= MAX_EXPORT_FILENAME_STEM_CHARS {
+                break;
+            }
+            let invalid = ch.is_control()
+                || matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*');
+            if invalid || ch.is_whitespace() {
+                if !stem.is_empty() && !prev_sep {
+                    stem.push('-');
+                    prev_sep = true;
+                }
+            } else {
+                stem.push(ch);
+                prev_sep = false;
+            }
+        }
+    }
+    let cleaned = stem.trim_matches(['-', '.', ' ']);
+    if cleaned.is_empty() {
+        let short_id = &thread_id.to_string()[..8];
+        format!("doot-thread-{short_id}.{ext}")
+    } else {
+        format!("{cleaned}.{ext}")
+    }
 }
 
 /// Maps a `PlanStepStatus` to its Markdown checklist checkbox marker.
@@ -374,45 +288,6 @@ fn append_turn_item_markdown(out: &mut String, item: &TurnItem, wrote_text: &mut
                 let _ = writeln!(out, "```text\n{raw}\n```\n");
             }
         }
-    }
-}
-
-/// Builds a cross-platform safe filename from an optional thread title and export format.
-pub(crate) fn sanitize_export_file_name(
-    title: Option<&str>,
-    thread_id: Uuid,
-    format: ThreadExportFormat,
-) -> String {
-    let ext = match format {
-        ThreadExportFormat::Markdown => "md",
-        ThreadExportFormat::Json => "json",
-    };
-    let mut stem = String::new();
-    let mut prev_sep = false;
-    if let Some(raw) = title {
-        for ch in raw.trim().chars() {
-            if stem.chars().count() >= MAX_EXPORT_FILENAME_STEM_CHARS {
-                break;
-            }
-            let invalid = ch.is_control()
-                || matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*');
-            if invalid || ch.is_whitespace() {
-                if !stem.is_empty() && !prev_sep {
-                    stem.push('-');
-                    prev_sep = true;
-                }
-            } else {
-                stem.push(ch);
-                prev_sep = false;
-            }
-        }
-    }
-    let cleaned = stem.trim_matches(['-', '.', ' ']);
-    if cleaned.is_empty() {
-        let short_id = &thread_id.to_string()[..8];
-        format!("doot-thread-{short_id}.{ext}")
-    } else {
-        format!("{cleaned}.{ext}")
     }
 }
 

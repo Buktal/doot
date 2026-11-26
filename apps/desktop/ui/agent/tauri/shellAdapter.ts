@@ -1,0 +1,89 @@
+/**
+ * Tauri desktop shell adapter implementing `ShellTransport`.
+ * Encapsulates all `@tauri-apps/api` shell, dialog, window, menu, and exit-lifecycle calls.
+ */
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { DesktopSettings, HostInfo, MenuAction } from "../shell";
+import { isRuntimeExitSummary } from "../shell";
+import type { ShellTransport } from "../transport";
+import type { ReconciledTurn } from "../types";
+
+const MENU_ACTION_EVENT = "doot://menu-action";
+const EXIT_PROMPT_EVENT = "doot://exit-requested";
+const EXIT_SETTLING_EVENT = "doot://exit-settling";
+
+// Validates that an incoming menu action matches a known application command.
+function isMenuAction(value: unknown): value is MenuAction {
+  return (
+    value === "open-settings" ||
+    value === "open-about" ||
+    value === "toggle-sidebar"
+  );
+}
+
+/** Concrete Tauri adapter for desktop settings, native dialogs, window chrome, and exit barriers. */
+export const tauriShellAdapter: ShellTransport = {
+  getDesktopSettings: () => invoke<DesktopSettings>("shell_get_settings"),
+  updateDesktopSettings: (patch) =>
+    invoke<DesktopSettings>("shell_update_settings", { patch }),
+  pickProviderExecutable: () =>
+    invoke<string | null>("shell_pick_provider_executable"),
+  pickWorkspaceDirectory: () =>
+    invoke<string | null>("shell_pick_workspace_directory"),
+  openProviderDocs: async (providerId) => {
+    await invoke("shell_open_provider_docs", { providerId });
+  },
+  openExternalUrl: async (url) => {
+    await invoke("shell_open_external_url", { url });
+  },
+  getHostInfo: () => invoke<HostInfo>("shell_host_info"),
+  openLocalLogDir: async () => {
+    await invoke("shell_open_log_dir");
+  },
+  minimizeWindow: async () => {
+    await getCurrentWindow().minimize();
+  },
+  toggleMaximizeWindow: async () => {
+    const current = getCurrentWindow();
+    await current.toggleMaximize();
+    return current.isMaximized();
+  },
+  closeWindow: async () => {
+    await getCurrentWindow().close();
+  },
+  subscribeWindowMaximized: async (onChange) => {
+    const current = getCurrentWindow();
+    onChange(await current.isMaximized());
+    return current.onResized(async () => {
+      onChange(await current.isMaximized());
+    });
+  },
+  subscribeMenuActions: (onAction) =>
+    listen<unknown>(MENU_ACTION_EVENT, (event) => {
+      if (isMenuAction(event.payload)) {
+        onAction(event.payload);
+      }
+    }),
+  getStartupRecovery: () => invoke<ReconciledTurn[]>("shell_startup_recovery"),
+  requestAppExit: async () => {
+    await invoke("shell_request_exit");
+  },
+  cancelAppExit: async () => {
+    await invoke("shell_cancel_exit");
+  },
+  confirmAppExit: async () => {
+    await invoke("shell_confirm_exit");
+  },
+  subscribeExitPrompt: (onPrompt) =>
+    listen<unknown>(EXIT_PROMPT_EVENT, (event) => {
+      if (isRuntimeExitSummary(event.payload)) {
+        onPrompt(event.payload);
+      }
+    }),
+  subscribeExitSettling: (onSettling) =>
+    listen<unknown>(EXIT_SETTLING_EVENT, () => {
+      onSettling();
+    }),
+};

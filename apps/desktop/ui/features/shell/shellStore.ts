@@ -17,7 +17,6 @@ import {
   updateDesktopSettings,
 } from "@/agent/shell";
 import type { CoreProviderId } from "@/features/providers/providerCatalog";
-import { useQuestionDraftStore } from "@/features/threads/questionDraftStore";
 import { applyLanguagePreference } from "@/lib/i18n";
 import { applyThemePreference } from "@/lib/theme";
 import { MAX_CACHED_THREADS, upsertLruRecord } from "@/lib/utils";
@@ -249,9 +248,8 @@ export const useShellStore = create<ShellState>((set, get) => ({
       return { threadSendErrors: record, threadSendErrorOrder: order };
     }),
 
-  // Purges all ephemeral composer drafts, truncation flags, send errors, and question drafts for a deleted or archived thread.
+  // Purges all ephemeral composer drafts, truncation flags, and send errors owned by shellStore for one thread.
   clearThreadEphemeralState: (threadId) => {
-    useQuestionDraftStore.getState().clearThreadDrafts(threadId);
     set((state) => {
       const nextDraftState = removeBoundedDraft(
         {

@@ -3,7 +3,8 @@
  * 256 KiB UTF-8 truncation boundaries, thread-switch retention, and deterministic cleanup on send/archive/delete.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { useQuestionDraftStore } from "@/features/threads/questionDraftStore";
+import { clearThreadUiState } from "@/features/threads";
+import { useQuestionDraftStore } from "@/features/threads/interactions/questionDraftStore";
 import { MAX_CACHED_THREADS } from "@/lib/utils";
 import {
   MAX_THREAD_DRAFT_BYTES,
@@ -137,8 +138,9 @@ describe("shellStore bounded in-memory drafts (64 LRU / 256 KiB)", () => {
       q1: { mode: "choices", optionIds: ["no"], text: "" },
     });
 
-    // Clearing on archive or delete wipes all ephemeral state for t-del only.
+    // Clearing on archive or delete wipes all ephemeral shell and thread UI state for t-del only.
     useShellStore.getState().clearThreadEphemeralState("t-del");
+    clearThreadUiState("t-del");
 
     const state = useShellStore.getState();
     expect(state.threadDrafts["t-del"]).toBeUndefined();

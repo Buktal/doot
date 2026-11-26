@@ -4,7 +4,6 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use crate::RuntimeError;
@@ -82,14 +81,6 @@ pub(crate) fn inspect_workspace(path: &Path) -> WorkspaceProbe {
         is_git_repo: true,
         git_branch,
     }
-}
-
-/// Returns the current UTC wall-clock timestamp in whole milliseconds for workspace and thread ordering.
-pub(crate) fn now_epoch_millis() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis().min(i64::MAX as u128) as i64)
-        .unwrap_or(0)
 }
 
 /// Normalizes a canonical UTF-8 path into a case-aware deduplication key for the host platform.

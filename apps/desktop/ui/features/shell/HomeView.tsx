@@ -43,7 +43,7 @@ import {
   dispatchIdempotentTurn,
   TurnSubmitGuard,
   threadSubmitRegistry,
-} from "@/features/threads/turnSubmitGuard";
+} from "@/features/threads";
 import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
 import { truncatePathMiddle } from "@/features/workspaces/workspaceUtils";
 import { isImeComposing } from "@/lib/shortcuts";
