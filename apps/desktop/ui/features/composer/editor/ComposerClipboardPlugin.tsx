@@ -20,7 +20,16 @@ import {
   type RangeSelection,
 } from "lexical";
 import { useEffect } from "react";
+import { $isSlashCommandNode } from "./SlashCommandNode";
 import { $isWorkspaceReferenceNode } from "./WorkspaceReferenceNode";
+
+// Checks whether a Lexical node is an atomic inline composer token (`@` reference or `/` command).
+function $isAtomicComposerTokenNode(node: unknown): boolean {
+  return (
+    $isWorkspaceReferenceNode(node as never) ||
+    $isSlashCommandNode(node as never)
+  );
+}
 
 // Serializes the active Lexical RangeSelection to plain text with workspace reference tokens as Markdown relative links.
 export function $serializeRangeSelectionToMarkdown(
@@ -65,7 +74,7 @@ export function $serializeRangeSelectionToMarkdown(
   return result;
 }
 
-// Removes an immediately adjacent atomic WorkspaceReferenceNode on single-keystroke Backspace or Delete.
+// Removes an immediately adjacent atomic token node on single-keystroke Backspace or Delete.
 function handleAtomicReferenceDeletion(
   event: KeyboardEvent | null,
   direction: "backward" | "forward",
@@ -73,7 +82,7 @@ function handleAtomicReferenceDeletion(
   const selection = $getSelection();
   if ($isNodeSelection(selection)) {
     const selected = selection.getNodes();
-    if (selected.some($isWorkspaceReferenceNode)) {
+    if (selected.some($isAtomicComposerTokenNode)) {
       event?.preventDefault();
       for (const node of selected) {
         node.remove();
@@ -93,9 +102,9 @@ function handleAtomicReferenceDeletion(
   if (direction === "backward") {
     if (anchor.type === "text" && anchor.offset === 0) {
       const previous = anchorNode.getPreviousSibling();
-      if ($isWorkspaceReferenceNode(previous)) {
+      if ($isAtomicComposerTokenNode(previous)) {
         event?.preventDefault();
-        previous.remove();
+        previous?.remove();
         return true;
       }
     } else if (
@@ -104,9 +113,9 @@ function handleAtomicReferenceDeletion(
       $isElementNode(anchorNode)
     ) {
       const previous = anchorNode.getChildAtIndex(anchor.offset - 1);
-      if ($isWorkspaceReferenceNode(previous)) {
+      if ($isAtomicComposerTokenNode(previous)) {
         event?.preventDefault();
-        previous.remove();
+        previous?.remove();
         return true;
       }
     }
@@ -118,16 +127,16 @@ function handleAtomicReferenceDeletion(
     anchor.offset === anchorNode.getTextContentSize()
   ) {
     const next = anchorNode.getNextSibling();
-    if ($isWorkspaceReferenceNode(next)) {
+    if ($isAtomicComposerTokenNode(next)) {
       event?.preventDefault();
-      next.remove();
+      next?.remove();
       return true;
     }
   } else if (anchor.type === "element" && $isElementNode(anchorNode)) {
     const next = anchorNode.getChildAtIndex(anchor.offset);
-    if ($isWorkspaceReferenceNode(next)) {
+    if ($isAtomicComposerTokenNode(next)) {
       event?.preventDefault();
-      next.remove();
+      next?.remove();
       return true;
     }
   }

@@ -247,6 +247,74 @@ async fn codex_applies_per_turn_permission_policies_and_invalidates_cache_on_swi
     runtime.shutdown().await;
 }
 
+/// Verifies Codex paginated `model/list` catalog discovery (with effort levels and zero fabricated
+/// slash commands) and per-turn `"model"` / `"effort"` passthrough on `turn/start`.
+#[tokio::test]
+async fn codex_discovers_paginated_models_and_passes_model_effort_per_turn() {
+    let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex.js");
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(CodexAdapter);
+    let runtime = AgentRuntime::open(&database, [adapter]).unwrap();
+    let limit = Duration::from_secs(25);
+    let settings = ProviderSettings {
+        provider: "codex".into(),
+        executable_path: Some(peer),
+        server_url: None,
+    };
+
+    let catalog = runtime
+        .list_provider_catalog(settings.clone(), folder.path().into(), false)
+        .await
+        .unwrap();
+    assert!(!catalog.stale);
+    assert!(catalog.error.is_none());
+    let model_ids: Vec<&str> = catalog.models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(model_ids, vec!["gpt-5.4", "gpt-5.4-mini"]);
+    assert!(catalog.models[0].supports_vision);
+    assert!(!catalog.models[1].supports_vision);
+    assert_eq!(catalog.models[0].effort_levels, vec!["low", "medium", "high"]);
+    assert_eq!(catalog.models[0].default_effort.as_deref(), Some("medium"));
+    assert!(
+        catalog.slash_commands.is_empty(),
+        "Codex must not fabricate unimplemented Step 22 slash commands"
+    );
+
+    let thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: settings,
+            permission_mode: Some(PermissionMode::ReadOnly),
+            model_id: Some("gpt-5.4".into()),
+            reasoning_effort: Some("high".into()),
+        })
+        .await
+        .unwrap()
+        .id;
+
+    let first = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    let first_json: serde_json::Value = serde_json::from_str(&first.response).unwrap();
+    assert_eq!(first_json["model"], "gpt-5.4");
+    assert_eq!(first_json["effort"], "high");
+
+    // Switch model & effort for the next turn without restarting or losing the session.
+    runtime
+        .set_thread_execution_settings(
+            thread,
+            None,
+            Some(Some("gpt-5.4-mini".into())),
+            Some(Some("low".into())),
+        )
+        .await
+        .unwrap();
+    let second = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    let second_json: serde_json::Value = serde_json::from_str(&second.response).unwrap();
+    assert_eq!(second_json["model"], "gpt-5.4-mini");
+    assert_eq!(second_json["effort"], "low");
+
+    runtime.shutdown().await;
+}
+
 /// Verifies Codex `turn/start` input delivery: sends data URL image entries for raster images,
 /// degrades non-images (PDF/text) to appended claimed paths, and preserves leading `/command` text.
 #[tokio::test]

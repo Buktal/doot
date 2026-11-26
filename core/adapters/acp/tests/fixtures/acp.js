@@ -17,6 +17,37 @@ const CAPABILITIES = {
   auth: {},
 };
 
+let currentModel = "gemini-2.5-pro";
+let currentThought = "medium";
+
+function buildConfigOptions() {
+  return [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: currentModel,
+      options: [
+        { value: "gemini-2.5-pro", name: "Gemini 2.5 Pro", description: "High capability model" },
+        { value: "gemini-2.5-flash", name: "Gemini 2.5 Flash", description: "Fast multimodal model" },
+      ],
+    },
+    {
+      id: "thought_level",
+      name: "Thought Level",
+      category: "thought_level",
+      type: "select",
+      currentValue: currentThought,
+      options: [
+        { value: "low", name: "Low" },
+        { value: "medium", name: "Medium" },
+        { value: "high", name: "High" },
+      ],
+    },
+  ];
+}
+
 function send(message) {
   process.stdout.write(JSON.stringify(message) + "\n");
 }
@@ -263,6 +294,14 @@ async function runPrompt(id, text) {
       });
       return;
     }
+    if (text === "inspect-config") {
+      chunk(JSON.stringify({ model: currentModel, thought: currentThought, mode: currentMode }));
+      return result(id, { stopReason: "end_turn" });
+    }
+    if (text.startsWith("/")) {
+      chunk(`VERBATIM:${text}`);
+      return result(id, { stopReason: "end_turn" });
+    }
     chunk(text === "resume" ? "resumed" : `echo ${text}`);
     result(id, { stopReason: "end_turn" });
   } catch {
@@ -289,6 +328,8 @@ if (process.argv.includes("--version")) {
         case "session/new":
           session = randomUUID();
           currentMode = "default";
+          currentModel = "gemini-2.5-pro";
+          currentThought = "medium";
           result(message.id, {
             sessionId: session,
             modes: {
@@ -298,15 +339,31 @@ if (process.argv.includes("--version")) {
               ],
               currentModeId: currentMode,
             },
+            configOptions: buildConfigOptions(),
+          });
+          update({
+            sessionUpdate: "available_commands_update",
+            availableCommands: [
+              { name: "plan", description: "Create a plan", input: { hint: "<goal>" } },
+              { name: "review", description: "Review workspace diff" },
+            ],
           });
           break;
         case "session/set_mode":
           currentMode = message.params.modeId;
           result(message.id, {});
           break;
+        case "session/set_config_option":
+          if (message.params.configId === "model") {
+            currentModel = message.params.value;
+          } else if (message.params.configId === "thought_level") {
+            currentThought = message.params.value;
+          }
+          result(message.id, { configOptions: buildConfigOptions() });
+          break;
         case "session/resume":
           session = message.params.sessionId;
-          result(message.id, {});
+          result(message.id, { configOptions: buildConfigOptions() });
           break;
         case "session/prompt": {
           const blocks = message.params.prompt ?? [];

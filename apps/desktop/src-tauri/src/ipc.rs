@@ -14,11 +14,11 @@ use doot_agent_runtime::{
     model::{
         ArchivedThreadsQuery, BatchDeleteThreadsResult, BatchThreadDeletePreview, CreateThread,
         DeleteThreadResult, HistoryPageDirection, InteractionReply, PermissionMode,
-        ProviderDescription, ProviderSettings, ProviderStatus, StageAttachmentInput,
-        StagedAttachment, StorageQuotaStatus, StreamMessage, Thread, ThreadDeletePreview,
-        ThreadExportFormat, ThreadExportResult, ThreadHistoryPage, ThreadSearchQuery,
-        ThreadSearchResponse, ThreadSnapshot, TurnInput, TurnItemDetail, Workspace,
-        WorkspaceFileSearchResponse, WorkspaceReference, WorkspaceReferenceValidation,
+        ProviderCatalogSnapshot, ProviderDescription, ProviderSettings, ProviderStatus,
+        StageAttachmentInput, StagedAttachment, StorageQuotaStatus, StreamMessage, Thread,
+        ThreadDeletePreview, ThreadExportFormat, ThreadExportResult, ThreadHistoryPage,
+        ThreadSearchQuery, ThreadSearchResponse, ThreadSnapshot, TurnInput, TurnItemDetail,
+        Workspace, WorkspaceFileSearchResponse, WorkspaceReference, WorkspaceReferenceValidation,
     },
 };
 
@@ -63,6 +63,22 @@ pub async fn agent_probe(
 ) -> Result<ProviderStatus, String> {
     require_main_window(&window).map_err(str::to_string)?;
     runtime.probe(settings).await.map_err(ipc_error)
+}
+
+/// Returns the cached or freshly probed model and native slash-command catalog for one provider + workspace.
+#[tauri::command]
+pub async fn agent_list_provider_catalog(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    settings: ProviderSettings,
+    workspace_path: PathBuf,
+    force_refresh: Option<bool>,
+) -> Result<ProviderCatalogSnapshot, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .list_provider_catalog(settings, workspace_path, force_refresh.unwrap_or(false))
+        .await
+        .map_err(ipc_error)
 }
 
 /// Lists all registered local workspaces with live availability and Git branch metadata.
@@ -363,6 +379,27 @@ pub async fn agent_export_thread(
     })
 }
 
+/// Deserializes a JSON field distinguishing omitted (`None`), explicit `null` (`Some(None)`), and value (`Some(Some(T))`).
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: serde::Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    serde::Deserialize::deserialize(deserializer).map(Some)
+}
+
+/// Partial execution settings patch for one thread (`apply_on_next_turn`).
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadExecutionSettingsPatch {
+    #[serde(default)]
+    pub permission_mode: Option<PermissionMode>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub model_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub reasoning_effort: Option<Option<String>>,
+}
+
 /// Updates a thread's persisted permission mode (taking effect on the next submitted turn).
 #[tauri::command]
 pub async fn agent_set_thread_permission_mode(
@@ -374,6 +411,26 @@ pub async fn agent_set_thread_permission_mode(
     require_main_window(&window).map_err(str::to_string)?;
     runtime
         .set_thread_permission_mode(thread_id, permission_mode)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Updates a thread's persisted permission mode, model, and/or reasoning effort (`apply_on_next_turn`).
+#[tauri::command]
+pub async fn agent_set_thread_execution_settings(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_id: Uuid,
+    patch: ThreadExecutionSettingsPatch,
+) -> Result<Thread, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .set_thread_execution_settings(
+            thread_id,
+            patch.permission_mode,
+            patch.model_id,
+            patch.reasoning_effort,
+        )
         .await
         .map_err(ipc_error)
 }
@@ -668,5 +725,19 @@ mod tests {
         assert_eq!(event_json["change"]["type"], "textDelta");
         assert_eq!(event_json["change"]["itemId"], "text-1");
         assert_eq!(event_json["change"]["text"], "hi");
+    }
+
+    /// Verifies ThreadExecutionSettingsPatch distinguishes omitted fields, explicit JSON null, and string values.
+    #[test]
+    fn thread_execution_settings_patch_distinguishes_omitted_and_null() {
+        let omitted: ThreadExecutionSettingsPatch = serde_json::from_str("{}").unwrap();
+        assert_eq!(omitted.permission_mode, None);
+        assert_eq!(omitted.model_id, None);
+        assert_eq!(omitted.reasoning_effort, None);
+
+        let cleared: ThreadExecutionSettingsPatch =
+            serde_json::from_str(r#"{"modelId":null,"reasoningEffort":"high"}"#).unwrap();
+        assert_eq!(cleared.model_id, Some(None));
+        assert_eq!(cleared.reasoning_effort, Some(Some("high".to_string())));
     }
 }

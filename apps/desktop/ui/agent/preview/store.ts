@@ -18,6 +18,7 @@ import {
 import type {
   ExecutionPlan,
   InteractionRequest,
+  ProviderCatalogSnapshot,
   ProviderDescription,
   StagedAttachment,
   StorageQuotaLevel,
@@ -137,6 +138,14 @@ export const previewStore = {
     string,
     Map<string, WorkspaceReferenceIssue>
   >(),
+  providerCatalogs: new Map<string, ProviderCatalogSnapshot>(),
+  providerCatalogFetcher: null as
+    | ((params: {
+        provider: string;
+        workspacePath: string;
+        forceRefresh: boolean;
+      }) => Promise<ProviderCatalogSnapshot> | ProviderCatalogSnapshot)
+    | null,
   quotaOverride: null as StorageQuotaStatus | null,
   quotaListeners: new Set<(status: StorageQuotaStatus) => void>(),
 };
@@ -377,7 +386,51 @@ export function seedPreviewWorkspaceFiles(
   }
 }
 
-// Resets all in-memory browser-preview workspaces, threads, stream states, attachments, workspace files, and quota overrides.
+// Seeds a deterministic provider catalog snapshot for browser preview and frontend unit tests.
+export function seedPreviewProviderCatalog(
+  provider: string,
+  snapshot: ProviderCatalogSnapshot,
+  workspacePath?: string,
+): void {
+  if (isTauri()) return;
+  const key = buildPreviewCatalogKey(provider, workspacePath ?? "");
+  previewStore.providerCatalogs.set(key, {
+    ...snapshot,
+    models: snapshot.models.map((m) => ({
+      ...m,
+      effortLevels: [...m.effortLevels],
+    })),
+    slashCommands: snapshot.slashCommands.map((c) => ({ ...c })),
+  });
+}
+
+// Installs a custom catalog fetcher hook in browser preview / unit tests for error, retry, and refresh assertions.
+export function setPreviewProviderCatalogFetcher(
+  fetcher:
+    | ((params: {
+        provider: string;
+        workspacePath: string;
+        forceRefresh: boolean;
+      }) => Promise<ProviderCatalogSnapshot> | ProviderCatalogSnapshot)
+    | null,
+): void {
+  if (isTauri()) return;
+  previewStore.providerCatalogFetcher = fetcher;
+}
+
+// Builds a normalized lookup key for seeded preview provider catalogs.
+export function buildPreviewCatalogKey(
+  provider: string,
+  workspacePath: string,
+): string {
+  const normalizedWs = workspacePath
+    .trim()
+    .replace(/[\\/]+$/, "")
+    .toLowerCase();
+  return `${provider.trim().toLowerCase()}|${normalizedWs}`;
+}
+
+// Resets all in-memory browser-preview workspaces, threads, stream states, attachments, workspace files, catalogs, and quota overrides.
 export function resetPreviewRuntimeData(): void {
   if (isTauri()) return;
   previewStore.providers = DEFAULT_PREVIEW_PROVIDERS.map((entry) => ({
@@ -391,6 +444,8 @@ export function resetPreviewRuntimeData(): void {
   previewStore.claimedPreviews.clear();
   previewStore.workspaceFiles.clear();
   previewStore.workspaceReferenceIssues.clear();
+  previewStore.providerCatalogs.clear();
+  previewStore.providerCatalogFetcher = null;
   previewStore.quotaOverride = null;
   previewStore.quotaListeners.clear();
 }

@@ -3,10 +3,13 @@
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
+    path::PathBuf,
     sync::{Arc, Mutex as StdMutex, Weak},
 };
 
-use doot_provider_api::{ProviderAdapter, ProviderCommand, SessionContext, TurnInput};
+use doot_provider_api::{
+    PermissionMode, ProviderAdapter, ProviderCommand, ProviderSettings, SessionContext, TurnInput,
+};
 use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use uuid::Uuid;
 
@@ -24,7 +27,8 @@ use crate::{
 };
 
 use super::{
-    connection::{ConnectionTask, run_connection},
+    catalog::ProviderCatalogCache,
+    connection::{ConnectionTask, run_connection, teardown_provider_connection},
     quota::StorageQuotaConfig,
     write_lease::{QueuePositionUpdate, WriteLeaseRegistry},
 };
@@ -53,6 +57,7 @@ pub(super) struct State {
     pub connections: HashMap<Uuid, Connection>,
     pub live_turns: HashMap<Uuid, LiveTurnState>,
     pub write_leases: WriteLeaseRegistry,
+    pub catalog_cache: ProviderCatalogCache,
     pub thread_seqs: HashMap<Uuid, i64>,
     pub subscriptions: HashMap<Uuid, broadcast::Sender<ThreadEvent>>,
     pub deleting_threads: HashSet<Uuid>,
@@ -67,6 +72,14 @@ pub(super) struct Connection {
     pub turn: Option<ActiveTurn>,
     // Preserves FIFO arrival order so snapshots and live deltas present the same queue head.
     pub requests: Vec<InteractionRequest>,
+    pub provider_settings: ProviderSettings,
+    pub workspace: PathBuf,
+    pub supports_hot_switch_model: bool,
+    pub supports_hot_switch_permission: bool,
+    pub applied_permission_mode: PermissionMode,
+    pub applied_model_id: Option<String>,
+    pub applied_reasoning_effort: Option<String>,
+    pub needs_restart: bool,
 }
 
 /// Active turn identifier and lifecycle state tracked on a live connection.
@@ -318,6 +331,8 @@ impl State {
     }
 
     /// Sends a `Starting` turn to its thread's provider connection, spawning the connection if needed.
+    /// Tears down and reconnects preserving `native_session` whenever an idle connection was marked
+    /// dirty or the adapter does not support hot-switching the updated model/effort/permission settings.
     /// Returns `false` if dispatching failed immediately and the turn was settled as `Failed`.
     pub(super) fn dispatch_turn_to_provider(
         &mut self,
@@ -327,11 +342,31 @@ impl State {
         provider: Arc<dyn ProviderAdapter>,
         input: TurnInput,
     ) -> Result<bool, RuntimeError> {
+        let should_restart = self.connections.get(&thread_id).is_some_and(|conn| {
+            conn.turn.is_none()
+                && (conn.needs_restart
+                    || (!conn.supports_hot_switch_model
+                        && (conn.applied_model_id != input.model_id
+                            || conn.applied_reasoning_effort != input.reasoning_effort))
+                    || (!conn.supports_hot_switch_permission
+                        && conn.applied_permission_mode != input.permission_mode))
+        });
+        if should_restart && let Some(stale) = self.connections.remove(&thread_id) {
+            tokio::spawn(teardown_provider_connection(
+                None,
+                stale.commands,
+                stale.closed,
+            ));
+        }
+
         let weak_inner = self.weak_inner.clone();
+        let capabilities = provider.description().capabilities;
         let connection = self.connections.entry(thread_id).or_insert_with(|| {
             let generation = Uuid::new_v4();
             let (commands, rx) = mpsc::channel(64);
             let (close_signal, closed) = watch::channel(());
+            let provider_settings = record.provider.clone();
+            let workspace = record.workspace.clone();
             let context = SessionContext {
                 settings: record.provider,
                 workspace: record.workspace,
@@ -355,8 +390,20 @@ impl State {
                 closed,
                 turn: None,
                 requests: Vec::new(),
+                provider_settings,
+                workspace,
+                supports_hot_switch_model: capabilities.hot_switch_model,
+                supports_hot_switch_permission: capabilities.hot_switch_permission,
+                applied_permission_mode: input.permission_mode,
+                applied_model_id: input.model_id.clone(),
+                applied_reasoning_effort: input.reasoning_effort.clone(),
+                needs_restart: false,
             }
         });
+        connection.applied_permission_mode = input.permission_mode;
+        connection.applied_model_id = input.model_id.clone();
+        connection.applied_reasoning_effort = input.reasoning_effort.clone();
+        connection.needs_restart = false;
         connection.turn = Some(ActiveTurn {
             id: turn_id,
             status: TurnStatus::Starting,

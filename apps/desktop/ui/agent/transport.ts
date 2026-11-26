@@ -18,6 +18,7 @@ import type {
   HistoryPageDirection,
   InteractionReply,
   PermissionMode,
+  ProviderCatalogSnapshot,
   ProviderDescription,
   ProviderSettings,
   ProviderStatus,
@@ -52,6 +53,11 @@ export interface ThreadSubscriptionHandle {
 export interface AgentTransport {
   listProviders(): Promise<ProviderDescription[]>;
   probeProvider(settings: ProviderSettings): Promise<ProviderStatus>;
+  listProviderCatalog(params: {
+    settings: ProviderSettings;
+    workspacePath: string;
+    forceRefresh?: boolean;
+  }): Promise<ProviderCatalogSnapshot>;
   listWorkspaces(): Promise<Workspace[]>;
   registerWorkspace(path: string): Promise<Workspace>;
   relocateWorkspace(workspaceId: string, path: string): Promise<Workspace>;
@@ -77,6 +83,12 @@ export interface AgentTransport {
   setThreadPermissionMode(params: {
     threadId: string;
     permissionMode: PermissionMode;
+  }): Promise<Thread>;
+  setThreadExecutionSettings(params: {
+    threadId: string;
+    permissionMode?: PermissionMode;
+    modelId?: string | null;
+    reasoningEffort?: string | null;
   }): Promise<Thread>;
   archiveThread(threadId: string): Promise<Thread>;
   restoreThread(threadId: string): Promise<Thread>;

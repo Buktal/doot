@@ -54,6 +54,7 @@ export interface ClaudeBypassAvailability {
 // Resolved SDK query policy and cache key for one Claude turn.
 export interface ClaudeQueryPolicy {
   key: string;
+  baseKey: string;
   mode: PermissionMode;
   sdkPermissionMode: SdkPermissionMode;
   readOnly: boolean;
@@ -205,17 +206,22 @@ export async function resolveClaudeQueryPolicy(
     }
   }
 
-  const key = JSON.stringify({
+  const baseKey = JSON.stringify({
     mode,
     sdkPermissionMode,
     readOnly,
     allowDangerouslySkipPermissions,
-    modelId: modelId ?? null,
     effort: effort ?? null,
+  });
+
+  const key = JSON.stringify({
+    baseKey,
+    modelId: modelId ?? null,
   });
 
   return {
     key,
+    baseKey,
     mode,
     sdkPermissionMode,
     readOnly,

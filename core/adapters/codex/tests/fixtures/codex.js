@@ -167,6 +167,44 @@ if (process.argv.includes("--version")) {
         }
         break;
       }
+      case "model/list":
+        if (!params?.cursor) {
+          reply(id, {
+            data: [
+              {
+                model: "gpt-5.4",
+                displayName: "GPT-5.4",
+                description: "Flagship Codex model",
+                inputModalities: ["text", "image"],
+                defaultReasoningEffort: "medium",
+                supportedReasoningEfforts: [
+                  { reasoningEffort: "low" },
+                  { reasoningEffort: "medium" },
+                  { reasoningEffort: "high" },
+                ],
+              },
+            ],
+            nextCursor: "page-2",
+          });
+        } else {
+          reply(id, {
+            data: [
+              {
+                model: "gpt-5.4-mini",
+                displayName: "GPT-5.4 Mini",
+                description: "Fast lightweight model",
+                inputModalities: ["text"],
+                defaultReasoningEffort: "low",
+                supportedReasoningEfforts: [
+                  { reasoningEffort: "low" },
+                  { reasoningEffort: "medium" },
+                ],
+              },
+            ],
+            nextCursor: null,
+          });
+        }
+        break;
       case "thread/resume":
         if (params.threadId !== threadId) throw new Error("Resume must reuse the original ID");
         resumed = true;
@@ -194,6 +232,8 @@ if (process.argv.includes("--version")) {
             JSON.stringify({
               approvalPolicy: params.approvalPolicy ?? null,
               sandboxPolicy: params.sandboxPolicy ?? null,
+              model: params.model ?? null,
+              effort: params.effort ?? null,
               resumeCount,
             }),
           );
@@ -214,6 +254,8 @@ if (process.argv.includes("--version")) {
               })),
             }),
           );
+        } else if (prompt.startsWith("/")) {
+          complete(`VERBATIM:${prompt}`);
         } else if (prompt === "structured") {
           emitStructuredScenario();
         } else if (prompt === "fail") {

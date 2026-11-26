@@ -14,6 +14,7 @@ import {
   interruptTurn,
   RUNTIME_ERROR_TURN_NOT_ACTIVE,
   sendTurn,
+  setThreadExecutionSettings,
   setThreadPermissionMode,
 } from "@/agent/client";
 import { threadProjectionStore } from "@/agent/projection";
@@ -136,8 +137,8 @@ export function useThreadActions({
   const { t } = useTranslation();
   const setThreadDraft = useShellStore((state) => state.setThreadDraft);
   const setThreadSendError = useShellStore((state) => state.setThreadSendError);
-  const setProviderDefaultPermissionMode = useShellStore(
-    (state) => state.setProviderDefaultPermissionMode,
+  const setProviderExecutionDefaults = useShellStore(
+    (state) => state.setProviderExecutionDefaults,
   );
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -145,6 +146,8 @@ export function useThreadActions({
   const [isInterrupting, setIsInterrupting] = useState(false);
   const [isRestoringArchive, setIsRestoringArchive] = useState(false);
   const [isUpdatingPermissionMode, setIsUpdatingPermissionMode] =
+    useState(false);
+  const [isUpdatingExecutionSettings, setIsUpdatingExecutionSettings] =
     useState(false);
   const [retriedFailedTurnId, setRetriedFailedTurnId] = useState<string | null>(
     null,
@@ -259,6 +262,49 @@ export function useThreadActions({
     ],
   );
 
+  // Updates only this thread's model & reasoning effort (apply_on_next_turn, permitted even mid-turn).
+  const handleChangeExecutionSettings = useCallback(
+    async (next: {
+      modelId: string | null;
+      reasoningEffort: string | null;
+    }) => {
+      if (isArchived || exitSettling || isUpdatingExecutionSettings) return;
+      if (
+        next.modelId === modelId &&
+        next.reasoningEffort === reasoningEffort
+      ) {
+        return;
+      }
+      setIsUpdatingExecutionSettings(true);
+      setThreadSendError(threadId, null);
+      try {
+        await setThreadExecutionSettings({
+          threadId: projectedThreadId,
+          modelId: next.modelId,
+          reasoningEffort: next.reasoningEffort,
+        });
+      } catch (error) {
+        setThreadSendError(
+          threadId,
+          extractErrorMessage(error) || t("composer.modelPickerUpdateFailed"),
+        );
+      } finally {
+        setIsUpdatingExecutionSettings(false);
+      }
+    },
+    [
+      exitSettling,
+      isArchived,
+      isUpdatingExecutionSettings,
+      modelId,
+      projectedThreadId,
+      reasoningEffort,
+      setThreadSendError,
+      t,
+      threadId,
+    ],
+  );
+
   // Explicitly resumes an interrupted thread only after the user confirms via the recovery card.
   const handleConfirmRecovery = useCallback(async () => {
     if (
@@ -280,7 +326,11 @@ export function useThreadActions({
         turnId: crypto.randomUUID(),
         prompt: pendingRecovery.resumePrompt,
       });
-      void setProviderDefaultPermissionMode(providerId, permissionMode);
+      void setProviderExecutionDefaults(providerId, {
+        lastPermissionMode: permissionMode,
+        lastModelId: modelId,
+        lastReasoningEffort: reasoningEffort,
+      });
       dismissRecoveryTurn(pendingRecovery.turnId);
     } catch (error) {
       setThreadSendError(
@@ -296,12 +346,14 @@ export function useThreadActions({
     exitSettling,
     isArchived,
     isConfirmingRecovery,
+    modelId,
     pendingRecovery,
     permissionMode,
     providerId,
     quotaReadOnly,
+    reasoningEffort,
     sendTurnOnLatestTail,
-    setProviderDefaultPermissionMode,
+    setProviderExecutionDefaults,
     setThreadSendError,
     t,
     threadId,
@@ -333,7 +385,11 @@ export function useThreadActions({
           // Latch the retried turnId BEFORE unlocking submitGuard so rapid clicks before turnAdded cannot fire a duplicate turn.
           retriedFailedTurnIdRef.current = failedTurnId;
           setRetriedFailedTurnId(failedTurnId);
-          void setProviderDefaultPermissionMode(providerId, permissionMode);
+          void setProviderExecutionDefaults(providerId, {
+            lastPermissionMode: permissionMode,
+            lastModelId: modelId,
+            lastReasoningEffort: reasoningEffort,
+          });
           if (pendingRecovery) dismissRecoveryTurn(pendingRecovery.turnId);
         },
         onFailure: (message) => setThreadSendError(threadId, message),
@@ -346,12 +402,14 @@ export function useThreadActions({
       exitSettling,
       isArchived,
       isConfirmingRecovery,
+      modelId,
       pendingRecovery,
       permissionMode,
       providerId,
       quotaReadOnly,
+      reasoningEffort,
       sendTurnOnLatestTail,
-      setProviderDefaultPermissionMode,
+      setProviderExecutionDefaults,
       setThreadSendError,
       submitGuard,
       t,
@@ -451,7 +509,11 @@ export function useThreadActions({
         if (attachments.length > 0) {
           onClearSubmittedAttachments();
         }
-        void setProviderDefaultPermissionMode(providerId, permissionMode);
+        void setProviderExecutionDefaults(providerId, {
+          lastPermissionMode: permissionMode,
+          lastModelId: modelId,
+          lastReasoningEffort: reasoningEffort,
+        });
         if (pendingRecovery) dismissRecoveryTurn(pendingRecovery.turnId);
       },
       onFailure: (message) => setThreadSendError(threadId, message),
@@ -473,7 +535,7 @@ export function useThreadActions({
     readReadyAttachments,
     reasoningEffort,
     sendTurnOnLatestTail,
-    setProviderDefaultPermissionMode,
+    setProviderExecutionDefaults,
     setThreadDraft,
     setThreadSendError,
     submitGuard,
@@ -490,10 +552,12 @@ export function useThreadActions({
     isInterrupting,
     isRestoringArchive,
     isUpdatingPermissionMode,
+    isUpdatingExecutionSettings,
     retriedFailedTurnId,
     handleInterrupt,
     handleRestoreArchived,
     handleChangePermissionMode,
+    handleChangeExecutionSettings,
     handleConfirmRecovery,
     handleRetryTurn,
     handleSend,

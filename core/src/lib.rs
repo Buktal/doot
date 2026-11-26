@@ -19,8 +19,9 @@ pub use attachments::{
 };
 pub use error::RuntimeError;
 pub use runtime::{
-    AgentRuntime, DEFAULT_HISTORY_QUOTA_BYTES, DEFAULT_WARNING_THRESHOLD_PERCENT,
-    HISTORY_QUOTA_ENV_VAR, INTERRUPT_DEADLINE, RUNTIME_SHUTDOWN_DEADLINE, RuntimeOptions,
+    AgentRuntime, CatalogCachePolicy, DEFAULT_CATALOG_TTL, DEFAULT_HISTORY_QUOTA_BYTES,
+    DEFAULT_WARNING_THRESHOLD_PERCENT, HISTORY_QUOTA_ENV_VAR, INTERRUPT_DEADLINE,
+    MAX_CATALOG_WORKSPACES_PER_PROVIDER, RUNTIME_SHUTDOWN_DEADLINE, RuntimeOptions,
     SUBSCRIPTION_BUFFER_CAPACITY, ShutdownOutcome, StorageQuotaConfig, ThreadSubscription,
 };
 pub use workspace_files::{

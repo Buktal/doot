@@ -18,7 +18,10 @@ use crate::{
     },
 };
 
-use super::state::{RuntimeInner, State};
+use super::{
+    catalog::build_catalog_cache_key,
+    state::{RuntimeInner, State},
+};
 
 impl State {
     /// Handles the periodic ~90ms batch timer callback by broadcasting coalesced streaming deltas.
@@ -116,6 +119,16 @@ impl State {
         else {
             return Ok(());
         };
+        if let ProviderEvent::CatalogUpdated {
+            models,
+            slash_commands,
+        } = event
+        {
+            let key = build_catalog_cache_key(&connection.provider_settings, &connection.workspace);
+            self.catalog_cache
+                .merge_live_update(&key, models, slash_commands);
+            return Ok(());
+        }
         let Some(turn) = connection.turn else {
             return Ok(());
         };

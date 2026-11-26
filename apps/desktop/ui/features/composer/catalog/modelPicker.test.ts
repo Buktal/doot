@@ -1,0 +1,303 @@
+/**
+ * Behavior tests for Step 12 #38 Model Picker Popover, search filtering, vision badges,
+ * Default fallback, failure + retry banner, discrete reasoning effort slider & Ctrl+T cycling,
+ * per-thread execution settings isolation, and post-submit provider seed inheritance.
+ */
+import { afterEach, describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import "@/lib/i18n";
+import {
+  previewCreateThread,
+  previewListProviderCatalog,
+  previewSetThreadExecutionSettings,
+} from "@/agent/preview/runtime";
+import {
+  buildPreviewSnapshot,
+  resetPreviewRuntimeData,
+  seedPreviewProviderCatalog,
+  setPreviewProviderCatalogFetcher,
+} from "@/agent/preview/store";
+import { applySettingsPatch, DEFAULT_DESKTOP_SETTINGS } from "@/agent/shell";
+import type { ModelInfo, ProviderCatalogSnapshot } from "@/agent/types";
+import { ModelPickerContent, ModelPickerPopover } from "./ModelPickerPopover";
+import {
+  filterCatalogModels,
+  findSelectedCatalogModel,
+  getNextReasoningEffort,
+  matchesDefaultModelOption,
+  resolveEffectiveReasoningEffort,
+  resolveProviderSeedExecutionSettings,
+} from "./modelCatalogUtils";
+import { clearRendererCatalogCache } from "./useProviderCatalog";
+
+const SAMPLE_MODELS: readonly ModelInfo[] = [
+  {
+    id: "claude-sonnet-4-6",
+    displayName: "Claude Sonnet 4.6",
+    description: "Balanced coding model",
+    supportsVision: true,
+    effortLevels: ["low", "medium", "high"],
+    defaultEffort: "medium",
+  },
+  {
+    id: "claude-opus-4-6",
+    displayName: "Claude Opus 4.6",
+    description: "Deep reasoning flagship",
+    supportsVision: true,
+    effortLevels: ["low", "medium", "high", "max"],
+    defaultEffort: "high",
+  },
+  {
+    id: "text-only-fast",
+    displayName: "Text Fast",
+    description: "Quick text model",
+    supportsVision: false,
+    effortLevels: [],
+    defaultEffort: null,
+  },
+];
+
+afterEach(() => {
+  resetPreviewRuntimeData();
+  clearRendererCatalogCache();
+});
+
+describe("modelCatalogUtils filtering, effort resolution, cycling, and seed inheritance", () => {
+  test("filters models across display name, id, and description while matching default fallback", () => {
+    expect(filterCatalogModels(SAMPLE_MODELS, "")).toHaveLength(3);
+    expect(filterCatalogModels(SAMPLE_MODELS, "opus").map((m) => m.id)).toEqual(
+      ["claude-opus-4-6"],
+    );
+    expect(
+      filterCatalogModels(SAMPLE_MODELS, "balanced").map((m) => m.id),
+    ).toEqual(["claude-sonnet-4-6"]);
+    expect(matchesDefaultModelOption("", "默认（沿用 CLI 配置）")).toBe(true);
+    expect(matchesDefaultModelOption("默认", "默认（沿用 CLI 配置）")).toBe(
+      true,
+    );
+    expect(matchesDefaultModelOption("default", "默认（沿用 CLI 配置）")).toBe(
+      true,
+    );
+    expect(matchesDefaultModelOption("opus", "默认（沿用 CLI 配置）")).toBe(
+      false,
+    );
+  });
+
+  test("resolves effective effort and cycles cleanly for Ctrl+T only when 2+ effort levels exist", () => {
+    const opus = findSelectedCatalogModel(SAMPLE_MODELS, "claude-opus-4-6");
+    expect(resolveEffectiveReasoningEffort(opus, null)).toBe("high");
+    expect(getNextReasoningEffort(opus, "high")).toBe("max");
+    expect(getNextReasoningEffort(opus, "max")).toBe("low");
+    expect(getNextReasoningEffort(opus, "low")).toBe("medium");
+
+    const textOnly = findSelectedCatalogModel(SAMPLE_MODELS, "text-only-fast");
+    expect(resolveEffectiveReasoningEffort(textOnly, "high")).toBeNull();
+    expect(getNextReasoningEffort(textOnly, "high")).toBeNull();
+    expect(getNextReasoningEffort(null, "high")).toBeNull();
+  });
+
+  test("resolves per-provider seed execution defaults only after persistence without cross-provider bleed", () => {
+    expect(
+      resolveProviderSeedExecutionSettings(DEFAULT_DESKTOP_SETTINGS, "claude"),
+    ).toEqual({
+      permissionMode: "read_only",
+      modelId: null,
+      reasoningEffort: null,
+    });
+
+    const saved = applySettingsPatch(DEFAULT_DESKTOP_SETTINGS, {
+      providerDefaults: {
+        provider: "claude",
+        lastPermissionMode: "auto_edit",
+        lastModelId: "claude-opus-4-6",
+        lastReasoningEffort: "max",
+      },
+    });
+    expect(resolveProviderSeedExecutionSettings(saved, "claude")).toEqual({
+      permissionMode: "auto_edit",
+      modelId: "claude-opus-4-6",
+      reasoningEffort: "max",
+    });
+    expect(resolveProviderSeedExecutionSettings(saved, "codex")).toEqual({
+      permissionMode: "read_only",
+      modelId: null,
+      reasoningEffort: null,
+    });
+  });
+});
+
+describe("per-thread model & effort isolation and catalog preview transport", () => {
+  test("isolates model and reasoning effort updates to the target thread without mutating other threads", () => {
+    const provider = {
+      provider: "claude",
+      executablePath: null,
+      serverUrl: null,
+    };
+    const threadA = previewCreateThread({
+      workspace: "/repo",
+      provider,
+      modelId: "claude-sonnet-4-6",
+      reasoningEffort: "medium",
+    });
+    const threadB = previewCreateThread({
+      workspace: "/repo",
+      provider,
+      modelId: "claude-sonnet-4-6",
+      reasoningEffort: "medium",
+    });
+
+    previewSetThreadExecutionSettings({
+      threadId: threadA.id,
+      modelId: "claude-opus-4-6",
+      reasoningEffort: "max",
+    });
+    expect(buildPreviewSnapshot(threadA.id).thread.modelId).toBe(
+      "claude-opus-4-6",
+    );
+    expect(buildPreviewSnapshot(threadA.id).thread.reasoningEffort).toBe("max");
+    expect(buildPreviewSnapshot(threadB.id).thread.modelId).toBe(
+      "claude-sonnet-4-6",
+    );
+    expect(buildPreviewSnapshot(threadB.id).thread.reasoningEffort).toBe(
+      "medium",
+    );
+
+    // Clearing modelId to null resets strictly threadA to Default (use CLI config).
+    previewSetThreadExecutionSettings({
+      threadId: threadA.id,
+      modelId: null,
+      reasoningEffort: null,
+    });
+    expect(buildPreviewSnapshot(threadA.id).thread.modelId).toBeNull();
+    expect(buildPreviewSnapshot(threadA.id).thread.reasoningEffort).toBeNull();
+  });
+
+  test("serves seeded provider catalog and supports error/retry fetcher overrides", async () => {
+    seedPreviewProviderCatalog(
+      "claude",
+      {
+        models: [...SAMPLE_MODELS],
+        slashCommands: [],
+        fetchedAt: 123,
+        stale: false,
+        error: null,
+      },
+      "/repo",
+    );
+    const snap = await previewListProviderCatalog({
+      settings: { provider: "claude", executablePath: null, serverUrl: null },
+      workspacePath: "/repo",
+    });
+    expect(snap.models.map((m) => m.id)).toEqual([
+      "claude-sonnet-4-6",
+      "claude-opus-4-6",
+      "text-only-fast",
+    ]);
+
+    let calls = 0;
+    setPreviewProviderCatalogFetcher(({ forceRefresh }) => {
+      calls += 1;
+      return {
+        models: [...SAMPLE_MODELS],
+        slashCommands: [],
+        fetchedAt: 123,
+        stale: !forceRefresh,
+        error: forceRefresh ? null : "CLI unavailable",
+      };
+    });
+    const errored = await previewListProviderCatalog({
+      settings: { provider: "claude", executablePath: null, serverUrl: null },
+      workspacePath: "/repo",
+      forceRefresh: false,
+    });
+    expect(errored.error).toBe("CLI unavailable");
+    const retried = await previewListProviderCatalog({
+      settings: { provider: "claude", executablePath: null, serverUrl: null },
+      workspacePath: "/repo",
+      forceRefresh: true,
+    });
+    expect(retried.error).toBeNull();
+    expect(calls).toBe(2);
+  });
+});
+
+describe("ModelPickerContent & ModelPickerPopover rendering", () => {
+  test("renders default fallback, vision badges, search box, error retry banner, and discrete effort slider", () => {
+    const snapshot: ProviderCatalogSnapshot = {
+      models: [...SAMPLE_MODELS],
+      slashCommands: [],
+      fetchedAt: 1_000,
+      stale: true,
+      error: "Failed to refresh CLI catalog",
+    };
+    const html = renderToStaticMarkup(
+      createElement(ModelPickerContent, {
+        providerLabel: "Claude Code",
+        snapshot,
+        isLoading: false,
+        isRefreshing: false,
+        modelId: "claude-opus-4-6",
+        reasoningEffort: "max",
+        effortShortcutLabel: "Ctrl+T",
+        onSelectModel: () => {},
+        onSelectEffort: () => {},
+        onRefresh: () => {},
+      }),
+    );
+
+    expect(html).toContain('data-testid="model-picker-search"');
+    expect(html).toContain('data-testid="model-picker-refresh"');
+    expect(html).toContain('data-testid="model-picker-error"');
+    expect(html).toContain('data-testid="model-picker-retry"');
+    expect(html).toContain('data-testid="model-option-default"');
+    expect(html).toContain('data-testid="model-option-claude-opus-4-6"');
+    expect(html).toContain('data-testid="model-vision-badge"');
+    expect(html).toContain('data-testid="reasoning-effort-section"');
+    expect(html).toContain('data-testid="reasoning-effort-slider"');
+    expect(html).toContain("Ctrl+T");
+  });
+
+  test("omits reasoning effort slider when selected model has no effort levels or Default is selected", () => {
+    const snapshot: ProviderCatalogSnapshot = {
+      models: [...SAMPLE_MODELS],
+      slashCommands: [],
+      fetchedAt: 1_000,
+      stale: false,
+      error: null,
+    };
+    const defaultHtml = renderToStaticMarkup(
+      createElement(ModelPickerContent, {
+        providerLabel: "Claude Code",
+        snapshot,
+        isLoading: false,
+        isRefreshing: false,
+        modelId: null,
+        reasoningEffort: null,
+        effortShortcutLabel: "Ctrl+T",
+        onSelectModel: () => {},
+        onSelectEffort: () => {},
+        onRefresh: () => {},
+      }),
+    );
+    expect(defaultHtml).not.toContain('data-testid="reasoning-effort-slider"');
+    expect(defaultHtml).toContain('data-testid="model-option-default"');
+
+    const triggerHtml = renderToStaticMarkup(
+      createElement(ModelPickerPopover, {
+        providerSettings: {
+          provider: "claude",
+          executablePath: null,
+          serverUrl: null,
+        },
+        providerLabel: "Claude Code",
+        workspacePath: "/repo",
+        modelId: null,
+        reasoningEffort: null,
+        onChange: () => {},
+      }),
+    );
+    expect(triggerHtml).toContain('data-testid="model-picker-trigger"');
+    expect(triggerHtml).toContain('data-model-id="default"');
+  });
+});

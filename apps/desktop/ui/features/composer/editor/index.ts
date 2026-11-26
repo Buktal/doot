@@ -28,6 +28,31 @@ export {
   workspaceReferenceLabelFromPath,
 } from "./referenceMarkdown";
 export {
+  $collectSlashCommandNodes,
+  $createSlashCommandNode,
+  $isSlashCommandNode,
+  type SerializedSlashCommandNode,
+  SlashCommandNode,
+  type SlashCommandNodePayload,
+} from "./SlashCommandNode";
+export {
+  SlashCommandPlugin,
+  type SlashCommandPluginProps,
+} from "./SlashCommandPlugin";
+export {
+  createPromptStartSlashSnapshot,
+  extractPromptStartSlashTrigger,
+  isSlashPopupSuppressedByUpdateTags,
+  type LocalSlashCommandAction,
+  type LocalSlashDescriptions,
+  mergeSlashCommandCandidates,
+  normalizeLeadingChineseSlash,
+  rankSlashCommandCandidates,
+  type SlashCommandCandidate,
+  scoreSlashCommandCandidate,
+  slashCommandBadgeKey,
+} from "./slashCommandHelpers";
+export {
   type ActiveComposerTokenSnapshot,
   type ActiveComposerTrigger,
   type ComposerEnterSubmitOptions,

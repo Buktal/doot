@@ -1,6 +1,7 @@
 // ACP adapter: connects each agent's `--acp` entry over agent-client-protocol. Multiple
 // agents share this implementation through catalog declarations (AcpAgentDef), and the
 // declaration list lives in the assembly crate's catalog.
+mod catalog;
 mod events;
 mod policy;
 mod transport;
@@ -22,8 +23,9 @@ use agent_client_protocol::{
         schema::{
             AgentCapabilities, CancelNotification, ContentBlock, ImageContent, InitializeRequest,
             RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
-            SelectedPermissionOutcome, SessionModeId, SessionNotification, SessionUpdate,
-            SetSessionModeRequest, StopReason,
+            SelectedPermissionOutcome, SessionConfigId, SessionConfigOption,
+            SessionConfigOptionValue, SessionModeId, SessionNotification, SessionUpdate,
+            SetSessionConfigOptionRequest, SetSessionModeRequest, StopReason,
         },
     },
 };
@@ -37,10 +39,11 @@ use doot_adapter_support::{
 };
 use doot_provider_api::{
     Interaction, InteractionOption, InteractionReply, InteractionRequest, PermissionMode,
-    ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderCommand,
+    ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderCatalog, ProviderCommand,
     ProviderDescription, ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings,
     ProviderStatus, SessionContext, TurnInput, TurnStatus,
 };
+use catalog::{extract_catalog_from_config_options, extract_slash_commands};
 use events::Turn;
 use policy::{GateDecision, evaluate_permission_request, pick_read_only_mode_id};
 
@@ -131,6 +134,15 @@ impl ProviderAdapter for AcpAdapter {
                 Err(reason) => ProviderStatus::Unavailable { reason },
             }
         })
+    }
+
+    fn list_catalog(
+        &self,
+        workspace: std::path::PathBuf,
+        settings: ProviderSettings,
+    ) -> ProviderFuture<Result<ProviderCatalog, String>> {
+        let def = self.def;
+        Box::pin(async move { catalog::run_list_catalog(def, workspace, settings).await })
     }
 
     fn connect(&self, context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>> {
@@ -242,11 +254,16 @@ async fn conversation(
     .await
     .map_err(|_| agent_client_protocol::Error::internal_error())??;
     let capabilities = initialize.agent_capabilities;
+    let supports_vision = capabilities.prompt_capabilities.image;
 
     let mut session: Option<Active> = None;
     let mut default_acp_mode: Option<String> = None;
     let mut read_only_acp_mode: Option<String> = None;
     let mut applied_acp_mode: Option<String> = None;
+    let mut model_config_id: Option<SessionConfigId> = None;
+    let mut thought_config_id: Option<SessionConfigId> = None;
+    let mut applied_model_id: Option<String> = None;
+    let mut applied_effort: Option<String> = None;
     let mut active_permission_mode = context.permission_mode;
     let mut turn: Option<Turn> = None;
     let mut pending: HashMap<Uuid, agent_client_protocol::Responder<RequestPermissionResponse>> =
@@ -276,6 +293,26 @@ async fn conversation(
                         default_acp_mode = opened.default_mode;
                         read_only_acp_mode = opened.read_only_mode;
                         applied_acp_mode = default_acp_mode.clone();
+                        let parsed = extract_catalog_from_config_options(
+                            opened.config_options.as_deref(),
+                            supports_vision,
+                        );
+                        model_config_id = parsed.model_config_id;
+                        thought_config_id = parsed.thought_config_id;
+                        applied_model_id = parsed.current_model_id;
+                        applied_effort = parsed.current_thought_level;
+                        if !parsed.models.is_empty() {
+                            session::emit(
+                                &events,
+                                "ACP",
+                                ProviderEvent::CatalogUpdated {
+                                    models: Some(parsed.models),
+                                    slash_commands: None,
+                                },
+                            )
+                            .await
+                            .map_err(|_| agent_client_protocol::Error::internal_error())?;
+                        }
                         session = Some(opened.active);
                     }
                     active_permission_mode = turn_input.permission_mode;
@@ -296,6 +333,72 @@ async fn conversation(
                             .is_ok_and(|res| res.is_ok())
                         {
                             applied_acp_mode = Some(target_mode);
+                        }
+                    }
+                    if let (Some(open), Some(config_id), Some(target_model)) = (
+                        session.as_ref(),
+                        model_config_id.clone(),
+                        turn_input
+                            .model_id
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string),
+                    ) && applied_model_id.as_deref() != Some(target_model.as_str())
+                    {
+                        let req = SetSessionConfigOptionRequest::new(
+                            open.session_id().clone(),
+                            config_id,
+                            SessionConfigOptionValue::value_id(target_model.clone()),
+                        );
+                        if let Ok(Ok(resp)) =
+                            timeout(Duration::from_secs(5), cx.send_request(req).block_task()).await
+                        {
+                            applied_model_id = Some(target_model);
+                            let parsed = extract_catalog_from_config_options(
+                                Some(&resp.config_options),
+                                supports_vision,
+                            );
+                            if parsed.model_config_id.is_some() {
+                                model_config_id = parsed.model_config_id;
+                            }
+                            if parsed.thought_config_id.is_some() {
+                                thought_config_id = parsed.thought_config_id;
+                            }
+                            if !parsed.models.is_empty() {
+                                let _ = session::emit(
+                                    &events,
+                                    "ACP",
+                                    ProviderEvent::CatalogUpdated {
+                                        models: Some(parsed.models),
+                                        slash_commands: None,
+                                    },
+                                )
+                                .await;
+                            }
+                        }
+                    }
+                    if let (Some(open), Some(config_id), Some(target_effort)) = (
+                        session.as_ref(),
+                        thought_config_id.clone(),
+                        turn_input
+                            .reasoning_effort
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string),
+                    ) && applied_effort.as_deref() != Some(target_effort.as_str())
+                    {
+                        let req = SetSessionConfigOptionRequest::new(
+                            open.session_id().clone(),
+                            config_id,
+                            SessionConfigOptionValue::value_id(target_effort.clone()),
+                        );
+                        if timeout(Duration::from_secs(5), cx.send_request(req).block_task())
+                            .await
+                            .is_ok_and(|res| res.is_ok())
+                        {
+                            applied_effort = Some(target_effort);
                         }
                     }
                     let native_session = session
@@ -403,7 +506,17 @@ async fn conversation(
                         agent_client_protocol::util::MatchDispatch::new(dispatch.into_raw())
                             .if_notification(
                                 async |notification: SessionNotification| {
-                                    map_update(&mut turn, &events, notification.update).await
+                                    map_update(
+                                        &mut turn,
+                                        &events,
+                                        notification.update,
+                                        supports_vision,
+                                        &mut model_config_id,
+                                        &mut thought_config_id,
+                                        &mut applied_model_id,
+                                        &mut applied_effort,
+                                    )
+                                    .await
                                 },
                             )
                             .await
@@ -466,11 +579,12 @@ fn cancelled_response() -> RequestPermissionResponse {
     RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled)
 }
 
-/// Opened ACP session paired with any read-only/default session mode identifiers advertised by the agent.
+/// Opened ACP session paired with advertised modes and session configuration options.
 struct OpenedAcpSession {
     active: Active,
     default_mode: Option<String>,
     read_only_mode: Option<String>,
+    config_options: Option<Vec<SessionConfigOption>>,
 }
 
 /// Extracts default and read-only session mode IDs from an ACP `SessionModeState` if advertised.
@@ -505,6 +619,7 @@ async fn start(
                     active: setup.session,
                     default_mode,
                     read_only_mode,
+                    config_options: setup.response.config_options,
                 }
             })
     })
@@ -535,6 +650,7 @@ async fn restore(
                         active: setup.session,
                         default_mode,
                         read_only_mode,
+                        config_options: setup.response.config_options,
                     }
                 })
         } else if capabilities.load_session {
@@ -549,6 +665,7 @@ async fn restore(
                         active: setup.session,
                         default_mode,
                         read_only_mode,
+                        config_options: setup.response.config_options,
                     }
                 })
         } else {
@@ -559,18 +676,71 @@ async fn restore(
     .map_err(|_| agent_client_protocol::Error::internal_error())?
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn map_update(
     turn: &mut Option<Turn>,
     events: &mpsc::Sender<ProviderEvent>,
     update: SessionUpdate,
+    supports_vision: bool,
+    model_config_id: &mut Option<SessionConfigId>,
+    thought_config_id: &mut Option<SessionConfigId>,
+    applied_model_id: &mut Option<String>,
+    applied_effort: &mut Option<String>,
 ) -> Result<(), agent_client_protocol::Error> {
-    let Some(current) = turn.as_mut() else {
-        return Ok(());
-    };
-    for event in events::translate_update(current, update) {
-        session::emit(events, "ACP", event)
+    match update {
+        SessionUpdate::AvailableCommandsUpdate(upd) => {
+            let commands = extract_slash_commands(&upd);
+            session::emit(
+                events,
+                "ACP",
+                ProviderEvent::CatalogUpdated {
+                    models: None,
+                    slash_commands: Some(commands),
+                },
+            )
             .await
             .map_err(|_| agent_client_protocol::Error::internal_error())?;
+            return Ok(());
+        }
+        SessionUpdate::ConfigOptionUpdate(upd) => {
+            let parsed =
+                extract_catalog_from_config_options(Some(&upd.config_options), supports_vision);
+            if parsed.model_config_id.is_some() {
+                *model_config_id = parsed.model_config_id;
+            }
+            if parsed.current_model_id.is_some() {
+                *applied_model_id = parsed.current_model_id;
+            }
+            if parsed.thought_config_id.is_some() {
+                *thought_config_id = parsed.thought_config_id;
+            }
+            if parsed.current_thought_level.is_some() {
+                *applied_effort = parsed.current_thought_level;
+            }
+            if !parsed.models.is_empty() {
+                session::emit(
+                    events,
+                    "ACP",
+                    ProviderEvent::CatalogUpdated {
+                        models: Some(parsed.models),
+                        slash_commands: None,
+                    },
+                )
+                .await
+                .map_err(|_| agent_client_protocol::Error::internal_error())?;
+            }
+            return Ok(());
+        }
+        other => {
+            let Some(current) = turn.as_mut() else {
+                return Ok(());
+            };
+            for event in events::translate_update(current, other) {
+                session::emit(events, "ACP", event)
+                    .await
+                    .map_err(|_| agent_client_protocol::Error::internal_error())?;
+            }
+        }
     }
     Ok(())
 }

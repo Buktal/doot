@@ -37,6 +37,8 @@ export interface PermissionModeSelectorProps {
   value: PermissionMode;
   disabled?: boolean;
   shortcutEnabled?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   onChange: (nextMode: PermissionMode) => void;
 }
 
@@ -65,6 +67,8 @@ export function PermissionModeSelector({
   value,
   disabled = false,
   shortcutEnabled = true,
+  open,
+  onOpenChange,
   onChange,
 }: PermissionModeSelectorProps) {
   const { t } = useTranslation();
@@ -139,7 +143,7 @@ export function PermissionModeSelector({
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu open={open} onOpenChange={onOpenChange}>
         <DropdownMenuTrigger
           disabled={disabled}
           render={

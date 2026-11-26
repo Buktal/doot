@@ -111,6 +111,14 @@ interface ShellState {
     provider: string,
     permissionMode: PermissionMode,
   ) => Promise<boolean>;
+  setProviderExecutionDefaults: (
+    provider: string,
+    defaults: {
+      lastPermissionMode?: PermissionMode | null;
+      lastModelId?: string | null;
+      lastReasoningEffort?: string | null;
+    },
+  ) => Promise<boolean>;
   setDefaultProvider: (provider: CoreProviderId) => Promise<boolean>;
   completeOnboarding: (defaultProvider?: CoreProviderId) => Promise<boolean>;
   openLogDir: () => Promise<void>;
@@ -399,6 +407,23 @@ export const useShellStore = create<ShellState>((set, get) => ({
   setProviderDefaultPermissionMode: async (provider, permissionMode) =>
     commitSettingsPatch(get, set, {
       providerDefaults: { provider, lastPermissionMode: permissionMode },
+    }),
+
+  // Persists the last successfully submitted permission mode, model, and reasoning effort seeds for one provider.
+  setProviderExecutionDefaults: async (provider, defaults) =>
+    commitSettingsPatch(get, set, {
+      providerDefaults: {
+        provider,
+        ...(defaults.lastPermissionMode !== undefined
+          ? { lastPermissionMode: defaults.lastPermissionMode }
+          : {}),
+        ...(defaults.lastModelId !== undefined
+          ? { lastModelId: defaults.lastModelId }
+          : {}),
+        ...(defaults.lastReasoningEffort !== undefined
+          ? { lastReasoningEffort: defaults.lastReasoningEffort }
+          : {}),
+      },
     }),
 
   // Persists the user's preferred active provider for the workbench composer.

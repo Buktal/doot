@@ -9,6 +9,8 @@ export type ShortcutId =
   | "search-threads"
   | "toggle-sidebar"
   | "find-in-thread"
+  | "open-model-picker"
+  | "cycle-reasoning-effort"
   | "cycle-permission-mode"
   | "open-settings"
   | "quit-app"
@@ -46,6 +48,18 @@ export const APP_SHORTCUTS: readonly ShortcutSpec[] = [
     id: "find-in-thread",
     labelKey: "settings.shortcutFindInThread",
     key: "f",
+    requiresMod: true,
+  },
+  {
+    id: "open-model-picker",
+    labelKey: "settings.shortcutOpenModelPicker",
+    key: "m",
+    requiresMod: true,
+  },
+  {
+    id: "cycle-reasoning-effort",
+    labelKey: "settings.shortcutCycleReasoningEffort",
+    key: "t",
     requiresMod: true,
   },
   {

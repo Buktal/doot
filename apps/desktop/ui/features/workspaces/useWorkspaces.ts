@@ -200,9 +200,12 @@ export function useWorkspaces() {
         workspace: workspace.path,
         provider,
         permissionMode: resolvedPermissionMode,
-        modelId: modelId ?? providerPref?.lastModelId ?? null,
+        modelId:
+          modelId === undefined ? (providerPref?.lastModelId ?? null) : modelId,
         reasoningEffort:
-          reasoningEffort ?? providerPref?.lastReasoningEffort ?? null,
+          reasoningEffort === undefined
+            ? (providerPref?.lastReasoningEffort ?? null)
+            : reasoningEffort,
       });
       return { thread, initialDraft };
     },

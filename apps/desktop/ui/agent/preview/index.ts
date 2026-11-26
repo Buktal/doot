@@ -32,6 +32,7 @@ import {
   previewGetTurnItemDetail,
   previewInterruptTurn,
   previewListArchivedThreads,
+  previewListProviderCatalog,
   previewListProviders,
   previewListThreads,
   previewListWorkspaces,
@@ -44,6 +45,7 @@ import {
   previewSearchThreads,
   previewSearchWorkspaceFiles,
   previewSendTurn,
+  previewSetThreadExecutionSettings,
   previewSetThreadPermissionMode,
   previewSetThreadPinned,
   previewSingleDeleteImpact,
@@ -59,9 +61,11 @@ import {
   type PreviewSeedThreadData,
   pushPreviewStreamMessage,
   resetPreviewRuntimeData,
+  seedPreviewProviderCatalog,
   seedPreviewRuntimeData,
   seedPreviewStorageQuota,
   seedPreviewWorkspaceFiles,
+  setPreviewProviderCatalogFetcher,
 } from "./store";
 
 export {
@@ -71,12 +75,14 @@ export {
   resetPreviewRuntimeData,
   sanitizePreviewExportFileName,
   searchPreviewThreads,
+  seedPreviewProviderCatalog,
   seedPreviewRuntimeData,
   seedPreviewStorageQuota,
   seedPreviewWorkspaceFiles,
+  setPreviewProviderCatalogFetcher,
 };
 
-let previewSettings: DesktopSettings = DEFAULT_DESKTOP_SETTINGS;
+let previewSettings: DesktopSettings | null = null;
 const previewDragDropListeners = new Set<
   (event: WindowDragDropEvent) => void
 >();
@@ -88,6 +94,14 @@ let previewStageAttachmentOverride:
     }) => Promise<StagedAttachment>)
   | null = null;
 let previewPickAttachmentsOverride: (() => Promise<string[]>) | null = null;
+
+// Lazily initializes preview settings to avoid ESM circular-import TDZ errors with `../shell`.
+function currentPreviewSettings(): DesktopSettings {
+  if (previewSettings === null) {
+    previewSettings = DEFAULT_DESKTOP_SETTINGS;
+  }
+  return previewSettings;
+}
 
 // Installs an optional test interceptor for preview attachment staging (non-Tauri tests only).
 export function setPreviewStageAttachmentHandler(
@@ -140,6 +154,7 @@ export const previewAgentAdapter: AgentTransport = {
     status: "unavailable",
     reason: BROWSER_PREVIEW_UNAVAILABLE_REASON,
   }),
+  listProviderCatalog: async (params) => previewListProviderCatalog(params),
   listWorkspaces: async () => previewListWorkspaces(),
   registerWorkspace: async (path) => previewRegisterWorkspace(path),
   relocateWorkspace: async (workspaceId, path) =>
@@ -159,6 +174,8 @@ export const previewAgentAdapter: AgentTransport = {
     previewSetThreadPinned(params.threadId, params.pinned),
   setThreadPermissionMode: async (params) =>
     previewSetThreadPermissionMode(params.threadId, params.permissionMode),
+  setThreadExecutionSettings: async (params) =>
+    previewSetThreadExecutionSettings(params),
   archiveThread: async (threadId) => previewArchiveThread(threadId),
   restoreThread: async (threadId) => previewRestoreThread(threadId),
   listArchivedThreads: async (query) => previewListArchivedThreads(query),
@@ -208,9 +225,9 @@ export const previewAgentAdapter: AgentTransport = {
 
 /** Browser-preview adapter implementing `ShellTransport` outside Tauri. */
 export const previewShellAdapter: ShellTransport = {
-  getDesktopSettings: async () => previewSettings,
+  getDesktopSettings: async () => currentPreviewSettings(),
   updateDesktopSettings: async (patch) => {
-    previewSettings = applySettingsPatch(previewSettings, patch);
+    previewSettings = applySettingsPatch(currentPreviewSettings(), patch);
     return previewSettings;
   },
   pickProviderExecutable: async () => null,

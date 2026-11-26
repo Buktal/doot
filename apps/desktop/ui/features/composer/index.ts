@@ -2,7 +2,6 @@
  * Composer controls barrel exporting the Lexical rich-token editor, virtualized token popover,
  * permission mode selector, Full Access confirmation dialog, and queued banner.
  */
-
 export {
   AttachmentStrip,
   type AttachmentSubmissionGuard,
@@ -31,6 +30,7 @@ export {
   useComposerAttachments,
   utf8ByteLength,
 } from "./attachments";
+export * from "./catalog";
 export * from "./editor";
 export {
   FullAccessConfirmDialog,

@@ -232,6 +232,8 @@ function readArgValue(flag) {
   return null;
 }
 
+let hotSwitchedModel = null;
+
 function inspectObservedPolicy() {
   return JSON.stringify({
     pid: process.pid,
@@ -240,6 +242,10 @@ function inspectObservedPolicy() {
     tools: readArgValue("--tools"),
     allowedTools: readArgValue("--allowedTools"),
     disallowedTools: readArgValue("--disallowedTools"),
+    model: hotSwitchedModel ?? readArgValue("--model"),
+    cliModel: readArgValue("--model"),
+    hotSwitchedModel,
+    effort: readArgValue("--effort"),
     dangerouslySkipPermissions:
       process.argv.includes("--dangerously-skip-permissions") ||
       process.argv.includes("--allow-dangerously-skip-permissions"),
@@ -273,17 +279,43 @@ if (process.argv.includes("--version")) {
   for await (const line of lines) {
     const message = JSON.parse(line);
     if (message.type === "control_request") {
+      if (message.request?.subtype === "set_model") {
+        hotSwitchedModel = message.request.model ?? null;
+      }
       send({
         type: "control_response",
         response: {
           subtype: "success",
           request_id: message.request_id,
           response: {
-            commands: [],
+            commands: [
+              { name: "review", description: "Review code changes", argumentHint: "[path]" },
+              { name: "init", description: "Initialize CLAUDE.md", argumentHint: "" },
+            ],
             agents: [],
             output_style: "default",
             available_output_styles: ["default"],
-            models: [],
+            models: [
+              {
+                value: "default",
+                displayName: "Default",
+                description: "CLI default",
+              },
+              {
+                value: "claude-sonnet-4-6",
+                displayName: "Claude Sonnet 4.6",
+                description: "Balanced coding model",
+                supportsEffort: true,
+                supportedEffortLevels: ["low", "medium", "high"],
+              },
+              {
+                value: "claude-opus-4-6",
+                displayName: "Claude Opus 4.6",
+                description: "Deep reasoning model",
+                supportsEffort: true,
+                supportedEffortLevels: ["low", "medium", "high", "max"],
+              },
+            ],
             account: {},
           },
         },
@@ -315,6 +347,8 @@ if (process.argv.includes("--version")) {
               : [{ type: "text", text: content, mediaType: null, dataLen: 0 }],
           }),
         );
+      } else if (text.startsWith("/")) {
+        result(`VERBATIM:${text}`);
       } else if (text === "structured") {
         emitStructuredScenario();
       } else if (text === "fail") {
