@@ -4,6 +4,7 @@
 pub mod catalog;
 
 pub use catalog::{ALL_DRIVERS, BUILTIN_DRIVERS, builtin_adapters};
+pub use doot_adapter_acp::antigravity;
 
 /// Forcefully terminates all currently tracked Doot-owned adapter subprocess trees.
 pub fn reclaim_managed_processes() -> usize {

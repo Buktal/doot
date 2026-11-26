@@ -10,6 +10,7 @@ use doot_agent_runtime::{AgentRuntime, diagnostics, diagnostics::stage, model::R
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::{
+    antigravity_auth::AntigravityAuthManager,
     ipc::IpcSubscriptions,
     run_marker::RunMarker,
     startup::{MAIN_WINDOW, Startup, focus_main_window, require_main_window},
@@ -210,6 +211,9 @@ pub fn execute_shutdown(app: AppHandle) {
 async fn settle_and_reclaim_host_resources(app: &AppHandle) {
     if let Some(subscriptions) = app.try_state::<IpcSubscriptions>() {
         subscriptions.cancel_all();
+    }
+    if let Some(auth_manager) = app.try_state::<AntigravityAuthManager>() {
+        auth_manager.cancel_all();
     }
 
     if let Some(runtime) = app.try_state::<AgentRuntime>() {

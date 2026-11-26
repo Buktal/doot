@@ -1,6 +1,7 @@
 //! Assembles the desktop host: plugin registration, managed state, and IPC commands.
 //! Startup sequencing and window lifecycle are delegated to the `startup` module.
 
+mod antigravity_auth;
 mod exit;
 mod ipc;
 mod local_logs;
@@ -18,6 +19,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(startup::Startup::default())
         .manage(exit::ExitCoordinator::default())
+        .manage(antigravity_auth::AntigravityAuthManager::default())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             startup::activate(app)
         }))
@@ -42,6 +44,10 @@ pub fn run() {
             provider_instances::shell_clone_provider_instance,
             provider_instances::shell_delete_provider_instance,
             provider_instances::shell_set_default_provider_instance,
+            antigravity_auth::antigravity_start_login,
+            antigravity_auth::antigravity_cancel_login,
+            antigravity_auth::antigravity_logout,
+            antigravity_auth::antigravity_refresh_models,
             shell_ipc::shell_host_info,
             shell_ipc::shell_open_log_dir,
             shell_ipc::shell_pick_provider_executable,

@@ -1,0 +1,124 @@
+//! Cross-platform discovery for the Google Antigravity (`agy`) CLI executable.
+//! Priority: instance `binaryPath` override -> `PATH` (`agy`, `antigravity`) ->
+//! Windows `%LOCALAPPDATA%\agy\bin` / `%LOCALAPPDATA%\Programs\Antigravity\bin` ->
+//! `~/.local/bin` (plus standard Unix system bins).
+
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
+
+use doot_adapter_support::process;
+use doot_provider_api::{ProviderDriverConfig, ProviderSettings};
+
+use crate::flavor::resolve_acp_entry;
+
+/// Extracts the configured Antigravity binary path override from typed config or `executable_path`.
+pub fn configured_binary_path(settings: &ProviderSettings) -> Option<PathBuf> {
+    match &settings.driver_config {
+        Some(ProviderDriverConfig::Antigravity(cfg)) => cfg
+            .binary_path
+            .as_deref()
+            .and_then(|raw| process::sanitize_configured_path(Some(Path::new(raw)))),
+        _ => None,
+    }
+    .or_else(|| process::sanitize_configured_path(settings.executable_path.as_deref()))
+}
+
+/// Computes ordered platform-specific fallback search directories for locating `agy`.
+pub fn candidate_search_dirs(
+    local_app_data: Option<&Path>,
+    home_dir: Option<&Path>,
+    is_windows: bool,
+) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if is_windows {
+        if let Some(local) = local_app_data.filter(|p| p.is_absolute()) {
+            dirs.push(local.join("agy").join("bin"));
+            dirs.push(local.join("Programs").join("Antigravity").join("bin"));
+        }
+        if let Some(home) = home_dir.filter(|p| p.is_absolute()) {
+            dirs.push(home.join(".local").join("bin"));
+        }
+    } else {
+        if let Some(home) = home_dir.filter(|p| p.is_absolute()) {
+            dirs.push(home.join(".local").join("bin"));
+        }
+        dirs.push(PathBuf::from("/usr/local/bin"));
+        dirs.push(PathBuf::from("/opt/homebrew/bin"));
+    }
+    dirs
+}
+
+/// Resolves the `agy` executable across explicit overrides, `PATH`, and platform default directories.
+pub fn locate_agy(settings: &ProviderSettings) -> Result<PathBuf, String> {
+    let configured = configured_binary_path(settings);
+    let home = current_home_dir();
+    let local_app_data = process::local_app_data_dir();
+    let fallbacks = candidate_search_dirs(local_app_data.as_deref(), home.as_deref(), cfg!(windows));
+
+    if configured.is_some() {
+        return process::resolve_executable_with_fallbacks(
+            "agy",
+            configured.as_deref(),
+            &fallbacks,
+            resolve_acp_entry,
+        );
+    }
+
+    process::resolve_executable_with_fallbacks("agy", None, &fallbacks, resolve_acp_entry)
+        .or_else(|_| {
+            process::resolve_executable_with_fallbacks(
+                "antigravity",
+                None,
+                &fallbacks,
+                resolve_acp_entry,
+            )
+        })
+        .map_err(|_| "在 PATH 及默认安装目录中找不到 agy".to_string())
+}
+
+/// Returns the current user's home directory from `USERPROFILE` (Windows) or `HOME` (Unix).
+pub(crate) fn current_home_dir() -> Option<PathBuf> {
+    let raw = if cfg!(windows) {
+        env::var_os("USERPROFILE")
+    } else {
+        env::var_os("HOME")
+    }?;
+    let path = PathBuf::from(raw);
+    path.is_absolute().then_some(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Verifies Windows and Unix fallback search directories match documented discovery precedence.
+    #[test]
+    fn builds_windows_and_unix_candidate_search_dirs() {
+        let local = PathBuf::from(if cfg!(windows) {
+            r"C:\Users\Dev\AppData\Local"
+        } else {
+            "/Users/dev/AppData/Local"
+        });
+        let home = PathBuf::from(if cfg!(windows) {
+            r"C:\Users\Dev"
+        } else {
+            "/Users/dev"
+        });
+
+        let win_dirs = candidate_search_dirs(Some(&local), Some(&home), true);
+        assert_eq!(win_dirs.len(), 3);
+        assert_eq!(win_dirs[0], local.join("agy").join("bin"));
+        assert_eq!(
+            win_dirs[1],
+            local.join("Programs").join("Antigravity").join("bin")
+        );
+        assert_eq!(win_dirs[2], home.join(".local").join("bin"));
+
+        let unix_dirs = candidate_search_dirs(Some(&local), Some(&home), false);
+        assert_eq!(unix_dirs[0], home.join(".local").join("bin"));
+        assert_eq!(unix_dirs[1], PathBuf::from("/usr/local/bin"));
+        assert_eq!(unix_dirs[2], PathBuf::from("/opt/homebrew/bin"));
+    }
+}

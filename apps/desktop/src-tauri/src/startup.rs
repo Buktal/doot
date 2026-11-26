@@ -129,7 +129,9 @@ pub fn initialize(app: &AppHandle) {
         let result = open_storage(&app, run_id);
         let host = app.clone();
         let _ = app.run_on_main_thread(move || match result {
-            Ok((settings, secrets, runtime)) => create_main_window(&host, settings, secrets, runtime),
+            Ok((settings, secrets, resolver, runtime)) => {
+                create_main_window(&host, settings, secrets, resolver, runtime)
+            }
             Err(summary) => {
                 fail_startup(
                     &host,
@@ -148,7 +150,15 @@ pub fn initialize(app: &AppHandle) {
 fn open_storage(
     app: &AppHandle,
     run_id: Uuid,
-) -> Result<(Arc<SettingsStore>, Arc<InstanceSecretStore>, AgentRuntime), &'static str> {
+) -> Result<
+    (
+        Arc<SettingsStore>,
+        Arc<InstanceSecretStore>,
+        Arc<DesktopInstanceResolver>,
+        AgentRuntime,
+    ),
+    &'static str,
+> {
     let data = app
         .path()
         .app_data_dir()
@@ -157,7 +167,8 @@ fn open_storage(
         .path()
         .resolve("providers/claude-bridge.mjs", BaseDirectory::Resource)
         .map_err(|_| "无法定位随安装包提供的 Provider 资源")?;
-    let (settings, secrets, runtime) = open_storage_at(&data, bridge)?;
+    let (settings, secrets, resolver, runtime) = open_storage_at(&data, bridge)?;
+    crate::antigravity_auth::sweep_startup_temp_dirs(&data);
 
     match RunMarker::start(&data, run_id) {
         Ok(marker) => {
@@ -168,7 +179,7 @@ fn open_storage(
         }
     }
     diagnostics::info(stage::STORAGE, "已打开用户设置与会话数据库");
-    Ok((settings, secrets, runtime))
+    Ok((settings, secrets, resolver, runtime))
 }
 
 // Inspects settings read-only, opens SQLite with a deferred instance resolver, and commits settings
@@ -176,7 +187,15 @@ fn open_storage(
 fn open_storage_at(
     data: &std::path::Path,
     bridge: std::path::PathBuf,
-) -> Result<(Arc<SettingsStore>, Arc<InstanceSecretStore>, AgentRuntime), &'static str> {
+) -> Result<
+    (
+        Arc<SettingsStore>,
+        Arc<InstanceSecretStore>,
+        Arc<DesktopInstanceResolver>,
+        AgentRuntime,
+    ),
+    &'static str,
+> {
     fs::create_dir_all(data).map_err(|_| "无法创建 Doot 用户数据目录")?;
     let pending_settings = PendingSettings::inspect(data).map_err(|error| error.summary())?;
     let settings_slot = Arc::new(OnceLock::new());
@@ -189,12 +208,12 @@ fn open_storage_at(
     let runtime = AgentRuntime::open_with_resolver(
         &data.join(DATABASE_FILE_NAME),
         builtin_adapters(bridge),
-        resolver,
+        resolver.clone(),
     )
     .map_err(|error| error.summary())?;
     let settings = Arc::new(pending_settings.commit().map_err(|error| error.summary())?);
     let _ = settings_slot.set(settings.clone());
-    Ok((settings, secrets, runtime))
+    Ok((settings, secrets, resolver, runtime))
 }
 
 // Builds the configured main window with pre-paint theme, restored bounds, and platform chrome.
@@ -202,6 +221,7 @@ fn create_main_window(
     app: &AppHandle,
     settings: Arc<SettingsStore>,
     secrets: Arc<InstanceSecretStore>,
+    resolver: Arc<DesktopInstanceResolver>,
     runtime: AgentRuntime,
 ) {
     let initial = settings.current();
@@ -210,6 +230,7 @@ fn create_main_window(
     spawn_storage_quota_forwarder(app.clone(), runtime.clone());
     app.manage(settings);
     app.manage(secrets);
+    app.manage(resolver);
     app.manage(runtime);
     app.manage(IpcSubscriptions::default());
     #[cfg(target_os = "macos")]
@@ -701,7 +722,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let bridge = dir.path().join("claude-bridge.mjs");
         {
-            let (_settings, _secrets, runtime) = open_storage_at(dir.path(), bridge.clone()).unwrap();
+            let (_settings, _secrets, _resolver, runtime) =
+                open_storage_at(dir.path(), bridge.clone()).unwrap();
             drop(runtime);
         }
         let db_path = dir.path().join(DATABASE_FILE_NAME);
@@ -728,7 +750,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(SETTINGS_FILE_NAME), "not-json").unwrap();
 
-        let (settings, _secrets, _runtime) =
+        let (settings, _secrets, _resolver, _runtime) =
             open_storage_at(dir.path(), dir.path().join("claude-bridge.mjs")).unwrap();
         assert_eq!(settings.current(), DesktopSettings::default());
         assert!(dir.path().join(DATABASE_FILE_NAME).exists());

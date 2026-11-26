@@ -1,56 +1,164 @@
 //! Probes Claude Code CLI launchability, Node 24 bridge readiness, and account auth status.
-//! Uses `claude auth status` with bounded timeouts and never exposes raw credentials or tokens.
+//! Emits independent structured diagnostics for system Node.js, bundled SDK bridge, and Claude CLI,
+//! and runs `claude auth status` under the instance's isolated `CLAUDE_CONFIG_DIR` and scrubbed env.
 
-use std::{path::Path, process::Stdio, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
 
 use serde_json::Value;
 use tokio::time::timeout;
 
 use doot_adapter_support::process;
-use doot_provider_api::{ProviderAuthStatus, ProviderSettings, ProviderStatus};
+use doot_provider_api::{
+    ProviderAuthStatus, ProviderDiagnosticItem, ProviderDiagnosticSeverity, ProviderSettings,
+    ProviderStatus,
+};
 
-use crate::{Paths, locate};
+use crate::{check_bridge_file, env, resolve_claude_binary, resolve_node_runtime};
 
 const AUTH_STATUS_TIMEOUT: Duration = Duration::from_secs(6);
 
-/// Probes Claude Code CLI version, Node/bridge requirements, and independent account login state.
+/// Probes system Node.js, bundled SDK bridge, Claude CLI binary, and isolated account auth status independently.
 pub(crate) async fn run_probe(bridge: &Path, settings: ProviderSettings) -> ProviderStatus {
-    let cli = async {
-        let paths = locate(bridge, &settings).await?;
-        let mut command = build_claude_command(&paths);
-        command.env("DISABLE_AUTOUPDATER", "1");
-        let version = process::read_version(command, "Claude Code").await?;
-        Ok::<_, String>((paths, version))
-    }
-    .await;
+    let mut diagnostics = Vec::with_capacity(3);
+    let mut first_error: Option<String> = None;
 
-    match cli {
-        Ok((paths, version)) => {
-            let auth = probe_auth(&paths).await;
-            ProviderStatus::available(version, Some(paths.claude), auth)
+    // 1. Check system Node.js (>= 24.0.0) independently.
+    let node_path = match resolve_node_runtime().await {
+        Ok((path, version)) => {
+            diagnostics.push(ProviderDiagnosticItem {
+                code: "claude_node".into(),
+                severity: ProviderDiagnosticSeverity::Info,
+                summary: format!("Node.js 已就绪 ({version})"),
+                detail: Some(path.to_string_lossy().into_owned()),
+            });
+            Some(path)
         }
-        Err(reason) => ProviderStatus::unavailable(reason),
+        Err(reason) => {
+            diagnostics.push(ProviderDiagnosticItem {
+                code: "claude_node".into(),
+                severity: ProviderDiagnosticSeverity::Error,
+                summary: reason.clone(),
+                detail: Some("请安装 Node.js 24 或更新版本并确保 `node` 在 PATH 中可用".into()),
+            });
+            if first_error.is_none() {
+                first_error = Some(reason);
+            }
+            None
+        }
+    };
+
+    // 2. Check bundled SDK bridge readability independently.
+    match check_bridge_file(bridge) {
+        Ok(()) => {
+            diagnostics.push(ProviderDiagnosticItem {
+                code: "claude_bridge".into(),
+                severity: ProviderDiagnosticSeverity::Info,
+                summary: "Claude SDK 桥接已就绪".into(),
+                detail: Some(bridge.to_string_lossy().into_owned()),
+            });
+        }
+        Err(reason) => {
+            diagnostics.push(ProviderDiagnosticItem {
+                code: "claude_bridge".into(),
+                severity: ProviderDiagnosticSeverity::Error,
+                summary: reason.clone(),
+                detail: Some(bridge.to_string_lossy().into_owned()),
+            });
+            if first_error.is_none() {
+                first_error = Some(reason);
+            }
+        }
     }
+
+    // 3. Check Claude CLI executable and `--version` independently (with isolated env).
+    let cli_outcome = probe_claude_cli(node_path.as_deref(), &settings).await;
+    let ready_cli = match cli_outcome {
+        Ok((claude_path, version)) => {
+            diagnostics.push(ProviderDiagnosticItem {
+                code: "claude_cli".into(),
+                severity: ProviderDiagnosticSeverity::Info,
+                summary: format!("Claude CLI 已就绪 ({version})"),
+                detail: Some(claude_path.to_string_lossy().into_owned()),
+            });
+            Some((claude_path, version))
+        }
+        Err(reason) => {
+            diagnostics.push(ProviderDiagnosticItem {
+                code: "claude_cli".into(),
+                severity: ProviderDiagnosticSeverity::Error,
+                summary: reason.clone(),
+                detail: None,
+            });
+            if first_error.is_none() {
+                first_error = Some(reason);
+            }
+            None
+        }
+    };
+
+    if let Some(reason) = first_error {
+        return ProviderStatus::Unavailable {
+            reason,
+            diagnostics: Some(diagnostics),
+        };
+    }
+
+    let (claude_path, version) = ready_cli.expect("ready_cli is Some when first_error is None");
+    let auth = probe_auth(&claude_path, node_path.as_deref(), &settings).await;
+    ProviderStatus::Available {
+        version,
+        executable_path: Some(claude_path),
+        auth,
+        diagnostics: Some(diagnostics),
+        capabilities: None,
+    }
+}
+
+/// Resolves and runs `claude --version` under the instance's scrubbed environment.
+async fn probe_claude_cli(
+    node_path: Option<&Path>,
+    settings: &ProviderSettings,
+) -> Result<(PathBuf, String), String> {
+    let claude = resolve_claude_binary(settings)?;
+    let mut command = build_claude_command(&claude, node_path)?;
+    env::apply_claude_env(&mut command, settings);
+    let version = process::read_version(command, "Claude Code").await?;
+    Ok((claude, version))
 }
 
 /// Builds a subprocess Command for the resolved Claude executable (native binary or Node script).
-fn build_claude_command(paths: &Paths) -> tokio::process::Command {
-    if process::is_node_script(&paths.claude) {
-        let mut command = process::command(&paths.node);
-        command.arg(&paths.claude);
-        command
+fn build_claude_command(
+    claude: &Path,
+    node_path: Option<&Path>,
+) -> Result<tokio::process::Command, String> {
+    if process::is_node_script(claude) {
+        let node = match node_path {
+            Some(path) => path.to_path_buf(),
+            None => process::resolve_executable("node", None, process::native_entry)?,
+        };
+        let mut command = process::command(&node);
+        command.arg(claude);
+        Ok(command)
     } else {
-        process::command(&paths.claude)
+        Ok(process::command(claude))
     }
 }
 
-/// Queries `claude auth status` with a bounded timeout to classify login status cleanly.
-async fn probe_auth(paths: &Paths) -> ProviderAuthStatus {
-    let mut command = build_claude_command(paths);
-    command
-        .args(["auth", "status"])
-        .env("DISABLE_AUTOUPDATER", "1")
-        .stdin(Stdio::null());
+/// Queries `claude auth status` with isolated `CLAUDE_CONFIG_DIR` and scrubbed env within a bounded timeout.
+async fn probe_auth(
+    claude: &Path,
+    node_path: Option<&Path>,
+    settings: &ProviderSettings,
+) -> ProviderAuthStatus {
+    let Ok(mut command) = build_claude_command(claude, node_path) else {
+        return ProviderAuthStatus::Unknown { detail: None };
+    };
+    command.args(["auth", "status"]).stdin(Stdio::null());
+    env::apply_claude_env(&mut command, settings);
     let Ok(Ok(output)) = timeout(AUTH_STATUS_TIMEOUT, command.output()).await else {
         return ProviderAuthStatus::Unknown { detail: None };
     };

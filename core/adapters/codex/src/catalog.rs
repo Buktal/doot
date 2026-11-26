@@ -10,7 +10,7 @@ use tokio::time::timeout;
 use doot_adapter_support::process::{self, JsonProcess};
 use doot_provider_api::{ModelInfo, ProviderCatalog, ProviderSettings};
 
-use crate::{Peer, locate};
+use crate::{Peer, home, locate};
 
 /// Bounded total time budget for one standalone `codex app-server` `model/list` probe.
 const CATALOG_PROBE_TIMEOUT: Duration = Duration::from_secs(12);
@@ -24,8 +24,13 @@ pub(crate) async fn run_list_catalog(
     settings: ProviderSettings,
 ) -> Result<ProviderCatalog, String> {
     let path = locate(&settings)?;
+    let resolved_home = home::prepare_codex_home(&settings);
     let mut command = process::cli_command(&path)?;
-    command.arg("app-server").current_dir(&workspace);
+    command
+        .args(&resolved_home.extra_args)
+        .arg("app-server")
+        .current_dir(&workspace);
+    home::apply_codex_env(&mut command, &settings, &resolved_home);
     let process = JsonProcess::spawn(command)?;
     let mut peer = Peer::new(process);
 
@@ -64,6 +69,7 @@ pub(crate) async fn run_list_catalog(
                 _ => break,
             }
         }
+        home::merge_custom_models(&mut models, home::custom_models(&settings));
         Ok::<ProviderCatalog, String>(ProviderCatalog {
             models,
             // Codex does not expose native interactive slash commands; do not fabricate Step 22 commands.

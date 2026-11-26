@@ -196,6 +196,7 @@ pub(crate) async fn run_list_catalog(
     settings: ProviderSettings,
 ) -> Result<ProviderCatalog, String> {
     let resolved = flavor.resolve_command(&settings)?;
+    let _temp_guard = resolved.temp_guard.clone();
     let command = build_spawn_command(&resolved, Some(&workspace))?;
     let (mut child, stdin, stdout) = process::spawn_piped(command)?;
     let peer = transport::bridge(stdin, stdout);
