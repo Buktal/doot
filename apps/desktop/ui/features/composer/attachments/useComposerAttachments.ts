@@ -4,7 +4,7 @@
  */
 import { useCallback, useMemo, useRef, useState } from "react";
 import { pickAttachments } from "@/agent/shell";
-import type { WorkspaceReference } from "@/agent/types";
+import type { ProviderCapabilities, WorkspaceReference } from "@/agent/types";
 import {
   extractClipboardFiles,
   readFileAsBase64,
@@ -29,6 +29,7 @@ const EMPTY_ATTACHMENTS: ComposerAttachmentItem[] = [];
 export interface UseComposerAttachmentsOptions {
   scopeKey: string;
   providerId: string;
+  capabilities?: ProviderCapabilities | null;
   workspacePath?: string | null;
   onDropWorkspaceReferences?: (references: WorkspaceReference[]) => void;
   disabled?: boolean;
@@ -38,6 +39,7 @@ export interface UseComposerAttachmentsOptions {
 export function useComposerAttachments({
   scopeKey,
   providerId,
+  capabilities: explicitCapabilities = null,
   workspacePath = null,
   onDropWorkspaceReferences,
   disabled = false,
@@ -178,8 +180,10 @@ export function useComposerAttachments({
   );
   const capabilities = useMemo(
     () =>
-      capabilitiesMap[providerId] ?? fallbackProviderCapabilities(providerId),
-    [capabilitiesMap, providerId],
+      explicitCapabilities ??
+      capabilitiesMap[providerId] ??
+      fallbackProviderCapabilities(providerId),
+    [capabilitiesMap, explicitCapabilities, providerId],
   );
   const providerWarnings = useMemo(
     () => evaluateProviderAttachmentWarnings(rawItems, capabilities),

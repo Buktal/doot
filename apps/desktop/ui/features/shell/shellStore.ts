@@ -5,23 +5,36 @@
 import { create } from "zustand";
 import {
   applySettingsPatch,
+  cloneProviderInstance as cloneHostProviderInstance,
+  createProviderInstance as createHostProviderInstance,
   DEFAULT_DESKTOP_SETTINGS,
   type DesktopSettings,
   type DesktopSettingsPatch,
+  deleteProviderInstance as deleteHostProviderInstance,
   getDesktopSettings,
   getHostInfo,
   type HostInfo,
   type LanguagePreference,
   openLocalLogDir,
+  setDefaultProviderInstance as setHostDefaultProviderInstance,
   type ThemePreference,
   updateDesktopSettings,
+  updateProviderInstance as updateHostProviderInstance,
 } from "@/agent/shell";
-import type { PermissionMode } from "@/agent/types";
+import type {
+  CreateProviderInstanceInput,
+  PermissionMode,
+  ProviderInstanceConfig,
+  UpdateProviderInstanceInput,
+} from "@/agent/types";
 import { useComposerAttachmentStore } from "@/features/composer";
-import type { CoreProviderId } from "@/features/providers/providerCatalog";
 import { applyLanguagePreference } from "@/lib/i18n";
 import { applyThemePreference } from "@/lib/theme";
-import { MAX_CACHED_THREADS, upsertLruRecord } from "@/lib/utils";
+import {
+  extractErrorMessage,
+  MAX_CACHED_THREADS,
+  upsertLruRecord,
+} from "@/lib/utils";
 import {
   type ComposerRichDraft,
   clearDraftTruncatedNotice,
@@ -60,7 +73,7 @@ interface ShellState {
   threadSendErrors: Record<string, string>;
   threadSendErrorOrder: string[];
   settingsSection: SettingsSection;
-  selectedSettingsProvider: CoreProviderId;
+  selectedSettingsInstanceId: string;
   settingsSearch: string;
   sidebarOpen: boolean;
   searchDialogOpen: boolean;
@@ -85,9 +98,9 @@ interface ShellState {
   setThreadSendError: (threadId: string, error: string | null) => void;
   clearThreadEphemeralState: (threadId: string) => void;
   setSettingsSection: (section: SettingsSection) => void;
-  openProviderSettings: (provider?: CoreProviderId) => void;
+  openProviderSettings: (instanceId?: string) => void;
   openArchiveSettings: () => void;
-  setSelectedSettingsProvider: (provider: CoreProviderId) => void;
+  setSelectedSettingsInstanceId: (instanceId: string) => void;
   setSettingsSearch: (query: string) => void;
   toggleSidebar: () => void;
   setSearchDialogOpen: (open: boolean) => void;
@@ -119,8 +132,20 @@ interface ShellState {
       lastReasoningEffort?: string | null;
     },
   ) => Promise<boolean>;
-  setDefaultProvider: (provider: CoreProviderId) => Promise<boolean>;
-  completeOnboarding: (defaultProvider?: CoreProviderId) => Promise<boolean>;
+  setDefaultProviderInstance: (instanceId: string | null) => Promise<boolean>;
+  createProviderInstance: (
+    input: CreateProviderInstanceInput,
+  ) => Promise<ProviderInstanceConfig | null>;
+  updateProviderInstance: (
+    input: UpdateProviderInstanceInput,
+  ) => Promise<ProviderInstanceConfig | null>;
+  cloneProviderInstance: (params: {
+    instanceId: string;
+    newId?: string | null;
+    displayName?: string | null;
+  }) => Promise<ProviderInstanceConfig | null>;
+  deleteProviderInstance: (instanceId: string) => Promise<boolean>;
+  completeOnboarding: (defaultInstanceId?: string) => Promise<boolean>;
   openLogDir: () => Promise<void>;
   setErrorKey: (key: string | null) => void;
   setErrorMessage: (message: string | null) => void;
@@ -150,7 +175,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
   threadSendErrors: {},
   threadSendErrorOrder: [],
   settingsSection: "appearance",
-  selectedSettingsProvider: "codex",
+  selectedSettingsInstanceId: "claude",
   settingsSearch: "",
   sidebarOpen: true,
   searchDialogOpen: false,
@@ -319,12 +344,15 @@ export const useShellStore = create<ShellState>((set, get) => ({
   setSettingsSection: (settingsSection) =>
     set({ activeView: "settings", settingsSection }),
 
-  // Jumps directly to the Providers settings section, optionally focusing a specific provider.
-  openProviderSettings: (provider) =>
+  // Jumps directly to the Providers settings section, optionally focusing a specific instance.
+  openProviderSettings: (instanceId) =>
     set((state) => ({
       activeView: "settings",
       settingsSection: "providers",
-      selectedSettingsProvider: provider ?? state.selectedSettingsProvider,
+      selectedSettingsInstanceId:
+        instanceId && instanceId in state.settings.providerInstances
+          ? instanceId
+          : state.selectedSettingsInstanceId,
     })),
 
   // Jumps directly to Settings -> Archive Management for storage inspection and cleanup.
@@ -334,9 +362,9 @@ export const useShellStore = create<ShellState>((set, get) => ({
       settingsSection: "archive",
     }),
 
-  // Selects which provider card is currently expanded inside Settings -> Providers.
-  setSelectedSettingsProvider: (selectedSettingsProvider) =>
-    set({ selectedSettingsProvider }),
+  // Selects which provider instance is currently expanded inside Settings -> Providers.
+  setSelectedSettingsInstanceId: (selectedSettingsInstanceId) =>
+    set({ selectedSettingsInstanceId }),
 
   // Updates the live search filter inside the settings navigation sidebar.
   setSettingsSearch: (settingsSearch) => set({ settingsSearch }),
@@ -432,15 +460,160 @@ export const useShellStore = create<ShellState>((set, get) => ({
       },
     }),
 
-  // Persists the user's preferred active provider for the workbench composer.
-  setDefaultProvider: async (provider) =>
-    commitSettingsPatch(get, set, { defaultProvider: provider }),
+  // Persists the user's preferred active provider instance for the workbench composer.
+  setDefaultProviderInstance: async (instanceId) => {
+    const previous = get().settings;
+    const normalized = instanceId?.trim() || null;
+    set({
+      settings: {
+        ...previous,
+        defaultProviderInstanceId: normalized,
+      },
+      errorKey: null,
+      errorMessage: null,
+    });
+    try {
+      const saved = await setHostDefaultProviderInstance(normalized);
+      set({ settings: saved });
+      return true;
+    } catch (error) {
+      set({
+        settings: previous,
+        errorKey: null,
+        errorMessage: extractErrorMessage(error) || null,
+      });
+      if (!extractErrorMessage(error)) {
+        set({ errorKey: "errors.saveSettingsFailed" });
+      }
+      return false;
+    }
+  },
 
-  // Atomically marks onboarding finished and optionally records the chosen default provider.
-  completeOnboarding: async (defaultProvider) =>
+  // Creates a new named provider instance via host IPC and selects it in Settings.
+  createProviderInstance: async (input) => {
+    try {
+      const created = await createHostProviderInstance(input);
+      set((state) => ({
+        settings: {
+          ...state.settings,
+          providerInstances: {
+            ...state.settings.providerInstances,
+            [created.id]: created,
+          },
+        },
+        selectedSettingsInstanceId: created.id,
+        errorKey: null,
+        errorMessage: null,
+      }));
+      return created;
+    } catch (error) {
+      const msg = extractErrorMessage(error);
+      set({
+        errorKey: msg ? null : "errors.saveSettingsFailed",
+        errorMessage: msg || null,
+      });
+      return null;
+    }
+  },
+
+  // Updates an existing provider instance with 3-state secret patch handling via host IPC.
+  updateProviderInstance: async (input) => {
+    try {
+      const updated = await updateHostProviderInstance(input);
+      set((state) => ({
+        settings: {
+          ...state.settings,
+          providerInstances: {
+            ...state.settings.providerInstances,
+            [updated.id]: updated,
+          },
+        },
+        errorKey: null,
+        errorMessage: null,
+      }));
+      return updated;
+    } catch (error) {
+      const msg = extractErrorMessage(error);
+      set({
+        errorKey: msg ? null : "errors.saveSettingsFailed",
+        errorMessage: msg || null,
+      });
+      return null;
+    }
+  },
+
+  // Clones an existing provider instance without sharing stored secret references.
+  cloneProviderInstance: async (params) => {
+    try {
+      const cloned = await cloneHostProviderInstance(params);
+      set((state) => ({
+        settings: {
+          ...state.settings,
+          providerInstances: {
+            ...state.settings.providerInstances,
+            [cloned.id]: cloned,
+          },
+        },
+        selectedSettingsInstanceId: cloned.id,
+        errorKey: null,
+        errorMessage: null,
+      }));
+      return cloned;
+    } catch (error) {
+      const msg = extractErrorMessage(error);
+      set({
+        errorKey: msg ? null : "errors.saveSettingsFailed",
+        errorMessage: msg || null,
+      });
+      return null;
+    }
+  },
+
+  // Deletes a custom provider instance, clears its secret files on the host, and adjusts active selection.
+  deleteProviderInstance: async (instanceId) => {
+    try {
+      await deleteHostProviderInstance(instanceId);
+      set((state) => {
+        const nextInstances = { ...state.settings.providerInstances };
+        delete nextInstances[instanceId];
+        const remainingIds = Object.keys(nextInstances);
+        const nextSelected =
+          state.selectedSettingsInstanceId === instanceId
+            ? (remainingIds[0] ?? "claude")
+            : state.selectedSettingsInstanceId;
+        const nextDefault =
+          state.settings.defaultProviderInstanceId === instanceId
+            ? null
+            : state.settings.defaultProviderInstanceId;
+        return {
+          settings: {
+            ...state.settings,
+            providerInstances: nextInstances,
+            defaultProviderInstanceId: nextDefault,
+          },
+          selectedSettingsInstanceId: nextSelected,
+          errorKey: null,
+          errorMessage: null,
+        };
+      });
+      return true;
+    } catch (error) {
+      const msg = extractErrorMessage(error);
+      set({
+        errorKey: msg ? null : "errors.saveSettingsFailed",
+        errorMessage: msg || null,
+      });
+      return false;
+    }
+  },
+
+  // Atomically marks onboarding finished and optionally records the chosen default provider instance.
+  completeOnboarding: async (defaultInstanceId) =>
     commitSettingsPatch(get, set, {
       onboardingDismissed: true,
-      ...(defaultProvider ? { defaultProvider } : {}),
+      ...(defaultInstanceId
+        ? { defaultProviderInstanceId: defaultInstanceId }
+        : {}),
     }),
 
   // Requests the desktop host to open the writable local log directory.

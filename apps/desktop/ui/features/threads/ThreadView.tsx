@@ -21,10 +21,6 @@ import {
   useComposerAttachmentStore,
   useComposerAttachments,
 } from "@/features/composer";
-import {
-  CORE_PROVIDER_IDS,
-  type CoreProviderId,
-} from "@/features/providers/providerCatalog";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { useShellStore } from "@/features/shell/shellStore";
 import { useStorageQuota } from "@/features/storage/useStorageQuota";
@@ -151,6 +147,7 @@ export function ThreadView({
   const attachments = useComposerAttachments({
     scopeKey: thread.id,
     providerId: projectedThread.provider.provider,
+    capabilities: snapshot?.capabilities ?? null,
     workspacePath: resolvedWorkspacePath,
     onDropWorkspaceReferences: (refs) => {
       for (const ref of refs) {
@@ -461,7 +458,9 @@ export function ThreadView({
         thread={projectedThread}
         workspacePath={workspace?.path ?? projectedThread.workspace}
         providerLabel={providerLabel}
+        providerCapabilities={snapshot?.capabilities ?? null}
         isArchived={isArchived}
+        isInstanceDeleted={isInstanceDeleted}
         isRestoringArchive={actions.isRestoringArchive}
         quotaReadOnly={quotaReadOnly}
         hiddenByInteraction={!isArchived && pendingRequests.length > 0}
@@ -486,13 +485,7 @@ export function ThreadView({
         onRestoreArchived={() => void actions.handleRestoreArchived()}
         onOpenArchiveSettings={openArchiveSettings}
         onOpenProviderSettings={() => {
-          const providerId = projectedThread.provider.provider;
-          const coreProvider = (
-            CORE_PROVIDER_IDS as readonly string[]
-          ).includes(providerId)
-            ? (providerId as CoreProviderId)
-            : undefined;
-          openProviderSettings(coreProvider);
+          openProviderSettings(projectedThread.instanceId);
         }}
         onPermissionModeChange={(mode) =>
           void actions.handleChangePermissionMode(mode)

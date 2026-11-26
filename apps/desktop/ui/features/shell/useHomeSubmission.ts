@@ -21,7 +21,6 @@ import {
   useComposerAttachmentStore,
   validateReferencesBeforeSubmit,
 } from "@/features/composer";
-import type { CoreProviderId } from "@/features/providers/providerCatalog";
 import {
   dispatchIdempotentTurn,
   type TurnSubmitGuard,
@@ -38,7 +37,7 @@ export interface UseHomeSubmissionParams {
   hasDraft: boolean;
   draft: string;
   richDraft: ComposerRichDraftPayload | null;
-  providerId: CoreProviderId;
+  instanceId: string;
   permissionMode: PermissionMode;
   modelId: string | null;
   reasoningEffort: string | null;
@@ -47,7 +46,7 @@ export interface UseHomeSubmissionParams {
   openWorkspaceWithPicker: () => Promise<unknown>;
   createWorkspaceThread: (params: {
     workspace: Workspace;
-    providerId: CoreProviderId;
+    instanceId: string;
     permissionMode: PermissionMode;
     modelId: string | null;
     reasoningEffort: string | null;
@@ -85,7 +84,7 @@ export function useHomeSubmission(params: UseHomeSubmissionParams) {
       hasDraft,
       draft,
       richDraft,
-      providerId,
+      instanceId,
       permissionMode,
       modelId,
       reasoningEffort,
@@ -120,7 +119,7 @@ export function useHomeSubmission(params: UseHomeSubmissionParams) {
     if (!hasDraft) {
       const created = await createWorkspaceThread({
         workspace: activeWorkspace,
-        providerId,
+        instanceId,
         permissionMode,
         modelId,
         reasoningEffort,
@@ -168,7 +167,7 @@ export function useHomeSubmission(params: UseHomeSubmissionParams) {
 
       const created = await createWorkspaceThread({
         workspace: activeWorkspace,
-        providerId,
+        instanceId,
         permissionMode,
         modelId,
         reasoningEffort,
@@ -206,8 +205,8 @@ export function useHomeSubmission(params: UseHomeSubmissionParams) {
           if (attachmentsToSend.length > 0) {
             clearSubmittedAttachments();
           }
-          // Persist the provider's execution defaults only after a turn submits successfully.
-          void setProviderExecutionDefaults(providerId, {
+          // Persist the provider instance's execution defaults only after a turn submits successfully.
+          void setProviderExecutionDefaults(instanceId, {
             lastPermissionMode: permissionMode,
             lastModelId: modelId,
             lastReasoningEffort: reasoningEffort,

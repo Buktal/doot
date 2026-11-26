@@ -10,6 +10,37 @@ import type { ProviderAuthStatus, ProviderCatalogSnapshot } from "./types";
 /** Tauri event channel emitted by `antigravity_auth.rs` during in-app OAuth login. */
 export const ANTIGRAVITY_AUTH_EVENT = "doot://antigravity-auth-event";
 
+interface PreviewAntigravityAuthHandlers {
+  startLogin?: (instanceId: string) => Promise<AntigravityLoginStartResult>;
+  cancelLogin?: (instanceId: string) => Promise<boolean>;
+  logout?: (instanceId: string) => Promise<ProviderAuthStatus>;
+  refreshModels?: (params: {
+    instanceId: string;
+    workspacePath: string;
+  }) => Promise<ProviderCatalogSnapshot>;
+}
+
+const previewAuthListeners = new Set<(event: AntigravityAuthEvent) => void>();
+let previewAuthHandlers: PreviewAntigravityAuthHandlers | null = null;
+
+// Registers optional non-Tauri test interceptors for Antigravity auth and model-refresh commands.
+export function setPreviewAntigravityAuthHandlers(
+  handlers: PreviewAntigravityAuthHandlers | null,
+): void {
+  if (isTauri()) return;
+  previewAuthHandlers = handlers;
+}
+
+// Emits a synthetic Antigravity auth event to registered non-Tauri preview listeners in tests.
+export function emitPreviewAntigravityAuthEvent(
+  event: AntigravityAuthEvent,
+): void {
+  if (isTauri()) return;
+  for (const listener of previewAuthListeners) {
+    listener(event);
+  }
+}
+
 /** Immediate result returned when an Antigravity OAuth login flow starts. */
 export interface AntigravityLoginStartResult {
   instanceId: string;
@@ -72,6 +103,9 @@ export function startAntigravityLogin(
   instanceId: string,
 ): Promise<AntigravityLoginStartResult> {
   if (!isTauri()) {
+    if (previewAuthHandlers?.startLogin) {
+      return previewAuthHandlers.startLogin(instanceId);
+    }
     return Promise.resolve({ instanceId, started: false });
   }
   return invoke<AntigravityLoginStartResult>("antigravity_start_login", {
@@ -82,6 +116,9 @@ export function startAntigravityLogin(
 // Cancels an active in-app Antigravity OAuth login flow and terminates its child process tree.
 export function cancelAntigravityLogin(instanceId: string): Promise<boolean> {
   if (!isTauri()) {
+    if (previewAuthHandlers?.cancelLogin) {
+      return previewAuthHandlers.cancelLogin(instanceId);
+    }
     return Promise.resolve(false);
   }
   return invoke<boolean>("antigravity_cancel_login", { instanceId });
@@ -92,6 +129,9 @@ export function logoutAntigravity(
   instanceId: string,
 ): Promise<ProviderAuthStatus> {
   if (!isTauri()) {
+    if (previewAuthHandlers?.logout) {
+      return previewAuthHandlers.logout(instanceId);
+    }
     return Promise.resolve({ status: "unauthenticated", detail: null });
   }
   return invoke<ProviderAuthStatus>("antigravity_logout", { instanceId });
@@ -103,6 +143,9 @@ export function refreshAntigravityModels(params: {
   workspacePath: string;
 }): Promise<ProviderCatalogSnapshot> {
   if (!isTauri()) {
+    if (previewAuthHandlers?.refreshModels) {
+      return previewAuthHandlers.refreshModels(params);
+    }
     return Promise.resolve({
       models: [],
       slashCommands: [],
@@ -122,7 +165,10 @@ export function subscribeAntigravityAuthEvents(
   onEvent: (event: AntigravityAuthEvent) => void,
 ): Promise<UnlistenFn> {
   if (!isTauri()) {
-    return Promise.resolve(() => {});
+    previewAuthListeners.add(onEvent);
+    return Promise.resolve(() => {
+      previewAuthListeners.delete(onEvent);
+    });
   }
   return listen<unknown>(ANTIGRAVITY_AUTH_EVENT, (event) => {
     if (isAntigravityAuthEvent(event.payload)) {

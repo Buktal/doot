@@ -3,6 +3,7 @@
  * or the single-shell prompt composer with draft truncation warnings, send errors, and Send/Stop action controls.
  */
 import {
+  AlertTriangle,
   Archive,
   ArrowRight,
   ArrowUp,
@@ -13,7 +14,11 @@ import {
 } from "lucide-react";
 import { type RefObject, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { PermissionMode, Thread } from "@/agent/types";
+import type {
+  PermissionMode,
+  ProviderCapabilities,
+  Thread,
+} from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import {
@@ -39,7 +44,9 @@ interface ThreadComposerAreaProps {
   thread: Thread;
   workspacePath: string | null;
   providerLabel: string;
+  providerCapabilities?: ProviderCapabilities | null;
   isArchived: boolean;
+  isInstanceDeleted?: boolean;
   isRestoringArchive: boolean;
   quotaReadOnly: boolean;
   hiddenByInteraction?: boolean;
@@ -92,7 +99,9 @@ export function ThreadComposerArea({
   thread,
   workspacePath,
   providerLabel,
+  providerCapabilities = null,
   isArchived,
+  isInstanceDeleted = false,
   isRestoringArchive,
   quotaReadOnly,
   hiddenByInteraction = false,
@@ -184,6 +193,31 @@ export function ThreadComposerArea({
                 <RotateCcw className="size-3.5" />
               )}
               <span>{t("archive.restoreToContinue")}</span>
+            </Button>
+          )}
+        </div>
+      ) : isInstanceDeleted ? (
+        <div
+          data-testid="deleted-instance-composer-readonly"
+          className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning bg-warning-surface px-4 py-3 text-warning-surface-foreground"
+        >
+          <div className="flex min-w-0 items-center gap-2 text-ui-control">
+            <AlertTriangle className="size-4 shrink-0 text-warning" />
+            <span>
+              {t("thread.instanceDeletedComposerNotice", {
+                instance: providerLabel,
+              })}
+            </span>
+          </div>
+          {onOpenProviderSettings && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onOpenProviderSettings}
+              className="shrink-0 border-warning bg-card text-ui-xs text-foreground hover:bg-surface-hover"
+            >
+              {t("home.manageProviders")}
             </Button>
           )}
         </div>
@@ -307,6 +341,7 @@ export function ThreadComposerArea({
 
           <ComposerToolbar
             providerSettings={thread.provider}
+            providerCapabilities={providerCapabilities}
             providerLabel={providerLabel}
             workspacePath={workspacePath}
             workspaceAvailable={Boolean(workspacePath?.trim())}
