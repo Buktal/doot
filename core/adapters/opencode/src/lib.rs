@@ -1,48 +1,36 @@
-// OpenCode adapter: spawns `opencode serve` on demand or connects to the server URL from
-// instance settings, picks the 1.x / 2.x protocol modules by version, and shares HTTP / SSE
-// and process supervision.
+//! OpenCode 2.x native HTTP/SSE adapter: spawns and shares `opencode serve` across local
+//! instance threads or connects to a remote 2.x server with Basic Auth, explicitly rejecting
+//! legacy OpenCode 1.x binaries and servers with upgrade guidance.
+
+mod catalog;
+mod events;
 mod http;
 mod interaction;
+mod policy;
+mod session;
 
-use std::{
-    collections::HashMap,
-    path::PathBuf,
-    sync::{Arc, Weak},
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::{path::PathBuf, sync::Arc};
 
-use reqwest::Method;
-use serde_json::{Value, json};
-use tokio::{
-    sync::{Mutex, mpsc},
-    time::timeout,
-};
-use uuid::Uuid;
+use tokio::sync::mpsc;
 
-use doot_adapter_support::{
-    process::{self, ManagedChild},
-    session,
-    turn::{NativeOutcome, TurnDriver},
-};
 use doot_provider_api::{
-    InteractionReply, InteractionRequest, ProviderAdapter, ProviderAuthStatus,
-    ProviderCapabilities, ProviderCommand, ProviderDescription, ProviderEvent, ProviderFuture,
-    ProviderSession, ProviderSettings, ProviderStatus, SessionContext, WorkspaceBinding,
+    ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderCatalog,
+    ProviderDescription, ProviderDriverConfig, ProviderEvent, ProviderFuture, ProviderSession,
+    ProviderSettings, ProviderStatus, SessionContext, WorkspaceBinding,
 };
-use http::{Endpoint, Generation, Sse};
-use interaction::PendingRequest;
 
+use http::LocalServers;
+
+/// Per-image inline byte cap advertised by OpenCode 2.x (10 MiB).
+pub(crate) const OPENCODE_MAX_INLINE_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
+
+/// Cumulative per-turn inline image byte cap advertised by OpenCode 2.x (20 MiB).
+pub(crate) const OPENCODE_MAX_INLINE_TOTAL_BYTES: u64 = 20 * 1024 * 1024;
+
+/// Protocol adapter exclusively targeting OpenCode 2.x over native HTTP and SSE.
 #[derive(Default)]
 pub struct OpenCodeAdapter {
     local_servers: Arc<LocalServers>,
-}
-
-type LocalServers = Mutex<HashMap<PathBuf, Weak<LocalServer>>>;
-
-struct LocalServer {
-    endpoint: Endpoint,
-    generation: Generation,
-    child: Mutex<ManagedChild>,
 }
 
 impl ProviderAdapter for OpenCodeAdapter {
@@ -58,444 +46,104 @@ impl ProviderAdapter for OpenCodeAdapter {
                 approval: true,
                 question: true,
                 resume: true,
-                ..ProviderCapabilities::default()
+                image_inline: true,
+                pdf_inline: false,
+                max_inline_attachment_bytes: Some(OPENCODE_MAX_INLINE_IMAGE_BYTES),
+                max_inline_total_bytes: Some(OPENCODE_MAX_INLINE_TOTAL_BYTES),
+                model_catalog: true,
+                slash_commands: true,
+                hot_switch_model: true,
+                hot_switch_permission: true,
             },
         }
     }
 
-    // Connection rules: the server URL accepts only credential-free, query- and fragment-free http/https hosts, stored after normalization.
+    /// Normalizes and validates OpenCode server URLs across both `driver_config` and top-level `server_url`.
     fn normalize_settings(
         &self,
         mut settings: ProviderSettings,
     ) -> Result<ProviderSettings, String> {
-        let Some(url) = settings
-            .server_url
-            .as_deref()
-            .filter(|url| !url.trim().is_empty())
-        else {
+        let Some(raw_url) = http::effective_server_url(&settings).map(ToOwned::to_owned) else {
             settings.server_url = None;
+            if let Some(ProviderDriverConfig::OpenCode(cfg)) = settings.driver_config.as_mut() {
+                cfg.server_url = None;
+            }
             return Ok(settings);
         };
-        let url = reqwest::Url::parse(url.trim()).map_err(|_| "服务地址格式无效".to_string())?;
-        if !matches!(url.scheme(), "http" | "https")
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || url.host_str().is_none()
-        {
-            return Err("服务地址仅支持不含凭据与参数的 HTTP/HTTPS 地址".into());
+        let normalized: String = http::parse_server_url(&raw_url)?.into();
+        settings.server_url = Some(normalized.clone());
+        if let Some(ProviderDriverConfig::OpenCode(cfg)) = settings.driver_config.as_mut() {
+            cfg.server_url = Some(normalized);
         }
-        settings.server_url = Some(url.into());
         Ok(settings)
     }
 
-    // The workspace of a remote connection is interpreted remotely; a locally served directory is canonicalized and checked by the runtime.
+    /// Remote OpenCode servers interpret workspace paths remotely; local servers use canonical local paths.
     fn workspace_binding(&self, settings: &ProviderSettings) -> WorkspaceBinding {
-        match settings.server_url.as_deref() {
-            Some(url) if !url.trim().is_empty() => WorkspaceBinding::Remote,
-            _ => WorkspaceBinding::Local,
+        match http::effective_server_url(settings) {
+            Some(_) => WorkspaceBinding::Remote,
+            None => WorkspaceBinding::Local,
         }
     }
 
+    /// Probes local CLI or remote server availability and rejects OpenCode 1.x with upgrade diagnostics.
     fn probe(&self, settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
         Box::pin(async move {
-            let result: Result<_, String> = async {
-                if let Some(url) = settings.server_url.as_deref().filter(|url| !url.is_empty()) {
-                    let (_, version) = Endpoint::external(url)?.version(None).await?;
-                    return Ok((version, None));
+            let result = if let Some(url) = http::effective_server_url(&settings) {
+                match http::Endpoint::external(url, settings.runtime.server_password.as_deref()) {
+                    Ok(endpoint) => endpoint
+                        .probe_v2_version()
+                        .await
+                        .map(|version| (version, None)),
+                    Err(error) => Err(http::ProbeError::message(error)),
                 }
-                let path = http::locate(&settings)?;
-                let version =
-                    process::read_version(process::cli_command(&path)?, "OpenCode").await?;
-                Generation::from_version(&version)?;
-                Ok((version, Some(path)))
-            }
-            .await;
+            } else {
+                http::probe_local_cli(&settings)
+                    .await
+                    .map(|(path, version)| (version, Some(path)))
+            };
+
             match result {
                 Ok((version, executable_path)) => ProviderStatus::available(
                     version,
                     executable_path,
                     ProviderAuthStatus::Unknown { detail: None },
                 ),
-                Err(reason) => ProviderStatus::unavailable(reason),
+                Err(error) => ProviderStatus::Unavailable {
+                    reason: error.message,
+                    diagnostics: error.diagnostics,
+                },
             }
         })
     }
 
+    /// Queries OpenCode 2.x models, provider display names, and native slash commands on demand.
+    fn list_catalog(
+        &self,
+        workspace: PathBuf,
+        settings: ProviderSettings,
+    ) -> ProviderFuture<Result<ProviderCatalog, String>> {
+        let servers = self.local_servers.clone();
+        Box::pin(async move { catalog::run_list_catalog(&servers, workspace, settings).await })
+    }
+
+    /// Opens or resumes an OpenCode 2.x session and spawns its bidirectional command/SSE driver task.
     fn connect(&self, context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>> {
         let servers = self.local_servers.clone();
         Box::pin(async move {
             let (commands, input) = mpsc::channel(64);
             let (output, events) = mpsc::channel(128);
             tokio::spawn(async move {
-                let result = match open(context, output.clone(), &servers).await {
+                let result = match session::open(context, output.clone(), &servers).await {
                     Ok((mut session, _server)) => session.run(input).await,
                     Err(reason) => Err(reason),
                 };
-                let reason = result.err().unwrap_or_else(|| "OpenCode 会话已关闭".into());
+                let reason = result
+                    .err()
+                    .unwrap_or_else(|| "OpenCode 会话已关闭".into());
                 let _ = output.send(ProviderEvent::Disconnected { reason }).await;
             });
             Ok(ProviderSession { commands, events })
         })
-    }
-}
-
-async fn open(
-    context: SessionContext,
-    events: mpsc::Sender<ProviderEvent>,
-    servers: &LocalServers,
-) -> Result<(Session, Option<Arc<LocalServer>>), String> {
-    let (mut api, server, generation) = if let Some(url) = context.settings.server_url.as_deref() {
-        let api = Endpoint::external(url)?;
-        let (generation, _) = api.version(None).await?;
-        (api, None, generation)
-    } else {
-        let path = http::locate(&context.settings)?;
-        let mut servers = servers.lock().await;
-        let existing = servers.get(&path).and_then(Weak::upgrade);
-        let server = if let Some(server) = existing
-            && server.child.lock().await.try_wait().ok() == Some(None)
-        {
-            server
-        } else {
-            let (endpoint, child, generation) = http::launch(&path, &context.workspace).await?;
-            let server = Arc::new(LocalServer {
-                endpoint,
-                generation,
-                child: Mutex::new(child),
-            });
-            servers.insert(path, Arc::downgrade(&server));
-            server
-        };
-        (
-            server.endpoint.clone(),
-            Some(server.clone()),
-            server.generation,
-        )
-    };
-    let directory = context
-        .workspace
-        .to_str()
-        .ok_or("工作目录无法用 UTF-8 表示")?;
-    if generation == Generation::V1 {
-        api.directory = Some(directory.into());
-    }
-    let stream = api.events(generation).await?;
-    let mut route = generation.session_route();
-    let response = if let Some(id) = context.native_session.as_deref() {
-        route.push(id);
-        api.call(Method::GET, &route, None).await?
-    } else {
-        let body = match generation {
-            Generation::V1 => json!({}),
-            Generation::V2 => json!({ "location": { "directory": directory } }),
-        };
-        api.call(Method::POST, &route, Some(body)).await?
-    };
-    let id = response["id"]
-        .as_str()
-        .ok_or("OpenCode 未返回原生会话 ID")?;
-    if context
-        .native_session
-        .as_deref()
-        .is_some_and(|expected| expected != id)
-    {
-        return Err("OpenCode 返回了未绑定的会话".into());
-    }
-    let session = Session {
-        api,
-        stream,
-        generation,
-        id: id.into(),
-        events,
-        turn: None,
-    };
-    Ok((session, server))
-}
-
-struct Session {
-    api: Endpoint,
-    stream: Sse,
-    generation: Generation,
-    id: String,
-    events: mpsc::Sender<ProviderEvent>,
-    turn: Option<Turn>,
-}
-
-struct Turn {
-    driver: TurnDriver<PendingRequest>,
-    user_message: Option<String>,
-}
-
-impl Session {
-    async fn run(&mut self, mut input: mpsc::Receiver<ProviderCommand>) -> Result<(), String> {
-        loop {
-            tokio::select! {
-                command = input.recv() => match command {
-                    Some(ProviderCommand::Start { turn_id, input }) => self.start(turn_id, input.prompt).await?,
-                    Some(ProviderCommand::Interrupt { turn_id }) => self.interrupt(turn_id).await?,
-                    Some(ProviderCommand::Respond { request_id, reply }) => self.respond(request_id, reply).await?,
-                    Some(ProviderCommand::Shutdown) | None => {
-                        if let Some(id) = self.turn.as_ref().map(|turn| turn.driver.id()) {
-                            let _ = timeout(Duration::from_secs(2), self.interrupt(id)).await;
-                        }
-                        return Ok(());
-                    }
-                },
-                frame = self.stream.next() => match frame? {
-                    Some(event) => self.receive(event).await?,
-                    None if self.turn.is_none() => self.stream = self.api.events(self.generation).await?,
-                    None => return Err("OpenCode 事件流断开。可从已保存会话继续。".into()),
-                },
-            }
-        }
-    }
-
-    fn route<'a>(&'a self, suffix: &'a [&'a str]) -> Vec<&'a str> {
-        let mut route = self.generation.session_route();
-        route.push(&self.id);
-        route.extend(suffix);
-        route
-    }
-
-    async fn start(&mut self, turn_id: Uuid, prompt: String) -> Result<(), String> {
-        if self.turn.is_some() {
-            return Err("OpenCode 已有正在执行的轮次".into());
-        }
-        self.emit(ProviderEvent::SessionBound {
-            turn_id,
-            native_session: self.id.clone(),
-        })
-        .await?;
-        let mut user_message = None;
-        match self.generation {
-            Generation::V1 => {
-                let millis = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_millis();
-                let id = format!(
-                    "msg_{millis:012x}{}",
-                    &Uuid::new_v4().simple().to_string()[..14]
-                );
-                self.api
-                    .call(
-                        Method::POST,
-                        &self.route(&["prompt_async"]),
-                        Some(json!({
-                            "messageID": id,
-                            "parts": [{ "type": "text", "text": prompt }],
-                        })),
-                    )
-                    .await?;
-                user_message = Some(id);
-            }
-            Generation::V2 => {
-                self.api
-                    .call(
-                        Method::POST,
-                        &self.route(&["prompt"]),
-                        Some(json!({ "text": prompt })),
-                    )
-                    .await?;
-            }
-        }
-        self.turn = Some(Turn {
-            driver: TurnDriver::new(turn_id),
-            user_message,
-        });
-        Ok(())
-    }
-
-    async fn interrupt(&mut self, turn_id: Uuid) -> Result<(), String> {
-        let Some(turn) = self
-            .turn
-            .as_mut()
-            .filter(|turn| turn.driver.id() == turn_id && !turn.driver.is_stopping())
-        else {
-            return Ok(());
-        };
-        turn.driver.mark_stopping();
-        let operation = if self.generation == Generation::V1 {
-            "abort"
-        } else {
-            "interrupt"
-        };
-        let response = self
-            .api
-            .call(Method::POST, &self.route(&[operation]), None)
-            .await?;
-        if response["interrupted"] == false || response == false {
-            self.finish(NativeOutcome::Interrupted).await?;
-        }
-        Ok(())
-    }
-
-    async fn respond(&mut self, request_id: Uuid, reply: InteractionReply) -> Result<(), String> {
-        let Some(request) = self
-            .turn
-            .as_mut()
-            .and_then(|turn| turn.driver.take_request(request_id))
-        else {
-            return Ok(());
-        };
-        interaction::reply(&self.api, &self.id, self.generation, request, reply).await
-    }
-
-    async fn receive(&mut self, event: Value) -> Result<(), String> {
-        let event = event.get("payload").unwrap_or(&event);
-        let kind = event["type"].as_str().unwrap_or_default();
-        let data = match self.generation {
-            Generation::V1 => &event["properties"],
-            Generation::V2 => &event["data"],
-        };
-        let session = data["sessionID"]
-            .as_str()
-            .or_else(|| data["part"]["sessionID"].as_str())
-            .or_else(|| data["form"]["sessionID"].as_str());
-        if session != Some(self.id.as_str()) || self.turn.is_none() {
-            return Ok(());
-        }
-        match kind {
-            "session.status" if data["status"]["type"] == "busy" => self.started().await?,
-            "session.execution.started" => self.started().await?,
-            "session.idle" => self.settle_if_active().await?,
-            "session.status" if data["status"]["type"] == "idle" => self.settle_if_active().await?,
-            "session.execution.succeeded" => self.finish(NativeOutcome::Completed).await?,
-            "session.execution.interrupted" => self.finish(NativeOutcome::Interrupted).await?,
-            "session.execution.failed" | "session.error" => {
-                let error = data["error"]["message"]
-                    .as_str()
-                    .or_else(|| data["error"]["data"]["message"].as_str())
-                    .or_else(|| data["error"].as_str())
-                    .unwrap_or("OpenCode 未能完成本轮");
-                self.finish(NativeOutcome::Failed(error.into())).await?;
-            }
-            "message.part.delta" if data["field"] == "text" && self.is_assistant(data) => {
-                if let (Some(key), Some(text)) = (data["partID"].as_str(), data["delta"].as_str()) {
-                    self.text(key, text, true).await?;
-                }
-            }
-            "message.part.updated"
-                if data["part"]["type"] == "text" && self.is_assistant(&data["part"]) =>
-            {
-                if let (Some(key), Some(text)) =
-                    (data["part"]["id"].as_str(), data["part"]["text"].as_str())
-                {
-                    self.text(key, text, false).await?;
-                }
-            }
-            "session.text.delta" | "session.text.ended" => {
-                let key = format!("{}:{}", data["assistantMessageID"], data["ordinal"]);
-                let delta = kind == "session.text.delta";
-                let field = if delta { "delta" } else { "text" };
-                if let Some(text) = data[field].as_str() {
-                    self.text(&key, text, delta).await?;
-                }
-            }
-            "permission.asked" | "question.asked" | "form.created" => {
-                if let Some((interaction, pending)) =
-                    interaction::decode(kind, data, self.generation)
-                {
-                    let turn = self.turn.as_mut().expect("active turn");
-                    if turn.driver.is_stopping()
-                        || turn
-                            .driver
-                            .find_request_where(|r| r.id == pending.id)
-                            .is_some()
-                    {
-                        return Ok(());
-                    }
-                    let request = InteractionRequest {
-                        id: Uuid::new_v4(),
-                        turn_id: turn.driver.id(),
-                        interaction,
-                    };
-                    turn.driver.open_request(request.id, pending);
-                    self.emit(ProviderEvent::InteractionOpened { request })
-                        .await?;
-                }
-            }
-            "permission.replied" | "question.replied" | "question.rejected" | "form.replied"
-            | "form.cancelled" => {
-                let native_id = data["requestID"]
-                    .as_str()
-                    .or_else(|| data["formID"].as_str());
-                if let Some(native_id) = native_id {
-                    let turn = self.turn.as_mut().expect("active turn");
-                    if let Some(request_id) = turn.driver.find_request_where(|r| r.id == native_id)
-                    {
-                        turn.driver.take_request(request_id);
-                        self.emit(ProviderEvent::InteractionClosed { request_id })
-                            .await?;
-                    }
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn is_assistant(&self, data: &Value) -> bool {
-        data["messageID"].as_str().is_some_and(|id| {
-            self.turn
-                .as_ref()
-                .is_some_and(|turn| Some(id) != turn.user_message.as_deref())
-        })
-    }
-
-    // Appends to or reconciles a text block: ensure TurnStarted first, then forward the TextDelta produced by the skeleton.
-    async fn text(&mut self, key: &str, text: &str, delta: bool) -> Result<(), String> {
-        if text.is_empty() {
-            return Ok(());
-        }
-        self.started().await?;
-        let event = self
-            .turn
-            .as_mut()
-            .and_then(|turn| turn.driver.push_text(key, text, delta));
-        if let Some(event) = event {
-            self.emit(event).await?;
-        }
-        Ok(())
-    }
-
-    // Emits TurnStarted on the first real output; the skeleton guarantees it fires once.
-    async fn started(&mut self) -> Result<(), String> {
-        let event = self
-            .turn
-            .as_mut()
-            .and_then(|turn| turn.driver.mark_started());
-        if let Some(event) = event {
-            self.emit(event).await?;
-        }
-        Ok(())
-    }
-
-    // Idle settlement: a stopping turn finishes as interrupted, a started turn finishes as completed.
-    async fn settle_if_active(&mut self) -> Result<(), String> {
-        if let Some(turn) = self.turn.as_ref() {
-            if turn.driver.is_stopping() {
-                return self.finish(NativeOutcome::Interrupted).await;
-            }
-            if turn.driver.has_started() {
-                return self.finish(NativeOutcome::Completed).await;
-            }
-        }
-        Ok(())
-    }
-
-    // Finishes the current turn by the single terminal-state rule.
-    async fn finish(&mut self, outcome: NativeOutcome) -> Result<(), String> {
-        if let Some(turn) = self.turn.take() {
-            let event = turn.driver.finish(outcome);
-            self.emit(event).await?;
-        }
-        Ok(())
-    }
-
-    async fn emit(&self, event: ProviderEvent) -> Result<(), String> {
-        session::emit(&self.events, "OpenCode", event).await
     }
 }
