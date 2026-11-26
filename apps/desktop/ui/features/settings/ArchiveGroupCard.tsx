@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 import {
   type ArchiveWorkspaceGroup,
   formatArchiveTimestamp,
+  isArchiveGroupExpanded,
 } from "./archiveUtils";
 
 /** Number of archived rows rendered per workspace group before showing "Show more". */
@@ -38,6 +39,7 @@ interface ArchiveGroupCardProps {
   locale: string;
   busy: boolean;
   defaultOpen?: boolean;
+  isFiltered?: boolean;
   onOpenThread: (thread: Thread) => void;
   onRestoreThread: (thread: Thread) => Promise<void>;
   onRestoreGroup: (threads: Thread[]) => Promise<void>;
@@ -52,6 +54,7 @@ export function ArchiveGroupCard({
   locale,
   busy,
   defaultOpen = false,
+  isFiltered = false,
   onOpenThread,
   onRestoreThread,
   onRestoreGroup,
@@ -61,6 +64,7 @@ export function ArchiveGroupCard({
   const { t } = useTranslation();
   const [open, setOpen] = useState(defaultOpen);
   const [limit, setLimit] = useState(ARCHIVE_GROUP_PAGE_SIZE);
+  const isExpanded = isArchiveGroupExpanded(open, isFiltered);
 
   const groupLabel = group.workspaceAvailable
     ? group.workspaceName
@@ -77,7 +81,7 @@ export function ArchiveGroupCard({
           <button
             type="button"
             data-testid="archive-group-toggle"
-            aria-expanded={open}
+            aria-expanded={isExpanded}
             onClick={() => setOpen((prev) => !prev)}
             className="flex h-9 w-full min-w-0 items-center justify-start gap-2 rounded-lg px-1 text-left text-ui-base font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
@@ -92,7 +96,7 @@ export function ArchiveGroupCard({
               aria-hidden="true"
               className={cn(
                 "size-3.5 shrink-0 text-subtle-foreground transition-transform",
-                open && "rotate-90",
+                isExpanded && "rotate-90",
               )}
             />
           </button>
@@ -148,7 +152,7 @@ export function ArchiveGroupCard({
         </DropdownMenu>
       </div>
 
-      {open && (
+      {isExpanded && (
         <div className="pt-2">
           <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel px-4">
             {group.threads.slice(0, limit).map((thread) => {

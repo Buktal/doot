@@ -5,7 +5,14 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, Search, Trash2, X } from "lucide-react";
-import { type ReactNode, useCallback, useId, useMemo, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { listArchivedThreads } from "@/agent/client";
 import type { ArchivedThreadSort, Thread } from "@/agent/types";
@@ -32,6 +39,7 @@ import {
   type ArchiveWorkspaceGroup,
   buildArchiveWorkspaceOptions,
   groupArchivedThreadsByWorkspace,
+  resolveArchiveWorkspaceFilter,
 } from "./archiveUtils";
 
 interface ArchiveManagementSectionProps {
@@ -74,8 +82,23 @@ export function ArchiveManagementSection({
     useState<BatchDeleteTarget | null>(null);
 
   const normalizedQuery = query.trim();
+  const workspaceOptions = useMemo(
+    () => buildArchiveWorkspaceOptions(workspaces, allArchivedThreads),
+    [allArchivedThreads, workspaces],
+  );
+  const effectiveWorkspaceFilter = resolveArchiveWorkspaceFilter(
+    workspaceFilter,
+    workspaceOptions,
+  );
+  // Reset a stale workspace filter automatically when that workspace's last archived thread is restored or deleted.
+  useEffect(() => {
+    if (workspaceFilter !== effectiveWorkspaceFilter) {
+      setWorkspaceFilter(effectiveWorkspaceFilter);
+    }
+  }, [effectiveWorkspaceFilter, workspaceFilter]);
+
   const selectedWorkspaceId =
-    workspaceFilter === "all" ? null : workspaceFilter;
+    effectiveWorkspaceFilter === "all" ? null : effectiveWorkspaceFilter;
 
   const filteredQuery = useQuery({
     queryKey: [
@@ -92,10 +115,6 @@ export function ArchiveManagementSection({
   });
 
   const filteredThreads = filteredQuery.data ?? [];
-  const workspaceOptions = useMemo(
-    () => buildArchiveWorkspaceOptions(workspaces, allArchivedThreads),
-    [allArchivedThreads, workspaces],
-  );
   const groups = useMemo(
     () => groupArchivedThreadsByWorkspace(workspaces, filteredThreads, sort),
     [filteredThreads, sort, workspaces],
@@ -105,7 +124,7 @@ export function ArchiveManagementSection({
   const activeSortOption =
     SORT_OPTIONS.find((item) => item.value === sort) ?? SORT_OPTIONS[0];
   const selectedWorkspaceOption = workspaceOptions.find(
-    (option) => option.id === workspaceFilter,
+    (option) => option.id === effectiveWorkspaceFilter,
   );
 
   // Opens an archived thread directly in the main workspace canvas in read-only mode.
@@ -330,7 +349,7 @@ export function ArchiveManagementSection({
                 className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-ui-control"
               >
                 <span>{t("archive.allWorkspaces")}</span>
-                {workspaceFilter === "all" && (
+                {effectiveWorkspaceFilter === "all" && (
                   <Check className="size-3.5 shrink-0 text-foreground" />
                 )}
               </DropdownMenuItem>
@@ -346,7 +365,7 @@ export function ArchiveManagementSection({
                     <span className="font-mono text-ui-xs tabular-nums text-muted-foreground">
                       {option.count}
                     </span>
-                    {workspaceFilter === option.id && (
+                    {effectiveWorkspaceFilter === option.id && (
                       <Check className="size-3.5 shrink-0 text-foreground" />
                     )}
                   </span>
@@ -397,6 +416,7 @@ export function ArchiveManagementSection({
                 locale={i18n.language}
                 busy={busyRestoringGroup}
                 defaultOpen={groups.length === 1 || isFiltered}
+                isFiltered={isFiltered}
                 onOpenThread={handleOpenThread}
                 onRestoreThread={handleRestoreThread}
                 onRestoreGroup={handleRestoreGroup}

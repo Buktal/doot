@@ -30,7 +30,10 @@ import {
   useThreadExport,
 } from "@/features/storage/useStorageQuota";
 import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
-import { groupThreadsByWorkspace } from "@/features/workspaces/workspaceUtils";
+import {
+  collectArchivedWorkspaceIds,
+  groupThreadsByWorkspace,
+} from "@/features/workspaces/workspaceUtils";
 import { formatShortcutKeys, getShortcutSpec } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { ThreadDeleteDialog } from "./ThreadDeleteDialog";
@@ -65,6 +68,7 @@ export function Sidebar() {
   const {
     workspaces,
     threads,
+    archivedThreads,
     hostActionsAvailable,
     openWorkspaceWithPicker,
     relocateWorkspaceWithPicker,
@@ -95,6 +99,10 @@ export function Sidebar() {
   const grouped = useMemo(
     () => groupThreadsByWorkspace(workspaces, threads, ""),
     [threads, workspaces],
+  );
+  const archivedWorkspaceIds = useMemo(
+    () => collectArchivedWorkspaceIds(workspaces, archivedThreads),
+    [archivedThreads, workspaces],
   );
 
   // Toggles expanded/collapsed state for a single workspace folder group.
@@ -300,7 +308,7 @@ export function Sidebar() {
                     activeThreadId={activeThreadId}
                     isSelectedWorkspace={isSelectedWorkspace}
                     isCollapsed={isCollapsed}
-                    isFiltering={false}
+                    hasArchivedThreads={archivedWorkspaceIds.has(workspace.id)}
                     locale={i18n.language}
                     hostActionsAvailable={hostActionsAvailable}
                     quotaReadOnly={quotaReadOnly}

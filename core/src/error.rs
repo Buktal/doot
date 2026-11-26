@@ -9,9 +9,9 @@ use crate::diagnostics::UNSUPPORTED_DATA_VERSION_SUMMARY;
 pub enum RuntimeError {
     #[error("Provider 未接入：{0}")]
     UnknownProvider(String),
-    #[error("线程不存在")]
+    #[error("会话不存在")]
     ThreadNotFound,
-    #[error("线程已有正在执行的轮次")]
+    #[error("会话已有正在执行的轮次")]
     TurnInProgress,
     #[error("轮次已经结束或不存在")]
     TurnNotActive,
@@ -43,7 +43,7 @@ pub enum RuntimeError {
     CommandConflict,
     #[error("请选择有效的工作目录")]
     WorkspaceNotFound,
-    #[error("该工作区仍有线程，无法直接移除")]
+    #[error("该工作区仍有会话，无法直接移除")]
     WorkspaceHasThreads,
     #[error("已登记的工作区数量达到上限")]
     WorkspaceLimitReached,
@@ -51,7 +51,7 @@ pub enum RuntimeError {
     InvalidServerUrl,
     #[error("路径无法用 UTF-8 表示")]
     InvalidPath,
-    #[error("收到的原生会话与线程绑定不一致")]
+    #[error("收到的原生会话与当前会话绑定不一致")]
     UnexpectedSession,
     #[error("Provider 连接当前无法接收命令")]
     ConnectionUnavailable,
@@ -72,8 +72,8 @@ impl RuntimeError {
     pub fn summary(&self) -> &'static str {
         match self {
             Self::UnknownProvider(_) => "Provider 未接入",
-            Self::ThreadNotFound => "线程不存在",
-            Self::TurnInProgress => "线程已有正在执行的轮次",
+            Self::ThreadNotFound => "会话不存在",
+            Self::TurnInProgress => "会话已有正在执行的轮次",
             Self::TurnNotActive => "轮次已经结束或不存在",
             Self::TurnNotFound => "轮次不存在",
             Self::InvalidHistoryCursor => "历史分页游标无效",
@@ -89,11 +89,11 @@ impl RuntimeError {
             Self::StorageQuotaExceeded => "本地历史存储已达上限",
             Self::CommandConflict => "命令 ID 已用于其他消息",
             Self::WorkspaceNotFound => "请选择有效的工作目录",
-            Self::WorkspaceHasThreads => "该工作区仍有线程，无法直接移除",
+            Self::WorkspaceHasThreads => "该工作区仍有会话，无法直接移除",
             Self::WorkspaceLimitReached => "已登记的工作区数量达到上限",
             Self::InvalidServerUrl => "请填写此 Provider 支持的 HTTP 或 HTTPS 服务地址",
             Self::InvalidPath => "路径无法用 UTF-8 表示",
-            Self::UnexpectedSession => "收到的原生会话与线程绑定不一致",
+            Self::UnexpectedSession => "收到的原生会话与当前会话绑定不一致",
             Self::ConnectionUnavailable => "Provider 连接当前无法接收命令",
             Self::DatabaseInUse => "已有一个 Doot 进程打开此数据库",
             Self::UnsupportedDatabaseVersion => UNSUPPORTED_DATA_VERSION_SUMMARY,

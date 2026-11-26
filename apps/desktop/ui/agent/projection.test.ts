@@ -1134,7 +1134,7 @@ describe("ThreadProjectionStore", () => {
     ]);
     expect(proj?.hasNewerHistory).toBe(true);
 
-    // Jump back to latest resets anchor state cleanly.
+    // Jump back to latest resets anchor state cleanly and re-attaches live turnAdded & deltas.
     fake.snapshots.set(
       "t-anchor",
       makeSnapshot("t-anchor", 22, turns.slice(4, 6), "Anchored", null, {
@@ -1152,6 +1152,66 @@ describe("ThreadProjectionStore", () => {
       "turn-5",
       "turn-6",
     ]);
+
+    // After re-attaching the live tail, newly submitted turns and streaming deltas append visibly.
+    fake.push("t-anchor", {
+      type: "event",
+      seq: 23,
+      change: {
+        type: "turnAdded",
+        turn: makeTurn("turn-8", "follow up", "", "running"),
+      },
+    });
+    fake.push("t-anchor", {
+      type: "event",
+      seq: 24,
+      change: {
+        type: "textDelta",
+        turnId: "turn-8",
+        itemId: "text-turn-8-0",
+        text: "streamed reply",
+      },
+    });
+    proj = store.getState().projections["t-anchor"];
+    expect(proj?.snapshot?.turns.map((t) => t.id)).toEqual([
+      "turn-5",
+      "turn-6",
+      "turn-8",
+    ]);
+    expect(proj?.snapshot?.turns[2]?.response).toBe("streamed reply");
+  });
+
+  test("bumps anchorNonce on repeat jumps to the same turn and clears anchoredTurnId cleanly", async () => {
+    const fake = createFakeTransport();
+    const turns = Array.from({ length: 4 }, (_, i) =>
+      makeTurn(`turn-${i + 1}`, `p${i + 1}`, `r${i + 1}`, "completed"),
+    );
+    fake.snapshots.set("t-repeat", makeSnapshot("t-repeat", 5, turns));
+
+    const store = createThreadProjectionStore(fake.transport);
+    await store.getState().activateThread("t-repeat");
+    expect(store.getState().projections["t-repeat"]?.anchorNonce).toBe(0);
+
+    await store.getState().loadHistoryAroundTurn("t-repeat", "turn-2");
+    expect(store.getState().projections["t-repeat"]?.anchoredTurnId).toBe(
+      "turn-2",
+    );
+    expect(store.getState().projections["t-repeat"]?.anchorNonce).toBe(1);
+
+    store.getState().clearAnchoredTurn("t-repeat");
+    expect(store.getState().projections["t-repeat"]?.anchoredTurnId).toBeNull();
+    expect(store.getState().projections["t-repeat"]?.anchorNonce).toBe(1);
+
+    // Repeat jump to the same turn re-sets anchoredTurnId and increments anchorNonce.
+    await store.getState().loadHistoryAroundTurn("t-repeat", "turn-2");
+    expect(store.getState().projections["t-repeat"]?.anchoredTurnId).toBe(
+      "turn-2",
+    );
+    expect(store.getState().projections["t-repeat"]?.anchorNonce).toBe(2);
+
+    // Repeat jump while still anchored also increments anchorNonce so the timeline re-scrolls.
+    await store.getState().loadHistoryAroundTurn("t-repeat", "turn-2");
+    expect(store.getState().projections["t-repeat"]?.anchorNonce).toBe(3);
   });
 
   test("pure prepend/append/reconcile helpers preserve invariants without mutating inputs", () => {

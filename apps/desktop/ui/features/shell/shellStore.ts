@@ -40,6 +40,7 @@ export interface PendingSearchJump {
   threadId: string;
   turnId: string;
   query: string;
+  matchKind?: "user" | "assistant";
   nonce: number;
 }
 
@@ -57,8 +58,6 @@ interface ShellState {
   selectedSettingsProvider: CoreProviderId;
   settingsSearch: string;
   sidebarOpen: boolean;
-  sidebarSearchOpen: boolean;
-  sidebarFilter: string;
   searchDialogOpen: boolean;
   pendingSearchJump: PendingSearchJump | null;
   aboutOpen: boolean;
@@ -82,14 +81,13 @@ interface ShellState {
   setSelectedSettingsProvider: (provider: CoreProviderId) => void;
   setSettingsSearch: (query: string) => void;
   toggleSidebar: () => void;
-  setSidebarSearchOpen: (open: boolean) => void;
-  setSidebarFilter: (value: string) => void;
   setSearchDialogOpen: (open: boolean) => void;
   openSearchHit: (params: {
     threadId: string;
     workspaceId: string | null;
     turnId: string | null;
     query: string;
+    matchKind?: "user" | "assistant";
   }) => void;
   clearPendingSearchJump: (nonce?: number) => void;
   setAboutOpen: (open: boolean) => void;
@@ -133,8 +131,6 @@ export const useShellStore = create<ShellState>((set, get) => ({
   selectedSettingsProvider: "codex",
   settingsSearch: "",
   sidebarOpen: true,
-  sidebarSearchOpen: false,
-  sidebarFilter: "",
   searchDialogOpen: false,
   pendingSearchJump: null,
   aboutOpen: false,
@@ -315,21 +311,11 @@ export const useShellStore = create<ShellState>((set, get) => ({
   // Toggles left sidebar visibility while preserving current search state.
   toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
 
-  // Opens or closes the inline workspace search input inside the sidebar.
-  setSidebarSearchOpen: (sidebarSearchOpen) =>
-    set((state) => ({
-      sidebarSearchOpen,
-      sidebarFilter: sidebarSearchOpen ? state.sidebarFilter : "",
-    })),
-
-  // Updates the live workspace/thread search query.
-  setSidebarFilter: (sidebarFilter) => set({ sidebarFilter }),
-
   // Opens or closes the global workspace/thread full-text search dialog.
   setSearchDialogOpen: (searchDialogOpen) => set({ searchDialogOpen }),
 
   // Opens a clicked search hit, exiting Settings if open and staging a cross-page turn jump when turnId is present.
-  openSearchHit: ({ threadId, workspaceId, turnId, query }) =>
+  openSearchHit: ({ threadId, workspaceId, turnId, query, matchKind }) =>
     set((state) => ({
       activeView: "home",
       activeThreadId: threadId,
@@ -341,6 +327,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
             threadId,
             turnId,
             query: query.trim(),
+            matchKind,
             nonce: (state.pendingSearchJump?.nonce ?? 0) + 1,
           }
         : null,

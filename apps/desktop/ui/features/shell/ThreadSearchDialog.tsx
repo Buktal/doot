@@ -49,7 +49,7 @@ import {
 } from "./threadSearchModel";
 
 const SEARCH_DEBOUNCE_MS = 140;
-const RECENT_SESSION_LIMIT = 8;
+const RECENT_THREAD_LIMIT = 8;
 
 // Renders text with safe semantic <mark> spans highlighting matched query terms.
 function HighlightedSnippet({ text, query }: { text: string; query: string }) {
@@ -134,7 +134,7 @@ function recentThreadToHit(
   };
 }
 
-// Global command-style dialog for searching active session titles and conversation history.
+// Global command-style dialog for searching active thread titles and conversation history.
 export function ThreadSearchDialog() {
   const { t, i18n } = useTranslation();
   const open = useShellStore((state) => state.searchDialogOpen);
@@ -242,7 +242,7 @@ export function ThreadSearchDialog() {
           scopedWorkspaceId === null ||
           thread.workspaceId === scopedWorkspaceId,
       )
-      .slice(0, RECENT_SESSION_LIMIT)
+      .slice(0, RECENT_THREAD_LIMIT)
       .map((thread) =>
         recentThreadToHit(
           thread,
@@ -285,6 +285,12 @@ export function ThreadSearchDialog() {
         workspaceId: hit.workspaceId,
         turnId: hit.turnId,
         query: hasQuery ? trimmedQuery : "",
+        matchKind:
+          hit.kind === "assistant"
+            ? "assistant"
+            : hit.kind === "user"
+              ? "user"
+              : undefined,
       });
     },
     [hasQuery, openSearchHit, trimmedQuery],

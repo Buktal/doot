@@ -7,6 +7,8 @@ import {
   buildArchiveWorkspaceOptions,
   formatArchiveTimestamp,
   groupArchivedThreadsByWorkspace,
+  isArchiveGroupExpanded,
+  resolveArchiveWorkspaceFilter,
 } from "./archiveUtils";
 
 const WS_ALPHA: Workspace = {
@@ -144,5 +146,24 @@ describe("formatArchiveTimestamp", () => {
     expect(formatArchiveTimestamp(sample, "zh-CN").length).toBeGreaterThan(0);
     expect(formatArchiveTimestamp(sample, "en-US").length).toBeGreaterThan(0);
     expect(formatArchiveTimestamp(0, "zh-CN")).toBe("—");
+  });
+});
+
+describe("archive filter and expansion helpers", () => {
+  test("resets workspace filter to all when the selected workspace no longer has archived items", () => {
+    const options = [
+      { id: "ws-alpha", name: "Alpha", available: true, count: 2 },
+    ];
+    expect(resolveArchiveWorkspaceFilter("all", options)).toBe("all");
+    expect(resolveArchiveWorkspaceFilter("ws-alpha", options)).toBe("ws-alpha");
+    expect(resolveArchiveWorkspaceFilter("ws-beta", options)).toBe("all");
+    expect(resolveArchiveWorkspaceFilter("ws-alpha", [])).toBe("all");
+  });
+
+  test("forces collapsed archive groups open when filtering is active", () => {
+    expect(isArchiveGroupExpanded(false, false)).toBe(false);
+    expect(isArchiveGroupExpanded(true, false)).toBe(true);
+    expect(isArchiveGroupExpanded(false, true)).toBe(true);
+    expect(isArchiveGroupExpanded(true, true)).toBe(true);
   });
 });

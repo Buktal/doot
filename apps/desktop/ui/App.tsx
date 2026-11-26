@@ -204,6 +204,7 @@ function App() {
         setPrimedThreadSearch({
           query: matchingJump.query,
           turnId: matchingJump.turnId,
+          matchKind: matchingJump.matchKind,
           nonce: matchingJump.nonce,
         });
         setThreadSearchOpen(true);

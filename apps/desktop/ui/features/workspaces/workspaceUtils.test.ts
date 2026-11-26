@@ -4,6 +4,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Thread, Workspace } from "@/agent/types";
 import {
+  canRemoveWorkspace,
+  collectArchivedWorkspaceIds,
   DEFAULT_VISIBLE_UNPINNED_THREADS,
   formatRelativeTime,
   groupThreadsByWorkspace,
@@ -253,5 +255,42 @@ describe("thread organization helpers", () => {
       ok: true,
       title: "First line Second line",
     });
+  });
+
+  test("prevents removing archive-only workspaces by tracking archived thread ownership", () => {
+    const archivedById = makeThread({
+      id: "arch-1",
+      workspaceId: "ws-doot",
+      archivedAt: 5000,
+    });
+    const archivedByPath = makeThread({
+      id: "arch-2",
+      workspaceId: null,
+      workspace: "d:\\docs\\plainnotes\\",
+      archivedAt: 6000,
+    });
+    const activeOnly = makeThread({
+      id: "act-1",
+      workspaceId: "ws-empty",
+      archivedAt: null,
+    });
+    const wsEmpty: Workspace = {
+      ...WS_DOOT,
+      id: "ws-empty",
+      path: "D:\\Project\\Empty",
+      name: "Empty",
+    };
+
+    const owned = collectArchivedWorkspaceIds(
+      [WS_DOOT, WS_NOTES, wsEmpty],
+      [archivedById, archivedByPath, activeOnly],
+    );
+    expect(owned.has("ws-doot")).toBe(true);
+    expect(owned.has("ws-notes")).toBe(true);
+    expect(owned.has("ws-empty")).toBe(false);
+
+    expect(canRemoveWorkspace(0, true)).toBe(false);
+    expect(canRemoveWorkspace(1, false)).toBe(false);
+    expect(canRemoveWorkspace(0, false)).toBe(true);
   });
 });

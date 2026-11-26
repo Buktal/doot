@@ -136,14 +136,19 @@ export function searchPreviewThreads(params: {
     };
   }
 
+  const tokens = normalized.split(/\s+/).filter(Boolean);
+  const hasShortToken = tokens.some(
+    (token) => Array.from(token).length < SEARCH_FTS_MIN_CHARS,
+  );
   const mode: ThreadSearchMode =
-    charLen >= SEARCH_FTS_MIN_CHARS ? "fts_trigram" : "short_scan";
+    !hasShortToken && charLen >= SEARCH_FTS_MIN_CHARS
+      ? "fts_trigram"
+      : "short_scan";
   const degradedShortQuery = mode === "short_scan";
   const effectiveLimit = Math.min(
     Math.max(params.query.limit ?? SEARCH_MAX_RESULTS, 1),
     SEARCH_MAX_RESULTS,
   );
-  const tokens = normalized.split(/\s+/).filter(Boolean);
   const workspaceNameById = new Map(
     params.workspaces.map((ws) => [ws.id, ws.name]),
   );

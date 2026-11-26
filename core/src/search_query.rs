@@ -230,6 +230,44 @@ fn record_turn_hit(
     }
 }
 
+/// Matches active thread title rows against short-query tokens and collects deduplicated title hits.
+fn collect_short_title_hits(
+    title_rows: Vec<ActiveTitleRow>,
+    normalized: &str,
+    tokens: &[&str],
+    snippet_max_chars: usize,
+) -> HashMap<Uuid, (i64, ThreadSearchHit)> {
+    let mut title_hits = HashMap::new();
+    for row in title_rows {
+        let Some(title) = row.thread_title.as_deref() else {
+            continue;
+        };
+        let Some(snippet) = match_and_build_snippet(title, normalized, tokens, snippet_max_chars)
+        else {
+            continue;
+        };
+        title_hits.insert(
+            row.thread_id,
+            (
+                row.rowid,
+                ThreadSearchHit {
+                    thread_id: row.thread_id,
+                    workspace_id: row.workspace_id,
+                    workspace_name: row.workspace_name,
+                    workspace_path: row.workspace_path,
+                    thread_title: row.thread_title,
+                    turn_id: None,
+                    kind: ThreadSearchMatchKind::Title,
+                    snippet,
+                    matched_at: row.thread_updated_at,
+                    thread_updated_at: row.thread_updated_at,
+                },
+            ),
+        );
+    }
+    title_hits
+}
+
 /// Sorts title hits ahead of turn hits (newest first within each group) and enforces `limit`.
 fn finalize_hits(
     title_hits: HashMap<Uuid, (i64, ThreadSearchHit)>,
@@ -293,8 +331,12 @@ impl Store {
             .unwrap_or(policy.max_results)
             .clamp(1, policy.max_results.max(1));
         let tokens: Vec<&str> = normalized.split_whitespace().collect();
+        // Route any query containing a 1-2 char token through bounded short-scan so multi-word CJK terms match non-adjacent text.
+        let has_short_token = tokens
+            .iter()
+            .any(|token| token.chars().count() < SEARCH_FTS_MIN_CHARS);
 
-        if char_len >= SEARCH_FTS_MIN_CHARS {
+        if !has_short_token && char_len >= SEARCH_FTS_MIN_CHARS {
             self.search_via_fts_trigram(
                 &normalized,
                 &tokens,
@@ -381,17 +423,14 @@ impl Store {
         })
     }
 
-    /// Scans active thread titles and newest `<= short_scan_limit` message docs for 1-2 char queries.
-    fn search_via_short_scan(
+    /// Loads up to `limit` newest active thread titles for short-query scanning and reports truncation.
+    fn load_active_title_rows(
         &self,
-        normalized: &str,
-        tokens: &[&str],
         workspace_id: Option<Uuid>,
         limit: usize,
-        policy: SearchPolicy,
-    ) -> Result<ThreadSearchResponse, RuntimeError> {
-        let title_fetch_limit = policy.candidate_limit.saturating_add(1) as i64;
-        let mut title_stmt = self.connection.prepare(
+    ) -> Result<(Vec<ActiveTitleRow>, bool), RuntimeError> {
+        let fetch_limit = limit.saturating_add(1) as i64;
+        let mut stmt = self.connection.prepare(
             "SELECT t.rowid, t.id AS thread_id, t.workspace_id,
                     w.name AS workspace_name,
                     t.workspace AS workspace_path,
@@ -407,8 +446,8 @@ impl Store {
              ORDER BY t.updated_at DESC, t.rowid DESC
              LIMIT ?2",
         )?;
-        let mut title_rows: Vec<ActiveTitleRow> = title_stmt
-            .query_map(params![workspace_id, title_fetch_limit], |row| {
+        let mut rows: Vec<ActiveTitleRow> = stmt
+            .query_map(params![workspace_id, fetch_limit], |row| {
                 Ok(ActiveTitleRow {
                     rowid: row.get("rowid")?,
                     thread_id: row.get("thread_id")?,
@@ -420,45 +459,23 @@ impl Store {
                 })
             })?
             .collect::<Result<_, _>>()?;
-        drop(title_stmt);
+        drop(stmt);
 
-        let title_scan_capped = title_rows.len() > policy.candidate_limit;
-        if title_scan_capped {
-            title_rows.truncate(policy.candidate_limit);
+        let capped = rows.len() > limit;
+        if capped {
+            rows.truncate(limit);
         }
+        Ok((rows, capped))
+    }
 
-        let mut title_hits: HashMap<Uuid, (i64, ThreadSearchHit)> = HashMap::new();
-        for row in title_rows {
-            let Some(title) = row.thread_title.as_deref() else {
-                continue;
-            };
-            let Some(snippet) =
-                match_and_build_snippet(title, normalized, tokens, policy.snippet_max_chars)
-            else {
-                continue;
-            };
-            title_hits.insert(
-                row.thread_id,
-                (
-                    row.rowid,
-                    ThreadSearchHit {
-                        thread_id: row.thread_id,
-                        workspace_id: row.workspace_id,
-                        workspace_name: row.workspace_name,
-                        workspace_path: row.workspace_path,
-                        thread_title: row.thread_title,
-                        turn_id: None,
-                        kind: ThreadSearchMatchKind::Title,
-                        snippet,
-                        matched_at: row.thread_updated_at,
-                        thread_updated_at: row.thread_updated_at,
-                    },
-                ),
-            );
-        }
-
-        let doc_fetch_limit = policy.short_scan_limit.saturating_add(1) as i64;
-        let mut doc_stmt = self.connection.prepare(
+    /// Loads up to `limit` newest active prompt and assistant documents for short-query scanning.
+    fn load_short_scan_doc_rows(
+        &self,
+        workspace_id: Option<Uuid>,
+        limit: usize,
+    ) -> Result<(Vec<CandidateDocRow>, bool), RuntimeError> {
+        let fetch_limit = limit.saturating_add(1) as i64;
+        let mut stmt = self.connection.prepare(
             "SELECT d.doc_id, d.thread_id, d.turn_id, d.doc_kind,
                     t.workspace_id,
                     w.name AS workspace_name,
@@ -477,19 +494,34 @@ impl Store {
              ORDER BY d.doc_id DESC
              LIMIT ?2",
         )?;
-        let mut doc_rows: Vec<CandidateDocRow> = doc_stmt
-            .query_map(
-                params![workspace_id, doc_fetch_limit],
-                read_candidate_doc_row,
-            )?
+        let mut rows: Vec<CandidateDocRow> = stmt
+            .query_map(params![workspace_id, fetch_limit], read_candidate_doc_row)?
             .collect::<Result<_, _>>()?;
-        drop(doc_stmt);
+        drop(stmt);
 
-        let short_scan_capped = doc_rows.len() > policy.short_scan_limit;
-        if short_scan_capped {
-            doc_rows.truncate(policy.short_scan_limit);
+        let capped = rows.len() > limit;
+        if capped {
+            rows.truncate(limit);
         }
+        Ok((rows, capped))
+    }
 
+    /// Scans active thread titles and newest `<= short_scan_limit` message docs for queries with 1-2 char tokens.
+    fn search_via_short_scan(
+        &self,
+        normalized: &str,
+        tokens: &[&str],
+        workspace_id: Option<Uuid>,
+        limit: usize,
+        policy: SearchPolicy,
+    ) -> Result<ThreadSearchResponse, RuntimeError> {
+        let (title_rows, title_scan_capped) =
+            self.load_active_title_rows(workspace_id, policy.candidate_limit)?;
+        let mut title_hits =
+            collect_short_title_hits(title_rows, normalized, tokens, policy.snippet_max_chars);
+
+        let (doc_rows, short_scan_capped) =
+            self.load_short_scan_doc_rows(workspace_id, policy.short_scan_limit)?;
         let mut turn_hits: HashMap<(Uuid, Uuid), (i64, ThreadSearchHit)> = HashMap::new();
         let mut candidate_capped = title_scan_capped;
         for row in doc_rows {

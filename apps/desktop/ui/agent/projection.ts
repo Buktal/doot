@@ -21,8 +21,8 @@ export const MAX_CACHED_THREAD_PROJECTIONS = MAX_CACHED_THREADS;
 /** Upper bound on on-demand full item details cached per thread in renderer memory; overflow evicts least-recently-used entries. */
 export const MAX_CACHED_ITEM_DETAILS_PER_THREAD = 64;
 
-/** Maximum character prefix mirrored from core/src/store.rs when deriving a thread title from its first turn. */
-export const THREAD_TITLE_MAX_CHARS = 80;
+/** Maximum character prefix mirrored from core/src/store_threads.rs when deriving a thread title from its first turn. */
+export const AUTO_THREAD_TITLE_MAX_CHARS = 80;
 
 export type ThreadConnectionStatus =
   | "idle"
@@ -51,6 +51,7 @@ export interface ThreadProjection {
   loadingNewer: boolean;
   historyError: string | null;
   anchoredTurnId: string | null;
+  anchorNonce: number;
 }
 
 export interface ApplyStreamOptions {
@@ -377,11 +378,11 @@ function applyThreadChange(
         exists || detachedTail
           ? current.turns
           : [...current.turns, change.turn];
-      // Mirror core/src/store.rs: locked titles never get overwritten by the first prompt.
+      // Mirror core/src/store_threads.rs: locked titles never get overwritten by the first prompt.
       const derivedTitle = current.thread.titleLocked
         ? current.thread.title
         : (current.thread.title ??
-          change.turn.prompt.slice(0, THREAD_TITLE_MAX_CHARS));
+          change.turn.prompt.slice(0, AUTO_THREAD_TITLE_MAX_CHARS));
       return {
         ...current,
         seq: nextSeq,

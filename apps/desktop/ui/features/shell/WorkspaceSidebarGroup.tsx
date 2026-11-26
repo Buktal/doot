@@ -15,6 +15,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Thread, ThreadExportFormat, Workspace } from "@/agent/types";
 import {
+  canRemoveWorkspace,
   DEFAULT_VISIBLE_UNPINNED_THREADS,
   SHOW_MORE_THREADS_STEP,
   sliceVisibleWorkspaceThreads,
@@ -28,7 +29,7 @@ export interface WorkspaceSidebarGroupProps {
   activeThreadId: string | null;
   isSelectedWorkspace: boolean;
   isCollapsed: boolean;
-  isFiltering: boolean;
+  hasArchivedThreads: boolean;
   locale: string;
   hostActionsAvailable: boolean;
   quotaReadOnly: boolean;
@@ -52,7 +53,7 @@ export function WorkspaceSidebarGroup({
   activeThreadId,
   isSelectedWorkspace,
   isCollapsed,
-  isFiltering,
+  hasArchivedThreads,
   locale,
   hostActionsAvailable,
   quotaReadOnly,
@@ -76,7 +77,7 @@ export function WorkspaceSidebarGroup({
   const { visible, remainingCount } = sliceVisibleWorkspaceThreads(
     threads,
     visibleUnpinnedLimit,
-    isFiltering,
+    false,
   );
 
   return (
@@ -149,7 +150,7 @@ export function WorkspaceSidebarGroup({
               >
                 <Plus className="size-3.5" />
               </button>
-              {threads.length === 0 && (
+              {canRemoveWorkspace(threads.length, hasArchivedThreads) && (
                 <button
                   type="button"
                   aria-label={t("sidebar.removeWorkspace")}

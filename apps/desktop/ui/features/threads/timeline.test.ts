@@ -21,6 +21,7 @@ import {
   buildTimelineRows,
   findTimelineMatches,
   partitionTimelineRows,
+  resolveAnchoredTimelineRowIndex,
   splitTextByMatches,
   stepSearchMatchIndex,
 } from "./timelineModel";
@@ -307,6 +308,26 @@ describe("timelineModel and in-thread search", () => {
       { startRun: 1, startOffset: 0, endRun: 2, endOffset: 4 },
       { startRun: 3, startOffset: 12, endRun: 3, endOffset: 25 },
     ]);
+  });
+
+  test("resolves anchored timeline row preferring assistant or matched search row over always picking user row", () => {
+    const rows = buildTimelineRows([
+      turn("t-1", "Check gateway", "Gateway auth token refreshed"),
+      turn("t-2", "Inspect quota", "Quota reached 85%"),
+    ]);
+    const matches = findTimelineMatches(rows, "token");
+    expect(matches).toHaveLength(1);
+
+    // Explicit assistant kind targets the assistant row (index 1), not user row (index 0).
+    expect(resolveAnchoredTimelineRowIndex(rows, "t-1", "assistant")).toBe(1);
+    // Search match inside assistant row also resolves directly to row 1 even without preferredKind.
+    expect(
+      resolveAnchoredTimelineRowIndex(rows, "t-1", undefined, matches, 0),
+    ).toBe(1);
+    // Without preferredKind or matches, falls back to the turn's first (user) row.
+    expect(resolveAnchoredTimelineRowIndex(rows, "t-2")).toBe(2);
+    // Missing turn returns -1.
+    expect(resolveAnchoredTimelineRowIndex(rows, "t-missing")).toBe(-1);
   });
 });
 

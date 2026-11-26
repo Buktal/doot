@@ -226,6 +226,15 @@ fn format_thread_markdown(record: &FullThreadExportRecord, exported_at: i64) -> 
     out
 }
 
+/// Maps a `PlanStepStatus` to its Markdown checklist checkbox marker.
+fn format_plan_step_status(status: PlanStepStatus) -> &'static str {
+    match status {
+        PlanStepStatus::Completed => "x",
+        PlanStepStatus::InProgress => "-",
+        PlanStepStatus::Pending => " ",
+    }
+}
+
 /// Appends the latest thread-level execution plan checklist to a Markdown export.
 fn append_plan_markdown(out: &mut String, plan: &ExecutionPlan) {
     let _ = writeln!(out, "## Execution Plan\n");
@@ -238,11 +247,7 @@ fn append_plan_markdown(out: &mut String, plan: &ExecutionPlan) {
         let _ = writeln!(out, "{explanation}\n");
     }
     for step in &plan.steps {
-        let marker = match step.status {
-            PlanStepStatus::Completed => "x",
-            PlanStepStatus::InProgress => "-",
-            PlanStepStatus::Pending => " ",
-        };
+        let marker = format_plan_step_status(step.status);
         let _ = writeln!(out, "- [{marker}] {}", step.content);
     }
     out.push('\n');
@@ -350,11 +355,7 @@ fn append_turn_item_markdown(out: &mut String, item: &TurnItem, wrote_text: &mut
                 let _ = writeln!(out, "{note}\n");
             }
             for step in steps {
-                let marker = match step.status {
-                    PlanStepStatus::Completed => "x",
-                    PlanStepStatus::InProgress => "-",
-                    PlanStepStatus::Pending => " ",
-                };
+                let marker = format_plan_step_status(step.status);
                 let _ = writeln!(out, "- [{marker}] {}", step.content);
             }
             out.push('\n');

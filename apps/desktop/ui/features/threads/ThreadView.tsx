@@ -3,19 +3,7 @@
  * Hosts live streaming turns, virtualized scrolling with anchoring, Mod+F in-thread search,
  * docked approval/question interactions, turn interruption, idempotent turn sending, and per-thread drafts.
  */
-import {
-  AlertCircle,
-  AlertTriangle,
-  Archive,
-  ArrowRight,
-  ArrowUp,
-  HardDrive,
-  RefreshCw,
-  RotateCcw,
-  ShieldCheck,
-  Square,
-  X,
-} from "lucide-react";
+import { AlertCircle, AlertTriangle, RefreshCw } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -37,7 +25,6 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { useShellStore } from "@/features/shell/shellStore";
-import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
 import { useStorageQuota } from "@/features/storage/useStorageQuota";
 import { providerDisplayLabel } from "@/features/workspaces/workspaceUtils";
 import { isImeComposing, matchAppShortcut } from "@/lib/shortcuts";
@@ -52,6 +39,7 @@ import {
   shouldEscapeTriggerStop,
 } from "./interactionModel";
 import { findPendingThreadRecovery } from "./recoveryModel";
+import { ThreadComposerArea } from "./ThreadComposerArea";
 import { ThreadRecoveryBanner } from "./ThreadRecoveryBanner";
 import { ThreadSearchBar } from "./ThreadSearchBar";
 import {
@@ -67,6 +55,7 @@ import {
 export interface PrimedThreadSearch {
   query: string;
   turnId: string;
+  matchKind?: "user" | "assistant";
   nonce: number;
 }
 
@@ -80,7 +69,7 @@ interface ThreadViewProps {
   onRelocateWorkspace: (workspaceId: string) => Promise<Workspace | null>;
   onRestoreThread?: (threadId: string) => Promise<Thread | null>;
   onRequestDeleteThread?: (thread: Thread) => void;
-  /** Optional extra action slot rendered in the archived read-only banner (reserved for export in #31). */
+  /** Optional extra action slot rendered in the archived read-only banner (such as thread export controls). */
   archivedBannerExtraActions?: ReactNode;
 }
 
@@ -136,6 +125,7 @@ export function ThreadView({
   const loadingNewer = projection?.loadingNewer ?? false;
   const historyError = projection?.historyError ?? null;
   const anchoredTurnId = projection?.anchoredTurnId ?? null;
+  const anchorNonce = projection?.anchorNonce ?? 0;
   const pendingRequests = snapshot?.requests ?? [];
   const executionPlan = snapshot?.plan ?? null;
   const activeTurn = getActiveTurn(snapshot);
@@ -198,17 +188,39 @@ export function ThreadView({
     setSearchQuery(primedSearch.query);
   }, [primedSearch]);
 
-  // Aligns active match highlight to the first match inside the anchored turn after cross-page jump hydration.
+  // Aligns active match highlight and drives search scroll to the matched row inside the anchored turn.
+  const appliedMatchJumpKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!primedSearch || !searchOpen || !anchoredTurnId) return;
-    if (anchoredTurnId !== primedSearch.turnId) return;
-    const matchIdx = matches.findIndex(
-      (match) => rows[match.rowIndex]?.turnId === primedSearch.turnId,
-    );
+    if (!primedSearch || !searchOpen) return;
+    const targetLoaded = rows.some((row) => row.turnId === primedSearch.turnId);
+    if (!targetLoaded) return;
+    const jumpKey = `${primedSearch.nonce}:${anchorNonce}`;
+    if (appliedMatchJumpKeyRef.current === jumpKey) return;
+
+    const preferredIdx = primedSearch.matchKind
+      ? matches.findIndex(
+          (match) =>
+            rows[match.rowIndex]?.turnId === primedSearch.turnId &&
+            rows[match.rowIndex]?.kind === primedSearch.matchKind,
+        )
+      : -1;
+    const matchIdx =
+      preferredIdx >= 0
+        ? preferredIdx
+        : matches.findIndex(
+            (match) => rows[match.rowIndex]?.turnId === primedSearch.turnId,
+          );
     if (matchIdx >= 0) {
+      appliedMatchJumpKeyRef.current = jumpKey;
       setActiveMatchIndex(matchIdx);
+      setSearchJumpNonce((value) => value + 1);
     }
-  }, [anchoredTurnId, matches, primedSearch, rows, searchOpen]);
+  }, [anchorNonce, matches, primedSearch, rows, searchOpen]);
+
+  // Clears the visual anchor ring highlight once the jump settles or the user scrolls away.
+  const handleClearAnchoredTurn = useCallback(() => {
+    threadProjectionStore.getState().clearAnchoredTurn(thread.id);
+  }, [thread.id]);
 
   // Steps to the next or previous search hit and drives virtualizer scrolling.
   const stepSearch = useCallback(
@@ -355,6 +367,22 @@ export function ThreadView({
     }
   }, [isRestoringArchive, onRestoreThread, projectedThread.id]);
 
+  // Re-attaches the live history tail before sending a turn so new turns stream visibly even from an anchored older window.
+  const sendTurnOnLatestTail = useCallback(
+    async (params: { threadId: string; turnId: string; prompt: string }) => {
+      if (
+        threadProjectionStore.getState().projections[params.threadId]
+          ?.hasNewerHistory
+      ) {
+        await threadProjectionStore
+          .getState()
+          .jumpToLatestHistory(params.threadId);
+      }
+      await sendTurn(params);
+    },
+    [],
+  );
+
   // Explicitly resumes an interrupted thread only after the user confirms via the recovery card.
   const handleConfirmRecovery = async () => {
     if (
@@ -371,7 +399,7 @@ export function ThreadView({
     setIsConfirmingRecovery(true);
     setThreadSendError(thread.id, null);
     try {
-      await sendTurn({
+      await sendTurnOnLatestTail({
         threadId: thread.id,
         turnId: crypto.randomUUID(),
         prompt: pendingRecovery.resumePrompt,
@@ -417,7 +445,7 @@ export function ThreadView({
         guard: submitGuard,
         threadId: thread.id,
         readDraft: () => failedPrompt,
-        send: sendTurn,
+        send: sendTurnOnLatestTail,
         onSubmittingChange: setIsSubmitting,
         onBeforeSend: () => setThreadSendError(thread.id, null),
         onSuccess: () => {
@@ -438,6 +466,7 @@ export function ThreadView({
       isConfirmingRecovery,
       pendingRecovery,
       quotaReadOnly,
+      sendTurnOnLatestTail,
       setThreadSendError,
       submitGuard,
       t,
@@ -461,7 +490,7 @@ export function ThreadView({
       guard: submitGuard,
       threadId: thread.id,
       readDraft: () => useShellStore.getState().threadDrafts[thread.id] ?? "",
-      send: sendTurn,
+      send: sendTurnOnLatestTail,
       onSubmittingChange: setIsSubmitting,
       onBeforeSend: () => setThreadSendError(thread.id, null),
       onSuccess: () => {
@@ -492,9 +521,6 @@ export function ThreadView({
       ? (projection.error ?? t("thread.streamErrorFallback"))
       : null;
   const isStopping = activeTurnStopping || isInterrupting;
-  const stopActionLabel = isStopping
-    ? t("thread.stoppingLabel")
-    : t("thread.stopLabel");
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -633,6 +659,13 @@ export function ThreadView({
           loadingNewer={loadingNewer}
           historyError={historyError}
           anchoredTurnId={anchoredTurnId}
+          anchorNonce={anchorNonce}
+          anchoredRowKind={
+            primedSearch?.turnId === anchoredTurnId
+              ? primedSearch.matchKind
+              : undefined
+          }
+          onClearAnchoredTurn={handleClearAnchoredTurn}
           onLoadOlderHistory={handleLoadOlderHistory}
           onLoadNewerHistory={handleLoadNewerHistory}
           onJumpToLatestHistory={handleJumpToLatestHistory}
@@ -667,171 +700,34 @@ export function ThreadView({
 
       <ExecutionPlanCapsule plan={executionPlan} />
 
-      <div className="shrink-0 px-6 pb-5">
-        {isArchived ? (
-          <div
-            data-testid="archived-composer-readonly"
-            className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-panel px-4 py-3"
-          >
-            <div className="flex min-w-0 items-center gap-2 text-ui-control text-muted-foreground">
-              <Archive className="size-4 shrink-0 text-subtle-foreground" />
-              <span>{t("archive.composerReadOnlyNotice")}</span>
-            </div>
-            {onRestoreThread && (
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                disabled={isRestoringArchive}
-                onClick={() => void handleRestoreArchived()}
-                className="shrink-0 gap-1.5 text-ui-control"
-              >
-                {isRestoringArchive ? (
-                  <Spinner className="size-3.5" />
-                ) : (
-                  <RotateCcw className="size-3.5" />
-                )}
-                <span>{t("archive.restoreToContinue")}</span>
-              </Button>
-            )}
-          </div>
-        ) : quotaReadOnly && !activeTurnRunning ? (
-          <div
-            data-testid="quota-composer-readonly"
-            className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive bg-destructive-surface px-4 py-3 text-destructive-surface-foreground"
-          >
-            <div className="flex min-w-0 flex-1 items-start gap-2.5">
-              <HardDrive className="mt-0.5 size-4 shrink-0 text-destructive" />
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-ui-control font-semibold">
-                  {t("storage.composerReadOnlyTitle")}
-                </span>
-                <span className="text-ui-sm">
-                  {t("storage.composerReadOnlyDescription")}
-                </span>
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <ThreadExportMenu
-                thread={projectedThread}
-                label={t("export.exportCurrentSession")}
-                buttonVariant="outline"
-                testId="quota-composer-export"
-              />
-              <Button
-                type="button"
-                data-testid="quota-composer-cleanup"
-                size="sm"
-                variant="secondary"
-                onClick={openArchiveSettings}
-                className="shrink-0 gap-1.5 text-ui-control"
-              >
-                <span>{t("storage.goToCleanupAction")}</span>
-                <ArrowRight className="size-3.5" />
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="mx-auto flex w-full max-w-3xl flex-col rounded-2xl border border-border bg-panel shadow-composer-soft transition-colors focus-within:border-border-hover">
-            {draftTruncated && (
-              <div
-                data-testid="draft-truncated-notice"
-                className="flex items-start justify-between gap-2 border-b border-border-subtle bg-warning-surface px-4 py-2 text-ui-xs text-warning-surface-foreground"
-              >
-                <span className="min-w-0 whitespace-pre-wrap break-words">
-                  {t("thread.draftTruncatedNotice")}
-                </span>
-                <button
-                  type="button"
-                  aria-label={t("errors.dismiss")}
-                  onClick={() => dismissThreadDraftTruncated(thread.id)}
-                  className="shrink-0 rounded-sm p-0.5 text-warning-surface-foreground hover:bg-surface-hover"
-                >
-                  <X className="size-3" />
-                </button>
-              </div>
-            )}
-
-            {sendError && (
-              <div className="flex items-start justify-between gap-2 border-b border-border-subtle px-4 py-2 text-ui-xs text-destructive">
-                <span className="min-w-0 whitespace-pre-wrap break-words">
-                  {sendError}
-                </span>
-                <button
-                  type="button"
-                  aria-label={t("errors.dismiss")}
-                  onClick={() => setThreadSendError(thread.id, null)}
-                  className="shrink-0 rounded-sm p-0.5 text-destructive hover:bg-surface-hover"
-                >
-                  <X className="size-3" />
-                </button>
-              </div>
-            )}
-
-            <textarea
-              rows={2}
-              value={draft}
-              onChange={(event) => {
-                const next = event.target.value;
-                setThreadDraft(thread.id, next);
-                submitGuard.onDraftChanged(next);
-                if (sendError) setThreadSendError(thread.id, null);
-              }}
-              onKeyDown={handleComposerKeyDown}
-              placeholder={t("thread.composerPlaceholder", {
-                provider: providerLabel,
-              })}
-              aria-label={t("home.composerLabel")}
-              className="w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-ui-reading text-foreground placeholder:text-subtle-foreground focus:outline-none"
-            />
-
-            <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
-              <div className="flex items-center gap-1.5 text-ui-sm text-warning">
-                <ShieldCheck className="size-3.5" />
-                <span>{t("home.permissionReadOnly")}</span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="text-ui-xs text-muted-foreground">
-                  {providerLabel}
-                </span>
-                {activeTurnRunning ? (
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    aria-label={stopActionLabel}
-                    title={stopActionLabel}
-                    disabled={isStopping || exitSettling}
-                    onClick={() => void handleInterrupt()}
-                    className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
-                  >
-                    {isStopping ? (
-                      <Spinner className="size-3.5" />
-                    ) : (
-                      <Square className="size-2.5 fill-current" />
-                    )}
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    aria-label={t("thread.sendLabel")}
-                    disabled={sendDisabled}
-                    onClick={() => void handleSend()}
-                    className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
-                  >
-                    {isSubmitting ? (
-                      <Spinner className="size-3.5" />
-                    ) : (
-                      <ArrowUp />
-                    )}
-                  </Button>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+      <ThreadComposerArea
+        thread={projectedThread}
+        providerLabel={providerLabel}
+        isArchived={isArchived}
+        isRestoringArchive={isRestoringArchive}
+        quotaReadOnly={quotaReadOnly}
+        activeTurnRunning={activeTurnRunning}
+        isStopping={isStopping}
+        exitSettling={exitSettling}
+        isSubmitting={isSubmitting}
+        sendDisabled={sendDisabled}
+        draft={draft}
+        draftTruncated={draftTruncated}
+        sendError={sendError}
+        canRestoreArchived={Boolean(onRestoreThread)}
+        onRestoreArchived={() => void handleRestoreArchived()}
+        onOpenArchiveSettings={openArchiveSettings}
+        onDraftChange={(next) => {
+          setThreadDraft(thread.id, next);
+          submitGuard.onDraftChanged(next);
+          if (sendError) setThreadSendError(thread.id, null);
+        }}
+        onComposerKeyDown={handleComposerKeyDown}
+        onDismissDraftTruncated={() => dismissThreadDraftTruncated(thread.id)}
+        onDismissSendError={() => setThreadSendError(thread.id, null)}
+        onInterrupt={() => void handleInterrupt()}
+        onSend={() => void handleSend()}
+      />
     </div>
   );
 }

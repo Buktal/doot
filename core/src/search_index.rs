@@ -38,6 +38,43 @@ pub(crate) fn create_search_index_schema(tx: &Transaction<'_>) -> Result<(), rus
     )
 }
 
+/// Synchronizes one mapping row in `thread_search_docs` and its contentless FTS5 posting.
+fn upsert_doc_fts_entry(
+    tx: &Transaction<'_>,
+    existing_doc_id: Option<i64>,
+    thread_id: Uuid,
+    turn_id: Option<Uuid>,
+    doc_kind: &str,
+    trimmed_body: Option<&str>,
+) -> Result<(), rusqlite::Error> {
+    match (existing_doc_id, trimmed_body) {
+        (Some(doc_id), Some(body)) => {
+            tx.execute("DELETE FROM thread_search_fts WHERE rowid = ?", [doc_id])?;
+            tx.execute(
+                "INSERT INTO thread_search_fts(rowid, body) VALUES (?, ?)",
+                params![doc_id, body],
+            )?;
+        }
+        (Some(doc_id), None) => {
+            tx.execute("DELETE FROM thread_search_fts WHERE rowid = ?", [doc_id])?;
+            tx.execute("DELETE FROM thread_search_docs WHERE doc_id = ?", [doc_id])?;
+        }
+        (None, Some(body)) => {
+            tx.execute(
+                "INSERT INTO thread_search_docs (thread_id, turn_id, doc_kind) VALUES (?, ?, ?)",
+                params![thread_id, turn_id, doc_kind],
+            )?;
+            let doc_id = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO thread_search_fts(rowid, body) VALUES (?, ?)",
+                params![doc_id, body],
+            )?;
+        }
+        (None, None) => {}
+    }
+    Ok(())
+}
+
 /// Upserts or clears the indexed title document for `thread_id` inside an active transaction.
 pub(crate) fn upsert_title_index(
     tx: &Transaction<'_>,
@@ -52,33 +89,7 @@ pub(crate) fn upsert_title_index(
         )
         .optional()?;
     let trimmed = title.map(str::trim).filter(|text| !text.is_empty());
-
-    match (existing, trimmed) {
-        (Some(doc_id), Some(body)) => {
-            tx.execute("DELETE FROM thread_search_fts WHERE rowid = ?", [doc_id])?;
-            tx.execute(
-                "INSERT INTO thread_search_fts(rowid, body) VALUES (?, ?)",
-                params![doc_id, body],
-            )?;
-        }
-        (Some(doc_id), None) => {
-            tx.execute("DELETE FROM thread_search_fts WHERE rowid = ?", [doc_id])?;
-            tx.execute("DELETE FROM thread_search_docs WHERE doc_id = ?", [doc_id])?;
-        }
-        (None, Some(body)) => {
-            tx.execute(
-                "INSERT INTO thread_search_docs (thread_id, turn_id, doc_kind) VALUES (?, NULL, ?)",
-                params![thread_id, DOC_KIND_TITLE],
-            )?;
-            let doc_id = tx.last_insert_rowid();
-            tx.execute(
-                "INSERT INTO thread_search_fts(rowid, body) VALUES (?, ?)",
-                params![doc_id, body],
-            )?;
-        }
-        (None, None) => {}
-    }
-    Ok(())
+    upsert_doc_fts_entry(tx, existing, thread_id, None, DOC_KIND_TITLE, trimmed)
 }
 
 /// Upserts or clears one turn-scoped indexed document (`prompt` or `assistant`) inside a transaction.
@@ -96,34 +107,8 @@ pub(crate) fn upsert_turn_doc_index(
             |row| row.get(0),
         )
         .optional()?;
-    let trimmed = text.trim();
-
-    match (existing, !trimmed.is_empty()) {
-        (Some(doc_id), true) => {
-            tx.execute("DELETE FROM thread_search_fts WHERE rowid = ?", [doc_id])?;
-            tx.execute(
-                "INSERT INTO thread_search_fts(rowid, body) VALUES (?, ?)",
-                params![doc_id, trimmed],
-            )?;
-        }
-        (Some(doc_id), false) => {
-            tx.execute("DELETE FROM thread_search_fts WHERE rowid = ?", [doc_id])?;
-            tx.execute("DELETE FROM thread_search_docs WHERE doc_id = ?", [doc_id])?;
-        }
-        (None, true) => {
-            tx.execute(
-                "INSERT INTO thread_search_docs (thread_id, turn_id, doc_kind) VALUES (?, ?, ?)",
-                params![thread_id, turn_id, doc_kind],
-            )?;
-            let doc_id = tx.last_insert_rowid();
-            tx.execute(
-                "INSERT INTO thread_search_fts(rowid, body) VALUES (?, ?)",
-                params![doc_id, trimmed],
-            )?;
-        }
-        (None, false) => {}
-    }
-    Ok(())
+    let trimmed = Some(text.trim()).filter(|value| !value.is_empty());
+    upsert_doc_fts_entry(tx, existing, thread_id, Some(turn_id), doc_kind, trimmed)
 }
 
 /// Deletes all FTS5 postings and document mappings belonging to `thread_id` before removing the thread.

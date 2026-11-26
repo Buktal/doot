@@ -23,6 +23,7 @@ import {
   sanitizePreviewExportFileName,
 } from "./storageUtils";
 
+// Builds a deterministic archived thread snapshot fixture for storage and export unit tests.
 function makeSnapshot(): ThreadSnapshot {
   return {
     thread: {

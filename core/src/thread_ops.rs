@@ -5,10 +5,11 @@
 use std::{collections::HashSet, time::Duration};
 
 use doot_provider_api::ProviderCommand;
+use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
 use crate::{
-    AgentRuntime, RuntimeError,
+    ActiveTurn, AgentRuntime, RuntimeError,
     model::{
         ArchivedThreadsQuery, BatchDeleteThreadsResult, BatchThreadDeletePreview,
         DeleteThreadResult, Thread, ThreadChange, ThreadDeletePreview,
@@ -19,6 +20,23 @@ use crate::{
 
 /// Bounded wait for a deleted thread's active provider session to terminate before deleting SQLite rows.
 const THREAD_DELETE_SHUTDOWN_DEADLINE: Duration = Duration::from_secs(5);
+
+/// Interrupts an optional active turn, sends `Shutdown`, and waits up to the bounded deadline for exit.
+async fn teardown_provider_connection(
+    active_turn: Option<ActiveTurn>,
+    commands: mpsc::Sender<ProviderCommand>,
+    mut closed: watch::Receiver<()>,
+) {
+    if let Some(turn) = active_turn {
+        let _ = commands.try_send(ProviderCommand::Interrupt { turn_id: turn.id });
+    }
+    let _ = tokio::time::timeout(
+        Duration::from_secs(2),
+        commands.send(ProviderCommand::Shutdown),
+    )
+    .await;
+    let _ = tokio::time::timeout(THREAD_DELETE_SHUTDOWN_DEADLINE, closed.changed()).await;
+}
 
 impl AgentRuntime {
     /// Renames a thread with a validated non-empty title (<= 120 chars), locks it, and broadcasts metadata update.
@@ -129,13 +147,8 @@ impl AgentRuntime {
             (updated, idle)
         };
 
-        if let Some((commands, mut closed)) = idle_connection {
-            let _ = tokio::time::timeout(
-                Duration::from_secs(2),
-                commands.send(ProviderCommand::Shutdown),
-            )
-            .await;
-            let _ = tokio::time::timeout(THREAD_DELETE_SHUTDOWN_DEADLINE, closed.changed()).await;
+        if let Some((commands, closed)) = idle_connection {
+            teardown_provider_connection(None, commands, closed).await;
         }
 
         Ok(updated)
@@ -267,16 +280,8 @@ impl AgentRuntime {
             (targets, skipped, connections)
         };
 
-        for (active_turn, commands, mut closed) in detached_connections {
-            if let Some(turn) = active_turn {
-                let _ = commands.try_send(ProviderCommand::Interrupt { turn_id: turn.id });
-            }
-            let _ = tokio::time::timeout(
-                Duration::from_secs(2),
-                commands.send(ProviderCommand::Shutdown),
-            )
-            .await;
-            let _ = tokio::time::timeout(THREAD_DELETE_SHUTDOWN_DEADLINE, closed.changed()).await;
+        for (active_turn, commands, closed) in detached_connections {
+            teardown_provider_connection(active_turn, commands, closed).await;
         }
 
         let mut state = self.inner.state.lock().await;
@@ -367,16 +372,8 @@ impl AgentRuntime {
         };
 
         // Shut down the provider session outside the runtime mutex so its subprocess tree exits cleanly.
-        if let Some((active_turn, commands, mut closed)) = active_connection {
-            if let Some(turn) = active_turn {
-                let _ = commands.try_send(ProviderCommand::Interrupt { turn_id: turn.id });
-            }
-            let _ = tokio::time::timeout(
-                Duration::from_secs(2),
-                commands.send(ProviderCommand::Shutdown),
-            )
-            .await;
-            let _ = tokio::time::timeout(THREAD_DELETE_SHUTDOWN_DEADLINE, closed.changed()).await;
+        if let Some((active_turn, commands, closed)) = active_connection {
+            teardown_provider_connection(active_turn, commands, closed).await;
         }
 
         let mut state = self.inner.state.lock().await;

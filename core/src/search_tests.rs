@@ -398,6 +398,63 @@ async fn short_one_and_two_char_queries_degrade_to_bounded_scan_and_exclude_nois
 }
 
 #[tokio::test]
+async fn multi_word_short_chinese_queries_match_non_adjacent_tokens_and_require_all_tokens() {
+    let temp = tempfile::tempdir().unwrap();
+    let ws = temp.path().join("ws-multi-short");
+    std::fs::create_dir_all(&ws).unwrap();
+    let runtime = open_search_runtime(temp.path());
+
+    let thread = create_search_thread(&runtime, &ws).await;
+    runtime
+        .rename_thread(thread.id, "多词中文短查询回归测试".into())
+        .await
+        .unwrap();
+    let both_turn = send_and_wait_terminal(&runtime, thread.id, "reply:用户登录时系统报错").await;
+    let _only_login =
+        send_and_wait_terminal(&runtime, thread.id, "reply:用户登录成功没有任何异常").await;
+    let _only_error =
+        send_and_wait_terminal(&runtime, thread.id, "reply:后台定时任务系统报错").await;
+    let mixed_turn =
+        send_and_wait_terminal(&runtime, thread.id, "reply:OAuth 回调阶段触发报错").await;
+
+    // Two 2-char Chinese tokens separated by whitespace must match non-adjacent text containing both tokens.
+    let res = runtime
+        .search_threads(ThreadSearchQuery {
+            query: "登录 报错".into(),
+            workspace_id: thread.workspace_id,
+            limit: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(res.mode, ThreadSearchMode::ShortScan);
+    assert!(res.degraded_short_query);
+    let matched_turns: Vec<Option<Uuid>> = res.hits.iter().map(|hit| hit.turn_id).collect();
+    assert_eq!(matched_turns, vec![Some(both_turn)]);
+    assert!(res.hits[0].snippet.contains("登录"));
+    assert!(res.hits[0].snippet.contains("报错"));
+
+    // Mixed >= 3 char token + 2-char token must also require all tokens case-insensitively.
+    let mixed_res = runtime
+        .search_threads(ThreadSearchQuery {
+            query: "oauth 报错".into(),
+            workspace_id: thread.workspace_id,
+            limit: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(mixed_res.mode, ThreadSearchMode::ShortScan);
+    assert!(mixed_res.degraded_short_query);
+    assert_eq!(
+        mixed_res
+            .hits
+            .iter()
+            .map(|hit| hit.turn_id)
+            .collect::<Vec<_>>(),
+        vec![Some(mixed_turn)]
+    );
+}
+
+#[tokio::test]
 async fn search_respects_workspace_scope_archive_exclusion_and_rename_delete_index_sync() {
     let temp = tempfile::tempdir().unwrap();
     let ws_a = temp.path().join("ws-a");

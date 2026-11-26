@@ -268,68 +268,8 @@ impl Store {
         let after_hydrated = hydrated.split_off(before_len);
         let before_hydrated = hydrated;
 
-        // Always admit the target turn first so oversized turns remain reachable without deadlocking.
-        let mut used_bytes = encoded_turn_bytes(&target.1);
-        let mut selected_count = 1usize;
-        let mut before_selected: Vec<(i64, Turn)> = Vec::new();
-        let mut after_selected: Vec<(i64, Turn)> = Vec::new();
-
-        let mut before_iter = before_hydrated.into_iter().peekable();
-        let mut after_iter = after_hydrated.into_iter().peekable();
-        let mut can_expand_before = before_iter.peek().is_some();
-        let mut can_expand_after = after_iter.peek().is_some();
-
-        while selected_count < max_turns && (can_expand_before || can_expand_after) {
-            if can_expand_before {
-                if let Some((_, candidate)) = before_iter.peek() {
-                    let bytes = encoded_turn_bytes(candidate);
-                    if used_bytes.saturating_add(bytes) <= policy.max_encoded_bytes {
-                        used_bytes = used_bytes.saturating_add(bytes);
-                        selected_count += 1;
-                        if let Some(item) = before_iter.next() {
-                            before_selected.push(item);
-                        }
-                        can_expand_before = before_iter.peek().is_some();
-                    } else {
-                        can_expand_before = false;
-                    }
-                } else {
-                    can_expand_before = false;
-                }
-            }
-
-            if selected_count >= max_turns {
-                break;
-            }
-
-            if can_expand_after {
-                if let Some((_, candidate)) = after_iter.peek() {
-                    let bytes = encoded_turn_bytes(candidate);
-                    if used_bytes.saturating_add(bytes) <= policy.max_encoded_bytes {
-                        used_bytes = used_bytes.saturating_add(bytes);
-                        selected_count += 1;
-                        if let Some(item) = after_iter.next() {
-                            after_selected.push(item);
-                        }
-                        can_expand_after = after_iter.peek().is_some();
-                    } else {
-                        can_expand_after = false;
-                    }
-                } else {
-                    can_expand_after = false;
-                }
-            }
-        }
-
-        // Because side_limit == max_turns and target consumed 1 slot, any remaining item on either iterator means more history exists in that direction.
-        let has_more_history = before_iter.peek().is_some();
-        let has_newer_history = after_iter.peek().is_some();
-
-        before_selected.reverse();
-        let mut window = Vec::with_capacity(selected_count);
-        window.extend(before_selected);
-        window.push(target);
-        window.extend(after_selected);
+        let (window, has_more_history, has_newer_history) =
+            build_anchor_window(target, before_hydrated, after_hydrated, policy);
 
         let older_cursor = has_more_history
             .then(|| {
@@ -549,6 +489,84 @@ impl Store {
         }
         Ok(items_by_turn)
     }
+}
+
+/// Expands a chronological window symmetrically around `target` under dual turn-count and byte budgets.
+fn build_anchor_window(
+    target: (i64, Turn),
+    before_hydrated: Vec<(i64, Turn)>,
+    after_hydrated: Vec<(i64, Turn)>,
+    policy: HistoryPagePolicy,
+) -> (Vec<(i64, Turn)>, bool, bool) {
+    let max_turns = policy.max_turns.max(1);
+    // Always admit the target turn first so oversized turns remain reachable without deadlocking.
+    let mut used_bytes = encoded_turn_bytes(&target.1);
+    let mut selected_count = 1usize;
+    let mut before_selected: Vec<(i64, Turn)> = Vec::new();
+    let mut after_selected: Vec<(i64, Turn)> = Vec::new();
+
+    let mut before_iter = before_hydrated.into_iter().peekable();
+    let mut after_iter = after_hydrated.into_iter().peekable();
+    let mut can_expand_before = before_iter.peek().is_some();
+    let mut can_expand_after = after_iter.peek().is_some();
+
+    while selected_count < max_turns && (can_expand_before || can_expand_after) {
+        if can_expand_before {
+            can_expand_before = try_expand_anchor_side(
+                &mut before_iter,
+                &mut before_selected,
+                &mut used_bytes,
+                &mut selected_count,
+                policy.max_encoded_bytes,
+            );
+        }
+        if selected_count >= max_turns {
+            break;
+        }
+        if can_expand_after {
+            can_expand_after = try_expand_anchor_side(
+                &mut after_iter,
+                &mut after_selected,
+                &mut used_bytes,
+                &mut selected_count,
+                policy.max_encoded_bytes,
+            );
+        }
+    }
+
+    // Because side_limit == max_turns and target consumed 1 slot, any remaining item on either iterator means more history exists in that direction.
+    let has_more_history = before_iter.peek().is_some();
+    let has_newer_history = after_iter.peek().is_some();
+
+    before_selected.reverse();
+    let mut window = Vec::with_capacity(selected_count);
+    window.extend(before_selected);
+    window.push(target);
+    window.extend(after_selected);
+    (window, has_more_history, has_newer_history)
+}
+
+/// Admits the next turn from one anchor-expansion side if it fits inside `max_encoded_bytes`.
+fn try_expand_anchor_side(
+    iter: &mut std::iter::Peekable<std::vec::IntoIter<(i64, Turn)>>,
+    selected: &mut Vec<(i64, Turn)>,
+    used_bytes: &mut usize,
+    selected_count: &mut usize,
+    max_encoded_bytes: usize,
+) -> bool {
+    let Some((_, candidate)) = iter.peek() else {
+        return false;
+    };
+    let bytes = encoded_turn_bytes(candidate);
+    if used_bytes.saturating_add(bytes) > max_encoded_bytes {
+        return false;
+    }
+    *used_bytes = used_bytes.saturating_add(bytes);
+    *selected_count += 1;
+    if let Some(item) = iter.next() {
+        selected.push(item);
+    }
+    iter.peek().is_some()
 }
 
 /// Selects a chronological page from newest-first candidates under turn-count and byte budgets,

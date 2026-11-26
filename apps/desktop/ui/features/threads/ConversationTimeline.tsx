@@ -32,6 +32,7 @@ import { AssistantMessageRow, UserMessageRow } from "./TurnMessageRows";
 import { threadViewMemory } from "./threadViewMemory";
 import {
   partitionTimelineRows,
+  resolveAnchoredTimelineRowIndex,
   type TimelineRow,
   type TimelineSearchMatch,
 } from "./timelineModel";
@@ -60,12 +61,16 @@ interface ConversationTimelineProps {
   loadingNewer?: boolean;
   historyError?: string | null;
   anchoredTurnId?: string | null;
+  anchorNonce?: number;
+  anchoredRowKind?: "user" | "assistant";
+  onClearAnchoredTurn?: () => void;
   onLoadOlderHistory?: () => void;
   onLoadNewerHistory?: () => void;
   onJumpToLatestHistory?: () => void;
 }
 
 const UPWARD_SCROLL_KEYS = new Set(["PageUp", "ArrowUp", "Home"]);
+const ANCHOR_HIGHLIGHT_CLEAR_MS = 2_400;
 
 // Summarizes an assistant row's streaming content footprint so pinned timelines follow tool/reasoning updates.
 function computeRowContentLength(row: TimelineRow | undefined): number {
@@ -108,6 +113,9 @@ export function ConversationTimeline({
   loadingNewer = false,
   historyError = null,
   anchoredTurnId = null,
+  anchorNonce = 0,
+  anchoredRowKind,
+  onClearAnchoredTurn,
   onLoadOlderHistory,
   onLoadNewerHistory,
   onJumpToLatestHistory,
@@ -123,7 +131,8 @@ export function ConversationTimeline({
   const prevTotalSizeRef = useRef<number>(0);
   const prevThreadIdRef = useRef<string>(threadId);
   const suppressAutoloadRef = useRef<boolean>(false);
-  const lastScrolledAnchorRef = useRef<string | null>(null);
+  const lastScrolledAnchorKeyRef = useRef<string | null>(null);
+  const anchorClearTimerRef = useRef<number | null>(null);
 
   const anchorRef = useRef<ScrollAnchorState>({
     pinnedToBottom: true,
@@ -170,11 +179,14 @@ export function ConversationTimeline({
     },
   });
 
-  // Cancels any pending programmatic scroll frame when unmounting.
+  // Cancels any pending programmatic scroll frame or anchor clear timer when unmounting.
   useEffect(() => {
     return () => {
       if (programmaticFrameRef.current !== null) {
         cancelAnimationFrame(programmaticFrameRef.current);
+      }
+      if (anchorClearTimerRef.current !== null) {
+        window.clearTimeout(anchorClearTimerRef.current);
       }
     };
   }, []);
@@ -267,7 +279,7 @@ export function ConversationTimeline({
       prevThreadIdRef.current = threadId;
       prevFrozenKeysRef.current = frozenRowKeys;
       prevTotalSizeRef.current = totalSize;
-      lastScrolledAnchorRef.current = null;
+      lastScrolledAnchorKeyRef.current = null;
       return;
     }
 
@@ -301,16 +313,28 @@ export function ConversationTimeline({
     }
   }, [frozenRowKeys, runProgrammaticScroll, threadId, totalSize]);
 
-  // Centers the viewport on an anchor-loaded turn (e.g. from cross-page workspace search jump).
+  // Centers the viewport on an anchor-loaded turn/row (including repeat jumps) and clears stale highlight cleanly.
   useEffect(() => {
-    if (!anchoredTurnId || lastScrolledAnchorRef.current === anchoredTurnId) {
+    if (!anchoredTurnId) {
+      if (anchorClearTimerRef.current !== null) {
+        window.clearTimeout(anchorClearTimerRef.current);
+        anchorClearTimerRef.current = null;
+      }
       return;
     }
-    const targetRowIndex = rows.findIndex(
-      (row) => row.turnId === anchoredTurnId,
+    const anchorKey = `${anchoredTurnId}:${anchorNonce}`;
+    if (lastScrolledAnchorKeyRef.current === anchorKey) {
+      return;
+    }
+    const targetRowIndex = resolveAnchoredTimelineRowIndex(
+      rows,
+      anchoredTurnId,
+      anchoredRowKind,
+      matches,
+      activeMatchIndex,
     );
     if (targetRowIndex === -1) return;
-    lastScrolledAnchorRef.current = anchoredTurnId;
+    lastScrolledAnchorKeyRef.current = anchorKey;
     pendingRestoreTopRef.current = null;
     runProgrammaticScroll((node) => {
       if (targetRowIndex < frozenRows.length) {
@@ -323,9 +347,24 @@ export function ConversationTimeline({
         rowEl?.scrollIntoView({ block: "center", behavior: "instant" });
       }
     }, false);
+
+    if (anchorClearTimerRef.current !== null) {
+      window.clearTimeout(anchorClearTimerRef.current);
+    }
+    if (onClearAnchoredTurn) {
+      anchorClearTimerRef.current = window.setTimeout(() => {
+        anchorClearTimerRef.current = null;
+        onClearAnchoredTurn();
+      }, ANCHOR_HIGHLIGHT_CLEAR_MS);
+    }
   }, [
+    activeMatchIndex,
+    anchorNonce,
+    anchoredRowKind,
     anchoredTurnId,
     frozenRows.length,
+    matches,
+    onClearAnchoredTurn,
     rows,
     runProgrammaticScroll,
     virtualizer,
@@ -475,6 +514,13 @@ export function ConversationTimeline({
       expectedTop !== null && Math.abs(node.scrollTop - expectedTop) <= 2;
     if (!isProgrammatic) {
       pendingRestoreTopRef.current = null;
+      if (anchoredTurnId && onClearAnchoredTurn) {
+        if (anchorClearTimerRef.current !== null) {
+          window.clearTimeout(anchorClearTimerRef.current);
+          anchorClearTimerRef.current = null;
+        }
+        onClearAnchoredTurn();
+      }
     }
     const next = computeNextAnchorOnScroll(
       anchorRef.current,
@@ -597,17 +643,25 @@ export function ConversationTimeline({
             data-testid="timeline-live-tail"
             className="mx-auto flex w-full max-w-3xl flex-col"
           >
-            {liveTailRows.map(({ row, rowIndex }) => (
-              <div
-                key={row.key}
-                data-index={rowIndex}
-                data-row-key={row.key}
-                data-live-tail="true"
-                className="w-full pb-4"
-              >
-                {renderTimelineRow(row, rowIndex)}
-              </div>
-            ))}
+            {liveTailRows.map(({ row, rowIndex }) => {
+              const isAnchored =
+                anchoredTurnId !== null && row.turnId === anchoredTurnId;
+              return (
+                <div
+                  key={row.key}
+                  data-index={rowIndex}
+                  data-row-key={row.key}
+                  data-live-tail="true"
+                  data-anchored-turn={isAnchored ? "true" : undefined}
+                  className={cn(
+                    "w-full pb-4",
+                    isAnchored && "rounded-xl ring-2 ring-ring",
+                  )}
+                >
+                  {renderTimelineRow(row, rowIndex)}
+                </div>
+              );
+            })}
           </div>
         )}
 

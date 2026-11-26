@@ -145,6 +145,25 @@ export function buildArchiveWorkspaceOptions(
   return options;
 }
 
+// Resets a stale workspace filter back to "all" once that workspace has no remaining archived threads.
+export function resolveArchiveWorkspaceFilter(
+  currentFilter: string,
+  options: readonly ArchiveWorkspaceOption[],
+): string {
+  if (currentFilter === "all") return "all";
+  return options.some((option) => option.id === currentFilter)
+    ? currentFilter
+    : "all";
+}
+
+// Forces archive workspace groups open while searching or filtering so matching threads remain immediately visible.
+export function isArchiveGroupExpanded(
+  expanded: boolean,
+  isFiltered: boolean,
+): boolean {
+  return isFiltered || expanded;
+}
+
 // Formats an archive list timestamp for display using Intl.DateTimeFormat with safe fallback.
 export function formatArchiveTimestamp(
   timestampMs: number,

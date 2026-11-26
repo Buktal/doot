@@ -279,6 +279,41 @@ export function stepSearchMatchIndex(
   return (currentIndex + direction + total) % total;
 }
 
+// Resolves the best timeline row index for an anchored turn, preferring active/matching assistant or user rows.
+export function resolveAnchoredTimelineRowIndex(
+  rows: readonly TimelineRow[],
+  anchoredTurnId: string,
+  preferredKind?: "user" | "assistant",
+  matches: readonly TimelineSearchMatch[] = [],
+  activeMatchIndex = -1,
+): number {
+  const activeMatch =
+    activeMatchIndex >= 0 ? matches[activeMatchIndex] : undefined;
+  if (
+    activeMatch &&
+    rows[activeMatch.rowIndex]?.turnId === anchoredTurnId &&
+    (!preferredKind || rows[activeMatch.rowIndex]?.kind === preferredKind)
+  ) {
+    return activeMatch.rowIndex;
+  }
+
+  if (preferredKind) {
+    const preferredIdx = rows.findIndex(
+      (row) => row.turnId === anchoredTurnId && row.kind === preferredKind,
+    );
+    if (preferredIdx !== -1) return preferredIdx;
+  }
+
+  const matchedInTurn = matches.find(
+    (match) => rows[match.rowIndex]?.turnId === anchoredTurnId,
+  );
+  if (matchedInTurn) {
+    return matchedInTurn.rowIndex;
+  }
+
+  return rows.findIndex((row) => row.turnId === anchoredTurnId);
+}
+
 // Splits one row's text into plain and highlighted segments for deterministic semantic-token rendering.
 export function splitTextByMatches(
   text: string,

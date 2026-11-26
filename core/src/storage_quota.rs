@@ -29,6 +29,7 @@ pub struct StorageQuotaConfig {
 }
 
 impl Default for StorageQuotaConfig {
+    /// Returns the production 1 GiB storage quota cap with an 85% warning threshold.
     fn default() -> Self {
         Self {
             limit_bytes: DEFAULT_HISTORY_QUOTA_BYTES,
