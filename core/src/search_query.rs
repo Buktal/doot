@@ -172,7 +172,7 @@ fn match_and_build_snippet(
         // Nudge start to a nearby word boundary when one sits cleanly before the matched term.
         let lookahead_end = (start + 12).min(match_offset);
         if let Some(rel_space) = chars[start..lookahead_end].iter().position(|ch| *ch == ' ')
-            && start + rel_space + 1 <= match_offset
+            && start + rel_space < match_offset
         {
             start += rel_space + 1;
         }
@@ -478,7 +478,10 @@ impl Store {
              LIMIT ?2",
         )?;
         let mut doc_rows: Vec<CandidateDocRow> = doc_stmt
-            .query_map(params![workspace_id, doc_fetch_limit], read_candidate_doc_row)?
+            .query_map(
+                params![workspace_id, doc_fetch_limit],
+                read_candidate_doc_row,
+            )?
             .collect::<Result<_, _>>()?;
         drop(doc_stmt);
 

@@ -15,8 +15,6 @@ dist
 dist-ssr
 target
 *.tsbuildinfo
-test-results/
-playwright-report/
 
 # Local configuration
 *.local

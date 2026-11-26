@@ -192,7 +192,11 @@ fn format_thread_markdown(record: &FullThreadExportRecord, exported_at: i64) -> 
     let _ = writeln!(out, "- **Thread ID**: `{}`", record.thread.id);
     let _ = writeln!(out, "- **Status**: {status_label}");
     let _ = writeln!(out, "- **Provider**: `{}`", record.thread.provider.provider);
-    let _ = writeln!(out, "- **Workspace**: `{}`", record.thread.workspace.display());
+    let _ = writeln!(
+        out,
+        "- **Workspace**: `{}`",
+        record.thread.workspace.display()
+    );
     if let Some(native_session) = &record.thread.native_session {
         let _ = writeln!(out, "- **Native Session**: `{native_session}`");
     }
@@ -250,7 +254,11 @@ fn append_turn_markdown(out: &mut String, ordinal: usize, turn: &Turn) {
     let _ = writeln!(out, "## Turn {ordinal}\n");
     let _ = writeln!(out, "- **Turn ID**: `{}`", turn.id);
     let _ = writeln!(out, "- **Status**: `{}`", turn.status.as_str());
-    let _ = writeln!(out, "- **Started At**: {}", format_epoch_utc(turn.started_at));
+    let _ = writeln!(
+        out,
+        "- **Started At**: {}",
+        format_epoch_utc(turn.started_at)
+    );
     if let Some(completed_at) = turn.completed_at {
         let _ = writeln!(
             out,
@@ -335,7 +343,10 @@ fn append_turn_item_markdown(out: &mut String, item: &TurnItem, wrote_text: &mut
             explanation, steps, ..
         } => {
             let _ = writeln!(out, "#### Plan Update\n");
-            if let Some(note) = explanation.as_deref().filter(|value| !value.trim().is_empty()) {
+            if let Some(note) = explanation
+                .as_deref()
+                .filter(|value| !value.trim().is_empty())
+            {
                 let _ = writeln!(out, "{note}\n");
             }
             for step in steps {

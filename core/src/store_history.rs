@@ -111,7 +111,11 @@ impl Store {
 
         let (selected, has_more_history) = select_bounded_turns_desc(candidates_desc, policy);
         let older_cursor = has_more_history
-            .then(|| selected.first().map(|(rowid, turn)| encode_history_cursor(*rowid, turn.id)))
+            .then(|| {
+                selected
+                    .first()
+                    .map(|(rowid, turn)| encode_history_cursor(*rowid, turn.id))
+            })
             .flatten();
 
         let mut turns: Vec<Turn> = selected.into_iter().map(|(_, turn)| turn).collect();
@@ -154,8 +158,7 @@ impl Store {
 
         match direction {
             HistoryPageDirection::Older => {
-                let raw_desc =
-                    self.load_raw_turns_desc(thread_id, Some(boundary_rowid), limit)?;
+                let raw_desc = self.load_raw_turns_desc(thread_id, Some(boundary_rowid), limit)?;
                 let candidates_desc =
                     self.hydrate_turns_with_rowid(thread_id, raw_desc, live_turn)?;
                 let (selected, has_more_history) =
@@ -329,10 +332,18 @@ impl Store {
         window.extend(after_selected);
 
         let older_cursor = has_more_history
-            .then(|| window.first().map(|(rowid, turn)| encode_history_cursor(*rowid, turn.id)))
+            .then(|| {
+                window
+                    .first()
+                    .map(|(rowid, turn)| encode_history_cursor(*rowid, turn.id))
+            })
             .flatten();
         let newer_cursor = has_newer_history
-            .then(|| window.last().map(|(rowid, turn)| encode_history_cursor(*rowid, turn.id)))
+            .then(|| {
+                window
+                    .last()
+                    .map(|(rowid, turn)| encode_history_cursor(*rowid, turn.id))
+            })
             .flatten();
 
         Ok(ThreadHistoryPage {

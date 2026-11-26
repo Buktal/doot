@@ -514,8 +514,12 @@ impl Store {
             )?;
         }
 
-        let assistant_text =
-            extract_assistant_text_for_turn(&tx, thread_id, checkpoint.turn_id, checkpoint.response)?;
+        let assistant_text = extract_assistant_text_for_turn(
+            &tx,
+            thread_id,
+            checkpoint.turn_id,
+            checkpoint.response,
+        )?;
         upsert_turn_doc_index(
             &tx,
             thread_id,

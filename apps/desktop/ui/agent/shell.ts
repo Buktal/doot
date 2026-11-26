@@ -205,7 +205,7 @@ export function isDesktopHost(): boolean {
 
 let previewSettings: DesktopSettings = DEFAULT_DESKTOP_SETTINGS;
 
-// Seeds initial desktop settings for non-Tauri browser preview and Playwright tests.
+// Seeds initial desktop settings for non-Tauri browser preview and unit tests.
 export function seedPreviewSettings(patch: DesktopSettingsPatch): void {
   if (isTauri()) return;
   previewSettings = applySettingsPatch(DEFAULT_DESKTOP_SETTINGS, patch);

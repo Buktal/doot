@@ -7,7 +7,9 @@ use uuid::Uuid;
 use crate::{
     RuntimeError,
     model::{ArchivedThreadSort, ArchivedThreadsQuery, Thread},
-    search_index::{backfill_v4_index, create_search_index_schema, delete_thread_index, upsert_title_index},
+    search_index::{
+        backfill_v4_index, create_search_index_schema, delete_thread_index, upsert_title_index,
+    },
     store::{Store, THREAD_SELECT, advance_thread_seq_preserving_recency, read_thread},
 };
 
@@ -117,7 +119,9 @@ pub(crate) fn migrate_to_v4(tx: &Transaction<'_>) -> Result<(), rusqlite::Error>
 
 /// Enables `PRAGMA auto_vacuum = INCREMENTAL` on an existing database via a one-time `VACUUM` if needed.
 /// Must be called outside any open transaction after schema migrations have committed.
-pub(crate) fn ensure_incremental_auto_vacuum(connection: &Connection) -> Result<(), rusqlite::Error> {
+pub(crate) fn ensure_incremental_auto_vacuum(
+    connection: &Connection,
+) -> Result<(), rusqlite::Error> {
     let mode: i64 = connection.pragma_query_value(None, "auto_vacuum", |row| row.get(0))?;
     if mode != SQLITE_AUTO_VACUUM_INCREMENTAL {
         connection.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;")?;
@@ -201,11 +205,7 @@ impl Store {
     }
 
     /// Restores an archived thread back to its workspace's active list by clearing `archived_at`.
-    pub fn restore_thread(
-        &mut self,
-        thread_id: Uuid,
-        seq: i64,
-    ) -> Result<Thread, RuntimeError> {
+    pub fn restore_thread(&mut self, thread_id: Uuid, seq: i64) -> Result<Thread, RuntimeError> {
         let tx = self.connection.transaction()?;
         let updated = tx.execute(
             "UPDATE threads SET archived_at = NULL WHERE id = ?",
@@ -226,8 +226,12 @@ impl Store {
         query: &ArchivedThreadsQuery,
     ) -> Result<Vec<Thread>, RuntimeError> {
         let order_by = match query.sort {
-            ArchivedThreadSort::UpdatedAt => "ORDER BY t.updated_at DESC, t.archived_at DESC, t.rowid DESC",
-            ArchivedThreadSort::CreatedAt => "ORDER BY t.created_at DESC, t.archived_at DESC, t.rowid DESC",
+            ArchivedThreadSort::UpdatedAt => {
+                "ORDER BY t.updated_at DESC, t.archived_at DESC, t.rowid DESC"
+            }
+            ArchivedThreadSort::CreatedAt => {
+                "ORDER BY t.created_at DESC, t.archived_at DESC, t.rowid DESC"
+            }
         };
         let rows: Vec<Thread> = if let Some(workspace_id) = query.workspace_id {
             let sql = format!(
@@ -239,8 +243,7 @@ impl Store {
         } else {
             let sql = format!("{THREAD_SELECT} WHERE t.archived_at IS NOT NULL {order_by}");
             let mut stmt = self.connection.prepare(&sql)?;
-            stmt.query_map([], read_thread)?
-                .collect::<Result<_, _>>()?
+            stmt.query_map([], read_thread)?.collect::<Result<_, _>>()?
         };
 
         let Some(needle) = query
@@ -293,7 +296,10 @@ impl Store {
         tx.commit()?;
         self.record_write_tx();
 
-        self.reclaim_freed_pages(DEFAULT_INCREMENTAL_VACUUM_PAGES, MAX_VACUUM_BATCHES_PER_DELETE)
+        self.reclaim_freed_pages(
+            DEFAULT_INCREMENTAL_VACUUM_PAGES,
+            MAX_VACUUM_BATCHES_PER_DELETE,
+        )
     }
 
     /// Hard-deletes a batch of threads in one SQLite transaction and runs bounded incremental vacuum.
@@ -322,15 +328,15 @@ impl Store {
     ) -> Result<u64, RuntimeError> {
         let mut total_reclaimed = 0_u64;
         for _ in 0..max_batches {
-            let freelist: i64 = self
-                .connection
-                .pragma_query_value(None, "freelist_count", |row| row.get(0))?;
+            let freelist: i64 =
+                self.connection
+                    .pragma_query_value(None, "freelist_count", |row| row.get(0))?;
             if freelist <= 0 {
                 break;
             }
-            let pages_before: i64 = self
-                .connection
-                .pragma_query_value(None, "page_count", |row| row.get(0))?;
+            let pages_before: i64 =
+                self.connection
+                    .pragma_query_value(None, "page_count", |row| row.get(0))?;
             // Step PRAGMA incremental_vacuum through a prepared query so every page in the batch is drained.
             let mut stmt = self
                 .connection
@@ -339,9 +345,9 @@ impl Store {
             while rows.next()?.is_some() {}
             drop(rows);
             drop(stmt);
-            let pages_after: i64 = self
-                .connection
-                .pragma_query_value(None, "page_count", |row| row.get(0))?;
+            let pages_after: i64 =
+                self.connection
+                    .pragma_query_value(None, "page_count", |row| row.get(0))?;
             let reclaimed = pages_before.saturating_sub(pages_after).max(0) as u64;
             total_reclaimed = total_reclaimed.saturating_add(reclaimed);
             if reclaimed == 0 {
@@ -365,9 +371,9 @@ impl Store {
         let page_count: i64 = self
             .connection
             .pragma_query_value(None, "page_count", |row| row.get(0))?;
-        let freelist_count: i64 = self
-            .connection
-            .pragma_query_value(None, "freelist_count", |row| row.get(0))?;
+        let freelist_count: i64 =
+            self.connection
+                .pragma_query_value(None, "freelist_count", |row| row.get(0))?;
         Ok((page_count.max(0) as u64, freelist_count.max(0) as u64))
     }
 

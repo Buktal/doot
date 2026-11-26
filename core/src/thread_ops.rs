@@ -37,7 +37,9 @@ impl AgentRuntime {
         }
         let existing = state.store.thread(thread_id)?;
         let next_seq = state.current_seq(thread_id)? + 1;
-        let updated = state.store.rename_thread(thread_id, &normalized, next_seq)?;
+        let updated = state
+            .store
+            .rename_thread(thread_id, &normalized, next_seq)?;
         state.publish_metadata_update(
             thread_id,
             next_seq,
@@ -327,10 +329,7 @@ impl AgentRuntime {
 
     /// Safely stops any active turn/pending interaction and reclaims its provider subprocess,
     /// then hard-deletes local SQLite records and runs bounded incremental vacuum.
-    pub async fn delete_thread(
-        &self,
-        thread_id: Uuid,
-    ) -> Result<DeleteThreadResult, RuntimeError> {
+    pub async fn delete_thread(&self, thread_id: Uuid) -> Result<DeleteThreadResult, RuntimeError> {
         let (stopped_active_turn, closed_pending_interactions, active_connection) = {
             let mut state = self.inner.state.lock().await;
             if state.shutting_down {

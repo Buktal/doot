@@ -14,10 +14,8 @@ use uuid::Uuid;
 
 use super::{
     AgentRuntime, HISTORY_PAGE_MAX_BYTES, HISTORY_PAGE_MAX_TURNS, HistoryPageDirection,
-    RuntimeError, SUBSCRIPTION_BUFFER_CAPACITY, TurnItem,
-    live::StreamingConfig,
-    store_history::encoded_turn_bytes,
-    tests::new_thread,
+    RuntimeError, SUBSCRIPTION_BUFFER_CAPACITY, TurnItem, live::StreamingConfig,
+    store_history::encoded_turn_bytes, tests::new_thread,
 };
 
 /// Fast deterministic adapter supporting burst streaming for 512/513 lag recovery tests.
@@ -245,7 +243,10 @@ async fn paginates_normal_exact_cap_and_over_cap_turn_counts_without_gaps_or_dup
     assert_eq!(snap_201.turns.len(), HISTORY_PAGE_MAX_TURNS);
     assert_eq!(snap_201.total_turn_count, 201);
     assert!(snap_201.has_more_history);
-    let cursor = snap_201.older_cursor.clone().expect("expected older cursor");
+    let cursor = snap_201
+        .older_cursor
+        .clone()
+        .expect("expected older cursor");
     assert_eq!(snap_201.turns.first().unwrap().id, ids_201[1]);
     assert_eq!(snap_201.turns.last().unwrap().id, ids_201[200]);
 
@@ -526,7 +527,10 @@ async fn recovers_bounded_latest_snapshot_after_512_event_subscription_lag() {
 
     // Attempting to receive on the lagged channel must observe RecvError::Lagged.
     let lag_result = sub.events.recv().await;
-    assert!(matches!(lag_result, Err(broadcast::error::RecvError::Lagged(_))));
+    assert!(matches!(
+        lag_result,
+        Err(broadcast::error::RecvError::Lagged(_))
+    ));
 
     // Re-fetching snapshot after lag returns a bounded 200-turn latest page containing the live in-memory turn.
     let recovered = runtime.snapshot(thread_id).await.unwrap();

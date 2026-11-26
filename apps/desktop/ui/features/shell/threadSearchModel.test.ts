@@ -413,12 +413,14 @@ describe("cross-page search jump coordination", () => {
       anchorTurnId: buriedTurn.id,
     };
 
-    let deliverSnapshot: ((msg: StreamMessage) => void) | null = null;
+    const delivery: { onMessage: ((msg: StreamMessage) => void) | null } = {
+      onMessage: null,
+    };
     let anchorCalls = 0;
 
     const transport: ThreadStreamTransport = {
       subscribeThread: async (_threadId, onMessage) => {
-        deliverSnapshot = onMessage;
+        delivery.onMessage = onMessage;
         return {
           subscriptionId: "sub-1",
           unsubscribe: async () => {},
@@ -442,7 +444,7 @@ describe("cross-page search jump coordination", () => {
     });
 
     // Simulate async Tauri IPC delivery of the initial latest-page snapshot.
-    deliverSnapshot?.({ type: "snapshot", snapshot: latestSnapshot });
+    delivery.onMessage?.({ type: "snapshot", snapshot: latestSnapshot });
     await Promise.resolve();
     await Promise.resolve();
 

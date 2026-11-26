@@ -17,9 +17,9 @@ mod search_index;
 mod search_query;
 #[cfg(test)]
 mod search_tests;
-mod storage_quota;
 #[cfg(test)]
 mod step11_capacity_tests;
+mod storage_quota;
 #[cfg(test)]
 mod storage_quota_tests;
 mod store;
@@ -55,15 +55,15 @@ pub use search_query::{
     SEARCH_CANDIDATE_LIMIT, SEARCH_FTS_MIN_CHARS, SEARCH_MAX_QUERY_CHARS, SEARCH_MAX_RESULTS,
     SEARCH_SHORT_SCAN_LIMIT, SEARCH_SNIPPET_MAX_CHARS,
 };
-pub use store::{
-    INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_BY_RESTART_REASON,
-    INTERRUPTED_UNSTARTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
-};
+use storage_quota::QUOTA_EVENT_CAPACITY;
 pub use storage_quota::{
     DEFAULT_HISTORY_QUOTA_BYTES, DEFAULT_WARNING_THRESHOLD_PERCENT, HISTORY_QUOTA_ENV_VAR,
     StorageQuotaConfig,
 };
-use storage_quota::QUOTA_EVENT_CAPACITY;
+pub use store::{
+    INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_BY_RESTART_REASON,
+    INTERRUPTED_UNSTARTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
+};
 use store::{Store, StoredWorkspace};
 use store_history::HistoryPagePolicy;
 pub use store_history::{HISTORY_PAGE_MAX_BYTES, HISTORY_PAGE_MAX_TURNS};

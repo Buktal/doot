@@ -114,9 +114,9 @@ impl Store {
         let page_count: i64 = self
             .connection
             .pragma_query_value(None, "page_count", |row| row.get(0))?;
-        let freelist_count: i64 = self
-            .connection
-            .pragma_query_value(None, "freelist_count", |row| row.get(0))?;
+        let freelist_count: i64 =
+            self.connection
+                .pragma_query_value(None, "freelist_count", |row| row.get(0))?;
         Ok(SqlitePageMetrics {
             page_size: page_size.max(0) as u64,
             page_count: page_count.max(0) as u64,

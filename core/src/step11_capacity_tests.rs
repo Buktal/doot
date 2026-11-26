@@ -330,7 +330,10 @@ async fn history_paging_four_class_boundary_matrix() {
     assert_eq!(int_snap.total_turn_count, 206);
     assert!(int_snap.has_more_history);
     assert_eq!(int_snap.turns.last().unwrap().id, interrupted_turn_id);
-    assert_eq!(int_snap.turns.last().unwrap().status, TurnStatus::Interrupted);
+    assert_eq!(
+        int_snap.turns.last().unwrap().status,
+        TurnStatus::Interrupted
+    );
     let older_page = runtime
         .get_thread_history_page(
             interrupted_thread,
@@ -508,7 +511,10 @@ async fn search_four_class_boundary_matrix() {
         .unwrap();
     assert_eq!(exact_res.hits.len(), 1);
     assert_eq!(exact_res.hits[0].snippet, exact_240);
-    assert_eq!(exact_res.hits[0].snippet.chars().count(), SEARCH_SNIPPET_MAX_CHARS);
+    assert_eq!(
+        exact_res.hits[0].snippet.chars().count(),
+        SEARCH_SNIPPET_MAX_CHARS
+    );
     assert!(!exact_res.hits[0].snippet.contains('…'));
 
     let over_res = runtime
@@ -822,7 +828,8 @@ async fn storage_quota_four_class_boundary_matrix() {
         Err(RuntimeError::StorageQuotaExceeded)
     ));
     assert!(matches!(
-        rt.send(warn_thread.id, Uuid::new_v4(), "blocked".into()).await,
+        rt.send(warn_thread.id, Uuid::new_v4(), "blocked".into())
+            .await,
         Err(RuntimeError::StorageQuotaExceeded)
     ));
 

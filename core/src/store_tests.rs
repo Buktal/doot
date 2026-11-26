@@ -712,9 +712,20 @@ fn migrates_v3_database_to_v4_enables_incremental_vacuum_and_backfills_fts5() {
     assert_eq!(thread.updated_at, 250);
 
     // Backfilled FTS5 matches title/prompt/assistant prose, and excludes raw tool output noise.
-    assert_eq!(store.search_fts_thread_ids("鉴权超时").unwrap(), vec![thread_id]);
-    assert_eq!(store.search_fts_thread_ids("令牌刷新").unwrap(), vec![thread_id]);
-    assert!(store.search_fts_thread_ids("RAW_TOOL_NOISE_99999").unwrap().is_empty());
+    assert_eq!(
+        store.search_fts_thread_ids("鉴权超时").unwrap(),
+        vec![thread_id]
+    );
+    assert_eq!(
+        store.search_fts_thread_ids("令牌刷新").unwrap(),
+        vec![thread_id]
+    );
+    assert!(
+        store
+            .search_fts_thread_ids("RAW_TOOL_NOISE_99999")
+            .unwrap()
+            .is_empty()
+    );
 }
 
 /// Verifies freshly created v4 databases start with `auto_vacuum = INCREMENTAL` immediately.

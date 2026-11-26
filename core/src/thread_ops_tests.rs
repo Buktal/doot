@@ -382,14 +382,8 @@ async fn previews_and_hard_deletes_idle_thread_reclaiming_sqlite_pages() {
         "expected incremental_vacuum to reclaim freed pages after deleting populated thread"
     );
 
-    let (pages_after, freelist_after) = runtime
-        .inner
-        .state
-        .lock()
-        .await
-        .store
-        .page_stats()
-        .unwrap();
+    let (pages_after, freelist_after) =
+        runtime.inner.state.lock().await.store.page_stats().unwrap();
     assert!(pages_after < pages_before);
     assert_eq!(freelist_after, 0);
 
@@ -544,7 +538,10 @@ async fn archives_idle_thread_with_auto_unpin_readonly_guard_and_restore() {
         .unwrap_err();
     assert!(matches!(send_err, RuntimeError::ArchivedThreadReadOnly));
 
-    let pin_err = runtime.set_thread_pinned(thread_id, true).await.unwrap_err();
+    let pin_err = runtime
+        .set_thread_pinned(thread_id, true)
+        .await
+        .unwrap_err();
     assert!(matches!(pin_err, RuntimeError::ArchivedThreadCannotPin));
 
     // Restoring clears archived_at, returns the thread to active list, and re-enables sending.
@@ -592,9 +589,18 @@ async fn filters_archived_threads_blocks_workspace_removal_and_batch_deletes_wit
     let t3 = new_thread(&runtime, &ws_b, "org-batch").await;
     let t_active = new_thread(&runtime, &ws_b, "org-batch").await;
 
-    runtime.rename_thread(t1, "支付接口排查".into()).await.unwrap();
-    runtime.rename_thread(t2, "前端样式修复".into()).await.unwrap();
-    runtime.rename_thread(t3, "支付回调日志".into()).await.unwrap();
+    runtime
+        .rename_thread(t1, "支付接口排查".into())
+        .await
+        .unwrap();
+    runtime
+        .rename_thread(t2, "前端样式修复".into())
+        .await
+        .unwrap();
+    runtime
+        .rename_thread(t3, "支付回调日志".into())
+        .await
+        .unwrap();
 
     // Send bulk turns on t1 (newest updatedAt, oldest createdAt) so updatedAt vs createdAt order diverges
     // and SQLite allocates enough pages to measurably reclaim on batch delete.
@@ -624,16 +630,8 @@ async fn filters_archived_threads_blocks_workspace_removal_and_batch_deletes_wit
     runtime.archive_thread(t3).await.unwrap();
 
     let workspaces = runtime.workspaces().await.unwrap();
-    let ws_a_id = workspaces
-        .iter()
-        .find(|w| w.name == "alpha")
-        .unwrap()
-        .id;
-    let ws_b_id = workspaces
-        .iter()
-        .find(|w| w.name == "beta")
-        .unwrap()
-        .id;
+    let ws_a_id = workspaces.iter().find(|w| w.name == "alpha").unwrap().id;
+    let ws_b_id = workspaces.iter().find(|w| w.name == "beta").unwrap().id;
 
     // Workspace alpha has zero active threads, yet still holds archived threads -> removal MUST fail.
     let remove_err = runtime.remove_workspace(ws_a_id).await.unwrap_err();
@@ -717,14 +715,8 @@ async fn filters_archived_threads_blocks_workspace_removal_and_batch_deletes_wit
         "expected incremental_vacuum to reclaim pages after batch delete"
     );
 
-    let (pages_after, freelist_after) = runtime
-        .inner
-        .state
-        .lock()
-        .await
-        .store
-        .page_stats()
-        .unwrap();
+    let (pages_after, freelist_after) =
+        runtime.inner.state.lock().await.store.page_stats().unwrap();
     assert!(pages_after < pages_before);
     assert_eq!(freelist_after, 0);
 

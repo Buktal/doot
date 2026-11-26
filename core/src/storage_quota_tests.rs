@@ -205,10 +205,7 @@ async fn quota_lifecycle_covers_normal_warning_exceeded_and_recovery() {
     let mut saw_exceeded = false;
     for idx in 0..20 {
         let turn_id = Uuid::new_v4();
-        match runtime
-            .send(heavy.id, turn_id, format!("bulk:{idx}"))
-            .await
-        {
+        match runtime.send(heavy.id, turn_id, format!("bulk:{idx}")).await {
             Ok(()) => {
                 assert_eq!(
                     wait_turn_terminal(&runtime, heavy.id, turn_id).await,
@@ -229,7 +226,10 @@ async fn quota_lifecycle_covers_normal_warning_exceeded_and_recovery() {
             Err(other) => panic!("unexpected error while filling quota: {other:?}"),
         }
     }
-    assert!(saw_exceeded, "expected bulk writes to reach read-only quota");
+    assert!(
+        saw_exceeded,
+        "expected bulk writes to reach read-only quota"
+    );
 
     let exceeded_status = runtime.storage_quota_status().await.unwrap();
     assert_eq!(exceeded_status.level, StorageQuotaLevel::Exceeded);

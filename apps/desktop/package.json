@@ -9,8 +9,7 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "tauri": "tauri",
-    "build": "vite build",
-    "test:e2e": "playwright test"
+    "build": "vite build"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -71,7 +70,6 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2",
     "@types/react": "^19.1.8",

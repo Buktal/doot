@@ -145,7 +145,7 @@ function emitPreviewQuotaChange(): void {
   }
 }
 
-// Seeds a deterministic storage quota status in non-Tauri browser preview and Playwright tests.
+// Seeds a deterministic storage quota status in non-Tauri browser preview and unit tests.
 export function seedPreviewStorageQuota(
   override: {
     usedBytes: number;

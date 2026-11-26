@@ -130,12 +130,12 @@ describe("shellStore bounded in-memory drafts (64 LRU / 256 KiB)", () => {
     useShellStore.getState().setThreadDraft("t-keep", "keep me");
     useShellStore.getState().setThreadSendError("t-del", "err-del");
     useShellStore.getState().setThreadSendError("t-keep", "err-keep");
-    useQuestionDraftStore
-      .getState()
-      .setQuestionDraft("t-del", "req-del", { q1: ["yes"] });
-    useQuestionDraftStore
-      .getState()
-      .setQuestionDraft("t-keep", "req-keep", { q1: ["no"] });
+    useQuestionDraftStore.getState().setQuestionDraft("t-del", "req-del", {
+      q1: { mode: "choices", optionIds: ["yes"], text: "" },
+    });
+    useQuestionDraftStore.getState().setQuestionDraft("t-keep", "req-keep", {
+      q1: { mode: "choices", optionIds: ["no"], text: "" },
+    });
 
     // Clearing on archive or delete wipes all ephemeral state for t-del only.
     useShellStore.getState().clearThreadEphemeralState("t-del");
