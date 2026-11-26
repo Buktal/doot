@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::{
     antigravity_auth::AntigravityAuthManager,
+    codex_auth_watcher::CodexAuthWatcher,
     installer::InstallerManager,
     ipc::IpcSubscriptions,
     run_marker::RunMarker,
@@ -215,6 +216,9 @@ async fn settle_and_reclaim_host_resources(app: &AppHandle) {
     }
     if let Some(auth_manager) = app.try_state::<AntigravityAuthManager>() {
         auth_manager.cancel_all();
+    }
+    if let Some(watcher) = app.try_state::<CodexAuthWatcher>() {
+        watcher.stop();
     }
 
     if let Some(installer) = app.try_state::<InstallerManager>() {

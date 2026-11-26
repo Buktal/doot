@@ -3,7 +3,7 @@
  * instance CRUD mutations, and native host actions across all 5 built-ins and generic ACP instances.
  */
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { listProviders, probeProviderInstance } from "@/agent/client";
 import {
   getInstanceExecutablePath,
@@ -11,6 +11,7 @@ import {
   openProviderDocs,
   pickProviderExecutable,
   pickWorkspaceDirectory,
+  subscribeProviderAuthChanged,
 } from "@/agent/shell";
 import type {
   ProviderCapabilities,
@@ -93,9 +94,6 @@ export function useProviderInstances() {
   );
   const updateProviderInstance = useShellStore(
     (state) => state.updateProviderInstance,
-  );
-  const cloneProviderInstance = useShellStore(
-    (state) => state.cloneProviderInstance,
   );
   const deleteProviderInstance = useShellStore(
     (state) => state.deleteProviderInstance,
@@ -232,6 +230,27 @@ export function useProviderInstances() {
     [activeInstanceId, enabledInstances, instances],
   );
 
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void subscribeProviderAuthChanged((event) => {
+      if (!active) return;
+      void queryClient.invalidateQueries({
+        queryKey: ["agent-probe-instance", event.instanceId],
+      });
+    }).then((dispose) => {
+      if (active) {
+        unlisten = dispose;
+      } else {
+        dispose();
+      }
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [queryClient]);
+
   const recheckInstance = useCallback(
     async (instanceId: string) => {
       const index = orderedConfigs.findIndex((item) => item.id === instanceId);
@@ -316,7 +335,6 @@ export function useProviderInstances() {
     recheckAll,
     createInstance: createProviderInstance,
     updateInstance: updateProviderInstance,
-    cloneInstance: cloneProviderInstance,
     deleteInstance: deleteProviderInstance,
     toggleInstanceEnabled,
     browseExecutable,

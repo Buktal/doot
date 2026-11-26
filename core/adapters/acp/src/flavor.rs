@@ -188,18 +188,22 @@ pub const GENERIC_ACP_BASELINE_CAPABILITIES: ProviderCapabilities = ProviderCapa
 pub struct GenericLocalFlavor;
 
 impl AcpFlavor for GenericLocalFlavor {
+    /// Returns the registered driver identifier for generic local ACP instances.
     fn id(&self) -> &'static str {
         "acp"
     }
 
+    /// Returns the display name for generic local ACP instances.
     fn name(&self) -> &'static str {
         "Generic ACP"
     }
 
+    /// Returns the conservative pre-negotiation capability baseline for generic ACP peers.
     fn baseline_capabilities(&self) -> ProviderCapabilities {
         GENERIC_ACP_BASELINE_CAPABILITIES
     }
 
+    /// Resolves the configured local command path, literal arguments, and custom environment.
     fn resolve_command(&self, settings: &ProviderSettings) -> Result<ResolvedAcpCommand, String> {
         let (command_str, args) = match &settings.driver_config {
             Some(ProviderDriverConfig::Acp(cfg)) => {
@@ -247,6 +251,7 @@ impl AcpFlavor for GenericLocalFlavor {
         })
     }
 
+    /// Probes generic ACP readiness via a short-lived `initialize` handshake and returns negotiated capabilities.
     fn probe(&self, settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
         let baseline = self.baseline_capabilities();
         let resolved = self.resolve_command(&settings);

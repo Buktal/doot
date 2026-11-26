@@ -5,7 +5,6 @@
 import { create } from "zustand";
 import {
   applySettingsPatch,
-  cloneProviderInstance as cloneHostProviderInstance,
   createProviderInstance as createHostProviderInstance,
   DEFAULT_DESKTOP_SETTINGS,
   type DesktopSettings,
@@ -139,11 +138,6 @@ interface ShellState {
   updateProviderInstance: (
     input: UpdateProviderInstanceInput,
   ) => Promise<ProviderInstanceConfig | null>;
-  cloneProviderInstance: (params: {
-    instanceId: string;
-    newId?: string | null;
-    displayName?: string | null;
-  }) => Promise<ProviderInstanceConfig | null>;
   deleteProviderInstance: (instanceId: string) => Promise<boolean>;
   completeOnboarding: (defaultInstanceId?: string) => Promise<boolean>;
   openLogDir: () => Promise<void>;
@@ -532,33 +526,6 @@ export const useShellStore = create<ShellState>((set, get) => ({
         errorMessage: null,
       }));
       return updated;
-    } catch (error) {
-      const msg = extractErrorMessage(error);
-      set({
-        errorKey: msg ? null : "errors.saveSettingsFailed",
-        errorMessage: msg || null,
-      });
-      return null;
-    }
-  },
-
-  // Clones an existing provider instance without sharing stored secret references.
-  cloneProviderInstance: async (params) => {
-    try {
-      const cloned = await cloneHostProviderInstance(params);
-      set((state) => ({
-        settings: {
-          ...state.settings,
-          providerInstances: {
-            ...state.settings.providerInstances,
-            [cloned.id]: cloned,
-          },
-        },
-        selectedSettingsInstanceId: cloned.id,
-        errorKey: null,
-        errorMessage: null,
-      }));
-      return cloned;
     } catch (error) {
       const msg = extractErrorMessage(error);
       set({

@@ -4,6 +4,10 @@
  */
 import { isTauri } from "@tauri-apps/api/core";
 import type {
+  AntigravityAuthEvent,
+  AntigravityLoginStartResult,
+} from "../antigravityAuth";
+import type {
   InstallerSnapshot,
   InstallPlan,
   InstallTaskHandle,
@@ -18,10 +22,13 @@ import {
   type DesktopSettingsPatch,
   getInstanceExecutablePath,
   type HostPlatform,
+  type ProviderAuthChangedEvent,
   type WindowDragDropEvent,
 } from "../shell";
 import type { AgentTransport, ShellTransport } from "../transport";
 import type {
+  ProviderAuthStatus,
+  ProviderCatalogSnapshot,
   ProviderDriverConfig,
   ProviderEnvVarEntry,
   ProviderEnvVarPatch,
@@ -106,6 +113,21 @@ const previewDragDropListeners = new Set<
 const previewInstallProgressListeners = new Set<
   (event: ProviderInstallProgressEvent) => void
 >();
+const previewAntigravityAuthListeners = new Set<
+  (event: AntigravityAuthEvent) => void
+>();
+const previewProviderAuthChangedListeners = new Set<
+  (event: ProviderAuthChangedEvent) => void
+>();
+let previewAntigravityAuthHandlers: {
+  startLogin?: (instanceId: string) => Promise<AntigravityLoginStartResult>;
+  cancelLogin?: (instanceId: string) => Promise<boolean>;
+  logout?: (instanceId: string) => Promise<ProviderAuthStatus>;
+  refreshModels?: (params: {
+    instanceId: string;
+    workspacePath: string;
+  }) => Promise<ProviderCatalogSnapshot>;
+} | null = null;
 let previewInstallPlanOverride:
   | ((params: {
       driver: string;
@@ -234,11 +256,48 @@ export function setPreviewInstallerHandlers(
   previewInstallerHandlers = handlers;
 }
 
+// Installs optional test interceptors for Antigravity auth and model-refresh commands (non-Tauri tests only).
+export function setPreviewAntigravityAuthHandlers(
+  handlers: {
+    startLogin?: (instanceId: string) => Promise<AntigravityLoginStartResult>;
+    cancelLogin?: (instanceId: string) => Promise<boolean>;
+    logout?: (instanceId: string) => Promise<ProviderAuthStatus>;
+    refreshModels?: (params: {
+      instanceId: string;
+      workspacePath: string;
+    }) => Promise<ProviderCatalogSnapshot>;
+  } | null,
+): void {
+  if (isTauri()) return;
+  previewAntigravityAuthHandlers = handlers;
+}
+
+// Emits a synthetic Antigravity auth lifecycle event to registered preview listeners in tests.
+export function emitPreviewAntigravityAuthEvent(
+  event: AntigravityAuthEvent,
+): void {
+  if (isTauri()) return;
+  for (const listener of previewAntigravityAuthListeners) {
+    listener(event);
+  }
+}
+
+// Emits a synthetic external credential change event (e.g. Codex auth.json) to preview listeners in tests.
+export function emitPreviewProviderAuthChangedEvent(
+  event: ProviderAuthChangedEvent,
+): void {
+  if (isTauri()) return;
+  for (const listener of previewProviderAuthChangedListeners) {
+    listener(event);
+  }
+}
+
 // Resets synthetic preview installer state between unit tests.
 export function resetPreviewInstallerState(): void {
   if (isTauri()) return;
   previewInstallPlanOverride = null;
   previewInstallerHandlers = null;
+  previewAntigravityAuthHandlers = null;
   previewInstallSnapshot = {
     active: null,
     queued: [],
@@ -548,37 +607,6 @@ export const previewShellAdapter: ShellTransport = {
     };
     return updated;
   },
-  cloneProviderInstance: async (params) => {
-    const current = currentPreviewSettings();
-    const source = current.providerInstances[params.instanceId];
-    if (!source) {
-      throw new Error(`找不到 Provider 实例：${params.instanceId}`);
-    }
-    if (Object.keys(current.providerInstances).length >= 64) {
-      throw new Error("Provider 实例数量已达上限（最多 64 个）");
-    }
-    const id =
-      params.newId?.trim() ||
-      `${source.driver}-${crypto.randomUUID().slice(0, 8)}`;
-    const cloned: ProviderInstanceConfig = {
-      ...source,
-      id,
-      displayName: params.displayName?.trim() || `${source.displayName} Copy`,
-      builtinDefault: false,
-      environment: source.environment.map((entry) => ({
-        ...entry,
-        secretRef: null,
-      })),
-    };
-    previewSettings = {
-      ...current,
-      providerInstances: {
-        ...current.providerInstances,
-        [id]: cloned,
-      },
-    };
-    return cloned;
-  },
   deleteProviderInstance: async (instanceId) => {
     const current = currentPreviewSettings();
     const existing = current.providerInstances[instanceId];
@@ -608,6 +636,40 @@ export const previewShellAdapter: ShellTransport = {
       defaultProviderInstanceId: normalized,
     };
     return previewSettings;
+  },
+  startAntigravityLogin: async (instanceId) =>
+    previewAntigravityAuthHandlers?.startLogin
+      ? previewAntigravityAuthHandlers.startLogin(instanceId)
+      : { instanceId, started: false },
+  cancelAntigravityLogin: async (instanceId) =>
+    previewAntigravityAuthHandlers?.cancelLogin
+      ? previewAntigravityAuthHandlers.cancelLogin(instanceId)
+      : false,
+  logoutAntigravity: async (instanceId) =>
+    previewAntigravityAuthHandlers?.logout
+      ? previewAntigravityAuthHandlers.logout(instanceId)
+      : { status: "unauthenticated", detail: null },
+  refreshAntigravityModels: async (params) =>
+    previewAntigravityAuthHandlers?.refreshModels
+      ? previewAntigravityAuthHandlers.refreshModels(params)
+      : {
+          models: [],
+          slashCommands: [],
+          fetchedAt: null,
+          stale: false,
+          error: null,
+        },
+  subscribeAntigravityAuthEvents: async (onEvent) => {
+    previewAntigravityAuthListeners.add(onEvent);
+    return () => {
+      previewAntigravityAuthListeners.delete(onEvent);
+    };
+  },
+  subscribeProviderAuthChanged: async (onEvent) => {
+    previewProviderAuthChangedListeners.add(onEvent);
+    return () => {
+      previewProviderAuthChangedListeners.delete(onEvent);
+    };
   },
   inspectProviderInstallPlan: async (params) => {
     if (previewInstallPlanOverride) {

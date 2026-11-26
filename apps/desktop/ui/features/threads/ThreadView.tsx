@@ -10,7 +10,12 @@ import {
   threadProjectionStore,
   useThreadProjection,
 } from "@/agent/projection";
-import type { Thread, Workspace } from "@/agent/types";
+import type {
+  ProviderCapabilities,
+  Thread,
+  ThreadSnapshot,
+  Workspace,
+} from "@/agent/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -21,6 +26,7 @@ import {
   useComposerAttachmentStore,
   useComposerAttachments,
 } from "@/features/composer";
+import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { useShellStore } from "@/features/shell/shellStore";
 import { useStorageQuota } from "@/features/storage/useStorageQuota";
@@ -57,6 +63,22 @@ interface ThreadViewProps {
   onRequestDeleteThread?: (thread: Thread) => void;
   /** Optional extra action slot rendered in the archived read-only banner (such as thread export controls). */
   archivedBannerExtraActions?: ReactNode;
+}
+
+// Resolves the provider instance identifier that should receive persisted execution defaults for a thread.
+export function resolveThreadExecutionInstanceId(thread: Thread): string {
+  return thread.instanceId ?? thread.provider.provider;
+}
+
+// Resolves thread composer capabilities, falling back to driver baselines until live session capabilities arrive.
+export function resolveThreadComposerCapabilities(
+  thread: Thread,
+  snapshot: ThreadSnapshot | null,
+): ProviderCapabilities {
+  return (
+    snapshot?.capabilities ??
+    getDefaultDriverCapabilities(thread.provider.provider)
+  );
 }
 
 // Renders one active conversation thread with streaming projection, virtualized timeline, Mod+F search, and idempotent composer.
@@ -144,10 +166,15 @@ export function ThreadView({
   );
 
   const resolvedWorkspacePath = workspace?.path ?? projectedThread.workspace;
+  const effectiveInstanceId = resolveThreadExecutionInstanceId(projectedThread);
+  const resolvedCapabilities = useMemo(
+    () => resolveThreadComposerCapabilities(projectedThread, snapshot),
+    [projectedThread, snapshot],
+  );
   const attachments = useComposerAttachments({
     scopeKey: thread.id,
     providerId: projectedThread.provider.provider,
-    capabilities: snapshot?.capabilities ?? null,
+    capabilities: resolvedCapabilities,
     workspacePath: resolvedWorkspacePath,
     onDropWorkspaceReferences: (refs) => {
       for (const ref of refs) {
@@ -171,7 +198,7 @@ export function ThreadView({
     threadId: thread.id,
     projectedThreadId: projectedThread.id,
     workspacePath: workspace?.path ?? projectedThread.workspace,
-    providerId: projectedThread.provider.provider,
+    instanceId: effectiveInstanceId,
     permissionMode: projectedThread.permissionMode,
     modelId: projectedThread.modelId,
     reasoningEffort: projectedThread.reasoningEffort,
@@ -458,7 +485,7 @@ export function ThreadView({
         thread={projectedThread}
         workspacePath={workspace?.path ?? projectedThread.workspace}
         providerLabel={providerLabel}
-        providerCapabilities={snapshot?.capabilities ?? null}
+        providerCapabilities={resolvedCapabilities}
         isArchived={isArchived}
         isInstanceDeleted={isInstanceDeleted}
         isRestoringArchive={actions.isRestoringArchive}

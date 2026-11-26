@@ -5,6 +5,7 @@
 use std::{
     env, fs,
     path::{Path, PathBuf},
+    time::UNIX_EPOCH,
 };
 
 use doot_adapter_support::process;
@@ -12,6 +13,45 @@ use doot_provider_api::{
     ModelInfo, ProviderDiagnosticItem, ProviderDiagnosticSeverity, ProviderDriverConfig,
     ProviderSettings,
 };
+
+/// Lightweight metadata fingerprint for a Codex `auth.json` file used to detect login/logout changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AuthFileFingerprint {
+    pub exists: bool,
+    pub size: u64,
+    pub modified_nanos: Option<u128>,
+}
+
+/// Resolves the effective `auth.json` path for a Codex instance (`shadowHomePath` > `homePath` > `~/.codex`).
+pub fn resolve_codex_auth_file_path(settings: &ProviderSettings) -> Option<PathBuf> {
+    let dir = configured_shadow_home_path(settings)
+        .or_else(|| configured_home_path(settings))
+        .or_else(default_user_codex_home)?;
+    Some(dir.join("auth.json"))
+}
+
+/// Computes a metadata-only fingerprint of `auth_path` (existence, byte size, and mtime nanos) without reading secrets.
+pub fn fingerprint_auth_file(auth_path: &Path) -> AuthFileFingerprint {
+    match fs::metadata(auth_path) {
+        Ok(meta) if meta.is_file() => {
+            let modified_nanos = meta
+                .modified()
+                .ok()
+                .and_then(|ts| ts.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos());
+            AuthFileFingerprint {
+                exists: true,
+                size: meta.len(),
+                modified_nanos,
+            }
+        }
+        _ => AuthFileFingerprint {
+            exists: false,
+            size: 0,
+            modified_nanos: None,
+        },
+    }
+}
 
 /// Shared Codex state subdirectories linked from the base home into an auth-isolated shadow home.
 /// Auth files (`auth.json`, `auth.lock`, `models_cache.json`) are intentionally excluded so accounts stay isolated.
@@ -306,5 +346,51 @@ mod tests {
         assert!(!shadow.join("auth.json").exists());
         assert!(!shadow.join("auth.lock").exists());
         assert!(!shadow.join("models_cache.json").exists());
+    }
+
+    /// Verifies `resolve_codex_auth_file_path` prefers `shadowHomePath` over `homePath` and `fingerprint_auth_file`
+    /// detects creation, modification, and deletion cleanly without reading secret contents.
+    #[test]
+    fn resolves_auth_path_and_fingerprints_create_modify_delete() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("base");
+        let shadow = dir.path().join("shadow");
+        fs::create_dir_all(&base).unwrap();
+        fs::create_dir_all(&shadow).unwrap();
+
+        let with_shadow = ProviderSettings {
+            provider: "codex".into(),
+            driver_config: Some(ProviderDriverConfig::Codex(CodexInstanceConfig {
+                binary_path: None,
+                home_path: Some(base.to_string_lossy().into_owned()),
+                shadow_home_path: Some(shadow.to_string_lossy().into_owned()),
+                custom_models: vec![],
+            })),
+            ..ProviderSettings::default()
+        };
+        let auth_path = resolve_codex_auth_file_path(&with_shadow).unwrap();
+        assert_eq!(auth_path, shadow.join("auth.json"));
+
+        let fp_absent = fingerprint_auth_file(&auth_path);
+        assert!(!fp_absent.exists);
+
+        fs::write(&auth_path, r#"{"tokens":{"access_token":"a"}}"#).unwrap();
+        let fp_created = fingerprint_auth_file(&auth_path);
+        assert!(fp_created.exists);
+        assert_ne!(fp_absent, fp_created);
+
+        fs::write(
+            &auth_path,
+            r#"{"tokens":{"access_token":"longer-rotated-token-value"}}"#,
+        )
+        .unwrap();
+        let fp_modified = fingerprint_auth_file(&auth_path);
+        assert!(fp_modified.exists);
+        assert_ne!(fp_created, fp_modified);
+
+        fs::remove_file(&auth_path).unwrap();
+        let fp_deleted = fingerprint_auth_file(&auth_path);
+        assert!(!fp_deleted.exists);
+        assert_ne!(fp_modified, fp_deleted);
     }
 }

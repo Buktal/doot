@@ -20,6 +20,7 @@ import type {
   StagedAttachment,
   TurnAttachmentMeta,
 } from "@/agent/types";
+import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
 import { UserMessageRow } from "@/features/threads/turn/TurnMessageRows";
 import { MAX_CACHED_THREADS } from "@/lib/utils";
 import { AttachmentStrip } from "./AttachmentStrip";
@@ -27,7 +28,6 @@ import {
   type ComposerAttachmentItem,
   evaluateAttachmentSubmissionGuard,
   evaluateProviderAttachmentWarnings,
-  fallbackProviderCapabilities,
   MAX_TURN_ATTACHMENTS,
   MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
   OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES,
@@ -123,7 +123,7 @@ describe("attachmentModel sorting, thresholds, limits, and provider warnings", (
 
   test("emits proactive provider warnings for caps < 50 MiB and unsupported PDF/image inline modes", () => {
     // Claude: 28 MiB inline cap (< 50 MiB) warns proactively when inlineable attachments are present.
-    const claudeCaps = fallbackProviderCapabilities("claude");
+    const claudeCaps = getDefaultDriverCapabilities("claude");
     const claudeSmall = evaluateProviderAttachmentWarnings(
       [{ mimeType: "image/png", sizeBytes: 1024 }],
       claudeCaps,
@@ -139,12 +139,17 @@ describe("attachmentModel sorting, thresholds, limits, and provider warnings", (
     );
 
     // Codex: pdfInline = false warns on PDF path fallback.
-    const codexCaps = fallbackProviderCapabilities("codex");
+    const codexCaps = getDefaultDriverCapabilities("codex");
     const codexPdf = evaluateProviderAttachmentWarnings(
       [{ mimeType: "application/pdf", sizeBytes: 4096 }],
       codexCaps,
     );
     expect(codexPdf.map((w) => w.kind)).toContain("pdf_path_fallback");
+
+    // OpenCode & Pi share the single capability baseline table and support inline images (10 MiB / 20 MiB caps).
+    expect(getDefaultDriverCapabilities("opencode").imageInline).toBe(true);
+    expect(getDefaultDriverCapabilities("pi").imageInline).toBe(true);
+    expect(getDefaultDriverCapabilities("pi").hotSwitchPermission).toBe(false);
 
     // Provider without image inline warns on image path fallback.
     const noMediaCaps: ProviderCapabilities = {

@@ -1,6 +1,7 @@
 /**
  * Pure capability matrix model translating Rust-declared and live-negotiated ProviderCapabilities
  * into the 11 honest capability rows rendered in Settings -> Providers and enforced in the composer.
+ * Mirrors Rust adapter capability declarations in `core/adapters/{claude,codex,acp,opencode,pi}`.
  */
 import type { ProviderCapabilities, ProviderDriverKind } from "@/agent/types";
 
@@ -175,6 +176,16 @@ const CAPABILITY_ROWS: readonly {
     acpDynamic: true,
   },
 ];
+
+// Returns the authoritative default capability baseline for any provider driver ID (falling back conservatively to ACP).
+export function getDefaultDriverCapabilities(
+  providerId: string,
+): ProviderCapabilities {
+  if (providerId in DEFAULT_DRIVER_CAPABILITIES) {
+    return DEFAULT_DRIVER_CAPABILITIES[providerId as ProviderDriverKind];
+  }
+  return DEFAULT_DRIVER_CAPABILITIES.acp;
+}
 
 // Resolves effective capabilities preferring live negotiated capabilities over static driver baselines.
 export function resolveEffectiveCapabilities(params: {

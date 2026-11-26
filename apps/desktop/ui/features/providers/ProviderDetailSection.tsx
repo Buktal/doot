@@ -3,7 +3,7 @@
  * Composes Identity Header + (1) Status & One-Click Installer + (2) Auth & Antigravity Login
  * + (3) Driver-Specific Config Form + (4) Honest Capability Matrix.
  */
-import { CopyPlus, Star, Trash2 } from "lucide-react";
+import { Star, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
@@ -28,6 +28,7 @@ import {
   compileUpdateInstanceInput,
   createInstanceFormDraft,
   type ProviderInstanceFormDraft,
+  persistDraftBeforeAction,
 } from "./providerFormModel";
 import { useAntigravityAuth } from "./useAntigravityAuth";
 import { useProviderInstaller } from "./useProviderInstaller";
@@ -35,7 +36,6 @@ import type { ProviderInstanceState } from "./useProviderInstances";
 
 export interface ProviderDetailSectionProps {
   active: ProviderInstanceState;
-  atInstanceLimit: boolean;
   hostActionsAvailable: boolean;
   onRecheck: (instanceId: string) => Promise<void>;
   onUpdate: (
@@ -43,7 +43,6 @@ export interface ProviderDetailSectionProps {
   ) => Promise<ProviderInstanceConfig | null>;
   onToggleEnabled: (instanceId: string, enabled: boolean) => Promise<unknown>;
   onSetDefault: (instanceId: string) => Promise<void>;
-  onClone: (instance: ProviderInstanceConfig) => Promise<void>;
   onRequestDelete: (instance: ProviderInstanceConfig) => void;
   onBrowseExecutable: () => Promise<string | null>;
   onBrowseDirectory: () => Promise<string | null>;
@@ -53,13 +52,11 @@ export interface ProviderDetailSectionProps {
 // Renders identity controls and all 4 structured detail sections for the currently selected Provider Instance.
 export function ProviderDetailSection({
   active,
-  atInstanceLimit,
   hostActionsAvailable,
   onRecheck,
   onUpdate,
   onToggleEnabled,
   onSetDefault,
-  onClone,
   onRequestDelete,
   onBrowseExecutable,
   onBrowseDirectory,
@@ -103,6 +100,28 @@ export function ProviderDetailSection({
       }
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Persists unsaved Antigravity auth changes before launching OAuth login or model refresh.
+  const runAntigravityActionWithSavedDraft = async (
+    action: () => Promise<void>,
+  ) => {
+    if (saving) return;
+    setSaving(true);
+    let ready = false;
+    try {
+      ready = await persistDraftBeforeAction({
+        existing: active.instance,
+        draft,
+        onUpdate,
+        onSaved: (saved) => setDraft(createInstanceFormDraft(saved)),
+      });
+    } finally {
+      setSaving(false);
+    }
+    if (ready) {
+      await action();
     }
   };
 
@@ -175,19 +194,6 @@ export function ProviderDetailSection({
               {active.isDefault
                 ? t("provider.defaultBadge")
                 : t("provider.setAsDefault")}
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              data-testid="clone-instance-button"
-              disabled={atInstanceLimit}
-              onClick={() => void onClone(active.instance)}
-              className="text-ui-xs"
-            >
-              <CopyPlus data-icon="inline-start" />
-              {t("provider.cloneInstance")}
             </Button>
 
             {!active.instance.builtinDefault && (
@@ -282,18 +288,22 @@ export function ProviderDetailSection({
         onGcpLocationChange={(value) =>
           setDraft((prev) => ({ ...prev, gcpLocation: value }))
         }
-        agyPhase={agyAuth.phase}
-        agyLoginInProgress={agyAuth.isLoginInProgress}
-        agyAuthUrl={agyAuth.authUrl}
-        agyHint={agyAuth.hint}
-        agyError={agyAuth.error}
-        agyLoggingOut={agyAuth.isLoggingOut}
-        agyRefreshingModels={agyAuth.isRefreshingModels}
-        agyRefreshedModelCount={agyAuth.refreshedModelCount}
-        onAgyStartLogin={() => void agyAuth.startLogin()}
-        onAgyCancelLogin={() => void agyAuth.cancelLogin()}
-        onAgyLogout={() => void agyAuth.logout()}
-        onAgyRefreshModels={() => void agyAuth.refreshModels()}
+        antigravityAuth={{
+          phase: agyAuth.phase,
+          isLoginInProgress: agyAuth.isLoginInProgress,
+          authUrl: agyAuth.authUrl,
+          hint: agyAuth.hint,
+          error: agyAuth.error,
+          isLoggingOut: agyAuth.isLoggingOut,
+          isRefreshingModels: agyAuth.isRefreshingModels,
+          refreshedModelCount: agyAuth.refreshedModelCount,
+          startLogin: () =>
+            void runAntigravityActionWithSavedDraft(agyAuth.startLogin),
+          cancelLogin: () => void agyAuth.cancelLogin(),
+          logout: () => void agyAuth.logout(),
+          refreshModels: () =>
+            void runAntigravityActionWithSavedDraft(agyAuth.refreshModels),
+        }}
       />
 
       {/* 3. Driver-Specific Configuration Form */}

@@ -1,6 +1,7 @@
 /**
  * Declares the 5 first-class built-in provider drivers plus the generic ACP driver,
  * semantic accent color presets, instance grouping/labeling rules, and default config builders.
+ * Mirrors Rust source-of-truth contracts in `core/provider-api/src/instances/` and `apps/desktop/src-tauri/src/installer/`.
  * Zero raw hex/rgb/hsl/oklch literals are used here; accent presets bind to App.css tokens.
  */
 import { getInstanceExecutablePath, type HostPlatform } from "@/agent/shell";
@@ -118,7 +119,7 @@ const OPENCODE_UNIX_INSTALL_HINTS: readonly ProviderCommandHint[] = [
 
 const PI_INSTALL_HINTS: readonly ProviderCommandHint[] = [
   {
-    command: "npm i -g @mariozechner/pi-coding-agent",
+    command: "npm i -g @earendil-works/pi-coding-agent",
     labelKey: "provider.copyNpmInstallCommand",
   },
 ];

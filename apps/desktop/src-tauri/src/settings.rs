@@ -8,9 +8,10 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::Mutex,
-    thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
+
+use crate::fs_atomic::rename_with_retry;
 
 use doot_agent_runtime::{
     diagnostics::{self, UNSUPPORTED_DATA_VERSION_SUMMARY, stage},
@@ -32,11 +33,6 @@ pub const SETTINGS_FILE_NAME: &str = "settings.json";
 const CORRUPT_PREFIX: &str = "settings.json.corrupt-";
 const VERSION_FIELD: &str = "version";
 const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
-const RENAME_ATTEMPTS: usize = 4;
-const RENAME_BACKOFF_MS: u64 = 50;
-// Windows ERROR_ACCESS_DENIED (5) and ERROR_SHARING_VIOLATION (32) can occur transiently during rename.
-const WIN_ERROR_ACCESS_DENIED: i32 = 5;
-const WIN_ERROR_SHARING_VIOLATION: i32 = 32;
 
 /// User-selected theme mode restored before the main window's first paint.
 /// Serialized in kebab-case inside `settings.json`.
@@ -431,31 +427,6 @@ fn write_atomic(path: &Path, settings: &DesktopSettings) -> Result<(), SettingsE
         return Err(error.into());
     }
     Ok(())
-}
-
-/// Retries atomic replacement briefly to absorb transient Windows file-indexer or antivirus locks.
-fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
-    for attempt in 0..RENAME_ATTEMPTS {
-        match fs::rename(from, to) {
-            Ok(()) => return Ok(()),
-            Err(error) if should_retry_rename(&error) && attempt + 1 < RENAME_ATTEMPTS => {
-                thread::sleep(Duration::from_millis(
-                    RENAME_BACKOFF_MS * (attempt as u64 + 1),
-                ));
-            }
-            Err(error) => return Err(error),
-        }
-    }
-    unreachable!("RENAME_ATTEMPTS is always non-zero")
-}
-
-/// Identifies transient OS errors that can occur during atomic replacement on Windows.
-fn should_retry_rename(error: &io::Error) -> bool {
-    error.kind() == io::ErrorKind::PermissionDenied
-        || matches!(
-            error.raw_os_error(),
-            Some(WIN_ERROR_ACCESS_DENIED | WIN_ERROR_SHARING_VIOLATION)
-        )
 }
 
 #[cfg(test)]

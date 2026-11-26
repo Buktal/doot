@@ -271,7 +271,6 @@ const resources = {
           "Provider 实例数量已达上限（最多 {{max}} 个），请先删除不需要的实例。",
         defaultBadge: "默认",
         setAsDefault: "设为默认",
-        cloneInstance: "克隆",
         deleteInstance: "删除",
         deleteInstanceTitle: "删除 Provider 实例？",
         deleteInstanceDescription:
@@ -1190,7 +1189,6 @@ const resources = {
           "Provider instance limit reached (maximum {{max}}). Delete an unused instance first.",
         defaultBadge: "Default",
         setAsDefault: "Set default",
-        cloneInstance: "Clone",
         deleteInstance: "Delete",
         deleteInstanceTitle: "Delete Provider Instance?",
         deleteInstanceDescription:

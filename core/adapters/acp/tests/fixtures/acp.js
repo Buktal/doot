@@ -63,6 +63,7 @@ function result(id, value) {
 
 let session = null;
 let currentMode = "default";
+let authenticatedMethodId = null;
 let cancelled = null;
 let cancellers = [];
 
@@ -307,6 +308,10 @@ async function runPrompt(id, text) {
       chunk(JSON.stringify({ tag: process.env.ACP_TEST_TAG ?? null, argv: process.argv.slice(2) }));
       return result(id, { stopReason: "end_turn" });
     }
+    if (text === "inspect-auth") {
+      chunk(JSON.stringify({ authMethodId: authenticatedMethodId }));
+      return result(id, { stopReason: "end_turn" });
+    }
     if (text.startsWith("/")) {
       chunk(`VERBATIM:${text}`);
       return result(id, { stopReason: "end_turn" });
@@ -330,9 +335,13 @@ if (process.argv.includes("--version")) {
           result(message.id, {
             protocolVersion: 1,
             agentCapabilities: CAPABILITIES,
-            authMethods: [],
+            authMethods: [{ id: "oauth-token", name: "OAuth Token" }],
             agentInfo: { name: "acp-fixture", version: "1.0.0" },
           });
+          break;
+        case "authenticate":
+          authenticatedMethodId = message.params?.methodId ?? null;
+          result(message.id, {});
           break;
         case "session/new": {
           session = randomUUID();
