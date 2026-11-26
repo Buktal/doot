@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleX,
+  Cpu,
   RefreshCw,
   Search,
 } from "lucide-react";
@@ -552,6 +553,10 @@ export function ModelPickerPopover({
     modelId ??
     t("composer.modelPickerDefaultTrigger");
 
+  const triggerTitle = activeEffortLabel
+    ? `${triggerLabel} · ${activeEffortLabel}`
+    : triggerLabel;
+
   return (
     <Popover open={isOpen} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -563,23 +568,31 @@ export function ModelPickerPopover({
             data-testid="model-picker-trigger"
             data-model-id={modelId ?? "default"}
             data-reasoning-effort={activeEffort ?? ""}
-            aria-label={t("composer.modelPickerTriggerLabel")}
-            className="inline-flex h-7 max-w-52 items-center gap-1.5 rounded-md px-2 text-ui-sm text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+            data-composer-collapse-priority="3"
+            data-composer-model-control=""
+            aria-label={`${t("composer.modelPickerTriggerLabel")}: ${triggerTitle}`}
+            title={triggerTitle}
+            className="group/model inline-flex h-7 max-w-52 shrink-0 items-center gap-1.5 rounded-md px-2 text-ui-sm text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 data-[composer-compact=true]:w-7 data-[composer-compact=true]:justify-center data-[composer-compact=true]:gap-0 data-[composer-compact=true]:px-0"
           />
         }
       >
-        <span className="truncate font-medium text-foreground">
+        <Cpu
+          aria-hidden="true"
+          className="hidden size-3.5 shrink-0 text-foreground group-data-[composer-compact=true]/model:inline-block"
+        />
+        <span className="truncate font-medium text-foreground group-data-[composer-compact=true]/model:hidden">
           {triggerLabel}
         </span>
         {activeEffortLabel && (
           <span
             data-testid="model-picker-trigger-effort"
-            className="shrink-0 text-ui-xs text-muted-foreground"
+            data-composer-collapse-priority="1"
+            className="shrink-0 whitespace-nowrap text-ui-xs text-muted-foreground data-[composer-compact=true]:hidden group-data-[composer-compact=true]/model:hidden"
           >
             {activeEffortLabel}
           </span>
         )}
-        <ChevronDown className="size-3 shrink-0 text-subtle-foreground" />
+        <ChevronDown className="size-3 shrink-0 text-subtle-foreground group-data-[composer-compact=true]/model:hidden" />
       </PopoverTrigger>
 
       <PopoverContent

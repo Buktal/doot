@@ -152,17 +152,21 @@ export function PermissionModeSelector({
               disabled={disabled}
               data-testid="permission-mode-trigger"
               data-permission-mode={value}
-              aria-label={t("permission.selectorLabel")}
+              data-composer-collapse-priority="0"
+              aria-label={`${t("permission.selectorLabel")}: ${t(activeSpec.titleKey)}`}
+              title={t(activeSpec.titleKey)}
               className={cn(
-                "inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-ui-sm font-medium transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+                "group/perm inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-ui-sm font-medium transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 data-[composer-compact=true]:w-7 data-[composer-compact=true]:justify-center data-[composer-compact=true]:gap-0 data-[composer-compact=true]:px-0",
                 activeSpec.triggerClassName,
               )}
             />
           }
         >
           <PermissionModeIcon mode={value} className="size-3.5 shrink-0" />
-          <span>{t(activeSpec.titleKey)}</span>
-          <ChevronDown className="size-3 shrink-0 text-subtle-foreground" />
+          <span className="whitespace-nowrap group-data-[composer-compact=true]/perm:hidden">
+            {t(activeSpec.titleKey)}
+          </span>
+          <ChevronDown className="size-3 shrink-0 text-subtle-foreground group-data-[composer-compact=true]/perm:hidden" />
         </DropdownMenuTrigger>
 
         <DropdownMenuContent
