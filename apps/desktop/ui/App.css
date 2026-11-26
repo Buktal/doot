@@ -83,6 +83,16 @@
   --destructive-surface: #fef2f2;
   --destructive-surface-foreground: #b42020;
 
+  /* Curated semantic provider instance accent presets (Light) */
+  --provider-accent-blue: #2563eb;
+  --provider-accent-emerald: #059669;
+  --provider-accent-amber: #d97706;
+  --provider-accent-rose: #e11d48;
+  --provider-accent-violet: #7c3aed;
+  --provider-accent-cyan: #0891b2;
+  --provider-accent-orange: #ea580c;
+  --provider-accent-slate: #475569;
+
   /* Conversation & developer content tokens */
   --message-user: rgb(13 13 13 / 5%);
   --message-user-foreground: #171717;
@@ -169,6 +179,16 @@
   --destructive-surface: rgb(239 68 68 / 16%);
   --destructive-surface-foreground: #fca5a5;
 
+  /* Curated semantic provider instance accent presets (Dark) */
+  --provider-accent-blue: #60a5fa;
+  --provider-accent-emerald: #34d399;
+  --provider-accent-amber: #fbbf24;
+  --provider-accent-rose: #fb7185;
+  --provider-accent-violet: #a78bfa;
+  --provider-accent-cyan: #22d3ee;
+  --provider-accent-orange: #fb923c;
+  --provider-accent-slate: #94a3b8;
+
   /* Conversation & developer content tokens */
   --message-user: rgb(255 255 255 / 8%);
   --message-user-foreground: #f2f2f2;
@@ -231,6 +251,14 @@
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
   --color-warning-surface-foreground: var(--warning-surface-foreground);
+  --color-provider-accent-blue: var(--provider-accent-blue);
+  --color-provider-accent-emerald: var(--provider-accent-emerald);
+  --color-provider-accent-amber: var(--provider-accent-amber);
+  --color-provider-accent-rose: var(--provider-accent-rose);
+  --color-provider-accent-violet: var(--provider-accent-violet);
+  --color-provider-accent-cyan: var(--provider-accent-cyan);
+  --color-provider-accent-orange: var(--provider-accent-orange);
+  --color-provider-accent-slate: var(--provider-accent-slate);
   --color-border: var(--border);
   --color-border-subtle: var(--border-subtle);
   --color-border-hover: var(--border-hover);

@@ -22,7 +22,12 @@ import {
 } from "../shell";
 import type { AgentTransport, ShellTransport } from "../transport";
 import type {
+  ProviderDriverConfig,
+  ProviderEnvVarEntry,
+  ProviderEnvVarPatch,
   ProviderInstanceConfig,
+  ProviderStatus,
+  SecretFieldPatch,
   StageAttachmentInput,
   StagedAttachment,
 } from "../types";
@@ -107,6 +112,21 @@ let previewInstallPlanOverride:
       instanceId?: string | null;
     }) => Promise<InstallPlan>)
   | null = null;
+let previewProbeInstanceOverride:
+  | ((instanceId: string) => Promise<ProviderStatus>)
+  | null = null;
+let previewInstallerHandlers: {
+  startInstall?: (params: {
+    driver: string;
+    instanceId?: string | null;
+  }) => Promise<InstallTaskHandle>;
+  startUpgrade?: (params: {
+    driver: string;
+    instanceId?: string | null;
+  }) => Promise<InstallTaskHandle>;
+  cancelInstall?: (taskId: string) => Promise<boolean>;
+  getStatus?: () => Promise<InstallerSnapshot>;
+} | null = null;
 let previewInstallSnapshot: InstallerSnapshot = {
   active: null,
   queued: [],
@@ -187,10 +207,38 @@ export function setPreviewInstallPlanHandler(
   previewInstallPlanOverride = handler;
 }
 
+// Installs an optional test interceptor for per-instance provider probing in non-Tauri unit tests.
+export function setPreviewProbeInstanceHandler(
+  handler: ((instanceId: string) => Promise<ProviderStatus>) | null,
+): void {
+  if (isTauri()) return;
+  previewProbeInstanceOverride = handler;
+}
+
+// Installs optional test interceptors for preview installer start/upgrade/cancel/status commands.
+export function setPreviewInstallerHandlers(
+  handlers: {
+    startInstall?: (params: {
+      driver: string;
+      instanceId?: string | null;
+    }) => Promise<InstallTaskHandle>;
+    startUpgrade?: (params: {
+      driver: string;
+      instanceId?: string | null;
+    }) => Promise<InstallTaskHandle>;
+    cancelInstall?: (taskId: string) => Promise<boolean>;
+    getStatus?: () => Promise<InstallerSnapshot>;
+  } | null,
+): void {
+  if (isTauri()) return;
+  previewInstallerHandlers = handlers;
+}
+
 // Resets synthetic preview installer state between unit tests.
 export function resetPreviewInstallerState(): void {
   if (isTauri()) return;
   previewInstallPlanOverride = null;
+  previewInstallerHandlers = null;
   previewInstallSnapshot = {
     active: null,
     queued: [],
@@ -198,6 +246,99 @@ export function resetPreviewInstallerState(): void {
     logLines: [],
     logTruncated: false,
   };
+}
+
+// Resets preview desktop settings back to default built-in instances between unit tests.
+export function resetPreviewSettings(): void {
+  if (isTauri()) return;
+  previewSettings = null;
+  previewProbeInstanceOverride = null;
+}
+
+// Applies a three-state SecretFieldPatch to an opaque preview secret reference without storing plaintext.
+function resolvePreviewSecretRef(
+  existingRef: string | null,
+  patch: SecretFieldPatch | null | undefined,
+  scopeTag: string,
+): string | null {
+  if (!patch || patch.action === "keep") return existingRef;
+  if (patch.action === "clear") return null;
+  return patch.value.trim().length > 0
+    ? `sec_preview_${scopeTag}_${crypto.randomUUID().slice(0, 6)}`
+    : null;
+}
+
+// Applies driver-level secret patches onto Antigravity or OpenCode configs without echoing plaintext.
+function applyPreviewDriverSecretPatches(
+  config: ProviderDriverConfig,
+  existingConfig: ProviderDriverConfig | null,
+  apiKey: SecretFieldPatch | null | undefined,
+  serverPassword: SecretFieldPatch | null | undefined,
+  instanceId: string,
+): ProviderDriverConfig {
+  if (config.driver === "antigravity") {
+    const prevRef =
+      existingConfig?.driver === "antigravity"
+        ? existingConfig.apiKeySecretRef
+        : config.apiKeySecretRef;
+    return {
+      ...config,
+      apiKeySecretRef: resolvePreviewSecretRef(
+        prevRef,
+        apiKey,
+        `${instanceId}_apikey`,
+      ),
+    };
+  }
+  if (config.driver === "opencode") {
+    const prevRef =
+      existingConfig?.driver === "opencode"
+        ? existingConfig.serverPasswordSecretRef
+        : config.serverPasswordSecretRef;
+    return {
+      ...config,
+      serverPasswordSecretRef: resolvePreviewSecretRef(
+        prevRef,
+        serverPassword,
+        `${instanceId}_password`,
+      ),
+    };
+  }
+  return config;
+}
+
+// Compiles preview ProviderEnvVarPatch rows into secret-free persisted ProviderEnvVarEntry items.
+function applyPreviewEnvPatches(
+  patches: readonly ProviderEnvVarPatch[],
+  existing: readonly ProviderEnvVarEntry[],
+  instanceId: string,
+): ProviderEnvVarEntry[] {
+  const prevByName = new Map(existing.map((entry) => [entry.name, entry]));
+  return patches
+    .filter((entry) => entry.name.trim().length > 0)
+    .map((entry) => {
+      const name = entry.name.trim();
+      if (!entry.sensitive) {
+        return {
+          name,
+          sensitive: false,
+          value: entry.value ?? "",
+          secretRef: null,
+        };
+      }
+      const prev = prevByName.get(name);
+      const nextRef = resolvePreviewSecretRef(
+        prev?.secretRef ?? null,
+        entry.secret,
+        `${instanceId}_env_${name}`,
+      );
+      return {
+        name,
+        sensitive: true,
+        value: null,
+        secretRef: nextRef,
+      };
+    });
 }
 
 // Detects the runtime platform when previewed outside Tauri.
@@ -221,10 +362,13 @@ export const previewAgentAdapter: AgentTransport = {
     status: "unavailable",
     reason: BROWSER_PREVIEW_UNAVAILABLE_REASON,
   }),
-  probeProviderInstance: async () => ({
-    status: "unavailable",
-    reason: BROWSER_PREVIEW_UNAVAILABLE_REASON,
-  }),
+  probeProviderInstance: async (instanceId) =>
+    previewProbeInstanceOverride
+      ? previewProbeInstanceOverride(instanceId)
+      : {
+          status: "unavailable",
+          reason: BROWSER_PREVIEW_UNAVAILABLE_REASON,
+        },
   listProviderCatalog: async (params) => previewListProviderCatalog(params),
   listInstanceCatalog: async (params) => {
     const instance =
@@ -335,13 +479,14 @@ export const previewShellAdapter: ShellTransport = {
       accentColor: input.accentColor ?? null,
       enabled: input.enabled,
       builtinDefault: false,
-      environment: input.environment.map((entry) => ({
-        name: entry.name.trim(),
-        sensitive: entry.sensitive,
-        value: entry.sensitive ? null : (entry.value ?? ""),
-        secretRef: entry.sensitive ? `sec_preview_${entry.name.trim()}` : null,
-      })),
-      config: input.config,
+      environment: applyPreviewEnvPatches(input.environment, [], id),
+      config: applyPreviewDriverSecretPatches(
+        input.config,
+        null,
+        input.apiKey,
+        input.serverPassword,
+        id,
+      ),
       lastPermissionMode: null,
       lastModelId: null,
       lastReasoningEffort: null,
@@ -361,6 +506,15 @@ export const previewShellAdapter: ShellTransport = {
     if (!existing) {
       throw new Error(`找不到 Provider 实例：${input.id}`);
     }
+    const nextConfig = applyPreviewDriverSecretPatches(
+      input.config !== undefined && input.config !== null
+        ? input.config
+        : existing.config,
+      existing.config,
+      input.apiKey,
+      input.serverPassword,
+      existing.id,
+    );
     const updated: ProviderInstanceConfig = {
       ...existing,
       displayName:
@@ -375,10 +529,15 @@ export const previewShellAdapter: ShellTransport = {
         input.enabled !== undefined && input.enabled !== null
           ? input.enabled
           : existing.enabled,
-      config:
-        input.config !== undefined && input.config !== null
-          ? input.config
-          : existing.config,
+      environment:
+        input.environment !== undefined && input.environment !== null
+          ? applyPreviewEnvPatches(
+              input.environment,
+              existing.environment,
+              existing.id,
+            )
+          : existing.environment,
+      config: nextConfig,
     };
     previewSettings = {
       ...current,
@@ -468,6 +627,9 @@ export const previewShellAdapter: ShellTransport = {
     };
   },
   startProviderInstall: async (params): Promise<InstallTaskHandle> => {
+    if (previewInstallerHandlers?.startInstall) {
+      return previewInstallerHandlers.startInstall(params);
+    }
     const taskId = crypto.randomUUID();
     const now = Date.now();
     const summary = {
@@ -510,6 +672,9 @@ export const previewShellAdapter: ShellTransport = {
     };
   },
   startProviderUpgrade: async (params): Promise<InstallTaskHandle> => {
+    if (previewInstallerHandlers?.startUpgrade) {
+      return previewInstallerHandlers.startUpgrade(params);
+    }
     const taskId = crypto.randomUUID();
     const now = Date.now();
     const summary = {
@@ -551,8 +716,14 @@ export const previewShellAdapter: ShellTransport = {
       queuePosition: 0,
     };
   },
-  cancelProviderInstall: async () => false,
-  getProviderInstallStatus: async () => previewInstallSnapshot,
+  cancelProviderInstall: async (taskId) =>
+    previewInstallerHandlers?.cancelInstall
+      ? previewInstallerHandlers.cancelInstall(taskId)
+      : false,
+  getProviderInstallStatus: async () =>
+    previewInstallerHandlers?.getStatus
+      ? previewInstallerHandlers.getStatus()
+      : previewInstallSnapshot,
   subscribeProviderInstallProgress: async (onEvent) => {
     previewInstallProgressListeners.add(onEvent);
     return () => {

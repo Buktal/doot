@@ -37,7 +37,7 @@ import type {
   ThreadDeletePreview,
   Workspace,
 } from "@/agent/types";
-import type { CoreProviderId } from "@/features/providers/providerCatalog";
+import { buildInstanceProviderSettings } from "@/features/providers/providerCatalog";
 import { useShellStore } from "@/features/shell/shellStore";
 import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage/useStorageQuota";
 import { clearThreadUiState } from "@/features/threads";
@@ -178,34 +178,35 @@ export function useWorkspaces() {
   const createThreadMutation = useMutation({
     mutationFn: async ({
       workspace,
-      providerId,
+      instanceId,
       initialDraft,
       permissionMode,
       modelId,
       reasoningEffort,
     }: {
       workspace: Workspace;
-      providerId: CoreProviderId;
+      instanceId: string;
       initialDraft?: string;
       permissionMode?: PermissionMode;
       modelId?: string | null;
       reasoningEffort?: string | null;
     }) => {
-      const providerInstance = settings.providerInstances[providerId];
-      const customPath = getInstanceExecutablePath(providerInstance);
+      const providerInstance = settings.providerInstances[instanceId];
       const resolvedPermissionMode =
         permissionMode ?? providerInstance?.lastPermissionMode ?? "read_only";
-      const provider: ProviderSettings = {
-        provider: providerId,
-        instanceId: providerId,
-        executablePath: customPath,
-        serverUrl: null,
-        driverConfig: providerInstance?.config ?? null,
-      };
+      const provider: ProviderSettings = providerInstance
+        ? buildInstanceProviderSettings(providerInstance)
+        : {
+            provider: instanceId,
+            instanceId,
+            executablePath: getInstanceExecutablePath(providerInstance),
+            serverUrl: null,
+            driverConfig: null,
+          };
       const thread = await createThread({
         workspace: workspace.path,
         provider,
-        instanceId: providerId,
+        instanceId,
         permissionMode: resolvedPermissionMode,
         modelId:
           modelId === undefined
@@ -397,11 +398,11 @@ export function useWorkspaces() {
     [removeMutation],
   );
 
-  // Creates a new thread bound to the specified workspace and provider configuration.
+  // Creates a new thread bound to the specified workspace and provider instance configuration.
   const createWorkspaceThread = useCallback(
     async (params: {
       workspace: Workspace;
-      providerId: CoreProviderId;
+      instanceId: string;
       initialDraft?: string;
       permissionMode?: PermissionMode;
       modelId?: string | null;

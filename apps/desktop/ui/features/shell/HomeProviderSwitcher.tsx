@@ -1,6 +1,7 @@
 /**
- * Renders the Home composer trailing provider switcher dropdown with live readiness status badges
- * and deterministic narrow-collapse attributes (`data-composer-collapse-priority="2"`).
+ * Renders the Home composer trailing provider instance switcher dropdown dynamically driven
+ * by all enabled Provider Instances (5 built-ins + multi-account + generic ACP).
+ * Displays clean driver name for a single default instance, or custom displayName + semantic accent dot when multiple share a driver.
  */
 import { Check, ChevronDown, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -12,29 +13,35 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
-import type { CoreProviderId } from "@/features/providers/providerCatalog";
+import {
+  resolveAccentDotClass,
+  resolveInstanceSwitcherLabel,
+} from "@/features/providers/providerCatalog";
 import { readinessBadgeSpec } from "@/features/providers/providerReadiness";
-import type { CoreProviderState } from "@/features/providers/useCoreProviders";
+import type { ProviderInstanceState } from "@/features/providers/useProviderInstances";
 import { cn } from "@/lib/utils";
 
 export interface HomeProviderSwitcherProps {
-  providers: readonly CoreProviderState[];
-  activeProvider: CoreProviderState;
-  activeShortName: string;
-  onSelectProvider: (providerId: CoreProviderId) => void;
-  onManageProviders: (providerId: CoreProviderId) => void;
+  instances: readonly ProviderInstanceState[];
+  activeInstance: ProviderInstanceState;
+  activeLabel: string;
+  showActiveAccentDot: boolean;
+  onSelectInstance: (instanceId: string) => void;
+  onManageProviders: (instanceId: string) => void;
 }
 
-// Renders the multi-provider switcher trigger and menu for the Home composer toolbar.
+// Renders the dynamic multi-instance switcher trigger and dropdown menu for the Home composer toolbar.
 export function HomeProviderSwitcher({
-  providers,
-  activeProvider,
-  activeShortName,
-  onSelectProvider,
+  instances,
+  activeInstance,
+  activeLabel,
+  showActiveAccentDot,
+  onSelectInstance,
   onManageProviders,
 }: HomeProviderSwitcherProps) {
   const { t } = useTranslation();
-  const activeBadge = readinessBadgeSpec(activeProvider.readiness.kind);
+  const activeBadge = readinessBadgeSpec(activeInstance.readiness.kind);
+  const visibleConfigs = instances.map((entry) => entry.instance);
 
   return (
     <DropdownMenu>
@@ -43,28 +50,35 @@ export function HomeProviderSwitcher({
           <button
             type="button"
             data-testid="home-provider-switcher"
+            data-active-instance-id={activeInstance.instance.id}
             data-composer-collapse-priority="2"
             data-composer-provider-control=""
-            aria-label={`${t("home.switchProviderLabel")}: ${activeShortName}`}
-            title={activeShortName}
+            aria-label={`${t("home.switchProviderLabel")}: ${activeLabel}`}
+            title={activeLabel}
             className="group/provider inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-ui-sm text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[composer-compact=true]:w-7 data-[composer-compact=true]:justify-center data-[composer-compact=true]:gap-0 data-[composer-compact=true]:px-0"
           />
         }
       >
-        {activeProvider.isProbing ? (
+        {activeInstance.isProbing ? (
           <Spinner className="size-3 shrink-0" />
         ) : (
           <span
+            data-testid="home-provider-switcher-dot"
             className={cn(
               "size-1.5 shrink-0 rounded-full",
-              activeBadge.dotClass,
+              showActiveAccentDot
+                ? resolveAccentDotClass(
+                    activeInstance.instance.accentColor,
+                    activeInstance.instance.driver,
+                  )
+                : activeBadge.dotClass,
             )}
           />
         )}
-        <span className="whitespace-nowrap text-foreground group-data-[composer-compact=true]/provider:hidden">
-          {activeShortName}
+        <span className="max-w-36 truncate whitespace-nowrap text-foreground group-data-[composer-compact=true]/provider:hidden">
+          {activeLabel}
         </span>
-        {activeProvider.readiness.kind !== "ready" && (
+        {activeInstance.readiness.kind !== "ready" && (
           <span className="whitespace-nowrap text-ui-xs text-muted-foreground group-data-[composer-compact=true]/provider:hidden">
             · {t(activeBadge.labelKey)}
           </span>
@@ -76,15 +90,22 @@ export function HomeProviderSwitcher({
         align="end"
         side="top"
         sideOffset={6}
-        className="w-60 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground"
+        className="w-64 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground"
       >
-        {providers.map((entry) => {
+        {instances.map((entry) => {
           const entryBadge = readinessBadgeSpec(entry.readiness.kind);
-          const isSelected = entry.meta.id === activeProvider.meta.id;
+          const isSelected = entry.instance.id === activeInstance.instance.id;
+          const driverShortName = t(entry.meta.shortNameKey);
+          const display = resolveInstanceSwitcherLabel(
+            entry.instance,
+            visibleConfigs,
+            driverShortName,
+          );
           return (
             <DropdownMenuItem
-              key={entry.meta.id}
-              onClick={() => onSelectProvider(entry.meta.id)}
+              key={entry.instance.id}
+              data-testid={`home-provider-option-${entry.instance.id}`}
+              onClick={() => onSelectInstance(entry.instance.id)}
               className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-ui-control"
             >
               <div className="flex min-w-0 items-center gap-2">
@@ -93,15 +114,27 @@ export function HomeProviderSwitcher({
                 ) : (
                   <span
                     className={cn(
-                      "size-1.5 shrink-0 rounded-full",
-                      entryBadge.dotClass,
+                      "size-2 shrink-0 rounded-full",
+                      display.showAccentDot
+                        ? resolveAccentDotClass(
+                            entry.instance.accentColor,
+                            entry.instance.driver,
+                          )
+                        : entryBadge.dotClass,
                     )}
                   />
                 )}
                 <div className="flex min-w-0 flex-col">
-                  <span className="truncate font-medium text-foreground">
-                    {t(entry.meta.shortNameKey)}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate font-medium text-foreground">
+                      {display.label}
+                    </span>
+                    {display.showDriverTag && (
+                      <span className="shrink-0 rounded-sm bg-surface px-1 py-0.5 text-ui-xs text-muted-foreground">
+                        {driverShortName}
+                      </span>
+                    )}
+                  </div>
                   <span className="truncate text-ui-xs text-muted-foreground">
                     {t(entryBadge.labelKey)}
                   </span>
@@ -117,7 +150,7 @@ export function HomeProviderSwitcher({
         <DropdownMenuSeparator className="my-1 bg-border-subtle" />
 
         <DropdownMenuItem
-          onClick={() => onManageProviders(activeProvider.meta.id)}
+          onClick={() => onManageProviders(activeInstance.instance.id)}
           className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-ui-sm text-muted-foreground"
         >
           <Settings className="size-3.5" />

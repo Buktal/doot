@@ -1,121 +1,370 @@
 /**
- * Reusable ZCode-style multi-provider setup panel covering Codex, Claude Code, and Google Antigravity.
- * Pairs a 3-provider status switcher with a keyed ProviderDetailSection below.
+ * ZCode-framed + T3Code-structured multi-instance Provider management workbench for Settings -> Providers.
+ * Pairs a grouped left instance rail (5 built-ins + clones, Custom ACP) with the keyed ProviderDetailSection,
+ * Add Provider Instance dialog (enforcing the 64-instance cap), and Delete confirmation modal.
  */
+import { Plus } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { ProviderInstanceConfig } from "@/agent/types";
+import { ToggleSwitch } from "@/components/ToggleSwitch";
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useShellStore } from "@/features/shell/shellStore";
 import { cn } from "@/lib/utils";
+import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
+import { DeleteProviderInstanceDialog } from "./DeleteProviderInstanceDialog";
 import { ProviderDetailSection } from "./ProviderDetailSection";
-import type { CoreProviderId } from "./providerCatalog";
+import {
+  MAX_PROVIDER_INSTANCES,
+  resolveAccentDotClass,
+} from "./providerCatalog";
 import { readinessBadgeSpec } from "./providerReadiness";
-import { type CoreProviderState, useCoreProviders } from "./useCoreProviders";
+import {
+  type ProviderInstanceState,
+  useProviderInstances,
+} from "./useProviderInstances";
 
-interface ProviderSetupPanelProps {
-  compact?: boolean;
-  selectedProvider?: CoreProviderId;
-  onSelectProvider?: (id: CoreProviderId) => void;
+export interface ProviderSetupPanelProps {
+  addDialogOpen?: boolean;
+  onAddDialogOpenChange?: (open: boolean) => void;
 }
 
-// Compact top switcher card summarizing one core provider's live status.
-function ProviderSelectorCard({
+export interface ProviderSetupPanelViewProps {
+  grouped: {
+    builtin: readonly ProviderInstanceState[];
+    acp: readonly ProviderInstanceState[];
+  };
+  active: ProviderInstanceState | undefined;
+  instanceCount: number;
+  atInstanceLimit: boolean;
+  hostActionsAvailable: boolean;
+  onSelectInstance: (instanceId: string) => void;
+  onToggleEnabled: (instanceId: string, enabled: boolean) => void;
+  onOpenAddDialog: () => void;
+  onRecheck: (instanceId: string) => Promise<void>;
+  onUpdate: (
+    input: import("@/agent/types").UpdateProviderInstanceInput,
+  ) => Promise<ProviderInstanceConfig | null>;
+  onSetDefault: (instanceId: string) => Promise<void>;
+  onClone: (instance: ProviderInstanceConfig) => Promise<void>;
+  onRequestDelete: (instance: ProviderInstanceConfig) => void;
+  onBrowseExecutable: () => Promise<string | null>;
+  onBrowseDirectory: () => Promise<string | null>;
+  onOpenDocs: (driverId: string) => Promise<void>;
+}
+
+// Pure master-detail workbench view (exported separately for deterministic SSR tests).
+export function ProviderSetupPanelView({
+  grouped,
+  active,
+  instanceCount,
+  atInstanceLimit,
+  hostActionsAvailable,
+  onSelectInstance,
+  onToggleEnabled,
+  onOpenAddDialog,
+  onRecheck,
+  onUpdate,
+  onSetDefault,
+  onClone,
+  onRequestDelete,
+  onBrowseExecutable,
+  onBrowseDirectory,
+  onOpenDocs,
+}: ProviderSetupPanelViewProps) {
+  const { t } = useTranslation();
+
+  return (
+    <div
+      data-testid="provider-setup-panel"
+      className="flex w-full flex-col overflow-hidden rounded-xl border border-border-subtle bg-panel md:flex-row"
+    >
+      {/* Left Instance Rail */}
+      <div className="flex w-full shrink-0 flex-col gap-4 border-b border-border-subtle p-3 md:w-64 md:border-r md:border-b-0">
+        {/* Group 1: Built-in 5 + multi-account clones */}
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between px-2 py-1">
+            <span className="text-ui-xs font-medium text-subtle-foreground">
+              {t("provider.groupBuiltin")}
+            </span>
+            <span className="font-mono text-ui-xs tabular-nums text-subtle-foreground">
+              {grouped.builtin.length}
+            </span>
+          </div>
+          {grouped.builtin.map((entry) => (
+            <ProviderInstanceRailRow
+              key={entry.instance.id}
+              entry={entry}
+              selected={active?.instance.id === entry.instance.id}
+              onSelect={() => onSelectInstance(entry.instance.id)}
+              onToggleEnabled={(checked) =>
+                onToggleEnabled(entry.instance.id, checked)
+              }
+            />
+          ))}
+        </div>
+
+        {/* Group 2: Custom Generic ACP instances */}
+        <div className="flex flex-col gap-1 border-t border-border-subtle pt-3">
+          <div className="flex items-center justify-between px-2 py-1">
+            <span className="text-ui-xs font-medium text-subtle-foreground">
+              {t("provider.groupCustomAcp")}
+            </span>
+            <span className="font-mono text-ui-xs tabular-nums text-subtle-foreground">
+              {grouped.acp.length}
+            </span>
+          </div>
+          {grouped.acp.length === 0 ? (
+            <div className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-card px-3 py-2.5">
+              <p className="text-ui-xs text-muted-foreground">
+                {t("provider.groupCustomAcpEmpty")}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={atInstanceLimit}
+                onClick={onOpenAddDialog}
+                className="w-fit text-ui-xs"
+              >
+                <Plus data-icon="inline-start" />
+                {t("provider.addAcpCta")}
+              </Button>
+            </div>
+          ) : (
+            grouped.acp.map((entry) => (
+              <ProviderInstanceRailRow
+                key={entry.instance.id}
+                entry={entry}
+                selected={active?.instance.id === entry.instance.id}
+                onSelect={() => onSelectInstance(entry.instance.id)}
+                onToggleEnabled={(checked) =>
+                  onToggleEnabled(entry.instance.id, checked)
+                }
+              />
+            ))
+          )}
+        </div>
+
+        {/* Instance counter footer */}
+        <div className="mt-auto flex items-center justify-between border-t border-border-subtle px-2 pt-2.5 text-ui-xs text-subtle-foreground">
+          <span>{t("provider.instanceQuotaLabel")}</span>
+          <span className="font-mono tabular-nums">
+            {instanceCount} / {MAX_PROVIDER_INSTANCES}
+          </span>
+        </div>
+      </div>
+
+      {/* Right Selected Instance Detail */}
+      {active && (
+        <ProviderDetailSection
+          key={active.instance.id}
+          active={active}
+          atInstanceLimit={atInstanceLimit}
+          hostActionsAvailable={hostActionsAvailable}
+          onRecheck={onRecheck}
+          onUpdate={onUpdate}
+          onToggleEnabled={async (id, enabled) => onToggleEnabled(id, enabled)}
+          onSetDefault={onSetDefault}
+          onClone={onClone}
+          onRequestDelete={onRequestDelete}
+          onBrowseExecutable={onBrowseExecutable}
+          onBrowseDirectory={onBrowseDirectory}
+          onOpenDocs={onOpenDocs}
+        />
+      )}
+    </div>
+  );
+}
+
+// Single selectable instance row inside the ZCode-style left provider rail.
+function ProviderInstanceRailRow({
   entry,
   selected,
   onSelect,
+  onToggleEnabled,
 }: {
-  entry: CoreProviderState;
+  entry: ProviderInstanceState;
   selected: boolean;
   onSelect: () => void;
+  onToggleEnabled: (enabled: boolean) => void;
 }) {
   const { t } = useTranslation();
   const badge = readinessBadgeSpec(entry.readiness.kind);
 
   return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-pressed={selected}
+    <div
+      data-testid={`provider-instance-row-${entry.instance.id}`}
+      data-selected={selected ? "true" : "false"}
       className={cn(
-        "flex flex-col gap-2 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "group flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 transition-colors",
         selected
           ? "border-border-hover bg-selected"
-          : "border-border-subtle bg-panel hover:border-border-hover hover:bg-surface-hover",
+          : "border-transparent hover:bg-surface-hover",
       )}
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-ui-base font-medium text-foreground">
-          {t(entry.meta.shortNameKey)}
-        </span>
-        <span className="shrink-0 rounded-md bg-surface px-1.5 py-0.5 text-ui-xs text-muted-foreground">
-          {t(entry.meta.protocolTagKey)}
-        </span>
-      </div>
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-pressed={selected}
+        className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span
+          className={cn(
+            "size-2 shrink-0 rounded-full",
+            resolveAccentDotClass(
+              entry.instance.accentColor,
+              entry.instance.driver,
+            ),
+          )}
+        />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex items-center gap-1.5">
+            <span
+              className={cn(
+                "truncate text-ui-control font-medium",
+                entry.instance.enabled
+                  ? "text-foreground"
+                  : "text-subtle-foreground",
+              )}
+            >
+              {entry.instance.displayName}
+            </span>
+            {entry.isDefault && (
+              <span className="shrink-0 rounded-sm bg-surface px-1 py-0.5 text-ui-xs text-muted-foreground">
+                {t("provider.defaultBadge")}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 text-ui-xs text-muted-foreground">
+            {entry.instance.enabled ? (
+              entry.isProbing ? (
+                <Spinner className="size-2.5 shrink-0" />
+              ) : (
+                <span
+                  className={cn(
+                    "size-1.5 shrink-0 rounded-full",
+                    badge.dotClass,
+                  )}
+                />
+              )
+            ) : (
+              <span className="size-1.5 shrink-0 rounded-full bg-subtle-foreground" />
+            )}
+            <span className="truncate">
+              {entry.instance.enabled
+                ? t(badge.labelKey)
+                : t("provider.statusDisabled")}
+            </span>
+          </div>
+        </div>
+      </button>
 
-      <div className="flex items-center gap-1.5 text-ui-xs text-muted-foreground">
-        {entry.isProbing ? (
-          <Spinner className="size-3 shrink-0" />
-        ) : (
-          <span
-            className={cn("size-1.5 shrink-0 rounded-full", badge.dotClass)}
-          />
-        )}
-        <span className="truncate">{t(badge.labelKey)}</span>
-      </div>
-    </button>
+      <ToggleSwitch
+        checked={entry.instance.enabled}
+        ariaLabel={t("provider.toggleInstanceEnabled", {
+          name: entry.instance.displayName,
+        })}
+        testId={`instance-toggle-${entry.instance.id}`}
+        onCheckedChange={onToggleEnabled}
+      />
+    </div>
   );
 }
 
-// Renders the 3-provider overview strip and full diagnostics/config detail for the selected provider.
+// Master-detail Settings -> Providers workbench blending ZCode's calm frame with T3Code multi-instance controls.
 export function ProviderSetupPanel({
-  compact = false,
-  selectedProvider,
-  onSelectProvider,
+  addDialogOpen: controlledAddOpen,
+  onAddDialogOpenChange,
 }: ProviderSetupPanelProps) {
-  const storeSelected = useShellStore(
-    (state) => state.selectedSettingsProvider,
+  const selectedId = useShellStore((state) => state.selectedSettingsInstanceId);
+  const setSelectedId = useShellStore(
+    (state) => state.setSelectedSettingsInstanceId,
   );
-  const setStoreSelected = useShellStore(
-    (state) => state.setSelectedSettingsProvider,
-  );
-  const {
-    providers,
-    hostActionsAvailable,
-    recheckProvider,
-    saveCustomPath,
-    resetToAutoDetect,
-    browseExecutable,
-    openDocs,
-  } = useCoreProviders();
+  const [internalAddOpen, setInternalAddOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] =
+    useState<ProviderInstanceConfig | null>(null);
 
-  const currentId = selectedProvider ?? storeSelected;
-  const setCurrentId = onSelectProvider ?? setStoreSelected;
+  const addOpen = controlledAddOpen ?? internalAddOpen;
+  const setAddOpen = (next: boolean) => {
+    if (controlledAddOpen === undefined) setInternalAddOpen(next);
+    onAddDialogOpenChange?.(next);
+  };
+
+  const {
+    instances,
+    grouped,
+    instanceCount,
+    atInstanceLimit,
+    hostActionsAvailable,
+    selectDefaultInstance,
+    recheckInstance,
+    createInstance,
+    updateInstance,
+    cloneInstance,
+    deleteInstance,
+    toggleInstanceEnabled,
+    browseExecutable,
+    browseDirectory,
+    openDocs,
+  } = useProviderInstances();
+
   const active =
-    providers.find((entry) => entry.meta.id === currentId) ?? providers[0];
+    instances.find((entry) => entry.instance.id === selectedId) ?? instances[0];
+
+  const handleClone = async (source: ProviderInstanceConfig) => {
+    const cloned = await cloneInstance({
+      instanceId: source.id,
+      displayName: `${source.displayName} Copy`,
+    });
+    if (cloned) {
+      setSelectedId(cloned.id);
+    }
+  };
 
   return (
-    <div className={cn("flex w-full flex-col", compact ? "gap-4" : "gap-5")}>
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-        {providers.map((entry) => (
-          <ProviderSelectorCard
-            key={entry.meta.id}
-            entry={entry}
-            selected={entry.meta.id === active.meta.id}
-            onSelect={() => setCurrentId(entry.meta.id)}
-          />
-        ))}
-      </div>
-
-      <ProviderDetailSection
-        key={active.meta.id}
+    <>
+      <ProviderSetupPanelView
+        grouped={grouped}
         active={active}
-        compact={compact}
+        instanceCount={instanceCount}
+        atInstanceLimit={atInstanceLimit}
         hostActionsAvailable={hostActionsAvailable}
-        onRecheck={recheckProvider}
-        onSavePath={saveCustomPath}
-        onResetPath={resetToAutoDetect}
-        onBrowse={browseExecutable}
+        onSelectInstance={setSelectedId}
+        onToggleEnabled={(id, checked) =>
+          void toggleInstanceEnabled(id, checked)
+        }
+        onOpenAddDialog={() => setAddOpen(true)}
+        onRecheck={recheckInstance}
+        onUpdate={updateInstance}
+        onSetDefault={selectDefaultInstance}
+        onClone={handleClone}
+        onRequestDelete={setPendingDelete}
+        onBrowseExecutable={browseExecutable}
+        onBrowseDirectory={browseDirectory}
         onOpenDocs={openDocs}
       />
-    </div>
+
+      <AddProviderInstanceDialog
+        open={addOpen}
+        existingInstanceCount={instanceCount}
+        onClose={() => setAddOpen(false)}
+        onCreate={async (input) => {
+          const created = await createInstance(input);
+          if (created) {
+            setSelectedId(created.id);
+            return true;
+          }
+          return false;
+        }}
+      />
+
+      <DeleteProviderInstanceDialog
+        instance={pendingDelete}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={deleteInstance}
+      />
+    </>
   );
 }
