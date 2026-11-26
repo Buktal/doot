@@ -1,6 +1,6 @@
 # Doot 桌面端路线图
 
-按里程碑从上往下推进，每步以表中验收条件作为完成标准。先用 Windows x64 安装包与核心 Provider（当前以 Claude Code 实测为主，Codex 同套协议验证）跑通个人可用闭环（M1），再补齐日常开发闭环与四家原生 Provider 提前开放早期预览（M2），随后扩展高阶工作台与生态（M3），最后完成 1.0 稳定版加固（M4）。
+按里程碑从上往下推进，每步以表中验收条件作为完成标准。验收统一采用 Rust / TypeScript 单元测试与集成测试、静态检查及实机手测，**不引入浏览器或桌面 UI 自动化 E2E（如 Playwright / WebDriverIO）**。先用 Windows x64 安装包与核心 Provider（当前以 Claude Code 实测为主，Codex 同套协议验证）跑通个人可用闭环（M1），再补齐日常开发闭环与四家原生 Provider 提前开放早期预览（M2），随后扩展高阶工作台与生态（M3），最后完成 1.0 稳定版加固（M4）。
 
 当前状态：**第 01–11 步已完成（M1 闭环达成，M2 推进中），下一步为第 12 步**。[架构总览](architecture/overview.md) · [设计系统](../DESIGN.md) · [CLI 约定](adr/0001-use-user-agent-cli.md) · [双轨接入](adr/0002-two-track-provider-access.md) · [本地数据所有权](adr/0003-local-data-ownership.md)
 
