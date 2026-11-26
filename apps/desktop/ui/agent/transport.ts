@@ -7,6 +7,7 @@ import type {
   DesktopSettingsPatch,
   HostInfo,
   MenuAction,
+  WindowDragDropEvent,
 } from "./shell";
 import type {
   ArchivedThreadsQuery,
@@ -18,10 +19,13 @@ import type {
   InteractionReply,
   PermissionMode,
   ProviderCatalogSnapshot,
+  ProviderDescription,
   ProviderSettings,
   ProviderStatus,
   ReconciledTurn,
   RuntimeExitSummary,
+  StageAttachmentInput,
+  StagedAttachment,
   StorageQuotaStatus,
   StreamMessage,
   Thread,
@@ -47,6 +51,7 @@ export interface ThreadSubscriptionHandle {
 
 /** Transport seam satisfied by both the Tauri IPC adapter and the in-memory browser-preview adapter. */
 export interface AgentTransport {
+  listProviders(): Promise<ProviderDescription[]>;
   probeProvider(settings: ProviderSettings): Promise<ProviderStatus>;
   listProviderCatalog(params: {
     settings: ProviderSettings;
@@ -94,6 +99,16 @@ export interface AgentTransport {
   deleteArchivedThreads(threadIds: string[]): Promise<BatchDeleteThreadsResult>;
   previewThreadDelete(threadId: string): Promise<ThreadDeletePreview>;
   deleteThread(threadId: string): Promise<DeleteThreadResult>;
+  stageAttachment(params: {
+    scopeKey: string;
+    stagingId?: string | null;
+    input: StageAttachmentInput;
+  }): Promise<StagedAttachment>;
+  cancelStagedAttachment(attachmentId: string): Promise<void>;
+  getAttachmentPreview(params: {
+    threadId: string | null;
+    attachmentId: string;
+  }): Promise<string | null>;
   sendTurn(params: {
     threadId: string;
     turnId: string;
@@ -141,6 +156,10 @@ export interface ShellTransport {
   updateDesktopSettings(patch: DesktopSettingsPatch): Promise<DesktopSettings>;
   pickProviderExecutable(): Promise<string | null>;
   pickWorkspaceDirectory(): Promise<string | null>;
+  pickAttachments(): Promise<string[]>;
+  subscribeDragDrop(
+    onEvent: (event: WindowDragDropEvent) => void,
+  ): Promise<UnlistenFn>;
   openProviderDocs(providerId: string): Promise<void>;
   openExternalUrl(validatedUrl: string): Promise<void>;
   getHostInfo(): Promise<HostInfo>;

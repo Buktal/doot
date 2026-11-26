@@ -17,6 +17,7 @@ import {
   updateDesktopSettings,
 } from "@/agent/shell";
 import type { PermissionMode } from "@/agent/types";
+import { useComposerAttachmentStore } from "@/features/composer";
 import type { CoreProviderId } from "@/features/providers/providerCatalog";
 import { applyLanguagePreference } from "@/lib/i18n";
 import { applyThemePreference } from "@/lib/theme";
@@ -276,8 +277,11 @@ export const useShellStore = create<ShellState>((set, get) => ({
       return { threadSendErrors: record, threadSendErrorOrder: order };
     }),
 
-  // Purges all ephemeral composer drafts, truncation flags, and send errors owned by shellStore for one thread.
+  // Purges all ephemeral composer drafts, staged attachments, truncation flags, and send errors for one thread.
   clearThreadEphemeralState: (threadId) => {
+    useComposerAttachmentStore
+      .getState()
+      .clearScope(threadId, { cancelRemote: true });
     set((state) => {
       const nextDraftState = removeBoundedDraft(
         {

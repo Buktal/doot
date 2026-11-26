@@ -39,6 +39,16 @@ pub enum RuntimeError {
     ArchivedThreadReadOnly,
     #[error("本地历史存储已达上限，当前处于只读模式，请导出备份或删除旧会话后重试")]
     StorageQuotaExceeded,
+    #[error("单次提交最多可附带 8 个附件")]
+    AttachmentCountLimitExceeded,
+    #[error("单次提交附件合计体积不能超过 50 MiB")]
+    AttachmentSizeLimitExceeded,
+    #[error("待发送附件不存在或已过期，请重新添加")]
+    AttachmentNotFound,
+    #[error("已取消附件接入")]
+    AttachmentCancelled,
+    #[error("附件无效：{0}")]
+    AttachmentInvalid(String),
     #[error("包含无效的工作区引用，请移除或恢复目标文件后重试")]
     InvalidWorkspaceReference,
     #[error("命令 ID 已用于其他消息")]
@@ -89,6 +99,11 @@ impl RuntimeError {
             Self::ActiveTurnCannotArchive => "会话有正在执行的轮次或待处理交互，请先停止后再归档",
             Self::ArchivedThreadReadOnly => "已归档会话为只读状态，请先恢复后再发送消息",
             Self::StorageQuotaExceeded => "本地历史存储已达上限",
+            Self::AttachmentCountLimitExceeded => "单次提交最多可附带 8 个附件",
+            Self::AttachmentSizeLimitExceeded => "单次提交附件合计体积超过 50 MiB 上限",
+            Self::AttachmentNotFound => "待发送附件不存在或已过期",
+            Self::AttachmentCancelled => "已取消附件接入",
+            Self::AttachmentInvalid(_) => "附件无效或无法读取",
             Self::InvalidWorkspaceReference => "工作区引用无效",
             Self::CommandConflict => "命令 ID 已用于其他消息",
             Self::WorkspaceNotFound => "请选择有效的工作目录",

@@ -100,6 +100,16 @@ export type ReconciledTurn = { threadId: string, turnId: string, previousStatus:
 export type RuntimeExitSummary = { shuttingDown: boolean, activeTurns: Array<ActiveTurnSummary>, pendingInteractions: Array<PendingInteractionSummary>, };
 
 /**
+ * Request payload for Phase-1 staging of one attachment into the managed staging area.
+ */
+export type StageAttachmentInput = { "kind": "localFile", path: string, source: TurnAttachmentSource, } | { "kind": "inlineBytes", fileName: string, mimeType: string | null, dataBase64: string, source: TurnAttachmentSource, } | { "kind": "text", fileName: string | null, text: string, source: TurnAttachmentSource, };
+
+/**
+ * Lightweight handle returned once Phase-1 staging completes for a pending attachment.
+ */
+export type StagedAttachment = { id: string, fileName: string, mimeType: string, sizeBytes: number, source: TurnAttachmentSource, thumbnailDataUrl: string | null, };
+
+/**
  * Severity level of local SQLite history storage consumption relative to the configured quota.
  */
 export type StorageQuotaLevel = "normal" | "warning" | "exceeded";

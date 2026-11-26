@@ -4,7 +4,10 @@ use std::{path::Path, sync::Arc, time::Duration};
 use doot_adapter_claude::ClaudeAdapter;
 use doot_agent_runtime::{
     INTERRUPTED_BY_EXIT_REASON, RuntimeError,
-    model::{CreateThread, Interaction, InteractionReply, ThreadChange, TurnItem},
+    model::{
+        CreateThread, Interaction, InteractionReply, StageAttachmentInput, ThreadChange,
+        TurnAttachmentDelivery, TurnAttachmentMeta, TurnAttachmentSource, TurnInput, TurnItem,
+    },
 };
 use doot_provider_api::{
     FailureCategory, PermissionMode, PlanStepStatus, ProviderAdapter, ProviderSettings,
@@ -318,7 +321,7 @@ async fn claude_discovers_catalog_switches_model_effort_and_passes_slash_command
     let limit = Duration::from_secs(25);
     let settings = ProviderSettings {
         provider: "claude".into(),
-        executable_path: Some(fixture.clone()),
+        executable_path: Some(fixture),
         server_url: None,
     };
 
@@ -332,7 +335,10 @@ async fn claude_discovers_catalog_switches_model_effort_and_passes_slash_command
     let model_ids: Vec<&str> = catalog.models.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(model_ids, vec!["claude-sonnet-4-6", "claude-opus-4-6"]);
     assert!(catalog.models[0].supports_vision);
-    assert_eq!(catalog.models[1].effort_levels, vec!["low", "medium", "high", "max"]);
+    assert_eq!(
+        catalog.models[1].effort_levels,
+        vec!["low", "medium", "high", "max"]
+    );
     let cmd_names: Vec<&str> = catalog
         .slash_commands
         .iter()
@@ -403,6 +409,200 @@ async fn claude_discovers_catalog_switches_model_effort_and_passes_slash_command
     .await;
     assert_eq!(slash_turn.status, TurnStatus::Completed);
     assert_eq!(slash_turn.response, "VERBATIM:/review src/main.rs --strict");
+
+    runtime.shutdown().await;
+}
+
+/// Verifies Claude attachment delivery: preserves leading `/command`, appends all claimed paths,
+/// inlines PNG images and PDFs within the 28 MiB / 100-page session budget, and degrades over-budget PDFs
+/// and generic text files to path-only references.
+#[tokio::test]
+async fn claude_delivers_inline_images_budgeted_pdfs_and_degrades_over_budget_pdfs() {
+    const TINY_PNG_BASE64: &str =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let bridge = dunce::canonicalize(crate_root.join("bridge/dist/claude-bridge.mjs")).unwrap();
+    let fixture = crate_root.join("tests/fixtures/claude-cli.js");
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(ClaudeAdapter::new(bridge));
+    let runtime = doot_agent_runtime::AgentRuntime::open(&database, [adapter]).unwrap();
+    let limit = Duration::from_secs(25);
+
+    let thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: ProviderSettings {
+                provider: "claude".into(),
+                executable_path: Some(fixture),
+                server_url: None,
+            },
+            permission_mode: Some(PermissionMode::ReadOnly),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap()
+        .id;
+
+    // Create a 3-page PDF, a 99-page PDF, and a plain text log.
+    let small_pdf = folder.path().join("brief.pdf");
+    std::fs::write(
+        &small_pdf,
+        b"%PDF-1.4\n<< /Type /Pages /Count 3 >>\n<< /Type /Page >>\n<< /Type /Page >>\n<< /Type /Page >>\n",
+    )
+    .unwrap();
+    let big_pdf = folder.path().join("manual.pdf");
+    std::fs::write(&big_pdf, b"%PDF-1.4\n<< /Type /Pages /Count 99 >>\n").unwrap();
+    let note_txt = folder.path().join("notes.txt");
+    std::fs::write(&note_txt, "hello notes").unwrap();
+
+    let staged_img = runtime
+        .stage_attachment(
+            thread.to_string(),
+            None,
+            StageAttachmentInput::InlineBytes {
+                file_name: "shot.png".into(),
+                mime_type: Some("image/png".into()),
+                data_base64: TINY_PNG_BASE64.into(),
+                source: TurnAttachmentSource::Paste,
+            },
+        )
+        .await
+        .unwrap();
+    let staged_pdf = runtime
+        .stage_attachment(
+            thread.to_string(),
+            None,
+            StageAttachmentInput::LocalFile {
+                path: small_pdf.to_string_lossy().into_owned(),
+                source: TurnAttachmentSource::Picker,
+            },
+        )
+        .await
+        .unwrap();
+    let staged_txt = runtime
+        .stage_attachment(
+            thread.to_string(),
+            None,
+            StageAttachmentInput::LocalFile {
+                path: note_txt.to_string_lossy().into_owned(),
+                source: TurnAttachmentSource::Drop,
+            },
+        )
+        .await
+        .unwrap();
+
+    let to_meta = |s: &doot_agent_runtime::model::StagedAttachment| TurnAttachmentMeta {
+        id: s.id.clone(),
+        file_name: s.file_name.clone(),
+        mime_type: s.mime_type.clone(),
+        size_bytes: s.size_bytes,
+        source: s.source,
+        delivery: TurnAttachmentDelivery::PathReference,
+        claimed_path: None,
+        thumbnail_data_url: s.thumbnail_data_url.clone(),
+    };
+
+    // Turn 1: image + 3-page PDF inline; txt degrades to path; leading `/inspect-attachments` preserved.
+    let turn1 = Uuid::new_v4();
+    runtime
+        .send_turn(
+            thread,
+            turn1,
+            TurnInput {
+                prompt: "/inspect-attachments check these".into(),
+                attachments: vec![to_meta(&staged_img), to_meta(&staged_pdf), to_meta(&staged_txt)],
+                references: Vec::new(),
+                permission_mode: PermissionMode::ReadOnly,
+                model_id: None,
+                reasoning_effort: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let t1 = timeout(limit, async {
+        loop {
+            let snap = runtime.snapshot(thread).await.unwrap();
+            if let Some(turn) = snap.turns.iter().find(|t| t.id == turn1)
+                && turn.status.is_terminal()
+            {
+                return turn.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(t1.status, TurnStatus::Completed, "{:?}", t1.error);
+    let payload1: serde_json::Value = serde_json::from_str(&t1.response).unwrap();
+    assert_eq!(payload1["isArray"], true);
+    let blocks1 = payload1["blocks"].as_array().unwrap();
+    assert_eq!(blocks1.len(), 3, "expected text + image + pdf document blocks");
+    let text1 = blocks1[0]["text"].as_str().unwrap();
+    assert!(
+        text1.starts_with("/inspect-attachments check these"),
+        "leading slash command must never be prefixed: {text1}"
+    );
+    assert!(text1.contains("shot.png"));
+    assert!(text1.contains("brief.pdf"));
+    assert!(text1.contains("notes.txt"));
+    assert_eq!(blocks1[1]["type"], "image");
+    assert_eq!(blocks1[1]["mediaType"], "image/png");
+    assert_eq!(blocks1[2]["type"], "document");
+    assert_eq!(blocks1[2]["mediaType"], "application/pdf");
+
+    // Turn 2: 99-page PDF exceeds remaining 97-page session budget -> degrades cleanly to path-only.
+    let staged_big_pdf = runtime
+        .stage_attachment(
+            thread.to_string(),
+            None,
+            StageAttachmentInput::LocalFile {
+                path: big_pdf.to_string_lossy().into_owned(),
+                source: TurnAttachmentSource::Picker,
+            },
+        )
+        .await
+        .unwrap();
+    let turn2 = Uuid::new_v4();
+    runtime
+        .send_turn(
+            thread,
+            turn2,
+            TurnInput {
+                prompt: "/inspect-attachments second".into(),
+                attachments: vec![to_meta(&staged_big_pdf)],
+                references: Vec::new(),
+                permission_mode: PermissionMode::ReadOnly,
+                model_id: None,
+                reasoning_effort: None,
+            },
+        )
+        .await
+        .unwrap();
+    let t2 = timeout(limit, async {
+        loop {
+            let snap = runtime.snapshot(thread).await.unwrap();
+            if let Some(turn) = snap.turns.iter().find(|t| t.id == turn2)
+                && turn.status.is_terminal()
+            {
+                return turn.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(t2.status, TurnStatus::Completed, "{:?}", t2.error);
+    let payload2: serde_json::Value = serde_json::from_str(&t2.response).unwrap();
+    assert_eq!(
+        payload2["isArray"], false,
+        "over-budget PDF must degrade to text path reference only"
+    );
+    let text2 = payload2["blocks"][0]["text"].as_str().unwrap();
+    assert!(text2.starts_with("/inspect-attachments second"));
+    assert!(text2.contains("manual.pdf"));
 
     runtime.shutdown().await;
 }

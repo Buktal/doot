@@ -333,6 +333,20 @@ if (process.argv.includes("--version")) {
         result("resumed");
       } else if (text === "inspect-policy") {
         result(inspectObservedPolicy());
+      } else if (text.startsWith("/inspect-attachments")) {
+        result(
+          JSON.stringify({
+            isArray: Array.isArray(content),
+            blocks: Array.isArray(content)
+              ? content.map((part) => ({
+                  type: part.type,
+                  text: part.type === "text" ? part.text : null,
+                  mediaType: part.source?.media_type ?? null,
+                  dataLen: part.source?.data?.length ?? 0,
+                }))
+              : [{ type: "text", text: content, mediaType: null, dataLen: 0 }],
+          }),
+        );
       } else if (text.startsWith("/")) {
         result(`VERBATIM:${text}`);
       } else if (text === "structured") {

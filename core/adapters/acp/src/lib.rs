@@ -7,7 +7,7 @@ mod policy;
 mod transport;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -21,11 +21,11 @@ use agent_client_protocol::{
     v1::{
         self,
         schema::{
-            AgentCapabilities, CancelNotification, InitializeRequest, RequestPermissionOutcome,
-            RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
-            SessionConfigId, SessionConfigOption, SessionConfigOptionValue, SessionModeId,
-            SessionNotification, SessionUpdate, SetSessionConfigOptionRequest,
-            SetSessionModeRequest, StopReason,
+            AgentCapabilities, CancelNotification, ContentBlock, ImageContent, InitializeRequest,
+            RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
+            SelectedPermissionOutcome, SessionConfigId, SessionConfigOption,
+            SessionConfigOptionValue, SessionModeId, SessionNotification, SessionUpdate,
+            SetSessionConfigOptionRequest, SetSessionModeRequest, StopReason,
         },
     },
 };
@@ -33,6 +33,7 @@ use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
 
 use doot_adapter_support::{
+    attachments::{append_attachment_paths, read_inline_image_base64},
     process, session,
     turn::{NativeOutcome, terminal_status},
 };
@@ -40,7 +41,7 @@ use doot_provider_api::{
     Interaction, InteractionOption, InteractionReply, InteractionRequest, PermissionMode,
     ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderCatalog, ProviderCommand,
     ProviderDescription, ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings,
-    ProviderStatus, SessionContext, TurnStatus,
+    ProviderStatus, SessionContext, TurnInput, TurnStatus,
 };
 use catalog::{extract_catalog_from_config_options, extract_slash_commands};
 use events::Turn;
@@ -415,10 +416,14 @@ async fn conversation(
                     )
                     .await
                     .map_err(|_| agent_client_protocol::Error::internal_error())?;
+                    let blocks = build_acp_prompt_blocks(
+                        &turn_input,
+                        capabilities.prompt_capabilities.image,
+                    );
                     session
                         .as_mut()
                         .expect("session was just opened")
-                        .send_prompt(turn_input.prompt)?;
+                        .send_prompt_blocks(blocks)?;
                     turn = Some(Turn::new(turn_id));
                 }
                 Some(ProviderCommand::Respond { request_id, reply }) => {
@@ -538,6 +543,36 @@ async fn conversation(
             }
         }
     }
+}
+
+/// Maximum per-image and total inline byte caps for ACP `ContentBlock::Image` delivery.
+const ACP_MAX_INLINE_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+const ACP_MAX_INLINE_TOTAL_BYTES: u64 = 50 * 1024 * 1024;
+
+/// Builds ACP prompt blocks: text with appended claimed paths plus `ContentBlock::Image` when negotiated.
+fn build_acp_prompt_blocks(input: &TurnInput, supports_image: bool) -> Vec<ContentBlock> {
+    let mut remaining_inline = ACP_MAX_INLINE_TOTAL_BYTES;
+    let mut inlined_ids: HashSet<&str> = HashSet::new();
+    let mut image_blocks = Vec::new();
+
+    if supports_image {
+        for attachment in &input.attachments {
+            if let Some((mime, b64)) = read_inline_image_base64(
+                attachment,
+                ACP_MAX_INLINE_IMAGE_BYTES,
+                &mut remaining_inline,
+            ) {
+                inlined_ids.insert(attachment.id.as_str());
+                image_blocks.push(ContentBlock::Image(ImageContent::new(b64, mime)));
+            }
+        }
+    }
+
+    let prompt_text = append_attachment_paths(&input.prompt, &input.attachments, &inlined_ids);
+    let mut blocks = Vec::with_capacity(1 + image_blocks.len());
+    blocks.push(ContentBlock::from(prompt_text));
+    blocks.extend(image_blocks);
+    blocks
 }
 
 fn cancelled_response() -> RequestPermissionResponse {

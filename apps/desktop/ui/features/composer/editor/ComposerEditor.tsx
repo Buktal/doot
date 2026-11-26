@@ -94,6 +94,7 @@ export interface ComposerEditorProps {
   placeholder: string;
   ariaLabel: string;
   disabled?: boolean;
+  allowEmptySubmit?: boolean;
   minRows?: 2 | 3;
   className?: string;
   extraNodes?: readonly Klass<LexicalNode>[];
@@ -181,6 +182,7 @@ interface ComposerInnerBridgeProps {
   value: string;
   richDraft?: ComposerRichDraftPayload | null;
   disabled: boolean;
+  allowEmptySubmit: boolean;
   popoverOpenRef: React.RefObject<boolean>;
   onChange: (change: ComposerEditorChange) => void;
   onSubmit: () => void;
@@ -193,6 +195,7 @@ function ComposerInnerBridge({
   value,
   richDraft,
   disabled,
+  allowEmptySubmit,
   popoverOpenRef,
   onChange,
   onSubmit,
@@ -299,7 +302,9 @@ function ComposerInnerBridge({
           isComposing: composing,
           popoverOpen: popoverOpenRef.current,
           hasContent:
-            snapshot.text.trim().length > 0 || snapshot.references.length > 0,
+            allowEmptySubmit ||
+            snapshot.text.trim().length > 0 ||
+            snapshot.references.length > 0,
         });
         if (!shouldSubmit) {
           return false;
@@ -310,7 +315,7 @@ function ComposerInnerBridge({
       },
       COMMAND_PRIORITY_HIGH,
     );
-  }, [disabled, editor, popoverOpenRef]);
+  }, [allowEmptySubmit, disabled, editor, popoverOpenRef]);
 
   // Exposes imperative focus, clear, text replacement, reference insertion, and validation marking to callers.
   useImperativeHandle(
@@ -388,6 +393,7 @@ export const ComposerEditor = forwardRef<
     placeholder,
     ariaLabel,
     disabled = false,
+    allowEmptySubmit = false,
     minRows = 2,
     className,
     extraNodes = [],
@@ -525,12 +531,13 @@ export const ComposerEditor = forwardRef<
     node.addEventListener("dragover", onDragOver);
     node.addEventListener("dragleave", onDragLeave);
     node.addEventListener("drop", onDrop);
-    node.addEventListener("paste", onPaste);
+    // Capture phase lets attachment paste handlers intercept images/files and >= 15 KiB text before Lexical inserts raw text.
+    node.addEventListener("paste", onPaste, true);
     return () => {
       node.removeEventListener("dragover", onDragOver);
       node.removeEventListener("dragleave", onDragLeave);
       node.removeEventListener("drop", onDrop);
-      node.removeEventListener("paste", onPaste);
+      node.removeEventListener("paste", onPaste, true);
     };
   }, [disabled, handleNativeDrop, onPasteFiles]);
 
@@ -583,6 +590,7 @@ export const ComposerEditor = forwardRef<
           value={value}
           richDraft={richDraft}
           disabled={disabled}
+          allowEmptySubmit={allowEmptySubmit}
           popoverOpenRef={popoverOpenRef}
           onChange={onChange}
           onSubmit={onSubmit}

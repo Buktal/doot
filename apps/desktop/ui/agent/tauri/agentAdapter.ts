@@ -10,7 +10,9 @@ import type {
   BatchThreadDeletePreview,
   DeleteThreadResult,
   ProviderCatalogSnapshot,
+  ProviderDescription,
   ProviderStatus,
+  StagedAttachment,
   StorageQuotaStatus,
   StreamMessage,
   Thread,
@@ -48,6 +50,7 @@ function isStorageQuotaStatus(value: unknown): value is StorageQuotaStatus {
 
 /** Concrete Tauri IPC adapter for all `AgentRuntime` commands and subscriptions. */
 export const tauriAgentAdapter: AgentTransport = {
+  listProviders: () => invoke<ProviderDescription[]>("agent_providers"),
   probeProvider: (settings) =>
     invoke<ProviderStatus>("agent_probe", { settings }),
   listProviderCatalog: (params) =>
@@ -132,6 +135,20 @@ export const tauriAgentAdapter: AgentTransport = {
     invoke<ThreadDeletePreview>("agent_preview_thread_delete", { threadId }),
   deleteThread: (threadId) =>
     invoke<DeleteThreadResult>("agent_delete_thread", { threadId }),
+  stageAttachment: (params) =>
+    invoke<StagedAttachment>("agent_stage_attachment", {
+      scopeKey: params.scopeKey,
+      stagingId: params.stagingId ?? null,
+      input: params.input,
+    }),
+  cancelStagedAttachment: async (attachmentId) => {
+    await invoke("agent_cancel_staged_attachment", { attachmentId });
+  },
+  getAttachmentPreview: (params) =>
+    invoke<string | null>("agent_get_attachment_preview", {
+      threadId: params.threadId,
+      attachmentId: params.attachmentId,
+    }),
   sendTurn: async (params) => {
     await invoke("agent_send", {
       threadId: params.threadId,

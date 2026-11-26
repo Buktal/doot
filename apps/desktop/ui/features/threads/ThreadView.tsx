@@ -17,6 +17,9 @@ import { Spinner } from "@/components/ui/spinner";
 import {
   type ComposerEditorHandle,
   QueuedTurnBanner,
+  toTurnAttachmentMetas,
+  useComposerAttachmentStore,
+  useComposerAttachments,
 } from "@/features/composer";
 import {
   CORE_PROVIDER_IDS,
@@ -141,6 +144,24 @@ export function ThreadView({
     [dismissedRecoveryTurnIds, reconciledTurns, snapshot],
   );
 
+  const resolvedWorkspacePath = workspace?.path ?? projectedThread.workspace;
+  const attachments = useComposerAttachments({
+    scopeKey: thread.id,
+    providerId: projectedThread.provider.provider,
+    workspacePath: resolvedWorkspacePath,
+    onDropWorkspaceReferences: (refs) => {
+      for (const ref of refs) {
+        composerEditorRef.current?.insertWorkspaceReference(ref);
+      }
+    },
+    disabled: isArchived || quotaReadOnly || activeTurnRunning || exitSettling,
+  });
+
+  const readReadyAttachments = useCallback(() => {
+    const items = useComposerAttachmentStore.getState().scopes[thread.id] ?? [];
+    return toTurnAttachmentMetas(items);
+  }, [thread.id]);
+
   const actions = useThreadActions({
     threadId: thread.id,
     projectedThreadId: projectedThread.id,
@@ -155,6 +176,9 @@ export function ThreadView({
     quotaReadOnly,
     workspaceMissing,
     exitSettling,
+    attachmentsCanSubmit: attachments.guard.canSubmit,
+    readReadyAttachments,
+    onClearSubmittedAttachments: attachments.clearSubmittedAttachments,
     pendingRecovery,
     composerEditorRef,
     dismissRecoveryTurn,
@@ -189,8 +213,13 @@ export function ThreadView({
     void threadProjectionStore.getState().jumpToLatestHistory(thread.id);
   }, [thread.id]);
 
+  const hasSubmitContent =
+    draft.trim().length > 0 ||
+    (richDraft?.references.length ?? 0) > 0 ||
+    attachments.readyMetas.length > 0;
   const sendDisabled =
-    (draft.trim().length === 0 && (richDraft?.references.length ?? 0) === 0) ||
+    !hasSubmitContent ||
+    !attachments.guard.canSubmit ||
     isArchived ||
     quotaReadOnly ||
     workspaceMissing ||
@@ -417,6 +446,11 @@ export function ThreadView({
         richDraft={richDraft}
         draftTruncated={draftTruncated}
         sendError={sendError}
+        attachments={attachments.items}
+        attachmentError={attachments.scopeError}
+        providerWarnings={attachments.providerWarnings}
+        isDragOver={attachments.isDragOver}
+        dropZoneRef={attachments.dropZoneRef}
         canRestoreArchived={Boolean(onRestoreThread)}
         composerEditorRef={composerEditorRef}
         onRestoreArchived={() => void actions.handleRestoreArchived()}
@@ -446,6 +480,15 @@ export function ThreadView({
             setThreadSendError(thread.id, null);
           }
         }}
+        onComposerPasteFiles={attachments.handleNativePaste}
+        onDropNonWorkspaceFiles={(files) =>
+          attachments.stageFileList(files, "drop")
+        }
+        allowEmptySubmit={attachments.readyMetas.length > 0}
+        onPickAttachments={() => void attachments.handlePickAttachments()}
+        onRemoveAttachment={attachments.removeAttachment}
+        onRetryAttachment={attachments.retryAttachment}
+        onDismissAttachmentError={attachments.dismissError}
         onDismissDraftTruncated={() => dismissThreadDraftTruncated(thread.id)}
         onDismissSendError={() => setThreadSendError(thread.id, null)}
         onInterrupt={() => void actions.handleInterrupt()}

@@ -7,6 +7,7 @@ import {
   ArrowRight,
   ArrowUp,
   HardDrive,
+  Paperclip,
   RotateCcw,
   Square,
   X,
@@ -17,6 +18,9 @@ import type { PermissionMode, Thread } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import {
+  AttachmentStrip,
+  type ComposerAttachmentItem,
+  ComposerDropOverlay,
   ComposerEditor,
   type ComposerEditorChange,
   type ComposerEditorHandle,
@@ -24,6 +28,7 @@ import {
   type LocalSlashCommandAction,
   ModelPickerPopover,
   PermissionModeSelector,
+  type ProviderAttachmentWarning,
   SlashCommandNode,
   SlashCommandPlugin,
 } from "@/features/composer";
@@ -51,6 +56,11 @@ interface ThreadComposerAreaProps {
   richDraft?: ComposerRichDraftPayload | null;
   draftTruncated: boolean;
   sendError: string | null;
+  attachments?: readonly ComposerAttachmentItem[];
+  attachmentError?: string | null;
+  providerWarnings?: readonly ProviderAttachmentWarning[];
+  isDragOver?: boolean;
+  dropZoneRef?: RefObject<HTMLDivElement | null>;
   canRestoreArchived: boolean;
   composerEditorRef?: RefObject<ComposerEditorHandle | null>;
   onRestoreArchived: () => void;
@@ -62,11 +72,22 @@ interface ThreadComposerAreaProps {
     reasoningEffort: string | null;
   }) => void;
   onDraftChange: (change: ComposerEditorChange) => void;
+  onComposerPasteFiles?: (event: ClipboardEvent) => void;
+  onDropNonWorkspaceFiles?: (files: FileList) => void;
+  allowEmptySubmit?: boolean;
+  onPickAttachments?: () => void;
+  onRemoveAttachment?: (id: string) => void;
+  onRetryAttachment?: (id: string) => void;
+  onDismissAttachmentError?: () => void;
   onDismissDraftTruncated: () => void;
   onDismissSendError: () => void;
   onInterrupt: () => void;
   onSend: () => void;
 }
+
+const EMPTY_ATTACHMENTS: readonly ComposerAttachmentItem[] = [];
+const EMPTY_WARNINGS: readonly ProviderAttachmentWarning[] = [];
+const NOOP = () => {};
 
 // Renders the active thread's bottom footer in archived read-only, quota read-only, or interactive composer mode.
 export function ThreadComposerArea({
@@ -88,6 +109,11 @@ export function ThreadComposerArea({
   richDraft = null,
   draftTruncated,
   sendError,
+  attachments = EMPTY_ATTACHMENTS,
+  attachmentError = null,
+  providerWarnings = EMPTY_WARNINGS,
+  isDragOver = false,
+  dropZoneRef,
   canRestoreArchived,
   composerEditorRef,
   onRestoreArchived,
@@ -96,6 +122,13 @@ export function ThreadComposerArea({
   onPermissionModeChange,
   onExecutionSettingsChange,
   onDraftChange,
+  onComposerPasteFiles,
+  onDropNonWorkspaceFiles,
+  allowEmptySubmit = false,
+  onPickAttachments = NOOP,
+  onRemoveAttachment = NOOP,
+  onRetryAttachment = NOOP,
+  onDismissAttachmentError = NOOP,
   onDismissDraftTruncated,
   onDismissSendError,
   onInterrupt,
@@ -193,7 +226,22 @@ export function ThreadComposerArea({
           </div>
         </div>
       ) : (
-        <div className="mx-auto flex w-full max-w-3xl flex-col rounded-2xl border border-border bg-panel shadow-composer-soft transition-colors focus-within:border-border-hover">
+        <div
+          ref={dropZoneRef}
+          className="relative mx-auto flex w-full max-w-3xl flex-col rounded-2xl border border-border bg-panel shadow-composer-soft transition-colors focus-within:border-border-hover"
+        >
+          <ComposerDropOverlay visible={isDragOver} />
+
+          <AttachmentStrip
+            items={attachments}
+            scopeError={attachmentError}
+            providerWarnings={providerWarnings}
+            providerLabel={providerLabel}
+            onRemove={onRemoveAttachment}
+            onRetry={onRetryAttachment}
+            onDismissError={onDismissAttachmentError}
+          />
+
           {draftTruncated && (
             <div
               data-testid="draft-truncated-notice"
@@ -240,6 +288,7 @@ export function ThreadComposerArea({
             })}
             ariaLabel={t("home.composerLabel")}
             disabled={exitSettling}
+            allowEmptySubmit={allowEmptySubmit}
             minRows={2}
             extraNodes={THREAD_COMPOSER_EXTRA_NODES}
             extraPopoverOpen={slashPopoverOpen}
@@ -254,18 +303,33 @@ export function ThreadComposerArea({
             }
             onChange={onDraftChange}
             onSubmit={onSend}
+            onPasteFiles={onComposerPasteFiles}
+            onDropNonWorkspaceFiles={onDropNonWorkspaceFiles}
           />
 
           <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
-            <PermissionModeSelector
-              value={thread.permissionMode}
-              open={permissionMenuOpen}
-              onOpenChange={setPermissionMenuOpen}
-              disabled={
-                activeTurnRunning || exitSettling || permissionModeUpdating
-              }
-              onChange={onPermissionModeChange}
-            />
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                data-testid="thread-add-attachment-button"
+                aria-label={t("attachments.addAction")}
+                title={t("attachments.addAction")}
+                disabled={activeTurnRunning || exitSettling || quotaReadOnly}
+                onClick={onPickAttachments}
+                className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+              >
+                <Paperclip className="size-4" />
+              </button>
+              <PermissionModeSelector
+                value={thread.permissionMode}
+                open={permissionMenuOpen}
+                onOpenChange={setPermissionMenuOpen}
+                disabled={
+                  activeTurnRunning || exitSettling || permissionModeUpdating
+                }
+                onChange={onPermissionModeChange}
+              />
+            </div>
 
             <div className="flex items-center gap-1.5">
               <ModelPickerPopover

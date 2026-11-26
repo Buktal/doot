@@ -2,6 +2,34 @@
  * Composer controls barrel exporting the Lexical rich-token editor, virtualized token popover,
  * permission mode selector, Full Access confirmation dialog, and queued banner.
  */
+export {
+  AttachmentStrip,
+  type AttachmentSubmissionGuard,
+  basenameFromPath,
+  type ComposerAttachmentItem,
+  type ComposerAttachmentStatus,
+  ComposerDropOverlay,
+  createPastedTextFilename,
+  evaluateAttachmentSubmissionGuard,
+  evaluateProviderAttachmentWarnings,
+  fallbackProviderCapabilities,
+  formatAttachmentBytes,
+  HOME_ATTACHMENT_SCOPE,
+  isImageAttachmentMime,
+  MAX_STAGING_CONCURRENCY_PER_SCOPE,
+  MAX_TURN_ATTACHMENTS,
+  MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
+  OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES,
+  type ProviderAttachmentWarning,
+  type ProviderAttachmentWarningKind,
+  shouldConvertPastedTextToAttachment,
+  sortComposerAttachments,
+  TurnAttachmentsList,
+  toTurnAttachmentMetas,
+  useComposerAttachmentStore,
+  useComposerAttachments,
+  utf8ByteLength,
+} from "./attachments";
 export * from "./catalog";
 export * from "./editor";
 export {

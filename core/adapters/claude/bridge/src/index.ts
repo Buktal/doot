@@ -2,6 +2,7 @@
 import { createInterface, type Interface } from "node:readline";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ProviderCommand as Command } from "@doot/contracts";
+import { buildClaudeUserContent } from "./attachments";
 import { probeStandaloneClaudeCatalog } from "./catalog";
 import { buildProviderFailure } from "./classify";
 import { resolveClaudeQueryPolicy } from "./policy";
@@ -56,11 +57,15 @@ async function handleCommand(command: Command) {
         }
         runtime.active = createTurn(command.turnId);
         runtime.activePermissionMode = policy.mode;
+        const userContent = await buildClaudeUserContent(
+          command.input,
+          runtime.pdfBudget,
+        );
         const run = runtime.current ?? openQuery(policy);
         // Preserve native `/<cmd> [args]` verbatim at prompt start without prepending breaking prefixes.
         run.prompts.write({
           type: "user",
-          message: { role: "user", content: command.input.prompt },
+          message: { role: "user", content: userContent },
           parent_tool_use_id: null,
           session_id: session() ?? "",
         } satisfies SDKUserMessage);

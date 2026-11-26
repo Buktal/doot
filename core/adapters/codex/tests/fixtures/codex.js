@@ -237,6 +237,23 @@ if (process.argv.includes("--version")) {
               resumeCount,
             }),
           );
+        } else if (prompt.startsWith("/inspect-attachments")) {
+          complete(
+            JSON.stringify({
+              input: params.input.map((item) => ({
+                type: item.type,
+                text: item.type === "text" ? item.text : null,
+                urlPrefix:
+                  item.type === "image" && typeof item.url === "string"
+                    ? item.url.slice(0, 32)
+                    : null,
+                urlLen:
+                  item.type === "image" && typeof item.url === "string"
+                    ? item.url.length
+                    : 0,
+              })),
+            }),
+          );
         } else if (prompt.startsWith("/")) {
           complete(`VERBATIM:${prompt}`);
         } else if (prompt === "structured") {

@@ -9,7 +9,9 @@ import { createInterface } from "node:readline";
 
 const CAPABILITIES = {
   loadSession: true,
-  promptCapabilities: { image: true },
+  promptCapabilities: {
+    image: process.argv.includes("--image-cap"),
+  },
   mcpCapabilities: {},
   sessionCapabilities: { resume: {} },
   auth: {},
@@ -364,10 +366,25 @@ if (process.argv.includes("--version")) {
           result(message.id, { configOptions: buildConfigOptions() });
           break;
         case "session/prompt": {
-          const text = (message.params.prompt ?? [])
+          const blocks = message.params.prompt ?? [];
+          const text = blocks
             .map((block) => block?.text ?? "")
             .join("");
           cancelled = false;
+          if (text.startsWith("/inspect-attachments")) {
+            chunk(
+              JSON.stringify({
+                blocks: blocks.map((block) => ({
+                  type: block.type,
+                  text: block.type === "text" ? block.text : null,
+                  mimeType: block.type === "image" ? block.mimeType : null,
+                  dataLen: block.type === "image" ? (block.data?.length ?? 0) : 0,
+                })),
+              }),
+            );
+            result(message.id, { stopReason: "end_turn" });
+            break;
+          }
           runPrompt(message.id, text);
           break;
         }

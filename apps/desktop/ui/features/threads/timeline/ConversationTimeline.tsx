@@ -563,7 +563,9 @@ export function ConversationTimeline({
     if (row.kind === "user") {
       return (
         <UserMessageRow
+          threadId={threadId}
           text={row.text}
+          attachments={row.attachments}
           references={row.references}
           searchQuery={searchQuery}
           matches={rowMatches}

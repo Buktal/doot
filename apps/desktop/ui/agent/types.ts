@@ -40,6 +40,8 @@ export type {
   RuntimeExitSummary,
   SlashCommandInfo,
   SlashCommandSource,
+  StageAttachmentInput,
+  StagedAttachment,
   StorageQuotaLevel,
   StorageQuotaStatus,
   StreamMessage,

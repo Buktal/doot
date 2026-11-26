@@ -32,10 +32,13 @@ export class TurnSubmitGuard {
     this.pendingTurnId = turnId;
   }
 
-  // Begins one submission, returning null when blank or already in flight, or a stable turnId otherwise.
-  begin(rawPrompt: string): PreparedSubmission | null {
+  // Begins one submission, returning null when blank (unless attachments exist) or already in flight, or a stable turnId otherwise.
+  begin(
+    rawPrompt: string,
+    allowEmptyPrompt = false,
+  ): PreparedSubmission | null {
     if (this.inFlight) return null;
-    if (rawPrompt.trim().length === 0) return null;
+    if (!allowEmptyPrompt && rawPrompt.trim().length === 0) return null;
 
     if (this.pendingPrompt !== rawPrompt || this.pendingTurnId === null) {
       this.pendingPrompt = rawPrompt;
@@ -112,6 +115,7 @@ export interface DispatchIdempotentTurnOptions {
   guard: TurnSubmitGuard;
   threadId: string;
   readDraft: () => string;
+  allowEmptyPrompt?: boolean;
   send: (params: {
     threadId: string;
     turnId: string;
@@ -128,7 +132,10 @@ export interface DispatchIdempotentTurnOptions {
 export async function dispatchIdempotentTurn(
   options: DispatchIdempotentTurnOptions,
 ): Promise<boolean> {
-  const submission = options.guard.begin(options.readDraft());
+  const submission = options.guard.begin(
+    options.readDraft(),
+    Boolean(options.allowEmptyPrompt),
+  );
   if (!submission) return false;
 
   options.onSubmittingChange(true);

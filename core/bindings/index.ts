@@ -54,6 +54,8 @@ export type {
   PendingInteractionSummary,
   ReconciledTurn,
   RuntimeExitSummary,
+  StageAttachmentInput,
+  StagedAttachment,
   StorageQuotaLevel,
   StorageQuotaStatus,
   StreamMessage,

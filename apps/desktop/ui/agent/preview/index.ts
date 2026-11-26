@@ -10,8 +10,10 @@ import {
   type DesktopSettings,
   type DesktopSettingsPatch,
   type HostPlatform,
+  type WindowDragDropEvent,
 } from "../shell";
 import type { AgentTransport, ShellTransport } from "../transport";
+import type { StageAttachmentInput, StagedAttachment } from "../types";
 import {
   formatPreviewExportContent,
   sanitizePreviewExportFileName,
@@ -19,16 +21,19 @@ import {
 import {
   previewArchiveThread,
   previewBatchDeleteImpact,
+  previewCancelStagedAttachment,
   previewCreateThread,
   previewDeleteArchivedThreads,
   previewDeleteThread,
   previewExportThread,
+  previewGetAttachmentPreview,
   previewGetThreadHistoryAroundTurn,
   previewGetThreadHistoryPage,
   previewGetTurnItemDetail,
   previewInterruptTurn,
   previewListArchivedThreads,
   previewListProviderCatalog,
+  previewListProviders,
   previewListThreads,
   previewListWorkspaces,
   previewRegisterWorkspace,
@@ -44,6 +49,7 @@ import {
   previewSetThreadPermissionMode,
   previewSetThreadPinned,
   previewSingleDeleteImpact,
+  previewStageAttachment,
   previewSubscribeStorageQuota,
   previewSubscribeThread,
   previewValidateWorkspaceReferences,
@@ -77,6 +83,17 @@ export {
 };
 
 let previewSettings: DesktopSettings | null = null;
+const previewDragDropListeners = new Set<
+  (event: WindowDragDropEvent) => void
+>();
+let previewStageAttachmentOverride:
+  | ((params: {
+      scopeKey: string;
+      stagingId?: string | null;
+      input: StageAttachmentInput;
+    }) => Promise<StagedAttachment>)
+  | null = null;
+let previewPickAttachmentsOverride: (() => Promise<string[]>) | null = null;
 
 // Lazily initializes preview settings to avoid ESM circular-import TDZ errors with `../shell`.
 function currentPreviewSettings(): DesktopSettings {
@@ -84,6 +101,36 @@ function currentPreviewSettings(): DesktopSettings {
     previewSettings = DEFAULT_DESKTOP_SETTINGS;
   }
   return previewSettings;
+}
+
+// Installs an optional test interceptor for preview attachment staging (non-Tauri tests only).
+export function setPreviewStageAttachmentHandler(
+  handler:
+    | ((params: {
+        scopeKey: string;
+        stagingId?: string | null;
+        input: StageAttachmentInput;
+      }) => Promise<StagedAttachment>)
+    | null,
+): void {
+  if (isTauri()) return;
+  previewStageAttachmentOverride = handler;
+}
+
+// Installs an optional test interceptor for native attachment file picker in non-Tauri tests.
+export function setPreviewPickAttachmentsHandler(
+  handler: (() => Promise<string[]>) | null,
+): void {
+  if (isTauri()) return;
+  previewPickAttachmentsOverride = handler;
+}
+
+// Emits a synthetic native window drag-drop event to registered preview listeners in tests.
+export function emitPreviewDragDropEvent(event: WindowDragDropEvent): void {
+  if (isTauri()) return;
+  for (const listener of previewDragDropListeners) {
+    listener(event);
+  }
 }
 
 // Detects the runtime platform when previewed outside Tauri.
@@ -102,6 +149,7 @@ export function seedPreviewSettings(patch: DesktopSettingsPatch): void {
 
 /** In-memory browser-preview adapter implementing `AgentTransport`. */
 export const previewAgentAdapter: AgentTransport = {
+  listProviders: async () => previewListProviders(),
   probeProvider: async () => ({
     status: "unavailable",
     reason: BROWSER_PREVIEW_UNAVAILABLE_REASON,
@@ -137,6 +185,14 @@ export const previewAgentAdapter: AgentTransport = {
     previewDeleteArchivedThreads(threadIds),
   previewThreadDelete: async (threadId) => previewSingleDeleteImpact(threadId),
   deleteThread: async (threadId) => previewDeleteThread(threadId),
+  stageAttachment: async (params) =>
+    previewStageAttachmentOverride
+      ? previewStageAttachmentOverride(params)
+      : previewStageAttachment(params),
+  cancelStagedAttachment: async (attachmentId) => {
+    previewCancelStagedAttachment(attachmentId);
+  },
+  getAttachmentPreview: async (params) => previewGetAttachmentPreview(params),
   sendTurn: async (params) => {
     previewSendTurn(params);
   },
@@ -176,6 +232,14 @@ export const previewShellAdapter: ShellTransport = {
   },
   pickProviderExecutable: async () => null,
   pickWorkspaceDirectory: async () => null,
+  pickAttachments: async () =>
+    previewPickAttachmentsOverride ? previewPickAttachmentsOverride() : [],
+  subscribeDragDrop: async (onEvent) => {
+    previewDragDropListeners.add(onEvent);
+    return () => {
+      previewDragDropListeners.delete(onEvent);
+    };
+  },
   openProviderDocs: async () => {},
   openExternalUrl: async (validatedUrl) => {
     window.open(validatedUrl, "_blank", "noopener,noreferrer");
