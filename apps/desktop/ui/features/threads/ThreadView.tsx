@@ -18,6 +18,10 @@ import {
   type ComposerEditorHandle,
   QueuedTurnBanner,
 } from "@/features/composer";
+import {
+  CORE_PROVIDER_IDS,
+  type CoreProviderId,
+} from "@/features/providers/providerCatalog";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { useShellStore } from "@/features/shell/shellStore";
 import { useStorageQuota } from "@/features/storage/useStorageQuota";
@@ -89,6 +93,9 @@ export function ThreadView({
   const setThreadSendError = useShellStore((state) => state.setThreadSendError);
   const openArchiveSettings = useShellStore(
     (state) => state.openArchiveSettings,
+  );
+  const openProviderSettings = useShellStore(
+    (state) => state.openProviderSettings,
   );
   const { isReadOnly: quotaReadOnly } = useStorageQuota();
   const exitSettling = useLifecycleStore((state) => state.exitSettling);
@@ -404,6 +411,7 @@ export function ThreadView({
         exitSettling={exitSettling}
         isSubmitting={actions.isSubmitting}
         permissionModeUpdating={actions.isUpdatingPermissionMode}
+        executionSettingsUpdating={actions.isUpdatingExecutionSettings}
         sendDisabled={sendDisabled}
         draft={draft}
         richDraft={richDraft}
@@ -413,8 +421,20 @@ export function ThreadView({
         composerEditorRef={composerEditorRef}
         onRestoreArchived={() => void actions.handleRestoreArchived()}
         onOpenArchiveSettings={openArchiveSettings}
+        onOpenProviderSettings={() => {
+          const providerId = projectedThread.provider.provider;
+          const coreProvider = (
+            CORE_PROVIDER_IDS as readonly string[]
+          ).includes(providerId)
+            ? (providerId as CoreProviderId)
+            : undefined;
+          openProviderSettings(coreProvider);
+        }}
         onPermissionModeChange={(mode) =>
           void actions.handleChangePermissionMode(mode)
+        }
+        onExecutionSettingsChange={(next) =>
+          void actions.handleChangeExecutionSettings(next)
         }
         onDraftChange={(change) => {
           setThreadDraft(thread.id, change.text, {

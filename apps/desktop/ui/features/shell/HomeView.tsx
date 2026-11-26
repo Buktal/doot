@@ -22,10 +22,14 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { sendTurn } from "@/agent/client";
-import type { PermissionMode, WorkspaceReference } from "@/agent/types";
+import type {
+  PermissionMode,
+  ProviderSettings,
+  WorkspaceReference,
+} from "@/agent/types";
 import { BrandWatermark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,8 +44,12 @@ import {
   ComposerEditor,
   type ComposerEditorHandle,
   type ComposerRichDraftPayload,
+  type LocalSlashCommandAction,
+  ModelPickerPopover,
   PermissionModeSelector,
-  resolveProviderSeedPermissionMode,
+  resolveProviderSeedExecutionSettings,
+  SlashCommandNode,
+  SlashCommandPlugin,
   validateReferencesBeforeSubmit,
 } from "@/features/composer";
 import type { CoreProviderId } from "@/features/providers/providerCatalog";
@@ -58,6 +66,13 @@ import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
 import { truncatePathMiddle } from "@/features/workspaces/workspaceUtils";
 import { cn, extractErrorMessage } from "@/lib/utils";
 
+const HOME_COMPOSER_EXTRA_NODES = [SlashCommandNode] as const;
+
+interface HomeExecutionOverride {
+  modelId: string | null;
+  reasoningEffort: string | null;
+}
+
 // Picks a natural time-of-day greeting translation key based on local wall-clock hour.
 function greetingKeyForHour(hour: number): string {
   if (hour < 12) return "home.greetingMorning";
@@ -71,8 +86,8 @@ export function HomeView() {
   const setActiveView = useShellStore((state) => state.setActiveView);
   const selectWorkspace = useShellStore((state) => state.selectWorkspace);
   const settings = useShellStore((state) => state.settings);
-  const setProviderDefaultPermissionMode = useShellStore(
-    (state) => state.setProviderDefaultPermissionMode,
+  const setProviderExecutionDefaults = useShellStore(
+    (state) => state.setProviderExecutionDefaults,
   );
   const setThreadDraft = useShellStore((state) => state.setThreadDraft);
   const setThreadSendError = useShellStore((state) => state.setThreadSendError);
@@ -104,12 +119,52 @@ export function HomeView() {
   const [permissionOverrides, setPermissionOverrides] = useState<
     Partial<Record<CoreProviderId, PermissionMode>>
   >({});
+  const [executionOverrides, setExecutionOverrides] = useState<
+    Partial<Record<CoreProviderId, HomeExecutionOverride>>
+  >({});
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [permissionMenuOpen, setPermissionMenuOpen] = useState(false);
+  const [slashPopoverOpen, setSlashPopoverOpen] = useState(false);
   const submitGuardRef = useRef<TurnSubmitGuard>(new TurnSubmitGuard());
   const composerEditorRef = useRef<ComposerEditorHandle | null>(null);
 
+  const seedDefaults = resolveProviderSeedExecutionSettings(
+    settings,
+    activeProvider.meta.id,
+  );
   const selectedPermissionMode =
-    permissionOverrides[activeProvider.meta.id] ??
-    resolveProviderSeedPermissionMode(settings, activeProvider.meta.id);
+    permissionOverrides[activeProvider.meta.id] ?? seedDefaults.permissionMode;
+  const executionOverride = executionOverrides[activeProvider.meta.id];
+  const selectedModelId =
+    executionOverride !== undefined
+      ? executionOverride.modelId
+      : seedDefaults.modelId;
+  const selectedReasoningEffort =
+    executionOverride !== undefined
+      ? executionOverride.reasoningEffort
+      : seedDefaults.reasoningEffort;
+
+  const activeProviderSettings = useMemo<ProviderSettings>(
+    () => ({
+      provider: activeProvider.meta.id,
+      executablePath:
+        settings.providers[activeProvider.meta.id]?.executablePath ?? null,
+      serverUrl: null,
+    }),
+    [activeProvider.meta.id, settings.providers],
+  );
+
+  // Routes zero-side-effect local `/` commands to their corresponding HomeView composer popovers.
+  const handleExecuteLocalSlashCommand = useCallback(
+    (action: LocalSlashCommandAction) => {
+      if (action === "model") {
+        setModelPickerOpen(true);
+      } else if (action === "mode") {
+        setPermissionMenuOpen(true);
+      }
+    },
+    [],
+  );
 
   const hasDraft =
     draft.trim().length > 0 || (richDraft?.references.length ?? 0) > 0;
@@ -159,6 +214,8 @@ export function HomeView() {
         workspace: activeWorkspace,
         providerId: activeProvider.meta.id,
         permissionMode: selectedPermissionMode,
+        modelId: selectedModelId,
+        reasoningEffort: selectedReasoningEffort,
       });
       if (created) {
         setNoticeVisible(false);
@@ -178,6 +235,8 @@ export function HomeView() {
       : richDraft;
     const providerId = activeProvider.meta.id;
     const permissionModeToSubmit = selectedPermissionMode;
+    const modelIdToSubmit = selectedModelId;
+    const reasoningEffortToSubmit = selectedReasoningEffort;
     const guard = submitGuardRef.current;
 
     setIsSubmitting(true);
@@ -207,6 +266,8 @@ export function HomeView() {
         workspace: activeWorkspace,
         providerId,
         permissionMode: permissionModeToSubmit,
+        modelId: modelIdToSubmit,
+        reasoningEffort: reasoningEffortToSubmit,
       });
       if (!created) return;
 
@@ -222,8 +283,8 @@ export function HomeView() {
               attachments: [],
               references: validatedReferences,
               permissionMode: permissionModeToSubmit,
-              modelId: null,
-              reasoningEffort: null,
+              modelId: modelIdToSubmit,
+              reasoningEffort: reasoningEffortToSubmit,
             },
           }),
         onSubmittingChange: () => {},
@@ -236,11 +297,12 @@ export function HomeView() {
           setThreadSendError(created.id, null);
         },
         onSuccess: () => {
-          // Persist the provider's default permission seed only after a turn submits successfully.
-          void setProviderDefaultPermissionMode(
-            providerId,
-            permissionModeToSubmit,
-          );
+          // Persist the provider's execution defaults only after a turn submits successfully.
+          void setProviderExecutionDefaults(providerId, {
+            lastPermissionMode: permissionModeToSubmit,
+            lastModelId: modelIdToSubmit,
+            lastReasoningEffort: reasoningEffortToSubmit,
+          });
         },
         onFailure: (message, submission) => {
           // Hand off the failed prompt, Lexical rich draft, and original turnId to ThreadView so retry stays idempotent.
@@ -481,6 +543,17 @@ export function HomeView() {
               minRows={3}
               placeholder={t("home.composerPlaceholder")}
               ariaLabel={t("home.composerLabel")}
+              extraNodes={HOME_COMPOSER_EXTRA_NODES}
+              extraPopoverOpen={slashPopoverOpen}
+              extraPlugins={
+                <SlashCommandPlugin
+                  providerSettings={activeProviderSettings}
+                  workspacePath={activeWorkspace?.path ?? null}
+                  disabled={quotaReadOnly}
+                  onOpenChange={setSlashPopoverOpen}
+                  onExecuteLocalCommand={handleExecuteLocalSlashCommand}
+                />
+              }
               onChange={(change) => {
                 setDraft(change.text);
                 setRichDraft({
@@ -513,6 +586,8 @@ export function HomeView() {
                 </button>
                 <PermissionModeSelector
                   value={selectedPermissionMode}
+                  open={permissionMenuOpen}
+                  onOpenChange={setPermissionMenuOpen}
                   disabled={busy || quotaReadOnly}
                   onChange={(nextMode) => {
                     setPermissionOverrides((prev) => ({
@@ -524,6 +599,26 @@ export function HomeView() {
               </div>
 
               <div className="flex items-center gap-1.5">
+                <ModelPickerPopover
+                  providerSettings={activeProviderSettings}
+                  providerLabel={activeShortName}
+                  providerDotClass={activeBadge.dotClass}
+                  workspacePath={activeWorkspace?.path ?? null}
+                  modelId={selectedModelId}
+                  reasoningEffort={selectedReasoningEffort}
+                  open={modelPickerOpen}
+                  onOpenChange={setModelPickerOpen}
+                  disabled={busy || quotaReadOnly}
+                  onChange={(next) => {
+                    setExecutionOverrides((prev) => ({
+                      ...prev,
+                      [activeProvider.meta.id]: next,
+                    }));
+                  }}
+                  onOpenProviderSettings={() =>
+                    openProviderSettings(activeProvider.meta.id)
+                  }
+                />
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     render={

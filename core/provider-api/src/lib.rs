@@ -40,6 +40,16 @@ pub trait ProviderAdapter: Send + Sync {
     fn workspace_binding(&self, _settings: &ProviderSettings) -> WorkspaceBinding {
         WorkspaceBinding::Local
     }
+
+    // On-demand discovery of available models and native slash commands for one workspace + provider instance.
+    // Adapters that do not support catalog probing inherit this default empty result.
+    fn list_catalog(
+        &self,
+        _workspace: PathBuf,
+        _settings: ProviderSettings,
+    ) -> ProviderFuture<Result<ProviderCatalog, String>> {
+        Box::pin(async { Ok(ProviderCatalog::default()) })
+    }
 }
 
 // Ownership of the workspace after normalization.
@@ -220,6 +230,71 @@ pub struct ProviderCapabilities {
     pub slash_commands: bool,
     pub hot_switch_model: bool,
     pub hot_switch_permission: bool,
+}
+
+/// One model advertised by a provider catalog, including optional vision capability and reasoning effort levels.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct ModelInfo {
+    pub id: String,
+    pub display_name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub supports_vision: bool,
+    #[serde(default)]
+    pub effort_levels: Vec<String>,
+    #[serde(default)]
+    pub default_effort: Option<String>,
+}
+
+/// Origin of a slash command entry surfaced in the composer `/` completion popover.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum SlashCommandSource {
+    #[default]
+    Native,
+    Local,
+}
+
+/// One slash command advertised by a provider or provided locally by the desktop UI.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct SlashCommandInfo {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub argument_hint: Option<String>,
+    #[serde(default)]
+    pub source: SlashCommandSource,
+}
+
+/// Raw models and native slash commands returned by a provider adapter catalog probe.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct ProviderCatalog {
+    #[serde(default)]
+    pub models: Vec<ModelInfo>,
+    #[serde(default)]
+    pub slash_commands: Vec<SlashCommandInfo>,
+}
+
+/// Cached per-(provider instance, workspace) catalog snapshot returned to the desktop UI.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct ProviderCatalogSnapshot {
+    pub models: Vec<ModelInfo>,
+    pub slash_commands: Vec<SlashCommandInfo>,
+    #[ts(type = "number | null")]
+    pub fetched_at: Option<i64>,
+    pub stale: bool,
+    pub error: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, TS)]
@@ -662,6 +737,12 @@ pub enum ProviderEvent {
         error: Option<String>,
         #[serde(default)]
         failure: Option<ProviderFailure>,
+    },
+    CatalogUpdated {
+        #[serde(default)]
+        models: Option<Vec<ModelInfo>>,
+        #[serde(default)]
+        slash_commands: Option<Vec<SlashCommandInfo>>,
     },
     Disconnected {
         reason: String,

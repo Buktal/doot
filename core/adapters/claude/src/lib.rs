@@ -5,18 +5,21 @@ mod probe;
 
 use std::{
     path::{Path, PathBuf},
+    process::Stdio,
     time::Duration,
 };
 
+use serde_json::Value;
 use tokio::{
     sync::mpsc,
-    time::{Instant, sleep_until},
+    time::{Instant, sleep_until, timeout},
 };
 
 use doot_adapter_support::process::{self, JsonProcess};
 use doot_provider_api::{
-    ProviderAdapter, ProviderCapabilities, ProviderCommand, ProviderDescription, ProviderEvent,
-    ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus, SessionContext,
+    ProviderAdapter, ProviderCapabilities, ProviderCatalog, ProviderCommand, ProviderDescription,
+    ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus,
+    SessionContext,
 };
 
 pub struct ClaudeAdapter {
@@ -63,6 +66,15 @@ impl ProviderAdapter for ClaudeAdapter {
         Box::pin(async move { probe::run_probe(&bridge, settings).await })
     }
 
+    fn list_catalog(
+        &self,
+        workspace: PathBuf,
+        settings: ProviderSettings,
+    ) -> ProviderFuture<Result<ProviderCatalog, String>> {
+        let bridge = self.bridge.clone();
+        Box::pin(async move { run_catalog_probe(&bridge, workspace, settings).await })
+    }
+
     fn connect(&self, context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>> {
         let bridge = self.bridge.clone();
         Box::pin(async move {
@@ -82,6 +94,50 @@ impl ProviderAdapter for ClaudeAdapter {
             tokio::spawn(run_bridge(bridge, input, output));
             Ok(ProviderSession { commands, events })
         })
+    }
+}
+
+/// Runs the Claude SDK bridge in standalone `--catalog` mode to discover models and slash commands on demand.
+async fn run_catalog_probe(
+    bridge: &Path,
+    workspace: PathBuf,
+    settings: ProviderSettings,
+) -> Result<ProviderCatalog, String> {
+    let paths = locate(bridge, &settings).await?;
+    let mut command = process::command(&paths.node);
+    command
+        .arg(bridge)
+        .arg(&paths.claude)
+        .arg("--catalog")
+        .current_dir(workspace)
+        .env("DISABLE_AUTOUPDATER", "1")
+        .stdin(Stdio::null());
+    let output = timeout(Duration::from_secs(15), command.output())
+        .await
+        .map_err(|_| "Claude 模型目录查询超时".to_string())?
+        .map_err(|error| format!("无法启动 Claude 目录查询：{error}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let last_line = stdout
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .ok_or_else(|| "Claude 目录查询未返回有效结果".to_string())?;
+    let parsed: Value = serde_json::from_str(last_line)
+        .map_err(|_| "Claude 目录查询返回了无法解析的响应".to_string())?;
+    if parsed.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err(parsed
+            .get("error")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| "Claude 目录查询失败".to_string()));
+    }
+    match parsed.get("catalog") {
+        Some(catalog_value) if !catalog_value.is_null() => {
+            serde_json::from_value::<ProviderCatalog>(catalog_value.clone())
+                .map_err(|_| "Claude 目录查询返回了无法解析的目录结构".to_string())
+        }
+        _ => Ok(ProviderCatalog::default()),
     }
 }
 

@@ -2,6 +2,7 @@
 import { createInterface, type Interface } from "node:readline";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ProviderCommand as Command } from "@doot/contracts";
+import { probeStandaloneClaudeCatalog } from "./catalog";
 import { buildProviderFailure } from "./classify";
 import { resolveClaudeQueryPolicy } from "./policy";
 import { closeIdleQuery, openQuery } from "./query";
@@ -39,13 +40,24 @@ async function handleCommand(command: Command) {
           command.input,
           process.cwd(),
         );
-        // Restart the SDK query and resume the bound native session whenever the effective policy key changes.
+        // Hot-switch model in place when only modelId changed; otherwise restart and resume the native session.
         if (runtime.current && runtime.current.policyKey !== policy.key) {
-          await closeIdleQuery(runtime.current);
+          if (runtime.current.basePolicyKey === policy.baseKey) {
+            try {
+              await runtime.current.handle.setModel(policy.modelId);
+              runtime.current.modelId = policy.modelId;
+              runtime.current.policyKey = policy.key;
+            } catch {
+              await closeIdleQuery(runtime.current);
+            }
+          } else {
+            await closeIdleQuery(runtime.current);
+          }
         }
         runtime.active = createTurn(command.turnId);
         runtime.activePermissionMode = policy.mode;
         const run = runtime.current ?? openQuery(policy);
+        // Preserve native `/<cmd> [args]` verbatim at prompt start without prepending breaking prefixes.
         run.prompts.write({
           type: "user",
           message: { role: "user", content: command.input.prompt },
@@ -90,19 +102,40 @@ async function main(input: Interface) {
   }
 }
 
-const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
-try {
-  await main(input);
-} catch (error) {
-  emit({ type: "disconnected", reason: errorText(error) });
-} finally {
-  runtime.closing = true;
-  dismissRequests();
-  const run = runtime.current;
-  if (run) {
-    run.abort.abort();
-    await run.done;
+// Runs standalone on-demand catalog discovery mode when invoked with `--catalog`.
+async function runStandaloneCatalogMode() {
+  if (!executable) {
+    throw new Error("缺少 Claude 可执行文件路径。");
   }
-  input.close();
-  process.stdin.pause();
+  const catalog = await probeStandaloneClaudeCatalog(executable, process.cwd());
+  process.stdout.write(`${JSON.stringify({ ok: true, catalog })}\n`);
+}
+
+if (process.argv[3] === "--catalog") {
+  try {
+    await runStandaloneCatalogMode();
+    process.exit(0);
+  } catch (error) {
+    process.stdout.write(
+      `${JSON.stringify({ ok: false, error: errorText(error) })}\n`,
+    );
+    process.exit(1);
+  }
+} else {
+  const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  try {
+    await main(input);
+  } catch (error) {
+    emit({ type: "disconnected", reason: errorText(error) });
+  } finally {
+    runtime.closing = true;
+    dismissRequests();
+    const run = runtime.current;
+    if (run) {
+      run.abort.abort();
+      await run.done;
+    }
+    input.close();
+    process.stdin.pause();
+  }
 }

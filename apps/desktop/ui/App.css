@@ -403,6 +403,30 @@ body {
   font-size: 1em;
 }
 
+/* ZCode-inspired semantic gradient fill for the discrete reasoning effort slider. */
+.doot-effort-slider-fill {
+  background-image: linear-gradient(90deg, var(--success) 0%, var(--info) 100%);
+}
+
+.doot-effort-slider-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.doot-effort-slider-range::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  cursor: pointer;
+}
+
 /* Unlayered reduced-motion rules override Tailwind utility layers without needing !important. */
 @media (prefers-reduced-motion: reduce) {
   *,

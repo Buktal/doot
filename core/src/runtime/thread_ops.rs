@@ -52,11 +52,18 @@ impl AgentRuntime {
             existing.reasoning_effort.as_deref(),
             next_seq,
         )?;
+        if let Some(connection) = state.connections.get_mut(&thread_id)
+            && !connection.supports_hot_switch_permission
+            && connection.applied_permission_mode != permission_mode
+        {
+            connection.needs_restart = true;
+        }
         state.publish_metadata_update(thread_id, next_seq, metadata_update_change(&updated));
         Ok(updated)
     }
 
     /// Updates a thread's persisted execution settings (permission mode, optional model and reasoning effort).
+    /// Applies on the next turn (`apply_on_next_turn`), marking non-hot-switch connections dirty for restart-and-resume.
     pub async fn set_thread_execution_settings(
         &self,
         thread_id: Uuid,
@@ -95,6 +102,16 @@ impl AgentRuntime {
             next_effort.as_deref(),
             next_seq,
         )?;
+        if let Some(connection) = state.connections.get_mut(&thread_id) {
+            let model_changed = connection.applied_model_id != updated.model_id
+                || connection.applied_reasoning_effort != updated.reasoning_effort;
+            let permission_changed = connection.applied_permission_mode != updated.permission_mode;
+            if (model_changed && !connection.supports_hot_switch_model)
+                || (permission_changed && !connection.supports_hot_switch_permission)
+            {
+                connection.needs_restart = true;
+            }
+        }
         state.publish_metadata_update(thread_id, next_seq, metadata_update_change(&updated));
         Ok(updated)
     }

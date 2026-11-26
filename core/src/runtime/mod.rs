@@ -1,6 +1,7 @@
 //! Top-level `AgentRuntime` orchestration interface, configuration options, workspace/provider
 //! commands, history pagination, turn submission, interruption, interaction replies, export, and shutdown.
 
+mod catalog;
 mod connection;
 mod dispatch;
 mod quota;
@@ -36,12 +37,16 @@ use crate::{
     },
 };
 
+pub use self::catalog::{
+    CatalogCachePolicy, DEFAULT_CATALOG_TTL, MAX_CATALOG_WORKSPACES_PER_PROVIDER,
+};
 pub use self::connection::INTERRUPT_DEADLINE;
 pub use self::quota::{
     DEFAULT_HISTORY_QUOTA_BYTES, DEFAULT_WARNING_THRESHOLD_PERCENT, HISTORY_QUOTA_ENV_VAR,
     StorageQuotaConfig,
 };
 use self::{
+    catalog::ProviderCatalogCache,
     connection::stop_watchdog,
     quota::QUOTA_EVENT_CAPACITY,
     state::{RuntimeInner, State},
@@ -71,6 +76,7 @@ pub struct RuntimeOptions {
     pub quota: StorageQuotaConfig,
     pub history_page: HistoryPagePolicy,
     pub search: SearchPolicy,
+    pub catalog: CatalogCachePolicy,
 }
 
 impl Default for RuntimeOptions {
@@ -81,6 +87,7 @@ impl Default for RuntimeOptions {
             quota: StorageQuotaConfig::from_env(),
             history_page: HistoryPagePolicy::default(),
             search: SearchPolicy::default(),
+            catalog: CatalogCachePolicy::default(),
         }
     }
 }
@@ -154,6 +161,7 @@ impl AgentRuntime {
                     connections: HashMap::new(),
                     live_turns: HashMap::new(),
                     write_leases: WriteLeaseRegistry::default(),
+                    catalog_cache: ProviderCatalogCache::new(options.catalog),
                     thread_seqs: HashMap::new(),
                     subscriptions: HashMap::new(),
                     deleting_threads: HashSet::new(),

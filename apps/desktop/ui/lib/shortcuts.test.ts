@@ -68,6 +68,27 @@ describe("shortcuts", () => {
     ).toBe("cycle-permission-mode");
     expect(
       matchAppShortcut(keyEvent({ key: "m", ctrlKey: true }), "windows"),
+    ).toBe("open-model-picker");
+    expect(
+      matchAppShortcut(keyEvent({ key: "m", metaKey: true }), "macos"),
+    ).toBe("open-model-picker");
+    expect(
+      matchAppShortcut(keyEvent({ key: "t", ctrlKey: true }), "windows"),
+    ).toBe("cycle-reasoning-effort");
+    expect(
+      matchAppShortcut(keyEvent({ key: "t", metaKey: true }), "macos"),
+    ).toBe("cycle-reasoning-effort");
+    expect(
+      matchAppShortcut(
+        keyEvent({ key: "t", ctrlKey: true, isComposing: true }),
+        "windows",
+      ),
+    ).toBeNull();
+    expect(
+      matchAppShortcut(
+        keyEvent({ key: "m", ctrlKey: true, keyCode: 229 }),
+        "windows",
+      ),
     ).toBeNull();
     expect(
       matchAppShortcut(

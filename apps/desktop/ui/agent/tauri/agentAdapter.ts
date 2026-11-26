@@ -9,6 +9,7 @@ import type {
   BatchDeleteThreadsResult,
   BatchThreadDeletePreview,
   DeleteThreadResult,
+  ProviderCatalogSnapshot,
   ProviderStatus,
   StorageQuotaStatus,
   StreamMessage,
@@ -49,6 +50,12 @@ function isStorageQuotaStatus(value: unknown): value is StorageQuotaStatus {
 export const tauriAgentAdapter: AgentTransport = {
   probeProvider: (settings) =>
     invoke<ProviderStatus>("agent_probe", { settings }),
+  listProviderCatalog: (params) =>
+    invoke<ProviderCatalogSnapshot>("agent_list_provider_catalog", {
+      settings: params.settings,
+      workspacePath: params.workspacePath,
+      forceRefresh: params.forceRefresh ?? false,
+    }),
   listWorkspaces: () => invoke<Workspace[]>("agent_workspaces"),
   registerWorkspace: (path) =>
     invoke<Workspace>("agent_register_workspace", { path }),
@@ -91,6 +98,22 @@ export const tauriAgentAdapter: AgentTransport = {
       threadId: params.threadId,
       permissionMode: params.permissionMode,
     }),
+  setThreadExecutionSettings: (params) => {
+    const patch: Record<string, unknown> = {};
+    if (params.permissionMode !== undefined) {
+      patch.permissionMode = params.permissionMode;
+    }
+    if (params.modelId !== undefined) {
+      patch.modelId = params.modelId;
+    }
+    if (params.reasoningEffort !== undefined) {
+      patch.reasoningEffort = params.reasoningEffort;
+    }
+    return invoke<Thread>("agent_set_thread_execution_settings", {
+      threadId: params.threadId,
+      patch,
+    });
+  },
   archiveThread: (threadId) =>
     invoke<Thread>("agent_archive_thread", { threadId }),
   restoreThread: (threadId) =>

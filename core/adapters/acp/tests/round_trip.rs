@@ -315,3 +315,76 @@ async fn acp_enforces_client_permission_gate_and_workspace_realpath_boundary() {
 
     runtime.shutdown().await;
 }
+
+/// Verifies Antigravity ACP on-demand catalog discovery (models, thought levels, and
+/// `available_commands_update`), `session/set_config_option` model/effort switching, and
+/// verbatim `/<cmd> [args]` prompt passthrough.
+#[tokio::test]
+async fn acp_discovers_catalog_switches_config_options_and_passes_slash_commands_verbatim() {
+    static FIXTURE: AcpAgentDef = AcpAgentDef::standard("acp-fixture", "ACP Fixture", "node", &[]);
+    let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp.js");
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::new(&FIXTURE));
+    let runtime = AgentRuntime::open(&database, [adapter]).unwrap();
+    let limit = Duration::from_secs(25);
+    let settings = ProviderSettings {
+        provider: "acp-fixture".into(),
+        executable_path: Some(peer),
+        server_url: None,
+    };
+
+    // 1. On-demand catalog probe reads models/efforts from `configOptions` + `available_commands_update`.
+    let catalog = runtime
+        .list_provider_catalog(settings.clone(), folder.path().into(), false)
+        .await
+        .unwrap();
+    assert!(!catalog.stale);
+    assert!(catalog.error.is_none());
+    let model_ids: Vec<&str> = catalog.models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(model_ids, vec!["gemini-2.5-pro", "gemini-2.5-flash"]);
+    assert!(catalog.models[0].supports_vision);
+    assert_eq!(catalog.models[0].effort_levels, vec!["low", "medium", "high"]);
+    let cmd_names: Vec<&str> = catalog
+        .slash_commands
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(cmd_names, vec!["plan", "review"]);
+    assert_eq!(
+        catalog.slash_commands[0].argument_hint.as_deref(),
+        Some("<goal>")
+    );
+
+    // 2. Session applies model + reasoning effort via `session/set_config_option` and passes `/plan` verbatim.
+    let thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: settings,
+            permission_mode: Some(PermissionMode::ReadOnly),
+            model_id: Some("gemini-2.5-flash".into()),
+            reasoning_effort: Some("high".into()),
+        })
+        .await
+        .unwrap()
+        .id;
+
+    let configured = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-config", limit).await;
+    assert_eq!(configured.status, TurnStatus::Completed, "{:?}", configured.error);
+    let config_json: serde_json::Value = serde_json::from_str(&configured.response).unwrap();
+    assert_eq!(config_json["model"], "gemini-2.5-flash");
+    assert_eq!(config_json["thought"], "high");
+
+    let slash_turn = send_complete(
+        &runtime,
+        thread,
+        Uuid::new_v4(),
+        "/plan refactor auth",
+        limit,
+    )
+    .await;
+    assert_eq!(slash_turn.status, TurnStatus::Completed);
+    assert_eq!(slash_turn.response, "VERBATIM:/plan refactor auth");
+
+    runtime.shutdown().await;
+}

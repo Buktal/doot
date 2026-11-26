@@ -7,9 +7,10 @@ use uuid::Uuid;
 // Transitional re-export: contract types now live in doot-provider-api; switch to direct imports once the protocol work packages migrate.
 pub use doot_provider_api::{
     ExecutionPlan, FailureCategory, FailureDetail, Interaction, InteractionOption,
-    InteractionReply, InteractionRequest, PermissionMode, PlanStep, PlanStepStatus,
-    ProviderAuthStatus, ProviderCapabilities, ProviderDescription, ProviderFailure,
-    ProviderSettings, ProviderStatus, Question, QuestionAnswer, ToolCallStatus, ToolKind,
+    InteractionReply, InteractionRequest, ModelInfo, PermissionMode, PlanStep, PlanStepStatus,
+    ProviderAuthStatus, ProviderCapabilities, ProviderCatalog, ProviderCatalogSnapshot,
+    ProviderDescription, ProviderFailure, ProviderSettings, ProviderStatus, Question,
+    QuestionAnswer, SlashCommandInfo, SlashCommandSource, ToolCallStatus, ToolKind,
     TurnAttachmentDelivery, TurnAttachmentMeta, TurnAttachmentSource, TurnInput, TurnStatus,
     WorkspaceReference, WorkspaceReferenceKind,
 };

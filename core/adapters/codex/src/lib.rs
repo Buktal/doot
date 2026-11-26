@@ -1,6 +1,7 @@
 // Codex adapter: connects to `codex app-server` over stdio with version-negotiated JSON-RPC,
 // covering multi-thread reuse, structured reasoning/tool/plan events, approval reverse requests,
 // and native session resume.
+mod catalog;
 mod events;
 mod interaction;
 mod probe;
@@ -22,9 +23,9 @@ use doot_adapter_support::{
     turn::{NativeOutcome, TurnDriver},
 };
 use doot_provider_api::{
-    InteractionReply, PermissionMode, ProviderAdapter, ProviderCapabilities, ProviderCommand,
-    ProviderDescription, ProviderEvent, ProviderFailure, ProviderFuture, ProviderSession,
-    ProviderSettings, ProviderStatus, SessionContext, ToolKind, TurnInput,
+    InteractionReply, PermissionMode, ProviderAdapter, ProviderCapabilities, ProviderCatalog,
+    ProviderCommand, ProviderDescription, ProviderEvent, ProviderFailure, ProviderFuture,
+    ProviderSession, ProviderSettings, ProviderStatus, SessionContext, ToolKind, TurnInput,
 };
 use interaction::PendingRequest;
 
@@ -56,6 +57,14 @@ impl ProviderAdapter for CodexAdapter {
 
     fn probe(&self, settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
         Box::pin(probe::run_probe(settings))
+    }
+
+    fn list_catalog(
+        &self,
+        workspace: PathBuf,
+        settings: ProviderSettings,
+    ) -> ProviderFuture<Result<ProviderCatalog, String>> {
+        Box::pin(catalog::run_list_catalog(workspace, settings))
     }
 
     fn connect(&self, context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>> {

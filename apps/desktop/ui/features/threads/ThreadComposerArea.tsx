@@ -11,7 +11,7 @@ import {
   Square,
   X,
 } from "lucide-react";
-import type { RefObject } from "react";
+import { type RefObject, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PermissionMode, Thread } from "@/agent/types";
 import { Button } from "@/components/ui/button";
@@ -21,10 +21,16 @@ import {
   type ComposerEditorChange,
   type ComposerEditorHandle,
   type ComposerRichDraftPayload,
+  type LocalSlashCommandAction,
+  ModelPickerPopover,
   PermissionModeSelector,
+  SlashCommandNode,
+  SlashCommandPlugin,
 } from "@/features/composer";
 import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
 import { cn } from "@/lib/utils";
+
+const THREAD_COMPOSER_EXTRA_NODES = [SlashCommandNode] as const;
 
 interface ThreadComposerAreaProps {
   thread: Thread;
@@ -39,6 +45,7 @@ interface ThreadComposerAreaProps {
   exitSettling: boolean;
   isSubmitting: boolean;
   permissionModeUpdating: boolean;
+  executionSettingsUpdating?: boolean;
   sendDisabled: boolean;
   draft: string;
   richDraft?: ComposerRichDraftPayload | null;
@@ -48,7 +55,12 @@ interface ThreadComposerAreaProps {
   composerEditorRef?: RefObject<ComposerEditorHandle | null>;
   onRestoreArchived: () => void;
   onOpenArchiveSettings: () => void;
+  onOpenProviderSettings?: () => void;
   onPermissionModeChange: (nextMode: PermissionMode) => void;
+  onExecutionSettingsChange?: (next: {
+    modelId: string | null;
+    reasoningEffort: string | null;
+  }) => void;
   onDraftChange: (change: ComposerEditorChange) => void;
   onDismissDraftTruncated: () => void;
   onDismissSendError: () => void;
@@ -70,6 +82,7 @@ export function ThreadComposerArea({
   exitSettling,
   isSubmitting,
   permissionModeUpdating,
+  executionSettingsUpdating = false,
   sendDisabled,
   draft,
   richDraft = null,
@@ -79,7 +92,9 @@ export function ThreadComposerArea({
   composerEditorRef,
   onRestoreArchived,
   onOpenArchiveSettings,
+  onOpenProviderSettings,
   onPermissionModeChange,
+  onExecutionSettingsChange,
   onDraftChange,
   onDismissDraftTruncated,
   onDismissSendError,
@@ -87,9 +102,26 @@ export function ThreadComposerArea({
   onSend,
 }: ThreadComposerAreaProps) {
   const { t } = useTranslation();
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [permissionMenuOpen, setPermissionMenuOpen] = useState(false);
+  const [slashPopoverOpen, setSlashPopoverOpen] = useState(false);
   const stopActionLabel = isStopping
     ? t("thread.stoppingLabel")
     : t("thread.stopLabel");
+
+  // Routes zero-side-effect local `/` commands to their corresponding composer popovers.
+  const handleExecuteLocalSlashCommand = useCallback(
+    (action: LocalSlashCommandAction) => {
+      if (action === "model") {
+        setModelPickerOpen(true);
+      } else if (action === "mode") {
+        if (!activeTurnRunning && !exitSettling && !permissionModeUpdating) {
+          setPermissionMenuOpen(true);
+        }
+      }
+    },
+    [activeTurnRunning, exitSettling, permissionModeUpdating],
+  );
 
   return (
     <div
@@ -209,6 +241,17 @@ export function ThreadComposerArea({
             ariaLabel={t("home.composerLabel")}
             disabled={exitSettling}
             minRows={2}
+            extraNodes={THREAD_COMPOSER_EXTRA_NODES}
+            extraPopoverOpen={slashPopoverOpen}
+            extraPlugins={
+              <SlashCommandPlugin
+                providerSettings={thread.provider}
+                workspacePath={workspacePath}
+                disabled={exitSettling}
+                onOpenChange={setSlashPopoverOpen}
+                onExecuteLocalCommand={handleExecuteLocalSlashCommand}
+              />
+            }
             onChange={onDraftChange}
             onSubmit={onSend}
           />
@@ -216,16 +259,28 @@ export function ThreadComposerArea({
           <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
             <PermissionModeSelector
               value={thread.permissionMode}
+              open={permissionMenuOpen}
+              onOpenChange={setPermissionMenuOpen}
               disabled={
                 activeTurnRunning || exitSettling || permissionModeUpdating
               }
               onChange={onPermissionModeChange}
             />
 
-            <div className="flex items-center gap-2">
-              <span className="text-ui-xs text-muted-foreground">
-                {providerLabel}
-              </span>
+            <div className="flex items-center gap-1.5">
+              <ModelPickerPopover
+                providerSettings={thread.provider}
+                providerLabel={providerLabel}
+                workspacePath={workspacePath}
+                modelId={thread.modelId}
+                reasoningEffort={thread.reasoningEffort}
+                open={modelPickerOpen}
+                onOpenChange={setModelPickerOpen}
+                disabled={exitSettling || executionSettingsUpdating}
+                shortcutEnabled={!hiddenByInteraction && !isArchived}
+                onChange={(next) => onExecutionSettingsChange?.(next)}
+                onOpenProviderSettings={onOpenProviderSettings}
+              />
               {activeTurnRunning ? (
                 <Button
                   type="button"

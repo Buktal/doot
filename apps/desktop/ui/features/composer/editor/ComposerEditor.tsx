@@ -98,6 +98,7 @@ export interface ComposerEditorProps {
   className?: string;
   extraNodes?: readonly Klass<LexicalNode>[];
   extraPlugins?: ReactNode;
+  extraPopoverOpen?: boolean;
   onChange: (change: ComposerEditorChange) => void;
   onSubmit: () => void;
   onDropNonWorkspaceFiles?: (files: FileList) => void;
@@ -391,6 +392,7 @@ export const ComposerEditor = forwardRef<
     className,
     extraNodes = [],
     extraPlugins,
+    extraPopoverOpen = false,
     onChange,
     onSubmit,
     onDropNonWorkspaceFiles,
@@ -399,7 +401,11 @@ export const ComposerEditor = forwardRef<
   forwardedRef,
 ) {
   const [dragOver, setDragOver] = useState(false);
-  const popoverOpenRef = useRef(false);
+  const mentionPopoverOpenRef = useRef(false);
+  const extraPopoverOpenRef = useRef(extraPopoverOpen);
+  const popoverOpenRef = useRef(extraPopoverOpen);
+  extraPopoverOpenRef.current = extraPopoverOpen;
+  popoverOpenRef.current = mentionPopoverOpenRef.current || extraPopoverOpen;
   const innerHandleRef = useRef<ComposerEditorHandle | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -438,7 +444,8 @@ export const ComposerEditor = forwardRef<
   }));
 
   const handlePopoverOpenChange = useCallback((open: boolean) => {
-    popoverOpenRef.current = open;
+    mentionPopoverOpenRef.current = open;
+    popoverOpenRef.current = open || extraPopoverOpenRef.current;
   }, []);
 
   // Converts dropped in-workspace file/directory paths directly into atomic WorkspaceReferenceNode tokens.

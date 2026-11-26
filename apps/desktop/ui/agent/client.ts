@@ -25,6 +25,7 @@ import type {
   HistoryPageDirection,
   InteractionReply,
   PermissionMode,
+  ProviderCatalogSnapshot,
   ProviderSettings,
   ProviderStatus,
   StorageQuotaStatus,
@@ -65,6 +66,15 @@ export function probeProvider(
   settings: ProviderSettings,
 ): Promise<ProviderStatus> {
   return resolveAgentTransport().probeProvider(settings);
+}
+
+// Fetches the cached or freshly probed model and native slash-command catalog for one provider + workspace.
+export function listProviderCatalog(params: {
+  settings: ProviderSettings;
+  workspacePath: string;
+  forceRefresh?: boolean;
+}): Promise<ProviderCatalogSnapshot> {
+  return resolveAgentTransport().listProviderCatalog(params);
 }
 
 // Lists all registered local workspaces enriched with live availability and Git metadata.
@@ -147,6 +157,16 @@ export function setThreadPermissionMode(params: {
   permissionMode: PermissionMode;
 }): Promise<Thread> {
   return resolveAgentTransport().setThreadPermissionMode(params);
+}
+
+// Updates a single thread's persisted execution settings (permission mode, model, and/or reasoning effort).
+export function setThreadExecutionSettings(params: {
+  threadId: string;
+  permissionMode?: PermissionMode;
+  modelId?: string | null;
+  reasoningEffort?: string | null;
+}): Promise<Thread> {
+  return resolveAgentTransport().setThreadExecutionSettings(params);
 }
 
 // Archives an idle thread (auto-unpinning it) while rejecting threads with active turns or pending interactions.

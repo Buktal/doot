@@ -303,6 +303,110 @@ async fn claude_enforces_permission_modes_restart_resume_and_bypass_fail_closed(
     runtime.shutdown().await;
 }
 
+/// Verifies Claude on-demand catalog discovery (models, effort levels, vision, native slash commands),
+/// live `setModel` hot-switching, effort change restart-and-resume preserving `native_session`,
+/// and verbatim `/<cmd> [args]` passthrough at prompt start.
+#[tokio::test]
+async fn claude_discovers_catalog_switches_model_effort_and_passes_slash_commands_verbatim() {
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let bridge = dunce::canonicalize(crate_root.join("bridge/dist/claude-bridge.mjs")).unwrap();
+    let fixture = crate_root.join("tests/fixtures/claude-cli.js");
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(ClaudeAdapter::new(bridge));
+    let runtime = doot_agent_runtime::AgentRuntime::open(&database, [adapter]).unwrap();
+    let limit = Duration::from_secs(25);
+    let settings = ProviderSettings {
+        provider: "claude".into(),
+        executable_path: Some(fixture.clone()),
+        server_url: None,
+    };
+
+    // 1. On-demand catalog query returns dynamic models (excluding synthetic `default`) & native slash commands.
+    let catalog = runtime
+        .list_provider_catalog(settings.clone(), folder.path().into(), false)
+        .await
+        .unwrap();
+    assert!(!catalog.stale);
+    assert!(catalog.error.is_none());
+    let model_ids: Vec<&str> = catalog.models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(model_ids, vec!["claude-sonnet-4-6", "claude-opus-4-6"]);
+    assert!(catalog.models[0].supports_vision);
+    assert_eq!(catalog.models[1].effort_levels, vec!["low", "medium", "high", "max"]);
+    let cmd_names: Vec<&str> = catalog
+        .slash_commands
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(cmd_names, vec!["review", "init"]);
+
+    // 2. Create thread with initial model + effort, inspect policy, then hot-switch model only (same PID).
+    let thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: settings,
+            permission_mode: Some(PermissionMode::ReadOnly),
+            model_id: Some("claude-sonnet-4-6".into()),
+            reasoning_effort: Some("medium".into()),
+        })
+        .await
+        .unwrap()
+        .id;
+
+    let first = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    assert_eq!(first.status, TurnStatus::Completed, "{:?}", first.error);
+    let first_policy: serde_json::Value = serde_json::from_str(&first.response).unwrap();
+    assert_eq!(first_policy["model"], "claude-sonnet-4-6");
+    assert_eq!(first_policy["effort"], "medium");
+    let initial_pid = first_policy["pid"].as_i64().unwrap();
+    let initial_session = runtime
+        .snapshot(thread)
+        .await
+        .unwrap()
+        .thread
+        .native_session
+        .expect("expected native session");
+
+    // Hot-switch model only via setModel without restarting process.
+    runtime
+        .set_thread_execution_settings(thread, None, Some(Some("claude-opus-4-6".into())), None)
+        .await
+        .unwrap();
+    let hot = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    let hot_policy: serde_json::Value = serde_json::from_str(&hot.response).unwrap();
+    assert_eq!(hot_policy["pid"].as_i64().unwrap(), initial_pid);
+    assert_eq!(hot_policy["hotSwitchedModel"], "claude-opus-4-6");
+
+    // Changing effort restarts SDK query preserving `--resume <native_session>` and `--effort max`.
+    runtime
+        .set_thread_execution_settings(thread, None, None, Some(Some("max".into())))
+        .await
+        .unwrap();
+    let restarted = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    let restarted_policy: serde_json::Value = serde_json::from_str(&restarted.response).unwrap();
+    assert_ne!(restarted_policy["pid"].as_i64().unwrap(), initial_pid);
+    assert_eq!(restarted_policy["effort"], "max");
+    assert_eq!(restarted_policy["model"], "claude-opus-4-6");
+    assert_eq!(
+        restarted_policy["resume"].as_str(),
+        Some(initial_session.as_str())
+    );
+
+    // 3. Verbatim native `/<cmd> [args]` passthrough without prepended prefix text.
+    let slash_turn = send_complete(
+        &runtime,
+        thread,
+        Uuid::new_v4(),
+        "/review src/main.rs --strict",
+        limit,
+    )
+    .await;
+    assert_eq!(slash_turn.status, TurnStatus::Completed);
+    assert_eq!(slash_turn.response, "VERBATIM:/review src/main.rs --strict");
+
+    runtime.shutdown().await;
+}
+
 #[tokio::test]
 #[ignore = "uses the existing Claude Code installation and its model access"]
 async fn claude_streams_and_restores_the_native_session() {

@@ -17,6 +17,7 @@ import type {
   HistoryPageDirection,
   InteractionReply,
   PermissionMode,
+  ProviderCatalogSnapshot,
   ProviderSettings,
   ProviderStatus,
   ReconciledTurn,
@@ -47,6 +48,11 @@ export interface ThreadSubscriptionHandle {
 /** Transport seam satisfied by both the Tauri IPC adapter and the in-memory browser-preview adapter. */
 export interface AgentTransport {
   probeProvider(settings: ProviderSettings): Promise<ProviderStatus>;
+  listProviderCatalog(params: {
+    settings: ProviderSettings;
+    workspacePath: string;
+    forceRefresh?: boolean;
+  }): Promise<ProviderCatalogSnapshot>;
   listWorkspaces(): Promise<Workspace[]>;
   registerWorkspace(path: string): Promise<Workspace>;
   relocateWorkspace(workspaceId: string, path: string): Promise<Workspace>;
@@ -72,6 +78,12 @@ export interface AgentTransport {
   setThreadPermissionMode(params: {
     threadId: string;
     permissionMode: PermissionMode;
+  }): Promise<Thread>;
+  setThreadExecutionSettings(params: {
+    threadId: string;
+    permissionMode?: PermissionMode;
+    modelId?: string | null;
+    reasoningEffort?: string | null;
   }): Promise<Thread>;
   archiveThread(threadId: string): Promise<Thread>;
   restoreThread(threadId: string): Promise<Thread>;

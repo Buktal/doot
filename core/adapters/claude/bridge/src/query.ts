@@ -6,6 +6,7 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import { collectCatalogFromQuery, mapClaudeSlashCommands } from "./catalog";
 import { buildProviderFailure } from "./classify";
 import { canUseTool } from "./interactions";
 import type { ClaudeQueryPolicy } from "./policy";
@@ -28,14 +29,42 @@ import {
 
 export type QueryRun = {
   policyKey: string;
+  basePolicyKey: string;
+  modelId: string | undefined;
+  catalogSynced: boolean;
   prompts: PassThrough;
   abort: AbortController;
   handle: Query;
   done: Promise<void>;
 };
 
+// Queries the active SDK session for dynamic models and slash commands once per query lifecycle.
+function syncCatalogForQuery(run: QueryRun) {
+  if (run.catalogSynced) return;
+  run.catalogSynced = true;
+  void collectCatalogFromQuery(run.handle)
+    .then((catalog) => {
+      if (catalog.models.length === 0 && catalog.slashCommands.length === 0) {
+        return;
+      }
+      emit({
+        type: "catalogUpdated",
+        models: catalog.models.length > 0 ? catalog.models : null,
+        slashCommands:
+          catalog.slashCommands.length > 0 ? catalog.slashCommands : null,
+      });
+    })
+    .catch(() => {
+      // Catalog discovery is advisory and must never fail an active turn.
+    });
+}
+
 // Returns undefined to continue the turn, or an Outcome when the turn has ended.
-function consumeMessage(turn: Turn, message: SDKMessage): Outcome | undefined {
+function consumeMessage(
+  run: QueryRun,
+  turn: Turn,
+  message: SDKMessage,
+): Outcome | undefined {
   if (message.type === "system" && message.subtype === "init") {
     const bound = session();
     if (bound && bound !== message.session_id) {
@@ -55,6 +84,7 @@ function consumeMessage(turn: Turn, message: SDKMessage): Outcome | undefined {
       turnId: turn.id,
       nativeSession: message.session_id,
     });
+    syncCatalogForQuery(run);
     markStarted(turn);
     return;
   }
@@ -99,9 +129,18 @@ async function consume(run: QueryRun) {
   };
   try {
     for await (const message of run.handle) {
+      if (message.type === "system" && message.subtype === "commands_changed") {
+        const slashCommands = mapClaudeSlashCommands(message.commands ?? []);
+        emit({
+          type: "catalogUpdated",
+          models: null,
+          slashCommands,
+        });
+        continue;
+      }
       const turn = runtime.active;
       if (!turn || turn.stopping) continue;
-      const result = consumeMessage(turn, message);
+      const result = consumeMessage(run, turn, message);
       if (result?.status === "failed") {
         outcome = result;
         run.abort.abort();
@@ -163,6 +202,9 @@ export function openQuery(policy: ClaudeQueryPolicy): QueryRun {
   // done is a placeholder reassigned by consume to break the self-reference; the placeholder is never observed.
   const run: QueryRun = {
     policyKey: policy.key,
+    basePolicyKey: policy.baseKey,
+    modelId: policy.modelId,
+    catalogSynced: false,
     prompts,
     abort,
     handle,
