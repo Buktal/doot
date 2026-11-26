@@ -5,6 +5,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  type InstallerSnapshot,
+  type InstallPlan,
+  type InstallTaskHandle,
+  isProviderInstallProgressEvent,
+  PROVIDER_INSTALL_PROGRESS_EVENT,
+} from "../installer";
 import type { DesktopSettings, HostInfo, MenuAction } from "../shell";
 import { isRuntimeExitSummary } from "../shell";
 import type { ShellTransport } from "../transport";
@@ -46,6 +53,31 @@ export const tauriShellAdapter: ShellTransport = {
   setDefaultProviderInstance: (instanceId) =>
     invoke<DesktopSettings>("shell_set_default_provider_instance", {
       instanceId,
+    }),
+  inspectProviderInstallPlan: (params) =>
+    invoke<InstallPlan>("inspect_provider_install_plan", {
+      driver: params.driver,
+      instanceId: params.instanceId ?? null,
+    }),
+  startProviderInstall: (params) =>
+    invoke<InstallTaskHandle>("start_provider_install", {
+      driver: params.driver,
+      instanceId: params.instanceId ?? null,
+    }),
+  startProviderUpgrade: (params) =>
+    invoke<InstallTaskHandle>("start_provider_upgrade", {
+      driver: params.driver,
+      instanceId: params.instanceId ?? null,
+    }),
+  cancelProviderInstall: (taskId) =>
+    invoke<boolean>("cancel_provider_install", { taskId }),
+  getProviderInstallStatus: () =>
+    invoke<InstallerSnapshot>("get_provider_install_status"),
+  subscribeProviderInstallProgress: (onEvent) =>
+    listen<unknown>(PROVIDER_INSTALL_PROGRESS_EVENT, (event) => {
+      if (isProviderInstallProgressEvent(event.payload)) {
+        onEvent(event.payload);
+      }
     }),
   pickProviderExecutable: () =>
     invoke<string | null>("shell_pick_provider_executable"),

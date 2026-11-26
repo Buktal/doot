@@ -938,9 +938,14 @@ dependencies = [
 name = "doot"
 version = "0.1.0"
 dependencies = [
+ "doot-adapter-support",
  "doot-adapters",
  "doot-agent-runtime",
+ "doot-provider-api",
+ "dunce",
+ "libc",
  "log",
+ "reqwest",
  "rfd",
  "serde",
  "serde_json",

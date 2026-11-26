@@ -3,6 +3,12 @@
  */
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  InstallerSnapshot,
+  InstallPlan,
+  InstallTaskHandle,
+  ProviderInstallProgressEvent,
+} from "./installer";
+import type {
   DesktopSettings,
   DesktopSettingsPatch,
   HostInfo,
@@ -179,6 +185,23 @@ export interface ShellTransport {
   setDefaultProviderInstance(
     instanceId: string | null,
   ): Promise<DesktopSettings>;
+  inspectProviderInstallPlan(params: {
+    driver: string;
+    instanceId?: string | null;
+  }): Promise<InstallPlan>;
+  startProviderInstall(params: {
+    driver: string;
+    instanceId?: string | null;
+  }): Promise<InstallTaskHandle>;
+  startProviderUpgrade(params: {
+    driver: string;
+    instanceId?: string | null;
+  }): Promise<InstallTaskHandle>;
+  cancelProviderInstall(taskId: string): Promise<boolean>;
+  getProviderInstallStatus(): Promise<InstallerSnapshot>;
+  subscribeProviderInstallProgress(
+    onEvent: (event: ProviderInstallProgressEvent) => void,
+  ): Promise<UnlistenFn>;
   pickProviderExecutable(): Promise<string | null>;
   pickWorkspaceDirectory(): Promise<string | null>;
   pickAttachments(): Promise<string[]>;

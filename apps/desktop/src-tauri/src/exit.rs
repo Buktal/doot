@@ -10,6 +10,7 @@ use doot_agent_runtime::{AgentRuntime, diagnostics, diagnostics::stage, model::R
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::{
+    installer::InstallerManager,
     ipc::IpcSubscriptions,
     run_marker::RunMarker,
     startup::{MAIN_WINDOW, Startup, focus_main_window, require_main_window},
@@ -206,10 +207,14 @@ pub fn execute_shutdown(app: AppHandle) {
     });
 }
 
-// Stops live IPC streams, settles runtime sessions within the 9s window, reclaims verified children, and clears RunMarker.
+// Stops live IPC streams, cancels active installers, settles runtime sessions within the 9s window, reclaims verified children, and clears RunMarker.
 async fn settle_and_reclaim_host_resources(app: &AppHandle) {
     if let Some(subscriptions) = app.try_state::<IpcSubscriptions>() {
         subscriptions.cancel_all();
+    }
+
+    if let Some(installer) = app.try_state::<InstallerManager>() {
+        installer.cancel_all_and_wait().await;
     }
 
     if let Some(runtime) = app.try_state::<AgentRuntime>() {

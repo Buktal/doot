@@ -2,6 +2,7 @@
 //! Startup sequencing and window lifecycle are delegated to the `startup` module.
 
 mod exit;
+mod installer;
 mod ipc;
 mod local_logs;
 mod provider_instances;
@@ -18,6 +19,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(startup::Startup::default())
         .manage(exit::ExitCoordinator::default())
+        .manage(installer::InstallerManager::default())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             startup::activate(app)
         }))
@@ -42,6 +44,11 @@ pub fn run() {
             provider_instances::shell_clone_provider_instance,
             provider_instances::shell_delete_provider_instance,
             provider_instances::shell_set_default_provider_instance,
+            installer::inspect_provider_install_plan,
+            installer::start_provider_install,
+            installer::start_provider_upgrade,
+            installer::cancel_provider_install,
+            installer::get_provider_install_status,
             shell_ipc::shell_host_info,
             shell_ipc::shell_open_log_dir,
             shell_ipc::shell_pick_provider_executable,

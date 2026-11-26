@@ -525,6 +525,32 @@ export function subscribeExitPrompt(
   return resolveShellTransport().subscribeExitPrompt(onPrompt);
 }
 
+export type {
+  BuiltinInstallerDriver,
+  InstallAction,
+  InstallerSnapshot,
+  InstallPlan,
+  InstallSourceKind,
+  InstallStage,
+  InstallTaskHandle,
+  InstallTaskSummary,
+  ManualUpdateGuidance,
+  ProviderInstallProgressEvent,
+  RecommendedInstallAction,
+} from "./installer";
+export {
+  cancelProviderInstall,
+  getProviderInstallStatus,
+  inspectProviderInstallPlan,
+  isManualUpdateGuidance,
+  isProviderInstallProgressEvent,
+  isTerminalInstallStage,
+  PROVIDER_INSTALL_PROGRESS_EVENT,
+  startProviderInstall,
+  startProviderUpgrade,
+  subscribeProviderInstallProgress,
+} from "./installer";
+
 // Subscribes to host exit-settling notifications so the UI locks controls during bounded shutdown.
 export function subscribeExitSettling(
   onSettling: () => void,
