@@ -24,7 +24,11 @@ use doot_provider_api::{
     ModelInfo, ProviderCatalog, ProviderSettings, SlashCommandInfo, SlashCommandSource,
 };
 
-use crate::{AcpAgentDef, HANDSHAKE, locate, transport};
+use crate::{
+    HANDSHAKE,
+    flavor::{AcpFlavor, build_spawn_command},
+    transport,
+};
 
 /// Total bounded time budget for one standalone ACP catalog probe.
 const ACP_CATALOG_PROBE_TIMEOUT: Duration = Duration::from_secs(12);
@@ -187,13 +191,12 @@ pub(crate) fn extract_slash_commands(update: &AvailableCommandsUpdate) -> Vec<Sl
 /// Probes an ACP agent on demand by opening one temporary session, reading its `config_options`
 /// and any immediate `available_commands_update`, then cleanly terminating the subprocess.
 pub(crate) async fn run_list_catalog(
-    def: &'static AcpAgentDef,
+    flavor: &dyn AcpFlavor,
     workspace: PathBuf,
     settings: ProviderSettings,
 ) -> Result<ProviderCatalog, String> {
-    let path = locate(def, &settings)?;
-    let mut command = process::cli_command(&path)?;
-    command.args(def.args).current_dir(&workspace);
+    let resolved = flavor.resolve_command(&settings)?;
+    let command = build_spawn_command(&resolved, Some(&workspace))?;
     let (mut child, stdin, stdout) = process::spawn_piped(command)?;
     let peer = transport::bridge(stdin, stdout);
 

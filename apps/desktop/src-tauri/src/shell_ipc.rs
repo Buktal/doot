@@ -1,6 +1,8 @@
 //! Exposes desktop shell IPC commands for settings, host metadata, local logs, executable picking, allowlisted provider docs, and controlled external URLs.
 //! Also provides first-frame theme helpers shared with window creation in startup.rs.
 
+use std::sync::Arc;
+
 use doot_agent_runtime::model::PermissionMode;
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, Theme, WebviewWindow, window::Color};
@@ -10,9 +12,7 @@ use tokio::sync::oneshot;
 
 use crate::{
     local_logs::LocalLogs,
-    settings::{
-        DesktopSettings, LanguagePreference, SettingsStore, ThemePreference,
-    },
+    settings::{DesktopSettings, LanguagePreference, SettingsStore, ThemePreference},
     startup::require_main_window,
 };
 
@@ -65,6 +65,7 @@ pub struct DesktopSettingsPatch {
     pub provider_path: Option<ProviderPathPatch>,
     pub provider_defaults: Option<ProviderDefaultsPatch>,
     pub default_provider: Option<String>,
+    pub default_provider_instance_id: Option<String>,
     pub onboarding_dismissed: Option<bool>,
 }
 
@@ -82,7 +83,7 @@ pub struct HostInfo {
 #[tauri::command]
 pub fn shell_get_settings(window: WebviewWindow) -> Result<DesktopSettings, &'static str> {
     require_main_window(&window)?;
-    Ok(window.app_handle().state::<SettingsStore>().current())
+    Ok(window.app_handle().state::<Arc<SettingsStore>>().current())
 }
 
 /// Persists a settings patch atomically and updates the native window theme immediately.
@@ -94,7 +95,7 @@ pub fn shell_update_settings(
     require_main_window(&window)?;
     let updated = window
         .app_handle()
-        .state::<SettingsStore>()
+        .state::<Arc<SettingsStore>>()
         .update(|settings| {
             if let Some(theme) = patch.theme {
                 settings.theme = theme;
@@ -108,9 +109,10 @@ pub fn shell_update_settings(
             if let Some(defaults_patch) = patch.provider_defaults {
                 apply_provider_defaults_patch(settings, defaults_patch);
             }
-            if let Some(default_provider) = patch.default_provider {
-                let trimmed = default_provider.trim();
-                settings.default_provider = (!trimmed.is_empty()).then(|| trimmed.to_string());
+            if let Some(default_id) = patch.default_provider_instance_id.or(patch.default_provider) {
+                let trimmed = default_id.trim();
+                settings.default_provider_instance_id =
+                    (!trimmed.is_empty()).then(|| trimmed.to_string());
             }
             if let Some(dismissed) = patch.onboarding_dismissed {
                 settings.onboarding_dismissed = dismissed;
@@ -121,34 +123,25 @@ pub fn shell_update_settings(
     Ok(updated)
 }
 
-/// Normalizes and applies a single provider executable path patch inside desktop settings.
+/// Normalizes and applies a single provider executable path patch onto the matching provider instance.
 fn apply_provider_path_patch(settings: &mut DesktopSettings, patch: ProviderPathPatch) {
-    let provider = patch.provider.trim().to_string();
+    let instance_id = patch.provider.trim();
     let cleaned = patch
         .executable_path
         .as_deref()
         .map(normalize_executable_input)
         .filter(|value| !value.is_empty());
-    match cleaned {
-        Some(path) => {
-            let entry = settings.providers.entry(provider).or_default();
-            entry.executable_path = Some(path);
-        }
-        None => {
-            if let Some(entry) = settings.providers.get_mut(&provider) {
-                entry.executable_path = None;
-                if entry.is_empty() {
-                    settings.providers.remove(&provider);
-                }
-            }
-        }
+    if let Some(instance) = settings.provider_instances.get_mut(instance_id) {
+        instance.config.set_binary_or_command_path(cleaned);
     }
 }
 
-/// Applies per-provider last successful turn defaults (permission mode, model, reasoning effort).
+/// Applies per-instance last successful turn defaults (permission mode, model, reasoning effort).
 fn apply_provider_defaults_patch(settings: &mut DesktopSettings, patch: ProviderDefaultsPatch) {
-    let provider = patch.provider.trim().to_string();
-    let entry = settings.providers.entry(provider.clone()).or_default();
+    let instance_id = patch.provider.trim();
+    let Some(entry) = settings.provider_instances.get_mut(instance_id) else {
+        return;
+    };
     if let Some(mode) = patch.last_permission_mode {
         entry.last_permission_mode = Some(mode);
     }
@@ -167,9 +160,6 @@ fn apply_provider_defaults_patch(settings: &mut DesktopSettings, patch: Provider
             let trimmed = effort.trim();
             (!trimmed.is_empty()).then(|| trimmed.to_string())
         });
-    }
-    if entry.is_empty() {
-        settings.providers.remove(&provider);
     }
 }
 
@@ -336,6 +326,8 @@ fn allowlisted_provider_docs_url(provider_id: &str) -> Option<&'static str> {
         "codex" => Some("https://developers.openai.com/codex/cli"),
         "claude" => Some("https://docs.anthropic.com/en/docs/claude-code/overview"),
         "antigravity" => Some("https://antigravity.google/docs/cli/acp"),
+        "opencode" => Some("https://opencode.ai/docs"),
+        "pi" => Some("https://github.com/badlogic/pi-mono"),
         _ => None,
     }
 }
@@ -401,7 +393,7 @@ mod tests {
         assert!(first_frame_theme_script(ThemePreference::System).contains("var m='system'"));
     }
 
-    /// Verifies provider path patches strip quotes, persist non-empty paths, and remove cleared entries.
+    /// Verifies provider path patches strip quotes, persist non-empty paths, and clear paths on the instance.
     #[test]
     fn normalizes_and_clears_provider_path_patches() {
         let mut settings = DesktopSettings::default();
@@ -414,9 +406,9 @@ mod tests {
         );
         assert_eq!(
             settings
-                .providers
+                .provider_instances
                 .get("codex")
-                .and_then(|pref| pref.executable_path.as_deref()),
+                .and_then(|instance| instance.config.binary_or_command_path()),
             Some(r"C:\Tools\codex.exe")
         );
 
@@ -427,7 +419,13 @@ mod tests {
                 executable_path: Some("   ".into()),
             },
         );
-        assert!(!settings.providers.contains_key("codex"));
+        assert_eq!(
+            settings
+                .provider_instances
+                .get("codex")
+                .and_then(|instance| instance.config.binary_or_command_path()),
+            None
+        );
     }
 
     /// Verifies saving model/effort defaults and resetting them to `null` (Default) persists `None` across JSON patches.
@@ -441,7 +439,7 @@ mod tests {
         )
         .unwrap();
         apply_provider_defaults_patch(&mut settings, save_patch.provider_defaults.unwrap());
-        let saved = settings.providers.get("codex").unwrap();
+        let saved = settings.provider_instances.get("codex").unwrap();
         assert_eq!(saved.last_permission_mode, Some(PermissionMode::AutoEdit));
         assert_eq!(saved.last_model_id.as_deref(), Some("o3"));
         assert_eq!(saved.last_reasoning_effort.as_deref(), Some("high"));
@@ -452,7 +450,7 @@ mod tests {
         )
         .unwrap();
         apply_provider_defaults_patch(&mut settings, partial_patch.provider_defaults.unwrap());
-        let preserved = settings.providers.get("codex").unwrap();
+        let preserved = settings.provider_instances.get("codex").unwrap();
         assert_eq!(preserved.last_permission_mode, Some(PermissionMode::Ask));
         assert_eq!(preserved.last_model_id.as_deref(), Some("o3"));
         assert_eq!(preserved.last_reasoning_effort.as_deref(), Some("high"));
@@ -463,7 +461,7 @@ mod tests {
         )
         .unwrap();
         apply_provider_defaults_patch(&mut settings, reset_patch.provider_defaults.unwrap());
-        let cleared = settings.providers.get("codex").unwrap();
+        let cleared = settings.provider_instances.get("codex").unwrap();
         assert_eq!(cleared.last_permission_mode, Some(PermissionMode::Ask));
         assert_eq!(cleared.last_model_id, None);
         assert_eq!(cleared.last_reasoning_effort, None);

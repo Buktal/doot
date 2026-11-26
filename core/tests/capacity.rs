@@ -69,14 +69,14 @@ impl ProviderAdapter for CapacityFixtureAdapter {
     /// Reports available so tests can bind threads without invoking external CLIs.
     fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
         Box::pin(async {
-            ProviderStatus::Available {
-                version: "1.0.0".into(),
-                executable_path: None,
-                auth: ProviderAuthStatus::Authenticated {
+            ProviderStatus::available(
+                "1.0.0",
+                None,
+                ProviderAuthStatus::Authenticated {
                     label: Some("Capacity".into()),
                     account: None,
                 },
-            }
+            )
         })
     }
 
@@ -165,11 +165,8 @@ async fn send_and_wait_terminal(
 fn capacity_thread_input(workspace: &Path) -> CreateThread {
     CreateThread {
         workspace: workspace.to_path_buf(),
-        provider: ProviderSettings {
-            provider: "capacity-fixture".into(),
-            executable_path: None,
-            server_url: None,
-        },
+        provider: ProviderSettings::new("capacity-fixture"),
+        instance_id: None,
         permission_mode: None,
         model_id: None,
         reasoning_effort: None,

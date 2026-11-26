@@ -6,6 +6,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { probeProvider } from "@/agent/client";
 import {
+  getInstanceExecutablePath,
   isDesktopHost,
   normalizePathInput,
   openProviderDocs,
@@ -39,9 +40,11 @@ export interface CoreProviderState {
 // Probes Codex, Claude Code, and Google Antigravity in parallel and exposes shared setup actions.
 export function useCoreProviders() {
   const hydrated = useShellStore((state) => state.hydrated);
-  const providerPrefs = useShellStore((state) => state.settings.providers);
+  const providerInstances = useShellStore(
+    (state) => state.settings.providerInstances,
+  );
   const defaultProvider = useShellStore(
-    (state) => state.settings.defaultProvider,
+    (state) => state.settings.defaultProviderInstanceId,
   );
   const setProviderExecutablePath = useShellStore(
     (state) => state.setProviderExecutablePath,
@@ -51,12 +54,13 @@ export function useCoreProviders() {
 
   const probeQueries = useQueries({
     queries: CORE_PROVIDER_IDS.map((id) => {
-      const configuredPath = providerPrefs[id]?.executablePath ?? null;
+      const configuredPath = getInstanceExecutablePath(providerInstances[id]);
       return {
         queryKey: ["agent-probe", id, configuredPath ?? ""] as const,
         queryFn: () =>
           probeProvider({
             provider: id,
+            instanceId: id,
             executablePath: configuredPath,
             serverUrl: null,
           }),
@@ -71,7 +75,7 @@ export function useCoreProviders() {
     () =>
       CORE_PROVIDER_IDS.map((id, index) => {
         const query = probeQueries[index];
-        const configuredPath = providerPrefs[id]?.executablePath ?? null;
+        const configuredPath = getInstanceExecutablePath(providerInstances[id]);
         const probeError =
           query.error instanceof Error
             ? query.error.message
@@ -90,7 +94,7 @@ export function useCoreProviders() {
           isProbing: query.isFetching,
         };
       }),
-    [probeQueries, providerPrefs],
+    [probeQueries, providerInstances],
   );
 
   const readinessMap: CoreReadinessMap = useMemo(
@@ -128,23 +132,25 @@ export function useCoreProviders() {
 
   const saveCustomPath = useCallback(
     async (id: CoreProviderId, rawPath: string) => {
-      const current = providerPrefs[id]?.executablePath ?? null;
+      const current = getInstanceExecutablePath(providerInstances[id]);
       const normalized = normalizePathInput(rawPath);
       const saved = await setProviderExecutablePath(id, normalized);
       if (saved && normalized === current) await recheckProvider(id);
       return saved;
     },
-    [providerPrefs, recheckProvider, setProviderExecutablePath],
+    [providerInstances, recheckProvider, setProviderExecutablePath],
   );
 
   const resetToAutoDetect = useCallback(
     async (id: CoreProviderId) => {
-      const hadCustomPath = Boolean(providerPrefs[id]?.executablePath);
+      const hadCustomPath = Boolean(
+        getInstanceExecutablePath(providerInstances[id]),
+      );
       const saved = await setProviderExecutablePath(id, null);
       if (saved && !hadCustomPath) await recheckProvider(id);
       return saved;
     },
-    [providerPrefs, recheckProvider, setProviderExecutablePath],
+    [providerInstances, recheckProvider, setProviderExecutablePath],
   );
 
   const selectProvider = useCallback(

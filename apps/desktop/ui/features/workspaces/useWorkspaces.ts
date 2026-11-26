@@ -22,7 +22,11 @@ import {
   setThreadPinned,
 } from "@/agent/client";
 import { threadProjectionStore } from "@/agent/projection";
-import { isDesktopHost, pickWorkspaceDirectory } from "@/agent/shell";
+import {
+  getInstanceExecutablePath,
+  isDesktopHost,
+  pickWorkspaceDirectory,
+} from "@/agent/shell";
 import type {
   BatchDeleteThreadsResult,
   BatchThreadDeletePreview,
@@ -187,24 +191,29 @@ export function useWorkspaces() {
       modelId?: string | null;
       reasoningEffort?: string | null;
     }) => {
-      const providerPref = settings.providers[providerId];
-      const customPath = providerPref?.executablePath ?? null;
+      const providerInstance = settings.providerInstances[providerId];
+      const customPath = getInstanceExecutablePath(providerInstance);
       const resolvedPermissionMode =
-        permissionMode ?? providerPref?.lastPermissionMode ?? "read_only";
+        permissionMode ?? providerInstance?.lastPermissionMode ?? "read_only";
       const provider: ProviderSettings = {
         provider: providerId,
+        instanceId: providerId,
         executablePath: customPath,
         serverUrl: null,
+        driverConfig: providerInstance?.config ?? null,
       };
       const thread = await createThread({
         workspace: workspace.path,
         provider,
+        instanceId: providerId,
         permissionMode: resolvedPermissionMode,
         modelId:
-          modelId === undefined ? (providerPref?.lastModelId ?? null) : modelId,
+          modelId === undefined
+            ? (providerInstance?.lastModelId ?? null)
+            : modelId,
         reasoningEffort:
           reasoningEffort === undefined
-            ? (providerPref?.lastReasoningEffort ?? null)
+            ? (providerInstance?.lastReasoningEffort ?? null)
             : reasoningEffort,
       });
       return { thread, initialDraft };

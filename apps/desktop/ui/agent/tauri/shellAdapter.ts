@@ -8,7 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { DesktopSettings, HostInfo, MenuAction } from "../shell";
 import { isRuntimeExitSummary } from "../shell";
 import type { ShellTransport } from "../transport";
-import type { ReconciledTurn } from "../types";
+import type { ProviderInstanceConfig, ReconciledTurn } from "../types";
 
 const MENU_ACTION_EVENT = "doot://menu-action";
 const EXIT_PROMPT_EVENT = "doot://exit-requested";
@@ -28,6 +28,25 @@ export const tauriShellAdapter: ShellTransport = {
   getDesktopSettings: () => invoke<DesktopSettings>("shell_get_settings"),
   updateDesktopSettings: (patch) =>
     invoke<DesktopSettings>("shell_update_settings", { patch }),
+  listProviderInstances: () =>
+    invoke<ProviderInstanceConfig[]>("shell_list_provider_instances"),
+  createProviderInstance: (input) =>
+    invoke<ProviderInstanceConfig>("shell_create_provider_instance", { input }),
+  updateProviderInstance: (input) =>
+    invoke<ProviderInstanceConfig>("shell_update_provider_instance", { input }),
+  cloneProviderInstance: (params) =>
+    invoke<ProviderInstanceConfig>("shell_clone_provider_instance", {
+      instanceId: params.instanceId,
+      newId: params.newId ?? null,
+      displayName: params.displayName ?? null,
+    }),
+  deleteProviderInstance: async (instanceId) => {
+    await invoke("shell_delete_provider_instance", { instanceId });
+  },
+  setDefaultProviderInstance: (instanceId) =>
+    invoke<DesktopSettings>("shell_set_default_provider_instance", {
+      instanceId,
+    }),
   pickProviderExecutable: () =>
     invoke<string | null>("shell_pick_provider_executable"),
   pickWorkspaceDirectory: () =>

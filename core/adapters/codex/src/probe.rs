@@ -26,13 +26,9 @@ pub(crate) async fn run_probe(settings: ProviderSettings) -> ProviderStatus {
     match cli {
         Ok((executable_path, version)) => {
             let auth = probe_auth(&executable_path).await;
-            ProviderStatus::Available {
-                version,
-                executable_path: Some(executable_path),
-                auth,
-            }
+            ProviderStatus::available(version, Some(executable_path), auth)
         }
-        Err(reason) => ProviderStatus::Unavailable { reason },
+        Err(reason) => ProviderStatus::unavailable(reason),
     }
 }
 

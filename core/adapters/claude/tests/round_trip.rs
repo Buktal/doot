@@ -46,8 +46,9 @@ async fn claude_replays_structured_events_subagent_filtering_and_failures() {
             provider: ProviderSettings {
                 provider: "claude".into(),
                 executable_path: Some(fixture),
-                server_url: None,
+                ..ProviderSettings::default()
             },
+            instance_id: None,
             permission_mode: None,
             model_id: None,
             reasoning_effort: None,
@@ -201,8 +202,9 @@ async fn claude_enforces_permission_modes_restart_resume_and_bypass_fail_closed(
             provider: ProviderSettings {
                 provider: "claude".into(),
                 executable_path: Some(fixture.clone()),
-                server_url: None,
+                ..ProviderSettings::default()
             },
+            instance_id: None,
             permission_mode: Some(PermissionMode::ReadOnly),
             model_id: None,
             reasoning_effort: None,
@@ -281,8 +283,9 @@ async fn claude_enforces_permission_modes_restart_resume_and_bypass_fail_closed(
             provider: ProviderSettings {
                 provider: "claude".into(),
                 executable_path: Some(fixture),
-                server_url: None,
+                ..ProviderSettings::default()
             },
+            instance_id: None,
             permission_mode: Some(PermissionMode::FullAccess),
             model_id: None,
             reasoning_effort: None,
@@ -322,7 +325,7 @@ async fn claude_discovers_catalog_switches_model_effort_and_passes_slash_command
     let settings = ProviderSettings {
         provider: "claude".into(),
         executable_path: Some(fixture),
-        server_url: None,
+        ..ProviderSettings::default()
     };
 
     // 1. On-demand catalog query returns dynamic models (excluding synthetic `default`) & native slash commands.
@@ -351,6 +354,7 @@ async fn claude_discovers_catalog_switches_model_effort_and_passes_slash_command
         .create_thread(CreateThread {
             workspace: folder.path().into(),
             provider: settings,
+            instance_id: None,
             permission_mode: Some(PermissionMode::ReadOnly),
             model_id: Some("claude-sonnet-4-6".into()),
             reasoning_effort: Some("medium".into()),
@@ -435,8 +439,9 @@ async fn claude_delivers_inline_images_budgeted_pdfs_and_degrades_over_budget_pd
             provider: ProviderSettings {
                 provider: "claude".into(),
                 executable_path: Some(fixture),
-                server_url: None,
+                ..ProviderSettings::default()
             },
+            instance_id: None,
             permission_mode: Some(PermissionMode::ReadOnly),
             model_id: None,
             reasoning_effort: None,

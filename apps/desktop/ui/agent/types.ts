@@ -3,11 +3,19 @@
  * Frontend code never hand-writes runtime DTOs; regenerate via `bun run build:contracts`.
  */
 export type {
+  AcpDistributionKind,
+  AcpInstanceConfig,
+  AcpSourceKind,
   ActiveTurnSummary,
+  AntigravityAuthMethod,
+  AntigravityInstanceConfig,
   ArchivedThreadSort,
   ArchivedThreadsQuery,
   BatchDeleteThreadsResult,
   BatchThreadDeletePreview,
+  ClaudeInstanceConfig,
+  CodexInstanceConfig,
+  CreateProviderInstanceInput,
   DeleteThreadResult,
   ExecutionPlan,
   ExportedThreadContent,
@@ -19,25 +27,36 @@ export type {
   InteractionReply,
   InteractionRequest,
   ModelInfo,
+  OpenCodeInstanceConfig,
   PendingInteractionKind,
   PendingInteractionSummary,
   PermissionMode,
+  PiInstanceConfig,
   PlanStep,
   PlanStepStatus,
+  ProviderAccentColor,
   ProviderAuthStatus,
   ProviderCapabilities,
   ProviderCatalog,
   ProviderCatalogSnapshot,
   ProviderCommand,
   ProviderDescription,
+  ProviderDiagnosticItem,
+  ProviderDiagnosticSeverity,
+  ProviderDriverConfig,
+  ProviderDriverKind,
+  ProviderEnvVarEntry,
+  ProviderEnvVarPatch,
   ProviderEvent,
   ProviderFailure,
+  ProviderInstanceConfig,
   ProviderSettings,
   ProviderStatus,
   Question,
   QuestionAnswer,
   ReconciledTurn,
   RuntimeExitSummary,
+  SecretFieldPatch,
   SlashCommandInfo,
   SlashCommandSource,
   StageAttachmentInput,
@@ -70,6 +89,7 @@ export type {
   TurnItemDetail,
   TurnQueueSummary,
   TurnStatus,
+  UpdateProviderInstanceInput,
   Workspace,
   WorkspaceFileEntry,
   WorkspaceFileSearchResponse,
@@ -83,6 +103,7 @@ export type {
 export interface CreateThreadInput {
   workspace: string;
   provider: import("@doot/contracts").ProviderSettings;
+  instanceId?: string | null;
   permissionMode?: import("@doot/contracts").PermissionMode | null;
   modelId?: string | null;
   reasoningEffort?: string | null;

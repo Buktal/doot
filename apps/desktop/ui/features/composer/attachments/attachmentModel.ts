@@ -248,6 +248,7 @@ export function fallbackProviderCapabilities(
   if (providerId === "claude") {
     return {
       textStreaming: true,
+      toolProgress: true,
       interrupt: true,
       approval: true,
       question: true,
@@ -265,6 +266,7 @@ export function fallbackProviderCapabilities(
   if (providerId === "codex" || providerId === "antigravity") {
     return {
       textStreaming: true,
+      toolProgress: true,
       interrupt: true,
       approval: true,
       question: providerId === "codex",
@@ -281,10 +283,11 @@ export function fallbackProviderCapabilities(
   }
   return {
     textStreaming: true,
+    toolProgress: providerId !== "acp",
     interrupt: true,
     approval: true,
     question: false,
-    resume: true,
+    resume: providerId !== "acp",
     imageInline: false,
     pdfInline: false,
     maxInlineAttachmentBytes: null,

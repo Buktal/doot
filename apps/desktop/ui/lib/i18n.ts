@@ -320,6 +320,9 @@ const resources = {
         workspaceMissingTitle: "工作区目录已移走或不可访问",
         workspaceMissingDescription:
           "原路径 {{path}} 当前不存在。重新定位到新目录后，该工作区下的所有会话与原生会话绑定会自动保留。",
+        instanceDeletedTitle: "关联的 Provider 实例已被删除",
+        instanceDeletedDescription:
+          "历史对话与导出记录仍可完整浏览，但无法继续向 {{instance}} 发送新消息。",
         relocateAction: "重新定位目录",
         bindingHeading: "会话绑定概览",
         bindingSubtitle:
@@ -1047,6 +1050,9 @@ const resources = {
         workspaceMissingTitle: "Workspace folder moved or unavailable",
         workspaceMissingDescription:
           "The original path {{path}} no longer exists. Relocate it to keep all threads and native session bindings intact.",
+        instanceDeletedTitle: "Bound provider instance was deleted",
+        instanceDeletedDescription:
+          "History and export remain readable, but new messages can no longer be sent to {{instance}}.",
         relocateAction: "Relocate folder",
         bindingHeading: "Thread binding",
         bindingSubtitle:

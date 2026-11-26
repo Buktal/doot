@@ -65,6 +65,17 @@ pub async fn agent_probe(
     runtime.probe(settings).await.map_err(ipc_error)
 }
 
+/// Probes one configured provider instance by ID, hydrating secrets and `data_dir` strictly server-side.
+#[tauri::command]
+pub async fn agent_probe_instance(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    instance_id: String,
+) -> Result<ProviderStatus, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime.probe_instance(&instance_id).await.map_err(ipc_error)
+}
+
 /// Returns the cached or freshly probed model and native slash-command catalog for one provider + workspace.
 #[tauri::command]
 pub async fn agent_list_provider_catalog(
@@ -77,6 +88,22 @@ pub async fn agent_list_provider_catalog(
     require_main_window(&window).map_err(str::to_string)?;
     runtime
         .list_provider_catalog(settings, workspace_path, force_refresh.unwrap_or(false))
+        .await
+        .map_err(ipc_error)
+}
+
+/// Returns the cached or freshly probed model and slash-command catalog for one configured instance ID + workspace.
+#[tauri::command]
+pub async fn agent_list_instance_catalog(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    instance_id: String,
+    workspace_path: PathBuf,
+    force_refresh: Option<bool>,
+) -> Result<ProviderCatalogSnapshot, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .list_instance_catalog(&instance_id, workspace_path, force_refresh.unwrap_or(false))
         .await
         .map_err(ipc_error)
 }
@@ -682,11 +709,11 @@ mod tests {
                     id: thread_id,
                     workspace_id: None,
                     workspace: PathBuf::from("/tmp/demo"),
-                    provider: ProviderSettings {
-                        provider: "claude".into(),
-                        executable_path: None,
-                        server_url: None,
-                    },
+                    provider: ProviderSettings::new("claude"),
+                    instance_id: "claude".into(),
+                    instance_display_name: Some("Claude Code".into()),
+                    instance_accent_color: None,
+                    instance_deleted: false,
                     title: None,
                     title_locked: false,
                     native_session: None,
@@ -702,6 +729,7 @@ mod tests {
                 turns: vec![],
                 requests: vec![],
                 plan: None,
+                capabilities: None,
                 older_cursor: None,
                 has_more_history: false,
                 total_turn_count: 0,

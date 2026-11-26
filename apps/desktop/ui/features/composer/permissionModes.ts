@@ -83,5 +83,7 @@ export function resolveProviderSeedPermissionMode(
   settings: DesktopSettings,
   providerId: string,
 ): PermissionMode {
-  return settings.providers[providerId]?.lastPermissionMode ?? "read_only";
+  return (
+    settings.providerInstances[providerId]?.lastPermissionMode ?? "read_only"
+  );
 }

@@ -130,6 +130,7 @@ impl Store {
             turns,
             requests,
             plan,
+            capabilities: None,
             older_cursor,
             has_more_history,
             total_turn_count,

@@ -69,11 +69,7 @@ impl ProviderAdapter for StructuredReplayAdapter {
 
     /// Reports unavailable for probe calls since this adapter is replay-only.
     fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
-        Box::pin(async {
-            ProviderStatus::Unavailable {
-                reason: "replay".into(),
-            }
-        })
+        Box::pin(async { ProviderStatus::unavailable("replay") })
     }
 
     /// Opens an in-memory replay session scripted by prompt keywords.

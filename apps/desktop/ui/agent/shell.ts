@@ -10,12 +10,16 @@ import { tauriShellAdapter } from "./tauri/shellAdapter";
 import type { ShellTransport } from "./transport";
 import type {
   ActiveTurnSummary,
+  CreateProviderInstanceInput,
   PendingInteractionKind,
   PendingInteractionSummary,
   PermissionMode,
+  ProviderDriverConfig,
+  ProviderInstanceConfig,
   ReconciledTurn,
   RuntimeExitSummary,
   TurnStatus,
+  UpdateProviderInstanceInput,
 } from "./types";
 
 export type ThemePreference = "system" | "light" | "dark";
@@ -39,13 +43,6 @@ export interface WindowState {
   maximized: boolean;
 }
 
-export interface ProviderPreference {
-  executablePath: string | null;
-  lastPermissionMode?: PermissionMode | null;
-  lastModelId?: string | null;
-  lastReasoningEffort?: string | null;
-}
-
 export interface ProviderPathPatch {
   provider: string;
   executablePath: string | null;
@@ -65,8 +62,8 @@ export interface DesktopSettings {
   theme: ThemePreference;
   language: LanguagePreference;
   window: WindowState | null;
-  providers: Record<string, ProviderPreference>;
-  defaultProvider: string | null;
+  providerInstances: Record<string, ProviderInstanceConfig>;
+  defaultProviderInstanceId: string | null;
   onboardingDismissed: boolean;
 }
 
@@ -76,6 +73,7 @@ export interface DesktopSettingsPatch {
   providerPath?: ProviderPathPatch;
   providerDefaults?: ProviderDefaultsPatch;
   defaultProvider?: string;
+  defaultProviderInstanceId?: string;
   onboardingDismissed?: boolean;
 }
 
@@ -85,15 +83,141 @@ export interface HostInfo {
   logDir: string | null;
 }
 
+// Builds the 5 default built-in provider instances mirroring core/provider-api::default_builtin_instances (never seeds `acp`).
+export function createDefaultBuiltinInstances(): Record<
+  string,
+  ProviderInstanceConfig
+> {
+  return {
+    claude: {
+      id: "claude",
+      driver: "claude",
+      displayName: "Claude Code",
+      accentColor: "orange",
+      enabled: true,
+      builtinDefault: true,
+      environment: [],
+      config: {
+        driver: "claude",
+        binaryPath: null,
+        homePath: null,
+        customModels: [],
+      },
+      lastPermissionMode: null,
+      lastModelId: null,
+      lastReasoningEffort: null,
+    },
+    codex: {
+      id: "codex",
+      driver: "codex",
+      displayName: "Codex",
+      accentColor: "emerald",
+      enabled: true,
+      builtinDefault: true,
+      environment: [],
+      config: {
+        driver: "codex",
+        binaryPath: null,
+        homePath: null,
+        shadowHomePath: null,
+        customModels: [],
+      },
+      lastPermissionMode: null,
+      lastModelId: null,
+      lastReasoningEffort: null,
+    },
+    antigravity: {
+      id: "antigravity",
+      driver: "antigravity",
+      displayName: "Google Antigravity",
+      accentColor: "blue",
+      enabled: true,
+      builtinDefault: true,
+      environment: [],
+      config: {
+        driver: "antigravity",
+        binaryPath: null,
+        authMethod: "oauth-personal",
+        apiKeySecretRef: null,
+        gcpProject: null,
+        gcpLocation: null,
+        customModels: [],
+      },
+      lastPermissionMode: null,
+      lastModelId: null,
+      lastReasoningEffort: null,
+    },
+    opencode: {
+      id: "opencode",
+      driver: "opencode",
+      displayName: "OpenCode",
+      accentColor: "violet",
+      enabled: true,
+      builtinDefault: true,
+      environment: [],
+      config: {
+        driver: "opencode",
+        binaryPath: null,
+        serverUrl: null,
+        serverPasswordSecretRef: null,
+        customModels: [],
+      },
+      lastPermissionMode: null,
+      lastModelId: null,
+      lastReasoningEffort: null,
+    },
+    pi: {
+      id: "pi",
+      driver: "pi",
+      displayName: "Pi",
+      accentColor: "cyan",
+      enabled: true,
+      builtinDefault: true,
+      environment: [],
+      config: {
+        driver: "pi",
+        binaryPath: null,
+        launchArgs: null,
+        customModels: [],
+      },
+      lastPermissionMode: null,
+      lastModelId: null,
+      lastReasoningEffort: null,
+    },
+  };
+}
+
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
-  version: 3,
+  version: 4,
   theme: "system",
   language: "system",
   window: null,
-  providers: {},
-  defaultProvider: null,
+  providerInstances: createDefaultBuiltinInstances(),
+  defaultProviderInstanceId: null,
   onboardingDismissed: false,
 };
+
+// Extracts the configured executable or command path from a typed driver config block.
+export function getInstanceExecutablePath(
+  instance: ProviderInstanceConfig | undefined,
+): string | null {
+  if (!instance) return null;
+  if (instance.config.driver === "acp") {
+    return instance.config.commandPath;
+  }
+  return instance.config.binaryPath;
+}
+
+// Returns a shallow-cloned driver config with its executable or command path replaced.
+function withDriverExecutablePath(
+  config: ProviderDriverConfig,
+  path: string | null,
+): ProviderDriverConfig {
+  if (config.driver === "acp") {
+    return { ...config, commandPath: path };
+  }
+  return { ...config, binaryPath: path };
+}
 
 // Trims whitespace and one outer pair of matching quotes from a user-entered path.
 export function normalizePathInput(raw: string): string | null {
@@ -106,44 +230,32 @@ export function normalizePathInput(raw: string): string | null {
   return unquoted.length > 0 ? unquoted : null;
 }
 
-// Returns whether a ProviderPreference still carries at least one persisted field.
-function hasProviderPreferenceValues(entry: ProviderPreference): boolean {
-  return (
-    entry.executablePath !== null ||
-    (entry.lastPermissionMode ?? null) !== null ||
-    (entry.lastModelId ?? null) !== null ||
-    (entry.lastReasoningEffort ?? null) !== null
-  );
-}
-
 // Applies a DesktopSettingsPatch consistently with shell_ipc.rs for optimistic updates and preview mode.
 export function applySettingsPatch(
   current: DesktopSettings,
   patch: DesktopSettingsPatch,
 ): DesktopSettings {
-  const providers: Record<string, ProviderPreference> = {
-    ...current.providers,
+  const providerInstances: Record<string, ProviderInstanceConfig> = {
+    ...current.providerInstances,
   };
   if (patch.providerPath) {
     const key = patch.providerPath.provider.trim();
-    const cleaned = patch.providerPath.executablePath
-      ? normalizePathInput(patch.providerPath.executablePath)
-      : null;
-    const nextEntry: ProviderPreference = {
-      ...(providers[key] ?? { executablePath: null }),
-      executablePath: cleaned,
-    };
-    if (hasProviderPreferenceValues(nextEntry)) {
-      providers[key] = nextEntry;
-    } else {
-      delete providers[key];
+    const existing = providerInstances[key];
+    if (existing) {
+      const cleaned = patch.providerPath.executablePath
+        ? normalizePathInput(patch.providerPath.executablePath)
+        : null;
+      providerInstances[key] = {
+        ...existing,
+        config: withDriverExecutablePath(existing.config, cleaned),
+      };
     }
   }
   if (patch.providerDefaults) {
     const key = patch.providerDefaults.provider.trim();
-    if (key) {
-      const existing = providers[key] ?? { executablePath: null };
-      const nextEntry: ProviderPreference = {
+    const existing = key ? providerInstances[key] : undefined;
+    if (existing) {
+      providerInstances[key] = {
         ...existing,
         ...(patch.providerDefaults.lastPermissionMode !== undefined
           ? { lastPermissionMode: patch.providerDefaults.lastPermissionMode }
@@ -164,24 +276,23 @@ export function applySettingsPatch(
               }
             : {}),
       };
-      if (hasProviderPreferenceValues(nextEntry)) {
-        providers[key] = nextEntry;
-      } else {
-        delete providers[key];
-      }
     }
   }
+  const nextDefaultRaw =
+    patch.defaultProviderInstanceId !== undefined
+      ? patch.defaultProviderInstanceId
+      : patch.defaultProvider;
   return {
     ...current,
     theme: patch.theme ?? current.theme,
     language: patch.language ?? current.language,
-    defaultProvider:
-      patch.defaultProvider !== undefined
-        ? patch.defaultProvider.trim() || null
-        : current.defaultProvider,
+    defaultProviderInstanceId:
+      nextDefaultRaw !== undefined
+        ? nextDefaultRaw.trim() || null
+        : current.defaultProviderInstanceId,
     onboardingDismissed:
       patch.onboardingDismissed ?? current.onboardingDismissed,
-    providers,
+    providerInstances,
   };
 }
 
@@ -270,6 +381,46 @@ export function updateDesktopSettings(
   patch: DesktopSettingsPatch,
 ): Promise<DesktopSettings> {
   return resolveShellTransport().updateDesktopSettings(patch);
+}
+
+// Lists all configured secret-free provider instances persisted by the desktop host.
+export function listProviderInstances(): Promise<ProviderInstanceConfig[]> {
+  return resolveShellTransport().listProviderInstances();
+}
+
+// Creates a new named provider instance, persisting sensitive fields exclusively in the host secret store.
+export function createProviderInstance(
+  input: CreateProviderInstanceInput,
+): Promise<ProviderInstanceConfig> {
+  return resolveShellTransport().createProviderInstance(input);
+}
+
+// Updates an existing provider instance with 3-state secret patch handling (keep/set/clear).
+export function updateProviderInstance(
+  input: UpdateProviderInstanceInput,
+): Promise<ProviderInstanceConfig> {
+  return resolveShellTransport().updateProviderInstance(input);
+}
+
+// Clones an existing provider instance without sharing or duplicating stored secret references.
+export function cloneProviderInstance(params: {
+  instanceId: string;
+  newId?: string | null;
+  displayName?: string | null;
+}): Promise<ProviderInstanceConfig> {
+  return resolveShellTransport().cloneProviderInstance(params);
+}
+
+// Deletes a custom provider instance and removes all owned host secret files.
+export function deleteProviderInstance(instanceId: string): Promise<void> {
+  return resolveShellTransport().deleteProviderInstance(instanceId);
+}
+
+// Sets or clears the default active provider instance identifier in desktop settings.
+export function setDefaultProviderInstance(
+  instanceId: string | null,
+): Promise<DesktopSettings> {
+  return resolveShellTransport().setDefaultProviderInstance(instanceId);
 }
 
 // Opens a native single-file dialog so the user can choose a local CLI executable.

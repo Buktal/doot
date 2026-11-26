@@ -44,14 +44,14 @@ impl ProviderAdapter for SearchFixtureAdapter {
     /// Reports available so tests can bind threads without probing external binaries.
     fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
         Box::pin(async {
-            ProviderStatus::Available {
-                version: "1.0.0".into(),
-                executable_path: None,
-                auth: ProviderAuthStatus::Authenticated {
+            ProviderStatus::available(
+                "1.0.0",
+                None,
+                ProviderAuthStatus::Authenticated {
                     label: Some("SearchFixture".into()),
                     account: None,
                 },
-            }
+            )
         })
     }
 
@@ -190,11 +190,8 @@ async fn create_search_thread(runtime: &AgentRuntime, workspace: &Path) -> Threa
     runtime
         .create_thread(CreateThread {
             workspace: workspace.to_path_buf(),
-            provider: ProviderSettings {
-                provider: "search-fixture".into(),
-                executable_path: None,
-                server_url: None,
-            },
+            provider: ProviderSettings::new("search-fixture"),
+            instance_id: None,
             permission_mode: None,
             model_id: None,
             reasoning_effort: None,
