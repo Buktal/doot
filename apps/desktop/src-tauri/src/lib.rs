@@ -3,6 +3,7 @@
 
 mod antigravity_auth;
 mod exit;
+mod installer;
 mod ipc;
 mod local_logs;
 mod provider_instances;
@@ -20,6 +21,7 @@ pub fn run() {
         .manage(startup::Startup::default())
         .manage(exit::ExitCoordinator::default())
         .manage(antigravity_auth::AntigravityAuthManager::default())
+        .manage(installer::InstallerManager::default())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             startup::activate(app)
         }))
@@ -48,6 +50,11 @@ pub fn run() {
             antigravity_auth::antigravity_cancel_login,
             antigravity_auth::antigravity_logout,
             antigravity_auth::antigravity_refresh_models,
+            installer::inspect_provider_install_plan,
+            installer::start_provider_install,
+            installer::start_provider_upgrade,
+            installer::cancel_provider_install,
+            installer::get_provider_install_status,
             shell_ipc::shell_host_info,
             shell_ipc::shell_open_log_dir,
             shell_ipc::shell_pick_provider_executable,

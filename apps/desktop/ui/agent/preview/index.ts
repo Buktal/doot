@@ -3,6 +3,12 @@
  * plus explicit test-seeding controls kept separate from production `client.ts` exports.
  */
 import { isTauri } from "@tauri-apps/api/core";
+import type {
+  InstallerSnapshot,
+  InstallPlan,
+  InstallTaskHandle,
+  ProviderInstallProgressEvent,
+} from "../installer";
 import { BROWSER_PREVIEW_UNAVAILABLE_REASON } from "../runtimeConstants";
 import {
   applySettingsPatch,
@@ -92,6 +98,22 @@ let previewSettings: DesktopSettings | null = null;
 const previewDragDropListeners = new Set<
   (event: WindowDragDropEvent) => void
 >();
+const previewInstallProgressListeners = new Set<
+  (event: ProviderInstallProgressEvent) => void
+>();
+let previewInstallPlanOverride:
+  | ((params: {
+      driver: string;
+      instanceId?: string | null;
+    }) => Promise<InstallPlan>)
+  | null = null;
+let previewInstallSnapshot: InstallerSnapshot = {
+  active: null,
+  queued: [],
+  recent: null,
+  logLines: [],
+  logTruncated: false,
+};
 let previewStageAttachmentOverride:
   | ((params: {
       scopeKey: string;
@@ -140,6 +162,42 @@ export function emitPreviewDragDropEvent(event: WindowDragDropEvent): void {
   for (const listener of previewDragDropListeners) {
     listener(event);
   }
+}
+
+// Emits a synthetic provider install/upgrade progress event to preview listeners in tests.
+export function emitPreviewInstallProgressEvent(
+  event: ProviderInstallProgressEvent,
+): void {
+  if (isTauri()) return;
+  for (const listener of previewInstallProgressListeners) {
+    listener(event);
+  }
+}
+
+// Installs an optional test interceptor for preview install plan inspection (non-Tauri tests only).
+export function setPreviewInstallPlanHandler(
+  handler:
+    | ((params: {
+        driver: string;
+        instanceId?: string | null;
+      }) => Promise<InstallPlan>)
+    | null,
+): void {
+  if (isTauri()) return;
+  previewInstallPlanOverride = handler;
+}
+
+// Resets synthetic preview installer state between unit tests.
+export function resetPreviewInstallerState(): void {
+  if (isTauri()) return;
+  previewInstallPlanOverride = null;
+  previewInstallSnapshot = {
+    active: null,
+    queued: [],
+    recent: null,
+    logLines: [],
+    logTruncated: false,
+  };
 }
 
 // Detects the runtime platform when previewed outside Tauri.
@@ -391,6 +449,115 @@ export const previewShellAdapter: ShellTransport = {
       defaultProviderInstanceId: normalized,
     };
     return previewSettings;
+  },
+  inspectProviderInstallPlan: async (params) => {
+    if (previewInstallPlanOverride) {
+      return previewInstallPlanOverride(params);
+    }
+    return {
+      driver: params.driver,
+      instanceId: params.instanceId ?? null,
+      installed: false,
+      binaryPath: null,
+      resolvedPath: null,
+      source: "not_installed",
+      recommendedAction: "install",
+      installChannelLabel:
+        params.driver === "pi" ? "npm global" : "Official Installer",
+      manualGuidance: null,
+    };
+  },
+  startProviderInstall: async (params): Promise<InstallTaskHandle> => {
+    const taskId = crypto.randomUUID();
+    const now = Date.now();
+    const summary = {
+      taskId,
+      driver: params.driver,
+      instanceId: params.instanceId ?? null,
+      action: "install" as const,
+      stage: "failed" as const,
+      lastMessage: BROWSER_PREVIEW_UNAVAILABLE_REASON,
+      error: BROWSER_PREVIEW_UNAVAILABLE_REASON,
+      manualFallback: null,
+      startedAtMs: now,
+      updatedAtMs: now,
+    };
+    previewInstallSnapshot = {
+      ...previewInstallSnapshot,
+      recent: summary,
+      logLines: [BROWSER_PREVIEW_UNAVAILABLE_REASON],
+      logTruncated: false,
+    };
+    emitPreviewInstallProgressEvent({
+      taskId,
+      driver: params.driver,
+      instanceId: params.instanceId ?? null,
+      action: "install",
+      stage: "failed",
+      message: BROWSER_PREVIEW_UNAVAILABLE_REASON,
+      error: BROWSER_PREVIEW_UNAVAILABLE_REASON,
+      manualFallback: null,
+      refreshedStatus: null,
+      timestampMs: now,
+    });
+    return {
+      taskId,
+      driver: params.driver,
+      instanceId: params.instanceId ?? null,
+      action: "install",
+      stage: "running",
+      queuePosition: 0,
+    };
+  },
+  startProviderUpgrade: async (params): Promise<InstallTaskHandle> => {
+    const taskId = crypto.randomUUID();
+    const now = Date.now();
+    const summary = {
+      taskId,
+      driver: params.driver,
+      instanceId: params.instanceId ?? null,
+      action: "upgrade" as const,
+      stage: "failed" as const,
+      lastMessage: BROWSER_PREVIEW_UNAVAILABLE_REASON,
+      error: BROWSER_PREVIEW_UNAVAILABLE_REASON,
+      manualFallback: null,
+      startedAtMs: now,
+      updatedAtMs: now,
+    };
+    previewInstallSnapshot = {
+      ...previewInstallSnapshot,
+      recent: summary,
+      logLines: [BROWSER_PREVIEW_UNAVAILABLE_REASON],
+      logTruncated: false,
+    };
+    emitPreviewInstallProgressEvent({
+      taskId,
+      driver: params.driver,
+      instanceId: params.instanceId ?? null,
+      action: "upgrade",
+      stage: "failed",
+      message: BROWSER_PREVIEW_UNAVAILABLE_REASON,
+      error: BROWSER_PREVIEW_UNAVAILABLE_REASON,
+      manualFallback: null,
+      refreshedStatus: null,
+      timestampMs: now,
+    });
+    return {
+      taskId,
+      driver: params.driver,
+      instanceId: params.instanceId ?? null,
+      action: "upgrade",
+      stage: "running",
+      queuePosition: 0,
+    };
+  },
+  cancelProviderInstall: async () => false,
+  getProviderInstallStatus: async () => previewInstallSnapshot,
+  subscribeProviderInstallProgress: async (onEvent) => {
+    previewInstallProgressListeners.add(onEvent);
+    return () => {
+      previewInstallProgressListeners.delete(onEvent);
+    };
   },
   pickProviderExecutable: async () => null,
   pickWorkspaceDirectory: async () => null,
