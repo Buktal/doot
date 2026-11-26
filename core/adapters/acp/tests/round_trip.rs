@@ -379,6 +379,39 @@ async fn acp_discovers_catalog_switches_config_options_and_passes_slash_commands
     assert_eq!(config_json["model"], "gemini-2.5-flash");
     assert_eq!(config_json["thought"], "high");
 
+    // 3. Switching model and reasoning effort back to Default (`None`) must restore the session's initial defaults.
+    runtime
+        .set_thread_execution_settings(thread, None, Some(None), Some(None))
+        .await
+        .unwrap();
+    let reset = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-config", limit).await;
+    assert_eq!(reset.status, TurnStatus::Completed, "{:?}", reset.error);
+    let reset_json: serde_json::Value = serde_json::from_str(&reset.response).unwrap();
+    assert_eq!(reset_json["model"], "gemini-2.5-pro");
+    assert_eq!(reset_json["thought"], "medium");
+
+    // 4. Switching back to an explicit non-default model/effort continues to work on the same live session.
+    runtime
+        .set_thread_execution_settings(
+            thread,
+            None,
+            Some(Some("gemini-2.5-flash".into())),
+            Some(Some("low".into())),
+        )
+        .await
+        .unwrap();
+    let switched_again =
+        send_complete(&runtime, thread, Uuid::new_v4(), "inspect-config", limit).await;
+    assert_eq!(
+        switched_again.status,
+        TurnStatus::Completed,
+        "{:?}",
+        switched_again.error
+    );
+    let again_json: serde_json::Value = serde_json::from_str(&switched_again.response).unwrap();
+    assert_eq!(again_json["model"], "gemini-2.5-flash");
+    assert_eq!(again_json["thought"], "low");
+
     let slash_turn = send_complete(
         &runtime,
         thread,

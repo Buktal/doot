@@ -66,18 +66,54 @@ function activeSetForScope(scopeKey: string): Set<string> {
   return set;
 }
 
-// Updates one scope's attachment list inside the bounded LRU map.
+// Deletes empty scope entries from `activeStagingByScope` so finished scopes never accumulate.
+function releaseScopeIfIdle(scopeKey: string): void {
+  const activeSet = activeStagingByScope.get(scopeKey);
+  if (activeSet && activeSet.size === 0) {
+    activeStagingByScope.delete(scopeKey);
+  }
+}
+
+// Reports the current number of scopes with active in-flight staging (exposed for upper-bound tests).
+export function getActiveStagingScopeCount(): number {
+  return activeStagingByScope.size;
+}
+
+// Sets or deletes a scope error entry while keeping `scopeErrors` bounded to MAX_CACHED_THREADS.
+function withBoundedScopeError(
+  scopeErrors: Record<string, string | null>,
+  scopeKey: string,
+  error: string | null,
+): Record<string, string | null> {
+  const next = { ...scopeErrors };
+  if (error === null) {
+    delete next[scopeKey];
+    return next;
+  }
+  delete next[scopeKey];
+  next[scopeKey] = error;
+  const keys = Object.keys(next);
+  while (keys.length > MAX_CACHED_THREADS) {
+    const oldest = keys.shift();
+    if (oldest === undefined || oldest === scopeKey) break;
+    delete next[oldest];
+  }
+  return next;
+}
+
+// Updates one scope's attachment list inside the bounded LRU map and prunes errors for evicted scopes.
 function writeScopeItems(
   state: ComposerAttachmentStoreState,
   scopeKey: string,
   nextItems: ComposerAttachmentItem[],
-): Pick<ComposerAttachmentStoreState, "scopes" | "scopeOrder"> {
+): Pick<ComposerAttachmentStoreState, "scopes" | "scopeOrder" | "scopeErrors"> {
   if (nextItems.length === 0) {
     const nextScopes = { ...state.scopes };
     delete nextScopes[scopeKey];
     return {
       scopes: nextScopes,
       scopeOrder: state.scopeOrder.filter((key) => key !== scopeKey),
+      scopeErrors: state.scopeErrors,
     };
   }
   const { record, order } = upsertLruRecord(
@@ -88,7 +124,19 @@ function writeScopeItems(
     scopeKey,
     MAX_CACHED_THREADS,
   );
-  return { scopes: record, scopeOrder: order };
+  // Prune any scope error entries belonging to scopes evicted by the LRU cap.
+  let nextErrors = state.scopeErrors;
+  let pruned = false;
+  for (const prevKey of Object.keys(state.scopes)) {
+    if (!(prevKey in record) && prevKey in nextErrors) {
+      if (!pruned) {
+        nextErrors = { ...nextErrors };
+        pruned = true;
+      }
+      delete nextErrors[prevKey];
+    }
+  }
+  return { scopes: record, scopeOrder: order, scopeErrors: nextErrors };
 }
 
 // Pumps queued attachment staging items for `scopeKey` while respecting concurrency <= 2.
@@ -151,9 +199,14 @@ function pumpScopeQueue(scopeKey: string): void {
             totalBytes > MAX_TURN_ATTACHMENTS_TOTAL_BYTES
               ? "attachments.sizeLimitExceeded"
               : (state.scopeErrors[scopeKey] ?? null);
+          const written = writeScopeItems(state, scopeKey, updated);
           return {
-            ...writeScopeItems(state, scopeKey, updated),
-            scopeErrors: { ...state.scopeErrors, [scopeKey]: nextError },
+            ...written,
+            scopeErrors: withBoundedScopeError(
+              written.scopeErrors,
+              scopeKey,
+              nextError,
+            ),
           };
         });
       } catch (error) {
@@ -175,9 +228,11 @@ function pumpScopeQueue(scopeKey: string): void {
       } finally {
         activeSet.delete(nextQueued.id);
         pumpScopeQueue(scopeKey);
+        releaseScopeIfIdle(scopeKey);
       }
     })();
   }
+  releaseScopeIfIdle(scopeKey);
 }
 
 /** Shared pure in-memory store holding staged composer attachments across Home and open threads. */
@@ -196,10 +251,11 @@ export const useComposerAttachmentStore = create<ComposerAttachmentStoreState>(
       const remainingSlots = MAX_TURN_ATTACHMENTS - existing.length;
       if (remainingSlots <= 0) {
         set((state) => ({
-          scopeErrors: {
-            ...state.scopeErrors,
-            [scopeKey]: "attachments.countLimitExceeded",
-          },
+          scopeErrors: withBoundedScopeError(
+            state.scopeErrors,
+            scopeKey,
+            "attachments.countLimitExceeded",
+          ),
         }));
         return;
       }
@@ -224,13 +280,20 @@ export const useComposerAttachmentStore = create<ComposerAttachmentStoreState>(
         };
       });
 
-      set((state) => ({
-        ...writeScopeItems(state, scopeKey, [...existing, ...added]),
-        scopeErrors: {
-          ...state.scopeErrors,
-          [scopeKey]: overflowed ? "attachments.countLimitExceeded" : null,
-        },
-      }));
+      set((state) => {
+        const written = writeScopeItems(state, scopeKey, [
+          ...existing,
+          ...added,
+        ]);
+        return {
+          ...written,
+          scopeErrors: withBoundedScopeError(
+            written.scopeErrors,
+            scopeKey,
+            overflowed ? "attachments.countLimitExceeded" : null,
+          ),
+        };
+      });
       pumpScopeQueue(scopeKey);
     },
 
@@ -239,10 +302,11 @@ export const useComposerAttachmentStore = create<ComposerAttachmentStoreState>(
       const existing = get().scopes[scopeKey] ?? [];
       if (existing.length >= MAX_TURN_ATTACHMENTS) {
         set((state) => ({
-          scopeErrors: {
-            ...state.scopeErrors,
-            [scopeKey]: "attachments.countLimitExceeded",
-          },
+          scopeErrors: withBoundedScopeError(
+            state.scopeErrors,
+            scopeKey,
+            "attachments.countLimitExceeded",
+          ),
         }));
         return;
       }
@@ -255,10 +319,11 @@ export const useComposerAttachmentStore = create<ComposerAttachmentStoreState>(
         MAX_TURN_ATTACHMENTS_TOTAL_BYTES
       ) {
         set((state) => ({
-          scopeErrors: {
-            ...state.scopeErrors,
-            [scopeKey]: "attachments.sizeLimitExceeded",
-          },
+          scopeErrors: withBoundedScopeError(
+            state.scopeErrors,
+            scopeKey,
+            "attachments.sizeLimitExceeded",
+          ),
         }));
         return;
       }
@@ -284,10 +349,17 @@ export const useComposerAttachmentStore = create<ComposerAttachmentStoreState>(
         order: nextAttachmentOrder++,
       };
 
-      set((state) => ({
-        ...writeScopeItems(state, scopeKey, [...existing, item]),
-        scopeErrors: { ...state.scopeErrors, [scopeKey]: null },
-      }));
+      set((state) => {
+        const written = writeScopeItems(state, scopeKey, [...existing, item]);
+        return {
+          ...written,
+          scopeErrors: withBoundedScopeError(
+            written.scopeErrors,
+            scopeKey,
+            null,
+          ),
+        };
+      });
       pumpScopeQueue(scopeKey);
     },
 
@@ -296,10 +368,11 @@ export const useComposerAttachmentStore = create<ComposerAttachmentStoreState>(
       const existing = get().scopes[scopeKey] ?? [];
       if (existing.length >= MAX_TURN_ATTACHMENTS) {
         set((state) => ({
-          scopeErrors: {
-            ...state.scopeErrors,
-            [scopeKey]: "attachments.countLimitExceeded",
-          },
+          scopeErrors: withBoundedScopeError(
+            state.scopeErrors,
+            scopeKey,
+            "attachments.countLimitExceeded",
+          ),
         }));
         return;
       }
@@ -310,10 +383,11 @@ export const useComposerAttachmentStore = create<ComposerAttachmentStoreState>(
       );
       if (existingBytes + sizeBytes > MAX_TURN_ATTACHMENTS_TOTAL_BYTES) {
         set((state) => ({
-          scopeErrors: {
-            ...state.scopeErrors,
-            [scopeKey]: "attachments.sizeLimitExceeded",
-          },
+          scopeErrors: withBoundedScopeError(
+            state.scopeErrors,
+            scopeKey,
+            "attachments.sizeLimitExceeded",
+          ),
         }));
         return;
       }
@@ -339,10 +413,17 @@ export const useComposerAttachmentStore = create<ComposerAttachmentStoreState>(
         order: nextAttachmentOrder++,
       };
 
-      set((state) => ({
-        ...writeScopeItems(state, scopeKey, [...existing, item]),
-        scopeErrors: { ...state.scopeErrors, [scopeKey]: null },
-      }));
+      set((state) => {
+        const written = writeScopeItems(state, scopeKey, [...existing, item]);
+        return {
+          ...written,
+          scopeErrors: withBoundedScopeError(
+            written.scopeErrors,
+            scopeKey,
+            null,
+          ),
+        };
+      });
       pumpScopeQueue(scopeKey);
     },
 
@@ -369,11 +450,12 @@ export const useComposerAttachmentStore = create<ComposerAttachmentStoreState>(
             remaining.length < MAX_TURN_ATTACHMENTS) ||
           (currentError === "attachments.sizeLimitExceeded" &&
             totalBytes <= MAX_TURN_ATTACHMENTS_TOTAL_BYTES);
+        const written = writeScopeItems(state, scopeKey, remaining);
         return {
-          ...writeScopeItems(state, scopeKey, remaining),
+          ...written,
           scopeErrors: clearLimitError
-            ? { ...state.scopeErrors, [scopeKey]: null }
-            : state.scopeErrors,
+            ? withBoundedScopeError(written.scopeErrors, scopeKey, null)
+            : written.scopeErrors,
         };
       });
     },
@@ -427,10 +509,10 @@ export const useComposerAttachmentStore = create<ComposerAttachmentStoreState>(
       });
     },
 
-    // Sets or clears a scope-level validation/staging error banner.
+    // Sets or clears a scope-level validation/staging error banner while keeping scopeErrors bounded.
     setScopeError: (scopeKey, error) => {
       set((state) => ({
-        scopeErrors: { ...state.scopeErrors, [scopeKey]: error },
+        scopeErrors: withBoundedScopeError(state.scopeErrors, scopeKey, error),
       }));
     },
 

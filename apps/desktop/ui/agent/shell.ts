@@ -56,6 +56,8 @@ export interface ProviderDefaultsPatch {
   lastPermissionMode?: PermissionMode | null;
   lastModelId?: string | null;
   lastReasoningEffort?: string | null;
+  clearModelId?: boolean;
+  clearReasoningEffort?: boolean;
 }
 
 export interface DesktopSettings {
@@ -146,17 +148,21 @@ export function applySettingsPatch(
         ...(patch.providerDefaults.lastPermissionMode !== undefined
           ? { lastPermissionMode: patch.providerDefaults.lastPermissionMode }
           : {}),
-        ...(patch.providerDefaults.lastModelId !== undefined
-          ? {
-              lastModelId: patch.providerDefaults.lastModelId?.trim() || null,
-            }
-          : {}),
-        ...(patch.providerDefaults.lastReasoningEffort !== undefined
-          ? {
-              lastReasoningEffort:
-                patch.providerDefaults.lastReasoningEffort?.trim() || null,
-            }
-          : {}),
+        ...(patch.providerDefaults.clearModelId
+          ? { lastModelId: null }
+          : patch.providerDefaults.lastModelId !== undefined
+            ? {
+                lastModelId: patch.providerDefaults.lastModelId?.trim() || null,
+              }
+            : {}),
+        ...(patch.providerDefaults.clearReasoningEffort
+          ? { lastReasoningEffort: null }
+          : patch.providerDefaults.lastReasoningEffort !== undefined
+            ? {
+                lastReasoningEffort:
+                  patch.providerDefaults.lastReasoningEffort?.trim() || null,
+              }
+            : {}),
       };
       if (hasProviderPreferenceValues(nextEntry)) {
         providers[key] = nextEntry;

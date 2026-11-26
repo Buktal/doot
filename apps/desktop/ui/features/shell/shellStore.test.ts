@@ -3,6 +3,8 @@
  * 256 KiB UTF-8 truncation boundaries, thread-switch retention, and deterministic cleanup on send/archive/delete.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import { seedPreviewSettings } from "@/agent/preview";
+import { DEFAULT_DESKTOP_SETTINGS, getDesktopSettings } from "@/agent/shell";
 import { clearThreadUiState } from "@/features/threads";
 import { useQuestionDraftStore } from "@/features/threads/interactions/questionDraftStore";
 import { MAX_CACHED_THREADS } from "@/lib/utils";
@@ -184,5 +186,43 @@ describe("shellStore bounded in-memory drafts (64 LRU / 256 KiB)", () => {
     expect(useShellStore.getState().threadDraftTruncated["cap-plus-1"]).toBe(
       true,
     );
+  });
+});
+
+describe("shellStore provider execution defaults persistence and reset-to-Default", () => {
+  test("saves model/effort seeds and persists null across reload when reset back to Default", async () => {
+    const saved = await useShellStore
+      .getState()
+      .setProviderExecutionDefaults("codex", {
+        lastPermissionMode: "auto_edit",
+        lastModelId: "gpt-5.4",
+        lastReasoningEffort: "high",
+      });
+    expect(saved).toBe(true);
+    expect(useShellStore.getState().settings.providers.codex).toMatchObject({
+      lastPermissionMode: "auto_edit",
+      lastModelId: "gpt-5.4",
+      lastReasoningEffort: "high",
+    });
+
+    // Reset model and reasoning effort back to Default (`null`).
+    const reset = await useShellStore
+      .getState()
+      .setProviderExecutionDefaults("codex", {
+        lastPermissionMode: "auto_edit",
+        lastModelId: null,
+        lastReasoningEffort: null,
+      });
+    expect(reset).toBe(true);
+
+    // Reload from transport (`getDesktopSettings`) to verify the cleared nulls persisted.
+    const reloaded = await getDesktopSettings();
+    expect(reloaded.providers.codex?.lastPermissionMode).toBe("auto_edit");
+    expect(reloaded.providers.codex?.lastModelId).toBeNull();
+    expect(reloaded.providers.codex?.lastReasoningEffort).toBeNull();
+
+    // Restore clean preview defaults for subsequent tests.
+    seedPreviewSettings({});
+    useShellStore.setState({ settings: DEFAULT_DESKTOP_SETTINGS });
   });
 });

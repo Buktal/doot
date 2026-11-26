@@ -1,0 +1,254 @@
+//! Pre-submit `realpath`-bounded validation for structured workspace references.
+//! Rejects path traversal, drive/absolute paths, `.git` metadata segments, out-of-workspace
+//! symlinks, broken/cyclic symlinks, and unreadable files or directories.
+
+use std::{
+    collections::HashSet,
+    fs,
+    io::ErrorKind,
+    path::{Component, Path, PathBuf},
+};
+
+use doot_provider_api::util::is_within_canonical_root;
+
+use crate::model::{
+    WorkspaceReference, WorkspaceReferenceIssue, WorkspaceReferenceKind,
+    WorkspaceReferenceValidation,
+};
+
+/// Maximum symlink indirection hops inspected when diagnosing a broken or cyclic symlink.
+const MAX_SYMLINK_DIAGNOSTIC_HOPS: usize = 40;
+
+/// Validates one structured workspace reference against an already-canonicalized workspace root.
+pub(super) fn validate_single_reference(
+    canonical_root: &Path,
+    reference: &WorkspaceReference,
+) -> WorkspaceReferenceValidation {
+    let Some(rel_path) = parse_safe_relative_path(&reference.relative_path) else {
+        return invalid_reference(reference, WorkspaceReferenceIssue::OutOfWorkspace);
+    };
+
+    let candidate = canonical_root.join(&rel_path);
+    let metadata = match fs::symlink_metadata(&candidate) {
+        Ok(meta) => meta,
+        Err(error) => {
+            let issue = match error.kind() {
+                ErrorKind::NotFound => WorkspaceReferenceIssue::Missing,
+                _ => WorkspaceReferenceIssue::Unreadable,
+            };
+            return invalid_reference(reference, issue);
+        }
+    };
+
+    let resolved = match dunce::canonicalize(&candidate) {
+        Ok(path) => path,
+        Err(error) => {
+            let issue =
+                classify_canonicalize_failure(canonical_root, &candidate, &metadata, &error);
+            return invalid_reference(reference, issue);
+        }
+    };
+
+    if !is_within_canonical_root(canonical_root, &resolved)
+        || contains_git_metadata_relative(canonical_root, &resolved)
+    {
+        return invalid_reference(reference, WorkspaceReferenceIssue::OutOfWorkspace);
+    }
+
+    verify_readability(reference, &resolved)
+}
+
+/// Checks live filesystem readability on a canonicalized file or directory target.
+fn verify_readability(
+    reference: &WorkspaceReference,
+    resolved: &Path,
+) -> WorkspaceReferenceValidation {
+    if resolved.is_file() {
+        match fs::File::open(resolved) {
+            Ok(_) => valid_reference(reference, WorkspaceReferenceKind::File),
+            Err(error) => invalid_reference(reference, io_error_to_issue(&error)),
+        }
+    } else if resolved.is_dir() {
+        match fs::read_dir(resolved) {
+            Ok(_) => valid_reference(reference, WorkspaceReferenceKind::Directory),
+            Err(error) => invalid_reference(reference, io_error_to_issue(&error)),
+        }
+    } else {
+        invalid_reference(reference, WorkspaceReferenceIssue::Unreadable)
+    }
+}
+
+/// Builds a successful `WorkspaceReferenceValidation` result.
+fn valid_reference(
+    reference: &WorkspaceReference,
+    kind: WorkspaceReferenceKind,
+) -> WorkspaceReferenceValidation {
+    WorkspaceReferenceValidation {
+        relative_path: reference.relative_path.clone(),
+        valid: true,
+        kind: Some(kind),
+        issue: None,
+    }
+}
+
+/// Builds a failed `WorkspaceReferenceValidation` result with a specific diagnostic issue.
+fn invalid_reference(
+    reference: &WorkspaceReference,
+    issue: WorkspaceReferenceIssue,
+) -> WorkspaceReferenceValidation {
+    WorkspaceReferenceValidation {
+        relative_path: reference.relative_path.clone(),
+        valid: false,
+        kind: None,
+        issue: Some(issue),
+    }
+}
+
+/// Maps an I/O open/read failure to `Missing` or `Unreadable`.
+fn io_error_to_issue(error: &std::io::Error) -> WorkspaceReferenceIssue {
+    if error.kind() == ErrorKind::NotFound {
+        WorkspaceReferenceIssue::Missing
+    } else {
+        WorkspaceReferenceIssue::Unreadable
+    }
+}
+
+/// Classifies why `dunce::canonicalize` failed for an existing path (detecting escaped symlinks, cycles, or dangling links).
+fn classify_canonicalize_failure(
+    canonical_root: &Path,
+    candidate: &Path,
+    metadata: &fs::Metadata,
+    error: &std::io::Error,
+) -> WorkspaceReferenceIssue {
+    if metadata.file_type().is_symlink() {
+        let mut current = candidate.to_path_buf();
+        let mut seen = HashSet::new();
+        for _ in 0..MAX_SYMLINK_DIAGNOSTIC_HOPS {
+            if !seen.insert(current.clone()) {
+                return WorkspaceReferenceIssue::Unreadable;
+            }
+            let Ok(target) = fs::read_link(&current) else {
+                break;
+            };
+            let next = if target.is_absolute() {
+                target
+            } else {
+                current
+                    .parent()
+                    .map(|parent| parent.join(&target))
+                    .unwrap_or(target)
+            };
+            let normalized = normalize_lexical_path(&next);
+            if !is_within_canonical_root(canonical_root, &normalized) {
+                return WorkspaceReferenceIssue::OutOfWorkspace;
+            }
+            match fs::symlink_metadata(&normalized) {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    current = normalized;
+                }
+                Ok(_) => break,
+                Err(err) if err.kind() == ErrorKind::NotFound => {
+                    return WorkspaceReferenceIssue::Missing;
+                }
+                Err(_) => return WorkspaceReferenceIssue::Unreadable,
+            }
+        }
+        return WorkspaceReferenceIssue::Unreadable;
+    }
+
+    io_error_to_issue(error)
+}
+
+/// Normalizes `.` and `..` lexically for diagnosing broken symlink targets that do not exist on disk.
+fn normalize_lexical_path(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Parses and validates a clean workspace-relative path, rejecting absolute paths, drive prefixes,
+/// `..` traversal segments, NUL bytes, and `.git` metadata segments.
+pub(super) fn parse_safe_relative_path(raw: &str) -> Option<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return None;
+    }
+    if trimmed.starts_with('/') || trimmed.starts_with('\\') {
+        return None;
+    }
+    // Reject Windows drive-letter or scheme-like prefixes (e.g., `C:\foo` or `C:foo`).
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return None;
+    }
+
+    let normalized = trimmed.replace('\\', "/");
+    let stripped = normalized
+        .strip_prefix("./")
+        .unwrap_or(&normalized)
+        .trim_end_matches('/');
+    if stripped.is_empty() {
+        return None;
+    }
+
+    let mut clean = PathBuf::new();
+    for segment in stripped.split('/') {
+        if segment.is_empty() || segment == "." {
+            continue;
+        }
+        if segment == ".." || is_git_metadata_name(segment) {
+            return None;
+        }
+        clean.push(segment);
+    }
+
+    if clean.as_os_str().is_empty() {
+        return None;
+    }
+    for component in clean.components() {
+        if !matches!(component, Component::Normal(_)) {
+            return None;
+        }
+    }
+    Some(clean)
+}
+
+/// Detects `.git` metadata segments including NTFS trailing dot/space, alternate data stream, and `GIT~1` aliases.
+pub(super) fn is_git_metadata_name(segment: &str) -> bool {
+    let base = segment.split(':').next().unwrap_or(segment);
+    let cleaned = base.trim_end_matches(['.', ' ']);
+    cleaned.eq_ignore_ascii_case(".git") || cleaned.eq_ignore_ascii_case("git~1")
+}
+
+/// Checks whether any relative segment between `canonical_root` and `resolved` targets `.git` metadata.
+pub(super) fn contains_git_metadata_relative(canonical_root: &Path, resolved: &Path) -> bool {
+    let Ok(relative) = resolved.strip_prefix(canonical_root) else {
+        #[cfg(windows)]
+        {
+            let root_str = canonical_root.to_string_lossy().to_lowercase();
+            let res_str = resolved.to_string_lossy().to_lowercase();
+            if let Some(tail) = res_str.strip_prefix(&root_str) {
+                return tail
+                    .split(['\\', '/'])
+                    .filter(|s| !s.is_empty())
+                    .any(is_git_metadata_name);
+            }
+        }
+        return false;
+    };
+    relative
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(part) => part.to_str(),
+            _ => None,
+        })
+        .any(is_git_metadata_name)
+}

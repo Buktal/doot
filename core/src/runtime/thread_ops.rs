@@ -297,9 +297,6 @@ impl AgentRuntime {
                 if let Some((_, updates)) = state.write_leases.remove_queued(thread_id, None) {
                     state.publish_queue_updates(updates);
                 }
-                if state.write_leases.holds_lease(thread_id) {
-                    state.release_write_lease_and_promote(thread_id, None);
-                }
                 if let Some(connection) = state.connections.remove(&thread_id) {
                     connections.push((connection.turn, connection.commands, connection.closed));
                 }
@@ -318,11 +315,20 @@ impl AgentRuntime {
             state.thread_seqs.remove(&thread_id);
             state.subscriptions.remove(&thread_id);
         }
-        let reclaimed_pages = state.store.delete_threads_batch(&target_ids)?;
-        for &thread_id in &target_ids {
-            state.attachments.delete_thread_dir(thread_id);
+        let delete_result = state.store.delete_threads_batch(&target_ids);
+        if delete_result.is_ok() {
+            for &thread_id in &target_ids {
+                state.attachments.delete_thread_dir(thread_id);
+            }
+            state.publish_quota_if_changed();
         }
-        state.publish_quota_if_changed();
+        // Release any held write leases only after provider teardown completes so promoted writers never overlap.
+        for &thread_id in &target_ids {
+            if state.write_leases.holds_lease(thread_id) {
+                state.release_write_lease_and_promote(thread_id, None);
+            }
+        }
+        let reclaimed_pages = delete_result?;
 
         Ok(BatchDeleteThreadsResult {
             deleted_thread_ids: target_ids,
@@ -379,10 +385,6 @@ impl AgentRuntime {
                 stopped_queued = true;
                 state.publish_queue_updates(updates);
             }
-            let held_lease = state.write_leases.holds_lease(thread_id);
-            if held_lease {
-                state.release_write_lease_and_promote(thread_id, None);
-            }
 
             if let Some(connection) = detached {
                 let stopped = connection.turn.is_some() || stopped_queued;
@@ -405,7 +407,8 @@ impl AgentRuntime {
             }
         };
 
-        // Shut down the provider session outside the runtime mutex so its subprocess tree exits cleanly.
+        // Shut down the provider session outside the runtime mutex so its subprocess tree exits cleanly
+        // before the write lease is handed off to the next FIFO waiter on the same workspace directory.
         if let Some((active_turn, commands, closed)) = active_connection {
             teardown_provider_connection(active_turn, commands, closed).await;
         }
@@ -414,9 +417,15 @@ impl AgentRuntime {
         state.deleting_threads.remove(&thread_id);
         state.thread_seqs.remove(&thread_id);
         state.subscriptions.remove(&thread_id);
-        let reclaimed_pages = state.store.delete_thread(thread_id)?;
-        state.attachments.delete_thread_dir(thread_id);
-        state.publish_quota_if_changed();
+        let delete_result = state.store.delete_thread(thread_id);
+        if delete_result.is_ok() {
+            state.attachments.delete_thread_dir(thread_id);
+            state.publish_quota_if_changed();
+        }
+        if state.write_leases.holds_lease(thread_id) {
+            state.release_write_lease_and_promote(thread_id, None);
+        }
+        let reclaimed_pages = delete_result?;
 
         Ok(DeleteThreadResult {
             thread_id,

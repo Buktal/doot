@@ -2,8 +2,10 @@
 //! commands, history pagination, turn submission, interruption, interaction replies, export, and shutdown.
 
 mod catalog;
+mod composer_ops;
 mod connection;
 mod dispatch;
+mod lifecycle;
 mod quota;
 mod state;
 mod thread_ops;
@@ -26,10 +28,7 @@ use crate::{
     diagnostics,
     export::{format_thread_json, format_thread_markdown, sanitize_export_file_name},
     model::*,
-    storage::{
-        HistoryPagePolicy, INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_EXIT_REASON,
-        SearchPolicy, Store, StoredWorkspace,
-    },
+    storage::{HistoryPagePolicy, SearchPolicy, Store, StoredWorkspace},
     time::now_epoch_millis,
     turn::live::{LiveTurnState, StreamingConfig},
     workspace::{canonicalize_local_workspace, inspect_workspace},
@@ -207,73 +206,6 @@ impl AgentRuntime {
         self.inner.reconciled_turns.clone()
     }
 
-    /// Summarizes all currently active turns and pending interaction requests across live connections.
-    pub async fn exit_summary(&self) -> RuntimeExitSummary {
-        let state = self.inner.state.lock().await;
-        let mut active_turns = Vec::new();
-        let mut pending_interactions = Vec::new();
-        let mut thread_ids: Vec<Uuid> = state.connections.keys().copied().collect();
-        thread_ids.sort();
-
-        for thread_id in thread_ids {
-            let Some(connection) = state.connections.get(&thread_id) else {
-                continue;
-            };
-            let thread = state.store.thread(thread_id).ok();
-            let thread_title = thread.as_ref().and_then(|record| record.title.clone());
-            let provider = thread
-                .as_ref()
-                .map(|record| record.provider.provider.clone())
-                .unwrap_or_default();
-
-            if let Some(turn) = connection.turn {
-                active_turns.push(ActiveTurnSummary {
-                    thread_id,
-                    thread_title: thread_title.clone(),
-                    provider,
-                    turn_id: turn.id,
-                    status: turn.status,
-                    pending_requests: connection.requests.len(),
-                });
-            }
-
-            for request in &connection.requests {
-                let (kind, summary) = summarize_interaction_request(request);
-                pending_interactions.push(PendingInteractionSummary {
-                    thread_id,
-                    thread_title: thread_title.clone(),
-                    turn_id: request.turn_id,
-                    request_id: request.id,
-                    kind,
-                    summary,
-                });
-            }
-        }
-
-        for (thread_id, turn_id) in state.write_leases.all_queued() {
-            let thread = state.store.thread(thread_id).ok();
-            let thread_title = thread.as_ref().and_then(|record| record.title.clone());
-            let provider = thread
-                .as_ref()
-                .map(|record| record.provider.provider.clone())
-                .unwrap_or_default();
-            active_turns.push(ActiveTurnSummary {
-                thread_id,
-                thread_title,
-                provider,
-                turn_id,
-                status: TurnStatus::Queued,
-                pending_requests: 0,
-            });
-        }
-
-        RuntimeExitSummary {
-            shutting_down: state.shutting_down,
-            active_turns,
-            pending_interactions,
-        }
-    }
-
     /// Lists all registered provider descriptions.
     pub fn providers(&self) -> Vec<ProviderDescription> {
         self.inner
@@ -337,45 +269,6 @@ impl AgentRuntime {
             .await
             .store
             .remove_workspace(workspace_id)
-    }
-
-    /// Searches files and directories inside a local workspace for `@` reference completion.
-    /// Enforces `realpath` boundary checks, excludes `.git` and ignored dirs, and rescans once on zero hits.
-    pub async fn search_workspace_files(
-        &self,
-        workspace_path: PathBuf,
-        query: String,
-        force_rescan: bool,
-        limit: Option<usize>,
-    ) -> Result<WorkspaceFileSearchResponse, RuntimeError> {
-        let index = self.inner.workspace_file_index.clone();
-        tokio::task::spawn_blocking(move || {
-            let mut guard = index
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            guard.search(&workspace_path, &query, force_rescan, limit)
-        })
-        .await
-        .map_err(|_| {
-            RuntimeError::Io(std::io::Error::other("workspace file search task failed"))
-        })?
-    }
-
-    /// Batch-validates structured workspace references for `realpath` boundary, existence, and readability.
-    pub async fn validate_workspace_references(
-        &self,
-        workspace_path: PathBuf,
-        references: Vec<WorkspaceReference>,
-    ) -> Result<Vec<WorkspaceReferenceValidation>, RuntimeError> {
-        tokio::task::spawn_blocking(move || {
-            validate_workspace_references_sync(&workspace_path, &references)
-        })
-        .await
-        .map_err(|_| {
-            RuntimeError::Io(std::io::Error::other(
-                "workspace reference validation task failed",
-            ))
-        })?
     }
 
     /// Creates and persists a new thread bound to a workspace and provider instance.
@@ -736,65 +629,6 @@ impl AgentRuntime {
         Ok(())
     }
 
-    /// Phase 1: stages one attachment (local file, inline bytes, or oversized text) into `attachments/staged/`.
-    /// Enforces the 1 GiB storage quota read-only gate, 50 MiB limit, and per-scope concurrency of 2.
-    pub async fn stage_attachment(
-        &self,
-        scope_key: String,
-        staging_id: Option<String>,
-        input: StageAttachmentInput,
-    ) -> Result<StagedAttachment, RuntimeError> {
-        {
-            let mut state = self.inner.state.lock().await;
-            state.ensure_not_shutting_down()?;
-            state.ensure_writable_quota()?;
-        }
-        self.inner
-            .attachments
-            .stage(scope_key, staging_id, input)
-            .await
-    }
-
-    /// Cancels an in-flight staging job or deletes an already-staged pending attachment and its sidecar.
-    pub async fn cancel_staged_attachment(&self, attachment_id: &str) -> Result<(), RuntimeError> {
-        let attachments = self.inner.attachments.clone();
-        let id = attachment_id.to_string();
-        tokio::task::spawn_blocking(move || attachments.cancel_staged(&id))
-            .await
-            .map_err(|_| RuntimeError::AttachmentInvalid("取消附件暂存任务失败".into()))?
-    }
-
-    /// Reads an image attachment preview as a `data:<mime>;base64,...` URL from claimed or staged storage.
-    pub async fn get_attachment_preview(
-        &self,
-        thread_id: Option<Uuid>,
-        attachment_id: &str,
-    ) -> Result<Option<String>, RuntimeError> {
-        let attachments = self.inner.attachments.clone();
-        let id = attachment_id.to_string();
-        tokio::task::spawn_blocking(move || attachments.read_preview(thread_id, &id))
-            .await
-            .map_err(|_| RuntimeError::AttachmentInvalid("读取附件预览失败".into()))?
-    }
-
-    /// Sweeps expired staging fragments (>1h `.part`) and unclaimed staged files (>24h).
-    pub async fn sweep_expired_attachments(&self) -> Result<AttachmentSweepReport, RuntimeError> {
-        self.sweep_expired_attachments_with_ttl(STAGED_PART_TTL, STAGED_FILE_TTL)
-            .await
-    }
-
-    /// Sweeps expired staging fragments and unclaimed staged files using explicit TTL thresholds.
-    pub async fn sweep_expired_attachments_with_ttl(
-        &self,
-        part_ttl: Duration,
-        staged_ttl: Duration,
-    ) -> Result<AttachmentSweepReport, RuntimeError> {
-        let attachments = self.inner.attachments.clone();
-        tokio::task::spawn_blocking(move || attachments.sweep_expired(part_ttl, staged_ttl))
-            .await
-            .map_err(|_| RuntimeError::AttachmentInvalid("清理过期暂存附件失败".into()))?
-    }
-
     /// Requests cancellation of an active or queued turn.
     /// Queued turns dequeue and settle immediately as `Interrupted` without waiting on a provider.
     pub async fn interrupt(&self, thread_id: Uuid, turn_id: Uuid) -> Result<(), RuntimeError> {
@@ -884,89 +718,6 @@ impl AgentRuntime {
         state.close_request(thread_id, request_id)
     }
 
-    /// Stops accepting new work, closes pending interactions, waits up to `RUNTIME_SHUTDOWN_DEADLINE`
-    /// for active sessions to exit cleanly, and forcefully settles any remaining turns on timeout.
-    pub async fn shutdown(&self) -> ShutdownOutcome {
-        let connections = {
-            let mut state = self.inner.state.lock().await;
-            state.shutting_down = true;
-            // Drain and settle every queued write turn first so releasing live leases never wakes waiters during exit.
-            let queued = state.write_leases.drain_all_queued();
-            let now_ms = now_epoch_millis();
-            for entry in queued {
-                let _ = state.set_status(
-                    entry.thread_id,
-                    entry.turn_id,
-                    TurnStatus::Interrupted,
-                    None,
-                    Some(INTERRUPTED_UNSTARTED_BY_EXIT_REASON.into()),
-                    None,
-                    Some(now_ms),
-                );
-            }
-            let thread_ids: Vec<Uuid> = state.connections.keys().copied().collect();
-            for thread_id in thread_ids {
-                let _ = state.close_requests(thread_id);
-            }
-            state
-                .connections
-                .values()
-                .map(|connection| (connection.commands.clone(), connection.closed.clone()))
-                .collect::<Vec<_>>()
-        };
-
-        let graceful = tokio::time::timeout(RUNTIME_SHUTDOWN_DEADLINE, async {
-            let mut handles = Vec::with_capacity(connections.len());
-            for (commands, mut closed) in connections {
-                handles.push(tokio::spawn(async move {
-                    let _ = tokio::time::timeout(
-                        Duration::from_secs(2),
-                        commands.send(ProviderCommand::Shutdown),
-                    )
-                    .await;
-                    let _ = closed.changed().await;
-                }));
-            }
-            for handle in handles {
-                let _ = handle.await;
-            }
-        })
-        .await
-        .is_ok();
-
-        let mut forced_turns = 0usize;
-        let mut state = self.inner.state.lock().await;
-        let remaining_threads: Vec<Uuid> = state.connections.keys().copied().collect();
-        for thread_id in remaining_threads {
-            let active_turn = state
-                .connections
-                .get(&thread_id)
-                .and_then(|connection| connection.turn);
-            let _ = state.close_requests(thread_id);
-            if let Some(turn) = active_turn {
-                let reason = if turn.status == TurnStatus::Starting {
-                    INTERRUPTED_UNSTARTED_BY_EXIT_REASON
-                } else {
-                    INTERRUPTED_BY_EXIT_REASON
-                };
-                let _ = state.finish(
-                    thread_id,
-                    turn.id,
-                    TurnStatus::Interrupted,
-                    Some(reason.into()),
-                    None,
-                );
-                forced_turns += 1;
-            }
-            state.connections.remove(&thread_id);
-        }
-
-        ShutdownOutcome {
-            graceful: graceful && forced_turns == 0,
-            forced_turns,
-        }
-    }
-
     /// Resolves a registered provider adapter by identifier.
     fn provider(&self, id: &str) -> Result<Arc<dyn ProviderAdapter>, RuntimeError> {
         self.inner
@@ -974,20 +725,6 @@ impl AgentRuntime {
             .get(id)
             .cloned()
             .ok_or_else(|| RuntimeError::UnknownProvider(id.into()))
-    }
-}
-
-/// Extracts a typed interaction kind and display summary from a pending interaction request.
-fn summarize_interaction_request(request: &InteractionRequest) -> (PendingInteractionKind, String) {
-    match &request.interaction {
-        Interaction::Approval { title, .. } => (PendingInteractionKind::Approval, title.clone()),
-        Interaction::Question { questions } => {
-            let summary = questions
-                .first()
-                .map(|question| question.prompt.clone())
-                .unwrap_or_default();
-            (PendingInteractionKind::Question, summary)
-        }
     }
 }
 

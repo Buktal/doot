@@ -418,10 +418,16 @@ export const useShellStore = create<ShellState>((set, get) => ({
           ? { lastPermissionMode: defaults.lastPermissionMode }
           : {}),
         ...(defaults.lastModelId !== undefined
-          ? { lastModelId: defaults.lastModelId }
+          ? {
+              lastModelId: defaults.lastModelId,
+              clearModelId: defaults.lastModelId === null,
+            }
           : {}),
         ...(defaults.lastReasoningEffort !== undefined
-          ? { lastReasoningEffort: defaults.lastReasoningEffort }
+          ? {
+              lastReasoningEffort: defaults.lastReasoningEffort,
+              clearReasoningEffort: defaults.lastReasoningEffort === null,
+            }
           : {}),
       },
     }),

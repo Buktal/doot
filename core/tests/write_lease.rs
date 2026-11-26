@@ -495,3 +495,198 @@ async fn queued_turn_interrupt_archive_delete_and_shutdown_lifecycle() {
     assert!(!started.contains(&cancel_turn));
     assert!(!started.contains(&shutdown_turn));
 }
+
+/// Test provider whose shutdown teardown blocks on a deterministic barrier so tests can assert
+/// that `delete_thread` never promotes the next FIFO writer before the dying provider finishes exiting.
+struct SlowTeardownLeaseAdapter {
+    active_count: Arc<AtomicUsize>,
+    max_concurrent: Arc<AtomicUsize>,
+    started_tx: mpsc::UnboundedSender<Uuid>,
+    teardown_entered_tx: Arc<Mutex<Option<oneshot::Sender<()>>>>,
+    teardown_release_rx: Arc<Mutex<Option<oneshot::Receiver<()>>>>,
+}
+
+impl SlowTeardownLeaseAdapter {
+    /// Creates an adapter paired with turn-start notifications and teardown barrier channels.
+    fn new() -> (
+        Arc<Self>,
+        mpsc::UnboundedReceiver<Uuid>,
+        oneshot::Receiver<()>,
+        oneshot::Sender<()>,
+    ) {
+        let (started_tx, started_rx) = mpsc::unbounded_channel();
+        let (entered_tx, entered_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        (
+            Arc::new(Self {
+                active_count: Arc::new(AtomicUsize::new(0)),
+                max_concurrent: Arc::new(AtomicUsize::new(0)),
+                started_tx,
+                teardown_entered_tx: Arc::new(Mutex::new(Some(entered_tx))),
+                teardown_release_rx: Arc::new(Mutex::new(Some(release_rx))),
+            }),
+            started_rx,
+            entered_rx,
+            release_tx,
+        )
+    }
+}
+
+impl ProviderAdapter for SlowTeardownLeaseAdapter {
+    fn description(&self) -> ProviderDescription {
+        ProviderDescription {
+            id: "lease-fixture",
+            name: "Slow Teardown Lease Fixture",
+            supports_server_url: false,
+            capabilities: ProviderCapabilities {
+                text_streaming: true,
+                interrupt: true,
+                ..ProviderCapabilities::default()
+            },
+        }
+    }
+
+    fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
+        Box::pin(async {
+            ProviderStatus::Available {
+                version: "1.0.0".into(),
+                executable_path: None,
+                auth: ProviderAuthStatus::Authenticated {
+                    label: Some("Fixture".into()),
+                    account: None,
+                },
+            }
+        })
+    }
+
+    fn connect(&self, _context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>> {
+        let active_count = Arc::clone(&self.active_count);
+        let max_concurrent = Arc::clone(&self.max_concurrent);
+        let started_tx = self.started_tx.clone();
+        let teardown_entered_tx = Arc::clone(&self.teardown_entered_tx);
+        let teardown_release_rx = Arc::clone(&self.teardown_release_rx);
+        Box::pin(async move {
+            let (cmd_tx, mut cmd_rx) = mpsc::channel(16);
+            let (evt_tx, evt_rx) = mpsc::channel(32);
+            tokio::spawn(async move {
+                while let Some(command) = cmd_rx.recv().await {
+                    match command {
+                        ProviderCommand::Start { turn_id, .. } => {
+                            let current = active_count.fetch_add(1, Ordering::SeqCst) + 1;
+                            max_concurrent.fetch_max(current, Ordering::SeqCst);
+                            let _ = evt_tx.send(ProviderEvent::TurnStarted { turn_id }).await;
+                            let _ = started_tx.send(turn_id);
+
+                            // Wait for teardown interrupt/shutdown, then hold the connection open until released.
+                            while let Some(next_cmd) = cmd_rx.recv().await {
+                                if matches!(
+                                    next_cmd,
+                                    ProviderCommand::Interrupt { .. } | ProviderCommand::Shutdown
+                                ) {
+                                    if let Some(tx) = teardown_entered_tx.lock().await.take() {
+                                        let _ = tx.send(());
+                                    }
+                                    if let Some(rx) = teardown_release_rx.lock().await.take() {
+                                        let _ = rx.await;
+                                    }
+                                    active_count.fetch_sub(1, Ordering::SeqCst);
+                                    let _ = evt_tx
+                                        .send(ProviderEvent::TurnFinished {
+                                            turn_id,
+                                            status: TurnStatus::Interrupted,
+                                            error: None,
+                                            failure: None,
+                                        })
+                                        .await;
+                                    return;
+                                }
+                            }
+                            active_count.fetch_sub(1, Ordering::SeqCst);
+                            return;
+                        }
+                        ProviderCommand::Shutdown => return,
+                        ProviderCommand::Respond { .. } | ProviderCommand::Interrupt { .. } => {}
+                    }
+                }
+            });
+            Ok(ProviderSession {
+                commands: cmd_tx,
+                events: evt_rx,
+            })
+        })
+    }
+}
+
+/// Regression test verifying `delete_thread` waits for the deleted holder's provider connection
+/// teardown to finish BEFORE releasing the write lease and promoting the next FIFO writer.
+#[tokio::test]
+async fn delete_thread_waits_for_provider_teardown_before_promoting_next_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+
+    let (adapter, mut started_rx, teardown_entered_rx, teardown_release_tx) =
+        SlowTeardownLeaseAdapter::new();
+    let runtime = AgentRuntime::open(
+        &dir.path().join("runtime.sqlite3"),
+        [Arc::clone(&adapter) as Arc<dyn ProviderAdapter>],
+    )
+    .unwrap();
+
+    let holder_thread = create_thread_with_mode(&runtime, &repo, PermissionMode::Ask).await;
+    let waiter_thread = create_thread_with_mode(&runtime, &repo, PermissionMode::AutoEdit).await;
+    let holder_turn = Uuid::new_v4();
+    let waiter_turn = Uuid::new_v4();
+
+    runtime
+        .send(holder_thread, holder_turn, "hold write lease".into())
+        .await
+        .unwrap();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(3), started_rx.recv())
+            .await
+            .unwrap()
+            .unwrap(),
+        holder_turn
+    );
+
+    runtime
+        .send(waiter_thread, waiter_turn, "queued writer".into())
+        .await
+        .unwrap();
+
+    // Begin deleting the holder while its provider teardown is blocked on the barrier.
+    let runtime_for_delete = runtime.clone();
+    let delete_task = tokio::spawn(async move { runtime_for_delete.delete_thread(holder_thread).await });
+
+    tokio::time::timeout(Duration::from_secs(3), teardown_entered_rx)
+        .await
+        .expect("expected holder teardown to start")
+        .unwrap();
+
+    // While holder teardown is still in progress, the queued waiter must NOT start.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), started_rx.recv())
+            .await
+            .is_err(),
+        "promoted writer started concurrently before deleted holder finished tearing down"
+    );
+    let waiter_snap = runtime.snapshot(waiter_thread).await.unwrap();
+    assert_eq!(waiter_snap.turns[0].status, TurnStatus::Queued);
+    assert_eq!(adapter.max_concurrent.load(Ordering::SeqCst), 1);
+
+    // Release the holder's teardown barrier; now delete completes and the waiter starts with zero overlap.
+    let _ = teardown_release_tx.send(());
+    delete_task.await.unwrap().unwrap();
+
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(3), started_rx.recv())
+            .await
+            .unwrap()
+            .unwrap(),
+        waiter_turn
+    );
+    assert_eq!(adapter.max_concurrent.load(Ordering::SeqCst), 1);
+
+    runtime.shutdown().await;
+}
