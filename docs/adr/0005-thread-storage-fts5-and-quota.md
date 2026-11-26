@@ -8,7 +8,7 @@
 
 - **硬删除 + 增量空间回收（`auto_vacuum = INCREMENTAL`）**：不同于 T3Code 的事件溯源软删，Doot 删除线程时先中止在途轮次与待审批请求、释放子进程，再在事务内硬删除本地线程及其级联轮次、轮次项、执行计划与搜索索引（不删除 Provider CLI 原生历史文件），随后执行分批 `PRAGMA incremental_vacuum` 归还空闲页；既有旧库在 `v4` 迁移打开时执行一次一次性 `PRAGMA auto_vacuum = INCREMENTAL; VACUUM;` 启用增量回收。
 - **SQLite FTS5 `trigram` + 短词有界扫描降级**：复用 `rusqlite` 内置 FTS5 建立无内容 `trigram` 倒排索引，覆盖线程标题、用户提问与助手回复正文（排除庞大易噪的原始工具输出与思考正文）。查询长度 ≥ 3 字符走 FTS5 索引；1–2 字符（常见中文短词）自动降级为有扫描上界（最多 20,000 条最新消息）的子串匹配，避免单连接 SQLite 阻塞。
-- **1 GiB 存储配额只读门禁与单线程导出**：以 `agent.sqlite3` 已用数据页（`(page_count - freelist_count) * page_size`）计量历史占用，85% 预警、1 GiB 触发只读门禁；达限后仅拒绝新建线程与发送新轮次，继续放行历史浏览/分页/搜索、停止在途轮次、轻量元数据整理、单线程导出（Markdown / JSON）及删除清理，用量落回配额以下后无需重启即恢复写入。
+- **1 GiB 存储配额只读门禁与单线程导出**：以 `agent.sqlite3` 已用数据页（`(page_count - freelist_count) * page_size`）计量历史占用（第 12 步起由 [ADR 0006](0006-composer-attachments-permissions-and-write-lease.md) 扩展并入 `attachments/` 已认领附件字节数），85% 预警、1 GiB 触发只读门禁；达限后仅拒绝新建线程与发送新轮次，继续放行历史浏览/分页/搜索、停止在途轮次、轻量元数据整理、单线程导出（Markdown / JSON）及删除清理，用量落回配额以下后无需重启即恢复写入。
 
 ## 权衡与后果
 
