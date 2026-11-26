@@ -10,6 +10,11 @@ import type { ExecutionPlan, FailureDetail, TurnItem } from "@/agent/types";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AnsiOutputBox } from "./AnsiOutputBox";
 import { ExecutionPlanCapsule } from "./ExecutionPlanCapsule";
+import {
+  ThreadHistoryBottomBar,
+  ThreadHistoryTopBar,
+} from "./ThreadHistoryControls";
+import { ThreadSearchBar } from "./ThreadSearchBar";
 import { ToolCallRow } from "./ToolCallRow";
 import { TurnFailureCard } from "./TurnFailureCard";
 import { AssistantMessageRow } from "./TurnMessageRows";
@@ -275,5 +280,77 @@ describe("Step 10 #23 Plan Capsule & Turn Failure UI", () => {
     expect(historicalHtml).not.toContain(
       'data-testid="turn-failure-retry-button"',
     );
+  });
+});
+
+describe("Step 11 #29 History Paging & Mod+F Scope UI", () => {
+  test("renders Mod+F scope notice and load-older action when older history remains unloaded", () => {
+    const partialHtml = renderToStaticMarkup(
+      createElement(ThreadSearchBar, {
+        query: "needle",
+        matchCount: 2,
+        activeMatchIndex: 0,
+        focusNonce: 0,
+        loadedTurnCount: 200,
+        totalTurnCount: 350,
+        hasMoreHistory: true,
+        loadingOlder: false,
+        onLoadOlderHistory: () => {},
+        onQueryChange: () => {},
+        onNext: () => {},
+        onPrev: () => {},
+        onClose: () => {},
+      }),
+    );
+    expect(partialHtml).toContain('data-testid="thread-search-scope-notice"');
+    expect(partialHtml).toContain('data-testid="thread-search-load-older"');
+    expect(partialHtml).toContain("200");
+    expect(partialHtml).toContain("350");
+
+    const fullHtml = renderToStaticMarkup(
+      createElement(ThreadSearchBar, {
+        query: "needle",
+        matchCount: 2,
+        activeMatchIndex: 0,
+        focusNonce: 0,
+        loadedTurnCount: 200,
+        totalTurnCount: 200,
+        hasMoreHistory: false,
+        onQueryChange: () => {},
+        onNext: () => {},
+        onPrev: () => {},
+        onClose: () => {},
+      }),
+    );
+    expect(fullHtml).not.toContain('data-testid="thread-search-scope-notice"');
+  });
+
+  test("renders top older-history bar and bottom anchored-window controls", () => {
+    const topHtml = renderToStaticMarkup(
+      createElement(ThreadHistoryTopBar, {
+        loadedTurnCount: 200,
+        totalTurnCount: 450,
+        hasMoreHistory: true,
+        loadingOlder: false,
+        historyError: null,
+        onLoadOlder: () => {},
+      }),
+    );
+    expect(topHtml).toContain('data-testid="timeline-history-top-bar"');
+    expect(topHtml).toContain('data-testid="load-older-history-button"');
+    expect(topHtml).toContain("200");
+    expect(topHtml).toContain("450");
+
+    const bottomHtml = renderToStaticMarkup(
+      createElement(ThreadHistoryBottomBar, {
+        hasNewerHistory: true,
+        loadingNewer: false,
+        onLoadNewer: () => {},
+        onJumpToLatest: () => {},
+      }),
+    );
+    expect(bottomHtml).toContain('data-testid="timeline-history-bottom-bar"');
+    expect(bottomHtml).toContain('data-testid="load-newer-history-button"');
+    expect(bottomHtml).toContain('data-testid="jump-to-latest-history-button"');
   });
 });

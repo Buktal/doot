@@ -5,8 +5,11 @@
  */
 import { describe, expect, test } from "bun:test";
 import {
+  appendHistoryPage,
   applyStreamMessage,
   MAX_CACHED_THREAD_PROJECTIONS,
+  prependHistoryPage,
+  reconcileIncomingSnapshot,
   turnItemDetailKey,
 } from "./projection";
 import {
@@ -15,7 +18,9 @@ import {
 } from "./projectionStore";
 import type {
   ExecutionPlan,
+  HistoryPageDirection,
   StreamMessage,
+  ThreadHistoryPage,
   ThreadSnapshot,
   Turn,
   TurnItem,
@@ -30,6 +35,9 @@ function makeSnapshot(
   turns: Turn[] = [],
   title: string | null = null,
   plan: ExecutionPlan | null = null,
+  paging?: Partial<
+    Pick<ThreadSnapshot, "olderCursor" | "hasMoreHistory" | "totalTurnCount">
+  >,
 ): ThreadSnapshot {
   return {
     thread: {
@@ -49,6 +57,9 @@ function makeSnapshot(
     turns,
     requests: [],
     plan,
+    olderCursor: paging?.olderCursor ?? null,
+    hasMoreHistory: paging?.hasMoreHistory ?? false,
+    totalTurnCount: paging?.totalTurnCount ?? turns.length,
   };
 }
 
@@ -90,6 +101,14 @@ function createFakeTransport() {
   }> = [];
   const snapshots = new Map<string, ThreadSnapshot>();
   const itemDetails = new Map<string, TurnItemDetail>();
+  const historyPages = new Map<string, ThreadHistoryPage>();
+  const anchorPages = new Map<string, ThreadHistoryPage>();
+  const historyPageCalls: Array<{
+    threadId: string;
+    cursor: string;
+    direction?: HistoryPageDirection;
+  }> = [];
+  const anchorCalls: Array<{ threadId: string; turnId: string }> = [];
   let failNextSubscribe: Error | null = null;
   let failNextDetail: Error | null = null;
 
@@ -124,6 +143,24 @@ function createFakeTransport() {
       }
       return found;
     },
+    async getThreadHistoryPage(params) {
+      historyPageCalls.push(params);
+      const key = `${params.threadId}:${params.direction ?? "older"}:${params.cursor}`;
+      const found = historyPages.get(key);
+      if (!found) {
+        throw new Error(`Missing history page for ${key}`);
+      }
+      return found;
+    },
+    async getThreadHistoryAroundTurn(params) {
+      anchorCalls.push(params);
+      const key = `${params.threadId}:${params.turnId}`;
+      const found = anchorPages.get(key);
+      if (!found) {
+        throw new Error(`Missing anchor page for ${key}`);
+      }
+      return found;
+    },
     async getTurnItemDetail(params) {
       detailCalls.push(params);
       if (failNextDetail) {
@@ -146,7 +183,11 @@ function createFakeTransport() {
     unsubscribeCalls,
     snapshotCalls,
     detailCalls,
+    historyPageCalls,
+    anchorCalls,
     snapshots,
+    historyPages,
+    anchorPages,
     itemDetails,
     push(threadId: string, message: StreamMessage) {
       listeners.get(threadId)?.(message);
@@ -735,6 +776,12 @@ describe("ThreadProjectionStore", () => {
           makeTurn("u1", "hi", "done", "completed"),
         ]);
       },
+      async getThreadHistoryPage() {
+        throw new Error("unused");
+      },
+      async getThreadHistoryAroundTurn() {
+        throw new Error("unused");
+      },
       async getTurnItemDetail() {
         throw new Error("unused");
       },
@@ -802,6 +849,12 @@ describe("ThreadProjectionStore", () => {
         return new Promise<ThreadSnapshot>((resolve) => {
           pendingFetch.resolve = resolve;
         });
+      },
+      async getThreadHistoryPage() {
+        throw new Error("unused");
+      },
+      async getThreadHistoryAroundTurn() {
+        throw new Error("unused");
       },
       async getTurnItemDetail() {
         throw new Error("unused");
@@ -874,6 +927,12 @@ describe("ThreadProjectionStore", () => {
       async fetchThreadSnapshot() {
         return fetchedSnapshot;
       },
+      async getThreadHistoryPage() {
+        throw new Error("unused");
+      },
+      async getThreadHistoryAroundTurn() {
+        throw new Error("unused");
+      },
       async getTurnItemDetail() {
         throw new Error("unused");
       },
@@ -909,5 +968,251 @@ describe("ThreadProjectionStore", () => {
     expect(store.getState().projections.t1).toBeUndefined();
     expect(store.getState().projections.t2).toBeDefined();
     expect(fake.unsubscribeCalls[fake.unsubscribeCalls.length - 1]).toBe("t1");
+  });
+
+  test("prepends older history pages without duplicates/reordering and preserves loaded prefix across 512-event lag snapshot recovery", async () => {
+    const fake = createFakeTransport();
+    const t1 = makeTurn("turn-1", "p1", "r1", "completed");
+    const t2 = makeTurn("turn-2", "p2", "r2", "completed");
+    const t3 = makeTurn("turn-3", "p3", "r3", "completed");
+    const t4 = makeTurn("turn-4", "p4", "r4", "completed");
+    const t5Live = makeTurn("turn-5", "p5", "streaming-done", "running");
+
+    // Initial latest snapshot contains turns 3..4 with olderCursor pointing before turn-3.
+    fake.snapshots.set(
+      "t-paged",
+      makeSnapshot("t-paged", 10, [t3, t4], "Long thread", null, {
+        olderCursor: "v1:3:turn-3",
+        hasMoreHistory: true,
+        totalTurnCount: 4,
+      }),
+    );
+    // Older page includes an intentional overlap on turn-3 to verify deduplication.
+    fake.historyPages.set("t-paged:older:v1:3:turn-3", {
+      threadId: "t-paged",
+      seq: 12,
+      turns: [t1, t2, t3],
+      olderCursor: null,
+      hasMoreHistory: false,
+      newerCursor: "v1:3:turn-3",
+      hasNewerHistory: true,
+      totalTurnCount: 4,
+      anchorTurnId: null,
+    });
+
+    const store = createThreadProjectionStore(fake.transport);
+    await store.getState().activateThread("t-paged");
+    expect(
+      store.getState().projections["t-paged"]?.snapshot?.turns.map((t) => t.id),
+    ).toEqual(["turn-3", "turn-4"]);
+
+    const loaded = await store.getState().loadOlderHistory("t-paged");
+    expect(loaded).toBe(true);
+    const afterPrepend = store.getState().projections["t-paged"]?.snapshot;
+    expect(afterPrepend?.turns.map((t) => t.id)).toEqual([
+      "turn-1",
+      "turn-2",
+      "turn-3",
+      "turn-4",
+    ]);
+    // Out-of-band page load never mutates stream seq.
+    expect(afterPrepend?.seq).toBe(10);
+    expect(afterPrepend?.hasMoreHistory).toBe(false);
+    expect(afterPrepend?.olderCursor).toBeNull();
+
+    // Simulate 512+ event lag: backend pushes a fresh latest-page snapshot (turns 4..5, seq 530).
+    // Reconciliation must preserve turns 1..3 while adopting authoritative turns 4..5 and seq 530.
+    fake.push("t-paged", {
+      type: "snapshot",
+      snapshot: makeSnapshot(
+        "t-paged",
+        530,
+        [t4, t5Live],
+        "Long thread",
+        null,
+        {
+          olderCursor: "v1:4:turn-4",
+          hasMoreHistory: true,
+          totalTurnCount: 5,
+        },
+      ),
+    });
+
+    const reconciled = store.getState().projections["t-paged"]?.snapshot;
+    expect(reconciled?.seq).toBe(530);
+    expect(reconciled?.turns.map((t) => t.id)).toEqual([
+      "turn-1",
+      "turn-2",
+      "turn-3",
+      "turn-4",
+      "turn-5",
+    ]);
+    expect(reconciled?.turns[4]?.response).toBe("streaming-done");
+    expect(reconciled?.hasMoreHistory).toBe(false);
+    expect(reconciled?.totalTurnCount).toBe(5);
+  });
+
+  test("loads anchored history window for cross-page jump, steps newer, and returns cleanly to latest live snapshot", async () => {
+    const fake = createFakeTransport();
+    const turns = Array.from({ length: 6 }, (_, i) =>
+      makeTurn(`turn-${i + 1}`, `p${i + 1}`, `r${i + 1}`, "completed"),
+    );
+
+    fake.snapshots.set(
+      "t-anchor",
+      makeSnapshot("t-anchor", 20, turns.slice(4, 6), "Anchored", null, {
+        olderCursor: "v1:5:turn-5",
+        hasMoreHistory: true,
+        totalTurnCount: 6,
+      }),
+    );
+    fake.anchorPages.set("t-anchor:turn-2", {
+      threadId: "t-anchor",
+      seq: 20,
+      turns: turns.slice(1, 3),
+      olderCursor: "v1:2:turn-2",
+      hasMoreHistory: true,
+      newerCursor: "v1:3:turn-3",
+      hasNewerHistory: true,
+      totalTurnCount: 6,
+      anchorTurnId: "turn-2",
+    });
+    fake.historyPages.set("t-anchor:newer:v1:3:turn-3", {
+      threadId: "t-anchor",
+      seq: 20,
+      turns: turns.slice(3, 5),
+      olderCursor: "v1:4:turn-4",
+      hasMoreHistory: true,
+      newerCursor: "v1:5:turn-5",
+      hasNewerHistory: true,
+      totalTurnCount: 6,
+      anchorTurnId: null,
+    });
+
+    const store = createThreadProjectionStore(fake.transport);
+    await store.getState().activateThread("t-anchor");
+
+    const ok = await store
+      .getState()
+      .loadHistoryAroundTurn("t-anchor", "turn-2");
+    expect(ok).toBe(true);
+    let proj = store.getState().projections["t-anchor"];
+    expect(proj?.snapshot?.turns.map((t) => t.id)).toEqual([
+      "turn-2",
+      "turn-3",
+    ]);
+    expect(proj?.hasNewerHistory).toBe(true);
+    expect(proj?.anchoredTurnId).toBe("turn-2");
+
+    // Live events for turns outside the detached anchored window advance seq without triggering gap recovery.
+    fake.push("t-anchor", {
+      type: "event",
+      seq: 21,
+      change: {
+        type: "turnAdded",
+        turn: makeTurn("turn-7", "live", "", "starting"),
+      },
+    });
+    proj = store.getState().projections["t-anchor"];
+    expect(proj?.snapshot?.seq).toBe(21);
+    expect(proj?.snapshot?.totalTurnCount).toBe(7);
+    expect(proj?.gapRecoveries).toBe(0);
+    expect(proj?.snapshot?.turns.map((t) => t.id)).toEqual([
+      "turn-2",
+      "turn-3",
+    ]);
+
+    // Step forward (newer) from the anchor window.
+    const stepped = await store.getState().loadNewerHistory("t-anchor");
+    expect(stepped).toBe(true);
+    proj = store.getState().projections["t-anchor"];
+    expect(proj?.snapshot?.turns.map((t) => t.id)).toEqual([
+      "turn-2",
+      "turn-3",
+      "turn-4",
+      "turn-5",
+    ]);
+    expect(proj?.hasNewerHistory).toBe(true);
+
+    // Jump back to latest resets anchor state cleanly.
+    fake.snapshots.set(
+      "t-anchor",
+      makeSnapshot("t-anchor", 22, turns.slice(4, 6), "Anchored", null, {
+        olderCursor: "v1:5:turn-5",
+        hasMoreHistory: true,
+        totalTurnCount: 7,
+      }),
+    );
+    await store.getState().jumpToLatestHistory("t-anchor");
+    proj = store.getState().projections["t-anchor"];
+    expect(proj?.hasNewerHistory).toBe(false);
+    expect(proj?.newerCursor).toBeNull();
+    expect(proj?.anchoredTurnId).toBeNull();
+    expect(proj?.snapshot?.turns.map((t) => t.id)).toEqual([
+      "turn-5",
+      "turn-6",
+    ]);
+  });
+
+  test("pure prepend/append/reconcile helpers preserve invariants without mutating inputs", () => {
+    const t1 = makeTurn("t1", "a", "1", "completed");
+    const t2 = makeTurn("t2", "b", "2", "completed");
+    const t3 = makeTurn("t3", "c", "3", "completed");
+    const base = makeSnapshot("th", 5, [t2], null, null, {
+      olderCursor: "v1:2:t2",
+      hasMoreHistory: true,
+      totalTurnCount: 3,
+    });
+    const prepended = prependHistoryPage(base, {
+      threadId: "th",
+      seq: 5,
+      turns: [t1],
+      olderCursor: null,
+      hasMoreHistory: false,
+      newerCursor: "v1:1:t1",
+      hasNewerHistory: true,
+      totalTurnCount: 3,
+      anchorTurnId: null,
+    });
+    expect(prepended.turns.map((t) => t.id)).toEqual(["t1", "t2"]);
+    expect(base.turns.map((t) => t.id)).toEqual(["t2"]);
+
+    const appended = appendHistoryPage(prepended, {
+      threadId: "th",
+      seq: 5,
+      turns: [t2, t3],
+      olderCursor: "v1:2:t2",
+      hasMoreHistory: true,
+      newerCursor: null,
+      hasNewerHistory: false,
+      totalTurnCount: 3,
+      anchorTurnId: null,
+    });
+    expect(appended.snapshot.turns.map((t) => t.id)).toEqual([
+      "t1",
+      "t2",
+      "t3",
+    ]);
+    expect(appended.hasNewerHistory).toBe(false);
+
+    // Non-overlapping incoming snapshot replaces wholesale without leaving a hidden gap.
+    const disjoint = makeSnapshot(
+      "th",
+      99,
+      [makeTurn("t99", "z", "99", "completed")],
+      null,
+      null,
+      {
+        olderCursor: "v1:99:t99",
+        hasMoreHistory: true,
+        totalTurnCount: 100,
+      },
+    );
+    const replaced = reconcileIncomingSnapshot(
+      appended.snapshot,
+      disjoint,
+      false,
+    );
+    expect(replaced.turns.map((t) => t.id)).toEqual(["t99"]);
   });
 });

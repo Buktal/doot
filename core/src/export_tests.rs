@@ -239,6 +239,12 @@ async fn exports_220_turn_thread_completely_as_markdown_and_json() {
         .unwrap();
     wait_turn_done(&runtime, thread.id, rich_turn_id).await;
 
+    // Confirm paginated snapshot is capped at 200 turns while full export still returns all 220 turns.
+    let snap = runtime.snapshot(thread.id).await.unwrap();
+    assert_eq!(snap.turns.len(), 200);
+    assert!(snap.has_more_history);
+    assert_eq!(snap.total_turn_count, 220);
+
     // Markdown export assertions.
     let md = runtime
         .export_thread_content(thread.id, ThreadExportFormat::Markdown)

@@ -8,6 +8,8 @@ mod export;
 mod export_tests;
 mod failure;
 #[cfg(test)]
+mod history_paging_tests;
+#[cfg(test)]
 mod interaction_tests;
 mod live;
 pub mod model;
@@ -16,6 +18,7 @@ mod storage_quota;
 #[cfg(test)]
 mod storage_quota_tests;
 mod store;
+mod store_history;
 mod store_threads;
 #[cfg(test)]
 mod streaming_tests;
@@ -53,6 +56,8 @@ pub use storage_quota::{
 };
 use storage_quota::QUOTA_EVENT_CAPACITY;
 use store::{Store, StoredWorkspace};
+use store_history::HistoryPagePolicy;
+pub use store_history::{HISTORY_PAGE_MAX_BYTES, HISTORY_PAGE_MAX_TURNS};
 pub use store_threads::MAX_THREAD_TITLE_CHARS;
 pub use terminal::{MAX_SNAPSHOT_PREVIEW_BYTES, MAX_STRUCTURED_ITEM_BYTES, MAX_TOOL_OUTPUT_BYTES};
 use tokio::sync::{Mutex, broadcast, mpsc, watch};
@@ -384,6 +389,58 @@ impl AgentRuntime {
             return Err(RuntimeError::ThreadNotFound);
         }
         state.snapshot(thread_id)
+    }
+
+    /// Loads one bounded historical turn page strictly older or newer than `cursor`.
+    pub async fn get_thread_history_page(
+        &self,
+        thread_id: Uuid,
+        cursor: String,
+        direction: HistoryPageDirection,
+    ) -> Result<ThreadHistoryPage, RuntimeError> {
+        let mut state = self.inner.state.lock().await;
+        if state.deleting_threads.contains(&thread_id) {
+            return Err(RuntimeError::ThreadNotFound);
+        }
+        state.flush_pending_deltas(thread_id)?;
+        let seq = state.current_seq(thread_id)?;
+        let live_turn = state
+            .live_turns
+            .get(&thread_id)
+            .map(|live| live.to_snapshot_turn());
+        state.store.history_page(
+            thread_id,
+            &cursor,
+            direction,
+            seq,
+            live_turn.as_ref(),
+            HistoryPagePolicy::default(),
+        )
+    }
+
+    /// Loads a bounded contiguous history window anchored on `turn_id` for cross-page search jumps.
+    pub async fn get_thread_history_around_turn(
+        &self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+    ) -> Result<ThreadHistoryPage, RuntimeError> {
+        let mut state = self.inner.state.lock().await;
+        if state.deleting_threads.contains(&thread_id) {
+            return Err(RuntimeError::ThreadNotFound);
+        }
+        state.flush_pending_deltas(thread_id)?;
+        let seq = state.current_seq(thread_id)?;
+        let live_turn = state
+            .live_turns
+            .get(&thread_id)
+            .map(|live| live.to_snapshot_turn());
+        state.store.history_around_turn(
+            thread_id,
+            turn_id,
+            seq,
+            live_turn.as_ref(),
+            HistoryPagePolicy::default(),
+        )
     }
 
     /// Loads the full retained payload (up to 64 KiB / 32 KiB) of one reasoning or tool item on demand.
@@ -749,7 +806,7 @@ impl State {
         Ok(())
     }
 
-    /// Builds a consistent snapshot by flushing queued deltas and overlaying live active turn state onto SQLite.
+    /// Builds a consistent bounded latest-page snapshot by flushing queued deltas and overlaying live active turn state.
     fn snapshot(&mut self, thread_id: Uuid) -> Result<ThreadSnapshot, RuntimeError> {
         self.flush_pending_deltas(thread_id)?;
         let requests = self
@@ -757,24 +814,23 @@ impl State {
             .get(&thread_id)
             .map(|connection| connection.requests.clone())
             .unwrap_or_default();
-        let mut snapshot = self.store.snapshot(thread_id, requests)?;
+        let live_turn = self
+            .live_turns
+            .get(&thread_id)
+            .map(|live| live.to_snapshot_turn());
+        let mut snapshot = self.store.snapshot_page(
+            thread_id,
+            requests,
+            live_turn.as_ref(),
+            HistoryPagePolicy::default(),
+        )?;
         if let Some(&mem_seq) = self.thread_seqs.get(&thread_id) {
             snapshot.seq = snapshot.seq.max(mem_seq);
         }
-        if let Some(live) = self.live_turns.get(&thread_id) {
-            let live_turn = live.to_snapshot_turn();
-            if let Some(slot) = snapshot
-                .turns
-                .iter_mut()
-                .find(|turn| turn.id == live_turn.id)
-            {
-                *slot = live_turn;
-            } else {
-                snapshot.turns.push(live_turn);
-            }
-            if let Some(plan) = &live.latest_plan {
-                snapshot.plan = Some(plan.clone());
-            }
+        if let Some(live) = self.live_turns.get(&thread_id)
+            && let Some(plan) = &live.latest_plan
+        {
+            snapshot.plan = Some(plan.clone());
         }
         Ok(snapshot)
     }

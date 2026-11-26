@@ -13,9 +13,10 @@ use doot_agent_runtime::{
     AgentRuntime, RuntimeError, diagnostics,
     model::{
         ArchivedThreadsQuery, BatchDeleteThreadsResult, BatchThreadDeletePreview, CreateThread,
-        DeleteThreadResult, InteractionReply, ProviderDescription, ProviderSettings,
-        ProviderStatus, StorageQuotaStatus, StreamMessage, Thread, ThreadDeletePreview,
-        ThreadExportFormat, ThreadExportResult, ThreadSnapshot, TurnItemDetail, Workspace,
+        DeleteThreadResult, HistoryPageDirection, InteractionReply, ProviderDescription,
+        ProviderSettings, ProviderStatus, StorageQuotaStatus, StreamMessage, Thread,
+        ThreadDeletePreview, ThreadExportFormat, ThreadExportResult, ThreadHistoryPage,
+        ThreadSnapshot, TurnItemDetail, Workspace,
     },
 };
 
@@ -371,6 +372,37 @@ pub async fn agent_snapshot(
     runtime.snapshot(thread_id).await.map_err(ipc_error)
 }
 
+/// Fetches one bounded historical turn page strictly older or newer than `cursor`.
+#[tauri::command]
+pub async fn agent_get_thread_history_page(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_id: Uuid,
+    cursor: String,
+    direction: Option<HistoryPageDirection>,
+) -> Result<ThreadHistoryPage, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .get_thread_history_page(thread_id, cursor, direction.unwrap_or_default())
+        .await
+        .map_err(ipc_error)
+}
+
+/// Fetches a bounded contiguous history window centered on `turn_id` for cross-page search jumps.
+#[tauri::command]
+pub async fn agent_get_thread_history_around_turn(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_id: Uuid,
+    turn_id: Uuid,
+) -> Result<ThreadHistoryPage, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .get_thread_history_around_turn(thread_id, turn_id)
+        .await
+        .map_err(ipc_error)
+}
+
 /// Fetches the full retained payload (up to 64 KiB / 32 KiB) of one historical reasoning or tool item on demand.
 #[tauri::command]
 pub async fn agent_get_turn_item_detail(
@@ -498,6 +530,9 @@ mod tests {
                 turns: vec![],
                 requests: vec![],
                 plan: None,
+                older_cursor: None,
+                has_more_history: false,
+                total_turn_count: 0,
             },
         };
         let snapshot_json = serde_json::to_value(&snapshot_msg).unwrap();

@@ -374,6 +374,9 @@ function buildRichSamplesThread(thread: Thread): {
       ],
       requests: [],
       plan,
+      olderCursor: null,
+      hasMoreHistory: false,
+      totalTurnCount: 4,
     },
     itemDetails: {
       ...exactCap.itemDetails,
@@ -422,6 +425,9 @@ function buildSecurityThread(thread: Thread): ThreadSnapshot {
     ],
     requests: [],
     plan: null,
+    olderCursor: null,
+    hasMoreHistory: false,
+    totalTurnCount: 1,
   };
 }
 
@@ -603,7 +609,16 @@ function buildLongStreamThread(thread: Thread): ThreadSnapshot {
     completedAt: null,
   });
 
-  return { thread, seq: 100, turns, requests: [], plan: null };
+  return {
+    thread,
+    seq: 100,
+    turns,
+    requests: [],
+    plan: null,
+    olderCursor: null,
+    hasMoreHistory: false,
+    totalTurnCount: turns.length,
+  };
 }
 
 // Builds the complete multi-thread Playwright preview seed with configurable initial theme and active thread.
@@ -708,6 +723,9 @@ export function buildStep10PreviewSeed(options: {
           ],
           requests: [],
           plan: null,
+          olderCursor: null,
+          hasMoreHistory: false,
+          totalTurnCount: 1,
         },
       },
     },

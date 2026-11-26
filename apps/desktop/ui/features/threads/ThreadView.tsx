@@ -92,7 +92,13 @@ export function ThreadView({
   const { t, i18n } = useTranslation();
   const platform = useShellStore((state) => state.hostInfo.platform);
   const draft = useShellStore((state) => state.threadDrafts[thread.id] ?? "");
+  const draftTruncated = useShellStore((state) =>
+    Boolean(state.threadDraftTruncated[thread.id]),
+  );
   const setThreadDraft = useShellStore((state) => state.setThreadDraft);
+  const dismissThreadDraftTruncated = useShellStore(
+    (state) => state.dismissThreadDraftTruncated,
+  );
   const sendError = useShellStore(
     (state) => state.threadSendErrors[thread.id] ?? null,
   );
@@ -115,6 +121,13 @@ export function ThreadView({
   const projectedThread = snapshot?.thread ?? thread;
   const isArchived = projectedThread.archivedAt !== null;
   const turns = snapshot?.turns ?? [];
+  const totalTurnCount = snapshot?.totalTurnCount ?? turns.length;
+  const hasMoreHistory = snapshot?.hasMoreHistory ?? false;
+  const hasNewerHistory = projection?.hasNewerHistory ?? false;
+  const loadingOlder = projection?.loadingOlder ?? false;
+  const loadingNewer = projection?.loadingNewer ?? false;
+  const historyError = projection?.historyError ?? null;
+  const anchoredTurnId = projection?.anchoredTurnId ?? null;
   const pendingRequests = snapshot?.requests ?? [];
   const executionPlan = snapshot?.plan ?? null;
   const activeTurn = getActiveTurn(snapshot);
@@ -178,6 +191,21 @@ export function ThreadView({
     },
     [matches.length],
   );
+
+  // Requests the next older history page for this thread from the runtime projection store.
+  const handleLoadOlderHistory = useCallback(() => {
+    void threadProjectionStore.getState().loadOlderHistory(thread.id);
+  }, [thread.id]);
+
+  // Requests the next newer history page when viewing an anchored historical window.
+  const handleLoadNewerHistory = useCallback(() => {
+    void threadProjectionStore.getState().loadNewerHistory(thread.id);
+  }, [thread.id]);
+
+  // Returns an anchored historical window back to the latest live snapshot.
+  const handleJumpToLatestHistory = useCallback(() => {
+    void threadProjectionStore.getState().jumpToLatestHistory(thread.id);
+  }, [thread.id]);
 
   // Updates search query and jumps to the first match when non-empty.
   const handleSearchQueryChange = useCallback((nextQuery: string) => {
@@ -447,6 +475,12 @@ export function ThreadView({
               matchCount={matches.length}
               activeMatchIndex={effectiveActiveMatchIndex}
               focusNonce={searchFocusNonce}
+              loadedTurnCount={turns.length}
+              totalTurnCount={totalTurnCount}
+              hasMoreHistory={hasMoreHistory}
+              hasNewerHistory={hasNewerHistory}
+              loadingOlder={loadingOlder}
+              onLoadOlderHistory={handleLoadOlderHistory}
               onQueryChange={handleSearchQueryChange}
               onNext={() => stepSearch(1)}
               onPrev={() => stepSearch(-1)}
@@ -560,6 +594,17 @@ export function ThreadView({
           matches={matches}
           activeMatchIndex={effectiveActiveMatchIndex}
           jumpNonce={searchJumpNonce}
+          loadedTurnCount={turns.length}
+          totalTurnCount={totalTurnCount}
+          hasMoreHistory={hasMoreHistory}
+          hasNewerHistory={hasNewerHistory}
+          loadingOlder={loadingOlder}
+          loadingNewer={loadingNewer}
+          historyError={historyError}
+          anchoredTurnId={anchoredTurnId}
+          onLoadOlderHistory={handleLoadOlderHistory}
+          onLoadNewerHistory={handleLoadNewerHistory}
+          onJumpToLatestHistory={handleJumpToLatestHistory}
         />
       ) : (
         <EmptyThreadOverview
@@ -657,6 +702,25 @@ export function ThreadView({
           </div>
         ) : (
           <div className="mx-auto flex w-full max-w-3xl flex-col rounded-2xl border border-border bg-panel shadow-composer-soft transition-colors focus-within:border-border-hover">
+            {draftTruncated && (
+              <div
+                data-testid="draft-truncated-notice"
+                className="flex items-start justify-between gap-2 border-b border-border-subtle bg-warning-surface px-4 py-2 text-ui-xs text-warning-surface-foreground"
+              >
+                <span className="min-w-0 whitespace-pre-wrap break-words">
+                  {t("thread.draftTruncatedNotice")}
+                </span>
+                <button
+                  type="button"
+                  aria-label={t("errors.dismiss")}
+                  onClick={() => dismissThreadDraftTruncated(thread.id)}
+                  className="shrink-0 rounded-sm p-0.5 text-warning-surface-foreground hover:bg-surface-hover"
+                >
+                  <X className="size-3" />
+                </button>
+              </div>
+            )}
+
             {sendError && (
               <div className="flex items-start justify-between gap-2 border-b border-border-subtle px-4 py-2 text-ui-xs text-destructive">
                 <span className="min-w-0 whitespace-pre-wrap break-words">

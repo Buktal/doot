@@ -21,11 +21,9 @@ use super::{
         DOC_KIND_ASSISTANT, DOC_KIND_PROMPT, extract_assistant_text_for_turn, upsert_title_index,
         upsert_turn_doc_index,
     },
+    store_history::HistoryPagePolicy,
     store_threads::{derive_auto_title, ensure_incremental_auto_vacuum, migrate_to_v4},
-    turn_items::{
-        extract_item_detail, legacy_text_item_id, project_item_for_snapshot,
-        synthesize_legacy_failure_detail,
-    },
+    turn_items::{extract_item_detail, legacy_text_item_id},
     workspace::{CanonicalWorkspace, identity_key_for_stored_path, now_epoch_millis},
 };
 
@@ -347,71 +345,14 @@ impl Store {
             .map_err(Into::into)
     }
 
-    /// Builds a lightweight snapshot of a thread, projecting completed tool/reasoning items to `<= 4 KiB` previews.
+    /// Builds a bounded latest-page snapshot of a thread, projecting completed tool/reasoning items to `<= 4 KiB` previews.
+    #[allow(dead_code)]
     pub fn snapshot(
         &self,
         id: Uuid,
         requests: Vec<InteractionRequest>,
     ) -> Result<ThreadSnapshot, RuntimeError> {
-        let thread = self.thread(id)?;
-        let seq = self.thread_seq(id)?;
-        let plan = self.thread_plan(id)?;
-
-        let mut item_stmt = self.connection.prepare(
-            "SELECT turn_id, payload_json FROM turn_items WHERE thread_id = ? ORDER BY turn_id, ordinal ASC",
-        )?;
-        let mut items_by_turn: HashMap<Uuid, Vec<TurnItem>> = HashMap::new();
-        let item_rows = item_stmt.query_map([id], |row| {
-            let turn_id: Uuid = row.get(0)?;
-            let payload_json: String = row.get(1)?;
-            let item: TurnItem = serde_json::from_str(&payload_json)
-                .map_err(|_| rusqlite::types::FromSqlError::InvalidType)?;
-            Ok((turn_id, item))
-        })?;
-        for row in item_rows {
-            let (turn_id, item) = row?;
-            items_by_turn
-                .entry(turn_id)
-                .or_default()
-                .push(project_item_for_snapshot(&item, false));
-        }
-
-        let mut statement = self.connection.prepare(
-            "SELECT id, prompt, response, status, error, started_at, completed_at, failure_json
-             FROM turns WHERE thread_id = ? ORDER BY rowid",
-        )?;
-        let raw_turns = statement
-            .query_map([id], read_turn)?
-            .collect::<Result<Vec<_>, _>>()?;
-        let turns = raw_turns
-            .into_iter()
-            .map(|mut turn| {
-                let mut items = items_by_turn.remove(&turn.id).unwrap_or_default();
-                if items.is_empty() && !turn.response.is_empty() {
-                    items.push(TurnItem::AssistantText {
-                        id: legacy_text_item_id(turn.id),
-                        text: turn.response.clone(),
-                        created_at: turn.started_at,
-                    });
-                }
-                if turn.status == TurnStatus::Failed
-                    && turn.failure.is_none()
-                    && let Some(error_text) = turn.error.as_deref()
-                {
-                    turn.failure = Some(synthesize_legacy_failure_detail(turn.id, error_text));
-                }
-                turn.items = items;
-                turn
-            })
-            .collect();
-
-        Ok(ThreadSnapshot {
-            thread,
-            seq,
-            turns,
-            requests,
-            plan,
-        })
+        self.snapshot_page(id, requests, None, HistoryPagePolicy::default())
     }
 
     /// Reads an individual persisted turn by thread and turn identifiers.

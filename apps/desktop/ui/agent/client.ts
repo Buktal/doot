@@ -13,6 +13,14 @@ import {
   sanitizePreviewExportFileName,
 } from "@/features/storage/storageUtils";
 import {
+  buildPreviewAnchorWindow,
+  buildPreviewHistoryPage,
+  encodePreviewCursor,
+  HISTORY_PAGE_MAX_BYTES,
+  HISTORY_PAGE_MAX_TURNS,
+  selectPreviewTurnsBackward,
+} from "./previewHistory";
+import {
   applyStreamMessage,
   isTurnStatusTerminal,
   THREAD_TITLE_MAX_CHARS,
@@ -25,6 +33,7 @@ import type {
   CreateThreadInput,
   DeleteThreadResult,
   ExecutionPlan,
+  HistoryPageDirection,
   InteractionReply,
   InteractionRequest,
   ProviderSettings,
@@ -36,6 +45,7 @@ import type {
   ThreadDeletePreview,
   ThreadExportFormat,
   ThreadExportResult,
+  ThreadHistoryPage,
   ThreadSnapshot,
   Turn,
   TurnItemDetail,
@@ -47,6 +57,8 @@ export const BROWSER_PREVIEW_UNAVAILABLE_REASON = "DESKTOP_HOST_REQUIRED";
 
 /** Mirrored from core/src/store_threads.rs::MAX_THREAD_TITLE_CHARS. */
 export const MAX_THREAD_TITLE_CHARS = 120;
+
+export { HISTORY_PAGE_MAX_BYTES, HISTORY_PAGE_MAX_TURNS };
 
 /** Mirrored from core/src/error.rs::RuntimeError::RequestClosed. */
 export const RUNTIME_ERROR_REQUEST_CLOSED = "交互请求已经关闭或不存在";
@@ -69,6 +81,8 @@ interface PreviewThreadState {
   plan: ExecutionPlan | null;
   itemDetails: Map<string, TurnItemDetail>;
   listeners: Set<(message: StreamMessage) => void>;
+  pageMaxTurns: number;
+  pageMaxBytes: number;
 }
 
 let previewWorkspaces: Workspace[] = [];
@@ -168,6 +182,8 @@ function isStorageQuotaStatus(value: unknown): value is StorageQuotaStatus {
 export interface PreviewSeedThreadData {
   snapshot: ThreadSnapshot;
   itemDetails?: Record<string, TurnItemDetail>;
+  pageMaxTurns?: number;
+  pageMaxBytes?: number;
 }
 
 // Clones snapshot payload arrays so browser-preview state stays isolated from caller mutations.
@@ -208,6 +224,8 @@ export function seedPreviewRuntimeData(seed: {
       ...clonePreviewSnapshotFields(entry.snapshot),
       itemDetails: details,
       listeners: new Set(),
+      pageMaxTurns: entry.pageMaxTurns ?? HISTORY_PAGE_MAX_TURNS,
+      pageMaxBytes: entry.pageMaxBytes ?? HISTORY_PAGE_MAX_BYTES,
     });
   }
 }
@@ -219,8 +237,14 @@ export function pushPreviewStreamMessage(
 ): void {
   if (isTauri()) return;
   const state = getPreviewThreadState(threadId);
-  const current = buildPreviewSnapshot(threadId);
-  const applied = applyStreamMessage(current, message, Date.now());
+  const fullSnapshot: ThreadSnapshot = {
+    ...buildPreviewSnapshot(threadId),
+    turns: state.turns.map((turn) => ({ ...turn, items: [...turn.items] })),
+    olderCursor: null,
+    hasMoreHistory: false,
+    totalTurnCount: state.turns.length,
+  };
+  const applied = applyStreamMessage(fullSnapshot, message, Date.now());
   if (applied.kind === "replaced" || applied.kind === "applied") {
     Object.assign(state, clonePreviewSnapshotFields(applied.snapshot));
   }
@@ -253,25 +277,41 @@ function getPreviewThreadState(threadId: string): PreviewThreadState {
       plan: null,
       itemDetails: new Map(),
       listeners: new Set(),
+      pageMaxTurns: HISTORY_PAGE_MAX_TURNS,
+      pageMaxBytes: HISTORY_PAGE_MAX_BYTES,
     };
     previewStates.set(threadId, existing);
   }
   return existing;
 }
 
-// Builds a ThreadSnapshot from browser-preview state.
+// Builds a bounded latest-page ThreadSnapshot from browser-preview state.
 function buildPreviewSnapshot(threadId: string): ThreadSnapshot {
   const thread = previewThreads.find((entry) => entry.id === threadId);
   if (!thread) {
     throw new Error("Thread not found");
   }
   const state = getPreviewThreadState(threadId);
+  const { selected, startIndex } = selectPreviewTurnsBackward(
+    state.turns,
+    state.turns.length,
+    state.pageMaxTurns,
+    state.pageMaxBytes,
+  );
+  const hasMoreHistory = startIndex > 0;
+  const oldestTurn = selected[0];
   return {
     thread: { ...thread },
     seq: state.seq,
-    turns: state.turns.map((turn) => ({ ...turn, items: [...turn.items] })),
+    turns: selected,
     requests: state.requests.map((request) => ({ ...request })),
     plan: state.plan ? { ...state.plan, steps: [...state.plan.steps] } : null,
+    olderCursor:
+      hasMoreHistory && oldestTurn
+        ? encodePreviewCursor(startIndex, oldestTurn.id)
+        : null,
+    hasMoreHistory,
+    totalTurnCount: state.turns.length,
   };
 }
 
@@ -995,6 +1035,54 @@ export async function fetchThreadSnapshot(
   return invoke<ThreadSnapshot>("agent_snapshot", { threadId });
 }
 
+// Fetches one bounded historical page strictly older or newer than cursor for a thread.
+export async function getThreadHistoryPage(params: {
+  threadId: string;
+  cursor: string;
+  direction?: HistoryPageDirection;
+}): Promise<ThreadHistoryPage> {
+  const direction = params.direction ?? "older";
+  if (!isTauri()) {
+    const state = getPreviewThreadState(params.threadId);
+    return buildPreviewHistoryPage({
+      threadId: params.threadId,
+      seq: state.seq,
+      turns: state.turns,
+      cursor: params.cursor,
+      direction,
+      maxTurns: state.pageMaxTurns,
+      maxBytes: state.pageMaxBytes,
+    });
+  }
+  return invoke<ThreadHistoryPage>("agent_get_thread_history_page", {
+    threadId: params.threadId,
+    cursor: params.cursor,
+    direction,
+  });
+}
+
+// Fetches a bounded contiguous history window centered on turnId for cross-page search jumps.
+export async function getThreadHistoryAroundTurn(params: {
+  threadId: string;
+  turnId: string;
+}): Promise<ThreadHistoryPage> {
+  if (!isTauri()) {
+    const state = getPreviewThreadState(params.threadId);
+    return buildPreviewAnchorWindow({
+      threadId: params.threadId,
+      seq: state.seq,
+      turns: state.turns,
+      turnId: params.turnId,
+      maxTurns: state.pageMaxTurns,
+      maxBytes: state.pageMaxBytes,
+    });
+  }
+  return invoke<ThreadHistoryPage>("agent_get_thread_history_around_turn", {
+    threadId: params.threadId,
+    turnId: params.turnId,
+  });
+}
+
 // Fetches the full retained payload (up to 64 KiB / 32 KiB) of one historical reasoning or tool item on demand.
 export async function getTurnItemDetail(params: {
   threadId: string;
@@ -1115,7 +1203,14 @@ export async function exportThread(params: {
   format: ThreadExportFormat;
 }): Promise<ThreadExportResult> {
   if (!isTauri()) {
-    const snapshot = buildPreviewSnapshot(params.threadId);
+    const state = getPreviewThreadState(params.threadId);
+    const snapshot: ThreadSnapshot = {
+      ...buildPreviewSnapshot(params.threadId),
+      turns: state.turns.map((turn) => ({ ...turn, items: [...turn.items] })),
+      olderCursor: null,
+      hasMoreHistory: false,
+      totalTurnCount: state.turns.length,
+    };
     const content = formatPreviewExportContent(snapshot, params.format);
     const fileName = sanitizePreviewExportFileName(
       snapshot.thread.title,

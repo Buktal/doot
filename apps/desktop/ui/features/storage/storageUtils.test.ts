@@ -61,6 +61,9 @@ function makeSnapshot(): ThreadSnapshot {
     ],
     requests: [],
     plan: null,
+    olderCursor: null,
+    hasMoreHistory: false,
+    totalTurnCount: 1,
   };
 }
 

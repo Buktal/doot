@@ -7,6 +7,7 @@ import { MAX_CACHED_THREADS } from "@/lib/utils";
 import type {
   StreamMessage,
   ThreadChange,
+  ThreadHistoryPage,
   ThreadSnapshot,
   Turn,
   TurnItem,
@@ -44,6 +45,17 @@ export interface ThreadProjection {
   gapRecoveries: number;
   itemDetails: Record<string, TurnItemDetailEntry>;
   itemDetailOrder: string[];
+  hasNewerHistory: boolean;
+  newerCursor: string | null;
+  loadingOlder: boolean;
+  loadingNewer: boolean;
+  historyError: string | null;
+  anchoredTurnId: string | null;
+}
+
+export interface ApplyStreamOptions {
+  /** True when the UI is viewing an anchored older window detached from the live tail. */
+  detachedTail?: boolean;
 }
 
 export type ApplyStreamResult =
@@ -116,15 +128,151 @@ export function hasActiveTurn(snapshot: ThreadSnapshot | null): boolean {
   return getActiveTurn(snapshot) !== null;
 }
 
+// Reconciles an incoming latest-page snapshot against already-loaded older pages without creating gaps or preserving stale data.
+export function reconcileIncomingSnapshot(
+  current: ThreadSnapshot | null,
+  incoming: ThreadSnapshot,
+  detachedTail = false,
+): ThreadSnapshot {
+  if (
+    !current ||
+    detachedTail ||
+    current.thread.id !== incoming.thread.id ||
+    !incoming.hasMoreHistory ||
+    incoming.seq < current.seq ||
+    incoming.turns.length === 0
+  ) {
+    return incoming;
+  }
+
+  const firstIncomingId = incoming.turns[0]?.id;
+  if (!firstIncomingId) {
+    return incoming;
+  }
+  const overlapIndex = current.turns.findIndex(
+    (turn) => turn.id === firstIncomingId,
+  );
+  if (overlapIndex <= 0) {
+    return incoming;
+  }
+
+  const preservedPrefix = current.turns.slice(0, overlapIndex);
+  const mergedTurns = [...preservedPrefix, ...incoming.turns];
+  return {
+    ...incoming,
+    turns: mergedTurns,
+    olderCursor: current.olderCursor,
+    hasMoreHistory: current.hasMoreHistory,
+    totalTurnCount: Math.max(incoming.totalTurnCount, mergedTurns.length),
+  };
+}
+
+// Prepends an older history page ahead of currently loaded turns without duplicates, out-of-order entries, or seq mutation.
+export function prependHistoryPage(
+  current: ThreadSnapshot,
+  page: ThreadHistoryPage,
+): ThreadSnapshot {
+  const existingIds = new Set(current.turns.map((turn) => turn.id));
+  const uniqueOlder = page.turns.filter((turn) => !existingIds.has(turn.id));
+  const mergedTurns =
+    uniqueOlder.length > 0 ? [...uniqueOlder, ...current.turns] : current.turns;
+  return {
+    ...current,
+    turns: mergedTurns,
+    olderCursor: page.olderCursor,
+    hasMoreHistory: page.hasMoreHistory,
+    totalTurnCount: Math.max(
+      current.totalTurnCount,
+      page.totalTurnCount,
+      mergedTurns.length,
+    ),
+  };
+}
+
+// Appends a newer history page after an anchored window without duplicates or seq mutation.
+export function appendHistoryPage(
+  current: ThreadSnapshot,
+  page: ThreadHistoryPage,
+): {
+  snapshot: ThreadSnapshot;
+  hasNewerHistory: boolean;
+  newerCursor: string | null;
+} {
+  const merged = current.turns.slice();
+  const indexById = new Map<string, number>();
+  for (let index = 0; index < merged.length; index += 1) {
+    const turn = merged[index];
+    if (turn) indexById.set(turn.id, index);
+  }
+  for (const incoming of page.turns) {
+    const existingIndex = indexById.get(incoming.id);
+    if (existingIndex !== undefined) {
+      merged[existingIndex] = incoming;
+    } else {
+      indexById.set(incoming.id, merged.length);
+      merged.push(incoming);
+    }
+  }
+  return {
+    snapshot: {
+      ...current,
+      turns: merged,
+      totalTurnCount: Math.max(
+        current.totalTurnCount,
+        page.totalTurnCount,
+        merged.length,
+      ),
+    },
+    hasNewerHistory: page.hasNewerHistory,
+    newerCursor: page.newerCursor,
+  };
+}
+
+// Replaces the visible turn window with an anchor-loaded page while preserving thread metadata and stream seq continuity.
+export function applyAnchoredHistoryPage(
+  current: ThreadSnapshot,
+  page: ThreadHistoryPage,
+): {
+  snapshot: ThreadSnapshot;
+  hasNewerHistory: boolean;
+  newerCursor: string | null;
+  anchoredTurnId: string | null;
+} {
+  return {
+    snapshot: {
+      ...current,
+      turns: page.turns,
+      olderCursor: page.olderCursor,
+      hasMoreHistory: page.hasMoreHistory,
+      totalTurnCount: Math.max(
+        current.totalTurnCount,
+        page.totalTurnCount,
+        page.turns.length,
+      ),
+    },
+    hasNewerHistory: page.hasNewerHistory,
+    newerCursor: page.newerCursor,
+    anchoredTurnId: page.anchorTurnId,
+  };
+}
+
 // Applies a single stream message against the current snapshot without mutating inputs or calling side-effectful globals.
 export function applyStreamMessage(
   current: ThreadSnapshot | null,
   message: StreamMessage,
   nowMs?: number,
+  options?: ApplyStreamOptions,
 ): ApplyStreamResult {
-  // Snapshots always replace prior state wholesale and are never merged with stale turns.
+  // Snapshots replace stale state, preserving already-loaded older prefix only on contiguous overlap.
   if (message.type === "snapshot") {
-    return { kind: "replaced", snapshot: message.snapshot };
+    return {
+      kind: "replaced",
+      snapshot: reconcileIncomingSnapshot(
+        current,
+        message.snapshot,
+        Boolean(options?.detachedTail),
+      ),
+    };
   }
 
   if (current === null) {
@@ -147,7 +295,13 @@ export function applyStreamMessage(
     };
   }
 
-  const next = applyThreadChange(current, message.seq, message.change, nowMs);
+  const next = applyThreadChange(
+    current,
+    message.seq,
+    message.change,
+    nowMs,
+    Boolean(options?.detachedTail),
+  );
   if (!next) {
     return {
       kind: "gap-detected",
@@ -170,16 +324,27 @@ function upsertTurnItem(items: TurnItem[], nextItem: TurnItem): TurnItem[] {
   return copy;
 }
 
-// Updates one turn inside a snapshot by ID without mutating inputs, returning null when the turn is missing.
+// Updates one turn inside a snapshot by ID without mutating inputs, returning null when the turn is missing (or advancing seq when detached).
 function updateTurnById(
   current: ThreadSnapshot,
   nextSeq: number,
   turnId: string,
   updater: (target: Turn) => Turn | null,
   bumpUpdatedAt?: number,
+  detachedTail = false,
 ): ThreadSnapshot | null {
   const index = current.turns.findIndex((turn) => turn.id === turnId);
-  if (index === -1) return null;
+  if (index === -1) {
+    if (!detachedTail) return null;
+    return {
+      ...current,
+      seq: nextSeq,
+      thread:
+        bumpUpdatedAt !== undefined
+          ? { ...current.thread, updatedAt: bumpUpdatedAt }
+          : current.thread,
+    };
+  }
   const target = current.turns[index];
   if (!target) return null;
   const updated = updater(target);
@@ -203,11 +368,15 @@ function applyThreadChange(
   nextSeq: number,
   change: ThreadChange,
   nowMs?: number,
+  detachedTail = false,
 ): ThreadSnapshot | null {
   switch (change.type) {
     case "turnAdded": {
       const exists = current.turns.some((turn) => turn.id === change.turn.id);
-      const turns = exists ? current.turns : [...current.turns, change.turn];
+      const turns =
+        exists || detachedTail
+          ? current.turns
+          : [...current.turns, change.turn];
       // Mirror core/src/store.rs: locked titles never get overwritten by the first prompt.
       const derivedTitle = current.thread.titleLocked
         ? current.thread.title
@@ -222,85 +391,110 @@ function applyThreadChange(
           updatedAt: nowMs ?? current.thread.updatedAt,
         },
         turns,
+        totalTurnCount: exists
+          ? current.totalTurnCount
+          : Math.max(current.totalTurnCount + 1, turns.length),
       };
     }
     case "textDelta": {
-      return updateTurnById(current, nextSeq, change.turnId, (target) => {
-        const existingItemIndex = target.items.findIndex(
-          (item) => item.id === change.itemId && item.kind === "assistant_text",
-        );
-        let nextItems: TurnItem[];
-        if (existingItemIndex === -1) {
-          nextItems = [
-            ...target.items,
-            {
-              kind: "assistant_text",
-              id: change.itemId,
-              text: change.text,
-              createdAt: nowMs ?? target.startedAt,
-            },
-          ];
-        } else {
-          const existingItem = target.items[existingItemIndex];
-          if (existingItem?.kind !== "assistant_text") return null;
-          nextItems = target.items.slice();
-          nextItems[existingItemIndex] = {
-            ...existingItem,
-            text: existingItem.text + change.text,
+      return updateTurnById(
+        current,
+        nextSeq,
+        change.turnId,
+        (target) => {
+          const existingItemIndex = target.items.findIndex(
+            (item) =>
+              item.id === change.itemId && item.kind === "assistant_text",
+          );
+          let nextItems: TurnItem[];
+          if (existingItemIndex === -1) {
+            nextItems = [
+              ...target.items,
+              {
+                kind: "assistant_text",
+                id: change.itemId,
+                text: change.text,
+                createdAt: nowMs ?? target.startedAt,
+              },
+            ];
+          } else {
+            const existingItem = target.items[existingItemIndex];
+            if (existingItem?.kind !== "assistant_text") return null;
+            nextItems = target.items.slice();
+            nextItems[existingItemIndex] = {
+              ...existingItem,
+              text: existingItem.text + change.text,
+            };
+          }
+          return {
+            ...target,
+            response: target.response + change.text,
+            items: nextItems,
           };
-        }
-        return {
-          ...target,
-          response: target.response + change.text,
-          items: nextItems,
-        };
-      });
+        },
+        undefined,
+        detachedTail,
+      );
     }
     case "turnItemUpserted": {
-      return updateTurnById(current, nextSeq, change.turnId, (target) => ({
-        ...target,
-        items: upsertTurnItem(target.items, change.item),
-      }));
+      return updateTurnById(
+        current,
+        nextSeq,
+        change.turnId,
+        (target) => ({
+          ...target,
+          items: upsertTurnItem(target.items, change.item),
+        }),
+        undefined,
+        detachedTail,
+      );
     }
     case "turnItemDelta": {
-      return updateTurnById(current, nextSeq, change.turnId, (target) => {
-        const itemIndex = target.items.findIndex(
-          (item) => item.id === change.itemId,
-        );
-        if (itemIndex === -1) return null;
-        const existingItem = target.items[itemIndex];
-        if (!existingItem) return null;
+      return updateTurnById(
+        current,
+        nextSeq,
+        change.turnId,
+        (target) => {
+          const itemIndex = target.items.findIndex(
+            (item) => item.id === change.itemId,
+          );
+          if (itemIndex === -1) return null;
+          const existingItem = target.items[itemIndex];
+          if (!existingItem) return null;
 
-        let updatedItem: TurnItem | null = null;
-        if (
-          change.field === "reasoning_text" &&
-          existingItem.kind === "reasoning"
-        ) {
-          updatedItem = {
-            ...existingItem,
-            text: change.replace
-              ? change.text
-              : existingItem.text + change.text,
-            truncated: change.truncated,
-          };
-        } else if (
-          change.field === "tool_output" &&
-          existingItem.kind === "tool_call"
-        ) {
-          updatedItem = {
-            ...existingItem,
-            output: change.replace
-              ? change.text
-              : (existingItem.output ?? "") + change.text,
-            outputTruncated: change.truncated,
-          };
-        }
-        if (!updatedItem) return null;
+          let updatedItem: TurnItem | null = null;
+          if (
+            change.field === "reasoning_text" &&
+            existingItem.kind === "reasoning"
+          ) {
+            updatedItem = {
+              ...existingItem,
+              text: change.replace
+                ? change.text
+                : existingItem.text + change.text,
+              truncated: change.truncated,
+            };
+          } else if (
+            change.field === "tool_output" &&
+            existingItem.kind === "tool_call"
+          ) {
+            updatedItem = {
+              ...existingItem,
+              output: change.replace
+                ? change.text
+                : (existingItem.output ?? "") + change.text,
+              outputTruncated: change.truncated,
+            };
+          }
+          if (!updatedItem) return null;
 
-        const nextItems = target.items.slice();
-        nextItems[itemIndex] = updatedItem;
-        return { ...target, items: nextItems };
-      });
+          const nextItems = target.items.slice();
+          nextItems[itemIndex] = updatedItem;
+          return { ...target, items: nextItems };
+        },
+        undefined,
+        detachedTail,
+      );
     }
     case "planUpdated": {
       return {
@@ -322,6 +516,7 @@ function applyThreadChange(
           completedAt: change.completedAt ?? target.completedAt,
         }),
         nowMs ?? current.thread.updatedAt,
+        detachedTail,
       );
     }
     case "interactionOpened": {
