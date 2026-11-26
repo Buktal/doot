@@ -140,6 +140,7 @@ const resources = {
         shortcutSearchThreads: "搜索会话与历史消息",
         shortcutToggleSidebar: "展开或收起侧栏",
         shortcutFindInThread: "在当前会话内搜索",
+        shortcutCyclePermissionMode: "切换当前会话权限模式",
         shortcutOpenSettings: "打开全局设置",
         shortcutQuitApp: "退出 Doot",
         shortcutCloseView: "返回工作区",
@@ -362,11 +363,13 @@ const resources = {
         streamErrorTitle: "会话订阅已中断",
         streamErrorFallback: "无法连接到会话流，请点击重新连接。",
         streamRetryAction: "重新连接",
+        statusQueued: "排队中",
         statusStarting: "启动中",
         statusRunning: "输出中",
         statusStopping: "停止中",
         statusInterrupted: "已中断",
         statusFailed: "执行失败",
+        statusQueuedHint: "正在等待同一工作目录的写租约释放…",
         statusStartingHint: "正在启动会话并等待响应…",
         statusRunningHint: "正在接收响应…",
         emptyResponse: "本轮未返回文本内容。",
@@ -588,6 +591,40 @@ const resources = {
         jsonOption: "导出为 JSON (.json)",
         savedSuccess: "已导出为 {{format}}（共 {{turns}} 轮）。",
       },
+      permission: {
+        selectorLabel: "选择权限模式",
+        modeReadOnlyTitle: "只读",
+        modeReadOnlyDescription: "仅可读取与检索代码，禁止修改文件或执行命令",
+        modeAskTitle: "变更前确认",
+        modeAskDescription: "编辑文件与运行命令前均由你逐项审批",
+        modeAutoEditTitle: "自动编辑",
+        modeAutoEditDescription: "自动应用工作区内文件修改，执行命令仍需确认",
+        modeFullAccessTitle: "完全访问",
+        modeFullAccessDescription: "无需逐项确认，允许自动修改文件与执行命令",
+        fullAccessDialogTitle: "启用「完全访问」权限模式？",
+        fullAccessDialogDescription:
+          "该模式将允许当前会话的 Agent 在不逐项询问的情况下直接修改文件与执行本地命令，仅建议在受版本控制且可信的本地工作区中使用。",
+        fullAccessRiskWrites:
+          "直接创建、编辑或删除本地文件，且不会在执行前弹窗确认。",
+        fullAccessRiskCommands:
+          "直接运行终端命令或脚本，可能产生不可逆的本地副作用。",
+        fullAccessRiskScope:
+          "仅对当前会话生效；跨会话写操作仍受工作区写租约串行保护。",
+        fullAccessAckCheckbox:
+          "我已了解风险，允许当前会话自动修改文件并执行命令",
+        fullAccessCancel: "取消",
+        fullAccessConfirm: "确认启用完全访问",
+        updateFailed: "更新当前会话权限模式失败，请重试。",
+      },
+      writeLease: {
+        queuedTitle: "排队等待目录写租约",
+        queuedPosition: "第 {{position}} 位",
+        queuedWaitingForNamed:
+          "正在等待「{{holder}}」释放当前目录写租约，完成后将自动开始执行。",
+        queuedWaitingGeneric:
+          "当前目录有其他写入任务正在执行，释放后将按顺序自动开始。",
+        cancelQueuedAction: "取消排队",
+      },
       errors: {
         title: "操作未能完成",
         dismiss: "关闭提示",
@@ -752,6 +789,7 @@ const resources = {
         shortcutSearchThreads: "Search sessions & history",
         shortcutToggleSidebar: "Toggle sidebar",
         shortcutFindInThread: "Find in thread",
+        shortcutCyclePermissionMode: "Cycle session permission mode",
         shortcutOpenSettings: "Open settings",
         shortcutQuitApp: "Quit Doot",
         shortcutCloseView: "Return to workspace",
@@ -982,11 +1020,13 @@ const resources = {
         streamErrorFallback:
           "Could not subscribe to this thread stream. Click Reconnect to try again.",
         streamRetryAction: "Reconnect",
+        statusQueued: "Queued",
         statusStarting: "Starting",
         statusRunning: "Streaming",
         statusStopping: "Stopping",
         statusInterrupted: "Interrupted",
         statusFailed: "Failed",
+        statusQueuedHint: "Waiting for the workspace write lease…",
         statusStartingHint: "Starting session and waiting for response…",
         statusRunningHint: "Receiving response…",
         emptyResponse: "No text response was returned for this turn.",
@@ -1212,6 +1252,44 @@ const resources = {
         markdownOption: "Export as Markdown (.md)",
         jsonOption: "Export as JSON (.json)",
         savedSuccess: "Exported as {{format}} ({{turns}} turn(s)).",
+      },
+      permission: {
+        selectorLabel: "Select permission mode",
+        modeReadOnlyTitle: "Read-only",
+        modeReadOnlyDescription:
+          "Read and search only; blocks file writes and commands",
+        modeAskTitle: "Ask before edits",
+        modeAskDescription: "Prompt before editing files or running commands",
+        modeAutoEditTitle: "Auto-edit",
+        modeAutoEditDescription:
+          "Auto-approve workspace edits; still prompt for commands",
+        modeFullAccessTitle: "Full access",
+        modeFullAccessDescription:
+          "Auto-approve file writes and command execution",
+        fullAccessDialogTitle: "Enable Full access mode?",
+        fullAccessDialogDescription:
+          "This lets the agent modify files and run local commands in this session without asking first. Use only in trusted, version-controlled workspaces.",
+        fullAccessRiskWrites:
+          "Creates, edits, or deletes local files without asking for approval.",
+        fullAccessRiskCommands:
+          "Executes terminal commands and scripts that may have irreversible local effects.",
+        fullAccessRiskScope:
+          "Applies only to this session; concurrent writes in the same directory stay serialized by the write lease.",
+        fullAccessAckCheckbox:
+          "I understand the risks and allow automatic file edits and command execution in this session",
+        fullAccessCancel: "Cancel",
+        fullAccessConfirm: "Enable Full access",
+        updateFailed:
+          "Could not update session permission mode. Please try again.",
+      },
+      writeLease: {
+        queuedTitle: "Waiting for workspace write lease",
+        queuedPosition: "#{{position}} in queue",
+        queuedWaitingForNamed:
+          'Waiting for "{{holder}}" to release this directory\'s write lease. Your turn will start automatically.',
+        queuedWaitingGeneric:
+          "Another mutating session holds this directory's write lease. Your turn will start automatically in FIFO order.",
+        cancelQueuedAction: "Cancel queue",
       },
       errors: {
         title: "Action could not be completed",

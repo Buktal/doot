@@ -15,7 +15,7 @@ use crate::{
     turn::{hydrate_turn_items, project_item_for_snapshot},
 };
 
-use super::{Store, read_turn};
+use super::{Store, TURN_COLUMNS, read_turn};
 
 /// Maximum number of turns returned in one snapshot or history page.
 pub const HISTORY_PAGE_MAX_TURNS: usize = 200;
@@ -236,11 +236,13 @@ impl Store {
         policy: HistoryPagePolicy,
     ) -> Result<ThreadHistoryPage, RuntimeError> {
         let _ = self.thread(thread_id)?;
+        let target_sql = format!(
+            "SELECT rowid, {TURN_COLUMNS} FROM turns WHERE thread_id = ? AND id = ?"
+        );
         let target_row: Option<(i64, Turn)> = self
             .connection
             .query_row(
-                "SELECT rowid, id, prompt, response, status, error, started_at, completed_at, failure_json
-                 FROM turns WHERE thread_id = ? AND id = ?",
+                &target_sql,
                 params![thread_id, target_turn_id],
                 |row| Ok((row.get(0)?, read_turn(row)?)),
             )
@@ -323,13 +325,13 @@ impl Store {
     ) -> Result<Vec<(i64, Turn)>, RuntimeError> {
         match before_rowid {
             Some(boundary) => {
-                let mut stmt = self.connection.prepare(
-                    "SELECT rowid, id, prompt, response, status, error, started_at, completed_at, failure_json
+                let mut stmt = self.connection.prepare(&format!(
+                    "SELECT rowid, {TURN_COLUMNS}
                      FROM turns
                      WHERE thread_id = ? AND rowid < ?
                      ORDER BY rowid DESC
-                     LIMIT ?",
-                )?;
+                     LIMIT ?"
+                ))?;
                 let rows = stmt
                     .query_map(params![thread_id, boundary, limit], |row| {
                         Ok((row.get(0)?, read_turn(row)?))
@@ -338,13 +340,13 @@ impl Store {
                 Ok(rows)
             }
             None => {
-                let mut stmt = self.connection.prepare(
-                    "SELECT rowid, id, prompt, response, status, error, started_at, completed_at, failure_json
+                let mut stmt = self.connection.prepare(&format!(
+                    "SELECT rowid, {TURN_COLUMNS}
                      FROM turns
                      WHERE thread_id = ?
                      ORDER BY rowid DESC
-                     LIMIT ?",
-                )?;
+                     LIMIT ?"
+                ))?;
                 let rows = stmt
                     .query_map(params![thread_id, limit], |row| {
                         Ok((row.get(0)?, read_turn(row)?))
@@ -362,13 +364,13 @@ impl Store {
         after_rowid: i64,
         limit: i64,
     ) -> Result<Vec<(i64, Turn)>, RuntimeError> {
-        let mut stmt = self.connection.prepare(
-            "SELECT rowid, id, prompt, response, status, error, started_at, completed_at, failure_json
+        let mut stmt = self.connection.prepare(&format!(
+            "SELECT rowid, {TURN_COLUMNS}
              FROM turns
              WHERE thread_id = ? AND rowid > ?
              ORDER BY rowid ASC
-             LIMIT ?",
-        )?;
+             LIMIT ?"
+        ))?;
         let rows = stmt
             .query_map(params![thread_id, after_rowid, limit], |row| {
                 Ok((row.get(0)?, read_turn(row)?))

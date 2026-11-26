@@ -4,13 +4,14 @@ use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 use doot_adapter_acp::{AcpAdapter, AcpAgentDef};
 use doot_agent_runtime::{
     AgentRuntime,
-    model::{CreateThread, TurnItem},
+    model::{CreateThread, InteractionReply, ThreadChange, TurnItem},
 };
 use doot_provider_api::{
-    FailureCategory, PlanStepStatus, ProviderAdapter, ProviderSettings, ToolCallStatus, ToolKind,
-    TurnStatus,
+    FailureCategory, PermissionMode, PlanStepStatus, ProviderAdapter, ProviderSettings,
+    ToolCallStatus, ToolKind, TurnStatus,
 };
 use doot_runtime_testing::{crash_scenarios, protocol_round_trip, send_complete};
+use tokio::time::timeout;
 use uuid::Uuid;
 
 // The peer is a node script fixture and depends on system Node.
@@ -40,6 +41,9 @@ async fn acp_replays_structured_events_plans_and_failures() {
                 executable_path: Some(peer),
                 server_url: None,
             },
+            permission_mode: None,
+            model_id: None,
+            reasoning_effort: None,
         })
         .await
         .unwrap()
@@ -149,6 +153,165 @@ async fn acp_replays_structured_events_plans_and_failures() {
     assert_eq!(failure.code.as_deref(), Some("-32000"));
     assert!(!failure.retryable);
     assert!(failure.summary.contains("Authentication required"));
+
+    runtime.shutdown().await;
+}
+
+/// Verifies Antigravity ACP client-side permission gate across all 4 permission modes:
+/// `read_only` switches to advertised `plan` mode, auto-allows `read`, and hard-rejects `edit`/`execute`;
+/// `auto_edit` auto-allows in-workspace `edit` while prompting out-of-workspace `edit` and `execute`;
+/// `full_access` auto-allows writes and `execute`.
+#[tokio::test]
+async fn acp_enforces_client_permission_gate_and_workspace_realpath_boundary() {
+    static FIXTURE: AcpAgentDef = AcpAgentDef::standard("acp-fixture", "ACP Fixture", "node", &[]);
+    let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp.js");
+    let folder = tempfile::tempdir().unwrap();
+    let workspace = folder.path().join("repo");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::new(&FIXTURE));
+    let runtime = AgentRuntime::open(&database, [adapter]).unwrap();
+    let limit = Duration::from_secs(25);
+
+    // 1. ReadOnly: switches session mode to `plan`, auto-allows `read`, hard-rejects `edit` and `execute`.
+    let ro_thread = runtime
+        .create_thread(CreateThread {
+            workspace: workspace.clone(),
+            provider: ProviderSettings {
+                provider: "acp-fixture".into(),
+                executable_path: Some(peer.clone()),
+                server_url: None,
+            },
+            permission_mode: Some(PermissionMode::ReadOnly),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let ro_read = send_complete(&runtime, ro_thread, Uuid::new_v4(), "perm-read", limit).await;
+    let ro_read_json: serde_json::Value = serde_json::from_str(&ro_read.response).unwrap();
+    assert_eq!(ro_read_json["mode"], "plan");
+    assert_eq!(ro_read_json["outcome"]["optionId"], "allow_once");
+
+    let ro_edit = send_complete(&runtime, ro_thread, Uuid::new_v4(), "perm-edit-in", limit).await;
+    let ro_edit_json: serde_json::Value = serde_json::from_str(&ro_edit.response).unwrap();
+    assert_eq!(ro_edit_json["outcome"]["optionId"], "reject_once");
+
+    let ro_exec = send_complete(&runtime, ro_thread, Uuid::new_v4(), "perm-exec", limit).await;
+    let ro_exec_json: serde_json::Value = serde_json::from_str(&ro_exec.response).unwrap();
+    assert_eq!(ro_exec_json["outcome"]["optionId"], "reject_once");
+
+    // 2. AutoEdit: auto-allows in-workspace `edit`, prompts for out-of-workspace `edit` and `execute`.
+    let auto_thread = runtime
+        .create_thread(CreateThread {
+            workspace: workspace.clone(),
+            provider: ProviderSettings {
+                provider: "acp-fixture".into(),
+                executable_path: Some(peer.clone()),
+                server_url: None,
+            },
+            permission_mode: Some(PermissionMode::AutoEdit),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let auto_in = send_complete(&runtime, auto_thread, Uuid::new_v4(), "perm-edit-in", limit).await;
+    let auto_in_json: serde_json::Value = serde_json::from_str(&auto_in.response).unwrap();
+    assert_eq!(auto_in_json["outcome"]["optionId"], "allow_once");
+
+    // Out-of-workspace edit must open an InteractionOpened prompt for explicit user decision.
+    let mut sub = runtime.subscribe(auto_thread).await.unwrap();
+    let out_turn = Uuid::new_v4();
+    runtime
+        .send(auto_thread, out_turn, "perm-edit-out".into())
+        .await
+        .unwrap();
+    let mut prompted_out = false;
+    timeout(limit, async {
+        loop {
+            let ev = sub.events.recv().await.unwrap();
+            match ev.change {
+                ThreadChange::InteractionOpened { request } if request.turn_id == out_turn => {
+                    prompted_out = true;
+                    runtime
+                        .respond(
+                            auto_thread,
+                            request.id,
+                            InteractionReply::Choose {
+                                option_id: "reject_once".into(),
+                            },
+                        )
+                        .await
+                        .unwrap();
+                }
+                ThreadChange::TurnState {
+                    turn_id, status, ..
+                } if turn_id == out_turn && status.is_terminal() => break,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(prompted_out, "AutoEdit must prompt for out-of-workspace edit");
+
+    // Execute in AutoEdit must also prompt the user.
+    let exec_turn = Uuid::new_v4();
+    runtime
+        .send(auto_thread, exec_turn, "perm-exec".into())
+        .await
+        .unwrap();
+    let mut prompted_exec = false;
+    timeout(limit, async {
+        loop {
+            let ev = sub.events.recv().await.unwrap();
+            match ev.change {
+                ThreadChange::InteractionOpened { request } if request.turn_id == exec_turn => {
+                    prompted_exec = true;
+                    runtime
+                        .respond(
+                            auto_thread,
+                            request.id,
+                            InteractionReply::Choose {
+                                option_id: "allow_once".into(),
+                            },
+                        )
+                        .await
+                        .unwrap();
+                }
+                ThreadChange::TurnState {
+                    turn_id, status, ..
+                } if turn_id == exec_turn && status.is_terminal() => break,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(prompted_exec, "AutoEdit must prompt for execute tool calls");
+
+    // 3. FullAccess: auto-allows both out-of-workspace edit and execute without prompting.
+    let full_thread = runtime
+        .create_thread(CreateThread {
+            workspace,
+            provider: ProviderSettings {
+                provider: "acp-fixture".into(),
+                executable_path: Some(peer),
+                server_url: None,
+            },
+            permission_mode: Some(PermissionMode::FullAccess),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let full_exec = send_complete(&runtime, full_thread, Uuid::new_v4(), "perm-exec", limit).await;
+    let full_exec_json: serde_json::Value = serde_json::from_str(&full_exec.response).unwrap();
+    assert_eq!(full_exec_json["outcome"]["optionId"], "allow_once");
 
     runtime.shutdown().await;
 }

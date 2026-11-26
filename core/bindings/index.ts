@@ -12,6 +12,7 @@ export type {
   InteractionOption,
   InteractionReply,
   InteractionRequest,
+  PermissionMode,
   PlanStep,
   PlanStepStatus,
   ProviderAuthStatus,
@@ -26,7 +27,13 @@ export type {
   QuestionAnswer,
   ToolCallStatus,
   ToolKind,
+  TurnAttachmentDelivery,
+  TurnAttachmentMeta,
+  TurnAttachmentSource,
+  TurnInput,
   TurnStatus,
+  WorkspaceReference,
+  WorkspaceReferenceKind,
 } from "../provider-api/bindings/contracts";
 
 export type {
@@ -62,5 +69,6 @@ export type {
   TurnItem,
   TurnItemDeltaField,
   TurnItemDetail,
+  TurnQueueSummary,
   Workspace,
 } from "./contracts";

@@ -38,6 +38,7 @@ import {
   previewRestoreThread,
   previewSearchThreads,
   previewSendTurn,
+  previewSetThreadPermissionMode,
   previewSetThreadPinned,
   previewSingleDeleteImpact,
   previewSubscribeStorageQuota,
@@ -101,6 +102,8 @@ export const previewAgentAdapter: AgentTransport = {
     previewRenameThread(params.threadId, params.title),
   setThreadPinned: async (params) =>
     previewSetThreadPinned(params.threadId, params.pinned),
+  setThreadPermissionMode: async (params) =>
+    previewSetThreadPermissionMode(params.threadId, params.permissionMode),
   archiveThread: async (threadId) => previewArchiveThread(threadId),
   restoreThread: async (threadId) => previewRestoreThread(threadId),
   listArchivedThreads: async (query) => previewListArchivedThreads(query),

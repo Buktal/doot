@@ -12,8 +12,9 @@ use uuid::Uuid;
 
 use crate::{
     model::{
-        ExecutionPlan, FailureDetail, PlanStep, ThreadChange, ToolCallStatus, ToolKind, Turn,
-        TurnItem, TurnItemDeltaField, TurnItemDetail, TurnStatus,
+        ExecutionPlan, FailureDetail, PermissionMode, PlanStep, ThreadChange, ToolCallStatus,
+        ToolKind, Turn, TurnAttachmentMeta, TurnItem, TurnItemDeltaField, TurnItemDetail,
+        TurnQueueSummary, TurnStatus, WorkspaceReference,
     },
     storage::TurnCheckpoint,
 };
@@ -78,6 +79,10 @@ pub(crate) struct LiveTurnState {
     turn_id: Uuid,
     prompt: String,
     status: TurnStatus,
+    permission_mode: PermissionMode,
+    attachments: Vec<TurnAttachmentMeta>,
+    references: Vec<WorkspaceReference>,
+    queue: Option<TurnQueueSummary>,
     response: String,
     error: Option<String>,
     failure: Option<FailureDetail>,
@@ -106,6 +111,10 @@ impl LiveTurnState {
             turn_id: turn.id,
             prompt: turn.prompt.clone(),
             status: turn.status,
+            permission_mode: turn.permission_mode,
+            attachments: turn.attachments.clone(),
+            references: turn.references.clone(),
+            queue: turn.queue.clone(),
             response: turn.response.clone(),
             error: turn.error.clone(),
             failure: turn.failure.clone(),
@@ -133,6 +142,11 @@ impl LiveTurnState {
         self.turn_id
     }
 
+    /// Updates live queue metadata when the turn is waiting on a workspace write lease.
+    pub fn set_queue(&mut self, queue: Option<TurnQueueSummary>) {
+        self.queue = queue;
+    }
+
     /// Returns whether any high-frequency deltas are queued waiting for batch broadcast.
     pub fn has_pending_deltas(&self) -> bool {
         !self.pending_deltas.is_empty()
@@ -148,15 +162,17 @@ impl LiveTurnState {
         self.latest_plan.as_ref()
     }
 
-    /// Updates turn status and terminal metadata while marking the turn dirty for persistence.
+    /// Updates turn status, queue metadata, and terminal fields while marking the turn dirty for persistence.
     pub fn apply_status(
         &mut self,
         status: TurnStatus,
+        queue: Option<TurnQueueSummary>,
         error: Option<String>,
         failure: Option<FailureDetail>,
         completed_at: Option<i64>,
     ) {
         self.status = status;
+        self.queue = queue;
         self.error = error;
         self.failure = failure;
         self.completed_at = completed_at;
@@ -708,6 +724,10 @@ impl LiveTurnState {
             prompt: self.prompt.clone(),
             response: self.response.clone(),
             status: self.status,
+            permission_mode: self.permission_mode,
+            attachments: self.attachments.clone(),
+            references: self.references.clone(),
+            queue: self.queue.clone(),
             error: self.error.clone(),
             items: self
                 .items
@@ -728,6 +748,10 @@ impl LiveTurnState {
             prompt: self.prompt.clone(),
             response: self.response.clone(),
             status: self.status,
+            permission_mode: self.permission_mode,
+            attachments: self.attachments.clone(),
+            references: self.references.clone(),
+            queue: self.queue.clone(),
             error: self.error.clone(),
             items: self.items.clone(),
             failure: self.failure.clone(),

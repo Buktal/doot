@@ -62,6 +62,7 @@ impl ProviderAdapter for StructuredReplayAdapter {
                 approval: true,
                 question: true,
                 resume: true,
+                ..ProviderCapabilities::default()
             },
         }
     }
@@ -85,7 +86,8 @@ impl ProviderAdapter for StructuredReplayAdapter {
             tokio::spawn(async move {
                 while let Some(command) = input.recv().await {
                     match command {
-                        ProviderCommand::Start { turn_id, prompt } => {
+                        ProviderCommand::Start { turn_id, input } => {
+                            let prompt = input.prompt;
                             let _ = output
                                 .send(ProviderEvent::SessionBound {
                                     turn_id,

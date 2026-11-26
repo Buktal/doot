@@ -70,6 +70,12 @@ export type PendingInteractionKind = "approval" | "question";
 export type PendingInteractionSummary = { threadId: string, threadTitle: string | null, turnId: string, requestId: string, kind: PendingInteractionKind, summary: string, };
 
 /**
+ * Controls read/write boundaries and approval enforcement for turns executed on a thread.
+ * New threads default to `ReadOnly` so writes require explicit user authorization.
+ */
+export type PermissionMode = "read_only" | "ask" | "auto_edit" | "full_access";
+
+/**
  * One step in a thread-level execution plan maintained across turns.
  */
 export type PlanStep = { id: string, content: string, status: PlanStepStatus, };
@@ -108,9 +114,9 @@ export type StorageQuotaStatus = { level: StorageQuotaLevel, usedBytes: number, 
  */
 export type StreamMessage = { "type": "snapshot", snapshot: ThreadSnapshot, } | { "type": "event" } & ThreadEvent;
 
-export type Thread = { id: string, workspaceId: string | null, workspace: string, provider: ProviderSettings, title: string | null, titleLocked: boolean, nativeSession: string | null, pinnedAt: number | null, archivedAt: number | null, createdAt: number, updatedAt: number, };
+export type Thread = { id: string, workspaceId: string | null, workspace: string, provider: ProviderSettings, title: string | null, titleLocked: boolean, nativeSession: string | null, permissionMode: PermissionMode, modelId: string | null, reasoningEffort: string | null, pinnedAt: number | null, archivedAt: number | null, createdAt: number, updatedAt: number, };
 
-export type ThreadChange = { "type": "turnAdded", turn: Turn, } | { "type": "textDelta", turnId: string, itemId: string, text: string, } | { "type": "turnItemUpserted", turnId: string, item: TurnItem, } | { "type": "turnItemDelta", turnId: string, itemId: string, field: TurnItemDeltaField, text: string, replace: boolean, truncated: boolean, } | { "type": "planUpdated", plan: ExecutionPlan, } | { "type": "turnState", turnId: string, status: TurnStatus, error: string | null, failure: FailureDetail | null, completedAt: number | null, } | { "type": "interactionOpened", request: InteractionRequest, } | { "type": "interactionClosed", requestId: string, } | { "type": "threadMetadataUpdated", title: string | null, titleLocked: boolean, pinnedAt: number | null, archivedAt: number | null, };
+export type ThreadChange = { "type": "turnAdded", turn: Turn, } | { "type": "textDelta", turnId: string, itemId: string, text: string, } | { "type": "turnItemUpserted", turnId: string, item: TurnItem, } | { "type": "turnItemDelta", turnId: string, itemId: string, field: TurnItemDeltaField, text: string, replace: boolean, truncated: boolean, } | { "type": "planUpdated", plan: ExecutionPlan, } | { "type": "turnState", turnId: string, status: TurnStatus, queue: TurnQueueSummary | null, error: string | null, failure: FailureDetail | null, completedAt: number | null, } | { "type": "interactionOpened", request: InteractionRequest, } | { "type": "interactionClosed", requestId: string, } | { "type": "threadMetadataUpdated", title: string | null, titleLocked: boolean, pinnedAt: number | null, archivedAt: number | null, permissionMode: PermissionMode, modelId: string | null, reasoningEffort: string | null, };
 
 /**
  * Impact summary displayed before permanently deleting a local thread.
@@ -171,7 +177,22 @@ export type ToolCallStatus = "running" | "completed" | "failed" | "interrupted";
  */
 export type ToolKind = "command" | "file_read" | "file_change" | "search" | "web" | "mcp" | "other";
 
-export type Turn = { id: string, prompt: string, response: string, status: TurnStatus, error: string | null, items: Array<TurnItem>, failure: FailureDetail | null, startedAt: number, completedAt: number | null, };
+export type Turn = { id: string, prompt: string, response: string, status: TurnStatus, permissionMode: PermissionMode, attachments: Array<TurnAttachmentMeta>, references: Array<WorkspaceReference>, queue: TurnQueueSummary | null, error: string | null, items: Array<TurnItem>, failure: FailureDetail | null, startedAt: number, completedAt: number | null, };
+
+/**
+ * Delivery strategy used to transmit a claimed attachment to the provider.
+ */
+export type TurnAttachmentDelivery = "inline_image" | "inline_pdf" | "path_reference";
+
+/**
+ * Lightweight metadata describing one claimed turn attachment without storing raw binary payloads in SQLite.
+ */
+export type TurnAttachmentMeta = { id: string, fileName: string, mimeType: string, sizeBytes: number, source: TurnAttachmentSource, delivery: TurnAttachmentDelivery, claimedPath: string | null, thumbnailDataUrl: string | null, };
+
+/**
+ * Origin of a turn attachment staged by the user.
+ */
+export type TurnAttachmentSource = "picker" | "drop" | "paste" | "oversized_text";
 
 /**
  * Ordered execution item within a turn.
@@ -190,6 +211,21 @@ export type TurnItemDeltaField = "reasoning_text" | "tool_output";
  */
 export type TurnItemDetail = { "kind": "reasoning", itemId: string, text: string, truncated: boolean, } | { "kind": "tool_call", itemId: string, input: string | null, inputTruncated: boolean, output: string | null, outputTruncated: boolean, result: string | null, resultTruncated: boolean, error: string | null, };
 
-export type TurnStatus = "starting" | "running" | "stopping" | "completed" | "interrupted" | "failed";
+/**
+ * Live queue metadata describing a `Queued` turn waiting on a workspace write lease.
+ */
+export type TurnQueueSummary = { position: number, holderThreadId: string, holderThreadTitle: string | null, };
+
+export type TurnStatus = "queued" | "starting" | "running" | "stopping" | "completed" | "interrupted" | "failed";
 
 export type Workspace = { id: string, path: string, name: string, available: boolean, isGitRepo: boolean, gitBranch: string | null, lastOpenedAt: number, };
+
+/**
+ * Lightweight structured reference pointing to a validated file or directory inside the thread workspace.
+ */
+export type WorkspaceReference = { relativePath: string, label: string, kind: WorkspaceReferenceKind, };
+
+/**
+ * Discriminates whether a structured workspace reference targets a file or a directory.
+ */
+export type WorkspaceReferenceKind = "file" | "directory";

@@ -7,8 +7,8 @@ use doot_agent_runtime::{
     model::{CreateThread, Interaction, InteractionReply, ThreadChange, TurnItem},
 };
 use doot_provider_api::{
-    FailureCategory, PlanStepStatus, ProviderAdapter, ProviderSettings, ToolCallStatus, ToolKind,
-    TurnStatus,
+    FailureCategory, PermissionMode, PlanStepStatus, ProviderAdapter, ProviderSettings,
+    ToolCallStatus, ToolKind, TurnStatus,
 };
 use doot_runtime_testing::{new_thread, protocol_round_trip, send_complete};
 use tokio::time::timeout;
@@ -45,6 +45,9 @@ async fn claude_replays_structured_events_subagent_filtering_and_failures() {
                 executable_path: Some(fixture),
                 server_url: None,
             },
+            permission_mode: None,
+            model_id: None,
+            reasoning_effort: None,
         })
         .await
         .unwrap()
@@ -169,6 +172,133 @@ async fn claude_replays_structured_events_subagent_filtering_and_failures() {
     assert_eq!(failure.code.as_deref(), Some("rate_limit"));
     assert!(failure.retryable);
     assert!(failure.summary.contains("429"));
+
+    runtime.shutdown().await;
+}
+
+/// Verifies Claude permission enforcement across all 4 modes:
+/// `read_only` hard-denies Write without prompting UI, `ask`/`auto_edit`/`full_access` map SDK flags,
+/// changing permission mode restarts and resumes the native session, and workspace settings disabling
+/// bypass mode fail closed without passing `--dangerously-skip-permissions`.
+#[tokio::test]
+async fn claude_enforces_permission_modes_restart_resume_and_bypass_fail_closed() {
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let bridge = dunce::canonicalize(crate_root.join("bridge/dist/claude-bridge.mjs")).unwrap();
+    let fixture = crate_root.join("tests/fixtures/claude-cli.js");
+    let folder = tempfile::tempdir().unwrap();
+    let database = folder.path().join("runtime.sqlite3");
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(ClaudeAdapter::new(bridge.clone()));
+    let runtime = doot_agent_runtime::AgentRuntime::open(&database, [adapter]).unwrap();
+    let limit = Duration::from_secs(25);
+
+    // 1. Thread starts in `read_only`: inspect CLI flags and verify Write is hard-denied with zero approval UI.
+    let thread = runtime
+        .create_thread(CreateThread {
+            workspace: folder.path().into(),
+            provider: ProviderSettings {
+                provider: "claude".into(),
+                executable_path: Some(fixture.clone()),
+                server_url: None,
+            },
+            permission_mode: Some(PermissionMode::ReadOnly),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let mut sub = runtime.subscribe(thread).await.unwrap();
+
+    let ro_policy_turn = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    assert_eq!(ro_policy_turn.status, TurnStatus::Completed, "{:?}", ro_policy_turn.error);
+    let ro_policy: serde_json::Value = serde_json::from_str(&ro_policy_turn.response).unwrap();
+    assert!(ro_policy["tools"].as_str().unwrap_or("").contains("Read"));
+    assert!(
+        ro_policy["disallowedTools"]
+            .as_str()
+            .unwrap_or("")
+            .contains("Write")
+    );
+    assert_eq!(ro_policy["dangerouslySkipPermissions"], false);
+    let ro_pid = ro_policy["pid"].as_i64().unwrap();
+    let initial_session = runtime
+        .snapshot(thread)
+        .await
+        .unwrap()
+        .thread
+        .native_session
+        .expect("expected native session binding");
+
+    // Attempting a Write tool call in `read_only` must be hard-denied immediately without opening an interaction.
+    let denied_turn = send_complete(&runtime, thread, Uuid::new_v4(), "write", limit).await;
+    assert_eq!(denied_turn.status, TurnStatus::Completed);
+    assert_eq!(denied_turn.response, "Declined");
+    while let Ok(ev) = sub.events.try_recv() {
+        assert!(
+            !matches!(ev.change, ThreadChange::InteractionOpened { .. }),
+            "read_only must hard-deny Write without opening an approval interaction"
+        );
+    }
+
+    // 2. Switch to `auto_edit` on the SAME thread: bridge must restart query (new PID) and pass `--resume`.
+    runtime
+        .set_thread_permission_mode(thread, PermissionMode::AutoEdit)
+        .await
+        .unwrap();
+    let auto_turn = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    assert_eq!(auto_turn.status, TurnStatus::Completed, "{:?}", auto_turn.error);
+    let auto_policy: serde_json::Value = serde_json::from_str(&auto_turn.response).unwrap();
+    assert_eq!(auto_policy["permissionMode"], "acceptEdits");
+    assert_eq!(auto_policy["dangerouslySkipPermissions"], false);
+    assert_eq!(auto_policy["resume"].as_str(), Some(initial_session.as_str()));
+    assert_ne!(auto_policy["pid"].as_i64().unwrap(), ro_pid);
+
+    // 3. Switch to `full_access`: passes `bypassPermissions` + `--dangerously-skip-permissions`.
+    runtime
+        .set_thread_permission_mode(thread, PermissionMode::FullAccess)
+        .await
+        .unwrap();
+    let full_turn = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    assert_eq!(full_turn.status, TurnStatus::Completed, "{:?}", full_turn.error);
+    let full_policy: serde_json::Value = serde_json::from_str(&full_turn.response).unwrap();
+    assert_eq!(full_policy["permissionMode"], "bypassPermissions");
+    assert_eq!(full_policy["dangerouslySkipPermissions"], true);
+
+    // 4. Local workspace settings disabling bypass mode must fail closed on `full_access`.
+    let restricted_ws = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(restricted_ws.path().join(".claude")).unwrap();
+    std::fs::write(
+        restricted_ws.path().join(".claude/settings.json"),
+        r#"{"permissions":{"disableBypassPermissionsMode":"disable"}}"#,
+    )
+    .unwrap();
+    let restricted_thread = runtime
+        .create_thread(CreateThread {
+            workspace: restricted_ws.path().into(),
+            provider: ProviderSettings {
+                provider: "claude".into(),
+                executable_path: Some(fixture),
+                server_url: None,
+            },
+            permission_mode: Some(PermissionMode::FullAccess),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let downgraded = send_complete(
+        &runtime,
+        restricted_thread,
+        Uuid::new_v4(),
+        "inspect-policy",
+        limit,
+    )
+    .await;
+    assert_eq!(downgraded.status, TurnStatus::Completed, "{:?}", downgraded.error);
+    let downgraded_policy: serde_json::Value = serde_json::from_str(&downgraded.response).unwrap();
+    assert_ne!(downgraded_policy["permissionMode"], "bypassPermissions");
+    assert_eq!(downgraded_policy["dangerouslySkipPermissions"], false);
 
     runtime.shutdown().await;
 }

@@ -3,25 +3,29 @@
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    sync::Arc,
+    sync::{Arc, Weak},
 };
 
-use doot_provider_api::{ProviderAdapter, ProviderCommand};
+use doot_provider_api::{ProviderAdapter, ProviderCommand, SessionContext, TurnInput};
 use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use uuid::Uuid;
 
 use crate::{
     RuntimeError,
     model::{
-        FailureDetail, InteractionRequest, ReconciledTurn, StorageQuotaStatus, ThreadChange,
-        ThreadEvent, ThreadSnapshot, TurnStatus,
+        FailureDetail, InteractionRequest, ReconciledTurn, StorageQuotaStatus, Thread,
+        ThreadChange, ThreadEvent, ThreadSnapshot, TurnQueueSummary, TurnStatus,
     },
     storage::{HistoryPagePolicy, SearchPolicy, Store, TurnCheckpoint},
     time::now_epoch_millis,
     turn::live::{LiveTurnState, StreamingConfig},
 };
 
-use super::quota::StorageQuotaConfig;
+use super::{
+    connection::{ConnectionTask, run_connection},
+    quota::StorageQuotaConfig,
+    write_lease::{QueuePositionUpdate, WriteLeaseRegistry},
+};
 
 /// Shared immutable and mutex-guarded state backing cloned `AgentRuntime` handles.
 pub(super) struct RuntimeInner {
@@ -34,6 +38,7 @@ pub(super) struct RuntimeInner {
 
 /// Mutable runtime state guarded by `RuntimeInner::state`.
 pub(super) struct State {
+    pub weak_inner: Weak<RuntimeInner>,
     pub store: Store,
     pub quota: StorageQuotaConfig,
     pub history_page: HistoryPagePolicy,
@@ -42,6 +47,7 @@ pub(super) struct State {
     pub last_quota_status: Option<StorageQuotaStatus>,
     pub connections: HashMap<Uuid, Connection>,
     pub live_turns: HashMap<Uuid, LiveTurnState>,
+    pub write_leases: WriteLeaseRegistry,
     pub thread_seqs: HashMap<Uuid, i64>,
     pub subscriptions: HashMap<Uuid, broadcast::Sender<ThreadEvent>>,
     pub deleting_threads: HashSet<Uuid>,
@@ -191,12 +197,14 @@ impl State {
         Ok(snapshot)
     }
 
-    /// Updates a turn's status (and terminal metadata), broadcasts `TurnState`, and persists atomically.
+    /// Updates a turn's status, queue summary, and terminal metadata, broadcasting `TurnState` and persisting atomically.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn set_status(
         &mut self,
         thread_id: Uuid,
         turn_id: Uuid,
         status: TurnStatus,
+        queue: Option<TurnQueueSummary>,
         error: Option<String>,
         failure: Option<FailureDetail>,
         completed_at: Option<i64>,
@@ -204,13 +212,20 @@ impl State {
         if let Some(live) = self.live_turns.get_mut(&thread_id)
             && live.turn_id() == turn_id
         {
-            live.apply_status(status, error.clone(), failure.clone(), completed_at);
+            live.apply_status(
+                status,
+                queue.clone(),
+                error.clone(),
+                failure.clone(),
+                completed_at,
+            );
         }
         let seq = self.broadcast_change(
             thread_id,
             ThreadChange::TurnState {
                 turn_id,
                 status,
+                queue,
                 error: error.clone(),
                 failure: failure.clone(),
                 completed_at,
@@ -238,12 +253,193 @@ impl State {
             self.live_turns.remove(&thread_id);
         }
         if let Some(connection) = self.connections.get_mut(&thread_id) {
-            connection.turn = (!status.is_terminal()).then_some(ActiveTurn {
-                id: turn_id,
-                status,
-            });
+            connection.turn = (!status.is_terminal() && status != TurnStatus::Queued).then_some(
+                ActiveTurn {
+                    id: turn_id,
+                    status,
+                },
+            );
         }
         Ok(())
+    }
+
+    /// Returns whether `thread_id` already has an executing or queued turn.
+    pub(super) fn has_active_or_queued_turn(&self, thread_id: Uuid) -> bool {
+        self.connections
+            .get(&thread_id)
+            .is_some_and(|connection| connection.turn.is_some())
+            || self.write_leases.has_queued_turn(thread_id)
+    }
+
+    /// Builds a `TurnQueueSummary` enriched with the lease holder's current thread title.
+    pub(super) fn build_queue_summary(
+        &self,
+        position: usize,
+        holder_thread_id: Uuid,
+    ) -> TurnQueueSummary {
+        let holder_thread_title = self
+            .store
+            .thread(holder_thread_id)
+            .ok()
+            .and_then(|thread| thread.title);
+        TurnQueueSummary {
+            position,
+            holder_thread_id,
+            holder_thread_title,
+        }
+    }
+
+    /// Broadcasts updated queue positions and holder info to still-queued turns after a queue shift.
+    pub(super) fn publish_queue_updates(&mut self, updates: Vec<QueuePositionUpdate>) {
+        for update in updates {
+            let summary = self.build_queue_summary(update.position, update.holder_thread_id);
+            if let Some(live) = self.live_turns.get_mut(&update.thread_id)
+                && live.turn_id() == update.turn_id
+            {
+                live.set_queue(Some(summary.clone()));
+            }
+            let _ = self.broadcast_change(
+                update.thread_id,
+                ThreadChange::TurnState {
+                    turn_id: update.turn_id,
+                    status: TurnStatus::Queued,
+                    queue: Some(summary),
+                    error: None,
+                    failure: None,
+                    completed_at: None,
+                },
+            );
+        }
+    }
+
+    /// Sends a `Starting` turn to its thread's provider connection, spawning the connection if needed.
+    /// Returns `false` if dispatching failed immediately and the turn was settled as `Failed`.
+    pub(super) fn dispatch_turn_to_provider(
+        &mut self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+        record: Thread,
+        provider: Arc<dyn ProviderAdapter>,
+        input: TurnInput,
+    ) -> Result<bool, RuntimeError> {
+        let weak_inner = self.weak_inner.clone();
+        let connection = self.connections.entry(thread_id).or_insert_with(|| {
+            let generation = Uuid::new_v4();
+            let (commands, rx) = mpsc::channel(64);
+            let (close_signal, closed) = watch::channel(());
+            let context = SessionContext {
+                settings: record.provider,
+                workspace: record.workspace,
+                native_session: record.native_session,
+                permission_mode: input.permission_mode,
+                model_id: input.model_id.clone(),
+                reasoning_effort: input.reasoning_effort.clone(),
+            };
+            tokio::spawn(run_connection(ConnectionTask {
+                runtime: weak_inner,
+                thread_id,
+                generation,
+                provider,
+                context,
+                input: rx,
+                _close_signal: close_signal,
+            }));
+            Connection {
+                generation,
+                commands,
+                closed,
+                turn: None,
+                requests: Vec::new(),
+            }
+        });
+        connection.turn = Some(ActiveTurn {
+            id: turn_id,
+            status: TurnStatus::Starting,
+        });
+        if connection
+            .commands
+            .try_send(ProviderCommand::Start { turn_id, input })
+            .is_err()
+        {
+            self.finish(
+                thread_id,
+                turn_id,
+                TurnStatus::Failed,
+                Some("Provider 连接已断开".into()),
+                None,
+            )?;
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    /// Releases any write lease held by `thread_id` (optionally matching `turn_id`) and promotes
+    /// the next valid FIFO queued turn in the same physical workspace directory.
+    pub(super) fn release_write_lease_and_promote(
+        &mut self,
+        thread_id: Uuid,
+        expected_turn_id: Option<Uuid>,
+    ) {
+        let mut current = (thread_id, expected_turn_id);
+        loop {
+            let Some(outcome) = self.write_leases.release_holder(current.0, current.1) else {
+                return;
+            };
+            self.publish_queue_updates(outcome.queue_updates);
+            let Some(next) = outcome.promoted else {
+                return;
+            };
+            if self.shutting_down || self.deleting_threads.contains(&next.thread_id) {
+                current = (next.thread_id, Some(next.turn_id));
+                continue;
+            }
+            let record = match self.store.thread(next.thread_id) {
+                Ok(record) if record.archived_at.is_none() => record,
+                _ => {
+                    current = (next.thread_id, Some(next.turn_id));
+                    continue;
+                }
+            };
+            let provider = self.weak_inner.upgrade().and_then(|inner| {
+                inner
+                    .providers
+                    .get(record.provider.provider.as_str())
+                    .cloned()
+            });
+            let Some(provider) = provider else {
+                let _ = self.finish(
+                    next.thread_id,
+                    next.turn_id,
+                    TurnStatus::Failed,
+                    Some("Provider 未接入".into()),
+                    None,
+                );
+                return;
+            };
+            if self
+                .set_status(
+                    next.thread_id,
+                    next.turn_id,
+                    TurnStatus::Starting,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .is_err()
+            {
+                current = (next.thread_id, Some(next.turn_id));
+                continue;
+            }
+            let _ = self.dispatch_turn_to_provider(
+                next.thread_id,
+                next.turn_id,
+                record,
+                provider,
+                next.input,
+            );
+            return;
+        }
     }
 
     /// Closes one pending interaction request, broadcasts `InteractionClosed`, and persists `seq`.

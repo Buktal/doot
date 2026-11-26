@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::{
     RuntimeError,
-    model::{ArchivedThreadSort, ArchivedThreadsQuery, Thread},
+    model::{ArchivedThreadSort, ArchivedThreadsQuery, PermissionMode, Thread},
 };
 
 use super::{
@@ -91,6 +91,29 @@ pub(super) fn derive_auto_title(prompt: &str) -> String {
 }
 
 impl Store {
+    /// Updates a thread's persisted execution settings (permission mode, optional model/reasoning effort) and advances `seq`.
+    pub fn update_thread_execution_settings(
+        &mut self,
+        thread_id: Uuid,
+        permission_mode: PermissionMode,
+        model_id: Option<&str>,
+        reasoning_effort: Option<&str>,
+        seq: i64,
+    ) -> Result<Thread, RuntimeError> {
+        let tx = self.connection.transaction()?;
+        let updated = tx.execute(
+            "UPDATE threads SET permission_mode = ?, model_id = ?, reasoning_effort = ? WHERE id = ?",
+            params![permission_mode.as_str(), model_id, reasoning_effort, thread_id],
+        )?;
+        if updated == 0 {
+            return Err(RuntimeError::ThreadNotFound);
+        }
+        advance_thread_seq_preserving_recency(&tx, thread_id, seq)?;
+        tx.commit()?;
+        self.record_write_tx();
+        self.thread(thread_id)
+    }
+
     /// Persists a validated manual title, locks it against auto-overwrite, updates FTS5, and advances `seq`.
     pub fn rename_thread(
         &mut self,

@@ -7,9 +7,11 @@ use uuid::Uuid;
 // Transitional re-export: contract types now live in doot-provider-api; switch to direct imports once the protocol work packages migrate.
 pub use doot_provider_api::{
     ExecutionPlan, FailureCategory, FailureDetail, Interaction, InteractionOption,
-    InteractionReply, InteractionRequest, PlanStep, PlanStepStatus, ProviderAuthStatus,
-    ProviderCapabilities, ProviderDescription, ProviderFailure, ProviderSettings, ProviderStatus,
-    Question, QuestionAnswer, ToolCallStatus, ToolKind, TurnStatus,
+    InteractionReply, InteractionRequest, PermissionMode, PlanStep, PlanStepStatus,
+    ProviderAuthStatus, ProviderCapabilities, ProviderDescription, ProviderFailure,
+    ProviderSettings, ProviderStatus, Question, QuestionAnswer, ToolCallStatus, ToolKind,
+    TurnAttachmentDelivery, TurnAttachmentMeta, TurnAttachmentSource, TurnInput, TurnStatus,
+    WorkspaceReference, WorkspaceReferenceKind,
 };
 
 // Contract export file name: UI-facing projection types from this crate merge into bindings/contracts.ts.
@@ -20,6 +22,12 @@ pub(crate) const CONTRACTS_FILE: &str = "contracts.ts";
 pub struct CreateThread {
     pub workspace: PathBuf,
     pub provider: ProviderSettings,
+    #[serde(default)]
+    pub permission_mode: Option<PermissionMode>,
+    #[serde(default)]
+    pub model_id: Option<String>,
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, TS)]
@@ -49,6 +57,9 @@ pub struct Thread {
     pub title: Option<String>,
     pub title_locked: bool,
     pub native_session: Option<String>,
+    pub permission_mode: PermissionMode,
+    pub model_id: Option<String>,
+    pub reasoning_effort: Option<String>,
     #[ts(type = "number | null")]
     pub pinned_at: Option<i64>,
     #[ts(type = "number | null")]
@@ -284,6 +295,16 @@ pub enum TurnItemDeltaField {
     ToolOutput,
 }
 
+/// Live queue metadata describing a `Queued` turn waiting on a workspace write lease.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct TurnQueueSummary {
+    pub position: usize,
+    pub holder_thread_id: Uuid,
+    pub holder_thread_title: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = CONTRACTS_FILE)]
@@ -292,6 +313,10 @@ pub struct Turn {
     pub prompt: String,
     pub response: String,
     pub status: TurnStatus,
+    pub permission_mode: PermissionMode,
+    pub attachments: Vec<TurnAttachmentMeta>,
+    pub references: Vec<WorkspaceReference>,
+    pub queue: Option<TurnQueueSummary>,
     pub error: Option<String>,
     pub items: Vec<TurnItem>,
     pub failure: Option<FailureDetail>,
@@ -380,6 +405,7 @@ pub enum ThreadChange {
     TurnState {
         turn_id: Uuid,
         status: TurnStatus,
+        queue: Option<TurnQueueSummary>,
         error: Option<String>,
         failure: Option<FailureDetail>,
         #[ts(type = "number | null")]
@@ -398,6 +424,9 @@ pub enum ThreadChange {
         pinned_at: Option<i64>,
         #[ts(type = "number | null")]
         archived_at: Option<i64>,
+        permission_mode: PermissionMode,
+        model_id: Option<String>,
+        reasoning_effort: Option<String>,
     },
 }
 

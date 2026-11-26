@@ -218,6 +218,35 @@ function emitFailureScenario() {
   });
 }
 
+function readArgValue(flag) {
+  const prefix = flag + "=";
+  for (let i = 0; i < process.argv.length; i += 1) {
+    const arg = process.argv[i];
+    if (arg === flag && i + 1 < process.argv.length) {
+      return process.argv[i + 1];
+    }
+    if (arg.startsWith(prefix)) {
+      return arg.slice(prefix.length);
+    }
+  }
+  return null;
+}
+
+function inspectObservedPolicy() {
+  return JSON.stringify({
+    pid: process.pid,
+    argv: process.argv.slice(2),
+    permissionMode: readArgValue("--permission-mode"),
+    tools: readArgValue("--tools"),
+    allowedTools: readArgValue("--allowedTools"),
+    disallowedTools: readArgValue("--disallowedTools"),
+    dangerouslySkipPermissions:
+      process.argv.includes("--dangerously-skip-permissions") ||
+      process.argv.includes("--allow-dangerously-skip-permissions"),
+    resume: readArgValue("--resume"),
+  });
+}
+
 if (process.argv.includes("--version")) {
   console.log("2.1.317 (Claude fixture)");
 } else if (process.argv.includes("auth") && process.argv.includes("status")) {
@@ -270,6 +299,8 @@ if (process.argv.includes("--version")) {
           : "";
       if (text === "resume") {
         result("resumed");
+      } else if (text === "inspect-policy") {
+        result(inspectObservedPolicy());
       } else if (text === "structured") {
         emitStructuredScenario();
       } else if (text === "fail") {

@@ -11,13 +11,16 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use doot_agent_runtime::diagnostics::{self, UNSUPPORTED_DATA_VERSION_SUMMARY, stage};
+use doot_agent_runtime::{
+    diagnostics::{self, UNSUPPORTED_DATA_VERSION_SUMMARY, stage},
+    model::PermissionMode,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
 /// Current settings schema version supported by this desktop build.
-pub const CURRENT_SETTINGS_VERSION: u32 = 2;
+pub const CURRENT_SETTINGS_VERSION: u32 = 3;
 
 /// Filename for desktop shell preferences inside the Doot user data directory.
 pub const SETTINGS_FILE_NAME: &str = "settings.json";
@@ -28,6 +31,8 @@ const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
 const MAX_PROVIDER_PREFERENCES: usize = 64;
 const MAX_PROVIDER_ID_LEN: usize = 64;
 const MAX_EXECUTABLE_PATH_LEN: usize = 4096;
+const MAX_MODEL_ID_LEN: usize = 256;
+const MAX_REASONING_EFFORT_LEN: usize = 64;
 const RENAME_ATTEMPTS: usize = 4;
 const RENAME_BACKOFF_MS: u64 = 50;
 // Windows ERROR_ACCESS_DENIED (5) and ERROR_SHARING_VIOLATION (32) can occur transiently during rename.
@@ -68,12 +73,29 @@ pub struct WindowState {
     pub maximized: bool,
 }
 
-/// Per-provider local CLI path override persisted inside `settings.json`.
+/// Per-provider local CLI path override and last successful turn execution defaults persisted in `settings.json`.
 /// Never stores credentials or tokens; authentication stays owned by the user's CLI.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderPreference {
+    #[serde(default)]
     pub executable_path: Option<String>,
+    #[serde(default)]
+    pub last_permission_mode: Option<PermissionMode>,
+    #[serde(default)]
+    pub last_model_id: Option<String>,
+    #[serde(default)]
+    pub last_reasoning_effort: Option<String>,
+}
+
+impl ProviderPreference {
+    /// Returns whether all persisted override and default fields on this provider preference are unset.
+    pub fn is_empty(&self) -> bool {
+        self.executable_path.is_none()
+            && self.last_permission_mode.is_none()
+            && self.last_model_id.is_none()
+            && self.last_reasoning_effort.is_none()
+    }
 }
 
 /// Versioned desktop shell preferences stored in `settings.json`.
@@ -154,10 +176,38 @@ fn migrate_v1_to_v2(value: &mut Value) -> bool {
     true
 }
 
-const MIGRATIONS: &[SettingsMigration] = &[SettingsMigration {
-    target_version: 2,
-    apply: migrate_v1_to_v2,
-}];
+/// Migrates v2 desktop settings to v3 by ensuring per-provider entries include nullable execution default seeds.
+fn migrate_v2_to_v3(value: &mut Value) -> bool {
+    let Some(object) = value.as_object_mut() else {
+        return false;
+    };
+    let providers = object
+        .entry("providers")
+        .or_insert_with(|| Value::Object(Map::new()));
+    let Some(provider_map) = providers.as_object_mut() else {
+        return false;
+    };
+    for entry in provider_map.values_mut() {
+        let Some(pref) = entry.as_object_mut() else {
+            return false;
+        };
+        pref.entry("lastPermissionMode").or_insert(Value::Null);
+        pref.entry("lastModelId").or_insert(Value::Null);
+        pref.entry("lastReasoningEffort").or_insert(Value::Null);
+    }
+    true
+}
+
+const MIGRATIONS: &[SettingsMigration] = &[
+    SettingsMigration {
+        target_version: 2,
+        apply: migrate_v1_to_v2,
+    },
+    SettingsMigration {
+        target_version: 3,
+        apply: migrate_v2_to_v3,
+    },
+];
 
 /// Result of reading `settings.json` under the configured byte limit.
 /// Distinguishes missing files from oversized files so oversized input is quarantined.
@@ -384,14 +434,27 @@ fn is_valid_provider_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
-/// Checks whether a provider's optional executable path is non-blank, single-line, and bounded.
+/// Checks whether a provider's optional executable path and execution default seeds are non-blank, single-line, and bounded.
 fn is_valid_provider_pref(pref: &ProviderPreference) -> bool {
-    pref.executable_path.as_deref().is_none_or(|path| {
+    let path_ok = pref.executable_path.as_deref().is_none_or(|path| {
         let trimmed = path.trim();
         !trimmed.is_empty()
             && path.len() <= MAX_EXECUTABLE_PATH_LEN
             && !path.chars().any(|ch| matches!(ch, '\0' | '\r' | '\n'))
-    })
+    });
+    let model_ok = pref.last_model_id.as_deref().is_none_or(|model| {
+        let trimmed = model.trim();
+        !trimmed.is_empty()
+            && model.len() <= MAX_MODEL_ID_LEN
+            && !model.chars().any(char::is_control)
+    });
+    let effort_ok = pref.last_reasoning_effort.as_deref().is_none_or(|effort| {
+        let trimmed = effort.trim();
+        !trimmed.is_empty()
+            && effort.len() <= MAX_REASONING_EFFORT_LEN
+            && !effort.chars().any(char::is_control)
+    });
+    path_ok && model_ok && effort_ok
 }
 
 /// Moves an unreadable settings file aside so the original bytes remain recoverable for inspection.
@@ -494,6 +557,9 @@ mod tests {
                     "codex".into(),
                     ProviderPreference {
                         executable_path: Some(r"C:\Tools\codex.exe".into()),
+                        last_permission_mode: Some(PermissionMode::AutoEdit),
+                        last_model_id: Some("gpt-5.4".into()),
+                        last_reasoning_effort: Some("high".into()),
                     },
                 );
                 settings.onboarding_dismissed = true;
@@ -544,6 +610,9 @@ mod tests {
                     "p".repeat(MAX_PROVIDER_ID_LEN),
                     ProviderPreference {
                         executable_path: Some("a".repeat(MAX_EXECUTABLE_PATH_LEN)),
+                        last_permission_mode: Some(PermissionMode::Ask),
+                        last_model_id: Some("m".repeat(MAX_MODEL_ID_LEN)),
+                        last_reasoning_effort: Some("e".repeat(MAX_REASONING_EFFORT_LEN)),
                     },
                 );
                 for index in 1..MAX_PROVIDER_PREFERENCES {
@@ -551,6 +620,7 @@ mod tests {
                         format!("provider-{index}"),
                         ProviderPreference {
                             executable_path: Some("/usr/bin/codex".into()),
+                            ..ProviderPreference::default()
                         },
                     );
                 }
@@ -563,6 +633,7 @@ mod tests {
                     "provider-overflow".into(),
                     ProviderPreference {
                         executable_path: Some("/usr/bin/codex".into()),
+                        ..ProviderPreference::default()
                     },
                 );
             })
@@ -576,6 +647,7 @@ mod tests {
                     "p".repeat(MAX_PROVIDER_ID_LEN + 1),
                     ProviderPreference {
                         executable_path: Some("/usr/bin/codex".into()),
+                        ..ProviderPreference::default()
                     },
                 );
             })
@@ -589,6 +661,7 @@ mod tests {
                     "codex".into(),
                     ProviderPreference {
                         executable_path: Some("a".repeat(MAX_EXECUTABLE_PATH_LEN + 1)),
+                        ..ProviderPreference::default()
                     },
                 );
             })
@@ -636,6 +709,33 @@ mod tests {
             persisted["version"].as_u64(),
             Some(u64::from(CURRENT_SETTINGS_VERSION))
         );
+    }
+
+    /// Verifies v2 settings files migrate losslessly to v3 while preserving existing provider executable overrides.
+    #[test]
+    fn migrates_v2_settings_file_to_v3_preserving_provider_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE_NAME);
+        fs::write(
+            &path,
+            r#"{"version":2,"theme":"light","language":"zh-cn","window":null,"providers":{"claude":{"executablePath":"/usr/local/bin/claude"}},"defaultProvider":"claude","onboardingDismissed":true}"#,
+        )
+        .unwrap();
+
+        let store = SettingsStore::load(dir.path()).unwrap();
+        let current = store.current();
+        assert_eq!(current.version, 3);
+        assert_eq!(current.theme, ThemePreference::Light);
+        assert_eq!(current.default_provider.as_deref(), Some("claude"));
+        assert!(current.onboarding_dismissed);
+        let claude = current.providers.get("claude").expect("claude pref preserved");
+        assert_eq!(claude.executable_path.as_deref(), Some("/usr/local/bin/claude"));
+        assert_eq!(claude.last_permission_mode, None);
+        assert_eq!(claude.last_model_id, None);
+        assert_eq!(claude.last_reasoning_effort, None);
+
+        let persisted: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(persisted["version"].as_u64(), Some(3));
     }
 
     /// Verifies malformed settings files are quarantined aside and replaced in memory by defaults.

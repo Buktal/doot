@@ -24,6 +24,7 @@ import type {
   DeleteThreadResult,
   HistoryPageDirection,
   InteractionReply,
+  PermissionMode,
   ProviderSettings,
   ProviderStatus,
   StorageQuotaStatus,
@@ -36,6 +37,7 @@ import type {
   ThreadSearchQuery,
   ThreadSearchResponse,
   ThreadSnapshot,
+  TurnInput,
   TurnItemDetail,
   Workspace,
 } from "./types";
@@ -118,6 +120,14 @@ export function setThreadPinned(params: {
   return resolveAgentTransport().setThreadPinned(params);
 }
 
+// Updates a single thread's persisted permission mode without affecting other threads or provider defaults.
+export function setThreadPermissionMode(params: {
+  threadId: string;
+  permissionMode: PermissionMode;
+}): Promise<Thread> {
+  return resolveAgentTransport().setThreadPermissionMode(params);
+}
+
 // Archives an idle thread (auto-unpinning it) while rejecting threads with active turns or pending interactions.
 export function archiveThread(threadId: string): Promise<Thread> {
   return resolveAgentTransport().archiveThread(threadId);
@@ -171,6 +181,7 @@ export function sendTurn(params: {
   threadId: string;
   turnId: string;
   prompt: string;
+  input?: TurnInput;
 }): Promise<void> {
   return resolveAgentTransport().sendTurn(params);
 }

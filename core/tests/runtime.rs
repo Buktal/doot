@@ -36,6 +36,7 @@ impl ProviderAdapter for ReplayAdapter {
                 approval: true,
                 question: true,
                 resume: true,
+                ..ProviderCapabilities::default()
             },
         }
     }
@@ -63,7 +64,8 @@ impl ProviderAdapter for ReplayAdapter {
                 let mut pending = None;
                 while let Some(command) = input.recv().await {
                     match command {
-                        ProviderCommand::Start { turn_id, prompt } => {
+                        ProviderCommand::Start { turn_id, input } => {
+                            let prompt = input.prompt;
                             output
                                 .send(ProviderEvent::SessionBound {
                                     turn_id,
@@ -374,6 +376,9 @@ async fn workspace_registration_deduplication_and_relocation() {
                 executable_path: Some(dir.path().join("custom-codex")),
                 server_url: None,
             },
+            permission_mode: None,
+            model_id: None,
+            reasoning_effort: None,
         })
         .await
         .unwrap();
@@ -391,6 +396,9 @@ async fn workspace_registration_deduplication_and_relocation() {
                 executable_path: None,
                 server_url: None,
             },
+            permission_mode: None,
+            model_id: None,
+            reasoning_effort: None,
         })
         .await
         .unwrap();
@@ -440,6 +448,7 @@ impl ProviderAdapter for BurstDeltaAdapter {
                 approval: false,
                 question: false,
                 resume: false,
+                ..ProviderCapabilities::default()
             },
         }
     }
@@ -459,7 +468,8 @@ impl ProviderAdapter for BurstDeltaAdapter {
             tokio::spawn(async move {
                 while let Some(command) = input.recv().await {
                     match command {
-                        ProviderCommand::Start { turn_id, prompt } => {
+                        ProviderCommand::Start { turn_id, input } => {
+                            let prompt = input.prompt;
                             let count: usize = prompt.parse().unwrap_or(1);
                             output
                                 .send(ProviderEvent::TurnStarted { turn_id })

@@ -12,6 +12,7 @@ import type {
   ActiveTurnSummary,
   PendingInteractionKind,
   PendingInteractionSummary,
+  PermissionMode,
   ReconciledTurn,
   RuntimeExitSummary,
   TurnStatus,
@@ -32,11 +33,21 @@ export interface WindowState {
 
 export interface ProviderPreference {
   executablePath: string | null;
+  lastPermissionMode?: PermissionMode | null;
+  lastModelId?: string | null;
+  lastReasoningEffort?: string | null;
 }
 
 export interface ProviderPathPatch {
   provider: string;
   executablePath: string | null;
+}
+
+export interface ProviderDefaultsPatch {
+  provider: string;
+  lastPermissionMode?: PermissionMode | null;
+  lastModelId?: string | null;
+  lastReasoningEffort?: string | null;
 }
 
 export interface DesktopSettings {
@@ -53,6 +64,7 @@ export interface DesktopSettingsPatch {
   theme?: ThemePreference;
   language?: LanguagePreference;
   providerPath?: ProviderPathPatch;
+  providerDefaults?: ProviderDefaultsPatch;
   defaultProvider?: string;
   onboardingDismissed?: boolean;
 }
@@ -64,7 +76,7 @@ export interface HostInfo {
 }
 
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
-  version: 2,
+  version: 3,
   theme: "system",
   language: "system",
   window: null,
@@ -84,21 +96,65 @@ export function normalizePathInput(raw: string): string | null {
   return unquoted.length > 0 ? unquoted : null;
 }
 
+// Returns whether a ProviderPreference still carries at least one persisted field.
+function hasProviderPreferenceValues(entry: ProviderPreference): boolean {
+  return (
+    entry.executablePath !== null ||
+    (entry.lastPermissionMode ?? null) !== null ||
+    (entry.lastModelId ?? null) !== null ||
+    (entry.lastReasoningEffort ?? null) !== null
+  );
+}
+
 // Applies a DesktopSettingsPatch consistently with shell_ipc.rs for optimistic updates and preview mode.
 export function applySettingsPatch(
   current: DesktopSettings,
   patch: DesktopSettingsPatch,
 ): DesktopSettings {
-  const providers = { ...current.providers };
+  const providers: Record<string, ProviderPreference> = {
+    ...current.providers,
+  };
   if (patch.providerPath) {
     const key = patch.providerPath.provider.trim();
     const cleaned = patch.providerPath.executablePath
       ? normalizePathInput(patch.providerPath.executablePath)
       : null;
-    if (cleaned) {
-      providers[key] = { executablePath: cleaned };
+    const nextEntry: ProviderPreference = {
+      ...(providers[key] ?? { executablePath: null }),
+      executablePath: cleaned,
+    };
+    if (hasProviderPreferenceValues(nextEntry)) {
+      providers[key] = nextEntry;
     } else {
       delete providers[key];
+    }
+  }
+  if (patch.providerDefaults) {
+    const key = patch.providerDefaults.provider.trim();
+    if (key) {
+      const existing = providers[key] ?? { executablePath: null };
+      const nextEntry: ProviderPreference = {
+        ...existing,
+        ...(patch.providerDefaults.lastPermissionMode !== undefined
+          ? { lastPermissionMode: patch.providerDefaults.lastPermissionMode }
+          : {}),
+        ...(patch.providerDefaults.lastModelId !== undefined
+          ? {
+              lastModelId: patch.providerDefaults.lastModelId?.trim() || null,
+            }
+          : {}),
+        ...(patch.providerDefaults.lastReasoningEffort !== undefined
+          ? {
+              lastReasoningEffort:
+                patch.providerDefaults.lastReasoningEffort?.trim() || null,
+            }
+          : {}),
+      };
+      if (hasProviderPreferenceValues(nextEntry)) {
+        providers[key] = nextEntry;
+      } else {
+        delete providers[key];
+      }
     }
   }
   return {
@@ -118,6 +174,7 @@ export function applySettingsPatch(
 // Validates a TurnStatus union string delivered across the host event seam.
 function isTurnStatus(value: unknown): value is TurnStatus {
   return (
+    value === "queued" ||
     value === "starting" ||
     value === "running" ||
     value === "stopping" ||

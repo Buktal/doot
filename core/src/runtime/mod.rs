@@ -6,6 +6,7 @@ mod dispatch;
 mod quota;
 mod state;
 mod thread_ops;
+mod write_lease;
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -14,8 +15,8 @@ use std::{
     time::Duration,
 };
 
-use doot_provider_api::{ProviderAdapter, ProviderCommand, SessionContext, WorkspaceBinding};
-use tokio::sync::{Mutex, broadcast, mpsc, watch};
+use doot_provider_api::{ProviderAdapter, ProviderCommand, TurnInput, WorkspaceBinding};
+use tokio::sync::{Mutex, broadcast};
 use uuid::Uuid;
 
 use crate::{
@@ -37,9 +38,10 @@ pub use self::quota::{
     StorageQuotaConfig,
 };
 use self::{
-    connection::{ConnectionTask, run_connection, stop_watchdog},
+    connection::stop_watchdog,
     quota::QUOTA_EVENT_CAPACITY,
-    state::{ActiveTurn, Connection, RuntimeInner, State},
+    state::{RuntimeInner, State},
+    write_lease::{LeaseAcquisition, WriteLeaseRegistry, lease_key_for_thread},
 };
 
 /// Per-thread broadcast buffer upper bound for live subscribers.
@@ -124,16 +126,18 @@ impl AgentRuntime {
     ) -> Result<Self, RuntimeError> {
         let (store, reconciled_turns) = Store::open(database_path)?;
         let (quota_events, _) = broadcast::channel(QUOTA_EVENT_CAPACITY);
+        let providers = providers
+            .into_iter()
+            .map(|provider| (provider.description().id, provider))
+            .collect::<BTreeMap<_, _>>();
         Ok(Self {
-            inner: Arc::new(RuntimeInner {
-                providers: providers
-                    .into_iter()
-                    .map(|provider| (provider.description().id, provider))
-                    .collect::<BTreeMap<_, _>>(),
+            inner: Arc::new_cyclic(|weak_inner| RuntimeInner {
+                providers,
                 reconciled_turns,
                 streaming: options.streaming,
                 quota_events: quota_events.clone(),
                 state: Mutex::new(State {
+                    weak_inner: weak_inner.clone(),
                     store,
                     quota: options.quota,
                     history_page: options.history_page,
@@ -142,6 +146,7 @@ impl AgentRuntime {
                     last_quota_status: None,
                     connections: HashMap::new(),
                     live_turns: HashMap::new(),
+                    write_leases: WriteLeaseRegistry::default(),
                     thread_seqs: HashMap::new(),
                     subscriptions: HashMap::new(),
                     deleting_threads: HashSet::new(),
@@ -203,6 +208,23 @@ impl AgentRuntime {
                     summary,
                 });
             }
+        }
+
+        for (thread_id, turn_id) in state.write_leases.all_queued() {
+            let thread = state.store.thread(thread_id).ok();
+            let thread_title = thread.as_ref().and_then(|record| record.title.clone());
+            let provider = thread
+                .as_ref()
+                .map(|record| record.provider.provider.clone())
+                .unwrap_or_default();
+            active_turns.push(ActiveTurnSummary {
+                thread_id,
+                thread_title,
+                provider,
+                turn_id,
+                status: TurnStatus::Queued,
+                pending_requests: 0,
+            });
         }
 
         RuntimeExitSummary {
@@ -313,6 +335,19 @@ impl AgentRuntime {
             title: None,
             title_locked: false,
             native_session: None,
+            permission_mode: input.permission_mode.unwrap_or_default(),
+            model_id: input
+                .model_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string),
+            reasoning_effort: input
+                .reasoning_effort
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string),
             pinned_at: None,
             archived_at: None,
             created_at: now_ms,
@@ -474,14 +509,43 @@ impl AgentRuntime {
         Ok(ThreadSubscription { snapshot, events })
     }
 
-    /// Submits one idempotent user prompt turn to the thread's provider session.
+    /// Submits one idempotent user prompt turn using the thread's persisted execution settings.
     pub async fn send(
         &self,
         thread_id: Uuid,
         turn_id: Uuid,
         prompt: String,
     ) -> Result<(), RuntimeError> {
-        if prompt.trim().is_empty() {
+        let (permission_mode, model_id, reasoning_effort) = {
+            let state = self.inner.state.lock().await;
+            state.ensure_thread_mutable(thread_id)?;
+            let record = state.store.thread(thread_id)?;
+            (record.permission_mode, record.model_id, record.reasoning_effort)
+        };
+        self.send_turn(
+            thread_id,
+            turn_id,
+            TurnInput {
+                prompt,
+                attachments: Vec::new(),
+                references: Vec::new(),
+                permission_mode,
+                model_id,
+                reasoning_effort,
+            },
+        )
+        .await
+    }
+
+    /// Submits one idempotent structured turn input, enforcing per-physical-workspace FIFO write leases
+    /// for mutating permission modes (`ask`, `auto_edit`, `full_access`) while letting `read_only` run concurrently.
+    pub async fn send_turn(
+        &self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+        input: TurnInput,
+    ) -> Result<(), RuntimeError> {
+        if input.prompt.trim().is_empty() && input.attachments.is_empty() {
             return Err(RuntimeError::EmptyMessage);
         }
         let mut state = self.inner.state.lock().await;
@@ -491,26 +555,49 @@ impl AgentRuntime {
             return Err(RuntimeError::ArchivedThreadReadOnly);
         }
         if let Some(previous) = state.store.turn(thread_id, turn_id)? {
-            return (previous.prompt == prompt)
+            return (previous.prompt == input.prompt)
                 .then_some(())
                 .ok_or(RuntimeError::CommandConflict);
         }
         state.ensure_writable_quota()?;
         let provider = self.provider(&record.provider.provider)?;
-        if state
-            .connections
-            .get(&thread_id)
-            .is_some_and(|connection| connection.turn.is_some())
-        {
+        if state.has_active_or_queued_turn(thread_id) {
             return Err(RuntimeError::TurnInProgress);
         }
 
         let now_ms = now_epoch_millis();
+        let lease_result = if input.permission_mode.requires_write_lease() {
+            let identity_key = lease_key_for_thread(&record);
+            Some(state.write_leases.acquire_or_enqueue(
+                identity_key,
+                thread_id,
+                turn_id,
+                input.clone(),
+            ))
+        } else {
+            None
+        };
+
+        let (initial_status, queue_summary) = match lease_result {
+            Some(LeaseAcquisition::Queued {
+                position,
+                holder_thread_id,
+            }) => (
+                TurnStatus::Queued,
+                Some(state.build_queue_summary(position, holder_thread_id)),
+            ),
+            _ => (TurnStatus::Starting, None),
+        };
+
         let turn = Turn {
             id: turn_id,
-            prompt: prompt.clone(),
+            prompt: input.prompt.clone(),
             response: String::new(),
-            status: TurnStatus::Starting,
+            status: initial_status,
+            permission_mode: input.permission_mode,
+            attachments: input.attachments.clone(),
+            references: input.references.clone(),
+            queue: queue_summary,
             error: None,
             items: Vec::new(),
             failure: None,
@@ -519,61 +606,49 @@ impl AgentRuntime {
         };
         let seq =
             state.broadcast_change(thread_id, ThreadChange::TurnAdded { turn: turn.clone() })?;
-        state.store.insert_turn(thread_id, &turn, seq, now_ms)?;
+        if let Err(error) = state.store.insert_turn(thread_id, &turn, seq, now_ms) {
+            // Roll back any acquired or queued write lease if persistence failed before dispatch.
+            if initial_status == TurnStatus::Queued {
+                if let Some((_, updates)) = state.write_leases.remove_queued(thread_id, Some(turn_id))
+                {
+                    state.publish_queue_updates(updates);
+                }
+            } else if input.permission_mode.requires_write_lease() {
+                state.release_write_lease_and_promote(thread_id, Some(turn_id));
+            }
+            return Err(error);
+        }
         state.publish_quota_if_changed();
         state
             .live_turns
             .insert(thread_id, LiveTurnState::new(&turn));
 
-        let connection = state.connections.entry(thread_id).or_insert_with(|| {
-            let generation = Uuid::new_v4();
-            let (commands, input) = mpsc::channel(64);
-            let (close_signal, closed) = watch::channel(());
-            let context = SessionContext {
-                settings: record.provider,
-                workspace: record.workspace,
-                native_session: record.native_session,
-            };
-            tokio::spawn(run_connection(ConnectionTask {
-                runtime: Arc::downgrade(&self.inner),
-                thread_id,
-                generation,
-                provider,
-                context,
-                input,
-                _close_signal: close_signal,
-            }));
-            Connection {
-                generation,
-                commands,
-                closed,
-                turn: None,
-                requests: Vec::new(),
-            }
-        });
-        connection.turn = Some(ActiveTurn {
-            id: turn_id,
-            status: TurnStatus::Starting,
-        });
-        if connection
-            .commands
-            .try_send(ProviderCommand::Start { turn_id, prompt })
-            .is_err()
-        {
-            state.finish(
-                thread_id,
-                turn_id,
-                TurnStatus::Failed,
-                Some("Provider 连接已断开".into()),
-                None,
-            )?;
+        if initial_status == TurnStatus::Queued {
+            return Ok(());
         }
+
+        state.dispatch_turn_to_provider(thread_id, turn_id, record, provider, input)?;
         Ok(())
     }
 
-    /// Requests cancellation of an active turn and starts the forced settlement watchdog.
+    /// Requests cancellation of an active or queued turn.
+    /// Queued turns dequeue and settle immediately as `Interrupted` without waiting on a provider.
     pub async fn interrupt(&self, thread_id: Uuid, turn_id: Uuid) -> Result<(), RuntimeError> {
         let mut state = self.inner.state.lock().await;
+        if let Some((_, queue_updates)) = state.write_leases.remove_queued(thread_id, Some(turn_id)) {
+            let now_ms = now_epoch_millis();
+            state.set_status(
+                thread_id,
+                turn_id,
+                TurnStatus::Interrupted,
+                None,
+                None,
+                None,
+                Some(now_ms),
+            )?;
+            state.publish_queue_updates(queue_updates);
+            return Ok(());
+        }
         let connection = state
             .connections
             .get(&thread_id)
@@ -588,7 +663,15 @@ impl AgentRuntime {
         let generation = connection.generation;
         let commands = connection.commands.clone();
         state.flush_pending_deltas(thread_id)?;
-        state.set_status(thread_id, turn_id, TurnStatus::Stopping, None, None, None)?;
+        state.set_status(
+            thread_id,
+            turn_id,
+            TurnStatus::Stopping,
+            None,
+            None,
+            None,
+            None,
+        )?;
         state.close_requests(thread_id)?;
         if commands
             .try_send(ProviderCommand::Interrupt { turn_id })
@@ -643,6 +726,20 @@ impl AgentRuntime {
         let connections = {
             let mut state = self.inner.state.lock().await;
             state.shutting_down = true;
+            // Drain and settle every queued write turn first so releasing live leases never wakes waiters during exit.
+            let queued = state.write_leases.drain_all_queued();
+            let now_ms = now_epoch_millis();
+            for entry in queued {
+                let _ = state.set_status(
+                    entry.thread_id,
+                    entry.turn_id,
+                    TurnStatus::Interrupted,
+                    None,
+                    Some(INTERRUPTED_UNSTARTED_BY_EXIT_REASON.into()),
+                    None,
+                    Some(now_ms),
+                );
+            }
             let thread_ids: Vec<Uuid> = state.connections.keys().copied().collect();
             for thread_id in thread_ids {
                 let _ = state.close_requests(thread_id);

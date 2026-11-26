@@ -16,6 +16,7 @@ import type {
   DeleteThreadResult,
   HistoryPageDirection,
   InteractionReply,
+  PermissionMode,
   ProviderSettings,
   ProviderStatus,
   ReconciledTurn,
@@ -30,6 +31,7 @@ import type {
   ThreadSearchQuery,
   ThreadSearchResponse,
   ThreadSnapshot,
+  TurnInput,
   TurnItemDetail,
   Workspace,
 } from "./types";
@@ -54,6 +56,10 @@ export interface AgentTransport {
     threadId: string;
     pinned: boolean;
   }): Promise<Thread>;
+  setThreadPermissionMode(params: {
+    threadId: string;
+    permissionMode: PermissionMode;
+  }): Promise<Thread>;
   archiveThread(threadId: string): Promise<Thread>;
   restoreThread(threadId: string): Promise<Thread>;
   listArchivedThreads(query: ArchivedThreadsQuery): Promise<Thread[]>;
@@ -67,6 +73,7 @@ export interface AgentTransport {
     threadId: string;
     turnId: string;
     prompt: string;
+    input?: TurnInput;
   }): Promise<void>;
   respondInteraction(params: {
     threadId: string;

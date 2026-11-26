@@ -8,9 +8,10 @@ import {
   interruptTurn,
   RUNTIME_ERROR_TURN_NOT_ACTIVE,
   sendTurn,
+  setThreadPermissionMode,
 } from "@/agent/client";
 import { threadProjectionStore } from "@/agent/projection";
-import type { Thread, Turn } from "@/agent/types";
+import type { PermissionMode, Thread, Turn } from "@/agent/types";
 import { useShellStore } from "@/features/shell/shellStore";
 import { isImeComposing } from "@/lib/shortcuts";
 import { extractErrorMessage } from "@/lib/utils";
@@ -73,6 +74,8 @@ export function shouldEscapeTriggerStop(context: EscapeStopContext): boolean {
 interface UseThreadActionsParams {
   threadId: string;
   projectedThreadId: string;
+  providerId: string;
+  permissionMode: PermissionMode;
   activeTurn: Turn | null;
   latestTurnId: string | null;
   isArchived: boolean;
@@ -88,6 +91,8 @@ interface UseThreadActionsParams {
 export function useThreadActions({
   threadId,
   projectedThreadId,
+  providerId,
+  permissionMode,
   activeTurn,
   latestTurnId,
   isArchived,
@@ -101,11 +106,16 @@ export function useThreadActions({
   const { t } = useTranslation();
   const setThreadDraft = useShellStore((state) => state.setThreadDraft);
   const setThreadSendError = useShellStore((state) => state.setThreadSendError);
+  const setProviderDefaultPermissionMode = useShellStore(
+    (state) => state.setProviderDefaultPermissionMode,
+  );
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isConfirmingRecovery, setIsConfirmingRecovery] = useState(false);
   const [isInterrupting, setIsInterrupting] = useState(false);
   const [isRestoringArchive, setIsRestoringArchive] = useState(false);
+  const [isUpdatingPermissionMode, setIsUpdatingPermissionMode] =
+    useState(false);
   const [retriedFailedTurnId, setRetriedFailedTurnId] = useState<string | null>(
     null,
   );
@@ -181,6 +191,39 @@ export function useThreadActions({
     }
   }, [isRestoringArchive, onRestoreThread, projectedThreadId]);
 
+  // Updates only this thread's persisted permission mode without touching other threads or provider defaults.
+  const handleChangePermissionMode = useCallback(
+    async (nextMode: PermissionMode) => {
+      if (isArchived || exitSettling || isUpdatingPermissionMode) return;
+      if (nextMode === permissionMode) return;
+      setIsUpdatingPermissionMode(true);
+      setThreadSendError(threadId, null);
+      try {
+        await setThreadPermissionMode({
+          threadId: projectedThreadId,
+          permissionMode: nextMode,
+        });
+      } catch (error) {
+        setThreadSendError(
+          threadId,
+          extractErrorMessage(error) || t("permission.updateFailed"),
+        );
+      } finally {
+        setIsUpdatingPermissionMode(false);
+      }
+    },
+    [
+      exitSettling,
+      isArchived,
+      isUpdatingPermissionMode,
+      permissionMode,
+      projectedThreadId,
+      setThreadSendError,
+      t,
+      threadId,
+    ],
+  );
+
   // Explicitly resumes an interrupted thread only after the user confirms via the recovery card.
   const handleConfirmRecovery = useCallback(async () => {
     if (
@@ -202,6 +245,7 @@ export function useThreadActions({
         turnId: crypto.randomUUID(),
         prompt: pendingRecovery.resumePrompt,
       });
+      void setProviderDefaultPermissionMode(providerId, permissionMode);
       dismissRecoveryTurn(pendingRecovery.turnId);
     } catch (error) {
       setThreadSendError(
@@ -218,8 +262,11 @@ export function useThreadActions({
     isArchived,
     isConfirmingRecovery,
     pendingRecovery,
+    permissionMode,
+    providerId,
     quotaReadOnly,
     sendTurnOnLatestTail,
+    setProviderDefaultPermissionMode,
     setThreadSendError,
     t,
     threadId,
@@ -251,6 +298,7 @@ export function useThreadActions({
           // Latch the retried turnId BEFORE unlocking submitGuard so rapid clicks before turnAdded cannot fire a duplicate turn.
           retriedFailedTurnIdRef.current = failedTurnId;
           setRetriedFailedTurnId(failedTurnId);
+          void setProviderDefaultPermissionMode(providerId, permissionMode);
           if (pendingRecovery) dismissRecoveryTurn(pendingRecovery.turnId);
         },
         onFailure: (message) => setThreadSendError(threadId, message),
@@ -264,8 +312,11 @@ export function useThreadActions({
       isArchived,
       isConfirmingRecovery,
       pendingRecovery,
+      permissionMode,
+      providerId,
       quotaReadOnly,
       sendTurnOnLatestTail,
+      setProviderDefaultPermissionMode,
       setThreadSendError,
       submitGuard,
       t,
@@ -294,6 +345,7 @@ export function useThreadActions({
       onBeforeSend: () => setThreadSendError(threadId, null),
       onSuccess: () => {
         setThreadDraft(threadId, "");
+        void setProviderDefaultPermissionMode(providerId, permissionMode);
         if (pendingRecovery) dismissRecoveryTurn(pendingRecovery.turnId);
       },
       onFailure: (message) => setThreadSendError(threadId, message),
@@ -305,8 +357,11 @@ export function useThreadActions({
     exitSettling,
     isArchived,
     pendingRecovery,
+    permissionMode,
+    providerId,
     quotaReadOnly,
     sendTurnOnLatestTail,
+    setProviderDefaultPermissionMode,
     setThreadDraft,
     setThreadSendError,
     submitGuard,
@@ -333,9 +388,11 @@ export function useThreadActions({
     isConfirmingRecovery,
     isInterrupting,
     isRestoringArchive,
+    isUpdatingPermissionMode,
     retriedFailedTurnId,
     handleInterrupt,
     handleRestoreArchived,
+    handleChangePermissionMode,
     handleConfirmRecovery,
     handleRetryTurn,
     handleSend,

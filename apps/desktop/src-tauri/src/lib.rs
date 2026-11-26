@@ -49,6 +49,7 @@ pub fn run() {
             ipc::agent_threads,
             ipc::agent_search_threads,
             ipc::agent_create_thread,
+            ipc::agent_set_thread_permission_mode,
             ipc::agent_rename_thread,
             ipc::agent_set_thread_pinned,
             ipc::agent_archive_thread,

@@ -87,6 +87,7 @@ export function findPendingThreadRecovery(params: {
   const hasNativeSession =
     reconciled?.hasNativeSession ?? Boolean(snapshot.thread.nativeSession);
   const unstarted =
+    reconciled?.previousStatus === "queued" ||
     reconciled?.previousStatus === "starting" ||
     isUnstartedInterruption(latestTurn.error);
   const previousStatus: TurnStatus =

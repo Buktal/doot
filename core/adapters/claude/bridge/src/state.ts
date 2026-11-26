@@ -1,5 +1,9 @@
 // Process-wide shared state: event emission, interaction request bookkeeping, argv conventions, and session binding.
-import type { InteractionReply, ProviderEvent } from "@doot/contracts";
+import type {
+  InteractionReply,
+  PermissionMode,
+  ProviderEvent,
+} from "@doot/contracts";
 import { PlanTracker } from "./plan";
 import type { QueryRun } from "./query";
 import type { Turn } from "./turns";
@@ -10,6 +14,7 @@ let nativeSession = process.argv[3];
 
 export const runtime = {
   active: undefined as Turn | undefined,
+  activePermissionMode: "read_only" as PermissionMode,
   current: undefined as QueryRun | undefined,
   closing: false,
   plan: new PlanTracker(),

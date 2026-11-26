@@ -4,6 +4,7 @@ const threadId = "fixture-thread";
 let turnNumber = 0;
 let turnId;
 let resumed = false;
+let resumeCount = 0;
 
 function send(message) {
   process.stdout.write(JSON.stringify(message) + "\n");
@@ -169,6 +170,7 @@ if (process.argv.includes("--version")) {
       case "thread/resume":
         if (params.threadId !== threadId) throw new Error("Resume must reuse the original ID");
         resumed = true;
+        resumeCount += 1;
         reply(id, { thread: { id: threadId } });
         break;
       case "thread/start":
@@ -187,6 +189,14 @@ if (process.argv.includes("--version")) {
             method: "item/commandExecution/requestApproval",
             params: { threadId, turnId, command: "echo fixture", availableDecisions: ["accept", "cancel"] },
           });
+        } else if (prompt === "inspect-policy") {
+          complete(
+            JSON.stringify({
+              approvalPolicy: params.approvalPolicy ?? null,
+              sandboxPolicy: params.sandboxPolicy ?? null,
+              resumeCount,
+            }),
+          );
         } else if (prompt === "structured") {
           emitStructuredScenario();
         } else if (prompt === "fail") {

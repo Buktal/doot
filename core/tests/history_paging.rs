@@ -55,6 +55,7 @@ impl ProviderAdapter for PagingFixtureAdapter {
                 approval: false,
                 question: false,
                 resume: true,
+                ..ProviderCapabilities::default()
             },
         }
     }
@@ -83,7 +84,8 @@ impl ProviderAdapter for PagingFixtureAdapter {
             tokio::spawn(async move {
                 while let Some(command) = input.recv().await {
                     match command {
-                        ProviderCommand::Start { turn_id, prompt } => {
+                        ProviderCommand::Start { turn_id, input } => {
+                            let prompt = input.prompt;
                             let _ = output.send(ProviderEvent::TurnStarted { turn_id }).await;
                             if prompt == "burst-lag" {
                                 // Emit > SUBSCRIPTION_BUFFER_CAPACITY discrete tool-call updates (no per-step SQLite fsync)

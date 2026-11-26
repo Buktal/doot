@@ -24,6 +24,12 @@ export type InteractionReply = { "type": "choose", optionId: string, } | { "type
 export type InteractionRequest = { id: string, turnId: string, } & ({ "kind": "approval", title: string, detail: string, options: Array<InteractionOption>, } | { "kind": "question", questions: Array<Question>, });
 
 /**
+ * Controls read/write boundaries and approval enforcement for turns executed on a thread.
+ * New threads default to `ReadOnly` so writes require explicit user authorization.
+ */
+export type PermissionMode = "read_only" | "ask" | "auto_edit" | "full_access";
+
+/**
  * One step in a thread-level execution plan maintained across turns.
  */
 export type PlanStep = { id: string, content: string, status: PlanStepStatus, };
@@ -39,9 +45,9 @@ export type PlanStepStatus = "pending" | "in_progress" | "completed";
  */
 export type ProviderAuthStatus = { "status": "authenticated", label: string | null, account: string | null, } | { "status": "unauthenticated", detail: string | null, } | { "status": "unknown", detail: string | null, };
 
-export type ProviderCapabilities = { textStreaming: boolean, interrupt: boolean, approval: boolean, question: boolean, resume: boolean, };
+export type ProviderCapabilities = { textStreaming: boolean, interrupt: boolean, approval: boolean, question: boolean, resume: boolean, imageInline: boolean, pdfInline: boolean, maxInlineAttachmentBytes: number | null, maxInlineTotalBytes: number | null, modelCatalog: boolean, slashCommands: boolean, hotSwitchModel: boolean, hotSwitchPermission: boolean, };
 
-export type ProviderCommand = { "type": "start", turnId: string, prompt: string, } | { "type": "interrupt", turnId: string, } | { "type": "respond", requestId: string, reply: InteractionReply, } | { "type": "shutdown" };
+export type ProviderCommand = { "type": "start", turnId: string, input: TurnInput, } | { "type": "interrupt", turnId: string, } | { "type": "respond", requestId: string, reply: InteractionReply, } | { "type": "shutdown" };
 
 export type ProviderDescription = { id: string, name: string, capabilities: ProviderCapabilities, supportsServerUrl: boolean, };
 
@@ -74,4 +80,35 @@ export type ToolCallStatus = "running" | "completed" | "failed" | "interrupted";
  */
 export type ToolKind = "command" | "file_read" | "file_change" | "search" | "web" | "mcp" | "other";
 
-export type TurnStatus = "starting" | "running" | "stopping" | "completed" | "interrupted" | "failed";
+/**
+ * Delivery strategy used to transmit a claimed attachment to the provider.
+ */
+export type TurnAttachmentDelivery = "inline_image" | "inline_pdf" | "path_reference";
+
+/**
+ * Lightweight metadata describing one claimed turn attachment without storing raw binary payloads in SQLite.
+ */
+export type TurnAttachmentMeta = { id: string, fileName: string, mimeType: string, sizeBytes: number, source: TurnAttachmentSource, delivery: TurnAttachmentDelivery, claimedPath: string | null, thumbnailDataUrl: string | null, };
+
+/**
+ * Origin of a turn attachment staged by the user.
+ */
+export type TurnAttachmentSource = "picker" | "drop" | "paste" | "oversized_text";
+
+/**
+ * Unified per-turn execution input carrying prompt text, attachments, workspace references,
+ * effective permission mode, and optional model/reasoning overrides.
+ */
+export type TurnInput = { prompt: string, attachments: Array<TurnAttachmentMeta>, references: Array<WorkspaceReference>, permissionMode: PermissionMode, modelId: string | null, reasoningEffort: string | null, };
+
+export type TurnStatus = "queued" | "starting" | "running" | "stopping" | "completed" | "interrupted" | "failed";
+
+/**
+ * Lightweight structured reference pointing to a validated file or directory inside the thread workspace.
+ */
+export type WorkspaceReference = { relativePath: string, label: string, kind: WorkspaceReferenceKind, };
+
+/**
+ * Discriminates whether a structured workspace reference targets a file or a directory.
+ */
+export type WorkspaceReferenceKind = "file" | "directory";

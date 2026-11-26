@@ -22,9 +22,9 @@ use doot_adapter_support::{
     turn::{NativeOutcome, TurnDriver},
 };
 use doot_provider_api::{
-    InteractionReply, ProviderAdapter, ProviderCapabilities, ProviderCommand, ProviderDescription,
-    ProviderEvent, ProviderFailure, ProviderFuture, ProviderSession, ProviderSettings,
-    ProviderStatus, SessionContext, ToolKind,
+    InteractionReply, PermissionMode, ProviderAdapter, ProviderCapabilities, ProviderCommand,
+    ProviderDescription, ProviderEvent, ProviderFailure, ProviderFuture, ProviderSession,
+    ProviderSettings, ProviderStatus, SessionContext, ToolKind, TurnInput,
 };
 use interaction::PendingRequest;
 
@@ -42,6 +42,14 @@ impl ProviderAdapter for CodexAdapter {
                 approval: true,
                 question: true,
                 resume: true,
+                image_inline: true,
+                pdf_inline: false,
+                max_inline_attachment_bytes: Some(20 * 1024 * 1024),
+                max_inline_total_bytes: Some(50 * 1024 * 1024),
+                model_catalog: true,
+                slash_commands: false,
+                hot_switch_model: true,
+                hot_switch_permission: true,
             },
         }
     }
@@ -174,10 +182,34 @@ struct Turn {
 
 struct Session {
     peer: Peer,
+    workspace: PathBuf,
     native_session: String,
+    last_permission_mode: Option<PermissionMode>,
     turn: Option<Turn>,
     last_native_turn: Option<String>,
     events: mpsc::Sender<ProviderEvent>,
+}
+
+/// Maps a Doot `PermissionMode` to Codex app-server's per-turn `(approvalPolicy, sandboxPolicy)` pair.
+fn codex_turn_policy(mode: PermissionMode) -> (Value, Value) {
+    match mode {
+        PermissionMode::ReadOnly => (json!("untrusted"), json!({ "type": "readOnly" })),
+        PermissionMode::Ask => (json!("untrusted"), json!({ "type": "workspaceWrite" })),
+        PermissionMode::AutoEdit => (json!("on-request"), json!({ "type": "workspaceWrite" })),
+        PermissionMode::FullAccess => (
+            // Preserve user interaction prompts (`mcp_elicitations`) while allowing tool execution without blocking.
+            json!({
+                "granular": {
+                    "mcp_elicitations": true,
+                    "request_permissions": false,
+                    "rules": false,
+                    "sandbox_approval": false,
+                    "skill_approval": false,
+                }
+            }),
+            json!({ "type": "dangerFullAccess" }),
+        ),
+    }
 }
 
 async fn run(
@@ -190,12 +222,15 @@ async fn run(
         process,
         next_request: 0,
     };
+    let workspace = context.workspace.clone();
     let result = open(&mut peer, context).await;
     let reason = match result {
         Ok(native_session) => {
             let mut session = Session {
                 peer,
+                workspace,
                 native_session,
+                last_permission_mode: None,
                 turn: None,
                 last_native_turn: None,
                 events: events.clone(),
@@ -249,7 +284,7 @@ impl Session {
         loop {
             tokio::select! {
                 command = input.recv() => match command {
-                    Some(ProviderCommand::Start { turn_id, prompt }) => self.start(turn_id, prompt).await?,
+                    Some(ProviderCommand::Start { turn_id, input }) => self.start(turn_id, input).await?,
                     Some(ProviderCommand::Interrupt { turn_id }) => self.interrupt(turn_id).await?,
                     Some(ProviderCommand::Respond { request_id, reply }) => self.respond(request_id, reply).await?,
                     Some(ProviderCommand::Shutdown) | None => return Ok(()),
@@ -261,27 +296,49 @@ impl Session {
         }
     }
 
-    async fn start(&mut self, turn_id: Uuid, prompt: String) -> Result<(), String> {
+    async fn start(&mut self, turn_id: Uuid, input: TurnInput) -> Result<(), String> {
         if self.turn.is_some() {
             return Err("Codex 已有正在执行的轮次".into());
         }
+        // Invalidate session-level cached approvals whenever permission mode changes between turns.
+        if self
+            .last_permission_mode
+            .is_some_and(|prev| prev != input.permission_mode)
+        {
+            self.peer
+                .call(
+                    "thread/resume",
+                    json!({
+                        "threadId": self.native_session,
+                        "cwd": self.workspace,
+                    }),
+                )
+                .await?;
+        }
+        self.last_permission_mode = Some(input.permission_mode);
         self.emit(ProviderEvent::SessionBound {
             turn_id,
             native_session: self.native_session.clone(),
         })
         .await?;
-        let start_request = self
-            .peer
-            .send(
-                "turn/start",
-                json!({
-                    "threadId": self.native_session,
-                    "input": [{ "type": "text", "text": prompt }],
-                    "approvalPolicy": "untrusted",
-                    "sandboxPolicy": { "type": "readOnly" },
-                }),
-            )
-            .await?;
+        let (approval_policy, sandbox_policy) = codex_turn_policy(input.permission_mode);
+        let mut params = json!({
+            "threadId": self.native_session,
+            "input": [{ "type": "text", "text": input.prompt }],
+            "approvalPolicy": approval_policy,
+            "sandboxPolicy": sandbox_policy,
+        });
+        if let Some(model_id) = input.model_id.as_deref().filter(|v| !v.trim().is_empty()) {
+            params["model"] = json!(model_id);
+        }
+        if let Some(effort) = input
+            .reasoning_effort
+            .as_deref()
+            .filter(|v| !v.trim().is_empty())
+        {
+            params["effort"] = json!(effort);
+        }
+        let start_request = self.peer.send("turn/start", params).await?;
         self.turn = Some(Turn {
             driver: TurnDriver::new(turn_id),
             start_request,

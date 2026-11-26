@@ -36,6 +36,7 @@ impl ProviderAdapter for SearchFixtureAdapter {
                 approval: false,
                 question: false,
                 resume: true,
+                ..ProviderCapabilities::default()
             },
         }
     }
@@ -62,7 +63,8 @@ impl ProviderAdapter for SearchFixtureAdapter {
             tokio::spawn(async move {
                 while let Some(command) = input.recv().await {
                     match command {
-                        ProviderCommand::Start { turn_id, prompt } => {
+                        ProviderCommand::Start { turn_id, input } => {
+                            let prompt = input.prompt;
                             let _ = output.send(ProviderEvent::TurnStarted { turn_id }).await;
                             if prompt.starts_with("noisy:") {
                                 let _ = output
@@ -193,6 +195,9 @@ async fn create_search_thread(runtime: &AgentRuntime, workspace: &Path) -> Threa
                 executable_path: None,
                 server_url: None,
             },
+            permission_mode: None,
+            model_id: None,
+            reasoning_effort: None,
         })
         .await
         .expect("create search thread")
