@@ -63,11 +63,11 @@ _Avoid_: 上传文件、临时文件、媒体卡片
 ### 运行时与接入
 
 **Provider**:
-Doot 接入的一类外部 Agent 运行时，如 Claude Code、Codex、OpenCode 或 Pi。
-_Avoid_: 引擎（Engine）、后端（Backend）、模型（Model）
+Doot 接入的一类外部 Agent 运行时，分为内置精装（Claude Code、Codex、Antigravity、OpenCode、Pi）与通用 ACP 两类。
+_Avoid_: 引擎（Engine）、后端（Backend）、模型（Model）、Driver
 
 **Provider 实例（Provider Instance）**:
-某个 Provider 的具体连接配置、运行参数与账号上下文；同一 Provider 可存在多个实例。
+某个 Provider 的具体配置实体，包含显示名、启用状态、连接参数、账号隔离目录与环境变量；同一 Provider 可存在多个独立实例。
 _Avoid_: Provider 账号、连接（Connection）、Profile
 
 **原生会话（Native Session）**:
@@ -75,6 +75,14 @@ _Avoid_: Provider 账号、连接（Connection）、Profile
 _Avoid_: 远端会话、底层线程、Provider 线程
 
 ### 存储与运行环境
+
+**实例凭据存储（Instance Secret Store）**:
+Doot 用户数据目录下用于独立存放 Provider 实例敏感凭据的受限存储区，设置文件仅引用其标识而不存明文。
+_Avoid_: 密码本、Token 缓存、密钥配置
+
+**受管工具目录（Managed Tools Directory）**:
+Doot 用户数据目录下存放由应用内安装引擎下载、校验并维护的第三方 Agent 可执行文件的隔离目录。
+_Avoid_: 插件目录、下载缓存、第三方 bin 目录
 
 **历史存储配额（History Storage Quota）**:
 Doot 本地线程历史存储允许占用的磁盘空间上限。

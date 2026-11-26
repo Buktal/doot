@@ -1,9 +1,15 @@
-# 双轨 Provider 接入
+# 内置精装 Provider 与通用 ACP 接入
 
-状态：已接受，深度轨道四家与广度轨道十七条声明均已落地（`core/adapters/src/catalog.rs`）。
+状态：已修订（原决策为 4 家原生适配器 + 17 家静态 ACP 目录声明；参考 T3Code 架构改为 5 家精装内置 + 1 个通用 ACP 多实例入口）。
 
-深度轨道为 Claude Code、Codex、OpenCode、Pi 各自维护原生适配器，覆盖协议全部能力；后续 ZCode 以同样的独立工作包接入，验证后再落地。广度轨道用一个 `AcpAdapter` 接入大厂与主流 ACP agent：每家只有一条目录声明（bin 与 ACP 参数），运行时行为由同一适配器提供，首批为 Gemini、Copilot、Qwen、Kimi、CodeBuddy、Grok、IBM Bob、Mistral Vibe、Antigravity、Qoder，随后纳入 Cursor、Amp、Junie、MiniMax、DeepSeek（官方 `--profile acp` 已含会话持久化，故不再走独立工作包）、Oh My Pi、Hermes。
+Doot 的 Provider 接入体系分为两类，所有运行时路由均以 **Provider 实例**（而非 Provider 类型）为单位，支持单 Provider 多账号/多连接实例并存：
 
-ACP v1 稳定面已覆盖会话建立、恢复、流式文本、权限审批、取消与进程监管，足以承载 Doot 的轮次契约；文本流之外的 update 暂不映射，待 UI 消费时扩展。权限请求统一映射为审批交互，选项 ID 原样往返。能力表是目录常量，不按 agent 版本协商，出现真实差异时再引入声明数据。中小厂 agent 仅在用户点名时以 ACP 声明接入。 [Kettu 目录化接入调研][kettu-catalog]
+- **内置精装轨道（5 家）**：
+  - **原生协议（4 家）**：Claude Code（SDK 桥接）、Codex（`app-server` stdio）、OpenCode（仅支持 2.x 原生 HTTP/SSE，移除 1.x 双代分支）、Pi（`pi --mode rpc` 与内嵌扩展）。
+  - **专属 ACP Flavor（1 家）**：Google Antigravity（`agy`）复用共享 ACP 通信底座，外包独立 Flavor 处理零重复解包探活、全平台路径发现、每实例独立 profile 目录隔离与凭据清洗、4 种认证方式与应用内登录/登出流、模型目录与权限模式映射。
+- **通用 ACP 轨道（1 个入口，取代 17 家硬编码静态名单）**：
+  - 不再在代码内维护固定厂商声明表，而是提供单一通用 ACP Provider（无默认实例），用户按需创建任意多个实例。
+  - 每个实例支持两种来源：**本地自定义命令**（`local`，第 13 步落地，指定可执行文件与参数数组）和 **官方 ACP Registry**（`registry`，第 23 步落地，从官方清单动态发现并按分发方式受管安装）。
+  - 通用 ACP 能力采用保守基线并在会话握手（`initialize`）时动态协商，禁止用写死常量虚报能力；不主动为未验证的长尾 agent 编写特判分支，保持协议边界清晰。
 
-[kettu-catalog]: https://github.com/kettuAI/kettu/blob/63a7d8d14d4cdc86e07f10452ae67e813a2512aa/src/agent-host/catalog.ts#L307-L361
+各 Provider 均对外声明真实可执行的能力矩阵，界面与编排层只消费能力声明而不硬编码 Provider 名称判断。 [T3Code Provider 架构参考](../research/capabilities/t3code/provider-adapters.md)
