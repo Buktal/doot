@@ -7,7 +7,6 @@ import {
   ArrowRight,
   ArrowUp,
   HardDrive,
-  Paperclip,
   RotateCcw,
   Square,
   X,
@@ -25,9 +24,8 @@ import {
   type ComposerEditorChange,
   type ComposerEditorHandle,
   type ComposerRichDraftPayload,
+  ComposerToolbar,
   type LocalSlashCommandAction,
-  ModelPickerPopover,
-  PermissionModeSelector,
   type ProviderAttachmentWarning,
   SlashCommandNode,
   SlashCommandPlugin,
@@ -307,45 +305,38 @@ export function ThreadComposerArea({
             onDropNonWorkspaceFiles={onDropNonWorkspaceFiles}
           />
 
-          <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                data-testid="thread-add-attachment-button"
-                aria-label={t("attachments.addAction")}
-                title={t("attachments.addAction")}
-                disabled={activeTurnRunning || exitSettling || quotaReadOnly}
-                onClick={onPickAttachments}
-                className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-              >
-                <Paperclip className="size-4" />
-              </button>
-              <PermissionModeSelector
-                value={thread.permissionMode}
-                open={permissionMenuOpen}
-                onOpenChange={setPermissionMenuOpen}
-                disabled={
-                  activeTurnRunning || exitSettling || permissionModeUpdating
-                }
-                onChange={onPermissionModeChange}
-              />
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <ModelPickerPopover
-                providerSettings={thread.provider}
-                providerLabel={providerLabel}
-                workspacePath={workspacePath}
-                modelId={thread.modelId}
-                reasoningEffort={thread.reasoningEffort}
-                open={modelPickerOpen}
-                onOpenChange={setModelPickerOpen}
-                disabled={exitSettling || executionSettingsUpdating}
-                shortcutEnabled={!hiddenByInteraction && !isArchived}
-                onChange={(next) => onExecutionSettingsChange?.(next)}
-                onOpenProviderSettings={onOpenProviderSettings}
-              />
-              {activeTurnRunning ? (
+          <ComposerToolbar
+            providerSettings={thread.provider}
+            providerLabel={providerLabel}
+            workspacePath={workspacePath}
+            workspaceAvailable={Boolean(workspacePath?.trim())}
+            permissionMode={thread.permissionMode}
+            modelId={thread.modelId}
+            reasoningEffort={thread.reasoningEffort}
+            plusDisabled={activeTurnRunning || exitSettling || quotaReadOnly}
+            permissionDisabled={
+              activeTurnRunning || exitSettling || permissionModeUpdating
+            }
+            modelDisabled={exitSettling || executionSettingsUpdating}
+            shortcutsEnabled={!hiddenByInteraction && !isArchived}
+            permissionMenuOpen={permissionMenuOpen}
+            onPermissionMenuOpenChange={setPermissionMenuOpen}
+            modelPickerOpen={modelPickerOpen}
+            onModelPickerOpenChange={setModelPickerOpen}
+            onPickAttachments={onPickAttachments}
+            onInsertMention={() =>
+              composerEditorRef?.current?.insertMentionTrigger()
+            }
+            onInsertSlash={() =>
+              composerEditorRef?.current?.insertSlashTrigger()
+            }
+            onPermissionModeChange={onPermissionModeChange}
+            onExecutionSettingsChange={(next) =>
+              onExecutionSettingsChange?.(next)
+            }
+            onOpenProviderSettings={onOpenProviderSettings}
+            submitControl={
+              activeTurnRunning ? (
                 <Button
                   type="button"
                   size="icon-sm"
@@ -353,7 +344,7 @@ export function ThreadComposerArea({
                   title={stopActionLabel}
                   disabled={isStopping || exitSettling}
                   onClick={onInterrupt}
-                  className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
+                  className="size-7 shrink-0 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
                 >
                   {isStopping ? (
                     <Spinner className="size-3.5" />
@@ -368,7 +359,7 @@ export function ThreadComposerArea({
                   aria-label={t("thread.sendLabel")}
                   disabled={sendDisabled}
                   onClick={onSend}
-                  className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
+                  className="size-7 shrink-0 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
                 >
                   {isSubmitting ? (
                     <Spinner className="size-3.5" />
@@ -376,9 +367,9 @@ export function ThreadComposerArea({
                     <ArrowUp />
                   )}
                 </Button>
-              )}
-            </div>
-          </div>
+              )
+            }
+          />
         </div>
       )}
     </div>

@@ -30,12 +30,26 @@ export {
   useComposerAttachments,
   utf8ByteLength,
 } from "./attachments";
+export {
+  ComposerActionMenu,
+  ComposerActionMenuBody,
+  type ComposerActionMenuBodyProps,
+  type ComposerActionMenuProps,
+} from "./ComposerActionMenu";
+export {
+  ComposerToolbar,
+  type ComposerToolbarProps,
+} from "./ComposerToolbar";
 export * from "./catalog";
 export * from "./editor";
 export {
   FullAccessConfirmDialog,
   type FullAccessConfirmDialogProps,
 } from "./FullAccessConfirmDialog";
+export {
+  type HandoffFailedHomeSubmissionParams,
+  handoffFailedHomeSubmission,
+} from "./homeHandoff";
 export {
   PermissionModeSelector,
   type PermissionModeSelectorProps,
@@ -53,3 +67,11 @@ export {
   QueuedTurnBanner,
   type QueuedTurnBannerProps,
 } from "./QueuedTurnBanner";
+export {
+  COMPOSER_COLLAPSE_PRIORITIES,
+  type ComposerCollapsePriority,
+  type FitComposerToolbarOptions,
+  fitComposerToolbar,
+  measureComposerToolbarOverflow,
+  useComposerToolbarFit,
+} from "./useComposerToolbarFit";

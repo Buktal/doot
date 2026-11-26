@@ -15,8 +15,6 @@ import {
   FolderPlus,
   GitBranch,
   Layers,
-  Paperclip,
-  Plus,
   RefreshCw,
   Settings,
   SlidersHorizontal,
@@ -47,10 +45,10 @@ import {
   ComposerEditor,
   type ComposerEditorHandle,
   type ComposerRichDraftPayload,
+  ComposerToolbar,
   HOME_ATTACHMENT_SCOPE,
+  handoffFailedHomeSubmission,
   type LocalSlashCommandAction,
-  ModelPickerPopover,
-  PermissionModeSelector,
   resolveProviderSeedExecutionSettings,
   SlashCommandNode,
   SlashCommandPlugin,
@@ -64,11 +62,7 @@ import { readinessBadgeSpec } from "@/features/providers/providerReadiness";
 import { useCoreProviders } from "@/features/providers/useCoreProviders";
 import { useShellStore } from "@/features/shell/shellStore";
 import { useStorageQuota } from "@/features/storage/useStorageQuota";
-import {
-  dispatchIdempotentTurn,
-  TurnSubmitGuard,
-  threadSubmitRegistry,
-} from "@/features/threads";
+import { dispatchIdempotentTurn, TurnSubmitGuard } from "@/features/threads";
 import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
 import { truncatePathMiddle } from "@/features/workspaces/workspaceUtils";
 import { cn, extractErrorMessage } from "@/lib/utils";
@@ -96,7 +90,6 @@ export function HomeView() {
   const setProviderExecutionDefaults = useShellStore(
     (state) => state.setProviderExecutionDefaults,
   );
-  const setThreadDraft = useShellStore((state) => state.setThreadDraft);
   const setThreadSendError = useShellStore((state) => state.setThreadSendError);
   const openProviderSettings = useShellStore(
     (state) => state.openProviderSettings,
@@ -335,18 +328,13 @@ export function HomeView() {
         },
         onFailure: (message, submission) => {
           // Hand off the failed prompt, Lexical rich draft, staged attachments, and original turnId to ThreadView so retry stays idempotent.
-          if (attachmentsToSend.length > 0) {
-            useComposerAttachmentStore
-              .getState()
-              .handoffScope(HOME_ATTACHMENT_SCOPE, created.id);
-          }
-          threadSubmitRegistry.seedPending(
-            created.id,
-            submission.prompt,
-            submission.turnId,
-          );
-          setThreadDraft(created.id, submission.prompt, richDraftSnapshot);
-          setThreadSendError(created.id, message);
+          handoffFailedHomeSubmission({
+            threadId: created.id,
+            submission,
+            richDraft: richDraftSnapshot,
+            hasAttachments: attachmentsToSend.length > 0,
+            errorMessage: message,
+          });
         },
         fallbackError: t("errors.sendTurnFailed"),
       });
@@ -627,108 +615,79 @@ export function HomeView() {
               }}
             />
 
-            <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5">
-              <div className="flex items-center gap-1">
+            <ComposerToolbar
+              className="px-2.5 pb-2.5"
+              providerSettings={activeProviderSettings}
+              providerLabel={activeShortName}
+              providerDotClass={activeBadge.dotClass}
+              workspacePath={activeWorkspace?.path ?? null}
+              workspaceAvailable={Boolean(activeWorkspace?.available)}
+              permissionMode={selectedPermissionMode}
+              modelId={selectedModelId}
+              reasoningEffort={selectedReasoningEffort}
+              plusDisabled={busy || quotaReadOnly}
+              permissionDisabled={busy || quotaReadOnly}
+              modelDisabled={busy || quotaReadOnly}
+              permissionMenuOpen={permissionMenuOpen}
+              onPermissionMenuOpenChange={setPermissionMenuOpen}
+              modelPickerOpen={modelPickerOpen}
+              onModelPickerOpenChange={setModelPickerOpen}
+              onPickAttachments={() => void attachments.handlePickAttachments()}
+              onInsertMention={() =>
+                composerEditorRef.current?.insertMentionTrigger()
+              }
+              onInsertSlash={() =>
+                composerEditorRef.current?.insertSlashTrigger()
+              }
+              onPermissionModeChange={(nextMode) => {
+                setPermissionOverrides((prev) => ({
+                  ...prev,
+                  [activeProvider.meta.id]: nextMode,
+                }));
+              }}
+              onExecutionSettingsChange={(next) => {
+                setExecutionOverrides((prev) => ({
+                  ...prev,
+                  [activeProvider.meta.id]: next,
+                }));
+              }}
+              onOpenProviderSettings={() =>
+                openProviderSettings(activeProvider.meta.id)
+              }
+              trailingExtra={
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     render={
                       <button
                         type="button"
-                        data-testid="home-plus-menu-trigger"
-                        disabled={busy || quotaReadOnly}
-                        aria-label={t("attachments.addAction")}
-                        className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-                      />
-                    }
-                  >
-                    <Plus className="size-4" />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    align="start"
-                    side="top"
-                    sideOffset={6}
-                    className="w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground"
-                  >
-                    <DropdownMenuItem
-                      data-testid="home-add-attachments-item"
-                      onClick={() => void attachments.handlePickAttachments()}
-                      className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-ui-control"
-                    >
-                      <Paperclip className="size-3.5 text-muted-foreground" />
-                      <span>{t("attachments.addAction")}</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      disabled={!hostActionsAvailable}
-                      onClick={() => void openWorkspaceWithPicker()}
-                      className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-ui-control"
-                    >
-                      <FolderPlus className="size-3.5 text-muted-foreground" />
-                      <span>{t("sidebar.openWorkspace")}</span>
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <PermissionModeSelector
-                  value={selectedPermissionMode}
-                  open={permissionMenuOpen}
-                  onOpenChange={setPermissionMenuOpen}
-                  disabled={busy || quotaReadOnly}
-                  onChange={(nextMode) => {
-                    setPermissionOverrides((prev) => ({
-                      ...prev,
-                      [activeProvider.meta.id]: nextMode,
-                    }));
-                  }}
-                />
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <ModelPickerPopover
-                  providerSettings={activeProviderSettings}
-                  providerLabel={activeShortName}
-                  providerDotClass={activeBadge.dotClass}
-                  workspacePath={activeWorkspace?.path ?? null}
-                  modelId={selectedModelId}
-                  reasoningEffort={selectedReasoningEffort}
-                  open={modelPickerOpen}
-                  onOpenChange={setModelPickerOpen}
-                  disabled={busy || quotaReadOnly}
-                  onChange={(next) => {
-                    setExecutionOverrides((prev) => ({
-                      ...prev,
-                      [activeProvider.meta.id]: next,
-                    }));
-                  }}
-                  onOpenProviderSettings={() =>
-                    openProviderSettings(activeProvider.meta.id)
-                  }
-                />
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={
-                      <button
-                        type="button"
-                        aria-label={t("home.switchProviderLabel")}
-                        className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-ui-sm text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        data-testid="home-provider-switcher"
+                        data-composer-collapse-priority="2"
+                        data-composer-provider-control=""
+                        aria-label={`${t("home.switchProviderLabel")}: ${activeShortName}`}
+                        title={activeShortName}
+                        className="group/provider inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-ui-sm text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[composer-compact=true]:w-7 data-[composer-compact=true]:justify-center data-[composer-compact=true]:gap-0 data-[composer-compact=true]:px-0"
                       />
                     }
                   >
                     {activeProvider.isProbing ? (
-                      <Spinner className="size-3" />
+                      <Spinner className="size-3 shrink-0" />
                     ) : (
                       <span
                         className={cn(
-                          "size-1.5 rounded-full",
+                          "size-1.5 shrink-0 rounded-full",
                           activeBadge.dotClass,
                         )}
                       />
                     )}
-                    <span className="text-foreground">{activeShortName}</span>
+                    <span className="whitespace-nowrap text-foreground group-data-[composer-compact=true]/provider:hidden">
+                      {activeShortName}
+                    </span>
                     {activeProvider.readiness.kind !== "ready" && (
-                      <span className="text-ui-xs text-muted-foreground">
+                      <span className="whitespace-nowrap text-ui-xs text-muted-foreground group-data-[composer-compact=true]/provider:hidden">
                         · {t(activeBadge.labelKey)}
                       </span>
                     )}
-                    <ChevronDown className="size-3 text-subtle-foreground" />
+                    <ChevronDown className="size-3 shrink-0 text-subtle-foreground group-data-[composer-compact=true]/provider:hidden" />
                   </DropdownMenuTrigger>
 
                   <DropdownMenuContent
@@ -789,7 +748,8 @@ export function HomeView() {
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-
+              }
+              submitControl={
                 <Button
                   type="button"
                   size="icon-sm"
@@ -804,12 +764,12 @@ export function HomeView() {
                     (!activeWorkspace && !hasDraft)
                   }
                   onClick={() => void handleCreateOrPrompt()}
-                  className="size-7 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
+                  className="size-7 shrink-0 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
                 >
                   {busy ? <Spinner className="size-3.5" /> : <ArrowUp />}
                 </Button>
-              </div>
-            </div>
+              }
+            />
           </div>
         </div>
 

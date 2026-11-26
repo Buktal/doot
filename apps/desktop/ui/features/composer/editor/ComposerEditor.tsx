@@ -15,7 +15,9 @@ import {
   $createTextNode,
   $getRoot,
   $getSelection,
+  $isElementNode,
   $isRangeSelection,
+  $isTextNode,
   CLEAR_HISTORY_COMMAND,
   COMMAND_PRIORITY_HIGH,
   COMMAND_PRIORITY_LOW,
@@ -79,6 +81,8 @@ export interface ComposerEditorHandle {
   focus: () => void;
   clear: () => void;
   setText: (text: string) => void;
+  insertMentionTrigger: () => void;
+  insertSlashTrigger: () => void;
   insertWorkspaceReference: (reference: WorkspaceReference) => void;
   applyReferenceValidations: (
     validations: readonly WorkspaceReferenceValidation[],
@@ -123,6 +127,96 @@ function replaceEditorWithPlainText(editor: LexicalEditor, text: string): void {
       root.selectEnd();
     },
     { tag: PROGRAMMATIC_UPDATE_TAG },
+  );
+}
+
+const ASCII_EMAIL_LOCAL_CHAR = /[A-Za-z0-9._%+-]/;
+
+// Inserts an `@` mention trigger at the caret (adding a separating space after ASCII identifier chars) to open the `@` popover.
+export function insertMentionTriggerInEditor(editor: LexicalEditor): void {
+  editor.update(
+    () => {
+      const selection = $getSelection();
+      if ($isRangeSelection(selection)) {
+        const anchorNode = selection.anchor.getNode();
+        let needsLeadingSpace = false;
+        if (
+          selection.isCollapsed() &&
+          selection.anchor.type === "text" &&
+          $isTextNode(anchorNode) &&
+          selection.anchor.offset > 0
+        ) {
+          const prevChar = anchorNode
+            .getTextContent()
+            .charAt(selection.anchor.offset - 1);
+          needsLeadingSpace = ASCII_EMAIL_LOCAL_CHAR.test(prevChar);
+        }
+        selection.insertText(needsLeadingSpace ? " @" : "@");
+        return;
+      }
+
+      const root = $getRoot();
+      const existingLast = root.getLastChild();
+      const last = $isElementNode(existingLast)
+        ? existingLast
+        : (() => {
+            const paragraph = $createParagraphNode();
+            root.append(paragraph);
+            return paragraph;
+          })();
+      const lastLeaf = last.getLastChild();
+      if ($isTextNode(lastLeaf)) {
+        const content = lastLeaf.getTextContent();
+        const prevChar = content.length > 0 ? content[content.length - 1] : "";
+        const prefix =
+          prevChar && ASCII_EMAIL_LOCAL_CHAR.test(prevChar) ? " @" : "@";
+        const nextText = `${content}${prefix}`;
+        lastLeaf.setTextContent(nextText);
+        lastLeaf.select(nextText.length, nextText.length);
+      } else {
+        const node = $createTextNode("@");
+        last.append(node);
+        node.select(1, 1);
+      }
+    },
+    { discrete: true },
+  );
+}
+
+// Inserts a `/` slash trigger strictly at prompt start (without duplicating an existing leading `/`) to open the `/` popover.
+export function insertSlashTriggerInEditor(editor: LexicalEditor): void {
+  editor.update(
+    () => {
+      const root = $getRoot();
+      const existingFirst = root.getFirstChild();
+      const firstBlock = $isElementNode(existingFirst)
+        ? existingFirst
+        : (() => {
+            const paragraph = $createParagraphNode();
+            root.append(paragraph);
+            return paragraph;
+          })();
+      const firstChild = firstBlock.getFirstChild();
+      if ($isTextNode(firstChild)) {
+        const content = firstChild.getTextContent();
+        if (content.startsWith("/")) {
+          firstChild.select(1, 1);
+          return;
+        }
+        const nextText = content.length > 0 ? `/ ${content}` : "/";
+        firstChild.setTextContent(nextText);
+        firstChild.select(1, 1);
+      } else {
+        const slashNode = $createTextNode(firstChild ? "/ " : "/");
+        if (firstChild) {
+          firstChild.insertBefore(slashNode);
+        } else {
+          firstBlock.append(slashNode);
+        }
+        slashNode.select(1, 1);
+      }
+    },
+    { discrete: true },
   );
 }
 
@@ -261,14 +355,24 @@ function ComposerInnerBridge({
     lastEmittedTextRef.current = value;
   }, [editor, editorKey, richDraft, value]);
 
-  // Synchronizes external draft resets (e.g. send clear, starter pills, or 256 KiB truncation).
+  // Synchronizes external draft updates (send clear, starter pills, 256 KiB truncation, or Home->Thread failure handoff).
   useEffect(() => {
     if (value === lastEmittedTextRef.current) {
       return;
     }
+    if (richDraft?.editorStateJson) {
+      try {
+        const parsed = editor.parseEditorState(richDraft.editorStateJson);
+        editor.setEditorState(parsed, { tag: PROGRAMMATIC_UPDATE_TAG });
+        lastEmittedTextRef.current = readEditorSnapshot(editor).text;
+        return;
+      } catch {
+        // Fall back to plain-text replacement if rich draft state cannot be parsed.
+      }
+    }
     replaceEditorWithPlainText(editor, value);
     lastEmittedTextRef.current = value;
-  }, [editor, value]);
+  }, [editor, richDraft, value]);
 
   // Emits structured text + rich JSON + workspace references on every user-driven update.
   useEffect(() => {
@@ -333,6 +437,28 @@ function ComposerInnerBridge({
         replaceEditorWithPlainText(editor, nextText);
         lastEmittedTextRef.current = nextText;
         onChangeRef.current(readEditorSnapshot(editor));
+      },
+      insertMentionTrigger: () => {
+        const run = () => {
+          editor.focus();
+          insertMentionTriggerInEditor(editor);
+        };
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(run);
+        } else {
+          run();
+        }
+      },
+      insertSlashTrigger: () => {
+        const run = () => {
+          editor.focus();
+          insertSlashTriggerInEditor(editor);
+        };
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(run);
+        } else {
+          run();
+        }
       },
       insertWorkspaceReference: (reference: WorkspaceReference) => {
         editor.update(() => {
@@ -421,6 +547,9 @@ export const ComposerEditor = forwardRef<
       focus: () => innerHandleRef.current?.focus(),
       clear: () => innerHandleRef.current?.clear(),
       setText: (text) => innerHandleRef.current?.setText(text),
+      insertMentionTrigger: () =>
+        innerHandleRef.current?.insertMentionTrigger(),
+      insertSlashTrigger: () => innerHandleRef.current?.insertSlashTrigger(),
       insertWorkspaceReference: (ref) =>
         innerHandleRef.current?.insertWorkspaceReference(ref),
       applyReferenceValidations: (validations) =>

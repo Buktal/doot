@@ -1,0 +1,140 @@
+/**
+ * Unified composer bottom toolbar shared by HomeView and ThreadComposerArea.
+ * Combines the `+` quick action menu, 1+3 permission mode selector, model & reasoning effort
+ * popover, optional trailing slot (Home provider switcher), and Send/Stop primary button under
+ * ZCode-isomorphic deterministic narrow-window collapse (`useComposerToolbarFit`).
+ */
+import type { ReactNode } from "react";
+import type { PermissionMode, ProviderSettings } from "@/agent/types";
+import { cn } from "@/lib/utils";
+import { ComposerActionMenu } from "./ComposerActionMenu";
+import { ModelPickerPopover } from "./catalog/ModelPickerPopover";
+import { PermissionModeSelector } from "./PermissionModeSelector";
+import { useComposerToolbarFit } from "./useComposerToolbarFit";
+
+export interface ComposerToolbarProps {
+  providerSettings: ProviderSettings;
+  providerLabel: string;
+  providerDotClass?: string;
+  workspacePath: string | null;
+  workspaceAvailable: boolean;
+  permissionMode: PermissionMode;
+  modelId: string | null;
+  reasoningEffort: string | null;
+  plusDisabled?: boolean;
+  permissionDisabled?: boolean;
+  modelDisabled?: boolean;
+  shortcutsEnabled?: boolean;
+  permissionMenuOpen?: boolean;
+  onPermissionMenuOpenChange?: (open: boolean) => void;
+  modelPickerOpen?: boolean;
+  onModelPickerOpenChange?: (open: boolean) => void;
+  plusTriggerTestId?: string;
+  plusExtraItems?: ReactNode;
+  trailingExtra?: ReactNode;
+  submitControl: ReactNode;
+  className?: string;
+  onPickAttachments: () => void;
+  onInsertMention: () => void;
+  onInsertSlash: () => void;
+  onPermissionModeChange: (nextMode: PermissionMode) => void;
+  onExecutionSettingsChange: (next: {
+    modelId: string | null;
+    reasoningEffort: string | null;
+  }) => void;
+  onOpenProviderSettings?: () => void;
+}
+
+// Renders the shared composer footer toolbar with deterministic narrow-window priority collapse.
+export function ComposerToolbar({
+  providerSettings,
+  providerLabel,
+  providerDotClass,
+  workspacePath,
+  workspaceAvailable,
+  permissionMode,
+  modelId,
+  reasoningEffort,
+  plusDisabled = false,
+  permissionDisabled = false,
+  modelDisabled = false,
+  shortcutsEnabled = true,
+  permissionMenuOpen,
+  onPermissionMenuOpenChange,
+  modelPickerOpen,
+  onModelPickerOpenChange,
+  plusTriggerTestId,
+  plusExtraItems,
+  trailingExtra,
+  submitControl,
+  className,
+  onPickAttachments,
+  onInsertMention,
+  onInsertSlash,
+  onPermissionModeChange,
+  onExecutionSettingsChange,
+  onOpenProviderSettings,
+}: ComposerToolbarProps) {
+  const toolbarRef = useComposerToolbarFit();
+
+  return (
+    <div
+      ref={toolbarRef}
+      data-testid="composer-toolbar"
+      className={cn(
+        "group/toolbar flex items-center justify-between gap-2 px-3 pb-2.5",
+        className,
+      )}
+    >
+      <div
+        className="flex min-w-0 flex-1 items-center"
+        data-composer-leading-actions=""
+      >
+        <div
+          className="flex shrink-0 items-center gap-1"
+          data-composer-leading-content=""
+        >
+          <ComposerActionMenu
+            disabled={plusDisabled}
+            workspaceAvailable={workspaceAvailable}
+            triggerTestId={plusTriggerTestId}
+            extraItems={plusExtraItems}
+            onPickAttachments={onPickAttachments}
+            onInsertMention={onInsertMention}
+            onInsertSlash={onInsertSlash}
+          />
+          <PermissionModeSelector
+            value={permissionMode}
+            open={permissionMenuOpen}
+            onOpenChange={onPermissionMenuOpenChange}
+            disabled={permissionDisabled}
+            shortcutEnabled={shortcutsEnabled}
+            onChange={onPermissionModeChange}
+          />
+        </div>
+      </div>
+
+      <div
+        className="ml-auto flex shrink-0 items-center justify-end gap-1.5"
+        data-composer-trailing-actions=""
+      >
+        <ModelPickerPopover
+          providerSettings={providerSettings}
+          providerLabel={providerLabel}
+          providerDotClass={providerDotClass}
+          workspacePath={workspacePath}
+          modelId={modelId}
+          reasoningEffort={reasoningEffort}
+          open={modelPickerOpen}
+          onOpenChange={onModelPickerOpenChange}
+          disabled={modelDisabled}
+          shortcutEnabled={shortcutsEnabled}
+          onChange={onExecutionSettingsChange}
+          onOpenProviderSettings={onOpenProviderSettings}
+        />
+        {trailingExtra}
+        {submitControl}
+      </div>
+    </div>
+  );
+}
