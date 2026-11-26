@@ -518,13 +518,22 @@ impl Store {
                 turn.started_at,
             ],
         )?;
-        let auto_title = derive_auto_title(&turn.prompt);
-        let auto_titled = tx.execute(
-            "UPDATE threads SET title = ? WHERE id = ? AND title_locked = 0 AND title IS NULL",
-            params![&auto_title, thread_id],
-        )?;
-        if auto_titled > 0 {
-            upsert_title_index(&tx, thread_id, Some(&auto_title))?;
+        let auto_title = if turn.prompt.trim().is_empty() {
+            turn.attachments
+                .first()
+                .map(|attachment| derive_auto_title(&attachment.file_name))
+                .unwrap_or_default()
+        } else {
+            derive_auto_title(&turn.prompt)
+        };
+        if !auto_title.is_empty() {
+            let auto_titled = tx.execute(
+                "UPDATE threads SET title = ? WHERE id = ? AND title_locked = 0 AND title IS NULL",
+                params![&auto_title, thread_id],
+            )?;
+            if auto_titled > 0 {
+                upsert_title_index(&tx, thread_id, Some(&auto_title))?;
+            }
         }
         upsert_turn_doc_index(&tx, thread_id, turn.id, DOC_KIND_PROMPT, &turn.prompt)?;
         advance_thread_seq(&tx, thread_id, seq, now_ms)?;

@@ -35,6 +35,8 @@ export type {
   QuestionAnswer,
   ReconciledTurn,
   RuntimeExitSummary,
+  StageAttachmentInput,
+  StagedAttachment,
   StorageQuotaLevel,
   StorageQuotaStatus,
   StreamMessage,

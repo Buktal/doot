@@ -20,7 +20,9 @@ use tokio::sync::{Mutex, broadcast};
 use uuid::Uuid;
 
 use crate::{
-    RuntimeError, diagnostics,
+    RuntimeError,
+    attachments::{AttachmentManager, PERIODIC_SWEEP_INTERVAL, STAGED_FILE_TTL, STAGED_PART_TTL},
+    diagnostics,
     export::{format_thread_json, format_thread_markdown, sanitize_export_file_name},
     model::*,
     storage::{
@@ -125,35 +127,58 @@ impl AgentRuntime {
         options: RuntimeOptions,
     ) -> Result<Self, RuntimeError> {
         let (store, reconciled_turns) = Store::open(database_path)?;
+        let attachments = AttachmentManager::for_database(database_path);
+        // Perform a non-fatal startup sweep of expired `.part` (>1h) and unclaimed staged (>24h) files.
+        let _ = attachments.sweep_expired(STAGED_PART_TTL, STAGED_FILE_TTL);
         let (quota_events, _) = broadcast::channel(QUOTA_EVENT_CAPACITY);
         let providers = providers
             .into_iter()
             .map(|provider| (provider.description().id, provider))
             .collect::<BTreeMap<_, _>>();
-        Ok(Self {
-            inner: Arc::new_cyclic(|weak_inner| RuntimeInner {
-                providers,
-                reconciled_turns,
-                streaming: options.streaming,
-                quota_events: quota_events.clone(),
-                state: Mutex::new(State {
-                    weak_inner: weak_inner.clone(),
-                    store,
-                    quota: options.quota,
-                    history_page: options.history_page,
-                    search: options.search,
-                    quota_events,
-                    last_quota_status: None,
-                    connections: HashMap::new(),
-                    live_turns: HashMap::new(),
-                    write_leases: WriteLeaseRegistry::default(),
-                    thread_seqs: HashMap::new(),
-                    subscriptions: HashMap::new(),
-                    deleting_threads: HashSet::new(),
-                    shutting_down: false,
-                }),
+        let inner = Arc::new_cyclic(|weak_inner| RuntimeInner {
+            providers,
+            reconciled_turns,
+            streaming: options.streaming,
+            attachments: attachments.clone(),
+            quota_events: quota_events.clone(),
+            state: Mutex::new(State {
+                weak_inner: weak_inner.clone(),
+                store,
+                attachments,
+                quota: options.quota,
+                history_page: options.history_page,
+                search: options.search,
+                quota_events,
+                last_quota_status: None,
+                connections: HashMap::new(),
+                live_turns: HashMap::new(),
+                write_leases: WriteLeaseRegistry::default(),
+                thread_seqs: HashMap::new(),
+                subscriptions: HashMap::new(),
+                deleting_threads: HashSet::new(),
+                shutting_down: false,
             }),
-        })
+        });
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let weak = Arc::downgrade(&inner);
+            handle.spawn(async move {
+                let mut ticker = tokio::time::interval(PERIODIC_SWEEP_INTERVAL);
+                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                ticker.tick().await;
+                loop {
+                    ticker.tick().await;
+                    let Some(inner) = weak.upgrade() else {
+                        break;
+                    };
+                    let attachments = inner.attachments.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        let _ = attachments.sweep_expired(STAGED_PART_TTL, STAGED_FILE_TTL);
+                    })
+                    .await;
+                }
+            });
+        }
+        Ok(Self { inner })
     }
 
     /// Returns the number of committed SQLite write transactions executed by this runtime.
@@ -537,13 +562,13 @@ impl AgentRuntime {
         .await
     }
 
-    /// Submits one idempotent structured turn input, enforcing per-physical-workspace FIFO write leases
-    /// for mutating permission modes (`ask`, `auto_edit`, `full_access`) while letting `read_only` run concurrently.
+    /// Submits one idempotent structured turn input, claiming any staged attachments, enforcing per-physical-workspace
+    /// FIFO write leases for mutating permission modes, and rolling back claimed files on persistence failure.
     pub async fn send_turn(
         &self,
         thread_id: Uuid,
         turn_id: Uuid,
-        input: TurnInput,
+        mut input: TurnInput,
     ) -> Result<(), RuntimeError> {
         if input.prompt.trim().is_empty() && input.attachments.is_empty() {
             return Err(RuntimeError::EmptyMessage);
@@ -564,6 +589,13 @@ impl AgentRuntime {
         if state.has_active_or_queued_turn(thread_id) {
             return Err(RuntimeError::TurnInProgress);
         }
+
+        let claimed_batch = state.attachments.claim_for_turn(
+            thread_id,
+            &input.attachments,
+            provider.description().capabilities,
+        )?;
+        input.attachments = claimed_batch.attachments.clone();
 
         let now_ms = now_epoch_millis();
         let lease_result = if input.permission_mode.requires_write_lease() {
@@ -607,7 +639,8 @@ impl AgentRuntime {
         let seq =
             state.broadcast_change(thread_id, ThreadChange::TurnAdded { turn: turn.clone() })?;
         if let Err(error) = state.store.insert_turn(thread_id, &turn, seq, now_ms) {
-            // Roll back any acquired or queued write lease if persistence failed before dispatch.
+            // Roll back claimed attachment copies and any acquired/queued write lease if SQLite insert failed.
+            state.attachments.rollback_claimed(&claimed_batch);
             if initial_status == TurnStatus::Queued {
                 if let Some((_, updates)) = state.write_leases.remove_queued(thread_id, Some(turn_id))
                 {
@@ -618,6 +651,7 @@ impl AgentRuntime {
             }
             return Err(error);
         }
+        state.attachments.commit_claimed(&claimed_batch);
         state.publish_quota_if_changed();
         state
             .live_turns
@@ -629,6 +663,65 @@ impl AgentRuntime {
 
         state.dispatch_turn_to_provider(thread_id, turn_id, record, provider, input)?;
         Ok(())
+    }
+
+    /// Phase 1: stages one attachment (local file, inline bytes, or oversized text) into `attachments/staged/`.
+    /// Enforces the 1 GiB storage quota read-only gate, 50 MiB limit, and per-scope concurrency of 2.
+    pub async fn stage_attachment(
+        &self,
+        scope_key: String,
+        staging_id: Option<String>,
+        input: StageAttachmentInput,
+    ) -> Result<StagedAttachment, RuntimeError> {
+        {
+            let mut state = self.inner.state.lock().await;
+            state.ensure_not_shutting_down()?;
+            state.ensure_writable_quota()?;
+        }
+        self.inner
+            .attachments
+            .stage(scope_key, staging_id, input)
+            .await
+    }
+
+    /// Cancels an in-flight staging job or deletes an already-staged pending attachment and its sidecar.
+    pub async fn cancel_staged_attachment(&self, attachment_id: &str) -> Result<(), RuntimeError> {
+        let attachments = self.inner.attachments.clone();
+        let id = attachment_id.to_string();
+        tokio::task::spawn_blocking(move || attachments.cancel_staged(&id))
+            .await
+            .map_err(|_| RuntimeError::AttachmentInvalid("取消附件暂存任务失败".into()))?
+    }
+
+    /// Reads an image attachment preview as a `data:<mime>;base64,...` URL from claimed or staged storage.
+    pub async fn get_attachment_preview(
+        &self,
+        thread_id: Option<Uuid>,
+        attachment_id: &str,
+    ) -> Result<Option<String>, RuntimeError> {
+        let attachments = self.inner.attachments.clone();
+        let id = attachment_id.to_string();
+        tokio::task::spawn_blocking(move || attachments.read_preview(thread_id, &id))
+            .await
+            .map_err(|_| RuntimeError::AttachmentInvalid("读取附件预览失败".into()))?
+    }
+
+    /// Sweeps expired staging fragments (>1h `.part`) and unclaimed staged files (>24h).
+    pub async fn sweep_expired_attachments(&self) -> Result<AttachmentSweepReport, RuntimeError> {
+        self.sweep_expired_attachments_with_ttl(STAGED_PART_TTL, STAGED_FILE_TTL)
+            .await
+    }
+
+    /// Sweeps expired staging fragments and unclaimed staged files using explicit TTL thresholds.
+    pub async fn sweep_expired_attachments_with_ttl(
+        &self,
+        part_ttl: Duration,
+        staged_ttl: Duration,
+    ) -> Result<AttachmentSweepReport, RuntimeError> {
+        let attachments = self.inner.attachments.clone();
+        tokio::task::spawn_blocking(move || attachments.sweep_expired(part_ttl, staged_ttl))
+            .await
+            .map_err(|_| RuntimeError::AttachmentInvalid("清理过期暂存附件失败".into()))?
     }
 
     /// Requests cancellation of an active or queued turn.

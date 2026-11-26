@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     RuntimeError,
+    attachments::AttachmentManager,
     model::{
         FailureDetail, InteractionRequest, ReconciledTurn, StorageQuotaStatus, Thread,
         ThreadChange, ThreadEvent, ThreadSnapshot, TurnQueueSummary, TurnStatus,
@@ -32,6 +33,7 @@ pub(super) struct RuntimeInner {
     pub providers: BTreeMap<&'static str, Arc<dyn ProviderAdapter>>,
     pub reconciled_turns: Vec<ReconciledTurn>,
     pub streaming: StreamingConfig,
+    pub attachments: AttachmentManager,
     pub quota_events: broadcast::Sender<StorageQuotaStatus>,
     pub state: Mutex<State>,
 }
@@ -40,6 +42,7 @@ pub(super) struct RuntimeInner {
 pub(super) struct State {
     pub weak_inner: Weak<RuntimeInner>,
     pub store: Store,
+    pub attachments: AttachmentManager,
     pub quota: StorageQuotaConfig,
     pub history_page: HistoryPagePolicy,
     pub search: SearchPolicy,

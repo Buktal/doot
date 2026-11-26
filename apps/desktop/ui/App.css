@@ -100,6 +100,7 @@
   --git-deleted: #e03131;
   --canvas-dot: #d4d4d4;
   --overlay-scrim: rgb(0 0 0 / 32%);
+  --drop-overlay: rgb(255 255 255 / 80%);
   --table-edge-shadow-left: inset 12px 0 12px -12px rgb(0 0 0 / 16%);
   --table-edge-shadow-right: inset -12px 0 12px -12px rgb(0 0 0 / 16%);
 }
@@ -185,6 +186,7 @@
   --git-deleted: #f87171;
   --canvas-dot: #333333;
   --overlay-scrim: rgb(0 0 0 / 56%);
+  --drop-overlay: rgb(32 32 32 / 82%);
   --table-edge-shadow-left: inset 12px 0 12px -12px rgb(0 0 0 / 48%);
   --table-edge-shadow-right: inset -12px 0 12px -12px rgb(0 0 0 / 48%);
 }
@@ -255,6 +257,7 @@
   --color-git-deleted: var(--git-deleted);
   --color-canvas-dot: var(--canvas-dot);
   --color-overlay-scrim: var(--overlay-scrim);
+  --color-drop-overlay: var(--drop-overlay);
 
   --font-sans:
     "Inter Variable", "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui,

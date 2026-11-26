@@ -14,7 +14,12 @@ import type { Thread, Workspace } from "@/agent/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { QueuedTurnBanner } from "@/features/composer";
+import {
+  QueuedTurnBanner,
+  toTurnAttachmentMetas,
+  useComposerAttachmentStore,
+  useComposerAttachments,
+} from "@/features/composer";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { useShellStore } from "@/features/shell/shellStore";
 import { useStorageQuota } from "@/features/storage/useStorageQuota";
@@ -127,17 +132,33 @@ export function ThreadView({
     [dismissedRecoveryTurnIds, reconciledTurns, snapshot],
   );
 
+  const attachments = useComposerAttachments({
+    scopeKey: thread.id,
+    providerId: projectedThread.provider.provider,
+    disabled: isArchived || quotaReadOnly || activeTurnRunning || exitSettling,
+  });
+
+  const readReadyAttachments = useCallback(() => {
+    const items = useComposerAttachmentStore.getState().scopes[thread.id] ?? [];
+    return toTurnAttachmentMetas(items);
+  }, [thread.id]);
+
   const actions = useThreadActions({
     threadId: thread.id,
     projectedThreadId: projectedThread.id,
     providerId: projectedThread.provider.provider,
     permissionMode: projectedThread.permissionMode,
+    modelId: projectedThread.modelId,
+    reasoningEffort: projectedThread.reasoningEffort,
     activeTurn,
     latestTurnId,
     isArchived,
     quotaReadOnly,
     workspaceMissing,
     exitSettling,
+    attachmentsCanSubmit: attachments.guard.canSubmit,
+    readReadyAttachments,
+    onClearSubmittedAttachments: attachments.clearSubmittedAttachments,
     pendingRecovery,
     dismissRecoveryTurn,
     onRestoreThread,
@@ -171,8 +192,11 @@ export function ThreadView({
     void threadProjectionStore.getState().jumpToLatestHistory(thread.id);
   }, [thread.id]);
 
+  const hasSubmitContent =
+    draft.trim().length > 0 || attachments.readyMetas.length > 0;
   const sendDisabled =
-    draft.trim().length === 0 ||
+    !hasSubmitContent ||
+    !attachments.guard.canSubmit ||
     isArchived ||
     quotaReadOnly ||
     workspaceMissing ||
@@ -395,6 +419,11 @@ export function ThreadView({
         draft={draft}
         draftTruncated={draftTruncated}
         sendError={sendError}
+        attachments={attachments.items}
+        attachmentError={attachments.scopeError}
+        providerWarnings={attachments.providerWarnings}
+        isDragOver={attachments.isDragOver}
+        dropZoneRef={attachments.dropZoneRef}
         canRestoreArchived={Boolean(onRestoreThread)}
         onRestoreArchived={() => void actions.handleRestoreArchived()}
         onOpenArchiveSettings={openArchiveSettings}
@@ -407,6 +436,11 @@ export function ThreadView({
           if (sendError) setThreadSendError(thread.id, null);
         }}
         onComposerKeyDown={actions.handleComposerKeyDown}
+        onComposerPaste={attachments.handlePaste}
+        onPickAttachments={() => void attachments.handlePickAttachments()}
+        onRemoveAttachment={attachments.removeAttachment}
+        onRetryAttachment={attachments.retryAttachment}
+        onDismissAttachmentError={attachments.dismissError}
         onDismissDraftTruncated={() => dismissThreadDraftTruncated(thread.id)}
         onDismissSendError={() => setThreadSendError(thread.id, null)}
         onInterrupt={() => void actions.handleInterrupt()}

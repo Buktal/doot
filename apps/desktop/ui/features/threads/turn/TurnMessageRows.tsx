@@ -6,8 +6,9 @@ import { Ban } from "lucide-react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { isTurnStatusActive } from "@/agent/projection";
-import type { Turn } from "@/agent/types";
+import type { Turn, TurnAttachmentMeta } from "@/agent/types";
 import { Spinner } from "@/components/ui/spinner";
+import { TurnAttachmentsList } from "@/features/composer";
 import { cn } from "@/lib/utils";
 import { interruptedReasonKey } from "../recoveryModel";
 import {
@@ -57,25 +58,35 @@ function HighlightedText({
 }
 
 interface UserMessageRowProps {
+  threadId?: string;
   text: string;
+  attachments?: readonly TurnAttachmentMeta[];
   matches: readonly TimelineSearchMatch[];
   activeMatchIndex: number;
 }
 
-// Renders one right-aligned user prompt bubble styled with ZCode's calm borderless neutral surface.
+// Renders one right-aligned user prompt bubble styled with ZCode's calm borderless neutral surface,
+// including lightweight attachment chips and local image thumbnail previews.
 export function UserMessageRow({
+  threadId = "",
   text,
+  attachments = [],
   matches,
   activeMatchIndex,
 }: UserMessageRowProps) {
   return (
     <div className="flex justify-end">
       <div className="max-w-2xl rounded-2xl bg-message-user px-4 py-2.5 text-ui-reading whitespace-pre-wrap break-words text-message-user-foreground">
-        <HighlightedText
-          text={text}
-          matches={matches}
-          activeMatchIndex={activeMatchIndex}
-        />
+        {attachments.length > 0 && (
+          <TurnAttachmentsList threadId={threadId} attachments={attachments} />
+        )}
+        {text.length > 0 && (
+          <HighlightedText
+            text={text}
+            matches={matches}
+            activeMatchIndex={activeMatchIndex}
+          />
+        )}
       </div>
     </div>
   );

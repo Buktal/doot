@@ -32,6 +32,28 @@ export const tauriShellAdapter: ShellTransport = {
     invoke<string | null>("shell_pick_provider_executable"),
   pickWorkspaceDirectory: () =>
     invoke<string | null>("shell_pick_workspace_directory"),
+  pickAttachments: () => invoke<string[]>("shell_pick_attachments"),
+  subscribeDragDrop: (onEvent) =>
+    getCurrentWindow().onDragDropEvent((event) => {
+      const payload = event.payload;
+      if (payload.type === "leave") {
+        onEvent({ type: "leave" });
+        return;
+      }
+      if (payload.type === "over") {
+        onEvent({
+          type: "over",
+          paths: [],
+          position: payload.position,
+        });
+        return;
+      }
+      onEvent({
+        type: payload.type,
+        paths: payload.paths,
+        position: payload.position,
+      });
+    }),
   openProviderDocs: async (providerId) => {
     await invoke("shell_open_provider_docs", { providerId });
   },

@@ -11,7 +11,13 @@ import {
   setThreadPermissionMode,
 } from "@/agent/client";
 import { threadProjectionStore } from "@/agent/projection";
-import type { PermissionMode, Thread, Turn } from "@/agent/types";
+import type {
+  PermissionMode,
+  Thread,
+  Turn,
+  TurnAttachmentMeta,
+  TurnInput,
+} from "@/agent/types";
 import { useShellStore } from "@/features/shell/shellStore";
 import { isImeComposing } from "@/lib/shortcuts";
 import { extractErrorMessage } from "@/lib/utils";
@@ -76,12 +82,17 @@ interface UseThreadActionsParams {
   projectedThreadId: string;
   providerId: string;
   permissionMode: PermissionMode;
+  modelId?: string | null;
+  reasoningEffort?: string | null;
   activeTurn: Turn | null;
   latestTurnId: string | null;
   isArchived: boolean;
   quotaReadOnly: boolean;
   workspaceMissing: boolean;
   exitSettling: boolean;
+  attachmentsCanSubmit: boolean;
+  readReadyAttachments: () => TurnAttachmentMeta[];
+  onClearSubmittedAttachments: () => void;
   pendingRecovery: ThreadRecoveryBannerModel | null;
   dismissRecoveryTurn: (turnId: string) => void;
   onRestoreThread?: (threadId: string) => Promise<Thread | null>;
@@ -93,12 +104,17 @@ export function useThreadActions({
   projectedThreadId,
   providerId,
   permissionMode,
+  modelId = null,
+  reasoningEffort = null,
   activeTurn,
   latestTurnId,
   isArchived,
   quotaReadOnly,
   workspaceMissing,
   exitSettling,
+  attachmentsCanSubmit,
+  readReadyAttachments,
+  onClearSubmittedAttachments,
   pendingRecovery,
   dismissRecoveryTurn,
   onRestoreThread,
@@ -138,7 +154,12 @@ export function useThreadActions({
 
   // Re-attaches the live history tail before sending a turn so new turns stream visibly even from an anchored older window.
   const sendTurnOnLatestTail = useCallback(
-    async (params: { threadId: string; turnId: string; prompt: string }) => {
+    async (params: {
+      threadId: string;
+      turnId: string;
+      prompt: string;
+      input?: TurnInput;
+    }) => {
       if (
         threadProjectionStore.getState().projections[params.threadId]
           ?.hasNewerHistory
@@ -325,26 +346,46 @@ export function useThreadActions({
     ],
   );
 
-  // Dispatches one idempotent turn reading live draft state and clearing it before releasing the guard lock.
+  // Dispatches one idempotent turn reading live draft and ready staged attachments, clearing both before unlocking.
   const handleSend = useCallback(async () => {
     if (
       isArchived ||
       quotaReadOnly ||
       workspaceMissing ||
       activeTurnRunning ||
-      exitSettling
+      exitSettling ||
+      !attachmentsCanSubmit
     ) {
       return;
     }
+    const attachments = readReadyAttachments();
     await dispatchIdempotentTurn({
       guard: submitGuard,
       threadId,
       readDraft: () => useShellStore.getState().threadDrafts[threadId] ?? "",
-      send: sendTurnOnLatestTail,
+      allowEmptyPrompt: attachments.length > 0,
+      send: (params) =>
+        sendTurnOnLatestTail({
+          ...params,
+          input:
+            attachments.length > 0
+              ? {
+                  prompt: params.prompt,
+                  attachments,
+                  references: [],
+                  permissionMode,
+                  modelId,
+                  reasoningEffort,
+                }
+              : undefined,
+        }),
       onSubmittingChange: setIsSubmitting,
       onBeforeSend: () => setThreadSendError(threadId, null),
       onSuccess: () => {
         setThreadDraft(threadId, "");
+        if (attachments.length > 0) {
+          onClearSubmittedAttachments();
+        }
         void setProviderDefaultPermissionMode(providerId, permissionMode);
         if (pendingRecovery) dismissRecoveryTurn(pendingRecovery.turnId);
       },
@@ -353,13 +394,18 @@ export function useThreadActions({
     });
   }, [
     activeTurnRunning,
+    attachmentsCanSubmit,
     dismissRecoveryTurn,
     exitSettling,
     isArchived,
+    modelId,
+    onClearSubmittedAttachments,
     pendingRecovery,
     permissionMode,
     providerId,
     quotaReadOnly,
+    readReadyAttachments,
+    reasoningEffort,
     sendTurnOnLatestTail,
     setProviderDefaultPermissionMode,
     setThreadDraft,

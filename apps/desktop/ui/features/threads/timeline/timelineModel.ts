@@ -3,7 +3,7 @@
  * from the active streaming tail, and provides case-insensitive in-thread search across unmounted rows.
  */
 import { isTurnStatusActive } from "@/agent/projection";
-import type { Turn, TurnStatus } from "@/agent/types";
+import type { Turn, TurnAttachmentMeta, TurnStatus } from "@/agent/types";
 import {
   isLatestFailedTurn,
   resolveTurnFailure,
@@ -23,6 +23,7 @@ export type TimelineRow =
       kind: "user";
       turnId: string;
       text: string;
+      attachments: readonly TurnAttachmentMeta[];
     }
   | {
       key: string;
@@ -80,6 +81,7 @@ export function buildTimelineRows(turns: readonly Turn[]): TimelineRow[] {
       kind: "user",
       turnId: turn.id,
       text: turn.prompt,
+      attachments: turn.attachments ?? [],
     });
     rows.push({
       key: `${turn.id}:assistant`,

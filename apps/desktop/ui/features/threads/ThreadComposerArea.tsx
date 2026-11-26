@@ -7,15 +7,23 @@ import {
   ArrowRight,
   ArrowUp,
   HardDrive,
+  Paperclip,
   RotateCcw,
   Square,
   X,
 } from "lucide-react";
+import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { PermissionMode, Thread } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { PermissionModeSelector } from "@/features/composer";
+import {
+  AttachmentStrip,
+  type ComposerAttachmentItem,
+  ComposerDropOverlay,
+  PermissionModeSelector,
+  type ProviderAttachmentWarning,
+} from "@/features/composer";
 import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
 
 interface ThreadComposerAreaProps {
@@ -33,12 +41,22 @@ interface ThreadComposerAreaProps {
   draft: string;
   draftTruncated: boolean;
   sendError: string | null;
+  attachments: readonly ComposerAttachmentItem[];
+  attachmentError: string | null;
+  providerWarnings: readonly ProviderAttachmentWarning[];
+  isDragOver: boolean;
+  dropZoneRef: RefObject<HTMLDivElement | null>;
   canRestoreArchived: boolean;
   onRestoreArchived: () => void;
   onOpenArchiveSettings: () => void;
   onPermissionModeChange: (nextMode: PermissionMode) => void;
   onDraftChange: (nextDraft: string) => void;
   onComposerKeyDown: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  onComposerPaste: (event: React.ClipboardEvent<HTMLTextAreaElement>) => void;
+  onPickAttachments: () => void;
+  onRemoveAttachment: (id: string) => void;
+  onRetryAttachment: (id: string) => void;
+  onDismissAttachmentError: () => void;
   onDismissDraftTruncated: () => void;
   onDismissSendError: () => void;
   onInterrupt: () => void;
@@ -61,12 +79,22 @@ export function ThreadComposerArea({
   draft,
   draftTruncated,
   sendError,
+  attachments,
+  attachmentError,
+  providerWarnings,
+  isDragOver,
+  dropZoneRef,
   canRestoreArchived,
   onRestoreArchived,
   onOpenArchiveSettings,
   onPermissionModeChange,
   onDraftChange,
   onComposerKeyDown,
+  onComposerPaste,
+  onPickAttachments,
+  onRemoveAttachment,
+  onRetryAttachment,
+  onDismissAttachmentError,
   onDismissDraftTruncated,
   onDismissSendError,
   onInterrupt,
@@ -143,7 +171,22 @@ export function ThreadComposerArea({
           </div>
         </div>
       ) : (
-        <div className="mx-auto flex w-full max-w-3xl flex-col rounded-2xl border border-border bg-panel shadow-composer-soft transition-colors focus-within:border-border-hover">
+        <div
+          ref={dropZoneRef}
+          className="relative mx-auto flex w-full max-w-3xl flex-col rounded-2xl border border-border bg-panel shadow-composer-soft transition-colors focus-within:border-border-hover"
+        >
+          <ComposerDropOverlay visible={isDragOver} />
+
+          <AttachmentStrip
+            items={attachments}
+            scopeError={attachmentError}
+            providerWarnings={providerWarnings}
+            providerLabel={providerLabel}
+            onRemove={onRemoveAttachment}
+            onRetry={onRetryAttachment}
+            onDismissError={onDismissAttachmentError}
+          />
+
           {draftTruncated && (
             <div
               data-testid="draft-truncated-notice"
@@ -184,6 +227,7 @@ export function ThreadComposerArea({
             value={draft}
             onChange={(event) => onDraftChange(event.target.value)}
             onKeyDown={onComposerKeyDown}
+            onPaste={onComposerPaste}
             placeholder={t("thread.composerPlaceholder", {
               provider: providerLabel,
             })}
@@ -192,13 +236,26 @@ export function ThreadComposerArea({
           />
 
           <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
-            <PermissionModeSelector
-              value={thread.permissionMode}
-              disabled={
-                activeTurnRunning || exitSettling || permissionModeUpdating
-              }
-              onChange={onPermissionModeChange}
-            />
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                data-testid="thread-add-attachment-button"
+                aria-label={t("attachments.addAction")}
+                title={t("attachments.addAction")}
+                disabled={activeTurnRunning || exitSettling || quotaReadOnly}
+                onClick={onPickAttachments}
+                className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+              >
+                <Paperclip className="size-4" />
+              </button>
+              <PermissionModeSelector
+                value={thread.permissionMode}
+                disabled={
+                  activeTurnRunning || exitSettling || permissionModeUpdating
+                }
+                onChange={onPermissionModeChange}
+              />
+            </div>
 
             <div className="flex items-center gap-2">
               <span className="text-ui-xs text-muted-foreground">

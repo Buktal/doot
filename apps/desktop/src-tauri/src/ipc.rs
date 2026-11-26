@@ -14,10 +14,10 @@ use doot_agent_runtime::{
     model::{
         ArchivedThreadsQuery, BatchDeleteThreadsResult, BatchThreadDeletePreview, CreateThread,
         DeleteThreadResult, HistoryPageDirection, InteractionReply, PermissionMode,
-        ProviderDescription, ProviderSettings, ProviderStatus, StorageQuotaStatus, StreamMessage,
-        Thread, ThreadDeletePreview, ThreadExportFormat, ThreadExportResult, ThreadHistoryPage,
-        ThreadSearchQuery, ThreadSearchResponse, ThreadSnapshot, TurnInput, TurnItemDetail,
-        Workspace,
+        ProviderDescription, ProviderSettings, ProviderStatus, StageAttachmentInput,
+        StagedAttachment, StorageQuotaStatus, StreamMessage, Thread, ThreadDeletePreview,
+        ThreadExportFormat, ThreadExportResult, ThreadHistoryPage, ThreadSearchQuery,
+        ThreadSearchResponse, ThreadSnapshot, TurnInput, TurnItemDetail, Workspace,
     },
 };
 
@@ -341,6 +341,51 @@ pub async fn agent_set_thread_permission_mode(
     require_main_window(&window).map_err(str::to_string)?;
     runtime
         .set_thread_permission_mode(thread_id, permission_mode)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Phase-1 attachment staging command writing validated inputs into `<data>/attachments/staged/`.
+#[tauri::command]
+pub async fn agent_stage_attachment(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    scope_key: String,
+    staging_id: Option<String>,
+    input: StageAttachmentInput,
+) -> Result<StagedAttachment, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .stage_attachment(scope_key, staging_id, input)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Cancels an in-flight staging job or deletes an already-staged pending attachment file.
+#[tauri::command]
+pub async fn agent_cancel_staged_attachment(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    attachment_id: String,
+) -> Result<(), String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .cancel_staged_attachment(&attachment_id)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Reads an image attachment preview as a bounded `data:<mime>;base64,...` URL from claimed or staged storage.
+#[tauri::command]
+pub async fn agent_get_attachment_preview(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    thread_id: Option<Uuid>,
+    attachment_id: String,
+) -> Result<Option<String>, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .get_attachment_preview(thread_id, &attachment_id)
         .await
         .map_err(ipc_error)
 }

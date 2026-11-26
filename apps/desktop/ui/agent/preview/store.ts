@@ -18,6 +18,8 @@ import {
 import type {
   ExecutionPlan,
   InteractionRequest,
+  ProviderDescription,
+  StagedAttachment,
   StorageQuotaLevel,
   StorageQuotaStatus,
   StreamMessage,
@@ -55,10 +57,79 @@ export interface PreviewSeedThreadData {
   pageMaxBytes?: number;
 }
 
+export const DEFAULT_PREVIEW_PROVIDERS: readonly ProviderDescription[] = [
+  {
+    id: "codex",
+    name: "Codex",
+    supportsServerUrl: false,
+    capabilities: {
+      textStreaming: true,
+      interrupt: true,
+      approval: true,
+      question: true,
+      resume: true,
+      imageInline: true,
+      pdfInline: false,
+      maxInlineAttachmentBytes: 20 * 1024 * 1024,
+      maxInlineTotalBytes: 50 * 1024 * 1024,
+      modelCatalog: true,
+      slashCommands: false,
+      hotSwitchModel: true,
+      hotSwitchPermission: true,
+    },
+  },
+  {
+    id: "claude",
+    name: "Claude Code",
+    supportsServerUrl: false,
+    capabilities: {
+      textStreaming: true,
+      interrupt: true,
+      approval: true,
+      question: true,
+      resume: true,
+      imageInline: true,
+      pdfInline: true,
+      maxInlineAttachmentBytes: 28 * 1024 * 1024,
+      maxInlineTotalBytes: 28 * 1024 * 1024,
+      modelCatalog: true,
+      slashCommands: true,
+      hotSwitchModel: true,
+      hotSwitchPermission: true,
+    },
+  },
+  {
+    id: "antigravity",
+    name: "Google Antigravity",
+    supportsServerUrl: false,
+    capabilities: {
+      textStreaming: true,
+      interrupt: true,
+      approval: true,
+      question: false,
+      resume: true,
+      imageInline: true,
+      pdfInline: false,
+      maxInlineAttachmentBytes: 20 * 1024 * 1024,
+      maxInlineTotalBytes: 50 * 1024 * 1024,
+      modelCatalog: true,
+      slashCommands: true,
+      hotSwitchModel: true,
+      hotSwitchPermission: true,
+    },
+  },
+];
+
 export const previewStore = {
+  providers: DEFAULT_PREVIEW_PROVIDERS.map((entry) => ({
+    ...entry,
+    capabilities: { ...entry.capabilities },
+  })),
   workspaces: [] as Workspace[],
   threads: [] as Thread[],
   states: new Map<string, PreviewThreadState>(),
+  stagedAttachments: new Map<string, StagedAttachment>(),
+  claimedPreviews: new Map<string, string>(),
   quotaOverride: null as StorageQuotaStatus | null,
   quotaListeners: new Set<(status: StorageQuotaStatus) => void>(),
 };
@@ -274,12 +345,18 @@ export function seedPreviewRuntimeData(seed: {
   }
 }
 
-// Resets all in-memory browser-preview workspaces, threads, stream states, and quota overrides.
+// Resets all in-memory browser-preview workspaces, threads, stream states, attachments, and quota overrides.
 export function resetPreviewRuntimeData(): void {
   if (isTauri()) return;
+  previewStore.providers = DEFAULT_PREVIEW_PROVIDERS.map((entry) => ({
+    ...entry,
+    capabilities: { ...entry.capabilities },
+  }));
   previewStore.workspaces = [];
   previewStore.threads = [];
   previewStore.states.clear();
+  previewStore.stagedAttachments.clear();
+  previewStore.claimedPreviews.clear();
   previewStore.quotaOverride = null;
   previewStore.quotaListeners.clear();
 }

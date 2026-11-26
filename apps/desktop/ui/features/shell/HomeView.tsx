@@ -15,6 +15,7 @@ import {
   FolderPlus,
   GitBranch,
   Layers,
+  Paperclip,
   Plus,
   RefreshCw,
   Settings,
@@ -36,8 +37,14 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import {
+  AttachmentStrip,
+  ComposerDropOverlay,
+  HOME_ATTACHMENT_SCOPE,
   PermissionModeSelector,
   resolveProviderSeedPermissionMode,
+  toTurnAttachmentMetas,
+  useComposerAttachmentStore,
+  useComposerAttachments,
 } from "@/features/composer";
 import type { CoreProviderId } from "@/features/providers/providerCatalog";
 import { readinessBadgeSpec } from "@/features/providers/providerReadiness";
@@ -102,7 +109,13 @@ export function HomeView() {
     permissionOverrides[activeProvider.meta.id] ??
     resolveProviderSeedPermissionMode(settings, activeProvider.meta.id);
 
-  const hasDraft = draft.trim().length > 0;
+  const attachments = useComposerAttachments({
+    scopeKey: HOME_ATTACHMENT_SCOPE,
+    providerId: activeProvider.meta.id,
+    disabled: isSubmitting || quotaReadOnly,
+  });
+
+  const hasDraft = draft.trim().length > 0 || attachments.readyMetas.length > 0;
   const busy = isBusy || isSubmitting;
   const greetingKey = greetingKeyForHour(new Date().getHours());
   const activeBadge = readinessBadgeSpec(activeProvider.readiness.kind);
@@ -125,9 +138,9 @@ export function HomeView() {
           ? t("home.providerAuthUnknownNotice", { name: activeShortName })
           : t("home.workspaceNotSelectedNotice", { name: activeShortName });
 
-  // Creates a bound thread and immediately dispatches the first turn when a prompt was entered.
+  // Creates a bound thread and immediately dispatches the first turn when a prompt or ready attachment was entered.
   const handleCreateOrPrompt = async () => {
-    if (busy || quotaReadOnly) return;
+    if (busy || quotaReadOnly || !attachments.guard.canSubmit) return;
     if (!activeWorkspace) {
       setNoticeVisible(true);
       if (hostActionsAvailable) {
@@ -157,6 +170,9 @@ export function HomeView() {
     }
 
     const promptToSend = draft;
+    const attachmentsToSend = toTurnAttachmentMetas(
+      useComposerAttachmentStore.getState().scopes[HOME_ATTACHMENT_SCOPE] ?? [],
+    );
     const providerId = activeProvider.meta.id;
     const permissionModeToSubmit = selectedPermissionMode;
     const guard = submitGuardRef.current;
@@ -174,7 +190,22 @@ export function HomeView() {
         guard,
         threadId: created.id,
         readDraft: () => promptToSend,
-        send: sendTurn,
+        allowEmptyPrompt: attachmentsToSend.length > 0,
+        send: (params) =>
+          sendTurn({
+            ...params,
+            input:
+              attachmentsToSend.length > 0
+                ? {
+                    prompt: params.prompt,
+                    attachments: attachmentsToSend,
+                    references: [],
+                    permissionMode: permissionModeToSubmit,
+                    modelId: null,
+                    reasoningEffort: null,
+                  }
+                : undefined,
+          }),
         onSubmittingChange: () => {},
         onBeforeSend: () => {
           setDraft("");
@@ -182,6 +213,9 @@ export function HomeView() {
           setThreadSendError(created.id, null);
         },
         onSuccess: () => {
+          if (attachmentsToSend.length > 0) {
+            attachments.clearSubmittedAttachments();
+          }
           // Persist the provider's default permission seed only after a turn submits successfully.
           void setProviderDefaultPermissionMode(
             providerId,
@@ -189,7 +223,12 @@ export function HomeView() {
           );
         },
         onFailure: (message, submission) => {
-          // Hand off the failed prompt and its original turnId to ThreadView so retry stays idempotent.
+          // Hand off the failed prompt, staged attachments, and original turnId to ThreadView so retry stays idempotent.
+          if (attachmentsToSend.length > 0) {
+            useComposerAttachmentStore
+              .getState()
+              .handoffScope(HOME_ATTACHMENT_SCOPE, created.id);
+          }
           threadSubmitRegistry.seedPending(
             created.id,
             submission.prompt,
@@ -382,7 +421,22 @@ export function HomeView() {
             )}
           </div>
 
-          <div className="flex flex-col rounded-xl border border-border-subtle bg-card">
+          <div
+            ref={attachments.dropZoneRef}
+            className="relative flex flex-col rounded-xl border border-border-subtle bg-card"
+          >
+            <ComposerDropOverlay visible={attachments.isDragOver} />
+
+            <AttachmentStrip
+              items={attachments.items}
+              scopeError={attachments.scopeError}
+              providerWarnings={attachments.providerWarnings}
+              providerLabel={activeShortName}
+              onRemove={attachments.removeAttachment}
+              onRetry={attachments.retryAttachment}
+              onDismissError={attachments.dismissError}
+            />
+
             {quotaReadOnly ? (
               <div
                 data-testid="home-quota-readonly"
@@ -417,6 +471,7 @@ export function HomeView() {
                 if (noticeVisible) setNoticeVisible(false);
               }}
               onKeyDown={handleKeyDown}
+              onPaste={attachments.handlePaste}
               placeholder={t("home.composerPlaceholder")}
               aria-label={t("home.composerLabel")}
               className="w-full resize-none bg-transparent px-3.5 pt-3 pb-2 text-ui-reading text-card-foreground placeholder:text-subtle-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
@@ -424,15 +479,44 @@ export function HomeView() {
 
             <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5">
               <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={!hostActionsAvailable}
-                  aria-label={t("sidebar.openWorkspace")}
-                  onClick={() => void openWorkspaceWithPicker()}
-                  className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Plus className="size-4" />
-                </button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <button
+                        type="button"
+                        data-testid="home-plus-menu-trigger"
+                        disabled={busy || quotaReadOnly}
+                        aria-label={t("attachments.addAction")}
+                        className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                      />
+                    }
+                  >
+                    <Plus className="size-4" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="start"
+                    side="top"
+                    sideOffset={6}
+                    className="w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground"
+                  >
+                    <DropdownMenuItem
+                      data-testid="home-add-attachments-item"
+                      onClick={() => void attachments.handlePickAttachments()}
+                      className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-ui-control"
+                    >
+                      <Paperclip className="size-3.5 text-muted-foreground" />
+                      <span>{t("attachments.addAction")}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={!hostActionsAvailable}
+                      onClick={() => void openWorkspaceWithPicker()}
+                      className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-ui-control"
+                    >
+                      <FolderPlus className="size-3.5 text-muted-foreground" />
+                      <span>{t("sidebar.openWorkspace")}</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
                 <PermissionModeSelector
                   value={selectedPermissionMode}
                   disabled={busy || quotaReadOnly}
@@ -544,6 +628,7 @@ export function HomeView() {
                     busy ||
                     quotaReadOnly ||
                     workspaceMissing ||
+                    !attachments.guard.canSubmit ||
                     (!activeWorkspace && !hasDraft)
                   }
                   onClick={() => void handleCreateOrPrompt()}

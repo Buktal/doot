@@ -4,6 +4,7 @@ import type {
   PermissionMode,
   ProviderEvent,
 } from "@doot/contracts";
+import type { ClaudePdfSessionBudget } from "./attachments";
 import { PlanTracker } from "./plan";
 import type { QueryRun } from "./query";
 import type { Turn } from "./turns";
@@ -18,6 +19,7 @@ export const runtime = {
   current: undefined as QueryRun | undefined,
   closing: false,
   plan: new PlanTracker(),
+  pdfBudget: { usedBytes: 0, usedPages: 0 } as ClaudePdfSessionBudget,
 };
 
 // The bound native session ID; undefined before the first turn.

@@ -302,6 +302,9 @@ impl AgentRuntime {
             state.subscriptions.remove(&thread_id);
         }
         let reclaimed_pages = state.store.delete_threads_batch(&target_ids)?;
+        for &thread_id in &target_ids {
+            state.attachments.delete_thread_dir(thread_id);
+        }
         state.publish_quota_if_changed();
 
         Ok(BatchDeleteThreadsResult {
@@ -395,6 +398,7 @@ impl AgentRuntime {
         state.thread_seqs.remove(&thread_id);
         state.subscriptions.remove(&thread_id);
         let reclaimed_pages = state.store.delete_thread(thread_id)?;
+        state.attachments.delete_thread_dir(thread_id);
         state.publish_quota_if_changed();
 
         Ok(DeleteThreadResult {
