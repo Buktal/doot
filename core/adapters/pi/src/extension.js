@@ -195,7 +195,9 @@ function areAllTargetsWithinWorkspace(workspaceDir, input) {
   }
   const targets = collectInputPaths(input);
   if (targets.length === 0) return false;
-  return targets.every((target) => isPathWithinWorkspace(canonicalRoot, target));
+  return targets.every((target) =>
+    isPathWithinWorkspace(canonicalRoot, target),
+  );
 }
 
 // Registers the Pi `tool_call` hook enforcing Doot's four permission modes.
@@ -203,7 +205,9 @@ export default function activate(pi) {
   const mode = resolvePermissionMode();
 
   pi.on("tool_call", async (event, context) => {
-    const toolName = String(event?.toolName || "").trim().toLowerCase();
+    const toolName = String(event?.toolName || "")
+      .trim()
+      .toLowerCase();
     if (READ_ONLY_TOOLS.has(toolName)) {
       return;
     }
@@ -219,7 +223,9 @@ export default function activate(pi) {
     if (mode === "auto_edit" && FILE_EDIT_TOOLS.has(toolName)) {
       const workspaceDir =
         (process.env[WORKSPACE_ROOT_ENV] || "").trim() ||
-        (context && typeof context.cwd === "string" ? context.cwd : process.cwd());
+        (context && typeof context.cwd === "string"
+          ? context.cwd
+          : process.cwd());
       if (areAllTargetsWithinWorkspace(workspaceDir, event.input)) {
         return;
       }

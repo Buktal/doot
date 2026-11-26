@@ -926,4 +926,190 @@ mod tests {
         assert!(cleared.owned_secret_refs().is_empty());
         assert!(!secrets.exists(&first_ref));
     }
+
+    /// Step 13 four-class desktop host boundary sample:
+    /// verifies exact 64-instance cap via `create_instance`, 65th rejection on both `create_instance`
+    /// and `clone_instance` with zero orphaned `.secret` files leaked on disk, and zero plaintext
+    /// secret leakage across `settings.json`, `list_instances` IPC DTOs, and `DesktopInstanceResolver`.
+    #[test]
+    fn step13_desktop_host_boundary_samples_64_cap_secret_rollback_and_zero_leakage() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Arc::new(SettingsStore::load(dir.path()).unwrap());
+        let secrets = Arc::new(InstanceSecretStore::new(dir.path()));
+        let resolver = DesktopInstanceResolver::new_ready(
+            dir.path().to_path_buf(),
+            settings.clone(),
+            secrets.clone(),
+        );
+
+        let api_secret = "AIzaDesktopBoundarySecret112233";
+        let pw_secret = "DesktopBoundaryPass445566";
+        let env_secret = "DesktopBoundaryEnvTok778899";
+
+        // 1. Normal: create secret-bearing instances across Antigravity + OpenCode + sensitive env.
+        let agy_inst = create_instance(
+            &settings,
+            &secrets,
+            CreateProviderInstanceInput {
+                id: Some("agy-boundary".into()),
+                driver: ProviderDriverKind::Antigravity,
+                display_name: "Antigravity Boundary".into(),
+                accent_color: Some(ProviderAccentColor::Emerald),
+                enabled: true,
+                environment: vec![ProviderEnvVarPatch {
+                    name: "EXTRA_TOKEN".into(),
+                    sensitive: true,
+                    value: None,
+                    secret: Some(SecretFieldPatch::Set {
+                        value: env_secret.into(),
+                    }),
+                }],
+                config: ProviderDriverConfig::Antigravity(AntigravityInstanceConfig {
+                    auth_method: AntigravityAuthMethod::GeminiApiKey,
+                    ..AntigravityInstanceConfig::default()
+                }),
+                api_key: Some(SecretFieldPatch::Set {
+                    value: api_secret.into(),
+                }),
+                server_password: None,
+            },
+        )
+        .unwrap();
+
+        let oc_inst = create_instance(
+            &settings,
+            &secrets,
+            CreateProviderInstanceInput {
+                id: Some("oc-boundary".into()),
+                driver: ProviderDriverKind::OpenCode,
+                display_name: "OpenCode Boundary".into(),
+                accent_color: Some(ProviderAccentColor::Violet),
+                enabled: true,
+                environment: Vec::new(),
+                config: ProviderDriverConfig::OpenCode(OpenCodeInstanceConfig {
+                    binary_path: None,
+                    server_url: Some("https://remote.boundary.local:4096".into()),
+                    server_password_secret_ref: None,
+                    custom_models: Vec::new(),
+                }),
+                api_key: None,
+                server_password: Some(SecretFieldPatch::Set {
+                    value: pw_secret.into(),
+                }),
+            },
+        )
+        .unwrap();
+
+        // 2. At-limit: fill remaining slots up to exact 64 instances (5 defaults + 2 above + 57 more = 64).
+        for idx in 0..(MAX_PROVIDER_INSTANCES - 7) {
+            create_instance(
+                &settings,
+                &secrets,
+                CreateProviderInstanceInput {
+                    id: Some(format!("acp-cap-{idx:02}")),
+                    driver: ProviderDriverKind::Acp,
+                    display_name: format!("ACP Cap {idx:02}"),
+                    accent_color: Some(ProviderAccentColor::Slate),
+                    enabled: true,
+                    environment: Vec::new(),
+                    config: ProviderDriverConfig::Acp(
+                        doot_agent_runtime::model::AcpInstanceConfig {
+                            source: doot_agent_runtime::model::AcpSourceKind::Local,
+                            command_path: Some("/usr/local/bin/my-acp".into()),
+                            command_args: vec!["--acp".into()],
+                            ..Default::default()
+                        },
+                    ),
+                    api_key: None,
+                    server_password: None,
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(list_instances(&settings).len(), MAX_PROVIDER_INSTANCES);
+
+        let secret_files_at_64: usize = fs::read_dir(secrets.secrets_dir())
+            .unwrap()
+            .filter_map(Result::ok)
+            .count();
+        assert_eq!(secret_files_at_64, 3);
+        let settings_before_overflow =
+            fs::read_to_string(dir.path().join(SETTINGS_FILE_NAME)).unwrap();
+
+        // 3. Over-limit: 65th `create_instance` with secrets must fail AND leave zero orphaned secret files.
+        let overflow_err = create_instance(
+            &settings,
+            &secrets,
+            CreateProviderInstanceInput {
+                id: Some("agy-overflow-65".into()),
+                driver: ProviderDriverKind::Antigravity,
+                display_name: "Overflow 65".into(),
+                accent_color: Some(ProviderAccentColor::Rose),
+                enabled: true,
+                environment: Vec::new(),
+                config: ProviderDriverConfig::Antigravity(AntigravityInstanceConfig::default()),
+                api_key: Some(SecretFieldPatch::Set {
+                    value: "AIzaOverflowShouldNeverPersist".into(),
+                }),
+                server_password: None,
+            },
+        )
+        .unwrap_err();
+        assert!(overflow_err.contains("64"), "expected 64-cap error, got: {overflow_err}");
+
+        // 65th via `clone_instance` must also be rejected cleanly.
+        let clone_overflow_err =
+            clone_instance(&settings, &agy_inst.id, Some("agy-clone-65".into()), None)
+                .unwrap_err();
+        assert!(
+            clone_overflow_err.contains("64"),
+            "expected 64-cap clone error, got: {clone_overflow_err}"
+        );
+
+        assert_eq!(list_instances(&settings).len(), MAX_PROVIDER_INSTANCES);
+        assert_eq!(
+            fs::read_to_string(dir.path().join(SETTINGS_FILE_NAME)).unwrap(),
+            settings_before_overflow
+        );
+        let secret_files_after_overflow: usize = fs::read_dir(secrets.secrets_dir())
+            .unwrap()
+            .filter_map(Result::ok)
+            .count();
+        assert_eq!(
+            secret_files_after_overflow, secret_files_at_64,
+            "rejected 65th instance must not leave orphaned secret files"
+        );
+
+        // 4. Zero-secret-leakage audit across settings.json, IPC list DTOs, and sanitized resolver outputs.
+        let all_ipc_json = serde_json::to_string(&list_instances(&settings)).unwrap();
+        let agy_resolved = resolver.resolve(&agy_inst.id).unwrap();
+        let oc_resolved = resolver.resolve(&oc_inst.id).unwrap();
+        let sanitized_combined = format!(
+            "{}\n{}",
+            serde_json::to_string(&agy_resolved.sanitized_settings).unwrap(),
+            serde_json::to_string(&oc_resolved.sanitized_settings).unwrap()
+        );
+        for secret in [
+            api_secret,
+            pw_secret,
+            env_secret,
+            "AIzaOverflowShouldNeverPersist",
+        ] {
+            assert!(!settings_before_overflow.contains(secret));
+            assert!(!all_ipc_json.contains(secret));
+            assert!(!sanitized_combined.contains(secret));
+        }
+        assert_eq!(
+            agy_resolved.runtime_settings.runtime.api_key.as_deref(),
+            Some(api_secret)
+        );
+        assert_eq!(
+            oc_resolved
+                .runtime_settings
+                .runtime
+                .server_password
+                .as_deref(),
+            Some(pw_secret)
+        );
+    }
 }

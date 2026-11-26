@@ -1187,4 +1187,174 @@ setInterval(() => {}, 30000);
                 .any(|e| e.task_id == h3.task_id && e.stage == InstallStage::Succeeded)
         );
     }
+
+    /// Step 13 installer boundary sample: locks production constants (20-min timeout, 200-char cap,
+    /// 64 KiB log cap, 150 ms throttle), verifies 64 KiB rolling eviction & secret redaction across
+    /// `InstallerSnapshot` + progress events, and verifies timeout process-tree cleanup with zero orphans.
+    #[tokio::test]
+    async fn step13_installer_bounds_constants_64kib_eviction_and_timeout_recovery() {
+        use super::super::{
+            process::DEFAULT_INSTALL_TIMEOUT,
+            progress::{MAX_LINE_CHARS, OUTPUT_THROTTLE},
+        };
+
+        // Lock production capacity & timeout constants to Spec #40 / ROADMAP Step 13.
+        assert_eq!(DEFAULT_INSTALL_TIMEOUT, Duration::from_secs(20 * 60));
+        assert_eq!(MAX_LINE_CHARS, 200);
+        assert_eq!(MAX_LOG_BYTES, 64 * 1024);
+        assert_eq!(OUTPUT_THROTTLE, Duration::from_millis(150));
+
+        // 1. At-limit & over-limit log stream + secret redaction through `InstallerEngine`.
+        let custom_secret = "Step13InstallerVaultSecret9988";
+        let burst_script = format!(
+            r#"
+console.log("exact200:" + "a".repeat(191));
+console.log("over200:" + "b".repeat(240));
+console.log("OPENAI_API_KEY=sk-proj-installerleak1234567890 vault={custom_secret}");
+for (let i = 0; i < 650; i++) {{
+  console.log("burst-" + String(i).padStart(4, "0") + "-" + "x".repeat(120));
+}}
+"#
+        );
+        let hang_script = r#"
+const { spawn } = require("node:child_process");
+const grand = spawn(process.execPath, ["-e", "setInterval(() => {}, 30000);"], { stdio: "ignore" });
+console.log("HANG_PIDS:" + process.pid + ":" + grand.pid);
+setInterval(() => {}, 30000);
+"#;
+
+        let resolver = Arc::new(ScriptPlanResolver::new(vec![
+            (
+                BuiltinDriver::Claude,
+                ResolvedExecution::Run(node_script_spec(&burst_script)),
+            ),
+            (
+                BuiltinDriver::Codex,
+                ResolvedExecution::Run(node_script_spec(hang_script)),
+            ),
+        ]));
+
+        let engine = InstallerEngine::new(
+            resolver,
+            ProcessRunConfig {
+                timeout: Duration::from_secs(10),
+                throttle_interval: OUTPUT_THROTTLE,
+                max_log_bytes: MAX_LOG_BYTES,
+                extra_secrets: vec![custom_secret.into()],
+            },
+        );
+        let events = Arc::new(Mutex::new(Vec::<ProviderInstallProgressEvent>::new()));
+        let sink = events.clone();
+        engine.set_event_sink(Arc::new(move |ev| sink.lock().unwrap().push(ev)));
+
+        let h_burst = engine
+            .enqueue(
+                BuiltinDriver::Claude,
+                Some("claude".into()),
+                InstallAction::Install,
+                None,
+            )
+            .unwrap();
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let snap = loop {
+            let s = engine.snapshot();
+            if s.active.is_none()
+                && s.recent
+                    .as_ref()
+                    .is_some_and(|r| r.task_id == h_burst.task_id && r.stage == InstallStage::Succeeded)
+            {
+                break s;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "burst install timed out");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+
+        assert!(snap.log_truncated, "650+ 130B lines must exceed 64 KiB cap");
+        let total_bytes: usize = snap.log_lines.iter().map(String::len).sum();
+        assert!(total_bytes <= MAX_LOG_BYTES);
+        for line in &snap.log_lines {
+            assert!(line.chars().count() <= MAX_LINE_CHARS);
+            assert!(!line.contains("sk-proj-installerleak1234567890"));
+            assert!(!line.contains(custom_secret));
+        }
+        let emitted = events.lock().unwrap();
+        for ev in emitted.iter() {
+            let serialized = serde_json::to_string(ev).unwrap();
+            assert!(!serialized.contains("sk-proj-installerleak1234567890"));
+            assert!(!serialized.contains(custom_secret));
+        }
+
+        // 2. Timeout boundary through `InstallerEngine`: kills child + grandchild and emits Failed.
+        let timeout_resolver = Arc::new(ScriptPlanResolver::new(vec![(
+            BuiltinDriver::Codex,
+            ResolvedExecution::Run(node_script_spec(hang_script)),
+        )]));
+        let timeout_engine = InstallerEngine::new(
+            timeout_resolver,
+            ProcessRunConfig {
+                timeout: Duration::from_millis(650),
+                throttle_interval: Duration::from_millis(10),
+                max_log_bytes: MAX_LOG_BYTES,
+                extra_secrets: Vec::new(),
+            },
+        );
+        let pids = Arc::new(Mutex::new(None::<(u32, u32)>));
+        let pids_sink = pids.clone();
+        let timeout_events = Arc::new(Mutex::new(Vec::<ProviderInstallProgressEvent>::new()));
+        let timeout_sink = timeout_events.clone();
+        timeout_engine.set_event_sink(Arc::new(move |ev| {
+            if let Some(ref msg) = ev.message
+                && let Some(rest) = msg.strip_prefix("HANG_PIDS:")
+            {
+                let mut parts = rest.split(':');
+                if let (Some(p1), Some(p2)) = (parts.next(), parts.next())
+                    && let (Ok(c), Ok(g)) = (p1.parse::<u32>(), p2.parse::<u32>())
+                {
+                    *pids_sink.lock().unwrap() = Some((c, g));
+                }
+            }
+            timeout_sink.lock().unwrap().push(ev);
+        }));
+
+        let h_timeout = timeout_engine
+            .enqueue(BuiltinDriver::Codex, None, InstallAction::Upgrade, None)
+            .unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+        loop {
+            let s = timeout_engine.snapshot();
+            if s.active.is_none()
+                && s.recent
+                    .as_ref()
+                    .is_some_and(|r| r.task_id == h_timeout.task_id && r.stage == InstallStage::Failed)
+            {
+                break;
+            }
+            assert!(tokio::time::Instant::now() < deadline, "timeout test did not settle");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let terminal = timeout_events
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|e| e.task_id == h_timeout.task_id && e.stage == InstallStage::Failed)
+            .cloned()
+            .expect("expected Failed terminal event on timeout");
+        assert!(
+            terminal.error.as_deref().unwrap_or("").contains("超时"),
+            "expected timeout explanation, got: {:?}",
+            terminal.error
+        );
+        if let Some((child_pid, grand_pid)) = *pids.lock().unwrap() {
+            let cleanup_deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+            while (super::super::process::is_pid_alive(child_pid)
+                || super::super::process::is_pid_alive(grand_pid))
+                && tokio::time::Instant::now() < cleanup_deadline
+            {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            assert!(!super::super::process::is_pid_alive(child_pid));
+            assert!(!super::super::process::is_pid_alive(grand_pid));
+        }
+    }
 }
