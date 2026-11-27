@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/resizable";
 import { Spinner } from "@/components/ui/spinner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useWorkspaceGitSync } from "@/features/git";
 import { OnboardingView } from "@/features/providers/OnboardingView";
 import {
   isInitialOnboardingProbing,
@@ -48,6 +49,7 @@ import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
 import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage/useStorageQuota";
 import { type PrimedThreadSearch, ThreadView } from "@/features/threads";
 import {
+  WorkspaceChangesPane,
   WorkspaceFilesPane,
   WorkspaceSidePane,
 } from "@/features/workspace-pane";
@@ -149,6 +151,9 @@ function App() {
     activeThreadWorkspace ??
     workspaces.find((ws) => ws.id === activeWorkspaceId) ??
     null;
+  const { gitStatusByPath, writeLeaseBusy } = useWorkspaceGitSync(
+    activeSidePaneWorkspace,
+  );
   const canShowSidePane =
     activeView === "home" &&
     !showOnboarding &&
@@ -504,7 +509,16 @@ function App() {
                   <WorkspaceSidePane
                     workspace={activeSidePaneWorkspace}
                     filesSlot={
-                      <WorkspaceFilesPane workspace={activeSidePaneWorkspace} />
+                      <WorkspaceFilesPane
+                        workspace={activeSidePaneWorkspace}
+                        gitStatusByPath={gitStatusByPath}
+                      />
+                    }
+                    changesSlot={
+                      <WorkspaceChangesPane
+                        workspace={activeSidePaneWorkspace}
+                        writeLeaseBusy={writeLeaseBusy}
+                      />
                     }
                   />
                 </DiffWorkerPoolProvider>

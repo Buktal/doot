@@ -44,7 +44,7 @@ import { clearThreadUiState } from "@/features/threads";
 import { extractErrorMessage } from "@/lib/utils";
 import { selectNextActiveThreadAfterRemoval } from "./workspaceUtils";
 
-const WORKSPACES_QUERY_KEY = ["workspaces"] as const;
+export const WORKSPACES_QUERY_KEY = ["workspaces"] as const;
 export const THREADS_QUERY_KEY = ["threads"] as const;
 export const ARCHIVED_THREADS_QUERY_KEY = ["archived-threads"] as const;
 

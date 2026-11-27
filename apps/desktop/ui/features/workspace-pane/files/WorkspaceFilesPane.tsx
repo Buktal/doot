@@ -20,6 +20,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { insertWorkspaceReferenceIntoActiveComposer } from "@/features/composer";
+import { useWorkspaceGitStore, workspaceGitStore } from "@/features/git";
 import { useShellStore } from "@/features/shell/shellStore";
 import { cn } from "@/lib/utils";
 import { sanitizePreviewErrorMessage } from "./filePreviewModel";
@@ -82,6 +83,26 @@ export function WorkspaceFilesPane({
     onSelectFile: setSelectedFilePath,
     onFilesRefreshed: bumpPreviewRefresh,
   });
+
+  const pendingFileReveal = useWorkspaceGitStore(
+    (state) => state.pendingFileReveal,
+  );
+
+  // Consumes cross-pane "Reveal in File Tree" requests triggered from the Changes tab.
+  useEffect(() => {
+    if (!workspace || !pendingFileReveal) return;
+    if (pendingFileReveal.workspaceId !== workspace.id) return;
+    workspaceGitStore
+      .getState()
+      .clearPendingFileReveal(pendingFileReveal.nonce);
+    const leafName =
+      pendingFileReveal.path.split("/").pop() ?? pendingFileReveal.path;
+    void tree.revealMatch({
+      relativePath: pendingFileReveal.path,
+      label: leafName,
+      kind: "file",
+    });
+  }, [pendingFileReveal, tree.revealMatch, workspace]);
 
   // Copies a POSIX workspace-relative path from the tree context menu.
   const handleCopyRelativePath = useCallback(
