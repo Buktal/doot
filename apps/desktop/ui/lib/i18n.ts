@@ -87,6 +87,69 @@ const resources = {
         truncatedBannerDescription:
           "完整文件大小 {{size}}（上限 {{limit}}），以下仅展示前 256 KiB 只读内容。",
       },
+      git: {
+        sourceUnstaged: "未暂存",
+        sourceStaged: "已暂存",
+        sectionConflicted: "冲突",
+        sectionModified: "已修改",
+        sectionUntracked: "未跟踪",
+        stageAll: "全部暂存",
+        unstageAll: "全部取消暂存",
+        stageFile: "暂存",
+        unstageFile: "取消暂存",
+        refresh: "刷新变更状态",
+        revealInFileTree: "在文件树中定位",
+        binaryShort: "二进制",
+        statusModified: "已修改",
+        statusAdded: "新增",
+        statusDeleted: "已删除",
+        statusRenamed: "重命名",
+        statusUntracked: "未跟踪",
+        statusConflicted: "冲突",
+        loadingStatus: "正在读取 Git 变更状态…",
+        statusErrorTitle: "无法读取 Git 状态",
+        notRepositoryTitle: "当前目录不是 Git 仓库",
+        notRepositoryDescription:
+          "「{{name}}」为普通本地目录，可在「文件」标签页中浏览项目文件。",
+        gitUnavailableTitle: "未检测到本机 git CLI",
+        gitUnavailableDescription:
+          "当前环境不可执行本机 git 命令，请先安装 Git 并确保其位于系统 PATH 后重试。",
+        workspaceUnavailableTitle: "工作区目录不可访问",
+        workspaceUnavailableDescription:
+          "该工作区目录可能已被移动或删除，请先重新定位目录。",
+        cleanTreeTitle: "工作区很干净",
+        cleanTreeDescription: "当前没有未暂存或已暂存的本地变更。",
+        cleanTreeDescriptionBranch:
+          "分支 {{branch}} 当前没有未暂存或已暂存的本地变更。",
+        noUnstagedTitle: "暂无未暂存变更",
+        noUnstagedDescription: "当前有 {{count}} 项改动位于已暂存列表。",
+        noStagedTitle: "暂无已暂存变更",
+        noStagedDescription: "当前有 {{count}} 项未暂存改动等待暂存。",
+        switchToUnstaged: "查看未暂存",
+        switchToStaged: "查看已暂存",
+        writeLeaseBusyTitle: "Agent 正在写入当前工作区",
+        writeLeaseBlockedDescription:
+          "当前工作区有正在执行的 Agent 写入轮次，暂存与取消暂存已暂时禁用；仍可只读查看状态与 Diff。",
+        writeLeaseBlockedTooltip:
+          "当前工作区有正在执行的 Agent 写入轮次，完成后恢复操作",
+        diffSelectFileTitle: "选择变更文件查看 Diff",
+        diffSelectFileDescription:
+          "从变更列表中选择任一文件，即可在此对比修改细节并按文件暂存。",
+        diffViewerAriaLabel: "文件 {{path}} 的 Git 差异对比",
+        diffStyleUnified: "统一",
+        diffStyleSplit: "分栏",
+        closeDiff: "关闭差异视图",
+        loadingDiff: "正在加载文件差异…",
+        diffErrorTitle: "无法加载文件差异",
+        binaryDiffDescription:
+          "检测到二进制文件变更，不支持文本差异对比，可通过外部应用或文件管理器查看。",
+        truncatedDiffTitle: "文件差异超出 8 MiB 预览上限，已截取安全前段",
+        truncatedDiffDescription:
+          "完整差异大小 {{size}}（上限 {{limit}}），以下仅展示前 256 KiB 纯文本内容。",
+        emptyDiffTitle: "无文本差异内容",
+        emptyDiffDescription:
+          "该文件未产生可展示的文本差异（可能仅变更了文件模式或为空文件）。",
+      },
       sidebar: {
         newTask: "新建任务",
         threadListHeading: "任务列表",
@@ -1060,6 +1123,69 @@ const resources = {
           "File exceeds preview size cap; showing safe prefix",
         truncatedBannerDescription:
           "Total size is {{size}} (limit {{limit}}). Showing the first 256 KiB read-only.",
+      },
+      git: {
+        sourceUnstaged: "Unstaged",
+        sourceStaged: "Staged",
+        sectionConflicted: "Conflicted",
+        sectionModified: "Modified",
+        sectionUntracked: "Untracked",
+        stageAll: "Stage all",
+        unstageAll: "Unstage all",
+        stageFile: "Stage",
+        unstageFile: "Unstage",
+        refresh: "Refresh changes",
+        revealInFileTree: "Reveal in File Tree",
+        binaryShort: "BIN",
+        statusModified: "Modified",
+        statusAdded: "Added",
+        statusDeleted: "Deleted",
+        statusRenamed: "Renamed",
+        statusUntracked: "Untracked",
+        statusConflicted: "Conflicted",
+        loadingStatus: "Loading Git status…",
+        statusErrorTitle: "Unable to load Git status",
+        notRepositoryTitle: "Not a Git repository",
+        notRepositoryDescription:
+          '"{{name}}" is a plain local folder. Switch to the Files tab to browse its contents.',
+        gitUnavailableTitle: "Local git CLI unavailable",
+        gitUnavailableDescription:
+          "Could not find an executable local git CLI. Install Git and ensure it is available on PATH.",
+        workspaceUnavailableTitle: "Workspace folder unavailable",
+        workspaceUnavailableDescription:
+          "This workspace directory may have been moved or removed. Relocate it to inspect changes.",
+        cleanTreeTitle: "Working tree is clean",
+        cleanTreeDescription: "There are no unstaged or staged local changes.",
+        cleanTreeDescriptionBranch:
+          "Branch {{branch}} has no unstaged or staged local changes.",
+        noUnstagedTitle: "No unstaged changes",
+        noUnstagedDescription: "{{count}} change(s) are currently staged.",
+        noStagedTitle: "No staged changes",
+        noStagedDescription: "{{count}} unstaged change(s) are ready to stage.",
+        switchToUnstaged: "View unstaged",
+        switchToStaged: "View staged",
+        writeLeaseBusyTitle: "Agent is writing to this workspace",
+        writeLeaseBlockedDescription:
+          "An active Agent turn holds this workspace's write lease. Staging is paused while status and diffs stay read-only.",
+        writeLeaseBlockedTooltip:
+          "Paused while an active Agent turn writes to this workspace",
+        diffSelectFileTitle: "Select a changed file to inspect diff",
+        diffSelectFileDescription:
+          "Choose any file from the change list to review its diff and stage or unstage it.",
+        diffViewerAriaLabel: "Git diff for {{path}}",
+        diffStyleUnified: "Unified",
+        diffStyleSplit: "Split",
+        closeDiff: "Close diff viewer",
+        loadingDiff: "Loading diff…",
+        diffErrorTitle: "Unable to load diff",
+        binaryDiffDescription:
+          "Binary file change detected. Built-in text diff is unavailable; open it externally or in your file manager.",
+        truncatedDiffTitle: "Diff exceeds 8 MiB limit; showing safe prefix",
+        truncatedDiffDescription:
+          "Total diff size is {{size}} (limit {{limit}}). Showing the first 256 KiB as plain text.",
+        emptyDiffTitle: "No textual diff",
+        emptyDiffDescription:
+          "This entry has no displayable text diff (for example, an empty file or mode-only change).",
       },
       sidebar: {
         newTask: "New task",
