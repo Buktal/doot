@@ -4,6 +4,11 @@
 export { TerminalDrawer, type TerminalDrawerProps } from "./TerminalDrawer";
 export { TerminalViewport } from "./TerminalViewport";
 export {
+  evaluateTerminalKeyEvent,
+  openTerminalWebLink,
+  type TerminalKeyDecision,
+} from "./terminalInputHelpers";
+export {
   allocateNextTabLabel,
   clampTerminalDrawerSize,
   createTerminalStore,
@@ -24,8 +29,6 @@ export {
   TERMINAL_THEME_TOKEN_MAP,
 } from "./terminalTheme";
 export {
-  evaluateTerminalKeyEvent,
-  openTerminalWebLink,
   TERMINAL_RESIZE_THROTTLE_MS,
   type TerminalConnectionState,
   TerminalViewportController,

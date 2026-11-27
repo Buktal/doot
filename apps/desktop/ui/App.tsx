@@ -51,7 +51,11 @@ import { TitleBar, type TitleBarThreadChrome } from "@/features/shell/TitleBar";
 import { StorageQuotaBanner } from "@/features/storage/StorageQuotaBanner";
 import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
 import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage/useStorageQuota";
-import { TerminalDrawer, useTerminalStore } from "@/features/terminal";
+import {
+  MAX_TERMINAL_DRAWER_SIZE,
+  TerminalDrawer,
+  useTerminalStore,
+} from "@/features/terminal";
 import { type PrimedThreadSearch, ThreadView } from "@/features/threads";
 import {
   WorkspaceChangesPane,
@@ -538,7 +542,7 @@ function App() {
             id="workspace-terminal"
             defaultSize={`${terminalDrawerSize}%`}
             minSize={140}
-            maxSize="70%"
+            maxSize={`${MAX_TERMINAL_DRAWER_SIZE}%`}
             className="flex min-h-0 min-w-0 flex-col"
           >
             <TerminalDrawer

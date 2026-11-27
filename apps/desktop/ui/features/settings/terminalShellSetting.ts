@@ -90,18 +90,14 @@ export function validateTerminalShellInput(
 // Determines whether a draft value differs from the persisted setting after safe normalization.
 function computeIsDirty(draft: string, savedShell: string | null): boolean {
   const checked = validateTerminalShellInput(draft);
-  if (!checked.ok) {
-    return true;
-  }
-  return checked.value !== savedShell;
+  return checked.ok ? checked.value !== savedShell : true;
 }
 
-// Creates a framework-agnostic controller coordinating shell validation, native picking, save/rollback, and info refresh.
-export function createTerminalShellSettingController(
-  deps: TerminalShellSettingDeps,
-): TerminalShellSettingController {
-  const initialSaved = deps.getSavedShell();
-  let state: TerminalShellSettingState = {
+// Builds the initial controller state snapshot from the currently saved setting.
+function createInitialState(
+  initialSaved: string | null,
+): TerminalShellSettingState {
+  return {
     draft: initialSaved ?? "",
     savedShell: initialSaved,
     isDirty: false,
@@ -112,6 +108,74 @@ export function createTerminalShellSettingController(
     errorKey: null,
     savedNotice: false,
   };
+}
+
+// Produces the rollback state patch when host settings persistence fails or rejects.
+function buildSaveFailurePatch(
+  draft: string,
+  currentSaved: string | null,
+): Partial<TerminalShellSettingState> {
+  return {
+    saving: false,
+    savedShell: currentSaved,
+    isDirty: computeIsDirty(draft, currentSaved),
+    errorKey: "settings.general.terminalShell.errorSaveFailed",
+    savedNotice: false,
+  };
+}
+
+// Handles native file picking, client boundary validation, and persistence for one picked shell path.
+async function runBrowseFlow(params: {
+  deps: TerminalShellSettingDeps;
+  getState: () => TerminalShellSettingState;
+  updateState: (partial: Partial<TerminalShellSettingState>) => void;
+  commitValue: (
+    value: string | null,
+    nextDraftOnSuccess: string,
+  ) => Promise<boolean>;
+}): Promise<boolean> {
+  const { deps, getState, updateState, commitValue } = params;
+  if (getState().saving || getState().picking) return false;
+  updateState({ picking: true, errorKey: null, savedNotice: false });
+
+  let picked: string | null = null;
+  try {
+    picked = await deps.pickTerminalShell();
+  } catch {
+    updateState({
+      picking: false,
+      errorKey: "settings.general.terminalShell.errorSaveFailed",
+    });
+    return false;
+  }
+
+  updateState({ picking: false });
+  if (picked === null) return false;
+
+  const validated = validateTerminalShellInput(picked);
+  if (!validated.ok) {
+    updateState({
+      draft: picked,
+      isDirty: true,
+      errorKey: validated.errorKey,
+      savedNotice: false,
+    });
+    return false;
+  }
+
+  const nextDraft = validated.value ?? "";
+  updateState({
+    draft: nextDraft,
+    isDirty: computeIsDirty(nextDraft, getState().savedShell),
+  });
+  return commitValue(validated.value, nextDraft);
+}
+
+// Creates a framework-agnostic controller coordinating shell validation, native picking, save/rollback, and info refresh.
+export function createTerminalShellSettingController(
+  deps: TerminalShellSettingDeps,
+): TerminalShellSettingController {
+  let state = createInitialState(deps.getSavedShell());
   let infoRequestSeq = 0;
   const listeners = new Set<() => void>();
 
@@ -151,13 +215,7 @@ export function createTerminalShellSettingController(
       const ok = await deps.saveShell(value);
       const currentSaved = deps.getSavedShell();
       if (!ok) {
-        updateState({
-          saving: false,
-          savedShell: currentSaved,
-          isDirty: computeIsDirty(state.draft, currentSaved),
-          errorKey: "settings.general.terminalShell.errorSaveFailed",
-          savedNotice: false,
-        });
+        updateState(buildSaveFailurePatch(state.draft, currentSaved));
         return false;
       }
       updateState({
@@ -171,28 +229,17 @@ export function createTerminalShellSettingController(
       await refreshShellInfo();
       return true;
     } catch {
-      const currentSaved = deps.getSavedShell();
-      updateState({
-        saving: false,
-        savedShell: currentSaved,
-        isDirty: computeIsDirty(state.draft, currentSaved),
-        errorKey: "settings.general.terminalShell.errorSaveFailed",
-        savedNotice: false,
-      });
+      updateState(buildSaveFailurePatch(state.draft, deps.getSavedShell()));
       return false;
     }
   };
 
   return {
     getState: () => state,
-
     subscribe: (listener) => {
       listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return () => listeners.delete(listener);
     },
-
     setDraft: (value) => {
       updateState({
         draft: value,
@@ -201,67 +248,32 @@ export function createTerminalShellSettingController(
         savedNotice: false,
       });
     },
-
     syncSavedShell: (savedShell) => {
       if (savedShell === state.savedShell) return;
-      const shouldSyncDraft = !state.isDirty;
-      const nextDraft = shouldSyncDraft ? (savedShell ?? "") : state.draft;
+      const nextDraft = state.isDirty ? state.draft : (savedShell ?? "");
       updateState({
         savedShell,
         draft: nextDraft,
         isDirty: computeIsDirty(nextDraft, savedShell),
       });
     },
-
     refreshShellInfo,
-
     save: async () => {
       if (state.saving || state.picking) return false;
       const validated = validateTerminalShellInput(state.draft);
       if (!validated.ok) {
-        updateState({
-          errorKey: validated.errorKey,
-          savedNotice: false,
-        });
+        updateState({ errorKey: validated.errorKey, savedNotice: false });
         return false;
       }
       return commitValidatedValue(validated.value, validated.value ?? "");
     },
-
-    browse: async () => {
-      if (state.saving || state.picking) return false;
-      updateState({ picking: true, errorKey: null, savedNotice: false });
-      let picked: string | null = null;
-      try {
-        picked = await deps.pickTerminalShell();
-      } catch {
-        updateState({
-          picking: false,
-          errorKey: "settings.general.terminalShell.errorSaveFailed",
-        });
-        return false;
-      }
-      updateState({ picking: false });
-      if (picked === null) {
-        return false;
-      }
-      const validated = validateTerminalShellInput(picked);
-      if (!validated.ok) {
-        updateState({
-          draft: picked,
-          isDirty: true,
-          errorKey: validated.errorKey,
-          savedNotice: false,
-        });
-        return false;
-      }
-      updateState({
-        draft: validated.value ?? "",
-        isDirty: computeIsDirty(validated.value ?? "", state.savedShell),
-      });
-      return commitValidatedValue(validated.value, validated.value ?? "");
-    },
-
+    browse: () =>
+      runBrowseFlow({
+        deps,
+        getState: () => state,
+        updateState,
+        commitValue: commitValidatedValue,
+      }),
     resetToAuto: async () => {
       if (state.saving || state.picking) return false;
       return commitValidatedValue(null, "");

@@ -8,12 +8,15 @@ import {
   MAX_ACTIVE_TERMINALS_GLOBAL,
   MAX_TERMINALS_PER_WORKSPACE,
   TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
+  TERMINAL_NOT_FOUND_ERROR_CODE,
   TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
+  TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
 } from "@/agent/client";
 import type { CreateTerminalInput, TerminalSessionInfo } from "@/agent/types";
 import {
   allocateNextTabLabel,
   clampTerminalDrawerSize,
+  classifyTerminalError,
   createTerminalStore,
   DEFAULT_TERMINAL_DRAWER_SIZE,
   formatShellDisplayName,
@@ -368,5 +371,68 @@ describe("terminalStore lifecycle & workspace isolation", () => {
     expect(clampTerminalDrawerSize(Number.NaN)).toBe(
       DEFAULT_TERMINAL_DRAWER_SIZE,
     );
+  });
+
+  test("classifies >64 KiB write rejection, preserves retryable create error with existing tabs, and matches TERMINAL_NOT_FOUND_ERROR_CODE on closeTab", async () => {
+    const backend = createFakeTerminalBackend();
+    const store = createTerminalStore(backend.transport);
+    const ws = { id: "ws-codes", name: "Codes" };
+
+    const first = await store.getState().createTab(ws);
+    expect(first).not.toBeNull();
+
+    // Oversized paste error (>64 KiB) classifies cleanly as `writeTooLarge` and surfaces inline notice.
+    const writeErr = new Error(
+      `${TERMINAL_WRITE_TOO_LARGE_ERROR_CODE} 单次终端输入不能超过 64 KiB`,
+    );
+    expect(classifyTerminalError(writeErr).kind).toBe("writeTooLarge");
+    store.getState().reportWriteError(ws.id, writeErr);
+    expect(
+      getWorkspaceTerminalState(store.getState().byWorkspace, ws.id).notice
+        ?.kind,
+    ).toBe("writeTooLarge");
+
+    // Create failure when workspace already has existing tabs sets a retryable inline notice without losing existing tabs.
+    backend.failNextCreateWith = new Error("工作区目录已被移动");
+    expect(await store.getState().createTab(ws)).toBeNull();
+    const afterFailedSecond = getWorkspaceTerminalState(
+      store.getState().byWorkspace,
+      ws.id,
+    );
+    expect(afterFailedSecond.tabs).toHaveLength(1);
+    expect(afterFailedSecond.notice?.kind).toBe("error");
+    expect(afterFailedSecond.notice?.retryable).toBe(true);
+    expect(afterFailedSecond.notice?.message).toContain("工作区目录已被移动");
+
+    // closeTab removes locally when host responds with `TERMINAL_NOT_FOUND_ERROR_CODE`,
+    // and keeps the tab with an inline notice for non-not-found host failures.
+    if (!first) throw new Error("Expected first tab");
+    const flakyStore = createTerminalStore({
+      ...backend.transport,
+      async closeTerminal() {
+        throw new Error("permission denied");
+      },
+    });
+    await flakyStore.getState().syncWorkspaceTerminals(ws.id);
+    await flakyStore.getState().closeTab(ws.id, first.terminalId);
+    expect(
+      getWorkspaceTerminalState(flakyStore.getState().byWorkspace, ws.id).tabs,
+    ).toHaveLength(1);
+    expect(
+      getWorkspaceTerminalState(flakyStore.getState().byWorkspace, ws.id).notice
+        ?.kind,
+    ).toBe("error");
+
+    const goneStore = createTerminalStore({
+      ...backend.transport,
+      async closeTerminal() {
+        throw new Error(`${TERMINAL_NOT_FOUND_ERROR_CODE} already gone`);
+      },
+    });
+    await goneStore.getState().syncWorkspaceTerminals(ws.id);
+    await goneStore.getState().closeTab(ws.id, first.terminalId);
+    expect(
+      getWorkspaceTerminalState(goneStore.getState().byWorkspace, ws.id).tabs,
+    ).toHaveLength(0);
   });
 });

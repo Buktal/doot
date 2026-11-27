@@ -38,6 +38,7 @@ import type {
   WorkspaceFileSearchResponse,
   WorkspaceReferenceValidation,
 } from "../types";
+import { createTerminalAckBatcher } from "./terminalAckBatcher";
 
 /** Host event emitted when SQLite history storage quota metrics change. */
 const STORAGE_QUOTA_EVENT = "doot://storage-quota-changed";
@@ -349,11 +350,25 @@ export const tauriAgentAdapter: AgentTransport = {
     }),
   attachTerminal: async (terminalId, onEvent) => {
     const subscriptionId = crypto.randomUUID();
+    const utf8Encoder = new TextEncoder();
     let closed = false;
+    const ackBatcher = createTerminalAckBatcher({
+      sendAck: (ackedBytes) => {
+        if (closed) return;
+        void invoke("agent_terminal_ack", {
+          subscriptionId,
+          ackedBytes,
+        }).catch(() => {});
+      },
+    });
     const channel = new Channel<TerminalStreamEvent>();
     channel.onmessage = (event) => {
-      if (!closed) {
-        onEvent(event);
+      if (closed) return;
+      onEvent(event);
+      if (event.type === "output") {
+        ackBatcher.recordOutput(utf8Encoder.encode(event.data).byteLength);
+      } else if (event.type === "resyncRequired" || event.type === "closed") {
+        ackBatcher.reset();
       }
     };
     const snapshot = await invoke<TerminalSnapshot>("agent_terminal_attach", {
@@ -367,6 +382,7 @@ export const tauriAgentAdapter: AgentTransport = {
       async detach() {
         if (closed) return;
         closed = true;
+        ackBatcher.dispose();
         await invoke("agent_terminal_detach", {
           terminalId,
           subscriptionId,

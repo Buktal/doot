@@ -12,7 +12,9 @@ import {
   restartTerminal,
   stopTerminal,
   TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
+  TERMINAL_NOT_FOUND_ERROR_CODE,
   TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
+  TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
 } from "@/agent/client";
 import type {
   CreateTerminalInput,
@@ -29,11 +31,16 @@ const TERMINAL_DRAWER_STORAGE_KEY = "doot.terminalDrawerState.v1";
 
 export type TerminalWorkspaceRef = Pick<Workspace, "id" | "name">;
 
-export type TerminalNoticeKind = "workspaceLimit" | "globalLimit" | "error";
+export type TerminalNoticeKind =
+  | "workspaceLimit"
+  | "globalLimit"
+  | "writeTooLarge"
+  | "error";
 
 export interface TerminalInlineNotice {
   kind: TerminalNoticeKind;
   message: string;
+  retryable?: boolean;
 }
 
 export interface WorkspaceTerminalState {
@@ -82,6 +89,7 @@ export interface TerminalStoreState {
     terminalId: string,
   ) => Promise<TerminalSessionInfo | null>;
   clearSession: (workspaceId: string, terminalId: string) => Promise<void>;
+  reportWriteError: (workspaceId: string, error: unknown) => void;
   applySessionUpdate: (session: TerminalSessionInfo) => void;
   handleSessionClosed: (workspaceId: string, terminalId: string) => void;
   dismissNotice: (workspaceId: string) => void;
@@ -190,26 +198,20 @@ function readRawErrorMessage(error: unknown): string {
   return "";
 }
 
-// Classifies a backend terminal mutation error into workspace-cap, global-cap, or generic inline notice.
+// Classifies a backend terminal mutation error into workspace-cap, global-cap, write-limit, or generic notice.
 export function classifyTerminalError(error: unknown): TerminalInlineNotice {
   const raw = readRawErrorMessage(error);
   const message = extractErrorMessage(error) ?? "Terminal operation failed";
   if (raw.includes(TERMINAL_WORKSPACE_LIMIT_ERROR_CODE)) {
-    return {
-      kind: "workspaceLimit",
-      message,
-    };
+    return { kind: "workspaceLimit", message };
   }
   if (raw.includes(TERMINAL_GLOBAL_LIMIT_ERROR_CODE)) {
-    return {
-      kind: "globalLimit",
-      message,
-    };
+    return { kind: "globalLimit", message };
   }
-  return {
-    kind: "error",
-    message,
-  };
+  if (raw.includes(TERMINAL_WRITE_TOO_LARGE_ERROR_CODE)) {
+    return { kind: "writeTooLarge", message };
+  }
+  return { kind: "error", message };
 }
 
 // Returns the workspace terminal slice or an immutable empty default.
@@ -219,6 +221,94 @@ export function getWorkspaceTerminalState(
 ): WorkspaceTerminalState {
   if (!workspaceId) return EMPTY_WORKSPACE_STATE;
   return byWorkspace[workspaceId] ?? EMPTY_WORKSPACE_STATE;
+}
+
+// Reconciles a workspace slice with the authoritative list of sessions fetched from the host.
+function reconcileSyncedSlice(
+  current: WorkspaceTerminalState,
+  sessions: TerminalSessionInfo[],
+): WorkspaceTerminalState {
+  const activeStillExists =
+    current.activeTerminalId !== null &&
+    sessions.some((s) => s.terminalId === current.activeTerminalId);
+  return {
+    ...current,
+    tabs: sessions,
+    activeTerminalId: activeStillExists
+      ? current.activeTerminalId
+      : (sessions[0]?.terminalId ?? null),
+    creationError: sessions.length > 0 ? null : current.creationError,
+  };
+}
+
+// Inserts or updates a newly created terminal session in a workspace slice and makes it active.
+function applyCreatedTab(
+  slice: WorkspaceTerminalState,
+  created: TerminalSessionInfo,
+): WorkspaceTerminalState {
+  const exists = slice.tabs.some(
+    (tab) => tab.terminalId === created.terminalId,
+  );
+  return {
+    ...slice,
+    creating: false,
+    tabs: exists
+      ? slice.tabs.map((tab) =>
+          tab.terminalId === created.terminalId ? created : tab,
+        )
+      : [...slice.tabs, created],
+    activeTerminalId: created.terminalId,
+    notice: null,
+    creationError: null,
+  };
+}
+
+// Records a create failure cleanly for both 0-tab workspaces (full error + Retry) and multi-tab workspaces (retryable notice).
+function applyCreateFailure(
+  slice: WorkspaceTerminalState,
+  classified: TerminalInlineNotice,
+): WorkspaceTerminalState {
+  if (slice.tabs.length === 0 && classified.kind === "error") {
+    return {
+      ...slice,
+      creating: false,
+      creationError: classified.message,
+      notice: null,
+    };
+  }
+  return {
+    ...slice,
+    creating: false,
+    notice:
+      classified.kind === "error"
+        ? { ...classified, retryable: true }
+        : classified,
+  };
+}
+
+// Removes a closed tab from one workspace slice and chooses the nearest remaining active tab.
+function computeClosedTabTransition(
+  current: WorkspaceTerminalState,
+  terminalId: string,
+): { nextSlice: WorkspaceTerminalState; shouldCollapseDrawer: boolean } | null {
+  const closedIndex = current.tabs.findIndex(
+    (tab) => tab.terminalId === terminalId,
+  );
+  if (closedIndex === -1) return null;
+  const remaining = current.tabs.filter((tab) => tab.terminalId !== terminalId);
+  const nextActive =
+    current.activeTerminalId === terminalId
+      ? (remaining[Math.max(0, closedIndex - 1)]?.terminalId ?? null)
+      : current.activeTerminalId;
+  return {
+    shouldCollapseDrawer: remaining.length === 0,
+    nextSlice: {
+      ...current,
+      tabs: remaining,
+      activeTerminalId: nextActive,
+      notice: null,
+    },
+  };
 }
 
 // Builds a testable Zustand store bound to an injectable `TerminalStoreTransport`.
@@ -245,6 +335,14 @@ export function createTerminalStore(
       });
     };
 
+    // Records a classified inline error notice on one workspace slice.
+    const setErrorNotice = (workspaceId: string, error: unknown) => {
+      updateWorkspace(workspaceId, (slice) => ({
+        ...slice,
+        notice: classifyTerminalError(error),
+      }));
+    };
+
     return {
       drawerOpen: initialState?.drawerOpen ?? false,
       drawerSize:
@@ -253,19 +351,20 @@ export function createTerminalStore(
           : loadPersistedTerminalDrawerSize(),
       byWorkspace: initialState?.byWorkspace ?? {},
 
+      // Explicitly opens or collapses the bottom terminal drawer without affecting PTYs.
       setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
 
+      // Clamps and persists the dragged bottom terminal drawer height percentage.
       setDrawerSize: (size) => {
         const clamped = clampTerminalDrawerSize(size);
         savePersistedTerminalDrawerSize(clamped);
         set({ drawerSize: clamped });
       },
 
+      // Opens the drawer for a workspace, syncing live host sessions and lazily spawning the first tab.
       openDrawerForWorkspace: async (workspace) => {
         set({ drawerOpen: true });
-        if (!workspace) {
-          return;
-        }
+        if (!workspace) return;
         const synced = await get().syncWorkspaceTerminals(workspace.id);
         const latest = getWorkspaceTerminalState(
           get().byWorkspace,
@@ -276,6 +375,7 @@ export function createTerminalStore(
         }
       },
 
+      // Toggles the bottom terminal drawer open or collapsed for the active workspace.
       toggleDrawerForWorkspace: async (workspace) => {
         if (get().drawerOpen) {
           set({ drawerOpen: false });
@@ -284,36 +384,26 @@ export function createTerminalStore(
         await get().openDrawerForWorkspace(workspace);
       },
 
+      // Pulls authoritative open terminal sessions for one workspace without auto-spawning.
       syncWorkspaceTerminals: async (workspaceId) => {
         try {
           const sessions = await transport.listTerminals(workspaceId);
-          updateWorkspace(workspaceId, (current) => {
-            const activeStillExists =
-              current.activeTerminalId !== null &&
-              sessions.some((s) => s.terminalId === current.activeTerminalId);
-            return {
-              ...current,
-              tabs: sessions,
-              activeTerminalId: activeStillExists
-                ? current.activeTerminalId
-                : (sessions[0]?.terminalId ?? null),
-              creationError: sessions.length > 0 ? null : current.creationError,
-            };
-          });
+          updateWorkspace(workspaceId, (current) =>
+            reconcileSyncedSlice(current, sessions),
+          );
           return sessions;
         } catch {
           return getWorkspaceTerminalState(get().byWorkspace, workspaceId).tabs;
         }
       },
 
+      // Spawns a new stable-labeled terminal tab in `workspace` and surfaces structured error/retry feedback on failure.
       createTab: async (workspace) => {
         const current = getWorkspaceTerminalState(
           get().byWorkspace,
           workspace.id,
         );
-        if (current.creating) {
-          return null;
-        }
+        if (current.creating) return null;
         updateWorkspace(workspace.id, (slice) => ({
           ...slice,
           creating: true,
@@ -337,92 +427,57 @@ export function createTerminalStore(
             cols: null,
             rows: null,
           });
-          updateWorkspace(workspace.id, (slice) => {
-            const exists = slice.tabs.some(
-              (tab) => tab.terminalId === created.terminalId,
-            );
-            return {
-              ...slice,
-              creating: false,
-              tabs: exists
-                ? slice.tabs.map((tab) =>
-                    tab.terminalId === created.terminalId ? created : tab,
-                  )
-                : [...slice.tabs, created],
-              activeTerminalId: created.terminalId,
-              notice: null,
-              creationError: null,
-            };
-          });
+          updateWorkspace(workspace.id, (slice) =>
+            applyCreatedTab(slice, created),
+          );
           return created;
         } catch (error) {
           const classified = classifyTerminalError(error);
-          updateWorkspace(workspace.id, (slice) => {
-            if (slice.tabs.length === 0 && classified.kind === "error") {
-              return {
-                ...slice,
-                creating: false,
-                creationError: classified.message,
-                notice: null,
-              };
-            }
-            return {
-              ...slice,
-              creating: false,
-              notice: classified,
-            };
-          });
+          updateWorkspace(workspace.id, (slice) =>
+            applyCreateFailure(slice, classified),
+          );
           return null;
         }
       },
 
+      // Selects one open terminal tab within `workspaceId` and clears transient notices.
       selectTab: (workspaceId, terminalId) => {
         updateWorkspace(workspaceId, (slice) => {
           if (!slice.tabs.some((tab) => tab.terminalId === terminalId)) {
             return slice;
           }
-          return {
-            ...slice,
-            activeTerminalId: terminalId,
-            notice: null,
-          };
+          return { ...slice, activeTerminalId: terminalId, notice: null };
         });
       },
 
+      // Closes a terminal tab on the host, removing it locally if already gone (`TERMINAL_NOT_FOUND_ERROR_CODE`).
       closeTab: async (workspaceId, terminalId) => {
         try {
           await transport.closeTerminal(terminalId);
         } catch (error) {
-          // Remove locally if backend already closed the session; otherwise surface notice and keep tab.
-          const msg = extractErrorMessage(error) ?? "";
           if (
-            !msg.includes("不存在") &&
-            !msg.toLowerCase().includes("not found")
+            !readRawErrorMessage(error).includes(TERMINAL_NOT_FOUND_ERROR_CODE)
           ) {
-            updateWorkspace(workspaceId, (slice) => ({
-              ...slice,
-              notice: classifyTerminalError(error),
-            }));
+            setErrorNotice(workspaceId, error);
             return;
           }
         }
         get().handleSessionClosed(workspaceId, terminalId);
       },
 
+      // Stops a running terminal session while keeping its tab and scrollback open.
       stopSession: async (workspaceId, terminalId) => {
         try {
           const updated = await transport.stopTerminal(terminalId);
           get().applySessionUpdate(updated);
           return updated;
         } catch (error) {
-          updateWorkspace(workspaceId, (slice) => ({
-            ...slice,
-            notice: classifyTerminalError(error),
-          }));
+          setErrorNotice(workspaceId, error);
           return null;
         }
       },
 
+      // Restarts an existing terminal session in place and clears previous inline notices on success.
       restartSession: async (workspaceId, terminalId) => {
         try {
           const updated = await transport.restartTerminal(terminalId);
@@ -435,31 +490,31 @@ export function createTerminalStore(
           }));
           return updated;
         } catch (error) {
-          updateWorkspace(workspaceId, (slice) => ({
-            ...slice,
-            notice: classifyTerminalError(error),
-          }));
+          setErrorNotice(workspaceId, error);
           return null;
         }
       },
 
+      // Clears the backend in-memory scrollback buffer for one terminal session.
       clearSession: async (workspaceId, terminalId) => {
         try {
           await transport.clearTerminal(terminalId);
         } catch (error) {
-          updateWorkspace(workspaceId, (slice) => ({
-            ...slice,
-            notice: classifyTerminalError(error),
-          }));
+          setErrorNotice(workspaceId, error);
         }
       },
 
+      // Surfaces a viewport write failure (e.g. > 64 KiB paste rejection) as an inline header notice.
+      reportWriteError: (workspaceId, error) => {
+        setErrorNotice(workspaceId, error);
+      },
+
+      // Applies a live session metadata update received from the terminal stream.
       applySessionUpdate: (session) => {
         updateWorkspace(session.workspaceId, (slice) => {
-          const found = slice.tabs.some(
-            (tab) => tab.terminalId === session.terminalId,
-          );
-          if (!found) {
+          if (
+            !slice.tabs.some((tab) => tab.terminalId === session.terminalId)
+          ) {
             return slice;
           }
           return {
@@ -471,43 +526,31 @@ export function createTerminalStore(
         });
       },
 
+      // Removes a closed terminal tab and collapses the drawer when the workspace's last tab closes.
       handleSessionClosed: (workspaceId, terminalId) => {
-        let shouldCollapseDrawer = false;
         set((state) => {
           const current = state.byWorkspace[workspaceId];
           if (!current) return state;
-          const closedIndex = current.tabs.findIndex(
-            (tab) => tab.terminalId === terminalId,
-          );
-          if (closedIndex === -1) return state;
-          const remaining = current.tabs.filter(
-            (tab) => tab.terminalId !== terminalId,
-          );
-          let nextActive = current.activeTerminalId;
-          if (current.activeTerminalId === terminalId) {
-            const fallbackIndex = Math.max(0, closedIndex - 1);
-            nextActive = remaining[fallbackIndex]?.terminalId ?? null;
-          }
-          shouldCollapseDrawer = remaining.length === 0;
+          const transition = computeClosedTabTransition(current, terminalId);
+          if (!transition) return state;
           return {
-            drawerOpen: shouldCollapseDrawer ? false : state.drawerOpen,
+            drawerOpen: transition.shouldCollapseDrawer
+              ? false
+              : state.drawerOpen,
             byWorkspace: {
               ...state.byWorkspace,
-              [workspaceId]: {
-                ...current,
-                tabs: remaining,
-                activeTerminalId: nextActive,
-                notice: null,
-              },
+              [workspaceId]: transition.nextSlice,
             },
           };
         });
       },
 
+      // Dismisses any visible inline notice for `workspaceId`.
       dismissNotice: (workspaceId) => {
         updateWorkspace(workspaceId, (slice) => ({ ...slice, notice: null }));
       },
 
+      // Clears the empty-workspace creation failure state for `workspaceId`.
       clearCreationError: (workspaceId) => {
         updateWorkspace(workspaceId, (slice) => ({
           ...slice,
@@ -515,6 +558,7 @@ export function createTerminalStore(
         }));
       },
 
+      // Resets in-memory terminal store state cleanly between unit tests.
       resetForTests: () => {
         set({
           drawerOpen: false,

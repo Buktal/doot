@@ -111,6 +111,21 @@ impl SubscriberQueue {
         }
         Some(event)
     }
+
+    /// Pops the first `ResyncRequired` or `Closed` control frame without draining queued `Output` frames.
+    fn pop_control(&mut self) -> Option<TerminalStreamEvent> {
+        let index = self.pending.iter().position(|event| {
+            matches!(
+                event,
+                TerminalStreamEvent::ResyncRequired { .. } | TerminalStreamEvent::Closed { .. }
+            )
+        })?;
+        let event = self.pending.remove(index)?;
+        if matches!(event, TerminalStreamEvent::ResyncRequired { .. }) {
+            self.resync_pending = false;
+        }
+        Some(event)
+    }
 }
 
 /// Fan-out registry owning all active subscriber queues for a single terminal session.
@@ -197,6 +212,29 @@ impl TerminalSubscription {
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
                 let queue = queues.get_mut(&self.subscription_id)?;
                 if let Some(event) = queue.pop() {
+                    return Some(event);
+                }
+                if queue.closed {
+                    return None;
+                }
+            }
+            notified.await;
+        }
+    }
+
+    /// Receives the next urgent control frame (`ResyncRequired` or `Closed`) while output delivery is paused.
+    /// Leaves queued `Output` frames intact so a stalled renderer still trips the 256 KiB overflow cap.
+    pub async fn recv_control_only(&mut self) -> Option<TerminalStreamEvent> {
+        loop {
+            let notified = self.notify.notified();
+            {
+                let mut queues = self
+                    .hub
+                    .queues
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let queue = queues.get_mut(&self.subscription_id)?;
+                if let Some(event) = queue.pop_control() {
                     return Some(event);
                 }
                 if queue.closed {

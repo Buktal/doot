@@ -97,6 +97,29 @@ impl ProcessOwner {
     }
 }
 
+/// Registers a verified `ProcessOwner` in the global reclamation registry, terminating its tree on overflow.
+fn register_process_owner(owner: &Arc<ProcessOwner>) -> Result<u64, String> {
+    let mut registry = global_registry()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match registry.register(Arc::clone(owner)) {
+        Ok(id) => Ok(id),
+        Err(error) => {
+            owner.terminate_tree();
+            Err(error)
+        }
+    }
+}
+
+/// Marks a `ProcessOwner` reaped and removes its entry from the global reclamation registry.
+fn unregister_process_owner(id: u64, owner: &ProcessOwner) {
+    owner.mark_reaped();
+    let mut registry = global_registry()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    registry.unregister(id);
+}
+
 /// Standalone OS-verified process-tree guard for externally spawned child PIDs (such as `portable-pty` shells).
 /// Binds the process to a Windows `KILL_ON_JOB_CLOSE` Job Object or Unix isolated PGID and registers it
 /// in the global reclamation registry so shutdown and the 15s exit watchdog reclaim its entire subtree.
@@ -113,18 +136,7 @@ impl ManagedProcessGuard {
             reaped: AtomicBool::new(false),
             platform,
         });
-        let id = {
-            let mut registry = global_registry()
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            match registry.register(Arc::clone(&owner)) {
-                Ok(id) => id,
-                Err(error) => {
-                    owner.terminate_tree();
-                    return Err(error);
-                }
-            }
-        };
+        let id = register_process_owner(&owner)?;
         Ok(Self { id, owner })
     }
 
@@ -139,13 +151,14 @@ impl ManagedProcessGuard {
         self.owner.terminate_tree()
     }
 
+    /// Reports whether this guard has already been marked reaped.
+    pub fn is_reaped(&self) -> bool {
+        self.owner.is_reaped()
+    }
+
     /// Marks the underlying process as reaped and removes its entry from the global reclamation registry.
     pub fn mark_reaped(&self) {
-        self.owner.mark_reaped();
-        let mut registry = global_registry()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        registry.unregister(self.id);
+        unregister_process_owner(self.id, &self.owner);
     }
 }
 
@@ -188,18 +201,7 @@ impl ManagedChild {
             reaped: AtomicBool::new(false),
             platform: PlatformOwner::attach(&child),
         });
-        let id = {
-            let mut registry = global_registry()
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            match registry.register(Arc::clone(&owner)) {
-                Ok(id) => id,
-                Err(error) => {
-                    owner.terminate_tree();
-                    return Err(error);
-                }
-            }
-        };
+        let id = register_process_owner(&owner)?;
         Ok(Self { id, child, owner })
     }
 
@@ -251,11 +253,7 @@ impl ManagedChild {
 
     // Marks the child reaped and removes its entry from the global reclamation registry.
     fn release_tracking(&self) {
-        self.owner.mark_reaped();
-        let mut registry = global_registry()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        registry.unregister(self.id);
+        unregister_process_owner(self.id, &self.owner);
     }
 }
 

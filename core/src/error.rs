@@ -7,6 +7,10 @@ use crate::diagnostics::UNSUPPORTED_DATA_VERSION_SUMMARY;
 /// Mirrored by `WRITE_LEASE_BUSY_ERROR_CODE` in `apps/desktop/ui/features/git/gitModel.ts`.
 pub const WRITE_LEASE_BUSY_ERROR_CODE: &str = "[DOOT_WRITE_LEASE_BUSY]";
 
+/// Machine-readable error marker prefixed when a terminal session no longer exists on the host.
+/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+pub const TERMINAL_NOT_FOUND_ERROR_CODE: &str = "[DOOT_TERMINAL_NOT_FOUND]";
+
 /// Machine-readable error marker prefixed when a workspace reaches its 4-tab terminal cap.
 /// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
 pub const TERMINAL_WORKSPACE_LIMIT_ERROR_CODE: &str = "[DOOT_TERMINAL_WORKSPACE_LIMIT]";
@@ -146,6 +150,7 @@ impl RuntimeError {
     pub fn error_code(&self) -> Option<&'static str> {
         match self {
             Self::GitWriteLeaseBusy => Some(WRITE_LEASE_BUSY_ERROR_CODE),
+            Self::TerminalNotFound => Some(TERMINAL_NOT_FOUND_ERROR_CODE),
             Self::TerminalWorkspaceLimitReached => Some(TERMINAL_WORKSPACE_LIMIT_ERROR_CODE),
             Self::TerminalGlobalLimitReached => Some(TERMINAL_GLOBAL_LIMIT_ERROR_CODE),
             Self::TerminalWriteTooLarge => Some(TERMINAL_WRITE_TOO_LARGE_ERROR_CODE),

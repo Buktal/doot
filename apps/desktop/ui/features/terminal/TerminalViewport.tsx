@@ -32,6 +32,7 @@ import {
   evaluateTerminalKeyEvent,
   openTerminalWebLink,
   type TerminalConnectionState,
+  type TerminalDimensions,
   TerminalViewportController,
 } from "./terminalViewportController";
 
@@ -46,6 +47,7 @@ export interface TerminalViewportProps {
     detail?: { droppedBytes?: number; errorMessage?: string },
   ) => void;
   onClosed: (terminalId: string) => void;
+  onWriteError?: (error: unknown) => void;
   onClear: () => void;
   onStop: () => void;
   onRestart: () => void;
@@ -75,6 +77,129 @@ async function readClipboardText(): Promise<string> {
   }
 }
 
+// Fits an xterm instance to its live host element and returns the resulting grid dimensions.
+function fitTerminalToHost(
+  host: HTMLDivElement,
+  term: Terminal,
+  fitAddon: FitAddon,
+): TerminalDimensions | null {
+  if (host.clientWidth <= 0 || host.clientHeight <= 0) return null;
+  try {
+    fitAddon.fit();
+  } catch {
+    return null;
+  }
+  return { cols: term.cols, rows: term.rows };
+}
+
+// Instantiates an xterm.js Terminal with semantic theme tokens, FitAddon, and safe WebLinksAddon.
+function createXtermInstance(host: HTMLDivElement): {
+  term: Terminal;
+  fitAddon: FitAddon;
+} {
+  const typography = readTerminalTypography();
+  const term = new Terminal({
+    cursorBlink: true,
+    cursorStyle: "bar",
+    fontFamily: typography.fontFamily,
+    fontSize: typography.fontSize,
+    lineHeight: typography.lineHeight,
+    scrollback: TERMINAL_SCROLLBACK_MAX_LINES,
+    theme: readTerminalTheme(),
+    allowProposedApi: false,
+  });
+  const fitAddon = new FitAddon();
+  const webLinksAddon = new WebLinksAddon((_event, uri) => {
+    void openTerminalWebLink(uri, openExternalUrl).catch(() => {});
+  });
+  term.loadAddon(fitAddon);
+  term.loadAddon(webLinksAddon);
+  term.open(host);
+  return { term, fitAddon };
+}
+
+// Installs IME-safe shortcut bubbling and single-paste clipboard handlers on an xterm instance.
+function attachKeyboardPolicy(
+  term: Terminal,
+  controller: TerminalViewportController,
+  platformRef: { current: HostPlatform },
+): void {
+  term.attachCustomKeyEventHandler((event) => {
+    const decision = evaluateTerminalKeyEvent({
+      event,
+      platform: platformRef.current,
+      hasSelection: term.hasSelection(),
+    });
+    if (decision.preventDefault) {
+      event.preventDefault();
+    }
+    if (decision.action === "copy") {
+      void writeClipboardText(term.getSelection());
+    } else if (decision.action === "paste") {
+      void readClipboardText().then((text) => {
+        if (text) void controller.writeInput(text);
+      });
+    }
+    return decision.allowXterm;
+  });
+}
+
+// Renders the terminal right-click context menu items for copy, paste, clear, stop, and restart.
+function TerminalContextMenuItems({
+  menuHasSelection,
+  isRunning,
+  onCopy,
+  onPaste,
+  onClear,
+  onStop,
+  onRestart,
+}: {
+  menuHasSelection: boolean;
+  isRunning: boolean;
+  onCopy: () => void;
+  onPaste: () => void;
+  onClear: () => void;
+  onStop: () => void;
+  onRestart: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ContextMenuContent className="text-ui-control">
+      <ContextMenuItem
+        disabled={!menuHasSelection}
+        onClick={onCopy}
+        className="text-ui-control"
+      >
+        {t("terminal.contextCopy")}
+      </ContextMenuItem>
+      <ContextMenuItem
+        disabled={!isRunning}
+        onClick={onPaste}
+        className="text-ui-control"
+      >
+        {t("terminal.contextPaste")}
+      </ContextMenuItem>
+      <ContextMenuItem onClick={onClear} className="text-ui-control">
+        {t("terminal.contextClear")}
+      </ContextMenuItem>
+      <ContextMenuSeparator />
+      {isRunning ? (
+        <ContextMenuItem
+          variant="destructive"
+          onClick={onStop}
+          className="text-ui-control"
+        >
+          {t("terminal.contextStop")}
+        </ContextMenuItem>
+      ) : (
+        <ContextMenuItem onClick={onRestart} className="text-ui-control">
+          {t("terminal.contextRestart")}
+        </ContextMenuItem>
+      )}
+    </ContextMenuContent>
+  );
+}
+
 // Single xterm.js canvas mounted for the active workspace terminal tab, with context menu and live theming.
 export function TerminalViewport({
   terminalId,
@@ -84,14 +209,13 @@ export function TerminalViewport({
   onSessionChange,
   onConnectionStateChange,
   onClosed,
+  onWriteError,
   onClear,
   onStop,
   onRestart,
 }: TerminalViewportProps) {
-  const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
-  const fitAddonRef = useRef<FitAddon | null>(null);
   const controllerRef = useRef<TerminalViewportController | null>(null);
   const isResizingRef = useRef(isResizing);
   const platformRef = useRef(platform);
@@ -99,6 +223,7 @@ export function TerminalViewport({
     onSessionChange,
     onConnectionStateChange,
     onClosed,
+    onWriteError,
   });
 
   const [menuHasSelection, setMenuHasSelection] = useState(false);
@@ -107,96 +232,30 @@ export function TerminalViewport({
     onSessionChange,
     onConnectionStateChange,
     onClosed,
+    onWriteError,
   };
   platformRef.current = platform;
 
-  // Fits xterm to the container and schedules or flushes PTY resize through the controller.
-  const syncDimensions = useCallback((options?: { immediate?: boolean }) => {
-    const term = termRef.current;
-    const fitAddon = fitAddonRef.current;
-    const controller = controllerRef.current;
-    const host = hostRef.current;
-    if (!term || !fitAddon || !controller || !host) return;
-    if (host.clientWidth <= 0 || host.clientHeight <= 0) return;
-
-    try {
-      fitAddon.fit();
-    } catch {
-      return;
-    }
-
-    const dims = { cols: term.cols, rows: term.rows };
-    if (options?.immediate) {
-      controller.flushResize(dims);
-    } else {
-      controller.scheduleResize(dims, { dragging: isResizingRef.current });
-    }
-  }, []);
-
-  // Initializes one xterm instance, addons, semantic theme observer, and ResizeObserver.
+  // Initializes one xterm instance, addons, semantic theme observer, and drag-throttled ResizeObserver.
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
 
-    const typography = readTerminalTypography();
-    const term = new Terminal({
-      cursorBlink: true,
-      cursorStyle: "bar",
-      fontFamily: typography.fontFamily,
-      fontSize: typography.fontSize,
-      lineHeight: typography.lineHeight,
-      scrollback: TERMINAL_SCROLLBACK_MAX_LINES,
-      theme: readTerminalTheme(),
-      allowProposedApi: false,
-    });
-
-    const fitAddon = new FitAddon();
-    const webLinksAddon = new WebLinksAddon((_event, uri) => {
-      void openTerminalWebLink(uri, openExternalUrl).catch(() => {});
-    });
-
-    term.loadAddon(fitAddon);
-    term.loadAddon(webLinksAddon);
-    term.open(host);
-
+    const { term, fitAddon } = createXtermInstance(host);
     const controller = new TerminalViewportController({
       term,
-      transport: {
-        attachTerminal,
-        writeTerminal,
-        resizeTerminal,
-      },
+      transport: { attachTerminal, writeTerminal, resizeTerminal },
+      fit: () => fitTerminalToHost(host, term, fitAddon),
       onSessionChange: (updated) =>
         callbacksRef.current.onSessionChange(updated),
       onConnectionStateChange: (state, detail) =>
         callbacksRef.current.onConnectionStateChange(state, detail),
       onClosed: (closedId) => callbacksRef.current.onClosed(closedId),
+      onWriteError: (error) => callbacksRef.current.onWriteError?.(error),
     });
 
-    term.attachCustomKeyEventHandler((event) => {
-      const decision = evaluateTerminalKeyEvent({
-        event,
-        platform: platformRef.current,
-        hasSelection: term.hasSelection(),
-      });
-      if (decision.preventDefault) {
-        event.preventDefault();
-      }
-      if (decision.action === "copy") {
-        const selected = term.getSelection();
-        void writeClipboardText(selected);
-      } else if (decision.action === "paste") {
-        void readClipboardText().then((text) => {
-          if (text) {
-            void controller.writeInput(text);
-          }
-        });
-      }
-      return decision.allowXterm;
-    });
-
+    attachKeyboardPolicy(term, controller, platformRef);
     termRef.current = term;
-    fitAddonRef.current = fitAddon;
     controllerRef.current = controller;
 
     const disposeThemeObserver = observeTerminalTheme((nextTheme) => {
@@ -206,7 +265,7 @@ export function TerminalViewport({
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver(() => {
-        syncDimensions();
+        controller.requestFit({ dragging: isResizingRef.current });
       });
       resizeObserver.observe(host);
     }
@@ -217,10 +276,9 @@ export function TerminalViewport({
       controller.dispose();
       term.dispose();
       termRef.current = null;
-      fitAddonRef.current = null;
       controllerRef.current = null;
     };
-  }, [syncDimensions]);
+  }, []);
 
   // Attaches to the active backend terminal session whenever `terminalId` changes.
   useEffect(() => {
@@ -229,22 +287,22 @@ export function TerminalViewport({
     let active = true;
     void controller.attach(terminalId).then(() => {
       if (!active) return;
-      syncDimensions({ immediate: true });
+      controller.flushFit();
       termRef.current?.focus();
     });
     return () => {
       active = false;
     };
-  }, [syncDimensions, terminalId]);
+  }, [terminalId]);
 
-  // Flushes the final PTY dimensions immediately once a vertical drawer drag ends.
+  // Flushes both `fitAddon.fit()` and final PTY dimensions immediately once a vertical drawer drag ends.
   useEffect(() => {
     const wasResizing = isResizingRef.current;
     isResizingRef.current = isResizing;
     if (wasResizing && !isResizing) {
-      syncDimensions({ immediate: true });
+      controllerRef.current?.flushFit();
     }
-  }, [isResizing, syncDimensions]);
+  }, [isResizing]);
 
   // Copies the active terminal selection via the right-click context menu.
   const handleContextCopy = useCallback(() => {
@@ -259,9 +317,7 @@ export function TerminalViewport({
     const controller = controllerRef.current;
     if (!controller) return;
     void readClipboardText().then((text) => {
-      if (text) {
-        void controller.writeInput(text);
-      }
+      if (text) void controller.writeInput(text);
       termRef.current?.focus();
     });
   }, []);
@@ -294,42 +350,15 @@ export function TerminalViewport({
           className="doot-xterm-host doot-terminal-body min-h-0 min-w-0 flex-1 overflow-hidden bg-terminal-background text-terminal-foreground"
         />
       </ContextMenuTrigger>
-      <ContextMenuContent className="text-ui-control">
-        <ContextMenuItem
-          disabled={!menuHasSelection}
-          onClick={handleContextCopy}
-          className="text-ui-control"
-        >
-          {t("terminal.contextCopy")}
-        </ContextMenuItem>
-        <ContextMenuItem
-          disabled={!isRunning}
-          onClick={handleContextPaste}
-          className="text-ui-control"
-        >
-          {t("terminal.contextPaste")}
-        </ContextMenuItem>
-        <ContextMenuItem
-          onClick={handleContextClear}
-          className="text-ui-control"
-        >
-          {t("terminal.contextClear")}
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        {isRunning ? (
-          <ContextMenuItem
-            variant="destructive"
-            onClick={onStop}
-            className="text-ui-control"
-          >
-            {t("terminal.contextStop")}
-          </ContextMenuItem>
-        ) : (
-          <ContextMenuItem onClick={onRestart} className="text-ui-control">
-            {t("terminal.contextRestart")}
-          </ContextMenuItem>
-        )}
-      </ContextMenuContent>
+      <TerminalContextMenuItems
+        menuHasSelection={menuHasSelection}
+        isRunning={isRunning}
+        onCopy={handleContextCopy}
+        onPaste={handleContextPaste}
+        onClear={handleContextClear}
+        onStop={onStop}
+        onRestart={onRestart}
+      />
     </ContextMenu>
   );
 }

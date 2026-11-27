@@ -1,6 +1,6 @@
 /**
  * Single frontend mirror of Rust runtime capacity bounds, quota thresholds, and error summaries.
- * Mirrors `core/src/error.rs`, `core/src/storage/{history,search_query,threads}.rs`, and `core/src/runtime/quota.rs`.
+ * Mirrors `core/src/error.rs`, `core/src/terminal/model.rs`, `core/src/storage/{history,search_query,threads}.rs`, and `core/src/runtime/quota.rs`.
  */
 
 /** Sentinel reason returned outside the desktop WebView so UI renders a localized message. */
@@ -84,6 +84,21 @@ export const TERMINAL_MAX_WRITE_BYTES = 64 * 1024;
 
 /** Mirrored from core/src/terminal/model.rs::MAX_TERMINAL_SHELL_CHARS. */
 export const MAX_TERMINAL_SHELL_CHARS = 1_024;
+
+/** Mirrored from core/src/terminal/model.rs::TERMINAL_DEFAULT_COLS. */
+export const TERMINAL_DEFAULT_COLS = 80;
+
+/** Mirrored from core/src/terminal/model.rs::TERMINAL_DEFAULT_ROWS. */
+export const TERMINAL_DEFAULT_ROWS = 24;
+
+/** Mirrored from core/src/terminal/model.rs::TERMINAL_MIN_COLS. */
+export const TERMINAL_MIN_COLS = 2;
+
+/** Mirrored from core/src/terminal/model.rs::TERMINAL_MIN_ROWS. */
+export const TERMINAL_MIN_ROWS = 1;
+
+/** Mirrored from core/src/error.rs::TERMINAL_NOT_FOUND_ERROR_CODE. */
+export const TERMINAL_NOT_FOUND_ERROR_CODE = "[DOOT_TERMINAL_NOT_FOUND]";
 
 /** Mirrored from core/src/error.rs::TERMINAL_WORKSPACE_LIMIT_ERROR_CODE. */
 export const TERMINAL_WORKSPACE_LIMIT_ERROR_CODE =

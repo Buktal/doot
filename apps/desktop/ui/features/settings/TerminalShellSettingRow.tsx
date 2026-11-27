@@ -33,6 +33,83 @@ export interface TerminalShellSettingRowViewProps {
   onResetToAuto: () => Promise<boolean>;
 }
 
+// Renders env-override warning, resolved shell status, inline validation error, and saved confirmation.
+function TerminalShellStatusFeedback({
+  state,
+  errorId,
+  errorMessage,
+}: {
+  state: TerminalShellSettingState;
+  errorId: string;
+  errorMessage: string | null;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <>
+      {state.shellInfo && state.shellInfo.source === "envOverride" && (
+        <div
+          data-testid="terminal-shell-env-override-notice"
+          role="status"
+          className="flex items-start gap-2 rounded-lg border border-warning bg-warning-surface px-3 py-2 text-ui-sm text-warning-surface-foreground"
+        >
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="font-medium">
+              {t("settings.general.terminalShell.envOverrideTitle")}
+            </span>
+            <span className="break-all font-mono text-ui-xs">
+              {t("settings.general.terminalShell.envOverrideDescription", {
+                shell:
+                  state.shellInfo.envOverride ?? state.shellInfo.effectiveShell,
+              })}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {state.shellInfo && state.shellInfo.source !== "envOverride" && (
+        <p
+          data-testid="terminal-shell-effective-status"
+          className="break-all font-mono text-ui-xs text-muted-foreground"
+        >
+          {state.shellInfo.source === "settings"
+            ? t("settings.general.terminalShell.configuredStatus", {
+                shell: state.shellInfo.effectiveShell,
+                autoShell: state.shellInfo.autoDetectedShell,
+              })
+            : t("settings.general.terminalShell.autoDetectedStatus", {
+                shell: state.shellInfo.autoDetectedShell,
+              })}
+        </p>
+      )}
+
+      {errorMessage && (
+        <div
+          id={errorId}
+          data-testid="terminal-shell-error"
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-destructive bg-destructive-surface px-3 py-2 text-ui-sm text-destructive-surface-foreground"
+        >
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <span>{errorMessage}</span>
+        </div>
+      )}
+
+      {state.savedNotice && !errorMessage && (
+        <p
+          data-testid="terminal-shell-saved-notice"
+          role="status"
+          className="inline-flex items-center gap-1.5 text-ui-xs text-success"
+        >
+          <Check className="size-3.5 shrink-0" />
+          <span>{t("settings.general.terminalShell.savedNotice")}</span>
+        </p>
+      )}
+    </>
+  );
+}
+
 // Pure presentational row for Default Terminal Shell inside Settings -> General (exported for SSR tests).
 export function TerminalShellSettingRowView({
   state,
@@ -55,11 +132,9 @@ export function TerminalShellSettingRowView({
         shell: autoDetectedShell,
       })
     : t("settings.general.terminalShell.placeholderFallback");
-
   const errorMessage = state.errorKey
     ? t(state.errorKey, { max: MAX_TERMINAL_SHELL_CHARS })
     : null;
-
   const describedBy = [helperId, errorMessage ? errorId : null]
     .filter(Boolean)
     .join(" ");
@@ -157,65 +232,11 @@ export function TerminalShellSettingRowView({
         </Button>
       </div>
 
-      {state.shellInfo && state.shellInfo.source === "envOverride" && (
-        <div
-          data-testid="terminal-shell-env-override-notice"
-          role="status"
-          className="flex items-start gap-2 rounded-lg border border-warning bg-warning-surface px-3 py-2 text-ui-sm text-warning-surface-foreground"
-        >
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="font-medium">
-              {t("settings.general.terminalShell.envOverrideTitle")}
-            </span>
-            <span className="break-all font-mono text-ui-xs">
-              {t("settings.general.terminalShell.envOverrideDescription", {
-                shell:
-                  state.shellInfo.envOverride ?? state.shellInfo.effectiveShell,
-              })}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {state.shellInfo && state.shellInfo.source !== "envOverride" && (
-        <p
-          data-testid="terminal-shell-effective-status"
-          className="break-all font-mono text-ui-xs text-muted-foreground"
-        >
-          {state.shellInfo.source === "settings"
-            ? t("settings.general.terminalShell.configuredStatus", {
-                shell: state.shellInfo.effectiveShell,
-                autoShell: state.shellInfo.autoDetectedShell,
-              })
-            : t("settings.general.terminalShell.autoDetectedStatus", {
-                shell: state.shellInfo.autoDetectedShell,
-              })}
-        </p>
-      )}
-
-      {errorMessage && (
-        <div
-          id={errorId}
-          data-testid="terminal-shell-error"
-          role="alert"
-          className="flex items-start gap-2 rounded-lg border border-destructive bg-destructive-surface px-3 py-2 text-ui-sm text-destructive-surface-foreground"
-        >
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-          <span>{errorMessage}</span>
-        </div>
-      )}
-
-      {state.savedNotice && !errorMessage && (
-        <p
-          data-testid="terminal-shell-saved-notice"
-          role="status"
-          className="inline-flex items-center gap-1.5 text-ui-xs text-success"
-        >
-          <Check className="size-3.5 shrink-0" />
-          <span>{t("settings.general.terminalShell.savedNotice")}</span>
-        </p>
-      )}
+      <TerminalShellStatusFeedback
+        state={state}
+        errorId={errorId}
+        errorMessage={errorMessage}
+      />
     </div>
   );
 }

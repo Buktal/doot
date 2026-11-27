@@ -7,8 +7,13 @@ import { isTauri } from "@tauri-apps/api/core";
 import {
   MAX_ACTIVE_TERMINALS_GLOBAL,
   MAX_TERMINALS_PER_WORKSPACE,
+  TERMINAL_DEFAULT_COLS,
+  TERMINAL_DEFAULT_ROWS,
   TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
   TERMINAL_MAX_WRITE_BYTES,
+  TERMINAL_MIN_COLS,
+  TERMINAL_MIN_ROWS,
+  TERMINAL_NOT_FOUND_ERROR_CODE,
   TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
   TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
 } from "../runtimeConstants";
@@ -243,8 +248,8 @@ export function previewCreateTerminal(
     pid: ++previewPidCounter,
     exitCode: null,
     exitSignal: null,
-    cols: input.cols ?? 80,
-    rows: input.rows ?? 24,
+    cols: input.cols ?? TERMINAL_DEFAULT_COLS,
+    rows: input.rows ?? TERMINAL_DEFAULT_ROWS,
     error: null,
     createdAt: now,
     updatedAt: now,
@@ -278,7 +283,7 @@ export function previewAttachTerminal(
 ): TerminalAttachmentHandle {
   const session = previewTerminals.get(terminalId);
   if (!session) {
-    throw new Error("终端会话不存在");
+    throw new Error(`${TERMINAL_NOT_FOUND_ERROR_CODE} 终端会话不存在`);
   }
   const subscriptionId = crypto.randomUUID();
   const snapshot: TerminalSnapshot = {
@@ -310,7 +315,7 @@ export function previewWriteTerminal(params: {
   }
   const session = previewTerminals.get(params.terminalId);
   if (!session) {
-    throw new Error("终端会话不存在");
+    throw new Error(`${TERMINAL_NOT_FOUND_ERROR_CODE} 终端会话不存在`);
   }
   if (session.info.status !== "running" && session.info.status !== "starting") {
     throw new Error("终端会话当前未在运行");
@@ -326,9 +331,9 @@ export function previewResizeTerminal(params: {
 }): TerminalSessionInfo {
   const session = previewTerminals.get(params.terminalId);
   if (!session) {
-    throw new Error("终端会话不存在");
+    throw new Error(`${TERMINAL_NOT_FOUND_ERROR_CODE} 终端会话不存在`);
   }
-  if (params.cols < 2 || params.rows < 1) {
+  if (params.cols < TERMINAL_MIN_COLS || params.rows < TERMINAL_MIN_ROWS) {
     throw new Error("终端行列尺寸无效");
   }
   session.info = {
@@ -344,7 +349,7 @@ export function previewResizeTerminal(params: {
 export function previewStopTerminal(terminalId: string): TerminalSessionInfo {
   const session = previewTerminals.get(terminalId);
   if (!session) {
-    throw new Error("终端会话不存在");
+    throw new Error(`${TERMINAL_NOT_FOUND_ERROR_CODE} 终端会话不存在`);
   }
   if (session.info.status === "running" || session.info.status === "starting") {
     emitPreviewTerminalExit(terminalId, 0, null);
@@ -359,7 +364,7 @@ export function previewRestartTerminal(
 ): TerminalSessionInfo {
   const session = previewTerminals.get(terminalId);
   if (!session) {
-    throw new Error("终端会话不存在");
+    throw new Error(`${TERMINAL_NOT_FOUND_ERROR_CODE} 终端会话不存在`);
   }
   if (session.info.status !== "running" && session.info.status !== "starting") {
     const activeGlobalCount = [...previewTerminals.values()].filter(
@@ -395,7 +400,7 @@ export function previewRestartTerminal(
 export function previewClearTerminal(terminalId: string): void {
   const session = previewTerminals.get(terminalId);
   if (!session) {
-    throw new Error("终端会话不存在");
+    throw new Error(`${TERMINAL_NOT_FOUND_ERROR_CODE} 终端会话不存在`);
   }
   session.scrollback = "";
   session.truncated = false;
@@ -411,7 +416,7 @@ export function previewClearTerminal(terminalId: string): void {
 export function previewCloseTerminal(terminalId: string): void {
   const session = previewTerminals.get(terminalId);
   if (!session) {
-    throw new Error("终端会话不存在");
+    throw new Error(`${TERMINAL_NOT_FOUND_ERROR_CODE} 终端会话不存在`);
   }
   previewTerminals.delete(terminalId);
   session.seq += 1;

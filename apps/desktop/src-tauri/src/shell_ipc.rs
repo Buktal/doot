@@ -6,7 +6,7 @@ use std::sync::Arc;
 use doot_agent_runtime::{
     AgentRuntime,
     model::{PermissionMode, TerminalShellInfo},
-    normalize_terminal_shell_input, resolve_terminal_shell,
+    normalize_terminal_shell_input, resolve_terminal_shell, strip_outer_quotes,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State, Theme, WebviewWindow, window::Color};
@@ -160,17 +160,17 @@ pub fn shell_get_terminal_shell_info(
     Ok(resolve_terminal_shell(configured.as_deref()))
 }
 
-/// Opens a native single-file dialog so the user can pick a custom terminal shell executable.
-#[tauri::command]
-pub async fn shell_pick_terminal_shell(
-    window: WebviewWindow,
+/// Opens a native single-file dialog with optional Windows executable filters and returns the selected path.
+async fn pick_single_executable_file(
+    window: &WebviewWindow,
+    #[cfg_attr(not(target_os = "windows"), allow(unused_variables))] filter_label: &str,
+    #[cfg_attr(not(target_os = "windows"), allow(unused_variables))] extensions: &[&str],
 ) -> Result<Option<String>, &'static str> {
-    require_main_window(&window)?;
     let (tx, rx) = oneshot::channel();
-    let dialog = window.app_handle().dialog().file().set_parent(&window);
+    let dialog = window.app_handle().dialog().file().set_parent(window);
     #[cfg(target_os = "windows")]
     let dialog = dialog
-        .add_filter("Shell Executable", &["exe", "cmd", "bat"])
+        .add_filter(filter_label, extensions)
         .add_filter("All Files", &["*"]);
     dialog.pick_file(move |selection| {
         let _ = tx.send(selection);
@@ -179,14 +179,24 @@ pub async fn shell_pick_terminal_shell(
     Ok(selection.and_then(file_path_to_string))
 }
 
+/// Opens a native single-file dialog so the user can pick a custom terminal shell executable.
+#[tauri::command]
+pub async fn shell_pick_terminal_shell(
+    window: WebviewWindow,
+) -> Result<Option<String>, &'static str> {
+    require_main_window(&window)?;
+    pick_single_executable_file(&window, "Shell Executable", &["exe", "cmd", "bat"]).await
+}
+
 /// Normalizes and applies a single provider executable path patch onto the matching provider instance.
 fn apply_provider_path_patch(settings: &mut DesktopSettings, patch: ProviderPathPatch) {
     let instance_id = patch.provider.trim();
     let cleaned = patch
         .executable_path
         .as_deref()
-        .map(normalize_executable_input)
-        .filter(|value| !value.is_empty());
+        .map(strip_outer_quotes)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
     if let Some(instance) = settings.provider_instances.get_mut(instance_id) {
         instance.config.set_binary_or_command_path(cleaned);
     }
@@ -217,21 +227,6 @@ fn apply_provider_defaults_patch(settings: &mut DesktopSettings, patch: Provider
             (!trimmed.is_empty()).then(|| trimmed.to_string())
         });
     }
-}
-
-/// Trims whitespace and one outer pair of matching quotes from a user-supplied path.
-fn normalize_executable_input(raw: &str) -> String {
-    let trimmed = raw.trim();
-    let unquoted = trimmed
-        .strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
-        .or_else(|| {
-            trimmed
-                .strip_prefix('\'')
-                .and_then(|rest| rest.strip_suffix('\''))
-        })
-        .unwrap_or(trimmed);
-    unquoted.trim().to_string()
 }
 
 /// Returns application version, runtime OS identifier, and the writable log directory if available.
@@ -310,17 +305,12 @@ pub async fn shell_pick_provider_executable(
     window: WebviewWindow,
 ) -> Result<Option<String>, &'static str> {
     require_main_window(&window)?;
-    let (tx, rx) = oneshot::channel();
-    let dialog = window.app_handle().dialog().file().set_parent(&window);
-    #[cfg(target_os = "windows")]
-    let dialog = dialog
-        .add_filter("CLI Executable", &["exe", "cmd", "bat", "js", "mjs", "cjs"])
-        .add_filter("All Files", &["*"]);
-    dialog.pick_file(move |selection| {
-        let _ = tx.send(selection);
-    });
-    let selection = rx.await.map_err(|_| "无法读取文件选择结果")?;
-    Ok(selection.and_then(file_path_to_string))
+    pick_single_executable_file(
+        &window,
+        "CLI Executable",
+        &["exe", "cmd", "bat", "js", "mjs", "cjs"],
+    )
+    .await
 }
 
 /// Opens a native folder dialog so the user can choose or relocate a local workspace directory.

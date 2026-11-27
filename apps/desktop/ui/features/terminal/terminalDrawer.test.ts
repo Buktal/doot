@@ -213,6 +213,66 @@ describe("TitleBar & TerminalDrawer rendered states", () => {
     expect(html).toContain("工作区目录不存在或不可访问");
     expect(html).toContain('data-testid="terminal-retry-start"');
   });
+
+  test("renders write-too-large notice, retryable create-error notice with existing tabs, and non-nested accessible tab buttons", () => {
+    const store = createTerminalStore(undefined, {
+      drawerOpen: true,
+      byWorkspace: {
+        [SAMPLE_WORKSPACE.id]: {
+          tabs: [makeSession({ terminalId: "term-1", label: "Doot" })],
+          activeTerminalId: "term-1",
+          creating: false,
+          notice: {
+            kind: "writeTooLarge",
+            message: "too large",
+          },
+          creationError: null,
+        },
+      },
+    });
+
+    const writeTooLargeHtml = renderMarkup(
+      createElement(TerminalDrawer, {
+        workspace: SAMPLE_WORKSPACE,
+        terminalStore: store,
+      }),
+    );
+    expect(writeTooLargeHtml).toContain('data-testid="terminal-inline-notice"');
+    expect(writeTooLargeHtml).toContain("64 KiB");
+    // Tab select `<button role="tab">` and close `<button>` must be siblings, never nested.
+    const tabButtonMatch = writeTooLargeHtml.match(
+      /<button[^>]*role="tab"[^>]*>[\s\S]*?<\/button>/,
+    );
+    expect(tabButtonMatch).not.toBeNull();
+    expect(tabButtonMatch?.[0].slice(1)).not.toContain("<button");
+
+    const retryableStore = createTerminalStore(undefined, {
+      drawerOpen: true,
+      byWorkspace: {
+        [SAMPLE_WORKSPACE.id]: {
+          tabs: [makeSession({ terminalId: "term-1", label: "Doot" })],
+          activeTerminalId: "term-1",
+          creating: false,
+          notice: {
+            kind: "error",
+            message: "shell spawn failed",
+            retryable: true,
+          },
+          creationError: null,
+        },
+      },
+    });
+
+    const retryableHtml = renderMarkup(
+      createElement(TerminalDrawer, {
+        workspace: SAMPLE_WORKSPACE,
+        terminalStore: retryableStore,
+      }),
+    );
+    expect(retryableHtml).toContain('data-testid="terminal-inline-notice"');
+    expect(retryableHtml).toContain("shell spawn failed");
+    expect(retryableHtml).toContain('data-testid="terminal-notice-retry"');
+  });
 });
 
 describe("preview transport end-to-end terminal store + viewport controller flow", () => {
