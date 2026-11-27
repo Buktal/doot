@@ -220,6 +220,11 @@ let previewStageAttachmentOverride:
     }) => Promise<StagedAttachment>)
   | null = null;
 let previewPickAttachmentsOverride: (() => Promise<string[]>) | null = null;
+let previewPickTerminalShellOverride: (() => Promise<string | null>) | null =
+  null;
+let previewUpdateSettingsOverride:
+  | ((patch: DesktopSettingsPatch) => Promise<DesktopSettings>)
+  | null = null;
 let previewWorkspacePathHandlers: {
   openPath?: (params: {
     workspaceId: string;
@@ -262,6 +267,22 @@ export function setPreviewPickAttachmentsHandler(
 ): void {
   if (isTauri()) return;
   previewPickAttachmentsOverride = handler;
+}
+
+// Installs an optional test interceptor for native terminal shell picker in non-Tauri tests.
+export function setPreviewPickTerminalShellHandler(
+  handler: (() => Promise<string | null>) | null,
+): void {
+  if (isTauri()) return;
+  previewPickTerminalShellOverride = handler;
+}
+
+// Installs an optional test interceptor for settings persistence in non-Tauri unit tests.
+export function setPreviewUpdateSettingsHandler(
+  handler: ((patch: DesktopSettingsPatch) => Promise<DesktopSettings>) | null,
+): void {
+  if (isTauri()) return;
+  previewUpdateSettingsOverride = handler;
 }
 
 // Installs optional test interceptors for controlled workspace open/reveal actions in non-Tauri unit tests.
@@ -395,6 +416,8 @@ export function resetPreviewSettings(): void {
   if (isTauri()) return;
   previewSettings = null;
   previewProbeInstanceOverride = null;
+  previewPickTerminalShellOverride = null;
+  previewUpdateSettingsOverride = null;
 }
 
 // Applies a three-state SecretFieldPatch to an opaque preview secret reference without storing plaintext.
@@ -641,12 +664,18 @@ export const previewAgentAdapter: AgentTransport = {
 export const previewShellAdapter: ShellTransport = {
   getDesktopSettings: async () => currentPreviewSettings(),
   updateDesktopSettings: async (patch) => {
+    if (previewUpdateSettingsOverride) {
+      return previewUpdateSettingsOverride(patch);
+    }
     previewSettings = applySettingsPatch(currentPreviewSettings(), patch);
     return previewSettings;
   },
   getTerminalShellInfo: async () =>
     previewGetTerminalShellInfo(currentPreviewSettings().terminalShell),
-  pickTerminalShell: async () => null,
+  pickTerminalShell: async () =>
+    previewPickTerminalShellOverride
+      ? previewPickTerminalShellOverride()
+      : null,
   listProviderInstances: async () =>
     Object.values(currentPreviewSettings().providerInstances),
   createProviderInstance: async (input) => {
