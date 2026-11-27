@@ -52,6 +52,8 @@ const resources = {
           "当前工作区最多打开 {{limit}} 个终端标签，请先关闭不再使用的标签。",
         globalLimitNotice:
           "全局最多同时运行 {{limit}} 个活跃终端会话，请先停止或关闭其他工作区终端。",
+        writeTooLargeNotice:
+          "单次终端输入不能超过 {{limitKiB}} KiB，请分段粘贴或通过脚本文件执行。",
         actionFailedNotice: "终端操作失败：{{message}}",
         dismissNotice: "关闭提示",
         stop: "停止",
@@ -1246,6 +1248,8 @@ const resources = {
           "Reached the per-workspace limit of {{limit}} terminal tabs. Close an unused tab first.",
         globalLimitNotice:
           "Reached the global limit of {{limit}} active terminal sessions. Stop or close a terminal first.",
+        writeTooLargeNotice:
+          "Single terminal input cannot exceed {{limitKiB}} KiB. Paste in smaller chunks or run from a script file.",
         actionFailedNotice: "Terminal action failed: {{message}}",
         dismissNotice: "Dismiss notice",
         stop: "Stop",

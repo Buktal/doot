@@ -1,12 +1,15 @@
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use tauri::{Manager, State, WebviewWindow, ipc::Channel};
 use tauri_plugin_dialog::{DialogExt, FilePath};
-use tokio::sync::{broadcast, oneshot};
+use tokio::sync::{Notify, broadcast, oneshot};
 use uuid::Uuid;
 
 use doot_agent_runtime::{
@@ -24,46 +27,146 @@ use doot_agent_runtime::{
 
 use crate::startup::require_main_window;
 
+/// Tracks unacknowledged output bytes in flight over one Tauri terminal IPC channel.
+/// Pauses forwarding `Output` frames once unacked bytes hit `TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES`
+/// so a stalled WebView triggers Rust's 256 KiB `SubscriberHub` backpressure resync.
+#[derive(Default)]
+pub(crate) struct TerminalAckCredit {
+    unacked_bytes: AtomicUsize,
+    notify: Notify,
+}
+
+impl TerminalAckCredit {
+    /// Adds newly forwarded output byte count to the in-flight unacked window.
+    pub(crate) fn record_sent(&self, bytes: usize) -> usize {
+        self.unacked_bytes.fetch_add(bytes, Ordering::AcqRel) + bytes
+    }
+
+    /// Credits acknowledged output bytes consumed by the renderer and wakes a paused forwarder.
+    pub(crate) fn ack(&self, acked_bytes: usize) {
+        if acked_bytes == 0 {
+            return;
+        }
+        let _ = self
+            .unacked_bytes
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                Some(current.saturating_sub(acked_bytes))
+            });
+        self.notify.notify_waiters();
+    }
+
+    /// Resets unacked accounting to zero (used after forwarding a `ResyncRequired` control frame).
+    pub(crate) fn reset(&self) {
+        self.unacked_bytes.store(0, Ordering::Release);
+        self.notify.notify_waiters();
+    }
+
+    /// Returns the current count of unacknowledged output bytes in flight.
+    pub(crate) fn unacked(&self) -> usize {
+        self.unacked_bytes.load(Ordering::Acquire)
+    }
+
+    /// Reports whether output forwarding must pause until the renderer acknowledges prior chunks.
+    pub(crate) fn is_paused(&self, limit: usize) -> bool {
+        self.unacked() >= limit
+    }
+
+    /// Waits asynchronously until `unacked_bytes` drops strictly below `limit`.
+    pub(crate) async fn wait_below_limit(&self, limit: usize) {
+        loop {
+            let notified = self.notify.notified();
+            if self.unacked() < limit {
+                return;
+            }
+            notified.await;
+        }
+    }
+}
+
+/// Metadata linking one client terminal `subscription_id` to its real `SubscriberHub` ID and ack credit.
+#[derive(Clone)]
+pub(crate) struct TerminalStreamEntry {
+    pub(crate) terminal_id: Uuid,
+    pub(crate) hub_subscription_id: Uuid,
+    pub(crate) credit: Arc<TerminalAckCredit>,
+}
+
+/// Registry owning active thread and terminal IPC stream cancellations plus terminal ack credit state.
 #[derive(Clone, Default)]
 pub struct IpcSubscriptions {
     cancellations: Arc<Mutex<HashMap<Uuid, oneshot::Sender<()>>>>,
+    terminal_streams: Arc<Mutex<HashMap<Uuid, TerminalStreamEntry>>>,
 }
 
 impl IpcSubscriptions {
-    /// Registers a new subscription cancellation channel, rejecting duplicate IDs.
-    pub(crate) fn insert(
+    /// Registers a terminal stream cancellation alongside its real `SubscriberHub` ID and ack credit.
+    pub(crate) fn insert_terminal(
         &self,
         subscription_id: Uuid,
         cancel: oneshot::Sender<()>,
+        entry: TerminalStreamEntry,
     ) -> Result<(), String> {
         use std::collections::hash_map::Entry;
         let mut cancellations = self
             .cancellations
             .lock()
             .map_err(|error| error.to_string())?;
-        let Entry::Vacant(entry) = cancellations.entry(subscription_id) else {
+        let Entry::Vacant(cancel_entry) = cancellations.entry(subscription_id) else {
             return Err("订阅 ID 已存在".into());
         };
-        entry.insert(cancel);
+        let mut terminals = self
+            .terminal_streams
+            .lock()
+            .map_err(|error| error.to_string())?;
+        cancel_entry.insert(cancel);
+        terminals.insert(subscription_id, entry);
         Ok(())
     }
 
-    /// Cancels and removes one active stream subscription by identifier.
-    pub(crate) fn remove(&self, subscription_id: Uuid) -> Result<(), String> {
-        let mut cancellations = self
-            .cancellations
-            .lock()
-            .map_err(|error| error.to_string())?;
-        if let Some(cancel) = cancellations.remove(&subscription_id) {
+    /// Cancels and removes one terminal subscription, returning its registered `(terminal_id, hub_subscription_id)`.
+    pub(crate) fn remove_terminal(
+        &self,
+        subscription_id: Uuid,
+    ) -> Result<Option<(Uuid, Uuid)>, String> {
+        let cancel = {
+            let mut cancellations = self
+                .cancellations
+                .lock()
+                .map_err(|error| error.to_string())?;
+            cancellations.remove(&subscription_id)
+        };
+        let entry = {
+            let mut terminals = self
+                .terminal_streams
+                .lock()
+                .map_err(|error| error.to_string())?;
+            terminals.remove(&subscription_id)
+        };
+        if let Some(cancel) = cancel {
             let _ = cancel.send(());
         }
-        Ok(())
+        Ok(entry.map(|item| (item.terminal_id, item.hub_subscription_id)))
+    }
+
+    /// Credits acknowledged renderer bytes to an active terminal subscription if still registered.
+    pub(crate) fn ack_terminal(&self, subscription_id: Uuid, acked_bytes: usize) {
+        let credit = self
+            .terminal_streams
+            .lock()
+            .ok()
+            .and_then(|terminals| terminals.get(&subscription_id).map(|e| Arc::clone(&e.credit)));
+        if let Some(credit) = credit {
+            credit.ack(acked_bytes);
+        }
     }
 
     /// Removes a finished subscription entry without signalling cancellation.
     pub(crate) fn finish(&self, subscription_id: Uuid) {
         if let Ok(mut cancellations) = self.cancellations.lock() {
             cancellations.remove(&subscription_id);
+        }
+        if let Ok(mut terminals) = self.terminal_streams.lock() {
+            terminals.remove(&subscription_id);
         }
     }
 
@@ -73,6 +176,9 @@ impl IpcSubscriptions {
             for (_, cancel) in cancellations.drain() {
                 let _ = cancel.send(());
             }
+        }
+        if let Ok(mut terminals) = self.terminal_streams.lock() {
+            terminals.clear();
         }
     }
 }

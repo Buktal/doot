@@ -20,6 +20,21 @@ pub fn is_valid_terminal_shell(value: &str) -> bool {
         && !value.contains(['\0', '\r', '\n'])
 }
 
+/// Trims outer whitespace and at most one matching pair of outer single or double quotes.
+pub fn strip_outer_quotes(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    trimmed
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .or_else(|| {
+            trimmed
+                .strip_prefix('\'')
+                .and_then(|rest| rest.strip_suffix('\''))
+        })
+        .unwrap_or(trimmed)
+        .trim()
+}
+
 /// Normalizes an optional user-supplied terminal shell string (trimming outer whitespace and one
 /// matching pair of outer quotes) while strictly rejecting NUL/CR/LF or strings exceeding 1,024 chars.
 /// Empty or whitespace-only input normalizes to `Ok(None)` (meaning restore platform auto-detection).
@@ -30,17 +45,7 @@ pub fn normalize_terminal_shell_input(raw: Option<&str>) -> Result<Option<String
     if raw.contains(['\0', '\r', '\n']) {
         return Err("终端 Shell 路径不能包含空字符或换行符");
     }
-    let trimmed = raw.trim();
-    let unquoted = trimmed
-        .strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
-        .or_else(|| {
-            trimmed
-                .strip_prefix('\'')
-                .and_then(|rest| rest.strip_suffix('\''))
-        })
-        .unwrap_or(trimmed)
-        .trim();
+    let unquoted = strip_outer_quotes(raw);
     if unquoted.is_empty() {
         return Ok(None);
     }

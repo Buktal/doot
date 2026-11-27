@@ -22,7 +22,7 @@ use super::{
         TERMINAL_MAX_ROWS, TERMINAL_MIN_COLS, TERMINAL_MIN_ROWS, TerminalPolicy,
         TerminalSessionInfo,
     },
-    pty_session::SessionHandle,
+    pty_session::{SessionHandle, SessionSpawnSpec},
     shell::{normalize_terminal_shell_input, resolve_terminal_shell},
 };
 
@@ -32,6 +32,7 @@ pub struct TerminalManager {
     inner: Arc<TerminalManagerInner>,
 }
 
+/// Shared interior state of `TerminalManager` guarding the session registry, policy, and shutdown flag.
 struct TerminalManagerInner {
     policy: TerminalPolicy,
     sessions: Mutex<HashMap<Uuid, Arc<SessionHandle>>>,
@@ -110,18 +111,18 @@ impl TerminalManager {
 
             let label = requested_label
                 .unwrap_or_else(|| allocate_stable_label(&sessions, workspace_id, &canonical_cwd));
-            let session = SessionHandle::new(
+            let session = SessionHandle::new(SessionSpawnSpec {
                 terminal_id,
                 workspace_id,
-                canonical_cwd.to_string_lossy().into_owned(),
+                cwd: canonical_cwd.to_string_lossy().into_owned(),
                 relative_cwd,
-                effective_shell.clone(),
+                shell: effective_shell.clone(),
                 explicit_shell,
                 label,
                 cols,
                 rows,
-                self.inner.policy,
-            );
+                policy: self.inner.policy,
+            });
             sessions.insert(terminal_id, Arc::clone(&session));
             session
         };
@@ -129,11 +130,14 @@ impl TerminalManager {
         let session_for_spawn = Arc::clone(&session);
         let cwd_for_spawn = canonical_cwd.clone();
         let shell_for_spawn = effective_shell.clone();
-        let spawn_result = tokio::task::spawn_blocking(move || {
+        let spawn_result = match tokio::task::spawn_blocking(move || {
             session_for_spawn.spawn_pty(&cwd_for_spawn, &shell_for_spawn, false)
         })
         .await
-        .map_err(|_| RuntimeError::TerminalSpawnFailed("终端启动任务异常中止".into()))?;
+        {
+            Ok(result) => result,
+            Err(_) => Err(RuntimeError::TerminalSpawnFailed("终端启动任务异常中止".into())),
+        };
 
         match spawn_result {
             Ok(info) => Ok(info),
@@ -213,8 +217,8 @@ impl TerminalManager {
         session.stop().await
     }
 
-    /// Stops any active process in `terminal_id`, re-validates `cwd`, checks the global active cap,
-    /// and spawns a fresh PTY in place while retaining the tab identity and scrollback.
+    /// Stops any active process in `terminal_id`, re-validates `cwd`, atomically reserves a `Starting`
+    /// global active slot under the session-registry lock, and spawns a fresh PTY in place.
     pub async fn restart(
         &self,
         terminal_id: Uuid,
@@ -223,6 +227,9 @@ impl TerminalManager {
     ) -> Result<TerminalSessionInfo, RuntimeError> {
         self.ensure_not_shutting_down()?;
         let session = self.get_session(terminal_id)?;
+        // Serialize concurrent restarts on the same terminal so two spawns can never race on `*live_slot`.
+        let _restart_guard = session.lock_restart().await;
+        self.ensure_not_shutting_down()?;
         let _ = session.stop().await?;
 
         let relative_cwd = session.relative_cwd();
@@ -239,6 +246,7 @@ impl TerminalManager {
             }
         };
 
+        // Atomically enforce the global active PTY cap and reserve `Starting` before releasing `sessions`.
         {
             let sessions = self
                 .inner
@@ -250,6 +258,7 @@ impl TerminalManager {
                 return Err(RuntimeError::TerminalNotFound);
             }
             self.check_global_active_cap(&sessions)?;
+            session.reserve_restart_slot()?;
         }
 
         let effective_shell = session
@@ -259,11 +268,14 @@ impl TerminalManager {
         let session_for_spawn = Arc::clone(&session);
         let cwd_for_spawn = canonical_cwd.clone();
         let shell_for_spawn = effective_shell.clone();
-        let spawn_result = tokio::task::spawn_blocking(move || {
+        let spawn_result = match tokio::task::spawn_blocking(move || {
             session_for_spawn.spawn_pty(&cwd_for_spawn, &shell_for_spawn, true)
         })
         .await
-        .map_err(|_| RuntimeError::TerminalSpawnFailed("终端重启任务异常中止".into()))?;
+        {
+            Ok(result) => result,
+            Err(_) => Err(RuntimeError::TerminalSpawnFailed("终端重启任务异常中止".into())),
+        };
 
         match spawn_result {
             Ok(info) => Ok(info),
@@ -426,5 +438,135 @@ fn allocate_stable_label(
             return candidate;
         }
         index += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::terminal::model::{MAX_ACTIVE_TERMINALS_GLOBAL, TerminalStatus};
+
+    /// Returns a fast deterministic local shell for concurrency regression tests.
+    fn test_shell() -> String {
+        if cfg!(windows) {
+            "cmd.exe".to_string()
+        } else {
+            "/bin/sh".to_string()
+        }
+    }
+
+    /// Verifies concurrent `restart()` + `create()` at 7 active PTYs never exceeds the global 8-PTY cap,
+    /// and concurrent `restart()` calls on the same session serialize cleanly without leaking PTYs.
+    #[tokio::test]
+    async fn concurrent_restart_and_create_enforce_global_cap_and_serialize_same_session() {
+        let root = tempfile::tempdir().unwrap();
+        let ws1_dir = root.path().join("ws1");
+        let ws2_dir = root.path().join("ws2");
+        let ws3_dir = root.path().join("ws3");
+        fs::create_dir_all(&ws1_dir).unwrap();
+        fs::create_dir_all(&ws2_dir).unwrap();
+        fs::create_dir_all(&ws3_dir).unwrap();
+
+        let ws1 = Uuid::new_v4();
+        let ws2 = Uuid::new_v4();
+        let ws3 = Uuid::new_v4();
+        let manager = TerminalManager::default();
+
+        // Spawn 8 active PTYs across 2 workspaces, then stop 1 so exactly 7 are active and 1 is Exited.
+        let mut ws1_ids = Vec::new();
+        for _ in 0..4 {
+            let info = manager
+                .create(
+                    ws1_dir.clone(),
+                    CreateTerminalInput {
+                        workspace_id: ws1,
+                        cwd: None,
+                        shell: Some(test_shell()),
+                        label: None,
+                        cols: None,
+                        rows: None,
+                    },
+                    None,
+                )
+                .await
+                .unwrap();
+            ws1_ids.push(info.terminal_id);
+        }
+        for _ in 0..4 {
+            let _ = manager
+                .create(
+                    ws2_dir.clone(),
+                    CreateTerminalInput {
+                        workspace_id: ws2,
+                        cwd: None,
+                        shell: Some(test_shell()),
+                        label: None,
+                        cols: None,
+                        rows: None,
+                    },
+                    None,
+                )
+                .await
+                .unwrap();
+        }
+        let stopped = manager.stop(ws1_ids[0]).await.unwrap();
+        assert_eq!(stopped.status, TerminalStatus::Exited);
+
+        // Race `restart(ws1_ids[0])` against `create(ws3)` at 7 active PTYs: strictly 1 succeeds, 1 hits global cap.
+        let (restart_res, create_res) = tokio::join!(
+            manager.restart(ws1_ids[0], ws1_dir.clone(), None),
+            manager.create(
+                ws3_dir.clone(),
+                CreateTerminalInput {
+                    workspace_id: ws3,
+                    cwd: None,
+                    shell: Some(test_shell()),
+                    label: None,
+                    cols: None,
+                    rows: None,
+                },
+                None,
+            )
+        );
+        let active_count = manager
+            .list(None)
+            .into_iter()
+            .filter(|info| info.status.is_active_pty())
+            .count();
+        assert_eq!(
+            active_count, MAX_ACTIVE_TERMINALS_GLOBAL,
+            "active PTYs must never exceed global cap of 8"
+        );
+        assert_eq!(
+            usize::from(restart_res.is_ok()) + usize::from(create_res.is_ok()),
+            1,
+            "exactly one of concurrent restart() and create() at 7 active PTYs may succeed"
+        );
+        if let Err(err) = restart_res {
+            assert!(matches!(err, RuntimeError::TerminalGlobalLimitReached));
+        }
+        if let Err(err) = create_res {
+            assert!(matches!(err, RuntimeError::TerminalGlobalLimitReached));
+        }
+
+        // Now free a slot and fire two concurrent `restart()` calls on the same session:
+        // both must serialize cleanly, leaving a single running PID and no leaked generation.
+        manager.close(ws1_ids[1]).await.unwrap();
+        let target_id = ws1_ids[2];
+        let (r1, r2) = tokio::join!(
+            manager.restart(target_id, ws1_dir.clone(), None),
+            manager.restart(target_id, ws1_dir.clone(), None),
+        );
+        let info1 = r1.expect("first serialized restart must succeed");
+        let info2 = r2.expect("second serialized restart must succeed");
+        assert_eq!(info1.status, TerminalStatus::Running);
+        assert_eq!(info2.status, TerminalStatus::Running);
+        assert!(info1.pid.is_some());
+        assert!(info2.pid.is_some());
+
+        manager.shutdown_all().await;
+        assert!(manager.list(None).is_empty());
     }
 }

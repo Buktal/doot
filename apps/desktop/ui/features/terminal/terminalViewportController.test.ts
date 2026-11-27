@@ -401,6 +401,82 @@ describe("TerminalViewportController", () => {
     controller.dispose();
   });
 
+  test("throttles fitAddon.fit() itself during vertical drag and flushes both fit and PTY resize on drag end", async () => {
+    const fakeTerm = createFakeXterm();
+    const timers = createManualTimers();
+    const resizeCalls: Array<{ cols: number; rows: number }> = [];
+    let fitCallCount = 0;
+    let currentDims = { cols: 80, rows: 24 };
+
+    const transport: TerminalViewportTransport = {
+      async attachTerminal(_terminalId, onEvent) {
+        const snapshot: TerminalSnapshot = {
+          session: makeSession({ cols: 80, rows: 24 }),
+          seq: 1,
+          scrollback: "",
+          truncated: false,
+        };
+        onEvent({ type: "snapshot", snapshot });
+        return {
+          subscriptionId: "sub-fit",
+          snapshot,
+          async detach() {},
+        };
+      },
+      async writeTerminal() {},
+      async resizeTerminal(params) {
+        resizeCalls.push({ cols: params.cols, rows: params.rows });
+        return makeSession({ cols: params.cols, rows: params.rows });
+      },
+    };
+
+    const controller = new TerminalViewportController({
+      term: fakeTerm.term,
+      transport,
+      fit: () => {
+        fitCallCount += 1;
+        return { ...currentDims };
+      },
+      resizeThrottleMs: TERMINAL_RESIZE_THROTTLE_MS,
+      timers: timers.driver,
+    });
+
+    await controller.attach("term-1");
+
+    // Simulate 6 ResizeObserver ticks during a vertical drag: fit() MUST NOT run synchronously on every tick.
+    for (let step = 1; step <= 6; step += 1) {
+      currentDims = { cols: 80, rows: 24 + step };
+      controller.requestFit({ dragging: true });
+    }
+    expect(fitCallCount).toBe(0);
+    expect(resizeCalls).toHaveLength(0);
+    expect(timers.pendingCount).toBe(1);
+
+    // One throttle window fires -> calls fit() ONCE and sends ONE resize for the latest dimensions (80x30).
+    timers.fireAll();
+    await flushAsyncWork();
+    expect(fitCallCount).toBe(1);
+    expect(resizeCalls).toEqual([{ cols: 80, rows: 30 }]);
+
+    // Another burst followed by drag end -> flushFit() cancels timer and immediately runs fit() + resize.
+    currentDims = { cols: 80, rows: 34 };
+    controller.requestFit({ dragging: true });
+    expect(fitCallCount).toBe(1);
+    expect(timers.pendingCount).toBe(1);
+
+    currentDims = { cols: 80, rows: 36 };
+    controller.flushFit();
+    await flushAsyncWork();
+    expect(fitCallCount).toBe(2);
+    expect(timers.pendingCount).toBe(0);
+    expect(resizeCalls).toEqual([
+      { cols: 80, rows: 30 },
+      { cols: 80, rows: 36 },
+    ]);
+
+    controller.dispose();
+  });
+
   test("preserves scrollback on exited stateChanged and suppresses stdin until restarted", async () => {
     const fakeTerm = createFakeXterm();
     const writtenInputs: string[] = [];

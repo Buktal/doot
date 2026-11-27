@@ -97,6 +97,7 @@ pub fn run() {
             terminal_ipc::agent_terminal_list,
             terminal_ipc::agent_terminal_attach,
             terminal_ipc::agent_terminal_detach,
+            terminal_ipc::agent_terminal_ack,
             terminal_ipc::agent_terminal_write,
             terminal_ipc::agent_terminal_resize,
             terminal_ipc::agent_terminal_stop,

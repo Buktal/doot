@@ -20,8 +20,8 @@ pub use attachments::{
     OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, STAGED_FILE_TTL, STAGED_PART_TTL,
 };
 pub use error::{
-    RuntimeError, TERMINAL_GLOBAL_LIMIT_ERROR_CODE, TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
-    TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
+    RuntimeError, TERMINAL_GLOBAL_LIMIT_ERROR_CODE, TERMINAL_NOT_FOUND_ERROR_CODE,
+    TERMINAL_WORKSPACE_LIMIT_ERROR_CODE, TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
 };
 pub use git::{GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy};
 pub use runtime::{
@@ -44,6 +44,7 @@ pub use terminal::{
     TERMINAL_SHELL_ENV_VAR, TERMINAL_STOP_GRACE_MS, TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES,
     TerminalManager, TerminalPolicy, TerminalSubscription, is_valid_terminal_shell,
     normalize_terminal_shell_input, resolve_terminal_shell, resolve_terminal_shell_with,
+    strip_outer_quotes,
 };
 pub use turn::{
     MAX_STRUCTURED_ITEM_BYTES, MAX_TOOL_OUTPUT_BYTES,

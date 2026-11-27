@@ -1,21 +1,26 @@
 /**
  * Framework-agnostic controller for `TerminalViewport` governing attach/detach lifecycle,
  * snapshot replay `onData` suppression, slow-consumer `resyncRequired` re-attachment,
- * drag-throttled/deduplicated/serialized PTY resizes, and clipboard/shortcut key handling.
+ * and drag-throttled/deduplicated/serialized `fitAddon.fit()` + PTY resize IPC.
  */
-import type { HostPlatform } from "@/agent/shell";
+import { TERMINAL_MIN_COLS, TERMINAL_MIN_ROWS } from "@/agent/client";
 import type { TerminalAttachmentHandle } from "@/agent/transport";
 import type {
   TerminalSessionInfo,
   TerminalSnapshot,
   TerminalStreamEvent,
 } from "@/agent/types";
-import { classifyExternalUrl } from "@/lib/externalUrl";
 import {
-  isImeComposing,
-  matchAppShortcut,
-  type ShortcutId,
-} from "@/lib/shortcuts";
+  evaluateTerminalKeyEvent,
+  openTerminalWebLink,
+  type TerminalKeyDecision,
+} from "./terminalInputHelpers";
+
+export {
+  evaluateTerminalKeyEvent,
+  openTerminalWebLink,
+  type TerminalKeyDecision,
+};
 
 export const TERMINAL_RESIZE_THROTTLE_MS = 160;
 
@@ -63,6 +68,7 @@ export interface TerminalTimerDriver {
 export interface TerminalViewportControllerOptions {
   term: XtermLike;
   transport: TerminalViewportTransport;
+  fit?: () => TerminalDimensions | null;
   onSessionChange?: (session: TerminalSessionInfo) => void;
   onConnectionStateChange?: (
     state: TerminalConnectionState,
@@ -74,100 +80,20 @@ export interface TerminalViewportControllerOptions {
   timers?: TerminalTimerDriver;
 }
 
-export interface TerminalKeyDecision {
-  allowXterm: boolean;
-  preventDefault: boolean;
-  action: "none" | "copy" | "paste" | "bubble-app-shortcut";
-}
-
-const BUBBLED_APP_SHORTCUTS = new Set<ShortcutId>([
-  "toggle-terminal",
-  "toggle-sidebar",
-  "toggle-side-pane",
-  "open-settings",
-  "quit-app",
-]);
-
 const defaultTimers: TerminalTimerDriver = {
   setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
   clearTimeout: (handle) => globalThis.clearTimeout(handle),
 };
 
-// Evaluates keyboard events inside xterm.js for IME safety, app shortcut bubbling, Ctrl+C copy/SIGINT, and single Ctrl+V paste.
-export function evaluateTerminalKeyEvent(params: {
-  event: KeyboardEvent;
-  platform: HostPlatform;
-  hasSelection: boolean;
-}): TerminalKeyDecision {
-  const { event, platform, hasSelection } = params;
-  if (isImeComposing(event)) {
-    return { allowXterm: true, preventDefault: false, action: "none" };
-  }
-
-  // Only intercept custom actions on keydown; let keyup/keypress follow without duplicating clipboard calls.
-  const isKeyDown = event.type === "keydown";
-  const matchedAppShortcut = matchAppShortcut(event, platform);
-  if (matchedAppShortcut && BUBBLED_APP_SHORTCUTS.has(matchedAppShortcut)) {
-    return {
-      allowXterm: false,
-      preventDefault: false,
-      action: "bubble-app-shortcut",
-    };
-  }
-
-  const modPressed =
-    platform === "macos"
-      ? event.metaKey && !event.ctrlKey
-      : event.ctrlKey && !event.metaKey;
-  const key = event.key.toLowerCase();
-
-  // Ctrl+C (or Cmd+C on macOS, or Ctrl+Shift+C): copy when text is selected, otherwise send SIGINT (\x03).
-  if (modPressed && !event.altKey && key === "c") {
-    if (event.shiftKey || hasSelection) {
-      return {
-        allowXterm: false,
-        preventDefault: true,
-        action: isKeyDown && hasSelection ? "copy" : "none",
-      };
-    }
-    return { allowXterm: true, preventDefault: false, action: "none" };
-  }
-
-  // Ctrl+V (or Cmd+V on macOS, or Ctrl+Shift+V): suppress duplicate native paste and paste once via clipboard API.
-  if (modPressed && !event.altKey && key === "v") {
-    return {
-      allowXterm: false,
-      preventDefault: true,
-      action: isKeyDown ? "paste" : "none",
-    };
-  }
-
-  return { allowXterm: true, preventDefault: false, action: "none" };
-}
-
-// Routes clicked HTTP/HTTPS terminal links strictly through Doot's validated external URL opener.
-export async function openTerminalWebLink(
-  uri: string,
-  openUrl: (validatedUrl: string) => Promise<void>,
-): Promise<boolean> {
-  const classified = classifyExternalUrl(uri);
-  if (
-    classified.kind !== "allowed" ||
-    (classified.protocol !== "http:" && classified.protocol !== "https:")
-  ) {
-    return false;
-  }
-  await openUrl(classified.url);
-  return true;
-}
-
 /**
  * Coordinates one live `TerminalViewport` instance against the backend terminal stream.
- * Guarantees replay `onData` suppression, automatic resync re-attach, and serialized resize IPC.
+ * Guarantees replay `onData` suppression, automatic resync re-attach, drag-throttled fit(),
+ * and deduplicated serialized PTY resize IPC.
  */
 export class TerminalViewportController {
   private readonly term: XtermLike;
   private readonly transport: TerminalViewportTransport;
+  private readonly fit?: () => TerminalDimensions | null;
   private readonly onSessionChange?: (session: TerminalSessionInfo) => void;
   private readonly onConnectionStateChange?: (
     state: TerminalConnectionState,
@@ -191,12 +117,15 @@ export class TerminalViewportController {
 
   private lastSentDims: TerminalDimensions | null = null;
   private pendingResizeDims: TerminalDimensions | null = null;
+  private fitTimer: ReturnType<typeof setTimeout> | null = null;
   private resizeTimer: ReturnType<typeof setTimeout> | null = null;
   private resizeInFlight = false;
 
+  // Initializes viewport bindings and registers the single xterm `onData` forwarder.
   constructor(options: TerminalViewportControllerOptions) {
     this.term = options.term;
     this.transport = options.transport;
+    this.fit = options.fit;
     this.onSessionChange = options.onSessionChange;
     this.onConnectionStateChange = options.onConnectionStateChange;
     this.onClosed = options.onClosed;
@@ -228,7 +157,7 @@ export class TerminalViewportController {
     if (this.disposed) return;
 
     const generation = ++this.attachGeneration;
-    this.clearResizeTimer();
+    this.clearTimers();
     this.lastSentDims = null;
     this.pendingResizeDims = null;
     this.bufferedOutputDuringReplay = [];
@@ -282,7 +211,7 @@ export class TerminalViewportController {
   // Detaches the active stream subscription while keeping the backend PTY session alive.
   public async detach(): Promise<void> {
     this.attachGeneration += 1;
-    this.clearResizeTimer();
+    this.clearTimers();
     this.activeTerminalId = null;
     this.currentSession = null;
     this.replayingSnapshot = false;
@@ -306,6 +235,33 @@ export class TerminalViewportController {
     }
   }
 
+  // Runs `fit()` and resizes the PTY immediately outside drag, or throttles both `fit()` and PTY resize during drag.
+  public requestFit(options?: {
+    dragging?: boolean;
+    immediate?: boolean;
+  }): void {
+    if (this.disposed || !this.activeTerminalId || !this.fit) return;
+
+    if (options?.immediate || !options?.dragging) {
+      this.clearFitTimer();
+      this.executeFitAndResize();
+      return;
+    }
+
+    // During active vertical drag, throttle `fitAddon.fit()` itself to at most once per window.
+    if (this.fitTimer === null) {
+      this.fitTimer = this.timers.setTimeout(() => {
+        this.fitTimer = null;
+        this.executeFitAndResize();
+      }, this.resizeThrottleMs);
+    }
+  }
+
+  // Cancels any armed drag-fit timer and immediately runs `fit()` + PTY resize when dragging finishes.
+  public flushFit(): void {
+    this.requestFit({ immediate: true });
+  }
+
   // Schedules a PTY resize with drag throttling (~160 ms), dimension deduplication, and in-flight serialization.
   public scheduleResize(
     dims: TerminalDimensions,
@@ -317,8 +273,8 @@ export class TerminalViewportController {
     if (
       !Number.isFinite(cols) ||
       !Number.isFinite(rows) ||
-      cols < 2 ||
-      rows < 1
+      cols < TERMINAL_MIN_COLS ||
+      rows < TERMINAL_MIN_ROWS
     ) {
       return;
     }
@@ -366,9 +322,18 @@ export class TerminalViewportController {
   public dispose(): void {
     this.disposed = true;
     this.attachGeneration += 1;
-    this.clearResizeTimer();
+    this.clearTimers();
     this.dataDisposable.dispose();
     void this.detachCurrentHandle();
+  }
+
+  // Executes the injected `fit()` callback and forwards valid resulting dimensions to the serialized resize queue.
+  private executeFitAndResize(): void {
+    if (this.disposed || !this.activeTerminalId || !this.fit) return;
+    const dims = this.fit();
+    if (dims) {
+      this.scheduleResize(dims, { immediate: true });
+    }
   }
 
   // Checks whether the currently attached terminal accepts live stdin writes.
@@ -537,12 +502,26 @@ export class TerminalViewportController {
       });
   }
 
+  // Cancels any armed drag-fit throttle timer.
+  private clearFitTimer(): void {
+    if (this.fitTimer !== null) {
+      this.timers.clearTimeout(this.fitTimer);
+      this.fitTimer = null;
+    }
+  }
+
   // Cancels any armed vertical-drag resize throttle timer.
   private clearResizeTimer(): void {
     if (this.resizeTimer !== null) {
       this.timers.clearTimeout(this.resizeTimer);
       this.resizeTimer = null;
     }
+  }
+
+  // Cancels both drag-fit and PTY resize throttle timers.
+  private clearTimers(): void {
+    this.clearFitTimer();
+    this.clearResizeTimer();
   }
 
   // Detaches and clears the current attachment handle safely.

@@ -2,17 +2,37 @@
 //! plus graceful-stop, force-reclaim, reader-drain synchronization, and Windows ConPTY DSR detection.
 
 use std::{
-    io::Write,
+    io::{Read, Write},
+    path::Path,
     sync::{
-        Condvar, Mutex,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, Ordering},
+        mpsc,
     },
     time::{Duration, Instant},
 };
 
 use doot_adapter_support::process::ManagedProcessGuard;
-use portable_pty::{ChildKiller, MasterPty, PtySize};
+use portable_pty::{Child, ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use tokio::sync::Notify;
+
+use crate::RuntimeError;
+
+use super::shell::apply_clean_terminal_env;
+
+/// Read chunk buffer size for blocking PTY reads.
+const PTY_READ_CHUNK_BYTES: usize = 4096;
+
+/// Low-level OS handles produced by `open_and_spawn_pty_process` before wiring I/O threads.
+pub(super) struct SpawnedPtyProcess {
+    pub(super) master: Box<dyn MasterPty + Send>,
+    pub(super) reader: Box<dyn Read + Send>,
+    pub(super) writer: Box<dyn Write + Send>,
+    pub(super) child: Box<dyn Child + Send + Sync>,
+    pub(super) killer: Box<dyn ChildKiller + Send + Sync>,
+    pub(super) pid: Option<u32>,
+    pub(super) process_guard: Option<ManagedProcessGuard>,
+}
 
 /// Active OS PTY handles and process-tree ownership for one spawned generation of a session.
 pub(super) struct LivePty {
@@ -165,17 +185,21 @@ impl LivePty {
         }
     }
 
-    /// Releases OS process-tree tracking once the child has exited, terminating lingering descendants if stop was requested.
-    pub(super) fn release_guard_after_exit(&self) {
+    /// Releases OS process-tree tracking after child exit when stop was explicitly requested.
+    /// On natural shell exit (`stop_requested == false`), returns the still-active guard so the
+    /// owning session keeps Unix PGID / Windows Job reclamation alive until stop, restart, close, or shutdown.
+    pub(super) fn release_guard_after_exit(&self) -> Option<ManagedProcessGuard> {
         let mut guard = self
             .process_guard
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(process_guard) = guard.take() {
-            if self.stop_requested.load(Ordering::Acquire) {
-                let _ = process_guard.terminate_tree();
-            }
+        let process_guard = guard.take()?;
+        if self.stop_requested.load(Ordering::Acquire) {
+            let _ = process_guard.terminate_tree();
             process_guard.mark_reaped();
+            None
+        } else {
+            Some(process_guard)
         }
     }
 
@@ -197,13 +221,197 @@ impl LivePty {
     }
 }
 
+/// Opens a native OS PTY pair, spawns the target shell with clean environment variables, and binds a process guard.
+pub(super) fn open_and_spawn_pty_process(
+    cols: u16,
+    rows: u16,
+    canonical_cwd: &Path,
+    shell: &str,
+) -> Result<SpawnedPtyProcess, RuntimeError> {
+    let pty_system = native_pty_system();
+    let pair = pty_system
+        .openpty(PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .map_err(|error| RuntimeError::TerminalSpawnFailed(error.to_string()))?;
+
+    let mut cmd = CommandBuilder::new(shell);
+    cmd.cwd(canonical_cwd);
+    apply_clean_terminal_env(&mut cmd);
+
+    let mut child = pair
+        .slave
+        .spawn_command(cmd)
+        .map_err(|error| RuntimeError::TerminalSpawnFailed(error.to_string()))?;
+    // Drop slave immediately so EOF propagates cleanly on Unix when the shell exits.
+    drop(pair.slave);
+
+    let pid = child.process_id();
+    let process_guard = match pid {
+        Some(pid) => match ManagedProcessGuard::attach_pid(pid) {
+            Ok(guard) => Some(guard),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(RuntimeError::TerminalSpawnFailed(error));
+            }
+        },
+        None => None,
+    };
+
+    let killer = child.clone_killer();
+    let reader = pair
+        .master
+        .try_clone_reader()
+        .map_err(|error| RuntimeError::TerminalSpawnFailed(error.to_string()))?;
+    let writer = pair
+        .master
+        .take_writer()
+        .map_err(|error| RuntimeError::TerminalSpawnFailed(error.to_string()))?;
+
+    Ok(SpawnedPtyProcess {
+        master: pair.master,
+        reader,
+        writer,
+        child,
+        killer,
+        pid,
+        process_guard,
+    })
+}
+
+/// Launches the blocking PTY reader thread forwarding raw bytes (and answering ConPTY's initial DSR probe on Windows).
+pub(super) fn spawn_reader_thread(
+    short_id: &str,
+    live: Arc<LivePty>,
+    mut reader: Box<dyn Read + Send>,
+    raw_tx: mpsc::SyncSender<Vec<u8>>,
+) {
+    let _ = std::thread::Builder::new()
+        .name(format!("doot-pty-read-{short_id}"))
+        .spawn(move || {
+            let mut buf = [0u8; PTY_READ_CHUNK_BYTES];
+            #[cfg(windows)]
+            let mut answered_initial_dsr = false;
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        #[cfg(windows)]
+                        let chunk = strip_initial_conpty_dsr(
+                            &buf[..n],
+                            &mut answered_initial_dsr,
+                            &live,
+                        );
+                        #[cfg(not(windows))]
+                        let chunk = {
+                            let _ = &live;
+                            buf[..n].to_vec()
+                        };
+                        if !chunk.is_empty() && raw_tx.send(chunk).is_err() {
+                            break;
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+        });
+}
+
+/// Answers Windows ConPTY's initial `ESC[6n` cursor-position probe once so shells start before any UI attaches.
+#[cfg(windows)]
+fn strip_initial_conpty_dsr(
+    slice: &[u8],
+    answered_initial_dsr: &mut bool,
+    live: &LivePty,
+) -> Vec<u8> {
+    if !*answered_initial_dsr
+        && let Some(pos) = find_subslice(slice, b"\x1b[6n")
+    {
+        *answered_initial_dsr = true;
+        let _ = live.write_all(b"\x1b[1;1R");
+        let mut stripped = Vec::with_capacity(slice.len() - 4);
+        stripped.extend_from_slice(&slice[..pos]);
+        stripped.extend_from_slice(&slice[pos + 4..]);
+        return stripped;
+    }
+    slice.to_vec()
+}
+
 /// Finds the first byte offset of `needle` inside `haystack`.
 #[cfg(windows)]
-pub(super) fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() || needle.len() > haystack.len() {
         return None;
     }
     haystack
         .windows(needle.len())
         .position(|window| window == needle)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use portable_pty::{ChildKiller, PtySize, native_pty_system};
+
+    use super::*;
+
+    /// Inert `ChildKiller` double used solely to exercise `LivePty` process-guard lifecycle transitions.
+    #[derive(Debug)]
+    struct DummyKiller;
+
+    impl ChildKiller for DummyKiller {
+        fn kill(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+        fn clone_killer(&self) -> Box<dyn ChildKiller + Send + Sync> {
+            Box::new(DummyKiller)
+        }
+    }
+
+    /// Builds a `LivePty` attached to the provided `ManagedProcessGuard` without spawning a child shell.
+    fn dummy_live_pty(guard: ManagedProcessGuard) -> LivePty {
+        let pair = native_pty_system()
+            .openpty(PtySize::default())
+            .expect("openpty must succeed for LivePty guard lifecycle test");
+        let writer = pair.master.take_writer().expect("take_writer must succeed");
+        LivePty::new(
+            1,
+            pair.master,
+            writer,
+            Box::new(DummyKiller),
+            Some(guard),
+        )
+    }
+
+    /// Verifies natural shell exit (`stop_requested == false`) preserves the active process-tree guard
+    /// for later tab-close/restart/shutdown reclamation, whereas explicit stop terminates and reaps it.
+    #[test]
+    fn natural_exit_retains_guard_until_explicit_reclamation_while_stop_reaps_immediately() {
+        // Attach to a non-existent high PID so no live OS process is affected while exercising guard state.
+        let natural_guard = ManagedProcessGuard::attach_pid(u32::MAX - 1).unwrap();
+        let natural_live = dummy_live_pty(natural_guard);
+        let retained = natural_live
+            .release_guard_after_exit()
+            .expect("natural exit must return the active guard for session-level retention");
+        assert!(
+            !retained.is_reaped(),
+            "retained guard must remain unreaped so Unix PGID / Windows Job reclamation still runs on close/shutdown"
+        );
+        retained.mark_reaped();
+        assert!(retained.is_reaped());
+
+        let stopped_guard = ManagedProcessGuard::attach_pid(u32::MAX - 2).unwrap();
+        let stopped_live = dummy_live_pty(stopped_guard);
+        stopped_live.initiate_graceful_stop();
+        assert!(
+            stopped_live.release_guard_after_exit().is_none(),
+            "explicit stop must terminate and reap the guard immediately on exit"
+        );
+    }
 }

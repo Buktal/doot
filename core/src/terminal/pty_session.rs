@@ -13,22 +13,19 @@ use std::{
 };
 
 use doot_adapter_support::process::ManagedProcessGuard;
-use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+use portable_pty::Child;
 use uuid::Uuid;
 
 use crate::{RuntimeError, time::now_epoch_millis};
 
-#[cfg(windows)]
-use super::live_pty::find_subslice;
 use super::{
     backpressure::{SubscriberHub, TerminalSubscription},
-    live_pty::LivePty,
+    live_pty::{LivePty, open_and_spawn_pty_process, spawn_reader_thread},
     model::{
         TERMINAL_MICRO_BATCH_MAX_BYTES, TerminalPolicy, TerminalSessionInfo, TerminalSnapshot,
         TerminalStatus, TerminalStreamEvent,
     },
     scrollback::{IncrementalUtf8Decoder, ScrollbackBuffer},
-    shell::apply_clean_terminal_env,
 };
 
 /// Maximum wait for the reader/coalescer pipeline to flush trailing bytes after child exit.
@@ -37,13 +34,24 @@ const READER_DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
 /// Maximum wait after force-killing a stubborn PTY tree before settling state defensively.
 const FORCE_KILL_SETTLE_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Read chunk buffer size for blocking PTY reads.
-const PTY_READ_CHUNK_BYTES: usize = 4096;
-
 /// Bounded raw-chunk channel depth between the blocking reader thread and the micro-batch coalescer.
 const RAW_CHUNK_CHANNEL_DEPTH: usize = 64;
 
-/// Mutable metadata and bounded scrollback protected by `SessionHandle::state`.
+/// Initial configuration bundle used to construct a `SessionHandle` in `Starting` state.
+pub(crate) struct SessionSpawnSpec {
+    pub(crate) terminal_id: Uuid,
+    pub(crate) workspace_id: Uuid,
+    pub(crate) cwd: String,
+    pub(crate) relative_cwd: Option<String>,
+    pub(crate) shell: String,
+    pub(crate) explicit_shell: Option<String>,
+    pub(crate) label: String,
+    pub(crate) cols: u16,
+    pub(crate) rows: u16,
+    pub(crate) policy: TerminalPolicy,
+}
+
+/// Mutable metadata, retained natural-exit guards, and bounded scrollback protected by `SessionHandle::state`.
 struct SessionState {
     info: TerminalSessionInfo,
     relative_cwd: Option<String>,
@@ -52,6 +60,7 @@ struct SessionState {
     scrollback: ScrollbackBuffer,
     generation: u64,
     closed: bool,
+    retained_guards: Vec<ManagedProcessGuard>,
 }
 
 /// Thread-safe handle representing one managed terminal session across its create/restart/stop/close lifecycle.
@@ -61,62 +70,58 @@ pub(crate) struct SessionHandle {
     policy: TerminalPolicy,
     state: Mutex<SessionState>,
     live: Mutex<Option<Arc<LivePty>>>,
+    restart_lock: tokio::sync::Mutex<()>,
     subscribers: SubscriberHub,
     next_generation: AtomicU64,
 }
 
 impl SessionHandle {
     /// Creates a new session record in `Starting` state prior to spawning its OS PTY process.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new(
-        terminal_id: Uuid,
-        workspace_id: Uuid,
-        cwd: String,
-        relative_cwd: Option<String>,
-        shell: String,
-        explicit_shell: Option<String>,
-        label: String,
-        cols: u16,
-        rows: u16,
-        policy: TerminalPolicy,
-    ) -> Arc<Self> {
+    pub(crate) fn new(spec: SessionSpawnSpec) -> Arc<Self> {
         let now_ms = now_epoch_millis();
         let info = TerminalSessionInfo {
-            terminal_id,
-            workspace_id,
-            cwd,
-            shell,
-            label,
+            terminal_id: spec.terminal_id,
+            workspace_id: spec.workspace_id,
+            cwd: spec.cwd,
+            shell: spec.shell,
+            label: spec.label,
             status: TerminalStatus::Starting,
             pid: None,
             exit_code: None,
             exit_signal: None,
-            cols,
-            rows,
+            cols: spec.cols,
+            rows: spec.rows,
             error: None,
             created_at: now_ms,
             updated_at: now_ms,
         };
         Arc::new(Self {
-            terminal_id,
-            workspace_id,
-            policy,
+            terminal_id: spec.terminal_id,
+            workspace_id: spec.workspace_id,
+            policy: spec.policy,
             state: Mutex::new(SessionState {
                 info,
-                relative_cwd,
-                explicit_shell,
+                relative_cwd: spec.relative_cwd,
+                explicit_shell: spec.explicit_shell,
                 seq: 0,
                 scrollback: ScrollbackBuffer::new(
-                    policy.scrollback_max_lines,
-                    policy.scrollback_max_bytes,
+                    spec.policy.scrollback_max_lines,
+                    spec.policy.scrollback_max_bytes,
                 ),
                 generation: 0,
                 closed: false,
+                retained_guards: Vec::new(),
             }),
             live: Mutex::new(None),
-            subscribers: SubscriberHub::new(policy.subscriber_max_pending_bytes),
+            restart_lock: tokio::sync::Mutex::new(()),
+            subscribers: SubscriberHub::new(spec.policy.subscriber_max_pending_bytes),
             next_generation: AtomicU64::new(1),
         })
+    }
+
+    /// Serializes concurrent restart attempts targeting the same terminal session.
+    pub(crate) async fn lock_restart(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.restart_lock.lock().await
     }
 
     /// Returns the workspace identifier owning this terminal session.
@@ -161,6 +166,29 @@ impl SessionHandle {
             .is_active_pty()
     }
 
+    /// Atomically transitions a stopped/exited/errored session into `Starting` to reserve a global PTY slot.
+    pub(crate) fn reserve_restart_slot(&self) -> Result<(), RuntimeError> {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.closed {
+            return Err(RuntimeError::TerminalNotFound);
+        }
+        if state.info.status.is_active_pty() {
+            return Err(RuntimeError::TerminalSpawnFailed(
+                "终端会话已在启动或运行中".into(),
+            ));
+        }
+        state.info.status = TerminalStatus::Starting;
+        state.info.pid = None;
+        state.info.exit_code = None;
+        state.info.exit_signal = None;
+        state.info.error = None;
+        state.info.updated_at = now_epoch_millis();
+        Ok(())
+    }
+
     /// Atomically captures a sequenced snapshot and registers a live subscriber without missing deltas.
     pub(crate) fn attach(&self) -> Result<TerminalSubscription, RuntimeError> {
         let state = self
@@ -185,106 +213,41 @@ impl SessionHandle {
         self.subscribers.detach(subscription_id);
     }
 
-    /// Spawns a fresh OS PTY process for this session, attaching process-tree reclamation and reader threads.
+    /// Spawns a fresh OS PTY process for this session, attaching process-tree reclamation and I/O threads.
     pub(crate) fn spawn_pty(
         self: &Arc<Self>,
         canonical_cwd: &Path,
         shell: &str,
         emit_state_event: bool,
     ) -> Result<TerminalSessionInfo, RuntimeError> {
-        let (cols, rows) = {
-            let state = self
-                .state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if state.closed {
-                return Err(RuntimeError::TerminalNotFound);
-            }
-            (state.info.cols, state.info.rows)
-        };
-
-        let pty_system = native_pty_system();
-        let pair = pty_system
-            .openpty(PtySize {
-                rows,
-                cols,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .map_err(|error| RuntimeError::TerminalSpawnFailed(error.to_string()))?;
-
-        let mut cmd = CommandBuilder::new(shell);
-        cmd.cwd(canonical_cwd);
-        apply_clean_terminal_env(&mut cmd);
-
-        let mut child = pair
-            .slave
-            .spawn_command(cmd)
-            .map_err(|error| RuntimeError::TerminalSpawnFailed(error.to_string()))?;
-        // Drop slave immediately so EOF propagates cleanly on Unix when the shell exits.
-        drop(pair.slave);
-
-        let pid = child.process_id();
-        let process_guard = match pid {
-            Some(pid) => match ManagedProcessGuard::attach_pid(pid) {
-                Ok(guard) => Some(guard),
-                Err(error) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(RuntimeError::TerminalSpawnFailed(error));
-                }
-            },
-            None => None,
-        };
-
-        let killer = child.clone_killer();
-        let reader = pair
-            .master
-            .try_clone_reader()
-            .map_err(|error| RuntimeError::TerminalSpawnFailed(error.to_string()))?;
-        let writer = pair
-            .master
-            .take_writer()
-            .map_err(|error| RuntimeError::TerminalSpawnFailed(error.to_string()))?;
+        let (cols, rows) = self.read_dimensions_for_spawn()?;
+        let spawned = open_and_spawn_pty_process(cols, rows, canonical_cwd, shell)?;
 
         let generation = self.next_generation.fetch_add(1, Ordering::AcqRel);
         let live = Arc::new(LivePty::new(
             generation,
-            pair.master,
-            writer,
-            killer,
-            process_guard,
+            spawned.master,
+            spawned.writer,
+            spawned.killer,
+            spawned.process_guard,
         ));
 
-        let (info, seq) = {
-            let mut state = self
-                .state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if state.closed {
-                drop(state);
-                live.force_terminate_tree();
-                return Err(RuntimeError::TerminalNotFound);
-            }
-            state.generation = generation;
-            state.info.cwd = canonical_cwd.to_string_lossy().into_owned();
-            state.info.shell = shell.to_string();
-            state.info.status = TerminalStatus::Running;
-            state.info.pid = pid;
-            state.info.exit_code = None;
-            state.info.exit_signal = None;
-            state.info.error = None;
-            state.info.updated_at = now_epoch_millis();
-            state.seq = state.seq.saturating_add(1);
-            (state.info.clone(), state.seq)
-        };
+        let (info, seq) =
+            match self.commit_running_state(generation, canonical_cwd, shell, spawned.pid) {
+                Ok(committed) => committed,
+                Err(error) => {
+                    live.force_terminate_tree();
+                    return Err(error);
+                }
+            };
 
+        if let Some(previous) = self
+            .live
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .replace(Arc::clone(&live))
         {
-            let mut live_slot = self
-                .live
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            *live_slot = Some(Arc::clone(&live));
+            previous.force_terminate_tree();
         }
 
         if emit_state_event {
@@ -294,17 +257,20 @@ impl SessionHandle {
             });
         }
 
-        self.spawn_io_threads(Arc::clone(&live), reader, child);
+        self.spawn_io_threads(Arc::clone(&live), spawned.reader, spawned.child);
         Ok(info)
     }
 
-    /// Transitions the session into `Error` state (used when a restart fails validation or spawning).
+    /// Transitions the session into `Error` state unless the session has already been closed.
     pub(crate) fn mark_error(&self, message: String) -> TerminalSessionInfo {
-        let (info, seq) = {
+        let event = {
             let mut state = self
                 .state
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if state.closed {
+                return state.info.clone();
+            }
             state.info.status = TerminalStatus::Error;
             state.info.pid = None;
             state.info.error = Some(message);
@@ -313,10 +279,10 @@ impl SessionHandle {
             (state.info.clone(), state.seq)
         };
         self.subscribers.publish(TerminalStreamEvent::StateChanged {
-            session: info.clone(),
-            seq,
+            session: event.0.clone(),
+            seq: event.1,
         });
-        info
+        event.0
     }
 
     /// Writes validated UTF-8 bytes into the active PTY stdin without holding session metadata locks.
@@ -395,7 +361,7 @@ impl SessionHandle {
     }
 
     /// Gracefully stops the active PTY process and force-reclaims its OS process tree after `stop_grace_timeout`.
-    /// Retains the session record and scrollback in `Exited` state.
+    /// Also reclaims any process-tree guards retained from prior natural shell exits.
     pub(crate) async fn stop(&self) -> Result<TerminalSessionInfo, RuntimeError> {
         let live = {
             let state = self
@@ -414,10 +380,11 @@ impl SessionHandle {
         if let Some(live) = live {
             self.terminate_live_pty(&live).await;
         }
+        self.reclaim_retained_guards().await;
         Ok(self.info())
     }
 
-    /// Marks the session closed, terminates and reclaims any active PTY process tree, and closes subscribers.
+    /// Marks the session closed, terminates and reclaims any active or retained PTY process trees, and closes subscribers.
     pub(crate) async fn close(&self) {
         let (seq, live) = {
             let mut state = self
@@ -440,7 +407,89 @@ impl SessionHandle {
         if let Some(live) = live {
             self.terminate_live_pty(&live).await;
         }
+        self.reclaim_retained_guards().await;
         self.subscribers.close_all(self.terminal_id, seq);
+    }
+
+    /// Reads the configured `{cols, rows}` for a new spawn, failing if the session was already closed.
+    fn read_dimensions_for_spawn(&self) -> Result<(u16, u16), RuntimeError> {
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.closed {
+            return Err(RuntimeError::TerminalNotFound);
+        }
+        Ok((state.info.cols, state.info.rows))
+    }
+
+    /// Commits a newly spawned PTY generation into `Running` state if the session is still open.
+    fn commit_running_state(
+        &self,
+        generation: u64,
+        canonical_cwd: &Path,
+        shell: &str,
+        pid: Option<u32>,
+    ) -> Result<(TerminalSessionInfo, u64), RuntimeError> {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.closed {
+            return Err(RuntimeError::TerminalNotFound);
+        }
+        state.generation = generation;
+        state.info.cwd = canonical_cwd.to_string_lossy().into_owned();
+        state.info.shell = shell.to_string();
+        state.info.status = TerminalStatus::Running;
+        state.info.pid = pid;
+        state.info.exit_code = None;
+        state.info.exit_signal = None;
+        state.info.error = None;
+        state.info.updated_at = now_epoch_millis();
+        state.seq = state.seq.saturating_add(1);
+        Ok((state.info.clone(), state.seq))
+    }
+
+    /// Retains a natural-exit `ManagedProcessGuard` until stop/restart/close/shutdown, or reclaims immediately if closed.
+    fn retain_exited_guard(&self, guard: ManagedProcessGuard) {
+        let reclaim_now = {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if state.closed {
+                true
+            } else {
+                state.retained_guards.push(guard);
+                return;
+            }
+        };
+        if reclaim_now {
+            let _ = guard.terminate_tree();
+            guard.mark_reaped();
+        }
+    }
+
+    /// Terminates and reaps all process-tree guards retained from prior natural shell exits.
+    async fn reclaim_retained_guards(&self) {
+        let guards: Vec<ManagedProcessGuard> = {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            std::mem::take(&mut state.retained_guards)
+        };
+        if guards.is_empty() {
+            return;
+        }
+        let _ = tokio::task::spawn_blocking(move || {
+            for guard in guards {
+                let _ = guard.terminate_tree();
+                guard.mark_reaped();
+            }
+        })
+        .await;
     }
 
     /// Runs the bounded graceful-then-force-kill sequence for one `LivePty` generation.
@@ -484,57 +533,24 @@ impl SessionHandle {
     fn spawn_io_threads(
         self: &Arc<Self>,
         live: Arc<LivePty>,
-        mut reader: Box<dyn Read + Send>,
-        mut child: Box<dyn portable_pty::Child + Send + Sync>,
+        reader: Box<dyn Read + Send>,
+        child: Box<dyn Child + Send + Sync>,
     ) {
-        let short_id = &self.terminal_id.simple().to_string()[..8];
+        let short_id = self.terminal_id.simple().to_string()[..8].to_string();
         let (raw_tx, raw_rx) = mpsc::sync_channel::<Vec<u8>>(RAW_CHUNK_CHANNEL_DEPTH);
+        spawn_reader_thread(&short_id, Arc::clone(&live), reader, raw_tx);
+        self.spawn_coalescer_thread(&short_id, Arc::clone(&live), raw_rx);
+        self.spawn_waiter_thread(&short_id, live, child);
+    }
 
-        let live_for_read = Arc::clone(&live);
-        let _ = std::thread::Builder::new()
-            .name(format!("doot-pty-read-{short_id}"))
-            .spawn(move || {
-                let mut buf = [0u8; PTY_READ_CHUNK_BYTES];
-                #[cfg(windows)]
-                let mut answered_initial_dsr = false;
-                loop {
-                    match reader.read(&mut buf) {
-                        Ok(0) => break,
-                        Ok(n) => {
-                            #[cfg(windows)]
-                            let chunk = if !answered_initial_dsr {
-                                if let Some(pos) = find_subslice(&buf[..n], b"\x1b[6n") {
-                                    // `portable-pty` opens ConPTY with PSEUDOCONSOLE_INHERIT_CURSOR; answer its
-                                    // initial cursor-position probe once so the shell starts before any view attaches.
-                                    answered_initial_dsr = true;
-                                    let _ = live_for_read.write_all(b"\x1b[1;1R");
-                                    let mut stripped = Vec::with_capacity(n - 4);
-                                    stripped.extend_from_slice(&buf[..pos]);
-                                    stripped.extend_from_slice(&buf[pos + 4..n]);
-                                    stripped
-                                } else {
-                                    buf[..n].to_vec()
-                                }
-                            } else {
-                                buf[..n].to_vec()
-                            };
-                            #[cfg(not(windows))]
-                            let chunk = {
-                                let _ = &live_for_read;
-                                buf[..n].to_vec()
-                            };
-                            if !chunk.is_empty() && raw_tx.send(chunk).is_err() {
-                                break;
-                            }
-                        }
-                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                        Err(_) => break,
-                    }
-                }
-            });
-
-        let session_for_coalesce = Arc::clone(self);
-        let live_for_coalesce = Arc::clone(&live);
+    /// Launches the micro-batch UTF-8 coalescer thread converting raw PTY chunks into subscriber events.
+    fn spawn_coalescer_thread(
+        self: &Arc<Self>,
+        short_id: &str,
+        live: Arc<LivePty>,
+        raw_rx: mpsc::Receiver<Vec<u8>>,
+    ) {
+        let session = Arc::clone(self);
         let batch_window = self.policy.micro_batch_window;
         let _ = std::thread::Builder::new()
             .name(format!("doot-pty-batch-{short_id}"))
@@ -554,18 +570,25 @@ impl SessionHandle {
                         }
                     }
                     if !batch.is_empty() {
-                        session_for_coalesce.push_output(live_for_coalesce.generation, batch);
+                        session.push_output(live.generation, batch);
                     }
                 }
                 let trailing = decoder.finish();
                 if !trailing.is_empty() {
-                    session_for_coalesce.push_output(live_for_coalesce.generation, trailing);
+                    session.push_output(live.generation, trailing);
                 }
-                live_for_coalesce.mark_reader_done();
+                live.mark_reader_done();
             });
+    }
 
-        let session_for_wait = Arc::clone(self);
-        let live_for_wait = Arc::clone(&live);
+    /// Launches the child-waiter thread that drains final output and transitions the session to `Exited`.
+    fn spawn_waiter_thread(
+        self: &Arc<Self>,
+        short_id: &str,
+        live: Arc<LivePty>,
+        mut child: Box<dyn Child + Send + Sync>,
+    ) {
+        let session = Arc::clone(self);
         let _ = std::thread::Builder::new()
             .name(format!("doot-pty-wait-{short_id}"))
             .spawn(move || {
@@ -576,16 +599,14 @@ impl SessionHandle {
                     ),
                     Err(_) => (None, None),
                 };
-                live_for_wait.release_guard_after_exit();
+                if let Some(retained_guard) = live.release_guard_after_exit() {
+                    session.retain_exited_guard(retained_guard);
+                }
                 // Closing master triggers ConPTY final flush + EOF so all trailing output lands before `Exited`.
-                live_for_wait.close_pty_handles();
-                live_for_wait.wait_reader_drained(READER_DRAIN_TIMEOUT);
-                session_for_wait.finish_generation(
-                    live_for_wait.generation,
-                    exit_code,
-                    exit_signal,
-                );
-                live_for_wait.mark_exited();
+                live.close_pty_handles();
+                live.wait_reader_drained(READER_DRAIN_TIMEOUT);
+                session.finish_generation(live.generation, exit_code, exit_signal);
+                live.mark_exited();
             });
     }
 

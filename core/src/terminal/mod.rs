@@ -23,5 +23,5 @@ pub use model::{
 pub use scrollback::ScrollbackBuffer;
 pub use shell::{
     is_valid_terminal_shell, normalize_terminal_shell_input, resolve_terminal_shell,
-    resolve_terminal_shell_with,
+    resolve_terminal_shell_with, strip_outer_quotes,
 };
