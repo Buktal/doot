@@ -111,6 +111,19 @@ export function isImeComposing(event: KeyboardEvent): boolean {
   return event.isComposing || event.keyCode === 229;
 }
 
+// Checks whether a keyboard event is an IME-safe platform Mod+Enter submit chord (Cmd+Enter on macOS, Ctrl+Enter elsewhere).
+export function isModEnterSubmit(
+  event: KeyboardEvent,
+  platform: HostPlatform,
+): boolean {
+  if (isImeComposing(event) || event.altKey || event.key !== "Enter") {
+    return false;
+  }
+  return platform === "macos"
+    ? event.metaKey && !event.ctrlKey
+    : event.ctrlKey && !event.metaKey;
+}
+
 // Formats a shortcut spec into platform-conventional key labels for UI display.
 export function formatShortcutKeys(
   spec: ShortcutSpec,

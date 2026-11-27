@@ -3,6 +3,10 @@
 
 use crate::diagnostics::UNSUPPORTED_DATA_VERSION_SUMMARY;
 
+/// Machine-readable error marker prefixed on IPC failures caused by an active workspace write lease.
+/// Mirrored by `WRITE_LEASE_BUSY_ERROR_CODE` in `apps/desktop/ui/features/git/gitModel.ts`.
+pub const WRITE_LEASE_BUSY_ERROR_CODE: &str = "[DOOT_WRITE_LEASE_BUSY]";
+
 /// Represents all recoverable and startup errors surfaced by `AgentRuntime`.
 /// Each variant maps to a controlled summary string for host dialogs and structured logs.
 #[derive(Debug, thiserror::Error)]
@@ -110,6 +114,14 @@ pub enum RuntimeError {
 }
 
 impl RuntimeError {
+    /// Returns an optional machine-readable error code marker for structured host/UI classification.
+    pub fn error_code(&self) -> Option<&'static str> {
+        match self {
+            Self::GitWriteLeaseBusy => Some(WRITE_LEASE_BUSY_ERROR_CODE),
+            _ => None,
+        }
+    }
+
     /// Returns the controlled summary for diagnostics, dropping dynamic payloads.
     pub fn summary(&self) -> &'static str {
         match self {

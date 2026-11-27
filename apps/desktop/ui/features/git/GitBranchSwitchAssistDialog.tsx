@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  CheckCircle2,
   GitBranch,
   Lock,
 } from "lucide-react";
@@ -28,7 +29,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { useShellStore } from "@/features/shell/shellStore";
 import { WorkspaceFileIcon } from "@/features/workspace-pane/files/WorkspaceFileIcon";
-import { isImeComposing } from "@/lib/shortcuts";
+import { isModEnterSubmit } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { getGitChangeBadgeMeta, splitChangePath } from "./gitModel";
 import { gitWorkflowStore, useGitWorkflowStore } from "./gitWorkflowStore";
@@ -84,12 +85,7 @@ export function GitBranchSwitchAssistDialog({
 
   // Supports IME-safe Mod+Enter submission directly from the commit message textarea.
   const handleTextareaKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (isImeComposing(event.nativeEvent)) return;
-    const modPressed =
-      platform === "macos"
-        ? event.metaKey && !event.ctrlKey
-        : event.ctrlKey && !event.metaKey;
-    if (modPressed && event.key === "Enter" && canCommitAndSwitch) {
+    if (isModEnterSubmit(event.nativeEvent, platform) && canCommitAndSwitch) {
       event.preventDefault();
       void gitWorkflowStore
         .getState()
@@ -403,6 +399,100 @@ export function GitBranchSwitchAssistDialog({
               </div>
             </DialogFooter>
           </form>
+        </DialogContent>
+      )}
+
+      {step === "retry-switch" && context && (
+        <DialogContent
+          data-testid="git-switch-assist-retry-dialog"
+          className="max-w-lg gap-0 overflow-hidden rounded-2xl border border-border bg-popover p-0 text-popover-foreground ring-0"
+        >
+          <DialogHeader className="gap-1.5 px-6 pt-5 pb-4">
+            <DialogTitle className="text-ui-lg font-medium text-foreground">
+              {t("git.switchAssistRetryTitle")}
+            </DialogTitle>
+            <DialogDescription className="text-ui-sm text-muted-foreground">
+              {t("git.switchAssistCommitSucceededNotice", {
+                branch: context.targetBranch,
+              })}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col gap-4 px-6 pb-6">
+            <Alert className="flex items-start gap-2.5 rounded-xl border border-success bg-success-surface py-2.5 text-success-surface-foreground">
+              <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
+              <AlertDescription className="text-ui-sm text-success-surface-foreground">
+                {t("git.switchAssistCommitSucceededNotice", {
+                  branch: context.targetBranch,
+                })}
+              </AlertDescription>
+            </Alert>
+
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-panel px-3.5 py-2.5 text-ui-sm">
+              <span className="text-muted-foreground">
+                {t("git.switchAssistRouteLabel")}
+              </span>
+              <div className="flex min-w-0 items-center gap-1.5 font-mono text-ui-sm text-foreground">
+                <GitBranch className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="max-w-32 truncate">
+                  {currentBranchDisplay}
+                </span>
+                <ArrowRight className="size-3.5 shrink-0 text-subtle-foreground" />
+                <span className="max-w-32 truncate font-medium">
+                  {context.targetBranch}
+                </span>
+              </div>
+            </div>
+
+            {effectiveWriteLeaseBusy && (
+              <Alert className="flex items-start gap-2.5 rounded-xl border border-warning bg-warning-surface py-2.5 text-warning-surface-foreground">
+                <Lock className="mt-0.5 size-4 shrink-0 text-warning" />
+                <AlertDescription className="text-ui-sm text-warning-surface-foreground">
+                  {t("git.errorWriteLeaseBusy")}
+                </AlertDescription>
+              </Alert>
+            )}
+
+            {localizedError && (
+              <Alert
+                variant="destructive"
+                data-testid="git-switch-assist-error"
+                className="flex items-start gap-2 rounded-xl border border-destructive bg-destructive-surface py-2.5 text-destructive-surface-foreground"
+              >
+                <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                <AlertDescription className="text-ui-sm whitespace-pre-wrap break-words text-destructive-surface-foreground">
+                  {localizedError}
+                </AlertDescription>
+              </Alert>
+            )}
+
+            <DialogFooter className="mx-0 mb-0 border-0 bg-transparent p-0 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={mutationPending}
+                onClick={() =>
+                  gitWorkflowStore.getState().closeSwitchAssistDialog()
+                }
+              >
+                {t("deleteThreadDialog.cancel")}
+              </Button>
+              <Button
+                type="button"
+                data-testid="git-switch-assist-retry-switch"
+                disabled={mutationPending || effectiveWriteLeaseBusy}
+                onClick={() =>
+                  void gitWorkflowStore.getState().retrySwitchAssistBranch({
+                    writeLeaseBusy: effectiveWriteLeaseBusy,
+                  })
+                }
+                className="gap-1.5"
+              >
+                {mutationPending && <Spinner className="size-3.5" />}
+                <span>{t("git.switchAssistRetryAction")}</span>
+              </Button>
+            </DialogFooter>
+          </div>
         </DialogContent>
       )}
     </Dialog>

@@ -272,6 +272,7 @@ export function useWorkspaceFileTree(params: {
   // Refreshes visible loaded directories silently when the desktop window regains focus.
   useEffect(() => {
     if (!workspaceId || typeof window === "undefined") return;
+    // Silently refreshes visible loaded directories when the window regains focus.
     const handleFocus = () => {
       const visibleDirs = getVisibleLoadedDirs(
         stateRef.current.loadedDirs,

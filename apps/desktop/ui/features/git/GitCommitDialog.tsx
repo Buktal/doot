@@ -6,14 +6,12 @@
 import {
   AlertCircle,
   AlertTriangle,
-  GitBranch,
   GitCommitHorizontal,
   Lock,
 } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -27,13 +25,13 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { useShellStore } from "@/features/shell/shellStore";
-import { isImeComposing } from "@/lib/shortcuts";
+import { isModEnterSubmit } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+import { GitBranchSwitcher } from "./GitBranchSwitcher";
 import {
   computeCommitScopeSummary,
   evaluateCommitSubmitGuard,
   hasGitIdentity,
-  resolveGitBranchLabel,
 } from "./gitWorkflowModel";
 import { gitWorkflowStore, useGitWorkflowStore } from "./gitWorkflowStore";
 import { useWorkspaceGitStore } from "./workspaceGitStore";
@@ -57,10 +55,6 @@ export function GitCommitDialog({ writeLeaseBusy }: GitCommitDialogProps) {
   const errorDetail = useGitWorkflowStore((state) => state.commitError);
   const mutationPending = useGitWorkflowStore((state) => state.mutationPending);
 
-  const headInfo = useMemo(
-    () => resolveGitBranchLabel(status?.summary ?? null),
-    [status?.summary],
-  );
   const scope = useMemo(
     () => computeCommitScopeSummary(status, includeUnstaged),
     [includeUnstaged, status],
@@ -84,10 +78,6 @@ export function GitCommitDialog({ writeLeaseBusy }: GitCommitDialogProps) {
   const effectiveWriteLeaseBusy = Boolean(
     writeLeaseBusy || summary?.writeLeaseBusy,
   );
-
-  const branchDisplay = headInfo.isDetached
-    ? t("git.detachedHeadLabel", { shortOid: headInfo.shortOid ?? "" })
-    : headInfo.label || t("git.branchFallbackLabel");
   const shortcutHint = platform === "macos" ? "⌘+Enter" : "Ctrl+Enter";
 
   // Submits the local commit while preserving the draft on failure.
@@ -101,12 +91,7 @@ export function GitCommitDialog({ writeLeaseBusy }: GitCommitDialogProps) {
 
   // Supports IME-safe Mod+Enter submission inside the multiline commit textarea.
   const handleTextareaKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (isImeComposing(event.nativeEvent)) return;
-    const modPressed =
-      platform === "macos"
-        ? event.metaKey && !event.ctrlKey
-        : event.ctrlKey && !event.metaKey;
-    if (modPressed && event.key === "Enter" && guard.canSubmit) {
+    if (isModEnterSubmit(event.nativeEvent, platform) && guard.canSubmit) {
       event.preventDefault();
       void gitWorkflowStore
         .getState()
@@ -135,13 +120,10 @@ export function GitCommitDialog({ writeLeaseBusy }: GitCommitDialogProps) {
               <GitCommitHorizontal className="size-4 text-muted-foreground" />
               <span>{t("git.commitDialogTitle")}</span>
             </DialogTitle>
-            <Badge
-              variant="secondary"
-              className="h-6 max-w-48 gap-1.5 rounded-md border border-border-subtle bg-surface px-2 font-mono text-ui-xs font-normal text-muted-foreground"
-            >
-              <GitBranch className="size-3 shrink-0" />
-              <span className="truncate">{branchDisplay}</span>
-            </Badge>
+            <GitBranchSwitcher
+              variant="dialog"
+              writeLeaseBusy={effectiveWriteLeaseBusy}
+            />
           </div>
           <DialogDescription className="text-ui-sm text-muted-foreground">
             {t("git.commitDialogDescription")}

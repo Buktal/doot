@@ -392,7 +392,13 @@ export function hasActiveMutatingTurnForWorkspace(
   return false;
 }
 
-// Detects whether an error returned by the host represents an active workspace write-lease conflict.
+/**
+ * Machine-readable error marker emitted by Rust host IPC for active workspace write-lease conflicts.
+ * Mirrors `WRITE_LEASE_BUSY_ERROR_CODE` in `core/src/error.rs`.
+ */
+export const WRITE_LEASE_BUSY_ERROR_CODE = "[DOOT_WRITE_LEASE_BUSY]";
+
+// Detects whether an error returned by the host carries the structured workspace write-lease busy code.
 export function isWriteLeaseBusyError(error: unknown): boolean {
   const text =
     error instanceof Error
@@ -400,12 +406,7 @@ export function isWriteLeaseBusyError(error: unknown): boolean {
       : typeof error === "string"
         ? error
         : String(error);
-  const lower = text.toLowerCase();
-  return (
-    text.includes("Agent 写入轮次") ||
-    lower.includes("write_lease_busy") ||
-    lower.includes("write lease")
-  );
+  return text.includes(WRITE_LEASE_BUSY_ERROR_CODE);
 }
 
 // Combines backend snapshot write-lease state, live mutating turn projections, and recent write-lease rejections.

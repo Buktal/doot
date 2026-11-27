@@ -19,6 +19,9 @@ import type {
 import { previewStore } from "./store";
 
 const PREVIEW_GIT_DIFF_LIMIT_BYTES = 8 * 1024 * 1024;
+/** Mirrors `WRITE_LEASE_BUSY_ERROR_CODE` in `core/src/error.rs`. */
+const PREVIEW_WRITE_LEASE_BUSY_ERROR =
+  "[DOOT_WRITE_LEASE_BUSY] 当前工作区有正在执行的 Agent 写入轮次，请等待完成或停止后再执行 Git 写操作";
 
 export interface PreviewGitWorkspaceSeed {
   summary?: Partial<GitStatusSummary>;
@@ -226,9 +229,7 @@ export function previewStageGitFiles(params: {
 }): GitStatusSnapshot {
   const state = getOrCreateGitState(params.workspaceId);
   if (state.summary.writeLeaseBusy) {
-    throw new Error(
-      "当前工作区有正在执行的 Agent 写入轮次，请等待完成或停止后再执行 Git 写操作",
-    );
+    throw new Error(PREVIEW_WRITE_LEASE_BUSY_ERROR);
   }
   const targets = new Set(params.paths);
   const remainingUnstaged: GitChangeEntry[] = [];
@@ -264,9 +265,7 @@ export function previewUnstageGitFiles(params: {
 }): GitStatusSnapshot {
   const state = getOrCreateGitState(params.workspaceId);
   if (state.summary.writeLeaseBusy) {
-    throw new Error(
-      "当前工作区有正在执行的 Agent 写入轮次，请等待完成或停止后再执行 Git 写操作",
-    );
+    throw new Error(PREVIEW_WRITE_LEASE_BUSY_ERROR);
   }
   const targets = new Set(params.paths);
   const remainingStaged: GitChangeEntry[] = [];
@@ -299,9 +298,7 @@ export function previewCommitGitChanges(
 ): GitCommitResult {
   const state = getOrCreateGitState(request.workspaceId);
   if (state.summary.writeLeaseBusy) {
-    throw new Error(
-      "当前工作区有正在执行的 Agent 写入轮次，请等待完成或停止后再执行 Git 写操作",
-    );
+    throw new Error(PREVIEW_WRITE_LEASE_BUSY_ERROR);
   }
   if (!request.message.trim()) {
     throw new Error("提交说明不能为空");
@@ -354,9 +351,7 @@ export function previewSwitchGitBranch(params: {
 }): GitBranchMutationResult {
   const state = getOrCreateGitState(params.workspaceId);
   if (state.summary.writeLeaseBusy) {
-    throw new Error(
-      "当前工作区有正在执行的 Agent 写入轮次，请等待完成或停止后再执行 Git 写操作",
-    );
+    throw new Error(PREVIEW_WRITE_LEASE_BUSY_ERROR);
   }
   const name = params.branchName.trim();
   const exists = state.branches.some((branch) => branch.name === name);
@@ -414,9 +409,7 @@ export function previewCreateGitBranch(params: {
 }): GitBranchMutationResult {
   const state = getOrCreateGitState(params.workspaceId);
   if (state.summary.writeLeaseBusy) {
-    throw new Error(
-      "当前工作区有正在执行的 Agent 写入轮次，请等待完成或停止后再执行 Git 写操作",
-    );
+    throw new Error(PREVIEW_WRITE_LEASE_BUSY_ERROR);
   }
   const name = params.branchName.trim();
   if (!name || name.includes("..")) {

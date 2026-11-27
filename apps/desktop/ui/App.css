@@ -362,6 +362,8 @@ body {
   --diffs-header-font-family: var(--font-sans);
   --diffs-font-size: var(--code-font-size);
   --diffs-line-height: var(--code-line-height);
+  --code-header-font-size: calc(var(--ui-font-size) - 2px);
+  --code-separator-font-size: calc(var(--ui-font-size) - 3px);
   --diffs-bg: var(--background);
   --diffs-light-bg: var(--background);
   --diffs-dark-bg: var(--background);

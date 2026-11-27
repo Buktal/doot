@@ -1,0 +1,272 @@
+/**
+ * Diff viewer header toolbar for `GitDiffViewerPane`.
+ * Displays file metadata, change badge, line stats, unified/split toggle, line-wrap toggle,
+ * stage/unstage CTA, external open, and optional narrow-mode close button.
+ */
+import {
+  Columns2,
+  ExternalLink,
+  Minus,
+  Plus,
+  Rows3,
+  WrapText,
+  X,
+} from "lucide-react";
+import { useTranslation } from "react-i18next";
+import type { GitChangeEntry, GitDiffScope } from "@/agent/types";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  type GitDiffViewStyle,
+  getGitChangeBadgeMeta,
+  splitChangePath,
+} from "@/features/git";
+import { WorkspaceFileIcon } from "@/features/workspace-pane/files/WorkspaceFileIcon";
+import { cn } from "@/lib/utils";
+
+export interface GitDiffViewerHeaderProps {
+  entry: GitChangeEntry;
+  scope: GitDiffScope;
+  displayPath: string;
+  highLineMode: boolean;
+  showDiffLayoutControls: boolean;
+  showWrapControl: boolean;
+  canOpenWorkspaceFile: boolean;
+  diffStyle: GitDiffViewStyle;
+  wrapLines: boolean;
+  writeLeaseBusy: boolean;
+  mutating: boolean;
+  onDiffStyleChange: (style: GitDiffViewStyle) => void;
+  onToggleWrapLines: () => void;
+  onToggleStageEntry: (entry: GitChangeEntry) => void;
+  onOpenExternal: (entry: GitChangeEntry) => void;
+  onCloseDiff?: () => void;
+}
+
+// Renders the single-file diff viewer header bar and action controls.
+export function GitDiffViewerHeader({
+  entry,
+  scope,
+  displayPath,
+  highLineMode,
+  showDiffLayoutControls,
+  showWrapControl,
+  canOpenWorkspaceFile,
+  diffStyle,
+  wrapLines,
+  writeLeaseBusy,
+  mutating,
+  onDiffStyleChange,
+  onToggleWrapLines,
+  onToggleStageEntry,
+  onOpenExternal,
+  onCloseDiff,
+}: GitDiffViewerHeaderProps) {
+  const { t } = useTranslation();
+  const { fileName, parentDir } = splitChangePath(displayPath);
+  const badge = getGitChangeBadgeMeta(entry.kind);
+  const isStagedScope = scope === "staged";
+  const stageDisabled = writeLeaseBusy || mutating;
+  const stageLabel = isStagedScope ? t("git.unstageFile") : t("git.stageFile");
+  const stageTooltip = writeLeaseBusy
+    ? t("git.writeLeaseBlockedTooltip")
+    : stageLabel;
+
+  return (
+    <header className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-3">
+      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+        <WorkspaceFileIcon
+          name={fileName}
+          kind="file"
+          className="size-3.5 shrink-0"
+        />
+        <div
+          title={displayPath}
+          className="flex min-w-0 items-baseline gap-1.5 overflow-hidden"
+        >
+          <span className="shrink-0 truncate font-mono text-ui-sm font-medium text-foreground">
+            {fileName}
+          </span>
+          {parentDir && (
+            <span className="min-w-0 truncate font-mono text-ui-xs text-muted-foreground">
+              {parentDir}
+            </span>
+          )}
+        </div>
+
+        <span
+          className={cn(
+            "shrink-0 font-mono text-ui-xs font-semibold",
+            badge.colorClass,
+          )}
+        >
+          {badge.letter}
+        </span>
+
+        {!entry.isBinary && (entry.additions > 0 || entry.deletions > 0) && (
+          <span className="flex shrink-0 items-center gap-1 font-mono text-ui-xs tabular-nums">
+            {entry.additions > 0 && (
+              <span className="text-git-added">+{entry.additions}</span>
+            )}
+            {entry.deletions > 0 && (
+              <span className="text-git-deleted">-{entry.deletions}</span>
+            )}
+          </span>
+        )}
+
+        {highLineMode && (
+          <Badge
+            variant="secondary"
+            className="h-5 shrink-0 rounded-sm border border-border-subtle bg-surface px-1.5 text-ui-xs font-normal text-muted-foreground"
+          >
+            {t("files.plainTextHighLineBadge")}
+          </Badge>
+        )}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1">
+        {showDiffLayoutControls && (
+          <ToggleGroup
+            value={[diffStyle]}
+            onValueChange={(next) => {
+              const chosen = next[0];
+              if (chosen === "unified" || chosen === "split") {
+                onDiffStyleChange(chosen);
+              }
+            }}
+            spacing={0}
+            className="rounded-md border border-border-subtle bg-surface p-0.5"
+          >
+            <ToggleGroupItem
+              value="unified"
+              data-testid="git-diff-style-unified"
+              aria-label={t("git.diffStyleUnified")}
+              className={cn(
+                "h-6 gap-1 rounded-sm px-2 text-ui-xs font-medium text-muted-foreground hover:text-foreground",
+                diffStyle === "unified" && "bg-selected text-foreground",
+              )}
+            >
+              <Rows3 className="size-3" />
+              <span>{t("git.diffStyleUnified")}</span>
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="split"
+              data-testid="git-diff-style-split"
+              aria-label={t("git.diffStyleSplit")}
+              className={cn(
+                "h-6 gap-1 rounded-sm px-2 text-ui-xs font-medium text-muted-foreground hover:text-foreground",
+                diffStyle === "split" && "bg-selected text-foreground",
+              )}
+            >
+              <Columns2 className="size-3" />
+              <span>{t("git.diffStyleSplit")}</span>
+            </ToggleGroupItem>
+          </ToggleGroup>
+        )}
+
+        {showWrapControl && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  data-testid="git-diff-toggle-wrap"
+                  aria-label={t("files.toggleWrap")}
+                  aria-pressed={wrapLines}
+                  onClick={onToggleWrapLines}
+                  className={cn(
+                    "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                    wrapLines && "bg-selected text-foreground",
+                  )}
+                />
+              }
+            >
+              <WrapText className="size-3.5" />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              <span className="text-ui-sm">{t("files.toggleWrap")}</span>
+            </TooltipContent>
+          </Tooltip>
+        )}
+
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                data-testid="git-diff-stage-button"
+                disabled={stageDisabled}
+                onClick={() => onToggleStageEntry(entry)}
+                className="gap-1 px-2 text-ui-xs"
+              />
+            }
+          >
+            {isStagedScope ? (
+              <Minus className="size-3" />
+            ) : (
+              <Plus className="size-3" />
+            )}
+            <span>{stageLabel}</span>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            <span className="text-ui-sm">{stageTooltip}</span>
+          </TooltipContent>
+        </Tooltip>
+
+        {canOpenWorkspaceFile && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={t("files.openExternal")}
+                  onClick={() => onOpenExternal(entry)}
+                  className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                />
+              }
+            >
+              <ExternalLink className="size-3.5" />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              <span className="text-ui-sm">{t("files.openExternal")}</span>
+            </TooltipContent>
+          </Tooltip>
+        )}
+
+        {onCloseDiff && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={t("git.closeDiff")}
+                  onClick={onCloseDiff}
+                  className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                />
+              }
+            >
+              <X className="size-3.5" />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              <span className="text-ui-sm">{t("git.closeDiff")}</span>
+            </TooltipContent>
+          </Tooltip>
+        )}
+      </div>
+    </header>
+  );
+}

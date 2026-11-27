@@ -138,7 +138,7 @@ pub(super) fn validate_single_reference(
 }
 
 /// Returns whether a trimmed relative path denotes the workspace root directory itself.
-fn is_root_relative_spec(trimmed: &str) -> bool {
+pub(crate) fn is_root_relative_spec(trimmed: &str) -> bool {
     trimmed.is_empty() || trimmed == "." || trimmed == "./" || trimmed == ".\\"
 }
 

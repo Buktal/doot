@@ -16,6 +16,7 @@ mod settings;
 mod shell_ipc;
 mod startup;
 mod window_state;
+mod workspace_files_ipc;
 
 /// Builds the desktop host with the single-instance plugin registered before other plugins.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -75,11 +76,11 @@ pub fn run() {
             ipc::agent_register_workspace,
             ipc::agent_relocate_workspace,
             ipc::agent_remove_workspace,
-            ipc::agent_search_workspace_files,
-            ipc::agent_validate_workspace_references,
-            ipc::agent_list_workspace_directory,
-            ipc::agent_read_workspace_file_preview,
-            ipc::agent_watch_workspace_directories,
+            workspace_files_ipc::agent_search_workspace_files,
+            workspace_files_ipc::agent_validate_workspace_references,
+            workspace_files_ipc::agent_list_workspace_directory,
+            workspace_files_ipc::agent_read_workspace_file_preview,
+            workspace_files_ipc::agent_watch_workspace_directories,
             git_ipc::agent_git_status,
             git_ipc::agent_git_diff,
             git_ipc::agent_git_stage_files,

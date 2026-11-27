@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use doot_agent_runtime::{AgentRuntime, RuntimeError, diagnostics, model::PermissionMode};
+use doot_agent_runtime::{AgentRuntime, model::PermissionMode};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State, Theme, WebviewWindow, window::Color};
 use tauri_plugin_dialog::{DialogExt, FilePath};
@@ -12,6 +12,7 @@ use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use crate::{
+    ipc::ipc_error,
     local_logs::LocalLogs,
     settings::{DesktopSettings, LanguagePreference, SettingsStore, ThemePreference},
     startup::require_main_window,
@@ -209,12 +210,6 @@ pub fn shell_open_log_dir(window: WebviewWindow) -> Result<(), &'static str> {
         .map_err(|_| "无法打开本地日志目录")
 }
 
-/// Maps a workspace boundary or runtime failure to a numbered diagnostic error string for shell IPC.
-fn workspace_shell_error(error: RuntimeError) -> String {
-    let id = diagnostics::failure(diagnostics::stage::RUNTIME, error.summary());
-    diagnostics::numbered_message(error, id)
-}
-
 /// Opens a registered workspace file or directory with the OS default application after enforcing the workspace path boundary.
 #[tauri::command]
 pub async fn shell_open_workspace_path(
@@ -227,7 +222,7 @@ pub async fn shell_open_workspace_path(
     let canonical = runtime
         .resolve_workspace_entry_path(workspace_id, relative_path)
         .await
-        .map_err(workspace_shell_error)?;
+        .map_err(ipc_error)?;
     window
         .app_handle()
         .opener()
@@ -247,7 +242,7 @@ pub async fn shell_reveal_workspace_path(
     let canonical = runtime
         .resolve_workspace_entry_path(workspace_id, relative_path)
         .await
-        .map_err(workspace_shell_error)?;
+        .map_err(ipc_error)?;
     window
         .app_handle()
         .opener()

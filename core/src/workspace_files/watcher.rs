@@ -20,7 +20,7 @@ use crate::{RuntimeError, model::WorkspaceDirectoriesChangedEvent};
 
 use super::{
     canonicalize_workspace_root,
-    validate::{parse_safe_relative_path, resolve_workspace_directory_path},
+    validate::{is_root_relative_spec, parse_safe_relative_path, resolve_workspace_directory_path},
 };
 
 /// Upper bound on simultaneously watched expanded directories for the active workspace.
@@ -233,7 +233,7 @@ fn resolve_desired_watch_dirs(
     let mut desired = HashMap::new();
     for raw in relative_dirs {
         let trimmed = raw.trim();
-        let is_root = trimmed.is_empty() || trimmed == "." || trimmed == "./" || trimmed == ".\\";
+        let is_root = is_root_relative_spec(trimmed);
         if !is_root && parse_safe_relative_path(trimmed).is_none() {
             return Err(RuntimeError::InvalidWorkspacePath);
         }

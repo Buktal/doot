@@ -1,62 +1,35 @@
 /**
  * Complete Changes workbench view mounted in `WorkspaceSidePane`'s `changesSlot`.
- * Combines ZCode-style unstaged/staged source switching, batch & per-file staging,
- * virtualized change list, unified `<CodeView>` diff viewer, active write-lease protection,
- * and graceful shadcn `<Empty>` states for clean trees, plain folders, and missing `git` CLI.
+ * Combines unstaged/staged source switching, batch & per-file staging, virtualized change list,
+ * unified `<CodeView>` diff viewer, active write-lease protection, and graceful empty states.
  */
-import {
-  AlertCircle,
-  CheckCircle2,
-  FolderGit2,
-  FolderOpen,
-  GitBranch,
-  GitCommitHorizontal,
-  Lock,
-  Minus,
-  Plus,
-  RefreshCw,
-  Terminal,
-  X,
-} from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { openWorkspacePath, revealWorkspacePath } from "@/agent/shell";
 import type { GitChangeEntry, Workspace } from "@/agent/types";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
-import { Spinner } from "@/components/ui/spinner";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import {
   gitWorkflowStore,
   useWorkspaceGitStore,
   workspaceGitStore,
 } from "@/features/git";
 import { useShellStore } from "@/features/shell/shellStore";
-import { sanitizePreviewErrorMessage } from "@/features/workspace-pane/files/filePreviewModel";
-import { joinWorkspaceAbsolutePath } from "@/features/workspace-pane/files/fileTreeModel";
-import { cn } from "@/lib/utils";
+import { useWideSplitPane } from "../useWideSplitPane";
+import { useWorkspacePathActions } from "../useWorkspacePathActions";
 import { GitChangeList } from "./GitChangeList";
 import { GitDiffViewerPane } from "./GitDiffViewerPane";
-
-const WIDE_SPLIT_BREAKPOINT_PX = 560;
+import {
+  ChangesCleanTreeState,
+  ChangesEmptyScopeState,
+  ChangesErrorState,
+  ChangesLoadingState,
+  ChangesNoWorkspaceState,
+  ChangesUnavailableState,
+} from "./WorkspaceChangesEmptyStates";
+import { WorkspaceChangesToolbar } from "./WorkspaceChangesToolbar";
 
 export interface WorkspaceChangesPaneProps {
   workspace: Workspace | null;
@@ -89,21 +62,12 @@ export function WorkspaceChangesPane({
   const diffError = useWorkspaceGitStore((state) => state.diffError);
   const activeDiff = useWorkspaceGitStore((state) => state.activeDiff);
 
-  const [isWideLayout, setIsWideLayout] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-
-  // Adapts change-list + diff split cleanly between horizontal (wide) and vertical (narrow) layouts.
-  useEffect(() => {
-    const element = containerRef.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
-    const syncWidth = () => {
-      setIsWideLayout(element.clientWidth >= WIDE_SPLIT_BREAKPOINT_PX);
-    };
-    syncWidth();
-    const observer = new ResizeObserver(syncWidth);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  const { containerRef, isWideLayout } = useWideSplitPane();
+  const pathActions = useWorkspacePathActions({
+    workspace,
+    onNotice: setNoticeMessage,
+    onError: setErrorMessage,
+  });
 
   const unstagedEntries = status?.unstaged ?? [];
   const stagedEntries = status?.staged ?? [];
@@ -169,42 +133,23 @@ export function WorkspaceChangesPane({
 
   // Opens the changed file in the OS default application via the host path boundary.
   const handleOpenExternal = useCallback(
-    (entry: GitChangeEntry) => {
-      if (!workspace || !entry.workspaceRelativePath) return;
-      void openWorkspacePath({
-        workspaceId: workspace.id,
-        relativePath: entry.workspaceRelativePath,
-      }).catch((err) =>
-        setErrorMessage(sanitizePreviewErrorMessage(err, workspace.path)),
-      );
-    },
-    [setErrorMessage, workspace],
+    (entry: GitChangeEntry) =>
+      pathActions.openPathExternal(entry.workspaceRelativePath),
+    [pathActions],
   );
 
   // Reveals the changed file in the OS file manager via the host path boundary.
   const handleRevealInFileManager = useCallback(
-    (entry: GitChangeEntry) => {
-      if (!workspace || !entry.workspaceRelativePath) return;
-      void revealWorkspacePath({
-        workspaceId: workspace.id,
-        relativePath: entry.workspaceRelativePath,
-      }).catch((err) =>
-        setErrorMessage(sanitizePreviewErrorMessage(err, workspace.path)),
-      );
-    },
-    [setErrorMessage, workspace],
+    (entry: GitChangeEntry) =>
+      pathActions.revealPathInFileManager(entry.workspaceRelativePath),
+    [pathActions],
   );
 
   // Copies the workspace-relative (or repo-relative fallback) POSIX path to clipboard.
   const handleCopyRelativePath = useCallback(
-    (entry: GitChangeEntry) => {
-      const target = entry.workspaceRelativePath ?? entry.path;
-      void navigator.clipboard
-        .writeText(target)
-        .then(() => setNoticeMessage(t("files.copiedRelativePath")))
-        .catch(() => setErrorMessage(t("files.copyFailed")));
-    },
-    [setErrorMessage, setNoticeMessage, t],
+    (entry: GitChangeEntry) =>
+      pathActions.copyRelativePath(entry.workspaceRelativePath ?? entry.path),
+    [pathActions],
   );
 
   // Copies the native absolute path to clipboard using repoRoot or workspace path.
@@ -215,14 +160,12 @@ export function WorkspaceChangesPane({
         entry.workspaceRelativePath !== null
           ? workspace.path
           : (status?.summary.repoRoot ?? workspace.path);
-      const rel = entry.workspaceRelativePath ?? entry.path;
-      const absolutePath = joinWorkspaceAbsolutePath(baseRoot, rel);
-      void navigator.clipboard
-        .writeText(absolutePath)
-        .then(() => setNoticeMessage(t("files.copiedAbsolutePath")))
-        .catch(() => setErrorMessage(t("files.copyFailed")));
+      pathActions.copyAbsolutePath(
+        entry.workspaceRelativePath ?? entry.path,
+        baseRoot,
+      );
     },
-    [setErrorMessage, setNoticeMessage, status?.summary.repoRoot, t, workspace],
+    [pathActions, status?.summary.repoRoot, workspace],
   );
 
   // Retries loading the currently selected file's diff.
@@ -233,362 +176,62 @@ export function WorkspaceChangesPane({
       .refreshStatus({ silent: true, invalidateDiffs: true });
   }, [selectedPath]);
 
-  if (!workspace) {
-    return (
-      <Empty data-testid="workspace-changes-no-workspace">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <FolderOpen className="size-4" />
-          </EmptyMedia>
-          <EmptyTitle className="text-ui-control font-medium text-foreground">
-            {t("sidePane.noWorkspaceTitle")}
-          </EmptyTitle>
-          <EmptyDescription className="text-ui-sm text-muted-foreground">
-            {t("sidePane.noWorkspaceDescription")}
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
-
-  if (loading && !status) {
-    return (
-      <div
-        data-testid="workspace-changes-loading"
-        className="flex min-h-0 flex-1 items-center justify-center gap-2 text-ui-sm text-muted-foreground"
-      >
-        <Spinner className="size-4" />
-        <span>{t("git.loadingStatus")}</span>
-      </div>
-    );
-  }
-
+  if (!workspace) return <ChangesNoWorkspaceState />;
+  if (loading && !status) return <ChangesLoadingState />;
   if (error && !status) {
-    return (
-      <Empty data-testid="workspace-changes-error">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <AlertCircle className="size-4 text-destructive" />
-          </EmptyMedia>
-          <EmptyTitle className="text-ui-control font-medium text-foreground">
-            {t("git.statusErrorTitle")}
-          </EmptyTitle>
-          <EmptyDescription className="text-ui-sm text-muted-foreground">
-            {error}
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleManualRefresh}
-            className="gap-1.5"
-          >
-            <RefreshCw className="size-3.5" />
-            <span>{t("files.retry")}</span>
-          </Button>
-        </EmptyContent>
-      </Empty>
-    );
+    return <ChangesErrorState error={error} onRetry={handleManualRefresh} />;
   }
-
   if (status && !status.summary.available) {
-    const reason = status.summary.reason;
-    const isGitUnavailable = reason === "git_unavailable";
-    const isNotRepo = reason === "not_repository";
     return (
-      <Empty
-        data-testid={`workspace-changes-unavailable-${reason ?? "unknown"}`}
-      >
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            {isGitUnavailable ? (
-              <Terminal className="size-4" />
-            ) : isNotRepo ? (
-              <FolderGit2 className="size-4" />
-            ) : (
-              <FolderOpen className="size-4" />
-            )}
-          </EmptyMedia>
-          <EmptyTitle className="text-ui-control font-medium text-foreground">
-            {isGitUnavailable
-              ? t("git.gitUnavailableTitle")
-              : isNotRepo
-                ? t("git.notRepositoryTitle")
-                : t("git.workspaceUnavailableTitle")}
-          </EmptyTitle>
-          <EmptyDescription className="text-ui-sm text-muted-foreground">
-            {isGitUnavailable
-              ? t("git.gitUnavailableDescription")
-              : isNotRepo
-                ? t("git.notRepositoryDescription", { name: workspace.name })
-                : t("git.workspaceUnavailableDescription")}
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleManualRefresh}
-            className="gap-1.5"
-          >
-            <RefreshCw className="size-3.5" />
-            <span>{t("git.refresh")}</span>
-          </Button>
-        </EmptyContent>
-      </Empty>
+      <ChangesUnavailableState
+        reason={status.summary.reason}
+        workspaceName={workspace.name}
+        onRefresh={handleManualRefresh}
+      />
     );
   }
 
   const totalChangeCount = unstagedEntries.length + stagedEntries.length;
-  const isStagedSource = activeSource === "staged";
-  const batchDisabled =
-    writeLeaseBusy || mutating || visibleEntries.length === 0;
-  const batchLabel = isStagedSource ? t("git.unstageAll") : t("git.stageAll");
-  const batchTooltip = writeLeaseBusy
-    ? t("git.writeLeaseBlockedTooltip")
-    : batchLabel;
-  const commitDisabled = writeLeaseBusy || mutating || totalChangeCount === 0;
-  const commitTooltip = writeLeaseBusy
-    ? t("git.writeLeaseBlockedTooltip")
-    : totalChangeCount === 0
-      ? t("git.composerPillCommitCleanTooltip")
-      : t("git.commitChangesAction");
   const displayedMutationError = mutationWriteLeaseBlocked
     ? t("git.writeLeaseBlockedDescription")
     : mutationError;
 
   const listSection = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {/* Top bar: Unstaged / Staged source switcher, batch action, and manual refresh */}
-      <div className="flex shrink-0 items-center justify-between gap-1.5 border-b border-border-subtle px-2.5 py-2">
-        <ToggleGroup
-          value={[activeSource]}
-          onValueChange={handleSourceChange}
-          spacing={0}
-          className="rounded-lg border border-border-subtle bg-surface p-0.5"
-        >
-          <ToggleGroupItem
-            value="unstaged"
-            data-testid="git-source-unstaged"
-            className={cn(
-              "h-6 gap-1.5 rounded-md px-2 text-ui-sm font-medium text-muted-foreground transition-colors hover:text-foreground",
-              activeSource === "unstaged" && "bg-selected text-foreground",
-            )}
-          >
-            <span>{t("git.sourceUnstaged")}</span>
-            <span className="font-mono text-ui-xs tabular-nums text-subtle-foreground">
-              {unstagedEntries.length}
-            </span>
-          </ToggleGroupItem>
-          <ToggleGroupItem
-            value="staged"
-            data-testid="git-source-staged"
-            className={cn(
-              "h-6 gap-1.5 rounded-md px-2 text-ui-sm font-medium text-muted-foreground transition-colors hover:text-foreground",
-              activeSource === "staged" && "bg-selected text-foreground",
-            )}
-          >
-            <span>{t("git.sourceStaged")}</span>
-            <span className="font-mono text-ui-xs tabular-nums text-subtle-foreground">
-              {stagedEntries.length}
-            </span>
-          </ToggleGroupItem>
-        </ToggleGroup>
+      <WorkspaceChangesToolbar
+        activeSource={activeSource}
+        unstagedCount={unstagedEntries.length}
+        stagedCount={stagedEntries.length}
+        visibleCount={visibleEntries.length}
+        totalChangeCount={totalChangeCount}
+        writeLeaseBusy={writeLeaseBusy}
+        mutating={mutating}
+        refreshing={refreshing}
+        displayedMutationError={displayedMutationError}
+        onSourceChange={handleSourceChange}
+        onBatchStageAction={handleBatchStageAction}
+        onOpenCommitDialog={() =>
+          gitWorkflowStore.getState().openCommitDialog()
+        }
+        onManualRefresh={handleManualRefresh}
+        onDismissMutationError={() =>
+          workspaceGitStore.getState().dismissMutationError()
+        }
+      />
 
-        <div className="flex shrink-0 items-center gap-1">
-          {visibleEntries.length > 0 && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    data-testid="git-batch-stage-action"
-                    disabled={batchDisabled}
-                    onClick={handleBatchStageAction}
-                    className="gap-1 px-2 text-ui-xs"
-                  />
-                }
-              >
-                {isStagedSource ? (
-                  <Minus className="size-3" />
-                ) : (
-                  <Plus className="size-3" />
-                )}
-                <span>{batchLabel}</span>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                <span className="text-ui-sm">{batchTooltip}</span>
-              </TooltipContent>
-            </Tooltip>
-          )}
-
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  data-testid="git-changes-commit-trigger"
-                  disabled={commitDisabled}
-                  onClick={() => gitWorkflowStore.getState().openCommitDialog()}
-                  className="gap-1 px-2 text-ui-xs"
-                />
-              }
-            >
-              <GitCommitHorizontal className="size-3" />
-              <span>{t("git.commitActionShort")}</span>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              <span className="text-ui-sm">{commitTooltip}</span>
-            </TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  data-testid="git-changes-refresh"
-                  aria-label={t("git.refresh")}
-                  disabled={refreshing}
-                  onClick={handleManualRefresh}
-                  className="shrink-0 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-                />
-              }
-            >
-              <RefreshCw
-                className={cn("size-3.5", refreshing && "animate-spin")}
-              />
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              <span className="text-ui-sm">{t("git.refresh")}</span>
-            </TooltipContent>
-          </Tooltip>
-        </div>
-      </div>
-
-      {/* Active write-lease read-only notice */}
-      {writeLeaseBusy && (
-        <div
-          data-testid="git-write-lease-banner"
-          className="shrink-0 border-b border-border-subtle px-2.5 py-2"
-        >
-          <Alert className="flex items-start gap-2 rounded-lg border border-warning bg-warning-surface py-2 text-warning-surface-foreground">
-            <Lock className="mt-0.5 size-3.5 shrink-0 text-warning" />
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <AlertTitle className="text-ui-sm font-semibold text-warning-surface-foreground">
-                {t("git.writeLeaseBusyTitle")}
-              </AlertTitle>
-              <AlertDescription className="text-ui-xs text-warning-surface-foreground">
-                {t("git.writeLeaseBlockedDescription")}
-              </AlertDescription>
-            </div>
-          </Alert>
-        </div>
-      )}
-
-      {/* Dismissible mutation error banner */}
-      {displayedMutationError && !writeLeaseBusy && (
-        <div
-          data-testid="git-mutation-error-banner"
-          className="shrink-0 border-b border-border-subtle px-2.5 py-2"
-        >
-          <Alert
-            variant="destructive"
-            className="flex items-start justify-between gap-2 rounded-lg border border-destructive bg-destructive-surface py-2 text-destructive-surface-foreground"
-          >
-            <div className="flex min-w-0 items-start gap-2">
-              <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
-              <AlertDescription className="text-ui-xs text-destructive-surface-foreground">
-                {displayedMutationError}
-              </AlertDescription>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t("errors.dismiss")}
-              onClick={() =>
-                workspaceGitStore.getState().dismissMutationError()
-              }
-              className="shrink-0 text-destructive-surface-foreground hover:bg-surface-hover"
-            >
-              <X className="size-3" />
-            </Button>
-          </Alert>
-        </div>
-      )}
-
-      {/* Change rows or empty state */}
       {totalChangeCount === 0 ? (
-        <Empty data-testid="workspace-changes-clean">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <CheckCircle2 className="size-4 text-success" />
-            </EmptyMedia>
-            <EmptyTitle className="text-ui-control font-medium text-foreground">
-              {t("git.cleanTreeTitle")}
-            </EmptyTitle>
-            <EmptyDescription className="text-ui-sm text-muted-foreground">
-              {status?.summary.currentBranch
-                ? t("git.cleanTreeDescriptionBranch", {
-                    branch: status.summary.currentBranch,
-                  })
-                : t("git.cleanTreeDescription")}
-            </EmptyDescription>
-          </EmptyHeader>
-          {status?.summary.currentBranch && (
-            <EmptyContent>
-              <div className="inline-flex items-center gap-1.5 rounded-md border border-border-subtle bg-surface px-2 py-1 font-mono text-ui-xs text-muted-foreground">
-                <GitBranch className="size-3 shrink-0" />
-                <span>{status.summary.currentBranch}</span>
-              </div>
-            </EmptyContent>
-          )}
-        </Empty>
+        <ChangesCleanTreeState
+          currentBranch={status?.summary.currentBranch ?? null}
+        />
       ) : visibleEntries.length === 0 ? (
-        <Empty data-testid={`workspace-changes-empty-${activeSource}`}>
-          <EmptyHeader>
-            <EmptyTitle className="text-ui-control font-medium text-foreground">
-              {isStagedSource
-                ? t("git.noStagedTitle")
-                : t("git.noUnstagedTitle")}
-            </EmptyTitle>
-            <EmptyDescription className="text-ui-sm text-muted-foreground">
-              {isStagedSource
-                ? t("git.noStagedDescription", {
-                    count: unstagedEntries.length,
-                  })
-                : t("git.noUnstagedDescription", {
-                    count: stagedEntries.length,
-                  })}
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                void workspaceGitStore
-                  .getState()
-                  .setActiveSource(isStagedSource ? "unstaged" : "staged")
-              }
-            >
-              {isStagedSource
-                ? t("git.switchToUnstaged")
-                : t("git.switchToStaged")}
-            </Button>
-          </EmptyContent>
-        </Empty>
+        <ChangesEmptyScopeState
+          activeSource={activeSource}
+          unstagedCount={unstagedEntries.length}
+          stagedCount={stagedEntries.length}
+          onSwitchSource={(next) =>
+            void workspaceGitStore.getState().setActiveSource(next)
+          }
+        />
       ) : (
         <GitChangeList
           scope={activeSource}

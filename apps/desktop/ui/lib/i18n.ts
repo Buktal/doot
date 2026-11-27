@@ -190,6 +190,10 @@ const resources = {
           "输入提交说明（按 {{shortcut}} 快速提交并切换）；若提交或切换失败，已输入内容会保留。",
         switchAssistBack: "返回文件列表",
         switchAssistCommitAndSwitch: "提交并切换",
+        switchAssistRetryTitle: "提交已完成，重试切换分支",
+        switchAssistCommitSucceededNotice:
+          "当前本地更改已提交。请处理以下问题后直接重试切换到 {{branch}}。",
+        switchAssistRetryAction: "重试切换分支",
         commitDialogTitle: "本地提交",
         commitDialogDescription:
           "为本次本地更改填写提交说明；仅创建本地提交，不自动推送到远程。",
@@ -1315,6 +1319,10 @@ const resources = {
           "Enter a commit message ({{shortcut}} to commit and switch). Your draft is kept if an error occurs.",
         switchAssistBack: "Back to files",
         switchAssistCommitAndSwitch: "Commit & switch",
+        switchAssistRetryTitle: "Commit succeeded — retry branch switch",
+        switchAssistCommitSucceededNotice:
+          "Your local changes have been committed. Resolve the issue below and retry switching to {{branch}}.",
+        switchAssistRetryAction: "Retry branch switch",
         commitDialogTitle: "Local commit",
         commitDialogDescription:
           "Write a commit message for your local changes. This creates a local commit without pushing.",

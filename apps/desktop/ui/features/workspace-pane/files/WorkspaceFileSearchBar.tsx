@@ -95,6 +95,7 @@ export function WorkspaceFileSearchBar({
   // Closes the search dropdown when clicking outside the search container.
   useEffect(() => {
     if (!open) return;
+    // Dismisses the search results dropdown when a pointer press occurs outside the search container.
     const handlePointerDown = (event: MouseEvent) => {
       if (
         containerRef.current &&

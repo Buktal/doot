@@ -270,15 +270,6 @@ export function CodeView(props: CodeViewProps) {
   );
 
   if (resolved.useRawFallback || !workerReady) {
-    if (resolved.useRawFallback) {
-      return (
-        <RawCodeFallback
-          text={resolved.fallbackText}
-          wrapLines={wrapLines}
-          className={props.className}
-        />
-      );
-    }
     return (
       <RawCodeFallback
         text={resolved.fallbackText}
