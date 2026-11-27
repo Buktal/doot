@@ -36,7 +36,19 @@ const SETTINGS_NAV_ITEMS: readonly SettingsNavItem[] = [
     id: "general",
     group: "basic",
     labelKey: "settings.navGeneral",
-    keywords: ["language", "locale", "语言", "常规"],
+    keywords: [
+      "language",
+      "locale",
+      "terminal",
+      "shell",
+      "pwsh",
+      "bash",
+      "zsh",
+      "语言",
+      "常规",
+      "终端",
+      "默认终端",
+    ],
     icon: SlidersHorizontal,
   },
   {
@@ -101,6 +113,22 @@ const SETTINGS_NAV_ITEMS: readonly SettingsNavItem[] = [
   },
 ];
 
+// Filters Settings sidebar navigation items against localized labels and curated search keywords.
+export function filterSettingsNavItems(
+  rawQuery: string,
+  translate: (key: string) => string,
+): readonly SettingsNavItem[] {
+  const query = rawQuery.trim().toLowerCase();
+  if (query.length === 0) {
+    return SETTINGS_NAV_ITEMS;
+  }
+  return SETTINGS_NAV_ITEMS.filter(
+    (item) =>
+      translate(item.labelKey).toLowerCase().includes(query) ||
+      item.keywords.some((keyword) => keyword.toLowerCase().includes(query)),
+  );
+}
+
 // Full-height left rail displayed when Settings mode is active, modeled on zcode-settings-dark.png.
 export function SettingsSidebar() {
   const { t } = useTranslation();
@@ -113,12 +141,7 @@ export function SettingsSidebar() {
 
   const isMac = platform === "macos";
   const query = settingsSearch.trim().toLowerCase();
-  const filtered = SETTINGS_NAV_ITEMS.filter((item) =>
-    query.length === 0
-      ? true
-      : t(item.labelKey).toLowerCase().includes(query) ||
-        item.keywords.some((keyword) => keyword.includes(query)),
-  );
+  const filtered = filterSettingsNavItems(settingsSearch, t);
   const basicItems = filtered.filter((item) => item.group === "basic");
   const dataItems = filtered.filter((item) => item.group === "data");
   const diagnosticItems = filtered.filter(

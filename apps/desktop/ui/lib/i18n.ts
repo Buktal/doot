@@ -340,6 +340,29 @@ const resources = {
         noSearchMatch: "没有匹配的设置项",
         generalTitle: "常规",
         generalDescription: "配置界面语言及基础使用习惯，修改后立即生效。",
+        general: {
+          terminalShell: {
+            label: "默认终端 Shell",
+            description:
+              "指定内置终端默认启动的 Shell 可执行文件路径或名称；留空则自动探测平台默认 Shell。修改仅对后续新建或重启的终端会话生效，不中断当前运行中的终端。",
+            placeholder: "留空以自动探测（当前探测：{{shell}}）",
+            placeholderFallback: "留空以自动探测，例如 pwsh、bash 或 /bin/zsh",
+            browseAction: "浏览…",
+            saveAction: "保存",
+            resetAction: "恢复自动探测",
+            autoDetectedStatus: "当前生效：自动探测（{{shell}}）",
+            configuredStatus:
+              "当前生效：自定义设置（{{shell}}）· 平台自动探测：{{autoShell}}",
+            envOverrideTitle: "环境变量 DOOT_TERMINAL_SHELL 正在生效",
+            envOverrideDescription:
+              "当前进程已设置环境变量 DOOT_TERMINAL_SHELL={{shell}}，其优先级高于此处保存的默认终端 Shell 设置。",
+            savedNotice: "已保存，后续新建或重启终端会话将使用该配置。",
+            errorTooLong: "终端 Shell 路径长度不能超过 {{max}} 个字符。",
+            errorControlChars: "终端 Shell 路径不能包含空字符（NUL）或换行符。",
+            errorSaveFailed:
+              "保存默认终端 Shell 设置失败，已回滚到上次保存的值。",
+          },
+        },
         languageLabel: "界面语言",
         languageHint: "跟随系统或手动固定为简体中文 / English。",
         languageSystem: "跟随系统",
@@ -1476,6 +1499,34 @@ const resources = {
         generalTitle: "General",
         generalDescription:
           "Configure language and core preferences; changes apply immediately.",
+        general: {
+          terminalShell: {
+            label: "Default terminal shell",
+            description:
+              "Specify an executable path or name for the integrated terminal shell; leave blank to auto-detect the platform default. Changes apply to newly created or restarted terminal sessions without interrupting running terminals.",
+            placeholder: "Leave blank to auto-detect (detected: {{shell}})",
+            placeholderFallback:
+              "Leave blank to auto-detect, e.g. pwsh, bash, or /bin/zsh",
+            browseAction: "Browse…",
+            saveAction: "Save",
+            resetAction: "Reset to auto",
+            autoDetectedStatus: "Active shell: auto-detected ({{shell}})",
+            configuredStatus:
+              "Active shell: custom setting ({{shell}}) · Auto-detected: {{autoShell}}",
+            envOverrideTitle:
+              "DOOT_TERMINAL_SHELL environment override is active",
+            envOverrideDescription:
+              "This process has DOOT_TERMINAL_SHELL={{shell}} set, which takes precedence over the saved setting here.",
+            savedNotice:
+              "Saved. Newly created or restarted terminal sessions will use this setting.",
+            errorTooLong:
+              "Terminal shell path cannot exceed {{max}} characters.",
+            errorControlChars:
+              "Terminal shell path cannot contain NUL or newline characters.",
+            errorSaveFailed:
+              "Failed to save default terminal shell setting; reverted to the previous value.",
+          },
+        },
         languageLabel: "Interface language",
         languageHint: "Follow OS locale or pin Simplified Chinese / English.",
         languageSystem: "System",
