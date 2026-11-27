@@ -1,0 +1,346 @@
+/**
+ * Pure state machine and helper utilities for the virtualized lazy-loaded workspace file tree.
+ * Manages ancestor path resolution, bounded expanded-directory watch lists, deduplicated watcher
+ * refreshes, hierarchical node assembly, Git status styling, and sequential search-reveal expansion.
+ */
+import type {
+  WorkspaceDirectoryEntry,
+  WorkspaceDirectoryListing,
+} from "@/agent/types";
+
+/** Maximum number of expanded directories watched simultaneously (mirrors Rust `MAX_WATCHED_DIRS`). */
+export const MAX_WATCHED_EXPANDED_DIRS = 64;
+
+/** Optional Git working-tree status badge color classification for file tree rows. */
+export type GitFileStatusKind =
+  | "modified"
+  | "added"
+  | "deleted"
+  | "untracked"
+  | "conflicted"
+  | "ignored";
+
+/** Hierarchical node rendered inside `react-aria-components` `<Tree>`. */
+export interface WorkspaceFileTreeNode {
+  id: string;
+  entry: WorkspaceDirectoryEntry;
+  children: WorkspaceFileTreeNode[];
+  isLoaded: boolean;
+  isLoading: boolean;
+  error: string | null;
+  truncated: boolean;
+}
+
+/** Pure immutable snapshot of lazy-loaded directory children, expansion state, and selection. */
+export interface WorkspaceFileTreeState {
+  workspaceId: string | null;
+  childrenByDir: Record<string, WorkspaceDirectoryEntry[]>;
+  truncatedByDir: Record<string, boolean>;
+  loadedDirs: ReadonlySet<string>;
+  loadingDirs: ReadonlySet<string>;
+  errorByDir: Record<string, string>;
+  expandedDirs: ReadonlySet<string>;
+  selectedPath: string | null;
+  highlightedPath: string | null;
+}
+
+// Creates a clean initial file-tree state bound to `workspaceId`.
+export function createEmptyFileTreeState(
+  workspaceId: string | null,
+): WorkspaceFileTreeState {
+  return {
+    workspaceId,
+    childrenByDir: {},
+    truncatedByDir: {},
+    loadedDirs: new Set<string>(),
+    loadingDirs: new Set<string>(),
+    errorByDir: {},
+    expandedDirs: new Set<string>(),
+    selectedPath: null,
+    highlightedPath: null,
+  };
+}
+
+// Normalizes a workspace-relative path to POSIX forward slashes with no leading `./` or trailing `/`.
+export function normalizeRelativePath(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^\.\//, "")
+    .replace(/^\/+|\/+$/g, "");
+}
+
+// Returns every ancestor directory relative path from workspace root `""` down to the target's parent directory.
+export function getAncestorDirs(relativePath: string): string[] {
+  const clean = normalizeRelativePath(relativePath);
+  if (!clean) return [""];
+  const segments = clean.split("/").filter(Boolean);
+  const ancestors = [""];
+  let current = "";
+  for (let index = 0; index < segments.length - 1; index += 1) {
+    current = current
+      ? `${current}/${segments[index]}`
+      : (segments[index] ?? "");
+    ancestors.push(current);
+  }
+  return ancestors;
+}
+
+// Builds the bounded list of watched directories: always includes root `""` plus sorted expanded folders.
+export function getWatchedExpandedDirs(
+  expandedDirs: ReadonlySet<string>,
+  maxWatched: number = MAX_WATCHED_EXPANDED_DIRS,
+): string[] {
+  const limit = Math.max(1, maxWatched);
+  const ordered = [""];
+  const rest = [...expandedDirs]
+    .map(normalizeRelativePath)
+    .filter((dir) => dir.length > 0)
+    .sort((left, right) => left.localeCompare(right));
+  for (const dir of rest) {
+    if (ordered.length >= limit) break;
+    ordered.push(dir);
+  }
+  return ordered;
+}
+
+// Filters and deduplicates changed directory paths from a watcher event to those currently loaded and visible.
+export function computeDirsToRefreshOnWatchEvent(
+  loadedDirs: ReadonlySet<string>,
+  expandedDirs: ReadonlySet<string>,
+  changedRelativeDirs: readonly string[],
+): string[] {
+  const seen = new Set<string>();
+  const targets: string[] = [];
+  for (const raw of changedRelativeDirs) {
+    const dir = normalizeRelativePath(raw);
+    if (seen.has(dir)) continue;
+    const isVisible = dir === "" || expandedDirs.has(dir);
+    if (isVisible && loadedDirs.has(dir)) {
+      seen.add(dir);
+      targets.push(dir);
+    }
+  }
+  return targets;
+}
+
+// Returns all loaded directories that are currently visible (root `""` plus expanded directories).
+export function getVisibleLoadedDirs(
+  loadedDirs: ReadonlySet<string>,
+  expandedDirs: ReadonlySet<string>,
+): string[] {
+  const dirs: string[] = [];
+  if (loadedDirs.has("")) dirs.push("");
+  const expanded = [...expandedDirs].sort((a, b) => a.localeCompare(b));
+  for (const dir of expanded) {
+    if (dir && loadedDirs.has(dir)) {
+      dirs.push(dir);
+    }
+  }
+  return dirs;
+}
+
+// Marks one directory as currently loading while clearing any prior error for that directory.
+export function markDirectoryLoading(
+  state: WorkspaceFileTreeState,
+  relativeDir: string,
+): WorkspaceFileTreeState {
+  const dir = normalizeRelativePath(relativeDir);
+  const nextLoading = new Set(state.loadingDirs);
+  nextLoading.add(dir);
+  const nextErrors = { ...state.errorByDir };
+  delete nextErrors[dir];
+  return {
+    ...state,
+    loadingDirs: nextLoading,
+    errorByDir: nextErrors,
+  };
+}
+
+// Commits a loaded single-level directory listing and prunes cached subtrees for removed folders.
+export function applyDirectoryListing(
+  state: WorkspaceFileTreeState,
+  listing: WorkspaceDirectoryListing,
+): WorkspaceFileTreeState {
+  const dir = normalizeRelativePath(listing.relativeDir);
+  const previousEntries = state.childrenByDir[dir] ?? [];
+  const nextEntrySet = new Set(
+    listing.entries
+      .filter((entry) => entry.kind === "directory")
+      .map((entry) => normalizeRelativePath(entry.relativePath)),
+  );
+  const removedDirs = previousEntries
+    .filter((entry) => entry.kind === "directory")
+    .map((entry) => normalizeRelativePath(entry.relativePath))
+    .filter((oldPath) => !nextEntrySet.has(oldPath));
+
+  const nextChildrenByDir = {
+    ...state.childrenByDir,
+    [dir]: listing.entries,
+  };
+  const nextTruncated = {
+    ...state.truncatedByDir,
+    [dir]: listing.truncated,
+  };
+  const nextLoaded = new Set(state.loadedDirs);
+  nextLoaded.add(dir);
+  const nextLoading = new Set(state.loadingDirs);
+  nextLoading.delete(dir);
+  const nextErrors = { ...state.errorByDir };
+  delete nextErrors[dir];
+  const nextExpanded = new Set(state.expandedDirs);
+
+  // Prune any cached descendant state under directories that disappeared on disk.
+  if (removedDirs.length > 0) {
+    const isRemoved = (candidate: string) =>
+      removedDirs.some(
+        (removed) =>
+          candidate === removed || candidate.startsWith(`${removed}/`),
+      );
+    for (const key of Object.keys(nextChildrenByDir)) {
+      if (isRemoved(key)) delete nextChildrenByDir[key];
+    }
+    for (const key of Object.keys(nextTruncated)) {
+      if (isRemoved(key)) delete nextTruncated[key];
+    }
+    for (const key of Object.keys(nextErrors)) {
+      if (isRemoved(key)) delete nextErrors[key];
+    }
+    for (const key of [...nextLoaded]) {
+      if (isRemoved(key)) nextLoaded.delete(key);
+    }
+    for (const key of [...nextLoading]) {
+      if (isRemoved(key)) nextLoading.delete(key);
+    }
+    for (const key of [...nextExpanded]) {
+      if (isRemoved(key)) nextExpanded.delete(key);
+    }
+  }
+
+  return {
+    ...state,
+    childrenByDir: nextChildrenByDir,
+    truncatedByDir: nextTruncated,
+    loadedDirs: nextLoaded,
+    loadingDirs: nextLoading,
+    errorByDir: nextErrors,
+    expandedDirs: nextExpanded,
+  };
+}
+
+// Records a directory listing failure and clears its loading indicator.
+export function applyDirectoryError(
+  state: WorkspaceFileTreeState,
+  relativeDir: string,
+  errorMessage: string,
+): WorkspaceFileTreeState {
+  const dir = normalizeRelativePath(relativeDir);
+  const nextLoading = new Set(state.loadingDirs);
+  nextLoading.delete(dir);
+  return {
+    ...state,
+    loadingDirs: nextLoading,
+    errorByDir: {
+      ...state.errorByDir,
+      [dir]: errorMessage,
+    },
+  };
+}
+
+// Recursively assembles hierarchical tree nodes for all loaded branches starting at workspace root `""`.
+export function buildTreeNodes(
+  state: WorkspaceFileTreeState,
+  parentDir = "",
+): WorkspaceFileTreeNode[] {
+  const entries = state.childrenByDir[parentDir] ?? [];
+  return entries.map((entry) => {
+    const id = normalizeRelativePath(entry.relativePath);
+    const isDir = entry.kind === "directory";
+    const isLoaded = isDir && state.loadedDirs.has(id);
+    const isLoading = isDir && state.loadingDirs.has(id);
+    const error = isDir ? (state.errorByDir[id] ?? null) : null;
+    const truncated = isDir ? Boolean(state.truncatedByDir[id]) : false;
+    const children =
+      isDir && isLoaded && state.expandedDirs.has(id)
+        ? buildTreeNodes(state, id)
+        : [];
+    return {
+      id,
+      entry,
+      children,
+      isLoaded,
+      isLoading,
+      error,
+      truncated,
+    };
+  });
+}
+
+// Joins a workspace root path and POSIX relative path using the workspace's native path separator.
+export function joinWorkspaceAbsolutePath(
+  workspaceRootPath: string,
+  relativePath: string,
+): string {
+  const cleanRel = normalizeRelativePath(relativePath);
+  const usesWindowsSep =
+    workspaceRootPath.includes("\\") || /^[A-Za-z]:/.test(workspaceRootPath);
+  const sep = usesWindowsSep ? "\\" : "/";
+  const trimmedRoot = workspaceRootPath.replace(/[\\/]+$/, "");
+  if (!cleanRel) return trimmedRoot || workspaceRootPath;
+  const formattedRel = usesWindowsSep
+    ? cleanRel.replace(/\//g, "\\")
+    : cleanRel;
+  return `${trimmedRoot}${sep}${formattedRel}`;
+}
+
+// Resolves the semantic text color class for one tree row from optional Git status and ignore metadata.
+export function resolveTreeEntryColorClass(params: {
+  gitStatus?: GitFileStatusKind;
+  ignored: boolean;
+  hidden: boolean;
+}): string {
+  if (params.gitStatus === "modified") return "text-git-modified";
+  if (params.gitStatus === "added" || params.gitStatus === "untracked") {
+    return "text-git-added";
+  }
+  if (params.gitStatus === "deleted" || params.gitStatus === "conflicted") {
+    return "text-git-deleted";
+  }
+  if (params.gitStatus === "ignored" || params.ignored) {
+    return "text-subtle-foreground";
+  }
+  if (params.hidden) return "text-muted-foreground";
+  return "text-foreground";
+}
+
+// Sequentially loads any unloaded ancestor directories and expands the full path to reveal `targetRelativePath`.
+export async function revealPathInTreeState(params: {
+  state: WorkspaceFileTreeState;
+  targetRelativePath: string;
+  loadDirectory: (relativeDir: string) => Promise<WorkspaceDirectoryListing>;
+}): Promise<WorkspaceFileTreeState> {
+  const target = normalizeRelativePath(params.targetRelativePath);
+  const ancestors = getAncestorDirs(target);
+  let nextState = params.state;
+
+  for (const dir of ancestors) {
+    if (!nextState.loadedDirs.has(dir)) {
+      const listing = await params.loadDirectory(dir);
+      nextState = applyDirectoryListing(nextState, listing);
+    }
+  }
+
+  const nextExpanded = new Set(nextState.expandedDirs);
+  for (const dir of ancestors) {
+    if (dir.length > 0) {
+      nextExpanded.add(dir);
+    }
+  }
+
+  return {
+    ...nextState,
+    expandedDirs: nextExpanded,
+    selectedPath: target,
+    highlightedPath: target,
+  };
+}

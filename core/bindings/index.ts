@@ -98,6 +98,7 @@ export type {
   TurnItemDetail,
   TurnQueueSummary,
   Workspace,
+  WorkspaceDirectoriesChangedEvent,
   WorkspaceDirectoryEntry,
   WorkspaceDirectoryListing,
   WorkspaceFileEntry,

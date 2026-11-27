@@ -20,11 +20,12 @@ use crate::{
     model::{
         FailureDetail, InteractionRequest, ReconciledTurn, StorageQuotaStatus, Thread,
         ThreadChange, ThreadEvent, ThreadSnapshot, TurnQueueSummary, TurnStatus,
+        WorkspaceDirectoriesChangedEvent,
     },
     storage::{HistoryPagePolicy, SearchPolicy, Store, TurnCheckpoint},
     time::now_epoch_millis,
     turn::live::{LiveTurnState, StreamingConfig},
-    workspace_files::WorkspaceFileIndexCache,
+    workspace_files::{WorkspaceDirectoryWatcher, WorkspaceFileIndexCache},
 };
 
 use super::{
@@ -42,6 +43,8 @@ pub(super) struct RuntimeInner {
     pub streaming: StreamingConfig,
     pub attachments: AttachmentManager,
     pub quota_events: broadcast::Sender<StorageQuotaStatus>,
+    pub workspace_dir_events: broadcast::Sender<WorkspaceDirectoriesChangedEvent>,
+    pub workspace_dir_watcher: Arc<StdMutex<WorkspaceDirectoryWatcher>>,
     pub workspace_file_index: Arc<StdMutex<WorkspaceFileIndexCache>>,
     pub state: Mutex<State>,
 }

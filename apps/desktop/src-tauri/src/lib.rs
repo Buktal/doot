@@ -78,6 +78,7 @@ pub fn run() {
             ipc::agent_validate_workspace_references,
             ipc::agent_list_workspace_directory,
             ipc::agent_read_workspace_file_preview,
+            ipc::agent_watch_workspace_directories,
             ipc::agent_threads,
             ipc::agent_search_threads,
             ipc::agent_create_thread,

@@ -91,6 +91,7 @@ export type {
   TurnStatus,
   UpdateProviderInstanceInput,
   Workspace,
+  WorkspaceDirectoriesChangedEvent,
   WorkspaceDirectoryEntry,
   WorkspaceDirectoryListing,
   WorkspaceFileEntry,

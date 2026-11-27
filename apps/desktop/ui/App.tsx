@@ -16,6 +16,7 @@ import {
 } from "@/agent/shell";
 import { notifyMainWindowReady } from "@/agent/startup";
 import type { Thread } from "@/agent/types";
+import { DiffWorkerPoolProvider } from "@/components/code-view";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -46,7 +47,10 @@ import { StorageQuotaBanner } from "@/features/storage/StorageQuotaBanner";
 import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
 import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage/useStorageQuota";
 import { type PrimedThreadSearch, ThreadView } from "@/features/threads";
-import { WorkspaceSidePane } from "@/features/workspace-pane";
+import {
+  WorkspaceFilesPane,
+  WorkspaceSidePane,
+} from "@/features/workspace-pane";
 import {
   ARCHIVED_THREADS_QUERY_KEY,
   THREADS_QUERY_KEY,
@@ -496,7 +500,14 @@ function App() {
                 maxSize="65%"
                 className="flex min-h-0 min-w-0"
               >
-                <WorkspaceSidePane workspace={activeSidePaneWorkspace} />
+                <DiffWorkerPoolProvider>
+                  <WorkspaceSidePane
+                    workspace={activeSidePaneWorkspace}
+                    filesSlot={
+                      <WorkspaceFilesPane workspace={activeSidePaneWorkspace} />
+                    }
+                  />
+                </DiffWorkerPoolProvider>
               </ResizablePanel>
             </ResizablePanelGroup>
           ) : (

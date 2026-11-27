@@ -54,6 +54,7 @@ import type {
   TurnItemDetail,
   UpdateProviderInstanceInput,
   Workspace,
+  WorkspaceDirectoriesChangedEvent,
   WorkspaceDirectoryListing,
   WorkspaceFilePreview,
   WorkspaceFileSearchResponse,
@@ -103,6 +104,13 @@ export interface AgentTransport {
     workspaceId: string;
     relativePath: string;
   }): Promise<WorkspaceFilePreview>;
+  watchWorkspaceDirectories(params: {
+    workspaceId: string | null;
+    relativeDirs: string[];
+  }): Promise<void>;
+  onWorkspaceDirectoriesChanged(
+    onEvent: (event: WorkspaceDirectoriesChangedEvent) => void,
+  ): Promise<UnlistenFn>;
   listThreads(): Promise<Thread[]>;
   searchThreads(query: ThreadSearchQuery): Promise<ThreadSearchResponse>;
   createThread(input: CreateThreadInput): Promise<Thread>;

@@ -347,6 +347,27 @@ body {
   line-height: var(--terminal-line-height);
 }
 
+/* Semantic surface tokens inherited into @pierre/diffs shadow DOM code and diff viewers. */
+.doot-code-view-surface {
+  --code-background: var(--background);
+  --code-foreground: var(--foreground);
+  --code-border: var(--border-subtle);
+  --code-diff-addition: var(--diff-added);
+  --code-diff-addition-fg: var(--diff-added-foreground);
+  --code-diff-deletion: var(--diff-removed);
+  --code-diff-deletion-fg: var(--diff-removed-foreground);
+  --code-search-match: var(--find-highlight);
+  --code-search-match-active: var(--find-highlight-active);
+  --diffs-font-family: var(--font-mono);
+  --diffs-header-font-family: var(--font-sans);
+  --diffs-font-size: var(--code-font-size);
+  --diffs-line-height: var(--code-line-height);
+  --diffs-bg: var(--background);
+  --diffs-light-bg: var(--background);
+  --diffs-dark-bg: var(--background);
+  --diffs-fg: var(--foreground);
+}
+
 /* Disable native scroll anchoring on the virtualized timeline so streaming height growth never hijacks reading position. */
 .doot-timeline-scroll {
   overflow-anchor: none;
