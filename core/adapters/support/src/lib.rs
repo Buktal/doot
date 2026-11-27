@@ -1,7 +1,6 @@
-// Shared adapter support: CLI discovery and process supervision (process), session sharing
-// helpers (session), turn state machine skeleton (turn), unified tool classification (tools),
-// and structured provider failure classification (failure). Serves protocol adapters only;
-// the orchestration core must not depend on this crate.
+// Shared process supervision and adapter support: CLI discovery and OS-verified process-tree
+// reclamation (process), session sharing helpers (session), turn state machine skeleton (turn),
+// unified tool classification (tools), and structured provider failure classification (failure).
 pub mod attachments;
 pub mod failure;
 pub mod process;

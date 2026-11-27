@@ -63,3 +63,35 @@ export const OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES = 15 * 1024;
 
 /** Mirrored from core/src/attachments/mod.rs::MAX_STAGING_CONCURRENCY_PER_SCOPE. */
 export const MAX_STAGING_CONCURRENCY_PER_SCOPE = 2;
+
+/** Mirrored from core/src/terminal/model.rs::MAX_TERMINALS_PER_WORKSPACE. */
+export const MAX_TERMINALS_PER_WORKSPACE = 4;
+
+/** Mirrored from core/src/terminal/model.rs::MAX_ACTIVE_TERMINALS_GLOBAL. */
+export const MAX_ACTIVE_TERMINALS_GLOBAL = 8;
+
+/** Mirrored from core/src/terminal/model.rs::TERMINAL_SCROLLBACK_MAX_LINES. */
+export const TERMINAL_SCROLLBACK_MAX_LINES = 10_000;
+
+/** Mirrored from core/src/terminal/model.rs::TERMINAL_SCROLLBACK_MAX_BYTES (4 MiB). */
+export const TERMINAL_SCROLLBACK_MAX_BYTES = 4 * 1024 * 1024;
+
+/** Mirrored from core/src/terminal/model.rs::TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES (256 KiB). */
+export const TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES = 256 * 1024;
+
+/** Mirrored from core/src/terminal/model.rs::TERMINAL_MAX_WRITE_BYTES (64 KiB). */
+export const TERMINAL_MAX_WRITE_BYTES = 64 * 1024;
+
+/** Mirrored from core/src/terminal/model.rs::MAX_TERMINAL_SHELL_CHARS. */
+export const MAX_TERMINAL_SHELL_CHARS = 1_024;
+
+/** Mirrored from core/src/error.rs::TERMINAL_WORKSPACE_LIMIT_ERROR_CODE. */
+export const TERMINAL_WORKSPACE_LIMIT_ERROR_CODE =
+  "[DOOT_TERMINAL_WORKSPACE_LIMIT]";
+
+/** Mirrored from core/src/error.rs::TERMINAL_GLOBAL_LIMIT_ERROR_CODE. */
+export const TERMINAL_GLOBAL_LIMIT_ERROR_CODE = "[DOOT_TERMINAL_GLOBAL_LIMIT]";
+
+/** Mirrored from core/src/error.rs::TERMINAL_WRITE_TOO_LARGE_ERROR_CODE. */
+export const TERMINAL_WRITE_TOO_LARGE_ERROR_CODE =
+  "[DOOT_TERMINAL_WRITE_TOO_LARGE]";

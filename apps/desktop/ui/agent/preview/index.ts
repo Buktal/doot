@@ -114,12 +114,32 @@ import {
   setPreviewProviderCatalogFetcher,
 } from "./store";
 import {
+  emitPreviewTerminalExit,
+  emitPreviewTerminalOutput,
+  emitPreviewTerminalResync,
+  previewAttachTerminal,
+  previewClearTerminal,
+  previewCloseTerminal,
+  previewCreateTerminal,
+  previewGetTerminalShellInfo,
+  previewListTerminals,
+  previewResizeTerminal,
+  previewRestartTerminal,
+  previewStopTerminal,
+  previewWriteTerminal,
+  resetPreviewTerminalState,
+  seedPreviewTerminalShellInfo,
+} from "./terminal";
+import {
   previewOnWorkspaceDirectoriesChanged,
   previewWatchWorkspaceDirectories,
 } from "./workspaceFiles";
 
 export {
   emitPreviewGitChangedEvent,
+  emitPreviewTerminalExit,
+  emitPreviewTerminalOutput,
+  emitPreviewTerminalResync,
   emitPreviewWorkspaceDirectoriesChanged,
   formatPreviewExportContent,
   getPreviewWatchedGitWorkspaceId,
@@ -129,12 +149,14 @@ export {
   pushPreviewStreamMessage,
   resetPreviewGitState,
   resetPreviewRuntimeData,
+  resetPreviewTerminalState,
   sanitizePreviewExportFileName,
   searchPreviewThreads,
   seedPreviewGitState,
   seedPreviewProviderCatalog,
   seedPreviewRuntimeData,
   seedPreviewStorageQuota,
+  seedPreviewTerminalShellInfo,
   seedPreviewWorkspaceFilePreviews,
   seedPreviewWorkspaceFiles,
   setPreviewProviderCatalogFetcher,
@@ -595,6 +617,24 @@ export const previewAgentAdapter: AgentTransport = {
     previewWatchWorkspaceGit(workspaceId);
   },
   onGitChanged: async (onEvent) => previewOnGitChanged(onEvent),
+  createTerminal: async (input) =>
+    previewCreateTerminal(input, currentPreviewSettings().terminalShell),
+  listTerminals: async (workspaceId) => previewListTerminals(workspaceId),
+  attachTerminal: async (terminalId, onEvent) =>
+    previewAttachTerminal(terminalId, onEvent),
+  writeTerminal: async (params) => {
+    previewWriteTerminal(params);
+  },
+  resizeTerminal: async (params) => previewResizeTerminal(params),
+  stopTerminal: async (terminalId) => previewStopTerminal(terminalId),
+  restartTerminal: async (terminalId) =>
+    previewRestartTerminal(terminalId, currentPreviewSettings().terminalShell),
+  clearTerminal: async (terminalId) => {
+    previewClearTerminal(terminalId);
+  },
+  closeTerminal: async (terminalId) => {
+    previewCloseTerminal(terminalId);
+  },
 };
 
 /** Browser-preview adapter implementing `ShellTransport` outside Tauri. */
@@ -604,6 +644,9 @@ export const previewShellAdapter: ShellTransport = {
     previewSettings = applySettingsPatch(currentPreviewSettings(), patch);
     return previewSettings;
   },
+  getTerminalShellInfo: async () =>
+    previewGetTerminalShellInfo(currentPreviewSettings().terminalShell),
+  pickTerminalShell: async () => null,
   listProviderInstances: async () =>
     Object.values(currentPreviewSettings().providerInstances),
   createProviderInstance: async (input) => {

@@ -21,6 +21,9 @@ import type {
   StagedAttachment,
   StorageQuotaStatus,
   StreamMessage,
+  TerminalSessionInfo,
+  TerminalSnapshot,
+  TerminalStreamEvent,
   Thread,
   ThreadDeletePreview,
   ThreadExportResult,
@@ -338,4 +341,59 @@ export const tauriAgentAdapter: AgentTransport = {
         onEvent(event.payload);
       }
     }),
+  createTerminal: (input) =>
+    invoke<TerminalSessionInfo>("agent_terminal_create", { input }),
+  listTerminals: (workspaceId) =>
+    invoke<TerminalSessionInfo[]>("agent_terminal_list", {
+      workspaceId: workspaceId ?? null,
+    }),
+  attachTerminal: async (terminalId, onEvent) => {
+    const subscriptionId = crypto.randomUUID();
+    let closed = false;
+    const channel = new Channel<TerminalStreamEvent>();
+    channel.onmessage = (event) => {
+      if (!closed) {
+        onEvent(event);
+      }
+    };
+    const snapshot = await invoke<TerminalSnapshot>("agent_terminal_attach", {
+      terminalId,
+      subscriptionId,
+      events: channel,
+    });
+    return {
+      subscriptionId,
+      snapshot,
+      async detach() {
+        if (closed) return;
+        closed = true;
+        await invoke("agent_terminal_detach", {
+          terminalId,
+          subscriptionId,
+        }).catch(() => {});
+      },
+    };
+  },
+  writeTerminal: async (params) => {
+    await invoke("agent_terminal_write", {
+      terminalId: params.terminalId,
+      data: params.data,
+    });
+  },
+  resizeTerminal: (params) =>
+    invoke<TerminalSessionInfo>("agent_terminal_resize", {
+      terminalId: params.terminalId,
+      cols: params.cols,
+      rows: params.rows,
+    }),
+  stopTerminal: (terminalId) =>
+    invoke<TerminalSessionInfo>("agent_terminal_stop", { terminalId }),
+  restartTerminal: (terminalId) =>
+    invoke<TerminalSessionInfo>("agent_terminal_restart", { terminalId }),
+  clearTerminal: async (terminalId) => {
+    await invoke("agent_terminal_clear", { terminalId });
+  },
+  closeTerminal: async (terminalId) => {
+    await invoke("agent_terminal_close", { terminalId });
+  },
 };

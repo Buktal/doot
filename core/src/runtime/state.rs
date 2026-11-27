@@ -24,6 +24,7 @@ use crate::{
         WorkspaceDirectoriesChangedEvent,
     },
     storage::{HistoryPagePolicy, SearchPolicy, Store, TurnCheckpoint},
+    terminal::TerminalManager,
     time::now_epoch_millis,
     turn::live::{LiveTurnState, StreamingConfig},
     workspace_files::{WorkspaceDirectoryWatcher, WorkspaceFileIndexCache},
@@ -48,6 +49,7 @@ pub(super) struct RuntimeInner {
     pub workspace_dir_watcher: Arc<StdMutex<WorkspaceDirectoryWatcher>>,
     pub git_events: broadcast::Sender<GitChangedEvent>,
     pub git: GitService,
+    pub terminals: TerminalManager,
     pub workspace_file_index: Arc<StdMutex<WorkspaceFileIndexCache>>,
     pub state: Mutex<State>,
 }
@@ -208,12 +210,9 @@ impl State {
             .live_turns
             .get(&thread_id)
             .map(LiveTurnState::to_snapshot_turn);
-        let mut snapshot = self.store.snapshot_page(
-            thread_id,
-            requests,
-            live_turn.as_ref(),
-            self.history_page,
-        )?;
+        let mut snapshot =
+            self.store
+                .snapshot_page(thread_id, requests, live_turn.as_ref(), self.history_page)?;
         if let Some(&mem_seq) = self.thread_seqs.get(&thread_id) {
             snapshot.seq = snapshot.seq.max(mem_seq);
         }
@@ -289,12 +288,11 @@ impl State {
             self.live_turns.remove(&thread_id);
         }
         if let Some(connection) = self.connections.get_mut(&thread_id) {
-            connection.turn = (!status.is_terminal() && status != TurnStatus::Queued).then_some(
-                ActiveTurn {
+            connection.turn =
+                (!status.is_terminal() && status != TurnStatus::Queued).then_some(ActiveTurn {
                     id: turn_id,
                     status,
-                },
-            );
+                });
         }
         Ok(())
     }
@@ -459,7 +457,10 @@ impl State {
         thread_id: Uuid,
         expected_turn_id: Option<Uuid>,
     ) {
-        let Some(outcome) = self.write_leases.release_holder(thread_id, expected_turn_id) else {
+        let Some(outcome) = self
+            .write_leases
+            .release_holder(thread_id, expected_turn_id)
+        else {
             return;
         };
         self.publish_queue_updates(outcome.queue_updates);
@@ -530,8 +531,9 @@ impl State {
                 );
                 return;
             };
-            let runtime_settings = if let Some(resolver) =
-                inner.as_ref().and_then(|inner| inner.instance_resolver.as_ref())
+            let runtime_settings = if let Some(resolver) = inner
+                .as_ref()
+                .and_then(|inner| inner.instance_resolver.as_ref())
             {
                 match resolver.resolve(&record.instance_id) {
                     Ok(resolved) if resolved.enabled => resolved.runtime_settings,

@@ -30,6 +30,43 @@ pub struct IpcSubscriptions {
 }
 
 impl IpcSubscriptions {
+    /// Registers a new subscription cancellation channel, rejecting duplicate IDs.
+    pub(crate) fn insert(
+        &self,
+        subscription_id: Uuid,
+        cancel: oneshot::Sender<()>,
+    ) -> Result<(), String> {
+        use std::collections::hash_map::Entry;
+        let mut cancellations = self
+            .cancellations
+            .lock()
+            .map_err(|error| error.to_string())?;
+        let Entry::Vacant(entry) = cancellations.entry(subscription_id) else {
+            return Err("订阅 ID 已存在".into());
+        };
+        entry.insert(cancel);
+        Ok(())
+    }
+
+    /// Cancels and removes one active stream subscription by identifier.
+    pub(crate) fn remove(&self, subscription_id: Uuid) -> Result<(), String> {
+        let mut cancellations = self
+            .cancellations
+            .lock()
+            .map_err(|error| error.to_string())?;
+        if let Some(cancel) = cancellations.remove(&subscription_id) {
+            let _ = cancel.send(());
+        }
+        Ok(())
+    }
+
+    /// Removes a finished subscription entry without signalling cancellation.
+    pub(crate) fn finish(&self, subscription_id: Uuid) {
+        if let Ok(mut cancellations) = self.cancellations.lock() {
+            cancellations.remove(&subscription_id);
+        }
+    }
+
     /// Cancels all active stream subscriptions during desktop shutdown.
     pub fn cancel_all(&self) {
         if let Ok(mut cancellations) = self.cancellations.lock() {
@@ -77,7 +114,10 @@ pub async fn agent_probe_instance(
     instance_id: String,
 ) -> Result<ProviderStatus, String> {
     require_main_window(&window).map_err(str::to_string)?;
-    runtime.probe_instance(&instance_id).await.map_err(ipc_error)
+    runtime
+        .probe_instance(&instance_id)
+        .await
+        .map_err(ipc_error)
 }
 
 /// Returns the cached or freshly probed model and native slash-command catalog for one provider + workspace.

@@ -14,7 +14,9 @@ use tokio::{
     time::timeout,
 };
 
-pub use crate::process_tree::{MAX_MANAGED_PROCESSES, ManagedChild, reclaim_all_managed_processes};
+pub use crate::process_tree::{
+    MAX_MANAGED_PROCESSES, ManagedChild, ManagedProcessGuard, reclaim_all_managed_processes,
+};
 
 // npm/pnpm/scoop `.cmd` wrappers are tiny scripts; cap reads to avoid scanning real binaries.
 const MAX_CMD_SHIM_BYTES: u64 = 64 * 1024;

@@ -3,7 +3,11 @@
 
 use std::sync::Arc;
 
-use doot_agent_runtime::{AgentRuntime, model::PermissionMode};
+use doot_agent_runtime::{
+    AgentRuntime,
+    model::{PermissionMode, TerminalShellInfo},
+    normalize_terminal_shell_input, resolve_terminal_shell,
+};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State, Theme, WebviewWindow, window::Color};
 use tauri_plugin_dialog::{DialogExt, FilePath};
@@ -69,6 +73,8 @@ pub struct DesktopSettingsPatch {
     pub default_provider: Option<String>,
     pub default_provider_instance_id: Option<String>,
     pub onboarding_dismissed: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub terminal_shell: Option<Option<String>>,
 }
 
 /// Read-only host diagnostics metadata surfaced in Settings and the About dialog.
@@ -95,34 +101,82 @@ pub fn shell_update_settings(
     patch: DesktopSettingsPatch,
 ) -> Result<DesktopSettings, &'static str> {
     require_main_window(&window)?;
-    let updated = window
+    let (updated, ()) = window
         .app_handle()
         .state::<Arc<SettingsStore>>()
-        .update(|settings| {
-            if let Some(theme) = patch.theme {
-                settings.theme = theme;
-            }
-            if let Some(language) = patch.language {
-                settings.language = language;
-            }
-            if let Some(provider_patch) = patch.provider_path {
-                apply_provider_path_patch(settings, provider_patch);
-            }
-            if let Some(defaults_patch) = patch.provider_defaults {
-                apply_provider_defaults_patch(settings, defaults_patch);
-            }
-            if let Some(default_id) = patch.default_provider_instance_id.or(patch.default_provider) {
-                let trimmed = default_id.trim();
-                settings.default_provider_instance_id =
-                    (!trimmed.is_empty()).then(|| trimmed.to_string());
-            }
-            if let Some(dismissed) = patch.onboarding_dismissed {
-                settings.onboarding_dismissed = dismissed;
-            }
+        .try_update::<(), crate::settings::SettingsError>(|settings| {
+            apply_desktop_settings_patch(settings, patch)
         })
         .map_err(|error| error.summary())?;
     let _ = window.set_theme(to_tauri_theme(updated.theme));
     Ok(updated)
+}
+
+/// Applies a validated `DesktopSettingsPatch` in memory before atomic disk persistence.
+fn apply_desktop_settings_patch(
+    settings: &mut DesktopSettings,
+    patch: DesktopSettingsPatch,
+) -> Result<(), crate::settings::SettingsError> {
+    if let Some(theme) = patch.theme {
+        settings.theme = theme;
+    }
+    if let Some(language) = patch.language {
+        settings.language = language;
+    }
+    if let Some(provider_patch) = patch.provider_path {
+        apply_provider_path_patch(settings, provider_patch);
+    }
+    if let Some(defaults_patch) = patch.provider_defaults {
+        apply_provider_defaults_patch(settings, defaults_patch);
+    }
+    if let Some(default_id) = patch
+        .default_provider_instance_id
+        .or(patch.default_provider)
+    {
+        let trimmed = default_id.trim();
+        settings.default_provider_instance_id = (!trimmed.is_empty()).then(|| trimmed.to_string());
+    }
+    if let Some(dismissed) = patch.onboarding_dismissed {
+        settings.onboarding_dismissed = dismissed;
+    }
+    if let Some(terminal_shell_update) = patch.terminal_shell {
+        settings.terminal_shell = normalize_terminal_shell_input(terminal_shell_update.as_deref())
+            .map_err(|_| crate::settings::SettingsError::InvalidSettings)?;
+    }
+    Ok(())
+}
+
+/// Returns resolved default terminal shell precedence info (env override, setting, and auto-detect).
+#[tauri::command]
+pub fn shell_get_terminal_shell_info(
+    window: WebviewWindow,
+) -> Result<TerminalShellInfo, &'static str> {
+    require_main_window(&window)?;
+    let configured = window
+        .app_handle()
+        .state::<Arc<SettingsStore>>()
+        .current()
+        .terminal_shell;
+    Ok(resolve_terminal_shell(configured.as_deref()))
+}
+
+/// Opens a native single-file dialog so the user can pick a custom terminal shell executable.
+#[tauri::command]
+pub async fn shell_pick_terminal_shell(
+    window: WebviewWindow,
+) -> Result<Option<String>, &'static str> {
+    require_main_window(&window)?;
+    let (tx, rx) = oneshot::channel();
+    let dialog = window.app_handle().dialog().file().set_parent(&window);
+    #[cfg(target_os = "windows")]
+    let dialog = dialog
+        .add_filter("Shell Executable", &["exe", "cmd", "bat"])
+        .add_filter("All Files", &["*"]);
+    dialog.pick_file(move |selection| {
+        let _ = tx.send(selection);
+    });
+    let selection = rx.await.map_err(|_| "无法读取文件选择结果")?;
+    Ok(selection.and_then(file_path_to_string))
 }
 
 /// Normalizes and applies a single provider executable path patch onto the matching provider instance.
@@ -566,5 +620,39 @@ mod tests {
                 "expected external URL validator to reject {rejected:?}"
             );
         }
+    }
+
+    /// Verifies `terminalShell` JSON patch distinguishes omitted, explicit `null`, trimmed value, and invalid input.
+    #[test]
+    fn patches_terminal_shell_with_three_state_json_semantics() {
+        let mut settings = DesktopSettings::default();
+
+        // Set trimmed/unquoted path.
+        let set_patch: DesktopSettingsPatch =
+            serde_json::from_str(r#"{"terminalShell":"  \"C:\\Tools\\pwsh.exe\"  "}"#).unwrap();
+        apply_desktop_settings_patch(&mut settings, set_patch).unwrap();
+        assert_eq!(
+            settings.terminal_shell.as_deref(),
+            Some(r"C:\Tools\pwsh.exe")
+        );
+
+        // Omitting `terminalShell` preserves saved value.
+        let omit_patch: DesktopSettingsPatch = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        apply_desktop_settings_patch(&mut settings, omit_patch).unwrap();
+        assert_eq!(
+            settings.terminal_shell.as_deref(),
+            Some(r"C:\Tools\pwsh.exe")
+        );
+
+        // Explicit JSON `null` clears back to auto-detect (`None`).
+        let clear_patch: DesktopSettingsPatch =
+            serde_json::from_str(r#"{"terminalShell":null}"#).unwrap();
+        apply_desktop_settings_patch(&mut settings, clear_patch).unwrap();
+        assert_eq!(settings.terminal_shell, None);
+
+        // Newline or NUL characters are rejected cleanly.
+        let bad_patch: DesktopSettingsPatch =
+            serde_json::from_str(r#"{"terminalShell":"pwsh\n--bad"}"#).unwrap();
+        assert!(apply_desktop_settings_patch(&mut settings, bad_patch).is_err());
     }
 }

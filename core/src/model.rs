@@ -32,6 +32,10 @@ pub use crate::git::{
     GitLocalBranch, GitOperationInProgress, GitStatusSnapshot, GitStatusSummary,
     GitUnavailableReason,
 };
+pub use crate::terminal::{
+    CreateTerminalInput, TerminalSessionInfo, TerminalShellInfo, TerminalShellSource,
+    TerminalSnapshot, TerminalStatus, TerminalStreamEvent,
+};
 
 // Contract export file name: UI-facing projection types from this crate merge into bindings/contracts.ts.
 pub(crate) const CONTRACTS_FILE: &str = "contracts.ts";
