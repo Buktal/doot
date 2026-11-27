@@ -10,6 +10,7 @@ mod lifecycle;
 mod quota;
 mod state;
 mod thread_ops;
+mod workspace_ops;
 mod write_lease;
 
 use std::{

@@ -56,6 +56,8 @@ import type {
   TurnInput,
   TurnItemDetail,
   Workspace,
+  WorkspaceDirectoryListing,
+  WorkspaceFilePreview,
   WorkspaceFileSearchResponse,
   WorkspaceReference,
   WorkspaceReferenceValidation,
@@ -156,6 +158,22 @@ export function validateWorkspaceReferences(params: {
   references: WorkspaceReference[];
 }): Promise<WorkspaceReferenceValidation[]> {
   return resolveAgentTransport().validateWorkspaceReferences(params);
+}
+
+// Lists direct children of one directory inside a registered local workspace under the unified path boundary.
+export function listWorkspaceDirectory(params: {
+  workspaceId: string;
+  relativeDir?: string | null;
+}): Promise<WorkspaceDirectoryListing> {
+  return resolveAgentTransport().listWorkspaceDirectory(params);
+}
+
+// Reads an 8 MiB hard-bounded read-only file preview inside a registered local workspace.
+export function readWorkspaceFilePreview(params: {
+  workspaceId: string;
+  relativePath: string;
+}): Promise<WorkspaceFilePreview> {
+  return resolveAgentTransport().readWorkspaceFilePreview(params);
 }
 
 // Lists all active (non-archived) persisted threads ordered pinned-first, then by recency.

@@ -76,7 +76,9 @@ import {
   previewListProviderCatalog,
   previewListProviders,
   previewListThreads,
+  previewListWorkspaceDirectory,
   previewListWorkspaces,
+  previewReadWorkspaceFilePreview,
   previewRegisterWorkspace,
   previewRelocateWorkspace,
   previewRemoveWorkspace,
@@ -105,6 +107,7 @@ import {
   seedPreviewProviderCatalog,
   seedPreviewRuntimeData,
   seedPreviewStorageQuota,
+  seedPreviewWorkspaceFilePreviews,
   seedPreviewWorkspaceFiles,
   setPreviewProviderCatalogFetcher,
 } from "./store";
@@ -124,6 +127,7 @@ export {
   seedPreviewProviderCatalog,
   seedPreviewRuntimeData,
   seedPreviewStorageQuota,
+  seedPreviewWorkspaceFilePreviews,
   seedPreviewWorkspaceFiles,
   setPreviewProviderCatalogFetcher,
 };
@@ -186,6 +190,16 @@ let previewStageAttachmentOverride:
     }) => Promise<StagedAttachment>)
   | null = null;
 let previewPickAttachmentsOverride: (() => Promise<string[]>) | null = null;
+let previewWorkspacePathHandlers: {
+  openPath?: (params: {
+    workspaceId: string;
+    relativePath: string;
+  }) => Promise<void>;
+  revealPath?: (params: {
+    workspaceId: string;
+    relativePath: string;
+  }) => Promise<void>;
+} | null = null;
 
 // Lazily initializes preview settings to avoid ESM circular-import TDZ errors with `../shell`.
 function currentPreviewSettings(): DesktopSettings {
@@ -218,6 +232,23 @@ export function setPreviewPickAttachmentsHandler(
 ): void {
   if (isTauri()) return;
   previewPickAttachmentsOverride = handler;
+}
+
+// Installs optional test interceptors for controlled workspace open/reveal actions in non-Tauri unit tests.
+export function setPreviewWorkspacePathHandlers(
+  handlers: {
+    openPath?: (params: {
+      workspaceId: string;
+      relativePath: string;
+    }) => Promise<void>;
+    revealPath?: (params: {
+      workspaceId: string;
+      relativePath: string;
+    }) => Promise<void>;
+  } | null,
+): void {
+  if (isTauri()) return;
+  previewWorkspacePathHandlers = handlers;
 }
 
 // Emits a synthetic native window drag-drop event to registered preview listeners in tests.
@@ -479,6 +510,10 @@ export const previewAgentAdapter: AgentTransport = {
   searchWorkspaceFiles: async (params) => previewSearchWorkspaceFiles(params),
   validateWorkspaceReferences: async (params) =>
     previewValidateWorkspaceReferences(params),
+  listWorkspaceDirectory: async (params) =>
+    previewListWorkspaceDirectory(params),
+  readWorkspaceFilePreview: async (params) =>
+    previewReadWorkspaceFilePreview(params),
   listThreads: async () => previewListThreads(),
   searchThreads: async (query) => previewSearchThreads(query),
   createThread: async (input) => previewCreateThread(input),
@@ -839,6 +874,16 @@ export const previewShellAdapter: ShellTransport = {
   openProviderDocs: async () => {},
   openExternalUrl: async (validatedUrl) => {
     window.open(validatedUrl, "_blank", "noopener,noreferrer");
+  },
+  openWorkspacePath: async (params) => {
+    if (previewWorkspacePathHandlers?.openPath) {
+      await previewWorkspacePathHandlers.openPath(params);
+    }
+  },
+  revealWorkspacePath: async (params) => {
+    if (previewWorkspacePathHandlers?.revealPath) {
+      await previewWorkspacePathHandlers.revealPath(params);
+    }
   },
   getHostInfo: async () => ({
     version: "0.1.0",

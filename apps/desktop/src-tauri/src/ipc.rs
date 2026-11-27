@@ -18,7 +18,8 @@ use doot_agent_runtime::{
         StageAttachmentInput, StagedAttachment, StorageQuotaStatus, StreamMessage, Thread,
         ThreadDeletePreview, ThreadExportFormat, ThreadExportResult, ThreadHistoryPage,
         ThreadSearchQuery, ThreadSearchResponse, ThreadSnapshot, TurnInput, TurnItemDetail,
-        Workspace, WorkspaceFileSearchResponse, WorkspaceReference, WorkspaceReferenceValidation,
+        Workspace, WorkspaceDirectoryListing, WorkspaceFilePreview, WorkspaceFileSearchResponse,
+        WorkspaceReference, WorkspaceReferenceValidation,
     },
 };
 
@@ -186,6 +187,36 @@ pub async fn agent_validate_workspace_references(
     require_main_window(&window).map_err(str::to_string)?;
     runtime
         .validate_workspace_references(workspace_path, references)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Lists direct children of one directory inside a registered local workspace under the unified path boundary.
+#[tauri::command]
+pub async fn agent_list_workspace_directory(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    workspace_id: Uuid,
+    relative_dir: Option<String>,
+) -> Result<WorkspaceDirectoryListing, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .list_workspace_directory(workspace_id, relative_dir)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Reads an 8 MiB hard-bounded read-only file preview inside a registered local workspace.
+#[tauri::command]
+pub async fn agent_read_workspace_file_preview(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    workspace_id: Uuid,
+    relative_path: String,
+) -> Result<WorkspaceFilePreview, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .read_workspace_file_preview(workspace_id, relative_path)
         .await
         .map_err(ipc_error)
 }

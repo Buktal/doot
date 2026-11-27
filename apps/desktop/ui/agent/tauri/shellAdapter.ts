@@ -144,6 +144,18 @@ export const tauriShellAdapter: ShellTransport = {
   openExternalUrl: async (url) => {
     await invoke("shell_open_external_url", { url });
   },
+  openWorkspacePath: async (params) => {
+    await invoke("shell_open_workspace_path", {
+      workspaceId: params.workspaceId,
+      relativePath: params.relativePath,
+    });
+  },
+  revealWorkspacePath: async (params) => {
+    await invoke("shell_reveal_workspace_path", {
+      workspaceId: params.workspaceId,
+      relativePath: params.relativePath,
+    });
+  },
   getHostInfo: () => invoke<HostInfo>("shell_host_info"),
   openLocalLogDir: async () => {
     await invoke("shell_open_log_dir");

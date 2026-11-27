@@ -194,7 +194,7 @@ impl Store {
             .collect::<Result<_, _>>()?)
     }
 
-    /// Loads one registered local workspace by its stable identifier.
+    /// Loads one registered local workspace by identifier, returning `WorkspaceNotFound` when absent.
     pub fn workspace(&self, workspace_id: Uuid) -> Result<StoredWorkspace, RuntimeError> {
         self.connection
             .query_row(
