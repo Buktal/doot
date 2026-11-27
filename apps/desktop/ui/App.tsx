@@ -26,7 +26,11 @@ import {
 } from "@/components/ui/resizable";
 import { Spinner } from "@/components/ui/spinner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useWorkspaceGitSync } from "@/features/git";
+import {
+  GitBranchSwitcher,
+  GitWorkflowHost,
+  useWorkspaceGitSync,
+} from "@/features/git";
 import { OnboardingView } from "@/features/providers/OnboardingView";
 import {
   isInitialOnboardingProbing,
@@ -263,12 +267,13 @@ function App() {
             activeThreadWorkspace?.name ??
             truncatePathMiddle(projectedActiveThread.workspace, 24),
           workspacePath: projectedActiveThread.workspace,
-          gitBranch:
-            activeThreadWorkspace?.available &&
-            activeThreadWorkspace.isGitRepo &&
-            activeThreadWorkspace.gitBranch
-              ? activeThreadWorkspace.gitBranch
-              : null,
+          gitBranch: null,
+          gitBranchSlot: (
+            <GitBranchSwitcher
+              variant="titlebar"
+              writeLeaseBusy={writeLeaseBusy}
+            />
+          ),
           isArchived: projectedActiveThread.archivedAt !== null,
           isRecovering: activeThreadProjection?.status === "recovering",
           searchOpen: threadSearchOpen,
@@ -434,6 +439,7 @@ function App() {
           key={activeThread.id}
           thread={activeThread}
           workspace={activeThreadWorkspace}
+          writeLeaseBusy={writeLeaseBusy}
           searchOpen={threadSearchOpen}
           searchFocusNonce={threadSearchFocusNonce}
           primedSearch={primedThreadSearch}
@@ -532,6 +538,7 @@ function App() {
         <AboutDialog />
         <ExitConfirmDialog />
         <ThreadSearchDialog />
+        <GitWorkflowHost writeLeaseBusy={writeLeaseBusy} />
         <ThreadDeleteDialog
           thread={pendingBannerDelete}
           onInspectImpact={inspectThreadDeleteImpact}

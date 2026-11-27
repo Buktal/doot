@@ -149,6 +149,93 @@ const resources = {
         emptyDiffTitle: "无文本差异内容",
         emptyDiffDescription:
           "该文件未产生可展示的文本差异（可能仅变更了文件模式或为空文件）。",
+        branchSwitcherHeading: "切换本地分支",
+        branchSwitcherBack: "返回变更摘要",
+        branchSwitcherAria: "当前 Git 分支：{{branch}}，点击切换或新建分支",
+        branchSearchPlaceholder: "搜索本地分支…",
+        branchClearSearch: "清除分支搜索",
+        detachedHeadLabel: "分离头指针 · {{shortOid}}",
+        detachedHeadHint:
+          "当前处于分离头指针（{{shortOid}}），切换分支或新建分支即可绑定。",
+        branchFallbackLabel: "Git 分支",
+        loadingBranches: "正在读取本地分支…",
+        branchSearchEmpty: "未找到匹配「{{query}}」的本地分支",
+        branchListEmpty: "当前仓库暂无本地分支",
+        branchDirtyCount: "{{count}} 项未提交变更",
+        createBranchAction: "新建分支…",
+        createBranchDialogTitle: "新建本地分支",
+        createBranchDialogDescription:
+          "基于当前 HEAD 创建新的本地分支并立即切换过去。",
+        createBranchNameLabel: "分支名称",
+        createBranchNamePlaceholder: "例如 feat/workspace-git",
+        createBranchNameHelper:
+          "仅允许合法 Git 分支名，不包含空格或连续双点（..）。",
+        createBranchConfirm: "创建并切换",
+        createBranchSuccess: "已创建并切换到分支 {{branch}}",
+        switchBranchSuccess: "已切换到分支 {{branch}}",
+        switchAssistBlockedTitle: "切换分支被本地更改阻塞",
+        switchAssistBlockedTrackedDescription:
+          "切换到 {{branch}} 会覆盖以下已跟踪文件的本地修改。",
+        switchAssistBlockedUntrackedDescription:
+          "切换到 {{branch}} 会覆盖以下未跟踪的本地文件。",
+        switchAssistBlockedHelper:
+          "可以先将当前本地更改提交到当前分支，再自动重试切换。",
+        switchAssistAffectedFilesLabel: "受影响的本地文件",
+        switchAssistProceedCommit: "提交当前更改并切换",
+        switchAssistCommitTitle: "提交当前更改并切换分支",
+        switchAssistCommitDescription:
+          "提交全部当前本地更改后，将自动重试切换到 {{branch}}。",
+        switchAssistRouteLabel: "目标切换路径",
+        switchAssistCommitHelper:
+          "输入提交说明（按 {{shortcut}} 快速提交并切换）；若提交或切换失败，已输入内容会保留。",
+        switchAssistBack: "返回文件列表",
+        switchAssistCommitAndSwitch: "提交并切换",
+        commitDialogTitle: "本地提交",
+        commitDialogDescription:
+          "为本次本地更改填写提交说明；仅创建本地提交，不自动推送到远程。",
+        commitScopeSummaryLabel: "本次提交范围",
+        commitScopeAllLabel: "已暂存 + 未暂存更改",
+        commitScopeStagedOnlyLabel: "仅提交已暂存更改",
+        commitScopeCountsBreakdown:
+          "已暂存 {{staged}} 项 · 未暂存 {{unstaged}} 项",
+        commitMessageLabel: "提交说明",
+        commitMessagePlaceholder: "输入提交说明，支持多行正文…",
+        commitIncludeUnstaged: "包含未暂存更改",
+        commitUnstagedBadge: "{{count}} 项未暂存",
+        commitNoChangesInScope:
+          "当前提交范围内没有可提交文件。请先暂存文件或勾选「包含未暂存更改」。",
+        commitShortcutHint: "{{shortcut}} 提交",
+        commitConfirmAction: "提交",
+        commitActionShort: "提交",
+        commitSuccess: "已创建本地提交 {{shortOid}}",
+        commitIdentityMissing:
+          "未检测到完整的 Git 提交身份（user.name / user.email），请先在终端配置 git config 后再提交。",
+        commitMessageRequired: "请输入提交说明后再提交。",
+        fileCountLabel: "{{count}} 个文件",
+        composerPillChangedFiles: "{{count}} 个文件变更",
+        composerPillDirtyAria:
+          "{{count}} 个文件变更，新增 {{additions}} 行，删除 {{deletions}} 行",
+        composerPillCleanAria: "当前分支 {{branch}}，工作区干净",
+        composerPillCommitCleanTooltip: "当前没有可提交的本地更改",
+        viewAllChanges: "查看全部变更",
+        commitChangesAction: "提交更改",
+        errorInvalidBranchName: "分支名称无效，请检查命名格式后重试。",
+        errorBranchAlreadyExists: "分支「{{branch}}」已存在，请换一个名称。",
+        errorTargetBranchNotFound: "未找到目标本地分支「{{branch}}」。",
+        errorTrackedOverwrite:
+          "切换到「{{branch}}」会覆盖本地已跟踪修改，请先处理冲突文件。",
+        errorUntrackedOverwrite:
+          "切换到「{{branch}}」会覆盖本地未跟踪文件，请先处理冲突文件。",
+        errorConflictsPresent:
+          "当前仓库存在未解决的合并冲突，请先解决冲突后再执行该操作。",
+        errorOperationInProgress:
+          "检测到正在进行的合并、变基或拣选操作，请先完成或中止后再执行。",
+        errorBranchInOtherWorktree:
+          "分支「{{branch}}」已在其他 Git worktree 中检出，无法在此切换。",
+        errorWriteLeaseBusy:
+          "当前工作区有正在执行的 Agent 写入轮次，请等待完成或停止后再执行 Git 写操作。",
+        errorBranchMutationGeneric:
+          "Git 分支操作未能完成，请检查仓库状态后重试。",
       },
       sidebar: {
         newTask: "新建任务",
@@ -1186,6 +1273,97 @@ const resources = {
         emptyDiffTitle: "No textual diff",
         emptyDiffDescription:
           "This entry has no displayable text diff (for example, an empty file or mode-only change).",
+        branchSwitcherHeading: "Switch local branch",
+        branchSwitcherBack: "Back to changes summary",
+        branchSwitcherAria:
+          "Current Git branch: {{branch}}. Click to switch or create branch.",
+        branchSearchPlaceholder: "Search local branches…",
+        branchClearSearch: "Clear branch filter",
+        detachedHeadLabel: "Detached · {{shortOid}}",
+        detachedHeadHint:
+          "Detached HEAD at {{shortOid}}. Switch to or create a branch to reattach.",
+        branchFallbackLabel: "Git branch",
+        loadingBranches: "Loading local branches…",
+        branchSearchEmpty: 'No local branches matching "{{query}}"',
+        branchListEmpty: "No local branches found",
+        branchDirtyCount: "{{count}} uncommitted change(s)",
+        createBranchAction: "New branch…",
+        createBranchDialogTitle: "Create local branch",
+        createBranchDialogDescription:
+          "Create a new local branch from the current HEAD and switch to it.",
+        createBranchNameLabel: "Branch name",
+        createBranchNamePlaceholder: "e.g. feat/workspace-git",
+        createBranchNameHelper:
+          "Must be a valid Git branch name without spaces or '..'.",
+        createBranchConfirm: "Create & switch",
+        createBranchSuccess: "Created and switched to branch {{branch}}",
+        switchBranchSuccess: "Switched to branch {{branch}}",
+        switchAssistBlockedTitle: "Branch switch blocked by local changes",
+        switchAssistBlockedTrackedDescription:
+          "Switching to {{branch}} would overwrite local edits in these tracked files.",
+        switchAssistBlockedUntrackedDescription:
+          "Switching to {{branch}} would overwrite these untracked local files.",
+        switchAssistBlockedHelper:
+          "You can commit your current local changes to this branch and automatically retry switching.",
+        switchAssistAffectedFilesLabel: "Affected local files",
+        switchAssistProceedCommit: "Commit changes & switch",
+        switchAssistCommitTitle: "Commit current changes & switch branch",
+        switchAssistCommitDescription:
+          "All current local changes will be committed before retrying the switch to {{branch}}.",
+        switchAssistRouteLabel: "Target switch",
+        switchAssistCommitHelper:
+          "Enter a commit message ({{shortcut}} to commit and switch). Your draft is kept if an error occurs.",
+        switchAssistBack: "Back to files",
+        switchAssistCommitAndSwitch: "Commit & switch",
+        commitDialogTitle: "Local commit",
+        commitDialogDescription:
+          "Write a commit message for your local changes. This creates a local commit without pushing.",
+        commitScopeSummaryLabel: "Commit scope",
+        commitScopeAllLabel: "Staged + unstaged changes",
+        commitScopeStagedOnlyLabel: "Staged changes only",
+        commitScopeCountsBreakdown: "{{staged}} staged · {{unstaged}} unstaged",
+        commitMessageLabel: "Commit message",
+        commitMessagePlaceholder:
+          "Write a commit message (multiline supported)…",
+        commitIncludeUnstaged: "Include unstaged changes",
+        commitUnstagedBadge: "{{count}} unstaged",
+        commitNoChangesInScope:
+          "No files are selected in the current commit scope. Stage files first or enable 'Include unstaged changes'.",
+        commitShortcutHint: "{{shortcut}} to commit",
+        commitConfirmAction: "Commit",
+        commitActionShort: "Commit",
+        commitSuccess: "Created local commit {{shortOid}}",
+        commitIdentityMissing:
+          "Git user.name or user.email is not configured. Configure git config in your terminal before committing.",
+        commitMessageRequired: "Enter a commit message before committing.",
+        fileCountLabel: "{{count}} file(s)",
+        composerPillChangedFiles: "{{count}} file(s) changed",
+        composerPillDirtyAria:
+          "{{count}} file(s) changed, +{{additions}} additions, -{{deletions}} deletions",
+        composerPillCleanAria: "Branch {{branch}}, working tree clean",
+        composerPillCommitCleanTooltip: "No local changes to commit",
+        viewAllChanges: "View all changes",
+        commitChangesAction: "Commit changes",
+        errorInvalidBranchName:
+          "Branch name is invalid. Check the name format and try again.",
+        errorBranchAlreadyExists:
+          'Branch "{{branch}}" already exists. Choose a different name.',
+        errorTargetBranchNotFound:
+          'Target local branch "{{branch}}" was not found.',
+        errorTrackedOverwrite:
+          'Switching to "{{branch}}" would overwrite local tracked changes.',
+        errorUntrackedOverwrite:
+          'Switching to "{{branch}}" would overwrite local untracked files.',
+        errorConflictsPresent:
+          "Unresolved merge conflicts exist. Resolve conflicts before running this Git action.",
+        errorOperationInProgress:
+          "A Git merge, rebase, or cherry-pick is in progress. Complete or abort it first.",
+        errorBranchInOtherWorktree:
+          'Branch "{{branch}}" is already checked out in another Git worktree.',
+        errorWriteLeaseBusy:
+          "An active Agent turn holds this workspace's write lease. Wait for it to finish or stop it before running Git write operations.",
+        errorBranchMutationGeneric:
+          "Git branch action failed. Check repository status and try again.",
       },
       sidebar: {
         newTask: "New task",

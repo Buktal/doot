@@ -22,6 +22,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  GitBranchSwitcher,
+  isGitWorkflowAvailable,
+  useWorkspaceGitStore,
+} from "@/features/git";
 import type { ProviderInstanceState } from "@/features/providers/useProviderInstances";
 import { truncatePathMiddle } from "@/features/workspaces/workspaceUtils";
 
@@ -58,6 +63,13 @@ export function HomeHeaderControls({
   onOpenProviderSettings,
 }: HomeHeaderControlsProps) {
   const { t } = useTranslation();
+  const gitWorkspaceId = useWorkspaceGitStore((state) => state.workspaceId);
+  const gitStatus = useWorkspaceGitStore((state) => state.status);
+  const showInteractiveBranchSwitcher =
+    activeWorkspace !== null &&
+    gitWorkspaceId === activeWorkspace.id &&
+    isGitWorkflowAvailable(gitStatus);
+  const gitWriteLeaseBusy = Boolean(gitStatus?.summary.writeLeaseBusy);
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 pt-1 pb-2">
@@ -154,7 +166,12 @@ export function HomeHeaderControls({
             <span>{t("home.workspaceMissingChip")}</span>
           </button>
         ) : activeWorkspace ? (
-          activeWorkspace.isGitRepo && activeWorkspace.gitBranch ? (
+          showInteractiveBranchSwitcher ? (
+            <GitBranchSwitcher
+              variant="home"
+              writeLeaseBusy={gitWriteLeaseBusy}
+            />
+          ) : activeWorkspace.isGitRepo && activeWorkspace.gitBranch ? (
             <span
               title={activeWorkspace.path}
               className="inline-flex h-7 max-w-44 items-center gap-1.5 rounded-md px-2 font-mono text-ui-control text-muted-foreground"
