@@ -12,6 +12,7 @@
 - [ADR 0005 · 线程硬删除、FTS5 检索与 1 GiB 历史存储配额](adr/0005-thread-storage-fts5-and-quota.md)
 - [ADR 0006 · 轮次附件受管存储、权限模式与同工作区写租约](adr/0006-composer-attachments-permissions-and-write-lease.md)
 - [ADR 0007 · 工作区文件边界、本机 Git CLI 协同与统一 CodeView 渲染](adr/0007-workspace-browser-and-local-git.md)
+- [ADR 0008 · Rust 托管终端会话、背压重同步与 xterm.js 纯视图边界](adr/0008-integrated-terminal-pty-and-backpressure.md)
 
 ## 协作
 
