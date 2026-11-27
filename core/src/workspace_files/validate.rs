@@ -176,7 +176,7 @@ fn normalize_lexical_path(path: &Path) -> PathBuf {
 
 /// Parses and validates a clean workspace-relative path, rejecting absolute paths, drive prefixes,
 /// `..` traversal segments, NUL bytes, and `.git` metadata segments.
-pub(super) fn parse_safe_relative_path(raw: &str) -> Option<PathBuf> {
+pub(crate) fn parse_safe_relative_path(raw: &str) -> Option<PathBuf> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.contains('\0') {
         return None;
@@ -222,14 +222,14 @@ pub(super) fn parse_safe_relative_path(raw: &str) -> Option<PathBuf> {
 }
 
 /// Detects `.git` metadata segments including NTFS trailing dot/space, alternate data stream, and `GIT~1` aliases.
-pub(super) fn is_git_metadata_name(segment: &str) -> bool {
+pub(crate) fn is_git_metadata_name(segment: &str) -> bool {
     let base = segment.split(':').next().unwrap_or(segment);
     let cleaned = base.trim_end_matches(['.', ' ']);
     cleaned.eq_ignore_ascii_case(".git") || cleaned.eq_ignore_ascii_case("git~1")
 }
 
 /// Checks whether any relative segment between `canonical_root` and `resolved` targets `.git` metadata.
-pub(super) fn contains_git_metadata_relative(canonical_root: &Path, resolved: &Path) -> bool {
+pub(crate) fn contains_git_metadata_relative(canonical_root: &Path, resolved: &Path) -> bool {
     let Ok(relative) = resolved.strip_prefix(canonical_root) else {
         #[cfg(windows)]
         {

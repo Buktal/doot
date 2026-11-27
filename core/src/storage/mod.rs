@@ -194,6 +194,18 @@ impl Store {
             .collect::<Result<_, _>>()?)
     }
 
+    /// Loads one registered local workspace by its stable identifier.
+    pub fn workspace(&self, workspace_id: Uuid) -> Result<StoredWorkspace, RuntimeError> {
+        self.connection
+            .query_row(
+                "SELECT id, path, name, last_opened_at FROM workspaces WHERE id = ?",
+                [workspace_id],
+                read_workspace,
+            )
+            .optional()?
+            .ok_or(RuntimeError::WorkspaceNotFound)
+    }
+
     /// Registers a canonical local workspace or refreshes its recency timestamp if already registered.
     pub fn upsert_workspace(
         &mut self,

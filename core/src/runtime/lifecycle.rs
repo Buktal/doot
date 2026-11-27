@@ -88,6 +88,7 @@ impl AgentRuntime {
     /// Stops accepting new work, closes pending interactions, waits up to `RUNTIME_SHUTDOWN_DEADLINE`
     /// for active sessions to exit cleanly, and forcefully settles any remaining turns on timeout.
     pub async fn shutdown(&self) -> ShutdownOutcome {
+        self.inner.git.stop_watcher().await;
         let connections = {
             let mut state = self.inner.state.lock().await;
             state.shutting_down = true;

@@ -2,7 +2,7 @@
 //! and pre-submit `realpath`-bounded reference validation.
 
 mod search;
-mod validate;
+pub(crate) mod validate;
 
 #[cfg(test)]
 mod tests;

@@ -79,6 +79,20 @@ pub enum RuntimeError {
     UnsupportedDatabaseVersion,
     #[error("Doot 正在退出")]
     ShuttingDown,
+    #[error("当前工作区有正在执行的 Agent 写入轮次，请等待完成或停止后再执行 Git 写操作")]
+    GitWriteLeaseBusy,
+    #[error("当前环境未检测到可用的本机 git CLI")]
+    GitUnavailable,
+    #[error("当前工作区不在 Git 仓库内")]
+    GitNotRepository,
+    #[error("包含无效或越界的 Git 文件路径：{0}")]
+    GitInvalidPath(String),
+    #[error("提交说明不能为空")]
+    GitEmptyCommitMessage,
+    #[error("Git 索引正被其他进程占用（index.lock），请稍后重试")]
+    GitIndexLocked,
+    #[error("Git 操作失败：{0}")]
+    GitCommandFailed(String),
     #[error("文件系统错误：{0}")]
     Io(#[from] std::io::Error),
     #[error("会话数据库错误：{0}")]
@@ -125,6 +139,13 @@ impl RuntimeError {
             Self::DatabaseInUse => "已有一个 Doot 进程打开此数据库",
             Self::UnsupportedDatabaseVersion => UNSUPPORTED_DATA_VERSION_SUMMARY,
             Self::ShuttingDown => "Doot 正在退出",
+            Self::GitWriteLeaseBusy => "当前工作区有正在执行的 Agent 写入轮次，暂不可执行 Git 写操作",
+            Self::GitUnavailable => "本机 git CLI 不可用",
+            Self::GitNotRepository => "当前工作区不在 Git 仓库内",
+            Self::GitInvalidPath(_) => "包含无效或越界的 Git 文件路径",
+            Self::GitEmptyCommitMessage => "提交说明不能为空",
+            Self::GitIndexLocked => "Git 索引被占用（index.lock）",
+            Self::GitCommandFailed(_) => "Git 操作失败",
             Self::Io(_) => "文件系统错误",
             Self::Database(_) => "会话数据库错误",
         }
