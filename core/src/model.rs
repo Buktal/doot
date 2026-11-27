@@ -833,3 +833,12 @@ pub enum WorkspaceFilePreview {
         mime_type: Option<String>,
     },
 }
+
+/// Debounced filesystem change notification emitted for watched expanded workspace directories.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct WorkspaceDirectoriesChangedEvent {
+    pub workspace_id: Uuid,
+    pub relative_dirs: Vec<String>,
+}

@@ -3,6 +3,7 @@
  * single-level lazy directory listing, and 8 MiB read-only file preview mirror.
  */
 import type {
+  WorkspaceDirectoriesChangedEvent,
   WorkspaceDirectoryEntry,
   WorkspaceDirectoryListing,
   WorkspaceFileEntry,
@@ -307,4 +308,41 @@ export function previewValidateWorkspaceReferences(params: {
       issue: null,
     };
   });
+}
+
+// Updates the active preview watched expanded directories, enforcing the workspace path boundary and 64-dir cap.
+export function previewWatchWorkspaceDirectories(params: {
+  workspaceId: string | null;
+  relativeDirs: string[];
+}): void {
+  if (!params.workspaceId || params.relativeDirs.length === 0) {
+    previewStore.watchedWorkspaceId = null;
+    previewStore.watchedWorkspaceDirs = [];
+    return;
+  }
+  const normalized: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of params.relativeDirs) {
+    const clean = normalizePreviewRelativePath(raw, true);
+    if (clean === null) {
+      throw new Error("工作区路径越界或包含不允许访问的路径");
+    }
+    if (!seen.has(clean)) {
+      seen.add(clean);
+      normalized.push(clean);
+      if (normalized.length >= 64) break;
+    }
+  }
+  previewStore.watchedWorkspaceId = params.workspaceId;
+  previewStore.watchedWorkspaceDirs = normalized;
+}
+
+// Registers a preview listener for debounced expanded-directory change notifications.
+export function previewOnWorkspaceDirectoriesChanged(
+  onEvent: (event: WorkspaceDirectoriesChangedEvent) => void,
+): () => void {
+  previewStore.workspaceDirListeners.add(onEvent);
+  return () => {
+    previewStore.workspaceDirListeners.delete(onEvent);
+  };
 }

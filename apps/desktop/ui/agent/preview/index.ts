@@ -101,6 +101,8 @@ import { searchPreviewThreads } from "./search";
 import {
   buildPreviewSnapshot,
   currentPreviewQuotaStatus,
+  emitPreviewWorkspaceDirectoriesChanged,
+  getPreviewWatchedWorkspaceDirs,
   type PreviewSeedThreadData,
   pushPreviewStreamMessage,
   resetPreviewRuntimeData,
@@ -111,11 +113,17 @@ import {
   seedPreviewWorkspaceFiles,
   setPreviewProviderCatalogFetcher,
 } from "./store";
+import {
+  previewOnWorkspaceDirectoriesChanged,
+  previewWatchWorkspaceDirectories,
+} from "./workspaceFiles";
 
 export {
   emitPreviewGitChangedEvent,
+  emitPreviewWorkspaceDirectoriesChanged,
   formatPreviewExportContent,
   getPreviewWatchedGitWorkspaceId,
+  getPreviewWatchedWorkspaceDirs,
   type PreviewGitWorkspaceSeed,
   type PreviewSeedThreadData,
   pushPreviewStreamMessage,
@@ -514,6 +522,11 @@ export const previewAgentAdapter: AgentTransport = {
     previewListWorkspaceDirectory(params),
   readWorkspaceFilePreview: async (params) =>
     previewReadWorkspaceFilePreview(params),
+  watchWorkspaceDirectories: async (params) => {
+    previewWatchWorkspaceDirectories(params);
+  },
+  onWorkspaceDirectoriesChanged: async (onEvent) =>
+    previewOnWorkspaceDirectoriesChanged(onEvent),
   listThreads: async () => previewListThreads(),
   searchThreads: async (query) => previewSearchThreads(query),
   createThread: async (input) => previewCreateThread(input),

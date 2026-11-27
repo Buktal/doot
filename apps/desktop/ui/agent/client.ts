@@ -56,6 +56,7 @@ import type {
   TurnInput,
   TurnItemDetail,
   Workspace,
+  WorkspaceDirectoriesChangedEvent,
   WorkspaceDirectoryListing,
   WorkspaceFilePreview,
   WorkspaceFileSearchResponse,
@@ -174,6 +175,21 @@ export function readWorkspaceFilePreview(params: {
   relativePath: string;
 }): Promise<WorkspaceFilePreview> {
   return resolveAgentTransport().readWorkspaceFilePreview(params);
+}
+
+// Synchronizes non-recursive OS directory watches strictly for currently expanded workspace directories.
+export function watchWorkspaceDirectories(params: {
+  workspaceId: string | null;
+  relativeDirs: string[];
+}): Promise<void> {
+  return resolveAgentTransport().watchWorkspaceDirectories(params);
+}
+
+// Subscribes to debounced change notifications for watched expanded workspace directories.
+export function onWorkspaceDirectoriesChanged(
+  onEvent: (event: WorkspaceDirectoriesChangedEvent) => void,
+): Promise<UnlistenFn> {
+  return resolveAgentTransport().onWorkspaceDirectoriesChanged(onEvent);
 }
 
 // Lists all active (non-archived) persisted threads ordered pinned-first, then by recency.

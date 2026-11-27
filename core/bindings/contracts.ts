@@ -371,6 +371,11 @@ export type TurnStatus = "queued" | "starting" | "running" | "stopping" | "compl
 export type Workspace = { id: string, path: string, name: string, available: boolean, isGitRepo: boolean, gitBranch: string | null, lastOpenedAt: number, };
 
 /**
+ * Debounced filesystem change notification emitted for watched expanded workspace directories.
+ */
+export type WorkspaceDirectoriesChangedEvent = { workspaceId: string, relativeDirs: Array<string>, };
+
+/**
  * One direct child file or directory returned by single-level lazy workspace directory listing.
  */
 export type WorkspaceDirectoryEntry = { relativePath: string, name: string, kind: WorkspaceReferenceKind, sizeBytes: number | null, hidden: boolean, ignored: boolean, isSymlink: boolean, };

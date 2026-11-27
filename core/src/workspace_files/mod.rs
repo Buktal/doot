@@ -5,6 +5,7 @@ mod directory;
 mod preview;
 mod search;
 pub(crate) mod validate;
+mod watcher;
 
 #[cfg(test)]
 mod tests;
@@ -31,6 +32,7 @@ pub(crate) use self::{
     directory::list_workspace_directory,
     preview::read_workspace_file_preview,
     validate::{parse_safe_relative_path, resolve_workspace_entry},
+    watcher::{WORKSPACE_DIR_EVENT_CAPACITY, WorkspaceDirectoryWatcher},
 };
 use self::{
     search::{normalize_search_query, rank_entries, scan_workspace_entries},

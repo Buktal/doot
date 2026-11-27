@@ -38,7 +38,8 @@ use crate::{
     turn::live::{LiveTurnState, StreamingConfig},
     workspace::{canonicalize_local_workspace, inspect_workspace},
     workspace_files::{
-        WorkspaceFileIndexCache, validate_remote_workspace_references,
+        WORKSPACE_DIR_EVENT_CAPACITY, WorkspaceDirectoryWatcher, WorkspaceFileIndexCache,
+        validate_remote_workspace_references,
         validate_workspace_references as validate_workspace_references_sync,
     },
 };
@@ -172,6 +173,10 @@ impl AgentRuntime {
         // Perform a non-fatal startup sweep of expired `.part` (>1h) and unclaimed staged (>24h) files.
         let _ = attachments.sweep_expired(STAGED_PART_TTL, STAGED_FILE_TTL);
         let (quota_events, _) = broadcast::channel(QUOTA_EVENT_CAPACITY);
+        let (workspace_dir_events, _) = broadcast::channel(WORKSPACE_DIR_EVENT_CAPACITY);
+        let workspace_dir_watcher = Arc::new(std::sync::Mutex::new(
+            WorkspaceDirectoryWatcher::new(workspace_dir_events.clone()),
+        ));
         let (git_events, _) = broadcast::channel(GIT_EVENT_CAPACITY);
         let git = GitService::new(options.git_binary, git_events.clone());
         let providers = providers
@@ -185,6 +190,8 @@ impl AgentRuntime {
             streaming: options.streaming,
             attachments: attachments.clone(),
             quota_events: quota_events.clone(),
+            workspace_dir_events,
+            workspace_dir_watcher,
             git_events,
             git,
             workspace_file_index: Arc::new(std::sync::Mutex::new(

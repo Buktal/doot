@@ -398,6 +398,62 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
     }
 }
 
+/// Verifies `AgentRuntime::watch_workspace_directories` emits debounced change events for watched
+/// expanded directories while keeping unwatched sibling directories silent and releasing watches cleanly.
+#[tokio::test]
+async fn runtime_watch_workspace_directories_emits_only_for_watched_expanded_dirs() {
+    use std::time::Duration;
+
+    let temp = tempfile::tempdir().unwrap();
+    let runtime = open_test_runtime(temp.path());
+    let ws_root = temp.path().join("watch-ws");
+    fs::create_dir_all(ws_root.join("expanded")).unwrap();
+    fs::create_dir_all(ws_root.join("sibling")).unwrap();
+
+    let ws = runtime.register_workspace(ws_root.clone()).await.unwrap();
+    let mut events = runtime.subscribe_workspace_directories_changed();
+
+    runtime
+        .watch_workspace_directories(Some(ws.id), vec!["expanded".into()])
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(120)).await;
+
+    // Mutate an unwatched sibling directory: must NOT produce an event.
+    fs::write(ws_root.join("sibling/ignored.txt"), "quiet").unwrap();
+    let silent = tokio::time::timeout(Duration::from_millis(450), events.recv()).await;
+    assert!(
+        silent.is_err(),
+        "unwatched sibling directory should not emit events: {silent:?}"
+    );
+
+    // Mutate the watched expanded directory: must emit a debounced event for `"expanded"`.
+    fs::write(ws_root.join("expanded/created.txt"), "hello").unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    let mut observed = false;
+    while tokio::time::Instant::now() < deadline {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match tokio::time::timeout(remaining, events.recv()).await {
+            Ok(Ok(evt))
+                if evt.workspace_id == ws.id
+                    && evt.relative_dirs.iter().any(|dir| dir == "expanded") =>
+            {
+                observed = true;
+                break;
+            }
+            Ok(Ok(_)) => continue,
+            _ => break,
+        }
+    }
+    assert!(observed, "expected debounced watch event for expanded directory");
+
+    // Clearing watches stops further notifications.
+    runtime
+        .watch_workspace_directories(None, Vec::new())
+        .await
+        .unwrap();
+}
+
 /// Creates a directory symlink (falling back to NTFS junction on Windows without symlink privilege).
 fn create_dir_link(target: &Path, link: &Path) -> bool {
     #[cfg(unix)]

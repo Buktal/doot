@@ -40,6 +40,11 @@ export {
   type ComposerToolbarProps,
 } from "./ComposerToolbar";
 export * from "./catalog";
+export {
+  type ComposerReferenceInserter,
+  insertWorkspaceReferenceIntoActiveComposer,
+  registerActiveComposerReferenceInserter,
+} from "./composerReferenceBridge";
 export * from "./editor";
 export {
   FullAccessConfirmDialog,

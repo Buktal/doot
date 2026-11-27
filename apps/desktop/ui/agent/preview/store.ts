@@ -30,6 +30,7 @@ import type {
   Turn,
   TurnItemDetail,
   Workspace,
+  WorkspaceDirectoriesChangedEvent,
   WorkspaceFileEntry,
   WorkspaceFilePreview,
   WorkspaceReferenceIssue,
@@ -218,6 +219,11 @@ export const previewStore = {
     | null,
   quotaOverride: null as StorageQuotaStatus | null,
   quotaListeners: new Set<(status: StorageQuotaStatus) => void>(),
+  watchedWorkspaceId: null as string | null,
+  watchedWorkspaceDirs: [] as string[],
+  workspaceDirListeners: new Set<
+    (event: WorkspaceDirectoriesChangedEvent) => void
+  >(),
 };
 
 // Evaluates a StorageQuotaStatus from raw used/limit byte counts for browser preview parity.
@@ -545,6 +551,33 @@ export function resetPreviewRuntimeData(): void {
   previewStore.providerCatalogFetcher = null;
   previewStore.quotaOverride = null;
   previewStore.quotaListeners.clear();
+  previewStore.watchedWorkspaceId = null;
+  previewStore.watchedWorkspaceDirs = [];
+  previewStore.workspaceDirListeners.clear();
+}
+
+// Emits a synthetic expanded-directory change event to preview listeners in non-Tauri unit tests.
+export function emitPreviewWorkspaceDirectoriesChanged(
+  event: WorkspaceDirectoriesChangedEvent,
+): void {
+  if (isTauri()) return;
+  for (const listener of previewStore.workspaceDirListeners) {
+    listener({
+      workspaceId: event.workspaceId,
+      relativeDirs: [...event.relativeDirs],
+    });
+  }
+}
+
+// Returns the currently active preview watch state for unit-test assertions.
+export function getPreviewWatchedWorkspaceDirs(): {
+  workspaceId: string | null;
+  relativeDirs: string[];
+} {
+  return {
+    workspaceId: previewStore.watchedWorkspaceId,
+    relativeDirs: [...previewStore.watchedWorkspaceDirs],
+  };
 }
 
 // Injects one live StreamMessage into a browser-preview thread, updating preview state and notifying subscribers.

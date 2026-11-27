@@ -4,11 +4,14 @@
 
 use std::path::PathBuf;
 
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::{
     RuntimeError,
-    model::{WorkspaceDirectoryListing, WorkspaceFilePreview},
+    model::{
+        WorkspaceDirectoriesChangedEvent, WorkspaceDirectoryListing, WorkspaceFilePreview,
+    },
     workspace_files::{
         list_workspace_directory as list_workspace_directory_sync,
         read_workspace_file_preview as read_workspace_file_preview_sync, resolve_workspace_entry,
@@ -72,6 +75,43 @@ impl AgentRuntime {
             ))
         })??;
         Ok(resolved.canonical_path)
+    }
+
+    /// Updates the active non-recursive OS watch set strictly for expanded directories of `workspace_id`.
+    /// Passing `None` or an empty directory list releases all active watches immediately.
+    pub async fn watch_workspace_directories(
+        &self,
+        workspace_id: Option<Uuid>,
+        relative_dirs: Vec<String>,
+    ) -> Result<(), RuntimeError> {
+        let target = match workspace_id {
+            Some(id) if !relative_dirs.is_empty() => {
+                let root = self.resolve_registered_workspace_root(id).await?;
+                Some((id, root))
+            }
+            _ => None,
+        };
+        let watcher = self.inner.workspace_dir_watcher.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut guard = watcher
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.sync_watches(target, &relative_dirs)?;
+            Ok(())
+        })
+        .await
+        .map_err(|_| {
+            RuntimeError::Io(std::io::Error::other(
+                "workspace directory watch task failed",
+            ))
+        })?
+    }
+
+    /// Subscribes to debounced change notifications for watched expanded workspace directories.
+    pub fn subscribe_workspace_directories_changed(
+        &self,
+    ) -> broadcast::Receiver<WorkspaceDirectoriesChangedEvent> {
+        self.inner.workspace_dir_events.subscribe()
     }
 
     /// Looks up a registered local workspace root path by ID without holding the state lock across disk I/O.

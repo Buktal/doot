@@ -221,6 +221,21 @@ pub async fn agent_read_workspace_file_preview(
         .map_err(ipc_error)
 }
 
+/// Synchronizes on-demand non-recursive directory watches for the currently expanded folders of one workspace.
+#[tauri::command]
+pub async fn agent_watch_workspace_directories(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    workspace_id: Option<Uuid>,
+    relative_dirs: Vec<String>,
+) -> Result<(), String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .watch_workspace_directories(workspace_id, relative_dirs)
+        .await
+        .map_err(ipc_error)
+}
+
 #[tauri::command]
 pub async fn agent_threads(
     window: WebviewWindow,

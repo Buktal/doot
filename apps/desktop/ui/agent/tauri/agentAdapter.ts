@@ -29,6 +29,7 @@ import type {
   ThreadSnapshot,
   TurnItemDetail,
   Workspace,
+  WorkspaceDirectoriesChangedEvent,
   WorkspaceDirectoryListing,
   WorkspaceFilePreview,
   WorkspaceFileSearchResponse,
@@ -38,8 +39,24 @@ import type {
 /** Host event emitted when SQLite history storage quota metrics change. */
 const STORAGE_QUOTA_EVENT = "doot://storage-quota-changed";
 
+/** Host event emitted when watched expanded workspace directories change on disk. */
+const WORKSPACE_DIRS_CHANGED_EVENT = "doot://workspace-dirs-changed";
+
 /** Host event emitted when watched Git metadata directories detect a debounced change. */
 const GIT_CHANGED_EVENT = "doot://git-changed";
+
+// Validates a WorkspaceDirectoriesChangedEvent payload delivered across the Tauri host event seam.
+function isWorkspaceDirectoriesChangedEvent(
+  value: unknown,
+): value is WorkspaceDirectoriesChangedEvent {
+  if (!value || typeof value !== "object") return false;
+  const payload = value as Record<string, unknown>;
+  return (
+    typeof payload.workspaceId === "string" &&
+    Array.isArray(payload.relativeDirs) &&
+    payload.relativeDirs.every((entry) => typeof entry === "string")
+  );
+}
 
 // Validates a GitChangedEvent payload delivered across the Tauri host event seam.
 function isGitChangedEvent(value: unknown): value is GitChangedEvent {
@@ -124,6 +141,18 @@ export const tauriAgentAdapter: AgentTransport = {
     invoke<WorkspaceFilePreview>("agent_read_workspace_file_preview", {
       workspaceId: params.workspaceId,
       relativePath: params.relativePath,
+    }),
+  watchWorkspaceDirectories: async (params) => {
+    await invoke("agent_watch_workspace_directories", {
+      workspaceId: params.workspaceId,
+      relativeDirs: params.relativeDirs,
+    });
+  },
+  onWorkspaceDirectoriesChanged: (onEvent) =>
+    listen<unknown>(WORKSPACE_DIRS_CHANGED_EVENT, (event) => {
+      if (isWorkspaceDirectoriesChangedEvent(event.payload)) {
+        onEvent(event.payload);
+      }
     }),
   listThreads: () => invoke<Thread[]>("agent_threads"),
   searchThreads: (query) =>
