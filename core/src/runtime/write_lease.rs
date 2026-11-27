@@ -86,6 +86,13 @@ impl WriteLeaseRegistry {
         self.held_by_thread.contains_key(&thread_id)
     }
 
+    /// Returns whether any active Agent turn currently holds the write lease for `identity_key`.
+    pub(super) fn has_active_holder(&self, identity_key: &str) -> bool {
+        self.slots
+            .get(identity_key)
+            .is_some_and(|slot| slot.holder.is_some())
+    }
+
     /// Lists all currently queued `(thread_id, turn_id)` pairs ordered by thread identifier.
     pub(super) fn all_queued(&self) -> Vec<(Uuid, Uuid)> {
         let mut items = Vec::with_capacity(self.queued_by_thread.len());

@@ -5,6 +5,7 @@ mod antigravity_auth;
 mod codex_auth_watcher;
 mod exit;
 mod fs_atomic;
+mod git_ipc;
 mod installer;
 mod ipc;
 mod local_logs;
@@ -78,6 +79,15 @@ pub fn run() {
             ipc::agent_validate_workspace_references,
             ipc::agent_list_workspace_directory,
             ipc::agent_read_workspace_file_preview,
+            git_ipc::agent_git_status,
+            git_ipc::agent_git_diff,
+            git_ipc::agent_git_stage_files,
+            git_ipc::agent_git_unstage_files,
+            git_ipc::agent_git_commit,
+            git_ipc::agent_git_list_branches,
+            git_ipc::agent_git_switch_branch,
+            git_ipc::agent_git_create_branch,
+            git_ipc::agent_git_watch_workspace,
             ipc::agent_threads,
             ipc::agent_search_threads,
             ipc::agent_create_thread,

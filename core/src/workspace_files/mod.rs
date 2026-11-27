@@ -4,7 +4,7 @@
 mod directory;
 mod preview;
 mod search;
-mod validate;
+pub(crate) mod validate;
 
 #[cfg(test)]
 mod tests;

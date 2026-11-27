@@ -26,6 +26,14 @@ import type {
   BatchThreadDeletePreview,
   CreateThreadInput,
   DeleteThreadResult,
+  GitBranchListResult,
+  GitBranchMutationResult,
+  GitChangedEvent,
+  GitCommitRequest,
+  GitCommitResult,
+  GitDiffResult,
+  GitDiffScope,
+  GitStatusSnapshot,
   HistoryPageDirection,
   InteractionReply,
   PermissionMode,
@@ -377,4 +385,77 @@ export function exportThread(params: {
   format: ThreadExportFormat;
 }): Promise<ThreadExportResult> {
   return resolveAgentTransport().exportThread(params);
+}
+
+// Fetches an aggregated local Git status snapshot (summary, unstaged, staged) for one workspace.
+export function getGitStatus(workspaceId: string): Promise<GitStatusSnapshot> {
+  return resolveAgentTransport().getGitStatus(workspaceId);
+}
+
+// Fetches a bounded 8 MiB single-file unified diff for one workspace path and scope.
+export function getGitDiff(params: {
+  workspaceId: string;
+  path: string;
+  scope: GitDiffScope;
+}): Promise<GitDiffResult> {
+  return resolveAgentTransport().getGitDiff(params);
+}
+
+// Stages one or more workspace files and returns the refreshed Git status snapshot.
+export function stageGitFiles(params: {
+  workspaceId: string;
+  paths: string[];
+}): Promise<GitStatusSnapshot> {
+  return resolveAgentTransport().stageGitFiles(params);
+}
+
+// Unstages one or more workspace files and returns the refreshed Git status snapshot.
+export function unstageGitFiles(params: {
+  workspaceId: string;
+  paths: string[];
+}): Promise<GitStatusSnapshot> {
+  return resolveAgentTransport().unstageGitFiles(params);
+}
+
+// Creates a local Git commit honoring staged-only vs include-unstaged scope and optional file subset.
+export function commitGitChanges(
+  request: GitCommitRequest,
+): Promise<GitCommitResult> {
+  return resolveAgentTransport().commitGitChanges(request);
+}
+
+// Lists local Git branches for a workspace sorted current-first then by committer timestamp.
+export function listGitBranches(
+  workspaceId: string,
+): Promise<GitBranchListResult> {
+  return resolveAgentTransport().listGitBranches(workspaceId);
+}
+
+// Switches HEAD to an existing local branch and returns structured overwrite/conflict diagnostics on failure.
+export function switchGitBranch(params: {
+  workspaceId: string;
+  branchName: string;
+}): Promise<GitBranchMutationResult> {
+  return resolveAgentTransport().switchGitBranch(params);
+}
+
+// Creates a new local branch (optionally from startPoint) and switches HEAD to it.
+export function createGitBranch(params: {
+  workspaceId: string;
+  branchName: string;
+  startPoint?: string | null;
+}): Promise<GitBranchMutationResult> {
+  return resolveAgentTransport().createGitBranch(params);
+}
+
+// Switches the active backend `.git` metadata watcher to the specified workspace (or stops watching when null).
+export function watchWorkspaceGit(workspaceId: string | null): Promise<void> {
+  return resolveAgentTransport().watchWorkspaceGit(workspaceId);
+}
+
+// Subscribes to debounced local/external Git metadata change notifications emitted by the runtime host.
+export function onGitChanged(
+  onEvent: (event: GitChangedEvent) => void,
+): Promise<UnlistenFn> {
+  return resolveAgentTransport().onGitChanged(onEvent);
 }
