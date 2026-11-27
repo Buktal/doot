@@ -36,6 +36,7 @@ export interface TitleBarThreadChrome {
   workspaceName: string;
   workspacePath: string;
   gitBranch: string | null;
+  gitBranchSlot?: ReactNode;
   isArchived?: boolean;
   isRecovering: boolean;
   searchOpen: boolean;
@@ -188,7 +189,7 @@ export function TitleBar({
               <span className="max-w-32 truncate">
                 {threadChrome.workspaceName}
               </span>
-              {threadChrome.gitBranch && (
+              {!threadChrome.gitBranchSlot && threadChrome.gitBranch && (
                 <>
                   <span className="text-subtle-foreground">/</span>
                   <GitBranch className="size-3 shrink-0" />
@@ -198,6 +199,8 @@ export function TitleBar({
                 </>
               )}
             </Badge>
+
+            {threadChrome.gitBranchSlot}
 
             <Tooltip>
               <TooltipTrigger

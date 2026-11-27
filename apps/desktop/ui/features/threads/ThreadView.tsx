@@ -27,6 +27,11 @@ import {
   useComposerAttachmentStore,
   useComposerAttachments,
 } from "@/features/composer";
+import {
+  ComposerGitChangesPill,
+  isGitWorkflowAvailable,
+  useWorkspaceGitStore,
+} from "@/features/git";
 import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { useShellStore } from "@/features/shell/shellStore";
@@ -55,6 +60,7 @@ export interface PrimedThreadSearch {
 interface ThreadViewProps {
   thread: Thread;
   workspace: Workspace | null;
+  writeLeaseBusy?: boolean;
   searchOpen: boolean;
   searchFocusNonce: number;
   primedSearch?: PrimedThreadSearch | null;
@@ -86,6 +92,7 @@ export function resolveThreadComposerCapabilities(
 export function ThreadView({
   thread,
   workspace,
+  writeLeaseBusy = false,
   searchOpen,
   searchFocusNonce,
   primedSearch = null,
@@ -284,6 +291,17 @@ export function ThreadView({
       ? (projection.error ?? t("thread.streamErrorFallback"))
       : null;
   const isStopping = activeTurnStopping || actions.isInterrupting;
+
+  const gitStatus = useWorkspaceGitStore((state) => state.status);
+  const gitWorkspaceId = useWorkspaceGitStore((state) => state.workspaceId);
+  const showComposerGitPill =
+    !isArchived &&
+    !workspaceMissing &&
+    workspace !== null &&
+    gitWorkspaceId === workspace.id &&
+    isGitWorkflowAvailable(gitStatus);
+  const showExecutionPlanCapsule =
+    executionPlan !== null && executionPlan.steps.length > 0;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -485,7 +503,21 @@ export function ThreadView({
         />
       )}
 
-      <ExecutionPlanCapsule plan={executionPlan} />
+      {(showExecutionPlanCapsule || showComposerGitPill) && (
+        <div
+          data-testid="execution-plan-dock"
+          className="@container/plan-dock shrink-0 px-6 pb-2"
+        >
+          <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-center gap-2">
+            {showExecutionPlanCapsule && (
+              <ExecutionPlanCapsule plan={executionPlan} inline />
+            )}
+            {showComposerGitPill && (
+              <ComposerGitChangesPill writeLeaseBusy={writeLeaseBusy} />
+            )}
+          </div>
+        </div>
+      )}
 
       {!isArchived && activeTurn?.status === "queued" && (
         <QueuedTurnBanner

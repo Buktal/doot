@@ -10,6 +10,7 @@ import {
   FolderGit2,
   FolderOpen,
   GitBranch,
+  GitCommitHorizontal,
   Lock,
   Minus,
   Plus,
@@ -43,7 +44,11 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useWorkspaceGitStore, workspaceGitStore } from "@/features/git";
+import {
+  gitWorkflowStore,
+  useWorkspaceGitStore,
+  workspaceGitStore,
+} from "@/features/git";
 import { useShellStore } from "@/features/shell/shellStore";
 import { sanitizePreviewErrorMessage } from "@/features/workspace-pane/files/filePreviewModel";
 import { joinWorkspaceAbsolutePath } from "@/features/workspace-pane/files/fileTreeModel";
@@ -345,6 +350,12 @@ export function WorkspaceChangesPane({
   const batchTooltip = writeLeaseBusy
     ? t("git.writeLeaseBlockedTooltip")
     : batchLabel;
+  const commitDisabled = writeLeaseBusy || mutating || totalChangeCount === 0;
+  const commitTooltip = writeLeaseBusy
+    ? t("git.writeLeaseBlockedTooltip")
+    : totalChangeCount === 0
+      ? t("git.composerPillCommitCleanTooltip")
+      : t("git.commitChangesAction");
   const displayedMutationError = mutationWriteLeaseBlocked
     ? t("git.writeLeaseBlockedDescription")
     : mutationError;
@@ -415,6 +426,28 @@ export function WorkspaceChangesPane({
               </TooltipContent>
             </Tooltip>
           )}
+
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  data-testid="git-changes-commit-trigger"
+                  disabled={commitDisabled}
+                  onClick={() => gitWorkflowStore.getState().openCommitDialog()}
+                  className="gap-1 px-2 text-ui-xs"
+                />
+              }
+            >
+              <GitCommitHorizontal className="size-3" />
+              <span>{t("git.commitActionShort")}</span>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              <span className="text-ui-sm">{commitTooltip}</span>
+            </TooltipContent>
+          </Tooltip>
 
           <Tooltip>
             <TooltipTrigger
