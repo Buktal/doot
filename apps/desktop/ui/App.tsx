@@ -51,6 +51,7 @@ import { TitleBar, type TitleBarThreadChrome } from "@/features/shell/TitleBar";
 import { StorageQuotaBanner } from "@/features/storage/StorageQuotaBanner";
 import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
 import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage/useStorageQuota";
+import { TerminalDrawer, useTerminalStore } from "@/features/terminal";
 import { type PrimedThreadSearch, ThreadView } from "@/features/threads";
 import {
   WorkspaceChangesPane,
@@ -78,6 +79,14 @@ function App() {
   const sidePaneOpen = useShellStore((state) => state.sidePaneOpen);
   const sidePaneSize = useShellStore((state) => state.sidePaneSize);
   const setSidePaneSize = useShellStore((state) => state.setSidePaneSize);
+  const terminalDrawerOpen = useTerminalStore((state) => state.drawerOpen);
+  const terminalDrawerSize = useTerminalStore((state) => state.drawerSize);
+  const setTerminalDrawerSize = useTerminalStore(
+    (state) => state.setDrawerSize,
+  );
+  const toggleTerminalDrawer = useTerminalStore(
+    (state) => state.toggleDrawerForWorkspace,
+  );
   const theme = useShellStore((state) => state.settings.theme);
   const onboardingDismissed = useShellStore(
     (state) => state.settings.onboardingDismissed,
@@ -106,6 +115,8 @@ function App() {
   const [pendingBannerDelete, setPendingBannerDelete] = useState<Thread | null>(
     null,
   );
+  const [isDraggingTerminalResize, setIsDraggingTerminalResize] =
+    useState(false);
   const pendingSearchJump = useShellStore((state) => state.pendingSearchJump);
   const clearPendingSearchJump = useShellStore(
     (state) => state.clearPendingSearchJump,
@@ -163,6 +174,29 @@ function App() {
     !showOnboarding &&
     !(initialProbing && !onboardingEngaged);
   const showRightSidePane = canShowSidePane && sidePaneOpen;
+  const showTerminalDrawer = canShowSidePane && terminalDrawerOpen;
+  const activeWorkspaceRef = useRef(activeSidePaneWorkspace);
+  activeWorkspaceRef.current = activeSidePaneWorkspace;
+  const canShowTerminalRef = useRef(canShowSidePane);
+  canShowTerminalRef.current = canShowSidePane;
+
+  // Toggles the bottom integrated terminal drawer for the active workspace.
+  const handleToggleTerminal = useCallback(() => {
+    if (!canShowTerminalRef.current) return;
+    void toggleTerminalDrawer(activeWorkspaceRef.current);
+  }, [toggleTerminalDrawer]);
+
+  // Releases drag-resizing throttle state as soon as the pointer releases anywhere on the window.
+  useEffect(() => {
+    if (!isDraggingTerminalResize) return;
+    const handlePointerUp = () => setIsDraggingTerminalResize(false);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
+    return () => {
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
+    };
+  }, [isDraggingTerminalResize]);
   const visibleError = errorMessage ?? (errorKey ? t(errorKey) : null);
 
   useEffect(() => {
@@ -338,6 +372,12 @@ function App() {
       } else if (matched === "toggle-side-pane") {
         event.preventDefault();
         store.toggleSidePane();
+      } else if (matched === "toggle-terminal") {
+        if (!canShowTerminalRef.current) return;
+        event.preventDefault();
+        void useTerminalStore
+          .getState()
+          .toggleDrawerForWorkspace(activeWorkspaceRef.current);
       } else if (matched === "open-settings") {
         event.preventDefault();
         store.setActiveView("settings");
@@ -359,11 +399,39 @@ function App() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [platform]);
 
+  const workspaceStageContent = activeThread ? (
+    <ThreadView
+      key={activeThread.id}
+      thread={activeThread}
+      workspace={activeThreadWorkspace}
+      writeLeaseBusy={writeLeaseBusy}
+      searchOpen={threadSearchOpen}
+      searchFocusNonce={threadSearchFocusNonce}
+      primedSearch={primedThreadSearch}
+      onSearchOpenChange={setThreadSearchState}
+      onRelocateWorkspace={relocateWorkspaceWithPicker}
+      onRestoreThread={restoreWorkspaceThread}
+      onRequestDeleteThread={setPendingBannerDelete}
+      archivedBannerExtraActions={
+        <ThreadExportMenu
+          thread={projectedActiveThread ?? activeThread}
+          buttonVariant="outline"
+          testId="archived-banner-export"
+        />
+      }
+    />
+  ) : (
+    <HomeView />
+  );
+
   const mainWorkspaceSheet = (
     <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-background text-foreground">
       <TitleBar
         threadChrome={titleBarThreadChrome}
         showSidePaneToggle={canShowSidePane}
+        showTerminalToggle={canShowSidePane}
+        terminalOpen={showTerminalDrawer}
+        onToggleTerminal={handleToggleTerminal}
         hideWindowControls={showRightSidePane}
       />
 
@@ -434,29 +502,53 @@ function App() {
         </div>
       ) : showOnboarding ? (
         <OnboardingView />
-      ) : activeThread ? (
-        <ThreadView
-          key={activeThread.id}
-          thread={activeThread}
-          workspace={activeThreadWorkspace}
-          writeLeaseBusy={writeLeaseBusy}
-          searchOpen={threadSearchOpen}
-          searchFocusNonce={threadSearchFocusNonce}
-          primedSearch={primedThreadSearch}
-          onSearchOpenChange={setThreadSearchState}
-          onRelocateWorkspace={relocateWorkspaceWithPicker}
-          onRestoreThread={restoreWorkspaceThread}
-          onRequestDeleteThread={setPendingBannerDelete}
-          archivedBannerExtraActions={
-            <ThreadExportMenu
-              thread={projectedActiveThread ?? activeThread}
-              buttonVariant="outline"
-              testId="archived-banner-export"
+      ) : showTerminalDrawer ? (
+        <ResizablePanelGroup
+          orientation="vertical"
+          defaultLayout={{
+            "workspace-stage": 100 - terminalDrawerSize,
+            "workspace-terminal": terminalDrawerSize,
+          }}
+          onLayoutChanged={(layout, meta) => {
+            const next = layout["workspace-terminal"];
+            if (meta.isUserInteraction && typeof next === "number") {
+              setTerminalDrawerSize(next);
+            }
+          }}
+          className="min-h-0 min-w-0 flex-1"
+        >
+          <ResizablePanel
+            id="workspace-stage"
+            defaultSize={`${100 - terminalDrawerSize}%`}
+            minSize={160}
+            className="flex min-h-0 min-w-0 flex-col"
+          >
+            {workspaceStageContent}
+          </ResizablePanel>
+
+          <ResizableHandle
+            aria-label={t("terminal.resizeHandleLabel")}
+            onPointerDown={() => setIsDraggingTerminalResize(true)}
+            className="group h-1.5 w-full bg-transparent after:h-2 hover:bg-transparent focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            <div className="h-0.5 w-8 rounded-full bg-transparent transition-colors group-hover:bg-border-hover group-data-[separator=active]:bg-ring" />
+          </ResizableHandle>
+
+          <ResizablePanel
+            id="workspace-terminal"
+            defaultSize={`${terminalDrawerSize}%`}
+            minSize={140}
+            maxSize="70%"
+            className="flex min-h-0 min-w-0 flex-col"
+          >
+            <TerminalDrawer
+              workspace={activeSidePaneWorkspace}
+              isResizing={isDraggingTerminalResize}
             />
-          }
-        />
+          </ResizablePanel>
+        </ResizablePanelGroup>
       ) : (
-        <HomeView />
+        workspaceStageContent
       )}
     </main>
   );

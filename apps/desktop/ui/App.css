@@ -4,6 +4,7 @@
  */
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@xterm/xterm/css/xterm.css";
 
 /* Bind Tailwind dark: utilities to the explicit .dark class toggled by host and theme store. */
 @custom-variant dark (&:is(.dark *));
@@ -102,8 +103,30 @@
   --diff-added-foreground: #166b32;
   --diff-removed: #fef2f2;
   --diff-removed-foreground: #b42020;
-  --terminal-background: #f0f0f0;
-  --terminal-foreground: #171717;
+  --terminal-bg: #f0f0f0;
+  --terminal-fg: #171717;
+  --terminal-background: var(--terminal-bg);
+  --terminal-foreground: var(--terminal-fg);
+  --terminal-cursor: #171717;
+  --terminal-cursor-accent: #f0f0f0;
+  --terminal-selection-bg: rgb(11 127 255 / 22%);
+  --terminal-selection-fg: #171717;
+  --terminal-ansi-black: #171717;
+  --terminal-ansi-red: #c92a2a;
+  --terminal-ansi-green: #166b32;
+  --terminal-ansi-yellow: #914e00;
+  --terminal-ansi-blue: #0066dd;
+  --terminal-ansi-magenta: #7c3aed;
+  --terminal-ansi-cyan: #087f8c;
+  --terminal-ansi-white: #595959;
+  --terminal-ansi-bright-black: #737373;
+  --terminal-ansi-bright-red: #e03131;
+  --terminal-ansi-bright-green: #1e8a3e;
+  --terminal-ansi-bright-yellow: #b4690e;
+  --terminal-ansi-bright-blue: #0b7fff;
+  --terminal-ansi-bright-magenta: #9333ea;
+  --terminal-ansi-bright-cyan: #0891b2;
+  --terminal-ansi-bright-white: #0d0d0d;
   --markdown-inline-code: rgb(13 13 13 / 6%);
   --git-modified: #e07b00;
   --git-added: #1e8a3e;
@@ -198,8 +221,30 @@
   --diff-added-foreground: #86efac;
   --diff-removed: rgb(239 68 68 / 16%);
   --diff-removed-foreground: #fca5a5;
-  --terminal-background: #161616;
-  --terminal-foreground: #e5e5e5;
+  --terminal-bg: #161616;
+  --terminal-fg: #e5e5e5;
+  --terminal-background: var(--terminal-bg);
+  --terminal-foreground: var(--terminal-fg);
+  --terminal-cursor: #e5e5e5;
+  --terminal-cursor-accent: #161616;
+  --terminal-selection-bg: rgb(96 165 250 / 28%);
+  --terminal-selection-fg: #f5f5f5;
+  --terminal-ansi-black: #262626;
+  --terminal-ansi-red: #f87171;
+  --terminal-ansi-green: #4ade80;
+  --terminal-ansi-yellow: #fbbf24;
+  --terminal-ansi-blue: #60a5fa;
+  --terminal-ansi-magenta: #c084fc;
+  --terminal-ansi-cyan: #22d3ee;
+  --terminal-ansi-white: #d4d4d4;
+  --terminal-ansi-bright-black: #737373;
+  --terminal-ansi-bright-red: #fca5a5;
+  --terminal-ansi-bright-green: #86efac;
+  --terminal-ansi-bright-yellow: #fde047;
+  --terminal-ansi-bright-blue: #93c5fd;
+  --terminal-ansi-bright-magenta: #d8b4fe;
+  --terminal-ansi-bright-cyan: #67e8f9;
+  --terminal-ansi-bright-white: #f5f5f5;
   --markdown-inline-code: rgb(255 255 255 / 8%);
   --git-modified: #f59e0b;
   --git-added: #4ade80;
@@ -345,6 +390,18 @@ body {
 .doot-terminal-body {
   font-size: var(--terminal-font-size);
   line-height: var(--terminal-line-height);
+}
+
+/* Integrated xterm.js viewport container layout bound strictly to semantic terminal surface tokens. */
+.doot-xterm-host .xterm {
+  height: 100%;
+  padding: 6px 10px;
+}
+
+.doot-xterm-host .xterm-viewport {
+  background-color: var(--terminal-bg);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
 }
 
 /* Semantic surface tokens inherited into @pierre/diffs shadow DOM code and diff viewers. */

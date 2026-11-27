@@ -131,6 +131,27 @@ describe("shortcuts", () => {
         "windows",
       ),
     ).toBeNull();
+    expect(
+      matchAppShortcut(keyEvent({ key: "j", ctrlKey: true }), "windows"),
+    ).toBe("toggle-terminal");
+    expect(
+      matchAppShortcut(keyEvent({ key: "J", metaKey: true }), "macos"),
+    ).toBe("toggle-terminal");
+    expect(
+      matchAppShortcut(keyEvent({ key: "j", ctrlKey: true }), "macos"),
+    ).toBeNull();
+    expect(
+      matchAppShortcut(
+        keyEvent({ key: "j", ctrlKey: true, isComposing: true }),
+        "windows",
+      ),
+    ).toBeNull();
+    expect(
+      matchAppShortcut(
+        keyEvent({ key: "j", ctrlKey: true, keyCode: 229 }),
+        "windows",
+      ),
+    ).toBeNull();
   });
 
   test("ignores keyboard events during active IME composition", () => {
@@ -186,6 +207,12 @@ describe("shortcuts", () => {
     expect(
       formatShortcutKeys(getShortcutSpec("toggle-side-pane"), "macos"),
     ).toEqual(["⌘", "⇧", "E"]);
+    expect(
+      formatShortcutKeys(getShortcutSpec("toggle-terminal"), "windows"),
+    ).toEqual(["Ctrl", "J"]);
+    expect(
+      formatShortcutKeys(getShortcutSpec("toggle-terminal"), "macos"),
+    ).toEqual(["⌘", "J"]);
     expect(
       formatShortcutKeys(getShortcutSpec("close-view"), "windows"),
     ).toEqual(["Esc"]);

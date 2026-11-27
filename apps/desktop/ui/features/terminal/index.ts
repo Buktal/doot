@@ -1,0 +1,32 @@
+/**
+ * Public barrel for the desktop integrated terminal feature slice.
+ */
+export { TerminalDrawer, type TerminalDrawerProps } from "./TerminalDrawer";
+export { TerminalViewport } from "./TerminalViewport";
+export {
+  allocateNextTabLabel,
+  clampTerminalDrawerSize,
+  createTerminalStore,
+  DEFAULT_TERMINAL_DRAWER_SIZE,
+  formatShellDisplayName,
+  getWorkspaceTerminalState,
+  MAX_TERMINAL_DRAWER_SIZE,
+  MIN_TERMINAL_DRAWER_SIZE,
+  type TerminalInlineNotice,
+  type TerminalStoreState,
+  type TerminalStoreTransport,
+  useTerminalStore,
+} from "./terminalStore";
+export {
+  observeTerminalTheme,
+  readTerminalTheme,
+  readTerminalTypography,
+  TERMINAL_THEME_TOKEN_MAP,
+} from "./terminalTheme";
+export {
+  evaluateTerminalKeyEvent,
+  openTerminalWebLink,
+  TERMINAL_RESIZE_THROTTLE_MS,
+  type TerminalConnectionState,
+  TerminalViewportController,
+} from "./terminalViewportController";
