@@ -26,6 +26,13 @@ pub use doot_provider_api::{
     validate_provider_instance_config,
 };
 
+pub use crate::git::{
+    GitBranchListResult, GitBranchMutationKind, GitBranchMutationResult, GitChangeEntry,
+    GitChangeKind, GitChangedEvent, GitCommitRequest, GitCommitResult, GitDiffResult, GitDiffScope,
+    GitLocalBranch, GitOperationInProgress, GitStatusSnapshot, GitStatusSummary,
+    GitUnavailableReason,
+};
+
 // Contract export file name: UI-facing projection types from this crate merge into bindings/contracts.ts.
 pub(crate) const CONTRACTS_FILE: &str = "contracts.ts";
 

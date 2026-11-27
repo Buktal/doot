@@ -42,7 +42,7 @@ impl IpcSubscriptions {
 }
 
 // Numbers every runtime failure while preserving the existing command error contract.
-fn ipc_error(error: RuntimeError) -> String {
+pub(crate) fn ipc_error(error: RuntimeError) -> String {
     let id = diagnostics::failure(diagnostics::stage::RUNTIME, error.summary());
     diagnostics::numbered_message(error, id)
 }

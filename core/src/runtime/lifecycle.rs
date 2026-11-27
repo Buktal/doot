@@ -91,6 +91,7 @@ impl AgentRuntime {
         if let Ok(mut watcher) = self.inner.workspace_dir_watcher.lock() {
             watcher.clear();
         }
+        self.inner.git.stop_watcher().await;
         let connections = {
             let mut state = self.inner.state.lock().await;
             state.shutting_down = true;

@@ -17,9 +17,10 @@ use uuid::Uuid;
 use crate::{
     RuntimeError,
     attachments::AttachmentManager,
+    git::GitService,
     model::{
-        FailureDetail, InteractionRequest, ReconciledTurn, StorageQuotaStatus, Thread,
-        ThreadChange, ThreadEvent, ThreadSnapshot, TurnQueueSummary, TurnStatus,
+        FailureDetail, GitChangedEvent, InteractionRequest, ReconciledTurn, StorageQuotaStatus,
+        Thread, ThreadChange, ThreadEvent, ThreadSnapshot, TurnQueueSummary, TurnStatus,
         WorkspaceDirectoriesChangedEvent,
     },
     storage::{HistoryPagePolicy, SearchPolicy, Store, TurnCheckpoint},
@@ -45,6 +46,8 @@ pub(super) struct RuntimeInner {
     pub quota_events: broadcast::Sender<StorageQuotaStatus>,
     pub workspace_dir_events: broadcast::Sender<WorkspaceDirectoriesChangedEvent>,
     pub workspace_dir_watcher: Arc<StdMutex<WorkspaceDirectoryWatcher>>,
+    pub git_events: broadcast::Sender<GitChangedEvent>,
+    pub git: GitService,
     pub workspace_file_index: Arc<StdMutex<WorkspaceFileIndexCache>>,
     pub state: Mutex<State>,
 }

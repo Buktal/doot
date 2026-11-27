@@ -40,6 +40,7 @@ use crate::{
 pub(crate) const MAIN_WINDOW: &str = "main";
 const STORAGE_QUOTA_EVENT: &str = "doot://storage-quota-changed";
 const WORKSPACE_DIRS_CHANGED_EVENT: &str = "doot://workspace-dirs-changed";
+const GIT_CHANGED_EVENT: &str = "doot://git-changed";
 const DATABASE_FILE_NAME: &str = "agent.sqlite3";
 const UI_TIMEOUT: Duration = Duration::from_secs(20);
 const WAITING: u8 = 0;
@@ -231,6 +232,7 @@ fn create_main_window(
     let placement = resolve_window_placement(initial.window, &monitors);
     spawn_storage_quota_forwarder(app.clone(), runtime.clone());
     spawn_workspace_dirs_forwarder(app.clone(), runtime.clone());
+    spawn_git_changed_forwarder(app.clone(), runtime.clone());
     app.manage(CodexAuthWatcher::start(
         app.clone(),
         settings.clone(),
@@ -313,6 +315,22 @@ fn spawn_workspace_dirs_forwarder(app: AppHandle, runtime: AgentRuntime) {
             match receiver.recv().await {
                 Ok(event) => {
                     let _ = app.emit_to(MAIN_WINDOW, WORKSPACE_DIRS_CHANGED_EVENT, event);
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+}
+
+// Forwards debounced Git metadata change notifications to the primary WebView.
+fn spawn_git_changed_forwarder(app: AppHandle, runtime: AgentRuntime) {
+    let mut receiver = runtime.subscribe_git_changed();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match receiver.recv().await {
+                Ok(event) => {
+                    let _ = app.emit_to(MAIN_WINDOW, GIT_CHANGED_EVENT, event);
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,

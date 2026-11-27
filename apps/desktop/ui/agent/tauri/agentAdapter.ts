@@ -9,6 +9,12 @@ import type {
   BatchDeleteThreadsResult,
   BatchThreadDeletePreview,
   DeleteThreadResult,
+  GitBranchListResult,
+  GitBranchMutationResult,
+  GitChangedEvent,
+  GitCommitResult,
+  GitDiffResult,
+  GitStatusSnapshot,
   ProviderCatalogSnapshot,
   ProviderDescription,
   ProviderStatus,
@@ -36,6 +42,9 @@ const STORAGE_QUOTA_EVENT = "doot://storage-quota-changed";
 /** Host event emitted when watched expanded workspace directories change on disk. */
 const WORKSPACE_DIRS_CHANGED_EVENT = "doot://workspace-dirs-changed";
 
+/** Host event emitted when watched Git metadata directories detect a debounced change. */
+const GIT_CHANGED_EVENT = "doot://git-changed";
+
 // Validates a WorkspaceDirectoriesChangedEvent payload delivered across the Tauri host event seam.
 function isWorkspaceDirectoriesChangedEvent(
   value: unknown,
@@ -46,6 +55,20 @@ function isWorkspaceDirectoriesChangedEvent(
     typeof payload.workspaceId === "string" &&
     Array.isArray(payload.relativeDirs) &&
     payload.relativeDirs.every((entry) => typeof entry === "string")
+  );
+}
+
+// Validates a GitChangedEvent payload delivered across the Tauri host event seam.
+function isGitChangedEvent(value: unknown): value is GitChangedEvent {
+  if (!value || typeof value !== "object") return false;
+  const payload = value as Record<string, unknown>;
+  return (
+    typeof payload.workspaceId === "string" &&
+    typeof payload.repoRoot === "string" &&
+    (payload.currentBranch === null ||
+      typeof payload.currentBranch === "string") &&
+    typeof payload.detachedHead === "boolean" &&
+    typeof payload.revision === "number"
   );
 }
 
@@ -272,5 +295,47 @@ export const tauriAgentAdapter: AgentTransport = {
     invoke<ThreadExportResult>("agent_export_thread", {
       threadId: params.threadId,
       format: params.format,
+    }),
+  getGitStatus: (workspaceId) =>
+    invoke<GitStatusSnapshot>("agent_git_status", { workspaceId }),
+  getGitDiff: (params) =>
+    invoke<GitDiffResult>("agent_git_diff", {
+      workspaceId: params.workspaceId,
+      path: params.path,
+      scope: params.scope,
+    }),
+  stageGitFiles: (params) =>
+    invoke<GitStatusSnapshot>("agent_git_stage_files", {
+      workspaceId: params.workspaceId,
+      paths: params.paths,
+    }),
+  unstageGitFiles: (params) =>
+    invoke<GitStatusSnapshot>("agent_git_unstage_files", {
+      workspaceId: params.workspaceId,
+      paths: params.paths,
+    }),
+  commitGitChanges: (request) =>
+    invoke<GitCommitResult>("agent_git_commit", { request }),
+  listGitBranches: (workspaceId) =>
+    invoke<GitBranchListResult>("agent_git_list_branches", { workspaceId }),
+  switchGitBranch: (params) =>
+    invoke<GitBranchMutationResult>("agent_git_switch_branch", {
+      workspaceId: params.workspaceId,
+      branchName: params.branchName,
+    }),
+  createGitBranch: (params) =>
+    invoke<GitBranchMutationResult>("agent_git_create_branch", {
+      workspaceId: params.workspaceId,
+      branchName: params.branchName,
+      startPoint: params.startPoint ?? null,
+    }),
+  watchWorkspaceGit: async (workspaceId) => {
+    await invoke("agent_git_watch_workspace", { workspaceId });
+  },
+  onGitChanged: (onEvent) =>
+    listen<unknown>(GIT_CHANGED_EVENT, (event) => {
+      if (isGitChangedEvent(event.payload)) {
+        onEvent(event.payload);
+      }
     }),
 };

@@ -27,6 +27,14 @@ import type {
   CreateProviderInstanceInput,
   CreateThreadInput,
   DeleteThreadResult,
+  GitBranchListResult,
+  GitBranchMutationResult,
+  GitChangedEvent,
+  GitCommitRequest,
+  GitCommitResult,
+  GitDiffResult,
+  GitDiffScope,
+  GitStatusSnapshot,
   HistoryPageDirection,
   InteractionReply,
   PermissionMode,
@@ -187,6 +195,33 @@ export interface AgentTransport {
     threadId: string;
     format: ThreadExportFormat;
   }): Promise<ThreadExportResult>;
+  getGitStatus(workspaceId: string): Promise<GitStatusSnapshot>;
+  getGitDiff(params: {
+    workspaceId: string;
+    path: string;
+    scope: GitDiffScope;
+  }): Promise<GitDiffResult>;
+  stageGitFiles(params: {
+    workspaceId: string;
+    paths: string[];
+  }): Promise<GitStatusSnapshot>;
+  unstageGitFiles(params: {
+    workspaceId: string;
+    paths: string[];
+  }): Promise<GitStatusSnapshot>;
+  commitGitChanges(request: GitCommitRequest): Promise<GitCommitResult>;
+  listGitBranches(workspaceId: string): Promise<GitBranchListResult>;
+  switchGitBranch(params: {
+    workspaceId: string;
+    branchName: string;
+  }): Promise<GitBranchMutationResult>;
+  createGitBranch(params: {
+    workspaceId: string;
+    branchName: string;
+    startPoint?: string | null;
+  }): Promise<GitBranchMutationResult>;
+  watchWorkspaceGit(workspaceId: string | null): Promise<void>;
+  onGitChanged(onEvent: (event: GitChangedEvent) => void): Promise<UnlistenFn>;
 }
 
 /** Host-shell transport seam satisfied by both the Tauri desktop adapter and the browser-preview adapter. */

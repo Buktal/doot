@@ -5,6 +5,7 @@ mod catalog;
 mod composer_ops;
 mod connection;
 mod dispatch;
+mod git_ops;
 mod lifecycle;
 mod quota;
 mod state;
@@ -30,6 +31,7 @@ use crate::{
     attachments::{AttachmentManager, PERIODIC_SWEEP_INTERVAL, STAGED_FILE_TTL, STAGED_PART_TTL},
     diagnostics,
     export::{format_thread_json, format_thread_markdown, sanitize_export_file_name},
+    git::{GIT_EVENT_CAPACITY, GitBinaryPolicy, GitService},
     model::*,
     storage::{HistoryPagePolicy, SearchPolicy, Store, StoredWorkspace},
     time::now_epoch_millis,
@@ -82,6 +84,7 @@ pub struct RuntimeOptions {
     pub history_page: HistoryPagePolicy,
     pub search: SearchPolicy,
     pub catalog: CatalogCachePolicy,
+    pub git_binary: GitBinaryPolicy,
 }
 
 impl Default for RuntimeOptions {
@@ -93,6 +96,7 @@ impl Default for RuntimeOptions {
             history_page: HistoryPagePolicy::default(),
             search: SearchPolicy::default(),
             catalog: CatalogCachePolicy::default(),
+            git_binary: GitBinaryPolicy::Auto,
         }
     }
 }
@@ -173,6 +177,8 @@ impl AgentRuntime {
         let workspace_dir_watcher = Arc::new(std::sync::Mutex::new(
             WorkspaceDirectoryWatcher::new(workspace_dir_events.clone()),
         ));
+        let (git_events, _) = broadcast::channel(GIT_EVENT_CAPACITY);
+        let git = GitService::new(options.git_binary, git_events.clone());
         let providers = providers
             .into_iter()
             .map(|provider| (provider.description().id, provider))
@@ -186,6 +192,8 @@ impl AgentRuntime {
             quota_events: quota_events.clone(),
             workspace_dir_events,
             workspace_dir_watcher,
+            git_events,
+            git,
             workspace_file_index: Arc::new(std::sync::Mutex::new(
                 WorkspaceFileIndexCache::default(),
             )),
@@ -352,7 +360,9 @@ impl AgentRuntime {
             .lock()
             .await
             .store
-            .remove_workspace(workspace_id)
+            .remove_workspace(workspace_id)?;
+        self.inner.git.stop_watcher_if_watching(workspace_id).await;
+        Ok(())
     }
 
     /// Creates and persists a new thread bound to a workspace and provider instance.

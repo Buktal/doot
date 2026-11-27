@@ -43,6 +43,23 @@ import {
   sanitizePreviewExportFileName,
 } from "./export";
 import {
+  emitPreviewGitChangedEvent,
+  getPreviewWatchedGitWorkspaceId,
+  type PreviewGitWorkspaceSeed,
+  previewCommitGitChanges,
+  previewCreateGitBranch,
+  previewGetGitDiff,
+  previewGetGitStatus,
+  previewListGitBranches,
+  previewOnGitChanged,
+  previewStageGitFiles,
+  previewSwitchGitBranch,
+  previewUnstageGitFiles,
+  previewWatchWorkspaceGit,
+  resetPreviewGitState,
+  seedPreviewGitState,
+} from "./git";
+import {
   previewArchiveThread,
   previewBatchDeleteImpact,
   previewCancelStagedAttachment,
@@ -102,14 +119,19 @@ import {
 } from "./workspaceFiles";
 
 export {
+  emitPreviewGitChangedEvent,
   emitPreviewWorkspaceDirectoriesChanged,
   formatPreviewExportContent,
+  getPreviewWatchedGitWorkspaceId,
   getPreviewWatchedWorkspaceDirs,
+  type PreviewGitWorkspaceSeed,
   type PreviewSeedThreadData,
   pushPreviewStreamMessage,
+  resetPreviewGitState,
   resetPreviewRuntimeData,
   sanitizePreviewExportFileName,
   searchPreviewThreads,
+  seedPreviewGitState,
   seedPreviewProviderCatalog,
   seedPreviewRuntimeData,
   seedPreviewStorageQuota,
@@ -561,6 +583,18 @@ export const previewAgentAdapter: AgentTransport = {
   subscribeStorageQuota: async (onStatus) =>
     previewSubscribeStorageQuota(onStatus),
   exportThread: async (params) => previewExportThread(params),
+  getGitStatus: async (workspaceId) => previewGetGitStatus(workspaceId),
+  getGitDiff: async (params) => previewGetGitDiff(params),
+  stageGitFiles: async (params) => previewStageGitFiles(params),
+  unstageGitFiles: async (params) => previewUnstageGitFiles(params),
+  commitGitChanges: async (request) => previewCommitGitChanges(request),
+  listGitBranches: async (workspaceId) => previewListGitBranches(workspaceId),
+  switchGitBranch: async (params) => previewSwitchGitBranch(params),
+  createGitBranch: async (params) => previewCreateGitBranch(params),
+  watchWorkspaceGit: async (workspaceId) => {
+    previewWatchWorkspaceGit(workspaceId);
+  },
+  onGitChanged: async (onEvent) => previewOnGitChanged(onEvent),
 };
 
 /** Browser-preview adapter implementing `ShellTransport` outside Tauri. */

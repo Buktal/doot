@@ -1,0 +1,550 @@
+//! Aggregates workspace Git status snapshots from `git status --porcelain=v2 -z`,
+//! staged/unstaged `--numstat -z`, `HEAD` resolution, identity config, and bounded untracked line counts.
+
+use std::{
+    collections::HashMap,
+    fs::File,
+    io::Read,
+    path::Path,
+};
+
+use uuid::Uuid;
+
+use crate::RuntimeError;
+
+use super::{
+    cli::{
+        DEFAULT_GIT_METADATA_MAX_BYTES, GitCli, ResolvedRepository, detect_operation_in_progress,
+        map_git_command_error, normalize_git_posix_path, to_workspace_relative_path,
+    },
+    types::{
+        GitChangeEntry, GitChangeKind, GitStatusSnapshot, GitStatusSummary,
+    },
+};
+
+/// Maximum file size (1 MiB) scanned when counting lines for an untracked file during status refresh.
+const UNTRACKED_LINE_COUNT_MAX_BYTES: usize = 1024 * 1024;
+
+/// Maximum number of untracked files whose lines are counted per status refresh to keep large trees responsive.
+const UNTRACKED_LINE_COUNT_MAX_FILES: usize = 512;
+
+/// Parsed per-file line statistics from `git diff --numstat -z`.
+#[derive(Clone, Copy, Debug, Default)]
+struct NumstatEntry {
+    additions: u64,
+    deletions: u64,
+    is_binary: bool,
+}
+
+/// Parsed porcelain v2 status header and raw file records.
+#[derive(Debug, Default)]
+pub(crate) struct ParsedPorcelainStatus {
+    pub branch_name: Option<String>,
+    pub detached_head: bool,
+    pub head_oid: Option<String>,
+    pub entries: Vec<PorcelainEntry>,
+}
+
+/// One parsed entry from `git status --porcelain=v2 -z`.
+#[derive(Clone, Debug)]
+pub(crate) struct PorcelainEntry {
+    pub path: String,
+    pub original_path: Option<String>,
+    pub x: char,
+    pub y: char,
+    pub is_untracked: bool,
+    pub is_conflicted: bool,
+}
+
+/// Collects a full `GitStatusSnapshot` for a registered workspace directory.
+pub(crate) fn collect_status_snapshot(
+    cli: &GitCli,
+    workspace_id: Uuid,
+    workspace_path: &Path,
+    write_lease_busy: bool,
+) -> Result<GitStatusSnapshot, RuntimeError> {
+    let repo = match cli.resolve_repository(workspace_path) {
+        Ok(resolved) => resolved,
+        Err(reason) => {
+            return Ok(GitStatusSnapshot {
+                workspace_id,
+                summary: GitStatusSummary::unavailable(reason, write_lease_busy),
+                unstaged: Vec::new(),
+                staged: Vec::new(),
+            });
+        }
+    };
+
+    collect_status_for_resolved(cli, workspace_id, &repo, write_lease_busy)
+}
+
+/// Collects a full `GitStatusSnapshot` for an already-resolved repository.
+pub(crate) fn collect_status_for_resolved(
+    cli: &GitCli,
+    workspace_id: Uuid,
+    repo: &ResolvedRepository,
+    write_lease_busy: bool,
+) -> Result<GitStatusSnapshot, RuntimeError> {
+    let status_out = run_porcelain_status(cli, &repo.repo_root)?;
+    let parsed = parse_status_porcelain_v2(&status_out.stdout_lossy());
+
+    let staged_numstat_out = cli.run(
+        &repo.repo_root,
+        &["diff", "--cached", "--numstat", "-z", "--find-renames", "--"],
+        &[],
+        DEFAULT_GIT_METADATA_MAX_BYTES,
+        None,
+    )?;
+    if !staged_numstat_out.succeeded() {
+        return Err(map_git_command_error(
+            "git diff --cached --numstat",
+            &staged_numstat_out,
+        ));
+    }
+    let staged_stats = parse_numstat_z(&staged_numstat_out.stdout_lossy());
+
+    let unstaged_numstat_out = cli.run(
+        &repo.repo_root,
+        &["diff", "--numstat", "-z", "--find-renames", "--"],
+        &[],
+        DEFAULT_GIT_METADATA_MAX_BYTES,
+        None,
+    )?;
+    if !unstaged_numstat_out.succeeded() {
+        return Err(map_git_command_error(
+            "git diff --numstat",
+            &unstaged_numstat_out,
+        ));
+    }
+    let unstaged_stats = parse_numstat_z(&unstaged_numstat_out.stdout_lossy());
+
+    let user_name = read_optional_git_config(cli, &repo.repo_root, "user.name");
+    let user_email = read_optional_git_config(cli, &repo.repo_root, "user.email");
+    let operation_in_progress = detect_operation_in_progress(&repo.git_dir);
+
+    let mut staged = Vec::new();
+    let mut unstaged = Vec::new();
+    let mut untracked_counted = 0usize;
+    let mut conflicted_count = 0usize;
+
+    for entry in parsed.entries {
+        let ws_rel = to_workspace_relative_path(&entry.path, repo.workspace_prefix.as_deref());
+        if entry.is_conflicted {
+            conflicted_count += 1;
+            let stat = unstaged_stats.get(&entry.path).copied().unwrap_or_default();
+            unstaged.push(GitChangeEntry {
+                path: entry.path,
+                workspace_relative_path: ws_rel,
+                original_path: entry.original_path,
+                kind: GitChangeKind::Conflicted,
+                additions: stat.additions,
+                deletions: stat.deletions,
+                is_binary: stat.is_binary,
+                staged: false,
+                conflicted: true,
+                untracked: false,
+            });
+            continue;
+        }
+
+        if entry.is_untracked {
+            let (additions, is_binary) = if untracked_counted < UNTRACKED_LINE_COUNT_MAX_FILES {
+                untracked_counted += 1;
+                count_untracked_file_lines(&repo.repo_root.join(&entry.path))
+            } else {
+                (0, false)
+            };
+            unstaged.push(GitChangeEntry {
+                path: entry.path,
+                workspace_relative_path: ws_rel,
+                original_path: None,
+                kind: GitChangeKind::Untracked,
+                additions,
+                deletions: 0,
+                is_binary,
+                staged: false,
+                conflicted: false,
+                untracked: true,
+            });
+            continue;
+        }
+
+        if entry.x != '.' && entry.x != ' ' {
+            let stat = staged_stats.get(&entry.path).copied().unwrap_or_default();
+            staged.push(GitChangeEntry {
+                path: entry.path.clone(),
+                workspace_relative_path: ws_rel.clone(),
+                original_path: entry.original_path.clone(),
+                kind: status_char_to_kind(entry.x),
+                additions: stat.additions,
+                deletions: stat.deletions,
+                is_binary: stat.is_binary,
+                staged: true,
+                conflicted: false,
+                untracked: false,
+            });
+        }
+
+        if entry.y != '.' && entry.y != ' ' {
+            let stat = unstaged_stats.get(&entry.path).copied().unwrap_or_default();
+            unstaged.push(GitChangeEntry {
+                path: entry.path,
+                workspace_relative_path: ws_rel,
+                original_path: if entry.x == '.' {
+                    entry.original_path
+                } else {
+                    None
+                },
+                kind: status_char_to_kind(entry.y),
+                additions: stat.additions,
+                deletions: stat.deletions,
+                is_binary: stat.is_binary,
+                staged: false,
+                conflicted: false,
+                untracked: false,
+            });
+        }
+    }
+
+    let total_additions = staged
+        .iter()
+        .chain(unstaged.iter())
+        .map(|entry| entry.additions)
+        .sum();
+    let total_deletions = staged
+        .iter()
+        .chain(unstaged.iter())
+        .map(|entry| entry.deletions)
+        .sum();
+
+    let summary = GitStatusSummary {
+        available: true,
+        reason: None,
+        repo_root: Some(repo.repo_root_str.clone()),
+        workspace_prefix: repo.workspace_prefix.clone(),
+        current_branch: parsed.branch_name,
+        detached_head: parsed.detached_head,
+        head_oid: parsed.head_oid,
+        dirty: !staged.is_empty() || !unstaged.is_empty(),
+        unstaged_count: unstaged.len(),
+        staged_count: staged.len(),
+        conflicted_count,
+        total_additions,
+        total_deletions,
+        user_name,
+        user_email,
+        operation_in_progress,
+        write_lease_busy,
+    };
+
+    Ok(GitStatusSnapshot {
+        workspace_id,
+        summary,
+        unstaged,
+        staged,
+    })
+}
+
+/// Runs `git status --porcelain=v2 --branch --untracked-files=all -z`, falling back to `normal` if truncated.
+fn run_porcelain_status(
+    cli: &GitCli,
+    repo_root: &Path,
+) -> Result<super::cli::GitOutput, RuntimeError> {
+    let detailed = cli.run(
+        repo_root,
+        &[
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "--untracked-files=all",
+            "-z",
+        ],
+        &[],
+        DEFAULT_GIT_METADATA_MAX_BYTES,
+        None,
+    )?;
+    if detailed.succeeded() {
+        return Ok(detailed);
+    }
+    if detailed.truncated {
+        let collapsed = cli.run(
+            repo_root,
+            &[
+                "status",
+                "--porcelain=v2",
+                "--branch",
+                "--untracked-files=normal",
+                "-z",
+            ],
+            &[],
+            DEFAULT_GIT_METADATA_MAX_BYTES,
+            None,
+        )?;
+        if collapsed.succeeded() {
+            return Ok(collapsed);
+        }
+        return Err(map_git_command_error("git status", &collapsed));
+    }
+    Err(map_git_command_error("git status", &detailed))
+}
+
+/// Reads an optional `git config --get <key>` value, returning `None` when unset.
+pub(crate) fn read_optional_git_config(cli: &GitCli, repo_root: &Path, key: &str) -> Option<String> {
+    let output = cli
+        .run(
+            repo_root,
+            &["config", "--get", key],
+            &[],
+            64 * 1024,
+            None,
+        )
+        .ok()?;
+    if output.exit_code != Some(0) {
+        return None;
+    }
+    let trimmed = output.stdout_lossy().trim().to_string();
+    (!trimmed.is_empty()).then_some(trimmed)
+}
+
+/// Parses `git status --porcelain=v2 --branch -z` output into branch metadata and typed file entries.
+pub(crate) fn parse_status_porcelain_v2(stdout: &str) -> ParsedPorcelainStatus {
+    let records: Vec<&str> = stdout.split('\0').filter(|r| !r.is_empty()).collect();
+    let mut parsed = ParsedPorcelainStatus::default();
+    let mut index = 0usize;
+
+    while index < records.len() {
+        let record = records[index];
+        index += 1;
+
+        if let Some(oid) = record.strip_prefix("# branch.oid ") {
+            let trimmed = oid.trim();
+            if trimmed != "(initial)" && !trimmed.is_empty() {
+                parsed.head_oid = Some(trimmed.to_string());
+            }
+            continue;
+        }
+        if let Some(head) = record.strip_prefix("# branch.head ") {
+            let trimmed = head.trim();
+            if trimmed == "(detached)" {
+                parsed.branch_name = None;
+                parsed.detached_head = true;
+            } else if !trimmed.is_empty() {
+                parsed.branch_name = Some(trimmed.to_string());
+                parsed.detached_head = false;
+            }
+            continue;
+        }
+        if record.starts_with("# ") {
+            continue;
+        }
+
+        if let Some(path) = record.strip_prefix("? ") {
+            parsed.entries.push(PorcelainEntry {
+                path: normalize_git_posix_path(path),
+                original_path: None,
+                x: '.',
+                y: '?',
+                is_untracked: true,
+                is_conflicted: false,
+            });
+            continue;
+        }
+
+        if let Some(rest) = record.strip_prefix("1 ") {
+            if let Some((x, y, path)) = parse_ordinary_entry(rest) {
+                parsed.entries.push(PorcelainEntry {
+                    path: normalize_git_posix_path(path),
+                    original_path: None,
+                    x,
+                    y,
+                    is_untracked: false,
+                    is_conflicted: false,
+                });
+            }
+            continue;
+        }
+
+        if let Some(rest) = record.strip_prefix("2 ") {
+            let original_path = records.get(index).copied().map(normalize_git_posix_path);
+            if original_path.is_some() {
+                index += 1;
+            }
+            if let Some((x, y, path)) = parse_rename_entry(rest) {
+                parsed.entries.push(PorcelainEntry {
+                    path: normalize_git_posix_path(path),
+                    original_path,
+                    x,
+                    y,
+                    is_untracked: false,
+                    is_conflicted: false,
+                });
+            }
+            continue;
+        }
+
+        if let Some(rest) = record.strip_prefix("u ") {
+            if let Some((x, y, path)) = parse_unmerged_entry(rest) {
+                parsed.entries.push(PorcelainEntry {
+                    path: normalize_git_posix_path(path),
+                    original_path: None,
+                    x,
+                    y,
+                    is_untracked: false,
+                    is_conflicted: true,
+                });
+            }
+        }
+    }
+
+    parsed
+}
+
+/// Parses porcelain v2 ordinary (`1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>`) fields.
+fn parse_ordinary_entry(rest: &str) -> Option<(char, char, &str)> {
+    let mut parts = rest.splitn(8, ' ');
+    let xy = parts.next()?;
+    let mut chars = xy.chars();
+    let x = chars.next()?;
+    let y = chars.next()?;
+    for _ in 0..6 {
+        parts.next()?;
+    }
+    let path = parts.next()?;
+    Some((x, y, path))
+}
+
+/// Parses porcelain v2 rename/copy (`2 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <X><score> <path>`) fields.
+fn parse_rename_entry(rest: &str) -> Option<(char, char, &str)> {
+    let mut parts = rest.splitn(9, ' ');
+    let xy = parts.next()?;
+    let mut chars = xy.chars();
+    let x = chars.next()?;
+    let y = chars.next()?;
+    for _ in 0..7 {
+        parts.next()?;
+    }
+    let path = parts.next()?;
+    Some((x, y, path))
+}
+
+/// Parses porcelain v2 unmerged (`u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>`) fields.
+fn parse_unmerged_entry(rest: &str) -> Option<(char, char, &str)> {
+    let mut parts = rest.splitn(10, ' ');
+    let xy = parts.next()?;
+    let mut chars = xy.chars();
+    let x = chars.next()?;
+    let y = chars.next()?;
+    for _ in 0..8 {
+        parts.next()?;
+    }
+    let path = parts.next()?;
+    Some((x, y, path))
+}
+
+/// Maps a single porcelain v2 index or worktree status character into `GitChangeKind`.
+fn status_char_to_kind(code: char) -> GitChangeKind {
+    match code {
+        'A' => GitChangeKind::Added,
+        'D' => GitChangeKind::Deleted,
+        'R' | 'C' => GitChangeKind::Renamed,
+        '?' => GitChangeKind::Untracked,
+        _ => GitChangeKind::Modified,
+    }
+}
+
+/// Parses `git diff --numstat -z` output (including NUL-separated rename entries) into a path map.
+fn parse_numstat_z(stdout: &str) -> HashMap<String, NumstatEntry> {
+    let records: Vec<&str> = stdout.split('\0').collect();
+    let mut stats = HashMap::new();
+    let mut index = 0usize;
+
+    while index < records.len() {
+        let record = records[index];
+        index += 1;
+        if record.is_empty() {
+            continue;
+        }
+        let mut fields = record.splitn(3, '\t');
+        let Some(added_raw) = fields.next() else {
+            continue;
+        };
+        let Some(removed_raw) = fields.next() else {
+            continue;
+        };
+        let Some(path_field) = fields.next() else {
+            continue;
+        };
+
+        let is_binary = added_raw == "-" && removed_raw == "-";
+        let additions = added_raw.parse::<u64>().unwrap_or(0);
+        let deletions = removed_raw.parse::<u64>().unwrap_or(0);
+        let entry = NumstatEntry {
+            additions,
+            deletions,
+            is_binary,
+        };
+
+        if !path_field.is_empty() {
+            stats.insert(normalize_git_posix_path(path_field), entry);
+        } else {
+            // Rename format under `-z`: empty third field followed by `<old>\0<new>\0`.
+            let _old_path = records.get(index).copied().unwrap_or("");
+            let new_path = records.get(index + 1).copied().unwrap_or("");
+            index += 2;
+            if !new_path.is_empty() {
+                stats.insert(normalize_git_posix_path(new_path), entry);
+            }
+        }
+    }
+
+    stats
+}
+
+/// Counts lines in an untracked file with a 1 MiB streaming cap, returning `(lines, is_binary)`.
+fn count_untracked_file_lines(path: &Path) -> (u64, bool) {
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return (0, false);
+    };
+    if !metadata.is_file() || metadata.len() as usize > UNTRACKED_LINE_COUNT_MAX_BYTES {
+        return (0, false);
+    }
+    let Ok(mut file) = File::open(path) else {
+        return (0, false);
+    };
+    let mut buf = [0u8; 8192];
+    let mut total_bytes = 0usize;
+    let mut newlines = 0u64;
+    let mut last_byte = b'\n';
+    loop {
+        let remaining = UNTRACKED_LINE_COUNT_MAX_BYTES + 1 - total_bytes;
+        let to_read = buf.len().min(remaining);
+        match file.read(&mut buf[..to_read]) {
+            Ok(0) => {
+                let lines = if total_bytes == 0 {
+                    0
+                } else if last_byte == b'\n' {
+                    newlines
+                } else {
+                    newlines + 1
+                };
+                return (lines, false);
+            }
+            Ok(n) => {
+                total_bytes += n;
+                if total_bytes > UNTRACKED_LINE_COUNT_MAX_BYTES {
+                    return (0, false);
+                }
+                for &byte in &buf[..n] {
+                    if byte == 0 {
+                        return (0, true);
+                    }
+                    if byte == b'\n' {
+                        newlines += 1;
+                    }
+                }
+                last_byte = buf[n - 1];
+            }
+            Err(_) => return (0, false),
+        }
+    }
+}
