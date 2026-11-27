@@ -12,7 +12,7 @@ flowchart TD
     Agent -->|"Tauri IPC & Events"| Runtime["Tauri 宿主 / Rust Agent Runtime"]
 ```
 
-当前 UI 已落地 ZCode 风格的桌面壳与右侧兄弟圆角工作区面板（文件树、多类型只读预览与本地 Git 变更/Diff/分支/提交闭环）、统一 `@pierre/diffs` `<CodeView>` 渲染、多实例 Provider 管理与一键安装设置页、五家内置首启引导、首页与输入区实例切换器、会话投影 store、虚拟列表、结构化轮次工作流、附件与工作区引用以及分级权限控制。
+当前 UI 已落地 ZCode 风格的桌面壳、右侧兄弟圆角工作区面板（文件树、多类型只读预览与本地 Git 变更/Diff/分支/提交闭环）、主工作区底部可拖拽集成终端抽屉（多标签与 `@xterm/xterm` 纯视图）、统一 `@pierre/diffs` `<CodeView>` 渲染、多实例 Provider 管理与一键安装设置页、五家内置首启引导、首页与输入区实例切换器、会话投影 store、虚拟列表、结构化轮次工作流、附件与工作区引用以及分级权限控制。
 
 三条主裁决，均与三个参考项目的同构实践对齐：
 
@@ -22,7 +22,7 @@ flowchart TD
 
 ## 后端边界（agent/）
 
-- `ui/agent/` 是 `@tauri-apps/api` 在 UI 内的唯一 import 目录：`client.ts` 与 `shell.ts` 通过 `transport.ts` 定义的 `AgentTransport` / `ShellTransport` seam 统一分发至 `tauri/`（生产 IPC）或 `preview/`（浏览器预览与单测适配器），覆盖工作区目录浏览、8 MiB 只读预览、受控外部打开/定位、本地 Git 读写与 `onWorkspaceDirectoriesChanged` / `onGitChanged` 监听订阅；`startup.ts` 负责启动就绪与未捕获故障上报。
+- `ui/agent/` 是 `@tauri-apps/api` 在 UI 内的唯一 import 目录：`client.ts` 与 `shell.ts` 通过 `transport.ts` 定义的 `AgentTransport` / `ShellTransport` seam 统一分发至 `tauri/`（生产 IPC）或 `preview/`（浏览器预览与单测适配器），覆盖工作区目录浏览、8 MiB 只读预览、受控外部打开/定位、本地 Git 读写、`onWorkspaceDirectoriesChanged` / `onGitChanged` 监听订阅、集成终端全套命令与 Channel 流式挂载（`attachTerminal` / `writeTerminal` / `resizeTerminal` 等）以及默认终端 Shell 查询与选择器（`getTerminalShellInfo` / `pickTerminalShell`）；`startup.ts` 负责启动就绪与未捕获故障上报。
 - `installer.ts` 与 `antigravityAuth.ts` 分别封装一键安装/升级命令（订阅 `doot://provider-install-progress` 节流事件流）与 Antigravity 登录/登出/显式模型刷新控制面（订阅 `doot://antigravity-auth-event`），在浏览器预览和单测中提供无宿主回退。
 - `projection/`（出口 `projection/index.ts`）将订阅快照与增量事件（含动态 `CapabilitiesUpdated`）投影为只读线程视图状态，内部隐藏分页动作实现（`historyActions.ts`）。
 - `runtimeConstants.ts` 集中镜像 Rust 运行时容量上界与错误摘要；`types.ts` 只从 `@doot/contracts` 重导出，前端不手写 DTO。
@@ -61,20 +61,29 @@ flowchart TD
   - `GitWorkflowHost` 在应用壳层常驻挂载创建分支弹窗（`GitCreateBranchDialog`）、切分支覆写冲突两步辅助提交弹窗（`GitBranchSwitchAssistDialog`）与手动本地提交弹窗（`GitCommitDialog`，混合改动默认 `stagedOnly`，提交失败完整保留输入草稿），避免弹出层关闭打断在途操作。
   - 顶/底栏本地分支切换器（`GitBranchSwitcher`）与输入区上方变更摘要胶囊（`ComposerGitChangesPill`，点击弹出变更文件快览、内联分支切换与提交入口）在普通目录或缺失 `git` 时优雅隐藏/降级；活跃 Agent `写租约` 占用期间自动禁用全部本地 Git 写操作并给出明确提示，同时保持状态、Diff 与文件只读浏览完全可用。
 
+## 底部集成终端抽屉与终端语义令牌
+
+- **正交底部可拖拽抽屉与快捷键（`App.tsx` & `features/terminal/`）**：在主工作区圆角容器底部内嵌垂直 `ResizablePanelGroup` 终端抽屉（复用 `shadcn Resizable`，与右侧 `WorkspaceSidePane` 正交并排、互不遮挡，进入设置页时自动隐藏），顶栏右侧提供终端开关按钮并注册全局快捷键 `Mod+J`（经 `lib/shortcuts.ts` 统一遵守 `isComposing || keyCode === 229` IME 让步）。WebView `localStorage` 仅持久化抽屉高度百分比（`clampTerminalDrawerSize`，`18%–70%`），冷启动或切换空白工作区绝不自动打开或拉起 PTY。
+- **多工作区标签状态与纯视图分离（`terminalStore.ts`、`TerminalDrawer.tsx`、`TerminalViewport.tsx`、`terminalViewportController.ts`）**：
+  - `terminalStore` 按 `workspaceId` 隔离标签页与稳定编号（`<workspace>`、`<workspace> 2`…，关闭标签不重命名剩余标签且复用最小可用正整数）；收起抽屉或切工作区仅 `detach` 保活，关闭标签终止对应 PTY（关闭最后一个标签时顺带收起抽屉）；超限（单工作区 4 / 全局 8）在抽屉顶栏内联提示且绝不关闭已有终端。
+  - `TerminalViewport` 封装 `@xterm/xterm` + `@xterm/addon-fit` + `@xterm/addon-web-links`（不预埋旧版 Windows `textarea` IME 补丁，遵循 [ADR 0008](../adr/0008-integrated-terminal-pty-and-backpressure.md)）；`TerminalViewportController` 负责重放快照期间静默屏蔽 `onData` 回写、收到 256 KiB 慢消费 `resyncRequired` 信号时进入重连横幅并重新拉取有界快照、退出后保留滚动输出与准确退出码并展示「重启 / 清屏 / 关闭」、拖拽调高节流去重与串行 resize IPC，以及 `Ctrl+C`（有选区复制 / 无选区发 `\x03`）、单次 `Ctrl+V` 粘贴、右键菜单与受控 HTTP/HTTPS 外部链接打开。
+- **默认终端 Shell 设置（`features/settings/TerminalShellSettingRow.tsx` & `terminalShellSetting.ts`）**：在「设置 → 通用」提供可选默认终端 Shell 路径输入、原生可执行文件选择、留空恢复平台自动探测及 `DOOT_TERMINAL_SHELL` 环境变量覆写生效提示，客户端与宿主同步校验 ≤ 1,024 字符且无 NUL/CR/LF。
+- **浅/深语义终端令牌（`terminalTheme.ts` & `App.css`）**：终端背景、前景、光标、选区与完整 16 ANSI 色统一声明在 `App.css` 的 `:root` 与 `.dark` `--terminal-*` 令牌块中，通过 `MutationObserver` 监听根节点 `.dark` 类切换实时刷新 xterm 主题，零裸色值并通过 `bun run check:design`。
+
 ## 组件组织
 
-| 目录                | 职责                                                                            | 写入方           |
-| ------------------- | ------------------------------------------------------------------------------- | ---------------- |
-| `ui/components/ui/` | shadcn CLI 生成的基础组件（button、dialog、resizable、empty 等，base-nova）     | 仅 `bunx shadcn` |
-| `ui/components/`    | 跨 feature 组合组件：对原语的定制包装、CVA 变体、Markdown 与统一 CodeView 渲染  | 手写             |
-| `ui/features/<域>/` | 业务界面（workspace-pane、git、providers、composer、threads、shell、settings…） | 手写             |
-| `ui/lib/`           | `cn()` 类名出口、中英双语 i18n、快捷键与共享工具                                | 手写             |
+| 目录                | 职责                                                                                      | 写入方           |
+| ------------------- | ----------------------------------------------------------------------------------------- | ---------------- |
+| `ui/components/ui/` | shadcn CLI 生成的基础组件（button、dialog、resizable、empty 等，base-nova）               | 仅 `bunx shadcn` |
+| `ui/components/`    | 跨 feature 组合组件：对原语的定制包装、CVA 变体、Markdown 与统一 CodeView 渲染            | 手写             |
+| `ui/features/<域>/` | 业务界面（terminal、workspace-pane、git、providers、composer、threads、shell、settings…） | 手写             |
+| `ui/lib/`           | `cn()` 类名出口、中英双语 i18n、快捷键与共享工具                                          | 手写             |
 
 生成目录视同第三方源码：增、改、删一律经 CLI（`shadcn add`、重新 add 覆盖）；手工编辑在下次生成时丢失，移除官方组件也没有 CLI 入口，需在组合层自行实现替代。ZCode 在 `packages/ui/src/components/ui/README.md` 声明该目录为三方库不需要修改，并以工具排除检查；本仓同构，biome.json 已排除该目录。变体定义用 CVA，条件类名一律经 `cn()`（DESIGN.md 类名出口唯一）。
 
 ## 样式与令牌
 
-- `apps/desktop/ui/App.css` 是语义色、界面字阶、Provider 语义色标（`--provider-accent-*`）、Git 状态语义色（`--git-added` / `--git-modified` / `--git-deleted`）与开发内容默认字号的唯一来源。base-nova 组件、多实例色标选择器、文件树与 Git 变更行统一引用这套静态令牌类。
+- `apps/desktop/ui/App.css` 是语义色、界面字阶、Provider 语义色标（`--provider-accent-*`）、Git 状态语义色（`--git-added` / `--git-modified` / `--git-deleted`）、集成终端浅/深语义令牌（`--terminal-bg` / `--terminal-fg` / `--terminal-cursor*` / `--terminal-selection-*` / `--terminal-ansi-*`）与开发内容默认字号的唯一来源。base-nova 组件、多实例色标选择器、文件树、Git 变更行与集成终端统一引用这套静态令牌类。
 - 组件不得引入裸色值（如十六进制色值）或未登记的 Tailwind 调色板类，规则见 DESIGN.md，并由 `scripts/check-design-tokens.mjs`（`bun run check:design`）与 CI 自动校验。
 
 ## 参考项目对照
