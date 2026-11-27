@@ -63,6 +63,11 @@ export type ClaudeInstanceConfig = { binaryPath: string | null, homePath: string
 export type CodexInstanceConfig = { binaryPath: string | null, homePath: string | null, shadowHomePath: string | null, customModels: Array<string>, };
 
 /**
+ * Request payload for spawning a new terminal session inside a registered workspace.
+ */
+export type CreateTerminalInput = { workspaceId: string, cwd: string | null, shell: string | null, label: string | null, cols: number | null, rows: number | null, };
+
+/**
  * Outcome reported after permanently deleting a local thread and running incremental vacuum.
  */
 export type DeleteThreadResult = { threadId: string, stoppedActiveTurn: boolean, closedPendingInteractions: number, reclaimedPages: number, };
@@ -263,6 +268,36 @@ export type StorageQuotaStatus = { level: StorageQuotaLevel, usedBytes: number, 
  * Tagged stream frame pushed from runtime IPC subscriptions to the desktop UI.
  */
 export type StreamMessage = { "type": "snapshot", snapshot: ThreadSnapshot, } | { "type": "event" } & ThreadEvent;
+
+/**
+ * Authoritative metadata describing one managed terminal session.
+ */
+export type TerminalSessionInfo = { terminalId: string, workspaceId: string, cwd: string, shell: string, label: string, status: TerminalStatus, pid: number | null, exitCode: number | null, exitSignal: string | null, cols: number, rows: number, error: string | null, createdAt: number, updatedAt: number, };
+
+/**
+ * Diagnostic summary of resolved terminal shell precedence surfaced in Settings -> General.
+ */
+export type TerminalShellInfo = { effectiveShell: string, source: TerminalShellSource, envOverride: string | null, configuredShell: string | null, autoDetectedShell: string, };
+
+/**
+ * Indicates which tier of the 3-level shell resolution precedence produced the effective terminal shell.
+ */
+export type TerminalShellSource = "envOverride" | "settings" | "autoDetected";
+
+/**
+ * Sequenced bounded snapshot returned when attaching or resynchronizing a terminal viewport.
+ */
+export type TerminalSnapshot = { session: TerminalSessionInfo, seq: number, scrollback: string, truncated: boolean, };
+
+/**
+ * Deterministic lifecycle state of a host-managed terminal session.
+ */
+export type TerminalStatus = "starting" | "running" | "exited" | "error";
+
+/**
+ * Tagged live event frame delivered over a terminal attachment stream.
+ */
+export type TerminalStreamEvent = { "type": "snapshot", snapshot: TerminalSnapshot, } | { "type": "output", terminalId: string, seq: number, data: string, } | { "type": "stateChanged", session: TerminalSessionInfo, seq: number, } | { "type": "resyncRequired", terminalId: string, seq: number, droppedBytes: number, } | { "type": "cleared", terminalId: string, seq: number, } | { "type": "closed", terminalId: string, seq: number, };
 
 export type Thread = { id: string, workspaceId: string | null, workspace: string, provider: ProviderSettings, instanceId: string, instanceDisplayName: string | null, instanceAccentColor: ProviderAccentColor | null, instanceDeleted: boolean, title: string | null, titleLocked: boolean, nativeSession: string | null, permissionMode: PermissionMode, modelId: string | null, reasoningEffort: string | null, pinnedAt: number | null, archivedAt: number | null, createdAt: number, updatedAt: number, };
 

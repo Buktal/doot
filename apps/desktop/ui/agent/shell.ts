@@ -19,6 +19,7 @@ import type {
   ProviderInstanceConfig,
   ReconciledTurn,
   RuntimeExitSummary,
+  TerminalShellInfo,
   TurnStatus,
   UpdateProviderInstanceInput,
 } from "./types";
@@ -85,6 +86,7 @@ export interface DesktopSettings {
   providerInstances: Record<string, ProviderInstanceConfig>;
   defaultProviderInstanceId: string | null;
   onboardingDismissed: boolean;
+  terminalShell: string | null;
 }
 
 export interface DesktopSettingsPatch {
@@ -95,6 +97,7 @@ export interface DesktopSettingsPatch {
   defaultProvider?: string;
   defaultProviderInstanceId?: string;
   onboardingDismissed?: boolean;
+  terminalShell?: string | null;
 }
 
 export interface HostInfo {
@@ -215,6 +218,7 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   providerInstances: createDefaultBuiltinInstances(),
   defaultProviderInstanceId: null,
   onboardingDismissed: false,
+  terminalShell: null,
 };
 
 // Extracts the configured executable or command path from a typed driver config block.
@@ -312,6 +316,12 @@ export function applySettingsPatch(
         : current.defaultProviderInstanceId,
     onboardingDismissed:
       patch.onboardingDismissed ?? current.onboardingDismissed,
+    terminalShell:
+      patch.terminalShell !== undefined
+        ? patch.terminalShell !== null
+          ? normalizePathInput(patch.terminalShell)
+          : null
+        : current.terminalShell,
     providerInstances,
   };
 }
@@ -401,6 +411,16 @@ export function updateDesktopSettings(
   patch: DesktopSettingsPatch,
 ): Promise<DesktopSettings> {
   return resolveShellTransport().updateDesktopSettings(patch);
+}
+
+// Queries resolved default terminal shell precedence info (DOOT_TERMINAL_SHELL > terminalShell > auto-detect).
+export function getTerminalShellInfo(): Promise<TerminalShellInfo> {
+  return resolveShellTransport().getTerminalShellInfo();
+}
+
+// Opens a native single-file dialog so the user can choose a custom terminal shell executable.
+export function pickTerminalShell(): Promise<string | null> {
+  return resolveShellTransport().pickTerminalShell();
 }
 
 // Lists all configured secret-free provider instances persisted by the desktop host.

@@ -15,6 +15,7 @@ use crate::fs_atomic::rename_with_retry;
 
 use doot_agent_runtime::{
     diagnostics::{self, UNSUPPORTED_DATA_VERSION_SUMMARY, stage},
+    is_valid_terminal_shell,
     model::{
         MAX_PROVIDER_INSTANCES, ProviderInstanceConfig, default_builtin_instances,
         is_valid_instance_id, validate_provider_instance_config,
@@ -80,6 +81,8 @@ pub struct DesktopSettings {
     pub provider_instances: BTreeMap<String, ProviderInstanceConfig>,
     pub default_provider_instance_id: Option<String>,
     pub onboarding_dismissed: bool,
+    #[serde(default)]
+    pub terminal_shell: Option<String>,
 }
 
 impl Default for DesktopSettings {
@@ -94,6 +97,7 @@ impl Default for DesktopSettings {
             provider_instances: default_builtin_instances(),
             default_provider_instance_id: None,
             onboarding_dismissed: false,
+            terminal_shell: None,
         }
     }
 }
@@ -340,13 +344,17 @@ fn upgrade_prerelease_to_v4(value: Value) -> Option<DesktopSettings> {
         provider_instances: default_builtin_instances(),
         default_provider_instance_id: None,
         onboarding_dismissed,
+        terminal_shell: None,
     })
 }
 
 /// Ensures the five built-in default provider instances exist when loading a v4 settings file.
 fn ensure_builtin_defaults_present(settings: &mut DesktopSettings) {
     for (id, default_instance) in default_builtin_instances() {
-        settings.provider_instances.entry(id).or_insert(default_instance);
+        settings
+            .provider_instances
+            .entry(id)
+            .or_insert(default_instance);
     }
 }
 
@@ -365,6 +373,13 @@ pub(crate) fn validate_settings(settings: &DesktopSettings) -> Result<(), Settin
         .default_provider_instance_id
         .as_deref()
         .is_none_or(is_valid_instance_id)
+    {
+        return Err(SettingsError::InvalidSettings);
+    }
+    if !settings
+        .terminal_shell
+        .as_deref()
+        .is_none_or(is_valid_terminal_shell)
     {
         return Err(SettingsError::InvalidSettings);
     }
@@ -664,5 +679,57 @@ mod tests {
         let store = SettingsStore::load(dir.path()).unwrap();
         assert_eq!(store.current(), DesktopSettings::default());
         assert!(!path.exists());
+    }
+
+    /// Verifies legacy v4 settings files omitting `terminalShell` load seamlessly without migration or quarantine.
+    #[test]
+    fn loads_existing_v4_settings_without_terminal_shell_field() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE_NAME);
+        let mut raw_value = serde_json::to_value(DesktopSettings::default()).unwrap();
+        raw_value.as_object_mut().unwrap().remove("terminalShell");
+        fs::write(&path, serde_json::to_string_pretty(&raw_value).unwrap()).unwrap();
+
+        let store = SettingsStore::load(dir.path()).unwrap();
+        assert_eq!(store.current().version, CURRENT_SETTINGS_VERSION);
+        assert_eq!(store.current().terminal_shell, None);
+        assert!(path.exists());
+    }
+
+    /// Verifies `terminalShell` persistence and validation bounds (exact 1,024 ok; 1,025 / NUL / newline / blank rejected).
+    #[test]
+    fn validates_and_persists_terminal_shell_setting() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SettingsStore::load(dir.path()).unwrap();
+
+        let exact = "a".repeat(doot_agent_runtime::MAX_TERMINAL_SHELL_CHARS);
+        let saved = store
+            .update(|settings| {
+                settings.terminal_shell = Some(exact.clone());
+            })
+            .unwrap();
+        assert_eq!(saved.terminal_shell.as_deref(), Some(exact.as_str()));
+
+        let reloaded = SettingsStore::load(dir.path()).unwrap();
+        assert_eq!(
+            reloaded.current().terminal_shell.as_deref(),
+            Some(exact.as_str())
+        );
+
+        for invalid in [
+            "".to_string(),
+            "  pwsh  ".to_string(),
+            "pwsh\0.exe".to_string(),
+            "pwsh\n.exe".to_string(),
+            "pwsh\r.exe".to_string(),
+            "a".repeat(doot_agent_runtime::MAX_TERMINAL_SHELL_CHARS + 1),
+        ] {
+            let err = store
+                .update(|settings| {
+                    settings.terminal_shell = Some(invalid);
+                })
+                .unwrap_err();
+            assert_eq!(err, SettingsError::InvalidSettings);
+        }
     }
 }

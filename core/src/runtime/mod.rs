@@ -9,6 +9,7 @@ mod git_ops;
 mod lifecycle;
 mod quota;
 mod state;
+mod terminal_ops;
 mod thread_ops;
 mod workspace_ops;
 mod write_lease;
@@ -34,6 +35,7 @@ use crate::{
     git::{GIT_EVENT_CAPACITY, GitBinaryPolicy, GitService},
     model::*,
     storage::{HistoryPagePolicy, SearchPolicy, Store, StoredWorkspace},
+    terminal::{TerminalManager, TerminalPolicy},
     time::now_epoch_millis,
     turn::live::{LiveTurnState, StreamingConfig},
     workspace::{canonicalize_local_workspace, inspect_workspace},
@@ -85,6 +87,7 @@ pub struct RuntimeOptions {
     pub search: SearchPolicy,
     pub catalog: CatalogCachePolicy,
     pub git_binary: GitBinaryPolicy,
+    pub terminal: TerminalPolicy,
 }
 
 impl Default for RuntimeOptions {
@@ -97,6 +100,7 @@ impl Default for RuntimeOptions {
             search: SearchPolicy::default(),
             catalog: CatalogCachePolicy::default(),
             git_binary: GitBinaryPolicy::Auto,
+            terminal: TerminalPolicy::default(),
         }
     }
 }
@@ -179,6 +183,7 @@ impl AgentRuntime {
         ));
         let (git_events, _) = broadcast::channel(GIT_EVENT_CAPACITY);
         let git = GitService::new(options.git_binary, git_events.clone());
+        let terminals = TerminalManager::new(options.terminal);
         let providers = providers
             .into_iter()
             .map(|provider| (provider.description().id, provider))
@@ -194,6 +199,7 @@ impl AgentRuntime {
             workspace_dir_watcher,
             git_events,
             git,
+            terminals,
             workspace_file_index: Arc::new(std::sync::Mutex::new(
                 WorkspaceFileIndexCache::default(),
             )),
@@ -284,8 +290,7 @@ impl AgentRuntime {
         let secret_values = settings.runtime.secret_values.clone();
         let mut status = self.provider(&settings.provider)?.probe(settings).await;
         if let ProviderStatus::Unavailable { reason, .. } = &mut status {
-            let scrubbed =
-                crate::turn::failure::redact_secrets_with_values(reason, &secret_values);
+            let scrubbed = crate::turn::failure::redact_secrets_with_values(reason, &secret_values);
             let id = diagnostics::failure(diagnostics::stage::PROVIDER, "Provider 探测不可用");
             *reason = diagnostics::numbered_message(scrubbed, id);
         }
@@ -403,8 +408,8 @@ impl AgentRuntime {
                     resolved.accent_color,
                 )
             } else {
-                let fallback_id = requested_instance_id
-                    .unwrap_or_else(|| input.provider.provider.clone());
+                let fallback_id =
+                    requested_instance_id.unwrap_or_else(|| input.provider.provider.clone());
                 let mut sanitized = input.provider.sanitized();
                 sanitized.instance_id = Some(fallback_id.clone());
                 (sanitized, fallback_id, None, None)
@@ -637,7 +642,11 @@ impl AgentRuntime {
             let state = self.inner.state.lock().await;
             state.ensure_thread_mutable(thread_id)?;
             let record = state.store.thread(thread_id)?;
-            (record.permission_mode, record.model_id, record.reasoning_effort)
+            (
+                record.permission_mode,
+                record.model_id,
+                record.reasoning_effort,
+            )
         };
         self.send_turn(
             thread_id,
@@ -772,7 +781,8 @@ impl AgentRuntime {
             // Roll back claimed attachment copies and any acquired/queued write lease if SQLite insert failed.
             state.attachments.rollback_claimed(&claimed_batch);
             if initial_status == TurnStatus::Queued {
-                if let Some((_, updates)) = state.write_leases.remove_queued(thread_id, Some(turn_id))
+                if let Some((_, updates)) =
+                    state.write_leases.remove_queued(thread_id, Some(turn_id))
                 {
                     state.publish_queue_updates(updates);
                 }
@@ -806,7 +816,8 @@ impl AgentRuntime {
     /// Queued turns dequeue and settle immediately as `Interrupted` without waiting on a provider.
     pub async fn interrupt(&self, thread_id: Uuid, turn_id: Uuid) -> Result<(), RuntimeError> {
         let mut state = self.inner.state.lock().await;
-        if let Some((_, queue_updates)) = state.write_leases.remove_queued(thread_id, Some(turn_id)) {
+        if let Some((_, queue_updates)) = state.write_leases.remove_queued(thread_id, Some(turn_id))
+        {
             let now_ms = now_epoch_millis();
             state.set_status(
                 thread_id,

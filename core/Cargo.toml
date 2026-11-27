@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 base64 = "0.23"
+doot-adapter-support = { path = "adapters/support" }
 doot-provider-api = { path = "provider-api" }
 dunce = "1"
 log = { version = "0.4", features = ["kv"] }

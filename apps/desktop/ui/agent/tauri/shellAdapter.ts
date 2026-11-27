@@ -29,6 +29,7 @@ import type {
   ProviderCatalogSnapshot,
   ProviderInstanceConfig,
   ReconciledTurn,
+  TerminalShellInfo,
 } from "../types";
 
 const MENU_ACTION_EVENT = "doot://menu-action";
@@ -49,6 +50,9 @@ export const tauriShellAdapter: ShellTransport = {
   getDesktopSettings: () => invoke<DesktopSettings>("shell_get_settings"),
   updateDesktopSettings: (patch) =>
     invoke<DesktopSettings>("shell_update_settings", { patch }),
+  getTerminalShellInfo: () =>
+    invoke<TerminalShellInfo>("shell_get_terminal_shell_info"),
+  pickTerminalShell: () => invoke<string | null>("shell_pick_terminal_shell"),
   listProviderInstances: () =>
     invoke<ProviderInstanceConfig[]>("shell_list_provider_instances"),
   createProviderInstance: (input) =>
