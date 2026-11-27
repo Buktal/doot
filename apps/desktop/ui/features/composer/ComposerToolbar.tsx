@@ -5,7 +5,11 @@
  * ZCode-isomorphic deterministic narrow-window collapse (`useComposerToolbarFit`).
  */
 import type { ReactNode } from "react";
-import type { PermissionMode, ProviderSettings } from "@/agent/types";
+import type {
+  PermissionMode,
+  ProviderCapabilities,
+  ProviderSettings,
+} from "@/agent/types";
 import { cn } from "@/lib/utils";
 import { ComposerActionMenu } from "./ComposerActionMenu";
 import { ModelPickerPopover } from "./catalog/ModelPickerPopover";
@@ -14,6 +18,7 @@ import { useComposerToolbarFit } from "./useComposerToolbarFit";
 
 export interface ComposerToolbarProps {
   providerSettings: ProviderSettings;
+  providerCapabilities?: ProviderCapabilities | null;
   providerLabel: string;
   providerDotClass?: string;
   workspacePath: string | null;
@@ -48,6 +53,7 @@ export interface ComposerToolbarProps {
 // Renders the shared composer footer toolbar with deterministic narrow-window priority collapse.
 export function ComposerToolbar({
   providerSettings,
+  providerCapabilities = null,
   providerLabel,
   providerDotClass,
   workspacePath,
@@ -76,6 +82,13 @@ export function ComposerToolbar({
   onOpenProviderSettings,
 }: ComposerToolbarProps) {
   const toolbarRef = useComposerToolbarFit();
+  const hasCustomModels =
+    (providerSettings.driverConfig?.customModels.length ?? 0) > 0;
+  const effectiveModelDisabled =
+    modelDisabled ||
+    (providerCapabilities !== null &&
+      !providerCapabilities.modelCatalog &&
+      !hasCustomModels);
 
   return (
     <div
@@ -127,7 +140,7 @@ export function ComposerToolbar({
           reasoningEffort={reasoningEffort}
           open={modelPickerOpen}
           onOpenChange={onModelPickerOpenChange}
-          disabled={modelDisabled}
+          disabled={effectiveModelDisabled}
           shortcutEnabled={shortcutsEnabled}
           onChange={onExecutionSettingsChange}
           onOpenProviderSettings={onOpenProviderSettings}

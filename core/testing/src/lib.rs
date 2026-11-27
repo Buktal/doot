@@ -19,11 +19,8 @@ pub async fn new_thread(runtime: &AgentRuntime, workspace: &Path, provider: &str
     runtime
         .create_thread(CreateThread {
             workspace: workspace.into(),
-            provider: ProviderSettings {
-                provider: provider.into(),
-                executable_path: None,
-                server_url: None,
-            },
+            provider: ProviderSettings::new(provider),
+            instance_id: None,
             permission_mode: None,
             model_id: None,
             reasoning_effort: None,
@@ -89,7 +86,7 @@ pub async fn protocol_round_trip(adapter: Arc<dyn ProviderAdapter>, executable: 
     let provider = ProviderSettings {
         provider: adapter.description().id.into(),
         executable_path: Some(executable.into()),
-        server_url: None,
+        ..ProviderSettings::default()
     };
     let runtime = AgentRuntime::open(&database, [adapter.clone()]).unwrap();
     assert!(matches!(
@@ -100,6 +97,7 @@ pub async fn protocol_round_trip(adapter: Arc<dyn ProviderAdapter>, executable: 
         .create_thread(CreateThread {
             workspace: folder.path().into(),
             provider,
+            instance_id: None,
             permission_mode: Some(PermissionMode::Ask),
             model_id: None,
             reasoning_effort: None,
@@ -221,13 +219,14 @@ pub async fn crash_scenarios(adapter: Arc<dyn ProviderAdapter>, executable: &Pat
     let provider = ProviderSettings {
         provider: adapter.description().id.into(),
         executable_path: Some(executable.into()),
-        server_url: None,
+        ..ProviderSettings::default()
     };
     let runtime = AgentRuntime::open(&database, [adapter]).unwrap();
     let thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
             provider,
+            instance_id: None,
             permission_mode: Some(PermissionMode::Ask),
             model_id: None,
             reasoning_effort: None,

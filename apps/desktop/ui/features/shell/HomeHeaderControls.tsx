@@ -22,8 +22,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { CoreProviderId } from "@/features/providers/providerCatalog";
-import type { CoreProviderState } from "@/features/providers/useCoreProviders";
+import type { ProviderInstanceState } from "@/features/providers/useProviderInstances";
 import { truncatePathMiddle } from "@/features/workspaces/workspaceUtils";
 
 export interface HomeHeaderControlsProps {
@@ -31,7 +30,7 @@ export interface HomeHeaderControlsProps {
   activeWorkspace: Workspace | null;
   workspaceMissing: boolean;
   hostActionsAvailable: boolean;
-  activeProvider: CoreProviderState;
+  activeInstance: ProviderInstanceState;
   activeShortName: string;
   needsSetup: boolean;
   noticeVisible: boolean;
@@ -39,7 +38,7 @@ export interface HomeHeaderControlsProps {
   onSelectWorkspace: (workspaceId: string) => void;
   onOpenWorkspacePicker: () => void;
   onRelocateWorkspace: (workspaceId: string) => void;
-  onOpenProviderSettings: (providerId: CoreProviderId) => void;
+  onOpenProviderSettings: (instanceId: string) => void;
 }
 
 // Renders the workspace dropdown, branch/missing chip, and setup or notice indicator for HomeView.
@@ -48,7 +47,7 @@ export function HomeHeaderControls({
   activeWorkspace,
   workspaceMissing,
   hostActionsAvailable,
-  activeProvider,
+  activeInstance,
   activeShortName,
   needsSetup,
   noticeVisible,
@@ -188,11 +187,11 @@ export function HomeHeaderControls({
       {needsSetup ? (
         <button
           type="button"
-          onClick={() => onOpenProviderSettings(activeProvider.meta.id)}
+          onClick={() => onOpenProviderSettings(activeInstance.instance.id)}
           className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-ui-xs font-medium text-warning transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span>
-            {activeProvider.readiness.kind === "unauthenticated"
+            {activeInstance.readiness.kind === "unauthenticated"
               ? t("home.configureLoginCta", { name: activeShortName })
               : t("home.configureProviderCta", { name: activeShortName })}
           </span>

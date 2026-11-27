@@ -26,6 +26,7 @@ import type {
   Turn,
   WorkspaceReference,
 } from "@/agent/types";
+import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
 import { useShellStore } from "@/features/shell/shellStore";
 import {
   dispatchIdempotentTurn,
@@ -37,7 +38,6 @@ import {
   type ComposerAttachmentItem,
   evaluateAttachmentSubmissionGuard,
   evaluateProviderAttachmentWarnings,
-  fallbackProviderCapabilities,
   MAX_TURN_ATTACHMENTS,
   MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
   OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES,
@@ -148,7 +148,7 @@ describe("Step 12 Acceptance Matrix — Attachments (Normal / Interrupted / At-l
     ).toBe(true);
 
     // Provider inline cap < 50 MiB proactive warning (small item) + oversized path degrade (> 28 MiB).
-    const claudeCaps = fallbackProviderCapabilities("claude");
+    const claudeCaps = getDefaultDriverCapabilities("claude");
     expect(
       evaluateProviderAttachmentWarnings(
         [{ mimeType: "image/png", sizeBytes: 1024 }],
@@ -162,7 +162,7 @@ describe("Step 12 Acceptance Matrix — Attachments (Normal / Interrupted / At-l
       ).map((w) => w.kind),
     ).toContain("oversized_inline_fallback");
     const noImageCaps: ProviderCapabilities = {
-      ...fallbackProviderCapabilities("antigravity"),
+      ...getDefaultDriverCapabilities("antigravity"),
       imageInline: false,
       pdfInline: false,
     };

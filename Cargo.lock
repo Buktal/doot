@@ -938,9 +938,14 @@ dependencies = [
 name = "doot"
 version = "0.1.0"
 dependencies = [
+ "doot-adapter-support",
  "doot-adapters",
  "doot-agent-runtime",
+ "doot-provider-api",
+ "dunce",
+ "libc",
  "log",
+ "reqwest",
  "rfd",
  "serde",
  "serde_json",
@@ -967,6 +972,7 @@ dependencies = [
  "dunce",
  "futures",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "uuid",
@@ -1006,8 +1012,10 @@ name = "doot-adapter-opencode"
 version = "0.1.0"
 dependencies = [
  "doot-adapter-support",
+ "doot-agent-runtime",
  "doot-provider-api",
  "doot-runtime-testing",
+ "dunce",
  "reqwest",
  "serde_json",
  "tempfile",
@@ -1020,6 +1028,7 @@ name = "doot-adapter-pi"
 version = "0.1.0"
 dependencies = [
  "doot-adapter-support",
+ "doot-agent-runtime",
  "doot-provider-api",
  "doot-runtime-testing",
  "dunce",

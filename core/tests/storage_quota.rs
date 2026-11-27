@@ -21,11 +21,8 @@ use uuid::Uuid;
 fn create_thread_input(workspace: PathBuf, provider: &str) -> CreateThread {
     CreateThread {
         workspace,
-        provider: ProviderSettings {
-            provider: provider.into(),
-            executable_path: None,
-            server_url: None,
-        },
+        provider: ProviderSettings::new(provider),
+        instance_id: None,
         permission_mode: None,
         model_id: None,
         reasoning_effort: None,
@@ -55,14 +52,14 @@ impl ProviderAdapter for QuotaFixtureAdapter {
 
     fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
         Box::pin(async {
-            ProviderStatus::Available {
-                version: "1.0.0".into(),
-                executable_path: None,
-                auth: ProviderAuthStatus::Authenticated {
+            ProviderStatus::available(
+                "1.0.0",
+                None,
+                ProviderAuthStatus::Authenticated {
                     label: Some("Fixture".into()),
                     account: None,
                 },
-            }
+            )
         })
     }
 

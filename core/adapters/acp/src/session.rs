@@ -34,38 +34,45 @@ use doot_adapter_support::{
 };
 use doot_provider_api::{
     Interaction, InteractionOption, InteractionReply, InteractionRequest, PermissionMode,
-    ProviderCommand, ProviderEvent, SessionContext, TurnInput, TurnStatus,
+    ProviderCapabilities, ProviderCommand, ProviderEvent, SessionContext, TurnInput, TurnStatus,
 };
 
 use crate::{
     HANDSHAKE,
-    catalog::{AcpConfigCatalog, extract_catalog_from_config_options, extract_slash_commands},
+    catalog::{
+        AcpConfigCatalog, authenticate_if_configured, extract_catalog_from_config_options,
+        extract_slash_commands, merge_generic_acp_custom_models,
+    },
     events::{self, Turn},
+    flavor::{
+        ACP_MAX_INLINE_IMAGE_BYTES, ACP_MAX_INLINE_TOTAL_BYTES, AcpFlavor,
+        negotiate_initialize_capabilities,
+    },
     policy::{GateDecision, evaluate_permission_request, pick_read_only_mode_id},
 };
 
 type Peer = agent_client_protocol::Agent;
 type Active = v1::ActiveSession<'static, Peer>;
 
-/// Maximum per-image and total inline byte caps for ACP `ContentBlock::Image` delivery.
-const ACP_MAX_INLINE_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
-const ACP_MAX_INLINE_TOTAL_BYTES: u64 = 50 * 1024 * 1024;
-
 /// Opened ACP session paired with advertised modes and session configuration options.
 struct OpenedAcpSession {
     active: Active,
+    available_modes: Vec<String>,
     default_mode: Option<String>,
     read_only_mode: Option<String>,
+    has_mode_switching: bool,
     config_options: Option<Vec<SessionConfigOption>>,
 }
 
 /// Live state for one ACP connection driving sequential turns and permission responders.
 struct AcpConversation {
     cx: v1::ConnectionTo<Peer>,
+    flavor: Arc<dyn AcpFlavor>,
     context: SessionContext,
     events: mpsc::Sender<ProviderEvent>,
     dead: Arc<AtomicBool>,
     capabilities: AgentCapabilities,
+    negotiated: ProviderCapabilities,
     supports_vision: bool,
     session: Option<Active>,
     default_acp_mode: Option<String>,
@@ -85,9 +92,10 @@ struct AcpConversation {
 }
 
 /// Runs the single-connection ACP v1 conversation loop: opens or resumes on the first `Start`,
-/// applies per-turn permission/model/effort settings, and relays updates and approvals.
+/// negotiates live capabilities after `initialize`, applies per-turn settings, and relays updates.
 pub(crate) async fn conversation(
     cx: v1::ConnectionTo<Peer>,
+    flavor: Arc<dyn AcpFlavor>,
     context: SessionContext,
     mut input: mpsc::Receiver<ProviderCommand>,
     events: mpsc::Sender<ProviderEvent>,
@@ -101,15 +109,32 @@ pub(crate) async fn conversation(
     .await
     .map_err(|_| agent_client_protocol::Error::internal_error())??;
     let capabilities = initialize.agent_capabilities;
-    let supports_vision = capabilities.prompt_capabilities.image;
+    authenticate_if_configured(&cx, &context.settings).await?;
+    let negotiated = flavor.refine_capabilities(
+        negotiate_initialize_capabilities(flavor.baseline_capabilities(), &capabilities),
+        &capabilities,
+    );
+    let supports_vision = negotiated.image_inline;
     let active_permission_mode = context.permission_mode;
+
+    session::emit(
+        &events,
+        "ACP",
+        ProviderEvent::CapabilitiesUpdated {
+            capabilities: negotiated,
+        },
+    )
+    .await
+    .map_err(|_| agent_client_protocol::Error::internal_error())?;
 
     let mut state = AcpConversation {
         cx,
+        flavor,
         context,
         events,
         dead,
         capabilities,
+        negotiated,
         supports_vision,
         session: None,
         default_acp_mode: None,
@@ -180,6 +205,24 @@ impl AcpConversation {
         self.apply_opened_session(opened, true).await
     }
 
+    /// Emits `ProviderEvent::CapabilitiesUpdated` whenever newly negotiated capabilities differ from `self.negotiated`.
+    async fn update_negotiated_capabilities(
+        &mut self,
+        next: ProviderCapabilities,
+    ) -> Result<(), agent_client_protocol::Error> {
+        if next != self.negotiated {
+            self.negotiated = next;
+            session::emit(
+                &self.events,
+                "ACP",
+                ProviderEvent::CapabilitiesUpdated { capabilities: next },
+            )
+            .await
+            .map_err(|_| agent_client_protocol::Error::internal_error())?;
+        }
+        Ok(())
+    }
+
     /// Stores session metadata and initial default model/effort values from an opened or reopened session.
     async fn apply_opened_session(
         &mut self,
@@ -189,8 +232,13 @@ impl AcpConversation {
         self.default_acp_mode = opened.default_mode;
         self.read_only_acp_mode = opened.read_only_mode;
         self.applied_acp_mode = self.default_acp_mode.clone();
-        let parsed =
+        if !opened.available_modes.is_empty() {
+            self.flavor
+                .on_session_modes_observed(&self.context.settings, &opened.available_modes);
+        }
+        let mut parsed =
             extract_catalog_from_config_options(opened.config_options.as_deref(), self.supports_vision);
+        merge_generic_acp_custom_models(&mut parsed.models, &self.context.settings, self.supports_vision);
         self.model_config_id = parsed.model_config_id;
         self.thought_config_id = parsed.thought_config_id;
         self.applied_model_id = parsed.current_model_id.clone();
@@ -205,6 +253,17 @@ impl AcpConversation {
         }
         self.model_overridden = false;
         self.effort_overridden = false;
+        let mut next_caps = self.negotiated;
+        if !parsed.models.is_empty() {
+            next_caps.model_catalog = true;
+        }
+        if self.model_config_id.is_some() {
+            next_caps.hot_switch_model = true;
+        }
+        if opened.has_mode_switching {
+            next_caps.hot_switch_permission = true;
+        }
+        self.update_negotiated_capabilities(next_caps).await?;
         if !parsed.models.is_empty() {
             session::emit(
                 &self.events,
@@ -251,13 +310,14 @@ impl AcpConversation {
         }
     }
 
-    /// Applies `SetSessionModeRequest` when switching between `ReadOnly` and writable modes.
+    /// Applies `SetSessionModeRequest` according to the active flavor's permission-mode mapping.
     async fn sync_acp_session_mode(&mut self) {
-        let desired_acp_mode = if self.active_permission_mode == PermissionMode::ReadOnly {
-            self.read_only_acp_mode.clone()
-        } else {
-            self.default_acp_mode.clone()
-        };
+        let desired_acp_mode = self.flavor.preferred_acp_session_mode(
+            &self.context.settings,
+            self.active_permission_mode,
+            self.default_acp_mode.as_deref(),
+            self.read_only_acp_mode.as_deref(),
+        );
         if let (Some(open), Some(target_mode)) = (self.session.as_ref(), desired_acp_mode)
             && self.applied_acp_mode.as_deref() != Some(target_mode.as_str())
         {
@@ -571,6 +631,11 @@ impl AcpConversation {
         match update {
             SessionUpdate::AvailableCommandsUpdate(upd) => {
                 let commands = extract_slash_commands(&upd);
+                if !commands.is_empty() && !self.negotiated.slash_commands {
+                    let mut next_caps = self.negotiated;
+                    next_caps.slash_commands = true;
+                    self.update_negotiated_capabilities(next_caps).await?;
+                }
                 session::emit(
                     &self.events,
                     "ACP",
@@ -590,6 +655,15 @@ impl AcpConversation {
                 self.merge_config_update(parsed).await;
             }
             other => {
+                let observed_tool = matches!(
+                    other,
+                    SessionUpdate::ToolCall(_) | SessionUpdate::ToolCallUpdate(_)
+                );
+                if observed_tool && !self.negotiated.tool_progress {
+                    let mut next_caps = self.negotiated;
+                    next_caps.tool_progress = true;
+                    self.update_negotiated_capabilities(next_caps).await?;
+                }
                 let Some(current) = self.turn.as_mut() else {
                     return Ok(());
                 };
@@ -704,12 +778,12 @@ fn cancelled_response() -> RequestPermissionResponse {
     RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled)
 }
 
-/// Extracts default and read-only session mode IDs from an ACP `SessionModeState` if advertised.
+/// Extracts advertised mode IDs, default/read-only mode IDs, and whether mode switching is advertised.
 fn extract_session_modes(
     modes: Option<&v1::schema::SessionModeState>,
-) -> (Option<String>, Option<String>) {
+) -> (Vec<String>, Option<String>, Option<String>, bool) {
     let Some(state) = modes else {
-        return (None, None);
+        return (Vec::new(), None, None, false);
     };
     let default_mode = Some(state.current_mode_id.to_string());
     let mode_ids: Vec<String> = state
@@ -717,8 +791,9 @@ fn extract_session_modes(
         .iter()
         .map(|mode| mode.id.to_string())
         .collect();
+    let has_mode_switching = mode_ids.len() > 1;
     let read_only_mode = pick_read_only_mode_id(&mode_ids);
-    (default_mode, read_only_mode)
+    (mode_ids, default_mode, read_only_mode, has_mode_switching)
 }
 
 /// Opens a fresh ACP session bound to `workspace`.
@@ -732,12 +807,14 @@ async fn start(
             .start_session()
             .await
             .map(|setup| {
-                let (default_mode, read_only_mode) =
+                let (available_modes, default_mode, read_only_mode, has_mode_switching) =
                     extract_session_modes(setup.response.modes.as_ref());
                 OpenedAcpSession {
                     active: setup.session,
+                    available_modes,
                     default_mode,
                     read_only_mode,
+                    has_mode_switching,
                     config_options: setup.response.config_options,
                 }
             })
@@ -761,12 +838,14 @@ async fn restore(
                 .start_session()
                 .await
                 .map(|setup| {
-                    let (default_mode, read_only_mode) =
+                    let (available_modes, default_mode, read_only_mode, has_mode_switching) =
                         extract_session_modes(setup.response.modes.as_ref());
                     OpenedAcpSession {
                         active: setup.session,
+                        available_modes,
                         default_mode,
                         read_only_mode,
+                        has_mode_switching,
                         config_options: setup.response.config_options,
                     }
                 })
@@ -776,12 +855,14 @@ async fn restore(
                 .start_session()
                 .await
                 .map(|setup| {
-                    let (default_mode, read_only_mode) =
+                    let (available_modes, default_mode, read_only_mode, has_mode_switching) =
                         extract_session_modes(setup.response.modes.as_ref());
                     OpenedAcpSession {
                         active: setup.session,
+                        available_modes,
                         default_mode,
                         read_only_mode,
+                        has_mode_switching,
                         config_options: setup.response.config_options,
                     }
                 })

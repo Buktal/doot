@@ -63,14 +63,14 @@ impl ProviderAdapter for PagingFixtureAdapter {
     /// Reports available so tests can create threads directly against this adapter.
     fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
         Box::pin(async {
-            ProviderStatus::Available {
-                version: "1.0.0".into(),
-                executable_path: None,
-                auth: ProviderAuthStatus::Authenticated {
+            ProviderStatus::available(
+                "1.0.0",
+                None,
+                ProviderAuthStatus::Authenticated {
                     label: Some("Fixture".into()),
                     account: None,
                 },
-            }
+            )
         })
     }
 

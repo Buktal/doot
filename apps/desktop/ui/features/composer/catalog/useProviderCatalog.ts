@@ -28,20 +28,51 @@ export const PROVIDER_CATALOG_STALE_MS = 5 * 60 * 1000;
 /** Bounded React Query garbage-collection window for inactive catalog entries (15 minutes). */
 const PROVIDER_CATALOG_GC_MS = 15 * 60 * 1000;
 
-// Builds a stable normalized React Query key for one provider instance and workspace path.
+// Computes a deterministic non-secret fingerprint for an optional typed driver configuration block.
+function computeDriverConfigKey(
+  driverConfig: ProviderSettings["driverConfig"],
+): string {
+  if (!driverConfig) return "";
+  switch (driverConfig.driver) {
+    case "claude":
+      return `claude|${driverConfig.binaryPath ?? ""}|${driverConfig.homePath ?? ""}|${driverConfig.customModels.join(",")}`;
+    case "codex":
+      return `codex|${driverConfig.binaryPath ?? ""}|${driverConfig.homePath ?? ""}|${driverConfig.shadowHomePath ?? ""}|${driverConfig.customModels.join(",")}`;
+    case "antigravity":
+      return `antigravity|${driverConfig.binaryPath ?? ""}|${driverConfig.authMethod}|${driverConfig.apiKeySecretRef ?? ""}|${driverConfig.gcpProject ?? ""}|${driverConfig.gcpLocation ?? ""}|${driverConfig.customModels.join(",")}`;
+    case "opencode":
+      return `opencode|${driverConfig.binaryPath ?? ""}|${driverConfig.serverUrl ?? ""}|${driverConfig.serverPasswordSecretRef ?? ""}|${driverConfig.customModels.join(",")}`;
+    case "pi":
+      return `pi|${driverConfig.binaryPath ?? ""}|${driverConfig.launchArgs ?? ""}|${driverConfig.customModels.join(",")}`;
+    case "acp":
+      return `acp|${driverConfig.source}|${driverConfig.agentId ?? ""}|${driverConfig.commandPath ?? ""}|${driverConfig.commandArgs.join("\0")}|${driverConfig.authMethodId ?? ""}|${driverConfig.distribution ?? ""}|${driverConfig.customModels.join(",")}`;
+  }
+}
+
+// Builds a stable normalized React Query key for one provider instance, its config fingerprint, and workspace path.
 export function buildProviderCatalogQueryKey(
   settings: ProviderSettings,
   workspacePath: string | null,
 ) {
   const provider = settings.provider.trim().toLowerCase();
+  const instanceId = settings.instanceId?.trim().toLowerCase() || provider;
   const exe = settings.executablePath?.trim().toLowerCase() ?? "";
   const url = settings.serverUrl?.trim().toLowerCase() ?? "";
+  const fingerprint = computeDriverConfigKey(settings.driverConfig);
   const ws =
     workspacePath
       ?.trim()
       .replace(/[\\/]+$/, "")
       .toLowerCase() ?? "";
-  return ["provider-catalog", provider, exe, url, ws] as const;
+  return [
+    "provider-catalog",
+    provider,
+    instanceId,
+    exe,
+    url,
+    fingerprint,
+    ws,
+  ] as const;
 }
 
 // Merges a fresh catalog snapshot with any previous non-empty snapshot so transient empty/error refreshes never wipe lists.

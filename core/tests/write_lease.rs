@@ -91,14 +91,14 @@ impl ProviderAdapter for ControlledLeaseAdapter {
 
     fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
         Box::pin(async {
-            ProviderStatus::Available {
-                version: "1.0.0".into(),
-                executable_path: None,
-                auth: ProviderAuthStatus::Authenticated {
+            ProviderStatus::available(
+                "1.0.0",
+                None,
+                ProviderAuthStatus::Authenticated {
                     label: Some("Fixture".into()),
                     account: None,
                 },
-            }
+            )
         })
     }
 
@@ -204,11 +204,8 @@ async fn create_thread_with_mode(
     runtime
         .create_thread(CreateThread {
             workspace: workspace.to_path_buf(),
-            provider: ProviderSettings {
-                provider: "lease-fixture".into(),
-                executable_path: None,
-                server_url: None,
-            },
+            provider: ProviderSettings::new("lease-fixture"),
+            instance_id: None,
             permission_mode: Some(permission_mode),
             model_id: None,
             reasoning_effort: None,
@@ -548,14 +545,14 @@ impl ProviderAdapter for SlowTeardownLeaseAdapter {
 
     fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
         Box::pin(async {
-            ProviderStatus::Available {
-                version: "1.0.0".into(),
-                executable_path: None,
-                auth: ProviderAuthStatus::Authenticated {
+            ProviderStatus::available(
+                "1.0.0",
+                None,
+                ProviderAuthStatus::Authenticated {
                     label: Some("Fixture".into()),
                     account: None,
                 },
-            }
+            )
         })
     }
 

@@ -127,14 +127,14 @@ impl ProviderAdapter for Step12FixtureAdapter {
     /// Reports available so acceptance tests run deterministically without external CLIs.
     fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
         Box::pin(async {
-            ProviderStatus::Available {
-                version: "1.0.0".into(),
-                executable_path: None,
-                auth: ProviderAuthStatus::Authenticated {
+            ProviderStatus::available(
+                "1.0.0",
+                None,
+                ProviderAuthStatus::Authenticated {
                     label: Some("Step12".into()),
                     account: None,
                 },
-            }
+            )
         })
     }
 
@@ -261,11 +261,8 @@ async fn create_bound_thread(
     runtime
         .create_thread(CreateThread {
             workspace: workspace.to_path_buf(),
-            provider: ProviderSettings {
-                provider: provider_id.into(),
-                executable_path: None,
-                server_url: None,
-            },
+            provider: ProviderSettings::new(provider_id),
+            instance_id: None,
             permission_mode: Some(permission_mode),
             model_id: None,
             reasoning_effort: None,

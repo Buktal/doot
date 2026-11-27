@@ -199,7 +199,9 @@ describe("shellStore provider execution defaults persistence and reset-to-Defaul
         lastReasoningEffort: "high",
       });
     expect(saved).toBe(true);
-    expect(useShellStore.getState().settings.providers.codex).toMatchObject({
+    expect(
+      useShellStore.getState().settings.providerInstances.codex,
+    ).toMatchObject({
       lastPermissionMode: "auto_edit",
       lastModelId: "gpt-5.4",
       lastReasoningEffort: "high",
@@ -217,9 +219,17 @@ describe("shellStore provider execution defaults persistence and reset-to-Defaul
 
     // Reload from transport (`getDesktopSettings`) to verify the cleared nulls persisted.
     const reloaded = await getDesktopSettings();
-    expect(reloaded.providers.codex?.lastPermissionMode).toBe("auto_edit");
-    expect(reloaded.providers.codex?.lastModelId).toBeNull();
-    expect(reloaded.providers.codex?.lastReasoningEffort).toBeNull();
+    expect(reloaded.providerInstances.codex?.lastPermissionMode).toBe(
+      "auto_edit",
+    );
+    expect(reloaded.providerInstances.codex?.lastModelId).toBeNull();
+    expect(reloaded.providerInstances.codex?.lastReasoningEffort).toBeNull();
+
+    // Verify v4 default built-in instances seed the 5 built-ins and never seed `acp`.
+    expect(DEFAULT_DESKTOP_SETTINGS.version).toBe(4);
+    expect(
+      Object.keys(DEFAULT_DESKTOP_SETTINGS.providerInstances).sort(),
+    ).toEqual(["antigravity", "claude", "codex", "opencode", "pi"]);
 
     // Restore clean preview defaults for subsequent tests.
     seedPreviewSettings({});

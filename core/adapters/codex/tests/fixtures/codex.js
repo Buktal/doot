@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const threadId = "fixture-thread";
@@ -152,6 +154,13 @@ if (process.argv.includes("--version")) {
         reply(id, { userAgent: "Codex fixture" });
         break;
       case "account/read": {
+        const codexHome = process.env.CODEX_HOME;
+        const authFile = codexHome ? join(codexHome, "auth.json") : null;
+        if (authFile && existsSync(authFile)) {
+          const parsed = JSON.parse(readFileSync(authFile, "utf8"));
+          reply(id, parsed);
+          break;
+        }
         const mode = process.env.DOOT_CODEX_AUTH_MODE ?? "chatgpt";
         if (mode === "chatgpt") {
           reply(id, {
@@ -227,6 +236,14 @@ if (process.argv.includes("--version")) {
             method: "item/commandExecution/requestApproval",
             params: { threadId, turnId, command: "echo fixture", availableDecisions: ["accept", "cancel"] },
           });
+        } else if (prompt === "inspect-env") {
+          complete(
+            JSON.stringify({
+              codexHome: process.env.CODEX_HOME ?? null,
+              customTag: process.env.DOOT_CODEX_CUSTOM_TAG ?? null,
+              argv: process.argv.slice(2),
+            }),
+          );
         } else if (prompt === "inspect-policy") {
           complete(
             JSON.stringify({

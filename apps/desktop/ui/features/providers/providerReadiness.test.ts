@@ -1,17 +1,38 @@
 /**
- * Unit tests for multi-provider readiness projection across Codex, Claude Code, and Antigravity.
- * Verifies missing CLI, invalid path, prerequisite failures, auth states, selection, and onboarding gates.
+ * Unit tests for multi-instance provider readiness, catalog grouping/labeling,
+ * structured diagnostics (Claude 3-part, OpenCode 1.x, Pi launchArgs),
+ * onboarding/active-instance resolution, and honest Capability Matrix derivation.
  */
 import { describe, expect, test } from "bun:test";
+import { createDefaultBuiltinInstances } from "@/agent/shell";
+import type {
+  ProviderCapabilities,
+  ProviderInstanceConfig,
+} from "@/agent/types";
 import {
-  type CoreReadinessMap,
+  buildCapabilityMatrix,
+  DEFAULT_DRIVER_CAPABILITIES,
+} from "./providerCapabilitiesModel";
+import {
+  BUILTIN_DRIVER_IDS,
+  createDefaultDriverConfig,
+  groupProviderInstances,
+  MAX_PROVIDER_INSTANCES,
+  PROVIDER_ACCENT_COLORS,
+  PROVIDER_ACCENT_DOT_CLASS,
+  resolveInstanceSwitcherLabel,
+} from "./providerCatalog";
+import {
   deriveProviderReadiness,
-  hasAnyWorkbenchReadyProvider,
+  hasAnyWorkbenchReadyInstance,
+  type InstanceReadinessMap,
   isInitialOnboardingProbing,
   normalizePathInput,
-  resolveActiveProviderId,
+  resolveActiveInstanceId,
   shouldShowFirstLaunchOnboarding,
 } from "./providerReadiness";
+
+const DEFAULT_INSTANCES = Object.values(createDefaultBuiltinInstances());
 
 const MISSING = deriveProviderReadiness({
   status: { status: "unavailable", reason: "在 PATH 中找不到 codex" },
@@ -79,8 +100,8 @@ describe("normalizePathInput", () => {
   });
 });
 
-describe("deriveProviderReadiness", () => {
-  test("distinguishes missing CLI, invalid custom path, and prerequisite failures", () => {
+describe("deriveProviderReadiness and structured diagnostics", () => {
+  test("distinguishes missing CLI, invalid custom path, Claude Node/Bridge checks, and OpenCode 1.x upgrade alert", () => {
     expect(MISSING.kind).toBe("cli-missing");
     expect(MISSING.cliAvailable).toBe(false);
 
@@ -95,95 +116,266 @@ describe("deriveProviderReadiness", () => {
     });
     expect(invalid.kind).toBe("path-invalid");
 
-    const nodeTooOld = deriveProviderReadiness({
+    const opencodeV1 = deriveProviderReadiness({
       status: {
         status: "unavailable",
-        reason: "Claude SDK 需要 Node.js 24 或更新的版本，当前为 v20.11.0",
+        reason: "检测到 OpenCode 1.x，请升级至 2.x",
+        diagnostics: [
+          {
+            code: "opencode_v1_unsupported",
+            severity: "error",
+            summary: "OpenCode 1.x is no longer supported; upgrade to 2.x",
+            detail: "Detected version 1.4.2",
+          },
+        ],
       },
       isFetching: false,
       configuredPath: null,
       probeError: null,
     });
-    expect(nodeTooOld.kind).toBe("cli-unavailable");
-    expect(nodeTooOld.cliAvailable).toBe(false);
+    expect(opencodeV1.kind).toBe("cli-unavailable");
+    expect(opencodeV1.diagnostics).toHaveLength(1);
+    expect(opencodeV1.diagnostics[0]?.code).toBe("opencode_v1_unsupported");
+
+    const claudeDiagnostics = deriveProviderReadiness({
+      status: {
+        status: "unavailable",
+        reason: "Claude SDK 需要 Node.js 24+",
+        diagnostics: [
+          {
+            code: "claude_node_too_old",
+            severity: "error",
+            summary: "Node v20.11.0 < 24",
+          },
+          {
+            code: "claude_bridge_ok",
+            severity: "info",
+            summary: "Bundled SDK bridge ready",
+          },
+          {
+            code: "claude_cli_ok",
+            severity: "info",
+            summary: "CLI 2.1.0 found",
+          },
+        ],
+      },
+      isFetching: false,
+      configuredPath: null,
+      probeError: null,
+    });
+    expect(claudeDiagnostics.kind).toBe("cli-unavailable");
+    expect(claudeDiagnostics.diagnostics).toHaveLength(3);
   });
 
-  test("keeps launchable CLI separate from unauthenticated, unknown, and authenticated states", () => {
-    expect(UNAUTH.kind).toBe("unauthenticated");
-    expect(UNAUTH.cliAvailable).toBe(true);
-    expect(UNAUTH.canEnterWorkbench).toBe(false);
-
-    expect(UNKNOWN.kind).toBe("auth-unknown");
-    expect(UNKNOWN.cliAvailable).toBe(true);
-    expect(UNKNOWN.canEnterWorkbench).toBe(true);
-
-    expect(READY.kind).toBe("ready");
-    expect(READY.cliAvailable).toBe(true);
-    expect(READY.canEnterWorkbench).toBe(true);
+  test("preserves negotiated capabilities from available status", () => {
+    const negotiated: ProviderCapabilities = {
+      ...DEFAULT_DRIVER_CAPABILITIES.acp,
+      resume: true,
+      imageInline: true,
+      modelCatalog: true,
+    };
+    const readiness = deriveProviderReadiness({
+      status: {
+        status: "available",
+        version: "0.9.0",
+        executablePath: "/usr/local/bin/custom-acp",
+        auth: { status: "unknown", detail: null },
+        capabilities: negotiated,
+      },
+      isFetching: false,
+      configuredPath: "/usr/local/bin/custom-acp",
+      probeError: null,
+    });
+    expect(readiness.negotiatedCapabilities?.resume).toBe(true);
+    expect(readiness.negotiatedCapabilities?.imageInline).toBe(true);
+    expect(readiness.negotiatedCapabilities?.modelCatalog).toBe(true);
   });
 });
 
-describe("multi-provider onboarding and selection", () => {
-  test("skips onboarding immediately if any core provider is already ready", () => {
-    const map: CoreReadinessMap = {
-      codex: CHECKING,
+describe("multi-instance onboarding, grouping, labeling, and active selection", () => {
+  test("covers all 5 built-in drivers plus semantic accent tokens and 64-instance ceiling", () => {
+    expect(BUILTIN_DRIVER_IDS).toEqual([
+      "claude",
+      "codex",
+      "antigravity",
+      "opencode",
+      "pi",
+    ]);
+    expect(MAX_PROVIDER_INSTANCES).toBe(64);
+    expect(PROVIDER_ACCENT_COLORS).toHaveLength(8);
+    for (const color of PROVIDER_ACCENT_COLORS) {
+      expect(PROVIDER_ACCENT_DOT_CLASS[color]).toBe(
+        `bg-provider-accent-${color}`,
+      );
+    }
+  });
+
+  test("groups 5 built-ins + extra clones separately from generic ACP instances", () => {
+    const workClaude: ProviderInstanceConfig = {
+      id: "claude-work",
+      driver: "claude",
+      displayName: "Claude Work",
+      accentColor: "blue",
+      enabled: true,
+      builtinDefault: false,
+      environment: [],
+      config: createDefaultDriverConfig("claude"),
+      lastPermissionMode: null,
+      lastModelId: null,
+      lastReasoningEffort: null,
+    };
+    const acpAgent: ProviderInstanceConfig = {
+      id: "acp-deepseek",
+      driver: "acp",
+      displayName: "DeepSeek Harness",
+      accentColor: "rose",
+      enabled: true,
+      builtinDefault: false,
+      environment: [],
+      config: createDefaultDriverConfig("acp"),
+      lastPermissionMode: null,
+      lastModelId: null,
+      lastReasoningEffort: null,
+    };
+
+    const grouped = groupProviderInstances([
+      acpAgent,
+      workClaude,
+      ...DEFAULT_INSTANCES,
+    ]);
+    expect(grouped.builtin.map((item) => item.id)).toEqual([
+      "claude",
+      "claude-work",
+      "codex",
+      "antigravity",
+      "opencode",
+      "pi",
+    ]);
+    expect(grouped.acp.map((item) => item.id)).toEqual(["acp-deepseek"]);
+  });
+
+  test("renders clean provider name for single default instance and displayName + accent dot for multi-instance or ACP", () => {
+    const claudeDefault = DEFAULT_INSTANCES.find((i) => i.id === "claude");
+    if (!claudeDefault) throw new Error("expected default claude instance");
+    const singleLabel = resolveInstanceSwitcherLabel(
+      claudeDefault,
+      DEFAULT_INSTANCES,
+      "Claude Code",
+    );
+    expect(singleLabel).toEqual({
+      label: "Claude Code",
+      showAccentDot: false,
+      showDriverTag: false,
+    });
+
+    const claudeWork: ProviderInstanceConfig = {
+      ...claudeDefault,
+      id: "claude-work",
+      displayName: "Work Claude",
+      accentColor: "violet",
+      builtinDefault: false,
+    };
+    const multiPool = [...DEFAULT_INSTANCES, claudeWork];
+    const defaultInMulti = resolveInstanceSwitcherLabel(
+      claudeDefault,
+      multiPool,
+      "Claude Code",
+    );
+    expect(defaultInMulti.showAccentDot).toBe(true);
+    expect(defaultInMulti.showDriverTag).toBe(true);
+
+    const workLabel = resolveInstanceSwitcherLabel(
+      claudeWork,
+      multiPool,
+      "Claude Code",
+    );
+    expect(workLabel.label).toBe("Work Claude");
+    expect(workLabel.showAccentDot).toBe(true);
+  });
+
+  test("evaluates onboarding and active selection strictly across enabled instances", () => {
+    const instances = DEFAULT_INSTANCES.map((inst) =>
+      inst.id === "claude" ? { ...inst, enabled: false } : inst,
+    );
+    const map: InstanceReadinessMap = {
       claude: READY,
-      antigravity: MISSING,
-    };
-    expect(
-      isInitialOnboardingProbing({
-        hydrated: true,
-        onboardingDismissed: false,
-        readinessMap: map,
-      }),
-    ).toBe(false);
-    expect(
-      shouldShowFirstLaunchOnboarding({
-        hydrated: true,
-        onboardingDismissed: false,
-        readinessMap: map,
-      }),
-    ).toBe(false);
-    expect(resolveActiveProviderId(null, map)).toBe("claude");
-  });
-
-  test("holds in initial probing gate while none are ready and one is checking", () => {
-    const map: CoreReadinessMap = {
       codex: MISSING,
-      claude: CHECKING,
       antigravity: MISSING,
+      opencode: UNKNOWN,
+      pi: UNAUTH,
     };
+    // Claude is disabled even though ready -> falls back to enabled usable OpenCode!
+    expect(resolveActiveInstanceId("claude", instances, map)).toBe("opencode");
+    expect(hasAnyWorkbenchReadyInstance(instances, map)).toBe(true);
     expect(
       isInitialOnboardingProbing({
         hydrated: true,
         onboardingDismissed: false,
-        readinessMap: map,
+        instances,
+        readinessMap: { ...map, pi: CHECKING },
       }),
     ).toBe(true);
     expect(
       shouldShowFirstLaunchOnboarding({
         hydrated: true,
         onboardingDismissed: false,
-        readinessMap: map,
-      }),
-    ).toBe(false);
-  });
-
-  test("allows entering workbench when Antigravity CLI is launchable with unknown auth", () => {
-    const map: CoreReadinessMap = {
-      codex: MISSING,
-      claude: UNAUTH,
-      antigravity: UNKNOWN,
-    };
-    expect(hasAnyWorkbenchReadyProvider(map)).toBe(true);
-    expect(resolveActiveProviderId(null, map)).toBe("antigravity");
-    expect(resolveActiveProviderId("claude", map)).toBe("claude");
-    expect(
-      shouldShowFirstLaunchOnboarding({
-        hydrated: true,
-        onboardingDismissed: false,
+        instances,
         readinessMap: map,
       }),
     ).toBe(true);
+  });
+});
+
+describe("honest Capability Matrix derivation", () => {
+  test("reflects verified built-in capabilities accurately (Claude PDF, Pi no hot-switch permission, Antigravity no question)", () => {
+    const claudeMatrix = buildCapabilityMatrix({ driver: "claude" });
+    expect(claudeMatrix.awaitingAcpNegotiation).toBe(false);
+    expect(claudeMatrix.items.find((i) => i.key === "pdfInline")?.state).toBe(
+      "supported",
+    );
+
+    const piMatrix = buildCapabilityMatrix({ driver: "pi" });
+    expect(
+      piMatrix.items.find((i) => i.key === "hotSwitchPermission")?.state,
+    ).toBe("unsupported");
+    expect(piMatrix.items.find((i) => i.key === "hotSwitchModel")?.state).toBe(
+      "supported",
+    );
+
+    const agyMatrix = buildCapabilityMatrix({ driver: "antigravity" });
+    expect(agyMatrix.items.find((i) => i.key === "question")?.state).toBe(
+      "unsupported",
+    );
+  });
+
+  test("marks un-negotiated generic ACP dynamic capabilities as negotiated-pending and upgrades them once negotiated", () => {
+    const baseline = buildCapabilityMatrix({ driver: "acp" });
+    expect(baseline.awaitingAcpNegotiation).toBe(true);
+    expect(baseline.items.find((i) => i.key === "textStreaming")?.state).toBe(
+      "supported",
+    );
+    expect(baseline.items.find((i) => i.key === "resume")?.state).toBe(
+      "negotiated-pending",
+    );
+    expect(baseline.items.find((i) => i.key === "modelCatalog")?.state).toBe(
+      "negotiated-pending",
+    );
+
+    const negotiated = buildCapabilityMatrix({
+      driver: "acp",
+      negotiated: {
+        ...DEFAULT_DRIVER_CAPABILITIES.acp,
+        resume: true,
+        modelCatalog: true,
+        slashCommands: false,
+      },
+    });
+    expect(negotiated.awaitingAcpNegotiation).toBe(false);
+    expect(negotiated.items.find((i) => i.key === "resume")?.state).toBe(
+      "supported",
+    );
+    expect(negotiated.items.find((i) => i.key === "slashCommands")?.state).toBe(
+      "unsupported",
+    );
   });
 });

@@ -24,38 +24,39 @@ Rules enforced by `bun run check:design` and `bun run lint`:
 
 ### Surfaces
 
-| Role | Tokens | Use |
-| --- | --- | --- |
-| Outer shell & sidebar | `--sidebar`, `--sidebar-foreground`, `--sidebar-accent`, `--sidebar-accent-foreground` | Full-height window frame and left navigation rail |
-| Canvas | `--background`, `--foreground` | Primary workspace stage for Home, Thread, and Settings |
-| Panel | `--panel` | Docked containers, single-shell thread composer, grouped settings cards |
-| Composer tray | `--composer-tray` | Outer tray wrapping the Home double-layered composer |
-| Card | `--card`, `--card-foreground` | Elevated content cards and recessed inner prompt box on Home |
-| Popover | `--popover`, `--popover-foreground` | Floating overlays: menus, composer popovers, dialogs, tooltips |
-| Input | `--input`, `--input-border` | Editable fields and recessed search inputs |
-| Neutral fills | `--surface`, `--surface-hover`, `--selected`, `--muted`, `--accent`, `--accent-foreground` | Low-elevation pills, starter chips, hover fills, active rows |
-| Utility overlays | `--watermark`, `--overlay-scrim`, `--canvas-dot` | Home watermark, modal backdrop scrim, canvas dot pattern |
+| Role                  | Tokens                                                                                     | Use                                                                     |
+| --------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| Outer shell & sidebar | `--sidebar`, `--sidebar-foreground`, `--sidebar-accent`, `--sidebar-accent-foreground`     | Full-height window frame and left navigation rail                       |
+| Canvas                | `--background`, `--foreground`                                                             | Primary workspace stage for Home, Thread, and Settings                  |
+| Panel                 | `--panel`                                                                                  | Docked containers, single-shell thread composer, grouped settings cards |
+| Composer tray         | `--composer-tray`                                                                          | Outer tray wrapping the Home double-layered composer                    |
+| Card                  | `--card`, `--card-foreground`                                                              | Elevated content cards and recessed inner prompt box on Home            |
+| Popover               | `--popover`, `--popover-foreground`                                                        | Floating overlays: menus, composer popovers, dialogs, tooltips          |
+| Input                 | `--input`, `--input-border`                                                                | Editable fields and recessed search inputs                              |
+| Neutral fills         | `--surface`, `--surface-hover`, `--selected`, `--muted`, `--accent`, `--accent-foreground` | Low-elevation pills, starter chips, hover fills, active rows            |
+| Utility overlays      | `--watermark`, `--overlay-scrim`, `--canvas-dot`                                           | Home watermark, modal backdrop scrim, canvas dot pattern                |
 
 ### Text, Borders & Actions
 
-| Role | Tokens | Use |
-| --- | --- | --- |
-| Text hierarchy | `--foreground`, `--muted-foreground`, `--subtle-foreground` | Primary copy → secondary metadata/labels → placeholders/weak hints |
-| Borders & focus | `--border`, `--border-subtle`, `--border-hover`, `--ring` | Default separators, hairline frames/dividers, hover borders, focus rings |
-| Primary action | `--primary`, `--primary-hover`, `--primary-foreground`, `--primary-surface`, `--primary-surface-foreground` | High-contrast monochrome primary CTAs (Send, Stop) |
-| Secondary action | `--secondary`, `--secondary-foreground` | Neutral secondary actions |
+| Role             | Tokens                                                                                                      | Use                                                                      |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Text hierarchy   | `--foreground`, `--muted-foreground`, `--subtle-foreground`                                                 | Primary copy → secondary metadata/labels → placeholders/weak hints       |
+| Borders & focus  | `--border`, `--border-subtle`, `--border-hover`, `--ring`                                                   | Default separators, hairline frames/dividers, hover borders, focus rings |
+| Primary action   | `--primary`, `--primary-hover`, `--primary-foreground`, `--primary-surface`, `--primary-surface-foreground` | High-contrast monochrome primary CTAs (Send, Stop)                       |
+| Secondary action | `--secondary`, `--secondary-foreground`                                                                     | Neutral secondary actions                                                |
 
 ### Semantic States & Developer Tokens
 
-| Role | Tokens | Use |
-| --- | --- | --- |
-| Runtime states | `--info`, `--success`, `--warning`, `--destructive` (each with `*-surface` / `*-surface-foreground`; plus `--destructive-hover` / `--destructive-foreground`) | Real runtime, permission, validation, or failure states |
-| User message | `--message-user`, `--message-user-foreground` | Right-aligned user chat bubbles |
-| In-thread find | `--find-highlight`, `--find-highlight-active` | Search match highlights (`Mod+F`) |
-| Diff | `--diff-added`, `--diff-added-foreground`, `--diff-removed`, `--diff-removed-foreground` | Added and removed diff lines |
-| Terminal | `--terminal-background`, `--terminal-foreground` | Terminal output regions |
-| Inline code | `--markdown-inline-code` | Markdown inline code background |
-| Git status | `--git-added`, `--git-modified`, `--git-deleted` | Git file status indicators |
+| Role             | Tokens                                                                                                                                                                                                                  | Use                                                                   |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Runtime states   | `--info`, `--success`, `--warning`, `--destructive` (each with `*-surface` / `*-surface-foreground`; plus `--destructive-hover` / `--destructive-foreground`)                                                           | Real runtime, permission, validation, or failure states               |
+| User message     | `--message-user`, `--message-user-foreground`                                                                                                                                                                           | Right-aligned user chat bubbles                                       |
+| In-thread find   | `--find-highlight`, `--find-highlight-active`                                                                                                                                                                           | Search match highlights (`Mod+F`)                                     |
+| Diff             | `--diff-added`, `--diff-added-foreground`, `--diff-removed`, `--diff-removed-foreground`                                                                                                                                | Added and removed diff lines                                          |
+| Terminal         | `--terminal-background`, `--terminal-foreground`                                                                                                                                                                        | Terminal output regions                                               |
+| Inline code      | `--markdown-inline-code`                                                                                                                                                                                                | Markdown inline code background                                       |
+| Git status       | `--git-added`, `--git-modified`, `--git-deleted`                                                                                                                                                                        | Git file status indicators                                            |
+| Provider accents | `--provider-accent-blue`, `--provider-accent-emerald`, `--provider-accent-amber`, `--provider-accent-rose`, `--provider-accent-violet`, `--provider-accent-cyan`, `--provider-accent-orange`, `--provider-accent-slate` | Semantic Light & Dark instance identity dots (`bg-provider-accent-*`) |
 
 ### Color Usage Rules
 
@@ -74,15 +75,15 @@ Rules enforced by `bun run check:design` and `bun run lint`:
 
 Scale interface typography solely via `--ui-font-size` (default `14px`). Keep root `html` font size untouched so `rem`-based spacing, radii, and icons stay fixed.
 
-| Token | Formula | Default | Primary roles |
-| --- | --- | ---: | --- |
-| `text-ui-xl` | `--ui-font-size + 8px` | 22px | Home greeting, Settings H1, dialog title |
-| `text-ui-lg` | `--ui-font-size + 2px` | 16px | Card and section headings, Markdown H2 |
-| `text-ui-reading` | `--ui-font-size + 1px` | 15px | Conversation messages, composer textarea, Markdown body |
-| `text-ui-base` | `--ui-font-size` | 14px | Setting labels, workspace titles, standard body, tables |
-| `text-ui-control` | `--ui-font-size - 1px` | 13px | Sidebar rows, buttons, inputs, menu items, pills |
-| `text-ui-sm` | `--ui-font-size - 2px` | 12px | Descriptions, metadata, tooltips, badges, inline code |
-| `text-ui-xs` | `--ui-font-size - 3px` | 11px | Sidebar eyebrows, shortcut hints, compact timestamps |
+| Token             | Formula                | Default | Primary roles                                           |
+| ----------------- | ---------------------- | ------: | ------------------------------------------------------- |
+| `text-ui-xl`      | `--ui-font-size + 8px` |    22px | Home greeting, Settings H1, dialog title                |
+| `text-ui-lg`      | `--ui-font-size + 2px` |    16px | Card and section headings, Markdown H2                  |
+| `text-ui-reading` | `--ui-font-size + 1px` |    15px | Conversation messages, composer textarea, Markdown body |
+| `text-ui-base`    | `--ui-font-size`       |    14px | Setting labels, workspace titles, standard body, tables |
+| `text-ui-control` | `--ui-font-size - 1px` |    13px | Sidebar rows, buttons, inputs, menu items, pills        |
+| `text-ui-sm`      | `--ui-font-size - 2px` |    12px | Descriptions, metadata, tooltips, badges, inline code   |
+| `text-ui-xs`      | `--ui-font-size - 3px` |    11px | Sidebar eyebrows, shortcut hints, compact timestamps    |
 
 ### Typography Rules
 
@@ -112,11 +113,11 @@ Radius follows visible container nesting, stepping inward from `rounded-xl` → 
 - **Pills & circles**: reserve `rounded-full` strictly for deliberate pills, circular Send/Stop buttons, and status dots.
 - **Basic controls** (buttons, inputs, triggers):
 
-| Nearest rounded parent | Control radius |
-| --- | --- |
-| None, or `rounded-xl` and above | `rounded-lg` |
-| `rounded-lg` | `rounded-md` |
-| `rounded-md` / `rounded-sm` | `rounded-sm` |
+| Nearest rounded parent          | Control radius |
+| ------------------------------- | -------------- |
+| None, or `rounded-xl` and above | `rounded-lg`   |
+| `rounded-lg`                    | `rounded-md`   |
+| `rounded-md` / `rounded-sm`     | `rounded-sm`   |
 
 ## Components
 

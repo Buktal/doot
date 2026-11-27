@@ -84,6 +84,13 @@ export function probeProvider(
   return resolveAgentTransport().probeProvider(settings);
 }
 
+// Probes one configured provider instance by ID, hydrating secrets and data_dir strictly server-side.
+export function probeProviderInstance(
+  instanceId: string,
+): Promise<ProviderStatus> {
+  return resolveAgentTransport().probeProviderInstance(instanceId);
+}
+
 // Fetches the cached or freshly probed model and native slash-command catalog for one provider + workspace.
 export function listProviderCatalog(params: {
   settings: ProviderSettings;
@@ -91,6 +98,15 @@ export function listProviderCatalog(params: {
   forceRefresh?: boolean;
 }): Promise<ProviderCatalogSnapshot> {
   return resolveAgentTransport().listProviderCatalog(params);
+}
+
+// Fetches the cached or freshly probed model and native slash-command catalog for one configured instance ID + workspace.
+export function listInstanceCatalog(params: {
+  instanceId: string;
+  workspacePath: string;
+  forceRefresh?: boolean;
+}): Promise<ProviderCatalogSnapshot> {
+  return resolveAgentTransport().listInstanceCatalog(params);
 }
 
 // Lists all registered local workspaces enriched with live availability and Git metadata.

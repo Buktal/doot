@@ -562,6 +562,13 @@ function applyThreadChange(
         },
       };
     }
+    case "capabilitiesUpdated": {
+      return {
+        ...current,
+        seq: nextSeq,
+        capabilities: change.capabilities,
+      };
+    }
   }
 }
 

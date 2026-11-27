@@ -1,39 +1,78 @@
 /**
- * Renders the first-launch Provider onboarding stage inside the floating rounded canvas.
- * Scans Codex, Claude Code, and Google Antigravity and lets users enter once any provider is usable.
+ * First-launch Provider onboarding stage inside the floating rounded canvas.
+ * Scans all 5 built-in providers (Claude Code, Codex, Antigravity, OpenCode, Pi),
+ * supports one-click in-app installation or Settings configuration, and unlocks the workbench once any is ready.
  */
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Settings } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BrandWatermark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { useShellStore } from "@/features/shell/shellStore";
-import { ProviderSetupPanel } from "./ProviderSetupPanel";
-import type { CoreProviderId } from "./providerCatalog";
-import { useCoreProviders } from "./useCoreProviders";
+import { cn } from "@/lib/utils";
+import { ProviderStatusInstallSection } from "./ProviderStatusInstallSection";
+import { resolveAccentDotClass } from "./providerCatalog";
+import { readinessBadgeSpec } from "./providerReadiness";
+import { useProviderInstaller } from "./useProviderInstaller";
+import { useProviderInstances } from "./useProviderInstances";
 
-// Centered first-launch onboarding canvas for verifying local Coding Agent CLI readiness.
+// Centered first-launch onboarding canvas covering all 5 built-in Coding Agents with one-click install.
 export function OnboardingView() {
   const { t } = useTranslation();
   const completeOnboarding = useShellStore((state) => state.completeOnboarding);
-  const { anyCanEnterWorkbench, activeProviderId, readinessMap } =
-    useCoreProviders();
-  const [selectedId, setSelectedId] =
-    useState<CoreProviderId>(activeProviderId);
+  const openProviderSettings = useShellStore(
+    (state) => state.openProviderSettings,
+  );
+  const {
+    grouped,
+    activeInstanceId,
+    readinessMap,
+    anyCanEnterWorkbench,
+    hostActionsAvailable,
+    recheckInstance,
+    openDocs,
+  } = useProviderInstances();
 
-  // Atomically persists the user's ready selection and dismisses onboarding in a single settings write.
+  const builtinDefaults = grouped.builtin.filter(
+    (entry) => entry.instance.builtinDefault,
+  );
+  const [selectedId, setSelectedId] = useState<string>(activeInstanceId);
+
+  const selectedEntry =
+    builtinDefaults.find((entry) => entry.instance.id === selectedId) ??
+    builtinDefaults[0];
+
+  const installer = useProviderInstaller({
+    driver: selectedEntry?.instance.driver ?? "claude",
+    instanceId: selectedEntry?.instance.id ?? "claude",
+    onCompleted: (_driver, completedInstanceId) => {
+      if (completedInstanceId) {
+        void recheckInstance(completedInstanceId);
+      } else if (selectedEntry) {
+        void recheckInstance(selectedEntry.instance.id);
+      }
+    },
+  });
+
+  // Atomically persists the chosen ready instance and dismisses onboarding in a single settings write.
   const handleEnterWorkbench = async () => {
-    const chosen = readinessMap[selectedId].canEnterWorkbench
-      ? selectedId
-      : activeProviderId;
+    const chosen =
+      selectedEntry &&
+      readinessMap[selectedEntry.instance.id]?.canEnterWorkbench
+        ? selectedEntry.instance.id
+        : activeInstanceId;
     await completeOnboarding(chosen);
   };
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-8 pt-6 pb-12">
+    <div
+      data-testid="onboarding-view"
+      className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-8 pt-6 pb-12"
+    >
       <BrandWatermark className="pointer-events-none absolute top-8 size-56" />
 
-      <div className="relative z-10 flex w-full max-w-2xl flex-col gap-6">
+      <div className="relative z-10 flex w-full max-w-3xl flex-col gap-6">
         <div className="flex flex-col gap-1.5 text-center">
           <h1 className="text-ui-xl font-semibold tracking-tight text-foreground">
             {t("onboarding.title")}
@@ -43,11 +82,99 @@ export function OnboardingView() {
           </p>
         </div>
 
-        <ProviderSetupPanel
-          compact
-          selectedProvider={selectedId}
-          onSelectProvider={setSelectedId}
-        />
+        {/* 5 built-in first-class providers selector grid */}
+        <div
+          data-testid="onboarding-provider-grid"
+          className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5"
+        >
+          {builtinDefaults.map((entry) => {
+            const badge = readinessBadgeSpec(entry.readiness.kind);
+            const isSelected = selectedEntry?.instance.id === entry.instance.id;
+            return (
+              <button
+                key={entry.instance.id}
+                type="button"
+                data-testid={`onboarding-provider-card-${entry.instance.id}`}
+                aria-pressed={isSelected}
+                onClick={() => setSelectedId(entry.instance.id)}
+                className={cn(
+                  "flex flex-col gap-2 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isSelected
+                    ? "border-border-hover bg-selected"
+                    : "border-border-subtle bg-panel hover:border-border-hover hover:bg-surface-hover",
+                )}
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <span
+                      className={cn(
+                        "size-2 shrink-0 rounded-full",
+                        resolveAccentDotClass(
+                          entry.instance.accentColor,
+                          entry.instance.driver,
+                        ),
+                      )}
+                    />
+                    <span className="truncate text-ui-control font-medium text-foreground">
+                      {t(entry.meta.shortNameKey)}
+                    </span>
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 text-ui-xs text-muted-foreground">
+                  {entry.isProbing ? (
+                    <Spinner className="size-3 shrink-0" />
+                  ) : (
+                    <span
+                      className={cn(
+                        "size-1.5 shrink-0 rounded-full",
+                        badge.dotClass,
+                      )}
+                    />
+                  )}
+                  <span className="truncate">{t(badge.labelKey)}</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Selected provider status, diagnostics, and one-click installer */}
+        {selectedEntry && (
+          <div className="flex flex-col gap-3">
+            <ProviderStatusInstallSection
+              active={selectedEntry}
+              hostActionsAvailable={hostActionsAvailable}
+              supportsInstaller={installer.supportsInstaller}
+              plan={installer.plan}
+              isInspectingPlan={installer.isInspectingPlan}
+              currentTask={installer.currentTask}
+              logLines={installer.logLines}
+              logTruncated={installer.logTruncated}
+              installerError={installer.actionError}
+              installerSubmitting={installer.submitting}
+              onRecheck={() => void recheckInstance(selectedEntry.instance.id)}
+              onStartInstall={() => void installer.startInstall()}
+              onStartUpgrade={() => void installer.startUpgrade()}
+              onCancelInstall={(taskId) => void installer.cancelTask(taskId)}
+              onOpenDocs={() => void openDocs(selectedEntry.instance.driver)}
+            />
+
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="onboarding-open-settings-button"
+                onClick={() => openProviderSettings(selectedEntry.instance.id)}
+                className="text-ui-xs"
+              >
+                <Settings data-icon="inline-start" />
+                {t("onboarding.configureInSettings")}
+              </Button>
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <Button
@@ -61,6 +188,7 @@ export function OnboardingView() {
 
           <Button
             type="button"
+            data-testid="onboarding-enter-workbench"
             disabled={!anyCanEnterWorkbench}
             onClick={() => void handleEnterWorkbench()}
             className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"

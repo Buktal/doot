@@ -1,16 +1,22 @@
-// OpenCode connection rules contract: valid URLs are normalized and stored, invalid shapes are rejected case by case, empty values count as unset.
-use doot_adapter_opencode::OpenCodeAdapter;
-use doot_provider_api::{ProviderAdapter, ProviderSettings, WorkspaceBinding};
+//! OpenCode 2.x connection rules, capabilities contract, and settings normalization tests.
 
+use doot_adapter_opencode::OpenCodeAdapter;
+use doot_provider_api::{
+    OpenCodeInstanceConfig, ProviderAdapter, ProviderDriverConfig, ProviderSettings,
+    WorkspaceBinding,
+};
+
+/// Builds minimal OpenCode `ProviderSettings` with an optional top-level `server_url`.
 fn settings(url: Option<&str>) -> ProviderSettings {
     ProviderSettings {
         provider: "opencode".into(),
         executable_path: None,
         server_url: url.map(Into::into),
+        ..ProviderSettings::default()
     }
 }
 
-// Exercises each accepted and rejected URL shape against the adapter's rules.
+/// Verifies URL normalization, invalid URL rejection, `driver_config` precedence, and workspace binding.
 #[test]
 fn normalizes_and_rejects_server_urls() {
     let adapter = OpenCodeAdapter::default();
@@ -21,7 +27,28 @@ fn normalizes_and_rejects_server_urls() {
     assert_eq!(
         adapter.workspace_binding(&ok),
         WorkspaceBinding::Remote,
-        "远端地址应按远端语义处理工作目录"
+        "remote server URL must use Remote workspace binding"
+    );
+
+    let from_driver = adapter
+        .normalize_settings(ProviderSettings {
+            provider: "opencode".into(),
+            driver_config: Some(ProviderDriverConfig::OpenCode(OpenCodeInstanceConfig {
+                binary_path: None,
+                server_url: Some(" https://opencode.example.com:8443/prefix ".into()),
+                server_password_secret_ref: None,
+                custom_models: Vec::new(),
+            })),
+            ..ProviderSettings::default()
+        })
+        .unwrap();
+    assert_eq!(
+        from_driver.server_url.as_deref(),
+        Some("https://opencode.example.com:8443/prefix")
+    );
+    assert_eq!(
+        adapter.workspace_binding(&from_driver),
+        WorkspaceBinding::Remote
     );
 
     let empty = adapter.normalize_settings(settings(Some("  "))).unwrap();
@@ -38,7 +65,36 @@ fn normalizes_and_rejects_server_urls() {
     ] {
         assert!(
             adapter.normalize_settings(settings(Some(invalid))).is_err(),
-            "应拒绝无效服务地址：{invalid}"
+            "should reject invalid server URL: {invalid}"
         );
     }
+}
+
+/// Verifies `OpenCodeAdapter` advertises the complete Step 12/13 OpenCode 2.x capability baseline.
+#[test]
+fn declares_full_opencode_v2_capabilities() {
+    let adapter = OpenCodeAdapter::default();
+    let desc = adapter.description();
+    assert_eq!(desc.id, "opencode");
+    assert!(desc.supports_server_url);
+    assert!(desc.capabilities.text_streaming);
+    assert!(desc.capabilities.tool_progress);
+    assert!(desc.capabilities.interrupt);
+    assert!(desc.capabilities.approval);
+    assert!(desc.capabilities.question);
+    assert!(desc.capabilities.resume);
+    assert!(desc.capabilities.image_inline);
+    assert!(!desc.capabilities.pdf_inline);
+    assert_eq!(
+        desc.capabilities.max_inline_attachment_bytes,
+        Some(10 * 1024 * 1024)
+    );
+    assert_eq!(
+        desc.capabilities.max_inline_total_bytes,
+        Some(20 * 1024 * 1024)
+    );
+    assert!(desc.capabilities.model_catalog);
+    assert!(desc.capabilities.slash_commands);
+    assert!(desc.capabilities.hot_switch_model);
+    assert!(desc.capabilities.hot_switch_permission);
 }

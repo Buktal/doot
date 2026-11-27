@@ -24,9 +24,12 @@ import {
   SlashCommandPlugin,
   useComposerAttachments,
 } from "@/features/composer";
-import type { CoreProviderId } from "@/features/providers/providerCatalog";
+import {
+  buildInstanceProviderSettings,
+  resolveInstanceSwitcherLabel,
+} from "@/features/providers/providerCatalog";
 import { readinessBadgeSpec } from "@/features/providers/providerReadiness";
-import { useCoreProviders } from "@/features/providers/useCoreProviders";
+import { useProviderInstances } from "@/features/providers/useProviderInstances";
 import { useShellStore } from "@/features/shell/shellStore";
 import { useStorageQuota } from "@/features/storage/useStorageQuota";
 import { TurnSubmitGuard } from "@/features/threads";
@@ -67,7 +70,8 @@ export function HomeView() {
     (state) => state.openArchiveSettings,
   );
   const { isReadOnly: quotaReadOnly } = useStorageQuota();
-  const { providers, activeProvider, selectProvider } = useCoreProviders();
+  const { enabledInstances, activeInstance, selectDefaultInstance } =
+    useProviderInstances();
   const {
     workspaces,
     activeWorkspace,
@@ -87,10 +91,10 @@ export function HomeView() {
   const [noticeVisible, setNoticeVisible] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [permissionOverrides, setPermissionOverrides] = useState<
-    Partial<Record<CoreProviderId, PermissionMode>>
+    Record<string, PermissionMode>
   >({});
   const [executionOverrides, setExecutionOverrides] = useState<
-    Partial<Record<CoreProviderId, HomeExecutionOverride>>
+    Record<string, HomeExecutionOverride>
   >({});
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [permissionMenuOpen, setPermissionMenuOpen] = useState(false);
@@ -98,13 +102,14 @@ export function HomeView() {
   const submitGuardRef = useRef<TurnSubmitGuard>(new TurnSubmitGuard());
   const composerEditorRef = useRef<ComposerEditorHandle | null>(null);
 
+  const activeInstanceId = activeInstance.instance.id;
   const seedDefaults = resolveProviderSeedExecutionSettings(
     settings,
-    activeProvider.meta.id,
+    activeInstanceId,
   );
   const selectedPermissionMode =
-    permissionOverrides[activeProvider.meta.id] ?? seedDefaults.permissionMode;
-  const executionOverride = executionOverrides[activeProvider.meta.id];
+    permissionOverrides[activeInstanceId] ?? seedDefaults.permissionMode;
+  const executionOverride = executionOverrides[activeInstanceId];
   const selectedModelId =
     executionOverride !== undefined
       ? executionOverride.modelId
@@ -115,13 +120,8 @@ export function HomeView() {
       : seedDefaults.reasoningEffort;
 
   const activeProviderSettings = useMemo<ProviderSettings>(
-    () => ({
-      provider: activeProvider.meta.id,
-      executablePath:
-        settings.providers[activeProvider.meta.id]?.executablePath ?? null,
-      serverUrl: null,
-    }),
-    [activeProvider.meta.id, settings.providers],
+    () => buildInstanceProviderSettings(activeInstance.instance),
+    [activeInstance.instance],
   );
 
   // Routes zero-side-effect local `/` commands to their corresponding HomeView composer popovers.
@@ -135,7 +135,8 @@ export function HomeView() {
 
   const attachments = useComposerAttachments({
     scopeKey: HOME_ATTACHMENT_SCOPE,
-    providerId: activeProvider.meta.id,
+    providerId: activeInstance.instance.driver,
+    capabilities: activeInstance.capabilities,
     workspacePath: activeWorkspace?.path ?? null,
     onDropWorkspaceReferences: (refs) => {
       for (const ref of refs) {
@@ -151,23 +152,29 @@ export function HomeView() {
     attachments.readyMetas.length > 0;
   const busy = isBusy || isSubmitting;
   const greetingKey = greetingKeyForHour(new Date().getHours());
-  const activeBadge = readinessBadgeSpec(activeProvider.readiness.kind);
-  const activeShortName = t(activeProvider.meta.shortNameKey);
+  const activeBadge = readinessBadgeSpec(activeInstance.readiness.kind);
+  const switcherDisplay = resolveInstanceSwitcherLabel(
+    activeInstance.instance,
+    enabledInstances.map((entry) => entry.instance),
+    t(activeInstance.meta.shortNameKey),
+  );
+  const activeShortName = switcherDisplay.label;
   const workspaceMissing =
     activeWorkspace !== null && !activeWorkspace.available;
   const needsSetup =
-    activeProvider.readiness.kind === "cli-missing" ||
-    activeProvider.readiness.kind === "path-invalid" ||
-    activeProvider.readiness.kind === "cli-unavailable" ||
-    activeProvider.readiness.kind === "unauthenticated";
+    !activeInstance.instance.enabled ||
+    activeInstance.readiness.kind === "cli-missing" ||
+    activeInstance.readiness.kind === "path-invalid" ||
+    activeInstance.readiness.kind === "cli-unavailable" ||
+    activeInstance.readiness.kind === "unauthenticated";
 
   const noticeText = workspaceMissing
     ? t("home.workspaceMissingNotice")
     : needsSetup
       ? t("home.providerSetupRequiredNotice", { name: activeShortName })
-      : activeProvider.readiness.kind === "checking"
+      : activeInstance.readiness.kind === "checking"
         ? t("home.providerCheckingNotice", { name: activeShortName })
-        : activeProvider.readiness.kind === "auth-unknown"
+        : activeInstance.readiness.kind === "auth-unknown"
           ? t("home.providerAuthUnknownNotice", { name: activeShortName })
           : t("home.workspaceNotSelectedNotice", { name: activeShortName });
 
@@ -181,7 +188,7 @@ export function HomeView() {
     hasDraft,
     draft,
     richDraft,
-    providerId: activeProvider.meta.id,
+    instanceId: activeInstanceId,
     permissionMode: selectedPermissionMode,
     modelId: selectedModelId,
     reasoningEffort: selectedReasoningEffort,
@@ -215,7 +222,7 @@ export function HomeView() {
             activeWorkspace={activeWorkspace}
             workspaceMissing={workspaceMissing}
             hostActionsAvailable={hostActionsAvailable}
-            activeProvider={activeProvider}
+            activeInstance={activeInstance}
             activeShortName={activeShortName}
             needsSetup={needsSetup}
             noticeVisible={noticeVisible}
@@ -332,6 +339,7 @@ export function HomeView() {
             <ComposerToolbar
               className="px-2.5 pb-2.5"
               providerSettings={activeProviderSettings}
+              providerCapabilities={activeInstance.capabilities}
               providerLabel={activeShortName}
               providerDotClass={activeBadge.dotClass}
               workspacePath={activeWorkspace?.path ?? null}
@@ -356,24 +364,25 @@ export function HomeView() {
               onPermissionModeChange={(nextMode) => {
                 setPermissionOverrides((prev) => ({
                   ...prev,
-                  [activeProvider.meta.id]: nextMode,
+                  [activeInstanceId]: nextMode,
                 }));
               }}
               onExecutionSettingsChange={(next) => {
                 setExecutionOverrides((prev) => ({
                   ...prev,
-                  [activeProvider.meta.id]: next,
+                  [activeInstanceId]: next,
                 }));
               }}
               onOpenProviderSettings={() =>
-                openProviderSettings(activeProvider.meta.id)
+                openProviderSettings(activeInstanceId)
               }
               trailingExtra={
                 <HomeProviderSwitcher
-                  providers={providers}
-                  activeProvider={activeProvider}
-                  activeShortName={activeShortName}
-                  onSelectProvider={(id) => void selectProvider(id)}
+                  instances={enabledInstances}
+                  activeInstance={activeInstance}
+                  activeLabel={activeShortName}
+                  showActiveAccentDot={switcherDisplay.showAccentDot}
+                  onSelectInstance={(id) => void selectDefaultInstance(id)}
                   onManageProviders={openProviderSettings}
                 />
               }

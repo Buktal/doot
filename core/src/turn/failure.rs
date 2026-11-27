@@ -27,6 +27,27 @@ pub fn redact_secrets(input: &str) -> String {
     redact_known_key_tokens(&step3)
 }
 
+/// Scrubs both exact active instance secret values and general credential patterns from text.
+pub fn redact_secrets_with_values(input: &str, known_secrets: &[String]) -> String {
+    if input.is_empty() {
+        return String::new();
+    }
+    let mut scrubbed = input.to_string();
+    // Replace longer secrets first so substrings never leave partial matches behind.
+    let mut sorted: Vec<&str> = known_secrets
+        .iter()
+        .map(String::as_str)
+        .filter(|value| value.len() >= 4)
+        .collect();
+    sorted.sort_by_key(|value| std::cmp::Reverse(value.len()));
+    for secret in sorted {
+        if scrubbed.contains(secret) {
+            scrubbed = scrubbed.replace(secret, REDACTED_MARKER);
+        }
+    }
+    redact_secrets(&scrubbed)
+}
+
 /// Classifies an unstructured provider error string into a `FailureCategory` and default retryability.
 pub fn classify_failure(raw_message: &str) -> (FailureCategory, bool) {
     let lower = raw_message.to_ascii_lowercase();
@@ -86,9 +107,26 @@ pub fn build_failure_detail(
     default_summary: &str,
     error_id: Uuid,
 ) -> FailureDetail {
+    build_failure_detail_with_secrets(
+        provider_failure,
+        fallback_error,
+        default_summary,
+        error_id,
+        &[],
+    )
+}
+
+/// Builds a redacted, bounded, and error-numbered `FailureDetail`, additionally scrubbing `known_secrets`.
+pub fn build_failure_detail_with_secrets(
+    provider_failure: Option<ProviderFailure>,
+    fallback_error: Option<&str>,
+    default_summary: &str,
+    error_id: Uuid,
+    known_secrets: &[String],
+) -> FailureDetail {
     match provider_failure {
         Some(failure) => {
-            let redacted_summary = redact_secrets(failure.summary.trim());
+            let redacted_summary = redact_secrets_with_values(failure.summary.trim(), known_secrets);
             let base_summary = if redacted_summary.is_empty() {
                 default_summary.to_string()
             } else {
@@ -102,7 +140,7 @@ pub fn build_failure_detail(
                 .filter(|detail| !detail.is_empty())
             {
                 Some(raw) => {
-                    let redacted = redact_secrets(raw);
+                    let redacted = redact_secrets_with_values(raw, known_secrets);
                     let (bounded, truncated) =
                         truncate_utf8_head(&redacted, MAX_STRUCTURED_ITEM_BYTES);
                     (Some(bounded), truncated)
@@ -125,7 +163,7 @@ pub fn build_failure_detail(
                 .filter(|text| !text.is_empty())
                 .unwrap_or(default_summary);
             let (category, retryable) = classify_failure(raw_text);
-            let redacted = redact_secrets(raw_text);
+            let redacted = redact_secrets_with_values(raw_text, known_secrets);
             let (summary, summary_truncated) =
                 truncate_utf8_head(&redacted, MAX_FAILURE_SUMMARY_BYTES);
             // Keep full redacted detail when it spans multiple lines or exceeds the compact summary.

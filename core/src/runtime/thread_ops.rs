@@ -205,12 +205,17 @@ impl AgentRuntime {
         &self,
         query: ArchivedThreadsQuery,
     ) -> Result<Vec<Thread>, RuntimeError> {
-        self.inner
+        let mut threads = self
+            .inner
             .state
             .lock()
             .await
             .store
-            .list_archived_threads(&query)
+            .list_archived_threads(&query)?;
+        for thread in &mut threads {
+            self.annotate_thread_instance_status(thread);
+        }
+        Ok(threads)
     }
 
     /// Summarizes aggregated local turns, native bindings, and live activity before batch deletion.

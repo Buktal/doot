@@ -25,7 +25,7 @@ import {
   isInitialOnboardingProbing,
   shouldShowFirstLaunchOnboarding,
 } from "@/features/providers/providerReadiness";
-import { useCoreProviders } from "@/features/providers/useCoreProviders";
+import { useProviderInstances } from "@/features/providers/useProviderInstances";
 import { SettingsSidebar } from "@/features/settings/SettingsSidebar";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { AboutDialog } from "@/features/shell/AboutDialog";
@@ -69,7 +69,7 @@ function App() {
   const bootstrap = useShellStore((state) => state.bootstrap);
   const dismissError = useShellStore((state) => state.dismissError);
   const dismissNotice = useShellStore((state) => state.dismissNotice);
-  const { readinessMap } = useCoreProviders();
+  const { orderedConfigs, readinessMap } = useProviderInstances();
   const {
     workspaces,
     activeThread,
@@ -103,11 +103,13 @@ function App() {
   const initialProbing = isInitialOnboardingProbing({
     hydrated,
     onboardingDismissed,
+    instances: orderedConfigs,
     readinessMap,
   });
   const needsOnboarding = shouldShowFirstLaunchOnboarding({
     hydrated,
     onboardingDismissed,
+    instances: orderedConfigs,
     readinessMap,
   });
 

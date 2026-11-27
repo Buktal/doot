@@ -9,6 +9,12 @@ use crate::diagnostics::UNSUPPORTED_DATA_VERSION_SUMMARY;
 pub enum RuntimeError {
     #[error("Provider 未接入：{0}")]
     UnknownProvider(String),
+    #[error("找不到指定的 Provider 实例：{0}")]
+    ProviderInstanceNotFound(String),
+    #[error("该会话绑定的 Provider 实例（{0}）已被删除，历史记录仍可只读查看，但无法继续发送消息")]
+    ProviderInstanceDeleted(String),
+    #[error("Provider 实例（{0}）当前已禁用，请先在设置中启用后再发送消息")]
+    ProviderInstanceDisabled(String),
     #[error("会话不存在")]
     ThreadNotFound,
     #[error("会话已有正在执行的轮次")]
@@ -84,6 +90,9 @@ impl RuntimeError {
     pub fn summary(&self) -> &'static str {
         match self {
             Self::UnknownProvider(_) => "Provider 未接入",
+            Self::ProviderInstanceNotFound(_) => "找不到指定的 Provider 实例",
+            Self::ProviderInstanceDeleted(_) => "该会话绑定的 Provider 实例已被删除，当前仅支持只读回看",
+            Self::ProviderInstanceDisabled(_) => "该会话绑定的 Provider 实例已禁用",
             Self::ThreadNotFound => "会话不存在",
             Self::TurnInProgress => "会话已有正在执行的轮次",
             Self::TurnNotActive => "轮次已经结束或不存在",

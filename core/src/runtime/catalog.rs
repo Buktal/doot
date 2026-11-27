@@ -12,7 +12,7 @@ use std::{
 
 use doot_provider_api::{
     ModelInfo, ProviderCatalog, ProviderCatalogSnapshot, ProviderSettings, SlashCommandInfo,
-    WorkspaceBinding,
+    WorkspaceBinding, compute_config_fingerprint,
 };
 
 use crate::{
@@ -272,10 +272,22 @@ impl ProviderCatalogCache {
         bucket.touch(&key.workspace_identity_key);
         bucket.enforce_bound(max_entries);
     }
+
+    /// Invalidates cached catalogs for one instance ID (all config fingerprints) or the entire cache.
+    pub(super) fn invalidate(&mut self, instance_id: Option<&str>) {
+        match instance_id.map(str::trim).filter(|id| !id.is_empty()) {
+            Some(target) => {
+                let prefix = format!("{}|", target.to_ascii_lowercase());
+                self.buckets.retain(|key, _| !key.starts_with(&prefix));
+            }
+            None => self.buckets.clear(),
+        }
+    }
 }
 
-/// Builds a stable normalized cache key for one provider instance configuration.
+/// Builds a stable normalized cache key for one provider instance including `instance_id` and config fingerprint.
 pub(super) fn provider_instance_key(settings: &ProviderSettings) -> String {
+    let instance_id = settings.effective_instance_id().trim().to_ascii_lowercase();
     let provider = settings.provider.trim().to_ascii_lowercase();
     let executable = settings
         .executable_path
@@ -287,7 +299,18 @@ pub(super) fn provider_instance_key(settings: &ProviderSettings) -> String {
         .as_deref()
         .map(|url| url.trim().trim_end_matches('/').to_ascii_lowercase())
         .unwrap_or_default();
-    format!("{provider}|{executable}|{server_url}")
+    let fingerprint = settings
+        .runtime
+        .config_fingerprint
+        .clone()
+        .or_else(|| {
+            settings
+                .driver_config
+                .as_ref()
+                .map(|cfg| compute_config_fingerprint(cfg.driver(), cfg, &[]))
+        })
+        .unwrap_or_default();
+    format!("{instance_id}|{provider}|{executable}|{server_url}|{fingerprint}")
 }
 
 /// Builds a composite `(provider_instance_key, workspace_identity_key)` cache key.
@@ -373,9 +396,49 @@ fn normalize_slash_commands(commands: Vec<SlashCommandInfo>) -> Vec<SlashCommand
 }
 
 impl AgentRuntime {
+    /// Invalidates cached provider catalogs for one `instance_id` (or all instances when `None`).
+    pub async fn invalidate_provider_catalog(&self, instance_id: Option<&str>) {
+        self.inner
+            .state
+            .lock()
+            .await
+            .catalog_cache
+            .invalidate(instance_id);
+    }
+
+    /// Resolves `instance_id` via the host resolver and returns its cached or freshly probed catalog.
+    pub async fn list_instance_catalog(
+        &self,
+        instance_id: &str,
+        workspace: PathBuf,
+        force_refresh: bool,
+    ) -> Result<ProviderCatalogSnapshot, RuntimeError> {
+        let resolved = self
+            .inner
+            .instance_resolver
+            .as_ref()
+            .ok_or_else(|| RuntimeError::ProviderInstanceNotFound(instance_id.into()))?
+            .resolve(instance_id)
+            .map_err(|_| RuntimeError::ProviderInstanceNotFound(instance_id.into()))?;
+        self.list_provider_catalog_resolved(resolved.runtime_settings, workspace, force_refresh)
+            .await
+    }
+
     /// Returns the cached or freshly probed model and slash-command catalog for `(settings, workspace)`.
     /// Always runs on demand (never on cold startup) and preserves previous non-empty data on refresh error/empty result.
     pub async fn list_provider_catalog(
+        &self,
+        settings: ProviderSettings,
+        workspace: PathBuf,
+        force_refresh: bool,
+    ) -> Result<ProviderCatalogSnapshot, RuntimeError> {
+        let effective_settings = self.hydrate_settings_if_resolved(settings)?;
+        self.list_provider_catalog_resolved(effective_settings, workspace, force_refresh)
+            .await
+    }
+
+    /// Runs the on-demand catalog cache check and adapter probe for already-hydrated `ProviderSettings`.
+    async fn list_provider_catalog_resolved(
         &self,
         settings: ProviderSettings,
         workspace: PathBuf,
@@ -418,6 +481,7 @@ impl AgentRuntime {
         }
 
         // Release the runtime mutex while probing the external provider CLI so active turns stay responsive.
+        let secret_values = normalized.runtime.secret_values.clone();
         let probe_result = adapter
             .list_catalog(resolved_workspace, normalized)
             .await;
@@ -425,7 +489,10 @@ impl AgentRuntime {
         let mut state = self.inner.state.lock().await;
         let snapshot = match probe_result {
             Ok(catalog) => state.catalog_cache.record_probe_success(&key, catalog),
-            Err(error) => state.catalog_cache.record_probe_error(&key, error),
+            Err(error) => {
+                let scrubbed = crate::turn::failure::redact_secrets_with_values(&error, &secret_values);
+                state.catalog_cache.record_probe_error(&key, scrubbed)
+            }
         };
         Ok(snapshot)
     }

@@ -8,9 +8,11 @@ import {
   FolderOpen,
   Monitor,
   Moon,
+  Plus,
   RefreshCw,
   Sun,
 } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { LanguagePreference, ThemePreference } from "@/agent/shell";
 import { Badge } from "@/components/ui/badge";
@@ -23,10 +25,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { ProviderSetupPanel } from "@/features/providers/ProviderSetupPanel";
-import { useCoreProviders } from "@/features/providers/useCoreProviders";
+import { useProviderInstances } from "@/features/providers/useProviderInstances";
 import { useShellStore } from "@/features/shell/shellStore";
 import { StorageQuotaCard } from "@/features/storage/StorageQuotaCard";
 import { APP_SHORTCUTS, formatShortcutKeys } from "@/lib/shortcuts";
+import { cn } from "@/lib/utils";
 import { ArchiveManagementSection } from "./ArchiveManagementSection";
 
 interface SelectOption<T extends string> {
@@ -124,11 +127,17 @@ export function SettingsView() {
   const setTheme = useShellStore((state) => state.setTheme);
   const setLanguage = useShellStore((state) => state.setLanguage);
   const openLogDir = useShellStore((state) => state.openLogDir);
-  const { anyProbing, recheckAll } = useCoreProviders();
+  const { anyProbing, recheckAll } = useProviderInstances();
+  const [addInstanceOpen, setAddInstanceOpen] = useState(false);
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-10 pt-4 pb-12">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+      <div
+        className={cn(
+          "mx-auto flex w-full flex-col gap-6",
+          section === "providers" ? "max-w-5xl" : "max-w-3xl",
+        )}
+      >
         {section === "general" && (
           <>
             <div className="flex flex-col gap-1.5">
@@ -206,24 +215,39 @@ export function SettingsView() {
                   {t("settings.providersDescription")}
                 </p>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={anyProbing}
-                onClick={() => void recheckAll()}
-                className="text-ui-control"
-              >
-                {anyProbing ? (
-                  <Spinner data-icon="inline-start" />
-                ) : (
-                  <RefreshCw data-icon="inline-start" />
-                )}
-                {t("provider.recheckAll")}
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={anyProbing}
+                  onClick={() => void recheckAll()}
+                  className="text-ui-control"
+                >
+                  {anyProbing ? (
+                    <Spinner data-icon="inline-start" />
+                  ) : (
+                    <RefreshCw data-icon="inline-start" />
+                  )}
+                  {t("provider.recheckAll")}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  data-testid="settings-add-instance-button"
+                  onClick={() => setAddInstanceOpen(true)}
+                  className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
+                >
+                  <Plus data-icon="inline-start" />
+                  {t("provider.addInstanceButton")}
+                </Button>
+              </div>
             </div>
 
-            <ProviderSetupPanel />
+            <ProviderSetupPanel
+              addDialogOpen={addInstanceOpen}
+              onAddDialogOpenChange={setAddInstanceOpen}
+            />
           </>
         )}
 

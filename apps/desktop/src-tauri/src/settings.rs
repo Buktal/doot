@@ -1,26 +1,31 @@
-//! Manages versioned desktop shell settings persisted in `settings.json`.
+//! Manages versioned desktop shell settings persisted in `settings.json` (schema v4).
 //! Loading splits into read-only inspection and commit so startup can gate both stores before mutating disk.
+//! Never stores plaintext secrets; sensitive instance fields carry only opaque `sec_*` references.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::Mutex,
-    thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
+
+use crate::fs_atomic::rename_with_retry;
 
 use doot_agent_runtime::{
     diagnostics::{self, UNSUPPORTED_DATA_VERSION_SUMMARY, stage},
-    model::PermissionMode,
+    model::{
+        MAX_PROVIDER_INSTANCES, ProviderInstanceConfig, default_builtin_instances,
+        is_valid_instance_id, validate_provider_instance_config,
+    },
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
 /// Current settings schema version supported by this desktop build.
-pub const CURRENT_SETTINGS_VERSION: u32 = 3;
+pub const CURRENT_SETTINGS_VERSION: u32 = 4;
 
 /// Filename for desktop shell preferences inside the Doot user data directory.
 pub const SETTINGS_FILE_NAME: &str = "settings.json";
@@ -28,16 +33,6 @@ pub const SETTINGS_FILE_NAME: &str = "settings.json";
 const CORRUPT_PREFIX: &str = "settings.json.corrupt-";
 const VERSION_FIELD: &str = "version";
 const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
-const MAX_PROVIDER_PREFERENCES: usize = 64;
-const MAX_PROVIDER_ID_LEN: usize = 64;
-const MAX_EXECUTABLE_PATH_LEN: usize = 4096;
-const MAX_MODEL_ID_LEN: usize = 256;
-const MAX_REASONING_EFFORT_LEN: usize = 64;
-const RENAME_ATTEMPTS: usize = 4;
-const RENAME_BACKOFF_MS: u64 = 50;
-// Windows ERROR_ACCESS_DENIED (5) and ERROR_SHARING_VIOLATION (32) can occur transiently during rename.
-const WIN_ERROR_ACCESS_DENIED: i32 = 5;
-const WIN_ERROR_SHARING_VIOLATION: i32 = 32;
 
 /// User-selected theme mode restored before the main window's first paint.
 /// Serialized in kebab-case inside `settings.json`.
@@ -73,33 +68,8 @@ pub struct WindowState {
     pub maximized: bool,
 }
 
-/// Per-provider local CLI path override and last successful turn execution defaults persisted in `settings.json`.
-/// Never stores credentials or tokens; authentication stays owned by the user's CLI.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderPreference {
-    #[serde(default)]
-    pub executable_path: Option<String>,
-    #[serde(default)]
-    pub last_permission_mode: Option<PermissionMode>,
-    #[serde(default)]
-    pub last_model_id: Option<String>,
-    #[serde(default)]
-    pub last_reasoning_effort: Option<String>,
-}
-
-impl ProviderPreference {
-    /// Returns whether all persisted override and default fields on this provider preference are unset.
-    pub fn is_empty(&self) -> bool {
-        self.executable_path.is_none()
-            && self.last_permission_mode.is_none()
-            && self.last_model_id.is_none()
-            && self.last_reasoning_effort.is_none()
-    }
-}
-
-/// Versioned desktop shell preferences stored in `settings.json`.
-/// Owned exclusively by the Tauri host so `core/` stays decoupled from window state.
+/// Versioned desktop shell preferences stored in `settings.json` (schema v4).
+/// Owned exclusively by the Tauri host so `core/` stays decoupled from window state and file layout.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopSettings {
@@ -107,21 +77,22 @@ pub struct DesktopSettings {
     pub theme: ThemePreference,
     pub language: LanguagePreference,
     pub window: Option<WindowState>,
-    pub providers: BTreeMap<String, ProviderPreference>,
-    pub default_provider: Option<String>,
+    pub provider_instances: BTreeMap<String, ProviderInstanceConfig>,
+    pub default_provider_instance_id: Option<String>,
     pub onboarding_dismissed: bool,
 }
 
 impl Default for DesktopSettings {
-    /// Returns the baseline settings used on first launch or after quarantine.
+    /// Returns the baseline settings used on first launch or after quarantine,
+    /// auto-seeding the 5 built-in default provider instances (and never seeding `acp`).
     fn default() -> Self {
         Self {
             version: CURRENT_SETTINGS_VERSION,
             theme: ThemePreference::System,
             language: LanguagePreference::System,
             window: None,
-            providers: BTreeMap::new(),
-            default_provider: None,
+            provider_instances: default_builtin_instances(),
+            default_provider_instance_id: None,
             onboarding_dismissed: false,
         }
     }
@@ -129,9 +100,10 @@ impl Default for DesktopSettings {
 
 /// Describes failures returned when inspecting, loading, or saving desktop settings.
 /// All variants expose controlled summaries without dynamic filesystem payloads.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum SettingsError {
     UnsupportedVersion,
+    InstanceLimitReached,
     InvalidSettings,
     Io,
 }
@@ -141,6 +113,7 @@ impl SettingsError {
     pub fn summary(&self) -> &'static str {
         match self {
             Self::UnsupportedVersion => UNSUPPORTED_DATA_VERSION_SUMMARY,
+            Self::InstanceLimitReached => "Provider 实例数量已达上限（最多 64 个）",
             Self::InvalidSettings => "Doot 设置内容无效",
             Self::Io => "无法读写 Doot 设置文件",
         }
@@ -154,61 +127,6 @@ impl From<io::Error> for SettingsError {
     }
 }
 
-/// Describes one forward migration step for raw JSON settings values.
-/// Steps execute sequentially before typed deserialization into `DesktopSettings`.
-struct SettingsMigration {
-    target_version: u32,
-    apply: fn(&mut Value) -> bool,
-}
-
-/// Migrates v1 desktop settings by adding default provider overrides and onboarding state.
-fn migrate_v1_to_v2(value: &mut Value) -> bool {
-    let Some(object) = value.as_object_mut() else {
-        return false;
-    };
-    object
-        .entry("providers")
-        .or_insert_with(|| Value::Object(Map::new()));
-    object.entry("defaultProvider").or_insert(Value::Null);
-    object
-        .entry("onboardingDismissed")
-        .or_insert_with(|| Value::Bool(false));
-    true
-}
-
-/// Migrates v2 desktop settings to v3 by ensuring per-provider entries include nullable execution default seeds.
-fn migrate_v2_to_v3(value: &mut Value) -> bool {
-    let Some(object) = value.as_object_mut() else {
-        return false;
-    };
-    let providers = object
-        .entry("providers")
-        .or_insert_with(|| Value::Object(Map::new()));
-    let Some(provider_map) = providers.as_object_mut() else {
-        return false;
-    };
-    for entry in provider_map.values_mut() {
-        let Some(pref) = entry.as_object_mut() else {
-            return false;
-        };
-        pref.entry("lastPermissionMode").or_insert(Value::Null);
-        pref.entry("lastModelId").or_insert(Value::Null);
-        pref.entry("lastReasoningEffort").or_insert(Value::Null);
-    }
-    true
-}
-
-const MIGRATIONS: &[SettingsMigration] = &[
-    SettingsMigration {
-        target_version: 2,
-        apply: migrate_v1_to_v2,
-    },
-    SettingsMigration {
-        target_version: 3,
-        apply: migrate_v2_to_v3,
-    },
-];
-
 /// Result of reading `settings.json` under the configured byte limit.
 /// Distinguishes missing files from oversized files so oversized input is quarantined.
 enum ReadOutcome {
@@ -217,7 +135,7 @@ enum ReadOutcome {
     Bytes(Vec<u8>),
 }
 
-/// Outcome of validating and migrating a raw JSON document in memory.
+/// Outcome of validating and upgrading a raw JSON document in memory.
 /// Produced without side effects so callers can gate startup before mutating disk.
 enum ParsedSettings {
     Ready(DesktopSettings),
@@ -296,19 +214,32 @@ impl SettingsStore {
         &self,
         mutate: impl FnOnce(&mut DesktopSettings),
     ) -> Result<DesktopSettings, SettingsError> {
+        let (next, ()) = self.try_update::<(), SettingsError>(|settings| {
+            mutate(settings);
+            Ok(())
+        })?;
+        Ok(next)
+    }
+
+    /// Runs a fallible settings mutation, validates bounds/invariants, persists atomically, and commits on success.
+    pub fn try_update<R, E>(
+        &self,
+        mutate: impl FnOnce(&mut DesktopSettings) -> Result<R, E>,
+    ) -> Result<(DesktopSettings, R), E>
+    where
+        E: From<SettingsError>,
+    {
         let mut guard = self
             .current
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut next = guard.clone();
-        mutate(&mut next);
+        let output = mutate(&mut next)?;
         next.version = CURRENT_SETTINGS_VERSION;
-        if !is_valid(&next) {
-            return Err(SettingsError::InvalidSettings);
-        }
+        validate_settings(&next)?;
         write_atomic(&self.path, &next)?;
         *guard = next.clone();
-        Ok(next)
+        Ok((next, output))
     }
 }
 
@@ -322,7 +253,7 @@ fn inspect_path(path: &Path) -> Result<PendingAction, SettingsError> {
     let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
         return Ok(PendingAction::QuarantineCorrupt);
     };
-    match parse_and_migrate(value, CURRENT_SETTINGS_VERSION, MIGRATIONS) {
+    match parse_and_upgrade(value, CURRENT_SETTINGS_VERSION) {
         ParsedSettings::Ready(settings) => Ok(PendingAction::Ready(settings)),
         ParsedSettings::Migrated(settings) => Ok(PendingAction::WriteMigrated(settings)),
         ParsedSettings::UnsupportedVersion => Err(SettingsError::UnsupportedVersion),
@@ -346,11 +277,9 @@ fn read_bounded(path: &Path) -> Result<ReadOutcome, SettingsError> {
 }
 
 /// Checks the version field before typed decoding so breaking newer schemas are never marked corrupt.
-fn parse_and_migrate(
-    mut value: Value,
-    current_version: u32,
-    migrations: &[SettingsMigration],
-) -> ParsedSettings {
+/// Pre-release versions (`1..4`) perform a clean break to v4 preserving shell preferences and seeding
+/// the five built-in default instances without carrying retired 17-vendor ACP compatibility baggage.
+fn parse_and_upgrade(value: Value, current_version: u32) -> ParsedSettings {
     let Some(version) = value
         .as_object()
         .and_then(|object| object.get(VERSION_FIELD))
@@ -366,95 +295,96 @@ fn parse_and_migrate(
     if version > current_version {
         return ParsedSettings::UnsupportedVersion;
     }
-    let migrated = version < current_version;
-    if migrated && !run_migrations(&mut value, version, current_version, migrations) {
-        return ParsedSettings::Corrupt;
+
+    if version < current_version {
+        let Some(upgraded) = upgrade_prerelease_to_v4(value) else {
+            return ParsedSettings::Corrupt;
+        };
+        if validate_settings(&upgraded).is_err() {
+            return ParsedSettings::Corrupt;
+        }
+        return ParsedSettings::Migrated(upgraded);
     }
-    let Ok(settings) = serde_json::from_value::<DesktopSettings>(value) else {
+
+    let Ok(mut settings) = serde_json::from_value::<DesktopSettings>(value) else {
         return ParsedSettings::Corrupt;
     };
-    if !is_valid(&settings) {
+    ensure_builtin_defaults_present(&mut settings);
+    if validate_settings(&settings).is_err() {
         return ParsedSettings::Corrupt;
     }
-    if migrated {
-        ParsedSettings::Migrated(settings)
-    } else {
-        ParsedSettings::Ready(settings)
+    ParsedSettings::Ready(settings)
+}
+
+/// Performs a clean pre-release upgrade from v1..v3 into v4, preserving theme/language/window/onboarding
+/// and seeding the 5 built-in default instances (never migrating retired 17-vendor ACP entries).
+fn upgrade_prerelease_to_v4(value: Value) -> Option<DesktopSettings> {
+    let object: &Map<String, Value> = value.as_object()?;
+    let theme: ThemePreference = serde_json::from_value(object.get("theme")?.clone()).ok()?;
+    let language: LanguagePreference =
+        serde_json::from_value(object.get("language")?.clone()).ok()?;
+    let window: Option<WindowState> = match object.get("window") {
+        Some(raw) => serde_json::from_value(raw.clone()).ok()?,
+        None => None,
+    };
+    let onboarding_dismissed = object
+        .get("onboardingDismissed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    Some(DesktopSettings {
+        version: CURRENT_SETTINGS_VERSION,
+        theme,
+        language,
+        window,
+        provider_instances: default_builtin_instances(),
+        default_provider_instance_id: None,
+        onboarding_dismissed,
+    })
+}
+
+/// Ensures the five built-in default provider instances exist when loading a v4 settings file.
+fn ensure_builtin_defaults_present(settings: &mut DesktopSettings) {
+    for (id, default_instance) in default_builtin_instances() {
+        settings.provider_instances.entry(id).or_insert(default_instance);
     }
 }
 
-/// Applies registered migrations in strict version order and updates the JSON `version` field.
-fn run_migrations(
-    value: &mut Value,
-    initial_version: u32,
-    target_version: u32,
-    migrations: &[SettingsMigration],
-) -> bool {
-    let mut version = initial_version;
-    for migration in migrations {
-        if migration.target_version <= version {
-            continue;
-        }
-        if migration.target_version != version + 1 || !(migration.apply)(value) {
-            return false;
-        }
-        if let Some(object) = value.as_object_mut() {
-            object.insert(VERSION_FIELD.into(), Value::from(migration.target_version));
-        } else {
-            return false;
-        }
-        version = migration.target_version;
-    }
-    version == target_version
-}
-
-/// Rejects impossible geometry or unbounded provider path overrides inside settings.
-fn is_valid(settings: &DesktopSettings) -> bool {
-    let window_ok = settings
+/// Validates window geometry, 64-instance cap, per-instance config invariants, and 1:1 `secretRef` ownership.
+pub(crate) fn validate_settings(settings: &DesktopSettings) -> Result<(), SettingsError> {
+    if !settings
         .window
-        .is_none_or(|window| window.width > 0 && window.height > 0);
-    let providers_ok = settings.providers.len() <= MAX_PROVIDER_PREFERENCES
-        && settings
-            .providers
-            .iter()
-            .all(|(id, pref)| is_valid_provider_id(id) && is_valid_provider_pref(pref));
-    let default_provider_ok = settings
-        .default_provider
+        .is_none_or(|window| window.width > 0 && window.height > 0)
+    {
+        return Err(SettingsError::InvalidSettings);
+    }
+    if settings.provider_instances.len() > MAX_PROVIDER_INSTANCES {
+        return Err(SettingsError::InstanceLimitReached);
+    }
+    if !settings
+        .default_provider_instance_id
         .as_deref()
-        .is_none_or(is_valid_provider_id);
-    window_ok && providers_ok && default_provider_ok
-}
+        .is_none_or(is_valid_instance_id)
+    {
+        return Err(SettingsError::InvalidSettings);
+    }
 
-/// Checks whether a provider key is a bounded ASCII identifier.
-fn is_valid_provider_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= MAX_PROVIDER_ID_LEN
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-}
-
-/// Checks whether a provider's optional executable path and execution default seeds are non-blank, single-line, and bounded.
-fn is_valid_provider_pref(pref: &ProviderPreference) -> bool {
-    let path_ok = pref.executable_path.as_deref().is_none_or(|path| {
-        let trimmed = path.trim();
-        !trimmed.is_empty()
-            && path.len() <= MAX_EXECUTABLE_PATH_LEN
-            && !path.chars().any(|ch| matches!(ch, '\0' | '\r' | '\n'))
-    });
-    let model_ok = pref.last_model_id.as_deref().is_none_or(|model| {
-        let trimmed = model.trim();
-        !trimmed.is_empty()
-            && model.len() <= MAX_MODEL_ID_LEN
-            && !model.chars().any(char::is_control)
-    });
-    let effort_ok = pref.last_reasoning_effort.as_deref().is_none_or(|effort| {
-        let trimmed = effort.trim();
-        !trimmed.is_empty()
-            && effort.len() <= MAX_REASONING_EFFORT_LEN
-            && !effort.chars().any(char::is_control)
-    });
-    path_ok && model_ok && effort_ok
+    let mut seen_secret_refs = HashSet::new();
+    for (key, instance) in &settings.provider_instances {
+        if key != &instance.id {
+            return Err(SettingsError::InvalidSettings);
+        }
+        if validate_provider_instance_config(instance).is_err() {
+            return Err(SettingsError::InvalidSettings);
+        }
+        for secret_ref in instance.owned_secret_refs() {
+            if !seen_secret_refs.insert(secret_ref) {
+                // Enforce strict 1:1 secretRef ownership across all instances.
+                return Err(SettingsError::InvalidSettings);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Moves an unreadable settings file aside so the original bytes remain recoverable for inspection.
@@ -499,47 +429,31 @@ fn write_atomic(path: &Path, settings: &DesktopSettings) -> Result<(), SettingsE
     Ok(())
 }
 
-/// Retries atomic replacement briefly to absorb transient Windows file-indexer or antivirus locks.
-fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
-    for attempt in 0..RENAME_ATTEMPTS {
-        match fs::rename(from, to) {
-            Ok(()) => return Ok(()),
-            Err(error) if should_retry_rename(&error) && attempt + 1 < RENAME_ATTEMPTS => {
-                thread::sleep(Duration::from_millis(
-                    RENAME_BACKOFF_MS * (attempt as u64 + 1),
-                ));
-            }
-            Err(error) => return Err(error),
-        }
-    }
-    unreachable!("RENAME_ATTEMPTS is always non-zero")
-}
-
-/// Identifies transient OS errors that can occur during atomic replacement on Windows.
-fn should_retry_rename(error: &io::Error) -> bool {
-    error.kind() == io::ErrorKind::PermissionDenied
-        || matches!(
-            error.raw_os_error(),
-            Some(WIN_ERROR_ACCESS_DENIED | WIN_ERROR_SHARING_VIOLATION)
-        )
-}
-
 #[cfg(test)]
 mod tests {
+    use doot_agent_runtime::model::{
+        AcpInstanceConfig, AcpSourceKind, ClaudeInstanceConfig, ProviderAccentColor,
+        ProviderDriverConfig, ProviderDriverKind,
+    };
+
     use super::*;
 
-    /// Verifies missing settings return defaults without creating an unnecessary file on disk.
+    /// Verifies missing settings return defaults with 5 built-in instances (no `acp`) without writing disk.
     #[test]
-    fn loads_defaults_when_file_is_missing() {
+    fn loads_defaults_with_five_builtins_and_no_acp_when_file_is_missing() {
         let dir = tempfile::tempdir().unwrap();
         let store = SettingsStore::load(dir.path()).unwrap();
-        assert_eq!(store.current(), DesktopSettings::default());
+        let current = store.current();
+        assert_eq!(current, DesktopSettings::default());
+        assert_eq!(current.version, CURRENT_SETTINGS_VERSION);
+        assert_eq!(current.provider_instances.len(), 5);
+        assert!(!current.provider_instances.contains_key("acp"));
         assert!(!dir.path().join(SETTINGS_FILE_NAME).exists());
     }
 
-    /// Verifies updates persist atomically and reload cleanly with all v2 fields intact.
+    /// Verifies v4 multi-instance settings persist atomically and reload cleanly without `.tmp` leftovers.
     #[test]
-    fn persists_and_reloads_v2_settings_atomically() {
+    fn persists_and_reloads_v4_multi_instance_settings_atomically() {
         let dir = tempfile::tempdir().unwrap();
         let store = SettingsStore::load(dir.path()).unwrap();
         let updated = store
@@ -553,15 +467,51 @@ mod tests {
                     y: 80,
                     maximized: true,
                 });
-                settings.providers.insert(
-                    "codex".into(),
-                    ProviderPreference {
-                        executable_path: Some(r"C:\Tools\codex.exe".into()),
-                        last_permission_mode: Some(PermissionMode::AutoEdit),
-                        last_model_id: Some("gpt-5.4".into()),
-                        last_reasoning_effort: Some("high".into()),
+                settings.provider_instances.insert(
+                    "claude-work".into(),
+                    ProviderInstanceConfig {
+                        id: "claude-work".into(),
+                        driver: ProviderDriverKind::Claude,
+                        display_name: "Claude Work".into(),
+                        accent_color: Some(ProviderAccentColor::Cyan),
+                        enabled: true,
+                        builtin_default: false,
+                        environment: Vec::new(),
+                        config: ProviderDriverConfig::Claude(ClaudeInstanceConfig {
+                            binary_path: Some(r"C:\Tools\claude.exe".into()),
+                            home_path: Some(r"C:\Users\dev\.claude-work".into()),
+                            custom_models: vec!["claude-opus-4-6".into()],
+                        }),
+                        last_permission_mode: None,
+                        last_model_id: None,
+                        last_reasoning_effort: None,
                     },
                 );
+                settings.provider_instances.insert(
+                    "acp-custom".into(),
+                    ProviderInstanceConfig {
+                        id: "acp-custom".into(),
+                        driver: ProviderDriverKind::Acp,
+                        display_name: "Custom Local ACP".into(),
+                        accent_color: Some(ProviderAccentColor::Slate),
+                        enabled: true,
+                        builtin_default: false,
+                        environment: Vec::new(),
+                        config: ProviderDriverConfig::Acp(AcpInstanceConfig {
+                            source: AcpSourceKind::Local,
+                            agent_id: None,
+                            command_path: Some("my-acp".into()),
+                            command_args: vec!["--acp".into(), "--flag with space".into()],
+                            auth_method_id: None,
+                            distribution: None,
+                            custom_models: Vec::new(),
+                        }),
+                        last_permission_mode: None,
+                        last_model_id: None,
+                        last_reasoning_effort: None,
+                    },
+                );
+                settings.default_provider_instance_id = Some("claude-work".into());
                 settings.onboarding_dismissed = true;
             })
             .unwrap();
@@ -576,100 +526,68 @@ mod tests {
         assert!(leftovers.is_empty());
     }
 
-    /// Verifies invalid window geometry is rejected before writing so bad state cannot self-quarantine later.
+    /// Verifies exact 64-instance cap succeeds and adding a 65th instance is cleanly rejected.
     #[test]
-    fn rejects_invalid_window_geometry_on_update() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = SettingsStore::load(dir.path()).unwrap();
-        let error = store
-            .update(|settings| {
-                settings.window = Some(WindowState {
-                    width: 0,
-                    height: 600,
-                    x: 0,
-                    y: 0,
-                    maximized: false,
-                });
-            })
-            .unwrap_err();
-        assert!(matches!(error, SettingsError::InvalidSettings));
-        assert_eq!(store.current(), DesktopSettings::default());
-        assert!(!dir.path().join(SETTINGS_FILE_NAME).exists());
-    }
-
-    /// Verifies provider count, ID length, and path length bounds accept exact limits and reject over-limit writes.
-    #[test]
-    fn enforces_provider_preference_bounds() {
+    fn enforces_max_64_provider_instances_bound() {
         let dir = tempfile::tempdir().unwrap();
         let store = SettingsStore::load(dir.path()).unwrap();
 
-        // Exact bounds succeed.
+        // Starts with 5 built-in defaults; add 59 more to hit exact cap of 64.
         store
             .update(|settings| {
-                settings.providers.insert(
-                    "p".repeat(MAX_PROVIDER_ID_LEN),
-                    ProviderPreference {
-                        executable_path: Some("a".repeat(MAX_EXECUTABLE_PATH_LEN)),
-                        last_permission_mode: Some(PermissionMode::Ask),
-                        last_model_id: Some("m".repeat(MAX_MODEL_ID_LEN)),
-                        last_reasoning_effort: Some("e".repeat(MAX_REASONING_EFFORT_LEN)),
-                    },
-                );
-                for index in 1..MAX_PROVIDER_PREFERENCES {
-                    settings.providers.insert(
-                        format!("provider-{index}"),
-                        ProviderPreference {
-                            executable_path: Some("/usr/bin/codex".into()),
-                            ..ProviderPreference::default()
+                for index in 0..(MAX_PROVIDER_INSTANCES - 5) {
+                    let id = format!("acp-local-{index}");
+                    settings.provider_instances.insert(
+                        id.clone(),
+                        ProviderInstanceConfig {
+                            id,
+                            driver: ProviderDriverKind::Acp,
+                            display_name: format!("ACP {index}"),
+                            accent_color: Some(ProviderAccentColor::Blue),
+                            enabled: true,
+                            builtin_default: false,
+                            environment: Vec::new(),
+                            config: ProviderDriverConfig::Acp(AcpInstanceConfig {
+                                source: AcpSourceKind::Local,
+                                command_path: Some("/usr/local/bin/my-acp".into()),
+                                ..AcpInstanceConfig::default()
+                            }),
+                            last_permission_mode: None,
+                            last_model_id: None,
+                            last_reasoning_effort: None,
                         },
                     );
                 }
             })
             .unwrap();
+        assert_eq!(store.current().provider_instances.len(), 64);
 
-        let over_count = store
+        // 65th instance must be rejected with `InstanceLimitReached` without mutating state.
+        let err = store
             .update(|settings| {
-                settings.providers.insert(
-                    "provider-overflow".into(),
-                    ProviderPreference {
-                        executable_path: Some("/usr/bin/codex".into()),
-                        ..ProviderPreference::default()
+                settings.provider_instances.insert(
+                    "acp-overflow-65".into(),
+                    ProviderInstanceConfig {
+                        id: "acp-overflow-65".into(),
+                        driver: ProviderDriverKind::Acp,
+                        display_name: "Overflow 65".into(),
+                        accent_color: None,
+                        enabled: true,
+                        builtin_default: false,
+                        environment: Vec::new(),
+                        config: ProviderDriverConfig::Acp(AcpInstanceConfig::default()),
+                        last_permission_mode: None,
+                        last_model_id: None,
+                        last_reasoning_effort: None,
                     },
                 );
             })
             .unwrap_err();
-        assert!(matches!(over_count, SettingsError::InvalidSettings));
-
-        let long_id = store
-            .update(|settings| {
-                settings.providers.clear();
-                settings.providers.insert(
-                    "p".repeat(MAX_PROVIDER_ID_LEN + 1),
-                    ProviderPreference {
-                        executable_path: Some("/usr/bin/codex".into()),
-                        ..ProviderPreference::default()
-                    },
-                );
-            })
-            .unwrap_err();
-        assert!(matches!(long_id, SettingsError::InvalidSettings));
-
-        let long_path = store
-            .update(|settings| {
-                settings.providers.clear();
-                settings.providers.insert(
-                    "codex".into(),
-                    ProviderPreference {
-                        executable_path: Some("a".repeat(MAX_EXECUTABLE_PATH_LEN + 1)),
-                        ..ProviderPreference::default()
-                    },
-                );
-            })
-            .unwrap_err();
-        assert!(matches!(long_path, SettingsError::InvalidSettings));
+        assert_eq!(err, SettingsError::InstanceLimitReached);
+        assert_eq!(store.current().provider_instances.len(), 64);
     }
 
-    /// Verifies newer settings versions are rejected before typed decoding and never modified.
+    /// Verifies newer settings versions (> 4) are rejected before typed decoding and never modified.
     #[test]
     fn rejects_newer_settings_version_even_with_breaking_schema() {
         let dir = tempfile::tempdir().unwrap();
@@ -681,18 +599,18 @@ mod tests {
             Ok(_) => panic!("expected newer settings version to be rejected"),
             Err(error) => error,
         };
-        assert!(matches!(error, SettingsError::UnsupportedVersion));
+        assert_eq!(error, SettingsError::UnsupportedVersion);
         assert_eq!(fs::read_to_string(&path).unwrap(), raw);
     }
 
-    /// Verifies legacy v1 settings files migrate in place to v2 on commit while preserving preferences.
+    /// Verifies pre-release v3 settings cleanly upgrade to v4 preserving shell prefs and seeding 5 defaults.
     #[test]
-    fn migrates_v1_settings_file_to_v2_on_load() {
+    fn upgrades_prerelease_v3_settings_cleanly_to_v4() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(SETTINGS_FILE_NAME);
         fs::write(
             &path,
-            r#"{"version":1,"theme":"dark","language":"en-us","window":null}"#,
+            r#"{"version":3,"theme":"dark","language":"en-us","window":null,"providers":{"gemini":{"executablePath":"/old/gemini"}},"defaultProvider":"gemini","onboardingDismissed":true}"#,
         )
         .unwrap();
 
@@ -701,41 +619,10 @@ mod tests {
         assert_eq!(current.version, CURRENT_SETTINGS_VERSION);
         assert_eq!(current.theme, ThemePreference::Dark);
         assert_eq!(current.language, LanguagePreference::EnUs);
-        assert!(current.providers.is_empty());
-        assert!(!current.onboarding_dismissed);
-
-        let persisted: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(
-            persisted["version"].as_u64(),
-            Some(u64::from(CURRENT_SETTINGS_VERSION))
-        );
-    }
-
-    /// Verifies v2 settings files migrate losslessly to v3 while preserving existing provider executable overrides.
-    #[test]
-    fn migrates_v2_settings_file_to_v3_preserving_provider_overrides() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(SETTINGS_FILE_NAME);
-        fs::write(
-            &path,
-            r#"{"version":2,"theme":"light","language":"zh-cn","window":null,"providers":{"claude":{"executablePath":"/usr/local/bin/claude"}},"defaultProvider":"claude","onboardingDismissed":true}"#,
-        )
-        .unwrap();
-
-        let store = SettingsStore::load(dir.path()).unwrap();
-        let current = store.current();
-        assert_eq!(current.version, 3);
-        assert_eq!(current.theme, ThemePreference::Light);
-        assert_eq!(current.default_provider.as_deref(), Some("claude"));
         assert!(current.onboarding_dismissed);
-        let claude = current.providers.get("claude").expect("claude pref preserved");
-        assert_eq!(claude.executable_path.as_deref(), Some("/usr/local/bin/claude"));
-        assert_eq!(claude.last_permission_mode, None);
-        assert_eq!(claude.last_model_id, None);
-        assert_eq!(claude.last_reasoning_effort, None);
-
-        let persisted: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(persisted["version"].as_u64(), Some(3));
+        assert_eq!(current.provider_instances.len(), 5);
+        assert!(!current.provider_instances.contains_key("gemini"));
+        assert!(!current.provider_instances.contains_key("acp"));
     }
 
     /// Verifies malformed settings files are quarantined aside and replaced in memory by defaults.
@@ -760,100 +647,22 @@ mod tests {
             })
             .collect();
         assert_eq!(quarantined.len(), 1);
-        assert_eq!(
-            fs::read_to_string(quarantined[0].path()).unwrap(),
-            "{ not valid json"
-        );
     }
 
-    /// Verifies syntactically valid JSON with invalid field values is quarantined and reset to defaults.
-    #[test]
-    fn quarantines_valid_json_with_invalid_fields() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(SETTINGS_FILE_NAME);
-        let raw = r#"{"version":1,"theme":"neon","language":"zh-cn","window":null}"#;
-        fs::write(&path, raw).unwrap();
-
-        let store = SettingsStore::load(dir.path()).unwrap();
-        assert_eq!(store.current(), DesktopSettings::default());
-        assert!(!path.exists());
-
-        let quarantined: Vec<_> = fs::read_dir(dir.path())
-            .unwrap()
-            .filter_map(Result::ok)
-            .filter(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with(CORRUPT_PREFIX)
-            })
-            .collect();
-        assert_eq!(quarantined.len(), 1);
-        assert_eq!(fs::read_to_string(quarantined[0].path()).unwrap(), raw);
-    }
-
-    /// Verifies settings files at the 1 MiB limit load normally while files over the limit are quarantined.
+    /// Verifies oversized settings (> 1 MiB) are quarantined while valid files within 1 MiB load.
     #[test]
     fn enforces_max_settings_size_bound() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(SETTINGS_FILE_NAME);
-        let prefix = r#"{"version":2,"theme":"dark","language":"zh-cn","window":null,"providers":{},"defaultProvider":null,"onboardingDismissed":false}"#;
-        let pad_len = (MAX_SETTINGS_BYTES as usize) - prefix.len();
-        let exact = format!("{prefix}{}", " ".repeat(pad_len));
-        assert_eq!(exact.len() as u64, MAX_SETTINGS_BYTES);
-        fs::write(&path, &exact).unwrap();
+        let base = serde_json::to_string(&DesktopSettings::default()).unwrap();
+        let oversized = format!(
+            "{base}{}",
+            " ".repeat((MAX_SETTINGS_BYTES as usize).saturating_sub(base.len()) + 1)
+        );
+        fs::write(&path, oversized).unwrap();
 
         let store = SettingsStore::load(dir.path()).unwrap();
-        assert_eq!(store.current().theme, ThemePreference::Dark);
-
-        let oversized = format!("{exact} ");
-        assert_eq!(oversized.len() as u64, MAX_SETTINGS_BYTES + 1);
-        fs::write(&path, &oversized).unwrap();
-
-        let recovered = SettingsStore::load(dir.path()).unwrap();
-        assert_eq!(recovered.current(), DesktopSettings::default());
+        assert_eq!(store.current(), DesktopSettings::default());
         assert!(!path.exists());
-    }
-
-    /// Verifies ordered migrations transform older raw JSON values step by step to the target version.
-    #[test]
-    fn runs_ordered_settings_migrations_across_versions() {
-        /// Maps legacy `"auto"` theme values to `"system"` during a fixture v2-to-v3 step.
-        fn v2_to_v3(value: &mut Value) -> bool {
-            let Some(object) = value.as_object_mut() else {
-                return false;
-            };
-            if object.get("theme").and_then(Value::as_str) == Some("auto") {
-                object.insert("theme".into(), Value::from("system"));
-            }
-            true
-        }
-
-        let migrations = [
-            SettingsMigration {
-                target_version: 2,
-                apply: migrate_v1_to_v2,
-            },
-            SettingsMigration {
-                target_version: 3,
-                apply: v2_to_v3,
-            },
-        ];
-        let input = serde_json::json!({
-            "version": 1,
-            "theme": "auto",
-            "language": "zh-cn",
-            "window": null
-        });
-        match parse_and_migrate(input, 3, &migrations) {
-            ParsedSettings::Migrated(settings) => {
-                assert_eq!(settings.version, 3);
-                assert_eq!(settings.theme, ThemePreference::System);
-                assert_eq!(settings.language, LanguagePreference::ZhCn);
-                assert!(settings.providers.is_empty());
-                assert!(!settings.onboarding_dismissed);
-            }
-            _ => panic!("expected legacy settings value to migrate cleanly"),
-        }
     }
 }

@@ -24,6 +24,7 @@ import {
 import {
   applySettingsPatch,
   DEFAULT_DESKTOP_SETTINGS,
+  getInstanceExecutablePath,
   isRuntimeExitSummary,
 } from "@/agent/shell";
 import type { ThreadSnapshot, Turn } from "@/agent/types";
@@ -91,20 +92,24 @@ describe("permissionModes 1+3 grouping and provider seed inheritance", () => {
     const withSeed = applySettingsPatch(withPath, {
       providerDefaults: { provider: "codex", lastPermissionMode: "auto_edit" },
     });
-    expect(withSeed.version).toBe(3);
+    expect(withSeed.version).toBe(4);
     expect(resolveProviderSeedPermissionMode(withSeed, "codex")).toBe(
       "auto_edit",
     );
     expect(resolveProviderSeedPermissionMode(withSeed, "claude")).toBe(
       "read_only",
     );
-    expect(withSeed.providers.codex?.executablePath).toBe("C:\\bin\\codex.exe");
+    expect(getInstanceExecutablePath(withSeed.providerInstances.codex)).toBe(
+      "C:\\bin\\codex.exe",
+    );
 
     // Clearing executablePath must preserve persisted provider defaults.
     const clearedPath = applySettingsPatch(withSeed, {
       providerPath: { provider: "codex", executablePath: null },
     });
-    expect(clearedPath.providers.codex?.executablePath).toBeNull();
+    expect(
+      getInstanceExecutablePath(clearedPath.providerInstances.codex),
+    ).toBeNull();
     expect(resolveProviderSeedPermissionMode(clearedPath, "codex")).toBe(
       "auto_edit",
     );

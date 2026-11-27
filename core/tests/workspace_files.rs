@@ -65,11 +65,7 @@ impl ProviderAdapter for RecordingAdapter {
 
     /// Reports a static unavailable probe status not exercised by runtime send tests.
     fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
-        Box::pin(async {
-            ProviderStatus::Unavailable {
-                reason: "mock".into(),
-            }
-        })
+        Box::pin(async { ProviderStatus::unavailable("mock") })
     }
 
     /// Spawns a mock session loop that records every `TurnInput` and completes the turn.

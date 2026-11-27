@@ -1,9 +1,11 @@
 // Claude Code adapter: locates the system Node and the user-installed Claude CLI, spawns the
 // SDK bridge under bridge/ on demand, and exchanges commands and events over stdio NDJSON;
 // the bridge subproject keeps its own build entry and ships with the desktop package.
+mod env;
 mod probe;
 
 use std::{
+    fs::File,
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -45,6 +47,7 @@ impl ProviderAdapter for ClaudeAdapter {
             supports_server_url: false,
             capabilities: ProviderCapabilities {
                 text_streaming: true,
+                tool_progress: true,
                 interrupt: true,
                 approval: true,
                 question: true,
@@ -83,8 +86,8 @@ impl ProviderAdapter for ClaudeAdapter {
             command
                 .arg(bridge)
                 .arg(paths.claude)
-                .current_dir(context.workspace)
-                .env("DISABLE_AUTOUPDATER", "1");
+                .current_dir(context.workspace);
+            env::apply_claude_env(&mut command, &context.settings);
             if let Some(session) = context.native_session {
                 command.arg(session);
             }
@@ -110,8 +113,8 @@ async fn run_catalog_probe(
         .arg(&paths.claude)
         .arg("--catalog")
         .current_dir(workspace)
-        .env("DISABLE_AUTOUPDATER", "1")
         .stdin(Stdio::null());
+    env::apply_claude_env(&mut command, &settings);
     let output = timeout(Duration::from_secs(15), command.output())
         .await
         .map_err(|_| "Claude 模型目录查询超时".to_string())?
@@ -132,23 +135,26 @@ async fn run_catalog_probe(
             .map(str::to_string)
             .unwrap_or_else(|| "Claude 目录查询失败".to_string()));
     }
-    match parsed.get("catalog") {
+    let mut catalog = match parsed.get("catalog") {
         Some(catalog_value) if !catalog_value.is_null() => {
             serde_json::from_value::<ProviderCatalog>(catalog_value.clone())
-                .map_err(|_| "Claude 目录查询返回了无法解析的目录结构".to_string())
+                .map_err(|_| "Claude 目录查询返回了无法解析的目录结构".to_string())?
         }
-        _ => Ok(ProviderCatalog::default()),
-    }
+        _ => ProviderCatalog::default(),
+    };
+    env::merge_custom_models(&mut catalog.models, env::custom_models(&settings));
+    Ok(catalog)
 }
 
-pub(crate) async fn locate(bridge: &Path, settings: &ProviderSettings) -> Result<Paths, String> {
+/// Resolves the Claude CLI executable path from typed config, fallback `executable_path`, `PATH`, or `~/.local/bin`.
+pub(crate) fn resolve_claude_binary(settings: &ProviderSettings) -> Result<PathBuf, String> {
+    let configured = env::configured_binary_path(settings);
     let fallbacks: Vec<PathBuf> = process::local_bin_dir().into_iter().collect();
-    let claude = process::resolve_executable_with_fallbacks(
-        "claude",
-        settings.executable_path.as_deref(),
-        &fallbacks,
-        claude_entry,
-    )?;
+    process::resolve_executable_with_fallbacks("claude", configured.as_deref(), &fallbacks, claude_entry)
+}
+
+/// Resolves system Node.js and verifies it meets the Node 24+ minimum required by the Claude Agent SDK.
+pub(crate) async fn resolve_node_runtime() -> Result<(PathBuf, String), String> {
     let node = process::resolve_executable("node", None, process::native_entry)?;
     let version = process::read_version(process::command(&node), "Node.js").await?;
     let major = version
@@ -161,9 +167,23 @@ pub(crate) async fn locate(bridge: &Path, settings: &ProviderSettings) -> Result
             "Claude SDK 需要 Node.js 24 或更新的版本，当前为 {version}"
         ));
     }
+    Ok((node, version))
+}
+
+/// Verifies the bundled Claude SDK bridge file exists and can be opened for reading.
+pub(crate) fn check_bridge_file(bridge: &Path) -> Result<(), String> {
     if !bridge.is_file() {
         return Err("缺少 Claude SDK 桥接文件".into());
     }
+    File::open(bridge).map_err(|_| "无法读取 Claude SDK 桥接文件".to_string())?;
+    Ok(())
+}
+
+/// Resolves all three Claude runtime dependencies (CLI binary, Node 24+, and bundled SDK bridge).
+pub(crate) async fn locate(bridge: &Path, settings: &ProviderSettings) -> Result<Paths, String> {
+    let claude = resolve_claude_binary(settings)?;
+    let (node, _node_version) = resolve_node_runtime().await?;
+    check_bridge_file(bridge)?;
     Ok(Paths { claude, node })
 }
 

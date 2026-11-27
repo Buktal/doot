@@ -10,7 +10,12 @@ import {
   threadProjectionStore,
   useThreadProjection,
 } from "@/agent/projection";
-import type { Thread, Workspace } from "@/agent/types";
+import type {
+  ProviderCapabilities,
+  Thread,
+  ThreadSnapshot,
+  Workspace,
+} from "@/agent/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -21,10 +26,7 @@ import {
   useComposerAttachmentStore,
   useComposerAttachments,
 } from "@/features/composer";
-import {
-  CORE_PROVIDER_IDS,
-  type CoreProviderId,
-} from "@/features/providers/providerCatalog";
+import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { useShellStore } from "@/features/shell/shellStore";
 import { useStorageQuota } from "@/features/storage/useStorageQuota";
@@ -61,6 +63,22 @@ interface ThreadViewProps {
   onRequestDeleteThread?: (thread: Thread) => void;
   /** Optional extra action slot rendered in the archived read-only banner (such as thread export controls). */
   archivedBannerExtraActions?: ReactNode;
+}
+
+// Resolves the provider instance identifier that should receive persisted execution defaults for a thread.
+export function resolveThreadExecutionInstanceId(thread: Thread): string {
+  return thread.instanceId ?? thread.provider.provider;
+}
+
+// Resolves thread composer capabilities, falling back to driver baselines until live session capabilities arrive.
+export function resolveThreadComposerCapabilities(
+  thread: Thread,
+  snapshot: ThreadSnapshot | null,
+): ProviderCapabilities {
+  return (
+    snapshot?.capabilities ??
+    getDefaultDriverCapabilities(thread.provider.provider)
+  );
 }
 
 // Renders one active conversation thread with streaming projection, virtualized timeline, Mod+F search, and idempotent composer.
@@ -114,6 +132,7 @@ export function ThreadView({
   const snapshot = projection?.snapshot ?? null;
   const projectedThread = snapshot?.thread ?? thread;
   const isArchived = projectedThread.archivedAt !== null;
+  const isInstanceDeleted = projectedThread.instanceDeleted;
   const turns = snapshot?.turns ?? [];
   const totalTurnCount = snapshot?.totalTurnCount ?? turns.length;
   const hasMoreHistory = snapshot?.hasMoreHistory ?? false;
@@ -131,7 +150,9 @@ export function ThreadView({
   const activeTurnInterruptible = activeTurn !== null && !activeTurnStopping;
   const latestTurnId = turns[turns.length - 1]?.id ?? null;
 
-  const providerLabel = providerDisplayLabel(projectedThread.provider.provider);
+  const providerLabel =
+    projectedThread.instanceDisplayName?.trim() ||
+    providerDisplayLabel(projectedThread.provider.provider);
   const workspaceMissing = workspace !== null && !workspace.available;
   const rows = useMemo(() => buildTimelineRows(turns), [turns]);
   const pendingRecovery = useMemo(
@@ -145,16 +166,27 @@ export function ThreadView({
   );
 
   const resolvedWorkspacePath = workspace?.path ?? projectedThread.workspace;
+  const effectiveInstanceId = resolveThreadExecutionInstanceId(projectedThread);
+  const resolvedCapabilities = useMemo(
+    () => resolveThreadComposerCapabilities(projectedThread, snapshot),
+    [projectedThread, snapshot],
+  );
   const attachments = useComposerAttachments({
     scopeKey: thread.id,
     providerId: projectedThread.provider.provider,
+    capabilities: resolvedCapabilities,
     workspacePath: resolvedWorkspacePath,
     onDropWorkspaceReferences: (refs) => {
       for (const ref of refs) {
         composerEditorRef.current?.insertWorkspaceReference(ref);
       }
     },
-    disabled: isArchived || quotaReadOnly || activeTurnRunning || exitSettling,
+    disabled:
+      isArchived ||
+      isInstanceDeleted ||
+      quotaReadOnly ||
+      activeTurnRunning ||
+      exitSettling,
   });
 
   const readReadyAttachments = useCallback(() => {
@@ -166,7 +198,7 @@ export function ThreadView({
     threadId: thread.id,
     projectedThreadId: projectedThread.id,
     workspacePath: workspace?.path ?? projectedThread.workspace,
-    providerId: projectedThread.provider.provider,
+    instanceId: effectiveInstanceId,
     permissionMode: projectedThread.permissionMode,
     modelId: projectedThread.modelId,
     reasoningEffort: projectedThread.reasoningEffort,
@@ -221,6 +253,7 @@ export function ThreadView({
     !hasSubmitContent ||
     !attachments.guard.canSubmit ||
     isArchived ||
+    isInstanceDeleted ||
     quotaReadOnly ||
     workspaceMissing ||
     actions.isSubmitting ||
@@ -271,6 +304,26 @@ export function ThreadView({
           onRequestDelete={() => onRequestDeleteThread?.(projectedThread)}
           extraActions={archivedBannerExtraActions}
         />
+      )}
+
+      {isInstanceDeleted && (
+        <div className="shrink-0 px-6 pt-4">
+          <Alert className="flex items-start justify-between gap-3 rounded-xl border border-warning bg-warning-surface text-warning-surface-foreground">
+            <div className="flex min-w-0 items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <AlertTitle className="text-ui-control font-semibold text-warning-surface-foreground">
+                  {t("thread.instanceDeletedTitle")}
+                </AlertTitle>
+                <AlertDescription className="text-ui-sm text-warning-surface-foreground">
+                  {t("thread.instanceDeletedDescription", {
+                    instance: providerLabel,
+                  })}
+                </AlertDescription>
+              </div>
+            </div>
+          </Alert>
+        </div>
       )}
 
       {workspaceMissing && workspace && (
@@ -353,6 +406,7 @@ export function ThreadView({
           pendingInteractionTurnId={pendingRequests[0]?.turnId ?? null}
           retryDisabled={
             isArchived ||
+            isInstanceDeleted ||
             quotaReadOnly ||
             workspaceMissing ||
             actions.isSubmitting ||
@@ -431,7 +485,9 @@ export function ThreadView({
         thread={projectedThread}
         workspacePath={workspace?.path ?? projectedThread.workspace}
         providerLabel={providerLabel}
+        providerCapabilities={resolvedCapabilities}
         isArchived={isArchived}
+        isInstanceDeleted={isInstanceDeleted}
         isRestoringArchive={actions.isRestoringArchive}
         quotaReadOnly={quotaReadOnly}
         hiddenByInteraction={!isArchived && pendingRequests.length > 0}
@@ -456,13 +512,7 @@ export function ThreadView({
         onRestoreArchived={() => void actions.handleRestoreArchived()}
         onOpenArchiveSettings={openArchiveSettings}
         onOpenProviderSettings={() => {
-          const providerId = projectedThread.provider.provider;
-          const coreProvider = (
-            CORE_PROVIDER_IDS as readonly string[]
-          ).includes(providerId)
-            ? (providerId as CoreProviderId)
-            : undefined;
-          openProviderSettings(coreProvider);
+          openProviderSettings(projectedThread.instanceId);
         }}
         onPermissionModeChange={(mode) =>
           void actions.handleChangePermissionMode(mode)

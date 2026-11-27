@@ -23,7 +23,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useCoreProviders } from "@/features/providers/useCoreProviders";
+import { useProviderInstances } from "@/features/providers/useProviderInstances";
 import { useShellStore } from "@/features/shell/shellStore";
 import {
   useStorageQuota,
@@ -62,7 +62,7 @@ export function Sidebar() {
   const theme = useShellStore((state) => state.settings.theme);
   const cycleTheme = useShellStore((state) => state.cycleTheme);
 
-  const { activeProvider } = useCoreProviders();
+  const { activeInstance } = useProviderInstances();
   const { isReadOnly: quotaReadOnly } = useStorageQuota();
   const { runExport } = useThreadExport();
   const {
@@ -113,12 +113,12 @@ export function Sidebar() {
     }));
   };
 
-  // Creates a new thread bound to a specific workspace using the currently active provider.
+  // Creates a new thread bound to a specific workspace using the currently active provider instance.
   const handleQuickNewThread = (workspace: Workspace) => {
     if (quotaReadOnly) return;
     void createWorkspaceThread({
       workspace,
-      providerId: activeProvider.meta.id,
+      instanceId: activeInstance.instance.id,
     });
   };
 

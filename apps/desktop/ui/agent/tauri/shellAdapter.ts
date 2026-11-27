@@ -5,10 +5,31 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  ANTIGRAVITY_AUTH_EVENT,
+  type AntigravityLoginStartResult,
+  isAntigravityAuthEvent,
+} from "../antigravityAuth";
+import {
+  type InstallerSnapshot,
+  type InstallPlan,
+  type InstallTaskHandle,
+  isProviderInstallProgressEvent,
+  PROVIDER_INSTALL_PROGRESS_EVENT,
+} from "../installer";
 import type { DesktopSettings, HostInfo, MenuAction } from "../shell";
-import { isRuntimeExitSummary } from "../shell";
+import {
+  isProviderAuthChangedEvent,
+  isRuntimeExitSummary,
+  PROVIDER_AUTH_CHANGED_EVENT,
+} from "../shell";
 import type { ShellTransport } from "../transport";
-import type { ReconciledTurn } from "../types";
+import type {
+  ProviderAuthStatus,
+  ProviderCatalogSnapshot,
+  ProviderInstanceConfig,
+  ReconciledTurn,
+} from "../types";
 
 const MENU_ACTION_EVENT = "doot://menu-action";
 const EXIT_PROMPT_EVENT = "doot://exit-requested";
@@ -28,6 +49,69 @@ export const tauriShellAdapter: ShellTransport = {
   getDesktopSettings: () => invoke<DesktopSettings>("shell_get_settings"),
   updateDesktopSettings: (patch) =>
     invoke<DesktopSettings>("shell_update_settings", { patch }),
+  listProviderInstances: () =>
+    invoke<ProviderInstanceConfig[]>("shell_list_provider_instances"),
+  createProviderInstance: (input) =>
+    invoke<ProviderInstanceConfig>("shell_create_provider_instance", { input }),
+  updateProviderInstance: (input) =>
+    invoke<ProviderInstanceConfig>("shell_update_provider_instance", { input }),
+  deleteProviderInstance: async (instanceId) => {
+    await invoke("shell_delete_provider_instance", { instanceId });
+  },
+  setDefaultProviderInstance: (instanceId) =>
+    invoke<DesktopSettings>("shell_set_default_provider_instance", {
+      instanceId,
+    }),
+  startAntigravityLogin: (instanceId) =>
+    invoke<AntigravityLoginStartResult>("antigravity_start_login", {
+      instanceId,
+    }),
+  cancelAntigravityLogin: (instanceId) =>
+    invoke<boolean>("antigravity_cancel_login", { instanceId }),
+  logoutAntigravity: (instanceId) =>
+    invoke<ProviderAuthStatus>("antigravity_logout", { instanceId }),
+  refreshAntigravityModels: (params) =>
+    invoke<ProviderCatalogSnapshot>("antigravity_refresh_models", {
+      instanceId: params.instanceId,
+      workspacePath: params.workspacePath,
+    }),
+  subscribeAntigravityAuthEvents: (onEvent) =>
+    listen<unknown>(ANTIGRAVITY_AUTH_EVENT, (event) => {
+      if (isAntigravityAuthEvent(event.payload)) {
+        onEvent(event.payload);
+      }
+    }),
+  subscribeProviderAuthChanged: (onEvent) =>
+    listen<unknown>(PROVIDER_AUTH_CHANGED_EVENT, (event) => {
+      if (isProviderAuthChangedEvent(event.payload)) {
+        onEvent(event.payload);
+      }
+    }),
+  inspectProviderInstallPlan: (params) =>
+    invoke<InstallPlan>("inspect_provider_install_plan", {
+      driver: params.driver,
+      instanceId: params.instanceId ?? null,
+    }),
+  startProviderInstall: (params) =>
+    invoke<InstallTaskHandle>("start_provider_install", {
+      driver: params.driver,
+      instanceId: params.instanceId ?? null,
+    }),
+  startProviderUpgrade: (params) =>
+    invoke<InstallTaskHandle>("start_provider_upgrade", {
+      driver: params.driver,
+      instanceId: params.instanceId ?? null,
+    }),
+  cancelProviderInstall: (taskId) =>
+    invoke<boolean>("cancel_provider_install", { taskId }),
+  getProviderInstallStatus: () =>
+    invoke<InstallerSnapshot>("get_provider_install_status"),
+  subscribeProviderInstallProgress: (onEvent) =>
+    listen<unknown>(PROVIDER_INSTALL_PROGRESS_EVENT, (event) => {
+      if (isProviderInstallProgressEvent(event.payload)) {
+        onEvent(event.payload);
+      }
+    }),
   pickProviderExecutable: () =>
     invoke<string | null>("shell_pick_provider_executable"),
   pickWorkspaceDirectory: () =>

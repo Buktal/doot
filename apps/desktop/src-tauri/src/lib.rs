@@ -1,10 +1,16 @@
 //! Assembles the desktop host: plugin registration, managed state, and IPC commands.
 //! Startup sequencing and window lifecycle are delegated to the `startup` module.
 
+mod antigravity_auth;
+mod codex_auth_watcher;
 mod exit;
+mod fs_atomic;
+mod installer;
 mod ipc;
 mod local_logs;
+mod provider_instances;
 mod run_marker;
+mod secrets;
 mod settings;
 mod shell_ipc;
 mod startup;
@@ -16,6 +22,8 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(startup::Startup::default())
         .manage(exit::ExitCoordinator::default())
+        .manage(antigravity_auth::AntigravityAuthManager::default())
+        .manage(installer::InstallerManager::default())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             startup::activate(app)
         }))
@@ -34,6 +42,20 @@ pub fn run() {
             exit::shell_startup_recovery,
             shell_ipc::shell_get_settings,
             shell_ipc::shell_update_settings,
+            provider_instances::shell_list_provider_instances,
+            provider_instances::shell_create_provider_instance,
+            provider_instances::shell_update_provider_instance,
+            provider_instances::shell_delete_provider_instance,
+            provider_instances::shell_set_default_provider_instance,
+            antigravity_auth::antigravity_start_login,
+            antigravity_auth::antigravity_cancel_login,
+            antigravity_auth::antigravity_logout,
+            antigravity_auth::antigravity_refresh_models,
+            installer::inspect_provider_install_plan,
+            installer::start_provider_install,
+            installer::start_provider_upgrade,
+            installer::cancel_provider_install,
+            installer::get_provider_install_status,
             shell_ipc::shell_host_info,
             shell_ipc::shell_open_log_dir,
             shell_ipc::shell_pick_provider_executable,
@@ -43,7 +65,9 @@ pub fn run() {
             shell_ipc::shell_open_external_url,
             ipc::agent_providers,
             ipc::agent_probe,
+            ipc::agent_probe_instance,
             ipc::agent_list_provider_catalog,
+            ipc::agent_list_instance_catalog,
             ipc::agent_workspaces,
             ipc::agent_register_workspace,
             ipc::agent_relocate_workspace,

@@ -9,45 +9,69 @@ use tokio::time::timeout;
 use doot_adapter_support::process::{self, JsonProcess};
 use doot_provider_api::{ProviderAuthStatus, ProviderSettings, ProviderStatus};
 
-use crate::{Peer, locate};
+use crate::{
+    Peer,
+    home::{self, ResolvedCodexHome},
+    locate,
+};
 
 const APP_SERVER_PROBE_TIMEOUT: Duration = Duration::from_secs(6);
 const LOGIN_STATUS_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Probes Codex CLI launchability, version, and account authentication state separately.
+/// Probes Codex CLI launchability, version, and account authentication state separately
+/// under the instance's resolved `CODEX_HOME` (including optional `shadowHomePath`) and custom env.
 pub(crate) async fn run_probe(settings: ProviderSettings) -> ProviderStatus {
+    let resolved_home = home::prepare_codex_home(&settings);
     let cli = async {
         let path = locate(&settings)?;
-        let version = process::read_version(process::cli_command(&path)?, "Codex").await?;
+        let mut command = process::cli_command(&path)?;
+        home::apply_codex_env(&mut command, &settings, &resolved_home);
+        let version = process::read_version(command, "Codex").await?;
         Ok::<_, String>((path, version))
     }
     .await;
 
+    let diagnostics = (!resolved_home.warnings.is_empty()).then_some(resolved_home.warnings.clone());
     match cli {
         Ok((executable_path, version)) => {
-            let auth = probe_auth(&executable_path).await;
+            let auth = probe_auth(&executable_path, &settings, &resolved_home).await;
             ProviderStatus::Available {
                 version,
                 executable_path: Some(executable_path),
                 auth,
+                diagnostics,
+                capabilities: None,
             }
         }
-        Err(reason) => ProviderStatus::Unavailable { reason },
+        Err(reason) => ProviderStatus::Unavailable {
+            reason,
+            diagnostics,
+        },
     }
 }
 
 /// Probes Codex authentication state using `app-server` first, then `codex login status`.
-async fn probe_auth(executable_path: &Path) -> ProviderAuthStatus {
-    if let Some(status) = probe_auth_via_app_server(executable_path).await {
+async fn probe_auth(
+    executable_path: &Path,
+    settings: &ProviderSettings,
+    resolved_home: &ResolvedCodexHome,
+) -> ProviderAuthStatus {
+    if let Some(status) = probe_auth_via_app_server(executable_path, settings, resolved_home).await
+    {
         return status;
     }
-    probe_auth_via_login_status(executable_path).await
+    probe_auth_via_login_status(executable_path, settings, resolved_home).await
 }
 
 /// Queries `account/read` over a short-lived `codex app-server` stdio connection.
-async fn probe_auth_via_app_server(executable_path: &Path) -> Option<ProviderAuthStatus> {
+async fn probe_auth_via_app_server(
+    executable_path: &Path,
+    settings: &ProviderSettings,
+    resolved_home: &ResolvedCodexHome,
+) -> Option<ProviderAuthStatus> {
     let mut command = process::cli_command(executable_path).ok()?;
-    command.arg("app-server");
+    command.args(&resolved_home.extra_args).arg("app-server");
+    home::apply_codex_env(&mut command, settings, resolved_home);
     let process = JsonProcess::spawn(command).ok()?;
     let mut peer = Peer::new(process);
 
@@ -82,11 +106,16 @@ async fn probe_auth_via_app_server(executable_path: &Path) -> Option<ProviderAut
 }
 
 /// Runs `codex login status` as a secret-free fallback for older CLIs without `account/read`.
-async fn probe_auth_via_login_status(executable_path: &Path) -> ProviderAuthStatus {
+async fn probe_auth_via_login_status(
+    executable_path: &Path,
+    settings: &ProviderSettings,
+    resolved_home: &ResolvedCodexHome,
+) -> ProviderAuthStatus {
     let Ok(mut command) = process::cli_command(executable_path) else {
         return ProviderAuthStatus::Unknown { detail: None };
     };
     command.args(["login", "status"]).stdin(Stdio::null());
+    home::apply_codex_env(&mut command, settings, resolved_home);
     let Ok(Ok(output)) = timeout(LOGIN_STATUS_TIMEOUT, command.output()).await else {
         return ProviderAuthStatus::Unknown { detail: None };
     };

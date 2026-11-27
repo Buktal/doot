@@ -3,23 +3,37 @@
  */
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  AntigravityAuthEvent,
+  AntigravityLoginStartResult,
+} from "./antigravityAuth";
+import type {
+  InstallerSnapshot,
+  InstallPlan,
+  InstallTaskHandle,
+  ProviderInstallProgressEvent,
+} from "./installer";
+import type {
   DesktopSettings,
   DesktopSettingsPatch,
   HostInfo,
   MenuAction,
+  ProviderAuthChangedEvent,
   WindowDragDropEvent,
 } from "./shell";
 import type {
   ArchivedThreadsQuery,
   BatchDeleteThreadsResult,
   BatchThreadDeletePreview,
+  CreateProviderInstanceInput,
   CreateThreadInput,
   DeleteThreadResult,
   HistoryPageDirection,
   InteractionReply,
   PermissionMode,
+  ProviderAuthStatus,
   ProviderCatalogSnapshot,
   ProviderDescription,
+  ProviderInstanceConfig,
   ProviderSettings,
   ProviderStatus,
   ReconciledTurn,
@@ -38,6 +52,7 @@ import type {
   ThreadSnapshot,
   TurnInput,
   TurnItemDetail,
+  UpdateProviderInstanceInput,
   Workspace,
   WorkspaceFileSearchResponse,
   WorkspaceReference,
@@ -53,8 +68,14 @@ export interface ThreadSubscriptionHandle {
 export interface AgentTransport {
   listProviders(): Promise<ProviderDescription[]>;
   probeProvider(settings: ProviderSettings): Promise<ProviderStatus>;
+  probeProviderInstance(instanceId: string): Promise<ProviderStatus>;
   listProviderCatalog(params: {
     settings: ProviderSettings;
+    workspacePath: string;
+    forceRefresh?: boolean;
+  }): Promise<ProviderCatalogSnapshot>;
+  listInstanceCatalog(params: {
+    instanceId: string;
     workspacePath: string;
     forceRefresh?: boolean;
   }): Promise<ProviderCatalogSnapshot>;
@@ -154,6 +175,49 @@ export interface AgentTransport {
 export interface ShellTransport {
   getDesktopSettings(): Promise<DesktopSettings>;
   updateDesktopSettings(patch: DesktopSettingsPatch): Promise<DesktopSettings>;
+  listProviderInstances(): Promise<ProviderInstanceConfig[]>;
+  createProviderInstance(
+    input: CreateProviderInstanceInput,
+  ): Promise<ProviderInstanceConfig>;
+  updateProviderInstance(
+    input: UpdateProviderInstanceInput,
+  ): Promise<ProviderInstanceConfig>;
+  deleteProviderInstance(instanceId: string): Promise<void>;
+  setDefaultProviderInstance(
+    instanceId: string | null,
+  ): Promise<DesktopSettings>;
+  startAntigravityLogin(
+    instanceId: string,
+  ): Promise<AntigravityLoginStartResult>;
+  cancelAntigravityLogin(instanceId: string): Promise<boolean>;
+  logoutAntigravity(instanceId: string): Promise<ProviderAuthStatus>;
+  refreshAntigravityModels(params: {
+    instanceId: string;
+    workspacePath: string;
+  }): Promise<ProviderCatalogSnapshot>;
+  subscribeAntigravityAuthEvents(
+    onEvent: (event: AntigravityAuthEvent) => void,
+  ): Promise<UnlistenFn>;
+  subscribeProviderAuthChanged(
+    onEvent: (event: ProviderAuthChangedEvent) => void,
+  ): Promise<UnlistenFn>;
+  inspectProviderInstallPlan(params: {
+    driver: string;
+    instanceId?: string | null;
+  }): Promise<InstallPlan>;
+  startProviderInstall(params: {
+    driver: string;
+    instanceId?: string | null;
+  }): Promise<InstallTaskHandle>;
+  startProviderUpgrade(params: {
+    driver: string;
+    instanceId?: string | null;
+  }): Promise<InstallTaskHandle>;
+  cancelProviderInstall(taskId: string): Promise<boolean>;
+  getProviderInstallStatus(): Promise<InstallerSnapshot>;
+  subscribeProviderInstallProgress(
+    onEvent: (event: ProviderInstallProgressEvent) => void,
+  ): Promise<UnlistenFn>;
   pickProviderExecutable(): Promise<string | null>;
   pickWorkspaceDirectory(): Promise<string | null>;
   pickAttachments(): Promise<string[]>;

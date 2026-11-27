@@ -2,17 +2,32 @@
 // the orchestration core and protocol adapters jointly depend on. The contract crate has no
 // protocol or persistence dependencies; Cargo enforces the dependency direction, with the
 // core and adapters meeting only here.
+pub mod instances;
 pub mod util;
 
-use std::{collections::BTreeMap, future::Future, path::PathBuf, pin::Pin};
+use std::{collections::BTreeMap, fmt, future::Future, path::PathBuf, pin::Pin};
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use ts_rs::TS;
 use uuid::Uuid;
 
+pub use instances::{
+    AcpDistributionKind, AcpInstanceConfig, AcpSourceKind, AntigravityAuthMethod,
+    AntigravityInstanceConfig, BUILTIN_DRIVER_KINDS, ClaudeInstanceConfig, CodexInstanceConfig,
+    CreateProviderInstanceInput, MAX_ACP_COMMAND_ARGS, MAX_CONFIG_PATH_LEN,
+    MAX_CUSTOM_MODELS_PER_INSTANCE, MAX_DISPLAY_NAME_CHARS, MAX_ENV_VAR_NAME_LEN,
+    MAX_ENV_VARS_PER_INSTANCE, MAX_INSTANCE_ID_LEN, MAX_PROVIDER_INSTANCES, OpenCodeInstanceConfig,
+    PiInstanceConfig, ProviderAccentColor, ProviderDriverConfig, ProviderDriverKind,
+    ProviderEnvVarEntry, ProviderEnvVarPatch, ProviderInstanceConfig, ProviderInstanceResolver,
+    ResolvedProviderInstance, ResolvedRuntimeContext, SECRET_REF_PREFIX, SecretFieldPatch,
+    UpdateProviderInstanceInput, compute_config_fingerprint, default_builtin_instances,
+    is_valid_env_var_name, is_valid_instance_id, is_valid_secret_ref,
+    validate_provider_instance_config,
+};
+
 // Contract export file name: this crate's #[ts(export)] types merge into bindings/contracts.ts.
-const CONTRACTS_FILE: &str = "contracts.ts";
+pub(crate) const CONTRACTS_FILE: &str = "contracts.ts";
 
 pub type ProviderFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
@@ -203,21 +218,81 @@ pub struct ProviderSession {
     pub events: mpsc::Receiver<ProviderEvent>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, TS)]
+/// Secret-free provider connection settings serialized across IPC and SQLite, paired with an
+/// ephemeral `runtime` context hydrated server-side immediately before invoking an adapter.
+#[derive(Clone, Default, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = CONTRACTS_FILE)]
 pub struct ProviderSettings {
     pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance_id: Option<String>,
     #[ts(type = "string | null")]
     pub executable_path: Option<PathBuf>,
     pub server_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver_config: Option<ProviderDriverConfig>,
+    /// Server-side hydrated secrets, environment variables, and `data_dir`.
+    /// Never serialized to JSON, SQLite, or IPC, and redacted in `Debug`.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub runtime: ResolvedRuntimeContext,
 }
 
-#[derive(Clone, Copy, Debug, Default, Serialize, TS)]
+impl ProviderSettings {
+    /// Builds minimal provider settings targeting `provider` with no path or runtime overrides.
+    pub fn new(provider: impl Into<String>) -> Self {
+        Self {
+            provider: provider.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Returns the effective canonical instance identifier, falling back to `provider`.
+    pub fn effective_instance_id(&self) -> &str {
+        self.instance_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .unwrap_or(&self.provider)
+    }
+
+    /// Returns a secret-free copy with `runtime` cleared for persistence or IPC responses.
+    pub fn sanitized(&self) -> Self {
+        Self {
+            provider: self.provider.clone(),
+            instance_id: self.instance_id.clone(),
+            executable_path: self.executable_path.clone(),
+            server_url: self.server_url.clone(),
+            driver_config: self
+                .driver_config
+                .as_ref()
+                .map(ProviderDriverConfig::without_secret_refs),
+            runtime: ResolvedRuntimeContext::default(),
+        }
+    }
+}
+
+impl fmt::Debug for ProviderSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProviderSettings")
+            .field("provider", &self.provider)
+            .field("instance_id", &self.instance_id)
+            .field("executable_path", &self.executable_path)
+            .field("server_url", &self.server_url)
+            .field("driver_config", &self.driver_config)
+            .field("runtime", &self.runtime)
+            .finish()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = CONTRACTS_FILE)]
 pub struct ProviderCapabilities {
     pub text_streaming: bool,
+    #[serde(default)]
+    pub tool_progress: bool,
     pub interrupt: bool,
     pub approval: bool,
     pub question: bool,
@@ -331,8 +406,31 @@ pub enum ProviderAuthStatus {
     },
 }
 
+/// Severity classification for one structured provider readiness diagnostic item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum ProviderDiagnosticSeverity {
+    Info,
+    Warning,
+    Error,
+}
+
+/// Structured readiness diagnostic emitted by provider probes (e.g. Claude Node/Bridge/CLI checks,
+/// OpenCode 1.x upgrade guidance, Pi launchArgs validation, or Antigravity profile warnings).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct ProviderDiagnosticItem {
+    pub code: String,
+    pub severity: ProviderDiagnosticSeverity,
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
 /// Probe result separating CLI executable availability from account login status.
-/// Only `Available` carries version, resolved path, and independent authentication state.
+/// Only `Available` carries version, resolved path, independent auth state, and optional negotiated capabilities.
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(
     tag = "status",
@@ -346,10 +444,41 @@ pub enum ProviderStatus {
         #[ts(type = "string | null")]
         executable_path: Option<PathBuf>,
         auth: ProviderAuthStatus,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        diagnostics: Option<Vec<ProviderDiagnosticItem>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        capabilities: Option<ProviderCapabilities>,
     },
     Unavailable {
         reason: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        diagnostics: Option<Vec<ProviderDiagnosticItem>>,
     },
+}
+
+impl ProviderStatus {
+    /// Builds a basic `Available` status without extra diagnostics or capability overrides.
+    pub fn available(
+        version: impl Into<String>,
+        executable_path: Option<PathBuf>,
+        auth: ProviderAuthStatus,
+    ) -> Self {
+        Self::Available {
+            version: version.into(),
+            executable_path,
+            auth,
+            diagnostics: None,
+            capabilities: None,
+        }
+    }
+
+    /// Builds a basic `Unavailable` status without structured diagnostic items.
+    pub fn unavailable(reason: impl Into<String>) -> Self {
+        Self::Unavailable {
+            reason: reason.into(),
+            diagnostics: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
@@ -745,6 +874,9 @@ pub enum ProviderEvent {
         models: Option<Vec<ModelInfo>>,
         #[serde(default)]
         slash_commands: Option<Vec<SlashCommandInfo>>,
+    },
+    CapabilitiesUpdated {
+        capabilities: ProviderCapabilities,
     },
     Disconnected {
         reason: String,

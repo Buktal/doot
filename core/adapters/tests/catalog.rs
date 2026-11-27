@@ -1,51 +1,52 @@
-// Catalog acceptance: the built-in list is complete with unique IDs; a new ACP declaration joins the assembled set and is listed, probed, started, and resumed under its own provider ID.
+//! Catalog acceptance: verifies the converged 6-driver catalog (5 built-ins + 1 generic `acp`),
+//! confirms the deleted 17 hardcoded ACP vendor declarations are absent, and replays a full
+//! protocol round trip through the generic `acp` driver.
+
 use std::{path::Path, path::PathBuf, sync::Arc};
 
-use doot_adapter_acp::{AcpAdapter, AcpAgentDef};
-use doot_adapters::{ACP_AGENTS, builtin_adapters};
+use doot_adapter_acp::AcpAdapter;
+use doot_adapters::{ALL_DRIVERS, BUILTIN_DRIVERS, builtin_adapters};
 use doot_agent_runtime::AgentRuntime;
 use doot_provider_api::ProviderAdapter;
 use doot_runtime_testing::protocol_round_trip;
 
+/// Verifies `builtin_adapters` exposes exactly the 5 built-ins + 1 generic `acp` driver without conflicts.
 #[test]
-fn catalog_lists_native_and_acp_providers_without_id_conflicts() {
+fn catalog_converges_to_five_builtins_and_one_generic_acp_driver() {
     let adapters = builtin_adapters(PathBuf::from("claude-bridge.mjs"));
     let mut ids: Vec<_> = adapters
         .iter()
         .map(|adapter| adapter.description().id)
         .collect();
     ids.sort();
-    let expected = 4 + ACP_AGENTS.len();
-    assert_eq!(ids.len(), expected);
-    // IDs are globally unique: the runtime indexes by provider ID, so duplicates would make later registrations unreachable.
-    ids.dedup();
-    assert_eq!(ids.len(), expected);
-    for id in ["claude", "codex", "opencode", "pi"] {
-        assert!(ids.contains(&id), "missing native provider {id}");
+    assert_eq!(ids, vec!["acp", "antigravity", "claude", "codex", "opencode", "pi"]);
+    assert_eq!(BUILTIN_DRIVERS.len(), 5);
+    assert_eq!(ALL_DRIVERS.len(), 6);
+
+    // Ensure deleted legacy 17-vendor ACP entries are completely gone from the runtime registry.
+    for removed in ["goose", "gemini", "cursor", "cline", "kilo", "qwen", "kiro"] {
+        assert!(!ids.contains(&removed), "legacy ACP vendor {removed} must be removed");
     }
 }
 
-// The peer is a node script fixture (shared with the acp work package) and depends on system Node.
+/// Verifies the generic `acp` driver registers cleanly alongside built-ins and passes protocol round-trip.
 #[tokio::test]
-async fn new_acp_declaration_serves_an_independent_provider_id() {
-    static EXTRA: AcpAgentDef = AcpAgentDef::standard("acp-extra", "Extra ACP Agent", "node", &[]);
-    let extra: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::new(&EXTRA));
-
-    // The new declaration joins the catalog's assembled set: the runtime lists it without conflicting with built-in providers.
+async fn generic_acp_driver_serves_runtime_and_completes_protocol_round_trip() {
     let folder = tempfile::tempdir().unwrap();
-    let mut assembled = builtin_adapters(PathBuf::from("claude-bridge.mjs"));
-    assembled.push(extra.clone());
+    let assembled = builtin_adapters(PathBuf::from("claude-bridge.mjs"));
     let runtime = AgentRuntime::open(&folder.path().join("runtime.sqlite3"), assembled).unwrap();
     let ids: Vec<_> = runtime
         .providers()
         .iter()
         .map(|description| description.id)
         .collect();
-    assert!(ids.contains(&"acp-extra"));
+    assert!(ids.contains(&"acp"));
+    assert!(ids.contains(&"antigravity"));
     assert!(ids.contains(&"opencode"));
     drop(runtime);
 
-    // Probing, two-stage interactions, interrupt, and restart recovery complete under the declaration's independent provider ID.
+    // Probing, two-stage interactions, interrupt, and restart recovery complete under generic `acp`.
+    let acp: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::generic());
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("acp/tests/fixtures/acp.js");
-    protocol_round_trip(extra, &fixture).await;
+    protocol_round_trip(acp, &fixture).await;
 }

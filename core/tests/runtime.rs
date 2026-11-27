@@ -42,11 +42,7 @@ impl ProviderAdapter for ReplayAdapter {
     }
 
     fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
-        Box::pin(async {
-            ProviderStatus::Unavailable {
-                reason: "replay".into(),
-            }
-        })
+        Box::pin(async { ProviderStatus::unavailable("replay") })
     }
 
     fn connect(&self, context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>> {
@@ -374,8 +370,9 @@ async fn workspace_registration_deduplication_and_relocation() {
             provider: ProviderSettings {
                 provider: "codex".into(),
                 executable_path: Some(dir.path().join("custom-codex")),
-                server_url: None,
+                ..ProviderSettings::default()
             },
+            instance_id: None,
             permission_mode: None,
             model_id: None,
             reasoning_effort: None,
@@ -391,11 +388,8 @@ async fn workspace_registration_deduplication_and_relocation() {
     let plain_thread = runtime
         .create_thread(CreateThread {
             workspace: plain_dir.clone(),
-            provider: ProviderSettings {
-                provider: "codex".into(),
-                executable_path: None,
-                server_url: None,
-            },
+            provider: ProviderSettings::new("codex"),
+            instance_id: None,
             permission_mode: None,
             model_id: None,
             reasoning_effort: None,
@@ -454,11 +448,7 @@ impl ProviderAdapter for BurstDeltaAdapter {
     }
 
     fn probe(&self, _settings: ProviderSettings) -> ProviderFuture<ProviderStatus> {
-        Box::pin(async {
-            ProviderStatus::Unavailable {
-                reason: "burst".into(),
-            }
-        })
+        Box::pin(async { ProviderStatus::unavailable("burst") })
     }
 
     fn connect(&self, _context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>> {

@@ -18,6 +18,7 @@ import {
 import type {
   ExecutionPlan,
   InteractionRequest,
+  ProviderCapabilities,
   ProviderCatalogSnapshot,
   ProviderDescription,
   StagedAttachment,
@@ -47,6 +48,7 @@ export interface PreviewThreadState {
   turns: Turn[];
   requests: InteractionRequest[];
   plan: ExecutionPlan | null;
+  capabilities: ProviderCapabilities | null;
   itemDetails: Map<string, TurnItemDetail>;
   listeners: Set<(message: StreamMessage) => void>;
   pageMaxTurns: number;
@@ -67,6 +69,7 @@ export const DEFAULT_PREVIEW_PROVIDERS: readonly ProviderDescription[] = [
     supportsServerUrl: false,
     capabilities: {
       textStreaming: true,
+      toolProgress: true,
       interrupt: true,
       approval: true,
       question: true,
@@ -87,6 +90,7 @@ export const DEFAULT_PREVIEW_PROVIDERS: readonly ProviderDescription[] = [
     supportsServerUrl: false,
     capabilities: {
       textStreaming: true,
+      toolProgress: true,
       interrupt: true,
       approval: true,
       question: true,
@@ -107,6 +111,7 @@ export const DEFAULT_PREVIEW_PROVIDERS: readonly ProviderDescription[] = [
     supportsServerUrl: false,
     capabilities: {
       textStreaming: true,
+      toolProgress: true,
       interrupt: true,
       approval: true,
       question: false,
@@ -119,6 +124,69 @@ export const DEFAULT_PREVIEW_PROVIDERS: readonly ProviderDescription[] = [
       slashCommands: true,
       hotSwitchModel: true,
       hotSwitchPermission: true,
+    },
+  },
+  {
+    id: "opencode",
+    name: "OpenCode",
+    supportsServerUrl: true,
+    capabilities: {
+      textStreaming: true,
+      toolProgress: true,
+      interrupt: true,
+      approval: true,
+      question: true,
+      resume: true,
+      imageInline: true,
+      pdfInline: false,
+      maxInlineAttachmentBytes: 10 * 1024 * 1024,
+      maxInlineTotalBytes: 20 * 1024 * 1024,
+      modelCatalog: true,
+      slashCommands: true,
+      hotSwitchModel: true,
+      hotSwitchPermission: true,
+    },
+  },
+  {
+    id: "pi",
+    name: "Pi",
+    supportsServerUrl: false,
+    capabilities: {
+      textStreaming: true,
+      toolProgress: true,
+      interrupt: true,
+      approval: true,
+      question: true,
+      resume: true,
+      imageInline: true,
+      pdfInline: false,
+      maxInlineAttachmentBytes: 10 * 1024 * 1024,
+      maxInlineTotalBytes: 20 * 1024 * 1024,
+      modelCatalog: true,
+      slashCommands: true,
+      hotSwitchModel: true,
+      hotSwitchPermission: false,
+    },
+  },
+  {
+    id: "acp",
+    name: "ACP Agent",
+    supportsServerUrl: false,
+    capabilities: {
+      textStreaming: true,
+      toolProgress: false,
+      interrupt: true,
+      approval: true,
+      question: false,
+      resume: false,
+      imageInline: false,
+      pdfInline: false,
+      maxInlineAttachmentBytes: null,
+      maxInlineTotalBytes: null,
+      modelCatalog: false,
+      slashCommands: false,
+      hotSwitchModel: false,
+      hotSwitchPermission: false,
     },
   },
 ];
@@ -219,6 +287,7 @@ function clonePreviewSnapshotFields(snapshot: ThreadSnapshot): {
   turns: Turn[];
   requests: InteractionRequest[];
   plan: ExecutionPlan | null;
+  capabilities: ProviderCapabilities | null;
 } {
   return {
     seq: snapshot.seq,
@@ -227,6 +296,7 @@ function clonePreviewSnapshotFields(snapshot: ThreadSnapshot): {
     plan: snapshot.plan
       ? { ...snapshot.plan, steps: [...snapshot.plan.steps] }
       : null,
+    capabilities: snapshot.capabilities ? { ...snapshot.capabilities } : null,
   };
 }
 
@@ -239,6 +309,7 @@ export function getPreviewThreadState(threadId: string): PreviewThreadState {
       turns: [],
       requests: [],
       plan: null,
+      capabilities: null,
       itemDetails: new Map(),
       listeners: new Set(),
       pageMaxTurns: HISTORY_PAGE_MAX_TURNS,
@@ -306,6 +377,7 @@ export function buildPreviewSnapshot(threadId: string): ThreadSnapshot {
     turns: selected,
     requests: state.requests.map((request) => ({ ...request })),
     plan: state.plan ? { ...state.plan, steps: [...state.plan.steps] } : null,
+    capabilities: state.capabilities ? { ...state.capabilities } : null,
     olderCursor:
       hasMoreHistory && oldestTurn
         ? encodePreviewCursor(startIndex, oldestTurn.id)

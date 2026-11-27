@@ -29,7 +29,10 @@ import {
   resolveEffectiveReasoningEffort,
   resolveProviderSeedExecutionSettings,
 } from "./modelCatalogUtils";
-import { clearRendererCatalogCache } from "./useProviderCatalog";
+import {
+  buildProviderCatalogQueryKey,
+  clearRendererCatalogCache,
+} from "./useProviderCatalog";
 
 const SAMPLE_MODELS: readonly ModelInfo[] = [
   {
@@ -299,5 +302,55 @@ describe("ModelPickerContent & ModelPickerPopover rendering", () => {
     );
     expect(triggerHtml).toContain('data-testid="model-picker-trigger"');
     expect(triggerHtml).toContain('data-model-id="default"');
+  });
+
+  test("catalog query keys isolate distinct instances of the same driver and driverConfig changes", () => {
+    const keyWork = buildProviderCatalogQueryKey(
+      {
+        provider: "claude",
+        instanceId: "claude-work",
+        executablePath: null,
+        serverUrl: null,
+        driverConfig: {
+          driver: "claude",
+          binaryPath: null,
+          homePath: "/profiles/work",
+          customModels: [],
+        },
+      },
+      "/repo",
+    );
+    const keyPersonal = buildProviderCatalogQueryKey(
+      {
+        provider: "claude",
+        instanceId: "claude-personal",
+        executablePath: null,
+        serverUrl: null,
+        driverConfig: {
+          driver: "claude",
+          binaryPath: null,
+          homePath: "/profiles/work",
+          customModels: [],
+        },
+      },
+      "/repo",
+    );
+    const keyWorkChanged = buildProviderCatalogQueryKey(
+      {
+        provider: "claude",
+        instanceId: "claude-work",
+        executablePath: null,
+        serverUrl: null,
+        driverConfig: {
+          driver: "claude",
+          binaryPath: null,
+          homePath: "/profiles/work-v2",
+          customModels: [],
+        },
+      },
+      "/repo",
+    );
+    expect(keyWork).not.toEqual(keyPersonal);
+    expect(keyWork).not.toEqual(keyWorkChanged);
   });
 });

@@ -22,8 +22,9 @@ use uuid::Uuid;
 use crate::{
     RuntimeError,
     model::{
-        ExecutionPlan, FailureDetail, PermissionMode, PlanStep, ProviderSettings, ReconciledTurn,
-        Thread, Turn, TurnAttachmentMeta, TurnItem, TurnItemDetail, TurnStatus, WorkspaceReference,
+        ExecutionPlan, FailureDetail, PermissionMode, PlanStep, ProviderAccentColor,
+        ProviderDriverConfig, ProviderSettings, ReconciledTurn, ResolvedRuntimeContext, Thread,
+        Turn, TurnAttachmentMeta, TurnItem, TurnItemDetail, TurnStatus, WorkspaceReference,
     },
     turn::{extract_item_detail, hydrate_turn_items},
     workspace::CanonicalWorkspace,
@@ -65,7 +66,8 @@ pub(super) const THREAD_TITLE_SQL: &str = "COALESCE(
 
 /// Shared SQL projection selecting all `Thread` columns from `threads t`.
 pub(super) const THREAD_SELECT: &str = "SELECT t.id, t.workspace_id, t.workspace, t.provider, t.executable_path, t.native_session,
-     t.server_url, t.permission_mode, t.model_id, t.reasoning_effort,
+     t.server_url, t.instance_id, t.instance_display_name, t.instance_accent_color, t.instance_config_snapshot,
+     t.permission_mode, t.model_id, t.reasoning_effort,
      t.title_locked, t.pinned_at, t.archived_at, t.created_at, t.updated_at,
      COALESCE(
          t.title,
@@ -304,9 +306,16 @@ impl Store {
             let stored = upsert_workspace_in_tx(&tx, canonical, now_ms)?;
             thread.workspace_id = Some(stored.id);
         }
+        let sanitized_snapshot = thread
+            .provider
+            .driver_config
+            .as_ref()
+            .map(|cfg| serde_json::to_string(&cfg.without_secret_refs()))
+            .transpose()
+            .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
         tx.execute(
-            "INSERT INTO threads (id, workspace_id, workspace, provider, executable_path, server_url, permission_mode, model_id, reasoning_effort, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO threads (id, workspace_id, workspace, provider, executable_path, server_url, instance_id, instance_display_name, instance_accent_color, instance_config_snapshot, permission_mode, model_id, reasoning_effort, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 thread.id,
                 thread.workspace_id,
@@ -319,6 +328,10 @@ impl Store {
                     .map(|path| path.to_str().ok_or(RuntimeError::InvalidPath))
                     .transpose()?,
                 thread.provider.server_url,
+                thread.instance_id,
+                thread.instance_display_name,
+                thread.instance_accent_color.map(ProviderAccentColor::as_str),
+                sanitized_snapshot,
                 thread.permission_mode.as_str(),
                 thread.model_id,
                 thread.reasoning_effort,
@@ -758,17 +771,36 @@ pub(super) fn read_thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
     let permission_raw: String = row.get("permission_mode")?;
     let permission_mode =
         PermissionMode::parse(&permission_raw).ok_or(rusqlite::types::FromSqlError::InvalidType)?;
+    let provider_id: String = row.get("provider")?;
+    let instance_id = row
+        .get::<_, Option<String>>("instance_id")?
+        .filter(|id| !id.trim().is_empty())
+        .unwrap_or_else(|| provider_id.clone());
+    let instance_accent_color = row
+        .get::<_, Option<String>>("instance_accent_color")?
+        .as_deref()
+        .and_then(ProviderAccentColor::parse);
+    let driver_config = row
+        .get::<_, Option<String>>("instance_config_snapshot")?
+        .and_then(|json| serde_json::from_str::<ProviderDriverConfig>(&json).ok());
     Ok(Thread {
         id: row.get("id")?,
         workspace_id: row.get("workspace_id")?,
         workspace: row.get::<_, String>("workspace")?.into(),
         provider: ProviderSettings {
-            provider: row.get("provider")?,
+            provider: provider_id,
+            instance_id: Some(instance_id.clone()),
             executable_path: row
                 .get::<_, Option<String>>("executable_path")?
                 .map(Into::into),
             server_url: row.get("server_url")?,
+            driver_config,
+            runtime: ResolvedRuntimeContext::default(),
         },
+        instance_id,
+        instance_display_name: row.get("instance_display_name")?,
+        instance_accent_color,
+        instance_deleted: false,
         title: row.get("title")?,
         title_locked: row.get::<_, i64>("title_locked")? != 0,
         native_session: row.get("native_session")?,

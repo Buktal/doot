@@ -1,102 +1,87 @@
+//! OpenCode 2.x interactive approval (`permission.asked`) and structured form (`form.created`)
+//! translation and reply delivery.
+
 use std::collections::BTreeMap;
 
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use super::http::{Endpoint, Generation};
+use super::http::Endpoint;
 use doot_adapter_support::session;
 use doot_provider_api::{
     Interaction, InteractionOption, InteractionReply, Question, QuestionAnswer,
 };
 
-pub(super) struct PendingRequest {
-    pub id: String,
+/// Pending native OpenCode 2.x permission or form request awaiting a user reply.
+pub(crate) struct PendingRequest {
+    pub(crate) id: String,
     kind: Kind,
 }
 
 enum Kind {
     Permission,
-    Question(Vec<Question>),
+    Form(Vec<Question>),
 }
 
-pub(super) fn decode(
-    event: &str,
-    data: &Value,
-    generation: Generation,
-) -> Option<(Interaction, PendingRequest)> {
-    if event == "permission.asked" {
-        let id = data["id"].as_str()?.into();
-        let (action, resources) = match generation {
-            Generation::V1 => (&data["permission"], &data["patterns"]),
-            Generation::V2 => (&data["action"], &data["resources"]),
-        };
-        let detail = resources
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect::<Vec<_>>()
-            .join("\n");
-        let interaction = Interaction::Approval {
-            title: action.as_str().unwrap_or("工具调用").into(),
-            detail,
-            options: vec![
-                session::option("once", "允许一次", None),
-                session::option("reject", "拒绝", None),
-            ],
-        };
-        return Some((
-            interaction,
-            PendingRequest {
-                id,
-                kind: Kind::Permission,
-            },
-        ));
+/// Decodes an OpenCode 2.x `permission.asked` event into an approval interaction.
+pub(crate) fn decode_permission(data: &Value) -> Option<(Interaction, PendingRequest)> {
+    let id = data["id"].as_str()?.trim();
+    if id.is_empty() {
+        return None;
     }
-    let (id, questions) = match generation {
-        Generation::V1 => {
-            let id = data["id"].as_str()?;
-            let questions = data["questions"]
-                .as_array()?
-                .iter()
-                .enumerate()
-                .map(|(index, item)| {
-                    Some(Question {
-                        id: index.to_string(),
-                        prompt: item["question"].as_str()?.into(),
-                        options: options(&item["options"], "label"),
-                        multiple: item["multiple"].as_bool().unwrap_or(false),
-                        allows_text: item["custom"].as_bool().unwrap_or(true),
-                        sensitive: false,
-                    })
-                })
-                .collect::<Option<Vec<_>>>()?;
-            (id, questions)
-        }
-        Generation::V2 => {
-            let form = &data["form"];
-            let id = form["id"].as_str()?;
-            let questions = form["fields"]
-                .as_array()?
-                .iter()
-                .map(|item| {
-                    let choices = options(&item["options"], "value");
-                    Some(Question {
-                        id: item["key"].as_str()?.into(),
-                        prompt: item["description"]
-                            .as_str()
-                            .or_else(|| item["title"].as_str())?
-                            .into(),
-                        allows_text: item["custom"].as_bool().unwrap_or(choices.is_empty()),
-                        options: choices,
-                        multiple: item["type"] == "array" || item["multiple"] == true,
-                        sensitive: false,
-                    })
-                })
-                .collect::<Option<Vec<_>>>()?;
-            (id, questions)
-        }
+    let action = data["action"].as_str().unwrap_or("工具调用");
+    let resources = extract_resources(data);
+    let detail = resources.join("\n");
+    let mut options = vec![session::option("once", "允许一次", None)];
+    if data["save"]
+        .as_array()
+        .is_some_and(|items| !items.is_empty())
+    {
+        options.push(session::option("always", "本会话允许", None));
+    }
+    options.push(session::option("reject", "拒绝", None));
+
+    let interaction = Interaction::Approval {
+        title: action.into(),
+        detail,
+        options,
     };
+    Some((
+        interaction,
+        PendingRequest {
+            id: id.into(),
+            kind: Kind::Permission,
+        },
+    ))
+}
+
+/// Decodes an OpenCode 2.x `form.created` event into a structured question interaction.
+pub(crate) fn decode_form(data: &Value) -> Option<(Interaction, PendingRequest)> {
+    let form = &data["form"];
+    let id = form["id"].as_str()?.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let questions = form["fields"]
+        .as_array()?
+        .iter()
+        .map(|item| {
+            let choices = decode_options(&item["options"]);
+            let multiple = matches!(item["type"].as_str(), Some("array" | "multiselect"))
+                || item["multiple"].as_bool().unwrap_or(false);
+            Some(Question {
+                id: item["key"].as_str()?.into(),
+                prompt: item["description"]
+                    .as_str()
+                    .or_else(|| item["title"].as_str())?
+                    .into(),
+                allows_text: item["custom"].as_bool().unwrap_or(choices.is_empty()),
+                options: choices,
+                multiple,
+                sensitive: false,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
     if questions.is_empty() {
         return None;
     }
@@ -106,98 +91,119 @@ pub(super) fn decode(
         },
         PendingRequest {
             id: id.into(),
-            kind: Kind::Question(questions),
+            kind: Kind::Form(questions),
         },
     ))
 }
 
-fn options(value: &Value, id: &str) -> Vec<InteractionOption> {
+/// Extracts string resource patterns/paths from a `permission.asked` payload.
+pub(crate) fn extract_resources(data: &Value) -> Vec<String> {
+    data["resources"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+/// Sends a direct OpenCode 2.x permission reply (`once`, `always`, or `reject` with optional message).
+pub(crate) async fn reply_permission(
+    api: &Endpoint,
+    session_id: &str,
+    request_id: &str,
+    decision: &str,
+    message: Option<&str>,
+) -> Result<(), String> {
+    let mut body = json!({ "decision": decision });
+    if let Some(msg) = message.filter(|m| !m.is_empty()) {
+        body["message"] = json!(msg);
+    }
+    api.call(
+        Method::POST,
+        &["api", "session", session_id, "permission", request_id, "reply"],
+        Some(body),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Delivers a user's `InteractionReply` for a pending OpenCode 2.x permission or form request.
+pub(crate) async fn reply(
+    api: &Endpoint,
+    session_id: &str,
+    request: PendingRequest,
+    reply: InteractionReply,
+) -> Result<(), String> {
+    let id = request.id.as_str();
+    match request.kind {
+        Kind::Permission => {
+            let decision = match reply {
+                InteractionReply::Choose { option_id } => match option_id.as_str() {
+                    "once" | "always" | "reject" => option_id,
+                    _ => "reject".into(),
+                },
+                _ => "reject".into(),
+            };
+            let message = (decision == "reject").then_some("The user declined this request.");
+            reply_permission(api, session_id, id, &decision, message).await
+        }
+        Kind::Form(questions) => match reply {
+            InteractionReply::Answer { mut answers } => {
+                let answer = questions
+                    .into_iter()
+                    .filter_map(|question| {
+                        let key = question.id;
+                        let values = selected_values(answers.remove(&key));
+                        let value = if question.multiple {
+                            json!(values)
+                        } else {
+                            json!(values.into_iter().next()?)
+                        };
+                        Some((key, value))
+                    })
+                    .collect::<BTreeMap<_, _>>();
+                api.call(
+                    Method::POST,
+                    &["api", "session", session_id, "form", id, "reply"],
+                    Some(json!({ "answer": answer })),
+                )
+                .await?;
+                Ok(())
+            }
+            _ => {
+                api.call(
+                    Method::DELETE,
+                    &["api", "session", session_id, "form", id],
+                    None,
+                )
+                .await?;
+                Ok(())
+            }
+        },
+    }
+}
+
+/// Decodes OpenCode 2.x form field choices into Doot `InteractionOption` items.
+fn decode_options(value: &Value) -> Vec<InteractionOption> {
     value
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|choice| {
+            let id = choice["value"].as_str()?;
+            let label = choice["label"].as_str().unwrap_or(id);
             Some(session::option(
-                choice[id].as_str()?,
-                choice["label"].as_str()?,
+                id,
+                label,
                 choice["description"].as_str(),
             ))
         })
         .collect()
 }
 
-pub(super) async fn reply(
-    api: &Endpoint,
-    session: &str,
-    generation: Generation,
-    request: PendingRequest,
-    reply: InteractionReply,
-) -> Result<(), String> {
-    let id = request.id.as_str();
-    let (method, path, body) = match request.kind {
-        Kind::Permission => {
-            let choice = match reply {
-                InteractionReply::Choose { option_id } => option_id,
-                _ => "reject".into(),
-            };
-            match generation {
-                Generation::V1 => (
-                    Method::POST,
-                    vec!["permission", id, "reply"],
-                    Some(json!({ "reply": choice })),
-                ),
-                Generation::V2 => (
-                    Method::POST,
-                    vec!["api", "session", session, "permission", id, "reply"],
-                    Some(json!({ "decision": choice })),
-                ),
-            }
-        }
-        Kind::Question(questions) => match (generation, reply) {
-            (Generation::V1, InteractionReply::Answer { mut answers }) => {
-                let answers = questions
-                    .into_iter()
-                    .map(|question| selected(answers.remove(&question.id)))
-                    .collect::<Vec<_>>();
-                (
-                    Method::POST,
-                    vec!["question", id, "reply"],
-                    Some(json!({ "answers": answers })),
-                )
-            }
-            (Generation::V1, _) => (Method::POST, vec!["question", id, "reject"], None),
-            (Generation::V2, InteractionReply::Answer { mut answers }) => {
-                let answer = questions
-                    .into_iter()
-                    .filter_map(|question| {
-                        let id = question.id;
-                        let values = selected(answers.remove(&id));
-                        let value = if question.multiple {
-                            json!(values)
-                        } else {
-                            json!(values.into_iter().next()?)
-                        };
-                        Some((id, value))
-                    })
-                    .collect::<BTreeMap<_, _>>();
-                (
-                    Method::POST,
-                    vec!["api", "session", session, "form", id, "reply"],
-                    Some(json!({ "answer": answer })),
-                )
-            }
-            (Generation::V2, _) => (
-                Method::DELETE,
-                vec!["api", "session", session, "form", id],
-                None,
-            ),
-        },
-    };
-    api.call(method, &path, body).await?;
-    Ok(())
-}
-
-fn selected(answer: Option<QuestionAnswer>) -> Vec<String> {
+/// Normalizes a `QuestionAnswer` into a flat list of selected choice IDs or text strings.
+fn selected_values(answer: Option<QuestionAnswer>) -> Vec<String> {
     match answer {
         Some(QuestionAnswer::Choices { option_ids }) => option_ids,
         Some(QuestionAnswer::Text { text }) => vec![text],
