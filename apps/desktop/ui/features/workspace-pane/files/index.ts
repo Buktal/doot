@@ -11,6 +11,12 @@ export {
   splitBreadcrumbSegments,
 } from "./filePreviewModel";
 export {
+  createWorkspaceFilePreviewStore,
+  type LoadFilePreviewParams,
+  type WorkspaceFilePreviewStoreState,
+  type WorkspaceFilePreviewTransport,
+} from "./filePreviewStore";
+export {
   type GitFileStatusKind,
   joinWorkspaceAbsolutePath,
   MAX_WATCHED_EXPANDED_DIRS,
