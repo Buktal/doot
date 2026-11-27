@@ -57,6 +57,16 @@ pub enum RuntimeError {
     AttachmentInvalid(String),
     #[error("包含无效的工作区引用，请移除或恢复目标文件后重试")]
     InvalidWorkspaceReference,
+    #[error("工作区路径越界或包含不允许访问的路径")]
+    InvalidWorkspacePath,
+    #[error("找不到指定的工作区文件或目录")]
+    WorkspaceEntryNotFound,
+    #[error("目标路径不是目录")]
+    WorkspacePathNotDirectory,
+    #[error("目标路径不是文件")]
+    WorkspacePathNotFile,
+    #[error("无法读取指定的工作区文件或目录")]
+    WorkspaceEntryUnreadable,
     #[error("命令 ID 已用于其他消息")]
     CommandConflict,
     #[error("请选择有效的工作目录")]
@@ -114,6 +124,11 @@ impl RuntimeError {
             Self::AttachmentCancelled => "已取消附件接入",
             Self::AttachmentInvalid(_) => "附件无效或无法读取",
             Self::InvalidWorkspaceReference => "工作区引用无效",
+            Self::InvalidWorkspacePath => "工作区路径无效或越界",
+            Self::WorkspaceEntryNotFound => "工作区文件或目录不存在",
+            Self::WorkspacePathNotDirectory => "目标路径不是目录",
+            Self::WorkspacePathNotFile => "目标路径不是文件",
+            Self::WorkspaceEntryUnreadable => "无法读取工作区文件或目录",
             Self::CommandConflict => "命令 ID 已用于其他消息",
             Self::WorkspaceNotFound => "请选择有效的工作目录",
             Self::WorkspaceHasThreads => "该工作区仍有会话，无法直接移除",

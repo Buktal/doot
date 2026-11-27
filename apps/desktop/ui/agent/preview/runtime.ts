@@ -71,6 +71,8 @@ import {
 } from "./threads";
 import {
   normalizePreviewPathKey,
+  previewListWorkspaceDirectory,
+  previewReadWorkspaceFilePreview,
   previewSearchWorkspaceFiles,
   previewValidateWorkspaceReferences,
 } from "./workspaceFiles";
@@ -91,6 +93,8 @@ export {
   previewListProviderCatalog,
   previewListProviders,
   previewListThreads,
+  previewListWorkspaceDirectory,
+  previewReadWorkspaceFilePreview,
   previewRenameThread,
   previewRestoreThread,
   previewSearchThreads,

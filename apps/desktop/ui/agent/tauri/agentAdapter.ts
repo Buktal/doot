@@ -23,6 +23,8 @@ import type {
   ThreadSnapshot,
   TurnItemDetail,
   Workspace,
+  WorkspaceDirectoryListing,
+  WorkspaceFilePreview,
   WorkspaceFileSearchResponse,
   WorkspaceReferenceValidation,
 } from "../types";
@@ -90,6 +92,16 @@ export const tauriAgentAdapter: AgentTransport = {
         references: params.references,
       },
     ),
+  listWorkspaceDirectory: (params) =>
+    invoke<WorkspaceDirectoryListing>("agent_list_workspace_directory", {
+      workspaceId: params.workspaceId,
+      relativeDir: params.relativeDir ?? null,
+    }),
+  readWorkspaceFilePreview: (params) =>
+    invoke<WorkspaceFilePreview>("agent_read_workspace_file_preview", {
+      workspaceId: params.workspaceId,
+      relativePath: params.relativePath,
+    }),
   listThreads: () => invoke<Thread[]>("agent_threads"),
   searchThreads: (query) =>
     invoke<ThreadSearchResponse>("agent_search_threads", { query }),

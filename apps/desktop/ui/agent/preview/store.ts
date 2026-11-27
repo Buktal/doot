@@ -31,6 +31,7 @@ import type {
   TurnItemDetail,
   Workspace,
   WorkspaceFileEntry,
+  WorkspaceFilePreview,
   WorkspaceReferenceIssue,
 } from "../types";
 import { encodePreviewCursor, selectPreviewTurnsBackward } from "./history";
@@ -202,6 +203,7 @@ export const previewStore = {
   stagedAttachments: new Map<string, StagedAttachment>(),
   claimedPreviews: new Map<string, string>(),
   workspaceFiles: new Map<string, WorkspaceFileEntry[]>(),
+  workspaceFilePreviews: new Map<string, Map<string, WorkspaceFilePreview>>(),
   workspaceReferenceIssues: new Map<
     string,
     Map<string, WorkspaceReferenceIssue>
@@ -458,6 +460,28 @@ export function seedPreviewWorkspaceFiles(
   }
 }
 
+// Seeds bounded read-only file previews for one workspace (keyed by workspaceId or path) in browser preview / tests.
+export function seedPreviewWorkspaceFilePreviews(
+  workspaceKey: string,
+  previews: Record<string, WorkspaceFilePreview>,
+): void {
+  if (isTauri()) return;
+  const key = workspaceKey
+    .trim()
+    .replace(/[\\/]+$/, "")
+    .toLowerCase();
+  const normalized = new Map<string, WorkspaceFilePreview>();
+  for (const [rawPath, preview] of Object.entries(previews)) {
+    const cleanPath = rawPath
+      .trim()
+      .replace(/\\/g, "/")
+      .replace(/^\.\//, "")
+      .replace(/\/+$/, "");
+    normalized.set(cleanPath, { ...preview });
+  }
+  previewStore.workspaceFilePreviews.set(key, normalized);
+}
+
 // Seeds a deterministic provider catalog snapshot for browser preview and frontend unit tests.
 export function seedPreviewProviderCatalog(
   provider: string,
@@ -515,6 +539,7 @@ export function resetPreviewRuntimeData(): void {
   previewStore.stagedAttachments.clear();
   previewStore.claimedPreviews.clear();
   previewStore.workspaceFiles.clear();
+  previewStore.workspaceFilePreviews.clear();
   previewStore.workspaceReferenceIssues.clear();
   previewStore.providerCatalogs.clear();
   previewStore.providerCatalogFetcher = null;

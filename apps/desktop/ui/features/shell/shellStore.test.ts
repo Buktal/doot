@@ -14,7 +14,13 @@ import {
   truncateDraftToUtf8ByteLimit,
   utf8ByteLength,
 } from "./draftMemory";
-import { useShellStore } from "./shellStore";
+import {
+  clampSidePaneSize,
+  DEFAULT_SIDE_PANE_SIZE,
+  MAX_SIDE_PANE_SIZE,
+  MIN_SIDE_PANE_SIZE,
+  useShellStore,
+} from "./shellStore";
 
 // Resets ephemeral thread state on the singleton shellStore and questionDraftStore between tests.
 function resetEphemeralStores(): void {
@@ -234,5 +240,40 @@ describe("shellStore provider execution defaults persistence and reset-to-Defaul
     // Restore clean preview defaults for subsequent tests.
     seedPreviewSettings({});
     useShellStore.setState({ settings: DEFAULT_DESKTOP_SETTINGS });
+  });
+});
+
+describe("shellStore right sibling side-pane state", () => {
+  test("toggles open state, switches files/changes tabs, and clamps resize width", () => {
+    const store = useShellStore.getState();
+    store.setSidePaneOpen(false);
+    store.setSidePaneTab("files");
+    store.setSidePaneSize(DEFAULT_SIDE_PANE_SIZE);
+
+    expect(useShellStore.getState().sidePaneOpen).toBe(false);
+    expect(useShellStore.getState().sidePaneTab).toBe("files");
+    expect(useShellStore.getState().sidePaneSize).toBe(DEFAULT_SIDE_PANE_SIZE);
+
+    useShellStore.getState().toggleSidePane();
+    expect(useShellStore.getState().sidePaneOpen).toBe(true);
+
+    useShellStore.getState().setSidePaneTab("changes");
+    expect(useShellStore.getState().sidePaneTab).toBe("changes");
+
+    useShellStore.getState().setSidePaneOpen(false);
+    useShellStore.getState().openSidePaneTab("files");
+    expect(useShellStore.getState().sidePaneOpen).toBe(true);
+    expect(useShellStore.getState().sidePaneTab).toBe("files");
+
+    useShellStore.getState().setSidePaneSize(5);
+    expect(useShellStore.getState().sidePaneSize).toBe(MIN_SIDE_PANE_SIZE);
+    useShellStore.getState().setSidePaneSize(95);
+    expect(useShellStore.getState().sidePaneSize).toBe(MAX_SIDE_PANE_SIZE);
+    expect(clampSidePaneSize(Number.NaN)).toBe(DEFAULT_SIDE_PANE_SIZE);
+
+    // Restore clean default state.
+    useShellStore.getState().setSidePaneOpen(false);
+    useShellStore.getState().setSidePaneTab("files");
+    useShellStore.getState().setSidePaneSize(DEFAULT_SIDE_PANE_SIZE);
   });
 });

@@ -477,6 +477,22 @@ export function openExternalUrl(url: string): Promise<void> {
   return resolveShellTransport().openExternalUrl(classified.url);
 }
 
+// Opens a workspace file or directory with the OS default application after enforcing the workspace path boundary.
+export function openWorkspacePath(params: {
+  workspaceId: string;
+  relativePath: string;
+}): Promise<void> {
+  return resolveShellTransport().openWorkspacePath(params);
+}
+
+// Reveals a workspace file or directory in the OS file manager after enforcing the workspace path boundary.
+export function revealWorkspacePath(params: {
+  workspaceId: string;
+  relativePath: string;
+}): Promise<void> {
+  return resolveShellTransport().revealWorkspacePath(params);
+}
+
 // Fetches application version, host OS platform, and writable log directory.
 export function getHostInfo(): Promise<HostInfo> {
   return resolveShellTransport().getHostInfo();

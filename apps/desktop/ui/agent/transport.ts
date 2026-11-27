@@ -54,6 +54,8 @@ import type {
   TurnItemDetail,
   UpdateProviderInstanceInput,
   Workspace,
+  WorkspaceDirectoryListing,
+  WorkspaceFilePreview,
   WorkspaceFileSearchResponse,
   WorkspaceReference,
   WorkspaceReferenceValidation,
@@ -93,6 +95,14 @@ export interface AgentTransport {
     workspacePath: string;
     references: WorkspaceReference[];
   }): Promise<WorkspaceReferenceValidation[]>;
+  listWorkspaceDirectory(params: {
+    workspaceId: string;
+    relativeDir?: string | null;
+  }): Promise<WorkspaceDirectoryListing>;
+  readWorkspaceFilePreview(params: {
+    workspaceId: string;
+    relativePath: string;
+  }): Promise<WorkspaceFilePreview>;
   listThreads(): Promise<Thread[]>;
   searchThreads(query: ThreadSearchQuery): Promise<ThreadSearchResponse>;
   createThread(input: CreateThreadInput): Promise<Thread>;
@@ -226,6 +236,14 @@ export interface ShellTransport {
   ): Promise<UnlistenFn>;
   openProviderDocs(providerId: string): Promise<void>;
   openExternalUrl(validatedUrl: string): Promise<void>;
+  openWorkspacePath(params: {
+    workspaceId: string;
+    relativePath: string;
+  }): Promise<void>;
+  revealWorkspacePath(params: {
+    workspaceId: string;
+    relativePath: string;
+  }): Promise<void>;
   getHostInfo(): Promise<HostInfo>;
   openLocalLogDir(): Promise<void>;
   minimizeWindow(): Promise<void>;
