@@ -10,20 +10,40 @@ import {
   BROWSER_PREVIEW_UNAVAILABLE_REASON,
   HISTORY_PAGE_MAX_BYTES,
   HISTORY_PAGE_MAX_TURNS,
+  MAX_ACTIVE_TERMINALS_GLOBAL,
   MAX_STAGING_CONCURRENCY_PER_SCOPE,
+  MAX_TERMINAL_SHELL_CHARS,
+  MAX_TERMINALS_PER_WORKSPACE,
   MAX_THREAD_TITLE_CHARS,
   MAX_TURN_ATTACHMENTS,
   MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
   OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES,
   RUNTIME_ERROR_REQUEST_CLOSED,
   RUNTIME_ERROR_TURN_NOT_ACTIVE,
+  TERMINAL_DEFAULT_COLS,
+  TERMINAL_DEFAULT_ROWS,
+  TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
+  TERMINAL_MAX_WRITE_BYTES,
+  TERMINAL_MIN_COLS,
+  TERMINAL_MIN_ROWS,
+  TERMINAL_NOT_FOUND_ERROR_CODE,
+  TERMINAL_SCROLLBACK_MAX_BYTES,
+  TERMINAL_SCROLLBACK_MAX_LINES,
+  TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES,
+  TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
+  TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
 } from "./runtimeConstants";
 import { tauriAgentAdapter } from "./tauri/agentAdapter";
-import type { AgentTransport, ThreadSubscriptionHandle } from "./transport";
+import type {
+  AgentTransport,
+  TerminalAttachmentHandle,
+  ThreadSubscriptionHandle,
+} from "./transport";
 import type {
   ArchivedThreadsQuery,
   BatchDeleteThreadsResult,
   BatchThreadDeletePreview,
+  CreateTerminalInput,
   CreateThreadInput,
   DeleteThreadResult,
   GitBranchListResult,
@@ -45,6 +65,8 @@ import type {
   StagedAttachment,
   StorageQuotaStatus,
   StreamMessage,
+  TerminalSessionInfo,
+  TerminalStreamEvent,
   Thread,
   ThreadDeletePreview,
   ThreadExportFormat,
@@ -68,13 +90,29 @@ export {
   BROWSER_PREVIEW_UNAVAILABLE_REASON,
   HISTORY_PAGE_MAX_BYTES,
   HISTORY_PAGE_MAX_TURNS,
+  MAX_ACTIVE_TERMINALS_GLOBAL,
   MAX_STAGING_CONCURRENCY_PER_SCOPE,
+  MAX_TERMINAL_SHELL_CHARS,
+  MAX_TERMINALS_PER_WORKSPACE,
   MAX_THREAD_TITLE_CHARS,
   MAX_TURN_ATTACHMENTS,
   MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
   OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES,
   RUNTIME_ERROR_REQUEST_CLOSED,
   RUNTIME_ERROR_TURN_NOT_ACTIVE,
+  TERMINAL_DEFAULT_COLS,
+  TERMINAL_DEFAULT_ROWS,
+  TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
+  TERMINAL_MAX_WRITE_BYTES,
+  TERMINAL_MIN_COLS,
+  TERMINAL_MIN_ROWS,
+  TERMINAL_NOT_FOUND_ERROR_CODE,
+  TERMINAL_SCROLLBACK_MAX_BYTES,
+  TERMINAL_SCROLLBACK_MAX_LINES,
+  TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES,
+  TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
+  TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
+  type TerminalAttachmentHandle,
   type ThreadSubscriptionHandle,
 };
 
@@ -474,4 +512,65 @@ export function onGitChanged(
   onEvent: (event: GitChangedEvent) => void,
 ): Promise<UnlistenFn> {
   return resolveAgentTransport().onGitChanged(onEvent);
+}
+
+// Creates and spawns a new interactive PTY terminal session bound to a registered local workspace.
+export function createTerminal(
+  input: CreateTerminalInput,
+): Promise<TerminalSessionInfo> {
+  return resolveAgentTransport().createTerminal(input);
+}
+
+// Lists all open terminal sessions (optionally filtered to one workspace).
+export function listTerminals(
+  workspaceId?: string | null,
+): Promise<TerminalSessionInfo[]> {
+  return resolveAgentTransport().listTerminals(workspaceId);
+}
+
+// Attaches a live bounded event stream to one terminal session and returns its initial snapshot + detach handle.
+export function attachTerminal(
+  terminalId: string,
+  onEvent: (event: TerminalStreamEvent) => void,
+): Promise<TerminalAttachmentHandle> {
+  return resolveAgentTransport().attachTerminal(terminalId, onEvent);
+}
+
+// Writes validated UTF-8 input (<= 64 KiB) to a running terminal session.
+export function writeTerminal(params: {
+  terminalId: string;
+  data: string;
+}): Promise<void> {
+  return resolveAgentTransport().writeTerminal(params);
+}
+
+// Resizes an open terminal session's PTY grid dimensions.
+export function resizeTerminal(params: {
+  terminalId: string;
+  cols: number;
+  rows: number;
+}): Promise<TerminalSessionInfo> {
+  return resolveAgentTransport().resizeTerminal(params);
+}
+
+// Gracefully stops a running terminal session and force-reclaims its process tree on timeout.
+export function stopTerminal(terminalId: string): Promise<TerminalSessionInfo> {
+  return resolveAgentTransport().stopTerminal(terminalId);
+}
+
+// Restarts a terminal session in place using the latest resolved shell configuration.
+export function restartTerminal(
+  terminalId: string,
+): Promise<TerminalSessionInfo> {
+  return resolveAgentTransport().restartTerminal(terminalId);
+}
+
+// Clears the in-memory scrollback history for one terminal session.
+export function clearTerminal(terminalId: string): Promise<void> {
+  return resolveAgentTransport().clearTerminal(terminalId);
+}
+
+// Terminates and removes one terminal session, reclaiming its full OS process tree.
+export function closeTerminal(terminalId: string): Promise<void> {
+  return resolveAgentTransport().closeTerminal(terminalId);
 }

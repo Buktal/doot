@@ -25,6 +25,7 @@ import type {
   BatchDeleteThreadsResult,
   BatchThreadDeletePreview,
   CreateProviderInstanceInput,
+  CreateTerminalInput,
   CreateThreadInput,
   DeleteThreadResult,
   GitBranchListResult,
@@ -50,6 +51,10 @@ import type {
   StagedAttachment,
   StorageQuotaStatus,
   StreamMessage,
+  TerminalSessionInfo,
+  TerminalShellInfo,
+  TerminalSnapshot,
+  TerminalStreamEvent,
   Thread,
   ThreadDeletePreview,
   ThreadExportFormat,
@@ -73,6 +78,12 @@ import type {
 export interface ThreadSubscriptionHandle {
   subscriptionId: string;
   unsubscribe: () => Promise<void>;
+}
+
+export interface TerminalAttachmentHandle {
+  subscriptionId: string;
+  snapshot: TerminalSnapshot;
+  detach: () => Promise<void>;
 }
 
 /** Transport seam satisfied by both the Tauri IPC adapter and the in-memory browser-preview adapter. */
@@ -222,12 +233,30 @@ export interface AgentTransport {
   }): Promise<GitBranchMutationResult>;
   watchWorkspaceGit(workspaceId: string | null): Promise<void>;
   onGitChanged(onEvent: (event: GitChangedEvent) => void): Promise<UnlistenFn>;
+  createTerminal(input: CreateTerminalInput): Promise<TerminalSessionInfo>;
+  listTerminals(workspaceId?: string | null): Promise<TerminalSessionInfo[]>;
+  attachTerminal(
+    terminalId: string,
+    onEvent: (event: TerminalStreamEvent) => void,
+  ): Promise<TerminalAttachmentHandle>;
+  writeTerminal(params: { terminalId: string; data: string }): Promise<void>;
+  resizeTerminal(params: {
+    terminalId: string;
+    cols: number;
+    rows: number;
+  }): Promise<TerminalSessionInfo>;
+  stopTerminal(terminalId: string): Promise<TerminalSessionInfo>;
+  restartTerminal(terminalId: string): Promise<TerminalSessionInfo>;
+  clearTerminal(terminalId: string): Promise<void>;
+  closeTerminal(terminalId: string): Promise<void>;
 }
 
 /** Host-shell transport seam satisfied by both the Tauri desktop adapter and the browser-preview adapter. */
 export interface ShellTransport {
   getDesktopSettings(): Promise<DesktopSettings>;
   updateDesktopSettings(patch: DesktopSettingsPatch): Promise<DesktopSettings>;
+  getTerminalShellInfo(): Promise<TerminalShellInfo>;
+  pickTerminalShell(): Promise<string | null>;
   listProviderInstances(): Promise<ProviderInstanceConfig[]>;
   createProviderInstance(
     input: CreateProviderInstanceInput,

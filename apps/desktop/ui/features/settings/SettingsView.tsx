@@ -31,6 +31,7 @@ import { StorageQuotaCard } from "@/features/storage/StorageQuotaCard";
 import { APP_SHORTCUTS, formatShortcutKeys } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { ArchiveManagementSection } from "./ArchiveManagementSection";
+import { TerminalShellSettingRow } from "./TerminalShellSettingRow";
 
 interface SelectOption<T extends string> {
   value: T;
@@ -118,6 +119,48 @@ function SettingsSelectDropdown<T extends string>({
   );
 }
 
+// Renders the General settings section (interface language and default terminal shell).
+export function GeneralSettingsSection() {
+  const { t } = useTranslation();
+  const settings = useShellStore((state) => state.settings);
+  const setLanguage = useShellStore((state) => state.setLanguage);
+
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <h1 className="text-ui-xl font-semibold tracking-tight text-foreground">
+          {t("settings.generalTitle")}
+        </h1>
+        <p className="text-ui-sm text-muted-foreground">
+          {t("settings.generalDescription")}
+        </p>
+      </div>
+
+      <div className="flex flex-col divide-y divide-border-subtle rounded-xl border border-border-subtle bg-panel">
+        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-ui-base font-medium text-foreground">
+              {t("settings.languageLabel")}
+            </span>
+            <span className="text-ui-sm text-muted-foreground">
+              {t("settings.languageHint")}
+            </span>
+          </div>
+
+          <SettingsSelectDropdown
+            ariaLabel={t("settings.languageLabel")}
+            value={settings.language}
+            options={LANGUAGE_OPTIONS}
+            onSelect={(next) => void setLanguage(next)}
+          />
+        </div>
+
+        <TerminalShellSettingRow />
+      </div>
+    </>
+  );
+}
+
 // Right-hand settings canvas rendering the currently selected section with ZCode proportions and dropdown controls.
 export function SettingsView() {
   const { t } = useTranslation();
@@ -125,7 +168,6 @@ export function SettingsView() {
   const settings = useShellStore((state) => state.settings);
   const hostInfo = useShellStore((state) => state.hostInfo);
   const setTheme = useShellStore((state) => state.setTheme);
-  const setLanguage = useShellStore((state) => state.setLanguage);
   const openLogDir = useShellStore((state) => state.openLogDir);
   const { anyProbing, recheckAll } = useProviderInstances();
   const [addInstanceOpen, setAddInstanceOpen] = useState(false);
@@ -138,38 +180,7 @@ export function SettingsView() {
           section === "providers" ? "max-w-5xl" : "max-w-3xl",
         )}
       >
-        {section === "general" && (
-          <>
-            <div className="flex flex-col gap-1.5">
-              <h1 className="text-ui-xl font-semibold tracking-tight text-foreground">
-                {t("settings.generalTitle")}
-              </h1>
-              <p className="text-ui-sm text-muted-foreground">
-                {t("settings.generalDescription")}
-              </p>
-            </div>
-
-            <div className="flex flex-col divide-y divide-border-subtle rounded-xl border border-border-subtle bg-panel">
-              <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-ui-base font-medium text-foreground">
-                    {t("settings.languageLabel")}
-                  </span>
-                  <span className="text-ui-sm text-muted-foreground">
-                    {t("settings.languageHint")}
-                  </span>
-                </div>
-
-                <SettingsSelectDropdown
-                  ariaLabel={t("settings.languageLabel")}
-                  value={settings.language}
-                  options={LANGUAGE_OPTIONS}
-                  onSelect={(next) => void setLanguage(next)}
-                />
-              </div>
-            </div>
-          </>
-        )}
+        {section === "general" && <GeneralSettingsSection />}
 
         {section === "appearance" && (
           <>

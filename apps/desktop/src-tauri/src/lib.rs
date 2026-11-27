@@ -15,6 +15,7 @@ mod secrets;
 mod settings;
 mod shell_ipc;
 mod startup;
+mod terminal_ipc;
 mod window_state;
 mod workspace_files_ipc;
 
@@ -44,6 +45,8 @@ pub fn run() {
             exit::shell_startup_recovery,
             shell_ipc::shell_get_settings,
             shell_ipc::shell_update_settings,
+            shell_ipc::shell_get_terminal_shell_info,
+            shell_ipc::shell_pick_terminal_shell,
             provider_instances::shell_list_provider_instances,
             provider_instances::shell_create_provider_instance,
             provider_instances::shell_update_provider_instance,
@@ -90,6 +93,17 @@ pub fn run() {
             git_ipc::agent_git_switch_branch,
             git_ipc::agent_git_create_branch,
             git_ipc::agent_git_watch_workspace,
+            terminal_ipc::agent_terminal_create,
+            terminal_ipc::agent_terminal_list,
+            terminal_ipc::agent_terminal_attach,
+            terminal_ipc::agent_terminal_detach,
+            terminal_ipc::agent_terminal_ack,
+            terminal_ipc::agent_terminal_write,
+            terminal_ipc::agent_terminal_resize,
+            terminal_ipc::agent_terminal_stop,
+            terminal_ipc::agent_terminal_restart,
+            terminal_ipc::agent_terminal_clear,
+            terminal_ipc::agent_terminal_close,
             ipc::agent_threads,
             ipc::agent_search_threads,
             ipc::agent_create_thread,

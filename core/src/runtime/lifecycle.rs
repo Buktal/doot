@@ -92,6 +92,7 @@ impl AgentRuntime {
             watcher.clear();
         }
         self.inner.git.stop_watcher().await;
+        self.inner.terminals.shutdown_all().await;
         let connections = {
             let mut state = self.inner.state.lock().await;
             state.shutting_down = true;

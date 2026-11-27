@@ -31,7 +31,9 @@ pub use self::{
 pub(crate) use self::{
     directory::list_workspace_directory,
     preview::read_workspace_file_preview,
-    validate::{parse_safe_relative_path, resolve_workspace_entry},
+    validate::{
+        parse_safe_relative_path, resolve_workspace_directory_path, resolve_workspace_entry,
+    },
     watcher::{WORKSPACE_DIR_EVENT_CAPACITY, WorkspaceDirectoryWatcher},
 };
 use self::{

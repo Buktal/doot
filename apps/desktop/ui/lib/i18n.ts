@@ -16,11 +16,55 @@ const resources = {
       titlebar: {
         toggleSidebar: "展开或收起侧栏",
         toggleSidePane: "展开或收起右侧面板",
+        toggleTerminal: "展开或收起底部终端",
         help: "帮助与关于",
         minimize: "最小化窗口",
         maximize: "最大化窗口",
         restore: "还原窗口",
         close: "关闭窗口",
+      },
+      terminal: {
+        drawerLabel: "集成终端",
+        resizeHandleLabel: "调整主工作区与底部终端高度",
+        tabListLabel: "终端标签列表",
+        newTab: "新建终端标签",
+        closeTab: "关闭终端标签 {{label}}",
+        collapseDrawer: "收起终端抽屉（后台保持运行）",
+        noWorkspaceTitle: "尚未选择工作区",
+        noWorkspaceDescription:
+          "选择或打开一个本地工作区后，即可在此启动集成终端会话。",
+        creatingSession: "正在启动终端会话…",
+        startFailedTitle: "终端启动失败",
+        retryStart: "重试启动",
+        statusStarting: "启动中",
+        statusRunning: "运行中",
+        statusReconnecting: "重连同步中",
+        statusExited: "已退出",
+        statusExitedCode: "已退出（退出码 {{code}}）",
+        statusExitedSignal: "已终止（信号 {{signal}}）",
+        statusError: "启动失败",
+        exitedBannerCode: "终端进程已退出，退出码 {{code}}。历史输出已保留。",
+        exitedBannerSignal:
+          "终端进程已被信号 {{signal}} 终止。历史输出已保留。",
+        exitedBannerGeneric: "终端进程已退出。历史输出已保留。",
+        reconnectingBanner: "终端输出速率较高，正在重新拉取最新快照同步视图…",
+        workspaceLimitNotice:
+          "当前工作区最多打开 {{limit}} 个终端标签，请先关闭不再使用的标签。",
+        globalLimitNotice:
+          "全局最多同时运行 {{limit}} 个活跃终端会话，请先停止或关闭其他工作区终端。",
+        writeTooLargeNotice:
+          "单次终端输入不能超过 {{limitKiB}} KiB，请分段粘贴或通过脚本文件执行。",
+        actionFailedNotice: "终端操作失败：{{message}}",
+        dismissNotice: "关闭提示",
+        stop: "停止",
+        restart: "重启",
+        clear: "清屏",
+        close: "关闭",
+        contextCopy: "复制",
+        contextPaste: "粘贴",
+        contextClear: "清屏",
+        contextStop: "停止进程",
+        contextRestart: "重启终端",
       },
       sidePane: {
         tabFiles: "文件",
@@ -340,6 +384,29 @@ const resources = {
         noSearchMatch: "没有匹配的设置项",
         generalTitle: "常规",
         generalDescription: "配置界面语言及基础使用习惯，修改后立即生效。",
+        general: {
+          terminalShell: {
+            label: "默认终端 Shell",
+            description:
+              "指定内置终端默认启动的 Shell 可执行文件路径或名称；留空则自动探测平台默认 Shell。修改仅对后续新建或重启的终端会话生效，不中断当前运行中的终端。",
+            placeholder: "留空以自动探测（当前探测：{{shell}}）",
+            placeholderFallback: "留空以自动探测，例如 pwsh、bash 或 /bin/zsh",
+            browseAction: "浏览…",
+            saveAction: "保存",
+            resetAction: "恢复自动探测",
+            autoDetectedStatus: "当前生效：自动探测（{{shell}}）",
+            configuredStatus:
+              "当前生效：自定义设置（{{shell}}）· 平台自动探测：{{autoShell}}",
+            envOverrideTitle: "环境变量 DOOT_TERMINAL_SHELL 正在生效",
+            envOverrideDescription:
+              "当前进程已设置环境变量 DOOT_TERMINAL_SHELL={{shell}}，其优先级高于此处保存的默认终端 Shell 设置。",
+            savedNotice: "已保存，后续新建或重启终端会话将使用该配置。",
+            errorTooLong: "终端 Shell 路径长度不能超过 {{max}} 个字符。",
+            errorControlChars: "终端 Shell 路径不能包含空字符（NUL）或换行符。",
+            errorSaveFailed:
+              "保存默认终端 Shell 设置失败，已回滚到上次保存的值。",
+          },
+        },
         languageLabel: "界面语言",
         languageHint: "跟随系统或手动固定为简体中文 / English。",
         languageSystem: "跟随系统",
@@ -360,6 +427,7 @@ const resources = {
         shortcutSearchThreads: "搜索会话与历史消息",
         shortcutToggleSidebar: "展开或收起侧栏",
         shortcutToggleSidePane: "展开或收起右侧文件与变更面板",
+        shortcutToggleTerminal: "展开或收起底部集成终端",
         shortcutFindInThread: "在当前会话内搜索",
         shortcutOpenModelPicker: "打开模型与思考强度选择器",
         shortcutCycleReasoningEffort: "循环切换思考强度",
@@ -1141,11 +1209,58 @@ const resources = {
       titlebar: {
         toggleSidebar: "Toggle sidebar",
         toggleSidePane: "Toggle right side pane",
+        toggleTerminal: "Toggle bottom terminal",
         help: "Help & About",
         minimize: "Minimize window",
         maximize: "Maximize window",
         restore: "Restore window",
         close: "Close window",
+      },
+      terminal: {
+        drawerLabel: "Integrated Terminal",
+        resizeHandleLabel: "Resize workspace and bottom terminal height",
+        tabListLabel: "Terminal tabs",
+        newTab: "New terminal tab",
+        closeTab: "Close terminal tab {{label}}",
+        collapseDrawer: "Hide terminal drawer (keep running in background)",
+        noWorkspaceTitle: "No workspace selected",
+        noWorkspaceDescription:
+          "Select or open a local workspace to launch an integrated terminal session here.",
+        creatingSession: "Starting terminal session…",
+        startFailedTitle: "Failed to start terminal",
+        retryStart: "Retry",
+        statusStarting: "Starting",
+        statusRunning: "Running",
+        statusReconnecting: "Reconnecting",
+        statusExited: "Exited",
+        statusExitedCode: "Exited (code {{code}})",
+        statusExitedSignal: "Terminated ({{signal}})",
+        statusError: "Failed",
+        exitedBannerCode:
+          "Terminal process exited with code {{code}}. Scrollback is preserved.",
+        exitedBannerSignal:
+          "Terminal process terminated by signal {{signal}}. Scrollback is preserved.",
+        exitedBannerGeneric:
+          "Terminal process exited. Scrollback is preserved.",
+        reconnectingBanner:
+          "High-volume terminal output detected; resynchronizing from the latest snapshot…",
+        workspaceLimitNotice:
+          "Reached the per-workspace limit of {{limit}} terminal tabs. Close an unused tab first.",
+        globalLimitNotice:
+          "Reached the global limit of {{limit}} active terminal sessions. Stop or close a terminal first.",
+        writeTooLargeNotice:
+          "Single terminal input cannot exceed {{limitKiB}} KiB. Paste in smaller chunks or run from a script file.",
+        actionFailedNotice: "Terminal action failed: {{message}}",
+        dismissNotice: "Dismiss notice",
+        stop: "Stop",
+        restart: "Restart",
+        clear: "Clear",
+        close: "Close",
+        contextCopy: "Copy",
+        contextPaste: "Paste",
+        contextClear: "Clear",
+        contextStop: "Stop Process",
+        contextRestart: "Restart Terminal",
       },
       sidePane: {
         tabFiles: "Files",
@@ -1476,6 +1591,34 @@ const resources = {
         generalTitle: "General",
         generalDescription:
           "Configure language and core preferences; changes apply immediately.",
+        general: {
+          terminalShell: {
+            label: "Default terminal shell",
+            description:
+              "Specify an executable path or name for the integrated terminal shell; leave blank to auto-detect the platform default. Changes apply to newly created or restarted terminal sessions without interrupting running terminals.",
+            placeholder: "Leave blank to auto-detect (detected: {{shell}})",
+            placeholderFallback:
+              "Leave blank to auto-detect, e.g. pwsh, bash, or /bin/zsh",
+            browseAction: "Browse…",
+            saveAction: "Save",
+            resetAction: "Reset to auto",
+            autoDetectedStatus: "Active shell: auto-detected ({{shell}})",
+            configuredStatus:
+              "Active shell: custom setting ({{shell}}) · Auto-detected: {{autoShell}}",
+            envOverrideTitle:
+              "DOOT_TERMINAL_SHELL environment override is active",
+            envOverrideDescription:
+              "This process has DOOT_TERMINAL_SHELL={{shell}} set, which takes precedence over the saved setting here.",
+            savedNotice:
+              "Saved. Newly created or restarted terminal sessions will use this setting.",
+            errorTooLong:
+              "Terminal shell path cannot exceed {{max}} characters.",
+            errorControlChars:
+              "Terminal shell path cannot contain NUL or newline characters.",
+            errorSaveFailed:
+              "Failed to save default terminal shell setting; reverted to the previous value.",
+          },
+        },
         languageLabel: "Interface language",
         languageHint: "Follow OS locale or pin Simplified Chinese / English.",
         languageSystem: "System",
@@ -1497,6 +1640,7 @@ const resources = {
         shortcutSearchThreads: "Search sessions & history",
         shortcutToggleSidebar: "Toggle sidebar",
         shortcutToggleSidePane: "Toggle right files & changes pane",
+        shortcutToggleTerminal: "Toggle bottom integrated terminal",
         shortcutFindInThread: "Find in thread",
         shortcutOpenModelPicker: "Open model & reasoning picker",
         shortcutCycleReasoningEffort: "Cycle reasoning effort",

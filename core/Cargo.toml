@@ -6,10 +6,12 @@ publish = false
 
 [dependencies]
 base64 = "0.23"
+doot-adapter-support = { path = "adapters/support" }
 doot-provider-api = { path = "provider-api" }
 dunce = "1"
 log = { version = "0.4", features = ["kv"] }
 notify = "8"
+portable-pty = "0.9"
 rusqlite = { version = "0.40", features = ["bundled", "uuid"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

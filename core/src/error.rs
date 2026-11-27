@@ -7,6 +7,22 @@ use crate::diagnostics::UNSUPPORTED_DATA_VERSION_SUMMARY;
 /// Mirrored by `WRITE_LEASE_BUSY_ERROR_CODE` in `apps/desktop/ui/features/git/gitModel.ts`.
 pub const WRITE_LEASE_BUSY_ERROR_CODE: &str = "[DOOT_WRITE_LEASE_BUSY]";
 
+/// Machine-readable error marker prefixed when a terminal session no longer exists on the host.
+/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+pub const TERMINAL_NOT_FOUND_ERROR_CODE: &str = "[DOOT_TERMINAL_NOT_FOUND]";
+
+/// Machine-readable error marker prefixed when a workspace reaches its 4-tab terminal cap.
+/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+pub const TERMINAL_WORKSPACE_LIMIT_ERROR_CODE: &str = "[DOOT_TERMINAL_WORKSPACE_LIMIT]";
+
+/// Machine-readable error marker prefixed when the global 8-active-PTY cap is reached.
+/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+pub const TERMINAL_GLOBAL_LIMIT_ERROR_CODE: &str = "[DOOT_TERMINAL_GLOBAL_LIMIT]";
+
+/// Machine-readable error marker prefixed when a single terminal write exceeds 64 KiB.
+/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+pub const TERMINAL_WRITE_TOO_LARGE_ERROR_CODE: &str = "[DOOT_TERMINAL_WRITE_TOO_LARGE]";
+
 /// Represents all recoverable and startup errors surfaced by `AgentRuntime`.
 /// Each variant maps to a controlled summary string for host dialogs and structured logs.
 #[derive(Debug, thiserror::Error)]
@@ -107,6 +123,22 @@ pub enum RuntimeError {
     GitIndexLocked,
     #[error("Git 操作失败：{0}")]
     GitCommandFailed(String),
+    #[error("终端会话不存在")]
+    TerminalNotFound,
+    #[error("终端会话当前未在运行")]
+    TerminalNotRunning,
+    #[error("当前工作区终端标签数量已达上限（最多 4 个）")]
+    TerminalWorkspaceLimitReached,
+    #[error("全局活跃终端数量已达上限（最多 8 个）")]
+    TerminalGlobalLimitReached,
+    #[error("单次终端输入不能超过 64 KiB")]
+    TerminalWriteTooLarge,
+    #[error("终端行列尺寸无效")]
+    TerminalInvalidSize,
+    #[error("终端 Shell 配置无效：{0}")]
+    TerminalInvalidShell(String),
+    #[error("无法启动终端进程：{0}")]
+    TerminalSpawnFailed(String),
     #[error("文件系统错误：{0}")]
     Io(#[from] std::io::Error),
     #[error("会话数据库错误：{0}")]
@@ -118,6 +150,10 @@ impl RuntimeError {
     pub fn error_code(&self) -> Option<&'static str> {
         match self {
             Self::GitWriteLeaseBusy => Some(WRITE_LEASE_BUSY_ERROR_CODE),
+            Self::TerminalNotFound => Some(TERMINAL_NOT_FOUND_ERROR_CODE),
+            Self::TerminalWorkspaceLimitReached => Some(TERMINAL_WORKSPACE_LIMIT_ERROR_CODE),
+            Self::TerminalGlobalLimitReached => Some(TERMINAL_GLOBAL_LIMIT_ERROR_CODE),
+            Self::TerminalWriteTooLarge => Some(TERMINAL_WRITE_TOO_LARGE_ERROR_CODE),
             _ => None,
         }
     }
@@ -127,7 +163,9 @@ impl RuntimeError {
         match self {
             Self::UnknownProvider(_) => "Provider 未接入",
             Self::ProviderInstanceNotFound(_) => "找不到指定的 Provider 实例",
-            Self::ProviderInstanceDeleted(_) => "该会话绑定的 Provider 实例已被删除，当前仅支持只读回看",
+            Self::ProviderInstanceDeleted(_) => {
+                "该会话绑定的 Provider 实例已被删除，当前仅支持只读回看"
+            }
             Self::ProviderInstanceDisabled(_) => "该会话绑定的 Provider 实例已禁用",
             Self::ThreadNotFound => "会话不存在",
             Self::TurnInProgress => "会话已有正在执行的轮次",
@@ -166,13 +204,23 @@ impl RuntimeError {
             Self::DatabaseInUse => "已有一个 Doot 进程打开此数据库",
             Self::UnsupportedDatabaseVersion => UNSUPPORTED_DATA_VERSION_SUMMARY,
             Self::ShuttingDown => "Doot 正在退出",
-            Self::GitWriteLeaseBusy => "当前工作区有正在执行的 Agent 写入轮次，暂不可执行 Git 写操作",
+            Self::GitWriteLeaseBusy => {
+                "当前工作区有正在执行的 Agent 写入轮次，暂不可执行 Git 写操作"
+            }
             Self::GitUnavailable => "本机 git CLI 不可用",
             Self::GitNotRepository => "当前工作区不在 Git 仓库内",
             Self::GitInvalidPath(_) => "包含无效或越界的 Git 文件路径",
             Self::GitEmptyCommitMessage => "提交说明不能为空",
             Self::GitIndexLocked => "Git 索引被占用（index.lock）",
             Self::GitCommandFailed(_) => "Git 操作失败",
+            Self::TerminalNotFound => "终端会话不存在",
+            Self::TerminalNotRunning => "终端会话当前未在运行",
+            Self::TerminalWorkspaceLimitReached => "当前工作区终端标签数量已达上限",
+            Self::TerminalGlobalLimitReached => "全局活跃终端数量已达上限",
+            Self::TerminalWriteTooLarge => "单次终端输入超过 64 KiB 上限",
+            Self::TerminalInvalidSize => "终端行列尺寸无效",
+            Self::TerminalInvalidShell(_) => "终端 Shell 配置无效",
+            Self::TerminalSpawnFailed(_) => "无法启动终端进程",
             Self::Io(_) => "文件系统错误",
             Self::Database(_) => "会话数据库错误",
         }

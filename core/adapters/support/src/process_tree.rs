@@ -87,6 +87,89 @@ impl ProcessOwner {
         }
         self.platform.terminate_tree()
     }
+
+    // Sends a graceful process-group termination signal on Unix if the child has not been reaped yet.
+    fn terminate_tree_graceful(&self) -> bool {
+        if self.is_reaped() {
+            return false;
+        }
+        self.platform.terminate_tree_graceful()
+    }
+}
+
+/// Registers a verified `ProcessOwner` in the global reclamation registry, terminating its tree on overflow.
+fn register_process_owner(owner: &Arc<ProcessOwner>) -> Result<u64, String> {
+    let mut registry = global_registry()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match registry.register(Arc::clone(owner)) {
+        Ok(id) => Ok(id),
+        Err(error) => {
+            owner.terminate_tree();
+            Err(error)
+        }
+    }
+}
+
+/// Marks a `ProcessOwner` reaped and removes its entry from the global reclamation registry.
+fn unregister_process_owner(id: u64, owner: &ProcessOwner) {
+    owner.mark_reaped();
+    let mut registry = global_registry()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    registry.unregister(id);
+}
+
+/// Standalone OS-verified process-tree guard for externally spawned child PIDs (such as `portable-pty` shells).
+/// Binds the process to a Windows `KILL_ON_JOB_CLOSE` Job Object or Unix isolated PGID and registers it
+/// in the global reclamation registry so shutdown and the 15s exit watchdog reclaim its entire subtree.
+pub struct ManagedProcessGuard {
+    id: u64,
+    owner: Arc<ProcessOwner>,
+}
+
+impl ManagedProcessGuard {
+    /// Attaches an externally spawned child PID (such as a PTY shell leader) to OS-verified tree ownership.
+    pub fn attach_pid(pid: u32) -> Result<Self, String> {
+        let platform = PlatformOwner::attach_pid(pid);
+        let owner = Arc::new(ProcessOwner {
+            reaped: AtomicBool::new(false),
+            platform,
+        });
+        let id = register_process_owner(&owner)?;
+        Ok(Self { id, owner })
+    }
+
+    /// Sends a graceful termination signal to the tracked process group on Unix (`SIGHUP`/`SIGTERM`).
+    /// Returns `false` on Windows where graceful PTY shutdown is driven by closing the ConPTY handle.
+    pub fn terminate_graceful(&self) -> bool {
+        self.owner.terminate_tree_graceful()
+    }
+
+    /// Forcefully terminates the verified process tree (child and all descendants).
+    pub fn terminate_tree(&self) -> bool {
+        self.owner.terminate_tree()
+    }
+
+    /// Reports whether this guard has already been marked reaped.
+    pub fn is_reaped(&self) -> bool {
+        self.owner.is_reaped()
+    }
+
+    /// Marks the underlying process as reaped and removes its entry from the global reclamation registry.
+    pub fn mark_reaped(&self) {
+        unregister_process_owner(self.id, &self.owner);
+    }
+}
+
+impl Drop for ManagedProcessGuard {
+    // Terminates any still-live owned tree on drop and unregisters from the global table.
+    fn drop(&mut self) {
+        if !self.owner.is_reaped() {
+            let _ = self.owner.terminate_tree();
+        }
+        self.mark_reaped();
+    }
 }
 
 /// Subprocess wrapper guaranteeing OS-verified tree ownership and automatic registry cleanup.
@@ -118,18 +201,7 @@ impl ManagedChild {
             reaped: AtomicBool::new(false),
             platform: PlatformOwner::attach(&child),
         });
-        let id = {
-            let mut registry = global_registry()
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            match registry.register(Arc::clone(&owner)) {
-                Ok(id) => id,
-                Err(error) => {
-                    owner.terminate_tree();
-                    return Err(error);
-                }
-            }
-        };
+        let id = register_process_owner(&owner)?;
         Ok(Self { id, child, owner })
     }
 
@@ -181,11 +253,7 @@ impl ManagedChild {
 
     // Marks the child reaped and removes its entry from the global reclamation registry.
     fn release_tracking(&self) {
-        self.owner.mark_reaped();
-        let mut registry = global_registry()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        registry.unregister(self.id);
+        unregister_process_owner(self.id, &self.owner);
     }
 }
 
@@ -230,7 +298,10 @@ mod platform {
                 JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
                 SetInformationJobObject, TerminateJobObject,
             },
-            Threading::{GetCurrentProcess, TerminateProcess},
+            Threading::{
+                GetCurrentProcess, OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+                TerminateProcess,
+            },
         },
     };
 
@@ -283,6 +354,31 @@ mod platform {
             Self {
                 handle: Mutex::new(fallback),
             }
+        }
+
+        // Opens a live child PID and binds it to a KILL_ON_JOB_CLOSE Job Object, falling back to the opened handle.
+        pub(super) fn attach_pid(pid: u32) -> Self {
+            // SAFETY: Standard Win32 OpenProcess with quota + terminate rights for an owned child PID.
+            let raw_process = unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid) };
+            if raw_process.is_null() {
+                return Self {
+                    handle: Mutex::new(None),
+                };
+            }
+            let owned_process = OwnedHandle(raw_process);
+            if let Some(job) = create_and_assign_job(owned_process.0) {
+                return Self {
+                    handle: Mutex::new(Some(WindowsHandle::Job(job))),
+                };
+            }
+            Self {
+                handle: Mutex::new(Some(WindowsHandle::Process(owned_process))),
+            }
+        }
+
+        // Windows graceful PTY shutdown is driven by closing the ConPTY handle; no separate OS signal is used.
+        pub(super) fn terminate_tree_graceful(&self) -> bool {
+            false
         }
 
         // Terminates every process in the verified Job Object tree, or the verified child process handle on fallback.
@@ -380,6 +476,23 @@ mod platform {
                 .and_then(|pid| libc::pid_t::try_from(pid).ok())
                 .filter(|pgid| *pgid > 0);
             Self { pgid }
+        }
+
+        // Records a PTY session leader PID whose `setsid()` places it in its own process group (`pgid == pid`).
+        pub(super) fn attach_pid(pid: u32) -> Self {
+            let pgid = libc::pid_t::try_from(pid).ok().filter(|pgid| *pgid > 0);
+            Self { pgid }
+        }
+
+        // Signals the isolated process group with SIGHUP and SIGTERM for graceful interactive shell exit.
+        pub(super) fn terminate_tree_graceful(&self) -> bool {
+            let Some(pgid) = self.pgid else {
+                return false;
+            };
+            // SAFETY: `pgid` belongs to a Doot-spawned isolated process group and is guaranteed unreaped.
+            let hup = unsafe { libc::killpg(pgid, libc::SIGHUP) == 0 };
+            let term = unsafe { libc::killpg(pgid, libc::SIGTERM) == 0 };
+            hup || term
         }
 
         // Signals the isolated process group with SIGKILL while `ProcessOwner` guarantees it is unreaped.
@@ -537,5 +650,56 @@ setInterval(() => {}, 10000);
 
         let _ = external_child.kill().await;
         let _ = external_child.wait().await;
+    }
+
+    // Verifies ManagedProcessGuard::attach_pid reclaims an externally spawned child and its grandchild via the global registry.
+    #[tokio::test]
+    async fn managed_process_guard_attaches_pid_and_reclaims_subtree() {
+        let Ok(node) = process::resolve_executable("node", None, process::native_entry) else {
+            return;
+        };
+
+        let script = r#"
+const { spawn } = require("node:child_process");
+const grand = spawn(process.execPath, ["-e", "setInterval(() => {}, 10000);"], { stdio: "ignore" });
+console.log(String(grand.pid));
+setInterval(() => {}, 10000);
+"#;
+        let mut cmd = process::command(&node);
+        cmd.args(["-e", script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        #[cfg(unix)]
+        cmd.process_group(0);
+
+        let mut child = cmd.spawn().unwrap();
+        let child_pid = child.id().unwrap();
+        let guard = ManagedProcessGuard::attach_pid(child_pid).unwrap();
+
+        let stdout = child.stdout.take().unwrap();
+        let mut lines = BufReader::new(stdout).lines();
+        let grandchild_pid: u32 = tokio::time::timeout(Duration::from_secs(5), lines.next_line())
+            .await
+            .expect("timed out waiting for grandchild pid")
+            .unwrap()
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+
+        assert!(is_pid_alive(child_pid));
+        assert!(is_pid_alive(grandchild_pid));
+
+        assert!(guard.terminate_tree());
+        let _ = tokio::time::timeout(Duration::from_secs(3), child.wait()).await;
+        guard.mark_reaped();
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        while is_pid_alive(grandchild_pid) && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(!is_pid_alive(child_pid));
+        assert!(!is_pid_alive(grandchild_pid));
     }
 }

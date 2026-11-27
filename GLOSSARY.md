@@ -14,6 +14,10 @@ _Avoid_: 项目（Project）、仓库（Repo）、目录（Folder）
 基于物理目录 `realpath` 校验、符号链接逃逸检测与 `.git` 元数据屏蔽构成的统一访问门禁，用于约束工作区文件检索、目录浏览、只读预览与后续编辑。
 _Avoid_: 目录沙箱、路径白名单、安全路径检查
 
+**终端会话（Terminal Session）**:
+归属单个工作区、由用户显式启动并由桌面宿主托管生命周期与有界滚动历史的本地交互式 PTY 实例。
+_Avoid_: 终端标签（Terminal Tab）、Shell 窗口、命令行会话（CLI Session）
+
 **线程（Thread）**:
 Doot 在工作区内管理的持久对话单元；执行时绑定一个 Provider 实例的原生会话，切换实例时保留历史绑定。
 _Avoid_: 会话（Session）、对话（Conversation）、任务（Task）、聊天（Chat）

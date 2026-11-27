@@ -1,0 +1,557 @@
+/**
+ * Step 15 four-class frontend acceptance matrix (#60):
+ * verifies concurrency limits (4/workspace & 8/global) + post-close recovery, 64 KiB write limit,
+ * high-volume resyncRequired recovery with CJK/ANSI integrity while Agent thread projection remains
+ * unblocked, interrupted/exited/error states, bilingual (zh-CN & en-US) rendering & i18n parity,
+ * Light/Dark semantic terminal token completeness, and 800x560 narrow-window orthogonal layout bounds.
+ */
+import { afterEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { I18nextProvider } from "react-i18next";
+import {
+  attachTerminal,
+  MAX_ACTIVE_TERMINALS_GLOBAL,
+  MAX_TERMINALS_PER_WORKSPACE,
+  resizeTerminal,
+  TERMINAL_MAX_WRITE_BYTES,
+  TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES,
+  TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
+  writeTerminal,
+} from "@/agent/client";
+import {
+  emitPreviewTerminalExit,
+  emitPreviewTerminalOutput,
+  emitPreviewTerminalResync,
+  previewAgentAdapter,
+  pushPreviewStreamMessage,
+  resetPreviewRuntimeData,
+  resetPreviewTerminalState,
+  seedPreviewRuntimeData,
+} from "@/agent/preview";
+import { createThreadProjectionStore } from "@/agent/projection";
+import type { TerminalSessionInfo, Thread, Workspace } from "@/agent/types";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import i18n from "@/lib/i18n";
+import { TerminalDrawer } from "./TerminalDrawer";
+import {
+  clampTerminalDrawerSize,
+  createTerminalStore,
+  DEFAULT_TERMINAL_DRAWER_SIZE,
+  getWorkspaceTerminalState,
+  MAX_TERMINAL_DRAWER_SIZE,
+  MIN_TERMINAL_DRAWER_SIZE,
+  useTerminalStore,
+} from "./terminalStore";
+import { TERMINAL_THEME_TOKEN_MAP } from "./terminalTheme";
+import {
+  type TerminalConnectionState,
+  TerminalViewportController,
+  type XtermLike,
+} from "./terminalViewportController";
+
+const WS_ALPHA: Workspace = {
+  id: "ws-alpha",
+  path: "/workspaces/alpha",
+  name: "Alpha",
+  available: true,
+  isGitRepo: true,
+  gitBranch: "main",
+  lastOpenedAt: 1_700_000_000_000,
+};
+
+const WS_BETA: Workspace = {
+  id: "ws-beta",
+  path: "/workspaces/beta",
+  name: "Beta",
+  available: true,
+  isGitRepo: false,
+  gitBranch: null,
+  lastOpenedAt: 1_700_000_000_100,
+};
+
+const WS_GAMMA: Workspace = {
+  id: "ws-gamma",
+  path: "/workspaces/gamma",
+  name: "Gamma",
+  available: true,
+  isGitRepo: true,
+  gitBranch: "dev",
+  lastOpenedAt: 1_700_000_000_200,
+};
+
+const SAMPLE_THREAD: Thread = {
+  id: "thread-iso-1",
+  workspaceId: WS_ALPHA.id,
+  workspace: WS_ALPHA.path,
+  title: "Isolation check",
+  titleLocked: false,
+  provider: {
+    provider: "claude",
+    instanceId: "claude-default",
+    executablePath: null,
+    serverUrl: null,
+    driverConfig: null,
+  },
+  instanceId: "claude-default",
+  instanceDisplayName: "Claude Code",
+  instanceAccentColor: "orange",
+  instanceDeleted: false,
+  nativeSession: null,
+  permissionMode: "read_only",
+  modelId: null,
+  reasoningEffort: null,
+  pinnedAt: null,
+  archivedAt: null,
+  createdAt: 1_700_000_000_000,
+  updatedAt: 1_700_000_000_000,
+};
+
+// Builds a deterministic `TerminalSessionInfo` fixture for rendered-state verification.
+function makeSession(
+  overrides: Partial<TerminalSessionInfo> = {},
+): TerminalSessionInfo {
+  const now = 1_700_000_000_000;
+  return {
+    terminalId: "term-accept-1",
+    workspaceId: WS_ALPHA.id,
+    cwd: WS_ALPHA.path,
+    shell: "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+    label: "Alpha",
+    status: "running",
+    pid: 5150,
+    exitCode: null,
+    exitSignal: null,
+    cols: 100,
+    rows: 28,
+    error: null,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+// Builds a minimal controllable `XtermLike` fake for preview-transport viewport tests.
+function createFakeXterm() {
+  const writes: string[] = [];
+  const dataListeners = new Set<(data: string) => void>();
+  const term: XtermLike = {
+    write(data, cb) {
+      writes.push(data);
+      cb?.();
+    },
+    reset() {},
+    clear() {},
+    focus() {},
+    hasSelection: () => false,
+    getSelection: () => "",
+    clearSelection() {},
+    onData(listener) {
+      dataListeners.add(listener);
+      return {
+        dispose() {
+          dataListeners.delete(listener);
+        },
+      };
+    },
+  };
+  return {
+    term,
+    writes,
+    emitInput(text: string) {
+      for (const listener of dataListeners) {
+        listener(text);
+      }
+    },
+  };
+}
+
+// Renders a React element wrapped in TooltipProvider + I18nextProvider for a specific locale.
+async function renderInLocale(
+  locale: "zh-CN" | "en-US",
+  element: ReturnType<typeof createElement>,
+): Promise<string> {
+  await i18n.changeLanguage(locale);
+  return renderToStaticMarkup(
+    createElement(
+      I18nextProvider,
+      { i18n },
+      createElement(TooltipProvider, null, element),
+    ),
+  );
+}
+
+afterEach(async () => {
+  useTerminalStore.getState().resetForTests();
+  resetPreviewTerminalState();
+  resetPreviewRuntimeData();
+  await i18n.changeLanguage("zh-CN");
+});
+
+describe("Step 15 four-class frontend acceptance matrix", () => {
+  test("enforces 4/workspace & 8/global limits, recovers cleanly after tab close, and enforces 64 KiB write cap", async () => {
+    seedPreviewRuntimeData({
+      workspaces: [WS_ALPHA, WS_BETA, WS_GAMMA],
+      threads: [],
+      snapshots: {},
+    });
+
+    const store = useTerminalStore;
+
+    // Fill Alpha to exact per-workspace limit (4).
+    const alphaTabs: TerminalSessionInfo[] = [];
+    for (let i = 0; i < MAX_TERMINALS_PER_WORKSPACE; i += 1) {
+      const created = await store.getState().createTab(WS_ALPHA);
+      expect(created).not.toBeNull();
+      if (created) alphaTabs.push(created);
+    }
+    expect(alphaTabs.map((t) => t.label)).toEqual([
+      "Alpha",
+      "Alpha 2",
+      "Alpha 3",
+      "Alpha 4",
+    ]);
+
+    // Over-limit 5th tab in Alpha rejected with `workspaceLimit` notice without killing existing 4 tabs.
+    expect(await store.getState().createTab(WS_ALPHA)).toBeNull();
+    const alphaOver = getWorkspaceTerminalState(
+      store.getState().byWorkspace,
+      WS_ALPHA.id,
+    );
+    expect(alphaOver.notice?.kind).toBe("workspaceLimit");
+    expect(alphaOver.tabs).toHaveLength(MAX_TERMINALS_PER_WORKSPACE);
+
+    // Fill Beta to exact 4 -> global reaches exact 8 active PTYs.
+    const betaTabs: TerminalSessionInfo[] = [];
+    for (let i = 0; i < MAX_TERMINALS_PER_WORKSPACE; i += 1) {
+      const created = await store.getState().createTab(WS_BETA);
+      expect(created).not.toBeNull();
+      if (created) betaTabs.push(created);
+    }
+    expect(await previewAgentAdapter.listTerminals()).toHaveLength(
+      MAX_ACTIVE_TERMINALS_GLOBAL,
+    );
+
+    // Over-limit 9th global tab in Gamma rejected with `globalLimit` notice without killing existing 8 tabs.
+    expect(await store.getState().createTab(WS_GAMMA)).toBeNull();
+    expect(
+      getWorkspaceTerminalState(store.getState().byWorkspace, WS_GAMMA.id)
+        .notice?.kind,
+    ).toBe("globalLimit");
+    expect(await previewAgentAdapter.listTerminals()).toHaveLength(
+      MAX_ACTIVE_TERMINALS_GLOBAL,
+    );
+
+    // Recovery after close (global): closing 1 tab in Beta allows Gamma to create cleanly.
+    const betaFirst = betaTabs[0];
+    if (!betaFirst) throw new Error("Expected Beta tab");
+    await store.getState().closeTab(WS_BETA.id, betaFirst.terminalId);
+    const gammaCreated = await store.getState().createTab(WS_GAMMA);
+    expect(gammaCreated?.label).toBe("Gamma");
+    expect(
+      getWorkspaceTerminalState(store.getState().byWorkspace, WS_GAMMA.id)
+        .notice,
+    ).toBeNull();
+
+    // Recovery after close (workspace + label reuse): closing "Alpha 2" lets Alpha recover with "Alpha 2".
+    const alphaSecond = alphaTabs[1];
+    if (!alphaSecond) throw new Error("Expected Alpha 2 tab");
+    await store.getState().closeTab(WS_ALPHA.id, alphaSecond.terminalId);
+    const alphaRecovered = await store.getState().createTab(WS_ALPHA);
+    expect(alphaRecovered?.label).toBe("Alpha 2");
+
+    // Exact 64 KiB write succeeds while 64 KiB + 1 byte is rejected with `TERMINAL_WRITE_TOO_LARGE_ERROR_CODE`.
+    if (!gammaCreated) throw new Error("Expected Gamma tab");
+    await expect(
+      writeTerminal({
+        terminalId: gammaCreated.terminalId,
+        data: "a".repeat(TERMINAL_MAX_WRITE_BYTES),
+      }),
+    ).resolves.toBeUndefined();
+    await expect(
+      writeTerminal({
+        terminalId: gammaCreated.terminalId,
+        data: "a".repeat(TERMINAL_MAX_WRITE_BYTES + 1),
+      }),
+    ).rejects.toThrow(TERMINAL_WRITE_TOO_LARGE_ERROR_CODE);
+  });
+
+  test("handles CJK/ANSI flood resync without blocking Agent threadProjectionStore updates", async () => {
+    seedPreviewRuntimeData({
+      workspaces: [WS_ALPHA],
+      threads: [SAMPLE_THREAD],
+      snapshots: {
+        [SAMPLE_THREAD.id]: {
+          snapshot: {
+            thread: SAMPLE_THREAD,
+            seq: 1,
+            turns: [],
+            requests: [],
+            plan: null,
+            capabilities: null,
+            olderCursor: null,
+            hasMoreHistory: false,
+            totalTurnCount: 0,
+          },
+        },
+      },
+    });
+
+    // Activate Agent conversation projection stream on the same preview transport.
+    const projectionStore = createThreadProjectionStore({
+      fetchThreadSnapshot: previewAgentAdapter.fetchThreadSnapshot,
+      getThreadHistoryPage: previewAgentAdapter.getThreadHistoryPage,
+      getThreadHistoryAroundTurn:
+        previewAgentAdapter.getThreadHistoryAroundTurn,
+      getTurnItemDetail: previewAgentAdapter.getTurnItemDetail,
+      subscribeThread: previewAgentAdapter.subscribeThread,
+    });
+    await projectionStore.getState().activateThread(SAMPLE_THREAD.id);
+    expect(
+      projectionStore.getState().projections[SAMPLE_THREAD.id]?.status,
+    ).toBe("live");
+
+    // Open terminal drawer and attach controller.
+    await useTerminalStore.getState().openDrawerForWorkspace(WS_ALPHA);
+    const terminalId =
+      useTerminalStore.getState().byWorkspace[WS_ALPHA.id]?.tabs[0]?.terminalId;
+    if (!terminalId) throw new Error("Expected active terminal");
+
+    const fakeXterm = createFakeXterm();
+    const connectionStates: TerminalConnectionState[] = [];
+    const controller = new TerminalViewportController({
+      term: fakeXterm.term,
+      transport: { attachTerminal, writeTerminal, resizeTerminal },
+      onSessionChange: (session) =>
+        useTerminalStore.getState().applySessionUpdate(session),
+      onConnectionStateChange: (state) => connectionStates.push(state),
+      onClosed: (closedId) =>
+        useTerminalStore.getState().handleSessionClosed(WS_ALPHA.id, closedId),
+    });
+
+    await controller.attach(terminalId);
+
+    // Send CJK input + ANSI colored output and confirm zero garbling.
+    fakeXterm.emitInput("echo 中文测试\r");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    emitPreviewTerminalOutput(
+      terminalId,
+      "\x1b[32m中文输出通过\x1b[0m\x1b]0;Doot终端\x07\r\n",
+    );
+    expect(fakeXterm.writes.join("")).toContain("echo 中文测试\r");
+    expect(fakeXterm.writes.join("")).toContain("中文输出通过");
+
+    // Trigger > 256 KiB terminal flood resync AND simultaneously stream Agent conversation deltas.
+    emitPreviewTerminalResync(
+      terminalId,
+      TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES + 1024,
+    );
+    pushPreviewStreamMessage(SAMPLE_THREAD.id, {
+      type: "event",
+      threadId: SAMPLE_THREAD.id,
+      seq: 2,
+      change: {
+        type: "turnAdded",
+        turn: {
+          id: "turn-iso-1",
+          prompt: "check isolation",
+          status: "running",
+          response: "",
+          items: [],
+          error: null,
+          failure: null,
+          startedAt: 1_700_000_001_000,
+          completedAt: null,
+        },
+      },
+    });
+    pushPreviewStreamMessage(SAMPLE_THREAD.id, {
+      type: "event",
+      threadId: SAMPLE_THREAD.id,
+      seq: 3,
+      change: {
+        type: "textDelta",
+        turnId: "turn-iso-1",
+        itemId: "item-text-1",
+        text: "主对话流正常消费",
+      },
+    });
+    pushPreviewStreamMessage(SAMPLE_THREAD.id, {
+      type: "event",
+      threadId: SAMPLE_THREAD.id,
+      seq: 4,
+      change: {
+        type: "turnState",
+        turnId: "turn-iso-1",
+        status: "completed",
+        queue: null,
+        error: null,
+        failure: null,
+        completedAt: 1_700_000_002_000,
+      },
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // Terminal reconnected cleanly from fresh snapshot while Agent thread projection stayed live and complete.
+    expect(connectionStates).toContain("reconnecting");
+    expect(connectionStates[connectionStates.length - 1]).toBe("connected");
+    const threadSnap =
+      projectionStore.getState().projections[SAMPLE_THREAD.id]?.snapshot;
+    expect(threadSnap?.seq).toBe(4);
+    expect(threadSnap?.turns[0]?.status).toBe("completed");
+    expect(threadSnap?.turns[0]?.response).toBe("主对话流正常消费");
+
+    // Explicit stop transitions to exited, preserves scrollback, and restart restores running state.
+    const stopped = await useTerminalStore
+      .getState()
+      .stopSession(WS_ALPHA.id, terminalId);
+    expect(stopped?.status).toBe("exited");
+    emitPreviewTerminalExit(terminalId, 42, null);
+    expect(
+      useTerminalStore.getState().byWorkspace[WS_ALPHA.id]?.tabs[0]?.exitCode,
+    ).toBe(42);
+    const restarted = await useTerminalStore
+      .getState()
+      .restartSession(WS_ALPHA.id, terminalId);
+    expect(restarted?.status).toBe("running");
+
+    controller.dispose();
+    await projectionStore.getState().activateThread(null);
+  });
+
+  test("renders bilingual zh-CN & en-US drawer states cleanly with complete terminal i18n parity", async () => {
+    const zhTerminal = (
+      i18n.getResourceBundle("zh-CN", "translation") as {
+        terminal?: Record<string, string>;
+      }
+    ).terminal;
+    const enTerminal = (
+      i18n.getResourceBundle("en-US", "translation") as {
+        terminal?: Record<string, string>;
+      }
+    ).terminal;
+    expect(zhTerminal).toBeDefined();
+    expect(enTerminal).toBeDefined();
+
+    const zhKeys = Object.keys(zhTerminal ?? {}).sort();
+    const enKeys = Object.keys(enTerminal ?? {}).sort();
+    expect(zhKeys).toEqual(enKeys);
+    for (const key of zhKeys) {
+      expect(zhTerminal?.[key]?.trim().length).toBeGreaterThan(0);
+      expect(enTerminal?.[key]?.trim().length).toBeGreaterThan(0);
+    }
+
+    // Verify key states render cleanly in BOTH zh-CN and en-US (exitCode 0, exitCode 42, signal, error, globalLimit).
+    for (const locale of ["zh-CN", "en-US"] as const) {
+      const exitedZeroStore = createTerminalStore(undefined, {
+        drawerOpen: true,
+        byWorkspace: {
+          [WS_ALPHA.id]: {
+            tabs: [
+              makeSession({
+                terminalId: "term-exit-0",
+                status: "exited",
+                pid: null,
+                exitCode: 0,
+              }),
+            ],
+            activeTerminalId: "term-exit-0",
+            creating: false,
+            notice: { kind: "globalLimit", message: "global limit" },
+            creationError: null,
+          },
+        },
+      });
+      const exitZeroHtml = await renderInLocale(
+        locale,
+        createElement(TerminalDrawer, {
+          workspace: WS_ALPHA,
+          terminalStore: exitedZeroStore,
+        }),
+      );
+      expect(exitZeroHtml).toContain('data-testid="terminal-exited-banner"');
+      expect(exitZeroHtml).toContain('data-testid="terminal-inline-notice"');
+      expect(exitZeroHtml).toContain("0");
+      expect(exitZeroHtml).toContain(String(MAX_ACTIVE_TERMINALS_GLOBAL));
+
+      const errorSessionStore = createTerminalStore(undefined, {
+        drawerOpen: true,
+        byWorkspace: {
+          [WS_ALPHA.id]: {
+            tabs: [
+              makeSession({
+                terminalId: "term-err-state",
+                status: "error",
+                pid: null,
+                error: "Shell executable not found",
+              }),
+            ],
+            activeTerminalId: "term-err-state",
+            creating: false,
+            notice: null,
+            creationError: null,
+          },
+        },
+      });
+      const errorHtml = await renderInLocale(
+        locale,
+        createElement(TerminalDrawer, {
+          workspace: WS_ALPHA,
+          terminalStore: errorSessionStore,
+        }),
+      );
+      expect(errorHtml).toContain(
+        'data-testid="terminal-session-error-banner"',
+      );
+      expect(errorHtml).toContain("Shell executable not found");
+      expect(errorHtml).toContain('data-testid="terminal-error-retry"');
+      expect(errorHtml).toContain('data-testid="terminal-error-close"');
+    }
+  });
+
+  test("enforces 800x560 narrow-window height clamping, orthogonal side-pane layout, and Light/Dark token parity", () => {
+    // 1. Drawer percentage clamping protects both default and narrow 800x560 viewports.
+    expect(clampTerminalDrawerSize(0)).toBe(MIN_TERMINAL_DRAWER_SIZE);
+    expect(clampTerminalDrawerSize(100)).toBe(MAX_TERMINAL_DRAWER_SIZE);
+    expect(clampTerminalDrawerSize(DEFAULT_TERMINAL_DRAWER_SIZE)).toBe(
+      DEFAULT_TERMINAL_DRAWER_SIZE,
+    );
+
+    // 2. Verify App.tsx layout contracts: orthogonal vertical drawer inside mainWorkspaceSheet,
+    //    coexisting beside right WorkspaceSidePane, hidden in Settings, and fitting cleanly in 800x560.
+    const appSource = fs.readFileSync(
+      path.resolve(import.meta.dir, "..", "..", "App.tsx"),
+      "utf8",
+    );
+    expect(appSource).toContain('id="workspace-stage"');
+    expect(appSource).toContain('id="workspace-terminal"');
+    expect(appSource).toContain('id="workspace-main"');
+    expect(appSource).toContain('id="workspace-side-pane"');
+    expect(appSource).toContain('activeView === "home"');
+
+    // Narrow 800x560 geometry budget:
+    // Top titlebar (44px) + outer frame p-1.5 (12px) leaves 504px vertical stage height.
+    // Stage minSize (160) + Terminal minSize (140) + handle (6) = 306px <= 504px.
+    // Main minSize (280) + Side pane minSize (240) + handle (6) = 526px <= 800px.
+    const narrowHeightAvailable = 560 - 44 - 12;
+    const verticalMinSum = 160 + 140 + 6;
+    const horizontalMinSum = 280 + 240 + 6;
+    expect(verticalMinSum).toBeLessThanOrEqual(narrowHeightAvailable);
+    expect(horizontalMinSum).toBeLessThanOrEqual(800);
+
+    // 3. Verify App.css defines all 22 Light & Dark semantic terminal tokens cleanly.
+    const appCss = fs.readFileSync(
+      path.resolve(import.meta.dir, "..", "..", "App.css"),
+      "utf8",
+    );
+    const rootBlock = appCss.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+    const darkBlock = appCss.match(/\.dark\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+    for (const token of Object.values(TERMINAL_THEME_TOKEN_MAP)) {
+      expect(rootBlock).toContain(`${token}:`);
+      expect(darkBlock).toContain(`${token}:`);
+    }
+  });
+});

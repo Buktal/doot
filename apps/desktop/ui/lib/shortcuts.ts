@@ -9,6 +9,7 @@ export type ShortcutId =
   | "search-threads"
   | "toggle-sidebar"
   | "toggle-side-pane"
+  | "toggle-terminal"
   | "find-in-thread"
   | "open-model-picker"
   | "cycle-reasoning-effort"
@@ -51,6 +52,12 @@ export const APP_SHORTCUTS: readonly ShortcutSpec[] = [
     key: "e",
     requiresMod: true,
     requiresShift: true,
+  },
+  {
+    id: "toggle-terminal",
+    labelKey: "settings.shortcutToggleTerminal",
+    key: "j",
+    requiresMod: true,
   },
   {
     id: "find-in-thread",

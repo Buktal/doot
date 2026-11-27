@@ -11,6 +11,7 @@ import {
   PanelRight,
   PlusCircle,
   Search,
+  SquareTerminal,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -30,6 +31,7 @@ import { cn } from "@/lib/utils";
 
 const TOGGLE_SIDEBAR_SPEC = getShortcutSpec("toggle-sidebar");
 const TOGGLE_SIDE_PANE_SPEC = getShortcutSpec("toggle-side-pane");
+const TOGGLE_TERMINAL_SPEC = getShortcutSpec("toggle-terminal");
 
 export interface TitleBarThreadChrome {
   title: string;
@@ -47,6 +49,9 @@ export interface TitleBarThreadChrome {
 interface TitleBarProps {
   threadChrome?: TitleBarThreadChrome | null;
   showSidePaneToggle?: boolean;
+  showTerminalToggle?: boolean;
+  terminalOpen?: boolean;
+  onToggleTerminal?: () => void;
   hideWindowControls?: boolean;
 }
 
@@ -91,6 +96,9 @@ function SidebarToggleButton({
 export function TitleBar({
   threadChrome = null,
   showSidePaneToggle = false,
+  showTerminalToggle = false,
+  terminalOpen = false,
+  onToggleTerminal,
   hideWindowControls = false,
 }: TitleBarProps) {
   const { t } = useTranslation();
@@ -109,6 +117,10 @@ export function TitleBar({
   ).join("+");
   const sidePaneShortcutLabel = formatShortcutKeys(
     TOGGLE_SIDE_PANE_SPEC,
+    platform,
+  ).join("+");
+  const terminalShortcutLabel = formatShortcutKeys(
+    TOGGLE_TERMINAL_SPEC,
     platform,
   ).join("+");
 
@@ -256,6 +268,35 @@ export function TitleBar({
             shortcutLabel={sidebarShortcutLabel}
             onToggle={toggleSidebar}
           />
+        )}
+
+        {showTerminalToggle && onToggleTerminal && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  data-testid="titlebar-toggle-terminal"
+                  aria-label={t("titlebar.toggleTerminal")}
+                  aria-pressed={terminalOpen}
+                  onClick={onToggleTerminal}
+                  className={cn(
+                    "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                    terminalOpen && "bg-selected text-foreground",
+                  )}
+                />
+              }
+            >
+              <SquareTerminal />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              <span className="text-ui-sm">
+                {t("titlebar.toggleTerminal")} ({terminalShortcutLabel})
+              </span>
+            </TooltipContent>
+          </Tooltip>
         )}
 
         {showSidePaneToggle && (
