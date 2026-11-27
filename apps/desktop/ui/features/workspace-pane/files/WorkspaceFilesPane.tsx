@@ -4,9 +4,8 @@
  * and responsive split/stacked read-only multi-type file preview.
  */
 import { FolderOpen, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { openWorkspacePath, revealWorkspacePath } from "@/agent/shell";
 import type { Workspace, WorkspaceDirectoryEntry } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,17 +22,13 @@ import { insertWorkspaceReferenceIntoActiveComposer } from "@/features/composer"
 import { useWorkspaceGitStore, workspaceGitStore } from "@/features/git";
 import { useShellStore } from "@/features/shell/shellStore";
 import { cn } from "@/lib/utils";
-import { sanitizePreviewErrorMessage } from "./filePreviewModel";
-import {
-  type GitFileStatusKind,
-  joinWorkspaceAbsolutePath,
-} from "./fileTreeModel";
+import { useWideSplitPane } from "../useWideSplitPane";
+import { useWorkspacePathActions } from "../useWorkspacePathActions";
+import type { GitFileStatusKind } from "./fileTreeModel";
 import { useWorkspaceFileTree } from "./useWorkspaceFileTree";
 import { WorkspaceFilePreviewPane } from "./WorkspaceFilePreviewPane";
 import { WorkspaceFileSearchBar } from "./WorkspaceFileSearchBar";
 import { WorkspaceFileTree } from "./WorkspaceFileTree";
-
-const WIDE_SPLIT_BREAKPOINT_PX = 560;
 
 export interface WorkspaceFilesPaneProps {
   workspace: Workspace | null;
@@ -51,8 +46,12 @@ export function WorkspaceFilesPane({
 
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
   const [previewRefreshNonce, setPreviewRefreshNonce] = useState(0);
-  const [isWideLayout, setIsWideLayout] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const { containerRef, isWideLayout } = useWideSplitPane();
+  const pathActions = useWorkspacePathActions({
+    workspace,
+    onNotice: setNoticeMessage,
+    onError: setErrorMessage,
+  });
 
   // Clears the selected file preview whenever the active workspace changes.
   // biome-ignore lint/correctness/useExhaustiveDependencies: workspace?.id intentionally resets selected preview path.
@@ -60,19 +59,6 @@ export function WorkspaceFilesPane({
     setSelectedFilePath(null);
     setPreviewRefreshNonce(0);
   }, [workspace?.id]);
-
-  // Adapts tree + preview layout cleanly between horizontal split (wide pane) and vertical split (narrow pane).
-  useEffect(() => {
-    const element = containerRef.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
-    const syncWidth = () => {
-      setIsWideLayout(element.clientWidth >= WIDE_SPLIT_BREAKPOINT_PX);
-    };
-    syncWidth();
-    const observer = new ResizeObserver(syncWidth);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
 
   const bumpPreviewRefresh = useCallback(() => {
     setPreviewRefreshNonce((prev) => prev + 1);
@@ -106,57 +92,30 @@ export function WorkspaceFilesPane({
 
   // Copies a POSIX workspace-relative path from the tree context menu.
   const handleCopyRelativePath = useCallback(
-    (entry: WorkspaceDirectoryEntry) => {
-      void navigator.clipboard
-        .writeText(entry.relativePath)
-        .then(() => setNoticeMessage(t("files.copiedRelativePath")))
-        .catch(() => setErrorMessage(t("files.copyFailed")));
-    },
-    [setErrorMessage, setNoticeMessage, t],
+    (entry: WorkspaceDirectoryEntry) =>
+      pathActions.copyRelativePath(entry.relativePath),
+    [pathActions],
   );
 
   // Copies the workspace entry's native absolute path from the tree context menu.
   const handleCopyAbsolutePath = useCallback(
-    (entry: WorkspaceDirectoryEntry) => {
-      if (!workspace) return;
-      const absolutePath = joinWorkspaceAbsolutePath(
-        workspace.path,
-        entry.relativePath,
-      );
-      void navigator.clipboard
-        .writeText(absolutePath)
-        .then(() => setNoticeMessage(t("files.copiedAbsolutePath")))
-        .catch(() => setErrorMessage(t("files.copyFailed")));
-    },
-    [setErrorMessage, setNoticeMessage, t, workspace],
+    (entry: WorkspaceDirectoryEntry) =>
+      pathActions.copyAbsolutePath(entry.relativePath),
+    [pathActions],
   );
 
   // Reveals a file or folder in the OS file manager through the host boundary command.
   const handleRevealInFileManager = useCallback(
-    (entry: WorkspaceDirectoryEntry) => {
-      if (!workspace) return;
-      void revealWorkspacePath({
-        workspaceId: workspace.id,
-        relativePath: entry.relativePath,
-      }).catch((err) =>
-        setErrorMessage(sanitizePreviewErrorMessage(err, workspace.path)),
-      );
-    },
-    [setErrorMessage, workspace],
+    (entry: WorkspaceDirectoryEntry) =>
+      pathActions.revealPathInFileManager(entry.relativePath),
+    [pathActions],
   );
 
   // Opens a file or folder with the OS default application through the host boundary command.
   const handleOpenExternal = useCallback(
-    (entry: WorkspaceDirectoryEntry) => {
-      if (!workspace) return;
-      void openWorkspacePath({
-        workspaceId: workspace.id,
-        relativePath: entry.relativePath,
-      }).catch((err) =>
-        setErrorMessage(sanitizePreviewErrorMessage(err, workspace.path)),
-      );
-    },
-    [setErrorMessage, workspace],
+    (entry: WorkspaceDirectoryEntry) =>
+      pathActions.openPathExternal(entry.relativePath),
+    [pathActions],
   );
 
   // Inserts a structured `@` workspace reference into whichever Lexical composer is active.

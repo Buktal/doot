@@ -56,7 +56,7 @@ export const CODE_VIEW_UNSAFE_CSS = `
   border-bottom: 1px solid var(--code-border) !important;
   align-items: center !important;
   font-family: var(--font-sans) !important;
-  font-size: 12px !important;
+  font-size: var(--code-header-font-size) !important;
   line-height: 1 !important;
   height: 32px !important;
   min-height: 32px !important;
@@ -73,7 +73,7 @@ export const CODE_VIEW_UNSAFE_CSS = `
 :is([data-separator="line-info"], [data-separator="line-info-basic"]) [data-separator-content] {
   color: var(--muted-foreground) !important;
   font-family: var(--font-sans) !important;
-  font-size: 11px !important;
+  font-size: var(--code-separator-font-size) !important;
   text-decoration: none !important;
 }
 

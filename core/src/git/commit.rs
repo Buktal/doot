@@ -231,6 +231,12 @@ fn commit_all_staged(
         .ok_or_else(|| RuntimeError::GitCommandFailed("提交后未能读取 HEAD 哈希".into()))
 }
 
+/// Expanded path lists needed to commit a staged subset including paired rename source/destination paths.
+struct StagedSubsetPaths {
+    ls_paths: Vec<String>,
+    cleanup_paths: Vec<String>,
+}
+
 /// Commits only the staged state of `repo_paths` using an isolated temporary `GIT_INDEX_FILE`
 /// so working-tree edits and other unrelated staged files remain completely untouched.
 fn commit_staged_subset_via_temp_index(
@@ -239,42 +245,90 @@ fn commit_staged_subset_via_temp_index(
     message: &str,
     repo_paths: &[String],
 ) -> Result<String, RuntimeError> {
-    let mut status_args = Vec::with_capacity(repo_paths.len() + 4);
-    status_args.push("status".to_string());
-    status_args.push("--porcelain=v2".to_string());
-    status_args.push("-z".to_string());
-    status_args.push("--".to_string());
-    status_args.extend(repo_paths.iter().cloned());
-    let scoped_status = cli.run_owned(&repo.repo_root, &status_args, &[])?;
-    if !scoped_status.succeeded() {
-        return Err(map_git_command_error("git status selected paths", &scoped_status));
-    }
-
-    let selected_set: HashSet<&str> = repo_paths.iter().map(String::as_str).collect();
-    let mut cleanup_paths = repo_paths.to_vec();
-    let mut cleanup_seen: HashSet<String> = cleanup_paths.iter().cloned().collect();
-    for entry in parse_status_porcelain_v2(&scoped_status.stdout_lossy()).entries {
-        if selected_set.contains(entry.path.as_str())
-            && let Some(orig) = entry.original_path
-            && cleanup_seen.insert(orig.clone())
-        {
-            cleanup_paths.push(orig);
-        }
-    }
-
-    if !has_staged_changes(cli, &repo.repo_root, &cleanup_paths)? {
+    let subset = collect_staged_subset_paths(cli, &repo.repo_root, repo_paths)?;
+    if !has_staged_changes(cli, &repo.repo_root, &subset.cleanup_paths)? {
         return Err(RuntimeError::GitCommandFailed(
             "所选路径没有已暂存的变更可供提交".into(),
         ));
     }
 
-    let mut ls_args = Vec::with_capacity(repo_paths.len() + 4);
+    let staged_entries = read_staged_index_entries(cli, &repo.repo_root, &subset.ls_paths)?;
+    let commit_oid = commit_with_temp_index(
+        cli,
+        &repo.repo_root,
+        message,
+        &subset.cleanup_paths,
+        &staged_entries,
+    )?;
+    reset_real_index_paths(cli, &repo.repo_root, &subset.cleanup_paths)?;
+    Ok(commit_oid)
+}
+
+/// Queries unscoped porcelain v2 status so staged renames (`2 R.`) resolve both source and destination
+/// paths even when the caller selected only one side of the rename pair.
+fn collect_staged_subset_paths(
+    cli: &GitCli,
+    repo_root: &Path,
+    repo_paths: &[String],
+) -> Result<StagedSubsetPaths, RuntimeError> {
+    let status_out = cli.run(
+        repo_root,
+        &["status", "--porcelain=v2", "-z", "--untracked-files=no"],
+        &[],
+        DEFAULT_GIT_METADATA_MAX_BYTES,
+        None,
+    )?;
+    if !status_out.succeeded() {
+        return Err(map_git_command_error("git status staged subset", &status_out));
+    }
+
+    let selected_set: HashSet<&str> = repo_paths.iter().map(String::as_str).collect();
+    let mut ls_paths = repo_paths.to_vec();
+    let mut ls_seen: HashSet<String> = ls_paths.iter().cloned().collect();
+    let mut cleanup_paths = repo_paths.to_vec();
+    let mut cleanup_seen: HashSet<String> = cleanup_paths.iter().cloned().collect();
+
+    for entry in parse_status_porcelain_v2(&status_out.stdout_lossy()).entries {
+        if entry.x != 'R' {
+            continue;
+        }
+        let Some(orig) = entry.original_path else {
+            continue;
+        };
+        let matches_dest = selected_set.contains(entry.path.as_str());
+        let matches_src = selected_set.contains(orig.as_str());
+        if matches_dest || matches_src {
+            if ls_seen.insert(entry.path.clone()) {
+                ls_paths.push(entry.path.clone());
+            }
+            if cleanup_seen.insert(entry.path.clone()) {
+                cleanup_paths.push(entry.path);
+            }
+            if cleanup_seen.insert(orig.clone()) {
+                cleanup_paths.push(orig);
+            }
+        }
+    }
+
+    Ok(StagedSubsetPaths {
+        ls_paths,
+        cleanup_paths,
+    })
+}
+
+/// Reads stage-0 index entries for `ls_paths` and rejects any unresolved merge conflict stages.
+fn read_staged_index_entries(
+    cli: &GitCli,
+    repo_root: &Path,
+    ls_paths: &[String],
+) -> Result<Vec<StagedIndexEntry>, RuntimeError> {
+    let mut ls_args = Vec::with_capacity(ls_paths.len() + 4);
     ls_args.push("ls-files".to_string());
     ls_args.push("--stage".to_string());
     ls_args.push("-z".to_string());
     ls_args.push("--".to_string());
-    ls_args.extend(repo_paths.iter().cloned());
-    let ls_out = cli.run_owned(&repo.repo_root, &ls_args, &[])?;
+    ls_args.extend(ls_paths.iter().cloned());
+    let ls_out = cli.run_owned(repo_root, &ls_args, &[])?;
     if !ls_out.succeeded() {
         return Err(map_git_command_error("git ls-files --stage", &ls_out));
     }
@@ -284,8 +338,18 @@ fn commit_staged_subset_via_temp_index(
             "所选路径包含未解决的索引冲突，无法提交".into(),
         ));
     }
+    Ok(staged_entries)
+}
 
-    let parent_oid = resolve_head_oid(cli, &repo.repo_root);
+/// Populates an isolated RAII temporary `GIT_INDEX_FILE` from `HEAD` plus selected staged blobs and commits it.
+fn commit_with_temp_index(
+    cli: &GitCli,
+    repo_root: &Path,
+    message: &str,
+    cleanup_paths: &[String],
+    staged_entries: &[StagedIndexEntry],
+) -> Result<String, RuntimeError> {
+    let parent_oid = resolve_head_oid(cli, repo_root);
     // RAII temporary directory guarantees the temporary index file is always cleaned up on exit or error.
     let temp_dir = TempIndexDir::create()?;
     let temp_index_path = temp_dir.index_path();
@@ -299,7 +363,7 @@ fn commit_staged_subset_via_temp_index(
         Some(oid) => vec!["read-tree".to_string(), oid.clone()],
         None => vec!["read-tree".to_string(), "--empty".to_string()],
     };
-    let read_tree_out = cli.run_owned(&repo.repo_root, &read_tree_args, &temp_env)?;
+    let read_tree_out = cli.run_owned(repo_root, &read_tree_args, &temp_env)?;
     if !read_tree_out.succeeded() {
         return Err(map_git_command_error("git read-tree", &read_tree_out));
     }
@@ -310,7 +374,7 @@ fn commit_staged_subset_via_temp_index(
         remove_args.push("--force-remove".to_string());
         remove_args.push("--".to_string());
         remove_args.extend(cleanup_paths.iter().cloned());
-        let remove_out = cli.run_owned(&repo.repo_root, &remove_args, &temp_env)?;
+        let remove_out = cli.run_owned(repo_root, &remove_args, &temp_env)?;
         if !remove_out.succeeded() {
             return Err(map_git_command_error(
                 "git update-index --force-remove",
@@ -319,7 +383,7 @@ fn commit_staged_subset_via_temp_index(
         }
     }
 
-    for entry in &staged_entries {
+    for entry in staged_entries {
         let add_args = vec![
             "update-index".to_string(),
             "--add".to_string(),
@@ -328,7 +392,7 @@ fn commit_staged_subset_via_temp_index(
             entry.object_hash.clone(),
             entry.path.clone(),
         ];
-        let add_out = cli.run_owned(&repo.repo_root, &add_args, &temp_env)?;
+        let add_out = cli.run_owned(repo_root, &add_args, &temp_env)?;
         if !add_out.succeeded() {
             return Err(map_git_command_error(
                 "git update-index --cacheinfo",
@@ -338,7 +402,7 @@ fn commit_staged_subset_via_temp_index(
     }
 
     let commit_args = vec!["commit".to_string(), "-m".to_string(), message.to_string()];
-    let commit_out = cli.run_owned(&repo.repo_root, &commit_args, &temp_env)?;
+    let commit_out = cli.run_owned(repo_root, &commit_args, &temp_env)?;
     if !commit_out.succeeded() {
         return Err(map_git_command_error(
             "git commit selected staged paths",
@@ -346,25 +410,30 @@ fn commit_staged_subset_via_temp_index(
         ));
     }
 
-    let commit_oid = resolve_head_oid(cli, &repo.repo_root)
-        .ok_or_else(|| RuntimeError::GitCommandFailed("提交后未能读取 HEAD 哈希".into()))?;
+    resolve_head_oid(cli, repo_root)
+        .ok_or_else(|| RuntimeError::GitCommandFailed("提交后未能读取 HEAD 哈希".into()))
+}
 
-    // Sync only the committed paths in the real index to the new HEAD, preserving all other staged entries.
+/// Syncs only the committed paths in the real index to the new HEAD, preserving all other staged entries.
+fn reset_real_index_paths(
+    cli: &GitCli,
+    repo_root: &Path,
+    cleanup_paths: &[String],
+) -> Result<(), RuntimeError> {
     let mut reset_args = Vec::with_capacity(cleanup_paths.len() + 4);
     reset_args.push("reset".to_string());
     reset_args.push("--quiet".to_string());
     reset_args.push("HEAD".to_string());
     reset_args.push("--".to_string());
-    reset_args.extend(cleanup_paths);
-    let reset_out = cli.run_owned(&repo.repo_root, &reset_args, &[])?;
+    reset_args.extend(cleanup_paths.iter().cloned());
+    let reset_out = cli.run_owned(repo_root, &reset_args, &[])?;
     if !reset_out.succeeded() {
         return Err(map_git_command_error(
             "git reset committed paths",
             &reset_out,
         ));
     }
-
-    Ok(commit_oid)
+    Ok(())
 }
 
 /// Checks whether the index has at least one staged change (globally or within `paths`).

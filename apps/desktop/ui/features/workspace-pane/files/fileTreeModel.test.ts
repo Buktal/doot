@@ -10,13 +10,16 @@ import {
   buildTreeNodes,
   computeDirsToRefreshOnWatchEvent,
   createEmptyFileTreeState,
+  dispatchTreeRowClick,
   getAncestorDirs,
   getWatchedExpandedDirs,
+  isTreeChevronEventTarget,
   joinWorkspaceAbsolutePath,
   MAX_WATCHED_EXPANDED_DIRS,
   markDirectoryLoading,
   resolveTreeEntryColorClass,
   revealPathInTreeState,
+  toggleExpandedDirectorySet,
 } from "./fileTreeModel";
 import {
   resolveMaterialIconKey,
@@ -298,5 +301,79 @@ describe("fileTreeModel", () => {
     });
     expect(srcFolderClosed).not.toBe(srcFolderOpen);
     expect(resolveMaterialIconSvgFile(srcFolderOpen)).toEndWith(".svg");
+  });
+
+  test("ignores bubbled chevron clicks on directory rows so folders toggle exactly once", () => {
+    const chevronTarget = {
+      closest: (selector: string) =>
+        selector === '[data-tree-chevron="true"]'
+          ? { tagName: "BUTTON" }
+          : null,
+    };
+    const labelTarget = {
+      closest: () => null,
+    };
+
+    expect(isTreeChevronEventTarget(chevronTarget)).toBe(true);
+    expect(isTreeChevronEventTarget(labelTarget)).toBe(false);
+    expect(isTreeChevronEventTarget(null)).toBe(false);
+
+    let expanded = new Set<string>();
+    const selectedPaths: string[] = [];
+    const openedFiles: string[] = [];
+    let toggleCalls = 0;
+
+    // Simulates React Aria's `slot="chevron"` press followed by the bubbled DOM `click` on the row.
+    const simulateChevronClick = (dir: string) => {
+      expanded = toggleExpandedDirectorySet(expanded, dir);
+      toggleCalls += 1;
+      dispatchTreeRowClick({
+        target: chevronTarget,
+        nodeId: dir,
+        isDirectory: true,
+        onSelectPath: (path) => selectedPaths.push(path),
+        onToggleDirectory: (targetDir) => {
+          expanded = toggleExpandedDirectorySet(expanded, targetDir);
+          toggleCalls += 1;
+        },
+        onSelectFile: (path) => openedFiles.push(path),
+      });
+    };
+
+    // Clicking chevron opens the folder once (does NOT immediately collapse it back).
+    simulateChevronClick("src");
+    expect(toggleCalls).toBe(1);
+    expect(expanded.has("src")).toBe(true);
+
+    // Clicking the directory row label outside chevron collapses the folder once.
+    const rowHandled = dispatchTreeRowClick({
+      target: labelTarget,
+      nodeId: "src",
+      isDirectory: true,
+      onSelectPath: (path) => selectedPaths.push(path),
+      onToggleDirectory: (targetDir) => {
+        expanded = toggleExpandedDirectorySet(expanded, targetDir);
+        toggleCalls += 1;
+      },
+      onSelectFile: (path) => openedFiles.push(path),
+    });
+    expect(rowHandled).toBe(true);
+    expect(toggleCalls).toBe(2);
+    expect(expanded.has("src")).toBe(false);
+    expect(selectedPaths).toEqual(["src"]);
+
+    // Clicking a file row selects and opens the file without toggling directories.
+    dispatchTreeRowClick({
+      target: labelTarget,
+      nodeId: "src/main.rs",
+      isDirectory: false,
+      onSelectPath: (path) => selectedPaths.push(path),
+      onToggleDirectory: () => {
+        toggleCalls += 1;
+      },
+      onSelectFile: (path) => openedFiles.push(path),
+    });
+    expect(toggleCalls).toBe(2);
+    expect(openedFiles).toEqual(["src/main.rs"]);
   });
 });

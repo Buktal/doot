@@ -53,11 +53,22 @@ impl GitService {
         }
     }
 
-    /// Resolves and returns the per-canonical-repository async write mutex preventing concurrent `index.lock` races.
-    pub(crate) async fn repo_write_lock(&self, workspace_path: &Path) -> Arc<Mutex<()>> {
+    /// Resolves the canonical repository scope key and per-repository async write mutex preventing `index.lock` races.
+    pub(crate) async fn resolve_repo_lock(&self, workspace_path: &Path) -> (String, Arc<Mutex<()>>) {
+        let scope_key = self.resolve_repo_scope_key(workspace_path).await;
+        let mut map = self.repo_write_locks.lock().await;
+        let lock = map
+            .entry(scope_key.clone())
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone();
+        (scope_key, lock)
+    }
+
+    /// Resolves the canonical `repo_root` identity key for `workspace_path`, falling back to workspace identity outside Git repos.
+    pub(crate) async fn resolve_repo_scope_key(&self, workspace_path: &Path) -> String {
         let cli = self.cli.clone();
         let ws = workspace_path.to_path_buf();
-        let lock_key = tokio::task::spawn_blocking(move || {
+        tokio::task::spawn_blocking(move || {
             cli.resolve_repository(&ws)
                 .map(|repo| repo.repo_lock_key)
                 .unwrap_or_else(|_| {
@@ -67,12 +78,7 @@ impl GitService {
                 })
         })
         .await
-        .unwrap_or_else(|_| workspace_path.to_string_lossy().into_owned());
-
-        let mut map = self.repo_write_locks.lock().await;
-        map.entry(lock_key)
-            .or_insert_with(|| Arc::new(Mutex::new(())))
-            .clone()
+        .unwrap_or_else(|_| workspace_path.to_string_lossy().into_owned())
     }
 
     /// Reads an aggregated Git status snapshot for a workspace directory.

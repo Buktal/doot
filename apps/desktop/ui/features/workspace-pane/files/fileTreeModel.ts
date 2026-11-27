@@ -8,6 +8,9 @@ import type {
   WorkspaceDirectoryListing,
 } from "@/agent/types";
 
+/** Data attribute tagging the directory expand/collapse chevron button inside tree rows. */
+export const TREE_CHEVRON_DATA_ATTR = "data-tree-chevron";
+
 /** Maximum number of expanded directories watched simultaneously (mirrors Rust `MAX_WATCHED_DIRS`). */
 export const MAX_WATCHED_EXPANDED_DIRS = 64;
 
@@ -192,6 +195,7 @@ export function applyDirectoryListing(
 
   // Prune any cached descendant state under directories that disappeared on disk.
   if (removedDirs.length > 0) {
+    // Returns whether `candidate` matches or descends from any directory removed on disk.
     const isRemoved = (candidate: string) =>
       removedDirs.some(
         (removed) =>
@@ -343,4 +347,51 @@ export async function revealPathInTreeState(params: {
     selectedPath: target,
     highlightedPath: target,
   };
+}
+
+// Returns whether a DOM event target originated on or inside a tree row's expand/collapse chevron button.
+export function isTreeChevronEventTarget(target: unknown): boolean {
+  if (!target || typeof target !== "object") return false;
+  const element = target as { closest?: (selector: string) => unknown };
+  if (typeof element.closest === "function") {
+    return Boolean(element.closest(`[${TREE_CHEVRON_DATA_ATTR}="true"]`));
+  }
+  return false;
+}
+
+// Toggles one normalized directory path inside an expanded directory set and returns the next set.
+export function toggleExpandedDirectorySet(
+  expandedDirs: ReadonlySet<string>,
+  relativeDir: string,
+): Set<string> {
+  const clean = normalizeRelativePath(relativeDir);
+  const next = new Set(expandedDirs);
+  if (!clean) return next;
+  if (next.has(clean)) {
+    next.delete(clean);
+  } else {
+    next.add(clean);
+  }
+  return next;
+}
+
+// Dispatches a single tree-row pointer click while ignoring bubbled clicks from the expand/collapse chevron.
+export function dispatchTreeRowClick(params: {
+  target: unknown;
+  nodeId: string;
+  isDirectory: boolean;
+  onSelectPath: (relativePath: string) => void;
+  onToggleDirectory: (relativeDir: string) => void;
+  onSelectFile: (relativePath: string) => void;
+}): boolean {
+  if (isTreeChevronEventTarget(params.target)) {
+    return false;
+  }
+  params.onSelectPath(params.nodeId);
+  if (params.isDirectory) {
+    params.onToggleDirectory(params.nodeId);
+  } else {
+    params.onSelectFile(params.nodeId);
+  }
+  return true;
 }

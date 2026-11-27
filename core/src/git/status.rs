@@ -87,47 +87,74 @@ pub(crate) fn collect_status_for_resolved(
 ) -> Result<GitStatusSnapshot, RuntimeError> {
     let status_out = run_porcelain_status(cli, &repo.repo_root)?;
     let parsed = parse_status_porcelain_v2(&status_out.stdout_lossy());
-
-    let staged_numstat_out = cli.run(
-        &repo.repo_root,
-        &["diff", "--cached", "--numstat", "-z", "--find-renames", "--"],
-        &[],
-        DEFAULT_GIT_METADATA_MAX_BYTES,
-        None,
-    )?;
-    if !staged_numstat_out.succeeded() {
-        return Err(map_git_command_error(
-            "git diff --cached --numstat",
-            &staged_numstat_out,
-        ));
-    }
-    let staged_stats = parse_numstat_z(&staged_numstat_out.stdout_lossy());
-
-    let unstaged_numstat_out = cli.run(
-        &repo.repo_root,
-        &["diff", "--numstat", "-z", "--find-renames", "--"],
-        &[],
-        DEFAULT_GIT_METADATA_MAX_BYTES,
-        None,
-    )?;
-    if !unstaged_numstat_out.succeeded() {
-        return Err(map_git_command_error(
-            "git diff --numstat",
-            &unstaged_numstat_out,
-        ));
-    }
-    let unstaged_stats = parse_numstat_z(&unstaged_numstat_out.stdout_lossy());
+    let staged_stats = read_diff_numstat(cli, &repo.repo_root, true)?;
+    let unstaged_stats = read_diff_numstat(cli, &repo.repo_root, false)?;
 
     let user_name = read_optional_git_config(cli, &repo.repo_root, "user.name");
     let user_email = read_optional_git_config(cli, &repo.repo_root, "user.email");
     let operation_in_progress = detect_operation_in_progress(&repo.git_dir);
 
+    let (staged, unstaged, conflicted_count) =
+        classify_porcelain_entries(repo, parsed.entries, &staged_stats, &unstaged_stats);
+    let summary = build_status_summary(
+        repo,
+        parsed.branch_name,
+        parsed.detached_head,
+        parsed.head_oid,
+        &staged,
+        &unstaged,
+        conflicted_count,
+        user_name,
+        user_email,
+        operation_in_progress,
+        write_lease_busy,
+    );
+
+    Ok(GitStatusSnapshot {
+        workspace_id,
+        summary,
+        unstaged,
+        staged,
+    })
+}
+
+/// Runs `git diff [--cached] --numstat -z --find-renames --` and parses per-file line counts.
+fn read_diff_numstat(
+    cli: &GitCli,
+    repo_root: &Path,
+    cached: bool,
+) -> Result<HashMap<String, NumstatEntry>, RuntimeError> {
+    let (args, label): (&[&str], &str) = if cached {
+        (
+            &["diff", "--cached", "--numstat", "-z", "--find-renames", "--"],
+            "git diff --cached --numstat",
+        )
+    } else {
+        (
+            &["diff", "--numstat", "-z", "--find-renames", "--"],
+            "git diff --numstat",
+        )
+    };
+    let output = cli.run(repo_root, args, &[], DEFAULT_GIT_METADATA_MAX_BYTES, None)?;
+    if !output.succeeded() {
+        return Err(map_git_command_error(label, &output));
+    }
+    Ok(parse_numstat_z(&output.stdout_lossy()))
+}
+
+/// Partitions parsed porcelain entries into staged and unstaged lists enriched with line statistics.
+fn classify_porcelain_entries(
+    repo: &ResolvedRepository,
+    entries: Vec<PorcelainEntry>,
+    staged_stats: &HashMap<String, NumstatEntry>,
+    unstaged_stats: &HashMap<String, NumstatEntry>,
+) -> (Vec<GitChangeEntry>, Vec<GitChangeEntry>, usize) {
     let mut staged = Vec::new();
     let mut unstaged = Vec::new();
     let mut untracked_counted = 0usize;
     let mut conflicted_count = 0usize;
 
-    for entry in parsed.entries {
+    for entry in entries {
         let ws_rel = to_workspace_relative_path(&entry.path, repo.workspace_prefix.as_deref());
         if entry.is_conflicted {
             conflicted_count += 1;
@@ -206,6 +233,24 @@ pub(crate) fn collect_status_for_resolved(
         }
     }
 
+    (staged, unstaged, conflicted_count)
+}
+
+/// Builds the aggregated `GitStatusSummary` from resolved repository geometry and classified entries.
+#[allow(clippy::too_many_arguments)]
+fn build_status_summary(
+    repo: &ResolvedRepository,
+    current_branch: Option<String>,
+    detached_head: bool,
+    head_oid: Option<String>,
+    staged: &[GitChangeEntry],
+    unstaged: &[GitChangeEntry],
+    conflicted_count: usize,
+    user_name: Option<String>,
+    user_email: Option<String>,
+    operation_in_progress: Option<super::types::GitOperationInProgress>,
+    write_lease_busy: bool,
+) -> GitStatusSummary {
     let total_additions = staged
         .iter()
         .chain(unstaged.iter())
@@ -217,14 +262,14 @@ pub(crate) fn collect_status_for_resolved(
         .map(|entry| entry.deletions)
         .sum();
 
-    let summary = GitStatusSummary {
+    GitStatusSummary {
         available: true,
         reason: None,
         repo_root: Some(repo.repo_root_str.clone()),
         workspace_prefix: repo.workspace_prefix.clone(),
-        current_branch: parsed.branch_name,
-        detached_head: parsed.detached_head,
-        head_oid: parsed.head_oid,
+        current_branch,
+        detached_head,
+        head_oid,
         dirty: !staged.is_empty() || !unstaged.is_empty(),
         unstaged_count: unstaged.len(),
         staged_count: staged.len(),
@@ -235,14 +280,7 @@ pub(crate) fn collect_status_for_resolved(
         user_email,
         operation_in_progress,
         write_lease_busy,
-    };
-
-    Ok(GitStatusSnapshot {
-        workspace_id,
-        summary,
-        unstaged,
-        staged,
-    })
+    }
 }
 
 /// Runs `git status --porcelain=v2 --branch --untracked-files=all -z`, falling back to `normal` if truncated.
@@ -351,7 +389,7 @@ pub(crate) fn parse_status_porcelain_v2(stdout: &str) -> ParsedPorcelainStatus {
         }
 
         if let Some(rest) = record.strip_prefix("1 ") {
-            if let Some((x, y, path)) = parse_ordinary_entry(rest) {
+            if let Some((x, y, path)) = parse_porcelain_entry(rest, 6) {
                 parsed.entries.push(PorcelainEntry {
                     path: normalize_git_posix_path(path),
                     original_path: None,
@@ -369,7 +407,7 @@ pub(crate) fn parse_status_porcelain_v2(stdout: &str) -> ParsedPorcelainStatus {
             if original_path.is_some() {
                 index += 1;
             }
-            if let Some((x, y, path)) = parse_rename_entry(rest) {
+            if let Some((x, y, path)) = parse_porcelain_entry(rest, 7) {
                 parsed.entries.push(PorcelainEntry {
                     path: normalize_git_posix_path(path),
                     original_path,
@@ -383,7 +421,7 @@ pub(crate) fn parse_status_porcelain_v2(stdout: &str) -> ParsedPorcelainStatus {
         }
 
         if let Some(rest) = record.strip_prefix("u ") {
-            if let Some((x, y, path)) = parse_unmerged_entry(rest) {
+            if let Some((x, y, path)) = parse_porcelain_entry(rest, 8) {
                 parsed.entries.push(PorcelainEntry {
                     path: normalize_git_posix_path(path),
                     original_path: None,
@@ -399,42 +437,14 @@ pub(crate) fn parse_status_porcelain_v2(stdout: &str) -> ParsedPorcelainStatus {
     parsed
 }
 
-/// Parses porcelain v2 ordinary (`1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>`) fields.
-fn parse_ordinary_entry(rest: &str) -> Option<(char, char, &str)> {
-    let mut parts = rest.splitn(8, ' ');
+/// Parses porcelain v2 record fields (`<XY> <skipped fields...> <path>`) with `skip_fields` intermediate columns.
+fn parse_porcelain_entry(rest: &str, skip_fields: usize) -> Option<(char, char, &str)> {
+    let mut parts = rest.splitn(skip_fields + 2, ' ');
     let xy = parts.next()?;
     let mut chars = xy.chars();
     let x = chars.next()?;
     let y = chars.next()?;
-    for _ in 0..6 {
-        parts.next()?;
-    }
-    let path = parts.next()?;
-    Some((x, y, path))
-}
-
-/// Parses porcelain v2 rename/copy (`2 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <X><score> <path>`) fields.
-fn parse_rename_entry(rest: &str) -> Option<(char, char, &str)> {
-    let mut parts = rest.splitn(9, ' ');
-    let xy = parts.next()?;
-    let mut chars = xy.chars();
-    let x = chars.next()?;
-    let y = chars.next()?;
-    for _ in 0..7 {
-        parts.next()?;
-    }
-    let path = parts.next()?;
-    Some((x, y, path))
-}
-
-/// Parses porcelain v2 unmerged (`u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>`) fields.
-fn parse_unmerged_entry(rest: &str) -> Option<(char, char, &str)> {
-    let mut parts = rest.splitn(10, ' ');
-    let xy = parts.next()?;
-    let mut chars = xy.chars();
-    let x = chars.next()?;
-    let y = chars.next()?;
-    for _ in 0..8 {
+    for _ in 0..skip_fields {
         parts.next()?;
     }
     let path = parts.next()?;

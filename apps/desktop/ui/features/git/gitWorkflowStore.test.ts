@@ -600,4 +600,161 @@ describe("gitWorkflowStore", () => {
     expect(workflowStore.getState().commitMessageDraft).toBe("");
     expect(workflowStore.getState().createBranchOpen).toBe(false);
   });
+
+  test("transitions cleanly to retry-switch when switch-assist commit succeeds but retry switch fails", async () => {
+    let currentBranch = "feat/wip";
+    let committed = false;
+    let commitCalls = 0;
+    let switchCalls = 0;
+    let failSecondSwitch = true;
+
+    const gitTransport: WorkspaceGitTransport = {
+      getGitStatus: async () =>
+        makeSnapshot(currentBranch, {
+          unstaged: committed
+            ? []
+            : [makeEntry({ path: "src/shared.ts", kind: "modified" })],
+        }),
+      getGitDiff: async ({ path, scope }) => ({
+        path,
+        scope,
+        patch: "",
+        oldContent: null,
+        newContent: null,
+        isBinary: false,
+        truncated: false,
+        byteLength: 0,
+        limitBytes: 8 * 1024 * 1024,
+      }),
+      stageGitFiles: async () => makeSnapshot(currentBranch),
+      unstageGitFiles: async () => makeSnapshot(currentBranch),
+    };
+
+    const workflowTransport: GitWorkflowTransport = {
+      listGitBranches: async () => ({
+        available: true,
+        reason: null,
+        currentBranch,
+        detachedHead: false,
+        branches: [],
+      }),
+      switchGitBranch: async ({ branchName }) => {
+        switchCalls += 1;
+        if (!committed) {
+          return {
+            ok: false,
+            kind: "tracked_changes_would_be_overwritten",
+            branchName,
+            created: false,
+            didChange: false,
+            affectedPaths: ["src/shared.ts"],
+            message: "Local changes would be overwritten",
+            detail: null,
+            summary: makeSnapshot(currentBranch).summary,
+          };
+        }
+        if (failSecondSwitch) {
+          return {
+            ok: false,
+            kind: "branch_in_other_worktree",
+            branchName,
+            created: false,
+            didChange: false,
+            affectedPaths: [],
+            message: "Branch is checked out in another worktree",
+            detail: "fatal: 'main' is already used by worktree",
+            summary: makeSnapshot(currentBranch).summary,
+          };
+        }
+        currentBranch = branchName;
+        return {
+          ok: true,
+          kind: "ok",
+          branchName,
+          created: false,
+          didChange: true,
+          affectedPaths: [],
+          message: null,
+          detail: null,
+          summary: makeSnapshot(currentBranch).summary,
+        };
+      },
+      createGitBranch: async () => {
+        throw new Error("not used");
+      },
+      commitGitChanges: async () => {
+        commitCalls += 1;
+        committed = true;
+        return {
+          commitOid: "cccccccccccccccccccccccccccccccccccccccc",
+          branch: currentBranch,
+          summary: makeSnapshot(currentBranch).summary,
+        };
+      },
+    };
+
+    const gitStore = createWorkspaceGitStore(gitTransport);
+    const workflowStore = createGitWorkflowStore(workflowTransport, gitStore);
+    await gitStore.getState().bindWorkspace("ws-1");
+
+    await workflowStore.getState().requestSwitchBranch("main");
+    expect(workflowStore.getState().switchAssistStep).toBe("blocked");
+
+    workflowStore.getState().proceedSwitchAssistToCommit();
+    workflowStore.getState().setSwitchAssistCommitMessage("feat: commit first");
+    const submitOk = await workflowStore.getState().submitSwitchAssistCommit();
+
+    expect(submitOk).toBe(false);
+    expect(commitCalls).toBe(1);
+    expect(switchCalls).toBe(2);
+    // Already-committed draft must be cleared and step must advance to retry-switch (not stuck on commit).
+    expect(workflowStore.getState().switchAssistCommitDraft).toBe("");
+    expect(workflowStore.getState().switchAssistStep).toBe("retry-switch");
+    expect(workflowStore.getState().switchAssistErrorKey).toBe(
+      "git.errorBranchInOtherWorktree",
+    );
+
+    // Retrying switch directly calls switchGitBranch without calling commitGitChanges again!
+    failSecondSwitch = false;
+    const retryOk = await workflowStore.getState().retrySwitchAssistBranch();
+    expect(retryOk).toBe(true);
+    expect(commitCalls).toBe(1);
+    expect(switchCalls).toBe(3);
+    expect(workflowStore.getState().switchAssistStep).toBeNull();
+    expect(gitStore.getState().status?.summary.currentBranch).toBe("main");
+  });
+
+  test("sets localized commitErrorKey for conflicts_present and operation_in_progress guards", async () => {
+    seedPreviewGitState("ws-conflict", {
+      unstaged: [
+        makeEntry({
+          path: "src/conflict.ts",
+          kind: "conflicted",
+          conflicted: true,
+        }),
+      ],
+    });
+    const gitStore = createWorkspaceGitStore();
+    await gitStore.getState().bindWorkspace("ws-conflict");
+    const workflowStore = createGitWorkflowStore(undefined, gitStore);
+
+    workflowStore.getState().openCommitDialog();
+    workflowStore.getState().setCommitMessage("fix: resolve");
+    expect(await workflowStore.getState().submitCommit()).toBe(false);
+    expect(workflowStore.getState().commitErrorKey).toBe(
+      "git.errorConflictsPresent",
+    );
+
+    seedPreviewGitState("ws-rebase", {
+      summary: { operationInProgress: "rebase" },
+      staged: [makeEntry({ path: "src/a.ts", kind: "modified", staged: true })],
+    });
+    await gitStore.getState().bindWorkspace("ws-rebase");
+    workflowStore.getState().openCommitDialog();
+    workflowStore.getState().setCommitMessage("chore: during rebase");
+    expect(await workflowStore.getState().submitCommit()).toBe(false);
+    expect(workflowStore.getState().commitErrorKey).toBe(
+      "git.errorOperationInProgress",
+    );
+  });
 });

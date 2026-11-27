@@ -36,6 +36,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import {
+  dispatchTreeRowClick,
   type GitFileStatusKind,
   resolveTreeEntryColorClass,
   type WorkspaceFileTreeNode,
@@ -208,24 +209,27 @@ export function WorkspaceFileTree({
                   <ContextMenuTrigger
                     className="flex h-7 w-full min-w-0 items-center pr-2"
                     style={{ paddingLeft }}
-                    onClick={() => {
-                      onSelectPath(node.id);
-                      if (isDir) {
-                        onToggleDirectory(node.id);
-                      } else {
-                        onSelectFile(node.id);
-                      }
+                    onClick={(event) => {
+                      dispatchTreeRowClick({
+                        target: event.target,
+                        nodeId: node.id,
+                        isDirectory: isDir,
+                        onSelectPath,
+                        onToggleDirectory,
+                        onSelectFile,
+                      });
                     }}
                   >
                     {isDir ? (
                       <RacButton
                         slot="chevron"
+                        data-tree-chevron="true"
                         aria-label={
                           isExpanded
                             ? t("files.collapseFolder", { name: entry.name })
                             : t("files.expandFolder", { name: entry.name })
                         }
-                        onPress={() => onToggleDirectory(node.id)}
+                        onPress={() => onSelectPath(node.id)}
                         className="mr-1 flex size-4 shrink-0 items-center justify-center rounded-sm text-subtle-foreground outline-none hover:text-foreground"
                       >
                         {node.isLoading ? (

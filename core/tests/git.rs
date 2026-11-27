@@ -848,3 +848,156 @@ async fn linked_worktree_staged_diff_and_concurrent_writes_are_serialized() {
     assert_eq!(staged_diff.old_content.as_deref(), Some("one\n"));
     assert_eq!(staged_diff.new_content.as_deref(), Some("one-edited\n"));
 }
+
+/// Verifies a staged `git mv old.txt new.txt` committed via `stagedOnly` subset commits both the
+/// addition and paired deletion cleanly while leaving unrelated staged and unstaged changes intact.
+#[tokio::test]
+async fn staged_rename_commits_cleanly_in_staged_only_subset() {
+    let db_dir = tempfile::tempdir().unwrap();
+    let repo_dir = tempfile::tempdir().unwrap();
+    init_repo(repo_dir.path());
+
+    fs::write(repo_dir.path().join("old.txt"), "rename payload line 1\nrename payload line 2\n")
+        .unwrap();
+    fs::write(repo_dir.path().join("other.txt"), "other-base\n").unwrap();
+    fs::write(repo_dir.path().join("edit.txt"), "edit-base\n").unwrap();
+    run_git(repo_dir.path(), &["add", "."]);
+    run_git(repo_dir.path(), &["commit", "-m", "base"]);
+
+    let runtime = open_runtime(db_dir.path(), Vec::new(), RuntimeOptions::default());
+    let ws = runtime
+        .register_workspace(repo_dir.path().to_path_buf())
+        .await
+        .unwrap();
+
+    // Stage a rename, stage an unrelated file, and create an unstaged edit.
+    run_git(repo_dir.path(), &["mv", "old.txt", "new.txt"]);
+    fs::write(repo_dir.path().join("other.txt"), "other-staged\n").unwrap();
+    run_git(repo_dir.path(), &["add", "other.txt"]);
+    fs::write(repo_dir.path().join("edit.txt"), "edit-unstaged\n").unwrap();
+
+    // Commit ONLY the renamed destination path via `stagedOnly` subset.
+    let result = runtime
+        .git_commit(GitCommitRequest {
+            workspace_id: ws.id,
+            message: "commit staged rename only".into(),
+            include_unstaged: false,
+            paths: Some(vec!["new.txt".into()]),
+        })
+        .await
+        .unwrap();
+    assert!(!result.commit_oid.is_empty());
+
+    let show_stat = run_git(repo_dir.path(), &["show", "--stat", "-M", "--format=", "HEAD"]);
+    assert!(
+        show_stat.contains("old.txt => new.txt"),
+        "expected clean rename in commit stat, got:\n{show_stat}"
+    );
+    assert!(!show_stat.contains("other.txt"));
+    assert!(!show_stat.contains("edit.txt"));
+
+    let tree_files = run_git(repo_dir.path(), &["ls-tree", "--name-only", "HEAD"]);
+    assert!(tree_files.lines().any(|line| line == "new.txt"));
+    assert!(
+        !tree_files.lines().any(|line| line == "old.txt"),
+        "old.txt must be deleted in committed tree, got:\n{tree_files}"
+    );
+
+    // Real index must contain ONLY `other.txt` staged (no dangling deletion of `old.txt`),
+    // and working tree must keep `edit.txt` unstaged.
+    let post = runtime.git_status(ws.id).await.unwrap();
+    assert_eq!(
+        post.staged.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+        vec!["other.txt"],
+        "unexpected staged entries after rename subset commit: {:?}",
+        post.staged
+    );
+    assert_eq!(
+        post.unstaged.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+        vec!["edit.txt"]
+    );
+}
+
+/// Verifies an active Agent write lease in one subdirectory workspace blocks Git writes and reports
+/// `write_lease_busy` across sibling subdirectory workspaces and the repo root sharing `repo_root`.
+#[tokio::test]
+async fn active_agent_write_lease_blocks_git_writes_across_sibling_repo_workspaces() {
+    let db_dir = tempfile::tempdir().unwrap();
+    let repo_dir = tempfile::tempdir().unwrap();
+    let app_dir = repo_dir.path().join("packages").join("app");
+    let lib_dir = repo_dir.path().join("packages").join("lib");
+    fs::create_dir_all(&app_dir).unwrap();
+    fs::create_dir_all(&lib_dir).unwrap();
+    init_repo(repo_dir.path());
+
+    fs::write(app_dir.join("app.txt"), "app-v1\n").unwrap();
+    fs::write(lib_dir.join("lib.txt"), "lib-v1\n").unwrap();
+    run_git(repo_dir.path(), &["add", "."]);
+    run_git(repo_dir.path(), &["commit", "-m", "initial"]);
+    fs::write(lib_dir.join("lib.txt"), "lib-v2\n").unwrap();
+
+    let (adapter, mut started_rx) = HoldingLeaseAdapter::new();
+    let runtime = open_runtime(
+        db_dir.path(),
+        vec![adapter.clone()],
+        RuntimeOptions::default(),
+    );
+
+    let root_ws = runtime
+        .register_workspace(repo_dir.path().to_path_buf())
+        .await
+        .unwrap();
+    let lib_ws = runtime.register_workspace(lib_dir.clone()).await.unwrap();
+    let app_thread = runtime
+        .create_thread(CreateThread {
+            workspace: app_dir.clone(),
+            provider: ProviderSettings::new("git-lease-fixture"),
+            instance_id: None,
+            permission_mode: Some(PermissionMode::AutoEdit),
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap();
+
+    let turn_id = Uuid::new_v4();
+    runtime
+        .send(app_thread.id, turn_id, "edit packages/app".into())
+        .await
+        .unwrap();
+    let started_id = tokio::time::timeout(Duration::from_secs(10), started_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(started_id, turn_id);
+
+    // Sibling workspace `packages/lib` and repo root must both see `write_lease_busy: true` and reject Git writes.
+    assert!(runtime.is_workspace_write_lease_busy(lib_ws.id).await.unwrap());
+    assert!(runtime.is_workspace_write_lease_busy(root_ws.id).await.unwrap());
+    assert!(runtime.git_status(lib_ws.id).await.unwrap().summary.write_lease_busy);
+    assert!(matches!(
+        runtime.git_stage_files(lib_ws.id, vec!["lib.txt".into()]).await,
+        Err(RuntimeError::GitWriteLeaseBusy)
+    ));
+    assert!(matches!(
+        runtime.git_switch_branch(root_ws.id, "main".into()).await,
+        Err(RuntimeError::GitWriteLeaseBusy)
+    ));
+
+    // Releasing the sibling Agent turn unblocks Git writes on `packages/lib`.
+    adapter.release(turn_id).await;
+    let terminal = tokio::time::timeout(
+        Duration::from_secs(10),
+        common::wait_turn_terminal(&runtime, app_thread.id, turn_id),
+    )
+    .await
+    .unwrap();
+    assert_eq!(terminal, doot_agent_runtime::model::TurnStatus::Completed);
+    assert!(!runtime.is_workspace_write_lease_busy(lib_ws.id).await.unwrap());
+
+    let staged = runtime
+        .git_stage_files(lib_ws.id, vec!["lib.txt".into()])
+        .await
+        .unwrap();
+    assert_eq!(staged.staged.len(), 1);
+}

@@ -150,6 +150,7 @@ export function useDiffWorkerPoolReady(
   useEffect(() => {
     if (ready || !workerPool) return;
     let mounted = true;
+    // Marks the worker pool ready once initialization settles if the component is still mounted.
     const finish = () => {
       if (mounted) setReadyPool(workerPool);
     };

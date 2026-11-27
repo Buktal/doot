@@ -65,11 +65,16 @@ export function HomeHeaderControls({
   const { t } = useTranslation();
   const gitWorkspaceId = useWorkspaceGitStore((state) => state.workspaceId);
   const gitStatus = useWorkspaceGitStore((state) => state.status);
+  const liveWriteLeaseBusy = useWorkspaceGitStore(
+    (state) => state.writeLeaseBusy,
+  );
   const showInteractiveBranchSwitcher =
     activeWorkspace !== null &&
     gitWorkspaceId === activeWorkspace.id &&
     isGitWorkflowAvailable(gitStatus);
-  const gitWriteLeaseBusy = Boolean(gitStatus?.summary.writeLeaseBusy);
+  const gitWriteLeaseBusy = Boolean(
+    liveWriteLeaseBusy || gitStatus?.summary.writeLeaseBusy,
+  );
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 pt-1 pb-2">

@@ -153,10 +153,6 @@ impl GitCli {
             })?;
 
         if !output.succeeded() {
-            let lower = output.stderr.to_lowercase();
-            if lower.contains("not a git repository") || lower.contains("outside repository") {
-                return Err(GitUnavailableReason::NotRepository);
-            }
             return Err(GitUnavailableReason::NotRepository);
         }
 
@@ -218,41 +214,7 @@ impl GitCli {
         truncate_prefix_bytes: Option<usize>,
     ) -> Result<GitOutput, RuntimeError> {
         let binary = self.resolve_binary().ok_or(RuntimeError::GitUnavailable)?;
-        let mut command = Command::new(&binary);
-        command
-            .current_dir(cwd)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .arg("-c")
-            .arg("safe.bareRepository=explicit")
-            .arg("-c")
-            .arg("core.longpaths=true")
-            .args(args);
-
-        for var in STRIPPED_GIT_ENV_VARS {
-            command.env_remove(var);
-        }
-        command
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .env("GIT_PAGER", "cat")
-            .env("PAGER", "cat")
-            .env("TERM", "dumb")
-            .env("LANGUAGE", "C")
-            .env("LC_ALL", "C")
-            .env("LANG", "C")
-            .env("GIT_TERMINAL_PROMPT", "0");
-
-        for (key, value) in extra_env {
-            command.env(key, value);
-        }
-
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
-
+        let mut command = build_git_command(&binary, cwd, args, extra_env);
         let mut child = command.spawn().map_err(|error| {
             if error.kind() == ErrorKind::NotFound {
                 RuntimeError::GitUnavailable
@@ -261,7 +223,7 @@ impl GitCli {
             }
         })?;
 
-        let mut stdout_pipe = child
+        let stdout_pipe = child
             .stdout
             .take()
             .ok_or_else(|| RuntimeError::GitCommandFailed("failed to capture git stdout".into()))?;
@@ -272,55 +234,18 @@ impl GitCli {
 
         // Drain stderr on a dedicated helper thread so pipes never deadlock even on large stdout/stderr writes.
         let stderr_handle = thread::spawn(move || read_bounded_stderr(stderr_pipe));
-
-        let mut stdout_buf = Vec::new();
-        let mut chunk = vec![0u8; STREAM_CHUNK_BYTES];
-        let mut total_stdout_bytes: u64 = 0;
-        let mut truncated = false;
-
-        loop {
-            match stdout_pipe.read(&mut chunk) {
-                Ok(0) => break,
-                Ok(bytes_read) => {
-                    total_stdout_bytes = total_stdout_bytes.saturating_add(bytes_read as u64);
-                    if !truncated {
-                        if total_stdout_bytes as usize > max_stdout_bytes {
-                            truncated = true;
-                            if let Some(prefix_limit) = truncate_prefix_bytes {
-                                if stdout_buf.len() < prefix_limit {
-                                    let remaining = prefix_limit - stdout_buf.len();
-                                    let take = remaining.min(bytes_read);
-                                    stdout_buf.extend_from_slice(&chunk[..take]);
-                                } else {
-                                    stdout_buf.truncate(prefix_limit);
-                                }
-                            } else {
-                                stdout_buf.truncate(max_stdout_bytes);
-                            }
-                            // Stop reading immediately once the cap is exceeded and terminate the child cleanly.
-                            drop(stdout_pipe);
-                            let _ = child.kill();
-                            break;
-                        }
-                        stdout_buf.extend_from_slice(&chunk[..bytes_read]);
-                    }
-                }
-                Err(err) if err.kind() == ErrorKind::Interrupted => continue,
-                Err(err) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    let _ = stderr_handle.join();
-                    return Err(RuntimeError::Io(err));
-                }
-            }
-        }
-
+        let (stdout, truncated, total_stdout_bytes, stderr) = stream_bounded_stdout(
+            &mut child,
+            stdout_pipe,
+            max_stdout_bytes,
+            truncate_prefix_bytes,
+            stderr_handle,
+        )?;
         let status = child.wait().map_err(RuntimeError::Io)?;
-        let stderr = stderr_handle.join().unwrap_or_default();
 
         Ok(GitOutput {
             exit_code: status.code(),
-            stdout: stdout_buf,
+            stdout,
             stderr,
             truncated,
             total_stdout_bytes,
@@ -422,6 +347,105 @@ fn read_bounded_stderr(mut pipe: impl Read) -> String {
         }
     }
     String::from_utf8_lossy(&collected).into_owned()
+}
+
+/// Builds a hardened `git` `Command` with stripped repo env overrides, non-interactive flags, and Windows no-window flag.
+fn build_git_command(
+    binary: &Path,
+    cwd: &Path,
+    args: &[&str],
+    extra_env: &[(&str, &str)],
+) -> Command {
+    let mut command = Command::new(binary);
+    command
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .arg("-c")
+        .arg("safe.bareRepository=explicit")
+        .arg("-c")
+        .arg("core.longpaths=true")
+        .args(args);
+
+    for var in STRIPPED_GIT_ENV_VARS {
+        command.env_remove(var);
+    }
+    command
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_PAGER", "cat")
+        .env("PAGER", "cat")
+        .env("TERM", "dumb")
+        .env("LANGUAGE", "C")
+        .env("LC_ALL", "C")
+        .env("LANG", "C")
+        .env("GIT_TERMINAL_PROMPT", "0");
+
+    for (key, value) in extra_env {
+        command.env(key, value);
+    }
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    command
+}
+
+/// Streams child `stdout` up to `max_stdout_bytes`, terminating the child early and retaining a safe prefix on overflow.
+fn stream_bounded_stdout(
+    child: &mut std::process::Child,
+    mut stdout_pipe: std::process::ChildStdout,
+    max_stdout_bytes: usize,
+    truncate_prefix_bytes: Option<usize>,
+    stderr_handle: thread::JoinHandle<String>,
+) -> Result<(Vec<u8>, bool, u64, String), RuntimeError> {
+    let mut stdout_buf = Vec::new();
+    let mut chunk = vec![0u8; STREAM_CHUNK_BYTES];
+    let mut total_stdout_bytes: u64 = 0;
+    let mut truncated = false;
+
+    loop {
+        match stdout_pipe.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(bytes_read) => {
+                total_stdout_bytes = total_stdout_bytes.saturating_add(bytes_read as u64);
+                if !truncated {
+                    if total_stdout_bytes as usize > max_stdout_bytes {
+                        truncated = true;
+                        if let Some(prefix_limit) = truncate_prefix_bytes {
+                            if stdout_buf.len() < prefix_limit {
+                                let remaining = prefix_limit - stdout_buf.len();
+                                let take = remaining.min(bytes_read);
+                                stdout_buf.extend_from_slice(&chunk[..take]);
+                            } else {
+                                stdout_buf.truncate(prefix_limit);
+                            }
+                        } else {
+                            stdout_buf.truncate(max_stdout_bytes);
+                        }
+                        // Stop reading immediately once the cap is exceeded and terminate the child cleanly.
+                        drop(stdout_pipe);
+                        let _ = child.kill();
+                        break;
+                    }
+                    stdout_buf.extend_from_slice(&chunk[..bytes_read]);
+                }
+            }
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stderr_handle.join();
+                return Err(RuntimeError::Io(err));
+            }
+        }
+    }
+
+    let stderr = stderr_handle.join().unwrap_or_default();
+    Ok((stdout_buf, truncated, total_stdout_bytes, stderr))
 }
 
 /// Maps a non-zero `git` command result into a controlled `RuntimeError`, classifying `index.lock` contention cleanly.

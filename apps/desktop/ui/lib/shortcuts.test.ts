@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import {
   formatShortcutKeys,
   getShortcutSpec,
+  isModEnterSubmit,
   matchAppShortcut,
 } from "./shortcuts";
 
@@ -188,5 +189,29 @@ describe("shortcuts", () => {
     expect(
       formatShortcutKeys(getShortcutSpec("close-view"), "windows"),
     ).toEqual(["Esc"]);
+  });
+
+  test("matches IME-safe Mod+Enter submit chords per platform", () => {
+    expect(
+      isModEnterSubmit(keyEvent({ key: "Enter", ctrlKey: true }), "windows"),
+    ).toBe(true);
+    expect(
+      isModEnterSubmit(keyEvent({ key: "Enter", metaKey: true }), "macos"),
+    ).toBe(true);
+    expect(
+      isModEnterSubmit(keyEvent({ key: "Enter", ctrlKey: true }), "macos"),
+    ).toBe(false);
+    expect(
+      isModEnterSubmit(
+        keyEvent({ key: "Enter", ctrlKey: true, isComposing: true }),
+        "windows",
+      ),
+    ).toBe(false);
+    expect(
+      isModEnterSubmit(
+        keyEvent({ key: "Enter", ctrlKey: true, keyCode: 229 }),
+        "windows",
+      ),
+    ).toBe(false);
   });
 });

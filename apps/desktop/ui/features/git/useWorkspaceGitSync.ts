@@ -77,6 +77,7 @@ export function useWorkspaceGitSync(
   // Refreshes Git status silently whenever the desktop window regains focus.
   useEffect(() => {
     if (!workspaceId || typeof window === "undefined") return;
+    // Triggers a silent status refresh and diff invalidation on window focus.
     const handleFocus = () => {
       void workspaceGitStore
         .getState()
@@ -111,6 +112,11 @@ export function useWorkspaceGitSync(
       }),
     [activeMutatingTurn, mutationWriteLeaseBlocked, status],
   );
+
+  // Mirrors live effective write-lease state into `workspaceGitStore` so shell-level controls stay in sync.
+  useEffect(() => {
+    workspaceGitStore.getState().setWriteLeaseBusy(writeLeaseBusy);
+  }, [writeLeaseBusy]);
 
   const gitStatusByPath = useMemo(
     () => projectGitStatusByPath(status),

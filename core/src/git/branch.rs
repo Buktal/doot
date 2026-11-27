@@ -274,103 +274,97 @@ fn parse_branch_mutation_error(
     };
     let detail = (!raw_detail.is_empty()).then(|| raw_detail.to_string());
     let lines: Vec<&str> = raw_detail.lines().collect();
-    let lower = raw_detail.to_lowercase();
 
+    if let Some((kind, affected_paths, message)) = classify_overwrite_conflict(&lines) {
+        return mutation_failure(
+            kind,
+            Some(branch_name.to_string()),
+            affected_paths,
+            message,
+            detail,
+            summary,
+        );
+    }
+
+    let (kind, message) = classify_branch_stderr_kind(&raw_detail.to_lowercase());
+    mutation_failure(
+        kind,
+        Some(branch_name.to_string()),
+        Vec::new(),
+        message,
+        detail,
+        summary,
+    )
+}
+
+/// Detects tracked or untracked overwrite conflict blocks and extracts their affected file paths.
+fn classify_overwrite_conflict(
+    lines: &[&str],
+) -> Option<(GitBranchMutationKind, Vec<String>, &'static str)> {
     let tracked_paths = extract_indented_paths(
-        &lines,
+        lines,
         "your local changes to the following files would be overwritten by ",
     );
     if !tracked_paths.is_empty() {
-        return mutation_failure(
+        return Some((
             GitBranchMutationKind::TrackedChangesWouldBeOverwritten,
-            Some(branch_name.to_string()),
             tracked_paths,
             "Tracked changes would be overwritten by switching branches.",
-            detail,
-            summary,
-        );
+        ));
     }
 
     let untracked_paths = extract_indented_paths(
-        &lines,
+        lines,
         "the following untracked working tree files would be overwritten by ",
     );
     if !untracked_paths.is_empty() {
-        return mutation_failure(
+        return Some((
             GitBranchMutationKind::UntrackedChangesWouldBeOverwritten,
-            Some(branch_name.to_string()),
             untracked_paths,
             "Untracked files would be overwritten by switching branches.",
-            detail,
-            summary,
-        );
+        ));
     }
+    None
+}
 
+/// Classifies non-overwrite `git switch` stderr text into a typed `GitBranchMutationKind` and summary.
+fn classify_branch_stderr_kind(lower: &str) -> (GitBranchMutationKind, &'static str) {
     if lower.contains("already exists") {
-        return mutation_failure(
+        return (
             GitBranchMutationKind::BranchAlreadyExists,
-            Some(branch_name.to_string()),
-            Vec::new(),
             "Branch already exists.",
-            detail,
-            summary,
         );
     }
-
     if lower.contains("invalid reference:") {
-        return mutation_failure(
+        return (
             GitBranchMutationKind::TargetBranchNotFound,
-            Some(branch_name.to_string()),
-            Vec::new(),
             "Target branch was not found.",
-            detail,
-            summary,
         );
     }
-
     if lower.contains("is already used by worktree at") {
-        return mutation_failure(
+        return (
             GitBranchMutationKind::BranchInOtherWorktree,
-            Some(branch_name.to_string()),
-            Vec::new(),
             "Branch is already checked out in another worktree.",
-            detail,
-            summary,
         );
     }
-
     if lower.contains("resolve your current index first") || lower.contains("needs merge") {
-        return mutation_failure(
+        return (
             GitBranchMutationKind::ConflictsPresent,
-            Some(branch_name.to_string()),
-            Vec::new(),
             "Repository still has unresolved conflicts.",
-            detail,
-            summary,
         );
     }
-
     if lower.contains("cannot switch branch while")
         || lower.contains("you have not concluded your merge")
         || lower.contains("rebase in progress")
     {
-        return mutation_failure(
+        return (
             GitBranchMutationKind::OperationInProgress,
-            Some(branch_name.to_string()),
-            Vec::new(),
             "Another Git operation is still in progress.",
-            detail,
-            summary,
         );
     }
-
-    mutation_failure(
+    (
         GitBranchMutationKind::Error,
-        Some(branch_name.to_string()),
-        Vec::new(),
         "Git could not complete the branch operation.",
-        detail,
-        summary,
     )
 }
 

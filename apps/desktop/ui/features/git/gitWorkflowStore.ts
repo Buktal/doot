@@ -1,6 +1,6 @@
 /**
  * Shared Zustand store orchestrating local Git branch listing & switching,
- * branch creation, 2-step overwrite switch-assist (blocked -> commit -> auto-retry switch),
+ * branch creation, 2-step overwrite switch-assist (delegated to `gitWorkflowSwitchAssist`),
  * and the local Commit dialog with mixed-scope toggles and draft preservation on failure.
  * Mounted by `GitWorkflowHost` at app shell level so closing popovers never unmounts active dialogs.
  */
@@ -12,118 +12,36 @@ import {
   listGitBranches,
   switchGitBranch,
 } from "@/agent/client";
-import type {
-  GitBranchListResult,
-  GitBranchMutationResult,
-  GitCommitRequest,
-  GitCommitResult,
-} from "@/agent/types";
 import { extractErrorMessage } from "@/lib/utils";
 import { isWriteLeaseBusyError } from "./gitModel";
 import {
   buildSwitchAssistContext,
   evaluateCommitSubmitGuard,
-  type GitSwitchAssistContext,
   isSwitchAssistOverwriteKind,
   resolveBranchMutationErrorKey,
   resolveDefaultIncludeUnstaged,
 } from "./gitWorkflowModel";
 import {
+  commitBlockReasonToErrorKey,
+  EMPTY_SWITCH_ASSIST_STATE,
+  type GitWorkflowCallbacks,
+  type GitWorkflowStoreState,
+  type GitWorkflowTransport,
+  INITIAL_GIT_WORKFLOW_STATE,
+} from "./gitWorkflowState";
+import { createSwitchAssistActions } from "./gitWorkflowSwitchAssist";
+import {
   type WorkspaceGitStoreState,
   workspaceGitStore,
 } from "./workspaceGitStore";
 
-export type SwitchAssistStep = "blocked" | "commit";
-
-export interface GitWorkflowTransport {
-  listGitBranches: (workspaceId: string) => Promise<GitBranchListResult>;
-  switchGitBranch: (params: {
-    workspaceId: string;
-    branchName: string;
-  }) => Promise<GitBranchMutationResult>;
-  createGitBranch: (params: {
-    workspaceId: string;
-    branchName: string;
-    startPoint?: string | null;
-  }) => Promise<GitBranchMutationResult>;
-  commitGitChanges: (request: GitCommitRequest) => Promise<GitCommitResult>;
-}
-
-export interface GitWorkflowCallbacks {
-  onSuccessNotice?: (
-    i18nKey: string,
-    params?: Record<string, string | number>,
-  ) => void;
-  onErrorFeedback?: (
-    i18nKey: string | null,
-    detail: string | null,
-    params?: Record<string, string | number>,
-  ) => void;
-  onMutationSettled?: () => void;
-}
-
-export interface GitWorkflowStoreState {
-  workspaceId: string | null;
-  syncedRevision: number;
-  syncedBranch: string | null;
-
-  branchesResult: GitBranchListResult | null;
-  loadingBranches: boolean;
-  branchesError: string | null;
-  mutationPending: boolean;
-
-  createBranchOpen: boolean;
-  createBranchName: string;
-  createBranchErrorKey: string | null;
-  createBranchErrorDetail: string | null;
-
-  switchAssistStep: SwitchAssistStep | null;
-  switchAssistContext: GitSwitchAssistContext | null;
-  switchAssistCommitDraft: string;
-  switchAssistErrorKey: string | null;
-  switchAssistError: string | null;
-
-  commitDialogOpen: boolean;
-  commitIncludeUnstaged: boolean;
-  commitMessageDraft: string;
-  commitErrorKey: string | null;
-  commitError: string | null;
-
-  setCallbacks: (callbacks: GitWorkflowCallbacks) => void;
-  syncWorkspaceGitSnapshot: (params: {
-    workspaceId: string | null;
-    revision: number;
-    currentBranch: string | null;
-  }) => void;
-  loadBranches: (options?: { force?: boolean }) => Promise<void>;
-  requestSwitchBranch: (
-    branchName: string,
-    options?: { writeLeaseBusy?: boolean },
-  ) => Promise<boolean>;
-
-  openCreateBranchDialog: () => void;
-  closeCreateBranchDialog: () => void;
-  setCreateBranchName: (name: string) => void;
-  submitCreateBranch: (options?: {
-    writeLeaseBusy?: boolean;
-  }) => Promise<boolean>;
-
-  proceedSwitchAssistToCommit: () => void;
-  backSwitchAssistToBlocked: () => void;
-  closeSwitchAssistDialog: () => void;
-  setSwitchAssistCommitMessage: (message: string) => void;
-  submitSwitchAssistCommit: (options?: {
-    writeLeaseBusy?: boolean;
-  }) => Promise<boolean>;
-
-  openCommitDialog: () => void;
-  closeCommitDialog: (options?: { clearDraft?: boolean }) => void;
-  setCommitMessage: (message: string) => void;
-  setCommitIncludeUnstaged: (includeUnstaged: boolean) => void;
-  submitCommit: (options?: { writeLeaseBusy?: boolean }) => Promise<boolean>;
-
-  reset: () => void;
-}
+export {
+  commitBlockReasonToErrorKey,
+  type GitWorkflowCallbacks,
+  type GitWorkflowStoreState,
+  type GitWorkflowTransport,
+  type SwitchAssistStep,
+} from "./gitWorkflowState";
 
 const defaultTransport: GitWorkflowTransport = {
   listGitBranches,
@@ -148,32 +66,19 @@ export function createGitWorkflowStore(
       return get().workspaceId ?? gitStore.getState().workspaceId;
     }
 
+    const switchAssistActions = createSwitchAssistActions({
+      set,
+      get,
+      transport,
+      gitStore,
+      activeWorkspaceId,
+      getWorkspaceGen: () => workspaceGen,
+      getCallbacks: () => callbacks,
+    });
+
     return {
-      workspaceId: null,
-      syncedRevision: 0,
-      syncedBranch: null,
-
-      branchesResult: null,
-      loadingBranches: false,
-      branchesError: null,
-      mutationPending: false,
-
-      createBranchOpen: false,
-      createBranchName: "",
-      createBranchErrorKey: null,
-      createBranchErrorDetail: null,
-
-      switchAssistStep: null,
-      switchAssistContext: null,
-      switchAssistCommitDraft: "",
-      switchAssistErrorKey: null,
-      switchAssistError: null,
-
-      commitDialogOpen: false,
-      commitIncludeUnstaged: false,
-      commitMessageDraft: "",
-      commitErrorKey: null,
-      commitError: null,
+      ...INITIAL_GIT_WORKFLOW_STATE,
+      ...switchAssistActions,
 
       // Attaches host-level feedback and query-invalidation callbacks without recreating the store.
       setCallbacks: (nextCallbacks) => {
@@ -187,27 +92,10 @@ export function createGitWorkflowStore(
           workspaceGen += 1;
           branchRequestGen += 1;
           set({
+            ...INITIAL_GIT_WORKFLOW_STATE,
             workspaceId,
             syncedRevision: revision,
             syncedBranch: currentBranch,
-            branchesResult: null,
-            loadingBranches: false,
-            branchesError: null,
-            mutationPending: false,
-            createBranchOpen: false,
-            createBranchName: "",
-            createBranchErrorKey: null,
-            createBranchErrorDetail: null,
-            switchAssistStep: null,
-            switchAssistContext: null,
-            switchAssistCommitDraft: "",
-            switchAssistErrorKey: null,
-            switchAssistError: null,
-            commitDialogOpen: false,
-            commitIncludeUnstaged: false,
-            commitMessageDraft: "",
-            commitErrorKey: null,
-            commitError: null,
           });
           return;
         }
@@ -306,6 +194,7 @@ export function createGitWorkflowStore(
               });
               if (context) {
                 set({
+                  commitDialogOpen: false,
                   switchAssistContext: context,
                   switchAssistStep: "blocked",
                   switchAssistCommitDraft: "",
@@ -327,11 +216,7 @@ export function createGitWorkflowStore(
           set({
             mutationPending: false,
             branchesResult: null,
-            switchAssistStep: null,
-            switchAssistContext: null,
-            switchAssistCommitDraft: "",
-            switchAssistErrorKey: null,
-            switchAssistError: null,
+            ...EMPTY_SWITCH_ASSIST_STATE,
           });
 
           if (result.didChange || result.created) {
@@ -357,9 +242,10 @@ export function createGitWorkflowStore(
         }
       },
 
-      // Opens the host-mounted Create Branch dialog and clears prior validation errors.
+      // Opens the host-mounted Create Branch dialog (closing any open Commit dialog while preserving its draft).
       openCreateBranchDialog: () =>
         set({
+          commitDialogOpen: false,
           createBranchOpen: true,
           createBranchErrorKey: null,
           createBranchErrorDetail: null,
@@ -456,165 +342,6 @@ export function createGitWorkflowStore(
         }
       },
 
-      // Advances the switch-assist dialog from Step 1 (blocked overview) to Step 2 (manual commit + retry).
-      proceedSwitchAssistToCommit: () =>
-        set((state) =>
-          state.switchAssistContext
-            ? {
-                switchAssistStep: "commit",
-                switchAssistErrorKey: null,
-                switchAssistError: null,
-              }
-            : state,
-        ),
-
-      // Returns the switch-assist dialog from Step 2 back to Step 1 while keeping the typed draft intact.
-      backSwitchAssistToBlocked: () =>
-        set((state) =>
-          state.switchAssistContext
-            ? {
-                switchAssistStep: "blocked",
-                switchAssistErrorKey: null,
-                switchAssistError: null,
-              }
-            : state,
-        ),
-
-      // Dismisses the switch-assist flow cleanly and resets its transient draft and errors.
-      closeSwitchAssistDialog: () =>
-        set({
-          switchAssistStep: null,
-          switchAssistContext: null,
-          switchAssistCommitDraft: "",
-          switchAssistErrorKey: null,
-          switchAssistError: null,
-        }),
-
-      // Updates the switch-assist Step 2 commit message draft while clearing inline errors.
-      setSwitchAssistCommitMessage: (message) =>
-        set({
-          switchAssistCommitDraft: message,
-          switchAssistErrorKey: null,
-          switchAssistError: null,
-        }),
-
-      // Commits current changes (`includeUnstaged: true`) and automatically retries switching to the target branch.
-      submitSwitchAssistCommit: async (options) => {
-        const wsId = activeWorkspaceId();
-        const context = get().switchAssistContext;
-        const draft = get().switchAssistCommitDraft;
-        if (!wsId || !context) return false;
-
-        const status = gitStore.getState().status;
-        if (
-          options?.writeLeaseBusy ||
-          context.writeLeaseBusy ||
-          status?.summary.writeLeaseBusy
-        ) {
-          set({
-            switchAssistErrorKey: "git.errorWriteLeaseBusy",
-            switchAssistError: null,
-          });
-          return false;
-        }
-        if (context.missingIdentity) {
-          set({
-            switchAssistErrorKey: "git.commitIdentityMissing",
-            switchAssistError: null,
-          });
-          return false;
-        }
-        if (context.hasConflicts) {
-          set({
-            switchAssistErrorKey: "git.errorConflictsPresent",
-            switchAssistError: null,
-          });
-          return false;
-        }
-        if (context.operationInProgress !== null) {
-          set({
-            switchAssistErrorKey: "git.errorOperationInProgress",
-            switchAssistError: null,
-          });
-          return false;
-        }
-        if (draft.trim().length === 0) {
-          set({
-            switchAssistErrorKey: "git.commitMessageRequired",
-            switchAssistError: null,
-          });
-          return false;
-        }
-
-        const expectedWsGen = workspaceGen;
-        set({
-          mutationPending: true,
-          switchAssistErrorKey: null,
-          switchAssistError: null,
-        });
-
-        try {
-          await transport.commitGitChanges({
-            workspaceId: wsId,
-            message: draft,
-            includeUnstaged: true,
-            paths: null,
-          });
-          if (workspaceGen !== expectedWsGen) return false;
-
-          await gitStore
-            .getState()
-            .refreshStatus({ silent: true, invalidateDiffs: true });
-          if (workspaceGen !== expectedWsGen) return false;
-
-          const retryResult = await transport.switchGitBranch({
-            workspaceId: wsId,
-            branchName: context.targetBranch,
-          });
-          if (workspaceGen !== expectedWsGen) return false;
-
-          if (!retryResult.ok) {
-            set({
-              mutationPending: false,
-              switchAssistErrorKey: resolveBranchMutationErrorKey(
-                retryResult.kind,
-              ),
-              switchAssistError: retryResult.detail ?? retryResult.message,
-            });
-            return false;
-          }
-
-          set({
-            mutationPending: false,
-            branchesResult: null,
-            switchAssistStep: null,
-            switchAssistContext: null,
-            switchAssistCommitDraft: "",
-            switchAssistErrorKey: null,
-            switchAssistError: null,
-          });
-          await gitStore
-            .getState()
-            .refreshStatus({ silent: true, invalidateDiffs: true });
-          callbacks.onMutationSettled?.();
-          callbacks.onSuccessNotice?.("git.switchBranchSuccess", {
-            branch: retryResult.branchName ?? context.targetBranch,
-          });
-          return true;
-        } catch (error) {
-          if (workspaceGen !== expectedWsGen) return false;
-          // Preserve typed commit draft on error so the user can fix hook/lock issues without retyping.
-          set({
-            mutationPending: false,
-            switchAssistErrorKey: isWriteLeaseBusyError(error)
-              ? "git.errorWriteLeaseBusy"
-              : null,
-            switchAssistError: extractErrorMessage(error),
-          });
-          return false;
-        }
-      },
-
       // Opens the local Commit Dialog with smart default `includeUnstaged` initialization.
       openCommitDialog: () => {
         const status = gitStore.getState().status;
@@ -668,26 +395,9 @@ export function createGitWorkflowStore(
           pending: state.mutationPending,
         });
         if (!guard.canSubmit) {
-          if (guard.blockReason === "write_lease_busy") {
-            set({
-              commitErrorKey: "git.errorWriteLeaseBusy",
-              commitError: null,
-            });
-          } else if (guard.blockReason === "missing_identity") {
-            set({
-              commitErrorKey: "git.commitIdentityMissing",
-              commitError: null,
-            });
-          } else if (guard.blockReason === "empty_message") {
-            set({
-              commitErrorKey: "git.commitMessageRequired",
-              commitError: null,
-            });
-          } else if (guard.blockReason === "no_changes") {
-            set({
-              commitErrorKey: "git.commitNoChangesInScope",
-              commitError: null,
-            });
+          const errorKey = commitBlockReasonToErrorKey(guard.blockReason);
+          if (errorKey) {
+            set({ commitErrorKey: errorKey, commitError: null });
           }
           return false;
         }
@@ -744,29 +454,7 @@ export function createGitWorkflowStore(
         workspaceGen += 1;
         branchRequestGen += 1;
         callbacks = {};
-        set({
-          workspaceId: null,
-          syncedRevision: 0,
-          syncedBranch: null,
-          branchesResult: null,
-          loadingBranches: false,
-          branchesError: null,
-          mutationPending: false,
-          createBranchOpen: false,
-          createBranchName: "",
-          createBranchErrorKey: null,
-          createBranchErrorDetail: null,
-          switchAssistStep: null,
-          switchAssistContext: null,
-          switchAssistCommitDraft: "",
-          switchAssistErrorKey: null,
-          switchAssistError: null,
-          commitDialogOpen: false,
-          commitIncludeUnstaged: false,
-          commitMessageDraft: "",
-          commitErrorKey: null,
-          commitError: null,
-        });
+        set({ ...INITIAL_GIT_WORKFLOW_STATE });
       },
     };
   });

@@ -1,9 +1,7 @@
 /**
  * Shared Zustand store acting as the single source of truth for the active workspace's
  * local Git status, staged/unstaged selection, lazy single-file diffs, bounded LRU diff cache,
- * watcher revision invalidation, and file-level staging/unstaging mutations.
- * Consumed by Ticket #53 (Changes pane & Files tree coloring) and Ticket #54 (Branch Switcher,
- * Commit Dialog, and Composer Changes Pill).
+ * watcher revision invalidation, live write-lease state, and file-level staging/unstaging mutations.
  */
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
@@ -13,13 +11,7 @@ import {
   stageGitFiles,
   unstageGitFiles,
 } from "@/agent/client";
-import type {
-  GitChangedEvent,
-  GitChangeEntry,
-  GitDiffResult,
-  GitDiffScope,
-  GitStatusSnapshot,
-} from "@/agent/types";
+import type { GitDiffScope, GitStatusSnapshot } from "@/agent/types";
 import { useShellStore } from "@/features/shell/shellStore";
 import { extractErrorMessage, upsertLruRecord } from "@/lib/utils";
 import {
@@ -27,104 +19,21 @@ import {
   isWriteLeaseBusyError,
   MAX_CACHED_GIT_DIFFS,
 } from "./gitModel";
+import {
+  DEFAULT_WRITE_LEASE_BLOCKED_MESSAGE,
+  entriesForScope,
+  INITIAL_WORKSPACE_GIT_STATE,
+  reconcileSelection,
+  type WorkspaceGitStoreState,
+  type WorkspaceGitTransport,
+} from "./workspaceGitStoreHelpers";
 
-export type GitDiffViewStyle = "unified" | "split";
-
-export interface PendingFileTreeReveal {
-  workspaceId: string;
-  path: string;
-  nonce: number;
-}
-
-export interface WorkspaceGitTransport {
-  getGitStatus: (workspaceId: string) => Promise<GitStatusSnapshot>;
-  getGitDiff: (params: {
-    workspaceId: string;
-    path: string;
-    scope: GitDiffScope;
-  }) => Promise<GitDiffResult>;
-  stageGitFiles: (params: {
-    workspaceId: string;
-    paths: string[];
-  }) => Promise<GitStatusSnapshot>;
-  unstageGitFiles: (params: {
-    workspaceId: string;
-    paths: string[];
-  }) => Promise<GitStatusSnapshot>;
-}
-
-export interface WorkspaceGitStoreState {
-  workspaceId: string | null;
-  status: GitStatusSnapshot | null;
-  loading: boolean;
-  refreshing: boolean;
-  mutating: boolean;
-  error: string | null;
-  mutationError: string | null;
-  mutationWriteLeaseBlocked: boolean;
-  revision: number;
-  activeSource: GitDiffScope;
-  selectedPath: string | null;
-  selectedScope: GitDiffScope;
-  diffStyle: GitDiffViewStyle;
-  wrapLines: boolean;
-  diffLoading: boolean;
-  diffError: string | null;
-  activeDiff: GitDiffResult | null;
-  diffCache: Record<string, GitDiffResult>;
-  diffCacheOrder: string[];
-  pendingFileReveal: PendingFileTreeReveal | null;
-  bindWorkspace: (workspaceId: string | null) => Promise<void>;
-  refreshStatus: (options?: {
-    silent?: boolean;
-    invalidateDiffs?: boolean;
-  }) => Promise<GitStatusSnapshot | null>;
-  handleGitChangedEvent: (event: GitChangedEvent) => Promise<void>;
-  setActiveSource: (source: GitDiffScope) => Promise<void>;
-  selectChange: (path: string | null, scope?: GitDiffScope) => Promise<void>;
-  openChangeInPane: (path: string, scope?: GitDiffScope) => Promise<void>;
-  revealFileInTree: (relativePath: string) => void;
-  clearPendingFileReveal: (nonce?: number) => void;
-  stageFiles: (
-    paths: string[],
-    options?: { writeLeaseBusy?: boolean },
-  ) => Promise<boolean>;
-  unstageFiles: (
-    paths: string[],
-    options?: { writeLeaseBusy?: boolean },
-  ) => Promise<boolean>;
-  stageAll: (options?: { writeLeaseBusy?: boolean }) => Promise<boolean>;
-  unstageAll: (options?: { writeLeaseBusy?: boolean }) => Promise<boolean>;
-  setDiffStyle: (style: GitDiffViewStyle) => void;
-  toggleWrapLines: () => void;
-  dismissMutationError: () => void;
-  applyExternalSnapshot: (snapshot: GitStatusSnapshot) => Promise<void>;
-  reset: () => void;
-}
-
-const DEFAULT_WRITE_LEASE_BLOCKED_MESSAGE =
-  "An active Agent turn is currently writing to this workspace.";
-
-// Resolves the list of change entries for a given source scope inside a snapshot.
-function entriesForScope(
-  snapshot: GitStatusSnapshot | null,
-  scope: GitDiffScope,
-): GitChangeEntry[] {
-  if (!snapshot?.summary.available) return [];
-  return scope === "staged" ? snapshot.staged : snapshot.unstaged;
-}
-
-// Reconciles the selected file path against a fresh list of entries in the active scope.
-function reconcileSelection(
-  entries: readonly GitChangeEntry[],
-  currentPath: string | null,
-): string | null {
-  if (entries.length === 0) return null;
-  if (currentPath && entries.some((entry) => entry.path === currentPath)) {
-    return currentPath;
-  }
-  return entries[0]?.path ?? null;
-}
+export type {
+  GitDiffViewStyle,
+  PendingFileTreeReveal,
+  WorkspaceGitStoreState,
+  WorkspaceGitTransport,
+} from "./workspaceGitStoreHelpers";
 
 const defaultTransport: WorkspaceGitTransport = {
   getGitStatus,
@@ -183,10 +92,7 @@ export function createWorkspaceGitStore(
         }
       }
 
-      set({
-        diffLoading: true,
-        diffError: null,
-      });
+      set({ diffLoading: true, diffError: null });
 
       try {
         const diff = await transport.getGitDiff({
@@ -290,7 +196,11 @@ export function createWorkspaceGitStore(
       const targetWorkspaceId = get().workspaceId;
       if (!targetWorkspaceId || paths.length === 0) return false;
 
-      if (options?.writeLeaseBusy || get().status?.summary.writeLeaseBusy) {
+      if (
+        options?.writeLeaseBusy ||
+        get().writeLeaseBusy ||
+        get().status?.summary.writeLeaseBusy
+      ) {
         set({
           mutationWriteLeaseBlocked: true,
           mutationError: DEFAULT_WRITE_LEASE_BLOCKED_MESSAGE,
@@ -337,26 +247,7 @@ export function createWorkspaceGitStore(
     }
 
     return {
-      workspaceId: null,
-      status: null,
-      loading: false,
-      refreshing: false,
-      mutating: false,
-      error: null,
-      mutationError: null,
-      mutationWriteLeaseBlocked: false,
-      revision: 0,
-      activeSource: "unstaged",
-      selectedPath: null,
-      selectedScope: "unstaged",
-      diffStyle: "unified",
-      wrapLines: false,
-      diffLoading: false,
-      diffError: null,
-      activeDiff: null,
-      diffCache: {},
-      diffCacheOrder: [],
-      pendingFileReveal: null,
+      ...INITIAL_WORKSPACE_GIT_STATE,
 
       // Switches the bound workspace, clears prior cache/selection, and loads fresh Git status.
       bindWorkspace: async (workspaceId) => {
@@ -367,23 +258,13 @@ export function createWorkspaceGitStore(
         const expectedStatusGen = statusRequestGen;
 
         set((state) => ({
+          ...INITIAL_WORKSPACE_GIT_STATE,
           workspaceId,
-          status: null,
           loading: workspaceId !== null,
-          refreshing: false,
-          mutating: false,
-          error: null,
-          mutationError: null,
-          mutationWriteLeaseBlocked: false,
           revision: state.revision + 1,
-          activeSource: "unstaged",
-          selectedPath: null,
-          selectedScope: "unstaged",
-          diffLoading: false,
-          diffError: null,
-          activeDiff: null,
-          diffCache: {},
-          diffCacheOrder: [],
+          diffStyle: state.diffStyle,
+          wrapLines: state.wrapLines,
+          pendingFileReveal: state.pendingFileReveal,
         }));
 
         if (!workspaceId) return;
@@ -553,6 +434,12 @@ export function createWorkspaceGitStore(
       // Toggles soft line wrapping inside the `<CodeView>` diff viewer.
       toggleWrapLines: () => set((state) => ({ wrapLines: !state.wrapLines })),
 
+      // Updates the live workspace write-lease flag synchronized from `useWorkspaceGitSync`.
+      setWriteLeaseBusy: (writeLeaseBusy) =>
+        set((state) =>
+          state.writeLeaseBusy === writeLeaseBusy ? state : { writeLeaseBusy },
+        ),
+
       // Dismisses any inline staging/unstaging error alert.
       dismissMutationError: () =>
         set({ mutationError: null, mutationWriteLeaseBlocked: false }),
@@ -572,28 +459,7 @@ export function createWorkspaceGitStore(
         workspaceGen += 1;
         statusRequestGen += 1;
         diffRequestGen += 1;
-        set({
-          workspaceId: null,
-          status: null,
-          loading: false,
-          refreshing: false,
-          mutating: false,
-          error: null,
-          mutationError: null,
-          mutationWriteLeaseBlocked: false,
-          revision: 0,
-          activeSource: "unstaged",
-          selectedPath: null,
-          selectedScope: "unstaged",
-          diffStyle: "unified",
-          wrapLines: false,
-          diffLoading: false,
-          diffError: null,
-          activeDiff: null,
-          diffCache: {},
-          diffCacheOrder: [],
-          pendingFileReveal: null,
-        });
+        set({ ...INITIAL_WORKSPACE_GIT_STATE });
       },
     };
   });

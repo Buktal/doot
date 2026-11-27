@@ -31,9 +31,14 @@ describe("cn", () => {
 });
 
 describe("extractErrorMessage and bounded LRU helpers", () => {
-  test("extracts trimmed messages from strings and Error objects", () => {
+  test("extracts trimmed messages from strings and Error objects and strips internal error codes", () => {
     expect(extractErrorMessage("  boom  ")).toBe("boom");
     expect(extractErrorMessage(new Error("failure"))).toBe("failure");
+    expect(
+      extractErrorMessage(
+        new Error("[DOOT_WRITE_LEASE_BUSY] Workspace write lease is busy"),
+      ),
+    ).toBe("Workspace write lease is busy");
     expect(extractErrorMessage("   ")).toBeNull();
     expect(extractErrorMessage(null)).toBeNull();
   });

@@ -500,10 +500,17 @@ describe("gitModel", () => {
     expect(
       isWriteLeaseBusyError(
         new Error(
-          "当前工作区有正在执行的 Agent 写入轮次，请等待完成或停止后再执行 Git 写操作",
+          "[DOOT_WRITE_LEASE_BUSY] Workspace write lease is currently busy",
         ),
       ),
     ).toBe(true);
+    expect(
+      isWriteLeaseBusyError(
+        new Error(
+          "当前工作区有正在执行的 Agent 写入轮次，请等待完成或停止后再执行 Git 写操作",
+        ),
+      ),
+    ).toBe(false);
     expect(isWriteLeaseBusyError(new Error("index.lock busy"))).toBe(false);
 
     expect(
