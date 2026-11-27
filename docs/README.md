@@ -13,6 +13,7 @@
 - [ADR 0006 · 轮次附件受管存储、权限模式与同工作区写租约](adr/0006-composer-attachments-permissions-and-write-lease.md)
 - [ADR 0007 · 工作区文件边界、本机 Git CLI 协同与统一 CodeView 渲染](adr/0007-workspace-browser-and-local-git.md)
 - [ADR 0008 · Rust 托管终端会话、背压重同步与 xterm.js 纯视图边界](adr/0008-integrated-terminal-pty-and-backpressure.md)
+- [ADR 0009 · 离线脱敏诊断包、三平台签名门禁与 Tauri v2 自动更新](adr/0009-diagnostic-bundle-signing-and-updater.md)
 
 ## 协作
 
