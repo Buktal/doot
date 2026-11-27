@@ -20,9 +20,9 @@ import {
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { readWorkspaceFilePreview } from "@/agent/client";
+import { useStore } from "zustand";
 import { openWorkspacePath, revealWorkspacePath } from "@/agent/shell";
-import type { Workspace, WorkspaceFilePreview } from "@/agent/types";
+import type { Workspace } from "@/agent/types";
 import { CodeView } from "@/components/code-view";
 import { MarkdownContent } from "@/components/markdown/MarkdownContent";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -39,10 +39,10 @@ import { cn } from "@/lib/utils";
 import {
   classifyWorkspaceFilePreview,
   formatFileByteSize,
-  type PreviewViewMode,
   sanitizePreviewErrorMessage,
   splitBreadcrumbSegments,
 } from "./filePreviewModel";
+import { createWorkspaceFilePreviewStore } from "./filePreviewStore";
 import { WorkspaceFileIcon } from "./WorkspaceFileIcon";
 
 export interface WorkspaceFilePreviewPaneProps {
@@ -64,11 +64,13 @@ export function WorkspaceFilePreviewPane({
   onError,
 }: WorkspaceFilePreviewPaneProps) {
   const { t } = useTranslation();
-  const [preview, setPreview] = useState<WorkspaceFilePreview | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const previewStore = useMemo(() => createWorkspaceFilePreviewStore(), []);
+  const preview = useStore(previewStore, (state) => state.preview);
+  const loading = useStore(previewStore, (state) => state.loading);
+  const error = useStore(previewStore, (state) => state.error);
+  const viewMode = useStore(previewStore, (state) => state.viewMode);
+  const setViewMode = useStore(previewStore, (state) => state.setViewMode);
   const [wrapLines, setWrapLines] = useState(false);
-  const [viewMode, setViewMode] = useState<PreviewViewMode>("rendered");
   const [copied, setCopied] = useState(false);
   const [imageDimensions, setImageDimensions] = useState<{
     width: number;
@@ -77,47 +79,17 @@ export function WorkspaceFilePreviewPane({
 
   // Loads the 8 MiB hard-bounded file preview whenever workspace, path, or refreshNonce changes.
   useEffect(() => {
-    void refreshNonce;
-    if (!relativePath) {
-      setPreview(null);
-      setError(null);
-      setLoading(false);
-      setImageDimensions(null);
-      return;
-    }
-
-    let active = true;
-    setLoading(true);
-    setError(null);
     setImageDimensions(null);
-
-    void readWorkspaceFilePreview({
+    void previewStore.getState().loadPreview({
       workspaceId: workspace.id,
+      workspacePath: workspace.path,
       relativePath,
-    })
-      .then((result) => {
-        if (!active) return;
-        setPreview(result);
-        setLoading(false);
-        const nextClassified = classifyWorkspaceFilePreview(result);
-        if (
-          nextClassified.kind === "markdown" ||
-          nextClassified.kind === "svg"
-        ) {
-          setViewMode(nextClassified.defaultMode);
-        }
-      })
-      .catch((err) => {
-        if (!active) return;
-        setPreview(null);
-        setError(sanitizePreviewErrorMessage(err, workspace.path));
-        setLoading(false);
-      });
-
+      refreshNonce,
+    });
     return () => {
-      active = false;
+      previewStore.getState().cancelInFlight();
     };
-  }, [refreshNonce, relativePath, workspace.id, workspace.path]);
+  }, [previewStore, refreshNonce, relativePath, workspace.id, workspace.path]);
 
   const classified = useMemo(
     () => (preview ? classifyWorkspaceFilePreview(preview) : null),
