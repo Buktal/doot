@@ -10,6 +10,10 @@ Doot 是在本地工作区内组织由 Agent 驱动对话的桌面工作台。
 与本地目录或代码仓库绑定的顶层隔离单元，用于归属和组织线程及其配置。
 _Avoid_: 项目（Project）、仓库（Repo）、目录（Folder）
 
+**工作区路径边界（Workspace Path Boundary）**:
+基于物理目录 `realpath` 校验、符号链接逃逸检测与 `.git` 元数据屏蔽构成的统一访问门禁，用于约束工作区文件检索、目录浏览、只读预览与后续编辑。
+_Avoid_: 目录沙箱、路径白名单、安全路径检查
+
 **线程（Thread）**:
 Doot 在工作区内管理的持久对话单元；执行时绑定一个 Provider 实例的原生会话，切换实例时保留历史绑定。
 _Avoid_: 会话（Session）、对话（Conversation）、任务（Task）、聊天（Chat）
