@@ -15,11 +15,28 @@ const resources = {
       },
       titlebar: {
         toggleSidebar: "展开或收起侧栏",
+        toggleSidePane: "展开或收起右侧面板",
         help: "帮助与关于",
         minimize: "最小化窗口",
         maximize: "最大化窗口",
         restore: "还原窗口",
         close: "关闭窗口",
+      },
+      sidePane: {
+        tabFiles: "文件",
+        tabChanges: "变更",
+        close: "关闭右侧面板",
+        resizeHandleLabel: "调整主工作区与右侧面板宽度",
+        noWorkspaceTitle: "尚未选择工作区",
+        noWorkspaceDescription:
+          "选择或打开本地工作区后，可在此浏览项目文件与变更。",
+        filesEmptyTitle: "文件浏览器",
+        filesEmptyDescription:
+          "已连接工作区「{{name}}」的目录懒加载与 8 MiB 只读文件预览底座。",
+        changesEmptyTitle: "本地变更",
+        changesEmptyDescription:
+          "已就绪查看「{{name}}」的工作区变更与本地 Git 状态。",
+        plainFolderHint: "普通目录",
       },
       sidebar: {
         newTask: "新建任务",
@@ -139,6 +156,7 @@ const resources = {
         shortcutNewTask: "新建任务",
         shortcutSearchThreads: "搜索会话与历史消息",
         shortcutToggleSidebar: "展开或收起侧栏",
+        shortcutToggleSidePane: "展开或收起右侧文件与变更面板",
         shortcutFindInThread: "在当前会话内搜索",
         shortcutOpenModelPicker: "打开模型与思考强度选择器",
         shortcutCycleReasoningEffort: "循环切换思考强度",
@@ -919,11 +937,28 @@ const resources = {
       },
       titlebar: {
         toggleSidebar: "Toggle sidebar",
+        toggleSidePane: "Toggle right side pane",
         help: "Help & About",
         minimize: "Minimize window",
         maximize: "Maximize window",
         restore: "Restore window",
         close: "Close window",
+      },
+      sidePane: {
+        tabFiles: "Files",
+        tabChanges: "Changes",
+        close: "Close side pane",
+        resizeHandleLabel: "Resize workspace and side pane",
+        noWorkspaceTitle: "No workspace selected",
+        noWorkspaceDescription:
+          "Select or open a local workspace to browse files and changes here.",
+        filesEmptyTitle: "File Explorer",
+        filesEmptyDescription:
+          "Connected to lazy directory listing and 8 MiB read-only file preview for {{name}}.",
+        changesEmptyTitle: "Local Changes",
+        changesEmptyDescription:
+          "Ready to inspect working-tree diffs and local Git status for {{name}}.",
+        plainFolderHint: "Plain folder",
       },
       sidebar: {
         newTask: "New task",
@@ -1048,6 +1083,7 @@ const resources = {
         shortcutNewTask: "New task",
         shortcutSearchThreads: "Search sessions & history",
         shortcutToggleSidebar: "Toggle sidebar",
+        shortcutToggleSidePane: "Toggle right files & changes pane",
         shortcutFindInThread: "Find in thread",
         shortcutOpenModelPicker: "Open model & reasoning picker",
         shortcutCycleReasoningEffort: "Cycle reasoning effort",

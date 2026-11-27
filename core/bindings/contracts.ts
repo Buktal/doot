@@ -296,9 +296,26 @@ export type TurnStatus = "queued" | "starting" | "running" | "stopping" | "compl
 export type Workspace = { id: string, path: string, name: string, available: boolean, isGitRepo: boolean, gitBranch: string | null, lastOpenedAt: number, };
 
 /**
+ * One direct child file or directory returned by single-level lazy workspace directory listing.
+ */
+export type WorkspaceDirectoryEntry = { relativePath: string, name: string, kind: WorkspaceReferenceKind, sizeBytes: number | null, hidden: boolean, ignored: boolean, isSymlink: boolean, };
+
+/**
+ * Bounded single-level directory listing response for one canonical local workspace.
+ */
+export type WorkspaceDirectoryListing = { relativeDir: string, entries: Array<WorkspaceDirectoryEntry>, truncated: boolean, maxEntries: number, };
+
+/**
  * One indexed file or directory inside a canonical local workspace returned by `@` reference search.
  */
 export type WorkspaceFileEntry = { relativePath: string, label: string, kind: WorkspaceReferenceKind, };
+
+/**
+ * Bounded read-only file preview response enforcing the 8 MiB hard upper bound.
+ * Text over 8 MiB returns a safe 256 KiB UTF-8 prefix; raster images <= 8 MiB return base64 data;
+ * SVG <= 8 MiB is returned as UTF-8 text (`extension: Some("svg")`) so UI can toggle preview/source.
+ */
+export type WorkspaceFilePreview = { "kind": "text", relativePath: string, content: string, byteLength: number, lineCount: number, truncated: boolean, limitBytes: number, extension: string | null, } | { "kind": "image", relativePath: string, mimeType: string, byteLength: number, dataBase64: string, } | { "kind": "too_large_image", relativePath: string, mimeType: string, byteLength: number, limitBytes: number, } | { "kind": "binary", relativePath: string, byteLength: number, extension: string | null, mimeType: string | null, };
 
 /**
  * Bounded response returned by `AgentRuntime::search_workspace_files`.

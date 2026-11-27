@@ -8,6 +8,7 @@ export type ShortcutId =
   | "new-task"
   | "search-threads"
   | "toggle-sidebar"
+  | "toggle-side-pane"
   | "find-in-thread"
   | "open-model-picker"
   | "cycle-reasoning-effort"
@@ -43,6 +44,13 @@ export const APP_SHORTCUTS: readonly ShortcutSpec[] = [
     labelKey: "settings.shortcutToggleSidebar",
     key: "b",
     requiresMod: true,
+  },
+  {
+    id: "toggle-side-pane",
+    labelKey: "settings.shortcutToggleSidePane",
+    key: "e",
+    requiresMod: true,
+    requiresShift: true,
   },
   {
     id: "find-in-thread",
