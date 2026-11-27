@@ -8,6 +8,7 @@ export type ShortcutId =
   | "new-task"
   | "search-threads"
   | "toggle-sidebar"
+  | "toggle-side-pane"
   | "find-in-thread"
   | "open-model-picker"
   | "cycle-reasoning-effort"
@@ -43,6 +44,13 @@ export const APP_SHORTCUTS: readonly ShortcutSpec[] = [
     labelKey: "settings.shortcutToggleSidebar",
     key: "b",
     requiresMod: true,
+  },
+  {
+    id: "toggle-side-pane",
+    labelKey: "settings.shortcutToggleSidePane",
+    key: "e",
+    requiresMod: true,
+    requiresShift: true,
   },
   {
     id: "find-in-thread",
@@ -101,6 +109,19 @@ export function getShortcutSpec(id: ShortcutId): ShortcutSpec {
 // Detects active IME composition, including WebKit/WebView2 keyCode 229 fallback.
 export function isImeComposing(event: KeyboardEvent): boolean {
   return event.isComposing || event.keyCode === 229;
+}
+
+// Checks whether a keyboard event is an IME-safe platform Mod+Enter submit chord (Cmd+Enter on macOS, Ctrl+Enter elsewhere).
+export function isModEnterSubmit(
+  event: KeyboardEvent,
+  platform: HostPlatform,
+): boolean {
+  if (isImeComposing(event) || event.altKey || event.key !== "Enter") {
+    return false;
+  }
+  return platform === "macos"
+    ? event.metaKey && !event.ctrlKey
+    : event.ctrlKey && !event.metaKey;
 }
 
 // Formats a shortcut spec into platform-conventional key labels for UI display.

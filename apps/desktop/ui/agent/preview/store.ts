@@ -30,7 +30,9 @@ import type {
   Turn,
   TurnItemDetail,
   Workspace,
+  WorkspaceDirectoriesChangedEvent,
   WorkspaceFileEntry,
+  WorkspaceFilePreview,
   WorkspaceReferenceIssue,
 } from "../types";
 import { encodePreviewCursor, selectPreviewTurnsBackward } from "./history";
@@ -202,6 +204,7 @@ export const previewStore = {
   stagedAttachments: new Map<string, StagedAttachment>(),
   claimedPreviews: new Map<string, string>(),
   workspaceFiles: new Map<string, WorkspaceFileEntry[]>(),
+  workspaceFilePreviews: new Map<string, Map<string, WorkspaceFilePreview>>(),
   workspaceReferenceIssues: new Map<
     string,
     Map<string, WorkspaceReferenceIssue>
@@ -216,6 +219,11 @@ export const previewStore = {
     | null,
   quotaOverride: null as StorageQuotaStatus | null,
   quotaListeners: new Set<(status: StorageQuotaStatus) => void>(),
+  watchedWorkspaceId: null as string | null,
+  watchedWorkspaceDirs: [] as string[],
+  workspaceDirListeners: new Set<
+    (event: WorkspaceDirectoriesChangedEvent) => void
+  >(),
 };
 
 // Evaluates a StorageQuotaStatus from raw used/limit byte counts for browser preview parity.
@@ -458,6 +466,28 @@ export function seedPreviewWorkspaceFiles(
   }
 }
 
+// Seeds bounded read-only file previews for one workspace (keyed by workspaceId or path) in browser preview / tests.
+export function seedPreviewWorkspaceFilePreviews(
+  workspaceKey: string,
+  previews: Record<string, WorkspaceFilePreview>,
+): void {
+  if (isTauri()) return;
+  const key = workspaceKey
+    .trim()
+    .replace(/[\\/]+$/, "")
+    .toLowerCase();
+  const normalized = new Map<string, WorkspaceFilePreview>();
+  for (const [rawPath, preview] of Object.entries(previews)) {
+    const cleanPath = rawPath
+      .trim()
+      .replace(/\\/g, "/")
+      .replace(/^\.\//, "")
+      .replace(/\/+$/, "");
+    normalized.set(cleanPath, { ...preview });
+  }
+  previewStore.workspaceFilePreviews.set(key, normalized);
+}
+
 // Seeds a deterministic provider catalog snapshot for browser preview and frontend unit tests.
 export function seedPreviewProviderCatalog(
   provider: string,
@@ -515,11 +545,39 @@ export function resetPreviewRuntimeData(): void {
   previewStore.stagedAttachments.clear();
   previewStore.claimedPreviews.clear();
   previewStore.workspaceFiles.clear();
+  previewStore.workspaceFilePreviews.clear();
   previewStore.workspaceReferenceIssues.clear();
   previewStore.providerCatalogs.clear();
   previewStore.providerCatalogFetcher = null;
   previewStore.quotaOverride = null;
   previewStore.quotaListeners.clear();
+  previewStore.watchedWorkspaceId = null;
+  previewStore.watchedWorkspaceDirs = [];
+  previewStore.workspaceDirListeners.clear();
+}
+
+// Emits a synthetic expanded-directory change event to preview listeners in non-Tauri unit tests.
+export function emitPreviewWorkspaceDirectoriesChanged(
+  event: WorkspaceDirectoriesChangedEvent,
+): void {
+  if (isTauri()) return;
+  for (const listener of previewStore.workspaceDirListeners) {
+    listener({
+      workspaceId: event.workspaceId,
+      relativeDirs: [...event.relativeDirs],
+    });
+  }
+}
+
+// Returns the currently active preview watch state for unit-test assertions.
+export function getPreviewWatchedWorkspaceDirs(): {
+  workspaceId: string | null;
+  relativeDirs: string[];
+} {
+  return {
+    workspaceId: previewStore.watchedWorkspaceId,
+    relativeDirs: [...previewStore.watchedWorkspaceDirs],
+  };
 }
 
 // Injects one live StreamMessage into a browser-preview thread, updating preview state and notifying subscribers.

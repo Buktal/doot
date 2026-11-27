@@ -322,6 +322,74 @@ fn rejects_escaped_and_cyclic_symlinks_safely() {
     assert_eq!(validated[2].kind, Some(WorkspaceReferenceKind::File));
 }
 
+/// Verifies single-level lazy directory listing enforces the per-directory entry upper bound cleanly.
+#[test]
+fn directory_listing_enforces_entry_cap_and_rejects_file_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for idx in 0..7 {
+        fs::write(root.join(format!("file-{idx}.txt")), "x").unwrap();
+    }
+
+    let capped = directory::list_workspace_directory_with_limit(root, None, 5).unwrap();
+    assert_eq!(capped.entries.len(), 5);
+    assert!(capped.truncated);
+    assert_eq!(capped.max_entries, 5);
+
+    let exact = directory::list_workspace_directory_with_limit(root, None, 7).unwrap();
+    assert_eq!(exact.entries.len(), 7);
+    assert!(!exact.truncated);
+
+    // Listing a file target must fail with WorkspacePathNotDirectory.
+    let not_dir = directory::list_workspace_directory(root, Some("file-0.txt")).unwrap_err();
+    assert!(matches!(not_dir, RuntimeError::WorkspacePathNotDirectory));
+
+    // Previewing a directory target must fail with WorkspacePathNotFile.
+    fs::create_dir_all(root.join("subdir")).unwrap();
+    let not_file = preview::read_workspace_file_preview(root, "subdir").unwrap_err();
+    assert!(matches!(not_file, RuntimeError::WorkspacePathNotFile));
+
+    // Missing file must fail with WorkspaceEntryNotFound.
+    let missing = preview::read_workspace_file_preview(root, "does-not-exist.txt").unwrap_err();
+    assert!(matches!(missing, RuntimeError::WorkspaceEntryNotFound));
+}
+
+/// Verifies truncation-tolerant UTF-8 decoding handles 4-byte emoji boundaries without false binary classification,
+/// while still classifying genuinely invalid UTF-8 bytes as binary.
+#[test]
+fn preview_handles_emoji_boundary_and_invalid_utf8_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+
+    // 10-byte prefix + 4-byte emoji ("🚀") + tail; truncating at 12 bytes splits the emoji mid-sequence.
+    let mut emoji_doc = b"0123456789".to_vec();
+    emoji_doc.extend_from_slice("🚀trailing-content".as_bytes());
+    fs::write(root.join("emoji.txt"), &emoji_doc).unwrap();
+
+    match preview::read_workspace_file_preview_with_limits(root, "emoji.txt", 16, 12).unwrap() {
+        crate::model::WorkspaceFilePreview::Text {
+            content,
+            truncated,
+            byte_length,
+            ..
+        } => {
+            assert!(truncated);
+            assert_eq!(byte_length, emoji_doc.len() as u64);
+            assert_eq!(content, "0123456789");
+        }
+        other => panic!("expected truncated Text preview for emoji boundary, got {other:?}"),
+    }
+
+    // Small file with invalid UTF-8 sequence (0xFF 0xFE) must be classified as Binary.
+    fs::write(root.join("invalid.dat"), &[0xff, 0xfe, 0x80]).unwrap();
+    match preview::read_workspace_file_preview(root, "invalid.dat").unwrap() {
+        crate::model::WorkspaceFilePreview::Binary { byte_length, .. } => {
+            assert_eq!(byte_length, 3);
+        }
+        other => panic!("expected Binary preview for invalid UTF-8 file, got {other:?}"),
+    }
+}
+
 /// Creates OS file/directory symlinks for boundary and cycle tests, returning `false` if OS privileges deny symlink creation.
 #[allow(clippy::too_many_arguments)]
 fn create_test_symlinks(

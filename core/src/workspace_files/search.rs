@@ -161,9 +161,11 @@ pub(super) fn scan_workspace_entries(canonical_root: &Path) -> CachedWorkspaceIn
 
 /// Checks whether a directory or file name matches `.git` metadata or common ignored build/dependency directories.
 fn should_ignore_name(name: &str) -> bool {
-    if is_git_metadata_name(name) {
-        return true;
-    }
+    is_git_metadata_name(name) || is_common_ignored_name(name)
+}
+
+/// Checks whether a directory or file name matches common build, dependency, or cache noise entries.
+pub(super) fn is_common_ignored_name(name: &str) -> bool {
     IGNORED_ENTRY_NAMES
         .iter()
         .any(|ignored| name.eq_ignore_ascii_case(ignored))

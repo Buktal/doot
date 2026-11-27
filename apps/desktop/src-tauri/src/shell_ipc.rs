@@ -3,14 +3,16 @@
 
 use std::sync::Arc;
 
-use doot_agent_runtime::model::PermissionMode;
+use doot_agent_runtime::{AgentRuntime, model::PermissionMode};
 use serde::{Deserialize, Serialize};
-use tauri::{Manager, Theme, WebviewWindow, window::Color};
+use tauri::{Manager, State, Theme, WebviewWindow, window::Color};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
+use uuid::Uuid;
 
 use crate::{
+    ipc::ipc_error,
     local_logs::LocalLogs,
     settings::{DesktopSettings, LanguagePreference, SettingsStore, ThemePreference},
     startup::require_main_window,
@@ -206,6 +208,46 @@ pub fn shell_open_log_dir(window: WebviewWindow) -> Result<(), &'static str> {
     app.opener()
         .open_path(path.to_string_lossy(), None::<&str>)
         .map_err(|_| "无法打开本地日志目录")
+}
+
+/// Opens a registered workspace file or directory with the OS default application after enforcing the workspace path boundary.
+#[tauri::command]
+pub async fn shell_open_workspace_path(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    workspace_id: Uuid,
+    relative_path: String,
+) -> Result<(), String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    let canonical = runtime
+        .resolve_workspace_entry_path(workspace_id, relative_path)
+        .await
+        .map_err(ipc_error)?;
+    window
+        .app_handle()
+        .opener()
+        .open_path(canonical.to_string_lossy(), None::<&str>)
+        .map_err(|_| "无法使用系统默认应用打开该路径".to_string())
+}
+
+/// Reveals a registered workspace file or directory in the OS file manager after enforcing the workspace path boundary.
+#[tauri::command]
+pub async fn shell_reveal_workspace_path(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    workspace_id: Uuid,
+    relative_path: String,
+) -> Result<(), String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    let canonical = runtime
+        .resolve_workspace_entry_path(workspace_id, relative_path)
+        .await
+        .map_err(ipc_error)?;
+    window
+        .app_handle()
+        .opener()
+        .reveal_item_in_dir(&canonical)
+        .map_err(|_| "无法在系统文件管理器中定位该路径".to_string())
 }
 
 /// Opens a native single-file dialog so the user can pick a local CLI executable path.

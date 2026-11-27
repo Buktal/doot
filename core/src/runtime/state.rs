@@ -17,14 +17,16 @@ use uuid::Uuid;
 use crate::{
     RuntimeError,
     attachments::AttachmentManager,
+    git::GitService,
     model::{
-        FailureDetail, InteractionRequest, ReconciledTurn, StorageQuotaStatus, Thread,
-        ThreadChange, ThreadEvent, ThreadSnapshot, TurnQueueSummary, TurnStatus,
+        FailureDetail, GitChangedEvent, InteractionRequest, ReconciledTurn, StorageQuotaStatus,
+        Thread, ThreadChange, ThreadEvent, ThreadSnapshot, TurnQueueSummary, TurnStatus,
+        WorkspaceDirectoriesChangedEvent,
     },
     storage::{HistoryPagePolicy, SearchPolicy, Store, TurnCheckpoint},
     time::now_epoch_millis,
     turn::live::{LiveTurnState, StreamingConfig},
-    workspace_files::WorkspaceFileIndexCache,
+    workspace_files::{WorkspaceDirectoryWatcher, WorkspaceFileIndexCache},
 };
 
 use super::{
@@ -42,6 +44,10 @@ pub(super) struct RuntimeInner {
     pub streaming: StreamingConfig,
     pub attachments: AttachmentManager,
     pub quota_events: broadcast::Sender<StorageQuotaStatus>,
+    pub workspace_dir_events: broadcast::Sender<WorkspaceDirectoriesChangedEvent>,
+    pub workspace_dir_watcher: Arc<StdMutex<WorkspaceDirectoryWatcher>>,
+    pub git_events: broadcast::Sender<GitChangedEvent>,
+    pub git: GitService,
     pub workspace_file_index: Arc<StdMutex<WorkspaceFileIndexCache>>,
     pub state: Mutex<State>,
 }
@@ -453,23 +459,57 @@ impl State {
         thread_id: Uuid,
         expected_turn_id: Option<Uuid>,
     ) {
-        let mut current = (thread_id, expected_turn_id);
-        loop {
-            let Some(outcome) = self.write_leases.release_holder(current.0, current.1) else {
-                return;
-            };
+        let Some(outcome) = self.write_leases.release_holder(thread_id, expected_turn_id) else {
+            return;
+        };
+        self.publish_queue_updates(outcome.queue_updates);
+        if let Some(next) = outcome.promoted {
+            self.promote_queued_turn(next);
+        }
+    }
+
+    /// Releases a transient external (local Git) write lease and promotes any newly unblocked FIFO waiters.
+    pub(super) fn release_external_write_lease_and_promote(&mut self, lease_id: Uuid) {
+        let outcomes = self.write_leases.release_external_lease(lease_id);
+        for outcome in outcomes {
             self.publish_queue_updates(outcome.queue_updates);
-            let Some(next) = outcome.promoted else {
-                return;
-            };
+            if let Some(next) = outcome.promoted {
+                self.promote_queued_turn(next);
+            }
+        }
+    }
+
+    /// Dispatches a newly promoted queued turn, advancing to subsequent waiters if this turn is no longer runnable.
+    fn promote_queued_turn(&mut self, mut next: super::write_lease::QueuedWriteTurn) {
+        loop {
             if self.shutting_down || self.deleting_threads.contains(&next.thread_id) {
-                current = (next.thread_id, Some(next.turn_id));
+                let Some(outcome) = self
+                    .write_leases
+                    .release_holder(next.thread_id, Some(next.turn_id))
+                else {
+                    return;
+                };
+                self.publish_queue_updates(outcome.queue_updates);
+                let Some(following) = outcome.promoted else {
+                    return;
+                };
+                next = following;
                 continue;
             }
             let record = match self.store.thread(next.thread_id) {
                 Ok(record) if record.archived_at.is_none() => record,
                 _ => {
-                    current = (next.thread_id, Some(next.turn_id));
+                    let Some(outcome) = self
+                        .write_leases
+                        .release_holder(next.thread_id, Some(next.turn_id))
+                    else {
+                        return;
+                    };
+                    self.publish_queue_updates(outcome.queue_updates);
+                    let Some(following) = outcome.promoted else {
+                        return;
+                    };
+                    next = following;
                     continue;
                 }
             };
@@ -538,7 +578,17 @@ impl State {
                 )
                 .is_err()
             {
-                current = (next.thread_id, Some(next.turn_id));
+                let Some(outcome) = self
+                    .write_leases
+                    .release_holder(next.thread_id, Some(next.turn_id))
+                else {
+                    return;
+                };
+                self.publish_queue_updates(outcome.queue_updates);
+                let Some(following) = outcome.promoted else {
+                    return;
+                };
+                next = following;
                 continue;
             }
             let _ = self.dispatch_turn_to_provider(

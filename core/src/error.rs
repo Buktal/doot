@@ -3,6 +3,10 @@
 
 use crate::diagnostics::UNSUPPORTED_DATA_VERSION_SUMMARY;
 
+/// Machine-readable error marker prefixed on IPC failures caused by an active workspace write lease.
+/// Mirrored by `WRITE_LEASE_BUSY_ERROR_CODE` in `apps/desktop/ui/features/git/gitModel.ts`.
+pub const WRITE_LEASE_BUSY_ERROR_CODE: &str = "[DOOT_WRITE_LEASE_BUSY]";
+
 /// Represents all recoverable and startup errors surfaced by `AgentRuntime`.
 /// Each variant maps to a controlled summary string for host dialogs and structured logs.
 #[derive(Debug, thiserror::Error)]
@@ -57,6 +61,16 @@ pub enum RuntimeError {
     AttachmentInvalid(String),
     #[error("包含无效的工作区引用，请移除或恢复目标文件后重试")]
     InvalidWorkspaceReference,
+    #[error("工作区路径越界或包含不允许访问的路径")]
+    InvalidWorkspacePath,
+    #[error("找不到指定的工作区文件或目录")]
+    WorkspaceEntryNotFound,
+    #[error("目标路径不是目录")]
+    WorkspacePathNotDirectory,
+    #[error("目标路径不是文件")]
+    WorkspacePathNotFile,
+    #[error("无法读取指定的工作区文件或目录")]
+    WorkspaceEntryUnreadable,
     #[error("命令 ID 已用于其他消息")]
     CommandConflict,
     #[error("请选择有效的工作目录")]
@@ -79,6 +93,20 @@ pub enum RuntimeError {
     UnsupportedDatabaseVersion,
     #[error("Doot 正在退出")]
     ShuttingDown,
+    #[error("当前工作区有正在执行的 Agent 写入轮次，请等待完成或停止后再执行 Git 写操作")]
+    GitWriteLeaseBusy,
+    #[error("当前环境未检测到可用的本机 git CLI")]
+    GitUnavailable,
+    #[error("当前工作区不在 Git 仓库内")]
+    GitNotRepository,
+    #[error("包含无效或越界的 Git 文件路径：{0}")]
+    GitInvalidPath(String),
+    #[error("提交说明不能为空")]
+    GitEmptyCommitMessage,
+    #[error("Git 索引正被其他进程占用（index.lock），请稍后重试")]
+    GitIndexLocked,
+    #[error("Git 操作失败：{0}")]
+    GitCommandFailed(String),
     #[error("文件系统错误：{0}")]
     Io(#[from] std::io::Error),
     #[error("会话数据库错误：{0}")]
@@ -86,6 +114,14 @@ pub enum RuntimeError {
 }
 
 impl RuntimeError {
+    /// Returns an optional machine-readable error code marker for structured host/UI classification.
+    pub fn error_code(&self) -> Option<&'static str> {
+        match self {
+            Self::GitWriteLeaseBusy => Some(WRITE_LEASE_BUSY_ERROR_CODE),
+            _ => None,
+        }
+    }
+
     /// Returns the controlled summary for diagnostics, dropping dynamic payloads.
     pub fn summary(&self) -> &'static str {
         match self {
@@ -114,6 +150,11 @@ impl RuntimeError {
             Self::AttachmentCancelled => "已取消附件接入",
             Self::AttachmentInvalid(_) => "附件无效或无法读取",
             Self::InvalidWorkspaceReference => "工作区引用无效",
+            Self::InvalidWorkspacePath => "工作区路径无效或越界",
+            Self::WorkspaceEntryNotFound => "工作区文件或目录不存在",
+            Self::WorkspacePathNotDirectory => "目标路径不是目录",
+            Self::WorkspacePathNotFile => "目标路径不是文件",
+            Self::WorkspaceEntryUnreadable => "无法读取工作区文件或目录",
             Self::CommandConflict => "命令 ID 已用于其他消息",
             Self::WorkspaceNotFound => "请选择有效的工作目录",
             Self::WorkspaceHasThreads => "该工作区仍有会话，无法直接移除",
@@ -125,6 +166,13 @@ impl RuntimeError {
             Self::DatabaseInUse => "已有一个 Doot 进程打开此数据库",
             Self::UnsupportedDatabaseVersion => UNSUPPORTED_DATA_VERSION_SUMMARY,
             Self::ShuttingDown => "Doot 正在退出",
+            Self::GitWriteLeaseBusy => "当前工作区有正在执行的 Agent 写入轮次，暂不可执行 Git 写操作",
+            Self::GitUnavailable => "本机 git CLI 不可用",
+            Self::GitNotRepository => "当前工作区不在 Git 仓库内",
+            Self::GitInvalidPath(_) => "包含无效或越界的 Git 文件路径",
+            Self::GitEmptyCommitMessage => "提交说明不能为空",
+            Self::GitIndexLocked => "Git 索引被占用（index.lock）",
+            Self::GitCommandFailed(_) => "Git 操作失败",
             Self::Io(_) => "文件系统错误",
             Self::Database(_) => "会话数据库错误",
         }

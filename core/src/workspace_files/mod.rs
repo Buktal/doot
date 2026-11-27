@@ -1,8 +1,11 @@
-//! Bounded LRU index cache and public entry points for workspace `@` file search
-//! and pre-submit `realpath`-bounded reference validation.
+//! Unified workspace file boundary, single-level lazy directory listing, 8 MiB read-only file
+//! preview, bounded LRU index cache for `@` search, and `realpath`-bounded reference validation.
 
+mod directory;
+mod preview;
 mod search;
-mod validate;
+pub(crate) mod validate;
+mod watcher;
 
 #[cfg(test)]
 mod tests;
@@ -21,9 +24,19 @@ use crate::{
     },
 };
 
+pub use self::{
+    directory::WORKSPACE_DIR_MAX_ENTRIES,
+    preview::{WORKSPACE_PREVIEW_MAX_BYTES, WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES},
+};
+pub(crate) use self::{
+    directory::list_workspace_directory,
+    preview::read_workspace_file_preview,
+    validate::{parse_safe_relative_path, resolve_workspace_entry},
+    watcher::{WORKSPACE_DIR_EVENT_CAPACITY, WorkspaceDirectoryWatcher},
+};
 use self::{
     search::{normalize_search_query, rank_entries, scan_workspace_entries},
-    validate::{parse_safe_relative_path, validate_single_reference},
+    validate::validate_single_reference,
 };
 
 /// Maximum number of file and directory entries indexed per workspace scan.
@@ -164,7 +177,7 @@ pub(crate) fn validate_remote_workspace_references(
 }
 
 /// Canonicalizes a local workspace root directory, returning `WorkspaceNotFound` when missing or non-directory.
-fn canonicalize_workspace_root(workspace_root: &Path) -> Result<PathBuf, RuntimeError> {
+pub(crate) fn canonicalize_workspace_root(workspace_root: &Path) -> Result<PathBuf, RuntimeError> {
     if workspace_root.as_os_str().is_empty() {
         return Err(RuntimeError::WorkspaceNotFound);
     }

@@ -13,6 +13,8 @@ flowchart LR
     Runtime <--> Adapter["Provider 适配器（5 内置 + 通用 ACP）"]
     Adapter <--> Agent["外部 Agent CLI / 服务"]
     Runtime --> DB[("SQLite")]
+    Runtime --> WorkspaceFS["工作区路径边界与展开目录监听 (notify)"]
+    Runtime <--> GitCLI["本机 git CLI 与元目录监听 (notify)"]
 ```
 
 - Tauri 宿主进程持有一个 Runtime 实例、桌面设置存储、受限实例凭据存储与串行安装引擎，各窗口共享线程状态
@@ -41,10 +43,11 @@ Doot/
 │     │  │  └─ projection/              # 只读线程投影 reducer、LRU store 与内部历史动作
 │     │  ├─ components/
 │     │  │  ├─ ui/                      # shadcn CLI 生成的基础组件（不手改）
+│     │  │  ├─ code-view/               # 深模块：统一 @pierre/diffs <CodeView> 与 highlights WASM WorkerPoolManager
 │     │  │  └─ markdown/                # 深模块：MarkdownContent 门面及就近共存的渲染/安全/高亮实现
-│     │  ├─ features/                   # 业务界面，按领域分子目录（providers/composer/threads/shell/settings…）
+│     │  ├─ features/                   # 业务界面，按领域分子目录（workspace-pane/git/providers/composer/threads/shell/settings…）
 │     │  ├─ lib/                        # cn()、i18n 与快捷键等共享工具
-│     │  ├─ App.css                     # 设计令牌唯一事实来源（含 Provider 语义色标令牌）
+│     │  ├─ App.css                     # 设计令牌唯一事实来源（含 Provider 语义色标与 Git 语义色令牌）
 │     │  ├─ App.tsx
 │     │  └─ main.tsx
 │     ├─ src-tauri/                     # Tauri 壳（Tauri CLI 约定命名）
@@ -57,18 +60,20 @@ Doot/
 │     │  │  ├─ provider_instances.rs    # DesktopInstanceResolver 与实例 CRUD/克隆命令
 │     │  │  ├─ antigravity_auth.rs      # Antigravity 应用内 OAuth 登录与模型刷新命令
 │     │  │  ├─ installer/               # 五家内置串行一键安装、5 类原地升级、日志截断与进程树回收
-│     │  │  └─ ipc.rs / shell_ipc.rs    # Runtime 与桌面壳 IPC 命令和事件转发
+│     │  │  ├─ git_ipc.rs               # 本地 Git 状态、8 MiB Diff、暂存/提交、分支与元目录监听 IPC 命令
+│     │  │  └─ ipc.rs / shell_ipc.rs    # Runtime、工作区文件与桌面壳 IPC 命令和事件转发
 │     │  └─ tauri.conf.json
 │     ├─ index.html
 │     └─ vite.config.ts
 │
 ├─ core/                                # 与宿主无关的 Rust 后端核心子系统
 │  ├─ src/                              # 编排核心（薄 lib.rs 门面）
-│  │  ├─ runtime/                       # AgentRuntime 编排、多实例解析、事件派发、连接监管、写租约与配额门禁
+│  │  ├─ runtime/                       # AgentRuntime 编排、多实例解析、事件派发、连接监管、写租约互斥、文件/Git 编排与配额门禁
 │  │  ├─ storage/                       # SQLite 独占持久化（schema v6，connection 私有）、迁移、分页、FTS5 检索
 │  │  ├─ turn/                          # 活跃轮次流式缓冲、预览投影、ANSI 终端归一化与脱敏失败详情
 │  │  ├─ attachments/                   # 轮次附件受管暂存、认领与回收
-│  │  ├─ workspace_files/               # 工作区路径边界校验与文件检索
+│  │  ├─ workspace_files/               # 统一工作区路径边界校验、单层懒加载目录、路径搜索、8 MiB 只读预览与展开目录 notify 监听
+│  │  ├─ git/                           # 与宿主解耦的本机 git CLI 仓库服务、按仓库写串行锁、8 MiB Diff、临时索引提交、分支与元目录 notify 监听
 │  │  └─ export.rs / workspace.rs / model.rs / error.rs / diagnostics.rs
 │  ├─ tests/                            # 经 AgentRuntime 公共接口与 ProviderInstanceResolver 的黑盒集成测试
 │  ├─ provider-api/                     # 适配器契约、多实例配置模型、凭据引用校验与共享交互类型
@@ -94,7 +99,9 @@ Doot/
 ## 模块边界
 
 - React 组件只通过 `apps/desktop/ui/agent/` 调用后端，界面草稿由 WebView 内存持有
-- `core/` 子系统独立于 Tauri 类型，通过 `ProviderInstanceResolver` 消费宿主解析的实例上下文，负责工作区、线程、轮次、附件、写租约与审批
+- `core/` 子系统独立于 Tauri 类型，通过 `ProviderInstanceResolver` 消费宿主解析的实例上下文，负责工作区、线程、轮次、附件、写租约、审批、工作区文件与本地 Git 服务
+- **统一 `工作区路径边界` 与 8 MiB 只读预览（`core/src/workspace_files/`）**：`@` 引用校验、单层懒加载目录（`WORKSPACE_DIR_MAX_ENTRIES = 2_000`）、路径搜索、只读文件预览与受控外部打开统一经 `validate.rs` 执行 `realpath` 归属校验，拦截 `..`、绝对/盘符路径、越界/悬空/成环符号链接与 `.git` 元数据（含 Windows NTFS 尾点/尾空格、ADS `:` 与 `GIT~1`）；单文件预览采用流式限量读取，精确 8 MiB 完整返回，超出 8 MiB 时安全截断至 256 KiB 有效 UTF-8 前段（容忍多字节字符跨界，不误判为二进制）并提示外部打开；`watcher.rs` 经 `notify` 仅对当前展开目录注册非递归监听（上限 `MAX_WATCHED_DIRS = 64`，250ms 防抖），折叠、切工作区或关闭时立即释放句柄
+- **与宿主解耦的本机 `git` CLI 服务与 `写租约` 互斥（`core/src/git/` & `core/src/runtime/git_ops.rs`）**：所有 Git 读写通过子进程调用本机 `git` CLI（清理继承的 `GIT_*` 环境变量并附加 `GIT_OPTIONAL_LOCKS=0`、`LANGUAGE=C`、`safe.bareRepository=explicit`、`core.longpaths=true` 与 `git diff` 护栏参数），缺 `git` 或普通目录返回结构化不可用状态且不影响文件浏览；单文件 Diff 同享 8 MiB 硬上界与超限 256 KiB UTF-8 前段截取；`stagedOnly` 子集提交经临时 `GIT_INDEX_FILE` 隔离，不污染工作区与其余暂存项；Git 写操作按物理仓库互斥串行（防 `index.lock` 竞争）且与活跃 Agent `写租约` 互斥——活跃写入轮次期间拒绝暂存、取消暂存、提交与切/建分支，同时放行全部文件与 Git 只读查询；`git/watcher.rs` 经 `notify` 监听活跃工作区的 `gitDir` / `gitCommonDir` 元目录（300ms 防抖，忽略 `objects/`、`logs/` 与 `*.lock`），外部切分支后自动广播 `GitChangedEvent`（决策依据见 [ADR 0007](../adr/0007-workspace-browser-and-local-git.md)）
 - Runtime 是 SQLite（`agent.sqlite3`）的唯一业务写入方；桌面宿主独占 `settings.json` 与受限 `secrets/`（[ADR 0003](../adr/0003-local-data-ownership.md)），明文凭据绝不落入设置文件、数据库、日志或前端状态
 - Agent 接入模块负责协议转换与能力诚实声明，Runtime 核心和界面统一消费 `@doot/contracts` 类型
 

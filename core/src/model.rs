@@ -26,6 +26,13 @@ pub use doot_provider_api::{
     validate_provider_instance_config,
 };
 
+pub use crate::git::{
+    GitBranchListResult, GitBranchMutationKind, GitBranchMutationResult, GitChangeEntry,
+    GitChangeKind, GitChangedEvent, GitCommitRequest, GitCommitResult, GitDiffResult, GitDiffScope,
+    GitLocalBranch, GitOperationInProgress, GitStatusSnapshot, GitStatusSummary,
+    GitUnavailableReason,
+};
+
 // Contract export file name: UI-facing projection types from this crate merge into bindings/contracts.ts.
 pub(crate) const CONTRACTS_FILE: &str = "contracts.ts";
 
@@ -753,4 +760,85 @@ pub struct WorkspaceReferenceValidation {
     pub valid: bool,
     pub kind: Option<WorkspaceReferenceKind>,
     pub issue: Option<WorkspaceReferenceIssue>,
+}
+
+/// One direct child file or directory returned by single-level lazy workspace directory listing.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct WorkspaceDirectoryEntry {
+    pub relative_path: String,
+    pub name: String,
+    pub kind: WorkspaceReferenceKind,
+    #[ts(type = "number | null")]
+    pub size_bytes: Option<u64>,
+    pub hidden: bool,
+    pub ignored: bool,
+    pub is_symlink: bool,
+}
+
+/// Bounded single-level directory listing response for one canonical local workspace.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct WorkspaceDirectoryListing {
+    pub relative_dir: String,
+    pub entries: Vec<WorkspaceDirectoryEntry>,
+    pub truncated: bool,
+    pub max_entries: usize,
+}
+
+/// Bounded read-only file preview response enforcing the 8 MiB hard upper bound.
+/// Text over 8 MiB returns a safe 256 KiB UTF-8 prefix; raster images <= 8 MiB return base64 data;
+/// SVG <= 8 MiB is returned as UTF-8 text (`extension: Some("svg")`) so UI can toggle preview/source.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum WorkspaceFilePreview {
+    Text {
+        relative_path: String,
+        content: String,
+        #[ts(type = "number")]
+        byte_length: u64,
+        line_count: usize,
+        truncated: bool,
+        #[ts(type = "number")]
+        limit_bytes: u64,
+        extension: Option<String>,
+    },
+    Image {
+        relative_path: String,
+        mime_type: String,
+        #[ts(type = "number")]
+        byte_length: u64,
+        data_base64: String,
+    },
+    TooLargeImage {
+        relative_path: String,
+        mime_type: String,
+        #[ts(type = "number")]
+        byte_length: u64,
+        #[ts(type = "number")]
+        limit_bytes: u64,
+    },
+    Binary {
+        relative_path: String,
+        #[ts(type = "number")]
+        byte_length: u64,
+        extension: Option<String>,
+        mime_type: Option<String>,
+    },
+}
+
+/// Debounced filesystem change notification emitted for watched expanded workspace directories.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct WorkspaceDirectoriesChangedEvent {
+    pub workspace_id: Uuid,
+    pub relative_dirs: Vec<String>,
 }

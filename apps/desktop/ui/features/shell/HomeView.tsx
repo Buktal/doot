@@ -4,7 +4,7 @@
  * and multi-provider controls, and starter prompt chips.
  */
 import { ArrowRight, ArrowUp, X } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PermissionMode, ProviderSettings } from "@/agent/types";
 import { BrandWatermark } from "@/components/BrandMark";
@@ -19,6 +19,7 @@ import {
   ComposerToolbar,
   HOME_ATTACHMENT_SCOPE,
   type LocalSlashCommandAction,
+  registerActiveComposerReferenceInserter,
   resolveProviderSeedExecutionSettings,
   SlashCommandNode,
   SlashCommandPlugin,
@@ -101,6 +102,14 @@ export function HomeView() {
   const [slashPopoverOpen, setSlashPopoverOpen] = useState(false);
   const submitGuardRef = useRef<TurnSubmitGuard>(new TurnSubmitGuard());
   const composerEditorRef = useRef<ComposerEditorHandle | null>(null);
+
+  // Registers the Home composer while mounted and writable so the File Explorer can insert `@` references.
+  useEffect(() => {
+    if (quotaReadOnly) return;
+    return registerActiveComposerReferenceInserter((reference) => {
+      composerEditorRef.current?.insertWorkspaceReference(reference);
+    });
+  }, [quotaReadOnly]);
 
   const activeInstanceId = activeInstance.instance.id;
   const seedDefaults = resolveProviderSeedExecutionSettings(

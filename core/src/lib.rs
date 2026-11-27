@@ -5,6 +5,7 @@ mod attachments;
 pub mod diagnostics;
 mod error;
 mod export;
+mod git;
 pub mod model;
 mod runtime;
 mod storage;
@@ -18,6 +19,7 @@ pub use attachments::{
     OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, STAGED_FILE_TTL, STAGED_PART_TTL,
 };
 pub use error::RuntimeError;
+pub use git::{GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy};
 pub use runtime::{
     AgentRuntime, CatalogCachePolicy, DEFAULT_CATALOG_TTL, DEFAULT_HISTORY_QUOTA_BYTES,
     DEFAULT_WARNING_THRESHOLD_PERCENT, HISTORY_QUOTA_ENV_VAR, INTERRUPT_DEADLINE,
@@ -25,7 +27,8 @@ pub use runtime::{
     SUBSCRIPTION_BUFFER_CAPACITY, ShutdownOutcome, StorageQuotaConfig, ThreadSubscription,
 };
 pub use workspace_files::{
-    WORKSPACE_INDEX_MAX_CACHED_WORKSPACES, WORKSPACE_INDEX_MAX_ENTRIES, WORKSPACE_INDEX_TTL,
+    WORKSPACE_DIR_MAX_ENTRIES, WORKSPACE_INDEX_MAX_CACHED_WORKSPACES, WORKSPACE_INDEX_MAX_ENTRIES,
+    WORKSPACE_INDEX_TTL, WORKSPACE_PREVIEW_MAX_BYTES, WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES,
     WORKSPACE_SEARCH_DEFAULT_LIMIT, WORKSPACE_SEARCH_MAX_LIMIT,
 };
 pub use storage::{

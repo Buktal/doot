@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import {
   formatShortcutKeys,
   getShortcutSpec,
+  isModEnterSubmit,
   matchAppShortcut,
 } from "./shortcuts";
 
@@ -96,6 +97,40 @@ describe("shortcuts", () => {
         "windows",
       ),
     ).toBeNull();
+    expect(
+      matchAppShortcut(
+        keyEvent({ key: "e", ctrlKey: true, shiftKey: true }),
+        "windows",
+      ),
+    ).toBe("toggle-side-pane");
+    expect(
+      matchAppShortcut(
+        keyEvent({ key: "E", metaKey: true, shiftKey: true }),
+        "macos",
+      ),
+    ).toBe("toggle-side-pane");
+    expect(
+      matchAppShortcut(
+        keyEvent({
+          key: "e",
+          ctrlKey: true,
+          shiftKey: true,
+          isComposing: true,
+        }),
+        "windows",
+      ),
+    ).toBeNull();
+    expect(
+      matchAppShortcut(
+        keyEvent({
+          key: "e",
+          ctrlKey: true,
+          shiftKey: true,
+          keyCode: 229,
+        }),
+        "windows",
+      ),
+    ).toBeNull();
   });
 
   test("ignores keyboard events during active IME composition", () => {
@@ -146,7 +181,37 @@ describe("shortcuts", () => {
       formatShortcutKeys(getShortcutSpec("cycle-permission-mode"), "macos"),
     ).toEqual(["⌘", "⇧", "M"]);
     expect(
+      formatShortcutKeys(getShortcutSpec("toggle-side-pane"), "windows"),
+    ).toEqual(["Ctrl", "Shift", "E"]);
+    expect(
+      formatShortcutKeys(getShortcutSpec("toggle-side-pane"), "macos"),
+    ).toEqual(["⌘", "⇧", "E"]);
+    expect(
       formatShortcutKeys(getShortcutSpec("close-view"), "windows"),
     ).toEqual(["Esc"]);
+  });
+
+  test("matches IME-safe Mod+Enter submit chords per platform", () => {
+    expect(
+      isModEnterSubmit(keyEvent({ key: "Enter", ctrlKey: true }), "windows"),
+    ).toBe(true);
+    expect(
+      isModEnterSubmit(keyEvent({ key: "Enter", metaKey: true }), "macos"),
+    ).toBe(true);
+    expect(
+      isModEnterSubmit(keyEvent({ key: "Enter", ctrlKey: true }), "macos"),
+    ).toBe(false);
+    expect(
+      isModEnterSubmit(
+        keyEvent({ key: "Enter", ctrlKey: true, isComposing: true }),
+        "windows",
+      ),
+    ).toBe(false);
+    expect(
+      isModEnterSubmit(
+        keyEvent({ key: "Enter", ctrlKey: true, keyCode: 229 }),
+        "windows",
+      ),
+    ).toBe(false);
   });
 });

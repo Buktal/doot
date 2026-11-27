@@ -27,6 +27,14 @@ import type {
   CreateProviderInstanceInput,
   CreateThreadInput,
   DeleteThreadResult,
+  GitBranchListResult,
+  GitBranchMutationResult,
+  GitChangedEvent,
+  GitCommitRequest,
+  GitCommitResult,
+  GitDiffResult,
+  GitDiffScope,
+  GitStatusSnapshot,
   HistoryPageDirection,
   InteractionReply,
   PermissionMode,
@@ -54,6 +62,9 @@ import type {
   TurnItemDetail,
   UpdateProviderInstanceInput,
   Workspace,
+  WorkspaceDirectoriesChangedEvent,
+  WorkspaceDirectoryListing,
+  WorkspaceFilePreview,
   WorkspaceFileSearchResponse,
   WorkspaceReference,
   WorkspaceReferenceValidation,
@@ -93,6 +104,21 @@ export interface AgentTransport {
     workspacePath: string;
     references: WorkspaceReference[];
   }): Promise<WorkspaceReferenceValidation[]>;
+  listWorkspaceDirectory(params: {
+    workspaceId: string;
+    relativeDir?: string | null;
+  }): Promise<WorkspaceDirectoryListing>;
+  readWorkspaceFilePreview(params: {
+    workspaceId: string;
+    relativePath: string;
+  }): Promise<WorkspaceFilePreview>;
+  watchWorkspaceDirectories(params: {
+    workspaceId: string | null;
+    relativeDirs: string[];
+  }): Promise<void>;
+  onWorkspaceDirectoriesChanged(
+    onEvent: (event: WorkspaceDirectoriesChangedEvent) => void,
+  ): Promise<UnlistenFn>;
   listThreads(): Promise<Thread[]>;
   searchThreads(query: ThreadSearchQuery): Promise<ThreadSearchResponse>;
   createThread(input: CreateThreadInput): Promise<Thread>;
@@ -169,6 +195,33 @@ export interface AgentTransport {
     threadId: string;
     format: ThreadExportFormat;
   }): Promise<ThreadExportResult>;
+  getGitStatus(workspaceId: string): Promise<GitStatusSnapshot>;
+  getGitDiff(params: {
+    workspaceId: string;
+    path: string;
+    scope: GitDiffScope;
+  }): Promise<GitDiffResult>;
+  stageGitFiles(params: {
+    workspaceId: string;
+    paths: string[];
+  }): Promise<GitStatusSnapshot>;
+  unstageGitFiles(params: {
+    workspaceId: string;
+    paths: string[];
+  }): Promise<GitStatusSnapshot>;
+  commitGitChanges(request: GitCommitRequest): Promise<GitCommitResult>;
+  listGitBranches(workspaceId: string): Promise<GitBranchListResult>;
+  switchGitBranch(params: {
+    workspaceId: string;
+    branchName: string;
+  }): Promise<GitBranchMutationResult>;
+  createGitBranch(params: {
+    workspaceId: string;
+    branchName: string;
+    startPoint?: string | null;
+  }): Promise<GitBranchMutationResult>;
+  watchWorkspaceGit(workspaceId: string | null): Promise<void>;
+  onGitChanged(onEvent: (event: GitChangedEvent) => void): Promise<UnlistenFn>;
 }
 
 /** Host-shell transport seam satisfied by both the Tauri desktop adapter and the browser-preview adapter. */
@@ -226,6 +279,14 @@ export interface ShellTransport {
   ): Promise<UnlistenFn>;
   openProviderDocs(providerId: string): Promise<void>;
   openExternalUrl(validatedUrl: string): Promise<void>;
+  openWorkspacePath(params: {
+    workspaceId: string;
+    relativePath: string;
+  }): Promise<void>;
+  revealWorkspacePath(params: {
+    workspaceId: string;
+    relativePath: string;
+  }): Promise<void>;
   getHostInfo(): Promise<HostInfo>;
   openLocalLogDir(): Promise<void>;
   minimizeWindow(): Promise<void>;

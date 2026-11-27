@@ -88,6 +88,81 @@ export type FailureCategory = "auth" | "rate_limit" | "network" | "provider" | "
 export type FailureDetail = { category: FailureCategory, code: string | null, summary: string, errorId: string, retryable: boolean, rawDetail: string | null, rawDetailTruncated: boolean, };
 
 /**
+ * Sorted list of local branches for a workspace alongside current HEAD orientation.
+ */
+export type GitBranchListResult = { available: boolean, reason: GitUnavailableReason | null, currentBranch: string | null, detachedHead: boolean, branches: Array<GitLocalBranch>, };
+
+/**
+ * Stable structured classification for branch switch and branch creation outcomes.
+ */
+export type GitBranchMutationKind = "ok" | "tracked_changes_would_be_overwritten" | "untracked_changes_would_be_overwritten" | "conflicts_present" | "operation_in_progress" | "branch_already_exists" | "target_branch_not_found" | "branch_in_other_worktree" | "invalid_branch_name" | "write_lease_busy" | "error";
+
+/**
+ * Structured result returned by `git_switch_branch` and `git_create_branch`, including conflict paths.
+ */
+export type GitBranchMutationResult = { ok: boolean, kind: GitBranchMutationKind, branchName: string | null, created: boolean, didChange: boolean, affectedPaths: Array<string>, message: string | null, detail: string | null, summary: GitStatusSummary, };
+
+/**
+ * One changed file entry reported in either the `unstaged` or `staged` section of a status snapshot.
+ */
+export type GitChangeEntry = { path: string, workspaceRelativePath: string | null, originalPath: string | null, kind: GitChangeKind, additions: number, deletions: number, isBinary: boolean, staged: boolean, conflicted: boolean, untracked: boolean, };
+
+/**
+ * Categorizes the working-tree or index state of one changed file in a Git status snapshot.
+ */
+export type GitChangeKind = "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflicted";
+
+/**
+ * Debounced change event emitted when the watched Git metadata directories observe external or local updates.
+ */
+export type GitChangedEvent = { workspaceId: string, repoRoot: string, currentBranch: string | null, detachedHead: boolean, revision: number, };
+
+/**
+ * Request payload for creating a local Git commit with explicit staged-only vs include-unstaged scope.
+ */
+export type GitCommitRequest = { workspaceId: string, message: string, includeUnstaged: boolean, paths: Array<string> | null, };
+
+/**
+ * Outcome returned after a local Git commit succeeds, including the refreshed repository summary.
+ */
+export type GitCommitResult = { commitOid: string, branch: string | null, summary: GitStatusSummary, };
+
+/**
+ * Bounded single-file unified diff payload enforcing the 8 MiB hard cap and optional full-file context pair.
+ */
+export type GitDiffResult = { path: string, scope: GitDiffScope, patch: string, oldContent: string | null, newContent: string | null, isBinary: boolean, truncated: boolean, byteLength: number, limitBytes: number, };
+
+/**
+ * Selects whether a single-file diff inspects unstaged working-tree edits or staged index changes.
+ */
+export type GitDiffScope = "unstaged" | "staged";
+
+/**
+ * Metadata for one local Git branch returned by `git_list_branches`.
+ */
+export type GitLocalBranch = { name: string, isCurrent: boolean, headOid: string | null, lastCommitTimestamp: number | null, };
+
+/**
+ * Identifies an active multi-step Git state-machine operation detected in `.git`.
+ */
+export type GitOperationInProgress = "merge" | "rebase" | "cherry_pick" | "revert" | "bisect";
+
+/**
+ * Complete aggregated status snapshot returned by a single workspace Git refresh.
+ */
+export type GitStatusSnapshot = { workspaceId: string, summary: GitStatusSummary, unstaged: Array<GitChangeEntry>, staged: Array<GitChangeEntry>, };
+
+/**
+ * High-level Git repository metadata, counters, identity, and write-lease availability for a workspace.
+ */
+export type GitStatusSummary = { available: boolean, reason: GitUnavailableReason | null, repoRoot: string | null, workspacePrefix: string | null, currentBranch: string | null, detachedHead: boolean, headOid: string | null, dirty: boolean, unstagedCount: number, stagedCount: number, conflictedCount: number, totalAdditions: number, totalDeletions: number, userName: string | null, userEmail: string | null, operationInProgress: GitOperationInProgress | null, writeLeaseBusy: boolean, };
+
+/**
+ * Structured reason explaining why Git status or branch data is unavailable for a workspace.
+ */
+export type GitUnavailableReason = "git_unavailable" | "not_repository" | "workspace_unavailable";
+
+/**
  * Direction for cursor-based thread history pagination.
  */
 export type HistoryPageDirection = "older" | "newer";
@@ -296,9 +371,31 @@ export type TurnStatus = "queued" | "starting" | "running" | "stopping" | "compl
 export type Workspace = { id: string, path: string, name: string, available: boolean, isGitRepo: boolean, gitBranch: string | null, lastOpenedAt: number, };
 
 /**
+ * Debounced filesystem change notification emitted for watched expanded workspace directories.
+ */
+export type WorkspaceDirectoriesChangedEvent = { workspaceId: string, relativeDirs: Array<string>, };
+
+/**
+ * One direct child file or directory returned by single-level lazy workspace directory listing.
+ */
+export type WorkspaceDirectoryEntry = { relativePath: string, name: string, kind: WorkspaceReferenceKind, sizeBytes: number | null, hidden: boolean, ignored: boolean, isSymlink: boolean, };
+
+/**
+ * Bounded single-level directory listing response for one canonical local workspace.
+ */
+export type WorkspaceDirectoryListing = { relativeDir: string, entries: Array<WorkspaceDirectoryEntry>, truncated: boolean, maxEntries: number, };
+
+/**
  * One indexed file or directory inside a canonical local workspace returned by `@` reference search.
  */
 export type WorkspaceFileEntry = { relativePath: string, label: string, kind: WorkspaceReferenceKind, };
+
+/**
+ * Bounded read-only file preview response enforcing the 8 MiB hard upper bound.
+ * Text over 8 MiB returns a safe 256 KiB UTF-8 prefix; raster images <= 8 MiB return base64 data;
+ * SVG <= 8 MiB is returned as UTF-8 text (`extension: Some("svg")`) so UI can toggle preview/source.
+ */
+export type WorkspaceFilePreview = { "kind": "text", relativePath: string, content: string, byteLength: number, lineCount: number, truncated: boolean, limitBytes: number, extension: string | null, } | { "kind": "image", relativePath: string, mimeType: string, byteLength: number, dataBase64: string, } | { "kind": "too_large_image", relativePath: string, mimeType: string, byteLength: number, limitBytes: number, } | { "kind": "binary", relativePath: string, byteLength: number, extension: string | null, mimeType: string | null, };
 
 /**
  * Bounded response returned by `AgentRuntime::search_workspace_files`.

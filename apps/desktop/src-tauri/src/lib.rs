@@ -5,6 +5,7 @@ mod antigravity_auth;
 mod codex_auth_watcher;
 mod exit;
 mod fs_atomic;
+mod git_ipc;
 mod installer;
 mod ipc;
 mod local_logs;
@@ -15,6 +16,7 @@ mod settings;
 mod shell_ipc;
 mod startup;
 mod window_state;
+mod workspace_files_ipc;
 
 /// Builds the desktop host with the single-instance plugin registered before other plugins.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -63,6 +65,8 @@ pub fn run() {
             shell_ipc::shell_pick_attachments,
             shell_ipc::shell_open_provider_docs,
             shell_ipc::shell_open_external_url,
+            shell_ipc::shell_open_workspace_path,
+            shell_ipc::shell_reveal_workspace_path,
             ipc::agent_providers,
             ipc::agent_probe,
             ipc::agent_probe_instance,
@@ -72,8 +76,20 @@ pub fn run() {
             ipc::agent_register_workspace,
             ipc::agent_relocate_workspace,
             ipc::agent_remove_workspace,
-            ipc::agent_search_workspace_files,
-            ipc::agent_validate_workspace_references,
+            workspace_files_ipc::agent_search_workspace_files,
+            workspace_files_ipc::agent_validate_workspace_references,
+            workspace_files_ipc::agent_list_workspace_directory,
+            workspace_files_ipc::agent_read_workspace_file_preview,
+            workspace_files_ipc::agent_watch_workspace_directories,
+            git_ipc::agent_git_status,
+            git_ipc::agent_git_diff,
+            git_ipc::agent_git_stage_files,
+            git_ipc::agent_git_unstage_files,
+            git_ipc::agent_git_commit,
+            git_ipc::agent_git_list_branches,
+            git_ipc::agent_git_switch_branch,
+            git_ipc::agent_git_create_branch,
+            git_ipc::agent_git_watch_workspace,
             ipc::agent_threads,
             ipc::agent_search_threads,
             ipc::agent_create_thread,

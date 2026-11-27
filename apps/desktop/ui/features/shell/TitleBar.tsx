@@ -1,29 +1,19 @@
 /**
  * Renders the single unified top window strip integrated into the floating main canvas (ZCode style).
- * Hosts thread title and workspace context when viewing a thread, drag region, utility triggers, and Win/Linux window buttons.
+ * Hosts thread title and workspace context when viewing a thread, drag region, utility triggers,
+ * side-pane toggle, and Win/Linux window buttons (when the main sheet is the rightmost sheet).
  */
-
 import {
-  Copy,
   FolderOpen,
   GitBranch,
   HelpCircle,
-  Minus,
   PanelLeft,
+  PanelRight,
   PlusCircle,
   Search,
-  Square,
-  X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  closeWindow,
-  isDesktopHost,
-  minimizeWindow,
-  subscribeWindowMaximized,
-  toggleMaximizeWindow,
-} from "@/agent/shell";
 import { BrandBadge } from "@/components/BrandMark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,16 +24,19 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useShellStore } from "@/features/shell/shellStore";
-import { APP_SHORTCUTS, formatShortcutKeys } from "@/lib/shortcuts";
+import { WindowControls } from "@/features/shell/WindowControls";
+import { formatShortcutKeys, getShortcutSpec } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
-const TOGGLE_SIDEBAR_SPEC = APP_SHORTCUTS[0];
+const TOGGLE_SIDEBAR_SPEC = getShortcutSpec("toggle-sidebar");
+const TOGGLE_SIDE_PANE_SPEC = getShortcutSpec("toggle-side-pane");
 
 export interface TitleBarThreadChrome {
   title: string;
   workspaceName: string;
   workspacePath: string;
   gitBranch: string | null;
+  gitBranchSlot?: ReactNode;
   isArchived?: boolean;
   isRecovering: boolean;
   searchOpen: boolean;
@@ -53,6 +46,8 @@ export interface TitleBarThreadChrome {
 
 interface TitleBarProps {
   threadChrome?: TitleBarThreadChrome | null;
+  showSidePaneToggle?: boolean;
+  hideWindowControls?: boolean;
 }
 
 // Reusable tooltip-wrapped sidebar visibility toggle used in both collapsed and expanded header states.
@@ -93,38 +88,29 @@ function SidebarToggleButton({
 }
 
 // Single canvas-integrated h-11 top bar unifying window dragging, thread header, utilities, and native-feel controls.
-export function TitleBar({ threadChrome = null }: TitleBarProps) {
+export function TitleBar({
+  threadChrome = null,
+  showSidePaneToggle = false,
+  hideWindowControls = false,
+}: TitleBarProps) {
   const { t } = useTranslation();
   const sidebarOpen = useShellStore((state) => state.sidebarOpen);
   const toggleSidebar = useShellStore((state) => state.toggleSidebar);
+  const sidePaneOpen = useShellStore((state) => state.sidePaneOpen);
+  const toggleSidePane = useShellStore((state) => state.toggleSidePane);
   const startNewTask = useShellStore((state) => state.startNewTask);
   const setAboutOpen = useShellStore((state) => state.setAboutOpen);
   const platform = useShellStore((state) => state.hostInfo.platform);
-  const [maximized, setMaximized] = useState(false);
 
   const isMac = platform === "macos";
-  const showWindowControls = isDesktopHost() && !isMac;
-  const shortcutLabel = formatShortcutKeys(TOGGLE_SIDEBAR_SPEC, platform).join(
-    "+",
-  );
-
-  useEffect(() => {
-    let active = true;
-    let unlisten: (() => void) | null = null;
-    void subscribeWindowMaximized((next) => {
-      if (active) setMaximized(next);
-    }).then((dispose) => {
-      if (active) {
-        unlisten = dispose;
-      } else {
-        dispose();
-      }
-    });
-    return () => {
-      active = false;
-      unlisten?.();
-    };
-  }, []);
+  const sidebarShortcutLabel = formatShortcutKeys(
+    TOGGLE_SIDEBAR_SPEC,
+    platform,
+  ).join("+");
+  const sidePaneShortcutLabel = formatShortcutKeys(
+    TOGGLE_SIDE_PANE_SPEC,
+    platform,
+  ).join("+");
 
   return (
     <header className="flex h-11 shrink-0 items-center justify-between gap-2 px-3 select-none">
@@ -139,7 +125,7 @@ export function TitleBar({ threadChrome = null }: TitleBarProps) {
             <BrandBadge />
             <SidebarToggleButton
               sidebarOpen={sidebarOpen}
-              shortcutLabel={shortcutLabel}
+              shortcutLabel={sidebarShortcutLabel}
               onToggle={toggleSidebar}
             />
 
@@ -203,7 +189,7 @@ export function TitleBar({ threadChrome = null }: TitleBarProps) {
               <span className="max-w-32 truncate">
                 {threadChrome.workspaceName}
               </span>
-              {threadChrome.gitBranch && (
+              {!threadChrome.gitBranchSlot && threadChrome.gitBranch && (
                 <>
                   <span className="text-subtle-foreground">/</span>
                   <GitBranch className="size-3 shrink-0" />
@@ -213,6 +199,8 @@ export function TitleBar({ threadChrome = null }: TitleBarProps) {
                 </>
               )}
             </Badge>
+
+            {threadChrome.gitBranchSlot}
 
             <Tooltip>
               <TooltipTrigger
@@ -265,45 +253,41 @@ export function TitleBar({ threadChrome = null }: TitleBarProps) {
         {sidebarOpen && (
           <SidebarToggleButton
             sidebarOpen={sidebarOpen}
-            shortcutLabel={shortcutLabel}
+            shortcutLabel={sidebarShortcutLabel}
             onToggle={toggleSidebar}
           />
         )}
 
-        {showWindowControls && (
-          <div className="ml-1 flex items-center gap-0.5">
-            <button
-              type="button"
-              aria-label={t("titlebar.minimize")}
-              onClick={() => void minimizeWindow()}
-              className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Minus className="size-3.5" />
-            </button>
-            <button
-              type="button"
-              aria-label={
-                maximized ? t("titlebar.restore") : t("titlebar.maximize")
+        {showSidePaneToggle && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  data-testid="titlebar-toggle-side-pane"
+                  aria-label={t("titlebar.toggleSidePane")}
+                  aria-pressed={sidePaneOpen}
+                  onClick={toggleSidePane}
+                  className={cn(
+                    "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                    sidePaneOpen && "bg-selected text-foreground",
+                  )}
+                />
               }
-              onClick={() => void toggleMaximizeWindow().then(setMaximized)}
-              className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {maximized ? (
-                <Copy className="size-3" />
-              ) : (
-                <Square className="size-3" />
-              )}
-            </button>
-            <button
-              type="button"
-              aria-label={t("titlebar.close")}
-              onClick={() => void closeWindow()}
-              className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive hover:text-destructive-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <X className="size-3.5" />
-            </button>
-          </div>
+              <PanelRight />
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              <span className="text-ui-sm">
+                {t("titlebar.toggleSidePane")} ({sidePaneShortcutLabel})
+              </span>
+            </TooltipContent>
+          </Tooltip>
         )}
+
+        {!hideWindowControls && <WindowControls />}
       </div>
     </header>
   );

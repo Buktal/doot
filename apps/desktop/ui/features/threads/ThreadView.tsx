@@ -3,7 +3,7 @@
  * Composes timeline virtualization, Mod+F search, banners, interaction dock, execution plan capsule, and composer.
  */
 import { AlertCircle, AlertTriangle, RefreshCw } from "lucide-react";
-import { type ReactNode, useCallback, useMemo, useRef } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   getActiveTurn,
@@ -22,10 +22,16 @@ import { Spinner } from "@/components/ui/spinner";
 import {
   type ComposerEditorHandle,
   QueuedTurnBanner,
+  registerActiveComposerReferenceInserter,
   toTurnAttachmentMetas,
   useComposerAttachmentStore,
   useComposerAttachments,
 } from "@/features/composer";
+import {
+  ComposerGitChangesPill,
+  isGitWorkflowAvailable,
+  useWorkspaceGitStore,
+} from "@/features/git";
 import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { useShellStore } from "@/features/shell/shellStore";
@@ -54,6 +60,7 @@ export interface PrimedThreadSearch {
 interface ThreadViewProps {
   thread: Thread;
   workspace: Workspace | null;
+  writeLeaseBusy?: boolean;
   searchOpen: boolean;
   searchFocusNonce: number;
   primedSearch?: PrimedThreadSearch | null;
@@ -85,6 +92,7 @@ export function resolveThreadComposerCapabilities(
 export function ThreadView({
   thread,
   workspace,
+  writeLeaseBusy = false,
   searchOpen,
   searchFocusNonce,
   primedSearch = null,
@@ -167,6 +175,20 @@ export function ThreadView({
 
   const resolvedWorkspacePath = workspace?.path ?? projectedThread.workspace;
   const effectiveInstanceId = resolveThreadExecutionInstanceId(projectedThread);
+  const composerEditable =
+    !isArchived &&
+    !isInstanceDeleted &&
+    !quotaReadOnly &&
+    !exitSettling &&
+    pendingRequests.length === 0;
+
+  // Registers the active thread's Lexical composer so the File Explorer can insert `@` references into it.
+  useEffect(() => {
+    if (!composerEditable) return;
+    return registerActiveComposerReferenceInserter((reference) => {
+      composerEditorRef.current?.insertWorkspaceReference(reference);
+    });
+  }, [composerEditable]);
   const resolvedCapabilities = useMemo(
     () => resolveThreadComposerCapabilities(projectedThread, snapshot),
     [projectedThread, snapshot],
@@ -269,6 +291,17 @@ export function ThreadView({
       ? (projection.error ?? t("thread.streamErrorFallback"))
       : null;
   const isStopping = activeTurnStopping || actions.isInterrupting;
+
+  const gitStatus = useWorkspaceGitStore((state) => state.status);
+  const gitWorkspaceId = useWorkspaceGitStore((state) => state.workspaceId);
+  const showComposerGitPill =
+    !isArchived &&
+    !workspaceMissing &&
+    workspace !== null &&
+    gitWorkspaceId === workspace.id &&
+    isGitWorkflowAvailable(gitStatus);
+  const showExecutionPlanCapsule =
+    executionPlan !== null && executionPlan.steps.length > 0;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -470,7 +503,21 @@ export function ThreadView({
         />
       )}
 
-      <ExecutionPlanCapsule plan={executionPlan} />
+      {(showExecutionPlanCapsule || showComposerGitPill) && (
+        <div
+          data-testid="execution-plan-dock"
+          className="@container/plan-dock shrink-0 px-6 pb-2"
+        >
+          <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-center gap-2">
+            {showExecutionPlanCapsule && (
+              <ExecutionPlanCapsule plan={executionPlan} inline />
+            )}
+            {showComposerGitPill && (
+              <ComposerGitChangesPill writeLeaseBusy={writeLeaseBusy} />
+            )}
+          </div>
+        </div>
+      )}
 
       {!isArchived && activeTurn?.status === "queued" && (
         <QueuedTurnBanner

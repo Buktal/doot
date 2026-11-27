@@ -19,13 +19,22 @@ export const cn = createCn({
 /** Shared LRU upper bound for per-thread renderer caches (projections, scroll positions, send errors, submit guards). */
 export const MAX_CACHED_THREADS = 20;
 
+const STRUCTURED_ERROR_CODE_PREFIX = /^\[DOOT_[A-Z0-9_]+\]\s*/;
+
+// Strips any internal `[DOOT_*]` error code prefix before displaying host errors in the UI.
+export function stripStructuredErrorCode(message: string): string {
+  return message.replace(STRUCTURED_ERROR_CODE_PREFIX, "").trim();
+}
+
 // Extracts a non-empty user-displayable message from an unknown rejection or IPC error.
 export function extractErrorMessage(error: unknown): string | null {
   if (typeof error === "string" && error.trim().length > 0) {
-    return error.trim();
+    const cleaned = stripStructuredErrorCode(error.trim());
+    return cleaned.length > 0 ? cleaned : error.trim();
   }
   if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message.trim();
+    const cleaned = stripStructuredErrorCode(error.message.trim());
+    return cleaned.length > 0 ? cleaned : error.message.trim();
   }
   return null;
 }
