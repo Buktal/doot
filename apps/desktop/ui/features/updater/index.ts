@@ -14,6 +14,7 @@ export {
   UpdateStatusDialogBody,
 } from "./UpdateStatusDialog";
 export {
+  extractUpdateDialogReleaseNotes,
   formatDownloadBytes,
   formatDownloadProgressSummary,
   formatPackagingKindLabel,

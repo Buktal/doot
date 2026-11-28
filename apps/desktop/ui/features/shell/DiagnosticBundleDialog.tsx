@@ -6,6 +6,7 @@
 import {
   AlertCircle,
   AlertTriangle,
+  Bug,
   CheckCircle2,
   Download,
   FileArchive,
@@ -15,7 +16,11 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DIAGNOSTIC_BUNDLE_MAX_BYTES } from "@/agent/runtimeConstants";
-import { exportDiagnosticBundle, previewDiagnosticBundle } from "@/agent/shell";
+import {
+  exportDiagnosticBundle,
+  openExternalUrl,
+  previewDiagnosticBundle,
+} from "@/agent/shell";
 import type { DiagnosticBundlePreview } from "@/agent/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,6 +35,8 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { useShellStore } from "@/features/shell/shellStore";
 import { formatStorageBytes } from "@/features/storage/storageUtils";
+import { useUpdaterStore } from "@/features/updater";
+import { buildBugReportUrl } from "@/lib/feedbackLinks";
 import { cn } from "@/lib/utils";
 import {
   countTotalRedactions,
@@ -279,33 +286,69 @@ function DiagnosticBundleManifestAndExcerpts({
 // Renders saved, cancelled, or error status feedback after invoking offline `.zip` export.
 function DiagnosticBundleExportFeedback({
   exportPhase,
+  onReportIssue,
 }: {
   exportPhase: DiagnosticBundleDialogState["exportPhase"];
+  onReportIssue?: () => void;
 }) {
   const { t } = useTranslation();
 
   if (exportPhase.kind === "saved") {
+    const handleReportIssue = () => {
+      if (onReportIssue) {
+        onReportIssue();
+        return;
+      }
+      const { hostInfo } = useShellStore.getState();
+      const updateState = useUpdaterStore.getState().state;
+      const href = buildBugReportUrl({
+        version: updateState.currentVersion || hostInfo.version,
+        platform: hostInfo.platform,
+        packagingKind: updateState.packagingKind,
+        area: "Auto-Updater & Diagnostics",
+      });
+      void openExternalUrl(href);
+    };
+
     return (
       <div
         data-testid="diagnostic-bundle-export-saved"
         role="status"
-        className="flex items-start gap-2.5 rounded-xl border border-success bg-success-surface px-3.5 py-2.5 text-success-surface-foreground"
+        className="flex flex-col gap-2.5 rounded-xl border border-success bg-success-surface px-3.5 py-2.5 text-success-surface-foreground"
       >
-        <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-ui-control font-semibold">
-            {t("diagnostics.exportSavedTitle")}
-          </span>
-          <span className="break-all font-mono text-ui-xs">
-            {exportPhase.result.filePath
-              ? t("diagnostics.exportSavedDetail", {
-                  path: exportPhase.result.filePath,
-                  size: formatStorageBytes(exportPhase.result.bytesWritten),
-                })
-              : t("diagnostics.exportSavedGeneric", {
-                  size: formatStorageBytes(exportPhase.result.bytesWritten),
-                })}
-          </span>
+        <div className="flex items-start gap-2.5">
+          <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-ui-control font-semibold">
+              {t("diagnostics.exportSavedTitle")}
+            </span>
+            <span className="break-all font-mono text-ui-xs">
+              {exportPhase.result.filePath
+                ? t("diagnostics.exportSavedDetail", {
+                    path: exportPhase.result.filePath,
+                    size: formatStorageBytes(exportPhase.result.bytesWritten),
+                  })
+                : t("diagnostics.exportSavedGeneric", {
+                    size: formatStorageBytes(exportPhase.result.bytesWritten),
+                  })}
+            </span>
+            <span className="pt-0.5 text-ui-sm">
+              {t("diagnostics.exportSavedAttachHint")}
+            </span>
+          </div>
+        </div>
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            data-testid="diagnostic-bundle-report-issue-button"
+            onClick={handleReportIssue}
+            className="text-ui-xs"
+          >
+            <Bug data-icon="inline-start" />
+            {t("diagnostics.reportIssueOnGitHub")}
+          </Button>
         </div>
       </div>
     );
@@ -348,10 +391,12 @@ export function DiagnosticBundleDialogBody({
   state,
   onRefresh,
   onSelectExcerpt,
+  onReportIssue,
 }: {
   state: DiagnosticBundleDialogState;
   onRefresh: () => void;
   onSelectExcerpt: (path: string) => void;
+  onReportIssue?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const { loading, preview, loadError, activeExcerptPath, exportPhase } = state;
@@ -417,7 +462,10 @@ export function DiagnosticBundleDialogBody({
         activeExcerptPath={activeExcerptPath}
         onSelectExcerpt={onSelectExcerpt}
       />
-      <DiagnosticBundleExportFeedback exportPhase={exportPhase} />
+      <DiagnosticBundleExportFeedback
+        exportPhase={exportPhase}
+        onReportIssue={onReportIssue}
+      />
     </div>
   );
 }
@@ -429,6 +477,8 @@ export function DiagnosticBundleDialog() {
   const setDiagnosticBundleOpen = useShellStore(
     (state) => state.setDiagnosticBundleOpen,
   );
+  const hostInfo = useShellStore((state) => state.hostInfo);
+  const updateState = useUpdaterStore((state) => state.state);
   const [dialogState, setDialogState] = useState<DiagnosticBundleDialogState>(
     createInitialDiagnosticBundleState,
   );
@@ -489,6 +539,16 @@ export function DiagnosticBundleDialog() {
           state={dialogState}
           onRefresh={() => void controller.loadPreview()}
           onSelectExcerpt={(path) => controller.selectExcerpt(path)}
+          onReportIssue={() =>
+            void openExternalUrl(
+              buildBugReportUrl({
+                version: updateState.currentVersion || hostInfo.version,
+                platform: hostInfo.platform,
+                packagingKind: updateState.packagingKind,
+                area: "Auto-Updater & Diagnostics",
+              }),
+            )
+          }
         />
 
         <DialogFooter className="shrink-0 gap-2 pt-2">

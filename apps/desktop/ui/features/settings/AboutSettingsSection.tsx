@@ -5,6 +5,7 @@
  */
 import {
   ArrowDownToLine,
+  Bug,
   CheckCircle2,
   ExternalLink,
   FolderOpen,
@@ -22,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { useShellStore } from "@/features/shell/shellStore";
+import { VersionCopyButton } from "@/features/shell/VersionCopyButton";
 import {
   formatDownloadProgressSummary,
   formatPackagingKindLabel,
@@ -31,6 +33,7 @@ import {
   UpdaterErrorBanner,
   useUpdaterStore,
 } from "@/features/updater";
+import { buildBugReportUrl } from "@/lib/feedbackLinks";
 
 export interface AboutSettingsSectionViewProps {
   hostInfo: HostInfo;
@@ -319,9 +322,10 @@ function AboutVersionAndUpdateRow({
             <span className="text-ui-base font-medium text-foreground">
               {t("settings.versionLabel")}
             </span>
-            <span className="font-mono text-ui-sm tabular-nums text-foreground">
-              v{displayVersion}
-            </span>
+            <VersionCopyButton
+              version={displayVersion}
+              testId="about-settings-copy-version-button"
+            />
             <Badge variant="secondary" className="text-ui-xs font-normal">
               {packagingLabel}
             </Badge>
@@ -361,12 +365,24 @@ function AboutVersionAndUpdateRow({
       <UpdaterErrorBanner
         state={updateState}
         testId="about-update-error"
+        platform={hostInfo.platform}
         retryDisabled={checkBusy}
         onRetry={
           updateState.status === "available" ||
           updateState.status === "downloaded"
             ? onOpenUpdateDialog
             : onCheckForUpdates
+        }
+        onReportIssue={() =>
+          onOpenExternalUrl(
+            buildBugReportUrl({
+              version: displayVersion,
+              platform: hostInfo.platform,
+              packagingKind: updateState.packagingKind,
+              area: "Auto-Updater & Diagnostics",
+              errorId: updateState.errorId,
+            }),
+          )
         }
       />
 
@@ -450,6 +466,37 @@ export function AboutSettingsSectionView(props: AboutSettingsSectionViewProps) {
           >
             <ExternalLink data-icon="inline-start" />
             {t("settings.viewReleasesAction")}
+          </Button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="text-ui-base font-medium text-foreground">
+              {t("settings.feedbackLabel")}
+            </span>
+            <span className="text-ui-sm text-muted-foreground">
+              {t("settings.feedbackSummary")}
+            </span>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="about-report-bug-button"
+            onClick={() =>
+              onOpenExternalUrl(
+                buildBugReportUrl({
+                  version: props.updateState.currentVersion || hostInfo.version,
+                  platform: hostInfo.platform,
+                  packagingKind: props.updateState.packagingKind,
+                  area: "Desktop UI & Shell",
+                }),
+              )
+            }
+            className="shrink-0 text-ui-control"
+          >
+            <Bug data-icon="inline-start" />
+            {t("settings.reportBugAction")}
           </Button>
         </div>
 

@@ -1,10 +1,10 @@
 /**
- * Renders the compact About and Diagnostics dialog reachable from the title bar Help trigger or macOS menu.
+ * Renders the compact About and Diagnostics dialog reachable from the title bar Help menu or macOS menu.
  * Follows DESIGN.md's registered rounded-2xl exception for top-level dialog shells.
  */
-import { FileArchive, FolderOpen, Settings } from "lucide-react";
+import { Bug, FileArchive, FolderOpen, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { HostInfo } from "@/agent/shell";
+import { type HostInfo, openExternalUrl } from "@/agent/shell";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,20 +16,40 @@ import {
 } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { useShellStore } from "@/features/shell/shellStore";
+import { VersionCopyButton } from "@/features/shell/VersionCopyButton";
+import { useUpdaterStore } from "@/features/updater";
+import { buildBugReportUrl } from "@/lib/feedbackLinks";
 
 // Pure dialog body shared between AboutDialog and static-markup tests.
 export function AboutDialogBody({
   hostInfo,
   onOpenLogDir,
   onExportDiagnosticBundle,
+  onReportBug,
   onGoToSettings,
 }: {
   hostInfo: HostInfo;
   onOpenLogDir: () => void;
   onExportDiagnosticBundle: () => void;
+  onReportBug?: () => void;
   onGoToSettings: () => void;
 }) {
   const { t } = useTranslation();
+
+  const handleReportBug = () => {
+    if (onReportBug) {
+      onReportBug();
+      return;
+    }
+    const updateState = useUpdaterStore.getState().state;
+    const href = buildBugReportUrl({
+      version: updateState.currentVersion || hostInfo.version,
+      platform: hostInfo.platform,
+      packagingKind: updateState.packagingKind,
+      area: "Desktop UI & Shell",
+    });
+    void openExternalUrl(href);
+  };
 
   return (
     <>
@@ -47,9 +67,10 @@ export function AboutDialogBody({
           <span className="text-ui-control text-muted-foreground">
             {t("settings.versionLabel")}
           </span>
-          <span className="font-mono text-ui-sm tabular-nums text-foreground">
-            v{hostInfo.version}
-          </span>
+          <VersionCopyButton
+            version={hostInfo.version}
+            testId="about-dialog-copy-version-button"
+          />
         </div>
 
         <Separator />
@@ -64,6 +85,25 @@ export function AboutDialogBody({
           >
             {hostInfo.logDir ?? t("settings.logDirUnavailable")}
           </span>
+        </div>
+
+        <Separator />
+
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-ui-control text-muted-foreground">
+            {t("settings.feedbackLabel")}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            data-testid="about-dialog-report-bug-button"
+            onClick={handleReportBug}
+            className="text-ui-xs"
+          >
+            <Bug data-icon="inline-start" />
+            {t("about.reportBugAction")}
+          </Button>
         </div>
       </div>
 
@@ -101,7 +141,7 @@ export function AboutDialogBody({
   );
 }
 
-// Modal presenting version info and direct access to the local diagnostic log directory.
+// Modal presenting version info, feedback access, and direct access to the local diagnostic log directory.
 export function AboutDialog() {
   const open = useShellStore((state) => state.aboutOpen);
   const setAboutOpen = useShellStore((state) => state.setAboutOpen);
@@ -111,6 +151,7 @@ export function AboutDialog() {
   const setActiveView = useShellStore((state) => state.setActiveView);
   const hostInfo = useShellStore((state) => state.hostInfo);
   const openLogDir = useShellStore((state) => state.openLogDir);
+  const updateState = useUpdaterStore((state) => state.state);
 
   return (
     <Dialog open={open} onOpenChange={setAboutOpen}>
@@ -122,6 +163,16 @@ export function AboutDialog() {
             setAboutOpen(false);
             setDiagnosticBundleOpen(true);
           }}
+          onReportBug={() =>
+            void openExternalUrl(
+              buildBugReportUrl({
+                version: updateState.currentVersion || hostInfo.version,
+                platform: hostInfo.platform,
+                packagingKind: updateState.packagingKind,
+                area: "Desktop UI & Shell",
+              }),
+            )
+          }
           onGoToSettings={() => {
             setAboutOpen(false);
             setActiveView("settings");
