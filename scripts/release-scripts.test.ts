@@ -1,0 +1,954 @@
+/**
+ * Unit tests for desktop packaging, signing preflight, update manifest generation,
+ * and release workflow invariants under `.github/`.
+ */
+import { afterEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+
+import {
+  buildUpdateManifest,
+  REQUIRED_PLATFORMS,
+  validateMinisignSignature,
+  writeUpdateManifest,
+} from "../.github/scripts/build-update-manifest.mjs";
+import {
+  parseExplicitBooleanFlag,
+  validateReleaseSigning,
+  validateReleaseVersionAlignment,
+  validateTauriPubkey,
+} from "../.github/scripts/check-release-signing.mjs";
+import {
+  collectDesktopPackage,
+  parseBundleFormats,
+} from "../.github/scripts/collect-desktop-package.mjs";
+
+const REPO_ROOT = resolve(import.meta.dir, "..");
+const REPO_TAURI_CONFIG_PATH = join(
+  REPO_ROOT,
+  "apps",
+  "desktop",
+  "src-tauri",
+  "tauri.conf.json",
+);
+const REPO_TAURI_CONFIG = JSON.parse(
+  readFileSync(REPO_TAURI_CONFIG_PATH, "utf8"),
+);
+
+const tempDirs: string[] = [];
+
+// Creates an isolated temporary directory cleaned up after each test.
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+// Writes a fixture file and returns its SHA-256 hex digest.
+function writeFixture(path: string, content: string | Buffer): string {
+  writeFileSync(path, content);
+  return createHash("sha256").update(content).digest("hex");
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+describe("collect-desktop-package.mjs", () => {
+  test("collects Ubuntu .deb and .AppImage together with combined SHA256SUMS and metadata", async () => {
+    const root = makeTempDir("doot-collect-ubuntu-");
+    const target = "x86_64-unknown-linux-gnu";
+    const debDir = join(root, "target", target, "release", "bundle", "deb");
+    const appImageDir = join(
+      root,
+      "target",
+      target,
+      "release",
+      "bundle",
+      "appimage",
+    );
+    const configPath = join(root, "tauri.conf.json");
+    const destination = join(root, "desktop-package");
+
+    mkdirSync(debDir, { recursive: true });
+    mkdirSync(appImageDir, { recursive: true });
+
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        productName: "Doot",
+        identifier: "win.buktal.doot",
+        version: "0.1.0",
+      }),
+    );
+
+    const debName = "Doot_0.1.0_amd64.deb";
+    const appImageName = "Doot_0.1.0_amd64.AppImage";
+    const debHash = writeFixture(join(debDir, debName), "synthetic-deb-bytes");
+    const appImageHash = writeFixture(
+      join(appImageDir, appImageName),
+      Buffer.concat([
+        Buffer.from([0x7f, 0x45, 0x4c, 0x46]),
+        Buffer.from("appimage"),
+      ]),
+    );
+    // Updater sidecar signature must not trigger duplicate artifact errors.
+    writeFixture(join(appImageDir, `${appImageName}.sig`), "sig-payload");
+
+    const metadata = await collectDesktopPackage({
+      target,
+      formats: parseBundleFormats("deb,appimage"),
+      revision: "5340cb9d9c13999c75e96f9e4c5802c3d9ca868a",
+      cargoTargetDir: join(root, "target"),
+      tauriConfigPath: configPath,
+      destination,
+    });
+
+    expect(metadata.artifact).toBe(debName);
+    expect(metadata.sha256).toBe(debHash);
+    expect(metadata.artifacts).toEqual([
+      {
+        format: "deb",
+        artifact: debName,
+        bytes: Buffer.byteLength("synthetic-deb-bytes"),
+        sha256: debHash,
+      },
+      {
+        format: "appimage",
+        artifact: appImageName,
+        bytes: 12,
+        sha256: appImageHash,
+      },
+    ]);
+
+    const sums = readFileSync(join(destination, "SHA256SUMS"), "utf8");
+    expect(sums).toBe(
+      `${debHash}  ${debName}\n${appImageHash}  ${appImageName}\n`,
+    );
+
+    const buildJson = JSON.parse(
+      readFileSync(join(destination, "build.json"), "utf8"),
+    );
+    expect(buildJson.artifact).toBe(debName);
+    expect(buildJson.artifacts).toHaveLength(2);
+    expect(readFileSync(join(destination, debName), "utf8")).toBe(
+      "synthetic-deb-bytes",
+    );
+    expect(
+      readFileSync(join(destination, appImageName)).subarray(0, 4),
+    ).toEqual(Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
+  });
+
+  test("fails closed when a requested bundle format is missing or duplicated", async () => {
+    const root = makeTempDir("doot-collect-fail-");
+    const target = "x86_64-unknown-linux-gnu";
+    const debDir = join(root, "target", target, "release", "bundle", "deb");
+    const appImageDir = join(
+      root,
+      "target",
+      target,
+      "release",
+      "bundle",
+      "appimage",
+    );
+    const configPath = join(root, "tauri.conf.json");
+
+    mkdirSync(debDir, { recursive: true });
+    mkdirSync(appImageDir, { recursive: true });
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        productName: "Doot",
+        identifier: "win.buktal.doot",
+        version: "0.1.0",
+      }),
+    );
+    writeFixture(join(debDir, "Doot_0.1.0_amd64.deb"), "deb");
+
+    await expect(
+      collectDesktopPackage({
+        target,
+        formats: parseBundleFormats("deb,appimage"),
+        revision: "5340cb9d9c13999c75e96f9e4c5802c3d9ca868a",
+        cargoTargetDir: join(root, "target"),
+        tauriConfigPath: configPath,
+        destination: join(root, "out-missing"),
+      }),
+    ).rejects.toThrow(/Expected one \.AppImage installer/);
+
+    writeFixture(join(appImageDir, "Doot_0.1.0_amd64.AppImage"), "a");
+    writeFixture(join(appImageDir, "Doot_0.2.0_amd64.AppImage"), "b");
+
+    await expect(
+      collectDesktopPackage({
+        target,
+        formats: parseBundleFormats("deb,appimage"),
+        revision: "5340cb9d9c13999c75e96f9e4c5802c3d9ca868a",
+        cargoTargetDir: join(root, "target"),
+        tauriConfigPath: configPath,
+        destination: join(root, "out-dup"),
+      }),
+    ).rejects.toThrow(/Expected one \.AppImage installer.*found 2/);
+
+    expect(() => parseBundleFormats("deb,unknown")).toThrow(
+      /Unsupported bundle format/,
+    );
+    expect(() => parseBundleFormats("deb,deb")).toThrow(
+      /Duplicate bundle format/,
+    );
+  });
+});
+
+describe("check-release-signing.mjs", () => {
+  const validPubkey: string = REPO_TAURI_CONFIG.plugins.updater.pubkey;
+  const baseReleaseEnv = {
+    TAURI_SIGNING_PRIVATE_KEY:
+      "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIGVuY3J5cHRlZCBzZWNyZXQga2V5",
+  };
+
+  test("validates minisign public key structure and rejects malformed keys", () => {
+    expect(validateTauriPubkey(validPubkey).valid).toBe(true);
+    expect(validateTauriPubkey("").valid).toBe(false);
+    expect(validateTauriPubkey("not-base64!!!").valid).toBe(false);
+    expect(
+      validateTauriPubkey(
+        Buffer.from("plain text without header", "utf8").toString("base64"),
+      ).valid,
+    ).toBe(false);
+  });
+
+  test("fails closed in release mode when TAURI_SIGNING_PRIVATE_KEY or pubkey is missing", () => {
+    const missingKey = validateReleaseSigning({
+      mode: "release",
+      env: {},
+      tauriConfig: REPO_TAURI_CONFIG,
+    });
+    expect(missingKey.ok).toBe(false);
+    expect(
+      missingKey.errors.some((e) => e.includes("TAURI_SIGNING_PRIVATE_KEY")),
+    ).toBe(true);
+
+    const missingPubkey = validateReleaseSigning({
+      mode: "release",
+      env: baseReleaseEnv,
+      tauriConfig: { plugins: { updater: { pubkey: "" } } },
+    });
+    expect(missingPubkey.ok).toBe(false);
+    expect(
+      missingPubkey.errors.some((e) => e.includes("plugins.updater.pubkey")),
+    ).toBe(true);
+  });
+
+  test("allows unsigned OS preview mode when Windows and macOS flags are unset or 0", () => {
+    const result = validateReleaseSigning({
+      mode: "release",
+      env: {
+        ...baseReleaseEnv,
+        DOOT_ENABLE_WINDOWS_SIGN: "0",
+        DOOT_ENABLE_MAC_SIGN: "",
+      },
+      tauriConfig: REPO_TAURI_CONFIG,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.errors).toEqual([]);
+    expect(result.summary.updater.enabled).toBe(true);
+    expect(result.summary.windows).toEqual({
+      enabled: false,
+      mode: "unsigned-preview",
+      provider: null,
+    });
+    expect(result.summary.macos).toEqual({
+      enabled: false,
+      mode: "unsigned-preview",
+      notarizationProvider: null,
+    });
+  });
+
+  test("rejects ambiguous boolean flag values fail-closed", () => {
+    for (const bad of ["true", "false", "yes", "no", "2", "on"]) {
+      expect(() =>
+        parseExplicitBooleanFlag(
+          { DOOT_ENABLE_WINDOWS_SIGN: bad },
+          "DOOT_ENABLE_WINDOWS_SIGN",
+        ),
+      ).toThrow(/Invalid value/);
+    }
+
+    const result = validateReleaseSigning({
+      mode: "release",
+      env: {
+        ...baseReleaseEnv,
+        DOOT_ENABLE_WINDOWS_SIGN: "true",
+        DOOT_ENABLE_MAC_SIGN: "yes",
+      },
+      tauriConfig: REPO_TAURI_CONFIG,
+    });
+    expect(result.ok).toBe(false);
+    expect(
+      result.errors.some((e) => e.includes("DOOT_ENABLE_WINDOWS_SIGN")),
+    ).toBe(true);
+    expect(result.errors.some((e) => e.includes("DOOT_ENABLE_MAC_SIGN"))).toBe(
+      true,
+    );
+  });
+
+  test("enforces Windows Authenticode credentials when DOOT_ENABLE_WINDOWS_SIGN=1", () => {
+    const missing = validateReleaseSigning({
+      mode: "release",
+      env: { ...baseReleaseEnv, DOOT_ENABLE_WINDOWS_SIGN: "1" },
+      tauriConfig: REPO_TAURI_CONFIG,
+    });
+    expect(missing.ok).toBe(false);
+    expect(
+      missing.errors.some((e) => e.includes("DOOT_ENABLE_WINDOWS_SIGN=1")),
+    ).toBe(true);
+
+    const partialPfx = validateReleaseSigning({
+      mode: "release",
+      env: {
+        ...baseReleaseEnv,
+        DOOT_ENABLE_WINDOWS_SIGN: "1",
+        WINDOWS_CERTIFICATE: "base64-pfx",
+      },
+      tauriConfig: REPO_TAURI_CONFIG,
+    });
+    expect(partialPfx.ok).toBe(false);
+
+    const completePfx = validateReleaseSigning({
+      mode: "release",
+      env: {
+        ...baseReleaseEnv,
+        DOOT_ENABLE_WINDOWS_SIGN: "1",
+        WINDOWS_CERTIFICATE: "base64-pfx",
+        WINDOWS_CERTIFICATE_PASSWORD: "secret",
+      },
+      tauriConfig: REPO_TAURI_CONFIG,
+    });
+    expect(completePfx.ok).toBe(true);
+    expect(completePfx.summary.windows).toEqual({
+      enabled: true,
+      mode: "signed",
+      provider: "pfx",
+    });
+
+    const completeThumbprint = validateReleaseSigning({
+      mode: "release",
+      env: {
+        ...baseReleaseEnv,
+        DOOT_ENABLE_WINDOWS_SIGN: "1",
+        WINDOWS_CERT_THUMBPRINT: "ABCDEF1234567890",
+      },
+      tauriConfig: REPO_TAURI_CONFIG,
+    });
+    expect(completeThumbprint.ok).toBe(true);
+    expect(completeThumbprint.summary.windows.provider).toBe("thumbprint");
+
+    const partialAzure = validateReleaseSigning({
+      mode: "release",
+      env: {
+        ...baseReleaseEnv,
+        DOOT_ENABLE_WINDOWS_SIGN: "1",
+        AZURE_TENANT_ID: "t",
+        AZURE_CLIENT_ID: "c",
+        AZURE_CLIENT_SECRET: "s",
+        AZURE_TRUSTED_SIGNING_ENDPOINT: "https://eus.codesigning.azure.net/",
+        AZURE_TRUSTED_SIGNING_ACCOUNT_NAME: "doot-acct",
+      },
+      tauriConfig: REPO_TAURI_CONFIG,
+    });
+    expect(partialAzure.ok).toBe(false);
+
+    const completeAzure = validateReleaseSigning({
+      mode: "release",
+      env: {
+        ...baseReleaseEnv,
+        DOOT_ENABLE_WINDOWS_SIGN: "1",
+        AZURE_TENANT_ID: "t",
+        AZURE_CLIENT_ID: "c",
+        AZURE_CLIENT_SECRET: "s",
+        AZURE_TRUSTED_SIGNING_ENDPOINT: "https://eus.codesigning.azure.net/",
+        AZURE_TRUSTED_SIGNING_ACCOUNT_NAME: "doot-acct",
+        AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME: "doot-profile",
+      },
+      tauriConfig: REPO_TAURI_CONFIG,
+    });
+    expect(completeAzure.ok).toBe(true);
+    expect(completeAzure.summary.windows.provider).toBe(
+      "azure-trusted-signing",
+    );
+  });
+
+  test("enforces macOS signing and notarization credentials when DOOT_ENABLE_MAC_SIGN=1", () => {
+    const missingAll = validateReleaseSigning({
+      mode: "release",
+      env: { ...baseReleaseEnv, DOOT_ENABLE_MAC_SIGN: "1" },
+      tauriConfig: REPO_TAURI_CONFIG,
+    });
+    expect(missingAll.ok).toBe(false);
+    expect(missingAll.errors.some((e) => e.includes("APPLE_CERTIFICATE"))).toBe(
+      true,
+    );
+
+    const certOnly = validateReleaseSigning({
+      mode: "release",
+      env: {
+        ...baseReleaseEnv,
+        DOOT_ENABLE_MAC_SIGN: "1",
+        APPLE_CERTIFICATE: "base64-p12",
+        APPLE_CERTIFICATE_PASSWORD: "pass",
+        APPLE_SIGNING_IDENTITY: "Developer ID Application: Buktal (TEAM123456)",
+      },
+      tauriConfig: REPO_TAURI_CONFIG,
+    });
+    expect(certOnly.ok).toBe(false);
+    expect(certOnly.errors.some((e) => e.includes("notarization"))).toBe(true);
+
+    const withAscApi = validateReleaseSigning({
+      mode: "release",
+      env: {
+        ...baseReleaseEnv,
+        DOOT_ENABLE_MAC_SIGN: "1",
+        APPLE_CERTIFICATE: "base64-p12",
+        APPLE_CERTIFICATE_PASSWORD: "pass",
+        APPLE_SIGNING_IDENTITY: "Developer ID Application: Buktal (TEAM123456)",
+        APPLE_API_KEY: "-----BEGIN PRIVATE KEY-----",
+        APPLE_API_KEY_ID: "KEY1234567",
+        APPLE_API_ISSUER: "00000000-0000-0000-0000-000000000000",
+      },
+      tauriConfig: REPO_TAURI_CONFIG,
+    });
+    expect(withAscApi.ok).toBe(true);
+    expect(withAscApi.summary.macos).toEqual({
+      enabled: true,
+      mode: "signed-and-notarized",
+      notarizationProvider: "app-store-connect-api",
+    });
+
+    const withAppleId = validateReleaseSigning({
+      mode: "release",
+      env: {
+        ...baseReleaseEnv,
+        DOOT_ENABLE_MAC_SIGN: "1",
+        APPLE_CERTIFICATE: "base64-p12",
+        APPLE_CERTIFICATE_PASSWORD: "pass",
+        APPLE_SIGNING_IDENTITY: "Developer ID Application: Buktal (TEAM123456)",
+        APPLE_ID: "release@buktal.win",
+        APPLE_PASSWORD: "app-specific-password",
+        APPLE_TEAM_ID: "TEAM123456",
+      },
+      tauriConfig: REPO_TAURI_CONFIG,
+    });
+    expect(withAppleId.ok).toBe(true);
+    expect(withAppleId.summary.macos.notarizationProvider).toBe("apple-id");
+  });
+
+  test("validates version alignment across workspace manifests and CLI exit codes", () => {
+    const aligned = validateReleaseVersionAlignment({
+      expectedVersion: "0.1.0",
+      rootPackageVersion: "0.1.0",
+      desktopPackageVersion: "0.1.0",
+      tauriConfigVersion: "0.1.0",
+      cargoTomlText: '[package]\nname = "doot"\nversion = "0.1.0"\n',
+    });
+    expect(aligned.ok).toBe(true);
+
+    const mismatched = validateReleaseVersionAlignment({
+      expectedVersion: "0.2.0",
+      rootPackageVersion: "0.1.0",
+      desktopPackageVersion: "0.2.0",
+      tauriConfigVersion: "0.2.0",
+      cargoTomlText: '[package]\nname = "doot"\nversion = "0.1.0"\n',
+    });
+    expect(mismatched.ok).toBe(false);
+    expect(mismatched.errors).toHaveLength(2);
+
+    const cliFail = spawnSync(
+      process.execPath,
+      [
+        join(REPO_ROOT, ".github", "scripts", "check-release-signing.mjs"),
+        "--mode",
+        "release",
+      ],
+      {
+        cwd: REPO_ROOT,
+        env: { PATH: process.env.PATH ?? "" },
+        encoding: "utf8",
+      },
+    );
+    expect(cliFail.status).toBe(1);
+    expect(cliFail.stderr).toContain("TAURI_SIGNING_PRIVATE_KEY");
+
+    const cliPass = spawnSync(
+      process.execPath,
+      [
+        join(REPO_ROOT, ".github", "scripts", "check-release-signing.mjs"),
+        "--mode",
+        "release",
+        "--expected-version",
+        REPO_TAURI_CONFIG.version,
+      ],
+      {
+        cwd: REPO_ROOT,
+        env: {
+          PATH: process.env.PATH ?? "",
+          TAURI_SIGNING_PRIVATE_KEY: baseReleaseEnv.TAURI_SIGNING_PRIVATE_KEY,
+        },
+        encoding: "utf8",
+      },
+    );
+    expect(cliPass.status).toBe(0);
+    expect(cliPass.stdout).toContain("unsigned-preview");
+  });
+});
+
+// Synthesizes a structurally valid Tauri v2 base64-encoded minisign signature payload.
+function makeMinisignSignature(filename: string, fillByte = 0xab): string {
+  const sigBytes = Buffer.alloc(74, fillByte);
+  sigBytes[0] = 0x45; // 'E'
+  sigBytes[1] = 0x44; // 'D' (prehashed Ed25519)
+  const globalSigBytes = Buffer.alloc(64, fillByte ^ 0x11);
+  const box = [
+    "untrusted comment: signature from tauri secret key",
+    sigBytes.toString("base64"),
+    `trusted comment: timestamp:1700000000\tfile:${filename}`,
+    globalSigBytes.toString("base64"),
+  ].join("\n");
+  return Buffer.from(`${box}\n`, "utf8").toString("base64");
+}
+
+// Populates a 4-platform release artifacts directory for manifest builder tests.
+function seedFourPlatformArtifacts(
+  root: string,
+): Record<string, { file: string; sha256: string; sig: string }> {
+  const entries = {
+    "windows-x86_64": {
+      file: "Doot_0.2.0_x64-setup.exe",
+      payload: "win-installer-bytes",
+      byte: 0x11,
+    },
+    "darwin-aarch64": {
+      file: "Doot_0.2.0_aarch64.app.tar.gz",
+      payload: "mac-arm64-bytes",
+      byte: 0x22,
+    },
+    "darwin-x86_64": {
+      file: "Doot_0.2.0_x64.app.tar.gz",
+      payload: "mac-x64-bytes",
+      byte: 0x33,
+    },
+    "linux-x86_64": {
+      file: "Doot_0.2.0_amd64.AppImage",
+      payload: "linux-appimage-bytes",
+      byte: 0x44,
+    },
+  };
+  const seeded: Record<string, { file: string; sha256: string; sig: string }> =
+    {};
+
+  for (const [platform, info] of Object.entries(entries)) {
+    const dir = join(root, platform);
+    mkdirSync(dir, { recursive: true });
+    const sha256 = writeFixture(join(dir, info.file), info.payload);
+    const sig = makeMinisignSignature(info.file, info.byte);
+    writeFileSync(join(dir, `${info.file}.sig`), `${sig}\n`, "utf8");
+    writeFileSync(join(dir, "SHA256SUMS"), `${sha256}  ${info.file}\n`, "utf8");
+    seeded[platform] = { file: info.file, sha256, sig };
+  }
+
+  return seeded;
+}
+
+describe("build-update-manifest.mjs", () => {
+  const baseUrl = "https://github.com/Buktal/Doot/releases/download/v0.2.0";
+  const pubDate = "2026-11-28T00:00:00Z";
+
+  test("generates deterministic Tauri v2 latest.json for all four required platforms", async () => {
+    const root = makeTempDir("doot-manifest-ok-");
+    const seeded = seedFourPlatformArtifacts(root);
+
+    const first = await buildUpdateManifest({
+      version: "0.2.0",
+      notes: "## Highlights\n- Added diagnostics bundle and signed updater.",
+      pubDate,
+      baseUrl: `${baseUrl}/`,
+      artifactsDir: root,
+    });
+    const second = await buildUpdateManifest({
+      version: "0.2.0",
+      notes: "## Highlights\n- Added diagnostics bundle and signed updater.",
+      pubDate,
+      baseUrl,
+      artifactsDir: root,
+    });
+
+    expect(first.json).toBe(second.json);
+    expect(Object.keys(first.manifest.platforms)).toEqual([
+      ...REQUIRED_PLATFORMS,
+    ]);
+    expect(first.manifest.version).toBe("0.2.0");
+    expect(first.manifest.pub_date).toBe(pubDate);
+
+    for (const platform of REQUIRED_PLATFORMS) {
+      expect(first.manifest.platforms[platform]).toEqual({
+        signature: seeded[platform].sig,
+        url: `${baseUrl}/${seeded[platform].file}`,
+      });
+    }
+
+    const outPath = join(root, "out", "latest.json");
+    const sumsPath = join(root, "out", "SHA256SUMS");
+    await writeUpdateManifest({
+      version: "0.2.0",
+      notes: "Release 0.2.0",
+      pubDate,
+      baseUrl,
+      artifactsDir: root,
+      outputPath: outPath,
+      checksumsOutputPath: sumsPath,
+    });
+
+    const parsed = JSON.parse(readFileSync(outPath, "utf8"));
+    expect(parsed.version).toBe("0.2.0");
+    expect(Object.keys(parsed.platforms)).toHaveLength(4);
+    const sumsText = readFileSync(sumsPath, "utf8");
+    for (const platform of REQUIRED_PLATFORMS) {
+      expect(sumsText).toContain(
+        `${seeded[platform].sha256}  ${seeded[platform].file}`,
+      );
+    }
+  });
+
+  test("fails closed on missing platform, missing or invalid .sig, duplicate artifact, or checksum mismatch", async () => {
+    const missingPlatformDir = makeTempDir("doot-manifest-missing-platform-");
+    seedFourPlatformArtifacts(missingPlatformDir);
+    rmSync(join(missingPlatformDir, "linux-x86_64"), {
+      recursive: true,
+      force: true,
+    });
+
+    await expect(
+      buildUpdateManifest({
+        version: "0.2.0",
+        notes: "",
+        pubDate,
+        baseUrl,
+        artifactsDir: missingPlatformDir,
+      }),
+    ).rejects.toThrow(/linux-x86_64/);
+
+    const missingSigDir = makeTempDir("doot-manifest-missing-sig-");
+    const seededSig = seedFourPlatformArtifacts(missingSigDir);
+    rmSync(
+      join(
+        missingSigDir,
+        "windows-x86_64",
+        `${seededSig["windows-x86_64"].file}.sig`,
+      ),
+    );
+
+    await expect(
+      buildUpdateManifest({
+        version: "0.2.0",
+        notes: "",
+        pubDate,
+        baseUrl,
+        artifactsDir: missingSigDir,
+      }),
+    ).rejects.toThrow(/Missing signature file/);
+
+    const emptySigDir = makeTempDir("doot-manifest-empty-sig-");
+    const seededEmpty = seedFourPlatformArtifacts(emptySigDir);
+    writeFileSync(
+      join(
+        emptySigDir,
+        "darwin-aarch64",
+        `${seededEmpty["darwin-aarch64"].file}.sig`,
+      ),
+      "   \n",
+    );
+
+    await expect(
+      buildUpdateManifest({
+        version: "0.2.0",
+        notes: "",
+        pubDate,
+        baseUrl,
+        artifactsDir: emptySigDir,
+      }),
+    ).rejects.toThrow(/Invalid minisign signature/);
+
+    const duplicateDir = makeTempDir("doot-manifest-dup-");
+    seedFourPlatformArtifacts(duplicateDir);
+    writeFixture(
+      join(duplicateDir, "linux-x86_64", "Doot_0.2.1_amd64.AppImage"),
+      "dup",
+    );
+
+    await expect(
+      buildUpdateManifest({
+        version: "0.2.0",
+        notes: "",
+        pubDate,
+        baseUrl,
+        artifactsDir: duplicateDir,
+      }),
+    ).rejects.toThrow(/Expected exactly one .*AppImage.*found 2/);
+
+    const badChecksumDir = makeTempDir("doot-manifest-bad-sha-");
+    const seededBadSha = seedFourPlatformArtifacts(badChecksumDir);
+    writeFileSync(
+      join(badChecksumDir, "windows-x86_64", "SHA256SUMS"),
+      `${"0".repeat(64)}  ${seededBadSha["windows-x86_64"].file}\n`,
+    );
+
+    await expect(
+      buildUpdateManifest({
+        version: "0.2.0",
+        notes: "",
+        pubDate,
+        baseUrl,
+        artifactsDir: badChecksumDir,
+      }),
+    ).rejects.toThrow(/SHA-256 mismatch/);
+  });
+
+  test("fails closed on colliding asset filenames, invalid SemVer, invalid pub_date, or non-HTTPS URLs", async () => {
+    const collidingDir = makeTempDir("doot-manifest-collide-");
+    seedFourPlatformArtifacts(collidingDir);
+    // Overwrite both macOS platform dirs with identical tarball name to simulate un-suffixed collision.
+    for (const platform of ["darwin-aarch64", "darwin-x86_64"]) {
+      const dir = join(collidingDir, platform);
+      rmSync(dir, { recursive: true, force: true });
+      mkdirSync(dir, { recursive: true });
+      writeFixture(join(dir, "Doot.app.tar.gz"), `${platform}-bytes`);
+      writeFileSync(
+        join(dir, "Doot.app.tar.gz.sig"),
+        makeMinisignSignature("Doot.app.tar.gz"),
+      );
+    }
+
+    await expect(
+      buildUpdateManifest({
+        version: "0.2.0",
+        notes: "",
+        pubDate,
+        baseUrl,
+        artifactsDir: collidingDir,
+      }),
+    ).rejects.toThrow(/Duplicate release asset filename/);
+
+    const validDir = makeTempDir("doot-manifest-meta-");
+    seedFourPlatformArtifacts(validDir);
+
+    await expect(
+      buildUpdateManifest({
+        version: "v0.2.0",
+        notes: "",
+        pubDate,
+        baseUrl,
+        artifactsDir: validDir,
+      }),
+    ).rejects.toThrow(/Invalid SemVer/);
+
+    await expect(
+      buildUpdateManifest({
+        version: "0.2.0",
+        notes: "",
+        pubDate: "2026-11-28",
+        baseUrl,
+        artifactsDir: validDir,
+      }),
+    ).rejects.toThrow(/ISO-8601/);
+
+    await expect(
+      buildUpdateManifest({
+        version: "0.2.0",
+        notes: "",
+        pubDate,
+        baseUrl: "http://github.com/Buktal/Doot/releases/download/v0.2.0",
+        artifactsDir: validDir,
+      }),
+    ).rejects.toThrow(/HTTPS/);
+
+    expect(validateMinisignSignature("not-a-signature").valid).toBe(false);
+  });
+
+  test("CLI entrypoint writes validated latest.json and SHA256SUMS", () => {
+    const root = makeTempDir("doot-manifest-cli-");
+    seedFourPlatformArtifacts(root);
+    const outPath = join(root, "dist", "latest.json");
+    const sumsPath = join(root, "dist", "SHA256SUMS");
+
+    const run = spawnSync(
+      process.execPath,
+      [
+        join(REPO_ROOT, ".github", "scripts", "build-update-manifest.mjs"),
+        "--version",
+        "0.2.0",
+        "--pub-date",
+        pubDate,
+        "--base-url",
+        baseUrl,
+        "--artifacts-dir",
+        root,
+        "--output",
+        outPath,
+        "--checksums-output",
+        sumsPath,
+        "--notes",
+        "CLI test release",
+      ],
+      { cwd: REPO_ROOT, encoding: "utf8" },
+    );
+
+    expect(run.status).toBe(0);
+    expect(existsSync(outPath)).toBe(true);
+    expect(existsSync(sumsPath)).toBe(true);
+    const manifest = JSON.parse(readFileSync(outPath, "utf8"));
+    expect(manifest.notes).toBe("CLI test release");
+    expect(Object.keys(manifest.platforms)).toEqual([...REQUIRED_PLATFORMS]);
+  });
+});
+
+describe("workflows, packaging config, and release docs invariants", () => {
+  test("Ubuntu config, deps script, and smoke script support dual .deb + .AppImage distribution", () => {
+    const linuxConf = JSON.parse(
+      readFileSync(
+        join(
+          REPO_ROOT,
+          "apps",
+          "desktop",
+          "src-tauri",
+          "tauri.linux.conf.json",
+        ),
+        "utf8",
+      ),
+    );
+    expect(linuxConf.bundle.targets).toEqual(["deb", "appimage"]);
+
+    const depsScript = readFileSync(
+      join(
+        REPO_ROOT,
+        ".github",
+        "scripts",
+        "install-ubuntu-build-dependencies.sh",
+      ),
+      "utf8",
+    );
+    expect(depsScript).toContain("patchelf");
+    expect(depsScript).toContain("xdg-utils");
+
+    const smokeScript = readFileSync(
+      join(REPO_ROOT, ".github", "scripts", "smoke-ubuntu-package.sh"),
+      "utf8",
+    );
+    expect(smokeScript).toContain(".AppImage");
+    expect(smokeScript).toContain("7f454c46");
+  });
+
+  test("release.yml and desktop-packages.yml pin all Actions by commit SHA and reference existing scripts", () => {
+    const pinnedActionPattern =
+      /^\s*-?\s*uses:\s*([^@\s]+)@([0-9a-f]{40})(?:\s+#.*)?$/;
+    const scriptRefPattern = /\.github\/scripts\/[A-Za-z0-9._-]+/g;
+
+    for (const workflowName of [
+      "ci.yml",
+      "desktop-packages.yml",
+      "release.yml",
+    ]) {
+      const workflowPath = join(
+        REPO_ROOT,
+        ".github",
+        "workflows",
+        workflowName,
+      );
+      const content = readFileSync(workflowPath, "utf8");
+      const parsed = Bun.YAML.parse(content) as {
+        name?: string;
+        jobs?: Record<string, unknown>;
+      };
+      expect(typeof parsed.name).toBe("string");
+      expect(Object.keys(parsed.jobs ?? {}).length).toBeGreaterThan(0);
+
+      const usesLines = content
+        .split(/\r?\n/)
+        .filter((line) => /^\s*-?\s*uses:\s*/.test(line));
+      expect(usesLines.length).toBeGreaterThan(0);
+
+      for (const line of usesLines) {
+        expect(pinnedActionPattern.test(line)).toBe(true);
+      }
+
+      for (const match of content.matchAll(scriptRefPattern)) {
+        expect(existsSync(join(REPO_ROOT, match[0]))).toBe(true);
+      }
+    }
+
+    const releaseWorkflow = readFileSync(
+      join(REPO_ROOT, ".github", "workflows", "release.yml"),
+      "utf8",
+    );
+    expect(releaseWorkflow).toContain("DOOT_ENABLE_WINDOWS_SIGN");
+    expect(releaseWorkflow).toContain("DOOT_ENABLE_MAC_SIGN");
+    expect(releaseWorkflow).toContain("TAURI_SIGNING_PRIVATE_KEY");
+    expect(releaseWorkflow).toContain("Get-AuthenticodeSignature");
+    expect(releaseWorkflow).toContain("doctor-macos-release.sh");
+    expect(releaseWorkflow).toContain("build-update-manifest.mjs");
+    expect(releaseWorkflow).toContain("check-release-signing.mjs");
+  });
+
+  test("doctor-macos-release.sh enforces codesign, spctl, and stapler validate", () => {
+    const doctorPath = join(
+      REPO_ROOT,
+      ".github",
+      "scripts",
+      "doctor-macos-release.sh",
+    );
+    const content = readFileSync(doctorPath, "utf8");
+    expect(content).toContain("codesign --verify --deep --strict");
+    expect(content).toContain("spctl -a -vv -t exec");
+    expect(content).toContain("xcrun stapler validate");
+    expect(content).toContain("DOOT_ENABLE_MAC_SIGN");
+  });
+
+  test("release operations doc is indexed in docs/README.md with no broken relative links", () => {
+    const readmePath = join(REPO_ROOT, "docs", "README.md");
+    const docPath = join(
+      REPO_ROOT,
+      "docs",
+      "operations",
+      "release-and-signing.md",
+    );
+    expect(existsSync(docPath)).toBe(true);
+
+    const readme = readFileSync(readmePath, "utf8");
+    expect(readme).toContain("(operations/release-and-signing.md)");
+
+    const doc = readFileSync(docPath, "utf8");
+    const linkPattern = /\[[^\]]+\]\(([^)]+)\)/g;
+    for (const match of doc.matchAll(linkPattern)) {
+      const target = match[1].split("#")[0];
+      if (!target || /^https?:\/\//.test(target)) {
+        continue;
+      }
+      const resolved = resolve(dirname(docPath), target);
+      expect(existsSync(resolved)).toBe(true);
+    }
+  });
+});

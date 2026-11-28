@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Installs the desktop package in a fresh Ubuntu container and opens its desktop entry.
+# Installs the Ubuntu .deb package in a fresh container, validates the staged .AppImage binary header,
+# and opens the installed desktop entry to verify startup and single-instance activation.
 # The "stage" tokens matched in the startup log mirror core/src/diagnostics.rs.
 set -euo pipefail
 
@@ -7,14 +8,31 @@ cd /package
 packages=(./*.deb)
 test "${#packages[@]}" -eq 1
 
-# Stage the installer on the guest filesystem before APT reads it.
+appimages=(./*.AppImage)
+test "${#appimages[@]}" -eq 1
+
+# Verify checksums for every collected Ubuntu package (.deb and .AppImage).
+sha256sum -c /package/SHA256SUMS
+
+# Verify the AppImage payload is a non-empty executable ELF binary without requiring FUSE inside Docker.
+appimage_file="${appimages[0]}"
+test -s "$appimage_file"
+test -x "$appimage_file"
+elf_magic="$(od -An -N4 -tx1 -v "$appimage_file" | tr -d ' \n')"
+if [[ "$elf_magic" != "7f454c46" ]]; then
+  echo "AppImage payload does not start with an ELF header: $appimage_file (got $elf_magic)" >&2
+  exit 1
+fi
+
+# Stage the .deb installer on the guest filesystem before APT reads it.
 staging=$(mktemp -d)
-package="$staging/${packages[0]##*/}"
+deb_basename="${packages[0]##*/}"
+package="$staging/$deb_basename"
 trap 'rm -f -- "$package"; rmdir -- "$staging"' EXIT
 chmod 0755 "$staging"
 install -m 0644 "${packages[0]}" "$package"
 cd "$staging"
-sha256sum -c /package/SHA256SUMS
+grep -F "  $deb_basename" /package/SHA256SUMS | sha256sum -c -
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
