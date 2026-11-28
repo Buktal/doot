@@ -33,6 +33,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "category": "DeveloperTool",
     "resources": {
       "../../../core/adapters/claude/bridge/dist/claude-bridge.mjs": "providers/claude-bridge.mjs"
@@ -44,5 +45,16 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEMyQUI5QTJCQzVFRjNDRTcKUldUblBPL0ZLNXFyd3E5ZDRkRlFZMStHRWFhd3JpZFJySTNIWTJSZ204dG40VkZJUTZ0NmFteFkK",
+      "endpoints": [
+        "https://github.com/Buktal/Doot/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

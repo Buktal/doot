@@ -36,6 +36,10 @@ pub use crate::terminal::{
     CreateTerminalInput, TerminalSessionInfo, TerminalShellInfo, TerminalShellSource,
     TerminalSnapshot, TerminalStatus, TerminalStreamEvent,
 };
+pub use crate::updater::{
+    DesktopUpdateDownloadProgress, DesktopUpdateErrorContext, DesktopUpdateInstallOutcome,
+    DesktopUpdatePackagingKind, DesktopUpdateState, DesktopUpdateStatus,
+};
 
 // Contract export file name: UI-facing projection types from this crate merge into bindings/contracts.ts.
 pub(crate) const CONTRACTS_FILE: &str = "contracts.ts";

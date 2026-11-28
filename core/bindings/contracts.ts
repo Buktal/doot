@@ -73,6 +73,36 @@ export type CreateTerminalInput = { workspaceId: string, cwd: string | null, she
 export type DeleteThreadResult = { threadId: string, stoppedActiveTurn: boolean, closedPendingInteractions: number, reclaimedPages: number, };
 
 /**
+ * Streaming byte progress reported while downloading an update artifact.
+ */
+export type DesktopUpdateDownloadProgress = { downloadedBytes: number, totalBytes: number | null, percent: number | null, };
+
+/**
+ * Phase in which the most recent recoverable desktop updater failure occurred.
+ */
+export type DesktopUpdateErrorContext = "check" | "download" | "verify" | "install";
+
+/**
+ * Result returned when the UI requests installing a verified update and restarting Doot.
+ */
+export type DesktopUpdateInstallOutcome = { "kind": "needs_confirmation", activeTurns: number, pendingApprovals: number, summary: RuntimeExitSummary, } | { "kind": "started", state: DesktopUpdateState, } | { "kind": "failed", state: DesktopUpdateState, };
+
+/**
+ * Packaging format detected for the running desktop binary.
+ */
+export type DesktopUpdatePackagingKind = "nsis" | "dmg" | "appimage" | "deb" | "dev" | "unknown";
+
+/**
+ * Complete host-owned snapshot of the desktop auto-updater state pushed to the renderer.
+ */
+export type DesktopUpdateState = { status: DesktopUpdateStatus, currentVersion: string, availableVersion: string | null, downloadedVersion: string | null, releaseNotes: string | null, releaseDate: string | null, downloadUrl: string | null, inAppUpdateSupported: boolean, packagingKind: DesktopUpdatePackagingKind, checkedAt: string | null, downloadProgress: DesktopUpdateDownloadProgress | null, message: string | null, errorContext: DesktopUpdateErrorContext | null, errorId: string | null, canRetry: boolean, endpointOverridden: boolean, };
+
+/**
+ * Explicit lifecycle state of the desktop auto-updater state machine.
+ */
+export type DesktopUpdateStatus = "disabled" | "idle" | "checking" | "up-to-date" | "available" | "downloading" | "downloaded" | "preparing" | "installing" | "error";
+
+/**
  * Thread-level structured execution plan persisted across turns.
  */
 export type ExecutionPlan = { explanation: string | null, steps: Array<PlanStep>, updatedAt: number, };

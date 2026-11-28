@@ -19,12 +19,16 @@ import {
 } from "../installer";
 import type { DesktopSettings, HostInfo, MenuAction } from "../shell";
 import {
+  isDesktopUpdateState,
   isProviderAuthChangedEvent,
   isRuntimeExitSummary,
   PROVIDER_AUTH_CHANGED_EVENT,
+  UPDATER_STATE_EVENT,
 } from "../shell";
 import type { ShellTransport } from "../transport";
 import type {
+  DesktopUpdateInstallOutcome,
+  DesktopUpdateState,
   ProviderAuthStatus,
   ProviderCatalogSnapshot,
   ProviderInstanceConfig,
@@ -164,6 +168,19 @@ export const tauriShellAdapter: ShellTransport = {
   openLocalLogDir: async () => {
     await invoke("shell_open_log_dir");
   },
+  getUpdateState: () => invoke<DesktopUpdateState>("shell_get_update_state"),
+  checkForUpdates: () => invoke<DesktopUpdateState>("shell_check_for_updates"),
+  downloadUpdate: () => invoke<DesktopUpdateState>("shell_download_update"),
+  installUpdateAndRestart: (options) =>
+    invoke<DesktopUpdateInstallOutcome>("shell_install_update_and_restart", {
+      confirmed: options?.confirmed ?? false,
+    }),
+  subscribeUpdateState: (onState) =>
+    listen<unknown>(UPDATER_STATE_EVENT, (event) => {
+      if (isDesktopUpdateState(event.payload)) {
+        onState(event.payload);
+      }
+    }),
   minimizeWindow: async () => {
     await getCurrentWindow().minimize();
   },

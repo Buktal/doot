@@ -111,6 +111,25 @@ impl ExitCoordinator {
         self.phase.store(PHASE_READY_TO_EXIT, Ordering::Release);
     }
 
+    // Restores IDLE if an update installer handoff fails before process exit so normal exit remains functional.
+    pub(crate) fn abort_shutdown_on_install_failure(&self) {
+        let mut current = self.phase.load(Ordering::Acquire);
+        loop {
+            if !matches!(current, PHASE_SHUTTING_DOWN | PHASE_READY_TO_EXIT) {
+                return;
+            }
+            match self.phase.compare_exchange_weak(
+                current,
+                PHASE_IDLE,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return,
+                Err(observed) => current = observed,
+            }
+        }
+    }
+
     // Returns whether shutdown is already running or finished.
     pub fn is_shutting_down(&self) -> bool {
         matches!(
@@ -210,7 +229,7 @@ pub fn execute_shutdown(app: AppHandle) {
 }
 
 // Stops live IPC streams, cancels active auth flows and installers, settles runtime sessions within the 9s window, reclaims verified children, and clears RunMarker.
-async fn settle_and_reclaim_host_resources(app: &AppHandle) {
+pub(crate) async fn settle_and_reclaim_host_resources(app: &AppHandle) {
     if let Some(subscriptions) = app.try_state::<IpcSubscriptions>() {
         subscriptions.cancel_all();
     }
@@ -315,6 +334,11 @@ mod tests {
 
         coordinator.mark_ready_to_exit();
         assert!(coordinator.is_ready_to_exit());
+
+        coordinator.abort_shutdown_on_install_failure();
+        assert!(!coordinator.is_shutting_down());
+        assert!(!coordinator.is_ready_to_exit());
+        assert!(coordinator.begin_shutdown());
     }
 
     // Verifies platform window close classification mirrors macOS Dock hide and Windows/Linux exit barrier semantics.
