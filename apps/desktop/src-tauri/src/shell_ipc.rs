@@ -75,6 +75,7 @@ pub struct DesktopSettingsPatch {
     pub onboarding_dismissed: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub terminal_shell: Option<Option<String>>,
+    pub auto_check_updates: Option<bool>,
 }
 
 /// Read-only host diagnostics metadata surfaced in Settings and the About dialog.
@@ -142,6 +143,9 @@ fn apply_desktop_settings_patch(
     if let Some(terminal_shell_update) = patch.terminal_shell {
         settings.terminal_shell = normalize_terminal_shell_input(terminal_shell_update.as_deref())
             .map_err(|_| crate::settings::SettingsError::InvalidSettings)?;
+    }
+    if let Some(auto_check_updates) = patch.auto_check_updates {
+        settings.auto_check_updates = auto_check_updates;
     }
     Ok(())
 }
@@ -644,5 +648,26 @@ mod tests {
         let bad_patch: DesktopSettingsPatch =
             serde_json::from_str(r#"{"terminalShell":"pwsh\n--bad"}"#).unwrap();
         assert!(apply_desktop_settings_patch(&mut settings, bad_patch).is_err());
+    }
+
+    /// Verifies `autoCheckUpdates` JSON patch toggles cleanly and stays untouched when omitted.
+    #[test]
+    fn patches_auto_check_updates_flag() {
+        let mut settings = DesktopSettings::default();
+        assert!(settings.auto_check_updates);
+
+        let disable_patch: DesktopSettingsPatch =
+            serde_json::from_str(r#"{"autoCheckUpdates":false}"#).unwrap();
+        apply_desktop_settings_patch(&mut settings, disable_patch).unwrap();
+        assert!(!settings.auto_check_updates);
+
+        let omit_patch: DesktopSettingsPatch = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        apply_desktop_settings_patch(&mut settings, omit_patch).unwrap();
+        assert!(!settings.auto_check_updates);
+
+        let enable_patch: DesktopSettingsPatch =
+            serde_json::from_str(r#"{"autoCheckUpdates":true}"#).unwrap();
+        apply_desktop_settings_patch(&mut settings, enable_patch).unwrap();
+        assert!(settings.auto_check_updates);
     }
 }

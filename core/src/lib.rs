@@ -12,6 +12,7 @@ mod storage;
 mod terminal;
 mod time;
 mod turn;
+pub mod updater;
 mod workspace;
 mod workspace_files;
 
@@ -47,9 +48,13 @@ pub use terminal::{
     strip_outer_quotes,
 };
 pub use turn::{
-    MAX_STRUCTURED_ITEM_BYTES, MAX_TOOL_OUTPUT_BYTES,
+    MAX_STRUCTURED_ITEM_BYTES, MAX_TOOL_OUTPUT_BYTES, REDACTED_MARKER,
     SNAPSHOT_PREVIEW_BYTES_LIMIT as MAX_SNAPSHOT_PREVIEW_BYTES, STREAM_BATCH_INTERVAL,
-    STREAM_CHECKPOINT_INTERVAL, StreamingConfig,
+    STREAM_CHECKPOINT_INTERVAL, StreamingConfig, redact_secrets, redact_secrets_with_values,
+};
+pub use updater::{
+    AUTO_UPDATE_STARTUP_DELAY_MS, DEFAULT_RELEASES_PAGE_URL, DEFAULT_UPDATE_ENDPOINT,
+    UPDATER_STATE_EVENT,
 };
 pub use workspace_files::{
     WORKSPACE_DIR_MAX_ENTRIES, WORKSPACE_INDEX_MAX_CACHED_WORKSPACES, WORKSPACE_INDEX_MAX_ENTRIES,

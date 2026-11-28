@@ -110,3 +110,13 @@ export const TERMINAL_GLOBAL_LIMIT_ERROR_CODE = "[DOOT_TERMINAL_GLOBAL_LIMIT]";
 /** Mirrored from core/src/error.rs::TERMINAL_WRITE_TOO_LARGE_ERROR_CODE. */
 export const TERMINAL_WRITE_TOO_LARGE_ERROR_CODE =
   "[DOOT_TERMINAL_WRITE_TOO_LARGE]";
+
+/** Mirrored from core/src/updater.rs::UPDATER_STATE_EVENT. */
+export const UPDATER_STATE_EVENT = "doot://updater-state";
+
+/** Mirrored from core/src/updater.rs::AUTO_UPDATE_STARTUP_DELAY_MS (15 seconds). */
+export const AUTO_UPDATE_STARTUP_DELAY_MS = 15_000;
+
+/** Mirrored from core/src/updater.rs::DEFAULT_RELEASES_PAGE_URL. */
+export const DEFAULT_RELEASES_PAGE_URL =
+  "https://github.com/Buktal/Doot/releases/latest";

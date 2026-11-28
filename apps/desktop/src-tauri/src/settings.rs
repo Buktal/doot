@@ -69,6 +69,11 @@ pub struct WindowState {
     pub maximized: bool,
 }
 
+/// Default value for backward-compatible `autoCheckUpdates` field in settings schema v4.
+fn default_auto_check_updates() -> bool {
+    true
+}
+
 /// Versioned desktop shell preferences stored in `settings.json` (schema v4).
 /// Owned exclusively by the Tauri host so `core/` stays decoupled from window state and file layout.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +88,8 @@ pub struct DesktopSettings {
     pub onboarding_dismissed: bool,
     #[serde(default)]
     pub terminal_shell: Option<String>,
+    #[serde(default = "default_auto_check_updates")]
+    pub auto_check_updates: bool,
 }
 
 impl Default for DesktopSettings {
@@ -98,6 +105,7 @@ impl Default for DesktopSettings {
             default_provider_instance_id: None,
             onboarding_dismissed: false,
             terminal_shell: None,
+            auto_check_updates: default_auto_check_updates(),
         }
     }
 }
@@ -345,6 +353,7 @@ fn upgrade_prerelease_to_v4(value: Value) -> Option<DesktopSettings> {
         default_provider_instance_id: None,
         onboarding_dismissed,
         terminal_shell: None,
+        auto_check_updates: default_auto_check_updates(),
     })
 }
 
@@ -693,7 +702,36 @@ mod tests {
         let store = SettingsStore::load(dir.path()).unwrap();
         assert_eq!(store.current().version, CURRENT_SETTINGS_VERSION);
         assert_eq!(store.current().terminal_shell, None);
+        assert!(store.current().auto_check_updates);
         assert!(path.exists());
+    }
+
+    /// Verifies legacy v4 settings files omitting `autoCheckUpdates` load seamlessly with default `true` and persist updates cleanly.
+    #[test]
+    fn loads_existing_v4_settings_without_auto_check_updates_field() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE_NAME);
+        let mut raw_value = serde_json::to_value(DesktopSettings::default()).unwrap();
+        raw_value
+            .as_object_mut()
+            .unwrap()
+            .remove("autoCheckUpdates");
+        fs::write(&path, serde_json::to_string_pretty(&raw_value).unwrap()).unwrap();
+
+        let store = SettingsStore::load(dir.path()).unwrap();
+        assert_eq!(store.current().version, CURRENT_SETTINGS_VERSION);
+        assert!(store.current().auto_check_updates);
+        assert!(path.exists());
+
+        let updated = store
+            .update(|settings| {
+                settings.auto_check_updates = false;
+            })
+            .unwrap();
+        assert!(!updated.auto_check_updates);
+
+        let reloaded = SettingsStore::load(dir.path()).unwrap();
+        assert!(!reloaded.current().auto_check_updates);
     }
 
     /// Verifies `terminalShell` persistence and validation bounds (exact 1,024 ok; 1,025 / NUL / newline / blank rejected).

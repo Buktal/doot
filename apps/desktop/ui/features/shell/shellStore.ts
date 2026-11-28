@@ -193,6 +193,7 @@ interface ShellState {
   cycleTheme: () => Promise<void>;
   setLanguage: (language: LanguagePreference) => Promise<void>;
   setTerminalShell: (terminalShell: string | null) => Promise<boolean>;
+  setAutoCheckUpdates: (autoCheckUpdates: boolean) => Promise<boolean>;
   setProviderExecutablePath: (
     provider: string,
     executablePath: string | null,
@@ -562,6 +563,10 @@ export const useShellStore = create<ShellState>((set, get) => ({
   // Persists or clears the optional default terminal shell override with rollback on host failure.
   setTerminalShell: async (terminalShell) =>
     commitSettingsPatch(get, set, { terminalShell }),
+
+  // Persists the startup auto-check updates preference with rollback on host failure.
+  setAutoCheckUpdates: async (autoCheckUpdates) =>
+    commitSettingsPatch(get, set, { autoCheckUpdates }),
 
   // Persists or resets a custom CLI executable path override for a single provider.
   setProviderExecutablePath: async (provider, executablePath) =>
