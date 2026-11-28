@@ -29,6 +29,8 @@ import type { ShellTransport } from "../transport";
 import type {
   DesktopUpdateInstallOutcome,
   DesktopUpdateState,
+  DiagnosticBundleExportResult,
+  DiagnosticBundlePreview,
   ProviderAuthStatus,
   ProviderCatalogSnapshot,
   ProviderInstanceConfig,
@@ -168,6 +170,10 @@ export const tauriShellAdapter: ShellTransport = {
   openLocalLogDir: async () => {
     await invoke("shell_open_log_dir");
   },
+  previewDiagnosticBundle: () =>
+    invoke<DiagnosticBundlePreview>("shell_preview_diagnostic_bundle"),
+  exportDiagnosticBundle: () =>
+    invoke<DiagnosticBundleExportResult>("shell_export_diagnostic_bundle"),
   getUpdateState: () => invoke<DesktopUpdateState>("shell_get_update_state"),
   checkForUpdates: () => invoke<DesktopUpdateState>("shell_check_for_updates"),
   downloadUpdate: () => invoke<DesktopUpdateState>("shell_download_update"),

@@ -111,6 +111,12 @@ export const TERMINAL_GLOBAL_LIMIT_ERROR_CODE = "[DOOT_TERMINAL_GLOBAL_LIMIT]";
 export const TERMINAL_WRITE_TOO_LARGE_ERROR_CODE =
   "[DOOT_TERMINAL_WRITE_TOO_LARGE]";
 
+/** Mirrored from core/src/diagnostics_bundle/model.rs::DIAGNOSTIC_BUNDLE_MAX_BYTES (10 MiB). */
+export const DIAGNOSTIC_BUNDLE_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Mirrored from core/src/diagnostics_bundle/model.rs::DIAGNOSTIC_BUNDLE_PREVIEW_MAX_EXCERPT_BYTES (32 KiB). */
+export const DIAGNOSTIC_BUNDLE_PREVIEW_MAX_EXCERPT_BYTES = 32 * 1024;
+
 /** Mirrored from core/src/updater.rs::UPDATER_STATE_EVENT. */
 export const UPDATER_STATE_EVENT = "doot://updater-state";
 

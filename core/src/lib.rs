@@ -3,6 +3,7 @@
 
 mod attachments;
 pub mod diagnostics;
+pub mod diagnostics_bundle;
 mod error;
 mod export;
 mod git;
@@ -19,6 +20,15 @@ mod workspace_files;
 pub use attachments::{
     MAX_STAGING_CONCURRENCY_PER_SCOPE, MAX_TURN_ATTACHMENTS, MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
     OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, STAGED_FILE_TTL, STAGED_PART_TTL,
+};
+pub use diagnostics_bundle::{
+    BuiltDiagnosticBundle, DIAGNOSTIC_BUNDLE_EXCLUDED_STORES, DIAGNOSTIC_BUNDLE_MAX_BYTES,
+    DIAGNOSTIC_BUNDLE_PREVIEW_MAX_EXCERPT_BYTES, DIAGNOSTIC_BUNDLE_SCHEMA_VERSION,
+    DiagnosticBundleBuilder, DiagnosticBundleError, DiagnosticBundleExportResult,
+    DiagnosticBundleFileEntry, DiagnosticBundleFileExcerpt, DiagnosticBundleInput,
+    DiagnosticBundleManifest, DiagnosticBundlePreview, DiagnosticBundleRedactionSummary,
+    DiagnosticBundleTimeRange, DiagnosticEnvironmentReport, DiagnosticProviderEnvSnapshot,
+    DiagnosticProviderSnapshot, DiagnosticSettingsSnapshot,
 };
 pub use error::{
     RuntimeError, TERMINAL_GLOBAL_LIMIT_ERROR_CODE, TERMINAL_NOT_FOUND_ERROR_CODE,
@@ -50,7 +60,8 @@ pub use terminal::{
 pub use turn::{
     MAX_STRUCTURED_ITEM_BYTES, MAX_TOOL_OUTPUT_BYTES, REDACTED_MARKER,
     SNAPSHOT_PREVIEW_BYTES_LIMIT as MAX_SNAPSHOT_PREVIEW_BYTES, STREAM_BATCH_INTERVAL,
-    STREAM_CHECKPOINT_INTERVAL, StreamingConfig, redact_secrets, redact_secrets_with_values,
+    STREAM_CHECKPOINT_INTERVAL, StreamingConfig, is_sensitive_key, redact_secrets,
+    redact_secrets_with_values,
 };
 pub use updater::{
     AUTO_UPDATE_STARTUP_DELAY_MS, DEFAULT_RELEASES_PAGE_URL, DEFAULT_UPDATE_ENDPOINT,

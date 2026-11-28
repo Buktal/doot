@@ -150,6 +150,7 @@ interface ShellState {
   searchDialogOpen: boolean;
   pendingSearchJump: PendingSearchJump | null;
   aboutOpen: boolean;
+  diagnosticBundleOpen: boolean;
   settings: DesktopSettings;
   hostInfo: HostInfo;
   errorKey: string | null;
@@ -189,6 +190,7 @@ interface ShellState {
   }) => void;
   clearPendingSearchJump: (nonce?: number) => void;
   setAboutOpen: (open: boolean) => void;
+  setDiagnosticBundleOpen: (open: boolean) => void;
   setTheme: (theme: ThemePreference) => Promise<void>;
   cycleTheme: () => Promise<void>;
   setLanguage: (language: LanguagePreference) => Promise<void>;
@@ -259,6 +261,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
   searchDialogOpen: false,
   pendingSearchJump: null,
   aboutOpen: false,
+  diagnosticBundleOpen: false,
   settings: DEFAULT_DESKTOP_SETTINGS,
   hostInfo: INITIAL_HOST_INFO,
   errorKey: null,
@@ -541,6 +544,10 @@ export const useShellStore = create<ShellState>((set, get) => ({
 
   // Opens or closes the About & Diagnostics modal dialog.
   setAboutOpen: (aboutOpen) => set({ aboutOpen }),
+
+  // Opens or closes the pre-export Diagnostic Bundle preview modal dialog.
+  setDiagnosticBundleOpen: (diagnosticBundleOpen) =>
+    set({ diagnosticBundleOpen }),
 
   // Applies and persists a theme preference update with rollback on host failure.
   setTheme: async (theme) => {

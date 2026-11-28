@@ -40,6 +40,7 @@ import { useProviderInstances } from "@/features/providers/useProviderInstances"
 import { SettingsSidebar } from "@/features/settings/SettingsSidebar";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { AboutDialog } from "@/features/shell/AboutDialog";
+import { DiagnosticBundleDialog } from "@/features/shell/DiagnosticBundleDialog";
 import { ExitConfirmDialog } from "@/features/shell/ExitConfirmDialog";
 import { HomeView } from "@/features/shell/HomeView";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
@@ -428,6 +429,7 @@ function App() {
       } else if (
         matched === "close-view" &&
         !store.aboutOpen &&
+        !store.diagnosticBundleOpen &&
         !store.searchDialogOpen &&
         !useUpdaterStore.getState().dialogOpen &&
         useLifecycleStore.getState().exitPrompt === null &&
@@ -671,6 +673,7 @@ function App() {
 
         <AboutDialog />
         <UpdateStatusDialog />
+        <DiagnosticBundleDialog />
         <ExitConfirmDialog />
         <ThreadSearchDialog />
         <GitWorkflowHost writeLeaseBusy={writeLeaseBusy} />

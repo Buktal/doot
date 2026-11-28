@@ -23,9 +23,10 @@ const RETENTION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const SWEEP_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const ROTATION_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// Exposes the directory and any initialization problem to native startup dialogs.
+/// Exposes the directory, run identifier, and any initialization problem to native dialogs and diagnostics.
 pub struct LocalLogs {
     pub directory: Option<PathBuf>,
+    pub run_id: Uuid,
     pub log_failure_id: Option<Uuid>,
 }
 
@@ -88,6 +89,7 @@ pub fn start(app: &AppHandle, run_id: Uuid) -> LocalLogs {
             ));
             return LocalLogs {
                 directory,
+                run_id,
                 log_failure_id: None,
             };
         }
@@ -99,6 +101,7 @@ pub fn start(app: &AppHandle, run_id: Uuid) -> LocalLogs {
     // A directory this run cannot write to would only mislead the open-log entry.
     LocalLogs {
         directory: None,
+        run_id,
         log_failure_id: Some(diagnostics::failure(stage::LOGGING, "无法写入本地日志")),
     }
 }

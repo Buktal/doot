@@ -5,6 +5,7 @@
 import {
   Check,
   ChevronDown,
+  FileArchive,
   Monitor,
   Moon,
   Plus,
@@ -168,6 +169,9 @@ export function SettingsView() {
   const settings = useShellStore((state) => state.settings);
   const hostInfo = useShellStore((state) => state.hostInfo);
   const setTheme = useShellStore((state) => state.setTheme);
+  const setDiagnosticBundleOpen = useShellStore(
+    (state) => state.setDiagnosticBundleOpen,
+  );
   const { anyProbing, recheckAll } = useProviderInstances();
   const [addInstanceOpen, setAddInstanceOpen] = useState(false);
 
@@ -302,7 +306,22 @@ export function SettingsView() {
           <ArchiveManagementSection headerSlot={<StorageQuotaCard />} />
         )}
 
-        {section === "about" && <AboutSettingsSection />}
+        {section === "about" && (
+          <AboutSettingsSection
+            diagnosticActionsSlot={
+              <Button
+                type="button"
+                size="sm"
+                data-testid="about-export-diagnostic-bundle-button"
+                onClick={() => setDiagnosticBundleOpen(true)}
+                className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
+              >
+                <FileArchive data-icon="inline-start" />
+                {t("settings.exportDiagnosticBundle")}
+              </Button>
+            }
+          />
+        )}
       </div>
     </div>
   );

@@ -173,8 +173,7 @@ impl InstanceSecretStore {
     /// Returns whether a validated `secret_ref` currently has a persisted file on disk.
     #[allow(dead_code)]
     pub fn exists(&self, secret_ref: &str) -> bool {
-        self.file_path(secret_ref)
-            .is_ok_and(|path| path.is_file())
+        self.file_path(secret_ref).is_ok_and(|path| path.is_file())
     }
 
     /// Removes the persisted secret file for `secret_ref`, succeeding silently when already absent.
@@ -205,6 +204,44 @@ impl InstanceSecretStore {
             Some(error) => Err(error),
             None => Ok(()),
         }
+    }
+
+    /// Transiently collects all non-empty stored secret values (from `extra_refs` and `<data_dir>/secrets/*.secret`)
+    /// exclusively for in-memory diagnostic bundle scrubbing. Callers must drop the returned vector immediately.
+    pub fn collect_all_secret_values(&self, extra_refs: &[String]) -> Vec<String> {
+        let mut seen_refs = std::collections::HashSet::new();
+        for secret_ref in extra_refs {
+            if is_valid_secret_ref(secret_ref) {
+                seen_refs.insert(secret_ref.clone());
+            }
+        }
+
+        if let Ok(entries) = fs::read_dir(&self.dir) {
+            for entry in entries.flatten() {
+                if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                    continue;
+                }
+                let file_name = entry.file_name();
+                let name = file_name.to_string_lossy();
+                if let Some(stem) = name.strip_suffix(".secret")
+                    && is_valid_secret_ref(stem)
+                {
+                    seen_refs.insert(stem.to_string());
+                }
+            }
+        }
+
+        let mut values = Vec::new();
+        let mut seen_values = std::collections::HashSet::new();
+        for secret_ref in seen_refs {
+            if let Ok(Some(value)) = self.get(&secret_ref)
+                && !value.is_empty()
+                && seen_values.insert(value.clone())
+            {
+                values.push(value);
+            }
+        }
+        values
     }
 
     /// Resolves a validated `secret_ref` into its exact `<dir>/<secret_ref>.secret` file path.
@@ -396,8 +433,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = InstanceSecretStore::new(dir.path());
 
-        for bad_ref in ["", "sec_short", "../escape", "sec_../escape", "sec_UPPER1234"] {
-            assert_eq!(store.put_ref(bad_ref, "val"), Err(SecretStoreError::InvalidRef));
+        for bad_ref in [
+            "",
+            "sec_short",
+            "../escape",
+            "sec_../escape",
+            "sec_UPPER1234",
+        ] {
+            assert_eq!(
+                store.put_ref(bad_ref, "val"),
+                Err(SecretStoreError::InvalidRef)
+            );
             assert_eq!(store.get(bad_ref), Err(SecretStoreError::InvalidRef));
             assert_eq!(store.delete(bad_ref), Err(SecretStoreError::InvalidRef));
         }
@@ -407,6 +453,22 @@ mod tests {
             store.put_new(&oversized),
             Err(SecretStoreError::ValueTooLarge)
         );
+    }
+
+    /// Verifies transient secret collection reads stored secrets, deduplicates, and ignores unrelated files.
+    #[test]
+    fn collects_transient_secret_values_without_touching_unrelated_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = InstanceSecretStore::new(dir.path());
+        let ref_a = store.put_new("secret-alpha-1234").unwrap();
+        let _ref_b = store.put_new("secret-beta-5678").unwrap();
+        let _ref_dup = store.put_new("secret-alpha-1234").unwrap();
+        fs::write(store.secrets_dir().join("notes.txt"), "ignore-me").unwrap();
+
+        let collected = store.collect_all_secret_values(&[ref_a, "invalid".to_string()]);
+        assert_eq!(collected.len(), 2);
+        assert!(collected.iter().any(|v| v == "secret-alpha-1234"));
+        assert!(collected.iter().any(|v| v == "secret-beta-5678"));
     }
 
     /// Verifies platform-specific owner-only filesystem permissions on the secrets directory and secret files.
@@ -420,7 +482,11 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let dir_mode = fs::metadata(store.secrets_dir()).unwrap().permissions().mode() & 0o777;
+            let dir_mode = fs::metadata(store.secrets_dir())
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
             let file_mode = fs::metadata(&file_path).unwrap().permissions().mode() & 0o777;
             assert_eq!(dir_mode, 0o700);
             assert_eq!(file_mode, 0o600);

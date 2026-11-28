@@ -320,6 +320,10 @@ export interface ShellTransport {
   }): Promise<void>;
   getHostInfo(): Promise<HostInfo>;
   openLocalLogDir(): Promise<void>;
+  previewDiagnosticBundle(): Promise<import("./types").DiagnosticBundlePreview>;
+  exportDiagnosticBundle(): Promise<
+    import("./types").DiagnosticBundleExportResult
+  >;
   getUpdateState(): Promise<DesktopUpdateState>;
   checkForUpdates(): Promise<DesktopUpdateState>;
   downloadUpdate(): Promise<DesktopUpdateState>;
