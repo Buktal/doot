@@ -3,6 +3,7 @@
 
 mod antigravity_auth;
 mod codex_auth_watcher;
+mod diagnostics_bundle_ipc;
 mod exit;
 mod fs_atomic;
 mod git_ipc;
@@ -63,6 +64,8 @@ pub fn run() {
             installer::get_provider_install_status,
             shell_ipc::shell_host_info,
             shell_ipc::shell_open_log_dir,
+            diagnostics_bundle_ipc::shell_preview_diagnostic_bundle,
+            diagnostics_bundle_ipc::shell_export_diagnostic_bundle,
             shell_ipc::shell_pick_provider_executable,
             shell_ipc::shell_pick_workspace_directory,
             shell_ipc::shell_pick_attachments,

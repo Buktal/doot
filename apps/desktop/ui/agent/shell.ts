@@ -523,6 +523,20 @@ export function openLocalLogDir(): Promise<void> {
   return resolveShellTransport().openLocalLogDir();
 }
 
+// Generates a redacted offline diagnostic bundle preview without writing any user-facing export file.
+export function previewDiagnosticBundle(): Promise<
+  import("./types").DiagnosticBundlePreview
+> {
+  return resolveShellTransport().previewDiagnosticBundle();
+}
+
+// Opens a native save dialog on the host and atomically writes the redacted diagnostic `.zip` offline.
+export function exportDiagnosticBundle(): Promise<
+  import("./types").DiagnosticBundleExportResult
+> {
+  return resolveShellTransport().exportDiagnosticBundle();
+}
+
 // Minimizes the primary desktop window.
 export function minimizeWindow(): Promise<void> {
   return resolveShellTransport().minimizeWindow();

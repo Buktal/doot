@@ -2,7 +2,7 @@
  * Renders the compact About and Diagnostics dialog reachable from the title bar Help trigger or macOS menu.
  * Follows DESIGN.md's registered rounded-2xl exception for top-level dialog shells.
  */
-import { FolderOpen, Settings } from "lucide-react";
+import { FileArchive, FolderOpen, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +21,9 @@ export function AboutDialog() {
   const { t } = useTranslation();
   const open = useShellStore((state) => state.aboutOpen);
   const setAboutOpen = useShellStore((state) => state.setAboutOpen);
+  const setDiagnosticBundleOpen = useShellStore(
+    (state) => state.setDiagnosticBundleOpen,
+  );
   const setActiveView = useShellStore((state) => state.setActiveView);
   const hostInfo = useShellStore((state) => state.hostInfo);
   const openLogDir = useShellStore((state) => state.openLogDir);
@@ -72,6 +75,18 @@ export function AboutDialog() {
           >
             <FolderOpen data-icon="inline-start" />
             {t("settings.openLogDir")}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setAboutOpen(false);
+              setDiagnosticBundleOpen(true);
+            }}
+            className="text-ui-control"
+          >
+            <FileArchive data-icon="inline-start" />
+            {t("about.exportDiagnosticBundle")}
           </Button>
           <Button
             type="button"

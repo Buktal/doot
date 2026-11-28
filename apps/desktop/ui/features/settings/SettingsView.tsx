@@ -5,6 +5,7 @@
 import {
   Check,
   ChevronDown,
+  FileArchive,
   FolderOpen,
   Monitor,
   Moon,
@@ -169,6 +170,9 @@ export function SettingsView() {
   const hostInfo = useShellStore((state) => state.hostInfo);
   const setTheme = useShellStore((state) => state.setTheme);
   const openLogDir = useShellStore((state) => state.openLogDir);
+  const setDiagnosticBundleOpen = useShellStore(
+    (state) => state.setDiagnosticBundleOpen,
+  );
   const { anyProbing, recheckAll } = useProviderInstances();
   const [addInstanceOpen, setAddInstanceOpen] = useState(false);
 
@@ -314,15 +318,26 @@ export function SettingsView() {
                   {t("settings.aboutDescription")}
                 </p>
               </div>
-              <Button
-                type="button"
-                disabled={!hostInfo.logDir}
-                onClick={() => void openLogDir()}
-                className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
-              >
-                <FolderOpen data-icon="inline-start" />
-                {t("settings.openLogDir")}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!hostInfo.logDir}
+                  onClick={() => void openLogDir()}
+                  className="text-ui-control"
+                >
+                  <FolderOpen data-icon="inline-start" />
+                  {t("settings.openLogDir")}
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => setDiagnosticBundleOpen(true)}
+                  className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
+                >
+                  <FileArchive data-icon="inline-start" />
+                  {t("settings.exportDiagnosticBundle")}
+                </Button>
+              </div>
             </div>
 
             <div className="flex flex-col divide-y divide-border-subtle rounded-xl border border-border-subtle bg-panel">

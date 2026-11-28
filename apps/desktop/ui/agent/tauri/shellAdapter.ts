@@ -25,6 +25,8 @@ import {
 } from "../shell";
 import type { ShellTransport } from "../transport";
 import type {
+  DiagnosticBundleExportResult,
+  DiagnosticBundlePreview,
   ProviderAuthStatus,
   ProviderCatalogSnapshot,
   ProviderInstanceConfig,
@@ -164,6 +166,10 @@ export const tauriShellAdapter: ShellTransport = {
   openLocalLogDir: async () => {
     await invoke("shell_open_log_dir");
   },
+  previewDiagnosticBundle: () =>
+    invoke<DiagnosticBundlePreview>("shell_preview_diagnostic_bundle"),
+  exportDiagnosticBundle: () =>
+    invoke<DiagnosticBundleExportResult>("shell_export_diagnostic_bundle"),
   minimizeWindow: async () => {
     await getCurrentWindow().minimize();
   },

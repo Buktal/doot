@@ -26,6 +26,10 @@ pub use doot_provider_api::{
     validate_provider_instance_config,
 };
 
+pub use crate::diagnostics_bundle::{
+    DiagnosticBundleExportResult, DiagnosticBundleFileEntry, DiagnosticBundleFileExcerpt,
+    DiagnosticBundlePreview, DiagnosticBundleRedactionSummary, DiagnosticBundleTimeRange,
+};
 pub use crate::git::{
     GitBranchListResult, GitBranchMutationKind, GitBranchMutationResult, GitChangeEntry,
     GitChangeKind, GitChangedEvent, GitCommitRequest, GitCommitResult, GitDiffResult, GitDiffScope,

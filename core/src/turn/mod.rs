@@ -13,12 +13,15 @@ use crate::{
 };
 
 use self::{
-    failure::{DEFAULT_TURN_FAILURE_SUMMARY, build_failure_detail, redact_secrets},
+    failure::{DEFAULT_TURN_FAILURE_SUMMARY, build_failure_detail},
     terminal::{
         MAX_SNAPSHOT_PREVIEW_BYTES, truncate_ansi_tail, truncate_optional_head, truncate_utf8_head,
     },
 };
 
+pub use self::failure::{
+    REDACTED_MARKER, is_sensitive_key, redact_secrets, redact_secrets_with_values,
+};
 pub use self::live::{STREAM_BATCH_INTERVAL, STREAM_CHECKPOINT_INTERVAL, StreamingConfig};
 pub use self::terminal::{
     MAX_SNAPSHOT_PREVIEW_BYTES as SNAPSHOT_PREVIEW_BYTES_LIMIT, MAX_STRUCTURED_ITEM_BYTES,

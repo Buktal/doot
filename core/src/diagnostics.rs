@@ -22,6 +22,7 @@ pub mod stage {
     pub const LOGGING: &str = "logging";
     pub const RUNTIME: &str = "runtime";
     pub const PROVIDER: &str = "provider";
+    pub const DIAGNOSTICS: &str = "diagnostics";
 }
 
 /// Records a completed lifecycle step with an application-owned summary.

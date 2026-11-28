@@ -16,15 +16,16 @@ pub(crate) const DEFAULT_TURN_FAILURE_SUMMARY: &str = "Provider 轮次失败";
 /// Maximum byte length for a compact failure summary line.
 const MAX_FAILURE_SUMMARY_BYTES: usize = 1024;
 
-/// Redacts common credential patterns (URL userinfo, Bearer/Basic headers, API keys, JWTs, and secret key-value pairs).
+/// Redacts common credential patterns (URL userinfo, URL query secrets, Bearer/Basic headers, API keys, JWTs, and secret key-value pairs).
 pub fn redact_secrets(input: &str) -> String {
     if input.is_empty() {
         return String::new();
     }
     let step1 = redact_url_credentials(input);
-    let step2 = redact_auth_schemes(&step1);
-    let step3 = redact_key_value_secrets(&step2);
-    redact_known_key_tokens(&step3)
+    let step2 = redact_url_query_secrets(&step1);
+    let step3 = redact_auth_schemes(&step2);
+    let step4 = redact_key_value_secrets(&step3);
+    redact_known_key_tokens(&step4)
 }
 
 /// Scrubs both exact active instance secret values and general credential patterns from text.
@@ -126,7 +127,8 @@ pub fn build_failure_detail_with_secrets(
 ) -> FailureDetail {
     match provider_failure {
         Some(failure) => {
-            let redacted_summary = redact_secrets_with_values(failure.summary.trim(), known_secrets);
+            let redacted_summary =
+                redact_secrets_with_values(failure.summary.trim(), known_secrets);
             let base_summary = if redacted_summary.is_empty() {
                 default_summary.to_string()
             } else {
@@ -216,6 +218,64 @@ fn redact_url_credentials(input: &str) -> String {
     out
 }
 
+/// Redacts sensitive URL query parameter values (such as `?api_key=...&access_token=...`) while preserving benign params.
+fn redact_url_query_secrets(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut idx = 0;
+
+    while idx < bytes.len() {
+        if matches!(bytes[idx], b'?' | b'&') {
+            let key_start = idx + 1;
+            if key_start < bytes.len() && is_key_start_byte(bytes[key_start]) {
+                let key_end = key_start
+                    + input[key_start..]
+                        .bytes()
+                        .take_while(|b| is_key_byte(*b))
+                        .count();
+                let key = &input[key_start..key_end];
+                if key_end < bytes.len()
+                    && bytes[key_end] == b'='
+                    && (is_sensitive_key(key) || key.eq_ignore_ascii_case("key"))
+                {
+                    let val_start = key_end + 1;
+                    let val_end = val_start
+                        + input[val_start..]
+                            .bytes()
+                            .take_while(|b| {
+                                !b.is_ascii_whitespace()
+                                    && !matches!(
+                                        *b,
+                                        b'&' | b'#'
+                                            | b'"'
+                                            | b'\''
+                                            | b')'
+                                            | b']'
+                                            | b'}'
+                                            | b','
+                                            | b';'
+                                            | b'>'
+                                    )
+                            })
+                            .count();
+                    let raw_val = &input[val_start..val_end];
+                    if !raw_val.is_empty() && raw_val != REDACTED_MARKER {
+                        out.push_str(&input[idx..val_start]);
+                        out.push_str(REDACTED_MARKER);
+                        idx = val_end;
+                        continue;
+                    }
+                }
+            }
+        }
+
+        let ch = input[idx..].chars().next().unwrap();
+        out.push(ch);
+        idx += ch.len_utf8();
+    }
+    out
+}
+
 /// Redacts HTTP `Bearer <token>` and `Basic <token>` authorization values case-insensitively.
 fn redact_auth_schemes(input: &str) -> String {
     let bytes = input.as_bytes();
@@ -269,8 +329,10 @@ fn redact_key_value_secrets(input: &str) -> String {
         if is_key_start_byte(bytes[idx]) && (idx == 0 || !is_key_byte(bytes[idx - 1])) {
             let key_end = idx + input[idx..].bytes().take_while(|b| is_key_byte(*b)).count();
             let key = &input[idx..key_end];
+            let preceded_by_query = idx > 0 && matches!(bytes[idx - 1], b'?' | b'&');
             if is_sensitive_key(key)
-                && let Some((val_start, val_end)) = locate_assigned_value(input, key_end)
+                && let Some((val_start, val_end)) =
+                    locate_assigned_value(input, key_end, preceded_by_query)
             {
                 let raw_val = &input[val_start..val_end];
                 // For `Authorization: <scheme> <credential>`, preserve the scheme word and redact the credential token.
@@ -307,7 +369,13 @@ fn redact_key_value_secrets(input: &str) -> String {
                 }
                 if !raw_val.is_empty() && raw_val != REDACTED_MARKER {
                     out.push_str(&input[idx..val_start]);
-                    out.push_str(REDACTED_MARKER);
+                    if raw_val.starts_with('[') || raw_val.starts_with('{') {
+                        out.push('"');
+                        out.push_str(REDACTED_MARKER);
+                        out.push('"');
+                    } else {
+                        out.push_str(REDACTED_MARKER);
+                    }
                     idx = val_end;
                     continue;
                 }
@@ -361,46 +429,145 @@ fn starts_with_word_ci(input: &str, idx: usize, word: &str) -> bool {
 }
 
 /// Identifies key names whose assigned values carry credentials or secrets.
-fn is_sensitive_key(key: &str) -> bool {
-    let normalized = key.to_ascii_lowercase();
+/// Enforces ZCode's sensitive-key family while explicitly allowlisting LLM token-count/budget keys
+/// and never allowlisting wildcard `*_tokens` (so `access_tokens`, `refresh_tokens`, `session_tokens` are always redacted).
+pub fn is_sensitive_key(key: &str) -> bool {
+    let compact: String = key
+        .chars()
+        .filter(|ch| *ch != '_' && *ch != '-')
+        .map(|ch| ch.to_ascii_lowercase())
+        .collect();
+    if compact.is_empty() || is_allowlisted_non_sensitive_key(&compact) {
+        return false;
+    }
+    const SENSITIVE_SUBSTRINGS: &[&str] = &[
+        "password",
+        "passwd",
+        "pwd",
+        "secret",
+        "token",
+        "credential",
+        "apikey",
+        "accesskey",
+        "privatekey",
+        "auth",
+        "cookie",
+        "dsn",
+        "connstr",
+        "connstring",
+        "connectionstr",
+        "connectionstring",
+        "databaseurl",
+        "dburl",
+    ];
+    SENSITIVE_SUBSTRINGS
+        .iter()
+        .any(|needle| compact.contains(needle))
+}
+
+/// Checks whether a normalized lowercase key without `_`/`-` belongs to the explicit non-sensitive allowlist.
+fn is_allowlisted_non_sensitive_key(compact: &str) -> bool {
     if matches!(
-        normalized.as_str(),
-        "api_key"
-            | "apikey"
-            | "api-key"
-            | "x-api-key"
-            | "openai_api_key"
-            | "anthropic_api_key"
-            | "gemini_api_key"
-            | "access_token"
-            | "refresh_token"
-            | "auth_token"
-            | "id_token"
-            | "session_token"
-            | "token"
-            | "secret"
-            | "secret_key"
-            | "client_secret"
-            | "private_key"
-            | "password"
-            | "passwd"
-            | "authorization"
+        compact,
+        "publickey"
+            | "keyword"
+            | "keywords"
+            | "tokenizer"
+            | "tokencount"
+            | "buildsnapshot"
+            | "author"
+            | "authors"
+            | "authority"
+            | "authored"
     ) {
         return true;
     }
-    normalized.ends_with("_api_key")
-        || normalized.ends_with("-api-key")
-        || normalized.ends_with("_secret")
-        || normalized.ends_with("-secret")
-        || normalized.ends_with("_secret_key")
-        || normalized.ends_with("_token")
-        || normalized.ends_with("-token")
-        || normalized.ends_with("_password")
-        || normalized.ends_with("-password")
+    if is_allowlisted_token_count_key(compact) {
+        return true;
+    }
+    if let Some(without_total) = compact.strip_prefix("total")
+        && is_allowlisted_token_count_key(without_total)
+    {
+        return true;
+    }
+    false
 }
 
-/// Locates the value span immediately following a key and `=` or `:` delimiter, handling quotes.
-fn locate_assigned_value(input: &str, mut cursor: usize) -> Option<(usize, usize)> {
+/// Checks whether a compact lowercase key matches an explicit LLM token-count or budget field.
+fn is_allowlisted_token_count_key(compact: &str) -> bool {
+    let prefix = compact
+        .strip_suffix("tokensdetails")
+        .or_else(|| compact.strip_suffix("tokens"))
+        .or_else(|| compact.strip_suffix("tokencount"));
+    let Some(prefix) = prefix else {
+        return false;
+    };
+    if matches!(
+        prefix,
+        "prompt"
+            | "completion"
+            | "total"
+            | "input"
+            | "output"
+            | "reasoning"
+            | "max"
+            | "budget"
+            | "audio"
+            | "candidates"
+            | "thoughts"
+            | "acceptedprediction"
+            | "rejectedprediction"
+            | "tooluseprompt"
+            | "maxoutput"
+            | "maxcompletion"
+            | "promptcachehit"
+            | "promptcachemiss"
+            | "cached"
+            | "uncached"
+            | "cachedinput"
+            | "uncachedinput"
+            | "cachedread"
+            | "cachedwrite"
+            | "cachedcontent"
+            | "cachedreadinput"
+            | "cachedwriteinput"
+            | "cachedcontentinput"
+            | "uncachedread"
+            | "uncachedwrite"
+            | "uncachedcontent"
+            | "uncachedreadinput"
+            | "uncachedwriteinput"
+            | "uncachedcontentinput"
+            | "cacheread"
+            | "cachewrite"
+            | "cachecreation"
+            | "cachereadinput"
+            | "cachewriteinput"
+            | "cachecreationinput"
+    ) {
+        return true;
+    }
+    // Also allow ephemeral_<N>[m|h]_input_tokens (e.g., Anthropic cache TTL usage breakdown).
+    if let Some(rest) = prefix
+        .strip_prefix("ephemeral")
+        .and_then(|s| s.strip_suffix("input"))
+        && rest.len() >= 2
+        && matches!(rest.as_bytes().last(), Some(b'm' | b'h'))
+        && rest[..rest.len() - 1]
+            .bytes()
+            .all(|byte| byte.is_ascii_digit())
+    {
+        return true;
+    }
+    false
+}
+
+/// Locates the value span immediately following a key and `=` or `:` delimiter, handling quotes and JSON containers.
+fn locate_assigned_value(
+    input: &str,
+    mut cursor: usize,
+    preceded_by_query: bool,
+) -> Option<(usize, usize)> {
     let bytes = input.as_bytes();
     // Allow an optional closing quote around a JSON key name before `:`.
     if cursor < bytes.len() && (bytes[cursor] == b'"' || bytes[cursor] == b'\'') {
@@ -435,15 +602,62 @@ fn locate_assigned_value(input: &str, mut cursor: usize) -> Option<(usize, usize
         return Some((val_start, end));
     }
 
+    if (bytes[cursor] == b'[' || bytes[cursor] == b'{')
+        && let Some(end) = scan_balanced_container(bytes, cursor)
+    {
+        return Some((cursor, end));
+    }
+
     let val_start = cursor;
     let mut end = val_start;
     while end < bytes.len()
         && !bytes[end].is_ascii_whitespace()
         && !matches!(bytes[end], b',' | b';' | b')' | b']' | b'}' | b'"' | b'\'')
+        && (!preceded_by_query || !matches!(bytes[end], b'&' | b'#'))
     {
         end += 1;
     }
     Some((val_start, end))
+}
+
+/// Scans a balanced `[...]` or `{...}` JSON container respecting quoted strings and escapes.
+fn scan_balanced_container(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut depth: usize = 0;
+    let mut idx = start;
+    let mut in_quote: Option<u8> = None;
+
+    while idx < bytes.len() {
+        let b = bytes[idx];
+        if let Some(quote) = in_quote {
+            if b == b'\\' && idx + 1 < bytes.len() {
+                idx += 2;
+                continue;
+            }
+            if b == quote {
+                in_quote = None;
+            }
+        } else {
+            match b {
+                b'"' | b'\'' => in_quote = Some(b),
+                b'[' | b'{' => {
+                    depth = depth.saturating_add(1);
+                    if depth > 64 {
+                        return None;
+                    }
+                }
+                b']' | b'}' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return Some(idx + 1);
+                    }
+                }
+                b'\n' | b'\r' => return None,
+                _ => {}
+            }
+        }
+        idx += 1;
+    }
+    None
 }
 
 /// Checks whether a standalone token matches a well-known API key prefix or 3-segment JWT format.
@@ -571,5 +785,81 @@ mod tests {
         );
         assert_eq!(at_limit.summary.len(), MAX_FAILURE_SUMMARY_BYTES);
         assert_eq!(at_limit.raw_detail, None);
+    }
+
+    /// Verifies ZCode sensitive-key families, URL query params, and plural credential tokens are redacted
+    /// while explicit LLM token-count/budget allowlist fields remain intact across casing conventions.
+    #[test]
+    fn enforces_sensitive_key_family_and_explicit_token_count_allowlist() {
+        let raw = concat!(
+            "https://api.example.com/v1/chat?api_key=sk_query_secret_123&model=gpt-5&access_token=tok_query_456&key=raw_qkey_789#sec ",
+            "{\"access_tokens\": [\"at_1\", \"at_2\"], \"refresh_tokens\": \"rt_secret\", ",
+            "\"session_tokens\": \"st_secret\", \"cookie\": \"sid=cookie_val_99\", ",
+            "\"credential\": \"cred_secret_1\", \"dsn\": \"postgres://u:p@db/app\", ",
+            "\"database_url\": \"mysql://admin:pass@host/db\", \"connection_string\": \"Server=my;Pwd=abc;\", ",
+            "\"max_tokens\": 4096, \"budget_tokens\": 2048, \"maxTokens\": 8192, \"budget-tokens\": 1024, ",
+            "\"input_tokens\": 120, \"output_tokens\": 340, \"prompt_tokens\": 100, \"completion_tokens\": 200, ",
+            "\"total_tokens\": 460, \"reasoning_tokens\": 64, \"max_output_tokens\": 4096, ",
+            "\"max_completion_tokens\": 4096, \"cache_read_input_tokens\": 50, ",
+            "\"cache_creation_input_tokens\": 25, \"cacheReadInputTokens\": 12, \"tokenCount\": 99, ",
+            "\"author\": \"alice\", \"tokenizer\": \"cl100k_base\"}"
+        );
+        let redacted = redact_secrets(raw);
+
+        // Query parameters with secrets are redacted while benign query params stay intact.
+        assert!(
+            redacted.contains(
+                "https://api.example.com/v1/chat?api_key=[REDACTED]&model=gpt-5&access_token=[REDACTED]&key=[REDACTED]#sec"
+            ),
+            "unexpected query redaction: {redacted}"
+        );
+
+        // Allowlisted LLM token-count/budget keys and benign words survive intact.
+        for preserved in [
+            "\"max_tokens\": 4096",
+            "\"budget_tokens\": 2048",
+            "\"maxTokens\": 8192",
+            "\"budget-tokens\": 1024",
+            "\"input_tokens\": 120",
+            "\"output_tokens\": 340",
+            "\"prompt_tokens\": 100",
+            "\"completion_tokens\": 200",
+            "\"total_tokens\": 460",
+            "\"reasoning_tokens\": 64",
+            "\"max_output_tokens\": 4096",
+            "\"max_completion_tokens\": 4096",
+            "\"cache_read_input_tokens\": 50",
+            "\"cache_creation_input_tokens\": 25",
+            "\"cacheReadInputTokens\": 12",
+            "\"tokenCount\": 99",
+            "\"author\": \"alice\"",
+            "\"tokenizer\": \"cl100k_base\"",
+        ] {
+            assert!(
+                redacted.contains(preserved),
+                "expected allowlisted field {preserved} in: {redacted}"
+            );
+        }
+
+        // No sensitive value may leak.
+        for leaked in [
+            "sk_query_secret_123",
+            "tok_query_456",
+            "raw_qkey_789",
+            "at_1",
+            "at_2",
+            "rt_secret",
+            "st_secret",
+            "cookie_val_99",
+            "cred_secret_1",
+            "postgres://u:p@db/app",
+            "mysql://admin:pass@host/db",
+            "Server=my;Pwd=abc;",
+        ] {
+            assert!(
+                !redacted.contains(leaked),
+                "secret leaked: {leaked} in {redacted}"
+            );
+        }
     }
 }

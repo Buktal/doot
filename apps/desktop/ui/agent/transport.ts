@@ -318,6 +318,10 @@ export interface ShellTransport {
   }): Promise<void>;
   getHostInfo(): Promise<HostInfo>;
   openLocalLogDir(): Promise<void>;
+  previewDiagnosticBundle(): Promise<import("./types").DiagnosticBundlePreview>;
+  exportDiagnosticBundle(): Promise<
+    import("./types").DiagnosticBundleExportResult
+  >;
   minimizeWindow(): Promise<void>;
   toggleMaximizeWindow(): Promise<boolean>;
   closeWindow(): Promise<void>;
