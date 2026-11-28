@@ -134,8 +134,23 @@ fn builds_whitelisted_redacted_zip_and_excludes_sensitive_stores() {
     )
     .unwrap();
     fs::write(
+        log_dir.join("agent.sqlite3-wal"),
+        "sqlite-wal-sensitive-turn-body",
+    )
+    .unwrap();
+    fs::write(
+        log_dir.join("agent.sqlite3-shm"),
+        "sqlite-shm-sensitive-frame",
+    )
+    .unwrap();
+    fs::write(
         log_dir.join("secrets").join("sec_1234567890abcdef.secret"),
         r#"{"v":1,"value":"super-store-secret-value-9988"}"#,
+    )
+    .unwrap();
+    fs::write(
+        log_dir.join("workspace-source.rs"),
+        "fn secret_business_logic() {}",
     )
     .unwrap();
     fs::write(log_dir.join("unrelated.log"), "do not include").unwrap();
@@ -169,7 +184,7 @@ fn builds_whitelisted_redacted_zip_and_excludes_sensitive_stores() {
         "run_id": "11111111-2222-3333-4444-555555555555",
         "stage": "runtime",
         "level": "ERROR",
-        "summary": "Authorization: Bearer tok_live_abc123456789 https://bob:pw123@proxy.local/v1?access_token=qtok_999 workspace C:\\Users\\Alice\\Projects\\Doot\\README.md"
+        "summary": "Authorization: Bearer tok_live_abc123456789 jwt=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c key=sk-ant-api03-testsecret9876543210 pat=ghp_abcdefghijklmnopqrstuvwxyz1234567890 https://bob:pw123@proxy.local/v1?access_token=qtok_999 workspace C:\\Users\\Alice\\Projects\\Doot\\README.md"
     });
     fs::write(log_dir.join("doot.log"), format!("{active_line}\n")).unwrap();
 
@@ -211,11 +226,18 @@ fn builds_whitelisted_redacted_zip_and_excludes_sensitive_stores() {
         "cookie_secret_val",
         "alice:dbpass",
         "tok_live_abc123456789",
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+        "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+        "sk-ant-api03-testsecret9876543210",
+        "ghp_abcdefghijklmnopqrstuvwxyz1234567890",
         "bob:pw123",
         "qtok_999",
         "C:\\Users\\Alice",
         "c:/users/alice",
         "SQLite format 3",
+        "sqlite-wal-sensitive-turn-body",
+        "sqlite-shm-sensitive-frame",
+        "secret_business_logic",
         "do not include",
     ] {
         assert!(
@@ -458,6 +480,61 @@ fn enforces_real_ten_mib_upper_bound_with_error_warn_priority() {
     let range = manifest.included_time_range.expect("time range present");
     assert_eq!(range.start_ms, 10_000);
     assert_eq!(range.end_ms, 20_000 + (info_count - 1) * 100);
+}
+
+/// Verifies that when even `ERROR`/`WARN` records alone exceed `max_bytes`, all `INFO` and oldest
+/// priority records are dropped while keeping the newest `ERROR`/`WARN` records within `max_bytes`.
+#[test]
+fn trims_oldest_priority_records_when_error_warn_alone_exceeds_budget() {
+    let temp = tempfile::tempdir().unwrap();
+    let log_dir = temp.path().join("logs");
+    fs::create_dir_all(&log_dir).unwrap();
+
+    let mut lines = String::new();
+    for idx in 0..8_u64 {
+        lines.push_str(&format!(
+            "{}\n",
+            serde_json::json!({
+                "timestamp_ms": 50_000 + idx * 100,
+                "level": if idx % 2 == 0 { "ERROR" } else { "WARN" },
+                "stage": "provider",
+                "summary": format!("prio-overflow-{idx:02} {}", incompressible_ascii(idx + 50, 1200))
+            })
+        ));
+    }
+    lines.push_str(&format!(
+        "{}\n",
+        serde_json::json!({
+            "timestamp_ms": 60_000_u64,
+            "level": "INFO",
+            "stage": "runtime",
+            "summary": format!("info-must-drop {}", incompressible_ascii(999, 512))
+        })
+    ));
+    fs::write(log_dir.join("doot.log"), lines).unwrap();
+
+    let mut input = sample_input(log_dir);
+    input.max_bytes = 5_000;
+    let built = DiagnosticBundleBuilder::build(input).expect("priority-overflow build succeeds");
+
+    assert!(built.zip_bytes.len() as u64 <= 5_000);
+    assert!(built.preview.truncated);
+    assert!(built.preview.included_error_warn_events >= 1);
+    assert!(built.preview.omitted_error_warn_events >= 1);
+    assert_eq!(
+        built.preview.included_events,
+        built.preview.included_error_warn_events
+    );
+    assert_eq!(
+        built.preview.included_events + built.preview.omitted_events,
+        9
+    );
+
+    let unzipped = unzip_all_text(&built.zip_bytes);
+    let log_text = &unzipped["logs/doot.jsonl"];
+    assert!(log_text.contains("prio-overflow-07"));
+    assert!(!log_text.contains("prio-overflow-00"));
+    assert!(!log_text.contains("info-must-drop"));
 }
 
 /// Verifies that an impossible budget smaller than static metadata returns `BudgetTooSmall`.

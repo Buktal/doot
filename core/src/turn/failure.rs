@@ -396,11 +396,11 @@ fn redact_known_key_tokens(input: &str) -> String {
     let mut idx = 0;
 
     while idx < bytes.len() {
-        if is_token_byte(bytes[idx]) && (idx == 0 || !is_token_byte(bytes[idx - 1])) {
+        if is_secret_token_byte(bytes[idx]) && (idx == 0 || !is_secret_token_byte(bytes[idx - 1])) {
             let token_end = idx
                 + input[idx..]
                     .bytes()
-                    .take_while(|b| is_token_byte(*b))
+                    .take_while(|b| is_secret_token_byte(*b))
                     .count();
             let token = &input[idx..token_end];
             if is_known_secret_token(token) {
@@ -709,9 +709,15 @@ fn is_key_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
 }
 
-/// Returns true for ASCII characters valid inside bearer/API key/JWT tokens.
+/// Returns true for ASCII characters valid inside `Bearer`/`Basic` auth scheme credentials.
 fn is_token_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'+' | b'/' | b'=')
+}
+
+/// Returns true for ASCII characters valid inside standalone API keys and base64url JWTs.
+/// Excludes `=` and `/` so assignments (`jwt=eyJ...`, `k=sk-...`) and URL paths split cleanly.
+fn is_secret_token_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
 }
 
 #[cfg(test)]
@@ -726,7 +732,8 @@ mod tests {
             "Authorization: Bearer tok_1234567890abcdef and Basic dXNlcjpwYXNz; ",
             "Authorization: Token custom_tok_xyz and Bearer abc; ",
             "key sk-ant-api03-abcdefghijklmnopqrstuvwxyz123456; ",
-            "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturepart12345; ",
+            "jwt=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturepart12345; ",
+            "x=sk-proj-assignedsecret9876543210; ",
             "{\"api_key\": \"raw-secret-val\", \"max_tokens\": 4096, \"token_count\": 12} ",
             "GITHUB_TOKEN=ghp_1234567890abcdefghij123456"
         );
@@ -746,6 +753,7 @@ mod tests {
             "tok_1234567890abcdef",
             "dXNlcjpwYXNz",
             "sk-ant-api03",
+            "sk-proj-assignedsecret9876543210",
             "eyJhbGciOiJIUzI1NiJ9",
             "raw-secret-val",
             "ghp_1234567890",

@@ -12,7 +12,7 @@ flowchart TD
     Agent -->|"Tauri IPC & Events"| Runtime["Tauri 宿主 / Rust Agent Runtime"]
 ```
 
-当前 UI 已落地 ZCode 风格的桌面壳、右侧兄弟圆角工作区面板（文件树、多类型只读预览与本地 Git 变更/Diff/分支/提交闭环）、主工作区底部可拖拽集成终端抽屉（多标签与 `@xterm/xterm` 纯视图）、统一 `@pierre/diffs` `<CodeView>` 渲染、多实例 Provider 管理与一键安装设置页、五家内置首启引导、首页与输入区实例切换器、会话投影 store、虚拟列表、结构化轮次工作流、附件与工作区引用以及分级权限控制。
+当前 UI 已落地 ZCode 风格的桌面壳、右侧兄弟圆角工作区面板（文件树、多类型只读预览与本地 Git 变更/Diff/分支/提交闭环）、主工作区底部可拖拽集成终端抽屉（多标签与 `@xterm/xterm` 纯视图）、离线脱敏诊断包预览导出弹窗、关于页与顶栏克制更新胶囊/更新弹窗（含启动延迟 15 秒静默检查与安全退出确认）、统一 `@pierre/diffs` `<CodeView>` 渲染、多实例 Provider 管理与一键安装设置页、五家内置首启引导、首页与输入区实例切换器、会话投影 store、虚拟列表、结构化轮次工作流、附件与工作区引用以及分级权限控制。
 
 三条主裁决，均与三个参考项目的同构实践对齐：
 
@@ -22,7 +22,7 @@ flowchart TD
 
 ## 后端边界（agent/）
 
-- `ui/agent/` 是 `@tauri-apps/api` 在 UI 内的唯一 import 目录：`client.ts` 与 `shell.ts` 通过 `transport.ts` 定义的 `AgentTransport` / `ShellTransport` seam 统一分发至 `tauri/`（生产 IPC）或 `preview/`（浏览器预览与单测适配器），覆盖工作区目录浏览、8 MiB 只读预览、受控外部打开/定位、本地 Git 读写、`onWorkspaceDirectoriesChanged` / `onGitChanged` 监听订阅、集成终端全套命令与 Channel 流式挂载（`attachTerminal` / `writeTerminal` / `resizeTerminal` 等）以及默认终端 Shell 查询与选择器（`getTerminalShellInfo` / `pickTerminalShell`）；`startup.ts` 负责启动就绪与未捕获故障上报。
+- `ui/agent/` 是 `@tauri-apps/api` 在 UI 内的唯一 import 目录：`client.ts` 与 `shell.ts` 通过 `transport.ts` 定义的 `AgentTransport` / `ShellTransport` seam 统一分发至 `tauri/`（生产 IPC）或 `preview/`（浏览器预览与单测适配器），覆盖工作区目录浏览、8 MiB 只读预览、受控外部打开/定位、本地 Git 读写、`onWorkspaceDirectoriesChanged` / `onGitChanged` 监听订阅、集成终端全套命令与 Channel 流式挂载（`attachTerminal` / `writeTerminal` / `resizeTerminal` 等）、默认终端 Shell 查询与选择器（`getTerminalShellInfo` / `pickTerminalShell`）、离线诊断包预览/导出（`previewDiagnosticBundle` / `exportDiagnosticBundle`）以及桌面自动更新控制面与状态事件订阅（`getUpdateState` / `checkForUpdates` / `downloadUpdate` / `installUpdateAndRestart` / `subscribeUpdateState`，监听 `doot://updater-state`）；`startup.ts` 负责启动就绪与未捕获故障上报。
 - `installer.ts` 与 `antigravityAuth.ts` 分别封装一键安装/升级命令（订阅 `doot://provider-install-progress` 节流事件流）与 Antigravity 登录/登出/显式模型刷新控制面（订阅 `doot://antigravity-auth-event`），在浏览器预览和单测中提供无宿主回退。
 - `projection/`（出口 `projection/index.ts`）将订阅快照与增量事件（含动态 `CapabilitiesUpdated`）投影为只读线程视图状态，内部隐藏分页动作实现（`historyActions.ts`）。
 - `runtimeConstants.ts` 集中镜像 Rust 运行时容量上界与错误摘要；`types.ts` 只从 `@doot/contracts` 重导出，前端不手写 DTO。
@@ -32,11 +32,11 @@ flowchart TD
 
 ## 状态分层
 
-| 轨道      | 承载内容                                                                   | 落点                                      |
-| --------- | -------------------------------------------------------------------------- | ----------------------------------------- |
-| 订阅投影  | 线程快照、增量事件、会话时间线、动态协商能力及工作区/Git 监听变更事件      | zustand 只读投影 store / 事件订阅桥       |
-| 请求响应  | Provider 实例探测、安装计划、模型与斜杠命令目录、工作区列表                | react-query（缓存键按 `instanceId` 隔离） |
-| UI 临时态 | 输入草稿、面板开合、文件预览代次加载态、Git 变更/LRU Diff 缓存与弹窗草稿态 | 组件局部 state 或领域 zustand store       |
+| 轨道      | 承载内容                                                                            | 落点                                      |
+| --------- | ----------------------------------------------------------------------------------- | ----------------------------------------- |
+| 订阅投影  | 线程快照、增量事件、会话时间线、动态协商能力、工作区/Git 监听变更及自动更新状态事件 | zustand 只读投影 store / 事件订阅桥       |
+| 请求响应  | Provider 实例探测、安装计划、模型与斜杠命令目录、工作区列表                         | react-query（缓存键按 `instanceId` 隔离） |
+| UI 临时态 | 输入草稿、面板开合、文件预览代次加载态、Git 变更/LRU Diff 缓存与弹窗草稿态          | 组件局部 state 或领域 zustand store       |
 
 投影 store 的纪律（ZCode v4 同款契约，见 `D:\GitHub\ZCode\packages\ui\src\v4\conversationProjectionStore.ts` 文件头）：
 
@@ -70,14 +70,23 @@ flowchart TD
 - **默认终端 Shell 设置（`features/settings/TerminalShellSettingRow.tsx` & `terminalShellSetting.ts`）**：在「设置 → 通用」提供可选默认终端 Shell 路径输入、原生可执行文件选择、留空恢复平台自动探测及 `DOOT_TERMINAL_SHELL` 环境变量覆写生效提示，客户端与宿主同步校验 ≤ 1,024 字符且无 NUL/CR/LF。
 - **浅/深语义终端令牌（`terminalTheme.ts` & `App.css`）**：终端背景、前景、光标、选区与完整 16 ANSI 色统一声明在 `App.css` 的 `:root` 与 `.dark` `--terminal-*` 令牌块中，通过 `MutationObserver` 监听根节点 `.dark` 类切换实时刷新 xterm 主题，零裸色值并通过 `bun run check:design`。
 
+## 离线诊断包预览导出与桌面自动更新交互
+
+- **预览后离线导出诊断包（`features/shell/DiagnosticBundleDialog.tsx` & `diagnosticBundleModel.ts`）**：可从「设置 → 关于」（`about-export-diagnostic-bundle-button`）与顶栏帮助 `?` 弹窗（`AboutDialog`）双向唤起，且支持通过 `SettingsSidebar` 搜索「诊断包 / bundle / 更新 / release」快速定位。打开时先经 `ui/agent/shell.ts` 调用 `previewDiagnosticBundle()` 展示隐私保护与排除存储声明（明确列出 `secrets/`、`agent.sqlite3*`、工作区源码与终端缓冲）、压缩体积与 10 MiB 上限/截断范围提示、文件清单与分标签脱敏样例；用户确认后再调用 `exportDiagnosticBundle()` 经原生保存对话框离线写入 `.zip`，并在弹窗内明确反馈已保存路径、用户取消或带错误编号的写入失败，全程零联网上传。
+- **设置 → 关于页（`features/settings/AboutSettingsSection.tsx`）**：采用 ZCode 分组卡片布局，展示当前版本号、分发形态徽标（`NSIS` / `DMG` / `AppImage` / `DEB` / `DEV`）、GitHub Releases 版本说明外链、`autoCheckUpdates` 自动检查更新开关（乐观更新与宿主写入失败自动回滚）、手动「检查更新」与实时状态摘要、带 `Doot 错误编号` 的可重试失败横幅、Linux `.deb` 场景下优雅降级的外部下载引导卡片，以及「导出诊断包」与「打开日志目录」入口。
+- **顶栏更新胶囊、更新弹窗与 15 秒延迟静默检查（`features/updater/` & `App.tsx`）**：
+  - `updaterStore` 封装 `ui/agent/shell.ts` 自动更新接口与 `doot://updater-state` 实时订阅，统一管理对话框开关、安装前安全退出确认态（`pendingInstallConfirmation`）与 `preparing` / `installing` 期间弹窗防误关锁定。
+  - `App.tsx` 通过 `useStartupUpdateCheck`（底层为纯调度器 `createStartupUpdateCheckScheduler`）在设置水合完成、运行于桌面宿主且 `autoCheckUpdates === true` 时延迟 **15 秒**（`AUTO_UPDATE_STARTUP_DELAY_MS`）执行一次静默检查，绝不自动下载或主动弹窗；用户关闭开关或卸载时立即取消定时器。
+  - 顶栏右侧集成克制的 `UpdateStatusButton` 胶囊，仅在 `available` / `downloading` / `downloaded` 三态出现（其余状态完全隐藏）；点击打开 ZCode 风格 `UpdateStatusDialog`，展示版本过渡、发布日期、经 `MarkdownContent` 受控渲染的更新日志、手动「下载更新」与流式进度条（`MB / MB (%)`）、带 `Doot 错误编号` 的验签/下载失败重试横幅、Linux `.deb` 手动下载外链，以及「重启并安装更新」按钮——当宿主返回 `needs_confirmation`（存在活跃轮次或待审批）时在弹窗内列出受影响轮次与审批项，经用户显式确认后再交接宿主执行第 09 步安全退出结算与安装重启。
+
 ## 组件组织
 
-| 目录                | 职责                                                                                      | 写入方           |
-| ------------------- | ----------------------------------------------------------------------------------------- | ---------------- |
-| `ui/components/ui/` | shadcn CLI 生成的基础组件（button、dialog、resizable、empty 等，base-nova）               | 仅 `bunx shadcn` |
-| `ui/components/`    | 跨 feature 组合组件：对原语的定制包装、CVA 变体、Markdown 与统一 CodeView 渲染            | 手写             |
-| `ui/features/<域>/` | 业务界面（terminal、workspace-pane、git、providers、composer、threads、shell、settings…） | 手写             |
-| `ui/lib/`           | `cn()` 类名出口、中英双语 i18n、快捷键与共享工具                                          | 手写             |
+| 目录                | 职责                                                                                               | 写入方           |
+| ------------------- | -------------------------------------------------------------------------------------------------- | ---------------- |
+| `ui/components/ui/` | shadcn CLI 生成的基础组件（button、dialog、resizable、progress、switch、empty 等，base-nova）      | 仅 `bunx shadcn` |
+| `ui/components/`    | 跨 feature 组合组件：对原语的定制包装、CVA 变体、Markdown 与统一 CodeView 渲染                     | 手写             |
+| `ui/features/<域>/` | 业务界面（terminal、workspace-pane、git、providers、composer、threads、shell、settings、updater…） | 手写             |
+| `ui/lib/`           | `cn()` 类名出口、中英双语 i18n、快捷键与共享工具                                                   | 手写             |
 
 生成目录视同第三方源码：增、改、删一律经 CLI（`shadcn add`、重新 add 覆盖）；手工编辑在下次生成时丢失，移除官方组件也没有 CLI 入口，需在组合层自行实现替代。ZCode 在 `packages/ui/src/components/ui/README.md` 声明该目录为三方库不需要修改，并以工具排除检查；本仓同构，biome.json 已排除该目录。变体定义用 CVA，条件类名一律经 `cn()`（DESIGN.md 类名出口唯一）。
 

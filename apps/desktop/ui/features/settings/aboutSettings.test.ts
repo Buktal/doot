@@ -3,7 +3,9 @@
  * optimistic toggle & rollback via `shellStore`, manual update check states,
  * Linux `.deb` manual download guidance, and SettingsSidebar keyword search.
  */
+
 import { afterEach, describe, expect, test } from "bun:test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
@@ -17,10 +19,14 @@ import {
   type HostInfo,
 } from "@/agent/shell";
 import type { DesktopUpdateState } from "@/agent/types";
+import { Dialog } from "@/components/ui/dialog";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { AboutDialogBody } from "@/features/shell/AboutDialog";
 import { useShellStore } from "@/features/shell/shellStore";
 import i18n from "@/lib/i18n";
 import { AboutSettingsSectionView } from "./AboutSettingsSection";
 import { filterSettingsNavItems } from "./SettingsSidebar";
+import { SettingsView } from "./SettingsView";
 
 // Builds a baseline DesktopUpdateState for deterministic AboutSettingsSection tests.
 function makeUpdateState(
@@ -71,6 +77,9 @@ afterEach(() => {
   setPreviewUpdateSettingsHandler(null);
   useShellStore.setState({
     settings: DEFAULT_DESKTOP_SETTINGS,
+    settingsSection: "general",
+    aboutOpen: false,
+    diagnosticBundleOpen: false,
     errorKey: null,
     errorMessage: null,
   });
@@ -249,10 +258,79 @@ describe("AboutSettingsSectionView rendering across updater states", () => {
   });
 });
 
-describe("SettingsSidebar About keywords", () => {
-  test("matches update, release, 更新, and 版本 to the about settings section", async () => {
+describe("SettingsView integrated About acceptance & SettingsSidebar About keywords", () => {
+  test("SettingsView About section mounts BOTH AboutSettingsSection updater controls AND Export Diagnostic Bundle action", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    useShellStore.setState({
+      settingsSection: "about",
+      hostInfo: makeHostInfo(),
+      settings: DEFAULT_DESKTOP_SETTINGS,
+    });
+
+    const zhHtml = await renderInLocale(
+      "zh-CN",
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(
+          TooltipProvider,
+          { delay: 0 },
+          createElement(SettingsView, { section: "about" }),
+        ),
+      ),
+    );
+    expect(zhHtml).toContain("about-auto-check-updates-switch");
+    expect(zhHtml).toContain("about-check-updates-button");
+    expect(zhHtml).toContain("查看 GitHub Releases");
+    expect(zhHtml).toContain("about-export-diagnostic-bundle-button");
+    expect(zhHtml).toContain("导出诊断包");
+    expect(zhHtml).toContain("打开日志目录");
+
+    const enHtml = await renderInLocale(
+      "en-US",
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(
+          TooltipProvider,
+          { delay: 0 },
+          createElement(SettingsView, { section: "about" }),
+        ),
+      ),
+    );
+    expect(enHtml).toContain("about-auto-check-updates-switch");
+    expect(enHtml).toContain("about-check-updates-button");
+    expect(enHtml).toContain("View GitHub Releases");
+    expect(enHtml).toContain("about-export-diagnostic-bundle-button");
+    expect(enHtml).toContain("Export diagnostic bundle");
+    expect(enHtml).toContain("Open log folder");
+  });
+
+  test("TitleBar Help AboutDialog renders Export Diagnostic Bundle alongside Open Log Directory and Go to Settings", async () => {
+    const html = await renderInLocale(
+      "zh-CN",
+      createElement(
+        Dialog,
+        { open: true },
+        createElement(AboutDialogBody, {
+          hostInfo: makeHostInfo(),
+          onOpenLogDir: () => {},
+          onExportDiagnosticBundle: () => {},
+          onGoToSettings: () => {},
+        }),
+      ),
+    );
+    expect(html).toContain("about-dialog-export-diagnostic-bundle-button");
+    expect(html).toContain("导出诊断包");
+    expect(html).toContain("打开日志目录");
+    expect(html).toContain("前往设置");
+  });
+
+  test("matches both update (更新/release) and diagnostic bundle (诊断包/bundle) keywords to the about settings section", async () => {
     await i18n.changeLanguage("en-US");
-    for (const query of ["update", "release"]) {
+    for (const query of ["update", "release", "bundle", "diagnostics"]) {
       const ids = filterSettingsNavItems(query, (key) => i18n.t(key)).map(
         (item) => item.id,
       );
@@ -260,7 +338,7 @@ describe("SettingsSidebar About keywords", () => {
     }
 
     await i18n.changeLanguage("zh-CN");
-    for (const query of ["更新", "版本"]) {
+    for (const query of ["更新", "版本", "诊断包", "导出"]) {
       const ids = filterSettingsNavItems(query, (key) => i18n.t(key)).map(
         (item) => item.id,
       );

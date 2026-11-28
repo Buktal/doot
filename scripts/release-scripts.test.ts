@@ -211,6 +211,48 @@ describe("collect-desktop-package.mjs", () => {
     expect(() => parseBundleFormats("deb,deb")).toThrow(
       /Duplicate bundle format/,
     );
+    expect(() => parseBundleFormats("")).toThrow(
+      /Expected at least one bundle format/,
+    );
+    await expect(
+      collectDesktopPackage({
+        target: "",
+        formats: ["nsis"],
+        revision: "5340cb9d9c13999c75e96f9e4c5802c3d9ca868a",
+      }),
+    ).rejects.toThrow(/Expected a Rust target/);
+  });
+
+  test("collects single-format Windows NSIS installer cleanly at exact count 1", async () => {
+    const root = makeTempDir("doot-collect-win-");
+    const target = "x86_64-pc-windows-msvc";
+    const nsisDir = join(root, "target", target, "release", "bundle", "nsis");
+    const configPath = join(root, "tauri.conf.json");
+    const destination = join(root, "desktop-package");
+    mkdirSync(nsisDir, { recursive: true });
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        productName: "Doot",
+        identifier: "win.buktal.doot",
+        version: "0.1.0",
+      }),
+    );
+    const exeName = "Doot_0.1.0_x64-setup.exe";
+    const exeHash = writeFixture(join(nsisDir, exeName), "nsis-binary");
+    writeFixture(join(nsisDir, `${exeName}.sig`), "sidecar-sig");
+
+    const meta = await collectDesktopPackage({
+      target,
+      formats: parseBundleFormats("nsis"),
+      revision: "5340cb9d9c13999c75e96f9e4c5802c3d9ca868a",
+      cargoTargetDir: join(root, "target"),
+      tauriConfigPath: configPath,
+      destination,
+    });
+    expect(meta.artifact).toBe(exeName);
+    expect(meta.sha256).toBe(exeHash);
+    expect(meta.artifacts).toHaveLength(1);
   });
 });
 
@@ -221,7 +263,7 @@ describe("check-release-signing.mjs", () => {
       "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIGVuY3J5cHRlZCBzZWNyZXQga2V5",
   };
 
-  test("validates minisign public key structure and rejects malformed keys", () => {
+  test("validates minisign public key structure and rejects malformed or wrong-length keys", () => {
     expect(validateTauriPubkey(validPubkey).valid).toBe(true);
     expect(validateTauriPubkey("").valid).toBe(false);
     expect(validateTauriPubkey("not-base64!!!").valid).toBe(false);
@@ -230,6 +272,38 @@ describe("check-release-signing.mjs", () => {
         Buffer.from("plain text without header", "utf8").toString("base64"),
       ).valid,
     ).toBe(false);
+
+    // Exact 42-byte Ed25519 minisign pubkey passes; 41-byte or 43-byte keys fail closed.
+    const makeKeyOfLen = (len: number): string => {
+      const raw = Buffer.alloc(len, 0x22);
+      raw[0] = 0x45; // 'E'
+      raw[1] = 0x64; // 'd'
+      const block = `untrusted comment: minisign public key\n${raw.toString("base64")}\n`;
+      return Buffer.from(block, "utf8").toString("base64");
+    };
+    expect(validateTauriPubkey(makeKeyOfLen(42)).valid).toBe(true);
+    expect(validateTauriPubkey(makeKeyOfLen(41)).valid).toBe(false);
+    expect(validateTauriPubkey(makeKeyOfLen(43)).valid).toBe(false);
+  });
+
+  test("allows preview mode without TAURI_SIGNING_PRIVATE_KEY and rejects unknown modes", () => {
+    const previewOk = validateReleaseSigning({
+      mode: "preview",
+      env: {},
+      tauriConfig: REPO_TAURI_CONFIG,
+    });
+    expect(previewOk.ok).toBe(true);
+    expect(previewOk.summary.updater.enabled).toBe(false);
+
+    const invalidMode = validateReleaseSigning({
+      mode: "nightly",
+      env: baseReleaseEnv,
+      tauriConfig: REPO_TAURI_CONFIG,
+    });
+    expect(invalidMode.ok).toBe(false);
+    expect(
+      invalidMode.errors.some((e) => e.includes("Invalid signing check mode")),
+    ).toBe(true);
   });
 
   test("fails closed in release mode when TAURI_SIGNING_PRIVATE_KEY or pubkey is missing", () => {
@@ -785,6 +859,62 @@ describe("build-update-manifest.mjs", () => {
         artifactsDir: validDir,
       }),
     ).rejects.toThrow(/HTTPS/);
+
+    await expect(
+      buildUpdateManifest({
+        version: "0.2.0",
+        notes: "",
+        pubDate,
+        baseUrl:
+          "https://user:pass@github.com/Buktal/Doot/releases/download/v0.2.0",
+        artifactsDir: validDir,
+      }),
+    ).rejects.toThrow(/embedded credentials/);
+
+    // Prerelease SemVer and millisecond UTC ISO-8601 timestamps are accepted cleanly.
+    const prerelease = await buildUpdateManifest({
+      version: "0.2.0-preview.1",
+      notes: "Early Preview",
+      pubDate: "2026-11-28T00:00:00.000Z",
+      baseUrl,
+      artifactsDir: validDir,
+    });
+    expect(prerelease.manifest.version).toBe("0.2.0-preview.1");
+    expect(prerelease.manifest.pub_date).toBe("2026-11-28T00:00:00.000Z");
+
+    // Zero-byte (truncated/interrupted) artifact fails closed.
+    const zeroByteDir = makeTempDir("doot-manifest-zero-byte-");
+    const seededZero = seedFourPlatformArtifacts(zeroByteDir);
+    writeFileSync(
+      join(zeroByteDir, "linux-x86_64", seededZero["linux-x86_64"].file),
+      "",
+    );
+    await expect(
+      buildUpdateManifest({
+        version: "0.2.0",
+        notes: "",
+        pubDate,
+        baseUrl,
+        artifactsDir: zeroByteDir,
+      }),
+    ).rejects.toThrow(/Updater artifact is empty/);
+
+    // Malformed SHA256SUMS line fails closed.
+    const badSumsDir = makeTempDir("doot-manifest-bad-sums-");
+    seedFourPlatformArtifacts(badSumsDir);
+    writeFileSync(
+      join(badSumsDir, "windows-x86_64", "SHA256SUMS"),
+      "not-a-valid-sha256-line\n",
+    );
+    await expect(
+      buildUpdateManifest({
+        version: "0.2.0",
+        notes: "",
+        pubDate,
+        baseUrl,
+        artifactsDir: badSumsDir,
+      }),
+    ).rejects.toThrow(/Malformed SHA256SUMS/);
 
     expect(validateMinisignSignature("not-a-signature").valid).toBe(false);
   });
