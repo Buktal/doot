@@ -32,37 +32,49 @@ function extractRelativeMarkdownLinks(markdown: string): string[] {
 }
 
 describe("Early Preview documentation alignment", () => {
-  test("README.md presents Early Preview capabilities, three-platform downloads, feedback links, and no stale roadmap step", () => {
+  test("README.md (English primary) and README.zh-CN.md stay aligned with bilingual links, downloads, feedback, and license", () => {
     const readmePath = join(REPO_ROOT, "README.md");
+    const zhReadmePath = join(REPO_ROOT, "README.zh-CN.md");
     const readme = readFileSync(readmePath, "utf8");
+    const zhReadme = readFileSync(zhReadmePath, "utf8");
 
-    expect(readme).toContain("Early Preview");
-    expect(readme).not.toContain("第 29 步");
-    expect(readme).toContain("https://github.com/Buktal/Doot/releases/latest");
-    expect(readme).toContain("docs/user/install.md");
-    expect(readme).toContain(
-      "https://github.com/Buktal/Doot/issues/new?template=bug_report.yml",
-    );
-    expect(readme).toContain(
-      "https://github.com/Buktal/Doot/discussions/categories/ideas",
-    );
-    expect(readme).toContain("Doot 错误编号");
-    expect(readme).toContain("诊断包");
+    expect(readme).toContain("README.zh-CN.md");
+    expect(readme).toContain("Doot Error ID");
+    expect(readme).toContain("Diagnostic Bundle");
+    expect(zhReadme).toContain("README.md");
+    expect(zhReadme).toContain("Doot 错误编号");
+    expect(zhReadme).toContain("诊断包");
 
-    for (const provider of [
-      "Claude Code",
-      "Codex",
-      "Antigravity",
-      "OpenCode",
-      "Pi",
-      "ACP",
-    ]) {
-      expect(readme).toContain(provider);
-    }
+    for (const content of [readme, zhReadme]) {
+      expect(content).toContain("Early Preview");
+      expect(content).not.toContain("第 29 步");
+      expect(content).toContain(
+        "https://github.com/Buktal/Doot/releases/latest",
+      );
+      expect(content).toContain("docs/user/install.md");
+      expect(content).toContain(
+        "https://github.com/Buktal/Doot/issues/new?template=bug_report.yml",
+      );
+      expect(content).toContain(
+        "https://github.com/Buktal/Doot/discussions/categories/ideas",
+      );
+      expect(content).toContain("LICENSE");
 
-    for (const target of extractRelativeMarkdownLinks(readme)) {
-      const resolved = resolve(REPO_ROOT, target);
-      expect(existsSync(resolved)).toBe(true);
+      for (const provider of [
+        "Claude Code",
+        "Codex",
+        "Antigravity",
+        "OpenCode",
+        "Pi",
+        "ACP",
+      ]) {
+        expect(content).toContain(provider);
+      }
+
+      for (const target of extractRelativeMarkdownLinks(content)) {
+        const resolved = resolve(REPO_ROOT, target);
+        expect(existsSync(resolved)).toBe(true);
+      }
     }
   });
 

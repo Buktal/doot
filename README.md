@@ -1,82 +1,114 @@
-# Doot
+<p align="center">
+  <img src="./apps/desktop/src-tauri/icons/128x128@2x.png" width="80" height="80" alt="Doot logo" />
+</p>
 
-Doot 是基于 Tauri 的本地桌面 Agent 工作台，目前处于 **Early Preview** 阶段。
+<h1 align="center">Doot</h1>
 
-[下载最新版本](https://github.com/Buktal/Doot/releases/latest) · [安装与排障指南](docs/user/install.md) · [反馈 Bug](https://github.com/Buktal/Doot/issues/new?template=bug_report.yml) · [功能建议](https://github.com/Buktal/Doot/discussions/categories/ideas) · [技术文档](docs/README.md)
+<p align="center">A fast, local-first desktop workbench for coding agents.</p>
 
-## 核心能力
+<p align="center">
+  <a href="https://github.com/Buktal/Doot/releases/latest"><strong>Download</strong></a> ·
+  <a href="./docs/user/install.md">Install Guide</a> ·
+  <a href="https://github.com/Buktal/Doot/discussions/categories/ideas">Discussions</a> ·
+  <a href="https://github.com/Buktal/Doot/issues/new?template=bug_report.yml">Report a Bug</a> ·
+  <a href="./docs/README.md">Docs</a>
+</p>
 
-- **本地优先与数据所有权**：线程历史、应用设置与敏感凭据均存放在本机 `Doot 用户数据目录`，不中转 Token，也不联网上传对话或源码；内置高版本数据库/设置保护与安全退出子进程回收。
-- **五家内置精装 Provider + 通用 ACP**：开箱支持 **Claude Code**、**Codex**、**Google Antigravity**、**OpenCode 2.x** 与 **Pi**，同时支持接入任意兼容 **ACP（Agent Client Protocol）** 的本地命令并按握手动态协商能力。
-- **多实例隔离与一键安装**：优先复用本机已有 CLI 与登录态，支持应用内一键安装/原地升级、手动指定可执行文件路径，以及同一 Provider 下的多账号 `Provider 实例` 隔离与独立受限凭据存储。
-- **工作区文件浏览、Diff 与本地 Git 操作**：在统一工作区路径边界内支持文件树检索与只读预览、本地变更列表、统一/分栏 Diff、分支切换、按文件暂存与本地提交，写入轮次期间由写租约串行保护工作区。
-- **集成 PTY 终端**：在当前工作区按需启动宿主托管的本地交互式终端会话，支持多标签、缩放、有界滚动历史与退出自动回收。
-- **离线脱敏诊断包与 Ed25519 自动更新**：按严格白名单离线生成 ≤ 10 MiB 的脱敏 `诊断包`（`.zip`），绝不含凭据、对话库正文或工作区源码；应用内自动更新强制执行 Tauri v2 Ed25519 密码学验签与安全退出交接。
+<p align="center">
+  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
+</p>
 
-## 下载与安装
+> **Early Preview** — Doot is actively evolving toward 1.0. Preview packages are signed with Tauri v2 Ed25519 updater keys for verified in-app updates, while commercial OS code-signing certificates are not yet enabled. See the [Install & Troubleshooting Guide](./docs/user/install.md) for checksums and first-launch steps.
 
-从 [GitHub Releases](https://github.com/Buktal/Doot/releases/latest) 下载对应平台安装包：
+Doot drives the coding agents already installed on your machine through one calm, native desktop interface built with Tauri and Rust.
 
-| 平台                            | 交付格式                                                     | 说明                                                        |
-| ------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------- |
-| Windows x64                     | `Doot_<version>_x64-setup.exe`（NSIS）                       | 仅当前用户安装，支持自选目录与应用内自动更新                |
-| macOS Apple Silicon             | `Doot_<version>_aarch64.dmg`                                 | 拖入「应用程序」运行，支持应用内自动更新                    |
-| macOS Intel                     | `Doot_<version>_x64.dmg`                                     | 拖入「应用程序」运行，支持应用内自动更新                    |
-| Ubuntu x64（24.04 / 26.04 LTS） | `Doot_<version>_amd64.deb` / `Doot_<version>_amd64.AppImage` | `.deb` 用于系统包管理器首装；`.AppImage` 支持应用内自动更新 |
+It works out of the box with **Claude Code**, **Codex**, **Google Antigravity**, **OpenCode 2.x**, **Pi**, and any local **[ACP](https://agentclientprotocol.com/) (Agent Client Protocol)** command.
 
-> Early Preview 阶段尚未启用商业 OS 代码签名证书。关于 `SHA256SUMS` 校验、Windows SmartScreen / macOS Gatekeeper 首次运行放行以及五家 Provider 的前置准备，请先查阅 [安装、Provider 配置与排障指南](docs/user/install.md)。
+## What you get
 
-## 反馈与社区
+- **Bring your own subscriptions.** Doot does not resell tokens or proxy your prompts. It runs the agent CLIs you already authenticate with locally.
+- **Five built-in Providers + any ACP agent.** Auto-detect local CLIs, install or upgrade built-in Providers inside the app, and manage multiple isolated Provider instances (separate accounts, endpoints, and secret stores).
+- **Local-first data ownership.** Workspaces, threads, turns, and settings stay on your machine (`agent.sqlite3`, versioned `settings.json`, restricted `secrets/`). No cloud account or telemetry backend required.
+- **Files, Git, and terminal built in.** Browse workspace file trees with path-boundary protection, inspect diffs, switch branches, stage and commit locally, and run workspace-scoped integrated PTY terminals.
+- **Safe exit & recovery.** Explicitly confirm in-flight turns and pending approvals before quitting or updating, reclaim managed child process trees cleanly, and reconcile interrupted turns on restart.
+- **Offline redacted diagnostics.** Preview and export a bounded (≤ 10 MiB) redacted **Diagnostic Bundle** (`.zip`) with a strict whitelist — never including credentials, thread databases, or workspace source code.
+- **Verified auto-updates.** Check, download, verify (Ed25519), and apply updates inside the app from GitHub Releases.
+- **Open source.** Licensed under the [MIT License](./LICENSE).
 
-- **问题反馈（Bug）**：前往 [GitHub Bug 报告表单](https://github.com/Buktal/Doot/issues/new?template=bug_report.yml)。提交时建议附带界面显示的 `Doot 错误编号` 以及在应用内预览后离线导出的脱敏 `诊断包`（`.zip`），也可以直接从应用顶栏「帮助与关于」菜单或失败提示卡片一键打开预填表单。
-- **功能建议（Ideas）**：前往 [GitHub Discussions · Ideas](https://github.com/Buktal/Doot/discussions/categories/ideas) 提出改进想法或新能力建议。
+## Install
 
-## 本地开发与测试
+Download the latest Early Preview installer for your platform from [GitHub Releases](https://github.com/Buktal/Doot/releases/latest):
 
-本地源码运行需要 Rust 稳定版、Bun，以及系统 Node.js 24+（用于构建和运行 Claude Code SDK 桥接进程）。
+| Platform                      | Artifact                           | Auto-Update                                        |
+| ----------------------------- | ---------------------------------- | -------------------------------------------------- |
+| Windows x64                   | NSIS `*-setup.exe`                 | In-app verified update                             |
+| macOS (Apple Silicon / Intel) | `*_aarch64.dmg` / `*_x64.dmg`      | In-app verified update                             |
+| Ubuntu x64                    | `*_amd64.AppImage` / `*_amd64.deb` | In-app for `.AppImage`; manual download for `.deb` |
+
+### Connect an agent
+
+You need at least one installed and authenticated agent CLI (or install one directly from Doot's onboarding / **Settings → Providers**):
+
+- **Claude Code**: Install Claude Code (requires Node.js 24+ for the bundled SDK bridge) and sign in with `claude auth login`.
+- **Codex**: Install Codex CLI and run `codex login`.
+- **Google Antigravity**: Install the managed runtime and sign in with isolated OAuth inside **Settings → Providers**.
+- **OpenCode 2.x**: Use a local OpenCode 2.x CLI or connect to an existing OpenCode server URL.
+- **Pi**: Install Pi and authenticate before starting a thread.
+- **Generic ACP**: Add any local ACP-compatible command in **Settings → Providers** and negotiate capabilities on handshake.
+
+Read the [Install, Provider Setup & Troubleshooting Guide](./docs/user/install.md) for `SHA256SUMS` verification, Windows SmartScreen / macOS Gatekeeper first-launch instructions, and update details.
+
+## Feedback & Community
+
+- **Bug reports**: Open the [Bug Report form](https://github.com/Buktal/Doot/issues/new?template=bug_report.yml) (or click **Help → Report a Bug** / **Report Issue** on any error card inside Doot). Including the **Doot Error ID** and attaching a redacted **Diagnostic Bundle** (`.zip`) lets us locate issues quickly.
+- **Feature ideas**: Share suggestions and workflow requests in [GitHub Discussions (Ideas)](https://github.com/Buktal/Doot/discussions/categories/ideas).
+
+## Development
+
+Requires **Rust** (stable), **Bun**, and **Node.js 24+** (for the Claude SDK bridge).
 
 ```sh
-# 安装依赖并启动桌面开发模式（自动先执行 build:claude，再启动前端与 Rust 宿主）
+# Install dependencies and start the desktop app in dev mode
 bun install
 bun run tauri dev
 ```
 
-常用校验与构建命令（在仓库根目录执行）：
+`bun run tauri dev` builds the Claude bridge first (`bun run build:claude`), then starts the Vite frontend dev server and the Tauri Rust host.
+
+### Testing & Verification
 
 ```sh
-# 1. 构建 Claude 桥接产物（Rust 工作区回放测试依赖此产物）
+# 1. Build the Claude bridge (required by protocol replay and Tauri build.rs)
 bun run build:claude
 
-# 2. 运行 Rust 全工作区测试（含各 Provider 本地协议回放）
+# 2. Run Rust workspace tests (including local protocol replays)
 cargo test --locked --workspace
 
-# 3. 校验 Rust -> TypeScript 契约生成物新鲜度
+# 3. Verify Rust -> TypeScript contract freshness
 bun run build:contracts
 
-# 4. 运行前端与脚本单元测试、设计令牌校验、代码检查与生产构建
+# 4. Run frontend & release script tests, design checks, lint, and production build
 bun test
 bun run check:design
 bun run lint
 bun run build
 ```
 
-补充说明：
+- Live Claude CLI end-to-end tests are ignored by default: `cargo test -p doot-adapter-claude -- --ignored`.
+- Local desktop packaging runs via `bun install --frozen-lockfile && bun run tauri build`; see the [Release, Code Signing & Rollback Runbook](./docs/operations/release-and-signing.md) for maintainer workflows.
 
-- 真实 Claude CLI 端到端测试默认忽略，需手动执行：`cargo test -p doot-adapter-claude -- --ignored`。
-- 本机打包可在仓库根执行 `bun install --frozen-lockfile && bun run tauri build`；发布、签名与自动更新运维流程见 [发布、代码签名与坏版本撤回手册](docs/operations/release-and-signing.md)。
+## Documentation
 
-## 文档
+- [Install, Provider Setup & Troubleshooting Guide](./docs/user/install.md)
+- [Release, Code Signing & Rollback Runbook](./docs/operations/release-and-signing.md)
+- [Technical Documentation Index](./docs/README.md)
 
-- [安装、Provider 配置与排障指南](docs/user/install.md)
-- [发布、代码签名与坏版本撤回手册](docs/operations/release-and-signing.md)
-- [技术文档索引](docs/README.md)
+## License
 
-## 开源协议
+The source code in this repository is licensed under the [MIT License](./LICENSE).
 
-本仓库源码基于 [MIT License](LICENSE) 开源。
+## Acknowledgments
 
-## 致谢
-
-部分设计参考了以下开源项目：
+Parts of Doot's design and engineering practices are inspired by:
 
 [T3Code](https://github.com/pingdotgg/t3code) · [ZCode](https://github.com/zai-org/ZCode) · [LoopForge](https://github.com/Tencent/LoopForge) · [Kettu](https://github.com/kettuAI/kettu)
