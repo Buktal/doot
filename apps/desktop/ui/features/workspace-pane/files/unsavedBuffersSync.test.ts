@@ -40,6 +40,7 @@ describe("createUnsavedBuffersHostSync", () => {
         makeTextPreview(relativePath, "const a = 1;\n"),
       writeWorkspaceFile: async (request) => ({
         kind: "saved",
+        relativePath: request.relativePath,
         revision: "rev-saved",
         byteLength: new TextEncoder().encode(request.content).byteLength,
         modifiedUnixMs: 1_700_000_001_000,
@@ -169,7 +170,7 @@ describe("createUnsavedBuffersHostSync", () => {
     });
     store.getState().enterEditMode("ws-1", "a.ts");
 
-    let releaseFirst: (() => void) | null = null;
+    const releaseFirstRef: { current: (() => void) | null } = { current: null };
     const delivered: UnsavedFileBufferSummary[][] = [];
     let callCount = 0;
 
@@ -179,7 +180,7 @@ describe("createUnsavedBuffersHostSync", () => {
         callCount += 1;
         if (callCount === 1) {
           await new Promise<void>((resolve) => {
-            releaseFirst = resolve;
+            releaseFirstRef.current = resolve;
           });
         }
         delivered.push(files.map((item) => ({ ...item })));
@@ -191,7 +192,7 @@ describe("createUnsavedBuffersHostSync", () => {
     store.getState().discardTabChanges("ws-1", "a.ts");
     store.getState().updateDraftContent("ws-1", "a.ts", "v2\n");
 
-    releaseFirst?.();
+    releaseFirstRef.current?.();
     await sync.flushNow();
 
     // Only initial [] and final coalesced [a.ts] were needed; final state is accurate.

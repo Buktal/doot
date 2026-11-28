@@ -931,7 +931,9 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       );
 
     // Mount real external sync controller watching unexpanded parent dirs of open/dirty tabs.
-    let fireTurnTerminal: (() => void) | null = null;
+    const fireTurnTerminalRef: { current: (() => void) | null } = {
+      current: null,
+    };
     const controller = createWorkspaceFileExternalSyncController({
       workspaceId: WORKSPACE_ALPHA.id,
       editorStore: store,
@@ -940,9 +942,9 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       subscribeDirectoriesChanged: onWorkspaceDirectoriesChanged,
       subscribeWindowFocus: () => () => {},
       subscribeTurnTerminal: (listener) => {
-        fireTurnTerminal = listener;
+        fireTurnTerminalRef.current = listener;
         return () => {
-          fireTurnTerminal = null;
+          fireTurnTerminalRef.current = null;
         };
       },
     });
@@ -969,7 +971,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       workspaceId: WORKSPACE_ALPHA.id,
       relativeDirs: ["nested"],
     });
-    fireTurnTerminal?.();
+    fireTurnTerminalRef.current?.();
     await controller.flushPendingRechecks();
 
     const cleanTab = store

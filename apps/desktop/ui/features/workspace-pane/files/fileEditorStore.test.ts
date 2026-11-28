@@ -189,7 +189,9 @@ describe("fileEditorStore — multi-file tabs, collapsible tree, and capacity up
       relativePath: "src/file-16.ts",
     });
     expect(outcome17.opened).toBe(true);
-    expect(outcome17.evictedPath).toBe("src/file-01.ts");
+    if (outcome17.opened) {
+      expect(outcome17.evictedPath).toBe("src/file-01.ts");
+    }
     const openPaths =
       store.getState().byWorkspace["ws-cap"]?.tabs.map((t) => t.relativePath) ??
       [];

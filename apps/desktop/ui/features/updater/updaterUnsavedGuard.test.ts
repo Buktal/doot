@@ -153,6 +153,7 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
         written.push(request.relativePath);
         return {
           kind: "saved",
+          relativePath: request.relativePath,
           revision: "rev-2",
           byteLength: new TextEncoder().encode(request.content).byteLength,
           modifiedUnixMs: 1_700_000_002_000,
@@ -263,6 +264,7 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
         }
         return {
           kind: "saved",
+          relativePath: request.relativePath,
           revision: "rev-ok",
           byteLength: new TextEncoder().encode(request.content).byteLength,
           modifiedUnixMs: 1_700_000_005_000,

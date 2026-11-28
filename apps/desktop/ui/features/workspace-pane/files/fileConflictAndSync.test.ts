@@ -306,8 +306,9 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
       .getState()
       .overwriteConflictWithDraft("ws-conflict", "src/shared.ts");
     expect(forced.kind).toBe("saved");
-    expect(writeRequests.at(-1)?.force).toBe(true);
-    expect(writeRequests.at(-1)?.content).toBe("export const v = 300;\n");
+    const lastWriteRequest = writeRequests[writeRequests.length - 1];
+    expect(lastWriteRequest?.force).toBe(true);
+    expect(lastWriteRequest?.content).toBe("export const v = 300;\n");
 
     const afterForce = store.getState().byWorkspace["ws-conflict"]?.tabs[0];
     expect(afterForce?.dirty).toBe(false);
@@ -453,7 +454,9 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
       .getState()
       .recreateMissingFileFromDraft("ws-path", "src/dirty.ts");
     expect(recreated.kind).toBe("saved");
-    expect(writeRequests.at(-1)?.allowCreateIfMissing).toBe(true);
+    expect(writeRequests[writeRequests.length - 1]?.allowCreateIfMissing).toBe(
+      true,
+    );
     const afterRecreate = store
       .getState()
       .byWorkspace["ws-path"]?.tabs.find(
@@ -550,11 +553,15 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
       workspaceId: string | null;
       relativeDirs: string[];
     }> = [];
-    let emitWatchEvent:
-      | ((event: { workspaceId: string; relativeDirs: string[] }) => void)
-      | null = null;
-    let emitFocus: (() => void) | null = null;
-    let emitTurnTerminal: (() => void) | null = null;
+    const emitWatchEventRef: {
+      current:
+        | ((event: { workspaceId: string; relativeDirs: string[] }) => void)
+        | null;
+    } = { current: null };
+    const emitFocusRef: { current: (() => void) | null } = { current: null };
+    const emitTurnTerminalRef: { current: (() => void) | null } = {
+      current: null,
+    };
     const loadingObserved: boolean[] = [];
 
     const unsubStore = store.subscribe((state) => {
@@ -575,21 +582,21 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
         });
       },
       subscribeDirectoriesChanged: async (listener) => {
-        emitWatchEvent = listener;
+        emitWatchEventRef.current = listener;
         return () => {
-          emitWatchEvent = null;
+          emitWatchEventRef.current = null;
         };
       },
       subscribeWindowFocus: (listener) => {
-        emitFocus = listener;
+        emitFocusRef.current = listener;
         return () => {
-          emitFocus = null;
+          emitFocusRef.current = null;
         };
       },
       subscribeTurnTerminal: (listener) => {
-        emitTurnTerminal = listener;
+        emitTurnTerminalRef.current = listener;
         return () => {
-          emitTurnTerminal = null;
+          emitTurnTerminalRef.current = null;
         };
       },
     });
@@ -597,7 +604,7 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     await controller.start();
 
     // Parent dirs of both unexpanded open/dirty files MUST be included in watchWorkspaceDirectories.
-    expect(watchedSnapshots.at(-1)).toEqual({
+    expect(watchedSnapshots[watchedSnapshots.length - 1]).toEqual({
       workspaceId: "ws-sync",
       relativeDirs: ["", "hidden/sub", "deep/collapsed", "src"],
     });
@@ -609,7 +616,7 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
         revision: "rev-c2",
       }),
     );
-    emitWatchEvent?.({
+    emitWatchEventRef.current?.({
       workspaceId: "ws-sync",
       relativeDirs: ["deep/collapsed"],
     });
@@ -630,7 +637,7 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
         revision: "rev-c3",
       }),
     );
-    emitFocus?.();
+    emitFocusRef.current?.();
     await controller.flushPendingRechecks();
 
     expect(
@@ -654,7 +661,7 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
         revision: "rev-d-agent",
       }),
     );
-    emitTurnTerminal?.();
+    emitTurnTerminalRef.current?.();
     await controller.flushPendingRechecks();
 
     expect(
@@ -796,9 +803,11 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
       workspaceId: string | null;
       relativeDirs: string[];
     }> = [];
-    let emitWatchEvent:
-      | ((event: { workspaceId: string; relativeDirs: string[] }) => void)
-      | null = null;
+    const emitWatchEventRef: {
+      current:
+        | ((event: { workspaceId: string; relativeDirs: string[] }) => void)
+        | null;
+    } = { current: null };
 
     const controller = createWorkspaceFileExternalSyncController({
       workspaceId: "ws-hidden",
@@ -813,9 +822,9 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
         });
       },
       subscribeDirectoriesChanged: async (listener) => {
-        emitWatchEvent = listener;
+        emitWatchEventRef.current = listener;
         return () => {
-          emitWatchEvent = null;
+          emitWatchEventRef.current = null;
         };
       },
       subscribeWindowFocus: () => () => {},
@@ -824,7 +833,7 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
 
     await controller.start();
     // Mounted Files pane watches union of root + dirty parent dir + expanded dirs.
-    expect(watchedSnapshots.at(-1)).toEqual({
+    expect(watchedSnapshots[watchedSnapshots.length - 1]).toEqual({
       workspaceId: "ws-hidden",
       relativeDirs: ["", "deep", "src"],
     });
@@ -832,7 +841,7 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     // Collapsing side pane or switching to Changes unmounts tree, falling back strictly to open/dirty tab parent dirs.
     treeMounted = false;
     await controller.syncWatchedDirs();
-    expect(watchedSnapshots.at(-1)).toEqual({
+    expect(watchedSnapshots[watchedSnapshots.length - 1]).toEqual({
       workspaceId: "ws-hidden",
       relativeDirs: ["deep"],
     });
@@ -842,7 +851,10 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
       "deep/dirty.ts",
       makeTextPreview("deep/dirty.ts", "external\n", { revision: "rev-2" }),
     );
-    emitWatchEvent?.({ workspaceId: "ws-hidden", relativeDirs: ["deep"] });
+    emitWatchEventRef.current?.({
+      workspaceId: "ws-hidden",
+      relativeDirs: ["deep"],
+    });
     await controller.flushPendingRechecks();
 
     const summary = store.getState().getUnsavedFileSummaries("ws-hidden");
@@ -859,7 +871,7 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     // Closing the last open tab while Files pane is hidden releases all watches cleanly.
     store.getState().closeTab("ws-hidden", "deep/dirty.ts");
     await controller.syncWatchedDirs();
-    expect(watchedSnapshots.at(-1)).toEqual({
+    expect(watchedSnapshots[watchedSnapshots.length - 1]).toEqual({
       workspaceId: null,
       relativeDirs: [],
     });

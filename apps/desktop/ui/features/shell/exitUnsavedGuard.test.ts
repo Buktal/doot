@@ -115,6 +115,7 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
         written.push(`${request.workspaceId}:${request.relativePath}`);
         return {
           kind: "saved",
+          relativePath: request.relativePath,
           revision: "rev-2",
           byteLength: new TextEncoder().encode(request.content).byteLength,
           modifiedUnixMs: 1_700_000_002_000,
@@ -181,7 +182,7 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
 
     expect(saveResult).toEqual({ ok: true });
     expect(written).toEqual(["ws-1:src/a.ts", "ws-2:README.md"]);
-    expect(synced.at(-1)).toEqual([]);
+    expect(synced[synced.length - 1]).toEqual([]);
     expect(hostConfirmed).toBe(1);
     expect(useLifecycleStore.getState().exitSettling).toBe(true);
 
@@ -229,6 +230,7 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
         if (request.relativePath === "src/conflict.ts") {
           return {
             kind: "conflict",
+            relativePath: request.relativePath,
             currentRevision: "rev-disk-99",
             currentByteLength: 12,
             currentModifiedUnixMs: 1_700_000_009_000,
@@ -242,6 +244,7 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
         }
         return {
           kind: "saved",
+          relativePath: request.relativePath,
           revision: "rev-saved",
           byteLength: new TextEncoder().encode(request.content).byteLength,
           modifiedUnixMs: 1_700_000_005_000,
@@ -320,8 +323,9 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
     const editorStore = createWorkspaceFileEditorStore({
       readWorkspaceFilePreview: async ({ relativePath }) =>
         makeTextPreview(relativePath, "orig\n"),
-      writeWorkspaceFile: async () => ({
+      writeWorkspaceFile: async (request) => ({
         kind: "path_changed",
+        relativePath: request.relativePath,
         reason: "deleted",
       }),
     });

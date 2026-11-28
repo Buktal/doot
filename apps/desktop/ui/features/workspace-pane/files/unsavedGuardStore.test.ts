@@ -110,6 +110,7 @@ describe("unsavedGuardStore — close dirty tab", () => {
         writtenPaths.push(request.relativePath);
         return {
           kind: "saved",
+          relativePath: request.relativePath,
           revision: "rev-saved",
           byteLength: new TextEncoder().encode(request.content).byteLength,
           modifiedUnixMs: 1_700_000_001_000,
@@ -152,9 +153,9 @@ describe("unsavedGuardStore — close dirty tab", () => {
         .getState()
         .byWorkspace["ws-1"]?.tabs.map((t) => t.relativePath),
     ).toEqual(["src/b.ts"]);
-    expect(syncedHistory.at(-1)?.map((f) => f.relativePath)).toEqual([
-      "src/b.ts",
-    ]);
+    expect(
+      syncedHistory[syncedHistory.length - 1]?.map((f) => f.relativePath),
+    ).toEqual(["src/b.ts"]);
 
     // 3. Discard & close closes dirty tab without writing to disk.
     expect(guardStore.getState().requestCloseTab("ws-1", "src/b.ts")).toBe(
@@ -164,7 +165,7 @@ describe("unsavedGuardStore — close dirty tab", () => {
     expect(discardOutcome).toEqual({ status: "completed" });
     expect(writtenPaths).toEqual(["src/a.ts"]);
     expect(editorStore.getState().byWorkspace["ws-1"]?.tabs).toHaveLength(0);
-    expect(syncedHistory.at(-1)).toEqual([]);
+    expect(syncedHistory[syncedHistory.length - 1]).toEqual([]);
   });
 });
 
@@ -222,6 +223,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
         written.push(request.relativePath);
         return {
           kind: "saved",
+          relativePath: request.relativePath,
           revision: "rev-2",
           byteLength: new TextEncoder().encode(request.content).byteLength,
           modifiedUnixMs: 1_700_000_002_000,
@@ -332,6 +334,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
         written.push(`${request.workspaceId}:${request.relativePath}`);
         return {
           kind: "saved",
+          relativePath: request.relativePath,
           revision: "rev-saved",
           byteLength: new TextEncoder().encode(request.content).byteLength,
           modifiedUnixMs: 1_700_000_003_000,
@@ -406,6 +409,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
           if (mode === "conflict") {
             return {
               kind: "conflict",
+              relativePath: request.relativePath,
               currentRevision: "rev-disk",
               currentByteLength: 8,
               currentModifiedUnixMs: 1_700_000_009_000,
@@ -421,6 +425,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
         }
         return {
           kind: "saved",
+          relativePath: request.relativePath,
           revision: "rev-ok",
           byteLength: new TextEncoder().encode(request.content).byteLength,
           modifiedUnixMs: 1_700_000_005_000,
