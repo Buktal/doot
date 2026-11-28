@@ -5,7 +5,7 @@
 import {
   Check,
   ChevronDown,
-  FolderOpen,
+  FileArchive,
   Monitor,
   Moon,
   Plus,
@@ -26,10 +26,14 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { ProviderSetupPanel } from "@/features/providers/ProviderSetupPanel";
 import { useProviderInstances } from "@/features/providers/useProviderInstances";
-import { useShellStore } from "@/features/shell/shellStore";
+import {
+  type SettingsSection,
+  useShellStore,
+} from "@/features/shell/shellStore";
 import { StorageQuotaCard } from "@/features/storage/StorageQuotaCard";
 import { APP_SHORTCUTS, formatShortcutKeys } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+import { AboutSettingsSection } from "./AboutSettingsSection";
 import { ArchiveManagementSection } from "./ArchiveManagementSection";
 import { TerminalShellSettingRow } from "./TerminalShellSettingRow";
 
@@ -162,13 +166,20 @@ export function GeneralSettingsSection() {
 }
 
 // Right-hand settings canvas rendering the currently selected section with ZCode proportions and dropdown controls.
-export function SettingsView() {
+export function SettingsView({
+  section: sectionOverride,
+}: {
+  section?: SettingsSection;
+} = {}) {
   const { t } = useTranslation();
-  const section = useShellStore((state) => state.settingsSection);
+  const storeSection = useShellStore((state) => state.settingsSection);
+  const section = sectionOverride ?? storeSection;
   const settings = useShellStore((state) => state.settings);
   const hostInfo = useShellStore((state) => state.hostInfo);
   const setTheme = useShellStore((state) => state.setTheme);
-  const openLogDir = useShellStore((state) => state.openLogDir);
+  const setDiagnosticBundleOpen = useShellStore(
+    (state) => state.setDiagnosticBundleOpen,
+  );
   const { anyProbing, recheckAll } = useProviderInstances();
   const [addInstanceOpen, setAddInstanceOpen] = useState(false);
 
@@ -304,49 +315,20 @@ export function SettingsView() {
         )}
 
         {section === "about" && (
-          <>
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div className="flex flex-col gap-1.5">
-                <h1 className="text-ui-xl font-semibold tracking-tight text-foreground">
-                  {t("settings.aboutTitle")}
-                </h1>
-                <p className="text-ui-sm text-muted-foreground">
-                  {t("settings.aboutDescription")}
-                </p>
-              </div>
+          <AboutSettingsSection
+            diagnosticActionsSlot={
               <Button
                 type="button"
-                disabled={!hostInfo.logDir}
-                onClick={() => void openLogDir()}
+                size="sm"
+                data-testid="about-export-diagnostic-bundle-button"
+                onClick={() => setDiagnosticBundleOpen(true)}
                 className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
               >
-                <FolderOpen data-icon="inline-start" />
-                {t("settings.openLogDir")}
+                <FileArchive data-icon="inline-start" />
+                {t("settings.exportDiagnosticBundle")}
               </Button>
-            </div>
-
-            <div className="flex flex-col divide-y divide-border-subtle rounded-xl border border-border-subtle bg-panel">
-              <div className="flex items-center justify-between gap-4 px-5 py-4">
-                <span className="text-ui-base text-muted-foreground">
-                  {t("settings.versionLabel")}
-                </span>
-                <span className="font-mono text-ui-sm tabular-nums text-foreground">
-                  v{hostInfo.version}
-                </span>
-              </div>
-              <div className="flex flex-col gap-1 px-5 py-4">
-                <span className="text-ui-base text-muted-foreground">
-                  {t("settings.logDirLabel")}
-                </span>
-                <span
-                  title={hostInfo.logDir ?? undefined}
-                  className="truncate font-mono text-ui-sm text-foreground"
-                >
-                  {hostInfo.logDir ?? t("settings.logDirUnavailable")}
-                </span>
-              </div>
-            </div>
-          </>
+            }
+          />
         )}
       </div>
     </div>

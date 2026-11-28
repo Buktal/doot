@@ -134,8 +134,8 @@ impl IsolatedChild {
         {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW);
-            let inner = ManagedChild::spawn(command)
-                .map_err(|err| format!("无法启动安装进程：{err}"))?;
+            let inner =
+                ManagedChild::spawn(command).map_err(|err| format!("无法启动安装进程：{err}"))?;
             let pid = inner.id();
             Ok(Self { inner, pid })
         }
@@ -519,7 +519,10 @@ console.error("final-stderr-line");
         assert!(guard.logs.is_truncated(), "600+ lines should exceed 64 KiB");
         assert!(guard.logs.total_bytes() <= MAX_LOG_BYTES);
         for line in guard.logs.lines() {
-            assert!(line.chars().count() <= 200, "line exceeded 200 chars: {line}");
+            assert!(
+                line.chars().count() <= 200,
+                "line exceeded 200 chars: {line}"
+            );
             assert!(!line.contains("sk-ant-secretvalue1234567890"));
         }
 
@@ -530,7 +533,11 @@ console.error("final-stderr-line");
             "150 ms throttle must coalesce 600+ rapid lines (got {})",
             events.len()
         );
-        assert!(events.iter().all(|l| !l.contains("sk-ant-secretvalue1234567890")));
+        assert!(
+            events
+                .iter()
+                .all(|l| !l.contains("sk-ant-secretvalue1234567890"))
+        );
     }
 
     /// Verifies cancelling an active command terminates both the direct child and its grandchild process.
@@ -674,7 +681,10 @@ setInterval(() => {}, 30000);
             {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
-            assert!(!is_pid_alive(child_pid), "timed-out child {child_pid} leaked");
+            assert!(
+                !is_pid_alive(child_pid),
+                "timed-out child {child_pid} leaked"
+            );
             assert!(
                 !is_pid_alive(grand_pid),
                 "timed-out grandchild {grand_pid} leaked"

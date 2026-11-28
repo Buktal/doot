@@ -323,7 +323,13 @@ fn build_driver_search_dirs(driver: BuiltinDriver) -> Vec<PathBuf> {
         if let Some(local) = env::var_os("LOCALAPPDATA").map(PathBuf::from) {
             match driver {
                 BuiltinDriver::Codex => {
-                    push(local.join("Programs").join("OpenAI").join("Codex").join("bin"));
+                    push(
+                        local
+                            .join("Programs")
+                            .join("OpenAI")
+                            .join("Codex")
+                            .join("bin"),
+                    );
                 }
                 BuiltinDriver::Claude => {
                     push(local.join("Programs").join("claude"));

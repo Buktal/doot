@@ -3,15 +3,18 @@
 
 mod attachments;
 pub mod diagnostics;
+pub mod diagnostics_bundle;
 mod error;
 mod export;
 mod git;
 pub mod model;
+pub mod redaction;
 mod runtime;
 mod storage;
 mod terminal;
 mod time;
 mod turn;
+pub mod updater;
 mod workspace;
 mod workspace_files;
 
@@ -19,11 +22,23 @@ pub use attachments::{
     MAX_STAGING_CONCURRENCY_PER_SCOPE, MAX_TURN_ATTACHMENTS, MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
     OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, STAGED_FILE_TTL, STAGED_PART_TTL,
 };
+pub use diagnostics_bundle::{
+    BuiltDiagnosticBundle, DIAGNOSTIC_BUNDLE_EXCLUDED_STORES, DIAGNOSTIC_BUNDLE_MAX_BYTES,
+    DIAGNOSTIC_BUNDLE_PREVIEW_MAX_EXCERPT_BYTES, DIAGNOSTIC_BUNDLE_SCHEMA_VERSION,
+    DiagnosticBundleBuilder, DiagnosticBundleError, DiagnosticBundleExportResult,
+    DiagnosticBundleFileEntry, DiagnosticBundleFileExcerpt, DiagnosticBundleInput,
+    DiagnosticBundleManifest, DiagnosticBundlePreview, DiagnosticBundleRedactionSummary,
+    DiagnosticBundleTimeRange, DiagnosticEnvironmentReport, DiagnosticProviderEnvSnapshot,
+    DiagnosticProviderProbeSummary, DiagnosticProviderSnapshot, DiagnosticSettingsSnapshot,
+};
 pub use error::{
     RuntimeError, TERMINAL_GLOBAL_LIMIT_ERROR_CODE, TERMINAL_NOT_FOUND_ERROR_CODE,
     TERMINAL_WORKSPACE_LIMIT_ERROR_CODE, TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
 };
 pub use git::{GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy};
+pub use redaction::{
+    REDACTED_MARKER, is_sensitive_key, redact_secrets, redact_secrets_with_values,
+};
 pub use runtime::{
     AgentRuntime, CatalogCachePolicy, DEFAULT_CATALOG_TTL, DEFAULT_HISTORY_QUOTA_BYTES,
     DEFAULT_WARNING_THRESHOLD_PERCENT, HISTORY_QUOTA_ENV_VAR, INTERRUPT_DEADLINE,
@@ -46,10 +61,15 @@ pub use terminal::{
     normalize_terminal_shell_input, resolve_terminal_shell, resolve_terminal_shell_with,
     strip_outer_quotes,
 };
+pub use time::{format_utc_compact_timestamp, format_utc_iso8601_timestamp};
 pub use turn::{
     MAX_STRUCTURED_ITEM_BYTES, MAX_TOOL_OUTPUT_BYTES,
     SNAPSHOT_PREVIEW_BYTES_LIMIT as MAX_SNAPSHOT_PREVIEW_BYTES, STREAM_BATCH_INTERVAL,
-    STREAM_CHECKPOINT_INTERVAL, StreamingConfig,
+    STREAM_CHECKPOINT_INTERVAL, StreamingConfig, truncate_utf8_head_str as truncate_utf8_head,
+};
+pub use updater::{
+    AUTO_UPDATE_STARTUP_DELAY_MS, DEFAULT_RELEASES_PAGE_URL, DEFAULT_UPDATE_ENDPOINT,
+    UPDATER_STATE_EVENT,
 };
 pub use workspace_files::{
     WORKSPACE_DIR_MAX_ENTRIES, WORKSPACE_INDEX_MAX_CACHED_WORKSPACES, WORKSPACE_INDEX_MAX_ENTRIES,

@@ -59,8 +59,9 @@ struct NpmEngines {
 
 /// Verifies local `node` and `npm` binaries are discoverable before running an npm-based install.
 pub async fn ensure_npm_and_node_available(anchor_dir: Option<&str>) -> Result<(), String> {
-    let node_path = resolve_runtime_binary("node", anchor_dir)
-        .ok_or_else(|| "未检测到 Node.js，请先安装 Node.js（含 npm）后再安装此 Provider".to_string())?;
+    let node_path = resolve_runtime_binary("node", anchor_dir).ok_or_else(|| {
+        "未检测到 Node.js，请先安装 Node.js（含 npm）后再安装此 Provider".to_string()
+    })?;
     let npm_path = resolve_runtime_binary("npm", anchor_dir)
         .ok_or_else(|| "未检测到 npm，请确认 Node.js 与 npm 已正确安装并在 PATH 中".to_string())?;
 
@@ -153,7 +154,10 @@ async fn probe_local_node_version(anchor_dir: Option<&str>) -> Option<String> {
     let node_path = resolve_runtime_binary("node", anchor_dir)?;
     let mut cmd = process::command(&node_path);
     cmd.arg("--version").stdin(Stdio::null());
-    let output = timeout(LOCAL_PROBE_TIMEOUT, cmd.output()).await.ok()?.ok()?;
+    let output = timeout(LOCAL_PROBE_TIMEOUT, cmd.output())
+        .await
+        .ok()?
+        .ok()?;
     if !output.status.success() {
         return None;
     }
@@ -410,15 +414,30 @@ mod tests {
         let message = err.format_error("Pi");
         assert!(message.contains("Node.js >=22.0.0"), "{message}");
         assert!(message.contains("v20.11.0"), "{message}");
-        assert!(message.contains("@earendil-works/pi-coding-agent@1.5.0"), "{message}");
+        assert!(
+            message.contains("@earendil-works/pi-coding-agent@1.5.0"),
+            "{message}"
+        );
 
         assert!(
-            evaluate_node_requirement("Pi", "@earendil-works/pi-coding-agent", None, "node >= 20", "18.0.0")
-                .is_ok()
+            evaluate_node_requirement(
+                "Pi",
+                "@earendil-works/pi-coding-agent",
+                None,
+                "node >= 20",
+                "18.0.0"
+            )
+            .is_ok()
         );
         assert!(
-            evaluate_node_requirement("Pi", "@earendil-works/pi-coding-agent", None, "lts/* || >=18", "20.0.0")
-                .is_ok()
+            evaluate_node_requirement(
+                "Pi",
+                "@earendil-works/pi-coding-agent",
+                None,
+                "lts/* || >=18",
+                "20.0.0"
+            )
+            .is_ok()
         );
     }
 }

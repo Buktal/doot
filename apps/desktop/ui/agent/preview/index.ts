@@ -39,6 +39,12 @@ import type {
   StagedAttachment,
 } from "../types";
 import {
+  resetPreviewDiagnosticBundleHandlers,
+  runPreviewDiagnosticBundleExport,
+  runPreviewDiagnosticBundlePreview,
+  setPreviewDiagnosticBundleHandlers,
+} from "./diagnostics";
+import {
   formatPreviewExportContent,
   sanitizePreviewExportFileName,
 } from "./export";
@@ -136,6 +142,12 @@ import {
 } from "./workspaceFiles";
 
 export {
+  emitPreviewUpdateState,
+  resetPreviewUpdaterState,
+  seedPreviewUpdateState,
+  setPreviewUpdaterHandlers,
+} from "./updater";
+export {
   emitPreviewGitChangedEvent,
   emitPreviewTerminalExit,
   emitPreviewTerminalOutput,
@@ -159,8 +171,17 @@ export {
   seedPreviewTerminalShellInfo,
   seedPreviewWorkspaceFilePreviews,
   seedPreviewWorkspaceFiles,
+  setPreviewDiagnosticBundleHandlers,
   setPreviewProviderCatalogFetcher,
 };
+
+import {
+  runPreviewCheckForUpdates,
+  runPreviewDownloadUpdate,
+  runPreviewGetUpdateState,
+  runPreviewInstallUpdateAndRestart,
+  subscribePreviewUpdateState,
+} from "./updater";
 
 let previewSettings: DesktopSettings | null = null;
 const previewDragDropListeners = new Set<
@@ -418,6 +439,7 @@ export function resetPreviewSettings(): void {
   previewProbeInstanceOverride = null;
   previewPickTerminalShellOverride = null;
   previewUpdateSettingsOverride = null;
+  resetPreviewDiagnosticBundleHandlers();
 }
 
 // Applies a three-state SecretFieldPatch to an opaque preview secret reference without storing plaintext.
@@ -976,6 +998,15 @@ export const previewShellAdapter: ShellTransport = {
     logDir: null,
   }),
   openLocalLogDir: async () => {},
+  previewDiagnosticBundle: async () =>
+    runPreviewDiagnosticBundlePreview(detectBrowserPlatform()),
+  exportDiagnosticBundle: async () => runPreviewDiagnosticBundleExport(),
+  getUpdateState: async () => runPreviewGetUpdateState(),
+  checkForUpdates: async () => runPreviewCheckForUpdates(),
+  downloadUpdate: async () => runPreviewDownloadUpdate(),
+  installUpdateAndRestart: async (options) =>
+    runPreviewInstallUpdateAndRestart(options),
+  subscribeUpdateState: async (onState) => subscribePreviewUpdateState(onState),
   minimizeWindow: async () => {},
   toggleMaximizeWindow: async () => false,
   closeWindow: async () => {},

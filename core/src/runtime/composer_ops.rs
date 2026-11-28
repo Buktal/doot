@@ -9,8 +9,8 @@ use crate::{
     RuntimeError,
     attachments::{STAGED_FILE_TTL, STAGED_PART_TTL},
     model::{
-        AttachmentSweepReport, StageAttachmentInput, StagedAttachment,
-        WorkspaceFileSearchResponse, WorkspaceReference, WorkspaceReferenceValidation,
+        AttachmentSweepReport, StageAttachmentInput, StagedAttachment, WorkspaceFileSearchResponse,
+        WorkspaceReference, WorkspaceReferenceValidation,
     },
     workspace_files::validate_workspace_references as validate_workspace_references_sync,
 };
@@ -35,9 +35,7 @@ impl AgentRuntime {
             guard.search(&workspace_path, &query, force_rescan, limit)
         })
         .await
-        .map_err(|_| {
-            RuntimeError::Io(std::io::Error::other("workspace file search task failed"))
-        })?
+        .map_err(|_| RuntimeError::Io(std::io::Error::other("workspace file search task failed")))?
     }
 
     /// Batch-validates structured workspace references for `realpath` boundary, existence, and readability.

@@ -69,7 +69,10 @@ fn crud_keeps_secrets_out_of_settings_and_cleans_up_on_delete() {
     let disk_json = fs::read_to_string(dir.path().join(SETTINGS_FILE_NAME)).unwrap();
     for secret in ["tok-super-secret-env", "remote-server-pass-999"] {
         assert!(!dto_json.contains(secret), "secret leaked into IPC DTO");
-        assert!(!disk_json.contains(secret), "secret leaked into settings.json");
+        assert!(
+            !disk_json.contains(secret),
+            "secret leaked into settings.json"
+        );
     }
     assert!(dto_json.contains("visible-value"));
 
@@ -123,10 +126,12 @@ fn update_instance_supports_keep_set_and_clear_secret_patches() {
             accent_color: None,
             enabled: None,
             environment: None,
-            config: Some(ProviderDriverConfig::Antigravity(AntigravityInstanceConfig {
-                auth_method: AntigravityAuthMethod::GeminiApiKey,
-                ..AntigravityInstanceConfig::default()
-            })),
+            config: Some(ProviderDriverConfig::Antigravity(
+                AntigravityInstanceConfig {
+                    auth_method: AntigravityAuthMethod::GeminiApiKey,
+                    ..AntigravityInstanceConfig::default()
+                },
+            )),
             api_key: Some(SecretFieldPatch::Set {
                 value: "AIza-first-key-1234567890".into(),
             }),
@@ -278,8 +283,7 @@ fn step13_desktop_host_boundary_samples_64_cap_secret_rollback_and_zero_leakage(
         .filter_map(Result::ok)
         .count();
     assert_eq!(secret_files_at_64, 3);
-    let settings_before_overflow =
-        fs::read_to_string(dir.path().join(SETTINGS_FILE_NAME)).unwrap();
+    let settings_before_overflow = fs::read_to_string(dir.path().join(SETTINGS_FILE_NAME)).unwrap();
 
     let overflow_err = create_instance(
         &settings,

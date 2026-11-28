@@ -38,17 +38,16 @@ fn search_excludes_ignored_dirs_and_rescans_on_zero_hits() {
 
     // Create a brand-new file externally after the cache is warm; a non-empty query returning 0 hits must auto-rescan once.
     fs::write(root.join("src/newly_added_file.rs"), "// hi").unwrap();
-    let discovered = cache
-        .search(root, "newly_added_file", false, None)
-        .unwrap();
+    let discovered = cache.search(root, "newly_added_file", false, None).unwrap();
     assert!(discovered.rescanned);
     assert_eq!(discovered.entries.len(), 1);
-    assert_eq!(discovered.entries[0].relative_path, "src/newly_added_file.rs");
+    assert_eq!(
+        discovered.entries[0].relative_path,
+        "src/newly_added_file.rs"
+    );
 
     // Subsequent query hitting the freshly populated cache should NOT rescan again.
-    let cached_hit = cache
-        .search(root, "newly_added_file", false, None)
-        .unwrap();
+    let cached_hit = cache.search(root, "newly_added_file", false, None).unwrap();
     assert!(!cached_hit.rescanned);
     assert_eq!(cached_hit.entries.len(), 1);
 }
@@ -74,11 +73,24 @@ fn workspace_index_cache_enforces_lru_bound() {
     // Touch ws-0 so ws-1 becomes the LRU victim when inserting the 17th workspace.
     cache.search(&roots[0], "index", false, None).unwrap();
     cache
-        .search(&roots[WORKSPACE_INDEX_MAX_CACHED_WORKSPACES], "", false, None)
+        .search(
+            &roots[WORKSPACE_INDEX_MAX_CACHED_WORKSPACES],
+            "",
+            false,
+            None,
+        )
         .unwrap();
     assert_eq!(cache.indices.len(), WORKSPACE_INDEX_MAX_CACHED_WORKSPACES);
-    assert!(cache.indices.contains_key(&dunce::canonicalize(&roots[0]).unwrap()));
-    assert!(!cache.indices.contains_key(&dunce::canonicalize(&roots[1]).unwrap()));
+    assert!(
+        cache
+            .indices
+            .contains_key(&dunce::canonicalize(&roots[0]).unwrap())
+    );
+    assert!(
+        !cache
+            .indices
+            .contains_key(&dunce::canonicalize(&roots[1]).unwrap())
+    );
 }
 
 /// Verifies batch validation distinguishes valid files/dirs from missing, out-of-workspace, and unreadable references.
@@ -174,16 +186,28 @@ fn validate_distinguishes_valid_missing_out_of_workspace_and_unreadable() {
     assert_eq!(results[2].issue, Some(WorkspaceReferenceIssue::Missing));
 
     assert!(!results[3].valid);
-    assert_eq!(results[3].issue, Some(WorkspaceReferenceIssue::OutOfWorkspace));
+    assert_eq!(
+        results[3].issue,
+        Some(WorkspaceReferenceIssue::OutOfWorkspace)
+    );
 
     assert!(!results[4].valid);
-    assert_eq!(results[4].issue, Some(WorkspaceReferenceIssue::OutOfWorkspace));
+    assert_eq!(
+        results[4].issue,
+        Some(WorkspaceReferenceIssue::OutOfWorkspace)
+    );
 
     assert!(!results[5].valid);
-    assert_eq!(results[5].issue, Some(WorkspaceReferenceIssue::OutOfWorkspace));
+    assert_eq!(
+        results[5].issue,
+        Some(WorkspaceReferenceIssue::OutOfWorkspace)
+    );
 
     assert!(!results[6].valid);
-    assert_eq!(results[6].issue, Some(WorkspaceReferenceIssue::OutOfWorkspace));
+    assert_eq!(
+        results[6].issue,
+        Some(WorkspaceReferenceIssue::OutOfWorkspace)
+    );
 
     assert!(!results[7].valid);
     assert_eq!(results[7].issue, Some(WorkspaceReferenceIssue::Unreadable));
@@ -240,18 +264,23 @@ fn rejects_escaped_and_cyclic_symlinks_safely() {
             if status.is_ok_and(|s| s.success()) && cycle_status.is_ok_and(|s| s.success()) {
                 let mut cache = WorkspaceFileIndexCache::default();
                 let found = cache.search(&workspace, "", false, None).unwrap();
-                assert!(!found
-                    .entries
-                    .iter()
-                    .any(|entry| entry.relative_path.contains("escape_dir")));
-                assert!(!found
-                    .entries
-                    .iter()
-                    .any(|entry| entry.relative_path.contains("secret.txt")));
-                assert!(!found
-                    .entries
-                    .iter()
-                    .any(|entry| entry.relative_path.contains("cycle_parent/sub/cycle_parent")));
+                assert!(
+                    !found
+                        .entries
+                        .iter()
+                        .any(|entry| entry.relative_path.contains("escape_dir"))
+                );
+                assert!(
+                    !found
+                        .entries
+                        .iter()
+                        .any(|entry| entry.relative_path.contains("secret.txt"))
+                );
+                assert!(!found.entries.iter().any(|entry| {
+                    entry
+                        .relative_path
+                        .contains("cycle_parent/sub/cycle_parent")
+                }));
 
                 let validated = validate_workspace_references(
                     &workspace,

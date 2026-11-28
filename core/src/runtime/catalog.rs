@@ -482,15 +482,13 @@ impl AgentRuntime {
 
         // Release the runtime mutex while probing the external provider CLI so active turns stay responsive.
         let secret_values = normalized.runtime.secret_values.clone();
-        let probe_result = adapter
-            .list_catalog(resolved_workspace, normalized)
-            .await;
+        let probe_result = adapter.list_catalog(resolved_workspace, normalized).await;
 
         let mut state = self.inner.state.lock().await;
         let snapshot = match probe_result {
             Ok(catalog) => state.catalog_cache.record_probe_success(&key, catalog),
             Err(error) => {
-                let scrubbed = crate::turn::failure::redact_secrets_with_values(&error, &secret_values);
+                let scrubbed = crate::redaction::redact_secrets_with_values(&error, &secret_values);
                 state.catalog_cache.record_probe_error(&key, scrubbed)
             }
         };

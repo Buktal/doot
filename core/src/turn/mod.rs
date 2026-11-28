@@ -10,10 +10,11 @@ use uuid::Uuid;
 use crate::{
     diagnostics::ERROR_ID_PREFIX,
     model::{FailureDetail, ToolCallStatus, Turn, TurnItem, TurnItemDetail, TurnStatus},
+    redaction::redact_secrets,
 };
 
 use self::{
-    failure::{DEFAULT_TURN_FAILURE_SUMMARY, build_failure_detail, redact_secrets},
+    failure::{DEFAULT_TURN_FAILURE_SUMMARY, build_failure_detail},
     terminal::{
         MAX_SNAPSHOT_PREVIEW_BYTES, truncate_ansi_tail, truncate_optional_head, truncate_utf8_head,
     },
@@ -22,7 +23,7 @@ use self::{
 pub use self::live::{STREAM_BATCH_INTERVAL, STREAM_CHECKPOINT_INTERVAL, StreamingConfig};
 pub use self::terminal::{
     MAX_SNAPSHOT_PREVIEW_BYTES as SNAPSHOT_PREVIEW_BYTES_LIMIT, MAX_STRUCTURED_ITEM_BYTES,
-    MAX_TOOL_OUTPUT_BYTES,
+    MAX_TOOL_OUTPUT_BYTES, truncate_utf8_head as truncate_utf8_head_str,
 };
 
 /// Returns the deterministic item identifier synthesized for a legacy M1 plain-text turn response.

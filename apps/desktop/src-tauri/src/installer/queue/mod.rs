@@ -42,7 +42,10 @@ pub type EventSink = Arc<dyn Fn(ProviderInstallProgressEvent) + Send + Sync>;
 /// Post-success hook invoked after an install or upgrade succeeds to invalidate cached probes/catalogs
 /// and optionally return a freshly probed `ProviderStatus`.
 pub type PostSuccessHook = Arc<
-    dyn Fn(BuiltinDriver, Option<String>) -> Pin<Box<dyn Future<Output = Option<ProviderStatus>> + Send>>
+    dyn Fn(
+            BuiltinDriver,
+            Option<String>,
+        ) -> Pin<Box<dyn Future<Output = Option<ProviderStatus>> + Send>>
         + Send
         + Sync,
 >;
@@ -87,8 +90,7 @@ impl TaskPlanResolver for DefaultPlanResolver {
                     Ok(ResolvedExecution::Run(cmd))
                 }
                 InstallAction::Upgrade => {
-                    let classified =
-                        resolve_upgrade_plan(driver, configured_binary.as_deref())?;
+                    let classified = resolve_upgrade_plan(driver, configured_binary.as_deref())?;
                     if let Some(guidance) = classified.manual_guidance {
                         return Ok(ResolvedExecution::ManualOnly(guidance));
                     }
@@ -359,11 +361,7 @@ impl InstallerEngine {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let active = state.active.as_ref().map(|job| job.summary.clone());
-        let queued = state
-            .queued
-            .iter()
-            .map(|job| job.summary.clone())
-            .collect();
+        let queued = state.queued.iter().map(|job| job.summary.clone()).collect();
         let (recent, log_lines, log_truncated) = if let Some(ref active_job) = state.active {
             let collector = active_job
                 .collector

@@ -150,11 +150,11 @@ impl IpcSubscriptions {
 
     /// Credits acknowledged renderer bytes to an active terminal subscription if still registered.
     pub(crate) fn ack_terminal(&self, subscription_id: Uuid, acked_bytes: usize) {
-        let credit = self
-            .terminal_streams
-            .lock()
-            .ok()
-            .and_then(|terminals| terminals.get(&subscription_id).map(|e| Arc::clone(&e.credit)));
+        let credit = self.terminal_streams.lock().ok().and_then(|terminals| {
+            terminals
+                .get(&subscription_id)
+                .map(|e| Arc::clone(&e.credit))
+        });
         if let Some(credit) = credit {
             credit.ack(acked_bytes);
         }
@@ -217,13 +217,16 @@ pub async fn agent_probe(
 pub async fn agent_probe_instance(
     window: WebviewWindow,
     runtime: State<'_, AgentRuntime>,
+    probe_cache: State<'_, crate::diagnostics_bundle_ipc::ProviderProbeSummaryCache>,
     instance_id: String,
 ) -> Result<ProviderStatus, String> {
     require_main_window(&window).map_err(str::to_string)?;
-    runtime
+    let status = runtime
         .probe_instance(&instance_id)
         .await
-        .map_err(ipc_error)
+        .map_err(ipc_error)?;
+    probe_cache.record(&instance_id, &status);
+    Ok(status)
 }
 
 /// Returns the cached or freshly probed model and native slash-command catalog for one provider + workspace.

@@ -122,7 +122,12 @@ async fn invalidate_and_reprobe(
         .map(str::trim)
         .filter(|id| !id.is_empty())
         .map(str::to_string)
-        .or_else(|| driver.driver_kind().default_instance_id().map(str::to_string));
+        .or_else(|| {
+            driver
+                .driver_kind()
+                .default_instance_id()
+                .map(str::to_string)
+        });
 
     if let Some(target_id) = probe_target {
         runtime.probe_instance(&target_id).await.ok()
@@ -206,9 +211,12 @@ pub fn start_provider_install(
     let builtin = BuiltinDriver::parse(&driver)?;
     let (normalized_id, configured_binary) =
         resolve_instance_binary(app, builtin, instance_id.as_deref())?;
-    installer
-        .engine
-        .enqueue(builtin, normalized_id, InstallAction::Install, configured_binary)
+    installer.engine.enqueue(
+        builtin,
+        normalized_id,
+        InstallAction::Install,
+        configured_binary,
+    )
 }
 
 /// Enqueues a high-confidence in-place upgrade task on the global serial installer queue.
@@ -225,9 +233,12 @@ pub fn start_provider_upgrade(
     let builtin = BuiltinDriver::parse(&driver)?;
     let (normalized_id, configured_binary) =
         resolve_instance_binary(app, builtin, instance_id.as_deref())?;
-    installer
-        .engine
-        .enqueue(builtin, normalized_id, InstallAction::Upgrade, configured_binary)
+    installer.engine.enqueue(
+        builtin,
+        normalized_id,
+        InstallAction::Upgrade,
+        configured_binary,
+    )
 }
 
 /// Cancels a queued or active installer task by ID, terminating its process tree when active.

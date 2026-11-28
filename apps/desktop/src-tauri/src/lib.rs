@@ -3,6 +3,7 @@
 
 mod antigravity_auth;
 mod codex_auth_watcher;
+mod diagnostics_bundle_ipc;
 mod exit;
 mod fs_atomic;
 mod git_ipc;
@@ -16,6 +17,8 @@ mod settings;
 mod shell_ipc;
 mod startup;
 mod terminal_ipc;
+mod updater;
+mod updater_ipc;
 mod window_state;
 mod workspace_files_ipc;
 
@@ -27,11 +30,15 @@ pub fn run() {
         .manage(exit::ExitCoordinator::default())
         .manage(antigravity_auth::AntigravityAuthManager::default())
         .manage(installer::InstallerManager::default())
+        .manage(diagnostics_bundle_ipc::DiagnosticBundlePreviewCache::default())
+        .manage(diagnostics_bundle_ipc::ProviderProbeSummaryCache::default())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             startup::activate(app)
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             startup::initialize(app.handle());
             Ok(())
@@ -63,6 +70,12 @@ pub fn run() {
             installer::get_provider_install_status,
             shell_ipc::shell_host_info,
             shell_ipc::shell_open_log_dir,
+            diagnostics_bundle_ipc::shell_preview_diagnostic_bundle,
+            diagnostics_bundle_ipc::shell_export_diagnostic_bundle,
+            updater_ipc::shell_get_update_state,
+            updater_ipc::shell_check_for_updates,
+            updater_ipc::shell_download_update,
+            updater_ipc::shell_install_update_and_restart,
             shell_ipc::shell_pick_provider_executable,
             shell_ipc::shell_pick_workspace_directory,
             shell_ipc::shell_pick_attachments,

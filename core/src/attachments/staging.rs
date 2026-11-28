@@ -133,7 +133,9 @@ fn normalize_staged_id(requested: Option<String>) -> Result<String, RuntimeError
         _ => format!("pending-{}", Uuid::new_v4()),
     };
     if !is_safe_attachment_id(&id) {
-        return Err(RuntimeError::AttachmentInvalid("无效的暂存附件标识符".into()));
+        return Err(RuntimeError::AttachmentInvalid(
+            "无效的暂存附件标识符".into(),
+        ));
     }
     Ok(id)
 }
@@ -255,7 +257,9 @@ fn stage_local_file(
         _ => RuntimeError::Io(err),
     })?;
     if !meta.is_file() {
-        return Err(RuntimeError::AttachmentInvalid("仅支持添加常规文件作为附件".into()));
+        return Err(RuntimeError::AttachmentInvalid(
+            "仅支持添加常规文件作为附件".into(),
+        ));
     }
     if meta.len() > MAX_TURN_ATTACHMENTS_TOTAL_BYTES {
         return Err(RuntimeError::AttachmentSizeLimitExceeded);

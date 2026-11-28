@@ -252,7 +252,8 @@ impl WriteLeaseRegistry {
             }
         } else {
             slot.holder = Some(LeaseHolder { thread_id, turn_id });
-            self.held_by_thread.insert(thread_id, (identity_key, turn_id));
+            self.held_by_thread
+                .insert(thread_id, (identity_key, turn_id));
             LeaseAcquisition::Acquired
         }
     }
@@ -426,16 +427,15 @@ mod tests {
 
         // Active Agent lease in a subdirectory blocks acquiring an external lease at `repo_root`.
         assert_eq!(
-            registry.acquire_or_enqueue(
-                "/tmp/repo/packages/app".into(),
-                t1,
-                turn1,
-                dummy_input()
-            ),
+            registry.acquire_or_enqueue("/tmp/repo/packages/app".into(), t1, turn1, dummy_input()),
             LeaseAcquisition::Acquired
         );
         assert!(registry.has_overlapping_agent_holder("/tmp/repo"));
-        assert!(registry.try_acquire_external_lease("/tmp/repo".into()).is_none());
+        assert!(
+            registry
+                .try_acquire_external_lease("/tmp/repo".into())
+                .is_none()
+        );
 
         // Releasing Agent turn allows acquiring the transient external lease at `repo_root`.
         registry.release_holder(t1, Some(turn1));
@@ -445,21 +445,11 @@ mod tests {
 
         // While the external lease is held, Agent turns in `packages/app` queue behind it in FIFO order.
         assert!(matches!(
-            registry.acquire_or_enqueue(
-                "/tmp/repo/packages/app".into(),
-                t1,
-                turn1,
-                dummy_input()
-            ),
+            registry.acquire_or_enqueue("/tmp/repo/packages/app".into(), t1, turn1, dummy_input()),
             LeaseAcquisition::Queued { position: 1, .. }
         ));
         assert!(matches!(
-            registry.acquire_or_enqueue(
-                "/tmp/repo/packages/app".into(),
-                t2,
-                turn2,
-                dummy_input()
-            ),
+            registry.acquire_or_enqueue("/tmp/repo/packages/app".into(), t2, turn2, dummy_input()),
             LeaseAcquisition::Queued { position: 2, .. }
         ));
 

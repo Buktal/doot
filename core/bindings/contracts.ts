@@ -73,6 +73,66 @@ export type CreateTerminalInput = { workspaceId: string, cwd: string | null, she
 export type DeleteThreadResult = { threadId: string, stoppedActiveTurn: boolean, closedPendingInteractions: number, reclaimedPages: number, };
 
 /**
+ * Streaming byte progress reported while downloading an update artifact.
+ */
+export type DesktopUpdateDownloadProgress = { downloadedBytes: number, totalBytes: number | null, percent: number | null, };
+
+/**
+ * Phase in which the most recent recoverable desktop updater failure occurred.
+ */
+export type DesktopUpdateErrorContext = "check" | "download" | "verify" | "install";
+
+/**
+ * Result returned when the UI requests installing a verified update and restarting Doot.
+ */
+export type DesktopUpdateInstallOutcome = { "kind": "needs_confirmation", activeTurns: number, pendingApprovals: number, summary: RuntimeExitSummary, } | { "kind": "started", state: DesktopUpdateState, } | { "kind": "failed", state: DesktopUpdateState, };
+
+/**
+ * Packaging format detected for the running desktop binary.
+ */
+export type DesktopUpdatePackagingKind = "nsis" | "dmg" | "appimage" | "deb" | "dev" | "unknown";
+
+/**
+ * Complete host-owned snapshot of the desktop auto-updater state pushed to the renderer.
+ */
+export type DesktopUpdateState = { status: DesktopUpdateStatus, currentVersion: string, availableVersion: string | null, downloadedVersion: string | null, releaseNotes: string | null, releaseDate: string | null, downloadUrl: string | null, inAppUpdateSupported: boolean, packagingKind: DesktopUpdatePackagingKind, checkedAt: string | null, downloadProgress: DesktopUpdateDownloadProgress | null, message: string | null, errorContext: DesktopUpdateErrorContext | null, errorId: string | null, canRetry: boolean, endpointOverridden: boolean, };
+
+/**
+ * Explicit lifecycle state of the desktop auto-updater state machine.
+ */
+export type DesktopUpdateStatus = "disabled" | "idle" | "checking" | "up-to-date" | "available" | "downloading" | "downloaded" | "preparing" | "installing" | "error";
+
+/**
+ * Outcome returned by the host after the user confirms or cancels saving the diagnostic `.zip`.
+ */
+export type DiagnosticBundleExportResult = { saved: boolean, filePath: string | null, bytesWritten: number, truncated: boolean, includedEvents: number, omittedEvents: number, };
+
+/**
+ * Size metadata for one whitelisted file entry inside the diagnostic `.zip` archive.
+ */
+export type DiagnosticBundleFileEntry = { path: string, uncompressedBytes: number, compressedBytes: number, };
+
+/**
+ * Bounded redacted text excerpt shown in the pre-export preview dialog for one archive file.
+ */
+export type DiagnosticBundleFileExcerpt = { path: string, content: string, truncated: boolean, totalBytes: number, };
+
+/**
+ * Full pre-export preview payload surfaced to the desktop UI before the user confirms saving `.zip`.
+ */
+export type DiagnosticBundlePreview = { schemaVersion: number, generatedAtMs: number, appVersion: string, runId: string, suggestedFileName: string, maxBytes: number, totalCompressedBytes: number, totalUncompressedBytes: number, truncated: boolean, includedEvents: number, omittedEvents: number, includedErrorWarnEvents: number, omittedErrorWarnEvents: number, includedTimeRange: DiagnosticBundleTimeRange | null, files: Array<DiagnosticBundleFileEntry>, excludedStores: Array<string>, redactionSummary: DiagnosticBundleRedactionSummary, excerpts: Array<DiagnosticBundleFileExcerpt>, };
+
+/**
+ * Aggregated redaction counters and active privacy rules recorded in `manifest.json` and previews.
+ */
+export type DiagnosticBundleRedactionSummary = { secretReplacements: number, homePathReplacements: number, workspacePathReplacements: number, sensitiveFieldReplacements: number, rules: Array<string>, };
+
+/**
+ * Inclusive millisecond Unix timestamp range covered by included log events.
+ */
+export type DiagnosticBundleTimeRange = { startMs: number, endMs: number, };
+
+/**
  * Thread-level structured execution plan persisted across turns.
  */
 export type ExecutionPlan = { explanation: string | null, steps: Array<PlanStep>, updatedAt: number, };

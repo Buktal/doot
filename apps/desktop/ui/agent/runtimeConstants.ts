@@ -1,6 +1,7 @@
 /**
  * Single frontend mirror of Rust runtime capacity bounds, quota thresholds, and error summaries.
- * Mirrors `core/src/error.rs`, `core/src/terminal/model.rs`, `core/src/storage/{history,search_query,threads}.rs`, and `core/src/runtime/quota.rs`.
+ * Mirrors `core/src/error.rs`, `core/src/terminal/model.rs`, `core/src/storage/{history,search_query,threads}.rs`,
+ * `core/src/runtime/quota.rs`, `core/src/diagnostics_bundle/model.rs`, and `core/src/updater.rs`.
  */
 
 /** Sentinel reason returned outside the desktop WebView so UI renders a localized message. */
@@ -110,3 +111,19 @@ export const TERMINAL_GLOBAL_LIMIT_ERROR_CODE = "[DOOT_TERMINAL_GLOBAL_LIMIT]";
 /** Mirrored from core/src/error.rs::TERMINAL_WRITE_TOO_LARGE_ERROR_CODE. */
 export const TERMINAL_WRITE_TOO_LARGE_ERROR_CODE =
   "[DOOT_TERMINAL_WRITE_TOO_LARGE]";
+
+/** Mirrored from core/src/diagnostics_bundle/model.rs::DIAGNOSTIC_BUNDLE_MAX_BYTES (10 MiB). */
+export const DIAGNOSTIC_BUNDLE_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Mirrored from core/src/diagnostics_bundle/model.rs::DIAGNOSTIC_BUNDLE_PREVIEW_MAX_EXCERPT_BYTES (32 KiB). */
+export const DIAGNOSTIC_BUNDLE_PREVIEW_MAX_EXCERPT_BYTES = 32 * 1024;
+
+/** Mirrored from core/src/updater.rs::UPDATER_STATE_EVENT. */
+export const UPDATER_STATE_EVENT = "doot://updater-state";
+
+/** Mirrored from core/src/updater.rs::AUTO_UPDATE_STARTUP_DELAY_MS (15 seconds). */
+export const AUTO_UPDATE_STARTUP_DELAY_MS = 15_000;
+
+/** Mirrored from core/src/updater.rs::DEFAULT_RELEASES_PAGE_URL. */
+export const DEFAULT_RELEASES_PAGE_URL =
+  "https://github.com/Buktal/Doot/releases/latest";

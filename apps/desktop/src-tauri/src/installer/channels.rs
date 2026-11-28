@@ -247,11 +247,7 @@ pub fn build_npm_global_install_command(
     });
     CommandSpec {
         program,
-        args: vec![
-            "install".into(),
-            "-g".into(),
-            format!("{package}@latest"),
-        ],
+        args: vec!["install".into(), "-g".into(), format!("{package}@latest")],
         env: Vec::new(),
         prepend_path_dir,
         display_summary: display_summary.into(),
@@ -429,7 +425,10 @@ mod tests {
     #[test]
     fn builds_windows_official_install_channels_for_all_five_builtins() {
         let cases = [
-            (BuiltinDriver::Claude, "irm https://claude.ai/install.ps1 | iex"),
+            (
+                BuiltinDriver::Claude,
+                "irm https://claude.ai/install.ps1 | iex",
+            ),
             (
                 BuiltinDriver::Antigravity,
                 "irm https://antigravity.google/cli/install.ps1 | iex",
@@ -474,7 +473,10 @@ mod tests {
         );
         assert_eq!(unix.program, "bash");
         assert!(unix.args[1].contains("https://chatgpt.com/codex/install.sh"));
-        assert!(unix.env.contains(&("CODEX_NON_INTERACTIVE".into(), "1".into())));
+        assert!(
+            unix.env
+                .contains(&("CODEX_NON_INTERACTIVE".into(), "1".into()))
+        );
         assert!(
             unix.env
                 .contains(&("CODEX_INSTALL_DIR".into(), "/home/dev/.local/bin".into()))
@@ -492,7 +494,10 @@ mod tests {
         assert_eq!(win.program, "powershell.exe");
         let decoded = decode_utf16le_base64(&win.args[5]);
         assert!(decoded.contains("$env:CODEX_NON_INTERACTIVE = '1'"));
-        assert!(decoded.contains(r"$env:CODEX_INSTALL_DIR = 'C:\Users\dev''s\Programs\OpenAI\Codex\bin'"));
+        assert!(
+            decoded
+                .contains(r"$env:CODEX_INSTALL_DIR = 'C:\Users\dev''s\Programs\OpenAI\Codex\bin'")
+        );
         assert!(decoded.contains(r"$env:CODEX_HOME = 'C:\Users\dev''s\.codex'"));
     }
 }
