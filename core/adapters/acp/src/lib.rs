@@ -77,11 +77,16 @@ impl ProviderAdapter for AcpAdapter {
         workspace: std::path::PathBuf,
         settings: ProviderSettings,
     ) -> ProviderFuture<Result<ProviderCatalog, String>> {
-        if let Some(custom) = self.flavor.list_catalog(workspace.clone(), settings.clone()) {
+        if let Some(custom) = self
+            .flavor
+            .list_catalog(workspace.clone(), settings.clone())
+        {
             return custom;
         }
         let flavor = self.flavor.clone();
-        Box::pin(async move { catalog::run_list_catalog(flavor.as_ref(), workspace, settings).await })
+        Box::pin(
+            async move { catalog::run_list_catalog(flavor.as_ref(), workspace, settings).await },
+        )
     }
 
     fn connect(&self, context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>> {

@@ -236,9 +236,15 @@ impl AcpConversation {
             self.flavor
                 .on_session_modes_observed(&self.context.settings, &opened.available_modes);
         }
-        let mut parsed =
-            extract_catalog_from_config_options(opened.config_options.as_deref(), self.supports_vision);
-        merge_generic_acp_custom_models(&mut parsed.models, &self.context.settings, self.supports_vision);
+        let mut parsed = extract_catalog_from_config_options(
+            opened.config_options.as_deref(),
+            self.supports_vision,
+        );
+        merge_generic_acp_custom_models(
+            &mut parsed.models,
+            &self.context.settings,
+            self.supports_vision,
+        );
         self.model_config_id = parsed.model_config_id;
         self.thought_config_id = parsed.thought_config_id;
         self.applied_model_id = parsed.current_model_id.clone();
@@ -296,8 +302,13 @@ impl AcpConversation {
         // reopen the session via resume/load so the agent restores its default session state.
         if (model_reset_failed || effort_reset_failed)
             && let Some(native_id) = self.session.as_ref().map(|s| s.session_id().to_string())
-            && let Ok(reopened) =
-                restore(&self.cx, &native_id, &self.context.workspace, &self.capabilities).await
+            && let Ok(reopened) = restore(
+                &self.cx,
+                &native_id,
+                &self.context.workspace,
+                &self.capabilities,
+            )
+            .await
         {
             let _ = self.apply_opened_session(reopened, false).await;
             self.sync_acp_session_mode().await;
@@ -325,9 +336,12 @@ impl AcpConversation {
                 open.session_id().clone(),
                 SessionModeId::from(target_mode.clone()),
             );
-            if timeout(Duration::from_secs(5), self.cx.send_request(req).block_task())
-                .await
-                .is_ok_and(|res| res.is_ok())
+            if timeout(
+                Duration::from_secs(5),
+                self.cx.send_request(req).block_task(),
+            )
+            .await
+            .is_ok_and(|res| res.is_ok())
             {
                 self.applied_acp_mode = Some(target_mode);
             }
@@ -359,7 +373,12 @@ impl AcpConversation {
             config_id,
             SessionConfigOptionValue::value_id(target_model.clone()),
         );
-        match timeout(Duration::from_secs(5), self.cx.send_request(req).block_task()).await {
+        match timeout(
+            Duration::from_secs(5),
+            self.cx.send_request(req).block_task(),
+        )
+        .await
+        {
             Ok(Ok(resp)) => {
                 self.applied_model_id = Some(target_model);
                 self.model_overridden = requested.is_some();
@@ -401,7 +420,12 @@ impl AcpConversation {
             config_id,
             SessionConfigOptionValue::value_id(target_effort.clone()),
         );
-        match timeout(Duration::from_secs(5), self.cx.send_request(req).block_task()).await {
+        match timeout(
+            Duration::from_secs(5),
+            self.cx.send_request(req).block_task(),
+        )
+        .await
+        {
             Ok(Ok(resp)) => {
                 self.applied_effort = Some(target_effort);
                 self.effort_overridden = requested.is_some();
@@ -499,9 +523,9 @@ impl AcpConversation {
     ) -> Result<(), agent_client_protocol::Error> {
         if let Some(responder) = self.pending.remove(&request_id) {
             let outcome = match reply {
-                InteractionReply::Choose { option_id } => RequestPermissionOutcome::Selected(
-                    SelectedPermissionOutcome::new(option_id),
-                ),
+                InteractionReply::Choose { option_id } => {
+                    RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(option_id))
+                }
                 _ => RequestPermissionOutcome::Cancelled,
             };
             responder.respond(RequestPermissionResponse::new(outcome))?;
@@ -534,9 +558,7 @@ impl AcpConversation {
         message: v1::SessionMessage,
     ) -> Result<bool, agent_client_protocol::Error> {
         match message {
-            v1::SessionMessage::PromptResponse(result) => {
-                self.handle_prompt_response(result).await
-            }
+            v1::SessionMessage::PromptResponse(result) => self.handle_prompt_response(result).await,
             v1::SessionMessage::Message(dispatch) => {
                 let mut update_opt: Option<SessionUpdate> = None;
                 let mut perm_opt: Option<(
@@ -552,8 +574,8 @@ impl AcpConversation {
                     .if_request(
                         async |request: RequestPermissionRequest,
                                responder: agent_client_protocol::Responder<
-                                   RequestPermissionResponse,
-                               >| {
+                            RequestPermissionResponse,
+                        >| {
                             perm_opt = Some((request, responder));
                             Ok(())
                         },

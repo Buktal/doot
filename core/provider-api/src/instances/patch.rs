@@ -7,10 +7,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::{
-    AcpDistributionKind, MAX_ACP_COMMAND_ARGS, MAX_CONFIG_PATH_LEN,
-    MAX_CUSTOM_MODELS_PER_INSTANCE, MAX_DISPLAY_NAME_CHARS, MAX_ENV_VAR_NAME_LEN,
-    MAX_ENV_VARS_PER_INSTANCE, MAX_INSTANCE_ID_LEN, ProviderAccentColor, ProviderDriverConfig,
-    ProviderDriverKind, ProviderInstanceConfig, SECRET_REF_PREFIX, default_true,
+    AcpDistributionKind, MAX_ACP_COMMAND_ARGS, MAX_CONFIG_PATH_LEN, MAX_CUSTOM_MODELS_PER_INSTANCE,
+    MAX_DISPLAY_NAME_CHARS, MAX_ENV_VAR_NAME_LEN, MAX_ENV_VARS_PER_INSTANCE, MAX_INSTANCE_ID_LEN,
+    ProviderAccentColor, ProviderDriverConfig, ProviderDriverKind, ProviderInstanceConfig,
+    SECRET_REF_PREFIX, default_true,
 };
 use crate::{CONTRACTS_FILE, ProviderSettings};
 

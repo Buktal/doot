@@ -8,7 +8,10 @@ use crate::ProviderSettings;
 fn default_builtin_instances_seed_five_builtins_and_no_acp() {
     let defaults = default_builtin_instances();
     let keys: Vec<&str> = defaults.keys().map(String::as_str).collect();
-    assert_eq!(keys, vec!["antigravity", "claude", "codex", "opencode", "pi"]);
+    assert_eq!(
+        keys,
+        vec!["antigravity", "claude", "codex", "opencode", "pi"]
+    );
     assert!(!defaults.contains_key("acp"));
     for instance in defaults.values() {
         assert!(instance.enabled);
@@ -68,7 +71,10 @@ fn provider_settings_never_exposes_runtime_secrets_in_debug_or_sanitized() {
         "AIza-ultra-secret-key",
         "tok-super-secret",
     ] {
-        assert!(!debug.contains(secret), "secret leaked into Debug: {secret}");
+        assert!(
+            !debug.contains(secret),
+            "secret leaked into Debug: {secret}"
+        );
     }
 
     let sanitized = settings.sanitized();

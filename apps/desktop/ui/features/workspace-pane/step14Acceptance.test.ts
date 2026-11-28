@@ -347,10 +347,9 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
     });
     await r1;
     expect(store.getState().refreshNonce).toBe(2);
+    const refreshedPreview = store.getState().preview;
     expect(
-      store.getState().preview?.kind === "text"
-        ? store.getState().preview.content
-        : "",
+      refreshedPreview?.kind === "text" ? refreshedPreview.content : "",
     ).toContain("#5");
 
     // 3. Clearing selection cancels any in-flight preview cleanly.

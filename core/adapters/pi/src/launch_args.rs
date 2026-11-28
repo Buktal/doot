@@ -260,7 +260,9 @@ fn tokenize_cli_args(raw: &str) -> Result<Vec<String>, String> {
     }
 
     if let Some(open) = quote {
-        return Err(format!("Pi launch arguments contain an unmatched {open} quote."));
+        return Err(format!(
+            "Pi launch arguments contain an unmatched {open} quote."
+        ));
     }
     if has_token {
         tokens.push(current);

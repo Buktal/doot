@@ -81,9 +81,13 @@ impl ProbeError {
             "检测到 {target} 为不受支持的 OpenCode 1.x（{detected_version}），请升级至 OpenCode 2.x（可运行 `opencode upgrade` 或在 Doot 设置中一键升级）"
         );
         let detail = if is_remote {
-            format!("远端服务版本 {detected_version} 属于 1.x 协议代际，Doot 仅支持 OpenCode 2.x 原生 HTTP/SSE 协议。")
+            format!(
+                "远端服务版本 {detected_version} 属于 1.x 协议代际，Doot 仅支持 OpenCode 2.x 原生 HTTP/SSE 协议。"
+            )
         } else {
-            format!("当前可执行文件版本 {detected_version} 属于 1.x 协议代际，Doot 仅支持 OpenCode 2.x。")
+            format!(
+                "当前可执行文件版本 {detected_version} 属于 1.x 协议代际，Doot 仅支持 OpenCode 2.x。"
+            )
         };
         Self {
             message: message.clone(),
@@ -181,7 +185,7 @@ impl Endpoint {
     ) -> Result<Value, String> {
         self.call_raw(method, parts, &[], body, Duration::from_secs(15))
             .await
-            .map(|value| unwrap_data_envelope(value))
+            .map(unwrap_data_envelope)
             .map_err(HttpError::into_message)
     }
 
@@ -461,8 +465,8 @@ async fn launch_local_v2_server(
         .map_err(ProbeError::message)?;
     validate_v2_semver(&cli_version, false)?;
 
-    let listener =
-        TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| ProbeError::message(e.to_string()))?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .map_err(|e| ProbeError::message(e.to_string()))?;
     let port = listener
         .local_addr()
         .map_err(|e| ProbeError::message(e.to_string()))?
@@ -613,7 +617,13 @@ fn compute_env_fingerprint(entries: &[(String, String)]) -> String {
     sorted.sort_unstable();
     let mut hash: u64 = 0xcbf29ce484222325;
     for (k, v) in sorted {
-        for byte in k.as_bytes().iter().chain([&0u8]).chain(v.as_bytes()).chain([&0xffu8]) {
+        for byte in k
+            .as_bytes()
+            .iter()
+            .chain([&0u8])
+            .chain(v.as_bytes())
+            .chain([&0xffu8])
+        {
             hash ^= u64::from(*byte);
             hash = hash.wrapping_mul(0x100000001b3);
         }
@@ -666,9 +676,7 @@ fn opencode_native_bin_dir() -> Option<PathBuf> {
 /// Checks whether a `Url` targets a loopback host so local requests bypass external proxies.
 fn is_loopback_url(url: &Url) -> bool {
     matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
-        || url
-            .host_str()
-            .is_some_and(|host| host.starts_with("127."))
+        || url.host_str().is_some_and(|host| host.starts_with("127."))
 }
 
 /// Checks whether an HTTP response declares a JSON `Content-Type` header.

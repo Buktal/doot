@@ -302,7 +302,11 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
     // Activate Agent conversation projection stream on the same preview transport.
     const projectionStore = createThreadProjectionStore({
       fetchThreadSnapshot: previewAgentAdapter.fetchThreadSnapshot,
-      getThreadHistoryPage: previewAgentAdapter.getThreadHistoryPage,
+      getThreadHistoryPage: (params) =>
+        previewAgentAdapter.getThreadHistoryPage({
+          ...params,
+          direction: params.direction ?? "older",
+        }),
       getThreadHistoryAroundTurn:
         previewAgentAdapter.getThreadHistoryAroundTurn,
       getTurnItemDetail: previewAgentAdapter.getTurnItemDetail,
@@ -350,7 +354,6 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
     );
     pushPreviewStreamMessage(SAMPLE_THREAD.id, {
       type: "event",
-      threadId: SAMPLE_THREAD.id,
       seq: 2,
       change: {
         type: "turnAdded",
@@ -358,6 +361,10 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
           id: "turn-iso-1",
           prompt: "check isolation",
           status: "running",
+          permissionMode: "read_only",
+          attachments: [],
+          references: [],
+          queue: null,
           response: "",
           items: [],
           error: null,
@@ -369,7 +376,6 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
     });
     pushPreviewStreamMessage(SAMPLE_THREAD.id, {
       type: "event",
-      threadId: SAMPLE_THREAD.id,
       seq: 3,
       change: {
         type: "textDelta",
@@ -380,7 +386,6 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
     });
     pushPreviewStreamMessage(SAMPLE_THREAD.id, {
       type: "event",
-      threadId: SAMPLE_THREAD.id,
       seq: 4,
       change: {
         type: "turnState",

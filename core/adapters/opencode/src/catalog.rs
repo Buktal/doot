@@ -31,7 +31,9 @@ pub(crate) async fn run_list_catalog(
 ) -> Result<ProviderCatalog, String> {
     let (api, _owned_server) = if let Some(url) = http::effective_server_url(&settings) {
         let api = Endpoint::external(url, settings.runtime.server_password.as_deref())?;
-        api.probe_v2_version().await.map_err(|error| error.message)?;
+        api.probe_v2_version()
+            .await
+            .map_err(|error| error.message)?;
         (api, None)
     } else {
         let server = http::acquire_local_server(servers, &settings, &workspace)
@@ -45,7 +47,13 @@ pub(crate) async fn run_list_catalog(
         .map(|dir| vec![("location[directory]", dir)])
         .unwrap_or_default();
 
-    let models_future = api.call_raw(Method::GET, &["api", "model"], &query, None, MODEL_LIST_TIMEOUT);
+    let models_future = api.call_raw(
+        Method::GET,
+        &["api", "model"],
+        &query,
+        None,
+        MODEL_LIST_TIMEOUT,
+    );
     let providers_future = api.call_raw(
         Method::GET,
         &["api", "provider"],
@@ -112,12 +120,16 @@ pub(crate) fn parse_model_ref(
 ) -> Result<Value, String> {
     let trimmed = model_id.trim();
     let Some((provider_id, id)) = trimmed.split_once('/') else {
-        return Err(format!("OpenCode 模型标识必须采用 provider/model 格式：{trimmed}"));
+        return Err(format!(
+            "OpenCode 模型标识必须采用 provider/model 格式：{trimmed}"
+        ));
     };
     let provider_id = provider_id.trim();
     let id = id.trim();
     if provider_id.is_empty() || id.is_empty() {
-        return Err(format!("OpenCode 模型标识必须采用 provider/model 格式：{trimmed}"));
+        return Err(format!(
+            "OpenCode 模型标识必须采用 provider/model 格式：{trimmed}"
+        ));
     }
     let mut obj = json!({
         "providerID": provider_id,
@@ -132,12 +144,19 @@ pub(crate) fn parse_model_ref(
 /// Extracts provider display names keyed by `provider.id` from `GET /api/provider`.
 fn parse_provider_names(payload: &Value) -> HashMap<String, String> {
     let mut map = HashMap::new();
-    let Some(entries) = payload.get("data").and_then(Value::as_array).or_else(|| payload.as_array())
+    let Some(entries) = payload
+        .get("data")
+        .and_then(Value::as_array)
+        .or_else(|| payload.as_array())
     else {
         return map;
     };
     for entry in entries {
-        let Some(id) = entry["id"].as_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(id) = entry["id"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             continue;
         };
         let Some(name) = entry["name"]
@@ -157,7 +176,10 @@ pub(crate) fn parse_models(
     payload: &Value,
     provider_names: &HashMap<String, String>,
 ) -> Vec<ModelInfo> {
-    let Some(entries) = payload.get("data").and_then(Value::as_array).or_else(|| payload.as_array())
+    let Some(entries) = payload
+        .get("data")
+        .and_then(Value::as_array)
+        .or_else(|| payload.as_array())
     else {
         return Vec::new();
     };
@@ -203,9 +225,10 @@ pub(crate) fn parse_models(
         let supports_vision = entry["capabilities"]["input"]
             .as_array()
             .is_some_and(|inputs| {
-                inputs
-                    .iter()
-                    .any(|item| item.as_str().is_some_and(|v| v.eq_ignore_ascii_case("image")))
+                inputs.iter().any(|item| {
+                    item.as_str()
+                        .is_some_and(|v| v.eq_ignore_ascii_case("image"))
+                })
             });
         let effort_levels: Vec<String> = entry["variants"]
             .as_array()
@@ -239,7 +262,10 @@ pub(crate) fn parse_models(
 
 /// Parses `GET /api/command` entries into normalized Doot `SlashCommandInfo` items.
 pub(crate) fn parse_slash_commands(payload: &Value) -> Vec<SlashCommandInfo> {
-    let Some(entries) = payload.get("data").and_then(Value::as_array).or_else(|| payload.as_array())
+    let Some(entries) = payload
+        .get("data")
+        .and_then(Value::as_array)
+        .or_else(|| payload.as_array())
     else {
         return Vec::new();
     };

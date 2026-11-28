@@ -47,7 +47,7 @@ describe("canonical feedback URLs", () => {
       "Docs",
       "Not sure",
     ];
-    expect(BUG_REPORT_AREAS).toEqual(expectedAreas);
+    expect<readonly BugReportArea[]>(BUG_REPORT_AREAS).toEqual(expectedAreas);
   });
 });
 

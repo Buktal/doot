@@ -16,7 +16,7 @@ pub(crate) fn decode_base64(raw: &str) -> Result<Vec<u8>, String> {
         .bytes()
         .filter(|b| !b.is_ascii_whitespace())
         .collect();
-    if cleaned.len() % 4 != 0 {
+    if !cleaned.len().is_multiple_of(4) {
         return Err("无效的 Base64 编码长度".into());
     }
     let mut out = Vec::with_capacity((cleaned.len() / 4) * 3);

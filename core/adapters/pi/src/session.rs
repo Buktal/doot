@@ -171,10 +171,7 @@ impl Session {
         .await?;
 
         if let Err(error) = self
-            .apply_model_and_thinking(
-                input.model_id.as_deref(),
-                input.reasoning_effort.as_deref(),
-            )
+            .apply_model_and_thinking(input.model_id.as_deref(), input.reasoning_effort.as_deref())
             .await
         {
             let failure = build_pi_failure(None, error.clone(), None);
@@ -221,10 +218,10 @@ impl Session {
                 {
                     self.refresh_reported_models().await;
                 }
-                let (provider, id) = resolve_model_slug(slug, &self.reported_models).ok_or_else(
-                    || format!("Pi 模型标识 '{slug}' 必须为 provider/model 格式"),
-                )?;
-                self.send_set_model(&provider, &id, "Pi 切换模型超时").await?;
+                let (provider, id) = resolve_model_slug(slug, &self.reported_models)
+                    .ok_or_else(|| format!("Pi 模型标识 '{slug}' 必须为 provider/model 格式"))?;
+                self.send_set_model(&provider, &id, "Pi 切换模型超时")
+                    .await?;
                 self.applied_model = Some(slug.to_string());
                 // Pi resets thinking level to the newly selected model's default on `set_model`.
                 self.applied_thinking = None;
@@ -245,7 +242,8 @@ impl Session {
                 if is_valid_thinking_level(&level)
                     && self.applied_thinking.as_deref() != Some(level.as_str()) =>
             {
-                self.send_set_thinking(&level, "Pi 切换思考强度超时").await?;
+                self.send_set_thinking(&level, "Pi 切换思考强度超时")
+                    .await?;
                 self.applied_thinking = Some(level);
             }
             None if self.baseline_thinking.is_some()
@@ -254,7 +252,8 @@ impl Session {
                 if let Some(level) = self.baseline_thinking.clone()
                     && is_valid_thinking_level(&level)
                 {
-                    self.send_set_thinking(&level, "Pi 恢复思考强度超时").await?;
+                    self.send_set_thinking(&level, "Pi 恢复思考强度超时")
+                        .await?;
                     self.applied_thinking = Some(level);
                 }
             }

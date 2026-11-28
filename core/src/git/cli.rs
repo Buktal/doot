@@ -297,12 +297,9 @@ fn discover_git_binary() -> Option<PathBuf> {
         }
     }
 
-    for candidate in fallback_git_paths() {
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    fallback_git_paths()
+        .into_iter()
+        .find(|candidate| candidate.is_file())
 }
 
 /// Returns platform-specific fallback locations where `git` is commonly installed outside minimal `PATH`s.

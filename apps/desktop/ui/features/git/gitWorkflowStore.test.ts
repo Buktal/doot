@@ -327,7 +327,7 @@ describe("gitWorkflowStore", () => {
       .submitSwitchAssistCommit();
 
     expect(assistResult).toBe(true);
-    expect(commitPayload).toEqual({
+    expect<GitCommitRequest | null>(commitPayload).toEqual({
       workspaceId: "ws-1",
       message: "chore: save wip before switch",
       includeUnstaged: true,

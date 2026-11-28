@@ -233,8 +233,14 @@ async fn read_only_turns_run_concurrently_on_same_workspace() {
     let turn_a = Uuid::new_v4();
     let turn_b = Uuid::new_v4();
 
-    runtime.send(thread_a, turn_a, "read A".into()).await.unwrap();
-    runtime.send(thread_b, turn_b, "read B".into()).await.unwrap();
+    runtime
+        .send(thread_a, turn_a, "read A".into())
+        .await
+        .unwrap();
+    runtime
+        .send(thread_b, turn_b, "read B".into())
+        .await
+        .unwrap();
 
     let first = tokio::time::timeout(Duration::from_secs(3), started_rx.recv())
         .await
@@ -278,7 +284,10 @@ async fn mutating_turns_serialize_fifo_across_path_aliases_and_allow_read_only()
     .unwrap();
 
     let thread_1 = create_thread_with_mode(&runtime, &repo, PermissionMode::Ask).await;
-    runtime.rename_thread(thread_1, "Holder Alpha".into()).await.unwrap();
+    runtime
+        .rename_thread(thread_1, "Holder Alpha".into())
+        .await
+        .unwrap();
     let thread_2 = create_thread_with_mode(&runtime, &alias_path, PermissionMode::AutoEdit).await;
     let thread_3 = create_thread_with_mode(&runtime, &repo, PermissionMode::FullAccess).await;
     let thread_ro = create_thread_with_mode(&runtime, &repo, PermissionMode::ReadOnly).await;
@@ -292,7 +301,10 @@ async fn mutating_turns_serialize_fifo_across_path_aliases_and_allow_read_only()
     let turn_ro = Uuid::new_v4();
 
     // Turn 1 acquires the lease immediately.
-    runtime.send(thread_1, turn_1, "edit 1".into()).await.unwrap();
+    runtime
+        .send(thread_1, turn_1, "edit 1".into())
+        .await
+        .unwrap();
     assert_eq!(
         tokio::time::timeout(Duration::from_secs(3), started_rx.recv())
             .await
@@ -302,10 +314,15 @@ async fn mutating_turns_serialize_fifo_across_path_aliases_and_allow_read_only()
     );
 
     // Turn 2 (via path alias) and Turn 3 must enqueue in FIFO order with accurate queue summaries.
-    runtime.send(thread_2, turn_2, "edit 2".into()).await.unwrap();
-    let added_2 = next_change(&mut sub_2, Duration::from_secs(3), |c| {
-        matches!(c, ThreadChange::TurnAdded { turn } if turn.id == turn_2)
-    })
+    runtime
+        .send(thread_2, turn_2, "edit 2".into())
+        .await
+        .unwrap();
+    let added_2 = next_change(
+        &mut sub_2,
+        Duration::from_secs(3),
+        |c| matches!(c, ThreadChange::TurnAdded { turn } if turn.id == turn_2),
+    )
     .await;
     let ThreadChange::TurnAdded { turn: t2_added } = added_2 else {
         unreachable!();
@@ -316,10 +333,15 @@ async fn mutating_turns_serialize_fifo_across_path_aliases_and_allow_read_only()
     assert_eq!(q2.holder_thread_id, thread_1);
     assert_eq!(q2.holder_thread_title.as_deref(), Some("Holder Alpha"));
 
-    runtime.send(thread_3, turn_3, "edit 3".into()).await.unwrap();
-    let added_3 = next_change(&mut sub_3, Duration::from_secs(3), |c| {
-        matches!(c, ThreadChange::TurnAdded { turn } if turn.id == turn_3)
-    })
+    runtime
+        .send(thread_3, turn_3, "edit 3".into())
+        .await
+        .unwrap();
+    let added_3 = next_change(
+        &mut sub_3,
+        Duration::from_secs(3),
+        |c| matches!(c, ThreadChange::TurnAdded { turn } if turn.id == turn_3),
+    )
     .await;
     let ThreadChange::TurnAdded { turn: t3_added } = added_3 else {
         unreachable!();
@@ -335,7 +357,10 @@ async fn mutating_turns_serialize_fifo_across_path_aliases_and_allow_read_only()
     assert!(matches!(dup_err, RuntimeError::TurnInProgress));
 
     // Read-only turn on the same directory bypasses the held write lease immediately.
-    runtime.send(thread_ro, turn_ro, "read now".into()).await.unwrap();
+    runtime
+        .send(thread_ro, turn_ro, "read now".into())
+        .await
+        .unwrap();
     assert_eq!(
         tokio::time::timeout(Duration::from_secs(3), started_rx.recv())
             .await
@@ -409,7 +434,8 @@ async fn queued_turn_interrupt_archive_delete_and_shutdown_lifecycle() {
     let holder_thread = create_thread_with_mode(&runtime, &repo, PermissionMode::Ask).await;
     let cancel_thread = create_thread_with_mode(&runtime, &repo, PermissionMode::Ask).await;
     let waiter_thread = create_thread_with_mode(&runtime, &repo, PermissionMode::AutoEdit).await;
-    let shutdown_thread = create_thread_with_mode(&runtime, &repo, PermissionMode::FullAccess).await;
+    let shutdown_thread =
+        create_thread_with_mode(&runtime, &repo, PermissionMode::FullAccess).await;
 
     let holder_turn = Uuid::new_v4();
     let cancel_turn = Uuid::new_v4();
@@ -654,7 +680,8 @@ async fn delete_thread_waits_for_provider_teardown_before_promoting_next_writer(
 
     // Begin deleting the holder while its provider teardown is blocked on the barrier.
     let runtime_for_delete = runtime.clone();
-    let delete_task = tokio::spawn(async move { runtime_for_delete.delete_thread(holder_thread).await });
+    let delete_task =
+        tokio::spawn(async move { runtime_for_delete.delete_thread(holder_thread).await });
 
     tokio::time::timeout(Duration::from_secs(3), teardown_entered_rx)
         .await

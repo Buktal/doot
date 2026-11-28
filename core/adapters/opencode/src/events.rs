@@ -87,7 +87,10 @@ pub(crate) fn extract_tool_progress_chunk(data: &Value) -> Option<String> {
 }
 
 /// Builds a `CompletedTool` from an OpenCode 2.x `session.tool.success` event.
-pub(crate) fn parse_tool_success(data: &Value, tracked: Option<&TrackedTool>) -> Option<CompletedTool> {
+pub(crate) fn parse_tool_success(
+    data: &Value,
+    tracked: Option<&TrackedTool>,
+) -> Option<CompletedTool> {
     let call_id = data["id"].as_str()?.trim().to_string();
     if call_id.is_empty() {
         return None;
@@ -227,7 +230,10 @@ pub(crate) fn parse_execution_failure(data: &Value) -> (String, ProviderFailure)
 }
 
 /// Normalizes OpenCode 2.x error type tags (e.g. `provider.rate-limit`, `provider.quota`) for classification.
-fn normalize_opencode_error_code(raw_code: Option<&str>, http_status: Option<u16>) -> Option<String> {
+fn normalize_opencode_error_code(
+    raw_code: Option<&str>,
+    http_status: Option<u16>,
+) -> Option<String> {
     let code = raw_code?;
     match code.to_ascii_lowercase().as_str() {
         "provider.rate-limit" => Some("rate_limit_exceeded".into()),
@@ -311,9 +317,7 @@ fn derive_tool_title(
         ToolKind::FileRead | ToolKind::FileChange => {
             first_input_string(input, &["filePath", "file_path", "path", "file"])
         }
-        ToolKind::Search => {
-            first_input_string(input, &["pattern", "query", "path", "filePath"])
-        }
+        ToolKind::Search => first_input_string(input, &["pattern", "query", "path", "filePath"]),
         ToolKind::Web => first_input_string(input, &["query", "url", "pattern"]),
         _ => first_input_string(input, &["description", "path", "filePath"]),
     };

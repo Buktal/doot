@@ -114,9 +114,12 @@ async fn validates_launch_args_and_forwards_custom_args_and_env() {
                     !reason.is_empty(),
                     "expected clear error message for bad launch_args `{bad_args}`"
                 );
-                let items = diagnostics.expect("expected structured diagnostic for bad launch_args");
+                let items =
+                    diagnostics.expect("expected structured diagnostic for bad launch_args");
                 assert!(
-                    items.iter().any(|item| item.code == "pi_invalid_launch_args"),
+                    items
+                        .iter()
+                        .any(|item| item.code == "pi_invalid_launch_args"),
                     "expected pi_invalid_launch_args diagnostic for `{bad_args}`, got {items:?}"
                 );
             }
@@ -176,7 +179,11 @@ async fn validates_launch_args_and_forwards_custom_args_and_env() {
         .filter_map(Value::as_str)
         .collect();
     assert!(spawned_args.windows(2).any(|w| w == ["--mode", "rpc"]));
-    assert!(spawned_args.windows(2).any(|w| w == ["--provider", "openrouter"]));
+    assert!(
+        spawned_args
+            .windows(2)
+            .any(|w| w == ["--provider", "openrouter"])
+    );
     assert!(
         spawned_args
             .windows(2)
@@ -380,7 +387,10 @@ async fn discovers_catalog_and_hot_switches_models_and_compact() {
     assert_eq!(second.status, TurnStatus::Completed, "{:?}", second.error);
     let second_json: Value = serde_json::from_str(&second.response).unwrap();
     assert_eq!(second_json["provider"].as_str(), Some("corp/proxy"));
-    assert_eq!(second_json["modelId"].as_str(), Some("google/gemini-2.5-pro"));
+    assert_eq!(
+        second_json["modelId"].as_str(),
+        Some("google/gemini-2.5-pro")
+    );
 
     // 3. Execute synthesized `/compact keep API notes` slash command -> Pi RPC `compact`.
     let compact_turn = send_complete(
@@ -438,7 +448,12 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
         Duration::from_secs(15),
     )
     .await;
-    assert_eq!(rich_turn.status, TurnStatus::Completed, "{:?}", rich_turn.error);
+    assert_eq!(
+        rich_turn.status,
+        TurnStatus::Completed,
+        "{:?}",
+        rich_turn.error
+    );
     assert_eq!(rich_turn.response, "Done!");
 
     let reasoning_items: Vec<&str> = rich_turn
@@ -494,8 +509,7 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
     assert_eq!(output, Some("line1\nline2\n"));
 
     // 2. Inline image attachment + non-image path reference attachment.
-    let tiny_png_b64 =
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    let tiny_png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
     let staged_img = runtime
         .stage_attachment(
             "pi-attach".into(),
@@ -578,7 +592,12 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
         .into_iter()
         .find(|t| t.id == attach_turn_id)
         .unwrap();
-    assert_eq!(attach_turn.status, TurnStatus::Completed, "{:?}", attach_turn.error);
+    assert_eq!(
+        attach_turn.status,
+        TurnStatus::Completed,
+        "{:?}",
+        attach_turn.error
+    );
     let attach_payload: Value = serde_json::from_str(&attach_turn.response).unwrap();
     let images = attach_payload["images"].as_array().unwrap();
     assert_eq!(images.len(), 1);
@@ -600,8 +619,13 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
     )
     .await;
     assert_eq!(auth_fail.status, TurnStatus::Failed);
-    let auth_detail = auth_fail.failure.expect("expected structured FailureDetail");
-    assert_eq!(auth_detail.category, doot_provider_api::FailureCategory::Auth);
+    let auth_detail = auth_fail
+        .failure
+        .expect("expected structured FailureDetail");
+    assert_eq!(
+        auth_detail.category,
+        doot_provider_api::FailureCategory::Auth
+    );
     assert!(!auth_detail.retryable);
 
     // 4. Structured failure on RPC `prompt` rejection (429 -> RateLimit, retryable).
@@ -614,8 +638,13 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
     )
     .await;
     assert_eq!(rate_fail.status, TurnStatus::Failed);
-    let rate_detail = rate_fail.failure.expect("expected structured FailureDetail");
-    assert_eq!(rate_detail.category, doot_provider_api::FailureCategory::RateLimit);
+    let rate_detail = rate_fail
+        .failure
+        .expect("expected structured FailureDetail");
+    assert_eq!(
+        rate_detail.category,
+        doot_provider_api::FailureCategory::RateLimit
+    );
     assert!(rate_detail.retryable);
 
     runtime.shutdown().await;
@@ -726,13 +755,7 @@ fn create_escape_link(workspace: &Path, outside_dir: &Path) -> Option<PathBuf> {
             return Some(link);
         }
         let status = std::process::Command::new("cmd")
-            .args([
-                "/C",
-                "mklink",
-                "/J",
-                link.to_str()?,
-                outside_dir.to_str()?,
-            ])
+            .args(["/C", "mklink", "/J", link.to_str()?, outside_dir.to_str()?])
             .status()
             .ok()?;
         status.success().then_some(link)
@@ -782,7 +805,10 @@ async fn embedded_extension_enforces_all_four_permission_modes() {
     assert_eq!(out["blocked"], false);
 
     for (tool, input) in [
-        ("write", serde_json::json!({ "path": "a.txt", "content": "x" })),
+        (
+            "write",
+            serde_json::json!({ "path": "a.txt", "content": "x" }),
+        ),
         ("edit", serde_json::json!({ "path": "a.txt" })),
         ("bash", serde_json::json!({ "command": "echo hi" })),
     ] {
@@ -795,7 +821,10 @@ async fn embedded_extension_enforces_all_four_permission_modes() {
             true,
         )
         .await;
-        assert!(!prompted, "ReadOnly must hard-block {tool} without prompting");
+        assert!(
+            !prompted,
+            "ReadOnly must hard-block {tool} without prompting"
+        );
         assert_eq!(out["blocked"], true, "ReadOnly must block {tool}");
     }
 
@@ -858,7 +887,10 @@ async fn embedded_extension_enforces_all_four_permission_modes() {
         false,
     )
     .await;
-    assert!(prompted, "AutoEdit must prompt for outside-workspace traversal");
+    assert!(
+        prompted,
+        "AutoEdit must prompt for outside-workspace traversal"
+    );
     assert_eq!(out["blocked"], true);
 
     let escaped_target = escape_link.join("escaped.txt");
@@ -871,7 +903,10 @@ async fn embedded_extension_enforces_all_four_permission_modes() {
         false,
     )
     .await;
-    assert!(prompted, "AutoEdit must prompt when symlink/junction escapes workspace");
+    assert!(
+        prompted,
+        "AutoEdit must prompt when symlink/junction escapes workspace"
+    );
     assert_eq!(out["blocked"], true);
 
     let (prompted, out) = run_tool_turn(
@@ -888,7 +923,10 @@ async fn embedded_extension_enforces_all_four_permission_modes() {
 
     // 4. FullAccess: write, outside-workspace edit, and bash all run without prompting.
     for (tool, input) in [
-        ("write", serde_json::json!({ "path": "../outside/ok.txt", "content": "x" })),
+        (
+            "write",
+            serde_json::json!({ "path": "../outside/ok.txt", "content": "x" }),
+        ),
         ("bash", serde_json::json!({ "command": "echo full" })),
     ] {
         let (prompted, out) = run_tool_turn(

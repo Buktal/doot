@@ -52,11 +52,13 @@ async fn antigravity_probe_uses_fingerprint_disk_cache_without_respawning() {
     let settings = ProviderSettings {
         provider: "antigravity".into(),
         instance_id: Some("antigravity".into()),
-        driver_config: Some(ProviderDriverConfig::Antigravity(AntigravityInstanceConfig {
-            binary_path: Some(exe.to_string_lossy().into_owned()),
-            auth_method: AntigravityAuthMethod::GeminiApiKey,
-            ..AntigravityInstanceConfig::default()
-        })),
+        driver_config: Some(ProviderDriverConfig::Antigravity(
+            AntigravityInstanceConfig {
+                binary_path: Some(exe.to_string_lossy().into_owned()),
+                auth_method: AntigravityAuthMethod::GeminiApiKey,
+                ..AntigravityInstanceConfig::default()
+            },
+        )),
         runtime: ResolvedRuntimeContext {
             data_dir: Some(data_dir.clone()),
             api_key: Some("AIza-fixture-key".into()),
@@ -109,10 +111,10 @@ async fn antigravity_probe_uses_fingerprint_disk_cache_without_respawning() {
     fs::write(&exe, contents).unwrap();
 
     let mut bumped_settings = settings.clone();
-    bumped_settings
-        .runtime
-        .environment
-        .push(("AGY_FIXTURE_VERSION".into(), "1.6.0 (Antigravity fixture)".into()));
+    bumped_settings.runtime.environment.push((
+        "AGY_FIXTURE_VERSION".into(),
+        "1.6.0 (Antigravity fixture)".into(),
+    ));
     let after_upgrade = adapter.probe(bumped_settings).await;
     match after_upgrade {
         ProviderStatus::Available { version, .. } => {
@@ -142,11 +144,13 @@ async fn antigravity_two_instances_isolate_profiles_auth_env_and_clean_temp_dirs
     let personal_settings = ProviderSettings {
         provider: "antigravity".into(),
         instance_id: Some("agy-personal".into()),
-        driver_config: Some(ProviderDriverConfig::Antigravity(AntigravityInstanceConfig {
-            binary_path: Some(exe.to_string_lossy().into_owned()),
-            auth_method: AntigravityAuthMethod::OauthPersonal,
-            ..AntigravityInstanceConfig::default()
-        })),
+        driver_config: Some(ProviderDriverConfig::Antigravity(
+            AntigravityInstanceConfig {
+                binary_path: Some(exe.to_string_lossy().into_owned()),
+                auth_method: AntigravityAuthMethod::OauthPersonal,
+                ..AntigravityInstanceConfig::default()
+            },
+        )),
         runtime: ResolvedRuntimeContext {
             data_dir: Some(data_dir.clone()),
             environment: vec![("AGY_CUSTOM_TAG".into(), "personal-tag".into())],
@@ -158,13 +162,15 @@ async fn antigravity_two_instances_isolate_profiles_auth_env_and_clean_temp_dirs
     let business_settings = ProviderSettings {
         provider: "antigravity".into(),
         instance_id: Some("agy-business".into()),
-        driver_config: Some(ProviderDriverConfig::Antigravity(AntigravityInstanceConfig {
-            binary_path: Some(exe.to_string_lossy().into_owned()),
-            auth_method: AntigravityAuthMethod::OauthBusiness,
-            gcp_project: Some("acme-prod-123".into()),
-            gcp_location: Some("us-central1".into()),
-            ..AntigravityInstanceConfig::default()
-        })),
+        driver_config: Some(ProviderDriverConfig::Antigravity(
+            AntigravityInstanceConfig {
+                binary_path: Some(exe.to_string_lossy().into_owned()),
+                auth_method: AntigravityAuthMethod::OauthBusiness,
+                gcp_project: Some("acme-prod-123".into()),
+                gcp_location: Some("us-central1".into()),
+                ..AntigravityInstanceConfig::default()
+            },
+        )),
         runtime: ResolvedRuntimeContext {
             data_dir: Some(data_dir.clone()),
             environment: vec![("AGY_CUSTOM_TAG".into(), "business-tag".into())],
@@ -229,18 +235,37 @@ async fn antigravity_two_instances_isolate_profiles_auth_env_and_clean_temp_dirs
         .unwrap()
         .id;
 
-    let r_personal = send_complete(&runtime, t_personal, Uuid::new_v4(), "inspect-env", limit).await;
-    assert_eq!(r_personal.status, TurnStatus::Completed, "{:?}", r_personal.error);
+    let r_personal =
+        send_complete(&runtime, t_personal, Uuid::new_v4(), "inspect-env", limit).await;
+    assert_eq!(
+        r_personal.status,
+        TurnStatus::Completed,
+        "{:?}",
+        r_personal.error
+    );
     let p_json: serde_json::Value = serde_json::from_str(&r_personal.response).unwrap();
 
-    let r_business = send_complete(&runtime, t_business, Uuid::new_v4(), "inspect-env", limit).await;
-    assert_eq!(r_business.status, TurnStatus::Completed, "{:?}", r_business.error);
+    let r_business =
+        send_complete(&runtime, t_business, Uuid::new_v4(), "inspect-env", limit).await;
+    assert_eq!(
+        r_business.status,
+        TurnStatus::Completed,
+        "{:?}",
+        r_business.error
+    );
     let b_json: serde_json::Value = serde_json::from_str(&r_business.response).unwrap();
 
     // Isolated `--gemini-dir` and `GEMINI_HOME` per instance.
-    let p_dir = p_json["geminiDirArg"].as_str().expect("personal --gemini-dir");
-    let b_dir = b_json["geminiDirArg"].as_str().expect("business --gemini-dir");
-    assert_ne!(p_dir, b_dir, "instances must use distinct profile directories");
+    let p_dir = p_json["geminiDirArg"]
+        .as_str()
+        .expect("personal --gemini-dir");
+    let b_dir = b_json["geminiDirArg"]
+        .as_str()
+        .expect("business --gemini-dir");
+    assert_ne!(
+        p_dir, b_dir,
+        "instances must use distinct profile directories"
+    );
     assert_eq!(p_json["geminiHome"].as_str(), Some(p_dir));
     assert_eq!(b_json["geminiHome"].as_str(), Some(b_dir));
 
@@ -248,7 +273,10 @@ async fn antigravity_two_instances_isolate_profiles_auth_env_and_clean_temp_dirs
     assert_eq!(p_json["forceFileStorage"].as_str(), Some("1"));
     assert_eq!(p_json["disableAutoUpdate"].as_str(), Some("true"));
     assert_eq!(p_json["pythonUnbuffered"].as_str(), Some("1"));
-    assert_eq!(p_json["sshConnection"].as_str(), Some("127.0.0.1 0 127.0.0.1 0"));
+    assert_eq!(
+        p_json["sshConnection"].as_str(),
+        Some("127.0.0.1 0 127.0.0.1 0")
+    );
     assert_eq!(p_json["customTag"].as_str(), Some("personal-tag"));
     assert!(p_json["electronRunAsNode"].is_null());
     assert!(p_json["browser"].is_null());
@@ -259,8 +287,14 @@ async fn antigravity_two_instances_isolate_profiles_auth_env_and_clean_temp_dirs
     assert_eq!(b_json["gcpProject"].as_str(), Some("acme-prod-123"));
     assert_eq!(b_json["gcpLocation"].as_str(), Some("us-central1"));
     assert_eq!(b_json["customTag"].as_str(), Some("business-tag"));
-    assert_eq!(b_json["profileSettings"]["gcpProject"].as_str(), Some("acme-prod-123"));
-    assert_eq!(b_json["profileSettings"]["gcpLocation"].as_str(), Some("us-central1"));
+    assert_eq!(
+        b_json["profileSettings"]["gcpProject"].as_str(),
+        Some("acme-prod-123")
+    );
+    assert_eq!(
+        b_json["profileSettings"]["gcpLocation"].as_str(),
+        Some("us-central1")
+    );
     // ReadOnly uses advertised `read_only` mode.
     assert_eq!(b_json["acpMode"].as_str(), Some("read_only"));
 
@@ -274,8 +308,16 @@ async fn antigravity_two_instances_isolate_profiles_auth_env_and_clean_temp_dirs
     runtime.shutdown().await;
     // Allow brief window for session drop cleanup.
     tokio::time::sleep(Duration::from_millis(150)).await;
-    assert!(!p_temp.exists(), "personal run temp dir should be cleaned after exit: {}", p_temp.display());
-    assert!(!b_temp.exists(), "business run temp dir should be cleaned after exit: {}", b_temp.display());
+    assert!(
+        !p_temp.exists(),
+        "personal run temp dir should be cleaned after exit: {}",
+        p_temp.display()
+    );
+    assert!(
+        !b_temp.exists(),
+        "business run temp dir should be cleaned after exit: {}",
+        b_temp.display()
+    );
 }
 
 /// Verifies Antigravity explicit model catalog refresh probes per-model `thought_level` options,
@@ -291,12 +333,14 @@ async fn antigravity_catalog_refresh_probes_per_model_thought_levels_and_persist
     let settings = ProviderSettings {
         provider: "antigravity".into(),
         instance_id: Some("agy-cat".into()),
-        driver_config: Some(ProviderDriverConfig::Antigravity(AntigravityInstanceConfig {
-            binary_path: Some(exe.to_string_lossy().into_owned()),
-            auth_method: AntigravityAuthMethod::GeminiApiKey,
-            custom_models: vec!["gemini-custom-preview".into()],
-            ..AntigravityInstanceConfig::default()
-        })),
+        driver_config: Some(ProviderDriverConfig::Antigravity(
+            AntigravityInstanceConfig {
+                binary_path: Some(exe.to_string_lossy().into_owned()),
+                auth_method: AntigravityAuthMethod::GeminiApiKey,
+                custom_models: vec!["gemini-custom-preview".into()],
+                ..AntigravityInstanceConfig::default()
+            },
+        )),
         runtime: ResolvedRuntimeContext {
             data_dir: Some(data_dir.clone()),
             api_key: Some("AIza-cat-key".into()),
@@ -310,23 +354,26 @@ async fn antigravity_catalog_refresh_probes_per_model_thought_levels_and_persist
         .await
         .unwrap();
 
-    let by_id: std::collections::HashMap<_, _> = catalog
-        .models
-        .iter()
-        .map(|m| (m.id.as_str(), m))
-        .collect();
+    let by_id: std::collections::HashMap<_, _> =
+        catalog.models.iter().map(|m| (m.id.as_str(), m)).collect();
 
     assert_eq!(
         by_id["gemini-2.5-pro"].effort_levels,
         vec!["low", "medium", "high"]
     );
-    assert_eq!(by_id["gemini-2.5-pro"].default_effort.as_deref(), Some("medium"));
+    assert_eq!(
+        by_id["gemini-2.5-pro"].default_effort.as_deref(),
+        Some("medium")
+    );
 
     assert_eq!(
         by_id["gemini-2.5-flash"].effort_levels,
         vec!["minimal", "low", "medium"]
     );
-    assert_eq!(by_id["gemini-2.5-flash"].default_effort.as_deref(), Some("low"));
+    assert_eq!(
+        by_id["gemini-2.5-flash"].default_effort.as_deref(),
+        Some("low")
+    );
 
     assert!(
         by_id["gemini-2.0-flash-lite"].effort_levels.is_empty(),
@@ -391,10 +438,20 @@ async fn antigravity_catalog_refresh_probes_per_model_thought_levels_and_persist
         .await
         .unwrap()
         .id;
-    let ro_edit = send_complete(&runtime, ro_thread, Uuid::new_v4(), "perm-edit-in", Duration::from_secs(20)).await;
+    let ro_edit = send_complete(
+        &runtime,
+        ro_thread,
+        Uuid::new_v4(),
+        "perm-edit-in",
+        Duration::from_secs(20),
+    )
+    .await;
     let ro_edit_json: serde_json::Value = serde_json::from_str(&ro_edit.response).unwrap();
     assert_eq!(ro_edit_json["mode"].as_str(), Some("read_only"));
-    assert_eq!(ro_edit_json["outcome"]["optionId"].as_str(), Some("reject_once"));
+    assert_eq!(
+        ro_edit_json["outcome"]["optionId"].as_str(),
+        Some("reject_once")
+    );
     runtime.shutdown().await;
 }
 
@@ -414,11 +471,13 @@ async fn antigravity_auth_controller_handles_login_cancel_timeout_error_and_logo
     let personal = ProviderSettings {
         provider: "antigravity".into(),
         instance_id: Some("agy-login".into()),
-        driver_config: Some(ProviderDriverConfig::Antigravity(AntigravityInstanceConfig {
-            binary_path: Some(exe.to_string_lossy().into_owned()),
-            auth_method: AntigravityAuthMethod::OauthPersonal,
-            ..AntigravityInstanceConfig::default()
-        })),
+        driver_config: Some(ProviderDriverConfig::Antigravity(
+            AntigravityInstanceConfig {
+                binary_path: Some(exe.to_string_lossy().into_owned()),
+                auth_method: AntigravityAuthMethod::OauthPersonal,
+                ..AntigravityInstanceConfig::default()
+            },
+        )),
         runtime: ResolvedRuntimeContext {
             data_dir: Some(data_dir.clone()),
             environment: vec![("AGY_LOGIN_EMAIL".into(), "dev@google.example".into())],
@@ -447,7 +506,9 @@ async fn antigravity_auth_controller_handles_login_cancel_timeout_error_and_logo
         match ev {
             AntigravityAuthEvent::AuthUrl { url, .. } => saw_url = Some(url),
             AntigravityAuthEvent::Completed { auth, .. } => completed_auth = Some(auth),
-            AntigravityAuthEvent::Failed { reason, .. } => panic!("unexpected login failure: {reason}"),
+            AntigravityAuthEvent::Failed { reason, .. } => {
+                panic!("unexpected login failure: {reason}")
+            }
             _ => {}
         }
     }
@@ -540,13 +601,15 @@ async fn antigravity_auth_controller_handles_login_cancel_timeout_error_and_logo
     let vertex_settings = ProviderSettings {
         provider: "antigravity".into(),
         instance_id: Some("agy-vertex".into()),
-        driver_config: Some(ProviderDriverConfig::Antigravity(AntigravityInstanceConfig {
-            binary_path: Some(exe.to_string_lossy().into_owned()),
-            auth_method: AntigravityAuthMethod::AgentPlatform,
-            gcp_project: Some("vertex-proj".into()),
-            gcp_location: Some("europe-west4".into()),
-            ..AntigravityInstanceConfig::default()
-        })),
+        driver_config: Some(ProviderDriverConfig::Antigravity(
+            AntigravityInstanceConfig {
+                binary_path: Some(exe.to_string_lossy().into_owned()),
+                auth_method: AntigravityAuthMethod::AgentPlatform,
+                gcp_project: Some("vertex-proj".into()),
+                gcp_location: Some("europe-west4".into()),
+                ..AntigravityInstanceConfig::default()
+            },
+        )),
         runtime: ResolvedRuntimeContext {
             data_dir: Some(data_dir),
             ..ResolvedRuntimeContext::default()

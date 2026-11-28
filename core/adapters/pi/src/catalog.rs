@@ -185,19 +185,20 @@ pub(crate) fn parse_available_models(
                 .get("input")
                 .and_then(Value::as_array)
                 .map(|items| {
-                    items
-                        .iter()
-                        .any(|item| item.as_str().is_some_and(|v| v.eq_ignore_ascii_case("image")))
+                    items.iter().any(|item| {
+                        item.as_str()
+                            .is_some_and(|v| v.eq_ignore_ascii_case("image"))
+                    })
                 })
                 .or_else(|| entry.get("supportsVision").and_then(Value::as_bool))
                 .unwrap_or(false);
             let effort_levels = supported_thinking_levels(entry);
-            let default_effort =
-                if active_provider == Some(provider) && active_id == Some(model_id) {
-                    active_thinking.and_then(|level| clamp_thinking_level(level, &effort_levels))
-                } else {
-                    None
-                };
+            let default_effort = if active_provider == Some(provider) && active_id == Some(model_id)
+            {
+                active_thinking.and_then(|level| clamp_thinking_level(level, &effort_levels))
+            } else {
+                None
+            };
 
             models.push(ModelInfo {
                 id: full_id,

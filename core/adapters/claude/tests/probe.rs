@@ -141,11 +141,22 @@ async fn reports_independent_node_bridge_and_cli_diagnostics() {
             diagnostics: Some(items),
             ..
         } => {
-            let by_code: std::collections::HashMap<_, _> =
-                items.iter().map(|i| (i.code.as_str(), i.severity)).collect();
-            assert_eq!(by_code.get("claude_node"), Some(&ProviderDiagnosticSeverity::Info));
-            assert_eq!(by_code.get("claude_bridge"), Some(&ProviderDiagnosticSeverity::Error));
-            assert_eq!(by_code.get("claude_cli"), Some(&ProviderDiagnosticSeverity::Info));
+            let by_code: std::collections::HashMap<_, _> = items
+                .iter()
+                .map(|i| (i.code.as_str(), i.severity))
+                .collect();
+            assert_eq!(
+                by_code.get("claude_node"),
+                Some(&ProviderDiagnosticSeverity::Info)
+            );
+            assert_eq!(
+                by_code.get("claude_bridge"),
+                Some(&ProviderDiagnosticSeverity::Error)
+            );
+            assert_eq!(
+                by_code.get("claude_cli"),
+                Some(&ProviderDiagnosticSeverity::Info)
+            );
         }
         other => panic!("expected Unavailable with 3 diagnostics, got {other:?}"),
     }
@@ -170,11 +181,22 @@ async fn reports_independent_node_bridge_and_cli_diagnostics() {
             diagnostics: Some(items),
             ..
         } => {
-            let by_code: std::collections::HashMap<_, _> =
-                items.iter().map(|i| (i.code.as_str(), i.severity)).collect();
-            assert_eq!(by_code.get("claude_node"), Some(&ProviderDiagnosticSeverity::Info));
-            assert_eq!(by_code.get("claude_bridge"), Some(&ProviderDiagnosticSeverity::Info));
-            assert_eq!(by_code.get("claude_cli"), Some(&ProviderDiagnosticSeverity::Info));
+            let by_code: std::collections::HashMap<_, _> = items
+                .iter()
+                .map(|i| (i.code.as_str(), i.severity))
+                .collect();
+            assert_eq!(
+                by_code.get("claude_node"),
+                Some(&ProviderDiagnosticSeverity::Info)
+            );
+            assert_eq!(
+                by_code.get("claude_bridge"),
+                Some(&ProviderDiagnosticSeverity::Info)
+            );
+            assert_eq!(
+                by_code.get("claude_cli"),
+                Some(&ProviderDiagnosticSeverity::Info)
+            );
         }
         other => panic!("expected Available with 3 Info diagnostics, got {other:?}"),
     }
@@ -199,11 +221,7 @@ async fn isolates_claude_config_dir_across_two_instances() {
         r#"{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"pro","email":"personal@example.com"}"#,
     )
     .unwrap();
-    fs::write(
-        home_work.join("auth-state.json"),
-        r#"{"loggedIn":false}"#,
-    )
-    .unwrap();
+    fs::write(home_work.join("auth-state.json"), r#"{"loggedIn":false}"#).unwrap();
 
     let adapter = ClaudeAdapter::new(bridge);
     let personal_status = adapter

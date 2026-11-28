@@ -345,17 +345,19 @@ setInterval(() => {}, 30000);
             .is_err()
     );
 
-    let recorded = events.lock().unwrap();
-    assert!(
-        recorded
-            .iter()
-            .any(|e| e.task_id == h1.task_id && e.stage == InstallStage::Cancelled)
-    );
-    assert!(
-        recorded
-            .iter()
-            .any(|e| e.task_id == h2.task_id && e.stage == InstallStage::Cancelled)
-    );
+    {
+        let recorded = events.lock().unwrap();
+        assert!(
+            recorded
+                .iter()
+                .any(|e| e.task_id == h1.task_id && e.stage == InstallStage::Cancelled)
+        );
+        assert!(
+            recorded
+                .iter()
+                .any(|e| e.task_id == h2.task_id && e.stage == InstallStage::Cancelled)
+        );
+    }
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     while (super::super::process::is_pid_alive(child_pid)
@@ -449,27 +451,29 @@ async fn cancels_queued_and_active_tasks_independently() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 
-    let recorded = events.lock().unwrap();
-    assert!(
-        recorded
-            .iter()
-            .any(|e| e.task_id == h1.task_id && e.stage == InstallStage::Cancelled)
-    );
-    assert!(
-        recorded
-            .iter()
-            .any(|e| e.task_id == h2.task_id && e.stage == InstallStage::Cancelled)
-    );
-    assert!(
-        !recorded
-            .iter()
-            .any(|e| e.task_id == h2.task_id && e.stage == InstallStage::Running)
-    );
-    assert!(
-        recorded
-            .iter()
-            .any(|e| e.task_id == h3.task_id && e.stage == InstallStage::Succeeded)
-    );
+    {
+        let recorded = events.lock().unwrap();
+        assert!(
+            recorded
+                .iter()
+                .any(|e| e.task_id == h1.task_id && e.stage == InstallStage::Cancelled)
+        );
+        assert!(
+            recorded
+                .iter()
+                .any(|e| e.task_id == h2.task_id && e.stage == InstallStage::Cancelled)
+        );
+        assert!(
+            !recorded
+                .iter()
+                .any(|e| e.task_id == h2.task_id && e.stage == InstallStage::Running)
+        );
+        assert!(
+            recorded
+                .iter()
+                .any(|e| e.task_id == h3.task_id && e.stage == InstallStage::Succeeded)
+        );
+    }
 }
 
 /// Step 13 installer boundary sample: locks production constants (20-min timeout, 200-char cap,
@@ -559,11 +563,13 @@ setInterval(() => {}, 30000);
         assert!(!line.contains("sk-proj-installerleak1234567890"));
         assert!(!line.contains(custom_secret));
     }
-    let emitted = events.lock().unwrap();
-    for ev in emitted.iter() {
-        let serialized = serde_json::to_string(ev).unwrap();
-        assert!(!serialized.contains("sk-proj-installerleak1234567890"));
-        assert!(!serialized.contains(custom_secret));
+    {
+        let emitted = events.lock().unwrap();
+        for ev in emitted.iter() {
+            let serialized = serde_json::to_string(ev).unwrap();
+            assert!(!serialized.contains("sk-proj-installerleak1234567890"));
+            assert!(!serialized.contains(custom_secret));
+        }
     }
 
     let timeout_resolver = Arc::new(ScriptPlanResolver::new(vec![(
@@ -628,7 +634,8 @@ setInterval(() => {}, 30000);
         "expected timeout explanation, got: {:?}",
         terminal.error
     );
-    if let Some((child_pid, grand_pid)) = *pids.lock().unwrap() {
+    let captured_pids = *pids.lock().unwrap();
+    if let Some((child_pid, grand_pid)) = captured_pids {
         let cleanup_deadline = tokio::time::Instant::now() + Duration::from_secs(3);
         while (super::super::process::is_pid_alive(child_pid)
             || super::super::process::is_pid_alive(grand_pid))

@@ -4,14 +4,7 @@
 
 mod common;
 
-use std::{
-    collections::HashMap,
-    fs,
-    path::Path,
-    process::Command,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashMap, fs, path::Path, process::Command, sync::Arc, time::Duration};
 
 use doot_agent_runtime::{
     AgentRuntime, GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy,
@@ -218,7 +211,10 @@ async fn status_handles_plain_dir_missing_git_subdir_and_unborn_repo() {
         unborn_status.summary.workspace_prefix.as_deref(),
         Some("packages/app")
     );
-    assert_eq!(unborn_status.summary.current_branch.as_deref(), Some("main"));
+    assert_eq!(
+        unborn_status.summary.current_branch.as_deref(),
+        Some("main")
+    );
     assert!(unborn_status.summary.head_oid.is_none());
     assert_eq!(unborn_status.unstaged.len(), 1);
     assert_eq!(unborn_status.unstaged[0].path, "packages/app/hello.txt");
@@ -267,7 +263,11 @@ async fn diff_enforces_exact_8mib_cap_truncation_binary_and_path_guards() {
         .unwrap();
 
     // Modify tracked text file, modify binary file, add untracked text file.
-    fs::write(repo_dir.path().join("tracked.txt"), "alpha\nbeta-edited\ngamma\n").unwrap();
+    fs::write(
+        repo_dir.path().join("tracked.txt"),
+        "alpha\nbeta-edited\ngamma\n",
+    )
+    .unwrap();
     fs::write(repo_dir.path().join("bin.dat"), [0u8, 9, 8, 7, 6, 5]).unwrap();
     fs::write(repo_dir.path().join("new.txt"), "one\ntwo\nthree\n").unwrap();
 
@@ -280,7 +280,11 @@ async fn diff_enforces_exact_8mib_cap_truncation_binary_and_path_guards() {
         .unwrap();
     assert_eq!(tracked.additions, 2);
     assert_eq!(tracked.deletions, 1);
-    let new_entry = status.unstaged.iter().find(|e| e.path == "new.txt").unwrap();
+    let new_entry = status
+        .unstaged
+        .iter()
+        .find(|e| e.path == "new.txt")
+        .unwrap();
     assert_eq!(new_entry.additions, 3);
     assert_eq!(new_entry.kind, GitChangeKind::Untracked);
 
@@ -323,7 +327,12 @@ async fn diff_enforces_exact_8mib_cap_truncation_binary_and_path_guards() {
     assert!(!bin_diff.truncated);
 
     // Path traversal & `.git` paths are rejected.
-    for bad in ["../outside.txt", ".git/config", ".git./HEAD", "C:\\Windows\\win.ini"] {
+    for bad in [
+        "../outside.txt",
+        ".git/config",
+        ".git./HEAD",
+        "C:\\Windows\\win.ini",
+    ] {
         let err = runtime
             .git_diff(ws.id, bad.into(), GitDiffScope::Unstaged)
             .await
@@ -444,7 +453,11 @@ async fn mixed_staged_and_unstaged_commits_preserve_unselected_work() {
     let mid_status = runtime.git_status(ws.id).await.unwrap();
     assert_eq!(mid_status.staged.len(), 1);
     assert_eq!(mid_status.staged[0].path, "b.txt");
-    let unstaged_paths: Vec<&str> = mid_status.unstaged.iter().map(|e| e.path.as_str()).collect();
+    let unstaged_paths: Vec<&str> = mid_status
+        .unstaged
+        .iter()
+        .map(|e| e.path.as_str())
+        .collect();
     assert!(unstaged_paths.contains(&"a.txt"));
     assert!(unstaged_paths.contains(&"c.txt"));
 
@@ -509,7 +522,10 @@ async fn branch_operations_cover_switch_create_and_conflict_diagnostics() {
     assert!(created.ok);
     assert!(created.created);
     assert!(created.did_change);
-    assert_eq!(created.summary.current_branch.as_deref(), Some("feature/one"));
+    assert_eq!(
+        created.summary.current_branch.as_deref(),
+        Some("feature/one")
+    );
 
     // Commit a change to `shared.txt` and add `only-feature.txt` on `feature/one`.
     fs::write(repo_dir.path().join("shared.txt"), "feature-version\n").unwrap();
@@ -562,11 +578,18 @@ async fn branch_operations_cover_switch_create_and_conflict_diagnostics() {
 
     // Restore `shared.txt`, switch to `main`, and trigger untracked overwrite conflict against `only-feature.txt`.
     run_git(repo_dir.path(), &["restore", "shared.txt"]);
-    let switched = runtime.git_switch_branch(ws.id, "main".into()).await.unwrap();
+    let switched = runtime
+        .git_switch_branch(ws.id, "main".into())
+        .await
+        .unwrap();
     assert!(switched.ok);
     assert_eq!(switched.summary.current_branch.as_deref(), Some("main"));
 
-    fs::write(repo_dir.path().join("only-feature.txt"), "local-untracked\n").unwrap();
+    fs::write(
+        repo_dir.path().join("only-feature.txt"),
+        "local-untracked\n",
+    )
+    .unwrap();
     let untracked_conflict = runtime
         .git_switch_branch(ws.id, "feature/one".into())
         .await
@@ -601,7 +624,10 @@ async fn branch_operations_cover_switch_create_and_conflict_diagnostics() {
         .await
         .unwrap();
     assert!(!conflict_switch.ok);
-    assert_eq!(conflict_switch.kind, GitBranchMutationKind::ConflictsPresent);
+    assert_eq!(
+        conflict_switch.kind,
+        GitBranchMutationKind::ConflictsPresent
+    );
 
     // Abort merge, then simulate an in-progress rebase marker in `.git/rebase-merge`.
     run_git(repo_dir.path(), &["merge", "--abort"]);
@@ -686,7 +712,9 @@ async fn active_agent_write_lease_blocks_git_writes_while_allowing_reads() {
 
     // All Git writes must immediately fail with `RuntimeError::GitWriteLeaseBusy`.
     assert!(matches!(
-        runtime.git_stage_files(ws.id, vec!["file.txt".into()]).await,
+        runtime
+            .git_stage_files(ws.id, vec!["file.txt".into()])
+            .await,
         Err(RuntimeError::GitWriteLeaseBusy)
     ));
     assert!(matches!(
@@ -814,7 +842,10 @@ async fn linked_worktree_staged_diff_and_concurrent_writes_are_serialized() {
     // Linked worktree resolves status cleanly on `wt-branch`.
     let wt_status = runtime.git_status(wt_ws.id).await.unwrap();
     assert!(wt_status.summary.available);
-    assert_eq!(wt_status.summary.current_branch.as_deref(), Some("wt-branch"));
+    assert_eq!(
+        wt_status.summary.current_branch.as_deref(),
+        Some("wt-branch")
+    );
 
     // Switching main repo to `wt-branch` detects `branch_in_other_worktree`.
     let blocked = runtime
@@ -857,8 +888,11 @@ async fn staged_rename_commits_cleanly_in_staged_only_subset() {
     let repo_dir = tempfile::tempdir().unwrap();
     init_repo(repo_dir.path());
 
-    fs::write(repo_dir.path().join("old.txt"), "rename payload line 1\nrename payload line 2\n")
-        .unwrap();
+    fs::write(
+        repo_dir.path().join("old.txt"),
+        "rename payload line 1\nrename payload line 2\n",
+    )
+    .unwrap();
     fs::write(repo_dir.path().join("other.txt"), "other-base\n").unwrap();
     fs::write(repo_dir.path().join("edit.txt"), "edit-base\n").unwrap();
     run_git(repo_dir.path(), &["add", "."]);
@@ -888,7 +922,10 @@ async fn staged_rename_commits_cleanly_in_staged_only_subset() {
         .unwrap();
     assert!(!result.commit_oid.is_empty());
 
-    let show_stat = run_git(repo_dir.path(), &["show", "--stat", "-M", "--format=", "HEAD"]);
+    let show_stat = run_git(
+        repo_dir.path(),
+        &["show", "--stat", "-M", "--format=", "HEAD"],
+    );
     assert!(
         show_stat.contains("old.txt => new.txt"),
         "expected clean rename in commit stat, got:\n{show_stat}"
@@ -907,13 +944,19 @@ async fn staged_rename_commits_cleanly_in_staged_only_subset() {
     // and working tree must keep `edit.txt` unstaged.
     let post = runtime.git_status(ws.id).await.unwrap();
     assert_eq!(
-        post.staged.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+        post.staged
+            .iter()
+            .map(|e| e.path.as_str())
+            .collect::<Vec<_>>(),
         vec!["other.txt"],
         "unexpected staged entries after rename subset commit: {:?}",
         post.staged
     );
     assert_eq!(
-        post.unstaged.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+        post.unstaged
+            .iter()
+            .map(|e| e.path.as_str())
+            .collect::<Vec<_>>(),
         vec!["edit.txt"]
     );
 }
@@ -972,11 +1015,30 @@ async fn active_agent_write_lease_blocks_git_writes_across_sibling_repo_workspac
     assert_eq!(started_id, turn_id);
 
     // Sibling workspace `packages/lib` and repo root must both see `write_lease_busy: true` and reject Git writes.
-    assert!(runtime.is_workspace_write_lease_busy(lib_ws.id).await.unwrap());
-    assert!(runtime.is_workspace_write_lease_busy(root_ws.id).await.unwrap());
-    assert!(runtime.git_status(lib_ws.id).await.unwrap().summary.write_lease_busy);
+    assert!(
+        runtime
+            .is_workspace_write_lease_busy(lib_ws.id)
+            .await
+            .unwrap()
+    );
+    assert!(
+        runtime
+            .is_workspace_write_lease_busy(root_ws.id)
+            .await
+            .unwrap()
+    );
+    assert!(
+        runtime
+            .git_status(lib_ws.id)
+            .await
+            .unwrap()
+            .summary
+            .write_lease_busy
+    );
     assert!(matches!(
-        runtime.git_stage_files(lib_ws.id, vec!["lib.txt".into()]).await,
+        runtime
+            .git_stage_files(lib_ws.id, vec!["lib.txt".into()])
+            .await,
         Err(RuntimeError::GitWriteLeaseBusy)
     ));
     assert!(matches!(
@@ -993,7 +1055,12 @@ async fn active_agent_write_lease_blocks_git_writes_across_sibling_repo_workspac
     .await
     .unwrap();
     assert_eq!(terminal, doot_agent_runtime::model::TurnStatus::Completed);
-    assert!(!runtime.is_workspace_write_lease_busy(lib_ws.id).await.unwrap());
+    assert!(
+        !runtime
+            .is_workspace_write_lease_busy(lib_ws.id)
+            .await
+            .unwrap()
+    );
 
     let staged = runtime
         .git_stage_files(lib_ws.id, vec!["lib.txt".into()])

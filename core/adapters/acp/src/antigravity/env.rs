@@ -145,27 +145,37 @@ mod tests {
         // 1. oauth-personal injects SSH_CONNECTION + AGY_ACP_FORCE_FILE_STORAGE.
         let personal = ProviderSettings {
             provider: "antigravity".into(),
-            driver_config: Some(ProviderDriverConfig::Antigravity(AntigravityInstanceConfig {
-                auth_method: AntigravityAuthMethod::OauthPersonal,
-                ..AntigravityInstanceConfig::default()
-            })),
+            driver_config: Some(ProviderDriverConfig::Antigravity(
+                AntigravityInstanceConfig {
+                    auth_method: AntigravityAuthMethod::OauthPersonal,
+                    ..AntigravityInstanceConfig::default()
+                },
+            )),
             ..ProviderSettings::default()
         };
         let (remove, set) = build_antigravity_env(&personal, profile, temp);
         assert!(remove.iter().any(|k| k == "GEMINI_API_KEY"));
         assert!(remove.iter().any(|k| k == "ELECTRON_RUN_AS_NODE"));
-        assert!(set.iter().any(|(k, v)| k == "SSH_CONNECTION" && v == SSH_CONNECTION_FILE_STORAGE_MARKER));
-        assert!(set.iter().any(|(k, v)| k == "AGY_ACP_FORCE_FILE_STORAGE" && v == "1"));
+        assert!(
+            set.iter()
+                .any(|(k, v)| k == "SSH_CONNECTION" && v == SSH_CONNECTION_FILE_STORAGE_MARKER)
+        );
+        assert!(
+            set.iter()
+                .any(|(k, v)| k == "AGY_ACP_FORCE_FILE_STORAGE" && v == "1")
+        );
 
         // 2. agent-platform injects GOOGLE_API_KEY + Vertex AI vars.
         let platform = ProviderSettings {
             provider: "antigravity".into(),
-            driver_config: Some(ProviderDriverConfig::Antigravity(AntigravityInstanceConfig {
-                auth_method: AntigravityAuthMethod::AgentPlatform,
-                gcp_project: Some("proj-x".into()),
-                gcp_location: Some("us-east1".into()),
-                ..AntigravityInstanceConfig::default()
-            })),
+            driver_config: Some(ProviderDriverConfig::Antigravity(
+                AntigravityInstanceConfig {
+                    auth_method: AntigravityAuthMethod::AgentPlatform,
+                    gcp_project: Some("proj-x".into()),
+                    gcp_location: Some("us-east1".into()),
+                    ..AntigravityInstanceConfig::default()
+                },
+            )),
             runtime: ResolvedRuntimeContext {
                 api_key: Some("key-platform".into()),
                 ..ResolvedRuntimeContext::default()
@@ -173,9 +183,25 @@ mod tests {
             ..ProviderSettings::default()
         };
         let (_, set_platform) = build_antigravity_env(&platform, profile, temp);
-        assert!(set_platform.iter().any(|(k, v)| k == "GOOGLE_API_KEY" && v == "key-platform"));
-        assert!(set_platform.iter().any(|(k, v)| k == "GOOGLE_CLOUD_PROJECT" && v == "proj-x"));
-        assert!(set_platform.iter().any(|(k, v)| k == "GOOGLE_CLOUD_LOCATION" && v == "us-east1"));
-        assert!(set_platform.iter().any(|(k, v)| k == "GOOGLE_GENAI_USE_VERTEXAI" && v == "true"));
+        assert!(
+            set_platform
+                .iter()
+                .any(|(k, v)| k == "GOOGLE_API_KEY" && v == "key-platform")
+        );
+        assert!(
+            set_platform
+                .iter()
+                .any(|(k, v)| k == "GOOGLE_CLOUD_PROJECT" && v == "proj-x")
+        );
+        assert!(
+            set_platform
+                .iter()
+                .any(|(k, v)| k == "GOOGLE_CLOUD_LOCATION" && v == "us-east1")
+        );
+        assert!(
+            set_platform
+                .iter()
+                .any(|(k, v)| k == "GOOGLE_GENAI_USE_VERTEXAI" && v == "true")
+        );
     }
 }

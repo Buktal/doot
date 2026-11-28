@@ -150,19 +150,15 @@ pub fn initialize(app: &AppHandle) {
     });
 }
 
+type OpenedStorage = (
+    Arc<SettingsStore>,
+    Arc<InstanceSecretStore>,
+    Arc<DesktopInstanceResolver>,
+    AgentRuntime,
+);
+
 // Opens desktop settings, restricted secret store, and session database, then writes the run marker while locked.
-fn open_storage(
-    app: &AppHandle,
-    run_id: Uuid,
-) -> Result<
-    (
-        Arc<SettingsStore>,
-        Arc<InstanceSecretStore>,
-        Arc<DesktopInstanceResolver>,
-        AgentRuntime,
-    ),
-    &'static str,
-> {
+fn open_storage(app: &AppHandle, run_id: Uuid) -> Result<OpenedStorage, &'static str> {
     let data = app
         .path()
         .app_data_dir()
@@ -191,15 +187,7 @@ fn open_storage(
 fn open_storage_at(
     data: &std::path::Path,
     bridge: std::path::PathBuf,
-) -> Result<
-    (
-        Arc<SettingsStore>,
-        Arc<InstanceSecretStore>,
-        Arc<DesktopInstanceResolver>,
-        AgentRuntime,
-    ),
-    &'static str,
-> {
+) -> Result<OpenedStorage, &'static str> {
     fs::create_dir_all(data).map_err(|_| "无法创建 Doot 用户数据目录")?;
     let pending_settings = PendingSettings::inspect(data).map_err(|error| error.summary())?;
     let settings_slot = Arc::new(OnceLock::new());

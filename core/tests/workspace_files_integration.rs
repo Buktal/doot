@@ -33,7 +33,10 @@ async fn lazy_directory_listing_works_for_plain_and_git_workspaces_without_recur
     fs::write(plain_root.join("alpha.txt"), "a").unwrap();
     fs::write(plain_root.join(".env"), "KEY=1").unwrap();
 
-    let plain_ws = runtime.register_workspace(plain_root.clone()).await.unwrap();
+    let plain_ws = runtime
+        .register_workspace(plain_root.clone())
+        .await
+        .unwrap();
     assert!(!plain_ws.is_git_repo);
 
     let listing = runtime
@@ -46,11 +49,28 @@ async fn lazy_directory_listing_works_for_plain_and_git_workspaces_without_recur
     // Directories sorted case-insensitively first, then files case-insensitively.
     assert_eq!(
         names,
-        vec!["Assets", "node_modules", "src", ".env", "alpha.txt", "README.md"]
+        vec![
+            "Assets",
+            "node_modules",
+            "src",
+            ".env",
+            "alpha.txt",
+            "README.md"
+        ]
     );
     // Must never contain nested children from subdirectories.
-    assert!(!listing.entries.iter().any(|e| e.relative_path.contains("nested")));
-    assert!(!listing.entries.iter().any(|e| e.relative_path.contains("leaf.txt")));
+    assert!(
+        !listing
+            .entries
+            .iter()
+            .any(|e| e.relative_path.contains("nested"))
+    );
+    assert!(
+        !listing
+            .entries
+            .iter()
+            .any(|e| e.relative_path.contains("leaf.txt"))
+    );
 
     let env_entry = listing.entries.iter().find(|e| e.name == ".env").unwrap();
     assert!(env_entry.hidden);
@@ -91,7 +111,12 @@ async fn lazy_directory_listing_works_for_plain_and_git_workspaces_without_recur
         .list_workspace_directory(git_ws.id, Some(".".into()))
         .await
         .unwrap();
-    assert!(!git_listing.entries.iter().any(|e| e.name.eq_ignore_ascii_case(".git")));
+    assert!(
+        !git_listing
+            .entries
+            .iter()
+            .any(|e| e.name.eq_ignore_ascii_case(".git"))
+    );
     let log_entry = git_listing
         .entries
         .iter()
@@ -185,17 +210,17 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
         .resolve_workspace_entry_path(ws.id, "src/ok.txt".into())
         .await
         .unwrap();
-    assert_eq!(resolved, dunce::canonicalize(ws_root.join("src/ok.txt")).unwrap());
+    assert_eq!(
+        resolved,
+        dunce::canonicalize(ws_root.join("src/ok.txt")).unwrap()
+    );
 
     // Escaped symlink / Windows junction pointing outside the workspace is rejected and hidden from listing.
     let escape_link = ws_root.join("escape_outside");
     let link_ok = create_dir_link(&outside, &escape_link);
     assert!(link_ok, "expected symlink or Windows junction to succeed");
 
-    let listing = runtime
-        .list_workspace_directory(ws.id, None)
-        .await
-        .unwrap();
+    let listing = runtime.list_workspace_directory(ws.id, None).await.unwrap();
     assert!(
         !listing.entries.iter().any(|e| e.name == "escape_outside"),
         "escaped symlink/junction must be excluded from directory listing"
@@ -204,12 +229,18 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
         .read_workspace_file_preview(ws.id, "escape_outside/secret.txt".into())
         .await
         .unwrap_err();
-    assert!(matches!(escaped_preview, RuntimeError::InvalidWorkspacePath));
+    assert!(matches!(
+        escaped_preview,
+        RuntimeError::InvalidWorkspacePath
+    ));
     let escaped_resolve = runtime
         .resolve_workspace_entry_path(ws.id, "escape_outside/secret.txt".into())
         .await
         .unwrap_err();
-    assert!(matches!(escaped_resolve, RuntimeError::InvalidWorkspacePath));
+    assert!(matches!(
+        escaped_resolve,
+        RuntimeError::InvalidWorkspacePath
+    ));
 }
 
 /// Verifies the 8 MiB read-only file preview contract across normal text, exact 8 MiB,
@@ -222,7 +253,11 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
     fs::create_dir_all(&ws_root).unwrap();
 
     // 1. Normal UTF-8 text.
-    fs::write(ws_root.join("hello.rs"), "fn main() {\n    println!(\"你好\");\n}\n").unwrap();
+    fs::write(
+        ws_root.join("hello.rs"),
+        "fn main() {\n    println!(\"你好\");\n}\n",
+    )
+    .unwrap();
 
     // 2. Exactly 8 MiB ASCII text (must NOT be truncated).
     let exact_8m = vec![b'a'; WORKSPACE_PREVIEW_MAX_BYTES as usize];
@@ -271,7 +306,10 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
             ..
         } => {
             assert!(content.contains("你好"));
-            assert_eq!(byte_length, "fn main() {\n    println!(\"你好\");\n}\n".len() as u64);
+            assert_eq!(
+                byte_length,
+                "fn main() {\n    println!(\"你好\");\n}\n".len() as u64
+            );
             assert_eq!(line_count, 3);
             assert!(!truncated);
             assert_eq!(limit_bytes, WORKSPACE_PREVIEW_MAX_BYTES);
@@ -445,7 +483,10 @@ async fn runtime_watch_workspace_directories_emits_only_for_watched_expanded_dir
             _ => break,
         }
     }
-    assert!(observed, "expected debounced watch event for expanded directory");
+    assert!(
+        observed,
+        "expected debounced watch event for expanded directory"
+    );
 
     // Clearing watches stops further notifications.
     runtime

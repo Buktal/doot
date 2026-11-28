@@ -163,7 +163,11 @@ async fn isolates_codex_home_and_shadow_home_auth_while_sharing_subdirs() {
         r#"{"account":{"type":"chatgpt","planType":"pro","email":"shadow@example.com"},"requiresOpenaiAuth":true}"#,
     )
     .unwrap();
-    fs::write(shadow_home.join("models_cache.json"), r#"{"owner":"shadow"}"#).unwrap();
+    fs::write(
+        shadow_home.join("models_cache.json"),
+        r#"{"owner":"shadow"}"#,
+    )
+    .unwrap();
 
     let base_status = CodexAdapter
         .probe(ProviderSettings {
@@ -231,12 +235,16 @@ async fn isolates_codex_home_and_shadow_home_auth_while_sharing_subdirs() {
         "{}\n"
     );
     // Isolated files must stay distinct between base_home and shadow_home.
-    assert!(fs::read_to_string(base_home.join("models_cache.json"))
-        .unwrap()
-        .contains("base"));
-    assert!(fs::read_to_string(shadow_home.join("models_cache.json"))
-        .unwrap()
-        .contains("shadow"));
+    assert!(
+        fs::read_to_string(base_home.join("models_cache.json"))
+            .unwrap()
+            .contains("base")
+    );
+    assert!(
+        fs::read_to_string(shadow_home.join("models_cache.json"))
+            .unwrap()
+            .contains("shadow")
+    );
 
     // Updating shadow_home/auth.json reflects immediately on re-probe without touching base_home.
     fs::write(

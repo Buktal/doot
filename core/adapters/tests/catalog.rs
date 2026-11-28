@@ -19,13 +19,19 @@ fn catalog_converges_to_five_builtins_and_one_generic_acp_driver() {
         .map(|adapter| adapter.description().id)
         .collect();
     ids.sort();
-    assert_eq!(ids, vec!["acp", "antigravity", "claude", "codex", "opencode", "pi"]);
+    assert_eq!(
+        ids,
+        vec!["acp", "antigravity", "claude", "codex", "opencode", "pi"]
+    );
     assert_eq!(BUILTIN_DRIVERS.len(), 5);
     assert_eq!(ALL_DRIVERS.len(), 6);
 
     // Ensure deleted legacy 17-vendor ACP entries are completely gone from the runtime registry.
     for removed in ["goose", "gemini", "cursor", "cline", "kilo", "qwen", "kiro"] {
-        assert!(!ids.contains(&removed), "legacy ACP vendor {removed} must be removed");
+        assert!(
+            !ids.contains(&removed),
+            "legacy ACP vendor {removed} must be removed"
+        );
     }
 }
 

@@ -211,7 +211,10 @@ mod tests {
         assert_eq!(models[0].id, "gpt-5.4");
         assert_eq!(models[0].display_name, "GPT-5.4");
         assert!(models[0].supports_vision);
-        assert_eq!(models[0].effort_levels, vec!["low", "medium", "high", "xhigh"]);
+        assert_eq!(
+            models[0].effort_levels,
+            vec!["low", "medium", "high", "xhigh"]
+        );
         assert_eq!(models[0].default_effort.as_deref(), Some("medium"));
     }
 }

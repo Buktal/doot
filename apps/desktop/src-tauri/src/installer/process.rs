@@ -674,7 +674,8 @@ setInterval(() => {}, 30000);
         );
         assert!(started.elapsed() < Duration::from_secs(5));
 
-        if let Some((child_pid, grand_pid)) = *pids.lock().unwrap() {
+        let captured_pids = *pids.lock().unwrap();
+        if let Some((child_pid, grand_pid)) = captured_pids {
             let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
             while (is_pid_alive(child_pid) || is_pid_alive(grand_pid))
                 && tokio::time::Instant::now() < deadline

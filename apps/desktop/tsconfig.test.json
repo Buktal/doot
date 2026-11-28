@@ -2,7 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2020", "DOM"],
-    "types": ["@types/bun"],
+    "types": ["@types/bun", "vite/client"],
     "paths": { "@/*": ["./ui/*"] },
     "jsx": "react-jsx"
   },

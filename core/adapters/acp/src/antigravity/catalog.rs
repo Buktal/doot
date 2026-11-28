@@ -15,9 +15,7 @@ use agent_client_protocol::{
     },
 };
 use doot_adapter_support::process;
-use doot_provider_api::{
-    ModelInfo, ProviderCatalog, ProviderDriverConfig, ProviderSettings,
-};
+use doot_provider_api::{ModelInfo, ProviderCatalog, ProviderDriverConfig, ProviderSettings};
 use tokio::time::timeout;
 
 use crate::{
@@ -116,29 +114,28 @@ pub(crate) async fn probe_antigravity_catalog(
                         break;
                     };
                     if let v1::SessionMessage::Message(dispatch) = message {
-                        let _ = agent_client_protocol::util::MatchDispatch::new(
-                            dispatch.into_raw(),
-                        )
-                        .if_notification(async |notification: SessionNotification| {
-                            match notification.update {
-                                SessionUpdate::AvailableCommandsUpdate(upd) => {
-                                    slash_commands = extract_slash_commands(&upd);
-                                }
-                                SessionUpdate::ConfigOptionUpdate(upd) => {
-                                    let updated = extract_catalog_from_config_options(
-                                        Some(&upd.config_options),
-                                        supports_vision,
-                                    );
-                                    if !updated.models.is_empty() {
-                                        parsed = updated;
+                        let _ =
+                            agent_client_protocol::util::MatchDispatch::new(dispatch.into_raw())
+                                .if_notification(async |notification: SessionNotification| {
+                                    match notification.update {
+                                        SessionUpdate::AvailableCommandsUpdate(upd) => {
+                                            slash_commands = extract_slash_commands(&upd);
+                                        }
+                                        SessionUpdate::ConfigOptionUpdate(upd) => {
+                                            let updated = extract_catalog_from_config_options(
+                                                Some(&upd.config_options),
+                                                supports_vision,
+                                            );
+                                            if !updated.models.is_empty() {
+                                                parsed = updated;
+                                            }
+                                        }
+                                        _ => {}
                                     }
-                                }
-                                _ => {}
-                            }
-                            Ok(())
-                        })
-                        .await
-                        .otherwise_ignore();
+                                    Ok(())
+                                })
+                                .await
+                                .otherwise_ignore();
                     }
                 }
 
@@ -155,11 +152,9 @@ pub(crate) async fn probe_antigravity_catalog(
                                 model_config_id.clone(),
                                 SessionConfigOptionValue::value_id(model.id.clone()),
                             );
-                            if let Ok(Ok(resp)) = timeout(
-                                PER_MODEL_PROBE_TIMEOUT,
-                                cx.send_request(req).block_task(),
-                            )
-                            .await
+                            if let Ok(Ok(resp)) =
+                                timeout(PER_MODEL_PROBE_TIMEOUT, cx.send_request(req).block_task())
+                                    .await
                             {
                                 let switched = extract_catalog_from_config_options(
                                     Some(&resp.config_options),

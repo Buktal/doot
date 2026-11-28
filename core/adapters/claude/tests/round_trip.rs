@@ -214,8 +214,14 @@ async fn claude_enforces_permission_modes_restart_resume_and_bypass_fail_closed(
         .id;
     let mut sub = runtime.subscribe(thread).await.unwrap();
 
-    let ro_policy_turn = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
-    assert_eq!(ro_policy_turn.status, TurnStatus::Completed, "{:?}", ro_policy_turn.error);
+    let ro_policy_turn =
+        send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
+    assert_eq!(
+        ro_policy_turn.status,
+        TurnStatus::Completed,
+        "{:?}",
+        ro_policy_turn.error
+    );
     let ro_policy: serde_json::Value = serde_json::from_str(&ro_policy_turn.response).unwrap();
     assert!(ro_policy["tools"].as_str().unwrap_or("").contains("Read"));
     assert!(
@@ -251,11 +257,19 @@ async fn claude_enforces_permission_modes_restart_resume_and_bypass_fail_closed(
         .await
         .unwrap();
     let auto_turn = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
-    assert_eq!(auto_turn.status, TurnStatus::Completed, "{:?}", auto_turn.error);
+    assert_eq!(
+        auto_turn.status,
+        TurnStatus::Completed,
+        "{:?}",
+        auto_turn.error
+    );
     let auto_policy: serde_json::Value = serde_json::from_str(&auto_turn.response).unwrap();
     assert_eq!(auto_policy["permissionMode"], "acceptEdits");
     assert_eq!(auto_policy["dangerouslySkipPermissions"], false);
-    assert_eq!(auto_policy["resume"].as_str(), Some(initial_session.as_str()));
+    assert_eq!(
+        auto_policy["resume"].as_str(),
+        Some(initial_session.as_str())
+    );
     assert_ne!(auto_policy["pid"].as_i64().unwrap(), ro_pid);
 
     // 3. Switch to `full_access`: passes `bypassPermissions` + `--dangerously-skip-permissions`.
@@ -264,7 +278,12 @@ async fn claude_enforces_permission_modes_restart_resume_and_bypass_fail_closed(
         .await
         .unwrap();
     let full_turn = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
-    assert_eq!(full_turn.status, TurnStatus::Completed, "{:?}", full_turn.error);
+    assert_eq!(
+        full_turn.status,
+        TurnStatus::Completed,
+        "{:?}",
+        full_turn.error
+    );
     let full_policy: serde_json::Value = serde_json::from_str(&full_turn.response).unwrap();
     assert_eq!(full_policy["permissionMode"], "bypassPermissions");
     assert_eq!(full_policy["dangerouslySkipPermissions"], true);
@@ -301,7 +320,12 @@ async fn claude_enforces_permission_modes_restart_resume_and_bypass_fail_closed(
         limit,
     )
     .await;
-    assert_eq!(downgraded.status, TurnStatus::Completed, "{:?}", downgraded.error);
+    assert_eq!(
+        downgraded.status,
+        TurnStatus::Completed,
+        "{:?}",
+        downgraded.error
+    );
     let downgraded_policy: serde_json::Value = serde_json::from_str(&downgraded.response).unwrap();
     assert_ne!(downgraded_policy["permissionMode"], "bypassPermissions");
     assert_eq!(downgraded_policy["dangerouslySkipPermissions"], false);
@@ -422,8 +446,7 @@ async fn claude_discovers_catalog_switches_model_effort_and_passes_slash_command
 /// and generic text files to path-only references.
 #[tokio::test]
 async fn claude_delivers_inline_images_budgeted_pdfs_and_degrades_over_budget_pdfs() {
-    const TINY_PNG_BASE64: &str =
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    const TINY_PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
     let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let bridge = dunce::canonicalize(crate_root.join("bridge/dist/claude-bridge.mjs")).unwrap();
     let fixture = crate_root.join("tests/fixtures/claude-cli.js");
@@ -517,7 +540,11 @@ async fn claude_delivers_inline_images_budgeted_pdfs_and_degrades_over_budget_pd
             turn1,
             TurnInput {
                 prompt: "/inspect-attachments check these".into(),
-                attachments: vec![to_meta(&staged_img), to_meta(&staged_pdf), to_meta(&staged_txt)],
+                attachments: vec![
+                    to_meta(&staged_img),
+                    to_meta(&staged_pdf),
+                    to_meta(&staged_txt),
+                ],
                 references: Vec::new(),
                 permission_mode: PermissionMode::ReadOnly,
                 model_id: None,
@@ -544,7 +571,11 @@ async fn claude_delivers_inline_images_budgeted_pdfs_and_degrades_over_budget_pd
     let payload1: serde_json::Value = serde_json::from_str(&t1.response).unwrap();
     assert_eq!(payload1["isArray"], true);
     let blocks1 = payload1["blocks"].as_array().unwrap();
-    assert_eq!(blocks1.len(), 3, "expected text + image + pdf document blocks");
+    assert_eq!(
+        blocks1.len(),
+        3,
+        "expected text + image + pdf document blocks"
+    );
     let text1 = blocks1[0]["text"].as_str().unwrap();
     assert!(
         text1.starts_with("/inspect-attachments check these"),
@@ -960,22 +991,21 @@ async fn claude_live_session_isolates_config_dir_and_env() {
         }
     }
 
-    let resolver = Arc::new(StaticResolver(doot_provider_api::ResolvedProviderInstance {
-        instance_id: "claude-work".into(),
-        display_name: "Claude Work".into(),
-        accent_color: None,
-        enabled: true,
-        sanitized_settings: settings.sanitized(),
-        runtime_settings: settings,
-    }));
+    let resolver = Arc::new(StaticResolver(
+        doot_provider_api::ResolvedProviderInstance {
+            instance_id: "claude-work".into(),
+            display_name: "Claude Work".into(),
+            accent_color: None,
+            enabled: true,
+            sanitized_settings: settings.sanitized(),
+            runtime_settings: settings,
+        },
+    ));
 
     let adapter: Arc<dyn ProviderAdapter> = Arc::new(ClaudeAdapter::new(bridge));
-    let runtime = doot_agent_runtime::AgentRuntime::open_with_resolver(
-        &database,
-        [adapter],
-        resolver,
-    )
-    .unwrap();
+    let runtime =
+        doot_agent_runtime::AgentRuntime::open_with_resolver(&database, [adapter], resolver)
+            .unwrap();
     let thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
@@ -989,7 +1019,14 @@ async fn claude_live_session_isolates_config_dir_and_env() {
         .unwrap()
         .id;
 
-    let turn = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-env", Duration::from_secs(25)).await;
+    let turn = send_complete(
+        &runtime,
+        thread,
+        Uuid::new_v4(),
+        "inspect-env",
+        Duration::from_secs(25),
+    )
+    .await;
     assert_eq!(turn.status, TurnStatus::Completed, "{:?}", turn.error);
     let observed: serde_json::Value = serde_json::from_str(&turn.response).unwrap();
     assert_eq!(

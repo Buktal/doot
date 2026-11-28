@@ -304,7 +304,10 @@ async fn acp_enforces_client_permission_gate_and_workspace_realpath_boundary() {
     })
     .await
     .unwrap();
-    assert!(prompted_out, "AutoEdit must prompt for out-of-workspace edit");
+    assert!(
+        prompted_out,
+        "AutoEdit must prompt for out-of-workspace edit"
+    );
 
     // Execute in AutoEdit must also prompt the user.
     let exec_turn = Uuid::new_v4();
@@ -383,7 +386,10 @@ async fn acp_discovers_catalog_switches_config_options_and_passes_slash_commands
     let model_ids: Vec<&str> = catalog.models.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(model_ids, vec!["gemini-2.5-pro", "gemini-2.5-flash"]);
     assert!(catalog.models[0].supports_vision);
-    assert_eq!(catalog.models[0].effort_levels, vec!["low", "medium", "high"]);
+    assert_eq!(
+        catalog.models[0].effort_levels,
+        vec!["low", "medium", "high"]
+    );
     let cmd_names: Vec<&str> = catalog
         .slash_commands
         .iter()
@@ -410,7 +416,12 @@ async fn acp_discovers_catalog_switches_config_options_and_passes_slash_commands
         .id;
 
     let configured = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-config", limit).await;
-    assert_eq!(configured.status, TurnStatus::Completed, "{:?}", configured.error);
+    assert_eq!(
+        configured.status,
+        TurnStatus::Completed,
+        "{:?}",
+        configured.error
+    );
     let config_json: serde_json::Value = serde_json::from_str(&configured.response).unwrap();
     assert_eq!(config_json["model"], "gemini-2.5-flash");
     assert_eq!(config_json["thought"], "high");
@@ -466,8 +477,7 @@ async fn acp_discovers_catalog_switches_config_options_and_passes_slash_commands
 /// using two distinct generic ACP `local` instances configured via literal `commandArgs`.
 #[tokio::test]
 async fn acp_negotiates_image_capability_and_degrades_when_unsupported() {
-    const TINY_PNG_BASE64: &str =
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    const TINY_PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
     let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp.js");
     let folder = tempfile::tempdir().unwrap();
     let database = folder.path().join("runtime.sqlite3");
@@ -561,7 +571,11 @@ async fn acp_negotiates_image_capability_and_degrades_when_unsupported() {
     assert_eq!(res1.status, TurnStatus::Completed, "{:?}", res1.error);
     let json1: serde_json::Value = serde_json::from_str(&res1.response).unwrap();
     let blocks1 = json1["blocks"].as_array().unwrap();
-    assert_eq!(blocks1.len(), 2, "expected Text + Image blocks when image cap is true");
+    assert_eq!(
+        blocks1.len(),
+        2,
+        "expected Text + Image blocks when image cap is true"
+    );
     let text1 = blocks1[0]["text"].as_str().unwrap();
     assert!(text1.starts_with("/inspect-attachments acp-with-img"));
     assert!(text1.contains("shot.png"));
@@ -628,7 +642,11 @@ async fn acp_negotiates_image_capability_and_degrades_when_unsupported() {
     assert_eq!(res2.status, TurnStatus::Completed, "{:?}", res2.error);
     let json2: serde_json::Value = serde_json::from_str(&res2.response).unwrap();
     let blocks2 = json2["blocks"].as_array().unwrap();
-    assert_eq!(blocks2.len(), 1, "expected text-only block when image cap is false");
+    assert_eq!(
+        blocks2.len(),
+        1,
+        "expected text-only block when image cap is false"
+    );
     let text2 = blocks2[0]["text"].as_str().unwrap();
     assert!(text2.starts_with("/inspect-attachments acp-no-img"));
     assert!(text2.contains("shot2.png"));
@@ -658,8 +676,11 @@ async fn generic_acp_supports_parallel_local_instances_with_dynamic_capabilities
         .push(("ACP_TEST_TAG".into(), "alpha-isolated".into()));
     minimal_runtime_settings.runtime.config_fingerprint = Some("fp-alpha".into());
 
-    let mut rich_runtime_settings =
-        generic_acp_settings(&peer, "acp-beta", vec!["--image-cap", "--custom-arg with space"]);
+    let mut rich_runtime_settings = generic_acp_settings(
+        &peer,
+        "acp-beta",
+        vec!["--image-cap", "--custom-arg with space"],
+    );
     rich_runtime_settings
         .runtime
         .environment
@@ -686,7 +707,8 @@ async fn generic_acp_supports_parallel_local_instances_with_dynamic_capabilities
     ]));
 
     let adapter: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::generic());
-    let runtime = AgentRuntime::open_with_resolver(&database, [adapter.clone()], resolver.clone()).unwrap();
+    let runtime =
+        AgentRuntime::open_with_resolver(&database, [adapter.clone()], resolver.clone()).unwrap();
 
     // 1. Create two threads bound to two distinct generic ACP local instances in parallel.
     let alpha_thread = runtime
@@ -712,13 +734,31 @@ async fn generic_acp_supports_parallel_local_instances_with_dynamic_capabilities
         .await
         .unwrap();
     assert_eq!(alpha_thread.instance_id, "acp-alpha");
-    assert_eq!(alpha_thread.instance_display_name.as_deref(), Some("Alpha Minimal ACP"));
+    assert_eq!(
+        alpha_thread.instance_display_name.as_deref(),
+        Some("Alpha Minimal ACP")
+    );
     assert_eq!(beta_thread.instance_id, "acp-beta");
-    assert_eq!(beta_thread.instance_display_name.as_deref(), Some("Beta Rich ACP"));
+    assert_eq!(
+        beta_thread.instance_display_name.as_deref(),
+        Some("Beta Rich ACP")
+    );
 
     // 2. Alpha runs `inspect-env` -> verifies env injection AND minimal negotiated capabilities (no fake caps!).
-    let alpha_turn = send_complete(&runtime, alpha_thread.id, Uuid::new_v4(), "inspect-env", limit).await;
-    assert_eq!(alpha_turn.status, TurnStatus::Completed, "{:?}", alpha_turn.error);
+    let alpha_turn = send_complete(
+        &runtime,
+        alpha_thread.id,
+        Uuid::new_v4(),
+        "inspect-env",
+        limit,
+    )
+    .await;
+    assert_eq!(
+        alpha_turn.status,
+        TurnStatus::Completed,
+        "{:?}",
+        alpha_turn.error
+    );
     let alpha_env: serde_json::Value = serde_json::from_str(&alpha_turn.response).unwrap();
     assert_eq!(alpha_env["tag"], "alpha-isolated");
     let alpha_caps = runtime
@@ -732,15 +772,42 @@ async fn generic_acp_supports_parallel_local_instances_with_dynamic_capabilities
     assert!(alpha_caps.interrupt);
     assert!(!alpha_caps.resume, "alpha must not fake resume");
     assert!(!alpha_caps.image_inline, "alpha must not fake image_inline");
-    assert!(!alpha_caps.model_catalog, "alpha must not fake model_catalog");
-    assert!(!alpha_caps.slash_commands, "alpha must not fake slash_commands");
-    assert!(!alpha_caps.hot_switch_model, "alpha must not fake hot_switch_model");
-    assert!(!alpha_caps.hot_switch_permission, "alpha must not fake hot_switch_permission");
-    assert!(!alpha_caps.tool_progress, "alpha must not fake tool_progress");
+    assert!(
+        !alpha_caps.model_catalog,
+        "alpha must not fake model_catalog"
+    );
+    assert!(
+        !alpha_caps.slash_commands,
+        "alpha must not fake slash_commands"
+    );
+    assert!(
+        !alpha_caps.hot_switch_model,
+        "alpha must not fake hot_switch_model"
+    );
+    assert!(
+        !alpha_caps.hot_switch_permission,
+        "alpha must not fake hot_switch_permission"
+    );
+    assert!(
+        !alpha_caps.tool_progress,
+        "alpha must not fake tool_progress"
+    );
 
     // 3. Beta runs `inspect-env` -> verifies literal arg with spaces preserved + isolated env + rich negotiated caps!
-    let beta_turn = send_complete(&runtime, beta_thread.id, Uuid::new_v4(), "inspect-env", limit).await;
-    assert_eq!(beta_turn.status, TurnStatus::Completed, "{:?}", beta_turn.error);
+    let beta_turn = send_complete(
+        &runtime,
+        beta_thread.id,
+        Uuid::new_v4(),
+        "inspect-env",
+        limit,
+    )
+    .await;
+    assert_eq!(
+        beta_turn.status,
+        TurnStatus::Completed,
+        "{:?}",
+        beta_turn.error
+    );
     let beta_env: serde_json::Value = serde_json::from_str(&beta_turn.response).unwrap();
     assert_eq!(beta_env["tag"], "beta-isolated");
     let beta_argv: Vec<&str> = beta_env["argv"]
@@ -773,8 +840,10 @@ async fn generic_acp_supports_parallel_local_instances_with_dynamic_capabilities
         .send(beta_thread.id, approve_turn, "approve".into())
         .await
         .unwrap();
-    let ThreadChange::InteractionOpened { request } =
-        next_change(&mut sub, limit, |ev| matches!(ev, ThreadChange::InteractionOpened { .. })).await
+    let ThreadChange::InteractionOpened { request } = next_change(&mut sub, limit, |ev| {
+        matches!(ev, ThreadChange::InteractionOpened { .. })
+    })
+    .await
     else {
         unreachable!()
     };
@@ -788,8 +857,10 @@ async fn generic_acp_supports_parallel_local_instances_with_dynamic_capabilities
         )
         .await
         .unwrap();
-    let ThreadChange::InteractionOpened { request: choice } =
-        next_change(&mut sub, limit, |ev| matches!(ev, ThreadChange::InteractionOpened { .. })).await
+    let ThreadChange::InteractionOpened { request: choice } = next_change(&mut sub, limit, |ev| {
+        matches!(ev, ThreadChange::InteractionOpened { .. })
+    })
+    .await
     else {
         unreachable!()
     };
@@ -804,7 +875,13 @@ async fn generic_acp_supports_parallel_local_instances_with_dynamic_capabilities
         .await
         .unwrap();
     next_change(&mut sub, limit, |ev| {
-        matches!(ev, ThreadChange::TurnState { status: TurnStatus::Completed, .. })
+        matches!(
+            ev,
+            ThreadChange::TurnState {
+                status: TurnStatus::Completed,
+                ..
+            }
+        )
     })
     .await;
 
@@ -813,9 +890,18 @@ async fn generic_acp_supports_parallel_local_instances_with_dynamic_capabilities
         .send(beta_thread.id, interrupted, "interrupt".into())
         .await
         .unwrap();
-    runtime.interrupt(beta_thread.id, interrupted).await.unwrap();
+    runtime
+        .interrupt(beta_thread.id, interrupted)
+        .await
+        .unwrap();
     next_change(&mut sub, limit, |ev| {
-        matches!(ev, ThreadChange::TurnState { status: TurnStatus::Interrupted, .. })
+        matches!(
+            ev,
+            ThreadChange::TurnState {
+                status: TurnStatus::Interrupted,
+                ..
+            }
+        )
     })
     .await;
 

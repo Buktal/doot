@@ -55,7 +55,8 @@ pub fn locate_agy(settings: &ProviderSettings) -> Result<PathBuf, String> {
     let configured = configured_binary_path(settings);
     let home = current_home_dir();
     let local_app_data = process::local_app_data_dir();
-    let fallbacks = candidate_search_dirs(local_app_data.as_deref(), home.as_deref(), cfg!(windows));
+    let fallbacks =
+        candidate_search_dirs(local_app_data.as_deref(), home.as_deref(), cfg!(windows));
 
     if configured.is_some() {
         return process::resolve_executable_with_fallbacks(

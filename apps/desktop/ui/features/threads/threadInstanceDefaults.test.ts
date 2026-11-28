@@ -43,8 +43,10 @@ function resetStore(): void {
 function makeThread(overrides: Partial<Thread>): Thread {
   return {
     id: "thread-1",
+    workspaceId: "ws-1",
     workspace: "/repo",
     title: "Test Thread",
+    titleLocked: false,
     provider: {
       provider: "claude",
       instanceId: "claude",
@@ -57,13 +59,13 @@ function makeThread(overrides: Partial<Thread>): Thread {
     instanceAccentColor: "orange",
     instanceDeleted: false,
     nativeSession: null,
-    permissionMode: "default",
+    permissionMode: "read_only",
     modelId: null,
     reasoningEffort: null,
-    pinned: false,
+    pinnedAt: null,
     archivedAt: null,
-    createdAt: "2026-11-27T00:00:00Z",
-    updatedAt: "2026-11-27T00:00:00Z",
+    createdAt: 1_000,
+    updatedAt: 1_000,
     ...overrides,
   };
 }
@@ -214,8 +216,10 @@ describe("Thread instance-bound execution defaults & pre-connect capability fall
     // Once negotiated capabilities arrive with `modelCatalog: true`, the picker trigger becomes enabled.
     const negotiatedCaps = resolveThreadComposerCapabilities(acpThread, {
       thread: acpThread,
+      seq: 1,
       turns: [],
       totalTurnCount: 0,
+      olderCursor: null,
       hasMoreHistory: false,
       requests: [],
       plan: null,

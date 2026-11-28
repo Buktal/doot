@@ -15,9 +15,7 @@ use uuid::Uuid;
 
 use doot_agent_runtime::{
     AgentRuntime, RuntimeOptions, SEARCH_SNIPPET_MAX_CHARS, SearchPolicy,
-    model::{
-        CreateThread, Thread, ThreadSearchMatchKind, ThreadSearchMode, ThreadSearchQuery,
-    },
+    model::{CreateThread, Thread, ThreadSearchMatchKind, ThreadSearchMode, ThreadSearchQuery},
 };
 
 /// Deterministic provider fixture emitting assistant prose alongside excluded tool, reasoning, plan, and failure items.

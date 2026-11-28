@@ -162,12 +162,14 @@ async fn paginates_normal_exact_cap_and_over_cap_turn_counts_without_gaps_or_dup
     let thread_450 = new_thread(&runtime, &workspace, "paging-fixture").await;
     drop(runtime);
 
-    let exact_ids = seed_completed_turns_in_db(&db_path, thread_exact, HISTORY_PAGE_MAX_TURNS, |i| {
-        (format!("prompt-{i}"), format!("reply-{i}"))
-    });
-    let ids_201 = seed_completed_turns_in_db(&db_path, thread_201, HISTORY_PAGE_MAX_TURNS + 1, |i| {
-        (format!("p201-{i}"), format!("r201-{i}"))
-    });
+    let exact_ids =
+        seed_completed_turns_in_db(&db_path, thread_exact, HISTORY_PAGE_MAX_TURNS, |i| {
+            (format!("prompt-{i}"), format!("reply-{i}"))
+        });
+    let ids_201 =
+        seed_completed_turns_in_db(&db_path, thread_201, HISTORY_PAGE_MAX_TURNS + 1, |i| {
+            (format!("p201-{i}"), format!("r201-{i}"))
+        });
     let ids_450 = seed_completed_turns_in_db(&db_path, thread_450, 450, |i| {
         (format!("p450-{i}"), format!("r450-{i}"))
     });

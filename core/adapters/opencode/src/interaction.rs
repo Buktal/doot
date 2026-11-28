@@ -121,7 +121,14 @@ pub(crate) async fn reply_permission(
     }
     api.call(
         Method::POST,
-        &["api", "session", session_id, "permission", request_id, "reply"],
+        &[
+            "api",
+            "session",
+            session_id,
+            "permission",
+            request_id,
+            "reply",
+        ],
         Some(body),
     )
     .await?;
@@ -193,11 +200,7 @@ fn decode_options(value: &Value) -> Vec<InteractionOption> {
         .filter_map(|choice| {
             let id = choice["value"].as_str()?;
             let label = choice["label"].as_str().unwrap_or(id);
-            Some(session::option(
-                id,
-                label,
-                choice["description"].as_str(),
-            ))
+            Some(session::option(id, label, choice["description"].as_str()))
         })
         .collect()
 }

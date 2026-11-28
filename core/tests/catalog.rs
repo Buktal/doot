@@ -32,17 +32,22 @@ use uuid::Uuid;
 use common::{new_thread, next_change, wait_turn_terminal};
 
 /// Scripted test adapter tracking catalog probe invocations, connect count, resumed sessions,
+type ConnectLogEntry = (Option<String>, Option<String>, Option<String>);
+type TurnLogEntry = (String, Option<String>, Option<String>);
+type ConnectCatalogPush = (Option<Vec<ModelInfo>>, Option<Vec<SlashCommandInfo>>);
+
+/// Test adapter recording probe count, session connect parameters (session/model/effort),
 /// and submitted turn model/effort overrides across turns.
 struct CatalogTestAdapter {
     id: &'static str,
     hot_switch_model: bool,
     catalog_probes: AtomicUsize,
     catalog_responses: Mutex<VecDeque<Result<ProviderCatalog, String>>>,
-    connect_log: Mutex<Vec<(Option<String>, Option<String>, Option<String>)>>,
-    turn_log: Mutex<Vec<(String, Option<String>, Option<String>)>>,
+    connect_log: Mutex<Vec<ConnectLogEntry>>,
+    turn_log: Mutex<Vec<TurnLogEntry>>,
     hold_first_turn: Option<Arc<Notify>>,
     first_turn_started: Option<Arc<Notify>>,
-    push_on_connect: Mutex<Option<(Option<Vec<ModelInfo>>, Option<Vec<SlashCommandInfo>>)>>,
+    push_on_connect: Mutex<Option<ConnectCatalogPush>>,
 }
 
 impl CatalogTestAdapter {
@@ -159,9 +164,7 @@ impl ProviderAdapter for CatalogTestAdapter {
                             })
                             .await;
                         let _ = tx.send(ProviderEvent::TurnStarted { turn_id }).await;
-                        if !held_once
-                            && let Some(notify) = hold.as_ref()
-                        {
+                        if !held_once && let Some(notify) = hold.as_ref() {
                             held_once = true;
                             if let Some(signal) = started_signal.as_ref() {
                                 signal.notify_waiters();
@@ -439,7 +442,10 @@ async fn apply_on_next_turn_and_restart_resume_preserve_native_session_and_threa
     // Submit turn 2 on thread A: since `hot_switch_model == false`, Runtime must automatically
     // restart the connection preserving `native_session` and passing the new model & effort.
     let turn2 = Uuid::new_v4();
-    runtime.send(thread_a, turn2, "second".into()).await.unwrap();
+    runtime
+        .send(thread_a, turn2, "second".into())
+        .await
+        .unwrap();
     assert_eq!(
         wait_turn_terminal(&runtime, thread_a, turn2).await,
         TurnStatus::Completed
@@ -452,12 +458,14 @@ async fn apply_on_next_turn_and_restart_resume_preserve_native_session_and_threa
     assert_eq!(parsed["effort"], "high");
     assert_eq!(parsed["session"], "native-session-1");
 
-    let connects = adapter.connect_log.lock().unwrap();
-    assert_eq!(connects.len(), 2, "Expected restart_and_resume reconnect");
-    assert_eq!(connects[0].0, None);
-    assert_eq!(connects[1].0.as_deref(), Some("native-session-1"));
-    assert_eq!(connects[1].1.as_deref(), Some("model-next"));
-    assert_eq!(connects[1].2.as_deref(), Some("high"));
+    {
+        let connects = adapter.connect_log.lock().unwrap();
+        assert_eq!(connects.len(), 2, "Expected restart_and_resume reconnect");
+        assert_eq!(connects[0].0, None);
+        assert_eq!(connects[1].0.as_deref(), Some("native-session-1"));
+        assert_eq!(connects[1].1.as_deref(), Some("model-next"));
+        assert_eq!(connects[1].2.as_deref(), Some("high"));
+    }
 
     runtime.shutdown().await;
 }

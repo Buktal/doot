@@ -418,17 +418,17 @@ pub(crate) fn parse_status_porcelain_v2(stdout: &str) -> ParsedPorcelainStatus {
             continue;
         }
 
-        if let Some(rest) = record.strip_prefix("u ") {
-            if let Some((x, y, path)) = parse_porcelain_entry(rest, 8) {
-                parsed.entries.push(PorcelainEntry {
-                    path: normalize_git_posix_path(path),
-                    original_path: None,
-                    x,
-                    y,
-                    is_untracked: false,
-                    is_conflicted: true,
-                });
-            }
+        if let Some(rest) = record.strip_prefix("u ")
+            && let Some((x, y, path)) = parse_porcelain_entry(rest, 8)
+        {
+            parsed.entries.push(PorcelainEntry {
+                path: normalize_git_posix_path(path),
+                original_path: None,
+                x,
+                y,
+                is_untracked: false,
+                is_conflicted: true,
+            });
         }
     }
 

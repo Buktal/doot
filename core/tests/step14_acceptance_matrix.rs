@@ -16,14 +16,7 @@
 
 mod common;
 
-use std::{
-    collections::HashMap,
-    fs,
-    path::Path,
-    process::Command,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashMap, fs, path::Path, process::Command, sync::Arc, time::Duration};
 
 use doot_agent_runtime::{
     AgentRuntime, GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy,
@@ -367,9 +360,7 @@ async fn capacity_four_class_single_file_preview_matrix() {
                 assert!(!content.contains('\u{FFFD}'));
                 assert!(content.bytes().all(|b| b == b'x'));
             }
-            other => panic!(
-                "expected truncated Text (not Binary!) for {filename}, got {other:?}"
-            ),
+            other => panic!("expected truncated Text (not Binary!) for {filename}, got {other:?}"),
         }
     }
 
@@ -472,7 +463,11 @@ async fn capacity_four_class_single_file_diff_matrix() {
 
     // Category 4a — Over Upper Bound (8,388,609 bytes) tracked diff with "汉" (3 bytes) straddling 256 KiB.
     // Compute exact prefix offset before the '+' line content inside the diff header so "汉" straddles byte 262_144.
-    let plus_pos = probe.patch.find("\n+X\n").expect("probe patch must contain added line") + 2;
+    let plus_pos = probe
+        .patch
+        .find("\n+X\n")
+        .expect("probe patch must contain added line")
+        + 2;
     let ascii_before_cjk = TWO_FIFTY_SIX_KIB - plus_pos - 1; // 1 byte of "汉" lands before 256 KiB, 2 bytes after
     let mut over_tracked = String::with_capacity(exact_payload_len + 8);
     over_tracked.extend(std::iter::repeat_n('x', ascii_before_cjk));
@@ -486,8 +481,14 @@ async fn capacity_four_class_single_file_diff_matrix() {
         .git_diff(ws.id, "big.txt".into(), GitDiffScope::Unstaged)
         .await
         .unwrap();
-    assert!(over_diff.truncated, "8 MiB + 1 B tracked diff must truncate");
-    assert!(!over_diff.is_binary, "split CJK must not misclassify tracked diff as binary");
+    assert!(
+        over_diff.truncated,
+        "8 MiB + 1 B tracked diff must truncate"
+    );
+    assert!(
+        !over_diff.is_binary,
+        "split CJK must not misclassify tracked diff as binary"
+    );
     assert!(over_diff.byte_length > EIGHT_MIB);
     assert_eq!(over_diff.limit_bytes, EIGHT_MIB);
     assert!(over_diff.patch.len() <= TWO_FIFTY_SIX_KIB);
@@ -527,7 +528,8 @@ async fn capacity_four_class_single_file_diff_matrix() {
 /// Verifies a large directory (2,500 files) enforces `WORKSPACE_DIR_MAX_ENTRIES = 2_000` single-level
 /// lazy listing without scanning subdirectories while workspace path search still finds deeply nested files.
 #[tokio::test]
-async fn large_directory_2500_files_lazy_listing_caps_at_2000_while_search_finds_deep_nested_file() {
+async fn large_directory_2500_files_lazy_listing_caps_at_2000_while_search_finds_deep_nested_file()
+{
     assert_eq!(WORKSPACE_DIR_MAX_ENTRIES, 2_000);
 
     let temp = tempfile::tempdir().unwrap();
@@ -545,11 +547,11 @@ async fn large_directory_2500_files_lazy_listing_caps_at_2000_while_search_finds
     }
 
     let ws = runtime.register_workspace(ws_root.clone()).await.unwrap();
-    let listing = runtime
-        .list_workspace_directory(ws.id, None)
-        .await
-        .unwrap();
-    assert!(listing.truncated, "2,500-entry directory must report truncated");
+    let listing = runtime.list_workspace_directory(ws.id, None).await.unwrap();
+    assert!(
+        listing.truncated,
+        "2,500-entry directory must report truncated"
+    );
     assert_eq!(listing.max_entries, WORKSPACE_DIR_MAX_ENTRIES);
     assert_eq!(listing.entries.len(), WORKSPACE_DIR_MAX_ENTRIES);
     // Single-level lazy listing must NEVER recurse into nested directories.
@@ -557,7 +559,8 @@ async fn large_directory_2500_files_lazy_listing_caps_at_2000_while_search_finds
         !listing
             .entries
             .iter()
-            .any(|e| e.relative_path.contains("level1") || e.relative_path.contains("deep_needle_target")),
+            .any(|e| e.relative_path.contains("level1")
+                || e.relative_path.contains("deep_needle_target")),
         "lazy directory listing must not recurse into subdirectories"
     );
 
@@ -600,15 +603,26 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
     for root in [&plain_root, &git_root] {
         assert!(create_dir_link(&outside, &root.join("escape_outside")));
 
-        let transient_target = temp.path().join(format!("dangling-target-{}", Uuid::new_v4()));
+        let transient_target = temp
+            .path()
+            .join(format!("dangling-target-{}", Uuid::new_v4()));
         fs::create_dir_all(&transient_target).unwrap();
-        assert!(create_dir_link(&transient_target, &root.join("dangling_link")));
+        assert!(create_dir_link(
+            &transient_target,
+            &root.join("dangling_link")
+        ));
         fs::remove_dir_all(&transient_target).unwrap();
 
-        assert!(create_dir_link(root, &root.join("src").join("cycle_parent")));
+        assert!(create_dir_link(
+            root,
+            &root.join("src").join("cycle_parent")
+        ));
     }
 
-    let plain_ws = runtime.register_workspace(plain_root.clone()).await.unwrap();
+    let plain_ws = runtime
+        .register_workspace(plain_root.clone())
+        .await
+        .unwrap();
     let git_ws = runtime.register_workspace(git_root.clone()).await.unwrap();
     assert!(!plain_ws.is_git_repo);
     assert!(git_ws.is_git_repo);
@@ -616,15 +630,32 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
     // Git status distinguishes plain folder (`not_repository`) from Git repo (`available: true`).
     let plain_git = runtime.git_status(plain_ws.id).await.unwrap();
     assert!(!plain_git.summary.available);
-    assert_eq!(plain_git.summary.reason, Some(GitUnavailableReason::NotRepository));
+    assert_eq!(
+        plain_git.summary.reason,
+        Some(GitUnavailableReason::NotRepository)
+    );
     let repo_git = runtime.git_status(git_ws.id).await.unwrap();
     assert!(repo_git.summary.available);
 
     // Both workspaces produce identical visible root listings (hiding `.git`, `escape_outside`, `dangling_link`).
-    let plain_listing = runtime.list_workspace_directory(plain_ws.id, None).await.unwrap();
-    let git_listing = runtime.list_workspace_directory(git_ws.id, None).await.unwrap();
-    let plain_names: Vec<&str> = plain_listing.entries.iter().map(|e| e.name.as_str()).collect();
-    let git_names: Vec<&str> = git_listing.entries.iter().map(|e| e.name.as_str()).collect();
+    let plain_listing = runtime
+        .list_workspace_directory(plain_ws.id, None)
+        .await
+        .unwrap();
+    let git_listing = runtime
+        .list_workspace_directory(git_ws.id, None)
+        .await
+        .unwrap();
+    let plain_names: Vec<&str> = plain_listing
+        .entries
+        .iter()
+        .map(|e| e.name.as_str())
+        .collect();
+    let git_names: Vec<&str> = git_listing
+        .entries
+        .iter()
+        .map(|e| e.name.as_str())
+        .collect();
     assert_eq!(plain_names, vec!["src", "README.md"]);
     assert_eq!(git_names, plain_names);
 
@@ -644,7 +675,12 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
         .search_workspace_files(git_root.clone(), "app".into(), false, Some(20))
         .await
         .unwrap();
-    assert!(search.entries.iter().any(|e| e.relative_path == "src/app.rs"));
+    assert!(
+        search
+            .entries
+            .iter()
+            .any(|e| e.relative_path == "src/app.rs")
+    );
     assert!(
         !search
             .entries
@@ -677,7 +713,9 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
         for bad in invalid_boundary_paths {
             assert!(
                 matches!(
-                    runtime.list_workspace_directory(ws_id, Some(bad.into())).await,
+                    runtime
+                        .list_workspace_directory(ws_id, Some(bad.into()))
+                        .await,
                     Err(RuntimeError::InvalidWorkspacePath)
                 ),
                 "list_workspace_directory must reject {bad:?}"
@@ -691,7 +729,9 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
             );
             assert!(
                 matches!(
-                    runtime.resolve_workspace_entry_path(ws_id, bad.into()).await,
+                    runtime
+                        .resolve_workspace_entry_path(ws_id, bad.into())
+                        .await,
                     Err(RuntimeError::InvalidWorkspacePath)
                 ),
                 "resolve_workspace_entry_path must reject {bad:?}"
@@ -736,7 +776,9 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
     ] {
         assert!(
             matches!(
-                runtime.git_diff(git_ws.id, bad.into(), GitDiffScope::Unstaged).await,
+                runtime
+                    .git_diff(git_ws.id, bad.into(), GitDiffScope::Unstaged)
+                    .await,
                 Err(RuntimeError::GitInvalidPath(_))
             ),
             "git_diff must reject {bad:?}"
@@ -790,11 +832,18 @@ async fn mixed_staged_and_unstaged_commit_scopes_keep_unselected_changes_untouch
     assert!(!stat1.contains("b.txt"));
     assert!(!stat1.contains("c.txt"));
     assert!(!stat1.contains("d.txt"));
-    assert_eq!(run_git(repo_dir.path(), &["show", "HEAD:a.txt"]), "a-staged-v1\n");
+    assert_eq!(
+        run_git(repo_dir.path(), &["show", "HEAD:a.txt"]),
+        "a-staged-v1\n"
+    );
 
     let status1 = runtime.git_status(ws.id).await.unwrap();
     assert_eq!(
-        status1.staged.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+        status1
+            .staged
+            .iter()
+            .map(|e| e.path.as_str())
+            .collect::<Vec<_>>(),
         vec!["b.txt"]
     );
     let unstaged1: Vec<&str> = status1.unstaged.iter().map(|e| e.path.as_str()).collect();
@@ -835,7 +884,11 @@ async fn mixed_staged_and_unstaged_commit_scopes_keep_unselected_changes_untouch
     let final_status = runtime.git_status(ws.id).await.unwrap();
     assert!(final_status.staged.is_empty());
     assert_eq!(
-        final_status.unstaged.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+        final_status
+            .unstaged
+            .iter()
+            .map(|e| e.path.as_str())
+            .collect::<Vec<_>>(),
         vec!["a.txt"]
     );
     assert_eq!(
@@ -893,14 +946,23 @@ async fn external_git_switch_emits_debounced_metadata_watcher_event() {
 /// Verifies active Agent `Write Lease` rejects all 5 Git writes while permitting all file & Git reads,
 /// and missing `git` binary degrades gracefully (`git_unavailable`) with file browsing completely intact.
 #[tokio::test]
-async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keeps_browsing_intact() {
+async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keeps_browsing_intact()
+{
     let db_dir = tempfile::tempdir().unwrap();
     let repo_dir = tempfile::tempdir().unwrap();
     init_repo(repo_dir.path());
-    fs::write(repo_dir.path().join("tracked.rs"), "pub fn v() -> u8 { 1 }\n").unwrap();
+    fs::write(
+        repo_dir.path().join("tracked.rs"),
+        "pub fn v() -> u8 { 1 }\n",
+    )
+    .unwrap();
     run_git(repo_dir.path(), &["add", "."]);
     run_git(repo_dir.path(), &["commit", "-m", "initial"]);
-    fs::write(repo_dir.path().join("tracked.rs"), "pub fn v() -> u8 { 2 }\n").unwrap();
+    fs::write(
+        repo_dir.path().join("tracked.rs"),
+        "pub fn v() -> u8 { 2 }\n",
+    )
+    .unwrap();
 
     // Part A: Active Agent Write Lease mutual exclusion.
     let (adapter, mut started_rx) = HoldingLeaseAdapter::new();
@@ -945,7 +1007,12 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
         .unwrap();
     assert!(matches!(preview, WorkspaceFilePreview::Text { .. }));
     let search = runtime
-        .search_workspace_files(repo_dir.path().to_path_buf(), "tracked".into(), false, Some(10))
+        .search_workspace_files(
+            repo_dir.path().to_path_buf(),
+            "tracked".into(),
+            false,
+            Some(10),
+        )
         .await
         .unwrap();
     assert_eq!(search.entries.len(), 1);
@@ -962,11 +1029,15 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
 
     // All 5 Git write operations MUST be rejected immediately with `GitWriteLeaseBusy`.
     assert!(matches!(
-        runtime.git_stage_files(ws.id, vec!["tracked.rs".into()]).await,
+        runtime
+            .git_stage_files(ws.id, vec!["tracked.rs".into()])
+            .await,
         Err(RuntimeError::GitWriteLeaseBusy)
     ));
     assert!(matches!(
-        runtime.git_unstage_files(ws.id, vec!["tracked.rs".into()]).await,
+        runtime
+            .git_unstage_files(ws.id, vec!["tracked.rs".into()])
+            .await,
         Err(RuntimeError::GitWriteLeaseBusy)
     ));
     assert!(matches!(
@@ -1024,7 +1095,10 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
         unavailable_status.summary.reason,
         Some(GitUnavailableReason::GitUnavailable)
     );
-    let unavailable_branches = no_git_runtime.git_list_branches(no_git_ws.id).await.unwrap();
+    let unavailable_branches = no_git_runtime
+        .git_list_branches(no_git_ws.id)
+        .await
+        .unwrap();
     assert!(!unavailable_branches.available);
     assert_eq!(
         unavailable_branches.reason,
@@ -1038,7 +1112,12 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
         .unwrap();
     assert!(browse.entries.iter().any(|e| e.name == "tracked.rs"));
     let search_no_git = no_git_runtime
-        .search_workspace_files(repo_dir.path().to_path_buf(), "tracked".into(), false, Some(10))
+        .search_workspace_files(
+            repo_dir.path().to_path_buf(),
+            "tracked".into(),
+            false,
+            Some(10),
+        )
         .await
         .unwrap();
     assert_eq!(search_no_git.entries.len(), 1);

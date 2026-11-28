@@ -39,7 +39,9 @@ mod tests {
         let adapters = builtin_adapters(PathBuf::from("claude-bridge.mjs"));
         let ids: Vec<&str> = adapters.iter().map(|a| a.description().id).collect();
         assert_eq!(ids, ALL_DRIVERS);
-        for retired in ["gemini", "copilot", "qwen", "kimi", "cursor", "deepseek", "grok"] {
+        for retired in [
+            "gemini", "copilot", "qwen", "kimi", "cursor", "deepseek", "grok",
+        ] {
             assert!(
                 !ids.contains(&retired),
                 "retired hardcoded ACP vendor {retired} must not be registered"

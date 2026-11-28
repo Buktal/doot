@@ -193,7 +193,10 @@ fn read_profile_oauth_account(profile_dir: &Path) -> Option<Option<String>> {
 pub fn extract_and_validate_oauth_url(line: &str) -> Option<String> {
     for token in line.split_whitespace() {
         let trimmed = token.trim_matches(|ch: char| {
-            matches!(ch, '"' | '\'' | '(' | ')' | '[' | ']' | '<' | '>' | ',' | ';' | '.')
+            matches!(
+                ch,
+                '"' | '\'' | '(' | ')' | '[' | ']' | '<' | '>' | ',' | ';' | '.'
+            )
         });
         let Some(rest) = trimmed.strip_prefix("https://") else {
             continue;
@@ -205,7 +208,11 @@ pub fn extract_and_validate_oauth_url(line: &str) -> Option<String> {
         if authority.is_empty() || authority.contains('@') {
             continue;
         }
-        let host = authority.split(':').next().unwrap_or("").to_ascii_lowercase();
+        let host = authority
+            .split(':')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
         let allowed_host = host == "accounts.google.com"
             || host == "oauth2.googleapis.com"
             || host == "antigravity.google"
@@ -261,7 +268,8 @@ impl AntigravityAuthController {
             &format!("login-{instance_id}"),
         )?;
 
-        let (env_remove, env_set) = build_antigravity_env(&settings, &profile_dir, temp_guard.path());
+        let (env_remove, env_set) =
+            build_antigravity_env(&settings, &profile_dir, temp_guard.path());
         let mut command = process::cli_command(&executable)?;
         command
             .arg("acp")
@@ -611,7 +619,10 @@ mod tests {
         }
         handle.await.unwrap();
         assert!(saw_url, "expected validated OAuth URL before stdio closed");
-        assert!(saw_completed, "expected clean completion after delayed exit");
+        assert!(
+            saw_completed,
+            "expected clean completion after delayed exit"
+        );
         assert!(
             started_at.elapsed() < Duration::from_secs(4),
             "login task took unexpectedly long"

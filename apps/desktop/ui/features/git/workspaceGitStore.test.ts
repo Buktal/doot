@@ -126,7 +126,9 @@ describe("workspaceGitStore", () => {
   });
 
   test("cancels stale in-flight diff responses via generation token and invalidates cache on onGitChanged", async () => {
-    let resolveSlowDiff: ((result: GitDiffResult) => void) | null = null;
+    const slowDiff: { resolve: ((result: GitDiffResult) => void) | null } = {
+      resolve: null,
+    };
     let diffFetchCount = 0;
     let currentPatchVersion = "v1";
 
@@ -162,9 +164,9 @@ describe("workspaceGitStore", () => {
       getGitStatus: async () => snapshot,
       getGitDiff: async ({ path, scope }) => {
         diffFetchCount += 1;
-        if (path === "src/slow.ts" && !resolveSlowDiff) {
+        if (path === "src/slow.ts" && !slowDiff.resolve) {
           return new Promise<GitDiffResult>((resolve) => {
-            resolveSlowDiff = resolve;
+            slowDiff.resolve = resolve;
           });
         }
         return makeDiff(
@@ -189,7 +191,7 @@ describe("workspaceGitStore", () => {
     expect(store.getState().activeDiff?.path).toBe("src/fast.ts");
 
     // Resolve the stale slow diff late -> MUST be ignored!
-    resolveSlowDiff?.(
+    slowDiff.resolve?.(
       makeDiff("src/slow.ts", "unstaged", "@@ -1 +1 @@\n-old\n+stale\n"),
     );
     await bindPromise;

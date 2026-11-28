@@ -44,6 +44,10 @@ function turn(id: string, prompt: string, response: string): Turn {
     prompt,
     response,
     status: "completed",
+    permissionMode: "read_only",
+    attachments: [],
+    references: [],
+    queue: null,
     error: null,
     items: response
       ? [
@@ -215,6 +219,10 @@ describe("timelineModel and in-thread search", () => {
       prompt: "Check needle_prompt",
       response: "Final Markdown mentions **needle_markdown** here.",
       status: "completed",
+      permissionMode: "read_only",
+      attachments: [],
+      references: [],
+      queue: null,
       error: null,
       items: collapsedTools,
       failure: null,
@@ -227,6 +235,10 @@ describe("timelineModel and in-thread search", () => {
       prompt: "Run deploy",
       response: "",
       status: "failed",
+      permissionMode: "read_only",
+      attachments: [],
+      references: [],
+      queue: null,
       error: "Rate limited",
       items: [],
       failure: {

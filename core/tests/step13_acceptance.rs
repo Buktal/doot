@@ -258,7 +258,8 @@ impl ProviderAdapter for Step13AcceptanceAdapter {
                             match input.prompt.as_str() {
                                 "echo-all-secrets-fail" => {
                                     let api = runtime_ctx.api_key.clone().unwrap_or_default();
-                                    let pw = runtime_ctx.server_password.clone().unwrap_or_default();
+                                    let pw =
+                                        runtime_ctx.server_password.clone().unwrap_or_default();
                                     let env_tok = runtime_ctx
                                         .environment
                                         .iter()
@@ -693,10 +694,23 @@ async fn step13_multi_instance_four_class_and_zero_secret_leakage_matrix() {
         .await
         .unwrap();
     for secret in all_secrets {
-        assert!(!md_export.content.contains(secret), "secret leaked in Markdown export");
-        assert!(!json_export.content.contains(secret), "secret leaked in JSON export");
+        assert!(
+            !md_export.content.contains(secret),
+            "secret leaked in Markdown export"
+        );
+        assert!(
+            !json_export.content.contains(secret),
+            "secret leaked in JSON export"
+        );
     }
-    assert!(reopened.snapshot(secure_thread.id).await.unwrap().thread.instance_deleted);
+    assert!(
+        reopened
+            .snapshot(secure_thread.id)
+            .await
+            .unwrap()
+            .thread
+            .instance_deleted
+    );
     assert!(matches!(
         reopened
             .send(secure_thread.id, Uuid::new_v4(), "blocked".into())
@@ -725,12 +739,9 @@ async fn step13_multi_instance_four_class_and_zero_secret_leakage_matrix() {
     }
     let before_bytes = fs::read(&future_db).unwrap();
     let (dummy_adapter, _) = Step13AcceptanceAdapter::new("claude");
-    let open_err = AgentRuntime::open(
-        &future_db,
-        [dummy_adapter as Arc<dyn ProviderAdapter>],
-    )
-    .err()
-    .expect("future SQLite schema version must be rejected");
+    let open_err = AgentRuntime::open(&future_db, [dummy_adapter as Arc<dyn ProviderAdapter>])
+        .err()
+        .expect("future SQLite schema version must be rejected");
     assert!(matches!(open_err, RuntimeError::UnsupportedDatabaseVersion));
     assert_eq!(
         fs::read(&future_db).unwrap(),

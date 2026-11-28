@@ -213,8 +213,9 @@ impl Session {
             &resources,
         ) {
             PermissionDecision::AutoAllow => {
-                let _ = interaction::reply_permission(&self.api, &self.id, request_id, "once", None)
-                    .await;
+                let _ =
+                    interaction::reply_permission(&self.api, &self.id, request_id, "once", None)
+                        .await;
                 Ok(())
             }
             PermissionDecision::HardReject(reason) => {

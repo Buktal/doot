@@ -295,8 +295,13 @@ async fn step12_attachments_four_class_acceptance_matrix() {
     let (adapter, _rx) = Step12FixtureAdapter::new("step12-attach", Some(28 * 1024 * 1024), false);
     let runtime =
         AgentRuntime::open(&db_path, [Arc::clone(&adapter) as Arc<dyn ProviderAdapter>]).unwrap();
-    let thread = create_bound_thread(&runtime, &workspace, "step12-attach", PermissionMode::ReadOnly)
-        .await;
+    let thread = create_bound_thread(
+        &runtime,
+        &workspace,
+        "step12-attach",
+        PermissionMode::ReadOnly,
+    )
+    .await;
 
     // 1. Normal: stage image + oversized text, claim, verify claimed files & lightweight SQLite metadata.
     let staged_img = runtime
@@ -574,10 +579,10 @@ async fn step12_attachments_four_class_acceptance_matrix() {
         StorageQuotaConfig::new(tight_limit, 85),
     )
     .unwrap();
-    let heavy_thread = create_bound_thread(&q_rt, &quota_ws, "step12-q", PermissionMode::ReadOnly)
-        .await;
-    let peer_thread = create_bound_thread(&q_rt, &quota_ws, "step12-q", PermissionMode::ReadOnly)
-        .await;
+    let heavy_thread =
+        create_bound_thread(&q_rt, &quota_ws, "step12-q", PermissionMode::ReadOnly).await;
+    let peer_thread =
+        create_bound_thread(&q_rt, &quota_ws, "step12-q", PermissionMode::ReadOnly).await;
 
     let heavy_bin = quota_ws.join("heavy.bin");
     fs::write(&heavy_bin, vec![7u8; 320 * 1024]).unwrap();
@@ -672,8 +677,8 @@ async fn step12_invalid_references_four_class_acceptance_matrix() {
         [adapter as Arc<dyn ProviderAdapter>],
     )
     .unwrap();
-    let thread = create_bound_thread(&runtime, &workspace, "step12-ref", PermissionMode::ReadOnly)
-        .await;
+    let thread =
+        create_bound_thread(&runtime, &workspace, "step12-ref", PermissionMode::ReadOnly).await;
 
     // 1. Valid file & directory references pass validation and submit cleanly.
     let valid_file = WorkspaceReference {
@@ -687,7 +692,10 @@ async fn step12_invalid_references_four_class_acceptance_matrix() {
         kind: WorkspaceReferenceKind::Directory,
     };
     let ok_vals = runtime
-        .validate_workspace_references(workspace.clone(), vec![valid_file.clone(), valid_dir.clone()])
+        .validate_workspace_references(
+            workspace.clone(),
+            vec![valid_file.clone(), valid_dir.clone()],
+        )
         .await
         .unwrap();
     assert!(ok_vals.iter().all(|v| v.valid && v.issue.is_none()));
@@ -774,13 +782,22 @@ async fn step12_invalid_references_four_class_acceptance_matrix() {
         .await
         .unwrap();
     assert_eq!(issues[0].issue, Some(WorkspaceReferenceIssue::Missing));
-    assert_eq!(issues[1].issue, Some(WorkspaceReferenceIssue::OutOfWorkspace));
-    assert_eq!(issues[2].issue, Some(WorkspaceReferenceIssue::OutOfWorkspace));
+    assert_eq!(
+        issues[1].issue,
+        Some(WorkspaceReferenceIssue::OutOfWorkspace)
+    );
+    assert_eq!(
+        issues[2].issue,
+        Some(WorkspaceReferenceIssue::OutOfWorkspace)
+    );
     if _exclusive_lock.is_some() {
         assert_eq!(issues[3].issue, Some(WorkspaceReferenceIssue::Unreadable));
     }
     if created_escape_link {
-        assert_eq!(issues[4].issue, Some(WorkspaceReferenceIssue::OutOfWorkspace));
+        assert_eq!(
+            issues[4].issue,
+            Some(WorkspaceReferenceIssue::OutOfWorkspace)
+        );
     }
 
     // Submitting while any invalid reference remains must be rejected at the runtime boundary.
@@ -851,9 +868,15 @@ async fn step12_write_lease_fifo_and_crash_restart_reconciliation_matrix() {
     )
     .unwrap();
 
-    let ro_a = create_bound_thread(&runtime1, &repo, "step12-lease", PermissionMode::ReadOnly).await;
-    let ro_b =
-        create_bound_thread(&runtime1, &alias_repo, "step12-lease", PermissionMode::ReadOnly).await;
+    let ro_a =
+        create_bound_thread(&runtime1, &repo, "step12-lease", PermissionMode::ReadOnly).await;
+    let ro_b = create_bound_thread(
+        &runtime1,
+        &alias_repo,
+        "step12-lease",
+        PermissionMode::ReadOnly,
+    )
+    .await;
     let ro_t1 = Uuid::new_v4();
     let ro_t2 = Uuid::new_v4();
     runtime1.send(ro_a, ro_t1, "ro1".into()).await.unwrap();
@@ -879,21 +902,33 @@ async fn step12_write_lease_fifo_and_crash_restart_reconciliation_matrix() {
     );
 
     let w_holder = create_bound_thread(&runtime1, &repo, "step12-lease", PermissionMode::Ask).await;
-    let w_cancel =
-        create_bound_thread(&runtime1, &alias_repo, "step12-lease", PermissionMode::AutoEdit).await;
+    let w_cancel = create_bound_thread(
+        &runtime1,
+        &alias_repo,
+        "step12-lease",
+        PermissionMode::AutoEdit,
+    )
+    .await;
     let w_next_path = if cfg!(windows) {
         case_variant_repo.as_path()
     } else {
         alias_repo.as_path()
     };
-    let w_next =
-        create_bound_thread(&runtime1, w_next_path, "step12-lease", PermissionMode::FullAccess)
-            .await;
+    let w_next = create_bound_thread(
+        &runtime1,
+        w_next_path,
+        "step12-lease",
+        PermissionMode::FullAccess,
+    )
+    .await;
 
     let t_hold = Uuid::new_v4();
     let t_cancel = Uuid::new_v4();
     let t_next = Uuid::new_v4();
-    runtime1.send(w_holder, t_hold, "hold".into()).await.unwrap();
+    runtime1
+        .send(w_holder, t_hold, "hold".into())
+        .await
+        .unwrap();
     assert_eq!(
         tokio::time::timeout(Duration::from_secs(3), started_rx1.recv())
             .await
@@ -961,8 +996,13 @@ async fn step12_write_lease_fifo_and_crash_restart_reconciliation_matrix() {
     .unwrap();
     let crash_holder =
         create_bound_thread(&runtime2, &repo, "step12-lease", PermissionMode::Ask).await;
-    let crash_queued =
-        create_bound_thread(&runtime2, &alias_repo, "step12-lease", PermissionMode::AutoEdit).await;
+    let crash_queued = create_bound_thread(
+        &runtime2,
+        &alias_repo,
+        "step12-lease",
+        PermissionMode::AutoEdit,
+    )
+    .await;
     let crash_hold_turn = Uuid::new_v4();
     let crash_queued_turn = Uuid::new_v4();
     runtime2
@@ -996,7 +1036,9 @@ async fn step12_write_lease_fifo_and_crash_restart_reconciliation_matrix() {
     .unwrap();
     let reconciled = runtime3.reconciled_turns();
     assert!(
-        reconciled.iter().any(|item| item.turn_id == crash_queued_turn),
+        reconciled
+            .iter()
+            .any(|item| item.turn_id == crash_queued_turn),
         "startup reconciliation must report previously Queued turn"
     );
     let queued_after_crash = runtime3.snapshot(crash_queued).await.unwrap();

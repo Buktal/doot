@@ -150,7 +150,12 @@ async fn run_catalog_probe(
 pub(crate) fn resolve_claude_binary(settings: &ProviderSettings) -> Result<PathBuf, String> {
     let configured = env::configured_binary_path(settings);
     let fallbacks: Vec<PathBuf> = process::local_bin_dir().into_iter().collect();
-    process::resolve_executable_with_fallbacks("claude", configured.as_deref(), &fallbacks, claude_entry)
+    process::resolve_executable_with_fallbacks(
+        "claude",
+        configured.as_deref(),
+        &fallbacks,
+        claude_entry,
+    )
 }
 
 /// Resolves system Node.js and verifies it meets the Node 24+ minimum required by the Claude Agent SDK.

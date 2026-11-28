@@ -294,7 +294,10 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
         );
     }
     assert_eq!(
-        ws1_sessions.iter().map(|s| s.label.as_str()).collect::<Vec<_>>(),
+        ws1_sessions
+            .iter()
+            .map(|s| s.label.as_str())
+            .collect::<Vec<_>>(),
         vec!["alpha", "alpha 2", "alpha 3", "alpha 4"]
     );
 
@@ -303,8 +306,14 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
         .terminal_create(shell_input(ws1.id), None)
         .await
         .unwrap_err();
-    assert!(matches!(ws_over, RuntimeError::TerminalWorkspaceLimitReached));
-    assert_eq!(ws_over.error_code(), Some(TERMINAL_WORKSPACE_LIMIT_ERROR_CODE));
+    assert!(matches!(
+        ws_over,
+        RuntimeError::TerminalWorkspaceLimitReached
+    ));
+    assert_eq!(
+        ws_over.error_code(),
+        Some(TERMINAL_WORKSPACE_LIMIT_ERROR_CODE)
+    );
 
     // Fill ws2 to exact limit (4) -> global active reaches exact cap (8).
     let mut ws2_sessions = Vec::new();
@@ -316,21 +325,29 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
                 .unwrap(),
         );
     }
-    assert_eq!(runtime.terminal_list(None).len(), MAX_ACTIVE_TERMINALS_GLOBAL);
+    assert_eq!(
+        runtime.terminal_list(None).len(),
+        MAX_ACTIVE_TERMINALS_GLOBAL
+    );
 
     // Over global limit (9th active PTY) rejected cleanly without evicting existing 8.
     let global_over = runtime
         .terminal_create(shell_input(ws3.id), None)
         .await
         .unwrap_err();
-    assert!(matches!(global_over, RuntimeError::TerminalGlobalLimitReached));
+    assert!(matches!(
+        global_over,
+        RuntimeError::TerminalGlobalLimitReached
+    ));
     assert_eq!(
         global_over.error_code(),
         Some(TERMINAL_GLOBAL_LIMIT_ERROR_CODE)
     );
 
     // Exiting ws1[0] keeps ws1 at 4 tabs (workspace cap still full) while freeing 1 global active PTY slot.
-    let mut exit_sub = runtime.terminal_attach(ws1_sessions[0].terminal_id).unwrap();
+    let mut exit_sub = runtime
+        .terminal_attach(ws1_sessions[0].terminal_id)
+        .unwrap();
     runtime
         .terminal_write(ws1_sessions[0].terminal_id, format!("exit 0{}", nl()))
         .await
@@ -360,7 +377,9 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
         restart_over,
         RuntimeError::TerminalGlobalLimitReached
     ));
-    let preserved = runtime.terminal_attach(ws1_sessions[0].terminal_id).unwrap();
+    let preserved = runtime
+        .terminal_attach(ws1_sessions[0].terminal_id)
+        .unwrap();
     assert_eq!(preserved.snapshot.session.status, TerminalStatus::Exited);
     assert_eq!(preserved.snapshot.session.exit_code, Some(0));
     drop(preserved);
@@ -471,7 +490,10 @@ async fn four_class_scrollback_and_write_limits_with_cjk_ansi_replay_integrity()
         assert!(buf.truncated(), "case {name}: must mark truncated");
         assert!(buf.len_bytes() <= TERMINAL_SCROLLBACK_MAX_BYTES);
         let (snap, _) = buf.snapshot();
-        assert!(!snap.contains('\u{FFFD}'), "case {name}: must never produce U+FFFD");
+        assert!(
+            !snap.contains('\u{FFFD}'),
+            "case {name}: must never produce U+FFFD"
+        );
         assert!(
             snap.starts_with(expected_prefix),
             "case {name}: expected clean replay start {expected_prefix:?}, got {:?}",
@@ -495,7 +517,10 @@ async fn four_class_scrollback_and_write_limits_with_cjk_ansi_replay_integrity()
 
     // 64 KiB + 1 byte rejected immediately at validation boundary.
     let over_write = runtime
-        .terminal_write(session.terminal_id, "x".repeat(TERMINAL_MAX_WRITE_BYTES + 1))
+        .terminal_write(
+            session.terminal_id,
+            "x".repeat(TERMINAL_MAX_WRITE_BYTES + 1),
+        )
         .await
         .unwrap_err();
     assert!(matches!(over_write, RuntimeError::TerminalWriteTooLarge));
@@ -647,10 +672,18 @@ pump();
             Ok(None) | Err(_) => break,
         }
     }
-    assert!(saw_resync, "slow subscriber must observe ResyncRequired under flood");
+    assert!(
+        saw_resync,
+        "slow subscriber must observe ResyncRequired under flood"
+    );
 
     let resynced = runtime.terminal_attach(session.terminal_id).unwrap();
-    assert!(resynced.snapshot.scrollback.contains("ISOLATION_FLOOD_DONE"));
+    assert!(
+        resynced
+            .snapshot
+            .scrollback
+            .contains("ISOLATION_FLOOD_DONE")
+    );
     assert!(!resynced.snapshot.scrollback.contains('\u{FFFD}'));
 
     drop(resynced);

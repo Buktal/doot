@@ -211,7 +211,10 @@ async fn runtime_send_turn_blocks_invalid_references_and_persists_valid_ones() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(escape_err, RuntimeError::InvalidWorkspaceReference));
+    assert!(matches!(
+        escape_err,
+        RuntimeError::InvalidWorkspaceReference
+    ));
 
     // Plain-text `@everyone` and emails with an empty `references` list are never treated as structured references.
     let plain_turn_id = Uuid::new_v4();
@@ -277,7 +280,10 @@ async fn runtime_send_turn_blocks_invalid_references_and_persists_valid_ones() {
         .find(|turn| turn.id == valid_turn_id)
         .unwrap();
     assert_eq!(persisted.references, vec![valid_ref.clone()]);
-    assert_eq!(received.lock().unwrap().last().unwrap().references, vec![valid_ref]);
+    assert_eq!(
+        received.lock().unwrap().last().unwrap().references,
+        vec![valid_ref]
+    );
 
     // Deleting the file afterwards causes batch validation to report `Missing`.
     fs::remove_file(workspace.join("src/main.rs")).unwrap();
@@ -293,5 +299,8 @@ async fn runtime_send_turn_blocks_invalid_references_and_persists_valid_ones() {
         .await
         .unwrap();
     assert!(!after_delete[0].valid);
-    assert_eq!(after_delete[0].issue, Some(WorkspaceReferenceIssue::Missing));
+    assert_eq!(
+        after_delete[0].issue,
+        Some(WorkspaceReferenceIssue::Missing)
+    );
 }

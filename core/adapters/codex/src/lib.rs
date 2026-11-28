@@ -99,12 +99,9 @@ pub(crate) fn locate(settings: &ProviderSettings) -> Result<PathBuf, String> {
     if let Some(dir) = process::local_bin_dir() {
         fallbacks.push(dir);
     }
-    process::resolve_executable_with_fallbacks(
-        "codex",
-        configured.as_deref(),
-        &fallbacks,
-        |path| process::npm_entry(path, &["@openai/codex/bin/codex.js"]),
-    )
+    process::resolve_executable_with_fallbacks("codex", configured.as_deref(), &fallbacks, |path| {
+        process::npm_entry(path, &["@openai/codex/bin/codex.js"])
+    })
 }
 
 /// Thin JSON-RPC request/response framing wrapper over a spawned `codex app-server` process.

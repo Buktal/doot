@@ -208,7 +208,10 @@ impl AcpFlavor for GenericLocalFlavor {
         let (command_str, args) = match &settings.driver_config {
             Some(ProviderDriverConfig::Acp(cfg)) => {
                 if cfg.source == AcpSourceKind::Registry {
-                    return Err("通用 ACP Registry 在线目录将在后续版本支持，当前请使用本地自定义命令模式".into());
+                    return Err(
+                        "通用 ACP Registry 在线目录将在后续版本支持，当前请使用本地自定义命令模式"
+                            .into(),
+                    );
                 }
                 let cmd = cfg
                     .command_path
@@ -309,7 +312,8 @@ async fn probe_via_initialize(
                 .map(|info| info.version.trim().to_string())
                 .filter(|v| !v.is_empty())
                 .unwrap_or_else(|| "ACP v1".into());
-            let capabilities = negotiate_initialize_capabilities(baseline, &response.agent_capabilities);
+            let capabilities =
+                negotiate_initialize_capabilities(baseline, &response.agent_capabilities);
             Ok((version, capabilities))
         }
         Ok(Err(error)) => Err(format!("ACP 握手探测失败：{error}")),

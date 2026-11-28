@@ -279,8 +279,13 @@ fn remove_existing_link(link: &Path) -> Result<(), String> {
 fn create_dir_link(link: &Path, target: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
-        std::os::unix::fs::symlink(target, link)
-            .map_err(|err| format!("创建符号链接失败 {} -> {}：{err}", link.display(), target.display()))
+        std::os::unix::fs::symlink(target, link).map_err(|err| {
+            format!(
+                "创建符号链接失败 {} -> {}：{err}",
+                link.display(),
+                target.display()
+            )
+        })
     }
     #[cfg(windows)]
     {
@@ -298,10 +303,7 @@ fn create_dir_link(link: &Path, target: &Path) -> Result<(), String> {
             .output()
             .map_err(|err| format!("无法调用 mklink /J：{err}"))?;
         if !output.status.success() {
-            return Err(format!(
-                "mklink /J 失败（{}）",
-                output.status
-            ));
+            return Err(format!("mklink /J 失败（{}）", output.status));
         }
         Ok(())
     }

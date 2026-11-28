@@ -67,10 +67,8 @@ impl ProviderAdapter for ExportFixtureAdapter {
                             let prompt = input.prompt;
                             let _ = output.send(ProviderEvent::TurnStarted { turn_id }).await;
                             if prompt == "live-large-tool" {
-                                let large_output = format!(
-                                    "{}TAIL-MARKER-END",
-                                    "X".repeat(6 * 1024)
-                                );
+                                let large_output =
+                                    format!("{}TAIL-MARKER-END", "X".repeat(6 * 1024));
                                 let _ = output
                                     .send(ProviderEvent::ToolCallStarted {
                                         turn_id,
@@ -383,11 +381,10 @@ async fn exports_active_live_turn_tool_output_without_4kib_truncation() {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         let snap = rt.snapshot(thread.id).await.unwrap();
-        let has_tool = snap.turns.iter().any(|t| {
-            t.id == turn_id
-                && t.status == TurnStatus::Running
-                && !t.items.is_empty()
-        });
+        let has_tool = snap
+            .turns
+            .iter()
+            .any(|t| t.id == turn_id && t.status == TurnStatus::Running && !t.items.is_empty());
         if has_tool {
             break;
         }

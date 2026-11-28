@@ -410,7 +410,7 @@ fn preview_handles_emoji_boundary_and_invalid_utf8_bytes() {
     }
 
     // Small file with invalid UTF-8 sequence (0xFF 0xFE) must be classified as Binary.
-    fs::write(root.join("invalid.dat"), &[0xff, 0xfe, 0x80]).unwrap();
+    fs::write(root.join("invalid.dat"), [0xff, 0xfe, 0x80]).unwrap();
     match preview::read_workspace_file_preview(root, "invalid.dat").unwrap() {
         crate::model::WorkspaceFilePreview::Binary { byte_length, .. } => {
             assert_eq!(byte_length, 3);

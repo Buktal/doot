@@ -162,9 +162,7 @@ pub(crate) fn materialize_extension() -> Result<PathBuf, String> {
             let hash = hasher.finish();
             let dir = std::env::temp_dir();
             let target = dir.join(format!("doot-pi-approval-extension-{hash:016x}.js"));
-            if std::fs::read_to_string(&target)
-                .is_ok_and(|existing| existing == EXTENSION_SOURCE)
-            {
+            if std::fs::read_to_string(&target).is_ok_and(|existing| existing == EXTENSION_SOURCE) {
                 return Ok(target);
             }
             let staging = dir.join(format!(

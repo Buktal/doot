@@ -22,7 +22,10 @@ import type { DesktopUpdateState } from "@/agent/types";
 import { Dialog } from "@/components/ui/dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AboutDialogBody } from "@/features/shell/AboutDialog";
-import { useShellStore } from "@/features/shell/shellStore";
+import {
+  type SettingsSection,
+  useShellStore,
+} from "@/features/shell/shellStore";
 import i18n from "@/lib/i18n";
 import { AboutSettingsSectionView } from "./AboutSettingsSection";
 import { filterSettingsNavItems } from "./SettingsSidebar";
@@ -293,7 +296,9 @@ describe("SettingsView integrated About acceptance & SettingsSidebar About keywo
         createElement(
           TooltipProvider,
           { delay: 0 },
-          createElement(SettingsView, { section: "about" }),
+          createElement<{ section?: SettingsSection }>(SettingsView, {
+            section: "about",
+          }),
         ),
       ),
     );
@@ -312,7 +317,9 @@ describe("SettingsView integrated About acceptance & SettingsSidebar About keywo
         createElement(
           TooltipProvider,
           { delay: 0 },
-          createElement(SettingsView, { section: "about" }),
+          createElement<{ section?: SettingsSection }>(SettingsView, {
+            section: "about",
+          }),
         ),
       ),
     );

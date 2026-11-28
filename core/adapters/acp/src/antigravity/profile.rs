@@ -135,10 +135,7 @@ pub fn configured_auth_method(settings: &ProviderSettings) -> AntigravityAuthMet
 pub fn resolve_profile_dir(settings: &ProviderSettings) -> PathBuf {
     let digest = sha256_hex(settings.effective_instance_id());
     match settings.runtime.data_dir.as_deref() {
-        Some(data_dir) => data_dir
-            .join("providers")
-            .join("antigravity")
-            .join(digest),
+        Some(data_dir) => data_dir.join("providers").join("antigravity").join(digest),
         None => std::env::temp_dir()
             .join("doot-antigravity-profiles")
             .join(digest),
@@ -439,7 +436,10 @@ mod tests {
         assert!(active_path.is_dir(), "active run dir must be preserved");
 
         drop(active_guard);
-        assert!(!active_path.exists(), "dropped run temp dir must be deleted");
+        assert!(
+            !active_path.exists(),
+            "dropped run temp dir must be deleted"
+        );
     }
 
     /// Verifies user skills linking exposes `~/.gemini/skills` files inside an isolated profile dir.

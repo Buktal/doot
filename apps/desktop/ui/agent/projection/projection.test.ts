@@ -88,6 +88,10 @@ function makeTurn(
     prompt,
     response,
     status,
+    permissionMode: "read_only",
+    attachments: [],
+    references: [],
+    queue: null,
     error,
     items,
     failure: null,
@@ -440,6 +444,7 @@ describe("applyStreamMessage", () => {
         type: "turnState",
         turnId: "u1",
         status: "failed",
+        queue: null,
         error: "Rate limited\n错误编号：err-1",
         failure: {
           category: "rate_limit",
@@ -512,6 +517,9 @@ describe("applyStreamMessage", () => {
         titleLocked: true,
         pinnedAt: 5_000,
         archivedAt: null,
+        permissionMode: "read_only",
+        modelId: null,
+        reasoningEffort: null,
       },
     });
     expect(renamed.kind).toBe("applied");
@@ -543,6 +551,9 @@ describe("applyStreamMessage", () => {
         titleLocked: true,
         pinnedAt: null,
         archivedAt: 9_000,
+        permissionMode: "read_only",
+        modelId: null,
+        reasoningEffort: null,
       },
     });
     expect(archived.kind).toBe("applied");
@@ -559,6 +570,9 @@ describe("applyStreamMessage", () => {
         titleLocked: true,
         pinnedAt: null,
         archivedAt: null,
+        permissionMode: "read_only",
+        modelId: null,
+        reasoningEffort: null,
       },
     });
     expect(restored.kind).toBe("applied");
@@ -854,6 +868,7 @@ describe("ThreadProjectionStore", () => {
         type: "turnState",
         turnId: "u1",
         status: "completed",
+        queue: null,
         error: null,
         failure: null,
         completedAt: 1_200,

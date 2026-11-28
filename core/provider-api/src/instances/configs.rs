@@ -4,9 +4,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{
-    AcpDistributionKind, AcpSourceKind, AntigravityAuthMethod, ProviderDriverKind,
-};
+use super::{AcpDistributionKind, AcpSourceKind, AntigravityAuthMethod, ProviderDriverKind};
 use crate::CONTRACTS_FILE;
 
 /// Typed persisted configuration for a Claude Code provider instance.

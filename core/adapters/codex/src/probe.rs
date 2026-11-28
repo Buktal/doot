@@ -31,7 +31,8 @@ pub(crate) async fn run_probe(settings: ProviderSettings) -> ProviderStatus {
     }
     .await;
 
-    let diagnostics = (!resolved_home.warnings.is_empty()).then_some(resolved_home.warnings.clone());
+    let diagnostics =
+        (!resolved_home.warnings.is_empty()).then_some(resolved_home.warnings.clone());
     match cli {
         Ok((executable_path, version)) => {
             let auth = probe_auth(&executable_path, &settings, &resolved_home).await;

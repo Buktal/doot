@@ -237,7 +237,7 @@ fn is_ignored_git_metadata_path(watch_roots: &[PathBuf], path: &Path) -> bool {
 }
 
 /// Strips `root` from `path`, falling back to case-insensitive comparison on Windows.
-fn strip_root_prefix<'a>(root: &Path, path: &'a Path) -> Option<PathBuf> {
+fn strip_root_prefix(root: &Path, path: &Path) -> Option<PathBuf> {
     if let Ok(rel) = path.strip_prefix(root) {
         return Some(rel.to_path_buf());
     }

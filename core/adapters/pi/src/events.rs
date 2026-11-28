@@ -43,11 +43,9 @@ pub(crate) fn build_prompt_payload(prompt_id: &str, input: &TurnInput) -> Value 
     let mut images = Vec::new();
 
     for attachment in &input.attachments {
-        if let Some((mime_type, data)) = read_inline_image_base64(
-            attachment,
-            PI_MAX_INLINE_IMAGE_BYTES,
-            &mut remaining_inline,
-        ) {
+        if let Some((mime_type, data)) =
+            read_inline_image_base64(attachment, PI_MAX_INLINE_IMAGE_BYTES, &mut remaining_inline)
+        {
             inlined_ids.insert(attachment.id.as_str());
             images.push(json!({
                 "type": "image",

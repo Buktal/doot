@@ -67,7 +67,9 @@ pub(crate) async fn open(
 ) -> Result<(Session, Option<Arc<LocalServer>>), String> {
     let (api, server) = if let Some(url) = http::effective_server_url(&context.settings) {
         let api = Endpoint::external(url, context.settings.runtime.server_password.as_deref())?;
-        api.probe_v2_version().await.map_err(|error| error.message)?;
+        api.probe_v2_version()
+            .await
+            .map_err(|error| error.message)?;
         (api, None)
     } else {
         let server = http::acquire_local_server(servers, &context.settings, &context.workspace)

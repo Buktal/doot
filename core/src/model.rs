@@ -486,6 +486,7 @@ pub struct ThreadEvent {
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
 #[ts(export, export_to = CONTRACTS_FILE)]
+#[allow(clippy::large_enum_variant)]
 pub enum StreamMessage {
     Snapshot { snapshot: ThreadSnapshot },
     Event(ThreadEvent),

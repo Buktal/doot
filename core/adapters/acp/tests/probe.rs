@@ -83,7 +83,10 @@ async fn probes_generic_acp_local_command_with_honest_negotiated_capabilities() 
             assert!(caps.interrupt);
             assert!(caps.approval);
             assert!(!caps.resume, "minimal peer must not claim resume");
-            assert!(!caps.image_inline, "minimal peer must not claim image_inline");
+            assert!(
+                !caps.image_inline,
+                "minimal peer must not claim image_inline"
+            );
             assert!(!caps.tool_progress, "baseline must not fake tool_progress");
             assert!(!caps.model_catalog);
             assert!(!caps.slash_commands);
@@ -130,5 +133,8 @@ async fn probes_generic_acp_local_command_with_honest_negotiated_capabilities() 
             ..ProviderSettings::default()
         })
         .await;
-    assert!(matches!(registry_status, ProviderStatus::Unavailable { .. }));
+    assert!(matches!(
+        registry_status,
+        ProviderStatus::Unavailable { .. }
+    ));
 }

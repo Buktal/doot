@@ -11,7 +11,10 @@ import {
   getPreviewWatchedWorkspaceDirs,
   resetPreviewRuntimeData,
 } from "@/agent/preview";
-import type { WorkspaceDirectoriesChangedEvent } from "@/agent/types";
+import type {
+  WorkspaceDirectoriesChangedEvent,
+  WorkspaceReference,
+} from "@/agent/types";
 import {
   insertWorkspaceReferenceIntoActiveComposer,
   registerActiveComposerReferenceInserter,
@@ -83,7 +86,7 @@ describe("expanded-directory watcher transport & composer bridge", () => {
 
     expect(insertWorkspaceReferenceIntoActiveComposer(ref)).toBe(false);
 
-    const inserted: (typeof ref)[] = [];
+    const inserted: WorkspaceReference[] = [];
     const unregister = registerActiveComposerReferenceInserter((item) => {
       inserted.push(item);
     });

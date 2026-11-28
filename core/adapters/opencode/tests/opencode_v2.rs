@@ -394,7 +394,10 @@ async fn shares_single_local_server_across_threads_and_isolates_instances() {
         vec![
             ("DOOT_TEST_CUSTOM_ENV".into(), "alpha".into()),
             // Even if a user mistakenly configures the legacy 1.x var, the adapter must strip it.
-            ("OPENCODE_SERVER_PASSWORD".into(), "legacy-must-be-stripped".into()),
+            (
+                "OPENCODE_SERVER_PASSWORD".into(),
+                "legacy-must-be-stripped".into(),
+            ),
         ],
         None,
         Vec::new(),
@@ -561,10 +564,7 @@ async fn connects_to_remote_v2_server_with_basic_auth_and_remote_workspace() {
     .await;
     assert_eq!(turn.status, TurnStatus::Completed);
     let info = parse_whoami(&turn.response);
-    assert_eq!(
-        info.get("env").map(String::as_str),
-        Some("external-server")
-    );
+    assert_eq!(info.get("env").map(String::as_str), Some("external-server"));
     assert_eq!(
         info.get("model").map(String::as_str),
         Some("anthropic/claude-sonnet-4:high")
@@ -620,12 +620,16 @@ async fn streams_reasoning_tools_plan_and_structured_failures() {
             } if text == "Inspecting workspace and running checks."
         )
     });
-    assert!(has_reasoning, "expected completed reasoning block: {:?}", turn.items);
+    assert!(
+        has_reasoning,
+        "expected completed reasoning block: {:?}",
+        turn.items
+    );
 
-    let sh_ok = turn.items.iter().find_map(|item| match item {
-        TurnItem::ToolCall { call_id, .. } if call_id == "call_sh_ok" => Some(item),
-        _ => None,
-    });
+    let sh_ok = turn
+        .items
+        .iter()
+        .find(|item| matches!(item, TurnItem::ToolCall { call_id, .. } if call_id == "call_sh_ok"));
     assert!(
         matches!(
             sh_ok,
@@ -641,10 +645,9 @@ async fn streams_reasoning_tools_plan_and_structured_failures() {
         "unexpected shell success tool item: {sh_ok:?}"
     );
 
-    let sh_fail = turn.items.iter().find_map(|item| match item {
-        TurnItem::ToolCall { call_id, .. } if call_id == "call_sh_fail" => Some(item),
-        _ => None,
-    });
+    let sh_fail = turn.items.iter().find(
+        |item| matches!(item, TurnItem::ToolCall { call_id, .. } if call_id == "call_sh_fail"),
+    );
     assert!(
         matches!(
             sh_fail,
@@ -659,10 +662,10 @@ async fn streams_reasoning_tools_plan_and_structured_failures() {
         "non-zero exit shell must map to Failed: {sh_fail:?}"
     );
 
-    let mcp_fail = turn.items.iter().find_map(|item| match item {
-        TurnItem::ToolCall { call_id, .. } if call_id == "call_mcp" => Some(item),
-        _ => None,
-    });
+    let mcp_fail = turn
+        .items
+        .iter()
+        .find(|item| matches!(item, TurnItem::ToolCall { call_id, .. } if call_id == "call_mcp"));
     assert!(
         matches!(
             mcp_fail,
@@ -892,12 +895,7 @@ async fn supports_model_hot_switch_slash_commands_and_attachments() {
     assert_eq!(parsed["filesCount"], 1);
     assert_eq!(parsed["firstUriPrefix"], "data:image/png;base64,");
     assert_eq!(parsed["firstName"], "pixel.png");
-    assert!(
-        parsed["text"]
-            .as_str()
-            .unwrap()
-            .contains("notes.txt")
-    );
+    assert!(parsed["text"].as_str().unwrap().contains("notes.txt"));
 
     runtime.shutdown().await;
 }
@@ -908,7 +906,11 @@ async fn supports_model_hot_switch_slash_commands_and_attachments() {
 async fn enforces_four_tier_permission_modes_and_hot_switching() {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir_all(dir.path().join("src")).unwrap();
-    fs::write(dir.path().join("src").join("app.ts"), "export const x = 1;\n").unwrap();
+    fs::write(
+        dir.path().join("src").join("app.ts"),
+        "export const x = 1;\n",
+    )
+    .unwrap();
 
     let runtime = AgentRuntime::open(
         &dir.path().join("runtime.sqlite3"),
@@ -934,7 +936,14 @@ async fn enforces_four_tier_permission_modes_and_hot_switching() {
     let limit = Duration::from_secs(20);
 
     // 1. ReadOnly: hard-rejects edits and shell without opening an approval prompt.
-    let ro_edit = send_complete(&runtime, thread_id, Uuid::new_v4(), "perm-edit-inside", limit).await;
+    let ro_edit = send_complete(
+        &runtime,
+        thread_id,
+        Uuid::new_v4(),
+        "perm-edit-inside",
+        limit,
+    )
+    .await;
     assert!(
         ro_edit.response.starts_with("decision=reject;"),
         "ReadOnly must auto-reject file edits: {}",
@@ -958,8 +967,14 @@ async fn enforces_four_tier_permission_modes_and_hot_switching() {
         "expected AutoEdit session rules patched: {}",
         ae_rules.response
     );
-    let ae_inside =
-        send_complete(&runtime, thread_id, Uuid::new_v4(), "perm-edit-inside", limit).await;
+    let ae_inside = send_complete(
+        &runtime,
+        thread_id,
+        Uuid::new_v4(),
+        "perm-edit-inside",
+        limit,
+    )
+    .await;
     assert_eq!(ae_inside.response, "decision=once;msg=");
 
     // Outside-workspace path in AutoEdit must prompt user!
@@ -969,8 +984,10 @@ async fn enforces_four_tier_permission_modes_and_hot_switching() {
         .send(thread_id, out_turn, "perm-edit-outside".into())
         .await
         .unwrap();
-    let ThreadChange::InteractionOpened { request } =
-        next_change(&mut sub, limit, |c| matches!(c, ThreadChange::InteractionOpened { .. })).await
+    let ThreadChange::InteractionOpened { request } = next_change(&mut sub, limit, |c| {
+        matches!(c, ThreadChange::InteractionOpened { .. })
+    })
+    .await
     else {
         unreachable!()
     };
@@ -985,9 +1002,11 @@ async fn enforces_four_tier_permission_modes_and_hot_switching() {
         )
         .await
         .unwrap();
-    next_change(&mut sub, limit, |c| {
-        matches!(c, ThreadChange::TurnState { status, .. } if status.is_terminal())
-    })
+    next_change(
+        &mut sub,
+        limit,
+        |c| matches!(c, ThreadChange::TurnState { status, .. } if status.is_terminal()),
+    )
     .await;
     let out_result = runtime
         .snapshot(thread_id)
@@ -1009,8 +1028,10 @@ async fn enforces_four_tier_permission_modes_and_hot_switching() {
         .send(thread_id, ask_turn, "perm-edit-inside".into())
         .await
         .unwrap();
-    let ThreadChange::InteractionOpened { request } =
-        next_change(&mut sub, limit, |c| matches!(c, ThreadChange::InteractionOpened { .. })).await
+    let ThreadChange::InteractionOpened { request } = next_change(&mut sub, limit, |c| {
+        matches!(c, ThreadChange::InteractionOpened { .. })
+    })
+    .await
     else {
         unreachable!()
     };
@@ -1024,9 +1045,11 @@ async fn enforces_four_tier_permission_modes_and_hot_switching() {
         )
         .await
         .unwrap();
-    next_change(&mut sub, limit, |c| {
-        matches!(c, ThreadChange::TurnState { status, .. } if status.is_terminal())
-    })
+    next_change(
+        &mut sub,
+        limit,
+        |c| matches!(c, ThreadChange::TurnState { status, .. } if status.is_terminal()),
+    )
     .await;
 
     // 4. Hot-switch to FullAccess: shell auto-allows without prompting.

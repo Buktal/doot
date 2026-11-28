@@ -334,7 +334,10 @@ async fn deleted_instance_threads_stay_readable_secrets_are_scrubbed_and_capabil
 
     // 2. Send a normal turn and verify dynamic CapabilitiesUpdated reached snapshot & subscribers.
     let turn1 = Uuid::new_v4();
-    runtime.send(thread.id, turn1, "hello".into()).await.unwrap();
+    runtime
+        .send(thread.id, turn1, "hello".into())
+        .await
+        .unwrap();
     let cap_change = next_change(&mut sub, Duration::from_secs(5), |change| {
         matches!(change, ThreadChange::CapabilitiesUpdated { .. })
     })
@@ -349,12 +352,14 @@ async fn deleted_instance_threads_stay_readable_secrets_are_scrubbed_and_capabil
     );
     let snap = runtime.snapshot(thread.id).await.unwrap();
     assert!(snap.capabilities.as_ref().is_some_and(|c| c.slash_commands));
-    assert!(adapter
-        .seen_data_dirs
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|d| d.as_deref() == Some(dir.path())));
+    assert!(
+        adapter
+            .seen_data_dirs
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|d| d.as_deref() == Some(dir.path()))
+    );
 
     // 3. Adapter reflecting the runtime API key in an error must be scrubbed to [REDACTED].
     let turn2 = Uuid::new_v4();
@@ -368,18 +373,28 @@ async fn deleted_instance_threads_stay_readable_secrets_are_scrubbed_and_capabil
     );
     let after_fail = runtime.snapshot(thread.id).await.unwrap();
     let failed_turn = after_fail.turns.iter().find(|t| t.id == turn2).unwrap();
-    assert!(!failed_turn.error.as_deref().unwrap_or("").contains(secret_value));
-    assert!(failed_turn
-        .error
-        .as_deref()
-        .unwrap_or("")
-        .contains("[REDACTED]"));
-    assert!(!failed_turn
-        .failure
-        .as_ref()
-        .unwrap()
-        .summary
-        .contains(secret_value));
+    assert!(
+        !failed_turn
+            .error
+            .as_deref()
+            .unwrap_or("")
+            .contains(secret_value)
+    );
+    assert!(
+        failed_turn
+            .error
+            .as_deref()
+            .unwrap_or("")
+            .contains("[REDACTED]")
+    );
+    assert!(
+        !failed_turn
+            .failure
+            .as_ref()
+            .unwrap()
+            .summary
+            .contains(secret_value)
+    );
 
     // 4. Disable the instance -> send_turn and create_thread both fail with ProviderInstanceDisabled.
     resolver.upsert(
@@ -393,7 +408,9 @@ async fn deleted_instance_threads_stay_readable_secrets_are_scrubbed_and_capabil
         Some(secret_value.into()),
     );
     assert!(matches!(
-        runtime.send(thread.id, Uuid::new_v4(), "blocked".into()).await,
+        runtime
+            .send(thread.id, Uuid::new_v4(), "blocked".into())
+            .await,
         Err(RuntimeError::ProviderInstanceDisabled { .. })
     ));
     assert!(matches!(
@@ -436,7 +453,9 @@ async fn deleted_instance_threads_stay_readable_secrets_are_scrubbed_and_capabil
     assert!(!exported.content.contains(secret_value));
 
     assert!(matches!(
-        runtime.send(thread.id, Uuid::new_v4(), "cannot send".into()).await,
+        runtime
+            .send(thread.id, Uuid::new_v4(), "cannot send".into())
+            .await,
         Err(RuntimeError::ProviderInstanceDeleted { .. })
     ));
 

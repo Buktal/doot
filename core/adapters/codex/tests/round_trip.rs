@@ -242,8 +242,14 @@ async fn codex_applies_per_turn_permission_policies_and_invalidates_cache_on_swi
     let full = send_complete(&runtime, thread, Uuid::new_v4(), "inspect-policy", limit).await;
     let full_json: serde_json::Value = serde_json::from_str(&full.response).unwrap();
     assert_eq!(full_json["sandboxPolicy"]["type"], "dangerFullAccess");
-    assert_eq!(full_json["approvalPolicy"]["granular"]["mcp_elicitations"], true);
-    assert_eq!(full_json["approvalPolicy"]["granular"]["request_permissions"], false);
+    assert_eq!(
+        full_json["approvalPolicy"]["granular"]["mcp_elicitations"],
+        true
+    );
+    assert_eq!(
+        full_json["approvalPolicy"]["granular"]["request_permissions"],
+        false
+    );
     assert_eq!(full_json["resumeCount"], 3);
 
     runtime.shutdown().await;
@@ -275,7 +281,10 @@ async fn codex_discovers_paginated_models_and_passes_model_effort_per_turn() {
     assert_eq!(model_ids, vec!["gpt-5.4", "gpt-5.4-mini"]);
     assert!(catalog.models[0].supports_vision);
     assert!(!catalog.models[1].supports_vision);
-    assert_eq!(catalog.models[0].effort_levels, vec!["low", "medium", "high"]);
+    assert_eq!(
+        catalog.models[0].effort_levels,
+        vec!["low", "medium", "high"]
+    );
     assert_eq!(catalog.models[0].default_effort.as_deref(), Some("medium"));
     assert!(
         catalog.slash_commands.is_empty(),
@@ -322,8 +331,7 @@ async fn codex_discovers_paginated_models_and_passes_model_effort_per_turn() {
 /// degrades non-images (PDF/text) to appended claimed paths, and preserves leading `/command` text.
 #[tokio::test]
 async fn codex_delivers_data_url_images_and_degrades_non_images_to_paths() {
-    const TINY_PNG_BASE64: &str =
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    const TINY_PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
     let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex.js");
     let folder = tempfile::tempdir().unwrap();
     let database = folder.path().join("runtime.sqlite3");
@@ -412,10 +420,18 @@ async fn codex_delivers_data_url_images_and_degrades_non_images_to_paths() {
         {
             break turn.clone();
         }
-        assert!(tokio::time::Instant::now() < deadline, "codex attachment turn timed out");
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "codex attachment turn timed out"
+        );
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
-    assert_eq!(completed.status, TurnStatus::Completed, "{:?}", completed.error);
+    assert_eq!(
+        completed.status,
+        TurnStatus::Completed,
+        "{:?}",
+        completed.error
+    );
     let payload: serde_json::Value = serde_json::from_str(&completed.response).unwrap();
     let items = payload["input"].as_array().unwrap();
     assert_eq!(items.len(), 2, "expected 1 text item + 1 inline image item");

@@ -60,10 +60,7 @@ pub(crate) fn custom_models(settings: &ProviderSettings) -> &[String] {
 
 /// Applies host-session env scrubbing, instance custom environment variables, and per-instance
 /// `CLAUDE_CONFIG_DIR` isolation onto a `tokio::process::Command` without modifying `HOME`/`USERPROFILE`.
-pub(crate) fn apply_claude_env(
-    command: &mut tokio::process::Command,
-    settings: &ProviderSettings,
-) {
+pub(crate) fn apply_claude_env(command: &mut tokio::process::Command, settings: &ProviderSettings) {
     for key in SCRUBBED_CLAUDE_ENV_VARS {
         command.env_remove(key);
     }

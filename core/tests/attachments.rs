@@ -180,10 +180,15 @@ async fn stages_claims_persists_lightweight_metadata_and_cleans_up_on_delete() {
     let picker_file = workspace.join("notes.md");
     std::fs::write(&picker_file, "# Architecture notes\n").unwrap();
     let drop_file = workspace.join("report.pdf");
-    std::fs::write(&drop_file, b"%PDF-1.4\n1 0 obj\n<< /Type /Page >>\nendobj\n").unwrap();
+    std::fs::write(
+        &drop_file,
+        b"%PDF-1.4\n1 0 obj\n<< /Type /Page >>\nendobj\n",
+    )
+    .unwrap();
 
     let (adapter, received) = AttachmentTestAdapter::new();
-    let runtime = AgentRuntime::open(&db_path, [Arc::new(adapter) as Arc<dyn ProviderAdapter>]).unwrap();
+    let runtime =
+        AgentRuntime::open(&db_path, [Arc::new(adapter) as Arc<dyn ProviderAdapter>]).unwrap();
     let thread = runtime
         .create_thread(create_thread_input(workspace.clone()))
         .await
@@ -292,10 +297,22 @@ async fn stages_claims_persists_lightweight_metadata_and_cleans_up_on_delete() {
     let delivered = received.lock().await;
     assert_eq!(delivered.len(), 1);
     assert_eq!(delivered[0].attachments.len(), 4);
-    assert_eq!(delivered[0].attachments[0].delivery, TurnAttachmentDelivery::PathReference);
-    assert_eq!(delivered[0].attachments[1].delivery, TurnAttachmentDelivery::InlinePdf);
-    assert_eq!(delivered[0].attachments[2].delivery, TurnAttachmentDelivery::InlineImage);
-    assert_eq!(delivered[0].attachments[3].delivery, TurnAttachmentDelivery::PathReference);
+    assert_eq!(
+        delivered[0].attachments[0].delivery,
+        TurnAttachmentDelivery::PathReference
+    );
+    assert_eq!(
+        delivered[0].attachments[1].delivery,
+        TurnAttachmentDelivery::InlinePdf
+    );
+    assert_eq!(
+        delivered[0].attachments[2].delivery,
+        TurnAttachmentDelivery::InlineImage
+    );
+    assert_eq!(
+        delivered[0].attachments[3].delivery,
+        TurnAttachmentDelivery::PathReference
+    );
     for meta in &delivered[0].attachments {
         let claimed = meta.claimed_path.as_deref().expect("claimed path");
         assert!(std::path::Path::new(claimed).is_file());
@@ -334,7 +351,8 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
     std::fs::create_dir_all(&workspace).unwrap();
     let db_path = dir.path().join("agent.sqlite3");
     let (adapter, _received) = AttachmentTestAdapter::new();
-    let runtime = AgentRuntime::open(&db_path, [Arc::new(adapter) as Arc<dyn ProviderAdapter>]).unwrap();
+    let runtime =
+        AgentRuntime::open(&db_path, [Arc::new(adapter) as Arc<dyn ProviderAdapter>]).unwrap();
     let thread = runtime
         .create_thread(create_thread_input(workspace.clone()))
         .await
@@ -374,7 +392,10 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(err_nine, RuntimeError::AttachmentCountLimitExceeded));
+    assert!(matches!(
+        err_nine,
+        RuntimeError::AttachmentCountLimitExceeded
+    ));
 
     // Submitting exactly 8 succeeds.
     let eight_turn = Uuid::new_v4();
@@ -384,7 +405,11 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
             eight_turn,
             TurnInput {
                 prompt: "eight files".into(),
-                attachments: nine.iter().take(MAX_TURN_ATTACHMENTS).map(staged_to_meta).collect(),
+                attachments: nine
+                    .iter()
+                    .take(MAX_TURN_ATTACHMENTS)
+                    .map(staged_to_meta)
+                    .collect(),
                 references: Vec::new(),
                 permission_mode: PermissionMode::ReadOnly,
                 model_id: None,
@@ -418,7 +443,10 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(stage_over, RuntimeError::AttachmentSizeLimitExceeded));
+    assert!(matches!(
+        stage_over,
+        RuntimeError::AttachmentSizeLimitExceeded
+    ));
 
     // Combined 50 MiB + 1 byte across 2 files is rejected at claim time; exact 50 MiB succeeds!
     let exact_50m = workspace.join("exact-50m.bin");
@@ -467,7 +495,10 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(err_over_total, RuntimeError::AttachmentSizeLimitExceeded));
+    assert!(matches!(
+        err_over_total,
+        RuntimeError::AttachmentSizeLimitExceeded
+    ));
 
     // Exact 50 MiB succeeds!
     let exact_turn = Uuid::new_v4();
@@ -501,7 +532,8 @@ async fn supports_cancellation_retry_after_failure_and_expiration_sweep() {
     std::fs::create_dir_all(&workspace).unwrap();
     let db_path = dir.path().join("agent.sqlite3");
     let (adapter, _received) = AttachmentTestAdapter::new();
-    let runtime = AgentRuntime::open(&db_path, [Arc::new(adapter) as Arc<dyn ProviderAdapter>]).unwrap();
+    let runtime =
+        AgentRuntime::open(&db_path, [Arc::new(adapter) as Arc<dyn ProviderAdapter>]).unwrap();
     let thread = runtime
         .create_thread(create_thread_input(workspace.clone()))
         .await
@@ -539,7 +571,10 @@ async fn supports_cancellation_retry_after_failure_and_expiration_sweep() {
     // 2. Cancel removes staged file and prevents claiming.
     let staged_dir = dir.path().join("attachments").join("staged");
     assert!(staged_dir.join("pending-retry-1").is_file());
-    runtime.cancel_staged_attachment("pending-retry-1").await.unwrap();
+    runtime
+        .cancel_staged_attachment("pending-retry-1")
+        .await
+        .unwrap();
     assert!(!staged_dir.join("pending-retry-1").exists());
     assert!(!staged_dir.join("pending-retry-1.meta.json").exists());
 
@@ -648,7 +683,10 @@ async fn integrates_claimed_attachments_with_storage_quota_and_recovers_on_delet
         .await
         .unwrap();
     let before_claim = runtime.storage_quota_status().await.unwrap();
-    assert!(!before_claim.read_only, "staged files must not count toward claimed history quota");
+    assert!(
+        !before_claim.read_only,
+        "staged files must not count toward claimed history quota"
+    );
 
     // Claiming the 600 KiB attachment pushes used_bytes over `limit` -> Exceeded + read_only.
     let turn_id = Uuid::new_v4();

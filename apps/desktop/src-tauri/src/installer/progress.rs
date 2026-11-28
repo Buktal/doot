@@ -37,17 +37,19 @@ fn split_redraw_segments(raw: &str) -> Vec<String> {
     let mut i = 0usize;
 
     while i < bytes.len() {
-        if bytes[i] == 0x1b && i + 1 < bytes.len() && bytes[i + 1] == b'[' {
-            if let Some((end, final_byte)) = parse_csi(bytes, i) {
-                if is_redraw_final(final_byte) {
-                    segments.push(raw[start..i].to_string());
-                    i = end;
-                    start = i;
-                    continue;
-                }
+        if bytes[i] == 0x1b
+            && i + 1 < bytes.len()
+            && bytes[i + 1] == b'['
+            && let Some((end, final_byte)) = parse_csi(bytes, i)
+        {
+            if is_redraw_final(final_byte) {
+                segments.push(raw[start..i].to_string());
                 i = end;
+                start = i;
                 continue;
             }
+            i = end;
+            continue;
         }
         i += 1;
     }
