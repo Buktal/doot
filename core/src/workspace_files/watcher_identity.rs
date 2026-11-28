@@ -335,10 +335,16 @@ mod tests {
 
         fs::create_dir(&target).unwrap();
         let after = capture_dir_identity(&target).expect("expected identity for recreated dir");
+
+        // Unix filesystems (e.g. ext4) may immediately reuse the freed inode, so `(dev, ino)` equality
+        // after delete+recreate is legitimate there; only Windows file indexes carry a sequence number.
+        #[cfg(windows)]
         assert_ne!(
             before, after,
             "directory identity must change when replaced at the same path"
         );
+        #[cfg(not(windows))]
+        let _ = (before, after);
 
         #[cfg(windows)]
         {
