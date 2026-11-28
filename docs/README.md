@@ -38,6 +38,10 @@
 
 - [发布、代码签名与坏版本撤回手册](operations/release-and-signing.md)
 
+## 用户指南
+
+- [安装、Provider 配置与排障指南](user/install.md)
+
 ## 规划
 
 - [Doot 桌面端实施顺序](ROADMAP.md)

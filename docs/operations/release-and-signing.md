@@ -71,7 +71,26 @@ Ubuntu `.deb` 用于包管理器首装，`.AppImage` 用于应用内自动更新
 
 ## 4. 正式发布步骤
 
-1. 同步更新四处版本号为同一 SemVer（不含前导 `v`）：
+### 4.1 `0.x` 早期预览版版本策略与发布说明结构
+
+- **三段 SemVer 非 Prerelease 发布**：Early Preview 阶段统一采用标准三段 SemVer（如 `0.1.0`、`0.1.1`、`0.2.0`），不添加 `-alpha` / `-preview` 等预发布后缀，以**非 Prerelease** 状态发布 GitHub Release（与 T3Code 的 `0.x.y` 策略对齐）。这样 GitHub 的 `/releases/latest/download/latest.json` 端点才能稳定驱动应用内自动更新；[.github/workflows/release.yml](../../.github/workflows/release.yml) 仅在版本号含 `-` 时附加 `--prerelease`。
+- **统一 Release 标题**：GitHub Release 标题固定为 `Doot vX.Y.Z`（例如 `Doot v0.1.0`），不在标题后追加阶段后缀。
+- **结构化 `<details>` 发布说明**：`publish` 阶段通过 [.github/scripts/build-release-notes.mjs](../../.github/scripts/build-release-notes.mjs) 生成 `release-notes.md`，同时作为 GitHub Release 正文与 `latest.json` 的 `notes` 字段：
+  - `<details>` 之前仅放置版本号、变更计数与精炼用户可见摘要（优先采用 annotated tag 正文并自动剥离 PGP 签名；无 tag 正文时从 Conventional Commits 提取最多 7 条要点）。
+  - 完整提交记录、`Full Changelog` 对比链接与安装/反馈文档页脚折叠在 `<details><summary>Full changelog</summary>...</details>` 内及下方。
+  - 桌面端更新弹窗在渲染 `notes` 时会在 `<details>` 边界截断，只展示精炼亮点；GitHub Releases 页面则保留完整变更记录与文档链接。
+
+### 4.2 对外发布前公开分发源核验
+
+在向外部种子用户发布首版前，必须确认 GitHub 仓库（或目标公开分发仓库）允许**未认证 HTTPS** 公开访问，避免客户端 `tauri-plugin-updater` 匿名请求 `latest.json` 时返回 404：
+
+- `https://github.com/Buktal/Doot/releases/latest/download/latest.json` 可匿名返回有效 JSON
+- `https://github.com/Buktal/Doot/releases/latest` 可匿名打开并下载安装包
+- 用户文档（[docs/user/install.md](../user/install.md)）、Bug 报告模板与 Discussions `Ideas` 分类均对外可访问
+
+### 4.3 发布执行步骤
+
+1. 同步更新四处版本号为同一三段 SemVer（不含前导 `v`）：
    - [package.json](../../package.json)
    - [apps/desktop/package.json](../../apps/desktop/package.json)
    - [apps/desktop/src-tauri/tauri.conf.json](../../apps/desktop/src-tauri/tauri.conf.json)
@@ -79,24 +98,24 @@ Ubuntu `.deb` 用于包管理器首装，`.AppImage` 用于应用内自动更新
 2. 确认 CI 全绿（`bun run lint`、`bun run check:design`、`bun test`、`cargo test --locked --workspace`）与 [desktop-packages.yml](../../.github/workflows/desktop-packages.yml) 四平台打包烟雾通过。
 3. 触发 [.github/workflows/release.yml](../../.github/workflows/release.yml)：
    - 推荐先通过 GitHub Actions `workflow_dispatch` 传入 `tag: vX.Y.Z` 与 `draft: true` 产出草稿 Release 核验；
-   - 或直接推送标签触发正式发布：
+   - 或直接推送带摘要正文的 annotated tag 触发正式发布：
 
      ```bash
-     git tag -a vX.Y.Z -m "Release vX.Y.Z"
+     git tag -a vX.Y.Z -m "- 本版本核心更新摘要"
      git push origin vX.Y.Z
      ```
 
 4. 流水线依次完成三阶段：
    - `preflight`：校验 tag 格式、四处版本号一致性、`TAURI_SIGNING_PRIVATE_KEY`、`pubkey` 以及显式 OS 签名开关。
    - `build`：四平台并行编译、条件 OS 签名/公证验证、Tauri Ed25519 签名与每平台 `SHA256SUMS` 归档。
-   - `publish`：校对各平台 `SHA256SUMS`，通过 [.github/scripts/build-update-manifest.mjs](../../.github/scripts/build-update-manifest.mjs) 生成覆盖四平台的 `latest.json` 与汇总 `SHA256SUMS`，并发布至 GitHub Releases。
-5. 发布后抽检：
+   - `publish`：校对各平台 `SHA256SUMS`，先通过 [.github/scripts/build-release-notes.mjs](../../.github/scripts/build-release-notes.mjs) 生成结构化 `release-notes.md`，再通过 [.github/scripts/build-update-manifest.mjs](../../.github/scripts/build-update-manifest.mjs) 生成覆盖四平台的 `latest.json` 与汇总 `SHA256SUMS`，并以 `Doot vX.Y.Z` 标题发布至 GitHub Releases。
+5. 发布后抽检（确保使用无认证请求验证外部可达性）：
 
    ```bash
    curl -fsSL https://github.com/Buktal/Doot/releases/latest/download/latest.json
    ```
 
-   核对 `version`、`pub_date` 与四组 `platforms.*.url`、`platforms.*.signature` 均有效且链接可下载。
+   核对 `version`、`pub_date`、`notes`（`<details>` 之前为精炼摘要）与四组 `platforms.*.url`、`platforms.*.signature` 均有效且链接可下载。
 
 ## 5. 坏版本撤回与应急回滚
 
