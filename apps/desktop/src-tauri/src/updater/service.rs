@@ -129,6 +129,7 @@ struct UpdateRuntimeData {
 /// Serialized desktop auto-updater service coordinating check, download/verify, and safe-exit install.
 pub struct UpdateService {
     endpoint: Option<ResolvedEndpoint>,
+    max_payload_bytes: u64,
     transport: Arc<dyn UpdateTransport>,
     hooks: Arc<dyn UpdateHostHooks>,
     action_lock: AsyncMutex<()>,
@@ -158,6 +159,7 @@ impl UpdateService {
         );
         Self {
             endpoint,
+            max_payload_bytes: MAX_UPDATE_PAYLOAD_BYTES,
             transport,
             hooks,
             action_lock: AsyncMutex::new(()),
@@ -167,6 +169,13 @@ impl UpdateService {
                 verified: None,
             }),
         }
+    }
+
+    /// Overrides the in-memory payload size bound in unit/integration tests without allocating 512 MiB.
+    #[cfg(test)]
+    pub(crate) fn with_max_payload_bytes(mut self, max_payload_bytes: u64) -> Self {
+        self.max_payload_bytes = max_payload_bytes;
+        self
     }
 
     /// Returns a cloned snapshot of the current desktop updater state.
@@ -291,7 +300,7 @@ impl UpdateService {
         {
             Ok(bytes) => {
                 let byte_len = bytes.len() as u64;
-                if byte_len > MAX_UPDATE_PAYLOAD_BYTES {
+                if byte_len > self.max_payload_bytes {
                     let error_id =
                         diagnostics::failure(stage::UPDATER, "更新包体积超过安全上限").to_string();
                     return self.commit_state(|data| {

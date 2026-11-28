@@ -28,7 +28,9 @@ use tokio::{
 use uuid::Uuid;
 
 use super::{
-    endpoint::{ResolvedEndpoint, resolve_endpoint_from_raw, validate_download_url},
+    endpoint::{
+        EndpointValidationError, ResolvedEndpoint, resolve_endpoint_from_raw, validate_download_url,
+    },
     packaging::PackagingCapabilities,
     service::{
         BoxFuture, DiscoveredUpdate, DownloadProgressCallback, UpdateHostHooks, UpdateService,
@@ -833,6 +835,25 @@ async fn rejects_downgrades_recovers_on_install_failure_and_supports_deb_check_o
         hooks.clone(),
     );
 
+    // Exact same version (`0.1.0 == 0.1.0`) resolves cleanly to `up-to-date`.
+    let sig_same = sign_artifact_base64(&keypair, "0.1.0", &payload);
+    server_state.lock().unwrap().manifest_json = build_manifest_json(
+        "0.1.0",
+        "Current release",
+        &format!("{base_url}/update.bin"),
+        &sig_same,
+    );
+    let same_version_check = service.check_for_updates().await;
+    assert_eq!(same_version_check.status, DesktopUpdateStatus::UpToDate);
+    assert_eq!(same_version_check.available_version, None);
+
+    // Older version (`0.0.9 < 0.1.0`) never triggers a downgrade.
+    server_state.lock().unwrap().manifest_json = build_manifest_json(
+        "0.0.9",
+        "Older release",
+        &format!("{base_url}/update.bin"),
+        &sig_downgrade,
+    );
     let downgrade_check = service.check_for_updates().await;
     assert_eq!(downgrade_check.status, DesktopUpdateStatus::UpToDate);
     assert_eq!(downgrade_check.available_version, None);
@@ -888,6 +909,142 @@ async fn rejects_downgrades_recovers_on_install_failure_and_supports_deb_check_o
     let deb_download = deb_service.download_update().await;
     assert_eq!(deb_download.status, DesktopUpdateStatus::Available);
     assert_eq!(deb_download.downloaded_version, None);
+
+    let _ = shutdown_tx.send(());
+}
+
+/// Verifies exact-limit (`== max_payload_bytes`) acceptance, over-limit (`max_payload_bytes + 1`) fail-closed
+/// rejection before install, and plaintext non-loopback HTTP endpoint / download URL rejection.
+#[tokio::test]
+async fn enforces_exact_and_over_limit_payload_bounds_and_rejects_insecure_endpoints() {
+    let keypair = KeyPair::generate_unencrypted_keypair().unwrap();
+    let bound_bytes: usize = 4_096;
+    let exact_payload = vec![0x55u8; bound_bytes];
+    let over_payload = vec![0x66u8; bound_bytes + 1];
+    let sig_exact = sign_artifact_base64(&keypair, "0.2.0", &exact_payload);
+    let sig_over = sign_artifact_base64(&keypair, "0.3.0", &over_payload);
+
+    let server_state = Arc::new(Mutex::new(LoopbackServerState {
+        manifest_json: String::new(),
+        asset_queue: vec![AssetBehavior::Ok(exact_payload.clone())],
+    }));
+    let (base_url, shutdown_tx) = spawn_loopback_update_server(server_state.clone()).await;
+    server_state.lock().unwrap().manifest_json = build_manifest_json(
+        "0.2.0",
+        "Exact limit release",
+        &format!("{base_url}/update.bin"),
+        &sig_exact,
+    );
+
+    let endpoint = resolve_endpoint_from_raw(Some(&format!("{base_url}/latest.json"))).unwrap();
+    let transport = Arc::new(LoopbackHttpMinisignTransport::new(
+        "0.1.0",
+        encode_pubkey_base64(&keypair.pk),
+    ));
+    let hooks = Arc::new(RecordingHostHooks::new());
+    let service = UpdateService::new(
+        "0.1.0".into(),
+        PackagingCapabilities {
+            kind: DesktopUpdatePackagingKind::Nsis,
+            in_app_update_supported: true,
+        },
+        Some(endpoint),
+        None,
+        None,
+        transport.clone(),
+        hooks.clone(),
+    )
+    .with_max_payload_bytes(bound_bytes as u64);
+
+    // 1. Exact limit: payload == max_payload_bytes passes Ed25519 verify and enters Downloaded.
+    assert_eq!(
+        service.check_for_updates().await.status,
+        DesktopUpdateStatus::Available
+    );
+    let at_limit = service.download_update().await;
+    assert_eq!(at_limit.status, DesktopUpdateStatus::Downloaded);
+    assert_eq!(at_limit.downloaded_version.as_deref(), Some("0.2.0"));
+    assert_eq!(
+        at_limit.download_progress.unwrap().downloaded_bytes,
+        bound_bytes as u64
+    );
+    assert_eq!(at_limit.error_id, None);
+
+    // 2. Over limit: payload == max_payload_bytes + 1 fails closed before Downloaded & install.
+    {
+        let mut guard = server_state.lock().unwrap();
+        guard.manifest_json = build_manifest_json(
+            "0.3.0",
+            "Oversized release",
+            &format!("{base_url}/update.bin"),
+            &sig_over,
+        );
+        guard.asset_queue = vec![AssetBehavior::Ok(over_payload)];
+    }
+    assert_eq!(
+        service.check_for_updates().await.status,
+        DesktopUpdateStatus::Available
+    );
+    let over_limit = service.download_update().await;
+    assert_eq!(over_limit.status, DesktopUpdateStatus::Available);
+    assert_eq!(over_limit.downloaded_version, None);
+    assert_eq!(
+        over_limit.error_context,
+        Some(DesktopUpdateErrorContext::Download)
+    );
+    assert!(over_limit.error_id.is_some());
+    assert!(over_limit.can_retry);
+    assert!(matches!(
+        service.install_update_and_restart(true).await,
+        DesktopUpdateInstallOutcome::Failed { .. }
+    ));
+    assert_eq!(hooks.settle_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(transport.install_calls.load(Ordering::SeqCst), 0);
+
+    // 3. Manifest announcing a non-loopback plaintext HTTP download URL fails closed at check time.
+    server_state.lock().unwrap().manifest_json = build_manifest_json(
+        "0.4.0",
+        "Insecure download URL",
+        "http://evil.example.com/update.bin",
+        &sig_exact,
+    );
+    let insecure_check = service.check_for_updates().await;
+    assert_eq!(insecure_check.status, DesktopUpdateStatus::Error);
+    assert_eq!(
+        insecure_check.error_context,
+        Some(DesktopUpdateErrorContext::Check)
+    );
+    assert!(insecure_check.error_id.is_some());
+    assert!(insecure_check.can_retry);
+
+    // 4. Non-loopback plaintext HTTP DOOT_UPDATE_ENDPOINT disables updater cleanly with traceable error.
+    let err = resolve_endpoint_from_raw(Some("http://updates.example.com/latest.json"))
+        .expect_err("non-loopback plaintext HTTP endpoint must be rejected");
+    assert_eq!(err, EndpointValidationError::InsecureOrUnsupportedScheme);
+    let disabled_service = UpdateService::new(
+        "0.1.0".into(),
+        PackagingCapabilities {
+            kind: DesktopUpdatePackagingKind::Nsis,
+            in_app_update_supported: true,
+        },
+        None,
+        Some(err.summary().to_string()),
+        Some("DOOT-ENDPOINT-001".to_string()),
+        transport.clone(),
+        hooks.clone(),
+    );
+    assert_eq!(
+        disabled_service.check_for_updates().await.status,
+        DesktopUpdateStatus::Disabled
+    );
+    assert_eq!(
+        disabled_service.download_update().await.status,
+        DesktopUpdateStatus::Disabled
+    );
+    assert!(matches!(
+        disabled_service.install_update_and_restart(true).await,
+        DesktopUpdateInstallOutcome::Failed { .. }
+    ));
 
     let _ = shutdown_tx.send(());
 }

@@ -9,6 +9,8 @@ flowchart LR
     Host <--> Secrets[("实例凭据存储 secrets/")]
     Host <--> Settings[("桌面设置 settings.json")]
     Host --> Installer["串行安装与升级引擎"]
+    Host --> DiagBundle["离线脱敏诊断包 (<= 10 MiB .zip)"]
+    Host <--> Updater["Tauri v2 自动更新 (Ed25519)"]
     External["外部 Agent"] <-->|"本地 MCP"| Runtime
     Runtime <--> Adapter["Provider 适配器（5 内置 + 通用 ACP）"]
     Adapter <--> Agent["外部 Agent CLI / 服务"]
@@ -18,7 +20,7 @@ flowchart LR
     Runtime <--> Terminal["Rust 托管终端引擎 (portable-pty)"]
 ```
 
-- Tauri 宿主进程持有一个 Runtime 实例、桌面设置存储、受限实例凭据存储与串行安装引擎，各窗口共享线程状态
+- Tauri 宿主进程持有一个 Runtime 实例、桌面设置存储、受限实例凭据存储、串行安装引擎、离线脱敏诊断包导出入口与 Tauri v2 自动更新管理器，各窗口共享线程状态
 - Tauri IPC 与本地 MCP（规划）共用 Runtime 的命令入口
 
 ## 目标目录
@@ -32,7 +34,7 @@ Doot/
 │     ├─ ui/                            # 前端(React,WebView)
 │     │  ├─ agent/                      # 前端唯一后端入口
 │     │  │  ├─ client.ts                # Runtime 命令与订阅门面（经 transport seam 分发）
-│     │  │  ├─ shell.ts                 # 桌面壳/多实例设置/对话框/退出门面（经 transport seam 分发）
+│     │  │  ├─ shell.ts                 # 桌面壳/多实例设置/对话框/诊断包/自动更新/退出门面（经 transport seam 分发）
 │     │  │  ├─ installer.ts             # 内置一键安装/升级命令与进度事件订阅门面
 │     │  │  ├─ antigravityAuth.ts       # Antigravity 登录/取消/登出/模型刷新门面
 │     │  │  ├─ startup.ts               # 启动就绪与未捕获故障上报
@@ -46,7 +48,7 @@ Doot/
 │     │  │  ├─ ui/                      # shadcn CLI 生成的基础组件（不手改）
 │     │  │  ├─ code-view/               # 深模块：统一 @pierre/diffs <CodeView> 与 highlights WASM WorkerPoolManager
 │     │  │  └─ markdown/                # 深模块：MarkdownContent 门面及就近共存的渲染/安全/高亮实现
-│     │  ├─ features/                   # 业务界面，按领域分子目录（terminal/workspace-pane/git/providers/composer/threads/shell/settings…）
+│     │  ├─ features/                   # 业务界面，按领域分子目录（terminal/workspace-pane/git/providers/composer/threads/shell/settings/updater…）
 │     │  ├─ lib/                        # cn()、i18n 与快捷键等共享工具
 │     │  ├─ App.css                     # 设计令牌唯一事实来源（含 Provider 色标、Git 状态与终端浅/深 16 ANSI 语义令牌）
 │     │  ├─ App.tsx
@@ -56,11 +58,14 @@ Doot/
 │     │  │  ├─ main.rs                  # 入口
 │     │  │  ├─ lib.rs                   # Tauri 装配：状态注册与 IPC 命令表
 │     │  │  ├─ startup.rs / exit.rs     # 启动门禁、单实例接管与安全退出屏障
-│     │  │  ├─ settings.rs              # 版本化桌面设置（v4，含可选 terminalShell 与 64 实例上限保护）
+│     │  │  ├─ settings.rs              # 版本化桌面设置（v4，含可选 terminalShell / autoCheckUpdates 与 64 实例上限保护）
 │     │  │  ├─ secrets.rs               # 受限实例凭据存储（<data_dir>/secrets/，原子写入与最小权限）
 │     │  │  ├─ provider_instances.rs    # DesktopInstanceResolver 与实例 CRUD/克隆命令
 │     │  │  ├─ antigravity_auth.rs      # Antigravity 应用内 OAuth 登录与模型刷新命令
 │     │  │  ├─ installer/               # 五家内置串行一键安装、5 类原地升级、日志截断与进程树回收
+│     │  │  ├─ diagnostics_bundle_ipc.rs # 离线脱敏诊断包预览与原生保存框原子导出 IPC 命令
+│     │  │  ├─ updater/                 # Tauri v2 自动更新状态机、DOOT_UPDATE_ENDPOINT 校验、Linux .AppImage/.deb 检测、Ed25519 验签与安全退出交接
+│     │  │  ├─ updater_ipc.rs           # 最小权限自动更新 IPC 命令（全部受 require_main_window 保护）
 │     │  │  ├─ git_ipc.rs               # 本地 Git 状态、8 MiB Diff、暂存/提交、分支与元目录监听 IPC 命令
 │     │  │  ├─ terminal_ipc.rs          # 集成终端创建/列举/写入/缩放/停止/重启/清屏/关闭与 Channel 流式挂载 IPC 命令
 │     │  │  └─ ipc.rs / shell_ipc.rs    # Runtime、工作区文件与桌面壳 IPC 命令和事件转发
@@ -77,6 +82,7 @@ Doot/
 │  │  ├─ workspace_files/               # 统一工作区路径边界校验、单层懒加载目录、路径搜索、8 MiB 只读预览与展开目录 notify 监听
 │  │  ├─ git/                           # 与宿主解耦的本机 git CLI 仓库服务、按仓库写串行锁、8 MiB Diff、临时索引提交、分支与元目录 notify 监听
 │  │  ├─ terminal/                      # 与宿主解耦的 portable-pty 终端引擎：TerminalManager、10,000 行/4 MiB 滚动缓冲、256 KiB 背压重同步与进程树回收
+│  │  ├─ diagnostics_bundle/            # 与宿主解耦的离线脱敏诊断包引擎：10 MiB 严格上界、白名单装配、三层脱敏与 ERROR/WARN 优先裁剪
 │  │  └─ export.rs / workspace.rs / model.rs / error.rs / diagnostics.rs
 │  ├─ tests/                            # 经 AgentRuntime 公共接口与 ProviderInstanceResolver 的黑盒集成测试
 │  ├─ provider-api/                     # 适配器契约、多实例配置模型、凭据引用校验与共享交互类型
@@ -106,6 +112,8 @@ Doot/
 - **统一 `工作区路径边界` 与 8 MiB 只读预览（`core/src/workspace_files/`）**：`@` 引用校验、单层懒加载目录（`WORKSPACE_DIR_MAX_ENTRIES = 2_000`）、路径搜索、只读文件预览与受控外部打开统一经 `validate.rs` 执行 `realpath` 归属校验，拦截 `..`、绝对/盘符路径、越界/悬空/成环符号链接与 `.git` 元数据（含 Windows NTFS 尾点/尾空格、ADS `:` 与 `GIT~1`）；单文件预览采用流式限量读取，精确 8 MiB 完整返回，超出 8 MiB 时安全截断至 256 KiB 有效 UTF-8 前段（容忍多字节字符跨界，不误判为二进制）并提示外部打开；`watcher.rs` 经 `notify` 仅对当前展开目录注册非递归监听（上限 `MAX_WATCHED_DIRS = 64`，250ms 防抖），折叠、切工作区或关闭时立即释放句柄
 - **与宿主解耦的本机 `git` CLI 服务与 `写租约` 互斥（`core/src/git/` & `core/src/runtime/git_ops.rs`）**：所有 Git 读写通过子进程调用本机 `git` CLI（清理继承的 `GIT_*` 环境变量并附加 `GIT_OPTIONAL_LOCKS=0`、`LANGUAGE=C`、`safe.bareRepository=explicit`、`core.longpaths=true` 与 `git diff` 护栏参数），缺 `git` 或普通目录返回结构化不可用状态且不影响文件浏览；单文件 Diff 同享 8 MiB 硬上界与超限 256 KiB UTF-8 前段截取；`stagedOnly` 子集提交经临时 `GIT_INDEX_FILE` 隔离，不污染工作区与其余暂存项；Git 写操作按物理仓库互斥串行（防 `index.lock` 竞争）且与活跃 Agent `写租约` 互斥——活跃写入轮次期间拒绝暂存、取消暂存、提交与切/建分支，同时放行全部文件与 Git 只读查询；`git/watcher.rs` 经 `notify` 监听活跃工作区的 `gitDir` / `gitCommonDir` 元目录（300ms 防抖，忽略 `objects/`、`logs/` 与 `*.lock`），外部切分支后自动广播 `GitChangedEvent`（决策依据见 [ADR 0007](../adr/0007-workspace-browser-and-local-git.md)）
 - **Rust 托管 `终端会话` 引擎、有界滚动缓冲与背压重同步（`core/src/terminal/` & `apps/desktop/src-tauri/src/terminal_ipc.rs`）**：与 Tauri 解耦的 `TerminalManager` 基于 `portable-pty` 独占托管交互式 PTY 生命周期（状态机 `starting | running | exited(exitCode, exitSignal) | error`），按 `工作区` 归属隔离并经统一 `工作区路径边界` 校验启动 `cwd`，显式手动操作不受 Agent `写租约` 阻塞。强制显式并发上限（单工作区 4 个标签、全局 8 个活跃 PTY，超限拒收不自动终止旧终端）与 64 KiB 单次写入上限；每条会话在宿主纯内存中维护 10,000 行或 4 MiB UTF-8 滚动历史（不落 SQLite/磁盘，先到即淘汰最旧输出并保证 UTF-8 码点与 CSI/OSC 控制序列边界完整）；独立读线程按 4–8 ms 微批合并输出，单订阅者未决输出队列上限 256 KiB，慢消费溢出时清空积压并发出 `ResyncRequired` 通知前端拉取快照重同步，确保终端刷屏不阻塞主对话流。全部 PTY 子进程经 `ManagedProcessGuard` 纳入 OS 校验的进程树回收（Windows `KILL_ON_JOB_CLOSE` Job Object / Unix 独立进程组），关闭标签、`AgentRuntime::shutdown` 与宿主 15 秒退出看门狗均确保零孤儿进程。默认 Shell 遵循 `DOOT_TERMINAL_SHELL` > `settings.json` v4 可选 `terminalShell`（≤ 1,024 字符且无 NUL/CR/LF）> 平台自动探测（Windows `pwsh` → `powershell.exe` → `cmd.exe`；Unix `$SHELL` → `/bin/zsh` → `/bin/bash`）三级解析（决策依据见 [ADR 0008](../adr/0008-integrated-terminal-pty-and-backpressure.md)）
+- **离线脱敏 `诊断包` 与原子 `.zip` 导出（`core/src/diagnostics_bundle/` & `apps/desktop/src-tauri/src/diagnostics_bundle_ipc.rs`）**：与宿主解耦的 `DiagnosticBundleBuilder` 纯离线（零网络请求）按严格白名单装配标准 `.zip` 归档，仅收录 `manifest.json`（含总字节、是否截断、纳入/省略事件数与时间范围、脱敏统计与排除清单）、`environment.json`、`settings.redacted.json`、`providers.redacted.json` 与本地轮转日志 `logs/*.jsonl`，硬排除 `secrets/`、`agent.sqlite3*`、工作区源码与终端滚动缓冲。三层脱敏管线瞬时读取宿主 `InstanceSecretStore` 真实密文值并复用 `redact_secrets_with_values` 清理已知凭据、Bearer/JWT/API Key/URL 密码与敏感键族（显式 allowlist 仅保留 `max_tokens`/`budget_tokens` 等无害计数键，严禁放行 `access_tokens`/`refresh_tokens`/`session_tokens`），并将用户主目录归一为 `~`、已登记工作区绝对路径按最长前缀归一为 `<workspace-N>`。压缩包严格遵守 **10 MiB（`DIAGNOSTIC_BUNDLE_MAX_BYTES`）** 上界：超限时优先保留全部 `ERROR`/`WARN` 记录，再按最新优先二分填充剩余配额的 `INFO` 记录，并在 `manifest.json` 准确标示截取范围。宿主经 `shell_preview_diagnostic_bundle` 先生成只读预览摘要，用户确认后再经 `shell_export_diagnostic_bundle` 调用原生保存对话框并通过 sibling `.tmp` → `sync_all` → `rename_with_retry` 原子落盘（取消或失败零残留，决策依据见 [ADR 0009](../adr/0009-diagnostic-bundle-signing-and-updater.md)）
+- **Tauri v2 强验签自动更新与安全退出屏障交接（`apps/desktop/src-tauri/src/updater/` & `updater_ipc.rs`）**：基于官方 `tauri-plugin-updater` 与 `tauri-plugin-process` 实现单飞串行 `UpdateService`，全部更新逻辑收口于受 `require_main_window` 保护的 Rust IPC 命令（`capabilities/default.json` 保持最小权限，不向 WebView 暴露裸 updater/process 权限）。维护确定性状态机 `disabled | idle | checking | up-to-date | available | downloading | downloaded | preparing | installing | error` 并通过 `doot://updater-state` 广播至主窗口；默认消费 GitHub Releases 静态 `latest.json`，支持 `DOOT_UPDATE_ENDPOINT` 环境变量覆写（`endpoint.rs` 仅放行无内嵌凭据的 `https://` 或本机回环 `http://127.0.0.1` / `localhost` / `[::1]`，其余明文 HTTP 一律 fail-closed），并可用 `DOOT_DISABLE_AUTO_UPDATE=1` 显式禁用。下载载荷受 `MAX_UPDATE_PAYLOAD_BYTES`（512 MiB）上界保护且强制通过 `tauri.conf.json` 内置 Ed25519 minisign 公钥验签后才进入 `downloaded`（网络断链、超限或验签失败均 fail-closed 回退可重试态并记录可追踪 `Doot 错误编号`）。`packaging.rs` 识别运行形态（`nsis` / `dmg` / `appimage` / `deb` / `dev`），Linux `.AppImage` 支持应用内升级，`.deb` 优雅降级为展示版本说明与官方下载外链。安装前必经第 09 步安全退出屏障：存在活跃轮次或待审批时返回 `NeedsConfirmation`，用户确认（或空闲）后转入 `preparing`、经 `ExitCoordinator` 与 `exit::settle_and_reclaim_host_resources` 完成结算并回收全部 Agent 与 PTY 子进程树，再转入 `installing` 交接安装并重启（安装前失败自动回滚退出协调器并保留已验签状态以供重试，决策依据见 [ADR 0009](../adr/0009-diagnostic-bundle-signing-and-updater.md)）
 - Runtime 是 SQLite（`agent.sqlite3`）的唯一业务写入方；桌面宿主独占 `settings.json` 与受限 `secrets/`（[ADR 0003](../adr/0003-local-data-ownership.md)），明文凭据绝不落入设置文件、数据库、日志或前端状态
 - Agent 接入模块负责协议转换与能力诚实声明，Runtime 核心和界面统一消费 `@doot/contracts` 类型
 

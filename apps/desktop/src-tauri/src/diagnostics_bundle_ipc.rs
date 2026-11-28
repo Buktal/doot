@@ -388,6 +388,13 @@ mod tests {
         fs::create_dir_all(&blocking_dir).unwrap();
         assert!(write_zip_atomically(&blocking_dir, b"PK\x03\x04fail").is_err());
 
+        // Failing open into a missing parent directory must error cleanly without creating target or `.tmp`.
+        let missing_parent_target = dir.path().join("missing-dir").join("aborted.zip");
+        assert!(write_zip_atomically(&missing_parent_target, b"PK\x03\x04aborted").is_err());
+        assert!(!missing_parent_target.exists());
+        // Previously committed archive stays intact after unrelated interrupted writes.
+        assert_eq!(fs::read(&target).unwrap(), b"PK\x03\x04second");
+
         let leftovers: Vec<_> = fs::read_dir(dir.path())
             .unwrap()
             .filter_map(Result::ok)

@@ -26,7 +26,10 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { ProviderSetupPanel } from "@/features/providers/ProviderSetupPanel";
 import { useProviderInstances } from "@/features/providers/useProviderInstances";
-import { useShellStore } from "@/features/shell/shellStore";
+import {
+  type SettingsSection,
+  useShellStore,
+} from "@/features/shell/shellStore";
 import { StorageQuotaCard } from "@/features/storage/StorageQuotaCard";
 import { APP_SHORTCUTS, formatShortcutKeys } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
@@ -163,9 +166,14 @@ export function GeneralSettingsSection() {
 }
 
 // Right-hand settings canvas rendering the currently selected section with ZCode proportions and dropdown controls.
-export function SettingsView() {
+export function SettingsView({
+  section: sectionOverride,
+}: {
+  section?: SettingsSection;
+} = {}) {
   const { t } = useTranslation();
-  const section = useShellStore((state) => state.settingsSection);
+  const storeSection = useShellStore((state) => state.settingsSection);
+  const section = sectionOverride ?? storeSection;
   const settings = useShellStore((state) => state.settings);
   const hostInfo = useShellStore((state) => state.hostInfo);
   const setTheme = useShellStore((state) => state.setTheme);
