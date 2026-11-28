@@ -82,6 +82,7 @@ impl AgentRuntime {
             shutting_down: state.shutting_down,
             active_turns,
             pending_interactions,
+            unsaved_files: Vec::new(),
         }
     }
 

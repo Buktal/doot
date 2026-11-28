@@ -145,10 +145,12 @@ describe("updater transport seam and type guards", () => {
             kind: "needs_confirmation",
             activeTurns: 1,
             pendingApprovals: 0,
+            unsavedFiles: 0,
             summary: {
               shuttingDown: false,
               activeTurns: [],
               pendingInteractions: [],
+              unsavedFiles: [],
             },
           };
         }

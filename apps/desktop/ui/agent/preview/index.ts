@@ -13,7 +13,10 @@ import type {
   InstallTaskHandle,
   ProviderInstallProgressEvent,
 } from "../installer";
-import { BROWSER_PREVIEW_UNAVAILABLE_REASON } from "../runtimeConstants";
+import {
+  BROWSER_PREVIEW_UNAVAILABLE_REASON,
+  MAX_UNSAVED_EXIT_BUFFERS,
+} from "../runtimeConstants";
 import {
   applySettingsPatch,
   createDefaultBuiltinInstances,
@@ -34,9 +37,13 @@ import type {
   ProviderEnvVarPatch,
   ProviderInstanceConfig,
   ProviderStatus,
+  RuntimeExitSummary,
   SecretFieldPatch,
   StageAttachmentInput,
   StagedAttachment,
+  UnsavedFileBufferSummary,
+  WorkspaceFileWriteResult,
+  WriteWorkspaceFileRequest,
 } from "../types";
 import {
   resetPreviewDiagnosticBundleHandlers,
@@ -102,6 +109,7 @@ import {
   previewSubscribeStorageQuota,
   previewSubscribeThread,
   previewValidateWorkspaceReferences,
+  previewWriteWorkspaceFile,
 } from "./runtime";
 import { searchPreviewThreads } from "./search";
 import {
@@ -110,6 +118,7 @@ import {
   emitPreviewWorkspaceDirectoriesChanged,
   getPreviewWatchedWorkspaceDirs,
   type PreviewSeedThreadData,
+  previewStore,
   pushPreviewStreamMessage,
   resetPreviewRuntimeData,
   seedPreviewProviderCatalog,
@@ -256,6 +265,13 @@ let previewWorkspacePathHandlers: {
     relativePath: string;
   }) => Promise<void>;
 } | null = null;
+let previewWriteWorkspaceFileOverride:
+  | ((request: WriteWorkspaceFileRequest) => Promise<WorkspaceFileWriteResult>)
+  | null = null;
+const previewExitPromptListeners = new Set<
+  (summary: RuntimeExitSummary) => void
+>();
+const previewExitSettlingListeners = new Set<() => void>();
 
 // Lazily initializes preview settings to avoid ESM circular-import TDZ errors with `../shell`.
 function currentPreviewSettings(): DesktopSettings {
@@ -321,6 +337,31 @@ export function setPreviewWorkspacePathHandlers(
 ): void {
   if (isTauri()) return;
   previewWorkspacePathHandlers = handlers;
+}
+
+// Installs an optional test interceptor for preview workspace file writes in non-Tauri unit tests.
+export function setPreviewWriteWorkspaceFileHandler(
+  handler:
+    | ((
+        request: WriteWorkspaceFileRequest,
+      ) => Promise<WorkspaceFileWriteResult>)
+    | null,
+): void {
+  if (isTauri()) return;
+  previewWriteWorkspaceFileOverride = handler;
+}
+
+// Returns the currently synced bounded unsaved editor buffers registered with the preview shell barrier.
+export function getPreviewUnsavedBuffers(): UnsavedFileBufferSummary[] {
+  return previewStore.unsavedBuffers.map((item) => ({ ...item }));
+}
+
+// Emits a synthetic host exit prompt event to registered preview listeners in tests.
+export function emitPreviewExitPrompt(summary: RuntimeExitSummary): void {
+  if (isTauri()) return;
+  for (const listener of previewExitPromptListeners) {
+    listener(summary);
+  }
 }
 
 // Emits a synthetic native window drag-drop event to registered preview listeners in tests.
@@ -439,6 +480,9 @@ export function resetPreviewSettings(): void {
   previewProbeInstanceOverride = null;
   previewPickTerminalShellOverride = null;
   previewUpdateSettingsOverride = null;
+  previewWriteWorkspaceFileOverride = null;
+  previewExitPromptListeners.clear();
+  previewExitSettlingListeners.clear();
   resetPreviewDiagnosticBundleHandlers();
 }
 
@@ -589,6 +633,10 @@ export const previewAgentAdapter: AgentTransport = {
     previewListWorkspaceDirectory(params),
   readWorkspaceFilePreview: async (params) =>
     previewReadWorkspaceFilePreview(params),
+  writeWorkspaceFile: async (request) =>
+    previewWriteWorkspaceFileOverride
+      ? previewWriteWorkspaceFileOverride(request)
+      : previewWriteWorkspaceFile(request),
   watchWorkspaceDirectories: async (params) => {
     previewWatchWorkspaceDirectories(params);
   },
@@ -1013,9 +1061,55 @@ export const previewShellAdapter: ShellTransport = {
   subscribeWindowMaximized: async () => () => {},
   subscribeMenuActions: async () => () => {},
   getStartupRecovery: async () => [],
-  requestAppExit: async () => {},
+  requestAppExit: async () => {
+    if (previewStore.unsavedBuffers.length > 0) {
+      const summary: RuntimeExitSummary = {
+        shuttingDown: false,
+        activeTurns: [],
+        pendingInteractions: [],
+        unsavedFiles: previewStore.unsavedBuffers.map((item) => ({ ...item })),
+      };
+      for (const listener of previewExitPromptListeners) {
+        listener(summary);
+      }
+    }
+  },
   cancelAppExit: async () => {},
-  confirmAppExit: async () => {},
-  subscribeExitPrompt: async () => () => {},
-  subscribeExitSettling: async () => () => {},
+  confirmAppExit: async () => {
+    for (const listener of previewExitSettlingListeners) {
+      listener();
+    }
+  },
+  syncUnsavedBuffers: async (files) => {
+    const seen = new Set<string>();
+    const bounded: UnsavedFileBufferSummary[] = [];
+    for (const item of files) {
+      const cleanPath = item.relativePath.trim().replace(/\\/g, "/");
+      if (!cleanPath) continue;
+      const dedupeKey = `${item.workspaceId}:${cleanPath}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      bounded.push({
+        workspaceId: item.workspaceId,
+        workspaceName: item.workspaceName?.trim() || null,
+        relativePath: cleanPath,
+        hasConflict: Boolean(item.hasConflict),
+        missingOnDisk: Boolean(item.missingOnDisk),
+      });
+      if (bounded.length >= MAX_UNSAVED_EXIT_BUFFERS) break;
+    }
+    previewStore.unsavedBuffers = bounded;
+  },
+  subscribeExitPrompt: async (onPrompt) => {
+    previewExitPromptListeners.add(onPrompt);
+    return () => {
+      previewExitPromptListeners.delete(onPrompt);
+    };
+  },
+  subscribeExitSettling: async (onSettling) => {
+    previewExitSettlingListeners.add(onSettling);
+    return () => {
+      previewExitSettlingListeners.delete(onSettling);
+    };
+  },
 };

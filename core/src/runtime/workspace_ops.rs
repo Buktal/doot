@@ -9,10 +9,14 @@ use uuid::Uuid;
 
 use crate::{
     RuntimeError,
-    model::{WorkspaceDirectoriesChangedEvent, WorkspaceDirectoryListing, WorkspaceFilePreview},
+    model::{
+        WorkspaceDirectoriesChangedEvent, WorkspaceDirectoryListing, WorkspaceFilePreview,
+        WorkspaceFileWriteResult, WriteWorkspaceFileRequest,
+    },
     workspace_files::{
         list_workspace_directory as list_workspace_directory_sync,
         read_workspace_file_preview as read_workspace_file_preview_sync, resolve_workspace_entry,
+        write_workspace_file as write_workspace_file_sync,
     },
 };
 
@@ -51,6 +55,27 @@ impl AgentRuntime {
         .map_err(|_| {
             RuntimeError::Io(std::io::Error::other("workspace file preview task failed"))
         })?
+    }
+
+    /// Atomically writes one UTF-8 text file inside a registered local workspace under the unified
+    /// path boundary and single-file optimistic locking (CAS), without acquiring the workspace write lease
+    /// or triggering a full workspace search index rescan on overwrite.
+    pub async fn write_workspace_file(
+        &self,
+        request: WriteWorkspaceFileRequest,
+    ) -> Result<WorkspaceFileWriteResult, RuntimeError> {
+        let workspace_root = self
+            .resolve_registered_workspace_root(request.workspace_id)
+            .await?;
+        let file_lock = self.acquire_workspace_file_lock(&workspace_root, &request.relative_path);
+        tokio::task::spawn_blocking(move || {
+            let _guard = file_lock
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            write_workspace_file_sync(&workspace_root, &request)
+        })
+        .await
+        .map_err(|_| RuntimeError::Io(std::io::Error::other("workspace file write task failed")))?
     }
 
     /// Resolves a registered workspace entry to its canonical host path under the unified path boundary
@@ -117,5 +142,27 @@ impl AgentRuntime {
     ) -> Result<PathBuf, RuntimeError> {
         let state = self.inner.state.lock().await;
         Ok(state.store.workspace(workspace_id)?.path)
+    }
+
+    /// Obtains a weak-referenced per-file mutex serializing concurrent in-process CAS writes on the same path.
+    fn acquire_workspace_file_lock(
+        &self,
+        workspace_root: &std::path::Path,
+        relative_path: &str,
+    ) -> std::sync::Arc<std::sync::Mutex<()>> {
+        let normalized_rel = relative_path.trim().replace('\\', "/");
+        let key = workspace_root.join(normalized_rel);
+        let mut table = self
+            .inner
+            .workspace_file_locks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        table.retain(|_, weak| weak.strong_count() > 0);
+        if let Some(existing) = table.get(&key).and_then(std::sync::Weak::upgrade) {
+            return existing;
+        }
+        let created = std::sync::Arc::new(std::sync::Mutex::new(()));
+        table.insert(key, std::sync::Arc::downgrade(&created));
+        created
     }
 }

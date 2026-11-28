@@ -203,6 +203,7 @@ impl AgentRuntime {
             workspace_file_index: Arc::new(std::sync::Mutex::new(
                 WorkspaceFileIndexCache::default(),
             )),
+            workspace_file_locks: Arc::new(std::sync::Mutex::new(HashMap::new())),
             state: Mutex::new(State {
                 weak_inner: weak_inner.clone(),
                 store,

@@ -1,16 +1,30 @@
 /**
- * Verifies workspace directory lazy listing, 8 MiB file preview contracts, and controlled
- * open/reveal shell operations through the public `@/agent/client` and `@/agent/shell` seams.
+ * Verifies workspace directory lazy listing, 8 MiB file preview + SHA-256 version metadata,
+ * 2 MiB CAS atomic file writes, controlled open/reveal, and unsaved buffer exit-barrier sync
+ * through the public `@/agent/client` and `@/agent/shell` seams.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   listWorkspaceDirectory,
+  MAX_UNSAVED_EXIT_BUFFERS,
   readWorkspaceFilePreview,
   registerWorkspace,
+  WORKSPACE_EDIT_MAX_BYTES,
+  WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
+  writeWorkspaceFile,
 } from "../client";
-import { openWorkspacePath, revealWorkspacePath } from "../shell";
 import {
+  openWorkspacePath,
+  requestAppExit,
+  revealWorkspacePath,
+  subscribeExitPrompt,
+  syncUnsavedBuffers,
+} from "../shell";
+import type { RuntimeExitSummary } from "../types";
+import {
+  getPreviewUnsavedBuffers,
   resetPreviewRuntimeData,
+  resetPreviewSettings,
   seedPreviewWorkspaceFilePreviews,
   seedPreviewWorkspaceFiles,
   setPreviewWorkspacePathHandlers,
@@ -18,6 +32,7 @@ import {
 
 afterEach(() => {
   resetPreviewRuntimeData();
+  resetPreviewSettings();
   setPreviewWorkspacePathHandlers(null);
 });
 
@@ -93,6 +108,10 @@ describe("workspace files transport seam (preview adapter)", () => {
         truncated: false,
         limitBytes: 8 * 1024 * 1024,
         extension: "ts",
+        revision: null,
+        modifiedUnixMs: 1_700_000_000_000,
+        hasUtf8Bom: false,
+        lineEnding: "lf",
       },
       "logo.png": {
         kind: "image",
@@ -151,5 +170,232 @@ describe("workspace files transport seam (preview adapter)", () => {
       `open:${ws.id}:src/app.ts`,
       `reveal:${ws.id}:src/app.ts`,
     ]);
+  });
+
+  test("enforces 2 MiB cap, path boundary, CAS conflicts, force overwrite, and path changes on writeWorkspaceFile", async () => {
+    const ws = await registerWorkspace("/workspace/edit-test");
+    seedPreviewWorkspaceFiles(ws.path, [
+      { relativePath: "src", label: "src", kind: "directory" },
+      { relativePath: "src/doc.txt", label: "doc.txt", kind: "file" },
+    ]);
+    seedPreviewWorkspaceFilePreviews(ws.id, {
+      "src/doc.txt": {
+        kind: "text",
+        relativePath: "src/doc.txt",
+        content: "line1\r\nline2\r\n",
+        byteLength: 17,
+        lineCount: 2,
+        truncated: false,
+        limitBytes: 8 * 1024 * 1024,
+        extension: "txt",
+        revision: null,
+        modifiedUnixMs: 1_700_000_000_000,
+        hasUtf8Bom: true,
+        lineEnding: "crlf",
+      },
+    });
+
+    const initial = await readWorkspaceFilePreview({
+      workspaceId: ws.id,
+      relativePath: "src/doc.txt",
+    });
+    expect(initial.kind).toBe("text");
+    if (initial.kind !== "text") return;
+    expect(initial.revision).toHaveLength(64);
+    expect(initial.hasUtf8Bom).toBe(true);
+    expect(initial.lineEnding).toBe("crlf");
+
+    // Normal CAS save succeeds and preserves BOM + CRLF byte length.
+    const saved = await writeWorkspaceFile({
+      workspaceId: ws.id,
+      relativePath: "src/doc.txt",
+      content: "alpha\nbeta\n",
+      expectedRevision: initial.revision,
+      hasUtf8Bom: true,
+      lineEnding: "crlf",
+      force: false,
+      allowCreateIfMissing: false,
+    });
+    expect(saved.kind).toBe("saved");
+    if (saved.kind === "saved") {
+      // 3-byte BOM + "alpha\r\nbeta\r\n" (13 bytes) = 16 bytes.
+      expect(saved.byteLength).toBe(16);
+      expect(saved.hasUtf8Bom).toBe(true);
+      expect(saved.lineEnding).toBe("crlf");
+    }
+
+    // Stale expectedRevision without force returns structured Conflict with latest disk text.
+    const conflict = await writeWorkspaceFile({
+      workspaceId: ws.id,
+      relativePath: "src/doc.txt",
+      content: "stale edit\n",
+      expectedRevision: initial.revision,
+      hasUtf8Bom: true,
+      lineEnding: "crlf",
+      force: false,
+      allowCreateIfMissing: false,
+    });
+    expect(conflict.kind).toBe("conflict");
+    if (conflict.kind === "conflict") {
+      expect(conflict.diskContent).toEqual({
+        kind: "text",
+        content: "alpha\r\nbeta\r\n",
+        hasUtf8Bom: true,
+        lineEnding: "crlf",
+      });
+    }
+
+    // Force overwrite succeeds despite stale expectedRevision.
+    const forced = await writeWorkspaceFile({
+      workspaceId: ws.id,
+      relativePath: "src/doc.txt",
+      content: "forced\n",
+      expectedRevision: initial.revision,
+      hasUtf8Bom: false,
+      lineEnding: "lf",
+      force: true,
+      allowCreateIfMissing: false,
+    });
+    expect(forced.kind).toBe("saved");
+
+    // Missing file returns PathChanged::deleted unless allowCreateIfMissing is true.
+    const deleted = await writeWorkspaceFile({
+      workspaceId: ws.id,
+      relativePath: "src/missing.txt",
+      content: "recreate\n",
+      expectedRevision: null,
+      hasUtf8Bom: false,
+      lineEnding: "lf",
+      force: false,
+      allowCreateIfMissing: false,
+    });
+    expect(deleted).toEqual({
+      kind: "path_changed",
+      relativePath: "src/missing.txt",
+      reason: "deleted",
+    });
+    const recreated = await writeWorkspaceFile({
+      workspaceId: ws.id,
+      relativePath: "src/missing.txt",
+      content: "recreated\n",
+      expectedRevision: null,
+      hasUtf8Bom: false,
+      lineEnding: "lf",
+      force: false,
+      allowCreateIfMissing: true,
+    });
+    expect(recreated.kind).toBe("saved");
+
+    // Directory target returns PathChanged::replaced_by_directory.
+    const dirTarget = await writeWorkspaceFile({
+      workspaceId: ws.id,
+      relativePath: "src",
+      content: "nope\n",
+      expectedRevision: null,
+      hasUtf8Bom: false,
+      lineEnding: "lf",
+      force: true,
+      allowCreateIfMissing: true,
+    });
+    expect(dirTarget).toEqual({
+      kind: "path_changed",
+      relativePath: "src",
+      reason: "replaced_by_directory",
+    });
+
+    // Exact 2 MiB succeeds; 2 MiB + 1 byte fails with WORKSPACE_FILE_TOO_LARGE_ERROR_CODE.
+    const exact2m = await writeWorkspaceFile({
+      workspaceId: ws.id,
+      relativePath: "src/doc.txt",
+      content: "a".repeat(WORKSPACE_EDIT_MAX_BYTES),
+      expectedRevision: null,
+      hasUtf8Bom: false,
+      lineEnding: "lf",
+      force: true,
+      allowCreateIfMissing: false,
+    });
+    expect(exact2m.kind).toBe("saved");
+
+    await expect(
+      writeWorkspaceFile({
+        workspaceId: ws.id,
+        relativePath: "src/doc.txt",
+        content: "b".repeat(WORKSPACE_EDIT_MAX_BYTES + 1),
+        expectedRevision: null,
+        hasUtf8Bom: false,
+        lineEnding: "lf",
+        force: true,
+        allowCreateIfMissing: false,
+      }),
+    ).rejects.toThrow(WORKSPACE_FILE_TOO_LARGE_ERROR_CODE);
+
+    // Path boundary rejects traversal and `.git` variants on write.
+    for (const badPath of ["../escape.txt", ".git/config", "GIT~1/HEAD"]) {
+      await expect(
+        writeWorkspaceFile({
+          workspaceId: ws.id,
+          relativePath: badPath,
+          content: "x",
+          expectedRevision: null,
+          hasUtf8Bom: false,
+          lineEnding: "lf",
+          force: true,
+          allowCreateIfMissing: true,
+        }),
+      ).rejects.toThrow();
+    }
+  });
+
+  test("syncs bounded unsaved buffers into the exit barrier and triggers exit prompt with zero active turns", async () => {
+    const ws = await registerWorkspace("/workspace/exit-test");
+    const prompts: RuntimeExitSummary[] = [];
+    const unlisten = await subscribeExitPrompt((summary) => {
+      prompts.push(summary);
+    });
+
+    await syncUnsavedBuffers([
+      {
+        workspaceId: ws.id,
+        workspaceName: ws.name,
+        relativePath: "src/main.rs",
+        hasConflict: false,
+        missingOnDisk: false,
+      },
+      // Duplicate with backslash separator should deduplicate cleanly.
+      {
+        workspaceId: ws.id,
+        workspaceName: ws.name,
+        relativePath: "src\\main.rs",
+        hasConflict: true,
+        missingOnDisk: false,
+      },
+    ]);
+    expect(getPreviewUnsavedBuffers()).toHaveLength(1);
+
+    await requestAppExit();
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]?.activeTurns).toEqual([]);
+    expect(prompts[0]?.pendingInteractions).toEqual([]);
+    expect(prompts[0]?.unsavedFiles).toHaveLength(1);
+    expect(prompts[0]?.unsavedFiles[0]?.relativePath).toBe("src/main.rs");
+
+    // Verify MAX_UNSAVED_EXIT_BUFFERS cap.
+    const overflow = Array.from(
+      { length: MAX_UNSAVED_EXIT_BUFFERS + 10 },
+      (_, idx) => ({
+        workspaceId: ws.id,
+        workspaceName: ws.name,
+        relativePath: `f-${idx}.ts`,
+        hasConflict: false,
+        missingOnDisk: false,
+      }),
+    );
+    await syncUnsavedBuffers(overflow);
+    expect(getPreviewUnsavedBuffers()).toHaveLength(MAX_UNSAVED_EXIT_BUFFERS);
+
+    await syncUnsavedBuffers([]);
+    await requestAppExit();
+    expect(prompts).toHaveLength(1);
+    unlisten();
   });
 });

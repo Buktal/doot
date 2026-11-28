@@ -227,6 +227,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
     const confirmation: PendingUpdateInstallConfirmation = {
       activeTurns: 1,
       pendingApprovals: 1,
+      unsavedFiles: 0,
       summary: {
         shuttingDown: false,
         activeTurns: [
@@ -249,6 +250,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
             summary: "Write .github/workflows/release.yml",
           },
         ],
+        unsavedFiles: [],
       },
     };
     const confirmHtml = await renderInLocale(

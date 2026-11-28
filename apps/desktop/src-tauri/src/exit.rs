@@ -2,11 +2,19 @@
 //! child process tree reclamation, and startup recovery reporting.
 
 use std::{
-    sync::atomic::{AtomicU8, Ordering},
+    collections::HashSet,
+    sync::{
+        Mutex,
+        atomic::{AtomicU8, Ordering},
+    },
     time::Duration,
 };
 
-use doot_agent_runtime::{AgentRuntime, diagnostics, diagnostics::stage, model::ReconciledTurn};
+use doot_agent_runtime::{
+    AgentRuntime, MAX_UNSAVED_EXIT_BUFFERS, diagnostics,
+    diagnostics::stage,
+    model::{ReconciledTurn, RuntimeExitSummary, UnsavedFileBufferSummary},
+};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::{
@@ -33,6 +41,20 @@ const PHASE_PROMPTING: u8 = 1;
 const PHASE_SHUTTING_DOWN: u8 = 2;
 const PHASE_READY_TO_EXIT: u8 = 3;
 
+/// Maximum UTF-8 character count retained per synced unsaved relative path.
+const MAX_UNSAVED_PATH_CHARS: usize = 1_024;
+
+/// Maximum UTF-8 character count retained per synced workspace display name.
+const MAX_UNSAVED_WORKSPACE_NAME_CHARS: usize = 256;
+
+/// Decision produced when evaluating a desktop exit request against runtime and editor state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExitRequestDecision {
+    AlreadyShuttingDown,
+    ShutdownImmediately,
+    Prompt(RuntimeExitSummary),
+}
+
 /// Determines how closing the main window behaves per platform and fullscreen state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowCloseBehavior {
@@ -56,13 +78,83 @@ pub fn classify_window_close(is_macos: bool, is_fullscreen: bool) -> WindowClose
     }
 }
 
-/// Owns the single-transition desktop exit state machine shared across window, menu, and IPC handlers.
+/// Owns the single-transition desktop exit state machine and bounded unsaved editor buffer registry
+/// shared across window, menu, updater, and IPC handlers.
 #[derive(Default)]
 pub struct ExitCoordinator {
     phase: AtomicU8,
+    unsaved_files: Mutex<Vec<UnsavedFileBufferSummary>>,
 }
 
 impl ExitCoordinator {
+    /// Replaces the bounded list of unsaved editor buffers registered by the main window.
+    /// Deduplicates by `(workspace_id, relative_path)` and caps total entries at `MAX_UNSAVED_EXIT_BUFFERS`.
+    pub fn set_unsaved_files(&self, files: Vec<UnsavedFileBufferSummary>) {
+        let mut seen = HashSet::new();
+        let mut bounded = Vec::with_capacity(files.len().min(MAX_UNSAVED_EXIT_BUFFERS));
+        for mut item in files {
+            let trimmed_path = item.relative_path.trim().replace('\\', "/");
+            if trimmed_path.is_empty() {
+                continue;
+            }
+            let clean_path: String = trimmed_path.chars().take(MAX_UNSAVED_PATH_CHARS).collect();
+            if !seen.insert((item.workspace_id, clean_path.clone())) {
+                continue;
+            }
+            item.relative_path = clean_path;
+            item.workspace_name = item
+                .workspace_name
+                .map(|name| {
+                    name.trim()
+                        .chars()
+                        .take(MAX_UNSAVED_WORKSPACE_NAME_CHARS)
+                        .collect::<String>()
+                })
+                .filter(|name| !name.is_empty());
+            bounded.push(item);
+            if bounded.len() >= MAX_UNSAVED_EXIT_BUFFERS {
+                break;
+            }
+        }
+        let mut guard = self
+            .unsaved_files
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = bounded;
+    }
+
+    /// Returns a cloned snapshot of currently registered unsaved editor buffers.
+    pub fn unsaved_files(&self) -> Vec<UnsavedFileBufferSummary> {
+        self.unsaved_files
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// Merges the main window's registered unsaved editor buffers into a runtime exit summary.
+    pub fn merge_exit_summary(&self, mut summary: RuntimeExitSummary) -> RuntimeExitSummary {
+        summary.unsaved_files = self.unsaved_files();
+        summary
+    }
+
+    /// Evaluates an exit request against runtime active work plus registered unsaved editor buffers,
+    /// transitioning `IDLE -> PROMPTING` when confirmation is required.
+    pub fn evaluate_exit_request(
+        &self,
+        runtime_summary: RuntimeExitSummary,
+        ui_ready: bool,
+    ) -> ExitRequestDecision {
+        if self.is_shutting_down() {
+            return ExitRequestDecision::AlreadyShuttingDown;
+        }
+        let summary = self.merge_exit_summary(runtime_summary);
+        if !summary.has_pending_work() || !ui_ready {
+            return ExitRequestDecision::ShutdownImmediately;
+        }
+        let _ = self.begin_prompt();
+        ExitRequestDecision::Prompt(summary)
+    }
+
     // Transitions from IDLE into PROMPTING when active work requires confirmation.
     pub fn begin_prompt(&self) -> bool {
         self.phase
@@ -164,14 +256,17 @@ pub fn request_exit(app: &AppHandle) {
         };
 
         let ui_ready = host.state::<Startup>().is_ready();
-        let summary = runtime.exit_summary().await;
-        if !summary.has_pending_work() || !ui_ready {
-            execute_shutdown(host);
-            return;
-        }
-
+        let runtime_summary = runtime.exit_summary().await;
         let coordinator = host.state::<ExitCoordinator>();
-        let _ = coordinator.begin_prompt();
+        let summary = match coordinator.evaluate_exit_request(runtime_summary, ui_ready) {
+            ExitRequestDecision::AlreadyShuttingDown => return,
+            ExitRequestDecision::ShutdownImmediately => {
+                execute_shutdown(host);
+                return;
+            }
+            ExitRequestDecision::Prompt(summary) => summary,
+        };
+
         let show_host = host.clone();
         let _ = host.run_on_main_thread(move || {
             focus_main_window(&show_host);
@@ -299,6 +394,20 @@ pub fn shell_confirm_exit(window: WebviewWindow) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Synchronizes the main window's bounded list of unsaved editor buffers into the host exit and update barriers.
+#[tauri::command]
+pub fn shell_sync_unsaved_buffers(
+    window: WebviewWindow,
+    files: Vec<UnsavedFileBufferSummary>,
+) -> Result<(), &'static str> {
+    require_main_window(&window)?;
+    window
+        .app_handle()
+        .state::<ExitCoordinator>()
+        .set_unsaved_files(files);
+    Ok(())
+}
+
 /// Returns turns reconciled from unfinished states to `interrupted` when this run opened SQLite.
 #[tauri::command]
 pub fn shell_startup_recovery(window: WebviewWindow) -> Result<Vec<ReconciledTurn>, &'static str> {
@@ -359,6 +468,86 @@ mod tests {
         assert_eq!(
             classify_window_close(false, true),
             WindowCloseBehavior::RequestExit
+        );
+    }
+
+    // Verifies zero active turns + unsaved editor buffers still enter exit confirmation,
+    // support cancelling back to idle or confirming shutdown, and enforce the bounded buffer cap.
+    #[test]
+    fn exit_barrier_gates_on_unsaved_buffers_with_zero_active_turns_and_enforces_bound() {
+        let coordinator = ExitCoordinator::default();
+        let ws_id = uuid::Uuid::new_v4();
+
+        // Idle runtime with no unsaved buffers exits immediately.
+        assert_eq!(
+            coordinator.evaluate_exit_request(RuntimeExitSummary::default(), true),
+            ExitRequestDecision::ShutdownImmediately
+        );
+
+        // Registering unsaved buffers with zero active turns and zero pending interactions MUST gate exit.
+        coordinator.set_unsaved_files(vec![
+            UnsavedFileBufferSummary {
+                workspace_id: ws_id,
+                workspace_name: Some("Doot".into()),
+                relative_path: "src/main.rs".into(),
+                has_conflict: false,
+                missing_on_disk: false,
+            },
+            // Duplicate path must be deduplicated cleanly.
+            UnsavedFileBufferSummary {
+                workspace_id: ws_id,
+                workspace_name: Some("Doot".into()),
+                relative_path: "src\\main.rs".into(),
+                has_conflict: true,
+                missing_on_disk: false,
+            },
+        ]);
+
+        let decision = coordinator.evaluate_exit_request(RuntimeExitSummary::default(), true);
+        match decision {
+            ExitRequestDecision::Prompt(summary) => {
+                assert!(summary.active_turns.is_empty());
+                assert!(summary.pending_interactions.is_empty());
+                assert_eq!(summary.unsaved_files.len(), 1);
+                assert_eq!(summary.unsaved_files[0].relative_path, "src/main.rs");
+            }
+            other => panic!("expected Prompt with unsaved buffer, got {other:?}"),
+        }
+
+        // User can cancel the prompt and return to editing.
+        assert!(coordinator.cancel_prompt());
+        assert!(!coordinator.is_shutting_down());
+
+        // Re-triggering prompt and confirming shutdown works cleanly.
+        assert!(matches!(
+            coordinator.evaluate_exit_request(RuntimeExitSummary::default(), true),
+            ExitRequestDecision::Prompt(_)
+        ));
+        assert!(coordinator.begin_shutdown());
+        assert_eq!(
+            coordinator.evaluate_exit_request(RuntimeExitSummary::default(), true),
+            ExitRequestDecision::AlreadyShuttingDown
+        );
+
+        // Verify upper bound cap at MAX_UNSAVED_EXIT_BUFFERS.
+        let fresh = ExitCoordinator::default();
+        let overflow: Vec<UnsavedFileBufferSummary> = (0..(MAX_UNSAVED_EXIT_BUFFERS + 20))
+            .map(|idx| UnsavedFileBufferSummary {
+                workspace_id: ws_id,
+                workspace_name: Some("Doot".into()),
+                relative_path: format!("file-{idx}.txt"),
+                has_conflict: false,
+                missing_on_disk: false,
+            })
+            .collect();
+        fresh.set_unsaved_files(overflow);
+        assert_eq!(fresh.unsaved_files().len(), MAX_UNSAVED_EXIT_BUFFERS);
+
+        // Clearing unsaved buffers allows immediate exit again.
+        fresh.set_unsaved_files(Vec::new());
+        assert_eq!(
+            fresh.evaluate_exit_request(RuntimeExitSummary::default(), true),
+            ExitRequestDecision::ShutdownImmediately
         );
     }
 }
