@@ -184,11 +184,14 @@ impl UpdateTransport for TauriUpdateTransport {
             // On Windows NSIS, `update.install` exits after launching the passive installer;
             // on macOS and Linux AppImage, `app.restart()` relaunches into the replaced bundle.
             #[cfg(not(target_os = "windows"))]
-            app.restart();
+            {
+                app.restart();
+            }
             #[cfg(target_os = "windows")]
-            let _ = app;
-
-            Ok(())
+            {
+                let _ = app;
+                Ok(())
+            }
         })
     }
 }

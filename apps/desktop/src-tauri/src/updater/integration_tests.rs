@@ -74,7 +74,7 @@ pub(crate) fn decode_base64_for_test(input: &str) -> Result<Vec<u8>, String> {
         return Err("invalid base64 length".into());
     }
     let mut output = Vec::with_capacity(cleaned.len() / 4 * 3);
-    for chunk in cleaned.chunks_exact(4) {
+    for chunk in cleaned.as_chunks::<4>().0 {
         let decode_byte = |byte: u8| -> Result<u32, String> {
             match byte {
                 b'A'..=b'Z' => Ok((byte - b'A') as u32),

@@ -64,7 +64,7 @@ jobs:
         working-directory: apps/desktop
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: npm run tauri build -- --target ${{ matrix.target }} -- --locked
+        run: npm run tauri build -- --config src-tauri/tauri.ci.conf.json --target ${{ matrix.target }} -- --locked
       - name: Verify locked dependencies
         run: git diff --exit-code -- Cargo.lock bun.lock core/adapters/claude/bridge/bun.lock
       - name: Record package and checksum

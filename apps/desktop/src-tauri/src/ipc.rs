@@ -47,11 +47,19 @@ impl TerminalAckCredit {
         if acked_bytes == 0 {
             return;
         }
-        let _ = self
-            .unacked_bytes
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
-                Some(current.saturating_sub(acked_bytes))
-            });
+        let mut current = self.unacked_bytes.load(Ordering::Acquire);
+        loop {
+            let next = current.saturating_sub(acked_bytes);
+            match self.unacked_bytes.compare_exchange_weak(
+                current,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(actual) => current = actual,
+            }
+        }
         self.notify.notify_waiters();
     }
 
