@@ -163,3 +163,16 @@ export function getUpdateErrorContextKey(
       return "updater.errorContextGeneric";
   }
 }
+
+// Truncates Markdown release notes before the first folded `<details>` section for compact in-app display.
+export function extractUpdateDialogReleaseNotes(
+  notes: string | null | undefined,
+): string {
+  if (typeof notes !== "string") return "";
+  const trimmedFull = notes.trim();
+  if (trimmedFull.length === 0) return "";
+  const detailsMatch = /<details\b/i.exec(trimmedFull);
+  if (!detailsMatch) return trimmedFull;
+  const leading = trimmedFull.slice(0, detailsMatch.index).trim();
+  return leading.length > 0 ? leading : trimmedFull;
+}

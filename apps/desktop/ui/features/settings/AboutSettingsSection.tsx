@@ -1,10 +1,12 @@
 /**
  * Renders the Settings -> About & Diagnostics section using ZCode-style grouped panels.
- * Displays current version, packaging kind, release notes link, auto-check updates switch,
- * manual update check status & retry, Linux `.deb` download guidance, and local log access.
+ * Displays a copyable version control, packaging kind, release notes and GitHub feedback entries,
+ * auto-check updates switch, manual update check status & retry, Linux `.deb` download guidance,
+ * and local log access.
  */
 import {
   ArrowDownToLine,
+  Bug,
   CheckCircle2,
   ExternalLink,
   FolderOpen,
@@ -21,7 +23,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
+import { openBugReport } from "@/features/shell/bugReportAction";
 import { useShellStore } from "@/features/shell/shellStore";
+import { VersionCopyButton } from "@/features/shell/VersionCopyButton";
 import {
   formatDownloadProgressSummary,
   formatPackagingKindLabel,
@@ -43,6 +47,8 @@ export interface AboutSettingsSectionViewProps {
   onCheckForUpdates: () => void;
   onOpenUpdateDialog: () => void;
   onOpenExternalUrl: (url: string) => void;
+  onReportBug: () => void;
+  onReportUpdateError: () => void;
   onOpenLogDir: () => void;
 }
 
@@ -277,6 +283,45 @@ function AboutManualPackageGuidance({
   );
 }
 
+// Renders the manual update check / retry button inside the version header row.
+function AboutCheckUpdatesButton({
+  status,
+  checkBusy,
+  onCheckForUpdates,
+}: {
+  status: DesktopUpdateState["status"];
+  checkBusy: boolean;
+  onCheckForUpdates: () => void;
+}) {
+  const { t } = useTranslation();
+  const isChecking = status === "checking";
+
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      data-testid="about-check-updates-button"
+      disabled={checkBusy || status === "disabled"}
+      onClick={onCheckForUpdates}
+      className="text-ui-control"
+    >
+      {isChecking ? (
+        <Spinner data-icon="inline-start" />
+      ) : (
+        <RefreshCw data-icon="inline-start" />
+      )}
+      <span>
+        {isChecking
+          ? t("updater.checkingAction")
+          : status === "error"
+            ? t("updater.retryCheckAction")
+            : t("updater.checkAction")}
+      </span>
+    </Button>
+  );
+}
+
 // Renders the version header row, manual update check button, error banner, and Linux `.deb` notice.
 function AboutVersionAndUpdateRow({
   hostInfo,
@@ -286,6 +331,7 @@ function AboutVersionAndUpdateRow({
   onCheckForUpdates,
   onOpenUpdateDialog,
   onOpenExternalUrl,
+  onReportUpdateError,
 }: Pick<
   AboutSettingsSectionViewProps,
   | "hostInfo"
@@ -295,14 +341,14 @@ function AboutVersionAndUpdateRow({
   | "onCheckForUpdates"
   | "onOpenUpdateDialog"
   | "onOpenExternalUrl"
+  | "onReportUpdateError"
 >) {
   const { t } = useTranslation();
   const displayVersion = updateState.currentVersion || hostInfo.version;
   const packagingLabel = formatPackagingKindLabel(updateState.packagingKind, t);
-  const isChecking = updateState.status === "checking";
   const checkBusy =
     actionPending ||
-    isChecking ||
+    updateState.status === "checking" ||
     updateState.status === "downloading" ||
     updateState.status === "preparing" ||
     updateState.status === "installing";
@@ -319,9 +365,10 @@ function AboutVersionAndUpdateRow({
             <span className="text-ui-base font-medium text-foreground">
               {t("settings.versionLabel")}
             </span>
-            <span className="font-mono text-ui-sm tabular-nums text-foreground">
-              v{displayVersion}
-            </span>
+            <VersionCopyButton
+              version={displayVersion}
+              testId="about-settings-copy-version-button"
+            />
             <Badge variant="secondary" className="text-ui-xs font-normal">
               {packagingLabel}
             </Badge>
@@ -334,28 +381,11 @@ function AboutVersionAndUpdateRow({
           />
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          data-testid="about-check-updates-button"
-          disabled={checkBusy || updateState.status === "disabled"}
-          onClick={onCheckForUpdates}
-          className="text-ui-control"
-        >
-          {isChecking ? (
-            <Spinner data-icon="inline-start" />
-          ) : (
-            <RefreshCw data-icon="inline-start" />
-          )}
-          <span>
-            {isChecking
-              ? t("updater.checkingAction")
-              : updateState.status === "error"
-                ? t("updater.retryCheckAction")
-                : t("updater.checkAction")}
-          </span>
-        </Button>
+        <AboutCheckUpdatesButton
+          status={updateState.status}
+          checkBusy={checkBusy}
+          onCheckForUpdates={onCheckForUpdates}
+        />
       </div>
 
       <UpdaterErrorBanner
@@ -368,6 +398,7 @@ function AboutVersionAndUpdateRow({
             ? onOpenUpdateDialog
             : onCheckForUpdates
         }
+        onReportIssue={onReportUpdateError}
       />
 
       {showManualPackageGuidance && (
@@ -381,6 +412,86 @@ function AboutVersionAndUpdateRow({
   );
 }
 
+// Renders Release Notes, GitHub Feedback, and Auto-Check Updates rows inside the About panel.
+function AboutLinksAndPreferencesRows({
+  autoCheckUpdates,
+  onOpenExternalUrl,
+  onReportBug,
+  onToggleAutoCheckUpdates,
+}: Pick<
+  AboutSettingsSectionViewProps,
+  | "autoCheckUpdates"
+  | "onOpenExternalUrl"
+  | "onReportBug"
+  | "onToggleAutoCheckUpdates"
+>) {
+  const { t } = useTranslation();
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-ui-base font-medium text-foreground">
+            {t("settings.releaseNotesLabel")}
+          </span>
+          <span className="text-ui-sm text-muted-foreground">
+            {t("settings.releaseNotesSummary")}
+          </span>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => onOpenExternalUrl(DEFAULT_RELEASES_PAGE_URL)}
+          className="shrink-0 text-ui-control"
+        >
+          <ExternalLink data-icon="inline-start" />
+          {t("settings.viewReleasesAction")}
+        </Button>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-ui-base font-medium text-foreground">
+            {t("settings.feedbackLabel")}
+          </span>
+          <span className="text-ui-sm text-muted-foreground">
+            {t("settings.feedbackSummary")}
+          </span>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="about-report-bug-button"
+          onClick={onReportBug}
+          className="shrink-0 text-ui-control"
+        >
+          <Bug data-icon="inline-start" />
+          {t("settings.reportBugAction")}
+        </Button>
+      </div>
+
+      <div className="flex items-center justify-between gap-4 px-5 py-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-ui-base font-medium text-foreground">
+            {t("settings.autoCheckUpdatesLabel")}
+          </span>
+          <span className="text-ui-sm text-muted-foreground">
+            {t("settings.autoCheckUpdatesHint")}
+          </span>
+        </div>
+        <Switch
+          data-testid="about-auto-check-updates-switch"
+          aria-label={t("settings.autoCheckUpdatesLabel")}
+          checked={autoCheckUpdates}
+          onCheckedChange={(checked) => onToggleAutoCheckUpdates(checked)}
+        />
+      </div>
+    </>
+  );
+}
+
 // Stateless Settings -> About view organized into ZCode-style grouped panels.
 export function AboutSettingsSectionView(props: AboutSettingsSectionViewProps) {
   const {
@@ -389,6 +500,7 @@ export function AboutSettingsSectionView(props: AboutSettingsSectionViewProps) {
     diagnosticActionsSlot,
     onToggleAutoCheckUpdates,
     onOpenExternalUrl,
+    onReportBug,
     onOpenLogDir,
   } = props;
   const { t } = useTranslation();
@@ -430,45 +542,15 @@ export function AboutSettingsSectionView(props: AboutSettingsSectionViewProps) {
           onCheckForUpdates={props.onCheckForUpdates}
           onOpenUpdateDialog={props.onOpenUpdateDialog}
           onOpenExternalUrl={props.onOpenExternalUrl}
+          onReportUpdateError={props.onReportUpdateError}
         />
 
-        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-ui-base font-medium text-foreground">
-              {t("settings.releaseNotesLabel")}
-            </span>
-            <span className="text-ui-sm text-muted-foreground">
-              {t("settings.releaseNotesSummary")}
-            </span>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onOpenExternalUrl(DEFAULT_RELEASES_PAGE_URL)}
-            className="shrink-0 text-ui-control"
-          >
-            <ExternalLink data-icon="inline-start" />
-            {t("settings.viewReleasesAction")}
-          </Button>
-        </div>
-
-        <div className="flex items-center justify-between gap-4 px-5 py-4">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-ui-base font-medium text-foreground">
-              {t("settings.autoCheckUpdatesLabel")}
-            </span>
-            <span className="text-ui-sm text-muted-foreground">
-              {t("settings.autoCheckUpdatesHint")}
-            </span>
-          </div>
-          <Switch
-            data-testid="about-auto-check-updates-switch"
-            aria-label={t("settings.autoCheckUpdatesLabel")}
-            checked={autoCheckUpdates}
-            onCheckedChange={(checked) => onToggleAutoCheckUpdates(checked)}
-          />
-        </div>
+        <AboutLinksAndPreferencesRows
+          autoCheckUpdates={autoCheckUpdates}
+          onOpenExternalUrl={onOpenExternalUrl}
+          onReportBug={onReportBug}
+          onToggleAutoCheckUpdates={onToggleAutoCheckUpdates}
+        />
       </div>
 
       <div className="flex flex-col divide-y divide-border-subtle rounded-xl border border-border-subtle bg-panel">
@@ -519,6 +601,13 @@ export function AboutSettingsSection({
       onCheckForUpdates={() => void checkForUpdates()}
       onOpenUpdateDialog={() => setDialogOpen(true)}
       onOpenExternalUrl={(url) => void openExternalUrl(url)}
+      onReportBug={() => openBugReport()}
+      onReportUpdateError={() =>
+        openBugReport({
+          area: "Auto-Updater & Diagnostics",
+          errorId: updateState.errorId,
+        })
+      }
       onOpenLogDir={() => void openLogDir()}
     />
   );

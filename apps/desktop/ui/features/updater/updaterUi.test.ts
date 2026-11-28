@@ -14,6 +14,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import i18n from "@/lib/i18n";
 import { UpdateStatusButtonView } from "./UpdateStatusButton";
 import { UpdateStatusDialogBody } from "./UpdateStatusDialog";
+import { extractUpdateDialogReleaseNotes } from "./updaterFormat";
 import type { PendingUpdateInstallConfirmation } from "./updaterStore";
 
 // Builds a baseline DesktopUpdateState snapshot for deterministic UI view tests.
@@ -158,6 +159,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
         onConfirmInstall: noop,
         onCancelConfirmation: noop,
         onOpenExternalUrl: noopUrl,
+        onReportUpdateError: noop,
       }),
     );
     expect(html).toContain("v0.1.0");
@@ -191,6 +193,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
         onConfirmInstall: noop,
         onCancelConfirmation: noop,
         onOpenExternalUrl: noopUrl,
+        onReportUpdateError: noop,
       }),
     );
     expect(html).toContain("update-dialog-progress");
@@ -216,6 +219,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
         onConfirmInstall: noop,
         onCancelConfirmation: noop,
         onOpenExternalUrl: noopUrl,
+        onReportUpdateError: noop,
       }),
     );
     expect(readyHtml).toContain("重启并安装更新");
@@ -264,6 +268,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
         onConfirmInstall: noop,
         onCancelConfirmation: noop,
         onOpenExternalUrl: noopUrl,
+        onReportUpdateError: noop,
       }),
     );
     expect(confirmHtml).toContain("update-dialog-exit-confirm");
@@ -293,9 +298,12 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
         onConfirmInstall: noop,
         onCancelConfirmation: noop,
         onOpenExternalUrl: noopUrl,
+        onReportUpdateError: noop,
       }),
     );
     expect(errorHtml).toContain("update-dialog-error");
+    expect(errorHtml).toContain("update-dialog-error-report-issue");
+    expect(errorHtml).toContain("Report issue");
     expect(errorHtml).toContain("DOOT-SIG-7788");
     expect(errorHtml).toContain("Ed25519 signature verification failed");
     expect(errorHtml).toContain("Retry download");
@@ -320,11 +328,66 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
         onConfirmInstall: noop,
         onCancelConfirmation: noop,
         onOpenExternalUrl: noopUrl,
+        onReportUpdateError: noop,
       }),
     );
     expect(debHtml).toContain("update-dialog-manual-download");
     expect(debHtml).toContain("DEB");
     expect(debHtml).toContain("前往下载安装包");
     expect(debHtml).not.toContain("重启并安装更新");
+  });
+
+  test("truncates release notes before <details> inside UpdateStatusDialogBody", async () => {
+    const html = await renderInLocale(
+      "en-US",
+      createElement(UpdateStatusDialogBody, {
+        state: makeState({
+          status: "available",
+          currentVersion: "0.1.0",
+          availableVersion: "0.1.1",
+          releaseNotes:
+            "**v0.1.1** · 2 changes\n\n### Highlights\n- Improved auto-update reliability\n\n<details>\n<summary>Full changelog</summary>\n\n- Internal chore commit abc1234\n</details>",
+        }),
+        actionPending: false,
+        pendingInstallConfirmation: null,
+        onClose: noop,
+        onCheckForUpdates: noop,
+        onDownloadUpdate: noop,
+        onRequestInstall: noop,
+        onConfirmInstall: noop,
+        onCancelConfirmation: noop,
+        onOpenExternalUrl: noopUrl,
+        onReportUpdateError: noop,
+      }),
+    );
+
+    expect(html).toContain("Highlights");
+    expect(html).toContain("Improved auto-update reliability");
+    expect(html).not.toContain("Full changelog");
+    expect(html).not.toContain("abc1234");
+  });
+});
+
+describe("extractUpdateDialogReleaseNotes", () => {
+  test("truncates markdown before the first <details> tag case-insensitively and trims whitespace", () => {
+    expect(
+      extractUpdateDialogReleaseNotes(
+        "  ### Highlights\n- Faster startup  \n\n<DETAILS open>\n<summary>Full changelog</summary>\n- commit 1\n</DETAILS>",
+      ),
+    ).toBe("### Highlights\n- Faster startup");
+  });
+
+  test("falls back to trimmed full notes when <details> is absent or nothing precedes it", () => {
+    expect(extractUpdateDialogReleaseNotes(null)).toBe("");
+    expect(extractUpdateDialogReleaseNotes(undefined)).toBe("");
+    expect(extractUpdateDialogReleaseNotes("   \n  ")).toBe("");
+    expect(
+      extractUpdateDialogReleaseNotes("  - Fixed dark mode contrast  \n"),
+    ).toBe("- Fixed dark mode contrast");
+    expect(
+      extractUpdateDialogReleaseNotes(
+        "  <details><summary>Changelog</summary>\n- only details\n</details>  ",
+      ),
+    ).toBe("<details><summary>Changelog</summary>\n- only details\n</details>");
   });
 });

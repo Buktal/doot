@@ -28,9 +28,11 @@ import {
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
+import { openBugReport } from "@/features/shell/bugReportAction";
 import { ExitPendingWorkSummary } from "@/features/shell/ExitPendingWorkSummary";
 import { UpdaterErrorBanner } from "./UpdaterErrorBanner";
 import {
+  extractUpdateDialogReleaseNotes,
   formatDownloadProgressSummary,
   formatPackagingKindLabel,
   formatReleaseDate,
@@ -54,6 +56,7 @@ export interface UpdateStatusDialogBodyProps {
   onConfirmInstall: () => void;
   onCancelConfirmation: () => void;
   onOpenExternalUrl: (url: string) => void;
+  onReportUpdateError: () => void;
 }
 
 // Resolves the dialog title and description i18n keys for the current updater phase or confirmation step.
@@ -388,9 +391,11 @@ function UpdateDialogHeaderSection({
 function UpdateDialogMainContent({
   state,
   packagingLabel,
+  onReportUpdateError,
 }: {
   state: DesktopUpdateState;
   packagingLabel: string;
+  onReportUpdateError: () => void;
 }) {
   const { t } = useTranslation();
   const { percent, detailLabel } = formatDownloadProgressSummary(
@@ -401,7 +406,11 @@ function UpdateDialogMainContent({
 
   return (
     <div className="flex flex-col gap-3">
-      <UpdaterErrorBanner state={state} testId="update-dialog-error" />
+      <UpdaterErrorBanner
+        state={state}
+        testId="update-dialog-error"
+        onReportIssue={onReportUpdateError}
+      />
 
       {isManualOnly && (
         <div
@@ -441,16 +450,18 @@ function UpdateDialogMainContent({
             {t("updater.releaseNotesHeading")}
           </span>
           <div className="max-h-56 overflow-y-auto rounded-xl border border-border-subtle bg-card px-4 py-3">
-            {state.releaseNotes && state.releaseNotes.trim().length > 0 ? (
-              <MarkdownContent
-                content={state.releaseNotes}
-                className="text-ui-sm"
-              />
-            ) : (
-              <p className="text-ui-sm text-muted-foreground">
-                {t("updater.releaseNotesEmpty")}
-              </p>
-            )}
+            {(() => {
+              const dialogNotes = extractUpdateDialogReleaseNotes(
+                state.releaseNotes,
+              );
+              return dialogNotes.length > 0 ? (
+                <MarkdownContent content={dialogNotes} className="text-ui-sm" />
+              ) : (
+                <p className="text-ui-sm text-muted-foreground">
+                  {t("updater.releaseNotesEmpty")}
+                </p>
+              );
+            })()}
           </div>
         </section>
       )}
@@ -493,6 +504,7 @@ export function UpdateStatusDialogBody(props: UpdateStatusDialogBodyProps) {
         <UpdateDialogMainContent
           state={state}
           packagingLabel={packagingLabel}
+          onReportUpdateError={props.onReportUpdateError}
         />
       )}
 
@@ -538,6 +550,12 @@ export function UpdateStatusDialog() {
           onConfirmInstall={() => void installUpdateAndRestart(true)}
           onCancelConfirmation={clearPendingInstallConfirmation}
           onOpenExternalUrl={(url) => void openExternalUrl(url)}
+          onReportUpdateError={() =>
+            openBugReport({
+              area: "Auto-Updater & Diagnostics",
+              errorId: state.errorId,
+            })
+          }
         />
       </DialogContent>
     </Dialog>

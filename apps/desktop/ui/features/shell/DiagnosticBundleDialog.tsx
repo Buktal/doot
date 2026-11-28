@@ -6,6 +6,7 @@
 import {
   AlertCircle,
   AlertTriangle,
+  Bug,
   CheckCircle2,
   Download,
   FileArchive,
@@ -28,6 +29,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
+import { openBugReport } from "@/features/shell/bugReportAction";
 import { useShellStore } from "@/features/shell/shellStore";
 import { formatStorageBytes } from "@/features/storage/storageUtils";
 import { cn } from "@/lib/utils";
@@ -276,38 +278,81 @@ function DiagnosticBundleManifestAndExcerpts({
   );
 }
 
-// Renders saved, cancelled, or error status feedback after invoking offline `.zip` export.
-function DiagnosticBundleExportFeedback({
-  exportPhase,
+// Renders export-saved confirmation with saved file details and an optional GitHub bug-report CTA.
+function DiagnosticBundleSavedCard({
+  result,
+  onReportIssue,
 }: {
-  exportPhase: DiagnosticBundleDialogState["exportPhase"];
+  result: Extract<
+    DiagnosticBundleDialogState["exportPhase"],
+    { kind: "saved" }
+  >["result"];
+  onReportIssue?: () => void;
 }) {
   const { t } = useTranslation();
 
-  if (exportPhase.kind === "saved") {
-    return (
-      <div
-        data-testid="diagnostic-bundle-export-saved"
-        role="status"
-        className="flex items-start gap-2.5 rounded-xl border border-success bg-success-surface px-3.5 py-2.5 text-success-surface-foreground"
-      >
+  return (
+    <div
+      data-testid="diagnostic-bundle-export-saved"
+      role="status"
+      className="flex flex-col gap-2.5 rounded-xl border border-success bg-success-surface px-3.5 py-2.5 text-success-surface-foreground"
+    >
+      <div className="flex items-start gap-2.5">
         <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-ui-control font-semibold">
             {t("diagnostics.exportSavedTitle")}
           </span>
           <span className="break-all font-mono text-ui-xs">
-            {exportPhase.result.filePath
+            {result.filePath
               ? t("diagnostics.exportSavedDetail", {
-                  path: exportPhase.result.filePath,
-                  size: formatStorageBytes(exportPhase.result.bytesWritten),
+                  path: result.filePath,
+                  size: formatStorageBytes(result.bytesWritten),
                 })
               : t("diagnostics.exportSavedGeneric", {
-                  size: formatStorageBytes(exportPhase.result.bytesWritten),
+                  size: formatStorageBytes(result.bytesWritten),
                 })}
+          </span>
+          <span className="pt-0.5 text-ui-sm">
+            {t("diagnostics.exportSavedAttachHint")}
           </span>
         </div>
       </div>
+      {onReportIssue && (
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            data-testid="diagnostic-bundle-report-issue-button"
+            onClick={onReportIssue}
+            className="text-ui-xs"
+          >
+            <Bug data-icon="inline-start" />
+            {t("diagnostics.reportIssueOnGitHub")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Renders saved, cancelled, or error status feedback after invoking offline `.zip` export.
+function DiagnosticBundleExportFeedback({
+  exportPhase,
+  onReportIssue,
+}: {
+  exportPhase: DiagnosticBundleDialogState["exportPhase"];
+  onReportIssue?: () => void;
+}) {
+  const { t } = useTranslation();
+
+  if (exportPhase.kind === "saved") {
+    return (
+      <DiagnosticBundleSavedCard
+        result={exportPhase.result}
+        onReportIssue={onReportIssue}
+      />
     );
   }
   if (exportPhase.kind === "cancelled") {
@@ -348,10 +393,12 @@ export function DiagnosticBundleDialogBody({
   state,
   onRefresh,
   onSelectExcerpt,
+  onReportIssue,
 }: {
   state: DiagnosticBundleDialogState;
   onRefresh: () => void;
   onSelectExcerpt: (path: string) => void;
+  onReportIssue?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const { loading, preview, loadError, activeExcerptPath, exportPhase } = state;
@@ -417,8 +464,55 @@ export function DiagnosticBundleDialogBody({
         activeExcerptPath={activeExcerptPath}
         onSelectExcerpt={onSelectExcerpt}
       />
-      <DiagnosticBundleExportFeedback exportPhase={exportPhase} />
+      <DiagnosticBundleExportFeedback
+        exportPhase={exportPhase}
+        onReportIssue={onReportIssue}
+      />
     </div>
+  );
+}
+
+// Renders Close and Save Diagnostic Bundle actions in the modal footer.
+function DiagnosticBundleDialogFooter({
+  exporting,
+  canSave,
+  onClose,
+  onConfirmExport,
+}: {
+  exporting: boolean;
+  canSave: boolean;
+  onClose: () => void;
+  onConfirmExport: () => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <DialogFooter className="shrink-0 gap-2 pt-2">
+      <Button
+        type="button"
+        variant="outline"
+        disabled={exporting}
+        onClick={onClose}
+        className="text-ui-control"
+      >
+        {t("diagnostics.close")}
+      </Button>
+      <Button
+        type="button"
+        disabled={!canSave || exporting}
+        onClick={onConfirmExport}
+        className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
+      >
+        {exporting ? (
+          <Spinner data-icon="inline-start" />
+        ) : (
+          <Download data-icon="inline-start" />
+        )}
+        {exporting
+          ? t("diagnostics.savingAction")
+          : t("diagnostics.saveBundleAction")}
+      </Button>
+    </DialogFooter>
   );
 }
 
@@ -489,34 +583,15 @@ export function DiagnosticBundleDialog() {
           state={dialogState}
           onRefresh={() => void controller.loadPreview()}
           onSelectExcerpt={(path) => controller.selectExcerpt(path)}
+          onReportIssue={() => openBugReport()}
         />
 
-        <DialogFooter className="shrink-0 gap-2 pt-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={exporting}
-            onClick={() => setDiagnosticBundleOpen(false)}
-            className="text-ui-control"
-          >
-            {t("diagnostics.close")}
-          </Button>
-          <Button
-            type="button"
-            disabled={dialogState.loading || !dialogState.preview || exporting}
-            onClick={() => void controller.confirmExport()}
-            className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
-          >
-            {exporting ? (
-              <Spinner data-icon="inline-start" />
-            ) : (
-              <Download data-icon="inline-start" />
-            )}
-            {exporting
-              ? t("diagnostics.savingAction")
-              : t("diagnostics.saveBundleAction")}
-          </Button>
-        </DialogFooter>
+        <DiagnosticBundleDialogFooter
+          exporting={exporting}
+          canSave={!dialogState.loading && Boolean(dialogState.preview)}
+          onClose={() => setDiagnosticBundleOpen(false)}
+          onConfirmExport={() => void controller.confirmExport()}
+        />
       </DialogContent>
     </Dialog>
   );

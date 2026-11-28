@@ -364,23 +364,32 @@ jobs:
             (cd "release-artifacts/$platform" && sha256sum -c SHA256SUMS)
           done
 
-          # Build real Markdown release notes shared between `latest.json` and the GitHub Release body.
-          tag_notes="$(git tag -l --format='%(contents)' "$tag" | sed '/^-----BEGIN PGP SIGNATURE-----/,$d' || true)"
-          if [[ -n "$(printf '%s' "$tag_notes" | tr -d '[:space:]')" ]]; then
-            printf '%s\n' "$tag_notes" > release-notes.md
+          # Build structured Markdown release notes shared between `latest.json` and the GitHub Release body.
+          if [[ "$(git cat-file -t "refs/tags/$tag" 2>/dev/null || true)" == "tag" ]]; then
+            git tag -l --format='%(contents)' "$tag" > release-tag-notes.txt || true
           else
-            prev_tag="$(git tag --list 'v*' --sort=-v:refname | grep -Fxv "$tag" | head -n 1 || true)"
-            if [[ -n "$prev_tag" ]]; then
-              log_entries="$(git log "${prev_tag}..HEAD" --no-merges --pretty=format:'- %s (%h)' || true)"
-            else
-              log_entries="$(git log -n 20 --no-merges --pretty=format:'- %s (%h)' || true)"
-            fi
-            if [[ -n "$(printf '%s' "$log_entries" | tr -d '[:space:]')" ]]; then
-              printf '## Doot %s\n\n%s\n' "$tag" "$log_entries" > release-notes.md
-            else
-              printf '## Doot %s\n' "$tag" > release-notes.md
-            fi
+            : > release-tag-notes.txt
           fi
+          prev_tag="$(git tag --list 'v*' --sort=-v:refname | grep -Fxv "$tag" | head -n 1 || true)"
+          if [[ -n "$prev_tag" ]]; then
+            git log "${prev_tag}..HEAD" --no-merges --pretty=format:'%s%x09%h' > release-commits.txt || true
+          else
+            git log -n 50 --no-merges --pretty=format:'%s%x09%h' > release-commits.txt || true
+          fi
+
+          release_notes_args=(
+            .github/scripts/build-release-notes.mjs
+            --tag "$tag"
+            --version "${{ needs.preflight.outputs.version }}"
+            --tag-notes-file release-tag-notes.txt
+            --commits-file release-commits.txt
+            --repo-url "https://github.com/${{ github.repository }}"
+            --output release-notes.md
+          )
+          if [[ -n "$prev_tag" ]]; then
+            release_notes_args+=(--previous-tag "$prev_tag")
+          fi
+          node "${release_notes_args[@]}"
 
           mkdir -p release-publish
           node .github/scripts/build-update-manifest.mjs \

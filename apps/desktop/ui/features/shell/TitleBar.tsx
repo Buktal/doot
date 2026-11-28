@@ -6,7 +6,6 @@
 import {
   FolderOpen,
   GitBranch,
-  HelpCircle,
   PanelLeft,
   PanelRight,
   PlusCircle,
@@ -25,6 +24,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useShellStore } from "@/features/shell/shellStore";
+import { TitleBarHelpMenu } from "@/features/shell/TitleBarHelpMenu";
 import { WindowControls } from "@/features/shell/WindowControls";
 import { UpdateStatusButton } from "@/features/updater";
 import { formatShortcutKeys, getShortcutSpec } from "@/lib/shortcuts";
@@ -108,7 +108,6 @@ export function TitleBar({
   const sidePaneOpen = useShellStore((state) => state.sidePaneOpen);
   const toggleSidePane = useShellStore((state) => state.toggleSidePane);
   const startNewTask = useShellStore((state) => state.startNewTask);
-  const setAboutOpen = useShellStore((state) => state.setAboutOpen);
   const platform = useShellStore((state) => state.hostInfo.platform);
 
   const isMac = platform === "macos";
@@ -245,25 +244,7 @@ export function TitleBar({
 
         <UpdateStatusButton />
 
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={t("titlebar.help")}
-                onClick={() => setAboutOpen(true)}
-                className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-              />
-            }
-          >
-            <HelpCircle />
-          </TooltipTrigger>
-          <TooltipContent side="bottom">
-            <span className="text-ui-sm">{t("titlebar.help")}</span>
-          </TooltipContent>
-        </Tooltip>
+        <TitleBarHelpMenu />
 
         {sidebarOpen && (
           <SidebarToggleButton
