@@ -54,7 +54,10 @@ impl GitService {
     }
 
     /// Resolves the canonical repository scope key and per-repository async write mutex preventing `index.lock` races.
-    pub(crate) async fn resolve_repo_lock(&self, workspace_path: &Path) -> (String, Arc<Mutex<()>>) {
+    pub(crate) async fn resolve_repo_lock(
+        &self,
+        workspace_path: &Path,
+    ) -> (String, Arc<Mutex<()>>) {
         let scope_key = self.resolve_repo_scope_key(workspace_path).await;
         let mut map = self.repo_write_locks.lock().await;
         let lock = map

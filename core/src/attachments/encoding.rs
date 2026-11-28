@@ -34,7 +34,8 @@ pub(crate) fn decode_base64(raw: &str) -> Result<Vec<u8>, String> {
                 if pad > 0 {
                     return Err("无效的 Base64 填充位置".into());
                 }
-                vals[i] = decode_base64_digit(byte).ok_or_else(|| "无效的 Base64 字符".to_string())?;
+                vals[i] =
+                    decode_base64_digit(byte).ok_or_else(|| "无效的 Base64 字符".to_string())?;
             }
         }
         let triple = ((vals[0] as u32) << 18)

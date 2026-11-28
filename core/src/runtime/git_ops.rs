@@ -60,7 +60,10 @@ impl AgentRuntime {
     }
 
     /// Switches the active Git metadata watcher to `workspace_id`, tearing down any prior watcher.
-    pub async fn watch_workspace_git(&self, workspace_id: Option<Uuid>) -> Result<(), RuntimeError> {
+    pub async fn watch_workspace_git(
+        &self,
+        workspace_id: Option<Uuid>,
+    ) -> Result<(), RuntimeError> {
         let target = match workspace_id {
             Some(id) => {
                 let stored = self.inner.state.lock().await.store.workspace(id)?;
@@ -76,14 +79,17 @@ impl AgentRuntime {
         &self,
         workspace_id: Uuid,
     ) -> Result<bool, RuntimeError> {
-        let (_, busy) = self.resolve_workspace_and_lease_status(workspace_id).await?;
+        let (_, busy) = self
+            .resolve_workspace_and_lease_status(workspace_id)
+            .await?;
         Ok(busy)
     }
 
     /// Reads an aggregated Git status snapshot for `workspace_id` (always permitted during active write leases).
     pub async fn git_status(&self, workspace_id: Uuid) -> Result<GitStatusSnapshot, RuntimeError> {
-        let (workspace_path, write_lease_busy) =
-            self.resolve_workspace_and_lease_status(workspace_id).await?;
+        let (workspace_path, write_lease_busy) = self
+            .resolve_workspace_and_lease_status(workspace_id)
+            .await?;
         self.inner
             .git
             .status(workspace_id, workspace_path, write_lease_busy)
@@ -264,11 +270,7 @@ impl AgentRuntime {
         workspace_id: Uuid,
     ) -> Result<(PathBuf, bool), RuntimeError> {
         let workspace_path = self.resolve_stored_workspace_path(workspace_id).await?;
-        let scope_key = self
-            .inner
-            .git
-            .resolve_repo_scope_key(&workspace_path)
-            .await;
+        let scope_key = self.inner.git.resolve_repo_scope_key(&workspace_path).await;
         let state = self.inner.state.lock().await;
         let busy = state.write_leases.has_overlapping_agent_holder(&scope_key);
         Ok((workspace_path, busy))
@@ -412,11 +414,13 @@ mod tests {
             .unwrap();
 
         // 1. Hold transient Git write lease on `packages/lib` -> Agent turn in `packages/app` MUST queue!
-        let (_ws_path, _repo_guard, lease_guard) =
-            tokio::time::timeout(Duration::from_secs(10), runtime.acquire_git_write_lease(lib_ws.id))
-                .await
-                .unwrap()
-                .unwrap();
+        let (_ws_path, _repo_guard, lease_guard) = tokio::time::timeout(
+            Duration::from_secs(10),
+            runtime.acquire_git_write_lease(lib_ws.id),
+        )
+        .await
+        .unwrap()
+        .unwrap();
 
         let turn1 = Uuid::new_v4();
         runtime
@@ -445,18 +449,24 @@ mod tests {
         // Wait briefly for turn1 to finish before testing RAII drop release.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while tokio::time::Instant::now() < deadline {
-            if !runtime.is_workspace_write_lease_busy(lib_ws.id).await.unwrap() {
+            if !runtime
+                .is_workspace_write_lease_busy(lib_ws.id)
+                .await
+                .unwrap()
+            {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(15)).await;
         }
 
         // 2. Dropping the RAII guard without calling `.release().await` ALSO releases and promotes waiters.
-        let (_ws_path2, _repo_guard2, dropped_guard) =
-            tokio::time::timeout(Duration::from_secs(10), runtime.acquire_git_write_lease(lib_ws.id))
-                .await
-                .unwrap()
-                .unwrap();
+        let (_ws_path2, _repo_guard2, dropped_guard) = tokio::time::timeout(
+            Duration::from_secs(10),
+            runtime.acquire_git_write_lease(lib_ws.id),
+        )
+        .await
+        .unwrap()
+        .unwrap();
 
         let turn2 = Uuid::new_v4();
         runtime
@@ -464,7 +474,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            runtime.snapshot(app_thread.id).await.unwrap().turns.last().unwrap().status,
+            runtime
+                .snapshot(app_thread.id)
+                .await
+                .unwrap()
+                .turns
+                .last()
+                .unwrap()
+                .status,
             TurnStatus::Queued
         );
 

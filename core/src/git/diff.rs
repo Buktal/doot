@@ -1,11 +1,7 @@
 //! Single-file Git diff execution enforcing the 8 MiB hard cap, diff config guardrails,
 //! binary detection, untracked unified diff generation, and bounded full-file context loading.
 
-use std::{
-    fs::File,
-    io::Read,
-    path::Path,
-};
+use std::{fs::File, io::Read, path::Path};
 
 use crate::RuntimeError;
 
@@ -14,9 +10,7 @@ use super::{
         GitCli, ResolvedRepository, contains_nul_byte, decode_utf8_prefix_tolerant,
         map_git_command_error, validate_and_resolve_repo_path,
     },
-    types::{
-        GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitDiffResult, GitDiffScope,
-    },
+    types::{GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitDiffResult, GitDiffScope},
 };
 
 /// Reads the bounded single-file unified diff (unstaged, staged, or untracked) for one workspace path.

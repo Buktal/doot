@@ -13,10 +13,7 @@ import type {
   InstallTaskHandle,
   ProviderInstallProgressEvent,
 } from "../installer";
-import {
-  BROWSER_PREVIEW_UNAVAILABLE_REASON,
-  DIAGNOSTIC_BUNDLE_MAX_BYTES,
-} from "../runtimeConstants";
+import { BROWSER_PREVIEW_UNAVAILABLE_REASON } from "../runtimeConstants";
 import {
   applySettingsPatch,
   createDefaultBuiltinInstances,
@@ -30,10 +27,6 @@ import {
 } from "../shell";
 import type { AgentTransport, ShellTransport } from "../transport";
 import type {
-  DesktopUpdateInstallOutcome,
-  DesktopUpdateState,
-  DiagnosticBundleExportResult,
-  DiagnosticBundlePreview,
   ProviderAuthStatus,
   ProviderCatalogSnapshot,
   ProviderDriverConfig,
@@ -45,6 +38,12 @@ import type {
   StageAttachmentInput,
   StagedAttachment,
 } from "../types";
+import {
+  resetPreviewDiagnosticBundleHandlers,
+  runPreviewDiagnosticBundleExport,
+  runPreviewDiagnosticBundlePreview,
+  setPreviewDiagnosticBundleHandlers,
+} from "./diagnostics";
 import {
   formatPreviewExportContent,
   sanitizePreviewExportFileName,
@@ -143,6 +142,12 @@ import {
 } from "./workspaceFiles";
 
 export {
+  emitPreviewUpdateState,
+  resetPreviewUpdaterState,
+  seedPreviewUpdateState,
+  setPreviewUpdaterHandlers,
+} from "./updater";
+export {
   emitPreviewGitChangedEvent,
   emitPreviewTerminalExit,
   emitPreviewTerminalOutput,
@@ -166,8 +171,17 @@ export {
   seedPreviewTerminalShellInfo,
   seedPreviewWorkspaceFilePreviews,
   seedPreviewWorkspaceFiles,
+  setPreviewDiagnosticBundleHandlers,
   setPreviewProviderCatalogFetcher,
 };
+
+import {
+  runPreviewCheckForUpdates,
+  runPreviewDownloadUpdate,
+  runPreviewGetUpdateState,
+  runPreviewInstallUpdateAndRestart,
+  subscribePreviewUpdateState,
+} from "./updater";
 
 let previewSettings: DesktopSettings | null = null;
 const previewDragDropListeners = new Set<
@@ -182,38 +196,6 @@ const previewAntigravityAuthListeners = new Set<
 const previewProviderAuthChangedListeners = new Set<
   (event: ProviderAuthChangedEvent) => void
 >();
-const previewUpdateStateListeners = new Set<
-  (state: DesktopUpdateState) => void
->();
-function createDefaultPreviewUpdateState(): DesktopUpdateState {
-  return {
-    status: "disabled",
-    currentVersion: "0.1.0",
-    availableVersion: null,
-    downloadedVersion: null,
-    releaseNotes: null,
-    releaseDate: null,
-    downloadUrl: null,
-    inAppUpdateSupported: false,
-    packagingKind: "dev",
-    checkedAt: null,
-    downloadProgress: null,
-    message: BROWSER_PREVIEW_UNAVAILABLE_REASON,
-    errorContext: null,
-    errorId: null,
-    canRetry: false,
-    endpointOverridden: false,
-  };
-}
-let previewUpdateState: DesktopUpdateState = createDefaultPreviewUpdateState();
-let previewUpdaterHandlers: {
-  getState?: () => Promise<DesktopUpdateState>;
-  checkForUpdates?: () => Promise<DesktopUpdateState>;
-  downloadUpdate?: () => Promise<DesktopUpdateState>;
-  installUpdateAndRestart?: (options?: {
-    confirmed?: boolean;
-  }) => Promise<DesktopUpdateInstallOutcome>;
-} | null = null;
 let previewAntigravityAuthHandlers: {
   startLogin?: (instanceId: string) => Promise<AntigravityLoginStartResult>;
   cancelLogin?: (instanceId: string) => Promise<boolean>;
@@ -273,10 +255,6 @@ let previewWorkspacePathHandlers: {
     workspaceId: string;
     relativePath: string;
   }) => Promise<void>;
-} | null = null;
-let previewDiagnosticBundleHandlers: {
-  preview?: () => Promise<DiagnosticBundlePreview>;
-  exportBundle?: () => Promise<DiagnosticBundleExportResult>;
 } | null = null;
 
 // Lazily initializes preview settings to avoid ESM circular-import TDZ errors with `../shell`.
@@ -343,153 +321,6 @@ export function setPreviewWorkspacePathHandlers(
 ): void {
   if (isTauri()) return;
   previewWorkspacePathHandlers = handlers;
-}
-
-// Installs optional test interceptors for offline diagnostic bundle preview and export in non-Tauri tests.
-export function setPreviewDiagnosticBundleHandlers(
-  handlers: {
-    preview?: () => Promise<DiagnosticBundlePreview>;
-    exportBundle?: () => Promise<DiagnosticBundleExportResult>;
-  } | null,
-): void {
-  if (isTauri()) return;
-  previewDiagnosticBundleHandlers = handlers;
-}
-
-// Builds a deterministic redacted browser-preview diagnostic bundle fixture.
-function createDefaultPreviewDiagnosticBundle(): DiagnosticBundlePreview {
-  const generatedAtMs = Date.now();
-  const manifestExcerpt = JSON.stringify(
-    {
-      schemaVersion: 1,
-      generatedAtMs,
-      appVersion: "0.1.0",
-      truncated: false,
-      includedEvents: 2,
-      omittedEvents: 0,
-      excludedStores: [
-        "secrets/",
-        "agent.sqlite3*",
-        "workspace source code",
-        "terminal scrollback",
-      ],
-    },
-    null,
-    2,
-  );
-  const envExcerpt = JSON.stringify(
-    {
-      appVersion: "0.1.0",
-      os: detectBrowserPlatform(),
-      arch: "x86_64",
-      packaging: "dev",
-      logDirAvailable: false,
-      registeredWorkspaceCount: 0,
-    },
-    null,
-    2,
-  );
-  const logExcerpt = [
-    JSON.stringify({
-      timestamp_ms: generatedAtMs - 60_000,
-      level: "INFO",
-      stage: "startup",
-      summary: "Doot preview session initialized in ~",
-    }),
-    JSON.stringify({
-      timestamp_ms: generatedAtMs - 10_000,
-      level: "WARN",
-      stage: "provider",
-      summary: "Provider check sample (max_tokens=4096, api_key=[REDACTED])",
-    }),
-  ].join("\n");
-
-  return {
-    schemaVersion: 1,
-    generatedAtMs,
-    appVersion: "0.1.0",
-    runId: "preview-run-00000000",
-    suggestedFileName: "doot-diagnostics-v0.1.0-preview.zip",
-    maxBytes: DIAGNOSTIC_BUNDLE_MAX_BYTES,
-    totalCompressedBytes: 1_280,
-    totalUncompressedBytes:
-      manifestExcerpt.length + envExcerpt.length + logExcerpt.length + 128,
-    truncated: false,
-    includedEvents: 2,
-    omittedEvents: 0,
-    includedErrorWarnEvents: 1,
-    omittedErrorWarnEvents: 0,
-    includedTimeRange: {
-      startMs: generatedAtMs - 60_000,
-      endMs: generatedAtMs - 10_000,
-    },
-    files: [
-      {
-        path: "manifest.json",
-        uncompressedBytes: manifestExcerpt.length,
-        compressedBytes: 240,
-      },
-      {
-        path: "environment.json",
-        uncompressedBytes: envExcerpt.length,
-        compressedBytes: 180,
-      },
-      {
-        path: "settings.redacted.json",
-        uncompressedBytes: 64,
-        compressedBytes: 60,
-      },
-      {
-        path: "providers.redacted.json",
-        uncompressedBytes: 64,
-        compressedBytes: 60,
-      },
-      {
-        path: "logs/doot.jsonl",
-        uncompressedBytes: logExcerpt.length,
-        compressedBytes: 220,
-      },
-    ],
-    excludedStores: [
-      "secrets/",
-      "agent.sqlite3*",
-      "workspace source code",
-      "terminal scrollback",
-    ],
-    redactionSummary: {
-      secretReplacements: 1,
-      homePathReplacements: 1,
-      workspacePathReplacements: 0,
-      sensitiveFieldReplacements: 0,
-      rules: [
-        "transient-secret-store-values",
-        "bearer-jwt-api-key-url-credentials",
-        "sensitive-key-family-with-token-count-allowlist",
-        "workspace-roots-to-workspace-n",
-        "user-home-dir-to-tilde",
-      ],
-    },
-    excerpts: [
-      {
-        path: "manifest.json",
-        content: manifestExcerpt,
-        truncated: false,
-        totalBytes: manifestExcerpt.length,
-      },
-      {
-        path: "environment.json",
-        content: envExcerpt,
-        truncated: false,
-        totalBytes: envExcerpt.length,
-      },
-      {
-        path: "logs/doot.jsonl",
-        content: logExcerpt,
-        truncated: false,
-        totalBytes: logExcerpt.length,
-      },
-    ],
-  };
 }
 
 // Emits a synthetic native window drag-drop event to registered preview listeners in tests.
@@ -586,50 +417,6 @@ export function emitPreviewProviderAuthChangedEvent(
   }
 }
 
-// Seeds the browser-preview desktop updater snapshot for deterministic unit tests.
-export function seedPreviewUpdateState(
-  patch: Partial<DesktopUpdateState>,
-): DesktopUpdateState {
-  if (isTauri()) return previewUpdateState;
-  previewUpdateState = {
-    ...previewUpdateState,
-    ...patch,
-  };
-  return previewUpdateState;
-}
-
-// Emits a synthetic desktop updater state snapshot to subscribed preview listeners in tests.
-export function emitPreviewUpdateState(state: DesktopUpdateState): void {
-  if (isTauri()) return;
-  previewUpdateState = state;
-  for (const listener of previewUpdateStateListeners) {
-    listener(state);
-  }
-}
-
-// Installs optional test interceptors for preview desktop updater commands (non-Tauri tests only).
-export function setPreviewUpdaterHandlers(
-  handlers: {
-    getState?: () => Promise<DesktopUpdateState>;
-    checkForUpdates?: () => Promise<DesktopUpdateState>;
-    downloadUpdate?: () => Promise<DesktopUpdateState>;
-    installUpdateAndRestart?: (options?: {
-      confirmed?: boolean;
-    }) => Promise<DesktopUpdateInstallOutcome>;
-  } | null,
-): void {
-  if (isTauri()) return;
-  previewUpdaterHandlers = handlers;
-}
-
-// Resets synthetic preview desktop updater state and handlers between unit tests.
-export function resetPreviewUpdaterState(): void {
-  if (isTauri()) return;
-  previewUpdaterHandlers = null;
-  previewUpdateState = createDefaultPreviewUpdateState();
-  previewUpdateStateListeners.clear();
-}
-
 // Resets synthetic preview installer state between unit tests.
 export function resetPreviewInstallerState(): void {
   if (isTauri()) return;
@@ -652,7 +439,7 @@ export function resetPreviewSettings(): void {
   previewProbeInstanceOverride = null;
   previewPickTerminalShellOverride = null;
   previewUpdateSettingsOverride = null;
-  previewDiagnosticBundleHandlers = null;
+  resetPreviewDiagnosticBundleHandlers();
 }
 
 // Applies a three-state SecretFieldPatch to an opaque preview secret reference without storing plaintext.
@@ -1212,42 +999,14 @@ export const previewShellAdapter: ShellTransport = {
   }),
   openLocalLogDir: async () => {},
   previewDiagnosticBundle: async () =>
-    previewDiagnosticBundleHandlers?.preview
-      ? previewDiagnosticBundleHandlers.preview()
-      : createDefaultPreviewDiagnosticBundle(),
-  exportDiagnosticBundle: async () =>
-    previewDiagnosticBundleHandlers?.exportBundle
-      ? previewDiagnosticBundleHandlers.exportBundle()
-      : {
-          saved: false,
-          filePath: null,
-          bytesWritten: 0,
-          truncated: false,
-          includedEvents: 2,
-          omittedEvents: 0,
-        },
-  getUpdateState: async () =>
-    previewUpdaterHandlers?.getState
-      ? previewUpdaterHandlers.getState()
-      : previewUpdateState,
-  checkForUpdates: async () =>
-    previewUpdaterHandlers?.checkForUpdates
-      ? previewUpdaterHandlers.checkForUpdates()
-      : previewUpdateState,
-  downloadUpdate: async () =>
-    previewUpdaterHandlers?.downloadUpdate
-      ? previewUpdaterHandlers.downloadUpdate()
-      : previewUpdateState,
+    runPreviewDiagnosticBundlePreview(detectBrowserPlatform()),
+  exportDiagnosticBundle: async () => runPreviewDiagnosticBundleExport(),
+  getUpdateState: async () => runPreviewGetUpdateState(),
+  checkForUpdates: async () => runPreviewCheckForUpdates(),
+  downloadUpdate: async () => runPreviewDownloadUpdate(),
   installUpdateAndRestart: async (options) =>
-    previewUpdaterHandlers?.installUpdateAndRestart
-      ? previewUpdaterHandlers.installUpdateAndRestart(options)
-      : { kind: "failed", state: previewUpdateState },
-  subscribeUpdateState: async (onState) => {
-    previewUpdateStateListeners.add(onState);
-    return () => {
-      previewUpdateStateListeners.delete(onState);
-    };
-  },
+    runPreviewInstallUpdateAndRestart(options),
+  subscribeUpdateState: async (onState) => subscribePreviewUpdateState(onState),
   minimizeWindow: async () => {},
   toggleMaximizeWindow: async () => false,
   closeWindow: async () => {},

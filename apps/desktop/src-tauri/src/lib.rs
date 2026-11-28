@@ -30,6 +30,8 @@ pub fn run() {
         .manage(exit::ExitCoordinator::default())
         .manage(antigravity_auth::AntigravityAuthManager::default())
         .manage(installer::InstallerManager::default())
+        .manage(diagnostics_bundle_ipc::DiagnosticBundlePreviewCache::default())
+        .manage(diagnostics_bundle_ipc::ProviderProbeSummaryCache::default())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             startup::activate(app)
         }))

@@ -10,6 +10,7 @@ use std::{
 
 use doot_agent_runtime::{
     diagnostics::{self, stage},
+    format_utc_iso8601_timestamp,
     model::{
         DesktopUpdateDownloadProgress, DesktopUpdateErrorContext, DesktopUpdateInstallOutcome,
         DesktopUpdateState, DesktopUpdateStatus, RuntimeExitSummary,
@@ -83,10 +84,12 @@ pub trait UpdateTransport: Send + Sync {
     ) -> BoxFuture<'a, Result<Option<DiscoveredUpdate>, UpdaterBackendError>>;
 
     /// Downloads the announced update artifact and verifies its Ed25519 signature before returning bytes.
+    /// Enforces `max_payload_bytes` during streaming so oversized payloads abort before full buffering.
     fn download_and_verify<'a>(
         &'a self,
         update: &'a DiscoveredUpdate,
         allow_loopback_http: bool,
+        max_payload_bytes: u64,
         on_progress: DownloadProgressCallback,
     ) -> BoxFuture<'a, Result<Vec<u8>, UpdaterBackendError>>;
 
@@ -133,7 +136,7 @@ pub struct UpdateService {
     transport: Arc<dyn UpdateTransport>,
     hooks: Arc<dyn UpdateHostHooks>,
     action_lock: AsyncMutex<()>,
-    inner: Mutex<UpdateRuntimeData>,
+    inner: Arc<Mutex<UpdateRuntimeData>>,
 }
 
 impl UpdateService {
@@ -163,11 +166,11 @@ impl UpdateService {
             transport,
             hooks,
             action_lock: AsyncMutex::new(()),
-            inner: Mutex::new(UpdateRuntimeData {
+            inner: Arc::new(Mutex::new(UpdateRuntimeData {
                 state,
                 discovered: None,
                 verified: None,
-            }),
+            })),
         }
     }
 
@@ -280,7 +283,7 @@ impl UpdateService {
 
         let progress_state = Arc::new(Mutex::new(None::<DesktopUpdateDownloadProgress>));
         let hooks = self.hooks.clone();
-        let base_state = self.get_state();
+        let inner = Arc::clone(&self.inner);
         let on_progress: DownloadProgressCallback = Arc::new(move |downloaded, total| {
             let next = compute_download_progress(downloaded, total);
             let mut last = progress_state
@@ -288,14 +291,25 @@ impl UpdateService {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if should_emit_progress(*last, next) {
                 *last = Some(next);
-                let snapshot = on_download_progress(&base_state, next);
+                let snapshot = {
+                    let mut guard = inner
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    guard.state = on_download_progress(&guard.state, next);
+                    guard.state.clone()
+                };
                 hooks.emit_state(&snapshot);
             }
         });
 
         match self
             .transport
-            .download_and_verify(&discovered, endpoint.is_loopback, on_progress)
+            .download_and_verify(
+                &discovered,
+                endpoint.is_loopback,
+                self.max_payload_bytes,
+                on_progress,
+            )
             .await
         {
             Ok(bytes) => {
@@ -449,46 +463,5 @@ pub(crate) fn now_utc_iso8601() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs());
-    format_unix_seconds_iso8601(secs)
-}
-
-/// Converts Unix epoch seconds into a compact RFC 3339 UTC timestamp using Hinnant's civil calendar algorithm.
-fn format_unix_seconds_iso8601(unix_secs: u64) -> String {
-    let days = (unix_secs / 86_400) as i64;
-    let secs_of_day = unix_secs % 86_400;
-    let hour = secs_of_day / 3_600;
-    let minute = (secs_of_day % 3_600) / 60;
-    let second = secs_of_day % 60;
-
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = y + i64::from(month <= 2);
-
-    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // Verifies Unix epoch seconds format deterministically into RFC 3339 UTC timestamps.
-    #[test]
-    fn formats_unix_seconds_as_rfc3339_utc() {
-        assert_eq!(format_unix_seconds_iso8601(0), "1970-01-01T00:00:00Z");
-        assert_eq!(
-            format_unix_seconds_iso8601(1_735_689_600),
-            "2025-01-01T00:00:00Z"
-        );
-        assert_eq!(
-            format_unix_seconds_iso8601(1_709_164_800),
-            "2024-02-29T00:00:00Z"
-        );
-    }
+    format_utc_iso8601_timestamp(secs)
 }

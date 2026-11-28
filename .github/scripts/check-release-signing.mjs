@@ -183,6 +183,72 @@ function resolveWindowsSigningProfile(env) {
   return { ok: false, provider: null, missingByProfile };
 }
 
+// Validates optional Windows Authenticode signing credentials when `DOOT_ENABLE_WINDOWS_SIGN=1`.
+function validateWindowsSigningSection(env, enabled, errors) {
+  if (!enabled) {
+    return { enabled: false, mode: "unsigned-preview", provider: null };
+  }
+  const profile = resolveWindowsSigningProfile(env);
+  if (profile.ok) {
+    return { enabled: true, mode: "signed", provider: profile.provider };
+  }
+  errors.push(
+    `DOOT_ENABLE_WINDOWS_SIGN=1 requires a complete Windows Authenticode credential set: ${profile.missingByProfile.join("; ")}`,
+  );
+  return { enabled: false, mode: "unsigned-preview", provider: null };
+}
+
+// Validates optional macOS Developer ID signing and notarization credentials when `DOOT_ENABLE_MAC_SIGN=1`.
+function validateMacSigningSection(env, enabled, errors) {
+  if (!enabled) {
+    return {
+      enabled: false,
+      mode: "unsigned-preview",
+      notarizationProvider: null,
+    };
+  }
+  const missingSign = listMissingKeys(env, MAC_SIGN_KEYS);
+  if (missingSign.length > 0) {
+    errors.push(
+      `DOOT_ENABLE_MAC_SIGN=1 requires macOS signing credentials (missing: ${missingSign.join(", ")})`,
+    );
+  }
+  const missingAsc = listMissingKeys(env, MAC_ASC_API_KEYS);
+  const missingAppleId = listMissingKeys(env, MAC_APPLE_ID_KEYS);
+  let notarizationProvider = null;
+  if (missingAsc.length === 0) {
+    notarizationProvider = "app-store-connect-api";
+  } else if (missingAppleId.length === 0) {
+    notarizationProvider = "apple-id";
+  } else {
+    errors.push(
+      `DOOT_ENABLE_MAC_SIGN=1 requires complete Apple notarization credentials: app-store-connect-api (missing: ${missingAsc.join(", ")}) or apple-id (missing: ${missingAppleId.join(", ")})`,
+    );
+  }
+  if (missingSign.length === 0 && notarizationProvider) {
+    return {
+      enabled: true,
+      mode: "signed-and-notarized",
+      notarizationProvider,
+    };
+  }
+  return {
+    enabled: false,
+    mode: "unsigned-preview",
+    notarizationProvider: null,
+  };
+}
+
+// Parses an explicit boolean flag while collecting validation errors instead of throwing early.
+function readSigningFlagOrRecordError(env, name, errors) {
+  try {
+    return parseExplicitBooleanFlag(env, name);
+  } catch (error) {
+    errors.push(error.message);
+    return false;
+  }
+}
+
 // Validates release signing flags, credentials, and Tauri updater public key configuration.
 export function validateReleaseSigning({
   mode = "release",
@@ -196,25 +262,20 @@ export function validateReleaseSigning({
     );
   }
 
-  let windowsSignEnabled = false;
-  try {
-    windowsSignEnabled = parseExplicitBooleanFlag(
-      env,
-      "DOOT_ENABLE_WINDOWS_SIGN",
-    );
-  } catch (error) {
-    errors.push(error.message);
-  }
+  const windowsSignEnabled = readSigningFlagOrRecordError(
+    env,
+    "DOOT_ENABLE_WINDOWS_SIGN",
+    errors,
+  );
+  const macSignEnabled = readSigningFlagOrRecordError(
+    env,
+    "DOOT_ENABLE_MAC_SIGN",
+    errors,
+  );
 
-  let macSignEnabled = false;
-  try {
-    macSignEnabled = parseExplicitBooleanFlag(env, "DOOT_ENABLE_MAC_SIGN");
-  } catch (error) {
-    errors.push(error.message);
-  }
-
-  const pubkey = tauriConfig?.plugins?.updater?.pubkey;
-  const pubkeyCheck = validateTauriPubkey(pubkey);
+  const pubkeyCheck = validateTauriPubkey(
+    tauriConfig?.plugins?.updater?.pubkey,
+  );
   const hasUpdaterKey = hasEnvValue(env, "TAURI_SIGNING_PRIVATE_KEY");
   const updaterSummary = {
     enabled: mode === "release" || hasUpdaterKey,
@@ -234,60 +295,12 @@ export function validateReleaseSigning({
     }
   }
 
-  let windowsSummary = {
-    enabled: false,
-    mode: "unsigned-preview",
-    provider: null,
-  };
-  if (windowsSignEnabled) {
-    const profile = resolveWindowsSigningProfile(env);
-    if (profile.ok) {
-      windowsSummary = {
-        enabled: true,
-        mode: "signed",
-        provider: profile.provider,
-      };
-    } else {
-      errors.push(
-        `DOOT_ENABLE_WINDOWS_SIGN=1 requires a complete Windows Authenticode credential set: ${profile.missingByProfile.join("; ")}`,
-      );
-    }
-  }
-
-  let macosSummary = {
-    enabled: false,
-    mode: "unsigned-preview",
-    notarizationProvider: null,
-  };
-  if (macSignEnabled) {
-    const missingSign = listMissingKeys(env, MAC_SIGN_KEYS);
-    if (missingSign.length > 0) {
-      errors.push(
-        `DOOT_ENABLE_MAC_SIGN=1 requires macOS signing credentials (missing: ${missingSign.join(", ")})`,
-      );
-    }
-
-    const missingAsc = listMissingKeys(env, MAC_ASC_API_KEYS);
-    const missingAppleId = listMissingKeys(env, MAC_APPLE_ID_KEYS);
-    let notarizationProvider = null;
-    if (missingAsc.length === 0) {
-      notarizationProvider = "app-store-connect-api";
-    } else if (missingAppleId.length === 0) {
-      notarizationProvider = "apple-id";
-    } else {
-      errors.push(
-        `DOOT_ENABLE_MAC_SIGN=1 requires complete Apple notarization credentials: app-store-connect-api (missing: ${missingAsc.join(", ")}) or apple-id (missing: ${missingAppleId.join(", ")})`,
-      );
-    }
-
-    if (missingSign.length === 0 && notarizationProvider) {
-      macosSummary = {
-        enabled: true,
-        mode: "signed-and-notarized",
-        notarizationProvider,
-      };
-    }
-  }
+  const windowsSummary = validateWindowsSigningSection(
+    env,
+    windowsSignEnabled,
+    errors,
+  );
+  const macosSummary = validateMacSigningSection(env, macSignEnabled, errors);
 
   return {
     ok: errors.length === 0,

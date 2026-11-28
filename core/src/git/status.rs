@@ -1,12 +1,7 @@
 //! Aggregates workspace Git status snapshots from `git status --porcelain=v2 -z`,
 //! staged/unstaged `--numstat -z`, `HEAD` resolution, identity config, and bounded untracked line counts.
 
-use std::{
-    collections::HashMap,
-    fs::File,
-    io::Read,
-    path::Path,
-};
+use std::{collections::HashMap, fs::File, io::Read, path::Path};
 
 use uuid::Uuid;
 
@@ -17,9 +12,7 @@ use super::{
         DEFAULT_GIT_METADATA_MAX_BYTES, GitCli, ResolvedRepository, detect_operation_in_progress,
         map_git_command_error, normalize_git_posix_path, to_workspace_relative_path,
     },
-    types::{
-        GitChangeEntry, GitChangeKind, GitStatusSnapshot, GitStatusSummary,
-    },
+    types::{GitChangeEntry, GitChangeKind, GitStatusSnapshot, GitStatusSummary},
 };
 
 /// Maximum file size (1 MiB) scanned when counting lines for an untracked file during status refresh.
@@ -126,7 +119,14 @@ fn read_diff_numstat(
 ) -> Result<HashMap<String, NumstatEntry>, RuntimeError> {
     let (args, label): (&[&str], &str) = if cached {
         (
-            &["diff", "--cached", "--numstat", "-z", "--find-renames", "--"],
+            &[
+                "diff",
+                "--cached",
+                "--numstat",
+                "-z",
+                "--find-renames",
+                "--",
+            ],
             "git diff --cached --numstat",
         )
     } else {
@@ -327,15 +327,13 @@ fn run_porcelain_status(
 }
 
 /// Reads an optional `git config --get <key>` value, returning `None` when unset.
-pub(crate) fn read_optional_git_config(cli: &GitCli, repo_root: &Path, key: &str) -> Option<String> {
+pub(crate) fn read_optional_git_config(
+    cli: &GitCli,
+    repo_root: &Path,
+    key: &str,
+) -> Option<String> {
     let output = cli
-        .run(
-            repo_root,
-            &["config", "--get", key],
-            &[],
-            64 * 1024,
-            None,
-        )
+        .run(repo_root, &["config", "--get", key], &[], 64 * 1024, None)
         .ok()?;
     if output.exit_code != Some(0) {
         return None;

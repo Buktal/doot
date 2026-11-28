@@ -1,6 +1,7 @@
 /**
  * Single frontend mirror of Rust runtime capacity bounds, quota thresholds, and error summaries.
- * Mirrors `core/src/error.rs`, `core/src/terminal/model.rs`, `core/src/storage/{history,search_query,threads}.rs`, and `core/src/runtime/quota.rs`.
+ * Mirrors `core/src/error.rs`, `core/src/terminal/model.rs`, `core/src/storage/{history,search_query,threads}.rs`,
+ * `core/src/runtime/quota.rs`, `core/src/diagnostics_bundle/model.rs`, and `core/src/updater.rs`.
  */
 
 /** Sentinel reason returned outside the desktop WebView so UI renders a localized message. */

@@ -4,7 +4,7 @@
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -15,6 +15,7 @@ use doot_agent_runtime::{
 };
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::UpdaterExt;
+use tokio::sync::Notify;
 
 use crate::{
     exit::{self, EXIT_SETTLING_EVENT, ExitCoordinator},
@@ -25,8 +26,8 @@ use crate::{
 use super::{
     endpoint::{ResolvedEndpoint, validate_download_url},
     service::{
-        BoxFuture, DiscoveredUpdate, DownloadProgressCallback, MAX_UPDATE_PAYLOAD_BYTES,
-        UpdateHostHooks, UpdateTransport, UpdaterBackendError,
+        BoxFuture, DiscoveredUpdate, DownloadProgressCallback, UpdateHostHooks, UpdateTransport,
+        UpdaterBackendError,
     },
     state::DiscoveredReleaseMeta,
 };
@@ -104,11 +105,13 @@ impl UpdateTransport for TauriUpdateTransport {
         })
     }
 
-    /// Streams artifact bytes through `tauri-plugin-updater`, enforcing Ed25519 verification before returning.
+    /// Streams artifact bytes through `tauri-plugin-updater`, aborting before full buffering if
+    /// `max_payload_bytes` is exceeded and enforcing Ed25519 verification before returning.
     fn download_and_verify<'a>(
         &'a self,
         update: &'a DiscoveredUpdate,
         allow_loopback_http: bool,
+        max_payload_bytes: u64,
         on_progress: DownloadProgressCallback,
     ) -> BoxFuture<'a, Result<Vec<u8>, UpdaterBackendError>> {
         Box::pin(async move {
@@ -120,20 +123,37 @@ impl UpdateTransport for TauriUpdateTransport {
                 .map_err(|error| UpdaterBackendError::Download(error.summary().to_string()))?;
 
             let downloaded_total = AtomicU64::new(0);
-            let bytes = tauri_update
-                .download(
-                    |chunk_len, content_length| {
-                        let accumulated = downloaded_total
-                            .fetch_add(chunk_len as u64, Ordering::Relaxed)
-                            + chunk_len as u64;
-                        on_progress(accumulated, content_length);
-                    },
-                    || {},
-                )
-                .await
-                .map_err(classify_download_or_verify_error)?;
+            let limit_exceeded = Arc::new(AtomicBool::new(false));
+            let abort_notify = Arc::new(Notify::new());
+            let limit_flag = Arc::clone(&limit_exceeded);
+            let abort_signal = Arc::clone(&abort_notify);
 
-            if bytes.len() as u64 > MAX_UPDATE_PAYLOAD_BYTES {
+            let download_fut = tauri_update.download(
+                move |chunk_len, content_length| {
+                    let accumulated = downloaded_total
+                        .fetch_add(chunk_len as u64, Ordering::Relaxed)
+                        + chunk_len as u64;
+                    if content_length.is_some_and(|total| total > max_payload_bytes)
+                        || accumulated > max_payload_bytes
+                    {
+                        limit_flag.store(true, Ordering::SeqCst);
+                        abort_signal.notify_one();
+                        return;
+                    }
+                    on_progress(accumulated, content_length);
+                },
+                || {},
+            );
+
+            let bytes = tokio::select! {
+                biased;
+                _ = abort_notify.notified() => {
+                    return Err(UpdaterBackendError::Download("更新包体积超过安全上限".into()));
+                }
+                result = download_fut => result.map_err(classify_download_or_verify_error)?,
+            };
+
+            if limit_exceeded.load(Ordering::SeqCst) || bytes.len() as u64 > max_payload_bytes {
                 return Err(UpdaterBackendError::Download(
                     "更新包体积超过安全上限".into(),
                 ));

@@ -163,8 +163,8 @@ impl GitCli {
             return Err(GitUnavailableReason::NotRepository);
         }
 
-        let repo_root = dunce::canonicalize(Path::new(raw_root))
-            .unwrap_or_else(|_| PathBuf::from(raw_root));
+        let repo_root =
+            dunce::canonicalize(Path::new(raw_root)).unwrap_or_else(|_| PathBuf::from(raw_root));
         let repo_root_str = repo_root.to_string_lossy().into_owned();
         let (_, repo_lock_key, _) = identity_key_for_stored_path(&repo_root_str);
 

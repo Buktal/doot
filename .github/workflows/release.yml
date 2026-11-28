@@ -185,6 +185,12 @@ jobs:
               } elseif ($env:WINDOWS_CERT_THUMBPRINT) {
                 $windowsConfig.certificateThumbprint = $env:WINDOWS_CERT_THUMBPRINT.Trim()
               } else {
+                if (-not (Get-Command trusted-signing-cli -ErrorAction SilentlyContinue)) {
+                  cargo install --locked trusted-signing-cli
+                  if ($LASTEXITCODE -ne 0) {
+                    throw "Failed to install trusted-signing-cli (exit code $LASTEXITCODE)"
+                  }
+                }
                 $windowsConfig.signCommand = "trusted-signing-cli -e `"$($env:AZURE_TRUSTED_SIGNING_ENDPOINT)`" -a `"$($env:AZURE_TRUSTED_SIGNING_ACCOUNT_NAME)`" -c `"$($env:AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME)`" %1"
               }
 
@@ -338,6 +344,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -352,18 +359,37 @@ jobs:
       - name: Verify per-platform checksums and generate latest.json
         run: |
           set -euo pipefail
+          tag="${{ needs.preflight.outputs.tag }}"
           for platform in darwin-aarch64 darwin-x86_64 linux-x86_64 windows-x86_64; do
             (cd "release-artifacts/$platform" && sha256sum -c SHA256SUMS)
           done
+
+          # Build real Markdown release notes shared between `latest.json` and the GitHub Release body.
+          tag_notes="$(git tag -l --format='%(contents)' "$tag" | sed '/^-----BEGIN PGP SIGNATURE-----/,$d' || true)"
+          if [[ -n "$(printf '%s' "$tag_notes" | tr -d '[:space:]')" ]]; then
+            printf '%s\n' "$tag_notes" > release-notes.md
+          else
+            prev_tag="$(git tag --list 'v*' --sort=-v:refname | grep -Fxv "$tag" | head -n 1 || true)"
+            if [[ -n "$prev_tag" ]]; then
+              log_entries="$(git log "${prev_tag}..HEAD" --no-merges --pretty=format:'- %s (%h)' || true)"
+            else
+              log_entries="$(git log -n 20 --no-merges --pretty=format:'- %s (%h)' || true)"
+            fi
+            if [[ -n "$(printf '%s' "$log_entries" | tr -d '[:space:]')" ]]; then
+              printf '## Doot %s\n\n%s\n' "$tag" "$log_entries" > release-notes.md
+            else
+              printf '## Doot %s\n' "$tag" > release-notes.md
+            fi
+          fi
 
           mkdir -p release-publish
           node .github/scripts/build-update-manifest.mjs \
             --version "${{ needs.preflight.outputs.version }}" \
             --pub-date "${{ needs.preflight.outputs.pub_date }}" \
-            --base-url "https://github.com/${{ github.repository }}/releases/download/${{ needs.preflight.outputs.tag }}" \
+            --base-url "https://github.com/${{ github.repository }}/releases/download/${tag}" \
             --artifacts-dir release-artifacts \
             --output release-publish/latest.json \
-            --notes "Doot ${{ needs.preflight.outputs.tag }}"
+            --notes-file release-notes.md
 
           for platform in darwin-aarch64 darwin-x86_64 linux-x86_64 windows-x86_64; do
             for file in "release-artifacts/$platform"/*; do
@@ -392,7 +418,7 @@ jobs:
             release create "$tag"
             release-publish/*
             --title "Doot $tag"
-            --generate-notes
+            --notes-file release-notes.md
           )
           if [[ "${{ needs.preflight.outputs.draft }}" == "true" ]]; then
             args+=(--draft)

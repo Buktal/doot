@@ -22,6 +22,7 @@ interface LifecycleState {
   loadStartupRecovery: () => Promise<void>;
   openExitPrompt: (summary: RuntimeExitSummary) => void;
   markExitSettling: () => void;
+  clearExitSettling: () => void;
   cancelExit: () => Promise<void>;
   confirmExit: () => Promise<void>;
   dismissRecoveryTurn: (turnId: string) => void;
@@ -58,6 +59,15 @@ export const useLifecycleStore = create<LifecycleState>((set, get) => ({
       exitSettling: true,
       exitPrompt: state.exitPrompt
         ? { ...state.exitPrompt, shuttingDown: true }
+        : null,
+    })),
+
+  // Releases settling lock when a recoverable installer handoff fails before process termination.
+  clearExitSettling: () =>
+    set((state) => ({
+      exitSettling: false,
+      exitPrompt: state.exitPrompt
+        ? { ...state.exitPrompt, shuttingDown: false }
         : null,
     })),
 

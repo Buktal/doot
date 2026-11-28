@@ -24,7 +24,9 @@ use uuid::Uuid;
 
 use crate::{RuntimeError, model::AttachmentSweepReport};
 
-use self::encoding::{detect_mime_type, encode_base64, is_native_inline_image, is_safe_attachment_id};
+use self::encoding::{
+    detect_mime_type, encode_base64, is_native_inline_image, is_safe_attachment_id,
+};
 
 /// Maximum number of attachments permitted in a single turn submission.
 pub const MAX_TURN_ATTACHMENTS: usize = 8;
@@ -169,7 +171,10 @@ impl AttachmentManager {
         if !is_native_inline_image(&mime) {
             return Ok(None);
         }
-        Ok(Some(format!("data:{mime};base64,{}", encode_base64(&bytes))))
+        Ok(Some(format!(
+            "data:{mime};base64,{}",
+            encode_base64(&bytes)
+        )))
     }
 
     /// Sums disk bytes of all claimed attachments across `attachments/<thread_id>/`, excluding `staged/`.
@@ -260,8 +265,7 @@ impl AttachmentManager {
 /// Drops idle unreferenced per-scope semaphores from `map` to keep session memory bounded.
 fn prune_idle_semaphores_locked(map: &mut HashMap<String, Arc<Semaphore>>) {
     map.retain(|_, sem| {
-        Arc::strong_count(sem) > 1
-            || sem.available_permits() < MAX_STAGING_CONCURRENCY_PER_SCOPE
+        Arc::strong_count(sem) > 1 || sem.available_permits() < MAX_STAGING_CONCURRENCY_PER_SCOPE
     });
 }
 

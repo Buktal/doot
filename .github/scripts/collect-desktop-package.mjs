@@ -2,8 +2,6 @@
  * Collects one or more native installers for a Rust target and records source metadata
  * plus SHA-256 checksums for the desktop packaging workflow.
  */
-import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
 import {
   copyFile,
   mkdir,
@@ -14,6 +12,7 @@ import {
 } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { computeFileSha256 } from "./release-utils.mjs";
 
 const BUNDLE_EXTENSIONS = new Map([
   ["appimage", ".AppImage"],
@@ -48,15 +47,6 @@ export function parseBundleFormats(rawFormats) {
   }
 
   return parsed;
-}
-
-// Computes the lowercase SHA-256 hex digest for a file stream.
-async function computeFileSha256(filePath) {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(filePath)) {
-    hash.update(chunk);
-  }
-  return hash.digest("hex");
 }
 
 // Collects all requested bundle formats, writes SHA256SUMS and build.json, and returns metadata.

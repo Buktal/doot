@@ -412,9 +412,10 @@ mod tests {
         // 3. Create inside watched directory triggers debounced event for `"watched"`.
         let created_path = root.join("watched/alpha.txt");
         fs::write(&created_path, "v1").unwrap();
-        let create_evt = wait_for_dir_event(&mut rx, workspace_id, "watched", Duration::from_secs(3))
-            .await
-            .expect("expected debounced event on file create");
+        let create_evt =
+            wait_for_dir_event(&mut rx, workspace_id, "watched", Duration::from_secs(3))
+                .await
+                .expect("expected debounced event on file create");
         assert_eq!(create_evt.workspace_id, workspace_id);
         assert!(create_evt.relative_dirs.contains(&"watched".to_string()));
 
@@ -425,9 +426,10 @@ mod tests {
         // 4. Rename inside watched directory triggers debounced event for `"watched"`.
         let renamed_path = root.join("watched/beta.txt");
         fs::rename(&created_path, &renamed_path).unwrap();
-        let rename_evt = wait_for_dir_event(&mut rx, workspace_id, "watched", Duration::from_secs(3))
-            .await
-            .expect("expected debounced event on file rename");
+        let rename_evt =
+            wait_for_dir_event(&mut rx, workspace_id, "watched", Duration::from_secs(3))
+                .await
+                .expect("expected debounced event on file rename");
         assert!(rename_evt.relative_dirs.contains(&"watched".to_string()));
 
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -435,9 +437,10 @@ mod tests {
 
         // 5. Delete inside watched directory triggers debounced event for `"watched"`.
         fs::remove_file(&renamed_path).unwrap();
-        let delete_evt = wait_for_dir_event(&mut rx, workspace_id, "watched", Duration::from_secs(3))
-            .await
-            .expect("expected debounced event on file delete");
+        let delete_evt =
+            wait_for_dir_event(&mut rx, workspace_id, "watched", Duration::from_secs(3))
+                .await
+                .expect("expected debounced event on file delete");
         assert!(delete_evt.relative_dirs.contains(&"watched".to_string()));
 
         // 6. Collapsing the directory (empty list) releases the watch immediately.
@@ -472,7 +475,10 @@ mod tests {
             Some((workspace_id, root.to_path_buf())),
             &["../outside".to_string()],
         );
-        assert!(matches!(escape_err, Err(RuntimeError::InvalidWorkspacePath)));
+        assert!(matches!(
+            escape_err,
+            Err(RuntimeError::InvalidWorkspacePath)
+        ));
 
         let git_err = watcher.sync_watches(
             Some((workspace_id, root.to_path_buf())),

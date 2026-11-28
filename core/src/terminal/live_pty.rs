@@ -301,11 +301,8 @@ pub(super) fn spawn_reader_thread(
                     Ok(0) => break,
                     Ok(n) => {
                         #[cfg(windows)]
-                        let chunk = strip_initial_conpty_dsr(
-                            &buf[..n],
-                            &mut answered_initial_dsr,
-                            &live,
-                        );
+                        let chunk =
+                            strip_initial_conpty_dsr(&buf[..n], &mut answered_initial_dsr, &live);
                         #[cfg(not(windows))]
                         let chunk = {
                             let _ = &live;
@@ -329,9 +326,7 @@ fn strip_initial_conpty_dsr(
     answered_initial_dsr: &mut bool,
     live: &LivePty,
 ) -> Vec<u8> {
-    if !*answered_initial_dsr
-        && let Some(pos) = find_subslice(slice, b"\x1b[6n")
-    {
+    if !*answered_initial_dsr && let Some(pos) = find_subslice(slice, b"\x1b[6n") {
         *answered_initial_dsr = true;
         let _ = live.write_all(b"\x1b[1;1R");
         let mut stripped = Vec::with_capacity(slice.len() - 4);
@@ -380,13 +375,7 @@ mod tests {
             .openpty(PtySize::default())
             .expect("openpty must succeed for LivePty guard lifecycle test");
         let writer = pair.master.take_writer().expect("take_writer must succeed");
-        LivePty::new(
-            1,
-            pair.master,
-            writer,
-            Box::new(DummyKiller),
-            Some(guard),
-        )
+        LivePty::new(1, pair.master, writer, Box::new(DummyKiller), Some(guard))
     }
 
     /// Verifies natural shell exit (`stop_requested == false`) preserves the active process-tree guard

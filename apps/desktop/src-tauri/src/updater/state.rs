@@ -2,11 +2,12 @@
 //! and ZCode's `preparing -> installing` safe-exit handoff.
 
 use doot_agent_runtime::{
+    DEFAULT_RELEASES_PAGE_URL,
     model::{
-        DesktopUpdateDownloadProgress, DesktopUpdateErrorContext, DesktopUpdateState,
-        DesktopUpdateStatus,
+        DesktopUpdateDownloadProgress, DesktopUpdateErrorContext, DesktopUpdatePackagingKind,
+        DesktopUpdateState, DesktopUpdateStatus,
     },
-    redact_secrets,
+    redact_secrets, truncate_utf8_head,
 };
 
 use super::packaging::PackagingCapabilities;
@@ -137,6 +138,13 @@ pub fn on_update_available(
             .as_deref()
             .is_none_or(|notes| notes.trim().is_empty());
 
+    let download_url = resolve_announced_download_url(
+        state.packaging_kind,
+        state.in_app_update_supported,
+        &release.version,
+        release.download_url,
+    );
+
     DesktopUpdateState {
         status: if already_downloaded {
             DesktopUpdateStatus::Downloaded
@@ -161,7 +169,7 @@ pub fn on_update_available(
                 None
             }
         }),
-        download_url: Some(release.download_url),
+        download_url: Some(download_url),
         download_progress: if already_downloaded {
             state.download_progress
         } else {
@@ -365,23 +373,29 @@ pub fn on_install_failure(
     }
 }
 
+/// Resolves the download URL exposed to the UI: manual Linux `.deb` installs point to the GitHub Release tag page rather than `.AppImage`.
+fn resolve_announced_download_url(
+    packaging_kind: DesktopUpdatePackagingKind,
+    in_app_update_supported: bool,
+    version: &str,
+    manifest_download_url: String,
+) -> String {
+    if !in_app_update_supported && packaging_kind == DesktopUpdatePackagingKind::Deb {
+        let trimmed = version.trim().trim_start_matches('v');
+        if trimmed.is_empty() {
+            return DEFAULT_RELEASES_PAGE_URL.to_string();
+        }
+        let releases_root = DEFAULT_RELEASES_PAGE_URL.trim_end_matches("/latest");
+        return format!("{releases_root}/tag/v{trimmed}");
+    }
+    manifest_download_url
+}
+
 /// Scrubs credentials, newlines, and excess length from an updater error before exposing it to the UI.
 pub fn sanitize_updater_error(raw: &str) -> String {
     let first_line = raw.lines().next().unwrap_or("").trim();
     let redacted = redact_secrets(first_line);
-    truncate_utf8(&redacted, MAX_UPDATER_ERROR_MESSAGE_BYTES)
-}
-
-/// Truncates a string to at most `max_bytes` without splitting a UTF-8 scalar value.
-fn truncate_utf8(input: &str, max_bytes: usize) -> String {
-    if input.len() <= max_bytes {
-        return input.to_string();
-    }
-    let mut end = max_bytes;
-    while end > 0 && !input.is_char_boundary(end) {
-        end -= 1;
-    }
-    input[..end].to_string()
+    truncate_utf8_head(&redacted, MAX_UPDATER_ERROR_MESSAGE_BYTES).0
 }
 
 #[cfg(test)]

@@ -8,11 +8,11 @@ use doot_agent_runtime::model::ProviderAuthStatus;
 use tokio::time::timeout;
 
 use super::{
-    *,
     super::{
         process::DEFAULT_INSTALL_TIMEOUT,
         progress::{MAX_LINE_CHARS, MAX_LOG_BYTES, OUTPUT_THROTTLE},
     },
+    *,
 };
 
 /// Fake resolver executing custom Node.js scripts per driver for deterministic queue tests.
@@ -135,13 +135,14 @@ async fn executes_concurrent_requests_serially_and_fires_post_success_hook() {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
         let snap = engine.snapshot();
-        if snap.active.is_none()
-            && snap.queued.is_empty()
-            && post_calls.load(Ordering::SeqCst) == 2
+        if snap.active.is_none() && snap.queued.is_empty() && post_calls.load(Ordering::SeqCst) == 2
         {
             break;
         }
-        assert!(tokio::time::Instant::now() < deadline, "serial queue timed out");
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "serial queue timed out"
+        );
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
 

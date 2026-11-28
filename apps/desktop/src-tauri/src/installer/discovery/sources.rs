@@ -2,7 +2,6 @@
 //! external package manager fallback guidance builders.
 
 use super::{
-    ClassifiedInstallation, strip_verbatim_prefix,
     super::{
         channels::{
             CommandSpec, TargetPlatform, build_bun_global_upgrade_command,
@@ -12,6 +11,7 @@ use super::{
         },
         types::{BuiltinDriver, InstallSourceKind, ManualUpdateGuidance, RecommendedInstallAction},
     },
+    ClassifiedInstallation, strip_verbatim_prefix,
 };
 
 /// Pure, filesystem-independent installation source classifier and upgrade command builder.
@@ -106,9 +106,14 @@ pub fn classify_installation(
     }
 
     // 6. CLI native self-update (or standalone Codex official installer re-run).
-    if let Some(self_update) =
-        classify_native_self_update(driver, bin_path, real_target, &norm_bin, &norm_real, platform)
-    {
+    if let Some(self_update) = classify_native_self_update(
+        driver,
+        bin_path,
+        real_target,
+        &norm_bin,
+        &norm_real,
+        platform,
+    ) {
         return self_update;
     }
 
