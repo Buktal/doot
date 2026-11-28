@@ -11,6 +11,7 @@ export type ShortcutId =
   | "toggle-side-pane"
   | "toggle-terminal"
   | "find-in-thread"
+  | "save-file"
   | "open-model-picker"
   | "cycle-reasoning-effort"
   | "cycle-permission-mode"
@@ -63,6 +64,12 @@ export const APP_SHORTCUTS: readonly ShortcutSpec[] = [
     id: "find-in-thread",
     labelKey: "settings.shortcutFindInThread",
     key: "f",
+    requiresMod: true,
+  },
+  {
+    id: "save-file",
+    labelKey: "settings.shortcutSaveFile",
+    key: "s",
     requiresMod: true,
   },
   {
