@@ -71,6 +71,10 @@ bun run build
 - [发布、代码签名与坏版本撤回手册](docs/operations/release-and-signing.md)
 - [技术文档索引](docs/README.md)
 
+## 开源协议
+
+本仓库源码基于 [MIT License](LICENSE) 开源。
+
 ## 致谢
 
 部分设计参考了以下开源项目：

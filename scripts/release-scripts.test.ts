@@ -992,6 +992,22 @@ describe("workflows, packaging config, and release docs invariants", () => {
     expect(smokeScript).toContain("7f454c46");
   });
 
+  test("macOS config enables both .app and .dmg targets so Tauri emits updater tarballs and signatures", () => {
+    const macosConf = JSON.parse(
+      readFileSync(
+        join(
+          REPO_ROOT,
+          "apps",
+          "desktop",
+          "src-tauri",
+          "tauri.macos.conf.json",
+        ),
+        "utf8",
+      ),
+    );
+    expect(macosConf.bundle.targets).toEqual(["app", "dmg"]);
+  });
+
   test("release.yml and desktop-packages.yml pin all Actions by commit SHA and reference existing scripts", () => {
     const pinnedActionPattern =
       /^\s*-?\s*uses:\s*([^@\s]+)@([0-9a-f]{40})(?:\s+#.*)?$/;
