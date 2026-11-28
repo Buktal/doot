@@ -4,7 +4,7 @@
 use std::{collections::BTreeMap, path::Path, sync::Arc, time::Duration};
 
 use doot_agent_runtime::{
-    AgentRuntime, ThreadSubscription,
+    AgentRuntime, RuntimeError, ThreadSubscription,
     model::{CreateThread, ThreadChange, Turn},
 };
 use doot_provider_api::{
@@ -13,6 +13,22 @@ use doot_provider_api::{
 };
 use tokio::time::timeout;
 use uuid::Uuid;
+
+// Reopens a database right after the previous runtime was dropped: detached background tasks may
+// still hold the runtime's file lock for a few milliseconds, so retry `DatabaseInUse` briefly.
+async fn reopen_runtime(database: &Path, adapter: Arc<dyn ProviderAdapter>) -> AgentRuntime {
+    let mut attempts = 0;
+    loop {
+        match AgentRuntime::open(database, [adapter.clone()]) {
+            Ok(runtime) => return runtime,
+            Err(RuntimeError::DatabaseInUse) if attempts < 100 => {
+                attempts += 1;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Err(error) => panic!("failed to reopen runtime database: {error}"),
+        }
+    }
+}
 
 // Creates a thread with the given provider in the workspace and returns its ID.
 pub async fn new_thread(runtime: &AgentRuntime, workspace: &Path, provider: &str) -> Uuid {
@@ -205,7 +221,7 @@ pub async fn protocol_round_trip(adapter: Arc<dyn ProviderAdapter>, executable: 
     runtime.shutdown().await;
     drop(runtime);
 
-    let reopened = AgentRuntime::open(&database, [adapter]).unwrap();
+    let reopened = reopen_runtime(&database, adapter).await;
     let resumed = send_complete(&reopened, thread, Uuid::new_v4(), "resume", limit).await;
     assert_eq!(resumed.response, "resumed");
     reopened.shutdown().await;
