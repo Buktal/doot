@@ -1,0 +1,270 @@
+/**
+ * Tests for Settings -> About (`AboutSettingsSectionView`), `autoCheckUpdates`
+ * optimistic toggle & rollback via `shellStore`, manual update check states,
+ * Linux `.deb` manual download guidance, and SettingsSidebar keyword search.
+ */
+import { afterEach, describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { I18nextProvider } from "react-i18next";
+import {
+  resetPreviewSettings,
+  setPreviewUpdateSettingsHandler,
+} from "@/agent/preview";
+import {
+  DEFAULT_DESKTOP_SETTINGS,
+  getDesktopSettings,
+  type HostInfo,
+} from "@/agent/shell";
+import type { DesktopUpdateState } from "@/agent/types";
+import { useShellStore } from "@/features/shell/shellStore";
+import i18n from "@/lib/i18n";
+import { AboutSettingsSectionView } from "./AboutSettingsSection";
+import { filterSettingsNavItems } from "./SettingsSidebar";
+
+// Builds a baseline DesktopUpdateState for deterministic AboutSettingsSection tests.
+function makeUpdateState(
+  overrides: Partial<DesktopUpdateState> = {},
+): DesktopUpdateState {
+  return {
+    status: "idle",
+    currentVersion: "0.1.0",
+    availableVersion: null,
+    downloadedVersion: null,
+    releaseNotes: null,
+    releaseDate: null,
+    downloadUrl: null,
+    inAppUpdateSupported: true,
+    packagingKind: "nsis",
+    checkedAt: null,
+    downloadProgress: null,
+    message: null,
+    errorContext: null,
+    errorId: null,
+    canRetry: false,
+    endpointOverridden: false,
+    ...overrides,
+  };
+}
+
+// Builds a baseline HostInfo snapshot for deterministic AboutSettingsSection tests.
+function makeHostInfo(overrides: Partial<HostInfo> = {}): HostInfo {
+  return {
+    version: "0.1.0",
+    platform: "windows",
+    logDir: "C:\\Users\\demo\\AppData\\Local\\Doot\\logs",
+    ...overrides,
+  };
+}
+
+// Renders a React element under I18nextProvider in the requested locale.
+async function renderInLocale(
+  locale: "zh-CN" | "en-US",
+  node: ReturnType<typeof createElement>,
+): Promise<string> {
+  await i18n.changeLanguage(locale);
+  return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, node));
+}
+
+afterEach(() => {
+  resetPreviewSettings();
+  setPreviewUpdateSettingsHandler(null);
+  useShellStore.setState({
+    settings: DEFAULT_DESKTOP_SETTINGS,
+    errorKey: null,
+    errorMessage: null,
+  });
+});
+
+describe("shellStore.setAutoCheckUpdates optimistic update and rollback", () => {
+  test("persists toggled autoCheckUpdates and rolls back cleanly when host persistence rejects", async () => {
+    expect(useShellStore.getState().settings.autoCheckUpdates).toBe(true);
+
+    // 1. Toggle off persists cleanly.
+    const savedOff = await useShellStore.getState().setAutoCheckUpdates(false);
+    expect(savedOff).toBe(true);
+    expect(useShellStore.getState().settings.autoCheckUpdates).toBe(false);
+    expect((await getDesktopSettings()).autoCheckUpdates).toBe(false);
+
+    // 2. Host failure observes optimistic true, then rolls back to false with errorKey.
+    let sawOptimisticValue: boolean | undefined;
+    setPreviewUpdateSettingsHandler(async () => {
+      sawOptimisticValue = useShellStore.getState().settings.autoCheckUpdates;
+      throw new Error("read-only filesystem");
+    });
+
+    const failedOn = await useShellStore.getState().setAutoCheckUpdates(true);
+    expect(sawOptimisticValue).toBe(true);
+    expect(failedOn).toBe(false);
+    expect(useShellStore.getState().settings.autoCheckUpdates).toBe(false);
+    expect(useShellStore.getState().errorKey).toBe("errors.saveSettingsFailed");
+  });
+});
+
+describe("AboutSettingsSectionView rendering across updater states", () => {
+  const noop = () => {};
+  const noopBool = (_checked: boolean) => {};
+  const noopUrl = (_url: string) => {};
+
+  test("renders version, packaging badge, release notes link, autoCheckUpdates switch, log dir, and diagnostic slot", async () => {
+    const html = await renderInLocale(
+      "zh-CN",
+      createElement(AboutSettingsSectionView, {
+        hostInfo: makeHostInfo(),
+        autoCheckUpdates: true,
+        updateState: makeUpdateState({
+          status: "up-to-date",
+          packagingKind: "nsis",
+          checkedAt: "2026-11-28T08:00:00Z",
+        }),
+        actionPending: false,
+        desktopHost: true,
+        diagnosticActionsSlot: createElement(
+          "button",
+          { type: "button", "data-testid": "diagnostic-slot-probe" },
+          "Export Diagnostic Bundle",
+        ),
+        onToggleAutoCheckUpdates: noopBool,
+        onCheckForUpdates: noop,
+        onOpenUpdateDialog: noop,
+        onOpenExternalUrl: noopUrl,
+        onOpenLogDir: noop,
+      }),
+    );
+
+    expect(html).toContain("v0.1.0");
+    expect(html).toContain("NSIS");
+    expect(html).toContain("当前已是最新版本");
+    expect(html).toContain("查看 GitHub Releases");
+    expect(html).toContain("about-auto-check-updates-switch");
+    expect(html).toContain('aria-checked="true"');
+    expect(html).toContain("检查更新");
+    expect(html).toContain("打开日志目录");
+    expect(html).toContain("diagnostic-slot-probe");
+  });
+
+  test("renders checking spinner, available update CTA, and error state with Doot Error ID and retry", async () => {
+    const checkingHtml = await renderInLocale(
+      "en-US",
+      createElement(AboutSettingsSectionView, {
+        hostInfo: makeHostInfo({ platform: "macos" }),
+        autoCheckUpdates: false,
+        updateState: makeUpdateState({
+          status: "checking",
+          packagingKind: "dmg",
+        }),
+        actionPending: true,
+        desktopHost: true,
+        onToggleAutoCheckUpdates: noopBool,
+        onCheckForUpdates: noop,
+        onOpenUpdateDialog: noop,
+        onOpenExternalUrl: noopUrl,
+        onOpenLogDir: noop,
+      }),
+    );
+    expect(checkingHtml).toContain("DMG");
+    expect(checkingHtml).toContain("Checking…");
+    expect(checkingHtml).toContain('aria-checked="false"');
+
+    const availableHtml = await renderInLocale(
+      "zh-CN",
+      createElement(AboutSettingsSectionView, {
+        hostInfo: makeHostInfo({ platform: "linux" }),
+        autoCheckUpdates: true,
+        updateState: makeUpdateState({
+          status: "available",
+          availableVersion: "0.2.0",
+          packagingKind: "appimage",
+          inAppUpdateSupported: true,
+        }),
+        actionPending: false,
+        desktopHost: true,
+        onToggleAutoCheckUpdates: noopBool,
+        onCheckForUpdates: noop,
+        onOpenUpdateDialog: noop,
+        onOpenExternalUrl: noopUrl,
+        onOpenLogDir: noop,
+      }),
+    );
+    expect(availableHtml).toContain("AppImage");
+    expect(availableHtml).toContain("发现新版本 v0.2.0");
+    expect(availableHtml).toContain("查看更新");
+
+    const errorHtml = await renderInLocale(
+      "en-US",
+      createElement(AboutSettingsSectionView, {
+        hostInfo: makeHostInfo(),
+        autoCheckUpdates: true,
+        updateState: makeUpdateState({
+          status: "error",
+          errorContext: "check",
+          errorId: "DOOT-CHK-500",
+          message: "Manifest fetch timed out",
+          canRetry: true,
+        }),
+        actionPending: false,
+        desktopHost: true,
+        onToggleAutoCheckUpdates: noopBool,
+        onCheckForUpdates: noop,
+        onOpenUpdateDialog: noop,
+        onOpenExternalUrl: noopUrl,
+        onOpenLogDir: noop,
+      }),
+    );
+    expect(errorHtml).toContain("about-update-error");
+    expect(errorHtml).toContain("DOOT-CHK-500");
+    expect(errorHtml).toContain("Manifest fetch timed out");
+    expect(errorHtml).toContain("Retry check");
+  });
+
+  test("renders Linux .deb manual download guidance when inAppUpdateSupported is false", async () => {
+    const debHtml = await renderInLocale(
+      "zh-CN",
+      createElement(AboutSettingsSectionView, {
+        hostInfo: makeHostInfo({
+          platform: "linux",
+          logDir: "/home/u/.doot/logs",
+        }),
+        autoCheckUpdates: true,
+        updateState: makeUpdateState({
+          status: "available",
+          availableVersion: "0.2.0",
+          inAppUpdateSupported: false,
+          packagingKind: "deb",
+          downloadUrl: "https://github.com/Buktal/Doot/releases/tag/v0.2.0",
+        }),
+        actionPending: false,
+        desktopHost: true,
+        onToggleAutoCheckUpdates: noopBool,
+        onCheckForUpdates: noop,
+        onOpenUpdateDialog: noop,
+        onOpenExternalUrl: noopUrl,
+        onOpenLogDir: noop,
+      }),
+    );
+
+    expect(debHtml).toContain("DEB");
+    expect(debHtml).toContain("about-deb-manual-guidance");
+    expect(debHtml).toContain("前往下载安装包");
+  });
+});
+
+describe("SettingsSidebar About keywords", () => {
+  test("matches update, release, 更新, and 版本 to the about settings section", async () => {
+    await i18n.changeLanguage("en-US");
+    for (const query of ["update", "release"]) {
+      const ids = filterSettingsNavItems(query, (key) => i18n.t(key)).map(
+        (item) => item.id,
+      );
+      expect(ids).toContain("about");
+    }
+
+    await i18n.changeLanguage("zh-CN");
+    for (const query of ["更新", "版本"]) {
+      const ids = filterSettingsNavItems(query, (key) => i18n.t(key)).map(
+        (item) => item.id,
+      );
+      expect(ids).toContain("about");
+    }
+  });
+});

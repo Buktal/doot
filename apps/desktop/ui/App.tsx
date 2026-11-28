@@ -58,6 +58,11 @@ import {
 } from "@/features/terminal";
 import { type PrimedThreadSearch, ThreadView } from "@/features/threads";
 import {
+  UpdateStatusDialog,
+  useStartupUpdateCheck,
+  useUpdaterStore,
+} from "@/features/updater";
+import {
   WorkspaceChangesPane,
   WorkspaceFilesPane,
   WorkspaceSidePane,
@@ -92,6 +97,10 @@ function App() {
     (state) => state.toggleDrawerForWorkspace,
   );
   const theme = useShellStore((state) => state.settings.theme);
+  const autoCheckUpdates = useShellStore(
+    (state) => state.settings.autoCheckUpdates,
+  );
+  const updaterStatus = useUpdaterStore((state) => state.state.status);
   const onboardingDismissed = useShellStore(
     (state) => state.settings.onboardingDismissed,
   );
@@ -207,7 +216,35 @@ function App() {
     notifyMainWindowReady();
     void bootstrap();
     void useLifecycleStore.getState().loadStartupRecovery();
+    void useUpdaterStore.getState().hydrate();
   }, [bootstrap]);
+
+  // Subscribes to live desktop auto-updater state transitions and streaming progress events.
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void useUpdaterStore
+      .getState()
+      .subscribe()
+      .then((dispose) => {
+        if (active) {
+          unlisten = dispose;
+        } else {
+          dispose();
+        }
+      });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
+
+  // Performs a single 15-second delayed silent update check after startup settings hydrate.
+  useStartupUpdateCheck({
+    hydrated,
+    autoCheckUpdates,
+    updaterStatus,
+  });
 
   // Subscribes to desktop host exit confirmation and settling lifecycle events.
   useEffect(() => {
@@ -392,6 +429,7 @@ function App() {
         matched === "close-view" &&
         !store.aboutOpen &&
         !store.searchDialogOpen &&
+        !useUpdaterStore.getState().dialogOpen &&
         useLifecycleStore.getState().exitPrompt === null &&
         store.activeView === "settings"
       ) {
@@ -632,6 +670,7 @@ function App() {
         </div>
 
         <AboutDialog />
+        <UpdateStatusDialog />
         <ExitConfirmDialog />
         <ThreadSearchDialog />
         <GitWorkflowHost writeLeaseBusy={writeLeaseBusy} />

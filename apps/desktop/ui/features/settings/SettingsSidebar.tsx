@@ -108,7 +108,17 @@ const SETTINGS_NAV_ITEMS: readonly SettingsNavItem[] = [
     id: "about",
     group: "diagnostics",
     labelKey: "settings.navAbout",
-    keywords: ["version", "log", "diagnostics", "版本", "日志", "关于"],
+    keywords: [
+      "version",
+      "update",
+      "release",
+      "log",
+      "diagnostics",
+      "版本",
+      "更新",
+      "日志",
+      "关于",
+    ],
     icon: Info,
   },
 ];
