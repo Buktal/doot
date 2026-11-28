@@ -6,6 +6,7 @@
 import { FolderOpen, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import type { StoreApi, UseBoundStore } from "zustand";
 import type { Workspace, WorkspaceDirectoryEntry } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,6 +28,7 @@ import { useWorkspacePathActions } from "../useWorkspacePathActions";
 import {
   getWorkspaceFileEditorSlice,
   useWorkspaceFileEditorStore,
+  type WorkspaceFileEditorStoreState,
 } from "./fileEditorStore";
 import type { GitFileStatusKind } from "./fileTreeModel";
 import { useWorkspaceFileTree } from "./useWorkspaceFileTree";
@@ -36,6 +38,7 @@ import { WorkspaceFileTree } from "./WorkspaceFileTree";
 
 export interface WorkspaceFilesPaneProps {
   workspace: Workspace | null;
+  editorStore?: UseBoundStore<StoreApi<WorkspaceFileEditorStoreState>>;
   gitStatusByPath?: ReadonlyMap<string, GitFileStatusKind>;
   /** Optional Ticket #75 interception hook before closing an open (possibly dirty) file tab. */
   onRequestCloseTab?: (workspaceId: string, relativePath: string) => void;
@@ -44,6 +47,7 @@ export interface WorkspaceFilesPaneProps {
 // Mounts the workspace file explorer + multi-tab preview/editor split inside the right sibling workspace sheet.
 export function WorkspaceFilesPane({
   workspace,
+  editorStore = useWorkspaceFileEditorStore,
   gitStatusByPath,
   onRequestCloseTab,
 }: WorkspaceFilesPaneProps) {
@@ -51,12 +55,10 @@ export function WorkspaceFilesPane({
   const setNoticeMessage = useShellStore((state) => state.setNoticeMessage);
   const setErrorMessage = useShellStore((state) => state.setErrorMessage);
 
-  const fileTreeCollapsed = useWorkspaceFileEditorStore(
-    (state) => state.fileTreeCollapsed,
-  );
-  const byWorkspace = useWorkspaceFileEditorStore((state) => state.byWorkspace);
-  const openFileTab = useWorkspaceFileEditorStore((state) => state.openFileTab);
-  const setWorkspaceMetadata = useWorkspaceFileEditorStore(
+  const fileTreeCollapsed = editorStore((state) => state.fileTreeCollapsed);
+  const byWorkspace = editorStore((state) => state.byWorkspace);
+  const openFileTab = editorStore((state) => state.openFileTab);
+  const setWorkspaceMetadata = editorStore(
     (state) => state.setWorkspaceMetadata,
   );
 
@@ -105,7 +107,7 @@ export function WorkspaceFilesPane({
 
   const tree = useWorkspaceFileTree({
     workspace,
-    editorStore: useWorkspaceFileEditorStore,
+    editorStore,
     onSelectFile: handleSelectFile,
   });
 
@@ -256,6 +258,7 @@ export function WorkspaceFilesPane({
   const previewSection = (
     <WorkspaceFilePreviewPane
       workspace={workspace}
+      editorStore={editorStore}
       onRequestCloseTab={onRequestCloseTab}
       onNotice={setNoticeMessage}
       onError={setErrorMessage}
