@@ -1,0 +1,155 @@
+/**
+ * Pure formatting and view-model helpers for the desktop auto-updater UI.
+ * Keeps titlebar pill visibility, progress text, packaging labels, and external download URL resolution deterministic.
+ */
+import { DEFAULT_RELEASES_PAGE_URL } from "@/agent/runtimeConstants";
+import type {
+  DesktopUpdateDownloadProgress,
+  DesktopUpdateErrorContext,
+  DesktopUpdatePackagingKind,
+  DesktopUpdateState,
+  DesktopUpdateStatus,
+} from "@/agent/types";
+import { classifyExternalUrl } from "@/lib/externalUrl";
+
+const BYTES_PER_KIB = 1024;
+const BYTES_PER_MIB = 1024 * 1024;
+
+// Returns whether the restrained titlebar update pill should be rendered for the given status.
+export function shouldShowTitleBarUpdatePill(
+  status: DesktopUpdateStatus,
+): boolean {
+  return (
+    status === "available" ||
+    status === "downloading" ||
+    status === "downloaded"
+  );
+}
+
+// Returns whether the update dialog must stay non-dismissible while host settlement or install is running.
+export function isUpdateDialogLocked(status: DesktopUpdateStatus): boolean {
+  return status === "preparing" || status === "installing";
+}
+
+// Returns the target version string to display in the titlebar pill and update dialog header.
+export function resolveTargetUpdateVersion(
+  state: DesktopUpdateState,
+): string | null {
+  return state.downloadedVersion ?? state.availableVersion;
+}
+
+// Formats a host packaging kind into a concise badge label for Settings -> About and UpdateStatusDialog.
+export function formatPackagingKindLabel(
+  kind: DesktopUpdatePackagingKind,
+  translate: (key: string) => string,
+): string {
+  switch (kind) {
+    case "nsis":
+      return "NSIS";
+    case "dmg":
+      return "DMG";
+    case "appimage":
+      return "AppImage";
+    case "deb":
+      return "DEB";
+    case "dev":
+      return "Dev";
+    default:
+      return translate("updater.packagingUnknown");
+  }
+}
+
+// Formats a byte count into a human-readable KB or MB label for download progress display.
+export function formatDownloadBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
+  if (bytes < BYTES_PER_MIB) {
+    return `${Math.max(1, Math.round(bytes / BYTES_PER_KIB))} KB`;
+  }
+  return `${(bytes / BYTES_PER_MIB).toFixed(1)} MB`;
+}
+
+// Computes clamped progress percentage and formatted MB summary text for streaming update downloads.
+export function formatDownloadProgressSummary(
+  progress: DesktopUpdateDownloadProgress | null,
+): { percent: number; detailLabel: string | null } {
+  if (!progress) {
+    return { percent: 0, detailLabel: null };
+  }
+  const downloadedLabel = formatDownloadBytes(progress.downloadedBytes);
+  const derivedPercent =
+    progress.percent !== null
+      ? progress.percent
+      : progress.totalBytes && progress.totalBytes > 0
+        ? Math.round((progress.downloadedBytes / progress.totalBytes) * 100)
+        : null;
+  const clampedPercent =
+    derivedPercent !== null
+      ? Math.min(100, Math.max(0, Math.round(derivedPercent)))
+      : 0;
+
+  if (progress.totalBytes && progress.totalBytes > 0) {
+    const totalLabel = formatDownloadBytes(progress.totalBytes);
+    return {
+      percent: clampedPercent,
+      detailLabel: `${downloadedLabel} / ${totalLabel} (${clampedPercent}%)`,
+    };
+  }
+  if (derivedPercent !== null) {
+    return {
+      percent: clampedPercent,
+      detailLabel: `${downloadedLabel} (${clampedPercent}%)`,
+    };
+  }
+  return {
+    percent: 0,
+    detailLabel: downloadedLabel,
+  };
+}
+
+// Formats an ISO 8601 release timestamp into a localized date label, returning null when absent or invalid.
+export function formatReleaseDate(
+  isoDate: string | null,
+  locale: string,
+): string | null {
+  if (!isoDate || isoDate.trim().length === 0) return null;
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return null;
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    }).format(parsed);
+  } catch {
+    return parsed.toISOString().slice(0, 10);
+  }
+}
+
+// Resolves a safe external release download URL, falling back to Doot's official GitHub Releases page.
+export function resolveExternalDownloadUrl(state: DesktopUpdateState): string {
+  if (state.downloadUrl) {
+    const classified = classifyExternalUrl(state.downloadUrl);
+    if (classified.kind === "allowed") {
+      return classified.url;
+    }
+  }
+  return DEFAULT_RELEASES_PAGE_URL;
+}
+
+// Maps an updater failure context into its localized i18n message key.
+export function getUpdateErrorContextKey(
+  context: DesktopUpdateErrorContext | null,
+): string {
+  switch (context) {
+    case "check":
+      return "updater.errorContextCheck";
+    case "download":
+      return "updater.errorContextDownload";
+    case "verify":
+      return "updater.errorContextVerify";
+    case "install":
+      return "updater.errorContextInstall";
+    default:
+      return "updater.errorContextGeneric";
+  }
+}

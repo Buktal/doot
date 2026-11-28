@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useShellStore } from "@/features/shell/shellStore";
 import { WindowControls } from "@/features/shell/WindowControls";
+import { UpdateStatusButton } from "@/features/updater";
 import { formatShortcutKeys, getShortcutSpec } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
@@ -241,6 +242,8 @@ export function TitleBar({
             {threadChrome.extraActions}
           </div>
         )}
+
+        <UpdateStatusButton />
 
         <Tooltip>
           <TooltipTrigger

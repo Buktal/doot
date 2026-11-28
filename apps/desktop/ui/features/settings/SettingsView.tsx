@@ -5,7 +5,6 @@
 import {
   Check,
   ChevronDown,
-  FolderOpen,
   Monitor,
   Moon,
   Plus,
@@ -30,6 +29,7 @@ import { useShellStore } from "@/features/shell/shellStore";
 import { StorageQuotaCard } from "@/features/storage/StorageQuotaCard";
 import { APP_SHORTCUTS, formatShortcutKeys } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+import { AboutSettingsSection } from "./AboutSettingsSection";
 import { ArchiveManagementSection } from "./ArchiveManagementSection";
 import { TerminalShellSettingRow } from "./TerminalShellSettingRow";
 
@@ -168,7 +168,6 @@ export function SettingsView() {
   const settings = useShellStore((state) => state.settings);
   const hostInfo = useShellStore((state) => state.hostInfo);
   const setTheme = useShellStore((state) => state.setTheme);
-  const openLogDir = useShellStore((state) => state.openLogDir);
   const { anyProbing, recheckAll } = useProviderInstances();
   const [addInstanceOpen, setAddInstanceOpen] = useState(false);
 
@@ -303,51 +302,7 @@ export function SettingsView() {
           <ArchiveManagementSection headerSlot={<StorageQuotaCard />} />
         )}
 
-        {section === "about" && (
-          <>
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div className="flex flex-col gap-1.5">
-                <h1 className="text-ui-xl font-semibold tracking-tight text-foreground">
-                  {t("settings.aboutTitle")}
-                </h1>
-                <p className="text-ui-sm text-muted-foreground">
-                  {t("settings.aboutDescription")}
-                </p>
-              </div>
-              <Button
-                type="button"
-                disabled={!hostInfo.logDir}
-                onClick={() => void openLogDir()}
-                className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
-              >
-                <FolderOpen data-icon="inline-start" />
-                {t("settings.openLogDir")}
-              </Button>
-            </div>
-
-            <div className="flex flex-col divide-y divide-border-subtle rounded-xl border border-border-subtle bg-panel">
-              <div className="flex items-center justify-between gap-4 px-5 py-4">
-                <span className="text-ui-base text-muted-foreground">
-                  {t("settings.versionLabel")}
-                </span>
-                <span className="font-mono text-ui-sm tabular-nums text-foreground">
-                  v{hostInfo.version}
-                </span>
-              </div>
-              <div className="flex flex-col gap-1 px-5 py-4">
-                <span className="text-ui-base text-muted-foreground">
-                  {t("settings.logDirLabel")}
-                </span>
-                <span
-                  title={hostInfo.logDir ?? undefined}
-                  className="truncate font-mono text-ui-sm text-foreground"
-                >
-                  {hostInfo.logDir ?? t("settings.logDirUnavailable")}
-                </span>
-              </div>
-            </div>
-          </>
-        )}
+        {section === "about" && <AboutSettingsSection />}
       </div>
     </div>
   );
