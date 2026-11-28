@@ -1,13 +1,11 @@
 //! Unit tests for SQLite session store migrations (v0/v2 -> v3), version safety, workspace caps,
 //! turn item preview bounds, execution plan persistence, and on-demand detail retrieval.
 
-use super::{
-    migrations::MIGRATIONS,
-    threads::SQLITE_AUTO_VACUUM_INCREMENTAL,
-    *,
-};
+use super::{migrations::MIGRATIONS, threads::SQLITE_AUTO_VACUUM_INCREMENTAL, *};
 use crate::{
-    model::{InteractionRequest, PlanStep, PlanStepStatus, ThreadSnapshot, ToolCallStatus, ToolKind},
+    model::{
+        InteractionRequest, PlanStep, PlanStepStatus, ThreadSnapshot, ToolCallStatus, ToolKind,
+    },
     turn::terminal::{
         MAX_SNAPSHOT_PREVIEW_BYTES, MAX_STRUCTURED_ITEM_BYTES, MAX_TOOL_OUTPUT_BYTES,
     },
@@ -853,13 +851,28 @@ fn migrates_v4_database_to_v5_and_reconciles_queued_turns_on_startup() {
         conn.execute(
             "INSERT INTO turns (thread_id, id, prompt, response, status, started_at, completed_at)
              VALUES (?, ?, ?, ?, ?, ?, ?)",
-            params![thread_id, completed_turn, "hello", "world", "completed", 110_i64, 150_i64],
+            params![
+                thread_id,
+                completed_turn,
+                "hello",
+                "world",
+                "completed",
+                110_i64,
+                150_i64
+            ],
         )
         .unwrap();
         conn.execute(
             "INSERT INTO turns (thread_id, id, prompt, response, status, started_at)
              VALUES (?, ?, ?, ?, ?, ?)",
-            params![thread_id, queued_turn, "pending edit", "", "queued", 180_i64],
+            params![
+                thread_id,
+                queued_turn,
+                "pending edit",
+                "",
+                "queued",
+                180_i64
+            ],
         )
         .unwrap();
     }

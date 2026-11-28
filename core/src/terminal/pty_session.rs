@@ -560,7 +560,8 @@ impl SessionHandle {
                     let mut batch = decoder.decode(&first);
                     let deadline = Instant::now() + batch_window;
                     while batch.len() < TERMINAL_MICRO_BATCH_MAX_BYTES {
-                        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                        let Some(remaining) = deadline.checked_duration_since(Instant::now())
+                        else {
                             break;
                         };
                         match raw_rx.recv_timeout(remaining) {

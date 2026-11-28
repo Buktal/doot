@@ -290,7 +290,7 @@ impl AgentRuntime {
         let secret_values = settings.runtime.secret_values.clone();
         let mut status = self.provider(&settings.provider)?.probe(settings).await;
         if let ProviderStatus::Unavailable { reason, .. } = &mut status {
-            let scrubbed = crate::turn::failure::redact_secrets_with_values(reason, &secret_values);
+            let scrubbed = crate::redaction::redact_secrets_with_values(reason, &secret_values);
             let id = diagnostics::failure(diagnostics::stage::PROVIDER, "Provider 探测不可用");
             *reason = diagnostics::numbered_message(scrubbed, id);
         }

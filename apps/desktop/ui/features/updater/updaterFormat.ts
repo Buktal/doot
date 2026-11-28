@@ -125,12 +125,22 @@ export function formatReleaseDate(
   }
 }
 
-// Resolves a safe external release download URL, falling back to Doot's official GitHub Releases page.
+// Resolves a safe external release download URL, routing manual Linux `.deb` installs to the release tag page instead of `.AppImage`.
 export function resolveExternalDownloadUrl(state: DesktopUpdateState): string {
+  const isManualDeb =
+    !state.inAppUpdateSupported && state.packagingKind === "deb";
   if (state.downloadUrl) {
     const classified = classifyExternalUrl(state.downloadUrl);
-    if (classified.kind === "allowed") {
+    const pointsToAppImage = /\.appimage(?:[?#].*)?$/i.test(state.downloadUrl);
+    if (classified.kind === "allowed" && !(isManualDeb && pointsToAppImage)) {
       return classified.url;
+    }
+  }
+  if (isManualDeb) {
+    const targetVersion = resolveTargetUpdateVersion(state)?.replace(/^v/i, "");
+    if (targetVersion && targetVersion.trim().length > 0) {
+      const releasesRoot = DEFAULT_RELEASES_PAGE_URL.replace(/\/latest$/, "");
+      return `${releasesRoot}/tag/v${targetVersion.trim()}`;
     }
   }
   return DEFAULT_RELEASES_PAGE_URL;

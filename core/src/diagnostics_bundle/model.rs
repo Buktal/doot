@@ -138,7 +138,36 @@ pub struct DiagnosticSettingsSnapshot {
     pub default_provider_instance_id: Option<String>,
     pub onboarding_dismissed: bool,
     pub terminal_shell: Option<String>,
+    pub auto_check_updates: bool,
     pub provider_instance_count: usize,
+}
+
+/// Secret-free probe readiness summary recorded for one provider instance inside `providers.redacted.json`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticProviderProbeSummary {
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_state: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diagnostic_codes: Vec<String>,
+}
+
+impl Default for DiagnosticProviderProbeSummary {
+    /// Defaults to `"not_probed"` when the instance has not yet been probed in the current session.
+    fn default() -> Self {
+        Self {
+            status: "not_probed".to_string(),
+            version: None,
+            auth_state: None,
+            reason: None,
+            diagnostic_codes: Vec::new(),
+        }
+    }
 }
 
 /// Whitelisted environment variable metadata for one provider instance.
@@ -172,6 +201,8 @@ pub struct DiagnosticProviderSnapshot {
     pub launch_args: Vec<String>,
     pub custom_models: Vec<String>,
     pub environment: Vec<DiagnosticProviderEnvSnapshot>,
+    #[serde(default)]
+    pub probe_summary: DiagnosticProviderProbeSummary,
 }
 
 /// Host-decoupled input structure consumed by `DiagnosticBundleBuilder::build`.

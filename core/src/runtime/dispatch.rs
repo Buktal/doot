@@ -135,7 +135,10 @@ impl State {
                 conn.supports_hot_switch_model = capabilities.hot_switch_model;
                 conn.supports_hot_switch_permission = capabilities.hot_switch_permission;
             }
-            self.broadcast_change(thread_id, ThreadChange::CapabilitiesUpdated { capabilities })?;
+            self.broadcast_change(
+                thread_id,
+                ThreadChange::CapabilitiesUpdated { capabilities },
+            )?;
             return Ok(());
         }
         let Some(turn) = connection.turn else {

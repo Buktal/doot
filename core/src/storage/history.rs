@@ -237,16 +237,13 @@ impl Store {
         policy: HistoryPagePolicy,
     ) -> Result<ThreadHistoryPage, RuntimeError> {
         let _ = self.thread(thread_id)?;
-        let target_sql = format!(
-            "SELECT rowid, {TURN_COLUMNS} FROM turns WHERE thread_id = ? AND id = ?"
-        );
+        let target_sql =
+            format!("SELECT rowid, {TURN_COLUMNS} FROM turns WHERE thread_id = ? AND id = ?");
         let target_row: Option<(i64, Turn)> = self
             .connection
-            .query_row(
-                &target_sql,
-                params![thread_id, target_turn_id],
-                |row| Ok((row.get(0)?, read_turn(row)?)),
-            )
+            .query_row(&target_sql, params![thread_id, target_turn_id], |row| {
+                Ok((row.get(0)?, read_turn(row)?))
+            })
             .optional()?;
         let Some((target_rowid, target_raw)) = target_row else {
             return Err(RuntimeError::TurnNotFound);

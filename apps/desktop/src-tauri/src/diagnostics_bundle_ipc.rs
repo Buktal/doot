@@ -1,21 +1,25 @@
 //! Desktop host Tauri IPC commands for offline redacted diagnostic bundle preview and atomic `.zip` export.
-//! Strictly offline (zero network calls), guarded by `require_main_window`, and drops transient secrets immediately.
+//! Strictly offline (zero network calls), guarded by `require_main_window`, caches the exact previewed `.zip`
+//! for atomic export (bounded to one archive <= 10 MiB), and drops transient secrets immediately.
 
 use std::{
+    collections::HashMap,
     fs::{self, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use doot_agent_runtime::{
     AgentRuntime, BuiltDiagnosticBundle, DIAGNOSTIC_BUNDLE_MAX_BYTES, DiagnosticBundleBuilder,
     DiagnosticBundleExportResult, DiagnosticBundleInput, DiagnosticBundlePreview,
-    DiagnosticProviderEnvSnapshot, DiagnosticProviderSnapshot, DiagnosticSettingsSnapshot,
+    DiagnosticProviderEnvSnapshot, DiagnosticProviderProbeSummary, DiagnosticProviderSnapshot,
+    DiagnosticSettingsSnapshot,
     diagnostics::{self, numbered_message, stage},
-    model::{ProviderDriverConfig, ProviderInstanceConfig},
+    model::{DesktopUpdatePackagingKind, ProviderDriverConfig, ProviderInstanceConfig},
 };
+use doot_provider_api::{ProviderAuthStatus, ProviderStatus};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::sync::oneshot;
@@ -27,27 +31,149 @@ use crate::{
     secrets::InstanceSecretStore,
     settings::{DesktopSettings, LanguagePreference, SettingsStore, ThemePreference},
     startup::require_main_window,
+    updater::packaging::detect_packaging,
 };
 
-/// Generates an in-memory redacted diagnostic bundle preview without writing any user-facing export file.
+/// Single-slot bounded cache retaining the exact `.zip` bytes (`<= 10 MiB`) built for the active preview dialog.
+/// Cleared immediately after a successful export or overwritten on the next preview refresh.
+#[derive(Default)]
+pub struct DiagnosticBundlePreviewCache {
+    cached: Mutex<Option<BuiltDiagnosticBundle>>,
+}
+
+impl DiagnosticBundlePreviewCache {
+    /// Stores the latest built diagnostic bundle, replacing any previous preview archive.
+    pub(crate) fn store(&self, built: BuiltDiagnosticBundle) {
+        let mut guard = self
+            .cached
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = Some(built);
+    }
+
+    /// Clones the currently previewed bundle so a cancelled save dialog can still retry exporting the exact preview.
+    pub(crate) fn snapshot(&self) -> Option<(DiagnosticBundlePreview, Vec<u8>)> {
+        let guard = self
+            .cached
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard
+            .as_ref()
+            .map(|built| (built.preview.clone(), built.zip_bytes.clone()))
+    }
+
+    /// Clears the cached preview archive to release memory after a completed export.
+    pub(crate) fn clear(&self) {
+        let mut guard = self
+            .cached
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = None;
+    }
+}
+
+/// Session-scoped in-memory cache storing secret-free provider probe summaries for `providers.redacted.json`.
+#[derive(Default)]
+pub struct ProviderProbeSummaryCache {
+    summaries: Mutex<HashMap<String, DiagnosticProviderProbeSummary>>,
+}
+
+impl ProviderProbeSummaryCache {
+    /// Records the latest redacted probe summary for `instance_id` after `agent_probe_instance` completes.
+    pub(crate) fn record(&self, instance_id: &str, status: &ProviderStatus) {
+        let summary = summarize_provider_status(status);
+        let mut guard = self
+            .summaries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.insert(instance_id.to_string(), summary);
+    }
+
+    /// Returns the cached probe summary for `instance_id`, or `"not_probed"` if never probed this session.
+    pub(crate) fn get(&self, instance_id: &str) -> DiagnosticProviderProbeSummary {
+        let guard = self
+            .summaries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.get(instance_id).cloned().unwrap_or_default()
+    }
+}
+
+/// Projects a live `ProviderStatus` into a secret-free `DiagnosticProviderProbeSummary` (dropping account identifiers).
+pub(crate) fn summarize_provider_status(status: &ProviderStatus) -> DiagnosticProviderProbeSummary {
+    match status {
+        ProviderStatus::Available {
+            version,
+            auth,
+            diagnostics: items,
+            ..
+        } => {
+            let (auth_state, reason) = match auth {
+                ProviderAuthStatus::Authenticated { .. } => ("authenticated", None),
+                ProviderAuthStatus::Unauthenticated { detail } => {
+                    ("unauthenticated", detail.clone())
+                }
+                ProviderAuthStatus::Unknown { detail } => ("unknown", detail.clone()),
+            };
+            DiagnosticProviderProbeSummary {
+                status: "available".to_string(),
+                version: Some(version.clone()),
+                auth_state: Some(auth_state.to_string()),
+                reason,
+                diagnostic_codes: items
+                    .as_ref()
+                    .map(|list| list.iter().map(|item| item.code.clone()).collect())
+                    .unwrap_or_default(),
+            }
+        }
+        ProviderStatus::Unavailable {
+            reason,
+            diagnostics: items,
+        } => DiagnosticProviderProbeSummary {
+            status: "unavailable".to_string(),
+            version: None,
+            auth_state: None,
+            reason: Some(reason.clone()),
+            diagnostic_codes: items
+                .as_ref()
+                .map(|list| list.iter().map(|item| item.code.clone()).collect())
+                .unwrap_or_default(),
+        },
+    }
+}
+
+/// Generates an in-memory redacted diagnostic bundle preview and caches its exact `.zip` bytes for export.
 #[tauri::command]
 pub async fn shell_preview_diagnostic_bundle(
     window: WebviewWindow,
     runtime: State<'_, AgentRuntime>,
+    cache: State<'_, DiagnosticBundlePreviewCache>,
 ) -> Result<DiagnosticBundlePreview, String> {
     require_main_window(&window).map_err(str::to_string)?;
     let built = build_host_diagnostic_bundle(window.app_handle(), runtime.inner()).await?;
-    Ok(built.preview)
+    let preview = built.preview.clone();
+    cache.store(built);
+    Ok(preview)
 }
 
-/// Builds a redacted diagnostic `.zip`, prompts for a native Save path, and writes the archive atomically offline.
+/// Prompts for a native Save path and atomically writes the exact previewed redacted diagnostic `.zip` offline.
 #[tauri::command]
 pub async fn shell_export_diagnostic_bundle(
     window: WebviewWindow,
     runtime: State<'_, AgentRuntime>,
+    cache: State<'_, DiagnosticBundlePreviewCache>,
 ) -> Result<DiagnosticBundleExportResult, String> {
     require_main_window(&window).map_err(str::to_string)?;
-    let built = build_host_diagnostic_bundle(window.app_handle(), runtime.inner()).await?;
+    let (preview, zip_bytes) = match cache.snapshot() {
+        Some(cached) => cached,
+        None => {
+            let built = build_host_diagnostic_bundle(window.app_handle(), runtime.inner()).await?;
+            let preview = built.preview.clone();
+            let bytes = built.zip_bytes.clone();
+            cache.store(built);
+            (preview, bytes)
+        }
+    };
 
     let (tx, rx) = oneshot::channel();
     window
@@ -55,7 +181,7 @@ pub async fn shell_export_diagnostic_bundle(
         .dialog()
         .file()
         .set_parent(&window)
-        .set_file_name(&built.preview.suggested_file_name)
+        .set_file_name(&preview.suggested_file_name)
         .add_filter("ZIP Archive", &["zip"])
         .save_file(move |selection| {
             let _ = tx.send(selection);
@@ -71,16 +197,15 @@ pub async fn shell_export_diagnostic_bundle(
             saved: false,
             file_path: None,
             bytes_written: 0,
-            truncated: built.preview.truncated,
-            included_events: built.preview.included_events,
-            omitted_events: built.preview.omitted_events,
+            truncated: preview.truncated,
+            included_events: preview.included_events,
+            omitted_events: preview.omitted_events,
         });
     };
 
-    let bytes = built.zip_bytes;
-    let bytes_written = bytes.len() as u64;
+    let bytes_written = zip_bytes.len() as u64;
     let write_target = target_path.clone();
-    tokio::task::spawn_blocking(move || write_zip_atomically(&write_target, &bytes))
+    tokio::task::spawn_blocking(move || write_zip_atomically(&write_target, &zip_bytes))
         .await
         .map_err(|_| {
             let error_id = diagnostics::failure(stage::DIAGNOSTICS, "诊断包写入任务异常中止");
@@ -94,14 +219,15 @@ pub async fn shell_export_diagnostic_bundle(
             )
         })?;
 
+    cache.clear();
     diagnostics::info(stage::DIAGNOSTICS, "已离线导出脱敏诊断包");
     Ok(DiagnosticBundleExportResult {
         saved: true,
         file_path: Some(target_path.to_string_lossy().into_owned()),
         bytes_written,
-        truncated: built.preview.truncated,
-        included_events: built.preview.included_events,
-        omitted_events: built.preview.omitted_events,
+        truncated: preview.truncated,
+        included_events: preview.included_events,
+        omitted_events: preview.omitted_events,
     })
 }
 
@@ -129,6 +255,19 @@ async fn build_host_diagnostic_bundle(
         .state::<Arc<InstanceSecretStore>>()
         .collect_all_secret_values(&owned_refs);
 
+    let probe_cache = app.try_state::<ProviderProbeSummaryCache>();
+    let providers: Vec<DiagnosticProviderSnapshot> = settings_snapshot
+        .provider_instances
+        .values()
+        .map(|instance| {
+            let probe_summary = probe_cache
+                .as_ref()
+                .map(|cache| cache.get(&instance.id))
+                .unwrap_or_default();
+            build_provider_snapshot(instance, probe_summary)
+        })
+        .collect();
+
     let workspace_roots: Vec<PathBuf> = runtime
         .workspaces()
         .await
@@ -147,7 +286,7 @@ async fn build_host_diagnostic_bundle(
         run_id,
         os: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),
-        packaging: detect_packaging_kind().to_string(),
+        packaging: packaging_kind_label(detect_packaging(false).kind).to_string(),
         generated_at_ms,
         home_dir: resolve_user_home_dir(),
         log_dir,
@@ -155,11 +294,7 @@ async fn build_host_diagnostic_bundle(
         workspace_roots,
         known_secrets,
         settings: build_settings_snapshot(&settings_snapshot),
-        providers: settings_snapshot
-            .provider_instances
-            .values()
-            .map(build_provider_snapshot)
-            .collect(),
+        providers,
         max_bytes: DIAGNOSTIC_BUNDLE_MAX_BYTES,
     };
 
@@ -206,30 +341,15 @@ pub(crate) fn write_zip_atomically(target: &Path, bytes: &[u8]) -> io::Result<()
     Ok(())
 }
 
-/// Identifies the current desktop packaging format (`dev`, `nsis`, `dmg`, `appimage`, or `deb`).
-fn detect_packaging_kind() -> &'static str {
-    if cfg!(debug_assertions) {
-        return "dev";
-    }
-    #[cfg(target_os = "windows")]
-    {
-        "nsis"
-    }
-    #[cfg(target_os = "macos")]
-    {
-        "dmg"
-    }
-    #[cfg(target_os = "linux")]
-    {
-        if std::env::var_os("APPIMAGE").is_some() {
-            "appimage"
-        } else {
-            "deb"
-        }
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    {
-        "unknown"
+/// Maps the shared updater `DesktopUpdatePackagingKind` classifier into the `environment.json` string label.
+fn packaging_kind_label(kind: DesktopUpdatePackagingKind) -> &'static str {
+    match kind {
+        DesktopUpdatePackagingKind::Nsis => "nsis",
+        DesktopUpdatePackagingKind::Dmg => "dmg",
+        DesktopUpdatePackagingKind::Appimage => "appimage",
+        DesktopUpdatePackagingKind::Deb => "deb",
+        DesktopUpdatePackagingKind::Dev => "dev",
+        DesktopUpdatePackagingKind::Unknown => "unknown",
     }
 }
 
@@ -269,12 +389,16 @@ fn build_settings_snapshot(settings: &DesktopSettings) -> DiagnosticSettingsSnap
         default_provider_instance_id: settings.default_provider_instance_id.clone(),
         onboarding_dismissed: settings.onboarding_dismissed,
         terminal_shell: settings.terminal_shell.clone(),
+        auto_check_updates: settings.auto_check_updates,
         provider_instance_count: settings.provider_instances.len(),
     }
 }
 
-/// Projects one `ProviderInstanceConfig` into a secret-free `DiagnosticProviderSnapshot`.
-fn build_provider_snapshot(instance: &ProviderInstanceConfig) -> DiagnosticProviderSnapshot {
+/// Projects one `ProviderInstanceConfig` and its latest probe summary into a secret-free `DiagnosticProviderSnapshot`.
+fn build_provider_snapshot(
+    instance: &ProviderInstanceConfig,
+    probe_summary: DiagnosticProviderProbeSummary,
+) -> DiagnosticProviderSnapshot {
     let executable_path;
     let mut home_path = None;
     let mut shadow_home_path = None;
@@ -360,6 +484,7 @@ fn build_provider_snapshot(instance: &ProviderInstanceConfig) -> DiagnosticProvi
         launch_args,
         custom_models,
         environment,
+        probe_summary,
     }
 }
 
@@ -369,6 +494,7 @@ mod tests {
     use doot_agent_runtime::model::{
         OpenCodeInstanceConfig, ProviderDriverKind, ProviderEnvVarEntry,
     };
+    use doot_provider_api::{ProviderDiagnosticItem, ProviderDiagnosticSeverity};
 
     /// Verifies atomic `.zip` write replaces existing files cleanly and leaves zero `.tmp` residue on success or failure.
     #[test]
@@ -379,20 +505,16 @@ mod tests {
         write_zip_atomically(&target, b"PK\x03\x04first").unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"PK\x03\x04first");
 
-        // Overwrite atomically.
         write_zip_atomically(&target, b"PK\x03\x04second").unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"PK\x03\x04second");
 
-        // Failing rename (target is an existing directory) must clean up temp sibling file.
         let blocking_dir = dir.path().join("cannot-overwrite-dir");
         fs::create_dir_all(&blocking_dir).unwrap();
         assert!(write_zip_atomically(&blocking_dir, b"PK\x03\x04fail").is_err());
 
-        // Failing open into a missing parent directory must error cleanly without creating target or `.tmp`.
         let missing_parent_target = dir.path().join("missing-dir").join("aborted.zip");
         assert!(write_zip_atomically(&missing_parent_target, b"PK\x03\x04aborted").is_err());
         assert!(!missing_parent_target.exists());
-        // Previously committed archive stays intact after unrelated interrupted writes.
         assert_eq!(fs::read(&target).unwrap(), b"PK\x03\x04second");
 
         let leftovers: Vec<_> = fs::read_dir(dir.path())
@@ -406,7 +528,56 @@ mod tests {
         );
     }
 
-    /// Verifies `build_provider_snapshot` strips sensitive env values and secret references while keeping safe flags.
+    /// Verifies `DiagnosticBundlePreviewCache` serves the exact previewed `.zip` bytes until cleared.
+    #[test]
+    fn preview_cache_preserves_exact_previewed_zip_bytes_across_log_mutations() {
+        let dir = tempfile::tempdir().unwrap();
+        let log_dir = dir.path().join("logs");
+        fs::create_dir_all(&log_dir).unwrap();
+        fs::write(
+            log_dir.join("doot.log"),
+            r#"{"timestamp_ms":1764315000000,"level":"INFO","summary":"before preview"}"#,
+        )
+        .unwrap();
+
+        let input = DiagnosticBundleInput {
+            app_version: "0.1.0".to_string(),
+            run_id: "run-1".to_string(),
+            os: "windows".to_string(),
+            arch: "x86_64".to_string(),
+            packaging: "nsis".to_string(),
+            generated_at_ms: 1_764_315_900_000,
+            home_dir: None,
+            log_dir: Some(log_dir.clone()),
+            log_failure_id: None,
+            workspace_roots: vec![],
+            known_secrets: vec![],
+            settings: DiagnosticSettingsSnapshot::default(),
+            providers: vec![],
+            max_bytes: DIAGNOSTIC_BUNDLE_MAX_BYTES,
+        };
+        let built = DiagnosticBundleBuilder::build(input).unwrap();
+        let expected_bytes = built.zip_bytes.clone();
+
+        let cache = DiagnosticBundlePreviewCache::default();
+        cache.store(built);
+
+        // Mutate disk logs after preview; export snapshot must still return the exact previewed bytes.
+        fs::write(
+            log_dir.join("doot.log"),
+            r#"{"timestamp_ms":1764315999000,"level":"ERROR","summary":"after preview mutation"}"#,
+        )
+        .unwrap();
+
+        let (preview, exported_bytes) = cache.snapshot().expect("cached preview present");
+        assert_eq!(preview.included_events, 1);
+        assert_eq!(exported_bytes, expected_bytes);
+
+        cache.clear();
+        assert!(cache.snapshot().is_none());
+    }
+
+    /// Verifies `build_provider_snapshot` and `ProviderProbeSummaryCache` strip secrets and personal account identifiers.
     #[test]
     fn provider_snapshot_never_exposes_secret_refs_or_sensitive_env_values() {
         let instance = ProviderInstanceConfig {
@@ -441,12 +612,43 @@ mod tests {
             last_reasoning_effort: None,
         };
 
-        let snap = build_provider_snapshot(&instance);
+        let probe_cache = ProviderProbeSummaryCache::default();
+        assert_eq!(probe_cache.get(&instance.id).status, "not_probed");
+        probe_cache.record(
+            &instance.id,
+            &ProviderStatus::Available {
+                version: "1.2.0".to_string(),
+                executable_path: Some(PathBuf::from("/Users/secretuser/bin/opencode")),
+                auth: ProviderAuthStatus::Authenticated {
+                    label: Some("OAuth".to_string()),
+                    account: Some("alice@private-corp.com".to_string()),
+                },
+                diagnostics: Some(vec![ProviderDiagnosticItem {
+                    code: "cli_ready".to_string(),
+                    severity: ProviderDiagnosticSeverity::Info,
+                    summary: "ready".to_string(),
+                    detail: None,
+                }]),
+                capabilities: None,
+            },
+        );
+
+        let snap = build_provider_snapshot(&instance, probe_cache.get(&instance.id));
         assert!(snap.has_server_password);
+        assert_eq!(snap.probe_summary.status, "available");
+        assert_eq!(snap.probe_summary.version.as_deref(), Some("1.2.0"));
+        assert_eq!(
+            snap.probe_summary.auth_state.as_deref(),
+            Some("authenticated")
+        );
+        assert_eq!(snap.probe_summary.diagnostic_codes, vec!["cli_ready"]);
+
         let serialized = serde_json::to_string(&snap).unwrap();
         assert!(!serialized.contains("should-never-appear"));
         assert!(!serialized.contains("sec_0123456789abcdef"));
         assert!(!serialized.contains("sec_fedcba9876543210"));
+        assert!(!serialized.contains("alice@private-corp.com"));
+        assert!(!serialized.contains("/Users/secretuser"));
         assert!(serialized.contains("HTTP_PROXY"));
     }
 }

@@ -258,11 +258,12 @@ impl UpdateTransport for LoopbackHttpMinisignTransport {
         })
     }
 
-    /// Streams artifact bytes from the real loopback HTTP server and enforces Ed25519 verification.
+    /// Streams artifact bytes from the real loopback HTTP server, aborting before full buffering on over-limit payloads and enforcing Ed25519 verification.
     fn download_and_verify<'a>(
         &'a self,
         update: &'a DiscoveredUpdate,
         allow_loopback_http: bool,
+        max_payload_bytes: u64,
         on_progress: DownloadProgressCallback,
     ) -> BoxFuture<'a, Result<Vec<u8>, UpdaterBackendError>> {
         Box::pin(async move {
@@ -284,12 +285,22 @@ impl UpdateTransport for LoopbackHttpMinisignTransport {
                 )));
             }
             let total_len = response.content_length();
+            if total_len.is_some_and(|total| total > max_payload_bytes) {
+                return Err(UpdaterBackendError::Download(
+                    "更新包体积超过安全上限".into(),
+                ));
+            }
             let mut buffer = Vec::new();
             while let Some(chunk) = response
                 .chunk()
                 .await
                 .map_err(|err| UpdaterBackendError::Download(err.to_string()))?
             {
+                if (buffer.len() as u64).saturating_add(chunk.len() as u64) > max_payload_bytes {
+                    return Err(UpdaterBackendError::Download(
+                        "更新包体积超过安全上限".into(),
+                    ));
+                }
                 buffer.extend_from_slice(&chunk);
                 on_progress(buffer.len() as u64, total_len);
             }
@@ -906,6 +917,10 @@ async fn rejects_downgrades_recovers_on_install_failure_and_supports_deb_check_o
     assert_eq!(deb_check.status, DesktopUpdateStatus::Available);
     assert!(!deb_check.in_app_update_supported);
     assert_eq!(deb_check.packaging_kind, DesktopUpdatePackagingKind::Deb);
+    assert_eq!(
+        deb_check.download_url.as_deref(),
+        Some("https://github.com/Buktal/Doot/releases/tag/v0.2.0")
+    );
     let deb_download = deb_service.download_update().await;
     assert_eq!(deb_download.status, DesktopUpdateStatus::Available);
     assert_eq!(deb_download.downloaded_version, None);

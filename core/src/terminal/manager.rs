@@ -136,7 +136,9 @@ impl TerminalManager {
         .await
         {
             Ok(result) => result,
-            Err(_) => Err(RuntimeError::TerminalSpawnFailed("终端启动任务异常中止".into())),
+            Err(_) => Err(RuntimeError::TerminalSpawnFailed(
+                "终端启动任务异常中止".into(),
+            )),
         };
 
         match spawn_result {
@@ -274,7 +276,9 @@ impl TerminalManager {
         .await
         {
             Ok(result) => result,
-            Err(_) => Err(RuntimeError::TerminalSpawnFailed("终端重启任务异常中止".into())),
+            Err(_) => Err(RuntimeError::TerminalSpawnFailed(
+                "终端重启任务异常中止".into(),
+            )),
         };
 
         match spawn_result {

@@ -12,9 +12,11 @@ import {
 } from "@/agent/preview";
 import { AUTO_UPDATE_STARTUP_DELAY_MS } from "@/agent/runtimeConstants";
 import type { DesktopUpdateState, RuntimeExitSummary } from "@/agent/types";
+import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import {
   formatDownloadBytes,
   formatDownloadProgressSummary,
+  resolveExternalDownloadUrl,
   shouldShowTitleBarUpdatePill,
 } from "./updaterFormat";
 import {
@@ -434,5 +436,58 @@ describe("updaterFormat helpers", () => {
       percent: 0,
       detailLabel: "3.5 MB",
     });
+  });
+
+  test("routes Linux .deb manual downloads to the GitHub Release tag page instead of .AppImage", () => {
+    expect(
+      resolveExternalDownloadUrl(
+        makeUpdateState({
+          status: "available",
+          availableVersion: "0.2.0",
+          inAppUpdateSupported: false,
+          packagingKind: "deb",
+          downloadUrl:
+            "https://github.com/Buktal/Doot/releases/download/v0.2.0/Doot_0.2.0_amd64.AppImage",
+        }),
+      ),
+    ).toBe("https://github.com/Buktal/Doot/releases/tag/v0.2.0");
+  });
+
+  test("clears frontend exitSettling lock when update install fails and recovers", async () => {
+    useLifecycleStore.setState({ exitSettling: false, exitPrompt: null });
+    useLifecycleStore.getState().markExitSettling();
+    expect(useLifecycleStore.getState().exitSettling).toBe(true);
+
+    useUpdaterStore.getState().applyUpdateState(
+      makeUpdateState({
+        status: "installing",
+        availableVersion: "0.2.0",
+        downloadedVersion: "0.2.0",
+        inAppUpdateSupported: true,
+        packagingKind: "nsis",
+      }),
+    );
+    useUpdaterStore.getState().applyUpdateState(
+      makeUpdateState({
+        status: "downloaded",
+        availableVersion: "0.2.0",
+        downloadedVersion: "0.2.0",
+        inAppUpdateSupported: true,
+        packagingKind: "nsis",
+        errorContext: "install",
+        errorId: "DOOT-INST-404",
+        message: "Installer failed to launch",
+        canRetry: true,
+      }),
+    );
+
+    expect(useLifecycleStore.getState().exitSettling).toBe(false);
+    useLifecycleStore.getState().openExitPrompt({
+      shuttingDown: false,
+      activeTurns: [],
+      pendingInteractions: [],
+    });
+    await useLifecycleStore.getState().cancelExit();
+    expect(useLifecycleStore.getState().exitPrompt).toBeNull();
   });
 });

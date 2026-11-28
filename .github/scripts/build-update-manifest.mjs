@@ -3,11 +3,10 @@
  * across all four supported desktop release targets, failing closed on any missing
  * platform artifact, invalid minisign Ed25519 signature, checksum mismatch, or collision.
  */
-import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { computeFileSha256 } from "./release-utils.mjs";
 
 const SEMVER_PATTERN =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -156,15 +155,6 @@ export function validateMinisignSignature(rawSignature) {
   }
 
   return { valid: true, normalized, reason: null };
-}
-
-// Computes the lowercase SHA-256 hex digest for a file stream.
-async function computeFileSha256(filePath) {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(filePath)) {
-    hash.update(chunk);
-  }
-  return hash.digest("hex");
 }
 
 // Parses a SHA256SUMS file into a Map<filename, lowercaseHexDigest>.

@@ -13,7 +13,11 @@ use std::{
 
 use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
-use crate::turn::terminal::truncate_utf8_head;
+use crate::{
+    redaction::{REDACTED_MARKER, is_sensitive_key},
+    time::format_utc_compact_timestamp,
+    turn::terminal::truncate_utf8_head,
+};
 
 use self::{
     logs::{LogPriority, RedactedLogRecord, collect_redacted_log_records},
@@ -26,8 +30,8 @@ pub use self::model::{
     DiagnosticBundleError, DiagnosticBundleExportResult, DiagnosticBundleFileEntry,
     DiagnosticBundleFileExcerpt, DiagnosticBundleInput, DiagnosticBundleManifest,
     DiagnosticBundlePreview, DiagnosticBundleRedactionSummary, DiagnosticBundleTimeRange,
-    DiagnosticEnvironmentReport, DiagnosticProviderEnvSnapshot, DiagnosticProviderSnapshot,
-    DiagnosticSettingsSnapshot,
+    DiagnosticEnvironmentReport, DiagnosticProviderEnvSnapshot, DiagnosticProviderProbeSummary,
+    DiagnosticProviderSnapshot, DiagnosticSettingsSnapshot,
 };
 
 /// Static base JSON payloads packaged alongside `manifest.json` and `logs/*.jsonl`.
@@ -47,6 +51,15 @@ struct SelectionStats {
     omitted_error_warn: u64,
     omitted_info: u64,
     time_range: Option<DiagnosticBundleTimeRange>,
+}
+
+/// Shared immutable inputs bundled during size-budgeted `.zip` packing.
+struct PackContext<'a> {
+    input: &'a DiagnosticBundleInput,
+    static_payloads: &'a StaticPayloads,
+    all_records: &'a [RedactedLogRecord],
+    redaction_summary: &'a DiagnosticBundleRedactionSummary,
+    max_bytes: u64,
 }
 
 /// Stateless builder assembling strict-whitelist, redacted, `<= 10 MiB` diagnostic `.zip` bundles.
@@ -78,23 +91,15 @@ impl DiagnosticBundleBuilder {
             .unwrap_or_default();
         let redaction_summary = counters.into_summary();
 
-        let (zip_bytes, selected_indices, stats) = pack_under_budget(
-            &input,
-            &static_payloads,
-            &all_records,
-            &redaction_summary,
+        let ctx = PackContext {
+            input: &input,
+            static_payloads: &static_payloads,
+            all_records: &all_records,
+            redaction_summary: &redaction_summary,
             max_bytes,
-        )?;
-
-        let preview = build_preview(
-            &input,
-            &zip_bytes,
-            &stats,
-            &redaction_summary,
-            max_bytes,
-            &selected_indices,
-            &all_records,
-        )?;
+        };
+        let (zip_bytes, stats) = pack_under_budget(&ctx)?;
+        let preview = build_preview(&input, &zip_bytes, &stats, &redaction_summary, max_bytes)?;
 
         Ok(BuiltDiagnosticBundle { preview, zip_bytes })
     }
@@ -131,6 +136,7 @@ fn build_static_payloads(
         onboarding_dismissed: input.settings.onboarding_dismissed,
         terminal_shell: redactor
             .redact_optional_text(input.settings.terminal_shell.as_deref(), counters),
+        auto_check_updates: input.settings.auto_check_updates,
         provider_instance_count: input.settings.provider_instance_count,
     };
 
@@ -147,7 +153,7 @@ fn build_static_payloads(
     })
 }
 
-/// Redacts all free-text paths, URLs, launch arguments, and environment values in one provider snapshot.
+/// Redacts all free-text paths, URLs, launch arguments, environment values, and probe summaries in one provider snapshot.
 fn redact_provider_snapshot(
     provider: &DiagnosticProviderSnapshot,
     redactor: &BundleRedactor,
@@ -159,15 +165,12 @@ fn redact_provider_snapshot(
         .map(|entry| {
             let value = if entry.sensitive {
                 None
-            } else if crate::turn::is_sensitive_key(&entry.name) {
+            } else if is_sensitive_key(&entry.name) {
                 if entry.value.as_deref().is_some_and(|v| !v.is_empty()) {
                     counters.sensitive_field_replacements =
                         counters.sensitive_field_replacements.saturating_add(1);
                 }
-                entry
-                    .value
-                    .as_ref()
-                    .map(|_| crate::turn::REDACTED_MARKER.to_string())
+                entry.value.as_ref().map(|_| REDACTED_MARKER.to_string())
             } else {
                 redactor.redact_optional_text(entry.value.as_deref(), counters)
             };
@@ -179,6 +182,14 @@ fn redact_provider_snapshot(
             }
         })
         .collect();
+
+    let probe_summary = DiagnosticProviderProbeSummary {
+        status: provider.probe_summary.status.clone(),
+        version: redactor.redact_optional_text(provider.probe_summary.version.as_deref(), counters),
+        auth_state: provider.probe_summary.auth_state.clone(),
+        reason: redactor.redact_optional_text(provider.probe_summary.reason.as_deref(), counters),
+        diagnostic_codes: provider.probe_summary.diagnostic_codes.clone(),
+    };
 
     DiagnosticProviderSnapshot {
         id: provider.id.clone(),
@@ -202,171 +213,79 @@ fn redact_provider_snapshot(
             .collect(),
         custom_models: provider.custom_models.clone(),
         environment,
+        probe_summary,
     }
 }
 
-/// Packs the bundle within `max_bytes`, keeping all records if they fit or prioritizing `ERROR`/`WARN` + newest `INFO`.
+/// Packs the bundle within `ctx.max_bytes`, keeping all records if they fit or prioritizing `ERROR`/`WARN` + newest `INFO`.
 fn pack_under_budget(
-    input: &DiagnosticBundleInput,
-    static_payloads: &StaticPayloads,
-    all_records: &[RedactedLogRecord],
-    redaction_summary: &DiagnosticBundleRedactionSummary,
-    max_bytes: u64,
-) -> Result<(Vec<u8>, Vec<usize>, SelectionStats), DiagnosticBundleError> {
-    let all_indices: Vec<usize> = (0..all_records.len()).collect();
-    let full_stats = compute_selection_stats(all_records, &all_indices, false);
-    let full_zip = assemble_zip(
-        input,
-        static_payloads,
-        all_records,
-        &all_indices,
-        &full_stats,
-        redaction_summary,
-        max_bytes,
-    )?;
-    if full_zip.len() as u64 <= max_bytes {
-        return Ok((full_zip, all_indices, full_stats));
+    ctx: &PackContext<'_>,
+) -> Result<(Vec<u8>, SelectionStats), DiagnosticBundleError> {
+    let all_indices: Vec<usize> = (0..ctx.all_records.len()).collect();
+    let full_stats = compute_selection_stats(ctx.all_records, &all_indices, false);
+    let full_zip = assemble_zip(ctx, &all_indices, &full_stats)?;
+    if full_zip.len() as u64 <= ctx.max_bytes {
+        return Ok((full_zip, full_stats));
     }
 
     let mut priority_indices = Vec::new();
     let mut info_indices = Vec::new();
-    for (idx, record) in all_records.iter().enumerate() {
+    for (idx, record) in ctx.all_records.iter().enumerate() {
         match record.priority {
             LogPriority::ErrorOrWarn => priority_indices.push(idx),
             LogPriority::Info => info_indices.push(idx),
         }
     }
 
-    let priority_only_stats = compute_selection_stats(all_records, &priority_indices, true);
-    let priority_only_zip = assemble_zip(
-        input,
-        static_payloads,
-        all_records,
-        &priority_indices,
-        &priority_only_stats,
-        redaction_summary,
-        max_bytes,
-    )?;
-
-    if priority_only_zip.len() as u64 <= max_bytes {
-        return fill_newest_info_records(
-            input,
-            static_payloads,
-            all_records,
+    let priority_only_stats = compute_selection_stats(ctx.all_records, &priority_indices, true);
+    let priority_only_zip = assemble_zip(ctx, &priority_indices, &priority_only_stats)?;
+    if priority_only_zip.len() as u64 <= ctx.max_bytes {
+        return search_largest_fitting_suffix(
+            ctx,
             &priority_indices,
             &info_indices,
             priority_only_zip,
             priority_only_stats,
-            redaction_summary,
-            max_bytes,
         );
     }
 
-    trim_priority_records_newest_first(
-        input,
-        static_payloads,
-        all_records,
-        &priority_indices,
-        redaction_summary,
-        max_bytes,
-    )
-}
-
-/// Binary-searches the largest newest suffix of `info_indices` that fits alongside all `priority_indices` within `max_bytes`.
-#[allow(clippy::too_many_arguments)]
-fn fill_newest_info_records(
-    input: &DiagnosticBundleInput,
-    static_payloads: &StaticPayloads,
-    all_records: &[RedactedLogRecord],
-    priority_indices: &[usize],
-    info_indices: &[usize],
-    mut best_zip: Vec<u8>,
-    mut best_stats: SelectionStats,
-    redaction_summary: &DiagnosticBundleRedactionSummary,
-    max_bytes: u64,
-) -> Result<(Vec<u8>, Vec<usize>, SelectionStats), DiagnosticBundleError> {
-    let mut best_indices = priority_indices.to_vec();
-    if info_indices.is_empty() {
-        return Ok((best_zip, best_indices, best_stats));
-    }
-
-    let mut lo: usize = 0;
-    // Exclude the full set so truncation always omits at least one oldest INFO record (`truncated == (omitted > 0)`).
-    let mut hi: usize = info_indices.len().saturating_sub(1);
-
-    while lo < hi {
-        let mid = lo + (hi - lo).div_ceil(2);
-        let candidate_indices =
-            merge_sorted_indices(priority_indices, &info_indices[info_indices.len() - mid..]);
-        let candidate_stats = compute_selection_stats(all_records, &candidate_indices, true);
-        let candidate_zip = assemble_zip(
-            input,
-            static_payloads,
-            all_records,
-            &candidate_indices,
-            &candidate_stats,
-            redaction_summary,
-            max_bytes,
-        )?;
-        if candidate_zip.len() as u64 <= max_bytes {
-            best_zip = candidate_zip;
-            best_indices = candidate_indices;
-            best_stats = candidate_stats;
-            lo = mid;
-        } else {
-            hi = mid - 1;
-        }
-    }
-
-    Ok((best_zip, best_indices, best_stats))
-}
-
-/// Keeps the newest suffix of `priority_indices` when even `ERROR`/`WARN` records alone exceed `max_bytes`.
-fn trim_priority_records_newest_first(
-    input: &DiagnosticBundleInput,
-    static_payloads: &StaticPayloads,
-    all_records: &[RedactedLogRecord],
-    priority_indices: &[usize],
-    redaction_summary: &DiagnosticBundleRedactionSummary,
-    max_bytes: u64,
-) -> Result<(Vec<u8>, Vec<usize>, SelectionStats), DiagnosticBundleError> {
-    let empty_stats = compute_selection_stats(all_records, &[], true);
-    let empty_zip = assemble_zip(
-        input,
-        static_payloads,
-        all_records,
-        &[],
-        &empty_stats,
-        redaction_summary,
-        max_bytes,
-    )?;
-    if empty_zip.len() as u64 > max_bytes {
+    let empty_stats = compute_selection_stats(ctx.all_records, &[], true);
+    let empty_zip = assemble_zip(ctx, &[], &empty_stats)?;
+    if empty_zip.len() as u64 > ctx.max_bytes {
         return Err(DiagnosticBundleError::BudgetTooSmall);
     }
 
-    let mut best_zip = empty_zip;
-    let mut best_indices = Vec::new();
-    let mut best_stats = empty_stats;
+    search_largest_fitting_suffix(ctx, &[], &priority_indices, empty_zip, empty_stats)
+}
+
+/// Binary-searches the largest newest suffix of `suffix_pool` that fits alongside `base_indices` within `ctx.max_bytes`.
+fn search_largest_fitting_suffix(
+    ctx: &PackContext<'_>,
+    base_indices: &[usize],
+    suffix_pool: &[usize],
+    mut best_zip: Vec<u8>,
+    mut best_stats: SelectionStats,
+) -> Result<(Vec<u8>, SelectionStats), DiagnosticBundleError> {
+    if suffix_pool.is_empty() {
+        return Ok((best_zip, best_stats));
+    }
+
     let mut lo: usize = 0;
-    // Exclude the full priority set so overflow trimming always omits at least one oldest record.
-    let mut hi: usize = priority_indices.len().saturating_sub(1);
+    // Exclude the full pool so truncation always omits at least one oldest record (`truncated == (omitted > 0)`).
+    let mut hi: usize = suffix_pool.len().saturating_sub(1);
 
     while lo < hi {
         let mid = lo + (hi - lo).div_ceil(2);
-        let candidate_indices = priority_indices[priority_indices.len() - mid..].to_vec();
-        let candidate_stats = compute_selection_stats(all_records, &candidate_indices, true);
-        let candidate_zip = assemble_zip(
-            input,
-            static_payloads,
-            all_records,
-            &candidate_indices,
-            &candidate_stats,
-            redaction_summary,
-            max_bytes,
-        )?;
-        if candidate_zip.len() as u64 <= max_bytes {
+        let tail = &suffix_pool[suffix_pool.len() - mid..];
+        let candidate_indices = if base_indices.is_empty() {
+            tail.to_vec()
+        } else {
+            merge_sorted_indices(base_indices, tail)
+        };
+        let candidate_stats = compute_selection_stats(ctx.all_records, &candidate_indices, true);
+        let candidate_zip = assemble_zip(ctx, &candidate_indices, &candidate_stats)?;
+        if candidate_zip.len() as u64 <= ctx.max_bytes {
             best_zip = candidate_zip;
-            best_indices = candidate_indices;
             best_stats = candidate_stats;
             lo = mid;
         } else {
@@ -374,7 +293,7 @@ fn trim_priority_records_newest_first(
         }
     }
 
-    Ok((best_zip, best_indices, best_stats))
+    Ok((best_zip, best_stats))
 }
 
 /// Merges two ascending index slices while preserving chronological record order.
@@ -445,17 +364,13 @@ fn compute_selection_stats(
 
 /// Writes `manifest.json`, static JSON files, and selected `logs/*.jsonl` files into a deterministic `.zip`.
 fn assemble_zip(
-    input: &DiagnosticBundleInput,
-    static_payloads: &StaticPayloads,
-    all_records: &[RedactedLogRecord],
+    ctx: &PackContext<'_>,
     selected_indices: &[usize],
     stats: &SelectionStats,
-    redaction_summary: &DiagnosticBundleRedactionSummary,
-    max_bytes: u64,
 ) -> Result<Vec<u8>, DiagnosticBundleError> {
     let mut log_files: BTreeMap<&str, String> = BTreeMap::new();
     for &idx in selected_indices {
-        let record = &all_records[idx];
+        let record = &ctx.all_records[idx];
         let buf = log_files.entry(&record.archive_path).or_default();
         buf.push_str(&record.line);
         buf.push('\n');
@@ -471,17 +386,17 @@ fn assemble_zip(
         file_names.push((*name).to_string());
     }
 
-    let content_uncompressed_bytes: u64 = static_payloads.environment_json.len() as u64
-        + static_payloads.settings_json.len() as u64
-        + static_payloads.providers_json.len() as u64
+    let content_uncompressed_bytes: u64 = ctx.static_payloads.environment_json.len() as u64
+        + ctx.static_payloads.settings_json.len() as u64
+        + ctx.static_payloads.providers_json.len() as u64
         + log_files.values().map(|s| s.len() as u64).sum::<u64>();
 
     let manifest = DiagnosticBundleManifest {
         schema_version: DIAGNOSTIC_BUNDLE_SCHEMA_VERSION,
-        generated_at_ms: input.generated_at_ms,
-        app_version: input.app_version.clone(),
-        run_id: input.run_id.clone(),
-        max_bytes,
+        generated_at_ms: ctx.input.generated_at_ms,
+        app_version: ctx.input.app_version.clone(),
+        run_id: ctx.input.run_id.clone(),
+        max_bytes: ctx.max_bytes,
         total_uncompressed_bytes: content_uncompressed_bytes,
         truncated: stats.truncated,
         included_events: stats.included_events,
@@ -496,7 +411,7 @@ fn assemble_zip(
             .iter()
             .map(|s| (*s).to_string())
             .collect(),
-        redaction_summary: redaction_summary.clone(),
+        redaction_summary: ctx.redaction_summary.clone(),
     };
     let manifest_json = serde_json::to_string_pretty(&manifest)?;
 
@@ -517,19 +432,19 @@ fn assemble_zip(
         write_zip_entry(
             &mut writer,
             "environment.json",
-            static_payloads.environment_json.as_bytes(),
+            ctx.static_payloads.environment_json.as_bytes(),
             options,
         )?;
         write_zip_entry(
             &mut writer,
             "settings.redacted.json",
-            static_payloads.settings_json.as_bytes(),
+            ctx.static_payloads.settings_json.as_bytes(),
             options,
         )?;
         write_zip_entry(
             &mut writer,
             "providers.redacted.json",
-            static_payloads.providers_json.as_bytes(),
+            ctx.static_payloads.providers_json.as_bytes(),
             options,
         )?;
         for (path, body) in &log_files {
@@ -560,8 +475,6 @@ fn build_preview(
     stats: &SelectionStats,
     redaction_summary: &DiagnosticBundleRedactionSummary,
     max_bytes: u64,
-    _selected_indices: &[usize],
-    _all_records: &[RedactedLogRecord],
 ) -> Result<DiagnosticBundlePreview, DiagnosticBundleError> {
     let mut archive = ZipArchive::new(Cursor::new(zip_bytes))?;
     let mut files = Vec::with_capacity(archive.len());
@@ -623,7 +536,7 @@ fn build_preview(
     })
 }
 
-/// Formats `doot-diagnostics-v<version>-<YYYYMMDD-HHMMSSZ>.zip` using pure UTC civil-date math.
+/// Formats `doot-diagnostics-v<version>-<YYYYMMDD-HHMMSSZ>.zip` using shared UTC calendar formatting.
 pub fn format_suggested_file_name(app_version: &str, generated_at_ms: u64) -> String {
     let clean_version: String = app_version
         .chars()
@@ -642,26 +555,6 @@ pub fn format_suggested_file_name(app_version: &str, generated_at_ms: u64) -> St
     };
     let timestamp = format_utc_compact_timestamp(generated_at_ms / 1000);
     format!("doot-diagnostics-v{version}-{timestamp}.zip")
-}
-
-/// Converts Unix epoch seconds into compact UTC `YYYYMMDD-HHMMSSZ` using Howard Hinnant's civil algorithm.
-fn format_utc_compact_timestamp(epoch_secs: u64) -> String {
-    let secs_of_day = epoch_secs % 86_400;
-    let days = (epoch_secs / 86_400) as i64;
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = y + if m <= 2 { 1 } else { 0 };
-    let hour = secs_of_day / 3600;
-    let minute = (secs_of_day % 3600) / 60;
-    let second = secs_of_day % 60;
-    format!("{year:04}{m:02}{d:02}-{hour:02}{minute:02}{second:02}Z")
 }
 
 #[cfg(test)]

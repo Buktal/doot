@@ -71,6 +71,7 @@ fn sample_input(log_dir: PathBuf) -> DiagnosticBundleInput {
             default_provider_instance_id: Some("claude".to_string()),
             onboarding_dismissed: true,
             terminal_shell: Some(r"C:\Users\Alice\bin\pwsh.exe".to_string()),
+            auto_check_updates: true,
             provider_instance_count: 5,
         },
         providers: vec![DiagnosticProviderSnapshot {
@@ -114,6 +115,13 @@ fn sample_input(log_dir: PathBuf) -> DiagnosticBundleInput {
                     value: Some(r"C:\Users\Alice\Projects\Doot".to_string()),
                 },
             ],
+            probe_summary: DiagnosticProviderProbeSummary {
+                status: "available".to_string(),
+                version: Some("1.4.2".to_string()),
+                auth_state: Some("authenticated".to_string()),
+                reason: Some(r"probed temp cache at D:\Temp\Alice\opencode.log".to_string()),
+                diagnostic_codes: vec!["opencode_ready".to_string()],
+            },
         }],
         max_bytes: DIAGNOSTIC_BUNDLE_MAX_BYTES,
     }
@@ -234,6 +242,7 @@ fn builds_whitelisted_redacted_zip_and_excludes_sensitive_stores() {
         "qtok_999",
         "C:\\Users\\Alice",
         "c:/users/alice",
+        "D:\\Temp\\Alice",
         "SQLite format 3",
         "sqlite-wal-sensitive-turn-body",
         "sqlite-shm-sensitive-frame",
@@ -247,6 +256,21 @@ fn builds_whitelisted_redacted_zip_and_excludes_sensitive_stores() {
     }
 
     // Verify path normalization precedence (nested workspace -> <workspace-2>, parent -> <workspace-1>, home -> ~).
+    let settings_out: Value = serde_json::from_str(&entries["settings.redacted.json"]).unwrap();
+    assert_eq!(settings_out["autoCheckUpdates"], true);
+
+    let providers_out: Value = serde_json::from_str(&entries["providers.redacted.json"]).unwrap();
+    assert_eq!(providers_out[0]["probeSummary"]["status"], "available");
+    assert_eq!(providers_out[0]["probeSummary"]["version"], "1.4.2");
+    assert_eq!(
+        providers_out[0]["probeSummary"]["authState"],
+        "authenticated"
+    );
+    assert_eq!(
+        providers_out[0]["probeSummary"]["reason"],
+        r"probed temp cache at D:\Temp\~\opencode.log"
+    );
+
     let archived_out: Value =
         serde_json::from_str(entries["logs/doot_2025-11-27.jsonl"].trim()).unwrap();
     let archived_summary = archived_out["summary"].as_str().unwrap();

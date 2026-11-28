@@ -20,6 +20,7 @@ import type {
   DesktopUpdateStatus,
   RuntimeExitSummary,
 } from "@/agent/types";
+import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { extractErrorMessage } from "@/lib/utils";
 import { isUpdateDialogLocked } from "./updaterFormat";
 
@@ -100,14 +101,22 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
       get().applyUpdateState(next);
     }),
 
-  // Applies an authoritative host updater snapshot and clears stale confirmation state once settling starts.
-  applyUpdateState: (next) =>
+  // Applies an authoritative host updater snapshot and clears stale confirmation/exit-settling state on recovery.
+  applyUpdateState: (next) => {
+    const prevStatus = get().state.status;
+    if (
+      (isUpdateDialogLocked(prevStatus) || next.errorContext === "install") &&
+      !isUpdateDialogLocked(next.status)
+    ) {
+      useLifecycleStore.getState().clearExitSettling();
+    }
     set((prev) => ({
       hydrated: true,
       state: next,
       pendingInstallConfirmation:
         next.status === "downloaded" ? prev.pendingInstallConfirmation : null,
-    })),
+    }));
+  },
 
   // Requests an on-demand update check from the desktop host without auto-downloading.
   checkForUpdates: async () => {
@@ -183,6 +192,9 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
           },
         });
       } else {
+        if (!isUpdateDialogLocked(outcome.state.status)) {
+          useLifecycleStore.getState().clearExitSettling();
+        }
         set({
           hydrated: true,
           state: outcome.state,
@@ -192,6 +204,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
       }
       return outcome;
     } catch (error) {
+      useLifecycleStore.getState().clearExitSettling();
       const fallback: DesktopUpdateState = {
         ...get().state,
         message: extractErrorMessage(error) || null,

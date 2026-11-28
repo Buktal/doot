@@ -2,6 +2,10 @@
  * Public exports for the desktop auto-updater feature module (store, startup check hook, TitleBar pill, and modal dialog).
  */
 export {
+  hasUpdaterError,
+  UpdaterErrorBanner,
+} from "./UpdaterErrorBanner";
+export {
   UpdateStatusButton,
   UpdateStatusButtonView,
 } from "./UpdateStatusButton";

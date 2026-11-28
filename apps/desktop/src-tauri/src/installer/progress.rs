@@ -57,7 +57,10 @@ fn split_redraw_segments(raw: &str) -> Vec<String> {
 
 /// Returns whether a CSI final byte performs cursor repositioning or line/screen erasure.
 fn is_redraw_final(byte: u8) -> bool {
-    matches!(byte, b'A' | b'D' | b'E' | b'F' | b'G' | b'H' | b'J' | b'K' | b'f')
+    matches!(
+        byte,
+        b'A' | b'D' | b'E' | b'F' | b'G' | b'H' | b'J' | b'K' | b'f'
+    )
 }
 
 /// Parses an ANSI CSI sequence starting at `pos` (`ESC [`) and returns `(end_index, final_byte)`.
@@ -263,12 +266,13 @@ fn redact_known_token_prefixes(input: &str) -> String {
     while i < bytes.len() {
         let rest = &input[i..];
         let boundary_ok = i == 0
-            || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_' || bytes[i - 1] == b'-');
+            || !(bytes[i - 1].is_ascii_alphanumeric()
+                || bytes[i - 1] == b'_'
+                || bytes[i - 1] == b'-');
         if boundary_ok && let Some(prefix) = PREFIXES.iter().find(|p| rest.starts_with(*p)) {
             let mut end = i + prefix.len();
             while end < bytes.len()
-                && (bytes[end].is_ascii_alphanumeric()
-                    || matches!(bytes[end], b'-' | b'_' | b'.'))
+                && (bytes[end].is_ascii_alphanumeric() || matches!(bytes[end], b'-' | b'_' | b'.'))
             {
                 end += 1;
             }
@@ -479,10 +483,7 @@ mod tests {
             clean_progress_line("\x1b[1;32m==>\x1b[0m [4/5] Installing\t pkg  ", &[]),
             Some("==> [4/5] Installing  pkg".to_string())
         );
-        assert_eq!(
-            clean_progress_line("\x1b]0;title\x07\x1b[2K   ", &[]),
-            None
-        );
+        assert_eq!(clean_progress_line("\x1b]0;title\x07\x1b[2K   ", &[]), None);
         assert_eq!(
             clean_progress_line(
                 "\x1b[?25l◒  Upgrading\x1b[999D\x1b[J◐  Upgrading\x1b[1G\x1b[2K◓  Upgrading\x1b[2K",
@@ -491,7 +492,10 @@ mod tests {
             Some("◓  Upgrading".to_string())
         );
         assert_eq!(clean_progress_line("│ ⠋ ⠙ ⠹", &[]), None);
-        assert_eq!(clean_progress_line("└  完成安装", &[]), Some("└  完成安装".to_string()));
+        assert_eq!(
+            clean_progress_line("└  完成安装", &[]),
+            Some("└  完成安装".to_string())
+        );
 
         // Exactly at 200 Unicode characters stays intact.
         let exact = "中".repeat(MAX_LINE_CHARS);
@@ -549,7 +553,10 @@ mod tests {
     fn throttle_coalesces_within_150ms_and_flushes_trailing_line() {
         let mut throttle = OutputThrottle::new(OUTPUT_THROTTLE);
         let t0 = Instant::now();
-        assert_eq!(throttle.offer_at("line-1".into(), t0), Some("line-1".into()));
+        assert_eq!(
+            throttle.offer_at("line-1".into(), t0),
+            Some("line-1".into())
+        );
         assert_eq!(
             throttle.offer_at("line-2".into(), t0 + Duration::from_millis(40)),
             None

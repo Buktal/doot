@@ -1041,6 +1041,11 @@ describe("workflows, packaging config, and release docs invariants", () => {
     expect(releaseWorkflow).toContain("doctor-macos-release.sh");
     expect(releaseWorkflow).toContain("build-update-manifest.mjs");
     expect(releaseWorkflow).toContain("check-release-signing.mjs");
+    expect(releaseWorkflow).toContain(
+      "cargo install --locked trusted-signing-cli",
+    );
+    expect(releaseWorkflow).toContain("--notes-file release-notes.md");
+    expect(releaseWorkflow).not.toContain('--notes "Doot ');
   });
 
   test("doctor-macos-release.sh enforces codesign, spctl, and stapler validate", () => {

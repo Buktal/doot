@@ -17,9 +17,7 @@ use super::{
         normalize_git_posix_path, validate_and_dedup_repo_paths,
     },
     diff::unavailable_reason_to_error,
-    status::{
-        collect_status_for_resolved, parse_status_porcelain_v2, read_optional_git_config,
-    },
+    status::{collect_status_for_resolved, parse_status_porcelain_v2, read_optional_git_config},
     types::{GitCommitResult, GitStatusSnapshot},
 };
 
@@ -279,7 +277,10 @@ fn collect_staged_subset_paths(
         None,
     )?;
     if !status_out.succeeded() {
-        return Err(map_git_command_error("git status staged subset", &status_out));
+        return Err(map_git_command_error(
+            "git status staged subset",
+            &status_out,
+        ));
     }
 
     let selected_set: HashSet<&str> = repo_paths.iter().map(String::as_str).collect();
@@ -454,7 +455,10 @@ fn has_staged_changes(
     }
     let output = cli.run_owned(repo_root, &args, &[])?;
     if !output.succeeded() {
-        return Err(map_git_command_error("git diff --cached --name-only", &output));
+        return Err(map_git_command_error(
+            "git diff --cached --name-only",
+            &output,
+        ));
     }
     Ok(!output.stdout.is_empty())
 }
@@ -462,7 +466,13 @@ fn has_staged_changes(
 /// Resolves the full object ID of `HEAD`, returning `None` on an unborn repository.
 pub(crate) fn resolve_head_oid(cli: &GitCli, repo_root: &Path) -> Option<String> {
     let output = cli
-        .run(repo_root, &["rev-parse", "--verify", "HEAD"], &[], 4096, None)
+        .run(
+            repo_root,
+            &["rev-parse", "--verify", "HEAD"],
+            &[],
+            4096,
+            None,
+        )
         .ok()?;
     if output.exit_code != Some(0) {
         return None;

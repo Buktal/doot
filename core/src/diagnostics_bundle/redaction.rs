@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use crate::turn::{REDACTED_MARKER, is_sensitive_key, redact_secrets_with_values};
+use crate::redaction::{REDACTED_MARKER, is_sensitive_key, redact_secrets_with_values};
 
 use super::model::DiagnosticBundleRedactionSummary;
 
@@ -50,15 +50,16 @@ struct PathRule {
     case_insensitive: bool,
 }
 
-/// Stateless redactor configured with transient secret values, workspace roots, and OS home directory.
+/// Stateless redactor configured with transient secret values, workspace roots, OS home directory, and username segments.
 pub struct BundleRedactor {
     known_secrets: Vec<String>,
     workspace_rules: Vec<PathRule>,
     home_rule: Option<PathRule>,
+    username_segment_rules: Vec<PathRule>,
 }
 
 impl BundleRedactor {
-    /// Constructs a redactor sorting workspace roots longest-prefix-first before the user home directory.
+    /// Constructs a redactor sorting workspace roots longest-prefix-first before home and username segments.
     pub fn new(
         known_secrets: Vec<String>,
         home_dir: Option<&Path>,
@@ -80,19 +81,25 @@ impl BundleRedactor {
             .map(|(ordinal, root)| build_path_rule(&root, format!("<workspace-{ordinal}>")))
             .collect();
 
-        let home_rule = home_dir
+        let normalized_home = home_dir
             .map(normalize_root_string)
-            .filter(|root| !root.is_empty())
-            .map(|root| build_path_rule(&root, "~".to_string()));
+            .filter(|root| !root.is_empty());
+        let username_segment_rules = normalized_home
+            .as_deref()
+            .and_then(extract_non_generic_username)
+            .map(|username| build_username_segment_rules(&username))
+            .unwrap_or_default();
+        let home_rule = normalized_home.map(|root| build_path_rule(&root, "~".to_string()));
 
         Self {
             known_secrets,
             workspace_rules,
             home_rule,
+            username_segment_rules,
         }
     }
 
-    /// Applies secret scrubbing, workspace root redaction, and home directory redaction to plain text.
+    /// Applies secret scrubbing, workspace root redaction, and home/username path redaction to plain text.
     pub fn redact_text(&self, input: &str, counters: &mut RedactionCounters) -> String {
         if input.is_empty() {
             return String::new();
@@ -113,6 +120,14 @@ impl BundleRedactor {
         }
         if let Some(home_rule) = &self.home_rule {
             let (next, hits) = apply_path_rule(&current, home_rule);
+            if hits > 0 {
+                counters.home_path_replacements =
+                    counters.home_path_replacements.saturating_add(hits);
+                current = next;
+            }
+        }
+        for rule in &self.username_segment_rules {
+            let (next, hits) = apply_path_rule(&current, rule);
             if hits > 0 {
                 counters.home_path_replacements =
                     counters.home_path_replacements.saturating_add(hits);
@@ -223,6 +238,44 @@ fn build_path_rule(normalized_root: &str, placeholder: String) -> PathRule {
     }
 }
 
+/// Extracts a non-generic OS username leaf segment from a normalized home directory path.
+fn extract_non_generic_username(normalized_home: &str) -> Option<String> {
+    let segment = normalized_home
+        .rsplit(['/', '\\'])
+        .next()
+        .map(str::trim)
+        .filter(|value| value.len() >= 3)?;
+    if matches!(
+        segment.to_ascii_lowercase().as_str(),
+        "root" | "user" | "users" | "admin" | "home" | "tmp" | "temp" | "var" | "app" | "doot"
+    ) {
+        return None;
+    }
+    Some(segment.to_string())
+}
+
+/// Builds separator-bounded path-segment rules replacing non-home `/<user>` and `\<user>` segments with `~`.
+fn build_username_segment_rules(username: &str) -> Vec<PathRule> {
+    let case_insensitive = cfg!(windows);
+    vec![
+        PathRule {
+            variants: vec![format!("\\\\{username}")],
+            placeholder: "\\\\~".to_string(),
+            case_insensitive: true,
+        },
+        PathRule {
+            variants: vec![format!("\\{username}")],
+            placeholder: "\\~".to_string(),
+            case_insensitive: true,
+        },
+        PathRule {
+            variants: vec![format!("/{username}")],
+            placeholder: "/~".to_string(),
+            case_insensitive,
+        },
+    ]
+}
+
 /// Returns true when a path begins with a Windows drive prefix such as `C:/` or `D:\`.
 fn looks_like_windows_drive_path(path: &str) -> bool {
     let bytes = path.as_bytes();
@@ -313,9 +366,13 @@ fn replace_path_prefix(
     })
 }
 
-/// Returns true if the byte preceding `idx` is a valid boundary before an absolute filesystem path.
+/// Returns true if the byte preceding `idx` is a valid boundary before an absolute filesystem path or separator segment.
 fn is_path_start_boundary(input: &str, idx: usize) -> bool {
     if idx == 0 {
+        return true;
+    }
+    let next = input[idx..].chars().next().unwrap();
+    if matches!(next, '/' | '\\') {
         return true;
     }
     let prev = input[..idx].chars().next_back().unwrap();

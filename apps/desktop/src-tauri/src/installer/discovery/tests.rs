@@ -19,7 +19,10 @@ fn classifies_all_five_high_confidence_upgrade_sources() {
     assert_eq!(claude.source, InstallSourceKind::CliSelfUpdate);
     assert_eq!(claude.recommended_action, RecommendedInstallAction::Upgrade);
     assert!(!claude.requires_node_version_check);
-    assert_eq!(claude.upgrade_command.as_ref().unwrap().args, vec!["update"]);
+    assert_eq!(
+        claude.upgrade_command.as_ref().unwrap().args,
+        vec!["update"]
+    );
 
     // 1b. CLI self-update: Antigravity native
     let agy = classify_installation(

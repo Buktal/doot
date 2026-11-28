@@ -186,7 +186,9 @@ pub async fn antigravity_logout(
     let settings = resolve_antigravity_settings(resolver.inner().as_ref(), &instance_id)?;
     let status = manager.controller.logout(&settings)?;
     if let Some(runtime) = app.try_state::<AgentRuntime>() {
-        runtime.invalidate_provider_catalog(Some(&instance_id)).await;
+        runtime
+            .invalidate_provider_catalog(Some(&instance_id))
+            .await;
     }
     Ok(status)
 }

@@ -9,9 +9,7 @@ use uuid::Uuid;
 
 use crate::{
     RuntimeError,
-    model::{
-        WorkspaceDirectoriesChangedEvent, WorkspaceDirectoryListing, WorkspaceFilePreview,
-    },
+    model::{WorkspaceDirectoriesChangedEvent, WorkspaceDirectoryListing, WorkspaceFilePreview},
     workspace_files::{
         list_workspace_directory as list_workspace_directory_sync,
         read_workspace_file_preview as read_workspace_file_preview_sync, resolve_workspace_entry,
@@ -51,9 +49,7 @@ impl AgentRuntime {
         })
         .await
         .map_err(|_| {
-            RuntimeError::Io(std::io::Error::other(
-                "workspace file preview task failed",
-            ))
+            RuntimeError::Io(std::io::Error::other("workspace file preview task failed"))
         })?
     }
 

@@ -6,7 +6,6 @@ use doot_agent_runtime::model::ProviderStatus;
 use tokio::sync::oneshot;
 
 use super::{
-    ActiveJob, InstallerEngine, QueuedJob, ResolvedExecution, now_ms,
     super::{
         process::{ProcessOutcome, StreamCollector, run_managed_command},
         progress::{MAX_LOG_BYTES, scrub_secrets},
@@ -15,6 +14,7 @@ use super::{
             ProviderInstallProgressEvent,
         },
     },
+    ActiveJob, InstallerEngine, QueuedJob, ResolvedExecution, now_ms,
 };
 
 impl InstallerEngine {
