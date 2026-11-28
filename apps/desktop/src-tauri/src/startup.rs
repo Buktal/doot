@@ -122,6 +122,7 @@ enum IssueSeverity {
 pub fn initialize(app: &AppHandle) {
     let run_id = Uuid::new_v4();
     app.manage(crate::local_logs::start(app, run_id));
+    app.manage(crate::updater::UpdateManager::new(app.clone()));
     std::panic::set_hook(Box::new(|_| {
         diagnostics::failure(stage::HOST, "桌面宿主发生异常");
     }));

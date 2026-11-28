@@ -28,6 +28,8 @@ import type {
   CreateTerminalInput,
   CreateThreadInput,
   DeleteThreadResult,
+  DesktopUpdateInstallOutcome,
+  DesktopUpdateState,
   GitBranchListResult,
   GitBranchMutationResult,
   GitChangedEvent,
@@ -322,6 +324,15 @@ export interface ShellTransport {
   exportDiagnosticBundle(): Promise<
     import("./types").DiagnosticBundleExportResult
   >;
+  getUpdateState(): Promise<DesktopUpdateState>;
+  checkForUpdates(): Promise<DesktopUpdateState>;
+  downloadUpdate(): Promise<DesktopUpdateState>;
+  installUpdateAndRestart(options?: {
+    confirmed?: boolean;
+  }): Promise<DesktopUpdateInstallOutcome>;
+  subscribeUpdateState(
+    onState: (state: DesktopUpdateState) => void,
+  ): Promise<UnlistenFn>;
   minimizeWindow(): Promise<void>;
   toggleMaximizeWindow(): Promise<boolean>;
   closeWindow(): Promise<void>;

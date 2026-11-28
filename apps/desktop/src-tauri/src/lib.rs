@@ -17,6 +17,8 @@ mod settings;
 mod shell_ipc;
 mod startup;
 mod terminal_ipc;
+mod updater;
+mod updater_ipc;
 mod window_state;
 mod workspace_files_ipc;
 
@@ -33,6 +35,8 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             startup::initialize(app.handle());
             Ok(())
@@ -66,6 +70,10 @@ pub fn run() {
             shell_ipc::shell_open_log_dir,
             diagnostics_bundle_ipc::shell_preview_diagnostic_bundle,
             diagnostics_bundle_ipc::shell_export_diagnostic_bundle,
+            updater_ipc::shell_get_update_state,
+            updater_ipc::shell_check_for_updates,
+            updater_ipc::shell_download_update,
+            updater_ipc::shell_install_update_and_restart,
             shell_ipc::shell_pick_provider_executable,
             shell_ipc::shell_pick_workspace_directory,
             shell_ipc::shell_pick_attachments,

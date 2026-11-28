@@ -30,6 +30,8 @@ import {
 } from "../shell";
 import type { AgentTransport, ShellTransport } from "../transport";
 import type {
+  DesktopUpdateInstallOutcome,
+  DesktopUpdateState,
   DiagnosticBundleExportResult,
   DiagnosticBundlePreview,
   ProviderAuthStatus,
@@ -180,6 +182,38 @@ const previewAntigravityAuthListeners = new Set<
 const previewProviderAuthChangedListeners = new Set<
   (event: ProviderAuthChangedEvent) => void
 >();
+const previewUpdateStateListeners = new Set<
+  (state: DesktopUpdateState) => void
+>();
+function createDefaultPreviewUpdateState(): DesktopUpdateState {
+  return {
+    status: "disabled",
+    currentVersion: "0.1.0",
+    availableVersion: null,
+    downloadedVersion: null,
+    releaseNotes: null,
+    releaseDate: null,
+    downloadUrl: null,
+    inAppUpdateSupported: false,
+    packagingKind: "dev",
+    checkedAt: null,
+    downloadProgress: null,
+    message: BROWSER_PREVIEW_UNAVAILABLE_REASON,
+    errorContext: null,
+    errorId: null,
+    canRetry: false,
+    endpointOverridden: false,
+  };
+}
+let previewUpdateState: DesktopUpdateState = createDefaultPreviewUpdateState();
+let previewUpdaterHandlers: {
+  getState?: () => Promise<DesktopUpdateState>;
+  checkForUpdates?: () => Promise<DesktopUpdateState>;
+  downloadUpdate?: () => Promise<DesktopUpdateState>;
+  installUpdateAndRestart?: (options?: {
+    confirmed?: boolean;
+  }) => Promise<DesktopUpdateInstallOutcome>;
+} | null = null;
 let previewAntigravityAuthHandlers: {
   startLogin?: (instanceId: string) => Promise<AntigravityLoginStartResult>;
   cancelLogin?: (instanceId: string) => Promise<boolean>;
@@ -550,6 +584,50 @@ export function emitPreviewProviderAuthChangedEvent(
   for (const listener of previewProviderAuthChangedListeners) {
     listener(event);
   }
+}
+
+// Seeds the browser-preview desktop updater snapshot for deterministic unit tests.
+export function seedPreviewUpdateState(
+  patch: Partial<DesktopUpdateState>,
+): DesktopUpdateState {
+  if (isTauri()) return previewUpdateState;
+  previewUpdateState = {
+    ...previewUpdateState,
+    ...patch,
+  };
+  return previewUpdateState;
+}
+
+// Emits a synthetic desktop updater state snapshot to subscribed preview listeners in tests.
+export function emitPreviewUpdateState(state: DesktopUpdateState): void {
+  if (isTauri()) return;
+  previewUpdateState = state;
+  for (const listener of previewUpdateStateListeners) {
+    listener(state);
+  }
+}
+
+// Installs optional test interceptors for preview desktop updater commands (non-Tauri tests only).
+export function setPreviewUpdaterHandlers(
+  handlers: {
+    getState?: () => Promise<DesktopUpdateState>;
+    checkForUpdates?: () => Promise<DesktopUpdateState>;
+    downloadUpdate?: () => Promise<DesktopUpdateState>;
+    installUpdateAndRestart?: (options?: {
+      confirmed?: boolean;
+    }) => Promise<DesktopUpdateInstallOutcome>;
+  } | null,
+): void {
+  if (isTauri()) return;
+  previewUpdaterHandlers = handlers;
+}
+
+// Resets synthetic preview desktop updater state and handlers between unit tests.
+export function resetPreviewUpdaterState(): void {
+  if (isTauri()) return;
+  previewUpdaterHandlers = null;
+  previewUpdateState = createDefaultPreviewUpdateState();
+  previewUpdateStateListeners.clear();
 }
 
 // Resets synthetic preview installer state between unit tests.
@@ -1148,6 +1226,28 @@ export const previewShellAdapter: ShellTransport = {
           includedEvents: 2,
           omittedEvents: 0,
         },
+  getUpdateState: async () =>
+    previewUpdaterHandlers?.getState
+      ? previewUpdaterHandlers.getState()
+      : previewUpdateState,
+  checkForUpdates: async () =>
+    previewUpdaterHandlers?.checkForUpdates
+      ? previewUpdaterHandlers.checkForUpdates()
+      : previewUpdateState,
+  downloadUpdate: async () =>
+    previewUpdaterHandlers?.downloadUpdate
+      ? previewUpdaterHandlers.downloadUpdate()
+      : previewUpdateState,
+  installUpdateAndRestart: async (options) =>
+    previewUpdaterHandlers?.installUpdateAndRestart
+      ? previewUpdaterHandlers.installUpdateAndRestart(options)
+      : { kind: "failed", state: previewUpdateState },
+  subscribeUpdateState: async (onState) => {
+    previewUpdateStateListeners.add(onState);
+    return () => {
+      previewUpdateStateListeners.delete(onState);
+    };
+  },
   minimizeWindow: async () => {},
   toggleMaximizeWindow: async () => false,
   closeWindow: async () => {},

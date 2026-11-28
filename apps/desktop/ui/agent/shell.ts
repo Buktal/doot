@@ -7,11 +7,18 @@ import { isTauri } from "@tauri-apps/api/core";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { classifyExternalUrl } from "@/lib/externalUrl";
 import { previewShellAdapter } from "./preview";
+import { UPDATER_STATE_EVENT } from "./runtimeConstants";
 import { tauriShellAdapter } from "./tauri/shellAdapter";
 import type { ShellTransport } from "./transport";
 import type {
   ActiveTurnSummary,
   CreateProviderInstanceInput,
+  DesktopUpdateDownloadProgress,
+  DesktopUpdateErrorContext,
+  DesktopUpdateInstallOutcome,
+  DesktopUpdatePackagingKind,
+  DesktopUpdateState,
+  DesktopUpdateStatus,
   PendingInteractionKind,
   PendingInteractionSummary,
   PermissionMode,
@@ -31,6 +38,8 @@ export type MenuAction = "open-settings" | "open-about" | "toggle-sidebar";
 
 /** Event channel emitted when an external provider credential file (e.g. Codex `auth.json`) changes. */
 export const PROVIDER_AUTH_CHANGED_EVENT = "doot://provider-auth-changed";
+
+export { UPDATER_STATE_EVENT };
 
 export interface ProviderAuthChangedEvent {
   instanceId: string;
@@ -87,6 +96,7 @@ export interface DesktopSettings {
   defaultProviderInstanceId: string | null;
   onboardingDismissed: boolean;
   terminalShell: string | null;
+  autoCheckUpdates: boolean;
 }
 
 export interface DesktopSettingsPatch {
@@ -98,6 +108,7 @@ export interface DesktopSettingsPatch {
   defaultProviderInstanceId?: string;
   onboardingDismissed?: boolean;
   terminalShell?: string | null;
+  autoCheckUpdates?: boolean;
 }
 
 export interface HostInfo {
@@ -219,6 +230,7 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   defaultProviderInstanceId: null,
   onboardingDismissed: false,
   terminalShell: null,
+  autoCheckUpdates: true,
 };
 
 // Extracts the configured executable or command path from a typed driver config block.
@@ -322,6 +334,7 @@ export function applySettingsPatch(
           ? normalizePathInput(patch.terminalShell)
           : null
         : current.terminalShell,
+    autoCheckUpdates: patch.autoCheckUpdates ?? current.autoCheckUpdates,
     providerInstances,
   };
 }
@@ -373,6 +386,91 @@ function isPendingInteractionSummary(
     typeof item.requestId === "string" &&
     isPendingInteractionKind(item.kind) &&
     typeof item.summary === "string"
+  );
+}
+
+// Validates a DesktopUpdateStatus literal delivered across the updater event seam.
+function isDesktopUpdateStatus(value: unknown): value is DesktopUpdateStatus {
+  return (
+    value === "disabled" ||
+    value === "idle" ||
+    value === "checking" ||
+    value === "up-to-date" ||
+    value === "available" ||
+    value === "downloading" ||
+    value === "downloaded" ||
+    value === "preparing" ||
+    value === "installing" ||
+    value === "error"
+  );
+}
+
+// Validates a DesktopUpdateErrorContext literal delivered across the updater event seam.
+function isDesktopUpdateErrorContext(
+  value: unknown,
+): value is DesktopUpdateErrorContext {
+  return (
+    value === "check" ||
+    value === "download" ||
+    value === "verify" ||
+    value === "install"
+  );
+}
+
+// Validates a DesktopUpdatePackagingKind literal delivered across the updater event seam.
+function isDesktopUpdatePackagingKind(
+  value: unknown,
+): value is DesktopUpdatePackagingKind {
+  return (
+    value === "nsis" ||
+    value === "dmg" ||
+    value === "appimage" ||
+    value === "deb" ||
+    value === "dev" ||
+    value === "unknown"
+  );
+}
+
+// Validates a DesktopUpdateDownloadProgress object delivered across the updater event seam.
+function isDesktopUpdateDownloadProgress(
+  value: unknown,
+): value is DesktopUpdateDownloadProgress {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.downloadedBytes === "number" &&
+    (record.totalBytes === null || typeof record.totalBytes === "number") &&
+    (record.percent === null || typeof record.percent === "number")
+  );
+}
+
+// Validates a DesktopUpdateState snapshot emitted over `doot://updater-state`.
+export function isDesktopUpdateState(
+  value: unknown,
+): value is DesktopUpdateState {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  const isNullableString = (field: unknown) =>
+    field === null || typeof field === "string";
+  return (
+    isDesktopUpdateStatus(record.status) &&
+    typeof record.currentVersion === "string" &&
+    isNullableString(record.availableVersion) &&
+    isNullableString(record.downloadedVersion) &&
+    isNullableString(record.releaseNotes) &&
+    isNullableString(record.releaseDate) &&
+    isNullableString(record.downloadUrl) &&
+    typeof record.inAppUpdateSupported === "boolean" &&
+    isDesktopUpdatePackagingKind(record.packagingKind) &&
+    isNullableString(record.checkedAt) &&
+    (record.downloadProgress === null ||
+      isDesktopUpdateDownloadProgress(record.downloadProgress)) &&
+    isNullableString(record.message) &&
+    (record.errorContext === null ||
+      isDesktopUpdateErrorContext(record.errorContext)) &&
+    isNullableString(record.errorId) &&
+    typeof record.canRetry === "boolean" &&
+    typeof record.endpointOverridden === "boolean"
   );
 }
 
@@ -535,6 +633,35 @@ export function exportDiagnosticBundle(): Promise<
   import("./types").DiagnosticBundleExportResult
 > {
   return resolveShellTransport().exportDiagnosticBundle();
+}
+
+// Reads the current host-owned desktop auto-updater state snapshot.
+export function getUpdateState(): Promise<DesktopUpdateState> {
+  return resolveShellTransport().getUpdateState();
+}
+
+// Checks the configured update manifest endpoint for a newer signed Doot release.
+export function checkForUpdates(): Promise<DesktopUpdateState> {
+  return resolveShellTransport().checkForUpdates();
+}
+
+// Downloads the discovered update artifact and verifies its Ed25519 signature before marking it ready.
+export function downloadUpdate(): Promise<DesktopUpdateState> {
+  return resolveShellTransport().downloadUpdate();
+}
+
+// Runs safe-exit confirmation/settlement and launches installation of a verified desktop update.
+export function installUpdateAndRestart(options?: {
+  confirmed?: boolean;
+}): Promise<DesktopUpdateInstallOutcome> {
+  return resolveShellTransport().installUpdateAndRestart(options);
+}
+
+// Subscribes to live desktop auto-updater state transitions and streaming download progress snapshots.
+export function subscribeUpdateState(
+  onState: (state: DesktopUpdateState) => void,
+): Promise<UnlistenFn> {
+  return resolveShellTransport().subscribeUpdateState(onState);
 }
 
 // Minimizes the primary desktop window.
