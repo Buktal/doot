@@ -17,7 +17,12 @@ export {
   isTargetInsideCodeEditor,
 } from "./codeMirrorUtils";
 export {
+  buildConflictDiffModel,
+  type ClassifiedConflictDiff,
+} from "./fileConflictDiff";
+export {
   areEditorContentsEquivalent,
+  classifyPreviewPathChangeError,
   countEditorTextLines,
   type FileEditEligibility,
   type FileEditIneligibleReason,
@@ -51,6 +56,11 @@ export {
   type WorkspaceFileEditorTransport,
 } from "./fileEditorStore";
 export {
+  createWorkspaceFileExternalSyncController,
+  type WorkspaceFileExternalSyncController,
+  type WorkspaceFileExternalSyncControllerParams,
+} from "./fileExternalSync";
+export {
   type ClassifiedFilePreview,
   classifyWorkspaceFilePreview,
   encodeUtf8ToBase64,
@@ -73,6 +83,18 @@ export {
   type WorkspaceFileTreeNode,
   type WorkspaceFileTreeState,
 } from "./fileTreeModel";
+export {
+  WorkspaceFileConflictBanner,
+  type WorkspaceFileConflictBannerProps,
+} from "./WorkspaceFileConflictBanner";
+export {
+  WorkspaceFileConflictDiffView,
+  type WorkspaceFileConflictDiffViewProps,
+} from "./WorkspaceFileConflictDiffView";
+export {
+  WorkspaceFilePathChangedBanner,
+  type WorkspaceFilePathChangedBannerProps,
+} from "./WorkspaceFilePathChangedBanner";
 export {
   WorkspaceFilesPane,
   type WorkspaceFilesPaneProps,

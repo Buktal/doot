@@ -284,6 +284,18 @@ export async function previewReadWorkspaceFilePreview(params: {
   }
   const keys = resolvePreviewWorkspaceLookupKeys(params.workspaceId);
   for (const key of keys) {
+    const dirHit = previewStore.workspaceFiles
+      .get(key)
+      ?.find(
+        (entry) =>
+          normalizePreviewRelativePath(entry.relativePath, false) ===
+            cleanPath && entry.kind === "directory",
+      );
+    if (dirHit) {
+      throw new Error("目标路径不是文件");
+    }
+  }
+  for (const key of keys) {
     const hit = previewStore.workspaceFilePreviews.get(key)?.get(cleanPath);
     if (hit) {
       if (hit.kind === "text" && !hit.truncated && hit.revision === null) {

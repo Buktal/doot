@@ -206,6 +206,10 @@ export interface WorkspaceFileEditorStoreState {
     relativePath: string,
     options?: { silent?: boolean },
   ) => Promise<void>;
+  recheckWorkspaceTabsFromDisk: (
+    workspaceId: string,
+    filterPaths?: readonly string[],
+  ) => Promise<void>;
   applyExternalConflict: (
     workspaceId: string,
     relativePath: string,
@@ -226,6 +230,18 @@ export interface WorkspaceFileEditorStoreState {
     relativePath: string,
     preview: WorkspaceFilePreview,
   ) => void;
+  resolveConflictWithDisk: (
+    workspaceId: string,
+    relativePath: string,
+  ) => Promise<void>;
+  overwriteConflictWithDraft: (
+    workspaceId: string,
+    relativePath: string,
+  ) => Promise<SaveFileTabOutcome>;
+  recreateMissingFileFromDraft: (
+    workspaceId: string,
+    relativePath: string,
+  ) => Promise<SaveFileTabOutcome>;
   saveAllDirtyTabs: (workspaceId?: string) => Promise<SaveAllDirtyTabsOutcome>;
   discardAllDirtyTabs: (workspaceId?: string) => void;
   getDirtyPathsForWorkspace: (workspaceId: string) => string[];
@@ -329,4 +345,28 @@ export function parseFileSaveError(
     errorId,
     rawCode,
   };
+}
+
+const REPLACED_BY_DIRECTORY_ERROR_PATTERN =
+  /目标路径不是文件|not a file|is a directory|eisdir|replaced_by_directory/i;
+const MISSING_FILE_ERROR_PATTERN =
+  /找不到指定的工作区文件|not\s*found|enoent|no such file|does not exist/i;
+
+// Classifies a preview read error into a structured disk path-change reason when the file disappeared or became a directory.
+export function classifyPreviewPathChangeError(
+  error: unknown,
+): WorkspaceFilePathChangeReason | null {
+  const raw =
+    typeof error === "string"
+      ? error
+      : error instanceof Error
+        ? error.message
+        : String(error ?? "");
+  if (REPLACED_BY_DIRECTORY_ERROR_PATTERN.test(raw)) {
+    return "replaced_by_directory";
+  }
+  if (MISSING_FILE_ERROR_PATTERN.test(raw)) {
+    return "deleted";
+  }
+  return null;
 }

@@ -162,6 +162,47 @@ const resources = {
           "当前工作区已打开 {{maxTabs}} 个标签且均含未保存修改，请先保存或放弃部分文件后再打开新文件。",
         editorDirtyBudgetExceededNotice:
           "当前工作区未保存编辑缓冲已达到 {{maxMiB}} MiB 上限，请先保存或放弃部分修改后再继续编辑。",
+        conflictTitle: "磁盘文件已被外部或 Agent 修改",
+        conflictDescription:
+          "已同时保留磁盘最新内容与你的未保存修改。请先查看差异，再决定采用磁盘版本或覆盖磁盘。",
+        conflictBinaryHint:
+          "磁盘文件当前为二进制内容，无法直接进行文本 Diff 对比。",
+        conflictTooLargeHint:
+          "磁盘文件当前体积已超出 {{limit}} 可对比上限，无法直接展示文本 Diff。",
+        conflictViewDiff: "查看 Diff",
+        conflictHideDiff: "收起 Diff",
+        conflictAdoptDisk: "采用磁盘版本",
+        conflictOverwriteDisk: "用我的修改覆盖磁盘",
+        conflictDiffLegend: "磁盘当前版本 → 本地未保存修改",
+        conflictDiffUnified: "合并",
+        conflictDiffSplit: "并排",
+        conflictDiffBackToEditor: "返回编辑",
+        conflictDiffBinaryTitle: "磁盘文件已变为二进制格式",
+        conflictDiffBinaryDescription:
+          "磁盘当前文件为二进制内容（{{size}}），无法与你的文本缓冲进行逐行对比。你仍可直接采用磁盘版本或用本地修改覆盖磁盘。",
+        conflictDiffTooLargeTitle: "磁盘文件超出文本对比上限",
+        conflictDiffTooLargeDescription:
+          "磁盘当前文件大小为 {{size}}（上限 {{limit}}），超出内置编辑器与文本 Diff 上界。你可以采用磁盘版本（切换只读）或覆盖磁盘。",
+        conflictDiffIdenticalTitle: "文本正文与磁盘当前版本一致",
+        conflictDiffIdenticalDescription:
+          "本地未保存正文与磁盘当前文本内容相同，可能仅编码标记（BOM）或换行符存在差异。",
+        conflictAdoptedNotice: "已采用磁盘最新版本：{{path}}",
+        conflictOverwrittenNotice: "已用本地修改覆盖磁盘：{{path}}",
+        pathChangedDeletedTitle: "磁盘上的原文件已被删除或移走",
+        pathChangedDeletedDescription:
+          "你的未保存修改仍完整保留在内存中。可将其重新保存到原路径，或放弃本次修改。",
+        pathChangedDirectoryTitle: "原路径已被磁盘上的目录替代",
+        pathChangedDirectoryDescription:
+          "无法将文件写回同名目录，你的未保存修改仍保留在内存中。请手动处理目录冲突或放弃本次修改。",
+        pathChangedSaveOriginal: "重新保存到原路径",
+        pathChangedDiscard: "放弃修改",
+        pathChangedCleanDeletedTitle: "文件已不存在或已被移走",
+        pathChangedCleanDeletedDescription:
+          "磁盘上的该文件可能已被外部删除或重命名，当前标签页未包含未保存修改。",
+        pathChangedCleanDirectoryTitle: "原文件路径已被目录替代",
+        pathChangedCleanDirectoryDescription:
+          "磁盘上该路径当前是一个目录而非文件，无法继续以文本预览。",
+        pathChangedCloseTab: "关闭标签",
         cmFind: "查找",
         cmReplace: "替换",
         cmNext: "下一个",
@@ -1558,6 +1599,47 @@ const resources = {
           "All {{maxTabs}} open file tabs in this workspace have unsaved changes. Save or discard one before opening another file.",
         editorDirtyBudgetExceededNotice:
           "Unsaved edit buffers in this workspace reached the {{maxMiB}} MiB limit. Save or discard existing changes before editing further.",
+        conflictTitle: "File modified externally or by Agent",
+        conflictDescription:
+          "Both the latest disk version and your unsaved edits are preserved. Inspect the diff before adopting disk or overwriting.",
+        conflictBinaryHint:
+          "The file on disk is now binary and cannot be text-diffed.",
+        conflictTooLargeHint:
+          "The file on disk exceeds the {{limit}} diffable limit and cannot be text-diffed.",
+        conflictViewDiff: "View Diff",
+        conflictHideDiff: "Hide Diff",
+        conflictAdoptDisk: "Adopt disk version",
+        conflictOverwriteDisk: "Overwrite disk with my edits",
+        conflictDiffLegend: "Disk version → Your unsaved edits",
+        conflictDiffUnified: "Unified",
+        conflictDiffSplit: "Split",
+        conflictDiffBackToEditor: "Back to editor",
+        conflictDiffBinaryTitle: "Disk file is now binary",
+        conflictDiffBinaryDescription:
+          "The current file on disk is binary ({{size}}) and cannot be compared line-by-line against your text buffer. You can still adopt the disk version or overwrite disk with your edits.",
+        conflictDiffTooLargeTitle: "Disk file exceeds diffable size limit",
+        conflictDiffTooLargeDescription:
+          "The current file on disk is {{size}} (limit {{limit}}), exceeding the built-in editor and text diff cap. Adopt the disk version (read-only) or overwrite disk with your edits.",
+        conflictDiffIdenticalTitle: "Text content matches disk version",
+        conflictDiffIdenticalDescription:
+          "Your unsaved text matches the current disk text; only encoding metadata (BOM) or line endings may differ.",
+        conflictAdoptedNotice: "Adopted latest disk version: {{path}}",
+        conflictOverwrittenNotice: "Overwrote disk with local edits: {{path}}",
+        pathChangedDeletedTitle: "Original file was deleted or moved on disk",
+        pathChangedDeletedDescription:
+          "Your unsaved edits are safely preserved in memory. Save again to the original path or discard your edits.",
+        pathChangedDirectoryTitle: "Original path was replaced by a directory",
+        pathChangedDirectoryDescription:
+          "Cannot overwrite a directory at this path. Your unsaved edits remain preserved in memory until you resolve the directory or discard them.",
+        pathChangedSaveOriginal: "Save again to original path",
+        pathChangedDiscard: "Discard edits",
+        pathChangedCleanDeletedTitle: "File no longer exists on disk",
+        pathChangedCleanDeletedDescription:
+          "This file was deleted or moved externally. No unsaved edits were lost.",
+        pathChangedCleanDirectoryTitle: "Path was replaced by a directory",
+        pathChangedCleanDirectoryDescription:
+          "This path now points to a directory on disk and cannot be previewed as a file.",
+        pathChangedCloseTab: "Close tab",
         cmFind: "Find",
         cmReplace: "Replace",
         cmNext: "next",
