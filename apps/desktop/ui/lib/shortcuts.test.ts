@@ -152,6 +152,27 @@ describe("shortcuts", () => {
         "windows",
       ),
     ).toBeNull();
+    expect(
+      matchAppShortcut(keyEvent({ key: "s", ctrlKey: true }), "windows"),
+    ).toBe("save-file");
+    expect(
+      matchAppShortcut(keyEvent({ key: "S", metaKey: true }), "macos"),
+    ).toBe("save-file");
+    expect(
+      matchAppShortcut(keyEvent({ key: "s", ctrlKey: true }), "macos"),
+    ).toBeNull();
+    expect(
+      matchAppShortcut(
+        keyEvent({ key: "s", ctrlKey: true, isComposing: true }),
+        "windows",
+      ),
+    ).toBeNull();
+    expect(
+      matchAppShortcut(
+        keyEvent({ key: "s", ctrlKey: true, keyCode: 229 }),
+        "windows",
+      ),
+    ).toBeNull();
   });
 
   test("ignores keyboard events during active IME composition", () => {

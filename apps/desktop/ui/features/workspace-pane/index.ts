@@ -10,9 +10,19 @@ export {
   type WorkspaceChangesPaneProps,
 } from "./changes";
 export {
+  createWorkspaceFileEditorStore,
   type GitFileStatusKind,
+  getWorkspaceFileEditorSlice,
+  MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE,
+  MAX_OPEN_FILE_TABS_PER_WORKSPACE,
+  type SaveAllDirtyTabsOutcome,
+  type SaveFileTabOutcome,
+  useWorkspaceFileEditorStore,
+  type WorkspaceFileEditorSlice,
+  type WorkspaceFileEditorStoreState,
   WorkspaceFilesPane,
   type WorkspaceFilesPaneProps,
+  type WorkspaceFileTabState,
 } from "./files";
 export {
   WorkspaceSidePane,
