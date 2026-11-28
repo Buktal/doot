@@ -73,6 +73,14 @@ export function normalizeRelativePath(raw: string): string {
     .replace(/^\/+|\/+$/g, "");
 }
 
+// Returns the normalized parent directory relative path for one file path (`""` for workspace root files).
+export function getParentRelativeDir(relativePath: string): string {
+  const clean = normalizeRelativePath(relativePath);
+  const slash = clean.lastIndexOf("/");
+  if (slash <= 0) return "";
+  return clean.slice(0, slash);
+}
+
 // Returns every ancestor directory relative path from workspace root `""` down to the target's parent directory.
 export function getAncestorDirs(relativePath: string): string[] {
   const clean = normalizeRelativePath(relativePath);
@@ -89,22 +97,83 @@ export function getAncestorDirs(relativePath: string): string[] {
   return ancestors;
 }
 
+// Builds the bounded union of watched directories: root `""`, dirty/open file parent dirs first, then expanded folders.
+export function getWatchedWorkspaceDirs(params: {
+  expandedDirs: ReadonlySet<string>;
+  openFilePaths?: readonly string[];
+  dirtyFilePaths?: readonly string[];
+  maxWatched?: number;
+}): string[] {
+  const limit = Math.max(1, params.maxWatched ?? MAX_WATCHED_EXPANDED_DIRS);
+  const ordered: string[] = [""];
+  const seen = new Set<string>([""]);
+
+  const appendSortedDirs = (dirs: Iterable<string>) => {
+    const sorted = [...dirs]
+      .map(normalizeRelativePath)
+      .filter((dir) => dir.length > 0 && !seen.has(dir))
+      .sort((left, right) => left.localeCompare(right));
+    for (const dir of sorted) {
+      if (ordered.length >= limit) return;
+      if (seen.has(dir)) continue;
+      seen.add(dir);
+      ordered.push(dir);
+    }
+  };
+
+  if (params.dirtyFilePaths && params.dirtyFilePaths.length > 0) {
+    appendSortedDirs(params.dirtyFilePaths.map(getParentRelativeDir));
+  }
+  if (params.openFilePaths && params.openFilePaths.length > 0) {
+    appendSortedDirs(params.openFilePaths.map(getParentRelativeDir));
+  }
+  appendSortedDirs(params.expandedDirs);
+
+  return ordered;
+}
+
 // Builds the bounded list of watched directories: always includes root `""` plus sorted expanded folders.
 export function getWatchedExpandedDirs(
   expandedDirs: ReadonlySet<string>,
   maxWatched: number = MAX_WATCHED_EXPANDED_DIRS,
 ): string[] {
-  const limit = Math.max(1, maxWatched);
-  const ordered = [""];
-  const rest = [...expandedDirs]
-    .map(normalizeRelativePath)
-    .filter((dir) => dir.length > 0)
-    .sort((left, right) => left.localeCompare(right));
-  for (const dir of rest) {
-    if (ordered.length >= limit) break;
-    ordered.push(dir);
+  return getWatchedWorkspaceDirs({ expandedDirs, maxWatched });
+}
+
+// Returns deduplicated open file paths whose parent or ancestor directory appeared in a watcher change event.
+export function computeTabsToRefreshOnWatchEvent(
+  openFilePaths: readonly string[],
+  changedRelativeDirs: readonly string[],
+): string[] {
+  const normalizedChanged = new Set<string>();
+  for (const raw of changedRelativeDirs) {
+    normalizedChanged.add(normalizeRelativePath(raw));
   }
-  return ordered;
+  if (normalizedChanged.size === 0 || openFilePaths.length === 0) {
+    return [];
+  }
+
+  const affected: string[] = [];
+  const seen = new Set<string>();
+  for (const rawPath of openFilePaths) {
+    const cleanPath = normalizeRelativePath(rawPath);
+    if (!cleanPath || seen.has(cleanPath)) continue;
+    const parentDir = getParentRelativeDir(cleanPath);
+    let matches = normalizedChanged.has(parentDir);
+    if (!matches && parentDir.length > 0) {
+      for (const changedDir of normalizedChanged) {
+        if (changedDir.length > 0 && parentDir.startsWith(`${changedDir}/`)) {
+          matches = true;
+          break;
+        }
+      }
+    }
+    if (matches) {
+      seen.add(cleanPath);
+      affected.push(cleanPath);
+    }
+  }
+  return affected;
 }
 
 // Filters and deduplicates changed directory paths from a watcher event to those currently loaded and visible.

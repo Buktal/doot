@@ -40,10 +40,13 @@ import {
   classifyWorkspaceFilePreview,
   splitBreadcrumbSegments,
 } from "./filePreviewModel";
+import { WorkspaceFileConflictBanner } from "./WorkspaceFileConflictBanner";
+import { WorkspaceFileConflictDiffView } from "./WorkspaceFileConflictDiffView";
 import {
   WorkspaceFileLimitNoticeBanner,
   WorkspaceFileSaveErrorBanner,
 } from "./WorkspaceFileEditorBanners";
+import { WorkspaceFilePathChangedBanner } from "./WorkspaceFilePathChangedBanner";
 import { WorkspaceFilePreviewBody } from "./WorkspaceFilePreviewBody";
 import { WorkspaceFilePreviewHeader } from "./WorkspaceFilePreviewHeader";
 import { WorkspaceFileTabBar } from "./WorkspaceFileTabBar";
@@ -89,6 +92,19 @@ export function WorkspaceFilePreviewPane({
   const exitEditMode = editorStore((state) => state.exitEditMode);
   const dismissSaveError = editorStore((state) => state.dismissSaveError);
   const dismissNotice = editorStore((state) => state.dismissNotice);
+  const refreshTabFromDisk = editorStore((state) => state.refreshTabFromDisk);
+  const setTabShowingConflictDiff = editorStore(
+    (state) => state.setTabShowingConflictDiff,
+  );
+  const resolveConflictWithDisk = editorStore(
+    (state) => state.resolveConflictWithDisk,
+  );
+  const overwriteConflictWithDraft = editorStore(
+    (state) => state.overwriteConflictWithDraft,
+  );
+  const recreateMissingFileFromDraft = editorStore(
+    (state) => state.recreateMissingFileFromDraft,
+  );
 
   const [copied, setCopied] = useState(false);
   const [imageDimensions, setImageDimensions] = useState<{
@@ -139,6 +155,34 @@ export function WorkspaceFilePreviewPane({
       onNotice?.(t("files.savedNotice", { path: activePath }));
     }
   }, [activePath, onNotice, saveTab, t, workspace.id]);
+
+  // Adopts the authoritative disk version for a conflicted active tab and surfaces a confirmation notice.
+  const handleAdoptDiskActive = useCallback(async () => {
+    if (!activePath) return;
+    await resolveConflictWithDisk(workspace.id, activePath);
+    onNotice?.(t("files.conflictAdoptedNotice", { path: activePath }));
+  }, [activePath, onNotice, resolveConflictWithDisk, t, workspace.id]);
+
+  // Explicitly force-overwrites disk with the user's unsaved edits for a conflicted active tab.
+  const handleOverwriteDiskActive = useCallback(async () => {
+    if (!activePath) return;
+    const outcome = await overwriteConflictWithDraft(workspace.id, activePath);
+    if (outcome.kind === "saved") {
+      onNotice?.(t("files.conflictOverwrittenNotice", { path: activePath }));
+    }
+  }, [activePath, onNotice, overwriteConflictWithDraft, t, workspace.id]);
+
+  // Recreates a missing file on disk at its original path using the preserved in-memory buffer.
+  const handleRecreateMissingActive = useCallback(async () => {
+    if (!activePath) return;
+    const outcome = await recreateMissingFileFromDraft(
+      workspace.id,
+      activePath,
+    );
+    if (outcome.kind === "saved") {
+      onNotice?.(t("files.savedNotice", { path: activePath }));
+    }
+  }, [activePath, onNotice, recreateMissingFileFromDraft, t, workspace.id]);
 
   // Handles pane-level IME-safe Mod+S when the active tab is in edit mode (even if focus is on header buttons).
   const handlePaneKeyDown = useCallback(
@@ -275,6 +319,12 @@ export function WorkspaceFilePreviewPane({
   const overEditLimitReadOnly =
     !eligibility.editable && eligibility.reason === "exceeds_edit_limit";
 
+  const canEditActive =
+    eligibility.editable && activeTab.missingOnDisk === null;
+  const showingConflictDiff = Boolean(
+    activeTab.conflict?.showingDiff && activeTab.draftContent !== null,
+  );
+
   return (
     <section
       data-testid="workspace-file-preview"
@@ -295,18 +345,18 @@ export function WorkspaceFilePreviewPane({
         fileTreeCollapsed={fileTreeCollapsed}
         onToggleFileTree={toggleFileTreeCollapsed}
         mode={activeTab.mode}
-        canEdit={eligibility.editable}
+        canEdit={canEditActive}
         overEditLimitReadOnly={overEditLimitReadOnly}
         dirty={activeTab.dirty}
         saving={activeTab.saving}
         highLineMode={Boolean(
           classified?.kind === "code" && classified.highLineMode,
         )}
-        supportsModeToggle={supportsModeToggle}
+        supportsModeToggle={supportsModeToggle && !activeTab.missingOnDisk}
         viewMode={activeTab.viewMode}
-        showingCodeView={showingCodeView}
+        showingCodeView={showingCodeView && !activeTab.missingOnDisk}
         wrapLines={activeTab.wrapLines}
-        canCopyContent={canCopyContent}
+        canCopyContent={canCopyContent && !activeTab.missingOnDisk}
         copied={copied}
         platform={platform}
         onViewModeChange={(mode) =>
@@ -337,10 +387,49 @@ export function WorkspaceFilePreviewPane({
         />
       )}
 
+      {activeTab.conflict && (
+        <WorkspaceFileConflictBanner
+          conflict={activeTab.conflict}
+          saving={activeTab.saving}
+          onToggleDiff={() =>
+            setTabShowingConflictDiff(
+              workspace.id,
+              activePath,
+              !activeTab.conflict?.showingDiff,
+            )
+          }
+          onAdoptDisk={() => void handleAdoptDiskActive()}
+          onOverwriteDisk={() => void handleOverwriteDiskActive()}
+        />
+      )}
+
+      {activeTab.dirty && activeTab.missingOnDisk && (
+        <WorkspaceFilePathChangedBanner
+          pathChange={activeTab.missingOnDisk}
+          saving={activeTab.saving}
+          onSaveToOriginalPath={() => void handleRecreateMissingActive()}
+          onDiscard={() => discardTabChanges(workspace.id, activePath)}
+        />
+      )}
+
       {statusBannerSlot}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {activeTab.mode === "edit" && activeTab.draftContent !== null ? (
+        {showingConflictDiff &&
+        activeTab.conflict &&
+        activeTab.draftContent !== null ? (
+          <WorkspaceFileConflictDiffView
+            relativePath={activePath}
+            conflict={activeTab.conflict}
+            draftContent={activeTab.draftContent}
+            baseHasUtf8Bom={activeTab.hasUtf8Bom}
+            baseLineEnding={activeTab.lineEnding}
+            wrapLines={activeTab.wrapLines}
+            onCloseDiff={() =>
+              setTabShowingConflictDiff(workspace.id, activePath, false)
+            }
+          />
+        ) : activeTab.mode === "edit" && activeTab.draftContent !== null ? (
           <Suspense
             fallback={
               <div
@@ -372,6 +461,7 @@ export function WorkspaceFilePreviewPane({
             fileName={fileName}
             loading={activeTab.loading}
             error={activeTab.previewError}
+            missingOnDisk={activeTab.missingOnDisk}
             classified={classified}
             viewMode={activeTab.viewMode}
             wrapLines={activeTab.wrapLines}
@@ -379,6 +469,12 @@ export function WorkspaceFilePreviewPane({
             onImageDimensionsChange={setImageDimensions}
             onRevealInFileManager={handleRevealInFileManager}
             onOpenExternal={handleOpenExternal}
+            onRetryMissing={() =>
+              void refreshTabFromDisk(workspace.id, activePath, {
+                silent: false,
+              })
+            }
+            onCloseTab={() => handleCloseTab(activePath)}
           />
         )}
       </div>

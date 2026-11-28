@@ -1,0 +1,667 @@
+/**
+ * Behavior-driven unit tests for Ticket #74:
+ * - Silent clean-buffer disk reload (zero loading flicker, clean undo reset, >2 MiB downgrade)
+ * - Concurrent Agent/external edit conflict preservation via both external recheck and CAS save
+ * - Conflict resolution via Adopt Disk Version (text + binary/too_large) and Force Overwrite
+ * - External delete / move / replaced-by-directory recovery (recreate to original path & discard)
+ * - Multi-signal external sync (directory watcher for unexpanded subdirs, window focus, turn terminal)
+ */
+import { describe, expect, test } from "bun:test";
+import {
+  WORKSPACE_EDIT_MAX_BYTES,
+  WORKSPACE_PREVIEW_MAX_BYTES,
+} from "@/agent/client";
+import type {
+  WorkspaceFilePreview,
+  WriteWorkspaceFileRequest,
+} from "@/agent/types";
+import {
+  getCodeMirrorBuffer,
+  setCodeMirrorBuffer,
+} from "./codeMirrorBufferRegistry";
+import {
+  createWorkspaceFileEditorStore,
+  type WorkspaceFileEditorTransport,
+} from "./fileEditorStore";
+import { createWorkspaceFileExternalSyncController } from "./fileExternalSync";
+
+function makeTextPreview(
+  relativePath: string,
+  content: string,
+  overrides?: Partial<Extract<WorkspaceFilePreview, { kind: "text" }>>,
+): Extract<WorkspaceFilePreview, { kind: "text" }> {
+  const bytes = new TextEncoder().encode(content).byteLength;
+  const ext = relativePath.includes(".")
+    ? (relativePath.split(".").pop()?.toLowerCase() ?? null)
+    : null;
+  return {
+    kind: "text",
+    relativePath,
+    content,
+    byteLength: bytes,
+    lineCount: content.split(/\r?\n/).length,
+    truncated: false,
+    limitBytes: WORKSPACE_PREVIEW_MAX_BYTES,
+    extension: ext,
+    revision: `rev-${relativePath}-${bytes}`,
+    modifiedUnixMs: 1_700_000_000_000,
+    hasUtf8Bom: false,
+    lineEnding: "lf",
+    ...overrides,
+  };
+}
+
+describe("fileEditorStore — silent reload, concurrent conflict, and path-change recovery (#74)", () => {
+  test("silently reloads clean preview and clean edit buffers without loading flicker or undo pollution", async () => {
+    const disk = new Map<string, WorkspaceFilePreview>([
+      [
+        "src/clean-preview.ts",
+        makeTextPreview("src/clean-preview.ts", "const a = 1;\n", {
+          revision: "rev-1",
+        }),
+      ],
+      [
+        "src/clean-edit.ts",
+        makeTextPreview("src/clean-edit.ts", "const b = 1;\n", {
+          revision: "rev-b1",
+        }),
+      ],
+    ]);
+
+    const transport: WorkspaceFileEditorTransport = {
+      readWorkspaceFilePreview: async ({ relativePath }) => {
+        const hit = disk.get(relativePath);
+        if (!hit) throw new Error("找不到指定的工作区文件或目录");
+        return { ...hit };
+      },
+      writeWorkspaceFile: async () => {
+        throw new Error("unexpected write");
+      },
+    };
+
+    const store = createWorkspaceFileEditorStore(transport);
+    await store.getState().openFileTab({
+      workspaceId: "ws-1",
+      relativePath: "src/clean-preview.ts",
+    });
+    await store.getState().openFileTab({
+      workspaceId: "ws-1",
+      relativePath: "src/clean-edit.ts",
+    });
+    expect(store.getState().enterEditMode("ws-1", "src/clean-edit.ts").ok).toBe(
+      true,
+    );
+    setCodeMirrorBuffer("ws-1", "src/clean-edit.ts", {
+      state: { fake: "stale-undo-state" },
+      scroll: null,
+      resetNonce: 0,
+    });
+
+    const observedLoading: boolean[] = [];
+    const unsubscribe = store.subscribe((state) => {
+      for (const tab of state.byWorkspace["ws-1"]?.tabs ?? []) {
+        observedLoading.push(tab.loading);
+      }
+    });
+
+    // Unchanged disk revision must not bump editorResetNonce or clear buffer.
+    await store.getState().recheckWorkspaceTabsFromDisk("ws-1");
+    expect(observedLoading.every((flag) => flag === false)).toBe(true);
+    expect(
+      store
+        .getState()
+        .byWorkspace["ws-1"]?.tabs.find(
+          (t) => t.relativePath === "src/clean-edit.ts",
+        )?.editorResetNonce,
+    ).toBe(0);
+    expect(getCodeMirrorBuffer("ws-1", "src/clean-edit.ts")).toBeDefined();
+
+    // Update both files on disk and silently recheck.
+    disk.set(
+      "src/clean-preview.ts",
+      makeTextPreview("src/clean-preview.ts", "const a = 2;\n", {
+        revision: "rev-2",
+      }),
+    );
+    disk.set(
+      "src/clean-edit.ts",
+      makeTextPreview("src/clean-edit.ts", "const b = 2;\n", {
+        revision: "rev-b2",
+      }),
+    );
+
+    await store.getState().recheckWorkspaceTabsFromDisk("ws-1");
+    unsubscribe();
+
+    // Never flashed loading during silent reload.
+    expect(observedLoading.every((flag) => flag === false)).toBe(true);
+
+    const previewTab = store
+      .getState()
+      .byWorkspace["ws-1"]?.tabs.find(
+        (t) => t.relativePath === "src/clean-preview.ts",
+      );
+    expect(previewTab?.baseContent).toBe("const a = 2;\n");
+    expect(previewTab?.baseRevision).toBe("rev-2");
+    expect(previewTab?.dirty).toBe(false);
+
+    const editTab = store
+      .getState()
+      .byWorkspace["ws-1"]?.tabs.find(
+        (t) => t.relativePath === "src/clean-edit.ts",
+      );
+    expect(editTab?.mode).toBe("edit");
+    expect(editTab?.draftContent).toBe("const b = 2;\n");
+    expect(editTab?.baseRevision).toBe("rev-b2");
+    expect(editTab?.dirty).toBe(false);
+    expect(editTab?.editorResetNonce).toBe(1);
+    expect(getCodeMirrorBuffer("ws-1", "src/clean-edit.ts")).toBeUndefined();
+
+    // If a clean edit file grows beyond 2 MiB on disk, it cleanly downgrades to read-only preview.
+    disk.set(
+      "src/clean-edit.ts",
+      makeTextPreview("src/clean-edit.ts", "oversized", {
+        byteLength: WORKSPACE_EDIT_MAX_BYTES + 1,
+        revision: "rev-b3",
+      }),
+    );
+    await store.getState().recheckWorkspaceTabsFromDisk("ws-1");
+    const downgraded = store
+      .getState()
+      .byWorkspace["ws-1"]?.tabs.find(
+        (t) => t.relativePath === "src/clean-edit.ts",
+      );
+    expect(downgraded?.mode).toBe("preview");
+    expect(downgraded?.draftContent).toBeNull();
+  });
+
+  test("preserves both disk and local edits on external conflict and resolves via Adopt Disk or Force Overwrite", async () => {
+    let diskPreview: WorkspaceFilePreview = makeTextPreview(
+      "src/shared.ts",
+      "export const v = 1;\n",
+      { revision: "rev-1" },
+    );
+    const writeRequests: WriteWorkspaceFileRequest[] = [];
+
+    const transport: WorkspaceFileEditorTransport = {
+      readWorkspaceFilePreview: async () => ({ ...diskPreview }),
+      writeWorkspaceFile: async (request) => {
+        writeRequests.push({ ...request });
+        const currentRev =
+          diskPreview.kind === "text" ? (diskPreview.revision ?? "rev") : "bin";
+        if (!request.force && request.expectedRevision !== currentRev) {
+          return {
+            kind: "conflict",
+            relativePath: request.relativePath,
+            currentRevision: currentRev,
+            currentByteLength: diskPreview.byteLength,
+            currentModifiedUnixMs:
+              diskPreview.kind === "text" ? diskPreview.modifiedUnixMs : null,
+            diskContent:
+              diskPreview.kind === "text"
+                ? {
+                    kind: "text",
+                    content: diskPreview.content,
+                    hasUtf8Bom: diskPreview.hasUtf8Bom,
+                    lineEnding: diskPreview.lineEnding,
+                  }
+                : { kind: "binary" },
+          };
+        }
+        const nextRev = `rev-forced-${writeRequests.length}`;
+        diskPreview = makeTextPreview(request.relativePath, request.content, {
+          revision: nextRev,
+          hasUtf8Bom: request.hasUtf8Bom,
+          lineEnding: request.lineEnding,
+        });
+        return {
+          kind: "saved",
+          relativePath: request.relativePath,
+          revision: nextRev,
+          byteLength: new TextEncoder().encode(request.content).byteLength,
+          modifiedUnixMs: 1_700_000_005_000,
+          hasUtf8Bom: request.hasUtf8Bom,
+          lineEnding: request.lineEnding,
+        };
+      },
+    };
+
+    const store = createWorkspaceFileEditorStore(transport);
+    await store.getState().openFileTab({
+      workspaceId: "ws-conflict",
+      relativePath: "src/shared.ts",
+    });
+    store.getState().enterEditMode("ws-conflict", "src/shared.ts");
+    store
+      .getState()
+      .updateDraftContent(
+        "ws-conflict",
+        "src/shared.ts",
+        "export const v = 100;\n",
+      );
+
+    // Path 1: External/Agent edit detected via silent recheck while user is editing.
+    diskPreview = makeTextPreview("src/shared.ts", "export const v = 2;\n", {
+      revision: "rev-agent-2",
+    });
+    await store.getState().recheckWorkspaceTabsFromDisk("ws-conflict");
+
+    const afterRecheck = store.getState().byWorkspace["ws-conflict"]?.tabs[0];
+    expect(afterRecheck?.dirty).toBe(true);
+    expect(afterRecheck?.draftContent).toBe("export const v = 100;\n");
+    expect(afterRecheck?.conflict?.currentRevision).toBe("rev-agent-2");
+    expect(afterRecheck?.conflict?.diskContent).toEqual({
+      kind: "text",
+      content: "export const v = 2;\n",
+      hasUtf8Bom: false,
+      lineEnding: "lf",
+    });
+
+    // Resolution A: Adopt disk version discards local edits and adopts rev-agent-2.
+    await store
+      .getState()
+      .resolveConflictWithDisk("ws-conflict", "src/shared.ts");
+    const afterAdopt = store.getState().byWorkspace["ws-conflict"]?.tabs[0];
+    expect(afterAdopt?.dirty).toBe(false);
+    expect(afterAdopt?.conflict).toBeNull();
+    expect(afterAdopt?.baseRevision).toBe("rev-agent-2");
+    expect(afterAdopt?.baseContent).toBe("export const v = 2;\n");
+    expect(afterAdopt?.draftContent).toBe("export const v = 2;\n");
+
+    // Path 2: Edit again, then Agent updates disk right before explicit Save (CAS conflict).
+    store
+      .getState()
+      .updateDraftContent(
+        "ws-conflict",
+        "src/shared.ts",
+        "export const v = 300;\n",
+      );
+    diskPreview = makeTextPreview("src/shared.ts", "export const v = 3;\n", {
+      revision: "rev-agent-3",
+    });
+
+    const saveAttempt = await store
+      .getState()
+      .saveTab("ws-conflict", "src/shared.ts");
+    expect(saveAttempt.kind).toBe("conflict");
+    const afterCas = store.getState().byWorkspace["ws-conflict"]?.tabs[0];
+    expect(afterCas?.dirty).toBe(true);
+    expect(afterCas?.draftContent).toBe("export const v = 300;\n");
+    expect(afterCas?.conflict?.currentRevision).toBe("rev-agent-3");
+    expect(afterCas?.conflict?.diskContent).toEqual({
+      kind: "text",
+      content: "export const v = 3;\n",
+      hasUtf8Bom: false,
+      lineEnding: "lf",
+    });
+
+    // Resolution B: Overwrite disk with my edits sends force: true and settles cleanly.
+    const forced = await store
+      .getState()
+      .overwriteConflictWithDraft("ws-conflict", "src/shared.ts");
+    expect(forced.kind).toBe("saved");
+    expect(writeRequests.at(-1)?.force).toBe(true);
+    expect(writeRequests.at(-1)?.content).toBe("export const v = 300;\n");
+
+    const afterForce = store.getState().byWorkspace["ws-conflict"]?.tabs[0];
+    expect(afterForce?.dirty).toBe(false);
+    expect(afterForce?.conflict).toBeNull();
+    expect(afterForce?.baseContent).toBe("export const v = 300;\n");
+  });
+
+  test("handles conflict when disk file becomes binary and allows adopting the binary read-only preview", async () => {
+    let diskPreview: WorkspaceFilePreview = makeTextPreview(
+      "assets/data.txt",
+      "hello\n",
+      { revision: "rev-txt" },
+    );
+    const transport: WorkspaceFileEditorTransport = {
+      readWorkspaceFilePreview: async () => ({ ...diskPreview }),
+      writeWorkspaceFile: async () => {
+        throw new Error("unexpected write");
+      },
+    };
+
+    const store = createWorkspaceFileEditorStore(transport);
+    await store.getState().openFileTab({
+      workspaceId: "ws-bin",
+      relativePath: "assets/data.txt",
+    });
+    store.getState().enterEditMode("ws-bin", "assets/data.txt");
+    store
+      .getState()
+      .updateDraftContent("ws-bin", "assets/data.txt", "hello edited\n");
+
+    diskPreview = {
+      kind: "binary",
+      relativePath: "assets/data.txt",
+      byteLength: 256,
+      extension: "txt",
+      mimeType: "application/octet-stream",
+    };
+
+    await store.getState().recheckWorkspaceTabsFromDisk("ws-bin");
+    const conflicted = store.getState().byWorkspace["ws-bin"]?.tabs[0];
+    expect(conflicted?.dirty).toBe(true);
+    expect(conflicted?.draftContent).toBe("hello edited\n");
+    expect(conflicted?.conflict?.diskContent).toEqual({ kind: "binary" });
+
+    await store.getState().resolveConflictWithDisk("ws-bin", "assets/data.txt");
+    const adopted = store.getState().byWorkspace["ws-bin"]?.tabs[0];
+    expect(adopted?.dirty).toBe(false);
+    expect(adopted?.conflict).toBeNull();
+    expect(adopted?.mode).toBe("preview");
+    expect(adopted?.preview?.kind).toBe("binary");
+  });
+
+  test("handles external deletion and directory replacement for clean and dirty tabs with recreate and discard flows", async () => {
+    let diskState: "present" | "deleted" | "directory" = "present";
+    let diskContent = "initial\n";
+    let diskRev = "rev-1";
+    const writeRequests: WriteWorkspaceFileRequest[] = [];
+
+    const transport: WorkspaceFileEditorTransport = {
+      readWorkspaceFilePreview: async ({ relativePath }) => {
+        if (diskState === "deleted") {
+          throw new Error("找不到指定的工作区文件或目录");
+        }
+        if (diskState === "directory") {
+          throw new Error("目标路径不是文件");
+        }
+        return makeTextPreview(relativePath, diskContent, {
+          revision: diskRev,
+        });
+      },
+      writeWorkspaceFile: async (request) => {
+        writeRequests.push({ ...request });
+        if (diskState === "directory") {
+          return {
+            kind: "path_changed",
+            relativePath: request.relativePath,
+            reason: "replaced_by_directory",
+          };
+        }
+        if (diskState === "deleted" && !request.allowCreateIfMissing) {
+          return {
+            kind: "path_changed",
+            relativePath: request.relativePath,
+            reason: "deleted",
+          };
+        }
+        diskState = "present";
+        diskContent = request.content;
+        diskRev = `rev-recreated-${writeRequests.length}`;
+        return {
+          kind: "saved",
+          relativePath: request.relativePath,
+          revision: diskRev,
+          byteLength: new TextEncoder().encode(request.content).byteLength,
+          modifiedUnixMs: 1_700_000_010_000,
+          hasUtf8Bom: request.hasUtf8Bom,
+          lineEnding: request.lineEnding,
+        };
+      },
+    };
+
+    const store = createWorkspaceFileEditorStore(transport);
+    await store.getState().openFileTab({
+      workspaceId: "ws-path",
+      relativePath: "src/clean.ts",
+    });
+    await store.getState().openFileTab({
+      workspaceId: "ws-path",
+      relativePath: "src/dirty.ts",
+    });
+    store.getState().enterEditMode("ws-path", "src/dirty.ts");
+    store
+      .getState()
+      .updateDraftContent("ws-path", "src/dirty.ts", "unsaved buffer\n");
+
+    // External delete/move detected via recheck.
+    diskState = "deleted";
+    await store.getState().recheckWorkspaceTabsFromDisk("ws-path");
+
+    const cleanTab = store
+      .getState()
+      .byWorkspace["ws-path"]?.tabs.find(
+        (t) => t.relativePath === "src/clean.ts",
+      );
+    expect(cleanTab?.missingOnDisk?.reason).toBe("deleted");
+    expect(cleanTab?.mode).toBe("preview");
+
+    const dirtyTab = store
+      .getState()
+      .byWorkspace["ws-path"]?.tabs.find(
+        (t) => t.relativePath === "src/dirty.ts",
+      );
+    expect(dirtyTab?.dirty).toBe(true);
+    expect(dirtyTab?.draftContent).toBe("unsaved buffer\n");
+    expect(dirtyTab?.missingOnDisk?.reason).toBe("deleted");
+
+    // Recreate file at original path (`allowCreateIfMissing: true`) restores clean state.
+    const recreated = await store
+      .getState()
+      .recreateMissingFileFromDraft("ws-path", "src/dirty.ts");
+    expect(recreated.kind).toBe("saved");
+    expect(writeRequests.at(-1)?.allowCreateIfMissing).toBe(true);
+    const afterRecreate = store
+      .getState()
+      .byWorkspace["ws-path"]?.tabs.find(
+        (t) => t.relativePath === "src/dirty.ts",
+      );
+    expect(afterRecreate?.dirty).toBe(false);
+    expect(afterRecreate?.missingOnDisk).toBeNull();
+    expect(afterRecreate?.baseContent).toBe("unsaved buffer\n");
+
+    // Now edit again and replace original path with a directory.
+    store
+      .getState()
+      .updateDraftContent("ws-path", "src/dirty.ts", "cannot overwrite dir\n");
+    diskState = "directory";
+    await store.getState().recheckWorkspaceTabsFromDisk("ws-path");
+
+    const replacedTab = store
+      .getState()
+      .byWorkspace["ws-path"]?.tabs.find(
+        (t) => t.relativePath === "src/dirty.ts",
+      );
+    expect(replacedTab?.dirty).toBe(true);
+    expect(replacedTab?.draftContent).toBe("cannot overwrite dir\n");
+    expect(replacedTab?.missingOnDisk?.reason).toBe("replaced_by_directory");
+
+    // Recreating over a directory is blocked at the store seam.
+    const writesBefore = writeRequests.length;
+    const blockedRecreate = await store
+      .getState()
+      .recreateMissingFileFromDraft("ws-path", "src/dirty.ts");
+    expect(blockedRecreate.kind).toBe("noop");
+    expect(writeRequests.length).toBe(writesBefore);
+
+    // Discarding edits clears dirty state and returns to read-only path-changed prompt.
+    store.getState().discardTabChanges("ws-path", "src/dirty.ts");
+    const afterDiscard = store
+      .getState()
+      .byWorkspace["ws-path"]?.tabs.find(
+        (t) => t.relativePath === "src/dirty.ts",
+      );
+    expect(afterDiscard?.dirty).toBe(false);
+    expect(afterDiscard?.draftContent).toBeNull();
+    expect(afterDiscard?.mode).toBe("preview");
+    expect(afterDiscard?.missingOnDisk?.reason).toBe("replaced_by_directory");
+  });
+});
+
+describe("fileExternalSync — multi-signal recheck and unexpanded parent dir watching (#74)", () => {
+  test("watches unexpanded parent directories of open/dirty tabs and triggers silent reload or conflict across watcher, focus, and turn-terminal signals", async () => {
+    const disk = new Map<string, WorkspaceFilePreview>([
+      [
+        "deep/collapsed/clean.ts",
+        makeTextPreview("deep/collapsed/clean.ts", "v1\n", {
+          revision: "rev-c1",
+        }),
+      ],
+      [
+        "hidden/sub/dirty.ts",
+        makeTextPreview("hidden/sub/dirty.ts", "orig\n", {
+          revision: "rev-d1",
+        }),
+      ],
+    ]);
+
+    const store = createWorkspaceFileEditorStore({
+      readWorkspaceFilePreview: async ({ relativePath }) => {
+        const hit = disk.get(relativePath);
+        if (!hit) throw new Error("找不到指定的工作区文件或目录");
+        return { ...hit };
+      },
+      writeWorkspaceFile: async () => {
+        throw new Error("unexpected write");
+      },
+    });
+
+    await store.getState().openFileTab({
+      workspaceId: "ws-sync",
+      relativePath: "deep/collapsed/clean.ts",
+    });
+    await store.getState().openFileTab({
+      workspaceId: "ws-sync",
+      relativePath: "hidden/sub/dirty.ts",
+    });
+    store.getState().enterEditMode("ws-sync", "hidden/sub/dirty.ts");
+    store
+      .getState()
+      .updateDraftContent("ws-sync", "hidden/sub/dirty.ts", "my local edit\n");
+
+    const watchedSnapshots: Array<{
+      workspaceId: string | null;
+      relativeDirs: string[];
+    }> = [];
+    let emitWatchEvent:
+      | ((event: { workspaceId: string; relativeDirs: string[] }) => void)
+      | null = null;
+    let emitFocus: (() => void) | null = null;
+    let emitTurnTerminal: (() => void) | null = null;
+    const loadingObserved: boolean[] = [];
+
+    const unsubStore = store.subscribe((state) => {
+      for (const tab of state.byWorkspace["ws-sync"]?.tabs ?? []) {
+        loadingObserved.push(tab.loading);
+      }
+    });
+
+    const controller = createWorkspaceFileExternalSyncController({
+      workspaceId: "ws-sync",
+      editorStore: store,
+      // Neither `deep/collapsed` nor `hidden/sub` is expanded in the tree!
+      getExpandedDirs: () => new Set<string>(["src"]),
+      watchDirectories: async (params) => {
+        watchedSnapshots.push({
+          workspaceId: params.workspaceId,
+          relativeDirs: [...params.relativeDirs],
+        });
+      },
+      subscribeDirectoriesChanged: async (listener) => {
+        emitWatchEvent = listener;
+        return () => {
+          emitWatchEvent = null;
+        };
+      },
+      subscribeWindowFocus: (listener) => {
+        emitFocus = listener;
+        return () => {
+          emitFocus = null;
+        };
+      },
+      subscribeTurnTerminal: (listener) => {
+        emitTurnTerminal = listener;
+        return () => {
+          emitTurnTerminal = null;
+        };
+      },
+    });
+
+    await controller.start();
+
+    // Parent dirs of both unexpanded open/dirty files MUST be included in watchWorkspaceDirectories.
+    expect(watchedSnapshots.at(-1)).toEqual({
+      workspaceId: "ws-sync",
+      relativeDirs: ["", "hidden/sub", "deep/collapsed", "src"],
+    });
+
+    // Signal 1: Directory watcher fires on unexpanded `deep/collapsed` -> clean file silently reloads with zero loading flash.
+    disk.set(
+      "deep/collapsed/clean.ts",
+      makeTextPreview("deep/collapsed/clean.ts", "v2-watcher\n", {
+        revision: "rev-c2",
+      }),
+    );
+    emitWatchEvent?.({
+      workspaceId: "ws-sync",
+      relativeDirs: ["deep/collapsed"],
+    });
+    await controller.flushPendingRechecks();
+
+    expect(
+      store
+        .getState()
+        .byWorkspace["ws-sync"]?.tabs.find(
+          (t) => t.relativePath === "deep/collapsed/clean.ts",
+        )?.baseContent,
+    ).toBe("v2-watcher\n");
+
+    // Signal 2: Window focus fires -> clean file updates silently without loading flicker.
+    disk.set(
+      "deep/collapsed/clean.ts",
+      makeTextPreview("deep/collapsed/clean.ts", "v3-focus\n", {
+        revision: "rev-c3",
+      }),
+    );
+    emitFocus?.();
+    await controller.flushPendingRechecks();
+
+    expect(
+      store
+        .getState()
+        .byWorkspace["ws-sync"]?.tabs.find(
+          (t) => t.relativePath === "deep/collapsed/clean.ts",
+        )?.baseContent,
+    ).toBe("v3-focus\n");
+
+    // Signal 3: Turn terminal event fires -> clean file reloads AND dirty file in unexpanded dir flags conflict!
+    disk.set(
+      "deep/collapsed/clean.ts",
+      makeTextPreview("deep/collapsed/clean.ts", "v4-turn\n", {
+        revision: "rev-c4",
+      }),
+    );
+    disk.set(
+      "hidden/sub/dirty.ts",
+      makeTextPreview("hidden/sub/dirty.ts", "agent edit\n", {
+        revision: "rev-d-agent",
+      }),
+    );
+    emitTurnTerminal?.();
+    await controller.flushPendingRechecks();
+
+    expect(
+      store
+        .getState()
+        .byWorkspace["ws-sync"]?.tabs.find(
+          (t) => t.relativePath === "deep/collapsed/clean.ts",
+        )?.baseContent,
+    ).toBe("v4-turn\n");
+
+    const dirtyTab = store
+      .getState()
+      .byWorkspace["ws-sync"]?.tabs.find(
+        (t) => t.relativePath === "hidden/sub/dirty.ts",
+      );
+    expect(dirtyTab?.dirty).toBe(true);
+    expect(dirtyTab?.draftContent).toBe("my local edit\n");
+    expect(dirtyTab?.conflict?.currentRevision).toBe("rev-d-agent");
+    expect(loadingObserved.every((flag) => flag === false)).toBe(true);
+
+    unsubStore();
+    controller.dispose();
+  });
+});

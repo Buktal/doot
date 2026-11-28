@@ -13,6 +13,7 @@ import {
 } from "./codeMirrorBufferRegistry";
 import {
   areEditorContentsEquivalent,
+  classifyPreviewPathChangeError,
   type EnterEditModeOutcome,
   type ExitEditModeOutcome,
   getFileEditEligibility,
@@ -32,9 +33,11 @@ import {
 import {
   applyConflictWriteToTab,
   applyPathChangedWriteToTab,
+  applyPreviewPathChangeToTab,
   applyPreviewToCleanTab,
   applyPreviewToDirtyTab,
   applySavedWriteToTab,
+  buildTextPreviewFromConflict,
   computeClosedFileTabSlice,
   createInitialTab,
   deriveUnsavedFileSummaries,
@@ -166,6 +169,14 @@ export function createWorkspaceFileEditorStore(
       relativePath: string,
       options: { silent: boolean; preserveViewMode: boolean },
     ): Promise<void> => {
+      const existingTab = getWorkspaceFileEditorSlice(
+        get().byWorkspace,
+        workspaceId,
+      ).tabs.find((tab) => tab.relativePath === relativePath);
+      if (options.silent && existingTab?.saving) {
+        return;
+      }
+
       const key = fileKey(workspaceId, relativePath);
       const nextGen = (previewLoadGen.get(key) ?? 0) + 1;
       previewLoadGen.set(key, nextGen);
@@ -184,30 +195,54 @@ export function createWorkspaceFileEditorStore(
           relativePath,
         });
         if (previewLoadGen.get(key) !== nextGen) return;
-        updateTab(workspaceId, relativePath, (tab) =>
-          tab.dirty
-            ? applyPreviewToDirtyTab(tab, preview)
-            : applyPreviewToCleanTab(tab, preview, options.preserveViewMode),
-        );
+        let shouldClearCodeMirror = false;
+        updateTab(workspaceId, relativePath, (tab) => {
+          if (tab.dirty) {
+            return applyPreviewToDirtyTab(tab, preview);
+          }
+          const nextTab = applyPreviewToCleanTab(
+            tab,
+            preview,
+            options.preserveViewMode,
+          );
+          if (nextTab.editorResetNonce !== tab.editorResetNonce) {
+            shouldClearCodeMirror = true;
+          }
+          return nextTab;
+        });
+        if (shouldClearCodeMirror) {
+          clearCodeMirrorBuffer(workspaceId, relativePath);
+        }
       } catch (error) {
         if (previewLoadGen.get(key) !== nextGen) return;
         const workspacePath =
           get().byWorkspace[workspaceId]?.workspacePath ?? null;
+        const pathChangeReason = classifyPreviewPathChangeError(error);
         const sanitized = sanitizePreviewErrorMessage(error, workspacePath);
-        updateTab(workspaceId, relativePath, (tab) =>
-          tab.dirty
-            ? {
-                ...tab,
-                loading: false,
-                missingOnDisk: { reason: "deleted", detectedAt: Date.now() },
-              }
-            : {
-                ...tab,
-                loading: false,
-                preview: options.silent ? tab.preview : null,
-                previewError: sanitized,
-              },
-        );
+        let shouldClearCodeMirror = false;
+        updateTab(workspaceId, relativePath, (tab) => {
+          if (pathChangeReason) {
+            if (!tab.dirty) {
+              shouldClearCodeMirror = true;
+            }
+            return applyPreviewPathChangeToTab(tab, pathChangeReason);
+          }
+          if (tab.dirty) {
+            return {
+              ...tab,
+              loading: false,
+            };
+          }
+          return {
+            ...tab,
+            loading: false,
+            preview: options.silent ? tab.preview : null,
+            previewError: sanitized,
+          };
+        });
+        if (shouldClearCodeMirror) {
+          clearCodeMirrorBuffer(workspaceId, relativePath);
+        }
       }
     };
 
@@ -562,27 +597,38 @@ export function createWorkspaceFileEditorStore(
         });
       },
 
-      // Discards unsaved edits for one tab, restoring its baseline text and clearing cached undo history.
+      // Discards unsaved edits for one tab, restoring its baseline text (or read-only path-changed notice) and clearing undo history.
       discardTabChanges: (workspaceId, rawPath) => {
         const relativePath = normalizeRelativePath(rawPath);
         clearCodeMirrorBuffer(workspaceId, relativePath);
         updateSlice(workspaceId, (slice) => ({
           ...slice,
           notice: null,
-          tabs: slice.tabs.map((tab) =>
-            tab.relativePath === relativePath
-              ? {
-                  ...tab,
-                  draftContent: tab.baseContent,
-                  draftByteLength: 0,
-                  dirty: false,
-                  saveError: null,
-                  conflict: null,
-                  missingOnDisk: null,
-                  editorResetNonce: tab.editorResetNonce + 1,
-                }
-              : tab,
-          ),
+          tabs: slice.tabs.map((tab) => {
+            if (tab.relativePath !== relativePath) return tab;
+            if (tab.missingOnDisk !== null) {
+              return {
+                ...tab,
+                mode: "preview",
+                draftContent: null,
+                draftByteLength: 0,
+                dirty: false,
+                saveError: null,
+                conflict: null,
+                editorResetNonce: tab.editorResetNonce + 1,
+              };
+            }
+            return {
+              ...tab,
+              draftContent: tab.baseContent,
+              draftByteLength: 0,
+              dirty: false,
+              saveError: null,
+              conflict: null,
+              missingOnDisk: null,
+              editorResetNonce: tab.editorResetNonce + 1,
+            };
+          }),
         }));
       },
 
@@ -647,6 +693,34 @@ export function createWorkspaceFileEditorStore(
         });
       },
 
+      // Silently rechecks all open tabs (or a filtered subset) in one workspace against disk without loading flicker.
+      recheckWorkspaceTabsFromDisk: async (workspaceId, filterPaths) => {
+        const slice = getWorkspaceFileEditorSlice(
+          get().byWorkspace,
+          workspaceId,
+        );
+        if (slice.tabs.length === 0) return;
+
+        const filterSet = filterPaths
+          ? new Set(filterPaths.map(normalizeRelativePath))
+          : null;
+        const targets = slice.tabs.filter(
+          (tab) =>
+            !tab.saving &&
+            (filterSet === null || filterSet.has(tab.relativePath)),
+        );
+        if (targets.length === 0) return;
+
+        await Promise.all(
+          targets.map((tab) =>
+            loadTabPreview(workspaceId, tab.relativePath, {
+              silent: true,
+              preserveViewMode: true,
+            }),
+          ),
+        );
+      },
+
       // Records an externally detected disk revision conflict on a dirty tab (Ticket #74 seam).
       applyExternalConflict: (workspaceId, rawPath, conflict) => {
         updateTab(workspaceId, normalizeRelativePath(rawPath), (tab) => ({
@@ -689,6 +763,58 @@ export function createWorkspaceFileEditorStore(
           missingOnDisk: null,
           editorResetNonce: tab.editorResetNonce + 1,
         }));
+      },
+
+      // Resolves an active conflict by adopting the reviewed text disk content or reloading non-text/oversized disk previews.
+      resolveConflictWithDisk: async (workspaceId, rawPath) => {
+        const relativePath = normalizeRelativePath(rawPath);
+        const tab = getWorkspaceFileEditorSlice(
+          get().byWorkspace,
+          workspaceId,
+        ).tabs.find((entry) => entry.relativePath === relativePath);
+        if (!tab?.conflict) return;
+
+        const textPreview = buildTextPreviewFromConflict(tab);
+        if (textPreview) {
+          get().adoptDiskVersion(workspaceId, relativePath, textPreview);
+          return;
+        }
+
+        clearCodeMirrorBuffer(workspaceId, relativePath);
+        updateTab(workspaceId, relativePath, (entry) => ({
+          ...entry,
+          mode: "preview",
+          draftContent: null,
+          draftByteLength: 0,
+          dirty: false,
+          saveError: null,
+          conflict: null,
+          missingOnDisk: null,
+          editorResetNonce: entry.editorResetNonce + 1,
+        }));
+        await loadTabPreview(workspaceId, relativePath, {
+          silent: false,
+          preserveViewMode: false,
+        });
+      },
+
+      // Resolves a disk conflict by explicitly force-writing the user's unsaved buffer (`force: true`).
+      overwriteConflictWithDraft: (workspaceId, rawPath) =>
+        get().saveTab(workspaceId, rawPath, { force: true }),
+
+      // Recreates a missing file on disk from the preserved unsaved buffer (`allowCreateIfMissing: true`), refusing directory conflicts.
+      recreateMissingFileFromDraft: async (workspaceId, rawPath) => {
+        const relativePath = normalizeRelativePath(rawPath);
+        const tab = getWorkspaceFileEditorSlice(
+          get().byWorkspace,
+          workspaceId,
+        ).tabs.find((entry) => entry.relativePath === relativePath);
+        if (!tab || tab.missingOnDisk?.reason === "replaced_by_directory") {
+          return { kind: "noop" };
+        }
+        return get().saveTab(workspaceId, relativePath, {
+          allowCreateIfMissing: true,
+        });
       },
 
       // Sequentially saves all dirty tabs (scoped or global), aborting immediately on the first conflict/error (#75 seam).

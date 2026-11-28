@@ -59,9 +59,6 @@ export function WorkspaceFilesPane({
   const setWorkspaceMetadata = useWorkspaceFileEditorStore(
     (state) => state.setWorkspaceMetadata,
   );
-  const refreshTabFromDisk = useWorkspaceFileEditorStore(
-    (state) => state.refreshTabFromDisk,
-  );
 
   const { containerRef, isWideLayout } = useWideSplitPane();
   const pathActions = useWorkspacePathActions({
@@ -106,24 +103,10 @@ export function WorkspaceFilesPane({
     [openFileTab, workspace],
   );
 
-  // Silently refreshes the active open tab when directory refreshes detect external changes without flicker.
-  const handleFilesRefreshed = useCallback(() => {
-    if (!workspace) return;
-    const slice = getWorkspaceFileEditorSlice(
-      useWorkspaceFileEditorStore.getState().byWorkspace,
-      workspace.id,
-    );
-    if (slice.activeTabPath) {
-      void refreshTabFromDisk(workspace.id, slice.activeTabPath, {
-        silent: true,
-      });
-    }
-  }, [refreshTabFromDisk, workspace]);
-
   const tree = useWorkspaceFileTree({
     workspace,
+    editorStore: useWorkspaceFileEditorStore,
     onSelectFile: handleSelectFile,
-    onFilesRefreshed: handleFilesRefreshed,
   });
 
   const pendingFileReveal = useWorkspaceGitStore(
