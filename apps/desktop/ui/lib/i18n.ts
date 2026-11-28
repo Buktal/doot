@@ -186,6 +186,31 @@ const resources = {
         cmTo: "至",
         cmFoldedCode: "已折叠代码",
         cmUnfold: "展开",
+        unsavedGuardCloseTabTitle: "保存对「{{name}}」的修改？",
+        unsavedGuardCloseTabDescription:
+          "关闭此标签前，你可以先保存修改，或放弃未保存的更改。",
+        unsavedGuardSwitchWorkspaceTitle: "切换工作区前有未保存的文件修改",
+        unsavedGuardSwitchWorkspaceDescription:
+          "当前工作区有 {{count}} 个文件存在未保存修改。你可以先全部保存后再切换，或放弃未保存修改并继续。",
+        unsavedGuardRemoveWorkspaceTitle: "移除工作区前有未保存的文件修改",
+        unsavedGuardRemoveWorkspaceDescription:
+          "该工作区有 {{count}} 个文件存在未保存修改。移除前可先全部保存，或放弃未保存修改并继续。",
+        unsavedGuardFilesHeading: "未保存文件（{{count}}）",
+        unsavedGuardStatusModified: "未保存",
+        unsavedGuardStatusConflict: "存在冲突",
+        unsavedGuardStatusMissing: "路径已变化",
+        unsavedGuardCancel: "取消",
+        unsavedGuardDiscardAndClose: "放弃修改并关闭",
+        unsavedGuardSaveAndClose: "保存并关闭",
+        unsavedGuardDiscardAndContinue: "放弃未保存修改并继续",
+        unsavedGuardSaveAllAndContinue: "全部保存并继续",
+        unsavedGuardSaving: "正在保存…",
+        unsavedGuardSaveAbortedConflict:
+          "已中止操作：文件 {{path}} 在磁盘上已变更，请先处理冲突后再重试。",
+        unsavedGuardSaveAbortedPathChanged:
+          "已中止操作：文件 {{path}} 已被删除或路径已变化，请先处理后再重试。",
+        unsavedGuardSaveAbortedError:
+          "已中止操作：保存文件 {{path}} 失败，请检查错误提示后重试。",
       },
       git: {
         sourceUnstaged: "未暂存",
@@ -587,6 +612,19 @@ const resources = {
           "当前共有 {{turns}} 个活跃会话轮次、{{approvals}} 条待处理交互请求。",
         confirmBackAction: "返回",
         confirmRestartAction: "确认重启并安装",
+        unsavedDialogTitleOnly: "有未保存的文件修改，确认重启安装更新？",
+        unsavedDialogDescriptionOnly:
+          "重启安装更新前可先保存全部未保存文件，或放弃未保存修改直接重启安装。",
+        unsavedDialogTitleWithWork:
+          "仍有活跃任务与未保存文件，确认重启安装更新？",
+        unsavedDialogDescriptionWithWork:
+          "可先保存全部未保存文件后再安全停止会话并安装更新，或放弃未保存修改直接重启安装。",
+        unsavedReturnAction: "返回编辑",
+        unsavedDiscardAndRestartAction: "放弃未保存修改并重启安装",
+        unsavedSaveAndRestartAction: "全部保存并重启安装",
+        unsavedSavingAction: "正在保存…",
+        unsavedConfirmSummary:
+          "当前共有 {{turns}} 个活跃会话轮次、{{approvals}} 条待处理交互请求与 {{unsaved}} 个未保存文件。",
       },
       onboarding: {
         title: "连接本地 Coding Agent",
@@ -959,6 +997,20 @@ const resources = {
         stayAction: "继续停留",
         confirmAction: "确认退出",
         settlingButton: "正在退出…",
+        unsavedFilesHeading: "未保存文件（{{count}}）",
+        unsavedStatusModified: "未保存",
+        unsavedStatusConflict: "存在冲突",
+        unsavedStatusMissing: "路径已变化",
+        unsavedOnlyTitle: "有未保存的文件修改，确认退出？",
+        unsavedOnlyDescription:
+          "退出前可先将全部未保存文件写入磁盘，或放弃未保存修改直接退出。",
+        unsavedWithWorkTitle: "仍有活跃任务与未保存文件，确认退出？",
+        unsavedWithWorkDescription:
+          "可先保存全部未保存文件后再安全停止活跃会话并退出，或放弃未保存修改直接退出。",
+        unsavedReturnAction: "返回编辑",
+        unsavedDiscardAndExitAction: "放弃未保存修改并退出",
+        unsavedSaveAndExitAction: "全部保存后退出",
+        unsavedSavingButton: "正在保存…",
       },
       recovery: {
         bannerTitle: "上次会话已中断",
@@ -1582,6 +1634,33 @@ const resources = {
         cmTo: "to",
         cmFoldedCode: "folded code",
         cmUnfold: "unfold",
+        unsavedGuardCloseTabTitle: 'Save changes to "{{name}}"?',
+        unsavedGuardCloseTabDescription:
+          "Save your edits before closing this tab, or discard the unsaved changes.",
+        unsavedGuardSwitchWorkspaceTitle:
+          "Unsaved file changes before switching workspace",
+        unsavedGuardSwitchWorkspaceDescription:
+          "{{count}} file(s) in the current workspace have unsaved changes. Save all before switching, or discard changes and continue.",
+        unsavedGuardRemoveWorkspaceTitle:
+          "Unsaved file changes before removing workspace",
+        unsavedGuardRemoveWorkspaceDescription:
+          "{{count}} file(s) in this workspace have unsaved changes. Save all before removing, or discard changes and continue.",
+        unsavedGuardFilesHeading: "Unsaved files ({{count}})",
+        unsavedGuardStatusModified: "Unsaved",
+        unsavedGuardStatusConflict: "Conflict",
+        unsavedGuardStatusMissing: "Path changed",
+        unsavedGuardCancel: "Cancel",
+        unsavedGuardDiscardAndClose: "Discard & close",
+        unsavedGuardSaveAndClose: "Save & close",
+        unsavedGuardDiscardAndContinue: "Discard & continue",
+        unsavedGuardSaveAllAndContinue: "Save all & continue",
+        unsavedGuardSaving: "Saving…",
+        unsavedGuardSaveAbortedConflict:
+          "Action aborted: {{path}} changed on disk. Resolve the conflict before retrying.",
+        unsavedGuardSaveAbortedPathChanged:
+          "Action aborted: {{path}} was deleted or moved on disk. Resolve it before retrying.",
+        unsavedGuardSaveAbortedError:
+          "Action aborted: failed to save {{path}}. Inspect the error banner and retry.",
       },
       git: {
         sourceUnstaged: "Unstaged",
@@ -2003,6 +2082,20 @@ const resources = {
           "{{turns}} active session turn(s) and {{approvals}} pending request(s) are still open.",
         confirmBackAction: "Back",
         confirmRestartAction: "Confirm restart & install",
+        unsavedDialogTitleOnly:
+          "Unsaved file changes before restarting for update",
+        unsavedDialogDescriptionOnly:
+          "Save all unsaved files before restarting to install the update, or discard your unsaved changes and restart.",
+        unsavedDialogTitleWithWork:
+          "Active work and unsaved files before update",
+        unsavedDialogDescriptionWithWork:
+          "Save all unsaved files before settling active sessions and installing the update, or discard unsaved changes and restart.",
+        unsavedReturnAction: "Return to editing",
+        unsavedDiscardAndRestartAction: "Discard & restart",
+        unsavedSaveAndRestartAction: "Save all & restart",
+        unsavedSavingAction: "Saving…",
+        unsavedConfirmSummary:
+          "{{turns}} active session turn(s), {{approvals}} pending request(s), and {{unsaved}} unsaved file(s) remain open.",
       },
       onboarding: {
         title: "Connect a local Coding Agent",
@@ -2398,6 +2491,21 @@ const resources = {
         stayAction: "Stay",
         confirmAction: "Confirm quit",
         settlingButton: "Quitting…",
+        unsavedFilesHeading: "Unsaved files ({{count}})",
+        unsavedStatusModified: "Unsaved",
+        unsavedStatusConflict: "Conflict",
+        unsavedStatusMissing: "Path changed",
+        unsavedOnlyTitle: "You have unsaved file changes. Quit Doot?",
+        unsavedOnlyDescription:
+          "Save all unsaved files to disk before quitting, or discard your unsaved changes and quit.",
+        unsavedWithWorkTitle:
+          "Active work and unsaved files remain. Quit Doot?",
+        unsavedWithWorkDescription:
+          "Save all unsaved files before settling active sessions and quitting, or discard unsaved changes and quit.",
+        unsavedReturnAction: "Return to editing",
+        unsavedDiscardAndExitAction: "Discard & quit",
+        unsavedSaveAndExitAction: "Save all & quit",
+        unsavedSavingButton: "Saving…",
       },
       recovery: {
         bannerTitle: "Previous turn was interrupted",

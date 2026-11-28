@@ -34,6 +34,7 @@ import { useProviderInstances } from "@/features/providers/useProviderInstances"
 import { useShellStore } from "@/features/shell/shellStore";
 import { useStorageQuota } from "@/features/storage/useStorageQuota";
 import { TurnSubmitGuard } from "@/features/threads";
+import { useUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
 import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
 import { HomeHeaderControls } from "./HomeHeaderControls";
 import { HomeProviderSwitcher } from "./HomeProviderSwitcher";
@@ -69,6 +70,9 @@ export function HomeView() {
   );
   const openArchiveSettings = useShellStore(
     (state) => state.openArchiveSettings,
+  );
+  const requestWorkspaceSwitch = useUnsavedGuardStore(
+    (state) => state.requestWorkspaceSwitch,
   );
   const { isReadOnly: quotaReadOnly } = useStorageQuota();
   const { enabledInstances, activeInstance, selectDefaultInstance } =
@@ -237,8 +241,14 @@ export function HomeView() {
             noticeVisible={noticeVisible}
             noticeText={noticeText}
             onSelectWorkspace={(id) => {
-              selectWorkspace(id);
-              setNoticeVisible(false);
+              requestWorkspaceSwitch({
+                fromWorkspaceId: activeWorkspace?.id ?? null,
+                toWorkspaceId: id,
+                onProceed: () => {
+                  selectWorkspace(id);
+                  setNoticeVisible(false);
+                },
+              });
             }}
             onOpenWorkspacePicker={() => void openWorkspaceWithPicker()}
             onRelocateWorkspace={(id) => void relocateWorkspaceWithPicker(id)}

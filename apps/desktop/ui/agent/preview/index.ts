@@ -1052,8 +1052,41 @@ export const previewShellAdapter: ShellTransport = {
   getUpdateState: async () => runPreviewGetUpdateState(),
   checkForUpdates: async () => runPreviewCheckForUpdates(),
   downloadUpdate: async () => runPreviewDownloadUpdate(),
-  installUpdateAndRestart: async (options) =>
-    runPreviewInstallUpdateAndRestart(options),
+  installUpdateAndRestart: async (options) => {
+    const outcome = await runPreviewInstallUpdateAndRestart(options);
+    if (!options?.confirmed && previewStore.unsavedBuffers.length > 0) {
+      const synced = previewStore.unsavedBuffers.map((item) => ({ ...item }));
+      if (outcome.kind === "needs_confirmation") {
+        const mergedUnsaved =
+          outcome.summary.unsavedFiles.length > 0
+            ? outcome.summary.unsavedFiles
+            : synced;
+        return {
+          ...outcome,
+          unsavedFiles: mergedUnsaved.length,
+          summary: {
+            ...outcome.summary,
+            unsavedFiles: mergedUnsaved,
+          },
+        };
+      }
+      if (outcome.kind === "failed") {
+        return {
+          kind: "needs_confirmation",
+          activeTurns: 0,
+          pendingApprovals: 0,
+          unsavedFiles: synced.length,
+          summary: {
+            shuttingDown: false,
+            activeTurns: [],
+            pendingInteractions: [],
+            unsavedFiles: synced,
+          },
+        };
+      }
+    }
+    return outcome;
+  },
   subscribeUpdateState: async (onState) => subscribePreviewUpdateState(onState),
   minimizeWindow: async () => {},
   toggleMaximizeWindow: async () => false,

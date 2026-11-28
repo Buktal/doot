@@ -41,6 +41,8 @@ import { buildInstanceProviderSettings } from "@/features/providers/providerCata
 import { useShellStore } from "@/features/shell/shellStore";
 import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage/useStorageQuota";
 import { clearThreadUiState } from "@/features/threads";
+import { useWorkspaceFileEditorStore } from "@/features/workspace-pane/files/fileEditorStore";
+import { useUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
 import { extractErrorMessage } from "@/lib/utils";
 import { selectNextActiveThreadAfterRemoval } from "./workspaceUtils";
 
@@ -138,9 +140,8 @@ export function useWorkspaces() {
 
   const registerMutation = useMutation({
     mutationFn: registerWorkspace,
-    onSuccess: async (workspace) => {
+    onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY });
-      selectWorkspace(workspace.id);
     },
     onError: (error) => reportError(error, "errors.registerWorkspaceFailed"),
   });
@@ -167,6 +168,7 @@ export function useWorkspaces() {
   const removeMutation = useMutation({
     mutationFn: removeWorkspace,
     onSuccess: async (_result, workspaceId) => {
+      useWorkspaceFileEditorStore.getState().closeWorkspaceTabs(workspaceId);
       await queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY });
       if (activeWorkspaceId === workspaceId) {
         selectWorkspace(null);
@@ -353,13 +355,17 @@ export function useWorkspaces() {
     onError: (error) => reportError(error, "errors.deleteThreadFailed"),
   });
 
-  // Opens the native OS folder dialog and registers the selected local directory.
+  // Opens the native OS folder dialog, registers the selected directory, and guards switching away from dirty workspaces.
   const openWorkspaceWithPicker = useCallback(async () => {
     try {
       const picked = await pickWorkspaceDirectory();
       if (!picked) return null;
       const registered = await registerMutation.mutateAsync(picked);
-      startNewTask(registered.id);
+      useUnsavedGuardStore.getState().requestWorkspaceSwitch({
+        fromWorkspaceId: useShellStore.getState().activeWorkspaceId,
+        toWorkspaceId: registered.id,
+        onProceed: () => startNewTask(registered.id),
+      });
       return registered;
     } catch (error) {
       reportError(error, "errors.pickWorkspaceFailed");

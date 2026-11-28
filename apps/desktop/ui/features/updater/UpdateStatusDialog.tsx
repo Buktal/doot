@@ -10,6 +10,7 @@ import {
   ExternalLink,
   RefreshCw,
   RotateCcw,
+  Save,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { openExternalUrl } from "@/agent/shell";
@@ -48,13 +49,17 @@ import {
 export interface UpdateStatusDialogBodyProps {
   state: DesktopUpdateState;
   actionPending: boolean;
+  savingUnsaved?: boolean;
   pendingInstallConfirmation: PendingUpdateInstallConfirmation | null;
   onClose: () => void;
   onCheckForUpdates: () => void;
   onDownloadUpdate: () => void;
   onRequestInstall: () => void;
   onConfirmInstall: () => void;
+  onSaveAllAndConfirmInstall?: () => void;
+  onDiscardAndConfirmInstall?: () => void;
   onCancelConfirmation: () => void;
+  onReturnToEditing?: () => void;
   onOpenExternalUrl: (url: string) => void;
   onReportUpdateError: () => void;
 }
@@ -62,9 +67,29 @@ export interface UpdateStatusDialogBodyProps {
 // Resolves the dialog title and description i18n keys for the current updater phase or confirmation step.
 function resolveDialogCopyKeys(
   state: DesktopUpdateState,
-  confirmingExit: boolean,
+  pendingInstallConfirmation: PendingUpdateInstallConfirmation | null,
 ): { titleKey: string; descriptionKey: string } {
-  if (confirmingExit) {
+  if (pendingInstallConfirmation) {
+    const hasUnsaved =
+      pendingInstallConfirmation.unsavedFiles > 0 ||
+      pendingInstallConfirmation.summary.unsavedFiles.length > 0;
+    const hasActiveWork =
+      pendingInstallConfirmation.activeTurns > 0 ||
+      pendingInstallConfirmation.pendingApprovals > 0 ||
+      pendingInstallConfirmation.summary.activeTurns.length > 0 ||
+      pendingInstallConfirmation.summary.pendingInteractions.length > 0;
+    if (hasUnsaved && !hasActiveWork) {
+      return {
+        titleKey: "updater.unsavedDialogTitleOnly",
+        descriptionKey: "updater.unsavedDialogDescriptionOnly",
+      };
+    }
+    if (hasUnsaved && hasActiveWork) {
+      return {
+        titleKey: "updater.unsavedDialogTitleWithWork",
+        descriptionKey: "updater.unsavedDialogDescriptionWithWork",
+      };
+    }
     return {
       titleKey: "updater.dialogTitleConfirmExit",
       descriptionKey: "updater.dialogDescriptionConfirmExit",
@@ -109,7 +134,7 @@ function resolveDialogCopyKeys(
   }
 }
 
-// Renders active turns and pending approval/question requests blocking immediate update restart.
+// Renders active turns, pending approvals/questions, and unsaved editor files blocking immediate update restart.
 function UpdateDialogExitConfirmSection({
   confirmation,
 }: {
@@ -118,8 +143,11 @@ function UpdateDialogExitConfirmSection({
   const { t } = useTranslation();
   const activeTurns = confirmation.summary.activeTurns;
   const pendingInteractions = confirmation.summary.pendingInteractions;
+  const unsavedFiles = confirmation.summary.unsavedFiles;
   const hasDetailedItems =
-    activeTurns.length > 0 || pendingInteractions.length > 0;
+    activeTurns.length > 0 ||
+    pendingInteractions.length > 0 ||
+    unsavedFiles.length > 0;
 
   return (
     <div
@@ -130,16 +158,23 @@ function UpdateDialogExitConfirmSection({
         <div className="flex items-start gap-2.5 rounded-xl border border-warning bg-warning-surface px-3.5 py-2.5 text-ui-sm text-warning-surface-foreground">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
           <span>
-            {t("updater.confirmActiveSummary", {
-              turns: confirmation.activeTurns,
-              approvals: confirmation.pendingApprovals,
-            })}
+            {confirmation.unsavedFiles > 0
+              ? t("updater.unsavedConfirmSummary", {
+                  turns: confirmation.activeTurns,
+                  approvals: confirmation.pendingApprovals,
+                  unsaved: confirmation.unsavedFiles,
+                })
+              : t("updater.confirmActiveSummary", {
+                  turns: confirmation.activeTurns,
+                  approvals: confirmation.pendingApprovals,
+                })}
           </span>
         </div>
       )}
       <ExitPendingWorkSummary
         activeTurns={activeTurns}
         pendingInteractions={pendingInteractions}
+        unsavedFiles={unsavedFiles}
       />
     </div>
   );
@@ -257,15 +292,74 @@ function UpdateDialogFooter(props: UpdateStatusDialogBodyProps) {
   const {
     state,
     actionPending,
+    savingUnsaved = false,
     pendingInstallConfirmation,
     onClose,
     onConfirmInstall,
+    onSaveAllAndConfirmInstall,
+    onDiscardAndConfirmInstall,
     onCancelConfirmation,
+    onReturnToEditing,
   } = props;
   const { t } = useTranslation();
   const locked = isUpdateDialogLocked(state.status);
 
   if (pendingInstallConfirmation) {
+    const hasUnsaved =
+      pendingInstallConfirmation.unsavedFiles > 0 ||
+      pendingInstallConfirmation.summary.unsavedFiles.length > 0;
+
+    if (hasUnsaved) {
+      return (
+        <DialogFooter className="flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="update-unsaved-return-button"
+            disabled={actionPending}
+            onClick={onReturnToEditing ?? onCancelConfirmation}
+            className="text-ui-control"
+          >
+            {t("updater.unsavedReturnAction")}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="update-unsaved-discard-button"
+            disabled={actionPending}
+            onClick={onDiscardAndConfirmInstall ?? onConfirmInstall}
+            className="border-destructive bg-destructive-surface text-ui-control text-destructive-surface-foreground hover:bg-surface-hover"
+          >
+            {t("updater.unsavedDiscardAndRestartAction")}
+          </Button>
+          <Button
+            type="button"
+            data-testid="update-unsaved-save-button"
+            disabled={actionPending}
+            onClick={onSaveAllAndConfirmInstall ?? onConfirmInstall}
+            className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
+          >
+            {savingUnsaved ? (
+              <>
+                <Spinner className="size-3.5" />
+                <span>{t("updater.unsavedSavingAction")}</span>
+              </>
+            ) : actionPending ? (
+              <>
+                <Spinner className="size-3.5" />
+                <span>{t("updater.unsavedSaveAndRestartAction")}</span>
+              </>
+            ) : (
+              <>
+                <Save data-icon="inline-start" />
+                <span>{t("updater.unsavedSaveAndRestartAction")}</span>
+              </>
+            )}
+          </Button>
+        </DialogFooter>
+      );
+    }
+
     return (
       <DialogFooter className="gap-2">
         <Button
@@ -322,19 +416,20 @@ function UpdateDialogFooter(props: UpdateStatusDialogBodyProps) {
 // Renders the update dialog header with version transition, packaging badge, and localized release date.
 function UpdateDialogHeaderSection({
   state,
-  confirmingExit,
+  pendingInstallConfirmation,
   packagingLabel,
 }: {
   state: DesktopUpdateState;
-  confirmingExit: boolean;
+  pendingInstallConfirmation: PendingUpdateInstallConfirmation | null;
   packagingLabel: string;
 }) {
   const { t, i18n } = useTranslation();
   const targetVersion = resolveTargetUpdateVersion(state);
   const locked = isUpdateDialogLocked(state.status);
+  const confirmingExit = pendingInstallConfirmation !== null;
   const { titleKey, descriptionKey } = resolveDialogCopyKeys(
     state,
-    confirmingExit,
+    pendingInstallConfirmation,
   );
   const releaseDateLabel = formatReleaseDate(state.releaseDate, i18n.language);
 
@@ -480,7 +575,7 @@ export function UpdateStatusDialogBody(props: UpdateStatusDialogBodyProps) {
     <>
       <UpdateDialogHeaderSection
         state={state}
-        confirmingExit={pendingInstallConfirmation !== null}
+        pendingInstallConfirmation={pendingInstallConfirmation}
         packagingLabel={packagingLabel}
       />
 
@@ -518,6 +613,7 @@ export function UpdateStatusDialog() {
   const state = useUpdaterStore((store) => store.state);
   const open = useUpdaterStore((store) => store.dialogOpen);
   const actionPending = useUpdaterStore((store) => store.actionPending);
+  const savingUnsaved = useUpdaterStore((store) => store.savingUnsaved);
   const pendingInstallConfirmation = useUpdaterStore(
     (store) => store.pendingInstallConfirmation,
   );
@@ -527,11 +623,18 @@ export function UpdateStatusDialog() {
   const installUpdateAndRestart = useUpdaterStore(
     (store) => store.installUpdateAndRestart,
   );
+  const saveAllAndInstallUpdate = useUpdaterStore(
+    (store) => store.saveAllAndInstallUpdate,
+  );
+  const discardUnsavedAndInstallUpdate = useUpdaterStore(
+    (store) => store.discardUnsavedAndInstallUpdate,
+  );
   const clearPendingInstallConfirmation = useUpdaterStore(
     (store) => store.clearPendingInstallConfirmation,
   );
+  const returnToEditing = useUpdaterStore((store) => store.returnToEditing);
 
-  const locked = isUpdateDialogLocked(state.status);
+  const locked = isUpdateDialogLocked(state.status) || savingUnsaved;
 
   return (
     <Dialog open={open} onOpenChange={setDialogOpen}>
@@ -542,13 +645,19 @@ export function UpdateStatusDialog() {
         <UpdateStatusDialogBody
           state={state}
           actionPending={actionPending}
+          savingUnsaved={savingUnsaved}
           pendingInstallConfirmation={pendingInstallConfirmation}
           onClose={() => setDialogOpen(false)}
           onCheckForUpdates={() => void checkForUpdates()}
           onDownloadUpdate={() => void downloadUpdate()}
           onRequestInstall={() => void installUpdateAndRestart(false)}
           onConfirmInstall={() => void installUpdateAndRestart(true)}
+          onSaveAllAndConfirmInstall={() => void saveAllAndInstallUpdate()}
+          onDiscardAndConfirmInstall={() =>
+            void discardUnsavedAndInstallUpdate()
+          }
           onCancelConfirmation={clearPendingInstallConfirmation}
+          onReturnToEditing={returnToEditing}
           onOpenExternalUrl={(url) => void openExternalUrl(url)}
           onReportUpdateError={() =>
             openBugReport({
