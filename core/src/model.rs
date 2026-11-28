@@ -527,7 +527,24 @@ pub struct PendingInteractionSummary {
     pub summary: String,
 }
 
-/// Snapshot of active turns and pending interactions queried by the desktop exit barrier.
+/// Upper bound on unsaved file buffer summaries retained simultaneously by the host exit/update barrier.
+pub const MAX_UNSAVED_EXIT_BUFFERS: usize = 128;
+
+/// Summary of one unsaved in-memory file buffer registered by the renderer with the host exit and update barriers.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct UnsavedFileBufferSummary {
+    pub workspace_id: Uuid,
+    pub workspace_name: Option<String>,
+    pub relative_path: String,
+    #[serde(default)]
+    pub has_conflict: bool,
+    #[serde(default)]
+    pub missing_on_disk: bool,
+}
+
+/// Snapshot of active turns, pending interactions, and unsaved editor buffers queried by the desktop exit barrier.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = CONTRACTS_FILE)]
@@ -535,12 +552,16 @@ pub struct RuntimeExitSummary {
     pub shutting_down: bool,
     pub active_turns: Vec<ActiveTurnSummary>,
     pub pending_interactions: Vec<PendingInteractionSummary>,
+    #[serde(default)]
+    pub unsaved_files: Vec<UnsavedFileBufferSummary>,
 }
 
 impl RuntimeExitSummary {
-    /// Returns whether any active turn or pending interaction requires user exit confirmation.
+    /// Returns whether any active turn, pending interaction, or unsaved file buffer requires user exit confirmation.
     pub fn has_pending_work(&self) -> bool {
-        !self.active_turns.is_empty() || !self.pending_interactions.is_empty()
+        !self.active_turns.is_empty()
+            || !self.pending_interactions.is_empty()
+            || !self.unsaved_files.is_empty()
     }
 }
 
@@ -801,9 +822,21 @@ pub struct WorkspaceDirectoryListing {
     pub max_entries: usize,
 }
 
+/// Dominant line ending style detected in a workspace UTF-8 text file.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum WorkspaceLineEnding {
+    #[default]
+    Lf,
+    Crlf,
+}
+
 /// Bounded read-only file preview response enforcing the 8 MiB hard upper bound.
 /// Text over 8 MiB returns a safe 256 KiB UTF-8 prefix; raster images <= 8 MiB return base64 data;
 /// SVG <= 8 MiB is returned as UTF-8 text (`extension: Some("svg")`) so UI can toggle preview/source.
+/// Non-truncated UTF-8 text includes a SHA-256 content revision, modification timestamp, UTF-8 BOM
+/// flag, and detected line ending convention to support optimistic-locked editing up to 2 MiB.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(
     tag = "kind",
@@ -822,6 +855,11 @@ pub enum WorkspaceFilePreview {
         #[ts(type = "number")]
         limit_bytes: u64,
         extension: Option<String>,
+        revision: Option<String>,
+        #[ts(type = "number | null")]
+        modified_unix_ms: Option<i64>,
+        has_utf8_bom: bool,
+        line_ending: WorkspaceLineEnding,
     },
     Image {
         relative_path: String,
@@ -854,4 +892,88 @@ pub enum WorkspaceFilePreview {
 pub struct WorkspaceDirectoriesChangedEvent {
     pub workspace_id: Uuid,
     pub relative_dirs: Vec<String>,
+}
+
+/// Request payload for optimistic-locked atomic workspace file writes.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub struct WriteWorkspaceFileRequest {
+    pub workspace_id: Uuid,
+    pub relative_path: String,
+    pub content: String,
+    pub expected_revision: Option<String>,
+    #[serde(default)]
+    pub has_utf8_bom: bool,
+    #[serde(default)]
+    pub line_ending: WorkspaceLineEnding,
+    #[serde(default)]
+    pub force: bool,
+    #[serde(default)]
+    pub allow_create_if_missing: bool,
+}
+
+/// Bounded snapshot of the current on-disk file returned when an optimistic-locked write hits a revision conflict.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum WorkspaceFileConflictDiskContent {
+    Text {
+        content: String,
+        has_utf8_bom: bool,
+        line_ending: WorkspaceLineEnding,
+    },
+    TooLarge {
+        #[ts(type = "number")]
+        limit_bytes: u64,
+    },
+    Binary,
+}
+
+/// Reason a target workspace file path could not be updated because its filesystem identity changed.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum WorkspaceFilePathChangeReason {
+    Deleted,
+    ReplacedByDirectory,
+    NotRegularFile,
+}
+
+/// Discriminated result returned by optimistic-locked atomic workspace file writes.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export, export_to = CONTRACTS_FILE)]
+pub enum WorkspaceFileWriteResult {
+    Saved {
+        relative_path: String,
+        revision: String,
+        #[ts(type = "number")]
+        byte_length: u64,
+        #[ts(type = "number | null")]
+        modified_unix_ms: Option<i64>,
+        has_utf8_bom: bool,
+        line_ending: WorkspaceLineEnding,
+    },
+    Conflict {
+        relative_path: String,
+        current_revision: String,
+        #[ts(type = "number")]
+        current_byte_length: u64,
+        #[ts(type = "number | null")]
+        current_modified_unix_ms: Option<i64>,
+        disk_content: WorkspaceFileConflictDiskContent,
+    },
+    PathChanged {
+        relative_path: String,
+        reason: WorkspaceFilePathChangeReason,
+    },
 }

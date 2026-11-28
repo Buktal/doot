@@ -85,7 +85,12 @@ export const useLifecycleStore = create<LifecycleState>((set, get) => ({
       exitSettling: true,
       exitPrompt: state.exitPrompt
         ? { ...state.exitPrompt, shuttingDown: true }
-        : { shuttingDown: true, activeTurns: [], pendingInteractions: [] },
+        : {
+            shuttingDown: true,
+            activeTurns: [],
+            pendingInteractions: [],
+            unsavedFiles: [],
+          },
     }));
     await confirmAppExit().catch(() => {});
   },

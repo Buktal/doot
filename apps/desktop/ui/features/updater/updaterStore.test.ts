@@ -74,6 +74,7 @@ function makeBusyExitSummary(): RuntimeExitSummary {
         summary: "Run cargo test --workspace",
       },
     ],
+    unsavedFiles: [],
   };
 }
 
@@ -166,6 +167,7 @@ describe("useUpdaterStore lifecycle and safe-exit install flow", () => {
             kind: "needs_confirmation",
             activeTurns: busySummary.activeTurns.length,
             pendingApprovals: busySummary.pendingInteractions.length,
+            unsavedFiles: busySummary.unsavedFiles.length,
             summary: busySummary,
           };
         }
@@ -193,6 +195,7 @@ describe("useUpdaterStore lifecycle and safe-exit install flow", () => {
     expect(useUpdaterStore.getState().pendingInstallConfirmation).toEqual({
       activeTurns: 1,
       pendingApprovals: 1,
+      unsavedFiles: 0,
       summary: busySummary,
     });
     expect(useUpdaterStore.getState().dialogOpen).toBe(true);
@@ -486,6 +489,7 @@ describe("updaterFormat helpers", () => {
       shuttingDown: false,
       activeTurns: [],
       pendingInteractions: [],
+      unsavedFiles: [],
     });
     await useLifecycleStore.getState().cancelExit();
     expect(useLifecycleStore.getState().exitPrompt).toBeNull();

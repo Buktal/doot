@@ -15,7 +15,7 @@ use std::{
 use doot_agent_runtime::model::{
     ActiveTurnSummary, DesktopUpdateErrorContext, DesktopUpdateInstallOutcome,
     DesktopUpdatePackagingKind, DesktopUpdateState, DesktopUpdateStatus, PendingInteractionKind,
-    PendingInteractionSummary, RuntimeExitSummary, TurnStatus,
+    PendingInteractionSummary, RuntimeExitSummary, TurnStatus, UnsavedFileBufferSummary,
 };
 use minisign::{KeyPair, PublicKey, PublicKeyBox, SignatureBox};
 use serde::Deserialize;
@@ -587,6 +587,7 @@ async fn signed_loopback_update_completes_and_enforces_safe_exit_barrier() {
             kind: PendingInteractionKind::Approval,
             summary: "Run cargo test".into(),
         }],
+        unsaved_files: Vec::new(),
     };
 
     let gated = service.install_update_and_restart(false).await;
@@ -594,16 +595,50 @@ async fn signed_loopback_update_completes_and_enforces_safe_exit_barrier() {
         DesktopUpdateInstallOutcome::NeedsConfirmation {
             active_turns,
             pending_approvals,
+            unsaved_files,
             ..
         } => {
             assert_eq!(active_turns, 1);
             assert_eq!(pending_approvals, 1);
+            assert_eq!(unsaved_files, 0);
         }
         other => panic!("expected NeedsConfirmation, got {other:?}"),
     }
     assert_eq!(hooks.settle_calls.load(Ordering::SeqCst), 0);
     assert_eq!(transport.install_calls.load(Ordering::SeqCst), 0);
     assert_eq!(service.get_state().status, DesktopUpdateStatus::Downloaded);
+
+    // Zero active turns + zero pending interactions + unsaved file buffers MUST still gate update install.
+    *hooks.exit_summary.lock().unwrap() = RuntimeExitSummary {
+        shutting_down: false,
+        active_turns: Vec::new(),
+        pending_interactions: Vec::new(),
+        unsaved_files: vec![UnsavedFileBufferSummary {
+            workspace_id: Uuid::new_v4(),
+            workspace_name: Some("Doot".into()),
+            relative_path: "src/lib.rs".into(),
+            has_conflict: false,
+            missing_on_disk: false,
+        }],
+    };
+    let unsaved_gated = service.install_update_and_restart(false).await;
+    match unsaved_gated {
+        DesktopUpdateInstallOutcome::NeedsConfirmation {
+            active_turns,
+            pending_approvals,
+            unsaved_files,
+            summary,
+        } => {
+            assert_eq!(active_turns, 0);
+            assert_eq!(pending_approvals, 0);
+            assert_eq!(unsaved_files, 1);
+            assert_eq!(summary.unsaved_files.len(), 1);
+            assert_eq!(summary.unsaved_files[0].relative_path, "src/lib.rs");
+        }
+        other => panic!("expected NeedsConfirmation for unsaved buffers, got {other:?}"),
+    }
+    assert_eq!(hooks.settle_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(transport.install_calls.load(Ordering::SeqCst), 0);
 
     // Confirmed install MUST run safe-exit settlement hook before invoking installer.
     let started = service.install_update_and_restart(true).await;

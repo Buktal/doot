@@ -4,22 +4,34 @@
 //! characters are never misclassified as binary), base64 raster image delivery, and UTF-8 SVG text.
 
 use std::{
-    fs::File,
+    fmt::Write as _,
+    fs::{File, Metadata},
     io::{ErrorKind, Read},
     path::Path,
+    time::UNIX_EPOCH,
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
+use sha2::{Digest, Sha256};
 
-use crate::{RuntimeError, model::WorkspaceFilePreview};
+use crate::{
+    RuntimeError,
+    model::{WorkspaceFilePreview, WorkspaceLineEnding},
+};
 
 use super::{
     canonicalize_workspace_root,
     validate::{issue_to_runtime_error, resolve_workspace_path},
 };
 
+/// UTF-8 byte order mark sequence preserved across read-edit-write round trips.
+pub(super) const UTF8_BOM_BYTES: [u8; 3] = [0xEF, 0xBB, 0xBF];
+
 /// Hard upper bound (8 MiB) on full text or raster image preview payloads.
 pub const WORKSPACE_PREVIEW_MAX_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Hard upper bound (2 MiB) on editable UTF-8 text files opened or saved in the desktop editor.
+pub const WORKSPACE_EDIT_MAX_BYTES: u64 = 2 * 1024 * 1024;
 
 /// Maximum UTF-8 prefix bytes (256 KiB) returned when a text file exceeds the 8 MiB preview bound.
 pub const WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES: usize = 256 * 1024;
@@ -59,10 +71,11 @@ pub(crate) fn read_workspace_file_preview_with_limits(
             RuntimeError::WorkspaceEntryUnreadable
         }
     })?;
-    let reported_size = file
+    let metadata = file
         .metadata()
-        .map_err(|_| RuntimeError::WorkspaceEntryUnreadable)?
-        .len();
+        .map_err(|_| RuntimeError::WorkspaceEntryUnreadable)?;
+    let reported_size = metadata.len();
+    let modified_unix_ms = metadata_modified_unix_ms(&metadata);
 
     let extension = extract_lowercase_extension(&resolved.canonical_path);
 
@@ -88,6 +101,7 @@ pub(crate) fn read_workspace_file_preview_with_limits(
             true,
             max_bytes,
             extension,
+            modified_unix_ms,
         );
     }
 
@@ -107,6 +121,7 @@ pub(crate) fn read_workspace_file_preview_with_limits(
             true,
             max_bytes,
             extension,
+            modified_unix_ms,
         );
     }
 
@@ -118,6 +133,7 @@ pub(crate) fn read_workspace_file_preview_with_limits(
         false,
         max_bytes,
         extension,
+        modified_unix_ms,
     )
 }
 
@@ -170,6 +186,7 @@ fn classify_text_or_binary(
     truncated: bool,
     limit_bytes: u64,
     extension: Option<String>,
+    modified_unix_ms: Option<i64>,
 ) -> Result<WorkspaceFilePreview, RuntimeError> {
     if bytes.contains(&0) {
         let mime_type = extension
@@ -206,15 +223,75 @@ fn classify_text_or_binary(
         });
     };
 
+    let has_utf8_bom = bytes.starts_with(&UTF8_BOM_BYTES);
+    // Strip the leading UTF-8 BOM from preview text while preserving `has_utf8_bom` so saves restore it cleanly.
+    let display_text = if has_utf8_bom {
+        text.strip_prefix('\u{FEFF}').unwrap_or(text)
+    } else {
+        text
+    };
+    let line_ending = detect_line_ending(display_text);
+    let revision = (!truncated).then(|| sha256_hex(bytes));
+
     Ok(WorkspaceFilePreview::Text {
         relative_path,
-        content: text.to_string(),
+        content: display_text.to_string(),
         byte_length: total_byte_length,
-        line_count: text.lines().count(),
+        line_count: display_text.lines().count(),
         truncated,
         limit_bytes,
         extension,
+        revision,
+        modified_unix_ms,
+        has_utf8_bom,
+        line_ending,
     })
+}
+
+/// Computes the lowercase 64-character SHA-256 hexadecimal digest of `bytes`.
+pub(super) fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    format_sha256_digest(&digest)
+}
+
+/// Formats a raw 32-byte SHA-256 digest as a lowercase hexadecimal string.
+pub(super) fn format_sha256_digest(digest: &[u8]) -> String {
+    let mut out = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+/// Converts a file metadata modification timestamp into UTC epoch milliseconds when available.
+pub(super) fn metadata_modified_unix_ms(metadata: &Metadata) -> Option<i64> {
+    metadata
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|duration| duration.as_millis().min(i64::MAX as u128) as i64)
+}
+
+/// Detects the dominant line ending convention (`lf` vs `crlf`) in a decoded UTF-8 text string.
+pub(super) fn detect_line_ending(text: &str) -> WorkspaceLineEnding {
+    let bytes = text.as_bytes();
+    let mut crlf_count = 0usize;
+    let mut lf_only_count = 0usize;
+    for (idx, &byte) in bytes.iter().enumerate() {
+        if byte == b'\n' {
+            if idx > 0 && bytes[idx - 1] == b'\r' {
+                crlf_count += 1;
+            } else {
+                lf_only_count += 1;
+            }
+        }
+    }
+    if crlf_count > 0 && crlf_count >= lf_only_count {
+        WorkspaceLineEnding::Crlf
+    } else {
+        WorkspaceLineEnding::Lf
+    }
 }
 
 /// Extracts a lowercase file extension without leading dot, if present and valid UTF-8.

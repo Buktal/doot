@@ -85,7 +85,7 @@ export type DesktopUpdateErrorContext = "check" | "download" | "verify" | "insta
 /**
  * Result returned when the UI requests installing a verified update and restarting Doot.
  */
-export type DesktopUpdateInstallOutcome = { "kind": "needs_confirmation", activeTurns: number, pendingApprovals: number, summary: RuntimeExitSummary, } | { "kind": "started", state: DesktopUpdateState, } | { "kind": "failed", state: DesktopUpdateState, };
+export type DesktopUpdateInstallOutcome = { "kind": "needs_confirmation", activeTurns: number, pendingApprovals: number, unsavedFiles: number, summary: RuntimeExitSummary, } | { "kind": "started", state: DesktopUpdateState, } | { "kind": "failed", state: DesktopUpdateState, };
 
 /**
  * Packaging format detected for the running desktop binary.
@@ -300,9 +300,9 @@ export type Question = { id: string, prompt: string, options: Array<InteractionO
 export type ReconciledTurn = { threadId: string, turnId: string, previousStatus: TurnStatus, hasNativeSession: boolean, };
 
 /**
- * Snapshot of active turns and pending interactions queried by the desktop exit barrier.
+ * Snapshot of active turns, pending interactions, and unsaved editor buffers queried by the desktop exit barrier.
  */
-export type RuntimeExitSummary = { shuttingDown: boolean, activeTurns: Array<ActiveTurnSummary>, pendingInteractions: Array<PendingInteractionSummary>, };
+export type RuntimeExitSummary = { shuttingDown: boolean, activeTurns: Array<ActiveTurnSummary>, pendingInteractions: Array<PendingInteractionSummary>, unsavedFiles: Array<UnsavedFileBufferSummary>, };
 
 /**
  * Request payload for Phase-1 staging of one attachment into the managed staging area.
@@ -463,6 +463,11 @@ export type TurnQueueSummary = { position: number, holderThreadId: string, holde
 
 export type TurnStatus = "queued" | "starting" | "running" | "stopping" | "completed" | "interrupted" | "failed";
 
+/**
+ * Summary of one unsaved in-memory file buffer registered by the renderer with the host exit and update barriers.
+ */
+export type UnsavedFileBufferSummary = { workspaceId: string, workspaceName: string | null, relativePath: string, hasConflict: boolean, missingOnDisk: boolean, };
+
 export type Workspace = { id: string, path: string, name: string, available: boolean, isGitRepo: boolean, gitBranch: string | null, lastOpenedAt: number, };
 
 /**
@@ -481,21 +486,43 @@ export type WorkspaceDirectoryEntry = { relativePath: string, name: string, kind
 export type WorkspaceDirectoryListing = { relativeDir: string, entries: Array<WorkspaceDirectoryEntry>, truncated: boolean, maxEntries: number, };
 
 /**
+ * Bounded snapshot of the current on-disk file returned when an optimistic-locked write hits a revision conflict.
+ */
+export type WorkspaceFileConflictDiskContent = { "kind": "text", content: string, hasUtf8Bom: boolean, lineEnding: WorkspaceLineEnding, } | { "kind": "too_large", limitBytes: number, } | { "kind": "binary" };
+
+/**
  * One indexed file or directory inside a canonical local workspace returned by `@` reference search.
  */
 export type WorkspaceFileEntry = { relativePath: string, label: string, kind: WorkspaceReferenceKind, };
 
 /**
+ * Reason a target workspace file path could not be updated because its filesystem identity changed.
+ */
+export type WorkspaceFilePathChangeReason = "deleted" | "replaced_by_directory" | "not_regular_file";
+
+/**
  * Bounded read-only file preview response enforcing the 8 MiB hard upper bound.
  * Text over 8 MiB returns a safe 256 KiB UTF-8 prefix; raster images <= 8 MiB return base64 data;
  * SVG <= 8 MiB is returned as UTF-8 text (`extension: Some("svg")`) so UI can toggle preview/source.
+ * Non-truncated UTF-8 text includes a SHA-256 content revision, modification timestamp, UTF-8 BOM
+ * flag, and detected line ending convention to support optimistic-locked editing up to 2 MiB.
  */
-export type WorkspaceFilePreview = { "kind": "text", relativePath: string, content: string, byteLength: number, lineCount: number, truncated: boolean, limitBytes: number, extension: string | null, } | { "kind": "image", relativePath: string, mimeType: string, byteLength: number, dataBase64: string, } | { "kind": "too_large_image", relativePath: string, mimeType: string, byteLength: number, limitBytes: number, } | { "kind": "binary", relativePath: string, byteLength: number, extension: string | null, mimeType: string | null, };
+export type WorkspaceFilePreview = { "kind": "text", relativePath: string, content: string, byteLength: number, lineCount: number, truncated: boolean, limitBytes: number, extension: string | null, revision: string | null, modifiedUnixMs: number | null, hasUtf8Bom: boolean, lineEnding: WorkspaceLineEnding, } | { "kind": "image", relativePath: string, mimeType: string, byteLength: number, dataBase64: string, } | { "kind": "too_large_image", relativePath: string, mimeType: string, byteLength: number, limitBytes: number, } | { "kind": "binary", relativePath: string, byteLength: number, extension: string | null, mimeType: string | null, };
 
 /**
  * Bounded response returned by `AgentRuntime::search_workspace_files`.
  */
 export type WorkspaceFileSearchResponse = { query: string, entries: Array<WorkspaceFileEntry>, truncated: boolean, rescanned: boolean, };
+
+/**
+ * Discriminated result returned by optimistic-locked atomic workspace file writes.
+ */
+export type WorkspaceFileWriteResult = { "kind": "saved", relativePath: string, revision: string, byteLength: number, modifiedUnixMs: number | null, hasUtf8Bom: boolean, lineEnding: WorkspaceLineEnding, } | { "kind": "conflict", relativePath: string, currentRevision: string, currentByteLength: number, currentModifiedUnixMs: number | null, diskContent: WorkspaceFileConflictDiskContent, } | { "kind": "path_changed", relativePath: string, reason: WorkspaceFilePathChangeReason, };
+
+/**
+ * Dominant line ending style detected in a workspace UTF-8 text file.
+ */
+export type WorkspaceLineEnding = "lf" | "crlf";
 
 /**
  * Lightweight structured reference pointing to a validated file or directory inside the thread workspace.
@@ -516,3 +543,8 @@ export type WorkspaceReferenceKind = "file" | "directory";
  * Per-reference validation status returned before turn submission.
  */
 export type WorkspaceReferenceValidation = { relativePath: string, valid: boolean, kind: WorkspaceReferenceKind | null, issue: WorkspaceReferenceIssue | null, };
+
+/**
+ * Request payload for optimistic-locked atomic workspace file writes.
+ */
+export type WriteWorkspaceFileRequest = { workspaceId: string, relativePath: string, content: string, expectedRevision: string | null, hasUtf8Bom: boolean, lineEnding: WorkspaceLineEnding, force: boolean, allowCreateIfMissing: boolean, };

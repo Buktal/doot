@@ -6,6 +6,7 @@ mod preview;
 mod search;
 pub(crate) mod validate;
 mod watcher;
+mod write;
 
 #[cfg(test)]
 mod tests;
@@ -26,7 +27,10 @@ use crate::{
 
 pub use self::{
     directory::WORKSPACE_DIR_MAX_ENTRIES,
-    preview::{WORKSPACE_PREVIEW_MAX_BYTES, WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES},
+    preview::{
+        WORKSPACE_EDIT_MAX_BYTES, WORKSPACE_PREVIEW_MAX_BYTES,
+        WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES,
+    },
 };
 pub(crate) use self::{
     directory::list_workspace_directory,
@@ -35,6 +39,7 @@ pub(crate) use self::{
         parse_safe_relative_path, resolve_workspace_directory_path, resolve_workspace_entry,
     },
     watcher::{WORKSPACE_DIR_EVENT_CAPACITY, WorkspaceDirectoryWatcher},
+    write::write_workspace_file,
 };
 use self::{
     search::{normalize_search_query, rank_entries, scan_workspace_entries},

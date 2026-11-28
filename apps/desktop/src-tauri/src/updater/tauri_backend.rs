@@ -267,13 +267,16 @@ impl UpdateHostHooks for TauriUpdateHostHooks {
         let _ = self.app.emit_to(MAIN_WINDOW, UPDATER_STATE_EVENT, state);
     }
 
-    /// Queries active turns and pending interactions from the managed `AgentRuntime`.
+    /// Queries active turns, pending interactions, and registered unsaved editor buffers before update install.
     fn exit_summary(&self) -> BoxFuture<'_, RuntimeExitSummary> {
         Box::pin(async move {
-            let Some(runtime) = self.app.try_state::<AgentRuntime>() else {
-                return RuntimeExitSummary::default();
+            let runtime_summary = match self.app.try_state::<AgentRuntime>() {
+                Some(runtime) => runtime.exit_summary().await,
+                None => RuntimeExitSummary::default(),
             };
-            runtime.exit_summary().await
+            self.app
+                .state::<ExitCoordinator>()
+                .merge_exit_summary(runtime_summary)
         })
     }
 

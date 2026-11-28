@@ -171,6 +171,13 @@ afterEach(() => {
 });
 
 describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Only Preview", () => {
+  const baseTextMeta = {
+    revision: "a".repeat(64),
+    modifiedUnixMs: 1_700_000_000_000,
+    hasUtf8Bom: false,
+    lineEnding: "lf" as const,
+  };
+
   test("Normal: loads UTF-8 code, Markdown, safe base64 SVG, and static raster image cleanly", async () => {
     const fixtures: Record<string, WorkspaceFilePreview> = {
       "src/app.ts": {
@@ -182,6 +189,7 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
         truncated: false,
         limitBytes: EIGHT_MIB,
         extension: "ts",
+        ...baseTextMeta,
       },
       "README.md": {
         kind: "text",
@@ -192,6 +200,7 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
         truncated: false,
         limitBytes: EIGHT_MIB,
         extension: "md",
+        ...baseTextMeta,
       },
       "assets/badge.svg": {
         kind: "text",
@@ -203,6 +212,7 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
         truncated: false,
         limitBytes: EIGHT_MIB,
         extension: "svg",
+        ...baseTextMeta,
       },
     };
 
@@ -279,6 +289,7 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
           truncated: false,
           limitBytes: EIGHT_MIB,
           extension: "ts",
+          ...baseTextMeta,
         };
       },
     };
@@ -314,6 +325,7 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
       truncated: false,
       limitBytes: EIGHT_MIB,
       extension: "ts",
+      ...baseTextMeta,
     });
     slowRejectB.reject(new Error("STALE I/O FAILURE"));
     await Promise.all([p1, p2]);
@@ -344,6 +356,7 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
       truncated: false,
       limitBytes: EIGHT_MIB,
       extension: "ts",
+      ...baseTextMeta,
     });
     await r1;
     expect(store.getState().refreshNonce).toBe(2);
@@ -373,6 +386,7 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
       truncated: false,
       limitBytes: EIGHT_MIB,
       extension: "txt",
+      ...baseTextMeta,
     };
     const exactClassified = classifyWorkspaceFilePreview(exact8M);
     expect(exactClassified.kind).toBe("code");
@@ -397,6 +411,8 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
       truncated: true,
       limitBytes: EIGHT_MIB,
       extension: "md",
+      ...baseTextMeta,
+      revision: null,
     };
     const store = createWorkspaceFilePreviewStore({
       readWorkspaceFilePreview: async () => over8MText,
@@ -694,6 +710,10 @@ describe("Step 14 Cross-Layer Frontend Scenario Regressions", () => {
           truncated: false,
           limitBytes: EIGHT_MIB,
           extension: "txt",
+          revision: "b".repeat(64),
+          modifiedUnixMs: 1_700_000_000_000,
+          hasUtf8Bom: false,
+          lineEnding: "lf",
         }),
       });
       await previewStore.getState().loadPreview({

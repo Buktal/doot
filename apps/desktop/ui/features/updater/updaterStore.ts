@@ -27,6 +27,7 @@ import { isUpdateDialogLocked } from "./updaterFormat";
 export interface PendingUpdateInstallConfirmation {
   activeTurns: number;
   pendingApprovals: number;
+  unsavedFiles: number;
   summary: RuntimeExitSummary;
 }
 
@@ -188,6 +189,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
           pendingInstallConfirmation: {
             activeTurns: outcome.activeTurns,
             pendingApprovals: outcome.pendingApprovals,
+            unsavedFiles: outcome.unsavedFiles,
             summary: outcome.summary,
           },
         });

@@ -51,6 +51,7 @@ pub(super) struct RuntimeInner {
     pub git: GitService,
     pub terminals: TerminalManager,
     pub workspace_file_index: Arc<StdMutex<WorkspaceFileIndexCache>>,
+    pub workspace_file_locks: Arc<StdMutex<HashMap<PathBuf, Weak<StdMutex<()>>>>>,
     pub state: Mutex<State>,
 }
 

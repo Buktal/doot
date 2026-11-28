@@ -15,8 +15,8 @@ use doot_provider_api::util::is_within_canonical_root;
 use crate::{
     RuntimeError,
     model::{
-        WorkspaceReference, WorkspaceReferenceIssue, WorkspaceReferenceKind,
-        WorkspaceReferenceValidation,
+        WorkspaceFilePathChangeReason, WorkspaceReference, WorkspaceReferenceIssue,
+        WorkspaceReferenceKind, WorkspaceReferenceValidation,
     },
 };
 
@@ -31,6 +31,169 @@ pub(crate) struct ResolvedWorkspacePath {
     pub(crate) canonical_path: PathBuf,
     pub(crate) relative_path: String,
     pub(crate) is_symlink: bool,
+}
+
+/// Result of resolving a workspace-relative write target through nearest-existing-ancestor `realpath` validation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum WritePathResolution {
+    ExistingFile {
+        canonical_path: PathBuf,
+        relative_path: String,
+    },
+    Missing {
+        canonical_target_path: PathBuf,
+        relative_path: String,
+    },
+    PathChanged {
+        relative_path: String,
+        reason: WorkspaceFilePathChangeReason,
+    },
+}
+
+/// Validates and resolves one workspace-relative write target against `canonical_root` using
+/// nearest-existing-ancestor `realpath`, rejecting path traversal, dangling/escaped symlinks,
+/// and `.git` metadata (both named and canonical paths, including bare-repo folders).
+pub(crate) fn resolve_workspace_write_target(
+    canonical_root: &Path,
+    raw_relative_path: &str,
+) -> Result<WritePathResolution, RuntimeError> {
+    let Some(rel_path) = parse_safe_relative_path(raw_relative_path) else {
+        return Err(RuntimeError::InvalidWorkspacePath);
+    };
+    let relative_path = format_posix_relative(&rel_path);
+    let segments: Vec<&std::ffi::OsStr> = rel_path
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(part) => Some(part),
+            _ => None,
+        })
+        .collect();
+    if segments.is_empty() {
+        return Err(RuntimeError::InvalidWorkspacePath);
+    }
+
+    // Check the path as named first so a symlink inside `.git/` cannot hide its `.git` prefix.
+    let named_candidate = canonical_root.join(&rel_path);
+    if contains_git_metadata_relative(canonical_root, &named_candidate)
+        || is_inside_git_repository_metadata(canonical_root, &named_candidate)?
+    {
+        return Err(RuntimeError::InvalidWorkspacePath);
+    }
+
+    for depth in (1..=segments.len()).rev() {
+        let mut candidate = canonical_root.to_path_buf();
+        for seg in &segments[..depth] {
+            candidate.push(seg);
+        }
+        let meta = match fs::symlink_metadata(&candidate) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(_) => return Err(RuntimeError::WorkspaceEntryUnreadable),
+        };
+        let real_prefix = match dunce::canonicalize(&candidate) {
+            Ok(path) => path,
+            Err(_) if meta.file_type().is_symlink() => {
+                // Existing symlink that cannot resolve is a dangling or cyclic link, never an absent file.
+                return Err(RuntimeError::InvalidWorkspacePath);
+            }
+            Err(_) => return Err(RuntimeError::WorkspaceEntryUnreadable),
+        };
+
+        let mut real_target = real_prefix.clone();
+        for seg in &segments[depth..] {
+            real_target.push(seg);
+        }
+        if !is_within_canonical_root(canonical_root, &real_target)
+            || contains_git_metadata_relative(canonical_root, &real_target)
+            || is_inside_git_repository_metadata(canonical_root, &real_target)?
+        {
+            return Err(RuntimeError::InvalidWorkspacePath);
+        }
+
+        if depth == segments.len() {
+            let target_meta =
+                fs::metadata(&real_target).map_err(|_| RuntimeError::WorkspaceEntryUnreadable)?;
+            if target_meta.is_dir() {
+                return Ok(WritePathResolution::PathChanged {
+                    relative_path,
+                    reason: WorkspaceFilePathChangeReason::ReplacedByDirectory,
+                });
+            }
+            if !target_meta.is_file() {
+                return Ok(WritePathResolution::PathChanged {
+                    relative_path,
+                    reason: WorkspaceFilePathChangeReason::NotRegularFile,
+                });
+            }
+            return Ok(WritePathResolution::ExistingFile {
+                canonical_path: real_target,
+                relative_path,
+            });
+        }
+
+        if !fs::metadata(&real_prefix).is_ok_and(|m| m.is_dir()) {
+            return Ok(WritePathResolution::PathChanged {
+                relative_path,
+                reason: WorkspaceFilePathChangeReason::NotRegularFile,
+            });
+        }
+        return Ok(WritePathResolution::Missing {
+            canonical_target_path: real_target,
+            relative_path,
+        });
+    }
+
+    Ok(WritePathResolution::Missing {
+        canonical_target_path: named_candidate,
+        relative_path,
+    })
+}
+
+/// Detects whether `target` sits inside a Git repository metadata directory (including renamed bare repos),
+/// stopping cleanly at linked worktree `.git` files just like T3Code's `isInGitFolder`.
+fn is_inside_git_repository_metadata(
+    canonical_root: &Path,
+    target: &Path,
+) -> Result<bool, RuntimeError> {
+    let mut current = target.parent();
+    while let Some(folder) = current {
+        if !is_within_canonical_root(canonical_root, folder) {
+            break;
+        }
+        let head = probe_entry_exists(&folder.join("HEAD"))?;
+        let commondir = probe_entry_exists(&folder.join("commondir"))?;
+        let objects = probe_entry_exists(&folder.join("objects"))?;
+        let refs = probe_entry_exists(&folder.join("refs"))?;
+        if head && (commondir || (objects && refs)) {
+            return Ok(true);
+        }
+        if let Ok(dot_git_meta) = fs::symlink_metadata(folder.join(".git"))
+            && dot_git_meta.is_file()
+        {
+            return Ok(false);
+        }
+        if folder == canonical_root {
+            break;
+        }
+        current = folder.parent();
+    }
+    Ok(false)
+}
+
+/// Probes whether a path exists via `symlink_metadata`, distinguishing `NotFound`/`NotADirectory` from I/O errors.
+fn probe_entry_exists(path: &Path) -> Result<bool, RuntimeError> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::PermissionDenied
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(_) => Err(RuntimeError::WorkspaceEntryUnreadable),
+    }
 }
 
 /// Validates and resolves one non-empty workspace-relative path against an already-canonicalized workspace root.

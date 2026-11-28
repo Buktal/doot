@@ -29,6 +29,7 @@ import type {
   ThreadSnapshot,
   Turn,
   TurnItemDetail,
+  UnsavedFileBufferSummary,
   Workspace,
   WorkspaceDirectoriesChangedEvent,
   WorkspaceFileEntry,
@@ -224,6 +225,7 @@ export const previewStore = {
   workspaceDirListeners: new Set<
     (event: WorkspaceDirectoriesChangedEvent) => void
   >(),
+  unsavedBuffers: [] as UnsavedFileBufferSummary[],
 };
 
 // Evaluates a StorageQuotaStatus from raw used/limit byte counts for browser preview parity.
@@ -554,6 +556,7 @@ export function resetPreviewRuntimeData(): void {
   previewStore.watchedWorkspaceId = null;
   previewStore.watchedWorkspaceDirs = [];
   previewStore.workspaceDirListeners.clear();
+  previewStore.unsavedBuffers = [];
 }
 
 // Emits a synthetic expanded-directory change event to preview listeners in non-Tauri unit tests.
