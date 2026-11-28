@@ -28,9 +28,8 @@ import {
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
+import { openBugReport } from "@/features/shell/bugReportAction";
 import { ExitPendingWorkSummary } from "@/features/shell/ExitPendingWorkSummary";
-import { useShellStore } from "@/features/shell/shellStore";
-import { buildBugReportUrl } from "@/lib/feedbackLinks";
 import { UpdaterErrorBanner } from "./UpdaterErrorBanner";
 import {
   extractUpdateDialogReleaseNotes,
@@ -57,6 +56,7 @@ export interface UpdateStatusDialogBodyProps {
   onConfirmInstall: () => void;
   onCancelConfirmation: () => void;
   onOpenExternalUrl: (url: string) => void;
+  onReportUpdateError: () => void;
 }
 
 // Resolves the dialog title and description i18n keys for the current updater phase or confirmation step.
@@ -391,11 +391,11 @@ function UpdateDialogHeaderSection({
 function UpdateDialogMainContent({
   state,
   packagingLabel,
-  onOpenExternalUrl,
+  onReportUpdateError,
 }: {
   state: DesktopUpdateState;
   packagingLabel: string;
-  onOpenExternalUrl: (url: string) => void;
+  onReportUpdateError: () => void;
 }) {
   const { t } = useTranslation();
   const { percent, detailLabel } = formatDownloadProgressSummary(
@@ -409,17 +409,7 @@ function UpdateDialogMainContent({
       <UpdaterErrorBanner
         state={state}
         testId="update-dialog-error"
-        onReportIssue={() =>
-          onOpenExternalUrl(
-            buildBugReportUrl({
-              version: state.currentVersion,
-              platform: useShellStore.getState().hostInfo.platform,
-              packagingKind: state.packagingKind,
-              area: "Auto-Updater & Diagnostics",
-              errorId: state.errorId,
-            }),
-          )
-        }
+        onReportIssue={onReportUpdateError}
       />
 
       {isManualOnly && (
@@ -514,7 +504,7 @@ export function UpdateStatusDialogBody(props: UpdateStatusDialogBodyProps) {
         <UpdateDialogMainContent
           state={state}
           packagingLabel={packagingLabel}
-          onOpenExternalUrl={props.onOpenExternalUrl}
+          onReportUpdateError={props.onReportUpdateError}
         />
       )}
 
@@ -560,6 +550,12 @@ export function UpdateStatusDialog() {
           onConfirmInstall={() => void installUpdateAndRestart(true)}
           onCancelConfirmation={clearPendingInstallConfirmation}
           onOpenExternalUrl={(url) => void openExternalUrl(url)}
+          onReportUpdateError={() =>
+            openBugReport({
+              area: "Auto-Updater & Diagnostics",
+              errorId: state.errorId,
+            })
+          }
         />
       </DialogContent>
     </Dialog>

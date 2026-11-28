@@ -4,7 +4,7 @@
  */
 import { Bug, FileArchive, FolderOpen, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { type HostInfo, openExternalUrl } from "@/agent/shell";
+import type { HostInfo } from "@/agent/shell";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,10 +15,57 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
+import { openBugReport } from "@/features/shell/bugReportAction";
 import { useShellStore } from "@/features/shell/shellStore";
 import { VersionCopyButton } from "@/features/shell/VersionCopyButton";
-import { useUpdaterStore } from "@/features/updater";
-import { buildBugReportUrl } from "@/lib/feedbackLinks";
+
+// Renders the footer action row inside AboutDialogBody (Open Log Directory, Export Bundle, Go to Settings).
+function AboutDialogFooterActions({
+  hasLogDir,
+  onOpenLogDir,
+  onExportDiagnosticBundle,
+  onGoToSettings,
+}: {
+  hasLogDir: boolean;
+  onOpenLogDir: () => void;
+  onExportDiagnosticBundle: () => void;
+  onGoToSettings: () => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <DialogFooter className="gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        disabled={!hasLogDir}
+        onClick={onOpenLogDir}
+        className="text-ui-control"
+      >
+        <FolderOpen data-icon="inline-start" />
+        {t("settings.openLogDir")}
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        data-testid="about-dialog-export-diagnostic-bundle-button"
+        onClick={onExportDiagnosticBundle}
+        className="text-ui-control"
+      >
+        <FileArchive data-icon="inline-start" />
+        {t("about.exportDiagnosticBundle")}
+      </Button>
+      <Button
+        type="button"
+        onClick={onGoToSettings}
+        className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
+      >
+        <Settings data-icon="inline-start" />
+        {t("about.goToSettings")}
+      </Button>
+    </DialogFooter>
+  );
+}
 
 // Pure dialog body shared between AboutDialog and static-markup tests.
 export function AboutDialogBody({
@@ -31,25 +78,10 @@ export function AboutDialogBody({
   hostInfo: HostInfo;
   onOpenLogDir: () => void;
   onExportDiagnosticBundle: () => void;
-  onReportBug?: () => void;
+  onReportBug: () => void;
   onGoToSettings: () => void;
 }) {
   const { t } = useTranslation();
-
-  const handleReportBug = () => {
-    if (onReportBug) {
-      onReportBug();
-      return;
-    }
-    const updateState = useUpdaterStore.getState().state;
-    const href = buildBugReportUrl({
-      version: updateState.currentVersion || hostInfo.version,
-      platform: hostInfo.platform,
-      packagingKind: updateState.packagingKind,
-      area: "Desktop UI & Shell",
-    });
-    void openExternalUrl(href);
-  };
 
   return (
     <>
@@ -98,7 +130,7 @@ export function AboutDialogBody({
             variant="outline"
             size="xs"
             data-testid="about-dialog-report-bug-button"
-            onClick={handleReportBug}
+            onClick={onReportBug}
             className="text-ui-xs"
           >
             <Bug data-icon="inline-start" />
@@ -107,36 +139,12 @@ export function AboutDialogBody({
         </div>
       </div>
 
-      <DialogFooter className="gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!hostInfo.logDir}
-          onClick={onOpenLogDir}
-          className="text-ui-control"
-        >
-          <FolderOpen data-icon="inline-start" />
-          {t("settings.openLogDir")}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          data-testid="about-dialog-export-diagnostic-bundle-button"
-          onClick={onExportDiagnosticBundle}
-          className="text-ui-control"
-        >
-          <FileArchive data-icon="inline-start" />
-          {t("about.exportDiagnosticBundle")}
-        </Button>
-        <Button
-          type="button"
-          onClick={onGoToSettings}
-          className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
-        >
-          <Settings data-icon="inline-start" />
-          {t("about.goToSettings")}
-        </Button>
-      </DialogFooter>
+      <AboutDialogFooterActions
+        hasLogDir={Boolean(hostInfo.logDir)}
+        onOpenLogDir={onOpenLogDir}
+        onExportDiagnosticBundle={onExportDiagnosticBundle}
+        onGoToSettings={onGoToSettings}
+      />
     </>
   );
 }
@@ -151,7 +159,6 @@ export function AboutDialog() {
   const setActiveView = useShellStore((state) => state.setActiveView);
   const hostInfo = useShellStore((state) => state.hostInfo);
   const openLogDir = useShellStore((state) => state.openLogDir);
-  const updateState = useUpdaterStore((state) => state.state);
 
   return (
     <Dialog open={open} onOpenChange={setAboutOpen}>
@@ -163,16 +170,7 @@ export function AboutDialog() {
             setAboutOpen(false);
             setDiagnosticBundleOpen(true);
           }}
-          onReportBug={() =>
-            void openExternalUrl(
-              buildBugReportUrl({
-                version: updateState.currentVersion || hostInfo.version,
-                platform: hostInfo.platform,
-                packagingKind: updateState.packagingKind,
-                area: "Desktop UI & Shell",
-              }),
-            )
-          }
+          onReportBug={() => openBugReport()}
           onGoToSettings={() => {
             setAboutOpen(false);
             setActiveView("settings");

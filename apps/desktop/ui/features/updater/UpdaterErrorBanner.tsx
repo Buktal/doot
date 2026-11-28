@@ -5,11 +5,8 @@
  */
 import { AlertCircle, Bug } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { type HostPlatform, openExternalUrl } from "@/agent/shell";
 import type { DesktopUpdateState } from "@/agent/types";
 import { Button } from "@/components/ui/button";
-import { useShellStore } from "@/features/shell/shellStore";
-import { buildBugReportUrl } from "@/lib/feedbackLinks";
 import { getUpdateErrorContextKey } from "./updaterFormat";
 
 // Returns whether the updater state carries a visible error banner payload.
@@ -21,41 +18,22 @@ export function hasUpdaterError(state: DesktopUpdateState): boolean {
   );
 }
 
-// Renders recoverable updater failure details including traceable Doot Error ID, report-issue link, and optional retry CTA.
+// Renders recoverable updater failure details including traceable Doot Error ID, optional report-issue link, and optional retry CTA.
 export function UpdaterErrorBanner({
   state,
   testId,
-  platform,
   retryDisabled = false,
   onRetry,
   onReportIssue,
 }: {
   state: DesktopUpdateState;
   testId: string;
-  platform?: HostPlatform;
   retryDisabled?: boolean;
   onRetry?: () => void;
   onReportIssue?: () => void;
 }) {
   const { t } = useTranslation();
   if (!hasUpdaterError(state)) return null;
-
-  const handleReportIssue = () => {
-    if (onReportIssue) {
-      onReportIssue();
-      return;
-    }
-    const resolvedPlatform =
-      platform ?? useShellStore.getState().hostInfo.platform;
-    const href = buildBugReportUrl({
-      version: state.currentVersion,
-      platform: resolvedPlatform,
-      packagingKind: state.packagingKind,
-      area: "Auto-Updater & Diagnostics",
-      errorId: state.errorId,
-    });
-    void openExternalUrl(href);
-  };
 
   return (
     <div
@@ -80,17 +58,19 @@ export function UpdaterErrorBanner({
         </div>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-        <Button
-          type="button"
-          variant="outline"
-          size="xs"
-          data-testid={`${testId}-report-issue`}
-          onClick={handleReportIssue}
-          className="text-ui-xs"
-        >
-          <Bug data-icon="inline-start" />
-          {t("updater.reportIssueAction")}
-        </Button>
+        {onReportIssue && (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            data-testid={`${testId}-report-issue`}
+            onClick={onReportIssue}
+            className="text-ui-xs"
+          >
+            <Bug data-icon="inline-start" />
+            {t("updater.reportIssueAction")}
+          </Button>
+        )}
         {onRetry && state.canRetry && (
           <Button
             type="button"

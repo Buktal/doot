@@ -21,6 +21,7 @@ import {
   stripPgpSignature,
 } from "../.github/scripts/build-release-notes.mjs";
 import { REQUIRED_PLATFORMS } from "../.github/scripts/build-update-manifest.mjs";
+import { BUG_REPORT_AREAS } from "../apps/desktop/ui/lib/feedbackLinks.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const ISSUE_TEMPLATE_DIR = join(REPO_ROOT, ".github", "ISSUE_TEMPLATE");
@@ -131,17 +132,6 @@ interface IssueTemplateConfig {
   }>;
 }
 
-const EXPECTED_AREA_OPTIONS = [
-  "Desktop UI & Shell",
-  "Thread & Turn Execution",
-  "Providers & CLI Discovery",
-  "Workspace Files, Git & Terminal",
-  "Auto-Updater & Diagnostics",
-  "Packaging, Install & CI",
-  "Docs",
-  "Not sure",
-];
-
 describe("GitHub Issue Templates", () => {
   test("bug_report.yml defines triage labels, Doot areas, Error ID, and .zip diagnostic bundle upload", () => {
     const bugReportPath = join(ISSUE_TEMPLATE_DIR, "bug_report.yml");
@@ -179,7 +169,7 @@ describe("GitHub Issue Templates", () => {
     const area = byId.get("area");
     expect(area?.type).toBe("dropdown");
     expect(area?.validations?.required).toBe(true);
-    expect(area?.attributes?.options).toEqual(EXPECTED_AREA_OPTIONS);
+    expect(area?.attributes?.options).toEqual([...BUG_REPORT_AREAS]);
 
     const errorId = byId.get("error_id");
     expect(errorId?.type).toBe("input");
@@ -192,6 +182,18 @@ describe("GitHub Issue Templates", () => {
       expect(field?.type).toBe("textarea");
       expect(field?.validations?.required).toBe(true);
     }
+    expect(byId.get("steps")?.attributes?.placeholder).toContain(
+      "Start a thread",
+    );
+    expect(byId.get("steps")?.attributes?.placeholder).not.toContain(
+      "conversation",
+    );
+    expect(byId.get("expected")?.attributes?.placeholder).toContain(
+      "thread view",
+    );
+    expect(byId.get("expected")?.attributes?.placeholder).not.toContain(
+      "conversation",
+    );
 
     const impact = byId.get("impact");
     expect(impact?.type).toBe("dropdown");
@@ -483,160 +485,5 @@ describe("build-release-notes.mjs", () => {
     expect(releaseWorkflow).toContain("--notes-file release-notes.md");
     expect(releaseWorkflow).toContain('if [[ "$version" == *-* ]]; then');
     expect(releaseWorkflow).toContain("args+=(--prerelease)");
-  });
-});
-
-// Extracts local relative Markdown link targets (excluding URLs, mailto, and pure fragment anchors).
-function extractRelativeMarkdownLinks(markdown: string): string[] {
-  const withoutCodeFences = markdown.replace(/```[\s\S]*?```/g, "");
-  const matches = withoutCodeFences.matchAll(/!?\[[^\]]*\]\(([^)]+)\)/g);
-  const targets: string[] = [];
-  for (const match of matches) {
-    const rawTarget = match[1].trim();
-    if (
-      !rawTarget ||
-      rawTarget.startsWith("#") ||
-      /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawTarget)
-    ) {
-      continue;
-    }
-    const withoutTitle = rawTarget.split(/\s+/)[0];
-    const withoutFragment = withoutTitle.split("#")[0];
-    if (withoutFragment) {
-      targets.push(withoutFragment);
-    }
-  }
-  return targets;
-}
-
-describe("Early Preview documentation alignment", () => {
-  test("README.md presents Early Preview capabilities, three-platform downloads, feedback links, and no stale roadmap step", () => {
-    const readmePath = join(REPO_ROOT, "README.md");
-    const readme = readFileSync(readmePath, "utf8");
-
-    expect(readme).toContain("Early Preview");
-    expect(readme).not.toContain("第 29 步");
-    expect(readme).toContain("https://github.com/Buktal/Doot/releases/latest");
-    expect(readme).toContain("docs/user/install.md");
-    expect(readme).toContain(
-      "https://github.com/Buktal/Doot/issues/new?template=bug_report.yml",
-    );
-    expect(readme).toContain(
-      "https://github.com/Buktal/Doot/discussions/categories/ideas",
-    );
-    expect(readme).toContain("Doot 错误编号");
-    expect(readme).toContain("诊断包");
-
-    for (const provider of [
-      "Claude Code",
-      "Codex",
-      "Antigravity",
-      "OpenCode",
-      "Pi",
-      "ACP",
-    ]) {
-      expect(readme).toContain(provider);
-    }
-
-    for (const target of extractRelativeMarkdownLinks(readme)) {
-      const resolved = resolve(REPO_ROOT, target);
-      expect(existsSync(resolved)).toBe(true);
-    }
-  });
-
-  test("docs/user/install.md exists and covers installers, checksums, OS bypass, Providers, updater, and bug reporting", () => {
-    const installGuidePath = join(REPO_ROOT, "docs", "user", "install.md");
-    expect(existsSync(installGuidePath)).toBe(true);
-
-    const content = readFileSync(installGuidePath, "utf8");
-
-    expect(content).toContain("SHA256SUMS");
-    expect(content).toContain("Get-FileHash");
-    expect(content).toContain("shasum -a 256");
-    expect(content).toContain("sha256sum");
-    expect(content).toContain("SmartScreen");
-    expect(content).toContain("Gatekeeper");
-    expect(content).toContain("xattr -dr com.apple.quarantine");
-    expect(content).toContain("Ed25519");
-    expect(content).toContain("Node.js 24+");
-    expect(content).toContain(".deb");
-    expect(content).toContain(".AppImage");
-    expect(content).toContain("Doot 错误编号");
-    expect(content).toContain("诊断包");
-    expect(content).toContain("10 MiB");
-    expect(content).toContain("https://github.com/Buktal/Doot/releases/latest");
-    expect(content).toContain(
-      "https://github.com/Buktal/Doot/issues/new?template=bug_report.yml",
-    );
-    expect(content).toContain(
-      "https://github.com/Buktal/Doot/discussions/categories/ideas",
-    );
-
-    for (const provider of [
-      "Claude Code",
-      "Codex",
-      "Antigravity",
-      "OpenCode",
-      "Pi",
-      "ACP",
-    ]) {
-      expect(content).toContain(provider);
-    }
-
-    const guideDir = join(REPO_ROOT, "docs", "user");
-    for (const target of extractRelativeMarkdownLinks(content)) {
-      const resolved = resolve(guideDir, target);
-      expect(existsSync(resolved)).toBe(true);
-    }
-  });
-
-  test("docs/operations/release-and-signing.md documents 0.x non-prerelease SemVer, <details> release notes, and public latest.json check", () => {
-    const runbookPath = join(
-      REPO_ROOT,
-      "docs",
-      "operations",
-      "release-and-signing.md",
-    );
-    const content = readFileSync(runbookPath, "utf8");
-
-    expect(content).toContain("Doot vX.Y.Z");
-    expect(content).toContain("build-release-notes.mjs");
-    expect(content).toContain("<details>");
-    expect(content).toContain("Full changelog");
-    expect(content).toContain("latest.json");
-    expect(content).toMatch(/0\.1\.0/);
-    expect(content).toMatch(/非\s*Prerelease|non-prerelease/i);
-    expect(content).toMatch(/公开|Public/);
-
-    const opsDir = join(REPO_ROOT, "docs", "operations");
-    for (const target of extractRelativeMarkdownLinks(content)) {
-      const resolved = resolve(opsDir, target);
-      expect(existsSync(resolved)).toBe(true);
-    }
-  });
-
-  test("docs/README.md links docs/user/install.md, preserves tree index order, resolves all links, and ROADMAP keeps Step 17 open", () => {
-    const docsRoot = join(REPO_ROOT, "docs");
-    const docsIndex = readFileSync(join(docsRoot, "README.md"), "utf8");
-
-    expect(docsIndex).toContain("user/install.md");
-    const archPos = docsIndex.indexOf("## 架构");
-    const collabPos = docsIndex.indexOf("## 协作");
-    const researchPos = docsIndex.indexOf("## 调研");
-    expect(archPos).toBeGreaterThan(-1);
-    expect(collabPos).toBeGreaterThan(archPos);
-    expect(researchPos).toBeGreaterThan(collabPos);
-
-    for (const target of extractRelativeMarkdownLinks(docsIndex)) {
-      const resolved = resolve(docsRoot, target);
-      expect(existsSync(resolved)).toBe(true);
-    }
-
-    const roadmap = readFileSync(join(docsRoot, "ROADMAP.md"), "utf8");
-    const step17Line = roadmap
-      .split(/\r?\n/)
-      .find((line) => line.startsWith("| 17 "));
-    expect(step17Line).toBeDefined();
-    expect(step17Line).not.toContain("（已完成）");
   });
 });

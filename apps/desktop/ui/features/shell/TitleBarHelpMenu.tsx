@@ -28,10 +28,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { openBugReport } from "@/features/shell/bugReportAction";
 import { useShellStore } from "@/features/shell/shellStore";
 import { useUpdaterStore } from "@/features/updater";
 import {
-  buildBugReportUrl,
   DOOT_DISCUSSIONS_IDEAS_URL,
   DOOT_INSTALL_GUIDE_URL,
 } from "@/lib/feedbackLinks";
@@ -208,16 +208,6 @@ export function TitleBarHelpMenu() {
   const checkForUpdates = useUpdaterStore((state) => state.checkForUpdates);
   const setUpdateDialogOpen = useUpdaterStore((state) => state.setDialogOpen);
 
-  const handleReportBug = () => {
-    const href = buildBugReportUrl({
-      version: updateState.currentVersion || hostInfo.version,
-      platform: hostInfo.platform,
-      packagingKind: updateState.packagingKind,
-      area: "Desktop UI & Shell",
-    });
-    void openExternalUrl(href);
-  };
-
   const handleCheckForUpdates = () => {
     const action = resolveHelpMenuUpdateAction(updateState.status);
     if (action === "open-update-dialog") {
@@ -234,7 +224,7 @@ export function TitleBarHelpMenu() {
     <TitleBarHelpMenuView
       hasLogDir={Boolean(hostInfo.logDir)}
       onOpenInstallGuide={() => void openExternalUrl(DOOT_INSTALL_GUIDE_URL)}
-      onReportBug={handleReportBug}
+      onReportBug={() => openBugReport()}
       onOpenFeatureIdeas={() =>
         void openExternalUrl(DOOT_DISCUSSIONS_IDEAS_URL)
       }

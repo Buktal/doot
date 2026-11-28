@@ -1,6 +1,7 @@
 /**
  * Calm ZCode-style inline turn failure card with modal raw-detail inspection,
- * structured diagnostic clipboard copy (including Doot Error ID), and latest-turn retry action.
+ * structured diagnostic clipboard copy (including Doot Error ID), GitHub issue-report action,
+ * and latest-turn retry action.
  */
 import {
   AlertCircle,
@@ -13,7 +14,6 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { openExternalUrl } from "@/agent/shell";
 import type { FailureCategory, FailureDetail } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,9 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useShellStore } from "@/features/shell/shellStore";
-import { useUpdaterStore } from "@/features/updater";
-import { buildBugReportUrl } from "@/lib/feedbackLinks";
+import { openBugReport } from "@/features/shell/bugReportAction";
 import { useCopyFeedback } from "@/lib/useCopyFeedback";
 import { cn } from "@/lib/utils";
 import type { SearchTargetHighlight } from "../timeline/timelineModel";
@@ -78,6 +76,141 @@ function CopyDiagnosticsButton({
   );
 }
 
+// Renders the inline action buttons (details, copy diagnostics, GitHub bug report, retry) on TurnFailureCard.
+function TurnFailureActions({
+  hasDetails,
+  copied,
+  canRetry,
+  retryDisabled,
+  onOpenDetails,
+  onCopyDiagnostics,
+  onReportIssue,
+  onRetry,
+}: {
+  hasDetails: boolean;
+  copied: boolean;
+  canRetry: boolean;
+  retryDisabled: boolean;
+  onOpenDetails: () => void;
+  onCopyDiagnostics: () => void;
+  onReportIssue: () => void;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 pl-6">
+      {hasDetails && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="xs"
+          data-testid="turn-failure-details-button"
+          onClick={onOpenDetails}
+          className="gap-1.5 text-ui-xs"
+        >
+          <FileText className="size-3" />
+          <span>{t("thread.failureViewDetails")}</span>
+        </Button>
+      )}
+
+      <CopyDiagnosticsButton
+        copied={copied}
+        onClick={onCopyDiagnostics}
+        testId="turn-failure-copy-button"
+      />
+
+      <Button
+        type="button"
+        variant="secondary"
+        size="xs"
+        data-testid="turn-failure-report-issue-button"
+        onClick={onReportIssue}
+        className="gap-1.5 text-ui-xs"
+      >
+        <Bug className="size-3" />
+        <span>{t("thread.failureReportIssue")}</span>
+      </Button>
+
+      {canRetry && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="xs"
+          data-testid="turn-failure-retry-button"
+          disabled={retryDisabled}
+          onClick={onRetry}
+          className="gap-1.5 text-ui-xs"
+        >
+          <RotateCcw className="size-3" />
+          <span>{t("thread.failureRetryAction")}</span>
+        </Button>
+      )}
+    </div>
+  );
+}
+
+// Renders the modal dialog holding full redacted turn failure details without causing timeline scroll jumps.
+function TurnFailureDetailModal({
+  open,
+  onOpenChange,
+  categoryName,
+  detail,
+  modalDetailText,
+  copied,
+  onCopyDiagnostics,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  categoryName: string;
+  detail: FailureDetail;
+  modalDetailText: string;
+  copied: boolean;
+  onCopyDiagnostics: () => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        data-testid="turn-failure-modal"
+        className="max-w-2xl rounded-2xl border border-border bg-popover p-5 text-popover-foreground ring-0"
+      >
+        <DialogHeader className="gap-1.5">
+          <DialogTitle className="text-ui-lg font-semibold text-foreground">
+            {t("thread.failureModalTitle")}
+          </DialogTitle>
+          <DialogDescription className="text-ui-sm text-muted-foreground">
+            {t("thread.failureModalDescription")}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface px-3 py-2 text-ui-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium text-foreground">{categoryName}</span>
+            <span>{t("thread.failureErrorIdLabel")}</span>
+            <code className="font-mono tabular-nums text-foreground">
+              {detail.errorId}
+            </code>
+          </div>
+          <CopyDiagnosticsButton copied={copied} onClick={onCopyDiagnostics} />
+        </div>
+
+        {detail.rawDetailTruncated && (
+          <div className="flex items-center gap-1.5 rounded-lg border border-border-subtle bg-warning-surface px-3 py-1.5 text-ui-xs text-warning-surface-foreground">
+            <AlertTriangle className="size-3.5 shrink-0 text-warning" />
+            <span>{t("thread.failureDetailTruncatedNotice")}</span>
+          </div>
+        )}
+
+        <pre className="doot-code-body m-0 max-h-[55vh] overflow-auto rounded-xl border border-border-subtle bg-panel p-3 font-mono whitespace-pre-wrap break-words text-foreground">
+          {modalDetailText}
+        </pre>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 interface TurnFailureCardProps {
   detail: FailureDetail;
   canRetry: boolean;
@@ -86,6 +219,49 @@ interface TurnFailureCardProps {
   onReportIssue?: () => void;
   targetId?: string;
   searchHighlight?: SearchTargetHighlight;
+}
+
+// Renders the inline failure header: severity category badge, optional code, summary, and Doot Error ID.
+function TurnFailureHeader({
+  categoryName,
+  summaryText,
+  detail,
+}: {
+  categoryName: string;
+  summaryText: string;
+  detail: FailureDetail;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="flex items-start gap-2.5">
+      <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center rounded-md bg-destructive-surface px-1.5 py-0.5 text-ui-xs font-medium text-destructive-surface-foreground">
+            {categoryName}
+          </span>
+          {detail.code && (
+            <span className="font-mono text-ui-xs text-muted-foreground">
+              {detail.code}
+            </span>
+          )}
+        </div>
+        <p className="m-0 text-ui-control whitespace-pre-wrap break-words text-foreground">
+          {summaryText}
+        </p>
+        <div className="flex flex-wrap items-center gap-1.5 text-ui-xs text-muted-foreground">
+          <span>{t("thread.failureErrorIdLabel")}</span>
+          <code
+            data-testid="turn-failure-error-id"
+            className="rounded-sm bg-markdown-inline-code px-1.5 py-0.5 font-mono text-ui-xs tabular-nums text-foreground"
+          >
+            {detail.errorId}
+          </code>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 // Renders a turn-level failure banner inline, keeping full raw details inside a modal dialog to avoid scroll jumps.
@@ -132,16 +308,10 @@ export function TurnFailureCard({
       onReportIssue();
       return;
     }
-    const { hostInfo } = useShellStore.getState();
-    const updateState = useUpdaterStore.getState().state;
-    const href = buildBugReportUrl({
-      version: updateState.currentVersion || hostInfo.version,
-      platform: hostInfo.platform,
-      packagingKind: updateState.packagingKind,
+    openBugReport({
       area: "Thread & Turn Execution",
       errorId: detail.errorId,
     });
-    void openExternalUrl(href);
   };
 
   return (
@@ -155,126 +325,33 @@ export function TurnFailureCard({
         searchHighlight === "match" && "ring-1 ring-border-hover",
       )}
     >
-      <div className="flex items-start gap-2.5">
-        <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center rounded-md bg-destructive-surface px-1.5 py-0.5 text-ui-xs font-medium text-destructive-surface-foreground">
-              {categoryName}
-            </span>
-            {detail.code && (
-              <span className="font-mono text-ui-xs text-muted-foreground">
-                {detail.code}
-              </span>
-            )}
-          </div>
-          <p className="m-0 text-ui-control whitespace-pre-wrap break-words text-foreground">
-            {summaryText}
-          </p>
-          <div className="flex flex-wrap items-center gap-1.5 text-ui-xs text-muted-foreground">
-            <span>{t("thread.failureErrorIdLabel")}</span>
-            <code
-              data-testid="turn-failure-error-id"
-              className="rounded-sm bg-markdown-inline-code px-1.5 py-0.5 font-mono text-ui-xs tabular-nums text-foreground"
-            >
-              {detail.errorId}
-            </code>
-          </div>
-        </div>
-      </div>
+      <TurnFailureHeader
+        categoryName={categoryName}
+        summaryText={summaryText}
+        detail={detail}
+      />
 
-      <div className="flex flex-wrap items-center gap-2 pl-6">
-        {modalDetailText && (
-          <Button
-            type="button"
-            variant="secondary"
-            size="xs"
-            data-testid="turn-failure-details-button"
-            onClick={() => setDetailsOpen(true)}
-            className="gap-1.5 text-ui-xs"
-          >
-            <FileText className="size-3" />
-            <span>{t("thread.failureViewDetails")}</span>
-          </Button>
-        )}
-
-        <CopyDiagnosticsButton
-          copied={copied}
-          onClick={handleCopyDiagnostics}
-          testId="turn-failure-copy-button"
-        />
-
-        <Button
-          type="button"
-          variant="secondary"
-          size="xs"
-          data-testid="turn-failure-report-issue-button"
-          onClick={handleReportIssue}
-          className="gap-1.5 text-ui-xs"
-        >
-          <Bug className="size-3" />
-          <span>{t("thread.failureReportIssue")}</span>
-        </Button>
-
-        {canRetry && (
-          <Button
-            type="button"
-            variant="secondary"
-            size="xs"
-            data-testid="turn-failure-retry-button"
-            disabled={retryDisabled}
-            onClick={onRetry}
-            className="gap-1.5 text-ui-xs"
-          >
-            <RotateCcw className="size-3" />
-            <span>{t("thread.failureRetryAction")}</span>
-          </Button>
-        )}
-      </div>
+      <TurnFailureActions
+        hasDetails={Boolean(modalDetailText)}
+        copied={copied}
+        canRetry={canRetry}
+        retryDisabled={retryDisabled}
+        onOpenDetails={() => setDetailsOpen(true)}
+        onCopyDiagnostics={handleCopyDiagnostics}
+        onReportIssue={handleReportIssue}
+        onRetry={onRetry}
+      />
 
       {modalDetailText && (
-        <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
-          <DialogContent
-            data-testid="turn-failure-modal"
-            className="max-w-2xl rounded-2xl border border-border bg-popover p-5 text-popover-foreground ring-0"
-          >
-            <DialogHeader className="gap-1.5">
-              <DialogTitle className="text-ui-lg font-semibold text-foreground">
-                {t("thread.failureModalTitle")}
-              </DialogTitle>
-              <DialogDescription className="text-ui-sm text-muted-foreground">
-                {t("thread.failureModalDescription")}
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface px-3 py-2 text-ui-xs text-muted-foreground">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-foreground">
-                  {categoryName}
-                </span>
-                <span>{t("thread.failureErrorIdLabel")}</span>
-                <code className="font-mono tabular-nums text-foreground">
-                  {detail.errorId}
-                </code>
-              </div>
-              <CopyDiagnosticsButton
-                copied={copied}
-                onClick={handleCopyDiagnostics}
-              />
-            </div>
-
-            {detail.rawDetailTruncated && (
-              <div className="flex items-center gap-1.5 rounded-lg border border-border-subtle bg-warning-surface px-3 py-1.5 text-ui-xs text-warning-surface-foreground">
-                <AlertTriangle className="size-3.5 shrink-0 text-warning" />
-                <span>{t("thread.failureDetailTruncatedNotice")}</span>
-              </div>
-            )}
-
-            <pre className="doot-code-body m-0 max-h-[55vh] overflow-auto rounded-xl border border-border-subtle bg-panel p-3 font-mono whitespace-pre-wrap break-words text-foreground">
-              {modalDetailText}
-            </pre>
-          </DialogContent>
-        </Dialog>
+        <TurnFailureDetailModal
+          open={detailsOpen}
+          onOpenChange={setDetailsOpen}
+          categoryName={categoryName}
+          detail={detail}
+          modalDetailText={modalDetailText}
+          copied={copied}
+          onCopyDiagnostics={handleCopyDiagnostics}
+        />
       )}
     </div>
   );

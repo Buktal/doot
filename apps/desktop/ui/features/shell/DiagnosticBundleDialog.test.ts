@@ -98,6 +98,7 @@ function makePreview(
 async function renderBody(
   state: DiagnosticBundleDialogState,
   locale: "zh-CN" | "en-US" = "zh-CN",
+  onReportIssue: (() => void) | undefined = () => {},
 ): Promise<string> {
   await i18n.changeLanguage(locale);
   return renderToStaticMarkup(
@@ -108,6 +109,7 @@ async function renderBody(
         state,
         onRefresh: () => {},
         onSelectExcerpt: () => {},
+        onReportIssue,
       }),
     ),
   );

@@ -159,6 +159,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
         onConfirmInstall: noop,
         onCancelConfirmation: noop,
         onOpenExternalUrl: noopUrl,
+        onReportUpdateError: noop,
       }),
     );
     expect(html).toContain("v0.1.0");
@@ -192,6 +193,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
         onConfirmInstall: noop,
         onCancelConfirmation: noop,
         onOpenExternalUrl: noopUrl,
+        onReportUpdateError: noop,
       }),
     );
     expect(html).toContain("update-dialog-progress");
@@ -217,6 +219,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
         onConfirmInstall: noop,
         onCancelConfirmation: noop,
         onOpenExternalUrl: noopUrl,
+        onReportUpdateError: noop,
       }),
     );
     expect(readyHtml).toContain("重启并安装更新");
@@ -265,6 +268,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
         onConfirmInstall: noop,
         onCancelConfirmation: noop,
         onOpenExternalUrl: noopUrl,
+        onReportUpdateError: noop,
       }),
     );
     expect(confirmHtml).toContain("update-dialog-exit-confirm");
@@ -294,6 +298,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
         onConfirmInstall: noop,
         onCancelConfirmation: noop,
         onOpenExternalUrl: noopUrl,
+        onReportUpdateError: noop,
       }),
     );
     expect(errorHtml).toContain("update-dialog-error");
@@ -323,6 +328,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
         onConfirmInstall: noop,
         onCancelConfirmation: noop,
         onOpenExternalUrl: noopUrl,
+        onReportUpdateError: noop,
       }),
     );
     expect(debHtml).toContain("update-dialog-manual-download");
@@ -351,6 +357,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
         onConfirmInstall: noop,
         onCancelConfirmation: noop,
         onOpenExternalUrl: noopUrl,
+        onReportUpdateError: noop,
       }),
     );
 

@@ -137,6 +137,8 @@ describe("AboutSettingsSectionView rendering across updater states", () => {
         onCheckForUpdates: noop,
         onOpenUpdateDialog: noop,
         onOpenExternalUrl: noopUrl,
+        onReportBug: noop,
+        onReportUpdateError: noop,
         onOpenLogDir: noop,
       }),
     );
@@ -172,6 +174,8 @@ describe("AboutSettingsSectionView rendering across updater states", () => {
         onCheckForUpdates: noop,
         onOpenUpdateDialog: noop,
         onOpenExternalUrl: noopUrl,
+        onReportBug: noop,
+        onReportUpdateError: noop,
         onOpenLogDir: noop,
       }),
     );
@@ -196,6 +200,8 @@ describe("AboutSettingsSectionView rendering across updater states", () => {
         onCheckForUpdates: noop,
         onOpenUpdateDialog: noop,
         onOpenExternalUrl: noopUrl,
+        onReportBug: noop,
+        onReportUpdateError: noop,
         onOpenLogDir: noop,
       }),
     );
@@ -221,6 +227,8 @@ describe("AboutSettingsSectionView rendering across updater states", () => {
         onCheckForUpdates: noop,
         onOpenUpdateDialog: noop,
         onOpenExternalUrl: noopUrl,
+        onReportBug: noop,
+        onReportUpdateError: noop,
         onOpenLogDir: noop,
       }),
     );
@@ -254,6 +262,8 @@ describe("AboutSettingsSectionView rendering across updater states", () => {
         onCheckForUpdates: noop,
         onOpenUpdateDialog: noop,
         onOpenExternalUrl: noopUrl,
+        onReportBug: noop,
+        onReportUpdateError: noop,
         onOpenLogDir: noop,
       }),
     );
@@ -324,6 +334,7 @@ describe("SettingsView integrated About acceptance & SettingsSidebar About keywo
           hostInfo: makeHostInfo(),
           onOpenLogDir: () => {},
           onExportDiagnosticBundle: () => {},
+          onReportBug: () => {},
           onGoToSettings: () => {},
         }),
       ),

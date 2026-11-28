@@ -4,6 +4,7 @@
  */
 import { Check, Copy } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import {
   Tooltip,
   TooltipContent,
@@ -41,13 +42,15 @@ export function VersionCopyButton({
     <Tooltip>
       <TooltipTrigger
         render={
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="xs"
             data-testid={testId}
             aria-label={t("about.copyVersionAria", { version: bareVersion })}
             onClick={() => void copyText(bareVersion)}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 font-mono text-ui-sm tabular-nums text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "gap-1.5 px-1.5 font-mono text-ui-sm font-normal tabular-nums text-foreground hover:bg-surface-hover",
               className,
             )}
           />

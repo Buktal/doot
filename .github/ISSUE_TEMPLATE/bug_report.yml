@@ -56,7 +56,7 @@ body:
       description: Provide a minimal, deterministic repro.
       placeholder: |
         1. Open Doot and select workspace ...
-        2. Start a conversation with ...
+        2. Start a thread with ...
         3. Trigger ...
         4. Observe ...
     validations:
@@ -66,7 +66,7 @@ body:
     id: expected
     attributes:
       label: Expected behavior
-      placeholder: The turn should complete normally and stream the response into the conversation view.
+      placeholder: The turn should complete normally and stream the response into the thread view.
     validations:
       required: true
 
