@@ -7,7 +7,10 @@ import {
   AlertCircle,
   AlertTriangle,
   ExternalLink,
+  FileX2,
   FolderOpen,
+  RefreshCw,
+  X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { CodeView } from "@/components/code-view";
@@ -15,17 +18,21 @@ import { MarkdownContent } from "@/components/markdown/MarkdownContent";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import type { FileTabPathChangeState } from "./fileEditorModel";
 import {
   type ClassifiedFilePreview,
   formatFileByteSize,
   type PreviewViewMode,
 } from "./filePreviewModel";
+import { WorkspaceFileOverEditLimitBanner } from "./WorkspaceFileEditorBanners";
 import { WorkspaceFileIcon } from "./WorkspaceFileIcon";
 
 export interface WorkspaceFilePreviewBodyProps {
   fileName: string;
   loading: boolean;
   error: string | null;
+  missingOnDisk?: FileTabPathChangeState | null;
+  overEditLimitReadOnly?: boolean;
   classified: ClassifiedFilePreview | null;
   viewMode: PreviewViewMode;
   wrapLines: boolean;
@@ -33,6 +40,8 @@ export interface WorkspaceFilePreviewBodyProps {
   onImageDimensionsChange: (dims: { width: number; height: number }) => void;
   onRevealInFileManager: () => void;
   onOpenExternal: () => void;
+  onRetryMissing?: () => void;
+  onCloseTab?: () => void;
 }
 
 // Routes classified file preview states to the appropriate read-only viewer or fallback card.
@@ -40,6 +49,8 @@ export function WorkspaceFilePreviewBody({
   fileName,
   loading,
   error,
+  missingOnDisk,
+  overEditLimitReadOnly = false,
   classified,
   viewMode,
   wrapLines,
@@ -47,6 +58,8 @@ export function WorkspaceFilePreviewBody({
   onImageDimensionsChange,
   onRevealInFileManager,
   onOpenExternal,
+  onRetryMissing,
+  onCloseTab,
 }: WorkspaceFilePreviewBodyProps) {
   const { t } = useTranslation();
 
@@ -55,6 +68,61 @@ export function WorkspaceFilePreviewBody({
       <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-ui-sm text-muted-foreground">
         <Spinner className="size-4" />
         <span>{t("files.loadingPreview")}</span>
+      </div>
+    );
+  }
+
+  if (missingOnDisk) {
+    const isDir = missingOnDisk.reason === "replaced_by_directory";
+    return (
+      <div
+        data-testid="workspace-file-preview-missing"
+        className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-8"
+      >
+        <div className="flex w-full max-w-sm flex-col items-center gap-3 rounded-xl border border-border-subtle bg-panel p-6 text-center">
+          <div className="flex size-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-warning">
+            <FileX2 className="size-4" />
+          </div>
+          <div className="flex flex-col gap-1">
+            <p className="text-ui-control font-medium text-foreground">
+              {isDir
+                ? t("files.pathChangedCleanDirectoryTitle")
+                : t("files.pathChangedCleanDeletedTitle")}
+            </p>
+            <p className="text-ui-sm text-muted-foreground">
+              {isDir
+                ? t("files.pathChangedCleanDirectoryDescription")
+                : t("files.pathChangedCleanDeletedDescription")}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {onCloseTab && (
+              <Button
+                type="button"
+                size="sm"
+                data-testid="workspace-file-missing-close-tab"
+                onClick={onCloseTab}
+                className="gap-1.5"
+              >
+                <X className="size-3.5" />
+                <span>{t("files.pathChangedCloseTab")}</span>
+              </Button>
+            )}
+            {onRetryMissing && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="workspace-file-missing-retry"
+                onClick={onRetryMissing}
+                className="gap-1.5"
+              >
+                <RefreshCw className="size-3.5" />
+                <span>{t("files.retry")}</span>
+              </Button>
+            )}
+          </div>
+        </div>
       </div>
     );
   }
@@ -187,13 +255,13 @@ export function WorkspaceFilePreviewBody({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {classified.truncated && (
+      {classified.truncated ? (
         <div className="shrink-0 border-b border-border-subtle px-3 py-2">
           <Alert className="flex items-center justify-between gap-3 rounded-lg border border-warning bg-warning-surface py-2 text-warning-surface-foreground">
             <div className="flex min-w-0 items-start gap-2">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
               <div className="flex min-w-0 flex-col gap-0.5">
-                <AlertTitle className="text-ui-sm font-semibold text-warning-surface-foreground">
+                <AlertTitle className="text-ui-sm font-medium text-warning-surface-foreground">
                   {t("files.truncatedBannerTitle")}
                 </AlertTitle>
                 <AlertDescription className="text-ui-xs text-warning-surface-foreground">
@@ -216,7 +284,12 @@ export function WorkspaceFilePreviewBody({
             </Button>
           </Alert>
         </div>
-      )}
+      ) : overEditLimitReadOnly ? (
+        <WorkspaceFileOverEditLimitBanner
+          byteLength={classified.byteLength}
+          onOpenExternal={onOpenExternal}
+        />
+      ) : null}
 
       {classified.kind === "markdown" && viewMode === "rendered" ? (
         <div

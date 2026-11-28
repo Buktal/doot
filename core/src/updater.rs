@@ -106,10 +106,11 @@ pub struct DesktopUpdateState {
 )]
 #[ts(export, export_to = CONTRACTS_FILE)]
 pub enum DesktopUpdateInstallOutcome {
-    /// Active turns or pending approvals require explicit user confirmation before settling.
+    /// Active turns, pending approvals, or unsaved file buffers require explicit user confirmation before settling.
     NeedsConfirmation {
         active_turns: usize,
         pending_approvals: usize,
+        unsaved_files: usize,
         summary: RuntimeExitSummary,
     },
     /// Safe-exit settlement completed and installer handoff started.
@@ -149,11 +150,13 @@ mod tests {
         let outcome = DesktopUpdateInstallOutcome::NeedsConfirmation {
             active_turns: 2,
             pending_approvals: 1,
+            unsaved_files: 3,
             summary: RuntimeExitSummary::default(),
         };
         let value = serde_json::to_value(&outcome).unwrap();
         assert_eq!(value["kind"], "needs_confirmation");
         assert_eq!(value["activeTurns"], 2);
         assert_eq!(value["pendingApprovals"], 1);
+        assert_eq!(value["unsavedFiles"], 3);
     }
 }

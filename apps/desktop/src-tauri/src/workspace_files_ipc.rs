@@ -10,7 +10,8 @@ use doot_agent_runtime::{
     AgentRuntime,
     model::{
         WorkspaceDirectoryListing, WorkspaceFilePreview, WorkspaceFileSearchResponse,
-        WorkspaceReference, WorkspaceReferenceValidation,
+        WorkspaceFileWriteResult, WorkspaceReference, WorkspaceReferenceValidation,
+        WriteWorkspaceFileRequest,
     },
 };
 
@@ -74,6 +75,20 @@ pub async fn agent_read_workspace_file_preview(
     require_main_window(&window).map_err(str::to_string)?;
     runtime
         .read_workspace_file_preview(workspace_id, relative_path)
+        .await
+        .map_err(ipc_error)
+}
+
+/// Atomically writes one UTF-8 text file (<= 2 MiB) inside a registered local workspace with CAS revision checks.
+#[tauri::command]
+pub async fn agent_write_workspace_file(
+    window: WebviewWindow,
+    runtime: State<'_, AgentRuntime>,
+    request: WriteWorkspaceFileRequest,
+) -> Result<WorkspaceFileWriteResult, String> {
+    require_main_window(&window).map_err(str::to_string)?;
+    runtime
+        .write_workspace_file(request)
         .await
         .map_err(ipc_error)
 }

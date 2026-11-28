@@ -1,16 +1,21 @@
 /**
- * Stateful hook driving the lazy-loaded workspace file tree, on-demand expanded-directory watcher
- * synchronization, multi-signal refresh (watcher, focus, turn terminal, manual), and search reveal.
+ * Stateful hook driving the lazy-loaded workspace file tree, on-demand expanded + open-file parent
+ * directory watcher synchronization, multi-signal refresh (watcher, focus, turn terminal, manual),
+ * and sequential search reveal.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  listWorkspaceDirectory,
-  onWorkspaceDirectoriesChanged,
-  watchWorkspaceDirectories,
-} from "@/agent/client";
-import { threadProjectionStore } from "@/agent/projection";
+import type { StoreApi, UseBoundStore } from "zustand";
+import { listWorkspaceDirectory } from "@/agent/client";
 import type { Workspace, WorkspaceFileEntry } from "@/agent/types";
 import { extractErrorMessage } from "@/lib/utils";
+import {
+  useWorkspaceFileEditorStore,
+  type WorkspaceFileEditorStoreState,
+} from "./fileEditorStore";
+import {
+  notifyFileTreeExpandedDirsChanged,
+  registerActiveFileTreeSyncBridge,
+} from "./fileExternalSync";
 import {
   applyDirectoryError,
   applyDirectoryListing,
@@ -19,7 +24,6 @@ import {
   createEmptyFileTreeState,
   getAncestorDirs,
   getVisibleLoadedDirs,
-  getWatchedExpandedDirs,
   markDirectoryLoading,
   normalizeRelativePath,
   type WorkspaceFileTreeNode,
@@ -60,13 +64,19 @@ export function flattenVisibleNodeIds(
   return out;
 }
 
-// Manages lazy directory loading, expanded-directory watching, external change refreshes, and path reveal.
+// Manages lazy directory loading, expanded + open-tab parent watching, external change refreshes, and path reveal.
 export function useWorkspaceFileTree(params: {
   workspace: Workspace | null;
+  editorStore?: UseBoundStore<StoreApi<WorkspaceFileEditorStoreState>>;
   onSelectFile?: (relativePath: string) => void;
   onFilesRefreshed?: () => void;
 }): UseWorkspaceFileTreeResult {
-  const { workspace, onSelectFile, onFilesRefreshed } = params;
+  const {
+    workspace,
+    editorStore = useWorkspaceFileEditorStore,
+    onSelectFile,
+    onFilesRefreshed,
+  } = params;
   const workspaceId = workspace?.id ?? null;
 
   const [state, setState] = useState<WorkspaceFileTreeState>(() =>
@@ -156,10 +166,6 @@ export function useWorkspaceFileTree(params: {
     setState(createEmptyFileTreeState(workspaceId));
 
     if (!workspaceId) {
-      void watchWorkspaceDirectories({
-        workspaceId: null,
-        relativeDirs: [],
-      }).catch(() => {});
       return;
     }
 
@@ -167,41 +173,9 @@ export function useWorkspaceFileTree(params: {
       force: true,
       expectedGeneration: gen,
     });
-  }, [loadDirectory, workspaceId]);
-
-  // Computes the bounded list of currently expanded directories (always starting with root `""`).
-  const watchedDirs = useMemo(
-    () => getWatchedExpandedDirs(state.expandedDirs),
-    [state.expandedDirs],
-  );
-  const watchedDirsKey = watchedDirs.join("\u0000");
-
-  // Synchronizes non-recursive OS directory watches strictly for currently expanded folders.
-  useEffect(() => {
-    if (!workspaceId) {
-      void watchWorkspaceDirectories({
-        workspaceId: null,
-        relativeDirs: [],
-      }).catch(() => {});
-      return;
-    }
-    const dirs = watchedDirsKey.split("\u0000");
-    void watchWorkspaceDirectories({
-      workspaceId,
-      relativeDirs: dirs,
-    }).catch(() => {});
-  }, [watchedDirsKey, workspaceId]);
-
-  // Releases OS directory watches immediately when the Files pane unmounts.
-  useEffect(
-    () => () => {
-      void watchWorkspaceDirectories({
-        workspaceId: null,
-        relativeDirs: [],
-      }).catch(() => {});
-    },
-    [],
-  );
+    // Silently recheck already-open tabs when mounting or returning to this workspace so external changes surface immediately.
+    void editorStore.getState().recheckWorkspaceTabsFromDisk(workspaceId);
+  }, [editorStore, loadDirectory, workspaceId]);
 
   // Refreshes a deduplicated set of visible loaded directories concurrently without blocking UI state.
   const refreshDirectories = useCallback(
@@ -231,7 +205,7 @@ export function useWorkspaceFileTree(params: {
     [loadDirectory, workspaceId],
   );
 
-  // Refreshes all currently visible loaded directories (root + expanded folders).
+  // Refreshes all currently visible loaded directories (root + expanded folders) and silently rechecks open tabs.
   const refreshAll = useCallback(async () => {
     const visibleDirs = getVisibleLoadedDirs(
       stateRef.current.loadedDirs,
@@ -239,66 +213,44 @@ export function useWorkspaceFileTree(params: {
     );
     const targets = visibleDirs.length > 0 ? visibleDirs : [""];
     await refreshDirectories(targets, false);
-  }, [refreshDirectories]);
+    if (workspaceId) {
+      await editorStore.getState().recheckWorkspaceTabsFromDisk(workspaceId);
+    }
+  }, [editorStore, refreshDirectories, workspaceId]);
 
-  // Refreshes silently on watcher notifications for affected visible expanded directories.
+  // Bridges mounted tree state into the shell-level external sync controller without clearing open-tab watches on unmount.
   useEffect(() => {
     if (!workspaceId) return;
-    let active = true;
-    let unlisten: (() => void) | null = null;
-    void onWorkspaceDirectoriesChanged((event) => {
-      if (!active || event.workspaceId !== workspaceId) return;
-      const targets = computeDirsToRefreshOnWatchEvent(
-        stateRef.current.loadedDirs,
-        stateRef.current.expandedDirs,
-        event.relativeDirs,
-      );
-      if (targets.length > 0) {
-        void refreshDirectories(targets, true);
-      }
-    }).then((dispose) => {
-      if (active) {
-        unlisten = dispose;
-      } else {
-        dispose();
-      }
+    return registerActiveFileTreeSyncBridge(workspaceId, {
+      getExpandedDirs: () => stateRef.current.expandedDirs,
+      onWatchDirsChanged: (changedDirs) => {
+        const targets = computeDirsToRefreshOnWatchEvent(
+          stateRef.current.loadedDirs,
+          stateRef.current.expandedDirs,
+          changedDirs,
+        );
+        if (targets.length > 0) {
+          void refreshDirectories(targets, true);
+        }
+      },
+      onFullExternalSignal: () => {
+        const visibleDirs = getVisibleLoadedDirs(
+          stateRef.current.loadedDirs,
+          stateRef.current.expandedDirs,
+        );
+        if (visibleDirs.length > 0) {
+          void refreshDirectories(visibleDirs, true);
+        }
+      },
     });
-    return () => {
-      active = false;
-      unlisten?.();
-    };
   }, [refreshDirectories, workspaceId]);
 
-  // Refreshes visible loaded directories silently when the desktop window regains focus.
-  useEffect(() => {
-    if (!workspaceId || typeof window === "undefined") return;
-    // Silently refreshes visible loaded directories when the window regains focus.
-    const handleFocus = () => {
-      const visibleDirs = getVisibleLoadedDirs(
-        stateRef.current.loadedDirs,
-        stateRef.current.expandedDirs,
-      );
-      if (visibleDirs.length > 0) {
-        void refreshDirectories(visibleDirs, true);
-      }
-    };
-    window.addEventListener("focus", handleFocus);
-    return () => window.removeEventListener("focus", handleFocus);
-  }, [refreshDirectories, workspaceId]);
-
-  // Refreshes visible loaded directories silently when an active conversation turn completes or settles.
+  // Synchronizes watched directories whenever the user expands or collapses tree folders.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: expandedDirs triggers bounded watch-set sync.
   useEffect(() => {
     if (!workspaceId) return;
-    return threadProjectionStore.getState().subscribeMetadataChanges(() => {
-      const visibleDirs = getVisibleLoadedDirs(
-        stateRef.current.loadedDirs,
-        stateRef.current.expandedDirs,
-      );
-      if (visibleDirs.length > 0) {
-        void refreshDirectories(visibleDirs, true);
-      }
-    });
-  }, [refreshDirectories, workspaceId]);
+    notifyFileTreeExpandedDirsChanged(workspaceId);
+  }, [state.expandedDirs, workspaceId]);
 
   // Updates expanded directory keys and lazily loads any newly expanded directory.
   const setExpandedDirs = useCallback(

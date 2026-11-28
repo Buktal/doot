@@ -12,6 +12,12 @@ import {
 } from "./filePreviewModel";
 
 const EIGHT_MIB = 8 * 1024 * 1024;
+const BASE_TEXT_META = {
+  revision: "0".repeat(64),
+  modifiedUnixMs: 1_700_000_000_000,
+  hasUtf8Bom: false,
+  lineEnding: "lf" as const,
+};
 
 describe("filePreviewModel", () => {
   test("routes normal code and high-line code with automatic highLineMode toggle", () => {
@@ -24,6 +30,7 @@ describe("filePreviewModel", () => {
       truncated: false,
       limitBytes: EIGHT_MIB,
       extension: "rs",
+      ...BASE_TEXT_META,
     });
     expect(normal.kind).toBe("code");
     if (normal.kind === "code") {
@@ -40,6 +47,7 @@ describe("filePreviewModel", () => {
       truncated: false,
       limitBytes: EIGHT_MIB,
       extension: "log",
+      ...BASE_TEXT_META,
     });
     expect(highLine.kind).toBe("code");
     if (highLine.kind === "code") {
@@ -57,6 +65,7 @@ describe("filePreviewModel", () => {
       truncated: false,
       limitBytes: EIGHT_MIB,
       extension: "md",
+      ...BASE_TEXT_META,
     });
     expect(complete.kind).toBe("markdown");
     if (complete.kind === "markdown") {
@@ -72,6 +81,8 @@ describe("filePreviewModel", () => {
       truncated: true,
       limitBytes: EIGHT_MIB,
       extension: "mdx",
+      ...BASE_TEXT_META,
+      revision: null,
     });
     expect(truncated.kind).toBe("markdown");
     if (truncated.kind === "markdown") {
@@ -92,6 +103,7 @@ describe("filePreviewModel", () => {
       truncated: false,
       limitBytes: EIGHT_MIB,
       extension: "svg",
+      ...BASE_TEXT_META,
     });
     expect(complete.kind).toBe("svg");
     if (complete.kind === "svg") {
@@ -108,6 +120,8 @@ describe("filePreviewModel", () => {
       truncated: true,
       limitBytes: EIGHT_MIB,
       extension: "svg",
+      ...BASE_TEXT_META,
+      revision: null,
     });
     expect(truncated.kind).toBe("svg");
     if (truncated.kind === "svg") {
@@ -156,6 +170,8 @@ describe("filePreviewModel", () => {
       truncated: true,
       limitBytes: EIGHT_MIB,
       extension: "txt",
+      ...BASE_TEXT_META,
+      revision: null,
     });
     expect(truncatedText.kind).toBe("code");
     if (truncatedText.kind === "code") {

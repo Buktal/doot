@@ -23,6 +23,18 @@ pub const TERMINAL_GLOBAL_LIMIT_ERROR_CODE: &str = "[DOOT_TERMINAL_GLOBAL_LIMIT]
 /// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
 pub const TERMINAL_WRITE_TOO_LARGE_ERROR_CODE: &str = "[DOOT_TERMINAL_WRITE_TOO_LARGE]";
 
+/// Machine-readable error marker prefixed when a workspace file write exceeds the 2 MiB edit bound.
+/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+pub const WORKSPACE_FILE_TOO_LARGE_ERROR_CODE: &str = "[DOOT_WORKSPACE_FILE_TOO_LARGE]";
+
+/// Machine-readable error marker prefixed when a workspace file or directory cannot be found.
+/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+pub const WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE: &str = "[DOOT_WORKSPACE_ENTRY_NOT_FOUND]";
+
+/// Machine-readable error marker prefixed when a workspace file operation targets a non-file entry.
+/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+pub const WORKSPACE_PATH_NOT_FILE_ERROR_CODE: &str = "[DOOT_WORKSPACE_PATH_NOT_FILE]";
+
 /// Represents all recoverable and startup errors surfaced by `AgentRuntime`.
 /// Each variant maps to a controlled summary string for host dialogs and structured logs.
 #[derive(Debug, thiserror::Error)]
@@ -87,6 +99,8 @@ pub enum RuntimeError {
     WorkspacePathNotFile,
     #[error("无法读取指定的工作区文件或目录")]
     WorkspaceEntryUnreadable,
+    #[error("单文件编辑保存不能超过 2 MiB")]
+    WorkspaceFileTooLarge,
     #[error("命令 ID 已用于其他消息")]
     CommandConflict,
     #[error("请选择有效的工作目录")]
@@ -154,6 +168,9 @@ impl RuntimeError {
             Self::TerminalWorkspaceLimitReached => Some(TERMINAL_WORKSPACE_LIMIT_ERROR_CODE),
             Self::TerminalGlobalLimitReached => Some(TERMINAL_GLOBAL_LIMIT_ERROR_CODE),
             Self::TerminalWriteTooLarge => Some(TERMINAL_WRITE_TOO_LARGE_ERROR_CODE),
+            Self::WorkspaceFileTooLarge => Some(WORKSPACE_FILE_TOO_LARGE_ERROR_CODE),
+            Self::WorkspaceEntryNotFound => Some(WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE),
+            Self::WorkspacePathNotFile => Some(WORKSPACE_PATH_NOT_FILE_ERROR_CODE),
             _ => None,
         }
     }
@@ -193,6 +210,7 @@ impl RuntimeError {
             Self::WorkspacePathNotDirectory => "目标路径不是目录",
             Self::WorkspacePathNotFile => "目标路径不是文件",
             Self::WorkspaceEntryUnreadable => "无法读取工作区文件或目录",
+            Self::WorkspaceFileTooLarge => "单文件编辑保存超过 2 MiB 上限",
             Self::CommandConflict => "命令 ID 已用于其他消息",
             Self::WorkspaceNotFound => "请选择有效的工作目录",
             Self::WorkspaceHasThreads => "该工作区仍有会话，无法直接移除",

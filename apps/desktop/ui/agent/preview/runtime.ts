@@ -75,6 +75,7 @@ import {
   previewReadWorkspaceFilePreview,
   previewSearchWorkspaceFiles,
   previewValidateWorkspaceReferences,
+  previewWriteWorkspaceFile,
 } from "./workspaceFiles";
 
 export {
@@ -105,6 +106,7 @@ export {
   previewSingleDeleteImpact,
   previewStageAttachment,
   previewValidateWorkspaceReferences,
+  previewWriteWorkspaceFile,
   pushPreviewStreamMessage,
   RUNTIME_ERROR_REQUEST_CLOSED,
   RUNTIME_ERROR_TURN_NOT_ACTIVE,

@@ -36,6 +36,7 @@ import type {
   WorkspaceDirectoryListing,
   WorkspaceFilePreview,
   WorkspaceFileSearchResponse,
+  WorkspaceFileWriteResult,
   WorkspaceReferenceValidation,
 } from "../types";
 import { createTerminalAckBatcher } from "./terminalAckBatcher";
@@ -146,6 +147,8 @@ export const tauriAgentAdapter: AgentTransport = {
       workspaceId: params.workspaceId,
       relativePath: params.relativePath,
     }),
+  writeWorkspaceFile: (request) =>
+    invoke<WorkspaceFileWriteResult>("agent_write_workspace_file", { request }),
   watchWorkspaceDirectories: async (params) => {
     await invoke("agent_watch_workspace_directories", {
       workspaceId: params.workspaceId,

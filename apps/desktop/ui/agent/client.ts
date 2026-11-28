@@ -17,6 +17,7 @@ import {
   MAX_THREAD_TITLE_CHARS,
   MAX_TURN_ATTACHMENTS,
   MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
+  MAX_UNSAVED_EXIT_BUFFERS,
   OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES,
   RUNTIME_ERROR_REQUEST_CLOSED,
   RUNTIME_ERROR_TURN_NOT_ACTIVE,
@@ -32,6 +33,11 @@ import {
   TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES,
   TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
   TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
+  WORKSPACE_EDIT_MAX_BYTES,
+  WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
+  WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
+  WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
+  WORKSPACE_PREVIEW_MAX_BYTES,
 } from "./runtimeConstants";
 import { tauriAgentAdapter } from "./tauri/agentAdapter";
 import type {
@@ -82,8 +88,10 @@ import type {
   WorkspaceDirectoryListing,
   WorkspaceFilePreview,
   WorkspaceFileSearchResponse,
+  WorkspaceFileWriteResult,
   WorkspaceReference,
   WorkspaceReferenceValidation,
+  WriteWorkspaceFileRequest,
 } from "./types";
 
 export {
@@ -97,6 +105,7 @@ export {
   MAX_THREAD_TITLE_CHARS,
   MAX_TURN_ATTACHMENTS,
   MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
+  MAX_UNSAVED_EXIT_BUFFERS,
   OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES,
   RUNTIME_ERROR_REQUEST_CLOSED,
   RUNTIME_ERROR_TURN_NOT_ACTIVE,
@@ -114,6 +123,11 @@ export {
   TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
   type TerminalAttachmentHandle,
   type ThreadSubscriptionHandle,
+  WORKSPACE_EDIT_MAX_BYTES,
+  WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
+  WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
+  WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
+  WORKSPACE_PREVIEW_MAX_BYTES,
 };
 
 // Resolves the concrete AgentTransport adapter for the current host environment.
@@ -213,6 +227,13 @@ export function readWorkspaceFilePreview(params: {
   relativePath: string;
 }): Promise<WorkspaceFilePreview> {
   return resolveAgentTransport().readWorkspaceFilePreview(params);
+}
+
+// Atomically writes one UTF-8 text file (<= 2 MiB) inside a registered local workspace with CAS revision validation.
+export function writeWorkspaceFile(
+  request: WriteWorkspaceFileRequest,
+): Promise<WorkspaceFileWriteResult> {
+  return resolveAgentTransport().writeWorkspaceFile(request);
 }
 
 // Synchronizes non-recursive OS directory watches strictly for currently expanded workspace directories.

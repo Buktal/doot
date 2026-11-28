@@ -9,10 +9,13 @@ import {
   applyDirectoryListing,
   buildTreeNodes,
   computeDirsToRefreshOnWatchEvent,
+  computeTabsToRefreshOnWatchEvent,
   createEmptyFileTreeState,
   dispatchTreeRowClick,
   getAncestorDirs,
+  getParentRelativeDir,
   getWatchedExpandedDirs,
+  getWatchedWorkspaceDirs,
   isTreeChevronEventTarget,
   joinWorkspaceAbsolutePath,
   MAX_WATCHED_EXPANDED_DIRS,
@@ -52,6 +55,54 @@ describe("fileTreeModel", () => {
     expect(watched.length).toBe(MAX_WATCHED_EXPANDED_DIRS);
     expect(watched[0]).toBe("");
     expect(watched[1]).toBe("dir-000");
+  });
+
+  test("unions open and dirty tab parent directories into the bounded watch set even when folders are collapsed", () => {
+    expect(getParentRelativeDir("README.md")).toBe("");
+    expect(getParentRelativeDir("src/app.ts")).toBe("src");
+    expect(getParentRelativeDir("./deep\\nested\\file.ts")).toBe("deep/nested");
+
+    const manyExpanded = new Set<string>();
+    for (let idx = 0; idx < MAX_WATCHED_EXPANDED_DIRS + 5; idx += 1) {
+      manyExpanded.add(`a-dir-${String(idx).padStart(3, "0")}`);
+    }
+
+    const watched = getWatchedWorkspaceDirs({
+      expandedDirs: manyExpanded,
+      openFilePaths: ["z-open/clean.ts", "README.md"],
+      dirtyFilePaths: ["z-dirty/nested/edit.ts"],
+    });
+
+    expect(watched.length).toBe(MAX_WATCHED_EXPANDED_DIRS);
+    expect(watched[0]).toBe("");
+    // Dirty and open tab parent directories must never be starved out by alphabetically earlier expanded folders.
+    expect(watched).toContain("z-dirty/nested");
+    expect(watched).toContain("z-open");
+    // No duplicates when root file or already-expanded dir overlaps.
+    expect(new Set(watched).size).toBe(watched.length);
+  });
+
+  test("matches open tabs affected by watcher events on direct parent or ancestor directories", () => {
+    const openPaths = [
+      "README.md",
+      "src/app.ts",
+      "deep/unexpanded/secret.ts",
+      "other/file.ts",
+    ];
+
+    expect(
+      computeTabsToRefreshOnWatchEvent(openPaths, ["deep/unexpanded"]),
+    ).toEqual(["deep/unexpanded/secret.ts"]);
+
+    // Renaming/removing an ancestor folder also triggers recheck for descendant open tabs.
+    expect(computeTabsToRefreshOnWatchEvent(openPaths, ["deep"])).toEqual([
+      "deep/unexpanded/secret.ts",
+    ]);
+
+    // Root directory changes only target root-level open tabs, not unrelated subdirectories.
+    expect(computeTabsToRefreshOnWatchEvent(openPaths, [""])).toEqual([
+      "README.md",
+    ]);
   });
 
   test("deduplicates watcher refresh events and ignores collapsed or unloaded directories", () => {

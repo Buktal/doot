@@ -2,20 +2,32 @@
  * Browser-preview workspace file boundary, `@` file search, pre-submit reference validation,
  * single-level lazy directory listing, and 8 MiB read-only file preview mirror.
  */
+import {
+  WORKSPACE_EDIT_MAX_BYTES,
+  WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
+  WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
+  WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
+  WORKSPACE_PREVIEW_MAX_BYTES,
+} from "../runtimeConstants";
 import type {
   WorkspaceDirectoriesChangedEvent,
   WorkspaceDirectoryEntry,
   WorkspaceDirectoryListing,
+  WorkspaceFileConflictDiskContent,
   WorkspaceFileEntry,
   WorkspaceFilePreview,
   WorkspaceFileSearchResponse,
+  WorkspaceFileWriteResult,
+  WorkspaceLineEnding,
   WorkspaceReference,
   WorkspaceReferenceValidation,
+  WriteWorkspaceFileRequest,
 } from "../types";
 import { previewStore } from "./store";
 
 const PREVIEW_DIR_MAX_ENTRIES = 2_000;
-const PREVIEW_MAX_BYTES = 8 * 1024 * 1024;
+const UTF8_BOM_BYTES = new Uint8Array([0xef, 0xbb, 0xbf]);
+const textEncoder = new TextEncoder();
 const PREVIEW_COMMON_IGNORED = new Set([
   "node_modules",
   "target",
@@ -205,39 +217,337 @@ export function previewListWorkspaceDirectory(params: {
   };
 }
 
+// Computes a lowercase 64-character SHA-256 hex digest using WebCrypto with a deterministic fallback.
+async function computePreviewSha256Hex(bytes: Uint8Array): Promise<string> {
+  if (typeof crypto !== "undefined" && crypto.subtle) {
+    const copied = new Uint8Array(bytes.byteLength);
+    copied.set(bytes);
+    const digest = await crypto.subtle.digest("SHA-256", copied);
+    return Array.from(new Uint8Array(digest))
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  // Fallback for non-secure browser preview contexts without SubtleCrypto.
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (const byte of bytes) {
+    h1 = Math.imul(h1 ^ byte, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ byte, 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`.repeat(
+    4,
+  );
+}
+
+// Detects dominant line ending style (`lf` vs `crlf`) in a decoded text string.
+function detectPreviewLineEnding(text: string): WorkspaceLineEnding {
+  let crlfCount = 0;
+  let lfOnlyCount = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === "\n") {
+      if (i > 0 && text[i - 1] === "\r") {
+        crlfCount += 1;
+      } else {
+        lfOnlyCount += 1;
+      }
+    }
+  }
+  return crlfCount > 0 && crlfCount >= lfOnlyCount ? "crlf" : "lf";
+}
+
+// Restores target line endings and optional UTF-8 BOM into raw bytes matching Rust's `encode_text_for_disk`.
+function encodePreviewTextForDisk(
+  content: string,
+  hasUtf8Bom: boolean,
+  lineEnding: WorkspaceLineEnding,
+): Uint8Array {
+  const lfNormalized = content.replace(/\r\n/g, "\n");
+  const finalText =
+    lineEnding === "crlf" ? lfNormalized.replace(/\n/g, "\r\n") : lfNormalized;
+  const needsBom = hasUtf8Bom && !finalText.startsWith("\uFEFF");
+  const bodyBytes = textEncoder.encode(finalText);
+  if (!needsBom) {
+    return bodyBytes;
+  }
+  const combined = new Uint8Array(UTF8_BOM_BYTES.length + bodyBytes.length);
+  combined.set(UTF8_BOM_BYTES, 0);
+  combined.set(bodyBytes, UTF8_BOM_BYTES.length);
+  return combined;
+}
+
+// Builds a default text preview entry from built-in browser-preview sample files when present.
+async function buildDefaultSamplePreview(
+  cleanPath: string,
+): Promise<Extract<WorkspaceFilePreview, { kind: "text" }> | null> {
+  const sample = DEFAULT_PREVIEW_FILE_CONTENTS[cleanPath];
+  if (sample === undefined) return null;
+  const ext = cleanPath.includes(".")
+    ? (cleanPath.split(".").pop()?.toLowerCase() ?? null)
+    : null;
+  const raw = textEncoder.encode(sample);
+  return {
+    kind: "text",
+    relativePath: cleanPath,
+    content: sample,
+    byteLength: raw.byteLength,
+    lineCount: sample
+      .split(/\r?\n/)
+      .filter((_, i, arr) => i < arr.length - 1 || Boolean(arr[i])).length,
+    truncated: false,
+    limitBytes: WORKSPACE_PREVIEW_MAX_BYTES,
+    extension: ext,
+    revision: await computePreviewSha256Hex(raw),
+    modifiedUnixMs: Date.now(),
+    hasUtf8Bom: false,
+    lineEnding: detectPreviewLineEnding(sample),
+  };
+}
+
+// Checks whether a normalized workspace path matches a seeded preview directory entry.
+function hasSeededPreviewDirectory(
+  keys: readonly string[],
+  cleanPath: string,
+): boolean {
+  for (const key of keys) {
+    const dirHit = previewStore.workspaceFiles
+      .get(key)
+      ?.find(
+        (entry) =>
+          normalizePreviewRelativePath(entry.relativePath, false) ===
+            cleanPath && entry.kind === "directory",
+      );
+    if (dirHit) return true;
+  }
+  return false;
+}
+
+// Looks up an existing preview file entry across seeded workspace keys or default samples.
+async function resolveExistingPreviewEntry(
+  keys: readonly string[],
+  primaryKey: string,
+  cleanPath: string,
+): Promise<{
+  existingKey: string | null;
+  existingPreview: WorkspaceFilePreview | undefined;
+}> {
+  for (const key of keys) {
+    const hit = previewStore.workspaceFilePreviews.get(key)?.get(cleanPath);
+    if (hit) {
+      return { existingKey: key, existingPreview: hit };
+    }
+  }
+  const samplePreview = await buildDefaultSamplePreview(cleanPath);
+  if (samplePreview) {
+    return { existingKey: primaryKey, existingPreview: samplePreview };
+  }
+  return { existingKey: null, existingPreview: undefined };
+}
+
+// Evaluates CAS revision conflict against an existing preview file entry before committing a write.
+async function checkPreviewWriteConflict(
+  existingPreview: WorkspaceFilePreview,
+  cleanPath: string,
+  expectedRevision: string | null,
+): Promise<Extract<WorkspaceFileWriteResult, { kind: "conflict" }> | null> {
+  let currentRevision: string;
+  let currentByteLength = existingPreview.byteLength;
+  let currentModifiedUnixMs: number | null = Date.now();
+  let diskContent: WorkspaceFileConflictDiskContent;
+
+  if (existingPreview.kind === "text") {
+    const rawExisting = encodePreviewTextForDisk(
+      existingPreview.content,
+      existingPreview.hasUtf8Bom,
+      existingPreview.lineEnding,
+    );
+    currentRevision =
+      existingPreview.revision ?? (await computePreviewSha256Hex(rawExisting));
+    currentByteLength = existingPreview.byteLength;
+    currentModifiedUnixMs = existingPreview.modifiedUnixMs;
+    diskContent =
+      existingPreview.truncated ||
+      existingPreview.byteLength > WORKSPACE_EDIT_MAX_BYTES
+        ? { kind: "too_large", limitBytes: WORKSPACE_EDIT_MAX_BYTES }
+        : {
+            kind: "text",
+            content: existingPreview.content,
+            hasUtf8Bom: existingPreview.hasUtf8Bom,
+            lineEnding: existingPreview.lineEnding,
+          };
+  } else {
+    currentRevision = await computePreviewSha256Hex(
+      textEncoder.encode(
+        `${existingPreview.kind}:${cleanPath}:${existingPreview.byteLength}`,
+      ),
+    );
+    diskContent = { kind: "binary" };
+  }
+
+  if (expectedRevision === currentRevision) {
+    return null;
+  }
+  return {
+    kind: "conflict",
+    relativePath: cleanPath,
+    currentRevision,
+    currentByteLength,
+    currentModifiedUnixMs,
+    diskContent,
+  };
+}
+
+// Persists an encoded preview text buffer into memory and returns its saved write metadata.
+async function commitPreviewWrite(
+  targetKey: string,
+  cleanPath: string,
+  request: WriteWorkspaceFileRequest,
+  encoded: Uint8Array,
+): Promise<Extract<WorkspaceFileWriteResult, { kind: "saved" }>> {
+  const nextRevision = await computePreviewSha256Hex(encoded);
+  const modifiedUnixMs = Date.now();
+  const displayContent = request.content.startsWith("\uFEFF")
+    ? request.content.slice(1)
+    : request.content;
+  const normalizedDisplay =
+    request.lineEnding === "crlf"
+      ? displayContent.replace(/\r\n/g, "\n").replace(/\n/g, "\r\n")
+      : displayContent.replace(/\r\n/g, "\n");
+  const ext = cleanPath.includes(".")
+    ? (cleanPath.split(".").pop()?.toLowerCase() ?? null)
+    : null;
+
+  let map = previewStore.workspaceFilePreviews.get(targetKey);
+  if (!map) {
+    map = new Map<string, WorkspaceFilePreview>();
+    previewStore.workspaceFilePreviews.set(targetKey, map);
+  }
+  map.set(cleanPath, {
+    kind: "text",
+    relativePath: cleanPath,
+    content: normalizedDisplay,
+    byteLength: encoded.byteLength,
+    lineCount: normalizedDisplay
+      .split(/\r?\n/)
+      .filter((_, i, arr) => i < arr.length - 1 || Boolean(arr[i])).length,
+    truncated: false,
+    limitBytes: WORKSPACE_PREVIEW_MAX_BYTES,
+    extension: ext,
+    revision: nextRevision,
+    modifiedUnixMs,
+    hasUtf8Bom: request.hasUtf8Bom,
+    lineEnding: request.lineEnding,
+  });
+
+  return {
+    kind: "saved",
+    relativePath: cleanPath,
+    revision: nextRevision,
+    byteLength: encoded.byteLength,
+    modifiedUnixMs,
+    hasUtf8Bom: request.hasUtf8Bom,
+    lineEnding: request.lineEnding,
+  };
+}
+
 // Reads a seeded or sample bounded file preview inside a browser-preview workspace under the path boundary.
-export function previewReadWorkspaceFilePreview(params: {
+export async function previewReadWorkspaceFilePreview(params: {
   workspaceId: string;
   relativePath: string;
-}): WorkspaceFilePreview {
+}): Promise<WorkspaceFilePreview> {
   const cleanPath = normalizePreviewRelativePath(params.relativePath, false);
   if (cleanPath === null) {
     throw new Error("工作区路径越界或包含不允许访问的路径");
   }
   const keys = resolvePreviewWorkspaceLookupKeys(params.workspaceId);
+  if (hasSeededPreviewDirectory(keys, cleanPath)) {
+    throw new Error(`${WORKSPACE_PATH_NOT_FILE_ERROR_CODE} 目标路径不是文件`);
+  }
   for (const key of keys) {
     const hit = previewStore.workspaceFilePreviews.get(key)?.get(cleanPath);
-    if (hit) return { ...hit };
+    if (hit) {
+      if (hit.kind === "text" && !hit.truncated && hit.revision === null) {
+        const raw = encodePreviewTextForDisk(
+          hit.content,
+          hit.hasUtf8Bom,
+          hit.lineEnding,
+        );
+        return {
+          ...hit,
+          revision: await computePreviewSha256Hex(raw),
+          modifiedUnixMs: hit.modifiedUnixMs ?? Date.now(),
+        };
+      }
+      return { ...hit };
+    }
   }
-  const sample = DEFAULT_PREVIEW_FILE_CONTENTS[cleanPath];
-  if (sample !== undefined) {
-    const ext = cleanPath.includes(".")
-      ? (cleanPath.split(".").pop()?.toLowerCase() ?? null)
-      : null;
+  const samplePreview = await buildDefaultSamplePreview(cleanPath);
+  if (samplePreview) {
+    return samplePreview;
+  }
+  throw new Error(
+    `${WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE} 找不到指定的工作区文件或目录`,
+  );
+}
+
+// Atomically writes one UTF-8 text file in browser preview memory, mirroring Rust path boundary,
+// 2 MiB editable cap, BOM/line-ending restoration, CAS conflict detection, and path-change handling.
+export async function previewWriteWorkspaceFile(
+  request: WriteWorkspaceFileRequest,
+): Promise<WorkspaceFileWriteResult> {
+  const cleanPath = normalizePreviewRelativePath(request.relativePath, false);
+  if (cleanPath === null) {
+    throw new Error("工作区路径越界或包含不允许访问的路径");
+  }
+
+  const encoded = encodePreviewTextForDisk(
+    request.content,
+    request.hasUtf8Bom,
+    request.lineEnding,
+  );
+  if (encoded.byteLength > WORKSPACE_EDIT_MAX_BYTES) {
+    throw new Error(
+      `${WORKSPACE_FILE_TOO_LARGE_ERROR_CODE} 单文件编辑保存不能超过 2 MiB`,
+    );
+  }
+
+  const keys = resolvePreviewWorkspaceLookupKeys(request.workspaceId);
+  const primaryKey = keys[0] ?? normalizePreviewPathKey(request.workspaceId);
+  if (hasSeededPreviewDirectory(keys, cleanPath)) {
     return {
-      kind: "text",
+      kind: "path_changed",
       relativePath: cleanPath,
-      content: sample,
-      byteLength: new TextEncoder().encode(sample).byteLength,
-      lineCount: sample
-        .split(/\r?\n/)
-        .filter((_, i, arr) => i < arr.length - 1 || Boolean(arr[i])).length,
-      truncated: false,
-      limitBytes: PREVIEW_MAX_BYTES,
-      extension: ext,
+      reason: "replaced_by_directory",
     };
   }
-  throw new Error("找不到指定的工作区文件或目录");
+
+  const { existingKey, existingPreview } = await resolveExistingPreviewEntry(
+    keys,
+    primaryKey,
+    cleanPath,
+  );
+  if (!existingPreview && !request.allowCreateIfMissing) {
+    return {
+      kind: "path_changed",
+      relativePath: cleanPath,
+      reason: "deleted",
+    };
+  }
+
+  if (existingPreview && !request.force) {
+    const conflict = await checkPreviewWriteConflict(
+      existingPreview,
+      cleanPath,
+      request.expectedRevision,
+    );
+    if (conflict) return conflict;
+  }
+
+  return commitPreviewWrite(
+    existingKey ?? primaryKey,
+    cleanPath,
+    request,
+    encoded,
+  );
 }
 
 // Validates structured workspace references against seeded browser-preview workspace entries and issue overrides.

@@ -1,6 +1,7 @@
 /**
  * Single frontend mirror of Rust runtime capacity bounds, quota thresholds, and error summaries.
- * Mirrors `core/src/error.rs`, `core/src/terminal/model.rs`, `core/src/storage/{history,search_query,threads}.rs`,
+ * Mirrors `core/src/error.rs`, `core/src/model.rs`, `core/src/workspace_files/preview.rs`,
+ * `core/src/terminal/model.rs`, `core/src/storage/{history,search_query,threads}.rs`,
  * `core/src/runtime/quota.rs`, `core/src/diagnostics_bundle/model.rs`, and `core/src/updater.rs`.
  */
 
@@ -127,3 +128,24 @@ export const AUTO_UPDATE_STARTUP_DELAY_MS = 15_000;
 /** Mirrored from core/src/updater.rs::DEFAULT_RELEASES_PAGE_URL. */
 export const DEFAULT_RELEASES_PAGE_URL =
   "https://github.com/Buktal/Doot/releases/latest";
+
+/** Mirrored from core/src/workspace_files/preview.rs::WORKSPACE_PREVIEW_MAX_BYTES (8 MiB). */
+export const WORKSPACE_PREVIEW_MAX_BYTES = 8 * 1024 * 1024;
+
+/** Mirrored from core/src/workspace_files/preview.rs::WORKSPACE_EDIT_MAX_BYTES (2 MiB). */
+export const WORKSPACE_EDIT_MAX_BYTES = 2 * 1024 * 1024;
+
+/** Mirrored from core/src/error.rs::WORKSPACE_FILE_TOO_LARGE_ERROR_CODE. */
+export const WORKSPACE_FILE_TOO_LARGE_ERROR_CODE =
+  "[DOOT_WORKSPACE_FILE_TOO_LARGE]";
+
+/** Mirrored from core/src/error.rs::WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE. */
+export const WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE =
+  "[DOOT_WORKSPACE_ENTRY_NOT_FOUND]";
+
+/** Mirrored from core/src/error.rs::WORKSPACE_PATH_NOT_FILE_ERROR_CODE. */
+export const WORKSPACE_PATH_NOT_FILE_ERROR_CODE =
+  "[DOOT_WORKSPACE_PATH_NOT_FILE]";
+
+/** Mirrored from core/src/model.rs::MAX_UNSAVED_EXIT_BUFFERS. */
+export const MAX_UNSAVED_EXIT_BUFFERS = 128;

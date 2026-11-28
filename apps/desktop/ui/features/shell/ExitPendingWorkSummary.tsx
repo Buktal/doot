@@ -1,5 +1,5 @@
 /**
- * Shared active-turn and pending-interaction summary list rendered inside both
+ * Shared active-turn, pending-interaction, and unsaved-file summary list rendered inside both
  * `ExitConfirmDialog` and `UpdateStatusDialog` before guarded shutdown or installer handoff.
  */
 import { cva } from "class-variance-authority";
@@ -9,13 +9,15 @@ import type {
   ActiveTurnSummary,
   PendingInteractionSummary,
   TurnStatus,
+  UnsavedFileBufferSummary,
 } from "@/agent/types";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import { UnsavedFileList } from "@/features/workspace-pane/files/UnsavedFileList";
 import { providerDisplayLabel } from "@/features/workspaces/workspaceUtils";
 
 const exitStatusPillVariants = cva(
-  "h-5 rounded-md border px-1.5 text-ui-xs font-normal",
+  "h-5 shrink-0 rounded-md border px-1.5 text-ui-xs font-normal",
   {
     variants: {
       tone: {
@@ -25,6 +27,8 @@ const exitStatusPillVariants = cva(
           "border-border-subtle bg-warning-surface text-warning-surface-foreground",
         pending:
           "border-warning bg-warning-surface text-warning-surface-foreground",
+        alert:
+          "border-destructive bg-destructive-surface text-destructive-surface-foreground",
       },
     },
   },
@@ -38,15 +42,19 @@ function exitTurnStatusKey(status: TurnStatus): string {
   return "thread.statusRunning";
 }
 
-// Renders the active turns and pending approval/question cards shared by quit and update-restart guards.
+// Renders active turns, pending approvals/questions, and unsaved files shared by quit and update-restart guards.
 export function ExitPendingWorkSummary({
   activeTurns,
   pendingInteractions,
+  unsavedFiles = [],
 }: {
   activeTurns: readonly ActiveTurnSummary[];
   pendingInteractions: readonly PendingInteractionSummary[];
+  unsavedFiles?: readonly UnsavedFileBufferSummary[];
 }) {
   const { t } = useTranslation();
+  const hasRuntimeWork =
+    activeTurns.length > 0 || pendingInteractions.length > 0;
 
   return (
     <>
@@ -125,6 +133,28 @@ export function ExitPendingWorkSummary({
             ))}
           </div>
         </section>
+      )}
+
+      {hasRuntimeWork && unsavedFiles.length > 0 && <Separator />}
+
+      {unsavedFiles.length > 0 && (
+        <UnsavedFileList
+          files={unsavedFiles}
+          headingText={t("exit.unsavedFilesHeading", {
+            count: unsavedFiles.length,
+          })}
+          statusKeys={{
+            modified: "exit.unsavedStatusModified",
+            conflict: "exit.unsavedStatusConflict",
+            missing: "exit.unsavedStatusMissing",
+          }}
+          sectionTestId="exit-unsaved-files-section"
+          getItemTestId={(file) =>
+            `exit-unsaved-file-${file.workspaceId}-${file.relativePath}`
+          }
+          fallbackWorkspaceId
+          className="flex flex-col gap-1.5"
+        />
       )}
     </>
   );

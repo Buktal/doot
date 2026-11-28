@@ -659,15 +659,30 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
     assert_eq!(plain_names, vec!["src", "README.md"]);
     assert_eq!(git_names, plain_names);
 
-    // Both workspaces produce identical read-only file previews.
-    let plain_preview = runtime
+    // Both workspaces produce identical read-only file previews (ignoring independent file creation timestamps).
+    let mut plain_preview = runtime
         .read_workspace_file_preview(plain_ws.id, "src/app.rs".into())
         .await
         .unwrap();
-    let git_preview = runtime
+    let mut git_preview = runtime
         .read_workspace_file_preview(git_ws.id, "src/app.rs".into())
         .await
         .unwrap();
+    if let (
+        WorkspaceFilePreview::Text {
+            modified_unix_ms: plain_mtime,
+            ..
+        },
+        WorkspaceFilePreview::Text {
+            modified_unix_ms: git_mtime,
+            ..
+        },
+    ) = (&mut plain_preview, &mut git_preview)
+    {
+        assert!(plain_mtime.is_some() && git_mtime.is_some());
+        *plain_mtime = None;
+        *git_mtime = None;
+    }
     assert_eq!(plain_preview, git_preview);
 
     // Cyclic link inside `src/cycle_parent` must never cause search recursion loops.

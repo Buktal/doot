@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { HostPlatform } from "@/agent/shell";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { useShellStore } from "@/features/shell/shellStore";
+import { isTargetInsideCodeEditor } from "@/features/workspace-pane/files/codeMirrorUtils";
 import { isImeComposing, matchAppShortcut } from "@/lib/shortcuts";
 import type { PrimedThreadSearch } from "./ThreadView";
 import {
@@ -136,6 +137,10 @@ export function useThreadSearch({
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
       const matched = matchAppShortcut(event, platform);
       if (matched === "find-in-thread") {
+        // Let the mounted CodeMirror 6 editor handle Mod+F find/replace when focus is inside it.
+        if (isTargetInsideCodeEditor(event.target)) {
+          return;
+        }
         event.preventDefault();
         openSearch();
         return;

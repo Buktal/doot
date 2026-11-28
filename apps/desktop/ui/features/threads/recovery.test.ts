@@ -286,6 +286,15 @@ describe("isRuntimeExitSummary", () => {
             summary: "Run git status",
           },
         ],
+        unsavedFiles: [
+          {
+            workspaceId: "ws-1",
+            workspaceName: "Doot",
+            relativePath: "src/main.rs",
+            hasConflict: false,
+            missingOnDisk: false,
+          },
+        ],
       }),
     ).toBe(true);
     expect(isRuntimeExitSummary(null)).toBe(false);
@@ -304,6 +313,7 @@ describe("isRuntimeExitSummary", () => {
           },
         ],
         pendingInteractions: [],
+        unsavedFiles: [],
       }),
     ).toBe(false);
     expect(
@@ -320,6 +330,15 @@ describe("isRuntimeExitSummary", () => {
             summary: "Bad kind",
           },
         ],
+        unsavedFiles: [],
+      }),
+    ).toBe(false);
+    expect(
+      isRuntimeExitSummary({
+        shuttingDown: false,
+        activeTurns: [],
+        pendingInteractions: [],
+        unsavedFiles: [{ workspaceId: "ws-1", relativePath: 42 }],
       }),
     ).toBe(false);
   });

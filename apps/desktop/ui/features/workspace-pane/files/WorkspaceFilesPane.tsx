@@ -1,11 +1,12 @@
 /**
  * Complete Files workbench view mounted in the right sibling sheet's `filesSlot`.
- * Combines workspace path search, virtualized lazy file tree, expanded-directory watching,
- * and responsive split/stacked read-only multi-type file preview.
+ * Combines workspace path search, virtualized collapsible lazy file tree with unsaved indicators,
+ * expanded-directory watching, and persistent per-workspace multi-tab preview & CodeMirror 6 editing.
  */
 import { FolderOpen, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import type { StoreApi, UseBoundStore } from "zustand";
 import type { Workspace, WorkspaceDirectoryEntry } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,6 +25,11 @@ import { useShellStore } from "@/features/shell/shellStore";
 import { cn } from "@/lib/utils";
 import { useWideSplitPane } from "../useWideSplitPane";
 import { useWorkspacePathActions } from "../useWorkspacePathActions";
+import {
+  getWorkspaceFileEditorSlice,
+  useWorkspaceFileEditorStore,
+  type WorkspaceFileEditorStoreState,
+} from "./fileEditorStore";
 import type { GitFileStatusKind } from "./fileTreeModel";
 import { useWorkspaceFileTree } from "./useWorkspaceFileTree";
 import { WorkspaceFilePreviewPane } from "./WorkspaceFilePreviewPane";
@@ -32,20 +38,30 @@ import { WorkspaceFileTree } from "./WorkspaceFileTree";
 
 export interface WorkspaceFilesPaneProps {
   workspace: Workspace | null;
+  editorStore?: UseBoundStore<StoreApi<WorkspaceFileEditorStoreState>>;
   gitStatusByPath?: ReadonlyMap<string, GitFileStatusKind>;
+  /** Optional interception hook before closing an open (possibly dirty) file tab. */
+  onRequestCloseTab?: (workspaceId: string, relativePath: string) => void;
 }
 
-// Mounts the workspace file explorer + read-only preview split inside the right sibling workspace sheet.
+// Mounts the workspace file explorer + multi-tab preview/editor split inside the right sibling workspace sheet.
 export function WorkspaceFilesPane({
   workspace,
+  editorStore = useWorkspaceFileEditorStore,
   gitStatusByPath,
+  onRequestCloseTab,
 }: WorkspaceFilesPaneProps) {
   const { t } = useTranslation();
   const setNoticeMessage = useShellStore((state) => state.setNoticeMessage);
   const setErrorMessage = useShellStore((state) => state.setErrorMessage);
 
-  const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
-  const [previewRefreshNonce, setPreviewRefreshNonce] = useState(0);
+  const fileTreeCollapsed = editorStore((state) => state.fileTreeCollapsed);
+  const byWorkspace = editorStore((state) => state.byWorkspace);
+  const openFileTab = editorStore((state) => state.openFileTab);
+  const setWorkspaceMetadata = editorStore(
+    (state) => state.setWorkspaceMetadata,
+  );
+
   const { containerRef, isWideLayout } = useWideSplitPane();
   const pathActions = useWorkspacePathActions({
     workspace,
@@ -53,21 +69,46 @@ export function WorkspaceFilesPane({
     onError: setErrorMessage,
   });
 
-  // Clears the selected file preview whenever the active workspace changes.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: workspace?.id intentionally resets selected preview path.
-  useEffect(() => {
-    setSelectedFilePath(null);
-    setPreviewRefreshNonce(0);
-  }, [workspace?.id]);
+  const editorSlice = getWorkspaceFileEditorSlice(
+    byWorkspace,
+    workspace?.id ?? null,
+  );
+  const hasOpenTabs = editorSlice.tabs.length > 0;
+  const dirtyPaths = useMemo(() => {
+    const set = new Set<string>();
+    for (const tab of editorSlice.tabs) {
+      if (tab.dirty) set.add(tab.relativePath);
+    }
+    return set;
+  }, [editorSlice.tabs]);
 
-  const bumpPreviewRefresh = useCallback(() => {
-    setPreviewRefreshNonce((prev) => prev + 1);
-  }, []);
+  // Keeps workspace display metadata synced inside the editor store for error sanitization and exit summaries.
+  useEffect(() => {
+    if (!workspace) return;
+    setWorkspaceMetadata(workspace.id, {
+      name: workspace.name,
+      path: workspace.path,
+    });
+  }, [setWorkspaceMetadata, workspace]);
+
+  // Opens or focuses a clicked file inside the persistent per-workspace multi-file tab store.
+  const handleSelectFile = useCallback(
+    (relativePath: string) => {
+      if (!workspace) return;
+      void openFileTab({
+        workspaceId: workspace.id,
+        workspaceName: workspace.name,
+        workspacePath: workspace.path,
+        relativePath,
+      });
+    },
+    [openFileTab, workspace],
+  );
 
   const tree = useWorkspaceFileTree({
     workspace,
-    onSelectFile: setSelectedFilePath,
-    onFilesRefreshed: bumpPreviewRefresh,
+    editorStore,
+    onSelectFile: handleSelectFile,
   });
 
   const pendingFileReveal = useWorkspaceGitStore(
@@ -192,16 +233,17 @@ export function WorkspaceFilesPane({
         workspace={workspace}
         nodes={tree.nodes}
         expandedDirs={tree.state.expandedDirs}
-        selectedPath={tree.state.selectedPath}
+        selectedPath={editorSlice.activeTabPath ?? tree.state.selectedPath}
         highlightedPath={tree.state.highlightedPath}
         revealTarget={tree.revealTarget}
         rootLoading={tree.rootLoading}
         rootError={tree.rootError}
         rootTruncated={tree.rootTruncated}
         gitStatusByPath={gitStatusByPath}
+        dirtyPaths={dirtyPaths}
         onExpandedDirsChange={tree.setExpandedDirs}
         onToggleDirectory={tree.toggleDirectory}
-        onSelectFile={setSelectedFilePath}
+        onSelectFile={handleSelectFile}
         onSelectPath={tree.selectPath}
         onCopyRelativePath={handleCopyRelativePath}
         onCopyAbsolutePath={handleCopyAbsolutePath}
@@ -216,11 +258,8 @@ export function WorkspaceFilesPane({
   const previewSection = (
     <WorkspaceFilePreviewPane
       workspace={workspace}
-      relativePath={selectedFilePath}
-      refreshNonce={previewRefreshNonce}
-      onClosePreview={
-        selectedFilePath ? () => setSelectedFilePath(null) : undefined
-      }
+      editorStore={editorStore}
+      onRequestCloseTab={onRequestCloseTab}
       onNotice={setNoticeMessage}
       onError={setErrorMessage}
     />
@@ -230,9 +269,12 @@ export function WorkspaceFilesPane({
     <div
       ref={containerRef}
       data-testid="workspace-files-pane"
+      data-tree-collapsed={fileTreeCollapsed ? "true" : "false"}
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
-      {isWideLayout ? (
+      {fileTreeCollapsed ? (
+        previewSection
+      ) : isWideLayout ? (
         <ResizablePanelGroup
           key="files-horizontal"
           orientation="horizontal"
@@ -257,7 +299,7 @@ export function WorkspaceFilesPane({
             {previewSection}
           </ResizablePanel>
         </ResizablePanelGroup>
-      ) : selectedFilePath ? (
+      ) : hasOpenTabs ? (
         <ResizablePanelGroup
           key="files-vertical"
           orientation="vertical"

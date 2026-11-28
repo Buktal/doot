@@ -5,9 +5,13 @@
 use std::{fs, path::Path};
 
 use doot_agent_runtime::{
-    AgentRuntime, RuntimeError, WORKSPACE_PREVIEW_MAX_BYTES,
-    WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES,
-    model::{WorkspaceFilePreview, WorkspaceReferenceKind},
+    AgentRuntime, RuntimeError, WORKSPACE_EDIT_MAX_BYTES, WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
+    WORKSPACE_PREVIEW_MAX_BYTES, WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES,
+    model::{
+        WorkspaceFileConflictDiskContent, WorkspaceFilePathChangeReason, WorkspaceFilePreview,
+        WorkspaceFileWriteResult, WorkspaceLineEnding, WorkspaceReferenceKind,
+        WriteWorkspaceFileRequest,
+    },
 };
 
 /// Creates a minimal `AgentRuntime` backed by a temporary SQLite database.
@@ -493,6 +497,775 @@ async fn runtime_watch_workspace_directories_emits_only_for_watched_expanded_dir
         .watch_workspace_directories(None, Vec::new())
         .await
         .unwrap();
+}
+
+/// Verifies text preview returns accurate SHA-256 content revisions, modification timestamps,
+/// UTF-8 BOM flags (decoded cleanly from preview text), LF vs CRLF line ending detection,
+/// and omits revision on truncated (> 8 MiB) text files while exposing the 2 MiB edit bound.
+#[tokio::test]
+async fn text_preview_reports_sha256_revision_bom_line_ending_and_edit_bound() {
+    assert_eq!(WORKSPACE_EDIT_MAX_BYTES, 2 * 1024 * 1024);
+
+    let temp = tempfile::tempdir().unwrap();
+    let runtime = open_test_runtime(temp.path());
+    let ws_root = temp.path().join("meta-ws");
+    fs::create_dir_all(&ws_root).unwrap();
+
+    // Known SHA-256 for "hello\n" = 5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03.
+    fs::write(ws_root.join("lf.txt"), b"hello\n").unwrap();
+
+    // UTF-8 BOM + CRLF file: bytes = EF BB BF + "line1\r\nline2\r\n".
+    // Known SHA-256 computed independently:
+    // EF BB BF 6C 69 6E 65 31 0D 0A 6C 69 6E 65 32 0D 0A
+    let mut bom_crlf = vec![0xEF, 0xBB, 0xBF];
+    bom_crlf.extend_from_slice(b"line1\r\nline2\r\n");
+    fs::write(ws_root.join("bom_crlf.txt"), &bom_crlf).unwrap();
+
+    // Truncated (> 8 MiB) text file should have `revision: None`.
+    let huge = vec![b'z'; WORKSPACE_PREVIEW_MAX_BYTES as usize + 1];
+    fs::write(ws_root.join("huge.txt"), &huge).unwrap();
+
+    let ws = runtime.register_workspace(ws_root).await.unwrap();
+
+    match runtime
+        .read_workspace_file_preview(ws.id, "lf.txt".into())
+        .await
+        .unwrap()
+    {
+        WorkspaceFilePreview::Text {
+            content,
+            byte_length,
+            revision,
+            modified_unix_ms,
+            has_utf8_bom,
+            line_ending,
+            truncated,
+            ..
+        } => {
+            assert!(!truncated);
+            assert_eq!(content, "hello\n");
+            assert_eq!(byte_length, 6);
+            assert_eq!(
+                revision.as_deref(),
+                Some("5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03")
+            );
+            assert!(modified_unix_ms.is_some_and(|ms| ms > 0));
+            assert!(!has_utf8_bom);
+            assert_eq!(line_ending, WorkspaceLineEnding::Lf);
+        }
+        other => panic!("expected Text preview for lf.txt, got {other:?}"),
+    }
+
+    match runtime
+        .read_workspace_file_preview(ws.id, "bom_crlf.txt".into())
+        .await
+        .unwrap()
+    {
+        WorkspaceFilePreview::Text {
+            content,
+            byte_length,
+            revision,
+            modified_unix_ms,
+            has_utf8_bom,
+            line_ending,
+            ..
+        } => {
+            assert_eq!(content, "line1\r\nline2\r\n");
+            assert_eq!(byte_length, bom_crlf.len() as u64);
+            assert!(revision.as_ref().is_some_and(|rev| rev.len() == 64));
+            assert!(modified_unix_ms.is_some_and(|ms| ms > 0));
+            assert!(has_utf8_bom);
+            assert_eq!(line_ending, WorkspaceLineEnding::Crlf);
+        }
+        other => panic!("expected Text preview for bom_crlf.txt, got {other:?}"),
+    }
+
+    match runtime
+        .read_workspace_file_preview(ws.id, "huge.txt".into())
+        .await
+        .unwrap()
+    {
+        WorkspaceFilePreview::Text {
+            truncated,
+            revision,
+            has_utf8_bom,
+            line_ending,
+            ..
+        } => {
+            assert!(truncated);
+            assert_eq!(revision, None);
+            assert!(!has_utf8_bom);
+            assert_eq!(line_ending, WorkspaceLineEnding::Lf);
+        }
+        other => panic!("expected truncated Text preview for huge.txt, got {other:?}"),
+    }
+}
+
+/// Verifies normal writes preserve UTF-8 BOM, LF/CRLF line endings, and file permissions,
+/// update the returned SHA-256 revision, and never trigger a full workspace search index rescan.
+#[tokio::test]
+async fn write_workspace_file_preserves_bom_line_endings_permissions_and_avoids_index_rescan() {
+    let temp = tempfile::tempdir().unwrap();
+    let runtime = open_test_runtime(temp.path());
+    let ws_root = temp.path().join("write-preserve-ws");
+    fs::create_dir_all(&ws_root).unwrap();
+
+    // Seed UTF-8 BOM + CRLF file and plain LF file.
+    let mut initial_bom = vec![0xEF, 0xBB, 0xBF];
+    initial_bom.extend_from_slice(b"first\r\nsecond\r\n");
+    fs::write(ws_root.join("bom_crlf.txt"), &initial_bom).unwrap();
+    fs::write(ws_root.join("script.sh"), "#!/bin/sh\necho hi\n").unwrap();
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(ws_root.join("script.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    let ws = runtime.register_workspace(ws_root.clone()).await.unwrap();
+
+    // Prime the workspace search index cache BEFORE writing, then verify overwrite never rescans it.
+    let primed = runtime
+        .search_workspace_files(ws_root.clone(), "script".into(), false, None)
+        .await
+        .unwrap();
+    assert!(!primed.rescanned);
+    assert_eq!(primed.entries.len(), 1);
+    // Add an unindexed external file after priming: if write_workspace_file triggered a rescan,
+    // a subsequent empty-query search would discover it immediately!
+    fs::write(ws_root.join("canary_unindexed.txt"), "x").unwrap();
+
+    let preview = runtime
+        .read_workspace_file_preview(ws.id, "bom_crlf.txt".into())
+        .await
+        .unwrap();
+    let (rev, has_bom, line_ending) = match preview {
+        WorkspaceFilePreview::Text {
+            revision,
+            has_utf8_bom,
+            line_ending,
+            ..
+        } => (revision.unwrap(), has_utf8_bom, line_ending),
+        other => panic!("expected Text preview, got {other:?}"),
+    };
+    assert!(has_bom);
+    assert_eq!(line_ending, WorkspaceLineEnding::Crlf);
+
+    // Editor sends LF-normalized text without BOM; writer must restore BOTH UTF-8 BOM and CRLF.
+    let saved = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "bom_crlf.txt".into(),
+            content: "alpha\nbeta\n".into(),
+            expected_revision: Some(rev),
+            has_utf8_bom: true,
+            line_ending: WorkspaceLineEnding::Crlf,
+            force: false,
+            allow_create_if_missing: false,
+        })
+        .await
+        .unwrap();
+
+    match saved {
+        WorkspaceFileWriteResult::Saved {
+            relative_path,
+            revision,
+            byte_length,
+            modified_unix_ms,
+            has_utf8_bom,
+            line_ending,
+        } => {
+            assert_eq!(relative_path, "bom_crlf.txt");
+            assert_eq!(revision.len(), 64);
+            assert!(modified_unix_ms.is_some());
+            assert!(has_utf8_bom);
+            assert_eq!(line_ending, WorkspaceLineEnding::Crlf);
+            let on_disk = fs::read(ws_root.join("bom_crlf.txt")).unwrap();
+            assert_eq!(on_disk, b"\xEF\xBB\xBFalpha\r\nbeta\r\n");
+            assert_eq!(byte_length, on_disk.len() as u64);
+        }
+        other => panic!("expected Saved, got {other:?}"),
+    }
+
+    // Overwriting script.sh preserves Unix executable permission bits and LF endings.
+    let script_rev = match runtime
+        .read_workspace_file_preview(ws.id, "script.sh".into())
+        .await
+        .unwrap()
+    {
+        WorkspaceFilePreview::Text { revision, .. } => revision.unwrap(),
+        other => panic!("expected Text preview, got {other:?}"),
+    };
+    let script_saved = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "script.sh".into(),
+            content: "#!/bin/sh\r\necho updated\r\n".into(),
+            expected_revision: Some(script_rev),
+            has_utf8_bom: false,
+            line_ending: WorkspaceLineEnding::Lf,
+            force: false,
+            allow_create_if_missing: false,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        script_saved,
+        WorkspaceFileWriteResult::Saved { .. }
+    ));
+    assert_eq!(
+        fs::read(ws_root.join("script.sh")).unwrap(),
+        b"#!/bin/sh\necho updated\n"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(ws_root.join("script.sh"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o755);
+    }
+
+    // Confirm no full workspace index rescan occurred (empty query serves the primed cache without canary).
+    let after_search = runtime
+        .search_workspace_files(ws_root.clone(), String::new(), false, None)
+        .await
+        .unwrap();
+    assert!(!after_search.rescanned);
+    assert!(
+        !after_search
+            .entries
+            .iter()
+            .any(|e| e.relative_path == "canary_unindexed.txt"),
+        "overwriting an existing file must not trigger a full workspace index rescan"
+    );
+}
+
+/// Verifies the 2 MiB editable hard upper bound across four sample categories (normal, error/failure,
+/// exact 2 MiB success, 2 MiB + 1 byte rejection) and unified path boundary enforcement for writes
+/// (traversal, absolute/drive paths, `.git` NTFS variants, escaped links, and dangling symlinks).
+#[tokio::test]
+async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_boundary() {
+    let temp = tempfile::tempdir().unwrap();
+    let runtime = open_test_runtime(temp.path());
+    let ws_root = temp.path().join("boundary-write-ws");
+    let outside = temp.path().join("outside");
+    fs::create_dir_all(ws_root.join(".git")).unwrap();
+    fs::create_dir_all(ws_root.join("src")).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(ws_root.join(".git/config"), "[core]\n").unwrap();
+    fs::write(ws_root.join("src/target.txt"), "init").unwrap();
+    fs::write(outside.join("secret.txt"), "do-not-touch").unwrap();
+
+    let ws = runtime.register_workspace(ws_root.clone()).await.unwrap();
+
+    // Category 1: Normal write succeeds.
+    let rev0 = match runtime
+        .read_workspace_file_preview(ws.id, "src/target.txt".into())
+        .await
+        .unwrap()
+    {
+        WorkspaceFilePreview::Text { revision, .. } => revision.unwrap(),
+        other => panic!("expected Text preview, got {other:?}"),
+    };
+    let rev1 = match runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "src/target.txt".into(),
+            content: "normal ok".into(),
+            expected_revision: Some(rev0),
+            has_utf8_bom: false,
+            line_ending: WorkspaceLineEnding::Lf,
+            force: false,
+            allow_create_if_missing: false,
+        })
+        .await
+        .unwrap()
+    {
+        WorkspaceFileWriteResult::Saved { revision, .. } => revision,
+        other => panic!("expected Saved, got {other:?}"),
+    };
+
+    // Category 2: Failure / boundary rejection (traversal, absolute/drive, `.git` + Windows NTFS variants).
+    let forbidden = [
+        "../outside/secret.txt",
+        "src/../../outside/secret.txt",
+        "/etc/passwd",
+        "\\Windows\\System32\\drivers\\etc\\hosts",
+        "C:\\Windows\\win.ini",
+        "c:relative.txt",
+        ".git",
+        ".git/config",
+        ".GIT/config",
+        ".git./config",
+        ".git /config",
+        ".git::$DATA",
+        ".git:stream/config",
+        "GIT~1",
+        "git~1/config",
+        "src/.git/hooks/pre-commit",
+        "src/bad\0name.txt",
+    ];
+    for bad in forbidden {
+        let err = runtime
+            .write_workspace_file(WriteWorkspaceFileRequest {
+                workspace_id: ws.id,
+                relative_path: bad.into(),
+                content: "pwn".into(),
+                expected_revision: None,
+                has_utf8_bom: false,
+                line_ending: WorkspaceLineEnding::Lf,
+                force: true,
+                allow_create_if_missing: true,
+            })
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, RuntimeError::InvalidWorkspacePath),
+            "write_workspace_file must reject {bad:?} with InvalidWorkspacePath, got {err:?}"
+        );
+    }
+
+    // Escaped symlink/junction write must be rejected.
+    let escape_link = ws_root.join("escape_out");
+    assert!(create_dir_link(&outside, &escape_link));
+    let escaped_err = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "escape_out/secret.txt".into(),
+            content: "escaped".into(),
+            expected_revision: None,
+            has_utf8_bom: false,
+            line_ending: WorkspaceLineEnding::Lf,
+            force: true,
+            allow_create_if_missing: true,
+        })
+        .await
+        .unwrap_err();
+    assert!(matches!(escaped_err, RuntimeError::InvalidWorkspacePath));
+    assert_eq!(
+        fs::read_to_string(outside.join("secret.txt")).unwrap(),
+        "do-not-touch"
+    );
+
+    // Dangling symlink (when OS privileges allow creating file/dir symlinks) must be rejected even with allow_create_if_missing.
+    let dangling_link = ws_root.join("dangling.txt");
+    if create_dangling_file_symlink(&outside.join("nonexistent.txt"), &dangling_link) {
+        let dangling_err = runtime
+            .write_workspace_file(WriteWorkspaceFileRequest {
+                workspace_id: ws.id,
+                relative_path: "dangling.txt".into(),
+                content: "should-not-create".into(),
+                expected_revision: None,
+                has_utf8_bom: false,
+                line_ending: WorkspaceLineEnding::Lf,
+                force: true,
+                allow_create_if_missing: true,
+            })
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(dangling_err, RuntimeError::InvalidWorkspacePath),
+            "dangling symlink write must be rejected, got {dangling_err:?}"
+        );
+        assert!(!outside.join("nonexistent.txt").exists());
+    }
+
+    // Category 3: Exact 2 MiB (2,097,152 bytes) succeeds.
+    let exact_2m = "a".repeat(WORKSPACE_EDIT_MAX_BYTES as usize);
+    let exact_result = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "src/target.txt".into(),
+            content: exact_2m,
+            expected_revision: Some(rev1),
+            has_utf8_bom: false,
+            line_ending: WorkspaceLineEnding::Lf,
+            force: false,
+            allow_create_if_missing: false,
+        })
+        .await
+        .unwrap();
+    let rev2 = match exact_result {
+        WorkspaceFileWriteResult::Saved {
+            revision,
+            byte_length,
+            ..
+        } => {
+            assert_eq!(byte_length, WORKSPACE_EDIT_MAX_BYTES);
+            revision
+        }
+        other => panic!("expected exact 2 MiB write to succeed, got {other:?}"),
+    };
+    assert_eq!(
+        fs::metadata(ws_root.join("src/target.txt")).unwrap().len(),
+        WORKSPACE_EDIT_MAX_BYTES
+    );
+
+    // Category 4: 2 MiB + 1 byte (2,097,153 bytes) is rejected without clobbering disk.
+    let over_2m = "b".repeat(WORKSPACE_EDIT_MAX_BYTES as usize + 1);
+    let over_err = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "src/target.txt".into(),
+            content: over_2m,
+            expected_revision: Some(rev2),
+            has_utf8_bom: false,
+            line_ending: WorkspaceLineEnding::Lf,
+            force: false,
+            allow_create_if_missing: false,
+        })
+        .await
+        .unwrap_err();
+    assert!(matches!(over_err, RuntimeError::WorkspaceFileTooLarge));
+    assert_eq!(
+        over_err.error_code(),
+        Some(WORKSPACE_FILE_TOO_LARGE_ERROR_CODE)
+    );
+    assert_eq!(
+        fs::metadata(ws_root.join("src/target.txt")).unwrap().len(),
+        WORKSPACE_EDIT_MAX_BYTES
+    );
+
+    // Exact 2 MiB & 2 MiB + 1 byte boundary with UTF-8 BOM (3 B) + CRLF expansion:
+    // Both exact 2 MiB and 2 MiB + 1 B remain non-truncated under the 8 MiB preview bound,
+    // while encoded write payload succeeds at exact 2 MiB and fails with WorkspaceFileTooLarge at 2 MiB + 1 B.
+    let mut bom_seed = vec![0xEF, 0xBB, 0xBF];
+    bom_seed.extend_from_slice(b"seed\r\n");
+    fs::write(ws_root.join("src/bom_limit.txt"), &bom_seed).unwrap();
+    let bom_rev0 = match runtime
+        .read_workspace_file_preview(ws.id, "src/bom_limit.txt".into())
+        .await
+        .unwrap()
+    {
+        WorkspaceFilePreview::Text {
+            revision,
+            has_utf8_bom,
+            line_ending,
+            ..
+        } => {
+            assert!(has_utf8_bom);
+            assert_eq!(line_ending, WorkspaceLineEnding::Crlf);
+            revision.unwrap()
+        }
+        other => panic!("expected Text preview for bom_limit.txt, got {other:?}"),
+    };
+
+    // 3 bytes BOM + (2 MiB - 5 bytes 'a') + "\r\n" (2 bytes) == exact 2 MiB (2,097,152 bytes).
+    let exact_bom_crlf_input = format!("{}\n", "a".repeat(WORKSPACE_EDIT_MAX_BYTES as usize - 5));
+    let exact_bom_res = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "src/bom_limit.txt".into(),
+            content: exact_bom_crlf_input.clone(),
+            expected_revision: Some(bom_rev0),
+            has_utf8_bom: true,
+            line_ending: WorkspaceLineEnding::Crlf,
+            force: false,
+            allow_create_if_missing: false,
+        })
+        .await
+        .unwrap();
+    let bom_rev1 = match exact_bom_res {
+        WorkspaceFileWriteResult::Saved {
+            revision,
+            byte_length,
+            has_utf8_bom,
+            line_ending,
+            ..
+        } => {
+            assert_eq!(byte_length, WORKSPACE_EDIT_MAX_BYTES);
+            assert!(has_utf8_bom);
+            assert_eq!(line_ending, WorkspaceLineEnding::Crlf);
+            revision
+        }
+        other => panic!("expected exact 2 MiB BOM+CRLF write to succeed, got {other:?}"),
+    };
+
+    // Adding 1 byte causes BOM+CRLF encoded payload to reach 2 MiB + 1 B -> rejected without clobbering disk,
+    // and a subsequent valid retry using unchanged `bom_rev1` succeeds cleanly.
+    let over_bom_crlf_input = format!("x{exact_bom_crlf_input}");
+    let over_bom_err = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "src/bom_limit.txt".into(),
+            content: over_bom_crlf_input,
+            expected_revision: Some(bom_rev1.clone()),
+            has_utf8_bom: true,
+            line_ending: WorkspaceLineEnding::Crlf,
+            force: false,
+            allow_create_if_missing: false,
+        })
+        .await
+        .unwrap_err();
+    assert!(matches!(over_bom_err, RuntimeError::WorkspaceFileTooLarge));
+    assert_eq!(
+        fs::metadata(ws_root.join("src/bom_limit.txt"))
+            .unwrap()
+            .len(),
+        WORKSPACE_EDIT_MAX_BYTES
+    );
+
+    let retry_ok = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "src/bom_limit.txt".into(),
+            content: "recovered\n".into(),
+            expected_revision: Some(bom_rev1),
+            has_utf8_bom: true,
+            line_ending: WorkspaceLineEnding::Crlf,
+            force: false,
+            allow_create_if_missing: false,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(retry_ok, WorkspaceFileWriteResult::Saved { .. }));
+    assert_eq!(
+        fs::read(ws_root.join("src/bom_limit.txt")).unwrap(),
+        b"\xEF\xBB\xBFrecovered\r\n"
+    );
+
+    // Previewing a 2 MiB + 1 byte file still returns non-truncated Text (preview cap is 8 MiB)
+    // with `byte_length == WORKSPACE_EDIT_MAX_BYTES + 1` so UI gates Edit cleanly while keeping read-only preview.
+    fs::write(
+        ws_root.join("src/over_edit_preview.txt"),
+        vec![b'q'; WORKSPACE_EDIT_MAX_BYTES as usize + 1],
+    )
+    .unwrap();
+    match runtime
+        .read_workspace_file_preview(ws.id, "src/over_edit_preview.txt".into())
+        .await
+        .unwrap()
+    {
+        WorkspaceFilePreview::Text {
+            byte_length,
+            truncated,
+            revision,
+            ..
+        } => {
+            assert!(!truncated);
+            assert_eq!(byte_length, WORKSPACE_EDIT_MAX_BYTES + 1);
+            assert!(revision.is_some());
+        }
+        other => panic!("expected non-truncated Text preview for 2 MiB + 1 B file, got {other:?}"),
+    }
+}
+
+/// Verifies CAS optimistic locking (conflict returns structured disk state and preserves disk,
+/// force overwrite succeeds) and path-change handling (external delete, recreate, replace by dir).
+#[tokio::test]
+async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_changes() {
+    let temp = tempfile::tempdir().unwrap();
+    let runtime = open_test_runtime(temp.path());
+    let ws_root = temp.path().join("cas-ws");
+    fs::create_dir_all(&ws_root).unwrap();
+    fs::write(ws_root.join("doc.txt"), "v1\n").unwrap();
+
+    let ws = runtime.register_workspace(ws_root.clone()).await.unwrap();
+    let v1_rev = match runtime
+        .read_workspace_file_preview(ws.id, "doc.txt".into())
+        .await
+        .unwrap()
+    {
+        WorkspaceFilePreview::Text { revision, .. } => revision.unwrap(),
+        other => panic!("expected Text preview, got {other:?}"),
+    };
+
+    // External tool updates doc.txt to v2 on disk.
+    fs::write(ws_root.join("doc.txt"), "v2 from agent\r\n").unwrap();
+
+    // 1. Non-forced write with stale v1_rev MUST return Conflict and preserve v2 on disk.
+    let conflict = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "doc.txt".into(),
+            content: "user draft\n".into(),
+            expected_revision: Some(v1_rev.clone()),
+            has_utf8_bom: false,
+            line_ending: WorkspaceLineEnding::Lf,
+            force: false,
+            allow_create_if_missing: false,
+        })
+        .await
+        .unwrap();
+    match conflict {
+        WorkspaceFileWriteResult::Conflict {
+            relative_path,
+            current_revision,
+            current_byte_length,
+            current_modified_unix_ms,
+            disk_content,
+        } => {
+            assert_eq!(relative_path, "doc.txt");
+            assert_ne!(current_revision, v1_rev);
+            assert_eq!(current_byte_length, "v2 from agent\r\n".len() as u64);
+            assert!(current_modified_unix_ms.is_some());
+            assert_eq!(
+                disk_content,
+                WorkspaceFileConflictDiskContent::Text {
+                    content: "v2 from agent\r\n".into(),
+                    has_utf8_bom: false,
+                    line_ending: WorkspaceLineEnding::Crlf,
+                }
+            );
+        }
+        other => panic!("expected Conflict, got {other:?}"),
+    }
+    assert_eq!(
+        fs::read_to_string(ws_root.join("doc.txt")).unwrap(),
+        "v2 from agent\r\n"
+    );
+
+    // 2. Conflict against an externally grown (> 2 MiB) file reports TooLarge disk_content.
+    fs::write(
+        ws_root.join("doc.txt"),
+        vec![b'x'; WORKSPACE_EDIT_MAX_BYTES as usize + 5],
+    )
+    .unwrap();
+    let too_large_conflict = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "doc.txt".into(),
+            content: "user draft\n".into(),
+            expected_revision: Some(v1_rev.clone()),
+            has_utf8_bom: false,
+            line_ending: WorkspaceLineEnding::Lf,
+            force: false,
+            allow_create_if_missing: false,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        too_large_conflict,
+        WorkspaceFileWriteResult::Conflict {
+            disk_content: WorkspaceFileConflictDiskContent::TooLarge { limit_bytes },
+            ..
+        } if limit_bytes == WORKSPACE_EDIT_MAX_BYTES
+    ));
+
+    // 3. Conflict against an externally replaced binary file reports Binary disk_content.
+    fs::write(ws_root.join("doc.txt"), b"\x00\xffBIN").unwrap();
+    let bin_conflict = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "doc.txt".into(),
+            content: "user draft\n".into(),
+            expected_revision: Some(v1_rev.clone()),
+            has_utf8_bom: false,
+            line_ending: WorkspaceLineEnding::Lf,
+            force: false,
+            allow_create_if_missing: false,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        bin_conflict,
+        WorkspaceFileWriteResult::Conflict {
+            disk_content: WorkspaceFileConflictDiskContent::Binary,
+            ..
+        }
+    ));
+
+    // 4. Forced overwrite succeeds despite stale expected_revision.
+    let forced = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "doc.txt".into(),
+            content: "forced user text\n".into(),
+            expected_revision: Some(v1_rev.clone()),
+            has_utf8_bom: false,
+            line_ending: WorkspaceLineEnding::Lf,
+            force: true,
+            allow_create_if_missing: false,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(forced, WorkspaceFileWriteResult::Saved { .. }));
+    assert_eq!(
+        fs::read_to_string(ws_root.join("doc.txt")).unwrap(),
+        "forced user text\n"
+    );
+
+    // 5. External deletion -> PathChanged::Deleted when allow_create_if_missing is false.
+    fs::remove_file(ws_root.join("doc.txt")).unwrap();
+    let deleted = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "doc.txt".into(),
+            content: "recover me\n".into(),
+            expected_revision: Some(v1_rev.clone()),
+            has_utf8_bom: false,
+            line_ending: WorkspaceLineEnding::Lf,
+            force: false,
+            allow_create_if_missing: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        deleted,
+        WorkspaceFileWriteResult::PathChanged {
+            relative_path: "doc.txt".into(),
+            reason: WorkspaceFilePathChangeReason::Deleted,
+        }
+    );
+
+    // 6. Explicit re-save to original path (`allow_create_if_missing: true`) recreates the file safely.
+    let recreated = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "doc.txt".into(),
+            content: "recreated safely\n".into(),
+            expected_revision: None,
+            has_utf8_bom: false,
+            line_ending: WorkspaceLineEnding::Lf,
+            force: false,
+            allow_create_if_missing: true,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(recreated, WorkspaceFileWriteResult::Saved { .. }));
+    assert_eq!(
+        fs::read_to_string(ws_root.join("doc.txt")).unwrap(),
+        "recreated safely\n"
+    );
+
+    // 7. External replacement by directory -> PathChanged::ReplacedByDirectory (even with force: true!).
+    fs::remove_file(ws_root.join("doc.txt")).unwrap();
+    fs::create_dir(ws_root.join("doc.txt")).unwrap();
+    let replaced_by_dir = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "doc.txt".into(),
+            content: "nope\n".into(),
+            expected_revision: None,
+            has_utf8_bom: false,
+            line_ending: WorkspaceLineEnding::Lf,
+            force: true,
+            allow_create_if_missing: true,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        replaced_by_dir,
+        WorkspaceFileWriteResult::PathChanged {
+            relative_path: "doc.txt".into(),
+            reason: WorkspaceFilePathChangeReason::ReplacedByDirectory,
+        }
+    );
+}
+
+/// Creates a dangling file symlink when permitted by OS privileges.
+fn create_dangling_file_symlink(target: &Path, link: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link).is_ok()
+    }
+    #[cfg(windows)]
+    {
+        std::os::windows::fs::symlink_file(target, link).is_ok()
+    }
 }
 
 /// Creates a directory symlink (falling back to NTFS junction on Windows without symlink privilege).

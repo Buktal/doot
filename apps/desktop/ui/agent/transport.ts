@@ -67,14 +67,17 @@ import type {
   ThreadSnapshot,
   TurnInput,
   TurnItemDetail,
+  UnsavedFileBufferSummary,
   UpdateProviderInstanceInput,
   Workspace,
   WorkspaceDirectoriesChangedEvent,
   WorkspaceDirectoryListing,
   WorkspaceFilePreview,
   WorkspaceFileSearchResponse,
+  WorkspaceFileWriteResult,
   WorkspaceReference,
   WorkspaceReferenceValidation,
+  WriteWorkspaceFileRequest,
 } from "./types";
 
 export interface ThreadSubscriptionHandle {
@@ -125,6 +128,9 @@ export interface AgentTransport {
     workspaceId: string;
     relativePath: string;
   }): Promise<WorkspaceFilePreview>;
+  writeWorkspaceFile(
+    request: WriteWorkspaceFileRequest,
+  ): Promise<WorkspaceFileWriteResult>;
   watchWorkspaceDirectories(params: {
     workspaceId: string | null;
     relativeDirs: string[];
@@ -346,6 +352,7 @@ export interface ShellTransport {
   requestAppExit(): Promise<void>;
   cancelAppExit(): Promise<void>;
   confirmAppExit(): Promise<void>;
+  syncUnsavedBuffers(files: UnsavedFileBufferSummary[]): Promise<void>;
   subscribeExitPrompt(
     onPrompt: (summary: RuntimeExitSummary) => void,
   ): Promise<UnlistenFn>;

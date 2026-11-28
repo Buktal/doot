@@ -28,6 +28,7 @@ import type {
   RuntimeExitSummary,
   TerminalShellInfo,
   TurnStatus,
+  UnsavedFileBufferSummary,
   UpdateProviderInstanceInput,
 } from "./types";
 
@@ -474,6 +475,21 @@ export function isDesktopUpdateState(
   );
 }
 
+// Validates an UnsavedFileBufferSummary item delivered across the host exit barrier seam.
+function isUnsavedFileBufferSummary(
+  value: unknown,
+): value is UnsavedFileBufferSummary {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  return (
+    typeof item.workspaceId === "string" &&
+    (item.workspaceName === null || typeof item.workspaceName === "string") &&
+    typeof item.relativePath === "string" &&
+    typeof item.hasConflict === "boolean" &&
+    typeof item.missingOnDisk === "boolean"
+  );
+}
+
 // Validates a RuntimeExitSummary payload emitted by the desktop host exit coordinator.
 export function isRuntimeExitSummary(
   value: unknown,
@@ -485,7 +501,9 @@ export function isRuntimeExitSummary(
     Array.isArray(payload.activeTurns) &&
     payload.activeTurns.every(isActiveTurnSummary) &&
     Array.isArray(payload.pendingInteractions) &&
-    payload.pendingInteractions.every(isPendingInteractionSummary)
+    payload.pendingInteractions.every(isPendingInteractionSummary) &&
+    Array.isArray(payload.unsavedFiles) &&
+    payload.unsavedFiles.every(isUnsavedFileBufferSummary)
   );
 }
 
@@ -711,6 +729,13 @@ export function cancelAppExit(): Promise<void> {
 // Confirms desktop exit and begins bounded 15-second settlement and child process reclamation.
 export function confirmAppExit(): Promise<void> {
   return resolveShellTransport().confirmAppExit();
+}
+
+// Synchronizes the main window's bounded list of unsaved editor buffers into the host exit and update barriers.
+export function syncUnsavedBuffers(
+  files: UnsavedFileBufferSummary[],
+): Promise<void> {
+  return resolveShellTransport().syncUnsavedBuffers(files);
 }
 
 // Subscribes to host exit confirmation prompts carrying active turns and pending interactions.

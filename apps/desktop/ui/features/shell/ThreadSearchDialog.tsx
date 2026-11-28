@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { useShellStore } from "@/features/shell/shellStore";
+import { useUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
 import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
 import {
   formatRelativeTime,
@@ -143,6 +144,9 @@ export function ThreadSearchDialog() {
   );
   const activeWorkspaceId = useShellStore((state) => state.activeWorkspaceId);
   const openSearchHit = useShellStore((state) => state.openSearchHit);
+  const requestWorkspaceSwitch = useUnsavedGuardStore(
+    (state) => state.requestWorkspaceSwitch,
+  );
   const { workspaces, threads, activeWorkspace } = useWorkspaces();
 
   const [query, setQuery] = useState("");
@@ -277,23 +281,40 @@ export function ThreadSearchDialog() {
     activeEl?.scrollIntoView({ block: "nearest" });
   }, [activeSelectedIndex]);
 
-  // Opens the chosen search hit, exiting Settings and triggering cross-page turn anchoring when applicable.
+  // Opens the chosen search hit, guarding cross-workspace jumps with unsaved buffers while leaving same-workspace jumps immediate.
   const handleSelectHit = useCallback(
     (hit: ThreadSearchHit) => {
-      openSearchHit({
-        threadId: hit.threadId,
-        workspaceId: hit.workspaceId,
-        turnId: hit.turnId,
-        query: hasQuery ? trimmedQuery : "",
-        matchKind:
-          hit.kind === "assistant"
-            ? "assistant"
-            : hit.kind === "user"
-              ? "user"
-              : undefined,
+      const proceed = () => {
+        openSearchHit({
+          threadId: hit.threadId,
+          workspaceId: hit.workspaceId,
+          turnId: hit.turnId,
+          query: hasQuery ? trimmedQuery : "",
+          matchKind:
+            hit.kind === "assistant"
+              ? "assistant"
+              : hit.kind === "user"
+                ? "user"
+                : undefined,
+        });
+      };
+      const immediate = requestWorkspaceSwitch({
+        fromWorkspaceId: activeWorkspaceId,
+        toWorkspaceId: hit.workspaceId,
+        onProceed: proceed,
       });
+      if (!immediate) {
+        setSearchDialogOpen(false);
+      }
     },
-    [hasQuery, openSearchHit, trimmedQuery],
+    [
+      activeWorkspaceId,
+      hasQuery,
+      openSearchHit,
+      requestWorkspaceSwitch,
+      setSearchDialogOpen,
+      trimmedQuery,
+    ],
   );
 
   // Drives ArrowUp/ArrowDown/Enter/Escape keyboard navigation while yielding to CJK IME composition.

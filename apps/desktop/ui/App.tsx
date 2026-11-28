@@ -64,6 +64,10 @@ import {
   useUpdaterStore,
 } from "@/features/updater";
 import {
+  UnsavedChangesDialog,
+  useUnsavedBuffersHostSync,
+  useUnsavedGuardStore,
+  useWorkspaceFileExternalSync,
   WorkspaceChangesPane,
   WorkspaceFilesPane,
   WorkspaceSidePane,
@@ -246,6 +250,16 @@ function App() {
     autoCheckUpdates,
     updaterStatus,
   });
+
+  // Keeps the host exit coordinator and auto-updater barrier synced with live unsaved editor buffers.
+  useUnsavedBuffersHostSync();
+
+  // Keeps open/dirty file watching and external rechecks active even when the right Files pane is hidden.
+  useWorkspaceFileExternalSync(activeSidePaneWorkspace?.id ?? null);
+
+  const requestCloseFileTab = useUnsavedGuardStore(
+    (state) => state.requestCloseTab,
+  );
 
   // Subscribes to desktop host exit confirmation and settling lifecycle events.
   useEffect(() => {
@@ -433,6 +447,7 @@ function App() {
         !store.searchDialogOpen &&
         !useUpdaterStore.getState().dialogOpen &&
         useLifecycleStore.getState().exitPrompt === null &&
+        useUnsavedGuardStore.getState().prompt === null &&
         store.activeView === "settings"
       ) {
         event.preventDefault();
@@ -654,6 +669,7 @@ function App() {
                       <WorkspaceFilesPane
                         workspace={activeSidePaneWorkspace}
                         gitStatusByPath={gitStatusByPath}
+                        onRequestCloseTab={requestCloseFileTab}
                       />
                     }
                     changesSlot={
@@ -675,6 +691,7 @@ function App() {
         <UpdateStatusDialog />
         <DiagnosticBundleDialog />
         <ExitConfirmDialog />
+        <UnsavedChangesDialog />
         <ThreadSearchDialog />
         <GitWorkflowHost writeLeaseBusy={writeLeaseBusy} />
         <ThreadDeleteDialog

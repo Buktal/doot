@@ -4,7 +4,7 @@
  * safe-exit confirmation prompts before handing off verified updates to the OS installer.
  */
 import { useEffect, useRef } from "react";
-import { create } from "zustand";
+import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { AUTO_UPDATE_STARTUP_DELAY_MS } from "@/agent/runtimeConstants";
 import {
   checkForUpdates as checkHostForUpdates,
@@ -13,28 +13,54 @@ import {
   installUpdateAndRestart as installHostUpdateAndRestart,
   isDesktopHost,
   subscribeUpdateState,
+  syncUnsavedBuffers,
 } from "@/agent/shell";
 import type {
   DesktopUpdateInstallOutcome,
   DesktopUpdateState,
   DesktopUpdateStatus,
   RuntimeExitSummary,
+  UnsavedFileBufferSummary,
 } from "@/agent/types";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
+import {
+  useWorkspaceFileEditorStore,
+  type WorkspaceFileEditorStoreState,
+} from "@/features/workspace-pane/files/fileEditorStore";
+import {
+  type FailedSaveOutcome,
+  type FailedSaveTabTarget,
+  saveAllDirtyAndFocusFailure,
+} from "@/features/workspace-pane/files/unsavedGuardStore";
 import { extractErrorMessage } from "@/lib/utils";
 import { isUpdateDialogLocked } from "./updaterFormat";
 
 export interface PendingUpdateInstallConfirmation {
   activeTurns: number;
   pendingApprovals: number;
+  unsavedFiles: number;
   summary: RuntimeExitSummary;
 }
+
+export interface UpdaterUnsavedActionOverrides {
+  editorStore?: UseBoundStore<StoreApi<WorkspaceFileEditorStoreState>>;
+  syncUnsavedFn?: (files: UnsavedFileBufferSummary[]) => Promise<void>;
+}
+
+export type SaveAndInstallUpdateOutcome =
+  | DesktopUpdateInstallOutcome
+  | {
+      kind: "aborted";
+      failedTab: FailedSaveTabTarget;
+      outcome: FailedSaveOutcome;
+    };
 
 interface UpdaterStoreState {
   hydrated: boolean;
   state: DesktopUpdateState;
   dialogOpen: boolean;
   actionPending: boolean;
+  savingUnsaved: boolean;
   pendingInstallConfirmation: PendingUpdateInstallConfirmation | null;
   hydrate: () => Promise<DesktopUpdateState>;
   subscribe: () => Promise<() => void>;
@@ -43,9 +69,17 @@ interface UpdaterStoreState {
   downloadUpdate: () => Promise<DesktopUpdateState>;
   installUpdateAndRestart: (
     confirmed: boolean,
+    overrides?: UpdaterUnsavedActionOverrides,
+  ) => Promise<DesktopUpdateInstallOutcome>;
+  saveAllAndInstallUpdate: (
+    overrides?: UpdaterUnsavedActionOverrides,
+  ) => Promise<SaveAndInstallUpdateOutcome>;
+  discardUnsavedAndInstallUpdate: (
+    overrides?: UpdaterUnsavedActionOverrides,
   ) => Promise<DesktopUpdateInstallOutcome>;
   setDialogOpen: (open: boolean) => void;
   clearPendingInstallConfirmation: () => void;
+  returnToEditing: () => void;
 }
 
 // Builds the clean initial updater snapshot before host hydration completes.
@@ -76,6 +110,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
   state: createInitialUpdateState(),
   dialogOpen: false,
   actionPending: false,
+  savingUnsaved: false,
   pendingInstallConfirmation: null,
 
   // Hydrates the initial updater snapshot from the desktop host or preview adapter.
@@ -173,35 +208,92 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
     }
   },
 
-  // Requests safe-exit verification and installer handoff; stores pending confirmation when work is active.
-  installUpdateAndRestart: async (confirmed) => {
+  // Requests safe-exit verification and installer handoff; flushes unsaved buffers first and stores pending confirmation when work or dirty files exist.
+  installUpdateAndRestart: async (confirmed, overrides) => {
     if (get().actionPending) {
       return { kind: "failed", state: get().state };
     }
+    const editorStore = overrides?.editorStore ?? useWorkspaceFileEditorStore;
+    const syncUnsavedFn = overrides?.syncUnsavedFn ?? syncUnsavedBuffers;
+
     set({ actionPending: true });
     try {
+      const localUnsaved = confirmed
+        ? []
+        : editorStore.getState().getUnsavedFileSummaries();
+
+      if (!confirmed) {
+        try {
+          await syncUnsavedFn(localUnsaved);
+        } catch {
+          // Fail safe: if host sync fails while dirty buffers exist, intercept locally instead of risking restart.
+          if (localUnsaved.length > 0) {
+            const summary: RuntimeExitSummary = {
+              shuttingDown: false,
+              activeTurns: [],
+              pendingInteractions: [],
+              unsavedFiles: localUnsaved,
+            };
+            const localOutcome: DesktopUpdateInstallOutcome = {
+              kind: "needs_confirmation",
+              activeTurns: 0,
+              pendingApprovals: 0,
+              unsavedFiles: localUnsaved.length,
+              summary,
+            };
+            set({
+              actionPending: false,
+              dialogOpen: true,
+              pendingInstallConfirmation: {
+                activeTurns: 0,
+                pendingApprovals: 0,
+                unsavedFiles: localUnsaved.length,
+                summary,
+              },
+            });
+            return localOutcome;
+          }
+        }
+      }
+
       const outcome = await installHostUpdateAndRestart({ confirmed });
       if (outcome.kind === "needs_confirmation") {
+        const mergedUnsaved =
+          outcome.summary.unsavedFiles.length > 0
+            ? outcome.summary.unsavedFiles
+            : localUnsaved;
+        const mergedSummary: RuntimeExitSummary = {
+          ...outcome.summary,
+          unsavedFiles: mergedUnsaved,
+        };
+        const mergedOutcome: DesktopUpdateInstallOutcome = {
+          ...outcome,
+          unsavedFiles: mergedUnsaved.length,
+          summary: mergedSummary,
+        };
         set({
           actionPending: false,
           dialogOpen: true,
           pendingInstallConfirmation: {
-            activeTurns: outcome.activeTurns,
-            pendingApprovals: outcome.pendingApprovals,
-            summary: outcome.summary,
+            activeTurns: mergedOutcome.activeTurns,
+            pendingApprovals: mergedOutcome.pendingApprovals,
+            unsavedFiles: mergedOutcome.unsavedFiles,
+            summary: mergedSummary,
           },
         });
-      } else {
-        if (!isUpdateDialogLocked(outcome.state.status)) {
-          useLifecycleStore.getState().clearExitSettling();
-        }
-        set({
-          hydrated: true,
-          state: outcome.state,
-          actionPending: false,
-          pendingInstallConfirmation: null,
-        });
+        return mergedOutcome;
       }
+
+      if (!isUpdateDialogLocked(outcome.state.status)) {
+        useLifecycleStore.getState().clearExitSettling();
+      }
+      set({
+        hydrated: true,
+        state: outcome.state,
+        actionPending: false,
+        savingUnsaved: false,
+        pendingInstallConfirmation: null,
+      });
       return outcome;
     } catch (error) {
       useLifecycleStore.getState().clearExitSettling();
@@ -214,16 +306,67 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
       set({
         state: fallback,
         actionPending: false,
+        savingUnsaved: false,
         pendingInstallConfirmation: null,
       });
       return { kind: "failed", state: fallback };
     }
   },
 
-  // Opens or closes the update status modal while keeping it locked during active host settlement/install.
+  // Saves all unsaved editor buffers across every workspace before restarting; aborts update and jumps to offending tab on first conflict/error.
+  saveAllAndInstallUpdate: async (overrides) => {
+    if (get().actionPending) {
+      return { kind: "failed", state: get().state };
+    }
+    const editorStore = overrides?.editorStore ?? useWorkspaceFileEditorStore;
+    const syncUnsavedFn = overrides?.syncUnsavedFn ?? syncUnsavedBuffers;
+
+    set({ actionPending: true, savingUnsaved: true });
+    const batchOutcome = await saveAllDirtyAndFocusFailure({
+      editorStore,
+      syncUnsavedFn,
+      onBeforeFocusFailure: () => {
+        set({
+          actionPending: false,
+          savingUnsaved: false,
+          pendingInstallConfirmation: null,
+          dialogOpen: false,
+        });
+      },
+    });
+
+    if (!batchOutcome.ok) {
+      return {
+        kind: "aborted",
+        failedTab: batchOutcome.failedTab,
+        outcome: batchOutcome.outcome,
+      };
+    }
+
+    set({ actionPending: false, savingUnsaved: false });
+    return get().installUpdateAndRestart(true, overrides);
+  },
+
+  // Discards all unsaved editor buffers across every workspace, clears host barrier state, and restarts to install the verified update.
+  discardUnsavedAndInstallUpdate: async (overrides) => {
+    if (get().actionPending) {
+      return { kind: "failed", state: get().state };
+    }
+    const editorStore = overrides?.editorStore ?? useWorkspaceFileEditorStore;
+    const syncUnsavedFn = overrides?.syncUnsavedFn ?? syncUnsavedBuffers;
+
+    editorStore.getState().discardAllDirtyTabs();
+    await syncUnsavedFn([]).catch(() => {});
+    return get().installUpdateAndRestart(true, overrides);
+  },
+
+  // Opens or closes the update status modal while keeping it locked during active host settlement/install or batch saving.
   setDialogOpen: (open) =>
     set((prev) => {
-      if (!open && isUpdateDialogLocked(prev.state.status)) {
+      if (
+        !open &&
+        (isUpdateDialogLocked(prev.state.status) || prev.savingUnsaved)
+      ) {
         return prev;
       }
       return {
@@ -237,6 +380,18 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
   // Dismisses the inline safe-exit confirmation step and returns to the normal ready-to-install dialog state.
   clearPendingInstallConfirmation: () =>
     set({ pendingInstallConfirmation: null }),
+
+  // Closes the update confirmation modal completely so the user returns directly to editing unsaved files.
+  returnToEditing: () =>
+    set((prev) => {
+      if (isUpdateDialogLocked(prev.state.status) || prev.savingUnsaved) {
+        return prev;
+      }
+      return {
+        dialogOpen: false,
+        pendingInstallConfirmation: null,
+      };
+    }),
 }));
 
 // Resets updater store singleton state between unit tests.
@@ -246,6 +401,7 @@ export function resetUpdaterStoreForTesting(): void {
     state: createInitialUpdateState(),
     dialogOpen: false,
     actionPending: false,
+    savingUnsaved: false,
     pendingInstallConfirmation: null,
   });
 }

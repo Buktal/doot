@@ -221,6 +221,9 @@ export const tauriShellAdapter: ShellTransport = {
   confirmAppExit: async () => {
     await invoke("shell_confirm_exit");
   },
+  syncUnsavedBuffers: async (files) => {
+    await invoke("shell_sync_unsaved_buffers", { files });
+  },
   subscribeExitPrompt: (onPrompt) =>
     listen<unknown>(EXIT_PROMPT_EVENT, (event) => {
       if (isRuntimeExitSummary(event.payload)) {
