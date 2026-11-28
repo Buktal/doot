@@ -1,21 +1,22 @@
 /**
- * Shared active-turn and pending-interaction summary list rendered inside both
+ * Shared active-turn, pending-interaction, and unsaved-file summary list rendered inside both
  * `ExitConfirmDialog` and `UpdateStatusDialog` before guarded shutdown or installer handoff.
  */
 import { cva } from "class-variance-authority";
-import { ShieldAlert } from "lucide-react";
+import { FilePenLine, ShieldAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
   ActiveTurnSummary,
   PendingInteractionSummary,
   TurnStatus,
+  UnsavedFileBufferSummary,
 } from "@/agent/types";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { providerDisplayLabel } from "@/features/workspaces/workspaceUtils";
 
 const exitStatusPillVariants = cva(
-  "h-5 rounded-md border px-1.5 text-ui-xs font-normal",
+  "h-5 shrink-0 rounded-md border px-1.5 text-ui-xs font-normal",
   {
     variants: {
       tone: {
@@ -25,6 +26,8 @@ const exitStatusPillVariants = cva(
           "border-border-subtle bg-warning-surface text-warning-surface-foreground",
         pending:
           "border-warning bg-warning-surface text-warning-surface-foreground",
+        alert:
+          "border-destructive bg-destructive-surface text-destructive-surface-foreground",
       },
     },
   },
@@ -38,15 +41,19 @@ function exitTurnStatusKey(status: TurnStatus): string {
   return "thread.statusRunning";
 }
 
-// Renders the active turns and pending approval/question cards shared by quit and update-restart guards.
+// Renders active turns, pending approvals/questions, and unsaved files shared by quit and update-restart guards.
 export function ExitPendingWorkSummary({
   activeTurns,
   pendingInteractions,
+  unsavedFiles = [],
 }: {
   activeTurns: readonly ActiveTurnSummary[];
   pendingInteractions: readonly PendingInteractionSummary[];
+  unsavedFiles?: readonly UnsavedFileBufferSummary[];
 }) {
   const { t } = useTranslation();
+  const hasRuntimeWork =
+    activeTurns.length > 0 || pendingInteractions.length > 0;
 
   return (
     <>
@@ -123,6 +130,58 @@ export function ExitPendingWorkSummary({
                 </Badge>
               </div>
             ))}
+          </div>
+        </section>
+      )}
+
+      {hasRuntimeWork && unsavedFiles.length > 0 && <Separator />}
+
+      {unsavedFiles.length > 0 && (
+        <section
+          data-testid="exit-unsaved-files-section"
+          className="flex flex-col gap-1.5"
+        >
+          <div className="flex items-center gap-1.5">
+            <FilePenLine className="size-3.5 text-warning" />
+            <span className="text-ui-xs font-medium text-muted-foreground">
+              {t("exit.unsavedFilesHeading", { count: unsavedFiles.length })}
+            </span>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {unsavedFiles.map((file) => {
+              const statusTone =
+                file.hasConflict || file.missingOnDisk ? "alert" : "pending";
+              const statusKey = file.hasConflict
+                ? "exit.unsavedStatusConflict"
+                : file.missingOnDisk
+                  ? "exit.unsavedStatusMissing"
+                  : "exit.unsavedStatusModified";
+              return (
+                <div
+                  key={`${file.workspaceId}:${file.relativePath}`}
+                  data-testid={`exit-unsaved-file-${file.workspaceId}-${file.relativePath}`}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-card px-3 py-2"
+                >
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span
+                      title={file.relativePath}
+                      className="truncate font-mono text-ui-control font-medium text-card-foreground"
+                    >
+                      {file.relativePath}
+                    </span>
+                    <span className="truncate text-ui-xs text-muted-foreground">
+                      {file.workspaceName ?? file.workspaceId}
+                    </span>
+                  </div>
+                  <Badge
+                    variant="secondary"
+                    className={exitStatusPillVariants({ tone: statusTone })}
+                  >
+                    {t(statusKey)}
+                  </Badge>
+                </div>
+              );
+            })}
           </div>
         </section>
       )}

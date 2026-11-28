@@ -74,6 +74,29 @@ export {
   type WorkspaceFileTreeState,
 } from "./fileTreeModel";
 export {
+  UnsavedChangesDialog,
+  UnsavedChangesDialogBody,
+  type UnsavedChangesDialogBodyProps,
+} from "./UnsavedChangesDialog";
+export {
+  createUnsavedBuffersHostSync,
+  serializeUnsavedSummariesKey,
+  type UnsavedBuffersHostSyncHandle,
+  type UnsavedBuffersHostSyncOptions,
+  useUnsavedBuffersHostSync,
+} from "./unsavedBuffersSync";
+export {
+  createUnsavedGuardStore,
+  type FailedSaveOutcome,
+  type FailedSaveTabTarget,
+  focusFailedSaveTab,
+  type UnsavedGuardActionOutcome,
+  type UnsavedGuardDeps,
+  type UnsavedGuardPrompt,
+  type UnsavedGuardStoreState,
+  useUnsavedGuardStore,
+} from "./unsavedGuardStore";
+export {
   WorkspaceFilesPane,
   type WorkspaceFilesPaneProps,
 } from "./WorkspaceFilesPane";

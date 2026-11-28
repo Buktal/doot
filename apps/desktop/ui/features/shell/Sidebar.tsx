@@ -29,6 +29,7 @@ import {
   useStorageQuota,
   useThreadExport,
 } from "@/features/storage/useStorageQuota";
+import { useUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
 import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
 import {
   collectArchivedWorkspaceIds,
@@ -61,6 +62,12 @@ export function Sidebar() {
   );
   const theme = useShellStore((state) => state.settings.theme);
   const cycleTheme = useShellStore((state) => state.cycleTheme);
+  const requestWorkspaceSwitch = useUnsavedGuardStore(
+    (state) => state.requestWorkspaceSwitch,
+  );
+  const requestRemoveWorkspace = useUnsavedGuardStore(
+    (state) => state.requestRemoveWorkspace,
+  );
 
   const { activeInstance } = useProviderInstances();
   const { isReadOnly: quotaReadOnly } = useStorageQuota();
@@ -113,12 +120,18 @@ export function Sidebar() {
     }));
   };
 
-  // Creates a new thread bound to a specific workspace using the currently active provider instance.
+  // Creates a new thread bound to a specific workspace, guarding cross-workspace switches with unsaved buffers.
   const handleQuickNewThread = (workspace: Workspace) => {
     if (quotaReadOnly) return;
-    void createWorkspaceThread({
-      workspace,
-      instanceId: activeInstance.instance.id,
+    requestWorkspaceSwitch({
+      fromWorkspaceId: activeWorkspaceId,
+      toWorkspaceId: workspace.id,
+      onProceed: () => {
+        void createWorkspaceThread({
+          workspace,
+          instanceId: activeInstance.instance.id,
+        });
+      },
     });
   };
 
@@ -315,16 +328,31 @@ export function Sidebar() {
                     onToggleCollapse={() =>
                       toggleWorkspaceCollapsed(workspace.id)
                     }
-                    onSelectWorkspace={() => startNewTask(workspace.id)}
+                    onSelectWorkspace={() =>
+                      requestWorkspaceSwitch({
+                        fromWorkspaceId: activeWorkspaceId,
+                        toWorkspaceId: workspace.id,
+                        onProceed: () => startNewTask(workspace.id),
+                      })
+                    }
                     onSelectThread={(thread) =>
-                      selectThread(thread.id, workspace.id)
+                      requestWorkspaceSwitch({
+                        fromWorkspaceId: activeWorkspaceId,
+                        toWorkspaceId: workspace.id,
+                        onProceed: () => selectThread(thread.id, workspace.id),
+                      })
                     }
                     onQuickNewThread={() => handleQuickNewThread(workspace)}
                     onRelocate={() =>
                       void relocateWorkspaceWithPicker(workspace.id)
                     }
                     onRemoveEmpty={() =>
-                      void removeEmptyWorkspace(workspace.id)
+                      requestRemoveWorkspace({
+                        workspaceId: workspace.id,
+                        onProceed: () => {
+                          void removeEmptyWorkspace(workspace.id);
+                        },
+                      })
                     }
                     onRenameThread={handleRenameThread}
                     onTogglePinThread={handleTogglePinThread}
