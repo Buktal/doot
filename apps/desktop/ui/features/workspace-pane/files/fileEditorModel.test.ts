@@ -5,11 +5,14 @@
 import { describe, expect, test } from "bun:test";
 import {
   WORKSPACE_EDIT_MAX_BYTES,
+  WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
+  WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
   WORKSPACE_PREVIEW_MAX_BYTES,
 } from "@/agent/client";
 import type { WorkspaceFilePreview } from "@/agent/types";
 import {
   areEditorContentsEquivalent,
+  classifyPreviewPathChangeError,
   getFileEditEligibility,
   MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE,
   MAX_OPEN_FILE_TABS_PER_WORKSPACE,
@@ -199,5 +202,29 @@ describe("fileEditorModel", () => {
     expect(plain.errorId).toBeNull();
     expect(plain.rawCode).toBeNull();
     expect(plain.message).toBe("Permission denied");
+  });
+
+  test("classifies preview path-change errors strictly via structured Rust error codes", () => {
+    expect(
+      classifyPreviewPathChangeError(
+        new Error(
+          `${WORKSPACE_PATH_NOT_FILE_ERROR_CODE} 目标路径不是文件\n错误编号：12345678`,
+        ),
+      ),
+    ).toBe("replaced_by_directory");
+    expect(
+      classifyPreviewPathChangeError(
+        new Error(
+          `${WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE} 找不到指定的工作区文件或目录`,
+        ),
+      ),
+    ).toBe("deleted");
+    // Uncoded prose must not be heuristically misclassified as a path change.
+    expect(
+      classifyPreviewPathChangeError(new Error("目标路径不是文件")),
+    ).toBeNull();
+    expect(
+      classifyPreviewPathChangeError(new Error("Permission denied")),
+    ).toBeNull();
   });
 });

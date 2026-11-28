@@ -6,6 +6,7 @@ mod preview;
 mod search;
 pub(crate) mod validate;
 mod watcher;
+mod watcher_identity;
 mod write;
 
 #[cfg(test)]

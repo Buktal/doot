@@ -2,7 +2,11 @@
  * Pure domain types, capacity upper bounds, edit-eligibility rules, UTF-8 byte sizing,
  * and structured Doot Error ID parsing for the multi-file workspace editor store and UI.
  */
-import { WORKSPACE_EDIT_MAX_BYTES } from "@/agent/client";
+import {
+  WORKSPACE_EDIT_MAX_BYTES,
+  WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
+  WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
+} from "@/agent/client";
 import type {
   UnsavedFileBufferSummary,
   WorkspaceFileConflictDiskContent,
@@ -170,7 +174,6 @@ export interface WorkspaceFileEditorStoreState {
   ) => void;
   openFileTab: (params: OpenFileTabParams) => Promise<OpenFileTabOutcome>;
   selectTab: (workspaceId: string, relativePath: string) => void;
-  focusTab: (workspaceId: string, relativePath: string) => void;
   closeTab: (workspaceId: string, relativePath: string) => void;
   closeWorkspaceTabs: (workspaceId: string) => void;
   setTabViewMode: (
@@ -193,7 +196,10 @@ export interface WorkspaceFileEditorStoreState {
     relativePath: string,
     options?: SaveQueueOptions,
   ) => Promise<SaveFileTabOutcome>;
-  discardTabChanges: (workspaceId: string, relativePath: string) => void;
+  discardTabChanges: (
+    workspaceId: string,
+    relativePath: string,
+  ) => Promise<void>;
   exitEditMode: (
     workspaceId: string,
     relativePath: string,
@@ -347,12 +353,7 @@ export function parseFileSaveError(
   };
 }
 
-const REPLACED_BY_DIRECTORY_ERROR_PATTERN =
-  /目标路径不是文件|not a file|is a directory|eisdir|replaced_by_directory/i;
-const MISSING_FILE_ERROR_PATTERN =
-  /找不到指定的工作区文件|not\s*found|enoent|no such file|does not exist/i;
-
-// Classifies a preview read error into a structured disk path-change reason when the file disappeared or became a directory.
+// Classifies a preview read error into a structured disk path-change reason via mirrored Rust error codes.
 export function classifyPreviewPathChangeError(
   error: unknown,
 ): WorkspaceFilePathChangeReason | null {
@@ -362,10 +363,10 @@ export function classifyPreviewPathChangeError(
       : error instanceof Error
         ? error.message
         : String(error ?? "");
-  if (REPLACED_BY_DIRECTORY_ERROR_PATTERN.test(raw)) {
+  if (raw.includes(WORKSPACE_PATH_NOT_FILE_ERROR_CODE)) {
     return "replaced_by_directory";
   }
-  if (MISSING_FILE_ERROR_PATTERN.test(raw)) {
+  if (raw.includes(WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE)) {
     return "deleted";
   }
   return null;

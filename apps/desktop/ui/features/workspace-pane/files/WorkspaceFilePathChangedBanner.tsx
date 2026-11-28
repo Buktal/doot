@@ -50,7 +50,7 @@ export function WorkspaceFilePathChangedBanner({
           <div className="flex min-w-0 flex-col gap-0.5">
             <AlertTitle
               className={cn(
-                "text-ui-sm font-semibold",
+                "text-ui-sm font-medium",
                 isReplacedByDir
                   ? "text-destructive-surface-foreground"
                   : "text-warning-surface-foreground",

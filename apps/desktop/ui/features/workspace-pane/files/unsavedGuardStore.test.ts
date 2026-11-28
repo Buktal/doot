@@ -14,6 +14,7 @@ import type {
   WorkspaceFileWriteResult,
 } from "@/agent/types";
 import { useShellStore } from "@/features/shell/shellStore";
+import { selectRelocatedWorkspace } from "@/features/workspaces/useWorkspaces";
 import { createWorkspaceFileEditorStore } from "./fileEditorStore";
 import { createUnsavedGuardStore } from "./unsavedGuardStore";
 
@@ -504,5 +505,78 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
         .byWorkspace["ws-1"]?.tabs.find((t) => t.relativePath === "src/bad.ts")
         ?.saveError,
     ).not.toBeNull();
+  });
+
+  test("relocating an inactive workspace routes through requestWorkspaceSwitch instead of bypassing unsaved guard", async () => {
+    const editorStore = createWorkspaceFileEditorStore({
+      readWorkspaceFilePreview: async ({ relativePath }) =>
+        makeTextPreview(relativePath, "base\n"),
+      writeWorkspaceFile: async (request) => ({
+        kind: "saved",
+        relativePath: request.relativePath,
+        revision: "rev-2",
+        byteLength: new TextEncoder().encode(request.content).byteLength,
+        modifiedUnixMs: 1_700_000_002_000,
+        hasUtf8Bom: false,
+        lineEnding: "lf",
+      }),
+    });
+    const guardStore = createUnsavedGuardStore({
+      editorStore,
+      syncUnsavedFn: async () => {},
+    });
+
+    useShellStore.getState().selectWorkspace("ws-1");
+    await seedDirtyFile(
+      editorStore,
+      "ws-1",
+      "Alpha",
+      "src/unsaved.ts",
+      "dirty\n",
+    );
+
+    const selectedCalls: Array<string | null> = [];
+    const selectStub = (id: string | null) => {
+      selectedCalls.push(id);
+      useShellStore.getState().selectWorkspace(id);
+    };
+
+    // Relocating the currently active workspace stays on ws-1 and proceeds immediately without prompting.
+    expect(
+      selectRelocatedWorkspace("ws-1", {
+        fromWorkspaceId: "ws-1",
+        selectWorkspace: selectStub,
+        guardStore,
+      }),
+    ).toBe(true);
+    expect(guardStore.getState().prompt).toBeNull();
+    expect(selectedCalls).toEqual(["ws-1"]);
+
+    // Relocating an inactive workspace (ws-2) while ws-1 is dirty MUST intercept via switch_workspace guard.
+    expect(
+      selectRelocatedWorkspace("ws-2", {
+        fromWorkspaceId: "ws-1",
+        selectWorkspace: selectStub,
+        guardStore,
+      }),
+    ).toBe(false);
+    expect(guardStore.getState().prompt?.kind).toBe("switch_workspace");
+    expect(useShellStore.getState().activeWorkspaceId).toBe("ws-1");
+
+    // Cancelling keeps ws-1 active; saving and continuing switches cleanly to ws-2.
+    guardStore.getState().cancel();
+    expect(useShellStore.getState().activeWorkspaceId).toBe("ws-1");
+
+    expect(
+      selectRelocatedWorkspace("ws-2", {
+        fromWorkspaceId: "ws-1",
+        selectWorkspace: selectStub,
+        guardStore,
+      }),
+    ).toBe(false);
+    const outcome = await guardStore.getState().saveAndContinue();
+    expect(outcome).toEqual({ status: "completed" });
+    expect(useShellStore.getState().activeWorkspaceId).toBe("ws-2");
+    expect(selectedCalls).toEqual(["ws-1", "ws-2"]);
   });
 });

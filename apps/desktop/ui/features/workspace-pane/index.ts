@@ -26,6 +26,7 @@ export {
   useUnsavedBuffersHostSync,
   useUnsavedGuardStore,
   useWorkspaceFileEditorStore,
+  useWorkspaceFileExternalSync,
   type WorkspaceFileEditorSlice,
   type WorkspaceFileEditorStoreState,
   WorkspaceFilesPane,

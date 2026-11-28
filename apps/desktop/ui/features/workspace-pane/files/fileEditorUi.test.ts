@@ -24,6 +24,7 @@ import {
 import { createWorkspaceFileEditorStore } from "./fileEditorStore";
 import {
   WorkspaceFileLimitNoticeBanner,
+  WorkspaceFileOverEditLimitBanner,
   WorkspaceFileSaveErrorBanner,
 } from "./WorkspaceFileEditorBanners";
 import { WorkspaceFilePreviewHeader } from "./WorkspaceFilePreviewHeader";
@@ -338,5 +339,31 @@ describe("WorkspaceFileEditorBanners & memory persistence across shell transitio
     expect(appTab?.mode).toBe("edit");
     expect(appTab?.dirty).toBe(true);
     expect(appTab?.draftContent).toBe("const a = 42;\n");
+  });
+
+  test("renders semantic over-2 MiB read-only info banner with external-open CTA in zh-CN and en-US", async () => {
+    const zhHtml = await renderInLocale(
+      "zh-CN",
+      createElement(WorkspaceFileOverEditLimitBanner, {
+        byteLength: 3 * 1024 * 1024,
+        onOpenExternal: () => {},
+      }),
+    );
+    expect(zhHtml).toContain("workspace-file-over-edit-limit-banner");
+    expect(zhHtml).toContain("workspace-file-over-edit-limit-open-external");
+    expect(zhHtml).toContain("2 MiB");
+    expect(zhHtml).toContain("用外部应用打开");
+
+    const enHtml = await renderInLocale(
+      "en-US",
+      createElement(WorkspaceFileOverEditLimitBanner, {
+        byteLength: 3 * 1024 * 1024,
+        onOpenExternal: () => {},
+      }),
+    );
+    expect(enHtml).toContain("workspace-file-over-edit-limit-banner");
+    expect(enHtml).toContain("workspace-file-over-edit-limit-open-external");
+    expect(enHtml).toContain("2 MiB");
+    expect(enHtml).toContain("Open with External App");
   });
 });

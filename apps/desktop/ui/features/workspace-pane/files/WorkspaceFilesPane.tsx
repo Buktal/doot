@@ -40,7 +40,7 @@ export interface WorkspaceFilesPaneProps {
   workspace: Workspace | null;
   editorStore?: UseBoundStore<StoreApi<WorkspaceFileEditorStoreState>>;
   gitStatusByPath?: ReadonlyMap<string, GitFileStatusKind>;
-  /** Optional Ticket #75 interception hook before closing an open (possibly dirty) file tab. */
+  /** Optional interception hook before closing an open (possibly dirty) file tab. */
   onRequestCloseTab?: (workspaceId: string, relativePath: string) => void;
 }
 

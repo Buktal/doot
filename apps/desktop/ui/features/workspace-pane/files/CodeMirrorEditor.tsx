@@ -17,11 +17,11 @@ import {
 } from "@codemirror/state";
 import { keymap, ViewPlugin } from "@codemirror/view";
 import { basicSetup, EditorView } from "codemirror";
-import { useEffect, useRef } from "react";
+import { type MutableRefObject, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { HostPlatform } from "@/agent/shell";
 import type { WorkspaceLineEnding } from "@/agent/types";
-import { useResolvedThemeMode } from "@/lib/theme";
+import { type ResolvedThemeMode, useResolvedThemeMode } from "@/lib/theme";
 import {
   getCodeMirrorBuffer,
   setCodeMirrorBuffer,
@@ -40,6 +40,15 @@ export interface CodeMirrorEditorProps {
   platform: HostPlatform;
   onDraftChange: (nextValue: string) => boolean;
   onSave: () => void;
+}
+
+interface EditorLiveRefs {
+  onDraftChange: MutableRefObject<(nextValue: string) => boolean>;
+  onSave: MutableRefObject<() => void>;
+  platform: MutableRefObject<HostPlatform>;
+  themeMode: MutableRefObject<ResolvedThemeMode>;
+  wrapLines: MutableRefObject<boolean>;
+  t: MutableRefObject<(key: string) => string>;
 }
 
 /** Annotation marking programmatic document sync/revert transactions so they never re-trigger draft callbacks. */
@@ -101,6 +110,108 @@ function createAsyncLanguageLoader(
   });
 }
 
+// Builds the CodeMirror 6 extension array binding shortcuts, compartments, language loading, and budget enforcement.
+function createEditorExtensions(params: {
+  workspaceId: string;
+  relativePath: string;
+  fileName: string;
+  lineEnding: WorkspaceLineEnding;
+  resetNonce: number;
+  refs: EditorLiveRefs;
+}): Extension[] {
+  const { workspaceId, relativePath, fileName, lineEnding, resetNonce, refs } =
+    params;
+  const description = LanguageDescription.matchFilename(languages, fileName);
+
+  return [
+    basicSetup,
+    search({ top: true }),
+    keymap.of([indentWithTab]),
+    // Preserve the file's detected line separator so doc.toString() round-trips cleanly.
+    EditorState.lineSeparator.of(lineEnding === "crlf" ? "\r\n" : "\n"),
+    themeCompartment.of(createDootCodeMirrorTheme(refs.themeMode.current)),
+    wrapCompartment.of(refs.wrapLines.current ? EditorView.lineWrapping : []),
+    languageCompartment.of([]),
+    phrasesCompartment.of(
+      EditorState.phrases.of(buildCodeMirrorPhrases(refs.t.current)),
+    ),
+    createAsyncLanguageLoader(description),
+    EditorView.domEventHandlers({
+      keydown: (event, editorView) =>
+        handleCodeEditorKeydown({
+          event,
+          platform: refs.platform.current,
+          onSave: () => refs.onSave.current(),
+          onOpenFind: () => {
+            openSearchPanel(editorView);
+          },
+        }),
+    }),
+    EditorView.updateListener.of((update) => {
+      const currentCached = getCodeMirrorBuffer(workspaceId, relativePath);
+      setCodeMirrorBuffer(workspaceId, relativePath, {
+        state: update.state,
+        scroll: currentCached?.scroll ?? null,
+        resetNonce,
+      });
+      if (
+        !update.docChanged ||
+        update.transactions.some((tr) => tr.annotation(fromExternalSync))
+      ) {
+        return;
+      }
+      const accepted = refs.onDraftChange.current(update.state.doc.toString());
+      if (!accepted) {
+        // Strictly enforce the 16 MiB workspace dirty budget by reverting the rejected transaction.
+        update.view.dispatch({
+          changes: {
+            from: 0,
+            to: update.state.doc.length,
+            insert: update.startState.doc.toString(),
+          },
+          selection: update.startState.selection,
+          annotations: [fromExternalSync.of(true)],
+        });
+      }
+    }),
+  ];
+}
+
+// Reuses a cached per-file EditorState (preserving undo history & scroll) or creates a fresh one when reset.
+function resolveEditorState(params: {
+  workspaceId: string;
+  relativePath: string;
+  fileName: string;
+  lineEnding: WorkspaceLineEnding;
+  resetNonce: number;
+  initialValue: string;
+  refs: EditorLiveRefs;
+}): { state: EditorState; scrollSnapshot: unknown } {
+  const { workspaceId, relativePath, resetNonce, initialValue } = params;
+  const existing = getCodeMirrorBuffer(workspaceId, relativePath);
+  const cachedState =
+    existing &&
+    existing.resetNonce === resetNonce &&
+    existing.state instanceof EditorState
+      ? existing.state
+      : null;
+
+  if (cachedState && cachedState.doc.toString() === initialValue) {
+    return { state: cachedState, scrollSnapshot: existing?.scroll ?? null };
+  }
+
+  const state = EditorState.create({
+    doc: initialValue,
+    extensions: createEditorExtensions(params),
+  });
+  setCodeMirrorBuffer(workspaceId, relativePath, {
+    state,
+    scroll: null,
+    resetNonce,
+  });
+  return { state, scrollSnapshot: null };
+}
+
 // Lazily loaded CodeMirror 6 editor component mounted only when a file enters explicit edit mode.
 export default function CodeMirrorEditor({
   workspaceId,
@@ -139,92 +250,25 @@ export default function CodeMirrorEditor({
     const parent = hostRef.current;
     if (!parent) return;
 
-    const existing = getCodeMirrorBuffer(workspaceId, relativePath);
-    const cachedState =
-      existing &&
-      existing.resetNonce === resetNonce &&
-      existing.state instanceof EditorState
-        ? existing.state
-        : null;
-
-    let state: EditorState;
-    if (cachedState && cachedState.doc.toString() === initialValueRef.current) {
-      state = cachedState;
-    } else {
-      const description = LanguageDescription.matchFilename(
-        languages,
-        fileName,
-      );
-      const extensions: Extension[] = [
-        basicSetup,
-        search({ top: true }),
-        keymap.of([indentWithTab]),
-        // Preserve the file's detected line separator so doc.toString() round-trips cleanly.
-        EditorState.lineSeparator.of(lineEnding === "crlf" ? "\r\n" : "\n"),
-        themeCompartment.of(createDootCodeMirrorTheme(themeModeRef.current)),
-        wrapCompartment.of(wrapLinesRef.current ? EditorView.lineWrapping : []),
-        languageCompartment.of([]),
-        phrasesCompartment.of(
-          EditorState.phrases.of(buildCodeMirrorPhrases(tRef.current)),
-        ),
-        createAsyncLanguageLoader(description),
-        EditorView.domEventHandlers({
-          keydown: (event, editorView) =>
-            handleCodeEditorKeydown({
-              event,
-              platform: platformRef.current,
-              onSave: () => onSaveRef.current(),
-              onOpenFind: () => {
-                openSearchPanel(editorView);
-              },
-            }),
-        }),
-        EditorView.updateListener.of((update) => {
-          const currentCached = getCodeMirrorBuffer(workspaceId, relativePath);
-          setCodeMirrorBuffer(workspaceId, relativePath, {
-            state: update.state,
-            scroll: currentCached?.scroll ?? null,
-            resetNonce,
-          });
-          if (
-            !update.docChanged ||
-            update.transactions.some((tr) => tr.annotation(fromExternalSync))
-          ) {
-            return;
-          }
-          const accepted = onDraftChangeRef.current(
-            update.state.doc.toString(),
-          );
-          if (!accepted) {
-            // Strictly enforce the 16 MiB workspace dirty budget by reverting the rejected transaction.
-            update.view.dispatch({
-              changes: {
-                from: 0,
-                to: update.state.doc.length,
-                insert: update.startState.doc.toString(),
-              },
-              selection: update.startState.selection,
-              annotations: [fromExternalSync.of(true)],
-            });
-          }
-        }),
-      ];
-      state = EditorState.create({
-        doc: initialValueRef.current,
-        extensions,
-      });
-      setCodeMirrorBuffer(workspaceId, relativePath, {
-        state,
-        scroll: null,
-        resetNonce,
-      });
-    }
+    const { state, scrollSnapshot } = resolveEditorState({
+      workspaceId,
+      relativePath,
+      fileName,
+      lineEnding,
+      resetNonce,
+      initialValue: initialValueRef.current,
+      refs: {
+        onDraftChange: onDraftChangeRef,
+        onSave: onSaveRef,
+        platform: platformRef,
+        themeMode: themeModeRef,
+        wrapLines: wrapLinesRef,
+        t: tRef,
+      },
+    });
 
     const view = new EditorView({ state, parent });
     viewRef.current = view;
-
-    const scrollSnapshot =
-      cachedState && existing?.scroll ? existing.scroll : null;
     view.dispatch({
       effects: [
         themeCompartment.reconfigure(

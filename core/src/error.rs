@@ -27,6 +27,14 @@ pub const TERMINAL_WRITE_TOO_LARGE_ERROR_CODE: &str = "[DOOT_TERMINAL_WRITE_TOO_
 /// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
 pub const WORKSPACE_FILE_TOO_LARGE_ERROR_CODE: &str = "[DOOT_WORKSPACE_FILE_TOO_LARGE]";
 
+/// Machine-readable error marker prefixed when a workspace file or directory cannot be found.
+/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+pub const WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE: &str = "[DOOT_WORKSPACE_ENTRY_NOT_FOUND]";
+
+/// Machine-readable error marker prefixed when a workspace file operation targets a non-file entry.
+/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+pub const WORKSPACE_PATH_NOT_FILE_ERROR_CODE: &str = "[DOOT_WORKSPACE_PATH_NOT_FILE]";
+
 /// Represents all recoverable and startup errors surfaced by `AgentRuntime`.
 /// Each variant maps to a controlled summary string for host dialogs and structured logs.
 #[derive(Debug, thiserror::Error)]
@@ -161,6 +169,8 @@ impl RuntimeError {
             Self::TerminalGlobalLimitReached => Some(TERMINAL_GLOBAL_LIMIT_ERROR_CODE),
             Self::TerminalWriteTooLarge => Some(TERMINAL_WRITE_TOO_LARGE_ERROR_CODE),
             Self::WorkspaceFileTooLarge => Some(WORKSPACE_FILE_TOO_LARGE_ERROR_CODE),
+            Self::WorkspaceEntryNotFound => Some(WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE),
+            Self::WorkspacePathNotFile => Some(WORKSPACE_PATH_NOT_FILE_ERROR_CODE),
             _ => None,
         }
     }

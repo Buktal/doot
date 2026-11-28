@@ -24,6 +24,7 @@ import {
   formatFileByteSize,
   type PreviewViewMode,
 } from "./filePreviewModel";
+import { WorkspaceFileOverEditLimitBanner } from "./WorkspaceFileEditorBanners";
 import { WorkspaceFileIcon } from "./WorkspaceFileIcon";
 
 export interface WorkspaceFilePreviewBodyProps {
@@ -31,6 +32,7 @@ export interface WorkspaceFilePreviewBodyProps {
   loading: boolean;
   error: string | null;
   missingOnDisk?: FileTabPathChangeState | null;
+  overEditLimitReadOnly?: boolean;
   classified: ClassifiedFilePreview | null;
   viewMode: PreviewViewMode;
   wrapLines: boolean;
@@ -48,6 +50,7 @@ export function WorkspaceFilePreviewBody({
   loading,
   error,
   missingOnDisk,
+  overEditLimitReadOnly = false,
   classified,
   viewMode,
   wrapLines,
@@ -252,13 +255,13 @@ export function WorkspaceFilePreviewBody({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {classified.truncated && (
+      {classified.truncated ? (
         <div className="shrink-0 border-b border-border-subtle px-3 py-2">
           <Alert className="flex items-center justify-between gap-3 rounded-lg border border-warning bg-warning-surface py-2 text-warning-surface-foreground">
             <div className="flex min-w-0 items-start gap-2">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
               <div className="flex min-w-0 flex-col gap-0.5">
-                <AlertTitle className="text-ui-sm font-semibold text-warning-surface-foreground">
+                <AlertTitle className="text-ui-sm font-medium text-warning-surface-foreground">
                   {t("files.truncatedBannerTitle")}
                 </AlertTitle>
                 <AlertDescription className="text-ui-xs text-warning-surface-foreground">
@@ -281,7 +284,12 @@ export function WorkspaceFilePreviewBody({
             </Button>
           </Alert>
         </div>
-      )}
+      ) : overEditLimitReadOnly ? (
+        <WorkspaceFileOverEditLimitBanner
+          byteLength={classified.byteLength}
+          onOpenExternal={onOpenExternal}
+        />
+      ) : null}
 
       {classified.kind === "markdown" && viewMode === "rendered" ? (
         <div

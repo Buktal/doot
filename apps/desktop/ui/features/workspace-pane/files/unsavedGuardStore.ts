@@ -1,9 +1,9 @@
 /**
- * Unified unsaved-changes guard store and batch-save abort/focus helper for Ticket #75.
+ * Unified unsaved-changes guard store and shared batch-save abort/focus helpers.
  * Intercepts closing dirty file tabs, switching workspaces, and removing workspaces with
  * unsaved buffers while leaving same-workspace thread switches uninterrupted. On any
- * batch-save conflict, path change, or write error, aborts the pending navigation/close
- * and focuses the offending tab inside the right Files pane.
+ * batch-save conflict, path change, or write error, aborts the pending action and focuses
+ * the offending tab inside the right Files pane.
  */
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { syncUnsavedBuffers } from "@/agent/shell";
@@ -106,7 +106,7 @@ export function focusFailedSaveTab(
   shellStore.getState().openSidePaneTab("files");
   editorStore
     .getState()
-    .focusTab(failedTab.workspaceId, failedTab.relativePath);
+    .selectTab(failedTab.workspaceId, failedTab.relativePath);
 
   const messageKey =
     outcome.kind === "conflict"
@@ -117,6 +117,47 @@ export function focusFailedSaveTab(
   shellStore
     .getState()
     .setErrorMessage(translate(messageKey, { path: failedTab.relativePath }));
+}
+
+export type SaveAllDirtyAndFocusOutcome =
+  | { ok: true; savedCount: number }
+  | {
+      ok: false;
+      savedCount: number;
+      failedTab: FailedSaveTabTarget;
+      outcome: FailedSaveOutcome;
+    };
+
+// Sequentially saves dirty tabs (scoped or global), syncs host unsaved state, and aborts/focuses on first failure.
+export async function saveAllDirtyAndFocusFailure(params: {
+  workspaceId?: string;
+  editorStore?: UseBoundStore<StoreApi<WorkspaceFileEditorStoreState>>;
+  shellStore?: typeof useShellStore;
+  syncUnsavedFn?: (files: UnsavedFileBufferSummary[]) => Promise<void>;
+  translate?: (key: string, params?: Record<string, string | number>) => string;
+  onBeforeFocusFailure?: () => void | Promise<void>;
+}): Promise<SaveAllDirtyAndFocusOutcome> {
+  const editorStore = params.editorStore ?? useWorkspaceFileEditorStore;
+  const shellStore = params.shellStore ?? useShellStore;
+  const syncUnsavedFn = params.syncUnsavedFn ?? syncUnsavedBuffers;
+
+  const batchOutcome = await editorStore
+    .getState()
+    .saveAllDirtyTabs(params.workspaceId);
+  await syncUnsavedFn(editorStore.getState().getUnsavedFileSummaries()).catch(
+    () => {},
+  );
+
+  if (!batchOutcome.ok) {
+    await params.onBeforeFocusFailure?.();
+    focusFailedSaveTab(batchOutcome.failedTab, batchOutcome.outcome, {
+      editorStore,
+      shellStore,
+      translate: params.translate,
+    });
+  }
+
+  return batchOutcome;
 }
 
 // Creates a testable unsaved-changes guard store coordinating tab-close and workspace navigation prompts.
@@ -255,18 +296,18 @@ export function createUnsavedGuardStore(
         return { status: "completed" };
       }
 
-      const batchOutcome = await editorStore
-        .getState()
-        .saveAllDirtyTabs(current.workspaceId);
-      await flushHostUnsaved();
+      const batchOutcome = await saveAllDirtyAndFocusFailure({
+        workspaceId: current.workspaceId,
+        editorStore,
+        shellStore,
+        syncUnsavedFn,
+        translate: deps.translate,
+        onBeforeFocusFailure: () => {
+          set({ prompt: null, saving: false });
+        },
+      });
 
       if (!batchOutcome.ok) {
-        set({ prompt: null, saving: false });
-        focusFailedSaveTab(batchOutcome.failedTab, batchOutcome.outcome, {
-          editorStore,
-          shellStore,
-          translate: deps.translate,
-        });
         return {
           status: "aborted",
           failedTab: batchOutcome.failedTab,

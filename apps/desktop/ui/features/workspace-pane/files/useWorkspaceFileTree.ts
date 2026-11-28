@@ -5,10 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { StoreApi, UseBoundStore } from "zustand";
-import {
-  listWorkspaceDirectory,
-  watchWorkspaceDirectories,
-} from "@/agent/client";
+import { listWorkspaceDirectory } from "@/agent/client";
 import type { Workspace, WorkspaceFileEntry } from "@/agent/types";
 import { extractErrorMessage } from "@/lib/utils";
 import {
@@ -16,8 +13,8 @@ import {
   type WorkspaceFileEditorStoreState,
 } from "./fileEditorStore";
 import {
-  createWorkspaceFileExternalSyncController,
-  type WorkspaceFileExternalSyncController,
+  notifyFileTreeExpandedDirsChanged,
+  registerActiveFileTreeSyncBridge,
 } from "./fileExternalSync";
 import {
   applyDirectoryError,
@@ -92,9 +89,6 @@ export function useWorkspaceFileTree(params: {
   stateRef.current = state;
   const generationRef = useRef(0);
   const dirRequestVersionRef = useRef<Map<string, number>>(new Map());
-  const syncControllerRef = useRef<WorkspaceFileExternalSyncController | null>(
-    null,
-  );
   const onSelectFileRef = useRef(onSelectFile);
   onSelectFileRef.current = onSelectFile;
   const onFilesRefreshedRef = useRef(onFilesRefreshed);
@@ -172,10 +166,6 @@ export function useWorkspaceFileTree(params: {
     setState(createEmptyFileTreeState(workspaceId));
 
     if (!workspaceId) {
-      void watchWorkspaceDirectories({
-        workspaceId: null,
-        relativeDirs: [],
-      }).catch(() => {});
       return;
     }
 
@@ -228,21 +218,10 @@ export function useWorkspaceFileTree(params: {
     }
   }, [editorStore, refreshDirectories, workspaceId]);
 
-  // Coordinates non-recursive directory watching (`expandedDirs ∪ open/dirty tab parent dirs`),
-  // watcher events, window focus events, and Agent turn-terminal events through one shared controller.
+  // Bridges mounted tree state into the shell-level external sync controller without clearing open-tab watches on unmount.
   useEffect(() => {
-    if (!workspaceId) {
-      syncControllerRef.current = null;
-      void watchWorkspaceDirectories({
-        workspaceId: null,
-        relativeDirs: [],
-      }).catch(() => {});
-      return;
-    }
-
-    const controller = createWorkspaceFileExternalSyncController({
-      workspaceId,
-      editorStore,
+    if (!workspaceId) return;
+    return registerActiveFileTreeSyncBridge(workspaceId, {
       getExpandedDirs: () => stateRef.current.expandedDirs,
       onWatchDirsChanged: (changedDirs) => {
         const targets = computeDirsToRefreshOnWatchEvent(
@@ -264,33 +243,14 @@ export function useWorkspaceFileTree(params: {
         }
       },
     });
-    syncControllerRef.current = controller;
-    void controller.start();
-
-    return () => {
-      if (syncControllerRef.current === controller) {
-        syncControllerRef.current = null;
-      }
-      controller.dispose();
-    };
-  }, [editorStore, refreshDirectories, workspaceId]);
+  }, [refreshDirectories, workspaceId]);
 
   // Synchronizes watched directories whenever the user expands or collapses tree folders.
   // biome-ignore lint/correctness/useExhaustiveDependencies: expandedDirs triggers bounded watch-set sync.
   useEffect(() => {
-    void syncControllerRef.current?.syncWatchedDirs();
-  }, [state.expandedDirs]);
-
-  // Releases OS directory watches immediately when the Files pane unmounts.
-  useEffect(
-    () => () => {
-      void watchWorkspaceDirectories({
-        workspaceId: null,
-        relativeDirs: [],
-      }).catch(() => {});
-    },
-    [],
-  );
+    if (!workspaceId) return;
+    notifyFileTreeExpandedDirsChanged(workspaceId);
+  }, [state.expandedDirs, workspaceId]);
 
   // Updates expanded directory keys and lazily loads any newly expanded directory.
   const setExpandedDirs = useCallback(

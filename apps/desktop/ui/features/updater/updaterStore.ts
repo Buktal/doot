@@ -30,7 +30,7 @@ import {
 import {
   type FailedSaveOutcome,
   type FailedSaveTabTarget,
-  focusFailedSaveTab,
+  saveAllDirtyAndFocusFailure,
 } from "@/features/workspace-pane/files/unsavedGuardStore";
 import { extractErrorMessage } from "@/lib/utils";
 import { isUpdateDialogLocked } from "./updaterFormat";
@@ -322,21 +322,20 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
     const syncUnsavedFn = overrides?.syncUnsavedFn ?? syncUnsavedBuffers;
 
     set({ actionPending: true, savingUnsaved: true });
-    const batchOutcome = await editorStore.getState().saveAllDirtyTabs();
-    await syncUnsavedFn(editorStore.getState().getUnsavedFileSummaries()).catch(
-      () => {},
-    );
+    const batchOutcome = await saveAllDirtyAndFocusFailure({
+      editorStore,
+      syncUnsavedFn,
+      onBeforeFocusFailure: () => {
+        set({
+          actionPending: false,
+          savingUnsaved: false,
+          pendingInstallConfirmation: null,
+          dialogOpen: false,
+        });
+      },
+    });
 
     if (!batchOutcome.ok) {
-      set({
-        actionPending: false,
-        savingUnsaved: false,
-        pendingInstallConfirmation: null,
-        dialogOpen: false,
-      });
-      focusFailedSaveTab(batchOutcome.failedTab, batchOutcome.outcome, {
-        editorStore,
-      });
       return {
         kind: "aborted",
         failedTab: batchOutcome.failedTab,

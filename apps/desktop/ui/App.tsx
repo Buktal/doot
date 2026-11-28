@@ -67,6 +67,7 @@ import {
   UnsavedChangesDialog,
   useUnsavedBuffersHostSync,
   useUnsavedGuardStore,
+  useWorkspaceFileExternalSync,
   WorkspaceChangesPane,
   WorkspaceFilesPane,
   WorkspaceSidePane,
@@ -252,6 +253,9 @@ function App() {
 
   // Keeps the host exit coordinator and auto-updater barrier synced with live unsaved editor buffers.
   useUnsavedBuffersHostSync();
+
+  // Keeps open/dirty file watching and external rechecks active even when the right Files pane is hidden.
+  useWorkspaceFileExternalSync(activeSidePaneWorkspace?.id ?? null);
 
   const requestCloseFileTab = useUnsavedGuardStore(
     (state) => state.requestCloseTab,

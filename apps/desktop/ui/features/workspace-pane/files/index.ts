@@ -17,6 +17,10 @@ export {
   isTargetInsideCodeEditor,
 } from "./codeMirrorUtils";
 export {
+  FileTreeToggleButton,
+  type FileTreeToggleButtonProps,
+} from "./FileTreeToggleButton";
+export {
   buildConflictDiffModel,
   type ClassifiedConflictDiff,
 } from "./fileConflictDiff";
@@ -56,7 +60,12 @@ export {
   type WorkspaceFileEditorTransport,
 } from "./fileEditorStore";
 export {
+  computeWorkspaceWatchTarget,
   createWorkspaceFileExternalSyncController,
+  type FileTreeSyncBridgeCallbacks,
+  notifyFileTreeExpandedDirsChanged,
+  registerActiveFileTreeSyncBridge,
+  useWorkspaceFileExternalSync,
   type WorkspaceFileExternalSyncController,
   type WorkspaceFileExternalSyncControllerParams,
 } from "./fileExternalSync";
@@ -89,6 +98,10 @@ export {
   type UnsavedChangesDialogBodyProps,
 } from "./UnsavedChangesDialog";
 export {
+  UnsavedFileList,
+  type UnsavedFileListProps,
+} from "./UnsavedFileList";
+export {
   createUnsavedBuffersHostSync,
   serializeUnsavedSummariesKey,
   type UnsavedBuffersHostSyncHandle,
@@ -100,6 +113,8 @@ export {
   type FailedSaveOutcome,
   type FailedSaveTabTarget,
   focusFailedSaveTab,
+  type SaveAllDirtyAndFocusOutcome,
+  saveAllDirtyAndFocusFailure,
   type UnsavedGuardActionOutcome,
   type UnsavedGuardDeps,
   type UnsavedGuardPrompt,
@@ -114,6 +129,14 @@ export {
   WorkspaceFileConflictDiffView,
   type WorkspaceFileConflictDiffViewProps,
 } from "./WorkspaceFileConflictDiffView";
+export {
+  WorkspaceFileLimitNoticeBanner,
+  type WorkspaceFileLimitNoticeBannerProps,
+  WorkspaceFileOverEditLimitBanner,
+  type WorkspaceFileOverEditLimitBannerProps,
+  WorkspaceFileSaveErrorBanner,
+  type WorkspaceFileSaveErrorBannerProps,
+} from "./WorkspaceFileEditorBanners";
 export {
   WorkspaceFilePathChangedBanner,
   type WorkspaceFilePathChangedBannerProps,

@@ -2,11 +2,9 @@
  * ZCode-styled confirmation dialog guarding against silent data loss when closing a dirty file tab,
  * switching away from a workspace with unsaved buffers, or removing a workspace holding unsaved edits.
  */
-import { cva } from "class-variance-authority";
-import { AlertTriangle, FilePenLine, Save } from "lucide-react";
+import { AlertTriangle, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { UnsavedFileBufferSummary } from "@/agent/types";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,24 +15,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
+import { UnsavedFileList } from "./UnsavedFileList";
 import {
   type UnsavedGuardPrompt,
   useUnsavedGuardStore,
 } from "./unsavedGuardStore";
-
-const unsavedFileBadgeVariants = cva(
-  "h-5 shrink-0 rounded-md border px-1.5 text-ui-xs font-normal",
-  {
-    variants: {
-      tone: {
-        modified:
-          "border-warning bg-warning-surface text-warning-surface-foreground",
-        alert:
-          "border-destructive bg-destructive-surface text-destructive-surface-foreground",
-      },
-    },
-  },
-);
 
 export interface UnsavedChangesDialogBodyProps {
   prompt: UnsavedGuardPrompt;
@@ -124,56 +109,20 @@ export function UnsavedChangesDialogBody({
         </DialogDescription>
       </DialogHeader>
 
-      <div
-        data-testid="unsaved-guard-files-list"
+      <UnsavedFileList
+        files={copy.files}
+        headingText={t("files.unsavedGuardFilesHeading", {
+          count: copy.files.length,
+        })}
+        statusKeys={{
+          modified: "files.unsavedGuardStatusModified",
+          conflict: "files.unsavedGuardStatusConflict",
+          missing: "files.unsavedGuardStatusMissing",
+        }}
+        sectionTestId="unsaved-guard-files-list"
+        getItemTestId={(file) => `unsaved-guard-file-${file.relativePath}`}
         className="flex max-h-60 flex-col gap-2 overflow-y-auto py-1"
-      >
-        <div className="flex items-center gap-1.5">
-          <FilePenLine className="size-3.5 text-warning" />
-          <span className="text-ui-xs font-medium text-muted-foreground">
-            {t("files.unsavedGuardFilesHeading", { count: copy.files.length })}
-          </span>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          {copy.files.map((file) => {
-            const statusTone =
-              file.hasConflict || file.missingOnDisk ? "alert" : "modified";
-            const statusKey = file.hasConflict
-              ? "files.unsavedGuardStatusConflict"
-              : file.missingOnDisk
-                ? "files.unsavedGuardStatusMissing"
-                : "files.unsavedGuardStatusModified";
-            return (
-              <div
-                key={`${file.workspaceId}:${file.relativePath}`}
-                data-testid={`unsaved-guard-file-${file.relativePath}`}
-                className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-card px-3 py-2"
-              >
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span
-                    title={file.relativePath}
-                    className="truncate font-mono text-ui-control font-medium text-card-foreground"
-                  >
-                    {file.relativePath}
-                  </span>
-                  {file.workspaceName && (
-                    <span className="truncate text-ui-xs text-muted-foreground">
-                      {file.workspaceName}
-                    </span>
-                  )}
-                </div>
-                <Badge
-                  variant="secondary"
-                  className={unsavedFileBadgeVariants({ tone: statusTone })}
-                >
-                  {t(statusKey)}
-                </Badge>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      />
 
       <DialogFooter className="flex-wrap gap-2">
         <Button

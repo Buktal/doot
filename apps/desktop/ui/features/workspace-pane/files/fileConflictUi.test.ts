@@ -339,5 +339,48 @@ describe("Ticket #74 UI — conflict banner, inline CodeView diff, and path-chan
     );
     expect(discardedHtml).toContain("workspace-file-preview-missing");
     expect(discardedHtml).not.toContain("workspace-file-edit-button");
+
+    // Over-2 MiB (3 MiB <= 8 MiB) text file renders read-only preview with semantic info banner + external-open CTA.
+    const overLimitTransport = {
+      readWorkspaceFilePreview: async ({
+        relativePath,
+      }: {
+        workspaceId: string;
+        relativePath: string;
+      }) => ({
+        ...makeTextPreview(relativePath, "const big = true;\n", "rev-big"),
+        byteLength: 3 * 1024 * 1024,
+      }),
+      writeWorkspaceFile: async () => {
+        throw new Error("unused");
+      },
+    };
+    const overLimitStore = createWorkspaceFileEditorStore(overLimitTransport);
+    await overLimitStore.getState().openFileTab({
+      workspaceId: TEST_WORKSPACE.id,
+      workspaceName: TEST_WORKSPACE.name,
+      workspacePath: TEST_WORKSPACE.path,
+      relativePath: "src/large-3m.ts",
+    });
+    const overLimitSnapshotStore = createWorkspaceFileEditorStore(
+      overLimitTransport,
+      { byWorkspace: overLimitStore.getState().byWorkspace },
+    );
+    const overLimitPaneHtml = await renderInLocale(
+      "zh-CN",
+      createElement(WorkspaceFilePreviewPane, {
+        workspace: TEST_WORKSPACE,
+        editorStore: overLimitSnapshotStore,
+      }),
+    );
+    expect(overLimitPaneHtml).toContain("workspace-file-over-edit-limit-badge");
+    expect(overLimitPaneHtml).toContain(
+      "workspace-file-over-edit-limit-banner",
+    );
+    expect(overLimitPaneHtml).toContain(
+      "workspace-file-over-edit-limit-open-external",
+    );
+    expect(overLimitPaneHtml).toContain("外部应用打开");
+    expect(overLimitPaneHtml).not.toContain("workspace-file-edit-button");
   });
 });

@@ -50,7 +50,7 @@ export function WorkspaceFileConflictBanner({
         <div className="flex min-w-0 flex-1 items-start gap-2">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
           <div className="flex min-w-0 flex-col gap-0.5">
-            <AlertTitle className="text-ui-sm font-semibold text-warning-surface-foreground">
+            <AlertTitle className="text-ui-sm font-medium text-warning-surface-foreground">
               {t("files.conflictTitle")}
             </AlertTitle>
             <AlertDescription className="text-ui-xs text-warning-surface-foreground">

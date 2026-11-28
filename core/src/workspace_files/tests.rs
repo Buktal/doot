@@ -373,14 +373,22 @@ fn directory_listing_enforces_entry_cap_and_rejects_file_target() {
     let not_dir = directory::list_workspace_directory(root, Some("file-0.txt")).unwrap_err();
     assert!(matches!(not_dir, RuntimeError::WorkspacePathNotDirectory));
 
-    // Previewing a directory target must fail with WorkspacePathNotFile.
+    // Previewing a directory target must fail with WorkspacePathNotFile and its structured error code.
     fs::create_dir_all(root.join("subdir")).unwrap();
     let not_file = preview::read_workspace_file_preview(root, "subdir").unwrap_err();
     assert!(matches!(not_file, RuntimeError::WorkspacePathNotFile));
+    assert_eq!(
+        not_file.error_code(),
+        Some(crate::WORKSPACE_PATH_NOT_FILE_ERROR_CODE)
+    );
 
-    // Missing file must fail with WorkspaceEntryNotFound.
+    // Missing file must fail with WorkspaceEntryNotFound and its structured error code.
     let missing = preview::read_workspace_file_preview(root, "does-not-exist.txt").unwrap_err();
     assert!(matches!(missing, RuntimeError::WorkspaceEntryNotFound));
+    assert_eq!(
+        missing.error_code(),
+        Some(crate::WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE)
+    );
 }
 
 /// Verifies truncation-tolerant UTF-8 decoding handles 4-byte emoji boundaries without false binary classification,

@@ -22,7 +22,7 @@ import {
 import {
   type FailedSaveOutcome,
   type FailedSaveTabTarget,
-  focusFailedSaveTab,
+  saveAllDirtyAndFocusFailure,
 } from "@/features/workspace-pane/files/unsavedGuardStore";
 
 /** Maximum number of dismissed recovery turn IDs retained in memory during one run. */
@@ -157,17 +157,16 @@ export const useLifecycleStore = create<LifecycleState>((set, get) => ({
     const cancelHost = overrides?.cancelHostExitFn ?? cancelAppExit;
 
     set({ exitSaving: true });
-    const batchOutcome = await editorStore.getState().saveAllDirtyTabs();
-    await syncUnsavedFn(editorStore.getState().getUnsavedFileSummaries()).catch(
-      () => {},
-    );
+    const batchOutcome = await saveAllDirtyAndFocusFailure({
+      editorStore,
+      syncUnsavedFn,
+      onBeforeFocusFailure: async () => {
+        set({ exitSaving: false, exitPrompt: null });
+        await cancelHost().catch(() => {});
+      },
+    });
 
     if (!batchOutcome.ok) {
-      set({ exitSaving: false, exitPrompt: null });
-      await cancelHost().catch(() => {});
-      focusFailedSaveTab(batchOutcome.failedTab, batchOutcome.outcome, {
-        editorStore,
-      });
       return {
         ok: false,
         aborted: true,

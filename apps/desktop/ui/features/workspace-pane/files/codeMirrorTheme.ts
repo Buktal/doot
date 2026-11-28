@@ -110,171 +110,184 @@ const dootSyntaxHighlightStyle = HighlightStyle.define([
   },
 ]);
 
+// Semantic styles for the CodeMirror editor surface, gutters, selections, and brackets.
+const EDITOR_SURFACE_STYLES: Parameters<typeof EditorView.theme>[0] = {
+  "&": {
+    height: "100%",
+    backgroundColor: "var(--background)",
+    color: "var(--foreground)",
+    fontSize: "var(--code-font-size)",
+  },
+  "&.cm-focused": {
+    outline: "none",
+  },
+  ".cm-scroller": {
+    fontFamily: "var(--font-mono)",
+    fontVariantLigatures: "none",
+    lineHeight: "var(--code-line-height)",
+    overscrollBehavior: "contain",
+  },
+  ".cm-content": {
+    padding: "8px 0",
+    caretColor: "var(--editor-cursor)",
+  },
+  ".cm-cursor, .cm-dropCursor": {
+    borderLeftColor: "var(--editor-cursor)",
+  },
+  ".cm-gutters": {
+    backgroundColor: "var(--background)",
+    color: "var(--editor-gutter-foreground)",
+    borderRight: "1px solid var(--border-subtle)",
+    userSelect: "none",
+  },
+  ".cm-lineNumbers .cm-gutterElement": {
+    padding: "0 8px 0 12px",
+    minWidth: "36px",
+    fontVariantNumeric: "tabular-nums",
+  },
+  ".cm-foldGutter .cm-gutterElement": {
+    width: "14px",
+    color: "var(--editor-gutter-foreground)",
+  },
+  ".cm-activeLine": {
+    backgroundColor: "var(--editor-active-line)",
+  },
+  ".cm-activeLineGutter": {
+    backgroundColor: "var(--editor-active-line)",
+    color: "var(--foreground)",
+  },
+  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
+    {
+      backgroundColor: "var(--editor-selection)",
+    },
+  ".cm-selectionMatch": {
+    backgroundColor: "var(--find-highlight)",
+  },
+  ".cm-searchMatch": {
+    backgroundColor: "var(--find-highlight)",
+  },
+  ".cm-searchMatch.cm-searchMatch-selected": {
+    backgroundColor: "var(--find-highlight-active)",
+  },
+  "&.cm-focused .cm-matchingBracket, &.cm-focused .cm-nonmatchingBracket": {
+    backgroundColor: "var(--editor-matching-bracket)",
+    outline: "1px solid var(--border-hover)",
+  },
+};
+
+// Semantic styles for the built-in CodeMirror search panel and form controls.
+const SEARCH_PANEL_STYLES: Parameters<typeof EditorView.theme>[0] = {
+  ".cm-panels": {
+    backgroundColor: "var(--panel)",
+    color: "var(--foreground)",
+  },
+  ".cm-panels.cm-panels-top": {
+    borderBottom: "1px solid var(--border-subtle)",
+  },
+  ".cm-panels.cm-panels-bottom": {
+    borderTop: "1px solid var(--border-subtle)",
+  },
+  ".cm-panel.cm-search": {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: "6px",
+    padding: "6px 10px",
+    fontFamily: "var(--font-sans)",
+    fontSize: "var(--text-ui-sm)",
+  },
+  ".cm-panel.cm-search input, .cm-panel.cm-search button, .cm-panel.cm-search label":
+    {
+      margin: "0",
+    },
+  ".cm-panel.cm-search br": {
+    flexBasis: "100%",
+    height: "0",
+  },
+  ".cm-panel.cm-search .cm-textfield": {
+    flex: "1 1 140px",
+    minWidth: "0",
+  },
+  ".cm-panel.cm-search input[type=checkbox]": {
+    margin: "0",
+    accentColor: "var(--ring)",
+  },
+  ".cm-panel.cm-search label": {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    fontSize: "var(--text-ui-xs)",
+    color: "var(--muted-foreground)",
+  },
+  ".cm-textfield": {
+    height: "24px",
+    padding: "0 8px",
+    border: "1px solid var(--input-border)",
+    borderRadius: "6px",
+    backgroundColor: "var(--input)",
+    color: "var(--foreground)",
+    fontSize: "var(--text-ui-sm)",
+  },
+  ".cm-textfield:focus": {
+    outline: "none",
+    borderColor: "var(--ring)",
+  },
+  ".cm-button": {
+    height: "24px",
+    padding: "0 8px",
+    border: "1px solid var(--border)",
+    borderRadius: "6px",
+    backgroundImage: "none",
+    backgroundColor: "var(--surface)",
+    color: "var(--foreground)",
+    fontSize: "var(--text-ui-xs)",
+    cursor: "pointer",
+  },
+  ".cm-button:hover": {
+    backgroundColor: "var(--surface-hover)",
+  },
+  ".cm-panel.cm-search [name=close]": {
+    position: "static",
+    order: "-1",
+    marginLeft: "auto",
+    padding: "0 6px",
+    color: "var(--muted-foreground)",
+    fontSize: "var(--text-ui-base)",
+    lineHeight: "24px",
+    cursor: "pointer",
+  },
+};
+
+// Semantic styles for floating CodeMirror tooltips and autocomplete lists.
+const TOOLTIP_STYLES: Parameters<typeof EditorView.theme>[0] = {
+  ".cm-tooltip": {
+    border: "1px solid var(--border)",
+    borderRadius: "8px",
+    backgroundColor: "var(--popover)",
+    color: "var(--popover-foreground)",
+    overflow: "hidden",
+  },
+  ".cm-tooltip-autocomplete > ul": {
+    fontFamily: "var(--font-mono)",
+    fontSize: "var(--text-ui-sm)",
+  },
+  ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
+    backgroundColor: "var(--selected)",
+    color: "var(--foreground)",
+  },
+};
+
 // Builds the semantic CodeMirror 6 theme extension synchronized to Light or Dark mode.
 export function createDootCodeMirrorTheme(
   themeMode: ResolvedThemeMode,
 ): Extension {
-  const isDark = themeMode === "dark";
-
   const chromeTheme = EditorView.theme(
     {
-      "&": {
-        height: "100%",
-        backgroundColor: "var(--background)",
-        color: "var(--foreground)",
-        fontSize: "var(--code-font-size)",
-      },
-      "&.cm-focused": {
-        outline: "none",
-      },
-      ".cm-scroller": {
-        fontFamily: "var(--font-mono)",
-        fontVariantLigatures: "none",
-        lineHeight: "var(--code-line-height)",
-        overscrollBehavior: "contain",
-      },
-      ".cm-content": {
-        padding: "8px 0",
-        caretColor: "var(--editor-cursor)",
-      },
-      ".cm-cursor, .cm-dropCursor": {
-        borderLeftColor: "var(--editor-cursor)",
-      },
-      ".cm-gutters": {
-        backgroundColor: "var(--background)",
-        color: "var(--editor-gutter-foreground)",
-        borderRight: "1px solid var(--border-subtle)",
-        userSelect: "none",
-      },
-      ".cm-lineNumbers .cm-gutterElement": {
-        padding: "0 8px 0 12px",
-        minWidth: "36px",
-        fontVariantNumeric: "tabular-nums",
-      },
-      ".cm-foldGutter .cm-gutterElement": {
-        width: "14px",
-        color: "var(--editor-gutter-foreground)",
-      },
-      ".cm-activeLine": {
-        backgroundColor: "var(--editor-active-line)",
-      },
-      ".cm-activeLineGutter": {
-        backgroundColor: "var(--editor-active-line)",
-        color: "var(--foreground)",
-      },
-      "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
-        {
-          backgroundColor: "var(--editor-selection)",
-        },
-      ".cm-selectionMatch": {
-        backgroundColor: "var(--find-highlight)",
-      },
-      ".cm-searchMatch": {
-        backgroundColor: "var(--find-highlight)",
-      },
-      ".cm-searchMatch.cm-searchMatch-selected": {
-        backgroundColor: "var(--find-highlight-active)",
-      },
-      "&.cm-focused .cm-matchingBracket, &.cm-focused .cm-nonmatchingBracket": {
-        backgroundColor: "var(--editor-matching-bracket)",
-        outline: "1px solid var(--border-hover)",
-      },
-      ".cm-panels": {
-        backgroundColor: "var(--panel)",
-        color: "var(--foreground)",
-      },
-      ".cm-panels.cm-panels-top": {
-        borderBottom: "1px solid var(--border-subtle)",
-      },
-      ".cm-panels.cm-panels-bottom": {
-        borderTop: "1px solid var(--border-subtle)",
-      },
-      ".cm-panel.cm-search": {
-        display: "flex",
-        flexWrap: "wrap",
-        alignItems: "center",
-        gap: "6px",
-        padding: "6px 10px",
-        fontFamily: "var(--font-sans)",
-        fontSize: "var(--text-ui-sm)",
-      },
-      ".cm-panel.cm-search input, .cm-panel.cm-search button, .cm-panel.cm-search label":
-        {
-          margin: "0",
-        },
-      ".cm-panel.cm-search br": {
-        flexBasis: "100%",
-        height: "0",
-      },
-      ".cm-panel.cm-search .cm-textfield": {
-        flex: "1 1 140px",
-        minWidth: "0",
-      },
-      ".cm-panel.cm-search input[type=checkbox]": {
-        margin: "0",
-        accentColor: "var(--ring)",
-      },
-      ".cm-panel.cm-search label": {
-        display: "inline-flex",
-        alignItems: "center",
-        gap: "4px",
-        fontSize: "var(--text-ui-xs)",
-        color: "var(--muted-foreground)",
-      },
-      ".cm-textfield": {
-        height: "24px",
-        padding: "0 8px",
-        border: "1px solid var(--input-border)",
-        borderRadius: "6px",
-        backgroundColor: "var(--input)",
-        color: "var(--foreground)",
-        fontSize: "var(--text-ui-sm)",
-      },
-      ".cm-textfield:focus": {
-        outline: "none",
-        borderColor: "var(--ring)",
-      },
-      ".cm-button": {
-        height: "24px",
-        padding: "0 8px",
-        border: "1px solid var(--border)",
-        borderRadius: "6px",
-        backgroundImage: "none",
-        backgroundColor: "var(--surface)",
-        color: "var(--foreground)",
-        fontSize: "var(--text-ui-xs)",
-        cursor: "pointer",
-      },
-      ".cm-button:hover": {
-        backgroundColor: "var(--surface-hover)",
-      },
-      ".cm-panel.cm-search [name=close]": {
-        position: "static",
-        order: "-1",
-        marginLeft: "auto",
-        padding: "0 6px",
-        color: "var(--muted-foreground)",
-        fontSize: "var(--text-ui-base)",
-        lineHeight: "24px",
-        cursor: "pointer",
-      },
-      ".cm-tooltip": {
-        border: "1px solid var(--border)",
-        borderRadius: "8px",
-        backgroundColor: "var(--popover)",
-        color: "var(--popover-foreground)",
-        overflow: "hidden",
-      },
-      ".cm-tooltip-autocomplete > ul": {
-        fontFamily: "var(--font-mono)",
-        fontSize: "var(--text-ui-sm)",
-      },
-      ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
-        backgroundColor: "var(--selected)",
-        color: "var(--foreground)",
-      },
+      ...EDITOR_SURFACE_STYLES,
+      ...SEARCH_PANEL_STYLES,
+      ...TOOLTIP_STYLES,
     },
-    { dark: isDark },
+    { dark: themeMode === "dark" },
   );
 
   return [chromeTheme, syntaxHighlighting(dootSyntaxHighlightStyle)];

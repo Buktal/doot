@@ -9,6 +9,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   WORKSPACE_EDIT_MAX_BYTES,
+  WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
+  WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
   WORKSPACE_PREVIEW_MAX_BYTES,
 } from "@/agent/client";
 import type {
@@ -71,7 +73,11 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
     const transport: WorkspaceFileEditorTransport = {
       readWorkspaceFilePreview: async ({ relativePath }) => {
         const hit = disk.get(relativePath);
-        if (!hit) throw new Error("找不到指定的工作区文件或目录");
+        if (!hit) {
+          throw new Error(
+            `${WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE} 找不到指定的工作区文件或目录`,
+          );
+        }
         return { ...hit };
       },
       writeWorkspaceFile: async () => {
@@ -363,10 +369,14 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
     const transport: WorkspaceFileEditorTransport = {
       readWorkspaceFilePreview: async ({ relativePath }) => {
         if (diskState === "deleted") {
-          throw new Error("找不到指定的工作区文件或目录");
+          throw new Error(
+            `${WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE} 找不到指定的工作区文件或目录`,
+          );
         }
         if (diskState === "directory") {
-          throw new Error("目标路径不是文件");
+          throw new Error(
+            `${WORKSPACE_PATH_NOT_FILE_ERROR_CODE} 目标路径不是文件`,
+          );
         }
         return makeTextPreview(relativePath, diskContent, {
           revision: diskRev,
@@ -511,7 +521,11 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     const store = createWorkspaceFileEditorStore({
       readWorkspaceFilePreview: async ({ relativePath }) => {
         const hit = disk.get(relativePath);
-        if (!hit) throw new Error("找不到指定的工作区文件或目录");
+        if (!hit) {
+          throw new Error(
+            `${WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE} 找不到指定的工作区文件或目录`,
+          );
+        }
         return { ...hit };
       },
       writeWorkspaceFile: async () => {
@@ -662,6 +676,194 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     expect(loadingObserved.every((flag) => flag === false)).toBe(true);
 
     unsubStore();
+    controller.dispose();
+  });
+
+  test("discardTabChanges on a conflicted dirty tab adopts latest disk content instead of stale pre-conflict baseline", async () => {
+    let diskPreview: WorkspaceFilePreview = makeTextPreview(
+      "src/conflicted.ts",
+      "const version = 1;\n",
+      { revision: "rev-1" },
+    );
+    const store = createWorkspaceFileEditorStore({
+      readWorkspaceFilePreview: async () => ({ ...diskPreview }),
+      writeWorkspaceFile: async () => {
+        throw new Error("unexpected write");
+      },
+    });
+
+    await store.getState().openFileTab({
+      workspaceId: "ws-discard-conflict",
+      relativePath: "src/conflicted.ts",
+    });
+    store.getState().enterEditMode("ws-discard-conflict", "src/conflicted.ts");
+    store
+      .getState()
+      .updateDraftContent(
+        "ws-discard-conflict",
+        "src/conflicted.ts",
+        "const version = 999;\n",
+      );
+
+    // Disk advances externally to version = 2, triggering a text conflict.
+    diskPreview = makeTextPreview("src/conflicted.ts", "const version = 2;\n", {
+      revision: "rev-2",
+    });
+    await store.getState().recheckWorkspaceTabsFromDisk("ws-discard-conflict");
+    expect(
+      store.getState().byWorkspace["ws-discard-conflict"]?.tabs[0]?.conflict
+        ?.currentRevision,
+    ).toBe("rev-2");
+
+    // Discarding local edits MUST adopt version = 2 (rev-2), never stale version = 1.
+    await store
+      .getState()
+      .discardTabChanges("ws-discard-conflict", "src/conflicted.ts");
+    const afterTextDiscard =
+      store.getState().byWorkspace["ws-discard-conflict"]?.tabs[0];
+    expect(afterTextDiscard?.dirty).toBe(false);
+    expect(afterTextDiscard?.conflict).toBeNull();
+    expect(afterTextDiscard?.baseRevision).toBe("rev-2");
+    expect(afterTextDiscard?.baseContent).toBe("const version = 2;\n");
+    expect(afterTextDiscard?.draftContent).toBe("const version = 2;\n");
+
+    // Edit again and turn disk file into binary -> discarding MUST reload binary preview from disk.
+    store
+      .getState()
+      .updateDraftContent(
+        "ws-discard-conflict",
+        "src/conflicted.ts",
+        "const version = 1000;\n",
+      );
+    diskPreview = {
+      kind: "binary",
+      relativePath: "src/conflicted.ts",
+      byteLength: 512,
+      extension: "ts",
+      mimeType: "application/octet-stream",
+    };
+    await store.getState().recheckWorkspaceTabsFromDisk("ws-discard-conflict");
+    expect(
+      store.getState().byWorkspace["ws-discard-conflict"]?.tabs[0]?.conflict
+        ?.diskContent,
+    ).toEqual({ kind: "binary" });
+
+    await store
+      .getState()
+      .discardTabChanges("ws-discard-conflict", "src/conflicted.ts");
+    const afterBinaryDiscard =
+      store.getState().byWorkspace["ws-discard-conflict"]?.tabs[0];
+    expect(afterBinaryDiscard?.dirty).toBe(false);
+    expect(afterBinaryDiscard?.conflict).toBeNull();
+    expect(afterBinaryDiscard?.mode).toBe("preview");
+    expect(afterBinaryDiscard?.preview?.kind).toBe("binary");
+  });
+
+  test("keeps open/dirty tab watching & external recheck active while Files pane is hidden and clears watches once no tabs remain", async () => {
+    const disk = new Map<string, WorkspaceFilePreview>([
+      [
+        "deep/dirty.ts",
+        makeTextPreview("deep/dirty.ts", "orig\n", { revision: "rev-1" }),
+      ],
+    ]);
+    const store = createWorkspaceFileEditorStore({
+      readWorkspaceFilePreview: async ({ relativePath }) => {
+        const hit = disk.get(relativePath);
+        if (!hit) {
+          throw new Error(
+            `${WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE} 找不到指定的工作区文件或目录`,
+          );
+        }
+        return { ...hit };
+      },
+      writeWorkspaceFile: async () => {
+        throw new Error("unexpected write");
+      },
+    });
+
+    await store.getState().openFileTab({
+      workspaceId: "ws-hidden",
+      workspaceName: "HiddenPane",
+      relativePath: "deep/dirty.ts",
+    });
+    store.getState().enterEditMode("ws-hidden", "deep/dirty.ts");
+    store
+      .getState()
+      .updateDraftContent("ws-hidden", "deep/dirty.ts", "local edit\n");
+
+    let treeMounted = true;
+    const watchedSnapshots: Array<{
+      workspaceId: string | null;
+      relativeDirs: string[];
+    }> = [];
+    let emitWatchEvent:
+      | ((event: { workspaceId: string; relativeDirs: string[] }) => void)
+      | null = null;
+
+    const controller = createWorkspaceFileExternalSyncController({
+      workspaceId: "ws-hidden",
+      editorStore: store,
+      isTreeMounted: () => treeMounted,
+      getExpandedDirs: () =>
+        treeMounted ? new Set<string>(["src"]) : new Set<string>(),
+      watchDirectories: async (params) => {
+        watchedSnapshots.push({
+          workspaceId: params.workspaceId,
+          relativeDirs: [...params.relativeDirs],
+        });
+      },
+      subscribeDirectoriesChanged: async (listener) => {
+        emitWatchEvent = listener;
+        return () => {
+          emitWatchEvent = null;
+        };
+      },
+      subscribeWindowFocus: () => () => {},
+      subscribeTurnTerminal: () => () => {},
+    });
+
+    await controller.start();
+    // Mounted Files pane watches union of root + dirty parent dir + expanded dirs.
+    expect(watchedSnapshots.at(-1)).toEqual({
+      workspaceId: "ws-hidden",
+      relativeDirs: ["", "deep", "src"],
+    });
+
+    // Collapsing side pane or switching to Changes unmounts tree, falling back strictly to open/dirty tab parent dirs.
+    treeMounted = false;
+    await controller.syncWatchedDirs();
+    expect(watchedSnapshots.at(-1)).toEqual({
+      workspaceId: "ws-hidden",
+      relativeDirs: ["deep"],
+    });
+
+    // External modification while Files pane is hidden MUST still flag conflict for exit/update summaries!
+    disk.set(
+      "deep/dirty.ts",
+      makeTextPreview("deep/dirty.ts", "external\n", { revision: "rev-2" }),
+    );
+    emitWatchEvent?.({ workspaceId: "ws-hidden", relativeDirs: ["deep"] });
+    await controller.flushPendingRechecks();
+
+    const summary = store.getState().getUnsavedFileSummaries("ws-hidden");
+    expect(summary).toEqual([
+      {
+        workspaceId: "ws-hidden",
+        workspaceName: "HiddenPane",
+        relativePath: "deep/dirty.ts",
+        hasConflict: true,
+        missingOnDisk: false,
+      },
+    ]);
+
+    // Closing the last open tab while Files pane is hidden releases all watches cleanly.
+    store.getState().closeTab("ws-hidden", "deep/dirty.ts");
+    await controller.syncWatchedDirs();
+    expect(watchedSnapshots.at(-1)).toEqual({
+      workspaceId: null,
+      relativeDirs: [],
+    });
+
     controller.dispose();
   });
 });

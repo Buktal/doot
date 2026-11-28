@@ -152,6 +152,9 @@ const resources = {
         exitEditAction: "退出编辑",
         exitEditDirtyHint: "存在未保存修改，请先保存或放弃修改后再退出编辑",
         readOnlyOverEditLimitBadge: "仅只读（>2 MiB）",
+        overEditLimitBannerTitle: "文件超出 2 MiB 内置编辑上限，当前为只读预览",
+        overEditLimitBannerDescription:
+          "当前文件大小为 {{size}}（内置编辑上限 {{limit}}）。如需编辑，请使用外部应用打开。",
         loadingEditor: "正在加载代码编辑器…",
         savedNotice: "已保存 {{path}}",
         saveErrorTitle: "保存文件失败",
@@ -657,15 +660,15 @@ const resources = {
         unsavedDialogDescriptionOnly:
           "重启安装更新前可先保存全部未保存文件，或放弃未保存修改直接重启安装。",
         unsavedDialogTitleWithWork:
-          "仍有活跃任务与未保存文件，确认重启安装更新？",
+          "仍有在途轮次与未保存文件，确认重启安装更新？",
         unsavedDialogDescriptionWithWork:
-          "可先保存全部未保存文件后再安全停止会话并安装更新，或放弃未保存修改直接重启安装。",
+          "可先保存全部未保存文件后再安全停止在途轮次并安装更新，或放弃未保存修改直接重启安装。",
         unsavedReturnAction: "返回编辑",
         unsavedDiscardAndRestartAction: "放弃未保存修改并重启安装",
         unsavedSaveAndRestartAction: "全部保存并重启安装",
         unsavedSavingAction: "正在保存…",
         unsavedConfirmSummary:
-          "当前共有 {{turns}} 个活跃会话轮次、{{approvals}} 条待处理交互请求与 {{unsaved}} 个未保存文件。",
+          "当前共有 {{turns}} 个在途轮次、{{approvals}} 条待处理交互请求与 {{unsaved}} 个未保存文件。",
       },
       onboarding: {
         title: "连接本地 Coding Agent",
@@ -1045,9 +1048,9 @@ const resources = {
         unsavedOnlyTitle: "有未保存的文件修改，确认退出？",
         unsavedOnlyDescription:
           "退出前可先将全部未保存文件写入磁盘，或放弃未保存修改直接退出。",
-        unsavedWithWorkTitle: "仍有活跃任务与未保存文件，确认退出？",
+        unsavedWithWorkTitle: "仍有在途轮次与未保存文件，确认退出？",
         unsavedWithWorkDescription:
-          "可先保存全部未保存文件后再安全停止活跃会话并退出，或放弃未保存修改直接退出。",
+          "可先保存全部未保存文件后再安全停止在途轮次并退出，或放弃未保存修改直接退出。",
         unsavedReturnAction: "返回编辑",
         unsavedDiscardAndExitAction: "放弃未保存修改并退出",
         unsavedSaveAndExitAction: "全部保存后退出",
@@ -1641,6 +1644,10 @@ const resources = {
         exitEditDirtyHint:
           "Save or discard unsaved changes before exiting edit mode",
         readOnlyOverEditLimitBadge: "Read-only (>2 MiB)",
+        overEditLimitBannerTitle:
+          "Read-only preview (exceeds 2 MiB edit limit)",
+        overEditLimitBannerDescription:
+          "This file is {{size}} (in-app editing supports up to {{limit}}). Open it in an external app to edit.",
         loadingEditor: "Loading code editor…",
         savedNotice: "Saved {{path}}",
         saveErrorTitle: "Failed to save file",
