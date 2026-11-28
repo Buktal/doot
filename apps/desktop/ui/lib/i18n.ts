@@ -18,6 +18,13 @@ const resources = {
         toggleSidePane: "展开或收起右侧面板",
         toggleTerminal: "展开或收起底部终端",
         help: "帮助与关于",
+        helpMenuGuide: "安装与预览指南",
+        helpMenuReportBug: "反馈问题",
+        helpMenuFeatureIdeas: "功能建议",
+        helpMenuExportDiagnostics: "导出诊断包",
+        helpMenuCheckUpdates: "检查更新",
+        helpMenuOpenLogDir: "打开日志目录",
+        helpMenuAbout: "关于 Doot",
         minimize: "最小化窗口",
         maximize: "最大化窗口",
         restore: "还原窗口",
@@ -444,6 +451,10 @@ const resources = {
         releaseNotesSummary:
           "在 GitHub Releases 查看当前版本与历史版本的完整变更日志与签名安装包。",
         viewReleasesAction: "查看 GitHub Releases",
+        feedbackLabel: "问题反馈与建议",
+        feedbackSummary:
+          "遇到安装、Provider 或运行问题时，可附带 Doot 错误编号与脱敏诊断包提交反馈。",
+        reportBugAction: "反馈问题",
         autoCheckUpdatesLabel: "启动时自动检查更新",
         autoCheckUpdatesHint:
           "应用启动 15 秒后静默检查一次新版本，仅提示状态，绝不静默后台下载或打断当前工作。",
@@ -521,6 +532,7 @@ const resources = {
         errorFallbackMessage:
           "未改动现有安装。请检查网络连接后重试，或凭下方错误编号排查本地日志。",
         errorIdLabel: "Doot 错误编号",
+        reportIssueAction: "反馈问题",
         confirmActiveSummary:
           "当前共有 {{turns}} 个活跃会话轮次、{{approvals}} 条待处理交互请求。",
         confirmBackAction: "返回",
@@ -802,6 +814,10 @@ const resources = {
         close: "关闭",
         goToSettings: "前往设置",
         exportDiagnosticBundle: "导出诊断包",
+        copyVersionAria: "复制版本号 v{{version}}",
+        copyVersionTooltip: "点击复制版本号",
+        versionCopied: "已复制版本号",
+        reportBugAction: "反馈问题",
       },
       diagnostics: {
         dialogTitle: "导出离线诊断包",
@@ -838,6 +854,9 @@ const resources = {
         exportSavedTitle: "诊断包已离线保存",
         exportSavedDetail: "{{path}}（{{size}}）",
         exportSavedGeneric: "已写入本地 .zip 归档（{{size}}）。",
+        exportSavedAttachHint:
+          "提交问题前请先核对脱敏预览，并将已保存的 .zip 文件拖入 GitHub Issue 附件框。",
+        reportIssueOnGitHub: "前往 GitHub 反馈问题",
         exportCancelledNotice: "已取消保存，未写入任何文件。",
         exportFailedTitle: "保存诊断包失败",
         exportFailedFallback: "写入目标位置失败，请检查目录权限后重试。",
@@ -1069,6 +1088,7 @@ const resources = {
         failureViewDetails: "查看详情",
         failureCopyDiagnostics: "复制诊断信息",
         failureDiagnosticsCopied: "已复制诊断",
+        failureReportIssue: "反馈问题",
         failureRetryAction: "重试",
         failureModalTitle: "失败详情",
         failureModalDescription: "以下为经凭据脱敏后的原始错误上下文。",
@@ -1337,6 +1357,13 @@ const resources = {
         toggleSidePane: "Toggle right side pane",
         toggleTerminal: "Toggle bottom terminal",
         help: "Help & About",
+        helpMenuGuide: "Install & preview guide",
+        helpMenuReportBug: "Report a bug",
+        helpMenuFeatureIdeas: "Feature ideas",
+        helpMenuExportDiagnostics: "Export diagnostic bundle",
+        helpMenuCheckUpdates: "Check for updates",
+        helpMenuOpenLogDir: "Open log folder",
+        helpMenuAbout: "About Doot",
         minimize: "Minimize window",
         maximize: "Maximize window",
         restore: "Restore window",
@@ -1783,6 +1810,10 @@ const resources = {
         releaseNotesSummary:
           "Browse full changelogs and signed desktop installers for this and previous versions on GitHub Releases.",
         viewReleasesAction: "View GitHub Releases",
+        feedbackLabel: "Feedback & issues",
+        feedbackSummary:
+          "Report bugs with a Doot Error ID and redacted diagnostic bundle, or share ideas on GitHub.",
+        reportBugAction: "Report a bug",
         autoCheckUpdatesLabel: "Automatically check for updates on startup",
         autoCheckUpdatesHint:
           "Runs one quiet update check 15 seconds after launch. Never auto-downloads in the background or interrupts active work.",
@@ -1866,6 +1897,7 @@ const resources = {
         errorFallbackMessage:
           "Your current installation was not modified. Check your network and retry, or inspect local logs with the error ID below.",
         errorIdLabel: "Doot Error ID",
+        reportIssueAction: "Report issue",
         confirmActiveSummary:
           "{{turns}} active session turn(s) and {{approvals}} pending request(s) are still open.",
         confirmBackAction: "Back",
@@ -2165,6 +2197,10 @@ const resources = {
         close: "Close",
         goToSettings: "Open settings",
         exportDiagnosticBundle: "Export diagnostic bundle",
+        copyVersionAria: "Copy version v{{version}}",
+        copyVersionTooltip: "Click to copy version",
+        versionCopied: "Version copied",
+        reportBugAction: "Report a bug",
       },
       diagnostics: {
         dialogTitle: "Export Offline Diagnostic Bundle",
@@ -2203,6 +2239,9 @@ const resources = {
         exportSavedTitle: "Diagnostic bundle saved offline",
         exportSavedDetail: "{{path}} ({{size}})",
         exportSavedGeneric: "Saved local .zip archive ({{size}}).",
+        exportSavedAttachHint:
+          "Review the redacted archive before sharing, then drag and drop the saved .zip file into the GitHub issue form.",
+        reportIssueOnGitHub: "Report issue on GitHub",
         exportCancelledNotice: "Save cancelled. No file was written.",
         exportFailedTitle: "Failed to save diagnostic bundle",
         exportFailedFallback:
@@ -2443,6 +2482,7 @@ const resources = {
         failureViewDetails: "View details",
         failureCopyDiagnostics: "Copy diagnostics",
         failureDiagnosticsCopied: "Copied",
+        failureReportIssue: "Report issue",
         failureRetryAction: "Retry",
         failureModalTitle: "Failure details",
         failureModalDescription:

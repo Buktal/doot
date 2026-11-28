@@ -142,9 +142,13 @@ describe("AboutSettingsSectionView rendering across updater states", () => {
     );
 
     expect(html).toContain("v0.1.0");
+    expect(html).toContain("about-settings-copy-version-button");
+    expect(html).not.toContain("Early Preview");
     expect(html).toContain("NSIS");
     expect(html).toContain("当前已是最新版本");
     expect(html).toContain("查看 GitHub Releases");
+    expect(html).toContain("about-report-bug-button");
+    expect(html).toContain("反馈问题");
     expect(html).toContain("about-auto-check-updates-switch");
     expect(html).toContain('aria-checked="true"');
     expect(html).toContain("检查更新");
@@ -221,6 +225,8 @@ describe("AboutSettingsSectionView rendering across updater states", () => {
       }),
     );
     expect(errorHtml).toContain("about-update-error");
+    expect(errorHtml).toContain("about-update-error-report-issue");
+    expect(errorHtml).toContain("Report issue");
     expect(errorHtml).toContain("DOOT-CHK-500");
     expect(errorHtml).toContain("Manifest fetch timed out");
     expect(errorHtml).toContain("Retry check");
@@ -322,6 +328,10 @@ describe("SettingsView integrated About acceptance & SettingsSidebar About keywo
         }),
       ),
     );
+    expect(html).toContain("about-dialog-copy-version-button");
+    expect(html).toContain("about-dialog-report-bug-button");
+    expect(html).toContain("反馈问题");
+    expect(html).not.toContain("Early Preview");
     expect(html).toContain("about-dialog-export-diagnostic-bundle-button");
     expect(html).toContain("导出诊断包");
     expect(html).toContain("打开日志目录");

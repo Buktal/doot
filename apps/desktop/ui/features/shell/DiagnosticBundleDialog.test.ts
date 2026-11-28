@@ -265,6 +265,33 @@ describe("DiagnosticBundleDialogBody bilingual rendering", () => {
     expect(zhHtml).toContain("max_tokens");
     expect(zhHtml).toContain("diagnostic-bundle-export-saved");
     expect(zhHtml).toContain("~/Desktop/doot-diagnostics.zip");
+    expect(zhHtml).toContain("diagnostic-bundle-report-issue-button");
+    expect(zhHtml).toContain("前往 GitHub 反馈问题");
+    expect(zhHtml).toContain(".zip");
+
+    const enSavedHtml = await renderBody(
+      {
+        loading: false,
+        preview: truncatedPreview,
+        loadError: null,
+        activeExcerptPath: "manifest.json",
+        exportPhase: {
+          kind: "saved",
+          result: {
+            saved: true,
+            filePath: "~/Desktop/doot-diagnostics.zip",
+            bytesWritten: 4_096,
+            truncated: false,
+            includedEvents: 42,
+            omittedEvents: 0,
+          },
+        },
+      },
+      "en-US",
+    );
+    expect(enSavedHtml).toContain("diagnostic-bundle-report-issue-button");
+    expect(enSavedHtml).toContain("Report issue on GitHub");
+    expect(enSavedHtml).toContain("drag and drop the saved .zip file");
 
     const enCancelledHtml = await renderBody(
       {

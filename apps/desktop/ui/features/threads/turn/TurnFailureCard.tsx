@@ -5,6 +5,7 @@
 import {
   AlertCircle,
   AlertTriangle,
+  Bug,
   Check,
   Copy,
   FileText,
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { openExternalUrl } from "@/agent/shell";
 import type { FailureCategory, FailureDetail } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +23,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useShellStore } from "@/features/shell/shellStore";
+import { useUpdaterStore } from "@/features/updater";
+import { buildBugReportUrl } from "@/lib/feedbackLinks";
 import { useCopyFeedback } from "@/lib/useCopyFeedback";
 import { cn } from "@/lib/utils";
 import type { SearchTargetHighlight } from "../timeline/timelineModel";
@@ -78,6 +83,7 @@ interface TurnFailureCardProps {
   canRetry: boolean;
   retryDisabled: boolean;
   onRetry: () => void;
+  onReportIssue?: () => void;
   targetId?: string;
   searchHighlight?: SearchTargetHighlight;
 }
@@ -88,6 +94,7 @@ export function TurnFailureCard({
   canRetry,
   retryDisabled,
   onRetry,
+  onReportIssue,
   targetId,
   searchHighlight = "none",
 }: TurnFailureCardProps) {
@@ -117,6 +124,24 @@ export function TurnFailureCard({
       truncatedNotice: t("thread.failureDetailTruncatedNotice"),
     });
     void copyText(payload);
+  };
+
+  // Opens a privacy-safe prefilled GitHub bug report carrying only version, environment, area, and Doot Error ID.
+  const handleReportIssue = () => {
+    if (onReportIssue) {
+      onReportIssue();
+      return;
+    }
+    const { hostInfo } = useShellStore.getState();
+    const updateState = useUpdaterStore.getState().state;
+    const href = buildBugReportUrl({
+      version: updateState.currentVersion || hostInfo.version,
+      platform: hostInfo.platform,
+      packagingKind: updateState.packagingKind,
+      area: "Thread & Turn Execution",
+      errorId: detail.errorId,
+    });
+    void openExternalUrl(href);
   };
 
   return (
@@ -178,6 +203,18 @@ export function TurnFailureCard({
           onClick={handleCopyDiagnostics}
           testId="turn-failure-copy-button"
         />
+
+        <Button
+          type="button"
+          variant="secondary"
+          size="xs"
+          data-testid="turn-failure-report-issue-button"
+          onClick={handleReportIssue}
+          className="gap-1.5 text-ui-xs"
+        >
+          <Bug className="size-3" />
+          <span>{t("thread.failureReportIssue")}</span>
+        </Button>
 
         {canRetry && (
           <Button
