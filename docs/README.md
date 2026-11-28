@@ -34,6 +34,10 @@
 - [桌面打包与 CI 审计](research/desktop-packaging-and-ci-audit.md)
 - [Biome 配置与工程落地调研](research/biome-setup.md)
 
+## 运维
+
+- [发布、代码签名与坏版本撤回手册](operations/release-and-signing.md)
+
 ## 规划
 
 - [Doot 桌面端实施顺序](ROADMAP.md)
