@@ -41,11 +41,15 @@ pub fn is_native_inline_image(mime_type: &str) -> bool {
 /// Verifies that a canonical target path stays strictly inside `canonical_root` without matching sibling prefixes.
 /// Applies case-insensitive prefix matching on Windows while requiring a path separator boundary.
 pub fn is_within_canonical_root(canonical_root: &Path, candidate: &Path) -> bool {
-    if candidate.starts_with(canonical_root) {
-        return true;
+    #[cfg(not(windows))]
+    {
+        candidate.starts_with(canonical_root)
     }
     #[cfg(windows)]
     {
+        if candidate.starts_with(canonical_root) {
+            return true;
+        }
         let root_str = canonical_root
             .to_string_lossy()
             .trim_end_matches(['\\', '/'])
@@ -60,10 +64,6 @@ pub fn is_within_canonical_root(canonical_root: &Path, candidate: &Path) -> bool
         cand_str
             .strip_prefix(&root_str)
             .is_some_and(|rest| rest.starts_with('\\') || rest.starts_with('/'))
-    }
-    #[cfg(not(windows))]
-    {
-        false
     }
 }
 
