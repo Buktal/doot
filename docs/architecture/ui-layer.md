@@ -12,7 +12,7 @@ flowchart TD
     Agent -->|"Tauri IPC & Events"| Runtime["Tauri 宿主 / Rust Agent Runtime"]
 ```
 
-当前 UI 已落地 ZCode 风格的桌面壳、右侧兄弟圆角工作区面板（文件树、多类型只读预览与本地 Git 变更/Diff/分支/提交闭环）、主工作区底部可拖拽集成终端抽屉（多标签与 `@xterm/xterm` 纯视图）、离线脱敏诊断包预览导出弹窗、关于页与顶栏克制更新胶囊/更新弹窗（含启动延迟 15 秒静默检查与安全退出确认）、统一 `@pierre/diffs` `<CodeView>` 渲染、多实例 Provider 管理与一键安装设置页、五家内置首启引导、首页与输入区实例切换器、会话投影 store、虚拟列表、结构化轮次工作流、附件与工作区引用以及分级权限控制。
+当前 UI 已落地 ZCode 风格的桌面壳、右侧兄弟圆角工作区面板（可折叠文件树、多文件标签栏、多类型只读预览、按需懒加载 CodeMirror 6 文件编辑与并发冲突 Diff 解决、本地 Git 变更/Diff/分支/提交闭环）、未保存缓冲跨场景保护（关标签、切工作区、安全退出与自动更新重启）、主工作区底部可拖拽集成终端抽屉（多标签与 `@xterm/xterm` 纯视图）、离线脱敏诊断包预览导出弹窗、关于页与顶栏克制更新胶囊/更新弹窗（含启动延迟 15 秒静默检查与安全退出确认）、统一 `@pierre/diffs` `<CodeView>` 渲染、多实例 Provider 管理与一键安装设置页、五家内置首启引导、首页与输入区实例切换器、会话投影 store、虚拟列表、结构化轮次工作流、附件与工作区引用以及分级权限控制。
 
 三条主裁决，均与三个参考项目的同构实践对齐：
 
@@ -22,7 +22,7 @@ flowchart TD
 
 ## 后端边界（agent/）
 
-- `ui/agent/` 是 `@tauri-apps/api` 在 UI 内的唯一 import 目录：`client.ts` 与 `shell.ts` 通过 `transport.ts` 定义的 `AgentTransport` / `ShellTransport` seam 统一分发至 `tauri/`（生产 IPC）或 `preview/`（浏览器预览与单测适配器），覆盖工作区目录浏览、8 MiB 只读预览、受控外部打开/定位、本地 Git 读写、`onWorkspaceDirectoriesChanged` / `onGitChanged` 监听订阅、集成终端全套命令与 Channel 流式挂载（`attachTerminal` / `writeTerminal` / `resizeTerminal` 等）、默认终端 Shell 查询与选择器（`getTerminalShellInfo` / `pickTerminalShell`）、离线诊断包预览/导出（`previewDiagnosticBundle` / `exportDiagnosticBundle`）以及桌面自动更新控制面与状态事件订阅（`getUpdateState` / `checkForUpdates` / `downloadUpdate` / `installUpdateAndRestart` / `subscribeUpdateState`，监听 `doot://updater-state`）；`startup.ts` 负责启动就绪与未捕获故障上报。
+- `ui/agent/` 是 `@tauri-apps/api` 在 UI 内的唯一 import 目录：`client.ts` 与 `shell.ts` 通过 `transport.ts` 定义的 `AgentTransport` / `ShellTransport` seam 统一分发至 `tauri/`（生产 IPC）或 `preview/`（浏览器预览与单测适配器），覆盖工作区目录浏览、8 MiB 只读预览、2 MiB CAS 原子写盘（`writeWorkspaceFile`）、受控外部打开/定位、本地 Git 读写、`onWorkspaceDirectoriesChanged` / `onGitChanged` 监听订阅、未保存缓冲摘要同步（`syncUnsavedBuffers`）、集成终端全套命令与 Channel 流式挂载（`attachTerminal` / `writeTerminal` / `resizeTerminal` 等）、默认终端 Shell 查询与选择器（`getTerminalShellInfo` / `pickTerminalShell`）、离线诊断包预览/导出（`previewDiagnosticBundle` / `exportDiagnosticBundle`）以及桌面自动更新控制面与状态事件订阅（`getUpdateState` / `checkForUpdates` / `downloadUpdate` / `installUpdateAndRestart` / `subscribeUpdateState`，监听 `doot://updater-state`）；`startup.ts` 负责启动就绪与未捕获故障上报。
 - `installer.ts` 与 `antigravityAuth.ts` 分别封装一键安装/升级命令（订阅 `doot://provider-install-progress` 节流事件流）与 Antigravity 登录/登出/显式模型刷新控制面（订阅 `doot://antigravity-auth-event`），在浏览器预览和单测中提供无宿主回退。
 - `projection/`（出口 `projection/index.ts`）将订阅快照与增量事件（含动态 `CapabilitiesUpdated`）投影为只读线程视图状态，内部隐藏分页动作实现（`historyActions.ts`）。
 - `runtimeConstants.ts` 集中镜像 Rust 运行时容量上界与错误摘要；`types.ts` 只从 `@doot/contracts` 重导出，前端不手写 DTO。
@@ -32,11 +32,11 @@ flowchart TD
 
 ## 状态分层
 
-| 轨道      | 承载内容                                                                            | 落点                                      |
-| --------- | ----------------------------------------------------------------------------------- | ----------------------------------------- |
-| 订阅投影  | 线程快照、增量事件、会话时间线、动态协商能力、工作区/Git 监听变更及自动更新状态事件 | zustand 只读投影 store / 事件订阅桥       |
-| 请求响应  | Provider 实例探测、安装计划、模型与斜杠命令目录、工作区列表                         | react-query（缓存键按 `instanceId` 隔离） |
-| UI 临时态 | 输入草稿、面板开合、文件预览代次加载态、Git 变更/LRU Diff 缓存与弹窗草稿态          | 组件局部 state 或领域 zustand store       |
+| 轨道      | 承载内容                                                                                                                         | 落点                                      |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| 订阅投影  | 线程快照、增量事件、会话时间线、动态协商能力、工作区/Git 监听变更及自动更新状态事件                                              | zustand 只读投影 store / 事件订阅桥       |
+| 请求响应  | Provider 实例探测、安装计划、模型与斜杠命令目录、工作区列表                                                                      | react-query（缓存键按 `instanceId` 隔离） |
+| UI 临时态 | 输入草稿、面板开合、按工作区隔离的多文件标签/编辑缓冲（16 标签 / 16 MiB 预算）与未保存拦截态、Git 变更/LRU Diff 缓存与弹窗草稿态 | 组件局部 state 或领域 zustand store       |
 
 投影 store 的纪律（ZCode v4 同款契约，见 `D:\GitHub\ZCode\packages\ui\src\v4\conversationProjectionStore.ts` 文件头）：
 
@@ -55,7 +55,12 @@ flowchart TD
 
 - **ZCode 风格右侧兄弟圆角面板（`features/workspace-pane/WorkspaceSidePane.tsx`）**：以 `Resizable` 兄弟面板与主对话区并排渲染（独立 `rounded-xl` 容器），顶栏提供「文件 / 变更」双页签切换并在打开时承接 Win/Linux 窗口控制按钮；内部文件树/预览与变更列表/Diff 均按面板宽度在左右分栏与上下堆叠之间自适应切换。
 - **统一 `@pierre/diffs` `<CodeView>` 与 `highlights` 词法池（`components/code-view/`）**：只读代码预览（`type="file"`）与单文件 Diff（`type="diff"`）统一复用 `<CodeView>` 与引用计数的共享 `WorkerPoolManager`（`DiffWorkerPoolProvider.tsx`，`preferredHighlighter: "highlights"`，2–6 Vite Web Worker，监听根节点类变化同步 `pierre-light` / `pierre-dark` 主题，空闲 30 秒自动终止，`tokenizeMaxLineLength: 1_000`）；超过高行数阈值（`HIGH_LINE_COUNT_THRESHOLD`）时通过 `tokenizeMaxLength: 0` 关闭语法高亮而保留同一虚拟化视图，畸形补丁自动安全回退纯文本。
-- **懒加载文件树与多类型只读预览（`features/workspace-pane/files/`）**：`WorkspaceFileTree` 基于 `react-aria-components` `<Tree>` + `<Virtualizer>`（`ListLayout`）与 `material-icon-theme` 图标渲染单层懒加载目录（单目录上限 `2_000` 项并提示截断），`useWorkspaceFileTree` 同步非递归展开目录监听（上限 64 目录），支持路径搜索逐级展开定位与右键复制/外部打开/插入 `@` 引用；`WorkspaceFilePreviewPane` 经 `filePreviewStore` 以单调代次令牌取消过期在途请求，分流代码、高行文本、Markdown（渲染/源码）、安全 Base64 `<img>` SVG（绝不内联 SVG DOM）、静态位图、二进制卡片及超 8 MiB 256 KiB 前段截断横幅。
+- **懒加载文件树、多文件标签、可折叠全宽编辑与按需 CodeMirror 6（`features/workspace-pane/files/`）**：
+  - `WorkspaceFileTree` 基于 `react-aria-components` `<Tree>` + `<Virtualizer>`（`ListLayout`）与 `material-icon-theme` 图标渲染单层懒加载目录（单目录上限 `2_000` 项并提示截断）并标注未保存圆点，支持一键折叠文件树让预览/编辑区占满右侧面板 100% 宽度；`WorkspaceFileTabBar` 展示已打开文件图标、未保存圆点、冲突/缺失/保存错误标记与关闭按钮。
+  - `fileEditorStore`（纯内存按 `工作区` 隔离，不随同工作区切换 `线程` 或侧栏收起丢失）统一管理只读预览与编辑态，强制显形容量上界：单文件可编辑上限 **2 MiB**（超出 2 MiB、二进制与图片保持只读并提示外部打开；Markdown/SVG 需切至源码视图后进入编辑）、单工作区上限 **16 个标签**（满 16 个再打开新文件自动按 LRU 淘汰最久未访问干净标签；16 个全脏拒开并提示）与 **16 MiB** 未保存缓冲总预算（超出拒改/拒入编辑并回滚事务）。显式保存经 `WorkspaceFileSaveQueue` 按单文件严格串行落盘，保存失败保留草稿与光标并展示带 `Doot 错误编号` 的原地重试横幅。
+  - 点击「编辑」后经 `React.lazy` 独立分包按需加载 `CodeMirrorEditor` 与 `@codemirror/language-data`（绝不侵入首屏主包），通过 `codeMirrorBufferRegistry` 跨标签切换保留撤销栈与滚动快照，通过 `Compartment` 动态同步浅/深语义主题（`codeMirrorTheme.ts` 零裸色值）、自动换行与语言包；`codeMirrorUtils.ts` 确保 `Mod+S` 与 `Mod+F` 在中文 IME 组合态（`isComposing || keyCode === 229`）严格让步。
+  - `fileExternalSync.ts` 将「已展开目录 ∪ 已打开/脏缓冲文件父目录」（受 `MAX_WATCHED_DIRS = 64` 约束）同步至宿主监听，并叠加窗口获焦与 `轮次` 终态复检：干净缓冲无加载闪烁静默刷新；脏缓冲遇 Agent/外部修改保留双方内容并弹出 `WorkspaceFileConflictBanner`，支持原地展开复用统一 `<CodeView>` 的 `WorkspaceFileConflictDiffView` 对比后执行「采用磁盘版本」或「用我的修改覆盖磁盘」；磁盘文件被外部删除或替换为目录时保留内存草稿并弹出 `WorkspaceFilePathChangedBanner`（删除态支持「重新保存到原路径」或「放弃修改」，目录替换态仅允许放弃）。
+  - **跨场景未保存缓冲拦截闭环（`unsavedGuardStore.ts`、`UnsavedChangesDialog.tsx`、`unsavedBuffersSync.ts`、`lifecycleStore.ts`、`updaterStore.ts`）**：同工作区切换 `线程` 零打断；关闭脏标签、切换或移除含未保存缓冲的 `工作区` 时统一弹出三选项确认框（保存并继续 / 放弃并继续 / 取消）；`useUnsavedBuffersHostSync` 将未保存摘要去重串行同步至宿主，使安全退出（`ExitConfirmDialog`）与自动更新重启（`UpdateStatusDialog`）在零活跃 `轮次` 场景下同样拦截并列出受影响文件；「全部保存」过程中任一文件遇 CAS 冲突、路径变化或写入错误即中止当前导航/退出/更新，自动展开右侧文件面板并跳转聚焦至故障标签。
 - **本地 Git 变更、分支切换与手动提交闭环（`features/workspace-pane/changes/` & `features/git/`）**：
   - `GitChangeList` 基于 `@tanstack/react-virtual` 虚拟化展示未暂存（按冲突/修改/未跟踪分组）与已暂存列表，支持单文件与批量暂存/取消暂存及跨页签定位至文件树；`workspaceGitStore` 统一维护工作区 Git 快照、有界 LRU 单文件 Diff 缓存、代次取消与 `onGitChanged` 缓存失效。
   - `GitWorkflowHost` 在应用壳层常驻挂载创建分支弹窗（`GitCreateBranchDialog`）、切分支覆写冲突两步辅助提交弹窗（`GitBranchSwitchAssistDialog`）与手动本地提交弹窗（`GitCommitDialog`，混合改动默认 `stagedOnly`，提交失败完整保留输入草稿），避免弹出层关闭打断在途操作。
@@ -92,7 +97,7 @@ flowchart TD
 
 ## 样式与令牌
 
-- `apps/desktop/ui/App.css` 是语义色、界面字阶、Provider 语义色标（`--provider-accent-*`）、Git 状态语义色（`--git-added` / `--git-modified` / `--git-deleted`）、集成终端浅/深语义令牌（`--terminal-bg` / `--terminal-fg` / `--terminal-cursor*` / `--terminal-selection-*` / `--terminal-ansi-*`）与开发内容默认字号的唯一来源。base-nova 组件、多实例色标选择器、文件树、Git 变更行与集成终端统一引用这套静态令牌类。
+- `apps/desktop/ui/App.css` 是语义色、界面字阶、Provider 语义色标（`--provider-accent-*`）、Git 状态语义色（`--git-added` / `--git-modified` / `--git-deleted`）、CodeMirror 6 编辑器与语法高亮浅/深语义令牌（`--editor-*` / `--syntax-*`）、集成终端浅/深语义令牌（`--terminal-bg` / `--terminal-fg` / `--terminal-cursor*` / `--terminal-selection-*` / `--terminal-ansi-*`）与开发内容默认字号的唯一来源。base-nova 组件、多实例色标选择器、文件树、CodeMirror 6 编辑器、Git 变更行与集成终端统一引用这套静态令牌类。
 - 组件不得引入裸色值（如十六进制色值）或未登记的 Tailwind 调色板类，规则见 DESIGN.md，并由 `scripts/check-design-tokens.mjs`（`bun run check:design`）与 CI 自动校验。
 
 ## 参考项目对照

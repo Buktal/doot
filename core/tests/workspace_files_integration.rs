@@ -928,6 +928,129 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
         fs::metadata(ws_root.join("src/target.txt")).unwrap().len(),
         WORKSPACE_EDIT_MAX_BYTES
     );
+
+    // Exact 2 MiB & 2 MiB + 1 byte boundary with UTF-8 BOM (3 B) + CRLF expansion:
+    // Both exact 2 MiB and 2 MiB + 1 B remain non-truncated under the 8 MiB preview bound,
+    // while encoded write payload succeeds at exact 2 MiB and fails with WorkspaceFileTooLarge at 2 MiB + 1 B.
+    let mut bom_seed = vec![0xEF, 0xBB, 0xBF];
+    bom_seed.extend_from_slice(b"seed\r\n");
+    fs::write(ws_root.join("src/bom_limit.txt"), &bom_seed).unwrap();
+    let bom_rev0 = match runtime
+        .read_workspace_file_preview(ws.id, "src/bom_limit.txt".into())
+        .await
+        .unwrap()
+    {
+        WorkspaceFilePreview::Text {
+            revision,
+            has_utf8_bom,
+            line_ending,
+            ..
+        } => {
+            assert!(has_utf8_bom);
+            assert_eq!(line_ending, WorkspaceLineEnding::Crlf);
+            revision.unwrap()
+        }
+        other => panic!("expected Text preview for bom_limit.txt, got {other:?}"),
+    };
+
+    // 3 bytes BOM + (2 MiB - 5 bytes 'a') + "\r\n" (2 bytes) == exact 2 MiB (2,097,152 bytes).
+    let exact_bom_crlf_input = format!("{}\n", "a".repeat(WORKSPACE_EDIT_MAX_BYTES as usize - 5));
+    let exact_bom_res = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "src/bom_limit.txt".into(),
+            content: exact_bom_crlf_input.clone(),
+            expected_revision: Some(bom_rev0),
+            has_utf8_bom: true,
+            line_ending: WorkspaceLineEnding::Crlf,
+            force: false,
+            allow_create_if_missing: false,
+        })
+        .await
+        .unwrap();
+    let bom_rev1 = match exact_bom_res {
+        WorkspaceFileWriteResult::Saved {
+            revision,
+            byte_length,
+            has_utf8_bom,
+            line_ending,
+            ..
+        } => {
+            assert_eq!(byte_length, WORKSPACE_EDIT_MAX_BYTES);
+            assert!(has_utf8_bom);
+            assert_eq!(line_ending, WorkspaceLineEnding::Crlf);
+            revision
+        }
+        other => panic!("expected exact 2 MiB BOM+CRLF write to succeed, got {other:?}"),
+    };
+
+    // Adding 1 byte causes BOM+CRLF encoded payload to reach 2 MiB + 1 B -> rejected without clobbering disk,
+    // and a subsequent valid retry using unchanged `bom_rev1` succeeds cleanly.
+    let over_bom_crlf_input = format!("x{exact_bom_crlf_input}");
+    let over_bom_err = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "src/bom_limit.txt".into(),
+            content: over_bom_crlf_input,
+            expected_revision: Some(bom_rev1.clone()),
+            has_utf8_bom: true,
+            line_ending: WorkspaceLineEnding::Crlf,
+            force: false,
+            allow_create_if_missing: false,
+        })
+        .await
+        .unwrap_err();
+    assert!(matches!(over_bom_err, RuntimeError::WorkspaceFileTooLarge));
+    assert_eq!(
+        fs::metadata(ws_root.join("src/bom_limit.txt"))
+            .unwrap()
+            .len(),
+        WORKSPACE_EDIT_MAX_BYTES
+    );
+
+    let retry_ok = runtime
+        .write_workspace_file(WriteWorkspaceFileRequest {
+            workspace_id: ws.id,
+            relative_path: "src/bom_limit.txt".into(),
+            content: "recovered\n".into(),
+            expected_revision: Some(bom_rev1),
+            has_utf8_bom: true,
+            line_ending: WorkspaceLineEnding::Crlf,
+            force: false,
+            allow_create_if_missing: false,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(retry_ok, WorkspaceFileWriteResult::Saved { .. }));
+    assert_eq!(
+        fs::read(ws_root.join("src/bom_limit.txt")).unwrap(),
+        b"\xEF\xBB\xBFrecovered\r\n"
+    );
+
+    // Previewing a 2 MiB + 1 byte file still returns non-truncated Text (preview cap is 8 MiB)
+    // with `byte_length == WORKSPACE_EDIT_MAX_BYTES + 1` so UI gates Edit cleanly while keeping read-only preview.
+    fs::write(
+        ws_root.join("src/over_edit_preview.txt"),
+        vec![b'q'; WORKSPACE_EDIT_MAX_BYTES as usize + 1],
+    )
+    .unwrap();
+    match runtime
+        .read_workspace_file_preview(ws.id, "src/over_edit_preview.txt".into())
+        .await
+        .unwrap()
+    {
+        WorkspaceFilePreview::Text {
+            byte_length,
+            truncated,
+            revision,
+            ..
+        } => {
+            assert!(!truncated);
+            assert_eq!(byte_length, WORKSPACE_EDIT_MAX_BYTES + 1);
+            assert!(revision.is_some());
+        }
+        other => panic!("expected non-truncated Text preview for 2 MiB + 1 B file, got {other:?}"),
+    }
 }
 
 /// Verifies CAS optimistic locking (conflict returns structured disk state and preserves disk,
