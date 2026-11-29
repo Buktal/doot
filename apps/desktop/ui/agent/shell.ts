@@ -1,7 +1,7 @@
 /**
  * Desktop shell facade: settings, host diagnostics info, native pickers, window controls, menu events, and exit/recovery lifecycle.
  * Consumes single-source host and runtime contracts from `@doot/contracts`.
- * Delegates host calls across the `ShellTransport` seam to either the Tauri desktop adapter or browser-preview adapter.
+ * Delegates host calls across the `ShellTransport` seam to the Tauri desktop adapter (or scoped per-test overrides).
  */
 import {
   type ActiveTurnSummary,
@@ -34,7 +34,6 @@ import {
 import { isTauri } from "@tauri-apps/api/core";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { classifyExternalUrl } from "@/lib/externalUrl";
-import { previewShellAdapter } from "./preview";
 import { tauriShellAdapter } from "./tauri/shellAdapter";
 import {
   getShellTransportOverride,
@@ -449,12 +448,9 @@ export function isDesktopHost(): boolean {
   return isTauri();
 }
 
-// Resolves the concrete ShellTransport adapter, honoring per-test overrides first.
+// Resolves the active ShellTransport adapter, honoring per-test overrides first.
 function resolveShellTransport(): ShellTransport {
-  return (
-    getShellTransportOverride() ??
-    (isTauri() ? tauriShellAdapter : previewShellAdapter)
-  );
+  return getShellTransportOverride() ?? tauriShellAdapter;
 }
 
 // Reads current persisted desktop settings from the host or browser fallback.

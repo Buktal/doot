@@ -18,11 +18,17 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
+  type DesktopUpdateInstallOutcome,
   type DesktopUpdateState,
+  type RuntimeExitSummary,
+  type UnsavedFileBufferSummary,
   WORKSPACE_EDIT_MAX_BYTES,
   WORKSPACE_PREVIEW_MAX_BYTES,
   type Workspace,
+  type WorkspaceDirectoriesChangedEvent,
   type WorkspaceFilePreview,
+  type WorkspaceFileWriteResult,
+  type WriteWorkspaceFileRequest,
 } from "@doot/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -35,24 +41,16 @@ import {
 } from "@/agent/client";
 import { CommandFailure } from "@/agent/errors";
 import {
-  emitPreviewWorkspaceDirectoriesChanged,
-  getPreviewUnsavedBuffers,
-  getPreviewWatchedWorkspaceDirs,
-  resetPreviewRuntimeData,
-  resetPreviewSettings,
-  resetPreviewUpdaterState,
-  seedPreviewRuntimeData,
-  seedPreviewUpdateState,
-  seedPreviewWorkspaceFilePreviews,
-  seedPreviewWorkspaceFiles,
-  setPreviewUpdaterHandlers,
-  setPreviewWriteWorkspaceFileHandler,
-} from "@/agent/preview";
-import {
   requestAppExit,
   subscribeExitPrompt,
   syncUnsavedBuffers,
 } from "@/agent/shell";
+import {
+  createCommandFailure,
+  createEventChannel,
+  installTestTransports,
+  resetTestTransports,
+} from "@/agent/testing";
 import { resolveCodeViewThemeName } from "@/components/code-view/codeViewModel";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
@@ -209,38 +207,229 @@ async function renderMarkup(
   );
 }
 
-// Seeds preview runtime workspaces and file previews for end-to-end acceptance runs.
-function seedAcceptanceWorkspaces(
-  filesByWorkspace: Record<string, Record<string, WorkspaceFilePreview>>,
-): void {
-  seedPreviewRuntimeData({
-    workspaces: [WORKSPACE_ALPHA, WORKSPACE_BETA],
-    threads: [],
-    snapshots: {},
-  });
-  for (const ws of [WORKSPACE_ALPHA, WORKSPACE_BETA]) {
-    const fileMap = filesByWorkspace[ws.id];
-    if (!fileMap) continue;
-    seedPreviewWorkspaceFiles(
-      ws.path,
-      Object.keys(fileMap).map((relativePath) => ({
-        relativePath,
-        label: relativePath.split("/").pop() ?? relativePath,
-        kind: "file" as const,
-      })),
-    );
-    seedPreviewWorkspaceFilePreviews(ws.path, fileMap);
+// Computes a deterministic hex revision fingerprint for an in-memory text preview.
+function computeTestFileRevision(
+  content: string,
+  hasUtf8Bom: boolean,
+  lineEnding: "lf" | "crlf",
+): string {
+  let hash = 2166136261;
+  const material = `${hasUtf8Bom ? "bom:" : "nobom:"}${lineEnding}:${content}`;
+  for (let i = 0; i < material.length; i += 1) {
+    hash ^= material.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
   }
+  return hash.toString(16).padStart(8, "0").repeat(8);
 }
 
-afterEach(async () => {
-  setPreviewWriteWorkspaceFileHandler(null);
-  resetPreviewRuntimeData();
-  resetPreviewSettings();
-  resetPreviewUpdaterState();
+// Creates a scoped per-test in-memory file, watcher, exit, and updater transport harness.
+function createStep18Harness(
+  initialFilesByWorkspace: Record<string, Record<string, WorkspaceFilePreview>>,
+) {
+  const encoder = new TextEncoder();
+  const filesByWorkspace = new Map<string, Map<string, WorkspaceFilePreview>>();
+  let watchedDirs: { workspaceId: string | null; relativeDirs: string[] } = {
+    workspaceId: null,
+    relativeDirs: [],
+  };
+  let unsavedBuffers: UnsavedFileBufferSummary[] = [];
+  let writeOverride:
+    | ((
+        request: WriteWorkspaceFileRequest,
+        fallback: (
+          req: WriteWorkspaceFileRequest,
+        ) => Promise<WorkspaceFileWriteResult>,
+      ) => Promise<WorkspaceFileWriteResult>)
+    | null = null;
+  let installUpdateOverride:
+    | ((options?: {
+        confirmed?: boolean;
+      }) => Promise<DesktopUpdateInstallOutcome>)
+    | null = null;
+
+  const dirsChangedChannel =
+    createEventChannel<WorkspaceDirectoriesChangedEvent>();
+  const exitPromptChannel = createEventChannel<RuntimeExitSummary>();
+
+  // Normalizes a text preview so every stored text file has a deterministic CAS revision.
+  const normalizePreview = (
+    preview: WorkspaceFilePreview,
+  ): WorkspaceFilePreview => {
+    if (preview.kind !== "text" || preview.revision !== null) {
+      return preview;
+    }
+    return {
+      ...preview,
+      revision: computeTestFileRevision(
+        preview.content,
+        preview.hasUtf8Bom,
+        preview.lineEnding,
+      ),
+    };
+  };
+
+  // Replaces the seeded file map for one workspace during a test run.
+  const setWorkspaceFiles = (
+    workspaceId: string,
+    fileMap: Record<string, WorkspaceFilePreview>,
+  ): void => {
+    const next = new Map<string, WorkspaceFilePreview>();
+    for (const [relPath, preview] of Object.entries(fileMap)) {
+      next.set(relPath, normalizePreview(preview));
+    }
+    filesByWorkspace.set(workspaceId, next);
+  };
+
+  for (const [workspaceId, fileMap] of Object.entries(
+    initialFilesByWorkspace,
+  )) {
+    setWorkspaceFiles(workspaceId, fileMap);
+  }
+
+  // Executes default in-memory optimistic-locked write semantics matching Rust bounds.
+  const defaultWrite = async (
+    request: WriteWorkspaceFileRequest,
+  ): Promise<WorkspaceFileWriteResult> => {
+    const wsMap =
+      filesByWorkspace.get(request.workspaceId) ??
+      new Map<string, WorkspaceFilePreview>();
+    filesByWorkspace.set(request.workspaceId, wsMap);
+
+    const normalizedContent =
+      request.lineEnding === "crlf"
+        ? request.content.replace(/\r?\n/g, "\r\n")
+        : request.content.replace(/\r\n/g, "\n");
+    const totalBytes =
+      encoder.encode(normalizedContent).byteLength +
+      (request.hasUtf8Bom ? 3 : 0);
+    if (totalBytes > WORKSPACE_EDIT_MAX_BYTES) {
+      throw createCommandFailure(
+        "workspace_file_too_large",
+        "File exceeds 2 MiB edit limit",
+      );
+    }
+
+    const existing = wsMap.get(request.relativePath);
+    if (!existing && !request.allowCreateIfMissing) {
+      return {
+        kind: "path_changed",
+        relativePath: request.relativePath,
+        reason: "deleted",
+      };
+    }
+    if (
+      existing &&
+      existing.kind === "text" &&
+      !request.force &&
+      request.expectedRevision !== null &&
+      existing.revision !== request.expectedRevision
+    ) {
+      return {
+        kind: "conflict",
+        relativePath: request.relativePath,
+        currentRevision: existing.revision ?? "",
+        currentByteLength: existing.byteLength,
+        currentModifiedUnixMs: existing.modifiedUnixMs,
+        diskContent: {
+          kind: "text",
+          content: existing.content,
+          hasUtf8Bom: existing.hasUtf8Bom,
+          lineEnding: existing.lineEnding,
+        },
+      };
+    }
+
+    const revision = computeTestFileRevision(
+      normalizedContent,
+      request.hasUtf8Bom,
+      request.lineEnding,
+    );
+    const updated = makeTextPreview(request.relativePath, normalizedContent, {
+      byteLength: totalBytes,
+      hasUtf8Bom: request.hasUtf8Bom,
+      lineEnding: request.lineEnding,
+      revision,
+      modifiedUnixMs: Date.now(),
+    });
+    wsMap.set(request.relativePath, updated);
+    return {
+      kind: "saved",
+      relativePath: request.relativePath,
+      revision,
+      byteLength: totalBytes,
+      modifiedUnixMs: updated.modifiedUnixMs,
+      hasUtf8Bom: request.hasUtf8Bom,
+      lineEnding: request.lineEnding,
+    };
+  };
+
+  installTestTransports({
+    agent: {
+      readWorkspaceFilePreview: async ({ workspaceId, relativePath }) => {
+        const hit = filesByWorkspace.get(workspaceId)?.get(relativePath);
+        if (!hit) {
+          throw createCommandFailure(
+            "workspace_entry_not_found",
+            `Missing workspace file: ${relativePath}`,
+          );
+        }
+        return hit;
+      },
+      writeWorkspaceFile: async (request) => {
+        if (writeOverride) {
+          return writeOverride(request, defaultWrite);
+        }
+        return defaultWrite(request);
+      },
+      watchWorkspaceDirectories: async ({ workspaceId, relativeDirs }) => {
+        watchedDirs = {
+          workspaceId,
+          relativeDirs: [...new Set(relativeDirs)],
+        };
+      },
+      onWorkspaceDirectoriesChanged: dirsChangedChannel.subscribe,
+    },
+    shell: {
+      syncUnsavedBuffers: async (buffers) => {
+        unsavedBuffers = [...buffers];
+      },
+      subscribeExitPrompt: exitPromptChannel.subscribe,
+      requestAppExit: async () => {
+        exitPromptChannel.emit({
+          shuttingDown: false,
+          activeTurns: [],
+          pendingInteractions: [],
+          unsavedFiles: [...unsavedBuffers],
+        });
+      },
+      cancelAppExit: async () => {},
+      installUpdateAndRestart: async (options) => {
+        if (!installUpdateOverride) {
+          throw new Error("installUpdateAndRestart override not configured");
+        }
+        return installUpdateOverride(options);
+      },
+    },
+  });
+
+  return {
+    setWorkspaceFiles,
+    emitDirsChanged: dirsChangedChannel.emit,
+    getWatchedDirs: () => watchedDirs,
+    getUnsavedBuffers: () => unsavedBuffers,
+    setWriteOverride: (handler: typeof writeOverride) => {
+      writeOverride = handler;
+    },
+    setInstallUpdateAndRestart: (handler: typeof installUpdateOverride) => {
+      installUpdateOverride = handler;
+    },
+  };
+}
+
+afterEach(() => {
+  resetTestTransports();
   resetUpdaterStoreForTesting();
   useWorkspaceFileEditorStore.getState().resetForTests();
-  await syncUnsavedBuffers([]);
   useLifecycleStore.setState({
     exitPrompt: null,
     exitSettling: false,
@@ -262,7 +451,7 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
   test("Normal: preview -> Edit -> BOM/CRLF preservation + Markdown/SVG source gate -> explicit Save", async () => {
     expect(WORKSPACE_EDIT_MAX_BYTES).toBe(TWO_MIB);
 
-    seedAcceptanceWorkspaces({
+    createStep18Harness({
       [WORKSPACE_ALPHA.id]: {
         "src/bom_crlf.ts": makeTextPreview(
           "src/bom_crlf.ts",
@@ -349,7 +538,7 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
   });
 
   test("Interrupted / Save-Failed + Retry: preserves draft & Error ID on write failure and recovers on retry", async () => {
-    seedAcceptanceWorkspaces({
+    const harness = createStep18Harness({
       [WORKSPACE_ALPHA.id]: {
         "src/retry.ts": makeTextPreview(
           "src/retry.ts",
@@ -359,7 +548,7 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
     });
 
     let failOnce = true;
-    setPreviewWriteWorkspaceFileHandler(async (request) => {
+    harness.setWriteOverride(async (request, fallback) => {
       if (failOnce) {
         failOnce = false;
         throw new CommandFailure({
@@ -368,8 +557,8 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
           message: "文件为只读或被占用，写入失败",
         });
       }
-      setPreviewWriteWorkspaceFileHandler(null);
-      return writeWorkspaceFile(request);
+      harness.setWriteOverride(null);
+      return fallback(request);
     });
 
     const store = createWorkspaceFileEditorStore({
@@ -425,7 +614,7 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
     const exact2MBomEdited = `y${exact2MBomBody.slice(1)}`;
     const over2MContent = "c".repeat(TWO_MIB + 1);
 
-    seedAcceptanceWorkspaces({
+    createStep18Harness({
       [WORKSPACE_ALPHA.id]: {
         "data/exact_2m.txt": makeTextPreview(
           "data/exact_2m.txt",
@@ -575,7 +764,7 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
 
 describe("Step 18 Four-Category 16-Tab & 16 MiB Dirty-Buffer Budget Matrix", () => {
   test("Normal: multi-tab switching + collapsed file tree full-width editing renders without tree split", async () => {
-    seedAcceptanceWorkspaces({
+    createStep18Harness({
       [WORKSPACE_ALPHA.id]: {
         "src/one.ts": makeTextPreview("src/one.ts", "export const one = 1;\n"),
         "src/two.ts": makeTextPreview("src/two.ts", "export const two = 2;\n"),
@@ -631,7 +820,7 @@ describe("Step 18 Four-Category 16-Tab & 16 MiB Dirty-Buffer Budget Matrix", () 
       const path = `src/tab-${String(i).padStart(2, "0")}.ts`;
       fixtures[path] = makeTextPreview(path, `export const id = ${i};\n`);
     }
-    seedAcceptanceWorkspaces({ [WORKSPACE_ALPHA.id]: fixtures });
+    const tabHarness = createStep18Harness({ [WORKSPACE_ALPHA.id]: fixtures });
 
     const store = createWorkspaceFileEditorStore({
       readWorkspaceFilePreview,
@@ -722,7 +911,7 @@ describe("Step 18 Four-Category 16-Tab & 16 MiB Dirty-Buffer Budget Matrix", () 
         { byteLength: TWO_MIB },
       );
     }
-    seedAcceptanceWorkspaces({ [WORKSPACE_BETA.id]: budgetFixtures });
+    tabHarness.setWorkspaceFiles(WORKSPACE_BETA.id, budgetFixtures);
     const budgetStore = createWorkspaceFileEditorStore({
       readWorkspaceFilePreview,
       writeWorkspaceFile,
@@ -894,7 +1083,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
   test("handles concurrent Agent + user edit conflict preserving both versions, inline CodeView Diff, Adopt Disk & Force Overwrite", async () => {
     const initialContent =
       "export const owner = 'initial';\nexport const n = 1;\n";
-    seedAcceptanceWorkspaces({
+    const harness = createStep18Harness({
       [WORKSPACE_ALPHA.id]: {
         "src/shared.ts": makeTextPreview("src/shared.ts", initialContent),
         "nested/clean.ts": makeTextPreview(
@@ -951,11 +1140,11 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
     await controller.start();
 
     // Unexpanded parent dirs (`src`, `nested`) are watched alongside root `""`.
-    expect(getPreviewWatchedWorkspaceDirs().relativeDirs).toContain("src");
-    expect(getPreviewWatchedWorkspaceDirs().relativeDirs).toContain("nested");
+    expect(harness.getWatchedDirs().relativeDirs).toContain("src");
+    expect(harness.getWatchedDirs().relativeDirs).toContain("nested");
 
     // Agent writes both files on disk concurrently while user holds dirty draft in src/shared.ts.
-    seedPreviewWorkspaceFilePreviews(WORKSPACE_ALPHA.path, {
+    harness.setWorkspaceFiles(WORKSPACE_ALPHA.id, {
       "nested/clean.ts": makeTextPreview(
         "nested/clean.ts",
         "export const c = 2;\n",
@@ -967,7 +1156,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
     });
 
     // Watcher notification reloads clean tab silently; turn terminal detects dirty conflict.
-    emitPreviewWorkspaceDirectoriesChanged({
+    harness.emitDirsChanged({
       workspaceId: WORKSPACE_ALPHA.id,
       relativeDirs: ["nested"],
     });
@@ -1058,7 +1247,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
         "src/shared.ts",
         "export const owner = 'user-final';\nexport const n = 3;\n",
       );
-    seedPreviewWorkspaceFilePreviews(WORKSPACE_ALPHA.path, {
+    harness.setWorkspaceFiles(WORKSPACE_ALPHA.id, {
       "nested/clean.ts": makeTextPreview(
         "nested/clean.ts",
         "export const c = 2;\n",
@@ -1090,7 +1279,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
   });
 
   test("recovers from external delete/rename (recreate vs discard) and directory replacement", async () => {
-    seedAcceptanceWorkspaces({
+    const harness = createStep18Harness({
       [WORKSPACE_ALPHA.id]: {
         "src/ephemeral.ts": makeTextPreview(
           "src/ephemeral.ts",
@@ -1119,7 +1308,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       );
 
     // External delete/rename removes file from disk.
-    seedPreviewWorkspaceFilePreviews(WORKSPACE_ALPHA.path, {});
+    harness.setWorkspaceFiles(WORKSPACE_ALPHA.id, {});
     await store
       .getState()
       .recheckWorkspaceTabsFromDisk(WORKSPACE_ALPHA.id, ["src/ephemeral.ts"]);
@@ -1151,7 +1340,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
         "src/ephemeral.ts",
         "export const keep = 99;\n",
       );
-    seedPreviewWorkspaceFilePreviews(WORKSPACE_ALPHA.path, {});
+    harness.setWorkspaceFiles(WORKSPACE_ALPHA.id, {});
     await store
       .getState()
       .recheckWorkspaceTabsFromDisk(WORKSPACE_ALPHA.id, ["src/ephemeral.ts"]);
@@ -1165,7 +1354,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
   });
 
   test("preserves buffers on same-workspace thread switch and guards dirty tab close, workspace switch, safe exit, and auto-update restart with conflict-abort jump", async () => {
-    seedAcceptanceWorkspaces({
+    const harness = createStep18Harness({
       [WORKSPACE_ALPHA.id]: {
         "src/a.ts": makeTextPreview("src/a.ts", "export const a = 1;\n"),
         "src/conflict.ts": makeTextPreview(
@@ -1213,7 +1402,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
           .updateDraftContent(WORKSPACE_ALPHA.id, path, draft);
       }
       await hostSync.flushNow();
-      expect(getPreviewUnsavedBuffers().map((f) => f.relativePath)).toEqual([
+      expect(harness.getUnsavedBuffers().map((f) => f.relativePath)).toEqual([
         "src/a.ts",
         "src/conflict.ts",
       ]);
@@ -1251,7 +1440,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       expect(guardStore.getState().prompt).toBeNull();
 
       // 3. Cross-workspace switch intercepts; simulate external conflict on src/conflict.ts -> Save-all aborts and jumps to src/conflict.ts!
-      seedPreviewWorkspaceFilePreviews(WORKSPACE_ALPHA.path, {
+      harness.setWorkspaceFiles(WORKSPACE_ALPHA.id, {
         "src/a.ts": makeTextPreview("src/a.ts", "export const a = 1;\n"),
         "src/conflict.ts": makeTextPreview(
           "src/conflict.ts",
@@ -1329,32 +1518,29 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       // 5. Auto-update restart with ZERO active turns + unsaved src/conflict.ts intercepts;
       //    Save all & restart aborts on conflict & jumps to offending tab; Discard & restart proceeds.
       const downloadedState = makeDownloadedUpdateState();
-      seedPreviewUpdateState(downloadedState);
       useUpdaterStore.setState({ state: downloadedState, dialogOpen: true });
       let confirmedInstalls = 0;
-      setPreviewUpdaterHandlers({
-        installUpdateAndRestart: async (options) => {
-          if (options?.confirmed) {
-            confirmedInstalls += 1;
-            return {
-              kind: "started",
-              state: { ...downloadedState, status: "installing" },
-            };
-          }
-          const unsaved = editorStore.getState().getUnsavedFileSummaries();
+      harness.setInstallUpdateAndRestart(async (options) => {
+        if (options?.confirmed) {
+          confirmedInstalls += 1;
           return {
-            kind: "needs_confirmation",
-            activeTurns: 0,
-            pendingApprovals: 0,
-            unsavedFiles: unsaved.length,
-            summary: {
-              shuttingDown: false,
-              activeTurns: [],
-              pendingInteractions: [],
-              unsavedFiles: unsaved,
-            },
+            kind: "started",
+            state: { ...downloadedState, status: "installing" },
           };
-        },
+        }
+        const unsaved = editorStore.getState().getUnsavedFileSummaries();
+        return {
+          kind: "needs_confirmation",
+          activeTurns: 0,
+          pendingApprovals: 0,
+          unsavedFiles: unsaved.length,
+          summary: {
+            shuttingDown: false,
+            activeTurns: [],
+            pendingInteractions: [],
+            unsavedFiles: unsaved,
+          },
+        };
       });
 
       const updateGate = await useUpdaterStore

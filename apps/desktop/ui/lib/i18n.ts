@@ -14,6 +14,13 @@ const resources = {
         name: "Doot",
         tagline: "本地 Coding Agent 工作台",
       },
+      desktopHost: {
+        eyebrow: "仅限桌面端",
+        title: "请在 Doot 桌面应用中运行",
+        description:
+          "Doot 需要本地桌面宿主访问文件系统、Git 仓库、集成终端与本机 Agent CLI，不支持在普通浏览器标签页中运行。",
+        devHint: "本地开发请使用桌面宿主命令启动：",
+      },
       titlebar: {
         toggleSidebar: "展开或收起侧栏",
         toggleSidePane: "展开或收起右侧面板",
@@ -807,7 +814,6 @@ const resources = {
         statusUnavailable: "环境未就绪",
         statusChecking: "检测中",
         statusDisabled: "已禁用",
-        previewUnavailable: "本地 CLI 探测仅在桌面端运行时可用。",
         recheck: "重新检测",
         recheckAll: "全部重新检测",
         probing: "检测中…",
@@ -1573,6 +1579,13 @@ const resources = {
       app: {
         name: "Doot",
         tagline: "Local Coding Agent Workbench",
+      },
+      desktopHost: {
+        eyebrow: "Desktop Only",
+        title: "Desktop App Required",
+        description:
+          "Doot relies on the native desktop host to access local workspaces, Git repositories, integrated terminals, and local Agent CLIs. Plain browser tabs are not supported.",
+        devHint: "For local development, launch the desktop host with:",
       },
       titlebar: {
         toggleSidebar: "Toggle sidebar",
@@ -2407,8 +2420,6 @@ const resources = {
         statusUnavailable: "Unavailable",
         statusChecking: "Checking",
         statusDisabled: "Disabled",
-        previewUnavailable:
-          "Local CLI probing is available only inside the desktop runtime.",
         recheck: "Re-check",
         recheckAll: "Re-check all",
         probing: "Checking…",

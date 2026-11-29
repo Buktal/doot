@@ -9,9 +9,7 @@ import type {
   ProviderAuthStatus,
   ProviderCatalogSnapshot,
 } from "@doot/contracts";
-import { isTauri } from "@tauri-apps/api/core";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { previewShellAdapter } from "./preview";
 import { tauriShellAdapter } from "./tauri/shellAdapter";
 import { getShellTransportOverride, type ShellTransport } from "./transport";
 
@@ -59,10 +57,7 @@ export function isAntigravityAuthEvent(
 
 // Resolves the active ShellTransport for Antigravity auth commands and event subscriptions.
 function resolveAuthTransport(): ShellTransport {
-  return (
-    getShellTransportOverride() ??
-    (isTauri() ? tauriShellAdapter : previewShellAdapter)
-  );
+  return getShellTransportOverride() ?? tauriShellAdapter;
 }
 
 // Starts an in-app Google OAuth login flow for one configured Antigravity instance.

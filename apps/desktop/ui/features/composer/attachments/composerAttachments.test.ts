@@ -14,12 +14,15 @@ import type {
   TurnAttachmentMeta,
 } from "@doot/contracts";
 import {
-  emitPreviewDragDropEvent,
-  resetPreviewRuntimeData,
-  setPreviewPickAttachmentsHandler,
-  setPreviewStageAttachmentHandler,
-} from "@/agent/preview";
-import { pickAttachments, subscribeDragDrop } from "@/agent/shell";
+  pickAttachments,
+  subscribeDragDrop,
+  type WindowDragDropEvent,
+} from "@/agent/shell";
+import {
+  createEventChannel,
+  installTestTransports,
+  resetTestTransports,
+} from "@/agent/testing";
 import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
 import { UserMessageRow } from "@/features/threads/turn/TurnMessageRows";
 import { MAX_CACHED_THREADS } from "@/lib/utils";
@@ -51,10 +54,8 @@ async function flushAsync(ms = 20): Promise<void> {
 }
 
 afterEach(() => {
-  setPreviewStageAttachmentHandler(null);
-  setPreviewPickAttachmentsHandler(null);
   useComposerAttachmentStore.getState().resetAll();
-  resetPreviewRuntimeData();
+  resetTestTransports();
 });
 
 describe("attachmentModel sorting, thresholds, limits, and provider warnings", () => {
@@ -172,40 +173,45 @@ describe("composerAttachmentStore concurrency, cancellation, retry, paste, and h
     let failFirstOnce = true;
     const resolvers: Array<() => void> = [];
 
-    setPreviewStageAttachmentHandler(async ({ stagingId, input }) => {
-      activeNow += 1;
-      maxObservedConcurrency = Math.max(maxObservedConcurrency, activeNow);
-      await new Promise<void>((resolve) => {
-        resolvers.push(resolve);
-      });
-      activeNow -= 1;
+    installTestTransports({
+      agent: {
+        stageAttachment: async ({ input, stagingId }) => {
+          activeNow += 1;
+          maxObservedConcurrency = Math.max(maxObservedConcurrency, activeNow);
+          await new Promise<void>((resolve) => {
+            resolvers.push(resolve);
+          });
+          activeNow -= 1;
 
-      if (
-        input.kind === "localFile" &&
-        input.path.endsWith("flaky.log") &&
-        failFirstOnce
-      ) {
-        failFirstOnce = false;
-        throw new Error("模拟读取失败");
-      }
+          if (
+            input.kind === "localFile" &&
+            input.path.endsWith("flaky.log") &&
+            failFirstOnce
+          ) {
+            failFirstOnce = false;
+            throw new Error("模拟读取失败");
+          }
 
-      return {
-        id: stagingId ?? `pending-${crypto.randomUUID()}`,
-        fileName:
-          input.kind === "localFile"
-            ? (input.path.split(/[\\/]/).pop() ?? "file")
-            : "file",
-        mimeType:
-          input.kind === "localFile" && input.path.endsWith(".png")
-            ? "image/png"
-            : "text/plain",
-        sizeBytes: 2048,
-        source: input.source,
-        thumbnailDataUrl:
-          input.kind === "localFile" && input.path.endsWith(".png")
-            ? TINY_PNG_DATA_URL
-            : null,
-      } satisfies StagedAttachment;
+          return {
+            id: stagingId ?? `pending-${crypto.randomUUID()}`,
+            fileName:
+              input.kind === "localFile"
+                ? (input.path.split(/[\\/]/).pop() ?? "file")
+                : "file",
+            mimeType:
+              input.kind === "localFile" && input.path.endsWith(".png")
+                ? "image/png"
+                : "text/plain",
+            sizeBytes: 2048,
+            source: input.source,
+            thumbnailDataUrl:
+              input.kind === "localFile" && input.path.endsWith(".png")
+                ? TINY_PNG_DATA_URL
+                : null,
+          } satisfies StagedAttachment;
+        },
+        cancelStagedAttachment: async () => {},
+      },
     });
 
     const store = useComposerAttachmentStore.getState();
@@ -269,6 +275,26 @@ describe("composerAttachmentStore concurrency, cancellation, retry, paste, and h
   });
 
   test("converts >= 15 KiB pasted text to .txt attachment, rejects >8 files, and supports Home-to-Thread handoff", async () => {
+    installTestTransports({
+      agent: {
+        stageAttachment: async ({ input, stagingId }) => ({
+          id: stagingId ?? `pending-${crypto.randomUUID()}`,
+          fileName:
+            input.kind === "localFile"
+              ? (input.path.split(/[\\/]/).pop() ?? "file")
+              : (input.fileName ?? "file.txt"),
+          mimeType:
+            input.kind === "inlineBytes"
+              ? (input.mimeType ?? "text/plain")
+              : "text/plain",
+          sizeBytes: 16_384,
+          source: input.source,
+          thumbnailDataUrl: null,
+        }),
+        cancelStagedAttachment: async () => {},
+      },
+    });
+
     const bigText = "line-of-logs\n".repeat(1500);
     expect(shouldConvertPastedTextToAttachment(bigText)).toBe(true);
 
@@ -311,8 +337,14 @@ describe("composerAttachmentStore concurrency, cancellation, retry, paste, and h
     ).toBe(MAX_TURN_ATTACHMENTS);
   });
 
-  test("bridges native picker and OS drag-drop events cleanly across preview shell transport", async () => {
-    setPreviewPickAttachmentsHandler(async () => ["/tmp/a.png", "/tmp/b.pdf"]);
+  test("bridges native picker and OS drag-drop events cleanly across shell transport", async () => {
+    const dragDropChannel = createEventChannel<WindowDragDropEvent>();
+    installTestTransports({
+      shell: {
+        pickAttachments: async () => ["/tmp/a.png", "/tmp/b.pdf"],
+        subscribeDragDrop: dragDropChannel.subscribe,
+      },
+    });
     const picked = await pickAttachments();
     expect(picked).toEqual(["/tmp/a.png", "/tmp/b.pdf"]);
 
@@ -320,7 +352,7 @@ describe("composerAttachmentStore concurrency, cancellation, retry, paste, and h
     const unlisten = await subscribeDragDrop((event) => {
       if (event.type === "drop") observed.push(...event.paths);
     });
-    emitPreviewDragDropEvent({
+    dragDropChannel.emit({
       type: "drop",
       paths: ["/tmp/dropped.md"],
       position: { x: 10, y: 10 },
@@ -330,6 +362,22 @@ describe("composerAttachmentStore concurrency, cancellation, retry, paste, and h
   });
 
   test("bounds activeStagingByScope to 0 on completion and prunes evicted scopeErrors past LRU cap", async () => {
+    installTestTransports({
+      agent: {
+        stageAttachment: async ({ input, stagingId }) => ({
+          id: stagingId ?? `pending-${crypto.randomUUID()}`,
+          fileName:
+            input.kind === "localFile"
+              ? (input.path.split(/[\\/]/).pop() ?? "file")
+              : (input.fileName ?? "file.txt"),
+          mimeType: "text/plain",
+          sizeBytes: 128,
+          source: input.source,
+          thumbnailDataUrl: null,
+        }),
+        cancelStagedAttachment: async () => {},
+      },
+    });
     const store = useComposerAttachmentStore.getState();
 
     // Stage across MAX_CACHED_THREADS + 6 distinct scopes with an error attached to every scope.

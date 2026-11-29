@@ -1,7 +1,7 @@
 /**
- * Agent Runtime facade selecting the active `AgentTransport` adapter once (Tauri IPC vs browser preview).
+ * Agent Runtime facade delegating desktop runtime calls to the Tauri IPC adapter.
  * Production UI modules consume runtime operations here and Rust-generated contracts/constants from `@doot/contracts`;
- * preview test seeders live separately in `./preview`.
+ * automated tests inject isolated per-test stubs via `./testing`.
  */
 import type {
   ArchivedThreadsQuery,
@@ -52,10 +52,7 @@ import type {
   WorkspaceReferenceValidation,
   WriteWorkspaceFileRequest,
 } from "@doot/contracts";
-import { isTauri } from "@tauri-apps/api/core";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { previewAgentAdapter } from "./preview";
-import { BROWSER_PREVIEW_UNAVAILABLE_REASON } from "./runtimeConstants";
 import { tauriAgentAdapter } from "./tauri/agentAdapter";
 import {
   type AgentTransport,
@@ -64,18 +61,11 @@ import {
   type ThreadSubscriptionHandle,
 } from "./transport";
 
-export {
-  BROWSER_PREVIEW_UNAVAILABLE_REASON,
-  type TerminalAttachmentHandle,
-  type ThreadSubscriptionHandle,
-};
+export type { TerminalAttachmentHandle, ThreadSubscriptionHandle };
 
-// Resolves the concrete AgentTransport adapter, honoring per-test overrides first.
+// Resolves the active AgentTransport adapter, honoring per-test overrides first.
 function resolveAgentTransport(): AgentTransport {
-  return (
-    getAgentTransportOverride() ??
-    (isTauri() ? tauriAgentAdapter : previewAgentAdapter)
-  );
+  return getAgentTransportOverride() ?? tauriAgentAdapter;
 }
 
 // Lists all registered runtime providers and their authoritative capability declarations.

@@ -11,21 +11,49 @@ import {
   watchWorkspaceDirectories,
 } from "@/agent/client";
 import {
-  emitPreviewWorkspaceDirectoriesChanged,
-  getPreviewWatchedWorkspaceDirs,
-  resetPreviewRuntimeData,
-} from "@/agent/preview";
+  createCommandFailure,
+  createEventChannel,
+  installTestTransports,
+  resetTestTransports,
+} from "@/agent/testing";
 import {
   insertWorkspaceReferenceIntoActiveComposer,
   registerActiveComposerReferenceInserter,
 } from "@/features/composer/composerReferenceBridge";
 
 afterEach(() => {
-  resetPreviewRuntimeData();
+  resetTestTransports();
 });
 
 describe("expanded-directory watcher transport & composer bridge", () => {
   test("tracks watched expanded directories, rejects boundary violations, and delivers change events", async () => {
+    let watched: { workspaceId: string | null; relativeDirs: string[] } = {
+      workspaceId: null,
+      relativeDirs: [],
+    };
+    const dirChannel = createEventChannel<WorkspaceDirectoriesChangedEvent>();
+
+    installTestTransports({
+      agent: {
+        onWorkspaceDirectoriesChanged: dirChannel.subscribe,
+        watchWorkspaceDirectories: async ({ workspaceId, relativeDirs }) => {
+          for (const dir of relativeDirs) {
+            const segments = dir.split(/[\\/]/);
+            if (segments.includes("..") || segments.includes(".git")) {
+              throw createCommandFailure(
+                "invalid_workspace_reference",
+                `Invalid directory path: ${dir}`,
+              );
+            }
+          }
+          watched = {
+            workspaceId,
+            relativeDirs: [...new Set(relativeDirs)],
+          };
+        },
+      },
+    });
+
     const received: WorkspaceDirectoriesChangedEvent[] = [];
     const unlisten = await onWorkspaceDirectoriesChanged((event) => {
       received.push(event);
@@ -35,12 +63,12 @@ describe("expanded-directory watcher transport & composer bridge", () => {
       workspaceId: "ws-1",
       relativeDirs: ["", "src", "src/components", "src"],
     });
-    expect(getPreviewWatchedWorkspaceDirs()).toEqual({
+    expect(watched).toEqual({
       workspaceId: "ws-1",
       relativeDirs: ["", "src", "src/components"],
     });
 
-    emitPreviewWorkspaceDirectoriesChanged({
+    dirChannel.emit({
       workspaceId: "ws-1",
       relativeDirs: ["src"],
     });
@@ -69,7 +97,7 @@ describe("expanded-directory watcher transport & composer bridge", () => {
       workspaceId: null,
       relativeDirs: [],
     });
-    expect(getPreviewWatchedWorkspaceDirs()).toEqual({
+    expect(watched).toEqual({
       workspaceId: null,
       relativeDirs: [],
     });

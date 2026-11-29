@@ -13,11 +13,7 @@ import type {
   GitCommitResult,
   GitStatusSnapshot,
 } from "@doot/contracts";
-import {
-  resetPreviewGitState,
-  resetPreviewRuntimeData,
-  seedPreviewGitState,
-} from "@/agent/preview";
+import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import {
   createGitWorkflowStore,
   type GitWorkflowTransport,
@@ -50,6 +46,7 @@ function makeSnapshot(
   overrides?: {
     staged?: GitChangeEntry[];
     unstaged?: GitChangeEntry[];
+    operationInProgress?: "merge" | "rebase" | "cherry_pick" | "revert" | null;
     writeLeaseBusy?: boolean;
     userName?: string | null;
     userEmail?: string | null;
@@ -85,7 +82,7 @@ function makeSnapshot(
         overrides?.userEmail !== undefined
           ? overrides.userEmail
           : "tester@doot.local",
-      operationInProgress: null,
+      operationInProgress: overrides?.operationInProgress ?? null,
       writeLeaseBusy: overrides?.writeLeaseBusy ?? false,
     },
     staged,
@@ -94,8 +91,7 @@ function makeSnapshot(
 }
 
 afterEach(() => {
-  resetPreviewGitState();
-  resetPreviewRuntimeData();
+  resetTestTransports();
 });
 
 describe("gitWorkflowStore", () => {
@@ -453,25 +449,45 @@ describe("gitWorkflowStore", () => {
     const receivedRequests: GitCommitRequest[] = [];
     let shouldFailCommit = true;
 
-    seedPreviewGitState("ws-commit", {
-      staged: [
-        makeEntry({
-          path: "src/staged.ts",
-          kind: "modified",
-          staged: true,
-          additions: 5,
-          deletions: 1,
+    const commitSnapshot: GitStatusSnapshot = {
+      ...makeSnapshot("main", {
+        staged: [
+          makeEntry({
+            path: "src/staged.ts",
+            kind: "modified",
+            staged: true,
+            additions: 5,
+            deletions: 1,
+          }),
+        ],
+        unstaged: [
+          makeEntry({
+            path: "src/unstaged.ts",
+            kind: "modified",
+            staged: false,
+            additions: 3,
+            deletions: 0,
+          }),
+        ],
+      }),
+      workspaceId: "ws-commit",
+    };
+
+    installTestTransports({
+      agent: {
+        getGitStatus: async () => commitSnapshot,
+        getGitDiff: async ({ path, scope }) => ({
+          path,
+          scope,
+          patch: "",
+          oldContent: null,
+          newContent: null,
+          isBinary: false,
+          truncated: false,
+          byteLength: 0,
+          limitBytes: 8 * 1024 * 1024,
         }),
-      ],
-      unstaged: [
-        makeEntry({
-          path: "src/unstaged.ts",
-          kind: "modified",
-          staged: false,
-          additions: 3,
-          deletions: 0,
-        }),
-      ],
+      },
     });
 
     const gitStore = createWorkspaceGitStore();
@@ -549,9 +565,30 @@ describe("gitWorkflowStore", () => {
 
   test("blocks write mutations under active write lease and resets dialog state on workspace switch", async () => {
     const errors: Array<string | null> = [];
-    seedPreviewGitState("ws-busy", {
-      summary: { writeLeaseBusy: true, currentBranch: "main" },
-      staged: [makeEntry({ path: "src/a.ts", kind: "modified", staged: true })],
+    const busySnapshot: GitStatusSnapshot = {
+      ...makeSnapshot("main", {
+        writeLeaseBusy: true,
+        staged: [
+          makeEntry({ path: "src/a.ts", kind: "modified", staged: true }),
+        ],
+      }),
+      workspaceId: "ws-busy",
+    };
+    installTestTransports({
+      agent: {
+        getGitStatus: async () => busySnapshot,
+        getGitDiff: async ({ path, scope }) => ({
+          path,
+          scope,
+          patch: "",
+          oldContent: null,
+          newContent: null,
+          isBinary: false,
+          truncated: false,
+          byteLength: 0,
+          limitBytes: 8 * 1024 * 1024,
+        }),
+      },
     });
     const gitStore = createWorkspaceGitStore();
     await gitStore.getState().bindWorkspace("ws-busy");
@@ -725,14 +762,43 @@ describe("gitWorkflowStore", () => {
   });
 
   test("sets localized commitErrorKey for conflicts_present and operation_in_progress guards", async () => {
-    seedPreviewGitState("ws-conflict", {
-      unstaged: [
-        makeEntry({
-          path: "src/conflict.ts",
-          kind: "conflicted",
-          conflicted: true,
+    const conflictSnapshot: GitStatusSnapshot = {
+      ...makeSnapshot("main", {
+        unstaged: [
+          makeEntry({
+            path: "src/conflict.ts",
+            kind: "conflicted",
+            conflicted: true,
+          }),
+        ],
+      }),
+      workspaceId: "ws-conflict",
+    };
+    const rebaseSnapshot: GitStatusSnapshot = {
+      ...makeSnapshot("main", {
+        operationInProgress: "rebase",
+        staged: [
+          makeEntry({ path: "src/a.ts", kind: "modified", staged: true }),
+        ],
+      }),
+      workspaceId: "ws-rebase",
+    };
+    installTestTransports({
+      agent: {
+        getGitStatus: async (workspaceId) =>
+          workspaceId === "ws-rebase" ? rebaseSnapshot : conflictSnapshot,
+        getGitDiff: async ({ path, scope }) => ({
+          path,
+          scope,
+          patch: "",
+          oldContent: null,
+          newContent: null,
+          isBinary: false,
+          truncated: false,
+          byteLength: 0,
+          limitBytes: 8 * 1024 * 1024,
         }),
-      ],
+      },
     });
     const gitStore = createWorkspaceGitStore();
     await gitStore.getState().bindWorkspace("ws-conflict");
@@ -745,10 +811,6 @@ describe("gitWorkflowStore", () => {
       "git.errorConflictsPresent",
     );
 
-    seedPreviewGitState("ws-rebase", {
-      summary: { operationInProgress: "rebase" },
-      staged: [makeEntry({ path: "src/a.ts", kind: "modified", staged: true })],
-    });
     await gitStore.getState().bindWorkspace("ws-rebase");
     workflowStore.getState().openCommitDialog();
     workflowStore.getState().setCommitMessage("chore: during rebase");

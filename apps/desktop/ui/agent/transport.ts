@@ -95,7 +95,7 @@ export interface TerminalAttachmentHandle {
   detach: () => Promise<void>;
 }
 
-/** Transport seam satisfied by both the Tauri IPC adapter and the in-memory browser-preview adapter. */
+/** Transport seam satisfied by the Tauri IPC adapter and scoped per-test transport stubs. */
 export interface AgentTransport {
   listProviders(): Promise<ProviderDescription[]>;
   probeProvider(settings: ProviderSettings): Promise<ProviderStatus>;

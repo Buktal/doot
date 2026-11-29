@@ -21,11 +21,7 @@ import type {
   Turn,
   WorkspaceReference,
 } from "@doot/contracts";
-import {
-  resetPreviewRuntimeData,
-  seedPreviewWorkspaceFiles,
-  setPreviewStageAttachmentHandler,
-} from "@/agent/preview";
+import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
 import { useShellStore } from "@/features/shell/shellStore";
 import {
@@ -97,9 +93,8 @@ async function flushAsync(ms = 25): Promise<void> {
 }
 
 afterEach(() => {
-  setPreviewStageAttachmentHandler(null);
   useComposerAttachmentStore.getState().resetAll();
-  resetPreviewRuntimeData();
+  resetTestTransports();
   const state = useShellStore.getState();
   for (const id of Object.keys(state.threadDrafts)) {
     useShellStore.getState().clearThreadEphemeralState(id);
@@ -181,29 +176,34 @@ describe("Step 12 Acceptance Matrix — Attachments (Normal / Interrupted / At-l
     // Interrupted: mid-stage cancel + simulated failure followed by manual retry succeeding.
     let failOnce = true;
     const gates: Array<() => void> = [];
-    setPreviewStageAttachmentHandler(async ({ stagingId, input }) => {
-      await new Promise<void>((resolve) => {
-        gates.push(resolve);
-      });
-      if (
-        input.kind === "localFile" &&
-        input.path.endsWith("transient.log") &&
-        failOnce
-      ) {
-        failOnce = false;
-        throw new Error("Transient I/O error");
-      }
-      return {
-        id: stagingId ?? `pending-${crypto.randomUUID()}`,
-        fileName:
-          input.kind === "localFile"
-            ? (input.path.split(/[\\/]/).pop() ?? "file")
-            : "file",
-        mimeType: "text/plain",
-        sizeBytes: 512,
-        source: input.source,
-        thumbnailDataUrl: null,
-      } satisfies StagedAttachment;
+    installTestTransports({
+      agent: {
+        stageAttachment: async ({ input, stagingId }) => {
+          await new Promise<void>((resolve) => {
+            gates.push(resolve);
+          });
+          if (
+            input.kind === "localFile" &&
+            input.path.endsWith("transient.log") &&
+            failOnce
+          ) {
+            failOnce = false;
+            throw new Error("Transient I/O error");
+          }
+          return {
+            id: stagingId ?? `pending-${crypto.randomUUID()}`,
+            fileName:
+              input.kind === "localFile"
+                ? (input.path.split(/[\\/]/).pop() ?? "file")
+                : "file",
+            mimeType: "text/plain",
+            sizeBytes: 512,
+            source: input.source,
+            thumbnailDataUrl: null,
+          } satisfies StagedAttachment;
+        },
+        cancelStagedAttachment: async () => {},
+      },
     });
 
     const store = useComposerAttachmentStore.getState();
@@ -249,19 +249,46 @@ describe("Step 12 Acceptance Matrix — Attachments (Normal / Interrupted / At-l
 describe("Step 12 Acceptance Matrix — Invalid References & Plain-Text @ Exemption", () => {
   test("blocks missing, out_of_workspace, and unreadable refs, unblocks on remove, and exempts plain text @", async () => {
     const workspace = "/repo";
-    seedPreviewWorkspaceFiles(
-      workspace,
-      [
-        { relativePath: "src/app.ts", label: "app.ts", kind: "file" },
-        { relativePath: "src", label: "src", kind: "directory" },
-        {
-          relativePath: "src/unreadable.ts",
-          label: "unreadable.ts",
-          kind: "file",
-        },
-      ],
-      { "src/unreadable.ts": "unreadable" },
-    );
+    installTestTransports({
+      agent: {
+        validateWorkspaceReferences: async ({ references }) =>
+          references.map((reference) => {
+            if (
+              reference.relativePath === "src/app.ts" ||
+              reference.relativePath === "src"
+            ) {
+              return {
+                relativePath: reference.relativePath,
+                valid: true,
+                kind: reference.kind,
+                issue: null,
+              };
+            }
+            if (reference.relativePath.startsWith("..")) {
+              return {
+                relativePath: reference.relativePath,
+                valid: false,
+                kind: null,
+                issue: "out_of_workspace",
+              };
+            }
+            if (reference.relativePath === "src/unreadable.ts") {
+              return {
+                relativePath: reference.relativePath,
+                valid: false,
+                kind: null,
+                issue: "unreadable",
+              };
+            }
+            return {
+              relativePath: reference.relativePath,
+              valid: false,
+              kind: null,
+              issue: "missing",
+            };
+          }),
+      },
+    });
 
     // Plain-text email addresses never trigger `@` completion.
     expect(extractActiveMentionTrigger("user@example.com")).toBeNull();
@@ -533,6 +560,20 @@ describe("Step 12 Acceptance Matrix — Permissions, Slash, Shortcuts, Narrow Co
     expect(measureComposerToolbarOverflow(root)).toBe(0);
 
     // Home -> Thread handoff keeps exact idempotent turnId + attachments + rich draft on retry.
+    installTestTransports({
+      agent: {
+        stageAttachment: async ({ input, stagingId }) => ({
+          id: stagingId ?? `pending-${crypto.randomUUID()}`,
+          fileName:
+            input.kind === "inlineBytes" ? input.fileName : "pasted.txt",
+          mimeType: "text/plain",
+          sizeBytes: 16_000,
+          source: input.source,
+          thumbnailDataUrl: null,
+        }),
+        cancelStagedAttachment: async () => {},
+      },
+    });
     useComposerAttachmentStore
       .getState()
       .enqueueOversizedText(HOME_ATTACHMENT_SCOPE, "x".repeat(16_000));

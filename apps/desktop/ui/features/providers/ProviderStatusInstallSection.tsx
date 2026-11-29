@@ -21,7 +21,6 @@ import {
   Terminal,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { BROWSER_PREVIEW_UNAVAILABLE_REASON } from "@/agent/client";
 import { isTerminalInstallStage } from "@/agent/installer";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -106,10 +105,7 @@ export function ProviderStatusInstallSection({
   const [copiedManual, copyManual] = useCopyFeedback();
   const badge = readinessBadgeSpec(active.readiness.kind);
 
-  const errorText =
-    active.readiness.errorReason === BROWSER_PREVIEW_UNAVAILABLE_REASON
-      ? t("provider.previewUnavailable")
-      : active.readiness.errorReason;
+  const errorText = active.readiness.errorReason;
 
   const taskInFlight =
     currentTask !== null && !isTerminalInstallStage(currentTask.stage);

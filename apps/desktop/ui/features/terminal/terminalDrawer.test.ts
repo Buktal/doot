@@ -10,17 +10,16 @@ import "@/lib/i18n";
 import {
   MAX_TERMINALS_PER_WORKSPACE,
   type TerminalSessionInfo,
+  type TerminalStreamEvent,
   type Workspace,
 } from "@doot/contracts";
 import { attachTerminal, resizeTerminal, writeTerminal } from "@/agent/client";
 import {
-  emitPreviewTerminalExit,
-  emitPreviewTerminalOutput,
-  emitPreviewTerminalResync,
-  resetPreviewRuntimeData,
-  resetPreviewTerminalState,
-  seedPreviewRuntimeData,
-} from "@/agent/preview";
+  createCommandFailure,
+  createEventChannel,
+  installTestTransports,
+  resetTestTransports,
+} from "@/agent/testing";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { TitleBar } from "@/features/shell/TitleBar";
 import { TerminalDrawer } from "./TerminalDrawer";
@@ -72,8 +71,7 @@ function renderMarkup(element: ReturnType<typeof createElement>): string {
 
 afterEach(() => {
   useTerminalStore.getState().resetForTests();
-  resetPreviewTerminalState();
-  resetPreviewRuntimeData();
+  resetTestTransports();
 });
 
 describe("TitleBar & TerminalDrawer rendered states", () => {
@@ -274,12 +272,82 @@ describe("TitleBar & TerminalDrawer rendered states", () => {
   });
 });
 
-describe("preview transport end-to-end terminal store + viewport controller flow", () => {
-  test("creates, attaches, streams output, handles resyncRequired, exits with exitCode, restarts, and closes via preview adapter", async () => {
-    seedPreviewRuntimeData({
-      workspaces: [SAMPLE_WORKSPACE],
-      threads: [],
-      snapshots: {},
+describe("scripted transport end-to-end terminal store + viewport controller flow", () => {
+  test("creates, attaches, streams output, handles resyncRequired, exits with exitCode, restarts, and closes via agent transport", async () => {
+    const sessionRef: { current: TerminalSessionInfo | null } = {
+      current: null,
+    };
+    const streamChannel = createEventChannel<TerminalStreamEvent>();
+    let seq = 1;
+
+    installTestTransports({
+      agent: {
+        listTerminals: async (workspaceId) =>
+          sessionRef.current &&
+          (!workspaceId || sessionRef.current.workspaceId === workspaceId)
+            ? [{ ...sessionRef.current }]
+            : [],
+        createTerminal: async (input) => {
+          sessionRef.current = makeSession({
+            terminalId: "term-live-1",
+            workspaceId: input.workspaceId,
+            cwd: input.cwd ?? SAMPLE_WORKSPACE.path,
+            label: input.label ?? "Doot",
+            cols: input.cols ?? 80,
+            rows: input.rows ?? 24,
+          });
+          return { ...sessionRef.current };
+        },
+        attachTerminal: async (terminalId, onEvent) => {
+          if (
+            !sessionRef.current ||
+            sessionRef.current.terminalId !== terminalId
+          ) {
+            throw createCommandFailure("terminal_not_found", "Not found");
+          }
+          const unlisten = await streamChannel.subscribe(onEvent);
+          const snapshot = {
+            session: { ...sessionRef.current },
+            scrollback: "",
+            truncated: false,
+            cols: sessionRef.current.cols,
+            rows: sessionRef.current.rows,
+            seq,
+          };
+          onEvent({ type: "snapshot", snapshot });
+          return {
+            subscriptionId: `sub-${seq}`,
+            snapshot,
+            detach: async () => {
+              unlisten();
+            },
+          };
+        },
+        writeTerminal: async () => {},
+        resizeTerminal: async ({ cols, rows }) => {
+          if (!sessionRef.current) {
+            throw createCommandFailure("terminal_not_found", "Not found");
+          }
+          sessionRef.current = { ...sessionRef.current, cols, rows };
+          return { ...sessionRef.current };
+        },
+        restartTerminal: async () => {
+          if (!sessionRef.current) {
+            throw createCommandFailure("terminal_not_found", "Not found");
+          }
+          sessionRef.current = {
+            ...sessionRef.current,
+            status: "running",
+            pid: 5678,
+            exitCode: null,
+            exitSignal: null,
+          };
+          return { ...sessionRef.current };
+        },
+        closeTerminal: async () => {
+          sessionRef.current = null;
+        },
+      },
     });
 
     await useTerminalStore
@@ -289,7 +357,7 @@ describe("preview transport end-to-end terminal store + viewport controller flow
     const slice = useTerminalStore.getState().byWorkspace[SAMPLE_WORKSPACE.id];
     expect(slice?.tabs).toHaveLength(1);
     const terminalId = slice?.tabs[0]?.terminalId;
-    if (!terminalId) throw new Error("Expected preview terminalId");
+    if (!terminalId) throw new Error("Expected terminalId");
 
     const writes: string[] = [];
     const connectionStates: TerminalConnectionState[] = [];
@@ -320,15 +388,41 @@ describe("preview transport end-to-end terminal store + viewport controller flow
     });
 
     await controller.attach(terminalId);
-    emitPreviewTerminalOutput(terminalId, "hello preview\r\n");
+    seq += 1;
+    streamChannel.emit({
+      type: "output",
+      terminalId,
+      seq,
+      data: "hello preview\r\n",
+    });
     expect(writes).toContain("hello preview\r\n");
 
-    emitPreviewTerminalResync(terminalId, 262_144);
+    seq += 1;
+    streamChannel.emit({
+      type: "resyncRequired",
+      terminalId,
+      seq,
+      droppedBytes: 262_144,
+    });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(connectionStates).toContain("reconnecting");
     expect(connectionStates[connectionStates.length - 1]).toBe("connected");
 
-    emitPreviewTerminalExit(terminalId, 137, null);
+    if (sessionRef.current) {
+      sessionRef.current = {
+        ...sessionRef.current,
+        status: "exited",
+        pid: null,
+        exitCode: 137,
+        exitSignal: null,
+      };
+      seq += 1;
+      streamChannel.emit({
+        type: "stateChanged",
+        seq,
+        session: { ...sessionRef.current },
+      });
+    }
     expect(
       useTerminalStore.getState().byWorkspace[SAMPLE_WORKSPACE.id]?.tabs[0]
         ?.status,

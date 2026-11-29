@@ -7,19 +7,20 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
-import type { ModelInfo, ProviderCatalogSnapshot } from "@doot/contracts";
+import type {
+  ModelInfo,
+  ProviderCatalogSnapshot,
+  Thread,
+  ThreadSnapshot,
+} from "@doot/contracts";
 import {
-  previewCreateThread,
-  previewListProviderCatalog,
-  previewSetThreadExecutionSettings,
-} from "@/agent/preview/runtime";
-import {
-  buildPreviewSnapshot,
-  resetPreviewRuntimeData,
-  seedPreviewProviderCatalog,
-  setPreviewProviderCatalogFetcher,
-} from "@/agent/preview/store";
+  createThread,
+  fetchThreadSnapshot,
+  listProviderCatalog,
+  setThreadExecutionSettings,
+} from "@/agent/client";
 import { applySettingsPatch, DEFAULT_DESKTOP_SETTINGS } from "@/agent/shell";
+import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { ModelPickerContent, ModelPickerPopover } from "./ModelPickerPopover";
 import {
   filterCatalogModels,
@@ -62,7 +63,7 @@ const SAMPLE_MODELS: readonly ModelInfo[] = [
 ];
 
 afterEach(() => {
-  resetPreviewRuntimeData();
+  resetTestTransports();
   clearRendererCatalogCache();
 });
 
@@ -130,65 +131,148 @@ describe("modelCatalogUtils filtering, effort resolution, cycling, and seed inhe
   });
 });
 
-describe("per-thread model & effort isolation and catalog preview transport", () => {
-  test("isolates model and reasoning effort updates to the target thread without mutating other threads", () => {
+describe("per-thread model & effort isolation and catalog client transport", () => {
+  test("isolates model and reasoning effort updates to the target thread without mutating other threads", async () => {
+    const threads = new Map<string, Thread>();
+    let seqId = 0;
+
+    installTestTransports({
+      agent: {
+        createThread: async (input) => {
+          seqId += 1;
+          const thread: Thread = {
+            id: `thread-${seqId}`,
+            workspaceId: "ws-1",
+            workspace: input.workspace,
+            provider: input.provider,
+            instanceId: input.provider.instanceId ?? input.provider.provider,
+            instanceDisplayName: "Claude Code",
+            instanceAccentColor: null,
+            instanceDeleted: false,
+            title: null,
+            titleLocked: false,
+            nativeSession: null,
+            permissionMode: input.permissionMode ?? "read_only",
+            modelId: input.modelId ?? null,
+            reasoningEffort: input.reasoningEffort ?? null,
+            pinnedAt: null,
+            archivedAt: null,
+            createdAt: 1_000,
+            updatedAt: 1_000,
+          };
+          threads.set(thread.id, thread);
+          return thread;
+        },
+        setThreadExecutionSettings: async (patch) => {
+          const current = threads.get(patch.threadId);
+          if (!current) throw new Error(`missing thread ${patch.threadId}`);
+          const next: Thread = {
+            ...current,
+            modelId:
+              patch.modelId !== undefined ? patch.modelId : current.modelId,
+            reasoningEffort:
+              patch.reasoningEffort !== undefined
+                ? patch.reasoningEffort
+                : current.reasoningEffort,
+          };
+          threads.set(next.id, next);
+          return next;
+        },
+        fetchThreadSnapshot: async (threadId): Promise<ThreadSnapshot> => {
+          const thread = threads.get(threadId);
+          if (!thread) throw new Error(`missing thread ${threadId}`);
+          return {
+            thread,
+            seq: 1,
+            turns: [],
+            requests: [],
+            plan: null,
+            capabilities: null,
+            olderCursor: null,
+            hasMoreHistory: false,
+            totalTurnCount: 0,
+          };
+        },
+      },
+    });
+
     const provider = {
       provider: "claude",
       executablePath: null,
       serverUrl: null,
     };
-    const threadA = previewCreateThread({
+    const threadA = await createThread({
       workspace: "/repo",
       provider,
       modelId: "claude-sonnet-4-6",
       reasoningEffort: "medium",
     });
-    const threadB = previewCreateThread({
+    const threadB = await createThread({
       workspace: "/repo",
       provider,
       modelId: "claude-sonnet-4-6",
       reasoningEffort: "medium",
     });
 
-    previewSetThreadExecutionSettings({
+    await setThreadExecutionSettings({
       threadId: threadA.id,
       modelId: "claude-opus-4-6",
       reasoningEffort: "max",
     });
-    expect(buildPreviewSnapshot(threadA.id).thread.modelId).toBe(
+    expect((await fetchThreadSnapshot(threadA.id)).thread.modelId).toBe(
       "claude-opus-4-6",
     );
-    expect(buildPreviewSnapshot(threadA.id).thread.reasoningEffort).toBe("max");
-    expect(buildPreviewSnapshot(threadB.id).thread.modelId).toBe(
+    expect((await fetchThreadSnapshot(threadA.id)).thread.reasoningEffort).toBe(
+      "max",
+    );
+    expect((await fetchThreadSnapshot(threadB.id)).thread.modelId).toBe(
       "claude-sonnet-4-6",
     );
-    expect(buildPreviewSnapshot(threadB.id).thread.reasoningEffort).toBe(
+    expect((await fetchThreadSnapshot(threadB.id)).thread.reasoningEffort).toBe(
       "medium",
     );
 
     // Clearing modelId to null resets strictly threadA to Default (use CLI config).
-    previewSetThreadExecutionSettings({
+    await setThreadExecutionSettings({
       threadId: threadA.id,
       modelId: null,
       reasoningEffort: null,
     });
-    expect(buildPreviewSnapshot(threadA.id).thread.modelId).toBeNull();
-    expect(buildPreviewSnapshot(threadA.id).thread.reasoningEffort).toBeNull();
+    expect((await fetchThreadSnapshot(threadA.id)).thread.modelId).toBeNull();
+    expect(
+      (await fetchThreadSnapshot(threadA.id)).thread.reasoningEffort,
+    ).toBeNull();
   });
 
-  test("serves seeded provider catalog and supports error/retry fetcher overrides", async () => {
-    seedPreviewProviderCatalog(
-      "claude",
-      {
-        models: [...SAMPLE_MODELS],
-        slashCommands: [],
-        fetchedAt: 123,
-        stale: false,
-        error: null,
+  test("serves provider catalog and supports error/retry refresh responses", async () => {
+    let mode: "seeded" | "fetcher" = "seeded";
+    let calls = 0;
+
+    installTestTransports({
+      agent: {
+        listProviderCatalog: async ({ forceRefresh }) => {
+          if (mode === "seeded") {
+            return {
+              models: [...SAMPLE_MODELS],
+              slashCommands: [],
+              fetchedAt: 123,
+              stale: false,
+              error: null,
+            };
+          }
+          calls += 1;
+          return {
+            models: [...SAMPLE_MODELS],
+            slashCommands: [],
+            fetchedAt: 123,
+            stale: !forceRefresh,
+            error: forceRefresh ? null : "CLI unavailable",
+          };
+        },
       },
-      "/repo",
-    );
-    const snap = await previewListProviderCatalog({
+    });
+
+    const snap = await listProviderCatalog({
       settings: { provider: "claude", executablePath: null, serverUrl: null },
       workspacePath: "/repo",
     });
@@ -198,24 +282,14 @@ describe("per-thread model & effort isolation and catalog preview transport", ()
       "text-only-fast",
     ]);
 
-    let calls = 0;
-    setPreviewProviderCatalogFetcher(({ forceRefresh }) => {
-      calls += 1;
-      return {
-        models: [...SAMPLE_MODELS],
-        slashCommands: [],
-        fetchedAt: 123,
-        stale: !forceRefresh,
-        error: forceRefresh ? null : "CLI unavailable",
-      };
-    });
-    const errored = await previewListProviderCatalog({
+    mode = "fetcher";
+    const errored = await listProviderCatalog({
       settings: { provider: "claude", executablePath: null, serverUrl: null },
       workspacePath: "/repo",
       forceRefresh: false,
     });
     expect(errored.error).toBe("CLI unavailable");
-    const retried = await previewListProviderCatalog({
+    const retried = await listProviderCatalog({
       settings: { provider: "claude", executablePath: null, serverUrl: null },
       workspacePath: "/repo",
       forceRefresh: true,

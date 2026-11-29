@@ -22,6 +22,11 @@ import {
   subscribeExitPrompt,
   syncUnsavedBuffers,
 } from "@/agent/shell";
+import {
+  createEventChannel,
+  installTestTransports,
+  resetTestTransports,
+} from "@/agent/testing";
 import { Dialog } from "@/components/ui/dialog";
 import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/files/fileEditorStore";
 import { createUnsavedBuffersHostSync } from "@/features/workspace-pane/files/unsavedBuffersSync";
@@ -85,6 +90,7 @@ async function renderInLocale(
 }
 
 afterEach(() => {
+  resetTestTransports();
   useLifecycleStore.setState({
     exitPrompt: null,
     exitSettling: false,
@@ -320,6 +326,26 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
   });
 
   test("end-to-end host sync -> requestAppExit -> openExitPrompt -> path_changed safe abort", async () => {
+    let syncedUnsaved: UnsavedFileBufferSummary[] = [];
+    const exitPromptChannel = createEventChannel<RuntimeExitSummary>();
+    installTestTransports({
+      shell: {
+        syncUnsavedBuffers: async (buffers) => {
+          syncedUnsaved = [...buffers];
+        },
+        subscribeExitPrompt: exitPromptChannel.subscribe,
+        requestAppExit: async () => {
+          exitPromptChannel.emit({
+            shuttingDown: false,
+            activeTurns: [],
+            pendingInteractions: [],
+            unsavedFiles: [...syncedUnsaved],
+          });
+        },
+        cancelAppExit: async () => {},
+      },
+    });
+
     const editorStore = createWorkspaceFileEditorStore({
       readWorkspaceFilePreview: async ({ relativePath }) =>
         makeTextPreview(relativePath, "orig\n"),

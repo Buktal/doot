@@ -6,17 +6,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
-import type { ThreadSnapshot, Turn } from "@doot/contracts";
+import type { Thread, ThreadSnapshot, Turn } from "@doot/contracts";
 import {
-  previewCreateThread,
-  previewInterruptTurn,
-  previewSetThreadPermissionMode,
-} from "@/agent/preview/runtime";
-import {
-  buildPreviewSnapshot,
-  pushPreviewStreamMessage,
-  resetPreviewRuntimeData,
-} from "@/agent/preview/store";
+  createThread,
+  fetchThreadSnapshot,
+  interruptTurn,
+  setThreadPermissionMode,
+} from "@/agent/client";
 import {
   applyStreamMessage,
   isTurnStatusActive,
@@ -28,6 +24,7 @@ import {
   getInstanceExecutablePath,
   isRuntimeExitSummary,
 } from "@/agent/shell";
+import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { FullAccessConfirmDialog } from "./FullAccessConfirmDialog";
 import { PermissionModeSelector } from "./PermissionModeSelector";
 import {
@@ -39,7 +36,7 @@ import {
 import { QueuedTurnBanner } from "./QueuedTurnBanner";
 
 afterEach(() => {
-  resetPreviewRuntimeData();
+  resetTestTransports();
 });
 
 // Builds a minimal Turn fixture with sensible defaults for projection and banner assertions.
@@ -221,41 +218,130 @@ describe("queued turn status, projection, and per-thread permission isolation", 
     expect(woken.snapshot.turns[0]?.queue).toBeNull();
   });
 
-  test("isolates permission updates per thread and settles interrupted queued turns immediately", () => {
+  test("isolates permission updates per thread and settles interrupted queued turns immediately", async () => {
+    const snapshots = new Map<string, ThreadSnapshot>();
+    let seqId = 0;
+
+    installTestTransports({
+      agent: {
+        createThread: async (input) => {
+          seqId += 1;
+          const thread: Thread = {
+            id: `thread-perm-${seqId}`,
+            workspaceId: "ws-1",
+            workspace: input.workspace,
+            provider: input.provider,
+            instanceId: input.provider.instanceId ?? input.provider.provider,
+            instanceDisplayName: "Codex",
+            instanceAccentColor: null,
+            instanceDeleted: false,
+            title: null,
+            titleLocked: false,
+            nativeSession: null,
+            permissionMode: input.permissionMode ?? "read_only",
+            modelId: input.modelId ?? null,
+            reasoningEffort: input.reasoningEffort ?? null,
+            pinnedAt: null,
+            archivedAt: null,
+            createdAt: 1_000,
+            updatedAt: 1_000,
+          };
+          snapshots.set(thread.id, {
+            thread,
+            seq: 1,
+            turns: [],
+            requests: [],
+            plan: null,
+            capabilities: null,
+            olderCursor: null,
+            hasMoreHistory: false,
+            totalTurnCount: 0,
+          });
+          return thread;
+        },
+        setThreadPermissionMode: async ({ threadId, permissionMode }) => {
+          const snap = snapshots.get(threadId);
+          if (!snap) throw new Error(`missing thread ${threadId}`);
+          const updatedThread: Thread = { ...snap.thread, permissionMode };
+          snapshots.set(threadId, {
+            ...snap,
+            seq: snap.seq + 1,
+            thread: updatedThread,
+          });
+          return updatedThread;
+        },
+        fetchThreadSnapshot: async (threadId) => {
+          const snap = snapshots.get(threadId);
+          if (!snap) throw new Error(`missing thread ${threadId}`);
+          return snap;
+        },
+        interruptTurn: async ({ threadId, turnId }) => {
+          const snap = snapshots.get(threadId);
+          if (!snap) throw new Error(`missing thread ${threadId}`);
+          const next = applyStreamMessage(snap, {
+            type: "event",
+            seq: snap.seq + 1,
+            change: {
+              type: "turnState",
+              turnId,
+              status: "interrupted",
+              error: null,
+              failure: null,
+              completedAt: 2_000,
+              queue: null,
+            },
+          });
+          if (next.kind === "applied") {
+            snapshots.set(threadId, next.snapshot);
+          }
+        },
+      },
+    });
+
     const provider = {
       provider: "codex",
       executablePath: null,
       serverUrl: null,
     };
-    const threadA = previewCreateThread({
+    const threadA = await createThread({
       workspace: "/repo",
       provider,
       permissionMode: "read_only",
     });
-    const threadB = previewCreateThread({
+    const threadB = await createThread({
       workspace: "/repo",
       provider,
       permissionMode: "read_only",
     });
 
-    previewSetThreadPermissionMode(threadA.id, "auto_edit");
-    expect(buildPreviewSnapshot(threadA.id).thread.permissionMode).toBe(
+    await setThreadPermissionMode({
+      threadId: threadA.id,
+      permissionMode: "auto_edit",
+    });
+    expect((await fetchThreadSnapshot(threadA.id)).thread.permissionMode).toBe(
       "auto_edit",
     );
-    expect(buildPreviewSnapshot(threadB.id).thread.permissionMode).toBe(
+    expect((await fetchThreadSnapshot(threadB.id)).thread.permissionMode).toBe(
       "read_only",
     );
 
     const queuedTurn = makeTurn({ id: "queued-1" });
-    pushPreviewStreamMessage(threadA.id, {
+    const currentA = await fetchThreadSnapshot(threadA.id);
+    const addedA = applyStreamMessage(currentA, {
       type: "event",
-      seq: buildPreviewSnapshot(threadA.id).seq + 1,
+      seq: currentA.seq + 1,
       change: { type: "turnAdded", turn: queuedTurn },
     });
-    expect(buildPreviewSnapshot(threadA.id).turns[0]?.status).toBe("queued");
+    expect(addedA.kind).toBe("applied");
+    if (addedA.kind === "applied") {
+      snapshots.set(threadA.id, addedA.snapshot);
+    }
+    expect((await fetchThreadSnapshot(threadA.id)).turns[0]?.status).toBe(
+      "queued",
+    );
 
-    previewInterruptTurn(threadA.id, queuedTurn.id);
-    const afterCancel = buildPreviewSnapshot(threadA.id).turns[0];
+    await interruptTurn({ threadId: threadA.id, turnId: queuedTurn.id });
+    const afterCancel = (await fetchThreadSnapshot(threadA.id)).turns[0];
     expect(afterCancel?.status).toBe("interrupted");
     expect(afterCancel?.queue).toBeNull();
   });

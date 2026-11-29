@@ -15,10 +15,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
 import type { Thread, WorkspaceReference } from "@doot/contracts";
-import {
-  resetPreviewRuntimeData,
-  seedPreviewWorkspaceFiles,
-} from "@/agent/preview";
+import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import {
   MAX_THREAD_DRAFT_BYTES,
   MAX_THREAD_DRAFTS,
@@ -70,9 +67,9 @@ function createHeadlessComposerEditor() {
   });
 }
 
-// Resets preview workspace seed data and ephemeral shell drafts between test cases.
+// Resets scoped transport overrides and ephemeral shell drafts between test cases.
 function cleanupTestState() {
-  resetPreviewRuntimeData();
+  resetTestTransports();
   const state = useShellStore.getState();
   const ids = new Set([
     ...Object.keys(state.threadDrafts),
@@ -301,16 +298,35 @@ describe("WorkspaceReferenceNode, workspace drag-drop, and pre-submit invalid-re
 
   test("blocks submit on missing/out_of_workspace/unreadable refs, unblocks after one-click remove, and ignores plain-text @", async () => {
     const workspacePath = "/repo";
-    seedPreviewWorkspaceFiles(
-      workspacePath,
-      [
-        { relativePath: "src/valid.ts", label: "valid.ts", kind: "file" },
-        { relativePath: "src/locked.ts", label: "locked.ts", kind: "file" },
-      ],
-      {
-        "src/locked.ts": "unreadable",
+    installTestTransports({
+      agent: {
+        validateWorkspaceReferences: async ({ references }) =>
+          references.map((reference) => {
+            if (reference.relativePath === "src/valid.ts") {
+              return {
+                relativePath: reference.relativePath,
+                valid: true,
+                kind: reference.kind,
+                issue: null,
+              };
+            }
+            if (reference.relativePath === "src/locked.ts") {
+              return {
+                relativePath: reference.relativePath,
+                valid: false,
+                kind: null,
+                issue: "unreadable",
+              };
+            }
+            return {
+              relativePath: reference.relativePath,
+              valid: false,
+              kind: null,
+              issue: "missing",
+            };
+          }),
       },
-    );
+    });
 
     const editor = createHeadlessComposerEditor();
     editor.update(

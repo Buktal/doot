@@ -11,28 +11,36 @@ import path from "node:path";
 import {
   MAX_ACTIVE_TERMINALS_GLOBAL,
   MAX_TERMINALS_PER_WORKSPACE,
+  type StreamMessage,
   TERMINAL_MAX_WRITE_BYTES,
   TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES,
   type TerminalSessionInfo,
+  type TerminalStreamEvent,
   type Thread,
   type Workspace,
 } from "@doot/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
-import { attachTerminal, resizeTerminal, writeTerminal } from "@/agent/client";
-import { hasCommandFailureCode } from "@/agent/errors";
 import {
-  emitPreviewTerminalExit,
-  emitPreviewTerminalOutput,
-  emitPreviewTerminalResync,
-  previewAgentAdapter,
-  pushPreviewStreamMessage,
-  resetPreviewRuntimeData,
-  resetPreviewTerminalState,
-  seedPreviewRuntimeData,
-} from "@/agent/preview";
+  attachTerminal,
+  fetchThreadSnapshot,
+  getThreadHistoryAroundTurn,
+  getThreadHistoryPage,
+  getTurnItemDetail,
+  listTerminals,
+  resizeTerminal,
+  subscribeThread,
+  writeTerminal,
+} from "@/agent/client";
+import { hasCommandFailureCode } from "@/agent/errors";
 import { createThreadProjectionStore } from "@/agent/projection";
+import {
+  createCommandFailure,
+  createEventChannel,
+  installTestTransports,
+  resetTestTransports,
+} from "@/agent/testing";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import i18n from "@/lib/i18n";
 import { TerminalDrawer } from "./TerminalDrawer";
@@ -185,17 +193,75 @@ async function renderInLocale(
 
 afterEach(async () => {
   useTerminalStore.getState().resetForTests();
-  resetPreviewTerminalState();
-  resetPreviewRuntimeData();
+  resetTestTransports();
   await i18n.changeLanguage("zh-CN");
 });
 
 describe("Step 15 four-class frontend acceptance matrix", () => {
   test("enforces 4/workspace & 8/global limits, recovers cleanly after tab close, and enforces 64 KiB write cap", async () => {
-    seedPreviewRuntimeData({
-      workspaces: [WS_ALPHA, WS_BETA, WS_GAMMA],
-      threads: [],
-      snapshots: {},
+    const encoder = new TextEncoder();
+    const workspacesById = new Map<string, Workspace>([
+      [WS_ALPHA.id, WS_ALPHA],
+      [WS_BETA.id, WS_BETA],
+      [WS_GAMMA.id, WS_GAMMA],
+    ]);
+    const sessions: TerminalSessionInfo[] = [];
+    let nextId = 0;
+
+    installTestTransports({
+      agent: {
+        listTerminals: async (workspaceId) =>
+          workspaceId
+            ? sessions.filter((s) => s.workspaceId === workspaceId)
+            : [...sessions],
+        createTerminal: async (input) => {
+          const wsSessions = sessions.filter(
+            (s) => s.workspaceId === input.workspaceId,
+          );
+          if (wsSessions.length >= MAX_TERMINALS_PER_WORKSPACE) {
+            throw createCommandFailure(
+              "terminal_workspace_limit_reached",
+              "Workspace terminal limit reached",
+            );
+          }
+          if (sessions.length >= MAX_ACTIVE_TERMINALS_GLOBAL) {
+            throw createCommandFailure(
+              "terminal_global_limit_reached",
+              "Global terminal limit reached",
+            );
+          }
+          const ws = workspacesById.get(input.workspaceId);
+          const baseName = ws?.name ?? "Terminal";
+          const usedLabels = new Set(wsSessions.map((s) => s.label));
+          let label = input.label ?? baseName;
+          if (!input.label && usedLabels.has(label)) {
+            let n = 2;
+            while (usedLabels.has(`${baseName} ${n}`)) n += 1;
+            label = `${baseName} ${n}`;
+          }
+          nextId += 1;
+          const created = makeSession({
+            terminalId: `term-cap-${nextId}`,
+            workspaceId: input.workspaceId,
+            cwd: input.cwd ?? ws?.path ?? "/workspaces",
+            label,
+          });
+          sessions.push(created);
+          return { ...created };
+        },
+        closeTerminal: async (terminalId) => {
+          const idx = sessions.findIndex((s) => s.terminalId === terminalId);
+          if (idx >= 0) sessions.splice(idx, 1);
+        },
+        writeTerminal: async ({ data }) => {
+          if (encoder.encode(data).byteLength > TERMINAL_MAX_WRITE_BYTES) {
+            throw createCommandFailure(
+              "terminal_write_too_large",
+              "Write exceeds 64 KiB limit",
+            );
+          }
+        },
+      },
     });
 
     const store = useTerminalStore;
@@ -230,9 +296,7 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
       expect(created).not.toBeNull();
       if (created) betaTabs.push(created);
     }
-    expect(await previewAgentAdapter.listTerminals()).toHaveLength(
-      MAX_ACTIVE_TERMINALS_GLOBAL,
-    );
+    expect(await listTerminals()).toHaveLength(MAX_ACTIVE_TERMINALS_GLOBAL);
 
     // Over-limit 9th global tab in Gamma rejected with `globalLimit` notice without killing existing 8 tabs.
     expect(await store.getState().createTab(WS_GAMMA)).toBeNull();
@@ -240,9 +304,7 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
       getWorkspaceTerminalState(store.getState().byWorkspace, WS_GAMMA.id)
         .notice?.kind,
     ).toBe("globalLimit");
-    expect(await previewAgentAdapter.listTerminals()).toHaveLength(
-      MAX_ACTIVE_TERMINALS_GLOBAL,
-    );
+    expect(await listTerminals()).toHaveLength(MAX_ACTIVE_TERMINALS_GLOBAL);
 
     // Recovery after close (global): closing 1 tab in Beta allows Gamma to create cleanly.
     const betaFirst = betaTabs[0];
@@ -285,38 +347,151 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
   });
 
   test("handles CJK/ANSI flood resync without blocking Agent threadProjectionStore updates", async () => {
-    seedPreviewRuntimeData({
-      workspaces: [WS_ALPHA],
-      threads: [SAMPLE_THREAD],
-      snapshots: {
-        [SAMPLE_THREAD.id]: {
-          snapshot: {
-            thread: SAMPLE_THREAD,
-            seq: 1,
-            turns: [],
-            requests: [],
-            plan: null,
-            capabilities: null,
-            olderCursor: null,
-            hasMoreHistory: false,
-            totalTurnCount: 0,
-          },
+    const threadStreamChannel = createEventChannel<StreamMessage>();
+    const terminalStreamChannel = createEventChannel<TerminalStreamEvent>();
+    const terminalRef: { current: TerminalSessionInfo | null } = {
+      current: null,
+    };
+    let termSeq = 1;
+    const initialThreadSnapshot = {
+      thread: SAMPLE_THREAD,
+      seq: 1,
+      turns: [],
+      requests: [],
+      plan: null,
+      capabilities: null,
+      olderCursor: null,
+      hasMoreHistory: false,
+      totalTurnCount: 0,
+    };
+
+    installTestTransports({
+      agent: {
+        fetchThreadSnapshot: async () => initialThreadSnapshot,
+        getThreadHistoryPage: async () => ({
+          threadId: SAMPLE_THREAD.id,
+          seq: 1,
+          turns: [],
+          olderCursor: null,
+          newerCursor: null,
+          hasMoreHistory: false,
+          hasNewerHistory: false,
+          totalTurnCount: 0,
+          anchorTurnId: null,
+        }),
+        getThreadHistoryAroundTurn: async () => ({
+          threadId: SAMPLE_THREAD.id,
+          seq: 1,
+          turns: [],
+          olderCursor: null,
+          newerCursor: null,
+          hasMoreHistory: false,
+          hasNewerHistory: false,
+          totalTurnCount: 0,
+          anchorTurnId: null,
+        }),
+        getTurnItemDetail: async () => {
+          throw new Error("not used");
+        },
+        subscribeThread: async (_threadId, onMessage) => {
+          const unlisten = await threadStreamChannel.subscribe(onMessage);
+          onMessage({ type: "snapshot", snapshot: initialThreadSnapshot });
+          return {
+            subscriptionId: "thread-sub-1",
+            unsubscribe: async () => {
+              unlisten();
+            },
+          };
+        },
+        listTerminals: async (workspaceId) =>
+          terminalRef.current &&
+          (!workspaceId || terminalRef.current.workspaceId === workspaceId)
+            ? [{ ...terminalRef.current }]
+            : [],
+        createTerminal: async (input) => {
+          terminalRef.current = makeSession({
+            terminalId: "term-iso-1",
+            workspaceId: input.workspaceId,
+            cwd: input.cwd ?? WS_ALPHA.path,
+            label: input.label ?? "Alpha",
+          });
+          return { ...terminalRef.current };
+        },
+        attachTerminal: async (terminalId, onEvent) => {
+          if (
+            !terminalRef.current ||
+            terminalRef.current.terminalId !== terminalId
+          ) {
+            throw createCommandFailure("terminal_not_found", "Not found");
+          }
+          const unlisten = await terminalStreamChannel.subscribe(onEvent);
+          const snapshot = {
+            session: { ...terminalRef.current },
+            scrollback: "",
+            truncated: false,
+            cols: terminalRef.current.cols,
+            rows: terminalRef.current.rows,
+            seq: termSeq,
+          };
+          onEvent({ type: "snapshot", snapshot });
+          return {
+            subscriptionId: `term-sub-${termSeq}`,
+            snapshot,
+            detach: async () => {
+              unlisten();
+            },
+          };
+        },
+        writeTerminal: async ({ terminalId, data }) => {
+          termSeq += 1;
+          terminalStreamChannel.emit({
+            type: "output",
+            terminalId,
+            seq: termSeq,
+            data,
+          });
+        },
+        resizeTerminal: async ({ cols, rows }) => {
+          if (!terminalRef.current) {
+            throw createCommandFailure("terminal_not_found", "Not found");
+          }
+          terminalRef.current = { ...terminalRef.current, cols, rows };
+          return { ...terminalRef.current };
+        },
+        stopTerminal: async () => {
+          if (!terminalRef.current) {
+            throw createCommandFailure("terminal_not_found", "Not found");
+          }
+          terminalRef.current = {
+            ...terminalRef.current,
+            status: "exited",
+            pid: null,
+          };
+          return { ...terminalRef.current };
+        },
+        restartTerminal: async () => {
+          if (!terminalRef.current) {
+            throw createCommandFailure("terminal_not_found", "Not found");
+          }
+          terminalRef.current = {
+            ...terminalRef.current,
+            status: "running",
+            pid: 6262,
+            exitCode: null,
+            exitSignal: null,
+          };
+          return { ...terminalRef.current };
         },
       },
     });
 
-    // Activate Agent conversation projection stream on the same preview transport.
+    // Activate Agent conversation projection stream on the same scoped agent transport.
     const projectionStore = createThreadProjectionStore({
-      fetchThreadSnapshot: previewAgentAdapter.fetchThreadSnapshot,
-      getThreadHistoryPage: (params) =>
-        previewAgentAdapter.getThreadHistoryPage({
-          ...params,
-          direction: params.direction ?? "older",
-        }),
-      getThreadHistoryAroundTurn:
-        previewAgentAdapter.getThreadHistoryAroundTurn,
-      getTurnItemDetail: previewAgentAdapter.getTurnItemDetail,
-      subscribeThread: previewAgentAdapter.subscribeThread,
+      fetchThreadSnapshot,
+      getThreadHistoryPage,
+      getThreadHistoryAroundTurn,
+      getTurnItemDetail,
+      subscribeThread,
     });
     await projectionStore.getState().activateThread(SAMPLE_THREAD.id);
     expect(
@@ -346,19 +521,25 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
     // Send CJK input + ANSI colored output and confirm zero garbling.
     fakeXterm.emitInput("echo 中文测试\r");
     await new Promise((resolve) => setTimeout(resolve, 0));
-    emitPreviewTerminalOutput(
+    termSeq += 1;
+    terminalStreamChannel.emit({
+      type: "output",
       terminalId,
-      "\x1b[32m中文输出通过\x1b[0m\x1b]0;Doot终端\x07\r\n",
-    );
+      seq: termSeq,
+      data: "\x1b[32m中文输出通过\x1b[0m\x1b]0;Doot终端\x07\r\n",
+    });
     expect(fakeXterm.writes.join("")).toContain("echo 中文测试\r");
     expect(fakeXterm.writes.join("")).toContain("中文输出通过");
 
     // Trigger > 256 KiB terminal flood resync AND simultaneously stream Agent conversation deltas.
-    emitPreviewTerminalResync(
+    termSeq += 1;
+    terminalStreamChannel.emit({
+      type: "resyncRequired",
       terminalId,
-      TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES + 1024,
-    );
-    pushPreviewStreamMessage(SAMPLE_THREAD.id, {
+      seq: termSeq,
+      droppedBytes: TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES + 1024,
+    });
+    threadStreamChannel.emit({
       type: "event",
       seq: 2,
       change: {
@@ -380,7 +561,7 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
         },
       },
     });
-    pushPreviewStreamMessage(SAMPLE_THREAD.id, {
+    threadStreamChannel.emit({
       type: "event",
       seq: 3,
       change: {
@@ -390,7 +571,7 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
         text: "主对话流正常消费",
       },
     });
-    pushPreviewStreamMessage(SAMPLE_THREAD.id, {
+    threadStreamChannel.emit({
       type: "event",
       seq: 4,
       change: {
@@ -420,7 +601,21 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
       .getState()
       .stopSession(WS_ALPHA.id, terminalId);
     expect(stopped?.status).toBe("exited");
-    emitPreviewTerminalExit(terminalId, 42, null);
+    if (terminalRef.current) {
+      terminalRef.current = {
+        ...terminalRef.current,
+        status: "exited",
+        pid: null,
+        exitCode: 42,
+        exitSignal: null,
+      };
+      termSeq += 1;
+      terminalStreamChannel.emit({
+        type: "stateChanged",
+        seq: termSeq,
+        session: { ...terminalRef.current },
+      });
+    }
     expect(
       useTerminalStore.getState().byWorkspace[WS_ALPHA.id]?.tabs[0]?.exitCode,
     ).toBe(42);

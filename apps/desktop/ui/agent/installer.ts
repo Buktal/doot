@@ -12,9 +12,7 @@ import type {
   ManualUpdateGuidance,
   ProviderInstallProgressEvent,
 } from "@doot/contracts";
-import { isTauri } from "@tauri-apps/api/core";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { previewShellAdapter } from "./preview";
 import { tauriShellAdapter } from "./tauri/shellAdapter";
 import { getShellTransportOverride, type ShellTransport } from "./transport";
 
@@ -75,10 +73,7 @@ export function isTerminalInstallStage(stage: InstallStage): boolean {
 
 // Resolves the active ShellTransport for installer commands and event subscriptions.
 function resolveInstallerTransport(): ShellTransport {
-  return (
-    getShellTransportOverride() ??
-    (isTauri() ? tauriShellAdapter : previewShellAdapter)
-  );
+  return getShellTransportOverride() ?? tauriShellAdapter;
 }
 
 // Inspects local CLI detection, detected source, and recommended action for a built-in provider.

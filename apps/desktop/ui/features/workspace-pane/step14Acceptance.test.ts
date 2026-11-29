@@ -21,11 +21,7 @@ import type {
   WorkspaceDirectoryListing,
   WorkspaceFilePreview,
 } from "@doot/contracts";
-import {
-  resetPreviewGitState,
-  resetPreviewRuntimeData,
-  seedPreviewGitState,
-} from "@/agent/preview";
+import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import {
   HIGH_LINE_COUNT_THRESHOLD,
   resolveCodeViewThemeName,
@@ -162,8 +158,7 @@ function makeDiffResult(
 }
 
 afterEach(() => {
-  resetPreviewGitState();
-  resetPreviewRuntimeData();
+  resetTestTransports();
   useShellStore.setState({
     sidePaneOpen: false,
     sidePaneTab: "files",
@@ -685,12 +680,18 @@ describe("Step 14 Cross-Layer Frontend Scenario Regressions", () => {
   test("degrades gracefully for non-Git folders and missing git binary while keeping file preview intact", async () => {
     for (const reason of ["not_repository", "git_unavailable"] as const) {
       const wsId = `ws-${reason}`;
-      seedPreviewGitState(wsId, {
-        summary: {
-          available: false,
-          reason,
-          repoRoot: null,
-          currentBranch: null,
+      installTestTransports({
+        agent: {
+          getGitStatus: async () => ({
+            ...makeStatusSnapshot({ workspaceId: wsId }),
+            summary: {
+              ...makeStatusSnapshot({ workspaceId: wsId }).summary,
+              available: false,
+              reason,
+              repoRoot: null,
+              currentBranch: null,
+            },
+          }),
         },
       });
       const gitStore = createWorkspaceGitStore();
@@ -726,12 +727,17 @@ describe("Step 14 Cross-Layer Frontend Scenario Regressions", () => {
   });
 
   test("active Write Lease blocks Git writes in both stores while allowing status, diff, and file preview", async () => {
-    seedPreviewGitState("ws-lease", {
-      summary: { writeLeaseBusy: true, currentBranch: "main" },
+    const leaseSnapshot = makeStatusSnapshot({
+      workspaceId: "ws-lease",
+      branch: "main",
+      writeLeaseBusy: true,
       staged: [makeEntry({ path: "src/a.ts", kind: "modified", staged: true })],
       unstaged: [makeEntry({ path: "src/b.ts", kind: "modified" })],
-      diffs: {
-        "unstaged:src/b.ts": makeDiffResult("src/b.ts", "unstaged"),
+    });
+    installTestTransports({
+      agent: {
+        getGitStatus: async () => leaseSnapshot,
+        getGitDiff: async ({ path, scope }) => makeDiffResult(path, scope),
       },
     });
 

@@ -17,7 +17,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
 import type { Thread, WorkspaceReference } from "@doot/contracts";
-import { resetPreviewRuntimeData } from "@/agent/preview";
+import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { useShellStore } from "@/features/shell/shellStore";
 import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
 import {
@@ -81,7 +81,7 @@ function readFirstBlockTextAndCaret(
 
 afterEach(() => {
   useComposerAttachmentStore.getState().resetAll();
-  resetPreviewRuntimeData();
+  resetTestTransports();
   const state = useShellStore.getState();
   for (const id of Object.keys(state.threadDrafts)) {
     useShellStore.getState().clearThreadEphemeralState(id);
@@ -331,6 +331,20 @@ describe("Home -> Thread first-turn failure handoff", () => {
     };
 
     // Stage one attachment in Home scope before failing first-turn send.
+    installTestTransports({
+      agent: {
+        stageAttachment: async ({ input, stagingId }) => ({
+          id: stagingId ?? `pending-${crypto.randomUUID()}`,
+          fileName:
+            input.kind === "inlineBytes" ? input.fileName : "pasted.txt",
+          mimeType: "text/plain",
+          sizeBytes: 16_000,
+          source: input.source,
+          thumbnailDataUrl: null,
+        }),
+        cancelStagedAttachment: async () => {},
+      },
+    });
     useComposerAttachmentStore
       .getState()
       .enqueueOversizedText(HOME_ATTACHMENT_SCOPE, "log\n".repeat(4000));
