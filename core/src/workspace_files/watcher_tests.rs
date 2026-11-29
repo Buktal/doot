@@ -132,14 +132,21 @@ fn enforces_path_boundary_and_max_watched_dirs_cap() {
     );
     assert!(matches!(
         escape_err,
-        Err(RuntimeError::InvalidWorkspacePath)
+        Err(RuntimeError::WorkspaceFile(
+            crate::error::WorkspaceFileError::InvalidPath
+        ))
     ));
 
     let git_err = watcher.sync_watches(
         Some((workspace_id, root.to_path_buf())),
         &[".git".to_string()],
     );
-    assert!(matches!(git_err, Err(RuntimeError::InvalidWorkspacePath)));
+    assert!(matches!(
+        git_err,
+        Err(RuntimeError::WorkspaceFile(
+            crate::error::WorkspaceFileError::InvalidPath
+        ))
+    ));
 
     // Create MAX_WATCHED_DIRS + 5 directories and verify watched count caps cleanly at MAX_WATCHED_DIRS.
     let mut requested = Vec::new();

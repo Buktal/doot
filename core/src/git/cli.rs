@@ -148,7 +148,9 @@ impl GitCli {
                 None,
             )
             .map_err(|err| match err {
-                RuntimeError::GitUnavailable => GitUnavailableReason::GitUnavailable,
+                RuntimeError::Git(crate::error::GitError::Unavailable) => {
+                    GitUnavailableReason::GitUnavailable
+                }
                 _ => GitUnavailableReason::NotRepository,
             })?;
 
@@ -213,24 +215,28 @@ impl GitCli {
         max_stdout_bytes: usize,
         truncate_prefix_bytes: Option<usize>,
     ) -> Result<GitOutput, RuntimeError> {
-        let binary = self.resolve_binary().ok_or(RuntimeError::GitUnavailable)?;
+        let binary = self
+            .resolve_binary()
+            .ok_or(RuntimeError::Git(crate::error::GitError::Unavailable))?;
         let mut command = build_git_command(&binary, cwd, args, extra_env);
         let mut child = command.spawn().map_err(|error| {
             if error.kind() == ErrorKind::NotFound {
-                RuntimeError::GitUnavailable
+                RuntimeError::Git(crate::error::GitError::Unavailable)
             } else {
-                RuntimeError::Io(error)
+                RuntimeError::Storage(crate::error::StorageError::Io(error))
             }
         })?;
 
-        let stdout_pipe = child
-            .stdout
-            .take()
-            .ok_or_else(|| RuntimeError::GitCommandFailed("failed to capture git stdout".into()))?;
-        let stderr_pipe = child
-            .stderr
-            .take()
-            .ok_or_else(|| RuntimeError::GitCommandFailed("failed to capture git stderr".into()))?;
+        let stdout_pipe = child.stdout.take().ok_or_else(|| {
+            RuntimeError::Git(crate::error::GitError::CommandFailed(
+                "failed to capture git stdout".into(),
+            ))
+        })?;
+        let stderr_pipe = child.stderr.take().ok_or_else(|| {
+            RuntimeError::Git(crate::error::GitError::CommandFailed(
+                "failed to capture git stderr".into(),
+            ))
+        })?;
 
         // Drain stderr on a dedicated helper thread so pipes never deadlock even on large stdout/stderr writes.
         let stderr_handle = thread::spawn(move || read_bounded_stderr(stderr_pipe));
@@ -241,7 +247,9 @@ impl GitCli {
             truncate_prefix_bytes,
             stderr_handle,
         )?;
-        let status = child.wait().map_err(RuntimeError::Io)?;
+        let status = child
+            .wait()
+            .map_err(|err| RuntimeError::Storage(crate::error::StorageError::Io(err)))?;
 
         Ok(GitOutput {
             exit_code: status.code(),
@@ -436,7 +444,7 @@ fn stream_bounded_stdout(
                 let _ = child.kill();
                 let _ = child.wait();
                 let _ = stderr_handle.join();
-                return Err(RuntimeError::Io(err));
+                return Err(RuntimeError::Storage(crate::error::StorageError::Io(err)));
             }
         }
     }
@@ -451,14 +459,14 @@ pub(crate) fn map_git_command_error(label: &str, output: &GitOutput) -> RuntimeE
     let lower = detail.to_lowercase();
     if lower.contains("index.lock") || lower.contains("unable to create") && lower.contains(".lock")
     {
-        return RuntimeError::GitIndexLocked;
+        return RuntimeError::Git(crate::error::GitError::IndexLocked);
     }
     let summary = if detail.is_empty() {
         format!("{label} exited with {:?}", output.exit_code)
     } else {
         detail.to_string()
     };
-    RuntimeError::GitCommandFailed(summary)
+    RuntimeError::Git(crate::error::GitError::CommandFailed(summary))
 }
 
 /// Normalizes `--show-prefix` into `None` (at repo root) or a slash-separated relative prefix without trailing `/`.
@@ -506,7 +514,9 @@ pub(crate) fn validate_and_resolve_repo_path(
     raw_path: &str,
 ) -> Result<String, RuntimeError> {
     let Some(clean_rel) = parse_safe_relative_path(raw_path) else {
-        return Err(RuntimeError::GitInvalidPath(raw_path.to_string()));
+        return Err(RuntimeError::Git(crate::error::GitError::InvalidPath(
+            raw_path.to_string(),
+        )));
     };
     let clean_posix = normalize_git_posix_path(&clean_rel.to_string_lossy());
 
@@ -529,21 +539,27 @@ pub(crate) fn validate_and_resolve_repo_path(
 
     // Re-validate the resolved repo-relative path and check realpath containment for existing targets/ancestors.
     let Some(final_rel) = parse_safe_relative_path(&repo_relative) else {
-        return Err(RuntimeError::GitInvalidPath(raw_path.to_string()));
+        return Err(RuntimeError::Git(crate::error::GitError::InvalidPath(
+            raw_path.to_string(),
+        )));
     };
     let target = repo.repo_root.join(&final_rel);
     if let Ok(resolved) = dunce::canonicalize(&target) {
         if !is_within_canonical_root(&repo.repo_root, &resolved)
             || contains_git_metadata_relative(&repo.repo_root, &resolved)
         {
-            return Err(RuntimeError::GitInvalidPath(raw_path.to_string()));
+            return Err(RuntimeError::Git(crate::error::GitError::InvalidPath(
+                raw_path.to_string(),
+            )));
         }
     } else if let Some(existing_ancestor) = nearest_existing_ancestor(&target, &repo.repo_root)
         && let Ok(resolved) = dunce::canonicalize(&existing_ancestor)
         && (!is_within_canonical_root(&repo.repo_root, &resolved)
             || contains_git_metadata_relative(&repo.repo_root, &resolved))
     {
-        return Err(RuntimeError::GitInvalidPath(raw_path.to_string()));
+        return Err(RuntimeError::Git(crate::error::GitError::InvalidPath(
+            raw_path.to_string(),
+        )));
     }
 
     Ok(normalize_git_posix_path(&final_rel.to_string_lossy()))

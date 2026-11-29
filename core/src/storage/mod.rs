@@ -130,7 +130,9 @@ impl Store {
         // Check user_version before any DDL or transaction write so newer databases remain untouched.
         let version = read_schema_version(&connection)?;
         if !(0..=CURRENT_SCHEMA_VERSION).contains(&version) {
-            return Err(RuntimeError::UnsupportedDatabaseVersion);
+            return Err(RuntimeError::Storage(
+                crate::error::StorageError::UnsupportedDatabaseVersion,
+            ));
         }
         connection.execute_batch("PRAGMA foreign_keys = ON;")?;
         // Fresh databases set incremental auto-vacuum before creating tables so no post-migration VACUUM is needed.
@@ -203,7 +205,9 @@ impl Store {
                 read_workspace,
             )
             .optional()?
-            .ok_or(RuntimeError::WorkspaceNotFound)
+            .ok_or(RuntimeError::Core(
+                crate::error::RuntimeCoreError::WorkspaceNotFound,
+            ))
     }
 
     /// Registers a canonical local workspace or refreshes its recency timestamp if already registered.
@@ -235,7 +239,9 @@ impl Store {
             )
             .optional()?;
         if exists.is_none() {
-            return Err(RuntimeError::WorkspaceNotFound);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::WorkspaceNotFound,
+            ));
         }
 
         let conflicting: Option<Uuid> = tx
@@ -295,11 +301,15 @@ impl Store {
             |row| row.get(0),
         )?;
         if thread_count > 0 {
-            return Err(RuntimeError::WorkspaceHasThreads);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::WorkspaceHasThreads,
+            ));
         }
         let removed = tx.execute("DELETE FROM workspaces WHERE id = ?", [workspace_id])?;
         if removed == 0 {
-            return Err(RuntimeError::WorkspaceNotFound);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::WorkspaceNotFound,
+            ));
         }
         tx.commit()?;
         self.write_tx_count += 1;
@@ -331,13 +341,13 @@ impl Store {
             params![
                 thread.id,
                 thread.workspace_id,
-                thread.workspace.to_str().ok_or(RuntimeError::InvalidPath)?,
+                thread.workspace.to_str().ok_or(RuntimeError::Core(crate::error::RuntimeCoreError::InvalidPath))?,
                 thread.provider.provider,
                 thread
                     .provider
                     .executable_path
                     .as_deref()
-                    .map(|path| path.to_str().ok_or(RuntimeError::InvalidPath))
+                    .map(|path| path.to_str().ok_or(RuntimeError::Core(crate::error::RuntimeCoreError::InvalidPath)))
                     .transpose()?,
                 thread.provider.server_url,
                 thread.instance_id,
@@ -374,7 +384,9 @@ impl Store {
         self.connection
             .query_row(&sql, [id], read_thread)
             .optional()?
-            .ok_or(RuntimeError::ThreadNotFound)
+            .ok_or(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ThreadNotFound,
+            ))
     }
 
     /// Reads the persisted monotonic sequence number for a thread.
@@ -384,7 +396,9 @@ impl Store {
                 row.get(0)
             })
             .optional()?
-            .ok_or(RuntimeError::ThreadNotFound)
+            .ok_or(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ThreadNotFound,
+            ))
     }
 
     /// Loads the latest persisted thread-level execution plan, if any.
@@ -507,7 +521,9 @@ impl Store {
             params![native_session, thread_id, native_session],
         )?;
         if count == 0 {
-            return Err(RuntimeError::UnexpectedSession);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::UnexpectedSession,
+            ));
         }
         Ok(())
     }
@@ -744,7 +760,9 @@ fn upsert_workspace_in_tx(
             )
             .optional()?;
         let Some(id_to_evict) = evict_id else {
-            return Err(RuntimeError::WorkspaceLimitReached);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::WorkspaceLimitReached,
+            ));
         };
         tx.execute("DELETE FROM workspaces WHERE id = ?", [id_to_evict])?;
     }
@@ -882,8 +900,12 @@ fn acquire_lock(path: &Path) -> Result<File, RuntimeError> {
         .truncate(false)
         .open(path.with_extension("lock"))?;
     lock.try_lock().map_err(|error| match error {
-        std::fs::TryLockError::WouldBlock => RuntimeError::DatabaseInUse,
-        std::fs::TryLockError::Error(error) => RuntimeError::Io(error),
+        std::fs::TryLockError::WouldBlock => {
+            RuntimeError::Storage(crate::error::StorageError::DatabaseInUse)
+        }
+        std::fs::TryLockError::Error(error) => {
+            RuntimeError::Storage(crate::error::StorageError::Io(error))
+        }
     })?;
     Ok(lock)
 }

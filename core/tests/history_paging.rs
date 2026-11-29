@@ -218,7 +218,10 @@ async fn paginates_normal_exact_cap_and_over_cap_turn_counts_without_gaps_or_dup
         )
         .await
         .unwrap_err();
-    assert!(matches!(err, RuntimeError::InvalidHistoryCursor));
+    assert!(matches!(
+        err,
+        RuntimeError::Storage(doot_agent_runtime::StorageError::InvalidHistoryCursor)
+    ));
 
     // 4. 450 turns walks backwards across 3 pages and reconstructs the exact full ordered timeline.
     let snap_450 = runtime.snapshot(thread_450).await.unwrap();
@@ -401,7 +404,10 @@ async fn anchors_around_target_turn_and_steps_both_older_and_newer_to_boundaries
         .get_thread_history_around_turn(thread_id, Uuid::new_v4())
         .await
         .unwrap_err();
-    assert!(matches!(missing, RuntimeError::TurnNotFound));
+    assert!(matches!(
+        missing,
+        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::TurnNotFound)
+    ));
 }
 
 /// Verifies 512/513 live subscription buffer lag recovery returns a bounded latest snapshot with intact live turn and cursor continuity.

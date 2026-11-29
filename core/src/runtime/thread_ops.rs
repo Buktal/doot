@@ -42,7 +42,9 @@ impl AgentRuntime {
         state.ensure_thread_mutable(thread_id)?;
         let existing = state.store.thread(thread_id)?;
         if existing.archived_at.is_some() {
-            return Err(RuntimeError::ArchivedThreadReadOnly);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ArchivedThreadReadOnly,
+            ));
         }
         let next_seq = state.current_seq(thread_id)? + 1;
         let updated = state.store.update_thread_execution_settings(
@@ -75,7 +77,9 @@ impl AgentRuntime {
         state.ensure_thread_mutable(thread_id)?;
         let existing = state.store.thread(thread_id)?;
         if existing.archived_at.is_some() {
-            return Err(RuntimeError::ArchivedThreadReadOnly);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ArchivedThreadReadOnly,
+            ));
         }
         let next_mode = permission_mode.unwrap_or(existing.permission_mode);
         let next_model = match model_id {
@@ -166,7 +170,9 @@ impl AgentRuntime {
                 || state.live_turns.contains_key(&thread_id)
                 || state.write_leases.has_queued_turn(thread_id);
             if has_live_work {
-                return Err(RuntimeError::ActiveTurnCannotArchive);
+                return Err(RuntimeError::Core(
+                    crate::error::RuntimeCoreError::ActiveTurnCannotArchive,
+                ));
             }
 
             let next_seq = state.current_seq(thread_id)? + 1;
@@ -274,7 +280,9 @@ impl AgentRuntime {
         let (target_ids, skipped_ids, detached_connections) = {
             let mut state = self.inner.state.lock().await;
             if state.shutting_down {
-                return Err(RuntimeError::ShuttingDown);
+                return Err(RuntimeError::Core(
+                    crate::error::RuntimeCoreError::ShuttingDown,
+                ));
             }
             let mut seen = HashSet::new();
             let mut targets = Vec::new();

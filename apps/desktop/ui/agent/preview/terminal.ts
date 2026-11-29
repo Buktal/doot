@@ -19,12 +19,7 @@ import {
   type TerminalStreamEvent,
 } from "@doot/contracts";
 import { isTauri } from "@tauri-apps/api/core";
-import {
-  TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
-  TERMINAL_NOT_FOUND_ERROR_CODE,
-  TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
-  TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
-} from "../runtimeConstants";
+import { CommandFailure } from "../errors";
 import type { TerminalAttachmentHandle } from "../transport";
 import { previewStore } from "./store";
 
@@ -197,24 +192,29 @@ export function previewCreateTerminal(
     (ws) => ws.id === input.workspaceId,
   );
   if (!workspace) {
-    throw new Error("请选择有效的工作目录");
+    throw new CommandFailure({
+      code: "workspace_not_found",
+      message: "请选择有效的工作目录",
+    });
   }
   const workspaceCount = [...previewTerminals.values()].filter(
     (session) => session.info.workspaceId === input.workspaceId,
   ).length;
   if (workspaceCount >= MAX_TERMINALS_PER_WORKSPACE) {
-    throw new Error(
-      `${TERMINAL_WORKSPACE_LIMIT_ERROR_CODE} 当前工作区终端标签数量已达上限（最多 4 个）`,
-    );
+    throw new CommandFailure({
+      code: "terminal_workspace_limit_reached",
+      message: "当前工作区终端标签数量已达上限",
+    });
   }
   const activeGlobalCount = [...previewTerminals.values()].filter(
     (session) =>
       session.info.status === "starting" || session.info.status === "running",
   ).length;
   if (activeGlobalCount >= MAX_ACTIVE_TERMINALS_GLOBAL) {
-    throw new Error(
-      `${TERMINAL_GLOBAL_LIMIT_ERROR_CODE} 全局活跃终端数量已达上限（最多 8 个）`,
-    );
+    throw new CommandFailure({
+      code: "terminal_global_limit_reached",
+      message: "全局活跃终端数量已达上限",
+    });
   }
 
   const trimmedCwd = input.cwd?.trim() || "";
@@ -223,7 +223,10 @@ export function previewCreateTerminal(
     trimmedCwd.startsWith("/") ||
     trimmedCwd.startsWith("\\")
   ) {
-    throw new Error("工作区路径越界或包含不允许访问的路径");
+    throw new CommandFailure({
+      code: "invalid_workspace_path",
+      message: "工作区路径无效或越界",
+    });
   }
 
   const now = Date.now();
@@ -284,7 +287,10 @@ export function previewAttachTerminal(
 ): TerminalAttachmentHandle {
   const session = previewTerminals.get(terminalId);
   if (!session) {
-    throw new Error(`${TERMINAL_NOT_FOUND_ERROR_CODE} 终端会话不存在`);
+    throw new CommandFailure({
+      code: "terminal_not_found",
+      message: "终端会话不存在",
+    });
   }
   const subscriptionId = crypto.randomUUID();
   const snapshot: TerminalSnapshot = {
@@ -310,16 +316,23 @@ export function previewWriteTerminal(params: {
   data: string;
 }): void {
   if (textEncoder.encode(params.data).byteLength > TERMINAL_MAX_WRITE_BYTES) {
-    throw new Error(
-      `${TERMINAL_WRITE_TOO_LARGE_ERROR_CODE} 单次终端输入不能超过 64 KiB`,
-    );
+    throw new CommandFailure({
+      code: "terminal_write_too_large",
+      message: "单次终端输入超过 64 KiB 上限",
+    });
   }
   const session = previewTerminals.get(params.terminalId);
   if (!session) {
-    throw new Error(`${TERMINAL_NOT_FOUND_ERROR_CODE} 终端会话不存在`);
+    throw new CommandFailure({
+      code: "terminal_not_found",
+      message: "终端会话不存在",
+    });
   }
   if (session.info.status !== "running" && session.info.status !== "starting") {
-    throw new Error("终端会话当前未在运行");
+    throw new CommandFailure({
+      code: "terminal_not_running",
+      message: "终端会话当前未在运行",
+    });
   }
   emitPreviewTerminalOutput(params.terminalId, params.data);
 }
@@ -332,10 +345,16 @@ export function previewResizeTerminal(params: {
 }): TerminalSessionInfo {
   const session = previewTerminals.get(params.terminalId);
   if (!session) {
-    throw new Error(`${TERMINAL_NOT_FOUND_ERROR_CODE} 终端会话不存在`);
+    throw new CommandFailure({
+      code: "terminal_not_found",
+      message: "终端会话不存在",
+    });
   }
   if (params.cols < TERMINAL_MIN_COLS || params.rows < TERMINAL_MIN_ROWS) {
-    throw new Error("终端行列尺寸无效");
+    throw new CommandFailure({
+      code: "terminal_invalid_size",
+      message: "终端行列尺寸无效",
+    });
   }
   session.info = {
     ...session.info,
@@ -350,7 +369,10 @@ export function previewResizeTerminal(params: {
 export function previewStopTerminal(terminalId: string): TerminalSessionInfo {
   const session = previewTerminals.get(terminalId);
   if (!session) {
-    throw new Error(`${TERMINAL_NOT_FOUND_ERROR_CODE} 终端会话不存在`);
+    throw new CommandFailure({
+      code: "terminal_not_found",
+      message: "终端会话不存在",
+    });
   }
   if (session.info.status === "running" || session.info.status === "starting") {
     emitPreviewTerminalExit(terminalId, 0, null);
@@ -365,7 +387,10 @@ export function previewRestartTerminal(
 ): TerminalSessionInfo {
   const session = previewTerminals.get(terminalId);
   if (!session) {
-    throw new Error(`${TERMINAL_NOT_FOUND_ERROR_CODE} 终端会话不存在`);
+    throw new CommandFailure({
+      code: "terminal_not_found",
+      message: "终端会话不存在",
+    });
   }
   if (session.info.status !== "running" && session.info.status !== "starting") {
     const activeGlobalCount = [...previewTerminals.values()].filter(
@@ -373,9 +398,10 @@ export function previewRestartTerminal(
         item.info.status === "starting" || item.info.status === "running",
     ).length;
     if (activeGlobalCount >= MAX_ACTIVE_TERMINALS_GLOBAL) {
-      throw new Error(
-        `${TERMINAL_GLOBAL_LIMIT_ERROR_CODE} 全局活跃终端数量已达上限（最多 8 个）`,
-      );
+      throw new CommandFailure({
+        code: "terminal_global_limit_reached",
+        message: "全局活跃终端数量已达上限",
+      });
     }
   }
   session.seq += 1;
@@ -401,7 +427,10 @@ export function previewRestartTerminal(
 export function previewClearTerminal(terminalId: string): void {
   const session = previewTerminals.get(terminalId);
   if (!session) {
-    throw new Error(`${TERMINAL_NOT_FOUND_ERROR_CODE} 终端会话不存在`);
+    throw new CommandFailure({
+      code: "terminal_not_found",
+      message: "终端会话不存在",
+    });
   }
   session.scrollback = "";
   session.truncated = false;
@@ -417,7 +446,10 @@ export function previewClearTerminal(terminalId: string): void {
 export function previewCloseTerminal(terminalId: string): void {
   const session = previewTerminals.get(terminalId);
   if (!session) {
-    throw new Error(`${TERMINAL_NOT_FOUND_ERROR_CODE} 终端会话不存在`);
+    throw new CommandFailure({
+      code: "terminal_not_found",
+      message: "终端会话不存在",
+    });
   }
   previewTerminals.delete(terminalId);
   session.seq += 1;

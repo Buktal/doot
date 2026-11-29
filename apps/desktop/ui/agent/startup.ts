@@ -3,7 +3,8 @@
  * Only categories cross IPC. Exception messages and stacks stay out of local diagnostics.
  */
 import type { UiFailure } from "@doot/contracts";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { isTauri } from "@tauri-apps/api/core";
+import { invokeHostCommand } from "./tauri/invokeCommand";
 
 const reported = new Set<UiFailure>();
 
@@ -11,7 +12,7 @@ const reported = new Set<UiFailure>();
 export function reportUiFailure(kind: UiFailure): void {
   if (!isTauri() || reported.has(kind)) return;
   reported.add(kind);
-  void invoke<string>("report_ui_failure", { kind })
+  void invokeHostCommand<string>("report_ui_failure", { kind })
     .then((id) => console.error(`Doot 界面错误编号：${id}`))
     .catch(() => console.error("Doot 无法向桌面宿主报告界面异常"));
 }
@@ -28,5 +29,7 @@ export function watchUiFailures(): void {
 // Notifies the host after React commits the first screen.
 export function notifyMainWindowReady(): void {
   if (!isTauri()) return;
-  void invoke("main_window_ready").catch(() => reportUiFailure("script"));
+  void invokeHostCommand("main_window_ready").catch(() =>
+    reportUiFailure("script"),
+  );
 }

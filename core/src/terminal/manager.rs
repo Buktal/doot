@@ -70,8 +70,10 @@ impl TerminalManager {
 
         let cols = validate_cols(input.cols.unwrap_or(TERMINAL_DEFAULT_COLS))?;
         let rows = validate_rows(input.rows.unwrap_or(TERMINAL_DEFAULT_ROWS))?;
-        let explicit_shell = normalize_terminal_shell_input(input.shell.as_deref())
-            .map_err(|reason| RuntimeError::TerminalInvalidShell(reason.into()))?;
+        let explicit_shell =
+            normalize_terminal_shell_input(input.shell.as_deref()).map_err(|reason| {
+                RuntimeError::Terminal(crate::error::TerminalError::InvalidShell(reason.into()))
+            })?;
         let effective_shell = explicit_shell
             .clone()
             .unwrap_or_else(|| resolve_terminal_shell(configured_shell.as_deref()).effective_shell);
@@ -87,7 +89,11 @@ impl TerminalManager {
             validate_terminal_cwd(&workspace_root, relative_for_validate.as_deref())
         })
         .await
-        .map_err(|_| RuntimeError::Io(std::io::Error::other("terminal cwd validation failed")))??;
+        .map_err(|_| {
+            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
+                "terminal cwd validation failed",
+            )))
+        })??;
 
         let terminal_id = Uuid::new_v4();
         let workspace_id = input.workspace_id;
@@ -136,8 +142,8 @@ impl TerminalManager {
         .await
         {
             Ok(result) => result,
-            Err(_) => Err(RuntimeError::TerminalSpawnFailed(
-                "终端启动任务异常中止".into(),
+            Err(_) => Err(RuntimeError::Terminal(
+                crate::error::TerminalError::SpawnFailed("终端启动任务异常中止".into()),
             )),
         };
 
@@ -190,12 +196,18 @@ impl TerminalManager {
     /// Validates UTF-8 payload size (<= 64 KiB) and writes it into the running PTY stdin.
     pub async fn write(&self, terminal_id: Uuid, data: String) -> Result<(), RuntimeError> {
         if data.len() > self.inner.policy.max_write_bytes {
-            return Err(RuntimeError::TerminalWriteTooLarge);
+            return Err(RuntimeError::Terminal(
+                crate::error::TerminalError::WriteTooLarge,
+            ));
         }
         let session = self.get_session(terminal_id)?;
         tokio::task::spawn_blocking(move || session.write_bytes(data.as_bytes()))
             .await
-            .map_err(|_| RuntimeError::Io(std::io::Error::other("terminal write task failed")))?
+            .map_err(|_| {
+                RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
+                    "terminal write task failed",
+                )))
+            })?
     }
 
     /// Validates `{cols, rows}` and resizes the terminal session's PTY grid.
@@ -210,7 +222,11 @@ impl TerminalManager {
         let session = self.get_session(terminal_id)?;
         tokio::task::spawn_blocking(move || session.resize(cols, rows))
             .await
-            .map_err(|_| RuntimeError::Io(std::io::Error::other("terminal resize task failed")))?
+            .map_err(|_| {
+                RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
+                    "terminal resize task failed",
+                )))
+            })?
     }
 
     /// Gracefully stops a running PTY and force-reclaims its OS process tree after the grace timeout.
@@ -239,8 +255,11 @@ impl TerminalManager {
             validate_terminal_cwd(&workspace_root, relative_cwd.as_deref())
         })
         .await
-        .map_err(|_| RuntimeError::Io(std::io::Error::other("terminal cwd validation failed")))?
-        {
+        .map_err(|_| {
+            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
+                "terminal cwd validation failed",
+            )))
+        })? {
             Ok(path) => path,
             Err(error) => {
                 session.mark_error(error.to_string());
@@ -257,7 +276,9 @@ impl TerminalManager {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             self.ensure_not_shutting_down()?;
             if !sessions.contains_key(&terminal_id) {
-                return Err(RuntimeError::TerminalNotFound);
+                return Err(RuntimeError::Terminal(
+                    crate::error::TerminalError::NotFound,
+                ));
             }
             self.check_global_active_cap(&sessions)?;
             session.reserve_restart_slot()?;
@@ -276,8 +297,8 @@ impl TerminalManager {
         .await
         {
             Ok(result) => result,
-            Err(_) => Err(RuntimeError::TerminalSpawnFailed(
-                "终端重启任务异常中止".into(),
+            Err(_) => Err(RuntimeError::Terminal(
+                crate::error::TerminalError::SpawnFailed("终端重启任务异常中止".into()),
             )),
         };
 
@@ -303,7 +324,9 @@ impl TerminalManager {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&terminal_id)
-            .ok_or(RuntimeError::TerminalNotFound)?;
+            .ok_or(RuntimeError::Terminal(
+                crate::error::TerminalError::NotFound,
+            ))?;
         session.close().await;
         Ok(())
     }
@@ -334,7 +357,9 @@ impl TerminalManager {
     /// Rejects creating or restarting terminals once manager shutdown has started.
     fn ensure_not_shutting_down(&self) -> Result<(), RuntimeError> {
         if self.inner.shutting_down.load(Ordering::Acquire) {
-            return Err(RuntimeError::ShuttingDown);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ShuttingDown,
+            ));
         }
         Ok(())
     }
@@ -347,7 +372,9 @@ impl TerminalManager {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(&terminal_id)
             .cloned()
-            .ok_or(RuntimeError::TerminalNotFound)
+            .ok_or(RuntimeError::Terminal(
+                crate::error::TerminalError::NotFound,
+            ))
     }
 
     /// Enforces the per-workspace open tab ceiling without evicting existing sessions.
@@ -361,7 +388,9 @@ impl TerminalManager {
             .filter(|session| session.workspace_id() == workspace_id)
             .count();
         if count >= self.inner.policy.max_per_workspace {
-            return Err(RuntimeError::TerminalWorkspaceLimitReached);
+            return Err(RuntimeError::Terminal(
+                crate::error::TerminalError::WorkspaceLimitReached,
+            ));
         }
         Ok(())
     }
@@ -376,7 +405,9 @@ impl TerminalManager {
             .filter(|session| session.is_active_pty())
             .count();
         if active >= self.inner.policy.max_global_active {
-            return Err(RuntimeError::TerminalGlobalLimitReached);
+            return Err(RuntimeError::Terminal(
+                crate::error::TerminalError::GlobalLimitReached,
+            ));
         }
         Ok(())
     }
@@ -389,12 +420,17 @@ pub(crate) fn validate_terminal_cwd(
     relative_cwd: Option<&str>,
 ) -> Result<PathBuf, RuntimeError> {
     if workspace_root.as_os_str().is_empty() {
-        return Err(RuntimeError::WorkspaceNotFound);
+        return Err(RuntimeError::Core(
+            crate::error::RuntimeCoreError::WorkspaceNotFound,
+        ));
     }
-    let canonical_root =
-        dunce::canonicalize(workspace_root).map_err(|_| RuntimeError::WorkspaceEntryNotFound)?;
+    let canonical_root = dunce::canonicalize(workspace_root).map_err(|_| {
+        RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::EntryNotFound)
+    })?;
     if !canonical_root.is_dir() {
-        return Err(RuntimeError::WorkspacePathNotDirectory);
+        return Err(RuntimeError::WorkspaceFile(
+            crate::error::WorkspaceFileError::PathNotDirectory,
+        ));
     }
     let resolved = resolve_workspace_directory_path(&canonical_root, relative_cwd)?;
     Ok(resolved.canonical_path)
@@ -403,7 +439,9 @@ pub(crate) fn validate_terminal_cwd(
 /// Validates PTY column count bounds.
 fn validate_cols(cols: u16) -> Result<u16, RuntimeError> {
     if !(TERMINAL_MIN_COLS..=TERMINAL_MAX_COLS).contains(&cols) {
-        return Err(RuntimeError::TerminalInvalidSize);
+        return Err(RuntimeError::Terminal(
+            crate::error::TerminalError::InvalidSize,
+        ));
     }
     Ok(cols)
 }
@@ -411,7 +449,9 @@ fn validate_cols(cols: u16) -> Result<u16, RuntimeError> {
 /// Validates PTY row count bounds.
 fn validate_rows(rows: u16) -> Result<u16, RuntimeError> {
     if !(TERMINAL_MIN_ROWS..=TERMINAL_MAX_ROWS).contains(&rows) {
-        return Err(RuntimeError::TerminalInvalidSize);
+        return Err(RuntimeError::Terminal(
+            crate::error::TerminalError::InvalidSize,
+        ));
     }
     Ok(rows)
 }
@@ -549,10 +589,16 @@ mod tests {
             "exactly one of concurrent restart() and create() at 7 active PTYs may succeed"
         );
         if let Err(err) = restart_res {
-            assert!(matches!(err, RuntimeError::TerminalGlobalLimitReached));
+            assert!(matches!(
+                err,
+                RuntimeError::Terminal(crate::error::TerminalError::GlobalLimitReached)
+            ));
         }
         if let Err(err) = create_res {
-            assert!(matches!(err, RuntimeError::TerminalGlobalLimitReached));
+            assert!(matches!(
+                err,
+                RuntimeError::Terminal(crate::error::TerminalError::GlobalLimitReached)
+            ));
         }
 
         // Now free a slot and fire two concurrent `restart()` calls on the same session:

@@ -30,22 +30,11 @@ import {
   type WorkspaceReferenceIssue,
 } from "@doot/contracts";
 import { isTauri } from "@tauri-apps/api/core";
+import { CommandFailure } from "../errors";
 import { applyStreamMessage } from "../projection/reducer";
-import {
-  RUNTIME_ERROR_REQUEST_CLOSED,
-  RUNTIME_ERROR_THREAD_NOT_FOUND,
-  RUNTIME_ERROR_TURN_NOT_ACTIVE,
-  RUNTIME_ERROR_WORKSPACE_HAS_THREADS,
-} from "../runtimeConstants";
 import { encodePreviewCursor, selectPreviewTurnsBackward } from "./history";
 
-export {
-  MAX_THREAD_TITLE_CHARS,
-  RUNTIME_ERROR_REQUEST_CLOSED,
-  RUNTIME_ERROR_THREAD_NOT_FOUND,
-  RUNTIME_ERROR_TURN_NOT_ACTIVE,
-  RUNTIME_ERROR_WORKSPACE_HAS_THREADS,
-};
+export { MAX_THREAD_TITLE_CHARS };
 
 export interface PreviewThreadState {
   seq: number;
@@ -371,7 +360,10 @@ export function commitPreviewThreadMetadata(updated: Thread): Thread {
 export function buildPreviewSnapshot(threadId: string): ThreadSnapshot {
   const thread = previewStore.threads.find((entry) => entry.id === threadId);
   if (!thread) {
-    throw new Error(RUNTIME_ERROR_THREAD_NOT_FOUND);
+    throw new CommandFailure({
+      code: "thread_not_found",
+      message: "会话不存在",
+    });
   }
   const state = getPreviewThreadState(threadId);
   const { selected, startIndex } = selectPreviewTurnsBackward(

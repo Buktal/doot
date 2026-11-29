@@ -15,7 +15,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use doot_agent_runtime::{AgentRuntime, diagnostics, diagnostics::stage};
+use doot_agent_runtime::{AgentRuntime, CommandFailureCode, diagnostics, diagnostics::stage};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
@@ -188,22 +188,31 @@ pub async fn inspect_provider_install_plan(
     instance_id: Option<String>,
 ) -> HostResult<InstallPlan> {
     let builtin = BuiltinDriver::parse(&driver).map_err(|msg| {
-        HostCommandError::host_with_message(stage::PROVIDER, "不支持的内置 Provider 类型", msg)
+        HostCommandError::host_with_message(
+            CommandFailureCode::ProviderInstallFailed,
+            stage::PROVIDER,
+            "不支持的内置 Provider 类型",
+            msg,
+        )
     })?;
-    let (normalized_id, configured_binary) = resolve_instance_binary(
-        main.app_handle(),
-        builtin,
-        instance_id.as_deref(),
-    )
-    .map_err(|msg| {
-        HostCommandError::host_with_message(stage::PROVIDER, "解析 Provider 安装实例失败", msg)
-    })?;
+    let (normalized_id, configured_binary) =
+        resolve_instance_binary(main.app_handle(), builtin, instance_id.as_deref()).map_err(
+            |msg| {
+                HostCommandError::host_with_message(
+                    CommandFailureCode::ProviderInstanceNotFound,
+                    stage::PROVIDER,
+                    "解析 Provider 安装实例失败",
+                    msg,
+                )
+            },
+        )?;
     tokio::task::spawn_blocking(move || {
         inspect_install_plan(builtin, normalized_id, configured_binary.as_deref())
     })
     .await
     .map_err(|err| {
         HostCommandError::host_with_message(
+            CommandFailureCode::ProviderInstallFailed,
             stage::PROVIDER,
             "探测 Provider 安装状态失败",
             format!("探测安装状态失败：{err}"),
@@ -222,11 +231,21 @@ pub fn start_provider_install(
     let app = main.app_handle();
     installer.ensure_wired(app);
     let builtin = BuiltinDriver::parse(&driver).map_err(|msg| {
-        HostCommandError::host_with_message(stage::PROVIDER, "不支持的内置 Provider 类型", msg)
+        HostCommandError::host_with_message(
+            CommandFailureCode::ProviderInstallFailed,
+            stage::PROVIDER,
+            "不支持的内置 Provider 类型",
+            msg,
+        )
     })?;
     let (normalized_id, configured_binary) =
         resolve_instance_binary(app, builtin, instance_id.as_deref()).map_err(|msg| {
-            HostCommandError::host_with_message(stage::PROVIDER, "解析 Provider 安装实例失败", msg)
+            HostCommandError::host_with_message(
+                CommandFailureCode::ProviderInstanceNotFound,
+                stage::PROVIDER,
+                "解析 Provider 安装实例失败",
+                msg,
+            )
         })?;
     installer
         .engine
@@ -237,7 +256,12 @@ pub fn start_provider_install(
             configured_binary,
         )
         .map_err(|msg| {
-            HostCommandError::host_with_message(stage::PROVIDER, "创建 Provider 安装任务失败", msg)
+            HostCommandError::host_with_message(
+                CommandFailureCode::ProviderInstallFailed,
+                stage::PROVIDER,
+                "创建 Provider 安装任务失败",
+                msg,
+            )
         })
 }
 
@@ -252,11 +276,21 @@ pub fn start_provider_upgrade(
     let app = main.app_handle();
     installer.ensure_wired(app);
     let builtin = BuiltinDriver::parse(&driver).map_err(|msg| {
-        HostCommandError::host_with_message(stage::PROVIDER, "不支持的内置 Provider 类型", msg)
+        HostCommandError::host_with_message(
+            CommandFailureCode::ProviderInstallFailed,
+            stage::PROVIDER,
+            "不支持的内置 Provider 类型",
+            msg,
+        )
     })?;
     let (normalized_id, configured_binary) =
         resolve_instance_binary(app, builtin, instance_id.as_deref()).map_err(|msg| {
-            HostCommandError::host_with_message(stage::PROVIDER, "解析 Provider 安装实例失败", msg)
+            HostCommandError::host_with_message(
+                CommandFailureCode::ProviderInstanceNotFound,
+                stage::PROVIDER,
+                "解析 Provider 安装实例失败",
+                msg,
+            )
         })?;
     installer
         .engine
@@ -267,7 +301,12 @@ pub fn start_provider_upgrade(
             configured_binary,
         )
         .map_err(|msg| {
-            HostCommandError::host_with_message(stage::PROVIDER, "创建 Provider 升级任务失败", msg)
+            HostCommandError::host_with_message(
+                CommandFailureCode::ProviderInstallFailed,
+                stage::PROVIDER,
+                "创建 Provider 升级任务失败",
+                msg,
+            )
         })
 }
 

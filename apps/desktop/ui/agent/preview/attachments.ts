@@ -6,7 +6,7 @@ import {
   type StageAttachmentInput,
   type StagedAttachment,
 } from "@doot/contracts";
-import { RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED } from "../runtimeConstants";
+import { CommandFailure } from "../errors";
 import { currentPreviewQuotaStatus, previewStore } from "./store";
 
 // Infers a simple MIME type from a filename extension for browser-preview attachment staging.
@@ -44,9 +44,10 @@ export function previewStageAttachment(params: {
   input: StageAttachmentInput;
 }): StagedAttachment {
   if (currentPreviewQuotaStatus().readOnly) {
-    throw new Error(
-      `${RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED}，当前处于只读模式，请导出备份或删除旧会话后重试`,
-    );
+    throw new CommandFailure({
+      code: "storage_quota_exceeded",
+      message: "本地历史存储已达上限",
+    });
   }
   const rawId = params.stagingId?.trim();
   const id = rawId
@@ -89,7 +90,10 @@ export function previewStageAttachment(params: {
   }
 
   if (sizeBytes > MAX_TURN_ATTACHMENTS_TOTAL_BYTES) {
-    throw new Error("单次提交附件合计体积不能超过 50 MiB");
+    throw new CommandFailure({
+      code: "attachment_size_limit_exceeded",
+      message: "单次提交附件合计体积超过 50 MiB 上限",
+    });
   }
 
   const staged: StagedAttachment = {

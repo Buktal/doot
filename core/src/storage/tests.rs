@@ -399,7 +399,10 @@ fn rejects_newer_database_version_without_modifying_file() {
         Ok(_) => panic!("expected newer database version to be rejected"),
         Err(error) => error,
     };
-    assert!(matches!(error, RuntimeError::UnsupportedDatabaseVersion));
+    assert!(matches!(
+        error,
+        RuntimeError::Storage(crate::error::StorageError::UnsupportedDatabaseVersion)
+    ));
 
     let conn = Connection::open(&path).unwrap();
     assert_eq!(read_schema_version(&conn).unwrap(), future_version);
@@ -424,7 +427,10 @@ fn rejects_concurrent_database_open() {
         Ok(_) => panic!("expected second open to fail with lock conflict"),
         Err(error) => error,
     };
-    assert!(matches!(error, RuntimeError::DatabaseInUse));
+    assert!(matches!(
+        error,
+        RuntimeError::Storage(crate::error::StorageError::DatabaseInUse)
+    ));
 }
 
 /// Verifies the registered migration table covers versions 1..=CURRENT_SCHEMA_VERSION without gaps.
@@ -564,7 +570,10 @@ fn enforces_max_workspaces_at_exact_cap_and_overflow() {
         name: "ws-overflow-2".into(),
     };
     let error = store.upsert_workspace(&extra_two, 1000).unwrap_err();
-    assert!(matches!(error, RuntimeError::WorkspaceLimitReached));
+    assert!(matches!(
+        error,
+        RuntimeError::Core(crate::error::RuntimeCoreError::WorkspaceLimitReached)
+    ));
 }
 
 /// Verifies removing a workspace succeeds when empty and fails while threads remain bound.
@@ -587,7 +596,10 @@ fn removes_only_empty_workspaces() {
     let error = store
         .remove_workspace(thread.workspace_id.unwrap())
         .unwrap_err();
-    assert!(matches!(error, RuntimeError::WorkspaceHasThreads));
+    assert!(matches!(
+        error,
+        RuntimeError::Core(crate::error::RuntimeCoreError::WorkspaceHasThreads)
+    ));
 }
 
 /// Verifies v3 databases migrate losslessly to v4, enable `auto_vacuum = INCREMENTAL`,

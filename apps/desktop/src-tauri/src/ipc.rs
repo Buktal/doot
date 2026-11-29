@@ -12,7 +12,7 @@ use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
 use doot_agent_runtime::{
-    AgentRuntime, RuntimeError,
+    AgentRuntime, CommandFailureCode, RuntimeError,
     diagnostics::stage,
     model::{
         ArchivedThreadsQuery, BatchDeleteThreadsResult, BatchThreadDeletePreview, CreateThread,
@@ -372,7 +372,7 @@ pub async fn agent_export_thread(
     let bytes = exported.content.as_bytes();
     tokio::fs::write(&target_path, bytes)
         .await
-        .map_err(|error| HostCommandError::from(RuntimeError::Io(error)))?;
+        .map_err(|error| HostCommandError::from(RuntimeError::from(error)))?;
 
     Ok(ThreadExportResult {
         saved: true,
@@ -582,12 +582,19 @@ pub async fn agent_subscribe(
         .map_err(HostCommandError::from)?;
     let (cancel, mut cancelled) = oneshot::channel();
     {
-        let mut cancellations = subscriptions
-            .cancellations
-            .lock()
-            .map_err(|_| HostCommandError::host(stage::HOST, "会话订阅状态不可用"))?;
+        let mut cancellations = subscriptions.cancellations.lock().map_err(|_| {
+            HostCommandError::host(
+                CommandFailureCode::SubscriptionStateUnavailable,
+                stage::HOST,
+                "会话订阅状态不可用",
+            )
+        })?;
         let Entry::Vacant(entry) = cancellations.entry(subscription_id) else {
-            return Err(HostCommandError::host(stage::HOST, "订阅 ID 已存在"));
+            return Err(HostCommandError::host(
+                CommandFailureCode::SubscriptionConflict,
+                stage::HOST,
+                "订阅 ID 已存在",
+            ));
         };
         events
             .send(StreamMessage::Snapshot {
@@ -595,6 +602,7 @@ pub async fn agent_subscribe(
             })
             .map_err(|error| {
                 HostCommandError::host_with_message(
+                    CommandFailureCode::HostCommandFailed,
                     stage::HOST,
                     "无法发送会话初始快照",
                     error.to_string(),
@@ -642,10 +650,13 @@ pub fn agent_unsubscribe(
     subscriptions: State<'_, IpcSubscriptions>,
     subscription_id: Uuid,
 ) -> HostResult<()> {
-    let mut cancellations = subscriptions
-        .cancellations
-        .lock()
-        .map_err(|_| HostCommandError::host(stage::HOST, "会话订阅状态不可用"))?;
+    let mut cancellations = subscriptions.cancellations.lock().map_err(|_| {
+        HostCommandError::host(
+            CommandFailureCode::SubscriptionStateUnavailable,
+            stage::HOST,
+            "会话订阅状态不可用",
+        )
+    })?;
     if let Some(cancel) = cancellations.remove(&subscription_id) {
         let _ = cancel.send(());
     }

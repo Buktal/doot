@@ -8,10 +8,8 @@ import {
   WORKSPACE_PREVIEW_MAX_BYTES,
   type WorkspaceFilePreview,
 } from "@doot/contracts";
-import {
-  WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
-  WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
-} from "@/agent/client";
+import { CommandFailure } from "@/agent/errors";
+import i18n from "@/lib/i18n";
 import {
   areEditorContentsEquivalent,
   classifyPreviewPathChangeError,
@@ -184,41 +182,57 @@ describe("fileEditorModel", () => {
     expect(areEditorContentsEquivalent("a\nb\n", "a\nc\n")).toBe(false);
   });
 
-  test("extracts traceable Doot Error IDs, structured codes, and strips workspace paths from save errors", () => {
+  test("extracts traceable Doot Error IDs, typed failure codes, localized messages, and strips workspace paths from save errors", async () => {
+    await i18n.changeLanguage("en-US");
     const parsed = parseFileSaveError(
-      new Error(
-        "[DOOT_WORKSPACE_FILE_TOO_LARGE] 保存失败：D:\\Project\\Doot\\src\\big.ts 超出 2 MiB 上限\n错误编号：550e8400-e29b-41d4-a716-446655440000",
-      ),
+      new CommandFailure({
+        code: "workspace_file_too_large",
+        errorId: "550e8400-e29b-41d4-a716-446655440000",
+        message: "单文件编辑保存超过 2 MiB 上限",
+      }),
       "D:\\Project\\Doot",
     );
-    expect(parsed.rawCode).toBe("[DOOT_WORKSPACE_FILE_TOO_LARGE]");
+    expect(parsed.code).toBe("workspace_file_too_large");
     expect(parsed.errorId).toBe("550e8400-e29b-41d4-a716-446655440000");
-    expect(parsed.message).not.toContain("D:\\Project\\Doot");
-    expect(parsed.message).not.toContain("[DOOT_WORKSPACE_FILE_TOO_LARGE]");
+    expect(parsed.message).toContain("2 MiB");
     expect(parsed.message).not.toContain(
       "550e8400-e29b-41d4-a716-446655440000",
     );
-    expect(parsed.message).toContain("超出 2 MiB 上限");
+
+    const leakedPathErr = parseFileSaveError(
+      new CommandFailure({
+        code: "io_error",
+        errorId: "550e8400-e29b-41d4-a716-446655440000",
+        message: "Failed writing D:\\Project\\Doot\\src\\big.ts",
+      }),
+      "D:\\Project\\Doot",
+    );
+    expect(leakedPathErr.code).toBe("io_error");
+    expect(leakedPathErr.message).not.toContain("D:\\Project\\Doot");
+    await i18n.changeLanguage("zh-CN");
 
     const plain = parseFileSaveError(new Error("Permission denied"));
     expect(plain.errorId).toBeNull();
-    expect(plain.rawCode).toBeNull();
+    expect(plain.code).toBeNull();
     expect(plain.message).toBe("Permission denied");
   });
 
-  test("classifies preview path-change errors strictly via structured Rust error codes", () => {
+  test("classifies preview path-change errors strictly via typed CommandFailureCode", () => {
     expect(
       classifyPreviewPathChangeError(
-        new Error(
-          `${WORKSPACE_PATH_NOT_FILE_ERROR_CODE} 目标路径不是文件\n错误编号：12345678`,
-        ),
+        new CommandFailure({
+          code: "workspace_path_not_file",
+          errorId: "12345678",
+          message: "目标路径不是文件",
+        }),
       ),
     ).toBe("replaced_by_directory");
     expect(
       classifyPreviewPathChangeError(
-        new Error(
-          `${WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE} 找不到指定的工作区文件或目录`,
-        ),
+        new CommandFailure({
+          code: "workspace_entry_not_found",
+          message: "找不到指定的工作区文件或目录",
+        }),
       ),
     ).toBe("deleted");
     // Uncoded prose must not be heuristically misclassified as a path change.

@@ -55,18 +55,7 @@ import type {
 import { isTauri } from "@tauri-apps/api/core";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { previewAgentAdapter } from "./preview";
-import {
-  BROWSER_PREVIEW_UNAVAILABLE_REASON,
-  RUNTIME_ERROR_REQUEST_CLOSED,
-  RUNTIME_ERROR_TURN_NOT_ACTIVE,
-  TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
-  TERMINAL_NOT_FOUND_ERROR_CODE,
-  TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
-  TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
-  WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
-  WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
-  WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
-} from "./runtimeConstants";
+import { BROWSER_PREVIEW_UNAVAILABLE_REASON } from "./runtimeConstants";
 import { tauriAgentAdapter } from "./tauri/agentAdapter";
 import type {
   AgentTransport,
@@ -76,17 +65,8 @@ import type {
 
 export {
   BROWSER_PREVIEW_UNAVAILABLE_REASON,
-  RUNTIME_ERROR_REQUEST_CLOSED,
-  RUNTIME_ERROR_TURN_NOT_ACTIVE,
-  TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
-  TERMINAL_NOT_FOUND_ERROR_CODE,
-  TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
-  TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
   type TerminalAttachmentHandle,
   type ThreadSubscriptionHandle,
-  WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
-  WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
-  WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
 };
 
 // Resolves the concrete AgentTransport adapter for the current host environment.

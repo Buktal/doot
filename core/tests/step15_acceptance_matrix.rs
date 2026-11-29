@@ -24,11 +24,10 @@ use std::{
 
 use doot_adapter_support::process::reclaim_all_managed_processes;
 use doot_agent_runtime::{
-    AgentRuntime, MAX_ACTIVE_TERMINALS_GLOBAL, MAX_TERMINALS_PER_WORKSPACE, RuntimeError,
-    RuntimeOptions, ScrollbackBuffer, TERMINAL_GLOBAL_LIMIT_ERROR_CODE, TERMINAL_MAX_WRITE_BYTES,
+    AgentRuntime, CommandFailureCode, MAX_ACTIVE_TERMINALS_GLOBAL, MAX_TERMINALS_PER_WORKSPACE,
+    RuntimeError, RuntimeOptions, ScrollbackBuffer, TERMINAL_MAX_WRITE_BYTES,
     TERMINAL_SCROLLBACK_MAX_BYTES, TERMINAL_SCROLLBACK_MAX_LINES,
-    TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES, TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
-    TERMINAL_WRITE_TOO_LARGE_ERROR_CODE, TerminalPolicy, TerminalSubscription,
+    TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES, TerminalPolicy, TerminalSubscription,
     model::{
         CreateTerminalInput, ProviderAuthStatus, ProviderCapabilities, ProviderDescription,
         ProviderSettings, ProviderStatus, TerminalStatus, TerminalStreamEvent, ThreadChange,
@@ -308,11 +307,11 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
         .unwrap_err();
     assert!(matches!(
         ws_over,
-        RuntimeError::TerminalWorkspaceLimitReached
+        RuntimeError::Terminal(doot_agent_runtime::TerminalError::WorkspaceLimitReached)
     ));
     assert_eq!(
-        ws_over.error_code(),
-        Some(TERMINAL_WORKSPACE_LIMIT_ERROR_CODE)
+        ws_over.code(),
+        CommandFailureCode::TerminalWorkspaceLimitReached
     );
 
     // Fill ws2 to exact limit (4) -> global active reaches exact cap (8).
@@ -337,11 +336,11 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
         .unwrap_err();
     assert!(matches!(
         global_over,
-        RuntimeError::TerminalGlobalLimitReached
+        RuntimeError::Terminal(doot_agent_runtime::TerminalError::GlobalLimitReached)
     ));
     assert_eq!(
-        global_over.error_code(),
-        Some(TERMINAL_GLOBAL_LIMIT_ERROR_CODE)
+        global_over.code(),
+        CommandFailureCode::TerminalGlobalLimitReached
     );
 
     // Exiting ws1[0] keeps ws1 at 4 tabs (workspace cap still full) while freeing 1 global active PTY slot.
@@ -358,7 +357,9 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
 
     assert!(matches!(
         runtime.terminal_create(shell_input(ws1.id), None).await,
-        Err(RuntimeError::TerminalWorkspaceLimitReached)
+        Err(RuntimeError::Terminal(
+            doot_agent_runtime::TerminalError::WorkspaceLimitReached
+        ))
     ));
 
     // ws3 can now spawn a running PTY (global active returns to 8).
@@ -375,7 +376,7 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
         .unwrap_err();
     assert!(matches!(
         restart_over,
-        RuntimeError::TerminalGlobalLimitReached
+        RuntimeError::Terminal(doot_agent_runtime::TerminalError::GlobalLimitReached)
     ));
     let preserved = runtime
         .terminal_attach(ws1_sessions[0].terminal_id)
@@ -523,11 +524,11 @@ async fn four_class_scrollback_and_write_limits_with_cjk_ansi_replay_integrity()
         )
         .await
         .unwrap_err();
-    assert!(matches!(over_write, RuntimeError::TerminalWriteTooLarge));
-    assert_eq!(
-        over_write.error_code(),
-        Some(TERMINAL_WRITE_TOO_LARGE_ERROR_CODE)
-    );
+    assert!(matches!(
+        over_write,
+        RuntimeError::Terminal(doot_agent_runtime::TerminalError::WriteTooLarge)
+    ));
+    assert_eq!(over_write.code(), CommandFailureCode::TerminalWriteTooLarge);
 
     // Exact 64 KiB valid UTF-8 write is accepted by the validation boundary (non-blocking comment/spaces).
     let exact_payload = " ".repeat(TERMINAL_MAX_WRITE_BYTES);
@@ -543,7 +544,10 @@ async fn four_class_scrollback_and_write_limits_with_cjk_ansi_replay_integrity()
         .terminal_write(session.terminal_id, format!("echo nope{}", nl()))
         .await
         .unwrap_err();
-    assert!(matches!(after_stop_write, RuntimeError::TerminalNotRunning));
+    assert!(matches!(
+        after_stop_write,
+        RuntimeError::Terminal(doot_agent_runtime::TerminalError::NotRunning)
+    ));
 
     runtime.terminal_shutdown_all().await;
 }

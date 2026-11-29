@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use doot_agent_runtime::diagnostics::stage;
+use doot_agent_runtime::{CommandFailureCode, diagnostics::stage};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::sync::oneshot;
 
@@ -37,9 +37,13 @@ pub async fn shell_pick_workspace_directory(main: MainWindow) -> HostResult<Opti
         .pick_folder(move |selection| {
             let _ = tx.send(selection);
         });
-    let selection = rx
-        .await
-        .map_err(|_| HostCommandError::host(stage::HOST, "无法读取目录选择结果"))?;
+    let selection = rx.await.map_err(|_| {
+        HostCommandError::host(
+            CommandFailureCode::DialogFailed,
+            stage::HOST,
+            "无法读取目录选择结果",
+        )
+    })?;
     Ok(selection.and_then(file_path_to_string))
 }
 
@@ -54,9 +58,13 @@ pub async fn shell_pick_attachments(main: MainWindow) -> HostResult<Vec<String>>
         .pick_files(move |selection| {
             let _ = tx.send(selection);
         });
-    let selection = rx
-        .await
-        .map_err(|_| HostCommandError::host(stage::HOST, "无法读取附件文件选择结果"))?;
+    let selection = rx.await.map_err(|_| {
+        HostCommandError::host(
+            CommandFailureCode::DialogFailed,
+            stage::HOST,
+            "无法读取附件文件选择结果",
+        )
+    })?;
     Ok(selection
         .unwrap_or_default()
         .into_iter()
@@ -83,9 +91,9 @@ pub(crate) async fn pick_save_file_path(
         .save_file(move |selection| {
             let _ = tx.send(selection);
         });
-    let selection = rx
-        .await
-        .map_err(|_| HostCommandError::host(error_stage, error_summary))?;
+    let selection = rx.await.map_err(|_| {
+        HostCommandError::host(CommandFailureCode::DialogFailed, error_stage, error_summary)
+    })?;
     Ok(selection.and_then(file_path_to_path_buf))
 }
 
@@ -108,9 +116,13 @@ async fn pick_single_executable_file(
     dialog.pick_file(move |selection| {
         let _ = tx.send(selection);
     });
-    let selection = rx
-        .await
-        .map_err(|_| HostCommandError::host(stage::HOST, "无法读取文件选择结果"))?;
+    let selection = rx.await.map_err(|_| {
+        HostCommandError::host(
+            CommandFailureCode::DialogFailed,
+            stage::HOST,
+            "无法读取文件选择结果",
+        )
+    })?;
     Ok(selection.and_then(file_path_to_string))
 }
 

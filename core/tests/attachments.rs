@@ -394,7 +394,7 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
         .unwrap_err();
     assert!(matches!(
         err_nine,
-        RuntimeError::AttachmentCountLimitExceeded
+        RuntimeError::Attachment(doot_agent_runtime::AttachmentError::CountLimitExceeded)
     ));
 
     // Submitting exactly 8 succeeds.
@@ -445,7 +445,7 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
         .unwrap_err();
     assert!(matches!(
         stage_over,
-        RuntimeError::AttachmentSizeLimitExceeded
+        RuntimeError::Attachment(doot_agent_runtime::AttachmentError::SizeLimitExceeded)
     ));
 
     // Combined 50 MiB + 1 byte across 2 files is rejected at claim time; exact 50 MiB succeeds!
@@ -497,7 +497,7 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
         .unwrap_err();
     assert!(matches!(
         err_over_total,
-        RuntimeError::AttachmentSizeLimitExceeded
+        RuntimeError::Attachment(doot_agent_runtime::AttachmentError::SizeLimitExceeded)
     ));
 
     // Exact 50 MiB succeeds!
@@ -552,7 +552,10 @@ async fn supports_cancellation_retry_after_failure_and_expiration_sweep() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(first_err, RuntimeError::AttachmentInvalid(_)));
+    assert!(matches!(
+        first_err,
+        RuntimeError::Attachment(doot_agent_runtime::AttachmentError::Invalid(_))
+    ));
 
     std::fs::write(&retry_path, "recovered log content").unwrap();
     let retried = runtime
@@ -593,7 +596,10 @@ async fn supports_cancellation_retry_after_failure_and_expiration_sweep() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(claim_cancelled, RuntimeError::AttachmentNotFound));
+    assert!(matches!(
+        claim_cancelled,
+        RuntimeError::Attachment(doot_agent_runtime::AttachmentError::NotFound)
+    ));
 
     // 3. Expiration sweep: create synthetic `.part` and unclaimed `pending-*`, verify TTL filtering.
     std::fs::create_dir_all(&staged_dir).unwrap();
@@ -728,13 +734,18 @@ async fn integrates_claimed_attachments_with_storage_quota_and_recovers_on_delet
         )
         .await
         .unwrap_err();
-    assert!(matches!(blocked_stage, RuntimeError::StorageQuotaExceeded));
+    assert!(matches!(
+        blocked_stage,
+        RuntimeError::Storage(doot_agent_runtime::StorageError::QuotaExceeded)
+    ));
 
     assert!(matches!(
         runtime
             .send(keeper_thread.id, Uuid::new_v4(), "blocked".into())
             .await,
-        Err(RuntimeError::StorageQuotaExceeded)
+        Err(RuntimeError::Storage(
+            doot_agent_runtime::StorageError::QuotaExceeded
+        ))
     ));
 
     // Hard-deleting `heavy_thread` removes `attachments/<heavy_thread.id>/`, recalculates quota,

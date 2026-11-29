@@ -10,12 +10,7 @@ import {
   MAX_TERMINALS_PER_WORKSPACE,
   type TerminalSessionInfo,
 } from "@doot/contracts";
-import {
-  TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
-  TERMINAL_NOT_FOUND_ERROR_CODE,
-  TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
-  TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
-} from "@/agent/client";
+import { CommandFailure } from "@/agent/errors";
 import {
   allocateNextTabLabel,
   clampTerminalDrawerSize,
@@ -70,17 +65,19 @@ function createFakeTerminalBackend(): FakeTerminalBackend {
           (s) => s.workspaceId === input.workspaceId,
         ).length;
         if (wsCount >= MAX_TERMINALS_PER_WORKSPACE) {
-          throw new Error(
-            `${TERMINAL_WORKSPACE_LIMIT_ERROR_CODE} 当前工作区终端标签数量已达上限（最多 4 个）`,
-          );
+          throw new CommandFailure({
+            code: "terminal_workspace_limit_reached",
+            message: "当前工作区终端标签数量已达上限",
+          });
         }
         const activeGlobal = [...sessions.values()].filter(
           (s) => s.status === "running" || s.status === "starting",
         ).length;
         if (activeGlobal >= MAX_ACTIVE_TERMINALS_GLOBAL) {
-          throw new Error(
-            `${TERMINAL_GLOBAL_LIMIT_ERROR_CODE} 全局活跃终端数量已达上限（最多 8 个）`,
-          );
+          throw new CommandFailure({
+            code: "terminal_global_limit_reached",
+            message: "全局活跃终端数量已达上限",
+          });
         }
         const id = `term-${seq++}`;
         const now = Date.now();
@@ -376,7 +373,7 @@ describe("terminalStore lifecycle & workspace isolation", () => {
     );
   });
 
-  test("classifies >64 KiB write rejection, preserves retryable create error with existing tabs, and matches TERMINAL_NOT_FOUND_ERROR_CODE on closeTab", async () => {
+  test("classifies >64 KiB write rejection, preserves retryable create error with existing tabs, and matches terminal_not_found on closeTab", async () => {
     const backend = createFakeTerminalBackend();
     const store = createTerminalStore(backend.transport);
     const ws = { id: "ws-codes", name: "Codes" };
@@ -385,9 +382,10 @@ describe("terminalStore lifecycle & workspace isolation", () => {
     expect(first).not.toBeNull();
 
     // Oversized paste error (>64 KiB) classifies cleanly as `writeTooLarge` and surfaces inline notice.
-    const writeErr = new Error(
-      `${TERMINAL_WRITE_TOO_LARGE_ERROR_CODE} 单次终端输入不能超过 64 KiB`,
-    );
+    const writeErr = new CommandFailure({
+      code: "terminal_write_too_large",
+      message: "单次终端输入超过 64 KiB 上限",
+    });
     expect(classifyTerminalError(writeErr).kind).toBe("writeTooLarge");
     store.getState().reportWriteError(ws.id, writeErr);
     expect(
@@ -407,7 +405,7 @@ describe("terminalStore lifecycle & workspace isolation", () => {
     expect(afterFailedSecond.notice?.retryable).toBe(true);
     expect(afterFailedSecond.notice?.message).toContain("工作区目录已被移动");
 
-    // closeTab removes locally when host responds with `TERMINAL_NOT_FOUND_ERROR_CODE`,
+    // closeTab removes locally when host responds with `terminal_not_found`,
     // and keeps the tab with an inline notice for non-not-found host failures.
     if (!first) throw new Error("Expected first tab");
     const flakyStore = createTerminalStore({
@@ -429,7 +427,10 @@ describe("terminalStore lifecycle & workspace isolation", () => {
     const goneStore = createTerminalStore({
       ...backend.transport,
       async closeTerminal() {
-        throw new Error(`${TERMINAL_NOT_FOUND_ERROR_CODE} already gone`);
+        throw new CommandFailure({
+          code: "terminal_not_found",
+          message: "already gone",
+        });
       },
     });
     await goneStore.getState().syncWorkspaceTerminals(ws.id);

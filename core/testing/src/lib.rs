@@ -39,7 +39,9 @@ where
     loop {
         match open() {
             Ok(runtime) => return runtime,
-            Err(RuntimeError::DatabaseInUse) if attempts < 100 => {
+            Err(RuntimeError::Storage(doot_agent_runtime::StorageError::DatabaseInUse))
+                if attempts < 100 =>
+            {
                 attempts += 1;
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }

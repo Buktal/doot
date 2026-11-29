@@ -15,6 +15,7 @@ import {
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
+import { CommandFailure } from "@/agent/errors";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useShellStore } from "@/features/shell/shellStore";
 import i18n from "@/lib/i18n";
@@ -122,7 +123,7 @@ describe("WorkspaceFileTabBar UI", () => {
       makeTab({
         relativePath: "src/broken.ts",
         dirty: true,
-        saveError: { message: "Disk full", errorId: "err-1", rawCode: null },
+        saveError: { message: "Disk full", errorId: "err-1", code: "io_error" },
       }),
       makeTab({
         relativePath: "src/conflicted.ts",
@@ -253,9 +254,11 @@ describe("WorkspaceFileEditorBanners & memory persistence across shell transitio
         return makeTextPreview(relativePath, "const a = 1;\n");
       },
       writeWorkspaceFile: async () => {
-        throw new Error(
-          "磁盘空间不足\n错误编号：aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
-        );
+        throw new CommandFailure({
+          code: "io_error",
+          errorId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+          message: "磁盘空间不足",
+        });
       },
     });
 

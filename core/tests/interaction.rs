@@ -321,7 +321,9 @@ async fn question_interaction_validates_multi_question_replies_and_duplicate_cli
                 },
             )
             .await,
-        Err(RuntimeError::InvalidReply)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::InvalidReply
+        ))
     ));
     let invalid = BTreeMap::from([
         (
@@ -349,7 +351,9 @@ async fn question_interaction_validates_multi_question_replies_and_duplicate_cli
                 InteractionReply::Answer { answers: invalid }
             )
             .await,
-        Err(RuntimeError::InvalidReply)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::InvalidReply
+        ))
     ));
 
     // Valid answers for all 3 questions succeed and immediate duplicate click returns RequestClosed.
@@ -391,7 +395,9 @@ async fn question_interaction_validates_multi_question_replies_and_duplicate_cli
                 InteractionReply::Answer { answers: valid }
             )
             .await,
-        Err(RuntimeError::RequestClosed)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::RequestClosed
+        ))
     ));
     next_change(&mut sub, limit, |c| {
         matches!(
@@ -520,7 +526,9 @@ async fn interrupt_watchdog_settles_unresponsive_provider_at_deadline() {
                 },
             )
             .await,
-        Err(RuntimeError::RequestClosed)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::RequestClosed
+        ))
     ));
 
     // Just before 15s, turn remains Stopping; crossing 15s forces Interrupted and tears down hung session.
@@ -546,7 +554,9 @@ async fn interrupt_watchdog_settles_unresponsive_provider_at_deadline() {
     assert_eq!(shutdowns.load(Ordering::SeqCst), 1);
     assert!(matches!(
         runtime.interrupt(thread, turn_id).await,
-        Err(RuntimeError::TurnNotActive)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::TurnNotActive
+        ))
     ));
 
     // Reclaimed thread cleanly accepts a fresh follow-up turn.

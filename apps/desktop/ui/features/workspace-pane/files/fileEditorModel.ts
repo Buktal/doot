@@ -3,6 +3,7 @@
  * and structured Doot Error ID parsing for the multi-file workspace editor store and UI.
  */
 import {
+  type CommandFailureCode,
   type UnsavedFileBufferSummary,
   WORKSPACE_EDIT_MAX_BYTES,
   type WorkspaceFileConflictDiskContent,
@@ -12,11 +13,8 @@ import {
   type WorkspaceLineEnding,
   type WriteWorkspaceFileRequest,
 } from "@doot/contracts";
-import {
-  WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
-  WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
-} from "@/agent/client";
-import { stripStructuredErrorCode } from "@/lib/utils";
+import { hasCommandFailureCode } from "@/agent/errors";
+import { formatCommandFailureParts } from "@/lib/utils";
 import {
   classifyWorkspaceFilePreview,
   type PreviewViewMode,
@@ -60,7 +58,7 @@ export interface FileEditorNotice {
 export interface FileSaveErrorInfo {
   message: string;
   errorId: string | null;
-  rawCode: string | null;
+  code: CommandFailureCode | null;
 }
 
 export interface FileTabConflictState {
@@ -258,9 +256,6 @@ export interface WorkspaceFileEditorStoreState {
 }
 
 const utf8Encoder = new TextEncoder();
-const STRUCTURED_CODE_PATTERN = /^(\[DOOT_[A-Z0-9_]+\])\s*/;
-const DOOT_ERROR_ID_PATTERN =
-  /(?:\r?\n)?(?:错误编号[：:]|Error ID[：:]?)\s*([0-9a-fA-F-]{8,64})\s*$/;
 
 // Evaluates whether a loaded file preview and current view mode satisfy the 2 MiB UTF-8 edit gate.
 export function getFileEditEligibility(
@@ -322,51 +317,29 @@ export function countEditorTextLines(text: string): number {
     .filter((_, idx, arr) => idx < arr.length - 1 || Boolean(arr[idx])).length;
 }
 
-// Parses a save rejection into sanitized display copy, optional structured code, and traceable Doot Error ID.
+// Parses a save rejection into sanitized localized copy, optional failure code, and traceable Doot Error ID.
 export function parseFileSaveError(
   error: unknown,
   workspacePath?: string | null,
 ): FileSaveErrorInfo {
-  const raw =
-    typeof error === "string"
-      ? error.trim()
-      : error instanceof Error
-        ? error.message.trim()
-        : String(error ?? "").trim();
-
-  const codeMatch = raw.match(STRUCTURED_CODE_PATTERN);
-  const rawCode = codeMatch?.[1] ?? null;
-
-  let body = stripStructuredErrorCode(raw);
-  let errorId: string | null = null;
-  const idMatch = body.match(DOOT_ERROR_ID_PATTERN);
-  if (idMatch?.[1]) {
-    errorId = idMatch[1];
-    body = body.slice(0, idMatch.index).trim();
-  }
-
-  const sanitized = sanitizePreviewErrorMessage(body || raw, workspacePath);
+  const { message, errorId, code } = formatCommandFailureParts(error);
+  const rawBody = message ?? String(error ?? "").trim();
+  const sanitized = sanitizePreviewErrorMessage(rawBody, workspacePath);
   return {
-    message: sanitized || body || raw,
+    message: sanitized || rawBody,
     errorId,
-    rawCode,
+    code,
   };
 }
 
-// Classifies a preview read error into a structured disk path-change reason via mirrored Rust error codes.
+// Classifies a preview read error into a structured disk path-change reason via typed CommandFailureCode.
 export function classifyPreviewPathChangeError(
   error: unknown,
 ): WorkspaceFilePathChangeReason | null {
-  const raw =
-    typeof error === "string"
-      ? error
-      : error instanceof Error
-        ? error.message
-        : String(error ?? "");
-  if (raw.includes(WORKSPACE_PATH_NOT_FILE_ERROR_CODE)) {
+  if (hasCommandFailureCode(error, "workspace_path_not_file")) {
     return "replaced_by_directory";
   }
-  if (raw.includes(WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE)) {
+  if (hasCommandFailureCode(error, "workspace_entry_not_found")) {
     return "deleted";
   }
   return null;

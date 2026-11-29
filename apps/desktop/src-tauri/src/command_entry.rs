@@ -1,12 +1,15 @@
 //! Unified desktop host IPC command boundary: main-window `CommandArg` extractor,
-//! numbered `HostCommandError` wrapper, and modular domain command fragment router.
+//! structured `HostCommandError` wrapper serializing `CommandFailureEnvelope`, and modular
+//! domain command fragment router.
 //!
 //! All host commands accept `MainWindow` and return `HostResult<T>` so main-window enforcement,
-//! controlled diagnostic logging, and `Doot 错误编号` correlation happen in one place.
+//! controlled diagnostic logging, `Doot 错误编号` correlation, and structured failure codes
+//! happen in one place.
 
 use doot_agent_runtime::{
-    RuntimeError,
+    CommandFailureCode, CommandFailureEnvelope, DiagnosticBundleError, RuntimeError,
     diagnostics::{self, stage},
+    redact_secrets,
 };
 use serde::{Serialize, Serializer};
 use tauri::{
@@ -54,38 +57,54 @@ pub(crate) fn ensure_main_window_label(label: &str) -> HostResult<()> {
         Ok(())
     } else {
         Err(HostCommandError::host(
+            CommandFailureCode::MainWindowRequired,
             stage::WINDOW,
             MAIN_WINDOW_REQUIRED_MESSAGE,
         ))
     }
 }
 
-/// Unified serializable host IPC error pairing a logged `Doot 错误编号` with an optional legacy code prefix.
-/// Ticket #79 keeps wire serialization string-compatible; Ticket #80 switches `Serialize` to a structured object.
+/// Unified serializable host IPC error pairing a stable `CommandFailureCode`, a logged
+/// `Doot 错误编号` (`errorId`), and a sanitized fallback message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostCommandError {
     error_id: Uuid,
-    code: Option<&'static str>,
+    code: CommandFailureCode,
     message: String,
 }
 
 impl HostCommandError {
-    /// Creates and logs a host error whose user-facing message matches its controlled diagnostic summary.
-    pub(crate) fn host(stage: &'static str, summary: &'static str) -> Self {
-        Self::host_with_message(stage, summary, summary)
+    /// Creates and logs a host error whose fallback message matches its controlled diagnostic summary.
+    pub(crate) fn host(
+        code: CommandFailureCode,
+        stage: &'static str,
+        summary: &'static str,
+    ) -> Self {
+        let error_id = diagnostics::failure(stage, summary);
+        Self {
+            error_id,
+            code,
+            message: summary.to_string(),
+        }
     }
 
-    /// Creates a host error logging a controlled static summary while preserving a specific user-facing message.
+    /// Creates a host error logging a controlled static summary while scrubbing secrets from the fallback message.
     pub(crate) fn host_with_message(
+        code: CommandFailureCode,
         stage: &'static str,
         log_summary: &'static str,
         message: impl Into<String>,
     ) -> Self {
         let error_id = diagnostics::failure(stage, log_summary);
+        let scrubbed = redact_secrets(&message.into());
         Self {
             error_id,
-            code: None,
-            message: message.into(),
+            code,
+            message: if scrubbed.trim().is_empty() {
+                log_summary.to_string()
+            } else {
+                scrubbed
+            },
         }
     }
 
@@ -95,45 +114,53 @@ impl HostCommandError {
         self.error_id
     }
 
-    /// Returns the optional `[DOOT_*]` machine code prefix attached to this error.
+    /// Returns the stable `CommandFailureCode` attached to this error.
     #[cfg(test)]
-    pub(crate) fn code(&self) -> Option<&'static str> {
+    pub(crate) fn code(&self) -> CommandFailureCode {
         self.code
     }
 
-    /// Formats the wire string preserving `[DOOT_*]` prefixes and `\n错误编号：<uuid>` correlation.
-    pub(crate) fn wire_message(&self) -> String {
-        let numbered = diagnostics::numbered_message(&self.message, self.error_id);
-        match self.code {
-            Some(code) => format!("{code} {numbered}"),
-            None => numbered,
+    /// Builds the structured wire `CommandFailureEnvelope` serialized across Tauri IPC.
+    pub(crate) fn envelope(&self) -> CommandFailureEnvelope {
+        CommandFailureEnvelope {
+            code: self.code,
+            error_id: Some(self.error_id.to_string()),
+            message: self.message.clone(),
         }
     }
 }
 
 impl From<RuntimeError> for HostCommandError {
-    /// Logs the runtime error's controlled summary and preserves any `[DOOT_*]` prefix.
+    /// Logs the runtime error's controlled summary and uses it as the sanitized fallback message.
     fn from(error: RuntimeError) -> Self {
-        let error_id = diagnostics::failure(stage::RUNTIME, error.summary());
+        let summary = error.summary();
+        let error_id = diagnostics::failure(stage::RUNTIME, summary);
         Self {
             error_id,
-            code: error.error_code(),
-            message: error.to_string(),
+            code: error.code(),
+            message: summary.to_string(),
         }
     }
 }
 
 impl From<SettingsError> for HostCommandError {
-    /// Logs the settings error summary under `stage::STORAGE`.
+    /// Logs the settings error summary under `stage::STORAGE` with its stable failure code.
     fn from(error: SettingsError) -> Self {
-        Self::host(stage::STORAGE, error.summary())
+        Self::host(error.code(), stage::STORAGE, error.summary())
+    }
+}
+
+impl From<DiagnosticBundleError> for HostCommandError {
+    /// Logs the diagnostic bundle error summary under `stage::DIAGNOSTICS` with its stable failure code.
+    fn from(error: DiagnosticBundleError) -> Self {
+        Self::host(error.code(), stage::DIAGNOSTICS, error.summary())
     }
 }
 
 impl Serialize for HostCommandError {
-    /// Serializes as the legacy wire string so frontend callers stay compatible prior to Ticket #80.
+    /// Serializes as a structured `CommandFailureEnvelope` JSON object (`{ code, errorId, message }`).
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.wire_message())
+        self.envelope().serialize(serializer)
     }
 }
 
@@ -194,11 +221,15 @@ macro_rules! define_command_fragment {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Mutex, OnceLock};
+    use std::{
+        io,
+        sync::{Mutex, OnceLock},
+    };
 
     use doot_agent_runtime::{
-        RuntimeError,
-        diagnostics::{ERROR_ID_PREFIX, LOG_TARGET, stage},
+        CommandFailureCode, CommandFailureEnvelope, DiagnosticBundleError, GitError,
+        RuntimeCoreError, RuntimeError, TerminalError, WorkspaceFileError,
+        diagnostics::{LOG_TARGET, stage},
     };
     use log::{Level, LevelFilter, Log, Metadata, Record};
 
@@ -275,25 +306,26 @@ mod tests {
             .cloned()
     }
 
-    /// Verifies only the exact `"main"` label passes and non-main labels are rejected with a logged Error ID.
+    /// Verifies only the exact `"main"` label passes and non-main labels serialize a structured
+    /// `CommandFailureEnvelope` with `main_window_required` and a correlated logged Error ID.
     #[test]
-    fn rejects_non_main_window_labels_with_logged_error_id() {
+    fn rejects_non_main_window_labels_with_structured_envelope_and_logged_error_id() {
         let _ = diagnostic_capture();
         assert!(ensure_main_window_label("main").is_ok());
 
         for rejected in ["", "popup", "settings", "MAIN", "main-2"] {
             let error = ensure_main_window_label(rejected)
                 .expect_err(&format!("expected label {rejected:?} to be rejected"));
-            assert_eq!(error.code(), None);
+            assert_eq!(error.code(), CommandFailureCode::MainWindowRequired);
             let wire = serde_json::to_value(&error).unwrap();
-            let wire_str = wire.as_str().expect("wire format must remain a string");
-            assert_eq!(
-                wire_str,
-                format!(
-                    "{MAIN_WINDOW_REQUIRED_MESSAGE}{ERROR_ID_PREFIX}{}",
-                    error.error_id()
-                )
-            );
+            assert_eq!(wire["code"], "main_window_required");
+            assert_eq!(wire["errorId"], error.error_id().to_string());
+            assert_eq!(wire["message"], MAIN_WINDOW_REQUIRED_MESSAGE);
+
+            let decoded: CommandFailureEnvelope = serde_json::from_value(wire).unwrap();
+            assert_eq!(decoded.code, CommandFailureCode::MainWindowRequired);
+            assert_eq!(decoded.error_id, Some(error.error_id().to_string()));
+            assert_eq!(decoded.message, MAIN_WINDOW_REQUIRED_MESSAGE);
 
             let logged = find_logged_failure(error.error_id())
                 .expect("main-window rejection must emit a correlated diagnostic log");
@@ -303,71 +335,108 @@ mod tests {
         }
     }
 
-    /// Verifies `HostCommandError` preserves `[DOOT_*]` prefixes for coded runtime errors and logs controlled summaries.
+    /// Verifies `HostCommandError::from(RuntimeError)` serializes a structured envelope with exact
+    /// `CommandFailureCode`, correlated `errorId`, and zero dynamic path or secret leakage.
     #[test]
-    fn runtime_error_preserves_code_prefix_and_correlates_error_id() {
+    fn runtime_error_serializes_structured_envelope_without_leaking_paths_or_secrets() {
         let _ = diagnostic_capture();
 
-        let coded = HostCommandError::from(RuntimeError::TerminalNotFound);
-        assert_eq!(coded.code(), Some("[DOOT_TERMINAL_NOT_FOUND]"));
-        let coded_wire = serde_json::to_value(&coded).unwrap();
-        let coded_str = coded_wire.as_str().unwrap();
-        assert!(coded_str.starts_with("[DOOT_TERMINAL_NOT_FOUND] "));
-        assert!(coded_str.ends_with(&format!("{ERROR_ID_PREFIX}{}", coded.error_id())));
-        let logged_coded = find_logged_failure(coded.error_id()).expect("coded error logged");
-        assert_eq!(logged_coded.stage.as_deref(), Some(stage::RUNTIME));
+        let terminal_err = HostCommandError::from(RuntimeError::Terminal(TerminalError::NotFound));
+        let wire = serde_json::to_value(&terminal_err).unwrap();
+        assert_eq!(wire["code"], "terminal_not_found");
+        assert_eq!(wire["errorId"], terminal_err.error_id().to_string());
+        assert_eq!(wire["message"], TerminalError::NotFound.summary());
+        assert!(!wire["message"].as_str().unwrap().contains("[DOOT_"));
+        let logged_terminal = find_logged_failure(terminal_err.error_id()).expect("logged");
+        assert_eq!(logged_terminal.stage.as_deref(), Some(stage::RUNTIME));
+        assert_eq!(logged_terminal.summary, TerminalError::NotFound.summary());
+
+        let busy = HostCommandError::from(RuntimeError::Git(GitError::WriteLeaseBusy));
+        assert_eq!(busy.code(), CommandFailureCode::GitWriteLeaseBusy);
         assert_eq!(
-            logged_coded.summary,
-            RuntimeError::TerminalNotFound.summary()
+            serde_json::to_value(&busy).unwrap()["code"],
+            "git_write_lease_busy"
         );
 
-        let busy = HostCommandError::from(RuntimeError::GitWriteLeaseBusy);
-        assert_eq!(busy.code(), Some("[DOOT_WRITE_LEASE_BUSY]"));
-        assert!(busy.wire_message().starts_with("[DOOT_WRITE_LEASE_BUSY] "));
+        let secret_path = r"C:\Users\Alice\.ssh\id_rsa_sk-ant-api03-secretvalue1234567890";
+        let io_err = HostCommandError::from(RuntimeError::from(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            secret_path,
+        )));
+        let io_wire = serde_json::to_value(&io_err).unwrap();
+        assert_eq!(io_wire["code"], "io_error");
+        assert_eq!(io_wire["errorId"], io_err.error_id().to_string());
+        assert!(!io_wire["message"].as_str().unwrap().contains("Alice"));
+        assert!(!io_wire["message"].as_str().unwrap().contains("sk-ant-"));
+        let logged_io = find_logged_failure(io_err.error_id()).expect("io logged");
+        assert!(!logged_io.summary.contains("Alice"));
+        assert!(!logged_io.summary.contains("sk-ant-"));
 
-        let uncoded = HostCommandError::from(RuntimeError::ProviderInstanceNotFound(
-            "secret-id-123".into(),
+        let missing_provider = HostCommandError::from(RuntimeError::Core(
+            RuntimeCoreError::ProviderInstanceNotFound("secret-id-123".into()),
         ));
-        assert_eq!(uncoded.code(), None);
-        let uncoded_wire = uncoded.wire_message();
-        assert!(uncoded_wire.contains("secret-id-123"));
-        assert!(uncoded_wire.ends_with(&format!("{ERROR_ID_PREFIX}{}", uncoded.error_id())));
-        let logged_uncoded = find_logged_failure(uncoded.error_id()).expect("uncoded error logged");
-        assert_eq!(logged_uncoded.stage.as_deref(), Some(stage::RUNTIME));
-        // Controlled log summary must never leak dynamic payload strings.
-        assert!(!logged_uncoded.summary.contains("secret-id-123"));
+        let provider_wire = serde_json::to_value(&missing_provider).unwrap();
+        assert_eq!(provider_wire["code"], "provider_instance_not_found");
+        assert!(
+            !provider_wire["message"]
+                .as_str()
+                .unwrap()
+                .contains("secret-id-123")
+        );
+        let logged_provider =
+            find_logged_failure(missing_provider.error_id()).expect("provider logged");
+        assert!(!logged_provider.summary.contains("secret-id-123"));
+
+        let oversized = HostCommandError::from(RuntimeError::WorkspaceFile(
+            WorkspaceFileError::FileTooLarge,
+        ));
+        assert_eq!(
+            serde_json::to_value(&oversized).unwrap()["code"],
+            "workspace_file_too_large"
+        );
     }
 
-    /// Verifies `HostCommandError::host` and `host_with_message` emit correlated logs without leaking dynamic payloads.
+    /// Verifies `SettingsError`, `DiagnosticBundleError`, and `HostCommandError::host_with_message`
+    /// emit structured envelopes, correlate Error IDs, and scrub secrets from dynamic messages.
     #[test]
-    fn host_error_correlates_error_id_and_isolates_log_summary() {
+    fn host_and_settings_errors_serialize_structured_envelopes_and_scrub_secrets() {
         let _ = diagnostic_capture();
 
-        let direct = HostCommandError::host(stage::UPDATER, "更新服务尚未初始化");
+        let settings_err = HostCommandError::from(SettingsError::InstanceLimitReached);
+        let settings_wire = serde_json::to_value(&settings_err).unwrap();
+        assert_eq!(settings_wire["code"], "provider_instance_limit_reached");
         assert_eq!(
-            direct.wire_message(),
-            format!("更新服务尚未初始化{ERROR_ID_PREFIX}{}", direct.error_id())
+            settings_wire["errorId"],
+            settings_err.error_id().to_string()
         );
-        let logged_direct = find_logged_failure(direct.error_id()).expect("direct error logged");
-        assert_eq!(logged_direct.stage.as_deref(), Some(stage::UPDATER));
-        assert_eq!(logged_direct.summary, "更新服务尚未初始化");
+        let logged_settings =
+            find_logged_failure(settings_err.error_id()).expect("settings logged");
+        assert_eq!(logged_settings.stage.as_deref(), Some(stage::STORAGE));
+
+        let diag_err = HostCommandError::from(DiagnosticBundleError::BudgetTooSmall);
+        let diag_wire = serde_json::to_value(&diag_err).unwrap();
+        assert_eq!(diag_wire["code"], "diagnostic_bundle_failed");
+        let logged_diag = find_logged_failure(diag_err.error_id()).expect("diag logged");
+        assert_eq!(logged_diag.stage.as_deref(), Some(stage::DIAGNOSTICS));
 
         let contextual = HostCommandError::host_with_message(
+            CommandFailureCode::ProviderAuthFailed,
             stage::PROVIDER,
-            "Provider 实例操作失败",
-            "找不到 Provider 实例：custom-42",
+            "Provider 认证失败",
+            "请求被拒绝：Authorization: Bearer sk-live-supersecret9876543210",
         );
-        assert_eq!(
-            contextual.wire_message(),
-            format!(
-                "找不到 Provider 实例：custom-42{ERROR_ID_PREFIX}{}",
-                contextual.error_id()
-            )
+        let ctx_wire = serde_json::to_value(&contextual).unwrap();
+        assert_eq!(ctx_wire["code"], "provider_auth_failed");
+        assert_eq!(ctx_wire["errorId"], contextual.error_id().to_string());
+        assert!(
+            !ctx_wire["message"]
+                .as_str()
+                .unwrap()
+                .contains("sk-live-supersecret9876543210")
         );
         let logged_ctx = find_logged_failure(contextual.error_id()).expect("contextual logged");
         assert_eq!(logged_ctx.stage.as_deref(), Some(stage::PROVIDER));
-        assert_eq!(logged_ctx.summary, "Provider 实例操作失败");
-        assert!(!logged_ctx.summary.contains("custom-42"));
+        assert_eq!(logged_ctx.summary, "Provider 认证失败");
     }
 
     /// Verifies modular command fragment lookup routes known commands to their owning domain and rejects unknown names.

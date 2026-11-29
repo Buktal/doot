@@ -13,9 +13,9 @@ import {
   listWorkspaceDirectory,
   readWorkspaceFilePreview,
   registerWorkspace,
-  WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
   writeWorkspaceFile,
 } from "../client";
+import { hasCommandFailureCode } from "../errors";
 import {
   openWorkspacePath,
   requestAppExit,
@@ -305,7 +305,7 @@ describe("workspace files transport seam (preview adapter)", () => {
       reason: "replaced_by_directory",
     });
 
-    // Exact 2 MiB succeeds; 2 MiB + 1 byte fails with WORKSPACE_FILE_TOO_LARGE_ERROR_CODE.
+    // Exact 2 MiB succeeds; 2 MiB + 1 byte fails with `workspace_file_too_large`.
     const exact2m = await writeWorkspaceFile({
       workspaceId: ws.id,
       relativePath: "src/doc.txt",
@@ -318,8 +318,9 @@ describe("workspace files transport seam (preview adapter)", () => {
     });
     expect(exact2m.kind).toBe("saved");
 
-    await expect(
-      writeWorkspaceFile({
+    let overLimitErr: unknown;
+    try {
+      await writeWorkspaceFile({
         workspaceId: ws.id,
         relativePath: "src/doc.txt",
         content: "b".repeat(WORKSPACE_EDIT_MAX_BYTES + 1),
@@ -328,8 +329,13 @@ describe("workspace files transport seam (preview adapter)", () => {
         lineEnding: "lf",
         force: true,
         allowCreateIfMissing: false,
-      }),
-    ).rejects.toThrow(WORKSPACE_FILE_TOO_LARGE_ERROR_CODE);
+      });
+    } catch (error) {
+      overLimitErr = error;
+    }
+    expect(
+      hasCommandFailureCode(overLimitErr, "workspace_file_too_large"),
+    ).toBe(true);
 
     // Path boundary rejects traversal and `.git` variants on write.
     for (const badPath of ["../escape.txt", ".git/config", "GIT~1/HEAD"]) {

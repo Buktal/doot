@@ -2,6 +2,7 @@
 //! All commands verify the caller is the primary desktop window via `MainWindow` before delegating to `UpdateManager`.
 
 use doot_agent_runtime::{
+    CommandFailureCode,
     diagnostics::stage,
     model::{DesktopUpdateInstallOutcome, DesktopUpdateState},
 };
@@ -19,6 +20,7 @@ const UPDATER_UNINITIALIZED_SUMMARY: &str = "更新服务尚未初始化";
 pub fn shell_get_update_state(main: MainWindow) -> HostResult<DesktopUpdateState> {
     let Some(manager) = main.app_handle().try_state::<UpdateManager>() else {
         return Err(HostCommandError::host(
+            CommandFailureCode::UpdaterUnavailable,
             stage::UPDATER,
             UPDATER_UNINITIALIZED_SUMMARY,
         ));
@@ -31,6 +33,7 @@ pub fn shell_get_update_state(main: MainWindow) -> HostResult<DesktopUpdateState
 pub async fn shell_check_for_updates(main: MainWindow) -> HostResult<DesktopUpdateState> {
     let Some(manager) = main.app_handle().try_state::<UpdateManager>() else {
         return Err(HostCommandError::host(
+            CommandFailureCode::UpdaterUnavailable,
             stage::UPDATER,
             UPDATER_UNINITIALIZED_SUMMARY,
         ));
@@ -43,6 +46,7 @@ pub async fn shell_check_for_updates(main: MainWindow) -> HostResult<DesktopUpda
 pub async fn shell_download_update(main: MainWindow) -> HostResult<DesktopUpdateState> {
     let Some(manager) = main.app_handle().try_state::<UpdateManager>() else {
         return Err(HostCommandError::host(
+            CommandFailureCode::UpdaterUnavailable,
             stage::UPDATER,
             UPDATER_UNINITIALIZED_SUMMARY,
         ));
@@ -58,6 +62,7 @@ pub async fn shell_install_update_and_restart(
 ) -> HostResult<DesktopUpdateInstallOutcome> {
     let Some(manager) = main.app_handle().try_state::<UpdateManager>() else {
         return Err(HostCommandError::host(
+            CommandFailureCode::UpdaterUnavailable,
             stage::UPDATER,
             UPDATER_UNINITIALIZED_SUMMARY,
         ));

@@ -189,7 +189,7 @@ async fn runtime_send_turn_blocks_invalid_references_and_persists_valid_ones() {
         .unwrap_err();
     assert!(matches!(
         invalid_err,
-        RuntimeError::InvalidWorkspaceReference
+        RuntimeError::WorkspaceFile(doot_agent_runtime::WorkspaceFileError::InvalidReference)
     ));
 
     let escape_err = runtime
@@ -213,7 +213,7 @@ async fn runtime_send_turn_blocks_invalid_references_and_persists_valid_ones() {
         .unwrap_err();
     assert!(matches!(
         escape_err,
-        RuntimeError::InvalidWorkspaceReference
+        RuntimeError::WorkspaceFile(doot_agent_runtime::WorkspaceFileError::InvalidReference)
     ));
 
     // Plain-text `@everyone` and emails with an empty `references` list are never treated as structured references.

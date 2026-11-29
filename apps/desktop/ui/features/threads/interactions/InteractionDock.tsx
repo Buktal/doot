@@ -90,15 +90,15 @@ export function InteractionDock({
       await respondInteraction({ threadId, requestId, reply });
       clearQuestionDraft(requestId);
     } catch (error) {
-      const message = extractErrorMessage(error);
-      if (isStaleInteractionError(message)) {
+      if (isStaleInteractionError(error)) {
         clearQuestionDraft(requestId);
         setExpiredNoticeVisible(true);
         void threadProjectionStore.getState().syncActiveThreadSnapshot();
       } else {
         setResponseError({
           requestId,
-          message: message || t("errors.respondInteractionFailed"),
+          message:
+            extractErrorMessage(error) || t("errors.respondInteractionFailed"),
         });
       }
     } finally {

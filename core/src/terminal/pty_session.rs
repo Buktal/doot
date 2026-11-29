@@ -173,11 +173,13 @@ impl SessionHandle {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if state.closed {
-            return Err(RuntimeError::TerminalNotFound);
+            return Err(RuntimeError::Terminal(
+                crate::error::TerminalError::NotFound,
+            ));
         }
         if state.info.status.is_active_pty() {
-            return Err(RuntimeError::TerminalSpawnFailed(
-                "终端会话已在启动或运行中".into(),
+            return Err(RuntimeError::Terminal(
+                crate::error::TerminalError::SpawnFailed("终端会话已在启动或运行中".into()),
             ));
         }
         state.info.status = TerminalStatus::Starting;
@@ -196,7 +198,9 @@ impl SessionHandle {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if state.closed {
-            return Err(RuntimeError::TerminalNotFound);
+            return Err(RuntimeError::Terminal(
+                crate::error::TerminalError::NotFound,
+            ));
         }
         let (scrollback, truncated) = state.scrollback.snapshot();
         let snapshot = TerminalSnapshot {
@@ -293,10 +297,14 @@ impl SessionHandle {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if state.closed {
-                return Err(RuntimeError::TerminalNotFound);
+                return Err(RuntimeError::Terminal(
+                    crate::error::TerminalError::NotFound,
+                ));
             }
             if !state.info.status.is_active_pty() {
-                return Err(RuntimeError::TerminalNotRunning);
+                return Err(RuntimeError::Terminal(
+                    crate::error::TerminalError::NotRunning,
+                ));
             }
             self.live
                 .lock()
@@ -304,10 +312,14 @@ impl SessionHandle {
                 .clone()
         };
         let Some(live) = live else {
-            return Err(RuntimeError::TerminalNotRunning);
+            return Err(RuntimeError::Terminal(
+                crate::error::TerminalError::NotRunning,
+            ));
         };
         if !live.write_all(data)? {
-            return Err(RuntimeError::TerminalNotRunning);
+            return Err(RuntimeError::Terminal(
+                crate::error::TerminalError::NotRunning,
+            ));
         }
         Ok(())
     }
@@ -320,7 +332,9 @@ impl SessionHandle {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if state.closed {
-                return Err(RuntimeError::TerminalNotFound);
+                return Err(RuntimeError::Terminal(
+                    crate::error::TerminalError::NotFound,
+                ));
             }
             state.info.cols = cols;
             state.info.rows = rows;
@@ -347,7 +361,9 @@ impl SessionHandle {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if state.closed {
-                return Err(RuntimeError::TerminalNotFound);
+                return Err(RuntimeError::Terminal(
+                    crate::error::TerminalError::NotFound,
+                ));
             }
             state.scrollback.clear();
             state.seq = state.seq.saturating_add(1);
@@ -369,7 +385,9 @@ impl SessionHandle {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if state.closed {
-                return Err(RuntimeError::TerminalNotFound);
+                return Err(RuntimeError::Terminal(
+                    crate::error::TerminalError::NotFound,
+                ));
             }
             self.live
                 .lock()
@@ -418,7 +436,9 @@ impl SessionHandle {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if state.closed {
-            return Err(RuntimeError::TerminalNotFound);
+            return Err(RuntimeError::Terminal(
+                crate::error::TerminalError::NotFound,
+            ));
         }
         Ok((state.info.cols, state.info.rows))
     }
@@ -436,7 +456,9 @@ impl SessionHandle {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if state.closed {
-            return Err(RuntimeError::TerminalNotFound);
+            return Err(RuntimeError::Terminal(
+                crate::error::TerminalError::NotFound,
+            ));
         }
         state.generation = generation;
         state.info.cwd = canonical_cwd.to_string_lossy().into_owned();

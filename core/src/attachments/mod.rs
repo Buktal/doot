@@ -159,7 +159,9 @@ impl AttachmentManager {
         attachment_id: &str,
     ) -> Result<Option<String>, RuntimeError> {
         if !is_safe_attachment_id(attachment_id) {
-            return Err(RuntimeError::AttachmentInvalid("无效的附件标识符".into()));
+            return Err(RuntimeError::Attachment(
+                crate::error::AttachmentError::Invalid("无效的附件标识符".into()),
+            ));
         }
         let path = match thread_id {
             Some(tid) => self.thread_dir(tid).join(attachment_id),
@@ -169,7 +171,7 @@ impl AttachmentManager {
             Ok(meta) if meta.is_file() => meta,
             Ok(_) => return Ok(None),
             Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(err) => return Err(RuntimeError::Io(err)),
+            Err(err) => return Err(RuntimeError::Storage(crate::error::StorageError::Io(err))),
         };
         if meta.len() > MAX_ON_DEMAND_PREVIEW_BYTES {
             return Ok(None);

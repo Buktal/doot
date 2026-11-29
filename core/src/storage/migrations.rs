@@ -85,14 +85,18 @@ pub(super) fn apply_migrations(
         }
         // Enforce strict continuity even in release builds so a broken migration table cannot leave a half-migrated DB.
         if migration.target_version != version + 1 {
-            return Err(RuntimeError::UnsupportedDatabaseVersion);
+            return Err(RuntimeError::Storage(
+                crate::error::StorageError::UnsupportedDatabaseVersion,
+            ));
         }
         (migration.apply)(tx)?;
         tx.pragma_update(None, "user_version", migration.target_version)?;
         version = migration.target_version;
     }
     if version != CURRENT_SCHEMA_VERSION {
-        return Err(RuntimeError::UnsupportedDatabaseVersion);
+        return Err(RuntimeError::Storage(
+            crate::error::StorageError::UnsupportedDatabaseVersion,
+        ));
     }
     Ok(())
 }

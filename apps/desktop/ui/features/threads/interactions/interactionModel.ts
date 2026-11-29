@@ -10,7 +10,7 @@ import type {
   Question,
   QuestionAnswer,
 } from "@doot/contracts";
-import { RUNTIME_ERROR_REQUEST_CLOSED } from "@/agent/client";
+import { hasCommandFailureCode } from "@/agent/errors";
 import { MAX_CACHED_THREADS, setBoundedMapEntry } from "@/lib/utils";
 
 /** Upper bound on in-memory multi-question form drafts retained across thread switches. */
@@ -367,9 +367,9 @@ export function buildQuestionInteractionReply(
   return { type: "answer", answers };
 }
 
-// Detects whether a runtime error string represents an already-closed or expired interaction request.
-export function isStaleInteractionError(message: string | null): boolean {
-  return message?.includes(RUNTIME_ERROR_REQUEST_CLOSED) ?? false;
+// Detects whether a runtime error represents an already-closed or expired interaction request.
+export function isStaleInteractionError(error: unknown): boolean {
+  return hasCommandFailureCode(error, "request_closed");
 }
 
 /**

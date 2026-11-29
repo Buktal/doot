@@ -62,21 +62,28 @@ fn encode_history_cursor(rowid: i64, turn_id: Uuid) -> String {
 /// Validates and decodes an opaque version-1 history cursor string.
 fn decode_history_cursor(raw: &str) -> Result<HistoryCursor, RuntimeError> {
     if raw.is_empty() || raw.len() > MAX_HISTORY_CURSOR_LEN {
-        return Err(RuntimeError::InvalidHistoryCursor);
+        return Err(RuntimeError::Storage(
+            crate::error::StorageError::InvalidHistoryCursor,
+        ));
     }
     let rest = raw
         .strip_prefix(HISTORY_CURSOR_PREFIX)
-        .ok_or(RuntimeError::InvalidHistoryCursor)?;
-    let (rowid_raw, turn_id_raw) = rest
-        .split_once(':')
-        .ok_or(RuntimeError::InvalidHistoryCursor)?;
+        .ok_or(RuntimeError::Storage(
+            crate::error::StorageError::InvalidHistoryCursor,
+        ))?;
+    let (rowid_raw, turn_id_raw) = rest.split_once(':').ok_or(RuntimeError::Storage(
+        crate::error::StorageError::InvalidHistoryCursor,
+    ))?;
     let rowid: i64 = rowid_raw
         .parse()
-        .map_err(|_| RuntimeError::InvalidHistoryCursor)?;
+        .map_err(|_| RuntimeError::Storage(crate::error::StorageError::InvalidHistoryCursor))?;
     if rowid <= 0 {
-        return Err(RuntimeError::InvalidHistoryCursor);
+        return Err(RuntimeError::Storage(
+            crate::error::StorageError::InvalidHistoryCursor,
+        ));
     }
-    let turn_id = Uuid::parse_str(turn_id_raw).map_err(|_| RuntimeError::InvalidHistoryCursor)?;
+    let turn_id = Uuid::parse_str(turn_id_raw)
+        .map_err(|_| RuntimeError::Storage(crate::error::StorageError::InvalidHistoryCursor))?;
     Ok(HistoryCursor { rowid, turn_id })
 }
 
@@ -246,7 +253,9 @@ impl Store {
             })
             .optional()?;
         let Some((target_rowid, target_raw)) = target_row else {
-            return Err(RuntimeError::TurnNotFound);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::TurnNotFound,
+            ));
         };
 
         let total_turn_count = self.count_turns(thread_id)?;

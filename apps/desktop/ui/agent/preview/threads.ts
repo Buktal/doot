@@ -17,11 +17,8 @@ import {
   type ThreadSearchResponse,
   type Turn,
 } from "@doot/contracts";
+import { CommandFailure } from "../errors";
 import { isTurnStatusTerminal } from "../projection/reducer";
-import {
-  RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED,
-  RUNTIME_ERROR_THREAD_NOT_FOUND,
-} from "../runtimeConstants";
 import { previewRegisterWorkspace } from "./runtime";
 import { searchPreviewThreads } from "./search";
 import {
@@ -68,9 +65,10 @@ export function previewSearchThreads(
 // Creates a preview thread when storage quota allows writes.
 export function previewCreateThread(input: CreateThreadInput): Thread {
   if (currentPreviewQuotaStatus().readOnly) {
-    throw new Error(
-      `${RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED}，当前处于只读模式，请导出备份或删除旧会话后重试`,
-    );
+    throw new CommandFailure({
+      code: "storage_quota_exceeded",
+      message: "本地历史存储已达上限",
+    });
   }
   const workspace = previewRegisterWorkspace(input.workspace);
   const now = Date.now();
@@ -109,14 +107,23 @@ export function previewCreateThread(input: CreateThreadInput): Thread {
 export function previewRenameThread(threadId: string, title: string): Thread {
   const normalized = title.replace(/[\r\n]+/g, " ").trim();
   if (!normalized) {
-    throw new Error("会话标题不能为空");
+    throw new CommandFailure({
+      code: "empty_thread_title",
+      message: "会话标题不能为空",
+    });
   }
   if (Array.from(normalized).length > MAX_THREAD_TITLE_CHARS) {
-    throw new Error("会话标题不能超过 120 个字符");
+    throw new CommandFailure({
+      code: "thread_title_too_long",
+      message: "会话标题不能超过 120 个字符",
+    });
   }
   const existing = previewStore.threads.find((entry) => entry.id === threadId);
   if (!existing) {
-    throw new Error(RUNTIME_ERROR_THREAD_NOT_FOUND);
+    throw new CommandFailure({
+      code: "thread_not_found",
+      message: "会话不存在",
+    });
   }
   return commitPreviewThreadMetadata({
     ...existing,
@@ -132,10 +139,16 @@ export function previewSetThreadPinned(
 ): Thread {
   const existing = previewStore.threads.find((entry) => entry.id === threadId);
   if (!existing) {
-    throw new Error(RUNTIME_ERROR_THREAD_NOT_FOUND);
+    throw new CommandFailure({
+      code: "thread_not_found",
+      message: "会话不存在",
+    });
   }
   if (pinned && existing.archivedAt !== null) {
-    throw new Error("已归档会话无法置顶");
+    throw new CommandFailure({
+      code: "archived_thread_cannot_pin",
+      message: "已归档会话无法置顶",
+    });
   }
   return commitPreviewThreadMetadata({
     ...existing,
@@ -150,7 +163,10 @@ export function previewSetThreadPermissionMode(
 ): Thread {
   const existing = previewStore.threads.find((entry) => entry.id === threadId);
   if (!existing) {
-    throw new Error(RUNTIME_ERROR_THREAD_NOT_FOUND);
+    throw new CommandFailure({
+      code: "thread_not_found",
+      message: "会话不存在",
+    });
   }
   return commitPreviewThreadMetadata({
     ...existing,
@@ -169,7 +185,10 @@ export function previewSetThreadExecutionSettings(params: {
     (entry) => entry.id === params.threadId,
   );
   if (!existing) {
-    throw new Error(RUNTIME_ERROR_THREAD_NOT_FOUND);
+    throw new CommandFailure({
+      code: "thread_not_found",
+      message: "会话不存在",
+    });
   }
   const nextModelId =
     params.modelId === undefined
@@ -191,14 +210,20 @@ export function previewSetThreadExecutionSettings(params: {
 export function previewArchiveThread(threadId: string): Thread {
   const existing = previewStore.threads.find((entry) => entry.id === threadId);
   if (!existing) {
-    throw new Error(RUNTIME_ERROR_THREAD_NOT_FOUND);
+    throw new CommandFailure({
+      code: "thread_not_found",
+      message: "会话不存在",
+    });
   }
   const state = previewStore.states.get(threadId);
   const hasActiveTurn =
     state?.turns.some((turn) => !isTurnStatusTerminal(turn.status)) ?? false;
   const hasPendingRequests = (state?.requests.length ?? 0) > 0;
   if (hasActiveTurn || hasPendingRequests) {
-    throw new Error("会话有正在执行的轮次或待处理交互，请先停止后再归档");
+    throw new CommandFailure({
+      code: "active_turn_cannot_archive",
+      message: "会话有正在执行的轮次或待处理交互，请先停止后再归档",
+    });
   }
   return commitPreviewThreadMetadata({
     ...existing,
@@ -211,7 +236,10 @@ export function previewArchiveThread(threadId: string): Thread {
 export function previewRestoreThread(threadId: string): Thread {
   const existing = previewStore.threads.find((entry) => entry.id === threadId);
   if (!existing) {
-    throw new Error(RUNTIME_ERROR_THREAD_NOT_FOUND);
+    throw new CommandFailure({
+      code: "thread_not_found",
+      message: "会话不存在",
+    });
   }
   return commitPreviewThreadMetadata({
     ...existing,
@@ -330,7 +358,10 @@ export function previewSingleDeleteImpact(
 ): ThreadDeletePreview {
   const existing = previewStore.threads.find((entry) => entry.id === threadId);
   if (!existing) {
-    throw new Error(RUNTIME_ERROR_THREAD_NOT_FOUND);
+    throw new CommandFailure({
+      code: "thread_not_found",
+      message: "会话不存在",
+    });
   }
   const state = previewStore.states.get(threadId);
   const turns = state?.turns ?? [];
@@ -353,7 +384,10 @@ export function previewSingleDeleteImpact(
 export function previewDeleteThread(threadId: string): DeleteThreadResult {
   const existing = previewStore.threads.find((entry) => entry.id === threadId);
   if (!existing) {
-    throw new Error(RUNTIME_ERROR_THREAD_NOT_FOUND);
+    throw new CommandFailure({
+      code: "thread_not_found",
+      message: "会话不存在",
+    });
   }
   const state = previewStore.states.get(threadId);
   const stoppedActiveTurn =

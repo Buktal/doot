@@ -61,19 +61,21 @@ pub(crate) fn read_workspace_file_preview_with_limits(
         resolve_workspace_path(&canonical_root, relative_path).map_err(issue_to_runtime_error)?;
 
     if !resolved.canonical_path.is_file() {
-        return Err(RuntimeError::WorkspacePathNotFile);
+        return Err(RuntimeError::WorkspaceFile(
+            crate::error::WorkspaceFileError::PathNotFile,
+        ));
     }
 
     let file = File::open(&resolved.canonical_path).map_err(|error| {
         if error.kind() == ErrorKind::NotFound {
-            RuntimeError::WorkspaceEntryNotFound
+            RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::EntryNotFound)
         } else {
-            RuntimeError::WorkspaceEntryUnreadable
+            RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::EntryUnreadable)
         }
     })?;
-    let metadata = file
-        .metadata()
-        .map_err(|_| RuntimeError::WorkspaceEntryUnreadable)?;
+    let metadata = file.metadata().map_err(|_| {
+        RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::EntryUnreadable)
+    })?;
     let reported_size = metadata.len();
     let modified_unix_ms = metadata_modified_unix_ms(&metadata);
 
@@ -93,7 +95,9 @@ pub(crate) fn read_workspace_file_preview_with_limits(
         let mut prefix = Vec::with_capacity(truncated_text_bytes.min(64 * 1024));
         file.take(truncated_text_bytes as u64)
             .read_to_end(&mut prefix)
-            .map_err(|_| RuntimeError::WorkspaceEntryUnreadable)?;
+            .map_err(|_| {
+                RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::EntryUnreadable)
+            })?;
         return classify_text_or_binary(
             resolved.relative_path,
             &prefix,
@@ -109,7 +113,9 @@ pub(crate) fn read_workspace_file_preview_with_limits(
     let mut bytes = Vec::with_capacity((reported_size as usize).min(256 * 1024));
     file.take(max_bytes.saturating_add(1))
         .read_to_end(&mut bytes)
-        .map_err(|_| RuntimeError::WorkspaceEntryUnreadable)?;
+        .map_err(|_| {
+            RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::EntryUnreadable)
+        })?;
 
     if bytes.len() as u64 > max_bytes {
         let actual_size = reported_size.max(bytes.len() as u64);
@@ -157,7 +163,9 @@ fn read_raster_image_preview(
     let mut bytes = Vec::with_capacity((reported_size as usize).min(256 * 1024));
     file.take(max_bytes.saturating_add(1))
         .read_to_end(&mut bytes)
-        .map_err(|_| RuntimeError::WorkspaceEntryUnreadable)?;
+        .map_err(|_| {
+            RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::EntryUnreadable)
+        })?;
 
     if bytes.len() as u64 > max_bytes {
         return Ok(WorkspaceFilePreview::TooLargeImage {

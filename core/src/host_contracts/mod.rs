@@ -4,11 +4,13 @@
 //! generation and CI verification stay fast without native WebView dependencies.
 
 pub mod antigravity;
+pub mod errors;
 pub mod installer;
 pub mod settings;
 pub mod shell;
 
 pub use antigravity::{AntigravityAuthEventPayload, AntigravityLoginStartResult};
+pub use errors::{CommandFailureCode, CommandFailureEnvelope};
 pub use installer::{
     BuiltinDriver, InstallAction, InstallPlan, InstallSourceKind, InstallStage, InstallTaskHandle,
     InstallTaskSummary, InstallerSnapshot, ManualUpdateGuidance, ProviderInstallProgressEvent,

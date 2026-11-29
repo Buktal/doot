@@ -236,16 +236,17 @@ pub(super) fn open_and_spawn_pty_process(
             pixel_width: 0,
             pixel_height: 0,
         })
-        .map_err(|error| RuntimeError::TerminalSpawnFailed(error.to_string()))?;
+        .map_err(|error| {
+            RuntimeError::Terminal(crate::error::TerminalError::SpawnFailed(error.to_string()))
+        })?;
 
     let mut cmd = CommandBuilder::new(shell);
     cmd.cwd(canonical_cwd);
     apply_clean_terminal_env(&mut cmd);
 
-    let mut child = pair
-        .slave
-        .spawn_command(cmd)
-        .map_err(|error| RuntimeError::TerminalSpawnFailed(error.to_string()))?;
+    let mut child = pair.slave.spawn_command(cmd).map_err(|error| {
+        RuntimeError::Terminal(crate::error::TerminalError::SpawnFailed(error.to_string()))
+    })?;
     // Drop slave immediately so EOF propagates cleanly on Unix when the shell exits.
     drop(pair.slave);
 
@@ -256,21 +257,21 @@ pub(super) fn open_and_spawn_pty_process(
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(RuntimeError::TerminalSpawnFailed(error));
+                return Err(RuntimeError::Terminal(
+                    crate::error::TerminalError::SpawnFailed(error),
+                ));
             }
         },
         None => None,
     };
 
     let killer = child.clone_killer();
-    let reader = pair
-        .master
-        .try_clone_reader()
-        .map_err(|error| RuntimeError::TerminalSpawnFailed(error.to_string()))?;
-    let writer = pair
-        .master
-        .take_writer()
-        .map_err(|error| RuntimeError::TerminalSpawnFailed(error.to_string()))?;
+    let reader = pair.master.try_clone_reader().map_err(|error| {
+        RuntimeError::Terminal(crate::error::TerminalError::SpawnFailed(error.to_string()))
+    })?;
+    let writer = pair.master.take_writer().map_err(|error| {
+        RuntimeError::Terminal(crate::error::TerminalError::SpawnFailed(error.to_string()))
+    })?;
 
     Ok(SpawnedPtyProcess {
         master: pair.master,

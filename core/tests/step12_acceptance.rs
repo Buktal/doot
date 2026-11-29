@@ -387,7 +387,10 @@ async fn step12_attachments_four_class_acceptance_matrix() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(err, RuntimeError::AttachmentInvalid(_)));
+    assert!(matches!(
+        err,
+        RuntimeError::Attachment(doot_agent_runtime::AttachmentError::Invalid(_))
+    ));
     fs::write(&retry_file, "now readable").unwrap();
     let recovered_stage = runtime
         .stage_attachment(
@@ -439,7 +442,9 @@ async fn step12_attachments_four_class_acceptance_matrix() {
                 },
             )
             .await,
-        Err(RuntimeError::AttachmentCountLimitExceeded)
+        Err(RuntimeError::Attachment(
+            doot_agent_runtime::AttachmentError::CountLimitExceeded
+        ))
     ));
     let exact_8_turn = Uuid::new_v4();
     runtime
@@ -515,7 +520,9 @@ async fn step12_attachments_four_class_acceptance_matrix() {
                 },
             )
             .await,
-        Err(RuntimeError::AttachmentSizeLimitExceeded)
+        Err(RuntimeError::Attachment(
+            doot_agent_runtime::AttachmentError::SizeLimitExceeded
+        ))
     ));
     runtime.cancel_staged_attachment(&s_1b.id).await.unwrap();
 
@@ -631,7 +638,9 @@ async fn step12_attachments_four_class_acceptance_matrix() {
             },
         )
         .await,
-        Err(RuntimeError::StorageQuotaExceeded)
+        Err(RuntimeError::Storage(
+            doot_agent_runtime::StorageError::QuotaExceeded
+        ))
     ));
 
     // Hard-deleting heavy_thread deletes attachments/<heavy_thread>/ and immediately restores writability.
@@ -816,7 +825,9 @@ async fn step12_invalid_references_four_class_acceptance_matrix() {
                 },
             )
             .await,
-        Err(RuntimeError::InvalidWorkspaceReference)
+        Err(RuntimeError::WorkspaceFile(
+            doot_agent_runtime::WorkspaceFileError::InvalidReference
+        ))
     ));
 
     // Removing the invalid reference unblocks submit immediately.

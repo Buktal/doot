@@ -13,6 +13,7 @@ import type {
   Workspace,
 } from "@doot/contracts";
 import { type FileDiffMetadata, parseDiffFromFile } from "@pierre/diffs";
+import { hasCommandFailureCode } from "@/agent/errors";
 import { hasActiveTurn, type ThreadProjection } from "@/agent/projection";
 import {
   countDiffLines,
@@ -393,21 +394,9 @@ export function hasActiveMutatingTurnForWorkspace(
   return false;
 }
 
-/**
- * Machine-readable error marker emitted by Rust host IPC for active workspace write-lease conflicts.
- * Mirrors `WRITE_LEASE_BUSY_ERROR_CODE` in `core/src/error.rs`.
- */
-export const WRITE_LEASE_BUSY_ERROR_CODE = "[DOOT_WRITE_LEASE_BUSY]";
-
 // Detects whether an error returned by the host carries the structured workspace write-lease busy code.
 export function isWriteLeaseBusyError(error: unknown): boolean {
-  const text =
-    error instanceof Error
-      ? error.message
-      : typeof error === "string"
-        ? error
-        : String(error);
-  return text.includes(WRITE_LEASE_BUSY_ERROR_CODE);
+  return hasCommandFailureCode(error, "git_write_lease_busy");
 }
 
 // Combines backend snapshot write-lease state, live mutating turn projections, and recent write-lease rejections.

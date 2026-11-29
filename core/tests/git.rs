@@ -338,7 +338,10 @@ async fn diff_enforces_exact_8mib_cap_truncation_binary_and_path_guards() {
             .await
             .unwrap_err();
         assert!(
-            matches!(err, RuntimeError::GitInvalidPath(_)),
+            matches!(
+                err,
+                RuntimeError::Git(doot_agent_runtime::GitError::InvalidPath(_))
+            ),
             "expected GitInvalidPath for {bad}, got {err:?}"
         );
     }
@@ -426,7 +429,10 @@ async fn mixed_staged_and_unstaged_commits_preserve_unselected_work() {
         })
         .await
         .unwrap_err();
-    assert!(matches!(empty_err, RuntimeError::GitEmptyCommitMessage));
+    assert!(matches!(
+        empty_err,
+        RuntimeError::Git(doot_agent_runtime::GitError::EmptyCommitMessage)
+    ));
 
     // 1. stagedOnly subset commit of ONLY `a.txt`:
     let first = runtime
@@ -710,18 +716,22 @@ async fn active_agent_write_lease_blocks_git_writes_while_allowing_reads() {
     let branches = runtime.git_list_branches(ws.id).await.unwrap();
     assert!(branches.available);
 
-    // All Git writes must immediately fail with `RuntimeError::GitWriteLeaseBusy`.
+    // All Git writes must immediately fail with `RuntimeError::Git(doot_agent_runtime::GitError::WriteLeaseBusy)`.
     assert!(matches!(
         runtime
             .git_stage_files(ws.id, vec!["file.txt".into()])
             .await,
-        Err(RuntimeError::GitWriteLeaseBusy)
+        Err(RuntimeError::Git(
+            doot_agent_runtime::GitError::WriteLeaseBusy
+        ))
     ));
     assert!(matches!(
         runtime
             .git_unstage_files(ws.id, vec!["file.txt".into()])
             .await,
-        Err(RuntimeError::GitWriteLeaseBusy)
+        Err(RuntimeError::Git(
+            doot_agent_runtime::GitError::WriteLeaseBusy
+        ))
     ));
     assert!(matches!(
         runtime
@@ -732,17 +742,23 @@ async fn active_agent_write_lease_blocks_git_writes_while_allowing_reads() {
                 paths: None,
             })
             .await,
-        Err(RuntimeError::GitWriteLeaseBusy)
+        Err(RuntimeError::Git(
+            doot_agent_runtime::GitError::WriteLeaseBusy
+        ))
     ));
     assert!(matches!(
         runtime.git_switch_branch(ws.id, "main".into()).await,
-        Err(RuntimeError::GitWriteLeaseBusy)
+        Err(RuntimeError::Git(
+            doot_agent_runtime::GitError::WriteLeaseBusy
+        ))
     ));
     assert!(matches!(
         runtime
             .git_create_branch(ws.id, "blocked-branch".into(), None)
             .await,
-        Err(RuntimeError::GitWriteLeaseBusy)
+        Err(RuntimeError::Git(
+            doot_agent_runtime::GitError::WriteLeaseBusy
+        ))
     ));
 
     // Releasing the turn frees the lease and restores Git writes.
@@ -1039,11 +1055,15 @@ async fn active_agent_write_lease_blocks_git_writes_across_sibling_repo_workspac
         runtime
             .git_stage_files(lib_ws.id, vec!["lib.txt".into()])
             .await,
-        Err(RuntimeError::GitWriteLeaseBusy)
+        Err(RuntimeError::Git(
+            doot_agent_runtime::GitError::WriteLeaseBusy
+        ))
     ));
     assert!(matches!(
         runtime.git_switch_branch(root_ws.id, "main".into()).await,
-        Err(RuntimeError::GitWriteLeaseBusy)
+        Err(RuntimeError::Git(
+            doot_agent_runtime::GitError::WriteLeaseBusy
+        ))
     ));
 
     // Releasing the sibling Agent turn unblocks Git writes on `packages/lib`.

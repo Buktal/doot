@@ -124,7 +124,9 @@ pub(crate) fn commit_workspace_changes(
 ) -> Result<GitCommitResult, RuntimeError> {
     let trimmed_message = message.trim();
     if trimmed_message.is_empty() {
-        return Err(RuntimeError::GitEmptyCommitMessage);
+        return Err(RuntimeError::Git(
+            crate::error::GitError::EmptyCommitMessage,
+        ));
     }
 
     let repo = cli
@@ -133,17 +135,17 @@ pub(crate) fn commit_workspace_changes(
 
     let pre_status = collect_status_for_resolved(cli, workspace_id, &repo, false)?;
     if pre_status.summary.conflicted_count > 0 {
-        return Err(RuntimeError::GitCommandFailed(
+        return Err(RuntimeError::Git(crate::error::GitError::CommandFailed(
             "仓库存在未解决的合并冲突，请先解决冲突后再提交".into(),
-        ));
+        )));
     }
 
     let user_name = read_optional_git_config(cli, &repo.repo_root, "user.name");
     let user_email = read_optional_git_config(cli, &repo.repo_root, "user.email");
     if user_name.is_none() || user_email.is_none() {
-        return Err(RuntimeError::GitCommandFailed(
+        return Err(RuntimeError::Git(crate::error::GitError::CommandFailed(
             "缺少 Git 提交身份配置（请先设置 user.name 与 user.email）".into(),
-        ));
+        )));
     }
 
     let repo_paths = match paths {
@@ -210,9 +212,9 @@ fn commit_all_staged(
     message: &str,
 ) -> Result<String, RuntimeError> {
     if !has_staged_changes(cli, &repo.repo_root, &[])? {
-        return Err(RuntimeError::GitCommandFailed(
+        return Err(RuntimeError::Git(crate::error::GitError::CommandFailed(
             "没有已暂存的变更可供提交".into(),
-        ));
+        )));
     }
 
     let commit_out = cli.run(
@@ -225,8 +227,11 @@ fn commit_all_staged(
     if !commit_out.succeeded() {
         return Err(map_git_command_error("git commit", &commit_out));
     }
-    resolve_head_oid(cli, &repo.repo_root)
-        .ok_or_else(|| RuntimeError::GitCommandFailed("提交后未能读取 HEAD 哈希".into()))
+    resolve_head_oid(cli, &repo.repo_root).ok_or_else(|| {
+        RuntimeError::Git(crate::error::GitError::CommandFailed(
+            "提交后未能读取 HEAD 哈希".into(),
+        ))
+    })
 }
 
 /// Expanded path lists needed to commit a staged subset including paired rename source/destination paths.
@@ -245,9 +250,9 @@ fn commit_staged_subset_via_temp_index(
 ) -> Result<String, RuntimeError> {
     let subset = collect_staged_subset_paths(cli, &repo.repo_root, repo_paths)?;
     if !has_staged_changes(cli, &repo.repo_root, &subset.cleanup_paths)? {
-        return Err(RuntimeError::GitCommandFailed(
+        return Err(RuntimeError::Git(crate::error::GitError::CommandFailed(
             "所选路径没有已暂存的变更可供提交".into(),
-        ));
+        )));
     }
 
     let staged_entries = read_staged_index_entries(cli, &repo.repo_root, &subset.ls_paths)?;
@@ -335,9 +340,9 @@ fn read_staged_index_entries(
     }
     let staged_entries = parse_staged_index_entries(&ls_out.stdout_lossy())?;
     if staged_entries.iter().any(|entry| entry.stage != "0") {
-        return Err(RuntimeError::GitCommandFailed(
+        return Err(RuntimeError::Git(crate::error::GitError::CommandFailed(
             "所选路径包含未解决的索引冲突，无法提交".into(),
-        ));
+        )));
     }
     Ok(staged_entries)
 }
@@ -356,7 +361,9 @@ fn commit_with_temp_index(
     let temp_index_path = temp_dir.index_path();
     let temp_index_str = temp_index_path
         .to_str()
-        .ok_or(RuntimeError::InvalidPath)?
+        .ok_or(RuntimeError::Core(
+            crate::error::RuntimeCoreError::InvalidPath,
+        ))?
         .to_string();
     let temp_env = [("GIT_INDEX_FILE", temp_index_str.as_str())];
 
@@ -411,8 +418,11 @@ fn commit_with_temp_index(
         ));
     }
 
-    resolve_head_oid(cli, repo_root)
-        .ok_or_else(|| RuntimeError::GitCommandFailed("提交后未能读取 HEAD 哈希".into()))
+    resolve_head_oid(cli, repo_root).ok_or_else(|| {
+        RuntimeError::Git(crate::error::GitError::CommandFailed(
+            "提交后未能读取 HEAD 哈希".into(),
+        ))
+    })
 }
 
 /// Syncs only the committed paths in the real index to the new HEAD, preserving all other staged entries.
@@ -486,15 +496,15 @@ fn parse_staged_index_entries(stdout: &str) -> Result<Vec<StagedIndexEntry>, Run
     let mut entries = Vec::new();
     for record in stdout.split('\0').filter(|r| !r.is_empty()) {
         let Some((meta, raw_path)) = record.split_once('\t') else {
-            return Err(RuntimeError::GitCommandFailed(
+            return Err(RuntimeError::Git(crate::error::GitError::CommandFailed(
                 "无法解析 Git 索引条目".into(),
-            ));
+            )));
         };
         let parts: Vec<&str> = meta.split_whitespace().collect();
         if parts.len() < 3 {
-            return Err(RuntimeError::GitCommandFailed(
+            return Err(RuntimeError::Git(crate::error::GitError::CommandFailed(
                 "无法解析 Git 索引元数据".into(),
-            ));
+            )));
         }
         entries.push(StagedIndexEntry {
             mode: parts[0].to_string(),

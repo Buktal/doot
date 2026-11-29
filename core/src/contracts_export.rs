@@ -28,15 +28,15 @@ use crate::{
     WORKSPACE_DIR_MAX_ENTRIES, WORKSPACE_EDIT_MAX_BYTES, WORKSPACE_PREVIEW_MAX_BYTES,
     host_contracts::{
         ANTIGRAVITY_AUTH_EVENT, AntigravityAuthEventPayload, AntigravityLoginStartResult,
-        BuiltinDriver, CURRENT_SETTINGS_VERSION, DesktopSettings, DesktopSettingsPatch,
-        EXIT_PROMPT_EVENT, EXIT_SETTLING_EVENT, GIT_CHANGED_EVENT, HOST_CONTRACTS_FILE, HostInfo,
-        HostPlatform, InstallAction, InstallPlan, InstallSourceKind, InstallStage,
-        InstallTaskHandle, InstallTaskSummary, InstallerSnapshot, LanguagePreference,
-        MENU_ACTION_EVENT, ManualUpdateGuidance, MenuAction, PROVIDER_AUTH_CHANGED_EVENT,
-        PROVIDER_INSTALL_PROGRESS_EVENT, ProviderAuthChangedEvent, ProviderDefaultsPatch,
-        ProviderInstallProgressEvent, ProviderPathPatch, RecommendedInstallAction,
-        STORAGE_QUOTA_EVENT, ThemePreference, UPDATER_STATE_EVENT, UiFailure,
-        WORKSPACE_DIRS_CHANGED_EVENT, WindowState,
+        BuiltinDriver, CURRENT_SETTINGS_VERSION, CommandFailureCode, CommandFailureEnvelope,
+        DesktopSettings, DesktopSettingsPatch, EXIT_PROMPT_EVENT, EXIT_SETTLING_EVENT,
+        GIT_CHANGED_EVENT, HOST_CONTRACTS_FILE, HostInfo, HostPlatform, InstallAction, InstallPlan,
+        InstallSourceKind, InstallStage, InstallTaskHandle, InstallTaskSummary, InstallerSnapshot,
+        LanguagePreference, MENU_ACTION_EVENT, ManualUpdateGuidance, MenuAction,
+        PROVIDER_AUTH_CHANGED_EVENT, PROVIDER_INSTALL_PROGRESS_EVENT, ProviderAuthChangedEvent,
+        ProviderDefaultsPatch, ProviderInstallProgressEvent, ProviderPathPatch,
+        RecommendedInstallAction, STORAGE_QUOTA_EVENT, ThemePreference, UPDATER_STATE_EVENT,
+        UiFailure, WORKSPACE_DIRS_CHANGED_EVENT, WindowState,
     },
     model::{
         ActiveTurnSummary, ArchivedThreadSort, ArchivedThreadsQuery, BatchDeleteThreadsResult,
@@ -303,6 +303,15 @@ fn render_constants_ts() -> String {
         WORKSPACE_DIRS_CHANGED_EVENT,
     );
 
+    // Exhaustive machine-readable IPC command failure codes for runtime envelope validation.
+    writeln!(&mut out, "export const COMMAND_FAILURE_CODES = [")
+        .expect("write COMMAND_FAILURE_CODES header");
+    for code in CommandFailureCode::ALL {
+        let encoded = serde_json::to_string(code.as_str()).expect("encode failure code");
+        writeln!(&mut out, "  {encoded},").expect("write failure code element");
+    }
+    writeln!(&mut out, "] as const;").expect("write COMMAND_FAILURE_CODES footer");
+
     out
 }
 
@@ -420,6 +429,8 @@ fn export_bindings() {
         AntigravityAuthEventPayload,
         AntigravityLoginStartResult,
         BuiltinDriver,
+        CommandFailureCode,
+        CommandFailureEnvelope,
         DesktopSettings,
         DesktopSettingsPatch,
         HostInfo,
@@ -558,4 +569,29 @@ fn host_contract_wire_formats_match_frontend_protocol() {
     assert_eq!(value["type"], "authUrl");
     assert_eq!(value["instanceId"], "ag-1");
     assert_eq!(value["url"], "https://accounts.google.com/o/oauth2/auth");
+
+    // Verify CommandFailureCode::ALL matches serde snake_case serialization without duplicates.
+    let mut seen_codes = BTreeSet::new();
+    for code in CommandFailureCode::ALL {
+        let wire = serde_json::to_value(code).unwrap();
+        assert_eq!(wire.as_str(), Some(code.as_str()));
+        assert!(
+            seen_codes.insert(code.as_str()),
+            "duplicate CommandFailureCode wire value: {}",
+            code.as_str()
+        );
+    }
+
+    let envelope = CommandFailureEnvelope {
+        code: CommandFailureCode::GitWriteLeaseBusy,
+        error_id: Some("550e8400-e29b-41d4-a716-446655440000".into()),
+        message: "当前工作区有正在执行的 Agent 写入轮次，暂不可执行 Git 写操作".into(),
+    };
+    let env_json = serde_json::to_value(&envelope).unwrap();
+    assert_eq!(env_json["code"], "git_write_lease_busy");
+    assert_eq!(env_json["errorId"], "550e8400-e29b-41d4-a716-446655440000");
+    assert_eq!(
+        env_json["message"],
+        "当前工作区有正在执行的 Agent 写入轮次，暂不可执行 Git 写操作"
+    );
 }

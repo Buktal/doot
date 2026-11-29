@@ -7,8 +7,8 @@ pub use doot_agent_runtime::host_contracts::{
     DesktopSettingsPatch, HostInfo, HostPlatform, ProviderDefaultsPatch, ProviderPathPatch,
 };
 use doot_agent_runtime::{
-    AgentRuntime, diagnostics::stage, model::TerminalShellInfo, normalize_terminal_shell_input,
-    resolve_terminal_shell, strip_outer_quotes,
+    AgentRuntime, CommandFailureCode, diagnostics::stage, model::TerminalShellInfo,
+    normalize_terminal_shell_input, resolve_terminal_shell, strip_outer_quotes,
 };
 use tauri::{Manager, State, Theme, window::Color};
 use tauri_plugin_opener::OpenerExt;
@@ -160,13 +160,20 @@ pub fn shell_open_log_dir(main: MainWindow) -> HostResult<()> {
     let app = main.app_handle();
     let Some(path) = app.state::<LocalLogs>().directory.clone() else {
         return Err(HostCommandError::host(
+            CommandFailureCode::HostOpenFailed,
             stage::LOGGING,
             "本地日志目录当前不可用",
         ));
     };
     app.opener()
         .open_path(path.to_string_lossy(), None::<&str>)
-        .map_err(|_| HostCommandError::host(stage::LOGGING, "无法打开本地日志目录"))
+        .map_err(|_| {
+            HostCommandError::host(
+                CommandFailureCode::HostOpenFailed,
+                stage::LOGGING,
+                "无法打开本地日志目录",
+            )
+        })
 }
 
 /// Opens a registered workspace file or directory with the OS default application after enforcing the workspace path boundary.
@@ -184,7 +191,13 @@ pub async fn shell_open_workspace_path(
     main.app_handle()
         .opener()
         .open_path(canonical.to_string_lossy(), None::<&str>)
-        .map_err(|_| HostCommandError::host(stage::HOST, "无法使用系统默认应用打开该路径"))
+        .map_err(|_| {
+            HostCommandError::host(
+                CommandFailureCode::HostOpenFailed,
+                stage::HOST,
+                "无法使用系统默认应用打开该路径",
+            )
+        })
 }
 
 /// Reveals a registered workspace file or directory in the OS file manager after enforcing the workspace path boundary.
@@ -202,7 +215,13 @@ pub async fn shell_reveal_workspace_path(
     main.app_handle()
         .opener()
         .reveal_item_in_dir(&canonical)
-        .map_err(|_| HostCommandError::host(stage::HOST, "无法在系统文件管理器中定位该路径"))
+        .map_err(|_| {
+            HostCommandError::host(
+                CommandFailureCode::HostOpenFailed,
+                stage::HOST,
+                "无法在系统文件管理器中定位该路径",
+            )
+        })
 }
 
 /// Opens an allowlisted official provider documentation URL in the default system browser.
@@ -210,6 +229,7 @@ pub async fn shell_reveal_workspace_path(
 pub fn shell_open_provider_docs(main: MainWindow, provider_id: String) -> HostResult<()> {
     let Some(url) = allowlisted_provider_docs_url(&provider_id) else {
         return Err(HostCommandError::host(
+            CommandFailureCode::InvalidExternalUrl,
             stage::HOST,
             "不支持的 Provider 文档入口",
         ));
@@ -217,18 +237,31 @@ pub fn shell_open_provider_docs(main: MainWindow, provider_id: String) -> HostRe
     main.app_handle()
         .opener()
         .open_url(url, None::<&str>)
-        .map_err(|_| HostCommandError::host(stage::HOST, "无法打开官方文档链接"))
+        .map_err(|_| {
+            HostCommandError::host(
+                CommandFailureCode::HostOpenFailed,
+                stage::HOST,
+                "无法打开官方文档链接",
+            )
+        })
 }
 
 /// Validates and opens an external `http:`, `https:`, or `mailto:` URL in the OS default handler.
 #[tauri::command]
 pub fn shell_open_external_url(main: MainWindow, url: String) -> HostResult<()> {
-    let validated = validate_external_url(&url)
-        .map_err(|summary| HostCommandError::host(stage::HOST, summary))?;
+    let validated = validate_external_url(&url).map_err(|summary| {
+        HostCommandError::host(CommandFailureCode::InvalidExternalUrl, stage::HOST, summary)
+    })?;
     main.app_handle()
         .opener()
         .open_url(validated, None::<&str>)
-        .map_err(|_| HostCommandError::host(stage::HOST, "无法在系统浏览器中打开外部链接"))
+        .map_err(|_| {
+            HostCommandError::host(
+                CommandFailureCode::HostOpenFailed,
+                stage::HOST,
+                "无法在系统浏览器中打开外部链接",
+            )
+        })
 }
 
 /// Validates that an untrusted URL string uses only `http`, `https`, or `mailto` with a well-formed target.

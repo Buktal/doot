@@ -164,7 +164,9 @@ impl State {
     /// Rejects mutating operations once runtime shutdown has begun.
     pub(super) fn ensure_not_shutting_down(&self) -> Result<(), RuntimeError> {
         if self.shutting_down {
-            return Err(RuntimeError::ShuttingDown);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ShuttingDown,
+            ));
         }
         Ok(())
     }
@@ -172,7 +174,9 @@ impl State {
     /// Rejects reads or mutations against a thread currently undergoing hard deletion.
     pub(super) fn ensure_thread_visible(&self, thread_id: Uuid) -> Result<(), RuntimeError> {
         if self.deleting_threads.contains(&thread_id) {
-            return Err(RuntimeError::ThreadNotFound);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ThreadNotFound,
+            ));
         }
         Ok(())
     }
@@ -603,8 +607,12 @@ impl State {
                             next.turn_id,
                             TurnStatus::Failed,
                             Some(
-                                RuntimeError::ProviderInstanceDisabled(resolved.display_name)
-                                    .to_string(),
+                                RuntimeError::Core(
+                                    crate::error::RuntimeCoreError::ProviderInstanceDisabled(
+                                        resolved.display_name,
+                                    ),
+                                )
+                                .to_string(),
                             ),
                             None,
                         );
@@ -619,7 +627,12 @@ impl State {
                             next.thread_id,
                             next.turn_id,
                             TurnStatus::Failed,
-                            Some(RuntimeError::ProviderInstanceDeleted(label).to_string()),
+                            Some(
+                                RuntimeError::Core(
+                                    crate::error::RuntimeCoreError::ProviderInstanceDeleted(label),
+                                )
+                                .to_string(),
+                            ),
                             None,
                         );
                         return;

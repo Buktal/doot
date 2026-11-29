@@ -59,7 +59,9 @@ impl AttachmentManager {
             });
         }
         if requested.len() > MAX_TURN_ATTACHMENTS {
-            return Err(RuntimeError::AttachmentCountLimitExceeded);
+            return Err(RuntimeError::Attachment(
+                crate::error::AttachmentError::CountLimitExceeded,
+            ));
         }
 
         let staged_dir = self.staged_dir();
@@ -156,25 +158,37 @@ fn verify_staged_requests(
 
     for item in requested {
         if !is_safe_attachment_id(&item.id) {
-            return Err(RuntimeError::AttachmentInvalid("无效的附件标识符".into()));
+            return Err(RuntimeError::Attachment(
+                crate::error::AttachmentError::Invalid("无效的附件标识符".into()),
+            ));
         }
         let staged_path = staged_dir.join(&item.id);
         let meta = fs::metadata(&staged_path).map_err(|err| match err.kind() {
-            ErrorKind::NotFound => RuntimeError::AttachmentNotFound,
-            _ => RuntimeError::AttachmentInvalid("无法读取已暂存的附件".into()),
+            ErrorKind::NotFound => {
+                RuntimeError::Attachment(crate::error::AttachmentError::NotFound)
+            }
+            _ => RuntimeError::Attachment(crate::error::AttachmentError::Invalid(
+                "无法读取已暂存的附件".into(),
+            )),
         })?;
         if !meta.is_file() {
-            return Err(RuntimeError::AttachmentInvalid("附件不是常规文件".into()));
+            return Err(RuntimeError::Attachment(
+                crate::error::AttachmentError::Invalid("附件不是常规文件".into()),
+            ));
         }
         let disk_size = meta.len();
         if item.size_bytes > 0 && item.size_bytes != disk_size {
-            return Err(RuntimeError::AttachmentInvalid(
-                "已暂存附件大小校验不一致，请重新添加".into(),
+            return Err(RuntimeError::Attachment(
+                crate::error::AttachmentError::Invalid(
+                    "已暂存附件大小校验不一致，请重新添加".into(),
+                ),
             ));
         }
         total_bytes = total_bytes.saturating_add(disk_size);
         if total_bytes > MAX_TURN_ATTACHMENTS_TOTAL_BYTES {
-            return Err(RuntimeError::AttachmentSizeLimitExceeded);
+            return Err(RuntimeError::Attachment(
+                crate::error::AttachmentError::SizeLimitExceeded,
+            ));
         }
 
         let sidecar = read_sidecar(staged_dir, &item.id);
@@ -247,11 +261,11 @@ fn claim_copy_atomic(src: &Path, dest: &Path) -> Result<(), RuntimeError> {
     remove_if_exists(&tmp_dest);
     if let Err(err) = fs::copy(src, &tmp_dest) {
         remove_if_exists(&tmp_dest);
-        return Err(RuntimeError::Io(err));
+        return Err(RuntimeError::Storage(crate::error::StorageError::Io(err)));
     }
     if let Err(err) = fs::rename(&tmp_dest, dest) {
         remove_if_exists(&tmp_dest);
-        return Err(RuntimeError::Io(err));
+        return Err(RuntimeError::Storage(crate::error::StorageError::Io(err)));
     }
     Ok(())
 }

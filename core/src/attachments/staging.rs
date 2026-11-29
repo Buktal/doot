@@ -67,13 +67,15 @@ impl AttachmentManager {
         let permit = semaphore
             .acquire_owned()
             .await
-            .map_err(|_| RuntimeError::AttachmentCancelled)?;
+            .map_err(|_| RuntimeError::Attachment(crate::error::AttachmentError::Cancelled))?;
 
         if cancel_flag.load(Ordering::Acquire) {
             self.clear_in_flight(&staged_id);
             drop(permit);
             self.prune_idle_scope_semaphores();
-            return Err(RuntimeError::AttachmentCancelled);
+            return Err(RuntimeError::Attachment(
+                crate::error::AttachmentError::Cancelled,
+            ));
         }
 
         let staged_dir = self.staged_dir();
@@ -83,7 +85,11 @@ impl AttachmentManager {
             stage_with_single_transient_retry(&staged_dir, &id_for_task, input, &cancel_for_task)
         })
         .await
-        .map_err(|_| RuntimeError::AttachmentInvalid("附件暂存任务意外中止".into()))?;
+        .map_err(|_| {
+            RuntimeError::Attachment(crate::error::AttachmentError::Invalid(
+                "附件暂存任务意外中止".into(),
+            ))
+        })?;
 
         self.clear_in_flight(&staged_id);
         drop(permit);
@@ -94,7 +100,9 @@ impl AttachmentManager {
     /// Aborts any in-flight staging job for `attachment_id` and deletes its `.part`, staged file, and sidecar.
     pub(crate) fn cancel_staged(&self, attachment_id: &str) -> Result<(), RuntimeError> {
         if !is_safe_attachment_id(attachment_id) {
-            return Err(RuntimeError::AttachmentInvalid("无效的附件标识符".into()));
+            return Err(RuntimeError::Attachment(
+                crate::error::AttachmentError::Invalid("无效的附件标识符".into()),
+            ));
         }
         {
             let map = self
@@ -133,8 +141,8 @@ fn normalize_staged_id(requested: Option<String>) -> Result<String, RuntimeError
         _ => format!("pending-{}", Uuid::new_v4()),
     };
     if !is_safe_attachment_id(&id) {
-        return Err(RuntimeError::AttachmentInvalid(
-            "无效的暂存附件标识符".into(),
+        return Err(RuntimeError::Attachment(
+            crate::error::AttachmentError::Invalid("无效的暂存附件标识符".into()),
         ));
     }
     Ok(id)
@@ -212,14 +220,16 @@ fn stage_once(
 
     if cancel.load(Ordering::Acquire) {
         remove_if_exists(&part_path);
-        return Err(RuntimeError::AttachmentCancelled);
+        return Err(RuntimeError::Attachment(
+            crate::error::AttachmentError::Cancelled,
+        ));
     }
 
     // Replace any previous staged copy of the same ID atomically on rename.
     remove_if_exists(&final_path);
     if let Err(err) = fs::rename(&part_path, &final_path) {
         remove_if_exists(&part_path);
-        return Err(RuntimeError::Io(err));
+        return Err(RuntimeError::Storage(crate::error::StorageError::Io(err)));
     }
 
     let sidecar = StagedSidecar {
@@ -252,23 +262,33 @@ fn stage_local_file(
     cancel: &AtomicBool,
 ) -> Result<StagedPartMeta, RuntimeError> {
     let meta = fs::metadata(source_path).map_err(|err| match err.kind() {
-        ErrorKind::NotFound => RuntimeError::AttachmentInvalid("所选文件不存在或已被移走".into()),
-        ErrorKind::PermissionDenied => RuntimeError::AttachmentInvalid("所选文件不可读".into()),
-        _ => RuntimeError::Io(err),
+        ErrorKind::NotFound => RuntimeError::Attachment(crate::error::AttachmentError::Invalid(
+            "所选文件不存在或已被移走".into(),
+        )),
+        ErrorKind::PermissionDenied => RuntimeError::Attachment(
+            crate::error::AttachmentError::Invalid("所选文件不可读".into()),
+        ),
+        _ => RuntimeError::Storage(crate::error::StorageError::Io(err)),
     })?;
     if !meta.is_file() {
-        return Err(RuntimeError::AttachmentInvalid(
-            "仅支持添加常规文件作为附件".into(),
+        return Err(RuntimeError::Attachment(
+            crate::error::AttachmentError::Invalid("仅支持添加常规文件作为附件".into()),
         ));
     }
     if meta.len() > MAX_TURN_ATTACHMENTS_TOTAL_BYTES {
-        return Err(RuntimeError::AttachmentSizeLimitExceeded);
+        return Err(RuntimeError::Attachment(
+            crate::error::AttachmentError::SizeLimitExceeded,
+        ));
     }
 
     let mut reader = File::open(source_path).map_err(|err| match err.kind() {
-        ErrorKind::PermissionDenied => RuntimeError::AttachmentInvalid("所选文件不可读".into()),
-        ErrorKind::NotFound => RuntimeError::AttachmentInvalid("所选文件不存在或已被移走".into()),
-        _ => RuntimeError::Io(err),
+        ErrorKind::PermissionDenied => RuntimeError::Attachment(
+            crate::error::AttachmentError::Invalid("所选文件不可读".into()),
+        ),
+        ErrorKind::NotFound => RuntimeError::Attachment(crate::error::AttachmentError::Invalid(
+            "所选文件不存在或已被移走".into(),
+        )),
+        _ => RuntimeError::Storage(crate::error::StorageError::Io(err)),
     })?;
     let mut writer = File::create(part_path)?;
     let mut buf = vec![0u8; COPY_CHUNK_BYTES];
@@ -279,7 +299,9 @@ fn stage_local_file(
 
     loop {
         if cancel.load(Ordering::Acquire) {
-            return Err(RuntimeError::AttachmentCancelled);
+            return Err(RuntimeError::Attachment(
+                crate::error::AttachmentError::Cancelled,
+            ));
         }
         let read_len = reader.read(&mut buf)?;
         if read_len == 0 {
@@ -287,7 +309,9 @@ fn stage_local_file(
         }
         total_written = total_written.saturating_add(read_len as u64);
         if total_written > MAX_TURN_ATTACHMENTS_TOTAL_BYTES {
-            return Err(RuntimeError::AttachmentSizeLimitExceeded);
+            return Err(RuntimeError::Attachment(
+                crate::error::AttachmentError::SizeLimitExceeded,
+            ));
         }
         if head.len() < 64 {
             let take = (64 - head.len()).min(read_len);
@@ -327,12 +351,17 @@ fn stage_inline_bytes(
     cancel: &AtomicBool,
 ) -> Result<StagedPartMeta, RuntimeError> {
     if cancel.load(Ordering::Acquire) {
-        return Err(RuntimeError::AttachmentCancelled);
+        return Err(RuntimeError::Attachment(
+            crate::error::AttachmentError::Cancelled,
+        ));
     }
-    let decoded = decode_base64(data_base64).map_err(RuntimeError::AttachmentInvalid)?;
+    let decoded = decode_base64(data_base64)
+        .map_err(|err| RuntimeError::Attachment(crate::error::AttachmentError::Invalid(err)))?;
     let size_bytes = decoded.len() as u64;
     if size_bytes > MAX_TURN_ATTACHMENTS_TOTAL_BYTES {
-        return Err(RuntimeError::AttachmentSizeLimitExceeded);
+        return Err(RuntimeError::Attachment(
+            crate::error::AttachmentError::SizeLimitExceeded,
+        ));
     }
     write_bytes_chunked(&decoded, part_path, cancel)?;
 
@@ -360,7 +389,9 @@ fn stage_text_attachment(
     let bytes = text.as_bytes();
     let size_bytes = bytes.len() as u64;
     if size_bytes > MAX_TURN_ATTACHMENTS_TOTAL_BYTES {
-        return Err(RuntimeError::AttachmentSizeLimitExceeded);
+        return Err(RuntimeError::Attachment(
+            crate::error::AttachmentError::SizeLimitExceeded,
+        ));
     }
     write_bytes_chunked(bytes, part_path, cancel)?;
 
@@ -388,7 +419,9 @@ fn write_bytes_chunked(
     let mut writer = File::create(part_path)?;
     for chunk in bytes.chunks(COPY_CHUNK_BYTES) {
         if cancel.load(Ordering::Acquire) {
-            return Err(RuntimeError::AttachmentCancelled);
+            return Err(RuntimeError::Attachment(
+                crate::error::AttachmentError::Cancelled,
+            ));
         }
         writer.write_all(chunk)?;
     }
@@ -410,7 +443,7 @@ fn build_lightweight_thumbnail(mime_type: &str, bytes: &[u8], total_bytes: u64) 
 
 /// Returns whether a staging failure looks like a transient I/O error eligible for one automatic retry.
 fn is_transient_stage_error(err: &RuntimeError) -> bool {
-    let RuntimeError::Io(io_err) = err else {
+    let RuntimeError::Storage(crate::error::StorageError::Io(io_err)) = err else {
         return false;
     };
     matches!(

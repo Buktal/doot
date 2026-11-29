@@ -731,14 +731,18 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
                     runtime
                         .list_workspace_directory(ws_id, Some(bad.into()))
                         .await,
-                    Err(RuntimeError::InvalidWorkspacePath)
+                    Err(RuntimeError::WorkspaceFile(
+                        doot_agent_runtime::WorkspaceFileError::InvalidPath
+                    ))
                 ),
                 "list_workspace_directory must reject {bad:?}"
             );
             assert!(
                 matches!(
                     runtime.read_workspace_file_preview(ws_id, bad.into()).await,
-                    Err(RuntimeError::InvalidWorkspacePath)
+                    Err(RuntimeError::WorkspaceFile(
+                        doot_agent_runtime::WorkspaceFileError::InvalidPath
+                    ))
                 ),
                 "read_workspace_file_preview must reject {bad:?}"
             );
@@ -747,7 +751,9 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
                     runtime
                         .resolve_workspace_entry_path(ws_id, bad.into())
                         .await,
-                    Err(RuntimeError::InvalidWorkspacePath)
+                    Err(RuntimeError::WorkspaceFile(
+                        doot_agent_runtime::WorkspaceFileError::InvalidPath
+                    ))
                 ),
                 "resolve_workspace_entry_path must reject {bad:?}"
             );
@@ -756,7 +762,9 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
                     runtime
                         .watch_workspace_directories(Some(ws_id), vec![bad.into()])
                         .await,
-                    Err(RuntimeError::InvalidWorkspacePath)
+                    Err(RuntimeError::WorkspaceFile(
+                        doot_agent_runtime::WorkspaceFileError::InvalidPath
+                    ))
                 ),
                 "watch_workspace_directories must reject {bad:?}"
             );
@@ -794,7 +802,9 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
                 runtime
                     .git_diff(git_ws.id, bad.into(), GitDiffScope::Unstaged)
                     .await,
-                Err(RuntimeError::GitInvalidPath(_))
+                Err(RuntimeError::Git(
+                    doot_agent_runtime::GitError::InvalidPath(_)
+                ))
             ),
             "git_diff must reject {bad:?}"
         );
@@ -1047,13 +1057,17 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
         runtime
             .git_stage_files(ws.id, vec!["tracked.rs".into()])
             .await,
-        Err(RuntimeError::GitWriteLeaseBusy)
+        Err(RuntimeError::Git(
+            doot_agent_runtime::GitError::WriteLeaseBusy
+        ))
     ));
     assert!(matches!(
         runtime
             .git_unstage_files(ws.id, vec!["tracked.rs".into()])
             .await,
-        Err(RuntimeError::GitWriteLeaseBusy)
+        Err(RuntimeError::Git(
+            doot_agent_runtime::GitError::WriteLeaseBusy
+        ))
     ));
     assert!(matches!(
         runtime
@@ -1064,17 +1078,23 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
                 paths: None,
             })
             .await,
-        Err(RuntimeError::GitWriteLeaseBusy)
+        Err(RuntimeError::Git(
+            doot_agent_runtime::GitError::WriteLeaseBusy
+        ))
     ));
     assert!(matches!(
         runtime.git_switch_branch(ws.id, "main".into()).await,
-        Err(RuntimeError::GitWriteLeaseBusy)
+        Err(RuntimeError::Git(
+            doot_agent_runtime::GitError::WriteLeaseBusy
+        ))
     ));
     assert!(matches!(
         runtime
             .git_create_branch(ws.id, "blocked-branch".into(), None)
             .await,
-        Err(RuntimeError::GitWriteLeaseBusy)
+        Err(RuntimeError::Git(
+            doot_agent_runtime::GitError::WriteLeaseBusy
+        ))
     ));
 
     // Releasing the turn restores Git writes immediately.

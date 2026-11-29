@@ -19,11 +19,9 @@ import {
   resizeTerminal,
   restartTerminal,
   stopTerminal,
-  TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
-  TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
-  TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
   writeTerminal,
 } from "./client";
+import { hasCommandFailureCode } from "./errors";
 import {
   emitPreviewTerminalExit,
   emitPreviewTerminalOutput,
@@ -124,16 +122,22 @@ describe("frontend terminal transport facade and preview adapter", () => {
         rows: null,
       });
     }
-    await expect(
-      createTerminal({
+    let wsLimitErr: unknown;
+    try {
+      await createTerminal({
         workspaceId: ws1.id,
         cwd: null,
         shell: null,
         label: null,
         cols: null,
         rows: null,
-      }),
-    ).rejects.toThrow(TERMINAL_WORKSPACE_LIMIT_ERROR_CODE);
+      });
+    } catch (error) {
+      wsLimitErr = error;
+    }
+    expect(
+      hasCommandFailureCode(wsLimitErr, "terminal_workspace_limit_reached"),
+    ).toBe(true);
 
     for (let i = 0; i < MAX_TERMINALS_PER_WORKSPACE; i += 1) {
       await createTerminal({
@@ -146,27 +150,39 @@ describe("frontend terminal transport facade and preview adapter", () => {
       });
     }
     expect(await listTerminals()).toHaveLength(MAX_ACTIVE_TERMINALS_GLOBAL);
-    await expect(
-      createTerminal({
+    let globalLimitErr: unknown;
+    try {
+      await createTerminal({
         workspaceId: ws3.id,
         cwd: null,
         shell: null,
         label: null,
         cols: null,
         rows: null,
-      }),
-    ).rejects.toThrow(TERMINAL_GLOBAL_LIMIT_ERROR_CODE);
+      });
+    } catch (error) {
+      globalLimitErr = error;
+    }
+    expect(
+      hasCommandFailureCode(globalLimitErr, "terminal_global_limit_reached"),
+    ).toBe(true);
 
     const first = (await listTerminals(ws1.id))[0];
     if (!first) {
       throw new Error("expected first terminal in workspace 1");
     }
-    await expect(
-      writeTerminal({
+    let writeLimitErr: unknown;
+    try {
+      await writeTerminal({
         terminalId: first.terminalId,
         data: "a".repeat(TERMINAL_MAX_WRITE_BYTES + 1),
-      }),
-    ).rejects.toThrow(TERMINAL_WRITE_TOO_LARGE_ERROR_CODE);
+      });
+    } catch (error) {
+      writeLimitErr = error;
+    }
+    expect(
+      hasCommandFailureCode(writeLimitErr, "terminal_write_too_large"),
+    ).toBe(true);
   });
 
   test("persists terminalShell setting and reflects env override > settings > auto-detect precedence", async () => {

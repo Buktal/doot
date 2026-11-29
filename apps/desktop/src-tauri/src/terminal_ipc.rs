@@ -11,7 +11,7 @@ use std::{
 };
 
 use doot_agent_runtime::{
-    AgentRuntime, TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES, TerminalSubscription,
+    AgentRuntime, CommandFailureCode, TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES, TerminalSubscription,
     diagnostics::stage,
     model::{CreateTerminalInput, TerminalSessionInfo, TerminalSnapshot, TerminalStreamEvent},
 };
@@ -112,12 +112,19 @@ impl TerminalSubscriptions {
         hub_subscription_id: Uuid,
         credit: Arc<TerminalAckCredit>,
     ) -> HostResult<()> {
-        let mut entries = self
-            .entries
-            .lock()
-            .map_err(|_| HostCommandError::host(stage::HOST, "终端订阅状态不可用"))?;
+        let mut entries = self.entries.lock().map_err(|_| {
+            HostCommandError::host(
+                CommandFailureCode::SubscriptionStateUnavailable,
+                stage::HOST,
+                "终端订阅状态不可用",
+            )
+        })?;
         let Entry::Vacant(slot) = entries.entry(subscription_id) else {
-            return Err(HostCommandError::host(stage::HOST, "订阅 ID 已存在"));
+            return Err(HostCommandError::host(
+                CommandFailureCode::SubscriptionConflict,
+                stage::HOST,
+                "订阅 ID 已存在",
+            ));
         };
         slot.insert(TerminalStreamEntry {
             cancel,
@@ -131,10 +138,13 @@ impl TerminalSubscriptions {
     /// Cancels and removes one terminal subscription, returning its registered `(terminal_id, hub_subscription_id)`.
     fn remove(&self, subscription_id: Uuid) -> HostResult<Option<(Uuid, Uuid)>> {
         let entry = {
-            let mut entries = self
-                .entries
-                .lock()
-                .map_err(|_| HostCommandError::host(stage::HOST, "终端订阅状态不可用"))?;
+            let mut entries = self.entries.lock().map_err(|_| {
+                HostCommandError::host(
+                    CommandFailureCode::SubscriptionStateUnavailable,
+                    stage::HOST,
+                    "终端订阅状态不可用",
+                )
+            })?;
             entries.remove(&subscription_id)
         };
         if let Some(item) = entry {
@@ -232,6 +242,7 @@ pub async fn agent_terminal_attach(
         subscriptions.finish(subscription_id);
         let _ = runtime.terminal_detach(terminal_id, hub_subscription_id);
         return Err(HostCommandError::host_with_message(
+            CommandFailureCode::HostCommandFailed,
             stage::HOST,
             "无法发送终端初始快照",
             error.to_string(),
@@ -545,7 +556,8 @@ mod tests {
                 Arc::new(TerminalAckCredit::default()),
             )
             .expect_err("duplicate subscription ID must fail");
-        assert!(dup_err.wire_message().contains("订阅 ID 已存在"));
+        assert_eq!(dup_err.code(), CommandFailureCode::SubscriptionConflict);
+        assert!(dup_err.envelope().error_id.is_some());
 
         // Ack routes exclusively to `sub_a`, leaving `sub_b` untouched.
         registry.ack(sub_a, 200);

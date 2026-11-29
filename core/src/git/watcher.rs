@@ -77,7 +77,9 @@ impl GitMetadataWatcher {
         let resolved = tokio::task::spawn_blocking(move || cli.resolve_repository(&workspace_path))
             .await
             .map_err(|_| {
-                RuntimeError::Io(std::io::Error::other("git watcher resolve task failed"))
+                RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
+                    "git watcher resolve task failed",
+                )))
             })?;
 
         let Ok(repo) = resolved else {
@@ -98,13 +100,21 @@ impl GitMetadataWatcher {
                 let _ = ping_tx.send(());
             }
         })
-        .map_err(|err| RuntimeError::Io(std::io::Error::other(err.to_string())))?;
+        .map_err(|err| {
+            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
+                err.to_string(),
+            )))
+        })?;
 
         for root in &watch_roots {
             if root.is_dir() {
                 watcher
                     .watch(root, RecursiveMode::Recursive)
-                    .map_err(|err| RuntimeError::Io(std::io::Error::other(err.to_string())))?;
+                    .map_err(|err| {
+                        RuntimeError::Storage(crate::error::StorageError::Io(
+                            std::io::Error::other(err.to_string()),
+                        ))
+                    })?;
             }
         }
 

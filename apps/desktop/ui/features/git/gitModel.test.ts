@@ -12,6 +12,7 @@ import type {
   TurnStatus,
   Workspace,
 } from "@doot/contracts";
+import { CommandFailure } from "@/agent/errors";
 import type { ThreadProjection } from "@/agent/projection";
 import {
   buildStagedChangeRows,
@@ -500,9 +501,10 @@ describe("gitModel", () => {
 
     expect(
       isWriteLeaseBusyError(
-        new Error(
-          "[DOOT_WRITE_LEASE_BUSY] Workspace write lease is currently busy",
-        ),
+        new CommandFailure({
+          code: "git_write_lease_busy",
+          message: "Workspace write lease is currently busy",
+        }),
       ),
     ).toBe(true);
     expect(
@@ -512,7 +514,14 @@ describe("gitModel", () => {
         ),
       ),
     ).toBe(false);
-    expect(isWriteLeaseBusyError(new Error("index.lock busy"))).toBe(false);
+    expect(
+      isWriteLeaseBusyError(
+        new CommandFailure({
+          code: "git_index_locked",
+          message: "index.lock busy",
+        }),
+      ),
+    ).toBe(false);
 
     expect(
       resolveEffectiveWriteLeaseBusy({

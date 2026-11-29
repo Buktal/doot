@@ -230,7 +230,7 @@ async fn quota_lifecycle_covers_normal_warning_exceeded_and_recovery() {
                     break;
                 }
             }
-            Err(RuntimeError::StorageQuotaExceeded) => {
+            Err(RuntimeError::Storage(doot_agent_runtime::StorageError::QuotaExceeded)) => {
                 saw_exceeded = true;
                 break;
             }
@@ -252,13 +252,17 @@ async fn quota_lifecycle_covers_normal_warning_exceeded_and_recovery() {
         runtime
             .create_thread(create_thread_input(workspace.clone(), "quota-fixture"))
             .await,
-        Err(RuntimeError::StorageQuotaExceeded)
+        Err(RuntimeError::Storage(
+            doot_agent_runtime::StorageError::QuotaExceeded
+        ))
     ));
     assert!(matches!(
         runtime
             .send(keeper.id, Uuid::new_v4(), "blocked-new-turn".into())
             .await,
-        Err(RuntimeError::StorageQuotaExceeded)
+        Err(RuntimeError::Storage(
+            doot_agent_runtime::StorageError::QuotaExceeded
+        ))
     ));
 
     // Step 4: Verify browsing, reading, interrupting active turn, and lightweight metadata organization remain allowed.

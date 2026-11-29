@@ -179,7 +179,9 @@ pub(crate) fn validate_remote_workspace_references(
 ) -> Result<(), RuntimeError> {
     for reference in references {
         if parse_safe_relative_path(&reference.relative_path).is_none() {
-            return Err(RuntimeError::InvalidWorkspaceReference);
+            return Err(RuntimeError::WorkspaceFile(
+                crate::error::WorkspaceFileError::InvalidReference,
+            ));
         }
     }
     Ok(())
@@ -188,10 +190,14 @@ pub(crate) fn validate_remote_workspace_references(
 /// Canonicalizes a local workspace root directory, returning `WorkspaceNotFound` when missing or non-directory.
 pub(crate) fn canonicalize_workspace_root(workspace_root: &Path) -> Result<PathBuf, RuntimeError> {
     if workspace_root.as_os_str().is_empty() {
-        return Err(RuntimeError::WorkspaceNotFound);
+        return Err(RuntimeError::Core(
+            crate::error::RuntimeCoreError::WorkspaceNotFound,
+        ));
     }
     dunce::canonicalize(workspace_root)
         .ok()
         .filter(|path| path.is_dir())
-        .ok_or(RuntimeError::WorkspaceNotFound)
+        .ok_or(RuntimeError::Core(
+            crate::error::RuntimeCoreError::WorkspaceNotFound,
+        ))
 }

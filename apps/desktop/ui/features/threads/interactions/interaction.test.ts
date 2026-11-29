@@ -4,6 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { Question } from "@doot/contracts";
+import { CommandFailure } from "@/agent/errors";
 import {
   isTurnNotActiveError,
   shouldEscapeTriggerStop,
@@ -291,18 +292,30 @@ describe("InteractionResponseGuard & stale-error classification", () => {
     );
   });
 
-  test("identifies numbered runtime RequestClosed and TurnNotActive errors", () => {
+  test("identifies structured RequestClosed and TurnNotActive CommandFailure errors", () => {
     expect(
       isStaleInteractionError(
-        "交互请求已经关闭或不存在\n错误编号：123e4567-e89b-12d3-a456-426614174000",
+        new CommandFailure({
+          code: "request_closed",
+          errorId: "123e4567-e89b-12d3-a456-426614174000",
+          message: "交互请求已经关闭或不存在",
+        }),
       ),
     ).toBe(true);
+    expect(isStaleInteractionError(new Error("交互请求已经关闭或不存在"))).toBe(
+      false,
+    );
     expect(isStaleInteractionError("网络超时")).toBe(false);
     expect(
       isTurnNotActiveError(
-        "轮次已经结束或不存在\n错误编号：123e4567-e89b-12d3-a456-426614174000",
+        new CommandFailure({
+          code: "turn_not_active",
+          errorId: "123e4567-e89b-12d3-a456-426614174000",
+          message: "轮次已经结束或不存在",
+        }),
       ),
     ).toBe(true);
+    expect(isTurnNotActiveError(new Error("轮次已经结束或不存在"))).toBe(false);
   });
 });
 

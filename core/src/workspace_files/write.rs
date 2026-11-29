@@ -184,7 +184,9 @@ fn encode_text_for_disk(
 ) -> Result<Vec<u8>, RuntimeError> {
     // Reject absurdly oversized payloads up front before allocating normalized buffers.
     if content.len() as u64 > max_edit_bytes.saturating_mul(2).saturating_add(3) {
-        return Err(RuntimeError::WorkspaceFileTooLarge);
+        return Err(RuntimeError::WorkspaceFile(
+            crate::error::WorkspaceFileError::FileTooLarge,
+        ));
     }
 
     let lf_normalized = if content.contains("\r\n") {
@@ -200,7 +202,9 @@ fn encode_text_for_disk(
     let needs_bom = has_utf8_bom && !final_text.starts_with('\u{FEFF}');
     let total_len = final_text.len() + if needs_bom { UTF8_BOM_BYTES.len() } else { 0 };
     if total_len as u64 > max_edit_bytes {
-        return Err(RuntimeError::WorkspaceFileTooLarge);
+        return Err(RuntimeError::WorkspaceFile(
+            crate::error::WorkspaceFileError::FileTooLarge,
+        ));
     }
 
     let mut out = Vec::with_capacity(total_len);
@@ -217,15 +221,19 @@ fn ensure_parent_dirs_within_root(
     target_path: &Path,
 ) -> Result<(), RuntimeError> {
     let Some(parent) = target_path.parent() else {
-        return Err(RuntimeError::InvalidWorkspacePath);
+        return Err(RuntimeError::WorkspaceFile(
+            crate::error::WorkspaceFileError::InvalidPath,
+        ));
     };
     fs::create_dir_all(parent)?;
-    let canonical_parent =
-        dunce::canonicalize(parent).map_err(|_| RuntimeError::InvalidWorkspacePath)?;
+    let canonical_parent = dunce::canonicalize(parent)
+        .map_err(|_| RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::InvalidPath))?;
     if !is_within_canonical_root(canonical_root, &canonical_parent)
         || contains_git_metadata_relative(canonical_root, &canonical_parent)
     {
-        return Err(RuntimeError::InvalidWorkspacePath);
+        return Err(RuntimeError::WorkspaceFile(
+            crate::error::WorkspaceFileError::InvalidPath,
+        ));
     }
     Ok(())
 }
@@ -245,11 +253,15 @@ fn inspect_existing_file_for_cas(
                 WorkspaceFilePathChangeReason::Deleted,
             ));
         }
-        Err(_) => return Err(RuntimeError::WorkspaceEntryUnreadable),
+        Err(_) => {
+            return Err(RuntimeError::WorkspaceFile(
+                crate::error::WorkspaceFileError::EntryUnreadable,
+            ));
+        }
     };
-    let metadata = file
-        .metadata()
-        .map_err(|_| RuntimeError::WorkspaceEntryUnreadable)?;
+    let metadata = file.metadata().map_err(|_| {
+        RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::EntryUnreadable)
+    })?;
     if metadata.is_dir() {
         return Ok(ExistingFileInspection::PathChanged(
             WorkspaceFilePathChangeReason::ReplacedByDirectory,
@@ -271,9 +283,9 @@ fn inspect_existing_file_for_cas(
     // Stream at most `max_edit_bytes + 1` into RAM; if larger, finish hashing in O(1) memory.
     let mut prefix = Vec::with_capacity((reported_size as usize).min(256 * 1024));
     let mut limited = file.take(max_edit_bytes.saturating_add(1));
-    limited
-        .read_to_end(&mut prefix)
-        .map_err(|_| RuntimeError::WorkspaceEntryUnreadable)?;
+    limited.read_to_end(&mut prefix).map_err(|_| {
+        RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::EntryUnreadable)
+    })?;
 
     let (current_revision, current_byte_length, disk_content) =
         if prefix.len() as u64 > max_edit_bytes {
@@ -283,9 +295,9 @@ fn inspect_existing_file_for_cas(
             let mut inner_file = limited.into_inner();
             let mut chunk = [0u8; HASH_STREAM_CHUNK_BYTES];
             loop {
-                let read_n = inner_file
-                    .read(&mut chunk)
-                    .map_err(|_| RuntimeError::WorkspaceEntryUnreadable)?;
+                let read_n = inner_file.read(&mut chunk).map_err(|_| {
+                    RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::EntryUnreadable)
+                })?;
                 if read_n == 0 {
                     break;
                 }
@@ -355,10 +367,14 @@ fn atomic_replace_file(
     options: &mut WriteAtomicityOptions<'_>,
 ) -> Result<WorkspaceFileWriteResult, RuntimeError> {
     let Some(parent_dir) = target_path.parent() else {
-        return Err(RuntimeError::InvalidWorkspacePath);
+        return Err(RuntimeError::WorkspaceFile(
+            crate::error::WorkspaceFileError::InvalidPath,
+        ));
     };
     let Some(file_name) = target_path.file_name().and_then(|name| name.to_str()) else {
-        return Err(RuntimeError::InvalidWorkspacePath);
+        return Err(RuntimeError::WorkspaceFile(
+            crate::error::WorkspaceFileError::InvalidPath,
+        ));
     };
 
     let temp_prefix = format!(".{file_name}.doot-");
@@ -388,7 +404,9 @@ fn atomic_replace_file(
     // Re-check target identity immediately before rename to prevent symlink-swap TOCTOU attacks.
     if let Ok(target_meta) = fs::symlink_metadata(target_path) {
         if target_meta.file_type().is_symlink() {
-            return Err(RuntimeError::InvalidWorkspacePath);
+            return Err(RuntimeError::WorkspaceFile(
+                crate::error::WorkspaceFileError::InvalidPath,
+            ));
         }
         if target_meta.is_dir() {
             return Ok(WorkspaceFileWriteResult::PathChanged {

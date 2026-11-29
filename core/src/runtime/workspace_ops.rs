@@ -35,9 +35,9 @@ impl AgentRuntime {
         })
         .await
         .map_err(|_| {
-            RuntimeError::Io(std::io::Error::other(
+            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
                 "workspace directory listing task failed",
-            ))
+            )))
         })?
     }
 
@@ -53,7 +53,9 @@ impl AgentRuntime {
         })
         .await
         .map_err(|_| {
-            RuntimeError::Io(std::io::Error::other("workspace file preview task failed"))
+            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
+                "workspace file preview task failed",
+            )))
         })?
     }
 
@@ -75,7 +77,11 @@ impl AgentRuntime {
             write_workspace_file_sync(&workspace_root, &request)
         })
         .await
-        .map_err(|_| RuntimeError::Io(std::io::Error::other("workspace file write task failed")))?
+        .map_err(|_| {
+            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
+                "workspace file write task failed",
+            )))
+        })?
     }
 
     /// Resolves a registered workspace entry to its canonical host path under the unified path boundary
@@ -91,9 +97,9 @@ impl AgentRuntime {
         })
         .await
         .map_err(|_| {
-            RuntimeError::Io(std::io::Error::other(
+            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
                 "workspace path resolution task failed",
-            ))
+            )))
         })??;
         Ok(resolved.canonical_path)
     }
@@ -122,9 +128,9 @@ impl AgentRuntime {
         })
         .await
         .map_err(|_| {
-            RuntimeError::Io(std::io::Error::other(
+            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
                 "workspace directory watch task failed",
-            ))
+            )))
         })?
     }
 

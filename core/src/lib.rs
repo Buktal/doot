@@ -36,12 +36,11 @@ pub use diagnostics_bundle::{
     DiagnosticProviderProbeSummary, DiagnosticProviderSnapshot, DiagnosticSettingsSnapshot,
 };
 pub use error::{
-    RuntimeError, TERMINAL_GLOBAL_LIMIT_ERROR_CODE, TERMINAL_NOT_FOUND_ERROR_CODE,
-    TERMINAL_WORKSPACE_LIMIT_ERROR_CODE, TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
-    WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE, WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
-    WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
+    AttachmentError, GitError, RuntimeCoreError, RuntimeError, StorageError, TerminalError,
+    WorkspaceFileError,
 };
 pub use git::{GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy};
+pub use host_contracts::{CommandFailureCode, CommandFailureEnvelope};
 pub use model::MAX_UNSAVED_EXIT_BUFFERS;
 pub use redaction::{
     REDACTED_MARKER, is_sensitive_key, redact_secrets, redact_secrets_with_values,

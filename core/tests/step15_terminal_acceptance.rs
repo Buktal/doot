@@ -7,11 +7,10 @@
 use std::{fs, path::Path, sync::Arc, time::Duration};
 
 use doot_agent_runtime::{
-    AgentRuntime, MAX_ACTIVE_TERMINALS_GLOBAL, MAX_TERMINALS_PER_WORKSPACE, RuntimeError,
-    RuntimeOptions, ScrollbackBuffer, TERMINAL_GLOBAL_LIMIT_ERROR_CODE, TERMINAL_MAX_WRITE_BYTES,
+    AgentRuntime, CommandFailureCode, MAX_ACTIVE_TERMINALS_GLOBAL, MAX_TERMINALS_PER_WORKSPACE,
+    RuntimeError, RuntimeOptions, ScrollbackBuffer, TERMINAL_MAX_WRITE_BYTES,
     TERMINAL_SCROLLBACK_MAX_BYTES, TERMINAL_SCROLLBACK_MAX_LINES,
-    TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES, TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
-    TERMINAL_WRITE_TOO_LARGE_ERROR_CODE, TerminalPolicy, TerminalSubscription,
+    TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES, TerminalPolicy, TerminalSubscription,
     model::{CreateTerminalInput, TerminalStatus, TerminalStreamEvent},
 };
 use uuid::Uuid;
@@ -290,7 +289,10 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(err, RuntimeError::WorkspaceNotFound));
+    assert!(matches!(
+        err,
+        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::WorkspaceNotFound)
+    ));
 
     // Traversal, absolute path, `.git`, non-dir file, and missing subdirectory are all rejected.
     let abs_outside = if cfg!(windows) { r"C:\Windows" } else { "/tmp" };
@@ -342,7 +344,10 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
         .terminal_resize(ok_session.terminal_id, 0, 24)
         .await
         .unwrap_err();
-    assert!(matches!(bad_size, RuntimeError::TerminalInvalidSize));
+    assert!(matches!(
+        bad_size,
+        RuntimeError::Terminal(doot_agent_runtime::TerminalError::InvalidSize)
+    ));
 
     // Write over 64 KiB rejected with structured error code.
     let too_large = runtime
@@ -352,11 +357,11 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(too_large, RuntimeError::TerminalWriteTooLarge));
-    assert_eq!(
-        too_large.error_code(),
-        Some(TERMINAL_WRITE_TOO_LARGE_ERROR_CODE)
-    );
+    assert!(matches!(
+        too_large,
+        RuntimeError::Terminal(doot_agent_runtime::TerminalError::WriteTooLarge)
+    ));
+    assert_eq!(too_large.code(), CommandFailureCode::TerminalWriteTooLarge);
 
     runtime
         .terminal_close(ok_session.terminal_id)
@@ -387,7 +392,10 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(vanished_err, RuntimeError::WorkspaceEntryNotFound));
+    assert!(matches!(
+        vanished_err,
+        RuntimeError::WorkspaceFile(doot_agent_runtime::WorkspaceFileError::EntryNotFound)
+    ));
 }
 
 /// Verifies strict 4-per-workspace and 8-global-active concurrency caps without evicting existing terminals.
@@ -442,11 +450,11 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
         .unwrap_err();
     assert!(matches!(
         ws1_over,
-        RuntimeError::TerminalWorkspaceLimitReached
+        RuntimeError::Terminal(doot_agent_runtime::TerminalError::WorkspaceLimitReached)
     ));
     assert_eq!(
-        ws1_over.error_code(),
-        Some(TERMINAL_WORKSPACE_LIMIT_ERROR_CODE)
+        ws1_over.code(),
+        CommandFailureCode::TerminalWorkspaceLimitReached
     );
     assert_eq!(
         runtime
@@ -496,11 +504,11 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
         .unwrap_err();
     assert!(matches!(
         global_over,
-        RuntimeError::TerminalGlobalLimitReached
+        RuntimeError::Terminal(doot_agent_runtime::TerminalError::GlobalLimitReached)
     ));
     assert_eq!(
-        global_over.error_code(),
-        Some(TERMINAL_GLOBAL_LIMIT_ERROR_CODE)
+        global_over.code(),
+        CommandFailureCode::TerminalGlobalLimitReached
     );
     assert_eq!(
         runtime

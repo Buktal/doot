@@ -11,6 +11,7 @@ import {
   sendTurn,
   subscribeStorageQuota,
 } from "@/agent/client";
+import { CommandFailure, hasCommandFailureCode } from "@/agent/errors";
 import {
   formatPreviewExportContent,
   sanitizePreviewExportFileName,
@@ -22,7 +23,6 @@ import {
   DEFAULT_HISTORY_QUOTA_BYTES,
   formatStorageBytes,
   isStorageQuotaExceededError,
-  RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED,
 } from "./storageUtils";
 
 // Builds a deterministic archived thread snapshot fixture for storage and export unit tests.
@@ -109,12 +109,18 @@ describe("storageUtils", () => {
     expect(computeStorageUsagePercent({ ...base, usageRatio: -0.2 })).toBe(0);
   });
 
-  test("detects storage quota exceeded runtime error messages", () => {
+  test("detects storage quota exceeded structured CommandFailure errors", () => {
     expect(
       isStorageQuotaExceededError(
-        `${RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED}，当前处于只读模式`,
+        new CommandFailure({
+          code: "storage_quota_exceeded",
+          message: "本地历史存储已达上限",
+        }),
       ),
     ).toBe(true);
+    expect(isStorageQuotaExceededError(new Error("本地历史存储已达上限"))).toBe(
+      false,
+    );
     expect(isStorageQuotaExceededError("网络异常")).toBe(false);
     expect(isStorageQuotaExceededError(null)).toBe(false);
   });
@@ -196,20 +202,30 @@ describe("preview storage quota & export client parity", () => {
     expect(exceeded.level).toBe("exceeded");
     expect(exceeded.readOnly).toBe(true);
 
-    await expect(
-      createThread({
+    let createErr: unknown;
+    try {
+      await createThread({
         workspace: "D:/repo/demo",
         provider: activeThread.provider,
-      }),
-    ).rejects.toThrow(RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED);
+      });
+    } catch (error) {
+      createErr = error;
+    }
+    expect(hasCommandFailureCode(createErr, "storage_quota_exceeded")).toBe(
+      true,
+    );
 
-    await expect(
-      sendTurn({
+    let sendErr: unknown;
+    try {
+      await sendTurn({
         threadId: activeThread.id,
         turnId: "turn-blocked",
         prompt: "hello",
-      }),
-    ).rejects.toThrow(RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED);
+      });
+    } catch (error) {
+      sendErr = error;
+    }
+    expect(hasCommandFailureCode(sendErr, "storage_quota_exceeded")).toBe(true);
 
     const exported = await exportThread({
       threadId: activeThread.id,

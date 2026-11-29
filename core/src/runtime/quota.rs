@@ -127,7 +127,9 @@ impl State {
         let status = self.current_quota_status()?;
         self.record_and_broadcast_quota(status.clone());
         if status.read_only {
-            return Err(RuntimeError::StorageQuotaExceeded);
+            return Err(RuntimeError::Storage(
+                crate::error::StorageError::QuotaExceeded,
+            ));
         }
         Ok(())
     }

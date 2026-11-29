@@ -1,44 +1,239 @@
-//! Defines runtime error variants and their controlled diagnostic summaries.
-//! Summaries drop dynamic payloads so logs and native prompts never leak paths or secrets.
+//! Subsystem runtime error families and top-level `RuntimeError` aggregator.
+//! Each subsystem error maps exhaustively to a stable `CommandFailureCode` and a controlled static
+//! summary string so logs and IPC failure envelopes never leak dynamic paths or secrets.
 
-use crate::diagnostics::UNSUPPORTED_DATA_VERSION_SUMMARY;
+use crate::{diagnostics::UNSUPPORTED_DATA_VERSION_SUMMARY, host_contracts::CommandFailureCode};
 
-/// Machine-readable error marker prefixed on IPC failures caused by an active workspace write lease.
-/// Mirrored by `WRITE_LEASE_BUSY_ERROR_CODE` in `apps/desktop/ui/features/git/gitModel.ts`.
-pub const WRITE_LEASE_BUSY_ERROR_CODE: &str = "[DOOT_WRITE_LEASE_BUSY]";
-
-/// Machine-readable error marker prefixed when a terminal session no longer exists on the host.
-/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
-pub const TERMINAL_NOT_FOUND_ERROR_CODE: &str = "[DOOT_TERMINAL_NOT_FOUND]";
-
-/// Machine-readable error marker prefixed when a workspace reaches its 4-tab terminal cap.
-/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
-pub const TERMINAL_WORKSPACE_LIMIT_ERROR_CODE: &str = "[DOOT_TERMINAL_WORKSPACE_LIMIT]";
-
-/// Machine-readable error marker prefixed when the global 8-active-PTY cap is reached.
-/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
-pub const TERMINAL_GLOBAL_LIMIT_ERROR_CODE: &str = "[DOOT_TERMINAL_GLOBAL_LIMIT]";
-
-/// Machine-readable error marker prefixed when a single terminal write exceeds 64 KiB.
-/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
-pub const TERMINAL_WRITE_TOO_LARGE_ERROR_CODE: &str = "[DOOT_TERMINAL_WRITE_TOO_LARGE]";
-
-/// Machine-readable error marker prefixed when a workspace file write exceeds the 2 MiB edit bound.
-/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
-pub const WORKSPACE_FILE_TOO_LARGE_ERROR_CODE: &str = "[DOOT_WORKSPACE_FILE_TOO_LARGE]";
-
-/// Machine-readable error marker prefixed when a workspace file or directory cannot be found.
-/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
-pub const WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE: &str = "[DOOT_WORKSPACE_ENTRY_NOT_FOUND]";
-
-/// Machine-readable error marker prefixed when a workspace file operation targets a non-file entry.
-/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
-pub const WORKSPACE_PATH_NOT_FILE_ERROR_CODE: &str = "[DOOT_WORKSPACE_PATH_NOT_FILE]";
-
-/// Represents all recoverable and startup errors surfaced by `AgentRuntime`.
-/// Each variant maps to a controlled summary string for host dialogs and structured logs.
+/// Failure variants owned by workspace file browsing, reference validation, preview, and editing.
 #[derive(Debug, thiserror::Error)]
-pub enum RuntimeError {
+pub enum WorkspaceFileError {
+    #[error("包含无效的工作区引用，请移除或恢复目标文件后重试")]
+    InvalidReference,
+    #[error("工作区路径越界或包含不允许访问的路径")]
+    InvalidPath,
+    #[error("找不到指定的工作区文件或目录")]
+    EntryNotFound,
+    #[error("目标路径不是目录")]
+    PathNotDirectory,
+    #[error("目标路径不是文件")]
+    PathNotFile,
+    #[error("无法读取指定的工作区文件或目录")]
+    EntryUnreadable,
+    #[error("单文件编辑保存不能超过 2 MiB")]
+    FileTooLarge,
+}
+
+impl WorkspaceFileError {
+    /// Maps this workspace file error exhaustively to its stable `CommandFailureCode`.
+    pub const fn code(&self) -> CommandFailureCode {
+        match self {
+            Self::InvalidReference => CommandFailureCode::InvalidWorkspaceReference,
+            Self::InvalidPath => CommandFailureCode::InvalidWorkspacePath,
+            Self::EntryNotFound => CommandFailureCode::WorkspaceEntryNotFound,
+            Self::PathNotDirectory => CommandFailureCode::WorkspacePathNotDirectory,
+            Self::PathNotFile => CommandFailureCode::WorkspacePathNotFile,
+            Self::EntryUnreadable => CommandFailureCode::WorkspaceEntryUnreadable,
+            Self::FileTooLarge => CommandFailureCode::WorkspaceFileTooLarge,
+        }
+    }
+
+    /// Returns a controlled static summary safe for diagnostics and IPC fallback display.
+    pub const fn summary(&self) -> &'static str {
+        match self {
+            Self::InvalidReference => "工作区引用无效",
+            Self::InvalidPath => "工作区路径无效或越界",
+            Self::EntryNotFound => "工作区文件或目录不存在",
+            Self::PathNotDirectory => "目标路径不是目录",
+            Self::PathNotFile => "目标路径不是文件",
+            Self::EntryUnreadable => "无法读取工作区文件或目录",
+            Self::FileTooLarge => "单文件编辑保存超过 2 MiB 上限",
+        }
+    }
+}
+
+/// Failure variants owned by local Git inspection, staging, commit, and branch mutations.
+#[derive(Debug, thiserror::Error)]
+pub enum GitError {
+    #[error("当前工作区有正在执行的 Agent 写入轮次，请等待完成或停止后再执行 Git 写操作")]
+    WriteLeaseBusy,
+    #[error("当前环境未检测到可用的本机 git CLI")]
+    Unavailable,
+    #[error("当前工作区不在 Git 仓库内")]
+    NotRepository,
+    #[error("包含无效或越界的 Git 文件路径：{0}")]
+    InvalidPath(String),
+    #[error("提交说明不能为空")]
+    EmptyCommitMessage,
+    #[error("Git 索引正被其他进程占用（index.lock），请稍后重试")]
+    IndexLocked,
+    #[error("Git 操作失败：{0}")]
+    CommandFailed(String),
+}
+
+impl GitError {
+    /// Maps this Git error exhaustively to its stable `CommandFailureCode`.
+    pub const fn code(&self) -> CommandFailureCode {
+        match self {
+            Self::WriteLeaseBusy => CommandFailureCode::GitWriteLeaseBusy,
+            Self::Unavailable => CommandFailureCode::GitUnavailable,
+            Self::NotRepository => CommandFailureCode::GitNotRepository,
+            Self::InvalidPath(_) => CommandFailureCode::GitInvalidPath,
+            Self::EmptyCommitMessage => CommandFailureCode::GitEmptyCommitMessage,
+            Self::IndexLocked => CommandFailureCode::GitIndexLocked,
+            Self::CommandFailed(_) => CommandFailureCode::GitCommandFailed,
+        }
+    }
+
+    /// Returns a controlled static summary dropping dynamic paths and subprocess output.
+    pub const fn summary(&self) -> &'static str {
+        match self {
+            Self::WriteLeaseBusy => "当前工作区有正在执行的 Agent 写入轮次，暂不可执行 Git 写操作",
+            Self::Unavailable => "本机 git CLI 不可用",
+            Self::NotRepository => "当前工作区不在 Git 仓库内",
+            Self::InvalidPath(_) => "包含无效或越界的 Git 文件路径",
+            Self::EmptyCommitMessage => "提交说明不能为空",
+            Self::IndexLocked => "Git 索引被占用（index.lock）",
+            Self::CommandFailed(_) => "Git 操作失败",
+        }
+    }
+}
+
+/// Failure variants owned by the integrated PTY terminal manager and session lifecycle.
+#[derive(Debug, thiserror::Error)]
+pub enum TerminalError {
+    #[error("终端会话不存在")]
+    NotFound,
+    #[error("终端会话当前未在运行")]
+    NotRunning,
+    #[error("当前工作区终端标签数量已达上限（最多 4 个）")]
+    WorkspaceLimitReached,
+    #[error("全局活跃终端数量已达上限（最多 8 个）")]
+    GlobalLimitReached,
+    #[error("单次终端输入不能超过 64 KiB")]
+    WriteTooLarge,
+    #[error("终端行列尺寸无效")]
+    InvalidSize,
+    #[error("终端 Shell 配置无效：{0}")]
+    InvalidShell(String),
+    #[error("无法启动终端进程：{0}")]
+    SpawnFailed(String),
+}
+
+impl TerminalError {
+    /// Maps this terminal error exhaustively to its stable `CommandFailureCode`.
+    pub const fn code(&self) -> CommandFailureCode {
+        match self {
+            Self::NotFound => CommandFailureCode::TerminalNotFound,
+            Self::NotRunning => CommandFailureCode::TerminalNotRunning,
+            Self::WorkspaceLimitReached => CommandFailureCode::TerminalWorkspaceLimitReached,
+            Self::GlobalLimitReached => CommandFailureCode::TerminalGlobalLimitReached,
+            Self::WriteTooLarge => CommandFailureCode::TerminalWriteTooLarge,
+            Self::InvalidSize => CommandFailureCode::TerminalInvalidSize,
+            Self::InvalidShell(_) => CommandFailureCode::TerminalInvalidShell,
+            Self::SpawnFailed(_) => CommandFailureCode::TerminalSpawnFailed,
+        }
+    }
+
+    /// Returns a controlled static summary dropping shell paths and OS spawn diagnostics.
+    pub const fn summary(&self) -> &'static str {
+        match self {
+            Self::NotFound => "终端会话不存在",
+            Self::NotRunning => "终端会话当前未在运行",
+            Self::WorkspaceLimitReached => "当前工作区终端标签数量已达上限",
+            Self::GlobalLimitReached => "全局活跃终端数量已达上限",
+            Self::WriteTooLarge => "单次终端输入超过 64 KiB 上限",
+            Self::InvalidSize => "终端行列尺寸无效",
+            Self::InvalidShell(_) => "终端 Shell 配置无效",
+            Self::SpawnFailed(_) => "无法启动终端进程",
+        }
+    }
+}
+
+/// Failure variants owned by turn attachment staging, claiming, and preview lookup.
+#[derive(Debug, thiserror::Error)]
+pub enum AttachmentError {
+    #[error("单次提交最多可附带 8 个附件")]
+    CountLimitExceeded,
+    #[error("单次提交附件合计体积不能超过 50 MiB")]
+    SizeLimitExceeded,
+    #[error("待发送附件不存在或已过期，请重新添加")]
+    NotFound,
+    #[error("已取消附件接入")]
+    Cancelled,
+    #[error("附件无效：{0}")]
+    Invalid(String),
+}
+
+impl AttachmentError {
+    /// Maps this attachment error exhaustively to its stable `CommandFailureCode`.
+    pub const fn code(&self) -> CommandFailureCode {
+        match self {
+            Self::CountLimitExceeded => CommandFailureCode::AttachmentCountLimitExceeded,
+            Self::SizeLimitExceeded => CommandFailureCode::AttachmentSizeLimitExceeded,
+            Self::NotFound => CommandFailureCode::AttachmentNotFound,
+            Self::Cancelled => CommandFailureCode::AttachmentCancelled,
+            Self::Invalid(_) => CommandFailureCode::AttachmentInvalid,
+        }
+    }
+
+    /// Returns a controlled static summary dropping local filenames and OS error text.
+    pub const fn summary(&self) -> &'static str {
+        match self {
+            Self::CountLimitExceeded => "单次提交最多可附带 8 个附件",
+            Self::SizeLimitExceeded => "单次提交附件合计体积超过 50 MiB 上限",
+            Self::NotFound => "待发送附件不存在或已过期",
+            Self::Cancelled => "已取消附件接入",
+            Self::Invalid(_) => "附件无效或无法读取",
+        }
+    }
+}
+
+/// Failure variants owned by local SQLite persistence, history pagination, and storage quota gating.
+#[derive(Debug, thiserror::Error)]
+pub enum StorageError {
+    #[error("本地历史存储已达上限，当前处于只读模式，请导出备份或删除旧会话后重试")]
+    QuotaExceeded,
+    #[error("历史分页游标无效")]
+    InvalidHistoryCursor,
+    #[error("已有一个 Doot 进程打开此数据库")]
+    DatabaseInUse,
+    #[error("{UNSUPPORTED_DATA_VERSION_SUMMARY}")]
+    UnsupportedDatabaseVersion,
+    #[error("文件系统错误：{0}")]
+    Io(#[from] std::io::Error),
+    #[error("会话数据库错误：{0}")]
+    Database(#[from] rusqlite::Error),
+}
+
+impl StorageError {
+    /// Maps this storage error exhaustively to its stable `CommandFailureCode`.
+    pub const fn code(&self) -> CommandFailureCode {
+        match self {
+            Self::QuotaExceeded => CommandFailureCode::StorageQuotaExceeded,
+            Self::InvalidHistoryCursor => CommandFailureCode::InvalidHistoryCursor,
+            Self::DatabaseInUse => CommandFailureCode::DatabaseInUse,
+            Self::UnsupportedDatabaseVersion => CommandFailureCode::UnsupportedDataVersion,
+            Self::Io(_) => CommandFailureCode::IoError,
+            Self::Database(_) => CommandFailureCode::DatabaseError,
+        }
+    }
+
+    /// Returns a controlled static summary dropping OS file paths and SQLite internal messages.
+    pub const fn summary(&self) -> &'static str {
+        match self {
+            Self::QuotaExceeded => "本地历史存储已达上限",
+            Self::InvalidHistoryCursor => "历史分页游标无效",
+            Self::DatabaseInUse => "已有一个 Doot 进程打开此数据库",
+            Self::UnsupportedDatabaseVersion => UNSUPPORTED_DATA_VERSION_SUMMARY,
+            Self::Io(_) => "文件系统错误",
+            Self::Database(_) => "会话数据库错误",
+        }
+    }
+}
+
+/// Failure variants owned by runtime core orchestration: providers, workspaces, threads, turns, and interactions.
+#[derive(Debug, thiserror::Error)]
+pub enum RuntimeCoreError {
     #[error("Provider 未接入：{0}")]
     UnknownProvider(String),
     #[error("找不到指定的 Provider 实例：{0}")]
@@ -55,8 +250,6 @@ pub enum RuntimeError {
     TurnNotActive,
     #[error("轮次不存在")]
     TurnNotFound,
-    #[error("历史分页游标无效")]
-    InvalidHistoryCursor,
     #[error("轮次项不存在或不包含按需详情")]
     TurnItemNotFound,
     #[error("交互请求已经关闭或不存在")]
@@ -75,32 +268,6 @@ pub enum RuntimeError {
     ActiveTurnCannotArchive,
     #[error("已归档会话为只读状态，请先恢复后再发送消息")]
     ArchivedThreadReadOnly,
-    #[error("本地历史存储已达上限，当前处于只读模式，请导出备份或删除旧会话后重试")]
-    StorageQuotaExceeded,
-    #[error("单次提交最多可附带 8 个附件")]
-    AttachmentCountLimitExceeded,
-    #[error("单次提交附件合计体积不能超过 50 MiB")]
-    AttachmentSizeLimitExceeded,
-    #[error("待发送附件不存在或已过期，请重新添加")]
-    AttachmentNotFound,
-    #[error("已取消附件接入")]
-    AttachmentCancelled,
-    #[error("附件无效：{0}")]
-    AttachmentInvalid(String),
-    #[error("包含无效的工作区引用，请移除或恢复目标文件后重试")]
-    InvalidWorkspaceReference,
-    #[error("工作区路径越界或包含不允许访问的路径")]
-    InvalidWorkspacePath,
-    #[error("找不到指定的工作区文件或目录")]
-    WorkspaceEntryNotFound,
-    #[error("目标路径不是目录")]
-    WorkspacePathNotDirectory,
-    #[error("目标路径不是文件")]
-    WorkspacePathNotFile,
-    #[error("无法读取指定的工作区文件或目录")]
-    WorkspaceEntryUnreadable,
-    #[error("单文件编辑保存不能超过 2 MiB")]
-    WorkspaceFileTooLarge,
     #[error("命令 ID 已用于其他消息")]
     CommandConflict,
     #[error("请选择有效的工作目录")]
@@ -117,66 +284,45 @@ pub enum RuntimeError {
     UnexpectedSession,
     #[error("Provider 连接当前无法接收命令")]
     ConnectionUnavailable,
-    #[error("已有一个 Doot 进程打开此数据库")]
-    DatabaseInUse,
-    #[error("{UNSUPPORTED_DATA_VERSION_SUMMARY}")]
-    UnsupportedDatabaseVersion,
     #[error("Doot 正在退出")]
     ShuttingDown,
-    #[error("当前工作区有正在执行的 Agent 写入轮次，请等待完成或停止后再执行 Git 写操作")]
-    GitWriteLeaseBusy,
-    #[error("当前环境未检测到可用的本机 git CLI")]
-    GitUnavailable,
-    #[error("当前工作区不在 Git 仓库内")]
-    GitNotRepository,
-    #[error("包含无效或越界的 Git 文件路径：{0}")]
-    GitInvalidPath(String),
-    #[error("提交说明不能为空")]
-    GitEmptyCommitMessage,
-    #[error("Git 索引正被其他进程占用（index.lock），请稍后重试")]
-    GitIndexLocked,
-    #[error("Git 操作失败：{0}")]
-    GitCommandFailed(String),
-    #[error("终端会话不存在")]
-    TerminalNotFound,
-    #[error("终端会话当前未在运行")]
-    TerminalNotRunning,
-    #[error("当前工作区终端标签数量已达上限（最多 4 个）")]
-    TerminalWorkspaceLimitReached,
-    #[error("全局活跃终端数量已达上限（最多 8 个）")]
-    TerminalGlobalLimitReached,
-    #[error("单次终端输入不能超过 64 KiB")]
-    TerminalWriteTooLarge,
-    #[error("终端行列尺寸无效")]
-    TerminalInvalidSize,
-    #[error("终端 Shell 配置无效：{0}")]
-    TerminalInvalidShell(String),
-    #[error("无法启动终端进程：{0}")]
-    TerminalSpawnFailed(String),
-    #[error("文件系统错误：{0}")]
-    Io(#[from] std::io::Error),
-    #[error("会话数据库错误：{0}")]
-    Database(#[from] rusqlite::Error),
 }
 
-impl RuntimeError {
-    /// Returns an optional machine-readable error code marker for structured host/UI classification.
-    pub fn error_code(&self) -> Option<&'static str> {
+impl RuntimeCoreError {
+    /// Maps this runtime core error exhaustively to its stable `CommandFailureCode`.
+    pub const fn code(&self) -> CommandFailureCode {
         match self {
-            Self::GitWriteLeaseBusy => Some(WRITE_LEASE_BUSY_ERROR_CODE),
-            Self::TerminalNotFound => Some(TERMINAL_NOT_FOUND_ERROR_CODE),
-            Self::TerminalWorkspaceLimitReached => Some(TERMINAL_WORKSPACE_LIMIT_ERROR_CODE),
-            Self::TerminalGlobalLimitReached => Some(TERMINAL_GLOBAL_LIMIT_ERROR_CODE),
-            Self::TerminalWriteTooLarge => Some(TERMINAL_WRITE_TOO_LARGE_ERROR_CODE),
-            Self::WorkspaceFileTooLarge => Some(WORKSPACE_FILE_TOO_LARGE_ERROR_CODE),
-            Self::WorkspaceEntryNotFound => Some(WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE),
-            Self::WorkspacePathNotFile => Some(WORKSPACE_PATH_NOT_FILE_ERROR_CODE),
-            _ => None,
+            Self::UnknownProvider(_) => CommandFailureCode::UnknownProvider,
+            Self::ProviderInstanceNotFound(_) => CommandFailureCode::ProviderInstanceNotFound,
+            Self::ProviderInstanceDeleted(_) => CommandFailureCode::ProviderInstanceDeleted,
+            Self::ProviderInstanceDisabled(_) => CommandFailureCode::ProviderInstanceDisabled,
+            Self::ThreadNotFound => CommandFailureCode::ThreadNotFound,
+            Self::TurnInProgress => CommandFailureCode::TurnInProgress,
+            Self::TurnNotActive => CommandFailureCode::TurnNotActive,
+            Self::TurnNotFound => CommandFailureCode::TurnNotFound,
+            Self::TurnItemNotFound => CommandFailureCode::TurnItemNotFound,
+            Self::RequestClosed => CommandFailureCode::RequestClosed,
+            Self::InvalidReply => CommandFailureCode::InvalidReply,
+            Self::EmptyMessage => CommandFailureCode::EmptyMessage,
+            Self::EmptyThreadTitle => CommandFailureCode::EmptyThreadTitle,
+            Self::ThreadTitleTooLong => CommandFailureCode::ThreadTitleTooLong,
+            Self::ArchivedThreadCannotPin => CommandFailureCode::ArchivedThreadCannotPin,
+            Self::ActiveTurnCannotArchive => CommandFailureCode::ActiveTurnCannotArchive,
+            Self::ArchivedThreadReadOnly => CommandFailureCode::ArchivedThreadReadOnly,
+            Self::CommandConflict => CommandFailureCode::CommandConflict,
+            Self::WorkspaceNotFound => CommandFailureCode::WorkspaceNotFound,
+            Self::WorkspaceHasThreads => CommandFailureCode::WorkspaceHasThreads,
+            Self::WorkspaceLimitReached => CommandFailureCode::WorkspaceLimitReached,
+            Self::InvalidServerUrl => CommandFailureCode::InvalidServerUrl,
+            Self::InvalidPath => CommandFailureCode::InvalidPath,
+            Self::UnexpectedSession => CommandFailureCode::UnexpectedSession,
+            Self::ConnectionUnavailable => CommandFailureCode::ConnectionUnavailable,
+            Self::ShuttingDown => CommandFailureCode::ShuttingDown,
         }
     }
 
-    /// Returns the controlled summary for diagnostics, dropping dynamic payloads.
-    pub fn summary(&self) -> &'static str {
+    /// Returns a controlled static summary dropping dynamic identifiers and paths.
+    pub const fn summary(&self) -> &'static str {
         match self {
             Self::UnknownProvider(_) => "Provider 未接入",
             Self::ProviderInstanceNotFound(_) => "找不到指定的 Provider 实例",
@@ -188,7 +334,6 @@ impl RuntimeError {
             Self::TurnInProgress => "会话已有正在执行的轮次",
             Self::TurnNotActive => "轮次已经结束或不存在",
             Self::TurnNotFound => "轮次不存在",
-            Self::InvalidHistoryCursor => "历史分页游标无效",
             Self::TurnItemNotFound => "轮次项不存在或不包含按需详情",
             Self::RequestClosed => "交互请求已经关闭或不存在",
             Self::InvalidReply => "回复与交互请求不匹配",
@@ -198,19 +343,6 @@ impl RuntimeError {
             Self::ArchivedThreadCannotPin => "已归档会话无法置顶",
             Self::ActiveTurnCannotArchive => "会话有正在执行的轮次或待处理交互，请先停止后再归档",
             Self::ArchivedThreadReadOnly => "已归档会话为只读状态，请先恢复后再发送消息",
-            Self::StorageQuotaExceeded => "本地历史存储已达上限",
-            Self::AttachmentCountLimitExceeded => "单次提交最多可附带 8 个附件",
-            Self::AttachmentSizeLimitExceeded => "单次提交附件合计体积超过 50 MiB 上限",
-            Self::AttachmentNotFound => "待发送附件不存在或已过期",
-            Self::AttachmentCancelled => "已取消附件接入",
-            Self::AttachmentInvalid(_) => "附件无效或无法读取",
-            Self::InvalidWorkspaceReference => "工作区引用无效",
-            Self::InvalidWorkspacePath => "工作区路径无效或越界",
-            Self::WorkspaceEntryNotFound => "工作区文件或目录不存在",
-            Self::WorkspacePathNotDirectory => "目标路径不是目录",
-            Self::WorkspacePathNotFile => "目标路径不是文件",
-            Self::WorkspaceEntryUnreadable => "无法读取工作区文件或目录",
-            Self::WorkspaceFileTooLarge => "单文件编辑保存超过 2 MiB 上限",
             Self::CommandConflict => "命令 ID 已用于其他消息",
             Self::WorkspaceNotFound => "请选择有效的工作目录",
             Self::WorkspaceHasThreads => "该工作区仍有会话，无法直接移除",
@@ -219,28 +351,350 @@ impl RuntimeError {
             Self::InvalidPath => "路径无法用 UTF-8 表示",
             Self::UnexpectedSession => "收到的原生会话与当前会话绑定不一致",
             Self::ConnectionUnavailable => "Provider 连接当前无法接收命令",
-            Self::DatabaseInUse => "已有一个 Doot 进程打开此数据库",
-            Self::UnsupportedDatabaseVersion => UNSUPPORTED_DATA_VERSION_SUMMARY,
             Self::ShuttingDown => "Doot 正在退出",
-            Self::GitWriteLeaseBusy => {
-                "当前工作区有正在执行的 Agent 写入轮次，暂不可执行 Git 写操作"
-            }
-            Self::GitUnavailable => "本机 git CLI 不可用",
-            Self::GitNotRepository => "当前工作区不在 Git 仓库内",
-            Self::GitInvalidPath(_) => "包含无效或越界的 Git 文件路径",
-            Self::GitEmptyCommitMessage => "提交说明不能为空",
-            Self::GitIndexLocked => "Git 索引被占用（index.lock）",
-            Self::GitCommandFailed(_) => "Git 操作失败",
-            Self::TerminalNotFound => "终端会话不存在",
-            Self::TerminalNotRunning => "终端会话当前未在运行",
-            Self::TerminalWorkspaceLimitReached => "当前工作区终端标签数量已达上限",
-            Self::TerminalGlobalLimitReached => "全局活跃终端数量已达上限",
-            Self::TerminalWriteTooLarge => "单次终端输入超过 64 KiB 上限",
-            Self::TerminalInvalidSize => "终端行列尺寸无效",
-            Self::TerminalInvalidShell(_) => "终端 Shell 配置无效",
-            Self::TerminalSpawnFailed(_) => "无法启动终端进程",
-            Self::Io(_) => "文件系统错误",
-            Self::Database(_) => "会话数据库错误",
         }
+    }
+}
+
+/// Top-level runtime error aggregating every subsystem error family exposed by `AgentRuntime`.
+/// Delegates stable `CommandFailureCode` classification and controlled summaries to each subsystem.
+#[derive(Debug, thiserror::Error)]
+pub enum RuntimeError {
+    #[error(transparent)]
+    WorkspaceFile(#[from] WorkspaceFileError),
+    #[error(transparent)]
+    Git(#[from] GitError),
+    #[error(transparent)]
+    Terminal(#[from] TerminalError),
+    #[error(transparent)]
+    Attachment(#[from] AttachmentError),
+    #[error(transparent)]
+    Storage(#[from] StorageError),
+    #[error(transparent)]
+    Core(#[from] RuntimeCoreError),
+}
+
+impl From<std::io::Error> for RuntimeError {
+    /// Converts a low-level I/O error into `StorageError::Io`.
+    fn from(error: std::io::Error) -> Self {
+        Self::Storage(StorageError::Io(error))
+    }
+}
+
+impl From<rusqlite::Error> for RuntimeError {
+    /// Converts a SQLite driver error into `StorageError::Database`.
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Storage(StorageError::Database(error))
+    }
+}
+
+impl RuntimeError {
+    /// Returns the stable machine-readable `CommandFailureCode` for this failure.
+    pub const fn code(&self) -> CommandFailureCode {
+        match self {
+            Self::WorkspaceFile(error) => error.code(),
+            Self::Git(error) => error.code(),
+            Self::Terminal(error) => error.code(),
+            Self::Attachment(error) => error.code(),
+            Self::Storage(error) => error.code(),
+            Self::Core(error) => error.code(),
+        }
+    }
+
+    /// Returns the controlled static summary for diagnostics and IPC fallback messages,
+    /// dropping all dynamic paths, identifiers, and subprocess payloads.
+    pub const fn summary(&self) -> &'static str {
+        match self {
+            Self::WorkspaceFile(error) => error.summary(),
+            Self::Git(error) => error.summary(),
+            Self::Terminal(error) => error.summary(),
+            Self::Attachment(error) => error.summary(),
+            Self::Storage(error) => error.summary(),
+            Self::Core(error) => error.summary(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use crate::{DiagnosticBundleError, host_contracts::CommandFailureCode};
+
+    use super::*;
+
+    /// Verifies every subsystem error family maps exhaustively to its expected `CommandFailureCode`
+    /// and never leaks dynamic paths or secrets in controlled summaries.
+    #[test]
+    fn subsystem_errors_map_to_stable_codes_and_sanitized_summaries() {
+        let secret_path = "/Users/alice/.ssh/id_ed25519_sk-secret-token-999999999";
+
+        let cases: Vec<(RuntimeError, CommandFailureCode)> = vec![
+            // WorkspaceFileError
+            (
+                WorkspaceFileError::InvalidReference.into(),
+                CommandFailureCode::InvalidWorkspaceReference,
+            ),
+            (
+                WorkspaceFileError::InvalidPath.into(),
+                CommandFailureCode::InvalidWorkspacePath,
+            ),
+            (
+                WorkspaceFileError::EntryNotFound.into(),
+                CommandFailureCode::WorkspaceEntryNotFound,
+            ),
+            (
+                WorkspaceFileError::PathNotDirectory.into(),
+                CommandFailureCode::WorkspacePathNotDirectory,
+            ),
+            (
+                WorkspaceFileError::PathNotFile.into(),
+                CommandFailureCode::WorkspacePathNotFile,
+            ),
+            (
+                WorkspaceFileError::EntryUnreadable.into(),
+                CommandFailureCode::WorkspaceEntryUnreadable,
+            ),
+            (
+                WorkspaceFileError::FileTooLarge.into(),
+                CommandFailureCode::WorkspaceFileTooLarge,
+            ),
+            // GitError
+            (
+                GitError::WriteLeaseBusy.into(),
+                CommandFailureCode::GitWriteLeaseBusy,
+            ),
+            (
+                GitError::Unavailable.into(),
+                CommandFailureCode::GitUnavailable,
+            ),
+            (
+                GitError::NotRepository.into(),
+                CommandFailureCode::GitNotRepository,
+            ),
+            (
+                GitError::InvalidPath(secret_path.into()).into(),
+                CommandFailureCode::GitInvalidPath,
+            ),
+            (
+                GitError::EmptyCommitMessage.into(),
+                CommandFailureCode::GitEmptyCommitMessage,
+            ),
+            (
+                GitError::IndexLocked.into(),
+                CommandFailureCode::GitIndexLocked,
+            ),
+            (
+                GitError::CommandFailed(secret_path.into()).into(),
+                CommandFailureCode::GitCommandFailed,
+            ),
+            // TerminalError
+            (
+                TerminalError::NotFound.into(),
+                CommandFailureCode::TerminalNotFound,
+            ),
+            (
+                TerminalError::NotRunning.into(),
+                CommandFailureCode::TerminalNotRunning,
+            ),
+            (
+                TerminalError::WorkspaceLimitReached.into(),
+                CommandFailureCode::TerminalWorkspaceLimitReached,
+            ),
+            (
+                TerminalError::GlobalLimitReached.into(),
+                CommandFailureCode::TerminalGlobalLimitReached,
+            ),
+            (
+                TerminalError::WriteTooLarge.into(),
+                CommandFailureCode::TerminalWriteTooLarge,
+            ),
+            (
+                TerminalError::InvalidSize.into(),
+                CommandFailureCode::TerminalInvalidSize,
+            ),
+            (
+                TerminalError::InvalidShell(secret_path.into()).into(),
+                CommandFailureCode::TerminalInvalidShell,
+            ),
+            (
+                TerminalError::SpawnFailed(secret_path.into()).into(),
+                CommandFailureCode::TerminalSpawnFailed,
+            ),
+            // AttachmentError
+            (
+                AttachmentError::CountLimitExceeded.into(),
+                CommandFailureCode::AttachmentCountLimitExceeded,
+            ),
+            (
+                AttachmentError::SizeLimitExceeded.into(),
+                CommandFailureCode::AttachmentSizeLimitExceeded,
+            ),
+            (
+                AttachmentError::NotFound.into(),
+                CommandFailureCode::AttachmentNotFound,
+            ),
+            (
+                AttachmentError::Cancelled.into(),
+                CommandFailureCode::AttachmentCancelled,
+            ),
+            (
+                AttachmentError::Invalid(secret_path.into()).into(),
+                CommandFailureCode::AttachmentInvalid,
+            ),
+            // StorageError
+            (
+                StorageError::QuotaExceeded.into(),
+                CommandFailureCode::StorageQuotaExceeded,
+            ),
+            (
+                StorageError::InvalidHistoryCursor.into(),
+                CommandFailureCode::InvalidHistoryCursor,
+            ),
+            (
+                StorageError::DatabaseInUse.into(),
+                CommandFailureCode::DatabaseInUse,
+            ),
+            (
+                StorageError::UnsupportedDatabaseVersion.into(),
+                CommandFailureCode::UnsupportedDataVersion,
+            ),
+            (
+                RuntimeError::from(io::Error::new(io::ErrorKind::PermissionDenied, secret_path)),
+                CommandFailureCode::IoError,
+            ),
+            (
+                RuntimeError::from(rusqlite::Error::InvalidQuery),
+                CommandFailureCode::DatabaseError,
+            ),
+            // RuntimeCoreError
+            (
+                RuntimeCoreError::UnknownProvider(secret_path.into()).into(),
+                CommandFailureCode::UnknownProvider,
+            ),
+            (
+                RuntimeCoreError::ProviderInstanceNotFound(secret_path.into()).into(),
+                CommandFailureCode::ProviderInstanceNotFound,
+            ),
+            (
+                RuntimeCoreError::ProviderInstanceDeleted(secret_path.into()).into(),
+                CommandFailureCode::ProviderInstanceDeleted,
+            ),
+            (
+                RuntimeCoreError::ProviderInstanceDisabled(secret_path.into()).into(),
+                CommandFailureCode::ProviderInstanceDisabled,
+            ),
+            (
+                RuntimeCoreError::ThreadNotFound.into(),
+                CommandFailureCode::ThreadNotFound,
+            ),
+            (
+                RuntimeCoreError::TurnInProgress.into(),
+                CommandFailureCode::TurnInProgress,
+            ),
+            (
+                RuntimeCoreError::TurnNotActive.into(),
+                CommandFailureCode::TurnNotActive,
+            ),
+            (
+                RuntimeCoreError::TurnNotFound.into(),
+                CommandFailureCode::TurnNotFound,
+            ),
+            (
+                RuntimeCoreError::TurnItemNotFound.into(),
+                CommandFailureCode::TurnItemNotFound,
+            ),
+            (
+                RuntimeCoreError::RequestClosed.into(),
+                CommandFailureCode::RequestClosed,
+            ),
+            (
+                RuntimeCoreError::InvalidReply.into(),
+                CommandFailureCode::InvalidReply,
+            ),
+            (
+                RuntimeCoreError::EmptyMessage.into(),
+                CommandFailureCode::EmptyMessage,
+            ),
+            (
+                RuntimeCoreError::EmptyThreadTitle.into(),
+                CommandFailureCode::EmptyThreadTitle,
+            ),
+            (
+                RuntimeCoreError::ThreadTitleTooLong.into(),
+                CommandFailureCode::ThreadTitleTooLong,
+            ),
+            (
+                RuntimeCoreError::ArchivedThreadCannotPin.into(),
+                CommandFailureCode::ArchivedThreadCannotPin,
+            ),
+            (
+                RuntimeCoreError::ActiveTurnCannotArchive.into(),
+                CommandFailureCode::ActiveTurnCannotArchive,
+            ),
+            (
+                RuntimeCoreError::ArchivedThreadReadOnly.into(),
+                CommandFailureCode::ArchivedThreadReadOnly,
+            ),
+            (
+                RuntimeCoreError::CommandConflict.into(),
+                CommandFailureCode::CommandConflict,
+            ),
+            (
+                RuntimeCoreError::WorkspaceNotFound.into(),
+                CommandFailureCode::WorkspaceNotFound,
+            ),
+            (
+                RuntimeCoreError::WorkspaceHasThreads.into(),
+                CommandFailureCode::WorkspaceHasThreads,
+            ),
+            (
+                RuntimeCoreError::WorkspaceLimitReached.into(),
+                CommandFailureCode::WorkspaceLimitReached,
+            ),
+            (
+                RuntimeCoreError::InvalidServerUrl.into(),
+                CommandFailureCode::InvalidServerUrl,
+            ),
+            (
+                RuntimeCoreError::InvalidPath.into(),
+                CommandFailureCode::InvalidPath,
+            ),
+            (
+                RuntimeCoreError::UnexpectedSession.into(),
+                CommandFailureCode::UnexpectedSession,
+            ),
+            (
+                RuntimeCoreError::ConnectionUnavailable.into(),
+                CommandFailureCode::ConnectionUnavailable,
+            ),
+            (
+                RuntimeCoreError::ShuttingDown.into(),
+                CommandFailureCode::ShuttingDown,
+            ),
+        ];
+
+        for (error, expected_code) in cases {
+            assert_eq!(error.code(), expected_code);
+            let summary = error.summary();
+            assert!(!summary.is_empty());
+            assert!(
+                !summary.contains("[DOOT_"),
+                "summary must not contain legacy bracket markers: {summary}"
+            );
+            assert!(
+                !summary.contains(secret_path),
+                "summary must never leak dynamic payloads: {summary}"
+            );
+        }
+
+        // DiagnosticBundleError also maps to its stable CommandFailureCode with sanitized summary.
+        let diag_io = DiagnosticBundleError::Io(io::Error::other(secret_path));
+        assert_eq!(diag_io.code(), CommandFailureCode::DiagnosticBundleFailed);
+        assert!(!diag_io.summary().contains(secret_path));
+        assert_eq!(
+            DiagnosticBundleError::BudgetTooSmall.code(),
+            CommandFailureCode::DiagnosticBundleFailed
+        );
     }
 }

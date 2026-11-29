@@ -356,7 +356,10 @@ async fn mutating_turns_serialize_fifo_across_path_aliases_and_allow_read_only()
         .send(thread_2, Uuid::new_v4(), "second turn while queued".into())
         .await
         .unwrap_err();
-    assert!(matches!(dup_err, RuntimeError::TurnInProgress));
+    assert!(matches!(
+        dup_err,
+        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::TurnInProgress)
+    ));
 
     // Read-only turn on the same directory bypasses the held write lease immediately.
     runtime
@@ -468,7 +471,9 @@ async fn queued_turn_interrupt_archive_delete_and_shutdown_lifecycle() {
     // Queued thread cannot be archived and preview_thread_delete reports active turn.
     assert!(matches!(
         runtime.archive_thread(cancel_thread).await,
-        Err(RuntimeError::ActiveTurnCannotArchive)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::ActiveTurnCannotArchive
+        ))
     ));
     let delete_preview = runtime.preview_thread_delete(cancel_thread).await.unwrap();
     assert!(delete_preview.has_active_turn);

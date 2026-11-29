@@ -751,7 +751,9 @@ async fn claude_handles_real_tool_approval_and_interrupt() {
                         runtime
                             .respond(thread, request.id, InteractionReply::Dismiss)
                             .await,
-                        Err(RuntimeError::RequestClosed)
+                        Err(RuntimeError::Core(
+                            doot_agent_runtime::RuntimeCoreError::RequestClosed
+                        ))
                     ));
                     approved_once = true;
                 }
@@ -813,7 +815,9 @@ async fn claude_handles_real_tool_approval_and_interrupt() {
             runtime
                 .respond(thread, request_id, InteractionReply::Dismiss)
                 .await,
-            Err(RuntimeError::RequestClosed)
+            Err(RuntimeError::Core(
+                doot_agent_runtime::RuntimeCoreError::RequestClosed
+            ))
         ));
     }
 
@@ -923,7 +927,9 @@ async fn claude_exit_while_pending_approval_reclaims_and_resumes_after_restart()
                 }
             )
             .await,
-        Err(RuntimeError::RequestClosed)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::RequestClosed
+        ))
     ));
     assert_eq!(
         reopened

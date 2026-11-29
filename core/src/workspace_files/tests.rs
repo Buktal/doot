@@ -371,23 +371,32 @@ fn directory_listing_enforces_entry_cap_and_rejects_file_target() {
 
     // Listing a file target must fail with WorkspacePathNotDirectory.
     let not_dir = directory::list_workspace_directory(root, Some("file-0.txt")).unwrap_err();
-    assert!(matches!(not_dir, RuntimeError::WorkspacePathNotDirectory));
+    assert!(matches!(
+        not_dir,
+        RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::PathNotDirectory)
+    ));
 
-    // Previewing a directory target must fail with WorkspacePathNotFile and its structured error code.
+    // Previewing a directory target must fail with WorkspacePathNotFile and its structured failure code.
     fs::create_dir_all(root.join("subdir")).unwrap();
     let not_file = preview::read_workspace_file_preview(root, "subdir").unwrap_err();
-    assert!(matches!(not_file, RuntimeError::WorkspacePathNotFile));
+    assert!(matches!(
+        not_file,
+        RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::PathNotFile)
+    ));
     assert_eq!(
-        not_file.error_code(),
-        Some(crate::WORKSPACE_PATH_NOT_FILE_ERROR_CODE)
+        not_file.code(),
+        crate::CommandFailureCode::WorkspacePathNotFile
     );
 
-    // Missing file must fail with WorkspaceEntryNotFound and its structured error code.
+    // Missing file must fail with WorkspaceEntryNotFound and its structured failure code.
     let missing = preview::read_workspace_file_preview(root, "does-not-exist.txt").unwrap_err();
-    assert!(matches!(missing, RuntimeError::WorkspaceEntryNotFound));
+    assert!(matches!(
+        missing,
+        RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::EntryNotFound)
+    ));
     assert_eq!(
-        missing.error_code(),
-        Some(crate::WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE)
+        missing.code(),
+        crate::CommandFailureCode::WorkspaceEntryNotFound
     );
 }
 

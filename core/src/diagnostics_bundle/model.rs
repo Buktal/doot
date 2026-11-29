@@ -281,6 +281,15 @@ pub enum DiagnosticBundleError {
 }
 
 impl DiagnosticBundleError {
+    /// Maps this diagnostic bundle failure exhaustively to its stable `CommandFailureCode`.
+    pub const fn code(&self) -> crate::host_contracts::CommandFailureCode {
+        match self {
+            Self::BudgetTooSmall | Self::Serialize(_) | Self::Zip(_) | Self::Io(_) => {
+                crate::host_contracts::CommandFailureCode::DiagnosticBundleFailed
+            }
+        }
+    }
+
     /// Returns a controlled Chinese summary safe for IPC errors and diagnostic logs.
     pub const fn summary(&self) -> &'static str {
         match self {

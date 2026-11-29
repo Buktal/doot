@@ -21,11 +21,11 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   interruptTurn,
-  RUNTIME_ERROR_TURN_NOT_ACTIVE,
   sendTurn,
   setThreadExecutionSettings,
   setThreadPermissionMode,
 } from "@/agent/client";
+import { hasCommandFailureCode } from "@/agent/errors";
 import { threadProjectionStore } from "@/agent/projection";
 import {
   type ComposerEditorHandle,
@@ -49,9 +49,9 @@ export interface EscapeStopContext {
   composedPath?: readonly EventTarget[];
 }
 
-// Detects whether a runtime error string indicates the target turn already reached a terminal state.
-export function isTurnNotActiveError(message: string | null): boolean {
-  return message?.includes(RUNTIME_ERROR_TURN_NOT_ACTIVE) ?? false;
+// Detects whether a runtime error indicates the target turn already reached a terminal state.
+export function isTurnNotActiveError(error: unknown): boolean {
+  return hasCommandFailureCode(error, "turn_not_active");
 }
 
 // Checks whether a keyboard event path originates inside a modal dialog or the docked interaction card.
@@ -202,13 +202,12 @@ export function useThreadActions({
     try {
       await interruptTurn({ threadId, turnId: activeTurn.id });
     } catch (error) {
-      const message = extractErrorMessage(error);
-      if (isTurnNotActiveError(message)) {
+      if (isTurnNotActiveError(error)) {
         void threadProjectionStore.getState().syncActiveThreadSnapshot();
       } else {
         setThreadSendError(
           threadId,
-          message || t("errors.interruptTurnFailed"),
+          extractErrorMessage(error) || t("errors.interruptTurnFailed"),
         );
       }
     } finally {

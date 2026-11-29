@@ -715,7 +715,9 @@ async fn step13_multi_instance_four_class_and_zero_secret_leakage_matrix() {
         reopened
             .send(secure_thread.id, Uuid::new_v4(), "blocked".into())
             .await,
-        Err(RuntimeError::ProviderInstanceDeleted { .. })
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::ProviderInstanceDeleted(_),
+        ))
     ));
 
     reopened.shutdown().await;
@@ -742,7 +744,10 @@ async fn step13_multi_instance_four_class_and_zero_secret_leakage_matrix() {
     let open_err = AgentRuntime::open(&future_db, [dummy_adapter as Arc<dyn ProviderAdapter>])
         .err()
         .expect("future SQLite schema version must be rejected");
-    assert!(matches!(open_err, RuntimeError::UnsupportedDatabaseVersion));
+    assert!(matches!(
+        open_err,
+        RuntimeError::Storage(doot_agent_runtime::StorageError::UnsupportedDatabaseVersion)
+    ));
     assert_eq!(
         fs::read(&future_db).unwrap(),
         before_bytes,

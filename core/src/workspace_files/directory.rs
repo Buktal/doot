@@ -68,8 +68,9 @@ pub(crate) fn list_workspace_directory_with_limit(
     let effective_limit = max_entries.max(1);
     let ignore_rules = load_root_gitignore_rules(&canonical_root);
 
-    let read_dir =
-        fs::read_dir(&target.canonical_path).map_err(|_| RuntimeError::WorkspaceEntryUnreadable)?;
+    let read_dir = fs::read_dir(&target.canonical_path).map_err(|_| {
+        RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::EntryUnreadable)
+    })?;
 
     let mut entries = Vec::new();
     let mut truncated = false;

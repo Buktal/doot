@@ -58,7 +58,9 @@ pub(crate) fn resolve_workspace_write_target(
     raw_relative_path: &str,
 ) -> Result<WritePathResolution, RuntimeError> {
     let Some(rel_path) = parse_safe_relative_path(raw_relative_path) else {
-        return Err(RuntimeError::InvalidWorkspacePath);
+        return Err(RuntimeError::WorkspaceFile(
+            crate::error::WorkspaceFileError::InvalidPath,
+        ));
     };
     let relative_path = format_posix_relative(&rel_path);
     let segments: Vec<&std::ffi::OsStr> = rel_path
@@ -69,7 +71,9 @@ pub(crate) fn resolve_workspace_write_target(
         })
         .collect();
     if segments.is_empty() {
-        return Err(RuntimeError::InvalidWorkspacePath);
+        return Err(RuntimeError::WorkspaceFile(
+            crate::error::WorkspaceFileError::InvalidPath,
+        ));
     }
 
     // Check the path as named first so a symlink inside `.git/` cannot hide its `.git` prefix.
@@ -77,7 +81,9 @@ pub(crate) fn resolve_workspace_write_target(
     if contains_git_metadata_relative(canonical_root, &named_candidate)
         || is_inside_git_repository_metadata(canonical_root, &named_candidate)?
     {
-        return Err(RuntimeError::InvalidWorkspacePath);
+        return Err(RuntimeError::WorkspaceFile(
+            crate::error::WorkspaceFileError::InvalidPath,
+        ));
     }
 
     for depth in (1..=segments.len()).rev() {
@@ -88,15 +94,25 @@ pub(crate) fn resolve_workspace_write_target(
         let meta = match fs::symlink_metadata(&candidate) {
             Ok(meta) => meta,
             Err(error) if error.kind() == ErrorKind::NotFound => continue,
-            Err(_) => return Err(RuntimeError::WorkspaceEntryUnreadable),
+            Err(_) => {
+                return Err(RuntimeError::WorkspaceFile(
+                    crate::error::WorkspaceFileError::EntryUnreadable,
+                ));
+            }
         };
         let real_prefix = match dunce::canonicalize(&candidate) {
             Ok(path) => path,
             Err(_) if meta.file_type().is_symlink() => {
                 // Existing symlink that cannot resolve is a dangling or cyclic link, never an absent file.
-                return Err(RuntimeError::InvalidWorkspacePath);
+                return Err(RuntimeError::WorkspaceFile(
+                    crate::error::WorkspaceFileError::InvalidPath,
+                ));
             }
-            Err(_) => return Err(RuntimeError::WorkspaceEntryUnreadable),
+            Err(_) => {
+                return Err(RuntimeError::WorkspaceFile(
+                    crate::error::WorkspaceFileError::EntryUnreadable,
+                ));
+            }
         };
 
         let mut real_target = real_prefix.clone();
@@ -107,12 +123,15 @@ pub(crate) fn resolve_workspace_write_target(
             || contains_git_metadata_relative(canonical_root, &real_target)
             || is_inside_git_repository_metadata(canonical_root, &real_target)?
         {
-            return Err(RuntimeError::InvalidWorkspacePath);
+            return Err(RuntimeError::WorkspaceFile(
+                crate::error::WorkspaceFileError::InvalidPath,
+            ));
         }
 
         if depth == segments.len() {
-            let target_meta =
-                fs::metadata(&real_target).map_err(|_| RuntimeError::WorkspaceEntryUnreadable)?;
+            let target_meta = fs::metadata(&real_target).map_err(|_| {
+                RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::EntryUnreadable)
+            })?;
             if target_meta.is_dir() {
                 return Ok(WritePathResolution::PathChanged {
                     relative_path,
@@ -192,7 +211,9 @@ fn probe_entry_exists(path: &Path) -> Result<bool, RuntimeError> {
         {
             Ok(false)
         }
-        Err(_) => Err(RuntimeError::WorkspaceEntryUnreadable),
+        Err(_) => Err(RuntimeError::WorkspaceFile(
+            crate::error::WorkspaceFileError::EntryUnreadable,
+        )),
     }
 }
 
@@ -257,7 +278,9 @@ pub(crate) fn resolve_workspace_directory_path(
     let resolved =
         resolve_workspace_path(canonical_root, trimmed).map_err(issue_to_runtime_error)?;
     if !resolved.canonical_path.is_dir() {
-        return Err(RuntimeError::WorkspacePathNotDirectory);
+        return Err(RuntimeError::WorkspaceFile(
+            crate::error::WorkspaceFileError::PathNotDirectory,
+        ));
     }
     Ok(resolved)
 }
@@ -283,9 +306,15 @@ pub(crate) fn resolve_workspace_entry(
 /// Maps a low-level path boundary validation issue to the corresponding public `RuntimeError`.
 pub(crate) fn issue_to_runtime_error(issue: WorkspaceReferenceIssue) -> RuntimeError {
     match issue {
-        WorkspaceReferenceIssue::OutOfWorkspace => RuntimeError::InvalidWorkspacePath,
-        WorkspaceReferenceIssue::Missing => RuntimeError::WorkspaceEntryNotFound,
-        WorkspaceReferenceIssue::Unreadable => RuntimeError::WorkspaceEntryUnreadable,
+        WorkspaceReferenceIssue::OutOfWorkspace => {
+            RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::InvalidPath)
+        }
+        WorkspaceReferenceIssue::Missing => {
+            RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::EntryNotFound)
+        }
+        WorkspaceReferenceIssue::Unreadable => {
+            RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::EntryUnreadable)
+        }
     }
 }
 

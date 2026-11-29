@@ -47,7 +47,6 @@ export {
   projectGitStatusByPath,
   resolveEffectiveWriteLeaseBusy,
   splitChangePath,
-  WRITE_LEASE_BUSY_ERROR_CODE,
 } from "./gitModel";
 export {
   buildCombinedChangedFiles,

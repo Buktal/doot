@@ -263,13 +263,17 @@ async fn exit_summary_and_cooperative_shutdown_block_new_work() {
     // After shutdown starts, new sends, thread creations, and stale interaction responses are rejected.
     assert!(matches!(
         runtime.send(thread, Uuid::new_v4(), "late".into()).await,
-        Err(RuntimeError::ShuttingDown)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::ShuttingDown
+        ))
     ));
     assert!(matches!(
         runtime
             .respond(thread, request.id, InteractionReply::Dismiss)
             .await,
-        Err(RuntimeError::ShuttingDown)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::ShuttingDown
+        ))
     ));
     assert!(matches!(
         runtime
@@ -282,7 +286,9 @@ async fn exit_summary_and_cooperative_shutdown_block_new_work() {
                 reasoning_effort: None,
             })
             .await,
-        Err(RuntimeError::ShuttingDown)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::ShuttingDown
+        ))
     ));
 
     let snapshot = runtime.snapshot(thread).await.unwrap();
@@ -437,7 +443,9 @@ async fn hard_kill_reconciles_turns_invalidates_approvals_and_resumes_only_after
                 }
             )
             .await,
-        Err(RuntimeError::RequestClosed)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::RequestClosed
+        ))
     ));
     assert!(adapter.resumed_sessions.lock().await.is_empty());
 

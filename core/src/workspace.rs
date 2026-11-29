@@ -31,15 +31,21 @@ pub(crate) fn canonicalize_local_workspace(
     path: &Path,
 ) -> Result<CanonicalWorkspace, RuntimeError> {
     if path.as_os_str().is_empty() {
-        return Err(RuntimeError::WorkspaceNotFound);
+        return Err(RuntimeError::Core(
+            crate::error::RuntimeCoreError::WorkspaceNotFound,
+        ));
     }
     let canonical = dunce::canonicalize(path)
         .ok()
         .filter(|resolved| resolved.is_dir())
-        .ok_or(RuntimeError::WorkspaceNotFound)?;
+        .ok_or(RuntimeError::Core(
+            crate::error::RuntimeCoreError::WorkspaceNotFound,
+        ))?;
     let path_str = canonical
         .to_str()
-        .ok_or(RuntimeError::InvalidPath)?
+        .ok_or(RuntimeError::Core(
+            crate::error::RuntimeCoreError::InvalidPath,
+        ))?
         .to_string();
     let identity_key = normalize_identity_key(&path_str);
     let name = workspace_display_name(&canonical, &path_str);

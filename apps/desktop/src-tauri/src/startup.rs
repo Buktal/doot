@@ -16,7 +16,7 @@ pub use doot_agent_runtime::host_contracts::UiFailure;
 use doot_agent_runtime::host_contracts::{
     GIT_CHANGED_EVENT, STORAGE_QUOTA_EVENT, WORKSPACE_DIRS_CHANGED_EVENT,
 };
-use doot_agent_runtime::{AgentRuntime, diagnostics};
+use doot_agent_runtime::{AgentRuntime, CommandFailureCode, diagnostics};
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, path::BaseDirectory,
 };
@@ -538,10 +538,13 @@ pub(crate) fn focus_main_window(app: &AppHandle) {
 pub fn main_window_ready(main: MainWindow) -> HostResult<()> {
     let app = main.app_handle();
     let startup = app.state::<Startup>();
-    if startup
-        .mark_ready()
-        .map_err(|summary| HostCommandError::host(stage::STARTUP, summary))?
-    {
+    if startup.mark_ready().map_err(|summary| {
+        HostCommandError::host(
+            CommandFailureCode::HostCommandFailed,
+            stage::STARTUP,
+            summary,
+        )
+    })? {
         diagnostics::info(stage::READY, "首屏已就绪");
         if startup.pending_activation.swap(false, Ordering::AcqRel) {
             focus_main_window(app);
@@ -579,8 +582,13 @@ pub fn report_ui_failure(main: MainWindow, kind: UiFailure) -> HostResult<Uuid> 
             phase: "界面渲染",
             summary,
         };
-        return fail_after_ready(app, notice)
-            .ok_or_else(|| HostCommandError::host(stage::UI, "Doot 已报告界面失败"));
+        return fail_after_ready(app, notice).ok_or_else(|| {
+            HostCommandError::host(
+                CommandFailureCode::HostCommandFailed,
+                stage::UI,
+                "Doot 已报告界面失败",
+            )
+        });
     }
     Ok(diagnostics::failure(stage::UI, summary))
 }

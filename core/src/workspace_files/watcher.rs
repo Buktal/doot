@@ -96,7 +96,11 @@ impl ActiveWatchSession {
                 });
             }
         })
-        .map_err(|error| RuntimeError::Io(std::io::Error::other(error.to_string())))?;
+        .map_err(|error| {
+            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
+                error.to_string(),
+            )))
+        })?;
 
         let handle_state = Arc::new(Mutex::new(WatchHandleState::new(
             canonical_root.clone(),
@@ -117,7 +121,7 @@ impl ActiveWatchSession {
                     events,
                 );
             })
-            .map_err(RuntimeError::Io)?;
+            .map_err(|err| RuntimeError::Storage(crate::error::StorageError::Io(err)))?;
 
         Ok(Self {
             workspace_id,
@@ -269,7 +273,9 @@ fn resolve_desired_watch_dirs(
         let trimmed = raw.trim();
         let is_root = is_root_relative_spec(trimmed);
         if !is_root && parse_safe_relative_path(trimmed).is_none() {
-            return Err(RuntimeError::InvalidWorkspacePath);
+            return Err(RuntimeError::WorkspaceFile(
+                crate::error::WorkspaceFileError::InvalidPath,
+            ));
         }
 
         match resolve_workspace_directory_path(canonical_root, Some(trimmed)) {
@@ -283,8 +289,10 @@ fn resolve_desired_watch_dirs(
                 desired.insert(resolved.canonical_path, resolved.relative_path);
             }
             // Reject workspace escape / `.git` targets strictly; skip transiently deleted or non-dir entries gracefully.
-            Err(RuntimeError::InvalidWorkspacePath) => {
-                return Err(RuntimeError::InvalidWorkspacePath);
+            Err(RuntimeError::WorkspaceFile(crate::error::WorkspaceFileError::InvalidPath)) => {
+                return Err(RuntimeError::WorkspaceFile(
+                    crate::error::WorkspaceFileError::InvalidPath,
+                ));
             }
             Err(_) => continue,
         }

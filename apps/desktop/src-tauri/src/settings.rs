@@ -46,6 +46,20 @@ pub enum SettingsError {
 }
 
 impl SettingsError {
+    /// Maps this settings failure exhaustively to its stable `CommandFailureCode`.
+    pub const fn code(&self) -> doot_agent_runtime::CommandFailureCode {
+        match self {
+            Self::UnsupportedVersion => {
+                doot_agent_runtime::CommandFailureCode::UnsupportedDataVersion
+            }
+            Self::InstanceLimitReached => {
+                doot_agent_runtime::CommandFailureCode::ProviderInstanceLimitReached
+            }
+            Self::InvalidSettings => doot_agent_runtime::CommandFailureCode::InvalidSettings,
+            Self::Io => doot_agent_runtime::CommandFailureCode::SettingsIoError,
+        }
+    }
+
     /// Returns a controlled summary suitable for diagnostics and native startup prompts.
     pub fn summary(&self) -> &'static str {
         match self {

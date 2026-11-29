@@ -338,8 +338,14 @@ pub(crate) fn unavailable_reason_to_error(
     reason: super::types::GitUnavailableReason,
 ) -> RuntimeError {
     match reason {
-        super::types::GitUnavailableReason::GitUnavailable => RuntimeError::GitUnavailable,
-        super::types::GitUnavailableReason::NotRepository => RuntimeError::GitNotRepository,
-        super::types::GitUnavailableReason::WorkspaceUnavailable => RuntimeError::WorkspaceNotFound,
+        super::types::GitUnavailableReason::GitUnavailable => {
+            RuntimeError::Git(crate::error::GitError::Unavailable)
+        }
+        super::types::GitUnavailableReason::NotRepository => {
+            RuntimeError::Git(crate::error::GitError::NotRepository)
+        }
+        super::types::GitUnavailableReason::WorkspaceUnavailable => {
+            RuntimeError::Core(crate::error::RuntimeCoreError::WorkspaceNotFound)
+        }
     }
 }

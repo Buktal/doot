@@ -275,7 +275,9 @@ async fn approval_replies_validate_options_and_cancel_releases_the_request() {
                 }
             )
             .await,
-        Err(RuntimeError::InvalidReply)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::InvalidReply
+        ))
     ));
     runtime
         .respond(
@@ -331,7 +333,9 @@ async fn approval_replies_validate_options_and_cancel_releases_the_request() {
         runtime
             .respond(thread, request.id, InteractionReply::Dismiss)
             .await,
-        Err(RuntimeError::RequestClosed)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::RequestClosed
+        ))
     ));
     runtime.shutdown().await;
 }
@@ -631,12 +635,16 @@ async fn idempotent_send_and_conflict_guards() {
     // Reusing turn_id with a different prompt must fail with CommandConflict.
     assert!(matches!(
         runtime.send(thread, turn_id, "different".into()).await,
-        Err(RuntimeError::CommandConflict)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::CommandConflict
+        ))
     ));
     // Submitting a brand-new turn_id while one is active must fail with TurnInProgress.
     assert!(matches!(
         runtime.send(thread, Uuid::new_v4(), "second".into()).await,
-        Err(RuntimeError::TurnInProgress)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::TurnInProgress
+        ))
     ));
     assert_eq!(runtime.snapshot(thread).await.unwrap().turns.len(), 1);
     runtime.shutdown().await;

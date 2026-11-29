@@ -18,11 +18,7 @@ import {
   type WorkspaceReferenceValidation,
   type WriteWorkspaceFileRequest,
 } from "@doot/contracts";
-import {
-  WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
-  WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
-  WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
-} from "../runtimeConstants";
+import { CommandFailure } from "../errors";
 import { previewStore } from "./store";
 
 const PREVIEW_DIR_MAX_ENTRIES = 2_000;
@@ -163,7 +159,10 @@ export function previewListWorkspaceDirectory(params: {
 }): WorkspaceDirectoryListing {
   const cleanDir = normalizePreviewRelativePath(params.relativeDir ?? "", true);
   if (cleanDir === null) {
-    throw new Error("工作区路径越界或包含不允许访问的路径");
+    throw new CommandFailure({
+      code: "invalid_workspace_path",
+      message: "工作区路径无效或越界",
+    });
   }
   const keys = resolvePreviewWorkspaceLookupKeys(params.workspaceId);
   const seeded =
@@ -456,11 +455,17 @@ export async function previewReadWorkspaceFilePreview(params: {
 }): Promise<WorkspaceFilePreview> {
   const cleanPath = normalizePreviewRelativePath(params.relativePath, false);
   if (cleanPath === null) {
-    throw new Error("工作区路径越界或包含不允许访问的路径");
+    throw new CommandFailure({
+      code: "invalid_workspace_path",
+      message: "工作区路径无效或越界",
+    });
   }
   const keys = resolvePreviewWorkspaceLookupKeys(params.workspaceId);
   if (hasSeededPreviewDirectory(keys, cleanPath)) {
-    throw new Error(`${WORKSPACE_PATH_NOT_FILE_ERROR_CODE} 目标路径不是文件`);
+    throw new CommandFailure({
+      code: "workspace_path_not_file",
+      message: "目标路径不是文件",
+    });
   }
   for (const key of keys) {
     const hit = previewStore.workspaceFilePreviews.get(key)?.get(cleanPath);
@@ -484,9 +489,10 @@ export async function previewReadWorkspaceFilePreview(params: {
   if (samplePreview) {
     return samplePreview;
   }
-  throw new Error(
-    `${WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE} 找不到指定的工作区文件或目录`,
-  );
+  throw new CommandFailure({
+    code: "workspace_entry_not_found",
+    message: "工作区文件或目录不存在",
+  });
 }
 
 // Atomically writes one UTF-8 text file in browser preview memory, mirroring Rust path boundary,
@@ -496,7 +502,10 @@ export async function previewWriteWorkspaceFile(
 ): Promise<WorkspaceFileWriteResult> {
   const cleanPath = normalizePreviewRelativePath(request.relativePath, false);
   if (cleanPath === null) {
-    throw new Error("工作区路径越界或包含不允许访问的路径");
+    throw new CommandFailure({
+      code: "invalid_workspace_path",
+      message: "工作区路径无效或越界",
+    });
   }
 
   const encoded = encodePreviewTextForDisk(
@@ -505,9 +514,10 @@ export async function previewWriteWorkspaceFile(
     request.lineEnding,
   );
   if (encoded.byteLength > WORKSPACE_EDIT_MAX_BYTES) {
-    throw new Error(
-      `${WORKSPACE_FILE_TOO_LARGE_ERROR_CODE} 单文件编辑保存不能超过 2 MiB`,
-    );
+    throw new CommandFailure({
+      code: "workspace_file_too_large",
+      message: "单文件编辑保存超过 2 MiB 上限",
+    });
   }
 
   const keys = resolvePreviewWorkspaceLookupKeys(request.workspaceId);
@@ -635,7 +645,10 @@ export function previewWatchWorkspaceDirectories(params: {
   for (const raw of params.relativeDirs) {
     const clean = normalizePreviewRelativePath(raw, true);
     if (clean === null) {
-      throw new Error("工作区路径越界或包含不允许访问的路径");
+      throw new CommandFailure({
+        code: "invalid_workspace_path",
+        message: "工作区路径无效或越界",
+      });
     }
     if (!seen.has(clean)) {
       seen.add(clean);

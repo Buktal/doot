@@ -77,10 +77,14 @@ pub(crate) fn normalize_and_validate_title(raw: &str) -> Result<String, RuntimeE
     let single_line = raw.replace(['\r', '\n'], " ");
     let trimmed = single_line.trim();
     if trimmed.is_empty() {
-        return Err(RuntimeError::EmptyThreadTitle);
+        return Err(RuntimeError::Core(
+            crate::error::RuntimeCoreError::EmptyThreadTitle,
+        ));
     }
     if trimmed.chars().count() > MAX_THREAD_TITLE_CHARS {
-        return Err(RuntimeError::ThreadTitleTooLong);
+        return Err(RuntimeError::Core(
+            crate::error::RuntimeCoreError::ThreadTitleTooLong,
+        ));
     }
     Ok(trimmed.to_string())
 }
@@ -106,7 +110,9 @@ impl Store {
             params![permission_mode.as_str(), model_id, reasoning_effort, thread_id],
         )?;
         if updated == 0 {
-            return Err(RuntimeError::ThreadNotFound);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ThreadNotFound,
+            ));
         }
         advance_thread_seq_preserving_recency(&tx, thread_id, seq)?;
         tx.commit()?;
@@ -127,7 +133,9 @@ impl Store {
             params![title, thread_id],
         )?;
         if updated == 0 {
-            return Err(RuntimeError::ThreadNotFound);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ThreadNotFound,
+            ));
         }
         upsert_title_index(&tx, thread_id, Some(title))?;
         advance_thread_seq_preserving_recency(&tx, thread_id, seq)?;
@@ -152,10 +160,14 @@ impl Store {
             )
             .optional()?;
         let Some(archived_at) = archived_at else {
-            return Err(RuntimeError::ThreadNotFound);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ThreadNotFound,
+            ));
         };
         if pinned_at.is_some() && archived_at.is_some() {
-            return Err(RuntimeError::ArchivedThreadCannotPin);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ArchivedThreadCannotPin,
+            ));
         }
         tx.execute(
             "UPDATE threads SET pinned_at = ? WHERE id = ?",
@@ -180,7 +192,9 @@ impl Store {
             params![archived_at, thread_id],
         )?;
         if updated == 0 {
-            return Err(RuntimeError::ThreadNotFound);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ThreadNotFound,
+            ));
         }
         advance_thread_seq_preserving_recency(&tx, thread_id, seq)?;
         tx.commit()?;
@@ -196,7 +210,9 @@ impl Store {
             [thread_id],
         )?;
         if updated == 0 {
-            return Err(RuntimeError::ThreadNotFound);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ThreadNotFound,
+            ));
         }
         advance_thread_seq_preserving_recency(&tx, thread_id, seq)?;
         tx.commit()?;
@@ -273,7 +289,9 @@ impl Store {
             })
             .optional()?;
         if exists.is_none() {
-            return Err(RuntimeError::ThreadNotFound);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ThreadNotFound,
+            ));
         }
         // Delete FTS5 entries before removing rows, and delete turns explicitly because v1 `turns` lacks ON DELETE CASCADE.
         delete_thread_rows_in_tx(&tx, thread_id)?;

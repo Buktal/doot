@@ -274,9 +274,17 @@ impl AgentRuntime {
             .inner
             .instance_resolver
             .as_ref()
-            .ok_or_else(|| RuntimeError::ProviderInstanceNotFound(instance_id.into()))?
+            .ok_or_else(|| {
+                RuntimeError::Core(crate::error::RuntimeCoreError::ProviderInstanceNotFound(
+                    instance_id.into(),
+                ))
+            })?
             .resolve(instance_id)
-            .map_err(|_| RuntimeError::ProviderInstanceNotFound(instance_id.into()))?;
+            .map_err(|_| {
+                RuntimeError::Core(crate::error::RuntimeCoreError::ProviderInstanceNotFound(
+                    instance_id.into(),
+                ))
+            })?;
         self.probe_resolved(resolved.runtime_settings).await
     }
 
@@ -312,9 +320,9 @@ impl AgentRuntime {
         let lookup_id = settings.effective_instance_id();
         match resolver.resolve(lookup_id) {
             Ok(resolved) => Ok(resolved.runtime_settings),
-            Err(_) if settings.instance_id.is_some() => {
-                Err(RuntimeError::ProviderInstanceNotFound(lookup_id.into()))
-            }
+            Err(_) if settings.instance_id.is_some() => Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ProviderInstanceNotFound(lookup_id.into()),
+            )),
             Err(_) => Ok(settings),
         }
     }
@@ -397,12 +405,16 @@ impl AgentRuntime {
                 let lookup_id = requested_instance_id
                     .as_deref()
                     .unwrap_or(&input.provider.provider);
-                let resolved = resolver
-                    .resolve(lookup_id)
-                    .map_err(|_| RuntimeError::ProviderInstanceNotFound(lookup_id.into()))?;
+                let resolved = resolver.resolve(lookup_id).map_err(|_| {
+                    RuntimeError::Core(crate::error::RuntimeCoreError::ProviderInstanceNotFound(
+                        lookup_id.into(),
+                    ))
+                })?;
                 if !resolved.enabled {
-                    return Err(RuntimeError::ProviderInstanceDisabled(
-                        resolved.display_name,
+                    return Err(RuntimeError::Core(
+                        crate::error::RuntimeCoreError::ProviderInstanceDisabled(
+                            resolved.display_name,
+                        ),
                     ));
                 }
                 (
@@ -423,11 +435,13 @@ impl AgentRuntime {
         let adapter = self.provider(&raw_provider.provider)?;
         let mut provider = adapter
             .normalize_settings(raw_provider)
-            .map_err(|_| RuntimeError::InvalidServerUrl)?;
+            .map_err(|_| RuntimeError::Core(crate::error::RuntimeCoreError::InvalidServerUrl))?;
         let (canonical_workspace, workspace) = match adapter.workspace_binding(&provider) {
             WorkspaceBinding::Remote => {
                 if input.workspace.as_os_str().is_empty() {
-                    return Err(RuntimeError::WorkspaceNotFound);
+                    return Err(RuntimeError::Core(
+                        crate::error::RuntimeCoreError::WorkspaceNotFound,
+                    ));
                 }
                 (None, input.workspace)
             }
@@ -577,7 +591,9 @@ impl AgentRuntime {
         state
             .store
             .get_turn_item_detail(thread_id, turn_id, item_id)?
-            .ok_or(RuntimeError::TurnItemNotFound)
+            .ok_or(RuntimeError::Core(
+                crate::error::RuntimeCoreError::TurnItemNotFound,
+            ))
     }
 
     /// Exports one thread's complete chronological history (active or archived) as Markdown or JSON.
@@ -679,18 +695,24 @@ impl AgentRuntime {
             && input.attachments.is_empty()
             && input.references.is_empty()
         {
-            return Err(RuntimeError::EmptyMessage);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::EmptyMessage,
+            ));
         }
         let mut state = self.inner.state.lock().await;
         state.ensure_thread_mutable(thread_id)?;
         let record = state.store.thread(thread_id)?;
         if record.archived_at.is_some() {
-            return Err(RuntimeError::ArchivedThreadReadOnly);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ArchivedThreadReadOnly,
+            ));
         }
         if let Some(previous) = state.store.turn(thread_id, turn_id)? {
             return (previous.prompt == input.prompt)
                 .then_some(())
-                .ok_or(RuntimeError::CommandConflict);
+                .ok_or(RuntimeError::Core(
+                    crate::error::RuntimeCoreError::CommandConflict,
+                ));
         }
         state.ensure_writable_quota()?;
         let runtime_settings = if let Some(resolver) = &self.inner.instance_resolver {
@@ -699,11 +721,13 @@ impl AgentRuntime {
                     .instance_display_name
                     .clone()
                     .unwrap_or_else(|| record.instance_id.clone());
-                RuntimeError::ProviderInstanceDeleted(label)
+                RuntimeError::Core(crate::error::RuntimeCoreError::ProviderInstanceDeleted(
+                    label,
+                ))
             })?;
             if !resolved.enabled {
-                return Err(RuntimeError::ProviderInstanceDisabled(
-                    resolved.display_name,
+                return Err(RuntimeError::Core(
+                    crate::error::RuntimeCoreError::ProviderInstanceDisabled(resolved.display_name),
                 ));
             }
             resolved.runtime_settings
@@ -712,7 +736,9 @@ impl AgentRuntime {
         };
         let provider = self.provider(&runtime_settings.provider)?;
         if state.has_active_or_queued_turn(thread_id) {
-            return Err(RuntimeError::TurnInProgress);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::TurnInProgress,
+            ));
         }
         if !input.references.is_empty() {
             match provider.workspace_binding(&runtime_settings) {
@@ -720,7 +746,9 @@ impl AgentRuntime {
                     let results =
                         validate_workspace_references_sync(&record.workspace, &input.references)?;
                     if results.iter().any(|item| !item.valid) {
-                        return Err(RuntimeError::InvalidWorkspaceReference);
+                        return Err(RuntimeError::WorkspaceFile(
+                            crate::error::WorkspaceFileError::InvalidReference,
+                        ));
                     }
                 }
                 WorkspaceBinding::Remote => {
@@ -835,14 +863,15 @@ impl AgentRuntime {
             state.publish_queue_updates(queue_updates);
             return Ok(());
         }
-        let connection = state
-            .connections
-            .get(&thread_id)
-            .ok_or(RuntimeError::TurnNotActive)?;
+        let connection = state.connections.get(&thread_id).ok_or(RuntimeError::Core(
+            crate::error::RuntimeCoreError::TurnNotActive,
+        ))?;
         let turn = connection
             .turn
             .filter(|turn| turn.id == turn_id)
-            .ok_or(RuntimeError::TurnNotActive)?;
+            .ok_or(RuntimeError::Core(
+                crate::error::RuntimeCoreError::TurnNotActive,
+            ))?;
         if turn.status == TurnStatus::Stopping {
             return Ok(());
         }
@@ -885,34 +914,39 @@ impl AgentRuntime {
         let mut state = self.inner.state.lock().await;
         state.ensure_thread_mutable(thread_id)?;
         if state.store.thread(thread_id)?.archived_at.is_some() {
-            return Err(RuntimeError::ArchivedThreadReadOnly);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ArchivedThreadReadOnly,
+            ));
         }
-        let connection = state
-            .connections
-            .get(&thread_id)
-            .ok_or(RuntimeError::RequestClosed)?;
+        let connection = state.connections.get(&thread_id).ok_or(RuntimeError::Core(
+            crate::error::RuntimeCoreError::RequestClosed,
+        ))?;
         let request = connection
             .requests
             .iter()
             .find(|request| request.id == request_id)
-            .ok_or(RuntimeError::RequestClosed)?;
+            .ok_or(RuntimeError::Core(
+                crate::error::RuntimeCoreError::RequestClosed,
+            ))?;
         if !request.interaction.accepts(&reply) {
-            return Err(RuntimeError::InvalidReply);
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::InvalidReply,
+            ));
         }
         connection
             .commands
             .try_send(ProviderCommand::Respond { request_id, reply })
-            .map_err(|_| RuntimeError::ConnectionUnavailable)?;
+            .map_err(|_| {
+                RuntimeError::Core(crate::error::RuntimeCoreError::ConnectionUnavailable)
+            })?;
         state.close_request(thread_id, request_id)
     }
 
     /// Resolves a registered provider adapter by identifier.
     fn provider(&self, id: &str) -> Result<Arc<dyn ProviderAdapter>, RuntimeError> {
-        self.inner
-            .providers
-            .get(id)
-            .cloned()
-            .ok_or_else(|| RuntimeError::UnknownProvider(id.into()))
+        self.inner.providers.get(id).cloned().ok_or_else(|| {
+            RuntimeError::Core(crate::error::RuntimeCoreError::UnknownProvider(id.into()))
+        })
     }
 }
 

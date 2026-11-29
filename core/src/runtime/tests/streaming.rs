@@ -460,7 +460,9 @@ async fn batches_high_frequency_streaming_and_serves_full_item_details_on_demand
         runtime
             .get_turn_item_detail(thread_id, turn_id, "missing-item")
             .await,
-        Err(RuntimeError::TurnItemNotFound)
+        Err(RuntimeError::Core(
+            crate::error::RuntimeCoreError::TurnItemNotFound
+        ))
     ));
 
     runtime.shutdown().await;

@@ -43,8 +43,11 @@ pub(crate) fn format_thread_json(
         turn_count: record.turns.len(),
         turns: &record.turns,
     };
-    serde_json::to_string_pretty(&payload)
-        .map_err(|error| RuntimeError::Io(std::io::Error::other(error.to_string())))
+    serde_json::to_string_pretty(&payload).map_err(|error| {
+        RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
+            error.to_string(),
+        )))
+    })
 }
 
 /// Renders the full thread record into a readable Markdown transcript.

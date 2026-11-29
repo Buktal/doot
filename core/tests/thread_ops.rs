@@ -184,7 +184,10 @@ async fn renames_thread_with_validation_title_lock_and_fts_sync() {
         .rename_thread(thread_id, "   \n\t  ".into())
         .await
         .unwrap_err();
-    assert!(matches!(err_empty, RuntimeError::EmptyThreadTitle));
+    assert!(matches!(
+        err_empty,
+        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::EmptyThreadTitle)
+    ));
 
     // Exact 120-character title succeeds; 121-character title is rejected.
     let exact_120 = "字".repeat(MAX_THREAD_TITLE_CHARS);
@@ -200,7 +203,10 @@ async fn renames_thread_with_validation_title_lock_and_fts_sync() {
         .rename_thread(thread_id, over_120)
         .await
         .unwrap_err();
-    assert!(matches!(err_long, RuntimeError::ThreadTitleTooLong));
+    assert!(matches!(
+        err_long,
+        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::ThreadTitleTooLong)
+    ));
 
     // Broadcasted metadata event carries updated title and lock state.
     let event = recv_event(&mut sub).await;
@@ -322,7 +328,10 @@ async fn orders_pinned_threads_first_and_rejects_pinning_archived_thread() {
     // Archive t3 through the public interface and confirm pinning it is rejected.
     runtime.archive_thread(t3_id).await.unwrap();
     let pin_err = runtime.set_thread_pinned(t3_id, true).await.unwrap_err();
-    assert!(matches!(pin_err, RuntimeError::ArchivedThreadCannotPin));
+    assert!(matches!(
+        pin_err,
+        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::ArchivedThreadCannotPin)
+    ));
     // Active thread list excludes archived t3.
     let active_ids: Vec<Uuid> = runtime
         .threads()
@@ -398,7 +407,9 @@ async fn previews_and_hard_deletes_idle_thread_reclaiming_sqlite_pages() {
     // Victim is completely gone from threads, turns, turn_items, and FTS5, while survivor remains intact.
     assert!(matches!(
         runtime.snapshot(victim_id).await,
-        Err(RuntimeError::ThreadNotFound)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::ThreadNotFound
+        ))
     ));
     let remaining = runtime.threads().await.unwrap();
     assert_eq!(remaining.len(), 1);
@@ -471,7 +482,9 @@ async fn hard_deletes_running_thread_with_pending_approval_and_reclaims_session(
     assert!(!exit_summary.has_pending_work());
     assert!(matches!(
         runtime.snapshot(thread_id).await,
-        Err(RuntimeError::ThreadNotFound)
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::ThreadNotFound
+        ))
     ));
     assert!(runtime.threads().await.unwrap().is_empty());
 }
@@ -515,7 +528,10 @@ async fn archives_idle_thread_with_auto_unpin_readonly_guard_and_restore() {
 
     // Archiving while an active turn / pending interaction exists is rejected.
     let busy_err = runtime.archive_thread(thread_id).await.unwrap_err();
-    assert!(matches!(busy_err, RuntimeError::ActiveTurnCannotArchive));
+    assert!(matches!(
+        busy_err,
+        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::ActiveTurnCannotArchive)
+    ));
 
     // Interrupt the turn and wait until it reaches terminal Interrupted state.
     runtime.interrupt(thread_id, active_turn_id).await.unwrap();
@@ -546,13 +562,19 @@ async fn archives_idle_thread_with_auto_unpin_readonly_guard_and_restore() {
         .send(thread_id, Uuid::new_v4(), "should fail".into())
         .await
         .unwrap_err();
-    assert!(matches!(send_err, RuntimeError::ArchivedThreadReadOnly));
+    assert!(matches!(
+        send_err,
+        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::ArchivedThreadReadOnly)
+    ));
 
     let pin_err = runtime
         .set_thread_pinned(thread_id, true)
         .await
         .unwrap_err();
-    assert!(matches!(pin_err, RuntimeError::ArchivedThreadCannotPin));
+    assert!(matches!(
+        pin_err,
+        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::ArchivedThreadCannotPin)
+    ));
 
     // Restoring clears archived_at, returns the thread to active list, and re-enables sending.
     let restored = runtime.restore_thread(thread_id).await.unwrap();
@@ -645,7 +667,10 @@ async fn filters_archived_threads_blocks_workspace_removal_and_batch_deletes_wit
 
     // Workspace alpha has zero active threads, yet still holds archived threads -> removal MUST fail.
     let remove_err = runtime.remove_workspace(ws_a_id).await.unwrap_err();
-    assert!(matches!(remove_err, RuntimeError::WorkspaceHasThreads));
+    assert!(matches!(
+        remove_err,
+        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::WorkspaceHasThreads)
+    ));
 
     // Default sort (UpdatedAt DESC): t1 was updated most recently via bulk turns.
     let by_updated = runtime

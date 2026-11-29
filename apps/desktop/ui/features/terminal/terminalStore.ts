@@ -17,11 +17,8 @@ import {
   listTerminals,
   restartTerminal,
   stopTerminal,
-  TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
-  TERMINAL_NOT_FOUND_ERROR_CODE,
-  TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
-  TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
 } from "@/agent/client";
+import { hasCommandFailureCode } from "@/agent/errors";
 import { extractErrorMessage } from "@/lib/utils";
 
 export const DEFAULT_TERMINAL_DRAWER_SIZE = 32;
@@ -192,24 +189,16 @@ export function formatShellDisplayName(shellPath: string): string {
   return last.replace(/\.exe$/i, "");
 }
 
-// Reads the unstripped raw message from an unknown rejection so machine-readable error codes remain inspectable.
-function readRawErrorMessage(error: unknown): string {
-  if (typeof error === "string") return error.trim();
-  if (error instanceof Error) return error.message.trim();
-  return "";
-}
-
 // Classifies a backend terminal mutation error into workspace-cap, global-cap, write-limit, or generic notice.
 export function classifyTerminalError(error: unknown): TerminalInlineNotice {
-  const raw = readRawErrorMessage(error);
   const message = extractErrorMessage(error) ?? "Terminal operation failed";
-  if (raw.includes(TERMINAL_WORKSPACE_LIMIT_ERROR_CODE)) {
+  if (hasCommandFailureCode(error, "terminal_workspace_limit_reached")) {
     return { kind: "workspaceLimit", message };
   }
-  if (raw.includes(TERMINAL_GLOBAL_LIMIT_ERROR_CODE)) {
+  if (hasCommandFailureCode(error, "terminal_global_limit_reached")) {
     return { kind: "globalLimit", message };
   }
-  if (raw.includes(TERMINAL_WRITE_TOO_LARGE_ERROR_CODE)) {
+  if (hasCommandFailureCode(error, "terminal_write_too_large")) {
     return { kind: "writeTooLarge", message };
   }
   return { kind: "error", message };
@@ -451,14 +440,12 @@ export function createTerminalStore(
         });
       },
 
-      // Closes a terminal tab on the host, removing it locally if already gone (`TERMINAL_NOT_FOUND_ERROR_CODE`).
+      // Closes a terminal tab on the host, removing it locally if already gone (`terminal_not_found`).
       closeTab: async (workspaceId, terminalId) => {
         try {
           await transport.closeTerminal(terminalId);
         } catch (error) {
-          if (
-            !readRawErrorMessage(error).includes(TERMINAL_NOT_FOUND_ERROR_CODE)
-          ) {
+          if (!hasCommandFailureCode(error, "terminal_not_found")) {
             setErrorNotice(workspaceId, error);
             return;
           }

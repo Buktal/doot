@@ -721,7 +721,7 @@ async fn storage_quota_four_class_boundary_matrix() {
                     break;
                 }
             }
-            Err(RuntimeError::StorageQuotaExceeded) => break,
+            Err(RuntimeError::Storage(doot_agent_runtime::StorageError::QuotaExceeded)) => break,
             Err(other) => panic!("unexpected error filling quota: {other:?}"),
         }
     }
@@ -730,12 +730,16 @@ async fn storage_quota_four_class_boundary_matrix() {
     // While read-only: create_thread and send are blocked.
     assert!(matches!(
         rt.create_thread(capacity_thread_input(&workspace)).await,
-        Err(RuntimeError::StorageQuotaExceeded)
+        Err(RuntimeError::Storage(
+            doot_agent_runtime::StorageError::QuotaExceeded
+        ))
     ));
     assert!(matches!(
         rt.send(warn_thread.id, Uuid::new_v4(), "blocked".into())
             .await,
-        Err(RuntimeError::StorageQuotaExceeded)
+        Err(RuntimeError::Storage(
+            doot_agent_runtime::StorageError::QuotaExceeded
+        ))
     ));
 
     // While read-only: search (FTS5 & short-scan), anchor load, export (.md & .json), interrupt, and archive ALL succeed.

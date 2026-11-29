@@ -30,10 +30,10 @@ import { I18nextProvider } from "react-i18next";
 import {
   onWorkspaceDirectoriesChanged,
   readWorkspaceFilePreview,
-  WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
   watchWorkspaceDirectories,
   writeWorkspaceFile,
 } from "@/agent/client";
+import { CommandFailure } from "@/agent/errors";
 import {
   emitPreviewWorkspaceDirectoriesChanged,
   getPreviewUnsavedBuffers,
@@ -362,9 +362,11 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
     setPreviewWriteWorkspaceFileHandler(async (request) => {
       if (failOnce) {
         failOnce = false;
-        throw new Error(
-          "文件为只读或被占用，写入失败\n错误编号：11112222-3333-4444-8555-666677778888",
-        );
+        throw new CommandFailure({
+          code: "io_error",
+          errorId: "11112222-3333-4444-8555-666677778888",
+          message: "文件为只读或被占用，写入失败",
+        });
       }
       setPreviewWriteWorkspaceFileHandler(null);
       return writeWorkspaceFile(request);
@@ -522,9 +524,7 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
       .saveTab(WORKSPACE_ALPHA.id, "data/exact_2m_bom.txt");
     expect(rejectedOver.kind).toBe("error");
     if (rejectedOver.kind === "error") {
-      expect(rejectedOver.error.rawCode).toBe(
-        WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
-      );
+      expect(rejectedOver.error.code).toBe("workspace_file_too_large");
     }
     const stillExactDisk = await readWorkspaceFilePreview({
       workspaceId: WORKSPACE_ALPHA.id,

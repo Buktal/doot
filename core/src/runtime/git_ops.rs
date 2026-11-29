@@ -234,7 +234,7 @@ impl AgentRuntime {
             let state = self.inner.state.lock().await;
             state.ensure_not_shutting_down()?;
             if state.write_leases.has_overlapping_agent_holder(&scope_key) {
-                return Err(RuntimeError::GitWriteLeaseBusy);
+                return Err(RuntimeError::Git(crate::error::GitError::WriteLeaseBusy));
             }
         }
 
@@ -245,7 +245,7 @@ impl AgentRuntime {
             state
                 .write_leases
                 .try_acquire_external_lease(scope_key)
-                .ok_or(RuntimeError::GitWriteLeaseBusy)?
+                .ok_or(RuntimeError::Git(crate::error::GitError::WriteLeaseBusy))?
         };
 
         let guard = TransientGitLeaseGuard {

@@ -20,12 +20,8 @@ import {
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
-import {
-  attachTerminal,
-  resizeTerminal,
-  TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
-  writeTerminal,
-} from "@/agent/client";
+import { attachTerminal, resizeTerminal, writeTerminal } from "@/agent/client";
+import { hasCommandFailureCode } from "@/agent/errors";
 import {
   emitPreviewTerminalExit,
   emitPreviewTerminalOutput,
@@ -266,7 +262,7 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
     const alphaRecovered = await store.getState().createTab(WS_ALPHA);
     expect(alphaRecovered?.label).toBe("Alpha 2");
 
-    // Exact 64 KiB write succeeds while 64 KiB + 1 byte is rejected with `TERMINAL_WRITE_TOO_LARGE_ERROR_CODE`.
+    // Exact 64 KiB write succeeds while 64 KiB + 1 byte is rejected with `terminal_write_too_large`.
     if (!gammaCreated) throw new Error("Expected Gamma tab");
     await expect(
       writeTerminal({
@@ -274,12 +270,18 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
         data: "a".repeat(TERMINAL_MAX_WRITE_BYTES),
       }),
     ).resolves.toBeUndefined();
-    await expect(
-      writeTerminal({
+    let overWriteErr: unknown;
+    try {
+      await writeTerminal({
         terminalId: gammaCreated.terminalId,
         data: "a".repeat(TERMINAL_MAX_WRITE_BYTES + 1),
-      }),
-    ).rejects.toThrow(TERMINAL_WRITE_TOO_LARGE_ERROR_CODE);
+      });
+    } catch (error) {
+      overWriteErr = error;
+    }
+    expect(
+      hasCommandFailureCode(overWriteErr, "terminal_write_too_large"),
+    ).toBe(true);
   });
 
   test("handles CJK/ANSI flood resync without blocking Agent threadProjectionStore updates", async () => {

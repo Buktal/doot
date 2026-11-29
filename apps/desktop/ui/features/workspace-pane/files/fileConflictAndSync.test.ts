@@ -13,10 +13,7 @@ import {
   type WorkspaceFilePreview,
   type WriteWorkspaceFileRequest,
 } from "@doot/contracts";
-import {
-  WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
-  WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
-} from "@/agent/client";
+import { CommandFailure } from "@/agent/errors";
 import {
   getCodeMirrorBuffer,
   setCodeMirrorBuffer,
@@ -74,9 +71,10 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
       readWorkspaceFilePreview: async ({ relativePath }) => {
         const hit = disk.get(relativePath);
         if (!hit) {
-          throw new Error(
-            `${WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE} 找不到指定的工作区文件或目录`,
-          );
+          throw new CommandFailure({
+            code: "workspace_entry_not_found",
+            message: "找不到指定的工作区文件或目录",
+          });
         }
         return { ...hit };
       },
@@ -370,14 +368,16 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
     const transport: WorkspaceFileEditorTransport = {
       readWorkspaceFilePreview: async ({ relativePath }) => {
         if (diskState === "deleted") {
-          throw new Error(
-            `${WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE} 找不到指定的工作区文件或目录`,
-          );
+          throw new CommandFailure({
+            code: "workspace_entry_not_found",
+            message: "找不到指定的工作区文件或目录",
+          });
         }
         if (diskState === "directory") {
-          throw new Error(
-            `${WORKSPACE_PATH_NOT_FILE_ERROR_CODE} 目标路径不是文件`,
-          );
+          throw new CommandFailure({
+            code: "workspace_path_not_file",
+            message: "目标路径不是文件",
+          });
         }
         return makeTextPreview(relativePath, diskContent, {
           revision: diskRev,
@@ -525,9 +525,10 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
       readWorkspaceFilePreview: async ({ relativePath }) => {
         const hit = disk.get(relativePath);
         if (!hit) {
-          throw new Error(
-            `${WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE} 找不到指定的工作区文件或目录`,
-          );
+          throw new CommandFailure({
+            code: "workspace_entry_not_found",
+            message: "找不到指定的工作区文件或目录",
+          });
         }
         return { ...hit };
       },
@@ -777,9 +778,10 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
       readWorkspaceFilePreview: async ({ relativePath }) => {
         const hit = disk.get(relativePath);
         if (!hit) {
-          throw new Error(
-            `${WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE} 找不到指定的工作区文件或目录`,
-          );
+          throw new CommandFailure({
+            code: "workspace_entry_not_found",
+            message: "找不到指定的工作区文件或目录",
+          });
         }
         return { ...hit };
       },

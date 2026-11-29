@@ -1,19 +1,15 @@
 /**
  * Pure formatting and classification helpers for local history storage quota UI.
- * Consumes mirrored thresholds and error constants from `@/agent/runtimeConstants`.
+ * Consumes single-source thresholds from `@doot/contracts` and structured `CommandFailureCode` checks.
  */
 import {
   DEFAULT_HISTORY_QUOTA_BYTES,
   DEFAULT_WARNING_THRESHOLD_PERCENT,
   type StorageQuotaStatus,
 } from "@doot/contracts";
-import { RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED } from "@/agent/runtimeConstants";
+import { hasCommandFailureCode } from "@/agent/errors";
 
-export {
-  DEFAULT_HISTORY_QUOTA_BYTES,
-  DEFAULT_WARNING_THRESHOLD_PERCENT,
-  RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED,
-};
+export { DEFAULT_HISTORY_QUOTA_BYTES, DEFAULT_WARNING_THRESHOLD_PERCENT };
 
 const KIB = 1024;
 const MIB = 1024 * 1024;
@@ -35,10 +31,7 @@ export function computeStorageUsagePercent(status: StorageQuotaStatus): number {
   return Math.round(clamped * 1000) / 10;
 }
 
-// Detects whether a surfaced runtime error message originated from the read-only storage quota gate.
-export function isStorageQuotaExceededError(
-  message: string | null | undefined,
-): boolean {
-  if (!message) return false;
-  return message.includes(RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED);
+// Detects whether a surfaced runtime error originated from the read-only storage quota gate.
+export function isStorageQuotaExceededError(error: unknown): boolean {
+  return hasCommandFailureCode(error, "storage_quota_exceeded");
 }

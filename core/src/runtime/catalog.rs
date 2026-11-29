@@ -417,9 +417,17 @@ impl AgentRuntime {
             .inner
             .instance_resolver
             .as_ref()
-            .ok_or_else(|| RuntimeError::ProviderInstanceNotFound(instance_id.into()))?
+            .ok_or_else(|| {
+                RuntimeError::Core(crate::error::RuntimeCoreError::ProviderInstanceNotFound(
+                    instance_id.into(),
+                ))
+            })?
             .resolve(instance_id)
-            .map_err(|_| RuntimeError::ProviderInstanceNotFound(instance_id.into()))?;
+            .map_err(|_| {
+                RuntimeError::Core(crate::error::RuntimeCoreError::ProviderInstanceNotFound(
+                    instance_id.into(),
+                ))
+            })?;
         self.list_provider_catalog_resolved(resolved.runtime_settings, workspace, force_refresh)
             .await
     }
@@ -447,7 +455,7 @@ impl AgentRuntime {
         let adapter = self.provider(&settings.provider)?;
         let mut normalized = adapter
             .normalize_settings(settings)
-            .map_err(|_| RuntimeError::InvalidServerUrl)?;
+            .map_err(|_| RuntimeError::Core(crate::error::RuntimeCoreError::InvalidServerUrl))?;
         if let Some(path) = normalized.executable_path.as_mut() {
             if path.as_os_str().is_empty() {
                 normalized.executable_path = None;
@@ -458,13 +466,17 @@ impl AgentRuntime {
         let resolved_workspace = match adapter.workspace_binding(&normalized) {
             WorkspaceBinding::Remote => {
                 if workspace.as_os_str().is_empty() {
-                    return Err(RuntimeError::WorkspaceNotFound);
+                    return Err(RuntimeError::Core(
+                        crate::error::RuntimeCoreError::WorkspaceNotFound,
+                    ));
                 }
                 workspace
             }
             WorkspaceBinding::Local => {
                 if workspace.as_os_str().is_empty() {
-                    return Err(RuntimeError::WorkspaceNotFound);
+                    return Err(RuntimeError::Core(
+                        crate::error::RuntimeCoreError::WorkspaceNotFound,
+                    ));
                 }
                 canonicalize_local_workspace(&workspace)
                     .map(|canonical| canonical.path)

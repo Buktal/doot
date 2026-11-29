@@ -14,7 +14,7 @@ use std::{
 };
 
 use doot_agent_runtime::{
-    AgentRuntime,
+    AgentRuntime, CommandFailureCode,
     diagnostics::stage,
     model::{
         CreateProviderInstanceInput, MAX_PROVIDER_INSTANCES, ProviderDriverConfig,
@@ -442,7 +442,12 @@ pub async fn shell_create_provider_instance(
     let settings = app.state::<Arc<SettingsStore>>();
     let secrets = app.state::<Arc<InstanceSecretStore>>();
     let created = create_instance(settings.inner(), secrets.inner(), input).map_err(|msg| {
-        HostCommandError::host_with_message(stage::PROVIDER, "创建 Provider 实例失败", msg)
+        HostCommandError::host_with_message(
+            CommandFailureCode::ProviderInstanceInvalid,
+            stage::PROVIDER,
+            "创建 Provider 实例失败",
+            msg,
+        )
     })?;
     app.state::<AgentRuntime>()
         .invalidate_provider_catalog(Some(&created.id))
@@ -460,7 +465,12 @@ pub async fn shell_update_provider_instance(
     let settings = app.state::<Arc<SettingsStore>>();
     let secrets = app.state::<Arc<InstanceSecretStore>>();
     let updated = update_instance(settings.inner(), secrets.inner(), input).map_err(|msg| {
-        HostCommandError::host_with_message(stage::PROVIDER, "更新 Provider 实例失败", msg)
+        HostCommandError::host_with_message(
+            CommandFailureCode::ProviderInstanceInvalid,
+            stage::PROVIDER,
+            "更新 Provider 实例失败",
+            msg,
+        )
     })?;
     app.state::<AgentRuntime>()
         .invalidate_provider_catalog(Some(&updated.id))
@@ -478,7 +488,12 @@ pub async fn shell_delete_provider_instance(
     let settings = app.state::<Arc<SettingsStore>>();
     let secrets = app.state::<Arc<InstanceSecretStore>>();
     delete_instance(settings.inner(), secrets.inner(), &instance_id).map_err(|msg| {
-        HostCommandError::host_with_message(stage::PROVIDER, "删除 Provider 实例失败", msg)
+        HostCommandError::host_with_message(
+            CommandFailureCode::ProviderInstanceInvalid,
+            stage::PROVIDER,
+            "删除 Provider 实例失败",
+            msg,
+        )
     })?;
     app.state::<AgentRuntime>()
         .invalidate_provider_catalog(Some(&instance_id))
@@ -510,7 +525,12 @@ pub fn shell_set_default_provider_instance(
         })
         .map(|(updated, ())| updated)
         .map_err(|msg| {
-            HostCommandError::host_with_message(stage::PROVIDER, "设置默认 Provider 实例失败", msg)
+            HostCommandError::host_with_message(
+                CommandFailureCode::ProviderInstanceNotFound,
+                stage::PROVIDER,
+                "设置默认 Provider 实例失败",
+                msg,
+            )
         })
 }
 

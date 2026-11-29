@@ -11,7 +11,7 @@ pub use doot_agent_runtime::host_contracts::{
     ANTIGRAVITY_AUTH_EVENT, AntigravityAuthEventPayload, AntigravityLoginStartResult,
 };
 use doot_agent_runtime::{
-    AgentRuntime,
+    AgentRuntime, CommandFailureCode,
     diagnostics::stage,
     model::{
         ProviderAuthStatus, ProviderCatalogSnapshot, ProviderInstanceResolver, ProviderSettings,
@@ -97,14 +97,24 @@ pub async fn antigravity_start_login(
     let resolver = app.state::<Arc<DesktopInstanceResolver>>();
     let settings =
         resolve_antigravity_settings(resolver.inner().as_ref(), &instance_id).map_err(|msg| {
-            HostCommandError::host_with_message(stage::PROVIDER, "Antigravity 实例解析失败", msg)
+            HostCommandError::host_with_message(
+                CommandFailureCode::ProviderInstanceNotFound,
+                stage::PROVIDER,
+                "Antigravity 实例解析失败",
+                msg,
+            )
         })?;
 
     let mut rx = manager
         .controller
         .start_login(settings, AntigravityLoginTimeouts::default())
         .map_err(|msg| {
-            HostCommandError::host_with_message(stage::PROVIDER, "启动 Antigravity 登录失败", msg)
+            HostCommandError::host_with_message(
+                CommandFailureCode::ProviderAuthFailed,
+                stage::PROVIDER,
+                "启动 Antigravity 登录失败",
+                msg,
+            )
         })?;
 
     let target_instance_id = instance_id.clone();
@@ -151,10 +161,20 @@ pub async fn antigravity_logout(
     let resolver = app.state::<Arc<DesktopInstanceResolver>>();
     let settings =
         resolve_antigravity_settings(resolver.inner().as_ref(), &instance_id).map_err(|msg| {
-            HostCommandError::host_with_message(stage::PROVIDER, "Antigravity 实例解析失败", msg)
+            HostCommandError::host_with_message(
+                CommandFailureCode::ProviderInstanceNotFound,
+                stage::PROVIDER,
+                "Antigravity 实例解析失败",
+                msg,
+            )
         })?;
     let status = manager.controller.logout(&settings).map_err(|msg| {
-        HostCommandError::host_with_message(stage::PROVIDER, "退出 Antigravity 登录失败", msg)
+        HostCommandError::host_with_message(
+            CommandFailureCode::ProviderAuthFailed,
+            stage::PROVIDER,
+            "退出 Antigravity 登录失败",
+            msg,
+        )
     })?;
     if let Some(runtime) = app.try_state::<AgentRuntime>() {
         runtime
@@ -177,7 +197,12 @@ pub async fn antigravity_refresh_models(
     let resolver = app.state::<Arc<DesktopInstanceResolver>>();
     let settings =
         resolve_antigravity_settings(resolver.inner().as_ref(), &instance_id).map_err(|msg| {
-            HostCommandError::host_with_message(stage::PROVIDER, "Antigravity 实例解析失败", msg)
+            HostCommandError::host_with_message(
+                CommandFailureCode::ProviderInstanceNotFound,
+                stage::PROVIDER,
+                "Antigravity 实例解析失败",
+                msg,
+            )
         })?;
     let profile_dir = antigravity::resolve_profile_dir(&settings);
     antigravity::invalidate_model_catalog_cache(&profile_dir);

@@ -35,7 +35,11 @@ impl AgentRuntime {
             guard.search(&workspace_path, &query, force_rescan, limit)
         })
         .await
-        .map_err(|_| RuntimeError::Io(std::io::Error::other("workspace file search task failed")))?
+        .map_err(|_| {
+            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
+                "workspace file search task failed",
+            )))
+        })?
     }
 
     /// Batch-validates structured workspace references for `realpath` boundary, existence, and readability.
@@ -49,9 +53,9 @@ impl AgentRuntime {
         })
         .await
         .map_err(|_| {
-            RuntimeError::Io(std::io::Error::other(
+            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
                 "workspace reference validation task failed",
-            ))
+            )))
         })?
     }
 
@@ -80,7 +84,11 @@ impl AgentRuntime {
         let id = attachment_id.to_string();
         tokio::task::spawn_blocking(move || attachments.cancel_staged(&id))
             .await
-            .map_err(|_| RuntimeError::AttachmentInvalid("取消附件暂存任务失败".into()))?
+            .map_err(|_| {
+                RuntimeError::Attachment(crate::error::AttachmentError::Invalid(
+                    "取消附件暂存任务失败".into(),
+                ))
+            })?
     }
 
     /// Reads an image attachment preview as a `data:<mime>;base64,...` URL from claimed or staged storage.
@@ -93,7 +101,11 @@ impl AgentRuntime {
         let id = attachment_id.to_string();
         tokio::task::spawn_blocking(move || attachments.read_preview(thread_id, &id))
             .await
-            .map_err(|_| RuntimeError::AttachmentInvalid("读取附件预览失败".into()))?
+            .map_err(|_| {
+                RuntimeError::Attachment(crate::error::AttachmentError::Invalid(
+                    "读取附件预览失败".into(),
+                ))
+            })?
     }
 
     /// Sweeps expired staging fragments (>1h `.part`) and unclaimed staged files (>24h).
@@ -111,6 +123,10 @@ impl AgentRuntime {
         let attachments = self.inner.attachments.clone();
         tokio::task::spawn_blocking(move || attachments.sweep_expired(part_ttl, staged_ttl))
             .await
-            .map_err(|_| RuntimeError::AttachmentInvalid("清理过期暂存附件失败".into()))?
+            .map_err(|_| {
+                RuntimeError::Attachment(crate::error::AttachmentError::Invalid(
+                    "清理过期暂存附件失败".into(),
+                ))
+            })?
     }
 }

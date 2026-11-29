@@ -411,7 +411,9 @@ async fn deleted_instance_threads_stay_readable_secrets_are_scrubbed_and_capabil
         runtime
             .send(thread.id, Uuid::new_v4(), "blocked".into())
             .await,
-        Err(RuntimeError::ProviderInstanceDisabled { .. })
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::ProviderInstanceDisabled(_),
+        ))
     ));
     assert!(matches!(
         runtime
@@ -424,7 +426,9 @@ async fn deleted_instance_threads_stay_readable_secrets_are_scrubbed_and_capabil
                 reasoning_effort: None,
             })
             .await,
-        Err(RuntimeError::ProviderInstanceDisabled { .. })
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::ProviderInstanceDisabled(_),
+        ))
     ));
 
     // 5. Delete the instance -> history remains readable with `instance_deleted == true`, while send fails cleanly.
@@ -456,7 +460,9 @@ async fn deleted_instance_threads_stay_readable_secrets_are_scrubbed_and_capabil
         runtime
             .send(thread.id, Uuid::new_v4(), "cannot send".into())
             .await,
-        Err(RuntimeError::ProviderInstanceDeleted { .. })
+        Err(RuntimeError::Core(
+            doot_agent_runtime::RuntimeCoreError::ProviderInstanceDeleted(_),
+        ))
     ));
 
     runtime.shutdown().await;

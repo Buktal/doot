@@ -40,9 +40,10 @@ import {
   type WorkspaceFileWriteResult,
   type WorkspaceReferenceValidation,
 } from "@doot/contracts";
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { AgentTransport } from "../transport";
+import { invokeHostCommand } from "./invokeCommand";
 import { createTerminalAckBatcher } from "./terminalAckBatcher";
 
 // Validates a WorkspaceDirectoriesChangedEvent payload delivered across the Tauri host event seam.
@@ -92,40 +93,47 @@ function isStorageQuotaStatus(value: unknown): value is StorageQuotaStatus {
 
 /** Concrete Tauri IPC adapter for all `AgentRuntime` commands and subscriptions. */
 export const tauriAgentAdapter: AgentTransport = {
-  listProviders: () => invoke<ProviderDescription[]>("agent_providers"),
+  listProviders: () =>
+    invokeHostCommand<ProviderDescription[]>("agent_providers"),
   probeProvider: (settings) =>
-    invoke<ProviderStatus>("agent_probe", { settings }),
+    invokeHostCommand<ProviderStatus>("agent_probe", { settings }),
   probeProviderInstance: (instanceId) =>
-    invoke<ProviderStatus>("agent_probe_instance", { instanceId }),
+    invokeHostCommand<ProviderStatus>("agent_probe_instance", { instanceId }),
   listProviderCatalog: (params) =>
-    invoke<ProviderCatalogSnapshot>("agent_list_provider_catalog", {
+    invokeHostCommand<ProviderCatalogSnapshot>("agent_list_provider_catalog", {
       settings: params.settings,
       workspacePath: params.workspacePath,
       forceRefresh: params.forceRefresh ?? false,
     }),
   listInstanceCatalog: (params) =>
-    invoke<ProviderCatalogSnapshot>("agent_list_instance_catalog", {
+    invokeHostCommand<ProviderCatalogSnapshot>("agent_list_instance_catalog", {
       instanceId: params.instanceId,
       workspacePath: params.workspacePath,
       forceRefresh: params.forceRefresh ?? false,
     }),
-  listWorkspaces: () => invoke<Workspace[]>("agent_workspaces"),
+  listWorkspaces: () => invokeHostCommand<Workspace[]>("agent_workspaces"),
   registerWorkspace: (path) =>
-    invoke<Workspace>("agent_register_workspace", { path }),
+    invokeHostCommand<Workspace>("agent_register_workspace", { path }),
   relocateWorkspace: (workspaceId, path) =>
-    invoke<Workspace>("agent_relocate_workspace", { workspaceId, path }),
+    invokeHostCommand<Workspace>("agent_relocate_workspace", {
+      workspaceId,
+      path,
+    }),
   removeWorkspace: async (workspaceId) => {
-    await invoke("agent_remove_workspace", { workspaceId });
+    await invokeHostCommand("agent_remove_workspace", { workspaceId });
   },
   searchWorkspaceFiles: (params) =>
-    invoke<WorkspaceFileSearchResponse>("agent_search_workspace_files", {
-      workspacePath: params.workspacePath,
-      query: params.query,
-      forceRescan: params.forceRescan ?? false,
-      limit: params.limit ?? null,
-    }),
+    invokeHostCommand<WorkspaceFileSearchResponse>(
+      "agent_search_workspace_files",
+      {
+        workspacePath: params.workspacePath,
+        query: params.query,
+        forceRescan: params.forceRescan ?? false,
+        limit: params.limit ?? null,
+      },
+    ),
   validateWorkspaceReferences: (params) =>
-    invoke<WorkspaceReferenceValidation[]>(
+    invokeHostCommand<WorkspaceReferenceValidation[]>(
       "agent_validate_workspace_references",
       {
         workspacePath: params.workspacePath,
@@ -133,19 +141,27 @@ export const tauriAgentAdapter: AgentTransport = {
       },
     ),
   listWorkspaceDirectory: (params) =>
-    invoke<WorkspaceDirectoryListing>("agent_list_workspace_directory", {
-      workspaceId: params.workspaceId,
-      relativeDir: params.relativeDir ?? null,
-    }),
+    invokeHostCommand<WorkspaceDirectoryListing>(
+      "agent_list_workspace_directory",
+      {
+        workspaceId: params.workspaceId,
+        relativeDir: params.relativeDir ?? null,
+      },
+    ),
   readWorkspaceFilePreview: (params) =>
-    invoke<WorkspaceFilePreview>("agent_read_workspace_file_preview", {
-      workspaceId: params.workspaceId,
-      relativePath: params.relativePath,
-    }),
+    invokeHostCommand<WorkspaceFilePreview>(
+      "agent_read_workspace_file_preview",
+      {
+        workspaceId: params.workspaceId,
+        relativePath: params.relativePath,
+      },
+    ),
   writeWorkspaceFile: (request) =>
-    invoke<WorkspaceFileWriteResult>("agent_write_workspace_file", { request }),
+    invokeHostCommand<WorkspaceFileWriteResult>("agent_write_workspace_file", {
+      request,
+    }),
   watchWorkspaceDirectories: async (params) => {
-    await invoke("agent_watch_workspace_directories", {
+    await invokeHostCommand("agent_watch_workspace_directories", {
       workspaceId: params.workspaceId,
       relativeDirs: params.relativeDirs,
     });
@@ -156,22 +172,23 @@ export const tauriAgentAdapter: AgentTransport = {
         onEvent(event.payload);
       }
     }),
-  listThreads: () => invoke<Thread[]>("agent_threads"),
+  listThreads: () => invokeHostCommand<Thread[]>("agent_threads"),
   searchThreads: (query) =>
-    invoke<ThreadSearchResponse>("agent_search_threads", { query }),
-  createThread: (input) => invoke<Thread>("agent_create_thread", { input }),
+    invokeHostCommand<ThreadSearchResponse>("agent_search_threads", { query }),
+  createThread: (input) =>
+    invokeHostCommand<Thread>("agent_create_thread", { input }),
   renameThread: (params) =>
-    invoke<Thread>("agent_rename_thread", {
+    invokeHostCommand<Thread>("agent_rename_thread", {
       threadId: params.threadId,
       title: params.title,
     }),
   setThreadPinned: (params) =>
-    invoke<Thread>("agent_set_thread_pinned", {
+    invokeHostCommand<Thread>("agent_set_thread_pinned", {
       threadId: params.threadId,
       pinned: params.pinned,
     }),
   setThreadPermissionMode: (params) =>
-    invoke<Thread>("agent_set_thread_permission_mode", {
+    invokeHostCommand<Thread>("agent_set_thread_permission_mode", {
       threadId: params.threadId,
       permissionMode: params.permissionMode,
     }),
@@ -186,45 +203,53 @@ export const tauriAgentAdapter: AgentTransport = {
     if (params.reasoningEffort !== undefined) {
       patch.reasoningEffort = params.reasoningEffort;
     }
-    return invoke<Thread>("agent_set_thread_execution_settings", {
+    return invokeHostCommand<Thread>("agent_set_thread_execution_settings", {
       threadId: params.threadId,
       patch,
     });
   },
   archiveThread: (threadId) =>
-    invoke<Thread>("agent_archive_thread", { threadId }),
+    invokeHostCommand<Thread>("agent_archive_thread", { threadId }),
   restoreThread: (threadId) =>
-    invoke<Thread>("agent_restore_thread", { threadId }),
+    invokeHostCommand<Thread>("agent_restore_thread", { threadId }),
   listArchivedThreads: (query) =>
-    invoke<Thread[]>("agent_archived_threads", { query }),
+    invokeHostCommand<Thread[]>("agent_archived_threads", { query }),
   previewBatchThreadDelete: (threadIds) =>
-    invoke<BatchThreadDeletePreview>("agent_preview_batch_thread_delete", {
-      threadIds,
-    }),
+    invokeHostCommand<BatchThreadDeletePreview>(
+      "agent_preview_batch_thread_delete",
+      {
+        threadIds,
+      },
+    ),
   deleteArchivedThreads: (threadIds) =>
-    invoke<BatchDeleteThreadsResult>("agent_delete_archived_threads", {
-      threadIds,
-    }),
+    invokeHostCommand<BatchDeleteThreadsResult>(
+      "agent_delete_archived_threads",
+      {
+        threadIds,
+      },
+    ),
   previewThreadDelete: (threadId) =>
-    invoke<ThreadDeletePreview>("agent_preview_thread_delete", { threadId }),
+    invokeHostCommand<ThreadDeletePreview>("agent_preview_thread_delete", {
+      threadId,
+    }),
   deleteThread: (threadId) =>
-    invoke<DeleteThreadResult>("agent_delete_thread", { threadId }),
+    invokeHostCommand<DeleteThreadResult>("agent_delete_thread", { threadId }),
   stageAttachment: (params) =>
-    invoke<StagedAttachment>("agent_stage_attachment", {
+    invokeHostCommand<StagedAttachment>("agent_stage_attachment", {
       scopeKey: params.scopeKey,
       stagingId: params.stagingId ?? null,
       input: params.input,
     }),
   cancelStagedAttachment: async (attachmentId) => {
-    await invoke("agent_cancel_staged_attachment", { attachmentId });
+    await invokeHostCommand("agent_cancel_staged_attachment", { attachmentId });
   },
   getAttachmentPreview: (params) =>
-    invoke<string | null>("agent_get_attachment_preview", {
+    invokeHostCommand<string | null>("agent_get_attachment_preview", {
       threadId: params.threadId,
       attachmentId: params.attachmentId,
     }),
   sendTurn: async (params) => {
-    await invoke("agent_send", {
+    await invokeHostCommand("agent_send", {
       threadId: params.threadId,
       turnId: params.turnId,
       prompt: params.prompt,
@@ -232,33 +257,36 @@ export const tauriAgentAdapter: AgentTransport = {
     });
   },
   respondInteraction: async (params) => {
-    await invoke("agent_respond", {
+    await invokeHostCommand("agent_respond", {
       threadId: params.threadId,
       requestId: params.requestId,
       reply: params.reply,
     });
   },
   interruptTurn: async (params) => {
-    await invoke("agent_interrupt", {
+    await invokeHostCommand("agent_interrupt", {
       threadId: params.threadId,
       turnId: params.turnId,
     });
   },
   fetchThreadSnapshot: (threadId) =>
-    invoke<ThreadSnapshot>("agent_snapshot", { threadId }),
+    invokeHostCommand<ThreadSnapshot>("agent_snapshot", { threadId }),
   getThreadHistoryPage: (params) =>
-    invoke<ThreadHistoryPage>("agent_get_thread_history_page", {
+    invokeHostCommand<ThreadHistoryPage>("agent_get_thread_history_page", {
       threadId: params.threadId,
       cursor: params.cursor,
       direction: params.direction,
     }),
   getThreadHistoryAroundTurn: (params) =>
-    invoke<ThreadHistoryPage>("agent_get_thread_history_around_turn", {
-      threadId: params.threadId,
-      turnId: params.turnId,
-    }),
+    invokeHostCommand<ThreadHistoryPage>(
+      "agent_get_thread_history_around_turn",
+      {
+        threadId: params.threadId,
+        turnId: params.turnId,
+      },
+    ),
   getTurnItemDetail: (params) =>
-    invoke<TurnItemDetail>("agent_get_turn_item_detail", {
+    invokeHostCommand<TurnItemDetail>("agent_get_turn_item_detail", {
       threadId: params.threadId,
       turnId: params.turnId,
       itemId: params.itemId,
@@ -272,7 +300,7 @@ export const tauriAgentAdapter: AgentTransport = {
         onMessage(message);
       }
     };
-    await invoke("agent_subscribe", {
+    await invokeHostCommand("agent_subscribe", {
       threadId,
       subscriptionId,
       events: channel,
@@ -282,11 +310,14 @@ export const tauriAgentAdapter: AgentTransport = {
       async unsubscribe() {
         if (closed) return;
         closed = true;
-        await invoke("agent_unsubscribe", { subscriptionId }).catch(() => {});
+        await invokeHostCommand("agent_unsubscribe", { subscriptionId }).catch(
+          () => {},
+        );
       },
     };
   },
-  getStorageQuota: () => invoke<StorageQuotaStatus>("agent_storage_quota"),
+  getStorageQuota: () =>
+    invokeHostCommand<StorageQuotaStatus>("agent_storage_quota"),
   subscribeStorageQuota: (onStatus) =>
     listen<unknown>(STORAGE_QUOTA_EVENT, (event) => {
       if (isStorageQuotaStatus(event.payload)) {
@@ -294,45 +325,47 @@ export const tauriAgentAdapter: AgentTransport = {
       }
     }),
   exportThread: (params) =>
-    invoke<ThreadExportResult>("agent_export_thread", {
+    invokeHostCommand<ThreadExportResult>("agent_export_thread", {
       threadId: params.threadId,
       format: params.format,
     }),
   getGitStatus: (workspaceId) =>
-    invoke<GitStatusSnapshot>("agent_git_status", { workspaceId }),
+    invokeHostCommand<GitStatusSnapshot>("agent_git_status", { workspaceId }),
   getGitDiff: (params) =>
-    invoke<GitDiffResult>("agent_git_diff", {
+    invokeHostCommand<GitDiffResult>("agent_git_diff", {
       workspaceId: params.workspaceId,
       path: params.path,
       scope: params.scope,
     }),
   stageGitFiles: (params) =>
-    invoke<GitStatusSnapshot>("agent_git_stage_files", {
+    invokeHostCommand<GitStatusSnapshot>("agent_git_stage_files", {
       workspaceId: params.workspaceId,
       paths: params.paths,
     }),
   unstageGitFiles: (params) =>
-    invoke<GitStatusSnapshot>("agent_git_unstage_files", {
+    invokeHostCommand<GitStatusSnapshot>("agent_git_unstage_files", {
       workspaceId: params.workspaceId,
       paths: params.paths,
     }),
   commitGitChanges: (request) =>
-    invoke<GitCommitResult>("agent_git_commit", { request }),
+    invokeHostCommand<GitCommitResult>("agent_git_commit", { request }),
   listGitBranches: (workspaceId) =>
-    invoke<GitBranchListResult>("agent_git_list_branches", { workspaceId }),
+    invokeHostCommand<GitBranchListResult>("agent_git_list_branches", {
+      workspaceId,
+    }),
   switchGitBranch: (params) =>
-    invoke<GitBranchMutationResult>("agent_git_switch_branch", {
+    invokeHostCommand<GitBranchMutationResult>("agent_git_switch_branch", {
       workspaceId: params.workspaceId,
       branchName: params.branchName,
     }),
   createGitBranch: (params) =>
-    invoke<GitBranchMutationResult>("agent_git_create_branch", {
+    invokeHostCommand<GitBranchMutationResult>("agent_git_create_branch", {
       workspaceId: params.workspaceId,
       branchName: params.branchName,
       startPoint: params.startPoint ?? null,
     }),
   watchWorkspaceGit: async (workspaceId) => {
-    await invoke("agent_git_watch_workspace", { workspaceId });
+    await invokeHostCommand("agent_git_watch_workspace", { workspaceId });
   },
   onGitChanged: (onEvent) =>
     listen<unknown>(GIT_CHANGED_EVENT, (event) => {
@@ -341,9 +374,9 @@ export const tauriAgentAdapter: AgentTransport = {
       }
     }),
   createTerminal: (input) =>
-    invoke<TerminalSessionInfo>("agent_terminal_create", { input }),
+    invokeHostCommand<TerminalSessionInfo>("agent_terminal_create", { input }),
   listTerminals: (workspaceId) =>
-    invoke<TerminalSessionInfo[]>("agent_terminal_list", {
+    invokeHostCommand<TerminalSessionInfo[]>("agent_terminal_list", {
       workspaceId: workspaceId ?? null,
     }),
   attachTerminal: async (terminalId, onEvent) => {
@@ -353,7 +386,7 @@ export const tauriAgentAdapter: AgentTransport = {
     const ackBatcher = createTerminalAckBatcher({
       sendAck: (ackedBytes) => {
         if (closed) return;
-        void invoke("agent_terminal_ack", {
+        void invokeHostCommand("agent_terminal_ack", {
           subscriptionId,
           ackedBytes,
         }).catch(() => {});
@@ -369,11 +402,14 @@ export const tauriAgentAdapter: AgentTransport = {
         ackBatcher.reset();
       }
     };
-    const snapshot = await invoke<TerminalSnapshot>("agent_terminal_attach", {
-      terminalId,
-      subscriptionId,
-      events: channel,
-    });
+    const snapshot = await invokeHostCommand<TerminalSnapshot>(
+      "agent_terminal_attach",
+      {
+        terminalId,
+        subscriptionId,
+        events: channel,
+      },
+    );
     return {
       subscriptionId,
       snapshot,
@@ -381,7 +417,7 @@ export const tauriAgentAdapter: AgentTransport = {
         if (closed) return;
         closed = true;
         ackBatcher.dispose();
-        await invoke("agent_terminal_detach", {
+        await invokeHostCommand("agent_terminal_detach", {
           terminalId,
           subscriptionId,
         }).catch(() => {});
@@ -389,25 +425,29 @@ export const tauriAgentAdapter: AgentTransport = {
     };
   },
   writeTerminal: async (params) => {
-    await invoke("agent_terminal_write", {
+    await invokeHostCommand("agent_terminal_write", {
       terminalId: params.terminalId,
       data: params.data,
     });
   },
   resizeTerminal: (params) =>
-    invoke<TerminalSessionInfo>("agent_terminal_resize", {
+    invokeHostCommand<TerminalSessionInfo>("agent_terminal_resize", {
       terminalId: params.terminalId,
       cols: params.cols,
       rows: params.rows,
     }),
   stopTerminal: (terminalId) =>
-    invoke<TerminalSessionInfo>("agent_terminal_stop", { terminalId }),
+    invokeHostCommand<TerminalSessionInfo>("agent_terminal_stop", {
+      terminalId,
+    }),
   restartTerminal: (terminalId) =>
-    invoke<TerminalSessionInfo>("agent_terminal_restart", { terminalId }),
+    invokeHostCommand<TerminalSessionInfo>("agent_terminal_restart", {
+      terminalId,
+    }),
   clearTerminal: async (terminalId) => {
-    await invoke("agent_terminal_clear", { terminalId });
+    await invokeHostCommand("agent_terminal_clear", { terminalId });
   },
   closeTerminal: async (terminalId) => {
-    await invoke("agent_terminal_close", { terminalId });
+    await invokeHostCommand("agent_terminal_close", { terminalId });
   },
 };

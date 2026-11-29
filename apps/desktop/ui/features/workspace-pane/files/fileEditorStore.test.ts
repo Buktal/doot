@@ -13,6 +13,7 @@ import {
   type WorkspaceFileWriteResult,
   type WriteWorkspaceFileRequest,
 } from "@doot/contracts";
+import { CommandFailure } from "@/agent/errors";
 import {
   MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE,
   MAX_OPEN_FILE_TABS_PER_WORKSPACE,
@@ -388,9 +389,11 @@ describe("fileEditorStore — ordered save queue, discard, exit edit, and failur
         makeTextPreview(relativePath, "original\n", { revision: "rev-orig" }),
       writeWorkspaceFile: async (request) => {
         if (shouldFail) {
-          throw new Error(
-            "没有写入权限\n错误编号：123e4567-e89b-12d3-a456-426614174000",
-          );
+          throw new CommandFailure({
+            code: "io_error",
+            errorId: "123e4567-e89b-12d3-a456-426614174000",
+            message: "没有写入权限",
+          });
         }
         return {
           kind: "saved",

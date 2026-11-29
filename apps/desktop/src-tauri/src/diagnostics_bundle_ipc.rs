@@ -12,10 +12,10 @@ use std::{
 };
 
 use doot_agent_runtime::{
-    AgentRuntime, BuiltDiagnosticBundle, DIAGNOSTIC_BUNDLE_MAX_BYTES, DiagnosticBundleBuilder,
-    DiagnosticBundleExportResult, DiagnosticBundleInput, DiagnosticBundlePreview,
-    DiagnosticProviderEnvSnapshot, DiagnosticProviderProbeSummary, DiagnosticProviderSnapshot,
-    DiagnosticSettingsSnapshot,
+    AgentRuntime, BuiltDiagnosticBundle, CommandFailureCode, DIAGNOSTIC_BUNDLE_MAX_BYTES,
+    DiagnosticBundleBuilder, DiagnosticBundleExportResult, DiagnosticBundleInput,
+    DiagnosticBundlePreview, DiagnosticProviderEnvSnapshot, DiagnosticProviderProbeSummary,
+    DiagnosticProviderSnapshot, DiagnosticSettingsSnapshot,
     diagnostics::{self, stage},
     model::{DesktopUpdatePackagingKind, ProviderDriverConfig, ProviderInstanceConfig},
 };
@@ -199,6 +199,7 @@ pub async fn shell_export_diagnostic_bundle(
         .await
         .map_err(|_| {
             HostCommandError::host_with_message(
+                CommandFailureCode::DiagnosticBundleFailed,
                 stage::DIAGNOSTICS,
                 "诊断包写入任务异常中止",
                 "无法保存诊断包",
@@ -206,6 +207,7 @@ pub async fn shell_export_diagnostic_bundle(
         })?
         .map_err(|_| {
             HostCommandError::host_with_message(
+                CommandFailureCode::DiagnosticBundleFailed,
                 stage::DIAGNOSTICS,
                 "无法将诊断包写入目标路径",
                 "无法将诊断包写入所选位置，请检查目录写入权限后重试",
@@ -302,12 +304,13 @@ async fn build_host_diagnostic_bundle(
         .await
         .map_err(|_| {
             HostCommandError::host_with_message(
+                CommandFailureCode::DiagnosticBundleFailed,
                 stage::DIAGNOSTICS,
                 "诊断包构建任务异常中止",
                 "无法生成诊断包",
             )
         })?
-        .map_err(|error| HostCommandError::host(stage::DIAGNOSTICS, error.summary()))
+        .map_err(HostCommandError::from)
 }
 
 /// Atomically writes `bytes` to `target` via a sibling `.tmp` file, `sync_all`, and retried rename.

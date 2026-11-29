@@ -20,17 +20,12 @@ import {
   type TurnItemDetail,
   type Workspace,
 } from "@doot/contracts";
+import { CommandFailure } from "../errors";
 import {
   AUTO_THREAD_TITLE_MAX_CHARS,
   isTurnStatusTerminal,
   turnItemDetailKey,
 } from "../projection/reducer";
-import {
-  RUNTIME_ERROR_REQUEST_CLOSED,
-  RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED,
-  RUNTIME_ERROR_TURN_NOT_ACTIVE,
-  RUNTIME_ERROR_WORKSPACE_HAS_THREADS,
-} from "../runtimeConstants";
 import {
   previewCancelStagedAttachment,
   previewGetAttachmentPreview,
@@ -109,8 +104,6 @@ export {
   previewValidateWorkspaceReferences,
   previewWriteWorkspaceFile,
   pushPreviewStreamMessage,
-  RUNTIME_ERROR_REQUEST_CLOSED,
-  RUNTIME_ERROR_TURN_NOT_ACTIVE,
   resetPreviewRuntimeData,
   seedPreviewRuntimeData,
   seedPreviewStorageQuota,
@@ -172,7 +165,12 @@ export function previewRelocateWorkspace(
       : thread,
   );
   const updated = previewStore.workspaces.find((ws) => ws.id === workspaceId);
-  if (!updated) throw new Error("请选择有效的工作目录");
+  if (!updated) {
+    throw new CommandFailure({
+      code: "workspace_not_found",
+      message: "请选择有效的工作目录",
+    });
+  }
   return { ...updated };
 }
 
@@ -182,7 +180,10 @@ export function previewRemoveWorkspace(workspaceId: string): void {
     (thread) => thread.workspaceId === workspaceId,
   );
   if (hasThreads) {
-    throw new Error(RUNTIME_ERROR_WORKSPACE_HAS_THREADS);
+    throw new CommandFailure({
+      code: "workspace_has_threads",
+      message: "该工作区仍有会话，无法直接移除",
+    });
   }
   previewStore.workspaces = previewStore.workspaces.filter(
     (ws) => ws.id !== workspaceId,
@@ -200,31 +201,47 @@ export function previewSendTurn(params: {
   const attachments = params.input?.attachments ?? [];
   const references = params.input?.references ?? [];
   if (!trimmed && attachments.length === 0 && references.length === 0) {
-    throw new Error("请输入消息");
+    throw new CommandFailure({
+      code: "empty_message",
+      message: "请输入消息",
+    });
   }
   if (attachments.length > MAX_TURN_ATTACHMENTS) {
-    throw new Error("单次提交最多可附带 8 个附件");
+    throw new CommandFailure({
+      code: "attachment_count_limit_exceeded",
+      message: "单次提交最多可附带 8 个附件",
+    });
   }
   const totalBytes = attachments.reduce((sum, item) => sum + item.sizeBytes, 0);
   if (totalBytes > MAX_TURN_ATTACHMENTS_TOTAL_BYTES) {
-    throw new Error("单次提交附件合计体积不能超过 50 MiB");
+    throw new CommandFailure({
+      code: "attachment_size_limit_exceeded",
+      message: "单次提交附件合计体积超过 50 MiB 上限",
+    });
   }
   const targetThread = previewStore.threads.find(
     (entry) => entry.id === params.threadId,
   );
   if (targetThread && targetThread.archivedAt !== null) {
-    throw new Error("已归档会话为只读状态，请先恢复后再发送消息");
+    throw new CommandFailure({
+      code: "archived_thread_read_only",
+      message: "已归档会话为只读状态，请先恢复后再发送消息",
+    });
   }
   const state = getPreviewThreadState(params.threadId);
   const existing = state.turns.find((turn) => turn.id === params.turnId);
   if (existing) {
     if (existing.prompt === params.prompt) return;
-    throw new Error("命令 ID 已用于其他消息");
+    throw new CommandFailure({
+      code: "command_conflict",
+      message: "命令 ID 已用于其他消息",
+    });
   }
   if (currentPreviewQuotaStatus().readOnly) {
-    throw new Error(
-      `${RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED}，当前处于只读模式，请导出备份或删除旧会话后重试`,
-    );
+    throw new CommandFailure({
+      code: "storage_quota_exceeded",
+      message: "本地历史存储已达上限",
+    });
   }
   const startedAt = Date.now();
   const claimedAttachments = attachments.map((item) => {
@@ -345,7 +362,10 @@ export function previewRespondInteraction(
   const state = getPreviewThreadState(threadId);
   const index = state.requests.findIndex((request) => request.id === requestId);
   if (index === -1) {
-    throw new Error(RUNTIME_ERROR_REQUEST_CLOSED);
+    throw new CommandFailure({
+      code: "request_closed",
+      message: "交互请求已经关闭或不存在",
+    });
   }
   state.requests.splice(index, 1);
   state.seq += 1;
@@ -361,7 +381,10 @@ export function previewInterruptTurn(threadId: string, turnId: string): void {
   const state = getPreviewThreadState(threadId);
   const turn = state.turns.find((entry) => entry.id === turnId);
   if (!turn || isTurnStatusTerminal(turn.status)) {
-    throw new Error(RUNTIME_ERROR_TURN_NOT_ACTIVE);
+    throw new CommandFailure({
+      code: "turn_not_active",
+      message: "轮次已经结束或不存在",
+    });
   }
   if (turn.status === "stopping") return;
   if (turn.status === "queued") {

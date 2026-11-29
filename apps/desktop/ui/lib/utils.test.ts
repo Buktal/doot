@@ -2,6 +2,8 @@
  * Guards shared renderer utilities: cn(), extractErrorMessage(), and bounded LRU Map/Record eviction.
  */
 import { describe, expect, test } from "bun:test";
+import { CommandFailure } from "@/agent/errors";
+import i18n from "./i18n";
 import {
   cn,
   extractErrorMessage,
@@ -31,14 +33,20 @@ describe("cn", () => {
 });
 
 describe("extractErrorMessage and bounded LRU helpers", () => {
-  test("extracts trimmed messages from strings and Error objects and strips internal error codes", () => {
+  test("extracts trimmed messages from strings, Error objects, and structured CommandFailure objects", async () => {
     expect(extractErrorMessage("  boom  ")).toBe("boom");
     expect(extractErrorMessage(new Error("failure"))).toBe("failure");
+    await i18n.changeLanguage("en-US");
     expect(
       extractErrorMessage(
-        new Error("[DOOT_WRITE_LEASE_BUSY] Workspace write lease is busy"),
+        new CommandFailure({
+          code: "git_write_lease_busy",
+          errorId: "550e8400-e29b-41d4-a716-446655440000",
+          message: "fallback",
+        }),
       ),
-    ).toBe("Workspace write lease is busy");
+    ).toContain("Doot Error ID: 550e8400-e29b-41d4-a716-446655440000");
+    await i18n.changeLanguage("zh-CN");
     expect(extractErrorMessage("   ")).toBeNull();
     expect(extractErrorMessage(null)).toBeNull();
   });
