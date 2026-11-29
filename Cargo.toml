@@ -3,6 +3,7 @@ members = [
     "core",
     "core/adapters",
     "core/adapters/acp",
+    "core/adapters/antigravity",
     "core/adapters/claude",
     "core/adapters/codex",
     "core/adapters/opencode",

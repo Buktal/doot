@@ -1,4 +1,4 @@
-//! Client-side permission gate for Antigravity ACP sessions.
+//! Client-side permission gate for ACP v1 sessions.
 //! Evaluates incoming `session/request_permission` requests against the thread's `PermissionMode`
 //! and canonical workspace `realpath` boundaries before deciding to auto-allow, hard-reject, or prompt.
 
@@ -313,7 +313,7 @@ fn is_path_within_canonical_root(canonical_root: &Path, candidate: &Path) -> boo
 }
 
 /// Picks a read-only/plan session mode identifier from agent-advertised ACP session modes, if any.
-pub(super) fn pick_read_only_mode_id(mode_ids: &[String]) -> Option<String> {
+pub fn pick_read_only_mode_id(mode_ids: &[String]) -> Option<String> {
     for candidate in ["read_only", "readonly", "read-only", "plan", "ask"] {
         if let Some(found) = mode_ids
             .iter()

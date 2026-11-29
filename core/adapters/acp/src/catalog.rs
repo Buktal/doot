@@ -1,4 +1,4 @@
-//! Antigravity ACP model, thought-level, and slash-command catalog discovery and config parsing.
+//! ACP v1 model, thought-level, and slash-command catalog discovery and config parsing.
 //! Reads models and thought levels from ACP v1 `SessionConfigOption` lists, translates
 //! `AvailableCommandsUpdate` notifications, and provides bounded on-demand catalog probing.
 
@@ -39,7 +39,7 @@ const ACP_CATALOG_SETTLE_WINDOW: Duration = Duration::from_millis(250);
 
 /// Parsed model and reasoning-effort configuration descriptors extracted from ACP `SessionConfigOption`s.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct AcpConfigCatalog {
+pub struct AcpConfigCatalog {
     pub models: Vec<ModelInfo>,
     pub model_config_id: Option<SessionConfigId>,
     pub current_model_id: Option<String>,
@@ -79,7 +79,7 @@ fn is_thought_config_option(option: &SessionConfigOption) -> bool {
 }
 
 /// Extracts available models, effort levels, and config option IDs from ACP `SessionConfigOption`s.
-pub(crate) fn extract_catalog_from_config_options(
+pub fn extract_catalog_from_config_options(
     options: Option<&[SessionConfigOption]>,
     supports_vision: bool,
 ) -> AcpConfigCatalog {
@@ -161,7 +161,7 @@ pub(crate) fn extract_catalog_from_config_options(
 }
 
 /// Translates an ACP `AvailableCommandsUpdate` notification into Doot native `SlashCommandInfo` items.
-pub(crate) fn extract_slash_commands(update: &AvailableCommandsUpdate) -> Vec<SlashCommandInfo> {
+pub fn extract_slash_commands(update: &AvailableCommandsUpdate) -> Vec<SlashCommandInfo> {
     update
         .available_commands
         .iter()

@@ -1,55 +1,14 @@
-//! Probe integration tests for both Google Antigravity (`antigravity`) and Generic ACP (`acp`) flavors.
-//! Verifies invalid paths fail cleanly, Antigravity reports version + Unknown auth, and generic ACP
-//! local commands negotiate real capabilities during `initialize` without faking unsupported features.
+//! Probe integration tests for the Generic ACP (`acp`) local-command flavor.
+//! Verifies local commands negotiate real capabilities during `initialize` without faking unsupported features
+//! and reject the reserved Step 23 `registry` source cleanly.
 
 use std::path::Path;
 
 use doot_adapter_acp::AcpAdapter;
 use doot_provider_api::{
-    AcpInstanceConfig, AcpSourceKind, ProviderAdapter, ProviderAuthStatus, ProviderDriverConfig,
-    ProviderSettings, ProviderStatus,
+    AcpInstanceConfig, AcpSourceKind, ProviderAdapter, ProviderDriverConfig, ProviderSettings,
+    ProviderStatus,
 };
-
-/// Verifies an invalid custom path for Antigravity returns Unavailable with a clear path message.
-#[tokio::test]
-async fn reports_invalid_antigravity_path_as_unavailable() {
-    let dir = tempfile::tempdir().unwrap();
-    let status = AcpAdapter::antigravity()
-        .probe(ProviderSettings {
-            provider: "antigravity".into(),
-            executable_path: Some(dir.path().join("missing-agy.exe")),
-            ..ProviderSettings::default()
-        })
-        .await;
-
-    match status {
-        ProviderStatus::Unavailable { reason, .. } => {
-            assert!(reason.contains("找不到可执行的 agy"));
-        }
-        other => panic!("expected Unavailable for invalid agy path, got {other:?}"),
-    }
-}
-
-/// Verifies a launchable Antigravity CLI reports its version and Unknown pre-session auth status.
-#[tokio::test]
-async fn reports_launchable_antigravity_with_unknown_auth_status() {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp.js");
-    let status = AcpAdapter::antigravity()
-        .probe(ProviderSettings {
-            provider: "antigravity".into(),
-            executable_path: Some(fixture),
-            ..ProviderSettings::default()
-        })
-        .await;
-
-    match status {
-        ProviderStatus::Available { version, auth, .. } => {
-            assert_eq!(version, "1.0.0 (ACP fixture)");
-            assert_eq!(auth, ProviderAuthStatus::Unknown { detail: None });
-        }
-        other => panic!("expected Available + Unknown auth for Antigravity, got {other:?}"),
-    }
-}
 
 /// Verifies generic ACP `local` probing negotiates exact capabilities from `initialize` per instance args
 /// and rejects reserved Step 23 `registry` source cleanly.

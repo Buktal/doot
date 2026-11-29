@@ -1,14 +1,13 @@
 //! ACP adapter: drives ACP v1 stdio agents through pluggable `AcpFlavor` implementations
-//! (curated `AntigravityFlavor` and generic user-configured `GenericLocalFlavor`), with
-//! dynamic capability negotiation after `initialize` and session setup.
+//! (generic user-configured `GenericLocalFlavor` and external vendor flavor crates such as
+//! `doot-adapter-antigravity`), with dynamic capability negotiation after `initialize` and session setup.
 
-pub mod antigravity;
-mod catalog;
+pub mod catalog;
 mod events;
 pub mod flavor;
-mod policy;
+pub mod policy;
 mod session;
-mod transport;
+pub mod transport;
 
 use std::{
     sync::{
@@ -27,14 +26,13 @@ use doot_provider_api::{
     ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus, SessionContext,
 };
 
-pub use antigravity::AntigravityFlavor;
 pub use flavor::{
     AcpFlavor, GENERIC_ACP_BASELINE_CAPABILITIES, GenericLocalFlavor, ResolvedAcpCommand,
     negotiate_initialize_capabilities,
 };
 
 /// Handshake timeout shared across ACP session setup and catalog probes.
-pub(crate) const HANDSHAKE: Duration = Duration::from_secs(15);
+pub const HANDSHAKE: Duration = Duration::from_secs(15);
 
 /// Protocol adapter driving an ACP v1 agent over stdio JSON-RPC via a configured `AcpFlavor`.
 pub struct AcpAdapter {
@@ -50,11 +48,6 @@ impl AcpAdapter {
     /// Creates the generic ACP adapter supporting arbitrary user-configured local commands.
     pub fn generic() -> Self {
         Self::new(Arc::new(GenericLocalFlavor))
-    }
-
-    /// Creates the curated Google Antigravity ACP adapter.
-    pub fn antigravity() -> Self {
-        Self::new(Arc::new(AntigravityFlavor))
     }
 }
 

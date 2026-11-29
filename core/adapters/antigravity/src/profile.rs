@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::discovery::current_home_dir;
+use crate::discovery::current_home_dir;
 
 /// Registry of currently active per-run temp directories so concurrent instances never sweep each other.
 static ACTIVE_RUN_TEMPS: LazyLock<Mutex<HashSet<PathBuf>>> =

@@ -4,6 +4,7 @@
 use std::{path::PathBuf, sync::Arc};
 
 use doot_adapter_acp::AcpAdapter;
+use doot_adapter_antigravity as antigravity_adapter;
 use doot_adapter_claude::ClaudeAdapter;
 use doot_adapter_codex::CodexAdapter;
 use doot_adapter_opencode::OpenCodeAdapter;
@@ -21,7 +22,7 @@ pub fn builtin_adapters(claude_bridge: PathBuf) -> Vec<Arc<dyn ProviderAdapter>>
     vec![
         Arc::new(ClaudeAdapter::new(claude_bridge)),
         Arc::new(CodexAdapter),
-        Arc::new(AcpAdapter::antigravity()),
+        Arc::new(antigravity_adapter::adapter()),
         Arc::new(OpenCodeAdapter::default()),
         Arc::new(PiAdapter),
         Arc::new(AcpAdapter::generic()),

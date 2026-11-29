@@ -21,7 +21,7 @@ use tokio::{
     time::{Instant, sleep_until, timeout},
 };
 
-use super::{
+use crate::{
     discovery::locate_agy,
     env::build_antigravity_env,
     profile::{

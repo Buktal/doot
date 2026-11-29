@@ -10,7 +10,7 @@ use std::{
 
 use serde_json::{Map, Value, json};
 
-use super::profile::write_json_atomic;
+use crate::profile::write_json_atomic;
 
 /// Upper bound on cached executable path entries stored on disk to prevent unbounded growth.
 const MAX_VERSION_CACHE_ENTRIES: usize = 64;

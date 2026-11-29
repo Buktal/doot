@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use doot_adapter_acp::AcpAdapter;
+use doot_adapter_antigravity as antigravity;
 use doot_agent_runtime::{AgentRuntime, model::CreateThread};
 use doot_provider_api::{
     AntigravityAuthMethod, AntigravityInstanceConfig, PermissionMode, ProviderAdapter,
@@ -71,7 +71,7 @@ async fn antigravity_probe_uses_fingerprint_disk_cache_without_respawning() {
         ..ProviderSettings::default()
     };
 
-    let adapter = AcpAdapter::antigravity();
+    let adapter = antigravity::adapter();
 
     // 1. Cold miss: spawns once, caches version, and cleans up its run temp directory.
     let first = adapter.probe(settings.clone()).await;
@@ -203,7 +203,7 @@ async fn antigravity_two_instances_isolate_profiles_auth_env_and_clean_temp_dirs
         },
     );
 
-    let adapter: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::antigravity());
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(antigravity::adapter());
     let runtime =
         AgentRuntime::open_with_resolver(&database, [adapter], Arc::new(MapResolver(instances)))
             .unwrap();
@@ -349,7 +349,7 @@ async fn antigravity_catalog_refresh_probes_per_model_thought_levels_and_persist
         ..ProviderSettings::default()
     };
 
-    let catalog = AcpAdapter::antigravity()
+    let catalog = antigravity::adapter()
         .list_catalog(workspace, settings.clone())
         .await
         .unwrap();
@@ -385,15 +385,15 @@ async fn antigravity_catalog_refresh_probes_per_model_thought_levels_and_persist
     );
 
     // Remembered runtime modes persisted under the isolated profile directory.
-    let profile_dir = doot_adapter_acp::antigravity::resolve_profile_dir(&settings);
-    let remembered_modes = doot_adapter_acp::antigravity::load_runtime_modes(
+    let profile_dir = doot_adapter_antigravity::resolve_profile_dir(&settings);
+    let remembered_modes = doot_adapter_antigravity::load_runtime_modes(
         &profile_dir,
         AntigravityAuthMethod::GeminiApiKey,
     );
     assert_eq!(remembered_modes, vec!["default", "read_only"]);
 
     // Persisted model catalog cache matches the refreshed per-model effort levels.
-    let cached = doot_adapter_acp::antigravity::load_model_catalog_cache(
+    let cached = doot_adapter_antigravity::load_model_catalog_cache(
         &profile_dir,
         AntigravityAuthMethod::GeminiApiKey,
     )
@@ -422,7 +422,7 @@ async fn antigravity_catalog_refresh_probes_per_model_thought_levels_and_persist
     );
     let runtime = AgentRuntime::open_with_resolver(
         &database,
-        [Arc::new(AcpAdapter::antigravity()) as Arc<dyn ProviderAdapter>],
+        [Arc::new(antigravity::adapter()) as Arc<dyn ProviderAdapter>],
         Arc::new(MapResolver(instances)),
     )
     .unwrap();
@@ -459,7 +459,7 @@ async fn antigravity_catalog_refresh_probes_per_model_thought_levels_and_persist
 /// lock per instance, strict Google OAuth URL validation, and all 4 auth methods.
 #[tokio::test]
 async fn antigravity_auth_controller_handles_login_cancel_timeout_error_and_logout() {
-    use doot_adapter_acp::antigravity::{
+    use doot_adapter_antigravity::{
         AntigravityAuthController, AntigravityAuthEvent, AntigravityLoginTimeouts,
     };
 
@@ -487,7 +487,7 @@ async fn antigravity_auth_controller_handles_login_cancel_timeout_error_and_logo
     };
 
     // 1. Before login: probe reports Unauthenticated.
-    let before = AcpAdapter::antigravity().probe(personal.clone()).await;
+    let before = antigravity::adapter().probe(personal.clone()).await;
     assert!(matches!(
         before,
         ProviderStatus::Available {
@@ -616,7 +616,7 @@ async fn antigravity_auth_controller_handles_login_cancel_timeout_error_and_logo
         },
         ..ProviderSettings::default()
     };
-    let vertex_status = AcpAdapter::antigravity().probe(vertex_settings).await;
+    let vertex_status = antigravity::adapter().probe(vertex_settings).await;
     match vertex_status {
         ProviderStatus::Available { auth, .. } => {
             assert_eq!(
@@ -628,5 +628,46 @@ async fn antigravity_auth_controller_handles_login_cancel_timeout_error_and_logo
             );
         }
         other => panic!("expected Vertex AI Agent Platform authenticated, got {other:?}"),
+    }
+}
+
+/// Verifies an invalid custom path for Antigravity returns Unavailable with a clear path message.
+#[tokio::test]
+async fn reports_invalid_antigravity_path_as_unavailable() {
+    let dir = tempfile::tempdir().unwrap();
+    let status = antigravity::adapter()
+        .probe(ProviderSettings {
+            provider: "antigravity".into(),
+            executable_path: Some(dir.path().join("missing-agy.exe")),
+            ..ProviderSettings::default()
+        })
+        .await;
+
+    match status {
+        ProviderStatus::Unavailable { reason, .. } => {
+            assert!(reason.contains("找不到可执行的 agy"));
+        }
+        other => panic!("expected Unavailable for invalid agy path, got {other:?}"),
+    }
+}
+
+/// Verifies a launchable Antigravity CLI reports its version and Unknown pre-session auth status.
+#[tokio::test]
+async fn reports_launchable_antigravity_with_unknown_auth_status() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agy.js");
+    let status = antigravity::adapter()
+        .probe(ProviderSettings {
+            provider: "antigravity".into(),
+            executable_path: Some(fixture),
+            ..ProviderSettings::default()
+        })
+        .await;
+
+    match status {
+        ProviderStatus::Available { version, auth, .. } => {
+            assert_eq!(version, "1.5.2 (Antigravity fixture)");
+            assert_eq!(auth, ProviderAuthStatus::Unknown { detail: None });
+        }
+        other => panic!("expected Available + Unknown auth for Antigravity, got {other:?}"),
     }
 }

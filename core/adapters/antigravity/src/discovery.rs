@@ -11,7 +11,7 @@ use std::{
 use doot_adapter_support::process;
 use doot_provider_api::{ProviderDriverConfig, ProviderSettings};
 
-use crate::flavor::resolve_acp_entry;
+use doot_adapter_acp::flavor::resolve_acp_entry;
 
 /// Extracts the configured Antigravity binary path override from typed config or `executable_path`.
 pub fn configured_binary_path(settings: &ProviderSettings) -> Option<PathBuf> {

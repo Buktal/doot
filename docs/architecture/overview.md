@@ -92,9 +92,10 @@ Doot/
 │  │  ├─ src/catalog.rs                 # 五家内置精装驱动与单一通用 ACP 驱动注册
 │  │  ├─ claude/                        # Rust 适配器、bridge/ 下的 Node SDK 桥、三项独立诊断与回放
 │  │  ├─ codex/                         # app-server 协议、CODEX_HOME/shadowHomePath 隔离与回放
+│  │  ├─ antigravity/                   # Antigravity 专属 ACP Flavor（依赖 acp 引擎）、版本指纹缓存、隔离 Profile、4 种认证与回放
 │  │  ├─ opencode/                      # OpenCode 2.x 专属 HTTP/SSE 协议、1.x 显式拒收与回放
 │  │  ├─ pi/                            # RPC、内嵌四档权限审批扩展、launchArgs 校验与回放
-│  │  ├─ acp/                           # 通用 ACP 适配器（动态能力协商）与 Antigravity 专属 Flavor（antigravity/）
+│  │  ├─ acp/                           # 通用 ACP v1 协议引擎（AcpFlavor 扩展点、动态能力协商与本地命令驱动）
 │  │  └─ support/                       # 多适配器共用的 CLI 发现、进程树监管、失败脱敏与轮次骨架
 │  ├─ testing/                          # 集成回放 harness：真实 Runtime 驱动适配器全流程验收
 │  └─ bindings/                         # @doot/contracts 包：Runtime 投影生成物与手写 barrel（目录名为 ts-rs 默认输出目录）

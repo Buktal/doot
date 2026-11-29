@@ -1023,6 +1023,23 @@ dependencies = [
  "dunce",
  "futures",
  "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "doot-adapter-antigravity"
+version = "0.1.0"
+dependencies = [
+ "agent-client-protocol",
+ "doot-adapter-acp",
+ "doot-adapter-support",
+ "doot-agent-runtime",
+ "doot-provider-api",
+ "doot-runtime-testing",
+ "dunce",
+ "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "tokio",
@@ -1107,6 +1124,7 @@ name = "doot-adapters"
 version = "0.1.0"
 dependencies = [
  "doot-adapter-acp",
+ "doot-adapter-antigravity",
  "doot-adapter-claude",
  "doot-adapter-codex",
  "doot-adapter-opencode",

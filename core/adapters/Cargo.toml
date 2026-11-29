@@ -7,6 +7,7 @@ publish = false
 # Built-in adapter assembly crate: centralizes provider selection and ACP launch declarations; the host only supplies resource paths.
 [dependencies]
 doot-adapter-acp = { path = "acp" }
+doot-adapter-antigravity = { path = "antigravity" }
 doot-adapter-claude = { path = "claude" }
 doot-adapter-codex = { path = "codex" }
 doot-adapter-opencode = { path = "opencode" }

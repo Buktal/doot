@@ -21,7 +21,8 @@ use doot_provider_api::{
     ProviderStatus,
 };
 
-use crate::{
+use doot_adapter_acp::{
+    AcpAdapter,
     flavor::{
         ACP_MAX_INLINE_IMAGE_BYTES, ACP_MAX_INLINE_TOTAL_BYTES, AcpFlavor, ResolvedAcpCommand,
     },
@@ -59,6 +60,11 @@ const ANTIGRAVITY_CAPABILITIES: ProviderCapabilities = ProviderCapabilities {
 
 /// Dedicated ACP flavor for Google Antigravity (`agy acp`).
 pub struct AntigravityFlavor;
+
+/// Creates the curated Google Antigravity ACP adapter backed by `AntigravityFlavor`.
+pub fn adapter() -> AcpAdapter {
+    AcpAdapter::new(Arc::new(AntigravityFlavor))
+}
 
 impl AcpFlavor for AntigravityFlavor {
     /// Returns the registered driver identifier for Google Antigravity.

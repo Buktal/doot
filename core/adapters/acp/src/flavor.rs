@@ -1,5 +1,5 @@
 //! Extension seam separating generic local-command ACP execution from vendor-specific
-//! ACP flavors (such as Google Antigravity in `antigravity/`).
+//! ACP flavor crates (such as `doot-adapter-antigravity`).
 
 use std::{
     any::Any,
@@ -24,8 +24,8 @@ use doot_provider_api::{
 use crate::{HANDSHAKE, transport};
 
 /// Inline image caps advertised when an ACP peer negotiates `promptCapabilities.image = true`.
-pub(crate) const ACP_MAX_INLINE_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
-pub(crate) const ACP_MAX_INLINE_TOTAL_BYTES: u64 = 50 * 1024 * 1024;
+pub const ACP_MAX_INLINE_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+pub const ACP_MAX_INLINE_TOTAL_BYTES: u64 = 50 * 1024 * 1024;
 
 /// Concrete executable, literal argument vector, and environment mutations for spawning an ACP subprocess.
 /// Carries an optional RAII `temp_guard` dropped after the subprocess exits (used by Antigravity run-temp cleanup).
@@ -121,7 +121,7 @@ pub fn negotiate_initialize_capabilities(
 }
 
 /// Resolves a user-supplied executable path or bare command name on `PATH` / `~/.local/bin`.
-pub(crate) fn resolve_acp_entry(path: &Path) -> Option<PathBuf> {
+pub fn resolve_acp_entry(path: &Path) -> Option<PathBuf> {
     process::native_entry(path)
         .or_else(|| process::node_script_entry(path))
         .or_else(|| process::cmd_shim_entry(path))
@@ -147,7 +147,7 @@ pub(crate) fn resolve_local_command_path(raw: &str) -> Result<PathBuf, String> {
 }
 
 /// Applies resolved literal args, env removals, and env additions onto a `tokio::process::Command`.
-pub(crate) fn build_spawn_command(
+pub fn build_spawn_command(
     resolved: &ResolvedAcpCommand,
     workspace: Option<&Path>,
 ) -> Result<tokio::process::Command, String> {

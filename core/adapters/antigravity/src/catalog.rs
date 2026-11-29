@@ -18,14 +18,14 @@ use doot_adapter_support::process;
 use doot_provider_api::{ModelInfo, ProviderCatalog, ProviderDriverConfig, ProviderSettings};
 use tokio::time::timeout;
 
-use crate::{
+use doot_adapter_acp::{
     HANDSHAKE,
     catalog::{extract_catalog_from_config_options, extract_slash_commands},
     flavor::{AcpFlavor, build_spawn_command},
     transport,
 };
 
-use super::profile::{
+use crate::profile::{
     configured_auth_method, merge_custom_models, resolve_profile_dir, save_model_catalog_cache,
     save_runtime_modes,
 };
