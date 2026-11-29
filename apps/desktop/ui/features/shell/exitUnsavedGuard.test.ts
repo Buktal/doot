@@ -7,21 +7,21 @@
  * - ZCode-styled `ExitConfirmDialogBody` & `ExitPendingWorkSummary` static-markup verification in zh-CN and en-US
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import {
+  type RuntimeExitSummary,
+  type UnsavedFileBufferSummary,
+  WORKSPACE_PREVIEW_MAX_BYTES,
+  type WorkspaceFilePreview,
+  type WorkspaceFileWriteResult,
+} from "@doot/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
-import { WORKSPACE_PREVIEW_MAX_BYTES } from "@/agent/client";
 import {
   requestAppExit,
   subscribeExitPrompt,
   syncUnsavedBuffers,
 } from "@/agent/shell";
-import type {
-  RuntimeExitSummary,
-  UnsavedFileBufferSummary,
-  WorkspaceFilePreview,
-  WorkspaceFileWriteResult,
-} from "@/agent/types";
 import { Dialog } from "@/components/ui/dialog";
 import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/files/fileEditorStore";
 import { createUnsavedBuffersHostSync } from "@/features/workspace-pane/files/unsavedBuffersSync";

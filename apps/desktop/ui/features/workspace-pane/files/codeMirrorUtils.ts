@@ -2,7 +2,7 @@
  * Pure CodeMirror 6 keyboard-shortcut and DOM focus utilities kept free of CodeMirror runtime imports
  * so shared shell listeners (such as thread Mod+F search) and unit tests never pull CM6 into the main bundle.
  */
-import type { HostPlatform } from "@/agent/shell";
+import type { HostPlatform } from "@doot/contracts";
 import { isImeComposing } from "@/lib/shortcuts";
 
 /** DOM attribute marking mounted CodeMirror 6 editor host containers. */

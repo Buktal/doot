@@ -3,6 +3,7 @@
  * optimistic save/rollback via shellStore, DOOT_TERMINAL_SHELL env override rendering, and i18n parity.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import { MAX_TERMINAL_SHELL_CHARS } from "@doot/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
@@ -14,7 +15,6 @@ import {
   setPreviewPickTerminalShellHandler,
   setPreviewUpdateSettingsHandler,
 } from "@/agent/preview";
-import { MAX_TERMINAL_SHELL_CHARS } from "@/agent/runtimeConstants";
 import {
   DEFAULT_DESKTOP_SETTINGS,
   getDesktopSettings,

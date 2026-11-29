@@ -2,7 +2,7 @@
  * Behavior tests for timeline row projection, bounded row-height & scroll caches, scroll anchoring, in-thread search, and idempotent turn submission.
  */
 import { describe, expect, test } from "bun:test";
-import type { Turn, TurnItem } from "@/agent/types";
+import type { Turn, TurnItem } from "@doot/contracts";
 import {
   MAX_DISCLOSURE_KEYS_PER_THREAD,
   ThreadViewMemory,

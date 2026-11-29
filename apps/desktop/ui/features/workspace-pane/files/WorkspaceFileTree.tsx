@@ -3,6 +3,8 @@
  * (`ListLayout`), `material-icon-theme` icons, optional semantic Git status coloring, and shadcn
  * `<ContextMenu>` actions (copy relative/absolute path, reveal, external open, insert `@` mention).
  */
+
+import type { Workspace, WorkspaceDirectoryEntry } from "@doot/contracts";
 import {
   AlertCircle,
   AtSign,
@@ -25,7 +27,6 @@ import {
   Virtualizer,
 } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import type { Workspace, WorkspaceDirectoryEntry } from "@/agent/types";
 import {
   ContextMenu,
   ContextMenuContent,

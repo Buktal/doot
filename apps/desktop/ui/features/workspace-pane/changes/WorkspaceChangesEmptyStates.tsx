@@ -1,6 +1,8 @@
 /**
  * Empty, error, unavailable, clean-tree, and empty-scope states for `WorkspaceChangesPane`.
  */
+
+import type { GitDiffScope, GitUnavailableReason } from "@doot/contracts";
 import {
   AlertCircle,
   CheckCircle2,
@@ -11,7 +13,6 @@ import {
   Terminal,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { GitDiffScope, GitUnavailableReason } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
   Empty,

@@ -2,15 +2,16 @@
  * Renders individual user and assistant conversation rows, two-level collapsible work items,
  * semantic-token search highlights, calm ZCode turn failure cards, and terminal lifecycle badges.
  */
-import { Ban, FileText, Folder } from "lucide-react";
-import { useMemo } from "react";
-import { useTranslation } from "react-i18next";
-import { isTurnStatusActive } from "@/agent/projection";
+
 import type {
   Turn,
   TurnAttachmentMeta,
   WorkspaceReference,
-} from "@/agent/types";
+} from "@doot/contracts";
+import { Ban, FileText, Folder } from "lucide-react";
+import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import { isTurnStatusActive } from "@/agent/projection";
 import { Spinner } from "@/components/ui/spinner";
 import { TurnAttachmentsList } from "@/features/composer";
 import { cn } from "@/lib/utils";

@@ -2,8 +2,11 @@
  * Pure model catalog filtering, effort-level resolution, Ctrl+T cycling, display label formatting,
  * and per-provider execution seed helpers shared by ModelPickerPopover, HomeView, and ThreadView.
  */
-import type { DesktopSettings } from "@/agent/shell";
-import type { ModelInfo, PermissionMode } from "@/agent/types";
+import type {
+  DesktopSettings,
+  ModelInfo,
+  PermissionMode,
+} from "@doot/contracts";
 
 export interface ProviderExecutionSeed {
   permissionMode: PermissionMode;

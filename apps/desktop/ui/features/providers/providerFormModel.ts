@@ -3,7 +3,7 @@
  * Guarantees zero secret plaintext echo: stored secrets only expose boolean presence and compile
  * into explicit `keep | set | clear` SecretFieldPatch instructions.
  */
-import { normalizePathInput } from "@/agent/shell";
+
 import type {
   AntigravityAuthMethod,
   CreateProviderInstanceInput,
@@ -15,7 +15,8 @@ import type {
   ProviderInstanceConfig,
   SecretFieldPatch,
   UpdateProviderInstanceInput,
-} from "@/agent/types";
+} from "@doot/contracts";
+import { normalizePathInput } from "@/agent/shell";
 import {
   createDefaultDriverConfig,
   MAX_PROVIDER_INSTANCES,

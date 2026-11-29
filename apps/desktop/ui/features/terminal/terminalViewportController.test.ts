@@ -4,12 +4,12 @@
  * exited scrollback preservation, clipboard/Ctrl+C/Ctrl+V key policies, and controlled link opening.
  */
 import { describe, expect, test } from "bun:test";
-import type { TerminalAttachmentHandle } from "@/agent/transport";
 import type {
   TerminalSessionInfo,
   TerminalSnapshot,
   TerminalStreamEvent,
-} from "@/agent/types";
+} from "@doot/contracts";
+import type { TerminalAttachmentHandle } from "@/agent/transport";
 import {
   evaluateTerminalKeyEvent,
   openTerminalWebLink,

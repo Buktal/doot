@@ -5,6 +5,7 @@
  * and headless Lexical `SlashCommandNode` atomic serialization preserving verbatim `/<cmd> [args]`.
  */
 import { describe, expect, test } from "bun:test";
+import type { SlashCommandInfo } from "@doot/contracts";
 import {
   $createParagraphNode,
   $createTextNode,
@@ -12,7 +13,6 @@ import {
   createEditor,
 } from "lexical";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { SlashCommandInfo } from "@/agent/types";
 import {
   $collectSlashCommandNodes,
   $createSlashCommandNode,

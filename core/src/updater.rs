@@ -22,7 +22,7 @@ pub const AUTO_UPDATE_STARTUP_DELAY_MS: u64 = 15_000;
 /// Explicit lifecycle state of the desktop auto-updater state machine.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "kebab-case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum DesktopUpdateStatus {
     Disabled,
     #[default]
@@ -40,7 +40,7 @@ pub enum DesktopUpdateStatus {
 /// Phase in which the most recent recoverable desktop updater failure occurred.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "kebab-case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum DesktopUpdateErrorContext {
     Check,
     Download,
@@ -51,7 +51,7 @@ pub enum DesktopUpdateErrorContext {
 /// Packaging format detected for the running desktop binary.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "kebab-case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum DesktopUpdatePackagingKind {
     Nsis,
     Dmg,
@@ -65,7 +65,7 @@ pub enum DesktopUpdatePackagingKind {
 /// Streaming byte progress reported while downloading an update artifact.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct DesktopUpdateDownloadProgress {
     #[ts(type = "number")]
     pub downloaded_bytes: u64,
@@ -77,7 +77,7 @@ pub struct DesktopUpdateDownloadProgress {
 /// Complete host-owned snapshot of the desktop auto-updater state pushed to the renderer.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct DesktopUpdateState {
     pub status: DesktopUpdateStatus,
     pub current_version: String,
@@ -104,7 +104,7 @@ pub struct DesktopUpdateState {
     rename_all = "snake_case",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum DesktopUpdateInstallOutcome {
     /// Active turns, pending approvals, or unsaved file buffers require explicit user confirmation before settling.
     NeedsConfirmation {

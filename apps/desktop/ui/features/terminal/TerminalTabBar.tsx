@@ -2,9 +2,10 @@
  * Header strip for the integrated terminal drawer hosting accessible per-workspace tabs
  * (non-nested tab-select and shadcn close buttons), active shell/status indicators, and actions.
  */
+
+import type { TerminalSessionInfo, Workspace } from "@doot/contracts";
 import { ChevronDown, Eraser, Plus, RotateCw, Square, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { TerminalSessionInfo, Workspace } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import {

@@ -4,11 +4,11 @@
  * tab/workspace close syncing, and ordered async coalescing.
  */
 import { describe, expect, test } from "bun:test";
-import { WORKSPACE_PREVIEW_MAX_BYTES } from "@/agent/client";
-import type {
-  UnsavedFileBufferSummary,
-  WorkspaceFilePreview,
-} from "@/agent/types";
+import {
+  type UnsavedFileBufferSummary,
+  WORKSPACE_PREVIEW_MAX_BYTES,
+  type WorkspaceFilePreview,
+} from "@doot/contracts";
 import { createWorkspaceFileEditorStore } from "./fileEditorStore";
 import { createUnsavedBuffersHostSync } from "./unsavedBuffersSync";
 

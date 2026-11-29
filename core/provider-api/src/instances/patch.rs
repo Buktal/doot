@@ -18,7 +18,7 @@ use crate::{CONTRACTS_FILE, ProviderSettings};
 /// Sensitive entries NEVER store plaintext `value`; they carry only an opaque `secret_ref`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ProviderEnvVarEntry {
     pub name: String,
     #[serde(default)]
@@ -37,7 +37,7 @@ pub struct ProviderEnvVarEntry {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum SecretFieldPatch {
     #[default]
     Keep,
@@ -60,7 +60,7 @@ impl fmt::Debug for SecretFieldPatch {
 /// Write-time environment variable patch item accepted by create/update instance commands.
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ProviderEnvVarPatch {
     pub name: String,
     #[serde(default)]
@@ -92,7 +92,7 @@ impl fmt::Debug for ProviderEnvVarPatch {
 /// Request payload for creating a new custom or multi-account provider instance via host IPC.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct CreateProviderInstanceInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
@@ -114,7 +114,7 @@ pub struct CreateProviderInstanceInput {
 /// Request payload for updating an existing provider instance via host IPC.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct UpdateProviderInstanceInput {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

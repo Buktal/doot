@@ -8,16 +8,21 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import {
+  MAX_ACTIVE_TERMINALS_GLOBAL,
+  MAX_TERMINALS_PER_WORKSPACE,
+  TERMINAL_MAX_WRITE_BYTES,
+  TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES,
+  type TerminalSessionInfo,
+  type Thread,
+  type Workspace,
+} from "@doot/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import {
   attachTerminal,
-  MAX_ACTIVE_TERMINALS_GLOBAL,
-  MAX_TERMINALS_PER_WORKSPACE,
   resizeTerminal,
-  TERMINAL_MAX_WRITE_BYTES,
-  TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES,
   TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
   writeTerminal,
 } from "@/agent/client";
@@ -32,7 +37,6 @@ import {
   seedPreviewRuntimeData,
 } from "@/agent/preview";
 import { createThreadProjectionStore } from "@/agent/projection";
-import type { TerminalSessionInfo, Thread, Workspace } from "@/agent/types";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import i18n from "@/lib/i18n";
 import { TerminalDrawer } from "./TerminalDrawer";

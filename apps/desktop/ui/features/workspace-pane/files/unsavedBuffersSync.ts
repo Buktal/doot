@@ -4,10 +4,11 @@
  * Deduplicates unchanged snapshots across keystrokes and serializes async IPC calls so the
  * latest state always wins without out-of-order overwrites.
  */
+
+import type { UnsavedFileBufferSummary } from "@doot/contracts";
 import { useEffect } from "react";
 import type { StoreApi, UseBoundStore } from "zustand";
 import { syncUnsavedBuffers } from "@/agent/shell";
-import type { UnsavedFileBufferSummary } from "@/agent/types";
 import {
   useWorkspaceFileEditorStore,
   type WorkspaceFileEditorStoreState,

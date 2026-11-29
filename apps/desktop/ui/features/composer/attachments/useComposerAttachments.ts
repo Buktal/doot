@@ -2,9 +2,10 @@
  * React hook orchestrating attachment picking, Tauri native OS drag-drop, HTML5 drop fallback,
  * clipboard image/file paste, >= 15 KiB oversized text conversion, and provider inline-limit warnings.
  */
+
+import type { ProviderCapabilities, WorkspaceReference } from "@doot/contracts";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { pickAttachments } from "@/agent/shell";
-import type { ProviderCapabilities, WorkspaceReference } from "@/agent/types";
 import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
 import {
   extractClipboardFiles,

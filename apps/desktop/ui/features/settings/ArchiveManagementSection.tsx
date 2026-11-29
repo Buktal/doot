@@ -3,6 +3,8 @@
  * Provides keyword search, updated/created sort, workspace filtering, collapsible workspace groups,
  * read-only thread opening, single/group restore, and impact-confirmed single/batch permanent deletion.
  */
+
+import type { ArchivedThreadSort, Thread } from "@doot/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, Search, Trash2, X } from "lucide-react";
 import {
@@ -15,7 +17,6 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { listArchivedThreads } from "@/agent/client";
-import type { ArchivedThreadSort, Thread } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,

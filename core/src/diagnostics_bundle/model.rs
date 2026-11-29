@@ -29,7 +29,7 @@ pub const DIAGNOSTIC_BUNDLE_EXCLUDED_STORES: &[&str] = &[
 /// Inclusive millisecond Unix timestamp range covered by included log events.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct DiagnosticBundleTimeRange {
     #[ts(type = "number")]
     pub start_ms: u64,
@@ -40,7 +40,7 @@ pub struct DiagnosticBundleTimeRange {
 /// Size metadata for one whitelisted file entry inside the diagnostic `.zip` archive.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct DiagnosticBundleFileEntry {
     pub path: String,
     #[ts(type = "number")]
@@ -52,7 +52,7 @@ pub struct DiagnosticBundleFileEntry {
 /// Bounded redacted text excerpt shown in the pre-export preview dialog for one archive file.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct DiagnosticBundleFileExcerpt {
     pub path: String,
     pub content: String,
@@ -64,7 +64,7 @@ pub struct DiagnosticBundleFileExcerpt {
 /// Aggregated redaction counters and active privacy rules recorded in `manifest.json` and previews.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct DiagnosticBundleRedactionSummary {
     #[ts(type = "number")]
     pub secret_replacements: u64,
@@ -80,7 +80,7 @@ pub struct DiagnosticBundleRedactionSummary {
 /// Full pre-export preview payload surfaced to the desktop UI before the user confirms saving `.zip`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct DiagnosticBundlePreview {
     #[ts(type = "number")]
     pub schema_version: u32,
@@ -114,7 +114,7 @@ pub struct DiagnosticBundlePreview {
 /// Outcome returned by the host after the user confirms or cancels saving the diagnostic `.zip`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct DiagnosticBundleExportResult {
     pub saved: bool,
     pub file_path: Option<String>,

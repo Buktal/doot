@@ -2,9 +2,10 @@
  * Renders the compact About and Diagnostics dialog reachable from the title bar Help menu or macOS menu.
  * Follows DESIGN.md's registered rounded-2xl exception for top-level dialog shells.
  */
+
+import type { HostInfo } from "@doot/contracts";
 import { Bug, FileArchive, FolderOpen, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { HostInfo } from "@/agent/shell";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,

@@ -3,11 +3,12 @@
  * Combines workspace path search, virtualized collapsible lazy file tree with unsaved indicators,
  * expanded-directory watching, and persistent per-workspace multi-tab preview & CodeMirror 6 editing.
  */
+
+import type { Workspace, WorkspaceDirectoryEntry } from "@doot/contracts";
 import { FolderOpen, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { StoreApi, UseBoundStore } from "zustand";
-import type { Workspace, WorkspaceDirectoryEntry } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
   ResizableHandle,

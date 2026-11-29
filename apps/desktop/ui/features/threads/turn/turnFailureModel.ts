@@ -2,7 +2,7 @@
  * Pure models for turn-level failure normalization, latest-failed-turn retry eligibility,
  * and structured clipboard diagnostics formatting.
  */
-import type { FailureDetail, Turn } from "@/agent/types";
+import type { FailureDetail, Turn } from "@doot/contracts";
 
 // Delimiter mirrored from core/src/diagnostics.rs::ERROR_ID_PREFIX for legacy plain-error parsing.
 const LEGACY_ERROR_ID_PREFIX = "\n错误编号：";

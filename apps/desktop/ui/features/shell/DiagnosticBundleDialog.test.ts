@@ -5,6 +5,11 @@
  * and zh-CN / en-US bilingual rendering.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import {
+  DIAGNOSTIC_BUNDLE_MAX_BYTES,
+  type DiagnosticBundleExportResult,
+  type DiagnosticBundlePreview,
+} from "@doot/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
@@ -12,12 +17,7 @@ import {
   resetPreviewSettings,
   setPreviewDiagnosticBundleHandlers,
 } from "@/agent/preview";
-import { DIAGNOSTIC_BUNDLE_MAX_BYTES } from "@/agent/runtimeConstants";
 import { exportDiagnosticBundle, previewDiagnosticBundle } from "@/agent/shell";
-import type {
-  DiagnosticBundleExportResult,
-  DiagnosticBundlePreview,
-} from "@/agent/types";
 import { filterSettingsNavItems } from "@/features/settings/SettingsSidebar";
 import { useShellStore } from "@/features/shell/shellStore";
 import i18n from "@/lib/i18n";

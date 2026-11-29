@@ -4,19 +4,22 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  MAX_ACTIVE_TERMINALS_GLOBAL,
+  MAX_TERMINALS_PER_WORKSPACE,
+  TERMINAL_MAX_WRITE_BYTES,
+  type TerminalStreamEvent,
+} from "@doot/contracts";
+import {
   attachTerminal,
   clearTerminal,
   closeTerminal,
   createTerminal,
   listTerminals,
-  MAX_ACTIVE_TERMINALS_GLOBAL,
-  MAX_TERMINALS_PER_WORKSPACE,
   registerWorkspace,
   resizeTerminal,
   restartTerminal,
   stopTerminal,
   TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
-  TERMINAL_MAX_WRITE_BYTES,
   TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
   TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
   writeTerminal,
@@ -37,7 +40,6 @@ import {
   getTerminalShellInfo,
   updateDesktopSettings,
 } from "./shell";
-import type { TerminalStreamEvent } from "./types";
 
 afterEach(() => {
   resetPreviewTerminalState();

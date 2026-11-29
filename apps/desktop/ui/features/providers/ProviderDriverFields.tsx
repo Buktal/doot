@@ -3,6 +3,8 @@
  * Claude/Codex isolated homes & shadowHome, OpenCode URL & masked Basic Auth password,
  * Pi launchArgs, and Generic ACP literal line-by-line commandArgs + authMethodId.
  */
+
+import type { ProviderDriverKind } from "@doot/contracts";
 import {
   ArrowDown,
   ArrowUp,
@@ -14,7 +16,6 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ProviderDriverKind } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ProviderInstanceFormDraft } from "./providerFormModel";

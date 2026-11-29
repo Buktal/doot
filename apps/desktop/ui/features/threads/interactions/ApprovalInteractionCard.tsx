@@ -2,6 +2,12 @@
  * ZCode-inspired docked tool approval card displaying parsed target/impact details,
  * raw payload inspection, keyboard-accessible option rows, and verbatim option ID submission.
  */
+
+import type {
+  InteractionOption,
+  InteractionReply,
+  InteractionRequest,
+} from "@doot/contracts";
 import { cva } from "class-variance-authority";
 import {
   ChevronDown,
@@ -16,11 +22,6 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type {
-  InteractionOption,
-  InteractionReply,
-  InteractionRequest,
-} from "@/agent/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";

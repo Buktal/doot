@@ -2,9 +2,10 @@
  * Initializes i18next for the desktop renderer with bundled Chinese and English resources.
  * Resolves the "system" preference against navigator languages, falling back to Simplified Chinese.
  */
+
+import type { LanguagePreference } from "@doot/contracts";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import type { LanguagePreference } from "@/agent/shell";
 
 const resources = {
   "zh-CN": {

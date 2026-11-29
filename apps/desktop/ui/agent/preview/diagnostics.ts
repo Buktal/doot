@@ -1,12 +1,13 @@
 /**
  * Browser-preview diagnostic bundle fixture and test interceptors used outside the Tauri desktop host.
  */
+
+import {
+  DIAGNOSTIC_BUNDLE_MAX_BYTES,
+  type DiagnosticBundleExportResult,
+  type DiagnosticBundlePreview,
+} from "@doot/contracts";
 import { isTauri } from "@tauri-apps/api/core";
-import { DIAGNOSTIC_BUNDLE_MAX_BYTES } from "../runtimeConstants";
-import type {
-  DiagnosticBundleExportResult,
-  DiagnosticBundlePreview,
-} from "../types";
 
 export interface PreviewDiagnosticBundleHandlers {
   preview?: () => Promise<DiagnosticBundlePreview>;

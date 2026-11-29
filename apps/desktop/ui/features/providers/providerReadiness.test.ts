@@ -4,11 +4,11 @@
  * onboarding/active-instance resolution, and honest Capability Matrix derivation.
  */
 import { describe, expect, test } from "bun:test";
-import { createDefaultBuiltinInstances } from "@/agent/shell";
 import type {
   ProviderCapabilities,
   ProviderInstanceConfig,
-} from "@/agent/types";
+} from "@doot/contracts";
+import { createDefaultBuiltinInstances } from "@/agent/shell";
 import {
   buildCapabilityMatrix,
   DEFAULT_DRIVER_CAPABILITIES,

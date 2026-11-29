@@ -3,28 +3,29 @@
  * Mirrors Rust `TerminalManager` capacity bounds (4/workspace, 8/global, 64 KiB write cap) and
  * live snapshot/delta/resync stream semantics for browser preview and `bun test` suites.
  */
-import { isTauri } from "@tauri-apps/api/core";
+
 import {
+  type CreateTerminalInput,
   MAX_ACTIVE_TERMINALS_GLOBAL,
   MAX_TERMINALS_PER_WORKSPACE,
   TERMINAL_DEFAULT_COLS,
   TERMINAL_DEFAULT_ROWS,
-  TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
   TERMINAL_MAX_WRITE_BYTES,
   TERMINAL_MIN_COLS,
   TERMINAL_MIN_ROWS,
+  type TerminalSessionInfo,
+  type TerminalShellInfo,
+  type TerminalSnapshot,
+  type TerminalStreamEvent,
+} from "@doot/contracts";
+import { isTauri } from "@tauri-apps/api/core";
+import {
+  TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
   TERMINAL_NOT_FOUND_ERROR_CODE,
   TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
   TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
 } from "../runtimeConstants";
 import type { TerminalAttachmentHandle } from "../transport";
-import type {
-  CreateTerminalInput,
-  TerminalSessionInfo,
-  TerminalShellInfo,
-  TerminalSnapshot,
-  TerminalStreamEvent,
-} from "../types";
 import { previewStore } from "./store";
 
 interface PreviewTerminalSession {

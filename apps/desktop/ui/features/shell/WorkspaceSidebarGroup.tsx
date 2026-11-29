@@ -2,6 +2,8 @@
  * Renders one workspace folder header and its paginated list of active threads inside the left sidebar.
  * Always displays all pinned threads first plus recent unpinned items with incremental "Show more" expansion.
  */
+
+import type { Thread, ThreadExportFormat, Workspace } from "@doot/contracts";
 import {
   AlertTriangle,
   ChevronDown,
@@ -13,7 +15,6 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Thread, ThreadExportFormat, Workspace } from "@/agent/types";
 import {
   canRemoveWorkspace,
   DEFAULT_VISIBLE_UNPINNED_THREADS,

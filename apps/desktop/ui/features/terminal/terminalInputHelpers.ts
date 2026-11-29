@@ -3,7 +3,7 @@
  * Preserves CJK IME composition safety, bubbles shell-level shortcuts out of xterm.js, and maps
  * Ctrl/Cmd+C (copy vs SIGINT) and Ctrl/Cmd+V (single paste) consistently across platforms.
  */
-import type { HostPlatform } from "@/agent/shell";
+import type { HostPlatform } from "@doot/contracts";
 import { classifyExternalUrl } from "@/lib/externalUrl";
 import {
   isImeComposing,

@@ -10,7 +10,7 @@ use crate::CONTRACTS_FILE;
 /// Typed persisted configuration for a Claude Code provider instance.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ClaudeInstanceConfig {
     #[serde(default)]
     pub binary_path: Option<String>,
@@ -23,7 +23,7 @@ pub struct ClaudeInstanceConfig {
 /// Typed persisted configuration for a Codex provider instance.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct CodexInstanceConfig {
     #[serde(default)]
     pub binary_path: Option<String>,
@@ -39,7 +39,7 @@ pub struct CodexInstanceConfig {
 /// `api_key_secret_ref` holds only an opaque reference into `InstanceSecretStore`, never plaintext.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct AntigravityInstanceConfig {
     #[serde(default)]
     pub binary_path: Option<String>,
@@ -59,7 +59,7 @@ pub struct AntigravityInstanceConfig {
 /// `server_password_secret_ref` holds only an opaque reference into `InstanceSecretStore`, never plaintext.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct OpenCodeInstanceConfig {
     #[serde(default)]
     pub binary_path: Option<String>,
@@ -74,7 +74,7 @@ pub struct OpenCodeInstanceConfig {
 /// Typed persisted configuration for a Pi provider instance.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct PiInstanceConfig {
     #[serde(default)]
     pub binary_path: Option<String>,
@@ -88,7 +88,7 @@ pub struct PiInstanceConfig {
 /// `command_args` is always an explicit literal argument vector and never shell-split.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct AcpInstanceConfig {
     #[serde(default)]
     pub source: AcpSourceKind,
@@ -109,7 +109,7 @@ pub struct AcpInstanceConfig {
 /// Discriminated union holding the strongly typed configuration block for one provider driver.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(tag = "driver", rename_all = "lowercase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum ProviderDriverConfig {
     Claude(ClaudeInstanceConfig),
     Codex(CodexInstanceConfig),

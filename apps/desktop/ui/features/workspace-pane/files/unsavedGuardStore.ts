@@ -5,9 +5,10 @@
  * batch-save conflict, path change, or write error, aborts the pending action and focuses
  * the offending tab inside the right Files pane.
  */
+
+import type { UnsavedFileBufferSummary } from "@doot/contracts";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { syncUnsavedBuffers } from "@/agent/shell";
-import type { UnsavedFileBufferSummary } from "@/agent/types";
 import { useShellStore } from "@/features/shell/shellStore";
 import i18n from "@/lib/i18n";
 import type { SaveFileTabOutcome } from "./fileEditorModel";

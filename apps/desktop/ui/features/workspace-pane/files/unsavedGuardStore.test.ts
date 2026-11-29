@@ -7,12 +7,12 @@
  * - Safe abort on CAS conflict, path_changed, or write error: aborts navigation/close, opens Files pane, and focuses offending tab
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { WORKSPACE_PREVIEW_MAX_BYTES } from "@/agent/client";
-import type {
-  UnsavedFileBufferSummary,
-  WorkspaceFilePreview,
-  WorkspaceFileWriteResult,
-} from "@/agent/types";
+import {
+  type UnsavedFileBufferSummary,
+  WORKSPACE_PREVIEW_MAX_BYTES,
+  type WorkspaceFilePreview,
+  type WorkspaceFileWriteResult,
+} from "@doot/contracts";
 import { useShellStore } from "@/features/shell/shellStore";
 import { selectRelocatedWorkspace } from "@/features/workspaces/useWorkspaces";
 import { createWorkspaceFileEditorStore } from "./fileEditorStore";

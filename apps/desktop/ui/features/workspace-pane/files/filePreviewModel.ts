@@ -3,7 +3,7 @@
  * Routes `WorkspaceFilePreview` DTOs into code, high-line plain text, Markdown, safe base64 SVG,
  * static raster image, oversized image, and binary preview descriptors without ever emitting inline SVG DOM.
  */
-import type { WorkspaceFilePreview } from "@/agent/types";
+import type { WorkspaceFilePreview } from "@doot/contracts";
 import { HIGH_LINE_COUNT_THRESHOLD } from "@/components/code-view/codeViewModel";
 
 export type PreviewViewMode = "rendered" | "source";

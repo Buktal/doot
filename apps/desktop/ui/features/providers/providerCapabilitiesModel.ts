@@ -3,7 +3,7 @@
  * into the 11 honest capability rows rendered in Settings -> Providers and enforced in the composer.
  * Mirrors Rust adapter capability declarations in `core/adapters/{claude,codex,acp,opencode,pi}`.
  */
-import type { ProviderCapabilities, ProviderDriverKind } from "@/agent/types";
+import type { ProviderCapabilities, ProviderDriverKind } from "@doot/contracts";
 
 export type CapabilitySupportState =
   | "supported"

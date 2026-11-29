@@ -5,6 +5,9 @@
 pub mod instances;
 pub mod util;
 
+#[cfg(test)]
+mod contracts_export;
+
 use std::{collections::BTreeMap, fmt, future::Future, path::PathBuf, pin::Pin};
 
 use serde::{Deserialize, Serialize};
@@ -26,8 +29,8 @@ pub use instances::{
     validate_provider_instance_config,
 };
 
-// Contract export file name: this crate's #[ts(export)] types merge into bindings/contracts.ts.
-pub(crate) const CONTRACTS_FILE: &str = "contracts.ts";
+// Contract export file name: this crate's TS types export into core/bindings/provider.ts via contracts_export.
+pub(crate) const CONTRACTS_FILE: &str = "provider.ts";
 
 pub type ProviderFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
@@ -91,7 +94,7 @@ pub struct SessionContext {
 /// New threads default to `ReadOnly` so writes require explicit user authorization.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum PermissionMode {
     #[default]
     ReadOnly,
@@ -132,7 +135,7 @@ impl PermissionMode {
 /// Origin of a turn attachment staged by the user.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum TurnAttachmentSource {
     #[default]
     Picker,
@@ -144,7 +147,7 @@ pub enum TurnAttachmentSource {
 /// Delivery strategy used to transmit a claimed attachment to the provider.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum TurnAttachmentDelivery {
     InlineImage,
     InlinePdf,
@@ -155,7 +158,7 @@ pub enum TurnAttachmentDelivery {
 /// Lightweight metadata describing one claimed turn attachment without storing raw binary payloads in SQLite.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct TurnAttachmentMeta {
     pub id: String,
     pub file_name: String,
@@ -175,7 +178,7 @@ pub struct TurnAttachmentMeta {
 /// Discriminates whether a structured workspace reference targets a file or a directory.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum WorkspaceReferenceKind {
     #[default]
     File,
@@ -185,7 +188,7 @@ pub enum WorkspaceReferenceKind {
 /// Lightweight structured reference pointing to a validated file or directory inside the thread workspace.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct WorkspaceReference {
     pub relative_path: String,
     pub label: String,
@@ -197,7 +200,7 @@ pub struct WorkspaceReference {
 /// effective permission mode, and optional model/reasoning overrides.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct TurnInput {
     pub prompt: String,
     #[serde(default)]
@@ -222,7 +225,7 @@ pub struct ProviderSession {
 /// ephemeral `runtime` context hydrated server-side immediately before invoking an adapter.
 #[derive(Clone, Default, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ProviderSettings {
     pub provider: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -288,7 +291,7 @@ impl fmt::Debug for ProviderSettings {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ProviderCapabilities {
     pub text_streaming: bool,
     #[serde(default)]
@@ -312,7 +315,7 @@ pub struct ProviderCapabilities {
 /// One model advertised by a provider catalog, including optional vision capability and reasoning effort levels.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ModelInfo {
     pub id: String,
     pub display_name: String,
@@ -329,7 +332,7 @@ pub struct ModelInfo {
 /// Origin of a slash command entry surfaced in the composer `/` completion popover.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum SlashCommandSource {
     #[default]
     Native,
@@ -339,7 +342,7 @@ pub enum SlashCommandSource {
 /// One slash command advertised by a provider or provided locally by the desktop UI.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct SlashCommandInfo {
     pub name: String,
     #[serde(default)]
@@ -353,7 +356,7 @@ pub struct SlashCommandInfo {
 /// Raw models and native slash commands returned by a provider adapter catalog probe.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ProviderCatalog {
     #[serde(default)]
     pub models: Vec<ModelInfo>,
@@ -364,7 +367,7 @@ pub struct ProviderCatalog {
 /// Cached per-(provider instance, workspace) catalog snapshot returned to the desktop UI.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ProviderCatalogSnapshot {
     pub models: Vec<ModelInfo>,
     pub slash_commands: Vec<SlashCommandInfo>,
@@ -376,7 +379,7 @@ pub struct ProviderCatalogSnapshot {
 
 #[derive(Clone, Copy, Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ProviderDescription {
     pub id: &'static str,
     pub name: &'static str,
@@ -392,7 +395,7 @@ pub struct ProviderDescription {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum ProviderAuthStatus {
     Authenticated {
         label: Option<String>,
@@ -409,7 +412,7 @@ pub enum ProviderAuthStatus {
 /// Severity classification for one structured provider readiness diagnostic item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum ProviderDiagnosticSeverity {
     Info,
     Warning,
@@ -420,7 +423,7 @@ pub enum ProviderDiagnosticSeverity {
 /// OpenCode 1.x upgrade guidance, Pi launchArgs validation, or Antigravity profile warnings).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ProviderDiagnosticItem {
     pub code: String,
     pub severity: ProviderDiagnosticSeverity,
@@ -437,7 +440,7 @@ pub struct ProviderDiagnosticItem {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum ProviderStatus {
     Available {
         version: String,
@@ -483,7 +486,7 @@ impl ProviderStatus {
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum TurnStatus {
     Queued,
     Starting,
@@ -530,7 +533,7 @@ impl TurnStatus {
 
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct InteractionOption {
     pub id: String,
     pub label: String,
@@ -539,7 +542,7 @@ pub struct InteractionOption {
 
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct Question {
     pub id: String,
     pub prompt: String,
@@ -556,7 +559,7 @@ pub struct Question {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum Interaction {
     Approval {
         title: String,
@@ -570,7 +573,7 @@ pub enum Interaction {
 
 #[derive(Clone, Debug, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct InteractionRequest {
     pub id: Uuid,
     pub turn_id: Uuid,
@@ -584,7 +587,7 @@ pub struct InteractionRequest {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum QuestionAnswer {
     Choices { option_ids: Vec<String> },
     Text { text: String },
@@ -596,7 +599,7 @@ pub enum QuestionAnswer {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum InteractionReply {
     Choose {
         option_id: String,
@@ -644,7 +647,7 @@ impl Interaction {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum ProviderCommand {
     Start {
         turn_id: Uuid,
@@ -663,7 +666,7 @@ pub enum ProviderCommand {
 /// Stable cross-provider tool classification used for grouping, icons, and summary copy.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum ToolKind {
     Command,
     FileRead,
@@ -677,7 +680,7 @@ pub enum ToolKind {
 /// Lifecycle state of a single tool invocation within a turn.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum ToolCallStatus {
     Running,
     Completed,
@@ -700,7 +703,7 @@ impl ToolCallStatus {
 /// Progress state of one step in a thread-level execution plan.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum PlanStepStatus {
     Pending,
     InProgress,
@@ -710,7 +713,7 @@ pub enum PlanStepStatus {
 /// One step in a thread-level execution plan maintained across turns.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct PlanStep {
     pub id: String,
     pub content: String,
@@ -720,7 +723,7 @@ pub struct PlanStep {
 /// Thread-level structured execution plan persisted across turns.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ExecutionPlan {
     pub explanation: Option<String>,
     pub steps: Vec<PlanStep>,
@@ -731,7 +734,7 @@ pub struct ExecutionPlan {
 /// Structured category for a turn-level failure.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum FailureCategory {
     Auth,
     RateLimit,
@@ -745,7 +748,7 @@ pub enum FailureCategory {
 /// Provider-reported structured failure payload prior to runtime redaction and error numbering.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ProviderFailure {
     pub category: FailureCategory,
     pub code: Option<String>,
@@ -757,7 +760,7 @@ pub struct ProviderFailure {
 /// Runtime-normalized, redacted, and error-numbered diagnostic record for a turn-level failure.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct FailureDetail {
     pub category: FailureCategory,
     pub code: Option<String>,
@@ -785,7 +788,7 @@ pub struct FailureDetail {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum ProviderEvent {
     SessionBound {
         turn_id: Uuid,

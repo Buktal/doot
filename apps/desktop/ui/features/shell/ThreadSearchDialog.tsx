@@ -3,6 +3,13 @@
  * Queries active threads via Rust FTS5 / bounded short-scan IPC with debouncing, stale-response guards,
  * highlighted snippets, keyboard navigation, and cross-page turn jumping.
  */
+
+import type {
+  Thread,
+  ThreadSearchHit,
+  ThreadSearchMatchKind,
+  ThreadSearchResponse,
+} from "@doot/contracts";
 import {
   AlertTriangle,
   CornerDownLeft,
@@ -16,12 +23,6 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { searchThreads } from "@/agent/client";
-import type {
-  Thread,
-  ThreadSearchHit,
-  ThreadSearchMatchKind,
-  ThreadSearchResponse,
-} from "@/agent/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {

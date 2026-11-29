@@ -8,13 +8,11 @@ import {
   MAX_TURN_ATTACHMENTS,
   MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
   OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES,
-} from "@/agent/client";
-import type {
-  ProviderCapabilities,
-  StageAttachmentInput,
-  TurnAttachmentMeta,
-  TurnAttachmentSource,
-} from "@/agent/types";
+  type ProviderCapabilities,
+  type StageAttachmentInput,
+  type TurnAttachmentMeta,
+  type TurnAttachmentSource,
+} from "@doot/contracts";
 
 export {
   MAX_STAGING_CONCURRENCY_PER_SCOPE,

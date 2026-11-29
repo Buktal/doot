@@ -1,50 +1,8 @@
 /**
  * Agent Runtime facade selecting the active `AgentTransport` adapter once (Tauri IPC vs browser preview).
- * Production UI modules consume runtime operations and mirrored runtime constants exclusively through here;
+ * Production UI modules consume runtime operations here and Rust-generated contracts/constants from `@doot/contracts`;
  * preview test seeders live separately in `./preview`.
  */
-import { isTauri } from "@tauri-apps/api/core";
-import type { UnlistenFn } from "@tauri-apps/api/event";
-import { previewAgentAdapter } from "./preview";
-import {
-  BROWSER_PREVIEW_UNAVAILABLE_REASON,
-  HISTORY_PAGE_MAX_BYTES,
-  HISTORY_PAGE_MAX_TURNS,
-  MAX_ACTIVE_TERMINALS_GLOBAL,
-  MAX_STAGING_CONCURRENCY_PER_SCOPE,
-  MAX_TERMINAL_SHELL_CHARS,
-  MAX_TERMINALS_PER_WORKSPACE,
-  MAX_THREAD_TITLE_CHARS,
-  MAX_TURN_ATTACHMENTS,
-  MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
-  MAX_UNSAVED_EXIT_BUFFERS,
-  OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES,
-  RUNTIME_ERROR_REQUEST_CLOSED,
-  RUNTIME_ERROR_TURN_NOT_ACTIVE,
-  TERMINAL_DEFAULT_COLS,
-  TERMINAL_DEFAULT_ROWS,
-  TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
-  TERMINAL_MAX_WRITE_BYTES,
-  TERMINAL_MIN_COLS,
-  TERMINAL_MIN_ROWS,
-  TERMINAL_NOT_FOUND_ERROR_CODE,
-  TERMINAL_SCROLLBACK_MAX_BYTES,
-  TERMINAL_SCROLLBACK_MAX_LINES,
-  TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES,
-  TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
-  TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
-  WORKSPACE_EDIT_MAX_BYTES,
-  WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
-  WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
-  WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
-  WORKSPACE_PREVIEW_MAX_BYTES,
-} from "./runtimeConstants";
-import { tauriAgentAdapter } from "./tauri/agentAdapter";
-import type {
-  AgentTransport,
-  TerminalAttachmentHandle,
-  ThreadSubscriptionHandle,
-} from "./transport";
 import type {
   ArchivedThreadsQuery,
   BatchDeleteThreadsResult,
@@ -75,6 +33,7 @@ import type {
   TerminalStreamEvent,
   Thread,
   ThreadDeletePreview,
+  ThreadExecutionSettingsPatch,
   ThreadExportFormat,
   ThreadExportResult,
   ThreadHistoryPage,
@@ -92,42 +51,42 @@ import type {
   WorkspaceReference,
   WorkspaceReferenceValidation,
   WriteWorkspaceFileRequest,
-} from "./types";
+} from "@doot/contracts";
+import { isTauri } from "@tauri-apps/api/core";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { previewAgentAdapter } from "./preview";
+import {
+  BROWSER_PREVIEW_UNAVAILABLE_REASON,
+  RUNTIME_ERROR_REQUEST_CLOSED,
+  RUNTIME_ERROR_TURN_NOT_ACTIVE,
+  TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
+  TERMINAL_NOT_FOUND_ERROR_CODE,
+  TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
+  TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
+  WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
+  WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
+  WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
+} from "./runtimeConstants";
+import { tauriAgentAdapter } from "./tauri/agentAdapter";
+import type {
+  AgentTransport,
+  TerminalAttachmentHandle,
+  ThreadSubscriptionHandle,
+} from "./transport";
 
 export {
   BROWSER_PREVIEW_UNAVAILABLE_REASON,
-  HISTORY_PAGE_MAX_BYTES,
-  HISTORY_PAGE_MAX_TURNS,
-  MAX_ACTIVE_TERMINALS_GLOBAL,
-  MAX_STAGING_CONCURRENCY_PER_SCOPE,
-  MAX_TERMINAL_SHELL_CHARS,
-  MAX_TERMINALS_PER_WORKSPACE,
-  MAX_THREAD_TITLE_CHARS,
-  MAX_TURN_ATTACHMENTS,
-  MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
-  MAX_UNSAVED_EXIT_BUFFERS,
-  OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES,
   RUNTIME_ERROR_REQUEST_CLOSED,
   RUNTIME_ERROR_TURN_NOT_ACTIVE,
-  TERMINAL_DEFAULT_COLS,
-  TERMINAL_DEFAULT_ROWS,
   TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
-  TERMINAL_MAX_WRITE_BYTES,
-  TERMINAL_MIN_COLS,
-  TERMINAL_MIN_ROWS,
   TERMINAL_NOT_FOUND_ERROR_CODE,
-  TERMINAL_SCROLLBACK_MAX_BYTES,
-  TERMINAL_SCROLLBACK_MAX_LINES,
-  TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES,
   TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
   TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
   type TerminalAttachmentHandle,
   type ThreadSubscriptionHandle,
-  WORKSPACE_EDIT_MAX_BYTES,
   WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
   WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
   WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
-  WORKSPACE_PREVIEW_MAX_BYTES,
 };
 
 // Resolves the concrete AgentTransport adapter for the current host environment.
@@ -293,12 +252,9 @@ export function setThreadPermissionMode(params: {
 }
 
 // Updates a single thread's persisted execution settings (permission mode, model, and/or reasoning effort).
-export function setThreadExecutionSettings(params: {
-  threadId: string;
-  permissionMode?: PermissionMode;
-  modelId?: string | null;
-  reasoningEffort?: string | null;
-}): Promise<Thread> {
+export function setThreadExecutionSettings(
+  params: { threadId: string } & ThreadExecutionSettingsPatch,
+): Promise<Thread> {
   return resolveAgentTransport().setThreadExecutionSettings(params);
 }
 

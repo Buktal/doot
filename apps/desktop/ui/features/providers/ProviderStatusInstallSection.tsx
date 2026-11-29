@@ -4,6 +4,8 @@
  * one-click Install / In-Place Upgrade controls, throttled live log viewer with Cancel,
  * and read-only external package manager manual update guidance.
  */
+
+import type { InstallPlan, InstallTaskSummary } from "@doot/contracts";
 import {
   AlertCircle,
   AlertTriangle,
@@ -20,11 +22,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { BROWSER_PREVIEW_UNAVAILABLE_REASON } from "@/agent/client";
-import {
-  type InstallPlan,
-  type InstallTaskSummary,
-  isTerminalInstallStage,
-} from "@/agent/installer";
+import { isTerminalInstallStage } from "@/agent/installer";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useCopyFeedback } from "@/lib/useCopyFeedback";

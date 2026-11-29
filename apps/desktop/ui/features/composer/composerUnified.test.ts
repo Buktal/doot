@@ -16,8 +16,8 @@ import {
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
+import type { Thread, WorkspaceReference } from "@doot/contracts";
 import { resetPreviewRuntimeData } from "@/agent/preview";
-import type { Thread, WorkspaceReference } from "@/agent/types";
 import { useShellStore } from "@/features/shell/shellStore";
 import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
 import {

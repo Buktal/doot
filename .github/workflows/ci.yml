@@ -46,7 +46,7 @@ jobs:
       - name: Verify generated TypeScript contracts
         run: |
           bun run build:contracts
-          git diff --exit-code -- core/bindings core/provider-api/bindings
+          git diff --exit-code -- core/bindings
       - name: Build Claude bridge
         run: bun run build:claude
       - name: Type-check the app and its tests

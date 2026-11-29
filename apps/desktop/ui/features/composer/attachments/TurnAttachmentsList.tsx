@@ -2,10 +2,11 @@
  * Renders lightweight claimed attachment chips and 48x48 local image thumbnails inside historical UserMessageRow bubbles.
  * Lazily fetches previews for larger images via `getAttachmentPreview` without storing raw binary blobs in SQLite.
  */
+
+import type { TurnAttachmentMeta } from "@doot/contracts";
 import { FileText, Image as ImageIcon, Paperclip } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getAttachmentPreview } from "@/agent/client";
-import type { TurnAttachmentMeta } from "@/agent/types";
 import {
   formatAttachmentBytes,
   isImageAttachmentMime,

@@ -4,6 +4,8 @@
  * `、` -> `/`), executes local UI commands (`/model`, `/mode`) immediately without submitting, and
  * inserts atomic `SlashCommandNode` + space for provider-native commands without shadowing native names.
  */
+
+import type { ProviderSettings } from "@doot/contracts";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import {
   $createTextNode,
@@ -17,7 +19,6 @@ import {
 import { SlidersHorizontal, Terminal } from "lucide-react";
 import { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { ProviderSettings } from "@/agent/types";
 import { useProviderCatalog } from "@/features/composer/catalog/useProviderCatalog";
 import {
   ComposerTokenPopover,

@@ -3,8 +3,8 @@
  * Reads live desktop host version, platform, and packaging kind from Zustand stores by default
  * while accepting explicit snapshot and URL-opener overrides for deterministic unit tests.
  */
-import { type HostPlatform, openExternalUrl } from "@/agent/shell";
-import type { DesktopUpdatePackagingKind } from "@/agent/types";
+import type { DesktopUpdatePackagingKind, HostPlatform } from "@doot/contracts";
+import { openExternalUrl } from "@/agent/shell";
 import { useShellStore } from "@/features/shell/shellStore";
 import { useUpdaterStore } from "@/features/updater/updaterStore";
 import { type BugReportArea, buildBugReportUrl } from "@/lib/feedbackLinks";

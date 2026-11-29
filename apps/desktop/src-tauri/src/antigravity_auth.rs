@@ -7,13 +7,15 @@ use std::{path::PathBuf, sync::Arc};
 use doot_adapters::antigravity::{
     self, AntigravityAuthController, AntigravityAuthEvent, AntigravityLoginTimeouts,
 };
+pub use doot_agent_runtime::host_contracts::{
+    ANTIGRAVITY_AUTH_EVENT, AntigravityAuthEventPayload, AntigravityLoginStartResult,
+};
 use doot_agent_runtime::{
     AgentRuntime, diagnostics,
     model::{
         ProviderAuthStatus, ProviderCatalogSnapshot, ProviderInstanceResolver, ProviderSettings,
     },
 };
-use serde::Serialize;
 use tauri::{Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
 
@@ -21,9 +23,6 @@ use crate::{
     provider_instances::DesktopInstanceResolver,
     startup::{MAIN_WINDOW, require_main_window},
 };
-
-/// Tauri event channel pushing Antigravity in-app login progress and validated OAuth URLs to the main window.
-pub const ANTIGRAVITY_AUTH_EVENT: &str = "doot://antigravity-auth-event";
 
 /// Managed host state supervising active Antigravity OAuth login subprocesses.
 #[derive(Clone, Default)]
@@ -38,75 +37,37 @@ impl AntigravityAuthManager {
     }
 }
 
-/// Immediate response returned when an in-app Antigravity login flow is accepted and spawned.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AntigravityLoginStartResult {
-    pub instance_id: String,
-    pub started: bool,
-}
-
-/// Tagged JSON event payload streamed over `doot://antigravity-auth-event` to the desktop UI.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-pub enum AntigravityAuthEventPayload {
-    Started {
-        instance_id: String,
-    },
-    AuthUrl {
-        instance_id: String,
-        url: String,
-    },
-    Hint {
-        instance_id: String,
-        code: String,
-        message: String,
-    },
-    Completed {
-        instance_id: String,
-        auth: ProviderAuthStatus,
-    },
-    Cancelled {
-        instance_id: String,
-    },
-    Failed {
-        instance_id: String,
-        reason: String,
-    },
-}
-
-impl From<AntigravityAuthEvent> for AntigravityAuthEventPayload {
-    fn from(event: AntigravityAuthEvent) -> Self {
-        match event {
-            AntigravityAuthEvent::Started { instance_id } => Self::Started { instance_id },
-            AntigravityAuthEvent::AuthUrl { instance_id, url } => {
-                Self::AuthUrl { instance_id, url }
-            }
-            AntigravityAuthEvent::Hint {
-                instance_id,
-                code,
-                message,
-            } => Self::Hint {
-                instance_id,
-                code,
-                message,
-            },
-            AntigravityAuthEvent::Completed { instance_id, auth } => {
-                Self::Completed { instance_id, auth }
-            }
-            AntigravityAuthEvent::Cancelled { instance_id } => Self::Cancelled { instance_id },
-            AntigravityAuthEvent::Failed {
-                instance_id,
-                reason,
-            } => Self::Failed {
-                instance_id,
-                reason,
-            },
+/// Converts an adapter-level Antigravity OAuth lifecycle event into the IPC wire payload.
+fn map_antigravity_auth_event(event: AntigravityAuthEvent) -> AntigravityAuthEventPayload {
+    match event {
+        AntigravityAuthEvent::Started { instance_id } => {
+            AntigravityAuthEventPayload::Started { instance_id }
         }
+        AntigravityAuthEvent::AuthUrl { instance_id, url } => {
+            AntigravityAuthEventPayload::AuthUrl { instance_id, url }
+        }
+        AntigravityAuthEvent::Hint {
+            instance_id,
+            code,
+            message,
+        } => AntigravityAuthEventPayload::Hint {
+            instance_id,
+            code,
+            message,
+        },
+        AntigravityAuthEvent::Completed { instance_id, auth } => {
+            AntigravityAuthEventPayload::Completed { instance_id, auth }
+        }
+        AntigravityAuthEvent::Cancelled { instance_id } => {
+            AntigravityAuthEventPayload::Cancelled { instance_id }
+        }
+        AntigravityAuthEvent::Failed {
+            instance_id,
+            reason,
+        } => AntigravityAuthEventPayload::Failed {
+            instance_id,
+            reason,
+        },
     }
 }
 
@@ -146,7 +107,7 @@ pub async fn antigravity_start_login(
                 let _ = app.opener().open_url(url, None::<&str>);
             }
             let completed = matches!(event, AntigravityAuthEvent::Completed { .. });
-            let payload: AntigravityAuthEventPayload = event.into();
+            let payload = map_antigravity_auth_event(event);
             let _ = app.emit_to(MAIN_WINDOW, ANTIGRAVITY_AUTH_EVENT, &payload);
             if completed && let Some(runtime) = app.try_state::<AgentRuntime>() {
                 runtime
@@ -230,7 +191,7 @@ mod tests {
     /// Verifies AntigravityAuthEventPayload serializes to the exact camelCase tagged JSON mirrored by TS.
     #[test]
     fn serializes_auth_event_payload_variants() {
-        let url_event = AntigravityAuthEventPayload::from(AntigravityAuthEvent::AuthUrl {
+        let url_event = map_antigravity_auth_event(AntigravityAuthEvent::AuthUrl {
             instance_id: "antigravity".into(),
             url: "https://accounts.google.com/o/oauth2/v2/auth".into(),
         });
@@ -242,7 +203,7 @@ mod tests {
             "https://accounts.google.com/o/oauth2/v2/auth"
         );
 
-        let done_event = AntigravityAuthEventPayload::from(AntigravityAuthEvent::Completed {
+        let done_event = map_antigravity_auth_event(AntigravityAuthEvent::Completed {
             instance_id: "antigravity".into(),
             auth: ProviderAuthStatus::Authenticated {
                 label: Some("Google Account".into()),

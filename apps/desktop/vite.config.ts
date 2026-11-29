@@ -10,9 +10,14 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
 
-  // Source alias @/… kept in sync with apps/desktop/tsconfig paths; @doot/contracts is a type-only workspace import and needs no registration here.
+  // Source aliases kept in sync with apps/desktop/tsconfig paths so `@doot/contracts` resolves runtime constants directly from `core/bindings/`.
   resolve: {
-    alias: { "@": fileURLToPath(new URL("./ui", import.meta.url)) },
+    alias: {
+      "@": fileURLToPath(new URL("./ui", import.meta.url)),
+      "@doot/contracts": fileURLToPath(
+        new URL("../../core/bindings/index.ts", import.meta.url),
+      ),
+    },
   },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`

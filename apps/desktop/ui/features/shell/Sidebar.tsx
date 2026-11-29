@@ -2,6 +2,13 @@
  * Renders the full-height ZCode-style workspace sidebar on the left edge of the outer shell.
  * Pairs a clean brand header, flat primary actions, expandable search, workspace/thread tree, delete modal, and compact footer.
  */
+
+import type {
+  ThemePreference,
+  Thread,
+  ThreadExportFormat,
+  Workspace,
+} from "@doot/contracts";
 import {
   FolderOpen,
   FolderPlus,
@@ -14,8 +21,6 @@ import {
 } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ThemePreference } from "@/agent/shell";
-import type { Thread, ThreadExportFormat, Workspace } from "@/agent/types";
 import { BrandBadge } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import {

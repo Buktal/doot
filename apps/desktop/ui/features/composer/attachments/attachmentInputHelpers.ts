@@ -3,15 +3,16 @@
  * React Query provider capabilities lookup, FileReader base64 encoding, clipboard extraction,
  * Tauri native OS drag-drop routing, and HTML5 drop-zone listeners.
  */
-import { useQuery } from "@tanstack/react-query";
-import { type RefObject, useEffect, useRef } from "react";
-import { listProviders } from "@/agent/client";
-import { subscribeDragDrop } from "@/agent/shell";
+
 import type {
   ProviderCapabilities,
   TurnAttachmentSource,
   WorkspaceReference,
-} from "@/agent/types";
+} from "@doot/contracts";
+import { useQuery } from "@tanstack/react-query";
+import { type RefObject, useEffect, useRef } from "react";
+import { listProviders } from "@/agent/client";
+import { subscribeDragDrop } from "@/agent/shell";
 import { useSafeQueryClient } from "@/lib/queryClient";
 import { resolveDroppedWorkspacePaths } from "../editor/tokenTriggers";
 

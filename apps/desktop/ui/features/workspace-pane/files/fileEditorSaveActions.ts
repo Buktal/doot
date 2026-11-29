@@ -2,7 +2,7 @@
  * Ordered file save, conflict overwrite, missing-file recreation, batch save, and discard
  * actions composed into the per-workspace multi-file editor store.
  */
-import type { WriteWorkspaceFileRequest } from "@/agent/types";
+import type { WriteWorkspaceFileRequest } from "@doot/contracts";
 import { clearCodeMirrorBuffer } from "./codeMirrorBufferRegistry";
 import {
   parseFileSaveError,

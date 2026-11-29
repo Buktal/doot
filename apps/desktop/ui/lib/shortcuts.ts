@@ -2,7 +2,7 @@
  * Central registry for application-level keyboard shortcuts required by DESIGN.md.
  * Every shortcut check skips active IME composition so CJK input is never intercepted.
  */
-import type { HostPlatform } from "@/agent/shell";
+import type { HostPlatform } from "@doot/contracts";
 
 export type ShortcutId =
   | "new-task"

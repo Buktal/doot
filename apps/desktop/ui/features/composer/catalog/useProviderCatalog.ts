@@ -4,10 +4,14 @@
  * caches snapshots via `@tanstack/react-query` (`staleTime: 5 min`, bounded `gcTime`), and preserves
  * previous non-empty models/commands during refresh or failure.
  */
+
+import type {
+  ProviderCatalogSnapshot,
+  ProviderSettings,
+} from "@doot/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import { listProviderCatalog } from "@/agent/client";
-import type { ProviderCatalogSnapshot, ProviderSettings } from "@/agent/types";
 import {
   clearFallbackQueryClient,
   useSafeQueryClient,

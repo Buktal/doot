@@ -535,26 +535,7 @@ pub async fn agent_export_thread(
     })
 }
 
-/// Deserializes a JSON field distinguishing omitted (`None`), explicit `null` (`Some(None)`), and value (`Some(Some(T))`).
-fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
-where
-    T: serde::Deserialize<'de>,
-    D: serde::Deserializer<'de>,
-{
-    serde::Deserialize::deserialize(deserializer).map(Some)
-}
-
-/// Partial execution settings patch for one thread (`apply_on_next_turn`).
-#[derive(Debug, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadExecutionSettingsPatch {
-    #[serde(default)]
-    pub permission_mode: Option<PermissionMode>,
-    #[serde(default, deserialize_with = "deserialize_double_option")]
-    pub model_id: Option<Option<String>>,
-    #[serde(default, deserialize_with = "deserialize_double_option")]
-    pub reasoning_effort: Option<Option<String>>,
-}
+pub use doot_agent_runtime::model::ThreadExecutionSettingsPatch;
 
 /// Updates a thread's persisted permission mode (taking effect on the next submitted turn).
 #[tauri::command]

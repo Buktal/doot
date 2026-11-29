@@ -10,6 +10,7 @@ use std::{
     time::Duration,
 };
 
+pub use doot_agent_runtime::host_contracts::{EXIT_PROMPT_EVENT, EXIT_SETTLING_EVENT};
 use doot_agent_runtime::{
     AgentRuntime, MAX_UNSAVED_EXIT_BUFFERS, diagnostics,
     diagnostics::stage,
@@ -29,12 +30,6 @@ use crate::{
 
 /// Total wall-clock budget for explicit desktop exit before the OS failsafe exits the host.
 pub const EXIT_TOTAL_BUDGET: Duration = Duration::from_secs(15);
-
-/// Event emitted to the main WebView when active turns or pending approvals require exit confirmation.
-pub const EXIT_PROMPT_EVENT: &str = "doot://exit-requested";
-
-/// Event emitted to the main WebView once shutdown begins so the dialog enters non-dismissible settling mode.
-pub const EXIT_SETTLING_EVENT: &str = "doot://exit-settling";
 
 const PHASE_IDLE: u8 = 0;
 const PHASE_PROMPTING: u8 = 1;

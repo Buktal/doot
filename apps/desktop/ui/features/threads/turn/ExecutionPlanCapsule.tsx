@@ -3,10 +3,11 @@
  * Hidden when a thread has no plan, collapses text on narrow panes while keeping icon + tabular count,
  * and automatically scrolls to the active in_progress step whenever opened.
  */
+
+import type { ExecutionPlan } from "@doot/contracts";
 import { ArrowRight, CheckCircle2, Circle, ListTodo } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ExecutionPlan } from "@/agent/types";
 import {
   Popover,
   PopoverContent,

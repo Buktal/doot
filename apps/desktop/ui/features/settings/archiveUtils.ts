@@ -2,7 +2,7 @@
  * Pure grouping, filtering, and timestamp formatting utilities for Archive Management.
  * Kept React-free so workspace grouping, sorting, and option derivation stay directly unit-testable.
  */
-import type { ArchivedThreadSort, Thread, Workspace } from "@/agent/types";
+import type { ArchivedThreadSort, Thread, Workspace } from "@doot/contracts";
 
 export interface ArchiveWorkspaceGroup {
   key: string;

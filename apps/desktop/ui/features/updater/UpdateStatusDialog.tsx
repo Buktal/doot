@@ -3,6 +3,8 @@
  * streaming download progress, retryable error details with Doot Error ID, Linux `.deb` fallback links,
  * and safe-exit confirmation when active Agent turns or pending approvals are present.
  */
+
+import type { DesktopUpdateState } from "@doot/contracts";
 import {
   AlertTriangle,
   CalendarDays,
@@ -14,7 +16,6 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { openExternalUrl } from "@/agent/shell";
-import type { DesktopUpdateState } from "@/agent/types";
 import { BrandBadge } from "@/components/BrandMark";
 import { MarkdownContent } from "@/components/markdown/MarkdownContent";
 import { Badge } from "@/components/ui/badge";

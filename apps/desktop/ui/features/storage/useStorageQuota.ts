@@ -2,6 +2,13 @@
  * React Query hooks for live SQLite history storage quota status and single-thread export actions.
  * Keeps UI banners, settings cards, and composer gates synchronized with Rust runtime events.
  */
+
+import type {
+  StorageQuotaStatus,
+  Thread,
+  ThreadExportFormat,
+  ThreadExportResult,
+} from "@doot/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -10,12 +17,6 @@ import {
   getStorageQuota,
   subscribeStorageQuota,
 } from "@/agent/client";
-import type {
-  StorageQuotaStatus,
-  Thread,
-  ThreadExportFormat,
-  ThreadExportResult,
-} from "@/agent/types";
 import { useShellStore } from "@/features/shell/shellStore";
 import { extractErrorMessage } from "@/lib/utils";
 

@@ -2,9 +2,8 @@
  * Bridges the React lifecycle to the desktop host using startup.rs as the contract source.
  * Only categories cross IPC. Exception messages and stacks stay out of local diagnostics.
  */
+import type { UiFailure } from "@doot/contracts";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-
-type UiFailure = "render" | "recoverable" | "script" | "unhandled_rejection";
 
 const reported = new Set<UiFailure>();
 

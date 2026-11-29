@@ -7,12 +7,12 @@
  * - Clean seams for Tickets #74 (silent reload, conflict, path change, open/dirty paths) and #75 (UnsavedFileBufferSummary, saveAllDirtyTabs)
  */
 import { describe, expect, test } from "bun:test";
-import { WORKSPACE_PREVIEW_MAX_BYTES } from "@/agent/client";
-import type {
-  WorkspaceFilePreview,
-  WorkspaceFileWriteResult,
-  WriteWorkspaceFileRequest,
-} from "@/agent/types";
+import {
+  WORKSPACE_PREVIEW_MAX_BYTES,
+  type WorkspaceFilePreview,
+  type WorkspaceFileWriteResult,
+  type WriteWorkspaceFileRequest,
+} from "@doot/contracts";
 import {
   MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE,
   MAX_OPEN_FILE_TABS_PER_WORKSPACE,

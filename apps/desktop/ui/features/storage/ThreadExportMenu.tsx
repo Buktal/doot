@@ -2,9 +2,10 @@
  * Reusable single-thread export trigger menu offering Markdown (`.md`) and JSON (`.json`) formats.
  * Used across the thread title bar, archived banner, quota read-only dock, and archive management rows.
  */
+
+import type { Thread } from "@doot/contracts";
 import { Download, FileCode2, FileText } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { Thread } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,

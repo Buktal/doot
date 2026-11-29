@@ -4,6 +4,12 @@
  * auto-check updates switch, manual update check status & retry, Linux `.deb` download guidance,
  * and local log access.
  */
+
+import {
+  DEFAULT_RELEASES_PAGE_URL,
+  type DesktopUpdateState,
+  type HostInfo,
+} from "@doot/contracts";
 import {
   ArrowDownToLine,
   Bug,
@@ -16,9 +22,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { DEFAULT_RELEASES_PAGE_URL } from "@/agent/runtimeConstants";
-import { type HostInfo, isDesktopHost, openExternalUrl } from "@/agent/shell";
-import type { DesktopUpdateState } from "@/agent/types";
+import { isDesktopHost, openExternalUrl } from "@/agent/shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";

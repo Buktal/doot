@@ -3,7 +3,7 @@
  * watcher event deduplication, sequential search-reveal ancestor expansion, and Material icon matching.
  */
 import { describe, expect, test } from "bun:test";
-import type { WorkspaceDirectoryListing } from "@/agent/types";
+import type { WorkspaceDirectoryListing } from "@doot/contracts";
 import {
   applyDirectoryError,
   applyDirectoryListing,

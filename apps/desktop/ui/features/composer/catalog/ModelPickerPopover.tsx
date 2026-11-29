@@ -4,14 +4,15 @@
  * stay interactive, supports on-demand catalog fetching via React Query with explicit Refresh + Retry,
  * and registers `Mod+M` (open/toggle) and `Mod+T` (cycle effort) with IME composition protection.
  */
-import { ChevronDown, Cpu } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
+
 import type {
   ModelInfo,
   ProviderCatalogSnapshot,
   ProviderSettings,
-} from "@/agent/types";
+} from "@doot/contracts";
+import { ChevronDown, Cpu } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Popover,
   PopoverContent,

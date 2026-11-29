@@ -2,9 +2,10 @@
  * Restrained ZCode-style TitleBar update indicator pill rendered only when an update is
  * available, actively downloading, or downloaded and verified for restart.
  */
+
+import type { DesktopUpdateState } from "@doot/contracts";
 import { ArrowDownToLine, LoaderCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { DesktopUpdateState } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,

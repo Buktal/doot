@@ -2,8 +2,9 @@
  * Resolves and applies the active light/dark theme class on documentElement.
  * Keeps system theme synchronized with prefers-color-scheme changes and exposes a reactive hook for components.
  */
+
+import type { ThemePreference } from "@doot/contracts";
 import { useEffect, useState } from "react";
-import type { ThemePreference } from "@/agent/shell";
 
 export type ResolvedThemeMode = "light" | "dark";
 

@@ -6,6 +6,8 @@
  * is mounted. Releases OS watches cleanly when no workspace is active or neither the mounted file
  * tree nor open/dirty tabs require watching.
  */
+
+import type { WorkspaceDirectoriesChangedEvent } from "@doot/contracts";
 import { useEffect } from "react";
 import type { StoreApi } from "zustand";
 import {
@@ -13,7 +15,6 @@ import {
   watchWorkspaceDirectories,
 } from "@/agent/client";
 import { threadProjectionStore } from "@/agent/projection";
-import type { WorkspaceDirectoriesChangedEvent } from "@/agent/types";
 import type { WorkspaceFileEditorStoreState } from "./fileEditorModel";
 import { useWorkspaceFileEditorStore } from "./fileEditorStore";
 import {

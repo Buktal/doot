@@ -2,9 +2,10 @@
  * Pure in-memory Zustand store managing per-scope staged composer attachments with concurrency-2 scheduling,
  * cancellation cleanup, one-click retry, bounded 64-scope LRU retention, and Home-to-Thread failure handoff.
  */
+
+import type { TurnAttachmentSource } from "@doot/contracts";
 import { create } from "zustand";
 import { cancelStagedAttachment, stageAttachment } from "@/agent/client";
-import type { TurnAttachmentSource } from "@/agent/types";
 import {
   extractErrorMessage,
   MAX_CACHED_THREADS,

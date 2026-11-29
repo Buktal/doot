@@ -3,10 +3,14 @@
  * Pairs a grouped left instance rail (5 built-ins + clones, Custom ACP) with the keyed ProviderDetailSection,
  * Add Provider Instance dialog (enforcing the 64-instance cap), and Delete confirmation modal.
  */
+
+import type {
+  ProviderInstanceConfig,
+  UpdateProviderInstanceInput,
+} from "@doot/contracts";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ProviderInstanceConfig } from "@/agent/types";
 import { ToggleSwitch } from "@/components/ToggleSwitch";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -44,7 +48,7 @@ export interface ProviderSetupPanelViewProps {
   onOpenAddDialog: () => void;
   onRecheck: (instanceId: string) => Promise<void>;
   onUpdate: (
-    input: import("@/agent/types").UpdateProviderInstanceInput,
+    input: UpdateProviderInstanceInput,
   ) => Promise<ProviderInstanceConfig | null>;
   onSetDefault: (instanceId: string) => Promise<void>;
   onRequestDelete: (instance: ProviderInstanceConfig) => void;

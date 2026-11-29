@@ -2,30 +2,31 @@
  * Holds top-level desktop shell state: view mode, active workspace/thread selection, ephemeral in-memory drafts, settings mirror, and errors.
  * All persistence and host calls delegate exclusively through apps/desktop/ui/agent/shell.ts.
  */
+
+import type {
+  CreateProviderInstanceInput,
+  DesktopSettings,
+  DesktopSettingsPatch,
+  HostInfo,
+  LanguagePreference,
+  PermissionMode,
+  ProviderInstanceConfig,
+  ThemePreference,
+  UpdateProviderInstanceInput,
+} from "@doot/contracts";
 import { create } from "zustand";
 import {
   applySettingsPatch,
   createProviderInstance as createHostProviderInstance,
   DEFAULT_DESKTOP_SETTINGS,
-  type DesktopSettings,
-  type DesktopSettingsPatch,
   deleteProviderInstance as deleteHostProviderInstance,
   getDesktopSettings,
   getHostInfo,
-  type HostInfo,
-  type LanguagePreference,
   openLocalLogDir,
   setDefaultProviderInstance as setHostDefaultProviderInstance,
-  type ThemePreference,
   updateDesktopSettings,
   updateProviderInstance as updateHostProviderInstance,
 } from "@/agent/shell";
-import type {
-  CreateProviderInstanceInput,
-  PermissionMode,
-  ProviderInstanceConfig,
-  UpdateProviderInstanceInput,
-} from "@/agent/types";
 import { useComposerAttachmentStore } from "@/features/composer";
 import { applyLanguagePreference } from "@/lib/i18n";
 import { applyThemePreference } from "@/lib/theme";

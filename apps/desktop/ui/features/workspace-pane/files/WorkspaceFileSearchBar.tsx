@@ -2,11 +2,12 @@
  * Workspace path search bar with debounced `searchWorkspaceFiles` lookup, CJK IME safety,
  * keyboard Up/Down/Enter/Escape navigation, and instant tree reveal + preview opening.
  */
+
+import type { Workspace, WorkspaceFileEntry } from "@doot/contracts";
 import { Search, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { searchWorkspaceFiles } from "@/agent/client";
-import type { Workspace, WorkspaceFileEntry } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";

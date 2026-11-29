@@ -4,11 +4,12 @@
  * Material file icons, semantic Git status badges, `+N / -M` counters, inline single-file
  * stage/unstage buttons, and right-click context menus.
  */
+
+import type { GitChangeEntry, GitDiffScope } from "@doot/contracts";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Copy, FolderOpen, FolderTree, Minus, Plus } from "lucide-react";
 import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { GitChangeEntry, GitDiffScope } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
   ContextMenu,

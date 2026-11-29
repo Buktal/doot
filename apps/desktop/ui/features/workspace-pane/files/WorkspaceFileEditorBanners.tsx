@@ -4,6 +4,8 @@
  * - Over-2 MiB read-only info banner with explicit external-app open CTA (`2 MiB < size <= 8 MiB`)
  * - Recoverable save failure banner displaying sanitized copy, traceable Doot Error ID, and Retry CTA
  */
+
+import { WORKSPACE_EDIT_MAX_BYTES } from "@doot/contracts";
 import {
   AlertCircle,
   AlertTriangle,
@@ -13,7 +15,6 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { WORKSPACE_EDIT_MAX_BYTES } from "@/agent/client";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { FileEditorNotice, FileSaveErrorInfo } from "./fileEditorModel";

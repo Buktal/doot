@@ -1,8 +1,9 @@
 /**
  * Renders a `material-icon-theme` SVG icon for a workspace file or directory with Lucide fallback.
  */
+
+import type { WorkspaceReferenceKind } from "@doot/contracts";
 import { File, Folder, FolderOpen } from "lucide-react";
-import type { WorkspaceReferenceKind } from "@/agent/types";
 import { useResolvedThemeMode } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { useMaterialFileIconUrl } from "./materialFileIcons";

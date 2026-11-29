@@ -3,16 +3,17 @@
  * Manages ancestor path resolution, bounded expanded-directory watch lists, deduplicated watcher
  * refreshes, hierarchical node assembly, Git status styling, and sequential search-reveal expansion.
  */
-import type {
-  WorkspaceDirectoryEntry,
-  WorkspaceDirectoryListing,
-} from "@/agent/types";
+import {
+  MAX_WATCHED_DIRS,
+  type WorkspaceDirectoryEntry,
+  type WorkspaceDirectoryListing,
+} from "@doot/contracts";
 
 /** Data attribute tagging the directory expand/collapse chevron button inside tree rows. */
 export const TREE_CHEVRON_DATA_ATTR = "data-tree-chevron";
 
-/** Maximum number of expanded directories watched simultaneously (mirrors Rust `MAX_WATCHED_DIRS`). */
-export const MAX_WATCHED_EXPANDED_DIRS = 64;
+/** Maximum number of expanded directories watched simultaneously (from Rust `MAX_WATCHED_DIRS`). */
+export const MAX_WATCHED_EXPANDED_DIRS = MAX_WATCHED_DIRS;
 
 /** Optional Git working-tree status badge color classification for file tree rows. */
 export type GitFileStatusKind =

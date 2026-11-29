@@ -2,6 +2,8 @@
  * Renders the top workspace selector, branch/folder status indicator, and setup/notice CTA
  * inside the outer composer tray of `HomeView`.
  */
+
+import type { Workspace } from "@doot/contracts";
 import {
   AlertTriangle,
   ArrowRight,
@@ -14,7 +16,6 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { Workspace } from "@/agent/types";
 import {
   DropdownMenu,
   DropdownMenuContent,

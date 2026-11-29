@@ -3,12 +3,13 @@
 
 use std::sync::Arc;
 
-use doot_agent_runtime::{
-    AgentRuntime,
-    model::{PermissionMode, TerminalShellInfo},
-    normalize_terminal_shell_input, resolve_terminal_shell, strip_outer_quotes,
+pub use doot_agent_runtime::host_contracts::{
+    DesktopSettingsPatch, HostInfo, HostPlatform, ProviderDefaultsPatch, ProviderPathPatch,
 };
-use serde::{Deserialize, Serialize};
+use doot_agent_runtime::{
+    AgentRuntime, model::TerminalShellInfo, normalize_terminal_shell_input, resolve_terminal_shell,
+    strip_outer_quotes,
+};
 use tauri::{Manager, State, Theme, WebviewWindow, window::Color};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_opener::OpenerExt;
@@ -18,75 +19,13 @@ use uuid::Uuid;
 use crate::{
     ipc::ipc_error,
     local_logs::LocalLogs,
-    settings::{DesktopSettings, LanguagePreference, SettingsStore, ThemePreference},
+    settings::{DesktopSettings, SettingsStore, ThemePreference},
     startup::require_main_window,
 };
 
 // Matches --sidebar tokens in apps/desktop/ui/App.css (#f0f0f0 light / #202020 dark) for zero-flash window creation.
 const LIGHT_SHELL_BG: Color = Color(240, 240, 240, 255);
 const DARK_SHELL_BG: Color = Color(32, 32, 32, 255);
-
-/// Single-provider executable path update sent from the UI to persist or reset a CLI override.
-/// Passing `None` or a blank string removes the custom override and returns to PATH auto-detection.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderPathPatch {
-    pub provider: String,
-    pub executable_path: Option<String>,
-}
-
-/// Deserializes a JSON field distinguishing omitted (`None`), explicit `null` (`Some(None)`), and value (`Some(Some(T))`).
-fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
-where
-    T: Deserialize<'de>,
-    D: serde::Deserializer<'de>,
-{
-    Deserialize::deserialize(deserializer).map(Some)
-}
-
-/// Per-provider last successful turn defaults updated only after a turn submits cleanly.
-/// Supports both explicit JSON `null` (`Some(None)`) and legacy `clear*` booleans to reset seeds back to default.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderDefaultsPatch {
-    pub provider: String,
-    pub last_permission_mode: Option<PermissionMode>,
-    #[serde(default, deserialize_with = "deserialize_double_option")]
-    pub last_model_id: Option<Option<String>>,
-    #[serde(default, deserialize_with = "deserialize_double_option")]
-    pub last_reasoning_effort: Option<Option<String>>,
-    #[serde(default)]
-    pub clear_model_id: bool,
-    #[serde(default)]
-    pub clear_reasoning_effort: bool,
-}
-
-/// Partial update sent by the UI when the user changes preferences or provider CLI overrides.
-/// Only desktop shell fields are accepted; window geometry is tracked exclusively by the host.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DesktopSettingsPatch {
-    pub theme: Option<ThemePreference>,
-    pub language: Option<LanguagePreference>,
-    pub provider_path: Option<ProviderPathPatch>,
-    pub provider_defaults: Option<ProviderDefaultsPatch>,
-    pub default_provider: Option<String>,
-    pub default_provider_instance_id: Option<String>,
-    pub onboarding_dismissed: Option<bool>,
-    #[serde(default, deserialize_with = "deserialize_double_option")]
-    pub terminal_shell: Option<Option<String>>,
-    pub auto_check_updates: Option<bool>,
-}
-
-/// Read-only host diagnostics metadata surfaced in Settings and the About dialog.
-/// Keeps log directory ownership on the host so the renderer never passes arbitrary paths.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HostInfo {
-    pub version: String,
-    pub platform: &'static str,
-    pub log_dir: Option<String>,
-}
 
 /// Returns the current persisted desktop shell settings to the main WebView.
 #[tauri::command]
@@ -245,7 +184,7 @@ pub fn shell_host_info(window: WebviewWindow) -> Result<HostInfo, &'static str> 
         .map(|path| path.to_string_lossy().into_owned());
     Ok(HostInfo {
         version: app.package_info().version.to_string(),
-        platform: host_platform(),
+        platform: HostPlatform::current(),
         log_dir,
     })
 }
@@ -460,19 +399,10 @@ pub fn first_frame_theme_script(preference: ThemePreference) -> String {
     )
 }
 
-/// Returns the normalized platform key mirrored by apps/desktop/ui/agent/shell.ts.
-fn host_platform() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "macos"
-    } else if cfg!(target_os = "linux") {
-        "linux"
-    } else {
-        "windows"
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use doot_agent_runtime::model::PermissionMode;
+
     use super::*;
 
     /// Verifies each theme preference generates a deterministic pre-paint initialization script.

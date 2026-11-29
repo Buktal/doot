@@ -5,6 +5,7 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
+import type { DesktopUpdateState, HostInfo } from "@doot/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -13,12 +14,7 @@ import {
   resetPreviewSettings,
   setPreviewUpdateSettingsHandler,
 } from "@/agent/preview";
-import {
-  DEFAULT_DESKTOP_SETTINGS,
-  getDesktopSettings,
-  type HostInfo,
-} from "@/agent/shell";
-import type { DesktopUpdateState } from "@/agent/types";
+import { DEFAULT_DESKTOP_SETTINGS, getDesktopSettings } from "@/agent/shell";
 import { Dialog } from "@/components/ui/dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AboutDialogBody } from "@/features/shell/AboutDialog";

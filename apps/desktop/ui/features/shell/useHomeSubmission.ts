@@ -3,15 +3,16 @@
  * pre-submit `@` reference validation, idempotent dispatch, failure handoff to ThreadView,
  * and post-submit provider execution default persistence.
  */
-import { type MutableRefObject, type RefObject, useCallback } from "react";
-import { useTranslation } from "react-i18next";
-import { sendTurn } from "@/agent/client";
+
 import type {
   PermissionMode,
   Thread,
   Workspace,
   WorkspaceReference,
-} from "@/agent/types";
+} from "@doot/contracts";
+import { type MutableRefObject, type RefObject, useCallback } from "react";
+import { useTranslation } from "react-i18next";
+import { sendTurn } from "@/agent/client";
 import {
   type ComposerEditorHandle,
   type ComposerRichDraftPayload,

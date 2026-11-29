@@ -5,11 +5,6 @@
  * and local commit dialog scope + T3Code draft preservation on failure.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  resetPreviewGitState,
-  resetPreviewRuntimeData,
-  seedPreviewGitState,
-} from "@/agent/preview";
 import type {
   GitBranchListResult,
   GitBranchMutationResult,
@@ -17,7 +12,12 @@ import type {
   GitCommitRequest,
   GitCommitResult,
   GitStatusSnapshot,
-} from "@/agent/types";
+} from "@doot/contracts";
+import {
+  resetPreviewGitState,
+  resetPreviewRuntimeData,
+  seedPreviewGitState,
+} from "@/agent/preview";
 import {
   createGitWorkflowStore,
   type GitWorkflowTransport,

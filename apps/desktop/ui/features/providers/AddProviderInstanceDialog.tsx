@@ -2,14 +2,15 @@
  * Modal dialog for adding a new Provider Instance (multi-account built-in, remote OpenCode,
  * or Generic ACP local command) while enforcing the 64-instance ceiling with explicit guidance.
  */
-import { AlertCircle, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useTranslation } from "react-i18next";
+
 import type {
   CreateProviderInstanceInput,
   ProviderAccentColor,
   ProviderDriverKind,
-} from "@/agent/types";
+} from "@doot/contracts";
+import { AlertCircle, Plus, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,

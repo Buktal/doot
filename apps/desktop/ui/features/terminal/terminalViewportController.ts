@@ -3,13 +3,14 @@
  * snapshot replay `onData` suppression, slow-consumer `resyncRequired` re-attachment,
  * and drag-throttled/deduplicated/serialized `fitAddon.fit()` + PTY resize IPC.
  */
-import { TERMINAL_MIN_COLS, TERMINAL_MIN_ROWS } from "@/agent/client";
+import {
+  TERMINAL_MIN_COLS,
+  TERMINAL_MIN_ROWS,
+  type TerminalSessionInfo,
+  type TerminalSnapshot,
+  type TerminalStreamEvent,
+} from "@doot/contracts";
 import type { TerminalAttachmentHandle } from "@/agent/transport";
-import type {
-  TerminalSessionInfo,
-  TerminalSnapshot,
-  TerminalStreamEvent,
-} from "@/agent/types";
 import {
   evaluateTerminalKeyEvent,
   openTerminalWebLink,

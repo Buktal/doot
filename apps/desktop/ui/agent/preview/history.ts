@@ -5,8 +5,10 @@
 import {
   HISTORY_PAGE_MAX_BYTES,
   HISTORY_PAGE_MAX_TURNS,
-} from "../runtimeConstants";
-import type { HistoryPageDirection, ThreadHistoryPage, Turn } from "../types";
+  type HistoryPageDirection,
+  type ThreadHistoryPage,
+  type Turn,
+} from "@doot/contracts";
 
 export { HISTORY_PAGE_MAX_BYTES, HISTORY_PAGE_MAX_TURNS };
 

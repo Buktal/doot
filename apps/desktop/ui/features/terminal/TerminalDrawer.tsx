@@ -2,10 +2,11 @@
  * ZCode-style bottom integrated terminal drawer composing `TerminalTabBar`,
  * `TerminalStatusBanner`, and `TerminalViewport` for the active workspace.
  */
+
+import type { Workspace } from "@doot/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { StoreApi, UseBoundStore } from "zustand";
-import type { Workspace } from "@/agent/types";
 import { useShellStore } from "@/features/shell/shellStore";
 import {
   TerminalEmptyBody,

@@ -2,53 +2,48 @@
  * Tauri IPC adapter implementing `AgentTransport`.
  * Encapsulates all `@tauri-apps/api` runtime invocations and channel subscriptions.
  */
+import {
+  type BatchDeleteThreadsResult,
+  type BatchThreadDeletePreview,
+  type DeleteThreadResult,
+  GIT_CHANGED_EVENT,
+  type GitBranchListResult,
+  type GitBranchMutationResult,
+  type GitChangedEvent,
+  type GitCommitResult,
+  type GitDiffResult,
+  type GitStatusSnapshot,
+  type ProviderCatalogSnapshot,
+  type ProviderDescription,
+  type ProviderStatus,
+  STORAGE_QUOTA_EVENT,
+  type StagedAttachment,
+  type StorageQuotaStatus,
+  type StreamMessage,
+  type TerminalSessionInfo,
+  type TerminalSnapshot,
+  type TerminalStreamEvent,
+  type Thread,
+  type ThreadDeletePreview,
+  type ThreadExecutionSettingsPatch,
+  type ThreadExportResult,
+  type ThreadHistoryPage,
+  type ThreadSearchResponse,
+  type ThreadSnapshot,
+  type TurnItemDetail,
+  WORKSPACE_DIRS_CHANGED_EVENT,
+  type Workspace,
+  type WorkspaceDirectoriesChangedEvent,
+  type WorkspaceDirectoryListing,
+  type WorkspaceFilePreview,
+  type WorkspaceFileSearchResponse,
+  type WorkspaceFileWriteResult,
+  type WorkspaceReferenceValidation,
+} from "@doot/contracts";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { AgentTransport } from "../transport";
-import type {
-  BatchDeleteThreadsResult,
-  BatchThreadDeletePreview,
-  DeleteThreadResult,
-  GitBranchListResult,
-  GitBranchMutationResult,
-  GitChangedEvent,
-  GitCommitResult,
-  GitDiffResult,
-  GitStatusSnapshot,
-  ProviderCatalogSnapshot,
-  ProviderDescription,
-  ProviderStatus,
-  StagedAttachment,
-  StorageQuotaStatus,
-  StreamMessage,
-  TerminalSessionInfo,
-  TerminalSnapshot,
-  TerminalStreamEvent,
-  Thread,
-  ThreadDeletePreview,
-  ThreadExportResult,
-  ThreadHistoryPage,
-  ThreadSearchResponse,
-  ThreadSnapshot,
-  TurnItemDetail,
-  Workspace,
-  WorkspaceDirectoriesChangedEvent,
-  WorkspaceDirectoryListing,
-  WorkspaceFilePreview,
-  WorkspaceFileSearchResponse,
-  WorkspaceFileWriteResult,
-  WorkspaceReferenceValidation,
-} from "../types";
 import { createTerminalAckBatcher } from "./terminalAckBatcher";
-
-/** Host event emitted when SQLite history storage quota metrics change. */
-const STORAGE_QUOTA_EVENT = "doot://storage-quota-changed";
-
-/** Host event emitted when watched expanded workspace directories change on disk. */
-const WORKSPACE_DIRS_CHANGED_EVENT = "doot://workspace-dirs-changed";
-
-/** Host event emitted when watched Git metadata directories detect a debounced change. */
-const GIT_CHANGED_EVENT = "doot://git-changed";
 
 // Validates a WorkspaceDirectoriesChangedEvent payload delivered across the Tauri host event seam.
 function isWorkspaceDirectoriesChangedEvent(
@@ -181,7 +176,7 @@ export const tauriAgentAdapter: AgentTransport = {
       permissionMode: params.permissionMode,
     }),
   setThreadExecutionSettings: (params) => {
-    const patch: Record<string, unknown> = {};
+    const patch: ThreadExecutionSettingsPatch = {};
     if (params.permissionMode !== undefined) {
       patch.permissionMode = params.permissionMode;
     }

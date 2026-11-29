@@ -12,8 +12,11 @@ use std::{
 
 use doot_adapters::builtin_adapters;
 use doot_agent_runtime::diagnostics::stage;
+pub use doot_agent_runtime::host_contracts::UiFailure;
+use doot_agent_runtime::host_contracts::{
+    GIT_CHANGED_EVENT, STORAGE_QUOTA_EVENT, WORKSPACE_DIRS_CHANGED_EVENT,
+};
 use doot_agent_runtime::{AgentRuntime, diagnostics};
-use serde::Deserialize;
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, path::BaseDirectory,
 };
@@ -38,9 +41,6 @@ use crate::{
 };
 
 pub(crate) const MAIN_WINDOW: &str = "main";
-const STORAGE_QUOTA_EVENT: &str = "doot://storage-quota-changed";
-const WORKSPACE_DIRS_CHANGED_EVENT: &str = "doot://workspace-dirs-changed";
-const GIT_CHANGED_EVENT: &str = "doot://git-changed";
 const DATABASE_FILE_NAME: &str = "agent.sqlite3";
 const UI_TIMEOUT: Duration = Duration::from_secs(20);
 const WAITING: u8 = 0;
@@ -93,16 +93,6 @@ impl Startup {
             }
         }
     }
-}
-
-/// Accepts only known categories from the React root and browser error handlers.
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UiFailure {
-    Render,
-    Recoverable,
-    Script,
-    UnhandledRejection,
 }
 
 /// Describes one host failure for diagnostics records and native prompts.
@@ -366,14 +356,14 @@ fn build_main_window(
 // Installs the native macOS menu bar (including standard Edit shortcuts) and forwards actions to the main window.
 #[cfg(target_os = "macos")]
 fn install_macos_menu(app: &AppHandle) {
+    use doot_agent_runtime::host_contracts::{MENU_ACTION_EVENT, MenuAction};
     use tauri::{
         Emitter,
         menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     };
-    const MENU_ACTION_EVENT: &str = "doot://menu-action";
-    const ACTION_ABOUT: &str = "open-about";
-    const ACTION_SETTINGS: &str = "open-settings";
-    const ACTION_TOGGLE_SIDEBAR: &str = "toggle-sidebar";
+    const ACTION_ABOUT: &str = MenuAction::OpenAbout.as_str();
+    const ACTION_SETTINGS: &str = MenuAction::OpenSettings.as_str();
+    const ACTION_TOGGLE_SIDEBAR: &str = MenuAction::ToggleSidebar.as_str();
     const ACTION_QUIT: &str = "quit-app";
 
     let english = matches!(

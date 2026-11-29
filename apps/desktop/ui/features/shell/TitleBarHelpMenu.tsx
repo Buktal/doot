@@ -2,6 +2,8 @@
  * ZCode-style TitleBar Help dropdown menu aggregating documentation, GitHub feedback links,
  * offline diagnostics export, update checks, local log folder access, and the About dialog.
  */
+
+import type { DesktopUpdateStatus } from "@doot/contracts";
 import {
   BookOpen,
   Bug,
@@ -14,7 +16,6 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { openExternalUrl } from "@/agent/shell";
-import type { DesktopUpdateStatus } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,

@@ -3,11 +3,12 @@
  * Plain text `@everyone`, emails, or code decorators are not structured references and pass immediately;
  * structured tokens are validated by Rust Runtime before submit and marked red in place on failure.
  */
-import { validateWorkspaceReferences } from "@/agent/client";
+
 import type {
   WorkspaceReference,
   WorkspaceReferenceValidation,
-} from "@/agent/types";
+} from "@doot/contracts";
+import { validateWorkspaceReferences } from "@/agent/client";
 import { normalizeWorkspaceRelativePath } from "./referenceMarkdown";
 
 export interface PreSubmitReferenceValidationParams {

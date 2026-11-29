@@ -2,6 +2,8 @@
  * ZCode-inspired docked multi-question card supporting single-select, multi-select,
  * custom free-text answers, per-question masked sensitive input, draft retention, and verbatim option IDs.
  */
+
+import type { InteractionReply, InteractionRequest } from "@doot/contracts";
 import { cva } from "class-variance-authority";
 import {
   Check,
@@ -14,7 +16,6 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { InteractionReply, InteractionRequest } from "@/agent/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";

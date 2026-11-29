@@ -3,9 +3,10 @@
  */
 import {
   MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
-  RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED,
-} from "../runtimeConstants";
-import type { StageAttachmentInput, StagedAttachment } from "../types";
+  type StageAttachmentInput,
+  type StagedAttachment,
+} from "@doot/contracts";
+import { RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED } from "../runtimeConstants";
 import { currentPreviewQuotaStatus, previewStore } from "./store";
 
 // Infers a simple MIME type from a filename extension for browser-preview attachment staging.

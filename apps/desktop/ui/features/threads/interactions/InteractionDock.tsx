@@ -2,12 +2,13 @@
  * Coordinator docking pending approval and multi-question interaction cards above the composer.
  * Enforces per-request duplicate-click locking, bounded question-draft retention, and graceful stale-request settlement.
  */
+
+import type { InteractionReply, InteractionRequest } from "@doot/contracts";
 import { Info, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { respondInteraction } from "@/agent/client";
 import { threadProjectionStore } from "@/agent/projection";
-import type { InteractionReply, InteractionRequest } from "@/agent/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { extractErrorMessage } from "@/lib/utils";
 import { ApprovalInteractionCard } from "./ApprovalInteractionCard";

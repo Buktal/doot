@@ -11,13 +11,18 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
+import type {
+  InstallerSnapshot,
+  InstallPlan,
+  ProviderCapabilities,
+  ProviderInstanceConfig,
+} from "@doot/contracts";
 import {
   logoutAntigravity,
   refreshAntigravityModels,
   startAntigravityLogin,
   subscribeAntigravityAuthEvents,
 } from "@/agent/antigravityAuth";
-import type { InstallerSnapshot, InstallPlan } from "@/agent/installer";
 import {
   emitPreviewAntigravityAuthEvent,
   emitPreviewProviderAuthChangedEvent,
@@ -31,10 +36,6 @@ import {
   DEFAULT_DESKTOP_SETTINGS,
   subscribeProviderAuthChanged,
 } from "@/agent/shell";
-import type {
-  ProviderCapabilities,
-  ProviderInstanceConfig,
-} from "@/agent/types";
 import { useShellStore } from "@/features/shell/shellStore";
 import { AddProviderInstanceDialogBody } from "./AddProviderInstanceDialog";
 import { DeleteProviderInstanceDialogBody } from "./DeleteProviderInstanceDialog";

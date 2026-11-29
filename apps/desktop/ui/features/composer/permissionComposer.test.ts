@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
+import type { ThreadSnapshot, Turn } from "@doot/contracts";
 import {
   previewCreateThread,
   previewInterruptTurn,
@@ -27,7 +28,6 @@ import {
   getInstanceExecutablePath,
   isRuntimeExitSummary,
 } from "@/agent/shell";
-import type { ThreadSnapshot, Turn } from "@/agent/types";
 import { FullAccessConfirmDialog } from "./FullAccessConfirmDialog";
 import { PermissionModeSelector } from "./PermissionModeSelector";
 import {

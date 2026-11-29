@@ -7,22 +7,22 @@
  * - ZCode-styled `UpdateStatusDialogBody` unsaved-file summary & 3-button footer in zh-CN and en-US
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import {
+  type DesktopUpdateState,
+  type UnsavedFileBufferSummary,
+  WORKSPACE_PREVIEW_MAX_BYTES,
+  type WorkspaceFilePreview,
+  type WorkspaceFileWriteResult,
+} from "@doot/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
-import { WORKSPACE_PREVIEW_MAX_BYTES } from "@/agent/client";
 import {
   resetPreviewUpdaterState,
   seedPreviewUpdateState,
   setPreviewUpdaterHandlers,
 } from "@/agent/preview";
 import { syncUnsavedBuffers } from "@/agent/shell";
-import type {
-  DesktopUpdateState,
-  UnsavedFileBufferSummary,
-  WorkspaceFilePreview,
-  WorkspaceFileWriteResult,
-} from "@/agent/types";
 import { Dialog } from "@/components/ui/dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useShellStore } from "@/features/shell/shellStore";

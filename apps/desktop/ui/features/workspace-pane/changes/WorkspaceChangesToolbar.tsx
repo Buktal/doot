@@ -1,6 +1,8 @@
 /**
  * Top source-switcher toolbar and status/error banners for `WorkspaceChangesPane`.
  */
+
+import type { GitDiffScope } from "@doot/contracts";
 import {
   AlertCircle,
   GitCommitHorizontal,
@@ -11,7 +13,6 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { GitDiffScope } from "@/agent/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";

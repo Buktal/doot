@@ -2,7 +2,7 @@
  * In-memory browser-preview Git repository simulator and unit-test seeding helpers.
  * Mirrors the desktop Tauri Git IPC contract for browser preview and `bun test` suites.
  */
-import { isTauri } from "@tauri-apps/api/core";
+
 import type {
   GitBranchListResult,
   GitBranchMutationResult,
@@ -15,7 +15,8 @@ import type {
   GitLocalBranch,
   GitStatusSnapshot,
   GitStatusSummary,
-} from "../types";
+} from "@doot/contracts";
+import { isTauri } from "@tauri-apps/api/core";
 import { previewStore } from "./store";
 
 const PREVIEW_GIT_DIFF_LIMIT_BYTES = 8 * 1024 * 1024;

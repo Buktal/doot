@@ -2,6 +2,7 @@
  * Unit tests for Ticket #31 storage quota formatting, error detection, and preview export helpers.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import type { StorageQuotaStatus, ThreadSnapshot } from "@doot/contracts";
 import {
   createThread,
   deleteThread,
@@ -16,7 +17,6 @@ import {
   seedPreviewRuntimeData,
   seedPreviewStorageQuota,
 } from "@/agent/preview";
-import type { StorageQuotaStatus, ThreadSnapshot } from "@/agent/types";
 import {
   computeStorageUsagePercent,
   DEFAULT_HISTORY_QUOTA_BYTES,

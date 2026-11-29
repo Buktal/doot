@@ -3,23 +3,21 @@
  * keyboard navigation stepping, shellStore jump staging, and race-free cross-page anchor jumps.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import {
+  SEARCH_MAX_RESULTS,
+  SEARCH_SNIPPET_MAX_CHARS,
+  type StreamMessage,
+  type Thread,
+  type ThreadHistoryPage,
+  type ThreadSnapshot,
+  type Turn,
+  type Workspace,
+} from "@doot/contracts";
 import { searchPreviewThreads } from "@/agent/preview";
 import {
   createThreadProjectionStore,
   type ThreadStreamTransport,
 } from "@/agent/projection";
-import {
-  SEARCH_MAX_RESULTS,
-  SEARCH_SNIPPET_MAX_CHARS,
-} from "@/agent/runtimeConstants";
-import type {
-  StreamMessage,
-  Thread,
-  ThreadHistoryPage,
-  ThreadSnapshot,
-  Turn,
-  Workspace,
-} from "@/agent/types";
 import { useShellStore } from "./shellStore";
 import {
   buildSearchHighlightSegments,

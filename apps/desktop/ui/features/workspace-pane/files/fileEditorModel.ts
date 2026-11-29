@@ -3,19 +3,19 @@
  * and structured Doot Error ID parsing for the multi-file workspace editor store and UI.
  */
 import {
+  type UnsavedFileBufferSummary,
   WORKSPACE_EDIT_MAX_BYTES,
+  type WorkspaceFileConflictDiskContent,
+  type WorkspaceFilePathChangeReason,
+  type WorkspaceFilePreview,
+  type WorkspaceFileWriteResult,
+  type WorkspaceLineEnding,
+  type WriteWorkspaceFileRequest,
+} from "@doot/contracts";
+import {
   WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
   WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
 } from "@/agent/client";
-import type {
-  UnsavedFileBufferSummary,
-  WorkspaceFileConflictDiskContent,
-  WorkspaceFilePathChangeReason,
-  WorkspaceFilePreview,
-  WorkspaceFileWriteResult,
-  WorkspaceLineEnding,
-  WriteWorkspaceFileRequest,
-} from "@/agent/types";
 import { stripStructuredErrorCode } from "@/lib/utils";
 import {
   classifyWorkspaceFilePreview,

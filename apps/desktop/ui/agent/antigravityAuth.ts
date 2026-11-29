@@ -1,33 +1,19 @@
 /**
  * Desktop IPC facade for Google Antigravity in-app OAuth login, cancellation, logout,
  * and explicit per-model catalog refresh.
- * Mirrors `apps/desktop/src-tauri/src/antigravity_auth.rs` event and command contracts
- * and delegates through the shared `ShellTransport` seam.
+ * Consumes single-source contracts from `@doot/contracts` and delegates through `ShellTransport`.
  */
+import type {
+  AntigravityAuthEvent,
+  AntigravityLoginStartResult,
+  ProviderAuthStatus,
+  ProviderCatalogSnapshot,
+} from "@doot/contracts";
 import { isTauri } from "@tauri-apps/api/core";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { previewShellAdapter } from "./preview";
 import { tauriShellAdapter } from "./tauri/shellAdapter";
 import type { ShellTransport } from "./transport";
-import type { ProviderAuthStatus, ProviderCatalogSnapshot } from "./types";
-
-/** Tauri event channel emitted by `antigravity_auth.rs` during in-app OAuth login. */
-export const ANTIGRAVITY_AUTH_EVENT = "doot://antigravity-auth-event";
-
-/** Immediate result returned when an Antigravity OAuth login flow starts. */
-export interface AntigravityLoginStartResult {
-  instanceId: string;
-  started: boolean;
-}
-
-/** Tagged lifecycle event emitted over `doot://antigravity-auth-event`. */
-export type AntigravityAuthEvent =
-  | { type: "started"; instanceId: string }
-  | { type: "authUrl"; instanceId: string; url: string }
-  | { type: "hint"; instanceId: string; code: string; message: string }
-  | { type: "completed"; instanceId: string; auth: ProviderAuthStatus }
-  | { type: "cancelled"; instanceId: string }
-  | { type: "failed"; instanceId: string; reason: string };
 
 // Validates a ProviderAuthStatus payload embedded inside a completed auth event.
 function isProviderAuthStatus(value: unknown): value is ProviderAuthStatus {

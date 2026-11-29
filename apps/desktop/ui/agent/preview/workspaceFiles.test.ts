@@ -5,11 +5,14 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
-  listWorkspaceDirectory,
   MAX_UNSAVED_EXIT_BUFFERS,
+  type RuntimeExitSummary,
+  WORKSPACE_EDIT_MAX_BYTES,
+} from "@doot/contracts";
+import {
+  listWorkspaceDirectory,
   readWorkspaceFilePreview,
   registerWorkspace,
-  WORKSPACE_EDIT_MAX_BYTES,
   WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
   writeWorkspaceFile,
 } from "../client";
@@ -20,7 +23,6 @@ import {
   subscribeExitPrompt,
   syncUnsavedBuffers,
 } from "../shell";
-import type { RuntimeExitSummary } from "../types";
 import {
   getPreviewUnsavedBuffers,
   resetPreviewRuntimeData,

@@ -13,29 +13,20 @@ use std::{
 use doot_adapters::{
     CodexAuthFileFingerprint, fingerprint_codex_auth_file, resolve_codex_auth_file_path,
 };
+pub use doot_agent_runtime::host_contracts::{
+    PROVIDER_AUTH_CHANGED_EVENT, ProviderAuthChangedEvent as ProviderAuthChangedPayload,
+};
 use doot_agent_runtime::{
     AgentRuntime,
     model::{ProviderDriverKind, ProviderSettings},
 };
-use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::watch;
 
 use crate::{settings::SettingsStore, startup::MAIN_WINDOW};
 
-/// Tauri event emitted when an external credential change is detected for a provider instance.
-pub const PROVIDER_AUTH_CHANGED_EVENT: &str = "doot://provider-auth-changed";
-
 /// Interval between lightweight metadata-only fingerprint checks (zero busy-polling).
 const WATCH_POLL_INTERVAL: Duration = Duration::from_secs(3);
-
-/// Event payload emitted on `doot://provider-auth-changed`.
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderAuthChangedPayload {
-    pub instance_id: String,
-    pub driver: &'static str,
-}
 
 /// Pure metadata-fingerprint tracker comparing each Codex instance's `auth.json` across ticks.
 #[derive(Default)]
@@ -130,7 +121,7 @@ impl CodexAuthWatcher {
                                 PROVIDER_AUTH_CHANGED_EVENT,
                                 ProviderAuthChangedPayload {
                                     instance_id,
-                                    driver: "codex",
+                                    driver: "codex".into(),
                                 },
                             );
                         }

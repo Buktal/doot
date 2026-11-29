@@ -2,6 +2,12 @@
  * Bottom composer footer for ThreadView: renders archived read-only notice, storage-quota read-only gate,
  * or the single-shell prompt composer with draft truncation warnings, send errors, and Send/Stop action controls.
  */
+
+import type {
+  PermissionMode,
+  ProviderCapabilities,
+  Thread,
+} from "@doot/contracts";
 import {
   AlertTriangle,
   Archive,
@@ -14,11 +20,6 @@ import {
 } from "lucide-react";
 import { type RefObject, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type {
-  PermissionMode,
-  ProviderCapabilities,
-  Thread,
-} from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import {

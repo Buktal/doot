@@ -9,6 +9,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
+import type { ProviderInstanceConfig, Thread } from "@doot/contracts";
 import { createThread } from "@/agent/client";
 import {
   resetPreviewInstallerState,
@@ -19,7 +20,6 @@ import {
   createDefaultBuiltinInstances,
   DEFAULT_DESKTOP_SETTINGS,
 } from "@/agent/shell";
-import type { ProviderInstanceConfig, Thread } from "@/agent/types";
 import { ComposerToolbar } from "@/features/composer/ComposerToolbar";
 import { buildProviderCatalogQueryKey } from "@/features/composer/catalog/useProviderCatalog";
 import { OnboardingView } from "@/features/providers/OnboardingView";

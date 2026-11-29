@@ -3,6 +3,12 @@
  * Persists only drawer height preference in WebView localStorage; never auto-opens or auto-spawns
  * PTYs on cold launch or blank workspace switches. All PTY mutations delegate via `agent/client.ts`.
  */
+
+import type {
+  CreateTerminalInput,
+  TerminalSessionInfo,
+  Workspace,
+} from "@doot/contracts";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import {
   clearTerminal,
@@ -16,11 +22,6 @@ import {
   TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
   TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
 } from "@/agent/client";
-import type {
-  CreateTerminalInput,
-  TerminalSessionInfo,
-  Workspace,
-} from "@/agent/types";
 import { extractErrorMessage } from "@/lib/utils";
 
 export const DEFAULT_TERMINAL_DRAWER_SIZE = 32;

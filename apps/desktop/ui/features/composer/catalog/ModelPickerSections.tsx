@@ -2,6 +2,8 @@
  * Focused subcomponents backing `ModelPickerContent`: header bar, IME-safe search bar,
  * scrollable model option list, and discrete reasoning effort slider.
  */
+
+import type { ModelInfo } from "@doot/contracts";
 import {
   AlertCircle,
   Check,
@@ -12,7 +14,6 @@ import {
 } from "lucide-react";
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import type { ModelInfo } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";

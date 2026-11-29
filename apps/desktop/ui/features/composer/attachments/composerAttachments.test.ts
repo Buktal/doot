@@ -8,6 +8,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
+import type {
+  ProviderCapabilities,
+  StagedAttachment,
+  TurnAttachmentMeta,
+} from "@doot/contracts";
 import {
   emitPreviewDragDropEvent,
   resetPreviewRuntimeData,
@@ -15,11 +20,6 @@ import {
   setPreviewStageAttachmentHandler,
 } from "@/agent/preview";
 import { pickAttachments, subscribeDragDrop } from "@/agent/shell";
-import type {
-  ProviderCapabilities,
-  StagedAttachment,
-  TurnAttachmentMeta,
-} from "@/agent/types";
 import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
 import { UserMessageRow } from "@/features/threads/turn/TurnMessageRows";
 import { MAX_CACHED_THREADS } from "@/lib/utils";

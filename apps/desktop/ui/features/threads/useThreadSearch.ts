@@ -2,8 +2,9 @@
  * Encapsulates in-thread Mod+F search state, primed cross-page search jump alignment,
  * match stepping, and global Mod+F / Escape-to-close / Escape-to-stop keyboard shortcuts.
  */
+
+import type { HostPlatform } from "@doot/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { HostPlatform } from "@/agent/shell";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { useShellStore } from "@/features/shell/shellStore";
 import { isTargetInsideCodeEditor } from "@/features/workspace-pane/files/codeMirrorUtils";

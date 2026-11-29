@@ -2,16 +2,19 @@
  * React hook managing built-in CLI install plan inspection, serial one-click install/upgrade,
  * throttled live progress logs (`doot://provider-install-progress`), cancellation, and post-success refresh.
  */
+
+import type {
+  InstallerSnapshot,
+  InstallPlan,
+  InstallTaskSummary,
+  ProviderInstallProgressEvent,
+} from "@doot/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   cancelProviderInstall,
   getProviderInstallStatus,
-  type InstallerSnapshot,
-  type InstallPlan,
-  type InstallTaskSummary,
   inspectProviderInstallPlan,
   isTerminalInstallStage,
-  type ProviderInstallProgressEvent,
   startProviderInstall,
   startProviderUpgrade,
   subscribeProviderInstallProgress,

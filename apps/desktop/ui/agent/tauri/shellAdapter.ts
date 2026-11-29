@@ -2,45 +2,42 @@
  * Tauri desktop shell adapter implementing `ShellTransport`.
  * Encapsulates all `@tauri-apps/api` shell, dialog, window, menu, and exit-lifecycle calls.
  */
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   ANTIGRAVITY_AUTH_EVENT,
   type AntigravityLoginStartResult,
-  isAntigravityAuthEvent,
-} from "../antigravityAuth";
-import {
+  type DesktopSettings,
+  type DesktopUpdateInstallOutcome,
+  type DesktopUpdateState,
+  type DiagnosticBundleExportResult,
+  type DiagnosticBundlePreview,
+  EXIT_PROMPT_EVENT,
+  EXIT_SETTLING_EVENT,
+  type HostInfo,
   type InstallerSnapshot,
   type InstallPlan,
   type InstallTaskHandle,
-  isProviderInstallProgressEvent,
+  MENU_ACTION_EVENT,
+  type MenuAction,
+  PROVIDER_AUTH_CHANGED_EVENT,
   PROVIDER_INSTALL_PROGRESS_EVENT,
-} from "../installer";
-import type { DesktopSettings, HostInfo, MenuAction } from "../shell";
+  type ProviderAuthStatus,
+  type ProviderCatalogSnapshot,
+  type ProviderInstanceConfig,
+  type ReconciledTurn,
+  type TerminalShellInfo,
+  UPDATER_STATE_EVENT,
+} from "@doot/contracts";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isAntigravityAuthEvent } from "../antigravityAuth";
+import { isProviderInstallProgressEvent } from "../installer";
 import {
   isDesktopUpdateState,
   isProviderAuthChangedEvent,
   isRuntimeExitSummary,
-  PROVIDER_AUTH_CHANGED_EVENT,
-  UPDATER_STATE_EVENT,
 } from "../shell";
 import type { ShellTransport } from "../transport";
-import type {
-  DesktopUpdateInstallOutcome,
-  DesktopUpdateState,
-  DiagnosticBundleExportResult,
-  DiagnosticBundlePreview,
-  ProviderAuthStatus,
-  ProviderCatalogSnapshot,
-  ProviderInstanceConfig,
-  ReconciledTurn,
-  TerminalShellInfo,
-} from "../types";
-
-const MENU_ACTION_EVENT = "doot://menu-action";
-const EXIT_PROMPT_EVENT = "doot://exit-requested";
-const EXIT_SETTLING_EVENT = "doot://exit-settling";
 
 // Validates that an incoming menu action matches a known application command.
 function isMenuAction(value: unknown): value is MenuAction {

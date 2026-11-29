@@ -2,6 +2,17 @@
  * Coordinates workspace registration, missing-directory relocation, and thread creation via React Query.
  * All host IPC flows exclusively through `apps/desktop/ui/agent/{client,shell}.ts`.
  */
+
+import type {
+  BatchDeleteThreadsResult,
+  BatchThreadDeletePreview,
+  DeleteThreadResult,
+  PermissionMode,
+  ProviderSettings,
+  Thread,
+  ThreadDeletePreview,
+  Workspace,
+} from "@doot/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 import type { StoreApi, UseBoundStore } from "zustand";
@@ -28,16 +39,6 @@ import {
   isDesktopHost,
   pickWorkspaceDirectory,
 } from "@/agent/shell";
-import type {
-  BatchDeleteThreadsResult,
-  BatchThreadDeletePreview,
-  DeleteThreadResult,
-  PermissionMode,
-  ProviderSettings,
-  Thread,
-  ThreadDeletePreview,
-  Workspace,
-} from "@/agent/types";
 import { buildInstanceProviderSettings } from "@/features/providers/providerCatalog";
 import { useShellStore } from "@/features/shell/shellStore";
 import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage/useStorageQuota";

@@ -3,19 +3,19 @@
  * right-click context menu, clipboard ergonomics, and `TerminalViewportController`.
  * Owns zero PTY lifecycle state; detaches cleanly on unmount so sessions stay alive in Rust.
  */
+
+import {
+  type HostPlatform,
+  TERMINAL_SCROLLBACK_MAX_LINES,
+  type TerminalSessionInfo,
+} from "@doot/contracts";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  attachTerminal,
-  resizeTerminal,
-  TERMINAL_SCROLLBACK_MAX_LINES,
-  writeTerminal,
-} from "@/agent/client";
-import { type HostPlatform, openExternalUrl } from "@/agent/shell";
-import type { TerminalSessionInfo } from "@/agent/types";
+import { attachTerminal, resizeTerminal, writeTerminal } from "@/agent/client";
+import { openExternalUrl } from "@/agent/shell";
 import {
   ContextMenu,
   ContextMenuContent,

@@ -14,7 +14,7 @@ import type {
   TurnItem,
   TurnItemDetail,
   TurnStatus,
-} from "../types";
+} from "@doot/contracts";
 import {
   appendHistoryPage,
   applyStreamMessage,

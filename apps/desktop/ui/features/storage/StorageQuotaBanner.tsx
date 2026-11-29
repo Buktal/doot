@@ -2,10 +2,11 @@
  * Top-of-canvas storage quota notice banner for 85% warning and 100% read-only enforcement.
  * Warning is non-blocking and dismissible; Exceeded stays persistent with cleanup and export shortcuts.
  */
+
+import type { Thread } from "@doot/contracts";
 import { AlertCircle, AlertTriangle, ArrowRight, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Thread } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { useShellStore } from "@/features/shell/shellStore";
 import { cn } from "@/lib/utils";

@@ -1,9 +1,13 @@
 /**
  * Browser-preview desktop auto-updater state, subscription registry, and test interceptors.
  */
+
+import type {
+  DesktopUpdateInstallOutcome,
+  DesktopUpdateState,
+} from "@doot/contracts";
 import { isTauri } from "@tauri-apps/api/core";
 import { BROWSER_PREVIEW_UNAVAILABLE_REASON } from "../runtimeConstants";
-import type { DesktopUpdateInstallOutcome, DesktopUpdateState } from "../types";
 
 export interface PreviewUpdaterHandlers {
   getState?: () => Promise<DesktopUpdateState>;

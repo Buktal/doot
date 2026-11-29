@@ -3,9 +3,10 @@
  * monotonic generation-token cancellation so rapid file switches, workspace switches,
  * and refresh-nonce bumps strictly discard stale in-flight responses and errors.
  */
+
+import type { WorkspaceFilePreview } from "@doot/contracts";
 import { createStore } from "zustand/vanilla";
 import { readWorkspaceFilePreview } from "@/agent/client";
-import type { WorkspaceFilePreview } from "@/agent/types";
 import {
   classifyWorkspaceFilePreview,
   type PreviewViewMode,

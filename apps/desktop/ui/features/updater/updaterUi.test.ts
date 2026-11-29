@@ -5,10 +5,10 @@
  * settling/installing, error with Doot Error ID & retry, and Linux `.deb` fallback.
  */
 import { describe, expect, test } from "bun:test";
+import type { DesktopUpdateState, DesktopUpdateStatus } from "@doot/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
-import type { DesktopUpdateState, DesktopUpdateStatus } from "@/agent/types";
 import { Dialog } from "@/components/ui/dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import i18n from "@/lib/i18n";

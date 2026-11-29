@@ -6,6 +6,7 @@
  * their exact area and traceable Doot Error ID.
  */
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import type { DesktopUpdateState, FailureDetail } from "@doot/contracts";
 import React, {
   Children,
   createElement,
@@ -16,7 +17,6 @@ import React, {
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import { previewShellAdapter } from "@/agent/preview";
-import type { DesktopUpdateState, FailureDetail } from "@/agent/types";
 import { AboutSettingsSection } from "@/features/settings/AboutSettingsSection";
 import { AboutDialog } from "@/features/shell/AboutDialog";
 import {

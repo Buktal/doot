@@ -2,14 +2,14 @@
  * Pure formatting and view-model helpers for the desktop auto-updater UI.
  * Keeps titlebar pill visibility, progress text, packaging labels, and external download URL resolution deterministic.
  */
-import { DEFAULT_RELEASES_PAGE_URL } from "@/agent/runtimeConstants";
-import type {
-  DesktopUpdateDownloadProgress,
-  DesktopUpdateErrorContext,
-  DesktopUpdatePackagingKind,
-  DesktopUpdateState,
-  DesktopUpdateStatus,
-} from "@/agent/types";
+import {
+  DEFAULT_RELEASES_PAGE_URL,
+  type DesktopUpdateDownloadProgress,
+  type DesktopUpdateErrorContext,
+  type DesktopUpdatePackagingKind,
+  type DesktopUpdateState,
+  type DesktopUpdateStatus,
+} from "@doot/contracts";
 import { classifyExternalUrl } from "@/lib/externalUrl";
 
 const BYTES_PER_KIB = 1024;

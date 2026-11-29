@@ -31,13 +31,7 @@ const CI_STEPS = [
   {
     name: "Verify generated TypeScript contracts are clean",
     command: "git",
-    args: [
-      "diff",
-      "--exit-code",
-      "--",
-      "core/bindings",
-      "core/provider-api/bindings",
-    ],
+    args: ["diff", "--exit-code", "--", "core/bindings"],
   },
   {
     name: "Build Claude bridge",

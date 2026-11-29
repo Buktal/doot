@@ -3,6 +3,8 @@
  * local Git status, staged/unstaged selection, lazy single-file diffs, bounded LRU diff cache,
  * watcher revision invalidation, live write-lease state, and file-level staging/unstaging mutations.
  */
+
+import type { GitDiffScope, GitStatusSnapshot } from "@doot/contracts";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import {
@@ -11,7 +13,6 @@ import {
   stageGitFiles,
   unstageGitFiles,
 } from "@/agent/client";
-import type { GitDiffScope, GitStatusSnapshot } from "@/agent/types";
 import { useShellStore } from "@/features/shell/shellStore";
 import { extractErrorMessage, upsertLruRecord } from "@/lib/utils";
 import {

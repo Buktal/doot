@@ -3,9 +3,10 @@
  * Combines unstaged/staged source switching, batch & per-file staging, virtualized change list,
  * unified `<CodeView>` diff viewer, active write-lease protection, and graceful empty states.
  */
+
+import type { GitChangeEntry, Workspace } from "@doot/contracts";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import type { GitChangeEntry, Workspace } from "@/agent/types";
 import {
   ResizableHandle,
   ResizablePanel,

@@ -4,17 +4,18 @@
  * Mirrors Rust source-of-truth contracts in `core/provider-api/src/instances/` and `apps/desktop/src-tauri/src/installer/`.
  * Zero raw hex/rgb/hsl/oklch literals are used here; accent presets bind to App.css tokens.
  */
-import { getInstanceExecutablePath, type HostPlatform } from "@/agent/shell";
-import type {
-  ProviderAccentColor,
-  ProviderDriverConfig,
-  ProviderDriverKind,
-  ProviderInstanceConfig,
-  ProviderSettings,
-} from "@/agent/types";
+import {
+  type HostPlatform,
+  MAX_PROVIDER_INSTANCES,
+  type ProviderAccentColor,
+  type ProviderDriverConfig,
+  type ProviderDriverKind,
+  type ProviderInstanceConfig,
+  type ProviderSettings,
+} from "@doot/contracts";
+import { getInstanceExecutablePath } from "@/agent/shell";
 
-/** Maximum total provider instances permitted by desktop settings (mirrors Rust MAX_PROVIDER_INSTANCES). */
-export const MAX_PROVIDER_INSTANCES = 64;
+export { MAX_PROVIDER_INSTANCES };
 
 /** Canonical ordering of the 5 built-in first-class drivers. */
 export const BUILTIN_DRIVER_IDS = [

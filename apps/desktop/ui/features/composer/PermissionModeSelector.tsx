@@ -3,6 +3,8 @@
  * Groups Read-only above a hairline divider and Ask / Auto-edit / Full access below,
  * guards Full access behind `FullAccessConfirmDialog`, and supports `Ctrl+Shift+M` cycling.
  */
+
+import type { PermissionMode } from "@doot/contracts";
 import {
   Check,
   ChevronDown,
@@ -13,7 +15,6 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { PermissionMode } from "@/agent/types";
 import {
   DropdownMenu,
   DropdownMenuContent,

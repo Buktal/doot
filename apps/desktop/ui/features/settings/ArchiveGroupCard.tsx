@@ -2,6 +2,8 @@
  * Renders one ZCode-style collapsible workspace group inside Settings -> Archive Management.
  * Displays group counts, bulk actions menu, clickable rows for read-only opening, and batched expansion.
  */
+
+import type { ArchivedThreadSort, Thread } from "@doot/contracts";
 import {
   ChevronRight,
   Folder,
@@ -11,7 +13,6 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ArchivedThreadSort, Thread } from "@/agent/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {

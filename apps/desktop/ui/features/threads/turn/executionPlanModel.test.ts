@@ -2,7 +2,7 @@
  * Behavior tests for thread-level execution plan summary derivation and active step targeting.
  */
 import { describe, expect, test } from "bun:test";
-import type { ExecutionPlan } from "@/agent/types";
+import type { ExecutionPlan } from "@doot/contracts";
 import { summarizeExecutionPlan } from "./ExecutionPlanCapsule";
 
 describe("executionPlanModel", () => {

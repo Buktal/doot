@@ -2,9 +2,10 @@
  * Docked status banner rendered directly above ThreadComposerArea when the active turn is queued
  * waiting for a workspace write lease, exposing queue position, holder summary, and instant cancel.
  */
+
+import type { Turn } from "@doot/contracts";
 import { Clock, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { Turn } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 

@@ -4,7 +4,6 @@
  * high-line plain-text, unparseable raw fallback, >8 MiB truncated, and binary).
  */
 import { describe, expect, test } from "bun:test";
-import type { ThreadProjection } from "@/agent/projection";
 import type {
   GitChangeEntry,
   GitDiffResult,
@@ -12,7 +11,8 @@ import type {
   PermissionMode,
   TurnStatus,
   Workspace,
-} from "@/agent/types";
+} from "@doot/contracts";
+import type { ThreadProjection } from "@/agent/projection";
 import {
   buildStagedChangeRows,
   buildUnstagedChangeRows,

@@ -2,10 +2,11 @@
  * Confirmation modal presenting aggregated impact before permanently deleting a batch of archived threads.
  * Displays session counts, total local turn counts, and the Doot local vs Provider native session boundary.
  */
+
+import type { BatchThreadDeletePreview } from "@doot/contracts";
 import { Info, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { BatchThreadDeletePreview } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,

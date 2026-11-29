@@ -3,14 +3,15 @@
  * Composes Identity Header + (1) Status & One-Click Installer + (2) Auth & Antigravity Login
  * + (3) Driver-Specific Config Form + (4) Honest Capability Matrix.
  */
-import { Star, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useTranslation } from "react-i18next";
+
 import type {
   ProviderAccentColor,
   ProviderInstanceConfig,
   UpdateProviderInstanceInput,
-} from "@/agent/types";
+} from "@doot/contracts";
+import { Star, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ToggleSwitch } from "@/components/ToggleSwitch";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

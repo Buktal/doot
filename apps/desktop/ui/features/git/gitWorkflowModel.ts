@@ -11,7 +11,7 @@ import type {
   GitOperationInProgress,
   GitStatusSnapshot,
   GitStatusSummary,
-} from "@/agent/types";
+} from "@doot/contracts";
 
 export interface ResolvedGitBranchLabel {
   label: string;

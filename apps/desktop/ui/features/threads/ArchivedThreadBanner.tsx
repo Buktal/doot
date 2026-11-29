@@ -2,10 +2,11 @@
  * Read-only top banner displayed when viewing an archived thread directly in ThreadView.
  * Provides quick Restore and Delete actions plus an optional export slot for Step 11 #31.
  */
+
+import type { Thread } from "@doot/contracts";
 import { Archive, RotateCcw, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { Thread } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { formatArchiveTimestamp } from "@/features/settings/archiveUtils";

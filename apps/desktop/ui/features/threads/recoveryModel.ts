@@ -2,22 +2,23 @@
  * Pure recovery-state helpers for post-restart interrupted turns and safe explicit continuation prompts.
  * Mirrored interruption reasons originate from core/src/storage/mod.rs as the single source of truth.
  */
+import {
+  INTERRUPTED_BY_EXIT_REASON,
+  INTERRUPTED_BY_RESTART_REASON,
+  INTERRUPTED_UNSTARTED_BY_EXIT_REASON,
+  INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
+  type ReconciledTurn,
+  type ThreadSnapshot,
+  type TurnStatus,
+} from "@doot/contracts";
 import { getActiveTurn } from "@/agent/projection";
-import type { ReconciledTurn, ThreadSnapshot, TurnStatus } from "@/agent/types";
 
-/** Mirrored from core/src/storage/mod.rs::INTERRUPTED_BY_RESTART_REASON. */
-export const INTERRUPTED_BY_RESTART_REASON = "Doot 重启前的轮次未结束";
-
-/** Mirrored from core/src/storage/mod.rs::INTERRUPTED_UNSTARTED_BY_RESTART_REASON. */
-export const INTERRUPTED_UNSTARTED_BY_RESTART_REASON =
-  "Doot 重启前尚未送达 Provider";
-
-/** Mirrored from core/src/storage/mod.rs::INTERRUPTED_BY_EXIT_REASON. */
-export const INTERRUPTED_BY_EXIT_REASON = "Doot 退出时已停止本轮";
-
-/** Mirrored from core/src/storage/mod.rs::INTERRUPTED_UNSTARTED_BY_EXIT_REASON. */
-export const INTERRUPTED_UNSTARTED_BY_EXIT_REASON =
-  "Doot 退出时该消息尚未送达 Provider";
+export {
+  INTERRUPTED_BY_EXIT_REASON,
+  INTERRUPTED_BY_RESTART_REASON,
+  INTERRUPTED_UNSTARTED_BY_EXIT_REASON,
+  INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
+};
 
 /** Safe continuation prompt modeled on T3 Code's RestartContinuation.ts::CONTINUE_PROMPT. */
 export const RESTART_CONTINUATION_PROMPT =

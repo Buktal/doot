@@ -4,7 +4,7 @@
  * binary/too-large graceful fallbacks, and identical-text detection.
  */
 import { describe, expect, test } from "bun:test";
-import { WORKSPACE_EDIT_MAX_BYTES } from "@/agent/client";
+import { WORKSPACE_EDIT_MAX_BYTES } from "@doot/contracts";
 import { buildConflictDiffModel } from "./fileConflictDiff";
 import type { FileTabConflictState } from "./fileEditorModel";
 

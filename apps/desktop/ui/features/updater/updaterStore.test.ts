@@ -5,13 +5,16 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  AUTO_UPDATE_STARTUP_DELAY_MS,
+  type DesktopUpdateState,
+  type RuntimeExitSummary,
+} from "@doot/contracts";
+import {
   emitPreviewUpdateState,
   resetPreviewUpdaterState,
   seedPreviewUpdateState,
   setPreviewUpdaterHandlers,
 } from "@/agent/preview";
-import { AUTO_UPDATE_STARTUP_DELAY_MS } from "@/agent/runtimeConstants";
-import type { DesktopUpdateState, RuntimeExitSummary } from "@/agent/types";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import {
   formatDownloadBytes,

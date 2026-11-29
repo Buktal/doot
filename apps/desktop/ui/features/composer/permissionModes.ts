@@ -2,8 +2,7 @@
  * Permission mode metadata, 1+3 grouping, keyboard cycling order, and per-provider seed resolution.
  * Uses exclusively semantic color tokens defined in `apps/desktop/ui/App.css`.
  */
-import type { DesktopSettings } from "@/agent/shell";
-import type { PermissionMode } from "@/agent/types";
+import type { DesktopSettings, PermissionMode } from "@doot/contracts";
 
 export interface PermissionModeSpec {
   id: PermissionMode;

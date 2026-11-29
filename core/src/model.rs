@@ -45,27 +45,52 @@ pub use crate::updater::{
     DesktopUpdatePackagingKind, DesktopUpdateState, DesktopUpdateStatus,
 };
 
-// Contract export file name: UI-facing projection types from this crate merge into bindings/contracts.ts.
-pub(crate) const CONTRACTS_FILE: &str = "contracts.ts";
+// Contract export file name: UI-facing projection types from this crate export into core/bindings/runtime.ts.
+pub(crate) const CONTRACTS_FILE: &str = "runtime.ts";
 
-#[derive(Clone, Debug, Deserialize)]
+/// Payload sent over `agent_create_thread` to open a new thread in a workspace with optional overrides.
+/// Exported to TypeScript as `CreateThreadInput` to match existing renderer callers.
+#[derive(Clone, Debug, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename = "CreateThreadInput", export_to = CONTRACTS_FILE)]
 pub struct CreateThread {
+    #[ts(type = "string")]
     pub workspace: PathBuf,
     pub provider: ProviderSettings,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub instance_id: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub permission_mode: Option<PermissionMode>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub model_id: Option<String>,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub reasoning_effort: Option<String>,
+}
+
+/// Partial execution settings patch for one thread (`apply_on_next_turn`).
+/// Uses double-option fields so JSON distinguishes omitted keys from explicit `null` resets.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = CONTRACTS_FILE)]
+pub struct ThreadExecutionSettingsPatch {
+    #[serde(default)]
+    #[ts(optional)]
+    pub permission_mode: Option<PermissionMode>,
+    #[serde(default, with = "crate::host_contracts::double_option")]
+    #[ts(optional, type = "string | null")]
+    pub model_id: Option<Option<String>>,
+    #[serde(default, with = "crate::host_contracts::double_option")]
+    #[ts(optional, type = "string | null")]
+    pub reasoning_effort: Option<Option<String>>,
 }
 
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct Workspace {
     pub id: Uuid,
     #[ts(type = "string")]
@@ -80,7 +105,7 @@ pub struct Workspace {
 
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct Thread {
     pub id: Uuid,
     pub workspace_id: Option<Uuid>,
@@ -111,7 +136,7 @@ pub struct Thread {
 /// Impact summary displayed before permanently deleting a local thread.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ThreadDeletePreview {
     pub thread_id: Uuid,
     pub thread_title: Option<String>,
@@ -127,7 +152,7 @@ pub struct ThreadDeletePreview {
 /// Outcome reported after permanently deleting a local thread and running incremental vacuum.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct DeleteThreadResult {
     pub thread_id: Uuid,
     pub stopped_active_turn: bool,
@@ -139,7 +164,7 @@ pub struct DeleteThreadResult {
 /// Sort order supported when listing archived threads in Archive Management.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum ArchivedThreadSort {
     #[default]
     UpdatedAt,
@@ -149,7 +174,7 @@ pub enum ArchivedThreadSort {
 /// Filter and ordering parameters for listing archived threads.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ArchivedThreadsQuery {
     pub workspace_id: Option<Uuid>,
     pub query: Option<String>,
@@ -160,7 +185,7 @@ pub struct ArchivedThreadsQuery {
 /// Aggregated impact summary displayed before permanently deleting a batch of threads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct BatchThreadDeletePreview {
     pub thread_count: usize,
     #[ts(type = "number")]
@@ -173,7 +198,7 @@ pub struct BatchThreadDeletePreview {
 /// Outcome reported after batch-deleting archived threads and reclaiming freed SQLite pages.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct BatchDeleteThreadsResult {
     pub deleted_thread_ids: Vec<Uuid>,
     pub skipped_thread_ids: Vec<Uuid>,
@@ -190,7 +215,7 @@ pub struct BatchDeleteThreadsResult {
     rename_all = "snake_case",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum TurnItem {
     AssistantText {
         id: String,
@@ -305,7 +330,7 @@ impl TurnItem {
     rename_all = "snake_case",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum TurnItemDetail {
     Reasoning {
         item_id: String,
@@ -327,7 +352,7 @@ pub enum TurnItemDetail {
 /// Identifies which streaming text field on a turn item is targeted by `ThreadChange::TurnItemDelta`.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum TurnItemDeltaField {
     ReasoningText,
     ToolOutput,
@@ -336,7 +361,7 @@ pub enum TurnItemDeltaField {
 /// Live queue metadata describing a `Queued` turn waiting on a workspace write lease.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct TurnQueueSummary {
     pub position: usize,
     pub holder_thread_id: Uuid,
@@ -345,7 +370,7 @@ pub struct TurnQueueSummary {
 
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct Turn {
     pub id: Uuid,
     pub prompt: String,
@@ -366,7 +391,7 @@ pub struct Turn {
 
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ThreadSnapshot {
     pub thread: Thread,
     // Sequence numbers travel as JSON numbers; override ts-rs's default bigint mapping for i64.
@@ -386,7 +411,7 @@ pub struct ThreadSnapshot {
 /// Direction for cursor-based thread history pagination.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum HistoryPageDirection {
     #[default]
     Older,
@@ -396,7 +421,7 @@ pub enum HistoryPageDirection {
 /// One bounded page or target-anchored window of historical turns for a thread.
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ThreadHistoryPage {
     pub thread_id: Uuid,
     #[ts(type = "number")]
@@ -417,7 +442,7 @@ pub struct ThreadHistoryPage {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum ThreadChange {
     TurnAdded {
         turn: Turn,
@@ -475,7 +500,7 @@ pub enum ThreadChange {
 
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ThreadEvent {
     #[ts(type = "number")]
     pub seq: i64,
@@ -485,7 +510,7 @@ pub struct ThreadEvent {
 /// Tagged stream frame pushed from runtime IPC subscriptions to the desktop UI.
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 #[allow(clippy::large_enum_variant)]
 pub enum StreamMessage {
     Snapshot { snapshot: ThreadSnapshot },
@@ -495,7 +520,7 @@ pub enum StreamMessage {
 /// Summary of one in-flight turn reported before confirming desktop exit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ActiveTurnSummary {
     pub thread_id: Uuid,
     pub thread_title: Option<String>,
@@ -508,7 +533,7 @@ pub struct ActiveTurnSummary {
 /// Discriminates pending user interaction categories reported before desktop exit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum PendingInteractionKind {
     Approval,
     Question,
@@ -517,7 +542,7 @@ pub enum PendingInteractionKind {
 /// Summary of one pending user approval or question request blocking clean exit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct PendingInteractionSummary {
     pub thread_id: Uuid,
     pub thread_title: Option<String>,
@@ -533,7 +558,7 @@ pub const MAX_UNSAVED_EXIT_BUFFERS: usize = 128;
 /// Summary of one unsaved in-memory file buffer registered by the renderer with the host exit and update barriers.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct UnsavedFileBufferSummary {
     pub workspace_id: Uuid,
     pub workspace_name: Option<String>,
@@ -547,7 +572,7 @@ pub struct UnsavedFileBufferSummary {
 /// Snapshot of active turns, pending interactions, and unsaved editor buffers queried by the desktop exit barrier.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct RuntimeExitSummary {
     pub shutting_down: bool,
     pub active_turns: Vec<ActiveTurnSummary>,
@@ -568,7 +593,7 @@ impl RuntimeExitSummary {
 /// Describes one unfinished turn reconciled to `interrupted` when reopening the database.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ReconciledTurn {
     pub thread_id: Uuid,
     pub turn_id: Uuid,
@@ -579,7 +604,7 @@ pub struct ReconciledTurn {
 /// Request payload for full-text search across active (non-archived) threads.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ThreadSearchQuery {
     pub query: String,
     pub workspace_id: Option<Uuid>,
@@ -589,7 +614,7 @@ pub struct ThreadSearchQuery {
 /// Identifies which indexed source matched a thread search hit.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum ThreadSearchMatchKind {
     Title,
     User,
@@ -599,7 +624,7 @@ pub enum ThreadSearchMatchKind {
 /// Reports which execution strategy served a thread search query.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum ThreadSearchMode {
     Empty,
     FtsTrigram,
@@ -609,7 +634,7 @@ pub enum ThreadSearchMode {
 /// One title or message hit returned by workspace/global thread full-text search.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ThreadSearchHit {
     pub thread_id: Uuid,
     pub workspace_id: Option<Uuid>,
@@ -628,7 +653,7 @@ pub struct ThreadSearchHit {
 /// Bounded response returned by `AgentRuntime::search_threads`.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ThreadSearchResponse {
     pub query: String,
     pub mode: ThreadSearchMode,
@@ -640,7 +665,7 @@ pub struct ThreadSearchResponse {
 /// Severity level of local SQLite history storage consumption relative to the configured quota.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum StorageQuotaLevel {
     Normal,
     Warning,
@@ -650,7 +675,7 @@ pub enum StorageQuotaLevel {
 /// Real-time snapshot of local SQLite history storage usage and read-only quota gate state.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct StorageQuotaStatus {
     pub level: StorageQuotaLevel,
     #[ts(type = "number")]
@@ -670,7 +695,7 @@ pub struct StorageQuotaStatus {
 /// Supported output formats for single-thread full history export.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum ThreadExportFormat {
     Markdown,
     Json,
@@ -679,7 +704,7 @@ pub enum ThreadExportFormat {
 /// Serialized full-thread export payload generated by `AgentRuntime`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ExportedThreadContent {
     pub thread_id: Uuid,
     pub format: ThreadExportFormat,
@@ -692,7 +717,7 @@ pub struct ExportedThreadContent {
 /// Outcome returned by the desktop host after saving an exported thread via the native save dialog.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ThreadExportResult {
     pub saved: bool,
     pub file_path: Option<String>,
@@ -710,7 +735,7 @@ pub struct ThreadExportResult {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum StageAttachmentInput {
     LocalFile {
         path: String,
@@ -735,7 +760,7 @@ pub enum StageAttachmentInput {
 /// Lightweight handle returned once Phase-1 staging completes for a pending attachment.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct StagedAttachment {
     pub id: String,
     pub file_name: String,
@@ -757,7 +782,7 @@ pub struct AttachmentSweepReport {
 /// One indexed file or directory inside a canonical local workspace returned by `@` reference search.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct WorkspaceFileEntry {
     pub relative_path: String,
     pub label: String,
@@ -767,7 +792,7 @@ pub struct WorkspaceFileEntry {
 /// Bounded response returned by `AgentRuntime::search_workspace_files`.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct WorkspaceFileSearchResponse {
     pub query: String,
     pub entries: Vec<WorkspaceFileEntry>,
@@ -778,7 +803,7 @@ pub struct WorkspaceFileSearchResponse {
 /// Structured reason categorizing why a workspace reference failed pre-submit validation.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum WorkspaceReferenceIssue {
     Missing,
     OutOfWorkspace,
@@ -788,7 +813,7 @@ pub enum WorkspaceReferenceIssue {
 /// Per-reference validation status returned before turn submission.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct WorkspaceReferenceValidation {
     pub relative_path: String,
     pub valid: bool,
@@ -799,7 +824,7 @@ pub struct WorkspaceReferenceValidation {
 /// One direct child file or directory returned by single-level lazy workspace directory listing.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct WorkspaceDirectoryEntry {
     pub relative_path: String,
     pub name: String,
@@ -814,7 +839,7 @@ pub struct WorkspaceDirectoryEntry {
 /// Bounded single-level directory listing response for one canonical local workspace.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct WorkspaceDirectoryListing {
     pub relative_dir: String,
     pub entries: Vec<WorkspaceDirectoryEntry>,
@@ -825,7 +850,7 @@ pub struct WorkspaceDirectoryListing {
 /// Dominant line ending style detected in a workspace UTF-8 text file.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum WorkspaceLineEnding {
     #[default]
     Lf,
@@ -843,7 +868,7 @@ pub enum WorkspaceLineEnding {
     rename_all = "snake_case",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum WorkspaceFilePreview {
     Text {
         relative_path: String,
@@ -888,7 +913,7 @@ pub enum WorkspaceFilePreview {
 /// Debounced filesystem change notification emitted for watched expanded workspace directories.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct WorkspaceDirectoriesChangedEvent {
     pub workspace_id: Uuid,
     pub relative_dirs: Vec<String>,
@@ -897,7 +922,7 @@ pub struct WorkspaceDirectoriesChangedEvent {
 /// Request payload for optimistic-locked atomic workspace file writes.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct WriteWorkspaceFileRequest {
     pub workspace_id: Uuid,
     pub relative_path: String,
@@ -920,7 +945,7 @@ pub struct WriteWorkspaceFileRequest {
     rename_all = "snake_case",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum WorkspaceFileConflictDiskContent {
     Text {
         content: String,
@@ -937,7 +962,7 @@ pub enum WorkspaceFileConflictDiskContent {
 /// Reason a target workspace file path could not be updated because its filesystem identity changed.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum WorkspaceFilePathChangeReason {
     Deleted,
     ReplacedByDirectory,
@@ -951,7 +976,7 @@ pub enum WorkspaceFilePathChangeReason {
     rename_all = "snake_case",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum WorkspaceFileWriteResult {
     Saved {
         relative_path: String,

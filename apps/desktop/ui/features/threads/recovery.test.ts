@@ -2,8 +2,8 @@
  * Unit tests for Step 09 exit confirmation validation, lifecycle store bounds, and restart recovery logic.
  */
 import { describe, expect, test } from "bun:test";
+import type { ReconciledTurn, ThreadSnapshot, Turn } from "@doot/contracts";
 import { isRuntimeExitSummary } from "@/agent/shell";
-import type { ReconciledTurn, ThreadSnapshot, Turn } from "@/agent/types";
 import {
   MAX_DISMISSED_RECOVERY_IDS,
   useLifecycleStore,

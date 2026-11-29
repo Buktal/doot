@@ -3,6 +3,8 @@
  * structured diagnostic clipboard copy (including Doot Error ID), GitHub issue-report action,
  * and latest-turn retry action.
  */
+
+import type { FailureCategory, FailureDetail } from "@doot/contracts";
 import {
   AlertCircle,
   AlertTriangle,
@@ -14,7 +16,6 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { FailureCategory, FailureDetail } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,

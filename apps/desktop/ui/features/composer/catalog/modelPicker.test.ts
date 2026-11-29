@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
+import type { ModelInfo, ProviderCatalogSnapshot } from "@doot/contracts";
 import {
   previewCreateThread,
   previewListProviderCatalog,
@@ -19,7 +20,6 @@ import {
   setPreviewProviderCatalogFetcher,
 } from "@/agent/preview/store";
 import { applySettingsPatch, DEFAULT_DESKTOP_SETTINGS } from "@/agent/shell";
-import type { ModelInfo, ProviderCatalogSnapshot } from "@/agent/types";
 import { ModelPickerContent, ModelPickerPopover } from "./ModelPickerPopover";
 import {
   filterCatalogModels,

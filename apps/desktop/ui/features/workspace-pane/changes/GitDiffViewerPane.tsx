@@ -3,6 +3,12 @@
  * Delegates header controls to `GitDiffViewerHeader` and routes loading, error, binary cards,
  * >8 MiB truncated prefixes, empty diffs, raw patch fallback, and full-context `<CodeView>` diffs.
  */
+
+import type {
+  GitChangeEntry,
+  GitDiffResult,
+  GitDiffScope,
+} from "@doot/contracts";
 import {
   AlertCircle,
   AlertTriangle,
@@ -13,11 +19,6 @@ import {
 } from "lucide-react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import type {
-  GitChangeEntry,
-  GitDiffResult,
-  GitDiffScope,
-} from "@/agent/types";
 import { CodeView } from "@/components/code-view";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";

@@ -3,7 +3,7 @@
  * and structured diagnostic clipboard payload formatting.
  */
 import { describe, expect, test } from "bun:test";
-import type { FailureDetail, Turn } from "@/agent/types";
+import type { FailureDetail, Turn } from "@doot/contracts";
 import {
   formatFailureDiagnosticsText,
   isLatestFailedTurn,

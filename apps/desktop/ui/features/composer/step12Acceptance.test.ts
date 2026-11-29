@@ -15,17 +15,17 @@ import { $createParagraphNode, $getRoot, createEditor } from "lexical";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
-import {
-  resetPreviewRuntimeData,
-  seedPreviewWorkspaceFiles,
-  setPreviewStageAttachmentHandler,
-} from "@/agent/preview";
 import type {
   ProviderCapabilities,
   StagedAttachment,
   Turn,
   WorkspaceReference,
-} from "@/agent/types";
+} from "@doot/contracts";
+import {
+  resetPreviewRuntimeData,
+  seedPreviewWorkspaceFiles,
+  setPreviewStageAttachmentHandler,
+} from "@/agent/preview";
 import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
 import { useShellStore } from "@/features/shell/shellStore";
 import {

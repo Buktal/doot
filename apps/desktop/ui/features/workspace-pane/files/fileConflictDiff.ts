@@ -4,8 +4,9 @@
  * Routes binary, oversized (>2 MiB), identical-text, and full-context text diffs cleanly,
  * and formats a unified fallback patch from `FileDiffMetadata` for non-worker/SSR fallbacks.
  */
+
+import type { WorkspaceLineEnding } from "@doot/contracts";
 import { type FileDiffMetadata, parseDiffFromFile } from "@pierre/diffs";
-import type { WorkspaceLineEnding } from "@/agent/types";
 import {
   countDiffLines,
   fnv1a32,

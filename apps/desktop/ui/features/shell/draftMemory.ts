@@ -3,7 +3,7 @@
  * Enforces an explicit 64-thread LRU eviction cap and a 256 KiB UTF-8 per-draft byte limit
  * with Unicode-scalar-safe truncation so surrogate pairs and CJK characters are never corrupted.
  */
-import type { WorkspaceReference } from "@/agent/types";
+import type { WorkspaceReference } from "@doot/contracts";
 
 /** Maximum number of threads whose unsent composer drafts are retained simultaneously in memory. */
 export const MAX_THREAD_DRAFTS = 64;

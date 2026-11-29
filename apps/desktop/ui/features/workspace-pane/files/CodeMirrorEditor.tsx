@@ -16,11 +16,10 @@ import {
   type Extension,
 } from "@codemirror/state";
 import { keymap, ViewPlugin } from "@codemirror/view";
+import type { HostPlatform, WorkspaceLineEnding } from "@doot/contracts";
 import { basicSetup, EditorView } from "codemirror";
 import { type MutableRefObject, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { HostPlatform } from "@/agent/shell";
-import type { WorkspaceLineEnding } from "@/agent/types";
 import { type ResolvedThemeMode, useResolvedThemeMode } from "@/lib/theme";
 import {
   getCodeMirrorBuffer,

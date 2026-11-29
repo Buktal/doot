@@ -2,8 +2,11 @@
  * Pure formatting and grouping utilities for recent workspaces and their bound threads.
  * Kept React-free so sidebar filtering, grouping, and recency formatting remain directly testable.
  */
-import { MAX_THREAD_TITLE_CHARS } from "@/agent/client";
-import type { Thread, Workspace } from "@/agent/types";
+import {
+  MAX_THREAD_TITLE_CHARS,
+  type Thread,
+  type Workspace,
+} from "@doot/contracts";
 
 /** Number of unpinned threads shown by default per workspace before rendering the "Show more" control. */
 export const DEFAULT_VISIBLE_UNPINNED_THREADS = 10;

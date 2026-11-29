@@ -1,51 +1,44 @@
 /**
  * Desktop shell facade: settings, host diagnostics info, native pickers, window controls, menu events, and exit/recovery lifecycle.
- * Mirrors Rust host contracts in `apps/desktop/src-tauri/src/{settings,shell_ipc,exit,codex_auth_watcher}.rs` and `core/provider-api/src/instances/`.
+ * Consumes single-source host and runtime contracts from `@doot/contracts`.
  * Delegates host calls across the `ShellTransport` seam to either the Tauri desktop adapter or browser-preview adapter.
  */
+import {
+  type ActiveTurnSummary,
+  type CreateProviderInstanceInput,
+  CURRENT_SETTINGS_VERSION,
+  type DesktopSettings,
+  type DesktopSettingsPatch,
+  type DesktopUpdateDownloadProgress,
+  type DesktopUpdateErrorContext,
+  type DesktopUpdateInstallOutcome,
+  type DesktopUpdatePackagingKind,
+  type DesktopUpdateState,
+  type DesktopUpdateStatus,
+  type DiagnosticBundleExportResult,
+  type DiagnosticBundlePreview,
+  type HostInfo,
+  type MenuAction,
+  type PendingInteractionKind,
+  type PendingInteractionSummary,
+  type ProviderAuthChangedEvent,
+  type ProviderDriverConfig,
+  type ProviderInstanceConfig,
+  type ReconciledTurn,
+  type RuntimeExitSummary,
+  type TerminalShellInfo,
+  type TurnStatus,
+  type UnsavedFileBufferSummary,
+  type UpdateProviderInstanceInput,
+} from "@doot/contracts";
 import { isTauri } from "@tauri-apps/api/core";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { classifyExternalUrl } from "@/lib/externalUrl";
 import { previewShellAdapter } from "./preview";
-import { UPDATER_STATE_EVENT } from "./runtimeConstants";
 import { tauriShellAdapter } from "./tauri/shellAdapter";
-import type { ShellTransport } from "./transport";
-import type {
-  ActiveTurnSummary,
-  CreateProviderInstanceInput,
-  DesktopUpdateDownloadProgress,
-  DesktopUpdateErrorContext,
-  DesktopUpdateInstallOutcome,
-  DesktopUpdatePackagingKind,
-  DesktopUpdateState,
-  DesktopUpdateStatus,
-  PendingInteractionKind,
-  PendingInteractionSummary,
-  PermissionMode,
-  ProviderDriverConfig,
-  ProviderInstanceConfig,
-  ReconciledTurn,
-  RuntimeExitSummary,
-  TerminalShellInfo,
-  TurnStatus,
-  UnsavedFileBufferSummary,
-  UpdateProviderInstanceInput,
-} from "./types";
+import type { ShellTransport, WindowDragDropEvent } from "./transport";
 
-export type ThemePreference = "system" | "light" | "dark";
-export type LanguagePreference = "system" | "zh-cn" | "en-us";
-export type HostPlatform = "windows" | "macos" | "linux";
-export type MenuAction = "open-settings" | "open-about" | "toggle-sidebar";
-
-/** Event channel emitted when an external provider credential file (e.g. Codex `auth.json`) changes. */
-export const PROVIDER_AUTH_CHANGED_EVENT = "doot://provider-auth-changed";
-
-export { UPDATER_STATE_EVENT };
-
-export interface ProviderAuthChangedEvent {
-  instanceId: string;
-  driver: string;
-}
+export type { WindowDragDropEvent };
 
 // Runtime type guard validating incoming `doot://provider-auth-changed` payloads.
 export function isProviderAuthChangedEvent(
@@ -56,66 +49,6 @@ export function isProviderAuthChangedEvent(
   return (
     typeof record.instanceId === "string" && typeof record.driver === "string"
   );
-}
-
-export type WindowDragDropEvent =
-  | {
-      type: "enter" | "over" | "drop";
-      paths: string[];
-      position: { x: number; y: number };
-    }
-  | { type: "leave" };
-
-export interface WindowState {
-  width: number;
-  height: number;
-  x: number;
-  y: number;
-  maximized: boolean;
-}
-
-export interface ProviderPathPatch {
-  provider: string;
-  executablePath: string | null;
-}
-
-export interface ProviderDefaultsPatch {
-  provider: string;
-  lastPermissionMode?: PermissionMode | null;
-  lastModelId?: string | null;
-  lastReasoningEffort?: string | null;
-  clearModelId?: boolean;
-  clearReasoningEffort?: boolean;
-}
-
-export interface DesktopSettings {
-  version: number;
-  theme: ThemePreference;
-  language: LanguagePreference;
-  window: WindowState | null;
-  providerInstances: Record<string, ProviderInstanceConfig>;
-  defaultProviderInstanceId: string | null;
-  onboardingDismissed: boolean;
-  terminalShell: string | null;
-  autoCheckUpdates: boolean;
-}
-
-export interface DesktopSettingsPatch {
-  theme?: ThemePreference;
-  language?: LanguagePreference;
-  providerPath?: ProviderPathPatch;
-  providerDefaults?: ProviderDefaultsPatch;
-  defaultProvider?: string;
-  defaultProviderInstanceId?: string;
-  onboardingDismissed?: boolean;
-  terminalShell?: string | null;
-  autoCheckUpdates?: boolean;
-}
-
-export interface HostInfo {
-  version: string;
-  platform: HostPlatform;
-  logDir: string | null;
 }
 
 // Builds the 5 default built-in provider instances mirroring core/provider-api::default_builtin_instances (never seeds `acp`).
@@ -223,7 +156,7 @@ export function createDefaultBuiltinInstances(): Record<
 }
 
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
-  version: 4,
+  version: CURRENT_SETTINGS_VERSION,
   theme: "system",
   language: "system",
   window: null,
@@ -640,16 +573,12 @@ export function openLocalLogDir(): Promise<void> {
 }
 
 // Generates a redacted offline diagnostic bundle preview without writing any user-facing export file.
-export function previewDiagnosticBundle(): Promise<
-  import("./types").DiagnosticBundlePreview
-> {
+export function previewDiagnosticBundle(): Promise<DiagnosticBundlePreview> {
   return resolveShellTransport().previewDiagnosticBundle();
 }
 
 // Opens a native save dialog on the host and atomically writes the redacted diagnostic `.zip` offline.
-export function exportDiagnosticBundle(): Promise<
-  import("./types").DiagnosticBundleExportResult
-> {
+export function exportDiagnosticBundle(): Promise<DiagnosticBundleExportResult> {
   return resolveShellTransport().exportDiagnosticBundle();
 }
 
@@ -745,19 +674,6 @@ export function subscribeExitPrompt(
   return resolveShellTransport().subscribeExitPrompt(onPrompt);
 }
 
-export type {
-  BuiltinInstallerDriver,
-  InstallAction,
-  InstallerSnapshot,
-  InstallPlan,
-  InstallSourceKind,
-  InstallStage,
-  InstallTaskHandle,
-  InstallTaskSummary,
-  ManualUpdateGuidance,
-  ProviderInstallProgressEvent,
-  RecommendedInstallAction,
-} from "./installer";
 export {
   cancelProviderInstall,
   getProviderInstallStatus,
@@ -765,7 +681,6 @@ export {
   isManualUpdateGuidance,
   isProviderInstallProgressEvent,
   isTerminalInstallStage,
-  PROVIDER_INSTALL_PROGRESS_EVENT,
   startProviderInstall,
   startProviderUpgrade,
   subscribeProviderInstallProgress,

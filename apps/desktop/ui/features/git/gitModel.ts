@@ -3,8 +3,7 @@
  * active write-lease detection, and unified `<CodeView>` diff classification (including context expansion,
  * high-line plain-text degradation, unparseable patch fallback, >8 MiB truncation, and binary diffs).
  */
-import { type FileDiffMetadata, parseDiffFromFile } from "@pierre/diffs";
-import { hasActiveTurn, type ThreadProjection } from "@/agent/projection";
+
 import type {
   GitChangeEntry,
   GitChangeKind,
@@ -12,7 +11,9 @@ import type {
   GitDiffScope,
   GitStatusSnapshot,
   Workspace,
-} from "@/agent/types";
+} from "@doot/contracts";
+import { type FileDiffMetadata, parseDiffFromFile } from "@pierre/diffs";
+import { hasActiveTurn, type ThreadProjection } from "@/agent/projection";
 import {
   countDiffLines,
   countTextLines,

@@ -4,8 +4,7 @@
  * allowlist of non-sensitive query parameters (`template`, `title`, `area`, `version`,
  * `environment`, `error_id`) so local paths, credentials, and raw logs never enter URLs.
  */
-import type { HostPlatform } from "@/agent/shell";
-import type { DesktopUpdatePackagingKind } from "@/agent/types";
+import type { DesktopUpdatePackagingKind, HostPlatform } from "@doot/contracts";
 
 /** Canonical Early Preview installation and troubleshooting guide URL. */
 export const DOOT_INSTALL_GUIDE_URL =

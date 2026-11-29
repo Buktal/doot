@@ -2,10 +2,11 @@
  * Shared host-boundary workspace path actions (copy relative/absolute path, reveal in OS file manager,
  * and open with OS default app) reused across Files explorer, Changes pane, and File Preview pane.
  */
+
+import type { Workspace } from "@doot/contracts";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { openWorkspacePath, revealWorkspacePath } from "@/agent/shell";
-import type { Workspace } from "@/agent/types";
 import { sanitizePreviewErrorMessage } from "./files/filePreviewModel";
 import { joinWorkspaceAbsolutePath } from "./files/fileTreeModel";
 

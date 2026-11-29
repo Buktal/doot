@@ -2,7 +2,7 @@
  * Unit tests for workspace grouping, filtering, relative timestamps, and middle path truncation.
  */
 import { describe, expect, test } from "bun:test";
-import type { Thread, Workspace } from "@/agent/types";
+import type { Thread, Workspace } from "@doot/contracts";
 import {
   canRemoveWorkspace,
   collectArchivedWorkspaceIds,

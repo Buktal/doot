@@ -2,9 +2,10 @@
  * Honest read-only Capability Matrix displaying all 11 verified runtime capabilities
  * for a Provider Instance, clearly distinguishing negotiated ACP capabilities from static baselines.
  */
+
+import type { ProviderCapabilities, ProviderDriverKind } from "@doot/contracts";
 import { Check, HelpCircle, Minus } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { ProviderCapabilities, ProviderDriverKind } from "@/agent/types";
 import { cn } from "@/lib/utils";
 import { buildCapabilityMatrix } from "./providerCapabilitiesModel";
 

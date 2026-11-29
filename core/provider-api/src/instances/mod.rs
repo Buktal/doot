@@ -66,7 +66,7 @@ pub const BUILTIN_DRIVER_KINDS: &[ProviderDriverKind] = &[
 /// Supported provider driver kinds converged to 5 built-in first-class drivers + 1 generic ACP driver.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum ProviderDriverKind {
     Claude,
     Codex,
@@ -163,7 +163,7 @@ impl ProviderDriverKind {
 /// Never uses raw hex literals so `bun run check:design` stays strictly enforced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum ProviderAccentColor {
     Blue,
     Emerald,
@@ -209,7 +209,7 @@ impl ProviderAccentColor {
 /// Supported authentication methods for Google Antigravity instances.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize, Serialize, TS)]
 #[serde(rename_all = "kebab-case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum AntigravityAuthMethod {
     #[default]
     OauthPersonal,
@@ -221,7 +221,7 @@ pub enum AntigravityAuthMethod {
 /// Source mode of a generic ACP instance; Step 13 executes `Local`, reserving `Registry` for Step 23.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum AcpSourceKind {
     #[default]
     Local,
@@ -231,7 +231,7 @@ pub enum AcpSourceKind {
 /// Reserved distribution channel for Step 23 official ACP Registry entries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum AcpDistributionKind {
     Binary,
     Npx,
@@ -246,7 +246,7 @@ pub(super) const fn default_true() -> bool {
 /// Persisted, secret-free configuration of one named Provider Instance in `settings.json` and IPC responses.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct ProviderInstanceConfig {
     pub id: String,
     pub driver: ProviderDriverKind,

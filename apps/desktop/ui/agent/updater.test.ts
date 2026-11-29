@@ -4,6 +4,12 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  AUTO_UPDATE_STARTUP_DELAY_MS,
+  type DesktopUpdateInstallOutcome,
+  type DesktopUpdateState,
+  UPDATER_STATE_EVENT,
+} from "@doot/contracts";
+import {
   emitPreviewUpdateState,
   resetPreviewUpdaterState,
   seedPreviewSettings,
@@ -11,11 +17,7 @@ import {
   setPreviewUpdaterHandlers,
   setPreviewUpdateSettingsHandler,
 } from "@/agent/preview";
-import {
-  AUTO_UPDATE_STARTUP_DELAY_MS,
-  BROWSER_PREVIEW_UNAVAILABLE_REASON,
-  UPDATER_STATE_EVENT,
-} from "@/agent/runtimeConstants";
+import { BROWSER_PREVIEW_UNAVAILABLE_REASON } from "@/agent/runtimeConstants";
 import {
   applySettingsPatch,
   checkForUpdates,
@@ -27,10 +29,6 @@ import {
   isDesktopUpdateState,
   subscribeUpdateState,
 } from "@/agent/shell";
-import type {
-  DesktopUpdateInstallOutcome,
-  DesktopUpdateState,
-} from "@/agent/types";
 import { useShellStore } from "@/features/shell/shellStore";
 
 afterEach(() => {

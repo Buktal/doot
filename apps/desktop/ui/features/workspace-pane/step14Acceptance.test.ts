@@ -13,11 +13,6 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import "@/lib/i18n";
-import {
-  resetPreviewGitState,
-  resetPreviewRuntimeData,
-  seedPreviewGitState,
-} from "@/agent/preview";
 import type {
   GitChangeEntry,
   GitDiffResult,
@@ -25,7 +20,12 @@ import type {
   GitStatusSnapshot,
   WorkspaceDirectoryListing,
   WorkspaceFilePreview,
-} from "@/agent/types";
+} from "@doot/contracts";
+import {
+  resetPreviewGitState,
+  resetPreviewRuntimeData,
+  seedPreviewGitState,
+} from "@/agent/preview";
 import {
   HIGH_LINE_COUNT_THRESHOLD,
   resolveCodeViewThemeName,

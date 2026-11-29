@@ -3,6 +3,8 @@
  * Displays file metadata, change badge, line stats, unified/split toggle, line-wrap toggle,
  * stage/unstage CTA, external open, and optional narrow-mode close button.
  */
+
+import type { GitChangeEntry, GitDiffScope } from "@doot/contracts";
 import {
   Columns2,
   ExternalLink,
@@ -13,7 +15,6 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { GitChangeEntry, GitDiffScope } from "@/agent/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";

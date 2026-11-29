@@ -2,13 +2,14 @@
  * Projects persisted turns into virtualized user/assistant timeline rows, partitions frozen history
  * from the active streaming tail, and provides case-insensitive in-thread search across unmounted rows.
  */
-import { isTurnStatusActive } from "@/agent/projection";
+
 import type {
   Turn,
   TurnAttachmentMeta,
   TurnStatus,
   WorkspaceReference,
-} from "@/agent/types";
+} from "@doot/contracts";
+import { isTurnStatusActive } from "@/agent/projection";
 import {
   isLatestFailedTurn,
   resolveTurnFailure,

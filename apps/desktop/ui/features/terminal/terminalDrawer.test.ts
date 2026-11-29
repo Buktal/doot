@@ -8,11 +8,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
 import {
-  attachTerminal,
   MAX_TERMINALS_PER_WORKSPACE,
-  resizeTerminal,
-  writeTerminal,
-} from "@/agent/client";
+  type TerminalSessionInfo,
+  type Workspace,
+} from "@doot/contracts";
+import { attachTerminal, resizeTerminal, writeTerminal } from "@/agent/client";
 import {
   emitPreviewTerminalExit,
   emitPreviewTerminalOutput,
@@ -21,7 +21,6 @@ import {
   resetPreviewTerminalState,
   seedPreviewRuntimeData,
 } from "@/agent/preview";
-import type { TerminalSessionInfo, Workspace } from "@/agent/types";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { TitleBar } from "@/features/shell/TitleBar";
 import { TerminalDrawer } from "./TerminalDrawer";

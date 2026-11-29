@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
+import type { Thread } from "@doot/contracts";
 import {
   resetPreviewInstallerState,
   resetPreviewRuntimeData,
@@ -15,7 +16,6 @@ import {
   createDefaultBuiltinInstances,
   DEFAULT_DESKTOP_SETTINGS,
 } from "@/agent/shell";
-import type { Thread } from "@/agent/types";
 import { compileCreateInstanceInput } from "@/features/providers/providerFormModel";
 import { useShellStore } from "@/features/shell/shellStore";
 import { ThreadComposerArea } from "./ThreadComposerArea";

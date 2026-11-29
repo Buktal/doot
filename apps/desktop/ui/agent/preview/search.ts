@@ -8,16 +8,14 @@ import {
   SEARCH_MAX_QUERY_CHARS,
   SEARCH_MAX_RESULTS,
   SEARCH_SNIPPET_MAX_CHARS,
-} from "../runtimeConstants";
-import type {
-  Thread,
-  ThreadSearchHit,
-  ThreadSearchMode,
-  ThreadSearchQuery,
-  ThreadSearchResponse,
-  Turn,
-  Workspace,
-} from "../types";
+  type Thread,
+  type ThreadSearchHit,
+  type ThreadSearchMode,
+  type ThreadSearchQuery,
+  type ThreadSearchResponse,
+  type Turn,
+  type Workspace,
+} from "@doot/contracts";
 
 export {
   SEARCH_FTS_MIN_CHARS,

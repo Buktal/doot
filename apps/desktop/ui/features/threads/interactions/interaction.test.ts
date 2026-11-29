@@ -3,7 +3,7 @@
  * duplicate-click guards, stale-error detection, and Escape-to-stop gating.
  */
 import { describe, expect, test } from "bun:test";
-import type { Question } from "@/agent/types";
+import type { Question } from "@doot/contracts";
 import {
   isTurnNotActiveError,
   shouldEscapeTriggerStop,

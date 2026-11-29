@@ -5,11 +5,13 @@
 import { describe, expect, test } from "bun:test";
 import {
   WORKSPACE_EDIT_MAX_BYTES,
+  WORKSPACE_PREVIEW_MAX_BYTES,
+  type WorkspaceFilePreview,
+} from "@doot/contracts";
+import {
   WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
   WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
-  WORKSPACE_PREVIEW_MAX_BYTES,
 } from "@/agent/client";
-import type { WorkspaceFilePreview } from "@/agent/types";
 import {
   areEditorContentsEquivalent,
   classifyPreviewPathChangeError,

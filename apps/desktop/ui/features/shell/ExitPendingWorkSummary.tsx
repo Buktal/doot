@@ -2,15 +2,16 @@
  * Shared active-turn, pending-interaction, and unsaved-file summary list rendered inside both
  * `ExitConfirmDialog` and `UpdateStatusDialog` before guarded shutdown or installer handoff.
  */
-import { cva } from "class-variance-authority";
-import { ShieldAlert } from "lucide-react";
-import { useTranslation } from "react-i18next";
+
 import type {
   ActiveTurnSummary,
   PendingInteractionSummary,
   TurnStatus,
   UnsavedFileBufferSummary,
-} from "@/agent/types";
+} from "@doot/contracts";
+import { cva } from "class-variance-authority";
+import { ShieldAlert } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { UnsavedFileList } from "@/features/workspace-pane/files/UnsavedFileList";

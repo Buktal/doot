@@ -2,7 +2,11 @@
  * Browser-preview thread export formatters and filename sanitization.
  * Owned by `agent/preview/` so the preview adapter never imports upward into `features/`.
  */
-import type { ThreadExportFormat, ThreadSnapshot, TurnItem } from "../types";
+import type {
+  ThreadExportFormat,
+  ThreadSnapshot,
+  TurnItem,
+} from "@doot/contracts";
 
 const MAX_FILENAME_STEM_CHARS = 60;
 

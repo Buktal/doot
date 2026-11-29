@@ -3,12 +3,12 @@
  * and browser-preview adapter contract.
  */
 import { beforeEach, describe, expect, test } from "bun:test";
+import type { ProviderInstallProgressEvent } from "@doot/contracts";
 import {
   getProviderInstallStatus,
   inspectProviderInstallPlan,
   isProviderInstallProgressEvent,
   isTerminalInstallStage,
-  type ProviderInstallProgressEvent,
   startProviderInstall,
   subscribeProviderInstallProgress,
 } from "./installer";

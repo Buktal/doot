@@ -6,7 +6,7 @@ import type {
   GitBranchMutationResult,
   GitCommitRequest,
   GitCommitResult,
-} from "@/agent/types";
+} from "@doot/contracts";
 import type {
   CommitSubmitBlockReason,
   GitSwitchAssistContext,

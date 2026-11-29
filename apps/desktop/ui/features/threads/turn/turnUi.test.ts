@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
-import type { ExecutionPlan, FailureDetail, TurnItem } from "@/agent/types";
+import type { ExecutionPlan, FailureDetail, TurnItem } from "@doot/contracts";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   ThreadHistoryBottomBar,

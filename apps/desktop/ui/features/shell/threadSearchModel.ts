@@ -2,7 +2,7 @@
  * Pure presentation, highlight segmentation, grouping, and keyboard navigation helpers
  * for the ZCode-aligned workspace/global thread search dialog.
  */
-import type { ThreadSearchHit } from "@/agent/types";
+import type { ThreadSearchHit } from "@doot/contracts";
 
 export type ThreadSearchScope = "current" | "all";
 

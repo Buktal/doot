@@ -3,7 +3,7 @@
  * tool summary derivation, duration formatting, and ANSI output box scroll-follow state transitions.
  */
 import { describe, expect, test } from "bun:test";
-import type { ToolKind, Turn, TurnItem } from "@/agent/types";
+import type { ToolKind, Turn, TurnItem } from "@doot/contracts";
 import { computeAnsiScrollFollow } from "./AnsiOutputBox";
 import {
   buildTurnWorkPresentation,

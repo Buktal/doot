@@ -2,13 +2,14 @@
  * Shared semantic status-to-token styling and localized label formatters for terminal tabs,
  * status pills, inline notices, and exited session banners.
  */
-import type { TFunction } from "i18next";
+
 import {
   MAX_ACTIVE_TERMINALS_GLOBAL,
   MAX_TERMINALS_PER_WORKSPACE,
   TERMINAL_MAX_WRITE_BYTES,
-} from "@/agent/client";
-import type { TerminalSessionInfo } from "@/agent/types";
+  type TerminalSessionInfo,
+} from "@doot/contracts";
+import type { TFunction } from "i18next";
 import type { TerminalInlineNotice } from "./terminalStore";
 import type { TerminalConnectionState } from "./terminalViewportController";
 

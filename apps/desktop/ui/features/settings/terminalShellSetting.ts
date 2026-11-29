@@ -2,9 +2,11 @@
  * Boundary validation and controller state model for Settings -> General default terminal shell.
  * Mirrors Rust `core/src/terminal/shell.rs::normalize_terminal_shell_input` and `MAX_TERMINAL_SHELL_CHARS`.
  */
-import { MAX_TERMINAL_SHELL_CHARS } from "@/agent/runtimeConstants";
+import {
+  MAX_TERMINAL_SHELL_CHARS,
+  type TerminalShellInfo,
+} from "@doot/contracts";
 import { normalizePathInput } from "@/agent/shell";
-import type { TerminalShellInfo } from "@/agent/types";
 
 export type TerminalShellValidationErrorReason = "controlChars" | "tooLong";
 

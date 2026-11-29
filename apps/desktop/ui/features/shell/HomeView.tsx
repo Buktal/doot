@@ -3,10 +3,11 @@
  * Features a subtle brand watermark, time-of-day greeting, double-layered composer with workspace/branch
  * and multi-provider controls, and starter prompt chips.
  */
+
+import type { PermissionMode, ProviderSettings } from "@doot/contracts";
 import { ArrowRight, ArrowUp, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { PermissionMode, ProviderSettings } from "@/agent/types";
 import { BrandWatermark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";

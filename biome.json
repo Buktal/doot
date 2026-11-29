@@ -12,7 +12,6 @@
       "!apps/desktop/ui/components/ui",
       "!core/adapters/*/tests/fixtures",
       "!core/bindings",
-      "!core/provider-api/bindings",
       "!bun.lock"
     ]
   },

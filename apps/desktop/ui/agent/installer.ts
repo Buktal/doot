@@ -1,107 +1,22 @@
 /**
- * Built-in provider one-click install and in-place upgrade contracts, event guards, and facade.
- * Mirrors the single Rust source of truth in `apps/desktop/src-tauri/src/installer/types.rs`.
+ * Built-in provider one-click install and in-place upgrade event guards and facade.
+ * Consumes single-source contracts from `@doot/contracts` generated from Rust.
  */
+import type {
+  BuiltinInstallerDriver,
+  InstallAction,
+  InstallerSnapshot,
+  InstallPlan,
+  InstallStage,
+  InstallTaskHandle,
+  ManualUpdateGuidance,
+  ProviderInstallProgressEvent,
+} from "@doot/contracts";
 import { isTauri } from "@tauri-apps/api/core";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { previewShellAdapter } from "./preview";
 import { tauriShellAdapter } from "./tauri/shellAdapter";
 import type { ShellTransport } from "./transport";
-import type { ProviderStatus } from "./types";
-
-/** Event channel emitted by the desktop host for throttled install/upgrade progress updates. */
-export const PROVIDER_INSTALL_PROGRESS_EVENT =
-  "doot://provider-install-progress";
-
-export type BuiltinInstallerDriver =
-  | "claude"
-  | "codex"
-  | "antigravity"
-  | "opencode"
-  | "pi";
-
-export type InstallAction = "install" | "upgrade";
-
-export type InstallStage =
-  | "queued"
-  | "running"
-  | "output"
-  | "succeeded"
-  | "failed"
-  | "cancelled";
-
-export type InstallSourceKind =
-  | "not_installed"
-  | "cli_self_update"
-  | "npm_global"
-  | "pnpm_global"
-  | "bun_global"
-  | "homebrew_formula"
-  | "homebrew_cask"
-  | "manual_external";
-
-export type RecommendedInstallAction = "install" | "upgrade" | "manual_only";
-
-export interface ManualUpdateGuidance {
-  manager: string;
-  command: string;
-  reason: string;
-}
-
-export interface InstallPlan {
-  driver: string;
-  instanceId: string | null;
-  installed: boolean;
-  binaryPath: string | null;
-  resolvedPath: string | null;
-  source: InstallSourceKind;
-  recommendedAction: RecommendedInstallAction;
-  installChannelLabel: string;
-  manualGuidance: ManualUpdateGuidance | null;
-}
-
-export interface InstallTaskHandle {
-  taskId: string;
-  driver: string;
-  instanceId: string | null;
-  action: InstallAction;
-  stage: InstallStage;
-  queuePosition: number;
-}
-
-export interface InstallTaskSummary {
-  taskId: string;
-  driver: string;
-  instanceId: string | null;
-  action: InstallAction;
-  stage: InstallStage;
-  lastMessage: string | null;
-  error: string | null;
-  manualFallback: ManualUpdateGuidance | null;
-  startedAtMs: number;
-  updatedAtMs: number;
-}
-
-export interface InstallerSnapshot {
-  active: InstallTaskSummary | null;
-  queued: InstallTaskSummary[];
-  recent: InstallTaskSummary | null;
-  logLines: string[];
-  logTruncated: boolean;
-}
-
-export interface ProviderInstallProgressEvent {
-  taskId: string;
-  driver: string;
-  instanceId: string | null;
-  action: InstallAction;
-  stage: InstallStage;
-  message: string | null;
-  error: string | null;
-  manualFallback: ManualUpdateGuidance | null;
-  refreshedStatus: ProviderStatus | null;
-  timestampMs: number;
-}
 
 // Validates an InstallAction literal received across the Tauri event seam.
 function isInstallAction(value: unknown): value is InstallAction {

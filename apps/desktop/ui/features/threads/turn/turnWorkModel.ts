@@ -2,8 +2,9 @@
  * Pure presentation models for turn work segmentation, two-level activity grouping, completed-turn work folding,
  * tool summary extraction, elapsed work duration formatting, and ANSI output box scroll-follow behavior.
  */
+
+import type { ToolKind, Turn, TurnItem } from "@doot/contracts";
 import type { TurnItemDetailEntry } from "@/agent/projection";
-import type { ToolKind, Turn, TurnItem } from "@/agent/types";
 
 export type WorkTurnItem = Extract<
   TurnItem,

@@ -2,6 +2,10 @@
  * Integration tests for the expanded-directory watcher transport seam and the composer `@` reference bridge.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import type {
+  WorkspaceDirectoriesChangedEvent,
+  WorkspaceReference,
+} from "@doot/contracts";
 import {
   onWorkspaceDirectoriesChanged,
   watchWorkspaceDirectories,
@@ -11,10 +15,6 @@ import {
   getPreviewWatchedWorkspaceDirs,
   resetPreviewRuntimeData,
 } from "@/agent/preview";
-import type {
-  WorkspaceDirectoriesChangedEvent,
-  WorkspaceReference,
-} from "@/agent/types";
 import {
   insertWorkspaceReferenceIntoActiveComposer,
   registerActiveComposerReferenceInserter,

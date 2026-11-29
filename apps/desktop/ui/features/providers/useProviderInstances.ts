@@ -2,6 +2,11 @@
  * React Query hook coordinating multi-instance provider probing, capability baselines,
  * instance CRUD mutations, and native host actions across all 5 built-ins and generic ACP instances.
  */
+
+import type {
+  ProviderCapabilities,
+  ProviderInstanceConfig,
+} from "@doot/contracts";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 import { listProviders, probeProviderInstance } from "@/agent/client";
@@ -13,10 +18,6 @@ import {
   pickWorkspaceDirectory,
   subscribeProviderAuthChanged,
 } from "@/agent/shell";
-import type {
-  ProviderCapabilities,
-  ProviderInstanceConfig,
-} from "@/agent/types";
 import { useShellStore } from "@/features/shell/shellStore";
 import { useSafeQueryClient } from "@/lib/queryClient";
 import { resolveEffectiveCapabilities } from "./providerCapabilitiesModel";

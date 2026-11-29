@@ -3,9 +3,10 @@
  * traceable Doot Error ID, optional retry action, and a privacy-safe GitHub issue report link
  * across Settings -> About and UpdateStatusDialog.
  */
+
+import type { DesktopUpdateState } from "@doot/contracts";
 import { AlertCircle, Bug } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { DesktopUpdateState } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { getUpdateErrorContextKey } from "./updaterFormat";
 

@@ -3,6 +3,12 @@
  * Supports atomic cursor jump, whole-node backspace, clean Markdown relative-link serialization,
  * and destructive red error styling with reason hint and one-click `×` removal when invalid.
  */
+
+import type {
+  WorkspaceReference,
+  WorkspaceReferenceIssue,
+  WorkspaceReferenceKind,
+} from "@doot/contracts";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import {
   $applyNodeReplacement,
@@ -19,11 +25,6 @@ import {
 import { AlertCircle, FileText, Folder, X } from "lucide-react";
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import type {
-  WorkspaceReference,
-  WorkspaceReferenceIssue,
-  WorkspaceReferenceKind,
-} from "@/agent/types";
 import { cn } from "@/lib/utils";
 import {
   buildWorkspaceReferenceMarkdown,

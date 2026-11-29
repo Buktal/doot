@@ -4,25 +4,25 @@
  */
 import {
   WORKSPACE_EDIT_MAX_BYTES,
+  WORKSPACE_PREVIEW_MAX_BYTES,
+  type WorkspaceDirectoriesChangedEvent,
+  type WorkspaceDirectoryEntry,
+  type WorkspaceDirectoryListing,
+  type WorkspaceFileConflictDiskContent,
+  type WorkspaceFileEntry,
+  type WorkspaceFilePreview,
+  type WorkspaceFileSearchResponse,
+  type WorkspaceFileWriteResult,
+  type WorkspaceLineEnding,
+  type WorkspaceReference,
+  type WorkspaceReferenceValidation,
+  type WriteWorkspaceFileRequest,
+} from "@doot/contracts";
+import {
   WORKSPACE_ENTRY_NOT_FOUND_ERROR_CODE,
   WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
   WORKSPACE_PATH_NOT_FILE_ERROR_CODE,
-  WORKSPACE_PREVIEW_MAX_BYTES,
 } from "../runtimeConstants";
-import type {
-  WorkspaceDirectoriesChangedEvent,
-  WorkspaceDirectoryEntry,
-  WorkspaceDirectoryListing,
-  WorkspaceFileConflictDiskContent,
-  WorkspaceFileEntry,
-  WorkspaceFilePreview,
-  WorkspaceFileSearchResponse,
-  WorkspaceFileWriteResult,
-  WorkspaceLineEnding,
-  WorkspaceReference,
-  WorkspaceReferenceValidation,
-  WriteWorkspaceFileRequest,
-} from "../types";
 import { previewStore } from "./store";
 
 const PREVIEW_DIR_MAX_ENTRIES = 2_000;

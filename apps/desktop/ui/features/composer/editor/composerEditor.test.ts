@@ -14,11 +14,11 @@ import {
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
+import type { Thread, WorkspaceReference } from "@doot/contracts";
 import {
   resetPreviewRuntimeData,
   seedPreviewWorkspaceFiles,
 } from "@/agent/preview";
-import type { Thread, WorkspaceReference } from "@/agent/types";
 import {
   MAX_THREAD_DRAFT_BYTES,
   MAX_THREAD_DRAFTS,

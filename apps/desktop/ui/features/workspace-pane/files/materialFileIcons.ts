@@ -2,9 +2,10 @@
  * Resolves `material-icon-theme` file and folder icon identifiers and lazily loads their SVG URLs.
  * Falls back cleanly to Lucide icons when an SVG is still loading or when running outside Vite (e.g. `bun test`).
  */
+
+import type { WorkspaceReferenceKind } from "@doot/contracts";
 import materialIconsManifest from "material-icon-theme/dist/material-icons.json";
 import { useEffect, useState } from "react";
-import type { WorkspaceReferenceKind } from "@/agent/types";
 import type { ResolvedThemeMode } from "@/lib/theme";
 
 interface MaterialIconsManifestShape {

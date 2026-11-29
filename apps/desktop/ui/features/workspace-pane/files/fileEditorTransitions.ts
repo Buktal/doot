@@ -4,16 +4,14 @@
  * save/conflict/path-change write outcomes, and host `UnsavedFileBufferSummary[]` derivation.
  */
 import {
+  type UnsavedFileBufferSummary,
   WORKSPACE_EDIT_MAX_BYTES,
   WORKSPACE_PREVIEW_MAX_BYTES,
-} from "@/agent/client";
-import type {
-  UnsavedFileBufferSummary,
-  WorkspaceFileConflictDiskContent,
-  WorkspaceFilePathChangeReason,
-  WorkspaceFilePreview,
-  WorkspaceFileWriteResult,
-} from "@/agent/types";
+  type WorkspaceFileConflictDiskContent,
+  type WorkspaceFilePathChangeReason,
+  type WorkspaceFilePreview,
+  type WorkspaceFileWriteResult,
+} from "@doot/contracts";
 import {
   areEditorContentsEquivalent,
   countEditorTextLines,

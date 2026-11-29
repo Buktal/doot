@@ -3,33 +3,34 @@
  * Handles workspace registration, turn execution/interruption, history paging, subscriptions, and exports,
  * while delegating attachments, provider catalogs, workspace file search, and thread CRUD to domain modules.
  */
+
+import {
+  type HistoryPageDirection,
+  MAX_THREAD_TITLE_CHARS,
+  MAX_TURN_ATTACHMENTS,
+  MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
+  type StorageQuotaStatus,
+  type StreamMessage,
+  type ThreadExportFormat,
+  type ThreadExportResult,
+  type ThreadHistoryPage,
+  type ThreadSnapshot,
+  type Turn,
+  type TurnInput,
+  type TurnItemDetail,
+  type Workspace,
+} from "@doot/contracts";
 import {
   AUTO_THREAD_TITLE_MAX_CHARS,
   isTurnStatusTerminal,
   turnItemDetailKey,
 } from "../projection/reducer";
 import {
-  MAX_THREAD_TITLE_CHARS,
-  MAX_TURN_ATTACHMENTS,
-  MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
   RUNTIME_ERROR_REQUEST_CLOSED,
   RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED,
   RUNTIME_ERROR_TURN_NOT_ACTIVE,
   RUNTIME_ERROR_WORKSPACE_HAS_THREADS,
 } from "../runtimeConstants";
-import type {
-  HistoryPageDirection,
-  StorageQuotaStatus,
-  StreamMessage,
-  ThreadExportFormat,
-  ThreadExportResult,
-  ThreadHistoryPage,
-  ThreadSnapshot,
-  Turn,
-  TurnInput,
-  TurnItemDetail,
-  Workspace,
-} from "../types";
 import {
   previewCancelStagedAttachment,
   previewGetAttachmentPreview,

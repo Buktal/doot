@@ -5,14 +5,17 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  type CreateTerminalInput,
   MAX_ACTIVE_TERMINALS_GLOBAL,
   MAX_TERMINALS_PER_WORKSPACE,
+  type TerminalSessionInfo,
+} from "@doot/contracts";
+import {
   TERMINAL_GLOBAL_LIMIT_ERROR_CODE,
   TERMINAL_NOT_FOUND_ERROR_CODE,
   TERMINAL_WORKSPACE_LIMIT_ERROR_CODE,
   TERMINAL_WRITE_TOO_LARGE_ERROR_CODE,
 } from "@/agent/client";
-import type { CreateTerminalInput, TerminalSessionInfo } from "@/agent/types";
 import {
   allocateNextTabLabel,
   clampTerminalDrawerSize,

@@ -3,7 +3,7 @@
  * fuzzy match ranking, and history/programmatic update suppression helpers.
  * Guarantees local UI commands (`/model`, `/mode`) never shadow provider-native commands.
  */
-import type { SlashCommandInfo, SlashCommandSource } from "@/agent/types";
+import type { SlashCommandInfo, SlashCommandSource } from "@doot/contracts";
 import type {
   ActiveComposerTokenSnapshot,
   ActiveComposerTrigger,

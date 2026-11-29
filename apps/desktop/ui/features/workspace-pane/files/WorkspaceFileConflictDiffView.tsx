@@ -4,6 +4,8 @@
  * engine to compare the authoritative disk version against the user's unsaved editor buffer,
  * with graceful semantic fallback cards when disk became binary, >2 MiB, or text-identical.
  */
+
+import type { WorkspaceLineEnding } from "@doot/contracts";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -14,7 +16,6 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { WorkspaceLineEnding } from "@/agent/types";
 import { CodeView } from "@/components/code-view";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

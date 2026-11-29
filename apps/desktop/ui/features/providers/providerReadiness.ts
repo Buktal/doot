@@ -2,14 +2,15 @@
  * Pure projection layer translating raw ProviderStatus probe responses into explicit UI states.
  * Generalized across arbitrary configured Provider Instances (5 built-ins + multi-account + generic ACP).
  */
-import { normalizePathInput } from "@/agent/shell";
+
 import type {
   ProviderAuthStatus,
   ProviderCapabilities,
   ProviderDiagnosticItem,
   ProviderInstanceConfig,
   ProviderStatus,
-} from "@/agent/types";
+} from "@doot/contracts";
+import { normalizePathInput } from "@/agent/shell";
 
 export { normalizePathInput };
 

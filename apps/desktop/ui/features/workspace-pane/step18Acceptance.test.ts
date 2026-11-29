@@ -17,15 +17,20 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import {
+  type DesktopUpdateState,
+  WORKSPACE_EDIT_MAX_BYTES,
+  WORKSPACE_PREVIEW_MAX_BYTES,
+  type Workspace,
+  type WorkspaceFilePreview,
+} from "@doot/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import {
   onWorkspaceDirectoriesChanged,
   readWorkspaceFilePreview,
-  WORKSPACE_EDIT_MAX_BYTES,
   WORKSPACE_FILE_TOO_LARGE_ERROR_CODE,
-  WORKSPACE_PREVIEW_MAX_BYTES,
   watchWorkspaceDirectories,
   writeWorkspaceFile,
 } from "@/agent/client";
@@ -48,11 +53,6 @@ import {
   subscribeExitPrompt,
   syncUnsavedBuffers,
 } from "@/agent/shell";
-import type {
-  DesktopUpdateState,
-  Workspace,
-  WorkspaceFilePreview,
-} from "@/agent/types";
 import { resolveCodeViewThemeName } from "@/components/code-view/codeViewModel";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";

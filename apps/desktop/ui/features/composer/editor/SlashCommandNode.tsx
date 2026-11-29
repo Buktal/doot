@@ -3,6 +3,8 @@
  * Supports atomic cursor jump, whole-node backspace deletion, and verbatim `/<name>` serialization
  * at prompt start so downstream CLIs receive native slash commands without breaking prefix text.
  */
+
+import type { SlashCommandSource } from "@doot/contracts";
 import {
   $applyNodeReplacement,
   $getRoot,
@@ -14,7 +16,6 @@ import {
   type Spread,
 } from "lexical";
 import type { ReactElement } from "react";
-import type { SlashCommandSource } from "@/agent/types";
 
 export interface SlashCommandNodePayload {
   name: string;

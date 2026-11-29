@@ -3,6 +3,8 @@
  * Reuses `useLexicalTokenPopover` for IME freezing, Escape memory, and keyboard navigation,
  * queries Rust's `realpath`-bounded workspace index, and inserts atomic `WorkspaceReferenceNode` chips.
  */
+
+import type { WorkspaceFileEntry } from "@doot/contracts";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import {
   $createTextNode,
@@ -14,7 +16,6 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { searchWorkspaceFiles } from "@/agent/client";
-import type { WorkspaceFileEntry } from "@/agent/types";
 import { extractErrorMessage } from "@/lib/utils";
 import {
   ComposerTokenPopover,

@@ -100,7 +100,7 @@ impl Default for TerminalPolicy {
 /// Deterministic lifecycle state of a host-managed terminal session.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum TerminalStatus {
     Starting,
     Running,
@@ -118,7 +118,7 @@ impl TerminalStatus {
 /// Authoritative metadata describing one managed terminal session.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct TerminalSessionInfo {
     pub terminal_id: Uuid,
     pub workspace_id: Uuid,
@@ -141,7 +141,7 @@ pub struct TerminalSessionInfo {
 /// Request payload for spawning a new terminal session inside a registered workspace.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct CreateTerminalInput {
     pub workspace_id: Uuid,
     #[serde(default)]
@@ -159,7 +159,7 @@ pub struct CreateTerminalInput {
 /// Sequenced bounded snapshot returned when attaching or resynchronizing a terminal viewport.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct TerminalSnapshot {
     pub session: TerminalSessionInfo,
     #[ts(type = "number")]
@@ -175,7 +175,7 @@ pub struct TerminalSnapshot {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum TerminalStreamEvent {
     Snapshot {
         snapshot: TerminalSnapshot,
@@ -212,7 +212,7 @@ pub enum TerminalStreamEvent {
 /// Indicates which tier of the 3-level shell resolution precedence produced the effective terminal shell.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum TerminalShellSource {
     EnvOverride,
     Settings,
@@ -222,7 +222,7 @@ pub enum TerminalShellSource {
 /// Diagnostic summary of resolved terminal shell precedence surfaced in Settings -> General.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct TerminalShellInfo {
     pub effective_shell: String,
     pub source: TerminalShellSource,

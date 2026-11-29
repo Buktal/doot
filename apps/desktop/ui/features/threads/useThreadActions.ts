@@ -2,6 +2,15 @@
  * Thread turn-execution actions (idempotent send, retry latch, recovery confirmation,
  * turn interruption, archive restore) and pure Escape-to-stop / turn-not-active guards.
  */
+
+import type {
+  PermissionMode,
+  Thread,
+  Turn,
+  TurnAttachmentMeta,
+  TurnInput,
+  WorkspaceReference,
+} from "@doot/contracts";
 import {
   type RefObject,
   useCallback,
@@ -18,14 +27,6 @@ import {
   setThreadPermissionMode,
 } from "@/agent/client";
 import { threadProjectionStore } from "@/agent/projection";
-import type {
-  PermissionMode,
-  Thread,
-  Turn,
-  TurnAttachmentMeta,
-  TurnInput,
-  WorkspaceReference,
-} from "@/agent/types";
 import {
   type ComposerEditorHandle,
   validateReferencesBeforeSubmit,

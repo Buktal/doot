@@ -4,12 +4,13 @@
  * popover, optional trailing slot (Home provider switcher), and Send/Stop primary button under
  * ZCode-isomorphic deterministic narrow-window collapse (`useComposerToolbarFit`).
  */
-import type { ReactNode } from "react";
+
 import type {
   PermissionMode,
   ProviderCapabilities,
   ProviderSettings,
-} from "@/agent/types";
+} from "@doot/contracts";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { ComposerActionMenu } from "./ComposerActionMenu";
 import { ModelPickerPopover } from "./catalog/ModelPickerPopover";

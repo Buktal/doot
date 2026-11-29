@@ -4,9 +4,10 @@
  * whenever unsaved buffers exist (including with zero active turns), and switches into a non-dismissible
  * settling state once bounded shutdown begins.
  */
+
+import type { RuntimeExitSummary } from "@doot/contracts";
 import { AlertTriangle, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { RuntimeExitSummary } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,

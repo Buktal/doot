@@ -4,6 +4,8 @@
  * capacity/save-error/conflict/path-changed banners, read-only multi-type preview body, and
  * dynamically imported CodeMirror 6 editing surface.
  */
+
+import type { HostPlatform, Workspace } from "@doot/contracts";
 import { FileCode2 } from "lucide-react";
 import {
   lazy,
@@ -16,8 +18,6 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { StoreApi, UseBoundStore } from "zustand";
-import type { HostPlatform } from "@/agent/shell";
-import type { Workspace } from "@/agent/types";
 import { Spinner } from "@/components/ui/spinner";
 import { useShellStore } from "@/features/shell/shellStore";
 import { matchAppShortcut } from "@/lib/shortcuts";

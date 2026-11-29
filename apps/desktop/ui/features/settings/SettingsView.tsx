@@ -2,6 +2,8 @@
  * Renders the active ZCode-style settings section inside the floating main canvas.
  * Pairs with SettingsSidebar on the left (modeled on zcode-settings-general-dark.png and zcode-settings-appearance-dark.png).
  */
+
+import type { LanguagePreference, ThemePreference } from "@doot/contracts";
 import {
   Check,
   ChevronDown,
@@ -14,7 +16,6 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { LanguagePreference, ThemePreference } from "@/agent/shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {

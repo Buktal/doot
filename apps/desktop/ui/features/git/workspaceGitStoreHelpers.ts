@@ -7,7 +7,7 @@ import type {
   GitDiffResult,
   GitDiffScope,
   GitStatusSnapshot,
-} from "@/agent/types";
+} from "@doot/contracts";
 
 export type GitDiffViewStyle = "unified" | "split";
 

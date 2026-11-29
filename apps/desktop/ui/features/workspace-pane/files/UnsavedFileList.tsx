@@ -3,10 +3,11 @@
  * Reused by `UnsavedChangesDialog` (tab-close / workspace navigation guards) and
  * `ExitPendingWorkSummary` (desktop quit & auto-update confirmation dialogs).
  */
+
+import type { UnsavedFileBufferSummary } from "@doot/contracts";
 import { cva } from "class-variance-authority";
 import { FilePenLine } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { UnsavedFileBufferSummary } from "@/agent/types";
 import { Badge } from "@/components/ui/badge";
 
 const unsavedFileBadgeVariants = cva(

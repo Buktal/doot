@@ -2,6 +2,12 @@
  * Renders one ZCode-styled thread row inside a workspace sidebar group.
  * Supports pinned indicators, right-click and hover `···` menus, and CJK-IME-safe inline renaming.
  */
+
+import {
+  MAX_THREAD_TITLE_CHARS,
+  type Thread,
+  type ThreadExportFormat,
+} from "@doot/contracts";
 import {
   Archive,
   FileCode2,
@@ -14,8 +20,6 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MAX_THREAD_TITLE_CHARS } from "@/agent/client";
-import type { Thread, ThreadExportFormat } from "@/agent/types";
 import {
   DropdownMenu,
   DropdownMenuContent,

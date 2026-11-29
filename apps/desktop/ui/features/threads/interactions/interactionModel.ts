@@ -3,13 +3,14 @@
  * stale-request classification, and Escape-to-stop gating.
  * Runtime error summary constants are imported from `@/agent/client` (mirrored from `core/src/error.rs`).
  */
-import { RUNTIME_ERROR_REQUEST_CLOSED } from "@/agent/client";
+
 import type {
   InteractionOption,
   InteractionReply,
   Question,
   QuestionAnswer,
-} from "@/agent/types";
+} from "@doot/contracts";
+import { RUNTIME_ERROR_REQUEST_CLOSED } from "@/agent/client";
 import { MAX_CACHED_THREADS, setBoundedMapEntry } from "@/lib/utils";
 
 /** Upper bound on in-memory multi-question form drafts retained across thread switches. */

@@ -2,6 +2,8 @@
  * Renders two-level collapsible turn work items: individual reasoning/plan/tool rows,
  * consecutive activity groups with left guide rail and fade mask, and completed-turn "Worked for Xs >" folds.
  */
+
+import type { ToolKind } from "@doot/contracts";
 import type { TFunction } from "i18next";
 import {
   AlertTriangle,
@@ -11,7 +13,6 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { ToolKind } from "@/agent/types";
 import { MarkdownContent } from "@/components/markdown/MarkdownContent";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";

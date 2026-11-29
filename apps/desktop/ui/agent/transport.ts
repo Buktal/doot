@@ -1,26 +1,9 @@
 /**
  * Explicit transport seams separating `agent/` facades from the concrete Tauri IPC and browser-preview adapters.
  */
-import type { UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AntigravityAuthEvent,
   AntigravityLoginStartResult,
-} from "./antigravityAuth";
-import type {
-  InstallerSnapshot,
-  InstallPlan,
-  InstallTaskHandle,
-  ProviderInstallProgressEvent,
-} from "./installer";
-import type {
-  DesktopSettings,
-  DesktopSettingsPatch,
-  HostInfo,
-  MenuAction,
-  ProviderAuthChangedEvent,
-  WindowDragDropEvent,
-} from "./shell";
-import type {
   ArchivedThreadsQuery,
   BatchDeleteThreadsResult,
   BatchThreadDeletePreview,
@@ -28,8 +11,12 @@ import type {
   CreateTerminalInput,
   CreateThreadInput,
   DeleteThreadResult,
+  DesktopSettings,
+  DesktopSettingsPatch,
   DesktopUpdateInstallOutcome,
   DesktopUpdateState,
+  DiagnosticBundleExportResult,
+  DiagnosticBundlePreview,
   GitBranchListResult,
   GitBranchMutationResult,
   GitChangedEvent,
@@ -39,11 +26,18 @@ import type {
   GitDiffScope,
   GitStatusSnapshot,
   HistoryPageDirection,
+  HostInfo,
+  InstallerSnapshot,
+  InstallPlan,
+  InstallTaskHandle,
   InteractionReply,
+  MenuAction,
   PermissionMode,
+  ProviderAuthChangedEvent,
   ProviderAuthStatus,
   ProviderCatalogSnapshot,
   ProviderDescription,
+  ProviderInstallProgressEvent,
   ProviderInstanceConfig,
   ProviderSettings,
   ProviderStatus,
@@ -59,6 +53,7 @@ import type {
   TerminalStreamEvent,
   Thread,
   ThreadDeletePreview,
+  ThreadExecutionSettingsPatch,
   ThreadExportFormat,
   ThreadExportResult,
   ThreadHistoryPage,
@@ -78,7 +73,16 @@ import type {
   WorkspaceReference,
   WorkspaceReferenceValidation,
   WriteWorkspaceFileRequest,
-} from "./types";
+} from "@doot/contracts";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+
+export type WindowDragDropEvent =
+  | {
+      type: "enter" | "over" | "drop";
+      paths: string[];
+      position: { x: number; y: number };
+    }
+  | { type: "leave" };
 
 export interface ThreadSubscriptionHandle {
   subscriptionId: string;
@@ -150,12 +154,9 @@ export interface AgentTransport {
     threadId: string;
     permissionMode: PermissionMode;
   }): Promise<Thread>;
-  setThreadExecutionSettings(params: {
-    threadId: string;
-    permissionMode?: PermissionMode;
-    modelId?: string | null;
-    reasoningEffort?: string | null;
-  }): Promise<Thread>;
+  setThreadExecutionSettings(
+    params: { threadId: string } & ThreadExecutionSettingsPatch,
+  ): Promise<Thread>;
   archiveThread(threadId: string): Promise<Thread>;
   restoreThread(threadId: string): Promise<Thread>;
   listArchivedThreads(query: ArchivedThreadsQuery): Promise<Thread[]>;
@@ -326,10 +327,8 @@ export interface ShellTransport {
   }): Promise<void>;
   getHostInfo(): Promise<HostInfo>;
   openLocalLogDir(): Promise<void>;
-  previewDiagnosticBundle(): Promise<import("./types").DiagnosticBundlePreview>;
-  exportDiagnosticBundle(): Promise<
-    import("./types").DiagnosticBundleExportResult
-  >;
+  previewDiagnosticBundle(): Promise<DiagnosticBundlePreview>;
+  exportDiagnosticBundle(): Promise<DiagnosticBundleExportResult>;
   getUpdateState(): Promise<DesktopUpdateState>;
   checkForUpdates(): Promise<DesktopUpdateState>;
   downloadUpdate(): Promise<DesktopUpdateState>;

@@ -10,7 +10,7 @@ import type {
   GitLocalBranch,
   GitStatusSnapshot,
   GitStatusSummary,
-} from "@/agent/types";
+} from "@doot/contracts";
 import {
   buildCombinedChangedFiles,
   buildSwitchAssistContext,

@@ -32,6 +32,7 @@ pub use self::{
         WORKSPACE_EDIT_MAX_BYTES, WORKSPACE_PREVIEW_MAX_BYTES,
         WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES,
     },
+    watcher::MAX_WATCHED_DIRS,
 };
 pub(crate) use self::{
     directory::list_workspace_directory,

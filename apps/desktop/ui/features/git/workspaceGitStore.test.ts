@@ -5,17 +5,17 @@
  * write-lease busy read-only protection, non-Git / git-unavailable states, and cross-pane jumps.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  resetPreviewGitState,
-  resetPreviewRuntimeData,
-  seedPreviewGitState,
-} from "@/agent/preview";
 import type {
   GitChangeEntry,
   GitDiffResult,
   GitDiffScope,
   GitStatusSnapshot,
-} from "@/agent/types";
+} from "@doot/contracts";
+import {
+  resetPreviewGitState,
+  resetPreviewRuntimeData,
+  seedPreviewGitState,
+} from "@/agent/preview";
 import { useShellStore } from "@/features/shell/shellStore";
 import {
   createWorkspaceGitStore,

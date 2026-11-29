@@ -2,6 +2,8 @@
  * Compact single-line ZCode-style tool call row with 7-kind icons, shimmer active state (no per-row spinners),
  * inline tool-level error tooltip/copy, on-demand historical detail loading, and per-kind / ANSI output expansion.
  */
+
+import type { ToolKind } from "@doot/contracts";
 import {
   AlertTriangle,
   Check,
@@ -19,7 +21,6 @@ import {
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TurnItemDetailEntry } from "@/agent/projection";
-import type { ToolKind } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,

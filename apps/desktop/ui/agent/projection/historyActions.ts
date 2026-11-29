@@ -2,12 +2,13 @@
  * History pagination and cross-page anchor actions for the thread projection store.
  * Keeps cursor paging, anchor-window loading, repeat-jump nonces, and latest-tail resets cohesive and testable.
  */
-import { extractErrorMessage } from "@/lib/utils";
+
 import type {
   HistoryPageDirection,
   ThreadHistoryPage,
   ThreadSnapshot,
-} from "../types";
+} from "@doot/contracts";
+import { extractErrorMessage } from "@/lib/utils";
 import {
   appendHistoryPage,
   applyAnchoredHistoryPage,

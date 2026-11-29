@@ -3,6 +3,8 @@
  * Renders as a sibling `rounded-xl border border-border-subtle bg-background` sheet beside `<main>`,
  * owns Win/Linux window caption buttons while open, and exposes clean slots for Tickets #52 and #53.
  */
+
+import type { Workspace } from "@doot/contracts";
 import {
   FolderOpen,
   FolderTree,
@@ -12,7 +14,6 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { Workspace } from "@/agent/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";

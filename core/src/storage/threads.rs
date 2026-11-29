@@ -18,7 +18,7 @@ use super::{
 pub const MAX_THREAD_TITLE_CHARS: usize = 120;
 
 /// Maximum characters copied from a thread's first prompt when auto-deriving an unlocked title.
-pub(super) const AUTO_THREAD_TITLE_MAX_CHARS: usize = 80;
+pub const AUTO_THREAD_TITLE_MAX_CHARS: usize = 80;
 
 /// Default bounded page count reclaimed per `PRAGMA incremental_vacuum` pass after thread deletion.
 pub(super) const DEFAULT_INCREMENTAL_VACUUM_PAGES: usize = 512;

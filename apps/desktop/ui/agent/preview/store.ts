@@ -2,40 +2,41 @@
  * In-memory browser-preview state store, storage quota simulator, snapshot builder, and test seed helpers.
  * Shared by `previewRuntime.ts` and re-exported through `client.ts` for non-Tauri preview and unit tests.
  */
-import { isTauri } from "@tauri-apps/api/core";
-import { applyStreamMessage } from "../projection/reducer";
+
 import {
   DEFAULT_HISTORY_QUOTA_BYTES,
   DEFAULT_WARNING_THRESHOLD_PERCENT,
+  type ExecutionPlan,
   HISTORY_PAGE_MAX_BYTES,
   HISTORY_PAGE_MAX_TURNS,
+  type InteractionRequest,
   MAX_THREAD_TITLE_CHARS,
+  type ProviderCapabilities,
+  type ProviderCatalogSnapshot,
+  type ProviderDescription,
+  type StagedAttachment,
+  type StorageQuotaLevel,
+  type StorageQuotaStatus,
+  type StreamMessage,
+  type Thread,
+  type ThreadSnapshot,
+  type Turn,
+  type TurnItemDetail,
+  type UnsavedFileBufferSummary,
+  type Workspace,
+  type WorkspaceDirectoriesChangedEvent,
+  type WorkspaceFileEntry,
+  type WorkspaceFilePreview,
+  type WorkspaceReferenceIssue,
+} from "@doot/contracts";
+import { isTauri } from "@tauri-apps/api/core";
+import { applyStreamMessage } from "../projection/reducer";
+import {
   RUNTIME_ERROR_REQUEST_CLOSED,
   RUNTIME_ERROR_THREAD_NOT_FOUND,
   RUNTIME_ERROR_TURN_NOT_ACTIVE,
   RUNTIME_ERROR_WORKSPACE_HAS_THREADS,
 } from "../runtimeConstants";
-import type {
-  ExecutionPlan,
-  InteractionRequest,
-  ProviderCapabilities,
-  ProviderCatalogSnapshot,
-  ProviderDescription,
-  StagedAttachment,
-  StorageQuotaLevel,
-  StorageQuotaStatus,
-  StreamMessage,
-  Thread,
-  ThreadSnapshot,
-  Turn,
-  TurnItemDetail,
-  UnsavedFileBufferSummary,
-  Workspace,
-  WorkspaceDirectoriesChangedEvent,
-  WorkspaceFileEntry,
-  WorkspaceFilePreview,
-  WorkspaceReferenceIssue,
-} from "../types";
 import { encodePreviewCursor, selectPreviewTurnsBackward } from "./history";
 
 export {

@@ -3,6 +3,8 @@
  * inline notices (capacity caps, write-too-large, retryable create errors), resync banner,
  * empty-workspace / creating / start-failure views, and exited / error session footers.
  */
+
+import type { TerminalSessionInfo } from "@doot/contracts";
 import {
   AlertCircle,
   FolderOpen,
@@ -12,7 +14,6 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { TerminalSessionInfo } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";

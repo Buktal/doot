@@ -3,6 +3,12 @@
  * settling lock state, and startup recovery reconciliation.
  * Keeps lifecycle state bounded and isolated from general shell navigation state.
  */
+
+import type {
+  ReconciledTurn,
+  RuntimeExitSummary,
+  UnsavedFileBufferSummary,
+} from "@doot/contracts";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import {
   cancelAppExit,
@@ -10,11 +16,6 @@ import {
   getStartupRecovery,
   syncUnsavedBuffers,
 } from "@/agent/shell";
-import type {
-  ReconciledTurn,
-  RuntimeExitSummary,
-  UnsavedFileBufferSummary,
-} from "@/agent/types";
 import {
   useWorkspaceFileEditorStore,
   type WorkspaceFileEditorStoreState,

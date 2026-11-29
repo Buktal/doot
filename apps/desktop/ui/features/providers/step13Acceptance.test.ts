@@ -15,7 +15,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
-import type { InstallerSnapshot, InstallPlan } from "@/agent/installer";
+import type {
+  InstallerSnapshot,
+  InstallPlan,
+  ProviderDriverKind,
+  ProviderInstanceConfig,
+} from "@doot/contracts";
 import {
   resetPreviewInstallerState,
   resetPreviewRuntimeData,
@@ -25,7 +30,6 @@ import {
   createDefaultBuiltinInstances,
   DEFAULT_DESKTOP_SETTINGS,
 } from "@/agent/shell";
-import type { ProviderDriverKind, ProviderInstanceConfig } from "@/agent/types";
 import { useShellStore } from "@/features/shell/shellStore";
 import { AddProviderInstanceDialogBody } from "./AddProviderInstanceDialog";
 import { ProviderAuthSection } from "./ProviderAuthSection";

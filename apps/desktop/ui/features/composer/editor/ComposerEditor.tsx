@@ -4,6 +4,11 @@
  * auto-grow scroll, in-workspace drag-drop conversion, bounded in-memory draft hydration, and
  * extension hooks for Ticket #38 slash command nodes/plugins.
  */
+
+import type {
+  WorkspaceReference,
+  WorkspaceReferenceValidation,
+} from "@doot/contracts";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
@@ -38,10 +43,6 @@ import {
   useState,
 } from "react";
 import { validateWorkspaceReferences } from "@/agent/client";
-import type {
-  WorkspaceReference,
-  WorkspaceReferenceValidation,
-} from "@/agent/types";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { ComposerClipboardPlugin } from "./ComposerClipboardPlugin";

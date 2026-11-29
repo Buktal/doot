@@ -4,6 +4,8 @@
  * (Rendered/Source toggle, Edit entry gate, wrap, copy, reveal, open external), and explicit edit
  * actions (Save, Discard, Exit Edit, wrap, reveal, open external).
  */
+
+import type { HostPlatform } from "@doot/contracts";
 import {
   Check,
   ChevronRight,
@@ -19,7 +21,6 @@ import {
 } from "lucide-react";
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
-import type { HostPlatform } from "@/agent/shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";

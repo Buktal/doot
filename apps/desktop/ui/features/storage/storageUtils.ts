@@ -5,9 +5,9 @@
 import {
   DEFAULT_HISTORY_QUOTA_BYTES,
   DEFAULT_WARNING_THRESHOLD_PERCENT,
-  RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED,
-} from "@/agent/runtimeConstants";
-import type { StorageQuotaStatus } from "@/agent/types";
+  type StorageQuotaStatus,
+} from "@doot/contracts";
+import { RUNTIME_ERROR_STORAGE_QUOTA_EXCEEDED } from "@/agent/runtimeConstants";
 
 export {
   DEFAULT_HISTORY_QUOTA_BYTES,

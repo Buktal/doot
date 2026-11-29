@@ -3,12 +3,13 @@
  * window focus events, Agent turn terminal events, and live write-lease activity projections.
  * Exposes derived `gitStatusByPath` for `WorkspaceFilesPane` and effective `writeLeaseBusy` for Git UI.
  */
+
+import type { Workspace } from "@doot/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { useStore } from "zustand";
 import { onGitChanged, watchWorkspaceGit } from "@/agent/client";
 import { threadProjectionStore } from "@/agent/projection";
-import type { Workspace } from "@/agent/types";
 import type { GitFileStatusKind } from "@/features/workspace-pane/files";
 import { WORKSPACES_QUERY_KEY } from "@/features/workspaces/useWorkspaces";
 import {

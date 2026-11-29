@@ -5,7 +5,7 @@ import type {
   ProviderCatalogSnapshot,
   ProviderDescription,
   ProviderSettings,
-} from "../types";
+} from "@doot/contracts";
 import { buildPreviewCatalogKey, previewStore } from "./store";
 
 // Default sample catalogs exposed in browser preview when no explicit test catalog is seeded.

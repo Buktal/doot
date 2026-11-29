@@ -3,10 +3,11 @@
  * directory watcher synchronization, multi-signal refresh (watcher, focus, turn terminal, manual),
  * and sequential search reveal.
  */
+
+import type { Workspace, WorkspaceFileEntry } from "@doot/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { StoreApi, UseBoundStore } from "zustand";
 import { listWorkspaceDirectory } from "@/agent/client";
-import type { Workspace, WorkspaceFileEntry } from "@/agent/types";
 import { extractErrorMessage } from "@/lib/utils";
 import {
   useWorkspaceFileEditorStore,

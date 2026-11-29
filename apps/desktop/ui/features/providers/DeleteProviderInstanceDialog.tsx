@@ -2,10 +2,11 @@
  * Confirmation modal shown before deleting a custom Provider Instance.
  * Clearly communicates that stored secrets are removed while bound conversation history remains readable.
  */
+
+import type { ProviderInstanceConfig } from "@doot/contracts";
 import { AlertTriangle } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ProviderInstanceConfig } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,

@@ -3,9 +3,17 @@
  * Hydrates from and subscribes to host updater state behind `ui/agent/shell.ts` while coordinating
  * safe-exit confirmation prompts before handing off verified updates to the OS installer.
  */
+
+import {
+  AUTO_UPDATE_STARTUP_DELAY_MS,
+  type DesktopUpdateInstallOutcome,
+  type DesktopUpdateState,
+  type DesktopUpdateStatus,
+  type RuntimeExitSummary,
+  type UnsavedFileBufferSummary,
+} from "@doot/contracts";
 import { useEffect, useRef } from "react";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
-import { AUTO_UPDATE_STARTUP_DELAY_MS } from "@/agent/runtimeConstants";
 import {
   checkForUpdates as checkHostForUpdates,
   downloadUpdate as downloadHostUpdate,
@@ -15,13 +23,6 @@ import {
   subscribeUpdateState,
   syncUnsavedBuffers,
 } from "@/agent/shell";
-import type {
-  DesktopUpdateInstallOutcome,
-  DesktopUpdateState,
-  DesktopUpdateStatus,
-  RuntimeExitSummary,
-  UnsavedFileBufferSummary,
-} from "@/agent/types";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import {
   useWorkspaceFileEditorStore,

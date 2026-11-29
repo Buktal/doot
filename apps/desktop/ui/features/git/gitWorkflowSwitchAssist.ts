@@ -2,8 +2,9 @@
  * Switch-assist action builders and post-commit retry reconciliation for `gitWorkflowStore`.
  * Handles blocked -> commit -> auto-retry switch and post-commit `retry-switch` transitions cleanly.
  */
+
+import type { GitBranchMutationResult } from "@doot/contracts";
 import type { StoreApi } from "zustand/vanilla";
-import type { GitBranchMutationResult } from "@/agent/types";
 import { extractErrorMessage } from "@/lib/utils";
 import { isWriteLeaseBusyError } from "./gitModel";
 import {

@@ -2,6 +2,13 @@
  * Active thread workbench stage backed by the read-only thread projection store.
  * Composes timeline virtualization, Mod+F search, banners, interaction dock, execution plan capsule, and composer.
  */
+
+import type {
+  ProviderCapabilities,
+  Thread,
+  ThreadSnapshot,
+  Workspace,
+} from "@doot/contracts";
 import { AlertCircle, AlertTriangle, RefreshCw } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -10,12 +17,6 @@ import {
   threadProjectionStore,
   useThreadProjection,
 } from "@/agent/projection";
-import type {
-  ProviderCapabilities,
-  Thread,
-  ThreadSnapshot,
-  Workspace,
-} from "@/agent/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";

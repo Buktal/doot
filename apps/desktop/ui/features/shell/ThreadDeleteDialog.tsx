@@ -2,10 +2,11 @@
  * Confirmation modal presenting deletion impact before permanently removing a local thread.
  * Shows local turn counts, active-turn/pending-interaction stop warnings, and the Doot local vs Provider native boundary.
  */
+
+import type { Thread, ThreadDeletePreview } from "@doot/contracts";
 import { AlertTriangle, Info, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Thread, ThreadDeletePreview } from "@/agent/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {

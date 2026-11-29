@@ -3,7 +3,7 @@
 //! Never stores plaintext secrets; sensitive instance fields carry only opaque `sec_*` references.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::HashSet,
     fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -13,20 +13,20 @@ use std::{
 
 use crate::fs_atomic::rename_with_retry;
 
+pub use doot_agent_runtime::host_contracts::{
+    CURRENT_SETTINGS_VERSION, DesktopSettings, LanguagePreference, ThemePreference, WindowState,
+};
 use doot_agent_runtime::{
     diagnostics::{self, UNSUPPORTED_DATA_VERSION_SUMMARY, stage},
+    host_contracts::settings::default_auto_check_updates,
     is_valid_terminal_shell,
     model::{
-        MAX_PROVIDER_INSTANCES, ProviderInstanceConfig, default_builtin_instances,
-        is_valid_instance_id, validate_provider_instance_config,
+        MAX_PROVIDER_INSTANCES, default_builtin_instances, is_valid_instance_id,
+        validate_provider_instance_config,
     },
 };
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
-
-/// Current settings schema version supported by this desktop build.
-pub const CURRENT_SETTINGS_VERSION: u32 = 4;
 
 /// Filename for desktop shell preferences inside the Doot user data directory.
 pub const SETTINGS_FILE_NAME: &str = "settings.json";
@@ -34,81 +34,6 @@ pub const SETTINGS_FILE_NAME: &str = "settings.json";
 const CORRUPT_PREFIX: &str = "settings.json.corrupt-";
 const VERSION_FIELD: &str = "version";
 const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
-
-/// User-selected theme mode restored before the main window's first paint.
-/// Serialized in kebab-case inside `settings.json`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ThemePreference {
-    #[default]
-    System,
-    Light,
-    Dark,
-}
-
-/// User-selected interface locale restored when the desktop shell boots.
-/// Serialized in kebab-case inside `settings.json`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum LanguagePreference {
-    #[default]
-    System,
-    ZhCn,
-    EnUs,
-}
-
-/// Persisted geometry and maximized flag for the primary desktop window.
-/// Both width and height must remain positive to be accepted as valid settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WindowState {
-    pub width: u32,
-    pub height: u32,
-    pub x: i32,
-    pub y: i32,
-    pub maximized: bool,
-}
-
-/// Default value for backward-compatible `autoCheckUpdates` field in settings schema v4.
-fn default_auto_check_updates() -> bool {
-    true
-}
-
-/// Versioned desktop shell preferences stored in `settings.json` (schema v4).
-/// Owned exclusively by the Tauri host so `core/` stays decoupled from window state and file layout.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DesktopSettings {
-    pub version: u32,
-    pub theme: ThemePreference,
-    pub language: LanguagePreference,
-    pub window: Option<WindowState>,
-    pub provider_instances: BTreeMap<String, ProviderInstanceConfig>,
-    pub default_provider_instance_id: Option<String>,
-    pub onboarding_dismissed: bool,
-    #[serde(default)]
-    pub terminal_shell: Option<String>,
-    #[serde(default = "default_auto_check_updates")]
-    pub auto_check_updates: bool,
-}
-
-impl Default for DesktopSettings {
-    /// Returns the baseline settings used on first launch or after quarantine,
-    /// auto-seeding the 5 built-in default provider instances (and never seeding `acp`).
-    fn default() -> Self {
-        Self {
-            version: CURRENT_SETTINGS_VERSION,
-            theme: ThemePreference::System,
-            language: LanguagePreference::System,
-            window: None,
-            provider_instances: default_builtin_instances(),
-            default_provider_instance_id: None,
-            onboarding_dismissed: false,
-            terminal_shell: None,
-            auto_check_updates: default_auto_check_updates(),
-        }
-    }
-}
 
 /// Describes failures returned when inspecting, loading, or saving desktop settings.
 /// All variants expose controlled summaries without dynamic filesystem payloads.
@@ -457,7 +382,7 @@ fn write_atomic(path: &Path, settings: &DesktopSettings) -> Result<(), SettingsE
 mod tests {
     use doot_agent_runtime::model::{
         AcpInstanceConfig, AcpSourceKind, ClaudeInstanceConfig, ProviderAccentColor,
-        ProviderDriverConfig, ProviderDriverKind,
+        ProviderDriverConfig, ProviderDriverKind, ProviderInstanceConfig,
     };
 
     use super::*;

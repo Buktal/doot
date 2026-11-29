@@ -3,17 +3,18 @@
  * Enforces the read-only projection contract from docs/architecture/ui-layer.md:
  * snapshots replace wholesale, deltas apply only on strict seq continuity, and gaps never guess.
  */
+import {
+  AUTO_THREAD_TITLE_MAX_CHARS,
+  type StreamMessage,
+  type ThreadChange,
+  type ThreadHistoryPage,
+  type ThreadSnapshot,
+  type Turn,
+  type TurnItem,
+  type TurnItemDetail,
+  type TurnStatus,
+} from "@doot/contracts";
 import { MAX_CACHED_THREADS } from "@/lib/utils";
-import type {
-  StreamMessage,
-  ThreadChange,
-  ThreadHistoryPage,
-  ThreadSnapshot,
-  Turn,
-  TurnItem,
-  TurnItemDetail,
-  TurnStatus,
-} from "../types";
 
 /** Upper bound on cached thread projections kept in renderer memory across thread switches. */
 export const MAX_CACHED_THREAD_PROJECTIONS = MAX_CACHED_THREADS;
@@ -21,8 +22,7 @@ export const MAX_CACHED_THREAD_PROJECTIONS = MAX_CACHED_THREADS;
 /** Upper bound on on-demand full item details cached per thread in renderer memory; overflow evicts least-recently-used entries. */
 export const MAX_CACHED_ITEM_DETAILS_PER_THREAD = 64;
 
-/** Maximum character prefix mirrored from core/src/store_threads.rs when deriving a thread title from its first turn. */
-export const AUTO_THREAD_TITLE_MAX_CHARS = 80;
+export { AUTO_THREAD_TITLE_MAX_CHARS };
 
 export type ThreadConnectionStatus =
   | "idle"

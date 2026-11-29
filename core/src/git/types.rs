@@ -16,7 +16,7 @@ pub const GIT_DIFF_TRUNCATED_PREFIX_BYTES: usize = 256 * 1024;
 /// Structured reason explaining why Git status or branch data is unavailable for a workspace.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum GitUnavailableReason {
     GitUnavailable,
     NotRepository,
@@ -26,7 +26,7 @@ pub enum GitUnavailableReason {
 /// Categorizes the working-tree or index state of one changed file in a Git status snapshot.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum GitChangeKind {
     Modified,
     Added,
@@ -39,7 +39,7 @@ pub enum GitChangeKind {
 /// Identifies an active multi-step Git state-machine operation detected in `.git`.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum GitOperationInProgress {
     Merge,
     Rebase,
@@ -51,7 +51,7 @@ pub enum GitOperationInProgress {
 /// One changed file entry reported in either the `unstaged` or `staged` section of a status snapshot.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct GitChangeEntry {
     pub path: String,
     pub workspace_relative_path: Option<String>,
@@ -70,7 +70,7 @@ pub struct GitChangeEntry {
 /// High-level Git repository metadata, counters, identity, and write-lease availability for a workspace.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct GitStatusSummary {
     pub available: bool,
     pub reason: Option<GitUnavailableReason>,
@@ -121,7 +121,7 @@ impl GitStatusSummary {
 /// Complete aggregated status snapshot returned by a single workspace Git refresh.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct GitStatusSnapshot {
     pub workspace_id: Uuid,
     pub summary: GitStatusSummary,
@@ -132,7 +132,7 @@ pub struct GitStatusSnapshot {
 /// Selects whether a single-file diff inspects unstaged working-tree edits or staged index changes.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum GitDiffScope {
     Unstaged,
     Staged,
@@ -141,7 +141,7 @@ pub enum GitDiffScope {
 /// Bounded single-file unified diff payload enforcing the 8 MiB hard cap and optional full-file context pair.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct GitDiffResult {
     pub path: String,
     pub scope: GitDiffScope,
@@ -159,7 +159,7 @@ pub struct GitDiffResult {
 /// Request payload for creating a local Git commit with explicit staged-only vs include-unstaged scope.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct GitCommitRequest {
     pub workspace_id: Uuid,
     pub message: String,
@@ -170,7 +170,7 @@ pub struct GitCommitRequest {
 /// Outcome returned after a local Git commit succeeds, including the refreshed repository summary.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct GitCommitResult {
     pub commit_oid: String,
     pub branch: Option<String>,
@@ -180,7 +180,7 @@ pub struct GitCommitResult {
 /// Metadata for one local Git branch returned by `git_list_branches`.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct GitLocalBranch {
     pub name: String,
     pub is_current: bool,
@@ -192,7 +192,7 @@ pub struct GitLocalBranch {
 /// Sorted list of local branches for a workspace alongside current HEAD orientation.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct GitBranchListResult {
     pub available: bool,
     pub reason: Option<GitUnavailableReason>,
@@ -204,7 +204,7 @@ pub struct GitBranchListResult {
 /// Stable structured classification for branch switch and branch creation outcomes.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub enum GitBranchMutationKind {
     Ok,
     TrackedChangesWouldBeOverwritten,
@@ -222,7 +222,7 @@ pub enum GitBranchMutationKind {
 /// Structured result returned by `git_switch_branch` and `git_create_branch`, including conflict paths.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct GitBranchMutationResult {
     pub ok: bool,
     pub kind: GitBranchMutationKind,
@@ -238,7 +238,7 @@ pub struct GitBranchMutationResult {
 /// Debounced change event emitted when the watched Git metadata directories observe external or local updates.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export, export_to = CONTRACTS_FILE)]
+#[ts(export_to = CONTRACTS_FILE)]
 pub struct GitChangedEvent {
     pub workspace_id: Uuid,
     pub repo_root: String,

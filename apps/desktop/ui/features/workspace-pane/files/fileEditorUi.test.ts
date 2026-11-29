@@ -6,14 +6,15 @@
  * - Memory persistence of open tabs & unsaved buffers across same-workspace thread switches and side-pane collapse
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { I18nextProvider } from "react-i18next";
 import {
   WORKSPACE_EDIT_MAX_BYTES,
   WORKSPACE_PREVIEW_MAX_BYTES,
-} from "@/agent/client";
-import type { Workspace, WorkspaceFilePreview } from "@/agent/types";
+  type Workspace,
+  type WorkspaceFilePreview,
+} from "@doot/contracts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { I18nextProvider } from "react-i18next";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useShellStore } from "@/features/shell/shellStore";
 import i18n from "@/lib/i18n";

@@ -4,7 +4,7 @@
  * and 64-instance ceiling validation.
  */
 import { describe, expect, test } from "bun:test";
-import type { ProviderInstanceConfig } from "@/agent/types";
+import type { ProviderInstanceConfig } from "@doot/contracts";
 import { MAX_PROVIDER_INSTANCES } from "./providerCatalog";
 import {
   compileCreateInstanceInput,

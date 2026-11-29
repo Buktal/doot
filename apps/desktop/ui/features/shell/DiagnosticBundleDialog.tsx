@@ -3,6 +3,11 @@
  * Displays offline privacy guarantees, excluded stores, manifest file sizes, 10 MiB truncation notices,
  * and tabbed redacted excerpts before delegating atomic `.zip` export to the desktop host.
  */
+
+import {
+  DIAGNOSTIC_BUNDLE_MAX_BYTES,
+  type DiagnosticBundlePreview,
+} from "@doot/contracts";
 import {
   AlertCircle,
   AlertTriangle,
@@ -15,9 +20,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DIAGNOSTIC_BUNDLE_MAX_BYTES } from "@/agent/runtimeConstants";
 import { exportDiagnosticBundle, previewDiagnosticBundle } from "@/agent/shell";
-import type { DiagnosticBundlePreview } from "@/agent/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {

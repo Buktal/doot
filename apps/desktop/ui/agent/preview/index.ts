@@ -2,49 +2,44 @@
  * Browser-preview adapter module satisfying both `AgentTransport` and `ShellTransport`,
  * plus explicit test-seeding controls kept separate from production `client.ts` exports.
  */
-import { isTauri } from "@tauri-apps/api/core";
-import type {
-  AntigravityAuthEvent,
-  AntigravityLoginStartResult,
-} from "../antigravityAuth";
-import type {
-  InstallerSnapshot,
-  InstallPlan,
-  InstallTaskHandle,
-  ProviderInstallProgressEvent,
-} from "../installer";
+
 import {
-  BROWSER_PREVIEW_UNAVAILABLE_REASON,
+  type AntigravityAuthEvent,
+  type AntigravityLoginStartResult,
+  type DesktopSettings,
+  type DesktopSettingsPatch,
+  type HostPlatform,
+  type InstallerSnapshot,
+  type InstallPlan,
+  type InstallTaskHandle,
   MAX_UNSAVED_EXIT_BUFFERS,
-} from "../runtimeConstants";
+  type ProviderAuthChangedEvent,
+  type ProviderAuthStatus,
+  type ProviderCatalogSnapshot,
+  type ProviderDriverConfig,
+  type ProviderEnvVarEntry,
+  type ProviderEnvVarPatch,
+  type ProviderInstallProgressEvent,
+  type ProviderInstanceConfig,
+  type ProviderStatus,
+  type RuntimeExitSummary,
+  type SecretFieldPatch,
+  type StageAttachmentInput,
+  type StagedAttachment,
+  type UnsavedFileBufferSummary,
+  type WorkspaceFileWriteResult,
+  type WriteWorkspaceFileRequest,
+} from "@doot/contracts";
+import { isTauri } from "@tauri-apps/api/core";
+import { BROWSER_PREVIEW_UNAVAILABLE_REASON } from "../runtimeConstants";
 import {
   applySettingsPatch,
   createDefaultBuiltinInstances,
   DEFAULT_DESKTOP_SETTINGS,
-  type DesktopSettings,
-  type DesktopSettingsPatch,
   getInstanceExecutablePath,
-  type HostPlatform,
-  type ProviderAuthChangedEvent,
   type WindowDragDropEvent,
 } from "../shell";
 import type { AgentTransport, ShellTransport } from "../transport";
-import type {
-  ProviderAuthStatus,
-  ProviderCatalogSnapshot,
-  ProviderDriverConfig,
-  ProviderEnvVarEntry,
-  ProviderEnvVarPatch,
-  ProviderInstanceConfig,
-  ProviderStatus,
-  RuntimeExitSummary,
-  SecretFieldPatch,
-  StageAttachmentInput,
-  StagedAttachment,
-  UnsavedFileBufferSummary,
-  WorkspaceFileWriteResult,
-  WriteWorkspaceFileRequest,
-} from "../types";
 import {
   resetPreviewDiagnosticBundleHandlers,
   runPreviewDiagnosticBundleExport,

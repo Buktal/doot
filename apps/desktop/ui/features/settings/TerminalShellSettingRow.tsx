@@ -3,6 +3,8 @@
  * Supports manual path/name input, native file picking, reset-to-auto-detect,
  * client-side boundary validation, and an honest DOOT_TERMINAL_SHELL env override notice.
  */
+
+import { MAX_TERMINAL_SHELL_CHARS } from "@doot/contracts";
 import {
   AlertTriangle,
   Check,
@@ -12,7 +14,6 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useMemo, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { MAX_TERMINAL_SHELL_CHARS } from "@/agent/runtimeConstants";
 import { getTerminalShellInfo, pickTerminalShell } from "@/agent/shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

@@ -3,6 +3,8 @@
  * Supports Google Antigravity's 4 authentication methods, in-app OAuth login/cancel/logout,
  * OAuth URL open/copy fallback, and explicit per-model catalog refresh.
  */
+
+import type { AntigravityAuthMethod } from "@doot/contracts";
 import {
   Check,
   Copy,
@@ -17,7 +19,6 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { openExternalUrl } from "@/agent/shell";
-import type { AntigravityAuthMethod } from "@/agent/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";

@@ -3,6 +3,12 @@
  * Only subscription, snapshot-recovery, and detail-fetch callbacks inside this module write projections;
  * UI components read via selectors.
  */
+
+import type {
+  StreamMessage,
+  ThreadSnapshot,
+  TurnItemDetail,
+} from "@doot/contracts";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { extractErrorMessage, upsertLruRecord } from "@/lib/utils";
@@ -14,7 +20,6 @@ import {
   subscribeThread,
   type ThreadSubscriptionHandle,
 } from "../client";
-import type { StreamMessage, ThreadSnapshot, TurnItemDetail } from "../types";
 import {
   buildProjectionEntry,
   createProjectionHistoryActions,

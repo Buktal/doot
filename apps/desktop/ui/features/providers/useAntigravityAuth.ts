@@ -2,9 +2,10 @@
  * React hook driving Google Antigravity in-app OAuth login, cancellation, logout,
  * live OAuth URL fallback, and explicit per-model catalog refresh.
  */
+
+import type { AntigravityAuthEvent } from "@doot/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  type AntigravityAuthEvent,
   cancelAntigravityLogin,
   logoutAntigravity,
   refreshAntigravityModels,
