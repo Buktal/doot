@@ -5,16 +5,25 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
-import type { DesktopUpdateState, HostInfo } from "@doot/contracts";
+import type {
+  DesktopSettings,
+  DesktopUpdateState,
+  HostInfo,
+} from "@doot/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import {
-  resetPreviewSettings,
-  setPreviewUpdateSettingsHandler,
-} from "@/agent/preview";
-import { DEFAULT_DESKTOP_SETTINGS, getDesktopSettings } from "@/agent/shell";
+  applySettingsPatch,
+  DEFAULT_DESKTOP_SETTINGS,
+  getDesktopSettings,
+} from "@/agent/shell";
+import {
+  createCommandFailure,
+  installTestTransports,
+  resetTestTransports,
+} from "@/agent/testing";
 import { Dialog } from "@/components/ui/dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AboutDialogBody } from "@/features/shell/AboutDialog";
@@ -72,8 +81,7 @@ async function renderInLocale(
 }
 
 afterEach(() => {
-  resetPreviewSettings();
-  setPreviewUpdateSettingsHandler(null);
+  resetTestTransports();
   useShellStore.setState({
     settings: DEFAULT_DESKTOP_SETTINGS,
     settingsSection: "general",
@@ -86,6 +94,28 @@ afterEach(() => {
 
 describe("shellStore.setAutoCheckUpdates optimistic update and rollback", () => {
   test("persists toggled autoCheckUpdates and rolls back cleanly when host persistence rejects", async () => {
+    let persisted: DesktopSettings = DEFAULT_DESKTOP_SETTINGS;
+    let shouldFail = false;
+    let sawOptimisticValue: boolean | undefined;
+
+    installTestTransports({
+      shell: {
+        getDesktopSettings: async () => persisted,
+        updateDesktopSettings: async (patch) => {
+          if (shouldFail) {
+            sawOptimisticValue =
+              useShellStore.getState().settings.autoCheckUpdates;
+            throw createCommandFailure(
+              "settings_io_error",
+              "read-only filesystem",
+            );
+          }
+          persisted = applySettingsPatch(persisted, patch);
+          return persisted;
+        },
+      },
+    });
+
     expect(useShellStore.getState().settings.autoCheckUpdates).toBe(true);
 
     // 1. Toggle off persists cleanly.
@@ -95,11 +125,7 @@ describe("shellStore.setAutoCheckUpdates optimistic update and rollback", () => 
     expect((await getDesktopSettings()).autoCheckUpdates).toBe(false);
 
     // 2. Host failure observes optimistic true, then rolls back to false with errorKey.
-    let sawOptimisticValue: boolean | undefined;
-    setPreviewUpdateSettingsHandler(async () => {
-      sawOptimisticValue = useShellStore.getState().settings.autoCheckUpdates;
-      throw new Error("read-only filesystem");
-    });
+    shouldFail = true;
 
     const failedOn = await useShellStore.getState().setAutoCheckUpdates(true);
     expect(sawOptimisticValue).toBe(true);

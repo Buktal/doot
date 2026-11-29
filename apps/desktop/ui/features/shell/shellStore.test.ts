@@ -3,8 +3,13 @@
  * 256 KiB UTF-8 truncation boundaries, thread-switch retention, and deterministic cleanup on send/archive/delete.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { seedPreviewSettings } from "@/agent/preview";
-import { DEFAULT_DESKTOP_SETTINGS, getDesktopSettings } from "@/agent/shell";
+import type { DesktopSettings } from "@doot/contracts";
+import {
+  applySettingsPatch,
+  DEFAULT_DESKTOP_SETTINGS,
+  getDesktopSettings,
+} from "@/agent/shell";
+import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { clearThreadUiState } from "@/features/threads";
 import { useQuestionDraftStore } from "@/features/threads/interactions/questionDraftStore";
 import { MAX_CACHED_THREADS } from "@/lib/utils";
@@ -37,7 +42,9 @@ function resetEphemeralStores(): void {
 }
 
 afterEach(() => {
+  resetTestTransports();
   resetEphemeralStores();
+  useShellStore.setState({ settings: DEFAULT_DESKTOP_SETTINGS });
 });
 
 describe("shellStore threadSendErrors bound", () => {
@@ -197,6 +204,17 @@ describe("shellStore bounded in-memory drafts (64 LRU / 256 KiB)", () => {
 
 describe("shellStore provider execution defaults persistence and reset-to-Default", () => {
   test("saves model/effort seeds and persists null across reload when reset back to Default", async () => {
+    let persisted: DesktopSettings = DEFAULT_DESKTOP_SETTINGS;
+    installTestTransports({
+      shell: {
+        getDesktopSettings: async () => persisted,
+        updateDesktopSettings: async (patch) => {
+          persisted = applySettingsPatch(persisted, patch);
+          return persisted;
+        },
+      },
+    });
+
     const saved = await useShellStore
       .getState()
       .setProviderExecutionDefaults("codex", {
@@ -236,10 +254,6 @@ describe("shellStore provider execution defaults persistence and reset-to-Defaul
     expect(
       Object.keys(DEFAULT_DESKTOP_SETTINGS.providerInstances).sort(),
     ).toEqual(["antigravity", "claude", "codex", "opencode", "pi"]);
-
-    // Restore clean preview defaults for subsequent tests.
-    seedPreviewSettings({});
-    useShellStore.setState({ settings: DEFAULT_DESKTOP_SETTINGS });
   });
 });
 

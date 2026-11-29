@@ -16,7 +16,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { previewShellAdapter } from "./preview";
 import { tauriShellAdapter } from "./tauri/shellAdapter";
-import type { ShellTransport } from "./transport";
+import { getShellTransportOverride, type ShellTransport } from "./transport";
 
 // Validates an InstallAction literal received across the Tauri event seam.
 function isInstallAction(value: unknown): value is InstallAction {
@@ -75,7 +75,10 @@ export function isTerminalInstallStage(stage: InstallStage): boolean {
 
 // Resolves the active ShellTransport for installer commands and event subscriptions.
 function resolveInstallerTransport(): ShellTransport {
-  return isTauri() ? tauriShellAdapter : previewShellAdapter;
+  return (
+    getShellTransportOverride() ??
+    (isTauri() ? tauriShellAdapter : previewShellAdapter)
+  );
 }
 
 // Inspects local CLI detection, detected source, and recommended action for a built-in provider.

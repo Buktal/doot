@@ -357,3 +357,34 @@ export interface ShellTransport {
   ): Promise<UnlistenFn>;
   subscribeExitSettling(onSettling: () => void): Promise<UnlistenFn>;
 }
+
+let agentTransportOverride: AgentTransport | null = null;
+let shellTransportOverride: ShellTransport | null = null;
+
+// Returns the active per-test AgentTransport override, or null when using the default adapter.
+export function getAgentTransportOverride(): AgentTransport | null {
+  return agentTransportOverride;
+}
+
+// Sets or clears the per-test AgentTransport override and returns the previous override.
+export function setAgentTransportOverride(
+  transport: AgentTransport | null,
+): AgentTransport | null {
+  const previous = agentTransportOverride;
+  agentTransportOverride = transport;
+  return previous;
+}
+
+// Returns the active per-test ShellTransport override, or null when using the default adapter.
+export function getShellTransportOverride(): ShellTransport | null {
+  return shellTransportOverride;
+}
+
+// Sets or clears the per-test ShellTransport override and returns the previous override.
+export function setShellTransportOverride(
+  transport: ShellTransport | null,
+): ShellTransport | null {
+  const previous = shellTransportOverride;
+  shellTransportOverride = transport;
+  return previous;
+}

@@ -6,16 +6,18 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
-import type { Thread } from "@doot/contracts";
+import type {
+  CreateProviderInstanceInput,
+  DesktopSettings,
+  ProviderInstanceConfig,
+  Thread,
+} from "@doot/contracts";
 import {
-  resetPreviewInstallerState,
-  resetPreviewRuntimeData,
-  resetPreviewSettings,
-} from "@/agent/preview";
-import {
+  applySettingsPatch,
   createDefaultBuiltinInstances,
   DEFAULT_DESKTOP_SETTINGS,
 } from "@/agent/shell";
+import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { compileCreateInstanceInput } from "@/features/providers/providerFormModel";
 import { useShellStore } from "@/features/shell/shellStore";
 import { ThreadComposerArea } from "./ThreadComposerArea";
@@ -24,10 +26,9 @@ import {
   resolveThreadExecutionInstanceId,
 } from "./ThreadView";
 
+// Resets per-test transport overrides and shellStore settings cleanly between tests.
 function resetStore(): void {
-  resetPreviewRuntimeData();
-  resetPreviewInstallerState();
-  resetPreviewSettings();
+  resetTestTransports();
   useShellStore.setState({
     hydrated: true,
     selectedSettingsInstanceId: "claude",
@@ -77,6 +78,45 @@ afterEach(() => {
 describe("Thread instance-bound execution defaults & pre-connect capability fallback", () => {
   test("persists thread execution defaults onto the bound instanceId (secondary built-in & Generic ACP) without overwriting default built-ins", async () => {
     resetStore();
+    let persisted: DesktopSettings = {
+      ...DEFAULT_DESKTOP_SETTINGS,
+      providerInstances: createDefaultBuiltinInstances(),
+    };
+    let seq = 1;
+    installTestTransports({
+      shell: {
+        createProviderInstance: async (
+          input: CreateProviderInstanceInput,
+        ): Promise<ProviderInstanceConfig> => {
+          const id = input.id?.trim() || `${input.driver}-custom-${seq++}`;
+          const created: ProviderInstanceConfig = {
+            id,
+            driver: input.driver,
+            displayName: input.displayName,
+            accentColor: input.accentColor ?? null,
+            enabled: input.enabled,
+            builtinDefault: false,
+            environment: [],
+            config: input.config,
+            lastPermissionMode: null,
+            lastModelId: null,
+            lastReasoningEffort: null,
+          };
+          persisted = {
+            ...persisted,
+            providerInstances: {
+              ...persisted.providerInstances,
+              [id]: created,
+            },
+          };
+          return created;
+        },
+        updateDesktopSettings: async (patch) => {
+          persisted = applySettingsPatch(persisted, patch);
+          return persisted;
+        },
+      },
+    });
     const store = useShellStore.getState();
 
     const workClaude = await store.createProviderInstance(

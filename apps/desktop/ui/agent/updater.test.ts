@@ -1,23 +1,15 @@
 /**
- * Verifies desktop auto-updater transport seam, runtime event guard, preview interceptors,
+ * Verifies desktop auto-updater transport seam, runtime event guard, scoped transport routing,
  * and `autoCheckUpdates` persistence/rollback in `shellStore`.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   AUTO_UPDATE_STARTUP_DELAY_MS,
+  type DesktopSettings,
   type DesktopUpdateInstallOutcome,
   type DesktopUpdateState,
   UPDATER_STATE_EVENT,
 } from "@doot/contracts";
-import {
-  emitPreviewUpdateState,
-  resetPreviewUpdaterState,
-  seedPreviewSettings,
-  seedPreviewUpdateState,
-  setPreviewUpdaterHandlers,
-  setPreviewUpdateSettingsHandler,
-} from "@/agent/preview";
-import { BROWSER_PREVIEW_UNAVAILABLE_REASON } from "@/agent/runtimeConstants";
 import {
   applySettingsPatch,
   checkForUpdates,
@@ -29,12 +21,16 @@ import {
   isDesktopUpdateState,
   subscribeUpdateState,
 } from "@/agent/shell";
+import {
+  createCommandFailure,
+  createEventChannel,
+  installTestTransports,
+  resetTestTransports,
+} from "@/agent/testing";
 import { useShellStore } from "@/features/shell/shellStore";
 
 afterEach(() => {
-  resetPreviewUpdaterState();
-  setPreviewUpdateSettingsHandler(null);
-  seedPreviewSettings({ autoCheckUpdates: true });
+  resetTestTransports();
   useShellStore.setState({
     settings: DEFAULT_DESKTOP_SETTINGS,
     errorKey: null,
@@ -88,19 +84,76 @@ describe("updater transport seam and type guards", () => {
     ).toBe(false);
   });
 
-  test("routes preview updater commands, live subscriptions, and safe-exit outcomes cleanly", async () => {
-    const initial = await getUpdateState();
-    expect(initial.status).toBe("disabled");
-    expect(initial.message).toBe(BROWSER_PREVIEW_UNAVAILABLE_REASON);
-
-    const seeded = seedPreviewUpdateState({
+  test("routes updater commands, live subscriptions, and safe-exit outcomes cleanly", async () => {
+    const updateEvents = createEventChannel<DesktopUpdateState>();
+    const availableState: DesktopUpdateState = {
       status: "available",
+      currentVersion: "0.1.0",
       availableVersion: "0.2.0",
+      downloadedVersion: null,
+      releaseNotes: null,
+      releaseDate: null,
+      downloadUrl: null,
       inAppUpdateSupported: true,
       packagingKind: "appimage",
+      checkedAt: null,
+      downloadProgress: null,
       message: null,
+      errorContext: null,
+      errorId: null,
+      canRetry: false,
+      endpointOverridden: false,
+    };
+    const confirmedCalls: boolean[] = [];
+
+    installTestTransports({
+      shell: {
+        getUpdateState: async () => availableState,
+        subscribeUpdateState: updateEvents.subscribe,
+        checkForUpdates: async () => availableState,
+        downloadUpdate: async () => ({
+          ...availableState,
+          status: "downloaded",
+          downloadedVersion: "0.2.0",
+          downloadProgress: {
+            downloadedBytes: 2048,
+            totalBytes: 2048,
+            percent: 100,
+          },
+          canRetry: true,
+        }),
+        installUpdateAndRestart: async (
+          options,
+        ): Promise<DesktopUpdateInstallOutcome> => {
+          const confirmed = options?.confirmed ?? false;
+          confirmedCalls.push(confirmed);
+          if (!confirmed) {
+            return {
+              kind: "needs_confirmation",
+              activeTurns: 1,
+              pendingApprovals: 0,
+              unsavedFiles: 0,
+              summary: {
+                shuttingDown: false,
+                activeTurns: [],
+                pendingInteractions: [],
+                unsavedFiles: [],
+              },
+            };
+          }
+          return {
+            kind: "started",
+            state: {
+              ...availableState,
+              status: "installing",
+              downloadedVersion: "0.2.0",
+            },
+          };
+        },
+      },
     });
-    expect(await getUpdateState()).toEqual(seeded);
+
+    expect(await getUpdateState()).toEqual(availableState);
 
     const observed: DesktopUpdateState[] = [];
     const unlisten = await subscribeUpdateState((state) => {
@@ -108,7 +161,7 @@ describe("updater transport seam and type guards", () => {
     });
 
     const downloading: DesktopUpdateState = {
-      ...seeded,
+      ...availableState,
       status: "downloading",
       downloadProgress: {
         downloadedBytes: 1024,
@@ -116,52 +169,8 @@ describe("updater transport seam and type guards", () => {
         percent: 50,
       },
     };
-    emitPreviewUpdateState(downloading);
+    updateEvents.emit(downloading);
     expect(observed).toEqual([downloading]);
-
-    const confirmedCalls: boolean[] = [];
-    setPreviewUpdaterHandlers({
-      checkForUpdates: async () => seeded,
-      downloadUpdate: async () => ({
-        ...seeded,
-        status: "downloaded",
-        downloadedVersion: "0.2.0",
-        downloadProgress: {
-          downloadedBytes: 2048,
-          totalBytes: 2048,
-          percent: 100,
-        },
-        canRetry: true,
-      }),
-      installUpdateAndRestart: async (
-        options,
-      ): Promise<DesktopUpdateInstallOutcome> => {
-        const confirmed = options?.confirmed ?? false;
-        confirmedCalls.push(confirmed);
-        if (!confirmed) {
-          return {
-            kind: "needs_confirmation",
-            activeTurns: 1,
-            pendingApprovals: 0,
-            unsavedFiles: 0,
-            summary: {
-              shuttingDown: false,
-              activeTurns: [],
-              pendingInteractions: [],
-              unsavedFiles: [],
-            },
-          };
-        }
-        return {
-          kind: "started",
-          state: {
-            ...seeded,
-            status: "installing",
-            downloadedVersion: "0.2.0",
-          },
-        };
-      },
-    });
 
     expect((await checkForUpdates()).status).toBe("available");
     expect((await downloadUpdate()).status).toBe("downloaded");
@@ -172,7 +181,7 @@ describe("updater transport seam and type guards", () => {
     expect(confirmedCalls).toEqual([false, true]);
 
     unlisten();
-    emitPreviewUpdateState({ ...downloading, status: "downloaded" });
+    updateEvents.emit({ ...downloading, status: "downloaded" });
     expect(observed).toHaveLength(1);
   });
 });
@@ -185,14 +194,27 @@ describe("autoCheckUpdates setting persistence and rollback", () => {
         .autoCheckUpdates,
     ).toBe(false);
 
+    let persisted: DesktopSettings = DEFAULT_DESKTOP_SETTINGS;
+    let shouldFailSave = false;
+    installTestTransports({
+      shell: {
+        getDesktopSettings: async () => persisted,
+        updateDesktopSettings: async (patch) => {
+          if (shouldFailSave) {
+            throw createCommandFailure("settings_io_error", "disk full");
+          }
+          persisted = applySettingsPatch(persisted, patch);
+          return persisted;
+        },
+      },
+    });
+
     const saved = await useShellStore.getState().setAutoCheckUpdates(false);
     expect(saved).toBe(true);
     expect(useShellStore.getState().settings.autoCheckUpdates).toBe(false);
     expect((await getDesktopSettings()).autoCheckUpdates).toBe(false);
 
-    setPreviewUpdateSettingsHandler(async () => {
-      throw new Error("disk full");
-    });
+    shouldFailSave = true;
     const failed = await useShellStore.getState().setAutoCheckUpdates(true);
     expect(failed).toBe(false);
     expect(useShellStore.getState().settings.autoCheckUpdates).toBe(false);

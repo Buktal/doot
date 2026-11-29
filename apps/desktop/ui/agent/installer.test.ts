@@ -1,9 +1,12 @@
 /**
  * Behavior tests for the frontend installer facade, runtime progress event validation,
- * and browser-preview adapter contract.
+ * and scoped ShellTransport delegation.
  */
-import { beforeEach, describe, expect, test } from "bun:test";
-import type { ProviderInstallProgressEvent } from "@doot/contracts";
+import { afterEach, describe, expect, test } from "bun:test";
+import type {
+  InstallerSnapshot,
+  ProviderInstallProgressEvent,
+} from "@doot/contracts";
 import {
   getProviderInstallStatus,
   inspectProviderInstallPlan,
@@ -13,16 +16,16 @@ import {
   subscribeProviderInstallProgress,
 } from "./installer";
 import {
-  emitPreviewInstallProgressEvent,
-  resetPreviewInstallerState,
-  setPreviewInstallPlanHandler,
-} from "./preview";
+  createEventChannel,
+  installTestTransports,
+  resetTestTransports,
+} from "./testing";
+
+afterEach(() => {
+  resetTestTransports();
+});
 
 describe("provider installer facade", () => {
-  beforeEach(() => {
-    resetPreviewInstallerState();
-  });
-
   test("validates well-formed progress events and rejects malformed payloads", () => {
     const valid: ProviderInstallProgressEvent = {
       taskId: "task-1",
@@ -61,22 +64,62 @@ describe("provider installer facade", () => {
     expect(isTerminalInstallStage("cancelled")).toBe(true);
   });
 
-  test("supports install plan inspection, subscription, and preview fallback cleanly", async () => {
-    setPreviewInstallPlanHandler(async (params) => ({
-      driver: params.driver,
-      instanceId: params.instanceId ?? null,
-      installed: true,
-      binaryPath: "/nix/store/demo/bin/claude",
-      resolvedPath: "/nix/store/demo/bin/claude",
-      source: "manual_external",
-      recommendedAction: "manual_only",
-      installChannelLabel: "Official Shell Installer",
-      manualGuidance: {
-        manager: "Nix",
-        command: "nix profile upgrade 'claude'",
-        reason: "Read-only Nix store",
+  test("routes install plan inspection, progress subscriptions, start, and status through ShellTransport", async () => {
+    const progressChannel = createEventChannel<ProviderInstallProgressEvent>();
+    let snapshot: InstallerSnapshot = {
+      active: null,
+      queued: [],
+      recent: null,
+      logLines: [],
+      logTruncated: false,
+    };
+
+    installTestTransports({
+      shell: {
+        inspectProviderInstallPlan: async (params) => ({
+          driver: params.driver,
+          instanceId: params.instanceId ?? null,
+          installed: true,
+          binaryPath: "/nix/store/demo/bin/claude",
+          resolvedPath: "/nix/store/demo/bin/claude",
+          source: "manual_external",
+          recommendedAction: "manual_only",
+          installChannelLabel: "Official Shell Installer",
+          manualGuidance: {
+            manager: "Nix",
+            command: "nix profile upgrade 'claude'",
+            reason: "Read-only Nix store",
+          },
+        }),
+        subscribeProviderInstallProgress: progressChannel.subscribe,
+        startProviderInstall: async (params) => {
+          snapshot = {
+            ...snapshot,
+            recent: {
+              taskId: "t-42",
+              driver: params.driver,
+              instanceId: params.instanceId ?? null,
+              action: "install",
+              stage: "succeeded",
+              lastMessage: "Installed successfully",
+              startedAtMs: 1_700_000_000_000,
+              updatedAtMs: 1_700_000_001_000,
+              error: null,
+              manualFallback: null,
+            },
+          };
+          return {
+            taskId: "t-42",
+            driver: params.driver,
+            instanceId: params.instanceId ?? null,
+            action: "install",
+            stage: "queued",
+            queuePosition: 0,
+          };
+        },
+        getProviderInstallStatus: async () => snapshot,
       },
-    }));
+    });
 
     const plan = await inspectProviderInstallPlan({
       driver: "claude",
@@ -90,7 +133,7 @@ describe("provider installer facade", () => {
       received.push(ev);
     });
 
-    emitPreviewInstallProgressEvent({
+    progressChannel.emit({
       taskId: "t-42",
       driver: "pi",
       instanceId: "pi",
@@ -100,15 +143,32 @@ describe("provider installer facade", () => {
       error: null,
       manualFallback: null,
       refreshedStatus: null,
-      timestampMs: Date.now(),
+      timestampMs: 1_700_000_000_500,
     });
     expect(received).toHaveLength(1);
     expect(received[0]?.message).toBe("added 1 package");
 
-    await startProviderInstall({ driver: "pi", instanceId: "pi" });
-    const snapshot = await getProviderInstallStatus();
-    expect(snapshot.recent?.driver).toBe("pi");
+    const handle = await startProviderInstall({
+      driver: "pi",
+      instanceId: "pi",
+    });
+    expect(handle.taskId).toBe("t-42");
+    const status = await getProviderInstallStatus();
+    expect(status.recent?.driver).toBe("pi");
 
     unlisten();
+    progressChannel.emit({
+      taskId: "t-42",
+      driver: "pi",
+      instanceId: "pi",
+      action: "install",
+      stage: "succeeded",
+      message: "done",
+      error: null,
+      manualFallback: null,
+      refreshedStatus: null,
+      timestampMs: 1_700_000_001_000,
+    });
+    expect(received).toHaveLength(1);
   });
 });

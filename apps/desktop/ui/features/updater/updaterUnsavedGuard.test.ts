@@ -17,12 +17,7 @@ import {
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
-import {
-  resetPreviewUpdaterState,
-  seedPreviewUpdateState,
-  setPreviewUpdaterHandlers,
-} from "@/agent/preview";
-import { syncUnsavedBuffers } from "@/agent/shell";
+import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { Dialog } from "@/components/ui/dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useShellStore } from "@/features/shell/shellStore";
@@ -121,11 +116,10 @@ async function renderInLocale(
   );
 }
 
-afterEach(async () => {
-  resetPreviewUpdaterState();
+afterEach(() => {
+  resetTestTransports();
   resetUpdaterStoreForTesting();
   useWorkspaceFileEditorStore.getState().resetForTests();
-  await syncUnsavedBuffers([]);
   useShellStore.setState({
     activeView: "home",
     activeWorkspaceId: null,
@@ -143,7 +137,6 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
     const installCalls: boolean[] = [];
     const downloadedState = makeUpdateState({ status: "downloaded" });
     const installingState = makeUpdateState({ status: "installing" });
-    seedPreviewUpdateState(downloadedState);
     useUpdaterStore.setState({ state: downloadedState, dialogOpen: true });
 
     const editorStore = createWorkspaceFileEditorStore({
@@ -171,25 +164,28 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
       "edited\n",
     );
 
-    setPreviewUpdaterHandlers({
-      installUpdateAndRestart: async (options) => {
-        const confirmed = options?.confirmed === true;
-        installCalls.push(confirmed);
-        if (!confirmed) {
-          return {
-            kind: "needs_confirmation",
-            activeTurns: 0,
-            pendingApprovals: 0,
-            unsavedFiles: 1,
-            summary: {
-              shuttingDown: false,
-              activeTurns: [],
-              pendingInteractions: [],
-              unsavedFiles: editorStore.getState().getUnsavedFileSummaries(),
-            },
-          };
-        }
-        return { kind: "started", state: installingState };
+    installTestTransports({
+      shell: {
+        syncUnsavedBuffers: async () => {},
+        installUpdateAndRestart: async (options) => {
+          const confirmed = options?.confirmed === true;
+          installCalls.push(confirmed);
+          if (!confirmed) {
+            return {
+              kind: "needs_confirmation",
+              activeTurns: 0,
+              pendingApprovals: 0,
+              unsavedFiles: 1,
+              summary: {
+                shuttingDown: false,
+                activeTurns: [],
+                pendingInteractions: [],
+                unsavedFiles: editorStore.getState().getUnsavedFileSummaries(),
+              },
+            };
+          }
+          return { kind: "started", state: installingState };
+        },
       },
     });
 
@@ -274,13 +270,16 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
       },
     });
 
-    setPreviewUpdaterHandlers({
-      installUpdateAndRestart: async (options) => {
-        installConfirmedCalls.push(Boolean(options?.confirmed));
-        return {
-          kind: "started",
-          state: makeUpdateState({ status: "installing" }),
-        };
+    installTestTransports({
+      shell: {
+        syncUnsavedBuffers: async () => {},
+        installUpdateAndRestart: async (options) => {
+          installConfirmedCalls.push(Boolean(options?.confirmed));
+          return {
+            kind: "started",
+            state: makeUpdateState({ status: "installing" }),
+          };
+        },
       },
     });
 
@@ -316,10 +315,38 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
     ).not.toBeNull();
   });
 
-  test("intercepts restart in default preview mode when unsaved buffers exist with zero active turns", async () => {
+  test("syncs unsaved buffers to host before install and intercepts restart when unsaved buffers exist with zero active turns", async () => {
     const downloadedState = makeUpdateState({ status: "downloaded" });
-    seedPreviewUpdateState(downloadedState);
     useUpdaterStore.setState({ state: downloadedState, dialogOpen: true });
+
+    let syncedUnsaved: UnsavedFileBufferSummary[] = [];
+    installTestTransports({
+      shell: {
+        syncUnsavedBuffers: async (files) => {
+          syncedUnsaved = files;
+        },
+        installUpdateAndRestart: async (options) => {
+          if (!options?.confirmed && syncedUnsaved.length > 0) {
+            return {
+              kind: "needs_confirmation",
+              activeTurns: 0,
+              pendingApprovals: 0,
+              unsavedFiles: syncedUnsaved.length,
+              summary: {
+                shuttingDown: false,
+                activeTurns: [],
+                pendingInteractions: [],
+                unsavedFiles: syncedUnsaved,
+              },
+            };
+          }
+          return {
+            kind: "started",
+            state: makeUpdateState({ status: "installing" }),
+          };
+        },
+      },
+    });
 
     const editorStore = createWorkspaceFileEditorStore({
       readWorkspaceFilePreview: async ({ relativePath }) =>
@@ -339,6 +366,8 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
     const outcome = await useUpdaterStore
       .getState()
       .installUpdateAndRestart(false, { editorStore });
+    expect(syncedUnsaved).toHaveLength(1);
+    expect(syncedUnsaved[0]?.relativePath).toBe("src/preview.ts");
     expect(outcome.kind).toBe("needs_confirmation");
     if (outcome.kind === "needs_confirmation") {
       expect(outcome.activeTurns).toBe(0);

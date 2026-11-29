@@ -57,10 +57,11 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { previewAgentAdapter } from "./preview";
 import { BROWSER_PREVIEW_UNAVAILABLE_REASON } from "./runtimeConstants";
 import { tauriAgentAdapter } from "./tauri/agentAdapter";
-import type {
-  AgentTransport,
-  TerminalAttachmentHandle,
-  ThreadSubscriptionHandle,
+import {
+  type AgentTransport,
+  getAgentTransportOverride,
+  type TerminalAttachmentHandle,
+  type ThreadSubscriptionHandle,
 } from "./transport";
 
 export {
@@ -69,9 +70,12 @@ export {
   type ThreadSubscriptionHandle,
 };
 
-// Resolves the concrete AgentTransport adapter for the current host environment.
+// Resolves the concrete AgentTransport adapter, honoring per-test overrides first.
 function resolveAgentTransport(): AgentTransport {
-  return isTauri() ? tauriAgentAdapter : previewAgentAdapter;
+  return (
+    getAgentTransportOverride() ??
+    (isTauri() ? tauriAgentAdapter : previewAgentAdapter)
+  );
 }
 
 // Lists all registered runtime providers and their authoritative capability declarations.

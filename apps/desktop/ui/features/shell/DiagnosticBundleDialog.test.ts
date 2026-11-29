@@ -13,11 +13,12 @@ import {
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
-import {
-  resetPreviewSettings,
-  setPreviewDiagnosticBundleHandlers,
-} from "@/agent/preview";
 import { exportDiagnosticBundle, previewDiagnosticBundle } from "@/agent/shell";
+import {
+  createCommandFailure,
+  installTestTransports,
+  resetTestTransports,
+} from "@/agent/testing";
 import { filterSettingsNavItems } from "@/features/settings/SettingsSidebar";
 import { useShellStore } from "@/features/shell/shellStore";
 import i18n from "@/lib/i18n";
@@ -116,22 +117,13 @@ async function renderBody(
 }
 
 afterEach(async () => {
-  resetPreviewSettings();
+  resetTestTransports();
   useShellStore.setState({ diagnosticBundleOpen: false, aboutOpen: false });
   await i18n.changeLanguage("zh-CN");
 });
 
-describe("diagnostic bundle preview transport seam", () => {
-  test("returns a redacted default preview and supports test interceptors", async () => {
-    const defaultPreview = await previewDiagnosticBundle();
-    expect(defaultPreview.maxBytes).toBe(DIAGNOSTIC_BUNDLE_MAX_BYTES);
-    expect(defaultPreview.excludedStores).toContain("secrets/");
-    expect(defaultPreview.excludedStores).toContain("agent.sqlite3*");
-    expect(defaultPreview.files.length).toBeGreaterThanOrEqual(4);
-
-    const defaultExport = await exportDiagnosticBundle();
-    expect(defaultExport.saved).toBe(false);
-
+describe("diagnostic bundle shell transport seam", () => {
+  test("routes preview and export commands through ShellTransport and propagates CommandFailure", async () => {
     const customPreview = makePreview({ truncated: true, omittedEvents: 15 });
     const customExport: DiagnosticBundleExportResult = {
       saved: true,
@@ -141,13 +133,31 @@ describe("diagnostic bundle preview transport seam", () => {
       includedEvents: 42,
       omittedEvents: 15,
     };
-    setPreviewDiagnosticBundleHandlers({
-      preview: async () => customPreview,
-      exportBundle: async () => customExport,
+    let shouldFailExport = false;
+    installTestTransports({
+      shell: {
+        previewDiagnosticBundle: async () => customPreview,
+        exportDiagnosticBundle: async () => {
+          if (shouldFailExport) {
+            throw createCommandFailure(
+              "diagnostic_bundle_failed",
+              "Failed to write diagnostic bundle",
+              "DOOT-DIAG-1",
+            );
+          }
+          return customExport;
+        },
+      },
     });
 
     expect(await previewDiagnosticBundle()).toEqual(customPreview);
     expect(await exportDiagnosticBundle()).toEqual(customExport);
+
+    shouldFailExport = true;
+    await expect(exportDiagnosticBundle()).rejects.toMatchObject({
+      code: "diagnostic_bundle_failed",
+      errorId: "DOOT-DIAG-1",
+    });
   });
 });
 

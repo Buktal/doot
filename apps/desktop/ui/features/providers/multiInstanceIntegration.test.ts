@@ -9,17 +9,17 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
-import type { ProviderInstanceConfig, Thread } from "@doot/contracts";
+import type {
+  CreateThreadInput,
+  ProviderInstanceConfig,
+  Thread,
+} from "@doot/contracts";
 import { createThread } from "@/agent/client";
-import {
-  resetPreviewInstallerState,
-  resetPreviewRuntimeData,
-  resetPreviewSettings,
-} from "@/agent/preview";
 import {
   createDefaultBuiltinInstances,
   DEFAULT_DESKTOP_SETTINGS,
 } from "@/agent/shell";
+import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { ComposerToolbar } from "@/features/composer/ComposerToolbar";
 import { buildProviderCatalogQueryKey } from "@/features/composer/catalog/useProviderCatalog";
 import { OnboardingView } from "@/features/providers/OnboardingView";
@@ -36,10 +36,9 @@ import { HomeProviderSwitcher } from "@/features/shell/HomeProviderSwitcher";
 import { useShellStore } from "@/features/shell/shellStore";
 import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
 
+// Resets per-test transport overrides and shell store settings cleanly between test cases.
 function resetAll(): void {
-  resetPreviewRuntimeData();
-  resetPreviewInstallerState();
-  resetPreviewSettings();
+  resetTestTransports();
   useShellStore.setState({
     hydrated: true,
     selectedSettingsInstanceId: "claude",
@@ -195,6 +194,35 @@ describe("AC #4 — Onboarding, Home Switcher, Thread instanceId Binding & Compo
     );
     expect(workKey).not.toEqual(personalKey);
 
+    const capturedCreateInputs: CreateThreadInput[] = [];
+    installTestTransports({
+      agent: {
+        createThread: async (input) => {
+          capturedCreateInputs.push(input);
+          return {
+            id: "thread-work-1",
+            workspaceId: "ws-app",
+            workspace: input.workspace,
+            provider: input.provider,
+            instanceId: input.instanceId ?? input.provider.provider,
+            instanceDisplayName: workClaude.displayName,
+            instanceAccentColor: workClaude.accentColor,
+            instanceDeleted: false,
+            title: "New thread",
+            titleLocked: false,
+            nativeSession: null,
+            permissionMode: input.permissionMode ?? "read_only",
+            modelId: input.modelId ?? null,
+            reasoningEffort: input.reasoningEffort ?? null,
+            pinnedAt: null,
+            archivedAt: null,
+            createdAt: 1_000,
+            updatedAt: 1_000,
+          };
+        },
+      },
+    });
+
     // Creating a thread binds the exact instanceId
     const thread = await createThread({
       workspace: "/repo/app",
@@ -204,6 +232,9 @@ describe("AC #4 — Onboarding, Home Switcher, Thread instanceId Binding & Compo
       modelId: "claude-sonnet-4-5",
       reasoningEffort: "high",
     });
+    expect(capturedCreateInputs).toHaveLength(1);
+    expect(capturedCreateInputs[0]?.instanceId).toBe("claude-work");
+    expect(capturedCreateInputs[0]?.provider.instanceId).toBe("claude-work");
     expect(thread.instanceId).toBe("claude-work");
     expect(thread.provider.instanceId).toBe("claude-work");
     expect(thread.provider.provider).toBe("claude");

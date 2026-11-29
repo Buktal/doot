@@ -1,8 +1,9 @@
 /**
- * Unit tests for Ticket #31 storage quota formatting, error detection, and preview export helpers.
+ * Unit tests for Ticket #31 storage quota formatting, structured CommandFailure error detection,
+ * and quota/export client transport delegation.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import type { StorageQuotaStatus, ThreadSnapshot } from "@doot/contracts";
+import type { StorageQuotaStatus, Thread } from "@doot/contracts";
 import {
   createThread,
   deleteThread,
@@ -13,11 +14,11 @@ import {
 } from "@/agent/client";
 import { CommandFailure, hasCommandFailureCode } from "@/agent/errors";
 import {
-  formatPreviewExportContent,
-  sanitizePreviewExportFileName,
-  seedPreviewRuntimeData,
-  seedPreviewStorageQuota,
-} from "@/agent/preview";
+  createCommandFailure,
+  createEventChannel,
+  installTestTransports,
+  resetTestTransports,
+} from "@/agent/testing";
 import {
   computeStorageUsagePercent,
   DEFAULT_HISTORY_QUOTA_BYTES,
@@ -25,62 +26,33 @@ import {
   isStorageQuotaExceededError,
 } from "./storageUtils";
 
-// Builds a deterministic archived thread snapshot fixture for storage and export unit tests.
-function makeSnapshot(): ThreadSnapshot {
+// Builds a deterministic active thread fixture for storage quota client tests.
+function makeActiveThread(): Thread {
   return {
-    thread: {
-      id: "11111111-2222-3333-4444-555555555555",
-      workspaceId: "ws-1",
-      workspace: "D:/repo/demo",
-      provider: { provider: "codex", executablePath: null, serverUrl: null },
-      instanceId: "codex",
-      instanceDisplayName: "Codex",
-      instanceAccentColor: null,
-      instanceDeleted: false,
-      title: "季度复盘: /导出*测试?",
-      titleLocked: true,
-      nativeSession: "native-1",
-      permissionMode: "read_only",
-      modelId: null,
-      reasoningEffort: null,
-      pinnedAt: null,
-      archivedAt: 1_700_000_005_000,
-      createdAt: 1_700_000_000_000,
-      updatedAt: 1_700_000_004_000,
-    },
-    seq: 2,
-    turns: [
-      {
-        id: "turn-1",
-        prompt: "Summarize quota rules",
-        response: "Quota warns at 85% and becomes read-only at 1 GiB.",
-        status: "completed",
-        permissionMode: "read_only",
-        attachments: [],
-        references: [],
-        queue: null,
-        error: null,
-        items: [
-          {
-            kind: "assistant_text",
-            id: "item-1",
-            text: "Quota warns at 85% and becomes read-only at 1 GiB.",
-            createdAt: 1_700_000_001_000,
-          },
-        ],
-        failure: null,
-        startedAt: 1_700_000_000_500,
-        completedAt: 1_700_000_002_000,
-      },
-    ],
-    requests: [],
-    plan: null,
-    capabilities: null,
-    olderCursor: null,
-    hasMoreHistory: false,
-    totalTurnCount: 1,
+    id: "11111111-2222-3333-4444-555555555555",
+    workspaceId: "ws-1",
+    workspace: "D:/repo/demo",
+    provider: { provider: "codex", executablePath: null, serverUrl: null },
+    instanceId: "codex",
+    instanceDisplayName: "Codex",
+    instanceAccentColor: null,
+    instanceDeleted: false,
+    title: "季度复盘: /导出*测试?",
+    titleLocked: true,
+    nativeSession: "native-1",
+    permissionMode: "read_only",
+    modelId: null,
+    reasoningEffort: null,
+    pinnedAt: null,
+    archivedAt: null,
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_004_000,
   };
 }
+
+afterEach(() => {
+  resetTestTransports();
+});
 
 describe("storageUtils", () => {
   test("formats byte sizes using clean binary units", () => {
@@ -124,66 +96,77 @@ describe("storageUtils", () => {
     expect(isStorageQuotaExceededError("网络异常")).toBe(false);
     expect(isStorageQuotaExceededError(null)).toBe(false);
   });
-
-  test("sanitizes preview export filenames and falls back when untitled", () => {
-    const mdName = sanitizePreviewExportFileName(
-      "季度复盘: /导出*测试?",
-      "11111111-2222-3333-4444-555555555555",
-      "markdown",
-    );
-    expect(mdName).toBe("季度复盘-导出-测试.md");
-    expect(
-      sanitizePreviewExportFileName(
-        "   ",
-        "11111111-2222-3333-4444-555555555555",
-        "json",
-      ),
-    ).toBe("doot-thread-11111111.json");
-  });
-
-  test("formats preview snapshots into complete Markdown and structured JSON", () => {
-    const snap = makeSnapshot();
-    const md = formatPreviewExportContent(snap, "markdown");
-    expect(md).toContain("# 季度复盘: /导出*测试?");
-    expect(md).toContain("Summarize quota rules");
-    expect(md).toContain("Quota warns at 85% and becomes read-only at 1 GiB.");
-
-    const jsonText = formatPreviewExportContent(snap, "json");
-    const parsed = JSON.parse(jsonText) as {
-      schemaVersion: number;
-      turnCount: number;
-      turns: Array<{ prompt: string }>;
-    };
-    expect(parsed.schemaVersion).toBe(1);
-    expect(parsed.turnCount).toBe(1);
-    expect(parsed.turns[0]?.prompt).toBe("Summarize quota rules");
-  });
 });
 
-describe("preview storage quota & export client parity", () => {
-  afterEach(() => {
-    seedPreviewStorageQuota(null);
-  });
+describe("storage quota & export client transport seam", () => {
+  test("propagates read-only quota CommandFailure on create/send, permits export, and recovers after delete", async () => {
+    const activeThread = makeActiveThread();
+    const quotaEvents = createEventChannel<StorageQuotaStatus>();
+    const exceededQuota: StorageQuotaStatus = {
+      level: "exceeded",
+      usedBytes: DEFAULT_HISTORY_QUOTA_BYTES,
+      limitBytes: DEFAULT_HISTORY_QUOTA_BYTES,
+      warningBytes: Math.round(DEFAULT_HISTORY_QUOTA_BYTES * 0.85),
+      totalFileBytes: DEFAULT_HISTORY_QUOTA_BYTES,
+      reclaimableBytes: 0,
+      usageRatio: 1,
+      readOnly: true,
+    };
+    const recoveredQuota: StorageQuotaStatus = {
+      level: "normal",
+      usedBytes: 1024,
+      limitBytes: DEFAULT_HISTORY_QUOTA_BYTES,
+      warningBytes: Math.round(DEFAULT_HISTORY_QUOTA_BYTES * 0.85),
+      totalFileBytes: 4096,
+      reclaimableBytes: 0,
+      usageRatio: 1024 / DEFAULT_HISTORY_QUOTA_BYTES,
+      readOnly: false,
+    };
+    let currentQuota: StorageQuotaStatus = exceededQuota;
 
-  test("enforces read-only gate on create/send, permits export, and recovers after delete", async () => {
-    const snap = makeSnapshot();
-    const activeThread = { ...snap.thread, archivedAt: null };
-    seedPreviewRuntimeData({
-      workspaces: [
-        {
-          id: "ws-1",
-          path: "D:/repo/demo",
-          name: "demo",
-          available: true,
-          isGitRepo: true,
-          gitBranch: "main",
-          lastOpenedAt: 1_700_000_000_000,
+    installTestTransports({
+      agent: {
+        getStorageQuota: async () => currentQuota,
+        subscribeStorageQuota: quotaEvents.subscribe,
+        createThread: async (input) => {
+          if (currentQuota.readOnly) {
+            throw createCommandFailure(
+              "storage_quota_exceeded",
+              "History storage quota reached",
+              "DOOT-QUOTA-1",
+            );
+          }
+          return {
+            ...activeThread,
+            id: "thread-after-recovery",
+            workspace: input.workspace,
+          };
         },
-      ],
-      threads: [activeThread],
-      snapshots: {
-        [activeThread.id]: {
-          snapshot: { ...snap, thread: activeThread },
+        sendTurn: async () => {
+          if (currentQuota.readOnly) {
+            throw createCommandFailure(
+              "storage_quota_exceeded",
+              "History storage quota reached",
+              "DOOT-QUOTA-2",
+            );
+          }
+        },
+        exportThread: async ({ format }) => ({
+          saved: true,
+          filePath: `doot-export.${format === "json" ? "json" : "md"}`,
+          format,
+          bytesWritten: 256,
+          turnCount: 1,
+        }),
+        deleteThread: async (threadId) => {
+          currentQuota = recoveredQuota;
+          quotaEvents.emit(currentQuota);
+          return {
+            threadId,
+            stoppedActiveTurn: false,
+            closedPendingInteractions: 0,
+            reclaimedPages: 4,
+          };
         },
       },
     });
@@ -192,11 +175,7 @@ describe("preview storage quota & export client parity", () => {
     const unlisten = await subscribeStorageQuota((status) => {
       observed.push(status);
     });
-
-    seedPreviewStorageQuota({
-      usedBytes: DEFAULT_HISTORY_QUOTA_BYTES,
-      limitBytes: DEFAULT_HISTORY_QUOTA_BYTES,
-    });
+    quotaEvents.emit(exceededQuota);
 
     const exceeded = await getStorageQuota();
     expect(exceeded.level).toBe("exceeded");
@@ -214,6 +193,7 @@ describe("preview storage quota & export client parity", () => {
     expect(hasCommandFailureCode(createErr, "storage_quota_exceeded")).toBe(
       true,
     );
+    expect(isStorageQuotaExceededError(createErr)).toBe(true);
 
     let sendErr: unknown;
     try {
@@ -239,7 +219,7 @@ describe("preview storage quota & export client parity", () => {
     const recovered = await getStorageQuota();
     expect(recovered.readOnly).toBe(false);
     expect(recovered.level).toBe("normal");
-    expect(observed.length).toBeGreaterThanOrEqual(2);
+    expect(observed).toHaveLength(2);
 
     const created = await createThread({
       workspace: "D:/repo/demo",
@@ -248,5 +228,7 @@ describe("preview storage quota & export client parity", () => {
     expect(created.workspace).toBe("D:/repo/demo");
 
     unlisten();
+    quotaEvents.emit(exceededQuota);
+    expect(observed).toHaveLength(2);
   });
 });

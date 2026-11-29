@@ -13,7 +13,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { previewShellAdapter } from "./preview";
 import { tauriShellAdapter } from "./tauri/shellAdapter";
-import type { ShellTransport } from "./transport";
+import { getShellTransportOverride, type ShellTransport } from "./transport";
 
 // Validates a ProviderAuthStatus payload embedded inside a completed auth event.
 function isProviderAuthStatus(value: unknown): value is ProviderAuthStatus {
@@ -59,7 +59,10 @@ export function isAntigravityAuthEvent(
 
 // Resolves the active ShellTransport for Antigravity auth commands and event subscriptions.
 function resolveAuthTransport(): ShellTransport {
-  return isTauri() ? tauriShellAdapter : previewShellAdapter;
+  return (
+    getShellTransportOverride() ??
+    (isTauri() ? tauriShellAdapter : previewShellAdapter)
+  );
 }
 
 // Starts an in-app Google OAuth login flow for one configured Antigravity instance.

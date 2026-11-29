@@ -10,11 +10,10 @@ import {
   type RuntimeExitSummary,
 } from "@doot/contracts";
 import {
-  emitPreviewUpdateState,
-  resetPreviewUpdaterState,
-  seedPreviewUpdateState,
-  setPreviewUpdaterHandlers,
-} from "@/agent/preview";
+  createEventChannel,
+  installTestTransports,
+  resetTestTransports,
+} from "@/agent/testing";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import {
   formatDownloadBytes,
@@ -82,14 +81,20 @@ function makeBusyExitSummary(): RuntimeExitSummary {
 }
 
 afterEach(() => {
-  resetPreviewUpdaterState();
+  resetTestTransports();
   resetUpdaterStoreForTesting();
 });
 
 describe("useUpdaterStore lifecycle and safe-exit install flow", () => {
   test("hydrates state, receives subscribed live progress transitions, and unlocks/locks dialog across phases", async () => {
+    const updateEvents = createEventChannel<DesktopUpdateState>();
     const initial = makeUpdateState({ status: "idle", packagingKind: "dmg" });
-    seedPreviewUpdateState(initial);
+    installTestTransports({
+      shell: {
+        getUpdateState: async () => initial,
+        subscribeUpdateState: updateEvents.subscribe,
+      },
+    });
 
     await useUpdaterStore.getState().hydrate();
     expect(useUpdaterStore.getState().hydrated).toBe(true);
@@ -104,7 +109,7 @@ describe("useUpdaterStore lifecycle and safe-exit install flow", () => {
       releaseNotes: "### Highlights\n- Signed auto-updater",
       releaseDate: "2026-11-28T00:00:00Z",
     });
-    emitPreviewUpdateState(available);
+    updateEvents.emit(available);
     expect(useUpdaterStore.getState().state).toEqual(available);
     expect(useUpdaterStore.getState().dialogOpen).toBe(false);
 
@@ -112,7 +117,7 @@ describe("useUpdaterStore lifecycle and safe-exit install flow", () => {
     expect(useUpdaterStore.getState().dialogOpen).toBe(true);
 
     // Preparing/installing locks the dialog so users cannot accidentally dismiss during host settlement.
-    emitPreviewUpdateState(
+    updateEvents.emit(
       makeUpdateState({
         status: "preparing",
         availableVersion: "0.2.0",
@@ -123,7 +128,7 @@ describe("useUpdaterStore lifecycle and safe-exit install flow", () => {
     expect(useUpdaterStore.getState().dialogOpen).toBe(true);
 
     // Returning to downloaded (e.g., on recoverable install error) unlocks dismissal again.
-    emitPreviewUpdateState(
+    updateEvents.emit(
       makeUpdateState({
         status: "downloaded",
         availableVersion: "0.2.0",
@@ -159,25 +164,28 @@ describe("useUpdaterStore lifecycle and safe-exit install flow", () => {
     const busySummary = makeBusyExitSummary();
     const installCalls: boolean[] = [];
 
-    setPreviewUpdaterHandlers({
-      checkForUpdates: async () => availableState,
-      downloadUpdate: async () => downloadedState,
-      installUpdateAndRestart: async (options) => {
-        const confirmed = options?.confirmed === true;
-        installCalls.push(confirmed);
-        if (!confirmed) {
+    installTestTransports({
+      shell: {
+        syncUnsavedBuffers: async () => {},
+        checkForUpdates: async () => availableState,
+        downloadUpdate: async () => downloadedState,
+        installUpdateAndRestart: async (options) => {
+          const confirmed = options?.confirmed === true;
+          installCalls.push(confirmed);
+          if (!confirmed) {
+            return {
+              kind: "needs_confirmation",
+              activeTurns: busySummary.activeTurns.length,
+              pendingApprovals: busySummary.pendingInteractions.length,
+              unsavedFiles: busySummary.unsavedFiles.length,
+              summary: busySummary,
+            };
+          }
           return {
-            kind: "needs_confirmation",
-            activeTurns: busySummary.activeTurns.length,
-            pendingApprovals: busySummary.pendingInteractions.length,
-            unsavedFiles: busySummary.unsavedFiles.length,
-            summary: busySummary,
+            kind: "started",
+            state: installingState,
           };
-        }
-        return {
-          kind: "started",
-          state: installingState,
-        };
+        },
       },
     });
 
@@ -223,11 +231,13 @@ describe("useUpdaterStore lifecycle and safe-exit install flow", () => {
       errorId: "DOOT-ERR-404",
       canRetry: true,
     });
-    setPreviewUpdaterHandlers({
-      installUpdateAndRestart: async () => ({
-        kind: "failed",
-        state: failedState,
-      }),
+    installTestTransports({
+      shell: {
+        installUpdateAndRestart: async () => ({
+          kind: "failed",
+          state: failedState,
+        }),
+      },
     });
 
     const outcome = await useUpdaterStore
@@ -280,10 +290,12 @@ describe("startup 15-second delayed silent update check scheduler", () => {
         });
       },
     });
-    setPreviewUpdaterHandlers({
-      downloadUpdate: async () => {
-        downloadCount += 1;
-        return makeUpdateState({ status: "downloading" });
+    installTestTransports({
+      shell: {
+        downloadUpdate: async () => {
+          downloadCount += 1;
+          return makeUpdateState({ status: "downloading" });
+        },
       },
     });
 
@@ -460,6 +472,11 @@ describe("updaterFormat helpers", () => {
   });
 
   test("clears frontend exitSettling lock when update install fails and recovers", async () => {
+    installTestTransports({
+      shell: {
+        cancelAppExit: async () => {},
+      },
+    });
     useLifecycleStore.setState({ exitSettling: false, exitPrompt: null });
     useLifecycleStore.getState().markExitSettling();
     expect(useLifecycleStore.getState().exitSettling).toBe(true);

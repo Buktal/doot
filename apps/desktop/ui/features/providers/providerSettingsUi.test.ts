@@ -12,10 +12,18 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
 import type {
+  AntigravityAuthEvent,
+  CreateProviderInstanceInput,
   InstallerSnapshot,
   InstallPlan,
+  ProviderAuthChangedEvent,
   ProviderCapabilities,
+  ProviderDriverConfig,
+  ProviderEnvVarEntry,
+  ProviderEnvVarPatch,
   ProviderInstanceConfig,
+  SecretFieldPatch,
+  UpdateProviderInstanceInput,
 } from "@doot/contracts";
 import {
   logoutAntigravity,
@@ -24,18 +32,17 @@ import {
   subscribeAntigravityAuthEvents,
 } from "@/agent/antigravityAuth";
 import {
-  emitPreviewAntigravityAuthEvent,
-  emitPreviewProviderAuthChangedEvent,
-  resetPreviewInstallerState,
-  resetPreviewRuntimeData,
-  resetPreviewSettings,
-  setPreviewAntigravityAuthHandlers,
-} from "@/agent/preview";
-import {
   createDefaultBuiltinInstances,
   DEFAULT_DESKTOP_SETTINGS,
   subscribeProviderAuthChanged,
 } from "@/agent/shell";
+import {
+  createCommandFailure,
+  createEventChannel,
+  installTestTransports,
+  resetTestTransports,
+} from "@/agent/testing";
+import type { ShellTransport } from "@/agent/transport";
 import { useShellStore } from "@/features/shell/shellStore";
 import { AddProviderInstanceDialogBody } from "./AddProviderInstanceDialog";
 import { DeleteProviderInstanceDialogBody } from "./DeleteProviderInstanceDialog";
@@ -62,12 +69,173 @@ import { deriveProviderReadiness } from "./providerReadiness";
 import { applyInstallProgressEvent } from "./useProviderInstaller";
 import type { ProviderInstanceState } from "./useProviderInstances";
 
-// Resets shellStore and preview host adapters cleanly between test cases.
+// Applies a 3-state secret patch (keep/set/clear) to an opaque secret reference without echoing plaintext.
+function applySecretRefPatch(
+  existingRef: string | null,
+  patch: SecretFieldPatch | null | undefined,
+  nextRef: string,
+): string | null {
+  if (!patch || patch.action === "keep") return existingRef;
+  if (patch.action === "clear") return null;
+  return patch.value.trim().length > 0 ? nextRef : null;
+}
+
+// Normalizes environment patches into persisted secret-free ProviderEnvVarEntry rows.
+function normalizeEnvRows(
+  instanceId: string,
+  patches: ProviderEnvVarPatch[],
+  existing: ProviderEnvVarEntry[] = [],
+): ProviderEnvVarEntry[] {
+  return patches.map((row) => {
+    const prev = existing.find((entry) => entry.name === row.name);
+    if (!row.sensitive) {
+      return {
+        name: row.name,
+        sensitive: false,
+        value: row.value ?? null,
+        secretRef: null,
+      };
+    }
+    return {
+      name: row.name,
+      sensitive: true,
+      value: null,
+      secretRef: applySecretRefPatch(
+        prev?.secretRef ?? null,
+        row.secret,
+        `secret:${instanceId}:env:${row.name}`,
+      ),
+    };
+  });
+}
+
+// Applies apiKey and serverPassword secret patches onto a ProviderDriverConfig without retaining plaintext.
+function applyDriverSecrets(
+  instanceId: string,
+  config: ProviderDriverConfig,
+  apiKey: SecretFieldPatch | null | undefined,
+  serverPassword: SecretFieldPatch | null | undefined,
+): ProviderDriverConfig {
+  if (config.driver === "antigravity") {
+    return {
+      ...config,
+      apiKeySecretRef: applySecretRefPatch(
+        config.apiKeySecretRef,
+        apiKey,
+        `secret:${instanceId}:apiKey`,
+      ),
+    };
+  }
+  if (config.driver === "opencode") {
+    return {
+      ...config,
+      serverPasswordSecretRef: applySecretRefPatch(
+        config.serverPasswordSecretRef,
+        serverPassword,
+        `secret:${instanceId}:serverPassword`,
+      ),
+    };
+  }
+  return config;
+}
+
+// Builds a test-local ShellTransport CRUD handler map backed by an isolated per-test Map.
+function createScopedInstanceCrudStub(): Partial<ShellTransport> {
+  const store = new Map<string, ProviderInstanceConfig>(
+    Object.entries(createDefaultBuiltinInstances()),
+  );
+  let seq = 1;
+
+  return {
+    createProviderInstance: async (
+      input: CreateProviderInstanceInput,
+    ): Promise<ProviderInstanceConfig> => {
+      if (store.size >= MAX_PROVIDER_INSTANCES) {
+        throw createCommandFailure(
+          "provider_instance_limit_reached",
+          `Provider instance ceiling of ${MAX_PROVIDER_INSTANCES} reached`,
+        );
+      }
+      const id = input.id?.trim() || `${input.driver}-custom-${seq++}`;
+      const created: ProviderInstanceConfig = {
+        id,
+        driver: input.driver,
+        displayName: input.displayName,
+        accentColor: input.accentColor ?? null,
+        enabled: input.enabled,
+        builtinDefault: false,
+        environment: normalizeEnvRows(id, input.environment),
+        config: applyDriverSecrets(
+          id,
+          input.config,
+          input.apiKey,
+          input.serverPassword,
+        ),
+        lastPermissionMode: null,
+        lastModelId: null,
+        lastReasoningEffort: null,
+      };
+      store.set(id, created);
+      return created;
+    },
+    updateProviderInstance: async (
+      input: UpdateProviderInstanceInput,
+    ): Promise<ProviderInstanceConfig> => {
+      const existing = store.get(input.id);
+      if (!existing) {
+        throw createCommandFailure(
+          "provider_instance_not_found",
+          `Unknown instance: ${input.id}`,
+        );
+      }
+      const nextConfig = applyDriverSecrets(
+        existing.id,
+        input.config ?? existing.config,
+        input.apiKey,
+        input.serverPassword,
+      );
+      const updated: ProviderInstanceConfig = {
+        ...existing,
+        displayName: input.displayName ?? existing.displayName,
+        accentColor:
+          input.accentColor !== undefined
+            ? input.accentColor
+            : existing.accentColor,
+        enabled: input.enabled ?? existing.enabled,
+        environment: input.environment
+          ? normalizeEnvRows(
+              existing.id,
+              input.environment,
+              existing.environment,
+            )
+          : existing.environment,
+        config: nextConfig,
+      };
+      store.set(existing.id, updated);
+      return updated;
+    },
+    deleteProviderInstance: async (instanceId: string): Promise<void> => {
+      const existing = store.get(instanceId);
+      if (!existing) {
+        throw createCommandFailure(
+          "provider_instance_not_found",
+          `Unknown instance: ${instanceId}`,
+        );
+      }
+      if (existing.builtinDefault) {
+        throw createCommandFailure(
+          "provider_instance_invalid",
+          "Built-in default provider instances cannot be deleted",
+        );
+      }
+      store.delete(instanceId);
+    },
+  };
+}
+
+// Resets shellStore and per-test transport overrides cleanly between test cases.
 function resetState(): void {
-  resetPreviewRuntimeData();
-  resetPreviewInstallerState();
-  resetPreviewSettings();
-  setPreviewAntigravityAuthHandlers(null);
+  resetTestTransports();
   useShellStore.setState({
     hydrated: true,
     selectedSettingsInstanceId: "claude",
@@ -119,6 +287,7 @@ afterEach(() => {
 describe("AC #1 — Multi-Instance CRUD, Enable/Disable, Delete Confirmation & 64-Instance Cap", () => {
   test("creates built-in multi-account Claude, remote OpenCode, and generic ACP local command instances, edits, toggles, and deletes cleanly", async () => {
     resetState();
+    installTestTransports({ shell: createScopedInstanceCrudStub() });
     const store = useShellStore.getState();
 
     // 1. Create a second Claude work account with isolated homePath
@@ -256,6 +425,7 @@ describe("AC #1 — Multi-Instance CRUD, Enable/Disable, Delete Confirmation & 6
 
   test("enforces exact 64-instance ceiling in store and AddProviderInstanceDialog", async () => {
     resetState();
+    installTestTransports({ shell: createScopedInstanceCrudStub() });
     const store = useShellStore.getState();
 
     // Seed up to exact 64 instances (5 built-in defaults + 59 custom instances).
@@ -612,47 +782,55 @@ describe("AC #2 — One-Click Installer Lifecycle, Manual-Only Fallback, Diagnos
     expect(enterpriseHtml).toContain("agy-apikey-masked-badge");
     expect(enterpriseHtml).not.toContain("agy-login-button");
 
-    // 3. Preview auth event subscription + command interceptors round-trip cleanly
+    // 3. Scoped ShellTransport auth event subscription + command handlers round-trip cleanly
+    const authEvents = createEventChannel<AntigravityAuthEvent>();
+    installTestTransports({
+      shell: {
+        subscribeAntigravityAuthEvents: authEvents.subscribe,
+        startAntigravityLogin: async (id) => {
+          authEvents.emit({ type: "started", instanceId: id });
+          authEvents.emit({
+            type: "authUrl",
+            instanceId: id,
+            url: "https://accounts.google.com/test",
+          });
+          authEvents.emit({
+            type: "completed",
+            instanceId: id,
+            auth: {
+              status: "authenticated",
+              label: "Google",
+              account: "u@example.com",
+            },
+          });
+          return { instanceId: id, started: true };
+        },
+        logoutAntigravity: async () => ({
+          status: "unauthenticated",
+          detail: null,
+        }),
+        refreshAntigravityModels: async () => ({
+          models: [
+            {
+              id: "gemini-2.5-pro",
+              displayName: "Gemini 2.5 Pro",
+              description: null,
+              supportsVision: true,
+              effortLevels: ["low", "high"],
+              defaultEffort: "high",
+            },
+          ],
+          slashCommands: [],
+          fetchedAt: Date.now(),
+          stale: false,
+          error: null,
+        }),
+      },
+    });
+
     const seenEvents: string[] = [];
     const unlisten = await subscribeAntigravityAuthEvents((ev) => {
       seenEvents.push(ev.type);
-    });
-    setPreviewAntigravityAuthHandlers({
-      startLogin: async (id) => {
-        emitPreviewAntigravityAuthEvent({ type: "started", instanceId: id });
-        emitPreviewAntigravityAuthEvent({
-          type: "authUrl",
-          instanceId: id,
-          url: "https://accounts.google.com/test",
-        });
-        emitPreviewAntigravityAuthEvent({
-          type: "completed",
-          instanceId: id,
-          auth: {
-            status: "authenticated",
-            label: "Google",
-            account: "u@example.com",
-          },
-        });
-        return { instanceId: id, started: true };
-      },
-      logout: async () => ({ status: "unauthenticated", detail: null }),
-      refreshModels: async () => ({
-        models: [
-          {
-            id: "gemini-2.5-pro",
-            displayName: "Gemini 2.5 Pro",
-            description: null,
-            supportsVision: true,
-            effortLevels: ["low", "high"],
-            defaultEffort: "high",
-          },
-        ],
-        slashCommands: [],
-        fetchedAt: Date.now(),
-        stale: false,
-        error: null,
-      }),
     });
 
     const startRes = await startAntigravityLogin("antigravity");
@@ -674,6 +852,7 @@ describe("AC #2 — One-Click Installer Lifecycle, Manual-Only Fallback, Diagnos
 describe("AC #3 — Secret Redaction (Zero Plaintext Echo) & Honest Capability Matrix", () => {
   test("never echoes stored secrets in config form DOM and supports keep/set/clear updates via store", async () => {
     resetState();
+    installTestTransports({ shell: createScopedInstanceCrudStub() });
     const secretPlaintext = "SUPER_SECRET_PASSWORD_999";
     const envSecretPlaintext = "MY_PRIVATE_API_TOKEN_888";
 
@@ -817,6 +996,7 @@ describe("AC #3 — Secret Redaction (Zero Plaintext Echo) & Honest Capability M
 
   test("persists unsaved Antigravity auth draft before Sign In / Refresh Models and aborts on save failure", async () => {
     resetState();
+    installTestTransports({ shell: createScopedInstanceCrudStub() });
     const agyInstance = createDefaultBuiltinInstances().antigravity;
     if (!agyInstance) throw new Error("expected default antigravity instance");
 
@@ -868,11 +1048,17 @@ describe("AC #3 — Secret Redaction (Zero Plaintext Echo) & Honest Capability M
       PROVIDER_DRIVER_CATALOG.pi.installCommands.macos[0]?.command,
     ).toContain("@earendil-works/pi-coding-agent");
 
+    const authChanged = createEventChannel<ProviderAuthChangedEvent>();
+    installTestTransports({
+      shell: {
+        subscribeProviderAuthChanged: authChanged.subscribe,
+      },
+    });
     const received: string[] = [];
     const unlisten = await subscribeProviderAuthChanged((ev) => {
       received.push(`${ev.driver}:${ev.instanceId}`);
     });
-    emitPreviewProviderAuthChangedEvent({
+    authChanged.emit({
       driver: "codex",
       instanceId: "codex-work",
     });

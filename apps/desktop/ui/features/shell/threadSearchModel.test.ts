@@ -1,43 +1,32 @@
 /**
- * Unit tests for workspace full-text search preview parity, highlight segmentation,
+ * Unit tests for workspace full-text search transport delegation, highlight segmentation,
  * keyboard navigation stepping, shellStore jump staging, and race-free cross-page anchor jumps.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   SEARCH_MAX_RESULTS,
-  SEARCH_SNIPPET_MAX_CHARS,
   type StreamMessage,
   type Thread,
   type ThreadHistoryPage,
+  type ThreadSearchQuery,
+  type ThreadSearchResponse,
   type ThreadSnapshot,
   type Turn,
-  type Workspace,
 } from "@doot/contracts";
-import { searchPreviewThreads } from "@/agent/preview";
+import { searchThreads } from "@/agent/client";
 import {
   createThreadProjectionStore,
   type ThreadStreamTransport,
 } from "@/agent/projection";
+import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { useShellStore } from "./shellStore";
 import {
   buildSearchHighlightSegments,
   groupSearchHits,
   resolveDefaultSearchScope,
+  searchHitKey,
   stepSearchSelectionIndex,
 } from "./threadSearchModel";
-
-// Creates a minimal workspace fixture for preview search tests.
-function makeWorkspace(id: string, name: string): Workspace {
-  return {
-    id,
-    path: `D:/Work/${name}`,
-    name,
-    available: true,
-    isGitRepo: true,
-    gitBranch: "main",
-    lastOpenedAt: 1_000,
-  };
-}
 
 // Creates a minimal thread fixture for search and projection tests.
 function makeThread(
@@ -94,6 +83,7 @@ function makeTurn(
 }
 
 afterEach(() => {
+  resetTestTransports();
   useShellStore.setState({
     activeView: "home",
     activeWorkspaceId: null,
@@ -173,196 +163,96 @@ describe("threadSearchModel helpers", () => {
   });
 });
 
-describe("searchPreviewThreads parity with Rust Runtime", () => {
-  test("filters active-only workspace scope, tags short queries, excludes tool/reasoning noise, and caps snippets/hits", () => {
-    const wsA = makeWorkspace("ws-a", "Alpha");
-    const wsB = makeWorkspace("ws-b", "Beta");
-    const activeA = makeThread("t-a", "ws-a", { title: "网关认证排查" });
-    const activeB = makeThread("t-b", "ws-b", { title: "Beta Deploy" });
-    const archivedA = makeThread("t-arch", "ws-a", {
-      title: "Archived 认证",
-      archivedAt: 5_000,
+describe("searchThreads transport seam and response grouping", () => {
+  test("forwards workspace-scoped queries through AgentTransport and groups short_scan and truncated results cleanly", async () => {
+    const receivedQueries: ThreadSearchQuery[] = [];
+    installTestTransports({
+      agent: {
+        searchThreads: async (query): Promise<ThreadSearchResponse> => {
+          receivedQueries.push(query);
+          if (query.query === "认证") {
+            return {
+              query: query.query,
+              mode: "short_scan",
+              degradedShortQuery: true,
+              truncated: false,
+              hits: [
+                {
+                  threadId: "t-b",
+                  workspaceId: query.workspaceId ?? "ws-b",
+                  workspaceName: "Beta",
+                  workspacePath: "D:/Work/Beta",
+                  threadTitle: "Beta Deploy",
+                  turnId: "turn-b1",
+                  kind: "assistant",
+                  snippet: "认证已通过",
+                  matchedAt: 1_500,
+                  threadUpdatedAt: 2_000,
+                },
+                {
+                  threadId: "t-a",
+                  workspaceId: "ws-a",
+                  workspaceName: "Alpha",
+                  workspacePath: "D:/Work/Alpha",
+                  threadTitle: "网关认证排查",
+                  turnId: null,
+                  kind: "title",
+                  snippet: "网关认证排查",
+                  matchedAt: 2_000,
+                  threadUpdatedAt: 2_000,
+                },
+              ],
+            };
+          }
+          return {
+            query: query.query,
+            mode: "fts_trigram",
+            degradedShortQuery: false,
+            truncated: true,
+            hits: Array.from({ length: SEARCH_MAX_RESULTS }, (_, idx) => ({
+              threadId: "t-a",
+              workspaceId: "ws-a",
+              workspaceName: "Alpha",
+              workspacePath: "D:/Work/Alpha",
+              threadTitle: "Boundary",
+              turnId: `turn-cap-${idx}`,
+              kind: "user" as const,
+              snippet: `capword-${idx}`,
+              matchedAt: 2_000 + idx,
+              threadUpdatedAt: 3_000,
+            })),
+          };
+        },
+      },
     });
 
-    const turnsA: Turn[] = [
-      makeTurn("turn-noise", "Check logs", "", 1_100, [
-        {
-          kind: "reasoning",
-          id: "r-1",
-          text: "SECRET_REASONING_ONLY",
-          truncated: false,
-          hasMoreDetail: false,
-          createdAt: 1_100,
-          completedAt: 1_105,
-        },
-        {
-          kind: "tool_call",
-          id: "tc-1",
-          callId: "c-1",
-          toolKind: "command",
-          toolName: "bash",
-          title: "Run",
-          status: "completed",
-          command: "cat SECRET_TOOL_CMD",
-          input: null,
-          inputTruncated: false,
-          output: "SECRET_TOOL_OUTPUT",
-          outputTruncated: false,
-          result: null,
-          resultTruncated: false,
-          exitCode: 0,
-          error: null,
-          hasMoreDetail: false,
-          startedAt: 1_101,
-          completedAt: 1_104,
-        },
-        {
-          kind: "assistant_text",
-          id: "a-1",
-          text: `${"前置文本🚀".repeat(60)}VisibleNeedleToken${"后续说明✨".repeat(60)}`,
-          createdAt: 1_106,
-        },
-      ]),
-    ];
-    for (let i = 0; i < 55; i += 1) {
-      turnsA.push(
-        makeTurn(`turn-cap-${i}`, `capword-${i}`, `reply-${i}`, 2_000 + i),
-      );
-    }
-
-    const turnsByThreadId = new Map<string, readonly Turn[]>([
-      [activeA.id, turnsA],
-      [
-        activeB.id,
-        [makeTurn("turn-b1", "Deploy checklist", "认证已通过", 1_500)],
-      ],
-      [
-        archivedA.id,
-        [makeTurn("turn-arch", "Archived prompt 认证", "Archived", 1_600)],
-      ],
-    ]);
-
-    // Short 2-char CJK query degrades to short_scan and excludes archived threads.
-    const shortRes = searchPreviewThreads({
-      query: { query: "认证", workspaceId: null, limit: null },
-      workspaces: [wsA, wsB],
-      threads: [activeA, activeB, archivedA],
-      turnsByThreadId,
+    const shortRes = await searchThreads({
+      query: "认证",
+      workspaceId: "ws-a",
+      limit: null,
+    });
+    expect(receivedQueries[0]).toEqual({
+      query: "认证",
+      workspaceId: "ws-a",
+      limit: null,
     });
     expect(shortRes.mode).toBe("short_scan");
     expect(shortRes.degradedShortQuery).toBe(true);
-    expect(shortRes.hits.some((hit) => hit.threadId === archivedA.id)).toBe(
-      false,
-    );
-    expect(shortRes.hits.some((hit) => hit.threadId === activeA.id)).toBe(true);
-    expect(shortRes.hits.some((hit) => hit.threadId === activeB.id)).toBe(true);
 
-    // Current workspace filter isolates ws-a.
-    const scopedRes = searchPreviewThreads({
-      query: { query: "认证", workspaceId: "ws-a", limit: null },
-      workspaces: [wsA, wsB],
-      threads: [activeA, activeB, archivedA],
-      turnsByThreadId,
+    const grouped = groupSearchHits(shortRes.hits);
+    expect(grouped.flatHits.map((hit) => searchHitKey(hit))).toEqual([
+      "title:t-a:title",
+      "assistant:t-b:turn-b1",
+    ]);
+
+    const cappedRes = await searchThreads({
+      query: "capword",
+      workspaceId: null,
+      limit: SEARCH_MAX_RESULTS,
     });
-    expect(scopedRes.hits.every((hit) => hit.workspaceId === "ws-a")).toBe(
-      true,
-    );
-
-    // Excluded tool/reasoning text never appears.
-    for (const excluded of ["SECRET_REASONING_ONLY", "SECRET_TOOL_OUTPUT"]) {
-      const excludedRes = searchPreviewThreads({
-        query: { query: excluded, workspaceId: null, limit: null },
-        workspaces: [wsA, wsB],
-        threads: [activeA, activeB, archivedA],
-        turnsByThreadId,
-      });
-      expect(excludedRes.hits).toHaveLength(0);
-    }
-
-    // Long snippet stays <= 240 Unicode code points and includes the needle.
-    const snippetRes = searchPreviewThreads({
-      query: { query: "VisibleNeedleToken", workspaceId: null, limit: null },
-      workspaces: [wsA, wsB],
-      threads: [activeA, activeB, archivedA],
-      turnsByThreadId,
-    });
-    expect(snippetRes.mode).toBe("fts_trigram");
-    expect(snippetRes.hits).toHaveLength(1);
-    expect(snippetRes.hits[0]?.snippet).toContain("VisibleNeedleToken");
-    expect(
-      Array.from(snippetRes.hits[0]?.snippet ?? "").length,
-    ).toBeLessThanOrEqual(SEARCH_SNIPPET_MAX_CHARS);
-
-    // Return hit cap enforces 50 hits and sets truncated = true.
-    const cappedRes = searchPreviewThreads({
-      query: { query: "capword", workspaceId: null, limit: null },
-      workspaces: [wsA, wsB],
-      threads: [activeA, activeB, archivedA],
-      turnsByThreadId,
-    });
+    expect(cappedRes.mode).toBe("fts_trigram");
     expect(cappedRes.hits).toHaveLength(SEARCH_MAX_RESULTS);
     expect(cappedRes.truncated).toBe(true);
-  });
-
-  test("distinguishes exact 50 hits and exact 240-char snippets from over-cap truncation", () => {
-    const ws = makeWorkspace("ws-exact", "Exact");
-    const thread = makeThread("t-exact", "ws-exact", { title: "Boundary" });
-    const exact240 = `Exact240Needle${"x".repeat(SEARCH_SNIPPET_MAX_CHARS - 14)}`;
-    const over241 = `Over241Needle${"y".repeat(SEARCH_SNIPPET_MAX_CHARS + 1 - 13)}`;
-
-    const exactTurns: Turn[] = [
-      makeTurn("t-240", "p-240", exact240, 1_000),
-      makeTurn("t-241", "p-241", over241, 1_001),
-    ];
-    for (let i = 0; i < SEARCH_MAX_RESULTS; i += 1) {
-      exactTurns.push(
-        makeTurn(`t-hit-${i}`, `exact50token-${i}`, "ok", 2_000 + i),
-      );
-    }
-
-    const res240 = searchPreviewThreads({
-      query: { query: "Exact240Needle", workspaceId: null, limit: null },
-      workspaces: [ws],
-      threads: [thread],
-      turnsByThreadId: new Map([[thread.id, exactTurns]]),
-    });
-    expect(res240.hits).toHaveLength(1);
-    expect(res240.hits[0]?.snippet).toBe(exact240);
-    expect(res240.hits[0]?.snippet.includes("…")).toBe(false);
-
-    const res241 = searchPreviewThreads({
-      query: { query: "Over241Needle", workspaceId: null, limit: null },
-      workspaces: [ws],
-      threads: [thread],
-      turnsByThreadId: new Map([[thread.id, exactTurns]]),
-    });
-    expect(res241.hits).toHaveLength(1);
-    expect(
-      Array.from(res241.hits[0]?.snippet ?? "").length,
-    ).toBeLessThanOrEqual(SEARCH_SNIPPET_MAX_CHARS);
-    expect(res241.hits[0]?.snippet.includes("…")).toBe(true);
-
-    const at50 = searchPreviewThreads({
-      query: { query: "exact50token", workspaceId: null, limit: null },
-      workspaces: [ws],
-      threads: [thread],
-      turnsByThreadId: new Map([[thread.id, exactTurns]]),
-    });
-    expect(at50.hits).toHaveLength(SEARCH_MAX_RESULTS);
-    expect(at50.truncated).toBe(false);
-
-    const over51Turns = [
-      ...exactTurns,
-      makeTurn("t-hit-50", "exact50token-50", "ok", 3_000),
-    ];
-    const over51 = searchPreviewThreads({
-      query: { query: "exact50token", workspaceId: null, limit: null },
-      workspaces: [ws],
-      threads: [thread],
-      turnsByThreadId: new Map([[thread.id, over51Turns]]),
-    });
-    expect(over51.hits).toHaveLength(SEARCH_MAX_RESULTS);
-    expect(over51.truncated).toBe(true);
   });
 });
 

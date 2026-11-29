@@ -16,7 +16,7 @@ import React, {
 } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
-import { previewShellAdapter } from "@/agent/preview";
+import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { AboutSettingsSection } from "@/features/settings/AboutSettingsSection";
 import { AboutDialog } from "@/features/shell/AboutDialog";
 import {
@@ -127,8 +127,6 @@ function findByTestId(node: ReactNode, testId: string): AnyElement | null {
   return null;
 }
 
-let openExternalSpy: ReturnType<typeof spyOn> | null = null;
-
 // Seeds deterministic shell and updater store metadata for URL wiring verification.
 function seedHostMetadata(
   updateOverrides: Partial<DesktopUpdateState> = {},
@@ -154,8 +152,7 @@ function seedHostMetadata(
 }
 
 afterEach(() => {
-  openExternalSpy?.mockRestore();
-  openExternalSpy = null;
+  resetTestTransports();
   resetUpdaterStoreForTesting();
   useShellStore.setState({
     hostInfo: { version: "0.1.0", platform: "windows", logDir: null },
@@ -250,11 +247,12 @@ describe("buildCurrentBugReportUrl and openBugReport", () => {
 describe("component click-to-URL Report Issue wiring", () => {
   test("generic entry points (TitleBarHelpMenu, AboutDialog, AboutSettingsSection, DiagnosticBundleDialog) open URL without area", () => {
     const opened: string[] = [];
-    openExternalSpy = spyOn(
-      previewShellAdapter,
-      "openExternalUrl",
-    ).mockImplementation(async (url: string) => {
-      opened.push(url);
+    installTestTransports({
+      shell: {
+        openExternalUrl: async (url: string) => {
+          opened.push(url);
+        },
+      },
     });
     seedHostMetadata();
 
@@ -361,11 +359,12 @@ describe("component click-to-URL Report Issue wiring", () => {
 
   test("TurnFailureCard default click opens URL with area=Thread & Turn Execution and detail.errorId, and honors injected onReportIssue", () => {
     const opened: string[] = [];
-    openExternalSpy = spyOn(
-      previewShellAdapter,
-      "openExternalUrl",
-    ).mockImplementation(async (url: string) => {
-      opened.push(url);
+    installTestTransports({
+      shell: {
+        openExternalUrl: async (url: string) => {
+          opened.push(url);
+        },
+      },
     });
     seedHostMetadata();
 
@@ -416,11 +415,12 @@ describe("component click-to-URL Report Issue wiring", () => {
 
   test("UpdaterErrorBanner omits button without onReportIssue, and AboutSettingsSection + UpdateStatusDialog wire area=Auto-Updater & Diagnostics + errorId", () => {
     const opened: string[] = [];
-    openExternalSpy = spyOn(
-      previewShellAdapter,
-      "openExternalUrl",
-    ).mockImplementation(async (url: string) => {
-      opened.push(url);
+    installTestTransports({
+      shell: {
+        openExternalUrl: async (url: string) => {
+          opened.push(url);
+        },
+      },
     });
     const errorState: DesktopUpdateState = {
       ...createInitialUpdateState(),

@@ -3,24 +3,26 @@
  * optimistic save/rollback via shellStore, DOOT_TERMINAL_SHELL env override rendering, and i18n parity.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { MAX_TERMINAL_SHELL_CHARS } from "@doot/contracts";
+import {
+  type DesktopSettings,
+  MAX_TERMINAL_SHELL_CHARS,
+  type TerminalShellInfo,
+} from "@doot/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import {
-  resetPreviewSettings,
-  resetPreviewTerminalState,
-  seedPreviewSettings,
-  seedPreviewTerminalShellInfo,
-  setPreviewPickTerminalShellHandler,
-  setPreviewUpdateSettingsHandler,
-} from "@/agent/preview";
-import {
+  applySettingsPatch,
   DEFAULT_DESKTOP_SETTINGS,
   getDesktopSettings,
   getTerminalShellInfo,
   pickTerminalShell,
 } from "@/agent/shell";
+import {
+  createCommandFailure,
+  installTestTransports,
+  resetTestTransports,
+} from "@/agent/testing";
 import { useShellStore } from "@/features/shell/shellStore";
 import i18n from "@/lib/i18n";
 import { filterSettingsNavItems } from "./SettingsSidebar";
@@ -32,11 +34,90 @@ import {
   validateTerminalShellInput,
 } from "./terminalShellSetting";
 
+// Installs a per-test ShellTransport harness backed by local settings and shell-info state.
+function installTerminalShellTestHarness(options?: {
+  initialTerminalShell?: string | null;
+  autoDetectedShell?: string;
+  envOverride?: string | null;
+  pickResult?: string | null;
+}) {
+  let persisted: DesktopSettings = applySettingsPatch(
+    DEFAULT_DESKTOP_SETTINGS,
+    { terminalShell: options?.initialTerminalShell ?? null },
+  );
+  const autoDetectedShell = options?.autoDetectedShell ?? "pwsh";
+  const envOverride = options?.envOverride ?? null;
+  let pickHandler: () => Promise<string | null> = async () =>
+    options?.pickResult ?? null;
+  let updateOverride:
+    | ((
+        patch: Parameters<typeof applySettingsPatch>[1],
+      ) => Promise<DesktopSettings>)
+    | null = null;
+
+  // Resolves shell-info precedence (envOverride > configuredShell > autoDetectedShell) locally for this test.
+  const resolveShellInfo = (): TerminalShellInfo => {
+    const configuredShell = persisted.terminalShell;
+    if (envOverride) {
+      return {
+        effectiveShell: envOverride,
+        source: "envOverride",
+        envOverride,
+        configuredShell,
+        autoDetectedShell,
+      };
+    }
+    if (configuredShell) {
+      return {
+        effectiveShell: configuredShell,
+        source: "settings",
+        envOverride: null,
+        configuredShell,
+        autoDetectedShell,
+      };
+    }
+    return {
+      effectiveShell: autoDetectedShell,
+      source: "autoDetected",
+      envOverride: null,
+      configuredShell: null,
+      autoDetectedShell,
+    };
+  };
+
+  installTestTransports({
+    shell: {
+      getDesktopSettings: async () => persisted,
+      updateDesktopSettings: async (patch) => {
+        if (updateOverride) {
+          return updateOverride(patch);
+        }
+        persisted = applySettingsPatch(persisted, patch);
+        return persisted;
+      },
+      getTerminalShellInfo: async () => resolveShellInfo(),
+      pickTerminalShell: () => pickHandler(),
+    },
+  });
+
+  return {
+    setPickHandler(handler: () => Promise<string | null>) {
+      pickHandler = handler;
+    },
+    setUpdateOverride(
+      handler:
+        | ((
+            patch: Parameters<typeof applySettingsPatch>[1],
+          ) => Promise<DesktopSettings>)
+        | null,
+    ) {
+      updateOverride = handler;
+    },
+  };
+}
+
 afterEach(() => {
-  resetPreviewSettings();
-  resetPreviewTerminalState();
-  setPreviewPickTerminalShellHandler(null);
-  setPreviewUpdateSettingsHandler(null);
+  resetTestTransports();
   useShellStore.setState({
     settings: DEFAULT_DESKTOP_SETTINGS,
     errorKey: null,
@@ -120,6 +201,8 @@ describe("validateTerminalShellInput", () => {
 
 describe("shellStore.setTerminalShell optimistic update and rollback", () => {
   test("saves a custom terminal shell, clears back to null, and rolls back cleanly on host failure", async () => {
+    const harness = installTerminalShellTestHarness();
+
     // 1. Save custom terminal shell
     const savedOk = await useShellStore
       .getState()
@@ -134,9 +217,9 @@ describe("shellStore.setTerminalShell optimistic update and rollback", () => {
 
     // 2. Host failure during optimistic update rolls back to previous saved value and records errorKey
     let sawOptimisticValue: string | null | undefined;
-    setPreviewUpdateSettingsHandler(async () => {
+    harness.setUpdateOverride(async () => {
       sawOptimisticValue = useShellStore.getState().settings.terminalShell;
-      throw new Error("disk full");
+      throw createCommandFailure("settings_io_error", "disk full");
     });
 
     const failedOk = await useShellStore
@@ -150,7 +233,7 @@ describe("shellStore.setTerminalShell optimistic update and rollback", () => {
     expect(useShellStore.getState().errorKey).toBe("errors.saveSettingsFailed");
 
     // 3. Clearing back to automatic platform detection persists null
-    setPreviewUpdateSettingsHandler(null);
+    harness.setUpdateOverride(null);
     const clearedOk = await useShellStore.getState().setTerminalShell(null);
     expect(clearedOk).toBe(true);
     expect(useShellStore.getState().settings.terminalShell).toBeNull();
@@ -159,7 +242,7 @@ describe("shellStore.setTerminalShell optimistic update and rollback", () => {
 });
 
 describe("createTerminalShellSettingController", () => {
-  // Creates a controller wired directly to the real shellStore + preview ShellTransport seam.
+  // Creates a controller wired directly to the real shellStore + scoped ShellTransport seam.
   function createWiredController() {
     return createTerminalShellSettingController({
       getSavedShell: () => useShellStore.getState().settings.terminalShell,
@@ -170,7 +253,7 @@ describe("createTerminalShellSettingController", () => {
   }
 
   test("loads auto-detected shell info, saves custom shell, and resets back to auto-detect", async () => {
-    seedPreviewTerminalShellInfo({
+    installTerminalShellTestHarness({
       autoDetectedShell: "pwsh",
       envOverride: null,
     });
@@ -212,7 +295,9 @@ describe("createTerminalShellSettingController", () => {
   });
 
   test("picks executable via native picker (selected path saves cleanly; canceled null is a no-op)", async () => {
-    seedPreviewSettings({ terminalShell: "pwsh" });
+    const harness = installTerminalShellTestHarness({
+      initialTerminalShell: "pwsh",
+    });
     useShellStore.setState({
       settings: await getDesktopSettings(),
     });
@@ -221,16 +306,14 @@ describe("createTerminalShellSettingController", () => {
     await controller.refreshShellInfo();
 
     // Canceled picker leaves draft and saved shell untouched
-    setPreviewPickTerminalShellHandler(async () => null);
+    harness.setPickHandler(async () => null);
     const canceled = await controller.browse();
     expect(canceled).toBe(false);
     expect(useShellStore.getState().settings.terminalShell).toBe("pwsh");
     expect(controller.getState().draft).toBe("pwsh");
 
     // Selected path updates draft, saves, and refreshes shell info
-    setPreviewPickTerminalShellHandler(
-      async () => "C:\\Program Files\\Git\\bin\\bash.exe",
-    );
+    harness.setPickHandler(async () => "C:\\Program Files\\Git\\bin\\bash.exe");
     const picked = await controller.browse();
     expect(picked).toBe(true);
     expect(useShellStore.getState().settings.terminalShell).toBe(
@@ -279,10 +362,12 @@ describe("createTerminalShellSettingController", () => {
   });
 
   test("rolls back saved setting and surfaces inline save error when host persistence rejects", async () => {
-    seedPreviewSettings({ terminalShell: "pwsh" });
+    const harness = installTerminalShellTestHarness({
+      initialTerminalShell: "pwsh",
+    });
     useShellStore.setState({ settings: await getDesktopSettings() });
-    setPreviewUpdateSettingsHandler(async () => {
-      throw new Error("EACCES");
+    harness.setUpdateOverride(async () => {
+      throw createCommandFailure("settings_io_error", "EACCES");
     });
 
     const controller = createWiredController();
@@ -301,7 +386,7 @@ describe("createTerminalShellSettingController", () => {
   });
 
   test("reports active DOOT_TERMINAL_SHELL environment override honestly even when a custom setting is saved", async () => {
-    seedPreviewTerminalShellInfo({
+    installTerminalShellTestHarness({
       autoDetectedShell: "pwsh",
       envOverride: "C:\\Env\\git-bash.exe",
     });

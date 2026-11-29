@@ -36,7 +36,11 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { classifyExternalUrl } from "@/lib/externalUrl";
 import { previewShellAdapter } from "./preview";
 import { tauriShellAdapter } from "./tauri/shellAdapter";
-import type { ShellTransport, WindowDragDropEvent } from "./transport";
+import {
+  getShellTransportOverride,
+  type ShellTransport,
+  type WindowDragDropEvent,
+} from "./transport";
 
 export type { WindowDragDropEvent };
 
@@ -445,9 +449,12 @@ export function isDesktopHost(): boolean {
   return isTauri();
 }
 
-// Resolves the concrete ShellTransport adapter for the current host environment.
+// Resolves the concrete ShellTransport adapter, honoring per-test overrides first.
 function resolveShellTransport(): ShellTransport {
-  return isTauri() ? tauriShellAdapter : previewShellAdapter;
+  return (
+    getShellTransportOverride() ??
+    (isTauri() ? tauriShellAdapter : previewShellAdapter)
+  );
 }
 
 // Reads current persisted desktop settings from the host or browser fallback.

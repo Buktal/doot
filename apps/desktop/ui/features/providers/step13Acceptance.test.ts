@@ -16,20 +16,22 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
 import type {
+  CreateProviderInstanceInput,
   InstallerSnapshot,
   InstallPlan,
+  ProviderDriverConfig,
   ProviderDriverKind,
   ProviderInstanceConfig,
 } from "@doot/contracts";
 import {
-  resetPreviewInstallerState,
-  resetPreviewRuntimeData,
-  resetPreviewSettings,
-} from "@/agent/preview";
-import {
   createDefaultBuiltinInstances,
   DEFAULT_DESKTOP_SETTINGS,
 } from "@/agent/shell";
+import {
+  createCommandFailure,
+  installTestTransports,
+  resetTestTransports,
+} from "@/agent/testing";
 import { useShellStore } from "@/features/shell/shellStore";
 import { AddProviderInstanceDialogBody } from "./AddProviderInstanceDialog";
 import { ProviderAuthSection } from "./ProviderAuthSection";
@@ -51,11 +53,77 @@ import { deriveProviderReadiness } from "./providerReadiness";
 import { applyInstallProgressEvent } from "./useProviderInstaller";
 import type { ProviderInstanceState } from "./useProviderInstances";
 
-// Resets preview adapters and Zustand shell store cleanly between acceptance samples.
+// Installs a per-test ShellTransport createProviderInstance stub enforcing the 64-instance ceiling and secret redaction.
+function installScopedCreateInstanceTransport(): void {
+  const store = new Map<string, ProviderInstanceConfig>(
+    Object.entries(createDefaultBuiltinInstances()),
+  );
+  let seq = 1;
+  installTestTransports({
+    shell: {
+      createProviderInstance: async (
+        input: CreateProviderInstanceInput,
+      ): Promise<ProviderInstanceConfig> => {
+        if (store.size >= MAX_PROVIDER_INSTANCES) {
+          throw createCommandFailure(
+            "provider_instance_limit_reached",
+            `Provider instance ceiling of ${MAX_PROVIDER_INSTANCES} reached`,
+          );
+        }
+        const id = input.id?.trim() || `${input.driver}-custom-${seq++}`;
+        let config: ProviderDriverConfig = input.config;
+        if (config.driver === "antigravity" && input.apiKey?.action === "set") {
+          config = { ...config, apiKeySecretRef: `secret:${id}:apiKey` };
+        }
+        if (
+          config.driver === "opencode" &&
+          input.serverPassword?.action === "set"
+        ) {
+          config = {
+            ...config,
+            serverPasswordSecretRef: `secret:${id}:serverPassword`,
+          };
+        }
+        const created: ProviderInstanceConfig = {
+          id,
+          driver: input.driver,
+          displayName: input.displayName,
+          accentColor: input.accentColor ?? null,
+          enabled: input.enabled,
+          builtinDefault: false,
+          environment: input.environment.map((row) =>
+            row.sensitive
+              ? {
+                  name: row.name,
+                  sensitive: true,
+                  value: null,
+                  secretRef:
+                    row.secret?.action === "set"
+                      ? `secret:${id}:env:${row.name}`
+                      : null,
+                }
+              : {
+                  name: row.name,
+                  sensitive: false,
+                  value: row.value ?? null,
+                  secretRef: null,
+                },
+          ),
+          config,
+          lastPermissionMode: null,
+          lastModelId: null,
+          lastReasoningEffort: null,
+        };
+        store.set(id, created);
+        return created;
+      },
+    },
+  });
+}
+
+// Resets per-test transport overrides and Zustand shell store cleanly between acceptance samples.
 function resetAcceptanceState(): void {
-  resetPreviewRuntimeData();
-  resetPreviewInstallerState();
-  resetPreviewSettings();
+  resetTestTransports();
   useShellStore.setState({
     hydrated: true,
     selectedSettingsInstanceId: "claude",
@@ -170,6 +238,7 @@ describe("Step 13 Release Matrix — 5 Built-in Drivers + Generic ACP & Honest C
 describe("Step 13 Four-Class Boundary Samples — 64/65 Instances & Installer Log/Timeout/Cancel", () => {
   test("accepts exact 64 instances, blocks 65th in store and dialog, and keeps state intact", async () => {
     resetAcceptanceState();
+    installScopedCreateInstanceTransport();
     const store = useShellStore.getState();
 
     // Fill from 5 built-in defaults up to exact 64 instances.
@@ -318,6 +387,7 @@ describe("Step 13 Four-Class Boundary Samples — 64/65 Instances & Installer Lo
 describe("Step 13 Zero-Secret-Leakage Audit — Frontend Store & DOM Across All 3 Secret Channels", () => {
   test("never leaks Antigravity apiKey, OpenCode serverPassword, or sensitive environment secrets into store state or DOM", async () => {
     resetAcceptanceState();
+    installScopedCreateInstanceTransport();
     const apiSecret = "AIzaFrontendZeroLeakKey1234567";
     const pwSecret = "FrontendZeroLeakServerPass7654";
     const envSecret = "FrontendZeroLeakEnvSecret99887";
