@@ -32,17 +32,10 @@ Doot/
 ├─ apps/
 │  └─ desktop/                          # 桌面应用壳
 │     ├─ ui/                            # 前端(React,WebView)
-│     │  ├─ agent/                      # 前端唯一后端入口
-│     │  │  ├─ client.ts                # Runtime 命令与订阅门面（经 transport seam 分发）
-│     │  │  ├─ shell.ts                 # 桌面壳/多实例设置/对话框/诊断包/自动更新/退出门面（经 transport seam 分发）
-│     │  │  ├─ installer.ts             # 内置一键安装/升级命令与进度事件订阅门面
-│     │  │  ├─ antigravityAuth.ts       # Antigravity 登录/取消/登出/模型刷新门面
-│     │  │  ├─ startup.ts               # 启动就绪与未捕获故障上报
-│     │  │  ├─ transport.ts             # AgentTransport / ShellTransport 适配器契约
-│     │  │  ├─ runtimeConstants.ts      # Rust 运行时容量与错误摘要镜像常量
-│     │  │  ├─ types.ts                 # DTO 类型（重导出 @doot/contracts）
+│     │  ├─ agent/                      # 前端唯一后端入口（详见 ADR 0010：单一 Tauri 适配器与结构化失败解码）
+│     │  │  ├─ transport.ts             # 桌面传输适配器契约与测试注入 seam
 │     │  │  ├─ tauri/                   # Tauri IPC 具体适配器（唯一 @tauri-apps/api 调用层）
-│     │  │  ├─ preview/                 # 浏览器预览与单测适配器及测试控台
+│     │  │  ├─ startup.ts               # 启动就绪与未捕获故障上报
 │     │  │  └─ projection/              # 只读线程投影 reducer、LRU store 与内部历史动作
 │     │  ├─ components/
 │     │  │  ├─ ui/                      # shadcn CLI 生成的基础组件（不手改）
@@ -109,7 +102,7 @@ Doot/
 
 ## 模块边界
 
-- React 组件只通过 `apps/desktop/ui/agent/` 调用后端，界面草稿由 WebView 内存持有
+- React 组件只通过 `apps/desktop/ui/agent/` 单一桌面适配器入口调用后端，界面草稿由 WebView 内存持有；跨层契约（Runtime 与宿主 DTO、容量上限常量、事件名）、统一宿主命令守卫与端到端结构化失败协议遵循 [ADR 0010](../adr/0010-desktop-ipc-contracts-and-failure-protocol.md)
 - `core/` 子系统独立于 Tauri 类型，通过 `ProviderInstanceResolver` 消费宿主解析的实例上下文，负责工作区、线程、轮次、附件、写租约、审批、工作区文件、本地 Git 与集成终端服务
 - **统一 `工作区路径边界`、8 MiB 只读预览与 2 MiB CAS 原子编辑（`core/src/workspace_files/`）**：`@` 引用校验、单层懒加载目录（`WORKSPACE_DIR_MAX_ENTRIES = 2_000`）、路径搜索、只读文件预览、受控外部打开与文本编辑写入统一经 `validate.rs` 执行 `realpath` 归属校验，拦截 `..`、绝对/盘符路径、越界/悬空/成环符号链接与 `.git` 元数据（含 Windows NTFS 尾点/尾空格、ADS `:` 与 `GIT~1`）；单文件只读预览采用流式限量读取，精确 8 MiB 完整返回（并为未截断文本附加 SHA-256 `revision`、修改时间、`hasUtf8Bom` 与主换行符 `lf`/`crlf`），超出 8 MiB 时安全截断至 256 KiB 有效 UTF-8 前段（容忍多字节字符跨界，不误判为二进制）并提示外部打开。`write.rs` 负责 2 MiB 硬上界（`WORKSPACE_EDIT_MAX_BYTES`，超出返回 `[DOOT_WORKSPACE_FILE_TOO_LARGE]` 拒写）内的显式保存：按单文件细粒度互斥串行执行乐观锁（CAS）校验而不向整工作区 `写租约` 申请阻塞，返回 `Saved` / `Conflict`（附磁盘最新修订号与有界文本或二进制/超限说明） / `PathChanged`（删除或变为目录）；落盘时还原原 UTF-8 BOM、换行符与权限位，经同目录隐藏 `.tmp` 原子替换（Windows 针对杀软/索引占用 `EPERM`/`EBUSY`/`EACCES` 退避重试并清扫陈旧 `.tmp`，Unix 替换前复核防符号链接调包），覆盖已有文件不触发全量工作区索引重扫。`watcher.rs` 经 `notify` 对「已展开目录 ∪ 已打开/未保存文件父目录」注册非递归监听（上限 `MAX_WATCHED_DIRS = 64`，250ms 防抖叠加 1,000ms `maxWait` 防饿死兜底，重命名/移除事件复核目录身份并清理或重建失效句柄），折叠、切工作区或关闭时立即释放句柄
 - **未保存编辑缓冲与安全退出/自动更新屏障联动（`apps/desktop/src-tauri/src/exit.rs` & `updater/`）**：前端经受 `require_main_window` 保护的 `shell_sync_unsaved_buffers` 将当前各 `工作区` 未保存编辑缓冲摘要（按 `(workspaceId, relativePath)` 去重并受 `MAX_UNSAVED_EXIT_BUFFERS` 上界约束）同步至宿主 `ExitCoordinator`。无论是否存在活跃 `轮次` 或待处理 `交互请求`，只要注册了未保存文件缓冲，系统关窗、显式退出与自动更新重启安装都会先触发确认屏障，由前端执行「全部保存后继续 / 放弃未保存修改并继续 / 返回编辑」（批量保存遇冲突或错误即中止退出/更新并自动跳转至对应文件）

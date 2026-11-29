@@ -22,10 +22,10 @@ flowchart TD
 
 ## 后端边界（agent/）
 
-- `ui/agent/` 是 `@tauri-apps/api` 在 UI 内的唯一 import 目录：`client.ts` 与 `shell.ts` 通过 `transport.ts` 定义的 `AgentTransport` / `ShellTransport` seam 统一分发至 `tauri/`（生产 IPC）或 `preview/`（浏览器预览与单测适配器），覆盖工作区目录浏览、8 MiB 只读预览、2 MiB CAS 原子写盘（`writeWorkspaceFile`）、受控外部打开/定位、本地 Git 读写、`onWorkspaceDirectoriesChanged` / `onGitChanged` 监听订阅、未保存缓冲摘要同步（`syncUnsavedBuffers`）、集成终端全套命令与 Channel 流式挂载（`attachTerminal` / `writeTerminal` / `resizeTerminal` 等）、默认终端 Shell 查询与选择器（`getTerminalShellInfo` / `pickTerminalShell`）、离线诊断包预览/导出（`previewDiagnosticBundle` / `exportDiagnosticBundle`）以及桌面自动更新控制面与状态事件订阅（`getUpdateState` / `checkForUpdates` / `downloadUpdate` / `installUpdateAndRestart` / `subscribeUpdateState`，监听 `doot://updater-state`）；`startup.ts` 负责启动就绪与未捕获故障上报。
-- `installer.ts` 与 `antigravityAuth.ts` 分别封装一键安装/升级命令（订阅 `doot://provider-install-progress` 节流事件流）与 Antigravity 登录/登出/显式模型刷新控制面（订阅 `doot://antigravity-auth-event`），在浏览器预览和单测中提供无宿主回退。
+- `ui/agent/` 是 `@tauri-apps/api` 在 UI 内的唯一 import 目录（详见 [ADR 0010](../adr/0010-desktop-ipc-contracts-and-failure-protocol.md)）：生产包只装配单一 Tauri IPC 适配器并一次选定作为前端命令入口，覆盖工作区目录浏览、8 MiB 只读预览、2 MiB CAS 原子写盘（`writeWorkspaceFile`）、受控外部打开/定位、本地 Git 读写、`onWorkspaceDirectoriesChanged` / `onGitChanged` 监听订阅、未保存缓冲摘要同步（`syncUnsavedBuffers`）、集成终端全套命令与 Channel 流式挂载（`attachTerminal` / `writeTerminal` / `resizeTerminal` 等）、默认终端 Shell 查询与选择器（`getTerminalShellInfo` / `pickTerminalShell`）、离线诊断包预览/导出（`previewDiagnosticBundle` / `exportDiagnosticBundle`）、桌面自动更新控制面与状态事件订阅（`getUpdateState` / `checkForUpdates` / `downloadUpdate` / `installUpdateAndRestart` / `subscribeUpdateState`）、一键安装/升级进度流以及 Antigravity 认证与模型刷新；`startup.ts` 负责启动就绪与未捕获故障上报。
+- 非桌面 WebView 环境在应用最外层直接提示用户于 Doot 桌面应用中运行，不向生产包内置模拟后端；前端自动化测试通过窄传输接口按用例注入独立脚本化响应。
 - `projection/`（出口 `projection/index.ts`）将订阅快照与增量事件（含动态 `CapabilitiesUpdated`）投影为只读线程视图状态，内部隐藏分页动作实现（`historyActions.ts`）。
-- `runtimeConstants.ts` 集中镜像 Rust 运行时容量上界与错误摘要；`types.ts` 只从 `@doot/contracts` 重导出，前端不手写 DTO。
+- 跨层契约（Runtime 与宿主 DTO、容量/限额常量及 IPC 事件名）统一以 Rust 为唯一事实来源，经 `ts-rs` 生成为 `@doot/contracts` 并由 CI 校验，前端不再手写 DTO 或手抄镜像常量；IPC 失败信封在 `ui/agent/` 传输边界集中解码为带稳定 `命令失败码`、`Doot 错误编号` 与兜底提示的结构化失败对象，业务层按 `命令失败码` 分支并经 i18n 渲染高频/交互相关提示。
 - 平台能力（文件/目录对话框、打开外部链接、宿主检测等）同样经 agent 层包装，组件不感知宿主。
 
 参考证据：ZCode 把 IPC 收口在 `@zcode/client` 连接层与 `@zcode/services` 服务描述符，组件只经 `useServices()` / `usePlatform()` 访问，`D:\GitHub\ZCode\packages\ui\AGENTS.md` 明文禁止直接调用 `window.zcode`；T3Code 将全部 server 调用收进共享包 `packages/client-runtime`（WS RPC + HTTP client），web/mobile/desktop 三端复用；LoopForge 双前端各有单一 `api()` fetch 包装。共同点：业务组件中零散的后端调用都会被治理回单一出口。
