@@ -341,6 +341,134 @@ describe("timelineModel and in-thread search", () => {
     // Missing turn returns -1.
     expect(resolveAnchoredTimelineRowIndex(rows, "t-missing")).toBe(-1);
   });
+
+  test("keeps search expandKeys identical to rendered activity groups when a pending interaction splits work and memoizes unchanged turns", () => {
+    const settledTurn = turn("turn-settled", "Older question", "Older answer");
+    const awaitingTurn: Turn = {
+      ...turn("turn-awaiting", "Run gated migration", ""),
+      status: "running",
+      items: [
+        {
+          kind: "tool_call",
+          id: "tool-done-1",
+          callId: "c-done-1",
+          toolKind: "file_read",
+          toolName: "read_file",
+          title: "Read schema before_split_hit",
+          status: "completed",
+          command: null,
+          input: null,
+          inputTruncated: false,
+          output: null,
+          outputTruncated: false,
+          result: null,
+          resultTruncated: false,
+          exitCode: 0,
+          error: null,
+          hasMoreDetail: false,
+          startedAt: 1000,
+          completedAt: 1100,
+        },
+        {
+          kind: "tool_call",
+          id: "tool-done-2",
+          callId: "c-done-2",
+          toolKind: "search",
+          toolName: "grep",
+          title: "Search schema references",
+          status: "completed",
+          command: null,
+          input: null,
+          inputTruncated: false,
+          output: null,
+          outputTruncated: false,
+          result: null,
+          resultTruncated: false,
+          exitCode: 0,
+          error: null,
+          hasMoreDetail: false,
+          startedAt: 1100,
+          completedAt: 1200,
+        },
+        {
+          kind: "tool_call",
+          id: "tool-pending-3",
+          callId: "c-pending-3",
+          toolKind: "command",
+          toolName: "bash",
+          title: "Apply pending_approval_hit",
+          status: "running",
+          command: "sqlx migrate run --pending-hit",
+          input: null,
+          inputTruncated: false,
+          output: null,
+          outputTruncated: false,
+          result: null,
+          resultTruncated: false,
+          exitCode: null,
+          error: null,
+          hasMoreDetail: false,
+          startedAt: 1200,
+          completedAt: null,
+        },
+      ],
+      failure: null,
+      startedAt: 1000,
+      completedAt: null,
+    };
+
+    const rowsWithPending = buildTimelineRows(
+      [settledTurn, awaitingTurn],
+      "turn-awaiting",
+    );
+    const assistantRow = rowsWithPending[3];
+    expect(assistantRow?.kind).toBe("assistant");
+    if (assistantRow?.kind !== "assistant") {
+      throw new Error("expected assistant row");
+    }
+
+    // Rendered segments split the 2 completed tools into one group and isolate the running tool awaiting approval.
+    expect(assistantRow.presentation.segments.map((s) => s.kind)).toEqual([
+      "activity_group",
+      "tool_call",
+    ]);
+    const renderedGroupId = assistantRow.presentation.segments[0]?.id;
+    expect(renderedGroupId).toBe("turn-awaiting:group:tool-done-1");
+
+    // Search match on completed tool expands the exact rendered group ID.
+    const completedHit = findTimelineMatches(
+      rowsWithPending,
+      "before_split_hit",
+    );
+    expect(completedHit).toHaveLength(1);
+    expect(completedHit[0]?.expandKeys).toEqual([renderedGroupId]);
+
+    // Search match on the isolated running tool does NOT wrongly attach the completed group ID.
+    const pendingHit = findTimelineMatches(
+      rowsWithPending,
+      "pending_approval_hit",
+    );
+    expect(pendingHit).toHaveLength(1);
+    expect(pendingHit[0]?.expandKeys).toEqual([]);
+
+    // Rebuilding rows after an active turn update reuses the memoized presentation of unchanged historical turns.
+    const nextRows = buildTimelineRows(
+      [settledTurn, { ...awaitingTurn, response: "streaming..." }],
+      "turn-awaiting",
+    );
+    const prevSettledAssistant = rowsWithPending[1];
+    const nextSettledAssistant = nextRows[1];
+    expect(prevSettledAssistant?.kind).toBe("assistant");
+    expect(nextSettledAssistant?.kind).toBe("assistant");
+    if (
+      prevSettledAssistant?.kind === "assistant" &&
+      nextSettledAssistant?.kind === "assistant"
+    ) {
+      expect(nextSettledAssistant.presentation).toBe(
+        prevSettledAssistant.presentation,
+      );
+    }
+  });
 });
 
 describe("TimelineRowHeightCache", () => {

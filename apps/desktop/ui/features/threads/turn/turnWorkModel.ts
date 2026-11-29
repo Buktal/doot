@@ -2,6 +2,7 @@
  * Pure presentation models for turn work segmentation, two-level activity grouping, completed-turn work folding,
  * tool summary extraction, elapsed work duration formatting, and ANSI output box scroll-follow behavior.
  */
+import type { TurnItemDetailEntry } from "@/agent/projection";
 import type { ToolKind, Turn, TurnItem } from "@/agent/types";
 
 export type WorkTurnItem = Extract<
@@ -62,10 +63,101 @@ export interface CompletedWorkFold {
 export interface TurnWorkPresentation {
   workFold: CompletedWorkFold | null;
   segments: TurnContentSegment[];
+  hasActiveRunningWork: boolean;
+  contentLength: number;
 }
 
 export interface BuildTurnWorkOptions {
   hasPendingInteraction?: boolean;
+}
+
+export interface ResolvedToolCallFields {
+  input: string | null;
+  inputTruncated: boolean;
+  output: string | null;
+  outputTruncated: boolean;
+  result: string | null;
+  resultTruncated: boolean;
+  error: string | null;
+}
+
+export interface ResolvedReasoningFields {
+  text: string;
+  truncated: boolean;
+}
+
+interface TurnPresentationCacheSlot {
+  withoutPending?: TurnWorkPresentation;
+  withPending?: TurnWorkPresentation;
+}
+
+// Memoizes presentation per immutable Turn reference so streaming batches never re-segment frozen historical turns.
+const turnPresentationCache = new WeakMap<Turn, TurnPresentationCacheSlot>();
+
+// Computes whether any visible segment currently holds a running tool call or streaming reasoning item.
+function computeHasActiveRunningWork(
+  segments: readonly TurnContentSegment[],
+): boolean {
+  return segments.some(
+    (segment) =>
+      (segment.kind === "activity_group" && segment.isRunning) ||
+      (segment.kind === "tool_call" && segment.item.status === "running") ||
+      (segment.kind === "reasoning" && segment.item.completedAt === null),
+  );
+}
+
+// Summarizes a turn's streaming content footprint so pinned timelines follow text, tool, and reasoning growth.
+function computeTurnContentLength(turn: Turn): number {
+  let total = turn.response.length + turn.items.length * 16;
+  for (const item of turn.items) {
+    if (item.kind === "assistant_text" || item.kind === "reasoning") {
+      total += item.text.length;
+    } else if (item.kind === "tool_call") {
+      total +=
+        item.title.length +
+        (item.output?.length ?? 0) +
+        (item.result?.length ?? 0) +
+        (item.error?.length ?? 0);
+    } else if (item.kind === "plan_update") {
+      total += item.steps.length * 8;
+    }
+  }
+  return total;
+}
+
+// Overlays on-demand loaded tool-call detail onto a lightweight snapshot preview item.
+export function resolveToolCallDetailOverlay(
+  item: ToolCallTurnItem,
+  detailEntry: TurnItemDetailEntry | null | undefined,
+): ResolvedToolCallFields {
+  const loaded =
+    detailEntry?.status === "loaded" && detailEntry.detail?.kind === "tool_call"
+      ? detailEntry.detail
+      : null;
+  return {
+    input: loaded ? loaded.input : item.input,
+    inputTruncated: loaded ? loaded.inputTruncated : item.inputTruncated,
+    output: loaded ? loaded.output : item.output,
+    outputTruncated: loaded ? loaded.outputTruncated : item.outputTruncated,
+    result: loaded ? loaded.result : item.result,
+    resultTruncated: loaded ? loaded.resultTruncated : item.resultTruncated,
+    error: loaded ? loaded.error : item.error,
+  };
+}
+
+// Overlays on-demand loaded reasoning detail onto a lightweight snapshot preview item.
+export function resolveReasoningDetailOverlay(
+  item: ReasoningTurnItem,
+  detailEntry: TurnItemDetailEntry | null | undefined,
+): ResolvedReasoningFields {
+  const loaded =
+    detailEntry?.status === "loaded" && detailEntry.detail?.kind === "reasoning"
+      ? detailEntry.detail
+      : null;
+  return {
+    text: loaded ? loaded.text : item.text,
+    truncated: loaded ? loaded.truncated : item.truncated,
+  };
 }
 
 // Builds the stable per-thread disclosure key for one expandable tool call item.
@@ -246,11 +338,39 @@ function countWorkItemsInSegments(
   return total;
 }
 
-// Builds the two-level work presentation for one turn, folding pre-final work on completed turns only.
+// Builds and memoizes the two-level work presentation for one turn, folding pre-final work on completed turns only.
 export function buildTurnWorkPresentation(
   turn: Turn,
   options: BuildTurnWorkOptions = {},
 ): TurnWorkPresentation {
+  const hasPending = Boolean(options.hasPendingInteraction);
+  let slot = turnPresentationCache.get(turn);
+  const cached = hasPending ? slot?.withPending : slot?.withoutPending;
+  if (cached) {
+    return cached;
+  }
+
+  const computed = computeTurnWorkPresentation(turn, {
+    hasPendingInteraction: hasPending,
+  });
+  if (!slot) {
+    slot = {};
+    turnPresentationCache.set(turn, slot);
+  }
+  if (hasPending) {
+    slot.withPending = computed;
+  } else {
+    slot.withoutPending = computed;
+  }
+  return computed;
+}
+
+// Computes an uncached TurnWorkPresentation including running-work and content-length metadata.
+function computeTurnWorkPresentation(
+  turn: Turn,
+  options: BuildTurnWorkOptions,
+): TurnWorkPresentation {
+  const contentLength = computeTurnContentLength(turn);
   // Preserve legacy M1 plain-text turns whose items array is empty.
   if (turn.items.length === 0) {
     if (turn.response.length > 0) {
@@ -263,9 +383,16 @@ export function buildTurnWorkPresentation(
             text: turn.response,
           },
         ],
+        hasActiveRunningWork: false,
+        contentLength,
       };
     }
-    return { workFold: null, segments: [] };
+    return {
+      workFold: null,
+      segments: [],
+      hasActiveRunningWork: false,
+      contentLength,
+    };
   }
 
   // Completed turns fold all pre-final-answer work behind a single "Worked for Xs >" disclosure row.
@@ -290,6 +417,7 @@ export function buildTurnWorkPresentation(
           0,
           (turn.completedAt ?? turn.startedAt) - turn.startedAt,
         );
+        const finalSegments = segmentItems(turn.id, finalAndAfterItems, {});
         return {
           workFold: {
             id: `${turn.id}:work-fold`,
@@ -297,15 +425,20 @@ export function buildTurnWorkPresentation(
             workItemCount,
             segments: preFinalSegments,
           },
-          segments: segmentItems(turn.id, finalAndAfterItems, {}),
+          segments: finalSegments,
+          hasActiveRunningWork: computeHasActiveRunningWork(finalSegments),
+          contentLength,
         };
       }
     }
   }
 
+  const segments = segmentItems(turn.id, turn.items, options);
   return {
     workFold: null,
-    segments: segmentItems(turn.id, turn.items, options),
+    segments,
+    hasActiveRunningWork: computeHasActiveRunningWork(segments),
+    contentLength,
   };
 }
 

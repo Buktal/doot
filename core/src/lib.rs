@@ -6,6 +6,7 @@ pub mod diagnostics;
 pub mod diagnostics_bundle;
 mod error;
 mod export;
+pub mod fs_atomic;
 mod git;
 pub mod model;
 pub mod redaction;

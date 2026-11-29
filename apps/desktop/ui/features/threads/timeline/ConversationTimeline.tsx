@@ -46,7 +46,6 @@ interface ConversationTimelineProps {
   threadId: string;
   rows: readonly TimelineRow[];
   isStreaming: boolean;
-  pendingInteractionTurnId: string | null;
   retryDisabled: boolean;
   onRetryTurn: (turnId: string, prompt: string) => void;
   searchQuery: string;
@@ -72,25 +71,11 @@ interface ConversationTimelineProps {
 const UPWARD_SCROLL_KEYS = new Set(["PageUp", "ArrowUp", "Home"]);
 const ANCHOR_HIGHLIGHT_CLEAR_MS = 2_400;
 
-// Summarizes an assistant row's streaming content footprint so pinned timelines follow tool/reasoning updates.
+// Summarizes a timeline row's streaming content footprint using the precomputed assistant presentation model.
 function computeRowContentLength(row: TimelineRow | undefined): number {
   if (!row) return 0;
   if (row.kind === "user") return row.text.length;
-  let total = row.text.length + row.turn.items.length * 16;
-  for (const item of row.turn.items) {
-    if (item.kind === "assistant_text" || item.kind === "reasoning") {
-      total += item.text.length;
-    } else if (item.kind === "tool_call") {
-      total +=
-        item.title.length +
-        (item.output?.length ?? 0) +
-        (item.result?.length ?? 0) +
-        (item.error?.length ?? 0);
-    } else if (item.kind === "plan_update") {
-      total += item.steps.length * 8;
-    }
-  }
-  return total;
+  return row.presentation.contentLength;
 }
 
 // Partitioned conversation message stage supporting frozen virtualization, normal-flow live tail, and Mod+F search jumps.
@@ -98,7 +83,6 @@ export function ConversationTimeline({
   threadId,
   rows,
   isStreaming,
-  pendingInteractionTurnId,
   retryDisabled,
   onRetryTurn,
   searchQuery,
@@ -577,7 +561,8 @@ export function ConversationTimeline({
       <AssistantMessageRow
         threadId={threadId}
         turn={row.turn}
-        hasPendingInteraction={pendingInteractionTurnId === row.turnId}
+        hasPendingInteraction={row.hasPendingInteraction}
+        presentation={row.presentation}
         canRetry={row.canRetry}
         retryDisabled={retryDisabled}
         onRetryTurn={onRetryTurn}

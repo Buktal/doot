@@ -7,62 +7,12 @@ pub(crate) use doot_provider_api::util::{encode_base64, is_native_inline_image};
 
 /// Decodes a standard base64 string (ignoring ASCII whitespace and optional data URL prefix) into raw bytes.
 pub(crate) fn decode_base64(raw: &str) -> Result<Vec<u8>, String> {
-    let payload = raw
-        .trim()
+    let trimmed = raw.trim();
+    let payload = trimmed
         .split_once(";base64,")
         .map(|(_, rest)| rest)
-        .unwrap_or(raw.trim());
-    let cleaned: Vec<u8> = payload
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
-    if !cleaned.len().is_multiple_of(4) {
-        return Err("无效的 Base64 编码长度".into());
-    }
-    let mut out = Vec::with_capacity((cleaned.len() / 4) * 3);
-    for chunk in cleaned.as_chunks::<4>().0 {
-        let mut vals = [0u8; 4];
-        let mut pad = 0usize;
-        for (i, &byte) in chunk.iter().enumerate() {
-            if byte == b'=' {
-                if i < 2 {
-                    return Err("无效的 Base64 填充".into());
-                }
-                pad += 1;
-                vals[i] = 0;
-            } else {
-                if pad > 0 {
-                    return Err("无效的 Base64 填充位置".into());
-                }
-                vals[i] =
-                    decode_base64_digit(byte).ok_or_else(|| "无效的 Base64 字符".to_string())?;
-            }
-        }
-        let triple = ((vals[0] as u32) << 18)
-            | ((vals[1] as u32) << 12)
-            | ((vals[2] as u32) << 6)
-            | (vals[3] as u32);
-        out.push(((triple >> 16) & 0xFF) as u8);
-        if pad < 2 {
-            out.push(((triple >> 8) & 0xFF) as u8);
-        }
-        if pad < 1 {
-            out.push((triple & 0xFF) as u8);
-        }
-    }
-    Ok(out)
-}
-
-/// Maps one standard base64 ASCII byte to its 6-bit value.
-fn decode_base64_digit(byte: u8) -> Option<u8> {
-    match byte {
-        b'A'..=b'Z' => Some(byte - b'A'),
-        b'a'..=b'z' => Some(byte - b'a' + 26),
-        b'0'..=b'9' => Some(byte - b'0' + 52),
-        b'+' => Some(62),
-        b'/' => Some(63),
-        _ => None,
-    }
+        .unwrap_or(trimmed);
+    doot_provider_api::util::decode_base64(payload)
 }
 
 /// Infers a canonical MIME type from optional explicit hint, magic header bytes, and file extension.

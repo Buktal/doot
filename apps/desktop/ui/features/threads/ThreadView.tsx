@@ -162,7 +162,11 @@ export function ThreadView({
     projectedThread.instanceDisplayName?.trim() ||
     providerDisplayLabel(projectedThread.provider.provider);
   const workspaceMissing = workspace !== null && !workspace.available;
-  const rows = useMemo(() => buildTimelineRows(turns), [turns]);
+  const pendingInteractionTurnId = pendingRequests[0]?.turnId ?? null;
+  const rows = useMemo(
+    () => buildTimelineRows(turns, pendingInteractionTurnId),
+    [pendingInteractionTurnId, turns],
+  );
   const pendingRecovery = useMemo(
     () =>
       findPendingThreadRecovery({
@@ -436,7 +440,6 @@ export function ThreadView({
           threadId={thread.id}
           rows={rows}
           isStreaming={activeTurnRunning}
-          pendingInteractionTurnId={pendingRequests[0]?.turnId ?? null}
           retryDisabled={
             isArchived ||
             isInstanceDeleted ||

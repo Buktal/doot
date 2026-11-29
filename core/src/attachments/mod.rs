@@ -15,7 +15,10 @@ use std::{
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, atomic::AtomicBool},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     time::{Duration, SystemTime},
 };
 
@@ -65,26 +68,31 @@ const STAGED_DIR_NAME: &str = "staged";
 /// Suffix for lightweight JSON sidecar metadata accompanying each committed staged file.
 pub(super) const META_SUFFIX: &str = ".meta.json";
 
-/// Manages two-phase attachment staging, cancellation, claiming, rollback, previews, and quota byte scans.
+/// Manages two-phase attachment staging, cancellation, claiming, rollback, previews, and O(1) quota byte accounting.
 #[derive(Clone)]
 pub(crate) struct AttachmentManager {
     root_dir: PathBuf,
     pub(super) scope_semaphores: Arc<Mutex<HashMap<String, Arc<Semaphore>>>>,
     pub(super) in_flight: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    claimed_bytes_total: Arc<AtomicU64>,
+    claimed_bytes_by_dir: Arc<Mutex<HashMap<String, u64>>>,
 }
 
 impl AttachmentManager {
-    /// Derives `<db_parent>/attachments/` as the managed attachment root and prepares directory structure.
+    /// Derives `<db_parent>/attachments/` as the managed attachment root and seeds incremental claimed-byte accounting once.
     pub(crate) fn for_database(database_path: &Path) -> Self {
         let root_dir = database_path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."))
             .join("attachments");
+        let (total_bytes, per_dir) = scan_claimed_bytes(&root_dir);
         Self {
             root_dir,
             scope_semaphores: Arc::new(Mutex::new(HashMap::new())),
             in_flight: Arc::new(Mutex::new(HashMap::new())),
+            claimed_bytes_total: Arc::new(AtomicU64::new(total_bytes)),
+            claimed_bytes_by_dir: Arc::new(Mutex::new(per_dir)),
         }
     }
 
@@ -177,39 +185,88 @@ impl AttachmentManager {
         )))
     }
 
-    /// Sums disk bytes of all claimed attachments across `attachments/<thread_id>/`, excluding `staged/`.
+    /// Returns cached disk bytes of all claimed attachments across `attachments/<thread_id>/` in O(1) without filesystem I/O.
     pub(crate) fn claimed_bytes(&self) -> u64 {
-        let Ok(entries) = fs::read_dir(&self.root_dir) else {
-            return 0;
-        };
-        let mut total = 0u64;
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            if name == STAGED_DIR_NAME {
-                continue;
-            }
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if file_type.is_dir() {
-                total = total.saturating_add(sum_dir_bytes(&entry.path()));
-            }
-        }
-        total
+        self.claimed_bytes_total.load(Ordering::Acquire)
     }
 
-    /// Permanently removes a thread's claimed attachment directory (`attachments/<thread_id>/`)
-    /// and evicts its per-thread staging semaphore entry so long sessions never accumulate dead keys.
+    /// Adds newly claimed attachment bytes for `thread_id` into the incremental quota accounting cache.
+    pub(super) fn add_claimed_bytes(&self, thread_id: Uuid, bytes: u64) {
+        if bytes == 0 {
+            return;
+        }
+        let mut by_dir = self
+            .claimed_bytes_by_dir
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let entry = by_dir.entry(thread_id.to_string()).or_insert(0);
+        *entry = entry.saturating_add(bytes);
+        let next_total = self
+            .claimed_bytes_total
+            .load(Ordering::Relaxed)
+            .saturating_add(bytes);
+        self.claimed_bytes_total
+            .store(next_total, Ordering::Release);
+    }
+
+    /// Subtracts rolled-back attachment bytes for `thread_id` from the incremental quota accounting cache.
+    pub(super) fn subtract_claimed_bytes(&self, thread_id: Uuid, bytes: u64) {
+        if bytes == 0 {
+            return;
+        }
+        let key = thread_id.to_string();
+        let mut by_dir = self
+            .claimed_bytes_by_dir
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let previous = by_dir.get(&key).copied().unwrap_or(0);
+        let actual_removed = previous.min(bytes);
+        let remaining = previous - actual_removed;
+        if remaining == 0 {
+            by_dir.remove(&key);
+        } else {
+            by_dir.insert(key, remaining);
+        }
+        let next_total = self
+            .claimed_bytes_total
+            .load(Ordering::Relaxed)
+            .saturating_sub(actual_removed);
+        self.claimed_bytes_total
+            .store(next_total, Ordering::Release);
+    }
+
+    /// Permanently removes a thread's claimed attachment directory (`attachments/<thread_id>/`),
+    /// updates incremental claimed-byte accounting, and evicts its per-thread staging semaphore entry.
     pub(crate) fn delete_thread_dir(&self, thread_id: Uuid) {
         let dir = self.thread_dir(thread_id);
-        if dir.exists() {
-            let _ = fs::remove_dir_all(&dir);
+        let removed_all = if dir.exists() {
+            fs::remove_dir_all(&dir).is_ok() || !dir.exists()
+        } else {
+            true
+        };
+        let key = thread_id.to_string();
+        {
+            let mut by_dir = self
+                .claimed_bytes_by_dir
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let previous = by_dir.remove(&key).unwrap_or(0);
+            let remaining = if removed_all { 0 } else { sum_dir_bytes(&dir) };
+            if remaining > 0 {
+                by_dir.insert(key.clone(), remaining);
+            }
+            let current_total = self.claimed_bytes_total.load(Ordering::Relaxed);
+            let next_total = current_total
+                .saturating_sub(previous)
+                .saturating_add(remaining);
+            self.claimed_bytes_total
+                .store(next_total, Ordering::Release);
         }
         let mut map = self
             .scope_semaphores
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        map.remove(&thread_id.to_string());
+        map.remove(&key);
     }
 
     /// Sweeps expired `.part` fragments (> `part_ttl`) and unclaimed staged files (> `staged_ttl`).
@@ -267,6 +324,32 @@ fn prune_idle_semaphores_locked(map: &mut HashMap<String, Arc<Semaphore>>) {
     map.retain(|_, sem| {
         Arc::strong_count(sem) > 1 || sem.available_permits() < MAX_STAGING_CONCURRENCY_PER_SCOPE
     });
+}
+
+/// Scans `attachments/<thread_id>/` once on initialization, excluding `staged/`, to seed incremental byte totals.
+fn scan_claimed_bytes(root_dir: &Path) -> (u64, HashMap<String, u64>) {
+    let Ok(entries) = fs::read_dir(root_dir) else {
+        return (0, HashMap::new());
+    };
+    let mut total = 0u64;
+    let mut per_dir = HashMap::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name == STAGED_DIR_NAME {
+            continue;
+        }
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_dir() {
+            let dir_bytes = sum_dir_bytes(&entry.path());
+            if dir_bytes > 0 {
+                total = total.saturating_add(dir_bytes);
+                per_dir.insert(name.to_string_lossy().into_owned(), dir_bytes);
+            }
+        }
+    }
+    (total, per_dir)
 }
 
 /// Recursively sums regular file sizes inside `dir`, skipping symlinks and unreadable entries.

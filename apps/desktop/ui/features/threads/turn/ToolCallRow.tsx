@@ -34,6 +34,7 @@ import { AnsiOutputBox } from "./AnsiOutputBox";
 import {
   deriveToolDisplaySummary,
   extractNonCommandDetailSummary,
+  resolveToolCallDetailOverlay,
   type ToolCallTurnItem,
   toolDisclosureKey,
 } from "./turnWorkModel";
@@ -123,15 +124,15 @@ export function ToolCallRow({
       expanded,
     );
 
-  const loadedDetail =
-    detailEntry?.status === "loaded" && detailEntry.detail?.kind === "tool_call"
-      ? detailEntry.detail
-      : null;
-
-  const effectiveInput = loadedDetail ? loadedDetail.input : item.input;
-  const effectiveOutput = loadedDetail ? loadedDetail.output : item.output;
-  const effectiveResult = loadedDetail ? loadedDetail.result : item.result;
-  const effectiveError = loadedDetail ? loadedDetail.error : item.error;
+  const {
+    input: effectiveInput,
+    inputTruncated: effectiveInputTruncated,
+    output: effectiveOutput,
+    outputTruncated: effectiveOutputTruncated,
+    result: effectiveResult,
+    resultTruncated: effectiveResultTruncated,
+    error: effectiveError,
+  } = resolveToolCallDetailOverlay(item, detailEntry);
 
   const isRunning = item.status === "running";
   const isFailed = item.status === "failed";
@@ -283,17 +284,11 @@ export function ToolCallRow({
           commandText={commandText}
           detailEntry={detailEntry}
           effectiveInput={effectiveInput}
-          effectiveInputTruncated={
-            loadedDetail ? loadedDetail.inputTruncated : item.inputTruncated
-          }
+          effectiveInputTruncated={effectiveInputTruncated}
           effectiveOutput={effectiveOutput}
-          effectiveOutputTruncated={
-            loadedDetail ? loadedDetail.outputTruncated : item.outputTruncated
-          }
+          effectiveOutputTruncated={effectiveOutputTruncated}
           effectiveResult={effectiveResult}
-          effectiveResultTruncated={
-            loadedDetail ? loadedDetail.resultTruncated : item.resultTruncated
-          }
+          effectiveResultTruncated={effectiveResultTruncated}
           effectiveError={effectiveError}
           onRetryDetail={handleRetryDetail}
         />

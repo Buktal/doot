@@ -41,72 +41,12 @@ use super::{
 
 /// Encodes raw bytes into standard RFC 4648 base64 (matching Tauri v2 updater manifest encoding).
 fn encode_base64(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut output = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
-        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        output.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
-        output.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
-        output.push(if chunk.len() > 1 {
-            TABLE[((triple >> 6) & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-        output.push(if chunk.len() > 2 {
-            TABLE[(triple & 0x3f) as usize] as char
-        } else {
-            '='
-        });
-    }
-    output
+    doot_provider_api::util::encode_base64(input)
 }
 
 /// Decodes standard RFC 4648 base64 strings used by Tauri v2 `pubkey` and `.sig` fields.
 pub(crate) fn decode_base64_for_test(input: &str) -> Result<Vec<u8>, String> {
-    let cleaned: Vec<u8> = input
-        .bytes()
-        .filter(|byte| !byte.is_ascii_whitespace())
-        .collect();
-    if !cleaned.len().is_multiple_of(4) {
-        return Err("invalid base64 length".into());
-    }
-    let mut output = Vec::with_capacity(cleaned.len() / 4 * 3);
-    for chunk in cleaned.as_chunks::<4>().0 {
-        let decode_byte = |byte: u8| -> Result<u32, String> {
-            match byte {
-                b'A'..=b'Z' => Ok((byte - b'A') as u32),
-                b'a'..=b'z' => Ok((byte - b'a' + 26) as u32),
-                b'0'..=b'9' => Ok((byte - b'0' + 52) as u32),
-                b'+' => Ok(62),
-                b'/' => Ok(63),
-                _ => Err("invalid base64 character".into()),
-            }
-        };
-        let v0 = decode_byte(chunk[0])?;
-        let v1 = decode_byte(chunk[1])?;
-        let v2 = if chunk[2] == b'=' {
-            0
-        } else {
-            decode_byte(chunk[2])?
-        };
-        let v3 = if chunk[3] == b'=' {
-            0
-        } else {
-            decode_byte(chunk[3])?
-        };
-        let triple = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
-        output.push(((triple >> 16) & 0xff) as u8);
-        if chunk[2] != b'=' {
-            output.push(((triple >> 8) & 0xff) as u8);
-        }
-        if chunk[3] != b'=' {
-            output.push((triple & 0xff) as u8);
-        }
-    }
-    Ok(output)
+    doot_provider_api::util::decode_base64(input)
 }
 
 /// Signs arbitrary artifact bytes with a minisign Ed25519 keypair and returns Tauri's base64 `.sig` value.
@@ -347,6 +287,7 @@ struct RecordingHostHooks {
     exit_summary: Arc<Mutex<RuntimeExitSummary>>,
     settle_calls: Arc<AtomicUsize>,
     abort_calls: Arc<AtomicUsize>,
+    fail_prepare_exit: Arc<AtomicBool>,
 }
 
 impl RecordingHostHooks {
@@ -357,6 +298,7 @@ impl RecordingHostHooks {
             exit_summary: Arc::new(Mutex::new(RuntimeExitSummary::default())),
             settle_calls: Arc::new(AtomicUsize::new(0)),
             abort_calls: Arc::new(AtomicUsize::new(0)),
+            fail_prepare_exit: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -376,7 +318,14 @@ impl UpdateHostHooks for RecordingHostHooks {
     /// Records invocation of the safe-exit settlement barrier.
     fn prepare_safe_exit(&self) -> BoxFuture<'_, Result<(), String>> {
         self.settle_calls.fetch_add(1, Ordering::SeqCst);
-        Box::pin(async { Ok(()) })
+        let should_fail = self.fail_prepare_exit.load(Ordering::SeqCst);
+        Box::pin(async move {
+            if should_fail {
+                Err("应用正在退出或安装更新，请稍候".into())
+            } else {
+                Ok(())
+            }
+        })
     }
 
     /// Records invocation of the safe-exit rollback hook after a failed install.
@@ -934,6 +883,24 @@ async fn rejects_downgrades_recovers_on_install_failure_and_supports_deb_check_o
         other => panic!("expected Failed outcome on install error, got {other:?}"),
     }
     assert_eq!(hooks.abort_calls.load(Ordering::SeqCst), 1);
+
+    // When `prepare_safe_exit` itself fails (e.g., an unrelated exit is already in progress),
+    // the updater must NOT call `abort_safe_exit_on_install_failure` and clobber that exit.
+    transport.fail_install.store(false, Ordering::SeqCst);
+    hooks.fail_prepare_exit.store(true, Ordering::SeqCst);
+    let busy_prepare = service.install_update_and_restart(true).await;
+    match busy_prepare {
+        DesktopUpdateInstallOutcome::Failed { state } => {
+            assert_eq!(state.status, DesktopUpdateStatus::Downloaded);
+            assert_eq!(
+                state.error_context,
+                Some(DesktopUpdateErrorContext::Install)
+            );
+        }
+        other => panic!("expected Failed outcome when prepare_safe_exit fails, got {other:?}"),
+    }
+    assert_eq!(hooks.abort_calls.load(Ordering::SeqCst), 1);
+    hooks.fail_prepare_exit.store(false, Ordering::SeqCst);
 
     // Linux `.deb` mode: checks discover available version + release notes, but download refuses in-app download.
     let deb_service = UpdateService::new(

@@ -403,7 +403,8 @@ impl UpdateService {
         diagnostics::info(stage::UPDATER, "开始执行更新前安全退出结算");
 
         if let Err(reason) = self.hooks.prepare_safe_exit().await {
-            self.hooks.abort_safe_exit_on_install_failure();
+            // Do not call `abort_safe_exit_on_install_failure` here: `prepare_safe_exit` either never
+            // claimed shutdown ownership (another shutdown is already running) or cleaned up on its own.
             let error_id =
                 diagnostics::failure(stage::UPDATER, "更新前安全退出结算失败").to_string();
             let message = sanitize_updater_error(&reason);
@@ -431,7 +432,12 @@ impl UpdateService {
                 self.hooks.abort_safe_exit_on_install_failure();
                 let error_id =
                     diagnostics::failure(stage::UPDATER, "安装更新并重启失败").to_string();
-                let message = sanitize_updater_error(error.raw_message());
+                let base_message = sanitize_updater_error(error.raw_message());
+                let message = if base_message.is_empty() {
+                    "安装更新失败，后台会话已安全结算，请重试安装或重启 Doot".to_string()
+                } else {
+                    format!("{base_message}（后台会话已安全结算，请重试安装或重启 Doot）")
+                };
                 let state = self.commit_state(|data| {
                     data.state = on_install_failure(&data.state, message, error_id);
                 });

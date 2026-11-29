@@ -35,10 +35,17 @@ use crate::{
     policy,
 };
 
+/// Bounded per-item reasoning deduplication state retaining at most a 32 KiB prefix plus total emitted byte count.
+#[derive(Default)]
+pub(super) struct ReasoningTrack {
+    pub(super) prefix: String,
+    pub(super) emitted_bytes: usize,
+}
+
 /// Active per-turn streaming, reasoning, and tool deduplication state.
 pub(super) struct Turn {
     pub(super) driver: TurnDriver<PendingRequest>,
-    pub(super) reasoning_seen: HashMap<String, String>,
+    pub(super) reasoning_seen: HashMap<String, ReasoningTrack>,
     pub(super) completed_reasoning: HashSet<String>,
     pub(super) tools: HashMap<String, TrackedTool>,
     pub(super) started_tools: HashSet<String>,

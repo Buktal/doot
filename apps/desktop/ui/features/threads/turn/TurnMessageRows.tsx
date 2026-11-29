@@ -23,7 +23,11 @@ import {
 import { TurnFailureCard } from "./TurnFailureCard";
 import { CompletedWorkFoldRow, TurnSegmentsList } from "./TurnWorkSection";
 import { resolveTurnFailure } from "./turnFailureModel";
-import { buildTurnWorkPresentation, failureTargetId } from "./turnWorkModel";
+import {
+  buildTurnWorkPresentation,
+  failureTargetId,
+  type TurnWorkPresentation,
+} from "./turnWorkModel";
 
 interface HighlightedTextProps {
   text: string;
@@ -166,6 +170,7 @@ interface AssistantMessageRowProps {
   threadId: string;
   turn: Turn;
   hasPendingInteraction: boolean;
+  presentation?: TurnWorkPresentation;
   canRetry: boolean;
   retryDisabled: boolean;
   onRetryTurn: (turnId: string, prompt: string) => void;
@@ -179,6 +184,7 @@ export function AssistantMessageRow({
   threadId,
   turn,
   hasPendingInteraction,
+  presentation: providedPresentation,
   canRetry,
   retryDisabled,
   onRetryTurn,
@@ -202,17 +208,14 @@ export function AssistantMessageRow({
           : t("thread.statusRunningHint");
 
   const presentation = useMemo(
-    () => buildTurnWorkPresentation(turn, { hasPendingInteraction }),
-    [hasPendingInteraction, turn],
+    () =>
+      providedPresentation ??
+      buildTurnWorkPresentation(turn, { hasPendingInteraction }),
+    [hasPendingInteraction, providedPresentation, turn],
   );
   const failureDetail = useMemo(() => resolveTurnFailure(turn), [turn]);
 
-  const hasActiveRunningWork = presentation.segments.some(
-    (segment) =>
-      (segment.kind === "activity_group" && segment.isRunning) ||
-      (segment.kind === "tool_call" && segment.item.status === "running") ||
-      (segment.kind === "reasoning" && segment.item.completedAt === null),
-  );
+  const { hasActiveRunningWork } = presentation;
   const hasVisibleContent =
     presentation.workFold !== null || presentation.segments.length > 0;
   const hasActiveMatch = matches.some(

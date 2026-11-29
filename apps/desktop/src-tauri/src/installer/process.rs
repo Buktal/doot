@@ -1,6 +1,6 @@
 //! Controlled subprocess runner for provider install/upgrade commands.
-//! Enforces process-tree ownership (Win32 Job Object + `taskkill /T /F` fallback on Windows;
-//! Unix `setsid()` session/group isolation + `killpg` on Unix), 20-minute default timeout,
+//! Enforces process-tree ownership via `ManagedChild` (Win32 Job Object + `taskkill /T /F` fallback on Windows;
+//! Unix isolated process group + global reclamation registry on Unix), 20-minute default timeout,
 //! secret-safe environment sanitization, 64 KiB rolling logs, and 150 ms throttled output.
 
 use std::{
@@ -11,7 +11,6 @@ use std::{
     time::Duration,
 };
 
-#[cfg(windows)]
 use doot_adapter_support::process::ManagedChild;
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
@@ -112,17 +111,16 @@ impl StreamCollector {
     }
 }
 
-/// Cross-platform isolated subprocess wrapper guaranteeing full process-tree termination.
+/// Cross-platform isolated subprocess wrapper guaranteeing full process-tree termination
+/// and registration in Doot's global shutdown reclamation registry on both Windows and Unix.
 struct IsolatedChild {
-    #[cfg(windows)]
     inner: ManagedChild,
-    #[cfg(unix)]
-    inner: tokio::process::Child,
+    #[cfg(windows)]
     pid: Option<u32>,
 }
 
 impl IsolatedChild {
-    /// Spawns `command` inside an OS-enforced process tree boundary.
+    /// Spawns `command` inside an OS-enforced, registry-tracked `ManagedChild` process tree boundary.
     fn spawn(mut command: Command) -> Result<Self, String> {
         command
             .stdin(Stdio::null())
@@ -140,49 +138,22 @@ impl IsolatedChild {
             Ok(Self { inner, pid })
         }
 
-        #[cfg(unix)]
+        #[cfg(not(windows))]
         {
-            // Use setsid() so the child leads a new session and process group detached from any TTY,
-            // preventing SIGTTIN/SIGTTOU stalls and allowing killpg(-pid, SIGKILL) tree cleanup.
-            // SAFETY: `setsid` is async-signal-safe and runs in the forked child before exec.
-            unsafe {
-                command.pre_exec(|| {
-                    if libc::setsid() == -1 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                    Ok(())
-                });
-            }
-            let inner = command
-                .spawn()
-                .map_err(|err| format!("无法启动安装进程：{err}"))?;
-            let pid = inner.id();
-            Ok(Self { inner, pid })
+            let inner =
+                ManagedChild::spawn(command).map_err(|err| format!("无法启动安装进程：{err}"))?;
+            Ok(Self { inner })
         }
     }
 
     /// Takes the child's stdout handle.
     fn take_stdout(&mut self) -> Option<tokio::process::ChildStdout> {
-        #[cfg(windows)]
-        {
-            self.inner.take_stdout()
-        }
-        #[cfg(unix)]
-        {
-            self.inner.stdout.take()
-        }
+        self.inner.take_stdout()
     }
 
     /// Takes the child's stderr handle.
     fn take_stderr(&mut self) -> Option<tokio::process::ChildStderr> {
-        #[cfg(windows)]
-        {
-            self.inner.take_stderr()
-        }
-        #[cfg(unix)]
-        {
-            self.inner.stderr.take()
-        }
+        self.inner.take_stderr()
     }
 
     /// Awaits normal exit of the direct child process.
@@ -192,27 +163,11 @@ impl IsolatedChild {
 
     /// Forcefully terminates the child and all descendant processes, reaping the direct child.
     async fn kill_tree(&mut self) {
+        let _ = self.inner.kill_tree().await;
         #[cfg(windows)]
-        {
-            let _ = self.inner.kill_tree().await;
-            if let Some(pid) = self.pid {
-                // Belt-and-suspenders fallback in case Job Object assignment ever fell back.
-                let _ = run_taskkill_fallback(pid).await;
-            }
-        }
-
-        #[cfg(unix)]
-        {
-            if let Some(pid) = self.pid.and_then(|id| libc::pid_t::try_from(id).ok())
-                && pid > 0
-            {
-                // SAFETY: `pid` is the session/process-group leader created via `setsid()` and unreaped.
-                unsafe {
-                    libc::killpg(pid, libc::SIGKILL);
-                }
-            }
-            let _ = self.inner.kill().await;
-            let _ = self.inner.wait().await;
+        if let Some(pid) = self.pid {
+            // Belt-and-suspenders fallback in case Job Object assignment ever fell back.
+            let _ = run_taskkill_fallback(pid).await;
         }
     }
 }

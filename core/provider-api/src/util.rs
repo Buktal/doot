@@ -1,33 +1,24 @@
 //! Shared cross-crate utilities used by both the orchestration core and protocol adapters:
-//! RFC 4648 base64 encoding, native inline image MIME detection, and canonical path containment.
+//! RFC 4648 base64 encoding/decoding, native inline image MIME detection, and canonical path containment.
 
 use std::path::Path;
 
-const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 
 /// Encodes raw bytes into standard RFC 4648 base64 with `=` padding.
 pub fn encode_base64(input: &[u8]) -> String {
-    let mut output = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
-        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
-        let triple = (b0 << 16) | (b1 << 8) | b2;
+    STANDARD.encode(input)
+}
 
-        output.push(BASE64_TABLE[((triple >> 18) & 0x3F) as usize] as char);
-        output.push(BASE64_TABLE[((triple >> 12) & 0x3F) as usize] as char);
-        if chunk.len() > 1 {
-            output.push(BASE64_TABLE[((triple >> 6) & 0x3F) as usize] as char);
-        } else {
-            output.push('=');
-        }
-        if chunk.len() > 2 {
-            output.push(BASE64_TABLE[(triple & 0x3F) as usize] as char);
-        } else {
-            output.push('=');
-        }
-    }
-    output
+/// Decodes a standard RFC 4648 base64 string (ignoring ASCII whitespace) into raw bytes.
+pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    let cleaned: Vec<u8> = input
+        .bytes()
+        .filter(|byte| !byte.is_ascii_whitespace())
+        .collect();
+    STANDARD
+        .decode(&cleaned)
+        .map_err(|_| "无效的 Base64 编码".to_string())
 }
 
 /// Returns whether `mime_type` is a natively inlineable raster image across core providers.
@@ -73,7 +64,7 @@ mod tests {
 
     use super::*;
 
-    /// Verifies RFC 4648 base64 encoding across empty, 1-byte, 2-byte, and 3-byte inputs.
+    /// Verifies RFC 4648 base64 encoding and decoding across empty, 1-byte, 2-byte, and 3-byte inputs.
     #[test]
     fn encodes_standard_base64_vectors() {
         assert_eq!(encode_base64(b""), "");
@@ -81,6 +72,8 @@ mod tests {
         assert_eq!(encode_base64(b"fo"), "Zm8=");
         assert_eq!(encode_base64(b"foo"), "Zm9v");
         assert_eq!(encode_base64(b"foobar"), "Zm9vYmFy");
+        assert_eq!(decode_base64("Zm9v\nYmFy").unwrap(), b"foobar");
+        assert!(decode_base64("not-base64!").is_err());
     }
 
     /// Verifies native inline raster image MIME classification.

@@ -13,7 +13,7 @@ use doot_adapter_support::{
 };
 use doot_provider_api::{InteractionRequest, ProviderEvent, TurnInput};
 
-use super::Session;
+use super::{ReasoningTrack, Session};
 use crate::{
     OPENCODE_MAX_INLINE_IMAGE_BYTES, OPENCODE_MAX_INLINE_TOTAL_BYTES, catalog,
     events::{self, TrackedTool},
@@ -21,6 +21,9 @@ use crate::{
     interaction::{self, PendingRequest},
     policy::{self, PermissionDecision},
 };
+
+/// Upper bound in bytes tracked per reasoning item to deduplicate streamed deltas against `session.reasoning.ended`.
+const MAX_REASONING_TRACK_BYTES: usize = 32 * 1024;
 
 impl Session {
     /// Dispatches a turn either as a native OpenCode 2.x slash command (`/compact` or `/cmd`) or as a prompt.
@@ -378,7 +381,7 @@ impl Session {
         Ok(())
     }
 
-    /// Appends or reconciles a reasoning block and forwards any resulting `ReasoningDelta`.
+    /// Appends or reconciles a reasoning block with a 32 KiB dedup tracking bound and forwards `ReasoningDelta`.
     async fn push_reasoning(
         &mut self,
         item_id: &str,
@@ -391,16 +394,11 @@ impl Session {
         self.started().await?;
         let turn = self.turn.as_mut().expect("active turn");
         let turn_id = turn.driver.id();
-        let seen = turn.reasoning_seen.entry(item_id.to_string()).or_default();
-        let next = if delta {
-            text
-        } else {
-            text.strip_prefix(seen.as_str()).unwrap_or("")
-        };
+        let track = turn.reasoning_seen.entry(item_id.to_string()).or_default();
+        let next = reconcile_bounded_reasoning(track, text, delta);
         if next.is_empty() {
             return Ok(());
         }
-        seen.push_str(next);
         self.emit(ProviderEvent::ReasoningDelta {
             turn_id,
             item_id: item_id.to_string(),
@@ -502,6 +500,40 @@ fn block_key(data: &Value) -> String {
     format!("{msg_id}:{ordinal}")
 }
 
+/// Reconciles an incremental (`delta = true`) or final full (`delta = false`) reasoning chunk against
+/// a 32 KiB bounded prefix plus total emitted byte count without re-emitting bytes past the cap.
+fn reconcile_bounded_reasoning<'a>(
+    track: &mut ReasoningTrack,
+    text: &'a str,
+    delta: bool,
+) -> &'a str {
+    let next = if delta || track.emitted_bytes == 0 {
+        text
+    } else if track.emitted_bytes == track.prefix.len() {
+        text.strip_prefix(track.prefix.as_str()).unwrap_or("")
+    } else if text.starts_with(track.prefix.as_str())
+        && text.len() > track.emitted_bytes
+        && text.is_char_boundary(track.emitted_bytes)
+    {
+        &text[track.emitted_bytes..]
+    } else {
+        ""
+    };
+    if next.is_empty() {
+        return "";
+    }
+    if track.prefix.len() < MAX_REASONING_TRACK_BYTES {
+        let remaining = MAX_REASONING_TRACK_BYTES - track.prefix.len();
+        let mut take = remaining.min(next.len());
+        while take > 0 && !next.is_char_boundary(take) {
+            take -= 1;
+        }
+        track.prefix.push_str(&next[..take]);
+    }
+    track.emitted_bytes = track.emitted_bytes.saturating_add(next.len());
+    next
+}
+
 /// Parses a leading `/command [args]` prompt into `(command_name, remaining_text)`.
 fn parse_slash_command(trimmed: &str) -> Option<(&str, &str)> {
     let rest = trimmed.strip_prefix('/')?;
@@ -511,5 +543,40 @@ fn parse_slash_command(trimmed: &str) -> Option<(&str, &str)> {
     match rest.find(char::is_whitespace) {
         Some(idx) => Some((&rest[..idx], rest[idx..].trim_start())),
         None => Some((rest, "")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Verifies OpenCode reasoning dedup tracking enforces the 32 KiB prefix cap on UTF-8 boundaries
+    /// and does not re-emit already-streamed bytes when `session.reasoning.ended` arrives with full text.
+    #[test]
+    fn reasoning_dedup_buffer_caps_at_32_kib_and_deduplicates_full_ended_text() {
+        let mut track = ReasoningTrack::default();
+        let chunk = "思".repeat(5_000); // 15,000 bytes per chunk (3 bytes/char)
+        assert_eq!(reconcile_bounded_reasoning(&mut track, &chunk, true), chunk);
+        assert_eq!(reconcile_bounded_reasoning(&mut track, &chunk, true), chunk);
+        assert_eq!(reconcile_bounded_reasoning(&mut track, &chunk, true), chunk);
+        assert!(track.prefix.len() <= MAX_REASONING_TRACK_BYTES);
+        assert_eq!(track.prefix.len(), (MAX_REASONING_TRACK_BYTES / 3) * 3);
+        assert_eq!(track.emitted_bytes, 45_000);
+
+        // Full `session.reasoning.ended` payload matching all 45,000 streamed bytes emits nothing.
+        let full_streamed = format!("{chunk}{chunk}{chunk}");
+        assert_eq!(
+            reconcile_bounded_reasoning(&mut track, &full_streamed, false),
+            ""
+        );
+
+        // If `ended` carries an extra unstreamed suffix past 45,000 bytes, only that suffix is emitted.
+        let full_with_tail = format!("{full_streamed}tail");
+        assert_eq!(
+            reconcile_bounded_reasoning(&mut track, &full_with_tail, false),
+            "tail"
+        );
+        assert_eq!(track.emitted_bytes, 45_004);
+        assert_eq!(track.prefix.len(), MAX_REASONING_TRACK_BYTES);
     }
 }

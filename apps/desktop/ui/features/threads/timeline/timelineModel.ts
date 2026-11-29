@@ -19,6 +19,7 @@ import {
   failureTargetId,
   type ToolCallTurnItem,
   type TurnContentSegment,
+  type TurnWorkPresentation,
   toolDisclosureKey,
 } from "../turn/turnWorkModel";
 
@@ -36,6 +37,8 @@ export type TimelineRow =
       kind: "assistant";
       turnId: string;
       turn: Turn;
+      hasPendingInteraction: boolean;
+      presentation: TurnWorkPresentation;
       text: string;
       status: TurnStatus;
       error: string | null;
@@ -78,10 +81,14 @@ export interface TimelinePartition {
   liveTailRows: LiveTailRowEntry[];
 }
 
-// Expands each Turn into two stable-keyed timeline rows (user prompt followed by assistant reply).
-export function buildTimelineRows(turns: readonly Turn[]): TimelineRow[] {
+// Expands each Turn into two stable-keyed timeline rows, attaching one shared presentation per assistant turn.
+export function buildTimelineRows(
+  turns: readonly Turn[],
+  pendingInteractionTurnId: string | null = null,
+): TimelineRow[] {
   const rows: TimelineRow[] = [];
   for (const turn of turns) {
+    const hasPendingInteraction = pendingInteractionTurnId === turn.id;
     rows.push({
       key: `${turn.id}:user`,
       kind: "user",
@@ -95,6 +102,10 @@ export function buildTimelineRows(turns: readonly Turn[]): TimelineRow[] {
       kind: "assistant",
       turnId: turn.id,
       turn,
+      hasPendingInteraction,
+      presentation: buildTurnWorkPresentation(turn, {
+        hasPendingInteraction,
+      }),
       text: turn.response,
       status: turn.status,
       error: turn.error,
@@ -254,7 +265,7 @@ export function findTimelineMatches(
       continue;
     }
 
-    const presentation = buildTurnWorkPresentation(row.turn);
+    const { presentation } = row;
     if (presentation.workFold) {
       scanSegmentsMatches(ctx, presentation.workFold.segments, [
         presentation.workFold.id,

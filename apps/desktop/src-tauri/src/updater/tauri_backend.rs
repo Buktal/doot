@@ -18,9 +18,8 @@ use tauri_plugin_updater::UpdaterExt;
 use tokio::sync::Notify;
 
 use crate::{
-    exit::{self, EXIT_SETTLING_EVENT, ExitCoordinator},
+    exit::{self, EXIT_SETTLING_EVENT, EXIT_TOTAL_BUDGET, ExitCoordinator},
     startup::MAIN_WINDOW,
-    window_state::persist_current_window_state,
 };
 
 use super::{
@@ -182,9 +181,11 @@ impl UpdateTransport for TauriUpdateTransport {
                 .map_err(|error| UpdaterBackendError::Install(error.to_string()))?;
 
             // On Windows NSIS, `update.install` exits after launching the passive installer;
-            // on macOS and Linux AppImage, `app.restart()` relaunches into the replaced bundle.
+            // on macOS and Linux AppImage, `app.restart()` relaunches into the replaced bundle
+            // only after file replacement finishes, so keep ExitRequested guarded until then.
             #[cfg(not(target_os = "windows"))]
             {
+                app.state::<ExitCoordinator>().mark_ready_to_exit();
                 app.restart();
             }
             #[cfg(target_os = "windows")]
@@ -280,7 +281,8 @@ impl UpdateHostHooks for TauriUpdateHostHooks {
         })
     }
 
-    /// Claims shutdown ownership, locks UI into settling mode, persists window bounds, and reclaims all children.
+    /// Claims shutdown ownership, locks UI into settling mode, runs bounded resource settlement,
+    /// and transitions into `INSTALLING_UPDATE` so `ExitRequested` remains guarded during handoff.
     fn prepare_safe_exit(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             let coordinator = self.app.state::<ExitCoordinator>();
@@ -289,23 +291,16 @@ impl UpdateHostHooks for TauriUpdateHostHooks {
             }
 
             let _ = self.app.emit_to(MAIN_WINDOW, EXIT_SETTLING_EVENT, ());
-
-            let window_host = self.app.clone();
-            let _ = self.app.run_on_main_thread(move || {
-                if let Some(window) = window_host.get_webview_window(MAIN_WINDOW) {
-                    persist_current_window_state(&window);
-                }
-            });
-
-            exit::settle_and_reclaim_host_resources(&self.app).await;
-            self.app.state::<ExitCoordinator>().mark_ready_to_exit();
+            exit::settle_host_resources_bounded(&self.app, EXIT_TOTAL_BUDGET).await;
+            let _ = self.app.state::<ExitCoordinator>().enter_update_install();
             Ok(())
         })
     }
 
-    /// Releases shutdown ownership if installer handoff fails before the process terminates.
+    /// Releases update install handoff ownership if installer launch fails before the process terminates.
     fn abort_safe_exit_on_install_failure(&self) {
-        self.app
+        let _ = self
+            .app
             .state::<ExitCoordinator>()
             .abort_shutdown_on_install_failure();
     }

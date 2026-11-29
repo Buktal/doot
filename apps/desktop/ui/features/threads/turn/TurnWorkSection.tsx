@@ -29,6 +29,7 @@ import {
   type PlanUpdateTurnItem,
   type ReasoningTurnItem,
   reasoningDisclosureKey,
+  resolveReasoningDetailOverlay,
   type TurnContentSegment,
   type WorkItemSummary,
   type WorkTurnItem,
@@ -113,15 +114,8 @@ export function ReasoningRow({ threadId, turnId, item }: ReasoningRowProps) {
     );
   const isRunning = item.completedAt === null;
 
-  const loadedDetail =
-    detailEntry?.status === "loaded" && detailEntry.detail?.kind === "reasoning"
-      ? detailEntry.detail
-      : null;
-
-  const effectiveText = loadedDetail ? loadedDetail.text : item.text;
-  const effectiveTruncated = loadedDetail
-    ? loadedDetail.truncated
-    : item.truncated;
+  const { text: effectiveText, truncated: effectiveTruncated } =
+    resolveReasoningDetailOverlay(item, detailEntry);
   const previewLine = firstNonEmptyLine(effectiveText) ?? "";
 
   return (

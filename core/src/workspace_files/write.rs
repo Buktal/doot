@@ -7,7 +7,6 @@ use std::{
     fs::{self, File, OpenOptions, Permissions},
     io::{self, ErrorKind, Read, Write},
     path::{Path, PathBuf},
-    thread,
     time::{Duration, SystemTime},
 };
 
@@ -17,6 +16,7 @@ use uuid::Uuid;
 
 use crate::{
     RuntimeError,
+    fs_atomic::{DEFAULT_RENAME_RETRY_DELAYS_MS, rename_with_retry_fn},
     model::{
         WorkspaceFileConflictDiskContent, WorkspaceFilePathChangeReason, WorkspaceFileWriteResult,
         WorkspaceLineEnding, WriteWorkspaceFileRequest,
@@ -38,16 +38,8 @@ use super::{
 /// Age threshold after which orphaned same-target `.tmp` fragments are swept before writing.
 pub const DEFAULT_STALE_TEMP_FILE_AGE: Duration = Duration::from_secs(60);
 
-/// Bounded retry backoff delays (ms) absorbing transient Windows antivirus/indexer locks on rename.
-const DEFAULT_RENAME_RETRY_DELAYS_MS: &[u64] = &[50, 100, 200, 400];
-
 /// Chunk size used when stream-hashing an oversized (> 2 MiB) conflicting file in O(1) memory.
 const HASH_STREAM_CHUNK_BYTES: usize = 64 * 1024;
-
-// Windows ERROR_ACCESS_DENIED (5), ERROR_SHARING_VIOLATION (32), and ERROR_LOCK_VIOLATION (33).
-const WIN_ERROR_ACCESS_DENIED: i32 = 5;
-const WIN_ERROR_SHARING_VIOLATION: i32 = 32;
-const WIN_ERROR_LOCK_VIOLATION: i32 = 33;
 
 /// Injectable atomicity policy allowing deterministic stale-temp and Windows rename-retry tests.
 pub(super) struct WriteAtomicityOptions<'a> {
@@ -406,7 +398,7 @@ fn atomic_replace_file(
         }
     }
 
-    rename_with_retry(
+    rename_with_retry_fn(
         &temp_path,
         target_path,
         options.rename_retry_delays_ms,
@@ -471,45 +463,10 @@ fn cleanup_stale_temp_files(
     }
 }
 
-/// Retries atomic file replacement over bounded delays to absorb transient Windows antivirus/indexer locks.
-fn rename_with_retry(
-    from: &Path,
-    to: &Path,
-    retry_delays_ms: &[u64],
-    rename_fn: &mut dyn FnMut(&Path, &Path) -> io::Result<()>,
-) -> io::Result<()> {
-    let mut attempt = 0usize;
-    loop {
-        match rename_fn(from, to) {
-            Ok(()) => return Ok(()),
-            Err(error) if is_retryable_rename_error(&error) => {
-                let Some(&delay_ms) = retry_delays_ms.get(attempt) else {
-                    return Err(error);
-                };
-                attempt += 1;
-                if delay_ms > 0 {
-                    thread::sleep(Duration::from_millis(delay_ms));
-                }
-            }
-            Err(error) => return Err(error),
-        }
-    }
-}
-
-/// Classifies transient OS errors (`EPERM`/`EACCES`/`EBUSY` and Windows sharing/access locks) eligible for retry.
-fn is_retryable_rename_error(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        ErrorKind::PermissionDenied | ErrorKind::ResourceBusy
-    ) || matches!(
-        error.raw_os_error(),
-        Some(WIN_ERROR_ACCESS_DENIED | WIN_ERROR_SHARING_VIOLATION | WIN_ERROR_LOCK_VIOLATION)
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fs_atomic::{WIN_ERROR_ACCESS_DENIED, WIN_ERROR_SHARING_VIOLATION};
 
     /// Verifies stale same-target `.tmp` fragments are cleaned up while unrelated `.tmp` files remain untouched.
     #[test]

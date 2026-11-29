@@ -5,7 +5,7 @@ use std::{
     collections::HashSet,
     sync::{
         Mutex,
-        atomic::{AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
     },
     time::Duration,
 };
@@ -39,7 +39,8 @@ pub const EXIT_SETTLING_EVENT: &str = "doot://exit-settling";
 const PHASE_IDLE: u8 = 0;
 const PHASE_PROMPTING: u8 = 1;
 const PHASE_SHUTTING_DOWN: u8 = 2;
-const PHASE_READY_TO_EXIT: u8 = 3;
+const PHASE_INSTALLING_UPDATE: u8 = 3;
+const PHASE_READY_TO_EXIT: u8 = 4;
 
 /// Maximum UTF-8 character count retained per synced unsaved relative path.
 const MAX_UNSAVED_PATH_CHARS: usize = 1_024;
@@ -83,6 +84,7 @@ pub fn classify_window_close(is_macos: bool, is_fullscreen: bool) -> WindowClose
 #[derive(Default)]
 pub struct ExitCoordinator {
     phase: AtomicU8,
+    host_settled: AtomicBool,
     unsaved_files: Mutex<Vec<UnsavedFileBufferSummary>>,
 }
 
@@ -198,35 +200,50 @@ impl ExitCoordinator {
         }
     }
 
+    // Transitions from SHUTTING_DOWN into INSTALLING_UPDATE once host resources are settled so ExitRequested stays guarded during installer handoff.
+    pub(crate) fn enter_update_install(&self) -> bool {
+        self.phase
+            .compare_exchange(
+                PHASE_SHUTTING_DOWN,
+                PHASE_INSTALLING_UPDATE,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_ok()
+    }
+
     // Marks shutdown complete so Tauri's ExitRequested and CloseRequested allow immediate exit.
     pub fn mark_ready_to_exit(&self) {
         self.phase.store(PHASE_READY_TO_EXIT, Ordering::Release);
     }
 
-    // Restores IDLE if an update installer handoff fails before process exit so normal exit remains functional.
-    pub(crate) fn abort_shutdown_on_install_failure(&self) {
-        let mut current = self.phase.load(Ordering::Acquire);
-        loop {
-            if !matches!(current, PHASE_SHUTTING_DOWN | PHASE_READY_TO_EXIT) {
-                return;
-            }
-            match self.phase.compare_exchange_weak(
-                current,
+    // Restores IDLE only when an active update install handoff fails, never clobbering an unrelated normal shutdown.
+    pub(crate) fn abort_shutdown_on_install_failure(&self) -> bool {
+        self.phase
+            .compare_exchange(
+                PHASE_INSTALLING_UPDATE,
                 PHASE_IDLE,
                 Ordering::AcqRel,
                 Ordering::Acquire,
-            ) {
-                Ok(_) => return,
-                Err(observed) => current = observed,
-            }
-        }
+            )
+            .is_ok()
     }
 
-    // Returns whether shutdown is already running or finished.
+    // Records that host runtime resources, subscriptions, and RunMarker have already been settled.
+    pub(crate) fn mark_host_settled(&self) {
+        self.host_settled.store(true, Ordering::Release);
+    }
+
+    // Returns whether host resources have already been settled during exit or update preparation.
+    pub fn is_host_settled(&self) -> bool {
+        self.host_settled.load(Ordering::Acquire)
+    }
+
+    // Returns whether shutdown or update installation handoff is already running or finished.
     pub fn is_shutting_down(&self) -> bool {
         matches!(
             self.phase.load(Ordering::Acquire),
-            PHASE_SHUTTING_DOWN | PHASE_READY_TO_EXIT
+            PHASE_SHUTTING_DOWN | PHASE_INSTALLING_UPDATE | PHASE_READY_TO_EXIT
         )
     }
 
@@ -307,20 +324,52 @@ pub fn execute_shutdown(app: AppHandle) {
     });
 
     tauri::async_runtime::spawn(async move {
-        let flush_host = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            if let Some(window) = flush_host.get_webview_window(MAIN_WINDOW) {
-                persist_current_window_state(&window);
-            }
-        });
-
-        settle_and_reclaim_host_resources(&app).await;
+        settle_host_resources_bounded(&app, EXIT_TOTAL_BUDGET).await;
 
         app.state::<ExitCoordinator>().mark_ready_to_exit();
         diagnostics::info(stage::EXIT, "安全退出结算完成");
         log::logger().flush();
         app.exit(0);
     });
+}
+
+/// Persists main window geometry and settles all host resources once under `budget`,
+/// falling back to forced child reclamation and RunMarker cleanup if the budget expires.
+pub(crate) async fn settle_host_resources_bounded(app: &AppHandle, budget: Duration) {
+    let coordinator = app.state::<ExitCoordinator>();
+    if coordinator.is_host_settled() {
+        return;
+    }
+
+    let flush_host = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = flush_host.get_webview_window(MAIN_WINDOW) {
+            persist_current_window_state(&window);
+        }
+    });
+
+    if tokio::time::timeout(budget, settle_and_reclaim_host_resources(app))
+        .await
+        .is_err()
+    {
+        let reclaimed = doot_adapters::reclaim_managed_processes();
+        diagnostics::failure(
+            stage::EXIT,
+            if reclaimed > 0 {
+                "退出结算总预算到期，已强制回收残留子进程"
+            } else {
+                "退出结算总预算到期，已跳过剩余等待"
+            },
+        );
+        if let Some(marker) = app.try_state::<RunMarker>()
+            && marker.finish().is_err()
+        {
+            diagnostics::failure(stage::EXIT, "无法清除本次运行标记");
+        }
+        log::logger().flush();
+    }
+
+    coordinator.mark_host_settled();
 }
 
 // Stops live IPC streams, cancels active auth flows and installers, settles runtime sessions within the 9s window, reclaims verified children, and clears RunMarker.
@@ -360,8 +409,10 @@ pub(crate) async fn settle_and_reclaim_host_resources(app: &AppHandle) {
 
 /// Performs synchronous safety-net cleanup if `RunEvent::Exit` fires without going through `execute_shutdown`.
 pub fn finalize_on_host_exit(app: &AppHandle) {
-    if !app.state::<ExitCoordinator>().is_ready_to_exit() {
+    let coordinator = app.state::<ExitCoordinator>();
+    if !coordinator.is_ready_to_exit() && !coordinator.is_host_settled() {
         tauri::async_runtime::block_on(settle_and_reclaim_host_resources(app));
+        coordinator.mark_host_settled();
     }
     diagnostics::info(stage::EXIT, "Doot 进程已退出");
     log::logger().flush();
@@ -441,13 +492,28 @@ mod tests {
         assert!(!coordinator.cancel_prompt());
         assert!(!coordinator.begin_shutdown());
 
-        coordinator.mark_ready_to_exit();
-        assert!(coordinator.is_ready_to_exit());
+        // Normal shutdown cannot be clobbered by an update install failure rollback.
+        assert!(!coordinator.abort_shutdown_on_install_failure());
+        assert!(coordinator.is_shutting_down());
 
-        coordinator.abort_shutdown_on_install_failure();
+        // Update handoff enters INSTALLING_UPDATE: still blocks ExitRequested while allowing rollback on failure.
+        assert!(coordinator.enter_update_install());
+        assert!(coordinator.is_shutting_down());
+        assert!(!coordinator.is_ready_to_exit());
+        coordinator.mark_host_settled();
+        assert!(coordinator.is_host_settled());
+
+        assert!(coordinator.abort_shutdown_on_install_failure());
         assert!(!coordinator.is_shutting_down());
         assert!(!coordinator.is_ready_to_exit());
+        assert!(coordinator.is_host_settled());
+
+        // Subsequent retry or normal shutdown succeeds and marks READY_TO_EXIT cleanly.
         assert!(coordinator.begin_shutdown());
+        coordinator.mark_ready_to_exit();
+        assert!(coordinator.is_ready_to_exit());
+        assert!(!coordinator.abort_shutdown_on_install_failure());
+        assert!(coordinator.is_ready_to_exit());
     }
 
     // Verifies platform window close classification mirrors macOS Dock hide and Windows/Linux exit barrier semantics.
