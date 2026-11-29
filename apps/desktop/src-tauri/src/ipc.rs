@@ -1,19 +1,19 @@
+//! Core runtime Tauri IPC command handlers for providers, workspaces, threads, history paging,
+//! attachments, turn execution, thread export, and live thread stream subscriptions.
+
 use std::{
-    collections::HashMap,
+    collections::{HashMap, hash_map::Entry},
     path::PathBuf,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::{Arc, Mutex},
 };
 
-use tauri::{Manager, State, WebviewWindow, ipc::Channel};
-use tauri_plugin_dialog::{DialogExt, FilePath};
-use tokio::sync::{Notify, broadcast, oneshot};
+use tauri::{State, ipc::Channel};
+use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
 use doot_agent_runtime::{
-    AgentRuntime, RuntimeError, diagnostics,
+    AgentRuntime, RuntimeError,
+    diagnostics::stage,
     model::{
         ArchivedThreadsQuery, BatchDeleteThreadsResult, BatchThreadDeletePreview, CreateThread,
         DeleteThreadResult, HistoryPageDirection, InteractionReply, PermissionMode,
@@ -25,214 +25,64 @@ use doot_agent_runtime::{
     },
 };
 
-use crate::startup::require_main_window;
+use crate::{
+    command_entry::{HostCommandError, HostResult, MainWindow},
+    dialog_ipc::pick_save_file_path,
+};
 
-/// Tracks unacknowledged output bytes in flight over one Tauri terminal IPC channel.
-/// Pauses forwarding `Output` frames once unacked bytes hit `TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES`
-/// so a stalled WebView triggers Rust's 256 KiB `SubscriberHub` backpressure resync.
-#[derive(Default)]
-pub(crate) struct TerminalAckCredit {
-    unacked_bytes: AtomicUsize,
-    notify: Notify,
-}
+pub use doot_agent_runtime::model::ThreadExecutionSettingsPatch;
 
-impl TerminalAckCredit {
-    /// Adds newly forwarded output byte count to the in-flight unacked window.
-    pub(crate) fn record_sent(&self, bytes: usize) -> usize {
-        self.unacked_bytes.fetch_add(bytes, Ordering::AcqRel) + bytes
-    }
-
-    /// Credits acknowledged output bytes consumed by the renderer and wakes a paused forwarder.
-    pub(crate) fn ack(&self, acked_bytes: usize) {
-        if acked_bytes == 0 {
-            return;
-        }
-        let mut current = self.unacked_bytes.load(Ordering::Acquire);
-        loop {
-            let next = current.saturating_sub(acked_bytes);
-            match self.unacked_bytes.compare_exchange_weak(
-                current,
-                next,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
-                Ok(_) => break,
-                Err(actual) => current = actual,
-            }
-        }
-        self.notify.notify_waiters();
-    }
-
-    /// Resets unacked accounting to zero (used after forwarding a `ResyncRequired` control frame).
-    pub(crate) fn reset(&self) {
-        self.unacked_bytes.store(0, Ordering::Release);
-        self.notify.notify_waiters();
-    }
-
-    /// Returns the current count of unacknowledged output bytes in flight.
-    pub(crate) fn unacked(&self) -> usize {
-        self.unacked_bytes.load(Ordering::Acquire)
-    }
-
-    /// Reports whether output forwarding must pause until the renderer acknowledges prior chunks.
-    pub(crate) fn is_paused(&self, limit: usize) -> bool {
-        self.unacked() >= limit
-    }
-
-    /// Waits asynchronously until `unacked_bytes` drops strictly below `limit`.
-    pub(crate) async fn wait_below_limit(&self, limit: usize) {
-        loop {
-            let notified = self.notify.notified();
-            if self.unacked() < limit {
-                return;
-            }
-            notified.await;
-        }
-    }
-}
-
-/// Metadata linking one client terminal `subscription_id` to its real `SubscriberHub` ID and ack credit.
-#[derive(Clone)]
-pub(crate) struct TerminalStreamEntry {
-    pub(crate) terminal_id: Uuid,
-    pub(crate) hub_subscription_id: Uuid,
-    pub(crate) credit: Arc<TerminalAckCredit>,
-}
-
-/// Registry owning active thread and terminal IPC stream cancellations plus terminal ack credit state.
+/// Registry owning active thread IPC stream cancellation channels.
 #[derive(Clone, Default)]
 pub struct IpcSubscriptions {
     cancellations: Arc<Mutex<HashMap<Uuid, oneshot::Sender<()>>>>,
-    terminal_streams: Arc<Mutex<HashMap<Uuid, TerminalStreamEntry>>>,
 }
 
 impl IpcSubscriptions {
-    /// Registers a terminal stream cancellation alongside its real `SubscriberHub` ID and ack credit.
-    pub(crate) fn insert_terminal(
-        &self,
-        subscription_id: Uuid,
-        cancel: oneshot::Sender<()>,
-        entry: TerminalStreamEntry,
-    ) -> Result<(), String> {
-        use std::collections::hash_map::Entry;
-        let mut cancellations = self
-            .cancellations
-            .lock()
-            .map_err(|error| error.to_string())?;
-        let Entry::Vacant(cancel_entry) = cancellations.entry(subscription_id) else {
-            return Err("订阅 ID 已存在".into());
-        };
-        let mut terminals = self
-            .terminal_streams
-            .lock()
-            .map_err(|error| error.to_string())?;
-        cancel_entry.insert(cancel);
-        terminals.insert(subscription_id, entry);
-        Ok(())
-    }
-
-    /// Cancels and removes one terminal subscription, returning its registered `(terminal_id, hub_subscription_id)`.
-    pub(crate) fn remove_terminal(
-        &self,
-        subscription_id: Uuid,
-    ) -> Result<Option<(Uuid, Uuid)>, String> {
-        let cancel = {
-            let mut cancellations = self
-                .cancellations
-                .lock()
-                .map_err(|error| error.to_string())?;
-            cancellations.remove(&subscription_id)
-        };
-        let entry = {
-            let mut terminals = self
-                .terminal_streams
-                .lock()
-                .map_err(|error| error.to_string())?;
-            terminals.remove(&subscription_id)
-        };
-        if let Some(cancel) = cancel {
-            let _ = cancel.send(());
-        }
-        Ok(entry.map(|item| (item.terminal_id, item.hub_subscription_id)))
-    }
-
-    /// Credits acknowledged renderer bytes to an active terminal subscription if still registered.
-    pub(crate) fn ack_terminal(&self, subscription_id: Uuid, acked_bytes: usize) {
-        let credit = self.terminal_streams.lock().ok().and_then(|terminals| {
-            terminals
-                .get(&subscription_id)
-                .map(|e| Arc::clone(&e.credit))
-        });
-        if let Some(credit) = credit {
-            credit.ack(acked_bytes);
-        }
-    }
-
-    /// Removes a finished subscription entry without signalling cancellation.
-    pub(crate) fn finish(&self, subscription_id: Uuid) {
-        if let Ok(mut cancellations) = self.cancellations.lock() {
-            cancellations.remove(&subscription_id);
-        }
-        if let Ok(mut terminals) = self.terminal_streams.lock() {
-            terminals.remove(&subscription_id);
-        }
-    }
-
-    /// Cancels all active stream subscriptions during desktop shutdown.
+    /// Cancels all active thread stream subscriptions during desktop shutdown.
     pub fn cancel_all(&self) {
         if let Ok(mut cancellations) = self.cancellations.lock() {
             for (_, cancel) in cancellations.drain() {
                 let _ = cancel.send(());
             }
         }
-        if let Ok(mut terminals) = self.terminal_streams.lock() {
-            terminals.clear();
-        }
     }
 }
 
-// Numbers every runtime failure while preserving the command error contract and optional structured error codes.
-pub(crate) fn ipc_error(error: RuntimeError) -> String {
-    let id = diagnostics::failure(diagnostics::stage::RUNTIME, error.summary());
-    let numbered = diagnostics::numbered_message(&error, id);
-    match error.error_code() {
-        Some(code) => format!("{code} {numbered}"),
-        None => numbered,
-    }
-}
-
+/// Lists all built-in provider descriptors exposed by `AgentRuntime`.
 #[tauri::command]
 pub fn agent_providers(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
-) -> Result<Vec<ProviderDescription>, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<Vec<ProviderDescription>> {
     Ok(runtime.providers())
 }
 
+/// Probes an ad-hoc provider configuration for executable availability and auth status.
 #[tauri::command]
 pub async fn agent_probe(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     settings: ProviderSettings,
-) -> Result<ProviderStatus, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    runtime.probe(settings).await.map_err(ipc_error)
+) -> HostResult<ProviderStatus> {
+    runtime
+        .probe(settings)
+        .await
+        .map_err(HostCommandError::from)
 }
 
 /// Probes one configured provider instance by ID, hydrating secrets and `data_dir` strictly server-side.
 #[tauri::command]
 pub async fn agent_probe_instance(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     probe_cache: State<'_, crate::diagnostics_bundle_ipc::ProviderProbeSummaryCache>,
     instance_id: String,
-) -> Result<ProviderStatus, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<ProviderStatus> {
     let status = runtime
         .probe_instance(&instance_id)
         .await
-        .map_err(ipc_error)?;
+        .map_err(HostCommandError::from)?;
     probe_cache.record(&instance_id, &status);
     Ok(status)
 }
@@ -240,278 +90,276 @@ pub async fn agent_probe_instance(
 /// Returns the cached or freshly probed model and native slash-command catalog for one provider + workspace.
 #[tauri::command]
 pub async fn agent_list_provider_catalog(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     settings: ProviderSettings,
     workspace_path: PathBuf,
     force_refresh: Option<bool>,
-) -> Result<ProviderCatalogSnapshot, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<ProviderCatalogSnapshot> {
     runtime
         .list_provider_catalog(settings, workspace_path, force_refresh.unwrap_or(false))
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
 /// Returns the cached or freshly probed model and slash-command catalog for one configured instance ID + workspace.
 #[tauri::command]
 pub async fn agent_list_instance_catalog(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     instance_id: String,
     workspace_path: PathBuf,
     force_refresh: Option<bool>,
-) -> Result<ProviderCatalogSnapshot, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<ProviderCatalogSnapshot> {
     runtime
         .list_instance_catalog(&instance_id, workspace_path, force_refresh.unwrap_or(false))
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
 /// Lists all registered local workspaces with live availability and Git branch metadata.
 #[tauri::command]
 pub async fn agent_workspaces(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
-) -> Result<Vec<Workspace>, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    runtime.workspaces().await.map_err(ipc_error)
+) -> HostResult<Vec<Workspace>> {
+    runtime.workspaces().await.map_err(HostCommandError::from)
 }
 
 /// Canonicalizes and registers a local workspace directory without duplicating physical aliases.
 #[tauri::command]
 pub async fn agent_register_workspace(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     path: PathBuf,
-) -> Result<Workspace, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    runtime.register_workspace(path).await.map_err(ipc_error)
+) -> HostResult<Workspace> {
+    runtime
+        .register_workspace(path)
+        .await
+        .map_err(HostCommandError::from)
 }
 
 /// Relocates a moved workspace directory and updates its bound threads in SQLite.
 #[tauri::command]
 pub async fn agent_relocate_workspace(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     workspace_id: Uuid,
     path: PathBuf,
-) -> Result<Workspace, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<Workspace> {
     runtime
         .relocate_workspace(workspace_id, path)
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
 /// Removes an empty workspace from the recent list while refusing workspaces that hold threads.
 #[tauri::command]
 pub async fn agent_remove_workspace(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     workspace_id: Uuid,
-) -> Result<(), String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<()> {
     runtime
         .remove_workspace(workspace_id)
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
+/// Lists all active threads persisted in the local runtime store.
 #[tauri::command]
 pub async fn agent_threads(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
-) -> Result<Vec<Thread>, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    runtime.threads().await.map_err(ipc_error)
+) -> HostResult<Vec<Thread>> {
+    runtime.threads().await.map_err(HostCommandError::from)
 }
 
 /// Searches active (non-archived) threads across titles, prompts, and assistant responses.
 #[tauri::command]
 pub async fn agent_search_threads(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     query: ThreadSearchQuery,
-) -> Result<ThreadSearchResponse, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    runtime.search_threads(query).await.map_err(ipc_error)
+) -> HostResult<ThreadSearchResponse> {
+    runtime
+        .search_threads(query)
+        .await
+        .map_err(HostCommandError::from)
 }
 
+/// Creates a new thread bound to a workspace and provider instance.
 #[tauri::command]
 pub async fn agent_create_thread(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     input: CreateThread,
-) -> Result<Thread, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    runtime.create_thread(input).await.map_err(ipc_error)
+) -> HostResult<Thread> {
+    runtime
+        .create_thread(input)
+        .await
+        .map_err(HostCommandError::from)
 }
 
 /// Renames a thread with a validated manual title (<= 120 chars) and locks it against auto-overwrite.
 #[tauri::command]
 pub async fn agent_rename_thread(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
     title: String,
-) -> Result<Thread, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<Thread> {
     runtime
         .rename_thread(thread_id, title)
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
 /// Pins or unpins an active (non-archived) thread in its workspace list.
 #[tauri::command]
 pub async fn agent_set_thread_pinned(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
     pinned: bool,
-) -> Result<Thread, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<Thread> {
     runtime
         .set_thread_pinned(thread_id, pinned)
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
 /// Archives an idle thread, automatically unpinning it and tearing down any idle provider session.
 #[tauri::command]
 pub async fn agent_archive_thread(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
-) -> Result<Thread, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    runtime.archive_thread(thread_id).await.map_err(ipc_error)
+) -> HostResult<Thread> {
+    runtime
+        .archive_thread(thread_id)
+        .await
+        .map_err(HostCommandError::from)
 }
 
 /// Restores an archived thread back to its workspace's active thread list.
 #[tauri::command]
 pub async fn agent_restore_thread(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
-) -> Result<Thread, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    runtime.restore_thread(thread_id).await.map_err(ipc_error)
+) -> HostResult<Thread> {
+    runtime
+        .restore_thread(thread_id)
+        .await
+        .map_err(HostCommandError::from)
 }
 
 /// Lists archived threads filtered by optional workspace, keyword, and sort order.
 #[tauri::command]
 pub async fn agent_archived_threads(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     query: Option<ArchivedThreadsQuery>,
-) -> Result<Vec<Thread>, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<Vec<Thread>> {
     runtime
         .list_archived_threads(query.unwrap_or_default())
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
 /// Summarizes aggregated impact before permanently deleting a batch of threads.
 #[tauri::command]
 pub async fn agent_preview_batch_thread_delete(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_ids: Vec<Uuid>,
-) -> Result<BatchThreadDeletePreview, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<BatchThreadDeletePreview> {
     runtime
         .preview_batch_thread_delete(thread_ids)
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
 /// Permanently deletes a batch of archived threads and runs bounded incremental vacuum.
 #[tauri::command]
 pub async fn agent_delete_archived_threads(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_ids: Vec<Uuid>,
-) -> Result<BatchDeleteThreadsResult, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<BatchDeleteThreadsResult> {
     runtime
         .delete_archived_threads(thread_ids)
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
 /// Returns local turn count, active execution state, and native session binding before thread deletion.
 #[tauri::command]
 pub async fn agent_preview_thread_delete(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
-) -> Result<ThreadDeletePreview, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<ThreadDeletePreview> {
     runtime
         .preview_thread_delete(thread_id)
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
 /// Safely stops any active turn/pending interaction, hard-deletes local records, and reclaims SQLite pages.
 #[tauri::command]
 pub async fn agent_delete_thread(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
-) -> Result<DeleteThreadResult, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    runtime.delete_thread(thread_id).await.map_err(ipc_error)
+) -> HostResult<DeleteThreadResult> {
+    runtime
+        .delete_thread(thread_id)
+        .await
+        .map_err(HostCommandError::from)
 }
 
 /// Returns current local SQLite history storage consumption and 1 GiB quota gate state.
 #[tauri::command]
 pub async fn agent_storage_quota(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
-) -> Result<StorageQuotaStatus, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    runtime.storage_quota_status().await.map_err(ipc_error)
+) -> HostResult<StorageQuotaStatus> {
+    runtime
+        .storage_quota_status()
+        .await
+        .map_err(HostCommandError::from)
 }
 
 /// Exports one thread's complete history to Markdown or JSON at a user-selected native Save path.
 /// The host owns the OS save dialog so the renderer can never supply arbitrary filesystem targets.
 #[tauri::command]
 pub async fn agent_export_thread(
-    window: WebviewWindow,
+    main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
     format: ThreadExportFormat,
-) -> Result<ThreadExportResult, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<ThreadExportResult> {
     let exported = runtime
         .export_thread_content(thread_id, format)
         .await
-        .map_err(ipc_error)?;
+        .map_err(HostCommandError::from)?;
 
     let (filter_label, extension) = match format {
         ThreadExportFormat::Markdown => ("Markdown", "md"),
         ThreadExportFormat::Json => ("JSON", "json"),
     };
-    let (tx, rx) = oneshot::channel();
-    window
-        .app_handle()
-        .dialog()
-        .file()
-        .set_parent(&window)
-        .set_file_name(&exported.suggested_file_name)
-        .add_filter(filter_label, &[extension])
-        .save_file(move |selection| {
-            let _ = tx.send(selection);
-        });
-    let selection = rx
-        .await
-        .map_err(|_| "无法读取导出文件保存路径".to_string())?;
-    let Some(FilePath::Path(target_path)) = selection else {
+    let target_path = pick_save_file_path(
+        &main,
+        &exported.suggested_file_name,
+        filter_label,
+        &[extension],
+        stage::HOST,
+        "无法读取导出文件保存路径",
+    )
+    .await?;
+    let Some(target_path) = target_path else {
         return Ok(ThreadExportResult {
             saved: false,
             file_path: None,
@@ -524,7 +372,7 @@ pub async fn agent_export_thread(
     let bytes = exported.content.as_bytes();
     tokio::fs::write(&target_path, bytes)
         .await
-        .map_err(|error| ipc_error(RuntimeError::Io(error)))?;
+        .map_err(|error| HostCommandError::from(RuntimeError::Io(error)))?;
 
     Ok(ThreadExportResult {
         saved: true,
@@ -535,32 +383,28 @@ pub async fn agent_export_thread(
     })
 }
 
-pub use doot_agent_runtime::model::ThreadExecutionSettingsPatch;
-
 /// Updates a thread's persisted permission mode (taking effect on the next submitted turn).
 #[tauri::command]
 pub async fn agent_set_thread_permission_mode(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
     permission_mode: PermissionMode,
-) -> Result<Thread, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<Thread> {
     runtime
         .set_thread_permission_mode(thread_id, permission_mode)
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
 /// Updates a thread's persisted permission mode, model, and/or reasoning effort (`apply_on_next_turn`).
 #[tauri::command]
 pub async fn agent_set_thread_execution_settings(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
     patch: ThreadExecutionSettingsPatch,
-) -> Result<Thread, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<Thread> {
     runtime
         .set_thread_execution_settings(
             thread_id,
@@ -569,188 +413,193 @@ pub async fn agent_set_thread_execution_settings(
             patch.reasoning_effort,
         )
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
 /// Phase-1 attachment staging command writing validated inputs into `<data>/attachments/staged/`.
 #[tauri::command]
 pub async fn agent_stage_attachment(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     scope_key: String,
     staging_id: Option<String>,
     input: StageAttachmentInput,
-) -> Result<StagedAttachment, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<StagedAttachment> {
     runtime
         .stage_attachment(scope_key, staging_id, input)
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
 /// Cancels an in-flight staging job or deletes an already-staged pending attachment file.
 #[tauri::command]
 pub async fn agent_cancel_staged_attachment(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     attachment_id: String,
-) -> Result<(), String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<()> {
     runtime
         .cancel_staged_attachment(&attachment_id)
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
 /// Reads an image attachment preview as a bounded `data:<mime>;base64,...` URL from claimed or staged storage.
 #[tauri::command]
 pub async fn agent_get_attachment_preview(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Option<Uuid>,
     attachment_id: String,
-) -> Result<Option<String>, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<Option<String>> {
     runtime
         .get_attachment_preview(thread_id, &attachment_id)
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
+/// Submits a user prompt or structured `TurnInput` to start a new turn on `thread_id`.
 #[tauri::command]
 pub async fn agent_send(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
     turn_id: Uuid,
     prompt: String,
     input: Option<TurnInput>,
-) -> Result<(), String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<()> {
     match input {
         Some(turn_input) => runtime
             .send_turn(thread_id, turn_id, turn_input)
             .await
-            .map_err(ipc_error),
+            .map_err(HostCommandError::from),
         None => runtime
             .send(thread_id, turn_id, prompt)
             .await
-            .map_err(ipc_error),
+            .map_err(HostCommandError::from),
     }
 }
 
+/// Interrupts an in-progress turn on `thread_id`.
 #[tauri::command]
 pub async fn agent_interrupt(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
     turn_id: Uuid,
-) -> Result<(), String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<()> {
     runtime
         .interrupt(thread_id, turn_id)
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
+/// Delivers a user reply to a pending blocking interaction request on `thread_id`.
 #[tauri::command]
 pub async fn agent_respond(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
     request_id: Uuid,
     reply: InteractionReply,
-) -> Result<(), String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<()> {
     runtime
         .respond(thread_id, request_id, reply)
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
+/// Returns the latest projected snapshot for `thread_id`.
 #[tauri::command]
 pub async fn agent_snapshot(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
-) -> Result<ThreadSnapshot, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    runtime.snapshot(thread_id).await.map_err(ipc_error)
+) -> HostResult<ThreadSnapshot> {
+    runtime
+        .snapshot(thread_id)
+        .await
+        .map_err(HostCommandError::from)
 }
 
 /// Fetches one bounded historical turn page strictly older or newer than `cursor`.
 #[tauri::command]
 pub async fn agent_get_thread_history_page(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
     cursor: String,
     direction: Option<HistoryPageDirection>,
-) -> Result<ThreadHistoryPage, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<ThreadHistoryPage> {
     runtime
         .get_thread_history_page(thread_id, cursor, direction.unwrap_or_default())
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
 /// Fetches a bounded contiguous history window centered on `turn_id` for cross-page search jumps.
 #[tauri::command]
 pub async fn agent_get_thread_history_around_turn(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
     turn_id: Uuid,
-) -> Result<ThreadHistoryPage, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<ThreadHistoryPage> {
     runtime
         .get_thread_history_around_turn(thread_id, turn_id)
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
 /// Fetches the full retained payload (up to 64 KiB / 32 KiB) of one historical reasoning or tool item on demand.
 #[tauri::command]
 pub async fn agent_get_turn_item_detail(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     thread_id: Uuid,
     turn_id: Uuid,
     item_id: String,
-) -> Result<TurnItemDetail, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<TurnItemDetail> {
     runtime
         .get_turn_item_detail(thread_id, turn_id, &item_id)
         .await
-        .map_err(ipc_error)
+        .map_err(HostCommandError::from)
 }
 
+/// Subscribes a Tauri IPC channel to live thread updates after sending the initial snapshot.
 #[tauri::command]
 pub async fn agent_subscribe(
-    window: WebviewWindow,
+    _main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     subscriptions: State<'_, IpcSubscriptions>,
     thread_id: Uuid,
     subscription_id: Uuid,
     events: Channel<StreamMessage>,
-) -> Result<(), String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    let subscription = runtime.subscribe(thread_id).await.map_err(ipc_error)?;
+) -> HostResult<()> {
+    let subscription = runtime
+        .subscribe(thread_id)
+        .await
+        .map_err(HostCommandError::from)?;
     let (cancel, mut cancelled) = oneshot::channel();
     {
-        use std::collections::hash_map::Entry;
         let mut cancellations = subscriptions
             .cancellations
             .lock()
-            .map_err(|error| error.to_string())?;
+            .map_err(|_| HostCommandError::host(stage::HOST, "会话订阅状态不可用"))?;
         let Entry::Vacant(entry) = cancellations.entry(subscription_id) else {
-            return Err("订阅 ID 已存在".into());
+            return Err(HostCommandError::host(stage::HOST, "订阅 ID 已存在"));
         };
         events
             .send(StreamMessage::Snapshot {
                 snapshot: subscription.snapshot,
             })
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| {
+                HostCommandError::host_with_message(
+                    stage::HOST,
+                    "无法发送会话初始快照",
+                    error.to_string(),
+                )
+            })?;
         entry.insert(cancel);
     }
 
@@ -786,22 +635,64 @@ pub async fn agent_subscribe(
     Ok(())
 }
 
+/// Cancels an active thread stream subscription by `subscription_id`.
 #[tauri::command]
 pub fn agent_unsubscribe(
-    window: WebviewWindow,
+    _main: MainWindow,
     subscriptions: State<'_, IpcSubscriptions>,
     subscription_id: Uuid,
-) -> Result<(), String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<()> {
     let mut cancellations = subscriptions
         .cancellations
         .lock()
-        .map_err(|error| error.to_string())?;
+        .map_err(|_| HostCommandError::host(stage::HOST, "会话订阅状态不可用"))?;
     if let Some(cancel) = cancellations.remove(&subscription_id) {
         let _ = cancel.send(());
     }
     Ok(())
 }
+
+crate::define_command_fragment!(
+    pub(crate) const COMMAND_FRAGMENT = "runtime" => [
+        agent_providers,
+        agent_probe,
+        agent_probe_instance,
+        agent_list_provider_catalog,
+        agent_list_instance_catalog,
+        agent_workspaces,
+        agent_register_workspace,
+        agent_relocate_workspace,
+        agent_remove_workspace,
+        agent_threads,
+        agent_search_threads,
+        agent_create_thread,
+        agent_set_thread_permission_mode,
+        agent_set_thread_execution_settings,
+        agent_rename_thread,
+        agent_set_thread_pinned,
+        agent_archive_thread,
+        agent_restore_thread,
+        agent_archived_threads,
+        agent_preview_batch_thread_delete,
+        agent_delete_archived_threads,
+        agent_preview_thread_delete,
+        agent_delete_thread,
+        agent_storage_quota,
+        agent_export_thread,
+        agent_snapshot,
+        agent_get_thread_history_page,
+        agent_get_thread_history_around_turn,
+        agent_get_turn_item_detail,
+        agent_stage_attachment,
+        agent_cancel_staged_attachment,
+        agent_get_attachment_preview,
+        agent_send,
+        agent_interrupt,
+        agent_respond,
+        agent_subscribe,
+        agent_unsubscribe,
+    ]
+);
 
 #[cfg(test)]
 mod tests {

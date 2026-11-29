@@ -1,5 +1,5 @@
 //! Desktop host Tauri IPC commands for offline redacted diagnostic bundle preview and atomic `.zip` export.
-//! Strictly offline (zero network calls), guarded by `require_main_window`, caches the exact previewed `.zip`
+//! Strictly offline (zero network calls), guarded by `MainWindow`, caches the exact previewed `.zip`
 //! for atomic export (bounded to one archive <= 10 MiB), and drops transient secrets immediately.
 
 use std::{
@@ -16,21 +16,20 @@ use doot_agent_runtime::{
     DiagnosticBundleExportResult, DiagnosticBundleInput, DiagnosticBundlePreview,
     DiagnosticProviderEnvSnapshot, DiagnosticProviderProbeSummary, DiagnosticProviderSnapshot,
     DiagnosticSettingsSnapshot,
-    diagnostics::{self, numbered_message, stage},
+    diagnostics::{self, stage},
     model::{DesktopUpdatePackagingKind, ProviderDriverConfig, ProviderInstanceConfig},
 };
 use doot_provider_api::{ProviderAuthStatus, ProviderStatus};
-use tauri::{AppHandle, Manager, State, WebviewWindow};
-use tauri_plugin_dialog::{DialogExt, FilePath};
-use tokio::sync::oneshot;
+use tauri::{AppHandle, Manager, State};
 use uuid::Uuid;
 
 use crate::{
+    command_entry::{HostCommandError, HostResult, MainWindow},
+    dialog_ipc::pick_save_file_path,
     fs_atomic::rename_with_retry,
     local_logs::LocalLogs,
     secrets::InstanceSecretStore,
     settings::{DesktopSettings, LanguagePreference, SettingsStore, ThemePreference},
-    startup::require_main_window,
     updater::packaging::detect_packaging,
 };
 
@@ -145,12 +144,11 @@ pub(crate) fn summarize_provider_status(status: &ProviderStatus) -> DiagnosticPr
 /// Generates an in-memory redacted diagnostic bundle preview and caches its exact `.zip` bytes for export.
 #[tauri::command]
 pub async fn shell_preview_diagnostic_bundle(
-    window: WebviewWindow,
+    main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     cache: State<'_, DiagnosticBundlePreviewCache>,
-) -> Result<DiagnosticBundlePreview, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    let built = build_host_diagnostic_bundle(window.app_handle(), runtime.inner()).await?;
+) -> HostResult<DiagnosticBundlePreview> {
+    let built = build_host_diagnostic_bundle(main.app_handle(), runtime.inner()).await?;
     let preview = built.preview.clone();
     cache.store(built);
     Ok(preview)
@@ -159,15 +157,14 @@ pub async fn shell_preview_diagnostic_bundle(
 /// Prompts for a native Save path and atomically writes the exact previewed redacted diagnostic `.zip` offline.
 #[tauri::command]
 pub async fn shell_export_diagnostic_bundle(
-    window: WebviewWindow,
+    main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     cache: State<'_, DiagnosticBundlePreviewCache>,
-) -> Result<DiagnosticBundleExportResult, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<DiagnosticBundleExportResult> {
     let (preview, zip_bytes) = match cache.snapshot() {
         Some(cached) => cached,
         None => {
-            let built = build_host_diagnostic_bundle(window.app_handle(), runtime.inner()).await?;
+            let built = build_host_diagnostic_bundle(main.app_handle(), runtime.inner()).await?;
             let preview = built.preview.clone();
             let bytes = built.zip_bytes.clone();
             cache.store(built);
@@ -175,24 +172,17 @@ pub async fn shell_export_diagnostic_bundle(
         }
     };
 
-    let (tx, rx) = oneshot::channel();
-    window
-        .app_handle()
-        .dialog()
-        .file()
-        .set_parent(&window)
-        .set_file_name(&preview.suggested_file_name)
-        .add_filter("ZIP Archive", &["zip"])
-        .save_file(move |selection| {
-            let _ = tx.send(selection);
-        });
+    let target_path = pick_save_file_path(
+        &main,
+        &preview.suggested_file_name,
+        "ZIP Archive",
+        &["zip"],
+        stage::DIAGNOSTICS,
+        "无法读取诊断包保存路径",
+    )
+    .await?;
 
-    let selection = rx.await.map_err(|_| {
-        let error_id = diagnostics::failure(stage::DIAGNOSTICS, "无法读取诊断包保存路径");
-        numbered_message("无法读取诊断包保存路径", error_id)
-    })?;
-
-    let Some(FilePath::Path(target_path)) = selection else {
+    let Some(target_path) = target_path else {
         return Ok(DiagnosticBundleExportResult {
             saved: false,
             file_path: None,
@@ -208,14 +198,17 @@ pub async fn shell_export_diagnostic_bundle(
     tokio::task::spawn_blocking(move || write_zip_atomically(&write_target, &zip_bytes))
         .await
         .map_err(|_| {
-            let error_id = diagnostics::failure(stage::DIAGNOSTICS, "诊断包写入任务异常中止");
-            numbered_message("无法保存诊断包", error_id)
+            HostCommandError::host_with_message(
+                stage::DIAGNOSTICS,
+                "诊断包写入任务异常中止",
+                "无法保存诊断包",
+            )
         })?
         .map_err(|_| {
-            let error_id = diagnostics::failure(stage::DIAGNOSTICS, "无法将诊断包写入目标路径");
-            numbered_message(
+            HostCommandError::host_with_message(
+                stage::DIAGNOSTICS,
+                "无法将诊断包写入目标路径",
                 "无法将诊断包写入所选位置，请检查目录写入权限后重试",
-                error_id,
             )
         })?;
 
@@ -231,11 +224,18 @@ pub async fn shell_export_diagnostic_bundle(
     })
 }
 
+crate::define_command_fragment!(
+    pub(crate) const COMMAND_FRAGMENT = "diagnostics_bundle" => [
+        shell_preview_diagnostic_bundle,
+        shell_export_diagnostic_bundle,
+    ]
+);
+
 /// Collects host state + transient secrets and executes `DiagnosticBundleBuilder::build` off the async executor.
 async fn build_host_diagnostic_bundle(
     app: &AppHandle,
     runtime: &AgentRuntime,
-) -> Result<BuiltDiagnosticBundle, String> {
+) -> HostResult<BuiltDiagnosticBundle> {
     // Flush active buffered diagnostic records to disk before reading rotated logs.
     log::logger().flush();
 
@@ -301,13 +301,13 @@ async fn build_host_diagnostic_bundle(
     tokio::task::spawn_blocking(move || DiagnosticBundleBuilder::build(input))
         .await
         .map_err(|_| {
-            let error_id = diagnostics::failure(stage::DIAGNOSTICS, "诊断包构建任务异常中止");
-            numbered_message("无法生成诊断包", error_id)
+            HostCommandError::host_with_message(
+                stage::DIAGNOSTICS,
+                "诊断包构建任务异常中止",
+                "无法生成诊断包",
+            )
         })?
-        .map_err(|error| {
-            let error_id = diagnostics::failure(stage::DIAGNOSTICS, error.summary());
-            numbered_message(error.summary(), error_id)
-        })
+        .map_err(|error| HostCommandError::host(stage::DIAGNOSTICS, error.summary()))
 }
 
 /// Atomically writes `bytes` to `target` via a sibling `.tmp` file, `sync_all`, and retried rename.

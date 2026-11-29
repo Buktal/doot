@@ -26,6 +26,7 @@ use uuid::Uuid;
 
 use crate::{
     codex_auth_watcher::CodexAuthWatcher,
+    command_entry::{HostCommandError, HostResult, MainWindow},
     exit,
     ipc::IpcSubscriptions,
     local_logs::LocalLogs,
@@ -34,6 +35,7 @@ use crate::{
     secrets::InstanceSecretStore,
     settings::{PendingSettings, SettingsStore},
     shell_ipc,
+    terminal_ipc::TerminalSubscriptions,
     window_state::{
         MIN_HEIGHT, MIN_WIDTH, attach_window_state_listener, available_monitor_rects,
         resolve_window_placement,
@@ -222,6 +224,7 @@ fn create_main_window(
     app.manage(resolver);
     app.manage(runtime);
     app.manage(IpcSubscriptions::default());
+    app.manage(TerminalSubscriptions::default());
     #[cfg(target_os = "macos")]
     install_macos_menu(app);
 
@@ -532,11 +535,13 @@ pub(crate) fn focus_main_window(app: &AppHandle) {
 
 /// Acknowledges the first React render and its round trip to the desktop host.
 #[tauri::command]
-pub fn main_window_ready(window: WebviewWindow) -> Result<(), &'static str> {
-    require_main_window(&window)?;
-    let app = window.app_handle();
+pub fn main_window_ready(main: MainWindow) -> HostResult<()> {
+    let app = main.app_handle();
     let startup = app.state::<Startup>();
-    if startup.mark_ready()? {
+    if startup
+        .mark_ready()
+        .map_err(|summary| HostCommandError::host(stage::STARTUP, summary))?
+    {
         diagnostics::info(stage::READY, "首屏已就绪");
         if startup.pending_activation.swap(false, Ordering::AcqRel) {
             focus_main_window(app);
@@ -560,9 +565,8 @@ pub fn main_window_ready(window: WebviewWindow) -> Result<(), &'static str> {
 
 /// Records a UI failure without retaining exception data from scripts or React.
 #[tauri::command]
-pub fn report_ui_failure(window: WebviewWindow, kind: UiFailure) -> Result<Uuid, &'static str> {
-    require_main_window(&window)?;
-    let app = window.app_handle();
+pub fn report_ui_failure(main: MainWindow, kind: UiFailure) -> HostResult<Uuid> {
+    let app = main.app_handle();
     let summary = match kind {
         UiFailure::Render => "Doot 界面渲染失败",
         UiFailure::Recoverable => "Doot 界面从渲染异常中恢复",
@@ -575,17 +579,18 @@ pub fn report_ui_failure(window: WebviewWindow, kind: UiFailure) -> Result<Uuid,
             phase: "界面渲染",
             summary,
         };
-        return fail_after_ready(app, notice).ok_or("Doot 已报告界面失败");
+        return fail_after_ready(app, notice)
+            .ok_or_else(|| HostCommandError::host(stage::UI, "Doot 已报告界面失败"));
     }
     Ok(diagnostics::failure(stage::UI, summary))
 }
 
-// Limits desktop shell, lifecycle, and runtime IPC to the application's main WebView.
-pub(crate) fn require_main_window(window: &WebviewWindow) -> Result<(), &'static str> {
-    (window.label() == MAIN_WINDOW)
-        .then_some(())
-        .ok_or("仅主窗口允许调用该宿主能力")
-}
+crate::define_command_fragment!(
+    pub(crate) const COMMAND_FRAGMENT = "startup" => [
+        main_window_ready,
+        report_ui_failure,
+    ]
+);
 
 // Permits only same-origin Tauri bundle navigations (plus the configured Vite dev server in debug builds).
 pub(crate) fn is_allowed_webview_navigation(url: &tauri::Url, is_dev: bool) -> bool {

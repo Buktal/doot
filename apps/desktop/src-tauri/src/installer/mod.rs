@@ -16,11 +16,12 @@ use std::{
 };
 
 use doot_agent_runtime::{AgentRuntime, diagnostics, diagnostics::stage};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
+    command_entry::{HostCommandError, HostResult, MainWindow},
     settings::SettingsStore,
-    startup::{MAIN_WINDOW, require_main_window},
+    startup::MAIN_WINDOW,
 };
 
 use self::{
@@ -182,82 +183,119 @@ fn resolve_instance_binary(
 /// Inspects current CLI detection, upgrade source classification, and recommended action for a built-in provider.
 #[tauri::command]
 pub async fn inspect_provider_install_plan(
-    window: WebviewWindow,
+    main: MainWindow,
     driver: String,
     instance_id: Option<String>,
-) -> Result<InstallPlan, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    let builtin = BuiltinDriver::parse(&driver)?;
-    let (normalized_id, configured_binary) =
-        resolve_instance_binary(window.app_handle(), builtin, instance_id.as_deref())?;
+) -> HostResult<InstallPlan> {
+    let builtin = BuiltinDriver::parse(&driver).map_err(|msg| {
+        HostCommandError::host_with_message(stage::PROVIDER, "不支持的内置 Provider 类型", msg)
+    })?;
+    let (normalized_id, configured_binary) = resolve_instance_binary(
+        main.app_handle(),
+        builtin,
+        instance_id.as_deref(),
+    )
+    .map_err(|msg| {
+        HostCommandError::host_with_message(stage::PROVIDER, "解析 Provider 安装实例失败", msg)
+    })?;
     tokio::task::spawn_blocking(move || {
         inspect_install_plan(builtin, normalized_id, configured_binary.as_deref())
     })
     .await
-    .map_err(|err| format!("探测安装状态失败：{err}"))
+    .map_err(|err| {
+        HostCommandError::host_with_message(
+            stage::PROVIDER,
+            "探测 Provider 安装状态失败",
+            format!("探测安装状态失败：{err}"),
+        )
+    })
 }
 
 /// Enqueues an official one-click installation task on the global serial installer queue.
 #[tauri::command]
 pub fn start_provider_install(
-    window: WebviewWindow,
+    main: MainWindow,
     installer: State<'_, InstallerManager>,
     driver: String,
     instance_id: Option<String>,
-) -> Result<InstallTaskHandle, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    let app = window.app_handle();
+) -> HostResult<InstallTaskHandle> {
+    let app = main.app_handle();
     installer.ensure_wired(app);
-    let builtin = BuiltinDriver::parse(&driver)?;
+    let builtin = BuiltinDriver::parse(&driver).map_err(|msg| {
+        HostCommandError::host_with_message(stage::PROVIDER, "不支持的内置 Provider 类型", msg)
+    })?;
     let (normalized_id, configured_binary) =
-        resolve_instance_binary(app, builtin, instance_id.as_deref())?;
-    installer.engine.enqueue(
-        builtin,
-        normalized_id,
-        InstallAction::Install,
-        configured_binary,
-    )
+        resolve_instance_binary(app, builtin, instance_id.as_deref()).map_err(|msg| {
+            HostCommandError::host_with_message(stage::PROVIDER, "解析 Provider 安装实例失败", msg)
+        })?;
+    installer
+        .engine
+        .enqueue(
+            builtin,
+            normalized_id,
+            InstallAction::Install,
+            configured_binary,
+        )
+        .map_err(|msg| {
+            HostCommandError::host_with_message(stage::PROVIDER, "创建 Provider 安装任务失败", msg)
+        })
 }
 
 /// Enqueues a high-confidence in-place upgrade task on the global serial installer queue.
 #[tauri::command]
 pub fn start_provider_upgrade(
-    window: WebviewWindow,
+    main: MainWindow,
     installer: State<'_, InstallerManager>,
     driver: String,
     instance_id: Option<String>,
-) -> Result<InstallTaskHandle, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    let app = window.app_handle();
+) -> HostResult<InstallTaskHandle> {
+    let app = main.app_handle();
     installer.ensure_wired(app);
-    let builtin = BuiltinDriver::parse(&driver)?;
+    let builtin = BuiltinDriver::parse(&driver).map_err(|msg| {
+        HostCommandError::host_with_message(stage::PROVIDER, "不支持的内置 Provider 类型", msg)
+    })?;
     let (normalized_id, configured_binary) =
-        resolve_instance_binary(app, builtin, instance_id.as_deref())?;
-    installer.engine.enqueue(
-        builtin,
-        normalized_id,
-        InstallAction::Upgrade,
-        configured_binary,
-    )
+        resolve_instance_binary(app, builtin, instance_id.as_deref()).map_err(|msg| {
+            HostCommandError::host_with_message(stage::PROVIDER, "解析 Provider 安装实例失败", msg)
+        })?;
+    installer
+        .engine
+        .enqueue(
+            builtin,
+            normalized_id,
+            InstallAction::Upgrade,
+            configured_binary,
+        )
+        .map_err(|msg| {
+            HostCommandError::host_with_message(stage::PROVIDER, "创建 Provider 升级任务失败", msg)
+        })
 }
 
 /// Cancels a queued or active installer task by ID, terminating its process tree when active.
 #[tauri::command]
 pub fn cancel_provider_install(
-    window: WebviewWindow,
+    _main: MainWindow,
     installer: State<'_, InstallerManager>,
     task_id: String,
-) -> Result<bool, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<bool> {
     Ok(installer.engine.cancel(task_id.trim()))
 }
 
 /// Returns the current global installer queue snapshot and bounded 64 KiB log tail.
 #[tauri::command]
 pub fn get_provider_install_status(
-    window: WebviewWindow,
+    _main: MainWindow,
     installer: State<'_, InstallerManager>,
-) -> Result<InstallerSnapshot, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<InstallerSnapshot> {
     Ok(installer.engine.snapshot())
 }
+
+crate::define_command_fragment!(
+    pub(crate) const COMMAND_FRAGMENT = "installer" => [
+        inspect_provider_install_plan,
+        start_provider_install,
+        start_provider_upgrade,
+        cancel_provider_install,
+        get_provider_install_status,
+    ]
+);

@@ -11,17 +11,19 @@ pub use doot_agent_runtime::host_contracts::{
     ANTIGRAVITY_AUTH_EVENT, AntigravityAuthEventPayload, AntigravityLoginStartResult,
 };
 use doot_agent_runtime::{
-    AgentRuntime, diagnostics,
+    AgentRuntime,
+    diagnostics::stage,
     model::{
         ProviderAuthStatus, ProviderCatalogSnapshot, ProviderInstanceResolver, ProviderSettings,
     },
 };
-use tauri::{Emitter, Manager, State, WebviewWindow};
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
+    command_entry::{HostCommandError, HostResult, MainWindow},
     provider_instances::DesktopInstanceResolver,
-    startup::{MAIN_WINDOW, require_main_window},
+    startup::MAIN_WINDOW,
 };
 
 /// Managed host state supervising active Antigravity OAuth login subprocesses.
@@ -87,18 +89,23 @@ fn resolve_antigravity_settings(
 /// and forwards live lifecycle events to the main window via `doot://antigravity-auth-event`.
 #[tauri::command]
 pub async fn antigravity_start_login(
-    window: WebviewWindow,
+    main: MainWindow,
     manager: State<'_, AntigravityAuthManager>,
     instance_id: String,
-) -> Result<AntigravityLoginStartResult, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    let app = window.app_handle().clone();
+) -> HostResult<AntigravityLoginStartResult> {
+    let app = main.app_handle().clone();
     let resolver = app.state::<Arc<DesktopInstanceResolver>>();
-    let settings = resolve_antigravity_settings(resolver.inner().as_ref(), &instance_id)?;
+    let settings =
+        resolve_antigravity_settings(resolver.inner().as_ref(), &instance_id).map_err(|msg| {
+            HostCommandError::host_with_message(stage::PROVIDER, "Antigravity 实例解析失败", msg)
+        })?;
 
     let mut rx = manager
         .controller
-        .start_login(settings, AntigravityLoginTimeouts::default())?;
+        .start_login(settings, AntigravityLoginTimeouts::default())
+        .map_err(|msg| {
+            HostCommandError::host_with_message(stage::PROVIDER, "启动 Antigravity 登录失败", msg)
+        })?;
 
     let target_instance_id = instance_id.clone();
     tauri::async_runtime::spawn(async move {
@@ -126,26 +133,29 @@ pub async fn antigravity_start_login(
 /// Cancels an active Antigravity login flow for `instance_id` and terminates its subprocess tree.
 #[tauri::command]
 pub fn antigravity_cancel_login(
-    window: WebviewWindow,
+    _main: MainWindow,
     manager: State<'_, AntigravityAuthManager>,
     instance_id: String,
-) -> Result<bool, String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<bool> {
     Ok(manager.controller.cancel_login(&instance_id))
 }
 
 /// Logs out an Antigravity instance by clearing its isolated OAuth credentials and invalidating caches.
 #[tauri::command]
 pub async fn antigravity_logout(
-    window: WebviewWindow,
+    main: MainWindow,
     manager: State<'_, AntigravityAuthManager>,
     instance_id: String,
-) -> Result<ProviderAuthStatus, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    let app = window.app_handle();
+) -> HostResult<ProviderAuthStatus> {
+    let app = main.app_handle();
     let resolver = app.state::<Arc<DesktopInstanceResolver>>();
-    let settings = resolve_antigravity_settings(resolver.inner().as_ref(), &instance_id)?;
-    let status = manager.controller.logout(&settings)?;
+    let settings =
+        resolve_antigravity_settings(resolver.inner().as_ref(), &instance_id).map_err(|msg| {
+            HostCommandError::host_with_message(stage::PROVIDER, "Antigravity 实例解析失败", msg)
+        })?;
+    let status = manager.controller.logout(&settings).map_err(|msg| {
+        HostCommandError::host_with_message(stage::PROVIDER, "退出 Antigravity 登录失败", msg)
+    })?;
     if let Some(runtime) = app.try_state::<AgentRuntime>() {
         runtime
             .invalidate_provider_catalog(Some(&instance_id))
@@ -158,25 +168,33 @@ pub async fn antigravity_logout(
 /// by clearing its profile disk cache and forcing a live runtime catalog probe.
 #[tauri::command]
 pub async fn antigravity_refresh_models(
-    window: WebviewWindow,
+    main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     instance_id: String,
     workspace_path: PathBuf,
-) -> Result<ProviderCatalogSnapshot, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    let app = window.app_handle();
+) -> HostResult<ProviderCatalogSnapshot> {
+    let app = main.app_handle();
     let resolver = app.state::<Arc<DesktopInstanceResolver>>();
-    let settings = resolve_antigravity_settings(resolver.inner().as_ref(), &instance_id)?;
+    let settings =
+        resolve_antigravity_settings(resolver.inner().as_ref(), &instance_id).map_err(|msg| {
+            HostCommandError::host_with_message(stage::PROVIDER, "Antigravity 实例解析失败", msg)
+        })?;
     let profile_dir = antigravity::resolve_profile_dir(&settings);
     antigravity::invalidate_model_catalog_cache(&profile_dir);
     runtime
         .list_instance_catalog(&instance_id, workspace_path, true)
         .await
-        .map_err(|error| {
-            let id = diagnostics::failure(diagnostics::stage::RUNTIME, error.summary());
-            diagnostics::numbered_message(error, id)
-        })
+        .map_err(HostCommandError::from)
 }
+
+crate::define_command_fragment!(
+    pub(crate) const COMMAND_FRAGMENT = "antigravity_auth" => [
+        antigravity_start_login,
+        antigravity_cancel_login,
+        antigravity_logout,
+        antigravity_refresh_models,
+    ]
+);
 
 /// Helper invoked at startup to clean orphaned Antigravity per-run temp directories.
 pub fn sweep_startup_temp_dirs(data_dir: &std::path::Path) {

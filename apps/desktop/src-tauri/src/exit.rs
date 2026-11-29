@@ -16,15 +16,17 @@ use doot_agent_runtime::{
     diagnostics::stage,
     model::{ReconciledTurn, RuntimeExitSummary, UnsavedFileBufferSummary},
 };
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{
     antigravity_auth::AntigravityAuthManager,
     codex_auth_watcher::CodexAuthWatcher,
+    command_entry::{HostResult, MainWindow},
     installer::InstallerManager,
     ipc::IpcSubscriptions,
     run_marker::RunMarker,
-    startup::{MAIN_WINDOW, Startup, focus_main_window, require_main_window},
+    startup::{MAIN_WINDOW, Startup, focus_main_window},
+    terminal_ipc::TerminalSubscriptions,
     window_state::persist_current_window_state,
 };
 
@@ -372,6 +374,9 @@ pub(crate) async fn settle_and_reclaim_host_resources(app: &AppHandle) {
     if let Some(subscriptions) = app.try_state::<IpcSubscriptions>() {
         subscriptions.cancel_all();
     }
+    if let Some(terminal_subscriptions) = app.try_state::<TerminalSubscriptions>() {
+        terminal_subscriptions.cancel_all();
+    }
     if let Some(auth_manager) = app.try_state::<AntigravityAuthManager>() {
         auth_manager.cancel_all();
     }
@@ -415,40 +420,32 @@ pub fn finalize_on_host_exit(app: &AppHandle) {
 
 /// Initiates the unified exit barrier from explicit UI actions or `Mod+Q`.
 #[tauri::command]
-pub fn shell_request_exit(window: WebviewWindow) -> Result<(), &'static str> {
-    require_main_window(&window)?;
-    request_exit(window.app_handle());
+pub fn shell_request_exit(main: MainWindow) -> HostResult<()> {
+    request_exit(main.app_handle());
     Ok(())
 }
 
 /// Dismisses an active exit confirmation prompt so the user stays in the workbench.
 #[tauri::command]
-pub fn shell_cancel_exit(window: WebviewWindow) -> Result<(), &'static str> {
-    require_main_window(&window)?;
-    window
-        .app_handle()
-        .state::<ExitCoordinator>()
-        .cancel_prompt();
+pub fn shell_cancel_exit(main: MainWindow) -> HostResult<()> {
+    main.app_handle().state::<ExitCoordinator>().cancel_prompt();
     Ok(())
 }
 
 /// Confirms exit from the confirmation dialog and starts bounded 15-second shutdown.
 #[tauri::command]
-pub fn shell_confirm_exit(window: WebviewWindow) -> Result<(), &'static str> {
-    require_main_window(&window)?;
-    execute_shutdown(window.app_handle().clone());
+pub fn shell_confirm_exit(main: MainWindow) -> HostResult<()> {
+    execute_shutdown(main.app_handle().clone());
     Ok(())
 }
 
 /// Synchronizes the main window's bounded list of unsaved editor buffers into the host exit and update barriers.
 #[tauri::command]
 pub fn shell_sync_unsaved_buffers(
-    window: WebviewWindow,
+    main: MainWindow,
     files: Vec<UnsavedFileBufferSummary>,
-) -> Result<(), &'static str> {
-    require_main_window(&window)?;
-    window
-        .app_handle()
+) -> HostResult<()> {
+    main.app_handle()
         .state::<ExitCoordinator>()
         .set_unsaved_files(files);
     Ok(())
@@ -456,14 +453,23 @@ pub fn shell_sync_unsaved_buffers(
 
 /// Returns turns reconciled from unfinished states to `interrupted` when this run opened SQLite.
 #[tauri::command]
-pub fn shell_startup_recovery(window: WebviewWindow) -> Result<Vec<ReconciledTurn>, &'static str> {
-    require_main_window(&window)?;
-    let app = window.app_handle();
+pub fn shell_startup_recovery(main: MainWindow) -> HostResult<Vec<ReconciledTurn>> {
+    let app = main.app_handle();
     Ok(app
         .try_state::<AgentRuntime>()
         .map(|runtime| runtime.reconciled_turns())
         .unwrap_or_default())
 }
+
+crate::define_command_fragment!(
+    pub(crate) const COMMAND_FRAGMENT = "exit" => [
+        shell_request_exit,
+        shell_cancel_exit,
+        shell_confirm_exit,
+        shell_sync_unsaved_buffers,
+        shell_startup_recovery,
+    ]
+);
 
 #[cfg(test)]
 mod tests {

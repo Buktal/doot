@@ -1,4 +1,4 @@
-//! Exposes desktop shell IPC commands for settings, host metadata, local logs, executable picking, allowlisted provider docs, and controlled external URLs.
+//! Exposes desktop shell IPC commands for settings, host metadata, local logs, allowlisted provider docs, and controlled external URLs.
 //! Also provides first-frame theme helpers shared with window creation in startup.rs.
 
 use std::sync::Arc;
@@ -7,20 +7,17 @@ pub use doot_agent_runtime::host_contracts::{
     DesktopSettingsPatch, HostInfo, HostPlatform, ProviderDefaultsPatch, ProviderPathPatch,
 };
 use doot_agent_runtime::{
-    AgentRuntime, model::TerminalShellInfo, normalize_terminal_shell_input, resolve_terminal_shell,
-    strip_outer_quotes,
+    AgentRuntime, diagnostics::stage, model::TerminalShellInfo, normalize_terminal_shell_input,
+    resolve_terminal_shell, strip_outer_quotes,
 };
-use tauri::{Manager, State, Theme, WebviewWindow, window::Color};
-use tauri_plugin_dialog::{DialogExt, FilePath};
+use tauri::{Manager, State, Theme, window::Color};
 use tauri_plugin_opener::OpenerExt;
-use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use crate::{
-    ipc::ipc_error,
+    command_entry::{HostCommandError, HostResult, MainWindow},
     local_logs::LocalLogs,
     settings::{DesktopSettings, SettingsStore, ThemePreference},
-    startup::require_main_window,
 };
 
 // Matches --sidebar tokens in apps/desktop/ui/App.css (#f0f0f0 light / #202020 dark) for zero-flash window creation.
@@ -29,26 +26,26 @@ const DARK_SHELL_BG: Color = Color(32, 32, 32, 255);
 
 /// Returns the current persisted desktop shell settings to the main WebView.
 #[tauri::command]
-pub fn shell_get_settings(window: WebviewWindow) -> Result<DesktopSettings, &'static str> {
-    require_main_window(&window)?;
-    Ok(window.app_handle().state::<Arc<SettingsStore>>().current())
+pub fn shell_get_settings(main: MainWindow) -> HostResult<DesktopSettings> {
+    Ok(main.app_handle().state::<Arc<SettingsStore>>().current())
 }
 
 /// Persists a settings patch atomically and updates the native window theme immediately.
 #[tauri::command]
 pub fn shell_update_settings(
-    window: WebviewWindow,
+    main: MainWindow,
     patch: DesktopSettingsPatch,
-) -> Result<DesktopSettings, &'static str> {
-    require_main_window(&window)?;
-    let (updated, ()) = window
+) -> HostResult<DesktopSettings> {
+    let (updated, ()) = main
         .app_handle()
         .state::<Arc<SettingsStore>>()
         .try_update::<(), crate::settings::SettingsError>(|settings| {
             apply_desktop_settings_patch(settings, patch)
         })
-        .map_err(|error| error.summary())?;
-    let _ = window.set_theme(to_tauri_theme(updated.theme));
+        .map_err(HostCommandError::from)?;
+    let _ = main
+        .webview_window()
+        .set_theme(to_tauri_theme(updated.theme));
     Ok(updated)
 }
 
@@ -91,44 +88,13 @@ fn apply_desktop_settings_patch(
 
 /// Returns resolved default terminal shell precedence info (env override, setting, and auto-detect).
 #[tauri::command]
-pub fn shell_get_terminal_shell_info(
-    window: WebviewWindow,
-) -> Result<TerminalShellInfo, &'static str> {
-    require_main_window(&window)?;
-    let configured = window
+pub fn shell_get_terminal_shell_info(main: MainWindow) -> HostResult<TerminalShellInfo> {
+    let configured = main
         .app_handle()
         .state::<Arc<SettingsStore>>()
         .current()
         .terminal_shell;
     Ok(resolve_terminal_shell(configured.as_deref()))
-}
-
-/// Opens a native single-file dialog with optional Windows executable filters and returns the selected path.
-async fn pick_single_executable_file(
-    window: &WebviewWindow,
-    #[cfg_attr(not(target_os = "windows"), allow(unused_variables))] filter_label: &str,
-    #[cfg_attr(not(target_os = "windows"), allow(unused_variables))] extensions: &[&str],
-) -> Result<Option<String>, &'static str> {
-    let (tx, rx) = oneshot::channel();
-    let dialog = window.app_handle().dialog().file().set_parent(window);
-    #[cfg(target_os = "windows")]
-    let dialog = dialog
-        .add_filter(filter_label, extensions)
-        .add_filter("All Files", &["*"]);
-    dialog.pick_file(move |selection| {
-        let _ = tx.send(selection);
-    });
-    let selection = rx.await.map_err(|_| "无法读取文件选择结果")?;
-    Ok(selection.and_then(file_path_to_string))
-}
-
-/// Opens a native single-file dialog so the user can pick a custom terminal shell executable.
-#[tauri::command]
-pub async fn shell_pick_terminal_shell(
-    window: WebviewWindow,
-) -> Result<Option<String>, &'static str> {
-    require_main_window(&window)?;
-    pick_single_executable_file(&window, "Shell Executable", &["exe", "cmd", "bat"]).await
 }
 
 /// Normalizes and applies a single provider executable path patch onto the matching provider instance.
@@ -174,9 +140,8 @@ fn apply_provider_defaults_patch(settings: &mut DesktopSettings, patch: Provider
 
 /// Returns application version, runtime OS identifier, and the writable log directory if available.
 #[tauri::command]
-pub fn shell_host_info(window: WebviewWindow) -> Result<HostInfo, &'static str> {
-    require_main_window(&window)?;
-    let app = window.app_handle();
+pub fn shell_host_info(main: MainWindow) -> HostResult<HostInfo> {
+    let app = main.app_handle();
     let log_dir = app
         .state::<LocalLogs>()
         .directory
@@ -191,138 +156,79 @@ pub fn shell_host_info(window: WebviewWindow) -> Result<HostInfo, &'static str> 
 
 /// Opens the host-owned diagnostic log directory in the system file manager.
 #[tauri::command]
-pub fn shell_open_log_dir(window: WebviewWindow) -> Result<(), &'static str> {
-    require_main_window(&window)?;
-    let app = window.app_handle();
+pub fn shell_open_log_dir(main: MainWindow) -> HostResult<()> {
+    let app = main.app_handle();
     let Some(path) = app.state::<LocalLogs>().directory.clone() else {
-        return Err("本地日志目录当前不可用");
+        return Err(HostCommandError::host(
+            stage::LOGGING,
+            "本地日志目录当前不可用",
+        ));
     };
     app.opener()
         .open_path(path.to_string_lossy(), None::<&str>)
-        .map_err(|_| "无法打开本地日志目录")
+        .map_err(|_| HostCommandError::host(stage::LOGGING, "无法打开本地日志目录"))
 }
 
 /// Opens a registered workspace file or directory with the OS default application after enforcing the workspace path boundary.
 #[tauri::command]
 pub async fn shell_open_workspace_path(
-    window: WebviewWindow,
+    main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     workspace_id: Uuid,
     relative_path: String,
-) -> Result<(), String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<()> {
     let canonical = runtime
         .resolve_workspace_entry_path(workspace_id, relative_path)
         .await
-        .map_err(ipc_error)?;
-    window
-        .app_handle()
+        .map_err(HostCommandError::from)?;
+    main.app_handle()
         .opener()
         .open_path(canonical.to_string_lossy(), None::<&str>)
-        .map_err(|_| "无法使用系统默认应用打开该路径".to_string())
+        .map_err(|_| HostCommandError::host(stage::HOST, "无法使用系统默认应用打开该路径"))
 }
 
 /// Reveals a registered workspace file or directory in the OS file manager after enforcing the workspace path boundary.
 #[tauri::command]
 pub async fn shell_reveal_workspace_path(
-    window: WebviewWindow,
+    main: MainWindow,
     runtime: State<'_, AgentRuntime>,
     workspace_id: Uuid,
     relative_path: String,
-) -> Result<(), String> {
-    require_main_window(&window).map_err(str::to_string)?;
+) -> HostResult<()> {
     let canonical = runtime
         .resolve_workspace_entry_path(workspace_id, relative_path)
         .await
-        .map_err(ipc_error)?;
-    window
-        .app_handle()
+        .map_err(HostCommandError::from)?;
+    main.app_handle()
         .opener()
         .reveal_item_in_dir(&canonical)
-        .map_err(|_| "无法在系统文件管理器中定位该路径".to_string())
-}
-
-/// Opens a native single-file dialog so the user can pick a local CLI executable path.
-#[tauri::command]
-pub async fn shell_pick_provider_executable(
-    window: WebviewWindow,
-) -> Result<Option<String>, &'static str> {
-    require_main_window(&window)?;
-    pick_single_executable_file(
-        &window,
-        "CLI Executable",
-        &["exe", "cmd", "bat", "js", "mjs", "cjs"],
-    )
-    .await
-}
-
-/// Opens a native folder dialog so the user can choose or relocate a local workspace directory.
-#[tauri::command]
-pub async fn shell_pick_workspace_directory(
-    window: WebviewWindow,
-) -> Result<Option<String>, &'static str> {
-    require_main_window(&window)?;
-    let (tx, rx) = oneshot::channel();
-    window
-        .app_handle()
-        .dialog()
-        .file()
-        .set_parent(&window)
-        .pick_folder(move |selection| {
-            let _ = tx.send(selection);
-        });
-    let selection = rx.await.map_err(|_| "无法读取目录选择结果")?;
-    Ok(selection.and_then(file_path_to_string))
-}
-
-/// Opens a native multi-file dialog so the user can pick one or more local files to stage as turn attachments.
-#[tauri::command]
-pub async fn shell_pick_attachments(window: WebviewWindow) -> Result<Vec<String>, &'static str> {
-    require_main_window(&window)?;
-    let (tx, rx) = oneshot::channel();
-    window
-        .app_handle()
-        .dialog()
-        .file()
-        .set_parent(&window)
-        .pick_files(move |selection| {
-            let _ = tx.send(selection);
-        });
-    let selection = rx.await.map_err(|_| "无法读取附件文件选择结果")?;
-    Ok(selection
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(file_path_to_string)
-        .collect())
+        .map_err(|_| HostCommandError::host(stage::HOST, "无法在系统文件管理器中定位该路径"))
 }
 
 /// Opens an allowlisted official provider documentation URL in the default system browser.
 #[tauri::command]
-pub fn shell_open_provider_docs(
-    window: WebviewWindow,
-    provider_id: String,
-) -> Result<(), &'static str> {
-    require_main_window(&window)?;
+pub fn shell_open_provider_docs(main: MainWindow, provider_id: String) -> HostResult<()> {
     let Some(url) = allowlisted_provider_docs_url(&provider_id) else {
-        return Err("不支持的 Provider 文档入口");
+        return Err(HostCommandError::host(
+            stage::HOST,
+            "不支持的 Provider 文档入口",
+        ));
     };
-    window
-        .app_handle()
+    main.app_handle()
         .opener()
         .open_url(url, None::<&str>)
-        .map_err(|_| "无法打开官方文档链接")
+        .map_err(|_| HostCommandError::host(stage::HOST, "无法打开官方文档链接"))
 }
 
 /// Validates and opens an external `http:`, `https:`, or `mailto:` URL in the OS default handler.
 #[tauri::command]
-pub fn shell_open_external_url(window: WebviewWindow, url: String) -> Result<(), &'static str> {
-    require_main_window(&window)?;
-    let validated = validate_external_url(&url)?;
-    window
-        .app_handle()
+pub fn shell_open_external_url(main: MainWindow, url: String) -> HostResult<()> {
+    let validated = validate_external_url(&url)
+        .map_err(|summary| HostCommandError::host(stage::HOST, summary))?;
+    main.app_handle()
         .opener()
         .open_url(validated, None::<&str>)
-        .map_err(|_| "无法在系统浏览器中打开外部链接")
+        .map_err(|_| HostCommandError::host(stage::HOST, "无法在系统浏览器中打开外部链接"))
 }
 
 /// Validates that an untrusted URL string uses only `http`, `https`, or `mailto` with a well-formed target.
@@ -361,13 +267,19 @@ fn allowlisted_provider_docs_url(provider_id: &str) -> Option<&'static str> {
     }
 }
 
-/// Converts a desktop dialog file selection into an owned UTF-8 path string.
-fn file_path_to_string(path: FilePath) -> Option<String> {
-    match path {
-        FilePath::Path(path_buf) => Some(path_buf.to_string_lossy().into_owned()),
-        FilePath::Url(_) => None,
-    }
-}
+crate::define_command_fragment!(
+    pub(crate) const COMMAND_FRAGMENT = "shell" => [
+        shell_get_settings,
+        shell_update_settings,
+        shell_get_terminal_shell_info,
+        shell_host_info,
+        shell_open_log_dir,
+        shell_open_provider_docs,
+        shell_open_external_url,
+        shell_open_workspace_path,
+        shell_reveal_workspace_path,
+    ]
+);
 
 /// Converts a Doot theme preference to Tauri's optional native window theme override.
 pub fn to_tauri_theme(preference: ThemePreference) -> Option<Theme> {

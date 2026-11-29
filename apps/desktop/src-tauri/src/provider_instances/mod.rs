@@ -15,6 +15,7 @@ use std::{
 
 use doot_agent_runtime::{
     AgentRuntime,
+    diagnostics::stage,
     model::{
         CreateProviderInstanceInput, MAX_PROVIDER_INSTANCES, ProviderDriverConfig,
         ProviderInstanceConfig, ProviderInstanceResolver, ProviderSettings,
@@ -22,16 +23,16 @@ use doot_agent_runtime::{
         compute_config_fingerprint, is_valid_instance_id, validate_provider_instance_config,
     },
 };
-use tauri::{Manager, WebviewWindow};
+use tauri::Manager;
 
 use self::patches::{
     apply_driver_secret_patches, apply_env_patches, generate_instance_id,
     preserve_driver_secret_refs,
 };
 use crate::{
+    command_entry::{HostCommandError, HostResult, MainWindow},
     secrets::InstanceSecretStore,
     settings::{DesktopSettings, SettingsError, SettingsStore},
-    startup::require_main_window,
 };
 
 /// Host implementation of `ProviderInstanceResolver` backed by `SettingsStore` + `InstanceSecretStore`.
@@ -426,25 +427,23 @@ impl From<SettingsError> for String {
 
 /// Lists all persisted secret-free provider instances for the main WebView.
 #[tauri::command]
-pub fn shell_list_provider_instances(
-    window: WebviewWindow,
-) -> Result<Vec<ProviderInstanceConfig>, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    let store = window.app_handle().state::<Arc<SettingsStore>>();
+pub fn shell_list_provider_instances(main: MainWindow) -> HostResult<Vec<ProviderInstanceConfig>> {
+    let store = main.app_handle().state::<Arc<SettingsStore>>();
     Ok(list_instances(store.inner()))
 }
 
 /// Creates a new provider instance, storing sensitive fields in `InstanceSecretStore`.
 #[tauri::command]
 pub async fn shell_create_provider_instance(
-    window: WebviewWindow,
+    main: MainWindow,
     input: CreateProviderInstanceInput,
-) -> Result<ProviderInstanceConfig, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    let app = window.app_handle();
+) -> HostResult<ProviderInstanceConfig> {
+    let app = main.app_handle();
     let settings = app.state::<Arc<SettingsStore>>();
     let secrets = app.state::<Arc<InstanceSecretStore>>();
-    let created = create_instance(settings.inner(), secrets.inner(), input)?;
+    let created = create_instance(settings.inner(), secrets.inner(), input).map_err(|msg| {
+        HostCommandError::host_with_message(stage::PROVIDER, "创建 Provider 实例失败", msg)
+    })?;
     app.state::<AgentRuntime>()
         .invalidate_provider_catalog(Some(&created.id))
         .await;
@@ -454,14 +453,15 @@ pub async fn shell_create_provider_instance(
 /// Updates an existing provider instance with 3-state secret handling and invalidates its catalog cache.
 #[tauri::command]
 pub async fn shell_update_provider_instance(
-    window: WebviewWindow,
+    main: MainWindow,
     input: UpdateProviderInstanceInput,
-) -> Result<ProviderInstanceConfig, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    let app = window.app_handle();
+) -> HostResult<ProviderInstanceConfig> {
+    let app = main.app_handle();
     let settings = app.state::<Arc<SettingsStore>>();
     let secrets = app.state::<Arc<InstanceSecretStore>>();
-    let updated = update_instance(settings.inner(), secrets.inner(), input)?;
+    let updated = update_instance(settings.inner(), secrets.inner(), input).map_err(|msg| {
+        HostCommandError::host_with_message(stage::PROVIDER, "更新 Provider 实例失败", msg)
+    })?;
     app.state::<AgentRuntime>()
         .invalidate_provider_catalog(Some(&updated.id))
         .await;
@@ -471,14 +471,15 @@ pub async fn shell_update_provider_instance(
 /// Deletes a custom provider instance, removes its owned secret files, and invalidates its catalog cache.
 #[tauri::command]
 pub async fn shell_delete_provider_instance(
-    window: WebviewWindow,
+    main: MainWindow,
     instance_id: String,
-) -> Result<(), String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    let app = window.app_handle();
+) -> HostResult<()> {
+    let app = main.app_handle();
     let settings = app.state::<Arc<SettingsStore>>();
     let secrets = app.state::<Arc<InstanceSecretStore>>();
-    delete_instance(settings.inner(), secrets.inner(), &instance_id)?;
+    delete_instance(settings.inner(), secrets.inner(), &instance_id).map_err(|msg| {
+        HostCommandError::host_with_message(stage::PROVIDER, "删除 Provider 实例失败", msg)
+    })?;
     app.state::<AgentRuntime>()
         .invalidate_provider_catalog(Some(&instance_id))
         .await;
@@ -488,11 +489,10 @@ pub async fn shell_delete_provider_instance(
 /// Sets or clears the default active provider instance identifier in desktop settings.
 #[tauri::command]
 pub fn shell_set_default_provider_instance(
-    window: WebviewWindow,
+    main: MainWindow,
     instance_id: Option<String>,
-) -> Result<DesktopSettings, String> {
-    require_main_window(&window).map_err(str::to_string)?;
-    let settings = window.app_handle().state::<Arc<SettingsStore>>();
+) -> HostResult<DesktopSettings> {
+    let settings = main.app_handle().state::<Arc<SettingsStore>>();
     let normalized = instance_id
         .as_deref()
         .map(str::trim)
@@ -509,4 +509,17 @@ pub fn shell_set_default_provider_instance(
             Ok(())
         })
         .map(|(updated, ())| updated)
+        .map_err(|msg| {
+            HostCommandError::host_with_message(stage::PROVIDER, "设置默认 Provider 实例失败", msg)
+        })
 }
+
+crate::define_command_fragment!(
+    pub(crate) const COMMAND_FRAGMENT = "provider_instances" => [
+        shell_list_provider_instances,
+        shell_create_provider_instance,
+        shell_update_provider_instance,
+        shell_delete_provider_instance,
+        shell_set_default_provider_instance,
+    ]
+);
