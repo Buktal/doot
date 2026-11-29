@@ -30,9 +30,15 @@ jobs:
         run: bunx --no-install biome ci --error-on-warnings --reporter=github
       - name: Check design system tokens
         run: bun run check:design
+      - name: Read Rust toolchain version
+        id: rust-toolchain
+        run: |
+          channel=$(tr -d '\r' < rust-toolchain.toml | sed -n 's/^channel *= *"\([^"]*\)"/\1/p')
+          test -n "$channel"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
-          toolchain: stable
+          toolchain: ${{ steps.rust-toolchain.outputs.channel }}
           components: rustfmt, clippy
       - name: Check Rust formatting
         run: cargo fmt --all --check
@@ -54,4 +60,4 @@ jobs:
       - name: Check Rust lints
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Run Rust tests
-        run: cargo test --locked --workspace
+        run: cargo test --locked --workspace --no-fail-fast

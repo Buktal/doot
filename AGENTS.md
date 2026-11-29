@@ -98,5 +98,6 @@
 
 ## Git 提交信息
 
+- 推送或合入主分支前，运行 `bun run check:ci` 对齐本地与 CI 全量检查（Rust 工具链版本单源在 `rust-toolchain.toml`）。
 - 按 Conventional Commits 写一行 `type: 英文短句`，用正式措辞直接概括主要变更。
 - `type` 取 `feat`、`fix`、`docs`、`refactor`、`test`、`chore`、`style`、`perf`、`build`、`ci`。
