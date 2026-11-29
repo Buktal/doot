@@ -607,6 +607,17 @@ pump();
         .unwrap();
     drop(dropped_mid_flood);
 
+    // Drain `fast_sub` concurrently while the Agent turn runs so the fast observer stays below
+    // the 256 KiB backpressure bound instead of stalling behind the turn and entering `ResyncRequired`.
+    let fast_watcher = tokio::spawn(async move {
+        wait_for_output_contains(
+            &mut fast_sub,
+            "ISOLATION_FLOOD_DONE",
+            Duration::from_secs(15),
+        )
+        .await
+    });
+
     // WHILE the PTY is actively flooding output and overflowing `slow_sub`, run an Agent turn and
     // verify its contiguous timeline projection stream completes promptly without blocking!
     let turn_id = Uuid::new_v4();
@@ -649,13 +660,10 @@ pump();
         TurnStatus::Completed
     );
 
-    // Confirm the fast terminal observer receives the end marker.
-    let fast_out = wait_for_output_contains(
-        &mut fast_sub,
-        "ISOLATION_FLOOD_DONE",
-        Duration::from_secs(15),
-    )
-    .await;
+    // Confirm the concurrent fast terminal observer received the end marker without lagging.
+    let fast_out = fast_watcher
+        .await
+        .expect("fast terminal observer task must not panic");
     assert!(fast_out.contains("ISOLATION_FLOOD_DONE"));
 
     // Confirm the unread slow subscriber received `ResyncRequired` (> 256 KiB) and recovers cleanly via re-attach.
@@ -687,7 +695,6 @@ pump();
     assert!(!resynced.snapshot.scrollback.contains('\u{FFFD}'));
 
     drop(resynced);
-    drop(fast_sub);
     drop(slow_sub);
     drop(thread_sub);
     runtime.shutdown().await;
