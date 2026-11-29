@@ -8,18 +8,36 @@ use doot_agent_runtime::{
     model::{CreateThread, ThreadChange, Turn},
 };
 use doot_provider_api::{
-    Interaction, InteractionReply, PermissionMode, ProviderAdapter, ProviderSettings,
-    ProviderStatus, QuestionAnswer, TurnStatus,
+    Interaction, InteractionReply, PermissionMode, ProviderAdapter, ProviderInstanceResolver,
+    ProviderSettings, ProviderStatus, QuestionAnswer, TurnStatus,
 };
 use tokio::time::timeout;
 use uuid::Uuid;
 
 // Reopens a database right after the previous runtime was dropped: detached background tasks may
 // still hold the runtime's file lock for a few milliseconds, so retry `DatabaseInUse` briefly.
-async fn reopen_runtime(database: &Path, adapter: Arc<dyn ProviderAdapter>) -> AgentRuntime {
+pub async fn reopen_runtime(database: &Path, adapter: Arc<dyn ProviderAdapter>) -> AgentRuntime {
+    reopen_with(|| AgentRuntime::open(database, [adapter.clone()])).await
+}
+
+// Reopens a database with a custom provider instance resolver, retrying transient `DatabaseInUse`.
+pub async fn reopen_runtime_with_resolver(
+    database: &Path,
+    adapter: Arc<dyn ProviderAdapter>,
+    resolver: Arc<dyn ProviderInstanceResolver>,
+) -> AgentRuntime {
+    reopen_with(|| AgentRuntime::open_with_resolver(database, [adapter.clone()], resolver.clone()))
+        .await
+}
+
+// Retries opening an AgentRuntime while a just-dropped instance finishes releasing its lock file.
+async fn reopen_with<F>(mut open: F) -> AgentRuntime
+where
+    F: FnMut() -> Result<AgentRuntime, RuntimeError>,
+{
     let mut attempts = 0;
     loop {
-        match AgentRuntime::open(database, [adapter.clone()]) {
+        match open() {
             Ok(runtime) => return runtime,
             Err(RuntimeError::DatabaseInUse) if attempts < 100 => {
                 attempts += 1;

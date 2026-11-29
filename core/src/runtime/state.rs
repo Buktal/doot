@@ -11,7 +11,10 @@ use doot_provider_api::{
     PermissionMode, ProviderAdapter, ProviderCapabilities, ProviderCommand,
     ProviderInstanceResolver, ProviderSettings, SessionContext, TurnInput,
 };
-use tokio::sync::{Mutex, broadcast, mpsc, watch};
+use tokio::{
+    sync::{Mutex, broadcast, mpsc, watch},
+    task::AbortHandle,
+};
 use uuid::Uuid;
 
 use crate::{
@@ -67,6 +70,7 @@ pub(super) struct State {
     pub last_quota_status: Option<StorageQuotaStatus>,
     pub connections: HashMap<Uuid, Connection>,
     pub live_turns: HashMap<Uuid, LiveTurnState>,
+    pub live_turn_timers: HashMap<Uuid, LiveTurnTimers>,
     pub write_leases: WriteLeaseRegistry,
     pub catalog_cache: ProviderCatalogCache,
     pub thread_seqs: HashMap<Uuid, i64>,
@@ -95,6 +99,46 @@ pub(super) struct Connection {
     pub needs_restart: bool,
 }
 
+/// Bounded two-slot abort handle tracker for one thread's active streaming batch and checkpoint timers.
+#[derive(Default)]
+pub(super) struct LiveTurnTimers {
+    pub batch: Option<AbortHandle>,
+    pub checkpoint: Option<AbortHandle>,
+}
+
+impl LiveTurnTimers {
+    /// Replaces and aborts any previously armed batch timer handle.
+    pub(super) fn set_batch(&mut self, handle: AbortHandle) {
+        if let Some(previous) = self.batch.replace(handle) {
+            previous.abort();
+        }
+    }
+
+    /// Replaces and aborts any previously armed checkpoint timer handle.
+    pub(super) fn set_checkpoint(&mut self, handle: AbortHandle) {
+        if let Some(previous) = self.checkpoint.replace(handle) {
+            previous.abort();
+        }
+    }
+
+    /// Aborts both active timer handles when a turn settles, is deleted, or shuts down.
+    pub(super) fn abort_all(&mut self) {
+        if let Some(handle) = self.batch.take() {
+            handle.abort();
+        }
+        if let Some(handle) = self.checkpoint.take() {
+            handle.abort();
+        }
+    }
+}
+
+impl Drop for State {
+    /// Aborts any pending streaming timers when runtime state drops so detached tasks do not outlive the store lock.
+    fn drop(&mut self) {
+        self.abort_all_live_turn_timers();
+    }
+}
+
 /// Active turn identifier and lifecycle state tracked on a live connection.
 #[derive(Clone, Copy)]
 pub(super) struct ActiveTurn {
@@ -103,6 +147,20 @@ pub(super) struct ActiveTurn {
 }
 
 impl State {
+    /// Aborts and removes any pending streaming timers armed for `thread_id`.
+    pub(super) fn abort_live_turn_timers(&mut self, thread_id: Uuid) {
+        if let Some(mut timers) = self.live_turn_timers.remove(&thread_id) {
+            timers.abort_all();
+        }
+    }
+
+    /// Aborts and clears all pending streaming timers across all threads.
+    pub(super) fn abort_all_live_turn_timers(&mut self) {
+        for (_, mut timers) in self.live_turn_timers.drain() {
+            timers.abort_all();
+        }
+    }
+
     /// Rejects mutating operations once runtime shutdown has begun.
     pub(super) fn ensure_not_shutting_down(&self) -> Result<(), RuntimeError> {
         if self.shutting_down {
@@ -287,6 +345,7 @@ impl State {
         }
         if status.is_terminal() {
             self.live_turns.remove(&thread_id);
+            self.abort_live_turn_timers(thread_id);
         }
         if let Some(connection) = self.connections.get_mut(&thread_id) {
             connection.turn =

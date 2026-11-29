@@ -23,7 +23,9 @@ use doot_provider_api::{
     ProviderSettings, ResolvedProviderInstance, ResolvedRuntimeContext, ToolCallStatus, ToolKind,
     TurnStatus,
 };
-use doot_runtime_testing::{crash_scenarios, next_change, protocol_round_trip, send_complete};
+use doot_runtime_testing::{
+    crash_scenarios, next_change, protocol_round_trip, reopen_runtime_with_resolver, send_complete,
+};
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -909,7 +911,7 @@ async fn generic_acp_supports_parallel_local_instances_with_dynamic_capabilities
     drop(runtime);
 
     // Restart runtime and resume beta's native session.
-    let reopened = AgentRuntime::open_with_resolver(&database, [adapter], resolver).unwrap();
+    let reopened = reopen_runtime_with_resolver(&database, adapter, resolver).await;
     let resumed = send_complete(&reopened, beta_thread.id, Uuid::new_v4(), "resume", limit).await;
     assert_eq!(resumed.status, TurnStatus::Completed);
     assert_eq!(resumed.response, "resumed");

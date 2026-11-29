@@ -17,7 +17,7 @@ use doot_provider_api::{
     PermissionMode, PiInstanceConfig, ProviderAdapter, ProviderDriverConfig, ProviderSettings,
     ProviderStatus, ResolvedRuntimeContext,
 };
-use doot_runtime_testing::send_complete;
+use doot_runtime_testing::{reopen_runtime, send_complete};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -1029,7 +1029,7 @@ async fn preserves_native_session_file_across_restarts_and_fails_when_missing() 
     drop(runtime);
 
     // Turn 3 after full AgentRuntime restart resumes the same session file.
-    let reopened = AgentRuntime::open(&db, [adapter.clone()]).unwrap();
+    let reopened = reopen_runtime(&db, adapter.clone()).await;
     let turn3 = send_complete(
         &reopened,
         thread.id,
@@ -1046,7 +1046,7 @@ async fn preserves_native_session_file_across_restarts_and_fails_when_missing() 
 
     // Delete the bound session file and verify reconnect fails cleanly instead of silently creating a new file.
     std::fs::remove_file(&bound_session_file).unwrap();
-    let reopened_missing = AgentRuntime::open(&db, [adapter]).unwrap();
+    let reopened_missing = reopen_runtime(&db, adapter).await;
     let turn4 = send_complete(
         &reopened_missing,
         thread.id,

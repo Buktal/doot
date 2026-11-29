@@ -523,6 +523,13 @@ mod tests {
     use super::*;
     use crate::process;
 
+    // Serializes tests that interact with the process-wide managed-process registry so bulk
+    // reclamation never terminates another concurrent test's live child process.
+    fn global_registry_test_lock() -> &'static tokio::sync::Mutex<()> {
+        static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+    }
+
     // Verifies the process registry accepts up to MAX_MANAGED_PROCESSES, rejects overflow, and reclaims pruned slots.
     #[test]
     fn registry_enforces_upper_bound_and_prunes_reaped_entries() {
@@ -581,6 +588,7 @@ mod tests {
     // Verifies reclaiming managed processes kills both the direct child and its grandchild while leaving external processes untouched.
     #[tokio::test]
     async fn reclaims_managed_child_and_grandchild_without_touching_external_process() {
+        let _registry_lock = global_registry_test_lock().lock().await;
         let Ok(node) = process::resolve_executable("node", None, process::native_entry) else {
             return;
         };
@@ -615,8 +623,8 @@ setInterval(() => {}, 10000);
         let grandchild_pid: u32 = tokio::time::timeout(Duration::from_secs(5), lines.next_line())
             .await
             .expect("timed out waiting for grandchild pid")
-            .unwrap()
-            .unwrap()
+            .expect("failed reading grandchild pid from child stdout")
+            .expect("child closed stdout before printing grandchild pid")
             .trim()
             .parse()
             .unwrap();
@@ -655,6 +663,7 @@ setInterval(() => {}, 10000);
     // Verifies ManagedProcessGuard::attach_pid reclaims an externally spawned child and its grandchild via the global registry.
     #[tokio::test]
     async fn managed_process_guard_attaches_pid_and_reclaims_subtree() {
+        let _registry_lock = global_registry_test_lock().lock().await;
         let Ok(node) = process::resolve_executable("node", None, process::native_entry) else {
             return;
         };
@@ -682,8 +691,8 @@ setInterval(() => {}, 10000);
         let grandchild_pid: u32 = tokio::time::timeout(Duration::from_secs(5), lines.next_line())
             .await
             .expect("timed out waiting for grandchild pid")
-            .unwrap()
-            .unwrap()
+            .expect("failed reading grandchild pid from child stdout")
+            .expect("child closed stdout before printing grandchild pid")
             .trim()
             .parse()
             .unwrap();

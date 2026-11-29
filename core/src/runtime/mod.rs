@@ -215,6 +215,7 @@ impl AgentRuntime {
                 last_quota_status: None,
                 connections: HashMap::new(),
                 live_turns: HashMap::new(),
+                live_turn_timers: HashMap::new(),
                 write_leases: WriteLeaseRegistry::default(),
                 catalog_cache: ProviderCatalogCache::new(options.catalog),
                 thread_seqs: HashMap::new(),
@@ -231,10 +232,12 @@ impl AgentRuntime {
                 ticker.tick().await;
                 loop {
                     ticker.tick().await;
-                    let Some(inner) = weak.upgrade() else {
-                        break;
+                    let attachments = {
+                        let Some(inner) = weak.upgrade() else {
+                            break;
+                        };
+                        inner.attachments.clone()
                     };
-                    let attachments = inner.attachments.clone();
                     let _ = tokio::task::spawn_blocking(move || {
                         let _ = attachments.sweep_expired(STAGED_PART_TTL, STAGED_FILE_TTL);
                     })

@@ -299,6 +299,7 @@ impl AgentRuntime {
                 }
                 state.deleting_threads.insert(thread_id);
                 state.live_turns.remove(&thread_id);
+                state.abort_live_turn_timers(thread_id);
                 if let Some((_, updates)) = state.write_leases.remove_queued(thread_id, None) {
                     state.publish_queue_updates(updates);
                 }
@@ -385,6 +386,7 @@ impl AgentRuntime {
             // Detach the connection immediately so late provider events cannot write to SQLite during teardown.
             let detached = state.connections.remove(&thread_id);
             state.live_turns.remove(&thread_id);
+            state.abort_live_turn_timers(thread_id);
             let mut stopped_queued = false;
             if let Some((_, updates)) = state.write_leases.remove_queued(thread_id, None) {
                 stopped_queued = true;

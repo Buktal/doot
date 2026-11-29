@@ -33,6 +33,9 @@ impl State {
             return;
         }
         live.clear_batch_timer();
+        if let Some(timers) = self.live_turn_timers.get_mut(&thread_id) {
+            timers.batch = None;
+        }
         let _ = self.flush_pending_deltas(thread_id);
     }
 
@@ -43,6 +46,9 @@ impl State {
         };
         if live.turn_id() != turn_id {
             return;
+        }
+        if let Some(timers) = self.live_turn_timers.get_mut(&thread_id) {
+            timers.checkpoint = None;
         }
         if live.clear_checkpoint_timer() {
             let _ = self.persist_live_turn(thread_id);
@@ -57,27 +63,35 @@ impl State {
         thread_id: Uuid,
         turn_id: Uuid,
     ) {
-        let Some(live) = self.live_turns.get_mut(&thread_id) else {
-            return;
+        let (arm_batch, arm_checkpoint) = {
+            let Some(live) = self.live_turns.get_mut(&thread_id) else {
+                return;
+            };
+            if live.turn_id() != turn_id {
+                return;
+            }
+            (live.try_arm_batch_timer(), live.try_arm_checkpoint_timer())
         };
-        if live.turn_id() != turn_id {
-            return;
-        }
-        if live.try_arm_batch_timer() {
+        if arm_batch {
             let weak = weak_inner.clone();
             let delay = streaming.batch_interval;
-            tokio::spawn(async move {
+            let handle = tokio::spawn(async move {
                 tokio::time::sleep(delay).await;
                 let Some(inner) = weak.upgrade() else {
                     return;
                 };
                 inner.state.lock().await.on_batch_timer(thread_id, turn_id);
-            });
+            })
+            .abort_handle();
+            self.live_turn_timers
+                .entry(thread_id)
+                .or_default()
+                .set_batch(handle);
         }
-        if live.try_arm_checkpoint_timer() {
+        if arm_checkpoint {
             let weak = weak_inner.clone();
             let delay = streaming.checkpoint_interval;
-            tokio::spawn(async move {
+            let handle = tokio::spawn(async move {
                 tokio::time::sleep(delay).await;
                 let Some(inner) = weak.upgrade() else {
                     return;
@@ -87,7 +101,12 @@ impl State {
                     .lock()
                     .await
                     .on_checkpoint_timer(thread_id, turn_id);
-            });
+            })
+            .abort_handle();
+            self.live_turn_timers
+                .entry(thread_id)
+                .or_default()
+                .set_checkpoint(handle);
         }
     }
 

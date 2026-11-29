@@ -13,7 +13,7 @@ use doot_provider_api::{
     FailureCategory, PermissionMode, PlanStepStatus, ProviderAdapter, ProviderSettings,
     ToolCallStatus, ToolKind, TurnStatus,
 };
-use doot_runtime_testing::{new_thread, protocol_round_trip, send_complete};
+use doot_runtime_testing::{new_thread, protocol_round_trip, reopen_runtime, send_complete};
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -673,7 +673,7 @@ async fn claude_streams_and_restores_the_native_session() {
     runtime.shutdown().await;
     drop(runtime);
 
-    let reopened = doot_agent_runtime::AgentRuntime::open(&database, [claude]).unwrap();
+    let reopened = reopen_runtime(&database, claude).await;
     let second = send_complete(
         &reopened,
         thread,
@@ -912,7 +912,7 @@ async fn claude_exit_while_pending_approval_reclaims_and_resumes_after_restart()
     };
 
     // Reopen fresh runtime: stale approval fails and explicit follow-up resumes the preserved native session.
-    let reopened = doot_agent_runtime::AgentRuntime::open(&database, [claude]).unwrap();
+    let reopened = reopen_runtime(&database, claude).await;
     assert!(matches!(
         reopened
             .respond(

@@ -167,6 +167,8 @@ impl AgentRuntime {
             }
             state.connections.remove(&thread_id);
         }
+        state.abort_all_live_turn_timers();
+        state.live_turns.clear();
 
         ShutdownOutcome {
             graceful: graceful && forced_turns == 0,
