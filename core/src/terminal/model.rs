@@ -10,27 +10,27 @@ use uuid::Uuid;
 use crate::model::CONTRACTS_FILE;
 
 /// Maximum open terminal tabs permitted within a single workspace.
-/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+/// Generated into the `constants.ts` contract consumed by the frontend.
 pub const MAX_TERMINALS_PER_WORKSPACE: usize = 4;
 
 /// Maximum simultaneously active (`starting` or `running`) PTY processes across all workspaces.
-/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+/// Generated into the `constants.ts` contract consumed by the frontend.
 pub const MAX_ACTIVE_TERMINALS_GLOBAL: usize = 8;
 
 /// Maximum retained logical lines in one terminal session's in-memory scrollback buffer.
-/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+/// Generated into the `constants.ts` contract consumed by the frontend.
 pub const TERMINAL_SCROLLBACK_MAX_LINES: usize = 10_000;
 
 /// Maximum retained UTF-8 byte length (4 MiB) in one terminal session's in-memory scrollback buffer.
-/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+/// Generated into the `constants.ts` contract consumed by the frontend.
 pub const TERMINAL_SCROLLBACK_MAX_BYTES: usize = 4 * 1024 * 1024;
 
 /// Maximum pending output bytes (256 KiB) queued for one slow subscriber before triggering snapshot resync.
-/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+/// Generated into the `constants.ts` contract consumed by the frontend.
 pub const TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES: usize = 256 * 1024;
 
 /// Maximum UTF-8 byte length (64 KiB) accepted by a single `terminal_write` invocation.
-/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+/// Generated into the `constants.ts` contract consumed by the frontend.
 pub const TERMINAL_MAX_WRITE_BYTES: usize = 64 * 1024;
 
 /// Coalescing window (milliseconds) for micro-batching PTY output frames to avoid ConPTY line floods.
@@ -46,7 +46,7 @@ pub const TERMINAL_STOP_GRACE_MS: u64 = 2_000;
 pub const TERMINAL_SHELL_ENV_VAR: &str = "PAMU_TERMINAL_SHELL";
 
 /// Maximum permitted character length for `terminalShell` in desktop settings.
-/// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.
+/// Generated into the `constants.ts` contract consumed by the frontend.
 pub const MAX_TERMINAL_SHELL_CHARS: usize = 1_024;
 
 /// Default initial PTY column count when callers omit `cols`.

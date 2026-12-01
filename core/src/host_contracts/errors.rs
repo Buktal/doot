@@ -105,6 +105,7 @@ pub enum CommandFailureCode {
     SubscriptionStateUnavailable,
     UpdaterUnavailable,
     HostCommandFailed,
+    // Produced only by the frontend decoder when wrapping non-envelope rejections; the backend never emits it.
     UnknownFailure,
 }
 

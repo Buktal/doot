@@ -105,9 +105,15 @@ pub enum TerminalError {
     NotFound,
     #[error("终端会话当前未在运行")]
     NotRunning,
-    #[error("当前工作区终端标签数量已达上限（最多 4 个）")]
+    #[error(
+        "当前工作区终端标签数量已达上限（最多 {} 个）",
+        crate::MAX_TERMINALS_PER_WORKSPACE
+    )]
     WorkspaceLimitReached,
-    #[error("全局活跃终端数量已达上限（最多 8 个）")]
+    #[error(
+        "全局活跃终端数量已达上限（最多 {} 个）",
+        crate::MAX_ACTIVE_TERMINALS_GLOBAL
+    )]
     GlobalLimitReached,
     #[error("单次终端输入不能超过 64 KiB")]
     WriteTooLarge,
@@ -423,14 +429,30 @@ mod tests {
 
     use super::*;
 
-    /// Verifies every subsystem error family maps exhaustively to its expected `CommandFailureCode`
-    /// and never leaks dynamic paths or secrets in controlled summaries.
-    #[test]
-    fn subsystem_errors_map_to_stable_codes_and_sanitized_summaries() {
-        let secret_path = "/Users/alice/.ssh/id_ed25519_sk-secret-token-999999999";
+    /// Dynamic payload that must never appear in a controlled error summary.
+    const SECRET_PATH: &str = "/Users/alice/.ssh/id_ed25519_sk-secret-token-999999999";
 
-        let cases: Vec<(RuntimeError, CommandFailureCode)> = vec![
-            // WorkspaceFileError
+    /// Asserts every case maps to its expected `CommandFailureCode` and keeps a controlled, sanitized summary.
+    fn assert_mappings(cases: &[(RuntimeError, CommandFailureCode)]) {
+        for (error, expected_code) in cases {
+            assert_eq!(error.code(), *expected_code);
+            let summary = error.summary();
+            assert!(!summary.is_empty());
+            assert!(
+                !summary.contains("[PAMU_"),
+                "summary must not contain legacy bracket markers: {summary}"
+            );
+            assert!(
+                !summary.contains(SECRET_PATH),
+                "summary must never leak dynamic payloads: {summary}"
+            );
+        }
+    }
+
+    /// Verifies workspace file errors map to their stable codes with sanitized summaries.
+    #[test]
+    fn workspace_file_errors_map_to_stable_codes_and_sanitized_summaries() {
+        assert_mappings(&[
             (
                 WorkspaceFileError::InvalidReference.into(),
                 CommandFailureCode::InvalidWorkspaceReference,
@@ -459,7 +481,13 @@ mod tests {
                 WorkspaceFileError::FileTooLarge.into(),
                 CommandFailureCode::WorkspaceFileTooLarge,
             ),
-            // GitError
+        ]);
+    }
+
+    /// Verifies local Git errors map to their stable codes with sanitized summaries.
+    #[test]
+    fn git_errors_map_to_stable_codes_and_sanitized_summaries() {
+        assert_mappings(&[
             (
                 GitError::WriteLeaseBusy.into(),
                 CommandFailureCode::GitWriteLeaseBusy,
@@ -473,7 +501,7 @@ mod tests {
                 CommandFailureCode::GitNotRepository,
             ),
             (
-                GitError::InvalidPath(secret_path.into()).into(),
+                GitError::InvalidPath(SECRET_PATH.into()).into(),
                 CommandFailureCode::GitInvalidPath,
             ),
             (
@@ -485,10 +513,16 @@ mod tests {
                 CommandFailureCode::GitIndexLocked,
             ),
             (
-                GitError::CommandFailed(secret_path.into()).into(),
+                GitError::CommandFailed(SECRET_PATH.into()).into(),
                 CommandFailureCode::GitCommandFailed,
             ),
-            // TerminalError
+        ]);
+    }
+
+    /// Verifies terminal errors map to their stable codes with sanitized summaries.
+    #[test]
+    fn terminal_errors_map_to_stable_codes_and_sanitized_summaries() {
+        assert_mappings(&[
             (
                 TerminalError::NotFound.into(),
                 CommandFailureCode::TerminalNotFound,
@@ -514,14 +548,20 @@ mod tests {
                 CommandFailureCode::TerminalInvalidSize,
             ),
             (
-                TerminalError::InvalidShell(secret_path.into()).into(),
+                TerminalError::InvalidShell(SECRET_PATH.into()).into(),
                 CommandFailureCode::TerminalInvalidShell,
             ),
             (
-                TerminalError::SpawnFailed(secret_path.into()).into(),
+                TerminalError::SpawnFailed(SECRET_PATH.into()).into(),
                 CommandFailureCode::TerminalSpawnFailed,
             ),
-            // AttachmentError
+        ]);
+    }
+
+    /// Verifies turn attachment errors map to their stable codes with sanitized summaries.
+    #[test]
+    fn attachment_errors_map_to_stable_codes_and_sanitized_summaries() {
+        assert_mappings(&[
             (
                 AttachmentError::CountLimitExceeded.into(),
                 CommandFailureCode::AttachmentCountLimitExceeded,
@@ -539,10 +579,16 @@ mod tests {
                 CommandFailureCode::AttachmentCancelled,
             ),
             (
-                AttachmentError::Invalid(secret_path.into()).into(),
+                AttachmentError::Invalid(SECRET_PATH.into()).into(),
                 CommandFailureCode::AttachmentInvalid,
             ),
-            // StorageError
+        ]);
+    }
+
+    /// Verifies history storage and low-level I/O or database errors map to their stable codes.
+    #[test]
+    fn storage_errors_map_to_stable_codes_and_sanitized_summaries() {
+        assert_mappings(&[
             (
                 StorageError::QuotaExceeded.into(),
                 CommandFailureCode::StorageQuotaExceeded,
@@ -560,28 +606,34 @@ mod tests {
                 CommandFailureCode::UnsupportedDataVersion,
             ),
             (
-                RuntimeError::from(io::Error::new(io::ErrorKind::PermissionDenied, secret_path)),
+                RuntimeError::from(io::Error::new(io::ErrorKind::PermissionDenied, SECRET_PATH)),
                 CommandFailureCode::IoError,
             ),
             (
                 RuntimeError::from(rusqlite::Error::InvalidQuery),
                 CommandFailureCode::DatabaseError,
             ),
-            // RuntimeCoreError
+        ]);
+    }
+
+    /// Verifies runtime core provider, instance, thread, and turn errors map to their stable codes.
+    #[test]
+    fn runtime_core_provider_and_turn_errors_map_to_stable_codes_and_sanitized_summaries() {
+        assert_mappings(&[
             (
-                RuntimeCoreError::UnknownProvider(secret_path.into()).into(),
+                RuntimeCoreError::UnknownProvider(SECRET_PATH.into()).into(),
                 CommandFailureCode::UnknownProvider,
             ),
             (
-                RuntimeCoreError::ProviderInstanceNotFound(secret_path.into()).into(),
+                RuntimeCoreError::ProviderInstanceNotFound(SECRET_PATH.into()).into(),
                 CommandFailureCode::ProviderInstanceNotFound,
             ),
             (
-                RuntimeCoreError::ProviderInstanceDeleted(secret_path.into()).into(),
+                RuntimeCoreError::ProviderInstanceDeleted(SECRET_PATH.into()).into(),
                 CommandFailureCode::ProviderInstanceDeleted,
             ),
             (
-                RuntimeCoreError::ProviderInstanceDisabled(secret_path.into()).into(),
+                RuntimeCoreError::ProviderInstanceDisabled(SECRET_PATH.into()).into(),
                 CommandFailureCode::ProviderInstanceDisabled,
             ),
             (
@@ -632,6 +684,13 @@ mod tests {
                 RuntimeCoreError::ActiveTurnCannotArchive.into(),
                 CommandFailureCode::ActiveTurnCannotArchive,
             ),
+        ]);
+    }
+
+    /// Verifies runtime core workspace, session, and lifecycle errors map to their stable codes.
+    #[test]
+    fn runtime_core_workspace_and_lifecycle_errors_map_to_stable_codes_and_sanitized_summaries() {
+        assert_mappings(&[
             (
                 RuntimeCoreError::ArchivedThreadReadOnly.into(),
                 CommandFailureCode::ArchivedThreadReadOnly,
@@ -672,26 +731,16 @@ mod tests {
                 RuntimeCoreError::ShuttingDown.into(),
                 CommandFailureCode::ShuttingDown,
             ),
-        ];
+        ]);
+    }
 
-        for (error, expected_code) in cases {
-            assert_eq!(error.code(), expected_code);
-            let summary = error.summary();
-            assert!(!summary.is_empty());
-            assert!(
-                !summary.contains("[PAMU_"),
-                "summary must not contain legacy bracket markers: {summary}"
-            );
-            assert!(
-                !summary.contains(secret_path),
-                "summary must never leak dynamic payloads: {summary}"
-            );
-        }
-
-        // DiagnosticBundleError also maps to its stable CommandFailureCode with sanitized summary.
-        let diag_io = DiagnosticBundleError::Io(io::Error::other(secret_path));
+    /// Verifies diagnostic bundle errors map to their stable codes with sanitized summaries.
+    #[test]
+    fn diagnostic_bundle_errors_map_to_stable_codes_and_sanitized_summaries() {
+        let diag_io = DiagnosticBundleError::Io(io::Error::other(SECRET_PATH));
         assert_eq!(diag_io.code(), CommandFailureCode::DiagnosticBundleFailed);
-        assert!(!diag_io.summary().contains(secret_path));
+        assert!(!diag_io.summary().is_empty());
+        assert!(!diag_io.summary().contains(SECRET_PATH));
         assert_eq!(
             DiagnosticBundleError::BudgetTooSmall.code(),
             CommandFailureCode::DiagnosticBundleBudgetTooSmall
