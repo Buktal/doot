@@ -76,7 +76,103 @@ export interface FileTabPathChangeState {
   detectedAt: number;
 }
 
-export interface WorkspaceFileTabState {
+/** Discriminated edit, save, conflict, and disk path-change lifecycle for one workspace file tab. */
+export type FileTabEditState =
+  | { readonly kind: "clean" }
+  | { readonly kind: "dirty"; readonly saving: boolean }
+  | { readonly kind: "save_error"; readonly error: FileSaveErrorInfo }
+  | {
+      readonly kind: "conflict";
+      readonly conflict: FileTabConflictState;
+      readonly saving: boolean;
+      readonly saveError?: FileSaveErrorInfo | null;
+    }
+  | {
+      readonly kind: "missing";
+      readonly dirty: false;
+      readonly pathChange: FileTabPathChangeState;
+    }
+  | {
+      readonly kind: "missing";
+      readonly dirty: true;
+      readonly pathChange: FileTabPathChangeState;
+      readonly saving: boolean;
+      readonly saveError?: FileSaveErrorInfo | null;
+    };
+
+/** Type-level projection coupling `editState` to read-only status fields so invalid combinations are unrepresentable. */
+export type FileTabEditLifecycle =
+  | {
+      readonly editState: { readonly kind: "clean" };
+      readonly dirty: false;
+      readonly saving: false;
+      readonly saveError: null;
+      readonly conflict: null;
+      readonly missingOnDisk: null;
+    }
+  | {
+      readonly editState: {
+        readonly kind: "dirty";
+        readonly saving: boolean;
+      };
+      readonly dirty: true;
+      readonly saving: boolean;
+      readonly saveError: null;
+      readonly conflict: null;
+      readonly missingOnDisk: null;
+    }
+  | {
+      readonly editState: {
+        readonly kind: "save_error";
+        readonly error: FileSaveErrorInfo;
+      };
+      readonly dirty: true;
+      readonly saving: false;
+      readonly saveError: FileSaveErrorInfo;
+      readonly conflict: null;
+      readonly missingOnDisk: null;
+    }
+  | {
+      readonly editState: {
+        readonly kind: "conflict";
+        readonly conflict: FileTabConflictState;
+        readonly saving: boolean;
+        readonly saveError?: FileSaveErrorInfo | null;
+      };
+      readonly dirty: true;
+      readonly saving: boolean;
+      readonly saveError: FileSaveErrorInfo | null;
+      readonly conflict: FileTabConflictState;
+      readonly missingOnDisk: null;
+    }
+  | {
+      readonly editState: {
+        readonly kind: "missing";
+        readonly dirty: false;
+        readonly pathChange: FileTabPathChangeState;
+      };
+      readonly dirty: false;
+      readonly saving: false;
+      readonly saveError: null;
+      readonly conflict: null;
+      readonly missingOnDisk: FileTabPathChangeState;
+    }
+  | {
+      readonly editState: {
+        readonly kind: "missing";
+        readonly dirty: true;
+        readonly pathChange: FileTabPathChangeState;
+        readonly saving: boolean;
+        readonly saveError?: FileSaveErrorInfo | null;
+      };
+      readonly dirty: true;
+      readonly saving: boolean;
+      readonly saveError: FileSaveErrorInfo | null;
+      readonly conflict: null;
+      readonly missingOnDisk: FileTabPathChangeState;
+    };
+
+export interface WorkspaceFileTabBase {
   relativePath: string;
   preview: WorkspaceFilePreview | null;
   loading: boolean;
@@ -91,13 +187,86 @@ export interface WorkspaceFileTabState {
   lineEnding: WorkspaceLineEnding;
   draftContent: string | null;
   draftByteLength: number;
-  dirty: boolean;
-  saving: boolean;
-  saveError: FileSaveErrorInfo | null;
-  conflict: FileTabConflictState | null;
-  missingOnDisk: FileTabPathChangeState | null;
   lastAccessedAt: number;
   editorResetNonce: number;
+}
+
+export type WorkspaceFileTabState = WorkspaceFileTabBase & FileTabEditLifecycle;
+
+// Projects one canonical `FileTabEditState` variant into its coupled lifecycle fields without manual null resets.
+export function buildTabEditLifecycle(
+  editState: FileTabEditState,
+): FileTabEditLifecycle {
+  switch (editState.kind) {
+    case "clean":
+      return {
+        editState,
+        dirty: false,
+        saving: false,
+        saveError: null,
+        conflict: null,
+        missingOnDisk: null,
+      };
+    case "dirty":
+      return {
+        editState,
+        dirty: true,
+        saving: editState.saving,
+        saveError: null,
+        conflict: null,
+        missingOnDisk: null,
+      };
+    case "save_error":
+      return {
+        editState,
+        dirty: true,
+        saving: false,
+        saveError: editState.error,
+        conflict: null,
+        missingOnDisk: null,
+      };
+    case "conflict":
+      return {
+        editState,
+        dirty: true,
+        saving: editState.saving,
+        saveError: editState.saveError ?? null,
+        conflict: editState.conflict,
+        missingOnDisk: null,
+      };
+    case "missing":
+      if (editState.dirty) {
+        return {
+          editState,
+          dirty: true,
+          saving: editState.saving,
+          saveError: editState.saveError ?? null,
+          conflict: null,
+          missingOnDisk: editState.pathChange,
+        };
+      }
+      return {
+        editState,
+        dirty: false,
+        saving: false,
+        saveError: null,
+        conflict: null,
+        missingOnDisk: editState.pathChange,
+      };
+  }
+}
+
+// Applies a new `FileTabEditState` and optional base-field patch onto an immutable tab snapshot.
+export function withTabEditState(
+  tab: WorkspaceFileTabState,
+  editState: FileTabEditState,
+  patch?: Partial<WorkspaceFileTabBase>,
+): WorkspaceFileTabState {
+  return {
+    ...tab,
+    ...patch,
+    ...buildTabEditLifecycle(editState),
+  };
 }
 
 export interface WorkspaceFileEditorSlice {

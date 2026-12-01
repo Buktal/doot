@@ -11,7 +11,7 @@ export const BOTTOM_PIN_THRESHOLD_PX = 36;
 export const TOP_AUTOLOAD_THRESHOLD_PX = 160;
 
 /** Pixel tolerance for recognizing a scroll event that matches our own programmatic scrollTop assignment. */
-const PROGRAMMATIC_SCROLL_TOLERANCE_PX = 2;
+export const PROGRAMMATIC_SCROLL_TOLERANCE_PX = 2;
 
 /** Maximum distance from bottom that still counts as a browser clamp when pinned content shrinks. */
 const SHRINK_CLAMP_BOTTOM_TOLERANCE_PX = 2;
@@ -37,17 +37,28 @@ export function isNearBottom(
   return distanceFromBottom <= thresholdPx;
 }
 
+// Checks whether an observed scrollTop matches our own pending programmatic scroll assignment.
+export function isProgrammaticScrollEvent(
+  scrollTop: number,
+  expectedProgrammaticScrollTop: number | null,
+): boolean {
+  return (
+    expectedProgrammaticScrollTop !== null &&
+    Math.abs(scrollTop - expectedProgrammaticScrollTop) <=
+      PROGRAMMATIC_SCROLL_TOLERANCE_PX
+  );
+}
+
 // Computes the next scroll anchor state while giving upward user movement strict precedence over bottom pinning.
 export function computeNextAnchorOnScroll(
   previous: ScrollAnchorState,
   metrics: ScrollMetrics,
   expectedProgrammaticScrollTop: number | null,
+  thresholdPx: number = BOTTOM_PIN_THRESHOLD_PX,
 ): ScrollAnchorState {
   // Only treat an event as programmatic when scrollTop matches the exact target we just assigned.
   if (
-    expectedProgrammaticScrollTop !== null &&
-    Math.abs(metrics.scrollTop - expectedProgrammaticScrollTop) <=
-      PROGRAMMATIC_SCROLL_TOLERANCE_PX
+    isProgrammaticScrollEvent(metrics.scrollTop, expectedProgrammaticScrollTop)
   ) {
     return {
       pinnedToBottom: previous.pinnedToBottom,
@@ -81,7 +92,10 @@ export function computeNextAnchorOnScroll(
   }
 
   // When already unpinned, only re-pin on deliberate downward scrolling that reaches the bottom zone.
-  if (metrics.scrollTop > previous.scrollTop && isNearBottom(metrics)) {
+  if (
+    metrics.scrollTop > previous.scrollTop &&
+    isNearBottom(metrics, thresholdPx)
+  ) {
     return {
       pinnedToBottom: true,
       scrollTop: metrics.scrollTop,

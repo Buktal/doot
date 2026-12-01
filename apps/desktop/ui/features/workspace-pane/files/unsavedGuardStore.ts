@@ -225,8 +225,8 @@ export function createUnsavedGuardStore(
             workspaceId,
             workspaceName: slice.workspaceName,
             relativePath: tab.relativePath,
-            hasConflict: tab.conflict !== null,
-            missingOnDisk: tab.missingOnDisk !== null,
+            hasConflict: tab.editState.kind === "conflict",
+            missingOnDisk: tab.editState.kind === "missing",
           },
           onProceed: () => {
             editorStore.getState().closeTab(workspaceId, relativePath);

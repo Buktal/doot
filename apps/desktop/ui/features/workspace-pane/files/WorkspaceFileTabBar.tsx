@@ -37,8 +37,7 @@ function WorkspaceFileTabItem({
 }) {
   const { t } = useTranslation();
   const name = fileBaseName(tab.relativePath);
-  const hasConflictOrMissing =
-    tab.conflict !== null || tab.missingOnDisk !== null;
+  const { editState } = tab;
 
   return (
     <div
@@ -65,25 +64,24 @@ function WorkspaceFileTabItem({
           className="size-3.5 shrink-0"
         />
         <span className="truncate">{name}</span>
-        {tab.saveError && (
+        {editState.kind === "save_error" && (
           <AlertCircle
             aria-label={t("files.tabSaveErrorIndicator")}
             data-testid="file-tab-error-indicator"
             className="size-3 shrink-0 text-destructive"
           />
         )}
-        {!tab.saveError && hasConflictOrMissing && (
+        {editState.kind === "conflict" && (
           <AlertTriangle
-            aria-label={
-              tab.conflict
-                ? t("files.tabConflictIndicator")
-                : t("files.tabMissingIndicator")
-            }
-            data-testid={
-              tab.conflict
-                ? "file-tab-conflict-indicator"
-                : "file-tab-missing-indicator"
-            }
+            aria-label={t("files.tabConflictIndicator")}
+            data-testid="file-tab-conflict-indicator"
+            className="size-3 shrink-0 text-warning"
+          />
+        )}
+        {editState.kind === "missing" && (
+          <AlertTriangle
+            aria-label={t("files.tabMissingIndicator")}
+            data-testid="file-tab-missing-indicator"
             className="size-3 shrink-0 text-warning"
           />
         )}

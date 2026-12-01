@@ -12,6 +12,10 @@ import { Ban, FileText, Folder } from "lucide-react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { isTurnStatusActive } from "@/agent/projection";
+import {
+  findCaseInsensitiveSpans,
+  normalizeSearchNeedle,
+} from "@/components/markdown/markdownFindHighlight";
 import { Spinner } from "@/components/ui/spinner";
 import { TurnAttachmentsList } from "@/features/composer";
 import { cn } from "@/lib/utils";
@@ -81,27 +85,18 @@ function buildReferenceLabelMatches(
   label: string,
   searchQuery: string | undefined,
 ): TimelineSearchMatch[] {
-  const needle = searchQuery?.trim().toLowerCase() ?? "";
+  const needle = normalizeSearchNeedle(searchQuery ?? "");
   if (!needle) return [];
-  const haystack = label.toLowerCase();
-  const hits: TimelineSearchMatch[] = [];
-  let offset = 0;
-  while (offset <= haystack.length - needle.length) {
-    const found = haystack.indexOf(needle, offset);
-    if (found === -1) break;
-    hits.push({
-      matchIndex: -1,
-      rowIndex: -1,
-      rowKey: "",
-      targetKind: "user_prompt",
-      targetId: null,
-      expandKeys: [],
-      start: found,
-      end: found + needle.length,
-    });
-    offset = found + needle.length;
-  }
-  return hits;
+  return findCaseInsensitiveSpans(label, needle).map((span) => ({
+    matchIndex: -1,
+    rowIndex: -1,
+    rowKey: "",
+    targetKind: "user_prompt",
+    targetId: null,
+    expandKeys: [],
+    start: span.start,
+    end: span.end,
+  }));
 }
 
 // Renders one right-aligned user prompt bubble with attachment thumbnails/chips, workspace reference chips, and Mod+F highlights.

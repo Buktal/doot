@@ -121,9 +121,10 @@ export function useThreadSearch({
   const stepSearch = useCallback(
     (direction: 1 | -1) => {
       if (matches.length === 0) return;
-      setActiveMatchIndex((prev) =>
-        stepSearchMatchIndex(prev, matches.length, direction),
-      );
+      setActiveMatchIndex((prev) => {
+        const normalized = prev >= 0 && prev < matches.length ? prev : 0;
+        return stepSearchMatchIndex(normalized, matches.length, direction);
+      });
       setSearchJumpNonce((value) => value + 1);
     },
     [matches.length],

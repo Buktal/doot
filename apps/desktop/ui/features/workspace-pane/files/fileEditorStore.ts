@@ -10,6 +10,7 @@ import {
   clearCodeMirrorBuffer,
   clearWorkspaceCodeMirrorBuffers,
 } from "./codeMirrorBufferRegistry";
+import { createFileEditorActions } from "./fileEditorActions";
 import {
   areEditorContentsEquivalent,
   type EnterEditModeOutcome,
@@ -28,9 +29,10 @@ import {
   type WorkspaceFileEditorTransport,
   type WorkspaceFileTabState,
 } from "./fileEditorModel";
-import { createFileEditorSaveActions } from "./fileEditorSaveActions";
-import { createFileEditorSyncActions } from "./fileEditorSyncActions";
 import {
+  applyDismissSaveErrorToTab,
+  applyDraftContentToTab,
+  applyEnterEditModeToTab,
   computeClosedFileTabSlice,
   createInitialTab,
   deriveUnsavedFileSummaries,
@@ -145,38 +147,42 @@ export function createWorkspaceFileEditorStore(
       });
     };
 
-    // Updates a single tab inside a workspace slice when present.
+    // Updates a single tab inside a workspace slice and disposes cached CodeMirror state whenever `editorResetNonce` advances.
     const updateTab = (
       workspaceId: string,
       relativePath: string,
       updater: (tab: WorkspaceFileTabState) => WorkspaceFileTabState,
     ) => {
+      let shouldClearCodeMirror = false;
       updateSlice(workspaceId, (slice) => {
         const idx = slice.tabs.findIndex(
           (tab) => tab.relativePath === relativePath,
         );
         if (idx === -1) return slice;
-        const nextTabs = slice.tabs.slice();
-        const existing = nextTabs[idx];
+        const existing = slice.tabs[idx];
         if (!existing) return slice;
-        nextTabs[idx] = updater(existing);
+        const nextTab = updater(existing);
+        if (nextTab === existing) return slice;
+        if (nextTab.editorResetNonce !== existing.editorResetNonce) {
+          shouldClearCodeMirror = true;
+        }
+        const nextTabs = slice.tabs.slice();
+        nextTabs[idx] = nextTab;
         return { ...slice, tabs: nextTabs };
       });
+      if (shouldClearCodeMirror) {
+        clearCodeMirrorBuffer(workspaceId, relativePath);
+      }
     };
 
-    const actionCtx = {
+    const { loadTabPreview, ...lifecycleActions } = createFileEditorActions({
       transport,
       previewLoadGen,
+      saveQueue,
       fileKey,
-      get,
+      getByWorkspace: () => get().byWorkspace,
       updateSlice,
       updateTab,
-    };
-    const { loadTabPreview, ...syncActions } =
-      createFileEditorSyncActions(actionCtx);
-    const saveActions = createFileEditorSaveActions({
-      ...actionCtx,
-      saveQueue,
     });
 
     return {
@@ -385,18 +391,7 @@ export function createWorkspaceFileEditorStore(
           notice: null,
           tabs: current.tabs.map((entry) =>
             entry.relativePath === relativePath
-              ? {
-                  ...entry,
-                  mode: "edit",
-                  baseContent: entry.baseContent ?? textPreview.content,
-                  baseRevision: entry.baseRevision ?? textPreview.revision,
-                  baseModifiedUnixMs:
-                    entry.baseModifiedUnixMs ?? textPreview.modifiedUnixMs,
-                  hasUtf8Bom: textPreview.hasUtf8Bom,
-                  lineEnding: textPreview.lineEnding,
-                  draftContent: entry.draftContent ?? textPreview.content,
-                  saveError: null,
-                }
+              ? applyEnterEditModeToTab(entry, textPreview)
               : entry,
           ),
         }));
@@ -414,7 +409,9 @@ export function createWorkspaceFileEditorStore(
         if (!tab || tab.baseContent === null) return false;
 
         const isDirty = !areEditorContentsEquivalent(content, tab.baseContent);
-        const nextBytes = isDirty ? measureUtf8ByteLength(content) : 0;
+        // Conflicted tabs remain dirty relative to the newer disk revision and must stay accounted in the 16 MiB budget.
+        const effectiveDirty = isDirty || tab.editState.kind === "conflict";
+        const nextBytes = effectiveDirty ? measureUtf8ByteLength(content) : 0;
         if (
           sumDirtyBytes(slice.tabs, relativePath) + nextBytes >
           MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE
@@ -434,20 +431,14 @@ export function createWorkspaceFileEditorStore(
               : current.notice,
           tabs: current.tabs.map((entry) =>
             entry.relativePath === relativePath
-              ? {
-                  ...entry,
-                  draftContent: content,
-                  dirty: isDirty,
-                  draftByteLength: nextBytes,
-                  saveError: null,
-                }
+              ? applyDraftContentToTab(entry, content, isDirty, nextBytes)
               : entry,
           ),
         }));
         return true;
       },
 
-      // Returns a clean edit tab to read-only preview (or discards dirty edits via `discardTabChanges` when requested).
+      // Returns a clean edit tab to read-only preview (or discards dirty edits when explicitly requested).
       exitEditMode: (workspaceId, rawPath, options) => {
         const relativePath = normalizeRelativePath(rawPath);
         const slice = getWorkspaceFileEditorSlice(
@@ -460,7 +451,7 @@ export function createWorkspaceFileEditorStore(
           return { exited: false, reason: "dirty" };
         }
         if (tab.dirty && options?.discardDirty) {
-          void get().discardTabChanges(workspaceId, relativePath);
+          void lifecycleActions.discardTabChanges(workspaceId, relativePath);
         }
         updateTab(workspaceId, relativePath, (entry) => ({
           ...entry,
@@ -471,10 +462,9 @@ export function createWorkspaceFileEditorStore(
 
       // Dismisses the inline save error banner for one tab without altering its unsaved draft.
       dismissSaveError: (workspaceId, rawPath) => {
-        updateTab(workspaceId, normalizeRelativePath(rawPath), (tab) => ({
-          ...tab,
-          saveError: null,
-        }));
+        updateTab(workspaceId, normalizeRelativePath(rawPath), (tab) =>
+          applyDismissSaveErrorToTab(tab),
+        );
       },
 
       // Dismisses any workspace-level capacity or dirty-budget notice banner.
@@ -482,8 +472,7 @@ export function createWorkspaceFileEditorStore(
         updateSlice(workspaceId, (slice) => ({ ...slice, notice: null }));
       },
 
-      ...syncActions,
-      ...saveActions,
+      ...lifecycleActions,
 
       // Returns all workspace-relative file paths currently holding unsaved edits in `workspaceId`.
       getDirtyPathsForWorkspace: (workspaceId) =>

@@ -20,7 +20,10 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import i18n from "@/lib/i18n";
 import { useLayoutStore, useNavigationStore } from "@/state";
 import {
+  buildTabEditLifecycle,
+  type FileTabEditState,
   getFileEditEligibility,
+  type WorkspaceFileTabBase,
   type WorkspaceFileTabState,
 } from "./fileEditorModel";
 import { createWorkspaceFileEditorStore } from "./fileEditorStore";
@@ -78,10 +81,14 @@ function makeTextPreview(
   };
 }
 
+// Builds a WorkspaceFileTabState fixture backed by a canonical FileTabEditState variant.
 function makeTab(
-  overrides: Partial<WorkspaceFileTabState> &
-    Pick<WorkspaceFileTabState, "relativePath">,
+  overrides: Partial<WorkspaceFileTabBase> &
+    Pick<WorkspaceFileTabBase, "relativePath"> & {
+      editState?: FileTabEditState;
+    },
 ): WorkspaceFileTabState {
+  const { editState = { kind: "clean" }, ...rest } = overrides;
   return {
     preview: makeTextPreview(overrides.relativePath, "const x = 1;\n"),
     loading: false,
@@ -96,14 +103,10 @@ function makeTab(
     lineEnding: "lf",
     draftContent: null,
     draftByteLength: 0,
-    dirty: false,
-    saving: false,
-    saveError: null,
-    conflict: null,
-    missingOnDisk: null,
     lastAccessedAt: 1,
     editorResetNonce: 0,
-    ...overrides,
+    ...rest,
+    ...buildTabEditLifecycle(editState),
   };
 }
 
@@ -121,33 +124,45 @@ afterEach(() => {
 describe("WorkspaceFileTabBar UI", () => {
   test("renders file tabs with dirty dot, error indicator, conflict indicator, missing indicator, and close controls", async () => {
     const tabs: WorkspaceFileTabState[] = [
-      makeTab({ relativePath: "src/app.ts", dirty: true }),
+      makeTab({
+        relativePath: "src/app.ts",
+        editState: { kind: "dirty", saving: false },
+      }),
       makeTab({
         relativePath: "src/broken.ts",
-        dirty: true,
-        saveError: { message: "Disk full", errorId: "err-1", code: "io_error" },
+        editState: {
+          kind: "save_error",
+          error: { message: "Disk full", errorId: "err-1", code: "io_error" },
+        },
       }),
       makeTab({
         relativePath: "src/conflicted.ts",
-        dirty: true,
-        conflict: {
-          currentRevision: "rev-2",
-          currentByteLength: 10,
-          currentModifiedUnixMs: 1_700_000_001_000,
-          diskContent: {
-            kind: "text",
-            content: "agent\n",
-            hasUtf8Bom: false,
-            lineEnding: "lf",
+        editState: {
+          kind: "conflict",
+          saving: false,
+          conflict: {
+            currentRevision: "rev-2",
+            currentByteLength: 10,
+            currentModifiedUnixMs: 1_700_000_001_000,
+            diskContent: {
+              kind: "text",
+              content: "agent\n",
+              hasUtf8Bom: false,
+              lineEnding: "lf",
+            },
+            detectedAt: 1_700_000_001_000,
+            showingDiff: false,
           },
-          detectedAt: 1_700_000_001_000,
-          showingDiff: false,
         },
       }),
       makeTab({
         relativePath: "src/deleted.ts",
-        dirty: true,
-        missingOnDisk: { reason: "deleted", detectedAt: 1_700_000_002_000 },
+        editState: {
+          kind: "missing",
+          dirty: true,
+          saving: false,
+          pathChange: { reason: "deleted", detectedAt: 1_700_000_002_000 },
+        },
       }),
     ];
 

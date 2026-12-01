@@ -11,6 +11,10 @@ import type {
 } from "@pamu/contracts";
 import { isTurnStatusActive } from "@/agent/projection";
 import {
+  findCaseInsensitiveSpans,
+  normalizeSearchNeedle,
+} from "@/components/markdown/markdownFindHighlight";
+import {
   isLatestFailedTurn,
   resolveTurnFailure,
 } from "../turn/turnFailureModel";
@@ -156,11 +160,8 @@ function pushFieldMatches(
   expandKeys: readonly string[],
 ): void {
   if (!text || text.length === 0) return;
-  const haystack = text.toLowerCase();
-  let offset = 0;
-  while (offset <= haystack.length - ctx.needle.length) {
-    const found = haystack.indexOf(ctx.needle, offset);
-    if (found === -1) break;
+  const spans = findCaseInsensitiveSpans(text, ctx.needle);
+  for (const span of spans) {
     ctx.matches.push({
       matchIndex: ctx.matches.length,
       rowIndex: ctx.rowIndex,
@@ -168,10 +169,9 @@ function pushFieldMatches(
       targetKind,
       targetId,
       expandKeys,
-      start: found,
-      end: found + ctx.needle.length,
+      start: span.start,
+      end: span.end,
     });
-    offset = found + ctx.needle.length;
   }
 }
 
@@ -247,7 +247,7 @@ export function findTimelineMatches(
   rows: readonly TimelineRow[],
   rawQuery: string,
 ): TimelineSearchMatch[] {
-  const needle = rawQuery.trim().toLowerCase();
+  const needle = normalizeSearchNeedle(rawQuery);
   if (needle.length === 0) return [];
 
   const matches: TimelineSearchMatch[] = [];

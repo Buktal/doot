@@ -1,7 +1,7 @@
 /**
  * Pure immutable state-transition helpers for the per-workspace multi-file editor store.
- * Handles tab creation, clean/dirty preview reconciliation, LRU clean-tab eviction, tab closure,
- * save/conflict/path-change write outcomes, and host `UnsavedFileBufferSummary[]` derivation.
+ * Drives every `FileTabEditState` lifecycle transition (clean, dirty, save_error, conflict, missing),
+ * LRU clean-tab eviction, tab closure, and host `UnsavedFileBufferSummary[]` derivation.
  */
 import {
   type UnsavedFileBufferSummary,
@@ -14,10 +14,16 @@ import {
 } from "@pamu/contracts";
 import {
   areEditorContentsEquivalent,
+  buildTabEditLifecycle,
   countEditorTextLines,
+  type FileSaveErrorInfo,
+  type FileTabConflictState,
+  type FileTabEditState,
+  type FileTabPathChangeState,
   measureUtf8ByteLength,
   type WorkspaceFileEditorSlice,
   type WorkspaceFileTabState,
+  withTabEditState,
 } from "./fileEditorModel";
 import { classifyWorkspaceFilePreview } from "./filePreviewModel";
 
@@ -68,7 +74,7 @@ export function findLruCleanTabToEvict(
   return candidate;
 }
 
-// Creates a fresh loading tab descriptor for a workspace-relative file path.
+// Creates a fresh loading tab descriptor initialized in the `clean` edit lifecycle state.
 export function createInitialTab(
   relativePath: string,
   lastAccessedAt: number,
@@ -88,13 +94,9 @@ export function createInitialTab(
     lineEnding: "lf",
     draftContent: null,
     draftByteLength: 0,
-    dirty: false,
-    saving: false,
-    saveError: null,
-    conflict: null,
-    missingOnDisk: null,
     lastAccessedAt,
     editorResetNonce: 0,
+    ...buildTabEditLifecycle({ kind: "clean" }),
   };
 }
 
@@ -114,6 +116,82 @@ export function previewToConflictDiskContent(
     hasUtf8Bom: preview.hasUtf8Bom,
     lineEnding: preview.lineEnding,
   };
+}
+
+// Transitions an eligible read-only text tab into edit mode while clearing any stale save error.
+export function applyEnterEditModeToTab(
+  tab: WorkspaceFileTabState,
+  textPreview: Extract<WorkspaceFilePreview, { kind: "text" }>,
+): WorkspaceFileTabState {
+  const nextEditState: FileTabEditState =
+    tab.editState.kind === "save_error"
+      ? { kind: "dirty", saving: false }
+      : tab.editState;
+  return withTabEditState(tab, nextEditState, {
+    mode: "edit",
+    baseContent: tab.baseContent ?? textPreview.content,
+    baseRevision: tab.baseRevision ?? textPreview.revision,
+    baseModifiedUnixMs: tab.baseModifiedUnixMs ?? textPreview.modifiedUnixMs,
+    hasUtf8Bom: textPreview.hasUtf8Bom,
+    lineEnding: textPreview.lineEnding,
+    draftContent: tab.draftContent ?? textPreview.content,
+  });
+}
+
+// Applies a user draft edit onto an open tab while preserving in-flight saving, conflict, or path-change states.
+export function applyDraftContentToTab(
+  tab: WorkspaceFileTabState,
+  content: string,
+  isDirty: boolean,
+  nextBytes: number,
+): WorkspaceFileTabState {
+  let nextEditState: FileTabEditState;
+  switch (tab.editState.kind) {
+    case "conflict":
+      // Keep the conflict (and any in-flight overwrite lock) active until explicitly resolved.
+      nextEditState = {
+        kind: "conflict",
+        conflict: tab.editState.conflict,
+        saving: tab.editState.saving,
+        saveError: null,
+      };
+      break;
+    case "missing": {
+      const wasSaving = tab.editState.dirty ? tab.editState.saving : false;
+      nextEditState =
+        isDirty || wasSaving
+          ? {
+              kind: "missing",
+              dirty: true,
+              pathChange: tab.editState.pathChange,
+              saving: wasSaving,
+              saveError: null,
+            }
+          : {
+              kind: "missing",
+              dirty: false,
+              pathChange: tab.editState.pathChange,
+            };
+      break;
+    }
+    case "dirty":
+      nextEditState =
+        isDirty || tab.editState.saving
+          ? { kind: "dirty", saving: tab.editState.saving }
+          : { kind: "clean" };
+      break;
+    case "clean":
+    case "save_error":
+      nextEditState = isDirty
+        ? { kind: "dirty", saving: false }
+        : { kind: "clean" };
+      break;
+  }
+
+  return withTabEditState(tab, nextEditState, {
+    draftContent: content,
+    draftByteLength: nextBytes,
+  });
 }
 
 // Applies a freshly loaded `WorkspaceFilePreview` onto a clean tab descriptor.
@@ -139,8 +217,7 @@ export function applyPreviewToCleanTab(
       tab.preview?.kind === "text" &&
       !tab.loading &&
       tab.previewError === null &&
-      tab.conflict === null &&
-      tab.missingOnDisk === null &&
+      tab.editState.kind === "clean" &&
       tab.viewMode === nextViewMode &&
       tab.mode === (canStayInEdit ? "edit" : "preview") &&
       tab.baseRevision !== null &&
@@ -156,50 +233,50 @@ export function applyPreviewToCleanTab(
 
     const contentChanged =
       tab.baseContent !== null && tab.baseContent !== preview.content;
-    return {
-      ...tab,
+    return withTabEditState(
+      tab,
+      { kind: "clean" },
+      {
+        preview,
+        loading: false,
+        previewError: null,
+        viewMode: nextViewMode,
+        mode: canStayInEdit ? "edit" : "preview",
+        baseContent: preview.content,
+        baseRevision: preview.revision,
+        baseModifiedUnixMs: preview.modifiedUnixMs,
+        hasUtf8Bom: preview.hasUtf8Bom,
+        lineEnding: preview.lineEnding,
+        draftContent: canStayInEdit ? preview.content : null,
+        draftByteLength: 0,
+        editorResetNonce:
+          contentChanged || (tab.mode === "edit" && !canStayInEdit)
+            ? tab.editorResetNonce + 1
+            : tab.editorResetNonce,
+      },
+    );
+  }
+
+  return withTabEditState(
+    tab,
+    { kind: "clean" },
+    {
       preview,
       loading: false,
       previewError: null,
       viewMode: nextViewMode,
-      mode: canStayInEdit ? "edit" : "preview",
-      baseContent: preview.content,
-      baseRevision: preview.revision,
-      baseModifiedUnixMs: preview.modifiedUnixMs,
-      hasUtf8Bom: preview.hasUtf8Bom,
-      lineEnding: preview.lineEnding,
-      draftContent: canStayInEdit ? preview.content : null,
+      mode: "preview",
+      baseContent: null,
+      baseRevision: null,
+      baseModifiedUnixMs: null,
+      hasUtf8Bom: false,
+      lineEnding: "lf",
+      draftContent: null,
       draftByteLength: 0,
-      dirty: false,
-      conflict: null,
-      missingOnDisk: null,
       editorResetNonce:
-        contentChanged || (tab.mode === "edit" && !canStayInEdit)
-          ? tab.editorResetNonce + 1
-          : tab.editorResetNonce,
-    };
-  }
-
-  return {
-    ...tab,
-    preview,
-    loading: false,
-    previewError: null,
-    viewMode: nextViewMode,
-    mode: "preview",
-    baseContent: null,
-    baseRevision: null,
-    baseModifiedUnixMs: null,
-    hasUtf8Bom: false,
-    lineEnding: "lf",
-    draftContent: null,
-    draftByteLength: 0,
-    dirty: false,
-    conflict: null,
-    missingOnDisk: null,
-    editorResetNonce:
-      tab.mode === "edit" ? tab.editorResetNonce + 1 : tab.editorResetNonce,
-  };
+        tab.mode === "edit" ? tab.editorResetNonce + 1 : tab.editorResetNonce,
+    },
+  );
 }
 
 // Reconciles a freshly read disk preview against a dirty tab, flagging a conflict if disk revision diverged.
@@ -209,22 +286,34 @@ export function applyPreviewToDirtyTab(
 ): WorkspaceFileTabState {
   const diskRevision = preview.kind === "text" ? preview.revision : null;
   if (diskRevision && diskRevision === tab.baseRevision) {
-    return { ...tab, loading: false, conflict: null, missingOnDisk: null };
+    const nextEditState: FileTabEditState =
+      tab.editState.kind === "save_error"
+        ? tab.editState
+        : { kind: "dirty", saving: false };
+    return withTabEditState(tab, nextEditState, { loading: false });
   }
-  return {
-    ...tab,
-    loading: false,
-    missingOnDisk: null,
-    conflict: {
-      currentRevision: diskRevision ?? `non-text:${preview.kind}`,
-      currentByteLength: preview.byteLength,
-      currentModifiedUnixMs:
-        preview.kind === "text" ? preview.modifiedUnixMs : null,
-      diskContent: previewToConflictDiskContent(preview),
-      detectedAt: Date.now(),
-      showingDiff: tab.conflict?.showingDiff ?? false,
+
+  const showingDiff =
+    tab.editState.kind === "conflict"
+      ? tab.editState.conflict.showingDiff
+      : false;
+  return withTabEditState(
+    tab,
+    {
+      kind: "conflict",
+      saving: false,
+      conflict: {
+        currentRevision: diskRevision ?? `non-text:${preview.kind}`,
+        currentByteLength: preview.byteLength,
+        currentModifiedUnixMs:
+          preview.kind === "text" ? preview.modifiedUnixMs : null,
+        diskContent: previewToConflictDiskContent(preview),
+        detectedAt: Date.now(),
+        showingDiff,
+      },
     },
-  };
+    { loading: false },
+  );
 }
 
 // Applies an externally detected path deletion or directory replacement while keeping dirty drafts intact.
@@ -232,35 +321,216 @@ export function applyPreviewPathChangeToTab(
   tab: WorkspaceFileTabState,
   reason: WorkspaceFilePathChangeReason,
 ): WorkspaceFileTabState {
-  if (tab.dirty) {
-    return {
-      ...tab,
-      loading: false,
-      conflict: null,
-      missingOnDisk: { reason, detectedAt: Date.now() },
-    };
-  }
-  return {
-    ...tab,
-    loading: false,
-    previewError: null,
-    mode: "preview",
-    draftContent: null,
-    draftByteLength: 0,
-    dirty: false,
-    conflict: null,
-    missingOnDisk: { reason, detectedAt: Date.now() },
-    editorResetNonce:
-      tab.mode === "edit" ? tab.editorResetNonce + 1 : tab.editorResetNonce,
+  const pathChange: FileTabPathChangeState = {
+    reason,
+    detectedAt: Date.now(),
   };
+  if (tab.dirty) {
+    return withTabEditState(
+      tab,
+      { kind: "missing", dirty: true, pathChange, saving: false },
+      { loading: false },
+    );
+  }
+  return withTabEditState(
+    tab,
+    { kind: "missing", dirty: false, pathChange },
+    {
+      loading: false,
+      previewError: null,
+      mode: "preview",
+      draftContent: null,
+      draftByteLength: 0,
+      editorResetNonce: tab.editorResetNonce + 1,
+    },
+  );
+}
+
+// Marks an open tab as actively saving while preserving conflict/missing recovery context during in-flight I/O.
+export function applySaveStartedToTab(
+  tab: WorkspaceFileTabState,
+): WorkspaceFileTabState {
+  switch (tab.editState.kind) {
+    case "conflict":
+      return withTabEditState(tab, {
+        ...tab.editState,
+        saving: true,
+        saveError: null,
+      });
+    case "missing":
+      if (tab.editState.dirty) {
+        return withTabEditState(tab, {
+          ...tab.editState,
+          saving: true,
+          saveError: null,
+        });
+      }
+      return withTabEditState(tab, { kind: "dirty", saving: true });
+    case "clean":
+    case "dirty":
+    case "save_error":
+      return withTabEditState(tab, { kind: "dirty", saving: true });
+  }
+}
+
+// Records a recoverable save failure while preserving any active conflict or missing-file recovery context.
+export function applySaveErrorToTab(
+  tab: WorkspaceFileTabState,
+  error: FileSaveErrorInfo,
+): WorkspaceFileTabState {
+  if (tab.editState.kind === "conflict") {
+    return withTabEditState(tab, {
+      ...tab.editState,
+      saving: false,
+      saveError: error,
+    });
+  }
+  if (tab.editState.kind === "missing" && tab.editState.dirty) {
+    return withTabEditState(tab, {
+      ...tab.editState,
+      saving: false,
+      saveError: error,
+    });
+  }
+  return withTabEditState(tab, { kind: "save_error", error });
+}
+
+// Dismisses an inline save failure banner while keeping any underlying conflict or path-change state intact.
+export function applyDismissSaveErrorToTab(
+  tab: WorkspaceFileTabState,
+): WorkspaceFileTabState {
+  if (tab.editState.kind === "save_error") {
+    return withTabEditState(tab, { kind: "dirty", saving: false });
+  }
+  if (tab.editState.kind === "conflict" && tab.editState.saveError) {
+    return withTabEditState(tab, { ...tab.editState, saveError: null });
+  }
+  if (
+    tab.editState.kind === "missing" &&
+    tab.editState.dirty &&
+    tab.editState.saveError
+  ) {
+    return withTabEditState(tab, { ...tab.editState, saveError: null });
+  }
+  return tab;
+}
+
+// Records an externally reported conflict on a tab while preserving any open diff view toggle.
+export function applyExternalConflictToTab(
+  tab: WorkspaceFileTabState,
+  conflict: Omit<FileTabConflictState, "detectedAt" | "showingDiff">,
+): WorkspaceFileTabState {
+  const showingDiff =
+    tab.editState.kind === "conflict"
+      ? tab.editState.conflict.showingDiff
+      : false;
+  return withTabEditState(tab, {
+    kind: "conflict",
+    saving: false,
+    conflict: {
+      ...conflict,
+      detectedAt: Date.now(),
+      showingDiff,
+    },
+  });
+}
+
+// Records an externally reported deletion or directory replacement while preserving dirty status.
+export function applyExternalPathChangeToTab(
+  tab: WorkspaceFileTabState,
+  reason: WorkspaceFilePathChangeReason,
+): WorkspaceFileTabState {
+  const pathChange: FileTabPathChangeState = {
+    reason,
+    detectedAt: Date.now(),
+  };
+  const nextEditState: FileTabEditState = tab.dirty
+    ? { kind: "missing", dirty: true, pathChange, saving: false }
+    : { kind: "missing", dirty: false, pathChange };
+  return withTabEditState(tab, nextEditState);
+}
+
+// Toggles inline conflict diff visibility when the tab is currently in the `conflict` state.
+export function applyToggleConflictDiffToTab(
+  tab: WorkspaceFileTabState,
+  showingDiff: boolean,
+): WorkspaceFileTabState {
+  if (tab.editState.kind !== "conflict") return tab;
+  return withTabEditState(tab, {
+    ...tab.editState,
+    conflict: { ...tab.editState.conflict, showingDiff },
+  });
+}
+
+// Adopts an authoritative disk preview on a tab and bumps `editorResetNonce` to reset CodeMirror state.
+export function applyAdoptDiskToTab(
+  tab: WorkspaceFileTabState,
+  preview: WorkspaceFilePreview,
+): WorkspaceFileTabState {
+  const adopted = applyPreviewToCleanTab(tab, preview, true);
+  return withTabEditState(
+    adopted,
+    { kind: "clean" },
+    { editorResetNonce: tab.editorResetNonce + 1 },
+  );
+}
+
+// Resets a conflicted tab to clean preview before reloading a non-text or oversized disk preview.
+export function applyResetTabToCleanPreview(
+  tab: WorkspaceFileTabState,
+): WorkspaceFileTabState {
+  return withTabEditState(
+    tab,
+    { kind: "clean" },
+    {
+      mode: "preview",
+      draftContent: null,
+      draftByteLength: 0,
+      editorResetNonce: tab.editorResetNonce + 1,
+    },
+  );
+}
+
+// Discards non-conflict edits, preserving missing-on-disk read-only state or restoring baseline text.
+export function applyDiscardChangesToTab(
+  tab: WorkspaceFileTabState,
+): WorkspaceFileTabState {
+  if (tab.editState.kind === "missing") {
+    return withTabEditState(
+      tab,
+      {
+        kind: "missing",
+        dirty: false,
+        pathChange: tab.editState.pathChange,
+      },
+      {
+        mode: "preview",
+        draftContent: null,
+        draftByteLength: 0,
+        editorResetNonce: tab.editorResetNonce + 1,
+      },
+    );
+  }
+  return withTabEditState(
+    tab,
+    { kind: "clean" },
+    {
+      draftContent: tab.baseContent,
+      draftByteLength: 0,
+      editorResetNonce: tab.editorResetNonce + 1,
+    },
+  );
 }
 
 // Constructs an authoritative text `WorkspaceFilePreview` from a tab's cached text conflict payload.
 export function buildTextPreviewFromConflict(
   tab: WorkspaceFileTabState,
 ): Extract<WorkspaceFilePreview, { kind: "text" }> | null {
-  const conflict = tab.conflict;
-  if (conflict?.diskContent.kind !== "text") {
+  if (tab.editState.kind !== "conflict") {
+    return null;
+  }
+  const conflict = tab.editState.conflict;
+  if (conflict.diskContent.kind !== "text") {
     return null;
   }
   const { content, hasUtf8Bom, lineEnding } = conflict.diskContent;
@@ -312,21 +582,19 @@ export function applySavedWriteToTab(
         }
       : entry.preview;
 
-  return {
-    ...entry,
+  const nextEditState: FileTabEditState = stillDirty
+    ? { kind: "dirty", saving: false }
+    : { kind: "clean" };
+
+  return withTabEditState(entry, nextEditState, {
     preview: nextPreview,
     baseContent: contentToSave,
     baseRevision: result.revision,
     baseModifiedUnixMs: result.modifiedUnixMs,
     hasUtf8Bom: result.hasUtf8Bom,
     lineEnding: result.lineEnding,
-    dirty: stillDirty,
     draftByteLength: stillDirty ? measureUtf8ByteLength(latestDraft) : 0,
-    saving: false,
-    saveError: null,
-    conflict: null,
-    missingOnDisk: null,
-  };
+  });
 }
 
 // Applies a CAS `conflict` write result onto a tab while preserving the user's unsaved draft.
@@ -334,20 +602,22 @@ export function applyConflictWriteToTab(
   entry: WorkspaceFileTabState,
   result: Extract<WorkspaceFileWriteResult, { kind: "conflict" }>,
 ): WorkspaceFileTabState {
-  return {
-    ...entry,
+  const showingDiff =
+    entry.editState.kind === "conflict"
+      ? entry.editState.conflict.showingDiff
+      : false;
+  return withTabEditState(entry, {
+    kind: "conflict",
     saving: false,
-    saveError: null,
-    missingOnDisk: null,
     conflict: {
       currentRevision: result.currentRevision,
       currentByteLength: result.currentByteLength,
       currentModifiedUnixMs: result.currentModifiedUnixMs,
       diskContent: result.diskContent,
       detectedAt: Date.now(),
-      showingDiff: entry.conflict?.showingDiff ?? false,
+      showingDiff,
     },
-  };
+  });
 }
 
 // Applies a `path_changed` write result onto a tab while preserving the user's unsaved draft.
@@ -355,16 +625,15 @@ export function applyPathChangedWriteToTab(
   entry: WorkspaceFileTabState,
   result: Extract<WorkspaceFileWriteResult, { kind: "path_changed" }>,
 ): WorkspaceFileTabState {
-  return {
-    ...entry,
+  return withTabEditState(entry, {
+    kind: "missing",
+    dirty: true,
     saving: false,
-    saveError: null,
-    conflict: null,
-    missingOnDisk: {
+    pathChange: {
       reason: result.reason,
       detectedAt: Date.now(),
     },
-  };
+  });
 }
 
 // Computes the next workspace slice after closing one tab and shifting focus to the nearest neighbor.
@@ -409,8 +678,8 @@ export function deriveUnsavedFileSummaries(
         workspaceId: wsId,
         workspaceName: slice.workspaceName,
         relativePath: tab.relativePath,
-        hasConflict: tab.conflict !== null,
-        missingOnDisk: tab.missingOnDisk !== null,
+        hasConflict: tab.editState.kind === "conflict",
+        missingOnDisk: tab.editState.kind === "missing",
       });
     }
   }

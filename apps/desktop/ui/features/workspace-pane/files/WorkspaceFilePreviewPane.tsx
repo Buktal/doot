@@ -99,7 +99,7 @@ function EmptyFilePreviewPane({
   );
 }
 
-// Renders the active tab's save-error, conflict, and path-changed banners above the editor/preview surface.
+// Renders the active tab's save-error, conflict, or path-changed banner from its discriminated `editState`.
 function ActiveFileStatusBanners({
   activeTab,
   onRetrySave,
@@ -119,37 +119,61 @@ function ActiveFileStatusBanners({
   onRecreateMissing: () => void;
   onDiscard: () => void;
 }) {
-  return (
-    <>
-      {activeTab.saveError && (
+  const { editState } = activeTab;
+  switch (editState.kind) {
+    case "save_error":
+      return (
         <WorkspaceFileSaveErrorBanner
-          error={activeTab.saveError}
-          saving={activeTab.saving}
+          error={editState.error}
+          saving={false}
           onRetry={onRetrySave}
           onDismiss={onDismissSaveError}
         />
-      )}
-
-      {activeTab.conflict && (
-        <WorkspaceFileConflictBanner
-          conflict={activeTab.conflict}
-          saving={activeTab.saving}
-          onToggleDiff={onToggleConflictDiff}
-          onAdoptDisk={onAdoptDisk}
-          onOverwriteDisk={onOverwriteDisk}
-        />
-      )}
-
-      {activeTab.dirty && activeTab.missingOnDisk && (
-        <WorkspaceFilePathChangedBanner
-          pathChange={activeTab.missingOnDisk}
-          saving={activeTab.saving}
-          onSaveToOriginalPath={onRecreateMissing}
-          onDiscard={onDiscard}
-        />
-      )}
-    </>
-  );
+      );
+    case "conflict":
+      return (
+        <>
+          {editState.saveError && (
+            <WorkspaceFileSaveErrorBanner
+              error={editState.saveError}
+              saving={editState.saving}
+              onRetry={onOverwriteDisk}
+              onDismiss={onDismissSaveError}
+            />
+          )}
+          <WorkspaceFileConflictBanner
+            conflict={editState.conflict}
+            saving={editState.saving}
+            onToggleDiff={onToggleConflictDiff}
+            onAdoptDisk={onAdoptDisk}
+            onOverwriteDisk={onOverwriteDisk}
+          />
+        </>
+      );
+    case "missing":
+      if (!editState.dirty) return null;
+      return (
+        <>
+          {editState.saveError && (
+            <WorkspaceFileSaveErrorBanner
+              error={editState.saveError}
+              saving={editState.saving}
+              onRetry={onRecreateMissing}
+              onDismiss={onDismissSaveError}
+            />
+          )}
+          <WorkspaceFilePathChangedBanner
+            pathChange={editState.pathChange}
+            saving={editState.saving}
+            onSaveToOriginalPath={onRecreateMissing}
+            onDiscard={onDiscard}
+          />
+        </>
+      );
+    case "clean":
+    case "dirty":
+      return null;
+  }
 }
 
 // Routes the active tab body between inline conflict diff, lazy CodeMirror 6 editor, and read-only preview.
@@ -189,18 +213,26 @@ function ActiveFilePreviewContent({
   onCloseTab: () => void;
 }) {
   const { t } = useTranslation();
+  const activeConflict =
+    activeTab.editState.kind === "conflict"
+      ? activeTab.editState.conflict
+      : null;
+  const activeMissing =
+    activeTab.editState.kind === "missing"
+      ? activeTab.editState.pathChange
+      : null;
   const showingConflictDiff = Boolean(
-    activeTab.conflict?.showingDiff && activeTab.draftContent !== null,
+    activeConflict?.showingDiff && activeTab.draftContent !== null,
   );
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {showingConflictDiff &&
-      activeTab.conflict &&
+      activeConflict &&
       activeTab.draftContent !== null ? (
         <WorkspaceFileConflictDiffView
           relativePath={activePath}
-          conflict={activeTab.conflict}
+          conflict={activeConflict}
           draftContent={activeTab.draftContent}
           baseHasUtf8Bom={activeTab.hasUtf8Bom}
           baseLineEnding={activeTab.lineEnding}
@@ -237,7 +269,7 @@ function ActiveFilePreviewContent({
           fileName={fileName}
           loading={activeTab.loading}
           error={activeTab.previewError}
-          missingOnDisk={activeTab.missingOnDisk}
+          missingOnDisk={activeMissing}
           overEditLimitReadOnly={overEditLimitReadOnly}
           classified={classified}
           viewMode={activeTab.viewMode}
@@ -472,6 +504,7 @@ export function WorkspaceFilePreviewPane({
     classified?.kind === "code" ||
     classified?.kind === "markdown" ||
     classified?.kind === "svg";
+  const isMissingOnDisk = activeTab.editState.kind === "missing";
   const overEditLimitReadOnly =
     !eligibility.editable && eligibility.reason === "exceeds_edit_limit";
 
@@ -495,18 +528,18 @@ export function WorkspaceFilePreviewPane({
         fileTreeCollapsed={fileTreeCollapsed}
         onToggleFileTree={actions.toggleFileTreeCollapsed}
         mode={activeTab.mode}
-        canEdit={eligibility.editable && activeTab.missingOnDisk === null}
+        canEdit={eligibility.editable && !isMissingOnDisk}
         overEditLimitReadOnly={overEditLimitReadOnly}
         dirty={activeTab.dirty}
         saving={activeTab.saving}
         highLineMode={Boolean(
           classified?.kind === "code" && classified.highLineMode,
         )}
-        supportsModeToggle={supportsModeToggle && !activeTab.missingOnDisk}
+        supportsModeToggle={supportsModeToggle && !isMissingOnDisk}
         viewMode={activeTab.viewMode}
-        showingCodeView={showingCodeView && !activeTab.missingOnDisk}
+        showingCodeView={showingCodeView && !isMissingOnDisk}
         wrapLines={activeTab.wrapLines}
-        canCopyContent={canCopyContent && !activeTab.missingOnDisk}
+        canCopyContent={canCopyContent && !isMissingOnDisk}
         copied={handlers.copied}
         platform={platform}
         onViewModeChange={(mode) =>
@@ -542,7 +575,9 @@ export function WorkspaceFilePreviewPane({
           actions.setTabShowingConflictDiff(
             workspace.id,
             activePath,
-            !activeTab.conflict?.showingDiff,
+            activeTab.editState.kind === "conflict"
+              ? !activeTab.editState.conflict.showingDiff
+              : false,
           )
         }
         onAdoptDisk={() => void handlers.handleAdoptDiskActive()}

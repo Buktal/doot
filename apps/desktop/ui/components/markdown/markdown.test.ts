@@ -8,6 +8,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { MarkdownContent } from "./MarkdownContent";
+import {
+  computeTextRunMatchRanges,
+  type DomMatchCandidate,
+  findCaseInsensitiveSpans,
+  isSpanInNonRenderedMarkdownSyntax,
+  normalizeSearchNeedle,
+  resolveActiveDomMatchIndex,
+} from "./markdownFindHighlight";
 import { normalizeSingleDollarMath } from "./markdownMath";
 import {
   classifyExternalUrl,
@@ -378,5 +386,215 @@ describe("MarkdownContent end-to-end rendering and security", () => {
     expect(closedHtml).toContain('data-language="mermaid"');
     expect(closedHtml).toContain('data-incomplete="false"');
     expect(closedHtml).toContain("flowchart TD");
+  });
+});
+
+// Builds DomMatchCandidate entries for a list of rendered text blocks to test source-to-DOM alignment.
+function buildDomCandidates(
+  blocks: readonly string[],
+  rawQuery: string,
+): DomMatchCandidate[] {
+  const needle = normalizeSearchNeedle(rawQuery);
+  const candidates: DomMatchCandidate[] = [];
+  for (const blockText of blocks) {
+    for (const span of findCaseInsensitiveSpans(blockText, needle)) {
+      candidates.push({
+        blockText,
+        startInBlock: span.start,
+        endInBlock: span.end,
+      });
+    }
+  }
+  return candidates;
+}
+
+describe("markdownFindHighlight", () => {
+  test("scans case-insensitive spans and maps matches across split text runs", () => {
+    const needle = normalizeSearchNeedle("  Foo ");
+    expect(findCaseInsensitiveSpans("foo FOO foobar", needle)).toEqual([
+      { start: 0, end: 3 },
+      { start: 4, end: 7 },
+      { start: 8, end: 11 },
+    ]);
+    expect(
+      computeTextRunMatchRanges(["const ", "Foo", "Bar", " = foo;"], "foobar"),
+    ).toEqual([{ startRun: 1, startOffset: 0, endRun: 2, endOffset: 3 }]);
+  });
+
+  test("detects non-rendered Markdown syntax spans in link URLs and code fence headers", () => {
+    const linkSource = "See [docs](https://foo.com/guide) about foo";
+    const urlStart = linkSource.indexOf("foo");
+    const visibleStart = linkSource.lastIndexOf("foo");
+    expect(
+      isSpanInNonRenderedMarkdownSyntax(linkSource, urlStart, urlStart + 3),
+    ).toBe(true);
+    expect(
+      isSpanInNonRenderedMarkdownSyntax(
+        linkSource,
+        visibleStart,
+        visibleStart + 3,
+      ),
+    ).toBe(false);
+
+    const fenceSource = "```foo\nconst value = foo;\n```";
+    const fenceTagStart = fenceSource.indexOf("foo");
+    const codeBodyStart = fenceSource.lastIndexOf("foo");
+    expect(
+      isSpanInNonRenderedMarkdownSyntax(
+        fenceSource,
+        fenceTagStart,
+        fenceTagStart + 3,
+      ),
+    ).toBe(true);
+    expect(
+      isSpanInNonRenderedMarkdownSyntax(
+        fenceSource,
+        codeBodyStart,
+        codeBodyStart + 3,
+      ),
+    ).toBe(false);
+
+    // Code containing `](...)` inside fenced code blocks or inline backticks is visible text, not a link URL.
+    const fencedCallSource = "```ts\nconst out = handlers[k](foo);\n```";
+    const fencedFooStart = fencedCallSource.indexOf("foo");
+    expect(
+      isSpanInNonRenderedMarkdownSyntax(
+        fencedCallSource,
+        fencedFooStart,
+        fencedFooStart + 3,
+      ),
+    ).toBe(false);
+
+    const inlineCodeSource =
+      "Call `handlers[k](foo)` and see `a](` before foo) or [docs](https://foo.com)";
+    const inlineCodeFooStart = inlineCodeSource.indexOf("foo");
+    const afterInlineOpenerFooStart = inlineCodeSource.indexOf(
+      "foo",
+      inlineCodeFooStart + 3,
+    );
+    const linkUrlFooStart = inlineCodeSource.lastIndexOf("foo");
+    expect(
+      isSpanInNonRenderedMarkdownSyntax(
+        inlineCodeSource,
+        inlineCodeFooStart,
+        inlineCodeFooStart + 3,
+      ),
+    ).toBe(false);
+    expect(
+      isSpanInNonRenderedMarkdownSyntax(
+        inlineCodeSource,
+        afterInlineOpenerFooStart,
+        afterInlineOpenerFooStart + 3,
+      ),
+    ).toBe(false);
+    expect(
+      isSpanInNonRenderedMarkdownSyntax(
+        inlineCodeSource,
+        linkUrlFooStart,
+        linkUrlFooStart + 3,
+      ),
+    ).toBe(true);
+
+    // Single-line triple-backtick inline code is visible text, not a fenced block opener.
+    const tripleBacktickInline = "```foo```";
+    const tripleFooStart = tripleBacktickInline.indexOf("foo");
+    expect(
+      isSpanInNonRenderedMarkdownSyntax(
+        tripleBacktickInline,
+        tripleFooStart,
+        tripleFooStart + 3,
+      ),
+    ).toBe(false);
+  });
+
+  test("aligns active DOM match when Markdown link URLs or fence headers inflate source match count", () => {
+    const source = "See [foo](https://foo.com) and **foo**";
+    const [firstSpan, urlSpan, boldSpan] = findCaseInsensitiveSpans(
+      source,
+      "foo",
+    );
+    if (!firstSpan || !urlSpan || !boldSpan) {
+      throw new Error("expected 3 source spans");
+    }
+
+    const domCandidates = buildDomCandidates(["See foo and foo"], "foo");
+    expect(domCandidates).toHaveLength(2);
+
+    // Match 0 is visible link label `[foo]` -> maps to DOM candidate 0.
+    expect(
+      resolveActiveDomMatchIndex(domCandidates, {
+        occurrenceInTarget: 0,
+        totalSourceMatchesInTarget: 3,
+        sourceContext: {
+          text: source,
+          start: firstSpan.start,
+          end: firstSpan.end,
+        },
+      }),
+    ).toBe(0);
+
+    // Match 1 is inside non-rendered URL `https://foo.com` -> returns -1 so fallback ring shows instead of wrong highlight.
+    expect(
+      resolveActiveDomMatchIndex(domCandidates, {
+        occurrenceInTarget: 1,
+        totalSourceMatchesInTarget: 3,
+        sourceContext: {
+          text: source,
+          start: urlSpan.start,
+          end: urlSpan.end,
+        },
+      }),
+    ).toBe(-1);
+
+    // Match 2 is visible `**foo**` -> maps to DOM candidate 1 even though raw ordinal is 2.
+    expect(
+      resolveActiveDomMatchIndex(domCandidates, {
+        occurrenceInTarget: 2,
+        totalSourceMatchesInTarget: 3,
+        sourceContext: {
+          text: source,
+          start: boldSpan.start,
+          end: boldSpan.end,
+        },
+      }),
+    ).toBe(1);
+  });
+
+  test("disambiguates repeated identical blocks after a syntax-only match", () => {
+    const source = "Link [x](https://foo.com)\n\nfoo\n\nfoo";
+    const [, firstVisibleSpan, secondVisibleSpan] = findCaseInsensitiveSpans(
+      source,
+      "foo",
+    );
+    if (!firstVisibleSpan || !secondVisibleSpan) {
+      throw new Error("expected 3 source spans");
+    }
+
+    const domCandidates = buildDomCandidates(["Link x", "foo", "foo"], "foo");
+    expect(domCandidates).toHaveLength(2);
+
+    expect(
+      resolveActiveDomMatchIndex(domCandidates, {
+        occurrenceInTarget: 1,
+        totalSourceMatchesInTarget: 3,
+        sourceContext: {
+          text: source,
+          start: firstVisibleSpan.start,
+          end: firstVisibleSpan.end,
+        },
+      }),
+    ).toBe(0);
+
+    expect(
+      resolveActiveDomMatchIndex(domCandidates, {
+        occurrenceInTarget: 2,
+        totalSourceMatchesInTarget: 3,
+        sourceContext: {
+          text: source,
+          start: secondVisibleSpan.start,
+          end: secondVisibleSpan.end,
+        },
+      }),
+    ).toBe(1);
   });
 });

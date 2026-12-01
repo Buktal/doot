@@ -3,6 +3,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { Turn, TurnItem } from "@pamu/contracts";
+import { computeTextRunMatchRanges } from "@/components/markdown/markdownFindHighlight";
 import {
   MAX_DISCLOSURE_KEYS_PER_THREAD,
   ThreadViewMemory,
@@ -13,7 +14,6 @@ import {
   TurnSubmitGuard,
   TurnSubmitRegistry,
 } from "../turnSubmitGuard";
-import { computeTextRunMatchRanges } from "./markdownFindHighlight";
 import {
   computeNextAnchorOnScroll,
   computePrependedRowCount,
@@ -575,6 +575,29 @@ describe("scrollAnchor and ThreadScrollMemory", () => {
     );
     expect(clampedShrink.pinnedToBottom).toBe(true);
     expect(clampedShrink.scrollTop).toBe(820);
+
+    // Parameterized threshold (e.g. 16px for ANSI box vs 36px for timeline) controls downward re-pin sensitivity.
+    const at24PxFromBottom = {
+      scrollTop: 976,
+      clientHeight: 400,
+      scrollHeight: 1400,
+    };
+    expect(
+      computeNextAnchorOnScroll(
+        { pinnedToBottom: false, scrollTop: 800 },
+        at24PxFromBottom,
+        null,
+        36,
+      ).pinnedToBottom,
+    ).toBe(true);
+    expect(
+      computeNextAnchorOnScroll(
+        { pinnedToBottom: false, scrollTop: 800 },
+        at24PxFromBottom,
+        null,
+        16,
+      ).pinnedToBottom,
+    ).toBe(false);
   });
 
   test("preserves per-thread reading positions and disclosure states up to the 20-thread LRU cap", () => {

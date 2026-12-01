@@ -39,14 +39,12 @@ import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import { cn } from "@/lib/utils";
 import {
   dispatchTreeRowClick,
+  flattenVisibleNodeIds,
   type GitFileStatusKind,
   resolveTreeEntryColorClass,
   type WorkspaceFileTreeNode,
 } from "./fileTreeModel";
-import {
-  flattenVisibleNodeIds,
-  type RevealTarget,
-} from "./useWorkspaceFileTree";
+import type { RevealTarget } from "./workspaceFileTreeController";
 
 const TREE_ROW_HEIGHT = 28;
 const INDENT_PX = 14;

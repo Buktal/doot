@@ -324,6 +324,20 @@ export function buildTreeNodes(
   });
 }
 
+// Flattens currently visible tree nodes in visual order so search-reveal can scroll virtualized rows accurately.
+export function flattenVisibleNodeIds(
+  nodes: readonly WorkspaceFileTreeNode[],
+  out: string[] = [],
+): string[] {
+  for (const node of nodes) {
+    out.push(node.id);
+    if (node.children.length > 0) {
+      flattenVisibleNodeIds(node.children, out);
+    }
+  }
+  return out;
+}
+
 // Resolves the semantic text color class for one tree row from optional Git status and ignore metadata.
 export function resolveTreeEntryColorClass(params: {
   gitStatus?: GitFileStatusKind;

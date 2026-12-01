@@ -7,50 +7,38 @@ import { AlertTriangle } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
+import {
+  computeNextAnchorOnScroll,
+  type ScrollMetrics,
+} from "../timeline/scrollAnchor";
 
 export interface AnsiScrollFollowState {
   following: boolean;
   lastScrollTop: number;
 }
 
-export interface AnsiScrollMetrics {
-  scrollTop: number;
-  clientHeight: number;
-  scrollHeight: number;
-}
+export type AnsiScrollMetrics = ScrollMetrics;
 
 /** Bottom tolerance in CSS pixels for treating an ANSI output container as scrolled to bottom. */
 export const ANSI_BOTTOM_THRESHOLD_PX = 16;
 
-// Computes the next bottom-following state for an ANSI output box: freeze immediately on upward scroll and resume at bottom.
+// Computes the next bottom-following state for an ANSI output box using the shared stick-to-bottom anchor rule.
 export function computeAnsiScrollFollow(
   previous: AnsiScrollFollowState,
   metrics: AnsiScrollMetrics,
 ): AnsiScrollFollowState {
-  const distanceFromBottom = Math.max(
-    0,
-    metrics.scrollHeight - metrics.scrollTop - metrics.clientHeight,
+  const next = computeNextAnchorOnScroll(
+    {
+      pinnedToBottom: previous.following,
+      scrollTop: previous.lastScrollTop,
+    },
+    metrics,
+    null,
+    ANSI_BOTTOM_THRESHOLD_PX,
   );
-  const atBottom = distanceFromBottom <= ANSI_BOTTOM_THRESHOLD_PX;
-
-  // Any upward scroll immediately freezes auto-follow so streaming deltas never snap the user back down.
-  if (metrics.scrollTop < previous.lastScrollTop - 1) {
-    return {
-      following: false,
-      lastScrollTop: metrics.scrollTop,
-    };
-  }
-
-  if (previous.following) {
-    return {
-      following: true,
-      lastScrollTop: metrics.scrollTop,
-    };
-  }
-
   return {
-    following: atBottom,
-    lastScrollTop: metrics.scrollTop,
+    following: next.pinnedToBottom,
+    lastScrollTop: next.scrollTop,
   };
 }
 
