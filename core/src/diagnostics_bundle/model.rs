@@ -284,7 +284,10 @@ impl DiagnosticBundleError {
     /// Maps this diagnostic bundle failure exhaustively to its stable `CommandFailureCode`.
     pub const fn code(&self) -> crate::host_contracts::CommandFailureCode {
         match self {
-            Self::BudgetTooSmall | Self::Serialize(_) | Self::Zip(_) | Self::Io(_) => {
+            Self::BudgetTooSmall => {
+                crate::host_contracts::CommandFailureCode::DiagnosticBundleBudgetTooSmall
+            }
+            Self::Serialize(_) | Self::Zip(_) | Self::Io(_) => {
                 crate::host_contracts::CommandFailureCode::DiagnosticBundleFailed
             }
         }

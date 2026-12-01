@@ -1570,6 +1570,8 @@ const resources = {
           invalid_external_url:
             "仅允许打开格式有效的 http、https 或 mailto 链接。",
           updater_unavailable: "更新服务尚未初始化。",
+          diagnostic_bundle_budget_too_small:
+            "诊断包体积上限过小，无法写入基础诊断清单，请清理磁盘或调大上限后重试。",
         },
       },
     },
@@ -3241,6 +3243,8 @@ const resources = {
           invalid_external_url:
             "Only well-formed http, https, or mailto links may be opened.",
           updater_unavailable: "The update service is not initialized yet.",
+          diagnostic_bundle_budget_too_small:
+            "The diagnostic bundle size budget is too small to hold the base manifest. Free disk space or raise the limit and try again.",
         },
       },
     },

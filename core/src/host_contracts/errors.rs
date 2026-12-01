@@ -94,6 +94,7 @@ pub enum CommandFailureCode {
 
     // Diagnostic bundle and desktop host failures.
     DiagnosticBundleFailed,
+    DiagnosticBundleBudgetTooSmall,
     MainWindowRequired,
     InvalidSettings,
     SettingsIoError,
@@ -174,6 +175,7 @@ impl CommandFailureCode {
         Self::TerminalInvalidShell,
         Self::TerminalSpawnFailed,
         Self::DiagnosticBundleFailed,
+        Self::DiagnosticBundleBudgetTooSmall,
         Self::MainWindowRequired,
         Self::InvalidSettings,
         Self::SettingsIoError,
@@ -254,6 +256,7 @@ impl CommandFailureCode {
             Self::TerminalInvalidShell => "terminal_invalid_shell",
             Self::TerminalSpawnFailed => "terminal_spawn_failed",
             Self::DiagnosticBundleFailed => "diagnostic_bundle_failed",
+            Self::DiagnosticBundleBudgetTooSmall => "diagnostic_bundle_budget_too_small",
             Self::MainWindowRequired => "main_window_required",
             Self::InvalidSettings => "invalid_settings",
             Self::SettingsIoError => "settings_io_error",

@@ -415,7 +415,7 @@ mod tests {
 
         let diag_err = HostCommandError::from(DiagnosticBundleError::BudgetTooSmall);
         let diag_wire = serde_json::to_value(&diag_err).unwrap();
-        assert_eq!(diag_wire["code"], "diagnostic_bundle_failed");
+        assert_eq!(diag_wire["code"], "diagnostic_bundle_budget_too_small");
         let logged_diag = find_logged_failure(diag_err.error_id()).expect("diag logged");
         assert_eq!(logged_diag.stage.as_deref(), Some(stage::DIAGNOSTICS));
 

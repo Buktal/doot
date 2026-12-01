@@ -694,7 +694,7 @@ mod tests {
         assert!(!diag_io.summary().contains(secret_path));
         assert_eq!(
             DiagnosticBundleError::BudgetTooSmall.code(),
-            CommandFailureCode::DiagnosticBundleFailed
+            CommandFailureCode::DiagnosticBundleBudgetTooSmall
         );
     }
 }
