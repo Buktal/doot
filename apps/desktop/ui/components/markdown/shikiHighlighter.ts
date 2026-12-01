@@ -5,6 +5,7 @@
 import {
   type BundledLanguage,
   bundledLanguages,
+  bundledLanguagesInfo,
   createHighlighter,
   type Highlighter,
 } from "shiki";
@@ -35,33 +36,33 @@ const SHIKI_THEMES: Record<CodeThemeMode, "github-light" | "github-dark"> = {
   dark: "github-dark",
 };
 
-const LANGUAGE_ALIASES: Record<string, string> = {
-  cjs: "javascript",
-  cs: "csharp",
-  dockerfile: "docker",
+// Pamu-specific aliases not covered by Shiki's bundledLanguagesInfo plus canonical shell/plain-text display overrides.
+const EXTRA_LANGUAGE_ALIASES: Readonly<Record<string, string>> = {
+  bash: "bash",
   gfm: "markdown",
   golang: "go",
   htm: "html",
-  js: "javascript",
-  json5: "json",
-  jsonc: "jsonc",
-  md: "markdown",
-  mjs: "javascript",
-  mmd: "mermaid",
   plaintext: "text",
-  ps1: "powershell",
-  pwsh: "powershell",
-  py: "python",
-  rb: "ruby",
-  rs: "rust",
   sh: "bash",
   shell: "bash",
   shellscript: "bash",
-  ts: "typescript",
   txt: "text",
-  yml: "yaml",
   zsh: "bash",
 };
+
+// Builds the standard alias lookup from Shiki's bundledLanguagesInfo and overlays Pamu-specific aliases.
+function buildLanguageAliasMap(): Readonly<Record<string, string>> {
+  const aliases: Record<string, string> = {};
+  for (const info of bundledLanguagesInfo) {
+    if (!info.aliases) continue;
+    for (const alias of info.aliases) {
+      aliases[alias.toLowerCase()] = info.id;
+    }
+  }
+  return Object.assign(aliases, EXTRA_LANGUAGE_ALIASES);
+}
+
+const LANGUAGE_ALIASES = buildLanguageAliasMap();
 
 /**
  * Bounded LRU cache holding tokenized Shiki highlight results so long conversation sessions

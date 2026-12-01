@@ -214,6 +214,7 @@ export const providersLocale = defineLocaleBundle({
       browse: "浏览…",
       saveAndProbe: "保存并检测",
       resetChanges: "重置未保存修改",
+      unsavedChanges: "未保存",
       resetAutoDetect: "恢复自动检测",
       customModelsLabel: "自定义模型 ID（可选）",
       customModelsPlaceholder: "输入模型 ID 后按 Enter 添加",
@@ -238,6 +239,8 @@ export const providersLocale = defineLocaleBundle({
       secretKeep: "保留原值",
       secretWillClear: "保存后将清空已存凭据",
       secretEnterNewPlaceholder: "输入新密钥（不回显已存内容）",
+      secretShowValue: "显示输入内容",
+      secretHideValue: "隐藏输入内容",
       capabilityMatrixTitle: "能力矩阵",
       capabilityVerifiedHint:
         "如实声明该内置 Provider 经实测验证的能力支持范围。",
@@ -500,6 +503,7 @@ export const providersLocale = defineLocaleBundle({
       browse: "Browse…",
       saveAndProbe: "Save & check",
       resetChanges: "Reset changes",
+      unsavedChanges: "Unsaved",
       resetAutoDetect: "Reset to auto-detect",
       customModelsLabel: "Custom model IDs (optional)",
       customModelsPlaceholder: "Type a model ID and press Enter",
@@ -525,6 +529,8 @@ export const providersLocale = defineLocaleBundle({
       secretWillClear: "Stored secret will be cleared on save",
       secretEnterNewPlaceholder:
         "Enter new secret (existing value is never echoed)",
+      secretShowValue: "Show secret input",
+      secretHideValue: "Hide secret input",
       capabilityMatrixTitle: "Capability Matrix",
       capabilityVerifiedHint:
         "Honest runtime capability profile verified for this built-in provider.",

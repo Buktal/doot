@@ -15,7 +15,7 @@ import {
 } from "@pamu/contracts";
 import { hasCommandFailureCode } from "@/agent/errors";
 import type { TranslationKey, TranslationParams } from "@/lib/i18n";
-import { formatCommandFailureParts } from "@/lib/utils";
+import { formatCommandFailureParts, utf8ByteLength } from "@/lib/utils";
 import {
   classifyWorkspaceFilePreview,
   type PreviewViewMode,
@@ -425,8 +425,6 @@ export interface WorkspaceFileEditorStoreState {
   resetForTests: () => void;
 }
 
-const utf8Encoder = new TextEncoder();
-
 // Evaluates whether a loaded file preview and current view mode satisfy the 2 MiB UTF-8 edit gate.
 export function getFileEditEligibility(
   preview: WorkspaceFilePreview | null,
@@ -466,9 +464,7 @@ export function getFileEditEligibility(
 }
 
 // Measures the exact UTF-8 byte length of an in-memory text buffer.
-export function measureUtf8ByteLength(text: string): number {
-  return utf8Encoder.encode(text).byteLength;
-}
+export const measureUtf8ByteLength = utf8ByteLength;
 
 // Compares two editor text buffers while normalizing CRLF and LF line endings so undo restores clean state.
 export function areEditorContentsEquivalent(

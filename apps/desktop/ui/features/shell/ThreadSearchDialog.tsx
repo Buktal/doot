@@ -10,6 +10,7 @@ import type {
   ThreadSearchMatchKind,
   ThreadSearchResponse,
 } from "@pamu/contracts";
+import { debounce } from "es-toolkit";
 import {
   AlertTriangle,
   CornerDownLeft,
@@ -20,7 +21,14 @@ import {
   User,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { searchThreads } from "@/agent/client";
 import { Button } from "@/components/Button";
@@ -147,6 +155,7 @@ function recentThreadToHit(
 // Global command-style dialog for searching active thread titles and conversation history.
 export function ThreadSearchDialog() {
   const { t, i18n } = useTranslation();
+  const listboxId = useId();
   const open = useDialogStore((state) => state.searchDialogOpen);
   const setSearchDialogOpen = useDialogStore(
     (state) => state.setSearchDialogOpen,
@@ -209,10 +218,51 @@ export function ThreadSearchDialog() {
     setSelectedIndex(0);
   }, [activeWorkspaceId, open]);
 
+  const debouncedSearch = useMemo(
+    () =>
+      debounce(
+        (params: {
+          query: string;
+          workspaceId: string | null;
+          requestId: number;
+          errorFallback: string;
+        }) => {
+          void searchThreads({
+            query: params.query,
+            workspaceId: params.workspaceId,
+            limit: null,
+          })
+            .then((result) => {
+              if (requestIdRef.current !== params.requestId) return;
+              setResponse(result);
+              setSelectedIndex(result.hits.length > 0 ? 0 : -1);
+              setLoading(false);
+            })
+            .catch((error) => {
+              if (requestIdRef.current !== params.requestId) return;
+              setResponse(null);
+              setSearchError(
+                extractErrorMessage(error) || params.errorFallback,
+              );
+              setLoading(false);
+            });
+        },
+        SEARCH_DEBOUNCE_MS,
+      ),
+    [],
+  );
+
+  // Cancels any pending debounced thread search on unmount.
+  useEffect(() => () => debouncedSearch.cancel(), [debouncedSearch]);
+
   // Runs debounced Rust/preview search with request-id guard against stale out-of-order responses.
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      debouncedSearch.cancel();
+      return;
+    }
     if (!hasQuery) {
+      debouncedSearch.cancel();
       requestIdRef.current += 1;
       setResponse(null);
       setLoading(false);
@@ -226,32 +276,13 @@ export function ThreadSearchDialog() {
     setLoading(true);
     setSearchError(null);
 
-    const timer = window.setTimeout(() => {
-      void searchThreads({
-        query: trimmedQuery,
-        workspaceId: scopedWorkspaceId,
-        limit: null,
-      })
-        .then((result) => {
-          if (requestIdRef.current !== requestId) return;
-          setResponse(result);
-          setSelectedIndex(result.hits.length > 0 ? 0 : -1);
-          setLoading(false);
-        })
-        .catch((error) => {
-          if (requestIdRef.current !== requestId) return;
-          setResponse(null);
-          setSearchError(
-            extractErrorMessage(error) || t("threadSearch.errorFallback"),
-          );
-          setLoading(false);
-        });
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [hasQuery, open, scopedWorkspaceId, t, trimmedQuery]);
+    debouncedSearch({
+      query: trimmedQuery,
+      workspaceId: scopedWorkspaceId,
+      requestId,
+      errorFallback: t("threadSearch.errorFallback"),
+    });
+  }, [debouncedSearch, hasQuery, open, scopedWorkspaceId, t, trimmedQuery]);
 
   const recentHits = useMemo<ThreadSearchHit[]>(() => {
     if (hasQuery) return [];
@@ -284,6 +315,10 @@ export function ThreadSearchDialog() {
       : selectedIndex >= 0 && selectedIndex < flatHits.length
         ? selectedIndex
         : 0;
+  const activeOptionId =
+    activeSelectedIndex >= 0
+      ? `${listboxId}-option-${activeSelectedIndex}`
+      : undefined;
 
   // Keeps the active keyboard-selected row scrolled inside the dialog viewport.
   useEffect(() => {
@@ -376,6 +411,7 @@ export function ThreadSearchDialog() {
     return (
       <button
         key={searchHitKey(hit)}
+        id={`${listboxId}-option-${linearIndex}`}
         type="button"
         role="option"
         aria-selected={isSelected}
@@ -440,6 +476,11 @@ export function ThreadSearchDialog() {
           <AppInputGroupInput
             ref={inputRef}
             type="text"
+            role="combobox"
+            aria-expanded={open}
+            aria-controls={listboxId}
+            aria-autocomplete="list"
+            aria-activedescendant={activeOptionId}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleInputKeyDown}
@@ -532,6 +573,7 @@ export function ThreadSearchDialog() {
         )}
 
         <div
+          id={listboxId}
           ref={listRef}
           role="listbox"
           aria-label={t("threadSearch.title")}

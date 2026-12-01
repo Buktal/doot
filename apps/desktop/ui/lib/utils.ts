@@ -1,6 +1,6 @@
 /**
- * Shared renderer utilities: single class-name merge exit (`cn`), structured IPC error formatting,
- * and bounded LRU cache helpers.
+ * Shared renderer utilities: single class-name merge exit (`cn`), UTF-8 byte length measurement,
+ * structured IPC error formatting, and bounded LRU cache helpers.
  */
 import type { CommandFailureCode } from "@pamu/contracts";
 import { createCn } from "cn/config";
@@ -27,6 +27,13 @@ export const cn = createCn({
 
 /** Shared LRU upper bound for per-thread renderer caches (projections, scroll positions, send errors, submit guards). */
 export const MAX_CACHED_THREADS = 20;
+
+const utf8Encoder = new TextEncoder();
+
+// Returns the exact UTF-8 byte length of a JavaScript string without mutating input.
+export function utf8ByteLength(text: string): number {
+  return utf8Encoder.encode(text).byteLength;
+}
 
 export interface FormattedCommandFailure {
   message: string | null;

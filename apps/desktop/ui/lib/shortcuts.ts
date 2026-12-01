@@ -211,6 +211,16 @@ export function isImeComposing(event: KeyboardEvent): boolean {
   return event.isComposing || event.keyCode === 229;
 }
 
+// Returns whether the platform primary shortcut modifier (Cmd on macOS, Ctrl elsewhere) is exclusively pressed.
+export function isModKeyPressed(
+  event: Pick<KeyboardEvent, "metaKey" | "ctrlKey">,
+  platform: HostPlatform,
+): boolean {
+  return platform === "macos"
+    ? event.metaKey && !event.ctrlKey
+    : event.ctrlKey && !event.metaKey;
+}
+
 // Checks whether a keyboard event is an IME-safe platform Mod+Enter submit chord (Cmd+Enter on macOS, Ctrl+Enter elsewhere).
 export function isModEnterSubmit(
   event: KeyboardEvent,
@@ -219,9 +229,7 @@ export function isModEnterSubmit(
   if (isImeComposing(event) || event.altKey || event.key !== "Enter") {
     return false;
   }
-  return platform === "macos"
-    ? event.metaKey && !event.ctrlKey
-    : event.ctrlKey && !event.metaKey;
+  return isModKeyPressed(event, platform);
 }
 
 // Formats a shortcut spec into platform-conventional key labels for UI display.
@@ -247,10 +255,7 @@ export function matchAppShortcut(
   platform: HostPlatform,
 ): ShortcutId | null {
   if (isImeComposing(event) || event.altKey) return null;
-  const modPressed =
-    platform === "macos"
-      ? event.metaKey && !event.ctrlKey
-      : event.ctrlKey && !event.metaKey;
+  const modPressed = isModKeyPressed(event, platform);
   const normalizedKey =
     event.key.length === 1 ? event.key.toLowerCase() : event.key;
 

@@ -10,6 +10,7 @@ import { Button } from "@/components/Button";
 import { ConfirmDialog, ConfirmDialogBody } from "@/components/ConfirmDialog";
 import { Spinner } from "@/components/ui/spinner";
 import type { TranslationKey, TranslationParams } from "@/lib/i18n";
+import { extractPathBasename } from "@/lib/workspacePath";
 import { UnsavedFileList } from "./UnsavedFileList";
 import {
   type UnsavedGuardPrompt,
@@ -22,12 +23,6 @@ export interface UnsavedChangesDialogBodyProps {
   onSaveAndContinue: () => void;
   onDiscardAndContinue: () => void;
   onCancel: () => void;
-}
-
-// Extracts the leaf filename from a workspace-relative POSIX path for concise dialog headings.
-function extractLeafFileName(relativePath: string): string {
-  const parts = relativePath.split("/").filter(Boolean);
-  return parts[parts.length - 1] ?? relativePath;
 }
 
 // Resolves localized title, description, and button copy for the active guard prompt variant.
@@ -43,7 +38,7 @@ function resolveGuardCopy(prompt: UnsavedGuardPrompt): {
   if (prompt.kind === "close_tab") {
     return {
       titleKey: "files.unsavedGuardCloseTabTitle",
-      titleParams: { name: extractLeafFileName(prompt.file.relativePath) },
+      titleParams: { name: extractPathBasename(prompt.file.relativePath) },
       descriptionKey: "files.unsavedGuardCloseTabDescription",
       descriptionParams: {},
       discardKey: "files.unsavedGuardDiscardAndClose",

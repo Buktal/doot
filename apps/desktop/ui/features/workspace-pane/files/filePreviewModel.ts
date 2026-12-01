@@ -5,6 +5,7 @@
  */
 import type { WorkspaceFilePreview } from "@pamu/contracts";
 import { HIGH_LINE_COUNT_THRESHOLD } from "@/components/code-view/codeViewModel";
+import { formatByteSize } from "@/lib/format";
 
 export type PreviewViewMode = "rendered" | "source";
 
@@ -179,13 +180,7 @@ export function splitBreadcrumbSegments(relativePath: string): string[] {
 
 // Formats a raw byte count into compact human-readable units (B / KiB / MiB / GiB).
 export function formatFileByteSize(bytes: number): string {
-  const safe = Math.max(0, bytes);
-  if (safe < 1024) return `${safe} B`;
-  if (safe < 1024 * 1024) return `${(safe / 1024).toFixed(1)} KiB`;
-  if (safe < 1024 * 1024 * 1024) {
-    return `${(safe / (1024 * 1024)).toFixed(2)} MiB`;
-  }
-  return `${(safe / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
+  return formatByteSize(bytes, { decimals: { M: 2 } });
 }
 
 // Sanitizes preview error strings by stripping any absolute workspace root prefix.

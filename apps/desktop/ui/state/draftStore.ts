@@ -7,8 +7,14 @@
 
 import type { WorkspaceReference } from "@pamu/contracts";
 import { create } from "zustand";
-import { MAX_CACHED_THREADS, upsertLruRecord } from "@/lib/utils";
+import {
+  MAX_CACHED_THREADS,
+  upsertLruRecord,
+  utf8ByteLength,
+} from "@/lib/utils";
 import { useNavigationStore } from "./navigationStore";
+
+export { utf8ByteLength };
 
 /** Maximum number of threads whose unsent composer drafts are retained simultaneously in memory. */
 export const MAX_THREAD_DRAFTS = 64;
@@ -52,7 +58,6 @@ export interface DraftStoreState {
   reset: () => void;
 }
 
-const utf8Encoder = new TextEncoder();
 const ephemeralCleaners = new Map<string, (threadId: string) => void>();
 
 // Registers a keyed feature-owned cleanup callback invoked when a thread's ephemeral state is purged.
@@ -66,11 +71,6 @@ export function registerThreadEphemeralCleaner(
       ephemeralCleaners.delete(id);
     }
   };
-}
-
-// Returns the exact UTF-8 byte length of a JavaScript string without mutating input.
-export function utf8ByteLength(text: string): number {
-  return utf8Encoder.encode(text).byteLength;
 }
 
 // Truncates text on a Unicode scalar boundary so its UTF-8 encoding never exceeds maxBytes.

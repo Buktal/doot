@@ -11,10 +11,8 @@ import {
   type DesktopUpdateStatus,
 } from "@pamu/contracts";
 import { classifyExternalUrl } from "@/lib/externalUrl";
+import { formatByteSize } from "@/lib/format";
 import type { SimpleTranslateFn, TranslationKey } from "@/lib/i18n";
-
-const BYTES_PER_KIB = 1024;
-const BYTES_PER_MIB = 1024 * 1024;
 
 // Returns whether the restrained titlebar update pill should be rendered for the given status.
 export function shouldShowTitleBarUpdatePill(
@@ -62,11 +60,13 @@ export function formatPackagingKindLabel(
 
 // Formats a byte count into a human-readable KB or MB label for download progress display.
 export function formatDownloadBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
-  if (bytes < BYTES_PER_MIB) {
-    return `${Math.max(1, Math.round(bytes / BYTES_PER_KIB))} KB`;
-  }
-  return `${(bytes / BYTES_PER_MIB).toFixed(1)} MB`;
+  return formatByteSize(bytes, {
+    standard: "jedec",
+    minUnit: "K",
+    maxUnit: "M",
+    decimals: { K: 0, M: 1 },
+    clampPositiveMinUnit: true,
+  });
 }
 
 // Computes clamped progress percentage and formatted MB summary text for streaming update downloads.

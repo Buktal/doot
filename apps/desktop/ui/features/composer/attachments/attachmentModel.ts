@@ -13,12 +13,16 @@ import {
   type TurnAttachmentMeta,
   type TurnAttachmentSource,
 } from "@pamu/contracts";
+import { formatByteSize } from "@/lib/format";
+import { utf8ByteLength } from "@/lib/utils";
+import { extractPathBasename } from "@/lib/workspacePath";
 
 export {
   MAX_STAGING_CONCURRENCY_PER_SCOPE,
   MAX_TURN_ATTACHMENTS,
   MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
   OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES,
+  utf8ByteLength,
 };
 
 export type ComposerAttachmentStatus =
@@ -81,11 +85,6 @@ export function sortComposerAttachments<
     .map((entry) => entry.item);
 }
 
-// Computes exact UTF-8 byte length for clipboard text threshold checks.
-export function utf8ByteLength(text: string): number {
-  return new TextEncoder().encode(text).byteLength;
-}
-
 // Returns whether pasted plain text meets or exceeds the 15 KiB auto-attachment threshold.
 export function shouldConvertPastedTextToAttachment(text: string): boolean {
   return utf8ByteLength(text) >= OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES;
@@ -100,16 +99,12 @@ export function createPastedTextFilename(now: Date = new Date()): string {
 
 // Formats a raw byte count into compact human-readable KiB/MiB text.
 export function formatAttachmentBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+  return formatByteSize(bytes, { maxUnit: "M" });
 }
 
 // Extracts the trailing basename from an arbitrary Windows or POSIX file path.
 export function basenameFromPath(filePath: string): string {
-  const cleaned = filePath.trim().replace(/[\\/]+$/, "");
-  const segments = cleaned.split(/[\\/]/).filter(Boolean);
-  return segments[segments.length - 1] ?? cleaned;
+  return extractPathBasename(filePath);
 }
 
 // Infers a tentative MIME type from a file name before Rust staging finishes sniffing bytes.

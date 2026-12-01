@@ -7,6 +7,7 @@ import { AlertCircle, AlertTriangle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ClosableTabItem, ClosableTabs } from "@/components/ClosableTabs";
 import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
+import { extractPathBasename } from "@/lib/workspacePath";
 import type { WorkspaceFileTabState } from "./fileEditorModel";
 
 export interface WorkspaceFileTabBarProps {
@@ -14,12 +15,6 @@ export interface WorkspaceFileTabBarProps {
   activeTabPath: string | null;
   onSelectTab: (relativePath: string) => void;
   onCloseTab: (relativePath: string) => void;
-}
-
-// Extracts the display basename from a normalized workspace-relative file path.
-function fileBaseName(relativePath: string): string {
-  const leaf = relativePath.split("/").pop();
-  return leaf && leaf.length > 0 ? leaf : relativePath;
 }
 
 // Renders one keyboard-navigable file tab item alongside a sibling close button.
@@ -33,7 +28,7 @@ function WorkspaceFileTabItem({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const name = fileBaseName(tab.relativePath);
+  const name = extractPathBasename(tab.relativePath);
   const { editState } = tab;
 
   return (

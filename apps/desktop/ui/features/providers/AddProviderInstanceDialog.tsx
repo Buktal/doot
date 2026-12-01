@@ -1,6 +1,7 @@
 /**
  * Modal dialog for adding a new Provider Instance (multi-account built-in, remote OpenCode,
  * or Generic ACP local command) while enforcing the 64-instance ceiling with explicit guidance.
+ * Reuses `driverFieldSchema` and `AcpCommandArgsEditor` to stay in lockstep with the edit form.
  */
 
 import type {
@@ -8,24 +9,38 @@ import type {
   ProviderAccentColor,
   ProviderDriverKind,
 } from "@pamu/contracts";
-import { AlertCircle, Plus, Trash2 } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  FormField,
+  FormFieldError,
+  FormFieldLabel,
+} from "@/components/FormField";
+import {
+  AppDialogContent,
+  AppDialogDescription,
+  AppDialogTitle,
+} from "@/components/Overlays";
+import { StatusAlert } from "@/components/StatusAlert";
+import { StatusBadge } from "@/components/StatusBadge";
+import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import type { TranslationKey } from "@/lib/i18n";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { useModalScope } from "@/state";
+import { AcpCommandArgsEditor } from "./AcpCommandArgsEditor";
+import {
+  type AddInstanceDraft,
+  compileCreateInstanceInput,
+  createInitialAddDraft,
+  type DriverFieldDescriptor,
+  getDriverAddFields,
+  validateAddInstanceDraft,
+} from "./driverFieldSchema";
 import {
   ALL_DRIVER_IDS,
   MAX_PROVIDER_INSTANCES,
@@ -33,11 +48,6 @@ import {
   PROVIDER_ACCENT_DOT_CLASS,
   PROVIDER_DRIVER_CATALOG,
 } from "./providerCatalog";
-import {
-  type AddInstanceDraft,
-  compileCreateInstanceInput,
-  validateAddInstanceDraft,
-} from "./providerFormModel";
 
 export interface AddProviderInstanceDialogProps {
   open: boolean;
@@ -46,33 +56,56 @@ export interface AddProviderInstanceDialogProps {
   onCreate: (input: CreateProviderInstanceInput) => Promise<boolean>;
 }
 
-// Creates a clean default draft when switching driver selection inside the dialog.
-function createInitialDraft(driver: ProviderDriverKind): AddInstanceDraft {
-  return {
-    driver,
-    displayName: "",
-    accentColor: PROVIDER_DRIVER_CATALOG[driver].defaultAccentColor,
-    commandPath: "",
-    commandArgs: [],
-    serverUrl: "",
-    homePath: "",
-  };
-}
-
 export interface AddProviderInstanceDialogBodyProps {
   existingInstanceCount: number;
   draft: AddInstanceDraft;
-  argRowIds: readonly string[];
+  argRowIds?: readonly string[];
   submitting: boolean;
   visibleError: TranslationKey | null;
   onSelectDriver: (driver: ProviderDriverKind) => void;
   onDraftChange: (
     updater: (prev: AddInstanceDraft) => AddInstanceDraft,
   ) => void;
-  onAddArg: () => void;
-  onRemoveArg: (index: number) => void;
+  onAddArg?: () => void;
+  onRemoveArg?: (index: number) => void;
   onClose: () => void;
   onSubmit: () => void;
+}
+
+// Reads a string-valued Add-dialog field from AddInstanceDraft by schema field ID.
+function readAddFieldValue(
+  draft: AddInstanceDraft,
+  fieldId: DriverFieldDescriptor["id"],
+): string {
+  switch (fieldId) {
+    case "homePath":
+      return draft.homePath;
+    case "serverUrl":
+      return draft.serverUrl;
+    case "commandPath":
+      return draft.commandPath;
+    default:
+      return "";
+  }
+}
+
+// Returns a pure draft updater for a single Add-dialog string field.
+function updateAddFieldValue(
+  fieldId: DriverFieldDescriptor["id"],
+  value: string,
+): (prev: AddInstanceDraft) => AddInstanceDraft {
+  return (prev) => {
+    switch (fieldId) {
+      case "homePath":
+        return { ...prev, homePath: value };
+      case "serverUrl":
+        return { ...prev, serverUrl: value };
+      case "commandPath":
+        return { ...prev, commandPath: value };
+      default:
+        return prev;
+    }
+  };
 }
 
 // Pure dialog body for adding a Provider Instance (exported separately for deterministic SSR tests).
@@ -91,6 +124,7 @@ export function AddProviderInstanceDialogBody({
 }: AddProviderInstanceDialogBodyProps) {
   const { t } = useTranslation();
   const atLimit = existingInstanceCount >= MAX_PROVIDER_INSTANCES;
+  const driverAddFields = getDriverAddFields(draft.driver);
 
   return (
     <div
@@ -98,22 +132,22 @@ export function AddProviderInstanceDialogBody({
       className="flex flex-col gap-4"
     >
       {atLimit && (
-        <div
+        <StatusAlert
+          tone="destructive"
+          density="compact"
           data-testid="add-instance-limit-warning"
-          className="flex items-start gap-2 rounded-lg border border-destructive bg-destructive-surface px-3 py-2 text-ui-xs text-destructive-surface-foreground"
-        >
-          <AlertCircle className="mt-0.5 size-4 shrink-0" />
-          <span>
-            {t("provider.limitReachedError", { max: MAX_PROVIDER_INSTANCES })}
-          </span>
-        </div>
+          icon={<AlertCircle />}
+          description={t("provider.limitReachedError", {
+            max: MAX_PROVIDER_INSTANCES,
+          })}
+        />
       )}
 
       {/* Driver selection grid: 5 built-ins + Generic ACP (Local Command) */}
-      <div className="flex flex-col gap-1.5">
-        <span className="text-ui-xs font-medium text-muted-foreground">
+      <FormField>
+        <FormFieldLabel className="text-ui-xs text-muted-foreground">
           {t("provider.addSelectDriver")}
-        </span>
+        </FormFieldLabel>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {ALL_DRIVER_IDS.map((driverId) => {
             const meta = PROVIDER_DRIVER_CATALOG[driverId];
@@ -137,24 +171,24 @@ export function AddProviderInstanceDialogBody({
                   <span className="truncate text-ui-control font-medium text-foreground">
                     {t(meta.shortNameKey)}
                   </span>
-                  <span className="shrink-0 rounded-sm bg-surface px-1 py-0.5 text-ui-xs text-muted-foreground">
+                  <StatusBadge tone="neutral" className="shrink-0">
                     {t(meta.protocolTagKey)}
-                  </span>
+                  </StatusBadge>
                 </div>
               </button>
             );
           })}
         </div>
-      </div>
+      </FormField>
 
       {/* Display name & semantic accent color swatch picker */}
-      <div className="flex flex-col gap-1.5">
-        <label
+      <FormField>
+        <FormFieldLabel
           htmlFor="add-instance-display-name"
-          className="text-ui-xs font-medium text-muted-foreground"
+          className="text-ui-xs text-muted-foreground"
         >
           {t("provider.displayNameLabel")}
-        </label>
+        </FormFieldLabel>
         <Input
           id="add-instance-display-name"
           data-testid="add-instance-name-input"
@@ -177,12 +211,12 @@ export function AddProviderInstanceDialogBody({
           placeholder={t("provider.displayNamePlaceholder")}
           className="h-8 border-input-border bg-input text-ui-control text-foreground placeholder:text-subtle-foreground"
         />
-      </div>
+      </FormField>
 
-      <div className="flex flex-col gap-1.5">
-        <span className="text-ui-xs font-medium text-muted-foreground">
+      <FormField>
+        <FormFieldLabel className="text-ui-xs text-muted-foreground">
           {t("provider.accentColorLabel")}
-        </span>
+        </FormFieldLabel>
         <div className="flex flex-wrap items-center gap-2">
           {PROVIDER_ACCENT_COLORS.map((color: ProviderAccentColor) => {
             const selected = draft.accentColor === color;
@@ -214,152 +248,71 @@ export function AddProviderInstanceDialogBody({
             );
           })}
         </div>
-      </div>
+      </FormField>
 
-      {/* Driver-specific initial shortcut fields */}
-      {(draft.driver === "claude" || draft.driver === "codex") && (
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="add-instance-home-path"
-            className="text-ui-xs font-medium text-muted-foreground"
-          >
-            {draft.driver === "claude"
-              ? t("provider.claudeHomePathLabel")
-              : t("provider.codexHomePathLabel")}
-          </label>
-          <Input
-            id="add-instance-home-path"
-            data-testid="add-instance-home-input"
-            type="text"
-            disabled={atLimit || submitting}
-            value={draft.homePath}
-            onChange={(event) =>
-              onDraftChange((prev) => ({
-                ...prev,
-                homePath: event.target.value,
-              }))
-            }
-            placeholder={t("provider.homePathPlaceholder")}
-            className="h-8 border-input-border bg-input font-mono text-ui-sm text-foreground placeholder:text-subtle-foreground"
-          />
-        </div>
-      )}
-
-      {draft.driver === "opencode" && (
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="add-instance-server-url"
-            className="text-ui-xs font-medium text-muted-foreground"
-          >
-            {t("provider.opencodeServerUrlLabel")}
-          </label>
-          <Input
-            id="add-instance-server-url"
-            data-testid="add-instance-server-url-input"
-            type="text"
-            disabled={atLimit || submitting}
-            value={draft.serverUrl}
-            onChange={(event) =>
-              onDraftChange((prev) => ({
-                ...prev,
-                serverUrl: event.target.value,
-              }))
-            }
-            placeholder={t("provider.opencodeServerUrlPlaceholder")}
-            className="h-8 border-input-border bg-input font-mono text-ui-sm text-foreground placeholder:text-subtle-foreground"
-          />
-        </div>
-      )}
-
-      {draft.driver === "acp" && (
+      {/* Schema-driven driver-specific initial shortcut fields */}
+      {driverAddFields.length > 0 && (
         <div className="flex flex-col gap-2.5">
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="add-acp-command-path"
-              className="text-ui-xs font-medium text-muted-foreground"
-            >
-              {t("provider.acpCommandPathLabel")}
-            </label>
-            <Input
-              id="add-acp-command-path"
-              data-testid="add-acp-command-input"
-              type="text"
-              disabled={atLimit || submitting}
-              value={draft.commandPath}
-              onChange={(event) =>
-                onDraftChange((prev) => ({
-                  ...prev,
-                  commandPath: event.target.value,
-                }))
-              }
-              placeholder={t("provider.acpPathUnix")}
-              className="h-8 border-input-border bg-input font-mono text-ui-sm text-foreground placeholder:text-subtle-foreground"
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-ui-xs font-medium text-muted-foreground">
-                {t("provider.acpArgsLabel")}
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                data-testid="add-acp-arg-button"
-                disabled={atLimit || submitting}
-                onClick={onAddArg}
-                className="text-ui-xs"
-              >
-                <Plus data-icon="inline-start" />
-                {t("provider.acpAddArg")}
-              </Button>
-            </div>
-            {draft.commandArgs.map((arg, index) => {
-              const rowKey = argRowIds[index] ?? `new-arg-val-${arg}`;
+          {driverAddFields.map((field) => {
+            if (field.kind === "literalArgs") {
               return (
-                <div key={rowKey} className="flex items-center gap-1.5">
-                  <Input
-                    type="text"
-                    data-testid={`add-acp-arg-input-${index}`}
-                    disabled={atLimit || submitting}
-                    value={arg}
-                    onChange={(event) => {
-                      const val = event.target.value;
-                      onDraftChange((prev) => {
-                        const next = [...prev.commandArgs];
-                        next[index] = val;
-                        return { ...prev, commandArgs: next };
-                      });
-                    }}
-                    placeholder={t("provider.acpArgPlaceholder")}
-                    className="h-8 flex-1 border-input-border bg-input font-mono text-ui-sm text-foreground placeholder:text-subtle-foreground"
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    disabled={atLimit || submitting}
-                    aria-label={t("provider.removeArg")}
-                    onClick={() => onRemoveArg(index)}
-                    className="text-muted-foreground hover:text-destructive"
-                  >
-                    <Trash2 />
-                  </Button>
-                </div>
+                <AcpCommandArgsEditor
+                  key={field.id}
+                  args={draft.commandArgs}
+                  disabled={atLimit || submitting}
+                  framed={false}
+                  allowReorder={false}
+                  showHint={false}
+                  showEmptyHint={false}
+                  rowIds={argRowIds}
+                  onAdd={onAddArg}
+                  onRemove={onRemoveArg}
+                  addButtonTestId="add-acp-arg-button"
+                  inputTestIdPrefix={field.addTestId ?? "add-acp-arg-input"}
+                  onChange={(nextArgs) =>
+                    onDraftChange((prev) => ({
+                      ...prev,
+                      commandArgs: nextArgs,
+                    }))
+                  }
+                />
               );
-            })}
-          </div>
+            }
+
+            return (
+              <FormField key={field.id} className="gap-1">
+                <FormFieldLabel
+                  htmlFor={field.addInputId}
+                  className="text-ui-xs text-muted-foreground"
+                >
+                  {t(field.labelKey)}
+                </FormFieldLabel>
+                <Input
+                  id={field.addInputId}
+                  data-testid={field.addTestId}
+                  type="text"
+                  disabled={atLimit || submitting}
+                  value={readAddFieldValue(draft, field.id)}
+                  onChange={(event) =>
+                    onDraftChange(
+                      updateAddFieldValue(field.id, event.target.value),
+                    )
+                  }
+                  placeholder={
+                    field.placeholderKey ? t(field.placeholderKey) : undefined
+                  }
+                  className="h-8 border-input-border bg-input font-mono text-ui-sm text-foreground placeholder:text-subtle-foreground"
+                />
+              </FormField>
+            );
+          })}
         </div>
       )}
 
       {visibleError && !atLimit && (
-        <p
-          data-testid="add-instance-validation-error"
-          className="text-ui-xs text-destructive"
-        >
+        <FormFieldError data-testid="add-instance-validation-error">
           {t(visibleError, { max: MAX_PROVIDER_INSTANCES })}
-        </p>
+        </FormFieldError>
       )}
 
       <DialogFooter className="mt-2 bg-surface">
@@ -369,7 +322,6 @@ export function AddProviderInstanceDialogBody({
           size="sm"
           disabled={submitting}
           onClick={onClose}
-          className="text-ui-control"
         >
           {t("deleteThreadDialog.cancel")}
         </Button>
@@ -379,7 +331,6 @@ export function AddProviderInstanceDialogBody({
           data-testid="add-instance-submit-button"
           disabled={atLimit || submitting}
           onClick={onSubmit}
-          className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
         >
           {submitting && <Spinner data-icon="inline-start" />}
           {t("provider.addInstanceSubmit")}
@@ -399,7 +350,7 @@ export function AddProviderInstanceDialog({
   const { t } = useTranslation();
   useModalScope("add-provider-instance", open);
   const [draft, setDraft] = useState<AddInstanceDraft>(() =>
-    createInitialDraft("claude"),
+    createInitialAddDraft("claude"),
   );
   const [argRowIds, setArgRowIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -407,7 +358,7 @@ export function AddProviderInstanceDialog({
 
   useEffect(() => {
     if (open) {
-      setDraft(createInitialDraft("claude"));
+      setDraft(createInitialAddDraft("claude"));
       setArgRowIds([]);
       setSubmittedOnce(false);
       setSubmitting(false);
@@ -425,14 +376,16 @@ export function AddProviderInstanceDialog({
       ? validationError
       : null;
 
+  // Switches the selected driver while preserving any typed display name.
   const handleSelectDriver = (driver: ProviderDriverKind) => {
     setArgRowIds([]);
     setDraft((prev) => ({
-      ...createInitialDraft(driver),
+      ...createInitialAddDraft(driver),
       displayName: prev.displayName,
     }));
   };
 
+  // Validates and submits the new provider instance payload.
   const handleSubmit = async () => {
     setSubmittedOnce(true);
     if (validationError || submitting) return;
@@ -447,20 +400,20 @@ export function AddProviderInstanceDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent
+      <AppDialogContent
         data-testid="add-provider-instance-dialog"
-        className="max-h-[85vh] overflow-y-auto rounded-2xl border border-border bg-popover p-5 text-popover-foreground sm:max-w-lg"
+        className="max-h-[85vh] overflow-y-auto sm:max-w-lg"
       >
         <DialogHeader>
-          <DialogTitle className="text-ui-lg font-semibold text-foreground">
+          <AppDialogTitle className="text-ui-lg">
             {t("provider.addInstanceTitle")}
-          </DialogTitle>
-          <DialogDescription className="text-ui-sm text-muted-foreground">
+          </AppDialogTitle>
+          <AppDialogDescription>
             {t("provider.addInstanceDescription", {
               count: existingInstanceCount,
               max: MAX_PROVIDER_INSTANCES,
             })}
-          </DialogDescription>
+          </AppDialogDescription>
         </DialogHeader>
 
         <AddProviderInstanceDialogBody
@@ -491,7 +444,7 @@ export function AddProviderInstanceDialog({
           onClose={onClose}
           onSubmit={() => void handleSubmit()}
         />
-      </DialogContent>
+      </AppDialogContent>
     </Dialog>
   );
 }

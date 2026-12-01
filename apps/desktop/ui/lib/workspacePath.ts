@@ -68,3 +68,11 @@ export function normalizeComparableWorkspacePath(path: string): string {
   const normalized = path.replace(/\\/g, "/").replace(/\/+$/, "");
   return /^[A-Za-z]:/.test(normalized) ? normalized.toLowerCase() : normalized;
 }
+
+// Extracts the trailing basename across POSIX and Windows path separators, falling back to rawPath when empty.
+export function extractPathBasename(rawPath: string): string {
+  const cleaned = rawPath.trim().replace(/[\\/]+$/, "");
+  if (!cleaned) return rawPath;
+  const segments = cleaned.split(/[\\/]/).filter(Boolean);
+  return segments[segments.length - 1] ?? rawPath;
+}

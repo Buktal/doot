@@ -8,6 +8,7 @@ import { classifyExternalUrl } from "@/lib/externalUrl";
 import {
   getTerminalBubbledShortcuts,
   isImeComposing,
+  isModKeyPressed,
   matchAppShortcut,
 } from "@/lib/shortcuts";
 
@@ -42,10 +43,7 @@ export function evaluateTerminalKeyEvent(params: {
     };
   }
 
-  const modPressed =
-    platform === "macos"
-      ? event.metaKey && !event.ctrlKey
-      : event.ctrlKey && !event.metaKey;
+  const modPressed = isModKeyPressed(event, platform);
   const key = event.key.toLowerCase();
 
   // Ctrl+C (or Cmd+C on macOS, or Ctrl+Shift+C): copy when text is selected, otherwise send SIGINT (\x03).

@@ -3,6 +3,7 @@
  * Kept React-free so workspace grouping, sorting, and option derivation stay directly unit-testable.
  */
 import type { ArchivedThreadSort, Thread, Workspace } from "@pamu/contracts";
+import { extractPathBasename } from "@/lib/workspacePath";
 
 export interface ArchiveWorkspaceGroup {
   key: string;
@@ -26,13 +27,6 @@ function normalizePathKey(rawPath: string): string {
     .trim()
     .replace(/[\\/]+$/, "")
     .toLowerCase();
-}
-
-// Extracts the trailing directory name from a filesystem path when a workspace record is absent.
-function fallbackFolderName(rawPath: string): string {
-  const cleaned = rawPath.trim().replace(/[\\/]+$/, "");
-  const segments = cleaned.split(/[\\/]/).filter(Boolean);
-  return segments[segments.length - 1] ?? cleaned;
 }
 
 // Returns the comparison timestamp for an archived thread under the active sort mode.
@@ -81,7 +75,7 @@ export function groupArchivedThreadsByWorkspace(
         key,
         workspaceId: matchedWorkspace?.id ?? thread.workspaceId,
         workspaceName:
-          matchedWorkspace?.name ?? fallbackFolderName(thread.workspace),
+          matchedWorkspace?.name ?? extractPathBasename(thread.workspace),
         workspacePath: matchedWorkspace?.path ?? thread.workspace,
         workspaceAvailable: matchedWorkspace?.available ?? false,
         threads: [],

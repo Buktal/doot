@@ -8,20 +8,13 @@ import {
   type StorageQuotaStatus,
 } from "@pamu/contracts";
 import { hasCommandFailureCode } from "@/agent/errors";
+import { formatByteSize } from "@/lib/format";
 
 export { DEFAULT_HISTORY_QUOTA_BYTES, DEFAULT_WARNING_THRESHOLD_PERCENT };
 
-const KIB = 1024;
-const MIB = 1024 * 1024;
-const GIB = 1024 * 1024 * 1024;
-
 // Formats a byte count using binary IEC units (B, KiB, MiB, GiB) for quota banners and storage cards.
 export function formatStorageBytes(bytes: number): string {
-  const safe = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
-  if (safe < KIB) return `${Math.round(safe)} B`;
-  if (safe < MIB) return `${(safe / KIB).toFixed(1)} KiB`;
-  if (safe < GIB) return `${(safe / MIB).toFixed(1)} MiB`;
-  return `${(safe / GIB).toFixed(2)} GiB`;
+  return formatByteSize(bytes);
 }
 
 // Computes a clamped 0..100 usage percentage (1 decimal precision) from a storage quota snapshot.

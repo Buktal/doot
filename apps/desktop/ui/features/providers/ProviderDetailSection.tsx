@@ -1,7 +1,8 @@
 /**
  * Detail panel for the selected Provider Instance inside Settings -> Providers.
  * Composes Identity Header + (1) Status & One-Click Installer + (2) Auth & Antigravity Login
- * + (3) Driver-Specific Config Form + (4) Honest Capability Matrix.
+ * + (3) Driver-Specific Config Form + (4) Honest Capability Matrix, delegating edit-form
+ * lifecycle state to `useProviderInstanceForm`.
  */
 
 import type {
@@ -10,10 +11,10 @@ import type {
   UpdateProviderInstanceInput,
 } from "@pamu/contracts";
 import { Star, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/Button";
+import { StatusBadge } from "@/components/StatusBadge";
 import { ToggleSwitch } from "@/components/ToggleSwitch";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ProviderAuthSection } from "./ProviderAuthSection";
@@ -25,14 +26,9 @@ import {
   PROVIDER_ACCENT_DOT_CLASS,
   resolveAccentDotClass,
 } from "./providerCatalog";
-import {
-  compileUpdateInstanceInput,
-  createInstanceFormDraft,
-  type ProviderInstanceFormDraft,
-  persistDraftBeforeAction,
-} from "./providerFormModel";
 import { useAntigravityAuth } from "./useAntigravityAuth";
 import { useProviderInstaller } from "./useProviderInstaller";
+import { useProviderInstanceForm } from "./useProviderInstanceForm";
 import type { ProviderInstanceState } from "./useProviderInstances";
 
 export interface ProviderDetailSectionProps {
@@ -64,14 +60,11 @@ export function ProviderDetailSection({
   onOpenDocs,
 }: ProviderDetailSectionProps) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<ProviderInstanceFormDraft>(() =>
-    createInstanceFormDraft(active.instance),
-  );
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    setDraft(createInstanceFormDraft(active.instance));
-  }, [active.instance]);
+  const form = useProviderInstanceForm({
+    instance: active.instance,
+    onUpdate,
+    onRecheck,
+  });
 
   const installer = useProviderInstaller({
     driver: active.instance.driver,
@@ -89,43 +82,6 @@ export function ProviderDetailSection({
     },
   });
 
-  const handleSave = async () => {
-    if (saving) return;
-    setSaving(true);
-    try {
-      const payload = compileUpdateInstanceInput(active.instance, draft);
-      const saved = await onUpdate(payload);
-      if (saved) {
-        setDraft(createInstanceFormDraft(saved));
-        await onRecheck(saved.id);
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // Persists unsaved Antigravity auth changes before launching OAuth login or model refresh.
-  const runAntigravityActionWithSavedDraft = async (
-    action: () => Promise<void>,
-  ) => {
-    if (saving) return;
-    setSaving(true);
-    let ready = false;
-    try {
-      ready = await persistDraftBeforeAction({
-        existing: active.instance,
-        draft,
-        onUpdate,
-        onSaved: (saved) => setDraft(createInstanceFormDraft(saved)),
-      });
-    } finally {
-      setSaving(false);
-    }
-    if (ready) {
-      await action();
-    }
-  };
-
   return (
     <div
       data-testid="provider-detail-section"
@@ -140,7 +96,7 @@ export function ProviderDetailSection({
               className={cn(
                 "size-2.5 shrink-0 rounded-full",
                 resolveAccentDotClass(
-                  draft.accentColor,
+                  form.draft.accentColor,
                   active.instance.driver,
                 ),
               )}
@@ -149,18 +105,18 @@ export function ProviderDetailSection({
               type="text"
               data-testid="instance-display-name-input"
               aria-label={t("provider.displayNameLabel")}
-              value={draft.displayName}
+              value={form.draft.displayName}
               onChange={(event) =>
-                setDraft((prev) => ({
+                form.setDraft((prev) => ({
                   ...prev,
                   displayName: event.target.value,
                 }))
               }
               className="h-8 max-w-xs border-input-border bg-input text-ui-base font-semibold text-foreground"
             />
-            <span className="shrink-0 rounded-md bg-surface px-2 py-0.5 text-ui-xs text-muted-foreground">
+            <StatusBadge tone="neutral" className="shrink-0 px-2 py-0.5">
               {t(active.meta.shortNameKey)} · {t(active.meta.protocolTagKey)}
-            </span>
+            </StatusBadge>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -189,7 +145,6 @@ export function ProviderDetailSection({
               data-testid="set-default-instance-button"
               disabled={active.isDefault || !active.instance.enabled}
               onClick={() => void onSetDefault(active.instance.id)}
-              className="text-ui-xs"
             >
               <Star data-icon="inline-start" />
               {active.isDefault
@@ -204,7 +159,7 @@ export function ProviderDetailSection({
                 size="xs"
                 data-testid="delete-instance-button"
                 onClick={() => onRequestDelete(active.instance)}
-                className="text-ui-xs text-destructive hover:bg-destructive-surface hover:text-destructive-surface-foreground"
+                className="text-destructive hover:bg-destructive-surface hover:text-destructive-surface-foreground"
               >
                 <Trash2 data-icon="inline-start" />
                 {t("provider.deleteInstance")}
@@ -220,7 +175,7 @@ export function ProviderDetailSection({
           </span>
           <div className="flex items-center gap-1.5">
             {PROVIDER_ACCENT_COLORS.map((color: ProviderAccentColor) => {
-              const selected = draft.accentColor === color;
+              const selected = form.draft.accentColor === color;
               return (
                 <button
                   key={color}
@@ -229,7 +184,7 @@ export function ProviderDetailSection({
                   aria-label={color}
                   aria-pressed={selected}
                   onClick={() =>
-                    setDraft((prev) => ({ ...prev, accentColor: color }))
+                    form.setDraft((prev) => ({ ...prev, accentColor: color }))
                   }
                   className={cn(
                     "inline-flex size-5 items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -273,21 +228,21 @@ export function ProviderDetailSection({
       {/* 2. Authentication & Antigravity In-App Login */}
       <ProviderAuthSection
         active={active}
-        authMethod={draft.authMethod}
-        apiKey={draft.apiKey}
-        gcpProject={draft.gcpProject}
-        gcpLocation={draft.gcpLocation}
+        authMethod={form.draft.authMethod}
+        apiKey={form.draft.apiKey}
+        gcpProject={form.draft.gcpProject}
+        gcpLocation={form.draft.gcpLocation}
         onAuthMethodChange={(method) =>
-          setDraft((prev) => ({ ...prev, authMethod: method }))
+          form.setDraft((prev) => ({ ...prev, authMethod: method }))
         }
         onApiKeyChange={(next) =>
-          setDraft((prev) => ({ ...prev, apiKey: next }))
+          form.setDraft((prev) => ({ ...prev, apiKey: next }))
         }
         onGcpProjectChange={(value) =>
-          setDraft((prev) => ({ ...prev, gcpProject: value }))
+          form.setDraft((prev) => ({ ...prev, gcpProject: value }))
         }
         onGcpLocationChange={(value) =>
-          setDraft((prev) => ({ ...prev, gcpLocation: value }))
+          form.setDraft((prev) => ({ ...prev, gcpLocation: value }))
         }
         antigravityAuth={{
           phase: agyAuth.phase,
@@ -298,26 +253,26 @@ export function ProviderDetailSection({
           isLoggingOut: agyAuth.isLoggingOut,
           isRefreshingModels: agyAuth.isRefreshingModels,
           refreshedModelCount: agyAuth.refreshedModelCount,
-          startLogin: () =>
-            void runAntigravityActionWithSavedDraft(agyAuth.startLogin),
+          startLogin: () => void form.runWithSavedDraft(agyAuth.startLogin),
           cancelLogin: () => void agyAuth.cancelLogin(),
           logout: () => void agyAuth.logout(),
           refreshModels: () =>
-            void runAntigravityActionWithSavedDraft(agyAuth.refreshModels),
+            void form.runWithSavedDraft(agyAuth.refreshModels),
         }}
       />
 
       {/* 3. Driver-Specific Configuration Form */}
       <ProviderConfigForm
         active={active}
-        draft={draft}
+        draft={form.draft}
+        isDirty={form.isDirty}
         hostActionsAvailable={hostActionsAvailable}
-        saving={saving}
-        onDraftChange={setDraft}
+        saving={form.saving}
+        onDraftChange={form.setDraft}
         onBrowseExecutable={onBrowseExecutable}
         onBrowseDirectory={onBrowseDirectory}
-        onSave={handleSave}
-        onResetDraft={() => setDraft(createInstanceFormDraft(active.instance))}
+        onSave={form.handleSave}
+        onResetDraft={form.handleResetDraft}
       />
 
       {/* 4. Honest Capability Matrix */}

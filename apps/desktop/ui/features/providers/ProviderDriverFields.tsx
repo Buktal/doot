@@ -1,24 +1,30 @@
 /**
- * Per-driver typed configuration fieldsets extracted from `ProviderConfigForm`:
- * Claude/Codex isolated homes & shadowHome, OpenCode URL & masked Basic Auth password,
- * Pi launchArgs, and Generic ACP literal line-by-line commandArgs + authMethodId.
+ * Per-driver typed configuration fieldsets rendered from `driverFieldSchema.ts`.
+ * Composes `SecretField`, `AcpCommandArgsEditor`, `FormField`, and `Button` across
+ * Claude/Codex isolated homes, OpenCode URL/Basic Auth password, Pi launchArgs,
+ * and Generic ACP literal commandArgs + authMethodId.
  */
 
 import type { ProviderDriverKind } from "@pamu/contracts";
-import {
-  ArrowDown,
-  ArrowUp,
-  FolderOpen,
-  Lock,
-  Plus,
-  RotateCcw,
-  Trash2,
-} from "lucide-react";
-import { useState } from "react";
+import { FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import {
+  FormField,
+  FormFieldDescription,
+  FormFieldError,
+  FormFieldGroup,
+  FormFieldLabel,
+} from "@/components/FormField";
 import { Input } from "@/components/ui/input";
-import type { ProviderInstanceFormDraft } from "./providerFormModel";
+import { cn } from "@/lib/utils";
+import { AcpCommandArgsEditor } from "./AcpCommandArgsEditor";
+import {
+  type DriverFieldDescriptor,
+  getDriverEditConfigFields,
+  type ProviderInstanceFormDraft,
+} from "./driverFieldSchema";
+import { SecretField } from "./SecretField";
 
 export interface ProviderDriverFieldsProps {
   driver: ProviderDriverKind;
@@ -32,7 +38,51 @@ export interface ProviderDriverFieldsProps {
   onBrowseDirectory: () => Promise<string | null>;
 }
 
-// Renders driver-specific configuration fields cleanly partitioned by ProviderDriverKind.
+// Reads a string-valued edit config field from ProviderInstanceFormDraft by schema ID.
+function readDraftTextValue(
+  draft: ProviderInstanceFormDraft,
+  fieldId: DriverFieldDescriptor["id"],
+): string {
+  switch (fieldId) {
+    case "homePath":
+      return draft.homePath;
+    case "shadowHomePath":
+      return draft.shadowHomePath;
+    case "serverUrl":
+      return draft.serverUrl;
+    case "launchArgs":
+      return draft.launchArgs;
+    case "authMethodId":
+      return draft.authMethodId;
+    default:
+      return "";
+  }
+}
+
+// Returns a pure draft updater for a single string-valued edit config field.
+function updateDraftTextValue(
+  fieldId: DriverFieldDescriptor["id"],
+  value: string,
+): (prev: ProviderInstanceFormDraft) => ProviderInstanceFormDraft {
+  return (prev) => {
+    switch (fieldId) {
+      case "homePath":
+        return { ...prev, homePath: value };
+      case "shadowHomePath":
+        return { ...prev, shadowHomePath: value };
+      case "serverUrl":
+        return { ...prev, serverUrl: value };
+      case "launchArgs":
+        return { ...prev, launchArgs: value };
+      case "authMethodId":
+        return { ...prev, authMethodId: value };
+      default:
+        return prev;
+    }
+  };
+}
+
+// Renders schema-declared driver-specific configuration fields for the active ProviderDriverKind.
 export function ProviderDriverFields({
   driver,
   draft,
@@ -43,470 +93,150 @@ export function ProviderDriverFields({
   onBrowseDirectory,
 }: ProviderDriverFieldsProps) {
   const { t } = useTranslation();
-  const [argRowIds, setArgRowIds] = useState<string[]>(() =>
-    draft.commandArgs.map((_, idx) => `cfg-arg-${idx}`),
-  );
+  const fields = getDriverEditConfigFields(driver);
 
+  if (fields.length === 0) {
+    return null;
+  }
+
+  // Opens the native directory picker and populates the target isolated home directory field.
   const handleBrowseFolder = async (field: "homePath" | "shadowHomePath") => {
     const picked = await onBrowseDirectory();
     if (!picked) return;
     onDraftChange((prev) => ({ ...prev, [field]: picked }));
   };
 
-  const handleMoveArg = (index: number, delta: -1 | 1) => {
-    const target = index + delta;
-    if (target < 0 || target >= draft.commandArgs.length) return;
-    setArgRowIds((prev) => {
-      const next =
-        prev.length === draft.commandArgs.length
-          ? [...prev]
-          : draft.commandArgs.map((_, idx) => `cfg-arg-${idx}`);
-      const [moved] = next.splice(index, 1);
-      if (moved !== undefined) next.splice(target, 0, moved);
-      return next;
-    });
-    onDraftChange((prev) => {
-      const next = [...prev.commandArgs];
-      const [moved] = next.splice(index, 1);
-      if (moved !== undefined) next.splice(target, 0, moved);
-      return { ...prev, commandArgs: next };
-    });
-  };
-
-  if (driver === "claude" || driver === "codex") {
-    return (
-      <>
-        <div className="flex flex-col gap-1.5">
-          <label
-            htmlFor="provider-home-path"
-            className="text-ui-control font-medium text-foreground"
-          >
-            {driver === "claude"
-              ? t("provider.claudeHomePathLabel")
-              : t("provider.codexHomePathLabel")}
-          </label>
-          <p className="text-ui-xs text-muted-foreground">
-            {driver === "claude"
-              ? t("provider.claudeHomePathHint")
-              : t("provider.codexHomePathHint")}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              id="provider-home-path"
-              data-testid="provider-home-path-input"
-              type="text"
+  return (
+    <FormFieldGroup className="gap-3">
+      {fields.map((field) => {
+        if (field.kind === "secret") {
+          return (
+            <SecretField
+              key={field.id}
+              id={field.editInputId}
+              label={t(field.labelKey)}
+              draft={draft.serverPassword}
               disabled={saving}
-              value={draft.homePath}
-              onChange={(event) =>
+              placeholder={
+                field.placeholderKey ? t(field.placeholderKey) : undefined
+              }
+              maskedBadgeTestId={field.maskedBadgeTestId}
+              replaceTestId={field.replaceTestId}
+              clearTestId={field.clearTestId}
+              inputTestId={field.editTestId}
+              onChange={(nextSecret) =>
                 onDraftChange((prev) => ({
                   ...prev,
-                  homePath: event.target.value,
+                  serverPassword: nextSecret,
                 }))
               }
-              placeholder={t("provider.homePathPlaceholder")}
-              className="h-8 min-w-0 flex-1 border-input-border bg-input font-mono text-ui-sm text-foreground placeholder:text-subtle-foreground"
             />
-            {hostActionsAvailable && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={saving}
-                onClick={() => void handleBrowseFolder("homePath")}
-                className="shrink-0 text-ui-xs"
-              >
-                <FolderOpen data-icon="inline-start" />
-                {t("provider.browse")}
-              </Button>
-            )}
-          </div>
-        </div>
+          );
+        }
 
-        {driver === "codex" && (
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="codex-shadow-home-path"
-              className="text-ui-control font-medium text-foreground"
-            >
-              {t("provider.codexShadowHomeLabel")}
-            </label>
-            <p className="text-ui-xs text-muted-foreground">
-              {t("provider.codexShadowHomeHint")}
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <Input
-                id="codex-shadow-home-path"
-                data-testid="codex-shadow-home-input"
-                type="text"
-                disabled={saving}
-                value={draft.shadowHomePath}
-                onChange={(event) =>
-                  onDraftChange((prev) => ({
-                    ...prev,
-                    shadowHomePath: event.target.value,
-                  }))
-                }
-                placeholder={t("provider.homePathPlaceholder")}
-                className="h-8 min-w-0 flex-1 border-input-border bg-input font-mono text-ui-sm text-foreground placeholder:text-subtle-foreground"
-              />
-              {hostActionsAvailable && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={saving}
-                  onClick={() => void handleBrowseFolder("shadowHomePath")}
-                  className="shrink-0 text-ui-xs"
-                >
-                  <FolderOpen data-icon="inline-start" />
-                  {t("provider.browse")}
-                </Button>
-              )}
-            </div>
-          </div>
-        )}
-      </>
-    );
-  }
-
-  if (driver === "opencode") {
-    return (
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="opencode-server-url"
-            className="text-ui-control font-medium text-foreground"
-          >
-            {t("provider.opencodeServerUrlLabel")}
-          </label>
-          <Input
-            id="opencode-server-url"
-            data-testid="opencode-server-url-input"
-            type="text"
-            disabled={saving}
-            value={draft.serverUrl}
-            onChange={(event) =>
-              onDraftChange((prev) => ({
-                ...prev,
-                serverUrl: event.target.value,
-              }))
-            }
-            placeholder={t("provider.opencodeServerUrlPlaceholder")}
-            className="h-8 border-input-border bg-input font-mono text-ui-sm text-foreground placeholder:text-subtle-foreground"
-          />
-          {urlInvalid ? (
-            <span className="text-ui-xs text-destructive">
-              {t("provider.invalidServerUrl")}
-            </span>
-          ) : (
-            <span className="text-ui-xs text-muted-foreground">
-              {t("provider.opencodeServerUrlHint")}
-            </span>
-          )}
-        </div>
-
-        <div className="flex flex-col gap-1">
-          <span className="text-ui-control font-medium text-foreground">
-            {t("provider.opencodePasswordLabel")}
-          </span>
-          {draft.serverPassword.hasStoredSecret &&
-          draft.serverPassword.mode === "keep" ? (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface px-3 py-1.5">
-              <span
-                data-testid="opencode-password-masked-badge"
-                className="inline-flex items-center gap-1.5 font-mono text-ui-xs text-muted-foreground"
-              >
-                <Lock className="size-3" />
-                <span>{t("provider.secretSavedMasked")}</span>
-              </span>
-              <div className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  data-testid="opencode-password-replace"
-                  disabled={saving}
-                  onClick={() =>
-                    onDraftChange((prev) => ({
-                      ...prev,
-                      serverPassword: {
-                        ...prev.serverPassword,
-                        mode: "set",
-                        inputValue: "",
-                      },
-                    }))
-                  }
-                  className="text-ui-xs"
-                >
-                  {t("provider.secretReplace")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  data-testid="opencode-password-clear"
-                  disabled={saving}
-                  onClick={() =>
-                    onDraftChange((prev) => ({
-                      ...prev,
-                      serverPassword: {
-                        ...prev.serverPassword,
-                        mode: "clear",
-                        inputValue: "",
-                      },
-                    }))
-                  }
-                  className="text-ui-xs text-destructive"
-                >
-                  {t("provider.secretClear")}
-                </Button>
-              </div>
-            </div>
-          ) : draft.serverPassword.hasStoredSecret &&
-            draft.serverPassword.mode === "clear" ? (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-warning bg-warning-surface px-3 py-1.5 text-warning-surface-foreground">
-              <span className="text-ui-xs">
-                {t("provider.secretWillClear")}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                disabled={saving}
-                onClick={() =>
-                  onDraftChange((prev) => ({
-                    ...prev,
-                    serverPassword: {
-                      ...prev.serverPassword,
-                      mode: "keep",
-                      inputValue: "",
-                    },
-                  }))
-                }
-                className="text-ui-xs"
-              >
-                <RotateCcw data-icon="inline-start" />
-                {t("provider.secretKeep")}
-              </Button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-1.5">
-              <Input
-                type="password"
-                autoComplete="off"
-                data-testid="opencode-password-input"
-                disabled={saving}
-                value={draft.serverPassword.inputValue}
-                onChange={(event) =>
-                  onDraftChange((prev) => ({
-                    ...prev,
-                    serverPassword: {
-                      ...prev.serverPassword,
-                      mode: "set",
-                      inputValue: event.target.value,
-                    },
-                  }))
-                }
-                placeholder={t("provider.secretEnterNewPlaceholder")}
-                className="h-8 flex-1 border-input-border bg-input font-mono text-ui-sm text-foreground placeholder:text-subtle-foreground"
-              />
-              {draft.serverPassword.hasStoredSecret && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  disabled={saving}
-                  onClick={() =>
-                    onDraftChange((prev) => ({
-                      ...prev,
-                      serverPassword: {
-                        ...prev.serverPassword,
-                        mode: "keep",
-                        inputValue: "",
-                      },
-                    }))
-                  }
-                  className="text-ui-xs text-muted-foreground"
-                >
-                  {t("provider.secretKeep")}
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  if (driver === "pi") {
-    return (
-      <div className="flex flex-col gap-1">
-        <label
-          htmlFor="pi-launch-args"
-          className="text-ui-control font-medium text-foreground"
-        >
-          {t("provider.piLaunchArgsLabel")}
-        </label>
-        <Input
-          id="pi-launch-args"
-          data-testid="pi-launch-args-input"
-          type="text"
-          disabled={saving}
-          value={draft.launchArgs}
-          onChange={(event) =>
-            onDraftChange((prev) => ({
-              ...prev,
-              launchArgs: event.target.value,
-            }))
-          }
-          placeholder={t("provider.piLaunchArgsPlaceholder")}
-          className="h-8 border-input-border bg-input font-mono text-ui-sm text-foreground placeholder:text-subtle-foreground"
-        />
-        <span className="text-ui-xs text-muted-foreground">
-          {t("provider.piLaunchArgsHint")}
-        </span>
-      </div>
-    );
-  }
-
-  if (driver === "acp") {
-    return (
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-panel p-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex flex-col gap-0.5">
-              <span className="text-ui-control font-medium text-foreground">
-                {t("provider.acpArgsLabel")}
-              </span>
-              <span className="text-ui-xs text-muted-foreground">
-                {t("provider.acpArgsHint")}
-              </span>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              data-testid="acp-add-arg-button"
+        if (field.kind === "literalArgs") {
+          return (
+            <AcpCommandArgsEditor
+              key={field.id}
+              args={draft.commandArgs}
               disabled={saving}
-              onClick={() => {
-                setArgRowIds((prev) => [
-                  ...prev,
-                  `cfg-arg-${Date.now()}-${prev.length}`,
-                ]);
-                onDraftChange((prev) => ({
-                  ...prev,
-                  commandArgs: [...prev.commandArgs, ""],
-                }));
-              }}
-              className="text-ui-xs"
-            >
-              <Plus data-icon="inline-start" />
-              {t("provider.acpAddArg")}
-            </Button>
-          </div>
+              framed
+              allowReorder
+              showHint
+              showEmptyHint
+              addButtonTestId="acp-add-arg-button"
+              inputTestIdPrefix={field.editTestId ?? "acp-arg-input"}
+              onChange={(nextArgs) =>
+                onDraftChange((prev) => ({ ...prev, commandArgs: nextArgs }))
+              }
+            />
+          );
+        }
 
-          {draft.commandArgs.length === 0 ? (
-            <p className="text-ui-xs text-subtle-foreground">
-              {t("provider.acpArgsEmpty")}
-            </p>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              {draft.commandArgs.map((arg, index) => {
-                const rowKey = argRowIds[index] ?? `cfg-arg-row-${arg}`;
-                return (
-                  <div key={rowKey} className="flex items-center gap-1.5">
-                    <Input
-                      type="text"
-                      data-testid={`acp-arg-input-${index}`}
-                      aria-label={t("provider.acpArgPlaceholder")}
-                      placeholder={t("provider.acpArgPlaceholder")}
-                      disabled={saving}
-                      value={arg}
-                      onChange={(event) => {
-                        const val = event.target.value;
-                        onDraftChange((prev) => {
-                          const next = [...prev.commandArgs];
-                          next[index] = val;
-                          return { ...prev, commandArgs: next };
-                        });
-                      }}
-                      className="h-8 flex-1 border-input-border bg-input font-mono text-ui-sm text-foreground placeholder:text-subtle-foreground"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      disabled={saving || index === 0}
-                      aria-label={t("provider.moveUp")}
-                      onClick={() => handleMoveArg(index, -1)}
-                    >
-                      <ArrowUp />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      disabled={
-                        saving || index === draft.commandArgs.length - 1
-                      }
-                      aria-label={t("provider.moveDown")}
-                      onClick={() => handleMoveArg(index, 1)}
-                    >
-                      <ArrowDown />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      disabled={saving}
-                      aria-label={t("provider.removeArg")}
-                      onClick={() => {
-                        setArgRowIds((prev) =>
-                          prev.filter((_, idx) => idx !== index),
-                        );
-                        onDraftChange((prev) => ({
-                          ...prev,
-                          commandArgs: prev.commandArgs.filter(
-                            (_, idx) => idx !== index,
-                          ),
-                        }));
-                      }}
-                      className="text-muted-foreground hover:text-destructive"
-                    >
-                      <Trash2 />
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        if (field.kind === "directory") {
+          const directoryField =
+            field.id === "shadowHomePath" ? "shadowHomePath" : "homePath";
+          return (
+            <FormField key={field.id}>
+              <FormFieldLabel htmlFor={field.editInputId}>
+                {t(field.labelKey)}
+              </FormFieldLabel>
+              {field.hintKey && (
+                <FormFieldDescription className="text-ui-xs">
+                  {t(field.hintKey)}
+                </FormFieldDescription>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  id={field.editInputId}
+                  data-testid={field.editTestId}
+                  type="text"
+                  disabled={saving}
+                  value={readDraftTextValue(draft, field.id)}
+                  onChange={(event) =>
+                    onDraftChange(
+                      updateDraftTextValue(field.id, event.target.value),
+                    )
+                  }
+                  placeholder={
+                    field.placeholderKey ? t(field.placeholderKey) : undefined
+                  }
+                  className="h-8 min-w-0 flex-1 border-input-border bg-input font-mono text-ui-sm text-foreground placeholder:text-subtle-foreground"
+                />
+                {hostActionsAvailable && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={saving}
+                    onClick={() => void handleBrowseFolder(directoryField)}
+                    className="shrink-0"
+                  >
+                    <FolderOpen data-icon="inline-start" />
+                    {t("provider.browse")}
+                  </Button>
+                )}
+              </div>
+            </FormField>
+          );
+        }
 
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="acp-auth-method-id"
-            className="text-ui-control font-medium text-foreground"
-          >
-            {t("provider.acpAuthMethodIdLabel")}
-          </label>
-          <Input
-            id="acp-auth-method-id"
-            type="text"
-            disabled={saving}
-            value={draft.authMethodId}
-            onChange={(event) =>
-              onDraftChange((prev) => ({
-                ...prev,
-                authMethodId: event.target.value,
-              }))
-            }
-            placeholder={t("provider.acpAuthMethodIdPlaceholder")}
-            className="h-8 border-input-border bg-input font-mono text-ui-sm text-foreground placeholder:text-subtle-foreground"
-          />
-        </div>
-      </div>
-    );
-  }
-
-  return null;
+        const isUrlError = field.kind === "url" && urlInvalid;
+        return (
+          <FormField key={field.id} data-invalid={isUrlError}>
+            <FormFieldLabel htmlFor={field.editInputId}>
+              {t(field.labelKey)}
+            </FormFieldLabel>
+            <Input
+              id={field.editInputId}
+              data-testid={field.editTestId}
+              type="text"
+              disabled={saving}
+              aria-invalid={isUrlError}
+              value={readDraftTextValue(draft, field.id)}
+              onChange={(event) =>
+                onDraftChange(
+                  updateDraftTextValue(field.id, event.target.value),
+                )
+              }
+              placeholder={
+                field.placeholderKey ? t(field.placeholderKey) : undefined
+              }
+              className={cn(
+                "h-8 border-input-border bg-input font-mono text-ui-sm text-foreground placeholder:text-subtle-foreground",
+                isUrlError && "border-destructive",
+              )}
+            />
+            {isUrlError && field.errorKey ? (
+              <FormFieldError>{t(field.errorKey)}</FormFieldError>
+            ) : field.hintKey ? (
+              <FormFieldDescription className="text-ui-xs">
+                {t(field.hintKey)}
+              </FormFieldDescription>
+            ) : null}
+          </FormField>
+        );
+      })}
+    </FormFieldGroup>
+  );
 }

@@ -4,8 +4,16 @@
  */
 
 import type { Workspace, WorkspaceFileEntry } from "@pamu/contracts";
+import { debounce } from "es-toolkit";
 import { Search, X } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { searchWorkspaceFiles } from "@/agent/client";
 import {
@@ -50,21 +58,52 @@ export function WorkspaceFileSearchBar({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const requestIdRef = useRef(0);
 
+  const debouncedSearch = useMemo(
+    () =>
+      debounce(
+        (params: { workspacePath: string; query: string; reqId: number }) => {
+          void searchWorkspaceFiles({
+            workspacePath: params.workspacePath,
+            query: params.query,
+            limit: SEARCH_RESULT_LIMIT,
+          })
+            .then((response) => {
+              if (requestIdRef.current !== params.reqId) return;
+              setResults(response.entries);
+              setActiveIndex(0);
+              setLoading(false);
+            })
+            .catch(() => {
+              if (requestIdRef.current !== params.reqId) return;
+              setResults([]);
+              setLoading(false);
+            });
+        },
+        SEARCH_DEBOUNCE_MS,
+      ),
+    [],
+  );
+
+  // Cancels any pending debounced workspace file search on unmount.
+  useEffect(() => () => debouncedSearch.cancel(), [debouncedSearch]);
+
   // Resets search state whenever the active workspace switches.
   // biome-ignore lint/correctness/useExhaustiveDependencies: workspace.id intentionally resets local search state.
   useEffect(() => {
+    debouncedSearch.cancel();
     requestIdRef.current += 1;
     setQuery("");
     setResults([]);
     setLoading(false);
     setOpen(false);
     setActiveIndex(0);
-  }, [workspace.id]);
+  }, [debouncedSearch, workspace.id]);
 
   // Runs debounced workspace file search whenever the user edits the query.
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
+      debouncedSearch.cancel();
       requestIdRef.current += 1;
       setResults([]);
       setLoading(false);
@@ -76,27 +115,12 @@ export function WorkspaceFileSearchBar({
     setOpen(true);
     setLoading(true);
     const reqId = ++requestIdRef.current;
-    const timer = window.setTimeout(() => {
-      void searchWorkspaceFiles({
-        workspacePath: workspace.path,
-        query: trimmed,
-        limit: SEARCH_RESULT_LIMIT,
-      })
-        .then((response) => {
-          if (requestIdRef.current !== reqId) return;
-          setResults(response.entries);
-          setActiveIndex(0);
-          setLoading(false);
-        })
-        .catch(() => {
-          if (requestIdRef.current !== reqId) return;
-          setResults([]);
-          setLoading(false);
-        });
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => window.clearTimeout(timer);
-  }, [query, workspace.path]);
+    debouncedSearch({
+      workspacePath: workspace.path,
+      query: trimmed,
+      reqId,
+    });
+  }, [debouncedSearch, query, workspace.path]);
 
   // Closes the search dropdown when clicking outside the search container.
   useEffect(() => {

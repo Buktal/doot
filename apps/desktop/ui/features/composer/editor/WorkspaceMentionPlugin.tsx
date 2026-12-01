@@ -6,6 +6,7 @@
 
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import type { WorkspaceFileEntry } from "@pamu/contracts";
+import { debounce } from "es-toolkit";
 import {
   $createTextNode,
   $getSelection,
@@ -80,7 +81,6 @@ export function WorkspaceMentionPlugin({
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const requestSeqRef = useRef(0);
-  const debounceTimerRef = useRef<number | null>(null);
   const commitEntryRef = useRef<(index: number) => void>(() => {});
 
   // Extracts the active `@` token from the current collapsed text selection.
@@ -125,12 +125,47 @@ export function WorkspaceMentionPlugin({
   // Queries Rust workspace file index whenever the active `@` query or workspacePath changes.
   const activeQuery = popover.activeToken?.query ?? "";
   const setSelectedIndex = popover.setSelectedIndex;
+
+  // Executes one workspace mention search and reconciles response state against the latest request sequence.
+  const runSearch = useCallback(
+    (params: {
+      workspacePath: string;
+      query: string;
+      requestSeq: number;
+      errorFallback: string;
+    }) => {
+      void searchWorkspaceFiles({
+        workspacePath: params.workspacePath,
+        query: params.query,
+      })
+        .then((response) => {
+          if (requestSeqRef.current !== params.requestSeq) return;
+          setEntries(response.entries);
+          setSelectedIndex(0);
+          setLoading(false);
+        })
+        .catch((error) => {
+          if (requestSeqRef.current !== params.requestSeq) return;
+          setEntries([]);
+          setErrorText(extractErrorMessage(error) || params.errorFallback);
+          setLoading(false);
+        });
+    },
+    [setSelectedIndex],
+  );
+
+  const debouncedSearch = useMemo(
+    () => debounce(runSearch, SEARCH_DEBOUNCE_MS),
+    [runSearch],
+  );
+
+  // Cancels any pending debounced mention search on unmount or runner recreation.
+  useEffect(() => () => debouncedSearch.cancel(), [debouncedSearch]);
+
   useEffect(() => {
-    if (debounceTimerRef.current !== null) {
-      window.clearTimeout(debounceTimerRef.current);
-      debounceTimerRef.current = null;
-    }
     if (!popover.isOpen || !workspacePath?.trim()) {
+      debouncedSearch.cancel();
+      requestSeqRef.current += 1;
       setEntries([]);
       setLoading(false);
       setErrorText(null);
@@ -140,44 +175,27 @@ export function WorkspaceMentionPlugin({
     const requestSeq = ++requestSeqRef.current;
     setLoading(true);
     setErrorText(null);
-
-    const runQuery = () => {
-      void searchWorkspaceFiles({
-        workspacePath,
-        query: activeQuery,
-      })
-        .then((response) => {
-          if (requestSeqRef.current !== requestSeq) return;
-          setEntries(response.entries);
-          setSelectedIndex(0);
-          setLoading(false);
-        })
-        .catch((error) => {
-          if (requestSeqRef.current !== requestSeq) return;
-          setEntries([]);
-          setErrorText(
-            extractErrorMessage(error) || t("composer.mentionSearchFailed"),
-          );
-          setLoading(false);
-        });
+    const params = {
+      workspacePath,
+      query: activeQuery,
+      requestSeq,
+      errorFallback: t("composer.mentionSearchFailed"),
     };
 
     if (activeQuery.length === 0) {
-      runQuery();
+      debouncedSearch.cancel();
+      runSearch(params);
     } else {
-      debounceTimerRef.current = window.setTimeout(
-        runQuery,
-        SEARCH_DEBOUNCE_MS,
-      );
+      debouncedSearch(params);
     }
-
-    return () => {
-      if (debounceTimerRef.current !== null) {
-        window.clearTimeout(debounceTimerRef.current);
-        debounceTimerRef.current = null;
-      }
-    };
-  }, [activeQuery, popover.isOpen, setSelectedIndex, t, workspacePath]);
+  }, [
+    activeQuery,
+    debouncedSearch,
+    popover.isOpen,
+    runSearch,
+    t,
+    workspacePath,
+  ]);
 
   // Replaces the active `@query` span with an atomic WorkspaceReferenceNode followed by a trailing space.
   const commitEntry = useCallback(

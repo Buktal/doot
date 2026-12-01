@@ -3,7 +3,7 @@
  * so shared shell listeners (such as thread Mod+F search) and unit tests never pull CM6 into the main bundle.
  */
 import type { HostPlatform } from "@pamu/contracts";
-import { isImeComposing } from "@/lib/shortcuts";
+import { isImeComposing, isModKeyPressed } from "@/lib/shortcuts";
 
 /** DOM attribute marking mounted CodeMirror 6 editor host containers. */
 export const CODE_EDITOR_DATA_ATTR = "data-code-editor";
@@ -21,9 +21,7 @@ function isPlatformModOnly(
   platform: HostPlatform,
 ): boolean {
   if (event.altKey || event.shiftKey) return false;
-  return platform === "macos"
-    ? event.metaKey && !event.ctrlKey
-    : event.ctrlKey && !event.metaKey;
+  return isModKeyPressed(event, platform);
 }
 
 // Handles IME-safe Mod+S and Mod+F inside CodeMirror 6; returns true when CM6's own keymaps should skip the event.

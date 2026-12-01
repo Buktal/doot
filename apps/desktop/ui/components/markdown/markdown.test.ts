@@ -233,8 +233,16 @@ describe("shikiHighlighter", () => {
   test("normalizes common language aliases and highlights TypeScript and Mermaid in both themes", async () => {
     expect(normalizeCodeLanguage("TS")).toBe("typescript");
     expect(normalizeCodeLanguage("py")).toBe("python");
+    expect(normalizeCodeLanguage("yml")).toBe("yaml");
     expect(normalizeCodeLanguage("rs")).toBe("rust");
     expect(normalizeCodeLanguage("sh")).toBe("bash");
+    expect(normalizeCodeLanguage("shell")).toBe("bash");
+    expect(normalizeCodeLanguage("zsh")).toBe("bash");
+    expect(normalizeCodeLanguage("gfm")).toBe("markdown");
+    expect(normalizeCodeLanguage("golang")).toBe("go");
+    expect(normalizeCodeLanguage("htm")).toBe("html");
+    expect(normalizeCodeLanguage("plaintext")).toBe("text");
+    expect(normalizeCodeLanguage("txt")).toBe("text");
     expect(normalizeCodeLanguage("mermaid")).toBe("mermaid");
     expect(normalizeCodeLanguage("")).toBe("text");
 
