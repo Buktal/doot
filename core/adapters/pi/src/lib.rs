@@ -19,11 +19,11 @@ use std::{
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use pamu_adapter_support::process::{self, JsonProcess};
+use pamu_adapter_support::process::{self, CliProbeError, JsonProcess};
 use pamu_provider_api::{
     ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderCatalog,
     ProviderDescription, ProviderDiagnosticItem, ProviderDiagnosticSeverity, ProviderFuture,
-    ProviderSession, ProviderSettings, ProviderStatus, SessionContext,
+    ProviderSession, ProviderSettings, ProviderStatus, ProviderUnavailableKind, SessionContext,
 };
 
 use self::launch_args::{apply_instance_environment, pi_config, resolve_settings_launch_args};
@@ -79,6 +79,7 @@ impl ProviderAdapter for PiAdapter {
         Box::pin(async move {
             if let Err(reason) = resolve_settings_launch_args(&settings) {
                 return ProviderStatus::Unavailable {
+                    kind: ProviderUnavailableKind::Other,
                     reason: reason.clone(),
                     diagnostics: Some(vec![ProviderDiagnosticItem {
                         code: DIAGNOSTIC_INVALID_LAUNCH_ARGS.into(),
@@ -88,7 +89,7 @@ impl ProviderAdapter for PiAdapter {
                     }]),
                 };
             }
-            let result: Result<_, String> = async {
+            let result: Result<_, CliProbeError> = async {
                 let path = locate(&settings)?;
                 let mut command = process::cli_command(&path)?;
                 apply_instance_environment(&mut command, &settings);
@@ -102,7 +103,7 @@ impl ProviderAdapter for PiAdapter {
                     Some(executable_path),
                     ProviderAuthStatus::Unknown { detail: None },
                 ),
-                Err(reason) => ProviderStatus::unavailable(reason),
+                Err(error) => ProviderStatus::unavailable_kind(error.kind, error.message),
             }
         })
     }
@@ -186,7 +187,7 @@ pub(crate) fn materialize_extension() -> Result<PathBuf, String> {
 
 /// Resolves the Pi CLI executable from `settings.executable_path`, `PiInstanceConfig.binary_path`,
 /// `PATH`, or `~/.local/bin`.
-pub(crate) fn locate(settings: &ProviderSettings) -> Result<PathBuf, String> {
+pub(crate) fn locate(settings: &ProviderSettings) -> Result<PathBuf, CliProbeError> {
     let configured = settings.executable_path.as_deref().or_else(|| {
         pi_config(settings)
             .and_then(|cfg| cfg.binary_path.as_deref())

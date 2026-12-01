@@ -126,6 +126,7 @@ pub(crate) fn summarize_provider_status(status: &ProviderStatus) -> DiagnosticPr
             }
         }
         ProviderStatus::Unavailable {
+            kind: _,
             reason,
             diagnostics: items,
         } => DiagnosticProviderProbeSummary {

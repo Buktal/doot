@@ -6,7 +6,7 @@ use std::{fs, path::Path};
 use pamu_adapter_codex::CodexAdapter;
 use pamu_provider_api::{
     CodexInstanceConfig, ProviderAdapter, ProviderAuthStatus, ProviderDriverConfig,
-    ProviderSettings, ProviderStatus, ResolvedRuntimeContext,
+    ProviderSettings, ProviderStatus, ProviderUnavailableKind, ResolvedRuntimeContext,
 };
 
 /// Creates a lightweight JS fixture wrapper that pins PAMU_CODEX_AUTH_MODE without mutating test env.
@@ -47,7 +47,8 @@ async fn reports_invalid_custom_path_as_unavailable() {
         .await;
 
     match status {
-        ProviderStatus::Unavailable { reason, .. } => {
+        ProviderStatus::Unavailable { kind, reason, .. } => {
+            assert_eq!(kind, ProviderUnavailableKind::ExecutableNotFound);
             assert!(reason.contains("找不到可执行的 codex"));
         }
         other => panic!("expected Unavailable for invalid custom path, got {other:?}"),

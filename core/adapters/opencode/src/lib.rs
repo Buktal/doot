@@ -110,6 +110,7 @@ impl ProviderAdapter for OpenCodeAdapter {
                     ProviderAuthStatus::Unknown { detail: None },
                 ),
                 Err(error) => ProviderStatus::Unavailable {
+                    kind: error.kind,
                     reason: error.message,
                     diagnostics: error.diagnostics,
                 },

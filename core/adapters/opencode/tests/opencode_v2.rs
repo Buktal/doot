@@ -234,6 +234,7 @@ async fn rejects_local_opencode_v1_cli_with_upgrade_diagnostic() {
     let status = adapter.probe(settings.clone()).await;
     match status {
         ProviderStatus::Unavailable {
+            kind: _,
             reason,
             diagnostics,
         } => {
@@ -300,6 +301,7 @@ async fn rejects_remote_opencode_v1_server_with_upgrade_diagnostic() {
 
     match status {
         ProviderStatus::Unavailable {
+            kind: _,
             reason,
             diagnostics,
         } => {

@@ -35,7 +35,11 @@ import {
 const DEFAULT_INSTANCES = Object.values(createDefaultBuiltinInstances());
 
 const MISSING = deriveProviderReadiness({
-  status: { status: "unavailable", reason: "在 PATH 中找不到 codex" },
+  status: {
+    status: "unavailable",
+    kind: "notOnPath",
+    reason: "在 PATH 中找不到 codex",
+  },
   isFetching: false,
   configuredPath: null,
   probeError: null,
@@ -108,6 +112,7 @@ describe("deriveProviderReadiness and structured diagnostics", () => {
     const invalid = deriveProviderReadiness({
       status: {
         status: "unavailable",
+        kind: "executableNotFound",
         reason: "找不到可执行的 claude：C:\\bad\\claude.exe",
       },
       isFetching: false,
@@ -119,6 +124,7 @@ describe("deriveProviderReadiness and structured diagnostics", () => {
     const opencodeV1 = deriveProviderReadiness({
       status: {
         status: "unavailable",
+        kind: "other",
         reason: "检测到 OpenCode 1.x，请升级至 2.x",
         diagnostics: [
           {
@@ -140,6 +146,7 @@ describe("deriveProviderReadiness and structured diagnostics", () => {
     const claudeDiagnostics = deriveProviderReadiness({
       status: {
         status: "unavailable",
+        kind: "other",
         reason: "Claude SDK 需要 Node.js 24+",
         diagnostics: [
           {
@@ -165,6 +172,89 @@ describe("deriveProviderReadiness and structured diagnostics", () => {
     });
     expect(claudeDiagnostics.kind).toBe("cli-unavailable");
     expect(claudeDiagnostics.diagnostics).toHaveLength(3);
+  });
+
+  test("classifies every backend unavailability message shape identically via the structured kind", () => {
+    // Each row pairs the pre-existing backend message shape with the structured
+    // `ProviderUnavailableKind` the Rust formatter now attaches, asserting the readiness
+    // classification is identical to the previous text-matching behavior.
+    const cases: readonly {
+      reason: string;
+      kind: "executableNotFound" | "notOnPath" | "launchFailed" | "other";
+      customPath: string | null;
+      expected: "cli-missing" | "path-invalid" | "cli-unavailable";
+    }[] = [
+      {
+        reason: "找不到可执行的 claude：C:\\bad\\claude.exe",
+        kind: "executableNotFound",
+        customPath: "C:\\bad\\claude.exe",
+        expected: "path-invalid",
+      },
+      {
+        reason: "找不到可执行的 agy：/Users/alice/bin/agy",
+        kind: "executableNotFound",
+        customPath: null,
+        expected: "path-invalid",
+      },
+      {
+        reason: "在 PATH 中找不到 codex",
+        kind: "notOnPath",
+        customPath: null,
+        expected: "cli-missing",
+      },
+      {
+        reason: "在 PATH 中找不到 pi",
+        kind: "notOnPath",
+        customPath: "/usr/local/bin/pi",
+        expected: "cli-missing",
+      },
+      {
+        reason: "无法启动 Claude Code：os error 5",
+        kind: "launchFailed",
+        customPath: "C:\\bad\\claude.exe",
+        expected: "path-invalid",
+      },
+      {
+        reason: "无法启动 Codex：os error 5",
+        kind: "launchFailed",
+        customPath: null,
+        expected: "cli-unavailable",
+      },
+      {
+        reason: "ACP 握手探测超时",
+        kind: "other",
+        customPath: null,
+        expected: "cli-unavailable",
+      },
+      {
+        reason: "Claude SDK 需要 Node.js 24 或更新的版本",
+        kind: "other",
+        customPath: "/opt/node/bin/node",
+        expected: "cli-unavailable",
+      },
+    ];
+
+    for (const { reason, kind, customPath, expected } of cases) {
+      const readiness = deriveProviderReadiness({
+        status: { status: "unavailable", kind, reason },
+        isFetching: false,
+        configuredPath: customPath,
+        probeError: null,
+      });
+      expect(readiness.kind).toBe(expected);
+      expect(readiness.errorReason).toBe(reason);
+    }
+  });
+
+  test("classifies transport-level probe failures as generic unavailability while keeping the message", () => {
+    const readiness = deriveProviderReadiness({
+      status: undefined,
+      isFetching: false,
+      configuredPath: "C:\\bad\\claude.exe",
+      probeError: "找不到指定的 Provider 实例",
+    });
+    expect(readiness.kind).toBe("cli-unavailable");
+    expect(readiness.errorReason).toBe("找不到指定的 Provider 实例");
   });
 
   test("preserves negotiated capabilities from available status", () => {

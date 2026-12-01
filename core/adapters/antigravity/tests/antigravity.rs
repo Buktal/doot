@@ -17,7 +17,8 @@ use pamu_agent_runtime::{AgentRuntime, model::CreateThread};
 use pamu_provider_api::{
     AntigravityAuthMethod, AntigravityInstanceConfig, PermissionMode, ProviderAdapter,
     ProviderAuthStatus, ProviderDriverConfig, ProviderInstanceResolver, ProviderSettings,
-    ProviderStatus, ResolvedProviderInstance, ResolvedRuntimeContext, TurnStatus,
+    ProviderStatus, ProviderUnavailableKind, ResolvedProviderInstance, ResolvedRuntimeContext,
+    TurnStatus,
 };
 use pamu_runtime_testing::send_complete;
 use uuid::Uuid;
@@ -644,7 +645,8 @@ async fn reports_invalid_antigravity_path_as_unavailable() {
         .await;
 
     match status {
-        ProviderStatus::Unavailable { reason, .. } => {
+        ProviderStatus::Unavailable { kind, reason, .. } => {
+            assert_eq!(kind, ProviderUnavailableKind::ExecutableNotFound);
             assert!(reason.contains("找不到可执行的 agy"));
         }
         other => panic!("expected Unavailable for invalid agy path, got {other:?}"),

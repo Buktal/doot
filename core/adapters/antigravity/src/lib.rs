@@ -15,7 +15,7 @@ pub mod version_cache;
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use pamu_adapter_support::process;
+use pamu_adapter_support::process::{self, CliProbeError};
 use pamu_provider_api::{
     PermissionMode, ProviderCapabilities, ProviderCatalog, ProviderFuture, ProviderSettings,
     ProviderStatus,
@@ -83,7 +83,10 @@ impl AcpFlavor for AntigravityFlavor {
     }
 
     /// Resolves the `agy` executable, isolated profile, temp guard, and scrubbed environment.
-    fn resolve_command(&self, settings: &ProviderSettings) -> Result<ResolvedAcpCommand, String> {
+    fn resolve_command(
+        &self,
+        settings: &ProviderSettings,
+    ) -> Result<ResolvedAcpCommand, CliProbeError> {
         let executable = locate_agy(settings)?;
         if let Some(data_dir) = settings.runtime.data_dir.as_deref() {
             sweep_stale_run_temp_dirs(data_dir);
@@ -113,7 +116,7 @@ impl AcpFlavor for AntigravityFlavor {
         Box::pin(async move {
             let executable = match locate_agy(&settings) {
                 Ok(path) => path,
-                Err(reason) => return ProviderStatus::unavailable(reason),
+                Err(error) => return ProviderStatus::unavailable_kind(error.kind, error.message),
             };
             let profile_dir = resolve_profile_dir(&settings);
             let data_dir = settings.runtime.data_dir.clone();
@@ -132,7 +135,9 @@ impl AcpFlavor for AntigravityFlavor {
                         }
                         v
                     }
-                    Err(reason) => return ProviderStatus::unavailable(reason),
+                    Err(error) => {
+                        return ProviderStatus::unavailable_kind(error.kind, error.message);
+                    }
                 },
             };
 
@@ -190,7 +195,7 @@ impl AcpFlavor for AntigravityFlavor {
 async fn probe_version_cold(
     executable: &std::path::Path,
     settings: &ProviderSettings,
-) -> Result<String, String> {
+) -> Result<String, CliProbeError> {
     let temp_guard = profile::RunTempGuard::create(
         settings.runtime.data_dir.as_deref(),
         &format!("probe-{}", settings.effective_instance_id()),

@@ -432,6 +432,22 @@ pub struct ProviderDiagnosticItem {
     pub detail: Option<String>,
 }
 
+/// Structured classification of an `Unavailable` provider probe outcome, produced where the
+/// failure message is formatted so the frontend branches on machine data instead of matching display text.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = CONTRACTS_FILE)]
+pub enum ProviderUnavailableKind {
+    /// A custom executable path was configured but no runnable CLI exists at it.
+    ExecutableNotFound,
+    /// No executable was configured and the CLI name was not found on `PATH`.
+    NotOnPath,
+    /// An executable resolved but failed to launch or answer its version probe.
+    LaunchFailed,
+    /// Any other unavailability (protocol handshake, prerequisite tooling, or timeout).
+    Other,
+}
+
 /// Probe result separating CLI executable availability from account login status.
 /// Only `Available` carries version, resolved path, independent auth state, and optional negotiated capabilities.
 #[derive(Clone, Debug, Serialize, TS)]
@@ -453,6 +469,7 @@ pub enum ProviderStatus {
         capabilities: Option<ProviderCapabilities>,
     },
     Unavailable {
+        kind: ProviderUnavailableKind,
         reason: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         diagnostics: Option<Vec<ProviderDiagnosticItem>>,
@@ -475,9 +492,15 @@ impl ProviderStatus {
         }
     }
 
-    /// Builds a basic `Unavailable` status without structured diagnostic items.
+    /// Builds a basic `Unavailable` status without structured diagnostic items, classifying as `Other`.
     pub fn unavailable(reason: impl Into<String>) -> Self {
+        Self::unavailable_kind(ProviderUnavailableKind::Other, reason)
+    }
+
+    /// Builds an `Unavailable` status with an explicit structured unavailability classification.
+    pub fn unavailable_kind(kind: ProviderUnavailableKind, reason: impl Into<String>) -> Self {
         Self::Unavailable {
+            kind,
             reason: reason.into(),
             diagnostics: None,
         }

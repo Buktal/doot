@@ -20,9 +20,10 @@ use crate::{
     ProviderCommand, ProviderDescription, ProviderDiagnosticItem, ProviderDiagnosticSeverity,
     ProviderDriverConfig, ProviderDriverKind, ProviderEnvVarEntry, ProviderEnvVarPatch,
     ProviderEvent, ProviderFailure, ProviderInstanceConfig, ProviderSettings, ProviderStatus,
-    Question, QuestionAnswer, SecretFieldPatch, SlashCommandInfo, SlashCommandSource,
-    ToolCallStatus, ToolKind, TurnAttachmentDelivery, TurnAttachmentMeta, TurnAttachmentSource,
-    TurnInput, TurnStatus, UpdateProviderInstanceInput, WorkspaceReference, WorkspaceReferenceKind,
+    ProviderUnavailableKind, Question, QuestionAnswer, SecretFieldPatch, SlashCommandInfo,
+    SlashCommandSource, ToolCallStatus, ToolKind, TurnAttachmentDelivery, TurnAttachmentMeta,
+    TurnAttachmentSource, TurnInput, TurnStatus, UpdateProviderInstanceInput, WorkspaceReference,
+    WorkspaceReferenceKind,
 };
 
 /// Collects all `.rs` source files recursively under `dir`.
@@ -117,6 +118,7 @@ fn export_bindings() {
         ProviderInstanceConfig,
         ProviderSettings,
         ProviderStatus,
+        ProviderUnavailableKind,
         Question,
         QuestionAnswer,
         SecretFieldPatch,

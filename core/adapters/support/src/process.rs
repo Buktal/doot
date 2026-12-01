@@ -1,5 +1,5 @@
 use std::{
-    env,
+    env, fmt,
     fs::File,
     io::Read,
     path::{Path, PathBuf},
@@ -7,6 +7,7 @@ use std::{
     time::Duration,
 };
 
+use pamu_provider_api::ProviderUnavailableKind;
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
@@ -20,6 +21,58 @@ pub use crate::process_tree::{
 
 // npm/pnpm/scoop `.cmd` wrappers are tiny scripts; cap reads to avoid scanning real binaries.
 const MAX_CMD_SHIM_BYTES: u64 = 64 * 1024;
+
+/// Typed CLI resolution or version-probe failure carrying the structured
+/// `ProviderUnavailableKind` alongside its display message, produced where the message is
+/// formatted so probes can build structured `ProviderStatus::Unavailable` outcomes without
+/// re-parsing text. Converts losslessly to a plain `String` for message-only call sites.
+#[derive(Clone, Debug)]
+pub struct CliProbeError {
+    /// Structured readiness classification matching the formatted failure message.
+    pub kind: ProviderUnavailableKind,
+    /// Display message surfaced as `ProviderStatus::Unavailable` reason text.
+    pub message: String,
+}
+
+impl CliProbeError {
+    /// Wraps a plain failure message as an unclassified (`Other`) probe error.
+    pub fn other(message: impl Into<String>) -> Self {
+        Self {
+            kind: ProviderUnavailableKind::Other,
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for CliProbeError {
+    /// Renders the underlying failure message.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for CliProbeError {}
+
+impl From<CliProbeError> for String {
+    /// Flattens the typed error into its display message for message-only call chains.
+    fn from(error: CliProbeError) -> String {
+        error.message
+    }
+}
+
+impl From<String> for CliProbeError {
+    /// Wraps a plain message error as an unclassified (`Other`) probe error.
+    fn from(message: String) -> Self {
+        Self::other(message)
+    }
+}
+
+impl From<&str> for CliProbeError {
+    /// Wraps a plain message error as an unclassified (`Other`) probe error.
+    fn from(message: &str) -> Self {
+        Self::other(message)
+    }
+}
 
 /// Returns a trimmed owned string only when the optional input contains visible characters.
 pub fn non_empty_trimmed(value: Option<&str>) -> Option<String> {
@@ -67,20 +120,23 @@ pub fn resolve_executable(
     name: &str,
     configured: Option<&Path>,
     entry_point: impl Fn(&Path) -> Option<PathBuf>,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, CliProbeError> {
     resolve_executable_with_fallbacks(name, configured, &[], entry_point)
 }
 
-/// Resolves an executable from a custom override, `PATH`, or vendor default install directories.
+/// Resolves an executable from a custom override, `PATH`, or vendor default install directories,
+/// classifying failures as `ExecutableNotFound` (custom path) or `NotOnPath` (`PATH` lookup).
 pub fn resolve_executable_with_fallbacks(
     name: &str,
     configured: Option<&Path>,
     fallback_dirs: &[PathBuf],
     entry_point: impl Fn(&Path) -> Option<PathBuf>,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, CliProbeError> {
     if let Some(path) = sanitize_configured_path(configured) {
-        return entry_point(&path)
-            .ok_or_else(|| format!("找不到可执行的 {}：{}", name, path.display()));
+        return entry_point(&path).ok_or_else(|| CliProbeError {
+            kind: ProviderUnavailableKind::ExecutableNotFound,
+            message: format!("找不到可执行的 {}：{}", name, path.display()),
+        });
     }
 
     let path = env::var_os("PATH").unwrap_or_default();
@@ -98,7 +154,10 @@ pub fn resolve_executable_with_fallbacks(
         .filter(|directory| directory.is_absolute())
         .flat_map(|directory| names.iter().map(move |name| directory.join(name)))
         .find_map(|candidate| entry_point(&candidate))
-        .ok_or_else(|| format!("在 PATH 中找不到 {name}"))
+        .ok_or_else(|| CliProbeError {
+            kind: ProviderUnavailableKind::NotOnPath,
+            message: format!("在 PATH 中找不到 {name}"),
+        })
 }
 
 pub fn native_entry(path: &Path) -> Option<PathBuf> {
@@ -235,30 +294,37 @@ pub fn command(path: &Path) -> Command {
 }
 
 /// Runs `--version` against a CLI command with the default 6-second probe timeout.
-pub async fn read_version(command: Command, name: &str) -> Result<String, String> {
+pub async fn read_version(command: Command, name: &str) -> Result<String, CliProbeError> {
     read_version_within(command, name, Duration::from_secs(6)).await
 }
 
-/// Runs `--version` against a CLI command with a caller-specified timeout budget.
+/// Runs `--version` against a CLI command with a caller-specified timeout budget, classifying
+/// spawn failures as `LaunchFailed` and timeouts or empty output as `Other`.
 pub async fn read_version_within(
     mut command: Command,
     name: &str,
     deadline: Duration,
-) -> Result<String, String> {
+) -> Result<String, CliProbeError> {
     command.arg("--version").stdin(Stdio::null());
     let output = timeout(deadline, command.output())
         .await
-        .map_err(|_| format!("{name} 版本探测超时"))?
-        .map_err(|error| format!("无法启动 {name}：{error}"))?;
+        .map_err(|_| CliProbeError::other(format!("{name} 版本探测超时")))?
+        .map_err(|error| CliProbeError {
+            kind: ProviderUnavailableKind::LaunchFailed,
+            message: format!("无法启动 {name}：{error}"),
+        })?;
     if !output.status.success() {
-        return Err(format!("{name} 版本探测失败（{}）", output.status));
+        return Err(CliProbeError::other(format!(
+            "{name} 版本探测失败（{}）",
+            output.status
+        )));
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
     stdout
         .lines()
         .find(|line| !line.trim().is_empty())
         .map(|line| line.trim().into())
-        .ok_or_else(|| format!("{name} 未返回版本"))
+        .ok_or_else(|| CliProbeError::other(format!("{name} 未返回版本")))
 }
 
 pub struct JsonProcess {
@@ -326,6 +392,40 @@ impl JsonProcess {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pamu_provider_api::ProviderUnavailableKind;
+
+    /// Verifies typed CLI resolution failures carry the structured unavailability kinds
+    /// matching their formatted messages.
+    #[test]
+    fn resolve_failures_carry_structured_unavailable_kinds() {
+        // A configured-but-missing executable classifies as `ExecutableNotFound`.
+        let missing = resolve_executable(
+            "claude",
+            Some(Path::new(r"Z:\definitely-missing\claude.exe")),
+            |_| None,
+        )
+        .unwrap_err();
+        assert_eq!(missing.kind, ProviderUnavailableKind::ExecutableNotFound);
+        assert!(missing.message.contains("找不到可执行的 claude"));
+
+        // A `PATH` lookup miss for an unset override classifies as `NotOnPath`.
+        let not_on_path = resolve_executable("pamu-no-such-cli-xyz", None, |_| None).unwrap_err();
+        assert_eq!(not_on_path.kind, ProviderUnavailableKind::NotOnPath);
+        assert!(not_on_path.message.contains("在 PATH 中找不到"));
+    }
+
+    /// Verifies spawn launch failures classify as `LaunchFailed` with the readable message.
+    #[tokio::test]
+    async fn launch_failures_carry_launch_failed_kind() {
+        let error = read_version(
+            command(Path::new(r"Z:\definitely-missing-tool.exe")),
+            "Tool",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.kind, ProviderUnavailableKind::LaunchFailed);
+        assert!(error.message.contains("无法启动"));
+    }
 
     /// Verifies pasted paths strip surrounding whitespace and one matching quote pair.
     #[test]
