@@ -13,7 +13,7 @@ import type {
   ProviderInstanceConfig,
   ThemePreference,
   UpdateProviderInstanceInput,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { create } from "zustand";
 import {
   applySettingsPatch,
@@ -58,7 +58,7 @@ export const DEFAULT_SIDE_PANE_SIZE = 38;
 export const MIN_SIDE_PANE_SIZE = 22;
 export const MAX_SIDE_PANE_SIZE = 65;
 
-const SIDE_PANE_STORAGE_KEY = "doot.sidePaneState.v1";
+const SIDE_PANE_STORAGE_KEY = "pamu.sidePaneState.v1";
 
 interface PersistedSidePaneState {
   open: boolean;

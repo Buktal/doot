@@ -8,7 +8,7 @@ import type {
   PendingInteractionSummary,
   TurnStatus,
   UnsavedFileBufferSummary,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { cva } from "class-variance-authority";
 import { ShieldAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";

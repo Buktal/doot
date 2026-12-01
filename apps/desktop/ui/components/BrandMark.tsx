@@ -1,5 +1,5 @@
 /**
- * Renders the geometric monochrome Doot brand badge and ultra-subtle home canvas watermark.
+ * Renders the geometric monochrome Pamu brand badge and ultra-subtle home canvas watermark.
  * Styled exclusively with semantic tokens so both light and dark modes stay crisp.
  */
 import { cn } from "@/lib/utils";

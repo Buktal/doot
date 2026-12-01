@@ -8,7 +8,7 @@ import {
   MAX_TERMINALS_PER_WORKSPACE,
   TERMINAL_MAX_WRITE_BYTES,
   type TerminalSessionInfo,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import type { TFunction } from "i18next";
 import type { TerminalInlineNotice } from "./terminalStore";
 import type { TerminalConnectionState } from "./terminalViewportController";

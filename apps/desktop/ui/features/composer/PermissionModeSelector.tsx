@@ -4,7 +4,7 @@
  * guards Full access behind `FullAccessConfirmDialog`, and supports `Ctrl+Shift+M` cycling.
  */
 
-import type { PermissionMode } from "@doot/contracts";
+import type { PermissionMode } from "@pamu/contracts";
 import {
   Check,
   ChevronDown,

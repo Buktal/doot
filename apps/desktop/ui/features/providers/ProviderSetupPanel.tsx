@@ -7,7 +7,7 @@
 import type {
   ProviderInstanceConfig,
   UpdateProviderInstanceInput,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";

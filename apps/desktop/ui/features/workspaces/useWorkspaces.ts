@@ -12,7 +12,7 @@ import type {
   Thread,
   ThreadDeletePreview,
   Workspace,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 import type { StoreApi, UseBoundStore } from "zustand";

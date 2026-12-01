@@ -12,7 +12,7 @@ mod integration_tests;
 
 use std::sync::Arc;
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     diagnostics::{self, stage},
     model::{DesktopUpdateInstallOutcome, DesktopUpdateState},
 };
@@ -37,7 +37,7 @@ impl UpdateManager {
         let (endpoint, disabled_reason, disabled_error_id) = if is_auto_update_disabled_by_env() {
             (
                 None,
-                Some("已通过 DOOT_DISABLE_AUTO_UPDATE 禁用自动更新".to_string()),
+                Some("已通过 PAMU_DISABLE_AUTO_UPDATE 禁用自动更新".to_string()),
                 None,
             )
         } else {
@@ -45,7 +45,7 @@ impl UpdateManager {
                 Ok(resolved) => (Some(resolved), None, None),
                 Err(error) => {
                     let error_id =
-                        diagnostics::failure(stage::UPDATER, "DOOT_UPDATE_ENDPOINT 配置无效")
+                        diagnostics::failure(stage::UPDATER, "PAMU_UPDATE_ENDPOINT 配置无效")
                             .to_string();
                     (None, Some(error.summary().to_string()), Some(error_id))
                 }

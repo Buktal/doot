@@ -3,7 +3,7 @@
  * live OAuth URL fallback, and explicit per-model catalog refresh.
  */
 
-import type { AntigravityAuthEvent } from "@doot/contracts";
+import type { AntigravityAuthEvent } from "@pamu/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   cancelAntigravityLogin,

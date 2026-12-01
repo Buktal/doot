@@ -7,7 +7,7 @@
  * tree nor open/dirty tabs require watching.
  */
 
-import type { WorkspaceDirectoriesChangedEvent } from "@doot/contracts";
+import type { WorkspaceDirectoriesChangedEvent } from "@pamu/contracts";
 import { useEffect } from "react";
 import type { StoreApi } from "zustand";
 import {

@@ -1,7 +1,7 @@
 //! Pure deterministic state machine for desktop auto-updates modeled on T3Code's `updateMachine.ts`
 //! and ZCode's `preparing -> installing` safe-exit handoff.
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     DEFAULT_RELEASES_PAGE_URL,
     model::{
         DesktopUpdateDownloadProgress, DesktopUpdateErrorContext, DesktopUpdatePackagingKind,
@@ -400,7 +400,7 @@ pub fn sanitize_updater_error(raw: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use doot_agent_runtime::model::DesktopUpdatePackagingKind;
+    use pamu_agent_runtime::model::DesktopUpdatePackagingKind;
 
     use super::*;
 
@@ -432,7 +432,7 @@ mod tests {
                 version: "0.2.0".into(),
                 release_notes: Some("## Highlights".into()),
                 release_date: Some("2026-11-28T00:00:00Z".into()),
-                download_url: "https://example.com/Doot.exe".into(),
+                download_url: "https://example.com/Pamu.exe".into(),
             },
             "2026-11-28T00:00:01Z".into(),
         );
@@ -469,7 +469,7 @@ mod tests {
                 version: "0.2.0".into(),
                 release_notes: Some("Release notes".into()),
                 release_date: Some("2026-11-28T00:00:00Z".into()),
-                download_url: "https://example.com/Doot.exe".into(),
+                download_url: "https://example.com/Pamu.exe".into(),
             },
             "2026-11-28T00:00:00Z".into(),
         );
@@ -503,7 +503,7 @@ mod tests {
                 version: "0.2.0".into(),
                 release_notes: None,
                 release_date: None,
-                download_url: "https://example.com/Doot.exe".into(),
+                download_url: "https://example.com/Pamu.exe".into(),
             },
             "2026-11-28T00:00:00Z".into(),
         );

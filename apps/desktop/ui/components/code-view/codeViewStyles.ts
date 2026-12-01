@@ -1,6 +1,6 @@
 /**
  * Shadow-DOM stylesheet injected into `@pierre/diffs` `<CodeView>` via `unsafeCSS`.
- * References exclusively Doot's semantic CSS custom properties from `App.css` with zero raw color literals.
+ * References exclusively Pamu's semantic CSS custom properties from `App.css` with zero raw color literals.
  */
 
 export const CODE_VIEW_UNSAFE_CSS = `

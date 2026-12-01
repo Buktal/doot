@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_BY_RESTART_REASON,
     INTERRUPTED_UNSTARTED_BY_RESTART_REASON, RUNTIME_SHUTDOWN_DEADLINE, RuntimeError,
     model::{
@@ -20,7 +20,7 @@ use doot_agent_runtime::{
         ProviderSettings, ProviderStatus, ReconciledTurn, ThreadChange, TurnStatus,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
     SessionContext,
 };
@@ -264,7 +264,7 @@ async fn exit_summary_and_cooperative_shutdown_block_new_work() {
     assert!(matches!(
         runtime.send(thread, Uuid::new_v4(), "late".into()).await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::ShuttingDown
+            pamu_agent_runtime::RuntimeCoreError::ShuttingDown
         ))
     ));
     assert!(matches!(
@@ -272,7 +272,7 @@ async fn exit_summary_and_cooperative_shutdown_block_new_work() {
             .respond(thread, request.id, InteractionReply::Dismiss)
             .await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::ShuttingDown
+            pamu_agent_runtime::RuntimeCoreError::ShuttingDown
         ))
     ));
     assert!(matches!(
@@ -287,7 +287,7 @@ async fn exit_summary_and_cooperative_shutdown_block_new_work() {
             })
             .await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::ShuttingDown
+            pamu_agent_runtime::RuntimeCoreError::ShuttingDown
         ))
     ));
 
@@ -444,7 +444,7 @@ async fn hard_kill_reconciles_turns_invalidates_approvals_and_resumes_only_after
             )
             .await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::RequestClosed
+            pamu_agent_runtime::RuntimeCoreError::RequestClosed
         ))
     ));
     assert!(adapter.resumed_sessions.lock().await.is_empty());

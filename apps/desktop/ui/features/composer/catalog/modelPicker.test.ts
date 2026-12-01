@@ -12,7 +12,7 @@ import type {
   ProviderCatalogSnapshot,
   Thread,
   ThreadSnapshot,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   createThread,
   fetchThreadSnapshot,

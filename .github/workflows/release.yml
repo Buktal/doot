@@ -71,7 +71,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          DOOT_ENABLE_WINDOWS_SIGN: ${{ vars.DOOT_ENABLE_WINDOWS_SIGN }}
+          PAMU_ENABLE_WINDOWS_SIGN: ${{ vars.PAMU_ENABLE_WINDOWS_SIGN }}
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
           WINDOWS_CERT_THUMBPRINT: ${{ secrets.WINDOWS_CERT_THUMBPRINT }}
@@ -81,7 +81,7 @@ jobs:
           AZURE_TRUSTED_SIGNING_ENDPOINT: ${{ secrets.AZURE_TRUSTED_SIGNING_ENDPOINT }}
           AZURE_TRUSTED_SIGNING_ACCOUNT_NAME: ${{ secrets.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
           AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME: ${{ secrets.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME }}
-          DOOT_ENABLE_MAC_SIGN: ${{ vars.DOOT_ENABLE_MAC_SIGN }}
+          PAMU_ENABLE_MAC_SIGN: ${{ vars.PAMU_ENABLE_MAC_SIGN }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -159,7 +159,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          DOOT_ENABLE_WINDOWS_SIGN: ${{ vars.DOOT_ENABLE_WINDOWS_SIGN }}
+          PAMU_ENABLE_WINDOWS_SIGN: ${{ vars.PAMU_ENABLE_WINDOWS_SIGN }}
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
           WINDOWS_CERT_THUMBPRINT: ${{ secrets.WINDOWS_CERT_THUMBPRINT }}
@@ -171,7 +171,7 @@ jobs:
           AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME: ${{ secrets.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $signEnabled = $env:DOOT_ENABLE_WINDOWS_SIGN -eq '1'
+          $signEnabled = $env:PAMU_ENABLE_WINDOWS_SIGN -eq '1'
           $pfxPath = $null
           $signConfigPath = $null
 
@@ -184,7 +184,7 @@ jobs:
               }
 
               if ($env:WINDOWS_CERTIFICATE -and $env:WINDOWS_CERTIFICATE_PASSWORD) {
-                $pfxPath = Join-Path $env:RUNNER_TEMP 'doot-codesign.pfx'
+                $pfxPath = Join-Path $env:RUNNER_TEMP 'pamu-codesign.pfx'
                 [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
                 $securePassword = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
                 $cert = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation 'Cert:\CurrentUser\My' -Password $securePassword
@@ -230,7 +230,7 @@ jobs:
             }
 
             if ($signEnabled) {
-              foreach ($binaryPath in @('target/x86_64-pc-windows-msvc/release/doot.exe', $setupFile.FullName)) {
+              foreach ($binaryPath in @('target/x86_64-pc-windows-msvc/release/pamu.exe', $setupFile.FullName)) {
                 $signature = Get-AuthenticodeSignature -LiteralPath $binaryPath
                 if ($signature.Status -ne 'Valid') {
                   throw "Authenticode verification failed for ${binaryPath}: $($signature.Status) ($($signature.StatusMessage))"
@@ -259,7 +259,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          DOOT_ENABLE_MAC_SIGN: ${{ vars.DOOT_ENABLE_MAC_SIGN }}
+          PAMU_ENABLE_MAC_SIGN: ${{ vars.PAMU_ENABLE_MAC_SIGN }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -271,7 +271,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          if [[ "${DOOT_ENABLE_MAC_SIGN:-}" != "1" ]]; then
+          if [[ "${PAMU_ENABLE_MAC_SIGN:-}" != "1" ]]; then
             unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY
             unset APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER
             unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
@@ -294,7 +294,7 @@ jobs:
           mkdir -p "$stage_dir"
           version="${{ needs.preflight.outputs.version }}"
           arch_label="${{ matrix.arch_label }}"
-          tarball_name="Doot_${version}_${arch_label}.app.tar.gz"
+          tarball_name="Pamu_${version}_${arch_label}.app.tar.gz"
           dmg_name="$(basename "${dmgs[0]}")"
 
           cp "${dmgs[0]}" "$stage_dir/$dmg_name"
@@ -433,7 +433,7 @@ jobs:
           args=(
             release create "$tag"
             release-publish/*
-            --title "Doot $tag"
+            --title "Pamu $tag"
             --notes-file release-notes.md
           )
           if [[ "${{ needs.preflight.outputs.draft }}" == "true" ]]; then

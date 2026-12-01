@@ -1,6 +1,6 @@
 //! ACP adapter: drives ACP v1 stdio agents through pluggable `AcpFlavor` implementations
 //! (generic user-configured `GenericLocalFlavor` and external vendor flavor crates such as
-//! `doot-adapter-antigravity`), with dynamic capability negotiation after `initialize` and session setup.
+//! `pamu-adapter-antigravity`), with dynamic capability negotiation after `initialize` and session setup.
 
 pub mod catalog;
 mod events;
@@ -20,8 +20,8 @@ use std::{
 use agent_client_protocol::Client;
 use tokio::{sync::mpsc, time::timeout};
 
-use doot_adapter_support::process;
-use doot_provider_api::{
+use pamu_adapter_support::process;
+use pamu_provider_api::{
     ProviderAdapter, ProviderCatalog, ProviderCommand, ProviderDescription, ProviderEvent,
     ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus, SessionContext,
 };
@@ -117,7 +117,7 @@ async fn run(
     let dead = Arc::new(AtomicBool::new(false));
     let peer = transport::bridge(stdin, stdout);
     let session_dead = dead.clone();
-    let mut protocol = Box::pin(Client.v1().name("Doot").connect_with(peer, async |cx| {
+    let mut protocol = Box::pin(Client.v1().name("Pamu").connect_with(peer, async |cx| {
         session::conversation(cx, flavor, context, input, events.clone(), session_dead).await
     }));
     let mut exited = Box::pin(async {

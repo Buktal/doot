@@ -12,7 +12,7 @@ import {
   type StageAttachmentInput,
   type TurnAttachmentMeta,
   type TurnAttachmentSource,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 
 export {
   MAX_STAGING_CONCURRENCY_PER_SCOPE,

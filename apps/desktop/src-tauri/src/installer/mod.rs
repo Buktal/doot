@@ -1,5 +1,5 @@
 //! Built-in provider one-click install and in-place upgrade engine for the desktop host.
-//! Exposes `InstallerManager` Tauri state, IPC commands, throttled `doot://provider-install-progress`
+//! Exposes `InstallerManager` Tauri state, IPC commands, throttled `pamu://provider-install-progress`
 //! events, post-success probe/catalog invalidation, and desktop exit-barrier cleanup.
 
 pub mod channels;
@@ -15,7 +15,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use doot_agent_runtime::{AgentRuntime, CommandFailureCode, diagnostics, diagnostics::stage};
+use pamu_agent_runtime::{AgentRuntime, CommandFailureCode, diagnostics, diagnostics::stage};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
@@ -92,11 +92,11 @@ async fn invalidate_and_reprobe(
     app: &AppHandle,
     driver: BuiltinDriver,
     instance_id: Option<&str>,
-) -> Option<doot_agent_runtime::model::ProviderStatus> {
+) -> Option<pamu_agent_runtime::model::ProviderStatus> {
     if driver == BuiltinDriver::Antigravity
         && let Ok(data_dir) = app.path().app_data_dir()
     {
-        let _ = doot_adapters::antigravity::invalidate_version_cache(&data_dir, None);
+        let _ = pamu_adapters::antigravity::invalidate_version_cache(&data_dir, None);
     }
     let runtime = app.try_state::<AgentRuntime>()?;
     let mut matching_ids: Vec<String> = Vec::new();

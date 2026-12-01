@@ -4,12 +4,12 @@
  * and destructive red error styling with reason hint and one-click `×` removal when invalid.
  */
 
+import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import type {
   WorkspaceReference,
   WorkspaceReferenceIssue,
   WorkspaceReferenceKind,
-} from "@doot/contracts";
-import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
+} from "@pamu/contracts";
 import {
   $applyNodeReplacement,
   $getNodeByKey,

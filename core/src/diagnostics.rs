@@ -3,11 +3,11 @@
 
 use uuid::Uuid;
 
-pub const LOG_TARGET: &str = "doot::diagnostics";
+pub const LOG_TARGET: &str = "pamu::diagnostics";
 
-/// Shared user-facing summary when local SQLite or desktop settings require a newer Doot build.
+/// Shared user-facing summary when local SQLite or desktop settings require a newer Pamu build.
 pub const UNSUPPORTED_DATA_VERSION_SUMMARY: &str =
-    "本地数据来自更高版本的 Doot，请升级 Doot 后再打开";
+    "本地数据来自更高版本的 Pamu，请升级 Pamu 后再打开";
 
 /// Stage names for diagnostic records; the single source shared by the runtime and hosts.
 pub mod stage {

@@ -6,7 +6,7 @@ import type {
   DiagnosticBundleExportResult,
   DiagnosticBundlePreview,
   DiagnosticBundleTimeRange,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { extractErrorMessage } from "@/lib/utils";
 
 /** Export completion phase displayed inside the diagnostic bundle dialog footer/banner. */

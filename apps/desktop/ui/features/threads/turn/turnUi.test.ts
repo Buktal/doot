@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
-import type { ExecutionPlan, FailureDetail, TurnItem } from "@doot/contracts";
+import type { ExecutionPlan, FailureDetail, TurnItem } from "@pamu/contracts";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   ThreadHistoryBottomBar,
@@ -72,7 +72,7 @@ describe("Step 10 #22 Tool & ANSI UI", () => {
         item: runningCommand,
       }),
     );
-    expect(html).toContain("doot-shimmer-text");
+    expect(html).toContain("pamu-shimmer-text");
     expect(html).toContain("cargo test --workspace");
     expect(html).not.toContain("animate-spin");
   });

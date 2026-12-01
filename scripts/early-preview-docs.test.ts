@@ -39,24 +39,24 @@ describe("Early Preview documentation alignment", () => {
     const zhReadme = readFileSync(zhReadmePath, "utf8");
 
     expect(readme).toContain("README.zh-CN.md");
-    expect(readme).toContain("Doot Error ID");
+    expect(readme).toContain("Pamu Error ID");
     expect(readme).toContain("Diagnostic Bundle");
     expect(zhReadme).toContain("README.md");
-    expect(zhReadme).toContain("Doot 错误编号");
+    expect(zhReadme).toContain("Pamu 错误编号");
     expect(zhReadme).toContain("诊断包");
 
     for (const content of [readme, zhReadme]) {
       expect(content).toContain("Early Preview");
       expect(content).not.toContain("第 29 步");
       expect(content).toContain(
-        "https://github.com/Buktal/Doot/releases/latest",
+        "https://github.com/Buktal/pamu/releases/latest",
       );
       expect(content).toContain("docs/user/install.md");
       expect(content).toContain(
-        "https://github.com/Buktal/Doot/issues/new?template=bug_report.yml",
+        "https://github.com/Buktal/pamu/issues/new?template=bug_report.yml",
       );
       expect(content).toContain(
-        "https://github.com/Buktal/Doot/discussions/categories/ideas",
+        "https://github.com/Buktal/pamu/discussions/categories/ideas",
       );
       expect(content).toContain("LICENSE");
 
@@ -95,15 +95,15 @@ describe("Early Preview documentation alignment", () => {
     expect(content).toContain("Node.js 24+");
     expect(content).toContain(".deb");
     expect(content).toContain(".AppImage");
-    expect(content).toContain("Doot 错误编号");
+    expect(content).toContain("Pamu 错误编号");
     expect(content).toContain("诊断包");
     expect(content).toContain("10 MiB");
-    expect(content).toContain("https://github.com/Buktal/Doot/releases/latest");
+    expect(content).toContain("https://github.com/Buktal/pamu/releases/latest");
     expect(content).toContain(
-      "https://github.com/Buktal/Doot/issues/new?template=bug_report.yml",
+      "https://github.com/Buktal/pamu/issues/new?template=bug_report.yml",
     );
     expect(content).toContain(
-      "https://github.com/Buktal/Doot/discussions/categories/ideas",
+      "https://github.com/Buktal/pamu/discussions/categories/ideas",
     );
 
     for (const provider of [
@@ -133,7 +133,7 @@ describe("Early Preview documentation alignment", () => {
     );
     const content = readFileSync(runbookPath, "utf8");
 
-    expect(content).toContain("Doot vX.Y.Z");
+    expect(content).toContain("Pamu vX.Y.Z");
     expect(content).toContain("build-release-notes.mjs");
     expect(content).toContain("<details>");
     expect(content).toContain("Full changelog");

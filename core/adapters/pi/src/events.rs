@@ -1,17 +1,17 @@
 //! Pi RPC event translation and prompt payload helpers: maps `tool_execution_*` events,
 //! cumulative tool output deltas, reasoning text extraction, inline image attachments, and
-//! structured `ProviderFailure` classification onto Doot contracts.
+//! structured `ProviderFailure` classification onto Pamu contracts.
 
 use std::collections::HashSet;
 
 use serde_json::{Value, json};
 
-use doot_adapter_support::{
+use pamu_adapter_support::{
     attachments::{append_attachment_paths, read_inline_image_base64},
     failure::build_provider_failure,
     tools::{classify_tool_kind, compact_title, extract_command_from_input, format_json_payload},
 };
-use doot_provider_api::{ProviderFailure, ToolCallStatus, ToolKind, TurnInput};
+use pamu_provider_api::{ProviderFailure, ToolCallStatus, ToolKind, TurnInput};
 
 use crate::{PI_MAX_INLINE_IMAGE_BYTES, PI_MAX_INLINE_TOTAL_BYTES};
 
@@ -132,7 +132,7 @@ pub(crate) fn extract_incremental_output(
     (!chunk.is_empty()).then(|| chunk.to_string())
 }
 
-/// Parses a Pi `tool_execution_end` event into a Doot `CompletedTool` payload.
+/// Parses a Pi `tool_execution_end` event into a Pamu `CompletedTool` payload.
 pub(crate) fn parse_completed_tool(
     event: &Value,
     kind: ToolKind,

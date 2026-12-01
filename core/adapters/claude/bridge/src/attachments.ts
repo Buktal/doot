@@ -8,7 +8,7 @@
  */
 import { readFile } from "node:fs/promises";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { TurnAttachmentMeta, TurnInput } from "@doot/contracts";
+import type { TurnAttachmentMeta, TurnInput } from "@pamu/contracts";
 
 export const CLAUDE_MAX_INLINE_BYTES = 28 * 1024 * 1024;
 export const CLAUDE_MAX_SESSION_PDF_BYTES = 28 * 1024 * 1024;

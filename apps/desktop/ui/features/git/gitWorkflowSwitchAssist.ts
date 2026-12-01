@@ -3,7 +3,7 @@
  * Handles blocked -> commit -> auto-retry switch and post-commit `retry-switch` transitions cleanly.
  */
 
-import type { GitBranchMutationResult } from "@doot/contracts";
+import type { GitBranchMutationResult } from "@pamu/contracts";
 import type { StoreApi } from "zustand/vanilla";
 import { extractErrorMessage } from "@/lib/utils";
 import { isWriteLeaseBusyError } from "./gitModel";

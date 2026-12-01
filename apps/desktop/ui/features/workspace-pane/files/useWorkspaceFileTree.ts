@@ -4,7 +4,7 @@
  * and sequential search reveal.
  */
 
-import type { Workspace, WorkspaceFileEntry } from "@doot/contracts";
+import type { Workspace, WorkspaceFileEntry } from "@pamu/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { StoreApi, UseBoundStore } from "zustand";
 import { listWorkspaceDirectory } from "@/agent/client";

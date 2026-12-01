@@ -8,7 +8,7 @@ import type {
   Thread,
   ThreadExportFormat,
   ThreadExportResult,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";

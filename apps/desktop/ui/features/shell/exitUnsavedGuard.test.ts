@@ -13,7 +13,7 @@ import {
   WORKSPACE_PREVIEW_MAX_BYTES,
   type WorkspaceFilePreview,
   type WorkspaceFileWriteResult,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
@@ -131,7 +131,7 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
       },
     });
 
-    await seedDirtyFile(editorStore, "ws-1", "Doot", "src/a.ts", "edit-a\n");
+    await seedDirtyFile(editorStore, "ws-1", "Pamu", "src/a.ts", "edit-a\n");
     await seedDirtyFile(editorStore, "ws-2", "Docs", "README.md", "# edit\n");
 
     const zeroTurnsSummary: RuntimeExitSummary = {
@@ -366,7 +366,7 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
     });
 
     try {
-      await seedDirtyFile(editorStore, "ws-1", "Doot", "src/gone.ts", "edit\n");
+      await seedDirtyFile(editorStore, "ws-1", "Pamu", "src/gone.ts", "edit\n");
       await hostSync.flushNow();
 
       // Requesting app exit with zero active turns fires exit prompt containing the synced unsaved file.
@@ -419,7 +419,7 @@ describe("ExitConfirmDialogBody UI", () => {
           unsavedFiles: [
             {
               workspaceId: "ws-1",
-              workspaceName: "Doot",
+              workspaceName: "Pamu",
               relativePath: "src/main.ts",
               hasConflict: false,
               missingOnDisk: false,
@@ -444,7 +444,7 @@ describe("ExitConfirmDialogBody UI", () => {
 
     expect(html).toContain("exit-unsaved-files-section");
     expect(html).toContain("src/main.ts");
-    expect(html).toContain("Doot");
+    expect(html).toContain("Pamu");
     expect(html).toContain("guide.md");
     expect(html).toContain("Docs");
     expect(html).toContain("存在冲突");
@@ -482,7 +482,7 @@ describe("ExitConfirmDialogBody UI", () => {
           unsavedFiles: [
             {
               workspaceId: "ws-1",
-              workspaceName: "Doot",
+              workspaceName: "Pamu",
               relativePath: "apps/desktop/ui/App.tsx",
               hasConflict: false,
               missingOnDisk: true,

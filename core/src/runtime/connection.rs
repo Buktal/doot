@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderSession, SessionContext,
 };
 use tokio::{
@@ -122,7 +122,7 @@ async fn forward_messages(
                 Some(ProviderEvent::Disconnected { reason }) => break reason,
                 Some(event) => {
                     let Some(runtime_arc) = runtime.upgrade() else {
-                        break "Doot 会话已关闭".into();
+                        break "Pamu 会话已关闭".into();
                     };
                     let streaming = runtime_arc.streaming;
                     if let Err(error) = runtime_arc

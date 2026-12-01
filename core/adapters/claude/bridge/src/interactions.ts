@@ -8,7 +8,7 @@ import type {
   InteractionReply,
   InteractionRequest,
   Question,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { isClaudeReadOnlyTool } from "./policy";
 import { emit, requests, runtime } from "./state";
 import { markStarted } from "./turns";

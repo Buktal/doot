@@ -9,7 +9,7 @@ import type {
   Thread,
   Workspace,
   WorkspaceReference,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { type MutableRefObject, type RefObject, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { sendTurn } from "@/agent/client";

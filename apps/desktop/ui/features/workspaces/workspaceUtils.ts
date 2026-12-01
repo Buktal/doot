@@ -6,7 +6,7 @@ import {
   MAX_THREAD_TITLE_CHARS,
   type Thread,
   type Workspace,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 
 /** Number of unpinned threads shown by default per workspace before rendering the "Show more" control. */
 export const DEFAULT_VISIBLE_UNPINNED_THREADS = 10;

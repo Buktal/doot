@@ -8,7 +8,7 @@ import {
   type UnsavedFileBufferSummary,
   WORKSPACE_PREVIEW_MAX_BYTES,
   type WorkspaceFilePreview,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { createWorkspaceFileEditorStore } from "./fileEditorStore";
 import { createUnsavedBuffersHostSync } from "./unsavedBuffersSync";
 

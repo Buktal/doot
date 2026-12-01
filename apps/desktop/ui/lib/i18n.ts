@@ -3,7 +3,7 @@
  * Resolves the "system" preference against navigator languages, falling back to Simplified Chinese.
  */
 
-import type { LanguagePreference } from "@doot/contracts";
+import type { LanguagePreference } from "@pamu/contracts";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 
@@ -11,14 +11,14 @@ const resources = {
   "zh-CN": {
     translation: {
       app: {
-        name: "Doot",
+        name: "Pamu",
         tagline: "本地 Coding Agent 工作台",
       },
       desktopHost: {
         eyebrow: "仅限桌面端",
-        title: "请在 Doot 桌面应用中运行",
+        title: "请在 Pamu 桌面应用中运行",
         description:
-          "Doot 需要本地桌面宿主访问文件系统、Git 仓库、集成终端与本机 Agent CLI，不支持在普通浏览器标签页中运行。",
+          "Pamu 需要本地桌面宿主访问文件系统、Git 仓库、集成终端与本机 Agent CLI，不支持在普通浏览器标签页中运行。",
         devHint: "本地开发请使用桌面宿主命令启动：",
       },
       titlebar: {
@@ -32,7 +32,7 @@ const resources = {
         helpMenuExportDiagnostics: "导出诊断包",
         helpMenuCheckUpdates: "检查更新",
         helpMenuOpenLogDir: "打开日志目录",
-        helpMenuAbout: "关于 Doot",
+        helpMenuAbout: "关于 Pamu",
         minimize: "最小化窗口",
         maximize: "最大化窗口",
         restore: "还原窗口",
@@ -166,7 +166,7 @@ const resources = {
         loadingEditor: "正在加载代码编辑器…",
         savedNotice: "已保存 {{path}}",
         saveErrorTitle: "保存文件失败",
-        saveErrorIdLabel: "Doot 错误编号",
+        saveErrorIdLabel: "Pamu 错误编号",
         saveRetryAction: "重试",
         dismissBanner: "关闭提示",
         editorAllTabsDirtyNotice:
@@ -472,7 +472,7 @@ const resources = {
         configureProviderCta: "配置 {{name}} CLI",
         configureLoginCta: "登录 {{name}} 账户",
         composerPlaceholder:
-          "向 Doot 提问，使用 @ 添加上下文，或描述要修改的代码…",
+          "向 Pamu 提问，使用 @ 添加上下文，或描述要修改的代码…",
         composerLabel: "对话输入框",
         permissionReadOnly: "只读模式",
         send: "发送消息",
@@ -530,9 +530,9 @@ const resources = {
             autoDetectedStatus: "当前生效：自动探测（{{shell}}）",
             configuredStatus:
               "当前生效：自定义设置（{{shell}}）· 平台自动探测：{{autoShell}}",
-            envOverrideTitle: "环境变量 DOOT_TERMINAL_SHELL 正在生效",
+            envOverrideTitle: "环境变量 PAMU_TERMINAL_SHELL 正在生效",
             envOverrideDescription:
-              "当前进程已设置环境变量 DOOT_TERMINAL_SHELL={{shell}}，其优先级高于此处保存的默认终端 Shell 设置。",
+              "当前进程已设置环境变量 PAMU_TERMINAL_SHELL={{shell}}，其优先级高于此处保存的默认终端 Shell 设置。",
             savedNotice: "已保存，后续新建或重启终端会话将使用该配置。",
             errorTooLong: "终端 Shell 路径长度不能超过 {{max}} 个字符。",
             errorControlChars: "终端 Shell 路径不能包含空字符（NUL）或换行符。",
@@ -567,7 +567,7 @@ const resources = {
         shortcutCycleReasoningEffort: "循环切换思考强度",
         shortcutCyclePermissionMode: "切换当前会话权限模式",
         shortcutOpenSettings: "打开全局设置",
-        shortcutQuitApp: "退出 Doot",
+        shortcutQuitApp: "退出 Pamu",
         shortcutCloseView: "返回工作区",
         aboutTitle: "关于与诊断",
         aboutDescription:
@@ -580,7 +580,7 @@ const resources = {
         viewReleasesAction: "查看 GitHub Releases",
         feedbackLabel: "问题反馈与建议",
         feedbackSummary:
-          "遇到安装、Provider 或运行问题时，可附带 Doot 错误编号与脱敏诊断包提交反馈。",
+          "遇到安装、Provider 或运行问题时，可附带 Pamu 错误编号与脱敏诊断包提交反馈。",
         reportBugAction: "反馈问题",
         autoCheckUpdatesLabel: "启动时自动检查更新",
         autoCheckUpdatesHint:
@@ -621,14 +621,14 @@ const resources = {
         statusDownloadingProgress: "正在下载 v{{version}}（{{progress}}）",
         statusDownloaded: "v{{version}} 已下载并完成签名校验，可重启安装",
         statusPreparing: "正在安全收敛会话与子进程，准备交接安装…",
-        statusInstalling: "正在启动安装程序并重启 Doot…",
+        statusInstalling: "正在启动安装程序并重启 Pamu…",
         statusDisabledDesktop: "当前构建环境未启用应用内更新",
         statusDisabledPreview: "应用内更新仅在桌面端运行时可用",
-        dialogTitleAvailable: "发现 Doot v{{version}}",
-        dialogTitleDownloading: "正在下载 Doot v{{version}}",
-        dialogTitleDownloaded: "Doot v{{version}} 已准备就绪",
+        dialogTitleAvailable: "发现 Pamu v{{version}}",
+        dialogTitleDownloading: "正在下载 Pamu v{{version}}",
+        dialogTitleDownloaded: "Pamu v{{version}} 已准备就绪",
         dialogTitlePreparing: "正在准备安装更新",
-        dialogTitleInstalling: "正在安装并重启 Doot",
+        dialogTitleInstalling: "正在安装并重启 Pamu",
         dialogTitleError: "更新未能完成",
         dialogTitleIdle: "检查更新",
         dialogTitleConfirmExit: "确认安全退出并安装更新",
@@ -640,9 +640,9 @@ const resources = {
           "新版本已通过 Ed25519 签名校验，重启后将自动完成升级。",
         dialogDescriptionPreparing:
           "正在等待在途任务收敛并回收 Agent 与内置终端子进程，请勿关闭窗口。",
-        dialogDescriptionInstalling: "正在移交安装包并重启 Doot，请稍候片刻。",
+        dialogDescriptionInstalling: "正在移交安装包并重启 Pamu，请稍候片刻。",
         dialogDescriptionConfirmExit:
-          "当前仍有运行中的会话或待处理交互请求。确认重启后，Doot 将先安全停止并回收全部本地子进程，再安装更新。",
+          "当前仍有运行中的会话或待处理交互请求。确认重启后，Pamu 将先安全停止并回收全部本地子进程，再安装更新。",
         versionTransition: "v{{current}} → v{{target}}",
         releaseNotesHeading: "版本说明",
         releaseNotesEmpty:
@@ -658,7 +658,7 @@ const resources = {
         errorContextGeneric: "更新操作失败",
         errorFallbackMessage:
           "未改动现有安装。请检查网络连接后重试，或凭下方错误编号排查本地日志。",
-        errorIdLabel: "Doot 错误编号",
+        errorIdLabel: "Pamu 错误编号",
         reportIssueAction: "反馈问题",
         confirmActiveSummary:
           "当前共有 {{turns}} 个活跃会话轮次、{{approvals}} 条待处理交互请求。",
@@ -741,7 +741,7 @@ const resources = {
         opencodeServerUrlPlaceholder:
           "留空自动托管本机服务，或填写 http://host:4096",
         opencodeServerUrlHint:
-          "留空时 Doot 将按需在本机拉起并复用 opencode serve；填写后直连远端 2.x 服务。",
+          "留空时 Pamu 将按需在本机拉起并复用 opencode serve；填写后直连远端 2.x 服务。",
         opencodePasswordLabel: "远端服务访问密码（Basic Auth，独立凭据存储）",
         piName: "Pi",
         piShortName: "Pi",
@@ -948,7 +948,7 @@ const resources = {
         copied: "已复制",
       },
       about: {
-        title: "关于 Doot",
+        title: "关于 Pamu",
         description: "桌面端本地 Coding Agent 工作台。",
         close: "关闭",
         goToSettings: "前往设置",
@@ -1036,10 +1036,10 @@ const resources = {
       exit: {
         confirmTitle: "仍有任务未结束，确认退出？",
         confirmDescription:
-          "确认退出后将停止接收新任务，尝试在限时内结算在途轮次，旧审批请求将失效，并回收 Doot 启动的子进程。",
+          "确认退出后将停止接收新任务，尝试在限时内结算在途轮次，旧审批请求将失效，并回收 Pamu 启动的子进程。",
         settlingTitle: "正在安全退出…",
         settlingDescription:
-          "正在结算活跃会话并回收 Doot 启动的子进程，最长等待 15 秒。",
+          "正在结算活跃会话并回收 Pamu 启动的子进程，最长等待 15 秒。",
         activeTurnsHeading: "在途轮次（{{count}}）",
         pendingInteractionsHeading: "待处理审批与问答（{{count}}）",
         pendingInteractionFallback: "等待用户确认",
@@ -1068,7 +1068,7 @@ const resources = {
         nativeSessionReady: "已保留原生会话",
         nativeSessionPending: "尚未绑定原生会话",
         interruptedDescription:
-          "上一轮因 Doot 退出或重启中断，之前的审批与问答请求均已失效。Doot 不会自动续跑，请确认后再继续执行。",
+          "上一轮因 Pamu 退出或重启中断，之前的审批与问答请求均已失效。Pamu 不会自动续跑，请确认后再继续执行。",
         neverStartedDescription:
           "上次提交的消息在 Provider 确认接收前中断，旧请求已失效。可确认重新发送，或在下方直接输入新消息。",
         continueAction: "确认继续执行",
@@ -1076,12 +1076,12 @@ const resources = {
         confirmingAction: "正在发送…",
         laterAction: "稍后再说",
         dismissAction: "关闭恢复提示",
-        interruptedByRestartNotice: "Doot 重启前的轮次未结束。",
+        interruptedByRestartNotice: "Pamu 重启前的轮次未结束。",
         interruptedUnstartedByRestartNotice:
-          "Doot 重启前该消息尚未送达 Provider。",
-        interruptedByExitNotice: "Doot 退出时已停止本轮。",
+          "Pamu 重启前该消息尚未送达 Provider。",
+        interruptedByExitNotice: "Pamu 退出时已停止本轮。",
         interruptedUnstartedByExitNotice:
-          "Doot 退出时该消息尚未送达 Provider。",
+          "Pamu 退出时该消息尚未送达 Provider。",
       },
       thread: {
         untitled: "新会话",
@@ -1237,7 +1237,7 @@ const resources = {
         failureCategoryProcess: "进程异常",
         failureCategoryInternal: "内部错误",
         failureCategoryUnknown: "执行失败",
-        failureErrorIdLabel: "Doot 错误编号",
+        failureErrorIdLabel: "Pamu 错误编号",
         failureViewDetails: "查看详情",
         failureCopyDiagnostics: "复制诊断信息",
         failureDiagnosticsCopied: "已复制诊断",
@@ -1247,7 +1247,7 @@ const resources = {
         failureModalDescription: "以下为经凭据脱敏后的原始错误上下文。",
         failureDetailTruncatedNotice:
           "原始详情超出 32 KiB 上限，已截断保留头部。",
-        failureDiagnosticsHeading: "Doot 轮次失败诊断信息",
+        failureDiagnosticsHeading: "Pamu 轮次失败诊断信息",
         failureDiagnosticsCategory: "错误分类",
         failureDiagnosticsCode: "错误码",
         failureDiagnosticsSummary: "错误摘要",
@@ -1268,20 +1268,20 @@ const resources = {
       deleteThreadDialog: {
         title: "永久删除会话？",
         description:
-          "确认后将从本地数据库中永久删除该会话的 Doot 本地记录，此操作不可撤销。",
+          "确认后将从本地数据库中永久删除该会话的 Pamu 本地记录，此操作不可撤销。",
         loading: "正在检查删除影响…",
         localTurnsCount: "将清除 {{count}} 条本地轮次记录",
         localTurnsZero: "该会话暂无本地轮次记录",
         activeTurnTitle: "存在进行中的任务",
         activeTurnDescription:
-          "删除前将先停止当前在途轮次，并回收 Doot 启动的本地子进程。",
+          "删除前将先停止当前在途轮次，并回收 Pamu 启动的本地子进程。",
         pendingInteractionsDescription:
           "同时关闭并失效 {{count}} 条待处理审批或问答请求。",
-        nativeBoundaryTitle: "仅删除 Doot 本地记录",
+        nativeBoundaryTitle: "仅删除 Pamu 本地记录",
         nativePreservedDescription:
           "不会删除 {{provider}} 的 Provider 原生会话历史文件。",
         localOnlyDescription:
-          "此操作仅删除 Doot 本地会话记录，不会删除 Provider 原生会话历史。",
+          "此操作仅删除 Pamu 本地会话记录，不会删除 Provider 原生会话历史。",
         cancel: "取消",
         confirm: "永久删除",
         deleting: "正在删除…",
@@ -1289,7 +1289,7 @@ const resources = {
       batchDeleteDialog: {
         title: "批量永久删除已归档会话？",
         description:
-          "确认后将从本地数据库中永久删除所选已归档会话的 Doot 本地记录并回收空闲空间，此操作不可撤销。",
+          "确认后将从本地数据库中永久删除所选已归档会话的 Pamu 本地记录并回收空闲空间，此操作不可撤销。",
         summaryCounts: "共涉及 {{threads}} 个会话、{{turns}} 条本地轮次记录。",
         confirm: "永久删除（{{count}}）",
       },
@@ -1496,7 +1496,7 @@ const resources = {
         previewDeleteFailed: "无法获取删除影响信息，请重试。",
         deleteThreadFailed: "删除会话失败，请重试。",
         openDocsFailed: "无法在系统浏览器中打开官方文档。",
-        withErrorId: "{{message}}\nDoot 错误编号：{{errorId}}",
+        withErrorId: "{{message}}\nPamu 错误编号：{{errorId}}",
         codes: {
           storage_quota_exceeded:
             "本地历史存储已达上限，当前处于只读模式，请导出备份或删除旧会话后重试。",
@@ -1562,10 +1562,10 @@ const resources = {
             "请填写此 Provider 支持的 HTTP 或 HTTPS 服务地址。",
           connection_unavailable: "Provider 连接当前无法接收命令。",
           invalid_history_cursor: "历史分页游标无效。",
-          database_in_use: "已有一个 Doot 进程打开此数据库。",
+          database_in_use: "已有一个 Pamu 进程打开此数据库。",
           unsupported_data_version:
-            "本地数据来自更高版本的 Doot，请升级 Doot 后再打开。",
-          shutting_down: "Doot 正在退出。",
+            "本地数据来自更高版本的 Pamu，请升级 Pamu 后再打开。",
+          shutting_down: "Pamu 正在退出。",
           main_window_required: "仅主窗口允许调用该宿主能力。",
           invalid_external_url:
             "仅允许打开格式有效的 http、https 或 mailto 链接。",
@@ -1577,14 +1577,14 @@ const resources = {
   "en-US": {
     translation: {
       app: {
-        name: "Doot",
+        name: "Pamu",
         tagline: "Local Coding Agent Workbench",
       },
       desktopHost: {
         eyebrow: "Desktop Only",
         title: "Desktop App Required",
         description:
-          "Doot relies on the native desktop host to access local workspaces, Git repositories, integrated terminals, and local Agent CLIs. Plain browser tabs are not supported.",
+          "Pamu relies on the native desktop host to access local workspaces, Git repositories, integrated terminals, and local Agent CLIs. Plain browser tabs are not supported.",
         devHint: "For local development, launch the desktop host with:",
       },
       titlebar: {
@@ -1598,7 +1598,7 @@ const resources = {
         helpMenuExportDiagnostics: "Export diagnostic bundle",
         helpMenuCheckUpdates: "Check for updates",
         helpMenuOpenLogDir: "Open log folder",
-        helpMenuAbout: "About Doot",
+        helpMenuAbout: "About Pamu",
         minimize: "Minimize window",
         maximize: "Maximize window",
         restore: "Restore window",
@@ -1740,7 +1740,7 @@ const resources = {
         loadingEditor: "Loading code editor…",
         savedNotice: "Saved {{path}}",
         saveErrorTitle: "Failed to save file",
-        saveErrorIdLabel: "Doot Error ID",
+        saveErrorIdLabel: "Pamu Error ID",
         saveRetryAction: "Retry",
         dismissBanner: "Dismiss notice",
         editorAllTabsDirtyNotice:
@@ -2053,7 +2053,7 @@ const resources = {
         configureProviderCta: "Configure {{name}} CLI",
         configureLoginCta: "Sign in to {{name}}",
         composerPlaceholder:
-          "Ask Doot anything, use @ to add context, or describe a change…",
+          "Ask Pamu anything, use @ to add context, or describe a change…",
         composerLabel: "Message composer",
         permissionReadOnly: "Read-only",
         send: "Send message",
@@ -2116,9 +2116,9 @@ const resources = {
             configuredStatus:
               "Active shell: custom setting ({{shell}}) · Auto-detected: {{autoShell}}",
             envOverrideTitle:
-              "DOOT_TERMINAL_SHELL environment override is active",
+              "PAMU_TERMINAL_SHELL environment override is active",
             envOverrideDescription:
-              "This process has DOOT_TERMINAL_SHELL={{shell}} set, which takes precedence over the saved setting here.",
+              "This process has PAMU_TERMINAL_SHELL={{shell}} set, which takes precedence over the saved setting here.",
             savedNotice:
               "Saved. Newly created or restarted terminal sessions will use this setting.",
             errorTooLong:
@@ -2157,7 +2157,7 @@ const resources = {
         shortcutCycleReasoningEffort: "Cycle reasoning effort",
         shortcutCyclePermissionMode: "Cycle session permission mode",
         shortcutOpenSettings: "Open settings",
-        shortcutQuitApp: "Quit Doot",
+        shortcutQuitApp: "Quit Pamu",
         shortcutCloseView: "Return to workspace",
         aboutTitle: "About & Diagnostics",
         aboutDescription:
@@ -2170,7 +2170,7 @@ const resources = {
         viewReleasesAction: "View GitHub Releases",
         feedbackLabel: "Feedback & issues",
         feedbackSummary:
-          "Report bugs with a Doot Error ID and redacted diagnostic bundle, or share ideas on GitHub.",
+          "Report bugs with a Pamu Error ID and redacted diagnostic bundle, or share ideas on GitHub.",
         reportBugAction: "Report a bug",
         autoCheckUpdatesLabel: "Automatically check for updates on startup",
         autoCheckUpdatesHint:
@@ -2199,35 +2199,35 @@ const resources = {
         pillDownloading: "Downloading",
         pillReady: "Update ready",
         pillTooltipAvailable:
-          "Doot v{{version}} is available. Click to view release notes.",
-        pillTooltipDownloading: "Downloading Doot v{{version}} ({{progress}})",
-        pillTooltipDownloadingSimple: "Downloading Doot v{{version}}",
-        pillTooltipReady: "Doot v{{version}} is verified and ready to install.",
+          "Pamu v{{version}} is available. Click to view release notes.",
+        pillTooltipDownloading: "Downloading Pamu v{{version}} ({{progress}})",
+        pillTooltipDownloadingSimple: "Downloading Pamu v{{version}}",
+        pillTooltipReady: "Pamu v{{version}} is verified and ready to install.",
         statusIdle: "Not checked yet",
         statusChecking: "Checking for updates…",
         statusUpToDate: "You are up to date",
         statusUpToDateCheckedAt: "You are up to date (checked {{time}})",
-        statusAvailable: "Doot v{{version}} is available",
+        statusAvailable: "Pamu v{{version}} is available",
         statusDownloading: "Downloading v{{version}}…",
         statusDownloadingProgress: "Downloading v{{version}} ({{progress}})",
         statusDownloaded:
           "v{{version}} is downloaded and verified; ready to restart",
         statusPreparing:
           "Settling active sessions and subprocesses before install…",
-        statusInstalling: "Launching installer and restarting Doot…",
+        statusInstalling: "Launching installer and restarting Pamu…",
         statusDisabledDesktop: "In-app updates are disabled in this build",
         statusDisabledPreview:
           "In-app updates are available only in the desktop app",
-        dialogTitleAvailable: "Doot v{{version}} is available",
-        dialogTitleDownloading: "Downloading Doot v{{version}}",
-        dialogTitleDownloaded: "Doot v{{version}} is ready to install",
+        dialogTitleAvailable: "Pamu v{{version}} is available",
+        dialogTitleDownloading: "Downloading Pamu v{{version}}",
+        dialogTitleDownloaded: "Pamu v{{version}} is ready to install",
         dialogTitlePreparing: "Preparing update installation",
-        dialogTitleInstalling: "Installing and restarting Doot",
+        dialogTitleInstalling: "Installing and restarting Pamu",
         dialogTitleError: "Update could not be completed",
         dialogTitleIdle: "Software update",
         dialogTitleConfirmExit: "Confirm safe exit & update",
         dialogDescriptionAvailable:
-          "Downloaded packages are verified against Doot's Ed25519 signature before installation.",
+          "Downloaded packages are verified against Pamu's Ed25519 signature before installation.",
         dialogDescriptionDownloading:
           "You can close this dialog to keep downloading in the background and restart when ready.",
         dialogDescriptionDownloaded:
@@ -2235,7 +2235,7 @@ const resources = {
         dialogDescriptionPreparing:
           "Waiting for active work to settle and reclaiming Agent and terminal subprocesses.",
         dialogDescriptionInstalling:
-          "Handing off to the installer and restarting Doot…",
+          "Handing off to the installer and restarting Pamu…",
         dialogDescriptionConfirmExit:
           "Active sessions or pending requests are still open. Confirming will safely stop and reclaim all local subprocesses before installing the update.",
         versionTransition: "v{{current}} → v{{target}}",
@@ -2254,7 +2254,7 @@ const resources = {
         errorContextGeneric: "Update action failed",
         errorFallbackMessage:
           "Your current installation was not modified. Check your network and retry, or inspect local logs with the error ID below.",
-        errorIdLabel: "Doot Error ID",
+        errorIdLabel: "Pamu Error ID",
         reportIssueAction: "Report issue",
         confirmActiveSummary:
           "{{turns}} active session turn(s) and {{approvals}} pending request(s) are still open.",
@@ -2323,7 +2323,7 @@ const resources = {
         antigravityPathUnix:
           "Leave blank for auto-detect, e.g. ~/.local/bin/agy",
         antigravityLoginHint:
-          "Choose an authentication method above and sign in or sign out directly in Doot with per-instance isolation.",
+          "Choose an authentication method above and sign in or sign out directly in Pamu with per-instance isolation.",
         opencodeName: "OpenCode",
         opencodeShortName: "OpenCode",
         opencodeSubtitle:
@@ -2562,7 +2562,7 @@ const resources = {
         copied: "Copied",
       },
       about: {
-        title: "About Doot",
+        title: "About Pamu",
         description: "Local desktop workbench for coding agents.",
         close: "Close",
         goToSettings: "Open settings",
@@ -2653,12 +2653,12 @@ const resources = {
         keyboardHint: "↑↓ Select · Enter Jump · Esc Close",
       },
       exit: {
-        confirmTitle: "Active work is still running. Quit Doot?",
+        confirmTitle: "Active work is still running. Quit Pamu?",
         confirmDescription:
-          "Confirming stops new tasks, settles active turns within the exit budget, invalidates pending approvals, and reclaims Doot-started subprocesses.",
+          "Confirming stops new tasks, settles active turns within the exit budget, invalidates pending approvals, and reclaims Pamu-started subprocesses.",
         settlingTitle: "Shutting down safely…",
         settlingDescription:
-          "Settling active sessions and reclaiming Doot-started subprocesses (up to 15 seconds).",
+          "Settling active sessions and reclaiming Pamu-started subprocesses (up to 15 seconds).",
         activeTurnsHeading: "Active turns ({{count}})",
         pendingInteractionsHeading: "Pending approvals & questions ({{count}})",
         pendingInteractionFallback: "Waiting for user response",
@@ -2671,11 +2671,11 @@ const resources = {
         unsavedStatusModified: "Unsaved",
         unsavedStatusConflict: "Conflict",
         unsavedStatusMissing: "Path changed",
-        unsavedOnlyTitle: "You have unsaved file changes. Quit Doot?",
+        unsavedOnlyTitle: "You have unsaved file changes. Quit Pamu?",
         unsavedOnlyDescription:
           "Save all unsaved files to disk before quitting, or discard your unsaved changes and quit.",
         unsavedWithWorkTitle:
-          "Active work and unsaved files remain. Quit Doot?",
+          "Active work and unsaved files remain. Quit Pamu?",
         unsavedWithWorkDescription:
           "Save all unsaved files before settling active sessions and quitting, or discard unsaved changes and quit.",
         unsavedReturnAction: "Return to editing",
@@ -2688,7 +2688,7 @@ const resources = {
         nativeSessionReady: "Native session preserved",
         nativeSessionPending: "No native session bound yet",
         interruptedDescription:
-          "The last turn stopped when Doot exited or restarted, and all earlier approvals or questions have expired. Doot will not resume automatically until you confirm.",
+          "The last turn stopped when Pamu exited or restarted, and all earlier approvals or questions have expired. Pamu will not resume automatically until you confirm.",
         neverStartedDescription:
           "Your previous prompt was interrupted before the provider confirmed receipt. Confirm to resend it, or write a new message below.",
         continueAction: "Confirm & continue",
@@ -2696,10 +2696,10 @@ const resources = {
         confirmingAction: "Sending…",
         laterAction: "Not now",
         dismissAction: "Dismiss recovery notice",
-        interruptedByRestartNotice: "Interrupted before Doot restarted.",
+        interruptedByRestartNotice: "Interrupted before Pamu restarted.",
         interruptedUnstartedByRestartNotice:
           "Interrupted before the provider accepted this message.",
-        interruptedByExitNotice: "Stopped when Doot exited.",
+        interruptedByExitNotice: "Stopped when Pamu exited.",
         interruptedUnstartedByExitNotice:
           "Stopped during exit before the provider accepted this message.",
       },
@@ -2863,7 +2863,7 @@ const resources = {
         failureCategoryProcess: "Process error",
         failureCategoryInternal: "Internal error",
         failureCategoryUnknown: "Turn failed",
-        failureErrorIdLabel: "Doot Error ID",
+        failureErrorIdLabel: "Pamu Error ID",
         failureViewDetails: "View details",
         failureCopyDiagnostics: "Copy diagnostics",
         failureDiagnosticsCopied: "Copied",
@@ -2874,7 +2874,7 @@ const resources = {
           "Redacted diagnostic context captured for this failed turn.",
         failureDetailTruncatedNotice:
           "Raw detail exceeded 32 KiB limit — showing leading portion.",
-        failureDiagnosticsHeading: "Doot Turn Failure Diagnostics",
+        failureDiagnosticsHeading: "Pamu Turn Failure Diagnostics",
         failureDiagnosticsCategory: "Category",
         failureDiagnosticsCode: "Code",
         failureDiagnosticsSummary: "Summary",
@@ -2895,20 +2895,20 @@ const resources = {
       deleteThreadDialog: {
         title: "Delete session permanently?",
         description:
-          "This permanently deletes Doot's local session records from the database and cannot be undone.",
+          "This permanently deletes Pamu's local session records from the database and cannot be undone.",
         loading: "Checking deletion impact…",
         localTurnsCount: "{{count}} local turns will be removed",
         localTurnsZero: "No local turns recorded in this session",
         activeTurnTitle: "Active work in progress",
         activeTurnDescription:
-          "Deleting will first stop the running turn and reclaim Doot-started subprocesses.",
+          "Deleting will first stop the running turn and reclaim Pamu-started subprocesses.",
         pendingInteractionsDescription:
           "{{count}} pending approval or question requests will also be closed.",
-        nativeBoundaryTitle: "Doot local records only",
+        nativeBoundaryTitle: "Pamu local records only",
         nativePreservedDescription:
           "Provider native session history managed by {{provider}} will not be deleted.",
         localOnlyDescription:
-          "Only Doot local records are removed; Provider native session history is never touched.",
+          "Only Pamu local records are removed; Provider native session history is never touched.",
         cancel: "Cancel",
         confirm: "Delete permanently",
         deleting: "Deleting…",
@@ -2916,7 +2916,7 @@ const resources = {
       batchDeleteDialog: {
         title: "Delete archived sessions permanently?",
         description:
-          "This permanently deletes Doot's local records for the selected archived sessions and reclaims freed space. This cannot be undone.",
+          "This permanently deletes Pamu's local records for the selected archived sessions and reclaims freed space. This cannot be undone.",
         summaryCounts:
           "{{threads}} session(s) and {{turns}} local turn(s) will be removed.",
         confirm: "Delete permanently ({{count}})",
@@ -3145,10 +3145,10 @@ const resources = {
         deleteThreadFailed: "Could not delete this session. Please try again.",
         openDocsFailed:
           "Could not open the official documentation link in your browser.",
-        withErrorId: "{{message}}\nDoot Error ID: {{errorId}}",
+        withErrorId: "{{message}}\nPamu Error ID: {{errorId}}",
         codes: {
           storage_quota_exceeded:
-            "Local history storage quota has been reached. Doot is now in read-only mode; export backups or delete old sessions to resume.",
+            "Local history storage quota has been reached. Pamu is now in read-only mode; export backups or delete old sessions to resume.",
           git_write_lease_busy:
             "An active agent write turn is running in this workspace. Wait for it to finish or stop it before running Git write operations.",
           git_unavailable:
@@ -3232,10 +3232,10 @@ const resources = {
             "The Provider connection cannot accept commands right now.",
           invalid_history_cursor: "The history pagination cursor is invalid.",
           database_in_use:
-            "Another Doot process already has this database open.",
+            "Another Pamu process already has this database open.",
           unsupported_data_version:
-            "Local data was created by a newer version of Doot. Please upgrade Doot before opening.",
-          shutting_down: "Doot is shutting down.",
+            "Local data was created by a newer version of Pamu. Please upgrade Pamu before opening.",
+          shutting_down: "Pamu is shutting down.",
           main_window_required:
             "Only the main desktop window may invoke this host capability.",
           invalid_external_url:

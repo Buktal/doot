@@ -1,5 +1,5 @@
 /**
- * ZCode-styled docked recovery card shown when a thread's latest turn was interrupted by Doot exit or restart.
+ * ZCode-styled docked recovery card shown when a thread's latest turn was interrupted by Pamu exit or restart.
  * Explains expired approvals and native session status, requiring explicit user confirmation before resuming.
  */
 import { History, Play, X } from "lucide-react";

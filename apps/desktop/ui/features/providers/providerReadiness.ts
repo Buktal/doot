@@ -9,7 +9,7 @@ import type {
   ProviderDiagnosticItem,
   ProviderInstanceConfig,
   ProviderStatus,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { normalizePathInput } from "@/agent/shell";
 
 export { normalizePathInput };

@@ -414,7 +414,7 @@ impl TerminalManager {
 }
 
 /// Validates that `workspace_root` exists on disk as a directory and resolves an optional
-/// workspace-relative `cwd` strictly through Doot's unified workspace path boundary.
+/// workspace-relative `cwd` strictly through Pamu's unified workspace path boundary.
 pub(crate) fn validate_terminal_cwd(
     workspace_root: &Path,
     relative_cwd: Option<&str>,

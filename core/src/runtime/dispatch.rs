@@ -4,7 +4,7 @@
 
 use std::sync::Weak;
 
-use doot_provider_api::{ProviderEvent, ProviderFailure};
+use pamu_provider_api::{ProviderEvent, ProviderFailure};
 use uuid::Uuid;
 
 use crate::{

@@ -1,16 +1,16 @@
 //! Desktop Tauri IPC controller for Google Antigravity in-app OAuth login, cancellation,
 //! logout, and explicit per-model catalog refresh.
-//! Emits validated OAuth URLs and lifecycle events on `doot://antigravity-auth-event`.
+//! Emits validated OAuth URLs and lifecycle events on `pamu://antigravity-auth-event`.
 
 use std::{path::PathBuf, sync::Arc};
 
-use doot_adapters::antigravity::{
+use pamu_adapters::antigravity::{
     self, AntigravityAuthController, AntigravityAuthEvent, AntigravityLoginTimeouts,
 };
-pub use doot_agent_runtime::host_contracts::{
+pub use pamu_agent_runtime::host_contracts::{
     ANTIGRAVITY_AUTH_EVENT, AntigravityAuthEventPayload, AntigravityLoginStartResult,
 };
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, CommandFailureCode,
     diagnostics::stage,
     model::{
@@ -86,7 +86,7 @@ fn resolve_antigravity_settings(
 }
 
 /// Starts an in-app Antigravity OAuth login flow, opens validated Google OAuth URLs in the OS browser,
-/// and forwards live lifecycle events to the main window via `doot://antigravity-auth-event`.
+/// and forwards live lifecycle events to the main window via `pamu://antigravity-auth-event`.
 #[tauri::command]
 pub async fn antigravity_start_login(
     main: MainWindow,

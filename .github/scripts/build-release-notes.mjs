@@ -1,5 +1,5 @@
 /**
- * Builds structured Markdown release notes for Doot GitHub Releases and Tauri `latest.json`.
+ * Builds structured Markdown release notes for Pamu GitHub Releases and Tauri `latest.json`.
  * Keeps concise user-facing highlights strictly above `<details>` so the desktop updater modal
  * can truncate at `<details>` while GitHub Releases displays the full changelog and links.
  */
@@ -8,7 +8,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isValidSemVer } from "./build-update-manifest.mjs";
 
-const DEFAULT_REPO_URL = "https://github.com/Buktal/Doot";
+const DEFAULT_REPO_URL = "https://github.com/Buktal/pamu";
 const MAX_HIGHLIGHT_BULLETS = 7;
 const CONVENTIONAL_COMMIT_PATTERN = /^([a-z]+)(?:\(([^)]*)\))?(!)?:\s*(.+)$/i;
 const PGP_SIGNATURE_HEADER_PATTERN =
@@ -34,7 +34,7 @@ export function stripPgpSignature(rawText) {
   return rawText.replace(PGP_SIGNATURE_HEADER_PATTERN, "").trim();
 }
 
-// Normalizes a repository base URL by falling back to Doot's repository and removing trailing slashes.
+// Normalizes a repository base URL by falling back to Pamu's repository and removing trailing slashes.
 function normalizeRepoUrl(rawRepoUrl) {
   const candidate =
     typeof rawRepoUrl === "string" && rawRepoUrl.trim().length > 0
@@ -153,7 +153,7 @@ function buildHighlightsSection(version, cleanedTagNotes, commits) {
     return cleanedTagNotes;
   }
   if (commits.length === 0) {
-    return `Maintenance and stability updates for Doot v${version}.`;
+    return `Maintenance and stability updates for Pamu v${version}.`;
   }
 
   // Prioritize user-visible capabilities, fixes, and performance improvements while keeping order stable within each tier.

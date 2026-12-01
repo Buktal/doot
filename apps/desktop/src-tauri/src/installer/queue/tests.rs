@@ -3,8 +3,8 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use doot_adapter_support::process as support_process;
-use doot_agent_runtime::model::ProviderAuthStatus;
+use pamu_adapter_support::process as support_process;
+use pamu_agent_runtime::model::ProviderAuthStatus;
 use tokio::time::timeout;
 
 use super::{

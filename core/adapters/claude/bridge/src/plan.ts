@@ -1,7 +1,7 @@
 // Execution plan state tracker for Claude's TodoWrite, TaskCreate, and TaskUpdate tools.
 // Maintains an ordered step list across tool calls within the session and produces
-// normalized PlanStep snapshots for Doot's `planUpdated` event.
-import type { PlanStep, PlanStepStatus } from "@doot/contracts";
+// normalized PlanStep snapshots for Pamu's `planUpdated` event.
+import type { PlanStep, PlanStepStatus } from "@pamu/contracts";
 import { asRecord } from "./classify";
 
 /**
@@ -12,7 +12,7 @@ export class PlanTracker {
   private steps: PlanStep[] = [];
   private nextId = 1;
 
-  // Normalizes native Claude task status strings into Doot's three-state PlanStepStatus.
+  // Normalizes native Claude task status strings into Pamu's three-state PlanStepStatus.
   private normalizeStatus(raw: unknown): PlanStepStatus {
     if (typeof raw !== "string") return "pending";
     switch (raw.trim().toLowerCase()) {

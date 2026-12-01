@@ -983,205 +983,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "doot"
-version = "0.1.0"
-dependencies = [
- "doot-adapter-support",
- "doot-adapters",
- "doot-agent-runtime",
- "doot-provider-api",
- "dunce",
- "libc",
- "log",
- "minisign",
- "reqwest",
- "rfd",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-log",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
- "tempfile",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "doot-adapter-acp"
-version = "0.1.0"
-dependencies = [
- "agent-client-protocol",
- "doot-adapter-support",
- "doot-agent-runtime",
- "doot-provider-api",
- "doot-runtime-testing",
- "dunce",
- "futures",
- "serde_json",
- "tempfile",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "doot-adapter-antigravity"
-version = "0.1.0"
-dependencies = [
- "agent-client-protocol",
- "doot-adapter-acp",
- "doot-adapter-support",
- "doot-agent-runtime",
- "doot-provider-api",
- "doot-runtime-testing",
- "dunce",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "doot-adapter-claude"
-version = "0.1.0"
-dependencies = [
- "doot-adapter-support",
- "doot-agent-runtime",
- "doot-provider-api",
- "doot-runtime-testing",
- "dunce",
- "serde_json",
- "tempfile",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "doot-adapter-codex"
-version = "0.1.0"
-dependencies = [
- "doot-adapter-support",
- "doot-agent-runtime",
- "doot-provider-api",
- "doot-runtime-testing",
- "serde_json",
- "tempfile",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "doot-adapter-opencode"
-version = "0.1.0"
-dependencies = [
- "doot-adapter-support",
- "doot-agent-runtime",
- "doot-provider-api",
- "doot-runtime-testing",
- "dunce",
- "reqwest",
- "serde_json",
- "tempfile",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "doot-adapter-pi"
-version = "0.1.0"
-dependencies = [
- "doot-adapter-support",
- "doot-agent-runtime",
- "doot-provider-api",
- "doot-runtime-testing",
- "dunce",
- "serde_json",
- "tempfile",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "doot-adapter-support"
-version = "0.1.0"
-dependencies = [
- "doot-provider-api",
- "libc",
- "serde",
- "serde_json",
- "tokio",
- "uuid",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "doot-adapters"
-version = "0.1.0"
-dependencies = [
- "doot-adapter-acp",
- "doot-adapter-antigravity",
- "doot-adapter-claude",
- "doot-adapter-codex",
- "doot-adapter-opencode",
- "doot-adapter-pi",
- "doot-adapter-support",
- "doot-agent-runtime",
- "doot-provider-api",
- "doot-runtime-testing",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "doot-agent-runtime"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "doot-adapter-support",
- "doot-provider-api",
- "dunce",
- "log",
- "notify",
- "portable-pty",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "ts-rs",
- "uuid",
- "zip",
-]
-
-[[package]]
-name = "doot-provider-api"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "serde",
- "tokio",
- "ts-rs",
- "uuid",
-]
-
-[[package]]
-name = "doot-runtime-testing"
-version = "0.1.0"
-dependencies = [
- "doot-agent-runtime",
- "doot-provider-api",
- "tempfile",
- "tokio",
- "uuid",
-]
-
-[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3170,6 +2971,205 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "pamu"
+version = "0.1.0"
+dependencies = [
+ "dunce",
+ "libc",
+ "log",
+ "minisign",
+ "pamu-adapter-support",
+ "pamu-adapters",
+ "pamu-agent-runtime",
+ "pamu-provider-api",
+ "reqwest",
+ "rfd",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-log",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "pamu-adapter-acp"
+version = "0.1.0"
+dependencies = [
+ "agent-client-protocol",
+ "dunce",
+ "futures",
+ "pamu-adapter-support",
+ "pamu-agent-runtime",
+ "pamu-provider-api",
+ "pamu-runtime-testing",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "pamu-adapter-antigravity"
+version = "0.1.0"
+dependencies = [
+ "agent-client-protocol",
+ "dunce",
+ "pamu-adapter-acp",
+ "pamu-adapter-support",
+ "pamu-agent-runtime",
+ "pamu-provider-api",
+ "pamu-runtime-testing",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "pamu-adapter-claude"
+version = "0.1.0"
+dependencies = [
+ "dunce",
+ "pamu-adapter-support",
+ "pamu-agent-runtime",
+ "pamu-provider-api",
+ "pamu-runtime-testing",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "pamu-adapter-codex"
+version = "0.1.0"
+dependencies = [
+ "pamu-adapter-support",
+ "pamu-agent-runtime",
+ "pamu-provider-api",
+ "pamu-runtime-testing",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "pamu-adapter-opencode"
+version = "0.1.0"
+dependencies = [
+ "dunce",
+ "pamu-adapter-support",
+ "pamu-agent-runtime",
+ "pamu-provider-api",
+ "pamu-runtime-testing",
+ "reqwest",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "pamu-adapter-pi"
+version = "0.1.0"
+dependencies = [
+ "dunce",
+ "pamu-adapter-support",
+ "pamu-agent-runtime",
+ "pamu-provider-api",
+ "pamu-runtime-testing",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "pamu-adapter-support"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "pamu-provider-api",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "pamu-adapters"
+version = "0.1.0"
+dependencies = [
+ "pamu-adapter-acp",
+ "pamu-adapter-antigravity",
+ "pamu-adapter-claude",
+ "pamu-adapter-codex",
+ "pamu-adapter-opencode",
+ "pamu-adapter-pi",
+ "pamu-adapter-support",
+ "pamu-agent-runtime",
+ "pamu-provider-api",
+ "pamu-runtime-testing",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "pamu-agent-runtime"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "dunce",
+ "log",
+ "notify",
+ "pamu-adapter-support",
+ "pamu-provider-api",
+ "portable-pty",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "ts-rs",
+ "uuid",
+ "zip",
+]
+
+[[package]]
+name = "pamu-provider-api"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "serde",
+ "tokio",
+ "ts-rs",
+ "uuid",
+]
+
+[[package]]
+name = "pamu-runtime-testing"
+version = "0.1.0"
+dependencies = [
+ "pamu-agent-runtime",
+ "pamu-provider-api",
+ "tempfile",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

@@ -7,12 +7,12 @@ use serde_json::{Value, json};
 use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
 
-use doot_adapter_support::{
+use pamu_adapter_support::{
     process::JsonProcess,
     session,
     turn::{NativeOutcome, TurnDriver},
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     InteractionReply, InteractionRequest, ProviderCommand, ProviderEvent, ProviderFailure,
     SessionContext, TurnInput,
 };

@@ -4,7 +4,7 @@
  * Pi launchArgs, and Generic ACP literal line-by-line commandArgs + authMethodId.
  */
 
-import type { ProviderDriverKind } from "@doot/contracts";
+import type { ProviderDriverKind } from "@pamu/contracts";
 import {
   ArrowDown,
   ArrowUp,

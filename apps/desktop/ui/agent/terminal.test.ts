@@ -9,7 +9,7 @@ import {
   TERMINAL_MAX_WRITE_BYTES,
   type TerminalSessionInfo,
   type TerminalStreamEvent,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   attachTerminal,
   clearTerminal,
@@ -53,9 +53,9 @@ describe("frontend terminal transport facade", () => {
     installTestTransports({
       agent: {
         registerWorkspace: async (path) => ({
-          id: "ws-doot",
+          id: "ws-pamu",
           path,
-          name: "doot",
+          name: "pamu",
           available: true,
           isGitRepo: true,
           gitBranch: "main",
@@ -65,9 +65,9 @@ describe("frontend terminal transport facade", () => {
           sessionRef.current = {
             terminalId: "term-1",
             workspaceId: input.workspaceId,
-            cwd: input.cwd ?? "/work/doot",
+            cwd: input.cwd ?? "/work/pamu",
             shell: input.shell ?? "/bin/zsh",
-            label: input.label ?? "doot",
+            label: input.label ?? "pamu",
             status: "running",
             pid: 4242,
             exitCode: null,
@@ -155,7 +155,7 @@ describe("frontend terminal transport facade", () => {
       },
     });
 
-    const ws = await registerWorkspace("/work/doot");
+    const ws = await registerWorkspace("/work/pamu");
     const created = await createTerminal({
       workspaceId: ws.id,
       cwd: null,
@@ -165,7 +165,7 @@ describe("frontend terminal transport facade", () => {
       rows: 30,
     });
     expect(created.status).toBe("running");
-    expect(created.label).toBe("doot");
+    expect(created.label).toBe("pamu");
     expect(created.cols).toBe(100);
     expect(created.rows).toBe(30);
 

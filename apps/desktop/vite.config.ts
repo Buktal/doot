@@ -10,11 +10,11 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
 
-  // Source aliases kept in sync with apps/desktop/tsconfig paths so `@doot/contracts` resolves runtime constants directly from `core/bindings/`.
+  // Source aliases kept in sync with apps/desktop/tsconfig paths so `@pamu/contracts` resolves runtime constants directly from `core/bindings/`.
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./ui", import.meta.url)),
-      "@doot/contracts": fileURLToPath(
+      "@pamu/contracts": fileURLToPath(
         new URL("../../core/bindings/index.ts", import.meta.url),
       ),
     },

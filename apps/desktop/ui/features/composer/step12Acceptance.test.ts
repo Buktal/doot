@@ -20,7 +20,7 @@ import type {
   StagedAttachment,
   Turn,
   WorkspaceReference,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
 import { useShellStore } from "@/features/shell/shellStore";

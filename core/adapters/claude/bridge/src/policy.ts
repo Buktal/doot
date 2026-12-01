@@ -1,4 +1,4 @@
-// Claude Code permission policy resolver: maps Doot's four PermissionModes to SDK query options,
+// Claude Code permission policy resolver: maps Pamu's four PermissionModes to SDK query options,
 // enforces fail-closed bypass downgrade when local Claude settings forbid bypass, and derives
 // a deterministic policy key so mode changes trigger clean query restart-and-resume.
 import { readFile } from "node:fs/promises";
@@ -8,7 +8,7 @@ import type {
   Options as ClaudeQueryOptions,
   PermissionMode as SdkPermissionMode,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { PermissionMode, TurnInput } from "@doot/contracts";
+import type { PermissionMode, TurnInput } from "@pamu/contracts";
 
 // Read-only built-in Claude tools permitted while the thread is in `read_only` mode.
 export const CLAUDE_READ_ONLY_TOOLS = [
@@ -113,10 +113,10 @@ export async function resolveClaudeBypassAvailability(
   cwd: string,
 ): Promise<ClaudeBypassAvailability> {
   const envDisable =
-    process.env.DOOT_CLAUDE_DISABLE_BYPASS?.trim().toLowerCase();
+    process.env.PAMU_CLAUDE_DISABLE_BYPASS?.trim().toLowerCase();
   if (envDisable === "1" || envDisable === "true" || envDisable === "disable") {
     const envDisableAuto =
-      process.env.DOOT_CLAUDE_DISABLE_AUTO?.trim().toLowerCase();
+      process.env.PAMU_CLAUDE_DISABLE_AUTO?.trim().toLowerCase();
     return {
       bypassDisabled: true,
       autoDisabled:
@@ -160,7 +160,7 @@ function normalizeClaudeEffort(
   }
 }
 
-// Compiles a Doot TurnInput into a concrete Claude SDK query policy with fail-closed downgrade protection.
+// Compiles a Pamu TurnInput into a concrete Claude SDK query policy with fail-closed downgrade protection.
 export async function resolveClaudeQueryPolicy(
   input: TurnInput,
   cwd: string,

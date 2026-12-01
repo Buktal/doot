@@ -4,11 +4,11 @@
 
 use std::{path::Path, path::PathBuf, sync::Arc};
 
-use doot_adapter_acp::AcpAdapter;
-use doot_adapters::{ALL_DRIVERS, BUILTIN_DRIVERS, builtin_adapters};
-use doot_agent_runtime::AgentRuntime;
-use doot_provider_api::ProviderAdapter;
-use doot_runtime_testing::protocol_round_trip;
+use pamu_adapter_acp::AcpAdapter;
+use pamu_adapters::{ALL_DRIVERS, BUILTIN_DRIVERS, builtin_adapters};
+use pamu_agent_runtime::AgentRuntime;
+use pamu_provider_api::ProviderAdapter;
+use pamu_runtime_testing::protocol_round_trip;
 
 /// Verifies `builtin_adapters` exposes exactly the 5 built-ins + 1 generic `acp` driver without conflicts.
 #[test]

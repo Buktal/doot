@@ -1,6 +1,6 @@
 # Tauri 2 能力调研
 
-调研 Tauri 2 的官方推荐构建方式、项目结构与能力版图，作为 Doot 开发对齐官方实践的参考
+调研 Tauri 2 的官方推荐构建方式、项目结构与能力版图，作为 Pamu 开发对齐官方实践的参考
 事实核验于 2026-11，来源限定一手材料：v2.tauri.app 官方文档与 tauri-apps GitHub 组织仓库
 撰写时 `tauri` crate dev 分支版本 2.12.6，Rust MSRV 1.90，出处 https://github.com/tauri-apps/tauri/blob/dev/Cargo.toml
 
@@ -185,7 +185,7 @@ tauri-action 完成构建并可选创建 GitHub Release 上传产物，官方 Gi
 | 现状                                                                                                                                      | 对照结论                                                                     |
 | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `src-tauri/` 含 `capabilities/default.json`、`icons/`、`build.rs`、`src/lib.rs` + `src/main.rs`                                           | 与官方结构逐项一致                                                           |
-| Cargo.toml `[lib] name = "doot_lib"`、crate-type 含 staticlib 与 cdylib                                                                   | 对应官方模板为移动端预留的库形态                                             |
+| Cargo.toml `[lib] name = "pamu_lib"`、crate-type 含 staticlib 与 cdylib                                                                   | 对应官方模板为移动端预留的库形态                                             |
 | `build.beforeDevCommand` / `beforeBuildCommand` 均先 `bun run build:claude` 再进入前端命令，`devUrl` 为 1420、`frontendDist` 为 `../dist` | 符合官方 Vite 推荐配置，bun 为官方受支持包管理器；构建前先产出 Claude 桥资源 |
 | `bundle.resources` 将 `core/adapters/claude/bridge/dist/claude-bridge.mjs` 映射到包内 `providers/`                                        | 桥以打包资源随应用分发，运行时经资源路径解析                                 |
 | `app.security.csp` 为 `null`                                                                                                              | 官方默认值即不注入 CSP，但官方建议生产显式配置 CSP（见 3.9）                 |
@@ -246,7 +246,7 @@ tauri-action 完成构建并可选创建 GitHub Release 上传产物，官方 Gi
 移动端专属：barcode-scanner、biometric、geolocation、haptics、nfc、torch
 跨端覆盖存在部分未知项（如 fs、global-shortcut 移动端标注 Unknown/Untested），完整支持矩阵见插件仓库 README
 
-对 Doot 直接相关的插件：shell（子进程）、single-instance、log、dialog、fs、opener、window-state、updater
+对 Pamu 直接相关的插件：shell（子进程）、single-instance、log、dialog、fs、opener、window-state、updater
 
 出处 https://v2.tauri.app/plugin/ 与 https://github.com/tauri-apps/plugins-workspace/blob/v2/README.md
 
@@ -259,7 +259,7 @@ tauri-action 完成构建并可选创建 GitHub Release 上传产物，官方 Gi
 - 权限：capability 中声明 `shell:allow-execute` 或 `shell:allow-spawn`，并以 args validator 约束可执行文件名与参数格式，防止前端任意拼接命令
 - 构建期 Windows 会自动签名 sidecar，可用 `TAURI_SKIP_SIDECAR_SIGNATURE_CHECK` 跳过
 
-对 Doot 的映射：Codex/Claude 等 Agent 子进程以 sidecar 随包分发，Rust 侧 spawn 并流式读取输出，审批与线程状态经 command/Channel 回传前端
+对 Pamu 的映射：Codex/Claude 等 Agent 子进程以 sidecar 随包分发，Rust 侧 spawn 并流式读取输出，审批与线程状态经 command/Channel 回传前端
 
 出处 https://v2.tauri.app/develop/sidecar/ 、 https://v2.tauri.app/learn/sidecar-nodejs/ 、 https://v2.tauri.app/plugin/shell/
 

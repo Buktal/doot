@@ -5,16 +5,16 @@
  * extension hooks for Ticket #38 slash command nodes/plugins.
  */
 
-import type {
-  WorkspaceReference,
-  WorkspaceReferenceValidation,
-} from "@doot/contracts";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
 import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin";
 import { PlainTextPlugin } from "@lexical/react/LexicalPlainTextPlugin";
+import type {
+  WorkspaceReference,
+  WorkspaceReferenceValidation,
+} from "@pamu/contracts";
 import {
   $createParagraphNode,
   $createTextNode,
@@ -64,7 +64,7 @@ import {
   WorkspaceReferenceNode,
 } from "./WorkspaceReferenceNode";
 
-const PROGRAMMATIC_UPDATE_TAG = "doot-composer-programmatic";
+const PROGRAMMATIC_UPDATE_TAG = "pamu-composer-programmatic";
 
 export interface ComposerRichDraftPayload {
   editorStateJson: string;
@@ -568,7 +568,7 @@ export const ComposerEditor = forwardRef<
 
   // LexicalComposer reads initialConfig once on mount; editability updates live via ComposerInnerBridge.
   const [initialConfig] = useState(() => ({
-    namespace: "doot-composer",
+    namespace: "pamu-composer",
     editable: !disabled,
     nodes: [WorkspaceReferenceNode, ...extraNodes],
     onError: (error: Error) => {

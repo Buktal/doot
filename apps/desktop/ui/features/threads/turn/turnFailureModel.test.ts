@@ -3,7 +3,7 @@
  * and structured diagnostic clipboard payload formatting.
  */
 import { describe, expect, test } from "bun:test";
-import type { FailureDetail, Turn } from "@doot/contracts";
+import type { FailureDetail, Turn } from "@pamu/contracts";
 import {
   formatFailureDiagnosticsText,
   isLatestFailedTurn,
@@ -87,22 +87,22 @@ describe("turnFailureModel", () => {
         rawDetailTruncated: true,
       },
       {
-        heading: "Doot Turn Failure Diagnostics",
+        heading: "Pamu Turn Failure Diagnostics",
         categoryLabel: "Category",
         categoryName: "Authentication",
         codeLabel: "Code",
-        errorIdLabel: "Doot Error ID",
+        errorIdLabel: "Pamu Error ID",
         summaryLabel: "Summary",
         detailLabel: "Raw Details",
         truncatedNotice: "(truncated to 32 KiB)",
       },
     );
 
-    expect(formatted).toContain("Doot Turn Failure Diagnostics");
+    expect(formatted).toContain("Pamu Turn Failure Diagnostics");
     expect(formatted).toContain("Category: Authentication");
     expect(formatted).toContain("Code: 401");
     expect(formatted).toContain(
-      "Doot Error ID: 12345678-1234-1234-1234-1234567890ab",
+      "Pamu Error ID: 12345678-1234-1234-1234-1234567890ab",
     );
     expect(formatted).toContain("Summary: Authentication failed");
     expect(formatted).toContain("Authorization: Bearer [REDACTED]");

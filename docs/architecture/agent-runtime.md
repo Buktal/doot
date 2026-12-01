@@ -2,25 +2,25 @@
 
 ## 当前实现
 
-`core/` 子系统提供统一的 `ProviderAdapter` 与 `ProviderInstanceResolver` 契约（`provider-api` crate），编排核心 crate（`doot-agent-runtime`）持有工作区、线程、轮次、附件、写租约与 SQLite（当前 schema `user_version = 6`）。装配 crate（`doot-adapters`）的 `catalog.rs` 收敛为 **6 个已注册驱动**：**5 家内置精装 Provider**（`claude`、`codex`、`antigravity`、`opencode`、`pi`）与 **1 个通用 ACP 入口**（`acp`），已彻底移除旧的 17 家硬编码 ACP 静态厂商声明。
+`core/` 子系统提供统一的 `ProviderAdapter` 与 `ProviderInstanceResolver` 契约（`provider-api` crate），编排核心 crate（`pamu-agent-runtime`）持有工作区、线程、轮次、附件、写租约与 SQLite（当前 schema `user_version = 6`）。装配 crate（`pamu-adapters`）的 `catalog.rs` 收敛为 **6 个已注册驱动**：**5 家内置精装 Provider**（`claude`、`codex`、`antigravity`、`opencode`、`pi`）与 **1 个通用 ACP 入口**（`acp`），已彻底移除旧的 17 家硬编码 ACP 静态厂商声明。
 
 桌面宿主（`apps/desktop/src-tauri`）维护：
 
 - **多实例配置与凭据隔离**：`settings.rs` 持久化版本化桌面设置（`ProviderInstanceConfig` 映射，上限 64 个实例，超限拒收）；`secrets.rs` 在 `<data_dir>/secrets/` 维护独立受限的 **实例凭据存储**（Unix `0700`/`0600`、Windows 当前用户专属 ACL、原子替换），`settings.json`、SQLite 与 IPC DTO 仅存不透明 `sec_*` 引用标识；`provider_instances.rs` 中的 `DesktopInstanceResolver` 仅在调用适配器前于内存中按实例水合敏感凭据，并在 Runtime 错误、失败详情与导出链路全量脱敏（`[REDACTED]`）。
-- **串行一键安装与原地升级引擎**：`installer/` 维护全局单写 FIFO 队列，以 150 ms 节流经 `doot://provider-install-progress` 推送阶段与清洗后日志（单行上限 200 字符、总滚动缓冲上限 64 KiB、单次超时预算 20 分钟），取消或退出时回收整棵子进程树；支持 5 类高把握原地升级（CLI 自带更新命令、`npm`/`pnpm`/`bun` 全局与 macOS Homebrew，npm/pnpm 前置校验 `engines.node`），遇到 Nix、WinGet、Chocolatey、MacPorts 或只读外部路径时诚实返回手动更新命令，绝不重复装出冲突副本。
-- **Antigravity 登录控制面**：`antigravity_auth.rs` 桥接应用内 OAuth 登录/取消/登出与显式模型目录刷新，经 `doot://antigravity-auth-event` 推送经严格校验的 Google OAuth 链接与状态。
+- **串行一键安装与原地升级引擎**：`installer/` 维护全局单写 FIFO 队列，以 150 ms 节流经 `pamu://provider-install-progress` 推送阶段与清洗后日志（单行上限 200 字符、总滚动缓冲上限 64 KiB、单次超时预算 20 分钟），取消或退出时回收整棵子进程树；支持 5 类高把握原地升级（CLI 自带更新命令、`npm`/`pnpm`/`bun` 全局与 macOS Homebrew，npm/pnpm 前置校验 `engines.node`），遇到 Nix、WinGet、Chocolatey、MacPorts 或只读外部路径时诚实返回手动更新命令，绝不重复装出冲突副本。
+- **Antigravity 登录控制面**：`antigravity_auth.rs` 桥接应用内 OAuth 登录/取消/登出与显式模型目录刷新，经 `pamu://antigravity-auth-event` 推送经严格校验的 Google OAuth 链接与状态。
 
-轮次骨架（文本累积与对账、待决交互登记、`TurnStarted` 单次语义、终态唯一规则、进程树回收）由 `adapters/support` 提供，事件顺序契约定义于 `provider-api`。跨语言 DTO 由 `ts-rs` 从 `provider-api` 与 Runtime 生成至 `core/bindings`（`@doot/contracts`），前端经 `apps/desktop/ui/agent/` 唯一入口消费（[桌面 UI 层架构](ui-layer.md)）。SQLite `threads` 表（v6）持久化 `instance_id`、显示名/色标快照与脱敏连接快照，确保实例删除后历史线程仍可只读回看与导出；重启时未结束轮次统一结算为 `interrupted`。
+轮次骨架（文本累积与对账、待决交互登记、`TurnStarted` 单次语义、终态唯一规则、进程树回收）由 `adapters/support` 提供，事件顺序契约定义于 `provider-api`。跨语言 DTO 由 `ts-rs` 从 `provider-api` 与 Runtime 生成至 `core/bindings`（`@pamu/contracts`），前端经 `apps/desktop/ui/agent/` 唯一入口消费（[桌面 UI 层架构](ui-layer.md)）。SQLite `threads` 表（v6）持久化 `instance_id`、显示名/色标快照与脱敏连接快照，确保实例删除后历史线程仍可只读回看与导出；重启时未结束轮次统一结算为 `interrupted`。
 
 ## Provider 接入设计
 
-Doot 沿用协议转换与会话编排分离的边界，所有运行时路由均以 **Provider 实例**（`instanceId`）而非 Provider 类型为单位，支持单 Provider 多账号与多连接并存（[ADR 0002](../adr/0002-two-track-provider-access.md)）。 [Driver 与适配器装配][t3-provider] · [会话契约][t3-adapter] · [适配器选择][t3-session]
+Pamu 沿用协议转换与会话编排分离的边界，所有运行时路由均以 **Provider 实例**（`instanceId`）而非 Provider 类型为单位，支持单 Provider 多账号与多连接并存（[ADR 0002](../adr/0002-two-track-provider-access.md)）。 [Driver 与适配器装配][t3-provider] · [会话契约][t3-adapter] · [适配器选择][t3-session]
 
 | Provider           | 接入方式                                                                                                                                                  | 覆盖的原生行为与隔离机制                                                                                                                                                                                                                                                                                                                           |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Claude Code        | 按需启动 TypeScript SDK 桥接进程，由系统 Node 运行 SDK 并将用户 `claude` 传给 `pathToClaudeCodeExecutable`。                                              | 独立回报 Node / 桥接 / CLI 三项诊断；按实例注入 `CLAUDE_CONFIG_DIR`（`homePath`）并清洗宿主机残留会话变量；流式文本/思考/工具/计划、`canUseTool` 审批与问答、四档权限模式、附件（含图片与 PDF 预算降级）、模型热切与原生斜杠命令。 [官方 SDK][claude-sdk] · [T3 Code 的 SDK 读写与启动][t3-claude]                                                 |
 | Codex              | Rust 经 stdio 连接 `codex app-server`，按能力协商 JSON-RPC。                                                                                              | 按实例隔离 `CODEX_HOME`（`homePath`）与可选 `shadowHomePath`（仅隔离 `auth.json`/`auth.lock`/`models_cache.json` 并联结共享技能与会话）；多线程复用、结构化工具与思考流、四档权限策略与缓存失效、分页模型目录与图片附件。 [App Server 协议][codex-app-server] · [T3 Code 的协议启动][t3-codex]                                                     |
-| Antigravity        | 独立适配器包 `core/adapters/antigravity/`（单向依赖 `doot-adapter-acp` 并实现其 `AcpFlavor`），驱动 `agy acp`。                                           | 基于 `canonical_path + size + mtime` 指纹缓存版本（后台探活零重复解包）；全平台路径发现；每实例独立 `--gemini-dir` 目录隔离与共享技能联结、环境变量清洗与短运行临时目录清扫；四种认证方式与应用内登录/登出；逐模型 `thought_level` 刷新、记忆 `runtime-modes.json` 与四档权限门禁。 [ACP 协议][acp]                                                |
+| Antigravity        | 独立适配器包 `core/adapters/antigravity/`（单向依赖 `pamu-adapter-acp` 并实现其 `AcpFlavor`），驱动 `agy acp`。                                           | 基于 `canonical_path + size + mtime` 指纹缓存版本（后台探活零重复解包）；全平台路径发现；每实例独立 `--gemini-dir` 目录隔离与共享技能联结、环境变量清洗与短运行临时目录清扫；四种认证方式与应用内登录/登出；逐模型 `thought_level` 刷新、记忆 `runtime-modes.json` 与四档权限门禁。 [ACP 协议][acp]                                                |
 | OpenCode（仅 2.x） | Rust 按需启停本机 `opencode serve` 或连接实例配置的远端 `serverUrl`，仅支持 OpenCode 2.x 原生 HTTP/SSE（已移除全部 1.x 代码与分支）。                     | 探测或连接 1.x 时返回明确升级指引与 `opencode_v1_unsupported` 诊断；单本机服务多线程共享、多实例隔离与旧变量清洗；远端 UTF-8 Basic Auth 密码认证（401 脱敏）；结构化工具/思考/计划/失败分类、模型目录与热切、原生斜杠命令、附件与四档权限模式。 [2.x 迁移说明][opencode-v2] · [T3 Code 的 OpenCode 接入][t3-opencode]                              |
 | Pi                 | Rust 经 stdio 连接 `pi --mode rpc`，物化并注入内嵌审批扩展（`core/adapters/pi/src/extension.js`）。                                                       | 自定义 `launchArgs` 前置校验（拒绝破坏 `--mode`/`--extension`/`--session` 等保留参数，回报 `pi_invalid_launch_args`）；结构化工具/思考/失败分类、多斜杠模型目录与热切、`/compact` 与非技能斜杠命令、图片附件、内嵌扩展四档权限门禁（含工作区路径与符号链接/联结越界拦截）及原生会话文件跨重启恢复。 [Pi RPC][pi-rpc] · [T3 Code 的能力声明][t3-pi] |
 | 通用 ACP           | 单一 `acp` 驱动（无默认实例），第 13 步支持任意多个 `local` 自定义命令实例（字面参数数组，禁止 shell 拆分）；数据模型预留 `registry` 字段供第 23 步使用。 | 保守基线起步，在会话 `initialize` 握手后经 `CapabilitiesUpdated` 动态收敛真实能力（不虚报未支持能力）；支持结构化工具/思考/计划事件、四档客户端权限门禁、图片附件能力协商与降级、取消与重启恢复。 [ACP 协议][acp]                                                                                                                                  |
@@ -35,7 +35,7 @@ Claude SDK 桥接进程只负责 SDK 调用与双向 NDJSON 转发，Rust 始终
 | 读取目录     | 按实例标识、工作区与配置指纹缓存查询模型、推理强度选项与原生斜杠命令，合并实例 `customModels`；配置变更或安装升级成功后自动失效缓存。                                                           |
 | 打开或恢复   | 以解析后的 `ProviderSettings`（含水合内存凭据与 `data_dir`）、工作区和可选原生会话引用打开连接，提供有序事件流；通用 ACP 在握手后发 `CapabilitiesUpdated` 同步真实能力。                        |
 | 发送轮次命令 | 统一提交 `TurnInput`（正文、已认领附件、工作区引用、权限模式、模型与推理强度）、取消与回复交互请求；审批选项 ID 原样往返，按轮次、连接代次与原生请求 ID 校验。                                  |
-| 写租约与退出 | 同一物理工作区目录内可能写入的轮次由 Runtime 按 FIFO 写租约串行化；显式退出时停止接新任务、取消在途安装器并回收 Doot 启动的整棵子进程树。                                                       |
+| 写租约与退出 | 同一物理工作区目录内可能写入的轮次由 Runtime 按 FIFO 写租约串行化；显式退出时停止接新任务、取消在途安装器并回收 Pamu 启动的整棵子进程树。                                                       |
 
 能力随可执行文件或服务版本、模型及实例配置变化。所有内置适配器与通用 ACP 均遵循能力诚实原则，界面与编排层仅消费声明或握手协商后的 `ProviderCapabilities`，不硬编码 Provider 名称分支。 [能力定义][t3-capabilities] · [审批约束][t3-provider]
 
@@ -46,7 +46,7 @@ Claude SDK 桥接进程只负责 SDK 调用与双向 NDJSON 转发，Rust 始终
 - **原生绑定与只读留存。** SQLite `threads` 表保存 `instance_id`、显示名/色标快照、脱敏连接配置、工作区与原生会话引用。删除实例后旧线程仍可检索、回看与导出，发送新轮次明确拒收（`ProviderInstanceDeleted`）；禁用实例拒收新建线程与发送（`ProviderInstanceDisabled`）。 [会话调度][t3-session]
 - **事件转换与脱敏。** 统一转换正文、思考、工具调用与 ANSI 输出、执行计划、失败详情、动态能力更新与交互请求；Runtime 在落库、广播与导出前用实例所有活跃凭据值执行全量脱敏。 [事件协议][t3-events]
 - **提交、订阅与分页。** 以命令 ID 判重，事务提交状态并递增线程 `seq` 后派发副作用；订阅返回带序号快照与增量事件（512 条缓冲超限自动重取快照），长历史按页与锚点加载（每页至多 200 轮）。 [事务提交与副作用][t3-outbox] · [快照与增量验证][t3-replay]
-- **资源回收。** Doot 为自启子进程（适配器会话与安装器任务）维护进程树归属（Windows Job Object / `taskkill /T /F`，Unix 独立进程组 `killpg`），优先协议取消再强杀，确保取消、超时与退出后零孤儿进程。 [Provider 进程约束][t3-process]
+- **资源回收。** Pamu 为自启子进程（适配器会话与安装器任务）维护进程树归属（Windows Job Object / `taskkill /T /F`，Unix 独立进程组 `killpg`），优先协议取消再强杀，确保取消、超时与退出后零孤儿进程。 [Provider 进程约束][t3-process]
 
 ## 验证与验收基线
 

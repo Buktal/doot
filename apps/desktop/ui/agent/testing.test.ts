@@ -4,7 +4,7 @@
  * structured CommandFailure propagation, isolated event channels, and clean restore/nesting.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import type { DesktopUpdateState } from "@doot/contracts";
+import type { DesktopUpdateState } from "@pamu/contracts";
 import { startAntigravityLogin } from "./antigravityAuth";
 import { listWorkspaces } from "./client";
 import { hasCommandFailureCode } from "./errors";
@@ -30,8 +30,8 @@ describe("scoped test transport injection seam", () => {
         listWorkspaces: async () => [
           {
             id: "ws-1",
-            path: "/repo/doot",
-            name: "doot",
+            path: "/repo/pamu",
+            name: "pamu",
             available: true,
             isGitRepo: true,
             gitBranch: "main",
@@ -131,7 +131,7 @@ describe("scoped test transport injection seam", () => {
         throw createCommandFailure(
           "storage_quota_exceeded",
           "History storage quota reached",
-          "DOOT-TEST-QUOTA",
+          "PAMU-TEST-QUOTA",
         );
       },
     });

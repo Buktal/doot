@@ -10,8 +10,8 @@ use std::{
     time::Duration,
 };
 
-use doot_adapter_support::process::{self, ManagedChild};
-use doot_provider_api::{
+use pamu_adapter_support::process::{self, ManagedChild};
+use pamu_provider_api::{
     AntigravityAuthMethod, ProviderAuthStatus, ProviderDriverConfig, ProviderSettings,
 };
 use serde_json::Value;

@@ -1,6 +1,6 @@
 /**
  * Pure domain types, capacity upper bounds, edit-eligibility rules, UTF-8 byte sizing,
- * and structured Doot Error ID parsing for the multi-file workspace editor store and UI.
+ * and structured Pamu Error ID parsing for the multi-file workspace editor store and UI.
  */
 import {
   type CommandFailureCode,
@@ -12,7 +12,7 @@ import {
   type WorkspaceFileWriteResult,
   type WorkspaceLineEnding,
   type WriteWorkspaceFileRequest,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { hasCommandFailureCode } from "@/agent/errors";
 import { formatCommandFailureParts } from "@/lib/utils";
 import {
@@ -317,7 +317,7 @@ export function countEditorTextLines(text: string): number {
     .filter((_, idx, arr) => idx < arr.length - 1 || Boolean(arr[idx])).length;
 }
 
-// Parses a save rejection into sanitized localized copy, optional failure code, and traceable Doot Error ID.
+// Parses a save rejection into sanitized localized copy, optional failure code, and traceable Pamu Error ID.
 export function parseFileSaveError(
   error: unknown,
   workspacePath?: string | null,

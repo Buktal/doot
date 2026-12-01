@@ -5,11 +5,11 @@ mod common;
 
 use std::{path::Path, sync::Arc, time::Duration};
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, HISTORY_PAGE_MAX_BYTES, HISTORY_PAGE_MAX_TURNS, RuntimeError, RuntimeOptions,
     SUBSCRIPTION_BUFFER_CAPACITY, StreamingConfig, model::HistoryPageDirection,
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderCommand,
     ProviderDescription, ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings,
     ProviderStatus, SessionContext, ToolKind, TurnStatus,
@@ -220,7 +220,7 @@ async fn paginates_normal_exact_cap_and_over_cap_turn_counts_without_gaps_or_dup
         .unwrap_err();
     assert!(matches!(
         err,
-        RuntimeError::Storage(doot_agent_runtime::StorageError::InvalidHistoryCursor)
+        RuntimeError::Storage(pamu_agent_runtime::StorageError::InvalidHistoryCursor)
     ));
 
     // 4. 450 turns walks backwards across 3 pages and reconstructs the exact full ordered timeline.
@@ -406,7 +406,7 @@ async fn anchors_around_target_turn_and_steps_both_older_and_newer_to_boundaries
         .unwrap_err();
     assert!(matches!(
         missing,
-        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::TurnNotFound)
+        RuntimeError::Core(pamu_agent_runtime::RuntimeCoreError::TurnNotFound)
     ));
 }
 

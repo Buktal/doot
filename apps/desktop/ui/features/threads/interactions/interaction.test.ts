@@ -3,7 +3,7 @@
  * duplicate-click guards, stale-error detection, and Escape-to-stop gating.
  */
 import { describe, expect, test } from "bun:test";
-import type { Question } from "@doot/contracts";
+import type { Question } from "@pamu/contracts";
 import { CommandFailure } from "@/agent/errors";
 import {
   isTurnNotActiveError,
@@ -87,11 +87,11 @@ describe("summarizeApprovalRequest & classifyApprovalOptionTone", () => {
 
     const codexFile = summarizeApprovalRequest(
       "文件修改",
-      "Needs write access\nD:\\Project\\Doot",
+      "Needs write access\nD:\\Project\\Pamu",
     );
     expect(codexFile.impactKind).toBe("write");
     expect(codexFile.reason).toBe("Needs write access");
-    expect(codexFile.targetSummary).toBe("D:\\Project\\Doot");
+    expect(codexFile.targetSummary).toBe("D:\\Project\\Pamu");
     expect(codexFile.isStructuredJson).toBe(false);
 
     const webSearch = summarizeApprovalRequest(

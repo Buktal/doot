@@ -5,7 +5,7 @@
  * settling state once bounded shutdown begins.
  */
 
-import type { RuntimeExitSummary } from "@doot/contracts";
+import type { RuntimeExitSummary } from "@pamu/contracts";
 import { AlertTriangle, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";

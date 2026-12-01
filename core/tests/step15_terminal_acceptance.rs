@@ -6,7 +6,7 @@
 
 use std::{fs, path::Path, sync::Arc, time::Duration};
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, CommandFailureCode, MAX_ACTIVE_TERMINALS_GLOBAL, MAX_TERMINALS_PER_WORKSPACE,
     RuntimeError, RuntimeOptions, ScrollbackBuffer, TERMINAL_MAX_WRITE_BYTES,
     TERMINAL_SCROLLBACK_MAX_BYTES, TERMINAL_SCROLLBACK_MAX_LINES,
@@ -33,7 +33,7 @@ fn nl() -> &'static str {
 fn open_runtime(db_dir: &Path, terminal_policy: TerminalPolicy) -> AgentRuntime {
     AgentRuntime::open_with_options(
         &db_dir.join("agent.sqlite3"),
-        Vec::<Arc<dyn doot_provider_api::ProviderAdapter>>::new(),
+        Vec::<Arc<dyn pamu_provider_api::ProviderAdapter>>::new(),
         RuntimeOptions {
             terminal: terminal_policy,
             ..RuntimeOptions::default()
@@ -101,7 +101,7 @@ fn is_pid_alive(pid: u32) -> bool {
     #[cfg(windows)]
     {
         // Query via Windows tasklist/OpenProcess using std::process or FFI? Keep dependency-free:
-        // `cmd /c` is slow; use `doot_adapter_support` or `tasklist /FI "PID eq ..."`?
+        // `cmd /c` is slow; use `pamu_adapter_support` or `tasklist /FI "PID eq ..."`?
         // Actually `powershell`/`tasklist` is fine for a handful of assertions, or PowerShell-free `tasklist /NH /FI "PID eq N"`.
         let output = std::process::Command::new("tasklist")
             .args(["/NH", "/FO", "CSV", "/FI", &format!("PID eq {pid}")])
@@ -184,18 +184,18 @@ async fn real_pty_lifecycle_utf8_cjk_resize_exit_codes_stop_and_restart() {
     // 2. Attach and verify English + CJK UTF-8 echo (force UTF-8 codepage on Windows cmd.exe).
     let mut sub = runtime.terminal_attach(created.terminal_id).unwrap();
     let echo_cmd = if cfg!(windows) {
-        format!("chcp 65001 >nul && echo DOOT_OK_中文测试{}", nl())
+        format!("chcp 65001 >nul && echo PAMU_OK_中文测试{}", nl())
     } else {
-        format!("echo DOOT_OK_中文测试{}", nl())
+        format!("echo PAMU_OK_中文测试{}", nl())
     };
     runtime
         .terminal_write(created.terminal_id, echo_cmd)
         .await
         .unwrap();
     let output =
-        wait_for_output_contains(&mut sub, "DOOT_OK_中文测试", Duration::from_secs(10)).await;
+        wait_for_output_contains(&mut sub, "PAMU_OK_中文测试", Duration::from_secs(10)).await;
     assert!(
-        output.contains("DOOT_OK_中文测试"),
+        output.contains("PAMU_OK_中文测试"),
         "expected CJK UTF-8 echo in PTY output, got: {output:?}"
     );
 
@@ -218,7 +218,7 @@ async fn real_pty_lifecycle_utf8_cjk_resize_exit_codes_stop_and_restart() {
     let reattached = runtime.terminal_attach(created.terminal_id).unwrap();
     assert_eq!(reattached.snapshot.session.status, TerminalStatus::Exited);
     assert_eq!(reattached.snapshot.session.exit_code, Some(0));
-    assert!(reattached.snapshot.scrollback.contains("DOOT_OK_中文测试"));
+    assert!(reattached.snapshot.scrollback.contains("PAMU_OK_中文测试"));
     drop(reattached);
 
     // 5. Restart in place and verify non-zero exit code (42).
@@ -291,7 +291,7 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
         .unwrap_err();
     assert!(matches!(
         err,
-        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::WorkspaceNotFound)
+        RuntimeError::Core(pamu_agent_runtime::RuntimeCoreError::WorkspaceNotFound)
     ));
 
     // Traversal, absolute path, `.git`, non-dir file, and missing subdirectory are all rejected.
@@ -346,7 +346,7 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
         .unwrap_err();
     assert!(matches!(
         bad_size,
-        RuntimeError::Terminal(doot_agent_runtime::TerminalError::InvalidSize)
+        RuntimeError::Terminal(pamu_agent_runtime::TerminalError::InvalidSize)
     ));
 
     // Write over 64 KiB rejected with structured error code.
@@ -359,7 +359,7 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
         .unwrap_err();
     assert!(matches!(
         too_large,
-        RuntimeError::Terminal(doot_agent_runtime::TerminalError::WriteTooLarge)
+        RuntimeError::Terminal(pamu_agent_runtime::TerminalError::WriteTooLarge)
     ));
     assert_eq!(too_large.code(), CommandFailureCode::TerminalWriteTooLarge);
 
@@ -394,7 +394,7 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
         .unwrap_err();
     assert!(matches!(
         vanished_err,
-        RuntimeError::WorkspaceFile(doot_agent_runtime::WorkspaceFileError::EntryNotFound)
+        RuntimeError::WorkspaceFile(pamu_agent_runtime::WorkspaceFileError::EntryNotFound)
     ));
 }
 
@@ -450,7 +450,7 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
         .unwrap_err();
     assert!(matches!(
         ws1_over,
-        RuntimeError::Terminal(doot_agent_runtime::TerminalError::WorkspaceLimitReached)
+        RuntimeError::Terminal(pamu_agent_runtime::TerminalError::WorkspaceLimitReached)
     ));
     assert_eq!(
         ws1_over.code(),
@@ -504,7 +504,7 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
         .unwrap_err();
     assert!(matches!(
         global_over,
-        RuntimeError::Terminal(doot_agent_runtime::TerminalError::GlobalLimitReached)
+        RuntimeError::Terminal(pamu_agent_runtime::TerminalError::GlobalLimitReached)
     ));
     assert_eq!(
         global_over.code(),
@@ -790,25 +790,25 @@ struct BlockingLeaseProvider {
     release_rx: std::sync::Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
 }
 
-impl doot_provider_api::ProviderAdapter for BlockingLeaseProvider {
-    fn description(&self) -> doot_provider_api::ProviderDescription {
-        doot_provider_api::ProviderDescription {
+impl pamu_provider_api::ProviderAdapter for BlockingLeaseProvider {
+    fn description(&self) -> pamu_provider_api::ProviderDescription {
+        pamu_provider_api::ProviderDescription {
             id: "terminal-lease-test",
             name: "Terminal Lease Test",
             supports_server_url: false,
-            capabilities: doot_provider_api::ProviderCapabilities::default(),
+            capabilities: pamu_provider_api::ProviderCapabilities::default(),
         }
     }
 
     fn probe(
         &self,
-        _settings: doot_provider_api::ProviderSettings,
-    ) -> doot_provider_api::ProviderFuture<doot_provider_api::ProviderStatus> {
+        _settings: pamu_provider_api::ProviderSettings,
+    ) -> pamu_provider_api::ProviderFuture<pamu_provider_api::ProviderStatus> {
         Box::pin(async {
-            doot_provider_api::ProviderStatus::available(
+            pamu_provider_api::ProviderStatus::available(
                 "1.0.0",
                 None,
-                doot_provider_api::ProviderAuthStatus::Authenticated {
+                pamu_provider_api::ProviderAuthStatus::Authenticated {
                     label: Some("Test".into()),
                     account: None,
                 },
@@ -818,8 +818,8 @@ impl doot_provider_api::ProviderAdapter for BlockingLeaseProvider {
 
     fn connect(
         &self,
-        _context: doot_provider_api::SessionContext,
-    ) -> doot_provider_api::ProviderFuture<Result<doot_provider_api::ProviderSession, String>> {
+        _context: pamu_provider_api::SessionContext,
+    ) -> pamu_provider_api::ProviderFuture<Result<pamu_provider_api::ProviderSession, String>> {
         let started_tx = self.started_tx.clone();
         let release_rx = self.release_rx.lock().unwrap().take();
         Box::pin(async move {
@@ -829,29 +829,29 @@ impl doot_provider_api::ProviderAdapter for BlockingLeaseProvider {
                 let mut release = release_rx;
                 while let Some(command) = cmd_rx.recv().await {
                     match command {
-                        doot_provider_api::ProviderCommand::Start { turn_id, .. } => {
+                        pamu_provider_api::ProviderCommand::Start { turn_id, .. } => {
                             let _ = evt_tx
-                                .send(doot_provider_api::ProviderEvent::TurnStarted { turn_id })
+                                .send(pamu_provider_api::ProviderEvent::TurnStarted { turn_id })
                                 .await;
                             let _ = started_tx.send(turn_id);
                             if let Some(rx) = release.take() {
                                 let _ = rx.await;
                             }
                             let _ = evt_tx
-                                .send(doot_provider_api::ProviderEvent::TurnFinished {
+                                .send(pamu_provider_api::ProviderEvent::TurnFinished {
                                     turn_id,
-                                    status: doot_provider_api::TurnStatus::Completed,
+                                    status: pamu_provider_api::TurnStatus::Completed,
                                     error: None,
                                     failure: None,
                                 })
                                 .await;
                         }
-                        doot_provider_api::ProviderCommand::Shutdown => break,
+                        pamu_provider_api::ProviderCommand::Shutdown => break,
                         _ => {}
                     }
                 }
             });
-            Ok(doot_provider_api::ProviderSession {
+            Ok(pamu_provider_api::ProviderSession {
                 commands: cmd_tx,
                 events: evt_rx,
             })
@@ -866,7 +866,7 @@ async fn terminal_operations_are_not_blocked_by_active_agent_write_lease() {
     let ws_dir = tempfile::tempdir().unwrap();
     let (started_tx, mut started_rx) = tokio::sync::mpsc::unbounded_channel();
     let (release_tx, release_rx) = tokio::sync::oneshot::channel();
-    let provider: Arc<dyn doot_provider_api::ProviderAdapter> = Arc::new(BlockingLeaseProvider {
+    let provider: Arc<dyn pamu_provider_api::ProviderAdapter> = Arc::new(BlockingLeaseProvider {
         started_tx,
         release_rx: std::sync::Mutex::new(Some(release_rx)),
     });
@@ -878,11 +878,11 @@ async fn terminal_operations_are_not_blocked_by_active_agent_write_lease() {
 
     // Start a mutating Agent turn that holds the workspace write lease.
     let thread = runtime
-        .create_thread(doot_agent_runtime::model::CreateThread {
+        .create_thread(pamu_agent_runtime::model::CreateThread {
             workspace: ws_dir.path().to_path_buf(),
-            provider: doot_provider_api::ProviderSettings::new("terminal-lease-test"),
+            provider: pamu_provider_api::ProviderSettings::new("terminal-lease-test"),
             instance_id: None,
-            permission_mode: Some(doot_provider_api::PermissionMode::AutoEdit),
+            permission_mode: Some(pamu_provider_api::PermissionMode::AutoEdit),
             model_id: None,
             reasoning_effort: None,
         })

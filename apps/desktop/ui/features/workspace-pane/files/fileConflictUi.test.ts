@@ -11,7 +11,7 @@ import {
   WORKSPACE_PREVIEW_MAX_BYTES,
   type Workspace,
   type WorkspaceFilePreview,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
@@ -35,8 +35,8 @@ const { WorkspaceFilePreviewPane } = await import("./WorkspaceFilePreviewPane");
 
 const TEST_WORKSPACE: Workspace = {
   id: "ws-74-ui",
-  path: "/repo/doot",
-  name: "Doot",
+  path: "/repo/pamu",
+  name: "Pamu",
   available: true,
   isGitRepo: true,
   gitBranch: "main",
@@ -146,7 +146,7 @@ describe("Ticket #74 UI — conflict banner, inline CodeView diff, and path-chan
 
     expect(diffHtml).toContain("workspace-file-conflict-diff-view");
     expect(diffHtml).toContain("workspace-file-conflict-back-to-editor");
-    expect(diffHtml).toContain("doot-code-view-surface");
+    expect(diffHtml).toContain("pamu-code-view-surface");
     expect(diffHtml).toContain("Unified");
     expect(diffHtml).toContain("Split");
 
@@ -305,7 +305,7 @@ describe("Ticket #74 UI — conflict banner, inline CodeView diff, and path-chan
     expect(paneHtml).toContain("file-tab-conflict-indicator");
     expect(paneHtml).toContain("workspace-file-conflict-banner");
     expect(paneHtml).toContain("workspace-file-conflict-diff-view");
-    expect(paneHtml).toContain("doot-code-view-surface");
+    expect(paneHtml).toContain("pamu-code-view-surface");
 
     // Path-changed dirty state renders path-changed banner with Recreate + Discard inside the full pane.
     store

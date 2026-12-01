@@ -24,7 +24,7 @@ export const DIFF_WORKER_IDLE_TTL_MS = 30_000;
 /** Preferred WASM lexical highlighter validated for fast low-memory code and diff rendering. */
 export const PREFERRED_CODE_HIGHLIGHTER = "highlights" as const;
 
-/** Built-in `@pierre/diffs` theme names paired with Doot's Light and Dark surfaces. */
+/** Built-in `@pierre/diffs` theme names paired with Pamu's Light and Dark surfaces. */
 export const CODE_VIEW_THEME_NAMES = {
   light: "pierre-light",
   dark: "pierre-dark",
@@ -49,7 +49,7 @@ const FNV_PRIME_32 = 0x01000193;
 const SECONDARY_HASH_SEED = 0x9e3779b9;
 const SECONDARY_HASH_MULTIPLIER = 0x85ebca6b;
 
-// Resolves the `@pierre/diffs` theme name corresponding to Doot's active Light or Dark appearance.
+// Resolves the `@pierre/diffs` theme name corresponding to Pamu's active Light or Dark appearance.
 export function resolveCodeViewThemeName(
   mode: ResolvedThemeMode,
 ): CodeViewThemeName {
@@ -168,7 +168,7 @@ export function buildDiffCodeViewItem(
 // Parses a unified Git patch string into `@pierre/diffs` `FileDiffMetadata[]` or falls back to raw text safely.
 export function parsePatchForCodeView(
   patch: string,
-  cacheScope = "doot-diff",
+  cacheScope = "pamu-diff",
 ): ParsedCodeViewPatch {
   if (!patch.trim()) {
     return { kind: "raw", text: patch, reason: "empty" };

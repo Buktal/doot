@@ -3,10 +3,10 @@
 //! domain command fragment router.
 //!
 //! All host commands accept `MainWindow` and return `HostResult<T>` so main-window enforcement,
-//! controlled diagnostic logging, `Doot 错误编号` correlation, and structured failure codes
+//! controlled diagnostic logging, `Pamu 错误编号` correlation, and structured failure codes
 //! happen in one place.
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     CommandFailureCode, CommandFailureEnvelope, DiagnosticBundleError, RuntimeError,
     diagnostics::{self, stage},
     redact_secrets,
@@ -65,7 +65,7 @@ pub(crate) fn ensure_main_window_label(label: &str) -> HostResult<()> {
 }
 
 /// Unified serializable host IPC error pairing a stable `CommandFailureCode`, a logged
-/// `Doot 错误编号` (`errorId`), and a sanitized fallback message.
+/// `Pamu 错误编号` (`errorId`), and a sanitized fallback message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostCommandError {
     error_id: Uuid,
@@ -108,7 +108,7 @@ impl HostCommandError {
         }
     }
 
-    /// Returns the `Doot 错误编号` recorded in the diagnostic log stream for this failure.
+    /// Returns the `Pamu 错误编号` recorded in the diagnostic log stream for this failure.
     #[cfg(test)]
     pub(crate) fn error_id(&self) -> Uuid {
         self.error_id
@@ -226,16 +226,16 @@ mod tests {
         sync::{Mutex, OnceLock},
     };
 
-    use doot_agent_runtime::{
+    use log::{Level, LevelFilter, Log, Metadata, Record};
+    use pamu_agent_runtime::{
         CommandFailureCode, CommandFailureEnvelope, DiagnosticBundleError, GitError,
         RuntimeCoreError, RuntimeError, TerminalError, WorkspaceFileError,
         diagnostics::{LOG_TARGET, stage},
     };
-    use log::{Level, LevelFilter, Log, Metadata, Record};
 
     use super::*;
 
-    /// Captured diagnostic log record emitted to `doot::diagnostics`.
+    /// Captured diagnostic log record emitted to `pamu::diagnostics`.
     #[derive(Clone, Debug, PartialEq, Eq)]
     struct CapturedDiagnostic {
         level: Level,
@@ -244,13 +244,13 @@ mod tests {
         summary: String,
     }
 
-    /// Process-wide test logger capturing structured `doot::diagnostics` records.
+    /// Process-wide test logger capturing structured `pamu::diagnostics` records.
     struct DiagnosticLogCapture {
         records: Mutex<Vec<CapturedDiagnostic>>,
     }
 
     impl Log for DiagnosticLogCapture {
-        /// Accepts only records targeting Doot's diagnostic log stream.
+        /// Accepts only records targeting Pamu's diagnostic log stream.
         fn enabled(&self, metadata: &Metadata<'_>) -> bool {
             metadata.target() == LOG_TARGET
         }
@@ -292,7 +292,7 @@ mod tests {
         capture
     }
 
-    /// Finds the captured `doot::diagnostics` log entry matching `error_id`.
+    /// Finds the captured `pamu::diagnostics` log entry matching `error_id`.
     fn find_logged_failure(error_id: Uuid) -> Option<CapturedDiagnostic> {
         let needle = error_id.to_string();
         let guard = diagnostic_capture()
@@ -346,7 +346,7 @@ mod tests {
         assert_eq!(wire["code"], "terminal_not_found");
         assert_eq!(wire["errorId"], terminal_err.error_id().to_string());
         assert_eq!(wire["message"], TerminalError::NotFound.summary());
-        assert!(!wire["message"].as_str().unwrap().contains("[DOOT_"));
+        assert!(!wire["message"].as_str().unwrap().contains("[PAMU_"));
         let logged_terminal = find_logged_failure(terminal_err.error_id()).expect("logged");
         assert_eq!(logged_terminal.stage.as_deref(), Some(stage::RUNTIME));
         assert_eq!(logged_terminal.summary, TerminalError::NotFound.summary());

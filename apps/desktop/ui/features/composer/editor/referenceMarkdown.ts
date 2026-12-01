@@ -7,7 +7,7 @@ import type {
   WorkspaceReferenceIssue,
   WorkspaceReferenceKind,
   WorkspaceReferenceValidation,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 
 // Escapes Markdown link-label metacharacters without altering readable display text.
 function escapeMarkdownLabel(label: string): string {

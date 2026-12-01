@@ -3,18 +3,18 @@
 
 use std::{fs, path::Path};
 
-use doot_adapter_codex::CodexAdapter;
-use doot_provider_api::{
+use pamu_adapter_codex::CodexAdapter;
+use pamu_provider_api::{
     CodexInstanceConfig, ProviderAdapter, ProviderAuthStatus, ProviderDriverConfig,
     ProviderSettings, ProviderStatus, ResolvedRuntimeContext,
 };
 
-/// Creates a lightweight JS fixture wrapper that pins DOOT_CODEX_AUTH_MODE without mutating test env.
+/// Creates a lightweight JS fixture wrapper that pins PAMU_CODEX_AUTH_MODE without mutating test env.
 fn write_mode_wrapper(dir: &Path, name: &str, mode: &str) -> std::path::PathBuf {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex.js");
     let wrapper = dir.join(format!("{name}.mjs"));
     let script = format!(
-        "process.env.DOOT_CODEX_AUTH_MODE = {};\nawait import({});\n",
+        "process.env.PAMU_CODEX_AUTH_MODE = {};\nawait import({});\n",
         serde_json::to_string(mode).unwrap(),
         serde_json::to_string(&url_from_path(&fixture)).unwrap(),
     );
@@ -205,7 +205,7 @@ async fn isolates_codex_home_and_shadow_home_auth_while_sharing_subdirs() {
             custom_models: vec![],
         })),
         runtime: ResolvedRuntimeContext {
-            environment: vec![("DOOT_CODEX_CUSTOM_TAG".into(), "shadow".into())],
+            environment: vec![("PAMU_CODEX_CUSTOM_TAG".into(), "shadow".into())],
             ..ResolvedRuntimeContext::default()
         },
         ..ProviderSettings::default()

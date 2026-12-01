@@ -1,7 +1,7 @@
 //! OpenCode 2.x connection rules, capabilities contract, and settings normalization tests.
 
-use doot_adapter_opencode::OpenCodeAdapter;
-use doot_provider_api::{
+use pamu_adapter_opencode::OpenCodeAdapter;
+use pamu_provider_api::{
     OpenCodeInstanceConfig, ProviderAdapter, ProviderDriverConfig, ProviderSettings,
     WorkspaceBinding,
 };

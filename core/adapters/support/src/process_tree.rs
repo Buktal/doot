@@ -1,5 +1,5 @@
-//! Tracks Doot-spawned subprocesses with OS-verified ownership so shutdown can reclaim entire
-//! process trees without ever signalling external processes outside Doot's ownership.
+//! Tracks Pamu-spawned subprocesses with OS-verified ownership so shutdown can reclaim entire
+//! process trees without ever signalling external processes outside Pamu's ownership.
 //! Windows binds each child to a `KILL_ON_JOB_CLOSE` Job Object; Unix isolates each child in its
 //! own process group and only signals that PGID before the child handle is reaped.
 
@@ -15,13 +15,13 @@ use std::{
 
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 
-/// Maximum number of simultaneously tracked Doot-spawned subprocesses.
+/// Maximum number of simultaneously tracked Pamu-spawned subprocesses.
 /// Exceeding this bound rejects new spawns after pruning already-exited entries.
 pub const MAX_MANAGED_PROCESSES: usize = 256;
 
 static NEXT_PROCESS_ID: AtomicU64 = AtomicU64::new(1);
 
-/// Internal registry holding termination handles for currently live Doot-owned child processes.
+/// Internal registry holding termination handles for currently live Pamu-owned child processes.
 /// Entries are pruned automatically when children exit or are dropped.
 #[derive(Default)]
 struct ProcessRegistry {
@@ -57,7 +57,7 @@ impl ProcessRegistry {
     }
 }
 
-/// Returns the process-wide registry of Doot-owned subprocess handles.
+/// Returns the process-wide registry of Pamu-owned subprocess handles.
 fn global_registry() -> &'static Mutex<ProcessRegistry> {
     static REGISTRY: OnceLock<Mutex<ProcessRegistry>> = OnceLock::new();
     REGISTRY.get_or_init(|| Mutex::new(ProcessRegistry::default()))
@@ -268,7 +268,7 @@ impl Drop for ManagedChild {
     }
 }
 
-/// Terminates all currently tracked Doot-spawned child process trees and returns how many were signalled.
+/// Terminates all currently tracked Pamu-spawned child process trees and returns how many were signalled.
 pub fn reclaim_all_managed_processes() -> usize {
     let owners = {
         let mut registry = global_registry()
@@ -390,7 +390,7 @@ mod platform {
             match guard.as_ref() {
                 // SAFETY: `job.0` is an active Job Object handle protected by `self.handle`.
                 Some(WindowsHandle::Job(job)) => unsafe { TerminateJobObject(job.0, 1) != 0 },
-                // SAFETY: `proc_handle.0` is a duplicated handle to the exact child spawned by Doot.
+                // SAFETY: `proc_handle.0` is a duplicated handle to the exact child spawned by Pamu.
                 Some(WindowsHandle::Process(proc_handle)) => unsafe {
                     TerminateProcess(proc_handle.0, 1) != 0
                 },
@@ -463,7 +463,7 @@ mod platform {
         pgid: Option<libc::pid_t>,
     }
 
-    // Places the child into its own process group so tree termination only affects Doot descendants.
+    // Places the child into its own process group so tree termination only affects Pamu descendants.
     pub(super) fn prepare_command(command: &mut Command) {
         command.process_group(0);
     }
@@ -489,7 +489,7 @@ mod platform {
             let Some(pgid) = self.pgid else {
                 return false;
             };
-            // SAFETY: `pgid` belongs to a Doot-spawned isolated process group and is guaranteed unreaped.
+            // SAFETY: `pgid` belongs to a Pamu-spawned isolated process group and is guaranteed unreaped.
             let hup = unsafe { libc::killpg(pgid, libc::SIGHUP) == 0 };
             let term = unsafe { libc::killpg(pgid, libc::SIGTERM) == 0 };
             hup || term

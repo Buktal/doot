@@ -8,7 +8,7 @@ import type {
   ProviderCapabilities,
   TurnAttachmentSource,
   WorkspaceReference,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useEffect, useRef } from "react";
 import { listProviders } from "@/agent/client";

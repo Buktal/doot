@@ -3,7 +3,7 @@
  * scrollable model option list, and discrete reasoning effort slider.
  */
 
-import type { ModelInfo } from "@doot/contracts";
+import type { ModelInfo } from "@pamu/contracts";
 import {
   AlertCircle,
   Check,
@@ -357,7 +357,7 @@ export function ReasoningEffortSlider({
         >
           <div
             data-testid="reasoning-effort-fill"
-            className="doot-effort-slider-fill absolute inset-y-0 left-0 rounded-full transition-all"
+            className="pamu-effort-slider-fill absolute inset-y-0 left-0 rounded-full transition-all"
             style={{
               width: `calc(12px + (100% - 24px) * ${sliderProgress / 100})`,
             }}
@@ -398,7 +398,7 @@ export function ReasoningEffortSlider({
               onSelectEffort(nextLevel);
             }
           }}
-          className="doot-effort-slider-range absolute inset-0 m-0 h-7 w-full cursor-pointer appearance-none bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="pamu-effort-slider-range absolute inset-0 m-0 h-7 w-full cursor-pointer appearance-none bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
       </div>
     </div>

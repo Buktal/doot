@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use doot_adapter_support::process::ManagedProcessGuard;
+use pamu_adapter_support::process::ManagedProcessGuard;
 use portable_pty::{Child, ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use tokio::sync::Notify;
 
@@ -292,7 +292,7 @@ pub(super) fn spawn_reader_thread(
     raw_tx: mpsc::SyncSender<Vec<u8>>,
 ) {
     let _ = std::thread::Builder::new()
-        .name(format!("doot-pty-read-{short_id}"))
+        .name(format!("pamu-pty-read-{short_id}"))
         .spawn(move || {
             let mut buf = [0u8; PTY_READ_CHUNK_BYTES];
             #[cfg(windows)]

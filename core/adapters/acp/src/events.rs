@@ -1,5 +1,5 @@
 //! ACP v1 structured session update and error translation: maps `agent_thought_chunk`,
-//! `tool_call`, `tool_call_update`, `plan`, and JSON-RPC `Error` responses into Doot
+//! `tool_call`, `tool_call_update`, `plan`, and JSON-RPC `Error` responses into Pamu
 //! `ProviderEvent`s and `ProviderFailure` payloads.
 
 use std::collections::HashMap;
@@ -11,14 +11,14 @@ use agent_client_protocol::v1::schema::{
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use doot_adapter_support::{
+use pamu_adapter_support::{
     failure::build_provider_failure,
     tools::{
         classify_tool_kind_with_hint, compact_title, extract_command_from_input,
         format_json_payload,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     PlanStep, PlanStepStatus, ProviderEvent, ProviderFailure, ToolCallStatus, ToolKind,
 };
 
@@ -78,7 +78,7 @@ impl Turn {
     }
 }
 
-/// Translates one ACP `SessionUpdate` into zero or more ordered Doot `ProviderEvent`s.
+/// Translates one ACP `SessionUpdate` into zero or more ordered Pamu `ProviderEvent`s.
 pub(super) fn translate_update(turn: &mut Turn, update: SessionUpdate) -> Vec<ProviderEvent> {
     let mut out = Vec::new();
     match update {

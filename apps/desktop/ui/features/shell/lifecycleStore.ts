@@ -8,7 +8,7 @@ import type {
   ReconciledTurn,
   RuntimeExitSummary,
   UnsavedFileBufferSummary,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import {
   cancelAppExit,

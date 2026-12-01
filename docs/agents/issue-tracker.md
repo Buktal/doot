@@ -1,6 +1,6 @@
 # GitHub Issues
 
-在 `Buktal/Doot` 的 GitHub Issues 存放 issue 和 spec。用 `gh` 操作，在支持 `--repo` 的命令中指定此仓库，并替换 `gh api` 路径中的 `{owner}/{repo}`。
+在 `Buktal/pamu` 的 GitHub Issues 存放 issue 和 spec。用 `gh` 操作，在支持 `--repo` 的命令中指定此仓库，并替换 `gh api` 路径中的 `{owner}/{repo}`。
 
 ## Issue 操作
 

@@ -3,7 +3,7 @@
  * waiting for a workspace write lease, exposing queue position, holder summary, and instant cancel.
  */
 
-import type { Turn } from "@doot/contracts";
+import type { Turn } from "@pamu/contracts";
 import { Clock, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";

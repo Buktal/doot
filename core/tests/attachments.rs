@@ -4,7 +4,7 @@
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, MAX_TURN_ATTACHMENTS, MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
     OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, RuntimeError, StorageQuotaConfig,
     model::{
@@ -14,7 +14,7 @@ use doot_agent_runtime::{
         TurnInput, TurnStatus,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
     SessionContext,
 };
@@ -132,7 +132,7 @@ fn create_thread_input(workspace: PathBuf) -> CreateThread {
 }
 
 /// Converts a `StagedAttachment` into a `TurnAttachmentMeta` ready for `TurnInput`.
-fn staged_to_meta(staged: &doot_agent_runtime::model::StagedAttachment) -> TurnAttachmentMeta {
+fn staged_to_meta(staged: &pamu_agent_runtime::model::StagedAttachment) -> TurnAttachmentMeta {
     TurnAttachmentMeta {
         id: staged.id.clone(),
         file_name: staged.file_name.clone(),
@@ -394,7 +394,7 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
         .unwrap_err();
     assert!(matches!(
         err_nine,
-        RuntimeError::Attachment(doot_agent_runtime::AttachmentError::CountLimitExceeded)
+        RuntimeError::Attachment(pamu_agent_runtime::AttachmentError::CountLimitExceeded)
     ));
 
     // Submitting exactly 8 succeeds.
@@ -445,7 +445,7 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
         .unwrap_err();
     assert!(matches!(
         stage_over,
-        RuntimeError::Attachment(doot_agent_runtime::AttachmentError::SizeLimitExceeded)
+        RuntimeError::Attachment(pamu_agent_runtime::AttachmentError::SizeLimitExceeded)
     ));
 
     // Combined 50 MiB + 1 byte across 2 files is rejected at claim time; exact 50 MiB succeeds!
@@ -497,7 +497,7 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
         .unwrap_err();
     assert!(matches!(
         err_over_total,
-        RuntimeError::Attachment(doot_agent_runtime::AttachmentError::SizeLimitExceeded)
+        RuntimeError::Attachment(pamu_agent_runtime::AttachmentError::SizeLimitExceeded)
     ));
 
     // Exact 50 MiB succeeds!
@@ -554,7 +554,7 @@ async fn supports_cancellation_retry_after_failure_and_expiration_sweep() {
         .unwrap_err();
     assert!(matches!(
         first_err,
-        RuntimeError::Attachment(doot_agent_runtime::AttachmentError::Invalid(_))
+        RuntimeError::Attachment(pamu_agent_runtime::AttachmentError::Invalid(_))
     ));
 
     std::fs::write(&retry_path, "recovered log content").unwrap();
@@ -598,7 +598,7 @@ async fn supports_cancellation_retry_after_failure_and_expiration_sweep() {
         .unwrap_err();
     assert!(matches!(
         claim_cancelled,
-        RuntimeError::Attachment(doot_agent_runtime::AttachmentError::NotFound)
+        RuntimeError::Attachment(pamu_agent_runtime::AttachmentError::NotFound)
     ));
 
     // 3. Expiration sweep: create synthetic `.part` and unclaimed `pending-*`, verify TTL filtering.
@@ -736,7 +736,7 @@ async fn integrates_claimed_attachments_with_storage_quota_and_recovers_on_delet
         .unwrap_err();
     assert!(matches!(
         blocked_stage,
-        RuntimeError::Storage(doot_agent_runtime::StorageError::QuotaExceeded)
+        RuntimeError::Storage(pamu_agent_runtime::StorageError::QuotaExceeded)
     ));
 
     assert!(matches!(
@@ -744,7 +744,7 @@ async fn integrates_claimed_attachments_with_storage_quota_and_recovers_on_delet
             .send(keeper_thread.id, Uuid::new_v4(), "blocked".into())
             .await,
         Err(RuntimeError::Storage(
-            doot_agent_runtime::StorageError::QuotaExceeded
+            pamu_agent_runtime::StorageError::QuotaExceeded
         ))
     ));
 

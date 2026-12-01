@@ -8,8 +8,8 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-use doot_adapter_support::process;
-use doot_provider_api::{
+use pamu_adapter_support::process;
+use pamu_provider_api::{
     ModelInfo, ProviderDiagnosticItem, ProviderDiagnosticSeverity, ProviderDriverConfig,
     ProviderSettings,
 };
@@ -312,7 +312,7 @@ fn create_dir_link(link: &Path, target: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use doot_provider_api::CodexInstanceConfig;
+    use pamu_provider_api::CodexInstanceConfig;
 
     /// Verifies `prepare_codex_home` links shared subdirectories into `shadow_home_path`
     /// while leaving `auth.json`, `auth.lock`, and `models_cache.json` isolated.

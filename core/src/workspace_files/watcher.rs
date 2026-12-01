@@ -110,7 +110,7 @@ impl ActiveWatchSession {
 
         let worker_handles = handle_state.clone();
         let debounce_thread = thread::Builder::new()
-            .name("doot-workspace-dir-debounce".into())
+            .name("pamu-workspace-dir-debounce".into())
             .spawn(move || {
                 run_debounce_loop(
                     workspace_id,

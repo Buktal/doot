@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use doot_provider_api::{
+use pamu_provider_api::{
     ModelInfo, ProviderCatalog, ProviderCatalogSnapshot, ProviderSettings, SlashCommandInfo,
     WorkspaceBinding, compute_config_fingerprint,
 };

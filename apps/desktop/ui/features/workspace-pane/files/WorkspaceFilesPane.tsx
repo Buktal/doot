@@ -4,7 +4,7 @@
  * expanded-directory watching, and persistent per-workspace multi-tab preview & CodeMirror 6 editing.
  */
 
-import type { Workspace, WorkspaceDirectoryEntry } from "@doot/contracts";
+import type { Workspace, WorkspaceDirectoryEntry } from "@pamu/contracts";
 import { FolderOpen, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";

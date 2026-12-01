@@ -1,22 +1,22 @@
-# Doot 桌面应用、Agent Runtime 与 Provider 的布局方案
+# Pamu 桌面应用、Agent Runtime 与 Provider 的布局方案
 
 > 本篇是 `apps/desktop/` 与 `core/` 布局的决策记录：评估基于 2026-11-18 的迁移前工作树，推荐方案已迁移落地；文内链接指向当前代码，迁移前的路径以「迁移前」小节保留。
 
-对照 Doot 于 2026-11-18 的工作树、Kettu 同日的提交、T3 Code 于 2026-11-17 的提交以及 ZCode v3.18.2。评估依据是 Doot 的桌面优先定位、用户自备 CLI 的分发策略及原生协议与 ACP 双轨接入的决策。 [Kettu 提交 63a7d8d][kettu-revision] · [T3 Code 提交 6ef2c05][t3-revision] · [ZCode 提交 fec9759][z-revision]
+对照 Pamu 于 2026-11-18 的工作树、Kettu 同日的提交、T3 Code 于 2026-11-17 的提交以及 ZCode v3.18.2。评估依据是 Pamu 的桌面优先定位、用户自备 CLI 的分发策略及原生协议与 ACP 双轨接入的决策。 [Kettu 提交 63a7d8d][kettu-revision] · [T3 Code 提交 6ef2c05][t3-revision] · [ZCode 提交 fec9759][z-revision]
 
 ## 迁移前的职责与依赖（2026-11-18）
 
-发送消息时，前端经 Tauri IPC 进入 `AgentRuntime::send`（迁移前 demo 以 `agent.send` 调用，该界面已随 UI 清空重建移除）。Runtime 校验线程与轮次，提交 `TurnAdded`，再经 `ProviderAdapter` 向原生会话发送命令。适配器回报事件，Runtime 负责写入 SQLite 并向订阅者发布变更。桌面壳在启动时装配适配器并持有一个 Runtime。目标架构中的本地 MCP 可以作为同一 Runtime 的另一种命令入口。 [IPC 转发][doot-ipc] · [宿主装配][doot-host] · [轮次与订阅][doot-runtime] · [事务写入][doot-store]
+发送消息时，前端经 Tauri IPC 进入 `AgentRuntime::send`（迁移前 demo 以 `agent.send` 调用，该界面已随 UI 清空重建移除）。Runtime 校验线程与轮次，提交 `TurnAdded`，再经 `ProviderAdapter` 向原生会话发送命令。适配器回报事件，Runtime 负责写入 SQLite 并向订阅者发布变更。桌面壳在启动时装配适配器并持有一个 Runtime。目标架构中的本地 MCP 可以作为同一 Runtime 的另一种命令入口。 [IPC 转发][pamu-ipc] · [宿主装配][pamu-host] · [轮次与订阅][pamu-runtime] · [事务写入][pamu-store]
 
-根目录 `providers/` 只有 Claude SDK 桥。Claude 的 Rust 适配器和 Codex、OpenCode、Pi、ACP 的协议实现都位于 `crates/agent-runtime/src/providers/`。Claude 的跨语言适配分居两棵目录，Pi 的扩展则与适配器相邻。完整运行 `cargo test -p doot-agent-runtime` 前需要构建 Claude 桥，测试还要从 Runtime crate 跨目录定位桥产物。 [适配器接口与实现入口][doot-provider] · [Claude 进程启动][doot-claude] · [Pi 扩展][doot-pi] · [桥产物打包][doot-bundle] · [协议回放][doot-tests] · [本地测试入口][doot-readme]
+根目录 `providers/` 只有 Claude SDK 桥。Claude 的 Rust 适配器和 Codex、OpenCode、Pi、ACP 的协议实现都位于 `crates/agent-runtime/src/providers/`。Claude 的跨语言适配分居两棵目录，Pi 的扩展则与适配器相邻。完整运行 `cargo test -p pamu-agent-runtime` 前需要构建 Claude 桥，测试还要从 Runtime crate 跨目录定位桥产物。 [适配器接口与实现入口][pamu-provider] · [Claude 进程启动][pamu-claude] · [Pi 扩展][pamu-pi] · [桥产物打包][pamu-bundle] · [协议回放][pamu-tests] · [本地测试入口][pamu-readme]
 
-协议细节也进入了编排代码。当前只有 OpenCode 声明支持 Server URL，`AgentRuntime::create_thread` 却需要解析 URL、检查 scheme、认证段和查询参数，再决定如何处理工作目录。修改 OpenCode 的远程连接规则会同时触及适配器与线程创建流程。 [线程创建][doot-runtime] · [OpenCode 连接][doot-opencode]
+协议细节也进入了编排代码。当前只有 OpenCode 声明支持 Server URL，`AgentRuntime::create_thread` 却需要解析 URL、检查 scheme、认证段和查询参数，再决定如何处理工作目录。修改 OpenCode 的远程连接规则会同时触及适配器与线程创建流程。 [线程创建][pamu-runtime] · [OpenCode 连接][pamu-opencode]
 
 ## 落地布局
 
-顶层业务源码分为 `apps/desktop/` 和 `core/`。前者交付桌面应用，后者是 Doot 管理线程及其原生会话的子系统。子系统内，编排核心持有状态，适配器实现各家协议。Tauri 启动一个进程内的 Runtime，本地 MCP 按规划作为同一实例的另一种入口。
+顶层业务源码分为 `apps/desktop/` 和 `core/`。前者交付桌面应用，后者是 Pamu 管理线程及其原生会话的子系统。子系统内，编排核心持有状态，适配器实现各家协议。Tauri 启动一个进程内的 Runtime，本地 MCP 按规划作为同一实例的另一种入口。
 
-选择这个布局有两条依据。第一，Doot 通过 Runtime 查询 Provider、发送消息和订阅线程，目前协议连接的生产调用方就是 Runtime。Kettu 的桌面和守护进程也复用同一 Agent Host，协议驱动归在 Host 子系统内。第二，Doot 的 Claude SDK 桥、OpenCode HTTP 客户端和 ACP 库有各自的依赖、资产和回放。这里采用 T3 Code 按协议组织工作包的做法，让 Cargo 分别编译和测试它们。ZCode 的窗口宿主与自研 CLI 则说明，桌面适配和会话状态可以各有清楚的所有者。 [Doot 调用方][doot-runtime] · [Kettu 宿主装配][kettu-composition] · [T3 Provider 工作包][t3-new-provider] · [ZCode 状态归属][z-host-ownership]
+选择这个布局有两条依据。第一，Pamu 通过 Runtime 查询 Provider、发送消息和订阅线程，目前协议连接的生产调用方就是 Runtime。Kettu 的桌面和守护进程也复用同一 Agent Host，协议驱动归在 Host 子系统内。第二，Pamu 的 Claude SDK 桥、OpenCode HTTP 客户端和 ACP 库有各自的依赖、资产和回放。这里采用 T3 Code 按协议组织工作包的做法，让 Cargo 分别编译和测试它们。ZCode 的窗口宿主与自研 CLI 则说明，桌面适配和会话状态可以各有清楚的所有者。 [Pamu 调用方][pamu-runtime] · [Kettu 宿主装配][kettu-composition] · [T3 Provider 工作包][t3-new-provider] · [ZCode 状态归属][z-host-ownership]
 
 ```text
 apps/desktop/
@@ -24,7 +24,7 @@ apps/desktop/
   ui/                              WebView、IPC 客户端、事件投影
   src-tauri/                       窗口、权限、资源定位、IPC 与 Runtime 启停
 core/
-  Cargo.toml                       doot-agent-runtime 核心 crate 的清单
+  Cargo.toml                       pamu-agent-runtime 核心 crate 的清单
   src/                             线程、轮次、交互请求、订阅、SQLite
   provider-api/                    适配器契约和共享交互类型，独立 crate
   adapters/                        内置适配器装配 crate 及各协议的工作包
@@ -37,13 +37,13 @@ core/
     support/                       多个适配器共用的 CLI 发现、进程监管与消息处理
 ```
 
-**Provider 与协议的对应关系。** Claude Code、Codex、Gemini 等是用户选择并保存在线程上的 Provider。以 Gemini 和 Qwen 为例，两条内置声明保留各自的 ID、命令和启动参数，共用 `adapters/acp/`。四个原生适配器各自提供自身的名称、能力和连接规则，`catalog.rs` 集中选用其实现。当前四个原生 Provider 加上十七条 ACP 声明，对应五种适配器实现。旧线程中的 Provider ID 和原生会话标识应继续解析到原有接入方式。 [Doot 的 ACP 声明][doot-acp] · [按线程选择适配器][doot-runtime] · [Kettu 的协议分派][kettu-drivers]
+**Provider 与协议的对应关系。** Claude Code、Codex、Gemini 等是用户选择并保存在线程上的 Provider。以 Gemini 和 Qwen 为例，两条内置声明保留各自的 ID、命令和启动参数，共用 `adapters/acp/`。四个原生适配器各自提供自身的名称、能力和连接规则，`catalog.rs` 集中选用其实现。当前四个原生 Provider 加上十七条 ACP 声明，对应五种适配器实现。旧线程中的 Provider ID 和原生会话标识应继续解析到原有接入方式。 [Pamu 的 ACP 声明][pamu-acp] · [按线程选择适配器][pamu-runtime] · [Kettu 的协议分派][kettu-drivers]
 
-**编译依赖与运行顺序。** 桌面将资源路径交给 `adapters` 装配入口，再把得到的适配器传给 `AgentRuntime::open`。核心与具体适配器共同依赖 `provider-api`。Rust 定义适配器命令和事件并生成 TypeScript 类型，面向界面的线程快照和订阅属于 Runtime 接口。一次 Claude 发送依次经过 Runtime、Claude 的 Rust 适配器、Node SDK 桥、用户安装的 Claude CLI。SQLite 由 Runtime 写入。 [当前 Tauri 装配][doot-host] · [现有契约][doot-provider] · [生成类型的模型][doot-model] · [前端类型入口][doot-ui-types] · [Claude 桥接][doot-claude]
+**编译依赖与运行顺序。** 桌面将资源路径交给 `adapters` 装配入口，再把得到的适配器传给 `AgentRuntime::open`。核心与具体适配器共同依赖 `provider-api`。Rust 定义适配器命令和事件并生成 TypeScript 类型，面向界面的线程快照和订阅属于 Runtime 接口。一次 Claude 发送依次经过 Runtime、Claude 的 Rust 适配器、Node SDK 桥、用户安装的 Claude CLI。SQLite 由 Runtime 写入。 [当前 Tauri 装配][pamu-host] · [现有契约][pamu-provider] · [生成类型的模型][pamu-model] · [前端类型入口][pamu-ui-types] · [Claude 桥接][pamu-claude]
 
 ```mermaid
 flowchart LR
-    Host["Tauri 宿主"] --> Runtime["doot-agent-runtime"]
+    Host["Tauri 宿主"] --> Runtime["pamu-agent-runtime"]
     Host --> Builtins["内置适配器装配 crate"]
     Builtins --> Adapters["各协议适配器 crate"]
     Runtime --> Contract["provider-api"]
@@ -51,11 +51,11 @@ flowchart LR
     Adapters --> Support["适配器共用工具"]
 ```
 
-图中箭头表示编译依赖。编排核心的测试可直接注入 `ReplayAdapter`，协议工作包独立运行自己的回放。桌面构建携带 Claude 桥，Claude 适配器按需启动它。 [现有回放入口][doot-tests] · [桥的构建入口][doot-bridge-build] · [桌面资源映射][doot-bundle]
+图中箭头表示编译依赖。编排核心的测试可直接注入 `ReplayAdapter`，协议工作包独立运行自己的回放。桌面构建携带 Claude 桥，Claude 适配器按需启动它。 [现有回放入口][pamu-tests] · [桥的构建入口][pamu-bridge-build] · [桌面资源映射][pamu-bundle]
 
 ## 迁移对照（已执行）
 
-迁移前的顶层 `providers/` 只有 `claude-bridge/`，已迁入 `core/adapters/claude/bridge/`；同一接入的 Rust 端来自 `crates/agent-runtime/src/providers/claude.rs`，已并入 `core/adapters/claude/`。 [Rust 端][doot-claude] · [Node 端][doot-bridge-build]
+迁移前的顶层 `providers/` 只有 `claude-bridge/`，已迁入 `core/adapters/claude/bridge/`；同一接入的 Rust 端来自 `crates/agent-runtime/src/providers/claude.rs`，已并入 `core/adapters/claude/`。 [Rust 端][pamu-claude] · [Node 端][pamu-bridge-build]
 
 | 迁移前代码                                                                                                                | 落地位置                       | 职责                                                             |
 | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------- |
@@ -72,14 +72,14 @@ flowchart LR
 | `acp.rs` 的 `BIG_VENDOR_AGENTS` 与桌面 `src-tauri/src/lib.rs` 中列举内置适配器的代码                                      | `core/adapters/src/catalog.rs` | 选择内置实现，保存使用同一协议的各家启动声明                     |
 | `crates/agent-runtime/src/process.rs`、`crates/agent-runtime/src/providers/turn.rs` 等共用实现                            | `core/adapters/support/`       | CLI 工具、子进程监管及原生输出归一化                             |
 
-**目录搬迁之外的一项职责调整**是将 OpenCode 的服务地址校验交给 OpenCode 适配器：适配器经 `normalize_settings` 返回归一化后的连接配置，经 `workspace_binding` 声明本地或远端工作目录语义，Runtime 据此创建线程。根 `package.json` 中属于桌面的依赖已归入桌面包，根脚本继续提供开发入口。 [连接校验与工作区语义][doot-opencode] · [桌面构建脚本][doot-js]
+**目录搬迁之外的一项职责调整**是将 OpenCode 的服务地址校验交给 OpenCode 适配器：适配器经 `normalize_settings` 返回归一化后的连接配置，经 `workspace_binding` 声明本地或远端工作目录语义，Runtime 据此创建线程。根 `package.json` 中属于桌面的依赖已归入桌面包，根脚本继续提供开发入口。 [连接校验与工作区语义][pamu-opencode] · [桌面构建脚本][pamu-js]
 
 ## 迁移记录
 
 推荐方案已按四步迁移落地：
 
 1. 提取 `provider-api` crate，保留 Provider ID、命令序列化与事件顺序。
-2. 各协议工作包连同依赖与回放迁入 `core/adapters/`；Claude 的 Rust 端与 Node 桥归入同一目录，构建入口为根 `package.json` 的 `build:claude`，Tauri 资源映射指向 `providers/claude-bridge.mjs`。 [协议回放][doot-tests] · [桌面打包规则][doot-bundle]
+2. 各协议工作包连同依赖与回放迁入 `core/adapters/`；Claude 的 Rust 端与 Node 桥归入同一目录，构建入口为根 `package.json` 的 `build:claude`，Tauri 资源映射指向 `providers/claude-bridge.mjs`。 [协议回放][pamu-tests] · [桌面打包规则][pamu-bundle]
 3. 内置装配与 ACP 启动声明迁入 `core/adapters/src/catalog.rs`，宿主只提供资源路径。遇到新的原生协议，新增一个协议工作包并在此注册。
 4. 协议专属的连接校验归入适配器并由 `core/adapters/opencode/tests/connection.rs` 覆盖，兼容已存储的 `ProviderSettings`。
 
@@ -101,7 +101,7 @@ Host 装配 `createLocalServices`，其中的 `ZCodeAgentProcessManager` 通过 
 
 桌面构建从 `apps/zcode-cli/packages/cli/dist` 取出同仓生成的 `zcode.cjs`，将它放入安装包的 `resources/glm`，由 Electron 自带的 Node 运行。CLI 发行包也能单独启动 Web 服务并调用同一个 Agent。 [CLI 产物暂存][z-agent-staging] · [桌面打包规则][z-desktop-build] · [CLI 发行入口][z-distribution]
 
-`apps/zcode-cli/packages/core` 执行模型请求，`packages/provider` 管理模型供应商、模型目录与选择。快照启用的 Agent 运行时只有 ZCode Agent（`glm`）。与 Doot 的多 Agent 接入可直接对照的是 T3 Code 的 Driver 契约。ZCode 的参照价值在于如何在多种宿主中复用应用服务、界面和同一个 Agent。 [Core 的模型调用][z-core] · [模型供应商接口][z-model-provider] · [启用的 Agent][z-enabled-agent] · [T3 Code 的 Driver 契约][t3-new-provider]
+`apps/zcode-cli/packages/core` 执行模型请求，`packages/provider` 管理模型供应商、模型目录与选择。快照启用的 Agent 运行时只有 ZCode Agent（`glm`）。与 Pamu 的多 Agent 接入可直接对照的是 T3 Code 的 Driver 契约。ZCode 的参照价值在于如何在多种宿主中复用应用服务、界面和同一个 Agent。 [Core 的模型调用][z-core] · [模型供应商接口][z-model-provider] · [启用的 Agent][z-enabled-agent] · [T3 Code 的 Driver 契约][t3-new-provider]
 
 ## Kettu 的两种宿主入口与协议驱动
 
@@ -111,7 +111,7 @@ Kettu 在同一棵 `src/` 下组织桌面主进程 `main/`、预加载桥 `prelo
 
 `agents/` 中的声明描述如何启动各家 Agent。`buildCatalog(null)` 在此提交收录 48 条内置声明，其中 45 条按默认协议共用 ACP Driver。另有 Claude SDK、Codex app-server 和 DeepSeek DSH 三个专用 Driver。这四个 Driver 都是 `agent-host/` 内的源码模块。Kettu 用 `opencode acp` 启动 OpenCode，用 `pi-acp` 连接 Pi。Pi 另有专属的 `pi/launcher.ts`，让 Pi 以 `-e` 加载扩展。 [内置清单][kettu-catalog] · [默认协议][kettu-default-protocol] · [四个协议实现][kettu-drivers] · [OpenCode 声明][kettu-opencode] · [Pi 声明][kettu-pi] · [Pi 启动脚本][kettu-pi-launcher]
 
-`AgentManager` 给进程型 Driver 传入已启动进程的传输通道，给宿主内运行的 Driver 提供受监管的 `spawn`。两者都返回供会话层使用的 `AgentConnection`。Claude Driver 在 Node 宿主内加载 SDK，每个原生会话启动一个 Claude CLI。Doot 的 Rust 宿主需要通过 stdio 调用加载 SDK 的 Node 桥，因此 Rust 适配器和桥应归入同一 Claude 目录，保留各自的构建入口。 [进程创建与监管][kettu-driver-lifecycle] · [Claude Driver][kettu-claude-driver] · [Doot 的 Rust 端][doot-claude] · [Doot 的 Node 桥][doot-bridge-build]
+`AgentManager` 给进程型 Driver 传入已启动进程的传输通道，给宿主内运行的 Driver 提供受监管的 `spawn`。两者都返回供会话层使用的 `AgentConnection`。Claude Driver 在 Node 宿主内加载 SDK，每个原生会话启动一个 Claude CLI。Pamu 的 Rust 宿主需要通过 stdio 调用加载 SDK 的 Node 桥，因此 Rust 适配器和桥应归入同一 Claude 目录，保留各自的构建入口。 [进程创建与监管][kettu-driver-lifecycle] · [Claude Driver][kettu-claude-driver] · [Pamu 的 Rust 端][pamu-claude] · [Pamu 的 Node 桥][pamu-bridge-build]
 
 ## 工程目录与工具约定
 
@@ -152,22 +152,22 @@ Kettu 在同一棵 `src/` 下组织桌面主进程 `main/`、预加载桥 `prelo
 [tauri-layout]: https://v2.tauri.app/start/project-structure/
 [vite-entry]: https://vite.dev/guide/#index-html-and-project-root
 [cargo-workspace]: https://doc.rust-lang.org/cargo/reference/workspaces.html#the-members-and-exclude-fields
-[doot-ipc]: ../../apps/desktop/src-tauri/src/ipc.rs
-[doot-host]: ../../apps/desktop/src-tauri/src/lib.rs
-[doot-runtime]: ../../core/src/lib.rs
-[doot-store]: ../../core/src/store.rs
-[doot-provider]: ../../core/provider-api/src/lib.rs
-[doot-claude]: ../../core/adapters/claude/src/lib.rs
-[doot-pi]: ../../core/adapters/pi/src/lib.rs
-[doot-bundle]: ../../apps/desktop/src-tauri/tauri.conf.json
-[doot-tests]: ../../core/src/tests.rs
-[doot-readme]: ../../README.md
-[doot-opencode]: ../../core/adapters/opencode/src/lib.rs
-[doot-js]: ../../package.json
-[doot-model]: ../../core/src/model.rs
-[doot-ui-types]: ../../core/bindings/index.ts
-[doot-bridge-build]: ../../core/adapters/claude/bridge/package.json
-[doot-acp]: ../../core/adapters/acp/src/lib.rs
+[pamu-ipc]: ../../apps/desktop/src-tauri/src/ipc.rs
+[pamu-host]: ../../apps/desktop/src-tauri/src/lib.rs
+[pamu-runtime]: ../../core/src/lib.rs
+[pamu-store]: ../../core/src/store.rs
+[pamu-provider]: ../../core/provider-api/src/lib.rs
+[pamu-claude]: ../../core/adapters/claude/src/lib.rs
+[pamu-pi]: ../../core/adapters/pi/src/lib.rs
+[pamu-bundle]: ../../apps/desktop/src-tauri/tauri.conf.json
+[pamu-tests]: ../../core/src/tests.rs
+[pamu-readme]: ../../README.md
+[pamu-opencode]: ../../core/adapters/opencode/src/lib.rs
+[pamu-js]: ../../package.json
+[pamu-model]: ../../core/src/model.rs
+[pamu-ui-types]: ../../core/bindings/index.ts
+[pamu-bridge-build]: ../../core/adapters/claude/bridge/package.json
+[pamu-acp]: ../../core/adapters/acp/src/lib.rs
 [kettu-revision]: https://github.com/KettuAI/Kettu/commit/63a7d8d14d4cdc86e07f10452ae67e813a2512aa
 [kettu-layout]: https://github.com/KettuAI/Kettu/blob/63a7d8d14d4cdc86e07f10452ae67e813a2512aa/AGENTS.md#L72-L88
 [kettu-workspace]: https://github.com/KettuAI/Kettu/blob/63a7d8d14d4cdc86e07f10452ae67e813a2512aa/pnpm-workspace.yaml#L1-L2

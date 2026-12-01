@@ -13,7 +13,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use tokio::sync::mpsc;
 
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderCatalog,
     ProviderDescription, ProviderDriverConfig, ProviderEvent, ProviderFuture, ProviderSession,
     ProviderSettings, ProviderStatus, SessionContext, WorkspaceBinding,

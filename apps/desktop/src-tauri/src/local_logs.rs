@@ -1,4 +1,4 @@
-//! Configures the official Tauri log writer and enforces Doot's local retention limits.
+//! Configures the official Tauri log writer and enforces Pamu's local retention limits.
 //! File logging can degrade to stderr without preventing startup.
 
 use std::{
@@ -9,13 +9,13 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use doot_agent_runtime::diagnostics::{self, LOG_TARGET, stage};
 use log::{LevelFilter, Log, Metadata, Record};
+use pamu_agent_runtime::diagnostics::{self, LOG_TARGET, stage};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_log::{Builder, FileOpenStrategy, RotationStrategy, Target, TargetKind};
 use uuid::Uuid;
 
-const LOG_NAME: &str = "doot";
+const LOG_NAME: &str = "pamu";
 const MAX_FILE_BYTES: u64 = 5 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 50 * 1024 * 1024;
 const ARCHIVE_COUNT: usize = 9;
@@ -42,7 +42,7 @@ struct LogContext {
 struct LogOutput(Arc<Mutex<Option<Box<dyn Log>>>>);
 
 impl Log for LogOutput {
-    // Rejects dependency logs and any record outside Doot's controlled stream.
+    // Rejects dependency logs and any record outside Pamu's controlled stream.
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
         metadata.target() == LOG_TARGET && metadata.level() <= log::Level::Info
     }
@@ -113,7 +113,7 @@ fn prepare_directory(path: &Path) -> io::Result<File> {
         .create(true)
         .truncate(false)
         .write(true)
-        .open(path.join("doot-log.lock"))?;
+        .open(path.join("pamu-log.lock"))?;
     lease.try_lock().map_err(io::Error::other)?;
     sweep(path, SystemTime::now(), true)?;
     Ok(lease)
@@ -257,24 +257,24 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let now = SystemTime::now();
         let old = now - RETENTION - Duration::from_secs(1);
-        for name in ["doot.log", "doot_old.log", "unrelated.log"] {
+        for name in ["pamu.log", "pamu_old.log", "unrelated.log"] {
             File::create(directory.path().join(name))
                 .unwrap()
                 .set_modified(old)
                 .unwrap();
         }
-        let fresh_rotated = File::create(directory.path().join("doot_fresh.log")).unwrap();
+        let fresh_rotated = File::create(directory.path().join("pamu_fresh.log")).unwrap();
         fresh_rotated.set_len(MAX_FILE_BYTES + 256).unwrap();
         fresh_rotated.set_modified(now).unwrap();
 
         sweep(directory.path(), now, false).unwrap();
-        assert!(directory.path().join("doot.log").exists());
+        assert!(directory.path().join("pamu.log").exists());
         assert!(directory.path().join("unrelated.log").exists());
-        assert!(directory.path().join("doot_fresh.log").exists());
-        assert!(!directory.path().join("doot_old.log").exists());
+        assert!(directory.path().join("pamu_fresh.log").exists());
+        assert!(!directory.path().join("pamu_old.log").exists());
 
         sweep(directory.path(), now, true).unwrap();
-        assert!(!directory.path().join("doot.log").exists());
+        assert!(!directory.path().join("pamu.log").exists());
     }
 
     /// Retains archives right at the ~50 MiB budget and prunes the oldest archive once exceeded.
@@ -284,7 +284,7 @@ mod tests {
         let now = SystemTime::now();
         let chunk = MAX_TOTAL_BYTES / 5;
         for index in 0..5 {
-            let file = File::create(directory.path().join(format!("doot_{index}.log"))).unwrap();
+            let file = File::create(directory.path().join(format!("pamu_{index}.log"))).unwrap();
             file.set_len(chunk).unwrap();
             file.set_modified(now - Duration::from_secs((10 - index) as u64))
                 .unwrap();
@@ -292,16 +292,16 @@ mod tests {
 
         // At exact budget: all 5 archives remain.
         sweep(directory.path(), now, false).unwrap();
-        assert!(directory.path().join("doot_0.log").exists());
+        assert!(directory.path().join("pamu_0.log").exists());
 
-        // Pushing over the budget trims the oldest archive (`doot_0.log`) while keeping newer ones.
-        let active = File::create(directory.path().join("doot.log")).unwrap();
+        // Pushing over the budget trims the oldest archive (`pamu_0.log`) while keeping newer ones.
+        let active = File::create(directory.path().join("pamu.log")).unwrap();
         active.set_len(1024).unwrap();
         active.set_modified(now).unwrap();
 
         sweep(directory.path(), now, false).unwrap();
-        assert!(!directory.path().join("doot_0.log").exists());
-        assert!(directory.path().join("doot_4.log").exists());
-        assert!(directory.path().join("doot.log").exists());
+        assert!(!directory.path().join("pamu_0.log").exists());
+        assert!(directory.path().join("pamu_4.log").exists());
+        assert!(directory.path().join("pamu.log").exists());
     }
 }

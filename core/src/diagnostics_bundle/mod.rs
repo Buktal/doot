@@ -536,7 +536,7 @@ fn build_preview(
     })
 }
 
-/// Formats `doot-diagnostics-v<version>-<YYYYMMDD-HHMMSSZ>.zip` using shared UTC calendar formatting.
+/// Formats `pamu-diagnostics-v<version>-<YYYYMMDD-HHMMSSZ>.zip` using shared UTC calendar formatting.
 pub fn format_suggested_file_name(app_version: &str, generated_at_ms: u64) -> String {
     let clean_version: String = app_version
         .chars()
@@ -554,7 +554,7 @@ pub fn format_suggested_file_name(app_version: &str, generated_at_ms: u64) -> St
         clean_version.as_str()
     };
     let timestamp = format_utc_compact_timestamp(generated_at_ms / 1000);
-    format!("doot-diagnostics-v{version}-{timestamp}.zip")
+    format!("pamu-diagnostics-v{version}-{timestamp}.zip")
 }
 
 #[cfg(test)]

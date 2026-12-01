@@ -4,7 +4,7 @@
  * at prompt start so downstream CLIs receive native slash commands without breaking prefix text.
  */
 
-import type { SlashCommandSource } from "@doot/contracts";
+import type { SlashCommandSource } from "@pamu/contracts";
 import {
   $applyNodeReplacement,
   $getRoot,

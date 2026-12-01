@@ -1,5 +1,5 @@
 // Turn state machine: start/finish events, text/reasoning block accumulation, tool tracking, and delta deduplication.
-import type { ProviderFailure } from "@doot/contracts";
+import type { ProviderFailure } from "@pamu/contracts";
 import { dismissRequests, emit, runtime } from "./state";
 import type { StreamBlockState, TrackedToolCall } from "./structured";
 
@@ -23,7 +23,7 @@ export type Turn = {
   toolCalls: Map<string, TrackedToolCall>;
 };
 
-// Creates a fresh turn state container keyed by the Doot turn ID.
+// Creates a fresh turn state container keyed by the Pamu turn ID.
 export function createTurn(id: string): Turn {
   return {
     id,

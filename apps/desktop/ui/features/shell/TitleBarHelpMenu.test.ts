@@ -87,7 +87,7 @@ describe("TitleBarHelpMenu", () => {
     expect(zhHtml).toContain('data-testid="help-menu-open-log-dir"');
     expect(zhHtml).toContain("打开日志目录");
     expect(zhHtml).toContain('data-testid="help-menu-about"');
-    expect(zhHtml).toContain("关于 Doot");
+    expect(zhHtml).toContain("关于 Pamu");
     expect(zhHtml).not.toContain(
       'data-testid="help-menu-open-log-dir" aria-disabled="true"',
     );
@@ -116,7 +116,7 @@ describe("TitleBarHelpMenu", () => {
     expect(enDisabledHtml).toContain("Export diagnostic bundle");
     expect(enDisabledHtml).toContain("Check for updates");
     expect(enDisabledHtml).toContain("Open log folder");
-    expect(enDisabledHtml).toContain("About Doot");
+    expect(enDisabledHtml).toContain("About Pamu");
     expect(enDisabledHtml).toContain('aria-disabled="true"');
   });
 

@@ -4,7 +4,7 @@
  * `ExitPendingWorkSummary` (desktop quit & auto-update confirmation dialogs).
  */
 
-import type { UnsavedFileBufferSummary } from "@doot/contracts";
+import type { UnsavedFileBufferSummary } from "@pamu/contracts";
 import { cva } from "class-variance-authority";
 import { FilePenLine } from "lucide-react";
 import { useTranslation } from "react-i18next";

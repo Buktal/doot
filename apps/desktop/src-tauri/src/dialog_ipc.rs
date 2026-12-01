@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use doot_agent_runtime::{CommandFailureCode, diagnostics::stage};
+use pamu_agent_runtime::{CommandFailureCode, diagnostics::stage};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::sync::oneshot;
 
@@ -155,8 +155,8 @@ mod tests {
     /// Verifies local filesystem selections convert to strings while non-path URLs are ignored.
     #[test]
     fn converts_local_file_paths_and_ignores_url_selections() {
-        let local = FilePath::Path(PathBuf::from("doot-demo.exe"));
-        assert_eq!(file_path_to_string(local), Some("doot-demo.exe".into()));
+        let local = FilePath::Path(PathBuf::from("pamu-demo.exe"));
+        assert_eq!(file_path_to_string(local), Some("pamu-demo.exe".into()));
 
         let url = FilePath::Url(tauri::Url::parse("https://example.com/file.txt").unwrap());
         assert_eq!(file_path_to_string(url), None);

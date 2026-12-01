@@ -5,7 +5,7 @@
  * and headless Lexical `SlashCommandNode` atomic serialization preserving verbatim `/<cmd> [args]`.
  */
 import { describe, expect, test } from "bun:test";
-import type { SlashCommandInfo } from "@doot/contracts";
+import type { SlashCommandInfo } from "@pamu/contracts";
 import {
   $createParagraphNode,
   $createTextNode,
@@ -67,7 +67,7 @@ describe("slashCommandHelpers trigger, Chinese normalization, and suppression", 
   test("suppresses slash popup during programmatic hydration and undo/redo history navigation", () => {
     expect(
       isSlashPopupSuppressedByUpdateTags(
-        new Set(["doot-composer-programmatic"]),
+        new Set(["pamu-composer-programmatic"]),
       ),
     ).toBe(true);
     expect(isSlashPopupSuppressedByUpdateTags(new Set(["historic"]))).toBe(
@@ -77,7 +77,7 @@ describe("slashCommandHelpers trigger, Chinese normalization, and suppression", 
       true,
     );
     expect(
-      isSlashPopupSuppressedByUpdateTags(new Set(["doot-composer-history"])),
+      isSlashPopupSuppressedByUpdateTags(new Set(["pamu-composer-history"])),
     ).toBe(true);
     expect(isSlashPopupSuppressedByUpdateTags(new Set())).toBe(false);
   });

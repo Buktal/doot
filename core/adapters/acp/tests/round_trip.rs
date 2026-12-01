@@ -9,21 +9,21 @@ use std::{
     time::Duration,
 };
 
-use doot_adapter_acp::AcpAdapter;
-use doot_agent_runtime::{
+use pamu_adapter_acp::AcpAdapter;
+use pamu_agent_runtime::{
     AgentRuntime,
     model::{
         CreateThread, InteractionReply, StageAttachmentInput, ThreadChange, TurnAttachmentDelivery,
         TurnAttachmentMeta, TurnAttachmentSource, TurnInput, TurnItem,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     AcpInstanceConfig, AcpSourceKind, FailureCategory, PermissionMode, PlanStepStatus,
     ProviderAccentColor, ProviderAdapter, ProviderDriverConfig, ProviderInstanceResolver,
     ProviderSettings, ResolvedProviderInstance, ResolvedRuntimeContext, ToolCallStatus, ToolKind,
     TurnStatus,
 };
-use doot_runtime_testing::{
+use pamu_runtime_testing::{
     crash_scenarios, next_change, protocol_round_trip, reopen_runtime_with_resolver, send_complete,
 };
 use tokio::time::timeout;
@@ -493,7 +493,7 @@ async fn acp_negotiates_image_capability_and_degrades_when_unsupported() {
     let pdf_path = folder.path().join("doc.pdf");
     std::fs::write(&pdf_path, b"%PDF-1.4\n<< /Type /Page >>\n").unwrap();
 
-    let to_meta = |s: &doot_agent_runtime::model::StagedAttachment| TurnAttachmentMeta {
+    let to_meta = |s: &pamu_agent_runtime::model::StagedAttachment| TurnAttachmentMeta {
         id: s.id.clone(),
         file_name: s.file_name.clone(),
         mime_type: s.mime_type.clone(),

@@ -5,7 +5,7 @@
  * and read-only external package manager manual update guidance.
  */
 
-import type { InstallPlan, InstallTaskSummary } from "@doot/contracts";
+import type { InstallPlan, InstallTaskSummary } from "@pamu/contracts";
 import {
   AlertCircle,
   AlertTriangle,

@@ -8,7 +8,7 @@ import type {
   StreamMessage,
   ThreadSnapshot,
   TurnItemDetail,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { extractErrorMessage, upsertLruRecord } from "@/lib/utils";

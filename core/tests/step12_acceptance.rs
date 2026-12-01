@@ -22,7 +22,7 @@ use std::{
     time::Duration,
 };
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, DEFAULT_HISTORY_QUOTA_BYTES, INTERRUPTED_UNSTARTED_BY_EXIT_REASON,
     INTERRUPTED_UNSTARTED_BY_RESTART_REASON, MAX_TURN_ATTACHMENTS,
     MAX_TURN_ATTACHMENTS_TOTAL_BYTES, OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, RuntimeError,
@@ -34,7 +34,7 @@ use doot_agent_runtime::{
         TurnInput, TurnStatus, WorkspaceReference, WorkspaceReferenceIssue, WorkspaceReferenceKind,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
     SessionContext,
 };
@@ -238,7 +238,7 @@ impl ProviderAdapter for Step12FixtureAdapter {
 }
 
 /// Converts a `StagedAttachment` into a `TurnAttachmentMeta` suitable for `TurnInput`.
-fn staged_to_meta(staged: &doot_agent_runtime::model::StagedAttachment) -> TurnAttachmentMeta {
+fn staged_to_meta(staged: &pamu_agent_runtime::model::StagedAttachment) -> TurnAttachmentMeta {
     TurnAttachmentMeta {
         id: staged.id.clone(),
         file_name: staged.file_name.clone(),
@@ -389,7 +389,7 @@ async fn step12_attachments_four_class_acceptance_matrix() {
         .unwrap_err();
     assert!(matches!(
         err,
-        RuntimeError::Attachment(doot_agent_runtime::AttachmentError::Invalid(_))
+        RuntimeError::Attachment(pamu_agent_runtime::AttachmentError::Invalid(_))
     ));
     fs::write(&retry_file, "now readable").unwrap();
     let recovered_stage = runtime
@@ -443,7 +443,7 @@ async fn step12_attachments_four_class_acceptance_matrix() {
             )
             .await,
         Err(RuntimeError::Attachment(
-            doot_agent_runtime::AttachmentError::CountLimitExceeded
+            pamu_agent_runtime::AttachmentError::CountLimitExceeded
         ))
     ));
     let exact_8_turn = Uuid::new_v4();
@@ -521,7 +521,7 @@ async fn step12_attachments_four_class_acceptance_matrix() {
             )
             .await,
         Err(RuntimeError::Attachment(
-            doot_agent_runtime::AttachmentError::SizeLimitExceeded
+            pamu_agent_runtime::AttachmentError::SizeLimitExceeded
         ))
     ));
     runtime.cancel_staged_attachment(&s_1b.id).await.unwrap();
@@ -639,7 +639,7 @@ async fn step12_attachments_four_class_acceptance_matrix() {
         )
         .await,
         Err(RuntimeError::Storage(
-            doot_agent_runtime::StorageError::QuotaExceeded
+            pamu_agent_runtime::StorageError::QuotaExceeded
         ))
     ));
 
@@ -826,7 +826,7 @@ async fn step12_invalid_references_four_class_acceptance_matrix() {
             )
             .await,
         Err(RuntimeError::WorkspaceFile(
-            doot_agent_runtime::WorkspaceFileError::InvalidReference
+            pamu_agent_runtime::WorkspaceFileError::InvalidReference
         ))
     ));
 

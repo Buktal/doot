@@ -7,11 +7,11 @@ use reqwest::Method;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use doot_adapter_support::{
+use pamu_adapter_support::{
     attachments::{append_attachment_paths, read_inline_image_base64},
     turn::NativeOutcome,
 };
-use doot_provider_api::{InteractionRequest, ProviderEvent, TurnInput};
+use pamu_provider_api::{InteractionRequest, ProviderEvent, TurnInput};
 
 use super::{ReasoningTrack, Session};
 use crate::{
@@ -252,7 +252,7 @@ impl Session {
     /// Registers a pending interaction on the active turn and emits `InteractionOpened` once per native ID.
     async fn open_interaction(
         &mut self,
-        interaction: doot_provider_api::Interaction,
+        interaction: pamu_provider_api::Interaction,
         pending: PendingRequest,
     ) -> Result<(), String> {
         let turn = self.turn.as_mut().expect("active turn");

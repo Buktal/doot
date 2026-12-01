@@ -10,7 +10,7 @@ import {
   type ReconciledTurn,
   type ThreadSnapshot,
   type TurnStatus,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { getActiveTurn } from "@/agent/projection";
 
 export {
@@ -22,7 +22,7 @@ export {
 
 /** Safe continuation prompt modeled on T3 Code's RestartContinuation.ts::CONTINUE_PROMPT. */
 export const RESTART_CONTINUATION_PROMPT =
-  "Continue where you left off. Your last turn was cut short when Doot exited or restarted, so a command or other action it started may have finished or may still be running. Before repeating anything that changes state, verify whether it already took effect; if you cannot tell, say so instead of repeating it.";
+  "Continue where you left off. Your last turn was cut short when Pamu exited or restarted, so a command or other action it started may have finished or may still be running. Before repeating anything that changes state, verify whether it already took effect; if you cannot tell, say so instead of repeating it.";
 
 export interface ThreadRecoveryBannerModel {
   turnId: string;
@@ -58,7 +58,7 @@ export function isUnstartedInterruption(error: string | null): boolean {
   );
 }
 
-// Determines whether an interruption error string came from Doot shutdown or restart reconciliation.
+// Determines whether an interruption error string came from Pamu shutdown or restart reconciliation.
 export function isExitOrRestartInterruption(error: string | null): boolean {
   return interruptedReasonKey(error) !== null;
 }

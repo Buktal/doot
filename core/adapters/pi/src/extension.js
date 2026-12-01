@@ -1,10 +1,10 @@
-// Embedded Pi approval extension enforcing Doot's four PermissionMode tiers
+// Embedded Pi approval extension enforcing Pamu's four PermissionMode tiers
 // (`read_only`, `ask`, `auto_edit`, `full_access`) with symlink-safe workspace boundary checks.
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-const PERMISSION_MODE_ENV = "DOOT_PI_PERMISSION_MODE";
-const WORKSPACE_ROOT_ENV = "DOOT_PI_WORKSPACE";
+const PERMISSION_MODE_ENV = "PAMU_PI_PERMISSION_MODE";
+const WORKSPACE_ROOT_ENV = "PAMU_PI_WORKSPACE";
 const MAX_SYMLINK_HOPS = 40;
 const MAX_INPUT_PREVIEW_CHARS = 4000;
 
@@ -39,7 +39,7 @@ const SINGLE_PATH_KEYS = [
 ];
 const MULTI_PATH_KEYS = ["paths", "files", "file_paths", "filePaths"];
 
-// Reads the immutable permission mode injected by Doot, failing closed to `ask` if unset.
+// Reads the immutable permission mode injected by Pamu, failing closed to `ask` if unset.
 function resolvePermissionMode() {
   const raw = (process.env[PERMISSION_MODE_ENV] || "").trim().toLowerCase();
   if (
@@ -200,7 +200,7 @@ function areAllTargetsWithinWorkspace(workspaceDir, input) {
   );
 }
 
-// Registers the Pi `tool_call` hook enforcing Doot's four permission modes.
+// Registers the Pi `tool_call` hook enforcing Pamu's four permission modes.
 export default function activate(pi) {
   const mode = resolvePermissionMode();
 
@@ -217,7 +217,7 @@ export default function activate(pi) {
     if (mode === "read_only") {
       return {
         block: true,
-        reason: "Blocked by Doot Read-Only permission mode.",
+        reason: "Blocked by Pamu Read-Only permission mode.",
       };
     }
     if (mode === "auto_edit" && FILE_EDIT_TOOLS.has(toolName)) {
@@ -239,7 +239,7 @@ export default function activate(pi) {
     if (!approved) {
       return {
         block: true,
-        reason: "The user declined this tool call in Doot.",
+        reason: "The user declined this tool call in Pamu.",
       };
     }
   });

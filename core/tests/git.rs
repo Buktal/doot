@@ -1,4 +1,4 @@
-//! Black-box integration tests for Doot's local Git CLI service, 8 MiB diff cap,
+//! Black-box integration tests for Pamu's local Git CLI service, 8 MiB diff cap,
 //! mixed staged/unstaged commit semantics, branch conflict diagnostics, Write Lease
 //! mutual exclusion, and debounced `.git` metadata watcher.
 
@@ -6,7 +6,7 @@ mod common;
 
 use std::{collections::HashMap, fs, path::Path, process::Command, sync::Arc, time::Duration};
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy,
     RuntimeError, RuntimeOptions,
     model::{
@@ -15,7 +15,7 @@ use doot_agent_runtime::{
         ProviderCapabilities, ProviderDescription, ProviderSettings, ProviderStatus,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
     SessionContext,
 };
@@ -45,8 +45,8 @@ fn run_git(dir: &Path, args: &[&str]) -> String {
 /// Initializes a test Git repository with local `user.name`, `user.email`, and disabled autocrlf.
 fn init_repo(dir: &Path) {
     run_git(dir, &["init", "-b", "main"]);
-    run_git(dir, &["config", "user.name", "Doot Tester"]);
-    run_git(dir, &["config", "user.email", "tester@doot.local"]);
+    run_git(dir, &["config", "user.name", "Pamu Tester"]);
+    run_git(dir, &["config", "user.email", "tester@pamu.local"]);
     run_git(dir, &["config", "core.autocrlf", "false"]);
 }
 
@@ -137,7 +137,7 @@ impl ProviderAdapter for HoldingLeaseAdapter {
                             let _ = evt_tx
                                 .send(ProviderEvent::TurnFinished {
                                     turn_id,
-                                    status: doot_agent_runtime::model::TurnStatus::Completed,
+                                    status: pamu_agent_runtime::model::TurnStatus::Completed,
                                     error: None,
                                     failure: None,
                                 })
@@ -340,7 +340,7 @@ async fn diff_enforces_exact_8mib_cap_truncation_binary_and_path_guards() {
         assert!(
             matches!(
                 err,
-                RuntimeError::Git(doot_agent_runtime::GitError::InvalidPath(_))
+                RuntimeError::Git(pamu_agent_runtime::GitError::InvalidPath(_))
             ),
             "expected GitInvalidPath for {bad}, got {err:?}"
         );
@@ -431,7 +431,7 @@ async fn mixed_staged_and_unstaged_commits_preserve_unselected_work() {
         .unwrap_err();
     assert!(matches!(
         empty_err,
-        RuntimeError::Git(doot_agent_runtime::GitError::EmptyCommitMessage)
+        RuntimeError::Git(pamu_agent_runtime::GitError::EmptyCommitMessage)
     ));
 
     // 1. stagedOnly subset commit of ONLY `a.txt`:
@@ -716,13 +716,13 @@ async fn active_agent_write_lease_blocks_git_writes_while_allowing_reads() {
     let branches = runtime.git_list_branches(ws.id).await.unwrap();
     assert!(branches.available);
 
-    // All Git writes must immediately fail with `RuntimeError::Git(doot_agent_runtime::GitError::WriteLeaseBusy)`.
+    // All Git writes must immediately fail with `RuntimeError::Git(pamu_agent_runtime::GitError::WriteLeaseBusy)`.
     assert!(matches!(
         runtime
             .git_stage_files(ws.id, vec!["file.txt".into()])
             .await,
         Err(RuntimeError::Git(
-            doot_agent_runtime::GitError::WriteLeaseBusy
+            pamu_agent_runtime::GitError::WriteLeaseBusy
         ))
     ));
     assert!(matches!(
@@ -730,7 +730,7 @@ async fn active_agent_write_lease_blocks_git_writes_while_allowing_reads() {
             .git_unstage_files(ws.id, vec!["file.txt".into()])
             .await,
         Err(RuntimeError::Git(
-            doot_agent_runtime::GitError::WriteLeaseBusy
+            pamu_agent_runtime::GitError::WriteLeaseBusy
         ))
     ));
     assert!(matches!(
@@ -743,13 +743,13 @@ async fn active_agent_write_lease_blocks_git_writes_while_allowing_reads() {
             })
             .await,
         Err(RuntimeError::Git(
-            doot_agent_runtime::GitError::WriteLeaseBusy
+            pamu_agent_runtime::GitError::WriteLeaseBusy
         ))
     ));
     assert!(matches!(
         runtime.git_switch_branch(ws.id, "main".into()).await,
         Err(RuntimeError::Git(
-            doot_agent_runtime::GitError::WriteLeaseBusy
+            pamu_agent_runtime::GitError::WriteLeaseBusy
         ))
     ));
     assert!(matches!(
@@ -757,14 +757,14 @@ async fn active_agent_write_lease_blocks_git_writes_while_allowing_reads() {
             .git_create_branch(ws.id, "blocked-branch".into(), None)
             .await,
         Err(RuntimeError::Git(
-            doot_agent_runtime::GitError::WriteLeaseBusy
+            pamu_agent_runtime::GitError::WriteLeaseBusy
         ))
     ));
 
     // Releasing the turn frees the lease and restores Git writes.
     adapter.release(turn_id).await;
     let terminal = common::wait_turn_terminal(&runtime, thread.id, turn_id).await;
-    assert_eq!(terminal, doot_agent_runtime::model::TurnStatus::Completed);
+    assert_eq!(terminal, pamu_agent_runtime::model::TurnStatus::Completed);
     assert!(!runtime.is_workspace_write_lease_busy(ws.id).await.unwrap());
 
     let staged = runtime
@@ -780,7 +780,7 @@ async fn metadata_watcher_emits_branch_change_within_debounce_window() {
     let db_dir = tempfile::tempdir().unwrap();
     let repo_dir = tempfile::tempdir().unwrap();
     init_repo(repo_dir.path());
-    fs::write(repo_dir.path().join("README.md"), "# Doot\n").unwrap();
+    fs::write(repo_dir.path().join("README.md"), "# Pamu\n").unwrap();
     run_git(repo_dir.path(), &["add", "."]);
     run_git(repo_dir.path(), &["commit", "-m", "initial"]);
 
@@ -1056,13 +1056,13 @@ async fn active_agent_write_lease_blocks_git_writes_across_sibling_repo_workspac
             .git_stage_files(lib_ws.id, vec!["lib.txt".into()])
             .await,
         Err(RuntimeError::Git(
-            doot_agent_runtime::GitError::WriteLeaseBusy
+            pamu_agent_runtime::GitError::WriteLeaseBusy
         ))
     ));
     assert!(matches!(
         runtime.git_switch_branch(root_ws.id, "main".into()).await,
         Err(RuntimeError::Git(
-            doot_agent_runtime::GitError::WriteLeaseBusy
+            pamu_agent_runtime::GitError::WriteLeaseBusy
         ))
     ));
 
@@ -1074,7 +1074,7 @@ async fn active_agent_write_lease_blocks_git_writes_across_sibling_repo_workspac
     )
     .await
     .unwrap();
-    assert_eq!(terminal, doot_agent_runtime::model::TurnStatus::Completed);
+    assert_eq!(terminal, pamu_agent_runtime::model::TurnStatus::Completed);
     assert!(
         !runtime
             .is_workspace_write_lease_busy(lib_ws.id)

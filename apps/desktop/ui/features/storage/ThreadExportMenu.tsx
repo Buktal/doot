@@ -3,7 +3,7 @@
  * Used across the thread title bar, archived banner, quota read-only dock, and archive management rows.
  */
 
-import type { Thread } from "@doot/contracts";
+import type { Thread } from "@pamu/contracts";
 import { Download, FileCode2, FileText } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";

@@ -7,7 +7,7 @@ import type {
   HistoryPageDirection,
   ThreadHistoryPage,
   ThreadSnapshot,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { extractErrorMessage } from "@/lib/utils";
 import {
   appendHistoryPage,

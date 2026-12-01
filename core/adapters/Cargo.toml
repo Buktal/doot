@@ -1,22 +1,22 @@
 [package]
-name = "doot-adapters"
+name = "pamu-adapters"
 version = "0.1.0"
 edition = "2024"
 publish = false
 
 # Built-in adapter assembly crate: centralizes provider selection and ACP launch declarations; the host only supplies resource paths.
 [dependencies]
-doot-adapter-acp = { path = "acp" }
-doot-adapter-antigravity = { path = "antigravity" }
-doot-adapter-claude = { path = "claude" }
-doot-adapter-codex = { path = "codex" }
-doot-adapter-opencode = { path = "opencode" }
-doot-adapter-pi = { path = "pi" }
-doot-adapter-support = { path = "support" }
-doot-provider-api = { path = "../provider-api" }
+pamu-adapter-acp = { path = "acp" }
+pamu-adapter-antigravity = { path = "antigravity" }
+pamu-adapter-claude = { path = "claude" }
+pamu-adapter-codex = { path = "codex" }
+pamu-adapter-opencode = { path = "opencode" }
+pamu-adapter-pi = { path = "pi" }
+pamu-adapter-support = { path = "support" }
+pamu-provider-api = { path = "../provider-api" }
 
 [dev-dependencies]
-doot-agent-runtime = { path = ".." }
-doot-runtime-testing = { path = "../testing" }
+pamu-agent-runtime = { path = ".." }
+pamu-runtime-testing = { path = "../testing" }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt"] }

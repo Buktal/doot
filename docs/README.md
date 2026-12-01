@@ -1,8 +1,8 @@
-# Doot 技术文档
+# Pamu 技术文档
 
 ## 架构
 
-- [Doot 目标架构](architecture/overview.md)
+- [Pamu 目标架构](architecture/overview.md)
 - [Agent Runtime 的 Provider 接入设计](architecture/agent-runtime.md)
 - [桌面 UI 层架构](architecture/ui-layer.md)
 - [ADR 0001 · Agent CLI 发现优先与受控应用内安装](adr/0001-use-user-agent-cli.md)
@@ -26,10 +26,10 @@
 
 - [参考项目能力地图](research/capabilities/README.md)（T3Code / ZCode / Kettu / LoopForge，按项目分目录、按能力域切分）
 - [能力地图完备性审计](research/capabilities-completeness-audit.md)（2026-11-20，含逐平台差距清单与矩阵修正项）
-- [Doot 桌面实施顺序的依据](research/desktop-lifecycle-capabilities.md)
-- [Doot 桌面应用、Agent Runtime 与 Provider 的布局方案](research/desktop-runtime-layout.md)
+- [Pamu 桌面实施顺序的依据](research/desktop-lifecycle-capabilities.md)
+- [Pamu 桌面应用、Agent Runtime 与 Provider 的布局方案](research/desktop-runtime-layout.md)
 - [AI 编码客户端前端依赖调研](research/frontend-stack-survey.md)
-- [Doot 前端依赖最终选型](research/frontend-stack-selections.md)
+- [Pamu 前端依赖最终选型](research/frontend-stack-selections.md)
 - [Tauri 2 能力调研](research/tauri-2.md)
 - [第 02 步日志与 SQLite 依赖调研](research/stage-02-logging-and-sqlite.md)
 - [桌面打包与 CI 审计](research/desktop-packaging-and-ci-audit.md)
@@ -45,4 +45,4 @@
 
 ## 规划
 
-- [Doot 桌面端实施顺序](ROADMAP.md)
+- [Pamu 桌面端实施顺序](ROADMAP.md)

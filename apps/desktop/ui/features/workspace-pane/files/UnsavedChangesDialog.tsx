@@ -3,7 +3,7 @@
  * switching away from a workspace with unsaved buffers, or removing a workspace holding unsaved edits.
  */
 
-import type { UnsavedFileBufferSummary } from "@doot/contracts";
+import type { UnsavedFileBufferSummary } from "@pamu/contracts";
 import { AlertTriangle, Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";

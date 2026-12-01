@@ -10,13 +10,13 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use doot_adapter_support::{
+use pamu_adapter_support::{
     attachments::{append_attachment_paths, read_inline_image_base64},
     failure::build_provider_failure,
     session,
     turn::{NativeOutcome, TurnDriver},
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     InteractionReply, PermissionMode, ProviderCommand, ProviderEvent, ProviderFailure, ToolKind,
     TurnInput,
 };
@@ -52,7 +52,7 @@ struct Turn {
     last_failure: Option<ProviderFailure>,
 }
 
-/// Stateful JSON-RPC session multiplexing Doot commands against `codex app-server` notifications.
+/// Stateful JSON-RPC session multiplexing Pamu commands against `codex app-server` notifications.
 pub(crate) struct Session {
     pub(crate) peer: Peer,
     workspace: PathBuf,
@@ -252,7 +252,7 @@ impl Session {
         let Some((interaction, pending)) = interaction::decode(id.clone(), method, params) else {
             return self.peer.reject(id).await;
         };
-        let request = doot_provider_api::InteractionRequest {
+        let request = pamu_provider_api::InteractionRequest {
             id: Uuid::new_v4(),
             turn_id: turn.driver.id(),
             interaction,
@@ -674,7 +674,7 @@ fn build_codex_turn_input(input: &TurnInput) -> Vec<Value> {
     items
 }
 
-/// Maps a Doot `PermissionMode` to Codex app-server's per-turn `(approvalPolicy, sandboxPolicy)` pair.
+/// Maps a Pamu `PermissionMode` to Codex app-server's per-turn `(approvalPolicy, sandboxPolicy)` pair.
 fn codex_turn_policy(mode: PermissionMode) -> (Value, Value) {
     match mode {
         PermissionMode::ReadOnly => (json!("untrusted"), json!({ "type": "readOnly" })),

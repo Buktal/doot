@@ -12,7 +12,7 @@ import {
   type ProviderDriverKind,
   type ProviderInstanceConfig,
   type ProviderSettings,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { getInstanceExecutablePath } from "@/agent/shell";
 
 export { MAX_PROVIDER_INSTANCES };

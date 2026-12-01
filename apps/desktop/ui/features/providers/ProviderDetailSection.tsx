@@ -8,7 +8,7 @@ import type {
   ProviderAccentColor,
   ProviderInstanceConfig,
   UpdateProviderInstanceInput,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { Star, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";

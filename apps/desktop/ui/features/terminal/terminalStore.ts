@@ -8,7 +8,7 @@ import type {
   CreateTerminalInput,
   TerminalSessionInfo,
   Workspace,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import {
   clearTerminal,
@@ -25,7 +25,7 @@ export const DEFAULT_TERMINAL_DRAWER_SIZE = 32;
 export const MIN_TERMINAL_DRAWER_SIZE = 18;
 export const MAX_TERMINAL_DRAWER_SIZE = 70;
 
-const TERMINAL_DRAWER_STORAGE_KEY = "doot.terminalDrawerState.v1";
+const TERMINAL_DRAWER_STORAGE_KEY = "pamu.terminalDrawerState.v1";
 
 export type TerminalWorkspaceRef = Pick<Workspace, "id" | "name">;
 

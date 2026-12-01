@@ -137,7 +137,7 @@ pub(crate) fn sanitize_export_file_name(
     let cleaned = stem.trim_matches(['-', '.', ' ']);
     if cleaned.is_empty() {
         let short_id = &thread_id.to_string()[..8];
-        format!("doot-thread-{short_id}.{ext}")
+        format!("pamu-thread-{short_id}.{ext}")
     } else {
         format!("{cleaned}.{ext}")
     }

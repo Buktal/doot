@@ -1,5 +1,5 @@
 /**
- * Single source of truth for Doot's semantic color tokens, surface roles, and UI typography scale.
+ * Single source of truth for Pamu's semantic color tokens, surface roles, and UI typography scale.
  * Directly modeled on ZCode's Zai Light and Zai Dark neutral comfort themes.
  */
 @import "tailwindcss";
@@ -426,30 +426,30 @@ body {
 }
 
 /* Numeric developer typography and scroll shadows bound solely to App.css tokens. */
-.doot-code-body {
+.pamu-code-body {
   font-size: var(--code-font-size);
   line-height: var(--code-line-height);
 }
 
-.doot-terminal-body {
+.pamu-terminal-body {
   font-size: var(--terminal-font-size);
   line-height: var(--terminal-line-height);
 }
 
 /* Integrated xterm.js viewport container layout bound strictly to semantic terminal surface tokens. */
-.doot-xterm-host .xterm {
+.pamu-xterm-host .xterm {
   height: 100%;
   padding: 6px 10px;
 }
 
-.doot-xterm-host .xterm-viewport {
+.pamu-xterm-host .xterm-viewport {
   background-color: var(--terminal-bg);
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
 
 /* Semantic surface tokens inherited into @pierre/diffs shadow DOM code and diff viewers. */
-.doot-code-view-surface {
+.pamu-code-view-surface {
   --code-background: var(--background);
   --code-foreground: var(--foreground);
   --code-border: var(--border-subtle);
@@ -472,22 +472,22 @@ body {
 }
 
 /* Disable native scroll anchoring on the virtualized timeline so streaming height growth never hijacks reading position. */
-.doot-timeline-scroll {
+.pamu-timeline-scroll {
   overflow-anchor: none;
 }
 
 /* Non-destructive Mod+F highlights painted over mounted Streamdown/Shiki Markdown via CSS Custom Highlight API. */
-::highlight(doot-find-match) {
+::highlight(pamu-find-match) {
   background-color: var(--find-highlight);
   color: var(--foreground);
 }
 
-::highlight(doot-find-match-active) {
+::highlight(pamu-find-match-active) {
   background-color: var(--find-highlight-active);
   color: var(--foreground);
 }
 
-@keyframes doot-shimmer {
+@keyframes pamu-shimmer {
   0% {
     background-position: 100% 0;
   }
@@ -497,7 +497,7 @@ body {
 }
 
 /* Subtle shimmer sweep for running tool rows and active activity groups without per-row spinners. */
-.doot-shimmer-text {
+.pamu-shimmer-text {
   background-image: linear-gradient(
     90deg,
     var(--muted-foreground) 0%,
@@ -510,11 +510,11 @@ body {
   background-clip: text;
   -webkit-background-clip: text;
   color: transparent;
-  animation: doot-shimmer 2.2s linear infinite;
+  animation: pamu-shimmer 2.2s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .doot-shimmer-text {
+  .pamu-shimmer-text {
     animation: none;
     background-image: none;
     color: var(--muted-foreground);
@@ -522,7 +522,7 @@ body {
 }
 
 /* Soft vertical fade mask on expanded scrollable activity group lists. */
-.doot-activity-scroll-mask {
+.pamu-activity-scroll-mask {
   mask-image: linear-gradient(
     to bottom,
     transparent 0,
@@ -539,31 +539,31 @@ body {
   );
 }
 
-.doot-table-shadow-left {
+.pamu-table-shadow-left {
   box-shadow: var(--table-edge-shadow-left);
 }
 
-.doot-table-shadow-right {
+.pamu-table-shadow-right {
   box-shadow: var(--table-edge-shadow-right);
 }
 
-.doot-markdown .katex-display {
+.pamu-markdown .katex-display {
   margin: 0.75rem 0;
   overflow-x: auto;
   overflow-y: hidden;
   padding: 0.25rem 0;
 }
 
-.doot-markdown .katex {
+.pamu-markdown .katex {
   font-size: 1em;
 }
 
 /* ZCode-inspired semantic gradient fill for the discrete reasoning effort slider. */
-.doot-effort-slider-fill {
+.pamu-effort-slider-fill {
   background-image: linear-gradient(90deg, var(--success) 0%, var(--info) 100%);
 }
 
-.doot-effort-slider-range::-webkit-slider-thumb {
+.pamu-effort-slider-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 24px;
@@ -573,7 +573,7 @@ body {
   cursor: pointer;
 }
 
-.doot-effort-slider-range::-moz-range-thumb {
+.pamu-effort-slider-range::-moz-range-thumb {
   width: 24px;
   height: 24px;
   border: 0;

@@ -281,7 +281,7 @@ impl AgentRuntime {
 mod tests {
     use std::{fs, path::Path, process::Command, sync::Arc, time::Duration};
 
-    use doot_provider_api::{
+    use pamu_provider_api::{
         PermissionMode, ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderCommand,
         ProviderDescription, ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings,
         ProviderStatus, SessionContext,

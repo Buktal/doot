@@ -138,7 +138,7 @@ export function AnsiOutputBox({
         onWheel={handleWheel}
         onScroll={handleScroll}
         data-testid="ansi-output-viewport"
-        className="doot-terminal-body m-0 max-h-[5lh] overflow-y-auto px-3 py-2 font-mono whitespace-pre-wrap break-words text-terminal-foreground"
+        className="pamu-terminal-body m-0 max-h-[5lh] overflow-y-auto px-3 py-2 font-mono whitespace-pre-wrap break-words text-terminal-foreground"
       >
         <AnsiRenderer linkify={false}>{text}</AnsiRenderer>
       </pre>

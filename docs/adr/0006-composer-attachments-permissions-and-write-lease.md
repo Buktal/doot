@@ -6,7 +6,7 @@
 
 因此决定在 Rust Runtime 层确立三项约束（底层逻辑对齐 T3Code，前端交互样式参照 ZCode 按此逻辑适配）：
 
-- **两阶段受管附件存储并入 1 GiB 历史存储配额**：文件选择、拖放、粘贴与超长剪贴板文本（≥ 15 KiB）统一经 Rust Runtime 异步接入 `Doot 用户数据目录/attachments/staged/`（`pending-*`，支持取消清理与失败重试，启动及周期清扫 1 小时残片与 24 小时未认领暂存），单次提交上限 8 个附件且合计 ≤ 50 MiB（低于此值的 Provider 原生上限提前提示并按能力降级为路径传递）。轮次提交时认领至 `attachments/<thread_id>/`，SQLite 仅存轻量附件元数据；**扩展 ADR 0005 的配额口径**，1 GiB `历史存储配额` 改为 `agent.sqlite3` 活跃页字节数与已认领 `attachments/` 目录字节数之和，线程硬删除时同步清理对应附件目录。
+- **两阶段受管附件存储并入 1 GiB 历史存储配额**：文件选择、拖放、粘贴与超长剪贴板文本（≥ 15 KiB）统一经 Rust Runtime 异步接入 `Pamu 用户数据目录/attachments/staged/`（`pending-*`，支持取消清理与失败重试，启动及周期清扫 1 小时残片与 24 小时未认领暂存），单次提交上限 8 个附件且合计 ≤ 50 MiB（低于此值的 Provider 原生上限提前提示并按能力降级为路径传递）。轮次提交时认领至 `attachments/<thread_id>/`，SQLite 仅存轻量附件元数据；**扩展 ADR 0005 的配额口径**，1 GiB `历史存储配额` 改为 `agent.sqlite3` 活跃页字节数与已认领 `attachments/` 目录字节数之和，线程硬删除时同步清理对应附件目录。
 - **四档互斥权限模式（1+3 分层）**：线程持久化 `PermissionMode`（`read_only`、`ask`、`auto_edit`、`full_access`），新线程初始默认 `read_only`（首次成功提交后按最近提交记录延续，不污染已有线程）。`read_only` 在三家核心 Provider 底层硬强制不可写（Codex `sandboxPolicy: readOnly` + `approvalPolicy: untrusted`；Claude Code 仅开放只读工具集并由 `canUseTool` 硬拒写入/命令；ACP 客户端策略硬拒 `edit/delete/move/execute`）；`ask / auto_edit / full_access` 对齐 T3Code 各 Provider 原生与客户端门控映射（受 CLI 禁令自动降级保护），前端切入 `full_access` 须经风险勾选二次确认。
 - **按物理目录 `identity_key` 的 FIFO 写租约**：复用规范化物理目录键 `workspaces.identity_key` 维护内存写租约与 FIFO 队列。`read_only` 轮次不申请写租约、自由并发；任意授权写入轮次（`ask / auto_edit / full_access`）须持有该物理目录的独占写租约，若已被同目录另一线程占用则进入可取消的 `queued` 轮次状态，前序写入轮次到达终态后按 FIFO 自动唤醒。单线程仍至多保留 1 个在途或排队轮次，`queued` 轮次同步纳入退出确认、线程删除清理与崩溃重启对账。
 

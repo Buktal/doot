@@ -14,11 +14,11 @@ use agent_client_protocol::{
         },
     },
 };
-use doot_adapter_support::process;
-use doot_provider_api::{ModelInfo, ProviderCatalog, ProviderDriverConfig, ProviderSettings};
+use pamu_adapter_support::process;
+use pamu_provider_api::{ModelInfo, ProviderCatalog, ProviderDriverConfig, ProviderSettings};
 use tokio::time::timeout;
 
-use doot_adapter_acp::{
+use pamu_adapter_acp::{
     HANDSHAKE,
     catalog::{extract_catalog_from_config_options, extract_slash_commands},
     flavor::{AcpFlavor, build_spawn_command},
@@ -66,7 +66,7 @@ pub(crate) async fn probe_antigravity_catalog(
     let probe = timeout(ANTIGRAVITY_CATALOG_TIMEOUT, async {
         Client
             .v1()
-            .name("Doot")
+            .name("Pamu")
             .connect_with(peer, async |cx| {
                 let initialize = timeout(HANDSHAKE, async {
                     cx.send_request(InitializeRequest::new(ProtocolVersion::V1))

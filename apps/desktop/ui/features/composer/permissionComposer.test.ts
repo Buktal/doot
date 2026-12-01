@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
-import type { Thread, ThreadSnapshot, Turn } from "@doot/contracts";
+import type { Thread, ThreadSnapshot, Turn } from "@pamu/contracts";
 import {
   createThread,
   fetchThreadSnapshot,

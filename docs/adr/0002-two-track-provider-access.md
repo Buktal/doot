@@ -2,7 +2,7 @@
 
 状态：已修订（原决策为 4 家原生适配器 + 17 家静态 ACP 目录声明；参考 T3Code 架构改为 5 家精装内置 + 1 个通用 ACP 多实例入口）。
 
-Doot 的 Provider 接入体系分为两类，所有运行时路由均以 **Provider 实例**（而非 Provider 类型）为单位，支持单 Provider 多账号/多连接实例并存：
+Pamu 的 Provider 接入体系分为两类，所有运行时路由均以 **Provider 实例**（而非 Provider 类型）为单位，支持单 Provider 多账号/多连接实例并存：
 
 - **内置精装轨道（5 家）**：
   - **原生协议（4 家）**：Claude Code（SDK 桥接）、Codex（`app-server` stdio）、OpenCode（仅支持 2.x 原生 HTTP/SSE，移除 1.x 双代分支）、Pi（`pi --mode rpc` 与内嵌扩展）。

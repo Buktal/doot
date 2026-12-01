@@ -1,6 +1,6 @@
 /**
  * CodeMirror 6 semantic theme and syntax highlighting bound strictly to App.css CSS variables.
- * Contains zero hardcoded color literals so Light and Dark themes stay synchronized with Doot's design system.
+ * Contains zero hardcoded color literals so Light and Dark themes stay synchronized with Pamu's design system.
  */
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
@@ -9,7 +9,7 @@ import { tags } from "@lezer/highlight";
 import type { ResolvedThemeMode } from "@/lib/theme";
 
 // Syntax highlight style mapping Lezer tags to App.css semantic syntax tokens.
-const dootSyntaxHighlightStyle = HighlightStyle.define([
+const pamuSyntaxHighlightStyle = HighlightStyle.define([
   {
     tag: [tags.comment, tags.lineComment, tags.blockComment, tags.docComment],
     color: "var(--syntax-comment)",
@@ -278,7 +278,7 @@ const TOOLTIP_STYLES: Parameters<typeof EditorView.theme>[0] = {
 };
 
 // Builds the semantic CodeMirror 6 theme extension synchronized to Light or Dark mode.
-export function createDootCodeMirrorTheme(
+export function createPamuCodeMirrorTheme(
   themeMode: ResolvedThemeMode,
 ): Extension {
   const chromeTheme = EditorView.theme(
@@ -290,5 +290,5 @@ export function createDootCodeMirrorTheme(
     { dark: themeMode === "dark" },
   );
 
-  return [chromeTheme, syntaxHighlighting(dootSyntaxHighlightStyle)];
+  return [chromeTheme, syntaxHighlighting(pamuSyntaxHighlightStyle)];
 }

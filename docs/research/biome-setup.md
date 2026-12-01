@@ -1,6 +1,6 @@
 # Biome 配置与工程落地调研
 
-调研 Biome（biomejs.dev，前 Rome）的官方配置结构与工程接入方式，作为 Doot 引入 lint/format 工具链的对齐参考
+调研 Biome（biomejs.dev，前 Rome）的官方配置结构与工程接入方式，作为 Pamu 引入 lint/format 工具链的对齐参考
 事实核验于 2026-11-18，来源限定一手材料：biomejs.dev 官方文档、biomejs GitHub 组织仓库、`@biomejs/biome@2.6.8` 发布 tag 的 configuration_schema.json 与 CHANGELOG，以及在 2.6.8 上的本地 CLI 实测
 撰写时当前稳定版本 2.6.8（2026-11-15 发布，npm dist-tag `latest` 同为 2.6.8），出处 https://github.com/biomejs/biome/releases/tag/%40biomejs%2Fbiome%402.6.8 与 npm registry
 
@@ -262,7 +262,7 @@ CSS 专属：`css.formatter.quoteStyle` 默认 `double`。JSON 专属见五。
 - Biome 2.0（代号 Biotype）自带类型合成器，官方口径"the first JavaScript and TypeScript linter that provides type-aware linting rules that doesn't rely on the TypeScript compiler"，可"lint your project without necessarily installing the typescript package"
 - 启用方式：`linter.domains` 开 `types`（推断规则）与 `project`（模块图规则），激活 scanner 全项目扫描与依赖索引
 - 覆盖度：`noFloatingPromises` "can detect floating promises in about 75% of the cases that would be detected by using typescript-eslint"，性能成本低得多；类型相关规则不进默认 recommended
-- 与 tsc 的关系：Biome 的推断不依赖、也不替代 tsc 的类型检查；项目仍需 `tsc --noEmit` 做权威类型校验（Doot 现有 `bunx tsc` 脚本保留）
+- 与 tsc 的关系：Biome 的推断不依赖、也不替代 tsc 的类型检查；项目仍需 `tsc --noEmit` 做权威类型校验（Pamu 现有 `bunx tsc` 脚本保留）
 
 出处 https://biomejs.dev/blog/biome-v2/ 、 https://biomejs.dev/linter/domains/
 
@@ -286,7 +286,7 @@ VS Code 官方扩展 `biomejs.biome`（Marketplace 与 Open VSX，VSCodium/Curso
 
 出处 https://biomejs.dev/internals/versioning 、 https://biomejs.dev/guides/getting-started/
 
-## 十三、Doot 的落地配置
+## 十三、Pamu 的落地配置
 
 Biome 已按下列配置落地（`biome.json`、`.gitattributes`、根 `package.json`、CI），一至十二节的事实核对支撑各项选择。
 
@@ -345,7 +345,7 @@ Biome 已按下列配置落地（`biome.json`、`.gitattributes`、根 `package.
 | `vcs.defaultBranch: "main"`               | 【推断】为将来 CI 用 `biome ci --changed` 留基线；不用 `--changed` 可省略                                                                                                                                                                                                     |
 | 排除 `fixtures/**`                        | 【推断】`core/adapters/*/tests/fixtures` 是各协议工作包的回放基线（含 round-trip 忽略测试），格式化或 lint 改动会牵动测试语义。`.gitignore` 不覆盖它们，必须显式排除。【事实】JS 属于 Biome 默认会处理的文件类型，不排除就会被 check 覆盖                                     |
 | 排除生成目录与锁文件                      | 【推断】`!apps/desktop/ui/components/ui` 为 shadcn 生成目录，视同第三方源码（见桌面 UI 层架构）；`!core/bindings` 与 `!core/provider-api/bindings` 为 ts-rs 生成物，事实来源在 Rust；`!bun.lock` 为锁文件，均不应被格式化或 lint 改写                                         |
-| `indentStyle: "space"` + `indentWidth: 2` | 【推断】Biome 默认 `tab` 与 Doot 现有源码（2 空格）不符，显式覆盖避免全量 reformat 产生 tab                                                                                                                                                                                   |
+| `indentStyle: "space"` + `indentWidth: 2` | 【推断】Biome 默认 `tab` 与 Pamu 现有源码（2 空格）不符，显式覆盖避免全量 reformat 产生 tab                                                                                                                                                                                   |
 | `lineEnding: "lf"`                        | 【推断】默认即 `lf`，显式写出以表明意图。工作区虽是 CRLF（`core.autocrlf=true`，index 全为 LF），配合下述 `.gitattributes` 统一为 LF 后 check 不会因行尾抖动。备选 `"crlf"` 保持 Windows 行尾，但会与 CI（ubuntu）反向打架，不推荐；`"auto"` 按平台取值，跨平台必然抖动，禁用 |
 | `quoteStyle: "double"`                    | 【推断】默认即 `double` 且与现有代码一致，写出来仅为自文档                                                                                                                                                                                                                    |
 | `css.parser.tailwindDirectives: true`     | 【事实】schema 描述：解析 Tailwind CSS 4.0 的指令与函数（`@theme`、`@utility`、`@variant`、`@source`、`@apply`），默认 `false`。【推断】`apps/desktop/ui/App.css` 为 Tailwind v4 CSS-first 入口（`@import "tailwindcss"`、`@theme inline`），不开启则 CSS 解析报错            |

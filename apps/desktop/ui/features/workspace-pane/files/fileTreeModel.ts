@@ -7,7 +7,7 @@ import {
   MAX_WATCHED_DIRS,
   type WorkspaceDirectoryEntry,
   type WorkspaceDirectoryListing,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 
 /** Data attribute tagging the directory expand/collapse chevron button inside tree rows. */
 export const TREE_CHEVRON_DATA_ATTR = "data-tree-chevron";

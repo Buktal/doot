@@ -2,10 +2,10 @@
  * Static-markup UI tests for the TitleBar update pill (`UpdateStatusButtonView`)
  * and the ZCode-style `UpdateStatusDialogBody` across all updater lifecycle phases:
  * available, downloading (with progress), downloaded, safe-exit confirmation,
- * settling/installing, error with Doot Error ID & retry, and Linux `.deb` fallback.
+ * settling/installing, error with Pamu Error ID & retry, and Linux `.deb` fallback.
  */
 import { describe, expect, test } from "bun:test";
-import type { DesktopUpdateState, DesktopUpdateStatus } from "@doot/contracts";
+import type { DesktopUpdateState, DesktopUpdateStatus } from "@pamu/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
@@ -147,7 +147,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
           availableVersion: "0.2.0",
           releaseDate: "2026-11-28T00:00:00Z",
           releaseNotes:
-            "### 更新亮点\n- 新增签名自动更新\n- 查看 [发布说明](https://github.com/Buktal/Doot/releases/tag/v0.2.0)\n<script>alert(1)</script>",
+            "### 更新亮点\n- 新增签名自动更新\n- 查看 [发布说明](https://github.com/Buktal/pamu/releases/tag/v0.2.0)\n<script>alert(1)</script>",
           packagingKind: "nsis",
         }),
         actionPending: false,
@@ -279,7 +279,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
     expect(confirmHtml).toContain("确认重启并安装");
   });
 
-  test("renders error banner with Doot Error ID and retry CTA on verify/download error, and external download fallback on Linux .deb", async () => {
+  test("renders error banner with Pamu Error ID and retry CTA on verify/download error, and external download fallback on Linux .deb", async () => {
     const errorHtml = await renderInLocale(
       "en-US",
       createElement(UpdateStatusDialogBody, {
@@ -287,7 +287,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
           status: "available",
           availableVersion: "0.2.0",
           errorContext: "verify",
-          errorId: "DOOT-SIG-7788",
+          errorId: "PAMU-SIG-7788",
           message: "Ed25519 signature verification failed",
           canRetry: true,
         }),
@@ -306,7 +306,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
     expect(errorHtml).toContain("update-dialog-error");
     expect(errorHtml).toContain("update-dialog-error-report-issue");
     expect(errorHtml).toContain("Report issue");
-    expect(errorHtml).toContain("DOOT-SIG-7788");
+    expect(errorHtml).toContain("PAMU-SIG-7788");
     expect(errorHtml).toContain("Ed25519 signature verification failed");
     expect(errorHtml).toContain("Retry download");
 
@@ -318,7 +318,7 @@ describe("UpdateStatusDialogBody phases and safe-exit handoff", () => {
           availableVersion: "0.2.0",
           inAppUpdateSupported: false,
           packagingKind: "deb",
-          downloadUrl: "https://github.com/Buktal/Doot/releases/tag/v0.2.0",
+          downloadUrl: "https://github.com/Buktal/pamu/releases/tag/v0.2.0",
           releaseNotes: "- Ubuntu .deb package available",
         }),
         actionPending: false,

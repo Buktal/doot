@@ -4,7 +4,7 @@
  * `<ContextMenu>` actions (copy relative/absolute path, reveal, external open, insert `@` mention).
  */
 
-import type { Workspace, WorkspaceDirectoryEntry } from "@doot/contracts";
+import type { Workspace, WorkspaceDirectoryEntry } from "@pamu/contracts";
 import {
   AlertCircle,
   AtSign,

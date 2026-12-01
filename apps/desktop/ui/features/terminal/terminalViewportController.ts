@@ -9,7 +9,7 @@ import {
   type TerminalSessionInfo,
   type TerminalSnapshot,
   type TerminalStreamEvent,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import type { TerminalAttachmentHandle } from "@/agent/transport";
 import {
   evaluateTerminalKeyEvent,

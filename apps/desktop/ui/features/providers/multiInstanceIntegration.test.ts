@@ -13,7 +13,7 @@ import type {
   CreateThreadInput,
   ProviderInstanceConfig,
   Thread,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { createThread } from "@/agent/client";
 import {
   createDefaultBuiltinInstances,

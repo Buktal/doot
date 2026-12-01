@@ -19,8 +19,8 @@ use std::{
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use doot_adapter_support::process::{self, JsonProcess};
-use doot_provider_api::{
+use pamu_adapter_support::process::{self, JsonProcess};
+use pamu_provider_api::{
     ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderCatalog,
     ProviderDescription, ProviderDiagnosticItem, ProviderDiagnosticSeverity, ProviderFuture,
     ProviderSession, ProviderSettings, ProviderStatus, SessionContext,
@@ -31,11 +31,11 @@ use self::launch_args::{apply_instance_environment, pi_config, resolve_settings_
 /// Embedded approval extension materialized into the temp directory and injected via `--extension`.
 const EXTENSION_SOURCE: &str = include_str!("extension.js");
 
-/// Environment variable passing Doot's active `PermissionMode` (`read_only` | `ask` | `auto_edit` | `full_access`) into `extension.js`.
-pub(crate) const PERMISSION_MODE_ENV: &str = "DOOT_PI_PERMISSION_MODE";
+/// Environment variable passing Pamu's active `PermissionMode` (`read_only` | `ask` | `auto_edit` | `full_access`) into `extension.js`.
+pub(crate) const PERMISSION_MODE_ENV: &str = "PAMU_PI_PERMISSION_MODE";
 
 /// Environment variable passing the canonical thread workspace root into `extension.js` for `auto_edit` boundary checks.
-pub(crate) const WORKSPACE_ROOT_ENV: &str = "DOOT_PI_WORKSPACE";
+pub(crate) const WORKSPACE_ROOT_ENV: &str = "PAMU_PI_WORKSPACE";
 
 /// Diagnostic code emitted when user-configured Pi `launch_args` fail pre-flight validation.
 const DIAGNOSTIC_INVALID_LAUNCH_ARGS: &str = "pi_invalid_launch_args";
@@ -161,12 +161,12 @@ pub(crate) fn materialize_extension() -> Result<PathBuf, String> {
             EXTENSION_SOURCE.hash(&mut hasher);
             let hash = hasher.finish();
             let dir = std::env::temp_dir();
-            let target = dir.join(format!("doot-pi-approval-extension-{hash:016x}.js"));
+            let target = dir.join(format!("pamu-pi-approval-extension-{hash:016x}.js"));
             if std::fs::read_to_string(&target).is_ok_and(|existing| existing == EXTENSION_SOURCE) {
                 return Ok(target);
             }
             let staging = dir.join(format!(
-                "doot-pi-approval-extension-{hash:016x}-{}.tmp",
+                "pamu-pi-approval-extension-{hash:016x}-{}.tmp",
                 Uuid::new_v4()
             ));
             std::fs::write(&staging, EXTENSION_SOURCE)

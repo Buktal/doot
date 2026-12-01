@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use doot_provider_api::util::is_within_canonical_root;
+use pamu_provider_api::util::is_within_canonical_root;
 
 use crate::{
     RuntimeError,
@@ -286,7 +286,7 @@ impl GitCli {
 
 /// Discovers the host `git` binary via `PATH` and platform-standard installation directories.
 fn discover_git_binary() -> Option<PathBuf> {
-    if let Ok(override_path) = env::var("DOOT_GIT_BINARY") {
+    if let Ok(override_path) = env::var("PAMU_GIT_BINARY") {
         let trimmed = override_path.trim();
         if trimmed.is_empty() {
             return None;

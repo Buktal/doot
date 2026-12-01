@@ -8,7 +8,7 @@ mod common;
 
 use std::{path::Path, sync::Arc, time::Duration};
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, DEFAULT_HISTORY_QUOTA_BYTES, DEFAULT_WARNING_THRESHOLD_PERCENT,
     HISTORY_PAGE_MAX_BYTES, HISTORY_PAGE_MAX_TURNS, HistoryPagePolicy, RuntimeError,
     RuntimeOptions, SEARCH_CANDIDATE_LIMIT, SEARCH_MAX_QUERY_CHARS, SEARCH_MAX_RESULTS,
@@ -19,7 +19,7 @@ use doot_agent_runtime::{
         ThreadExportFormat, ThreadSearchMode, ThreadSearchQuery,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderCommand,
     ProviderDescription, ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings,
     ProviderStatus, SessionContext, TurnStatus,
@@ -721,7 +721,7 @@ async fn storage_quota_four_class_boundary_matrix() {
                     break;
                 }
             }
-            Err(RuntimeError::Storage(doot_agent_runtime::StorageError::QuotaExceeded)) => break,
+            Err(RuntimeError::Storage(pamu_agent_runtime::StorageError::QuotaExceeded)) => break,
             Err(other) => panic!("unexpected error filling quota: {other:?}"),
         }
     }
@@ -731,14 +731,14 @@ async fn storage_quota_four_class_boundary_matrix() {
     assert!(matches!(
         rt.create_thread(capacity_thread_input(&workspace)).await,
         Err(RuntimeError::Storage(
-            doot_agent_runtime::StorageError::QuotaExceeded
+            pamu_agent_runtime::StorageError::QuotaExceeded
         ))
     ));
     assert!(matches!(
         rt.send(warn_thread.id, Uuid::new_v4(), "blocked".into())
             .await,
         Err(RuntimeError::Storage(
-            doot_agent_runtime::StorageError::QuotaExceeded
+            pamu_agent_runtime::StorageError::QuotaExceeded
         ))
     ));
 

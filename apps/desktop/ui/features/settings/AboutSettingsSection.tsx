@@ -9,7 +9,7 @@ import {
   DEFAULT_RELEASES_PAGE_URL,
   type DesktopUpdateState,
   type HostInfo,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   ArrowDownToLine,
   Bug,

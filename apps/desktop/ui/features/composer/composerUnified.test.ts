@@ -16,7 +16,7 @@ import {
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
-import type { Thread, WorkspaceReference } from "@doot/contracts";
+import type { Thread, WorkspaceReference } from "@pamu/contracts";
 import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { useShellStore } from "@/features/shell/shellStore";
 import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
@@ -50,7 +50,7 @@ import { handoffFailedHomeSubmission } from "./homeHandoff";
 // Creates a headless Lexical editor with WorkspaceReferenceNode + SlashCommandNode for trigger insertion tests.
 function createTestEditor() {
   return createEditor({
-    namespace: "doot-unified-composer-test",
+    namespace: "pamu-unified-composer-test",
     nodes: [WorkspaceReferenceNode, SlashCommandNode],
     onError: (error) => {
       throw error;

@@ -8,7 +8,7 @@ import type {
   TurnAttachmentMeta,
   TurnStatus,
   WorkspaceReference,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { isTurnStatusActive } from "@/agent/projection";
 import {
   isLatestFailedTurn,

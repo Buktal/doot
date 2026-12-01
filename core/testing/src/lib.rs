@@ -3,11 +3,11 @@
 // and restart recovery; protocol work packages reuse it as a dev-dependency.
 use std::{collections::BTreeMap, path::Path, sync::Arc, time::Duration};
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, RuntimeError, ThreadSubscription,
     model::{CreateThread, ThreadChange, Turn},
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     Interaction, InteractionReply, PermissionMode, ProviderAdapter, ProviderInstanceResolver,
     ProviderSettings, ProviderStatus, QuestionAnswer, TurnStatus,
 };
@@ -39,7 +39,7 @@ where
     loop {
         match open() {
             Ok(runtime) => return runtime,
-            Err(RuntimeError::Storage(doot_agent_runtime::StorageError::DatabaseInUse))
+            Err(RuntimeError::Storage(pamu_agent_runtime::StorageError::DatabaseInUse))
                 if attempts < 100 =>
             {
                 attempts += 1;

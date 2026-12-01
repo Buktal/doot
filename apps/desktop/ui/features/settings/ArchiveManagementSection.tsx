@@ -4,7 +4,7 @@
  * read-only thread opening, single/group restore, and impact-confirmed single/batch permanent deletion.
  */
 
-import type { ArchivedThreadSort, Thread } from "@doot/contracts";
+import type { ArchivedThreadSort, Thread } from "@pamu/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, Search, Trash2, X } from "lucide-react";
 import {

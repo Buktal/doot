@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use doot_adapter_support::process::ManagedProcessGuard;
+use pamu_adapter_support::process::ManagedProcessGuard;
 use portable_pty::Child;
 use uuid::Uuid;
 
@@ -575,7 +575,7 @@ impl SessionHandle {
         let session = Arc::clone(self);
         let batch_window = self.policy.micro_batch_window;
         let _ = std::thread::Builder::new()
-            .name(format!("doot-pty-batch-{short_id}"))
+            .name(format!("pamu-pty-batch-{short_id}"))
             .spawn(move || {
                 let mut decoder = IncrementalUtf8Decoder::default();
                 while let Ok(first) = raw_rx.recv() {
@@ -613,7 +613,7 @@ impl SessionHandle {
     ) {
         let session = Arc::clone(self);
         let _ = std::thread::Builder::new()
-            .name(format!("doot-pty-wait-{short_id}"))
+            .name(format!("pamu-pty-wait-{short_id}"))
             .spawn(move || {
                 let (exit_code, exit_signal) = match child.wait() {
                     Ok(status) => (

@@ -1,6 +1,6 @@
 /**
  * Built-in provider one-click install and in-place upgrade event guards and facade.
- * Consumes single-source contracts from `@doot/contracts` generated from Rust.
+ * Consumes single-source contracts from `@pamu/contracts` generated from Rust.
  */
 import type {
   BuiltinInstallerDriver,
@@ -11,7 +11,7 @@ import type {
   InstallTaskHandle,
   ManualUpdateGuidance,
   ProviderInstallProgressEvent,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { tauriShellAdapter } from "./tauri/shellAdapter";
 import { getShellTransportOverride, type ShellTransport } from "./transport";
@@ -46,7 +46,7 @@ export function isManualUpdateGuidance(
   );
 }
 
-// Validates an incoming `doot://provider-install-progress` event payload before dispatching to UI state.
+// Validates an incoming `pamu://provider-install-progress` event payload before dispatching to UI state.
 export function isProviderInstallProgressEvent(
   value: unknown,
 ): value is ProviderInstallProgressEvent {
@@ -110,7 +110,7 @@ export function getProviderInstallStatus(): Promise<InstallerSnapshot> {
   return resolveInstallerTransport().getProviderInstallStatus();
 }
 
-// Subscribes to throttled `doot://provider-install-progress` events from the desktop host.
+// Subscribes to throttled `pamu://provider-install-progress` events from the desktop host.
 export function subscribeProviderInstallProgress(
   onEvent: (event: ProviderInstallProgressEvent) => void,
 ): Promise<UnlistenFn> {

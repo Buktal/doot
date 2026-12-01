@@ -2,7 +2,7 @@
 //! Delegates credential scrubbing to `crate::redaction` so all failure details persisted
 //! or pushed to the desktop UI stay redacted and size-bounded.
 
-use doot_provider_api::{FailureCategory, FailureDetail, ProviderFailure};
+use pamu_provider_api::{FailureCategory, FailureDetail, ProviderFailure};
 use uuid::Uuid;
 
 use crate::redaction::redact_secrets_with_values;

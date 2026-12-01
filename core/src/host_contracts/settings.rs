@@ -1,9 +1,9 @@
 //! Persisted desktop shell settings and partial update patch contracts (schema v4).
-//! Shared between the Tauri host settings store and the desktop frontend via `@doot/contracts`.
+//! Shared between the Tauri host settings store and the desktop frontend via `@pamu/contracts`.
 
 use std::collections::BTreeMap;
 
-use doot_provider_api::{PermissionMode, ProviderInstanceConfig, default_builtin_instances};
+use pamu_provider_api::{PermissionMode, ProviderInstanceConfig, default_builtin_instances};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 

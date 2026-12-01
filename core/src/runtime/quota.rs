@@ -1,5 +1,5 @@
 //! Measures SQLite history storage usage via page PRAGMAs and enforces the 1 GiB read-only quota gate.
-//! Supports configurable limits (including `DOOT_HISTORY_QUOTA_BYTES`) and broadcasts status transitions.
+//! Supports configurable limits (including `PAMU_HISTORY_QUOTA_BYTES`) and broadcasts status transitions.
 
 use tokio::sync::broadcast;
 
@@ -18,7 +18,7 @@ pub const DEFAULT_HISTORY_QUOTA_BYTES: u64 = 1_073_741_824;
 pub const DEFAULT_WARNING_THRESHOLD_PERCENT: u8 = 85;
 
 /// Optional environment variable overriding the history quota byte cap for testing and verification.
-pub const HISTORY_QUOTA_ENV_VAR: &str = "DOOT_HISTORY_QUOTA_BYTES";
+pub const HISTORY_QUOTA_ENV_VAR: &str = "PAMU_HISTORY_QUOTA_BYTES";
 
 /// Broadcast channel capacity for storage quota status updates.
 pub(crate) const QUOTA_EVENT_CAPACITY: usize = 64;
@@ -49,7 +49,7 @@ impl StorageQuotaConfig {
         }
     }
 
-    /// Reads `DOOT_HISTORY_QUOTA_BYTES` when set to a positive integer, falling back to the 1 GiB default.
+    /// Reads `PAMU_HISTORY_QUOTA_BYTES` when set to a positive integer, falling back to the 1 GiB default.
     pub fn from_env() -> Self {
         let limit_bytes = std::env::var(HISTORY_QUOTA_ENV_VAR)
             .ok()

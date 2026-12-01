@@ -3,7 +3,7 @@
  * and open with OS default app) reused across Files explorer, Changes pane, and File Preview pane.
  */
 
-import type { Workspace } from "@doot/contracts";
+import type { Workspace } from "@pamu/contracts";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { openWorkspacePath, revealWorkspacePath } from "@/agent/shell";

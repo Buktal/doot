@@ -6,7 +6,7 @@ import type {
   DesktopSettings,
   ModelInfo,
   PermissionMode,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 
 export interface ProviderExecutionSeed {
   permissionMode: PermissionMode;

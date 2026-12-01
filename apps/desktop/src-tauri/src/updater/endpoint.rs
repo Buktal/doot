@@ -1,14 +1,14 @@
 //! Resolves and validates the desktop auto-updater manifest and artifact endpoints.
 //! Enforces HTTPS everywhere except explicit loopback HTTP (`127.0.0.1`, `localhost`, `::1`) overrides.
 
-use doot_agent_runtime::DEFAULT_UPDATE_ENDPOINT;
+use pamu_agent_runtime::DEFAULT_UPDATE_ENDPOINT;
 use tauri::Url;
 
 /// Environment variable overriding the default GitHub Releases `latest.json` endpoint.
-pub const UPDATE_ENDPOINT_ENV_VAR: &str = "DOOT_UPDATE_ENDPOINT";
+pub const UPDATE_ENDPOINT_ENV_VAR: &str = "PAMU_UPDATE_ENDPOINT";
 
 /// Environment variable explicitly disabling auto-updates on the current host.
-pub const DISABLE_AUTO_UPDATE_ENV_VAR: &str = "DOOT_DISABLE_AUTO_UPDATE";
+pub const DISABLE_AUTO_UPDATE_ENV_VAR: &str = "PAMU_DISABLE_AUTO_UPDATE";
 
 /// Validated update manifest endpoint alongside override and transport classification flags.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,13 +33,13 @@ impl EndpointValidationError {
             Self::MalformedUrl => "更新源地址格式无效",
             Self::EmbeddedCredentials => "更新源地址不允许包含内嵌凭据",
             Self::InsecureOrUnsupportedScheme => {
-                "DOOT_UPDATE_ENDPOINT 仅允许 https:// 或本机回环 http:// 地址"
+                "PAMU_UPDATE_ENDPOINT 仅允许 https:// 或本机回环 http:// 地址"
             }
         }
     }
 }
 
-/// Returns whether auto-updates have been explicitly disabled through `DOOT_DISABLE_AUTO_UPDATE`.
+/// Returns whether auto-updates have been explicitly disabled through `PAMU_DISABLE_AUTO_UPDATE`.
 pub fn is_auto_update_disabled_by_env() -> bool {
     is_disabled_env_value(std::env::var(DISABLE_AUTO_UPDATE_ENV_VAR).ok().as_deref())
 }
@@ -51,7 +51,7 @@ pub fn is_disabled_env_value(raw: Option<&str>) -> bool {
     })
 }
 
-/// Resolves the active updater manifest endpoint from `DOOT_UPDATE_ENDPOINT` or the default GitHub Releases URL.
+/// Resolves the active updater manifest endpoint from `PAMU_UPDATE_ENDPOINT` or the default GitHub Releases URL.
 pub fn resolve_endpoint() -> Result<ResolvedEndpoint, EndpointValidationError> {
     let raw = std::env::var(UPDATE_ENDPOINT_ENV_VAR).ok();
     resolve_endpoint_from_raw(raw.as_deref())
@@ -159,7 +159,7 @@ mod tests {
     // Verifies HTTPS and loopback HTTP overrides are accepted with accurate loopback classification.
     #[test]
     fn accepts_https_and_loopback_http_overrides() {
-        let https = resolve_endpoint_from_raw(Some("https://updates.example.com/doot/latest.json"))
+        let https = resolve_endpoint_from_raw(Some("https://updates.example.com/pamu/latest.json"))
             .unwrap();
         assert!(https.overridden);
         assert!(!https.is_loopback);
@@ -205,7 +205,7 @@ mod tests {
     #[test]
     fn enforces_download_url_transport_policy() {
         let https_asset =
-            Url::parse("https://github.com/Buktal/Doot/releases/v0.2.0/app.exe").unwrap();
+            Url::parse("https://github.com/Buktal/pamu/releases/v0.2.0/app.exe").unwrap();
         let loopback_asset = Url::parse("http://127.0.0.1:4000/app.exe").unwrap();
         let remote_http_asset = Url::parse("http://evil.example.com/app.exe").unwrap();
 

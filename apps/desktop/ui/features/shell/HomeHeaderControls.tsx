@@ -3,7 +3,7 @@
  * inside the outer composer tray of `HomeView`.
  */
 
-import type { Workspace } from "@doot/contracts";
+import type { Workspace } from "@pamu/contracts";
 import {
   AlertTriangle,
   ArrowRight,

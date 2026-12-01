@@ -1,7 +1,7 @@
 //! Lightweight credential change watcher for configured Codex instances (`auth.json`).
 //! Tracks metadata-only fingerprints (`exists`, `size`, `modified_nanos`) across each instance's
 //! resolved `CODEX_HOME` / `shadowHomePath`, invalidates cached runtime catalogs on changes,
-//! and emits `doot://provider-auth-changed` to prompt frontend re-probing with clean exit shutdown.
+//! and emits `pamu://provider-auth-changed` to prompt frontend re-probing with clean exit shutdown.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -10,13 +10,13 @@ use std::{
     time::Duration,
 };
 
-use doot_adapters::{
+use pamu_adapters::{
     CodexAuthFileFingerprint, fingerprint_codex_auth_file, resolve_codex_auth_file_path,
 };
-pub use doot_agent_runtime::host_contracts::{
+pub use pamu_agent_runtime::host_contracts::{
     PROVIDER_AUTH_CHANGED_EVENT, ProviderAuthChangedEvent as ProviderAuthChangedPayload,
 };
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime,
     model::{ProviderDriverKind, ProviderSettings},
 };

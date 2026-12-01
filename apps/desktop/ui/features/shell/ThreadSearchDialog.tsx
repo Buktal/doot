@@ -9,7 +9,7 @@ import type {
   ThreadSearchHit,
   ThreadSearchMatchKind,
   ThreadSearchResponse,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   AlertTriangle,
   CornerDownLeft,

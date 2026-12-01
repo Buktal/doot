@@ -9,7 +9,7 @@ import {
   type DesktopUpdateInstallOutcome,
   type DesktopUpdateState,
   UPDATER_STATE_EVENT,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   applySettingsPatch,
   checkForUpdates,
@@ -40,7 +40,7 @@ afterEach(() => {
 
 describe("updater transport seam and type guards", () => {
   test("mirrors Rust updater constants and validates DesktopUpdateState payloads strictly", () => {
-    expect(UPDATER_STATE_EVENT).toBe("doot://updater-state");
+    expect(UPDATER_STATE_EVENT).toBe("pamu://updater-state");
     expect(AUTO_UPDATE_STARTUP_DELAY_MS).toBe(15_000);
 
     const valid: DesktopUpdateState = {
@@ -50,7 +50,7 @@ describe("updater transport seam and type guards", () => {
       downloadedVersion: null,
       releaseNotes: "## Notes",
       releaseDate: "2026-11-28T00:00:00Z",
-      downloadUrl: "https://github.com/Buktal/Doot/releases/latest",
+      downloadUrl: "https://github.com/Buktal/pamu/releases/latest",
       inAppUpdateSupported: true,
       packagingKind: "nsis",
       checkedAt: "2026-11-28T00:00:00Z",

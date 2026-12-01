@@ -3,7 +3,7 @@
  * Follows DESIGN.md's registered rounded-2xl exception for top-level dialog shells.
  */
 
-import type { HostInfo } from "@doot/contracts";
+import type { HostInfo } from "@pamu/contracts";
 import { Bug, FileArchive, FolderOpen, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";

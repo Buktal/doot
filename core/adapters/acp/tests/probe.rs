@@ -4,8 +4,8 @@
 
 use std::path::Path;
 
-use doot_adapter_acp::AcpAdapter;
-use doot_provider_api::{
+use pamu_adapter_acp::AcpAdapter;
+use pamu_provider_api::{
     AcpInstanceConfig, AcpSourceKind, ProviderAdapter, ProviderDriverConfig, ProviderSettings,
     ProviderStatus,
 };

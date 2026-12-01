@@ -3,7 +3,7 @@
  * clipboard image/file paste, >= 15 KiB oversized text conversion, and provider inline-limit warnings.
  */
 
-import type { ProviderCapabilities, WorkspaceReference } from "@doot/contracts";
+import type { ProviderCapabilities, WorkspaceReference } from "@pamu/contracts";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { pickAttachments } from "@/agent/shell";
 import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";

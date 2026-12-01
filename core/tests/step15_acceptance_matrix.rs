@@ -22,8 +22,8 @@ use std::{
     time::Duration,
 };
 
-use doot_adapter_support::process::reclaim_all_managed_processes;
-use doot_agent_runtime::{
+use pamu_adapter_support::process::reclaim_all_managed_processes;
+use pamu_agent_runtime::{
     AgentRuntime, CommandFailureCode, MAX_ACTIVE_TERMINALS_GLOBAL, MAX_TERMINALS_PER_WORKSPACE,
     RuntimeError, RuntimeOptions, ScrollbackBuffer, TERMINAL_MAX_WRITE_BYTES,
     TERMINAL_SCROLLBACK_MAX_BYTES, TERMINAL_SCROLLBACK_MAX_LINES,
@@ -34,7 +34,7 @@ use doot_agent_runtime::{
         TurnStatus,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
     SessionContext,
 };
@@ -307,7 +307,7 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
         .unwrap_err();
     assert!(matches!(
         ws_over,
-        RuntimeError::Terminal(doot_agent_runtime::TerminalError::WorkspaceLimitReached)
+        RuntimeError::Terminal(pamu_agent_runtime::TerminalError::WorkspaceLimitReached)
     ));
     assert_eq!(
         ws_over.code(),
@@ -336,7 +336,7 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
         .unwrap_err();
     assert!(matches!(
         global_over,
-        RuntimeError::Terminal(doot_agent_runtime::TerminalError::GlobalLimitReached)
+        RuntimeError::Terminal(pamu_agent_runtime::TerminalError::GlobalLimitReached)
     ));
     assert_eq!(
         global_over.code(),
@@ -358,7 +358,7 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
     assert!(matches!(
         runtime.terminal_create(shell_input(ws1.id), None).await,
         Err(RuntimeError::Terminal(
-            doot_agent_runtime::TerminalError::WorkspaceLimitReached
+            pamu_agent_runtime::TerminalError::WorkspaceLimitReached
         ))
     ));
 
@@ -376,7 +376,7 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
         .unwrap_err();
     assert!(matches!(
         restart_over,
-        RuntimeError::Terminal(doot_agent_runtime::TerminalError::GlobalLimitReached)
+        RuntimeError::Terminal(pamu_agent_runtime::TerminalError::GlobalLimitReached)
     ));
     let preserved = runtime
         .terminal_attach(ws1_sessions[0].terminal_id)
@@ -526,7 +526,7 @@ async fn four_class_scrollback_and_write_limits_with_cjk_ansi_replay_integrity()
         .unwrap_err();
     assert!(matches!(
         over_write,
-        RuntimeError::Terminal(doot_agent_runtime::TerminalError::WriteTooLarge)
+        RuntimeError::Terminal(pamu_agent_runtime::TerminalError::WriteTooLarge)
     ));
     assert_eq!(over_write.code(), CommandFailureCode::TerminalWriteTooLarge);
 
@@ -546,7 +546,7 @@ async fn four_class_scrollback_and_write_limits_with_cjk_ansi_replay_integrity()
         .unwrap_err();
     assert!(matches!(
         after_stop_write,
-        RuntimeError::Terminal(doot_agent_runtime::TerminalError::NotRunning)
+        RuntimeError::Terminal(pamu_agent_runtime::TerminalError::NotRunning)
     ));
 
     runtime.terminal_shutdown_all().await;

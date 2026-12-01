@@ -5,7 +5,7 @@ import type {
   FailureCategory,
   ProviderFailure,
   ToolKind,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 
 const MAX_TITLE_CHARS = 120;
 
@@ -122,7 +122,7 @@ export function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-// Classifies a native tool name into Doot's 7 stable ToolKind categories (mirrors support/src/tools.rs).
+// Classifies a native tool name into Pamu's 7 stable ToolKind categories (mirrors support/src/tools.rs).
 export function classifyToolKind(nameOrKind: string): ToolKind {
   const lower = nameOrKind.trim().toLowerCase();
   if (!lower) return "other";

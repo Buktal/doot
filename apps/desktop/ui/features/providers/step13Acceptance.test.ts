@@ -22,7 +22,7 @@ import type {
   ProviderDriverConfig,
   ProviderDriverKind,
   ProviderInstanceConfig,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   createDefaultBuiltinInstances,
   DEFAULT_DESKTOP_SETTINGS,

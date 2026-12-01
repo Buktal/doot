@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use tokio::time::timeout;
 use uuid::Uuid;
 
-use doot_adapter_support::process::{self, JsonProcess};
-use doot_provider_api::{
+use pamu_adapter_support::process::{self, JsonProcess};
+use pamu_provider_api::{
     ModelInfo, PermissionMode, ProviderCatalog, ProviderSettings, SlashCommandInfo,
     SlashCommandSource,
 };
@@ -119,7 +119,7 @@ pub(crate) async fn rpc_request(
     }
 }
 
-/// Parses `get_available_models` and optional `get_state` payloads into Doot `ModelInfo` items
+/// Parses `get_available_models` and optional `get_state` payloads into Pamu `ModelInfo` items
 /// plus raw `(provider, model_id)` pairs, appending deduplicated instance `custom_models`.
 pub(crate) fn parse_available_models(
     data: &Value,
@@ -232,7 +232,7 @@ pub(crate) fn parse_available_models(
     (models, reported)
 }
 
-/// Resolves a Doot model slug (`{provider}/{modelId}`) into `(provider, modelId)` by matching
+/// Resolves a Pamu model slug (`{provider}/{modelId}`) into `(provider, modelId)` by matching
 /// exact reported pairs first so slashes inside either provider or model ID stay intact.
 pub(crate) fn resolve_model_slug(
     slug: &str,

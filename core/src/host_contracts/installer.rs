@@ -1,13 +1,13 @@
 //! Wire DTOs and domain enums for the built-in provider installer and in-place updater engine.
-//! Single source of truth exported into `@doot/contracts` (`core/bindings/host.ts`).
+//! Single source of truth exported into `@pamu/contracts` (`core/bindings/host.ts`).
 
-use doot_provider_api::{ProviderDriverKind, ProviderStatus};
+use pamu_provider_api::{ProviderDriverKind, ProviderStatus};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::HOST_CONTRACTS_FILE;
 
-/// Built-in provider drivers supported by Doot's one-click install and in-place upgrade engine.
+/// Built-in provider drivers supported by Pamu's one-click install and in-place upgrade engine.
 /// Exported to TypeScript as `BuiltinInstallerDriver` to distinguish installer targets from generic ACP.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
@@ -101,7 +101,7 @@ pub enum InstallAction {
     Upgrade,
 }
 
-/// Stage of an install or upgrade task reported across `doot://provider-install-progress`.
+/// Stage of an install or upgrade task reported across `pamu://provider-install-progress`.
 /// Terminal stages are `Succeeded`, `Failed`, and `Cancelled`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
@@ -115,7 +115,7 @@ pub enum InstallStage {
     Cancelled,
 }
 
-/// Detected installation origin determining whether Doot can upgrade in place or must guide manually.
+/// Detected installation origin determining whether Pamu can upgrade in place or must guide manually.
 /// Preserves external package manager ownership instead of overwriting unmanaged binaries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -218,7 +218,7 @@ pub struct InstallerSnapshot {
     pub log_truncated: bool,
 }
 
-/// Throttled progress event emitted on `doot://provider-install-progress`.
+/// Throttled progress event emitted on `pamu://provider-install-progress`.
 /// Carries streaming output lines, terminal outcomes, manual fallbacks, and refreshed probe status.
 #[derive(Clone, Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

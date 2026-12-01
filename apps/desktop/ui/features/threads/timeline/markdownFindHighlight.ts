@@ -30,8 +30,8 @@ interface CssHighlightRegistryLike {
 type HighlightConstructorLike = new (...ranges: Range[]) => unknown;
 
 /** Registered CSS Custom Highlight names styled in App.css with --find-highlight tokens. */
-export const FIND_HIGHLIGHT_NAME = "doot-find-match";
-export const FIND_HIGHLIGHT_ACTIVE_NAME = "doot-find-match-active";
+export const FIND_HIGHLIGHT_NAME = "pamu-find-match";
+export const FIND_HIGHLIGHT_ACTIVE_NAME = "pamu-find-match-active";
 
 const BLOCK_BOUNDARY_SELECTOR =
   "p, li, pre, h1, h2, h3, h4, h5, h6, td, th, blockquote";
@@ -157,7 +157,7 @@ function collectVisibleBlockTextGroups(root: Element): Text[][] {
   return groups;
 }
 
-// Clears all registered Doot in-thread find highlights from the document registry.
+// Clears all registered Pamu in-thread find highlights from the document registry.
 export function clearMarkdownFindHighlights(): void {
   const api = getCssHighlightApi();
   if (!api) return;

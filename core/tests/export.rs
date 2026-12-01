@@ -6,7 +6,7 @@ mod common;
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, StorageQuotaConfig,
     model::{
         CreateThread, PlanStep, PlanStepStatus, ProviderAuthStatus, ProviderCapabilities,
@@ -14,7 +14,7 @@ use doot_agent_runtime::{
         ToolKind, TurnStatus,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
     SessionContext,
 };

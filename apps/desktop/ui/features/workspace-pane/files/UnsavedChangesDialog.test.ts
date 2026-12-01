@@ -34,7 +34,7 @@ describe("UnsavedChangesDialogBody", () => {
       workspaceId: "ws-1",
       file: {
         workspaceId: "ws-1",
-        workspaceName: "Doot",
+        workspaceName: "Pamu",
         relativePath: "src/app.ts",
         hasConflict: false,
         missingOnDisk: false,
@@ -83,14 +83,14 @@ describe("UnsavedChangesDialogBody", () => {
           files: [
             {
               workspaceId: "ws-1",
-              workspaceName: "Doot",
+              workspaceName: "Pamu",
               relativePath: "src/a.ts",
               hasConflict: true,
               missingOnDisk: false,
             },
             {
               workspaceId: "ws-1",
-              workspaceName: "Doot",
+              workspaceName: "Pamu",
               relativePath: "src/b.ts",
               hasConflict: false,
               missingOnDisk: true,
@@ -120,7 +120,7 @@ describe("UnsavedChangesDialogBody", () => {
           files: [
             {
               workspaceId: "ws-1",
-              workspaceName: "Doot",
+              workspaceName: "Pamu",
               relativePath: "README.md",
               hasConflict: false,
               missingOnDisk: false,

@@ -3,7 +3,7 @@
  * watcher event deduplication, sequential search-reveal ancestor expansion, and Material icon matching.
  */
 import { describe, expect, test } from "bun:test";
-import type { WorkspaceDirectoryListing } from "@doot/contracts";
+import type { WorkspaceDirectoryListing } from "@pamu/contracts";
 import {
   applyDirectoryError,
   applyDirectoryListing,
@@ -277,8 +277,8 @@ describe("fileTreeModel", () => {
   });
 
   test("joins absolute workspace paths cleanly on Windows and POSIX roots", () => {
-    expect(joinWorkspaceAbsolutePath("D:\\Project\\Doot", "src/main.rs")).toBe(
-      "D:\\Project\\Doot\\src\\main.rs",
+    expect(joinWorkspaceAbsolutePath("D:\\Project\\Pamu", "src/main.rs")).toBe(
+      "D:\\Project\\Pamu\\src\\main.rs",
     );
     expect(
       joinWorkspaceAbsolutePath("/Users/dev/project/", "apps/ui/App.tsx"),

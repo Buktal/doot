@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use doot_provider_api::TurnInput;
+use pamu_provider_api::TurnInput;
 use uuid::Uuid;
 
 use crate::{model::Thread, workspace::identity_key_for_stored_path};
@@ -374,7 +374,7 @@ fn collect_queue_updates(
 
 #[cfg(test)]
 mod tests {
-    use doot_provider_api::PermissionMode;
+    use pamu_provider_api::PermissionMode;
 
     use super::*;
 

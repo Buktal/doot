@@ -9,7 +9,7 @@ import type {
   InteractionReply,
   Question,
   QuestionAnswer,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { hasCommandFailureCode } from "@/agent/errors";
 import { MAX_CACHED_THREADS, setBoundedMapEntry } from "@/lib/utils";
 

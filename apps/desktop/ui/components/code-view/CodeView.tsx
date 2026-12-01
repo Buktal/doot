@@ -125,7 +125,7 @@ function RawCodeFallback({
     <div
       data-testid="code-view-raw-fallback"
       className={cn(
-        "doot-code-body min-h-0 flex-1 overflow-auto bg-background px-3.5 py-2.5 font-mono text-foreground",
+        "pamu-code-body min-h-0 flex-1 overflow-auto bg-background px-3.5 py-2.5 font-mono text-foreground",
         className,
       )}
     >
@@ -203,7 +203,7 @@ export function CodeView(props: CodeViewProps) {
     const patchText = props.patch ?? "";
     const parsed = parsePatchForCodeView(
       patchText,
-      props.cacheScope ?? "doot-diff",
+      props.cacheScope ?? "pamu-diff",
     );
     if (parsed.kind === "raw") {
       return {
@@ -290,7 +290,7 @@ export function CodeView(props: CodeViewProps) {
         items={resolved.items}
         options={options}
         className={cn(
-          "doot-code-view-surface min-h-0 flex-1 overflow-auto bg-background outline-none",
+          "pamu-code-view-surface min-h-0 flex-1 overflow-auto bg-background outline-none",
           props.className,
         )}
       />

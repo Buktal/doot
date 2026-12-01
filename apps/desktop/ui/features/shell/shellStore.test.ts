@@ -3,7 +3,7 @@
  * 256 KiB UTF-8 truncation boundaries, thread-switch retention, and deterministic cleanup on send/archive/delete.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import type { DesktopSettings } from "@doot/contracts";
+import type { DesktopSettings } from "@pamu/contracts";
 import {
   applySettingsPatch,
   DEFAULT_DESKTOP_SETTINGS,

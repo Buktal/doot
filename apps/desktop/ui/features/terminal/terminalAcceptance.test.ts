@@ -18,7 +18,7 @@ import {
   type TerminalStreamEvent,
   type Thread,
   type Workspace,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
@@ -526,7 +526,7 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
       type: "output",
       terminalId,
       seq: termSeq,
-      data: "\x1b[32m中文输出通过\x1b[0m\x1b]0;Doot终端\x07\r\n",
+      data: "\x1b[32m中文输出通过\x1b[0m\x1b]0;Pamu终端\x07\r\n",
     });
     expect(fakeXterm.writes.join("")).toContain("echo 中文测试\r");
     expect(fakeXterm.writes.join("")).toContain("中文输出通过");

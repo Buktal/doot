@@ -18,9 +18,9 @@ use std::{
     time::Duration,
 };
 
-use doot_adapter_opencode::OpenCodeAdapter;
-use doot_adapter_support::process;
-use doot_agent_runtime::{
+use pamu_adapter_opencode::OpenCodeAdapter;
+use pamu_adapter_support::process;
+use pamu_agent_runtime::{
     AgentRuntime,
     model::{
         CreateThread, FailureCategory, Interaction, InteractionReply, OpenCodeInstanceConfig,
@@ -31,8 +31,8 @@ use doot_agent_runtime::{
         TurnAttachmentSource, TurnInput, TurnItem, TurnStatus,
     },
 };
-use doot_provider_api::{ProviderAdapter, ProviderEvent, SessionContext};
-use doot_runtime_testing::{next_change, send_complete};
+use pamu_provider_api::{ProviderAdapter, ProviderEvent, SessionContext};
+use pamu_runtime_testing::{next_change, send_complete};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,
@@ -169,7 +169,7 @@ async fn spawn_external_v2_server(password: &str) -> (String, process::ManagedCh
     cmd.args(["serve", "--port=0", "--print-url"])
         .env_remove("OPENCODE_SERVER_PASSWORD")
         .env("OPENCODE_PASSWORD", password)
-        .env("DOOT_TEST_CUSTOM_ENV", "external-server")
+        .env("PAMU_TEST_CUSTOM_ENV", "external-server")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -189,7 +189,7 @@ async fn send_turn_complete(
     runtime: &AgentRuntime,
     thread_id: Uuid,
     input: TurnInput,
-) -> doot_agent_runtime::model::Turn {
+) -> pamu_agent_runtime::model::Turn {
     let turn_id = Uuid::new_v4();
     let mut sub = runtime.subscribe(thread_id).await.unwrap();
     runtime.send_turn(thread_id, turn_id, input).await.unwrap();
@@ -323,7 +323,7 @@ async fn probes_remote_v2_with_utf8_basic_auth_and_redacts_401() {
     let secret = "pässwörd-€-super-secret";
     let expected_auth = format!(
         "Basic {}",
-        doot_provider_api::util::encode_base64(format!("opencode:{secret}").as_bytes())
+        pamu_provider_api::util::encode_base64(format!("opencode:{secret}").as_bytes())
     );
     let expected_clone = expected_auth.clone();
     let (url, server) = spawn_http_stub(move |path, auth| {
@@ -392,7 +392,7 @@ async fn shares_single_local_server_across_threads_and_isolates_instances() {
             custom_models: Vec::new(),
         },
         vec![
-            ("DOOT_TEST_CUSTOM_ENV".into(), "alpha".into()),
+            ("PAMU_TEST_CUSTOM_ENV".into(), "alpha".into()),
             // Even if a user mistakenly configures the legacy 1.x var, the adapter must strip it.
             (
                 "OPENCODE_SERVER_PASSWORD".into(),
@@ -410,7 +410,7 @@ async fn shares_single_local_server_across_threads_and_isolates_instances() {
             server_password_secret_ref: None,
             custom_models: Vec::new(),
         },
-        vec![("DOOT_TEST_CUSTOM_ENV".into(), "beta".into())],
+        vec![("PAMU_TEST_CUSTOM_ENV".into(), "beta".into())],
         None,
         Vec::new(),
     );

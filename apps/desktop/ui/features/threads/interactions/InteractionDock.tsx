@@ -3,7 +3,7 @@
  * Enforces per-request duplicate-click locking, bounded question-draft retention, and graceful stale-request settlement.
  */
 
-import type { InteractionReply, InteractionRequest } from "@doot/contracts";
+import type { InteractionReply, InteractionRequest } from "@pamu/contracts";
 import { Info, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";

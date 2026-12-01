@@ -15,12 +15,12 @@ $config = Get-Content -LiteralPath 'apps/desktop/src-tauri/tauri.conf.json' -Raw
 $defaultLocation = Join-Path $env:LOCALAPPDATA $config.productName
 $data = Join-Path $env:APPDATA $config.identifier
 $database = Join-Path $data 'agent.sqlite3'
-$startupLog = Join-Path $env:LOCALAPPDATA "$($config.identifier)/logs/doot.log"
+$startupLog = Join-Path $env:LOCALAPPDATA "$($config.identifier)/logs/pamu.log"
 $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$($config.productName)"
 $publisher = $config.identifier.Split('.')[-2]
 $locationKey = "HKCU:\Software\$publisher\$($config.productName)"
 $bridgeSource = 'core/adapters/claude/bridge/dist/claude-bridge.mjs'
-$testRoot = Join-Path ([IO.Path]::GetTempPath()) ('doot-smoke-' + [guid]::NewGuid().ToString('N'))
+$testRoot = Join-Path ([IO.Path]::GetTempPath()) ('pamu-smoke-' + [guid]::NewGuid().ToString('N'))
 $customLocation = Join-Path $testRoot '安装 位置'
 
 # Returns the registered Evergreen Runtime version from either installation scope.
@@ -46,8 +46,8 @@ if ($RequireMissingWebView2) {
 # Keep the smoke test from replacing a user's installed app or data.
 if ((Test-Path -LiteralPath $uninstallKey) -or (Test-Path -LiteralPath $locationKey) -or
     (Test-Path -LiteralPath $defaultLocation) -or
-    (Test-Path -LiteralPath $data) -or (Get-Process -Name 'doot' -ErrorAction SilentlyContinue)) {
-    throw 'Use an account with no existing Doot installation or user data.'
+    (Test-Path -LiteralPath $data) -or (Get-Process -Name 'pamu' -ErrorAction SilentlyContinue)) {
+    throw 'Use an account with no existing Pamu installation or user data.'
 }
 
 # Runs NSIS without adding a graphical prompt to the smoke test.
@@ -69,7 +69,7 @@ function Assert-InstalledPackage([string]$Location) {
     if ((Get-InstallLocation) -ne $Location) {
         throw "Setup registered a different install location than expected: $Location"
     }
-    $application = Get-Item -LiteralPath (Join-Path $Location 'doot.exe')
+    $application = Get-Item -LiteralPath (Join-Path $Location 'pamu.exe')
     if ($application.VersionInfo.ProductName -cne $config.productName -or
         $application.VersionInfo.ProductVersion -notlike "$($config.version)*") {
         throw 'Installed version or product name does not match tauri.conf.json.'
@@ -81,28 +81,28 @@ function Assert-InstalledPackage([string]$Location) {
     }
 }
 
-# Opens Doot from its Start menu shortcut and verifies first-run storage and UI readiness.
+# Opens Pamu from its Start menu shortcut and verifies first-run storage and UI readiness.
 function Assert-StartMenuLaunch([string]$Location) {
     $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "$($config.productName).lnk"
-    $application = Join-Path $Location 'doot.exe'
+    $application = Join-Path $Location 'pamu.exe'
     $savedPath = $env:Path
     $runningApp = $null
     try {
         $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
         Start-Process -FilePath $shortcut
         for ($attempt = 0; $attempt -lt 40; $attempt++) {
-            $runningApp = Get-Process -Name 'doot' -ErrorAction SilentlyContinue |
+            $runningApp = Get-Process -Name 'pamu' -ErrorAction SilentlyContinue |
                 Where-Object { $_.Path -eq $application } | Select-Object -First 1
             if ($runningApp -and $runningApp.MainWindowHandle -ne 0 -and
                 (Test-Path -LiteralPath $database -PathType Leaf) -and
                 (Test-Path -LiteralPath $startupLog -PathType Leaf) -and
                 (Select-String -LiteralPath $startupLog -SimpleMatch '"stage":"ready"' -Quiet)) {
-                Write-Output 'Doot opened its user database and confirmed UI readiness from the Start menu launch.'
+                Write-Output 'Pamu opened its user database and confirmed UI readiness from the Start menu launch.'
                 return
             }
             Start-Sleep -Milliseconds 500
         }
-        throw 'Doot did not open its user database and confirm UI readiness within 20 seconds.'
+        throw 'Pamu did not open its user database and confirm UI readiness within 20 seconds.'
     } finally {
         $env:Path = $savedPath
         if ($runningApp -and -not $runningApp.HasExited) {
@@ -117,9 +117,9 @@ try {
     if ($RequireMissingWebView2) {
         $installedRuntime = Get-InstalledWebView2Version
         if (-not $installedRuntime) {
-            throw 'Doot setup completed without registering the WebView2 Runtime.'
+            throw 'Pamu setup completed without registering the WebView2 Runtime.'
         }
-        Write-Output "Doot setup installed WebView2 Runtime $installedRuntime."
+        Write-Output "Pamu setup installed WebView2 Runtime $installedRuntime."
     }
     Assert-InstalledPackage $defaultLocation
     Assert-StartMenuLaunch $defaultLocation

@@ -9,7 +9,7 @@ import type {
   ModelInfo,
   ProviderCatalogSnapshot,
   ProviderSettings,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { ChevronDown, Cpu } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";

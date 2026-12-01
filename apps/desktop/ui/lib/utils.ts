@@ -2,7 +2,7 @@
  * Shared renderer utilities: single class-name merge exit (`cn`), structured IPC error formatting,
  * and bounded LRU cache helpers.
  */
-import type { CommandFailureCode } from "@doot/contracts";
+import type { CommandFailureCode } from "@pamu/contracts";
 import { createCn } from "cn/config";
 import {
   getCommandFailureCode,
@@ -12,7 +12,7 @@ import {
 } from "@/agent/errors";
 import i18n from "./i18n";
 
-// Registers Doot's semantic text-ui-* scale under font-size so cn() never strips size utilities beside text-* colors.
+// Registers Pamu's semantic text-ui-* scale under font-size so cn() never strips size utilities beside text-* colors.
 export const cn = createCn({
   extend: {
     classGroups: {
@@ -67,7 +67,7 @@ export function formatCommandFailureParts(
   return { message: null, errorId: null, code: null };
 }
 
-// Extracts a localized user-displayable message (including correlated Doot Error ID when present) from any rejection.
+// Extracts a localized user-displayable message (including correlated Pamu Error ID when present) from any rejection.
 export function extractErrorMessage(error: unknown): string | null {
   const { message, errorId } = formatCommandFailureParts(error);
   if (!message) return null;

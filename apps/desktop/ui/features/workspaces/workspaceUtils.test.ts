@@ -2,7 +2,7 @@
  * Unit tests for workspace grouping, filtering, relative timestamps, and middle path truncation.
  */
 import { describe, expect, test } from "bun:test";
-import type { Thread, Workspace } from "@doot/contracts";
+import type { Thread, Workspace } from "@pamu/contracts";
 import {
   canRemoveWorkspace,
   collectArchivedWorkspaceIds,
@@ -16,10 +16,10 @@ import {
   validateThreadTitleInput,
 } from "./workspaceUtils";
 
-const WS_DOOT: Workspace = {
-  id: "ws-doot",
-  path: "D:\\Project\\Doot",
-  name: "Doot",
+const WS_PAMU: Workspace = {
+  id: "ws-pamu",
+  path: "D:\\Project\\Pamu",
+  name: "Pamu",
   available: true,
   isGitRepo: true,
   gitBranch: "main",
@@ -38,8 +38,8 @@ const WS_NOTES: Workspace = {
 
 const THREAD_A: Thread = {
   id: "th-1",
-  workspaceId: "ws-doot",
-  workspace: "D:\\Project\\Doot",
+  workspaceId: "ws-pamu",
+  workspace: "D:\\Project\\Pamu",
   provider: { provider: "codex", executablePath: null, serverUrl: null },
   instanceId: "codex",
   instanceDisplayName: "Codex",
@@ -81,8 +81,8 @@ const THREAD_B: Thread = {
 // Builds a test Thread fixture with sensible active-thread defaults.
 function makeThread(overrides: Partial<Thread> & { id: string }): Thread {
   return {
-    workspaceId: "ws-doot",
-    workspace: "D:\\Project\\Doot",
+    workspaceId: "ws-pamu",
+    workspace: "D:\\Project\\Pamu",
     provider: { provider: "codex", executablePath: null, serverUrl: null },
     instanceId: "codex",
     instanceDisplayName: "Codex",
@@ -105,7 +105,7 @@ function makeThread(overrides: Partial<Thread> & { id: string }): Thread {
 describe("groupThreadsByWorkspace", () => {
   test("groups threads by workspaceId with normalized path fallback", () => {
     const result = groupThreadsByWorkspace(
-      [WS_DOOT, WS_NOTES],
+      [WS_PAMU, WS_NOTES],
       [THREAD_A, THREAD_B],
       "",
     );
@@ -117,15 +117,15 @@ describe("groupThreadsByWorkspace", () => {
 
   test("filters by thread title, provider label, and workspace branch", () => {
     const byTitle = groupThreadsByWorkspace(
-      [WS_DOOT, WS_NOTES],
+      [WS_PAMU, WS_NOTES],
       [THREAD_A, THREAD_B],
       "sidebar",
     );
     expect(byTitle.groups).toHaveLength(1);
-    expect(byTitle.groups[0]?.workspace.id).toBe("ws-doot");
+    expect(byTitle.groups[0]?.workspace.id).toBe("ws-pamu");
 
     const byProvider = groupThreadsByWorkspace(
-      [WS_DOOT, WS_NOTES],
+      [WS_PAMU, WS_NOTES],
       [THREAD_A, THREAD_B],
       "claude code",
     );
@@ -147,8 +147,8 @@ describe("formatRelativeTime", () => {
 
 describe("truncatePathMiddle", () => {
   test("preserves short paths and compresses long paths with an ellipsis", () => {
-    expect(truncatePathMiddle("D:\\Project\\Doot", 30)).toBe(
-      "D:\\Project\\Doot",
+    expect(truncatePathMiddle("D:\\Project\\Pamu", 30)).toBe(
+      "D:\\Project\\Pamu",
     );
     const shortened = truncatePathMiddle(
       "C:\\Users\\Developer\\Workspaces\\Organization\\SuperLongProjectName",
@@ -181,7 +181,7 @@ describe("thread organization helpers", () => {
     ]);
 
     const grouped = groupThreadsByWorkspace(
-      [WS_DOOT],
+      [WS_PAMU],
       [tOld, tNew, tPin1, tPin2, tArchived],
       "",
     );
@@ -240,7 +240,7 @@ describe("thread organization helpers", () => {
       selectNextActiveThreadAfterRemoval([t1, t2, t3, otherWs], t1),
     ).toEqual({
       nextThreadId: "t-2",
-      workspaceId: "ws-doot",
+      workspaceId: "ws-pamu",
     });
 
     // Deleting last thread in workspace picks previous sibling.
@@ -248,13 +248,13 @@ describe("thread organization helpers", () => {
       selectNextActiveThreadAfterRemoval([t1, t2, t3, otherWs], t3),
     ).toEqual({
       nextThreadId: "t-2",
-      workspaceId: "ws-doot",
+      workspaceId: "ws-pamu",
     });
 
     // Deleting sole thread in workspace returns null nextThreadId while keeping workspaceId.
     expect(selectNextActiveThreadAfterRemoval([t1, otherWs], t1)).toEqual({
       nextThreadId: null,
-      workspaceId: "ws-doot",
+      workspaceId: "ws-pamu",
     });
   });
 
@@ -281,7 +281,7 @@ describe("thread organization helpers", () => {
   test("prevents removing archive-only workspaces by tracking archived thread ownership", () => {
     const archivedById = makeThread({
       id: "arch-1",
-      workspaceId: "ws-doot",
+      workspaceId: "ws-pamu",
       archivedAt: 5000,
     });
     const archivedByPath = makeThread({
@@ -296,17 +296,17 @@ describe("thread organization helpers", () => {
       archivedAt: null,
     });
     const wsEmpty: Workspace = {
-      ...WS_DOOT,
+      ...WS_PAMU,
       id: "ws-empty",
       path: "D:\\Project\\Empty",
       name: "Empty",
     };
 
     const owned = collectArchivedWorkspaceIds(
-      [WS_DOOT, WS_NOTES, wsEmpty],
+      [WS_PAMU, WS_NOTES, wsEmpty],
       [archivedById, archivedByPath, activeOnly],
     );
-    expect(owned.has("ws-doot")).toBe(true);
+    expect(owned.has("ws-pamu")).toBe(true);
     expect(owned.has("ws-notes")).toBe(true);
     expect(owned.has("ws-empty")).toBe(false);
 

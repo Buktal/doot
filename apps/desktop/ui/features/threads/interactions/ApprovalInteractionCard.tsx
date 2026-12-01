@@ -7,7 +7,7 @@ import type {
   InteractionOption,
   InteractionReply,
   InteractionRequest,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { cva } from "class-variance-authority";
 import {
   ChevronDown,

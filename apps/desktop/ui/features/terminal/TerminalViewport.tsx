@@ -8,7 +8,7 @@ import {
   type HostPlatform,
   TERMINAL_SCROLLBACK_MAX_LINES,
   type TerminalSessionInfo,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
@@ -347,7 +347,7 @@ export function TerminalViewport({
         <div
           ref={hostRef}
           data-testid="terminal-xterm-host"
-          className="doot-xterm-host doot-terminal-body min-h-0 min-w-0 flex-1 overflow-hidden bg-terminal-background text-terminal-foreground"
+          className="pamu-xterm-host pamu-terminal-body min-h-0 min-w-0 flex-1 overflow-hidden bg-terminal-background text-terminal-foreground"
         />
       </ContextMenuTrigger>
       <TerminalContextMenuItems

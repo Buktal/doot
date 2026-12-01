@@ -15,11 +15,11 @@ use std::{
 };
 
 use common::{next_change, wait_turn_terminal};
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, RuntimeError,
     model::{CreateThread, ThreadChange, ThreadExportFormat, TurnStatus},
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ClaudeInstanceConfig, ModelInfo, ProviderAccentColor, ProviderAdapter, ProviderAuthStatus,
     ProviderCapabilities, ProviderCatalog, ProviderCommand, ProviderDescription,
     ProviderDriverConfig, ProviderDriverKind, ProviderEvent, ProviderFuture,
@@ -289,7 +289,7 @@ async fn deleted_instance_threads_stay_readable_secrets_are_scrubbed_and_capabil
     let db = dir.path().join("runtime.sqlite3");
 
     let resolver = Arc::new(MemoryInstanceResolver::new(dir.path().to_path_buf()));
-    let secret_value = "doot-super-secret-token-991188";
+    let secret_value = "pamu-super-secret-token-991188";
     resolver.upsert(
         claude_instance(
             "claude-work",
@@ -412,7 +412,7 @@ async fn deleted_instance_threads_stay_readable_secrets_are_scrubbed_and_capabil
             .send(thread.id, Uuid::new_v4(), "blocked".into())
             .await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::ProviderInstanceDisabled(_),
+            pamu_agent_runtime::RuntimeCoreError::ProviderInstanceDisabled(_),
         ))
     ));
     assert!(matches!(
@@ -427,7 +427,7 @@ async fn deleted_instance_threads_stay_readable_secrets_are_scrubbed_and_capabil
             })
             .await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::ProviderInstanceDisabled(_),
+            pamu_agent_runtime::RuntimeCoreError::ProviderInstanceDisabled(_),
         ))
     ));
 
@@ -461,7 +461,7 @@ async fn deleted_instance_threads_stay_readable_secrets_are_scrubbed_and_capabil
             .send(thread.id, Uuid::new_v4(), "cannot send".into())
             .await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::ProviderInstanceDeleted(_),
+            pamu_agent_runtime::RuntimeCoreError::ProviderInstanceDeleted(_),
         ))
     ));
 

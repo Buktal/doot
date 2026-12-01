@@ -1,5 +1,5 @@
-//! Strict whitelist reader and priority classifier for Doot-owned rotated JSONL diagnostic logs.
-//! Never follows subdirectories or symlinks and ignores non-Doot files such as lockfiles or databases.
+//! Strict whitelist reader and priority classifier for Pamu-owned rotated JSONL diagnostic logs.
+//! Never follows subdirectories or symlinks and ignores non-Pamu files such as lockfiles or databases.
 
 use std::{
     fs::{self, File},
@@ -34,13 +34,13 @@ pub struct RedactedLogRecord {
     pub line: String,
 }
 
-/// Returns true only for Doot-owned log filenames (`doot.log`, `doot_*.log`, `doot_*.log.bak`).
-pub fn is_doot_owned_log_file_name(name: &str) -> bool {
-    name == "doot.log"
-        || (name.starts_with("doot_") && (name.ends_with(".log") || name.ends_with(".log.bak")))
+/// Returns true only for Pamu-owned log filenames (`pamu.log`, `pamu_*.log`, `pamu_*.log.bak`).
+pub fn is_pamu_owned_log_file_name(name: &str) -> bool {
+    name == "pamu.log"
+        || (name.starts_with("pamu_") && (name.ends_with(".log") || name.ends_with(".log.bak")))
 }
 
-/// Collects and redacts all Doot-owned log records from `log_dir` in chronological order.
+/// Collects and redacts all Pamu-owned log records from `log_dir` in chronological order.
 pub fn collect_redacted_log_records(
     log_dir: &Path,
     redactor: &BundleRedactor,
@@ -81,7 +81,7 @@ pub fn collect_redacted_log_records(
     records
 }
 
-/// Lists regular Doot-owned log files inside `log_dir`, placing older rotated archives before active `doot.log`.
+/// Lists regular Pamu-owned log files inside `log_dir`, placing older rotated archives before active `pamu.log`.
 fn list_whitelisted_log_files(log_dir: &Path) -> Vec<(String, PathBuf)> {
     let Ok(entries) = fs::read_dir(log_dir) else {
         return Vec::new();
@@ -98,14 +98,14 @@ fn list_whitelisted_log_files(log_dir: &Path) -> Vec<(String, PathBuf)> {
         }
         let file_name = entry.file_name();
         let name = file_name.to_string_lossy();
-        if !is_doot_owned_log_file_name(&name) {
+        if !is_pamu_owned_log_file_name(&name) {
             continue;
         }
         let modified = entry
             .metadata()
             .and_then(|meta| meta.modified())
             .unwrap_or(UNIX_EPOCH);
-        let is_active = name == "doot.log";
+        let is_active = name == "pamu.log";
         let archive_path = normalize_log_archive_path(&name);
         found.push((
             is_active,
@@ -128,7 +128,7 @@ fn list_whitelisted_log_files(log_dir: &Path) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
-/// Maps a Doot log filename (`doot.log` / `doot_*.log` / `doot_*.log.bak`) to its archive path under `logs/`.
+/// Maps a Pamu log filename (`pamu.log` / `pamu_*.log` / `pamu_*.log.bak`) to its archive path under `logs/`.
 fn normalize_log_archive_path(name: &str) -> String {
     if let Some(stem) = name.strip_suffix(".log.bak") {
         format!("logs/{stem}.bak.jsonl")

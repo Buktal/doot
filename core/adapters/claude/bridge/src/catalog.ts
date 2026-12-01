@@ -1,5 +1,5 @@
 // Claude Code model and native slash-command catalog discovery: maps SDK ModelInfo and
-// SlashCommand records to Doot contracts and supports standalone on-demand probing without
+// SlashCommand records to Pamu contracts and supports standalone on-demand probing without
 // sending any LLM prompt.
 import { PassThrough } from "node:stream";
 import {
@@ -13,11 +13,11 @@ import type {
   ModelInfo,
   ProviderCatalog,
   SlashCommandInfo,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 
 const STANDALONE_CATALOG_TIMEOUT_MS = 10_000;
 
-// Maps Claude Agent SDK ModelInfo rows into Doot ModelInfo contracts, skipping the synthetic "default" alias.
+// Maps Claude Agent SDK ModelInfo rows into Pamu ModelInfo contracts, skipping the synthetic "default" alias.
 export function mapClaudeModels(models: readonly SdkModelInfo[]): ModelInfo[] {
   const seen = new Set<string>();
   const out: ModelInfo[] = [];
@@ -49,7 +49,7 @@ export function mapClaudeModels(models: readonly SdkModelInfo[]): ModelInfo[] {
   return out;
 }
 
-// Maps Claude Agent SDK SlashCommand entries into Doot native SlashCommandInfo contracts.
+// Maps Claude Agent SDK SlashCommand entries into Pamu native SlashCommandInfo contracts.
 export function mapClaudeSlashCommands(
   commands: readonly SdkSlashCommand[],
 ): SlashCommandInfo[] {

@@ -4,7 +4,7 @@
  * Every unmocked transport method fails loudly with the exact transport and method name
  * so tests stay isolated without sharing any global mutable fake backend state.
  */
-import type { CommandFailureCode } from "@doot/contracts";
+import type { CommandFailureCode } from "@pamu/contracts";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { CommandFailure } from "./errors";
 import {
@@ -14,7 +14,7 @@ import {
   setShellTransportOverride,
 } from "./transport";
 
-const TEST_STUB_MARKER = Symbol("doot.testTransportStub");
+const TEST_STUB_MARKER = Symbol("pamu.testTransportStub");
 
 /** Typed per-test event channel supporting transport subscriptions and deterministic emissions. */
 export interface TestEventChannel<T> {

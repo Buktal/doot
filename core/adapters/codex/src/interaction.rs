@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use doot_adapter_support::session;
-use doot_provider_api::{Interaction, InteractionReply, Question, QuestionAnswer};
+use pamu_adapter_support::session;
+use pamu_provider_api::{Interaction, InteractionReply, Question, QuestionAnswer};
 
 pub(super) struct PendingRequest {
     pub native_id: Value,

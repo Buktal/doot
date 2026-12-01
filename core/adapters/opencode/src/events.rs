@@ -1,16 +1,16 @@
 //! OpenCode 2.x structured event translation: maps tool lifecycles (`session.tool.*`),
-//! `todowrite` plans, and `session.execution.failed` error envelopes onto Doot `ProviderEvent`s.
+//! `todowrite` plans, and `session.execution.failed` error envelopes onto Pamu `ProviderEvent`s.
 
 use serde_json::Value;
 
-use doot_adapter_support::{
+use pamu_adapter_support::{
     failure::build_provider_failure,
     tools::{
         classify_tool_kind_with_hint, compact_title, extract_command_from_input,
         format_json_payload,
     },
 };
-use doot_provider_api::{PlanStep, PlanStepStatus, ProviderFailure, ToolCallStatus, ToolKind};
+use pamu_provider_api::{PlanStep, PlanStepStatus, ProviderFailure, ToolCallStatus, ToolKind};
 
 /// Tracked metadata for an active OpenCode 2.x tool call so updates and completions stay consistent.
 #[derive(Clone, Debug)]
@@ -164,7 +164,7 @@ pub(crate) fn parse_tool_failed(data: &Value) -> Option<CompletedTool> {
     })
 }
 
-/// Parses an OpenCode 2.x `todowrite` tool input payload into Doot `PlanStep` entries.
+/// Parses an OpenCode 2.x `todowrite` tool input payload into Pamu `PlanStep` entries.
 pub(crate) fn parse_todo_plan(tool_name: &str, input: &Value) -> Option<Vec<PlanStep>> {
     if !tool_name.eq_ignore_ascii_case("todowrite") {
         return None;

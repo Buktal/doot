@@ -8,16 +8,16 @@ use std::{
     time::Duration,
 };
 
-use doot_adapter_pi::PiAdapter;
-use doot_agent_runtime::{
+use pamu_adapter_pi::PiAdapter;
+use pamu_agent_runtime::{
     AgentRuntime,
     model::{CreateThread, TurnStatus},
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     PermissionMode, PiInstanceConfig, ProviderAdapter, ProviderDriverConfig, ProviderSettings,
     ProviderStatus, ResolvedRuntimeContext,
 };
-use doot_runtime_testing::{reopen_runtime, send_complete};
+use pamu_runtime_testing::{reopen_runtime, send_complete};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -64,7 +64,7 @@ async fn validates_launch_args_and_forwards_custom_args_and_env() {
     let valid_settings = pi_settings(
         Some("--provider openrouter --model=anthropic/claude-3.7-sonnet --thinking high --verbose"),
         vec![],
-        vec![("DOOT_TEST_ENV_MARKER", "env-ok")],
+        vec![("PAMU_TEST_ENV_MARKER", "env-ok")],
     );
     let status = adapter.probe(valid_settings.clone()).await;
     match status {
@@ -129,7 +129,7 @@ async fn validates_launch_args_and_forwards_custom_args_and_env() {
         }
 
         let connect_result = adapter
-            .connect(doot_provider_api::SessionContext {
+            .connect(pamu_provider_api::SessionContext {
                 workspace: std::env::temp_dir(),
                 settings: bad_settings,
                 native_session: None,
@@ -197,7 +197,7 @@ async fn validates_launch_args_and_forwards_custom_args_and_env() {
 
     // Verify hydrated `runtime.environment` reaches the spawned Pi process on connect().
     let mut session = adapter
-        .connect(doot_provider_api::SessionContext {
+        .connect(pamu_provider_api::SessionContext {
             workspace: dir.path().into(),
             settings: valid_settings,
             native_session: None,
@@ -210,9 +210,9 @@ async fn validates_launch_args_and_forwards_custom_args_and_env() {
     let turn_id = Uuid::new_v4();
     session
         .commands
-        .send(doot_provider_api::ProviderCommand::Start {
+        .send(pamu_provider_api::ProviderCommand::Start {
             turn_id,
-            input: doot_provider_api::TurnInput {
+            input: pamu_provider_api::TurnInput {
                 prompt: "inspect-launch".into(),
                 permission_mode: PermissionMode::Ask,
                 ..Default::default()
@@ -223,10 +223,10 @@ async fn validates_launch_args_and_forwards_custom_args_and_env() {
     let mut response_text = String::new();
     while let Some(event) = session.events.recv().await {
         match event {
-            doot_provider_api::ProviderEvent::TextDelta { text, .. } => {
+            pamu_provider_api::ProviderEvent::TextDelta { text, .. } => {
                 response_text.push_str(&text);
             }
-            doot_provider_api::ProviderEvent::TurnFinished { status, .. } => {
+            pamu_provider_api::ProviderEvent::TurnFinished { status, .. } => {
                 assert_eq!(status, TurnStatus::Completed);
                 break;
             }
@@ -238,7 +238,7 @@ async fn validates_launch_args_and_forwards_custom_args_and_env() {
     assert_eq!(direct["permissionMode"].as_str(), Some("ask"));
     let _ = session
         .commands
-        .send(doot_provider_api::ProviderCommand::Shutdown)
+        .send(pamu_provider_api::ProviderCommand::Shutdown)
         .await;
 }
 
@@ -355,7 +355,7 @@ async fn discovers_catalog_and_hot_switches_models_and_compact() {
         .send_turn(
             thread.id,
             second_id,
-            doot_provider_api::TurnInput {
+            pamu_provider_api::TurnInput {
                 prompt: "inspect-model".into(),
                 permission_mode: PermissionMode::ReadOnly,
                 model_id: Some("corp/proxy/google/gemini-2.5-pro".into()),
@@ -365,10 +365,10 @@ async fn discovers_catalog_and_hot_switches_models_and_compact() {
         )
         .await
         .unwrap();
-    doot_runtime_testing::next_change(&mut sub, Duration::from_secs(15), |change| {
+    pamu_runtime_testing::next_change(&mut sub, Duration::from_secs(15), |change| {
         matches!(
             change,
-            doot_agent_runtime::model::ThreadChange::TurnState {
+            pamu_agent_runtime::model::ThreadChange::TurnState {
                 turn_id,
                 status,
                 ..
@@ -460,7 +460,7 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
         .items
         .iter()
         .filter_map(|item| match item {
-            doot_agent_runtime::model::TurnItem::Reasoning { text, .. } => Some(text.as_str()),
+            pamu_agent_runtime::model::TurnItem::Reasoning { text, .. } => Some(text.as_str()),
             _ => None,
         })
         .collect();
@@ -475,7 +475,7 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
         .items
         .iter()
         .filter_map(|item| match item {
-            doot_agent_runtime::model::TurnItem::ToolCall {
+            pamu_agent_runtime::model::TurnItem::ToolCall {
                 tool_name,
                 tool_kind,
                 command,
@@ -502,9 +502,9 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
     );
     let (tool_name, tool_kind, command, status, exit_code, output) = tool_items[0];
     assert_eq!(tool_name, "bash");
-    assert_eq!(tool_kind, doot_provider_api::ToolKind::Command);
+    assert_eq!(tool_kind, pamu_provider_api::ToolKind::Command);
     assert_eq!(command, Some("echo hello"));
-    assert_eq!(status, doot_provider_api::ToolCallStatus::Completed);
+    assert_eq!(status, pamu_provider_api::ToolCallStatus::Completed);
     assert_eq!(exit_code, Some(0));
     assert_eq!(output, Some("line1\nline2\n"));
 
@@ -514,11 +514,11 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
         .stage_attachment(
             "pi-attach".into(),
             None,
-            doot_agent_runtime::model::StageAttachmentInput::InlineBytes {
+            pamu_agent_runtime::model::StageAttachmentInput::InlineBytes {
                 file_name: "pixel.png".into(),
                 mime_type: Some("image/png".into()),
                 data_base64: tiny_png_b64.into(),
-                source: doot_provider_api::TurnAttachmentSource::Paste,
+                source: pamu_provider_api::TurnAttachmentSource::Paste,
             },
         )
         .await
@@ -529,9 +529,9 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
         .stage_attachment(
             "pi-attach".into(),
             None,
-            doot_agent_runtime::model::StageAttachmentInput::LocalFile {
+            pamu_agent_runtime::model::StageAttachmentInput::LocalFile {
                 path: txt_path.to_string_lossy().into_owned(),
-                source: doot_provider_api::TurnAttachmentSource::Picker,
+                source: pamu_provider_api::TurnAttachmentSource::Picker,
             },
         )
         .await
@@ -543,26 +543,26 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
         .send_turn(
             thread.id,
             attach_turn_id,
-            doot_provider_api::TurnInput {
+            pamu_provider_api::TurnInput {
                 prompt: "inspect-images".into(),
                 attachments: vec![
-                    doot_provider_api::TurnAttachmentMeta {
+                    pamu_provider_api::TurnAttachmentMeta {
                         id: staged_img.id,
                         file_name: staged_img.file_name,
                         mime_type: staged_img.mime_type,
                         size_bytes: staged_img.size_bytes,
                         source: staged_img.source,
-                        delivery: doot_provider_api::TurnAttachmentDelivery::InlineImage,
+                        delivery: pamu_provider_api::TurnAttachmentDelivery::InlineImage,
                         claimed_path: None,
                         thumbnail_data_url: None,
                     },
-                    doot_provider_api::TurnAttachmentMeta {
+                    pamu_provider_api::TurnAttachmentMeta {
                         id: staged_txt.id,
                         file_name: staged_txt.file_name,
                         mime_type: staged_txt.mime_type,
                         size_bytes: staged_txt.size_bytes,
                         source: staged_txt.source,
-                        delivery: doot_provider_api::TurnAttachmentDelivery::PathReference,
+                        delivery: pamu_provider_api::TurnAttachmentDelivery::PathReference,
                         claimed_path: None,
                         thumbnail_data_url: None,
                     },
@@ -573,10 +573,10 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
         )
         .await
         .unwrap();
-    doot_runtime_testing::next_change(&mut sub, Duration::from_secs(15), |change| {
+    pamu_runtime_testing::next_change(&mut sub, Duration::from_secs(15), |change| {
         matches!(
             change,
-            doot_agent_runtime::model::ThreadChange::TurnState {
+            pamu_agent_runtime::model::ThreadChange::TurnState {
                 turn_id,
                 status,
                 ..
@@ -624,7 +624,7 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
         .expect("expected structured FailureDetail");
     assert_eq!(
         auth_detail.category,
-        doot_provider_api::FailureCategory::Auth
+        pamu_provider_api::FailureCategory::Auth
     );
     assert!(!auth_detail.retryable);
 
@@ -643,7 +643,7 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
         .expect("expected structured FailureDetail");
     assert_eq!(
         rate_detail.category,
-        doot_provider_api::FailureCategory::RateLimit
+        pamu_provider_api::FailureCategory::RateLimit
     );
     assert!(rate_detail.retryable);
 
@@ -674,7 +674,7 @@ async fn run_tool_turn(
         .send_turn(
             thread_id,
             turn_id,
-            doot_provider_api::TurnInput {
+            pamu_provider_api::TurnInput {
                 prompt,
                 permission_mode,
                 ..Default::default()
@@ -686,18 +686,18 @@ async fn run_tool_turn(
     let mut prompted = false;
     let deadline = Duration::from_secs(15);
     loop {
-        let change = doot_runtime_testing::next_change(&mut sub, deadline, |c| {
+        let change = pamu_runtime_testing::next_change(&mut sub, deadline, |c| {
             matches!(
                 c,
-                doot_agent_runtime::model::ThreadChange::InteractionOpened { .. }
-                    | doot_agent_runtime::model::ThreadChange::TurnState { .. }
+                pamu_agent_runtime::model::ThreadChange::InteractionOpened { .. }
+                    | pamu_agent_runtime::model::ThreadChange::TurnState { .. }
             )
         })
         .await;
         match change {
-            doot_agent_runtime::model::ThreadChange::InteractionOpened { request } => {
+            pamu_agent_runtime::model::ThreadChange::InteractionOpened { request } => {
                 prompted = true;
-                let doot_provider_api::Interaction::Approval { options, .. } = request.interaction
+                let pamu_provider_api::Interaction::Approval { options, .. } = request.interaction
                 else {
                     panic!("expected Approval interaction from Pi extension");
                 };
@@ -710,14 +710,14 @@ async fn run_tool_turn(
                     .respond(
                         thread_id,
                         request.id,
-                        doot_provider_api::InteractionReply::Choose {
+                        pamu_provider_api::InteractionReply::Choose {
                             option_id: chosen.clone(),
                         },
                     )
                     .await
                     .unwrap();
             }
-            doot_agent_runtime::model::ThreadChange::TurnState {
+            pamu_agent_runtime::model::ThreadChange::TurnState {
                 turn_id: id,
                 status,
                 ..
@@ -997,7 +997,7 @@ async fn preserves_native_session_file_across_restarts_and_fails_when_missing() 
         .send_turn(
             thread.id,
             turn2_id,
-            doot_provider_api::TurnInput {
+            pamu_provider_api::TurnInput {
                 prompt: "inspect-launch".into(),
                 permission_mode: PermissionMode::FullAccess,
                 ..Default::default()
@@ -1005,10 +1005,10 @@ async fn preserves_native_session_file_across_restarts_and_fails_when_missing() 
         )
         .await
         .unwrap();
-    doot_runtime_testing::next_change(&mut sub, Duration::from_secs(15), |c| {
+    pamu_runtime_testing::next_change(&mut sub, Duration::from_secs(15), |c| {
         matches!(
             c,
-            doot_agent_runtime::model::ThreadChange::TurnState { turn_id, status, .. }
+            pamu_agent_runtime::model::ThreadChange::TurnState { turn_id, status, .. }
                 if *turn_id == turn2_id && status.is_terminal()
         )
     })

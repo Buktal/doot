@@ -195,7 +195,7 @@ pub enum StorageError {
     QuotaExceeded,
     #[error("历史分页游标无效")]
     InvalidHistoryCursor,
-    #[error("已有一个 Doot 进程打开此数据库")]
+    #[error("已有一个 Pamu 进程打开此数据库")]
     DatabaseInUse,
     #[error("{UNSUPPORTED_DATA_VERSION_SUMMARY}")]
     UnsupportedDatabaseVersion,
@@ -223,7 +223,7 @@ impl StorageError {
         match self {
             Self::QuotaExceeded => "本地历史存储已达上限",
             Self::InvalidHistoryCursor => "历史分页游标无效",
-            Self::DatabaseInUse => "已有一个 Doot 进程打开此数据库",
+            Self::DatabaseInUse => "已有一个 Pamu 进程打开此数据库",
             Self::UnsupportedDatabaseVersion => UNSUPPORTED_DATA_VERSION_SUMMARY,
             Self::Io(_) => "文件系统错误",
             Self::Database(_) => "会话数据库错误",
@@ -284,7 +284,7 @@ pub enum RuntimeCoreError {
     UnexpectedSession,
     #[error("Provider 连接当前无法接收命令")]
     ConnectionUnavailable,
-    #[error("Doot 正在退出")]
+    #[error("Pamu 正在退出")]
     ShuttingDown,
 }
 
@@ -351,7 +351,7 @@ impl RuntimeCoreError {
             Self::InvalidPath => "路径无法用 UTF-8 表示",
             Self::UnexpectedSession => "收到的原生会话与当前会话绑定不一致",
             Self::ConnectionUnavailable => "Provider 连接当前无法接收命令",
-            Self::ShuttingDown => "Doot 正在退出",
+            Self::ShuttingDown => "Pamu 正在退出",
         }
     }
 }
@@ -679,7 +679,7 @@ mod tests {
             let summary = error.summary();
             assert!(!summary.is_empty());
             assert!(
-                !summary.contains("[DOOT_"),
+                !summary.contains("[PAMU_"),
                 "summary must not contain legacy bracket markers: {summary}"
             );
             assert!(

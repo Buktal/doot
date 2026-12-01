@@ -1,4 +1,4 @@
-# Doot Design System
+# Pamu Design System
 
 Single source of truth for visual rules, token intent, and layout contracts in `apps/desktop/ui/`.
 
@@ -16,7 +16,7 @@ Rules enforced by `bun run check:design` and `bun run lint`:
 
 ## Aesthetic & Themes
 
-- Doot is a desktop-first AI workbench aligned with ZCode's calm, dense, operational aesthetic (Zai Light / Zai Dark neutral comfort baseline).
+- Pamu is a desktop-first AI workbench aligned with ZCode's calm, dense, operational aesthetic (Zai Light / Zai Dark neutral comfort baseline).
 - Supported theme modes are `system`, `light`, and `dark`; dark mode binds to the `.dark` class on the root element.
 - Every surface, border, and state must preserve clear layering and legible contrast in both Light and Dark themes.
 
@@ -87,7 +87,7 @@ Scale interface typography solely via `--ui-font-size` (default `14px`). Keep ro
 
 ### Typography Rules
 
-- Code, Diff, and terminal bodies use their independent numeric classes (`.doot-code-body`, `.doot-terminal-body`); surrounding headers, controls, and metadata use `text-ui-*`.
+- Code, Diff, and terminal bodies use their independent numeric classes (`.pamu-code-body`, `.pamu-terminal-body`); surrounding headers, controls, and metadata use `text-ui-*`.
 - Prefer `font-medium` for labels and headings; reserve `font-semibold` for page or section titles.
 - Keep size and color hierarchy independent: pair secondary copy with `text-muted-foreground` and weak metadata with `text-subtle-foreground`.
 
@@ -126,7 +126,7 @@ Radius follows visible container nesting, stepping inward from `rounded-xl` → 
 - **Inputs**: use `bg-input border-input-border text-foreground` with `--ring` focus states; apply destructive styling solely for validation errors.
 - **Cards & panels**: use `bg-panel border-border-subtle` for grouped settings and docked containers, and `bg-card` for elevated content cards.
 - **Menus, popovers & dialogs**: use `bg-popover border-border` with compact scannable rows, `bg-surface-hover` hover states, and checkmarks or trailing indicators for selected options.
-- **Conversation & developer UI**: right-aligned `bg-message-user` bubbles for user messages; assistant prose directly on `bg-background`; `.doot-shimmer-text` for active turn status; monospace bordered cards for code blocks, tables, and tool output.
+- **Conversation & developer UI**: right-aligned `bg-message-user` bubbles for user messages; assistant prose directly on `bg-background`; `.pamu-shimmer-text` for active turn status; monospace bordered cards for code blocks, tables, and tool output.
 
 ## Elevation & Motion
 

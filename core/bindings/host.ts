@@ -2,7 +2,7 @@
 import type { PermissionMode, ProviderAuthStatus, ProviderInstanceConfig, ProviderStatus } from "./provider";
 
 /**
- * Tagged JSON event payload streamed over `doot://antigravity-auth-event` to the desktop UI.
+ * Tagged JSON event payload streamed over `pamu://antigravity-auth-event` to the desktop UI.
  * Exported to TypeScript as `AntigravityAuthEvent` to match existing renderer event consumers.
  */
 export type AntigravityAuthEvent = { "type": "started", instanceId: string, } | { "type": "authUrl", instanceId: string, url: string, } | { "type": "hint", instanceId: string, code: string, message: string, } | { "type": "completed", instanceId: string, auth: ProviderAuthStatus, } | { "type": "cancelled", instanceId: string, } | { "type": "failed", instanceId: string, reason: string, };
@@ -14,7 +14,7 @@ export type AntigravityAuthEvent = { "type": "started", instanceId: string, } | 
 export type AntigravityLoginStartResult = { instanceId: string, started: boolean, };
 
 /**
- * Built-in provider drivers supported by Doot's one-click install and in-place upgrade engine.
+ * Built-in provider drivers supported by Pamu's one-click install and in-place upgrade engine.
  * Exported to TypeScript as `BuiltinInstallerDriver` to distinguish installer targets from generic ACP.
  */
 export type BuiltinInstallerDriver = "claude" | "codex" | "antigravity" | "opencode" | "pi";
@@ -27,7 +27,7 @@ export type CommandFailureCode = "unknown_provider" | "provider_instance_not_fou
 
 /**
  * Structured wire payload serialized by the desktop host for every rejected IPC command.
- * Carries a stable `CommandFailureCode`, optional `Doot 错误编号` (`errorId`), and sanitized fallback text.
+ * Carries a stable `CommandFailureCode`, optional `Pamu 错误编号` (`errorId`), and sanitized fallback text.
  */
 export type CommandFailureEnvelope = { code: CommandFailureCode, errorId: string | null, message: string, };
 
@@ -68,13 +68,13 @@ export type InstallAction = "install" | "upgrade";
 export type InstallPlan = { driver: string, instanceId: string | null, installed: boolean, binaryPath: string | null, resolvedPath: string | null, source: InstallSourceKind, recommendedAction: RecommendedInstallAction, installChannelLabel: string, manualGuidance: ManualUpdateGuidance | null, };
 
 /**
- * Detected installation origin determining whether Doot can upgrade in place or must guide manually.
+ * Detected installation origin determining whether Pamu can upgrade in place or must guide manually.
  * Preserves external package manager ownership instead of overwriting unmanaged binaries.
  */
 export type InstallSourceKind = "not_installed" | "cli_self_update" | "npm_global" | "pnpm_global" | "bun_global" | "homebrew_formula" | "homebrew_cask" | "manual_external";
 
 /**
- * Stage of an install or upgrade task reported across `doot://provider-install-progress`.
+ * Stage of an install or upgrade task reported across `pamu://provider-install-progress`.
  * Terminal stages are `Succeeded`, `Failed`, and `Cancelled`.
  */
 export type InstallStage = "queued" | "running" | "output" | "succeeded" | "failed" | "cancelled";
@@ -110,13 +110,13 @@ export type LanguagePreference = "system" | "zh-cn" | "en-us";
 export type ManualUpdateGuidance = { manager: string, command: string, reason: string, };
 
 /**
- * Native macOS menu bar actions emitted to the main window on `doot://menu-action`.
+ * Native macOS menu bar actions emitted to the main window on `pamu://menu-action`.
  * Serialized in kebab-case to match native menu item identifiers.
  */
 export type MenuAction = "open-settings" | "open-about" | "toggle-sidebar";
 
 /**
- * Event payload emitted on `doot://provider-auth-changed` when external credential files change.
+ * Event payload emitted on `pamu://provider-auth-changed` when external credential files change.
  * Prompts the renderer to re-probe provider status without passing secret material over IPC.
  */
 export type ProviderAuthChangedEvent = { instanceId: string, driver: string, };
@@ -128,7 +128,7 @@ export type ProviderAuthChangedEvent = { instanceId: string, driver: string, };
 export type ProviderDefaultsPatch = { provider: string, lastPermissionMode?: PermissionMode | null, lastModelId?: string | null, lastReasoningEffort?: string | null, clearModelId?: boolean, clearReasoningEffort?: boolean, };
 
 /**
- * Throttled progress event emitted on `doot://provider-install-progress`.
+ * Throttled progress event emitted on `pamu://provider-install-progress`.
  * Carries streaming output lines, terminal outcomes, manual fallbacks, and refreshed probe status.
  */
 export type ProviderInstallProgressEvent = { taskId: string, driver: string, instanceId: string | null, action: InstallAction, stage: InstallStage, message: string | null, error: string | null, manualFallback: ManualUpdateGuidance | null, refreshedStatus: ProviderStatus | null, timestampMs: number, };

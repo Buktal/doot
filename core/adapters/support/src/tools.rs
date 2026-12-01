@@ -1,9 +1,9 @@
 //! Cross-provider tool classification and presentation helpers.
 //! This module is the single source of truth for mapping native tool names and protocol kinds
-//! onto Doot's seven stable `ToolKind` categories; the Claude TypeScript bridge mirrors these
+//! onto Pamu's seven stable `ToolKind` categories; the Claude TypeScript bridge mirrors these
 //! exact rules.
 
-use doot_provider_api::ToolKind;
+use pamu_provider_api::ToolKind;
 use serde_json::Value;
 
 /// Maximum characters preserved for a single-line tool title derived from arguments.

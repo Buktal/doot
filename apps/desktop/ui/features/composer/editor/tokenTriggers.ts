@@ -2,7 +2,7 @@
  * Pure trigger extraction, token reconciliation, keyboard wrap-navigation, IME submit gating,
  * and workspace drag-drop path resolution shared across `@` references and `/` slash commands.
  */
-import type { WorkspaceReference } from "@doot/contracts";
+import type { WorkspaceReference } from "@pamu/contracts";
 
 export type ComposerTokenTrigger = "@" | "/";
 

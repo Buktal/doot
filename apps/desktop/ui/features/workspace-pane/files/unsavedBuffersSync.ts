@@ -5,7 +5,7 @@
  * latest state always wins without out-of-order overwrites.
  */
 
-import type { UnsavedFileBufferSummary } from "@doot/contracts";
+import type { UnsavedFileBufferSummary } from "@pamu/contracts";
 import { useEffect } from "react";
 import type { StoreApi, UseBoundStore } from "zustand";
 import { syncUnsavedBuffers } from "@/agent/shell";

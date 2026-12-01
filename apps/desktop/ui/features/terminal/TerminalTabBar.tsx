@@ -3,7 +3,7 @@
  * (non-nested tab-select and shadcn close buttons), active shell/status indicators, and actions.
  */
 
-import type { TerminalSessionInfo, Workspace } from "@doot/contracts";
+import type { TerminalSessionInfo, Workspace } from "@pamu/contracts";
 import { ChevronDown, Eraser, Plus, RotateCw, Square, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";

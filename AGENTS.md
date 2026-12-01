@@ -1,4 +1,4 @@
-# Doot 工程规范
+# Pamu 工程规范
 
 先读取本地约束 `AGENTS.local.md`。
 

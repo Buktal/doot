@@ -7,8 +7,8 @@ use std::{path::PathBuf, time::Duration};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
-use doot_adapter_support::process::{self, JsonProcess};
-use doot_provider_api::{ModelInfo, ProviderCatalog, ProviderSettings};
+use pamu_adapter_support::process::{self, JsonProcess};
+use pamu_provider_api::{ModelInfo, ProviderCatalog, ProviderSettings};
 
 use crate::{Peer, home, locate};
 
@@ -39,8 +39,8 @@ pub(crate) async fn run_list_catalog(
             "initialize",
             json!({
                 "clientInfo": {
-                    "name": "doot",
-                    "title": "Doot",
+                    "name": "pamu",
+                    "title": "Pamu",
                     "version": env!("CARGO_PKG_VERSION"),
                 },
                 "capabilities": { "experimentalApi": true },
@@ -106,7 +106,7 @@ pub(crate) fn parse_model_list_page(response: &Value) -> (Vec<ModelInfo>, Option
     (models, next_cursor)
 }
 
-/// Converts a single raw `model/list` JSON object into a Doot `ModelInfo` descriptor.
+/// Converts a single raw `model/list` JSON object into a Pamu `ModelInfo` descriptor.
 fn parse_model_entry(entry: &Value) -> Option<ModelInfo> {
     let id = entry
         .get("model")

@@ -7,7 +7,7 @@
 import type {
   WorkspaceReference,
   WorkspaceReferenceValidation,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { validateWorkspaceReferences } from "@/agent/client";
 import { normalizeWorkspaceRelativePath } from "./referenceMarkdown";
 

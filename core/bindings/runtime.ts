@@ -53,7 +53,7 @@ export type DesktopUpdateDownloadProgress = { downloadedBytes: number, totalByte
 export type DesktopUpdateErrorContext = "check" | "download" | "verify" | "install";
 
 /**
- * Result returned when the UI requests installing a verified update and restarting Doot.
+ * Result returned when the UI requests installing a verified update and restarting Pamu.
  */
 export type DesktopUpdateInstallOutcome = { "kind": "needs_confirmation", activeTurns: number, pendingApprovals: number, unsavedFiles: number, summary: RuntimeExitSummary, } | { "kind": "started", state: DesktopUpdateState, } | { "kind": "failed", state: DesktopUpdateState, };
 

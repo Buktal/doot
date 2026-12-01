@@ -14,7 +14,7 @@ use agent_client_protocol::v1::schema::{
     self, PermissionOption, PermissionOptionKind, RequestPermissionOutcome,
     RequestPermissionRequest, RequestPermissionResponse, SelectedPermissionOutcome,
 };
-use doot_provider_api::{PermissionMode, util::is_within_canonical_root};
+use pamu_provider_api::{PermissionMode, util::is_within_canonical_root};
 use serde_json::Value;
 
 /// Maximum symlink/junction resolution hops tolerated before failing closed on a potential cycle.

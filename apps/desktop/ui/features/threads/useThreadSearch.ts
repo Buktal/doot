@@ -3,7 +3,7 @@
  * match stepping, and global Mod+F / Escape-to-close / Escape-to-stop keyboard shortcuts.
  */
 
-import type { HostPlatform } from "@doot/contracts";
+import type { HostPlatform } from "@pamu/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { useShellStore } from "@/features/shell/shellStore";

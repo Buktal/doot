@@ -144,7 +144,7 @@ pub struct ResolvedRuntimeContext {
     pub server_password: Option<String>,
     /// Resolved Google Antigravity API key (memory-only).
     pub api_key: Option<String>,
-    /// Doot user data directory (`<data_dir>`) for isolated profiles, version caches, and temp dirs.
+    /// Pamu user data directory (`<data_dir>`) for isolated profiles, version caches, and temp dirs.
     pub data_dir: Option<PathBuf>,
     /// Deterministic non-secret fingerprint distinguishing instance configs in catalog caches.
     pub config_fingerprint: Option<String>,
@@ -187,7 +187,7 @@ pub struct ResolvedProviderInstance {
 }
 
 /// Host-supplied seam resolving an `instance_id` into secret-free metadata and hydrated runtime settings.
-/// Keeps `doot-agent-runtime` decoupled from `settings.json` and `InstanceSecretStore`.
+/// Keeps `pamu-agent-runtime` decoupled from `settings.json` and `InstanceSecretStore`.
 pub trait ProviderInstanceResolver: Send + Sync {
     /// Resolves `instance_id`, returning `Err` when the instance does not exist or cannot load secrets.
     fn resolve(&self, instance_id: &str) -> Result<ResolvedProviderInstance, String>;

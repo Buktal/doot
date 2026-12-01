@@ -9,7 +9,7 @@ import type {
   DesktopSettings,
   DesktopUpdateState,
   HostInfo,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -66,7 +66,7 @@ function makeHostInfo(overrides: Partial<HostInfo> = {}): HostInfo {
   return {
     version: "0.1.0",
     platform: "windows",
-    logDir: "C:\\Users\\demo\\AppData\\Local\\Doot\\logs",
+    logDir: "C:\\Users\\demo\\AppData\\Local\\Pamu\\logs",
     ...overrides,
   };
 }
@@ -183,7 +183,7 @@ describe("AboutSettingsSectionView rendering across updater states", () => {
     expect(html).toContain("diagnostic-slot-probe");
   });
 
-  test("renders checking spinner, available update CTA, and error state with Doot Error ID and retry", async () => {
+  test("renders checking spinner, available update CTA, and error state with Pamu Error ID and retry", async () => {
     const checkingHtml = await renderInLocale(
       "en-US",
       createElement(AboutSettingsSectionView, {
@@ -242,7 +242,7 @@ describe("AboutSettingsSectionView rendering across updater states", () => {
         updateState: makeUpdateState({
           status: "error",
           errorContext: "check",
-          errorId: "DOOT-CHK-500",
+          errorId: "PAMU-CHK-500",
           message: "Manifest fetch timed out",
           canRetry: true,
         }),
@@ -260,7 +260,7 @@ describe("AboutSettingsSectionView rendering across updater states", () => {
     expect(errorHtml).toContain("about-update-error");
     expect(errorHtml).toContain("about-update-error-report-issue");
     expect(errorHtml).toContain("Report issue");
-    expect(errorHtml).toContain("DOOT-CHK-500");
+    expect(errorHtml).toContain("PAMU-CHK-500");
     expect(errorHtml).toContain("Manifest fetch timed out");
     expect(errorHtml).toContain("Retry check");
   });
@@ -271,7 +271,7 @@ describe("AboutSettingsSectionView rendering across updater states", () => {
       createElement(AboutSettingsSectionView, {
         hostInfo: makeHostInfo({
           platform: "linux",
-          logDir: "/home/u/.doot/logs",
+          logDir: "/home/u/.pamu/logs",
         }),
         autoCheckUpdates: true,
         updateState: makeUpdateState({
@@ -279,7 +279,7 @@ describe("AboutSettingsSectionView rendering across updater states", () => {
           availableVersion: "0.2.0",
           inAppUpdateSupported: false,
           packagingKind: "deb",
-          downloadUrl: "https://github.com/Buktal/Doot/releases/tag/v0.2.0",
+          downloadUrl: "https://github.com/Buktal/pamu/releases/tag/v0.2.0",
         }),
         actionPending: false,
         desktopHost: true,

@@ -6,7 +6,7 @@ import type {
   GitBranchMutationResult,
   GitCommitRequest,
   GitCommitResult,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import type {
   CommitSubmitBlockReason,
   GitSwitchAssistContext,

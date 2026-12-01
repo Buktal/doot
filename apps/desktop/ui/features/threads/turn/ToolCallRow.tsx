@@ -3,7 +3,7 @@
  * inline tool-level error tooltip/copy, on-demand historical detail loading, and per-kind / ANSI output expansion.
  */
 
-import type { ToolKind } from "@doot/contracts";
+import type { ToolKind } from "@pamu/contracts";
 import {
   AlertTriangle,
   Check,
@@ -199,7 +199,7 @@ export function ToolCallRow({
           <span
             className={cn(
               "shrink-0 text-ui-control text-muted-foreground @max-[420px]/tool-row:hidden",
-              isRunning && "doot-shimmer-text",
+              isRunning && "pamu-shimmer-text",
             )}
           >
             {actionLabel}
@@ -209,7 +209,7 @@ export function ToolCallRow({
             className={cn(
               "min-w-0 flex-1 truncate text-ui-control text-foreground",
               useMonoSummary && "font-mono text-ui-sm",
-              isRunning && "doot-shimmer-text",
+              isRunning && "pamu-shimmer-text",
               !isRunning && !isFailed && "text-muted-foreground",
             )}
           >
@@ -400,7 +400,7 @@ function ToolCallDetailPanel({
           </div>
           <pre
             className={cn(
-              "doot-code-body m-0 overflow-x-auto rounded-lg border border-border-subtle bg-surface px-2.5 py-1.5 font-mono whitespace-pre-wrap break-words text-foreground",
+              "pamu-code-body m-0 overflow-x-auto rounded-lg border border-border-subtle bg-surface px-2.5 py-1.5 font-mono whitespace-pre-wrap break-words text-foreground",
               !commandExpanded && "max-h-[3lh] overflow-y-auto",
             )}
           >
@@ -505,7 +505,7 @@ function ToolCallDetailPanel({
               </span>
             )}
           </div>
-          <pre className="doot-code-body m-0 max-h-48 overflow-auto rounded-lg border border-destructive bg-destructive-surface px-2.5 py-2 font-mono whitespace-pre-wrap break-words text-destructive-surface-foreground">
+          <pre className="pamu-code-body m-0 max-h-48 overflow-auto rounded-lg border border-destructive bg-destructive-surface px-2.5 py-2 font-mono whitespace-pre-wrap break-words text-destructive-surface-foreground">
             {effectiveError}
           </pre>
         </div>
@@ -551,7 +551,7 @@ function StructuredDetailBlock({
             <span>{truncatedNotice}</span>
           </div>
         )}
-        <pre className="doot-code-body m-0 max-h-56 overflow-auto px-2.5 py-2 font-mono whitespace-pre-wrap break-words text-foreground">
+        <pre className="pamu-code-body m-0 max-h-56 overflow-auto px-2.5 py-2 font-mono whitespace-pre-wrap break-words text-foreground">
           {content}
         </pre>
       </div>

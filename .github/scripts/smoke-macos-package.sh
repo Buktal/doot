@@ -42,10 +42,10 @@ cmp "$workspace/core/adapters/claude/bridge/dist/claude-bridge.mjs" \
   "$application/Contents/Resources/providers/claude-bridge.mjs"
 
 database="$HOME/Library/Application Support/$identifier/agent.sqlite3"
-startup_log="$HOME/Library/Logs/$identifier/doot.log"
+startup_log="$HOME/Library/Logs/$identifier/pamu.log"
 test ! -e "$database"
 if pgrep -x "$executable" >/dev/null; then
-  echo "Another Doot process is already running." >&2
+  echo "Another Pamu process is already running." >&2
   exit 1
 fi
 stdout="$work/launch.stdout"
@@ -57,13 +57,13 @@ for attempt in {1..60}; do
   pid=$(pgrep -n -x "$executable" || true)
   if [[ -n "$pid" && -s "$database" ]] && grep -Fq '"stage":"ready"' "$startup_log" 2>/dev/null; then
     ps -p "$pid" -o pid=,comm=
-    echo "Doot opened its local database and confirmed UI readiness through Launch Services."
+    echo "Pamu opened its local database and confirmed UI readiness through Launch Services."
     exit 0
   fi
   sleep 0.5
 done
-echo "Doot startup did not complete within 30 seconds." >&2
+echo "Pamu startup did not complete within 30 seconds." >&2
 echo "Detected process ${pid:-none}" >&2
-if [[ -s "$database" ]]; then echo "Doot created its database at $database." >&2; fi
+if [[ -s "$database" ]]; then echo "Pamu created its database at $database." >&2; fi
 tail -n 25 "$stdout" "$stderr" >&2
 exit 1

@@ -3,7 +3,7 @@
  * cancellation cleanup, one-click retry, bounded 64-scope LRU retention, and Home-to-Thread failure handoff.
  */
 
-import type { TurnAttachmentSource } from "@doot/contracts";
+import type { TurnAttachmentSource } from "@pamu/contracts";
 import { create } from "zustand";
 import { cancelStagedAttachment, stageAttachment } from "@/agent/client";
 import {

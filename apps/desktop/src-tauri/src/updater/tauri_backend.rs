@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, UPDATER_STATE_EVENT,
     model::{DesktopUpdateState, RuntimeExitSummary},
 };
@@ -250,7 +250,7 @@ fn classify_download_or_verify_error(error: tauri_plugin_updater::Error) -> Upda
     }
 }
 
-/// Concrete host hooks binding `UpdateService` to Tauri events and Doot's Step-09 safe-exit barrier.
+/// Concrete host hooks binding `UpdateService` to Tauri events and Pamu's Step-09 safe-exit barrier.
 pub struct TauriUpdateHostHooks {
     app: AppHandle,
 }
@@ -322,7 +322,7 @@ mod tests {
         let endpoints = updater["endpoints"].as_array().unwrap();
         assert_eq!(
             endpoints[0].as_str(),
-            Some("https://github.com/Buktal/Doot/releases/latest/download/latest.json")
+            Some("https://github.com/Buktal/pamu/releases/latest/download/latest.json")
         );
 
         let pubkey_b64 = updater["pubkey"].as_str().unwrap();

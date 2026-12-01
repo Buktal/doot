@@ -6,7 +6,7 @@
  * the offending tab inside the right Files pane.
  */
 
-import type { UnsavedFileBufferSummary } from "@doot/contracts";
+import type { UnsavedFileBufferSummary } from "@pamu/contracts";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { syncUnsavedBuffers } from "@/agent/shell";
 import { useShellStore } from "@/features/shell/shellStore";

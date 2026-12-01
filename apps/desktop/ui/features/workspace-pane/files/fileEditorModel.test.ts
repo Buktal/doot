@@ -7,7 +7,7 @@ import {
   WORKSPACE_EDIT_MAX_BYTES,
   WORKSPACE_PREVIEW_MAX_BYTES,
   type WorkspaceFilePreview,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { CommandFailure } from "@/agent/errors";
 import i18n from "@/lib/i18n";
 import {
@@ -77,7 +77,7 @@ describe("fileEditorModel", () => {
     const markdown = makeTextPreview({
       relativePath: "docs/README.md",
       extension: "md",
-      content: "# Doot\n",
+      content: "# Pamu\n",
       byteLength: 7,
     });
     expect(getFileEditEligibility(markdown, "rendered")).toEqual({
@@ -182,7 +182,7 @@ describe("fileEditorModel", () => {
     expect(areEditorContentsEquivalent("a\nb\n", "a\nc\n")).toBe(false);
   });
 
-  test("extracts traceable Doot Error IDs, typed failure codes, localized messages, and strips workspace paths from save errors", async () => {
+  test("extracts traceable Pamu Error IDs, typed failure codes, localized messages, and strips workspace paths from save errors", async () => {
     await i18n.changeLanguage("en-US");
     const parsed = parseFileSaveError(
       new CommandFailure({
@@ -190,7 +190,7 @@ describe("fileEditorModel", () => {
         errorId: "550e8400-e29b-41d4-a716-446655440000",
         message: "单文件编辑保存超过 2 MiB 上限",
       }),
-      "D:\\Project\\Doot",
+      "D:\\Project\\Pamu",
     );
     expect(parsed.code).toBe("workspace_file_too_large");
     expect(parsed.errorId).toBe("550e8400-e29b-41d4-a716-446655440000");
@@ -203,12 +203,12 @@ describe("fileEditorModel", () => {
       new CommandFailure({
         code: "io_error",
         errorId: "550e8400-e29b-41d4-a716-446655440000",
-        message: "Failed writing D:\\Project\\Doot\\src\\big.ts",
+        message: "Failed writing D:\\Project\\Pamu\\src\\big.ts",
       }),
-      "D:\\Project\\Doot",
+      "D:\\Project\\Pamu",
     );
     expect(leakedPathErr.code).toBe("io_error");
-    expect(leakedPathErr.message).not.toContain("D:\\Project\\Doot");
+    expect(leakedPathErr.message).not.toContain("D:\\Project\\Pamu");
     await i18n.changeLanguage("zh-CN");
 
     const plain = parseFileSaveError(new Error("Permission denied"));

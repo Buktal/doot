@@ -10,7 +10,7 @@ import type {
   GitLocalBranch,
   GitStatusSnapshot,
   GitStatusSummary,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   buildCombinedChangedFiles,
   buildSwitchAssistContext,
@@ -44,8 +44,8 @@ function makeSummary(
     conflictedCount: 0,
     totalAdditions: 0,
     totalDeletions: 0,
-    userName: "Doot Dev",
-    userEmail: "dev@doot.local",
+    userName: "Pamu Dev",
+    userEmail: "dev@pamu.local",
     operationInProgress: null,
     writeLeaseBusy: false,
     ...overrides,
@@ -455,7 +455,7 @@ describe("gitWorkflowModel", () => {
 
     // Missing Git user.name / user.email blocked.
     const missingIdentity = makeSnapshot({
-      summary: { userName: "", userEmail: "dev@doot.local" },
+      summary: { userName: "", userEmail: "dev@pamu.local" },
       staged: [makeEntry({ path: "src/a.ts", kind: "modified", staged: true })],
     });
     expect(hasGitIdentity(missingIdentity.summary)).toBe(false);

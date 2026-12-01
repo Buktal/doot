@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, Mutex as StdMutex, Weak},
 };
 
-use doot_provider_api::{
+use pamu_provider_api::{
     PermissionMode, ProviderAdapter, ProviderCapabilities, ProviderCommand,
     ProviderInstanceResolver, ProviderSettings, SessionContext, TurnInput,
 };

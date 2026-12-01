@@ -1,19 +1,19 @@
 // Codex work package replay: app-server protocol approvals, cancellation, structured events, and native session resume.
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
-use doot_adapter_codex::CodexAdapter;
-use doot_agent_runtime::{
+use pamu_adapter_codex::CodexAdapter;
+use pamu_agent_runtime::{
     AgentRuntime,
     model::{
         CreateThread, StageAttachmentInput, TurnAttachmentDelivery, TurnAttachmentMeta,
         TurnAttachmentSource, TurnInput, TurnItem,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     FailureCategory, PermissionMode, PlanStepStatus, ProviderAdapter, ProviderSettings,
     ToolCallStatus, ToolKind, TurnStatus,
 };
-use doot_runtime_testing::{protocol_round_trip, send_complete};
+use pamu_runtime_testing::{protocol_round_trip, send_complete};
 use uuid::Uuid;
 
 // The peer is a node script fixture and depends on system Node.
@@ -384,7 +384,7 @@ async fn codex_delivers_data_url_images_and_degrades_non_images_to_paths() {
         .await
         .unwrap();
 
-    let to_meta = |s: &doot_agent_runtime::model::StagedAttachment| TurnAttachmentMeta {
+    let to_meta = |s: &pamu_agent_runtime::model::StagedAttachment| TurnAttachmentMeta {
         id: s.id.clone(),
         file_name: s.file_name.clone(),
         mime_type: s.mime_type.clone(),

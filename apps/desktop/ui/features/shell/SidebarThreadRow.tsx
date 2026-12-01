@@ -7,7 +7,7 @@ import {
   MAX_THREAD_TITLE_CHARS,
   type Thread,
   type ThreadExportFormat,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   Archive,
   FileCode2,

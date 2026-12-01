@@ -4,7 +4,7 @@
  * owns Win/Linux window caption buttons while open, and exposes clean slots for Tickets #52 and #53.
  */
 
-import type { Workspace } from "@doot/contracts";
+import type { Workspace } from "@pamu/contracts";
 import {
   FolderOpen,
   FolderTree,

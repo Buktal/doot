@@ -10,13 +10,13 @@ use std::{
     sync::Mutex,
 };
 
-use doot_agent_runtime::model::{SECRET_REF_PREFIX, is_valid_secret_ref};
+use pamu_agent_runtime::model::{SECRET_REF_PREFIX, is_valid_secret_ref};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::fs_atomic::rename_with_retry;
 
-/// Subdirectory inside Doot's user data directory holding per-instance secret files.
+/// Subdirectory inside Pamu's user data directory holding per-instance secret files.
 pub const SECRETS_DIR_NAME: &str = "secrets";
 
 /// Maximum accepted byte size for a single secret file (64 KiB) to guard memory against corrupt files.

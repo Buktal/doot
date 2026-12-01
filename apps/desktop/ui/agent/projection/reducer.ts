@@ -13,7 +13,7 @@ import {
   type TurnItem,
   type TurnItemDetail,
   type TurnStatus,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { MAX_CACHED_THREADS } from "@/lib/utils";
 
 /** Upper bound on cached thread projections kept in renderer memory across thread switches. */

@@ -55,20 +55,20 @@ for executable in node claude codex opencode pi; do
   fi
 done
 
-useradd --create-home --shell /bin/bash doot-smoke
+useradd --create-home --shell /bin/bash pamu-smoke
 entry=$(basename "$desktop" .desktop)
-runuser -u doot-smoke -- xvfb-run -a dbus-run-session -- bash -euo pipefail -c '
+runuser -u pamu-smoke -- xvfb-run -a dbus-run-session -- bash -euo pipefail -c '
   gtk-launch "$1"
-  database="$HOME/.local/share/win.buktal.doot/agent.sqlite3"
-  startup_log="$HOME/.local/share/win.buktal.doot/logs/doot.log"
+  database="$HOME/.local/share/win.buktal.pamu/agent.sqlite3"
+  startup_log="$HOME/.local/share/win.buktal.pamu/logs/pamu.log"
   for attempt in {1..40}; do
-    if test -s "$database" && xdotool search --onlyvisible --name "^Doot$" >/dev/null &&
+    if test -s "$database" && xdotool search --onlyvisible --name "^Pamu$" >/dev/null &&
        grep -Fq "\"stage\":\"ready\"" "$startup_log" 2>/dev/null; then
-      echo "Doot opened its local database and confirmed UI readiness from the desktop entry."
+      echo "Pamu opened its local database and confirmed UI readiness from the desktop entry."
       break
     fi
     if [[ "$attempt" == 40 ]]; then
-      echo "Doot did not open the database and confirm UI readiness within 20 seconds." >&2
+      echo "Pamu did not open the database and confirm UI readiness within 20 seconds." >&2
       exit 1
     fi
     sleep 0.5
@@ -77,11 +77,11 @@ runuser -u doot-smoke -- xvfb-run -a dbus-run-session -- bash -euo pipefail -c '
   gtk-launch "$1"
   for attempt in {1..20}; do
     if grep -Fq "\"stage\":\"activation\"" "$startup_log"; then
-      echo "A second desktop launch activated the running Doot window."
+      echo "A second desktop launch activated the running Pamu window."
       exit 0
     fi
     sleep 0.5
   done
-  echo "The second launch did not activate the running Doot window." >&2
+  echo "The second launch did not activate the running Pamu window." >&2
   exit 1
 ' -- "$entry"

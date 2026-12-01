@@ -13,7 +13,7 @@ import {
   WORKSPACE_PREVIEW_MAX_BYTES,
   type WorkspaceFilePreview,
   type WorkspaceFileWriteResult,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
@@ -159,7 +159,7 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
     await seedDirtyFile(
       editorStore,
       "ws-1",
-      "Doot",
+      "Pamu",
       "src/index.ts",
       "edited\n",
     );
@@ -288,7 +288,7 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
       sidePaneOpen: false,
       sidePaneTab: "changes",
     });
-    await seedDirtyFile(editorStore, "ws-1", "Doot", "src/fail.ts", "new\n");
+    await seedDirtyFile(editorStore, "ws-1", "Pamu", "src/fail.ts", "new\n");
 
     const outcome = await useUpdaterStore
       .getState()
@@ -358,7 +358,7 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
     await seedDirtyFile(
       editorStore,
       "ws-1",
-      "Doot",
+      "Pamu",
       "src/preview.ts",
       "changed\n",
     );
@@ -388,7 +388,7 @@ describe("UpdateStatusDialogBody unsaved files confirmation UI", () => {
     const unsaved: UnsavedFileBufferSummary[] = [
       {
         workspaceId: "ws-1",
-        workspaceName: "Doot",
+        workspaceName: "Pamu",
         relativePath: "src/editor.ts",
         hasConflict: false,
         missingOnDisk: false,

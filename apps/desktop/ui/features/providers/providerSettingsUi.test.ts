@@ -24,7 +24,7 @@ import type {
   ProviderInstanceConfig,
   SecretFieldPatch,
   UpdateProviderInstanceInput,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   logoutAntigravity,
   refreshAntigravityModels,

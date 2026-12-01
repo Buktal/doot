@@ -7,8 +7,8 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use super::http::Endpoint;
-use doot_adapter_support::session;
-use doot_provider_api::{
+use pamu_adapter_support::session;
+use pamu_provider_api::{
     Interaction, InteractionOption, InteractionReply, Question, QuestionAnswer,
 };
 
@@ -191,7 +191,7 @@ pub(crate) async fn reply(
     }
 }
 
-/// Decodes OpenCode 2.x form field choices into Doot `InteractionOption` items.
+/// Decodes OpenCode 2.x form field choices into Pamu `InteractionOption` items.
 fn decode_options(value: &Value) -> Vec<InteractionOption> {
     value
         .as_array()

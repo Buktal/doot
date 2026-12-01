@@ -16,7 +16,7 @@ import {
   type Extension,
 } from "@codemirror/state";
 import { keymap, ViewPlugin } from "@codemirror/view";
-import type { HostPlatform, WorkspaceLineEnding } from "@doot/contracts";
+import type { HostPlatform, WorkspaceLineEnding } from "@pamu/contracts";
 import { basicSetup, EditorView } from "codemirror";
 import { type MutableRefObject, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -25,7 +25,7 @@ import {
   getCodeMirrorBuffer,
   setCodeMirrorBuffer,
 } from "./codeMirrorBufferRegistry";
-import { createDootCodeMirrorTheme } from "./codeMirrorTheme";
+import { createPamuCodeMirrorTheme } from "./codeMirrorTheme";
 import { handleCodeEditorKeydown } from "./codeMirrorUtils";
 
 export interface CodeMirrorEditorProps {
@@ -128,7 +128,7 @@ function createEditorExtensions(params: {
     keymap.of([indentWithTab]),
     // Preserve the file's detected line separator so doc.toString() round-trips cleanly.
     EditorState.lineSeparator.of(lineEnding === "crlf" ? "\r\n" : "\n"),
-    themeCompartment.of(createDootCodeMirrorTheme(refs.themeMode.current)),
+    themeCompartment.of(createPamuCodeMirrorTheme(refs.themeMode.current)),
     wrapCompartment.of(refs.wrapLines.current ? EditorView.lineWrapping : []),
     languageCompartment.of([]),
     phrasesCompartment.of(
@@ -271,7 +271,7 @@ export default function CodeMirrorEditor({
     view.dispatch({
       effects: [
         themeCompartment.reconfigure(
-          createDootCodeMirrorTheme(themeModeRef.current),
+          createPamuCodeMirrorTheme(themeModeRef.current),
         ),
         wrapCompartment.reconfigure(
           wrapLinesRef.current ? EditorView.lineWrapping : [],
@@ -313,7 +313,7 @@ export default function CodeMirrorEditor({
     if (!view) return;
     view.dispatch({
       effects: themeCompartment.reconfigure(
-        createDootCodeMirrorTheme(themeMode),
+        createPamuCodeMirrorTheme(themeMode),
       ),
     });
   }, [themeMode]);

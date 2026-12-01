@@ -3,7 +3,7 @@
  * offline diagnostics export, update checks, local log folder access, and the About dialog.
  */
 
-import type { DesktopUpdateStatus } from "@doot/contracts";
+import type { DesktopUpdateStatus } from "@pamu/contracts";
 import {
   BookOpen,
   Bug,
@@ -33,8 +33,8 @@ import { openBugReport } from "@/features/shell/bugReportAction";
 import { useShellStore } from "@/features/shell/shellStore";
 import { useUpdaterStore } from "@/features/updater";
 import {
-  DOOT_DISCUSSIONS_IDEAS_URL,
-  DOOT_INSTALL_GUIDE_URL,
+  PAMU_DISCUSSIONS_IDEAS_URL,
+  PAMU_INSTALL_GUIDE_URL,
 } from "@/lib/feedbackLinks";
 
 export type HelpMenuUpdateAction =
@@ -224,10 +224,10 @@ export function TitleBarHelpMenu() {
   return (
     <TitleBarHelpMenuView
       hasLogDir={Boolean(hostInfo.logDir)}
-      onOpenInstallGuide={() => void openExternalUrl(DOOT_INSTALL_GUIDE_URL)}
+      onOpenInstallGuide={() => void openExternalUrl(PAMU_INSTALL_GUIDE_URL)}
       onReportBug={() => openBugReport()}
       onOpenFeatureIdeas={() =>
-        void openExternalUrl(DOOT_DISCUSSIONS_IDEAS_URL)
+        void openExternalUrl(PAMU_DISCUSSIONS_IDEAS_URL)
       }
       onExportDiagnosticBundle={() => setDiagnosticBundleOpen(true)}
       onCheckForUpdates={handleCheckForUpdates}

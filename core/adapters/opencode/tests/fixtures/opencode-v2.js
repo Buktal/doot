@@ -222,7 +222,7 @@ const server = createServer(async (request, response) => {
         .join(",");
       complete(
         sessionId,
-        `pid=${process.pid};env=${process.env.DOOT_TEST_CUSTOM_ENV ?? ""};model=${modelStr};perm=${permStr}`,
+        `pid=${process.pid};env=${process.env.PAMU_TEST_CUSTOM_ENV ?? ""};model=${modelStr};perm=${permStr}`,
       );
     } else if (prompt === "reasoning-and-tools") {
       const reasonBlock = { sessionID: sessionId, assistantMessageID: "asst_1", ordinal: 0 };

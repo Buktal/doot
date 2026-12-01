@@ -5,7 +5,7 @@
  * actions (Save, Discard, Exit Edit, wrap, reveal, open external).
  */
 
-import type { HostPlatform } from "@doot/contracts";
+import type { HostPlatform } from "@pamu/contracts";
 import {
   Check,
   ChevronRight,

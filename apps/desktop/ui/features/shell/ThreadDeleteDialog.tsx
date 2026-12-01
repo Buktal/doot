@@ -1,9 +1,9 @@
 /**
  * Confirmation modal presenting deletion impact before permanently removing a local thread.
- * Shows local turn counts, active-turn/pending-interaction stop warnings, and the Doot local vs Provider native boundary.
+ * Shows local turn counts, active-turn/pending-interaction stop warnings, and the Pamu local vs Provider native boundary.
  */
 
-import type { Thread, ThreadDeletePreview } from "@doot/contracts";
+import type { Thread, ThreadDeletePreview } from "@pamu/contracts";
 import { AlertTriangle, Info, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";

@@ -2,7 +2,7 @@
  * Unit tests for archived-thread grouping, sorting, workspace filter options, and timestamp formatting.
  */
 import { describe, expect, test } from "bun:test";
-import type { Thread, Workspace } from "@doot/contracts";
+import type { Thread, Workspace } from "@pamu/contracts";
 import {
   buildArchiveWorkspaceOptions,
   formatArchiveTimestamp,

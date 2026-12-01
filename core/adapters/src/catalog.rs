@@ -3,13 +3,13 @@
 
 use std::{path::PathBuf, sync::Arc};
 
-use doot_adapter_acp::AcpAdapter;
-use doot_adapter_antigravity as antigravity_adapter;
-use doot_adapter_claude::ClaudeAdapter;
-use doot_adapter_codex::CodexAdapter;
-use doot_adapter_opencode::OpenCodeAdapter;
-use doot_adapter_pi::PiAdapter;
-use doot_provider_api::ProviderAdapter;
+use pamu_adapter_acp::AcpAdapter;
+use pamu_adapter_antigravity as antigravity_adapter;
+use pamu_adapter_claude::ClaudeAdapter;
+use pamu_adapter_codex::CodexAdapter;
+use pamu_adapter_opencode::OpenCodeAdapter;
+use pamu_adapter_pi::PiAdapter;
+use pamu_provider_api::ProviderAdapter;
 
 /// Canonical driver IDs for the five first-class built-in providers that ship with default instances.
 pub const BUILTIN_DRIVERS: &[&str] = &["claude", "codex", "antigravity", "opencode", "pi"];

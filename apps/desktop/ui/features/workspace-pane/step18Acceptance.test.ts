@@ -29,7 +29,7 @@ import {
   type WorkspaceFilePreview,
   type WorkspaceFileWriteResult,
   type WriteWorkspaceFileRequest,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
@@ -60,7 +60,7 @@ import {
   useUpdaterStore,
 } from "@/features/updater/updaterStore";
 import i18n from "@/lib/i18n";
-import { createDootCodeMirrorTheme } from "./files/codeMirrorTheme";
+import { createPamuCodeMirrorTheme } from "./files/codeMirrorTheme";
 import {
   handleCodeEditorKeydown,
   isTargetInsideCodeEditor,
@@ -1049,8 +1049,8 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
 
     // Dual-theme parity: Light & Dark CM6 themes build cleanly, contain zero bare hex/rgb colors,
     // and every referenced `--editor-*` / `--syntax-*` variable is defined in BOTH `:root` and `.dark` of App.css.
-    expect(createDootCodeMirrorTheme("light")).toBeTruthy();
-    expect(createDootCodeMirrorTheme("dark")).toBeTruthy();
+    expect(createPamuCodeMirrorTheme("light")).toBeTruthy();
+    expect(createPamuCodeMirrorTheme("dark")).toBeTruthy();
     expect(resolveCodeViewThemeName("light")).toBe("pierre-light");
     expect(resolveCodeViewThemeName("dark")).toBe("pierre-dark");
 
@@ -1222,7 +1222,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
     );
     expect(conflictDiffHtml).toContain("workspace-file-conflict-banner");
     expect(conflictDiffHtml).toContain("workspace-file-conflict-diff-view");
-    expect(conflictDiffHtml).toContain("doot-code-view-surface");
+    expect(conflictDiffHtml).toContain("pamu-code-view-surface");
 
     // Resolution A: Adopt Disk Version discards user draft and adopts Agent's disk revision.
     await store

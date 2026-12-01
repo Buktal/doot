@@ -10,7 +10,7 @@ import type {
   TurnAttachmentMeta,
   TurnInput,
   WorkspaceReference,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   type RefObject,
   useCallback,

@@ -3,7 +3,7 @@
  * keyboard Up/Down/Enter/Escape navigation, and instant tree reveal + preview opening.
  */
 
-import type { Workspace, WorkspaceFileEntry } from "@doot/contracts";
+import type { Workspace, WorkspaceFileEntry } from "@pamu/contracts";
 import { Search, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";

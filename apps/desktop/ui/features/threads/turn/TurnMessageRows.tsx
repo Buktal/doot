@@ -7,7 +7,7 @@ import type {
   Turn,
   TurnAttachmentMeta,
   WorkspaceReference,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { Ban, FileText, Folder } from "lucide-react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -270,7 +270,7 @@ export function AssistantMessageRow({
             <Spinner className="size-3.5 shrink-0" />
           )}
           <span
-            className={cn(turn.status !== "stopping" && "doot-shimmer-text")}
+            className={cn(turn.status !== "stopping" && "pamu-shimmer-text")}
           >
             {activeHint}
           </span>

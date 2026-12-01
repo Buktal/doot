@@ -12,14 +12,14 @@ use std::{
     time::Duration,
 };
 
-use doot_adapter_antigravity as antigravity;
-use doot_agent_runtime::{AgentRuntime, model::CreateThread};
-use doot_provider_api::{
+use pamu_adapter_antigravity as antigravity;
+use pamu_agent_runtime::{AgentRuntime, model::CreateThread};
+use pamu_provider_api::{
     AntigravityAuthMethod, AntigravityInstanceConfig, PermissionMode, ProviderAdapter,
     ProviderAuthStatus, ProviderDriverConfig, ProviderInstanceResolver, ProviderSettings,
     ProviderStatus, ResolvedProviderInstance, ResolvedRuntimeContext, TurnStatus,
 };
-use doot_runtime_testing::send_complete;
+use pamu_runtime_testing::send_complete;
 use uuid::Uuid;
 
 struct MapResolver(std::collections::HashMap<String, ResolvedProviderInstance>);
@@ -385,15 +385,15 @@ async fn antigravity_catalog_refresh_probes_per_model_thought_levels_and_persist
     );
 
     // Remembered runtime modes persisted under the isolated profile directory.
-    let profile_dir = doot_adapter_antigravity::resolve_profile_dir(&settings);
-    let remembered_modes = doot_adapter_antigravity::load_runtime_modes(
+    let profile_dir = pamu_adapter_antigravity::resolve_profile_dir(&settings);
+    let remembered_modes = pamu_adapter_antigravity::load_runtime_modes(
         &profile_dir,
         AntigravityAuthMethod::GeminiApiKey,
     );
     assert_eq!(remembered_modes, vec!["default", "read_only"]);
 
     // Persisted model catalog cache matches the refreshed per-model effort levels.
-    let cached = doot_adapter_antigravity::load_model_catalog_cache(
+    let cached = pamu_adapter_antigravity::load_model_catalog_cache(
         &profile_dir,
         AntigravityAuthMethod::GeminiApiKey,
     )
@@ -459,7 +459,7 @@ async fn antigravity_catalog_refresh_probes_per_model_thought_levels_and_persist
 /// lock per instance, strict Google OAuth URL validation, and all 4 auth methods.
 #[tokio::test]
 async fn antigravity_auth_controller_handles_login_cancel_timeout_error_and_logout() {
-    use doot_adapter_antigravity::{
+    use pamu_adapter_antigravity::{
         AntigravityAuthController, AntigravityAuthEvent, AntigravityLoginTimeouts,
     };
 

@@ -3,7 +3,7 @@
  * for a Provider Instance, clearly distinguishing negotiated ACP capabilities from static baselines.
  */
 
-import type { ProviderCapabilities, ProviderDriverKind } from "@doot/contracts";
+import type { ProviderCapabilities, ProviderDriverKind } from "@pamu/contracts";
 import { Check, HelpCircle, Minus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";

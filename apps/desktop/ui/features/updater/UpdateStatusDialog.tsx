@@ -1,10 +1,10 @@
 /**
  * ZCode-style desktop update modal dialog presenting version metadata, sanitized Markdown release notes,
- * streaming download progress, retryable error details with Doot Error ID, Linux `.deb` fallback links,
+ * streaming download progress, retryable error details with Pamu Error ID, Linux `.deb` fallback links,
  * and safe-exit confirmation when active Agent turns or pending approvals are present.
  */
 
-import type { DesktopUpdateState } from "@doot/contracts";
+import type { DesktopUpdateState } from "@pamu/contracts";
 import {
   AlertTriangle,
   CalendarDays,

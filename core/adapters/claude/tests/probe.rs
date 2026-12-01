@@ -3,18 +3,18 @@
 
 use std::{fs, path::Path};
 
-use doot_adapter_claude::ClaudeAdapter;
-use doot_provider_api::{
+use pamu_adapter_claude::ClaudeAdapter;
+use pamu_provider_api::{
     ClaudeInstanceConfig, ProviderAdapter, ProviderAuthStatus, ProviderDiagnosticSeverity,
     ProviderDriverConfig, ProviderSettings, ProviderStatus, ResolvedRuntimeContext,
 };
 
-/// Creates a lightweight JS fixture wrapper pinning DOOT_CLAUDE_AUTH_MODE per test case.
+/// Creates a lightweight JS fixture wrapper pinning PAMU_CLAUDE_AUTH_MODE per test case.
 fn write_mode_wrapper(dir: &Path, name: &str, mode: &str) -> std::path::PathBuf {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude-cli.js");
     let wrapper = dir.join(format!("{name}.mjs"));
     let script = format!(
-        "process.env.DOOT_CLAUDE_AUTH_MODE = {};\nawait import({});\n",
+        "process.env.PAMU_CLAUDE_AUTH_MODE = {};\nawait import({});\n",
         serde_json::to_string(mode).unwrap(),
         serde_json::to_string(&url_from_path(&fixture)).unwrap(),
     );
@@ -234,7 +234,7 @@ async fn isolates_claude_config_dir_across_two_instances() {
                 custom_models: vec![],
             })),
             runtime: ResolvedRuntimeContext {
-                environment: vec![("DOOT_CLAUDE_CUSTOM_TAG".into(), "personal".into())],
+                environment: vec![("PAMU_CLAUDE_CUSTOM_TAG".into(), "personal".into())],
                 ..ResolvedRuntimeContext::default()
             },
             ..ProviderSettings::default()

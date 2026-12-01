@@ -3,7 +3,7 @@
  * Displays group counts, bulk actions menu, clickable rows for read-only opening, and batched expansion.
  */
 
-import type { ArchivedThreadSort, Thread } from "@doot/contracts";
+import type { ArchivedThreadSort, Thread } from "@pamu/contracts";
 import {
   ChevronRight,
   Folder,

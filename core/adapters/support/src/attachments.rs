@@ -4,8 +4,8 @@
 
 use std::{collections::HashSet, fs};
 
-use doot_provider_api::TurnAttachmentMeta;
-pub use doot_provider_api::util::{encode_base64, is_native_inline_image};
+use pamu_provider_api::TurnAttachmentMeta;
+pub use pamu_provider_api::util::{encode_base64, is_native_inline_image};
 
 /// Reads and base64-encodes a claimed raster image if it fits within single-file and remaining total caps.
 pub fn read_inline_image_base64(

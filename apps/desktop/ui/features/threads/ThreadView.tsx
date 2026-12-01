@@ -8,7 +8,7 @@ import type {
   Thread,
   ThreadSnapshot,
   Workspace,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { AlertCircle, AlertTriangle, RefreshCw } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";

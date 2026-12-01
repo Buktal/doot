@@ -1,5 +1,5 @@
 //! Default terminal shell 3-tier resolution, validation, and clean PTY environment construction.
-//! Precedence: `DOOT_TERMINAL_SHELL` env > desktop settings `terminalShell` > platform auto-detection
+//! Precedence: `PAMU_TERMINAL_SHELL` env > desktop settings `terminalShell` > platform auto-detection
 //! (Windows: `pwsh` -> `powershell.exe` -> `cmd.exe`; Unix: `$SHELL` -> `/bin/zsh` -> `/bin/bash`).
 
 use std::{
@@ -203,7 +203,7 @@ pub(crate) fn apply_clean_terminal_env(cmd: &mut portable_pty::CommandBuilder) {
 mod tests {
     use super::*;
 
-    /// Verifies 3-tier precedence: `DOOT_TERMINAL_SHELL` > `terminalShell` > platform auto-detection.
+    /// Verifies 3-tier precedence: `PAMU_TERMINAL_SHELL` > `terminalShell` > platform auto-detection.
     #[test]
     fn resolves_three_tier_shell_precedence_deterministically() {
         // 1. Env override beats settings and auto-detect.

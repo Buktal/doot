@@ -7,8 +7,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use doot_adapter_support::process;
-use doot_provider_api::{ModelInfo, ProviderDriverConfig, ProviderSettings};
+use pamu_adapter_support::process;
+use pamu_provider_api::{ModelInfo, ProviderDriverConfig, ProviderSettings};
 
 /// Host Claude Code and Electron session variables stripped before spawning any Claude child process.
 pub(crate) const SCRUBBED_CLAUDE_ENV_VARS: &[&str] = &[
@@ -101,7 +101,7 @@ pub(crate) fn merge_custom_models(models: &mut Vec<ModelInfo>, custom: &[String]
 #[cfg(test)]
 mod tests {
     use super::*;
-    use doot_provider_api::{ClaudeInstanceConfig, ResolvedRuntimeContext};
+    use pamu_provider_api::{ClaudeInstanceConfig, ResolvedRuntimeContext};
 
     /// Verifies `apply_claude_env` injects `CLAUDE_CONFIG_DIR` and custom env while scrubbing host vars.
     #[test]

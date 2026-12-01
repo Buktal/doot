@@ -50,7 +50,7 @@ pub struct HostInfo {
     pub log_dir: Option<String>,
 }
 
-/// Native macOS menu bar actions emitted to the main window on `doot://menu-action`.
+/// Native macOS menu bar actions emitted to the main window on `pamu://menu-action`.
 /// Serialized in kebab-case to match native menu item identifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "kebab-case")]
@@ -72,7 +72,7 @@ impl MenuAction {
     }
 }
 
-/// Event payload emitted on `doot://provider-auth-changed` when external credential files change.
+/// Event payload emitted on `pamu://provider-auth-changed` when external credential files change.
 /// Prompts the renderer to re-probe provider status without passing secret material over IPC.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

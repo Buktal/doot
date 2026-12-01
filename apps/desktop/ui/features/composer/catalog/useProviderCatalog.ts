@@ -8,7 +8,7 @@
 import type {
   ProviderCatalogSnapshot,
   ProviderSettings,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import { listProviderCatalog } from "@/agent/client";

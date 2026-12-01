@@ -1,9 +1,9 @@
 //! Base64 decoding, MIME sniffing, and safe filename/ID helpers for managed attachments.
-//! Re-exports shared RFC 4648 base64 encoding and native inline image checks from `doot_provider_api::util`.
+//! Re-exports shared RFC 4648 base64 encoding and native inline image checks from `pamu_provider_api::util`.
 
 use std::path::Path;
 
-pub(crate) use doot_provider_api::util::{encode_base64, is_native_inline_image};
+pub(crate) use pamu_provider_api::util::{encode_base64, is_native_inline_image};
 
 /// Decodes a standard base64 string (ignoring ASCII whitespace and optional data URL prefix) into raw bytes.
 pub(crate) fn decode_base64(raw: &str) -> Result<Vec<u8>, String> {
@@ -12,7 +12,7 @@ pub(crate) fn decode_base64(raw: &str) -> Result<Vec<u8>, String> {
         .split_once(";base64,")
         .map(|(_, rest)| rest)
         .unwrap_or(trimmed);
-    doot_provider_api::util::decode_base64(payload)
+    pamu_provider_api::util::decode_base64(payload)
 }
 
 /// Infers a canonical MIME type from optional explicit hint, magic header bytes, and file extension.

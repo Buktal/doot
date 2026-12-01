@@ -14,7 +14,7 @@ use std::{
     time::Duration,
 };
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, INTERRUPTED_UNSTARTED_BY_EXIT_REASON, RuntimeError,
     model::{
         CreateThread, PermissionMode, ProviderAuthStatus, ProviderCapabilities,
@@ -23,7 +23,7 @@ use doot_agent_runtime::{
         WriteWorkspaceFileRequest,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
     SessionContext,
 };
@@ -358,7 +358,7 @@ async fn mutating_turns_serialize_fifo_across_path_aliases_and_allow_read_only()
         .unwrap_err();
     assert!(matches!(
         dup_err,
-        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::TurnInProgress)
+        RuntimeError::Core(pamu_agent_runtime::RuntimeCoreError::TurnInProgress)
     ));
 
     // Read-only turn on the same directory bypasses the held write lease immediately.
@@ -472,7 +472,7 @@ async fn queued_turn_interrupt_archive_delete_and_shutdown_lifecycle() {
     assert!(matches!(
         runtime.archive_thread(cancel_thread).await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::ActiveTurnCannotArchive
+            pamu_agent_runtime::RuntimeCoreError::ActiveTurnCannotArchive
         ))
     ));
     let delete_preview = runtime.preview_thread_delete(cancel_thread).await.unwrap();

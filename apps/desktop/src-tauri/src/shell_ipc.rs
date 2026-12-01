@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
-pub use doot_agent_runtime::host_contracts::{
+pub use pamu_agent_runtime::host_contracts::{
     DesktopSettingsPatch, HostInfo, HostPlatform, ProviderDefaultsPatch, ProviderPathPatch,
 };
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, CommandFailureCode, diagnostics::stage, model::TerminalShellInfo,
     normalize_terminal_shell_input, resolve_terminal_shell, strip_outer_quotes,
 };
@@ -314,7 +314,7 @@ crate::define_command_fragment!(
     ]
 );
 
-/// Converts a Doot theme preference to Tauri's optional native window theme override.
+/// Converts a Pamu theme preference to Tauri's optional native window theme override.
 pub fn to_tauri_theme(preference: ThemePreference) -> Option<Theme> {
     match preference {
         ThemePreference::System => None,
@@ -346,7 +346,7 @@ pub fn first_frame_theme_script(preference: ThemePreference) -> String {
 
 #[cfg(test)]
 mod tests {
-    use doot_agent_runtime::model::PermissionMode;
+    use pamu_agent_runtime::model::PermissionMode;
 
     use super::*;
 
@@ -463,8 +463,8 @@ mod tests {
             Ok("http://example.com/path".into())
         );
         assert_eq!(
-            validate_external_url("mailto:support@example.com?subject=Doot"),
-            Ok("mailto:support@example.com?subject=Doot".into())
+            validate_external_url("mailto:support@example.com?subject=Pamu"),
+            Ok("mailto:support@example.com?subject=Pamu".into())
         );
 
         for rejected in [

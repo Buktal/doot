@@ -11,7 +11,7 @@ import {
   type WorkspaceFilePathChangeReason,
   type WorkspaceFilePreview,
   type WorkspaceFileWriteResult,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   areEditorContentsEquivalent,
   countEditorTextLines,

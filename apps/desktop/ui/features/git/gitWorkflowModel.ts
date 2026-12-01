@@ -11,7 +11,7 @@ import type {
   GitOperationInProgress,
   GitStatusSnapshot,
   GitStatusSummary,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 
 export interface ResolvedGitBranchLabel {
   label: string;

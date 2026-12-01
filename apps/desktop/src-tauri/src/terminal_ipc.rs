@@ -10,7 +10,7 @@ use std::{
     },
 };
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, CommandFailureCode, TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES, TerminalSubscription,
     diagnostics::stage,
     model::{CreateTerminalInput, TerminalSessionInfo, TerminalSnapshot, TerminalStreamEvent},
@@ -457,7 +457,7 @@ crate::define_command_fragment!(
 mod tests {
     use std::time::Duration;
 
-    use doot_agent_runtime::{RuntimeOptions, TerminalPolicy};
+    use pamu_agent_runtime::{RuntimeOptions, TerminalPolicy};
     use tokio::sync::mpsc;
 
     use super::*;
@@ -577,7 +577,7 @@ mod tests {
         let ws_dir = tempfile::tempdir().unwrap();
         let runtime = AgentRuntime::open_with_options(
             &db_dir.path().join("agent.sqlite3"),
-            Vec::<Arc<dyn doot_provider_api::ProviderAdapter>>::new(),
+            Vec::<Arc<dyn pamu_provider_api::ProviderAdapter>>::new(),
             RuntimeOptions::default(),
         )
         .unwrap();
@@ -644,7 +644,7 @@ mod tests {
         let credit_limit = 512usize;
         let runtime = AgentRuntime::open_with_options(
             &db_dir.path().join("agent.sqlite3"),
-            Vec::<Arc<dyn doot_provider_api::ProviderAdapter>>::new(),
+            Vec::<Arc<dyn pamu_provider_api::ProviderAdapter>>::new(),
             RuntimeOptions {
                 terminal: TerminalPolicy {
                     subscriber_max_pending_bytes: credit_limit,

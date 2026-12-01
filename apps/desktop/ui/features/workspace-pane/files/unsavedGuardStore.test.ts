@@ -12,7 +12,7 @@ import {
   WORKSPACE_PREVIEW_MAX_BYTES,
   type WorkspaceFilePreview,
   type WorkspaceFileWriteResult,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { useShellStore } from "@/features/shell/shellStore";
 import { selectRelocatedWorkspace } from "@/features/workspaces/useWorkspaces";
 import { createWorkspaceFileEditorStore } from "./fileEditorStore";

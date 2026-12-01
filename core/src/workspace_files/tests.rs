@@ -19,7 +19,7 @@ fn search_excludes_ignored_dirs_and_rescans_on_zero_hits() {
     fs::write(root.join("target/debug/app"), "").unwrap();
     fs::create_dir_all(root.join("src")).unwrap();
     fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
-    fs::write(root.join("README.md"), "# Doot").unwrap();
+    fs::write(root.join("README.md"), "# Pamu").unwrap();
 
     let mut cache = WorkspaceFileIndexCache::default();
     let initial = cache.search(root, "", false, None).unwrap();

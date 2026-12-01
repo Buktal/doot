@@ -3,7 +3,7 @@
  * and scoped ShellTransport command/event delegation.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import type { AntigravityAuthEvent } from "@doot/contracts";
+import type { AntigravityAuthEvent } from "@pamu/contracts";
 import {
   cancelAntigravityLogin,
   isAntigravityAuthEvent,

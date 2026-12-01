@@ -1,6 +1,6 @@
-//! Single-source IPC failure protocol contracts shared by `doot-agent-runtime`,
-//! `apps/desktop/src-tauri`, and `@doot/contracts` (`core/bindings/host.ts` and `constants.ts`).
-//! Distinguishes stable machine-readable `CommandFailureCode` values from per-incident `Doot 错误编号` (`errorId`).
+//! Single-source IPC failure protocol contracts shared by `pamu-agent-runtime`,
+//! `apps/desktop/src-tauri`, and `@pamu/contracts` (`core/bindings/host.ts` and `constants.ts`).
+//! Distinguishes stable machine-readable `CommandFailureCode` values from per-incident `Pamu 错误编号` (`errorId`).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -270,7 +270,7 @@ impl CommandFailureCode {
 }
 
 /// Structured wire payload serialized by the desktop host for every rejected IPC command.
-/// Carries a stable `CommandFailureCode`, optional `Doot 错误编号` (`errorId`), and sanitized fallback text.
+/// Carries a stable `CommandFailureCode`, optional `Pamu 错误编号` (`errorId`), and sanitized fallback text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = HOST_CONTRACTS_FILE)]

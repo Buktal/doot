@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import type {
   ProviderCapabilities,
   ProviderInstanceConfig,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { createDefaultBuiltinInstances } from "@/agent/shell";
 import {
   buildCapabilityMatrix,

@@ -2,7 +2,7 @@
  * Empty, error, unavailable, clean-tree, and empty-scope states for `WorkspaceChangesPane`.
  */
 
-import type { GitDiffScope, GitUnavailableReason } from "@doot/contracts";
+import type { GitDiffScope, GitUnavailableReason } from "@pamu/contracts";
 import {
   AlertCircle,
   CheckCircle2,

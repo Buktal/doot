@@ -1,4 +1,4 @@
-// Full-featured Pi RPC test fixture: dynamically imports Doot's materialized approval extension,
+// Full-featured Pi RPC test fixture: dynamically imports Pamu's materialized approval extension,
 // supports model/command discovery, hot model/thinking switching, streaming reasoning & tool
 // progress, inline images, compact, structured errors, env/args capture, and session resume.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -34,7 +34,7 @@ function finishText(text, extraBlocks = []) {
 }
 
 if (process.argv.includes("--version")) {
-  const customMarker = process.env.DOOT_TEST_ENV_MARKER;
+  const customMarker = process.env.PAMU_TEST_ENV_MARKER;
   console.log(customMarker ? `1.4.0-${customMarker}` : "1.4.0");
   process.exit(0);
 }
@@ -66,7 +66,7 @@ if (!ephemeral) {
   }
 }
 
-// Load and activate the real materialized Doot approval extension when provided.
+// Load and activate the real materialized Pamu approval extension when provided.
 const toolCallHandlers = [];
 const pendingUi = new Map();
 let uiCounter = 0;
@@ -308,8 +308,8 @@ async function handleCommand(command) {
         finishText(
           JSON.stringify({
             args,
-            envMarker: process.env.DOOT_TEST_ENV_MARKER ?? null,
-            permissionMode: process.env.DOOT_PI_PERMISSION_MODE ?? null,
+            envMarker: process.env.PAMU_TEST_ENV_MARKER ?? null,
+            permissionMode: process.env.PAMU_PI_PERMISSION_MODE ?? null,
             model: `${activeModel.provider}/${activeModel.id}`,
             thinking: activeThinking,
             historyCount: sessionHistory.length,

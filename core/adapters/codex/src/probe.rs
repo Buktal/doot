@@ -6,8 +6,8 @@ use std::{path::Path, process::Stdio, time::Duration};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
-use doot_adapter_support::process::{self, JsonProcess};
-use doot_provider_api::{ProviderAuthStatus, ProviderSettings, ProviderStatus};
+use pamu_adapter_support::process::{self, JsonProcess};
+use pamu_provider_api::{ProviderAuthStatus, ProviderSettings, ProviderStatus};
 
 use crate::{
     Peer,
@@ -81,8 +81,8 @@ async fn probe_auth_via_app_server(
             "initialize",
             json!({
                 "clientInfo": {
-                    "name": "doot",
-                    "title": "Doot",
+                    "name": "pamu",
+                    "title": "Pamu",
                     "version": env!("CARGO_PKG_VERSION"),
                 },
                 "capabilities": { "experimentalApi": true },

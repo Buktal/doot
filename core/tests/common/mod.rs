@@ -1,4 +1,4 @@
-//! Shared test helpers for black-box `doot-agent-runtime` integration tests under `core/tests/`.
+//! Shared test helpers for black-box `pamu-agent-runtime` integration tests under `core/tests/`.
 //! All helpers interact exclusively through `AgentRuntime`'s public interface, with one explicit
 //! cold-database turn seeder for fast 200+ turn pagination/export setup before opening a runtime.
 
@@ -6,7 +6,7 @@
 
 use std::{path::Path, time::Duration};
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, ThreadSubscription,
     model::{CreateThread, ProviderSettings, ThreadChange, Turn, TurnItem, TurnStatus},
 };

@@ -71,7 +71,7 @@ afterEach(() => {
 
 describe("collect-desktop-package.mjs", () => {
   test("collects Ubuntu .deb and .AppImage together with combined SHA256SUMS and metadata", async () => {
-    const root = makeTempDir("doot-collect-ubuntu-");
+    const root = makeTempDir("pamu-collect-ubuntu-");
     const target = "x86_64-unknown-linux-gnu";
     const debDir = join(root, "target", target, "release", "bundle", "deb");
     const appImageDir = join(
@@ -91,14 +91,14 @@ describe("collect-desktop-package.mjs", () => {
     writeFileSync(
       configPath,
       JSON.stringify({
-        productName: "Doot",
-        identifier: "win.buktal.doot",
+        productName: "Pamu",
+        identifier: "win.buktal.pamu",
         version: "0.1.0",
       }),
     );
 
-    const debName = "Doot_0.1.0_amd64.deb";
-    const appImageName = "Doot_0.1.0_amd64.AppImage";
+    const debName = "Pamu_0.1.0_amd64.deb";
+    const appImageName = "Pamu_0.1.0_amd64.AppImage";
     const debHash = writeFixture(join(debDir, debName), "synthetic-deb-bytes");
     const appImageHash = writeFixture(
       join(appImageDir, appImageName),
@@ -155,7 +155,7 @@ describe("collect-desktop-package.mjs", () => {
   });
 
   test("fails closed when a requested bundle format is missing or duplicated", async () => {
-    const root = makeTempDir("doot-collect-fail-");
+    const root = makeTempDir("pamu-collect-fail-");
     const target = "x86_64-unknown-linux-gnu";
     const debDir = join(root, "target", target, "release", "bundle", "deb");
     const appImageDir = join(
@@ -173,12 +173,12 @@ describe("collect-desktop-package.mjs", () => {
     writeFileSync(
       configPath,
       JSON.stringify({
-        productName: "Doot",
-        identifier: "win.buktal.doot",
+        productName: "Pamu",
+        identifier: "win.buktal.pamu",
         version: "0.1.0",
       }),
     );
-    writeFixture(join(debDir, "Doot_0.1.0_amd64.deb"), "deb");
+    writeFixture(join(debDir, "Pamu_0.1.0_amd64.deb"), "deb");
 
     await expect(
       collectDesktopPackage({
@@ -191,8 +191,8 @@ describe("collect-desktop-package.mjs", () => {
       }),
     ).rejects.toThrow(/Expected one \.AppImage installer/);
 
-    writeFixture(join(appImageDir, "Doot_0.1.0_amd64.AppImage"), "a");
-    writeFixture(join(appImageDir, "Doot_0.2.0_amd64.AppImage"), "b");
+    writeFixture(join(appImageDir, "Pamu_0.1.0_amd64.AppImage"), "a");
+    writeFixture(join(appImageDir, "Pamu_0.2.0_amd64.AppImage"), "b");
 
     await expect(
       collectDesktopPackage({
@@ -224,7 +224,7 @@ describe("collect-desktop-package.mjs", () => {
   });
 
   test("collects single-format Windows NSIS installer cleanly at exact count 1", async () => {
-    const root = makeTempDir("doot-collect-win-");
+    const root = makeTempDir("pamu-collect-win-");
     const target = "x86_64-pc-windows-msvc";
     const nsisDir = join(root, "target", target, "release", "bundle", "nsis");
     const configPath = join(root, "tauri.conf.json");
@@ -233,12 +233,12 @@ describe("collect-desktop-package.mjs", () => {
     writeFileSync(
       configPath,
       JSON.stringify({
-        productName: "Doot",
-        identifier: "win.buktal.doot",
+        productName: "Pamu",
+        identifier: "win.buktal.pamu",
         version: "0.1.0",
       }),
     );
-    const exeName = "Doot_0.1.0_x64-setup.exe";
+    const exeName = "Pamu_0.1.0_x64-setup.exe";
     const exeHash = writeFixture(join(nsisDir, exeName), "nsis-binary");
     writeFixture(join(nsisDir, `${exeName}.sig`), "sidecar-sig");
 
@@ -333,8 +333,8 @@ describe("check-release-signing.mjs", () => {
       mode: "release",
       env: {
         ...baseReleaseEnv,
-        DOOT_ENABLE_WINDOWS_SIGN: "0",
-        DOOT_ENABLE_MAC_SIGN: "",
+        PAMU_ENABLE_WINDOWS_SIGN: "0",
+        PAMU_ENABLE_MAC_SIGN: "",
       },
       tauriConfig: REPO_TAURI_CONFIG,
     });
@@ -358,8 +358,8 @@ describe("check-release-signing.mjs", () => {
     for (const bad of ["true", "false", "yes", "no", "2", "on"]) {
       expect(() =>
         parseExplicitBooleanFlag(
-          { DOOT_ENABLE_WINDOWS_SIGN: bad },
-          "DOOT_ENABLE_WINDOWS_SIGN",
+          { PAMU_ENABLE_WINDOWS_SIGN: bad },
+          "PAMU_ENABLE_WINDOWS_SIGN",
         ),
       ).toThrow(/Invalid value/);
     }
@@ -368,36 +368,36 @@ describe("check-release-signing.mjs", () => {
       mode: "release",
       env: {
         ...baseReleaseEnv,
-        DOOT_ENABLE_WINDOWS_SIGN: "true",
-        DOOT_ENABLE_MAC_SIGN: "yes",
+        PAMU_ENABLE_WINDOWS_SIGN: "true",
+        PAMU_ENABLE_MAC_SIGN: "yes",
       },
       tauriConfig: REPO_TAURI_CONFIG,
     });
     expect(result.ok).toBe(false);
     expect(
-      result.errors.some((e) => e.includes("DOOT_ENABLE_WINDOWS_SIGN")),
+      result.errors.some((e) => e.includes("PAMU_ENABLE_WINDOWS_SIGN")),
     ).toBe(true);
-    expect(result.errors.some((e) => e.includes("DOOT_ENABLE_MAC_SIGN"))).toBe(
+    expect(result.errors.some((e) => e.includes("PAMU_ENABLE_MAC_SIGN"))).toBe(
       true,
     );
   });
 
-  test("enforces Windows Authenticode credentials when DOOT_ENABLE_WINDOWS_SIGN=1", () => {
+  test("enforces Windows Authenticode credentials when PAMU_ENABLE_WINDOWS_SIGN=1", () => {
     const missing = validateReleaseSigning({
       mode: "release",
-      env: { ...baseReleaseEnv, DOOT_ENABLE_WINDOWS_SIGN: "1" },
+      env: { ...baseReleaseEnv, PAMU_ENABLE_WINDOWS_SIGN: "1" },
       tauriConfig: REPO_TAURI_CONFIG,
     });
     expect(missing.ok).toBe(false);
     expect(
-      missing.errors.some((e) => e.includes("DOOT_ENABLE_WINDOWS_SIGN=1")),
+      missing.errors.some((e) => e.includes("PAMU_ENABLE_WINDOWS_SIGN=1")),
     ).toBe(true);
 
     const partialPfx = validateReleaseSigning({
       mode: "release",
       env: {
         ...baseReleaseEnv,
-        DOOT_ENABLE_WINDOWS_SIGN: "1",
+        PAMU_ENABLE_WINDOWS_SIGN: "1",
         WINDOWS_CERTIFICATE: "base64-pfx",
       },
       tauriConfig: REPO_TAURI_CONFIG,
@@ -408,7 +408,7 @@ describe("check-release-signing.mjs", () => {
       mode: "release",
       env: {
         ...baseReleaseEnv,
-        DOOT_ENABLE_WINDOWS_SIGN: "1",
+        PAMU_ENABLE_WINDOWS_SIGN: "1",
         WINDOWS_CERTIFICATE: "base64-pfx",
         WINDOWS_CERTIFICATE_PASSWORD: "secret",
       },
@@ -425,7 +425,7 @@ describe("check-release-signing.mjs", () => {
       mode: "release",
       env: {
         ...baseReleaseEnv,
-        DOOT_ENABLE_WINDOWS_SIGN: "1",
+        PAMU_ENABLE_WINDOWS_SIGN: "1",
         WINDOWS_CERT_THUMBPRINT: "ABCDEF1234567890",
       },
       tauriConfig: REPO_TAURI_CONFIG,
@@ -437,12 +437,12 @@ describe("check-release-signing.mjs", () => {
       mode: "release",
       env: {
         ...baseReleaseEnv,
-        DOOT_ENABLE_WINDOWS_SIGN: "1",
+        PAMU_ENABLE_WINDOWS_SIGN: "1",
         AZURE_TENANT_ID: "t",
         AZURE_CLIENT_ID: "c",
         AZURE_CLIENT_SECRET: "s",
         AZURE_TRUSTED_SIGNING_ENDPOINT: "https://eus.codesigning.azure.net/",
-        AZURE_TRUSTED_SIGNING_ACCOUNT_NAME: "doot-acct",
+        AZURE_TRUSTED_SIGNING_ACCOUNT_NAME: "pamu-acct",
       },
       tauriConfig: REPO_TAURI_CONFIG,
     });
@@ -452,13 +452,13 @@ describe("check-release-signing.mjs", () => {
       mode: "release",
       env: {
         ...baseReleaseEnv,
-        DOOT_ENABLE_WINDOWS_SIGN: "1",
+        PAMU_ENABLE_WINDOWS_SIGN: "1",
         AZURE_TENANT_ID: "t",
         AZURE_CLIENT_ID: "c",
         AZURE_CLIENT_SECRET: "s",
         AZURE_TRUSTED_SIGNING_ENDPOINT: "https://eus.codesigning.azure.net/",
-        AZURE_TRUSTED_SIGNING_ACCOUNT_NAME: "doot-acct",
-        AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME: "doot-profile",
+        AZURE_TRUSTED_SIGNING_ACCOUNT_NAME: "pamu-acct",
+        AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME: "pamu-profile",
       },
       tauriConfig: REPO_TAURI_CONFIG,
     });
@@ -468,10 +468,10 @@ describe("check-release-signing.mjs", () => {
     );
   });
 
-  test("enforces macOS signing and notarization credentials when DOOT_ENABLE_MAC_SIGN=1", () => {
+  test("enforces macOS signing and notarization credentials when PAMU_ENABLE_MAC_SIGN=1", () => {
     const missingAll = validateReleaseSigning({
       mode: "release",
-      env: { ...baseReleaseEnv, DOOT_ENABLE_MAC_SIGN: "1" },
+      env: { ...baseReleaseEnv, PAMU_ENABLE_MAC_SIGN: "1" },
       tauriConfig: REPO_TAURI_CONFIG,
     });
     expect(missingAll.ok).toBe(false);
@@ -483,7 +483,7 @@ describe("check-release-signing.mjs", () => {
       mode: "release",
       env: {
         ...baseReleaseEnv,
-        DOOT_ENABLE_MAC_SIGN: "1",
+        PAMU_ENABLE_MAC_SIGN: "1",
         APPLE_CERTIFICATE: "base64-p12",
         APPLE_CERTIFICATE_PASSWORD: "pass",
         APPLE_SIGNING_IDENTITY: "Developer ID Application: Buktal (TEAM123456)",
@@ -497,7 +497,7 @@ describe("check-release-signing.mjs", () => {
       mode: "release",
       env: {
         ...baseReleaseEnv,
-        DOOT_ENABLE_MAC_SIGN: "1",
+        PAMU_ENABLE_MAC_SIGN: "1",
         APPLE_CERTIFICATE: "base64-p12",
         APPLE_CERTIFICATE_PASSWORD: "pass",
         APPLE_SIGNING_IDENTITY: "Developer ID Application: Buktal (TEAM123456)",
@@ -518,7 +518,7 @@ describe("check-release-signing.mjs", () => {
       mode: "release",
       env: {
         ...baseReleaseEnv,
-        DOOT_ENABLE_MAC_SIGN: "1",
+        PAMU_ENABLE_MAC_SIGN: "1",
         APPLE_CERTIFICATE: "base64-p12",
         APPLE_CERTIFICATE_PASSWORD: "pass",
         APPLE_SIGNING_IDENTITY: "Developer ID Application: Buktal (TEAM123456)",
@@ -538,7 +538,7 @@ describe("check-release-signing.mjs", () => {
       rootPackageVersion: "0.1.0",
       desktopPackageVersion: "0.1.0",
       tauriConfigVersion: "0.1.0",
-      cargoTomlText: '[package]\nname = "doot"\nversion = "0.1.0"\n',
+      cargoTomlText: '[package]\nname = "pamu"\nversion = "0.1.0"\n',
     });
     expect(aligned.ok).toBe(true);
 
@@ -547,7 +547,7 @@ describe("check-release-signing.mjs", () => {
       rootPackageVersion: "0.1.0",
       desktopPackageVersion: "0.2.0",
       tauriConfigVersion: "0.2.0",
-      cargoTomlText: '[package]\nname = "doot"\nversion = "0.1.0"\n',
+      cargoTomlText: '[package]\nname = "pamu"\nversion = "0.1.0"\n',
     });
     expect(mismatched.ok).toBe(false);
     expect(mismatched.errors).toHaveLength(2);
@@ -612,22 +612,22 @@ function seedFourPlatformArtifacts(
 ): Record<string, { file: string; sha256: string; sig: string }> {
   const entries = {
     "windows-x86_64": {
-      file: "Doot_0.2.0_x64-setup.exe",
+      file: "Pamu_0.2.0_x64-setup.exe",
       payload: "win-installer-bytes",
       byte: 0x11,
     },
     "darwin-aarch64": {
-      file: "Doot_0.2.0_aarch64.app.tar.gz",
+      file: "Pamu_0.2.0_aarch64.app.tar.gz",
       payload: "mac-arm64-bytes",
       byte: 0x22,
     },
     "darwin-x86_64": {
-      file: "Doot_0.2.0_x64.app.tar.gz",
+      file: "Pamu_0.2.0_x64.app.tar.gz",
       payload: "mac-x64-bytes",
       byte: 0x33,
     },
     "linux-x86_64": {
-      file: "Doot_0.2.0_amd64.AppImage",
+      file: "Pamu_0.2.0_amd64.AppImage",
       payload: "linux-appimage-bytes",
       byte: 0x44,
     },
@@ -649,11 +649,11 @@ function seedFourPlatformArtifacts(
 }
 
 describe("build-update-manifest.mjs", () => {
-  const baseUrl = "https://github.com/Buktal/Doot/releases/download/v0.2.0";
+  const baseUrl = "https://github.com/Buktal/pamu/releases/download/v0.2.0";
   const pubDate = "2026-11-28T00:00:00Z";
 
   test("generates deterministic Tauri v2 latest.json for all four required platforms", async () => {
-    const root = makeTempDir("doot-manifest-ok-");
+    const root = makeTempDir("pamu-manifest-ok-");
     const seeded = seedFourPlatformArtifacts(root);
 
     const first = await buildUpdateManifest({
@@ -709,7 +709,7 @@ describe("build-update-manifest.mjs", () => {
   });
 
   test("fails closed on missing platform, missing or invalid .sig, duplicate artifact, or checksum mismatch", async () => {
-    const missingPlatformDir = makeTempDir("doot-manifest-missing-platform-");
+    const missingPlatformDir = makeTempDir("pamu-manifest-missing-platform-");
     seedFourPlatformArtifacts(missingPlatformDir);
     rmSync(join(missingPlatformDir, "linux-x86_64"), {
       recursive: true,
@@ -726,7 +726,7 @@ describe("build-update-manifest.mjs", () => {
       }),
     ).rejects.toThrow(/linux-x86_64/);
 
-    const missingSigDir = makeTempDir("doot-manifest-missing-sig-");
+    const missingSigDir = makeTempDir("pamu-manifest-missing-sig-");
     const seededSig = seedFourPlatformArtifacts(missingSigDir);
     rmSync(
       join(
@@ -746,7 +746,7 @@ describe("build-update-manifest.mjs", () => {
       }),
     ).rejects.toThrow(/Missing signature file/);
 
-    const emptySigDir = makeTempDir("doot-manifest-empty-sig-");
+    const emptySigDir = makeTempDir("pamu-manifest-empty-sig-");
     const seededEmpty = seedFourPlatformArtifacts(emptySigDir);
     writeFileSync(
       join(
@@ -767,10 +767,10 @@ describe("build-update-manifest.mjs", () => {
       }),
     ).rejects.toThrow(/Invalid minisign signature/);
 
-    const duplicateDir = makeTempDir("doot-manifest-dup-");
+    const duplicateDir = makeTempDir("pamu-manifest-dup-");
     seedFourPlatformArtifacts(duplicateDir);
     writeFixture(
-      join(duplicateDir, "linux-x86_64", "Doot_0.2.1_amd64.AppImage"),
+      join(duplicateDir, "linux-x86_64", "Pamu_0.2.1_amd64.AppImage"),
       "dup",
     );
 
@@ -784,7 +784,7 @@ describe("build-update-manifest.mjs", () => {
       }),
     ).rejects.toThrow(/Expected exactly one .*AppImage.*found 2/);
 
-    const badChecksumDir = makeTempDir("doot-manifest-bad-sha-");
+    const badChecksumDir = makeTempDir("pamu-manifest-bad-sha-");
     const seededBadSha = seedFourPlatformArtifacts(badChecksumDir);
     writeFileSync(
       join(badChecksumDir, "windows-x86_64", "SHA256SUMS"),
@@ -803,17 +803,17 @@ describe("build-update-manifest.mjs", () => {
   });
 
   test("fails closed on colliding asset filenames, invalid SemVer, invalid pub_date, or non-HTTPS URLs", async () => {
-    const collidingDir = makeTempDir("doot-manifest-collide-");
+    const collidingDir = makeTempDir("pamu-manifest-collide-");
     seedFourPlatformArtifacts(collidingDir);
     // Overwrite both macOS platform dirs with identical tarball name to simulate un-suffixed collision.
     for (const platform of ["darwin-aarch64", "darwin-x86_64"]) {
       const dir = join(collidingDir, platform);
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
-      writeFixture(join(dir, "Doot.app.tar.gz"), `${platform}-bytes`);
+      writeFixture(join(dir, "Pamu.app.tar.gz"), `${platform}-bytes`);
       writeFileSync(
-        join(dir, "Doot.app.tar.gz.sig"),
-        makeMinisignSignature("Doot.app.tar.gz"),
+        join(dir, "Pamu.app.tar.gz.sig"),
+        makeMinisignSignature("Pamu.app.tar.gz"),
       );
     }
 
@@ -827,7 +827,7 @@ describe("build-update-manifest.mjs", () => {
       }),
     ).rejects.toThrow(/Duplicate release asset filename/);
 
-    const validDir = makeTempDir("doot-manifest-meta-");
+    const validDir = makeTempDir("pamu-manifest-meta-");
     seedFourPlatformArtifacts(validDir);
 
     await expect(
@@ -855,7 +855,7 @@ describe("build-update-manifest.mjs", () => {
         version: "0.2.0",
         notes: "",
         pubDate,
-        baseUrl: "http://github.com/Buktal/Doot/releases/download/v0.2.0",
+        baseUrl: "http://github.com/Buktal/pamu/releases/download/v0.2.0",
         artifactsDir: validDir,
       }),
     ).rejects.toThrow(/HTTPS/);
@@ -866,7 +866,7 @@ describe("build-update-manifest.mjs", () => {
         notes: "",
         pubDate,
         baseUrl:
-          "https://user:pass@github.com/Buktal/Doot/releases/download/v0.2.0",
+          "https://user:pass@github.com/Buktal/pamu/releases/download/v0.2.0",
         artifactsDir: validDir,
       }),
     ).rejects.toThrow(/embedded credentials/);
@@ -883,7 +883,7 @@ describe("build-update-manifest.mjs", () => {
     expect(prerelease.manifest.pub_date).toBe("2026-11-28T00:00:00.000Z");
 
     // Zero-byte (truncated/interrupted) artifact fails closed.
-    const zeroByteDir = makeTempDir("doot-manifest-zero-byte-");
+    const zeroByteDir = makeTempDir("pamu-manifest-zero-byte-");
     const seededZero = seedFourPlatformArtifacts(zeroByteDir);
     writeFileSync(
       join(zeroByteDir, "linux-x86_64", seededZero["linux-x86_64"].file),
@@ -900,7 +900,7 @@ describe("build-update-manifest.mjs", () => {
     ).rejects.toThrow(/Updater artifact is empty/);
 
     // Malformed SHA256SUMS line fails closed.
-    const badSumsDir = makeTempDir("doot-manifest-bad-sums-");
+    const badSumsDir = makeTempDir("pamu-manifest-bad-sums-");
     seedFourPlatformArtifacts(badSumsDir);
     writeFileSync(
       join(badSumsDir, "windows-x86_64", "SHA256SUMS"),
@@ -920,7 +920,7 @@ describe("build-update-manifest.mjs", () => {
   });
 
   test("CLI entrypoint writes validated latest.json and SHA256SUMS", () => {
-    const root = makeTempDir("doot-manifest-cli-");
+    const root = makeTempDir("pamu-manifest-cli-");
     seedFourPlatformArtifacts(root);
     const outPath = join(root, "dist", "latest.json");
     const sumsPath = join(root, "dist", "SHA256SUMS");
@@ -1050,8 +1050,8 @@ describe("workflows, packaging config, and release docs invariants", () => {
       join(REPO_ROOT, ".github", "workflows", "release.yml"),
       "utf8",
     );
-    expect(releaseWorkflow).toContain("DOOT_ENABLE_WINDOWS_SIGN");
-    expect(releaseWorkflow).toContain("DOOT_ENABLE_MAC_SIGN");
+    expect(releaseWorkflow).toContain("PAMU_ENABLE_WINDOWS_SIGN");
+    expect(releaseWorkflow).toContain("PAMU_ENABLE_MAC_SIGN");
     expect(releaseWorkflow).toContain("TAURI_SIGNING_PRIVATE_KEY");
     expect(releaseWorkflow).toContain("Get-AuthenticodeSignature");
     expect(releaseWorkflow).toContain("doctor-macos-release.sh");
@@ -1061,7 +1061,7 @@ describe("workflows, packaging config, and release docs invariants", () => {
       "cargo install --locked trusted-signing-cli",
     );
     expect(releaseWorkflow).toContain("--notes-file release-notes.md");
-    expect(releaseWorkflow).not.toContain('--notes "Doot ');
+    expect(releaseWorkflow).not.toContain('--notes "Pamu ');
   });
 
   test("doctor-macos-release.sh enforces codesign, spctl, and stapler validate", () => {
@@ -1075,7 +1075,7 @@ describe("workflows, packaging config, and release docs invariants", () => {
     expect(content).toContain("codesign --verify --deep --strict");
     expect(content).toContain("spctl -a -vv -t exec");
     expect(content).toContain("xcrun stapler validate");
-    expect(content).toContain("DOOT_ENABLE_MAC_SIGN");
+    expect(content).toContain("PAMU_ENABLE_MAC_SIGN");
   });
 
   test("release operations doc is indexed in docs/README.md with no broken relative links", () => {

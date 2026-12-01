@@ -11,7 +11,7 @@ use tauri::{State, ipc::Channel};
 use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, CommandFailureCode, RuntimeError,
     diagnostics::stage,
     model::{
@@ -30,7 +30,7 @@ use crate::{
     dialog_ipc::pick_save_file_path,
 };
 
-pub use doot_agent_runtime::model::ThreadExecutionSettingsPatch;
+pub use pamu_agent_runtime::model::ThreadExecutionSettingsPatch;
 
 /// Registry owning active thread IPC stream cancellation channels.
 #[derive(Clone, Default)]
@@ -708,7 +708,7 @@ crate::define_command_fragment!(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use doot_agent_runtime::model::{ThreadChange, ThreadEvent};
+    use pamu_agent_runtime::model::{ThreadChange, ThreadEvent};
 
     /// Verifies StreamMessage serializes with the exact tagged JSON layout expected by the UI projection store.
     #[test]

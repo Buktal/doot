@@ -11,7 +11,7 @@ import {
   type DesktopUpdateStatus,
   type RuntimeExitSummary,
   type UnsavedFileBufferSummary,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { useEffect, useRef } from "react";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import {
@@ -131,7 +131,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
     }
   },
 
-  // Subscribes to live `doot://updater-state` pushes including streaming download progress.
+  // Subscribes to live `pamu://updater-state` pushes including streaming download progress.
   subscribe: async () =>
     subscribeUpdateState((next) => {
       get().applyUpdateState(next);

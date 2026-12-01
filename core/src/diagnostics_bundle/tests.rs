@@ -56,8 +56,8 @@ fn sample_input(log_dir: PathBuf) -> DiagnosticBundleInput {
         log_dir: Some(log_dir),
         log_failure_id: None,
         workspace_roots: vec![
-            PathBuf::from(r"C:\Users\Alice\Projects\Doot"),
-            PathBuf::from(r"C:\Users\Alice\Projects\Doot\nested-pkg"),
+            PathBuf::from(r"C:\Users\Alice\Projects\Pamu"),
+            PathBuf::from(r"C:\Users\Alice\Projects\Pamu\nested-pkg"),
         ],
         known_secrets: vec![
             "super-store-secret-value-9988".to_string(),
@@ -80,7 +80,7 @@ fn sample_input(log_dir: PathBuf) -> DiagnosticBundleInput {
             display_name: "Remote OpenCode".to_string(),
             enabled: true,
             builtin_default: false,
-            executable_path: Some(r"C:\Users\Alice\Projects\Doot\bin\opencode.exe".to_string()),
+            executable_path: Some(r"C:\Users\Alice\Projects\Pamu\bin\opencode.exe".to_string()),
             home_path: Some(r"C:\Users\Alice\.opencode".to_string()),
             shadow_home_path: None,
             server_url: Some(
@@ -92,7 +92,7 @@ fn sample_input(log_dir: PathBuf) -> DiagnosticBundleInput {
             has_server_password: true,
             launch_args: vec![
                 "--workspace".to_string(),
-                r"C:\Users\Alice\Projects\Doot\nested-pkg".to_string(),
+                r"C:\Users\Alice\Projects\Pamu\nested-pkg".to_string(),
             ],
             custom_models: vec!["gpt-5".to_string()],
             environment: vec![
@@ -112,7 +112,7 @@ fn sample_input(log_dir: PathBuf) -> DiagnosticBundleInput {
                     name: "PROJECT_HOME".to_string(),
                     sensitive: false,
                     configured: true,
-                    value: Some(r"C:\Users\Alice\Projects\Doot".to_string()),
+                    value: Some(r"C:\Users\Alice\Projects\Pamu".to_string()),
                 },
             ],
             probe_summary: DiagnosticProviderProbeSummary {
@@ -135,7 +135,7 @@ fn builds_whitelisted_redacted_zip_and_excludes_sensitive_stores() {
     fs::create_dir_all(log_dir.join("secrets")).unwrap();
 
     // Non-whitelisted files that must NEVER appear inside the archive.
-    fs::write(log_dir.join("doot-log.lock"), "lock").unwrap();
+    fs::write(log_dir.join("pamu-log.lock"), "lock").unwrap();
     fs::write(
         log_dir.join("agent.sqlite3"),
         "SQLite format 3 chat history",
@@ -170,7 +170,7 @@ fn builds_whitelisted_redacted_zip_and_excludes_sensitive_stores() {
         "run_id": "old-run",
         "stage": "provider",
         "level": "WARN",
-        "summary": "Failed with super-store-secret-value-9988 at C:\\Users\\Alice\\Projects\\Doot\\nested-pkg\\src\\main.rs and c:/users/alice/appdata/doot",
+        "summary": "Failed with super-store-secret-value-9988 at C:\\Users\\Alice\\Projects\\Pamu\\nested-pkg\\src\\main.rs and c:/users/alice/appdata/pamu",
         "max_tokens": 4096,
         "budget_tokens": 2048,
         "cache_read_input_tokens": 128,
@@ -178,10 +178,10 @@ fn builds_whitelisted_redacted_zip_and_excludes_sensitive_stores() {
         "refresh_tokens": "rt_secret_val",
         "session_tokens": "st_secret_val",
         "cookie": "sid=cookie_secret_val",
-        "dsn": "postgres://alice:dbpass@db.local/doot"
+        "dsn": "postgres://alice:dbpass@db.local/pamu"
     });
     fs::write(
-        log_dir.join("doot_2025-11-27.log"),
+        log_dir.join("pamu_2025-11-27.log"),
         format!("{archived_line}\n"),
     )
     .unwrap();
@@ -192,9 +192,9 @@ fn builds_whitelisted_redacted_zip_and_excludes_sensitive_stores() {
         "run_id": "11111111-2222-3333-4444-555555555555",
         "stage": "runtime",
         "level": "ERROR",
-        "summary": "Authorization: Bearer tok_live_abc123456789 jwt=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c key=sk-ant-api03-testsecret9876543210 pat=ghp_abcdefghijklmnopqrstuvwxyz1234567890 https://bob:pw123@proxy.local/v1?access_token=qtok_999 workspace C:\\Users\\Alice\\Projects\\Doot\\README.md"
+        "summary": "Authorization: Bearer tok_live_abc123456789 jwt=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c key=sk-ant-api03-testsecret9876543210 pat=ghp_abcdefghijklmnopqrstuvwxyz1234567890 https://bob:pw123@proxy.local/v1?access_token=qtok_999 workspace C:\\Users\\Alice\\Projects\\Pamu\\README.md"
     });
-    fs::write(log_dir.join("doot.log"), format!("{active_line}\n")).unwrap();
+    fs::write(log_dir.join("pamu.log"), format!("{active_line}\n")).unwrap();
 
     let built = DiagnosticBundleBuilder::build(sample_input(log_dir)).expect("build succeeds");
     assert!(!built.preview.truncated);
@@ -203,7 +203,7 @@ fn builds_whitelisted_redacted_zip_and_excludes_sensitive_stores() {
     assert_eq!(built.preview.included_error_warn_events, 2);
     assert_eq!(
         built.preview.suggested_file_name,
-        "doot-diagnostics-v0.1.0-20251128-074500Z.zip"
+        "pamu-diagnostics-v0.1.0-20251128-074500Z.zip"
     );
 
     let entries = unzip_all_text(&built.zip_bytes);
@@ -212,8 +212,8 @@ fn builds_whitelisted_redacted_zip_and_excludes_sensitive_stores() {
         keys,
         vec![
             "environment.json",
-            "logs/doot.jsonl",
-            "logs/doot_2025-11-27.jsonl",
+            "logs/pamu.jsonl",
+            "logs/pamu_2025-11-27.jsonl",
             "manifest.json",
             "providers.redacted.json",
             "settings.redacted.json",
@@ -272,14 +272,14 @@ fn builds_whitelisted_redacted_zip_and_excludes_sensitive_stores() {
     );
 
     let archived_out: Value =
-        serde_json::from_str(entries["logs/doot_2025-11-27.jsonl"].trim()).unwrap();
+        serde_json::from_str(entries["logs/pamu_2025-11-27.jsonl"].trim()).unwrap();
     let archived_summary = archived_out["summary"].as_str().unwrap();
     assert!(
         archived_summary.contains(r"<workspace-2>\src\main.rs"),
         "expected nested workspace placeholder, got: {archived_summary}"
     );
     assert!(
-        archived_summary.contains("~/appdata/doot"),
+        archived_summary.contains("~/appdata/pamu"),
         "expected home tilde placeholder, got: {archived_summary}"
     );
     // Allowlisted LLM token-count/budget fields stay numeric and intact.
@@ -293,7 +293,7 @@ fn builds_whitelisted_redacted_zip_and_excludes_sensitive_stores() {
     assert_eq!(archived_out["cookie"], "[REDACTED]");
     assert_eq!(archived_out["dsn"], "[REDACTED]");
 
-    let active_out: Value = serde_json::from_str(entries["logs/doot.jsonl"].trim()).unwrap();
+    let active_out: Value = serde_json::from_str(entries["logs/pamu.jsonl"].trim()).unwrap();
     assert!(
         active_out["summary"]
             .as_str()
@@ -354,7 +354,7 @@ fn enforces_exact_limit_retention_and_one_byte_over_truncation() {
             })
         ));
     }
-    fs::write(log_dir.join("doot.log"), lines).unwrap();
+    fs::write(log_dir.join("pamu.log"), lines).unwrap();
 
     // Converge to the exact compressed size fixed point where `zip_bytes.len() <= exact_bytes`
     // stays untruncated and `exact_bytes - 1` forces truncation.
@@ -410,7 +410,7 @@ fn enforces_exact_limit_retention_and_one_byte_over_truncation() {
     );
 
     let unzipped = unzip_all_text(&over.zip_bytes);
-    let log_text = &unzipped["logs/doot.jsonl"];
+    let log_text = &unzipped["logs/pamu.jsonl"];
     assert!(log_text.contains("critical-error-marker"));
     assert!(log_text.contains("info-record-20"));
     assert!(!log_text.contains("info-record-01"));
@@ -455,7 +455,7 @@ fn enforces_real_ten_mib_upper_bound_with_error_warn_priority() {
 
     // First verify an under-10-MiB subset (~8 MiB) stays untruncated.
     let under_limit_body: String = all_lines[..100].concat();
-    fs::write(log_dir.join("doot.log"), &under_limit_body).unwrap();
+    fs::write(log_dir.join("pamu.log"), &under_limit_body).unwrap();
     let under = DiagnosticBundleBuilder::build(sample_input(log_dir.clone())).unwrap();
     assert!(!under.preview.truncated);
     assert!(under.zip_bytes.len() as u64 <= DIAGNOSTIC_BUNDLE_MAX_BYTES);
@@ -464,7 +464,7 @@ fn enforces_real_ten_mib_upper_bound_with_error_warn_priority() {
 
     // Now write all 148 records (> 10 MiB compressed) and verify strict 10 MiB trimming.
     let over_limit_body: String = all_lines.concat();
-    fs::write(log_dir.join("doot.log"), &over_limit_body).unwrap();
+    fs::write(log_dir.join("pamu.log"), &over_limit_body).unwrap();
     let trimmed = DiagnosticBundleBuilder::build(sample_input(log_dir)).unwrap();
     assert!(
         trimmed.zip_bytes.len() as u64 <= DIAGNOSTIC_BUNDLE_MAX_BYTES,
@@ -490,15 +490,15 @@ fn enforces_real_ten_mib_upper_bound_with_error_warn_priority() {
     assert_eq!(manifest.included_error_warn_events, 3);
     assert_eq!(manifest.omitted_error_warn_events, 0);
 
-    let log_lines: Vec<&str> = unzipped["logs/doot.jsonl"].lines().collect();
+    let log_lines: Vec<&str> = unzipped["logs/pamu.jsonl"].lines().collect();
     assert_eq!(log_lines.len() as u64, manifest.included_events);
     // All 3 early ERROR/WARN records survived even though oldest INFO records were dropped.
-    assert!(unzipped["logs/doot.jsonl"].contains("priority-ERROR-0"));
-    assert!(unzipped["logs/doot.jsonl"].contains("priority-WARN-1"));
-    assert!(unzipped["logs/doot.jsonl"].contains("priority-ERROR-2"));
+    assert!(unzipped["logs/pamu.jsonl"].contains("priority-ERROR-0"));
+    assert!(unzipped["logs/pamu.jsonl"].contains("priority-WARN-1"));
+    assert!(unzipped["logs/pamu.jsonl"].contains("priority-ERROR-2"));
     // Oldest INFO was dropped while newest INFO survived.
-    assert!(!unzipped["logs/doot.jsonl"].contains("info-bulk-000"));
-    assert!(unzipped["logs/doot.jsonl"].contains("info-bulk-144"));
+    assert!(!unzipped["logs/pamu.jsonl"].contains("info-bulk-000"));
+    assert!(unzipped["logs/pamu.jsonl"].contains("info-bulk-144"));
 
     // Included time range starts at earliest preserved ERROR (10_000) and ends at newest INFO.
     let range = manifest.included_time_range.expect("time range present");
@@ -535,7 +535,7 @@ fn trims_oldest_priority_records_when_error_warn_alone_exceeds_budget() {
             "summary": format!("info-must-drop {}", incompressible_ascii(999, 512))
         })
     ));
-    fs::write(log_dir.join("doot.log"), lines).unwrap();
+    fs::write(log_dir.join("pamu.log"), lines).unwrap();
 
     let mut input = sample_input(log_dir);
     input.max_bytes = 5_000;
@@ -555,7 +555,7 @@ fn trims_oldest_priority_records_when_error_warn_alone_exceeds_budget() {
     );
 
     let unzipped = unzip_all_text(&built.zip_bytes);
-    let log_text = &unzipped["logs/doot.jsonl"];
+    let log_text = &unzipped["logs/pamu.jsonl"];
     assert!(log_text.contains("prio-overflow-07"));
     assert!(!log_text.contains("prio-overflow-00"));
     assert!(!log_text.contains("info-must-drop"));

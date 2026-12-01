@@ -4,7 +4,7 @@
  * stage/unstage CTA, external open, and optional narrow-mode close button.
  */
 
-import type { GitChangeEntry, GitDiffScope } from "@doot/contracts";
+import type { GitChangeEntry, GitDiffScope } from "@pamu/contracts";
 import {
   Columns2,
   ExternalLink,

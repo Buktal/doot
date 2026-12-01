@@ -10,7 +10,7 @@ use std::{
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use doot_provider_api::{
+use pamu_provider_api::{
     ModelInfo, ProviderCatalog, ProviderDriverConfig, ProviderSettings, SlashCommandInfo,
     SlashCommandSource,
 };
@@ -171,7 +171,7 @@ fn parse_provider_names(payload: &Value) -> HashMap<String, String> {
     map
 }
 
-/// Parses `GET /api/model` entries into normalized Doot `ModelInfo` records.
+/// Parses `GET /api/model` entries into normalized Pamu `ModelInfo` records.
 pub(crate) fn parse_models(
     payload: &Value,
     provider_names: &HashMap<String, String>,
@@ -260,7 +260,7 @@ pub(crate) fn parse_models(
     models
 }
 
-/// Parses `GET /api/command` entries into normalized Doot `SlashCommandInfo` items.
+/// Parses `GET /api/command` entries into normalized Pamu `SlashCommandInfo` items.
 pub(crate) fn parse_slash_commands(payload: &Value) -> Vec<SlashCommandInfo> {
     let Some(entries) = payload
         .get("data")

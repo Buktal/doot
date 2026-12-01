@@ -12,7 +12,7 @@ import {
   WORKSPACE_PREVIEW_MAX_BYTES,
   type WorkspaceFilePreview,
   type WriteWorkspaceFileRequest,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { CommandFailure } from "@/agent/errors";
 import {
   getCodeMirrorBuffer,

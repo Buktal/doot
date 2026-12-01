@@ -13,5 +13,5 @@
 ## 权衡与后果
 
 - 选用 Rust `portable-pty` 替代 `node-pty` 避免了跨平台 Node 原生插件打包与 ABI 维护成本，并使 `core/tests/` 可直接针对真实 PTY 验收上界、退出码与进程回收；代价是 Windows ConPTY 与 Unix PTY 的退出码/中断细节须在 Rust 封装层统一吸收与实测。
-- 默认终端 Shell 采用「`DOOT_TERMINAL_SHELL` 环境变量 > `settings.json` 可选 `terminalShell`（v4 向后兼容字段）> 平台自动探测」三级解析，兼顾开箱即用与用户自选 Shell（如 Git Bash / `pwsh` / `zsh`），且不触发破坏性配置迁移。
+- 默认终端 Shell 采用「`PAMU_TERMINAL_SHELL` 环境变量 > `settings.json` 可选 `terminalShell`（v4 向后兼容字段）> 平台自动探测」三级解析，兼顾开箱即用与用户自选 Shell（如 Git Bash / `pwsh` / `zsh`），且不触发破坏性配置迁移。
 - 终端输出仅驻留宿主运行期内存而不跨重启持久化，简化了存储与隐私边界；本步退出应用时直接限时回收终端进程树，将活跃终端纳入退出确认弹窗延至第 26 步「完整退出、数据灾备恢复与卸载」统一接入。

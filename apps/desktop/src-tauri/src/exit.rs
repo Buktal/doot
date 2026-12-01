@@ -10,8 +10,8 @@ use std::{
     time::Duration,
 };
 
-pub use doot_agent_runtime::host_contracts::{EXIT_PROMPT_EVENT, EXIT_SETTLING_EVENT};
-use doot_agent_runtime::{
+pub use pamu_agent_runtime::host_contracts::{EXIT_PROMPT_EVENT, EXIT_SETTLING_EVENT};
+use pamu_agent_runtime::{
     AgentRuntime, MAX_UNSAVED_EXIT_BUFFERS, diagnostics,
     diagnostics::stage,
     model::{ReconciledTurn, RuntimeExitSummary, UnsavedFileBufferSummary},
@@ -307,7 +307,7 @@ pub fn execute_shutdown(app: AppHandle) {
     // Hard 15-second OS watchdog prevents any hung thread or WebView from trapping the desktop process.
     std::thread::spawn(|| {
         std::thread::sleep(EXIT_TOTAL_BUDGET);
-        let reclaimed = doot_adapters::reclaim_managed_processes();
+        let reclaimed = pamu_adapters::reclaim_managed_processes();
         diagnostics::failure(
             stage::EXIT,
             if reclaimed > 0 {
@@ -349,7 +349,7 @@ pub(crate) async fn settle_host_resources_bounded(app: &AppHandle, budget: Durat
         .await
         .is_err()
     {
-        let reclaimed = doot_adapters::reclaim_managed_processes();
+        let reclaimed = pamu_adapters::reclaim_managed_processes();
         diagnostics::failure(
             stage::EXIT,
             if reclaimed > 0 {
@@ -395,7 +395,7 @@ pub(crate) async fn settle_and_reclaim_host_resources(app: &AppHandle) {
         }
     }
 
-    let reclaimed = doot_adapters::reclaim_managed_processes();
+    let reclaimed = pamu_adapters::reclaim_managed_processes();
     if reclaimed > 0 {
         diagnostics::info(stage::EXIT, "已回收残留的受管子进程树");
     }
@@ -414,7 +414,7 @@ pub fn finalize_on_host_exit(app: &AppHandle) {
         tauri::async_runtime::block_on(settle_and_reclaim_host_resources(app));
         coordinator.mark_host_settled();
     }
-    diagnostics::info(stage::EXIT, "Doot 进程已退出");
+    diagnostics::info(stage::EXIT, "Pamu 进程已退出");
     log::logger().flush();
 }
 
@@ -555,7 +555,7 @@ mod tests {
         coordinator.set_unsaved_files(vec![
             UnsavedFileBufferSummary {
                 workspace_id: ws_id,
-                workspace_name: Some("Doot".into()),
+                workspace_name: Some("Pamu".into()),
                 relative_path: "src/main.rs".into(),
                 has_conflict: false,
                 missing_on_disk: false,
@@ -563,7 +563,7 @@ mod tests {
             // Duplicate path must be deduplicated cleanly.
             UnsavedFileBufferSummary {
                 workspace_id: ws_id,
-                workspace_name: Some("Doot".into()),
+                workspace_name: Some("Pamu".into()),
                 relative_path: "src\\main.rs".into(),
                 has_conflict: true,
                 missing_on_disk: false,
@@ -601,7 +601,7 @@ mod tests {
         let overflow: Vec<UnsavedFileBufferSummary> = (0..(MAX_UNSAVED_EXIT_BUFFERS + 20))
             .map(|idx| UnsavedFileBufferSummary {
                 workspace_id: ws_id,
-                workspace_name: Some("Doot".into()),
+                workspace_name: Some("Pamu".into()),
                 relative_path: format!("file-{idx}.txt"),
                 has_conflict: false,
                 missing_on_disk: false,

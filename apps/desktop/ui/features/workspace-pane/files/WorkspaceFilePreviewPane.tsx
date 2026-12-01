@@ -5,7 +5,7 @@
  * dynamically imported CodeMirror 6 editing surface.
  */
 
-import type { HostPlatform, Workspace } from "@doot/contracts";
+import type { HostPlatform, Workspace } from "@pamu/contracts";
 import { FileCode2 } from "lucide-react";
 import {
   lazy,

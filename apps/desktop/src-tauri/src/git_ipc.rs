@@ -4,7 +4,7 @@
 use tauri::State;
 use uuid::Uuid;
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime,
     model::{
         GitBranchListResult, GitBranchMutationResult, GitCommitRequest, GitCommitResult,

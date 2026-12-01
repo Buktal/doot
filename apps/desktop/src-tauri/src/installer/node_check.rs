@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use doot_adapter_support::process;
+use pamu_adapter_support::process;
 use serde::Deserialize;
 use tokio::time::timeout;
 
@@ -137,7 +137,7 @@ async fn fetch_latest_engines_node(package: &str) -> Option<(Option<String>, Str
     let url = format!("https://registry.npmjs.org/{encoded_pkg}/latest");
     let client = reqwest::Client::builder()
         .timeout(REGISTRY_TIMEOUT)
-        .user_agent("doot-desktop-installer")
+        .user_agent("pamu-desktop-installer")
         .build()
         .ok()?;
     let response = client.get(url).send().await.ok()?;

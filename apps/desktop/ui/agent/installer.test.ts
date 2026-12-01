@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type {
   InstallerSnapshot,
   ProviderInstallProgressEvent,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   getProviderInstallStatus,
   inspectProviderInstallPlan,

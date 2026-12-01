@@ -2,7 +2,7 @@
  * Unit tests for Step 09 exit confirmation validation, lifecycle store bounds, and restart recovery logic.
  */
 import { describe, expect, test } from "bun:test";
-import type { ReconciledTurn, ThreadSnapshot, Turn } from "@doot/contracts";
+import type { ReconciledTurn, ThreadSnapshot, Turn } from "@pamu/contracts";
 import { isRuntimeExitSummary } from "@/agent/shell";
 import {
   MAX_DISMISSED_RECOVERY_IDS,
@@ -289,7 +289,7 @@ describe("isRuntimeExitSummary", () => {
         unsavedFiles: [
           {
             workspaceId: "ws-1",
-            workspaceName: "Doot",
+            workspaceName: "Pamu",
             relativePath: "src/main.rs",
             hasConflict: false,
             missingOnDisk: false,

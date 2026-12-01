@@ -4,7 +4,7 @@
 
 use std::{path::Path, sync::Arc, time::Duration};
 
-use doot_provider_api::{
+use pamu_provider_api::{
     FailureCategory, PlanStep, PlanStepStatus, ProviderAdapter, ProviderAuthStatus,
     ProviderCapabilities, ProviderCommand, ProviderDescription, ProviderEvent, ProviderFailure,
     ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus, SessionContext,
@@ -13,7 +13,7 @@ use doot_provider_api::{
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, RuntimeOptions, SEARCH_SNIPPET_MAX_CHARS, SearchPolicy,
     model::{CreateThread, Thread, ThreadSearchMatchKind, ThreadSearchMode, ThreadSearchQuery},
 };

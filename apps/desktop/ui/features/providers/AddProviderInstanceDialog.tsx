@@ -7,7 +7,7 @@ import type {
   CreateProviderInstanceInput,
   ProviderAccentColor,
   ProviderDriverKind,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { AlertCircle, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";

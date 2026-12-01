@@ -13,7 +13,7 @@ use std::{
 
 use serde_json::{Value, json};
 
-use doot_provider_api::{PermissionMode, util::is_within_canonical_root};
+use pamu_provider_api::{PermissionMode, util::is_within_canonical_root};
 
 /// Maximum symlink resolution hops tolerated before failing closed on a potential cycle.
 const MAX_SYMLINK_HOPS: usize = 40;

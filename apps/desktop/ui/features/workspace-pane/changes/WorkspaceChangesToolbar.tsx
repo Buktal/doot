@@ -2,7 +2,7 @@
  * Top source-switcher toolbar and status/error banners for `WorkspaceChangesPane`.
  */
 
-import type { GitDiffScope } from "@doot/contracts";
+import type { GitDiffScope } from "@pamu/contracts";
 import {
   AlertCircle,
   GitCommitHorizontal,

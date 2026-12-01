@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT
 ; Base template from tauri-apps/tauri, tag tauri-cli-v2.12.5.
 ; Kept as one file so upstream NSIS installation and update logic can be diffed in place.
-; Doot customizes the directory page, progress messages, and finish branding.
+; Pamu customizes the directory page, progress messages, and finish branding.
 Unicode true
 ManifestDPIAware true
 ; Add in `dpiAwareness` `PerMonitorV2` to manifest for Windows 10 1607+ (note this should not affect lower versions since they should be able to ignore this and pick up `dpiAware` `true` set by `ManifestDPIAware true`)
@@ -171,7 +171,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language"
 
 ; Installer pages, must be ordered as they appear
-; Doot combines the welcome and destination in its interactive page.
+; Pamu combines the welcome and destination in its interactive page.
 
 ; 2. License Page (if defined)
 !if "${LICENSE}" != ""
@@ -414,11 +414,11 @@ Function PageLeaveReinstall
 FunctionEnd
 
 ; 5. Installation destination
-!define MUI_DIRECTORYPAGE_TEXT_TOP "$(DootDirectoryNote)"
-!define MUI_PAGE_CUSTOMFUNCTION_PRE DootSkipDirectory
-!define MUI_PAGE_CUSTOMFUNCTION_LEAVE DootValidateDirectory
+!define MUI_DIRECTORYPAGE_TEXT_TOP "$(PamuDirectoryNote)"
+!define MUI_PAGE_CUSTOMFUNCTION_PRE PamuSkipDirectory
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE PamuValidateDirectory
 !insertmacro MUI_PAGE_DIRECTORY
-!insertmacro DootDirectoryCallbacks
+!insertmacro PamuDirectoryCallbacks
 
 ; 6. Start menu shortcut page
 Var AppStartMenuFolder
@@ -439,15 +439,15 @@ Var AppStartMenuFolder
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "$(createDesktop)"
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION CreateOrUpdateDesktopShortcut
 ; Show run app after installation.
-!define MUI_FINISHPAGE_TITLE "$(DootFinishTitle)"
-!define MUI_FINISHPAGE_TEXT "$(DootFinishDescription)"
+!define MUI_FINISHPAGE_TITLE "$(PamuFinishTitle)"
+!define MUI_FINISHPAGE_TEXT "$(PamuFinishDescription)"
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION RunMainBinary
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-!define MUI_PAGE_CUSTOMFUNCTION_SHOW DootShowFinish
-!define MUI_PAGE_CUSTOMFUNCTION_LEAVE DootLeaveFinish
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW PamuShowFinish
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE PamuLeaveFinish
 !insertmacro MUI_PAGE_FINISH
-!insertmacro DootFinishCallbacks
+!insertmacro PamuFinishCallbacks
 
 Function RunMainBinary
   nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
@@ -514,7 +514,7 @@ LangString choowHowToInstall 0 ""
   !include "{{this}}"
 {{/each}}
 
-!insertmacro DootInstallerLanguages
+!insertmacro PamuInstallerLanguages
 
 Function .onInit
   ${GetOptions} $CMDLINE "/P" $PassiveMode
@@ -598,7 +598,7 @@ Function .onInit
 FunctionEnd
 
 Section WebView2
-  DetailPrint "$(DootCheckRuntime)"
+  DetailPrint "$(PamuCheckRuntime)"
   ; Check if Webview2 is already installed and skip this section
   ${If} ${RunningX64}
     ReadRegStr $4 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
@@ -700,7 +700,7 @@ Section Install
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
   ; Copy main executable
-  DetailPrint "$(DootCopyFiles)"
+  DetailPrint "$(PamuCopyFiles)"
   File "${MAINBINARYSRCPATH}"
 
   ; Copy resources
@@ -732,7 +732,7 @@ Section Install
   {{/each}}
 
   ; Create uninstaller
-  DetailPrint "$(DootRegisterApplication)"
+  DetailPrint "$(PamuRegisterApplication)"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   ; Save $INSTDIR in registry for future installations
@@ -777,7 +777,7 @@ Section Install
 
   ; Create start menu shortcut
   ${If} $NoShortcutMode != 1
-    DetailPrint "$(DootPrepareShortcuts)"
+    DetailPrint "$(PamuPrepareShortcuts)"
   ${EndIf}
   !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
     Call CreateOrUpdateStartMenuShortcut

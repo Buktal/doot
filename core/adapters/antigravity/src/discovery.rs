@@ -8,10 +8,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use doot_adapter_support::process;
-use doot_provider_api::{ProviderDriverConfig, ProviderSettings};
+use pamu_adapter_support::process;
+use pamu_provider_api::{ProviderDriverConfig, ProviderSettings};
 
-use doot_adapter_acp::flavor::resolve_acp_entry;
+use pamu_adapter_acp::flavor::resolve_acp_entry;
 
 /// Extracts the configured Antigravity binary path override from typed config or `executable_path`.
 pub fn configured_binary_path(settings: &ProviderSettings) -> Option<PathBuf> {

@@ -1,6 +1,6 @@
 /**
  * Top and bottom pagination controls for long and anchored conversation timelines.
- * Uses only Doot semantic design tokens so Light and Dark themes remain consistent.
+ * Uses only Pamu semantic design tokens so Light and Dark themes remain consistent.
  */
 import { ArrowDown, ArrowUp, History, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";

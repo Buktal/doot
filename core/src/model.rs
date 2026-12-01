@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-// Transitional re-export: contract types now live in doot-provider-api; switch to direct imports once the protocol work packages migrate.
-pub use doot_provider_api::{
+// Transitional re-export: contract types now live in pamu-provider-api; switch to direct imports once the protocol work packages migrate.
+pub use pamu_provider_api::{
     AcpDistributionKind, AcpInstanceConfig, AcpSourceKind, AntigravityAuthMethod,
     AntigravityInstanceConfig, BUILTIN_DRIVER_KINDS, ClaudeInstanceConfig, CodexInstanceConfig,
     CreateProviderInstanceInput, ExecutionPlan, FailureCategory, FailureDetail, Interaction,

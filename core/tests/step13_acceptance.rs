@@ -26,7 +26,7 @@ use std::{
 };
 
 use common::{next_change, wait_turn_terminal};
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, INTERRUPTED_BY_RESTART_REASON, RuntimeError,
     model::{
         AcpInstanceConfig, AcpSourceKind, AntigravityAuthMethod, AntigravityInstanceConfig,
@@ -39,7 +39,7 @@ use doot_agent_runtime::{
         default_builtin_instances,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
     SessionContext,
 };
@@ -716,7 +716,7 @@ async fn step13_multi_instance_four_class_and_zero_secret_leakage_matrix() {
             .send(secure_thread.id, Uuid::new_v4(), "blocked".into())
             .await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::ProviderInstanceDeleted(_),
+            pamu_agent_runtime::RuntimeCoreError::ProviderInstanceDeleted(_),
         ))
     ));
 
@@ -746,7 +746,7 @@ async fn step13_multi_instance_four_class_and_zero_secret_leakage_matrix() {
         .expect("future SQLite schema version must be rejected");
     assert!(matches!(
         open_err,
-        RuntimeError::Storage(doot_agent_runtime::StorageError::UnsupportedDatabaseVersion)
+        RuntimeError::Storage(pamu_agent_runtime::StorageError::UnsupportedDatabaseVersion)
     ));
     assert_eq!(
         fs::read(&future_db).unwrap(),

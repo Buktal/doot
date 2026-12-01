@@ -8,7 +8,7 @@ import type {
   Thread,
   ThreadExportFormat,
   Workspace,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   FolderOpen,
   FolderPlus,

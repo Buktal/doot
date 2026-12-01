@@ -3,7 +3,7 @@
  * consecutive activity groups with left guide rail and fade mask, and completed-turn "Worked for Xs >" folds.
  */
 
-import type { ToolKind } from "@doot/contracts";
+import type { ToolKind } from "@pamu/contracts";
 import type { TFunction } from "i18next";
 import {
   AlertTriangle,
@@ -131,7 +131,7 @@ export function ReasoningRow({ threadId, turnId, item }: ReasoningRowProps) {
         <span
           className={cn(
             "shrink-0 text-muted-foreground",
-            isRunning && "doot-shimmer-text",
+            isRunning && "pamu-shimmer-text",
           )}
         >
           {isRunning
@@ -142,7 +142,7 @@ export function ReasoningRow({ threadId, turnId, item }: ReasoningRowProps) {
           <span
             className={cn(
               "min-w-0 flex-1 truncate text-subtle-foreground",
-              isRunning && "doot-shimmer-text",
+              isRunning && "pamu-shimmer-text",
             )}
           >
             {previewLine}
@@ -308,7 +308,7 @@ function ActivityGroupRow({
         <span
           className={cn(
             "min-w-0 truncate text-muted-foreground transition-colors group-hover/activity:text-foreground",
-            segment.isRunning && "doot-shimmer-text",
+            segment.isRunning && "pamu-shimmer-text",
           )}
         >
           {label}
@@ -326,7 +326,7 @@ function ActivityGroupRow({
           data-testid="activity-group-list"
           className="ml-2 border-l border-border pl-3"
         >
-          <div className="doot-activity-scroll-mask flex max-h-72 flex-col gap-1 overflow-y-auto py-1">
+          <div className="pamu-activity-scroll-mask flex max-h-72 flex-col gap-1 overflow-y-auto py-1">
             {segment.items.map((item) => (
               <WorkItemRow
                 key={item.id}

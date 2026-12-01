@@ -52,4 +52,4 @@ Kettu（`KettuAI/Kettu`，AGPL-3.0）是 Electron 桌面 agent 工作台，在�
 - 「数据与存储」与「遥测与成本」合并为 `data-and-usage`：thread 库、usage 库、搜索索引同为本机 SQLite/文件数据层，成本与 plan limits 是其对上面的解读。
 - 「git/交付」并入 `artifacts-and-git-delivery`：worktree/commit/PR 与 artifacts 同为 agent 的交付物面。
 - 「配置与分发」并入 `desktop-app-and-ui`：设置、主题、更新签名与打包均属应用外壳生命周期。
-- 旧 `agent-host.md`（已删除）的内容分入 `agent-protocol-adapters`（driver/ACP 层）、`host-architecture`（进程拓扑/崩溃接管）、`sessions-and-tasks`（会话生命周期）、`data-and-usage`（线程持久化）与 `permissions-and-safety`（审批流）；其「对 Doot 的启示」属 Doot 侧判断，未迁入本目录。
+- 旧 `agent-host.md`（已删除）的内容分入 `agent-protocol-adapters`（driver/ACP 层）、`host-architecture`（进程拓扑/崩溃接管）、`sessions-and-tasks`（会话生命周期）、`data-and-usage`（线程持久化）与 `permissions-and-safety`（审批流）；其「对 Pamu 的启示」属 Pamu 侧判断，未迁入本目录。

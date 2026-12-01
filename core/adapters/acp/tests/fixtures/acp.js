@@ -181,8 +181,8 @@ function emitStructuredScenario(id) {
     title: "MCP Tool get_issue",
     kind: "execute",
     status: "completed",
-    rawInput: { ServerName: "linear", ToolName: "get_issue", Arguments: { id: "DOOT-24" } },
-    rawOutput: { issue: "DOOT-24" },
+    rawInput: { ServerName: "linear", ToolName: "get_issue", Arguments: { id: "PAMU-24" } },
+    rawOutput: { issue: "PAMU-24" },
   });
 
   chunk("ACP structured done.");

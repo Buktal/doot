@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use doot_provider_api::TurnAttachmentSource;
+use pamu_provider_api::TurnAttachmentSource;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

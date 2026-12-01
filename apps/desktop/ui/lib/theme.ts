@@ -3,7 +3,7 @@
  * Keeps system theme synchronized with prefers-color-scheme changes and exposes a reactive hook for components.
  */
 
-import type { ThemePreference } from "@doot/contracts";
+import type { ThemePreference } from "@pamu/contracts";
 import { useEffect, useState } from "react";
 
 export type ResolvedThemeMode = "light" | "dark";

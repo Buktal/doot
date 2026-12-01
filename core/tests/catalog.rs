@@ -15,14 +15,14 @@ use std::{
     time::Duration,
 };
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, CatalogCachePolicy, RuntimeOptions,
     model::{
         ModelInfo, ProviderCapabilities, ProviderCatalog, ProviderDescription, ProviderSettings,
         ProviderStatus, SlashCommandInfo, SlashCommandSource, ThreadChange, TurnStatus,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
     SessionContext,
 };

@@ -1,6 +1,6 @@
 /**
  * React hook managing built-in CLI install plan inspection, serial one-click install/upgrade,
- * throttled live progress logs (`doot://provider-install-progress`), cancellation, and post-success refresh.
+ * throttled live progress logs (`pamu://provider-install-progress`), cancellation, and post-success refresh.
  */
 
 import type {
@@ -8,7 +8,7 @@ import type {
   InstallPlan,
   InstallTaskSummary,
   ProviderInstallProgressEvent,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   cancelProviderInstall,

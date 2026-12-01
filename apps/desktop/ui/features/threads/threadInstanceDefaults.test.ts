@@ -11,7 +11,7 @@ import type {
   DesktopSettings,
   ProviderInstanceConfig,
   Thread,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   applySettingsPatch,
   createDefaultBuiltinInstances,

@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use doot_agent_runtime::diagnostics;
+use pamu_agent_runtime::diagnostics;
 use uuid::Uuid;
 
 const MARKER_NAME: &str = "running";

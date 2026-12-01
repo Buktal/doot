@@ -4,8 +4,8 @@
  * queries Rust's `realpath`-bounded workspace index, and inserts atomic `WorkspaceReferenceNode` chips.
  */
 
-import type { WorkspaceFileEntry } from "@doot/contracts";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
+import type { WorkspaceFileEntry } from "@pamu/contracts";
 import {
   $createTextNode,
   $getSelection,

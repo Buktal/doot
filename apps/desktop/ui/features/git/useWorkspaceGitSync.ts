@@ -4,7 +4,7 @@
  * Exposes derived `gitStatusByPath` for `WorkspaceFilesPane` and effective `writeLeaseBusy` for Git UI.
  */
 
-import type { Workspace } from "@doot/contracts";
+import type { Workspace } from "@pamu/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { useStore } from "zustand";

@@ -56,7 +56,7 @@ export {
   type WorkspaceFileEditorTransport,
 };
 
-const FILE_TREE_COLLAPSED_STORAGE_KEY = "doot.fileTreeCollapsed.v1";
+const FILE_TREE_COLLAPSED_STORAGE_KEY = "pamu.fileTreeCollapsed.v1";
 
 const defaultTransport: WorkspaceFileEditorTransport = {
   readWorkspaceFilePreview,

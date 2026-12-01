@@ -4,7 +4,7 @@
  * unified `<CodeView>` diff viewer, active write-lease protection, and graceful empty states.
  */
 
-import type { GitChangeEntry, Workspace } from "@doot/contracts";
+import type { GitChangeEntry, Workspace } from "@pamu/contracts";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {

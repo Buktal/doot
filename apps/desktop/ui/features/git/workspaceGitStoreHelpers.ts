@@ -7,7 +7,7 @@ import type {
   GitDiffResult,
   GitDiffScope,
   GitStatusSnapshot,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 
 export type GitDiffViewStyle = "unified" | "split";
 

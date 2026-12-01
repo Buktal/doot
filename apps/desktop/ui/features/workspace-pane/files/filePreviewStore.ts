@@ -4,7 +4,7 @@
  * and refresh-nonce bumps strictly discard stale in-flight responses and errors.
  */
 
-import type { WorkspaceFilePreview } from "@doot/contracts";
+import type { WorkspaceFilePreview } from "@pamu/contracts";
 import { createStore } from "zustand/vanilla";
 import { readWorkspaceFilePreview } from "@/agent/client";
 import {

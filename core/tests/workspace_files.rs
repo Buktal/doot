@@ -8,7 +8,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, RuntimeError,
     model::{
         PermissionMode, ProviderCapabilities, ProviderDescription, ProviderSettings,
@@ -16,7 +16,7 @@ use doot_agent_runtime::{
         WorkspaceReferenceKind,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
     SessionContext,
 };
@@ -189,7 +189,7 @@ async fn runtime_send_turn_blocks_invalid_references_and_persists_valid_ones() {
         .unwrap_err();
     assert!(matches!(
         invalid_err,
-        RuntimeError::WorkspaceFile(doot_agent_runtime::WorkspaceFileError::InvalidReference)
+        RuntimeError::WorkspaceFile(pamu_agent_runtime::WorkspaceFileError::InvalidReference)
     ));
 
     let escape_err = runtime
@@ -213,7 +213,7 @@ async fn runtime_send_turn_blocks_invalid_references_and_persists_valid_ones() {
         .unwrap_err();
     assert!(matches!(
         escape_err,
-        RuntimeError::WorkspaceFile(doot_agent_runtime::WorkspaceFileError::InvalidReference)
+        RuntimeError::WorkspaceFile(pamu_agent_runtime::WorkspaceFileError::InvalidReference)
     ));
 
     // Plain-text `@everyone` and emails with an empty `references` list are never treated as structured references.

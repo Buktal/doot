@@ -9,7 +9,7 @@ import {
   type DesktopUpdatePackagingKind,
   type DesktopUpdateState,
   type DesktopUpdateStatus,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { classifyExternalUrl } from "@/lib/externalUrl";
 
 const BYTES_PER_KIB = 1024;

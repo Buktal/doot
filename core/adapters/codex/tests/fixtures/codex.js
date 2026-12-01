@@ -94,7 +94,7 @@ function emitStructuredScenario() {
     server: "linear",
     tool: "list_issues",
     status: "completed",
-    arguments: { team: "DOOT" },
+    arguments: { team: "PAMU" },
     result: { count: 4 },
   };
   notify("item/started", { turnId, item: { ...mcpCall, status: "inProgress", result: null } });
@@ -135,7 +135,7 @@ function emitFailureScenario() {
 if (process.argv.includes("--version")) {
   console.log("codex-cli 0.170.0");
 } else if (process.argv.includes("login") && process.argv.includes("status")) {
-  const mode = process.env.DOOT_CODEX_AUTH_MODE ?? "chatgpt";
+  const mode = process.env.PAMU_CODEX_AUTH_MODE ?? "chatgpt";
   if (mode === "fallback-logged-in") {
     console.log("Logged in using ChatGPT");
   } else if (mode === "fallback-unauthenticated") {
@@ -161,7 +161,7 @@ if (process.argv.includes("--version")) {
           reply(id, parsed);
           break;
         }
-        const mode = process.env.DOOT_CODEX_AUTH_MODE ?? "chatgpt";
+        const mode = process.env.PAMU_CODEX_AUTH_MODE ?? "chatgpt";
         if (mode === "chatgpt") {
           reply(id, {
             account: { type: "chatgpt", planType: "plus", email: "dev@example.com" },
@@ -240,7 +240,7 @@ if (process.argv.includes("--version")) {
           complete(
             JSON.stringify({
               codexHome: process.env.CODEX_HOME ?? null,
-              customTag: process.env.DOOT_CODEX_CUSTOM_TAG ?? null,
+              customTag: process.env.PAMU_CODEX_CUSTOM_TAG ?? null,
               argv: process.argv.slice(2),
             }),
           );

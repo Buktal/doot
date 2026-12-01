@@ -3,7 +3,7 @@
  * Warning is non-blocking and dismissible; Exceeded stays persistent with cleanup and export shortcuts.
  */
 
-import type { Thread } from "@doot/contracts";
+import type { Thread } from "@pamu/contracts";
 import { AlertCircle, AlertTriangle, ArrowRight, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";

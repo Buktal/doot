@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use uuid::Uuid;
 
-use doot_provider_api::{ProviderEvent, ProviderFailure, TurnStatus};
+use pamu_provider_api::{ProviderEvent, ProviderFailure, TurnStatus};
 
 // The turn's outcome fact as reported by the native side; terminal states are ruled by TurnDriver's single rule.
 pub enum NativeOutcome {
@@ -35,7 +35,7 @@ pub struct TurnDriver<P> {
 }
 
 impl<P> TurnDriver<P> {
-    // Creates an empty skeleton keyed by the Doot turn ID.
+    // Creates an empty skeleton keyed by the Pamu turn ID.
     pub fn new(id: Uuid) -> Self {
         Self {
             id,
@@ -109,7 +109,7 @@ impl<P> TurnDriver<P> {
         self.requests.remove(&id)
     }
 
-    // Finds the Doot-side ID of a pending interaction by payload trait.
+    // Finds the Pamu-side ID of a pending interaction by payload trait.
     pub fn find_request_where(&self, predicate: impl Fn(&P) -> bool) -> Option<Uuid> {
         self.requests
             .iter()

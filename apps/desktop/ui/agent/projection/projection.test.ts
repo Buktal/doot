@@ -14,7 +14,7 @@ import type {
   TurnItem,
   TurnItemDetail,
   TurnStatus,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   appendHistoryPage,
   applyStreamMessage,
@@ -41,7 +41,7 @@ function makeSnapshot(
     thread: {
       id: threadId,
       workspaceId: "ws-1",
-      workspace: "D:\\Project\\Doot",
+      workspace: "D:\\Project\\Pamu",
       provider: {
         provider: "claude",
         instanceId: "claude",

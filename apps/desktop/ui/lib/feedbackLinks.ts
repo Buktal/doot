@@ -4,19 +4,19 @@
  * allowlist of non-sensitive query parameters (`template`, `title`, `area`, `version`,
  * `environment`, `error_id`) so local paths, credentials, and raw logs never enter URLs.
  */
-import type { DesktopUpdatePackagingKind, HostPlatform } from "@doot/contracts";
+import type { DesktopUpdatePackagingKind, HostPlatform } from "@pamu/contracts";
 
 /** Canonical Early Preview installation and troubleshooting guide URL. */
-export const DOOT_INSTALL_GUIDE_URL =
-  "https://github.com/Buktal/Doot/blob/main/docs/user/install.md";
+export const PAMU_INSTALL_GUIDE_URL =
+  "https://github.com/Buktal/pamu/blob/main/docs/user/install.md";
 
 /** Canonical GitHub new-issue entry point used with the structured bug report form. */
-export const DOOT_BUG_REPORT_BASE_URL =
-  "https://github.com/Buktal/Doot/issues/new";
+export const PAMU_BUG_REPORT_BASE_URL =
+  "https://github.com/Buktal/pamu/issues/new";
 
 /** Canonical GitHub Discussions Ideas category for feature proposals. */
-export const DOOT_DISCUSSIONS_IDEAS_URL =
-  "https://github.com/Buktal/Doot/discussions/categories/ideas";
+export const PAMU_DISCUSSIONS_IDEAS_URL =
+  "https://github.com/Buktal/pamu/discussions/categories/ideas";
 
 /** Canonical area dropdown options matching `.github/ISSUE_TEMPLATE/bug_report.yml` verbatim. */
 export const BUG_REPORT_AREAS = [
@@ -74,7 +74,7 @@ function stripAsciiControlCharacters(raw: string): string {
   return out;
 }
 
-// Normalizes a Doot version string by trimming, stripping a leading `v`, and capping length.
+// Normalizes a Pamu version string by trimming, stripping a leading `v`, and capping length.
 function sanitizeVersion(raw: string | null | undefined): string | null {
   if (typeof raw !== "string") return null;
   const cleaned = stripAsciiControlCharacters(raw)
@@ -85,7 +85,7 @@ function sanitizeVersion(raw: string | null | undefined): string | null {
   return cleaned.length > 0 ? cleaned : null;
 }
 
-// Normalizes a traceable Doot Error ID into a single-line whitespace-free token with bounded length.
+// Normalizes a traceable Pamu Error ID into a single-line whitespace-free token with bounded length.
 function sanitizeErrorId(raw: string | null | undefined): string | null {
   if (typeof raw !== "string") return null;
   const cleaned = stripAsciiControlCharacters(raw)
@@ -121,7 +121,7 @@ export function formatFeedbackEnvironment(
 
 // Builds a pre-filled GitHub Bug Report URL using strictly allowlisted non-sensitive query fields.
 export function buildBugReportUrl(options: BugReportUrlOptions = {}): string {
-  const url = new URL(DOOT_BUG_REPORT_BASE_URL);
+  const url = new URL(PAMU_BUG_REPORT_BASE_URL);
   url.searchParams.set("template", BUG_REPORT_TEMPLATE);
 
   const title = sanitizeTitle(options.title);

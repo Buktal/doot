@@ -1,5 +1,5 @@
 //! Extension seam separating generic local-command ACP execution from vendor-specific
-//! ACP flavor crates (such as `doot-adapter-antigravity`).
+//! ACP flavor crates (such as `pamu-adapter-antigravity`).
 
 use std::{
     any::Any,
@@ -15,8 +15,8 @@ use agent_client_protocol::{
 };
 use tokio::time::timeout;
 
-use doot_adapter_support::process;
-use doot_provider_api::{
+use pamu_adapter_support::process;
+use pamu_provider_api::{
     AcpSourceKind, PermissionMode, ProviderAuthStatus, ProviderCapabilities, ProviderCatalog,
     ProviderDriverConfig, ProviderFuture, ProviderSettings, ProviderStatus,
 };
@@ -290,7 +290,7 @@ async fn probe_via_initialize(
     let handshake = timeout(HANDSHAKE, async {
         Client
             .v1()
-            .name("Doot")
+            .name("Pamu")
             .connect_with(peer, async |cx| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()

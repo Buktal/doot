@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, INTERRUPT_DEADLINE, RuntimeError,
     model::{
         Interaction, InteractionOption, InteractionReply, InteractionRequest, ProviderCapabilities,
@@ -20,7 +20,7 @@ use doot_agent_runtime::{
         ThreadChange, TurnStatus,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
     SessionContext,
 };
@@ -322,7 +322,7 @@ async fn question_interaction_validates_multi_question_replies_and_duplicate_cli
             )
             .await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::InvalidReply
+            pamu_agent_runtime::RuntimeCoreError::InvalidReply
         ))
     ));
     let invalid = BTreeMap::from([
@@ -352,7 +352,7 @@ async fn question_interaction_validates_multi_question_replies_and_duplicate_cli
             )
             .await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::InvalidReply
+            pamu_agent_runtime::RuntimeCoreError::InvalidReply
         ))
     ));
 
@@ -396,7 +396,7 @@ async fn question_interaction_validates_multi_question_replies_and_duplicate_cli
             )
             .await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::RequestClosed
+            pamu_agent_runtime::RuntimeCoreError::RequestClosed
         ))
     ));
     next_change(&mut sub, limit, |c| {
@@ -527,7 +527,7 @@ async fn interrupt_watchdog_settles_unresponsive_provider_at_deadline() {
             )
             .await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::RequestClosed
+            pamu_agent_runtime::RuntimeCoreError::RequestClosed
         ))
     ));
 
@@ -555,7 +555,7 @@ async fn interrupt_watchdog_settles_unresponsive_provider_at_deadline() {
     assert!(matches!(
         runtime.interrupt(thread, turn_id).await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::TurnNotActive
+            pamu_agent_runtime::RuntimeCoreError::TurnNotActive
         ))
     ));
 

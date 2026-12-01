@@ -20,7 +20,7 @@ import type {
   GitStatusSnapshot,
   WorkspaceDirectoryListing,
   WorkspaceFilePreview,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import {
   HIGH_LINE_COUNT_THRESHOLD,
@@ -118,8 +118,8 @@ function makeStatusSnapshot(params: {
         (sum, e) => sum + e.deletions,
         0,
       ),
-      userName: "Doot Tester",
-      userEmail: "tester@doot.local",
+      userName: "Pamu Tester",
+      userEmail: "tester@pamu.local",
       operationInProgress: null,
       writeLeaseBusy: params.writeLeaseBusy ?? false,
     },
@@ -178,7 +178,7 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
       "src/app.ts": {
         kind: "text",
         relativePath: "src/app.ts",
-        content: 'export const greeting = "你好，Doot";\n',
+        content: 'export const greeting = "你好，Pamu";\n',
         byteLength: 39,
         lineCount: 1,
         truncated: false,
@@ -232,7 +232,7 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
     if (code.kind === "code") {
       expect(code.truncated).toBe(false);
       expect(code.highLineMode).toBe(false);
-      expect(code.content).toContain("你好，Doot");
+      expect(code.content).toContain("你好，Pamu");
     }
 
     await store.getState().loadPreview({

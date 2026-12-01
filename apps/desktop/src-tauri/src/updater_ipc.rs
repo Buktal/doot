@@ -1,7 +1,7 @@
 //! Least-privilege Tauri IPC commands exposing the host-owned desktop auto-updater.
 //! All commands verify the caller is the primary desktop window via `MainWindow` before delegating to `UpdateManager`.
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     CommandFailureCode,
     diagnostics::stage,
     model::{DesktopUpdateInstallOutcome, DesktopUpdateState},
@@ -28,7 +28,7 @@ pub fn shell_get_update_state(main: MainWindow) -> HostResult<DesktopUpdateState
     Ok(manager.get_state())
 }
 
-/// Checks the configured update manifest endpoint for a newer signed Doot release.
+/// Checks the configured update manifest endpoint for a newer signed Pamu release.
 #[tauri::command]
 pub async fn shell_check_for_updates(main: MainWindow) -> HostResult<DesktopUpdateState> {
     let Some(manager) = main.app_handle().try_state::<UpdateManager>() else {
@@ -54,7 +54,7 @@ pub async fn shell_download_update(main: MainWindow) -> HostResult<DesktopUpdate
     Ok(manager.download_update().await)
 }
 
-/// Runs safe-exit confirmation/settlement and installs a verified update before restarting Doot.
+/// Runs safe-exit confirmation/settlement and installs a verified update before restarting Pamu.
 #[tauri::command]
 pub async fn shell_install_update_and_restart(
     main: MainWindow,

@@ -19,8 +19,8 @@ use agent_client_protocol::{
 };
 use tokio::time::timeout;
 
-use doot_adapter_support::process;
-use doot_provider_api::{
+use pamu_adapter_support::process;
+use pamu_provider_api::{
     ModelInfo, ProviderCatalog, ProviderDriverConfig, ProviderSettings, SlashCommandInfo,
     SlashCommandSource,
 };
@@ -160,7 +160,7 @@ pub fn extract_catalog_from_config_options(
     }
 }
 
-/// Translates an ACP `AvailableCommandsUpdate` notification into Doot native `SlashCommandInfo` items.
+/// Translates an ACP `AvailableCommandsUpdate` notification into Pamu native `SlashCommandInfo` items.
 pub fn extract_slash_commands(update: &AvailableCommandsUpdate) -> Vec<SlashCommandInfo> {
     update
         .available_commands
@@ -266,7 +266,7 @@ pub(crate) async fn run_list_catalog(
     let probe = timeout(ACP_CATALOG_PROBE_TIMEOUT, async {
         Client
             .v1()
-            .name("Doot")
+            .name("Pamu")
             .connect_with(peer, async |cx| {
                 let initialize = timeout(HANDSHAKE, async {
                     cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
@@ -353,7 +353,7 @@ pub(crate) async fn run_list_catalog(
 
 #[cfg(test)]
 mod tests {
-    use doot_provider_api::AcpInstanceConfig;
+    use pamu_provider_api::AcpInstanceConfig;
 
     use super::*;
 

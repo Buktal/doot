@@ -2,7 +2,7 @@ mod common;
 
 use std::{collections::BTreeMap, path::Path, sync::Arc, time::Duration};
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, RuntimeError, SUBSCRIPTION_BUFFER_CAPACITY,
     model::{
         CreateThread, Interaction, InteractionOption, InteractionReply, InteractionRequest,
@@ -10,7 +10,7 @@ use doot_agent_runtime::{
         ToolCallStatus, ToolKind, Turn, TurnItem, TurnStatus,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
     SessionContext,
 };
@@ -276,7 +276,7 @@ async fn approval_replies_validate_options_and_cancel_releases_the_request() {
             )
             .await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::InvalidReply
+            pamu_agent_runtime::RuntimeCoreError::InvalidReply
         ))
     ));
     runtime
@@ -334,7 +334,7 @@ async fn approval_replies_validate_options_and_cancel_releases_the_request() {
             .respond(thread, request.id, InteractionReply::Dismiss)
             .await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::RequestClosed
+            pamu_agent_runtime::RuntimeCoreError::RequestClosed
         ))
     ));
     runtime.shutdown().await;
@@ -636,14 +636,14 @@ async fn idempotent_send_and_conflict_guards() {
     assert!(matches!(
         runtime.send(thread, turn_id, "different".into()).await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::CommandConflict
+            pamu_agent_runtime::RuntimeCoreError::CommandConflict
         ))
     ));
     // Submitting a brand-new turn_id while one is active must fail with TurnInProgress.
     assert!(matches!(
         runtime.send(thread, Uuid::new_v4(), "second".into()).await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::TurnInProgress
+            pamu_agent_runtime::RuntimeCoreError::TurnInProgress
         ))
     ));
     assert_eq!(runtime.snapshot(thread).await.unwrap().turns.len(), 1);

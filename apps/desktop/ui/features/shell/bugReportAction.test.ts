@@ -3,10 +3,10 @@
  * and click-to-URL wiring across all desktop entry points:
  * generic entry points (TitleBarHelpMenu, AboutDialog, AboutSettingsSection, DiagnosticBundleDialog) omit `area`,
  * while error surfaces (TurnFailureCard, UpdaterErrorBanner / AboutSettingsSection / UpdateStatusDialog) pre-fill
- * their exact area and traceable Doot Error ID.
+ * their exact area and traceable Pamu Error ID.
  */
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import type { DesktopUpdateState, FailureDetail } from "@doot/contracts";
+import type { DesktopUpdateState, FailureDetail } from "@pamu/contracts";
 import React, {
   Children,
   createElement,
@@ -37,7 +37,7 @@ import {
   resetUpdaterStoreForTesting,
   useUpdaterStore,
 } from "@/features/updater/updaterStore";
-import { DOOT_BUG_REPORT_BASE_URL } from "@/lib/feedbackLinks";
+import { PAMU_BUG_REPORT_BASE_URL } from "@/lib/feedbackLinks";
 import i18n from "@/lib/i18n";
 
 type AnyElement = ReactElement<Record<string, unknown>>;
@@ -135,7 +135,7 @@ function seedHostMetadata(
     hostInfo: {
       version: "0.1.0",
       platform: "windows",
-      logDir: "C:\\Users\\demo\\AppData\\Local\\Doot\\logs",
+      logDir: "C:\\Users\\demo\\AppData\\Local\\Pamu\\logs",
     },
     aboutOpen: true,
     diagnosticBundleOpen: true,
@@ -175,7 +175,7 @@ describe("buildCurrentBugReportUrl and openBugReport", () => {
 
     expect(opened).toHaveLength(1);
     const parsed = new URL(opened[0]);
-    expect(`${parsed.origin}${parsed.pathname}`).toBe(DOOT_BUG_REPORT_BASE_URL);
+    expect(`${parsed.origin}${parsed.pathname}`).toBe(PAMU_BUG_REPORT_BASE_URL);
     expect(parsed.searchParams.get("template")).toBe("bug_report.yml");
     expect(parsed.searchParams.get("version")).toBe("0.1.0");
     expect(parsed.searchParams.get("environment")).toBe("Windows (NSIS)");
@@ -200,7 +200,7 @@ describe("buildCurrentBugReportUrl and openBugReport", () => {
   test("TurnFailureCard context pre-fills exact area=Thread & Turn Execution and error_id", () => {
     const opened: string[] = [];
     openBugReport(
-      { area: "Thread & Turn Execution", errorId: "DOOT-TURN-01" },
+      { area: "Thread & Turn Execution", errorId: "PAMU-TURN-01" },
       {
         openUrl: (url) => opened.push(url),
         snapshot: {
@@ -217,13 +217,13 @@ describe("buildCurrentBugReportUrl and openBugReport", () => {
     expect(parsed.searchParams.get("version")).toBe("0.1.0");
     expect(parsed.searchParams.get("environment")).toBe("Linux (AppImage)");
     expect(parsed.searchParams.get("area")).toBe("Thread & Turn Execution");
-    expect(parsed.searchParams.get("error_id")).toBe("DOOT-TURN-01");
+    expect(parsed.searchParams.get("error_id")).toBe("PAMU-TURN-01");
   });
 
   test("UpdaterErrorBanner context pre-fills exact area=Auto-Updater & Diagnostics and error_id", () => {
     const opened: string[] = [];
     openBugReport(
-      { area: "Auto-Updater & Diagnostics", errorId: "DOOT-UPD-01" },
+      { area: "Auto-Updater & Diagnostics", errorId: "PAMU-UPD-01" },
       {
         openUrl: (url) => opened.push(url),
         snapshot: {
@@ -240,7 +240,7 @@ describe("buildCurrentBugReportUrl and openBugReport", () => {
     expect(parsed.searchParams.get("version")).toBe("0.1.0");
     expect(parsed.searchParams.get("environment")).toBe("macOS (DMG)");
     expect(parsed.searchParams.get("area")).toBe("Auto-Updater & Diagnostics");
-    expect(parsed.searchParams.get("error_id")).toBe("DOOT-UPD-01");
+    expect(parsed.searchParams.get("error_id")).toBe("PAMU-UPD-01");
   });
 });
 
@@ -372,7 +372,7 @@ describe("component click-to-URL Report Issue wiring", () => {
       category: "provider",
       code: "500",
       summary: "Provider crashed",
-      errorId: "DOOT-TURN-01",
+      errorId: "PAMU-TURN-01",
       retryable: true,
       rawDetail: null,
       rawDetailTruncated: false,
@@ -392,7 +392,7 @@ describe("component click-to-URL Report Issue wiring", () => {
     const parsed = new URL(opened[0]);
     expect(parsed.searchParams.get("template")).toBe("bug_report.yml");
     expect(parsed.searchParams.get("area")).toBe("Thread & Turn Execution");
-    expect(parsed.searchParams.get("error_id")).toBe("DOOT-TURN-01");
+    expect(parsed.searchParams.get("error_id")).toBe("PAMU-TURN-01");
     expect(parsed.searchParams.get("version")).toBe("0.1.0");
     expect(parsed.searchParams.get("environment")).toBe("Windows (NSIS)");
 
@@ -428,7 +428,7 @@ describe("component click-to-URL Report Issue wiring", () => {
       currentVersion: "0.1.0",
       packagingKind: "nsis",
       errorContext: "verify",
-      errorId: "DOOT-UPD-01",
+      errorId: "PAMU-UPD-01",
       message: "Signature verification failed",
       canRetry: true,
     };
@@ -479,7 +479,7 @@ describe("component click-to-URL Report Issue wiring", () => {
       expect(parsed.searchParams.get("area")).toBe(
         "Auto-Updater & Diagnostics",
       );
-      expect(parsed.searchParams.get("error_id")).toBe("DOOT-UPD-01");
+      expect(parsed.searchParams.get("error_id")).toBe("PAMU-UPD-01");
     }
   });
 });

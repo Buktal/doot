@@ -1,5 +1,5 @@
 /**
- * Behavior and privacy-boundary tests for Doot's GitHub feedback URL builder.
+ * Behavior and privacy-boundary tests for Pamu's GitHub feedback URL builder.
  * Verifies canonical repository URLs, environment labels, allowlisted query parameters,
  * external URL validator compatibility, and strict exclusion of sensitive or free-form data.
  */
@@ -9,28 +9,28 @@ import {
   BUG_REPORT_AREAS,
   type BugReportArea,
   buildBugReportUrl,
-  DOOT_BUG_REPORT_BASE_URL,
-  DOOT_DISCUSSIONS_IDEAS_URL,
-  DOOT_INSTALL_GUIDE_URL,
   formatFeedbackEnvironment,
+  PAMU_BUG_REPORT_BASE_URL,
+  PAMU_DISCUSSIONS_IDEAS_URL,
+  PAMU_INSTALL_GUIDE_URL,
 } from "./feedbackLinks";
 
 describe("canonical feedback URLs", () => {
   test("exports exact repository URLs and all pass classifyExternalUrl", () => {
-    expect(DOOT_INSTALL_GUIDE_URL).toBe(
-      "https://github.com/Buktal/Doot/blob/main/docs/user/install.md",
+    expect(PAMU_INSTALL_GUIDE_URL).toBe(
+      "https://github.com/Buktal/pamu/blob/main/docs/user/install.md",
     );
-    expect(DOOT_BUG_REPORT_BASE_URL).toBe(
-      "https://github.com/Buktal/Doot/issues/new",
+    expect(PAMU_BUG_REPORT_BASE_URL).toBe(
+      "https://github.com/Buktal/pamu/issues/new",
     );
-    expect(DOOT_DISCUSSIONS_IDEAS_URL).toBe(
-      "https://github.com/Buktal/Doot/discussions/categories/ideas",
+    expect(PAMU_DISCUSSIONS_IDEAS_URL).toBe(
+      "https://github.com/Buktal/pamu/discussions/categories/ideas",
     );
 
     for (const url of [
-      DOOT_INSTALL_GUIDE_URL,
-      DOOT_BUG_REPORT_BASE_URL,
-      DOOT_DISCUSSIONS_IDEAS_URL,
+      PAMU_INSTALL_GUIDE_URL,
+      PAMU_BUG_REPORT_BASE_URL,
+      PAMU_DISCUSSIONS_IDEAS_URL,
     ]) {
       expect(classifyExternalUrl(url).kind).toBe("allowed");
     }
@@ -73,18 +73,18 @@ describe("buildBugReportUrl", () => {
       platform: "windows",
       packagingKind: "nsis",
       area: "Thread & Turn Execution",
-      errorId: "DOOT-TURN-1234",
+      errorId: "PAMU-TURN-1234",
       title: "Turn failed during streaming",
     });
 
     expect(classifyExternalUrl(href).kind).toBe("allowed");
     const parsed = new URL(href);
-    expect(`${parsed.origin}${parsed.pathname}`).toBe(DOOT_BUG_REPORT_BASE_URL);
+    expect(`${parsed.origin}${parsed.pathname}`).toBe(PAMU_BUG_REPORT_BASE_URL);
     expect(parsed.searchParams.get("template")).toBe("bug_report.yml");
     expect(parsed.searchParams.get("version")).toBe("0.1.0");
     expect(parsed.searchParams.get("environment")).toBe("Windows (NSIS)");
     expect(parsed.searchParams.get("area")).toBe("Thread & Turn Execution");
-    expect(parsed.searchParams.get("error_id")).toBe("DOOT-TURN-1234");
+    expect(parsed.searchParams.get("error_id")).toBe("PAMU-TURN-1234");
     expect(parsed.searchParams.get("title")).toBe(
       "Turn failed during streaming",
     );

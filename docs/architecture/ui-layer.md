@@ -8,7 +8,7 @@ flowchart TD
     Feature --> Store["线程投影 store"]
     Composition --> Primitive["components/ui shadcn 原语"]
     Feature --> Agent["agent 唯一后端入口"]
-    Agent --> Contracts["@doot/contracts"]
+    Agent --> Contracts["@pamu/contracts"]
     Agent -->|"Tauri IPC & Events"| Runtime["Tauri 宿主 / Rust Agent Runtime"]
 ```
 
@@ -23,9 +23,9 @@ flowchart TD
 ## 后端边界（agent/）
 
 - `ui/agent/` 是 `@tauri-apps/api` 在 UI 内的唯一 import 目录（详见 [ADR 0010](../adr/0010-desktop-ipc-contracts-and-failure-protocol.md)）：生产包只装配单一 Tauri IPC 适配器并一次选定作为前端命令入口，覆盖工作区目录浏览、8 MiB 只读预览、2 MiB CAS 原子写盘（`writeWorkspaceFile`）、受控外部打开/定位、本地 Git 读写、`onWorkspaceDirectoriesChanged` / `onGitChanged` 监听订阅、未保存缓冲摘要同步（`syncUnsavedBuffers`）、集成终端全套命令与 Channel 流式挂载（`attachTerminal` / `writeTerminal` / `resizeTerminal` 等）、默认终端 Shell 查询与选择器（`getTerminalShellInfo` / `pickTerminalShell`）、离线诊断包预览/导出（`previewDiagnosticBundle` / `exportDiagnosticBundle`）、桌面自动更新控制面与状态事件订阅（`getUpdateState` / `checkForUpdates` / `downloadUpdate` / `installUpdateAndRestart` / `subscribeUpdateState`）、一键安装/升级进度流以及 Antigravity 认证与模型刷新；`startup.ts` 负责启动就绪与未捕获故障上报。
-- 非桌面 WebView 环境在应用最外层直接提示用户于 Doot 桌面应用中运行，不向生产包内置模拟后端；前端自动化测试通过窄传输接口按用例注入独立脚本化响应。
+- 非桌面 WebView 环境在应用最外层直接提示用户于 Pamu 桌面应用中运行，不向生产包内置模拟后端；前端自动化测试通过窄传输接口按用例注入独立脚本化响应。
 - `projection/`（出口 `projection/index.ts`）将订阅快照与增量事件（含动态 `CapabilitiesUpdated`）投影为只读线程视图状态，内部隐藏分页动作实现（`historyActions.ts`）。
-- 跨层契约（Runtime 与宿主 DTO、容量/限额常量及 IPC 事件名）统一以 Rust 为唯一事实来源，经 `ts-rs` 生成为 `@doot/contracts` 并由 CI 校验，前端不再手写 DTO 或手抄镜像常量；IPC 失败信封在 `ui/agent/` 传输边界集中解码为带稳定 `命令失败码`、`Doot 错误编号` 与兜底提示的结构化失败对象，业务层按 `命令失败码` 分支并经 i18n 渲染高频/交互相关提示。
+- 跨层契约（Runtime 与宿主 DTO、容量/限额常量及 IPC 事件名）统一以 Rust 为唯一事实来源，经 `ts-rs` 生成为 `@pamu/contracts` 并由 CI 校验，前端不再手写 DTO 或手抄镜像常量；IPC 失败信封在 `ui/agent/` 传输边界集中解码为带稳定 `命令失败码`、`Pamu 错误编号` 与兜底提示的结构化失败对象，业务层按 `命令失败码` 分支并经 i18n 渲染高频/交互相关提示。
 - 平台能力（文件/目录对话框、打开外部链接、宿主检测等）同样经 agent 层包装，组件不感知宿主。
 
 参考证据：ZCode 把 IPC 收口在 `@zcode/client` 连接层与 `@zcode/services` 服务描述符，组件只经 `useServices()` / `usePlatform()` 访问，`D:\GitHub\ZCode\packages\ui\AGENTS.md` 明文禁止直接调用 `window.zcode`；T3Code 将全部 server 调用收进共享包 `packages/client-runtime`（WS RPC + HTTP client），web/mobile/desktop 三端复用；LoopForge 双前端各有单一 `api()` fetch 包装。共同点：业务组件中零散的后端调用都会被治理回单一出口。
@@ -42,7 +42,7 @@ flowchart TD
 
 - 唯一写入方是订阅回调，UI 只读。
 - 快照到达时整体替换，绝不与旧状态合并。
-- 增量仅在序号衔接时应用，断档不猜测，重新拉取快照。Doot 运行时已具备该语义的地基：提交按线程单调递增 `seq` 并随 `ThreadEvent` 派发（`core/src/runtime/state.rs`），SQLite 以 `threads.seq` 列持久化（`core/src/storage/mod.rs`）。
+- 增量仅在序号衔接时应用，断档不猜测，重新拉取快照。Pamu 运行时已具备该语义的地基：提交按线程单调递增 `seq` 并随 `ThreadEvent` 派发（`core/src/runtime/state.rs`），SQLite 以 `threads.seq` 列持久化（`core/src/storage/mod.rs`）。
 
 会话时间线等随时长增长的列表用 `@tanstack/react-virtual` 虚拟化并维护行高缓存（ZCode `v4/ConversationTimeline.tsx` + `v4/timelineRowHeightCache.ts` 同构），行数上界与超限策略遵循 AGENTS.md 上界显形规则。
 
@@ -57,7 +57,7 @@ flowchart TD
 - **统一 `@pierre/diffs` `<CodeView>` 与 `highlights` 词法池（`components/code-view/`）**：只读代码预览（`type="file"`）与单文件 Diff（`type="diff"`）统一复用 `<CodeView>` 与引用计数的共享 `WorkerPoolManager`（`DiffWorkerPoolProvider.tsx`，`preferredHighlighter: "highlights"`，2–6 Vite Web Worker，监听根节点类变化同步 `pierre-light` / `pierre-dark` 主题，空闲 30 秒自动终止，`tokenizeMaxLineLength: 1_000`）；超过高行数阈值（`HIGH_LINE_COUNT_THRESHOLD`）时通过 `tokenizeMaxLength: 0` 关闭语法高亮而保留同一虚拟化视图，畸形补丁自动安全回退纯文本。
 - **懒加载文件树、多文件标签、可折叠全宽编辑与按需 CodeMirror 6（`features/workspace-pane/files/`）**：
   - `WorkspaceFileTree` 基于 `react-aria-components` `<Tree>` + `<Virtualizer>`（`ListLayout`）与 `material-icon-theme` 图标渲染单层懒加载目录（单目录上限 `2_000` 项并提示截断）并标注未保存圆点，支持一键折叠文件树让预览/编辑区占满右侧面板 100% 宽度；`WorkspaceFileTabBar` 展示已打开文件图标、未保存圆点、冲突/缺失/保存错误标记与关闭按钮。
-  - `fileEditorStore`（纯内存按 `工作区` 隔离，不随同工作区切换 `线程` 或侧栏收起丢失）统一管理只读预览与编辑态，强制显形容量上界：单文件可编辑上限 **2 MiB**（超出 2 MiB、二进制与图片保持只读并提示外部打开；Markdown/SVG 需切至源码视图后进入编辑）、单工作区上限 **16 个标签**（满 16 个再打开新文件自动按 LRU 淘汰最久未访问干净标签；16 个全脏拒开并提示）与 **16 MiB** 未保存缓冲总预算（超出拒改/拒入编辑并回滚事务）。显式保存经 `WorkspaceFileSaveQueue` 按单文件严格串行落盘，保存失败保留草稿与光标并展示带 `Doot 错误编号` 的原地重试横幅。
+  - `fileEditorStore`（纯内存按 `工作区` 隔离，不随同工作区切换 `线程` 或侧栏收起丢失）统一管理只读预览与编辑态，强制显形容量上界：单文件可编辑上限 **2 MiB**（超出 2 MiB、二进制与图片保持只读并提示外部打开；Markdown/SVG 需切至源码视图后进入编辑）、单工作区上限 **16 个标签**（满 16 个再打开新文件自动按 LRU 淘汰最久未访问干净标签；16 个全脏拒开并提示）与 **16 MiB** 未保存缓冲总预算（超出拒改/拒入编辑并回滚事务）。显式保存经 `WorkspaceFileSaveQueue` 按单文件严格串行落盘，保存失败保留草稿与光标并展示带 `Pamu 错误编号` 的原地重试横幅。
   - 点击「编辑」后经 `React.lazy` 独立分包按需加载 `CodeMirrorEditor` 与 `@codemirror/language-data`（绝不侵入首屏主包），通过 `codeMirrorBufferRegistry` 跨标签切换保留撤销栈与滚动快照，通过 `Compartment` 动态同步浅/深语义主题（`codeMirrorTheme.ts` 零裸色值）、自动换行与语言包；`codeMirrorUtils.ts` 确保 `Mod+S` 与 `Mod+F` 在中文 IME 组合态（`isComposing || keyCode === 229`）严格让步。
   - `fileExternalSync.ts` 将「已展开目录 ∪ 已打开/脏缓冲文件父目录」（受 `MAX_WATCHED_DIRS = 64` 约束）同步至宿主监听，并叠加窗口获焦与 `轮次` 终态复检：干净缓冲无加载闪烁静默刷新；脏缓冲遇 Agent/外部修改保留双方内容并弹出 `WorkspaceFileConflictBanner`，支持原地展开复用统一 `<CodeView>` 的 `WorkspaceFileConflictDiffView` 对比后执行「采用磁盘版本」或「用我的修改覆盖磁盘」；磁盘文件被外部删除或替换为目录时保留内存草稿并弹出 `WorkspaceFilePathChangedBanner`（删除态支持「重新保存到原路径」或「放弃修改」，目录替换态仅允许放弃）。
   - **跨场景未保存缓冲拦截闭环（`unsavedGuardStore.ts`、`UnsavedChangesDialog.tsx`、`unsavedBuffersSync.ts`、`lifecycleStore.ts`、`updaterStore.ts`）**：同工作区切换 `线程` 零打断；关闭脏标签、切换或移除含未保存缓冲的 `工作区` 时统一弹出三选项确认框（保存并继续 / 放弃并继续 / 取消）；`useUnsavedBuffersHostSync` 将未保存摘要去重串行同步至宿主，使安全退出（`ExitConfirmDialog`）与自动更新重启（`UpdateStatusDialog`）在零活跃 `轮次` 场景下同样拦截并列出受影响文件；「全部保存」过程中任一文件遇 CAS 冲突、路径变化或写入错误即中止当前导航/退出/更新，自动展开右侧文件面板并跳转聚焦至故障标签。
@@ -72,17 +72,17 @@ flowchart TD
 - **多工作区标签状态与纯视图分离（`terminalStore.ts`、`TerminalDrawer.tsx`、`TerminalViewport.tsx`、`terminalViewportController.ts`）**：
   - `terminalStore` 按 `workspaceId` 隔离标签页与稳定编号（`<workspace>`、`<workspace> 2`…，关闭标签不重命名剩余标签且复用最小可用正整数）；收起抽屉或切工作区仅 `detach` 保活，关闭标签终止对应 PTY（关闭最后一个标签时顺带收起抽屉）；超限（单工作区 4 / 全局 8）在抽屉顶栏内联提示且绝不关闭已有终端。
   - `TerminalViewport` 封装 `@xterm/xterm` + `@xterm/addon-fit` + `@xterm/addon-web-links`（不预埋旧版 Windows `textarea` IME 补丁，遵循 [ADR 0008](../adr/0008-integrated-terminal-pty-and-backpressure.md)）；`TerminalViewportController` 负责重放快照期间静默屏蔽 `onData` 回写、收到 256 KiB 慢消费 `resyncRequired` 信号时进入重连横幅并重新拉取有界快照、退出后保留滚动输出与准确退出码并展示「重启 / 清屏 / 关闭」、拖拽调高节流去重与串行 resize IPC，以及 `Ctrl+C`（有选区复制 / 无选区发 `\x03`）、单次 `Ctrl+V` 粘贴、右键菜单与受控 HTTP/HTTPS 外部链接打开。
-- **默认终端 Shell 设置（`features/settings/TerminalShellSettingRow.tsx` & `terminalShellSetting.ts`）**：在「设置 → 通用」提供可选默认终端 Shell 路径输入、原生可执行文件选择、留空恢复平台自动探测及 `DOOT_TERMINAL_SHELL` 环境变量覆写生效提示，客户端与宿主同步校验 ≤ 1,024 字符且无 NUL/CR/LF。
+- **默认终端 Shell 设置（`features/settings/TerminalShellSettingRow.tsx` & `terminalShellSetting.ts`）**：在「设置 → 通用」提供可选默认终端 Shell 路径输入、原生可执行文件选择、留空恢复平台自动探测及 `PAMU_TERMINAL_SHELL` 环境变量覆写生效提示，客户端与宿主同步校验 ≤ 1,024 字符且无 NUL/CR/LF。
 - **浅/深语义终端令牌（`terminalTheme.ts` & `App.css`）**：终端背景、前景、光标、选区与完整 16 ANSI 色统一声明在 `App.css` 的 `:root` 与 `.dark` `--terminal-*` 令牌块中，通过 `MutationObserver` 监听根节点 `.dark` 类切换实时刷新 xterm 主题，零裸色值并通过 `bun run check:design`。
 
 ## 离线诊断包预览导出与桌面自动更新交互
 
 - **预览后离线导出诊断包（`features/shell/DiagnosticBundleDialog.tsx` & `diagnosticBundleModel.ts`）**：可从「设置 → 关于」（`about-export-diagnostic-bundle-button`）与顶栏帮助 `?` 弹窗（`AboutDialog`）双向唤起，且支持通过 `SettingsSidebar` 搜索「诊断包 / bundle / 更新 / release」快速定位。打开时先经 `ui/agent/shell.ts` 调用 `previewDiagnosticBundle()` 展示隐私保护与排除存储声明（明确列出 `secrets/`、`agent.sqlite3*`、工作区源码与终端缓冲）、压缩体积与 10 MiB 上限/截断范围提示、文件清单与分标签脱敏样例；用户确认后再调用 `exportDiagnosticBundle()` 经原生保存对话框离线写入 `.zip`，并在弹窗内明确反馈已保存路径、用户取消或带错误编号的写入失败，全程零联网上传。
-- **设置 → 关于页（`features/settings/AboutSettingsSection.tsx`）**：采用 ZCode 分组卡片布局，展示当前版本号、分发形态徽标（`NSIS` / `DMG` / `AppImage` / `DEB` / `DEV`）、GitHub Releases 版本说明外链、`autoCheckUpdates` 自动检查更新开关（乐观更新与宿主写入失败自动回滚）、手动「检查更新」与实时状态摘要、带 `Doot 错误编号` 的可重试失败横幅、Linux `.deb` 场景下优雅降级的外部下载引导卡片，以及「导出诊断包」与「打开日志目录」入口。
+- **设置 → 关于页（`features/settings/AboutSettingsSection.tsx`）**：采用 ZCode 分组卡片布局，展示当前版本号、分发形态徽标（`NSIS` / `DMG` / `AppImage` / `DEB` / `DEV`）、GitHub Releases 版本说明外链、`autoCheckUpdates` 自动检查更新开关（乐观更新与宿主写入失败自动回滚）、手动「检查更新」与实时状态摘要、带 `Pamu 错误编号` 的可重试失败横幅、Linux `.deb` 场景下优雅降级的外部下载引导卡片，以及「导出诊断包」与「打开日志目录」入口。
 - **顶栏更新胶囊、更新弹窗与 15 秒延迟静默检查（`features/updater/` & `App.tsx`）**：
-  - `updaterStore` 封装 `ui/agent/shell.ts` 自动更新接口与 `doot://updater-state` 实时订阅，统一管理对话框开关、安装前安全退出确认态（`pendingInstallConfirmation`）与 `preparing` / `installing` 期间弹窗防误关锁定。
+  - `updaterStore` 封装 `ui/agent/shell.ts` 自动更新接口与 `pamu://updater-state` 实时订阅，统一管理对话框开关、安装前安全退出确认态（`pendingInstallConfirmation`）与 `preparing` / `installing` 期间弹窗防误关锁定。
   - `App.tsx` 通过 `useStartupUpdateCheck`（底层为纯调度器 `createStartupUpdateCheckScheduler`）在设置水合完成、运行于桌面宿主且 `autoCheckUpdates === true` 时延迟 **15 秒**（`AUTO_UPDATE_STARTUP_DELAY_MS`）执行一次静默检查，绝不自动下载或主动弹窗；用户关闭开关或卸载时立即取消定时器。
-  - 顶栏右侧集成克制的 `UpdateStatusButton` 胶囊，仅在 `available` / `downloading` / `downloaded` 三态出现（其余状态完全隐藏）；点击打开 ZCode 风格 `UpdateStatusDialog`，展示版本过渡、发布日期、经 `MarkdownContent` 受控渲染的更新日志、手动「下载更新」与流式进度条（`MB / MB (%)`）、带 `Doot 错误编号` 的验签/下载失败重试横幅、Linux `.deb` 手动下载外链，以及「重启并安装更新」按钮——当宿主返回 `needs_confirmation`（存在活跃轮次或待审批）时在弹窗内列出受影响轮次与审批项，经用户显式确认后再交接宿主执行第 09 步安全退出结算与安装重启。
+  - 顶栏右侧集成克制的 `UpdateStatusButton` 胶囊，仅在 `available` / `downloading` / `downloaded` 三态出现（其余状态完全隐藏）；点击打开 ZCode 风格 `UpdateStatusDialog`，展示版本过渡、发布日期、经 `MarkdownContent` 受控渲染的更新日志、手动「下载更新」与流式进度条（`MB / MB (%)`）、带 `Pamu 错误编号` 的验签/下载失败重试横幅、Linux `.deb` 手动下载外链，以及「重启并安装更新」按钮——当宿主返回 `needs_confirmation`（存在活跃轮次或待审批）时在弹窗内列出受影响轮次与审批项，经用户显式确认后再交接宿主执行第 09 步安全退出结算与安装重启。
 
 ## 组件组织
 
@@ -102,7 +102,7 @@ flowchart TD
 
 ## 参考项目对照
 
-| 维度     | ZCode                                       | T3Code                                     | LoopForge                      | Doot 取舍                             |
+| 维度     | ZCode                                       | T3Code                                     | LoopForge                      | Pamu 取舍                             |
 | -------- | ------------------------------------------- | ------------------------------------------ | ------------------------------ | ------------------------------------- |
 | 后端边界 | services 描述符 + client 连接层，hooks 注入 | client-runtime 共享包（WS + HTTP）         | 每前端单一 `api()`             | `agent/` 唯一入口                     |
 | 状态     | zustand + 只读投影 store                    | Effect Atom 服务端态 + zustand 临时态      | 无库 hooks + SSE               | 投影 store / react-query / 临时态三轨 |
@@ -110,4 +110,4 @@ flowchart TD
 | 虚拟化   | @tanstack/react-virtual + 行高缓存          | Legend List（带本地补丁）                  | 无                             | @tanstack/react-virtual               |
 | 令牌     | styles.css `@theme` 单源                    | index.css `@theme` + 主题注入              | harness-ui.css 单源 + 测试守护 | App.css 单源                          |
 
-取舍依据：Doot 是单桌面壳，不需要 ZCode / T3Code 的多端共享 client 包，收口做到 `ui/agent/` 目录即可；LoopForge 的无构建原生 JS 是交付形态特例，只取其"生成物与手写物分离、令牌单源加守护"的纪律。
+取舍依据：Pamu 是单桌面壳，不需要 ZCode / T3Code 的多端共享 client 包，收口做到 `ui/agent/` 目录即可；LoopForge 的无构建原生 JS 是交付形态特例，只取其"生成物与手写物分离、令牌单源加守护"的纪律。

@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use doot_provider_api::{AntigravityAuthMethod, ProviderDriverConfig, ProviderSettings};
+use pamu_provider_api::{AntigravityAuthMethod, ProviderDriverConfig, ProviderSettings};
 
 /// Host environment variables scrubbed before spawning `agy` so host auth, Electron, or browser
 /// settings never leak across isolated Antigravity instances.
@@ -134,7 +134,7 @@ pub fn build_antigravity_env(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use doot_provider_api::{AntigravityInstanceConfig, ResolvedRuntimeContext};
+    use pamu_provider_api::{AntigravityInstanceConfig, ResolvedRuntimeContext};
 
     /// Verifies each of the 4 Antigravity auth methods scrubs host vars and injects exact required env vars.
     #[test]

@@ -1,13 +1,13 @@
 [package]
-name = "doot-runtime-testing"
+name = "pamu-runtime-testing"
 version = "0.1.0"
 edition = "2024"
 publish = false
 
 # Runtime integration replay harness: drives replay acceptance for each protocol adapter through the real AgentRuntime, shared only as a dev-dependency.
 [dependencies]
-doot-agent-runtime = { path = ".." }
-doot-provider-api = { path = "../provider-api" }
+pamu-agent-runtime = { path = ".." }
+pamu-provider-api = { path = "../provider-api" }
 tempfile = "3"
 tokio = { version = "1", features = ["time"] }
 uuid = { version = "1", features = ["v4"] }

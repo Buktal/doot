@@ -11,8 +11,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use doot_provider_api::util::is_within_canonical_root;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use pamu_provider_api::util::is_within_canonical_root;
 
 use super::validate::contains_git_metadata_relative;
 

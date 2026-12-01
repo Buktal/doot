@@ -4,7 +4,7 @@
  * and multi-provider controls, and starter prompt chips.
  */
 
-import type { PermissionMode, ProviderSettings } from "@doot/contracts";
+import type { PermissionMode, ProviderSettings } from "@pamu/contracts";
 import { ArrowRight, ArrowUp, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";

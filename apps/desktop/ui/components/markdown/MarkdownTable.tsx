@@ -112,14 +112,14 @@ export function MarkdownTable({
           <div
             aria-hidden="true"
             data-table-edge-shadow="left"
-            className="doot-table-shadow-left pointer-events-none absolute inset-y-0 left-0 z-10 w-5 rounded-l-xl"
+            className="pamu-table-shadow-left pointer-events-none absolute inset-y-0 left-0 z-10 w-5 rounded-l-xl"
           />
         )}
         {showRightShadow && (
           <div
             aria-hidden="true"
             data-table-edge-shadow="right"
-            className="doot-table-shadow-right pointer-events-none absolute inset-y-0 right-0 z-10 w-5 rounded-r-xl"
+            className="pamu-table-shadow-right pointer-events-none absolute inset-y-0 right-0 z-10 w-5 rounded-r-xl"
           />
         )}
       </div>

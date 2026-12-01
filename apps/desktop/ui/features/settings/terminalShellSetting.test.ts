@@ -1,13 +1,13 @@
 /**
  * Tests for Settings -> General default terminal shell validation, controller lifecycle,
- * optimistic save/rollback via shellStore, DOOT_TERMINAL_SHELL env override rendering, and i18n parity.
+ * optimistic save/rollback via shellStore, PAMU_TERMINAL_SHELL env override rendering, and i18n parity.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   type DesktopSettings,
   MAX_TERMINAL_SHELL_CHARS,
   type TerminalShellInfo,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
@@ -385,7 +385,7 @@ describe("createTerminalShellSettingController", () => {
     expect(controller.getState().draft).toBe("/bin/fish");
   });
 
-  test("reports active DOOT_TERMINAL_SHELL environment override honestly even when a custom setting is saved", async () => {
+  test("reports active PAMU_TERMINAL_SHELL environment override honestly even when a custom setting is saved", async () => {
     installTerminalShellTestHarness({
       autoDetectedShell: "pwsh",
       envOverride: "C:\\Env\\git-bash.exe",
@@ -447,7 +447,7 @@ describe("TerminalShellSettingRowView, SettingsView, SettingsSidebar, and biling
     };
   }
 
-  test("renders auto-detected placeholder/status, DOOT_TERMINAL_SHELL override notice, and inline errors in zh-CN and en-US", async () => {
+  test("renders auto-detected placeholder/status, PAMU_TERMINAL_SHELL override notice, and inline errors in zh-CN and en-US", async () => {
     const noop = () => {};
     const noopAsync = async () => false;
 
@@ -467,7 +467,7 @@ describe("TerminalShellSettingRowView, SettingsView, SettingsSidebar, and biling
     expect(zhAuto).not.toContain("terminal-shell-env-override-notice");
     expect(zhAuto).not.toContain("terminal-shell-error");
 
-    // 2. Active DOOT_TERMINAL_SHELL env override notice in en-US
+    // 2. Active PAMU_TERMINAL_SHELL env override notice in en-US
     const enOverride = await renderInLocale(
       "en-US",
       createElement(TerminalShellSettingRowView, {
@@ -489,7 +489,7 @@ describe("TerminalShellSettingRowView, SettingsView, SettingsSidebar, and biling
       }),
     );
     expect(enOverride).toContain("terminal-shell-env-override-notice");
-    expect(enOverride).toContain("DOOT_TERMINAL_SHELL");
+    expect(enOverride).toContain("PAMU_TERMINAL_SHELL");
     expect(enOverride).toContain("/opt/env/fish");
     expect(enOverride).toContain("Default terminal shell");
 

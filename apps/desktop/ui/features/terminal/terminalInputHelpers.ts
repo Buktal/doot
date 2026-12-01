@@ -3,7 +3,7 @@
  * Preserves CJK IME composition safety, bubbles shell-level shortcuts out of xterm.js, and maps
  * Ctrl/Cmd+C (copy vs SIGINT) and Ctrl/Cmd+V (single paste) consistently across platforms.
  */
-import type { HostPlatform } from "@doot/contracts";
+import type { HostPlatform } from "@pamu/contracts";
 import { classifyExternalUrl } from "@/lib/externalUrl";
 import {
   isImeComposing,
@@ -77,7 +77,7 @@ export function evaluateTerminalKeyEvent(params: {
   return { allowXterm: true, preventDefault: false, action: "none" };
 }
 
-// Routes clicked HTTP/HTTPS terminal links strictly through Doot's validated external URL opener.
+// Routes clicked HTTP/HTTPS terminal links strictly through Pamu's validated external URL opener.
 export async function openTerminalWebLink(
   uri: string,
   openUrl: (validatedUrl: string) => Promise<void>,

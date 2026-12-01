@@ -1,10 +1,10 @@
 //! Bidirectional mapping between Pi `extension_ui_request` / `extension_ui_response` frames
-//! and Doot's unified `Interaction` / `InteractionReply` contracts.
+//! and Pamu's unified `Interaction` / `InteractionReply` contracts.
 
 use serde_json::{Value, json};
 
-use doot_adapter_support::session;
-use doot_provider_api::{Interaction, InteractionReply, Question, QuestionAnswer};
+use pamu_adapter_support::session;
+use pamu_provider_api::{Interaction, InteractionReply, Question, QuestionAnswer};
 
 /// Returns whether a Pi `extension_ui_request` event requires an interactive user reply.
 pub(super) fn is_interactive(event: &Value) -> bool {
@@ -15,7 +15,7 @@ pub(super) fn is_interactive(event: &Value) -> bool {
         )
 }
 
-/// Decodes an interactive Pi `extension_ui_request` into a Doot `Approval` or `Question`.
+/// Decodes an interactive Pi `extension_ui_request` into a Pamu `Approval` or `Question`.
 pub(super) fn decode(event: &Value) -> Interaction {
     let title = event["title"].as_str().unwrap_or("Pi 需要你的回答");
     let detail = event["message"].as_str().unwrap_or_default();
@@ -58,7 +58,7 @@ pub(super) fn cancel(id: &Value) -> Value {
     json!({ "type": "extension_ui_response", "id": id, "cancelled": true })
 }
 
-/// Encodes a Doot `InteractionReply` into the corresponding Pi `extension_ui_response` frame.
+/// Encodes a Pamu `InteractionReply` into the corresponding Pi `extension_ui_response` frame.
 pub(super) fn response(id: &Value, reply: InteractionReply) -> Value {
     let mut response = match reply {
         InteractionReply::Choose { option_id } => json!({ "confirmed": option_id == "allow" }),

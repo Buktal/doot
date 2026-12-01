@@ -20,16 +20,16 @@ use super::{
 };
 
 /// Controlled interruption reason recorded when an executing turn is reconciled on startup.
-pub const INTERRUPTED_BY_RESTART_REASON: &str = "Doot 重启前的轮次未结束";
+pub const INTERRUPTED_BY_RESTART_REASON: &str = "Pamu 重启前的轮次未结束";
 
 /// Controlled interruption reason recorded when a `starting` turn (never accepted by provider) is reconciled on startup.
-pub const INTERRUPTED_UNSTARTED_BY_RESTART_REASON: &str = "Doot 重启前尚未送达 Provider";
+pub const INTERRUPTED_UNSTARTED_BY_RESTART_REASON: &str = "Pamu 重启前尚未送达 Provider";
 
 /// Controlled interruption reason recorded when an executing turn is stopped during explicit exit.
-pub const INTERRUPTED_BY_EXIT_REASON: &str = "Doot 退出时已停止本轮";
+pub const INTERRUPTED_BY_EXIT_REASON: &str = "Pamu 退出时已停止本轮";
 
 /// Controlled interruption reason recorded when a `starting` turn is stopped during explicit exit.
-pub const INTERRUPTED_UNSTARTED_BY_EXIT_REASON: &str = "Doot 退出时该消息尚未送达 Provider";
+pub const INTERRUPTED_UNSTARTED_BY_EXIT_REASON: &str = "Pamu 退出时该消息尚未送达 Provider";
 
 /// Current SQLite schema version supported by this runtime build.
 pub(super) const CURRENT_SCHEMA_VERSION: i64 = 6;

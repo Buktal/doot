@@ -3,7 +3,7 @@
  * custom free-text answers, per-question masked sensitive input, draft retention, and verbatim option IDs.
  */
 
-import type { InteractionReply, InteractionRequest } from "@doot/contracts";
+import type { InteractionReply, InteractionRequest } from "@pamu/contracts";
 import { cva } from "class-variance-authority";
 import {
   Check,

@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use doot_provider_api::ProviderCommand;
+use pamu_provider_api::ProviderCommand;
 use uuid::Uuid;
 
 use crate::{

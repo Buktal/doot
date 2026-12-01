@@ -3,7 +3,7 @@
  * Always displays all pinned threads first plus recent unpinned items with incremental "Show more" expansion.
  */
 
-import type { Thread, ThreadExportFormat, Workspace } from "@doot/contracts";
+import type { Thread, ThreadExportFormat, Workspace } from "@pamu/contracts";
 import {
   AlertTriangle,
   ChevronDown,

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Validates a packaged macOS Doot release bundle when macOS code signing is enabled.
+# Validates a packaged macOS Pamu release bundle when macOS code signing is enabled.
 # Fails closed on codesign, Gatekeeper (spctl), or Apple notarization staple verification errors.
 set -euo pipefail
 
 usage() {
   cat <<'USAGE'
 Usage:
-  DOOT_ENABLE_MAC_SIGN=1 bash .github/scripts/doctor-macos-release.sh <app-path> [dmg-path]
+  PAMU_ENABLE_MAC_SIGN=1 bash .github/scripts/doctor-macos-release.sh <app-path> [dmg-path]
   bash .github/scripts/doctor-macos-release.sh --require-signed <app-path> [dmg-path]
 
 Checks performed when signing verification is enabled:
@@ -14,8 +14,8 @@ Checks performed when signing verification is enabled:
   2. spctl -a -vv -t exec <app-path>
   3. xcrun stapler validate <dmg-path-or-app-path>
 
-When DOOT_ENABLE_MAC_SIGN is unset, empty, or "0" (and --require-signed is not passed),
-the script exits 0 and reports unsigned preview mode. Any other DOOT_ENABLE_MAC_SIGN value
+When PAMU_ENABLE_MAC_SIGN is unset, empty, or "0" (and --require-signed is not passed),
+the script exits 0 and reports unsigned preview mode. Any other PAMU_ENABLE_MAC_SIGN value
 fails closed with a non-zero exit code.
 USAGE
 }
@@ -41,7 +41,7 @@ while [[ $# -gt 0 ]]; do
       done
       ;;
     -*)
-      echo "[doot-macos-doctor] unknown option: $1" >&2
+      echo "[pamu-macos-doctor] unknown option: $1" >&2
       usage >&2
       exit 1
       ;;
@@ -52,7 +52,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-MAC_SIGN_FLAG="${DOOT_ENABLE_MAC_SIGN:-}"
+MAC_SIGN_FLAG="${PAMU_ENABLE_MAC_SIGN:-}"
 case "$MAC_SIGN_FLAG" in
   ""|"0")
     ;;
@@ -60,13 +60,13 @@ case "$MAC_SIGN_FLAG" in
     REQUIRE_SIGNED=1
     ;;
   *)
-    echo "[doot-macos-doctor] invalid DOOT_ENABLE_MAC_SIGN value: '$MAC_SIGN_FLAG' (expected unset, '', '0', or '1')" >&2
+    echo "[pamu-macos-doctor] invalid PAMU_ENABLE_MAC_SIGN value: '$MAC_SIGN_FLAG' (expected unset, '', '0', or '1')" >&2
     exit 1
     ;;
 esac
 
 if [[ "${#POSITIONAL[@]}" -lt 1 || "${#POSITIONAL[@]}" -gt 2 ]]; then
-  echo "[doot-macos-doctor] expected <app-path> and optional [dmg-path]" >&2
+  echo "[pamu-macos-doctor] expected <app-path> and optional [dmg-path]" >&2
   usage >&2
   exit 1
 fi
@@ -75,14 +75,14 @@ APP_PATH="${POSITIONAL[0]}"
 DMG_PATH="${POSITIONAL[1]:-}"
 
 if [[ "$REQUIRE_SIGNED" -ne 1 ]]; then
-  echo "[doot-macos-doctor] DOOT_ENABLE_MAC_SIGN is not enabled; skipping signed macOS release verification (unsigned preview mode)."
+  echo "[pamu-macos-doctor] PAMU_ENABLE_MAC_SIGN is not enabled; skipping signed macOS release verification (unsigned preview mode)."
   exit 0
 fi
 
 require_command() {
   local command_name="$1"
   if ! command -v "$command_name" >/dev/null 2>&1; then
-    echo "[doot-macos-doctor] missing required command: $command_name" >&2
+    echo "[pamu-macos-doctor] missing required command: $command_name" >&2
     exit 1
   fi
 }
@@ -91,31 +91,31 @@ run_quiet_validation() {
   local label="$1"
   shift
   local output_file
-  output_file="$(mktemp "${TMPDIR:-/tmp}/doot-macos-doctor.XXXXXX")"
+  output_file="$(mktemp "${TMPDIR:-/tmp}/pamu-macos-doctor.XXXXXX")"
   if "$@" >"$output_file" 2>&1; then
     rm -f "$output_file"
     return 0
   fi
 
-  echo "[doot-macos-doctor] ${label} failed:" >&2
+  echo "[pamu-macos-doctor] ${label} failed:" >&2
   cat "$output_file" >&2
   rm -f "$output_file"
   return 1
 }
 
 if [[ ! -d "$APP_PATH" ]]; then
-  echo "[doot-macos-doctor] app bundle directory not found: $APP_PATH" >&2
+  echo "[pamu-macos-doctor] app bundle directory not found: $APP_PATH" >&2
   exit 1
 fi
 
 APP_MACOS_DIR="$APP_PATH/Contents/MacOS"
 if [[ ! -d "$APP_MACOS_DIR" ]] || [[ -z "$(find "$APP_MACOS_DIR" -maxdepth 1 -type f -perm -111 2>/dev/null)" ]]; then
-  echo "[doot-macos-doctor] no executable found inside $APP_MACOS_DIR" >&2
+  echo "[pamu-macos-doctor] no executable found inside $APP_MACOS_DIR" >&2
   exit 1
 fi
 
 if [[ -n "$DMG_PATH" && ! -f "$DMG_PATH" ]]; then
-  echo "[doot-macos-doctor] DMG file not found: $DMG_PATH" >&2
+  echo "[pamu-macos-doctor] DMG file not found: $DMG_PATH" >&2
   exit 1
 fi
 
@@ -123,12 +123,12 @@ require_command codesign
 require_command spctl
 require_command xcrun
 
-echo "[doot-macos-doctor] validating app bundle: $APP_PATH"
+echo "[pamu-macos-doctor] validating app bundle: $APP_PATH"
 run_quiet_validation "codesign verify" codesign --verify --deep --strict "$APP_PATH"
 run_quiet_validation "Gatekeeper exec assessment" spctl -a -vv -t exec "$APP_PATH"
 
 STAPLE_TARGET="${DMG_PATH:-$APP_PATH}"
-echo "[doot-macos-doctor] validating notarization staple: $STAPLE_TARGET"
+echo "[pamu-macos-doctor] validating notarization staple: $STAPLE_TARGET"
 run_quiet_validation "notarization staple" xcrun stapler validate "$STAPLE_TARGET"
 
-echo "[doot-macos-doctor] macOS release verification passed."
+echo "[pamu-macos-doctor] macOS release verification passed."

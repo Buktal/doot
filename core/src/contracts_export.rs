@@ -1,4 +1,4 @@
-//! Deterministic TypeScript contract and constant exporter for `doot-agent-runtime`.
+//! Deterministic TypeScript contract and constant exporter for `pamu-agent-runtime`.
 //! Calls `TS::export` per type into `core/bindings/runtime.ts` and `core/bindings/host.ts`
 //! (never `export_all`) and generates `core/bindings/constants.ts` from Rust single sources
 //! so cross-crate workspace test runs never truncate sibling contract files.
@@ -279,7 +279,7 @@ fn render_constants_ts() -> String {
         INTERRUPTED_UNSTARTED_BY_EXIT_REASON,
     );
 
-    // Desktop Tauri IPC event channels (`doot://*`).
+    // Desktop Tauri IPC event channels (`pamu://*`).
     push_string_const(&mut out, "ANTIGRAVITY_AUTH_EVENT", ANTIGRAVITY_AUTH_EVENT);
     push_string_const(&mut out, "EXIT_PROMPT_EVENT", EXIT_PROMPT_EVENT);
     push_string_const(&mut out, "EXIT_SETTLING_EVENT", EXIT_SETTLING_EVENT);

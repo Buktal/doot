@@ -10,7 +10,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use doot_provider_api::util::is_within_canonical_root;
+use pamu_provider_api::util::is_within_canonical_root;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -377,7 +377,7 @@ fn atomic_replace_file(
         ));
     };
 
-    let temp_prefix = format!(".{file_name}.doot-");
+    let temp_prefix = format!(".{file_name}.pamu-");
     let unique_suffix = &Uuid::new_v4().simple().to_string()[..8];
     let temp_name = format!(
         "{temp_prefix}{}-{}-{unique_suffix}.tmp",
@@ -495,8 +495,8 @@ mod tests {
         fs::write(&target, "{\"v\":1}\n").unwrap();
 
         // Plant a stale temp file for config.json and an unrelated temp file for another file.
-        let stale_tmp = root.join(".config.json.doot-123-0-deadbeef.tmp");
-        let other_tmp = root.join(".other.json.doot-123-0-cafebabe.tmp");
+        let stale_tmp = root.join(".config.json.pamu-123-0-deadbeef.tmp");
+        let other_tmp = root.join(".other.json.pamu-123-0-cafebabe.tmp");
         fs::write(&stale_tmp, "stale").unwrap();
         fs::write(&other_tmp, "keep-me").unwrap();
 
@@ -545,14 +545,14 @@ mod tests {
         };
         assert!(write_workspace_file_with_options(root, &req_fail, &mut fail_opts).is_err());
 
-        // No `.config.json.doot-*.tmp` file should remain after failed rename.
+        // No `.config.json.pamu-*.tmp` file should remain after failed rename.
         let leftover: Vec<_> = fs::read_dir(root)
             .unwrap()
             .flatten()
             .filter(|e| {
                 e.file_name()
                     .to_string_lossy()
-                    .starts_with(".config.json.doot-")
+                    .starts_with(".config.json.pamu-")
             })
             .collect();
         assert!(

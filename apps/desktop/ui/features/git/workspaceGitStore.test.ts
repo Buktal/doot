@@ -10,7 +10,7 @@ import type {
   GitDiffResult,
   GitDiffScope,
   GitStatusSnapshot,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   createCommandFailure,
   installTestTransports,
@@ -92,7 +92,7 @@ function buildGitSnapshot(
         0,
       ),
       userName: "Tester",
-      userEmail: "tester@doot.local",
+      userEmail: "tester@pamu.local",
       operationInProgress: null,
       writeLeaseBusy: false,
       ...options?.summary,
@@ -220,7 +220,7 @@ describe("workspaceGitStore", () => {
         totalAdditions: 2,
         totalDeletions: 2,
         userName: "Tester",
-        userEmail: "tester@doot.local",
+        userEmail: "tester@pamu.local",
         operationInProgress: null,
         writeLeaseBusy: false,
       },

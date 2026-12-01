@@ -78,7 +78,7 @@ function disableSingleTilde(plugin: PluginEntry): PluginEntry {
 }
 
 // Configures Streamdown CJK plugin with single-tilde strikethrough disabled.
-const dootCjkRemarkPluginsAfter = cjk.remarkPluginsAfter.map((plugin) => {
+const pamuCjkRemarkPluginsAfter = cjk.remarkPluginsAfter.map((plugin) => {
   const attacher = Array.isArray(plugin) ? plugin[0] : plugin;
   if (
     typeof attacher === "function" &&
@@ -89,21 +89,21 @@ const dootCjkRemarkPluginsAfter = cjk.remarkPluginsAfter.map((plugin) => {
   return plugin;
 });
 
-const dootCjkPlugin = {
+const pamuCjkPlugin = {
   ...cjk,
-  remarkPlugins: [...cjk.remarkPluginsBefore, ...dootCjkRemarkPluginsAfter],
-  remarkPluginsAfter: dootCjkRemarkPluginsAfter,
+  remarkPlugins: [...cjk.remarkPluginsBefore, ...pamuCjkRemarkPluginsAfter],
+  remarkPluginsAfter: pamuCjkRemarkPluginsAfter,
 };
 
 // Enables display ($$...$$) and guarded inline ($...$) KaTeX rendering using semantic error color.
-const dootMathPlugin = createMathPlugin({
+const pamuMathPlugin = createMathPlugin({
   singleDollarTextMath: true,
   errorColor: "var(--muted-foreground)",
 });
 
 const STREAMDOWN_PLUGINS = {
-  cjk: dootCjkPlugin,
-  math: dootMathPlugin,
+  cjk: pamuCjkPlugin,
+  math: pamuMathPlugin,
 };
 
 const REMARK_PLUGINS: PluginList = [
@@ -367,7 +367,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         <div
           data-markdown-content=""
           className={cn(
-            "doot-markdown min-w-0 max-w-full break-words text-ui-reading text-foreground [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+            "pamu-markdown min-w-0 max-w-full break-words text-ui-reading text-foreground [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
             className,
           )}
         >

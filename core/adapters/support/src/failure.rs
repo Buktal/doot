@@ -1,8 +1,8 @@
 //! Structured provider failure classification helpers shared across Rust adapters.
-//! Maps native error codes, HTTP statuses, JSON-RPC codes, and error messages into Doot's
+//! Maps native error codes, HTTP statuses, JSON-RPC codes, and error messages into Pamu's
 //! `ProviderFailure` contract before runtime redaction and error numbering.
 
-use doot_provider_api::{FailureCategory, ProviderFailure};
+use pamu_provider_api::{FailureCategory, ProviderFailure};
 
 /// Classifies a provider failure by optional error code, HTTP status, and error message.
 pub fn classify_provider_failure(

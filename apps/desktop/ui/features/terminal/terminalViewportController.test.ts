@@ -8,7 +8,7 @@ import type {
   TerminalSessionInfo,
   TerminalSnapshot,
   TerminalStreamEvent,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import type { TerminalAttachmentHandle } from "@/agent/transport";
 import {
   evaluateTerminalKeyEvent,
@@ -110,9 +110,9 @@ function makeSession(
   return {
     terminalId: "term-1",
     workspaceId: "ws-1",
-    cwd: "/workspace/doot",
+    cwd: "/workspace/pamu",
     shell: "pwsh.exe",
-    label: "Doot",
+    label: "Pamu",
     status: "running",
     pid: 4242,
     exitCode: null,
@@ -600,7 +600,7 @@ describe("TerminalViewportController", () => {
     expect(await openTerminalWebLink("http://localhost:5173/app", opener)).toBe(
       true,
     );
-    expect(await openTerminalWebLink("https://doot.dev/docs", opener)).toBe(
+    expect(await openTerminalWebLink("https://pamu.dev/docs", opener)).toBe(
       true,
     );
     expect(await openTerminalWebLink("javascript:alert(1)", opener)).toBe(
@@ -611,7 +611,7 @@ describe("TerminalViewportController", () => {
     ).toBe(false);
     expect(opened).toEqual([
       "http://localhost:5173/app",
-      "https://doot.dev/docs",
+      "https://pamu.dev/docs",
     ]);
   });
 });

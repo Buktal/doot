@@ -1,18 +1,18 @@
 //! Codex app-server structured event translation: maps reasoning deltas, tool item lifecycles
 //! (`commandExecution`, `fileChange`, `mcpToolCall`, `webSearch`, dynamic/collab tools),
-//! `turn/plan/updated` plans, and `codexErrorInfo` failures onto Doot `ProviderEvent`s.
+//! `turn/plan/updated` plans, and `codexErrorInfo` failures onto Pamu `ProviderEvent`s.
 
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use doot_adapter_support::{
+use pamu_adapter_support::{
     failure::build_provider_failure,
     tools::{
         classify_tool_kind, classify_tool_kind_with_hint, compact_title,
         extract_command_from_input, format_json_payload,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     PlanStep, PlanStepStatus, ProviderEvent, ProviderFailure, ToolCallStatus, ToolKind,
 };
 
@@ -386,7 +386,7 @@ fn parse_codex_error_info(info: &Value) -> (Option<String>, Option<u16>) {
     (Some(key.clone()), http_status)
 }
 
-/// Maps Codex item status strings onto Doot's `ToolCallStatus`.
+/// Maps Codex item status strings onto Pamu's `ToolCallStatus`.
 fn map_tool_status(raw: Option<&str>) -> ToolCallStatus {
     match raw.unwrap_or("completed") {
         "inProgress" | "in_progress" | "running" | "pending" => ToolCallStatus::Running,

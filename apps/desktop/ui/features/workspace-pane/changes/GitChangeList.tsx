@@ -5,7 +5,7 @@
  * stage/unstage buttons, and right-click context menus.
  */
 
-import type { GitChangeEntry, GitDiffScope } from "@doot/contracts";
+import type { GitChangeEntry, GitDiffScope } from "@pamu/contracts";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Copy, FolderOpen, FolderTree, Minus, Plus } from "lucide-react";
 import { useMemo, useRef } from "react";

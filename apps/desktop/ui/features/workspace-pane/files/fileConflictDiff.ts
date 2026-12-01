@@ -5,7 +5,7 @@
  * and formats a unified fallback patch from `FileDiffMetadata` for non-worker/SSR fallbacks.
  */
 
-import type { WorkspaceLineEnding } from "@doot/contracts";
+import type { WorkspaceLineEnding } from "@pamu/contracts";
 import { type FileDiffMetadata, parseDiffFromFile } from "@pierre/diffs";
 import {
   countDiffLines,

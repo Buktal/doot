@@ -45,7 +45,7 @@ describe("extractErrorMessage and bounded LRU helpers", () => {
           message: "fallback",
         }),
       ),
-    ).toContain("Doot Error ID: 550e8400-e29b-41d4-a716-446655440000");
+    ).toContain("Pamu Error ID: 550e8400-e29b-41d4-a716-446655440000");
     await i18n.changeLanguage("zh-CN");
     expect(extractErrorMessage("   ")).toBeNull();
     expect(extractErrorMessage(null)).toBeNull();

@@ -21,7 +21,7 @@ use std::{
     time::Duration,
 };
 
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderInstanceResolver, TurnInput, WorkspaceBinding,
 };
 use tokio::sync::{Mutex, broadcast};
@@ -91,7 +91,7 @@ pub struct RuntimeOptions {
 }
 
 impl Default for RuntimeOptions {
-    /// Builds production runtime options, reading `DOOT_HISTORY_QUOTA_BYTES` when configured.
+    /// Builds production runtime options, reading `PAMU_HISTORY_QUOTA_BYTES` when configured.
     fn default() -> Self {
         Self {
             streaming: StreamingConfig::default(),

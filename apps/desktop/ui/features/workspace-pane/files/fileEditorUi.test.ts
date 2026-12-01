@@ -2,7 +2,7 @@
  * Static-markup UI and lifecycle integration tests for Ticket #73:
  * - Multi-file tab bar indicators (dirty dot, conflict, missing, save error, close button)
  * - Calm 40px preview/edit header (tree collapse toggle, Edit gate, Save/Discard/Exit Edit states)
- * - Save error banner with traceable Doot Error ID and Retry CTA, plus 16-tab / 16 MiB capacity notices
+ * - Save error banner with traceable Pamu Error ID and Retry CTA, plus 16-tab / 16 MiB capacity notices
  * - Memory persistence of open tabs & unsaved buffers across same-workspace thread switches and side-pane collapse
  */
 import { afterEach, describe, expect, test } from "bun:test";
@@ -11,7 +11,7 @@ import {
   WORKSPACE_PREVIEW_MAX_BYTES,
   type Workspace,
   type WorkspaceFilePreview,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
@@ -34,8 +34,8 @@ import { WorkspaceFileTabBar } from "./WorkspaceFileTabBar";
 
 const TEST_WORKSPACE: Workspace = {
   id: "ws-ui-1",
-  path: "/repo/doot",
-  name: "Doot",
+  path: "/repo/pamu",
+  name: "Pamu",
   available: true,
   isGitRepo: true,
   gitBranch: "main",

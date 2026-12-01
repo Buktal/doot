@@ -3,7 +3,7 @@
  * Lazily fetches previews for larger images via `getAttachmentPreview` without storing raw binary blobs in SQLite.
  */
 
-import type { TurnAttachmentMeta } from "@doot/contracts";
+import type { TurnAttachmentMeta } from "@pamu/contracts";
 import { FileText, Image as ImageIcon, Paperclip } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getAttachmentPreview } from "@/agent/client";

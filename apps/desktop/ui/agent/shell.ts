@@ -1,6 +1,6 @@
 /**
  * Desktop shell facade: settings, host diagnostics info, native pickers, window controls, menu events, and exit/recovery lifecycle.
- * Consumes single-source host and runtime contracts from `@doot/contracts`.
+ * Consumes single-source host and runtime contracts from `@pamu/contracts`.
  * Delegates host calls across the `ShellTransport` seam to the Tauri desktop adapter (or scoped per-test overrides).
  */
 import {
@@ -30,7 +30,7 @@ import {
   type TurnStatus,
   type UnsavedFileBufferSummary,
   type UpdateProviderInstanceInput,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { isTauri } from "@tauri-apps/api/core";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { classifyExternalUrl } from "@/lib/externalUrl";
@@ -43,7 +43,7 @@ import {
 
 export type { WindowDragDropEvent };
 
-// Runtime type guard validating incoming `doot://provider-auth-changed` payloads.
+// Runtime type guard validating incoming `pamu://provider-auth-changed` payloads.
 export function isProviderAuthChangedEvent(
   value: unknown,
 ): value is ProviderAuthChangedEvent {
@@ -381,7 +381,7 @@ function isDesktopUpdateDownloadProgress(
   );
 }
 
-// Validates a DesktopUpdateState snapshot emitted over `doot://updater-state`.
+// Validates a DesktopUpdateState snapshot emitted over `pamu://updater-state`.
 export function isDesktopUpdateState(
   value: unknown,
 ): value is DesktopUpdateState {
@@ -465,7 +465,7 @@ export function updateDesktopSettings(
   return resolveShellTransport().updateDesktopSettings(patch);
 }
 
-// Queries resolved default terminal shell precedence info (DOOT_TERMINAL_SHELL > terminalShell > auto-detect).
+// Queries resolved default terminal shell precedence info (PAMU_TERMINAL_SHELL > terminalShell > auto-detect).
 export function getTerminalShellInfo(): Promise<TerminalShellInfo> {
   return resolveShellTransport().getTerminalShellInfo();
 }
@@ -590,7 +590,7 @@ export function getUpdateState(): Promise<DesktopUpdateState> {
   return resolveShellTransport().getUpdateState();
 }
 
-// Checks the configured update manifest endpoint for a newer signed Doot release.
+// Checks the configured update manifest endpoint for a newer signed Pamu release.
 export function checkForUpdates(): Promise<DesktopUpdateState> {
   return resolveShellTransport().checkForUpdates();
 }

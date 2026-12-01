@@ -12,7 +12,7 @@ import type {
   ProviderCapabilities,
   StagedAttachment,
   TurnAttachmentMeta,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   pickAttachments,
   subscribeDragDrop,

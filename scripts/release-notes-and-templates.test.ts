@@ -54,22 +54,22 @@ function makeMinisignSignature(filename: string, fillByte = 0xab): string {
 function seedFourPlatformArtifacts(root: string): void {
   const entries = {
     "windows-x86_64": {
-      file: "Doot_0.1.0_x64-setup.exe",
+      file: "Pamu_0.1.0_x64-setup.exe",
       payload: "win-installer",
       byte: 0x11,
     },
     "darwin-aarch64": {
-      file: "Doot_0.1.0_aarch64.app.tar.gz",
+      file: "Pamu_0.1.0_aarch64.app.tar.gz",
       payload: "mac-arm64",
       byte: 0x22,
     },
     "darwin-x86_64": {
-      file: "Doot_0.1.0_x64.app.tar.gz",
+      file: "Pamu_0.1.0_x64.app.tar.gz",
       payload: "mac-x64",
       byte: 0x33,
     },
     "linux-x86_64": {
-      file: "Doot_0.1.0_amd64.AppImage",
+      file: "Pamu_0.1.0_amd64.AppImage",
       payload: "linux-appimage",
       byte: 0x44,
     },
@@ -133,7 +133,7 @@ interface IssueTemplateConfig {
 }
 
 describe("GitHub Issue Templates", () => {
-  test("bug_report.yml defines triage labels, Doot areas, Error ID, and .zip diagnostic bundle upload", () => {
+  test("bug_report.yml defines triage labels, Pamu areas, Error ID, and .zip diagnostic bundle upload", () => {
     const bugReportPath = join(ISSUE_TEMPLATE_DIR, "bug_report.yml");
     expect(existsSync(bugReportPath)).toBe(true);
 
@@ -148,7 +148,7 @@ describe("GitHub Issue Templates", () => {
 
     const intro = form.body.find((item) => item.type === "markdown");
     expect(intro?.attributes?.value).toContain(
-      "https://github.com/Buktal/Doot/discussions/categories/ideas",
+      "https://github.com/Buktal/pamu/discussions/categories/ideas",
     );
     expect(intro?.attributes?.value).toContain("诊断包");
 
@@ -174,8 +174,8 @@ describe("GitHub Issue Templates", () => {
     const errorId = byId.get("error_id");
     expect(errorId?.type).toBe("input");
     expect(errorId?.validations?.required).not.toBe(true);
-    expect(errorId?.attributes?.label).toContain("Doot 错误编号");
-    expect(errorId?.attributes?.placeholder).toMatch(/^DOOT-/);
+    expect(errorId?.attributes?.label).toContain("Pamu 错误编号");
+    expect(errorId?.attributes?.placeholder).toMatch(/^PAMU-/);
 
     for (const requiredTextareaId of ["steps", "expected", "actual"]) {
       const field = byId.get(requiredTextareaId);
@@ -244,7 +244,7 @@ describe("GitHub Issue Templates", () => {
     expect(config.contact_links).toHaveLength(1);
     expect(config.contact_links[0]).toEqual({
       name: "Feature request",
-      url: "https://github.com/Buktal/Doot/discussions/categories/ideas",
+      url: "https://github.com/Buktal/pamu/discussions/categories/ideas",
       about: "Suggest an improvement or new capability in Discussions.",
     });
   });
@@ -274,7 +274,7 @@ describe("build-release-notes.mjs", () => {
         "fix(desktop): prevent stuck turn spinner\te4f5a6b",
       ].join("\n"),
       previousTag: "v0.1.0",
-      repoUrl: "https://github.com/Buktal/Doot/",
+      repoUrl: "https://github.com/Buktal/pamu/",
     });
 
     const detailsIndex = markdown.indexOf("<details>");
@@ -302,10 +302,10 @@ describe("build-release-notes.mjs", () => {
       "- fix(desktop): prevent stuck turn spinner (e4f5a6b)",
     );
     expect(foldedSection).toContain(
-      "https://github.com/Buktal/Doot/compare/v0.1.0...v0.1.1",
+      "https://github.com/Buktal/pamu/compare/v0.1.0...v0.1.1",
     );
     expect(foldedSection).toContain(
-      "[Install & Troubleshooting Guide](https://github.com/Buktal/Doot/blob/main/docs/user/install.md) · [Report a Bug](https://github.com/Buktal/Doot/issues/new?template=bug_report.yml)",
+      "[Install & Troubleshooting Guide](https://github.com/Buktal/pamu/blob/main/docs/user/install.md) · [Report a Bug](https://github.com/Buktal/pamu/issues/new?template=bug_report.yml)",
     );
   });
 
@@ -373,15 +373,15 @@ describe("build-release-notes.mjs", () => {
     });
     const emptySummary = empty.slice(0, empty.indexOf("<details>"));
     expect(emptySummary).toContain("**v0.1.0**");
-    expect(emptySummary).toContain("Doot v0.1.0");
+    expect(emptySummary).toContain("Pamu v0.1.0");
     expect(empty).toContain("<details>\n<summary>Full changelog</summary>");
     expect(empty).toContain(
-      "[Install & Troubleshooting Guide](https://github.com/Buktal/Doot/blob/main/docs/user/install.md)",
+      "[Install & Troubleshooting Guide](https://github.com/Buktal/pamu/blob/main/docs/user/install.md)",
     );
   });
 
   test("CLI generates release-notes.md compatible with build-update-manifest.mjs for 0.1.0", () => {
-    const root = makeTempDir("doot-release-notes-cli-");
+    const root = makeTempDir("pamu-release-notes-cli-");
     const artifactsDir = join(root, "artifacts");
     seedFourPlatformArtifacts(artifactsDir);
 
@@ -414,7 +414,7 @@ describe("build-release-notes.mjs", () => {
         "--commits-file",
         commitsFile,
         "--repo-url",
-        "https://github.com/Buktal/Doot",
+        "https://github.com/Buktal/pamu",
         "--output",
         notesPath,
       ],
@@ -438,7 +438,7 @@ describe("build-release-notes.mjs", () => {
         "--pub-date",
         "2026-11-28T00:00:00Z",
         "--base-url",
-        "https://github.com/Buktal/Doot/releases/download/v0.1.0",
+        "https://github.com/Buktal/pamu/releases/download/v0.1.0",
         "--artifacts-dir",
         artifactsDir,
         "--output",
@@ -472,7 +472,7 @@ describe("build-release-notes.mjs", () => {
     ).toThrow(/Invalid SemVer/);
   });
 
-  test("release.yml wires build-release-notes.mjs, Doot vX.Y.Z title, and non-prerelease 0.x.y publishing", () => {
+  test("release.yml wires build-release-notes.mjs, Pamu vX.Y.Z title, and non-prerelease 0.x.y publishing", () => {
     const releaseWorkflow = readFileSync(
       join(REPO_ROOT, ".github", "workflows", "release.yml"),
       "utf8",
@@ -481,7 +481,7 @@ describe("build-release-notes.mjs", () => {
       ".github/scripts/build-release-notes.mjs",
     );
     expect(releaseWorkflow).toContain('git cat-file -t "refs/tags/$tag"');
-    expect(releaseWorkflow).toContain('--title "Doot $tag"');
+    expect(releaseWorkflow).toContain('--title "Pamu $tag"');
     expect(releaseWorkflow).toContain("--notes-file release-notes.md");
     expect(releaseWorkflow).toContain('if [[ "$version" == *-* ]]; then');
     expect(releaseWorkflow).toContain("args+=(--prerelease)");

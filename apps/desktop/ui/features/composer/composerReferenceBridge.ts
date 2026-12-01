@@ -2,7 +2,7 @@
  * Lightweight bridge routing `@` workspace reference insertions from auxiliary workbench panes
  * (such as the File Explorer context menu) into whichever Lexical composer is currently mounted and editable.
  */
-import type { WorkspaceReference } from "@doot/contracts";
+import type { WorkspaceReference } from "@pamu/contracts";
 
 export type ComposerReferenceInserter = (reference: WorkspaceReference) => void;
 

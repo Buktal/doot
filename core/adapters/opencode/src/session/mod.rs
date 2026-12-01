@@ -16,12 +16,12 @@ use serde_json::json;
 use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
 
-use doot_adapter_support::{
+use pamu_adapter_support::{
     failure::build_provider_failure,
     session,
     turn::{NativeOutcome, TurnDriver},
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     InteractionReply, PermissionMode, ProviderCommand, ProviderEvent, ProviderFailure,
     SessionContext, TurnInput,
 };
@@ -52,7 +52,7 @@ pub(super) struct Turn {
     pub(super) completed_tools: HashSet<String>,
 }
 
-/// Stateful OpenCode 2.x session multiplexing Doot commands against `/api/event` SSE frames.
+/// Stateful OpenCode 2.x session multiplexing Pamu commands against `/api/event` SSE frames.
 pub(crate) struct Session {
     pub(super) api: Endpoint,
     stream: Sse,

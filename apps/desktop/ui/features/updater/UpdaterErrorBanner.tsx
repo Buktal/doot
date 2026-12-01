@@ -1,10 +1,10 @@
 /**
  * Shared updater failure banner displaying localized context, scrubbed error summary,
- * traceable Doot Error ID, optional retry action, and a privacy-safe GitHub issue report link
+ * traceable Pamu Error ID, optional retry action, and a privacy-safe GitHub issue report link
  * across Settings -> About and UpdateStatusDialog.
  */
 
-import type { DesktopUpdateState } from "@doot/contracts";
+import type { DesktopUpdateState } from "@pamu/contracts";
 import { AlertCircle, Bug } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ export function hasUpdaterError(state: DesktopUpdateState): boolean {
   );
 }
 
-// Renders recoverable updater failure details including traceable Doot Error ID, optional report-issue link, and optional retry CTA.
+// Renders recoverable updater failure details including traceable Pamu Error ID, optional report-issue link, and optional retry CTA.
 export function UpdaterErrorBanner({
   state,
   testId,

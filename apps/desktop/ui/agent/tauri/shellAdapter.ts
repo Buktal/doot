@@ -26,7 +26,7 @@ import {
   type ReconciledTurn,
   type TerminalShellInfo,
   UPDATER_STATE_EVENT,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isAntigravityAuthEvent } from "../antigravityAuth";

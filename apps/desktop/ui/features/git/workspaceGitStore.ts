@@ -4,7 +4,7 @@
  * watcher revision invalidation, live write-lease state, and file-level staging/unstaging mutations.
  */
 
-import type { GitDiffScope, GitStatusSnapshot } from "@doot/contracts";
+import type { GitDiffScope, GitStatusSnapshot } from "@pamu/contracts";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import {

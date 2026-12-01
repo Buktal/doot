@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 use serde_json::Value;
 use uuid::Uuid;
 
-use doot_adapter_support::turn::{NativeOutcome, TurnDriver};
-use doot_provider_api::{ProviderEvent, ProviderFailure, ToolKind};
+use pamu_adapter_support::turn::{NativeOutcome, TurnDriver};
+use pamu_provider_api::{ProviderEvent, ProviderFailure, ToolKind};
 
 use crate::events::{
     StartedTool, build_pi_failure, extract_incremental_output, parse_completed_tool,

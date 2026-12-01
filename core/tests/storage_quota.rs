@@ -3,14 +3,14 @@
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, RuntimeError, StorageQuotaConfig,
     model::{
         ArchivedThreadsQuery, CreateThread, ProviderAuthStatus, ProviderCapabilities,
         ProviderDescription, ProviderSettings, ProviderStatus, StorageQuotaLevel, TurnStatus,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
     SessionContext,
 };
@@ -230,7 +230,7 @@ async fn quota_lifecycle_covers_normal_warning_exceeded_and_recovery() {
                     break;
                 }
             }
-            Err(RuntimeError::Storage(doot_agent_runtime::StorageError::QuotaExceeded)) => {
+            Err(RuntimeError::Storage(pamu_agent_runtime::StorageError::QuotaExceeded)) => {
                 saw_exceeded = true;
                 break;
             }
@@ -253,7 +253,7 @@ async fn quota_lifecycle_covers_normal_warning_exceeded_and_recovery() {
             .create_thread(create_thread_input(workspace.clone(), "quota-fixture"))
             .await,
         Err(RuntimeError::Storage(
-            doot_agent_runtime::StorageError::QuotaExceeded
+            pamu_agent_runtime::StorageError::QuotaExceeded
         ))
     ));
     assert!(matches!(
@@ -261,7 +261,7 @@ async fn quota_lifecycle_covers_normal_warning_exceeded_and_recovery() {
             .send(keeper.id, Uuid::new_v4(), "blocked-new-turn".into())
             .await,
         Err(RuntimeError::Storage(
-            doot_agent_runtime::StorageError::QuotaExceeded
+            pamu_agent_runtime::StorageError::QuotaExceeded
         ))
     ));
 

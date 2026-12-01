@@ -16,8 +16,8 @@ use std::{path::PathBuf, time::Duration};
 use serde_json::{Value, json};
 use tokio::{sync::mpsc, time::timeout};
 
-use doot_adapter_support::process::{self, JsonProcess};
-use doot_provider_api::{
+use pamu_adapter_support::process::{self, JsonProcess};
+use pamu_provider_api::{
     ProviderAdapter, ProviderCapabilities, ProviderCatalog, ProviderCommand, ProviderDescription,
     ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus,
     SessionContext,
@@ -207,7 +207,7 @@ async fn open(peer: &mut Peer, context: SessionContext) -> Result<String, String
     peer.call(
         "initialize",
         json!({
-            "clientInfo": { "name": "doot", "title": "Doot", "version": env!("CARGO_PKG_VERSION") },
+            "clientInfo": { "name": "pamu", "title": "Pamu", "version": env!("CARGO_PKG_VERSION") },
             "capabilities": { "experimentalApi": true },
         }),
     )

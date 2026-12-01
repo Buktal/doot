@@ -4,7 +4,7 @@
 
 use std::{fs, path::Path};
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, CommandFailureCode, RuntimeError, WORKSPACE_EDIT_MAX_BYTES,
     WORKSPACE_PREVIEW_MAX_BYTES, WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES,
     model::{
@@ -188,7 +188,7 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
         assert!(
             matches!(
                 dir_err,
-                RuntimeError::WorkspaceFile(doot_agent_runtime::WorkspaceFileError::InvalidPath)
+                RuntimeError::WorkspaceFile(pamu_agent_runtime::WorkspaceFileError::InvalidPath)
             ),
             "list_workspace_directory should reject {bad:?} with InvalidWorkspacePath, got {dir_err:?}"
         );
@@ -200,7 +200,7 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
         assert!(
             matches!(
                 preview_err,
-                RuntimeError::WorkspaceFile(doot_agent_runtime::WorkspaceFileError::InvalidPath)
+                RuntimeError::WorkspaceFile(pamu_agent_runtime::WorkspaceFileError::InvalidPath)
             ),
             "read_workspace_file_preview should reject {bad:?} with InvalidWorkspacePath, got {preview_err:?}"
         );
@@ -212,7 +212,7 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
         assert!(
             matches!(
                 resolve_err,
-                RuntimeError::WorkspaceFile(doot_agent_runtime::WorkspaceFileError::InvalidPath)
+                RuntimeError::WorkspaceFile(pamu_agent_runtime::WorkspaceFileError::InvalidPath)
             ),
             "resolve_workspace_entry_path should reject {bad:?} with InvalidWorkspacePath, got {resolve_err:?}"
         );
@@ -244,7 +244,7 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
         .unwrap_err();
     assert!(matches!(
         escaped_preview,
-        RuntimeError::WorkspaceFile(doot_agent_runtime::WorkspaceFileError::InvalidPath)
+        RuntimeError::WorkspaceFile(pamu_agent_runtime::WorkspaceFileError::InvalidPath)
     ));
     let escaped_resolve = runtime
         .resolve_workspace_entry_path(ws.id, "escape_outside/secret.txt".into())
@@ -252,7 +252,7 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
         .unwrap_err();
     assert!(matches!(
         escaped_resolve,
-        RuntimeError::WorkspaceFile(doot_agent_runtime::WorkspaceFileError::InvalidPath)
+        RuntimeError::WorkspaceFile(pamu_agent_runtime::WorkspaceFileError::InvalidPath)
     ));
 }
 
@@ -834,7 +834,7 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
         assert!(
             matches!(
                 err,
-                RuntimeError::WorkspaceFile(doot_agent_runtime::WorkspaceFileError::InvalidPath)
+                RuntimeError::WorkspaceFile(pamu_agent_runtime::WorkspaceFileError::InvalidPath)
             ),
             "write_workspace_file must reject {bad:?} with InvalidWorkspacePath, got {err:?}"
         );
@@ -858,7 +858,7 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
         .unwrap_err();
     assert!(matches!(
         escaped_err,
-        RuntimeError::WorkspaceFile(doot_agent_runtime::WorkspaceFileError::InvalidPath)
+        RuntimeError::WorkspaceFile(pamu_agent_runtime::WorkspaceFileError::InvalidPath)
     ));
     assert_eq!(
         fs::read_to_string(outside.join("secret.txt")).unwrap(),
@@ -884,7 +884,7 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
         assert!(
             matches!(
                 dangling_err,
-                RuntimeError::WorkspaceFile(doot_agent_runtime::WorkspaceFileError::InvalidPath)
+                RuntimeError::WorkspaceFile(pamu_agent_runtime::WorkspaceFileError::InvalidPath)
             ),
             "dangling symlink write must be rejected, got {dangling_err:?}"
         );
@@ -939,7 +939,7 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
         .unwrap_err();
     assert!(matches!(
         over_err,
-        RuntimeError::WorkspaceFile(doot_agent_runtime::WorkspaceFileError::FileTooLarge)
+        RuntimeError::WorkspaceFile(pamu_agent_runtime::WorkspaceFileError::FileTooLarge)
     ));
     assert_eq!(over_err.code(), CommandFailureCode::WorkspaceFileTooLarge);
     assert_eq!(
@@ -1020,7 +1020,7 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
         .unwrap_err();
     assert!(matches!(
         over_bom_err,
-        RuntimeError::WorkspaceFile(doot_agent_runtime::WorkspaceFileError::FileTooLarge)
+        RuntimeError::WorkspaceFile(pamu_agent_runtime::WorkspaceFileError::FileTooLarge)
     ));
     assert_eq!(
         fs::metadata(ws_root.join("src/bom_limit.txt"))

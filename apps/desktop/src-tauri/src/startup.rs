@@ -10,13 +10,13 @@ use std::{
     time::Duration,
 };
 
-use doot_adapters::builtin_adapters;
-use doot_agent_runtime::diagnostics::stage;
-pub use doot_agent_runtime::host_contracts::UiFailure;
-use doot_agent_runtime::host_contracts::{
+use pamu_adapters::builtin_adapters;
+use pamu_agent_runtime::diagnostics::stage;
+pub use pamu_agent_runtime::host_contracts::UiFailure;
+use pamu_agent_runtime::host_contracts::{
     GIT_CHANGED_EVENT, STORAGE_QUOTA_EVENT, WORKSPACE_DIRS_CHANGED_EVENT,
 };
-use doot_agent_runtime::{AgentRuntime, CommandFailureCode, diagnostics};
+use pamu_agent_runtime::{AgentRuntime, CommandFailureCode, diagnostics};
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, path::BaseDirectory,
 };
@@ -68,7 +68,7 @@ impl Startup {
         {
             Ok(_) => Ok(true),
             Err(READY) => Ok(false),
-            Err(_) => Err("Doot 启动失败"),
+            Err(_) => Err("Pamu 启动失败"),
         }
     }
 
@@ -118,7 +118,7 @@ pub fn initialize(app: &AppHandle) {
     std::panic::set_hook(Box::new(|_| {
         diagnostics::failure(stage::HOST, "桌面宿主发生异常");
     }));
-    diagnostics::info(stage::STARTUP, "开始启动 Doot");
+    diagnostics::info(stage::STARTUP, "开始启动 Pamu");
 
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -154,7 +154,7 @@ fn open_storage(app: &AppHandle, run_id: Uuid) -> Result<OpenedStorage, &'static
     let data = app
         .path()
         .app_data_dir()
-        .map_err(|_| "无法确定 Doot 用户数据目录")?;
+        .map_err(|_| "无法确定 Pamu 用户数据目录")?;
     let bridge = app
         .path()
         .resolve("providers/claude-bridge.mjs", BaseDirectory::Resource)
@@ -180,7 +180,7 @@ fn open_storage_at(
     data: &std::path::Path,
     bridge: std::path::PathBuf,
 ) -> Result<OpenedStorage, &'static str> {
-    fs::create_dir_all(data).map_err(|_| "无法创建 Doot 用户数据目录")?;
+    fs::create_dir_all(data).map_err(|_| "无法创建 Pamu 用户数据目录")?;
     let pending_settings = PendingSettings::inspect(data).map_err(|error| error.summary())?;
     let settings_slot = Arc::new(OnceLock::new());
     let secrets = Arc::new(InstanceSecretStore::new(data));
@@ -241,7 +241,7 @@ fn create_main_window(
             FailureNotice {
                 stage: stage::WINDOW,
                 phase: "创建主窗口",
-                summary: "无法创建 Doot 主窗口",
+                summary: "无法创建 Pamu 主窗口",
             },
         );
         return;
@@ -262,7 +262,7 @@ fn create_main_window(
                 FailureNotice {
                     stage: stage::UI,
                     phase: "首屏就绪",
-                    summary: "等待 Doot 首屏就绪超时",
+                    summary: "等待 Pamu 首屏就绪超时",
                 },
             );
         });
@@ -359,7 +359,7 @@ fn build_main_window(
 // Installs the native macOS menu bar (including standard Edit shortcuts) and forwards actions to the main window.
 #[cfg(target_os = "macos")]
 fn install_macos_menu(app: &AppHandle) {
-    use doot_agent_runtime::host_contracts::{MENU_ACTION_EVENT, MenuAction};
+    use pamu_agent_runtime::host_contracts::{MENU_ACTION_EVENT, MenuAction};
     use tauri::{
         Emitter,
         menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
@@ -383,9 +383,9 @@ fn install_macos_menu(app: &AppHandle) {
         window_label,
     ) = if english {
         (
-            "About Doot",
+            "About Pamu",
             "Settings…",
-            "Quit Doot",
+            "Quit Pamu",
             "Edit",
             "View",
             "Toggle Sidebar",
@@ -393,9 +393,9 @@ fn install_macos_menu(app: &AppHandle) {
         )
     } else {
         (
-            "关于 Doot",
+            "关于 Pamu",
             "设置…",
-            "退出 Doot",
+            "退出 Pamu",
             "编辑",
             "视图",
             "切换侧栏",
@@ -448,7 +448,7 @@ fn install_macos_menu(app: &AppHandle) {
     };
     let Ok(app_menu) = Submenu::with_items(
         app,
-        "Doot",
+        "Pamu",
         true,
         &[&about, &sep1, &settings, &sep2, &hide, &quit],
     ) else {
@@ -494,10 +494,10 @@ fn install_macos_menu(app: &AppHandle) {
 pub fn show_host_initialization_failure() -> ! {
     let id = Uuid::new_v4();
     let message =
-        diagnostics::numbered_message("阶段：初始化桌面宿主\n无法初始化 Doot 桌面宿主", id);
+        diagnostics::numbered_message("阶段：初始化桌面宿主\n无法初始化 Pamu 桌面宿主", id);
     eprintln!("{message}");
     rfd::MessageDialog::new()
-        .set_title("Doot 启动失败")
+        .set_title("Pamu 启动失败")
         .set_description(message)
         .set_level(rfd::MessageLevel::Error)
         .show();
@@ -552,7 +552,7 @@ pub fn main_window_ready(main: MainWindow) -> HostResult<()> {
         if let Some(id) = app.state::<LocalLogs>().log_failure_id {
             show_issue(
                 app,
-                "Doot 日志不可用",
+                "Pamu 日志不可用",
                 &FailureNotice {
                     stage: stage::LOGGING,
                     phase: "本地日志",
@@ -571,10 +571,10 @@ pub fn main_window_ready(main: MainWindow) -> HostResult<()> {
 pub fn report_ui_failure(main: MainWindow, kind: UiFailure) -> HostResult<Uuid> {
     let app = main.app_handle();
     let summary = match kind {
-        UiFailure::Render => "Doot 界面渲染失败",
-        UiFailure::Recoverable => "Doot 界面从渲染异常中恢复",
-        UiFailure::Script => "Doot 界面脚本发生异常",
-        UiFailure::UnhandledRejection => "Doot 界面异步操作发生异常",
+        UiFailure::Render => "Pamu 界面渲染失败",
+        UiFailure::Recoverable => "Pamu 界面从渲染异常中恢复",
+        UiFailure::Script => "Pamu 界面脚本发生异常",
+        UiFailure::UnhandledRejection => "Pamu 界面异步操作发生异常",
     };
     if matches!(kind, UiFailure::Render) {
         let notice = FailureNotice {
@@ -586,7 +586,7 @@ pub fn report_ui_failure(main: MainWindow, kind: UiFailure) -> HostResult<Uuid> 
             HostCommandError::host(
                 CommandFailureCode::HostCommandFailed,
                 stage::UI,
-                "Doot 已报告界面失败",
+                "Pamu 已报告界面失败",
             )
         });
     }
@@ -635,9 +635,9 @@ fn fail_once(app: &AppHandle, notice: FailureNotice, startup_only: bool) -> Opti
         let _ = window.hide();
     }
     let title = if previous == READY {
-        "Doot 界面错误"
+        "Pamu 界面错误"
     } else {
-        "Doot 启动失败"
+        "Pamu 启动失败"
     };
     show_issue(app, title, &notice, id, IssueSeverity::Fatal);
     Some(id)
@@ -712,7 +712,7 @@ pub fn on_event(app: &AppHandle, event: RunEvent) {
 mod tests {
     use super::*;
     use crate::settings::{DesktopSettings, SETTINGS_FILE_NAME};
-    use doot_agent_runtime::diagnostics::UNSUPPORTED_DATA_VERSION_SUMMARY;
+    use pamu_agent_runtime::diagnostics::UNSUPPORTED_DATA_VERSION_SUMMARY;
 
     // Patches SQLite's documented 4-byte big-endian user_version field at header offset 60.
     fn write_sqlite_user_version(path: &std::path::Path, version: u32) {

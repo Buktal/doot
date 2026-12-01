@@ -2,7 +2,7 @@
  * Bridges the React lifecycle to the desktop host using startup.rs as the contract source.
  * Only categories cross IPC. Exception messages and stacks stay out of local diagnostics.
  */
-import type { UiFailure } from "@doot/contracts";
+import type { UiFailure } from "@pamu/contracts";
 import { isTauri } from "@tauri-apps/api/core";
 import { invokeHostCommand } from "./tauri/invokeCommand";
 
@@ -13,8 +13,8 @@ export function reportUiFailure(kind: UiFailure): void {
   if (!isTauri() || reported.has(kind)) return;
   reported.add(kind);
   void invokeHostCommand<string>("report_ui_failure", { kind })
-    .then((id) => console.error(`Doot 界面错误编号：${id}`))
-    .catch(() => console.error("Doot 无法向桌面宿主报告界面异常"));
+    .then((id) => console.error(`Pamu 界面错误编号：${id}`))
+    .catch(() => console.error("Pamu 无法向桌面宿主报告界面异常"));
 }
 
 // Captures script and promise failures without forwarding their contents.

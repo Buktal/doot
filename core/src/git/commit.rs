@@ -29,7 +29,7 @@ struct TempIndexDir {
 impl TempIndexDir {
     /// Creates a unique temporary directory under the OS temp root for an isolated Git index.
     fn create() -> Result<Self, RuntimeError> {
-        let path = env::temp_dir().join(format!("doot-git-index-{}", Uuid::new_v4()));
+        let path = env::temp_dir().join(format!("pamu-git-index-{}", Uuid::new_v4()));
         fs::create_dir(&path)?;
         Ok(Self { path })
     }

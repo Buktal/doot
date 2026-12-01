@@ -15,7 +15,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use doot_agent_runtime::model::ProviderStatus;
+use pamu_agent_runtime::model::ProviderStatus;
 use tokio::sync::{Notify, oneshot};
 use uuid::Uuid;
 

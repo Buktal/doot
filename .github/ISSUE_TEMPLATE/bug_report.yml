@@ -9,7 +9,7 @@ body:
     attributes:
       value: |
         Use this form for broken behavior, regressions, crashes, or reliability problems.
-        Feature requests belong in [Discussions](https://github.com/Buktal/Doot/discussions/categories/ideas).
+        Feature requests belong in [Discussions](https://github.com/Buktal/pamu/discussions/categories/ideas).
         Search existing issues first and keep the report focused on one problem.
         Always redact secrets, tokens, and private paths before pasting logs or uploading a redacted `诊断包` (`.zip`).
 
@@ -27,7 +27,7 @@ body:
     id: area
     attributes:
       label: Area
-      description: Which part of Doot is affected?
+      description: Which part of Pamu is affected?
       options:
         - Desktop UI & Shell
         - Thread & Turn Execution
@@ -43,9 +43,9 @@ body:
   - type: input
     id: error_id
     attributes:
-      label: Doot Error ID (Doot 错误编号)
+      label: Pamu Error ID (Pamu 错误编号)
       description: Optional diagnostic ID copied from the Turn Failure Card, Updater Error Banner, startup error dialog, or local logs.
-      placeholder: DOOT-20261128-XXXX
+      placeholder: PAMU-20261128-XXXX
     validations:
       required: false
 
@@ -55,7 +55,7 @@ body:
       label: Steps to reproduce
       description: Provide a minimal, deterministic repro.
       placeholder: |
-        1. Open Doot and select workspace ...
+        1. Open Pamu and select workspace ...
         2. Start a thread with ...
         3. Trigger ...
         4. Observe ...
@@ -74,7 +74,7 @@ body:
     id: actual
     attributes:
       label: Actual behavior
-      placeholder: The turn fails with a Turn Failure Card showing a Doot Error ID and stops streaming.
+      placeholder: The turn fails with a Turn Failure Card showing a Pamu Error ID and stops streaming.
     validations:
       required: true
 
@@ -94,8 +94,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Doot version
-      description: Installed Doot release version, commit SHA, or branch name if known.
+      label: Pamu version
+      description: Installed Pamu release version, commit SHA, or branch name if known.
       placeholder: 0.1.0
 
   - type: input
@@ -116,7 +116,7 @@ body:
     id: attachments
     attributes:
       label: Diagnostic bundle, screenshots, or supporting files
-      description: Drag in the redacted Doot Diagnostic Bundle (`诊断包`, `.zip`), screenshots, short recordings, or log files. Redact secrets before uploading.
+      description: Drag in the redacted Pamu Diagnostic Bundle (`诊断包`, `.zip`), screenshots, short recordings, or log files. Redact secrets before uploading.
     validations:
       required: false
       accept: ".png,.jpg,.jpeg,.gif,.webp,.svg,.mp4,.mov,.webm,.log,.txt,.json,.zip"
@@ -126,4 +126,4 @@ body:
     attributes:
       label: Workaround
       description: If you found a temporary workaround, include it.
-      placeholder: Restarting Doot or re-selecting the Provider instance clears the stuck state.
+      placeholder: Restarting Pamu or re-selecting the Provider instance clears the stuck state.

@@ -38,13 +38,13 @@ describe("DesktopHostRequiredNotice", () => {
 
     const zhHtml = await renderNotice("zh-CN");
     expect(zhHtml).toContain('data-testid="desktop-host-required-notice"');
-    expect(zhHtml).toContain("Doot");
-    expect(zhHtml).toContain("请在 Doot 桌面应用中运行");
+    expect(zhHtml).toContain("Pamu");
+    expect(zhHtml).toContain("请在 Pamu 桌面应用中运行");
     expect(zhHtml).toContain("bun run tauri dev");
 
     const enHtml = await renderNotice("en-US");
     expect(enHtml).toContain('data-testid="desktop-host-required-notice"');
-    expect(enHtml).toContain("Doot");
+    expect(enHtml).toContain("Pamu");
     expect(enHtml).toContain("Desktop App Required");
     expect(enHtml).toContain("bun run tauri dev");
   });

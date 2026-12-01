@@ -1,14 +1,14 @@
 /**
  * Desktop IPC facade for Google Antigravity in-app OAuth login, cancellation, logout,
  * and explicit per-model catalog refresh.
- * Consumes single-source contracts from `@doot/contracts` and delegates through `ShellTransport`.
+ * Consumes single-source contracts from `@pamu/contracts` and delegates through `ShellTransport`.
  */
 import type {
   AntigravityAuthEvent,
   AntigravityLoginStartResult,
   ProviderAuthStatus,
   ProviderCatalogSnapshot,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { tauriShellAdapter } from "./tauri/shellAdapter";
 import { getShellTransportOverride, type ShellTransport } from "./transport";
@@ -29,7 +29,7 @@ function isProviderAuthStatus(value: unknown): value is ProviderAuthStatus {
   return false;
 }
 
-// Runtime type guard validating incoming `doot://antigravity-auth-event` payloads.
+// Runtime type guard validating incoming `pamu://antigravity-auth-event` payloads.
 export function isAntigravityAuthEvent(
   value: unknown,
 ): value is AntigravityAuthEvent {

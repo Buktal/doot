@@ -9,7 +9,7 @@ import type {
   PermissionMode,
   ProviderCapabilities,
   ProviderSettings,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { ComposerActionMenu } from "./ComposerActionMenu";

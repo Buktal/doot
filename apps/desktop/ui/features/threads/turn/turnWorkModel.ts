@@ -3,7 +3,7 @@
  * tool summary extraction, elapsed work duration formatting, and ANSI output box scroll-follow behavior.
  */
 
-import type { ToolKind, Turn, TurnItem } from "@doot/contracts";
+import type { ToolKind, Turn, TurnItem } from "@pamu/contracts";
 import type { TurnItemDetailEntry } from "@/agent/projection";
 
 export type WorkTurnItem = Extract<

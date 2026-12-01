@@ -3,7 +3,7 @@
  * Switches the left rail between workspace mode and settings mode while floating the main sheet.
  */
 import "./App.css";
-import type { Thread } from "@doot/contracts";
+import type { Thread } from "@pamu/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CheckCircle2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";

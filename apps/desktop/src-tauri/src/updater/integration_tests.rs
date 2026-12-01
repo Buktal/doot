@@ -12,12 +12,12 @@ use std::{
     time::Duration,
 };
 
-use doot_agent_runtime::model::{
+use minisign::{KeyPair, PublicKey, PublicKeyBox, SignatureBox};
+use pamu_agent_runtime::model::{
     ActiveTurnSummary, DesktopUpdateErrorContext, DesktopUpdateInstallOutcome,
     DesktopUpdatePackagingKind, DesktopUpdateState, DesktopUpdateStatus, PendingInteractionKind,
     PendingInteractionSummary, RuntimeExitSummary, TurnStatus, UnsavedFileBufferSummary,
 };
-use minisign::{KeyPair, PublicKey, PublicKeyBox, SignatureBox};
 use serde::Deserialize;
 use tauri::Url;
 use tokio::{
@@ -41,23 +41,23 @@ use super::{
 
 /// Encodes raw bytes into standard RFC 4648 base64 (matching Tauri v2 updater manifest encoding).
 fn encode_base64(input: &[u8]) -> String {
-    doot_provider_api::util::encode_base64(input)
+    pamu_provider_api::util::encode_base64(input)
 }
 
 /// Decodes standard RFC 4648 base64 strings used by Tauri v2 `pubkey` and `.sig` fields.
 pub(crate) fn decode_base64_for_test(input: &str) -> Result<Vec<u8>, String> {
-    doot_provider_api::util::decode_base64(input)
+    pamu_provider_api::util::decode_base64(input)
 }
 
 /// Signs arbitrary artifact bytes with a minisign Ed25519 keypair and returns Tauri's base64 `.sig` value.
 fn sign_artifact_base64(keypair: &KeyPair, version: &str, bytes: &[u8]) -> String {
-    let trusted_comment = format!("timestamp:1700000000\tfile:doot-update.bin\tversion:{version}");
+    let trusted_comment = format!("timestamp:1700000000\tfile:pamu-update.bin\tversion:{version}");
     let sig_box = minisign::sign(
         Some(&keypair.pk),
         &keypair.sk,
         Cursor::new(bytes),
         Some(&trusted_comment),
-        Some("untrusted comment: signature from Doot test signer"),
+        Some("untrusted comment: signature from Pamu test signer"),
     )
     .unwrap();
     encode_base64(sig_box.to_string().as_bytes())
@@ -564,7 +564,7 @@ async fn signed_loopback_update_completes_and_enforces_safe_exit_barrier() {
         pending_interactions: Vec::new(),
         unsaved_files: vec![UnsavedFileBufferSummary {
             workspace_id: Uuid::new_v4(),
-            workspace_name: Some("Doot".into()),
+            workspace_name: Some("Pamu".into()),
             relative_path: "src/lib.rs".into(),
             has_conflict: false,
             missing_on_disk: false,
@@ -664,7 +664,7 @@ async fn interrupted_download_and_http_500_return_retryable_state_and_recover() 
         DesktopUpdateStatus::Available
     );
 
-    // Attempt 1: mid-stream TCP drop -> retryable Available + Download context + Doot Error ID.
+    // Attempt 1: mid-stream TCP drop -> retryable Available + Download context + Pamu Error ID.
     let after_drop = service.download_update().await;
     assert_eq!(after_drop.status, DesktopUpdateStatus::Available);
     assert_eq!(
@@ -675,7 +675,7 @@ async fn interrupted_download_and_http_500_return_retryable_state_and_recover() 
     assert!(after_drop.can_retry);
     assert_eq!(after_drop.downloaded_version, None);
 
-    // Attempt 2: HTTP 500 -> still retryable Available + Download context + new Doot Error ID.
+    // Attempt 2: HTTP 500 -> still retryable Available + Download context + new Pamu Error ID.
     let after_500 = service.download_update().await;
     assert_eq!(after_500.status, DesktopUpdateStatus::Available);
     assert_eq!(
@@ -921,7 +921,7 @@ async fn rejects_downgrades_recovers_on_install_failure_and_supports_deb_check_o
     assert_eq!(deb_check.packaging_kind, DesktopUpdatePackagingKind::Deb);
     assert_eq!(
         deb_check.download_url.as_deref(),
-        Some("https://github.com/Buktal/Doot/releases/tag/v0.2.0")
+        Some("https://github.com/Buktal/pamu/releases/tag/v0.2.0")
     );
     let deb_download = deb_service.download_update().await;
     assert_eq!(deb_download.status, DesktopUpdateStatus::Available);
@@ -1034,7 +1034,7 @@ async fn enforces_exact_and_over_limit_payload_bounds_and_rejects_insecure_endpo
     assert!(insecure_check.error_id.is_some());
     assert!(insecure_check.can_retry);
 
-    // 4. Non-loopback plaintext HTTP DOOT_UPDATE_ENDPOINT disables updater cleanly with traceable error.
+    // 4. Non-loopback plaintext HTTP PAMU_UPDATE_ENDPOINT disables updater cleanly with traceable error.
     let err = resolve_endpoint_from_raw(Some("http://updates.example.com/latest.json"))
         .expect_err("non-loopback plaintext HTTP endpoint must be rejected");
     assert_eq!(err, EndpointValidationError::InsecureOrUnsupportedScheme);
@@ -1046,7 +1046,7 @@ async fn enforces_exact_and_over_limit_payload_bounds_and_rejects_insecure_endpo
         },
         None,
         Some(err.summary().to_string()),
-        Some("DOOT-ENDPOINT-001".to_string()),
+        Some("PAMU-ENDPOINT-001".to_string()),
         transport.clone(),
         hooks.clone(),
     );

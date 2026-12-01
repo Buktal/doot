@@ -2,7 +2,7 @@
  * Displays persisted workspace, provider, CLI path, and native session bindings when a thread has no turns yet.
  */
 
-import type { Thread } from "@doot/contracts";
+import type { Thread } from "@pamu/contracts";
 import { FolderOpen, Link2, Terminal } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";

@@ -12,7 +12,7 @@ import {
   type WorkspaceFilePreview,
   type WorkspaceFileWriteResult,
   type WriteWorkspaceFileRequest,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { CommandFailure } from "@/agent/errors";
 import {
   MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE,
@@ -125,12 +125,12 @@ describe("fileEditorStore — multi-file tabs, collapsible tree, and capacity up
 
     await store.getState().openFileTab({
       workspaceId: "ws-1",
-      workspaceName: "Doot",
+      workspaceName: "Pamu",
       relativePath: "src/a.ts",
     });
     await store.getState().openFileTab({
       workspaceId: "ws-1",
-      workspaceName: "Doot",
+      workspaceName: "Pamu",
       relativePath: "src/b.ts",
     });
     await store.getState().openFileTab({
@@ -537,12 +537,12 @@ describe("fileEditorStore — ordered save queue, discard, exit edit, and failur
     const store = createWorkspaceFileEditorStore(transport);
     await store.getState().openFileTab({
       workspaceId: "ws-seam",
-      workspaceName: "Doot",
+      workspaceName: "Pamu",
       relativePath: "src/clean.ts",
     });
     await store.getState().openFileTab({
       workspaceId: "ws-seam",
-      workspaceName: "Doot",
+      workspaceName: "Pamu",
       relativePath: "src/conflict.ts",
     });
 
@@ -577,7 +577,7 @@ describe("fileEditorStore — ordered save queue, discard, exit edit, and failur
     expect(summaries).toEqual([
       {
         workspaceId: "ws-seam",
-        workspaceName: "Doot",
+        workspaceName: "Pamu",
         relativePath: "src/conflict.ts",
         hasConflict: true,
         missingOnDisk: false,

@@ -8,7 +8,7 @@ import {
   AUTO_UPDATE_STARTUP_DELAY_MS,
   type DesktopUpdateState,
   type RuntimeExitSummary,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   createEventChannel,
   installTestTransports,
@@ -134,7 +134,7 @@ describe("useUpdaterStore lifecycle and safe-exit install flow", () => {
         availableVersion: "0.2.0",
         downloadedVersion: "0.2.0",
         errorContext: "install",
-        errorId: "DOOT-UPD-99",
+        errorId: "PAMU-UPD-99",
         canRetry: true,
       }),
     );
@@ -228,7 +228,7 @@ describe("useUpdaterStore lifecycle and safe-exit install flow", () => {
       downloadedVersion: "0.2.0",
       message: "Installer launch failed",
       errorContext: "install",
-      errorId: "DOOT-ERR-404",
+      errorId: "PAMU-ERR-404",
       canRetry: true,
     });
     installTestTransports({
@@ -244,7 +244,7 @@ describe("useUpdaterStore lifecycle and safe-exit install flow", () => {
       .getState()
       .installUpdateAndRestart(true);
     expect(outcome.kind).toBe("failed");
-    expect(useUpdaterStore.getState().state.errorId).toBe("DOOT-ERR-404");
+    expect(useUpdaterStore.getState().state.errorId).toBe("PAMU-ERR-404");
     expect(useUpdaterStore.getState().state.canRetry).toBe(true);
     expect(useUpdaterStore.getState().pendingInstallConfirmation).toBeNull();
   });
@@ -465,10 +465,10 @@ describe("updaterFormat helpers", () => {
           inAppUpdateSupported: false,
           packagingKind: "deb",
           downloadUrl:
-            "https://github.com/Buktal/Doot/releases/download/v0.2.0/Doot_0.2.0_amd64.AppImage",
+            "https://github.com/Buktal/pamu/releases/download/v0.2.0/Pamu_0.2.0_amd64.AppImage",
         }),
       ),
-    ).toBe("https://github.com/Buktal/Doot/releases/tag/v0.2.0");
+    ).toBe("https://github.com/Buktal/pamu/releases/tag/v0.2.0");
   });
 
   test("clears frontend exitSettling lock when update install fails and recovers", async () => {
@@ -498,7 +498,7 @@ describe("updaterFormat helpers", () => {
         inAppUpdateSupported: true,
         packagingKind: "nsis",
         errorContext: "install",
-        errorId: "DOOT-INST-404",
+        errorId: "PAMU-INST-404",
         message: "Installer failed to launch",
         canRetry: true,
       }),

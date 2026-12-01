@@ -1,6 +1,6 @@
 # AI 编码客户端前端依赖调研
 
-调研对象为三个桌面 AI 编码客户端的渲染层依赖：ZCode（闭源，`@zcode/desktop` 3.18.2，本地 `D:\Software\ZCode\resources\app.asar`）、T3 Code（开源，基线 `6ef2c05410b43a06eea6493a0dc66c1c92f5592f`）、Kettu（开源，基线 `63a7d8d14d4cdc86e07f10452ae67e813a2512aa`，本地克隆 `D:\GitHub\Kettu`）。三家均为 Electron + React 19，样式全部落在 Tailwind CSS v4；Doot（Tauri + React）可直接平移的是渲染层选型，主进程依赖（node-pty、ssh2 等）需换 Rust 等价物，不在本文范围。
+调研对象为三个桌面 AI 编码客户端的渲染层依赖：ZCode（闭源，`@zcode/desktop` 3.18.2，本地 `D:\Software\ZCode\resources\app.asar`）、T3 Code（开源，基线 `6ef2c05410b43a06eea6493a0dc66c1c92f5592f`）、Kettu（开源，基线 `63a7d8d14d4cdc86e07f10452ae67e813a2512aa`，本地克隆 `D:\GitHub\Kettu`）。三家均为 Electron + React 19，样式全部落在 Tailwind CSS v4；Pamu（Tauri + React）可直接平移的是渲染层选型，主进程依赖（node-pty、ssh2 等）需换 Rust 等价物，不在本文范围。
 
 ## 取证方式与局限
 
@@ -115,13 +115,13 @@ Kettu 对上游打 5 个补丁，其中 3 个是前端行为修正，体现"组�
 
 公约数只有四项：React 19、Tailwind v4、zustand 5、@pierre/diffs。其余维度三家分歧显著，且差异与产品形态相关：ZCode 是全功能套件（图表、动效、文档预览全量引入，同一维度多库并存）；T3 是多端产品（web/mobile/marketing 分包，UI 层刻意克制，终端性能不满足于 xterm 而自研）；Kettu 是单平台工作台（依赖面最小，组件靠 shadcn 生成 + 补丁定制，唯一完整落地 i18n）。
 
-## 对 Doot 的选型参考
+## 对 Pamu 的选型参考
 
-- **组件基元与工作流。** 三家都是"无头基元 + Tailwind v4 + cva/tailwind-merge"，基元在 Radix 与 Base UI 间对半。Doot 走 shadcn 工作流时，Kettu 是唯一完整样板：`base-nova` 样式 + `@shadcn/react` 运行时（message-scroller 是现成的聊天流滚动组件，其"向上滚动不吸附"修正说明这类组件仍需产品级调校）+ 私有 registry 的分发方式。基元选 Base UI 与该工作流对齐；选 Radix 则获得更成熟的多组件生态，但偏离 shadcn 当前默认方向。
-- **Markdown 渲染。** streamdown + @streamdown/cjk 已被 ZCode 与 Kettu 双验证（流式优先、CJK 友好），是 Doot 中文优先场景的直接结论；ZCode 在其上再叠 micromark-extension-cjk-friendly 处理中文排版细节，Kettu 用补丁关闭逐词级联动画——两者都说明流式动画与中文断行需要按产品调校，选 streamdown 的成本包含这部分。T3 的反例：自组 react-markdown 管线后，为服务端与渲染一致性强行锁 parser 版本，维护面更大。
-- **状态管理。** zustand 5 是唯一公约数，Doot 单轨 zustand 即可；ZCode 的 zustand + Redux Toolkit 并存是演进包袱的实证，T3 的 Effect Atom 强绑定 Effect 全栈，均不适合 Doot 借鉴。
-- **diff 与终端。** @pierre/diffs 三家全用，是事实标准，Doot 直接采用。终端起步用 @xterm/xterm + addon-webgl（Kettu 的当代组合；ZCode 尚在 xterm 5）；T3 自研 ghostty WASM 证明 xterm 存在性能/字体渲染天花板，但其成本（维护 Zig 工具链与 C ABI 绑定）远超 Doot 当前阶段，仅作为长期天花板参照。
-- **按需引入维度。** 图表、动效、文档预览、富文本输入框四项三家无共识：T3 无动效库与图表库仍成型，ZCode 同维度四套图表并存是反面教材。Doot 不预引入；出现需求时再按单一库选型（图表若出现，按"一个成熟库"原则选一家）。输入框编辑器按用途分化：聊天 composer 选 TipTap 3（T3）或 Lexical（ZCode），代码/diff 内联编辑选 CodeMirror 6（Kettu，也是三家中唯一的代码编辑器用途）。
+- **组件基元与工作流。** 三家都是"无头基元 + Tailwind v4 + cva/tailwind-merge"，基元在 Radix 与 Base UI 间对半。Pamu 走 shadcn 工作流时，Kettu 是唯一完整样板：`base-nova` 样式 + `@shadcn/react` 运行时（message-scroller 是现成的聊天流滚动组件，其"向上滚动不吸附"修正说明这类组件仍需产品级调校）+ 私有 registry 的分发方式。基元选 Base UI 与该工作流对齐；选 Radix 则获得更成熟的多组件生态，但偏离 shadcn 当前默认方向。
+- **Markdown 渲染。** streamdown + @streamdown/cjk 已被 ZCode 与 Kettu 双验证（流式优先、CJK 友好），是 Pamu 中文优先场景的直接结论；ZCode 在其上再叠 micromark-extension-cjk-friendly 处理中文排版细节，Kettu 用补丁关闭逐词级联动画——两者都说明流式动画与中文断行需要按产品调校，选 streamdown 的成本包含这部分。T3 的反例：自组 react-markdown 管线后，为服务端与渲染一致性强行锁 parser 版本，维护面更大。
+- **状态管理。** zustand 5 是唯一公约数，Pamu 单轨 zustand 即可；ZCode 的 zustand + Redux Toolkit 并存是演进包袱的实证，T3 的 Effect Atom 强绑定 Effect 全栈，均不适合 Pamu 借鉴。
+- **diff 与终端。** @pierre/diffs 三家全用，是事实标准，Pamu 直接采用。终端起步用 @xterm/xterm + addon-webgl（Kettu 的当代组合；ZCode 尚在 xterm 5）；T3 自研 ghostty WASM 证明 xterm 存在性能/字体渲染天花板，但其成本（维护 Zig 工具链与 C ABI 绑定）远超 Pamu 当前阶段，仅作为长期天花板参照。
+- **按需引入维度。** 图表、动效、文档预览、富文本输入框四项三家无共识：T3 无动效库与图表库仍成型，ZCode 同维度四套图表并存是反面教材。Pamu 不预引入；出现需求时再按单一库选型（图表若出现，按"一个成熟库"原则选一家）。输入框编辑器按用途分化：聊天 composer 选 TipTap 3（T3）或 Lexical（ZCode），代码/diff 内联编辑选 CodeMirror 6（Kettu，也是三家中唯一的代码编辑器用途）。
 - **i18n。** 中文单语言起步可不引框架（ZCode 无 i18n 框架）；计划出海再在 i18next（Kettu，成熟生态）与 gt（T3，AI 翻译工作流）间选择，二者的切换成本主要在文案管理流程，不在渲染层。
 
 [t3-web]: https://github.com/pingdotgg/t3code/blob/6ef2c05410b43a06eea6493a0dc66c1c92f5592f/apps/web/package.json

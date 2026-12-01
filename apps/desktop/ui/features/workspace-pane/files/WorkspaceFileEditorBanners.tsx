@@ -2,10 +2,10 @@
  * Inline semantic status banners for the workspace file editor pane:
  * - Capacity & dirty-buffer budget notice (`16 tabs` all-dirty / `16 MiB` budget exceeded)
  * - Over-2 MiB read-only info banner with explicit external-app open CTA (`2 MiB < size <= 8 MiB`)
- * - Recoverable save failure banner displaying sanitized copy, traceable Doot Error ID, and Retry CTA
+ * - Recoverable save failure banner displaying sanitized copy, traceable Pamu Error ID, and Retry CTA
  */
 
-import { WORKSPACE_EDIT_MAX_BYTES } from "@doot/contracts";
+import { WORKSPACE_EDIT_MAX_BYTES } from "@pamu/contracts";
 import {
   AlertCircle,
   AlertTriangle,
@@ -117,7 +117,7 @@ export function WorkspaceFileOverEditLimitBanner({
   );
 }
 
-// Renders a recoverable save failure banner with sanitized detail, traceable Doot Error ID, and Retry button.
+// Renders a recoverable save failure banner with sanitized detail, traceable Pamu Error ID, and Retry button.
 export function WorkspaceFileSaveErrorBanner({
   error,
   saving,

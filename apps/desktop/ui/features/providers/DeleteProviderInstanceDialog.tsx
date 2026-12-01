@@ -3,7 +3,7 @@
  * Clearly communicates that stored secrets are removed while bound conversation history remains readable.
  */
 
-import type { ProviderInstanceConfig } from "@doot/contracts";
+import type { ProviderInstanceConfig } from "@pamu/contracts";
 import { AlertTriangle } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";

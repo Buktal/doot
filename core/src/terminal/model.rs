@@ -1,5 +1,5 @@
 //! Terminal session contracts, capacity upper bounds, policy configuration, and stream event DTOs
-//! exported to `@doot/contracts` via `ts-rs`.
+//! exported to `@pamu/contracts` via `ts-rs`.
 
 use std::time::Duration;
 
@@ -43,7 +43,7 @@ pub const TERMINAL_MICRO_BATCH_MAX_BYTES: usize = 32 * 1024;
 pub const TERMINAL_STOP_GRACE_MS: u64 = 2_000;
 
 /// Environment variable overriding desktop settings and platform auto-detection for the default shell.
-pub const TERMINAL_SHELL_ENV_VAR: &str = "DOOT_TERMINAL_SHELL";
+pub const TERMINAL_SHELL_ENV_VAR: &str = "PAMU_TERMINAL_SHELL";
 
 /// Maximum permitted character length for `terminalShell` in desktop settings.
 /// Mirrored in `apps/desktop/ui/agent/runtimeConstants.ts`.

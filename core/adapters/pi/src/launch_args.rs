@@ -1,12 +1,12 @@
 //! Pi custom launch argument tokenizer, reserved-flag validator, and subprocess environment helper.
-//! Prevents user-configured `launch_args` from overriding Doot-managed RPC transport, approval
+//! Prevents user-configured `launch_args` from overriding Pamu-managed RPC transport, approval
 //! extension injection, or session binding while forwarding safe Pi CLI options.
 
 use tokio::process::Command;
 
-use doot_provider_api::{PiInstanceConfig, ProviderDriverConfig, ProviderSettings};
+use pamu_provider_api::{PiInstanceConfig, ProviderDriverConfig, ProviderSettings};
 
-/// Reserved flags controlled exclusively by Doot's RPC lifecycle, extension bridge, or session binding.
+/// Reserved flags controlled exclusively by Pamu's RPC lifecycle, extension bridge, or session binding.
 const RESERVED_FLAGS: &[&str] = &[
     "--continue",
     "-c",
@@ -109,7 +109,7 @@ pub(crate) fn resolve_launch_args(raw: &str) -> Result<Vec<String>, String> {
         let arg = &args[index];
         if let Some(reserved) = match_reserved_flag(arg) {
             return Err(format!(
-                "Pi launch argument '{reserved}' is reserved by Doot and cannot be overridden."
+                "Pi launch argument '{reserved}' is reserved by Pamu and cannot be overridden."
             ));
         }
         if arg == "--" {
@@ -145,7 +145,7 @@ pub(crate) fn resolve_launch_args(raw: &str) -> Result<Vec<String>, String> {
         }
         if arg.starts_with('-') {
             return Err(format!(
-                "Pi launch argument '{arg}' is not supported by Doot."
+                "Pi launch argument '{arg}' is not supported by Pamu."
             ));
         }
         return Err(format!(

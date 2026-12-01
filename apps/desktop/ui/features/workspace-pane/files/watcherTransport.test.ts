@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type {
   WorkspaceDirectoriesChangedEvent,
   WorkspaceReference,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   onWorkspaceDirectoriesChanged,
   watchWorkspaceDirectories,

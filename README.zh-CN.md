@@ -1,16 +1,16 @@
 <p align="center">
-  <img src="./apps/desktop/src-tauri/icons/128x128@2x.png" width="80" height="80" alt="Doot logo" />
+  <img src="./apps/desktop/src-tauri/icons/128x128@2x.png" width="80" height="80" alt="Pamu logo" />
 </p>
 
-<h1 align="center">Doot</h1>
+<h1 align="center">Pamu</h1>
 
 <p align="center">本地优先的桌面端 AI 编程 Agent 工作台。</p>
 
 <p align="center">
-  <a href="https://github.com/Buktal/Doot/releases/latest"><strong>下载预览版</strong></a> ·
+  <a href="https://github.com/Buktal/pamu/releases/latest"><strong>下载预览版</strong></a> ·
   <a href="./docs/user/install.md">安装与排障指南</a> ·
-  <a href="https://github.com/Buktal/Doot/discussions/categories/ideas">功能建议</a> ·
-  <a href="https://github.com/Buktal/Doot/issues/new?template=bug_report.yml">遇错反馈</a> ·
+  <a href="https://github.com/Buktal/pamu/discussions/categories/ideas">功能建议</a> ·
+  <a href="https://github.com/Buktal/pamu/issues/new?template=bug_report.yml">遇错反馈</a> ·
   <a href="./docs/README.md">技术文档</a>
 </p>
 
@@ -18,9 +18,9 @@
   <a href="./README.md">English</a> · <strong>简体中文</strong>
 </p>
 
-> **Early Preview 早期预览版** — Doot 仍在向 1.0 持续演进。当前预览包已启用 Tauri v2 Ed25519 应用内更新验签，商业 OS 代码签名证书尚未开启；下载校验与首次运行放行步骤请见 [安装、Provider 配置与排障指南](./docs/user/install.md)。
+> **Early Preview 早期预览版** — Pamu 仍在向 1.0 持续演进。当前预览包已启用 Tauri v2 Ed25519 应用内更新验签，商业 OS 代码签名证书尚未开启；下载校验与首次运行放行步骤请见 [安装、Provider 配置与排障指南](./docs/user/install.md)。
 
-Doot 基于 Tauri 与 Rust 构建，通过统一、克制的本地桌面界面驱动你本机已安装的编程 Agent。
+Pamu 基于 Tauri 与 Rust 构建，通过统一、克制的本地桌面界面驱动你本机已安装的编程 Agent。
 
 内置支持 **Claude Code**、**Codex**、**Google Antigravity**、**OpenCode 2.x**、**Pi** 五家精装 Provider，并支持任意符合 **[ACP](https://agentclientprotocol.com/)（Agent Client Protocol）** 协议的本地自定义命令。
 
@@ -37,7 +37,7 @@ Doot 基于 Tauri 与 Rust 构建，通过统一、克制的本地桌面界面�
 
 ## 下载与安装
 
-前往 [GitHub Releases](https://github.com/Buktal/Doot/releases/latest) 下载对应平台的早期预览安装包：
+前往 [GitHub Releases](https://github.com/Buktal/pamu/releases/latest) 下载对应平台的早期预览安装包：
 
 | 平台                           | 安装包格式                         | 自动更新支持                                        |
 | ------------------------------ | ---------------------------------- | --------------------------------------------------- |
@@ -60,8 +60,8 @@ Doot 基于 Tauri 与 Rust 构建，通过统一、克制的本地桌面界面�
 
 ## 反馈与社区
 
-- **遇错反馈**：通过 [GitHub 遇错反馈表单](https://github.com/Buktal/Doot/issues/new?template=bug_report.yml) 提交（也可在客户端顶栏「帮助 → 报告问题」或失败卡片直接打开预填表单）。附上 **Doot 错误编号** 与导出的脱敏 **诊断包**（`.zip`）可大幅加快定位。
-- **功能建议**：在 [GitHub Discussions（Ideas）](https://github.com/Buktal/Doot/discussions/categories/ideas) 提出想法或改进建议。
+- **遇错反馈**：通过 [GitHub 遇错反馈表单](https://github.com/Buktal/pamu/issues/new?template=bug_report.yml) 提交（也可在客户端顶栏「帮助 → 报告问题」或失败卡片直接打开预填表单）。附上 **Pamu 错误编号** 与导出的脱敏 **诊断包**（`.zip`）可大幅加快定位。
+- **功能建议**：在 [GitHub Discussions（Ideas）](https://github.com/Buktal/pamu/discussions/categories/ideas) 提出想法或改进建议。
 
 ## 本地开发
 
@@ -94,7 +94,7 @@ bun run lint
 bun run build
 ```
 
-- 真实 Claude CLI 端到端测试默认忽略，需手动执行：`cargo test -p doot-adapter-claude -- --ignored`。
+- 真实 Claude CLI 端到端测试默认忽略，需手动执行：`cargo test -p pamu-adapter-claude -- --ignored`。
 - 本机打包可在仓库根执行 `bun install --frozen-lockfile && bun run tauri build`；发布、签名与坏版本撤回运维流程见 [发布、代码签名与坏版本撤回手册](./docs/operations/release-and-signing.md)。
 
 ## 文档

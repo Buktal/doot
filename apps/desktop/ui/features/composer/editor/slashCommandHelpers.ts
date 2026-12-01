@@ -3,7 +3,7 @@
  * fuzzy match ranking, and history/programmatic update suppression helpers.
  * Guarantees local UI commands (`/model`, `/mode`) never shadow provider-native commands.
  */
-import type { SlashCommandInfo, SlashCommandSource } from "@doot/contracts";
+import type { SlashCommandInfo, SlashCommandSource } from "@pamu/contracts";
 import type {
   ActiveComposerTokenSnapshot,
   ActiveComposerTrigger,
@@ -29,8 +29,8 @@ export interface LocalSlashDescriptions {
 const PROMPT_START_SLASH_RE = /^([/、])([^\s/]*)$/;
 
 const SUPPRESSED_UPDATE_TAGS = new Set<string>([
-  "doot-composer-programmatic",
-  "doot-composer-history",
+  "pamu-composer-programmatic",
+  "pamu-composer-history",
   "historic",
   "history-merge",
 ]);

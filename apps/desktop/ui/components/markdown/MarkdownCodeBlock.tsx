@@ -225,7 +225,7 @@ export function MarkdownCodeBlock({
       <pre
         ref={preRef}
         className={cn(
-          "doot-code-body m-0 px-3.5 py-3 font-mono text-foreground",
+          "pamu-code-body m-0 px-3.5 py-3 font-mono text-foreground",
           wrapped
             ? "overflow-x-hidden whitespace-pre-wrap break-words"
             : "overflow-x-auto whitespace-pre",

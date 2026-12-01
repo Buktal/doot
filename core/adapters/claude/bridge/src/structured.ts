@@ -9,7 +9,7 @@ import type {
   SDKUserMessage,
   SDKUserMessageReplay,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { ToolCallStatus, ToolKind } from "@doot/contracts";
+import type { ToolCallStatus, ToolKind } from "@pamu/contracts";
 import {
   asRecord,
   classifyToolKind,

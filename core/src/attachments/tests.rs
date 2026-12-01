@@ -1,6 +1,6 @@
 //! Unit tests for `AttachmentManager` resource upper bounds and scope cleanup.
 
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderCapabilities, TurnAttachmentDelivery, TurnAttachmentMeta, TurnAttachmentSource,
 };
 use uuid::Uuid;

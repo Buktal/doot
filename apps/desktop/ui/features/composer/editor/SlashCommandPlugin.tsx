@@ -5,8 +5,8 @@
  * inserts atomic `SlashCommandNode` + space for provider-native commands without shadowing native names.
  */
 
-import type { ProviderSettings } from "@doot/contracts";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
+import type { ProviderSettings } from "@pamu/contracts";
 import {
   $createTextNode,
   $getRoot,

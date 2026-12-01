@@ -11,8 +11,8 @@ use std::{
 use serde_json::Value;
 use tokio::time::timeout;
 
-use doot_adapter_support::process;
-use doot_provider_api::{
+use pamu_adapter_support::process;
+use pamu_provider_api::{
     ProviderAuthStatus, ProviderDiagnosticItem, ProviderDiagnosticSeverity, ProviderSettings,
     ProviderStatus,
 };

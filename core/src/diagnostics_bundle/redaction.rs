@@ -247,7 +247,7 @@ fn extract_non_generic_username(normalized_home: &str) -> Option<String> {
         .filter(|value| value.len() >= 3)?;
     if matches!(
         segment.to_ascii_lowercase().as_str(),
-        "root" | "user" | "users" | "admin" | "home" | "tmp" | "temp" | "var" | "app" | "doot"
+        "root" | "user" | "users" | "admin" | "home" | "tmp" | "temp" | "var" | "app" | "pamu"
     ) {
         return None;
     }

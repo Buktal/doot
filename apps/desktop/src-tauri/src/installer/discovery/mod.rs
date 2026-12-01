@@ -12,7 +12,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use doot_adapter_support::process;
+use pamu_adapter_support::process;
 
 use super::{
     channels::{CommandSpec, TargetPlatform, install_channel_label, parent_dir_str},

@@ -13,10 +13,10 @@ use std::{
 
 use crate::fs_atomic::rename_with_retry;
 
-pub use doot_agent_runtime::host_contracts::{
+pub use pamu_agent_runtime::host_contracts::{
     CURRENT_SETTINGS_VERSION, DesktopSettings, LanguagePreference, ThemePreference, WindowState,
 };
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     diagnostics::{self, UNSUPPORTED_DATA_VERSION_SUMMARY, stage},
     host_contracts::settings::default_auto_check_updates,
     is_valid_terminal_shell,
@@ -28,7 +28,7 @@ use doot_agent_runtime::{
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-/// Filename for desktop shell preferences inside the Doot user data directory.
+/// Filename for desktop shell preferences inside the Pamu user data directory.
 pub const SETTINGS_FILE_NAME: &str = "settings.json";
 
 const CORRUPT_PREFIX: &str = "settings.json.corrupt-";
@@ -47,16 +47,16 @@ pub enum SettingsError {
 
 impl SettingsError {
     /// Maps this settings failure exhaustively to its stable `CommandFailureCode`.
-    pub const fn code(&self) -> doot_agent_runtime::CommandFailureCode {
+    pub const fn code(&self) -> pamu_agent_runtime::CommandFailureCode {
         match self {
             Self::UnsupportedVersion => {
-                doot_agent_runtime::CommandFailureCode::UnsupportedDataVersion
+                pamu_agent_runtime::CommandFailureCode::UnsupportedDataVersion
             }
             Self::InstanceLimitReached => {
-                doot_agent_runtime::CommandFailureCode::ProviderInstanceLimitReached
+                pamu_agent_runtime::CommandFailureCode::ProviderInstanceLimitReached
             }
-            Self::InvalidSettings => doot_agent_runtime::CommandFailureCode::InvalidSettings,
-            Self::Io => doot_agent_runtime::CommandFailureCode::SettingsIoError,
+            Self::InvalidSettings => pamu_agent_runtime::CommandFailureCode::InvalidSettings,
+            Self::Io => pamu_agent_runtime::CommandFailureCode::SettingsIoError,
         }
     }
 
@@ -65,8 +65,8 @@ impl SettingsError {
         match self {
             Self::UnsupportedVersion => UNSUPPORTED_DATA_VERSION_SUMMARY,
             Self::InstanceLimitReached => "Provider 实例数量已达上限（最多 64 个）",
-            Self::InvalidSettings => "Doot 设置内容无效",
-            Self::Io => "无法读写 Doot 设置文件",
+            Self::InvalidSettings => "Pamu 设置内容无效",
+            Self::Io => "无法读写 Pamu 设置文件",
         }
     }
 }
@@ -394,7 +394,7 @@ fn write_atomic(path: &Path, settings: &DesktopSettings) -> Result<(), SettingsE
 
 #[cfg(test)]
 mod tests {
-    use doot_agent_runtime::model::{
+    use pamu_agent_runtime::model::{
         AcpInstanceConfig, AcpSourceKind, ClaudeInstanceConfig, ProviderAccentColor,
         ProviderDriverConfig, ProviderDriverKind, ProviderInstanceConfig,
     };
@@ -679,7 +679,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = SettingsStore::load(dir.path()).unwrap();
 
-        let exact = "a".repeat(doot_agent_runtime::MAX_TERMINAL_SHELL_CHARS);
+        let exact = "a".repeat(pamu_agent_runtime::MAX_TERMINAL_SHELL_CHARS);
         let saved = store
             .update(|settings| {
                 settings.terminal_shell = Some(exact.clone());
@@ -699,7 +699,7 @@ mod tests {
             "pwsh\0.exe".to_string(),
             "pwsh\n.exe".to_string(),
             "pwsh\r.exe".to_string(),
-            "a".repeat(doot_agent_runtime::MAX_TERMINAL_SHELL_CHARS + 1),
+            "a".repeat(pamu_agent_runtime::MAX_TERMINAL_SHELL_CHARS + 1),
         ] {
             let err = store
                 .update(|settings| {

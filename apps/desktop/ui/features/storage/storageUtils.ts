@@ -1,12 +1,12 @@
 /**
  * Pure formatting and classification helpers for local history storage quota UI.
- * Consumes single-source thresholds from `@doot/contracts` and structured `CommandFailureCode` checks.
+ * Consumes single-source thresholds from `@pamu/contracts` and structured `CommandFailureCode` checks.
  */
 import {
   DEFAULT_HISTORY_QUOTA_BYTES,
   DEFAULT_WARNING_THRESHOLD_PERCENT,
   type StorageQuotaStatus,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { hasCommandFailureCode } from "@/agent/errors";
 
 export { DEFAULT_HISTORY_QUOTA_BYTES, DEFAULT_WARNING_THRESHOLD_PERCENT };

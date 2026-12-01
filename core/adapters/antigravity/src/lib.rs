@@ -15,13 +15,13 @@ pub mod version_cache;
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use doot_adapter_support::process;
-use doot_provider_api::{
+use pamu_adapter_support::process;
+use pamu_provider_api::{
     PermissionMode, ProviderCapabilities, ProviderCatalog, ProviderFuture, ProviderSettings,
     ProviderStatus,
 };
 
-use doot_adapter_acp::{
+use pamu_adapter_acp::{
     AcpAdapter,
     flavor::{
         ACP_MAX_INLINE_IMAGE_BYTES, ACP_MAX_INLINE_TOTAL_BYTES, AcpFlavor, ResolvedAcpCommand,
@@ -159,7 +159,7 @@ impl AcpFlavor for AntigravityFlavor {
         let _ = profile::save_runtime_modes(&profile_dir, auth_method, modes);
     }
 
-    /// Maps Doot's permission mode to a safe `agy` ACP session mode while enforcing writes client-side.
+    /// Maps Pamu's permission mode to a safe `agy` ACP session mode while enforcing writes client-side.
     fn preferred_acp_session_mode(
         &self,
         settings: &ProviderSettings,
@@ -168,7 +168,7 @@ impl AcpFlavor for AntigravityFlavor {
         read_only_mode: Option<&str>,
     ) -> Option<String> {
         // `agy` CLI rejects `yolo` and `auto_edit` in `session/set_mode`: keep ACP in `"default"`
-        // for all writable modes and enforce Doot's 4-tier `PermissionMode` in `policy.rs`.
+        // for all writable modes and enforce Pamu's 4-tier `PermissionMode` in `policy.rs`.
         if permission_mode == PermissionMode::ReadOnly {
             if let Some(ro) = read_only_mode {
                 return Some(ro.to_string());

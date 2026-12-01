@@ -9,7 +9,7 @@ import {
   MAX_ACTIVE_TERMINALS_GLOBAL,
   MAX_TERMINALS_PER_WORKSPACE,
   type TerminalSessionInfo,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { CommandFailure } from "@/agent/errors";
 import {
   allocateNextTabLabel,
@@ -177,7 +177,7 @@ describe("terminalStore lifecycle & workspace isolation", () => {
   test("lazily creates the first tab on open, keeps PTYs alive on collapse and workspace switch, and collapses on closing last tab", async () => {
     const backend = createFakeTerminalBackend();
     const store = createTerminalStore(backend.transport);
-    const wsA = { id: "ws-a", name: "Doot" };
+    const wsA = { id: "ws-a", name: "Pamu" };
     const wsB = { id: "ws-b", name: "Docs" };
 
     // Opening for Workspace A lazily creates its first tab.
@@ -188,7 +188,7 @@ describe("terminalStore lifecycle & workspace isolation", () => {
       store.getState().byWorkspace,
       "ws-a",
     );
-    expect(sliceA.tabs.map((t) => t.label)).toEqual(["Doot"]);
+    expect(sliceA.tabs.map((t) => t.label)).toEqual(["Pamu"]);
     expect(sliceA.activeTerminalId).toBe(sliceA.tabs[0]?.terminalId ?? null);
 
     // Collapsing drawer does NOT call closeTerminal — PTY stays alive in backend.
@@ -238,10 +238,10 @@ describe("terminalStore lifecycle & workspace isolation", () => {
   });
 
   test("preserves stable tab numbering without renaming remaining tabs and reuses smallest free positive integer", async () => {
-    expect(allocateNextTabLabel("Doot", [])).toBe("Doot");
-    expect(allocateNextTabLabel("Doot", ["Doot"])).toBe("Doot 2");
-    expect(allocateNextTabLabel("Doot", ["Doot 2", "Doot 3"])).toBe("Doot");
-    expect(allocateNextTabLabel("Doot", ["Doot", "Doot 3"])).toBe("Doot 2");
+    expect(allocateNextTabLabel("Pamu", [])).toBe("Pamu");
+    expect(allocateNextTabLabel("Pamu", ["Pamu"])).toBe("Pamu 2");
+    expect(allocateNextTabLabel("Pamu", ["Pamu 2", "Pamu 3"])).toBe("Pamu");
+    expect(allocateNextTabLabel("Pamu", ["Pamu", "Pamu 3"])).toBe("Pamu 2");
     expect(
       formatShellDisplayName("C:\\Program Files\\PowerShell\\7\\pwsh.exe"),
     ).toBe("pwsh");
@@ -249,18 +249,18 @@ describe("terminalStore lifecycle & workspace isolation", () => {
 
     const backend = createFakeTerminalBackend();
     const store = createTerminalStore(backend.transport);
-    const ws = { id: "ws-num", name: "Doot" };
+    const ws = { id: "ws-num", name: "Pamu" };
 
     const t1 = await store.getState().createTab(ws);
     const t2 = await store.getState().createTab(ws);
     const t3 = await store.getState().createTab(ws);
     expect([t1?.label, t2?.label, t3?.label]).toEqual([
-      "Doot",
-      "Doot 2",
-      "Doot 3",
+      "Pamu",
+      "Pamu 2",
+      "Pamu 3",
     ]);
 
-    // Close tab #2 ("Doot 2"): remaining tabs keep exact names ("Doot", "Doot 3").
+    // Close tab #2 ("Pamu 2"): remaining tabs keep exact names ("Pamu", "Pamu 3").
     if (!t1 || !t2 || !t3) throw new Error("Expected 3 tabs");
     store.getState().setDrawerOpen(true);
     await store.getState().closeTab(ws.id, t2.terminalId);
@@ -268,25 +268,25 @@ describe("terminalStore lifecycle & workspace isolation", () => {
       getWorkspaceTerminalState(store.getState().byWorkspace, ws.id).tabs.map(
         (t) => t.label,
       ),
-    ).toEqual(["Doot", "Doot 3"]);
+    ).toEqual(["Pamu", "Pamu 3"]);
     expect(store.getState().drawerOpen).toBe(true);
 
-    // Close tab #1 ("Doot"): remaining tab stays "Doot 3".
+    // Close tab #1 ("Pamu"): remaining tab stays "Pamu 3".
     await store.getState().closeTab(ws.id, t1.terminalId);
     expect(
       getWorkspaceTerminalState(store.getState().byWorkspace, ws.id).tabs.map(
         (t) => t.label,
       ),
-    ).toEqual(["Doot 3"]);
+    ).toEqual(["Pamu 3"]);
 
-    // Creating new tabs reuses 1 ("Doot") then 2 ("Doot 2") before 4 ("Doot 4").
+    // Creating new tabs reuses 1 ("Pamu") then 2 ("Pamu 2") before 4 ("Pamu 4").
     const reused1 = await store.getState().createTab(ws);
     const reused2 = await store.getState().createTab(ws);
     const next4 = await store.getState().createTab(ws);
     expect([reused1?.label, reused2?.label, next4?.label]).toEqual([
-      "Doot",
-      "Doot 2",
-      "Doot 4",
+      "Pamu",
+      "Pamu 2",
+      "Pamu 4",
     ]);
   });
 

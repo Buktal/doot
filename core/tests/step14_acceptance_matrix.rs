@@ -18,7 +18,7 @@ mod common;
 
 use std::{collections::HashMap, fs, path::Path, process::Command, sync::Arc, time::Duration};
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy,
     RuntimeError, RuntimeOptions, WORKSPACE_DIR_MAX_ENTRIES, WORKSPACE_PREVIEW_MAX_BYTES,
     WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES,
@@ -28,7 +28,7 @@ use doot_agent_runtime::{
         ProviderStatus, TurnStatus, WorkspaceFilePreview, WorkspaceReferenceKind,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
     SessionContext,
 };
@@ -61,8 +61,8 @@ fn run_git(dir: &Path, args: &[&str]) -> String {
 /// Initializes a clean local Git repository with deterministic test identity and disabled autocrlf.
 fn init_repo(dir: &Path) {
     run_git(dir, &["init", "-b", "main"]);
-    run_git(dir, &["config", "user.name", "Doot Acceptance"]);
-    run_git(dir, &["config", "user.email", "acceptance@doot.local"]);
+    run_git(dir, &["config", "user.name", "Pamu Acceptance"]);
+    run_git(dir, &["config", "user.email", "acceptance@pamu.local"]);
     run_git(dir, &["config", "core.autocrlf", "false"]);
 }
 
@@ -732,7 +732,7 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
                         .list_workspace_directory(ws_id, Some(bad.into()))
                         .await,
                     Err(RuntimeError::WorkspaceFile(
-                        doot_agent_runtime::WorkspaceFileError::InvalidPath
+                        pamu_agent_runtime::WorkspaceFileError::InvalidPath
                     ))
                 ),
                 "list_workspace_directory must reject {bad:?}"
@@ -741,7 +741,7 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
                 matches!(
                     runtime.read_workspace_file_preview(ws_id, bad.into()).await,
                     Err(RuntimeError::WorkspaceFile(
-                        doot_agent_runtime::WorkspaceFileError::InvalidPath
+                        pamu_agent_runtime::WorkspaceFileError::InvalidPath
                     ))
                 ),
                 "read_workspace_file_preview must reject {bad:?}"
@@ -752,7 +752,7 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
                         .resolve_workspace_entry_path(ws_id, bad.into())
                         .await,
                     Err(RuntimeError::WorkspaceFile(
-                        doot_agent_runtime::WorkspaceFileError::InvalidPath
+                        pamu_agent_runtime::WorkspaceFileError::InvalidPath
                     ))
                 ),
                 "resolve_workspace_entry_path must reject {bad:?}"
@@ -763,7 +763,7 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
                         .watch_workspace_directories(Some(ws_id), vec![bad.into()])
                         .await,
                     Err(RuntimeError::WorkspaceFile(
-                        doot_agent_runtime::WorkspaceFileError::InvalidPath
+                        pamu_agent_runtime::WorkspaceFileError::InvalidPath
                     ))
                 ),
                 "watch_workspace_directories must reject {bad:?}"
@@ -803,7 +803,7 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
                     .git_diff(git_ws.id, bad.into(), GitDiffScope::Unstaged)
                     .await,
                 Err(RuntimeError::Git(
-                    doot_agent_runtime::GitError::InvalidPath(_)
+                    pamu_agent_runtime::GitError::InvalidPath(_)
                 ))
             ),
             "git_diff must reject {bad:?}"
@@ -928,7 +928,7 @@ async fn external_git_switch_emits_debounced_metadata_watcher_event() {
     let db_dir = tempfile::tempdir().unwrap();
     let repo_dir = tempfile::tempdir().unwrap();
     init_repo(repo_dir.path());
-    fs::write(repo_dir.path().join("README.md"), "# Doot\n").unwrap();
+    fs::write(repo_dir.path().join("README.md"), "# Pamu\n").unwrap();
     run_git(repo_dir.path(), &["add", "."]);
     run_git(repo_dir.path(), &["commit", "-m", "initial"]);
 
@@ -1058,7 +1058,7 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
             .git_stage_files(ws.id, vec!["tracked.rs".into()])
             .await,
         Err(RuntimeError::Git(
-            doot_agent_runtime::GitError::WriteLeaseBusy
+            pamu_agent_runtime::GitError::WriteLeaseBusy
         ))
     ));
     assert!(matches!(
@@ -1066,7 +1066,7 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
             .git_unstage_files(ws.id, vec!["tracked.rs".into()])
             .await,
         Err(RuntimeError::Git(
-            doot_agent_runtime::GitError::WriteLeaseBusy
+            pamu_agent_runtime::GitError::WriteLeaseBusy
         ))
     ));
     assert!(matches!(
@@ -1079,13 +1079,13 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
             })
             .await,
         Err(RuntimeError::Git(
-            doot_agent_runtime::GitError::WriteLeaseBusy
+            pamu_agent_runtime::GitError::WriteLeaseBusy
         ))
     ));
     assert!(matches!(
         runtime.git_switch_branch(ws.id, "main".into()).await,
         Err(RuntimeError::Git(
-            doot_agent_runtime::GitError::WriteLeaseBusy
+            pamu_agent_runtime::GitError::WriteLeaseBusy
         ))
     ));
     assert!(matches!(
@@ -1093,7 +1093,7 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
             .git_create_branch(ws.id, "blocked-branch".into(), None)
             .await,
         Err(RuntimeError::Git(
-            doot_agent_runtime::GitError::WriteLeaseBusy
+            pamu_agent_runtime::GitError::WriteLeaseBusy
         ))
     ));
 

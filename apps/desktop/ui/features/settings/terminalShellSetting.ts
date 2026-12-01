@@ -5,7 +5,7 @@
 import {
   MAX_TERMINAL_SHELL_CHARS,
   type TerminalShellInfo,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { normalizePathInput } from "@/agent/shell";
 
 export type TerminalShellValidationErrorReason = "controlChars" | "tooLong";

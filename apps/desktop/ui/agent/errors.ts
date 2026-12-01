@@ -7,7 +7,7 @@ import {
   COMMAND_FAILURE_CODES,
   type CommandFailureCode,
   type CommandFailureEnvelope,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 
 const COMMAND_FAILURE_CODE_SET: ReadonlySet<string> = new Set(
   COMMAND_FAILURE_CODES,
@@ -15,7 +15,7 @@ const COMMAND_FAILURE_CODE_SET: ReadonlySet<string> = new Set(
 
 /**
  * Typed error thrown by the `ui/agent/` transport boundary for every rejected host IPC command.
- * Carries a stable `CommandFailureCode`, optional `Doot 错误编号` (`errorId`), and sanitized fallback text.
+ * Carries a stable `CommandFailureCode`, optional `Pamu 错误编号` (`errorId`), and sanitized fallback text.
  */
 export class CommandFailure extends Error {
   readonly code: CommandFailureCode;
@@ -89,7 +89,7 @@ export function hasCommandFailureCode(
   return code !== null && codes.includes(code);
 }
 
-// Reads the correlated `Doot 错误编号` (`errorId`) from a `CommandFailure` or raw envelope, if present.
+// Reads the correlated `Pamu 错误编号` (`errorId`) from a `CommandFailure` or raw envelope, if present.
 export function getCommandFailureErrorId(error: unknown): string | null {
   if (error instanceof CommandFailure) return error.errorId;
   if (isCommandFailureEnvelope(error)) {

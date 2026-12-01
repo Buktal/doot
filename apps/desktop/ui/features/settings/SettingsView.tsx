@@ -3,7 +3,7 @@
  * Pairs with SettingsSidebar on the left (modeled on zcode-settings-general-dark.png and zcode-settings-appearance-dark.png).
  */
 
-import type { LanguagePreference, ThemePreference } from "@doot/contracts";
+import type { LanguagePreference, ThemePreference } from "@pamu/contracts";
 import {
   Check,
   ChevronDown,

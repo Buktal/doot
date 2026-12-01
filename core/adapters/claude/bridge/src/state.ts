@@ -3,7 +3,7 @@ import type {
   InteractionReply,
   PermissionMode,
   ProviderEvent,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import type { ClaudePdfSessionBudget } from "./attachments";
 import { PlanTracker } from "./plan";
 import type { QueryRun } from "./query";

@@ -14,7 +14,7 @@ import {
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
-import type { Thread, WorkspaceReference } from "@doot/contracts";
+import type { Thread, WorkspaceReference } from "@pamu/contracts";
 import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import {
   MAX_THREAD_DRAFT_BYTES,
@@ -59,7 +59,7 @@ import {
 // Creates a headless Lexical editor registered with WorkspaceReferenceNode for deterministic unit tests.
 function createHeadlessComposerEditor() {
   return createEditor({
-    namespace: "doot-composer-test",
+    namespace: "pamu-composer-test",
     nodes: [WorkspaceReferenceNode],
     onError: (error) => {
       throw error;
@@ -275,12 +275,12 @@ describe("WorkspaceReferenceNode, workspace drag-drop, and pre-submit invalid-re
   test("resolves in-workspace dropped paths (Windows, POSIX, file:// URI) and ignores external or .git paths", () => {
     const winDropped = resolveDroppedWorkspacePaths(
       [
-        "d:\\project\\doot\\src\\App.tsx",
-        "file:///D:/Project/Doot/core/src/",
+        "d:\\project\\pamu\\src\\App.tsx",
+        "file:///D:/Project/Pamu/core/src/",
         "D:\\OtherRepo\\secret.txt",
-        "D:\\Project\\Doot\\.git\\HEAD",
+        "D:\\Project\\Pamu\\.git\\HEAD",
       ],
-      "D:\\Project\\Doot",
+      "D:\\Project\\Pamu",
     );
     expect(winDropped).toEqual([
       { relativePath: "src/App.tsx", label: "App.tsx", kind: "file" },

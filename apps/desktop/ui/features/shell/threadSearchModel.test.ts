@@ -12,7 +12,7 @@ import {
   type ThreadSearchResponse,
   type ThreadSnapshot,
   type Turn,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { searchThreads } from "@/agent/client";
 import {
   createThreadProjectionStore,

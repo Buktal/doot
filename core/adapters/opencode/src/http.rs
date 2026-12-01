@@ -19,8 +19,8 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use doot_adapter_support::process::{self, ManagedChild};
-use doot_provider_api::{
+use pamu_adapter_support::process::{self, ManagedChild};
+use pamu_provider_api::{
     ProviderDiagnosticItem, ProviderDiagnosticSeverity, ProviderDriverConfig, ProviderSettings,
     util::encode_base64,
 };
@@ -78,15 +78,15 @@ impl ProbeError {
             "本机 OpenCode CLI"
         };
         let message = format!(
-            "检测到 {target} 为不受支持的 OpenCode 1.x（{detected_version}），请升级至 OpenCode 2.x（可运行 `opencode upgrade` 或在 Doot 设置中一键升级）"
+            "检测到 {target} 为不受支持的 OpenCode 1.x（{detected_version}），请升级至 OpenCode 2.x（可运行 `opencode upgrade` 或在 Pamu 设置中一键升级）"
         );
         let detail = if is_remote {
             format!(
-                "远端服务版本 {detected_version} 属于 1.x 协议代际，Doot 仅支持 OpenCode 2.x 原生 HTTP/SSE 协议。"
+                "远端服务版本 {detected_version} 属于 1.x 协议代际，Pamu 仅支持 OpenCode 2.x 原生 HTTP/SSE 协议。"
             )
         } else {
             format!(
-                "当前可执行文件版本 {detected_version} 属于 1.x 协议代际，Doot 仅支持 OpenCode 2.x。"
+                "当前可执行文件版本 {detected_version} 属于 1.x 协议代际，Pamu 仅支持 OpenCode 2.x。"
             )
         };
         Self {

@@ -3,7 +3,7 @@
  * Falls back cleanly to Lucide icons when an SVG is still loading or when running outside Vite (e.g. `bun test`).
  */
 
-import type { WorkspaceReferenceKind } from "@doot/contracts";
+import type { WorkspaceReferenceKind } from "@pamu/contracts";
 import materialIconsManifest from "material-icon-theme/dist/material-icons.json";
 import { useEffect, useState } from "react";
 import type { ResolvedThemeMode } from "@/lib/theme";

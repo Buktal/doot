@@ -9,7 +9,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use doot_provider_api::{
+use pamu_provider_api::{
     AntigravityAuthMethod, ModelInfo, ProviderCatalog, ProviderDriverConfig, ProviderSettings,
 };
 use serde_json::{Value, json};
@@ -73,7 +73,7 @@ impl Drop for RunTempGuard {
 pub fn antigravity_tmp_root(data_dir: Option<&Path>) -> PathBuf {
     match data_dir {
         Some(dir) => dir.join("antigravity-tmp"),
-        None => std::env::temp_dir().join("doot-agy-tmp"),
+        None => std::env::temp_dir().join("pamu-agy-tmp"),
     }
 }
 
@@ -137,7 +137,7 @@ pub fn resolve_profile_dir(settings: &ProviderSettings) -> PathBuf {
     match settings.runtime.data_dir.as_deref() {
         Some(data_dir) => data_dir.join("providers").join("antigravity").join(digest),
         None => std::env::temp_dir()
-            .join("doot-antigravity-profiles")
+            .join("pamu-antigravity-profiles")
             .join(digest),
     }
 }

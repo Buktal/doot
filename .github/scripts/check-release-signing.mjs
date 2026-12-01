@@ -183,7 +183,7 @@ function resolveWindowsSigningProfile(env) {
   return { ok: false, provider: null, missingByProfile };
 }
 
-// Validates optional Windows Authenticode signing credentials when `DOOT_ENABLE_WINDOWS_SIGN=1`.
+// Validates optional Windows Authenticode signing credentials when `PAMU_ENABLE_WINDOWS_SIGN=1`.
 function validateWindowsSigningSection(env, enabled, errors) {
   if (!enabled) {
     return { enabled: false, mode: "unsigned-preview", provider: null };
@@ -193,12 +193,12 @@ function validateWindowsSigningSection(env, enabled, errors) {
     return { enabled: true, mode: "signed", provider: profile.provider };
   }
   errors.push(
-    `DOOT_ENABLE_WINDOWS_SIGN=1 requires a complete Windows Authenticode credential set: ${profile.missingByProfile.join("; ")}`,
+    `PAMU_ENABLE_WINDOWS_SIGN=1 requires a complete Windows Authenticode credential set: ${profile.missingByProfile.join("; ")}`,
   );
   return { enabled: false, mode: "unsigned-preview", provider: null };
 }
 
-// Validates optional macOS Developer ID signing and notarization credentials when `DOOT_ENABLE_MAC_SIGN=1`.
+// Validates optional macOS Developer ID signing and notarization credentials when `PAMU_ENABLE_MAC_SIGN=1`.
 function validateMacSigningSection(env, enabled, errors) {
   if (!enabled) {
     return {
@@ -210,7 +210,7 @@ function validateMacSigningSection(env, enabled, errors) {
   const missingSign = listMissingKeys(env, MAC_SIGN_KEYS);
   if (missingSign.length > 0) {
     errors.push(
-      `DOOT_ENABLE_MAC_SIGN=1 requires macOS signing credentials (missing: ${missingSign.join(", ")})`,
+      `PAMU_ENABLE_MAC_SIGN=1 requires macOS signing credentials (missing: ${missingSign.join(", ")})`,
     );
   }
   const missingAsc = listMissingKeys(env, MAC_ASC_API_KEYS);
@@ -222,7 +222,7 @@ function validateMacSigningSection(env, enabled, errors) {
     notarizationProvider = "apple-id";
   } else {
     errors.push(
-      `DOOT_ENABLE_MAC_SIGN=1 requires complete Apple notarization credentials: app-store-connect-api (missing: ${missingAsc.join(", ")}) or apple-id (missing: ${missingAppleId.join(", ")})`,
+      `PAMU_ENABLE_MAC_SIGN=1 requires complete Apple notarization credentials: app-store-connect-api (missing: ${missingAsc.join(", ")}) or apple-id (missing: ${missingAppleId.join(", ")})`,
     );
   }
   if (missingSign.length === 0 && notarizationProvider) {
@@ -264,12 +264,12 @@ export function validateReleaseSigning({
 
   const windowsSignEnabled = readSigningFlagOrRecordError(
     env,
-    "DOOT_ENABLE_WINDOWS_SIGN",
+    "PAMU_ENABLE_WINDOWS_SIGN",
     errors,
   );
   const macSignEnabled = readSigningFlagOrRecordError(
     env,
-    "DOOT_ENABLE_MAC_SIGN",
+    "PAMU_ENABLE_MAC_SIGN",
     errors,
   );
 

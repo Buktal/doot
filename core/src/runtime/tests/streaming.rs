@@ -6,7 +6,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use doot_provider_api::{
+use pamu_provider_api::{
     FailureCategory, PlanStep, PlanStepStatus, ProviderAdapter, ProviderCapabilities,
     ProviderCommand, ProviderDescription, ProviderEvent, ProviderFailure, ProviderFuture,
     ProviderSession, ProviderSettings, ProviderStatus, SessionContext, ToolCallStatus, ToolKind,

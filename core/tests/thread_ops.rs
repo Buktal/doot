@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, MAX_THREAD_TITLE_CHARS, RuntimeError, ThreadSubscription,
     model::{
         ArchivedThreadSort, ArchivedThreadsQuery, Interaction, InteractionOption,
@@ -20,7 +20,7 @@ use doot_agent_runtime::{
         ProviderSettings, ProviderStatus, ThreadChange, ThreadEvent, ThreadSearchQuery, TurnStatus,
     },
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
     SessionContext,
 };
@@ -186,7 +186,7 @@ async fn renames_thread_with_validation_title_lock_and_fts_sync() {
         .unwrap_err();
     assert!(matches!(
         err_empty,
-        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::EmptyThreadTitle)
+        RuntimeError::Core(pamu_agent_runtime::RuntimeCoreError::EmptyThreadTitle)
     ));
 
     // Exact 120-character title succeeds; 121-character title is rejected.
@@ -205,7 +205,7 @@ async fn renames_thread_with_validation_title_lock_and_fts_sync() {
         .unwrap_err();
     assert!(matches!(
         err_long,
-        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::ThreadTitleTooLong)
+        RuntimeError::Core(pamu_agent_runtime::RuntimeCoreError::ThreadTitleTooLong)
     ));
 
     // Broadcasted metadata event carries updated title and lock state.
@@ -330,7 +330,7 @@ async fn orders_pinned_threads_first_and_rejects_pinning_archived_thread() {
     let pin_err = runtime.set_thread_pinned(t3_id, true).await.unwrap_err();
     assert!(matches!(
         pin_err,
-        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::ArchivedThreadCannotPin)
+        RuntimeError::Core(pamu_agent_runtime::RuntimeCoreError::ArchivedThreadCannotPin)
     ));
     // Active thread list excludes archived t3.
     let active_ids: Vec<Uuid> = runtime
@@ -408,7 +408,7 @@ async fn previews_and_hard_deletes_idle_thread_reclaiming_sqlite_pages() {
     assert!(matches!(
         runtime.snapshot(victim_id).await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::ThreadNotFound
+            pamu_agent_runtime::RuntimeCoreError::ThreadNotFound
         ))
     ));
     let remaining = runtime.threads().await.unwrap();
@@ -483,7 +483,7 @@ async fn hard_deletes_running_thread_with_pending_approval_and_reclaims_session(
     assert!(matches!(
         runtime.snapshot(thread_id).await,
         Err(RuntimeError::Core(
-            doot_agent_runtime::RuntimeCoreError::ThreadNotFound
+            pamu_agent_runtime::RuntimeCoreError::ThreadNotFound
         ))
     ));
     assert!(runtime.threads().await.unwrap().is_empty());
@@ -530,7 +530,7 @@ async fn archives_idle_thread_with_auto_unpin_readonly_guard_and_restore() {
     let busy_err = runtime.archive_thread(thread_id).await.unwrap_err();
     assert!(matches!(
         busy_err,
-        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::ActiveTurnCannotArchive)
+        RuntimeError::Core(pamu_agent_runtime::RuntimeCoreError::ActiveTurnCannotArchive)
     ));
 
     // Interrupt the turn and wait until it reaches terminal Interrupted state.
@@ -564,7 +564,7 @@ async fn archives_idle_thread_with_auto_unpin_readonly_guard_and_restore() {
         .unwrap_err();
     assert!(matches!(
         send_err,
-        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::ArchivedThreadReadOnly)
+        RuntimeError::Core(pamu_agent_runtime::RuntimeCoreError::ArchivedThreadReadOnly)
     ));
 
     let pin_err = runtime
@@ -573,7 +573,7 @@ async fn archives_idle_thread_with_auto_unpin_readonly_guard_and_restore() {
         .unwrap_err();
     assert!(matches!(
         pin_err,
-        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::ArchivedThreadCannotPin)
+        RuntimeError::Core(pamu_agent_runtime::RuntimeCoreError::ArchivedThreadCannotPin)
     ));
 
     // Restoring clears archived_at, returns the thread to active list, and re-enables sending.
@@ -669,7 +669,7 @@ async fn filters_archived_threads_blocks_workspace_removal_and_batch_deletes_wit
     let remove_err = runtime.remove_workspace(ws_a_id).await.unwrap_err();
     assert!(matches!(
         remove_err,
-        RuntimeError::Core(doot_agent_runtime::RuntimeCoreError::WorkspaceHasThreads)
+        RuntimeError::Core(pamu_agent_runtime::RuntimeCoreError::WorkspaceHasThreads)
     ));
 
     // Default sort (UpdatedAt DESC): t1 was updated most recently via bulk turns.

@@ -11,7 +11,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     AgentRuntime, BuiltDiagnosticBundle, CommandFailureCode, DIAGNOSTIC_BUNDLE_MAX_BYTES,
     DiagnosticBundleBuilder, DiagnosticBundleExportResult, DiagnosticBundleInput,
     DiagnosticBundlePreview, DiagnosticProviderEnvSnapshot, DiagnosticProviderProbeSummary,
@@ -19,7 +19,7 @@ use doot_agent_runtime::{
     diagnostics::{self, stage},
     model::{DesktopUpdatePackagingKind, ProviderDriverConfig, ProviderInstanceConfig},
 };
-use doot_provider_api::{ProviderAuthStatus, ProviderStatus};
+use pamu_provider_api::{ProviderAuthStatus, ProviderStatus};
 use tauri::{AppHandle, Manager, State};
 use uuid::Uuid;
 
@@ -320,7 +320,7 @@ pub(crate) fn write_zip_atomically(target: &Path, bytes: &[u8]) -> io::Result<()
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let temp_path = parent.join(format!(".doot-diag-{}.tmp", Uuid::new_v4().simple()));
+    let temp_path = parent.join(format!(".pamu-diag-{}.tmp", Uuid::new_v4().simple()));
 
     let write_result = (|| -> io::Result<()> {
         let mut file = OpenOptions::new()
@@ -494,16 +494,16 @@ fn build_provider_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use doot_agent_runtime::model::{
+    use pamu_agent_runtime::model::{
         OpenCodeInstanceConfig, ProviderDriverKind, ProviderEnvVarEntry,
     };
-    use doot_provider_api::{ProviderDiagnosticItem, ProviderDiagnosticSeverity};
+    use pamu_provider_api::{ProviderDiagnosticItem, ProviderDiagnosticSeverity};
 
     /// Verifies atomic `.zip` write replaces existing files cleanly and leaves zero `.tmp` residue on success or failure.
     #[test]
     fn writes_zip_atomically_and_cleans_temp_file_on_error() {
         let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join("doot-diagnostics.zip");
+        let target = dir.path().join("pamu-diagnostics.zip");
 
         write_zip_atomically(&target, b"PK\x03\x04first").unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"PK\x03\x04first");
@@ -538,7 +538,7 @@ mod tests {
         let log_dir = dir.path().join("logs");
         fs::create_dir_all(&log_dir).unwrap();
         fs::write(
-            log_dir.join("doot.log"),
+            log_dir.join("pamu.log"),
             r#"{"timestamp_ms":1764315000000,"level":"INFO","summary":"before preview"}"#,
         )
         .unwrap();
@@ -567,7 +567,7 @@ mod tests {
 
         // Mutate disk logs after preview; export snapshot must still return the exact previewed bytes.
         fs::write(
-            log_dir.join("doot.log"),
+            log_dir.join("pamu.log"),
             r#"{"timestamp_ms":1764315999000,"level":"ERROR","summary":"after preview mutation"}"#,
         )
         .unwrap();

@@ -580,7 +580,7 @@ export function ConversationTimeline({
         onScroll={handleScroll}
         onWheel={handleWheel}
         data-testid="conversation-timeline"
-        className="doot-timeline-scroll min-h-0 flex-1 overflow-y-auto px-6 py-5"
+        className="pamu-timeline-scroll min-h-0 flex-1 overflow-y-auto px-6 py-5"
       >
         {onLoadOlderHistory && (
           <ThreadHistoryTopBar

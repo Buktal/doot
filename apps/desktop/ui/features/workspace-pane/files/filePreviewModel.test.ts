@@ -192,8 +192,8 @@ describe("filePreviewModel", () => {
     ]);
     expect(
       sanitizePreviewErrorMessage(
-        new Error("Failed to read D:\\Project\\Doot\\secret.txt"),
-        "D:\\Project\\Doot",
+        new Error("Failed to read D:\\Project\\Pamu\\secret.txt"),
+        "D:\\Project\\Pamu",
       ),
     ).toBe("Failed to read \\secret.txt");
   });

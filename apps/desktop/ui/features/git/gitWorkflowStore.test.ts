@@ -12,7 +12,7 @@ import type {
   GitCommitRequest,
   GitCommitResult,
   GitStatusSnapshot,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import {
   createGitWorkflowStore,
@@ -81,7 +81,7 @@ function makeSnapshot(
       userEmail:
         overrides?.userEmail !== undefined
           ? overrides.userEmail
-          : "tester@doot.local",
+          : "tester@pamu.local",
       operationInProgress: overrides?.operationInProgress ?? null,
       writeLeaseBusy: overrides?.writeLeaseBusy ?? false,
     },

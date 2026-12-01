@@ -12,7 +12,7 @@ import {
   type TerminalSessionInfo,
   type TerminalStreamEvent,
   type Workspace,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { attachTerminal, resizeTerminal, writeTerminal } from "@/agent/client";
 import {
   createCommandFailure,
@@ -31,9 +31,9 @@ import {
 } from "./terminalViewportController";
 
 const SAMPLE_WORKSPACE: Workspace = {
-  id: "ws-doot",
-  path: "/workspaces/doot",
-  name: "Doot",
+  id: "ws-pamu",
+  path: "/workspaces/pamu",
+  name: "Pamu",
   available: true,
   isGitRepo: true,
   gitBranch: "main",
@@ -50,7 +50,7 @@ function makeSession(
     workspaceId: SAMPLE_WORKSPACE.id,
     cwd: SAMPLE_WORKSPACE.path,
     shell: "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
-    label: "Doot",
+    label: "Pamu",
     status: "running",
     pid: 1234,
     exitCode: null,
@@ -116,7 +116,7 @@ describe("TitleBar & TerminalDrawer rendered states", () => {
     const tabs = Array.from({ length: MAX_TERMINALS_PER_WORKSPACE }, (_, idx) =>
       makeSession({
         terminalId: `term-${idx + 1}`,
-        label: idx === 0 ? "Doot" : `Doot ${idx + 1}`,
+        label: idx === 0 ? "Pamu" : `Pamu ${idx + 1}`,
       }),
     );
     const store = createTerminalStore(undefined, {
@@ -216,7 +216,7 @@ describe("TitleBar & TerminalDrawer rendered states", () => {
       drawerOpen: true,
       byWorkspace: {
         [SAMPLE_WORKSPACE.id]: {
-          tabs: [makeSession({ terminalId: "term-1", label: "Doot" })],
+          tabs: [makeSession({ terminalId: "term-1", label: "Pamu" })],
           activeTerminalId: "term-1",
           creating: false,
           notice: {
@@ -247,7 +247,7 @@ describe("TitleBar & TerminalDrawer rendered states", () => {
       drawerOpen: true,
       byWorkspace: {
         [SAMPLE_WORKSPACE.id]: {
-          tabs: [makeSession({ terminalId: "term-1", label: "Doot" })],
+          tabs: [makeSession({ terminalId: "term-1", label: "Pamu" })],
           activeTerminalId: "term-1",
           creating: false,
           notice: {
@@ -292,7 +292,7 @@ describe("scripted transport end-to-end terminal store + viewport controller flo
             terminalId: "term-live-1",
             workspaceId: input.workspaceId,
             cwd: input.cwd ?? SAMPLE_WORKSPACE.path,
-            label: input.label ?? "Doot",
+            label: input.label ?? "Pamu",
             cols: input.cols ?? 80,
             rows: input.rows ?? 24,
           });
@@ -352,7 +352,7 @@ describe("scripted transport end-to-end terminal store + viewport controller flo
 
     await useTerminalStore
       .getState()
-      .openDrawerForWorkspace({ id: SAMPLE_WORKSPACE.id, name: "Doot" });
+      .openDrawerForWorkspace({ id: SAMPLE_WORKSPACE.id, name: "Pamu" });
 
     const slice = useTerminalStore.getState().byWorkspace[SAMPLE_WORKSPACE.id];
     expect(slice?.tabs).toHaveLength(1);

@@ -1,6 +1,6 @@
 /**
  * Unit tests for single-point IPC failure decoding, `CommandFailure` helpers,
- * and bilingual (`zh-CN` / `en-US`) error localization + `Doot 错误编号` formatting.
+ * and bilingual (`zh-CN` / `en-US`) error localization + `Pamu 错误编号` formatting.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import i18n from "@/lib/i18n";
@@ -77,7 +77,7 @@ describe("CommandFailure single-point decoder and type guards", () => {
     expect(fromNull.message).toBe("");
   });
 
-  test("localizes high-frequency operational failure codes in zh-CN and en-US with correlated Doot Error ID", async () => {
+  test("localizes high-frequency operational failure codes in zh-CN and en-US with correlated Pamu Error ID", async () => {
     const errorId = "123e4567-e89b-12d3-a456-426614174000";
     const quotaError = new CommandFailure({
       code: "storage_quota_exceeded",
@@ -88,7 +88,7 @@ describe("CommandFailure single-point decoder and type guards", () => {
     await i18n.changeLanguage("en-US");
     const enFormatted = extractErrorMessage(quotaError);
     expect(enFormatted).toContain("storage quota");
-    expect(enFormatted).toContain(`Doot Error ID: ${errorId}`);
+    expect(enFormatted).toContain(`Pamu Error ID: ${errorId}`);
     expect(enFormatted).not.toContain("本地历史存储");
 
     const enParts = formatCommandFailureParts(quotaError);
@@ -100,9 +100,9 @@ describe("CommandFailure single-point decoder and type guards", () => {
     await i18n.changeLanguage("zh-CN");
     const zhFormatted = extractErrorMessage(quotaError);
     expect(zhFormatted).toContain("本地历史存储");
-    expect(zhFormatted).toContain(`Doot 错误编号：${errorId}`);
+    expect(zhFormatted).toContain(`Pamu 错误编号：${errorId}`);
 
-    // Low-level rare errors fall back to the sanitized backend message + Doot Error ID.
+    // Low-level rare errors fall back to the sanitized backend message + Pamu Error ID.
     await i18n.changeLanguage("en-US");
     const lowLevel = new CommandFailure({
       code: "io_error",
@@ -110,7 +110,7 @@ describe("CommandFailure single-point decoder and type guards", () => {
       message: "文件系统错误",
     });
     const lowLevelFormatted = extractErrorMessage(lowLevel);
-    expect(lowLevelFormatted).toBe(`文件系统错误\nDoot Error ID: ${errorId}`);
+    expect(lowLevelFormatted).toBe(`文件系统错误\nPamu Error ID: ${errorId}`);
 
     // Verify high-frequency operational & interactive codes render English copy in en-US without leaking Chinese fallback text.
     const localizedCodes = [
@@ -145,13 +145,13 @@ describe("CommandFailure single-point decoder and type guards", () => {
       const enText = extractErrorMessage(failure);
       expect(enText).toBeTruthy();
       expect(enText).not.toContain("后端中文兜底摘要");
-      expect(enText).toContain(`Doot Error ID: ${errorId}`);
+      expect(enText).toContain(`Pamu Error ID: ${errorId}`);
 
       await i18n.changeLanguage("zh-CN");
       const zhText = extractErrorMessage(failure);
       expect(zhText).toBeTruthy();
       expect(zhText).not.toContain("后端中文兜底摘要");
-      expect(zhText).toContain(`Doot 错误编号：${errorId}`);
+      expect(zhText).toContain(`Pamu 错误编号：${errorId}`);
     }
   });
 });

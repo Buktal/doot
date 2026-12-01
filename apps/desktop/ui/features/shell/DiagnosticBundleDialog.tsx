@@ -7,7 +7,7 @@
 import {
   DIAGNOSTIC_BUNDLE_MAX_BYTES,
   type DiagnosticBundlePreview,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   AlertCircle,
   AlertTriangle,

@@ -10,7 +10,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use doot_provider_api::util::is_within_canonical_root;
+use pamu_provider_api::util::is_within_canonical_root;
 
 use crate::{
     RuntimeError,

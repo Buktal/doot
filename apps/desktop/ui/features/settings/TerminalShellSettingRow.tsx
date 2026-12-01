@@ -1,10 +1,10 @@
 /**
  * Renders the "Default terminal shell" setting row inside Settings -> General.
  * Supports manual path/name input, native file picking, reset-to-auto-detect,
- * client-side boundary validation, and an honest DOOT_TERMINAL_SHELL env override notice.
+ * client-side boundary validation, and an honest PAMU_TERMINAL_SHELL env override notice.
  */
 
-import { MAX_TERMINAL_SHELL_CHARS } from "@doot/contracts";
+import { MAX_TERMINAL_SHELL_CHARS } from "@pamu/contracts";
 import {
   AlertTriangle,
   Check,

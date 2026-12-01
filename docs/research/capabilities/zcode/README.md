@@ -60,4 +60,4 @@ ZCode 是 AI 编程工作台，同时提供桌面应用、浏览器界面与终�
 - 事实源优先级：`docs/architecture/` 与 `docs/zcode-protocol.md` 自述为「当前事实」的文档 > `apps/zcode-cli/docs/design/v2/` 与 `docs/v4-refactor/` 规格 > 源码；`docs/architecture/architecture.md` 自述为历史分层背景，仅其「仍然有效的设计原则」一节可引用。
 - 沿用项目自身术语：session（产品层历史 `taskId` 在聊天主链路等同 `sessionId`）、workspaceKey、remoteSessionId、ProductProjection、delivery profile（desktop-continuous / web-remote-replayable）、attachment、Window Host、Official Marketplace、Restorable Builtin 等（CONTEXT.md 为插件商店术语裁决来源）。
 - 关键论断引用 `源码相对路径:行号`；标注「规划/孵化/历史」状态的能力不得写成当前事实（判定依据见 apps/dev-docs/src/data/productCapabilityMap.ts 的节点描述与 docs/architecture 文档头部的时效声明）。
-- 本目录只写 ZCode 能力事实，不写 Doot 选型结论；对比结论归 Doot 的选型文档。
+- 本目录只写 ZCode 能力事实，不写 Pamu 选型结论；对比结论归 Pamu 的选型文档。

@@ -1,10 +1,10 @@
 /**
  * Calm ZCode-style inline turn failure card with modal raw-detail inspection,
- * structured diagnostic clipboard copy (including Doot Error ID), GitHub issue-report action,
+ * structured diagnostic clipboard copy (including Pamu Error ID), GitHub issue-report action,
  * and latest-turn retry action.
  */
 
-import type { FailureCategory, FailureDetail } from "@doot/contracts";
+import type { FailureCategory, FailureDetail } from "@pamu/contracts";
 import {
   AlertCircle,
   AlertTriangle,
@@ -204,7 +204,7 @@ function TurnFailureDetailModal({
           </div>
         )}
 
-        <pre className="doot-code-body m-0 max-h-[55vh] overflow-auto rounded-xl border border-border-subtle bg-panel p-3 font-mono whitespace-pre-wrap break-words text-foreground">
+        <pre className="pamu-code-body m-0 max-h-[55vh] overflow-auto rounded-xl border border-border-subtle bg-panel p-3 font-mono whitespace-pre-wrap break-words text-foreground">
           {modalDetailText}
         </pre>
       </DialogContent>
@@ -222,7 +222,7 @@ interface TurnFailureCardProps {
   searchHighlight?: SearchTargetHighlight;
 }
 
-// Renders the inline failure header: severity category badge, optional code, summary, and Doot Error ID.
+// Renders the inline failure header: severity category badge, optional code, summary, and Pamu Error ID.
 function TurnFailureHeader({
   categoryName,
   summaryText,
@@ -288,7 +288,7 @@ export function TurnFailureCard({
       ? summaryText
       : null);
 
-  // Copies complete structured failure diagnostics including category, summary, Doot Error ID, and raw details.
+  // Copies complete structured failure diagnostics including category, summary, Pamu Error ID, and raw details.
   const handleCopyDiagnostics = () => {
     const payload = formatFailureDiagnosticsText(detail, {
       heading: t("thread.failureDiagnosticsHeading"),
@@ -303,7 +303,7 @@ export function TurnFailureCard({
     void copyText(payload);
   };
 
-  // Opens a privacy-safe prefilled GitHub bug report carrying only version, environment, area, and Doot Error ID.
+  // Opens a privacy-safe prefilled GitHub bug report carrying only version, environment, area, and Pamu Error ID.
   const handleReportIssue = () => {
     if (onReportIssue) {
       onReportIssue();

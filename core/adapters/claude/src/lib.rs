@@ -17,8 +17,8 @@ use tokio::{
     time::{Instant, sleep_until, timeout},
 };
 
-use doot_adapter_support::process::{self, JsonProcess};
-use doot_provider_api::{
+use pamu_adapter_support::process::{self, JsonProcess};
+use pamu_provider_api::{
     ProviderAdapter, ProviderCapabilities, ProviderCatalog, ProviderCommand, ProviderDescription,
     ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus,
     SessionContext,

@@ -1,5 +1,5 @@
 //! Host-independent desktop IPC contract definitions shared by `apps/desktop/src-tauri`
-//! and generated directly into `@doot/contracts` (`core/bindings/host.ts` and `constants.ts`).
+//! and generated directly into `@pamu/contracts` (`core/bindings/host.ts` and `constants.ts`).
 //! Keeps desktop host DTOs and event channel names decoupled from Tauri compilation so contract
 //! generation and CI verification stay fast without native WebView dependencies.
 
@@ -28,31 +28,31 @@ pub use crate::updater::UPDATER_STATE_EVENT;
 pub(crate) const HOST_CONTRACTS_FILE: &str = "host.ts";
 
 /// Tauri event channel pushing Antigravity in-app OAuth login progress and validated URLs.
-pub const ANTIGRAVITY_AUTH_EVENT: &str = "doot://antigravity-auth-event";
+pub const ANTIGRAVITY_AUTH_EVENT: &str = "pamu://antigravity-auth-event";
 
 /// Tauri event channel prompting the main window when active turns or pending approvals require exit confirmation.
-pub const EXIT_PROMPT_EVENT: &str = "doot://exit-requested";
+pub const EXIT_PROMPT_EVENT: &str = "pamu://exit-requested";
 
 /// Tauri event channel switching the exit confirmation dialog into non-dismissible settling mode.
-pub const EXIT_SETTLING_EVENT: &str = "doot://exit-settling";
+pub const EXIT_SETTLING_EVENT: &str = "pamu://exit-settling";
 
 /// Tauri event channel emitted when watched Git metadata directories detect a debounced change.
-pub const GIT_CHANGED_EVENT: &str = "doot://git-changed";
+pub const GIT_CHANGED_EVENT: &str = "pamu://git-changed";
 
 /// Tauri event channel forwarding native macOS menu bar actions to the main window.
-pub const MENU_ACTION_EVENT: &str = "doot://menu-action";
+pub const MENU_ACTION_EVENT: &str = "pamu://menu-action";
 
 /// Tauri event channel emitted when an external provider credential file (e.g. Codex `auth.json`) changes.
-pub const PROVIDER_AUTH_CHANGED_EVENT: &str = "doot://provider-auth-changed";
+pub const PROVIDER_AUTH_CHANGED_EVENT: &str = "pamu://provider-auth-changed";
 
 /// Tauri event channel carrying throttled built-in provider install/upgrade lifecycle updates.
-pub const PROVIDER_INSTALL_PROGRESS_EVENT: &str = "doot://provider-install-progress";
+pub const PROVIDER_INSTALL_PROGRESS_EVENT: &str = "pamu://provider-install-progress";
 
 /// Tauri event channel emitted when SQLite history storage quota metrics change.
-pub const STORAGE_QUOTA_EVENT: &str = "doot://storage-quota-changed";
+pub const STORAGE_QUOTA_EVENT: &str = "pamu://storage-quota-changed";
 
 /// Tauri event channel emitted when watched expanded workspace directories change on disk.
-pub const WORKSPACE_DIRS_CHANGED_EVENT: &str = "doot://workspace-dirs-changed";
+pub const WORKSPACE_DIRS_CHANGED_EVENT: &str = "pamu://workspace-dirs-changed";
 
 /// Serde module distinguishing omitted JSON keys (`None`), explicit `null` (`Some(None)`),
 /// and concrete values (`Some(Some(T))`) via `#[serde(with = "...")]` without `ts-rs` warnings.

@@ -4,7 +4,7 @@
  * OAuth URL open/copy fallback, and explicit per-model catalog refresh.
  */
 
-import type { AntigravityAuthMethod } from "@doot/contracts";
+import type { AntigravityAuthMethod } from "@pamu/contracts";
 import {
   Check,
   Copy,

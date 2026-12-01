@@ -9,7 +9,7 @@ import {
   DIAGNOSTIC_BUNDLE_MAX_BYTES,
   type DiagnosticBundleExportResult,
   type DiagnosticBundlePreview,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
@@ -38,7 +38,7 @@ function makePreview(
     generatedAtMs: 1_764_315_900_000,
     appVersion: "0.1.0",
     runId: "run-test-001",
-    suggestedFileName: "doot-diagnostics-v0.1.0-20251128-074500Z.zip",
+    suggestedFileName: "pamu-diagnostics-v0.1.0-20251128-074500Z.zip",
     maxBytes: DIAGNOSTIC_BUNDLE_MAX_BYTES,
     totalCompressedBytes: 4_096,
     totalUncompressedBytes: 12_288,
@@ -58,7 +58,7 @@ function makePreview(
         compressedBytes: 420,
       },
       {
-        path: "logs/doot.jsonl",
+        path: "logs/pamu.jsonl",
         uncompressedBytes: 11_264,
         compressedBytes: 3_676,
       },
@@ -84,7 +84,7 @@ function makePreview(
         totalBytes: 37,
       },
       {
-        path: "logs/doot.jsonl",
+        path: "logs/pamu.jsonl",
         content:
           '{"level":"ERROR","summary":"api_key=[REDACTED] in <workspace-1>","max_tokens":4096}',
         truncated: true,
@@ -127,7 +127,7 @@ describe("diagnostic bundle shell transport seam", () => {
     const customPreview = makePreview({ truncated: true, omittedEvents: 15 });
     const customExport: DiagnosticBundleExportResult = {
       saved: true,
-      filePath: "C:\\Users\\Demo\\Desktop\\doot-diagnostics.zip",
+      filePath: "C:\\Users\\Demo\\Desktop\\pamu-diagnostics.zip",
       bytesWritten: 8_192,
       truncated: true,
       includedEvents: 42,
@@ -142,7 +142,7 @@ describe("diagnostic bundle shell transport seam", () => {
             throw createCommandFailure(
               "diagnostic_bundle_failed",
               "Failed to write diagnostic bundle",
-              "DOOT-DIAG-1",
+              "PAMU-DIAG-1",
             );
           }
           return customExport;
@@ -156,7 +156,7 @@ describe("diagnostic bundle shell transport seam", () => {
     shouldFailExport = true;
     await expect(exportDiagnosticBundle()).rejects.toMatchObject({
       code: "diagnostic_bundle_failed",
-      errorId: "DOOT-DIAG-1",
+      errorId: "PAMU-DIAG-1",
     });
   });
 });
@@ -166,7 +166,7 @@ describe("createDiagnosticBundleController", () => {
     const preview = makePreview();
     let exportImpl: () => Promise<DiagnosticBundleExportResult> = async () => ({
       saved: true,
-      filePath: "/tmp/doot-diagnostics.zip",
+      filePath: "/tmp/pamu-diagnostics.zip",
       bytesWritten: 4_096,
       truncated: false,
       includedEvents: 42,
@@ -183,9 +183,9 @@ describe("createDiagnosticBundleController", () => {
     expect(controller.getState().activeExcerptPath).toBe("manifest.json");
     expect(countTotalRedactions(preview)).toBe(18);
 
-    // Switch active excerpt tab to logs/doot.jsonl.
-    controller.selectExcerpt("logs/doot.jsonl");
-    expect(controller.getState().activeExcerptPath).toBe("logs/doot.jsonl");
+    // Switch active excerpt tab to logs/pamu.jsonl.
+    controller.selectExcerpt("logs/pamu.jsonl");
+    expect(controller.getState().activeExcerptPath).toBe("logs/pamu.jsonl");
 
     // 1. Successful offline export.
     const saved = await controller.confirmExport();
@@ -255,12 +255,12 @@ describe("DiagnosticBundleDialogBody bilingual rendering", () => {
         loading: false,
         preview: truncatedPreview,
         loadError: null,
-        activeExcerptPath: "logs/doot.jsonl",
+        activeExcerptPath: "logs/pamu.jsonl",
         exportPhase: {
           kind: "saved",
           result: {
             saved: true,
-            filePath: "~/Desktop/doot-diagnostics.zip",
+            filePath: "~/Desktop/pamu-diagnostics.zip",
             bytesWritten: 9_800_000,
             truncated: true,
             includedEvents: 42,
@@ -276,7 +276,7 @@ describe("DiagnosticBundleDialogBody bilingual rendering", () => {
     expect(zhHtml).toContain("120");
     expect(zhHtml).toContain("max_tokens");
     expect(zhHtml).toContain("diagnostic-bundle-export-saved");
-    expect(zhHtml).toContain("~/Desktop/doot-diagnostics.zip");
+    expect(zhHtml).toContain("~/Desktop/pamu-diagnostics.zip");
     expect(zhHtml).toContain("diagnostic-bundle-report-issue-button");
     expect(zhHtml).toContain("前往 GitHub 反馈问题");
     expect(zhHtml).toContain(".zip");
@@ -291,7 +291,7 @@ describe("DiagnosticBundleDialogBody bilingual rendering", () => {
           kind: "saved",
           result: {
             saved: true,
-            filePath: "~/Desktop/doot-diagnostics.zip",
+            filePath: "~/Desktop/pamu-diagnostics.zip",
             bytesWritten: 4_096,
             truncated: false,
             includedEvents: 42,

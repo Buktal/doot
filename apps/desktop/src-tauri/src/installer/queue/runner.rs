@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use doot_agent_runtime::model::ProviderStatus;
+use pamu_agent_runtime::model::ProviderStatus;
 use tokio::sync::oneshot;
 
 use super::{

@@ -7,7 +7,7 @@ import type {
   PermissionMode,
   ProviderCapabilities,
   Thread,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import {
   AlertTriangle,
   Archive,

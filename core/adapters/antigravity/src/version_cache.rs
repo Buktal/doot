@@ -15,7 +15,7 @@ use crate::profile::write_json_atomic;
 /// Upper bound on cached executable path entries stored on disk to prevent unbounded growth.
 const MAX_VERSION_CACHE_ENTRIES: usize = 64;
 
-/// Cache file path relative to Doot's user data directory.
+/// Cache file path relative to Pamu's user data directory.
 const VERSION_CACHE_REL_PATH: &str = "cache/antigravity-version.json";
 
 /// Immutable fingerprint of one executable binary on disk.

@@ -1,54 +1,54 @@
 /*
- * Doot's native directory and completion customizations extend Tauri's
+ * Pamu's native directory and completion customizations extend Tauri's
  * NSIS wizard without replacing its install, update, or removal sections.
  */
 
 !include "nsDialogs.nsh"
 
-!tempfile DootPalette
-!system 'node "${__FILEDIR__}\write-theme.mjs" "${DootPalette}"' = 0
-!include "${DootPalette}"
-!delfile "${DootPalette}"
-!undef DootPalette
+!tempfile PamuPalette
+!system 'node "${__FILEDIR__}\write-theme.mjs" "${PamuPalette}"' = 0
+!include "${PamuPalette}"
+!delfile "${PamuPalette}"
+!undef PamuPalette
 
-!define MUI_BGCOLOR "${DOOT_SURFACE_COLOR}"
-!define MUI_TEXTCOLOR "${DOOT_TEXT_COLOR}"
+!define MUI_BGCOLOR "${PAMU_SURFACE_COLOR}"
+!define MUI_TEXTCOLOR "${PAMU_TEXT_COLOR}"
 SetFont "Segoe UI" 9
 SetFont /LANG=2052 "Microsoft YaHei UI" 9
 ShowInstDetails show
 
-Var DootFinishIconImage
+Var PamuFinishIconImage
 
-!macro DootInstallerLanguages
-  LangString DootDirectoryNote ${LANG_ENGLISH} "Choose where to install Doot for the current Windows user. Threads and settings are stored in your user data folder."
-  LangString DootInvalidDirectory ${LANG_ENGLISH} "Choose a writable folder for Doot, such as D:\Apps\Doot."
-  LangString DootCheckRuntime ${LANG_ENGLISH} "Checking the WebView2 Runtime"
-  LangString DootCopyFiles ${LANG_ENGLISH} "Copying Doot and its bundled resources"
-  LangString DootRegisterApplication ${LANG_ENGLISH} "Registering Doot in Windows"
-  LangString DootPrepareShortcuts ${LANG_ENGLISH} "Setting up shortcuts"
-  LangString DootFinishTitle ${LANG_ENGLISH} "Doot is installed"
-  LangString DootFinishDescription ${LANG_ENGLISH} "Select Finish to close setup. You can open Doot now or from the Start menu later."
-  LangString DootDirectoryNote ${LANG_SIMPCHINESE} "选择为当前 Windows 用户安装 Doot 的位置。线程和设置保存在你的用户数据目录。"
-  LangString DootInvalidDirectory ${LANG_SIMPCHINESE} "请选择可写入的安装目录，例如 D:\Apps\Doot。"
-  LangString DootCheckRuntime ${LANG_SIMPCHINESE} "检查 WebView2 运行环境"
-  LangString DootCopyFiles ${LANG_SIMPCHINESE} "复制 Doot 程序和随包资源"
-  LangString DootRegisterApplication ${LANG_SIMPCHINESE} "在 Windows 中登记 Doot"
-  LangString DootPrepareShortcuts ${LANG_SIMPCHINESE} "配置快捷方式"
-  LangString DootFinishTitle ${LANG_SIMPCHINESE} "Doot 安装完成"
-  LangString DootFinishDescription ${LANG_SIMPCHINESE} "点击「完成」关闭向导。也可以稍后从开始菜单打开 Doot。"
+!macro PamuInstallerLanguages
+  LangString PamuDirectoryNote ${LANG_ENGLISH} "Choose where to install Pamu for the current Windows user. Threads and settings are stored in your user data folder."
+  LangString PamuInvalidDirectory ${LANG_ENGLISH} "Choose a writable folder for Pamu, such as D:\Apps\Pamu."
+  LangString PamuCheckRuntime ${LANG_ENGLISH} "Checking the WebView2 Runtime"
+  LangString PamuCopyFiles ${LANG_ENGLISH} "Copying Pamu and its bundled resources"
+  LangString PamuRegisterApplication ${LANG_ENGLISH} "Registering Pamu in Windows"
+  LangString PamuPrepareShortcuts ${LANG_ENGLISH} "Setting up shortcuts"
+  LangString PamuFinishTitle ${LANG_ENGLISH} "Pamu is installed"
+  LangString PamuFinishDescription ${LANG_ENGLISH} "Select Finish to close setup. You can open Pamu now or from the Start menu later."
+  LangString PamuDirectoryNote ${LANG_SIMPCHINESE} "选择为当前 Windows 用户安装 Pamu 的位置。线程和设置保存在你的用户数据目录。"
+  LangString PamuInvalidDirectory ${LANG_SIMPCHINESE} "请选择可写入的安装目录，例如 D:\Apps\Pamu。"
+  LangString PamuCheckRuntime ${LANG_SIMPCHINESE} "检查 WebView2 运行环境"
+  LangString PamuCopyFiles ${LANG_SIMPCHINESE} "复制 Pamu 程序和随包资源"
+  LangString PamuRegisterApplication ${LANG_SIMPCHINESE} "在 Windows 中登记 Pamu"
+  LangString PamuPrepareShortcuts ${LANG_SIMPCHINESE} "配置快捷方式"
+  LangString PamuFinishTitle ${LANG_SIMPCHINESE} "Pamu 安装完成"
+  LangString PamuFinishDescription ${LANG_SIMPCHINESE} "点击「完成」关闭向导。也可以稍后从开始菜单打开 Pamu。"
 !macroend
 
 ; Keeps automated installs and updates on the destination already resolved by Tauri.
-Function DootSkipDirectory
+Function PamuSkipDirectory
   ${If} $PassiveMode = 1
   ${OrIf} $UpdateMode = 1
     Abort
   ${EndIf}
 FunctionEnd
 
-!macro DootDirectoryCallbacks
+!macro PamuDirectoryCallbacks
   ; Validates the native input even before NSIS commits its text to $INSTDIR.
-  Function DootValidateDirectory
+  Function PamuValidateDirectory
     ${NSD_GetText} $mui.DirectoryPage.Directory $0
     System::Call 'shlwapi::PathIsRelativeW(w r0) i.r1'
     ${If} $0 == ""
@@ -76,30 +76,30 @@ FunctionEnd
     Return
 
     invalid:
-      MessageBox MB_OK|MB_ICONEXCLAMATION "$(DootInvalidDirectory)"
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(PamuInvalidDirectory)"
       ${NSD_SetFocus} $mui.DirectoryPage.Directory
       Abort
   FunctionEnd
 !macroend
 
-!macro DootFinishCallbacks
+!macro PamuFinishCallbacks
   ; Replaces the stock sidebar artwork with the setup executable's own icon.
-  Function DootShowFinish
+  Function PamuShowFinish
     ShowWindow $mui.FinishPage.Image ${SW_HIDE}
     nsDialogs::CreateControl STATIC "${DEFAULT_STYLES}|${SS_ICON}|${SS_CENTERIMAGE}" 0 0u 0u 109u 193u ""
     Pop $0
-    SetCtlColors $0 "" "${DOOT_SIDEBAR_COLOR}"
+    SetCtlColors $0 "" "${PAMU_SIDEBAR_COLOR}"
     ; Scale the icon in pixels so dialog font metrics preserve its aspect ratio.
     System::Call 'user32::GetDpiForWindow(p r0) i.r1'
     System::Call 'kernel32::MulDiv(i 80, i r1, i 96) i.r1'
     System::Call 'kernel32::GetModuleHandleW(p 0) p.r2'
     System::Call 'user32::LoadImageW(p r2, p 103, i ${IMAGE_ICON}, i r1, i r1, i 0) p.s'
-    Pop $DootFinishIconImage
-    SendMessage $0 ${STM_SETIMAGE} ${IMAGE_ICON} $DootFinishIconImage
+    Pop $PamuFinishIconImage
+    SendMessage $0 ${STM_SETIMAGE} ${IMAGE_ICON} $PamuFinishIconImage
   FunctionEnd
 
   ; Releases the original icon after the completion page is acknowledged.
-  Function DootLeaveFinish
-    ${NSD_FreeIcon} $DootFinishIconImage
+  Function PamuLeaveFinish
+    ${NSD_FreeIcon} $PamuFinishIconImage
   FunctionEnd
 !macroend

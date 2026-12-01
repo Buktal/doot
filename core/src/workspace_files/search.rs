@@ -9,7 +9,7 @@ use std::{
     time::Instant,
 };
 
-use doot_provider_api::util::is_within_canonical_root;
+use pamu_provider_api::util::is_within_canonical_root;
 
 use crate::model::{WorkspaceFileEntry, WorkspaceReferenceKind};
 

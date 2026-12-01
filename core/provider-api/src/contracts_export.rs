@@ -1,4 +1,4 @@
-//! Deterministic TypeScript contract exporter for `doot-provider-api`.
+//! Deterministic TypeScript contract exporter for `pamu-provider-api`.
 //! Calls `TS::export` per type into `core/bindings/provider.ts` (never `export_all`)
 //! so cross-crate workspace test runs never truncate sibling contract files.
 
@@ -139,7 +139,7 @@ fn export_bindings() {
     assert_eq!(
         exported.len(),
         declared_count,
-        "every #[ts(export_to = CONTRACTS_FILE)] type in doot-provider-api must be registered in export_bindings"
+        "every #[ts(export_to = CONTRACTS_FILE)] type in pamu-provider-api must be registered in export_bindings"
     );
 
     let output_path = cfg.out_dir().join(CONTRACTS_FILE);

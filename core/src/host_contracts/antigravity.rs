@@ -1,7 +1,7 @@
 //! Wire contracts for Google Antigravity in-app OAuth login initiation and streamed lifecycle events.
-//! Exported into `@doot/contracts` (`core/bindings/host.ts`) as the single source of truth.
+//! Exported into `@pamu/contracts` (`core/bindings/host.ts`) as the single source of truth.
 
-use doot_provider_api::ProviderAuthStatus;
+use pamu_provider_api::ProviderAuthStatus;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -17,7 +17,7 @@ pub struct AntigravityLoginStartResult {
     pub started: bool,
 }
 
-/// Tagged JSON event payload streamed over `doot://antigravity-auth-event` to the desktop UI.
+/// Tagged JSON event payload streamed over `pamu://antigravity-auth-event` to the desktop UI.
 /// Exported to TypeScript as `AntigravityAuthEvent` to match existing renderer event consumers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(

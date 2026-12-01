@@ -2,8 +2,8 @@
 
 use std::{path::Path, sync::Arc};
 
-use doot_adapter_opencode::OpenCodeAdapter;
-use doot_runtime_testing::{crash_scenarios, protocol_round_trip};
+use pamu_adapter_opencode::OpenCodeAdapter;
+use pamu_runtime_testing::{crash_scenarios, protocol_round_trip};
 
 /// Verifies full protocol round trip against the OpenCode 2.x fixture server.
 #[tokio::test]

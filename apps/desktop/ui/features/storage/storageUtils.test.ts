@@ -3,7 +3,7 @@
  * and quota/export client transport delegation.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import type { StorageQuotaStatus, Thread } from "@doot/contracts";
+import type { StorageQuotaStatus, Thread } from "@pamu/contracts";
 import {
   createThread,
   deleteThread,
@@ -133,7 +133,7 @@ describe("storage quota & export client transport seam", () => {
             throw createCommandFailure(
               "storage_quota_exceeded",
               "History storage quota reached",
-              "DOOT-QUOTA-1",
+              "PAMU-QUOTA-1",
             );
           }
           return {
@@ -147,13 +147,13 @@ describe("storage quota & export client transport seam", () => {
             throw createCommandFailure(
               "storage_quota_exceeded",
               "History storage quota reached",
-              "DOOT-QUOTA-2",
+              "PAMU-QUOTA-2",
             );
           }
         },
         exportThread: async ({ format }) => ({
           saved: true,
-          filePath: `doot-export.${format === "json" ? "json" : "md"}`,
+          filePath: `pamu-export.${format === "json" ? "json" : "md"}`,
           format,
           bytesWritten: 256,
           turnCount: 1,

@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use doot_adapter_support::process::ManagedChild;
+use pamu_adapter_support::process::ManagedChild;
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
     process::Command,
@@ -112,7 +112,7 @@ impl StreamCollector {
 }
 
 /// Cross-platform isolated subprocess wrapper guaranteeing full process-tree termination
-/// and registration in Doot's global shutdown reclamation registry on both Windows and Unix.
+/// and registration in Pamu's global shutdown reclamation registry on both Windows and Unix.
 struct IsolatedChild {
     inner: ManagedChild,
     #[cfg(windows)]
@@ -414,7 +414,7 @@ pub(crate) fn is_pid_alive(pid: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use doot_adapter_support::process as support_process;
+    use pamu_adapter_support::process as support_process;
 
     use super::*;
 

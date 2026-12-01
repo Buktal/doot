@@ -27,12 +27,12 @@ use agent_client_protocol::{
 use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
 
-use doot_adapter_support::{
+use pamu_adapter_support::{
     attachments::{append_attachment_paths, read_inline_image_base64},
     session,
     turn::{NativeOutcome, terminal_status},
 };
-use doot_provider_api::{
+use pamu_provider_api::{
     Interaction, InteractionOption, InteractionReply, InteractionRequest, PermissionMode,
     ProviderCapabilities, ProviderCommand, ProviderEvent, SessionContext, TurnInput, TurnStatus,
 };

@@ -8,7 +8,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use doot_agent_runtime::{
+use pamu_agent_runtime::{
     diagnostics::{self, stage},
     format_utc_iso8601_timestamp,
     model::{
@@ -101,7 +101,7 @@ pub trait UpdateTransport: Send + Sync {
     ) -> BoxFuture<'a, Result<(), UpdaterBackendError>>;
 }
 
-/// Host integration hooks for broadcasting state snapshots and executing Doot's safe-exit barrier.
+/// Host integration hooks for broadcasting state snapshots and executing Pamu's safe-exit barrier.
 pub trait UpdateHostHooks: Send + Sync {
     /// Pushes the latest updater snapshot to the main desktop WebView.
     fn emit_state(&self, state: &DesktopUpdateState);
@@ -109,7 +109,7 @@ pub trait UpdateHostHooks: Send + Sync {
     /// Reads active turns and pending interactions from the runtime before installing an update.
     fn exit_summary(&self) -> BoxFuture<'_, RuntimeExitSummary>;
 
-    /// Executes Doot's safe-exit settlement and child process reclamation prior to installer handoff.
+    /// Executes Pamu's safe-exit settlement and child process reclamation prior to installer handoff.
     fn prepare_safe_exit(&self) -> BoxFuture<'_, Result<(), String>>;
 
     /// Re-opens the exit coordinator if installer handoff fails before process termination.
@@ -434,9 +434,9 @@ impl UpdateService {
                     diagnostics::failure(stage::UPDATER, "安装更新并重启失败").to_string();
                 let base_message = sanitize_updater_error(error.raw_message());
                 let message = if base_message.is_empty() {
-                    "安装更新失败，后台会话已安全结算，请重试安装或重启 Doot".to_string()
+                    "安装更新失败，后台会话已安全结算，请重试安装或重启 Pamu".to_string()
                 } else {
-                    format!("{base_message}（后台会话已安全结算，请重试安装或重启 Doot）")
+                    format!("{base_message}（后台会话已安全结算，请重试安装或重启 Pamu）")
                 };
                 let state = self.commit_state(|data| {
                     data.state = on_install_failure(&data.state, message, error_id);

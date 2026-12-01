@@ -4,7 +4,7 @@
 //! Unix script channels always download to a `mktemp` file before executing (avoiding silent
 //! `curl | sh` failures), and Windows PowerShell channels always use UTF-16LE `-EncodedCommand`.
 
-use doot_provider_api::util::encode_base64;
+use pamu_provider_api::util::encode_base64;
 
 use super::types::BuiltinDriver;
 

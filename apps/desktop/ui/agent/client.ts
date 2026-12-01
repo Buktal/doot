@@ -1,6 +1,6 @@
 /**
  * Agent Runtime facade delegating desktop runtime calls to the Tauri IPC adapter.
- * Production UI modules consume runtime operations here and Rust-generated contracts/constants from `@doot/contracts`;
+ * Production UI modules consume runtime operations here and Rust-generated contracts/constants from `@pamu/contracts`;
  * automated tests inject isolated per-test stubs via `./testing`.
  */
 import type {
@@ -51,7 +51,7 @@ import type {
   WorkspaceReference,
   WorkspaceReferenceValidation,
   WriteWorkspaceFileRequest,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { tauriAgentAdapter } from "./tauri/agentAdapter";
 import {

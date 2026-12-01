@@ -381,7 +381,7 @@ fn projects_lightweight_snapshot_previews_and_loads_full_item_details_and_plan()
     );
 }
 
-/// Verifies databases from newer Doot versions are rejected without modifying their contents.
+/// Verifies databases from newer Pamu versions are rejected without modifying their contents.
 #[test]
 fn rejects_newer_database_version_without_modifying_file() {
     let dir = tempfile::tempdir().unwrap();

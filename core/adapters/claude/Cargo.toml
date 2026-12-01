@@ -1,18 +1,18 @@
 [package]
-name = "doot-adapter-claude"
+name = "pamu-adapter-claude"
 version = "0.1.0"
 edition = "2024"
 publish = false
 
 [dependencies]
-doot-adapter-support = { path = "../support" }
-doot-provider-api = { path = "../../provider-api" }
+pamu-adapter-support = { path = "../support" }
+pamu-provider-api = { path = "../../provider-api" }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "process", "rt", "sync", "time"] }
 
 [dev-dependencies]
-doot-agent-runtime = { path = "../.." }
-doot-runtime-testing = { path = "../../testing" }
+pamu-agent-runtime = { path = "../.." }
+pamu-runtime-testing = { path = "../../testing" }
 dunce = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "process", "rt", "sync", "time"] }

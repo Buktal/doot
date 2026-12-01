@@ -1,5 +1,5 @@
 //! Host-independent desktop auto-updater DTOs and shared protocol constants.
-//! Exported to `@doot/contracts` via `ts-rs` so Rust and TypeScript share one source of truth.
+//! Exported to `@pamu/contracts` via `ts-rs` so Rust and TypeScript share one source of truth.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -7,14 +7,14 @@ use ts_rs::TS;
 use crate::model::{CONTRACTS_FILE, RuntimeExitSummary};
 
 /// Tauri event emitted whenever the desktop auto-updater state transitions or reports progress.
-pub const UPDATER_STATE_EVENT: &str = "doot://updater-state";
+pub const UPDATER_STATE_EVENT: &str = "pamu://updater-state";
 
 /// Default static GitHub Releases manifest endpoint consumed by the Tauri v2 updater.
 pub const DEFAULT_UPDATE_ENDPOINT: &str =
-    "https://github.com/Buktal/Doot/releases/latest/download/latest.json";
+    "https://github.com/Buktal/pamu/releases/latest/download/latest.json";
 
 /// Official GitHub Releases fallback URL for manual download flows (such as Linux `.deb`).
-pub const DEFAULT_RELEASES_PAGE_URL: &str = "https://github.com/Buktal/Doot/releases/latest";
+pub const DEFAULT_RELEASES_PAGE_URL: &str = "https://github.com/Buktal/pamu/releases/latest";
 
 /// Delay after startup before running a single silent update check when `autoCheckUpdates` is enabled.
 pub const AUTO_UPDATE_STARTUP_DELAY_MS: u64 = 15_000;
@@ -97,7 +97,7 @@ pub struct DesktopUpdateState {
     pub endpoint_overridden: bool,
 }
 
-/// Result returned when the UI requests installing a verified update and restarting Doot.
+/// Result returned when the UI requests installing a verified update and restarting Pamu.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[serde(
     tag = "kind",

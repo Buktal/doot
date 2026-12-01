@@ -3,7 +3,7 @@
 
 use std::ffi::OsStr;
 
-use doot_agent_runtime::model::DesktopUpdatePackagingKind;
+use pamu_agent_runtime::model::DesktopUpdatePackagingKind;
 
 /// Environment variable set automatically by the AppImage runtime on Linux.
 const APPIMAGE_ENV_VAR: &str = "APPIMAGE";
@@ -97,7 +97,7 @@ mod tests {
             detect_packaging_for(
                 "linux",
                 false,
-                Some(OsStr::new("/tmp/Doot.AppImage")),
+                Some(OsStr::new("/tmp/Pamu.AppImage")),
                 false
             ),
             PackagingCapabilities {

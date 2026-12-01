@@ -3,7 +3,7 @@
  * Provides quick Restore and Delete actions plus an optional export slot for Step 11 #31.
  */
 
-import type { Thread } from "@doot/contracts";
+import type { Thread } from "@pamu/contracts";
 import { Archive, RotateCcw, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";

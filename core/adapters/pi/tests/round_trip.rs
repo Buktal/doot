@@ -1,8 +1,8 @@
 // Pi work package replay: RPC protocol, approval extension, and native session file resume, including process death scenarios.
 use std::{path::Path, sync::Arc};
 
-use doot_adapter_pi::PiAdapter;
-use doot_runtime_testing::{crash_scenarios, protocol_round_trip};
+use pamu_adapter_pi::PiAdapter;
+use pamu_runtime_testing::{crash_scenarios, protocol_round_trip};
 
 // The peer is a node script fixture and depends on system Node.
 #[tokio::test]

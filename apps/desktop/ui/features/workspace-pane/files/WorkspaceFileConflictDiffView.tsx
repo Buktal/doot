@@ -5,7 +5,7 @@
  * with graceful semantic fallback cards when disk became binary, >2 MiB, or text-identical.
  */
 
-import type { WorkspaceLineEnding } from "@doot/contracts";
+import type { WorkspaceLineEnding } from "@pamu/contracts";
 import {
   AlertTriangle,
   ArrowLeft,

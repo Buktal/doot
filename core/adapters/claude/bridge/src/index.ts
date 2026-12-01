@@ -1,7 +1,7 @@
 // Entry point: reads commands line by line from stdin, dispatches them, and manages the bridge process lifecycle.
 import { createInterface, type Interface } from "node:readline";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { ProviderCommand as Command } from "@doot/contracts";
+import type { ProviderCommand as Command } from "@pamu/contracts";
 import { buildClaudeUserContent } from "./attachments";
 import { probeStandaloneClaudeCatalog } from "./catalog";
 import { buildProviderFailure } from "./classify";

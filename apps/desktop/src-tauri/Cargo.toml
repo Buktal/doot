@@ -1,5 +1,5 @@
 [package]
-name = "doot"
+name = "pamu"
 version = "0.1.0"
 description = "Desktop workspace for coding agents"
 edition = "2024"
@@ -10,17 +10,17 @@ edition = "2024"
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
-name = "doot_lib"
+name = "pamu_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-doot-adapter-support = { path = "../../../core/adapters/support" }
-doot-adapters = { path = "../../../core/adapters" }
-doot-agent-runtime = { path = "../../../core" }
-doot-provider-api = { path = "../../../core/provider-api" }
+pamu-adapter-support = { path = "../../../core/adapters/support" }
+pamu-adapters = { path = "../../../core/adapters" }
+pamu-agent-runtime = { path = "../../../core" }
+pamu-provider-api = { path = "../../../core/provider-api" }
 dunce = "1"
 log = { version = "0.4", features = ["kv", "std"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls"] }

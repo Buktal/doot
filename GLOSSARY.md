@@ -1,6 +1,6 @@
-# Doot
+# Pamu
 
-Doot 是在本地工作区内组织由 Agent 驱动对话的桌面工作台。
+Pamu 是在本地工作区内组织由 Agent 驱动对话的桌面工作台。
 
 ## Language
 
@@ -19,7 +19,7 @@ _Avoid_: 目录沙箱、路径白名单、安全路径检查
 _Avoid_: 终端标签（Terminal Tab）、Shell 窗口、命令行会话（CLI Session）
 
 **线程（Thread）**:
-Doot 在工作区内管理的持久对话单元；执行时绑定一个 Provider 实例的原生会话，切换实例时保留历史绑定。
+Pamu 在工作区内管理的持久对话单元；执行时绑定一个 Provider 实例的原生会话，切换实例时保留历史绑定。
 _Avoid_: 会话（Session）、对话（Conversation）、任务（Task）、聊天（Chat）
 
 **归档线程（Archived Thread）**:
@@ -71,7 +71,7 @@ _Avoid_: 上传文件、临时文件、媒体卡片
 ### 运行时与接入
 
 **Provider**:
-Doot 接入的一类外部 Agent 运行时，分为内置精装（Claude Code、Codex、Antigravity、OpenCode、Pi）与通用 ACP 两类。
+Pamu 接入的一类外部 Agent 运行时，分为内置精装（Claude Code、Codex、Antigravity、OpenCode、Pi）与通用 ACP 两类。
 _Avoid_: 引擎（Engine）、后端（Backend）、模型（Model）、Driver
 
 **Provider 实例（Provider Instance）**:
@@ -85,31 +85,31 @@ _Avoid_: 远端会话、底层线程、Provider 线程
 ### 存储与运行环境
 
 **实例凭据存储（Instance Secret Store）**:
-Doot 用户数据目录下用于独立存放 Provider 实例敏感凭据的受限存储区，设置文件仅引用其标识而不存明文。
+Pamu 用户数据目录下用于独立存放 Provider 实例敏感凭据的受限存储区，设置文件仅引用其标识而不存明文。
 _Avoid_: 密码本、Token 缓存、密钥配置
 
 **受管工具目录（Managed Tools Directory）**:
-Doot 用户数据目录下存放由应用内安装引擎下载、校验并维护的第三方 Agent 可执行文件的隔离目录。
+Pamu 用户数据目录下存放由应用内安装引擎下载、校验并维护的第三方 Agent 可执行文件的隔离目录。
 _Avoid_: 插件目录、下载缓存、第三方 bin 目录
 
 **历史存储配额（History Storage Quota）**:
-Doot 本地线程历史存储允许占用的磁盘空间上限。
+Pamu 本地线程历史存储允许占用的磁盘空间上限。
 _Avoid_: 缓存上限、磁盘限制、容量阈值
 
-**Doot 安装目录（Install Directory）**:
-单次安装中存放 Doot 程序与随包资源的目录。
+**Pamu 安装目录（Install Directory）**:
+单次安装中存放 Pamu 程序与随包资源的目录。
 _Avoid_: 应用目录、运行目录、工作目录
 
-**Doot 用户数据目录（User Data Directory）**:
-当前系统用户存放 Doot 持久数据的目录，包含线程历史与应用设置。
+**Pamu 用户数据目录（User Data Directory）**:
+当前系统用户存放 Pamu 持久数据的目录，包含线程历史与应用设置。
 _Avoid_: 缓存目录、配置目录、本地目录
 
-**Doot 错误编号（Error ID）**:
+**Pamu 错误编号（Error ID）**:
 单次故障的跨层诊断标识，在界面、桌面宿主与本地日志中共用。
 _Avoid_: 错误码（Error Code）、状态码、日志编号
 
 **命令失败码（Command Failure Code）**:
-后端命令失败时随结构化错误返回的稳定机器代号，用于前端分支判断与本地化提示，区别于标识单次故障的 `Doot 错误编号`。
+后端命令失败时随结构化错误返回的稳定机器代号，用于前端分支判断与本地化提示，区别于标识单次故障的 `Pamu 错误编号`。
 _Avoid_: 错误编号（Error ID）、报错文案、状态码
 
 **诊断包（Diagnostic Bundle）**:

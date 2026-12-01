@@ -73,7 +73,7 @@ import type {
   WorkspaceReference,
   WorkspaceReferenceValidation,
   WriteWorkspaceFileRequest,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 
 export type WindowDragDropEvent =

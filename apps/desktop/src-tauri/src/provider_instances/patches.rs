@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use doot_agent_runtime::model::{
+use pamu_agent_runtime::model::{
     ProviderDriverConfig, ProviderEnvVarEntry, ProviderEnvVarPatch, ProviderInstanceConfig,
     SecretFieldPatch, is_valid_env_var_name,
 };

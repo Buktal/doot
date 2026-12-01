@@ -11,7 +11,7 @@ import type {
   PermissionMode,
   TurnStatus,
   Workspace,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { CommandFailure } from "@/agent/errors";
 import type { ThreadProjection } from "@/agent/projection";
 import {
@@ -64,7 +64,7 @@ function makeSnapshot(
       totalAdditions: 0,
       totalDeletions: 0,
       userName: "Tester",
-      userEmail: "tester@doot.local",
+      userEmail: "tester@pamu.local",
       operationInProgress: null,
       writeLeaseBusy: false,
     },
@@ -452,8 +452,8 @@ describe("gitModel", () => {
   test("detects active mutating turns holding a workspace write lease and backend write-lease errors", () => {
     const workspace: Workspace = {
       id: "ws-1",
-      name: "Doot",
-      path: "D:\\Project\\Doot",
+      name: "Pamu",
+      path: "D:\\Project\\Pamu",
       available: true,
       isGitRepo: true,
       gitBranch: "main",
@@ -464,7 +464,7 @@ describe("gitModel", () => {
       t1: makeProjection({
         threadId: "t1",
         workspaceId: "ws-1",
-        workspacePath: "D:\\Project\\Doot",
+        workspacePath: "D:\\Project\\Pamu",
         permissionMode: "read_only",
         turnStatus: "running",
       }),
@@ -477,7 +477,7 @@ describe("gitModel", () => {
       t2: makeProjection({
         threadId: "t2",
         workspaceId: "ws-1",
-        workspacePath: "D:\\Project\\Doot",
+        workspacePath: "D:\\Project\\Pamu",
         permissionMode: "auto_edit",
         turnStatus: "completed",
       }),
@@ -490,7 +490,7 @@ describe("gitModel", () => {
       t3: makeProjection({
         threadId: "t3",
         workspaceId: "ws-1",
-        workspacePath: "D:\\Project\\Doot",
+        workspacePath: "D:\\Project\\Pamu",
         permissionMode: "ask",
         turnStatus: "running",
       }),

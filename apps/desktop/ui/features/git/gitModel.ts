@@ -11,7 +11,7 @@ import type {
   GitDiffScope,
   GitStatusSnapshot,
   Workspace,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { type FileDiffMetadata, parseDiffFromFile } from "@pierre/diffs";
 import { hasCommandFailureCode } from "@/agent/errors";
 import { hasActiveTurn, type ThreadProjection } from "@/agent/projection";

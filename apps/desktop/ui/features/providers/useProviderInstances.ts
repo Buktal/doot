@@ -6,7 +6,7 @@
 import type {
   ProviderCapabilities,
   ProviderInstanceConfig,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 import { listProviders, probeProviderInstance } from "@/agent/client";

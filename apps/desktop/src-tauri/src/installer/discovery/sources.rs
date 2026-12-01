@@ -129,7 +129,7 @@ pub fn classify_installation(
     })
 }
 
-/// Detects read-only or external system package managers that Doot must never overwrite.
+/// Detects read-only or external system package managers that Pamu must never overwrite.
 fn detect_read_only_manager(
     driver: BuiltinDriver,
     norm_bin: &str,

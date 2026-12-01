@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use doot_agent_runtime::model::{
+use pamu_agent_runtime::model::{
     AcpInstanceConfig, AcpSourceKind, AntigravityAuthMethod, AntigravityInstanceConfig,
     OpenCodeInstanceConfig, ProviderAccentColor, ProviderDriverKind, ProviderEnvVarPatch,
     SecretFieldPatch,

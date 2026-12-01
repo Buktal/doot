@@ -39,7 +39,7 @@ import {
   type WorkspaceFileSearchResponse,
   type WorkspaceFileWriteResult,
   type WorkspaceReferenceValidation,
-} from "@doot/contracts";
+} from "@pamu/contracts";
 import { Channel } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { AgentTransport } from "../transport";

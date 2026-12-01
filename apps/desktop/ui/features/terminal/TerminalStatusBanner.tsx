@@ -4,7 +4,7 @@
  * empty-workspace / creating / start-failure views, and exited / error session footers.
  */
 
-import type { TerminalSessionInfo } from "@doot/contracts";
+import type { TerminalSessionInfo } from "@pamu/contracts";
 import {
   AlertCircle,
   FolderOpen,

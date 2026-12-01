@@ -92,7 +92,7 @@ function emitStructuredScenario() {
         { type: "tool_use", id: "tool-edit-1", name: "Edit", input: { file_path: "src/app.rs", old_string: "a", new_string: "b" } },
         { type: "tool_use", id: "tool-search-1", name: "Grep", input: { pattern: "ToolKind" } },
         { type: "tool_use", id: "tool-web-1", name: "WebFetch", input: { url: "https://example.com" } },
-        { type: "tool_use", id: "tool-mcp-1", name: "mcp__github__search_code", input: { query: "doot" } },
+        { type: "tool_use", id: "tool-mcp-1", name: "mcp__github__search_code", input: { query: "pamu" } },
         {
           type: "tool_use",
           id: "tool-todo-1",
@@ -182,7 +182,7 @@ function emitStructuredScenario() {
       role: "user",
       content: [
         { type: "tool_result", tool_use_id: "tool-cmd-fail", content: "Exit code 2: permission denied", is_error: true },
-        { type: "tool_result", tool_use_id: "tool-read-1", content: [{ type: "text", text: "# Doot" }] },
+        { type: "tool_result", tool_use_id: "tool-read-1", content: [{ type: "text", text: "# Pamu" }] },
         { type: "tool_result", tool_use_id: "tool-edit-1", content: "Updated src/app.rs" },
         { type: "tool_result", tool_use_id: "tool-search-1", content: "core/provider-api/src/lib.rs:319" },
         { type: "tool_result", tool_use_id: "tool-web-1", content: "Example Domain" },
@@ -266,7 +266,7 @@ if (process.argv.includes("--version")) {
       JSON.stringify({
         ...profilePayload,
         observedConfigDir: configDir,
-        observedCustomTag: process.env.DOOT_CLAUDE_CUSTOM_TAG ?? null,
+        observedCustomTag: process.env.PAMU_CLAUDE_CUSTOM_TAG ?? null,
         observedLeakedSession: process.env.CLAUDE_CODE_SESSION_ID ?? null,
         observedLeakedClaudeCode: process.env.CLAUDECODE ?? null,
         observedElectronRunAsNode: process.env.ELECTRON_RUN_AS_NODE ?? null,
@@ -277,7 +277,7 @@ if (process.argv.includes("--version")) {
       process.exit(1);
     }
   } else {
-    const mode = process.env.DOOT_CLAUDE_AUTH_MODE ?? "authenticated";
+    const mode = process.env.PAMU_CLAUDE_AUTH_MODE ?? "authenticated";
     if (mode === "authenticated") {
       console.log(
         JSON.stringify({
@@ -357,7 +357,7 @@ if (process.argv.includes("--version")) {
         result(
           JSON.stringify({
             claudeConfigDir: process.env.CLAUDE_CONFIG_DIR ?? null,
-            customTag: process.env.DOOT_CLAUDE_CUSTOM_TAG ?? null,
+            customTag: process.env.PAMU_CLAUDE_CUSTOM_TAG ?? null,
             hasHome: Boolean(process.env.HOME || process.env.USERPROFILE),
             leakedClaudeCode: process.env.CLAUDECODE ?? null,
             leakedSessionId: process.env.CLAUDE_CODE_SESSION_ID ?? null,
