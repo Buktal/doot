@@ -572,6 +572,7 @@ describe("AC #2 — One-Click Installer Lifecycle, Manual-Only Fallback, Diagnos
       readiness: deriveProviderReadiness({
         status: {
           status: "unavailable",
+          kind: "other",
           reason: "Claude SDK 需要 Node.js 24+",
           diagnostics: [
             {
@@ -652,6 +653,7 @@ describe("AC #2 — One-Click Installer Lifecycle, Manual-Only Fallback, Diagnos
       readiness: deriveProviderReadiness({
         status: {
           status: "unavailable",
+          kind: "other",
           reason: "OpenCode 1.x detected; upgrade to 2.x required",
           diagnostics: [
             {
