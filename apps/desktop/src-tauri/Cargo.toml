@@ -24,7 +24,8 @@ pamu-provider-api = { path = "../../../core/provider-api" }
 dunce = "1"
 log = { version = "0.4", features = ["kv", "std"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls"] }
-rfd = { version = "0.17.2", default-features = false }
+# rfd requires an explicit Linux backend; never rely on the dialog plugin's feature set to provide it.
+rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-log = "2.10.2"
