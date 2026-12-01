@@ -1,0 +1,366 @@
+/**
+ * Runtime payload validation guards for desktop host IPC events delivered across `@tauri-apps/api/event`.
+ * Pure leaf module depending only on `@pamu/contracts` types: the command shards of the single Tauri
+ * adapter apply these guards at their event subscriptions, and the `ui/agent/` entry modules re-export
+ * them for UI consumers, so both sides share one authoritative validator set with zero circular imports.
+ */
+import type {
+  ActiveTurnSummary,
+  AntigravityAuthEvent,
+  DesktopUpdateDownloadProgress,
+  DesktopUpdateErrorContext,
+  DesktopUpdatePackagingKind,
+  DesktopUpdateState,
+  DesktopUpdateStatus,
+  GitChangedEvent,
+  InstallAction,
+  InstallStage,
+  ManualUpdateGuidance,
+  MenuAction,
+  PendingInteractionKind,
+  PendingInteractionSummary,
+  ProviderAuthChangedEvent,
+  ProviderAuthStatus,
+  ProviderInstallProgressEvent,
+  RuntimeExitSummary,
+  StorageQuotaStatus,
+  TurnStatus,
+  UnsavedFileBufferSummary,
+  WorkspaceDirectoriesChangedEvent,
+} from "@pamu/contracts";
+
+// Narrows an unknown event payload to a string-keyed record, or returns null when it is not an object.
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object") return null;
+  return value as Record<string, unknown>;
+}
+
+// Returns whether a payload field is null or a string.
+function isNullableString(field: unknown): boolean {
+  return field === null || typeof field === "string";
+}
+
+// Validates a WorkspaceDirectoriesChangedEvent payload delivered across the Tauri host event seam.
+export function isWorkspaceDirectoriesChangedEvent(
+  value: unknown,
+): value is WorkspaceDirectoriesChangedEvent {
+  const payload = asRecord(value);
+  return (
+    payload !== null &&
+    typeof payload.workspaceId === "string" &&
+    Array.isArray(payload.relativeDirs) &&
+    payload.relativeDirs.every((entry) => typeof entry === "string")
+  );
+}
+
+// Validates a GitChangedEvent payload delivered across the Tauri host event seam.
+export function isGitChangedEvent(value: unknown): value is GitChangedEvent {
+  const payload = asRecord(value);
+  return (
+    payload !== null &&
+    typeof payload.workspaceId === "string" &&
+    typeof payload.repoRoot === "string" &&
+    isNullableString(payload.currentBranch) &&
+    typeof payload.detachedHead === "boolean" &&
+    typeof payload.revision === "number"
+  );
+}
+
+// Validates a StorageQuotaStatus payload delivered across the Tauri host event seam.
+export function isStorageQuotaStatus(
+  value: unknown,
+): value is StorageQuotaStatus {
+  const payload = asRecord(value);
+  return (
+    payload !== null &&
+    (payload.level === "normal" ||
+      payload.level === "warning" ||
+      payload.level === "exceeded") &&
+    typeof payload.usedBytes === "number" &&
+    typeof payload.limitBytes === "number" &&
+    typeof payload.warningBytes === "number" &&
+    typeof payload.totalFileBytes === "number" &&
+    typeof payload.reclaimableBytes === "number" &&
+    typeof payload.usageRatio === "number" &&
+    typeof payload.readOnly === "boolean"
+  );
+}
+
+// Validates an incoming `pamu://provider-auth-changed` payload.
+export function isProviderAuthChangedEvent(
+  value: unknown,
+): value is ProviderAuthChangedEvent {
+  const record = asRecord(value);
+  return (
+    record !== null &&
+    typeof record.instanceId === "string" &&
+    typeof record.driver === "string"
+  );
+}
+
+// Validates that an incoming menu action matches a known application command.
+export function isMenuAction(value: unknown): value is MenuAction {
+  return (
+    value === "open-settings" ||
+    value === "open-about" ||
+    value === "toggle-sidebar"
+  );
+}
+
+// Validates a TurnStatus union string delivered across the host event seam.
+function isTurnStatus(value: unknown): value is TurnStatus {
+  return (
+    value === "queued" ||
+    value === "starting" ||
+    value === "running" ||
+    value === "stopping" ||
+    value === "completed" ||
+    value === "interrupted" ||
+    value === "failed"
+  );
+}
+
+// Validates a PendingInteractionKind union string delivered across the host event seam.
+function isPendingInteractionKind(
+  value: unknown,
+): value is PendingInteractionKind {
+  return value === "approval" || value === "question";
+}
+
+// Validates an ActiveTurnSummary item delivered across the host event seam.
+function isActiveTurnSummary(value: unknown): value is ActiveTurnSummary {
+  const item = asRecord(value);
+  return (
+    item !== null &&
+    typeof item.threadId === "string" &&
+    isNullableString(item.threadTitle) &&
+    typeof item.provider === "string" &&
+    typeof item.turnId === "string" &&
+    isTurnStatus(item.status) &&
+    typeof item.pendingRequests === "number"
+  );
+}
+
+// Validates a PendingInteractionSummary item delivered across the host event seam.
+function isPendingInteractionSummary(
+  value: unknown,
+): value is PendingInteractionSummary {
+  const item = asRecord(value);
+  return (
+    item !== null &&
+    typeof item.threadId === "string" &&
+    isNullableString(item.threadTitle) &&
+    typeof item.turnId === "string" &&
+    typeof item.requestId === "string" &&
+    isPendingInteractionKind(item.kind) &&
+    typeof item.summary === "string"
+  );
+}
+
+// Validates a DesktopUpdateStatus literal delivered across the updater event seam.
+function isDesktopUpdateStatus(value: unknown): value is DesktopUpdateStatus {
+  return (
+    value === "disabled" ||
+    value === "idle" ||
+    value === "checking" ||
+    value === "up-to-date" ||
+    value === "available" ||
+    value === "downloading" ||
+    value === "downloaded" ||
+    value === "preparing" ||
+    value === "installing" ||
+    value === "error"
+  );
+}
+
+// Validates a DesktopUpdateErrorContext literal delivered across the updater event seam.
+function isDesktopUpdateErrorContext(
+  value: unknown,
+): value is DesktopUpdateErrorContext {
+  return (
+    value === "check" ||
+    value === "download" ||
+    value === "verify" ||
+    value === "install"
+  );
+}
+
+// Validates a DesktopUpdatePackagingKind literal delivered across the updater event seam.
+function isDesktopUpdatePackagingKind(
+  value: unknown,
+): value is DesktopUpdatePackagingKind {
+  return (
+    value === "nsis" ||
+    value === "dmg" ||
+    value === "appimage" ||
+    value === "deb" ||
+    value === "dev" ||
+    value === "unknown"
+  );
+}
+
+// Validates a DesktopUpdateDownloadProgress object delivered across the updater event seam.
+function isDesktopUpdateDownloadProgress(
+  value: unknown,
+): value is DesktopUpdateDownloadProgress {
+  const record = asRecord(value);
+  return (
+    record !== null &&
+    typeof record.downloadedBytes === "number" &&
+    (record.totalBytes === null || typeof record.totalBytes === "number") &&
+    (record.percent === null || typeof record.percent === "number")
+  );
+}
+
+// Validates a DesktopUpdateState snapshot emitted over `pamu://updater-state`.
+export function isDesktopUpdateState(
+  value: unknown,
+): value is DesktopUpdateState {
+  const record = asRecord(value);
+  return (
+    record !== null &&
+    isDesktopUpdateStatus(record.status) &&
+    typeof record.currentVersion === "string" &&
+    isNullableString(record.availableVersion) &&
+    isNullableString(record.downloadedVersion) &&
+    isNullableString(record.releaseNotes) &&
+    isNullableString(record.releaseDate) &&
+    isNullableString(record.downloadUrl) &&
+    typeof record.inAppUpdateSupported === "boolean" &&
+    isDesktopUpdatePackagingKind(record.packagingKind) &&
+    isNullableString(record.checkedAt) &&
+    (record.downloadProgress === null ||
+      isDesktopUpdateDownloadProgress(record.downloadProgress)) &&
+    isNullableString(record.message) &&
+    (record.errorContext === null ||
+      isDesktopUpdateErrorContext(record.errorContext)) &&
+    isNullableString(record.errorId) &&
+    typeof record.canRetry === "boolean" &&
+    typeof record.endpointOverridden === "boolean"
+  );
+}
+
+// Validates an UnsavedFileBufferSummary item delivered across the host exit barrier seam.
+function isUnsavedFileBufferSummary(
+  value: unknown,
+): value is UnsavedFileBufferSummary {
+  const item = asRecord(value);
+  return (
+    item !== null &&
+    typeof item.workspaceId === "string" &&
+    isNullableString(item.workspaceName) &&
+    typeof item.relativePath === "string" &&
+    typeof item.hasConflict === "boolean" &&
+    typeof item.missingOnDisk === "boolean"
+  );
+}
+
+// Validates a RuntimeExitSummary payload emitted by the desktop host exit coordinator.
+export function isRuntimeExitSummary(
+  value: unknown,
+): value is RuntimeExitSummary {
+  const payload = asRecord(value);
+  return (
+    payload !== null &&
+    typeof payload.shuttingDown === "boolean" &&
+    Array.isArray(payload.activeTurns) &&
+    payload.activeTurns.every(isActiveTurnSummary) &&
+    Array.isArray(payload.pendingInteractions) &&
+    payload.pendingInteractions.every(isPendingInteractionSummary) &&
+    Array.isArray(payload.unsavedFiles) &&
+    payload.unsavedFiles.every(isUnsavedFileBufferSummary)
+  );
+}
+
+// Validates an InstallAction literal received across the Tauri event seam.
+function isInstallAction(value: unknown): value is InstallAction {
+  return value === "install" || value === "upgrade";
+}
+
+// Validates an InstallStage literal received across the Tauri event seam.
+function isInstallStage(value: unknown): value is InstallStage {
+  return (
+    value === "queued" ||
+    value === "running" ||
+    value === "output" ||
+    value === "succeeded" ||
+    value === "failed" ||
+    value === "cancelled"
+  );
+}
+
+// Validates a ManualUpdateGuidance payload received from the desktop host.
+export function isManualUpdateGuidance(
+  value: unknown,
+): value is ManualUpdateGuidance {
+  const item = asRecord(value);
+  return (
+    item !== null &&
+    typeof item.manager === "string" &&
+    typeof item.command === "string" &&
+    typeof item.reason === "string"
+  );
+}
+
+// Validates an incoming `pamu://provider-install-progress` event payload before dispatching to UI state.
+export function isProviderInstallProgressEvent(
+  value: unknown,
+): value is ProviderInstallProgressEvent {
+  const item = asRecord(value);
+  return (
+    item !== null &&
+    typeof item.taskId === "string" &&
+    typeof item.driver === "string" &&
+    isNullableString(item.instanceId) &&
+    isInstallAction(item.action) &&
+    isInstallStage(item.stage) &&
+    isNullableString(item.message) &&
+    isNullableString(item.error) &&
+    (item.manualFallback === null ||
+      isManualUpdateGuidance(item.manualFallback)) &&
+    typeof item.timestampMs === "number"
+  );
+}
+
+// Returns whether an InstallStage represents a completed, failed, or cancelled terminal task state.
+export function isTerminalInstallStage(stage: InstallStage): boolean {
+  return stage === "succeeded" || stage === "failed" || stage === "cancelled";
+}
+
+// Validates a ProviderAuthStatus payload embedded inside a completed auth event.
+function isProviderAuthStatus(value: unknown): value is ProviderAuthStatus {
+  const record = asRecord(value);
+  if (record === null) return false;
+  if (record.status === "authenticated") {
+    return isNullableString(record.label) && isNullableString(record.account);
+  }
+  if (record.status === "unauthenticated" || record.status === "unknown") {
+    return isNullableString(record.detail);
+  }
+  return false;
+}
+
+// Validates an incoming `pamu://antigravity-auth-event` payload.
+export function isAntigravityAuthEvent(
+  value: unknown,
+): value is AntigravityAuthEvent {
+  const payload = asRecord(value);
+  if (payload === null || typeof payload.instanceId !== "string") return false;
+  switch (payload.type) {
+    case "started":
+    case "cancelled":
+      return true;
+    case "authUrl":
+      return typeof payload.url === "string";
+    case "hint":
+      return (
+        typeof payload.code === "string" && typeof payload.message === "string"
+      );
+    case "completed":
+      return isProviderAuthStatus(payload.auth);
+    case "failed":
+      return typeof payload.reason === "string";
+    default:
+      return false;
+  }
+}
