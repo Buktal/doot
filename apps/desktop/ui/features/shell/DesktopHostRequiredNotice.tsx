@@ -4,14 +4,6 @@
  */
 import { Monitor } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { isDesktopHost } from "@/agent/shell";
-
-// Returns whether the current host environment is the native Tauri desktop WebView.
-export function shouldMountDesktopApp(
-  detectHost: () => boolean = isDesktopHost,
-): boolean {
-  return detectHost();
-}
 
 // Renders a calm, semantic-token desktop-only notice screen for plain browser tabs.
 export function DesktopHostRequiredNotice() {

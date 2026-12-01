@@ -3,11 +3,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { isDesktopHost } from "./agent/desktop";
 import { reportUiFailure, watchUiFailures } from "./agent/startup";
-import {
-  DesktopHostRequiredNotice,
-  shouldMountDesktopApp,
-} from "./components/DesktopHostRequiredNotice";
+import { DesktopHostRequiredNotice } from "./features/shell/DesktopHostRequiredNotice";
 import "./lib/i18n";
 // Local variable fonts for UI body, monospace code, and brand wordmark; Chinese falls back to system fonts.
 import "@fontsource-variable/inter";
@@ -18,7 +16,7 @@ import "katex/dist/katex.min.css";
 const root = document.getElementById("root");
 if (!root) {
   reportUiFailure("render");
-} else if (!shouldMountDesktopApp()) {
+} else if (!isDesktopHost()) {
   // Outside the Tauri desktop WebView, render a calm desktop-only notice without mounting the workbench or invoking IPC.
   ReactDOM.createRoot(root).render(
     <React.StrictMode>
