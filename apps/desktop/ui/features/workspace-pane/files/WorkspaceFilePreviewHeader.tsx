@@ -30,12 +30,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import { formatShortcutKeys, getShortcutSpec } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { FileTreeToggleButton } from "./FileTreeToggleButton";
 import type { FileTabMode } from "./fileEditorModel";
 import type { PreviewViewMode } from "./filePreviewModel";
-import { WorkspaceFileIcon } from "./WorkspaceFileIcon";
 
 const SAVE_FILE_SHORTCUT = getShortcutSpec("save-file");
 

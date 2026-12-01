@@ -22,8 +22,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import { useShellStore } from "@/features/shell/shellStore";
-import { WorkspaceFileIcon } from "@/features/workspace-pane/files/WorkspaceFileIcon";
 import { cn } from "@/lib/utils";
 import { GitBranchListPanel } from "./GitBranchListPanel";
 import { splitChangePath } from "./gitModel";
@@ -34,22 +34,18 @@ import {
 } from "./gitWorkflowModel";
 import { gitWorkflowStore, useGitWorkflowStore } from "./gitWorkflowStore";
 import { useWorkspaceGitStore, workspaceGitStore } from "./workspaceGitStore";
+import { useWriteLeaseBusy } from "./writeLeaseStore";
 
 type PillPopoverView = "summary" | "branches";
 
-export interface ComposerGitChangesPillProps {
-  writeLeaseBusy: boolean;
-}
-
 // Renders the compact composer-dock changes summary pill and its ZCode-style popover.
-export function ComposerGitChangesPill({
-  writeLeaseBusy,
-}: ComposerGitChangesPillProps) {
+export function ComposerGitChangesPill() {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<PillPopoverView>("summary");
 
   const status = useWorkspaceGitStore((state) => state.status);
+  const writeLeaseBusy = useWriteLeaseBusy();
   const createBranchOpen = useGitWorkflowStore(
     (state) => state.createBranchOpen,
   );
@@ -106,7 +102,8 @@ export function ComposerGitChangesPill({
     preferredScope: "unstaged" | "staged",
   ) => {
     setOpen(false);
-    void workspaceGitStore.getState().openChangeInPane(path, preferredScope);
+    useShellStore.getState().openSidePaneTab("changes");
+    void workspaceGitStore.getState().selectChange(path, preferredScope);
   };
 
   // Opens the right side pane on the Changes tab without overriding the active selection.
@@ -178,7 +175,6 @@ export function ComposerGitChangesPill({
       >
         {view === "branches" ? (
           <GitBranchListPanel
-            writeLeaseBusy={writeLeaseBusy}
             onBack={() => setView("summary")}
             onSelectComplete={() => setOpen(false)}
           />

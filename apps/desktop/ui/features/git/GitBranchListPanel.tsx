@@ -31,9 +31,9 @@ import {
 } from "./gitWorkflowModel";
 import { gitWorkflowStore, useGitWorkflowStore } from "./gitWorkflowStore";
 import { useWorkspaceGitStore } from "./workspaceGitStore";
+import { useWriteLeaseBusy } from "./writeLeaseStore";
 
 export interface GitBranchListPanelProps {
-  writeLeaseBusy: boolean;
   onSelectComplete?: () => void;
   onBack?: () => void;
   autoFocusSearch?: boolean;
@@ -41,7 +41,6 @@ export interface GitBranchListPanelProps {
 
 // Renders a searchable local Git branch picker with live filter, dirty indicator, and create-branch footer action.
 export function GitBranchListPanel({
-  writeLeaseBusy,
   onSelectComplete,
   onBack,
   autoFocusSearch = true,
@@ -51,6 +50,7 @@ export function GitBranchListPanel({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const status = useWorkspaceGitStore((state) => state.status);
+  const writeLeaseBusy = useWriteLeaseBusy();
   const branchesResult = useGitWorkflowStore((state) => state.branchesResult);
   const loadingBranches = useGitWorkflowStore((state) => state.loadingBranches);
   const branchesError = useGitWorkflowStore((state) => state.branchesError);
@@ -94,9 +94,7 @@ export function GitBranchListPanel({
   const handleSelectBranch = (branchName: string) => {
     if (actionsDisabled) return;
     onSelectComplete?.();
-    void gitWorkflowStore
-      .getState()
-      .requestSwitchBranch(branchName, { writeLeaseBusy });
+    void gitWorkflowStore.getState().requestSwitchBranch(branchName);
   };
 
   // Opens the host-mounted Create Branch dialog and dismisses any parent popover.

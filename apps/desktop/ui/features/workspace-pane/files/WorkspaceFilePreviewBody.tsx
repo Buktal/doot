@@ -18,6 +18,7 @@ import { MarkdownContent } from "@/components/markdown/MarkdownContent";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import type { FileTabPathChangeState } from "./fileEditorModel";
 import {
   type ClassifiedFilePreview,
@@ -25,7 +26,6 @@ import {
   type PreviewViewMode,
 } from "./filePreviewModel";
 import { WorkspaceFileOverEditLimitBanner } from "./WorkspaceFileEditorBanners";
-import { WorkspaceFileIcon } from "./WorkspaceFileIcon";
 
 export interface WorkspaceFilePreviewBodyProps {
   fileName: string;

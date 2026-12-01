@@ -11,12 +11,6 @@ import type {
 
 export type GitDiffViewStyle = "unified" | "split";
 
-export interface PendingFileTreeReveal {
-  workspaceId: string;
-  path: string;
-  nonce: number;
-}
-
 export interface WorkspaceGitTransport {
   getGitStatus: (workspaceId: string) => Promise<GitStatusSnapshot>;
   getGitDiff: (params: {
@@ -42,8 +36,6 @@ export interface WorkspaceGitDataState {
   mutating: boolean;
   error: string | null;
   mutationError: string | null;
-  mutationWriteLeaseBlocked: boolean;
-  writeLeaseBusy: boolean;
   revision: number;
   activeSource: GitDiffScope;
   selectedPath: string | null;
@@ -55,7 +47,6 @@ export interface WorkspaceGitDataState {
   activeDiff: GitDiffResult | null;
   diffCache: Record<string, GitDiffResult>;
   diffCacheOrder: string[];
-  pendingFileReveal: PendingFileTreeReveal | null;
 }
 
 export interface WorkspaceGitStoreState extends WorkspaceGitDataState {
@@ -67,22 +58,14 @@ export interface WorkspaceGitStoreState extends WorkspaceGitDataState {
   handleGitChangedEvent: (event: GitChangedEvent) => Promise<void>;
   setActiveSource: (source: GitDiffScope) => Promise<void>;
   selectChange: (path: string | null, scope?: GitDiffScope) => Promise<void>;
-  openChangeInPane: (path: string, scope?: GitDiffScope) => Promise<void>;
-  revealFileInTree: (relativePath: string) => void;
-  clearPendingFileReveal: (nonce?: number) => void;
-  stageFiles: (
-    paths: string[],
-    options?: { writeLeaseBusy?: boolean },
-  ) => Promise<boolean>;
-  unstageFiles: (
-    paths: string[],
-    options?: { writeLeaseBusy?: boolean },
-  ) => Promise<boolean>;
-  stageAll: (options?: { writeLeaseBusy?: boolean }) => Promise<boolean>;
-  unstageAll: (options?: { writeLeaseBusy?: boolean }) => Promise<boolean>;
+  stageFiles: (paths: string[]) => Promise<boolean>;
+  unstageFiles: (paths: string[]) => Promise<boolean>;
+  stageAll: () => Promise<boolean>;
+  unstageAll: () => Promise<boolean>;
   setDiffStyle: (style: GitDiffViewStyle) => void;
   toggleWrapLines: () => void;
-  setWriteLeaseBusy: (busy: boolean) => void;
+  isWriteLeaseBusy: () => boolean;
+  markWriteLeaseBlocked: (blocked: boolean) => void;
   dismissMutationError: () => void;
   applyExternalSnapshot: (snapshot: GitStatusSnapshot) => Promise<void>;
   reset: () => void;
@@ -99,8 +82,6 @@ export const INITIAL_WORKSPACE_GIT_STATE: WorkspaceGitDataState = {
   mutating: false,
   error: null,
   mutationError: null,
-  mutationWriteLeaseBlocked: false,
-  writeLeaseBusy: false,
   revision: 0,
   activeSource: "unstaged",
   selectedPath: null,
@@ -112,7 +93,6 @@ export const INITIAL_WORKSPACE_GIT_STATE: WorkspaceGitDataState = {
   activeDiff: null,
   diffCache: {},
   diffCacheOrder: [],
-  pendingFileReveal: null,
 };
 
 // Resolves the list of change entries for a given source scope inside a snapshot.

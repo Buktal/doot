@@ -25,16 +25,15 @@ import {
 } from "./gitWorkflowModel";
 import { gitWorkflowStore, useGitWorkflowStore } from "./gitWorkflowStore";
 import { useWorkspaceGitStore } from "./workspaceGitStore";
+import { useWriteLeaseBusy } from "./writeLeaseStore";
 
 export interface GitBranchSwitcherProps {
-  writeLeaseBusy: boolean;
   variant?: "titlebar" | "home" | "dialog";
   className?: string;
 }
 
 // Renders a compact branch switcher trigger and searchable local branch popover for an active Git workspace.
 export function GitBranchSwitcher({
-  writeLeaseBusy,
   variant = "titlebar",
   className,
 }: GitBranchSwitcherProps) {
@@ -42,6 +41,7 @@ export function GitBranchSwitcher({
   const [open, setOpen] = useState(false);
 
   const status = useWorkspaceGitStore((state) => state.status);
+  const writeLeaseBusy = useWriteLeaseBusy();
   const mutationPending = useGitWorkflowStore((state) => state.mutationPending);
   const createBranchOpen = useGitWorkflowStore(
     (state) => state.createBranchOpen,
@@ -155,10 +155,7 @@ export function GitBranchSwitcher({
         data-testid="git-branch-switcher-popover"
         className="w-76 max-w-[calc(100vw-2rem)] gap-0 rounded-xl border border-border bg-popover p-0 text-ui-control text-popover-foreground shadow-composer-soft ring-0"
       >
-        <GitBranchListPanel
-          writeLeaseBusy={writeLeaseBusy}
-          onSelectComplete={() => setOpen(false)}
-        />
+        <GitBranchListPanel onSelectComplete={() => setOpen(false)} />
       </PopoverContent>
     </Popover>
   );

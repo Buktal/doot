@@ -2,7 +2,7 @@
  * Unit tests for the shared workspace Git Zustand store (`workspaceGitStore`).
  * Covers source switching, lazy diff loading with stale-generation cancellation,
  * bounded LRU diff caching & `onGitChanged` invalidation, file/batch stage & unstage,
- * write-lease busy read-only protection, non-Git / git-unavailable states, and cross-pane jumps.
+ * write-lease busy read-only protection, and non-Git / git-unavailable states.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import type {
@@ -16,11 +16,12 @@ import {
   installTestTransports,
   resetTestTransports,
 } from "@/agent/testing";
-import { useShellStore } from "@/features/shell/shellStore";
+import { MAX_CACHED_GIT_DIFFS } from "./gitModel";
 import {
   createWorkspaceGitStore,
   type WorkspaceGitTransport,
 } from "./workspaceGitStore";
+import { createWorkspaceWriteLeaseStore } from "./writeLeaseStore";
 
 // Creates a minimal GitChangeEntry fixture for store tests.
 function makeEntry(
@@ -104,10 +105,6 @@ function buildGitSnapshot(
 
 afterEach(() => {
   resetTestTransports();
-  useShellStore.setState({
-    sidePaneOpen: false,
-    sidePaneTab: "files",
-  });
 });
 
 describe("workspaceGitStore", () => {
@@ -351,19 +348,33 @@ describe("workspaceGitStore", () => {
       },
     });
 
-    const store = createWorkspaceGitStore();
+    const writeLease = createWorkspaceWriteLeaseStore();
+    const store = createWorkspaceGitStore(
+      undefined,
+      MAX_CACHED_GIT_DIFFS,
+      writeLease,
+    );
     await store.getState().bindWorkspace("ws-busy");
 
     // Read-only status and diff remain fully functional.
     expect(store.getState().status?.summary.writeLeaseBusy).toBe(true);
+    expect(store.getState().isWriteLeaseBusy()).toBe(true);
     expect(store.getState().activeDiff?.path).toBe("src/app.ts");
 
-    // Stage is blocked cleanly without losing diff or crashing.
+    // Pre-flight stage is blocked without latching `mutationWriteLeaseBlocked` or losing diff.
     const ok = await store.getState().stageFiles(["src/app.ts"]);
     expect(ok).toBe(false);
-    expect(store.getState().mutationWriteLeaseBlocked).toBe(true);
+    expect(writeLease.getState().mutationWriteLeaseBlocked).toBe(false);
     expect(store.getState().mutationError).toBeTruthy();
     expect(store.getState().status?.unstaged.length).toBe(1);
+
+    // When host rejects a write with `git_write_lease_busy`, `mutationWriteLeaseBlocked` latches cleanly.
+    writeLease.getState().syncFromSnapshot(false);
+    expect(store.getState().isWriteLeaseBusy()).toBe(false);
+    const hostRejected = await store.getState().stageFiles(["src/app.ts"]);
+    expect(hostRejected).toBe(false);
+    expect(writeLease.getState().mutationWriteLeaseBlocked).toBe(true);
+    expect(store.getState().isWriteLeaseBusy()).toBe(true);
   });
 
   test("handles non-Git repository and git_unavailable statuses cleanly without diff fetches", async () => {
@@ -394,7 +405,7 @@ describe("workspaceGitStore", () => {
     expect(store.getState().status?.summary.reason).toBe("git_unavailable");
   });
 
-  test("supports cross-pane openChangeInPane and revealFileInTree navigation", async () => {
+  test("selects staged changes cleanly without coupling to shell side-pane state", async () => {
     const navSnapshot = buildGitSnapshot("ws-nav", {
       unstaged: [makeEntry({ path: "src/feature.ts", kind: "modified" })],
       staged: [
@@ -410,18 +421,9 @@ describe("workspaceGitStore", () => {
     const store = createWorkspaceGitStore();
     await store.getState().bindWorkspace("ws-nav");
 
-    await store.getState().openChangeInPane("src/staged.ts", "staged");
-    expect(useShellStore.getState().sidePaneOpen).toBe(true);
-    expect(useShellStore.getState().sidePaneTab).toBe("changes");
+    await store.getState().selectChange("src/staged.ts", "staged");
     expect(store.getState().activeSource).toBe("staged");
     expect(store.getState().selectedPath).toBe("src/staged.ts");
-
-    store.getState().revealFileInTree("src/staged.ts");
-    expect(useShellStore.getState().sidePaneOpen).toBe(true);
-    expect(useShellStore.getState().sidePaneTab).toBe("files");
-    expect(store.getState().pendingFileReveal).toMatchObject({
-      workspaceId: "ws-nav",
-      path: "src/staged.ts",
-    });
+    expect(store.getState().activeDiff?.scope).toBe("staged");
   });
 });

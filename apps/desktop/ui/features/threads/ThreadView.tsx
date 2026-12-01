@@ -61,7 +61,6 @@ export interface PrimedThreadSearch {
 interface ThreadViewProps {
   thread: Thread;
   workspace: Workspace | null;
-  writeLeaseBusy?: boolean;
   searchOpen: boolean;
   searchFocusNonce: number;
   primedSearch?: PrimedThreadSearch | null;
@@ -93,7 +92,6 @@ export function resolveThreadComposerCapabilities(
 export function ThreadView({
   thread,
   workspace,
-  writeLeaseBusy = false,
   searchOpen,
   searchFocusNonce,
   primedSearch = null,
@@ -516,9 +514,7 @@ export function ThreadView({
             {showExecutionPlanCapsule && (
               <ExecutionPlanCapsule plan={executionPlan} inline />
             )}
-            {showComposerGitPill && (
-              <ComposerGitChangesPill writeLeaseBusy={writeLeaseBusy} />
-            )}
+            {showComposerGitPill && <ComposerGitChangesPill />}
           </div>
         </div>
       )}

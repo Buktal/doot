@@ -23,6 +23,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import {
   buildStagedChangeRows,
   buildUnstagedChangeRows,
@@ -31,7 +32,6 @@ import {
   getGitChangeBadgeMeta,
   splitChangePath,
 } from "@/features/git";
-import { WorkspaceFileIcon } from "@/features/workspace-pane/files/WorkspaceFileIcon";
 import type { TranslationKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 

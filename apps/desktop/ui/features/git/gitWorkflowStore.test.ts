@@ -598,28 +598,20 @@ describe("gitWorkflowStore", () => {
     });
 
     expect(
-      await workflowStore
-        .getState()
-        .requestSwitchBranch("feat/next", { writeLeaseBusy: true }),
+      await workflowStore.getState().requestSwitchBranch("feat/next"),
     ).toBe(false);
     expect(errors).toContain("git.errorWriteLeaseBusy");
 
     workflowStore.getState().openCreateBranchDialog();
     workflowStore.getState().setCreateBranchName("feat/new");
-    expect(
-      await workflowStore
-        .getState()
-        .submitCreateBranch({ writeLeaseBusy: true }),
-    ).toBe(false);
+    expect(await workflowStore.getState().submitCreateBranch()).toBe(false);
     expect(workflowStore.getState().createBranchErrorKey).toBe(
       "git.errorWriteLeaseBusy",
     );
 
     workflowStore.getState().openCommitDialog();
     workflowStore.getState().setCommitMessage("feat: blocked by lease");
-    expect(
-      await workflowStore.getState().submitCommit({ writeLeaseBusy: true }),
-    ).toBe(false);
+    expect(await workflowStore.getState().submitCommit()).toBe(false);
     expect(workflowStore.getState().commitErrorKey).toBe(
       "git.errorWriteLeaseBusy",
     );

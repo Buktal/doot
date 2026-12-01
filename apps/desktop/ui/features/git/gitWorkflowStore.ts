@@ -2,7 +2,7 @@
  * Shared Zustand store orchestrating local Git branch listing & switching,
  * branch creation, 2-step overwrite switch-assist (delegated to `gitWorkflowSwitchAssist`),
  * and the local Commit dialog with mixed-scope toggles and draft preservation on failure.
- * Mounted by `GitWorkflowHost` at app shell level so closing popovers never unmounts active dialogs.
+ * Reads write-lease occupancy solely from the single-source write-lease store via `gitStore`.
  */
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
@@ -161,13 +161,12 @@ export function createGitWorkflowStore(
       },
 
       // Switches HEAD to an existing local branch, launching the 2-step switch-assist dialog on overwrite blocks.
-      requestSwitchBranch: async (branchName, options) => {
+      requestSwitchBranch: async (branchName) => {
         const wsId = activeWorkspaceId();
         const trimmedTarget = branchName.trim();
         if (!wsId || !trimmedTarget) return false;
 
-        const status = gitStore.getState().status;
-        if (options?.writeLeaseBusy || status?.summary.writeLeaseBusy) {
+        if (gitStore.getState().isWriteLeaseBusy()) {
           callbacks.onErrorFeedback?.("git.errorWriteLeaseBusy", null);
           return false;
         }
@@ -184,13 +183,21 @@ export function createGitWorkflowStore(
 
           if (!result.ok) {
             set({ mutationPending: false });
+            if (result.kind === "write_lease_busy") {
+              gitStore.getState().markWriteLeaseBlocked(true);
+            }
             if (isSwitchAssistOverwriteKind(result.kind)) {
-              const latestStatus = gitStore.getState().status;
+              // Refresh Git status before opening switch-assist so working-tree edits invisible to `.git` watching are reflected.
+              const refreshedStatus = await gitStore
+                .getState()
+                .refreshStatus({ silent: true, invalidateDiffs: true });
+              if (workspaceGen !== expectedWsGen) return false;
+              const latestStatus =
+                refreshedStatus ?? gitStore.getState().status;
               const context = buildSwitchAssistContext({
                 targetBranch: trimmedTarget,
                 result,
                 status: latestStatus,
-                writeLeaseBusy: Boolean(options?.writeLeaseBusy),
               });
               if (context) {
                 set({
@@ -231,10 +238,12 @@ export function createGitWorkflowStore(
           return true;
         } catch (error) {
           if (workspaceGen !== expectedWsGen) return false;
+          const writeLeaseBlocked = isWriteLeaseBusyError(error);
+          if (writeLeaseBlocked) {
+            gitStore.getState().markWriteLeaseBlocked(true);
+          }
           set({ mutationPending: false });
-          const errorKey = isWriteLeaseBusyError(error)
-            ? "git.errorWriteLeaseBusy"
-            : null;
+          const errorKey = writeLeaseBlocked ? "git.errorWriteLeaseBusy" : null;
           callbacks.onErrorFeedback?.(errorKey, extractErrorMessage(error), {
             branch: trimmedTarget,
           });
@@ -269,7 +278,7 @@ export function createGitWorkflowStore(
         }),
 
       // Validates and creates a new local branch, switching HEAD and surfacing structured errors on failure.
-      submitCreateBranch: async (options) => {
+      submitCreateBranch: async () => {
         const wsId = activeWorkspaceId();
         const trimmedName = get().createBranchName.trim();
         if (!wsId) return false;
@@ -281,8 +290,7 @@ export function createGitWorkflowStore(
           return false;
         }
 
-        const status = gitStore.getState().status;
-        if (options?.writeLeaseBusy || status?.summary.writeLeaseBusy) {
+        if (gitStore.getState().isWriteLeaseBusy()) {
           set({
             createBranchErrorKey: "git.errorWriteLeaseBusy",
             createBranchErrorDetail: null,
@@ -305,6 +313,9 @@ export function createGitWorkflowStore(
           if (workspaceGen !== expectedWsGen) return false;
 
           if (!result.ok) {
+            if (result.kind === "write_lease_busy") {
+              gitStore.getState().markWriteLeaseBlocked(true);
+            }
             set({
               mutationPending: false,
               createBranchErrorKey: resolveBranchMutationErrorKey(result.kind),
@@ -331,9 +342,13 @@ export function createGitWorkflowStore(
           return true;
         } catch (error) {
           if (workspaceGen !== expectedWsGen) return false;
+          const writeLeaseBlocked = isWriteLeaseBusyError(error);
+          if (writeLeaseBlocked) {
+            gitStore.getState().markWriteLeaseBlocked(true);
+          }
           set({
             mutationPending: false,
-            createBranchErrorKey: isWriteLeaseBusyError(error)
+            createBranchErrorKey: writeLeaseBlocked
               ? "git.errorWriteLeaseBusy"
               : "git.errorBranchMutationGeneric",
             createBranchErrorDetail: extractErrorMessage(error),
@@ -381,17 +396,17 @@ export function createGitWorkflowStore(
         }),
 
       // Submits a local Git commit, preserving the user's draft on failure and clearing it after success.
-      submitCommit: async (options) => {
+      submitCommit: async () => {
         const wsId = activeWorkspaceId();
         if (!wsId) return false;
 
         const state = get();
-        const status = gitStore.getState().status;
+        const gitState = gitStore.getState();
         const guard = evaluateCommitSubmitGuard({
-          status,
+          status: gitState.status,
           includeUnstaged: state.commitIncludeUnstaged,
           message: state.commitMessageDraft,
-          writeLeaseBusy: Boolean(options?.writeLeaseBusy),
+          writeLeaseBusy: gitState.isWriteLeaseBusy(),
           pending: state.mutationPending,
         });
         if (!guard.canSubmit) {
@@ -437,10 +452,14 @@ export function createGitWorkflowStore(
           return true;
         } catch (error) {
           if (workspaceGen !== expectedWsGen) return false;
+          const writeLeaseBlocked = isWriteLeaseBusyError(error);
+          if (writeLeaseBlocked) {
+            gitStore.getState().markWriteLeaseBlocked(true);
+          }
           // Preserve commitMessageDraft intact so the user can adjust and retry without retyping.
           set({
             mutationPending: false,
-            commitErrorKey: isWriteLeaseBusyError(error)
+            commitErrorKey: writeLeaseBlocked
               ? "git.errorWriteLeaseBusy"
               : null,
             commitError: extractErrorMessage(error),

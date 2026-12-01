@@ -78,12 +78,6 @@ export {
   sanitizePreviewErrorMessage,
   splitBreadcrumbSegments,
 } from "./filePreviewModel";
-export {
-  createWorkspaceFilePreviewStore,
-  type LoadFilePreviewParams,
-  type WorkspaceFilePreviewStoreState,
-  type WorkspaceFilePreviewTransport,
-} from "./filePreviewStore";
 export { type SaveQueueOptions, WorkspaceFileSaveQueue } from "./fileSaveQueue";
 export {
   type GitFileStatusKind,
@@ -92,6 +86,13 @@ export {
   type WorkspaceFileTreeNode,
   type WorkspaceFileTreeState,
 } from "./fileTreeModel";
+export {
+  createFileTreeRevealStore,
+  type FileTreeRevealStoreState,
+  fileTreeRevealStore,
+  type PendingFileTreeReveal,
+  useFileTreeRevealStore,
+} from "./fileTreeRevealStore";
 export {
   UnsavedChangesDialog,
   UnsavedChangesDialogBody,

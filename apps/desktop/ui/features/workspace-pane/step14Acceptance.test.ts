@@ -1,7 +1,7 @@
 /**
  * Roadmap Step 14 Frontend Four-Category Capacity Boundary & Scenario Regression Matrix:
  * 1. Four-Category 8 MiB Capacity Boundary (Normal / Interrupted / Exact 8 MiB / Over 8 MiB + 1 byte)
- *    for BOTH single-file read-only preview (`createWorkspaceFilePreviewStore` + `classifyWorkspaceFilePreview`)
+ *    for BOTH single-file read-only preview (`createWorkspaceFileEditorStore` + `classifyWorkspaceFilePreview`)
  *    AND single-file Git diff (`createWorkspaceGitStore` + `classifyGitDiffView` + `codeViewModel`).
  * 2. Interrupted / Cancelled In-Flight Protection: rapid file switching, scope switching (`unstaged` <-> `staged`),
  *    refresh-nonce bumps, workspace switching, and `onGitChanged` revision bumps discard stale late resolves
@@ -38,15 +38,16 @@ import {
   createWorkspaceGitStore,
   type WorkspaceGitTransport,
 } from "@/features/git/workspaceGitStore";
-import { useShellStore } from "@/features/shell/shellStore";
+import { createWorkspaceWriteLeaseStore } from "@/features/git/writeLeaseStore";
+import {
+  createWorkspaceFileEditorStore,
+  getWorkspaceFileEditorSlice,
+  type WorkspaceFileEditorTransport,
+} from "./files/fileEditorStore";
 import {
   classifyWorkspaceFilePreview,
   formatFileByteSize,
 } from "./files/filePreviewModel";
-import {
-  createWorkspaceFilePreviewStore,
-  type WorkspaceFilePreviewTransport,
-} from "./files/filePreviewStore";
 import {
   applyDirectoryListing,
   createEmptyFileTreeState,
@@ -159,10 +160,6 @@ function makeDiffResult(
 
 afterEach(() => {
   resetTestTransports();
-  useShellStore.setState({
-    sidePaneOpen: false,
-    sidePaneTab: "files",
-  });
 });
 
 describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Only Preview", () => {
@@ -211,21 +208,28 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
       },
     };
 
-    const store = createWorkspaceFilePreviewStore({
+    const store = createWorkspaceFileEditorStore({
       readWorkspaceFilePreview: async ({ relativePath }) => {
         const hit = fixtures[relativePath];
         if (!hit) throw new Error(`missing fixture ${relativePath}`);
         return hit;
       },
+      writeWorkspaceFile: async () => {
+        throw new Error("unexpected write");
+      },
     });
 
-    await store.getState().loadPreview({
+    await store.getState().openFileTab({
       workspaceId: "ws-1",
       relativePath: "src/app.ts",
     });
-    expect(store.getState().loading).toBe(false);
-    expect(store.getState().error).toBeNull();
-    const appPreview = store.getState().preview;
+    const appTab = getWorkspaceFileEditorSlice(
+      store.getState().byWorkspace,
+      "ws-1",
+    ).tabs.find((tab) => tab.relativePath === "src/app.ts");
+    expect(appTab?.loading).toBe(false);
+    expect(appTab?.previewError).toBeNull();
+    const appPreview = appTab?.preview;
     if (!appPreview) throw new Error("expected loaded preview for src/app.ts");
     const code = classifyWorkspaceFilePreview(appPreview);
     expect(code.kind).toBe("code");
@@ -235,17 +239,25 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
       expect(code.content).toContain("你好，Pamu");
     }
 
-    await store.getState().loadPreview({
+    await store.getState().openFileTab({
       workspaceId: "ws-1",
       relativePath: "README.md",
     });
-    expect(store.getState().viewMode).toBe("rendered");
+    const readmeTab = getWorkspaceFileEditorSlice(
+      store.getState().byWorkspace,
+      "ws-1",
+    ).tabs.find((tab) => tab.relativePath === "README.md");
+    expect(readmeTab?.viewMode).toBe("rendered");
 
-    await store.getState().loadPreview({
+    await store.getState().openFileTab({
       workspaceId: "ws-1",
       relativePath: "assets/badge.svg",
     });
-    const svgPreview = store.getState().preview;
+    const svgTab = getWorkspaceFileEditorSlice(
+      store.getState().byWorkspace,
+      "ws-1",
+    ).tabs.find((tab) => tab.relativePath === "assets/badge.svg");
+    const svgPreview = svgTab?.preview;
     if (!svgPreview) {
       throw new Error("expected loaded preview for assets/badge.svg");
     }
@@ -257,13 +269,13 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
     }
   });
 
-  test("Interrupted / Cancelled: rapid file switching, refreshNonce bump, and late errors never clobber latest preview", async () => {
+  test("Interrupted / Cancelled: rapid file switching, tab reload, and late errors never clobber latest preview", async () => {
     const slowA = createDeferred<WorkspaceFilePreview>();
     const slowRejectB = createDeferred<WorkspaceFilePreview>();
     const staleRefresh = createDeferred<WorkspaceFilePreview>();
     let callIndex = 0;
 
-    const transport: WorkspaceFilePreviewTransport = {
+    const transport: WorkspaceFileEditorTransport = {
       readWorkspaceFilePreview: async ({ relativePath }) => {
         callIndex += 1;
         if (relativePath === "src/slow-resolve.ts") {
@@ -287,30 +299,42 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
           ...baseTextMeta,
         };
       },
+      writeWorkspaceFile: async () => {
+        throw new Error("unexpected write");
+      },
     };
 
-    const store = createWorkspaceFilePreviewStore(transport);
+    const store = createWorkspaceFileEditorStore(transport);
 
     // 1. Rapidly switch slow-resolve -> slow-reject -> fast-final before either slow promise settles.
-    const p1 = store.getState().loadPreview({
+    const p1 = store.getState().openFileTab({
       workspaceId: "ws-1",
       relativePath: "src/slow-resolve.ts",
     });
-    const p2 = store.getState().loadPreview({
+    const p2 = store.getState().openFileTab({
       workspaceId: "ws-1",
       relativePath: "src/slow-reject.ts",
     });
-    const p3 = store.getState().loadPreview({
+    const p3 = store.getState().openFileTab({
       workspaceId: "ws-1",
       relativePath: "src/fast-final.ts",
     });
 
     await p3;
-    expect(store.getState().relativePath).toBe("src/fast-final.ts");
-    expect(store.getState().preview?.relativePath).toBe("src/fast-final.ts");
-    expect(store.getState().error).toBeNull();
+    const sliceAfterFast = getWorkspaceFileEditorSlice(
+      store.getState().byWorkspace,
+      "ws-1",
+    );
+    expect(sliceAfterFast.activeTabPath).toBe("src/fast-final.ts");
+    const fastTab = sliceAfterFast.tabs.find(
+      (tab) => tab.relativePath === "src/fast-final.ts",
+    );
+    expect(fastTab?.preview?.relativePath).toBe("src/fast-final.ts");
+    expect(fastTab?.previewError).toBeNull();
 
-    // Settle superseded requests (one resolves, one rejects) -> BOTH must be ignored!
+    // Close superseded slow tabs, then settle their promises -> neither may overwrite active tab or resurrect closed tabs.
+    store.getState().closeTab("ws-1", "src/slow-resolve.ts");
+    store.getState().closeTab("ws-1", "src/slow-reject.ts");
     slowA.resolve({
       kind: "text",
       relativePath: "src/slow-resolve.ts",
@@ -325,22 +349,25 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
     slowRejectB.reject(new Error("STALE I/O FAILURE"));
     await Promise.all([p1, p2]);
 
-    expect(store.getState().relativePath).toBe("src/fast-final.ts");
-    expect(store.getState().preview?.relativePath).toBe("src/fast-final.ts");
-    expect(store.getState().error).toBeNull();
-    expect(store.getState().loading).toBe(false);
+    const sliceAfterStale = getWorkspaceFileEditorSlice(
+      store.getState().byWorkspace,
+      "ws-1",
+    );
+    expect(sliceAfterStale.activeTabPath).toBe("src/fast-final.ts");
+    expect(sliceAfterStale.tabs.map((tab) => tab.relativePath)).toEqual([
+      "src/fast-final.ts",
+    ]);
+    expect(sliceAfterStale.tabs[0]?.previewError).toBeNull();
+    expect(sliceAfterStale.tabs[0]?.loading).toBe(false);
 
-    // 2. Refresh-nonce bump cancels older refresh of the exact same file.
-    const r1 = store.getState().loadPreview({
+    // 2. Newer reload cancels an older in-flight load of the exact same file.
+    const r1 = store.getState().openFileTab({
       workspaceId: "ws-1",
       relativePath: "src/refreshed.ts",
-      refreshNonce: 1,
     });
-    const r2 = store.getState().loadPreview({
-      workspaceId: "ws-1",
-      relativePath: "src/refreshed.ts",
-      refreshNonce: 2,
-    });
+    const r2 = store
+      .getState()
+      .refreshTabFromDisk("ws-1", "src/refreshed.ts", { silent: false });
     await r2;
     staleRefresh.resolve({
       kind: "text",
@@ -354,20 +381,24 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
       ...baseTextMeta,
     });
     await r1;
-    expect(store.getState().refreshNonce).toBe(2);
-    const refreshedPreview = store.getState().preview;
+    const refreshedTab = getWorkspaceFileEditorSlice(
+      store.getState().byWorkspace,
+      "ws-1",
+    ).tabs.find((tab) => tab.relativePath === "src/refreshed.ts");
+    const refreshedPreview = refreshedTab?.preview;
     expect(
       refreshedPreview?.kind === "text" ? refreshedPreview.content : "",
     ).toContain("#5");
 
-    // 3. Clearing selection cancels any in-flight preview cleanly.
-    const pCleared = store.getState().loadPreview({
-      workspaceId: "ws-1",
-      relativePath: null,
-    });
-    await pCleared;
-    expect(store.getState().preview).toBeNull();
-    expect(store.getState().loading).toBe(false);
+    // 3. Closing all tabs clears active selection cleanly.
+    store.getState().closeTab("ws-1", "src/refreshed.ts");
+    store.getState().closeTab("ws-1", "src/fast-final.ts");
+    const clearedSlice = getWorkspaceFileEditorSlice(
+      store.getState().byWorkspace,
+      "ws-1",
+    );
+    expect(clearedSlice.activeTabPath).toBeNull();
+    expect(clearedSlice.tabs).toHaveLength(0);
   });
 
   test("Exact Upper Bound (8 MiB = 8,388,608 B) & Over Upper Bound (8 MiB + 1 B) route accurately without binary misclassification", async () => {
@@ -409,15 +440,22 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Read-Onl
       ...baseTextMeta,
       revision: null,
     };
-    const store = createWorkspaceFilePreviewStore({
+    const store = createWorkspaceFileEditorStore({
       readWorkspaceFilePreview: async () => over8MText,
+      writeWorkspaceFile: async () => {
+        throw new Error("unexpected write");
+      },
     });
-    await store.getState().loadPreview({
+    await store.getState().openFileTab({
       workspaceId: "ws-1",
       relativePath: "docs/over_8m_cjk.md",
     });
-    expect(store.getState().viewMode).toBe("source");
-    const overPreview = store.getState().preview;
+    const overTab = getWorkspaceFileEditorSlice(
+      store.getState().byWorkspace,
+      "ws-1",
+    ).tabs.find((tab) => tab.relativePath === "docs/over_8m_cjk.md");
+    expect(overTab?.viewMode).toBe("source");
+    const overPreview = overTab?.preview;
     if (!overPreview) {
       throw new Error("expected loaded preview for docs/over_8m_cjk.md");
     }
@@ -701,7 +739,7 @@ describe("Step 14 Cross-Layer Frontend Scenario Regressions", () => {
       expect(isGitWorkflowAvailable(gitStore.getState().status)).toBe(false);
 
       // File preview still works cleanly on the exact same workspace.
-      const previewStore = createWorkspaceFilePreviewStore({
+      const editorStore = createWorkspaceFileEditorStore({
         readWorkspaceFilePreview: async ({ relativePath }) => ({
           kind: "text",
           relativePath,
@@ -716,13 +754,20 @@ describe("Step 14 Cross-Layer Frontend Scenario Regressions", () => {
           hasUtf8Bom: false,
           lineEnding: "lf",
         }),
+        writeWorkspaceFile: async () => {
+          throw new Error("unexpected write");
+        },
       });
-      await previewStore.getState().loadPreview({
+      await editorStore.getState().openFileTab({
         workspaceId: wsId,
         relativePath: "notes.txt",
       });
-      expect(previewStore.getState().preview?.kind).toBe("text");
-      expect(previewStore.getState().error).toBeNull();
+      const notesTab = getWorkspaceFileEditorSlice(
+        editorStore.getState().byWorkspace,
+        wsId,
+      ).tabs.find((tab) => tab.relativePath === "notes.txt");
+      expect(notesTab?.preview?.kind).toBe("text");
+      expect(notesTab?.previewError).toBeNull();
     }
   });
 
@@ -741,25 +786,19 @@ describe("Step 14 Cross-Layer Frontend Scenario Regressions", () => {
       },
     });
 
-    const gitStore = createWorkspaceGitStore();
+    const writeLease = createWorkspaceWriteLeaseStore();
+    const gitStore = createWorkspaceGitStore(undefined, 48, writeLease);
     await gitStore.getState().bindWorkspace("ws-lease");
 
     // Reads remain available.
     expect(gitStore.getState().status?.summary.writeLeaseBusy).toBe(true);
+    expect(gitStore.getState().isWriteLeaseBusy()).toBe(true);
     expect(gitStore.getState().activeDiff?.path).toBe("src/b.ts");
 
-    // Staging / unstaging are blocked.
-    expect(
-      await gitStore
-        .getState()
-        .stageFiles(["src/b.ts"], { writeLeaseBusy: true }),
-    ).toBe(false);
-    expect(gitStore.getState().mutationWriteLeaseBlocked).toBe(true);
-    expect(
-      await gitStore
-        .getState()
-        .unstageFiles(["src/a.ts"], { writeLeaseBusy: true }),
-    ).toBe(false);
+    // Staging / unstaging are blocked via the single-source write lease without manual flags.
+    expect(await gitStore.getState().stageFiles(["src/b.ts"])).toBe(false);
+    expect(gitStore.getState().mutationError).toBeTruthy();
+    expect(await gitStore.getState().unstageFiles(["src/a.ts"])).toBe(false);
 
     // Branch switch, branch creation, and local commit are blocked.
     const errors: Array<string | null> = [];
@@ -786,28 +825,20 @@ describe("Step 14 Cross-Layer Frontend Scenario Regressions", () => {
     });
 
     expect(
-      await workflowStore
-        .getState()
-        .requestSwitchBranch("feat/next", { writeLeaseBusy: true }),
+      await workflowStore.getState().requestSwitchBranch("feat/next"),
     ).toBe(false);
     expect(errors).toContain("git.errorWriteLeaseBusy");
 
     workflowStore.getState().openCreateBranchDialog();
     workflowStore.getState().setCreateBranchName("feat/new");
-    expect(
-      await workflowStore
-        .getState()
-        .submitCreateBranch({ writeLeaseBusy: true }),
-    ).toBe(false);
+    expect(await workflowStore.getState().submitCreateBranch()).toBe(false);
     expect(workflowStore.getState().createBranchErrorKey).toBe(
       "git.errorWriteLeaseBusy",
     );
 
     workflowStore.getState().openCommitDialog();
     workflowStore.getState().setCommitMessage("feat: wait for lease");
-    expect(
-      await workflowStore.getState().submitCommit({ writeLeaseBusy: true }),
-    ).toBe(false);
+    expect(await workflowStore.getState().submitCommit()).toBe(false);
     expect(workflowStore.getState().commitErrorKey).toBe(
       "git.errorWriteLeaseBusy",
     );

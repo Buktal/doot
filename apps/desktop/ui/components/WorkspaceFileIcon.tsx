@@ -1,5 +1,6 @@
 /**
  * Renders a `material-icon-theme` SVG icon for a workspace file or directory with Lucide fallback.
+ * Lives in `components/` so both `features/workspace-pane` and `features/git` consume it without cross-feature cycles.
  */
 
 import type { WorkspaceReferenceKind } from "@pamu/contracts";

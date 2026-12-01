@@ -5,6 +5,10 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceDirectoryListing } from "@pamu/contracts";
 import {
+  resolveMaterialIconKey,
+  resolveMaterialIconSvgFile,
+} from "@/components/materialFileIcons";
+import {
   applyDirectoryError,
   applyDirectoryListing,
   buildTreeNodes,
@@ -24,10 +28,6 @@ import {
   revealPathInTreeState,
   toggleExpandedDirectorySet,
 } from "./fileTreeModel";
-import {
-  resolveMaterialIconKey,
-  resolveMaterialIconSvgFile,
-} from "./materialFileIcons";
 
 describe("fileTreeModel", () => {
   test("computes ordered ancestor directories from workspace root to parent", () => {

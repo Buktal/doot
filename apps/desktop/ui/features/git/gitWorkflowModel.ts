@@ -58,7 +58,6 @@ export interface GitSwitchAssistContext {
   missingIdentity: boolean;
   hasConflicts: boolean;
   operationInProgress: GitOperationInProgress | null;
-  writeLeaseBusy: boolean;
 }
 
 export interface CommitScopeSummary {
@@ -233,7 +232,6 @@ export function buildSwitchAssistContext(params: {
   targetBranch: string;
   result: GitBranchMutationResult;
   status: GitStatusSnapshot | null;
-  writeLeaseBusy: boolean;
 }): GitSwitchAssistContext | null {
   if (!isSwitchAssistOverwriteKind(params.result.kind)) {
     return null;
@@ -298,7 +296,6 @@ export function buildSwitchAssistContext(params: {
     missingIdentity: !hasGitIdentity(summary),
     hasConflicts: summary.conflictedCount > 0,
     operationInProgress: summary.operationInProgress,
-    writeLeaseBusy: Boolean(params.writeLeaseBusy || summary.writeLeaseBusy),
   };
 }
 
@@ -397,7 +394,7 @@ export function evaluateCommitSubmitGuard(params: {
   if (params.pending) {
     return { canSubmit: false, blockReason: "pending" };
   }
-  if (params.writeLeaseBusy || params.status?.summary.writeLeaseBusy) {
+  if (params.writeLeaseBusy) {
     return { canSubmit: false, blockReason: "write_lease_busy" };
   }
   if (!params.status?.summary.available) {

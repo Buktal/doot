@@ -11,9 +11,9 @@ import { searchWorkspaceFiles } from "@/agent/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
-import { WorkspaceFileIcon } from "./WorkspaceFileIcon";
 
 const SEARCH_DEBOUNCE_MS = 140;
 const SEARCH_RESULT_LIMIT = 50;

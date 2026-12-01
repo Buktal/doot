@@ -6,9 +6,9 @@
 import { AlertCircle, AlertTriangle, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import { cn } from "@/lib/utils";
 import type { WorkspaceFileTabState } from "./fileEditorModel";
-import { WorkspaceFileIcon } from "./WorkspaceFileIcon";
 
 export interface WorkspaceFileTabBarProps {
   tabs: readonly WorkspaceFileTabState[];

@@ -1,49 +1,129 @@
 /**
- * Synchronizes the shared `workspaceGitStore` with the active workspace's backend `.git` watcher,
- * window focus events, Agent turn terminal events, and live write-lease activity projections.
- * Exposes derived `gitStatusByPath` for `WorkspaceFilesPane` and effective `writeLeaseBusy` for Git UI.
+ * Synchronizes `workspaceGitStore` and the single-source `workspaceWriteLeaseStore` with the active
+ * workspace, backend `.git` watcher, and unified external-change signals (window focus, Agent turn metadata).
+ * Exposes a headless controller keyed strictly on `workspaceId` for deterministic unit testing plus a thin React hook.
  */
 
-import type { Workspace } from "@pamu/contracts";
+import type { GitChangedEvent, Workspace } from "@pamu/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
-import { useStore } from "zustand";
+import type { StoreApi } from "zustand/vanilla";
 import { onGitChanged, watchWorkspaceGit } from "@/agent/client";
-import { threadProjectionStore } from "@/agent/projection";
-import type { GitFileStatusKind } from "@/features/workspace-pane/files";
 import { WORKSPACES_QUERY_KEY } from "@/features/workspaces/useWorkspaces";
 import {
-  hasActiveMutatingTurnForWorkspace,
-  projectGitStatusByPath,
-  resolveEffectiveWriteLeaseBusy,
-} from "./gitModel";
-import { useWorkspaceGitStore, workspaceGitStore } from "./workspaceGitStore";
+  createWorkspaceExternalChangeSubscription,
+  type WorkspaceExternalSignalSources,
+} from "@/lib/workspaceExternalChange";
+import type { GitFileStatusKind } from "@/lib/workspacePath";
+import { projectGitStatusByPath } from "./gitModel";
+import {
+  useWorkspaceGitStore,
+  type WorkspaceGitStoreState,
+  workspaceGitStore,
+} from "./workspaceGitStore";
+import { workspaceWriteLeaseStore } from "./writeLeaseStore";
+
+export interface WorkspaceGitSyncControllerParams {
+  workspaceId: string | null;
+  gitStore?: StoreApi<WorkspaceGitStoreState>;
+  watchGit?: (workspaceId: string | null) => Promise<void>;
+  externalSources?: WorkspaceExternalSignalSources<GitChangedEvent>;
+  onWorkspaceMetadataChanged?: () => void;
+}
+
+export interface WorkspaceGitSyncController {
+  start: () => Promise<void>;
+  dispose: () => void;
+}
 
 export interface UseWorkspaceGitSyncResult {
   gitStatusByPath: ReadonlyMap<string, GitFileStatusKind>;
-  writeLeaseBusy: boolean;
 }
 
-// Binds the active workspace to `workspaceGitStore`, backend `.git` watcher, focus/turn refreshes, and write-lease state.
+// Creates a lifecycle-managed controller binding one `workspaceId` to Git status, `.git` watching, and external signals.
+export function createWorkspaceGitSyncController(
+  params: WorkspaceGitSyncControllerParams,
+): WorkspaceGitSyncController {
+  const {
+    workspaceId,
+    gitStore = workspaceGitStore,
+    watchGit = watchWorkspaceGit,
+    onWorkspaceMetadataChanged,
+  } = params;
+
+  let started = false;
+  let disposed = false;
+  const externalSignals = workspaceId
+    ? createWorkspaceExternalChangeSubscription<GitChangedEvent>({
+        sources: {
+          subscribeWatcher: onGitChanged,
+          ...params.externalSources,
+        },
+        onSignal: (event) => {
+          if (disposed) return;
+          if (event.kind === "watcher") {
+            if (event.payload.workspaceId !== workspaceId) return;
+            void gitStore.getState().handleGitChangedEvent(event.payload);
+            onWorkspaceMetadataChanged?.();
+            return;
+          }
+          void gitStore
+            .getState()
+            .refreshStatus({ silent: true, invalidateDiffs: true });
+          if (event.kind === "turn-metadata") {
+            onWorkspaceMetadataChanged?.();
+          }
+        },
+      })
+    : null;
+
+  return {
+    // Idempotently binds the workspace to `gitStore`, starts OS `.git` watching, and attaches external signals.
+    start: async () => {
+      if (disposed || started) return;
+      started = true;
+      void gitStore.getState().bindWorkspace(workspaceId);
+      void watchGit(workspaceId).catch(() => {});
+      if (externalSignals) {
+        await externalSignals.start();
+      }
+    },
+
+    // Releases external focus, turn-metadata, and `.git` watcher subscriptions idempotently.
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      externalSignals?.dispose();
+    },
+  };
+}
+
+// Binds the active workspace to `workspaceGitStore`, `workspaceWriteLeaseStore`, and unified external-change signals.
 export function useWorkspaceGitSync(
   workspace: Workspace | null,
 ): UseWorkspaceGitSyncResult {
   const queryClient = useQueryClient();
   const workspaceId = workspace?.id ?? null;
   const status = useWorkspaceGitStore((state) => state.status);
-  const mutationWriteLeaseBlocked = useWorkspaceGitStore(
-    (state) => state.mutationWriteLeaseBlocked,
-  );
-  const projections = useStore(
-    threadProjectionStore,
-    (state) => state.projections,
-  );
 
-  // Binds the shared store and backend `.git` metadata watcher to the active workspace.
+  // Keeps write-lease workspace metadata (id + path) synced without resetting `workspaceGitStore` on query refetches.
   useEffect(() => {
-    void workspaceGitStore.getState().bindWorkspace(workspaceId);
-    void watchWorkspaceGit(workspaceId).catch(() => {});
-  }, [workspaceId]);
+    workspaceWriteLeaseStore.getState().bindWorkspace(workspace);
+  }, [workspace]);
+
+  // Syncs Git status, OS `.git` watcher, and external refresh triggers strictly when `workspaceId` changes.
+  useEffect(() => {
+    const controller = createWorkspaceGitSyncController({
+      workspaceId,
+      onWorkspaceMetadataChanged: () => {
+        void queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY });
+      },
+    });
+    void controller.start();
+    return () => {
+      controller.dispose();
+    };
+  }, [queryClient, workspaceId]);
 
   // Releases the backend `.git` metadata watcher when the root shell unmounts.
   useEffect(
@@ -53,72 +133,6 @@ export function useWorkspaceGitSync(
     [],
   );
 
-  // Subscribes to debounced `.git` watcher events, refreshing status, invalidating diffs, and syncing branch metadata.
-  useEffect(() => {
-    if (!workspaceId) return;
-    let active = true;
-    let unlisten: (() => void) | null = null;
-    void onGitChanged((event) => {
-      if (!active || event.workspaceId !== workspaceId) return;
-      void workspaceGitStore.getState().handleGitChangedEvent(event);
-      void queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY });
-    }).then((dispose) => {
-      if (active) {
-        unlisten = dispose;
-      } else {
-        dispose();
-      }
-    });
-    return () => {
-      active = false;
-      unlisten?.();
-    };
-  }, [queryClient, workspaceId]);
-
-  // Refreshes Git status silently whenever the desktop window regains focus.
-  useEffect(() => {
-    if (!workspaceId || typeof window === "undefined") return;
-    // Triggers a silent status refresh and diff invalidation on window focus.
-    const handleFocus = () => {
-      void workspaceGitStore
-        .getState()
-        .refreshStatus({ silent: true, invalidateDiffs: true });
-    };
-    window.addEventListener("focus", handleFocus);
-    return () => window.removeEventListener("focus", handleFocus);
-  }, [workspaceId]);
-
-  // Refreshes Git status silently whenever an active Agent turn starts, completes, or settles.
-  useEffect(() => {
-    if (!workspaceId) return;
-    return threadProjectionStore.getState().subscribeMetadataChanges(() => {
-      void workspaceGitStore
-        .getState()
-        .refreshStatus({ silent: true, invalidateDiffs: true });
-      void queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY });
-    });
-  }, [queryClient, workspaceId]);
-
-  const activeMutatingTurn = useMemo(
-    () => hasActiveMutatingTurnForWorkspace(projections, workspace),
-    [projections, workspace],
-  );
-
-  const writeLeaseBusy = useMemo(
-    () =>
-      resolveEffectiveWriteLeaseBusy({
-        status,
-        activeMutatingTurn,
-        mutationWriteLeaseBlocked,
-      }),
-    [activeMutatingTurn, mutationWriteLeaseBlocked, status],
-  );
-
-  // Mirrors live effective write-lease state into `workspaceGitStore` so shell-level controls stay in sync.
-  useEffect(() => {
-    workspaceGitStore.getState().setWriteLeaseBusy(writeLeaseBusy);
-  }, [writeLeaseBusy]);
-
   const gitStatusByPath = useMemo(
     () => projectGitStatusByPath(status),
     [status],
@@ -126,6 +140,5 @@ export function useWorkspaceGitSync(
 
   return {
     gitStatusByPath,
-    writeLeaseBusy,
   };
 }

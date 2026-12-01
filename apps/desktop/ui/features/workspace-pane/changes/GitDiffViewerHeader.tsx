@@ -23,12 +23,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import {
   type GitDiffViewStyle,
   getGitChangeBadgeMeta,
   splitChangePath,
 } from "@/features/git";
-import { WorkspaceFileIcon } from "@/features/workspace-pane/files/WorkspaceFileIcon";
 import { cn } from "@/lib/utils";
 
 export interface GitDiffViewerHeaderProps {

@@ -1,19 +1,17 @@
 /**
- * Public entry point for shared local Git state, domain projection helpers,
- * watcher synchronization, branch switcher, switch-assist flow, local commit dialog,
- * and composer-dock changes summary pill.
+ * Public entry point for shared local Git state, single-source write-lease store,
+ * domain projection helpers, watcher synchronization, branch switcher, switch-assist flow,
+ * local commit dialog, and composer-dock changes summary pill.
  */
-export {
-  ComposerGitChangesPill,
-  type ComposerGitChangesPillProps,
-} from "./ComposerGitChangesPill";
+export { ComposerGitChangesPill } from "./ComposerGitChangesPill";
 export {
   GitBranchListPanel,
   type GitBranchListPanelProps,
 } from "./GitBranchListPanel";
 export {
   GitBranchSwitchAssistDialog,
-  type GitBranchSwitchAssistDialogProps,
+  GitBranchSwitchAssistDialogBody,
+  type GitBranchSwitchAssistDialogBodyProps,
 } from "./GitBranchSwitchAssistDialog";
 export {
   GitBranchSwitcher,
@@ -21,16 +19,15 @@ export {
 } from "./GitBranchSwitcher";
 export {
   GitCommitDialog,
-  type GitCommitDialogProps,
+  GitCommitDialogBody,
+  type GitCommitDialogBodyProps,
 } from "./GitCommitDialog";
 export {
   GitCreateBranchDialog,
-  type GitCreateBranchDialogProps,
+  GitCreateBranchDialogBody,
+  type GitCreateBranchDialogBodyProps,
 } from "./GitCreateBranchDialog";
-export {
-  GitWorkflowHost,
-  type GitWorkflowHostProps,
-} from "./GitWorkflowHost";
+export { GitWorkflowHost } from "./GitWorkflowHost";
 export {
   buildGitDiffCacheKey,
   buildStagedChangeRows,
@@ -45,7 +42,6 @@ export {
   isWriteLeaseBusyError,
   MAX_CACHED_GIT_DIFFS,
   projectGitStatusByPath,
-  resolveEffectiveWriteLeaseBusy,
   splitChangePath,
 } from "./gitModel";
 export {
@@ -81,15 +77,27 @@ export {
   useGitWorkflowStore,
 } from "./gitWorkflowStore";
 export {
+  createWorkspaceGitSyncController,
   type UseWorkspaceGitSyncResult,
   useWorkspaceGitSync,
+  type WorkspaceGitSyncController,
+  type WorkspaceGitSyncControllerParams,
 } from "./useWorkspaceGitSync";
 export {
   createWorkspaceGitStore,
   type GitDiffViewStyle,
-  type PendingFileTreeReveal,
   useWorkspaceGitStore,
   type WorkspaceGitStoreState,
   type WorkspaceGitTransport,
   workspaceGitStore,
 } from "./workspaceGitStore";
+export {
+  type CreateWorkspaceWriteLeaseStoreOptions,
+  createWorkspaceWriteLeaseStore,
+  useMutationWriteLeaseBlocked,
+  useWorkspaceWriteLeaseStore,
+  useWriteLeaseBusy,
+  type WorkspaceWriteLeaseDataState,
+  type WorkspaceWriteLeaseStoreState,
+  workspaceWriteLeaseStore,
+} from "./writeLeaseStore";

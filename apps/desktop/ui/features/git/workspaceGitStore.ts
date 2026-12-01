@@ -1,19 +1,19 @@
 /**
  * Shared Zustand store acting as the single source of truth for the active workspace's
  * local Git status, staged/unstaged selection, lazy single-file diffs, bounded LRU diff cache,
- * watcher revision invalidation, live write-lease state, and file-level staging/unstaging mutations.
+ * watcher revision invalidation, and file-level staging/unstaging mutations.
+ * Delegates write-lease occupancy checks exclusively to `writeLeaseStore`.
  */
 
 import type { GitDiffScope, GitStatusSnapshot } from "@pamu/contracts";
 import { useStore } from "zustand";
-import { createStore } from "zustand/vanilla";
+import { createStore, type StoreApi } from "zustand/vanilla";
 import {
   getGitDiff,
   getGitStatus,
   stageGitFiles,
   unstageGitFiles,
 } from "@/agent/client";
-import { useShellStore } from "@/features/shell/shellStore";
 import { extractErrorMessage, upsertLruRecord } from "@/lib/utils";
 import {
   buildGitDiffCacheKey,
@@ -28,10 +28,14 @@ import {
   type WorkspaceGitStoreState,
   type WorkspaceGitTransport,
 } from "./workspaceGitStoreHelpers";
+import {
+  createWorkspaceWriteLeaseStore,
+  type WorkspaceWriteLeaseStoreState,
+  workspaceWriteLeaseStore,
+} from "./writeLeaseStore";
 
 export type {
   GitDiffViewStyle,
-  PendingFileTreeReveal,
   WorkspaceGitStoreState,
   WorkspaceGitTransport,
 } from "./workspaceGitStoreHelpers";
@@ -43,10 +47,11 @@ const defaultTransport: WorkspaceGitTransport = {
   unstageGitFiles,
 };
 
-// Creates an isolated workspace Git store backed by the given transport and bounded LRU diff cache.
+// Creates an isolated workspace Git store backed by the given transport, bounded LRU diff cache, and write-lease store.
 export function createWorkspaceGitStore(
   transport: WorkspaceGitTransport = defaultTransport,
   maxCachedDiffs: number = MAX_CACHED_GIT_DIFFS,
+  writeLeaseStore: StoreApi<WorkspaceWriteLeaseStoreState> = createWorkspaceWriteLeaseStore(),
 ) {
   let workspaceGen = 0;
   let statusRequestGen = 0;
@@ -139,7 +144,7 @@ export function createWorkspaceGitStore(
       }
     }
 
-    // Commits a newly fetched or mutation-returned snapshot, reconciling selection and optionally refreshing the diff.
+    // Commits a newly fetched or mutation-returned snapshot, syncing write-lease state and refreshing the diff.
     async function commitSnapshot(
       targetWorkspaceId: string,
       snapshot: GitStatusSnapshot,
@@ -159,14 +164,15 @@ export function createWorkspaceGitStore(
         nextSelectedPath !== get().selectedPath ||
         activeSource !== get().selectedScope;
 
+      writeLeaseStore
+        .getState()
+        .syncFromSnapshot(snapshot.summary.writeLeaseBusy);
+
       set((state) => ({
         status: snapshot,
         loading: false,
         refreshing: false,
         error: null,
-        mutationWriteLeaseBlocked: snapshot.summary.writeLeaseBusy
-          ? state.mutationWriteLeaseBlocked
-          : false,
         revision: options.bumpRevision ? state.revision + 1 : state.revision,
         selectedPath: nextSelectedPath,
         selectedScope: activeSource,
@@ -188,32 +194,26 @@ export function createWorkspaceGitStore(
       }
     }
 
-    // Runs a file-level stage or unstage mutation guarded by write-lease checks and snapshot reconciliation.
+    // Runs a file-level stage or unstage mutation guarded by the single-source write-lease store.
     async function runStagingMutation(
       action: "stage" | "unstage",
       paths: string[],
-      options?: { writeLeaseBusy?: boolean },
     ): Promise<boolean> {
       const targetWorkspaceId = get().workspaceId;
       if (!targetWorkspaceId || paths.length === 0) return false;
 
-      if (
-        options?.writeLeaseBusy ||
-        get().writeLeaseBusy ||
-        get().status?.summary.writeLeaseBusy
-      ) {
+      if (writeLeaseStore.getState().writeLeaseBusy) {
         set({
-          mutationWriteLeaseBlocked: true,
           mutationError: DEFAULT_WRITE_LEASE_BLOCKED_MESSAGE,
         });
         return false;
       }
 
       const expectedWsGen = workspaceGen;
+      writeLeaseStore.getState().markMutationBlocked(false);
       set({
         mutating: true,
         mutationError: null,
-        mutationWriteLeaseBlocked: false,
       });
 
       try {
@@ -237,10 +237,11 @@ export function createWorkspaceGitStore(
         return true;
       } catch (error) {
         if (workspaceGen !== expectedWsGen) return false;
-        const writeLeaseBlocked = isWriteLeaseBusyError(error);
+        writeLeaseStore
+          .getState()
+          .markMutationBlocked(isWriteLeaseBusyError(error));
         set({
           mutating: false,
-          mutationWriteLeaseBlocked: writeLeaseBlocked,
           mutationError: extractErrorMessage(error),
         });
         return false;
@@ -258,6 +259,7 @@ export function createWorkspaceGitStore(
         const expectedWsGen = workspaceGen;
         const expectedStatusGen = statusRequestGen;
 
+        writeLeaseStore.getState().resetWorkspaceSnapshot();
         set((state) => ({
           ...INITIAL_WORKSPACE_GIT_STATE,
           workspaceId,
@@ -265,7 +267,6 @@ export function createWorkspaceGitStore(
           revision: state.revision + 1,
           diffStyle: state.diffStyle,
           wrapLines: state.wrapLines,
-          pendingFileReveal: state.pendingFileReveal,
         }));
 
         if (!workspaceId) return;
@@ -378,55 +379,22 @@ export function createWorkspaceGitStore(
         await loadDiffForSelection(targetWorkspaceId, path, nextScope);
       },
 
-      // Opens the right side pane on the Changes tab, activates the target scope, and loads the file's diff.
-      openChangeInPane: async (path, scope) => {
-        useShellStore.getState().openSidePaneTab("changes");
-        const targetScope = scope ?? get().activeSource;
-        await get().selectChange(path, targetScope);
-      },
-
-      // Switches the right side pane to the Files tab and queues an ancestor-expanding tree reveal.
-      revealFileInTree: (relativePath) => {
-        const targetWorkspaceId = get().workspaceId;
-        if (!targetWorkspaceId || !relativePath) return;
-        useShellStore.getState().openSidePaneTab("files");
-        set((state) => ({
-          pendingFileReveal: {
-            workspaceId: targetWorkspaceId,
-            path: relativePath,
-            nonce: (state.pendingFileReveal?.nonce ?? 0) + 1,
-          },
-        }));
-      },
-
-      // Clears a queued tree reveal request once `WorkspaceFilesPane` has consumed it.
-      clearPendingFileReveal: (nonce) =>
-        set((state) => {
-          if (!state.pendingFileReveal) return state;
-          if (nonce !== undefined && state.pendingFileReveal.nonce !== nonce) {
-            return state;
-          }
-          return { pendingFileReveal: null };
-        }),
-
       // Stages one or more workspace files while enforcing active write-lease protection.
-      stageFiles: (paths, options) =>
-        runStagingMutation("stage", paths, options),
+      stageFiles: (paths) => runStagingMutation("stage", paths),
 
       // Unstages one or more workspace files while enforcing active write-lease protection.
-      unstageFiles: (paths, options) =>
-        runStagingMutation("unstage", paths, options),
+      unstageFiles: (paths) => runStagingMutation("unstage", paths),
 
       // Stages every currently unstaged file in the bound workspace.
-      stageAll: (options) => {
+      stageAll: () => {
         const paths = (get().status?.unstaged ?? []).map((entry) => entry.path);
-        return runStagingMutation("stage", paths, options);
+        return runStagingMutation("stage", paths);
       },
 
       // Unstages every currently staged file in the bound workspace.
-      unstageAll: (options) => {
+      unstageAll: () => {
         const paths = (get().status?.staged ?? []).map((entry) => entry.path);
-        return runStagingMutation("unstage", paths, options);
+        return runStagingMutation("unstage", paths);
       },
 
       // Switches `<CodeView>` between unified and split diff presentation.
@@ -435,15 +403,19 @@ export function createWorkspaceGitStore(
       // Toggles soft line wrapping inside the `<CodeView>` diff viewer.
       toggleWrapLines: () => set((state) => ({ wrapLines: !state.wrapLines })),
 
-      // Updates the live workspace write-lease flag synchronized from `useWorkspaceGitSync`.
-      setWriteLeaseBusy: (writeLeaseBusy) =>
-        set((state) =>
-          state.writeLeaseBusy === writeLeaseBusy ? state : { writeLeaseBusy },
-        ),
+      // Returns the authoritative live write-lease busy state for this Git store's workspace.
+      isWriteLeaseBusy: () => writeLeaseStore.getState().writeLeaseBusy,
 
-      // Dismisses any inline staging/unstaging error alert.
-      dismissMutationError: () =>
-        set({ mutationError: null, mutationWriteLeaseBlocked: false }),
+      // Marks or clears transient write-lease rejection state in the backing write-lease store.
+      markWriteLeaseBlocked: (blocked) => {
+        writeLeaseStore.getState().markMutationBlocked(blocked);
+      },
+
+      // Dismisses any inline staging/unstaging error alert and clears transient write-lease rejection flags.
+      dismissMutationError: () => {
+        writeLeaseStore.getState().markMutationBlocked(false);
+        set({ mutationError: null });
+      },
 
       // Commits a refreshed snapshot produced by sibling Git flows (e.g. commit or branch switch).
       applyExternalSnapshot: async (snapshot) => {
@@ -460,6 +432,7 @@ export function createWorkspaceGitStore(
         workspaceGen += 1;
         statusRequestGen += 1;
         diffRequestGen += 1;
+        writeLeaseStore.getState().resetWorkspaceSnapshot();
         set({ ...INITIAL_WORKSPACE_GIT_STATE });
       },
     };
@@ -467,7 +440,11 @@ export function createWorkspaceGitStore(
 }
 
 /** Singleton workspace Git store shared across Changes pane, Files tree, Branch Switcher, and Commit dialog. */
-export const workspaceGitStore = createWorkspaceGitStore();
+export const workspaceGitStore = createWorkspaceGitStore(
+  defaultTransport,
+  MAX_CACHED_GIT_DIFFS,
+  workspaceWriteLeaseStore,
+);
 
 // React selector hook bound to the shared singleton `workspaceGitStore`.
 export function useWorkspaceGitStore<T>(

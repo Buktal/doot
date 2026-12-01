@@ -14,10 +14,13 @@ import {
 } from "@/components/ui/resizable";
 import {
   gitWorkflowStore,
+  useMutationWriteLeaseBlocked,
   useWorkspaceGitStore,
+  useWriteLeaseBusy,
   workspaceGitStore,
 } from "@/features/git";
 import { useShellStore } from "@/features/shell/shellStore";
+import { fileTreeRevealStore } from "../files/fileTreeRevealStore";
 import { useWideSplitPane } from "../useWideSplitPane";
 import { useWorkspacePathActions } from "../useWorkspacePathActions";
 import { GitChangeList } from "./GitChangeList";
@@ -34,14 +37,10 @@ import { WorkspaceChangesToolbar } from "./WorkspaceChangesToolbar";
 
 export interface WorkspaceChangesPaneProps {
   workspace: Workspace | null;
-  writeLeaseBusy: boolean;
 }
 
 // Mounts the local Git changes list and unified `<CodeView>` diff workbench inside the right sibling sheet.
-export function WorkspaceChangesPane({
-  workspace,
-  writeLeaseBusy,
-}: WorkspaceChangesPaneProps) {
+export function WorkspaceChangesPane({ workspace }: WorkspaceChangesPaneProps) {
   const { t } = useTranslation();
   const setNoticeMessage = useShellStore((state) => state.setNoticeMessage);
   const setErrorMessage = useShellStore((state) => state.setErrorMessage);
@@ -52,9 +51,8 @@ export function WorkspaceChangesPane({
   const mutating = useWorkspaceGitStore((state) => state.mutating);
   const error = useWorkspaceGitStore((state) => state.error);
   const mutationError = useWorkspaceGitStore((state) => state.mutationError);
-  const mutationWriteLeaseBlocked = useWorkspaceGitStore(
-    (state) => state.mutationWriteLeaseBlocked,
-  );
+  const writeLeaseBusy = useWriteLeaseBusy();
+  const mutationWriteLeaseBlocked = useMutationWriteLeaseBlocked();
   const activeSource = useWorkspaceGitStore((state) => state.activeSource);
   const selectedPath = useWorkspaceGitStore((state) => state.selectedPath);
   const diffStyle = useWorkspaceGitStore((state) => state.diffStyle);
@@ -101,23 +99,23 @@ export function WorkspaceChangesPane({
     (entry: GitChangeEntry) => {
       const store = workspaceGitStore.getState();
       if (activeSource === "staged") {
-        void store.unstageFiles([entry.path], { writeLeaseBusy });
+        void store.unstageFiles([entry.path]);
       } else {
-        void store.stageFiles([entry.path], { writeLeaseBusy });
+        void store.stageFiles([entry.path]);
       }
     },
-    [activeSource, writeLeaseBusy],
+    [activeSource],
   );
 
   // Runs batch stage-all or unstage-all for the active source tab.
   const handleBatchStageAction = useCallback(() => {
     const store = workspaceGitStore.getState();
     if (activeSource === "staged") {
-      void store.unstageAll({ writeLeaseBusy });
+      void store.unstageAll();
     } else {
-      void store.stageAll({ writeLeaseBusy });
+      void store.stageAll();
     }
-  }, [activeSource, writeLeaseBusy]);
+  }, [activeSource]);
 
   // Refreshes status and active diff manually.
   const handleManualRefresh = useCallback(() => {
@@ -127,10 +125,16 @@ export function WorkspaceChangesPane({
   }, []);
 
   // Jumps to the Files tab and expands/highlights the changed file inside `WorkspaceFilesPane`.
-  const handleRevealInTree = useCallback((entry: GitChangeEntry) => {
-    if (!entry.workspaceRelativePath) return;
-    workspaceGitStore.getState().revealFileInTree(entry.workspaceRelativePath);
-  }, []);
+  const handleRevealInTree = useCallback(
+    (entry: GitChangeEntry) => {
+      if (!workspace || !entry.workspaceRelativePath) return;
+      fileTreeRevealStore
+        .getState()
+        .requestReveal(workspace.id, entry.workspaceRelativePath);
+      useShellStore.getState().openSidePaneTab("files");
+    },
+    [workspace],
+  );
 
   // Opens the changed file in the OS default application via the host path boundary.
   const handleOpenExternal = useCallback(
@@ -193,9 +197,11 @@ export function WorkspaceChangesPane({
   }
 
   const totalChangeCount = unstagedEntries.length + stagedEntries.length;
-  const displayedMutationError = mutationWriteLeaseBlocked
-    ? t("git.writeLeaseBlockedDescription")
-    : mutationError;
+  const displayedMutationError = mutationError
+    ? mutationWriteLeaseBlocked
+      ? t("git.writeLeaseBlockedDescription")
+      : mutationError
+    : null;
 
   const listSection = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

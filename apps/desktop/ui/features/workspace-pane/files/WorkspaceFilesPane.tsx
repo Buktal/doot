@@ -21,9 +21,9 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { insertWorkspaceReferenceIntoActiveComposer } from "@/features/composer";
-import { useWorkspaceGitStore, workspaceGitStore } from "@/features/git";
 import { useShellStore } from "@/features/shell/shellStore";
 import { cn } from "@/lib/utils";
+import type { GitFileStatusKind } from "@/lib/workspacePath";
 import { useWideSplitPane } from "../useWideSplitPane";
 import { useWorkspacePathActions } from "../useWorkspacePathActions";
 import {
@@ -31,7 +31,10 @@ import {
   useWorkspaceFileEditorStore,
   type WorkspaceFileEditorStoreState,
 } from "./fileEditorStore";
-import type { GitFileStatusKind } from "./fileTreeModel";
+import {
+  fileTreeRevealStore,
+  useFileTreeRevealStore,
+} from "./fileTreeRevealStore";
 import { useWorkspaceFileTree } from "./useWorkspaceFileTree";
 import { WorkspaceFilePreviewPane } from "./WorkspaceFilePreviewPane";
 import { WorkspaceFileSearchBar } from "./WorkspaceFileSearchBar";
@@ -112,17 +115,15 @@ export function WorkspaceFilesPane({
     onSelectFile: handleSelectFile,
   });
 
-  const pendingFileReveal = useWorkspaceGitStore(
-    (state) => state.pendingFileReveal,
+  const pendingFileReveal = useFileTreeRevealStore(
+    (state) => state.pendingReveal,
   );
 
   // Consumes cross-pane "Reveal in File Tree" requests triggered from the Changes tab.
   useEffect(() => {
     if (!workspace || !pendingFileReveal) return;
     if (pendingFileReveal.workspaceId !== workspace.id) return;
-    workspaceGitStore
-      .getState()
-      .clearPendingFileReveal(pendingFileReveal.nonce);
+    fileTreeRevealStore.getState().clearPendingReveal(pendingFileReveal.nonce);
     const leafName =
       pendingFileReveal.path.split("/").pop() ?? pendingFileReveal.path;
     void tree.revealMatch({

@@ -22,7 +22,6 @@ import {
   hasActiveMutatingTurnForWorkspace,
   isWriteLeaseBusyError,
   projectGitStatusByPath,
-  resolveEffectiveWriteLeaseBusy,
   splitChangePath,
 } from "./gitModel";
 
@@ -521,30 +520,6 @@ describe("gitModel", () => {
           message: "index.lock busy",
         }),
       ),
-    ).toBe(false);
-
-    expect(
-      resolveEffectiveWriteLeaseBusy({
-        status: makeSnapshot({
-          summary: { ...makeSnapshot().summary, writeLeaseBusy: true },
-        }),
-        activeMutatingTurn: false,
-        mutationWriteLeaseBlocked: false,
-      }),
-    ).toBe(true);
-    expect(
-      resolveEffectiveWriteLeaseBusy({
-        status: makeSnapshot(),
-        activeMutatingTurn: true,
-        mutationWriteLeaseBlocked: false,
-      }),
-    ).toBe(true);
-    expect(
-      resolveEffectiveWriteLeaseBusy({
-        status: makeSnapshot(),
-        activeMutatingTurn: false,
-        mutationWriteLeaseBlocked: false,
-      }),
     ).toBe(false);
   });
 });

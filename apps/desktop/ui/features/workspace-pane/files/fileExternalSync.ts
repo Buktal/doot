@@ -14,7 +14,7 @@ import {
   onWorkspaceDirectoriesChanged,
   watchWorkspaceDirectories,
 } from "@/agent/client";
-import { threadProjectionStore } from "@/agent/projection";
+import { createWorkspaceExternalChangeSubscription } from "@/lib/workspaceExternalChange";
 import type { WorkspaceFileEditorStoreState } from "./fileEditorModel";
 import { useWorkspaceFileEditorStore } from "./fileEditorStore";
 import {
@@ -101,6 +101,7 @@ export function computeWorkspaceWatchTarget(params: {
   const limit = Math.max(1, params.maxWatched ?? MAX_WATCHED_EXPANDED_DIRS);
   const ordered: string[] = [];
   const seen = new Set<string>();
+  // Appends sorted unique parent directories of the provided file paths up to the bounded watch limit.
   const appendSortedParents = (paths: readonly string[]) => {
     const parents = paths
       .map(getParentRelativeDir)
@@ -138,22 +139,6 @@ export function notifyFileTreeExpandedDirsChanged(workspaceId: string): void {
   void activeShellControllerByWorkspace.get(workspaceId)?.syncWatchedDirs();
 }
 
-// Subscribes to browser/WebView window focus events safely across desktop and headless runtimes.
-function defaultSubscribeWindowFocus(listener: () => void): () => void {
-  if (typeof window === "undefined") {
-    return () => {};
-  }
-  window.addEventListener("focus", listener);
-  return () => window.removeEventListener("focus", listener);
-}
-
-// Subscribes to thread metadata/turn-terminal notifications from the shared projection store.
-function defaultSubscribeTurnTerminal(listener: () => void): () => void {
-  return threadProjectionStore.getState().subscribeMetadataChanges(() => {
-    listener();
-  });
-}
-
 // Creates a lifecycle-managed multi-signal external sync bridge for one active workspace.
 export function createWorkspaceFileExternalSyncController(
   params: WorkspaceFileExternalSyncControllerParams,
@@ -167,15 +152,13 @@ export function createWorkspaceFileExternalSyncController(
     onFullExternalSignal,
     watchDirectories = watchWorkspaceDirectories,
     subscribeDirectoriesChanged = onWorkspaceDirectoriesChanged,
-    subscribeWindowFocus = defaultSubscribeWindowFocus,
-    subscribeTurnTerminal = defaultSubscribeTurnTerminal,
+    subscribeWindowFocus,
+    subscribeTurnTerminal,
   } = params;
 
+  let started = false;
   let disposed = false;
   let lastWatchedKey: string | null = null;
-  let unlistenWatch: (() => void) | null = null;
-  let unlistenFocus: (() => void) | null = null;
-  let unlistenTurn: (() => void) | null = null;
   let unsubEditorStore: (() => void) | null = null;
   const pendingRechecks = new Set<Promise<void>>();
 
@@ -241,25 +224,36 @@ export function createWorkspaceFileExternalSyncController(
     );
   };
 
+  const externalSignals =
+    createWorkspaceExternalChangeSubscription<WorkspaceDirectoriesChangedEvent>(
+      {
+        sources: {
+          subscribeWindowFocus,
+          subscribeTurnMetadata: subscribeTurnTerminal,
+          subscribeWatcher: subscribeDirectoriesChanged,
+        },
+        onSignal: (event) => {
+          if (event.kind === "watcher") {
+            handleWatchEvent(event.payload);
+            return;
+          }
+          handleFullSignal();
+        },
+      },
+    );
+
   return {
     // Starts directory watching and subscribes to watcher, window focus, turn-terminal, and store tab changes.
     start: async () => {
-      if (disposed) return;
+      if (disposed || started) return;
+      started = true;
       await syncWatchedDirs();
       if (disposed) return;
 
       unsubEditorStore = editorStore.subscribe(() => {
         void syncWatchedDirs();
       });
-      unlistenFocus = subscribeWindowFocus(handleFullSignal);
-      unlistenTurn = subscribeTurnTerminal(handleFullSignal);
-
-      const disposeWatch = await subscribeDirectoriesChanged(handleWatchEvent);
-      if (disposed) {
-        disposeWatch();
-      } else {
-        unlistenWatch = disposeWatch;
-      }
+      await externalSignals.start();
     },
 
     syncWatchedDirs,
@@ -275,12 +269,7 @@ export function createWorkspaceFileExternalSyncController(
     dispose: () => {
       if (disposed) return;
       disposed = true;
-      unlistenWatch?.();
-      unlistenWatch = null;
-      unlistenFocus?.();
-      unlistenFocus = null;
-      unlistenTurn?.();
-      unlistenTurn = null;
+      externalSignals.dispose();
       unsubEditorStore?.();
       unsubEditorStore = null;
     },

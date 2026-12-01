@@ -23,13 +23,13 @@ import { CodeView } from "@/components/code-view";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import {
   classifyGitDiffView,
   type GitDiffViewStyle,
   splitChangePath,
 } from "@/features/git";
 import { formatFileByteSize } from "@/features/workspace-pane/files/filePreviewModel";
-import { WorkspaceFileIcon } from "@/features/workspace-pane/files/WorkspaceFileIcon";
 import { cn } from "@/lib/utils";
 import { GitDiffViewerHeader } from "./GitDiffViewerHeader";
 

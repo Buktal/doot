@@ -25,8 +25,9 @@ import {
 } from "@/components/code-view/codeViewModel";
 import {
   type GitFileStatusKind,
+  normalizeComparableWorkspacePath,
   normalizeRelativePath,
-} from "@/features/workspace-pane/files/fileTreeModel";
+} from "@/lib/workspacePath";
 
 /** Bounded LRU capacity for cached single-file Git diffs inside renderer memory. */
 export const MAX_CACHED_GIT_DIFFS = 48;
@@ -365,12 +366,6 @@ export function classifyGitDiffView(
   };
 }
 
-// Normalizes physical workspace paths for cross-platform identity comparison in renderer memory.
-function normalizeComparableWorkspacePath(path: string): string {
-  const normalized = path.replace(/\\/g, "/").replace(/\/+$/, "");
-  return /^[A-Za-z]:/.test(normalized) ? normalized.toLowerCase() : normalized;
-}
-
 // Checks whether any cached thread projection holds an active mutating turn for the target workspace.
 export function hasActiveMutatingTurnForWorkspace(
   projections: Readonly<Record<string, ThreadProjection>>,
@@ -397,17 +392,4 @@ export function hasActiveMutatingTurnForWorkspace(
 // Detects whether an error returned by the host carries the structured workspace write-lease busy code.
 export function isWriteLeaseBusyError(error: unknown): boolean {
   return hasCommandFailureCode(error, "git_write_lease_busy");
-}
-
-// Combines backend snapshot write-lease state, live mutating turn projections, and recent write-lease rejections.
-export function resolveEffectiveWriteLeaseBusy(params: {
-  status: GitStatusSnapshot | null;
-  activeMutatingTurn: boolean;
-  mutationWriteLeaseBlocked: boolean;
-}): boolean {
-  return Boolean(
-    params.status?.summary.writeLeaseBusy ||
-      params.activeMutatingTurn ||
-      params.mutationWriteLeaseBlocked,
-  );
 }

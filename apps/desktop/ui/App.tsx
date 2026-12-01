@@ -184,9 +184,7 @@ function App() {
     activeThreadWorkspace ??
     workspaces.find((ws) => ws.id === activeWorkspaceId) ??
     null;
-  const { gitStatusByPath, writeLeaseBusy } = useWorkspaceGitSync(
-    activeSidePaneWorkspace,
-  );
+  const { gitStatusByPath } = useWorkspaceGitSync(activeSidePaneWorkspace);
   const canShowSidePane =
     activeView === "home" &&
     !showOnboarding &&
@@ -358,12 +356,7 @@ function App() {
             truncatePathMiddle(projectedActiveThread.workspace, 24),
           workspacePath: projectedActiveThread.workspace,
           gitBranch: null,
-          gitBranchSlot: (
-            <GitBranchSwitcher
-              variant="titlebar"
-              writeLeaseBusy={writeLeaseBusy}
-            />
-          ),
+          gitBranchSlot: <GitBranchSwitcher variant="titlebar" />,
           isArchived: projectedActiveThread.archivedAt !== null,
           isRecovering: activeThreadProjection?.status === "recovering",
           searchOpen: threadSearchOpen,
@@ -463,7 +456,6 @@ function App() {
       key={activeThread.id}
       thread={activeThread}
       workspace={activeThreadWorkspace}
-      writeLeaseBusy={writeLeaseBusy}
       searchOpen={threadSearchOpen}
       searchFocusNonce={threadSearchFocusNonce}
       primedSearch={primedThreadSearch}
@@ -675,7 +667,6 @@ function App() {
                     changesSlot={
                       <WorkspaceChangesPane
                         workspace={activeSidePaneWorkspace}
-                        writeLeaseBusy={writeLeaseBusy}
                       />
                     }
                   />
@@ -693,7 +684,7 @@ function App() {
         <ExitConfirmDialog />
         <UnsavedChangesDialog />
         <ThreadSearchDialog />
-        <GitWorkflowHost writeLeaseBusy={writeLeaseBusy} />
+        <GitWorkflowHost />
         <ThreadDeleteDialog
           thread={pendingBannerDelete}
           onInspectImpact={inspectThreadDeleteImpact}

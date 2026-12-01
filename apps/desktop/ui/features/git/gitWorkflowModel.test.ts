@@ -306,7 +306,6 @@ describe("gitWorkflowModel", () => {
       targetBranch: "main",
       result: overwriteResult,
       status,
-      writeLeaseBusy: false,
     });
 
     expect(assist).not.toBeNull();

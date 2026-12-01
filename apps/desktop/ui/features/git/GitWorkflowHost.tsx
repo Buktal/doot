@@ -14,12 +14,8 @@ import { GitCreateBranchDialog } from "./GitCreateBranchDialog";
 import { gitWorkflowStore } from "./gitWorkflowStore";
 import { useWorkspaceGitStore } from "./workspaceGitStore";
 
-export interface GitWorkflowHostProps {
-  writeLeaseBusy: boolean;
-}
-
 // Keeps shared Git dialogs mounted at shell level so closing popovers never interrupts active workflows.
-export function GitWorkflowHost({ writeLeaseBusy }: GitWorkflowHostProps) {
+export function GitWorkflowHost() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const workspaceId = useWorkspaceGitStore((state) => state.workspaceId);
@@ -63,9 +59,9 @@ export function GitWorkflowHost({ writeLeaseBusy }: GitWorkflowHostProps) {
 
   return (
     <>
-      <GitCreateBranchDialog writeLeaseBusy={writeLeaseBusy} />
-      <GitBranchSwitchAssistDialog writeLeaseBusy={writeLeaseBusy} />
-      <GitCommitDialog writeLeaseBusy={writeLeaseBusy} />
+      <GitCreateBranchDialog />
+      <GitBranchSwitchAssistDialog />
+      <GitCommitDialog />
     </>
   );
 }

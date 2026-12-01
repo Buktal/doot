@@ -35,6 +35,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Spinner } from "@/components/ui/spinner";
+import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import { cn } from "@/lib/utils";
 import {
   dispatchTreeRowClick,
@@ -46,7 +47,6 @@ import {
   flattenVisibleNodeIds,
   type RevealTarget,
 } from "./useWorkspaceFileTree";
-import { WorkspaceFileIcon } from "./WorkspaceFileIcon";
 
 const TREE_ROW_HEIGHT = 28;
 const INDENT_PX = 14;

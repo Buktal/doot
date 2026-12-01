@@ -78,34 +78,25 @@ export interface GitWorkflowStoreState extends GitWorkflowDataState {
     currentBranch: string | null;
   }) => void;
   loadBranches: (options?: { force?: boolean }) => Promise<void>;
-  requestSwitchBranch: (
-    branchName: string,
-    options?: { writeLeaseBusy?: boolean },
-  ) => Promise<boolean>;
+  requestSwitchBranch: (branchName: string) => Promise<boolean>;
 
   openCreateBranchDialog: () => void;
   closeCreateBranchDialog: () => void;
   setCreateBranchName: (name: string) => void;
-  submitCreateBranch: (options?: {
-    writeLeaseBusy?: boolean;
-  }) => Promise<boolean>;
+  submitCreateBranch: () => Promise<boolean>;
 
   proceedSwitchAssistToCommit: () => void;
   backSwitchAssistToBlocked: () => void;
   closeSwitchAssistDialog: () => void;
   setSwitchAssistCommitMessage: (message: string) => void;
-  submitSwitchAssistCommit: (options?: {
-    writeLeaseBusy?: boolean;
-  }) => Promise<boolean>;
-  retrySwitchAssistBranch: (options?: {
-    writeLeaseBusy?: boolean;
-  }) => Promise<boolean>;
+  submitSwitchAssistCommit: () => Promise<boolean>;
+  retrySwitchAssistBranch: () => Promise<boolean>;
 
   openCommitDialog: () => void;
   closeCommitDialog: (options?: { clearDraft?: boolean }) => void;
   setCommitMessage: (message: string) => void;
   setCommitIncludeUnstaged: (includeUnstaged: boolean) => void;
-  submitCommit: (options?: { writeLeaseBusy?: boolean }) => Promise<boolean>;
+  submitCommit: () => Promise<boolean>;
 
   reset: () => void;
 }

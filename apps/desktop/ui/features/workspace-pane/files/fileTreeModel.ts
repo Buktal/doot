@@ -8,21 +8,27 @@ import {
   type WorkspaceDirectoryEntry,
   type WorkspaceDirectoryListing,
 } from "@pamu/contracts";
+import {
+  type GitFileStatusKind,
+  getAncestorDirs,
+  getParentRelativeDir,
+  joinWorkspaceAbsolutePath,
+  normalizeRelativePath,
+} from "@/lib/workspacePath";
+
+export {
+  type GitFileStatusKind,
+  getAncestorDirs,
+  getParentRelativeDir,
+  joinWorkspaceAbsolutePath,
+  normalizeRelativePath,
+};
 
 /** Data attribute tagging the directory expand/collapse chevron button inside tree rows. */
 export const TREE_CHEVRON_DATA_ATTR = "data-tree-chevron";
 
 /** Maximum number of expanded directories watched simultaneously (from Rust `MAX_WATCHED_DIRS`). */
 export const MAX_WATCHED_EXPANDED_DIRS = MAX_WATCHED_DIRS;
-
-/** Optional Git working-tree status badge color classification for file tree rows. */
-export type GitFileStatusKind =
-  | "modified"
-  | "added"
-  | "deleted"
-  | "untracked"
-  | "conflicted"
-  | "ignored";
 
 /** Hierarchical node rendered inside `react-aria-components` `<Tree>`. */
 export interface WorkspaceFileTreeNode {
@@ -65,39 +71,6 @@ export function createEmptyFileTreeState(
   };
 }
 
-// Normalizes a workspace-relative path to POSIX forward slashes with no leading `./` or trailing `/`.
-export function normalizeRelativePath(raw: string): string {
-  return raw
-    .trim()
-    .replace(/\\/g, "/")
-    .replace(/^\.\//, "")
-    .replace(/^\/+|\/+$/g, "");
-}
-
-// Returns the normalized parent directory relative path for one file path (`""` for workspace root files).
-export function getParentRelativeDir(relativePath: string): string {
-  const clean = normalizeRelativePath(relativePath);
-  const slash = clean.lastIndexOf("/");
-  if (slash <= 0) return "";
-  return clean.slice(0, slash);
-}
-
-// Returns every ancestor directory relative path from workspace root `""` down to the target's parent directory.
-export function getAncestorDirs(relativePath: string): string[] {
-  const clean = normalizeRelativePath(relativePath);
-  if (!clean) return [""];
-  const segments = clean.split("/").filter(Boolean);
-  const ancestors = [""];
-  let current = "";
-  for (let index = 0; index < segments.length - 1; index += 1) {
-    current = current
-      ? `${current}/${segments[index]}`
-      : (segments[index] ?? "");
-    ancestors.push(current);
-  }
-  return ancestors;
-}
-
 // Builds the bounded union of watched directories: root `""`, dirty/open file parent dirs first, then expanded folders.
 export function getWatchedWorkspaceDirs(params: {
   expandedDirs: ReadonlySet<string>;
@@ -109,6 +82,7 @@ export function getWatchedWorkspaceDirs(params: {
   const ordered: string[] = [""];
   const seen = new Set<string>([""]);
 
+  // Appends normalized, sorted, deduplicated directories into `ordered` up to the bounded watch limit.
   const appendSortedDirs = (dirs: Iterable<string>) => {
     const sorted = [...dirs]
       .map(normalizeRelativePath)
@@ -348,23 +322,6 @@ export function buildTreeNodes(
       truncated,
     };
   });
-}
-
-// Joins a workspace root path and POSIX relative path using the workspace's native path separator.
-export function joinWorkspaceAbsolutePath(
-  workspaceRootPath: string,
-  relativePath: string,
-): string {
-  const cleanRel = normalizeRelativePath(relativePath);
-  const usesWindowsSep =
-    workspaceRootPath.includes("\\") || /^[A-Za-z]:/.test(workspaceRootPath);
-  const sep = usesWindowsSep ? "\\" : "/";
-  const trimmedRoot = workspaceRootPath.replace(/[\\/]+$/, "");
-  if (!cleanRel) return trimmedRoot || workspaceRootPath;
-  const formattedRel = usesWindowsSep
-    ? cleanRel.replace(/\//g, "\\")
-    : cleanRel;
-  return `${trimmedRoot}${sep}${formattedRel}`;
 }
 
 // Resolves the semantic text color class for one tree row from optional Git status and ignore metadata.
