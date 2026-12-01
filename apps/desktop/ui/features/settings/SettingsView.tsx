@@ -32,6 +32,7 @@ import {
   useShellStore,
 } from "@/features/shell/shellStore";
 import { StorageQuotaCard } from "@/features/storage/StorageQuotaCard";
+import type { TranslationKey } from "@/lib/i18n";
 import { APP_SHORTCUTS, formatShortcutKeys } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { AboutSettingsSection } from "./AboutSettingsSection";
@@ -40,7 +41,7 @@ import { TerminalShellSettingRow } from "./TerminalShellSettingRow";
 
 interface SelectOption<T extends string> {
   value: T;
-  labelKey: string;
+  labelKey: TranslationKey;
   icon?: typeof Monitor;
 }
 

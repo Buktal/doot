@@ -7,6 +7,7 @@ import type {
   GitCommitRequest,
   GitCommitResult,
 } from "@pamu/contracts";
+import type { TranslationKey, TranslationParams } from "@/lib/i18n";
 import type {
   CommitSubmitBlockReason,
   GitSwitchAssistContext,
@@ -30,13 +31,13 @@ export interface GitWorkflowTransport {
 
 export interface GitWorkflowCallbacks {
   onSuccessNotice?: (
-    i18nKey: string,
-    params?: Record<string, string | number>,
+    i18nKey: TranslationKey,
+    params?: TranslationParams,
   ) => void;
   onErrorFeedback?: (
-    i18nKey: string | null,
+    i18nKey: TranslationKey | null,
     detail: string | null,
-    params?: Record<string, string | number>,
+    params?: TranslationParams,
   ) => void;
   onMutationSettled?: () => void;
 }
@@ -53,19 +54,19 @@ export interface GitWorkflowDataState {
 
   createBranchOpen: boolean;
   createBranchName: string;
-  createBranchErrorKey: string | null;
+  createBranchErrorKey: TranslationKey | null;
   createBranchErrorDetail: string | null;
 
   switchAssistStep: SwitchAssistStep | null;
   switchAssistContext: GitSwitchAssistContext | null;
   switchAssistCommitDraft: string;
-  switchAssistErrorKey: string | null;
+  switchAssistErrorKey: TranslationKey | null;
   switchAssistError: string | null;
 
   commitDialogOpen: boolean;
   commitIncludeUnstaged: boolean;
   commitMessageDraft: string;
-  commitErrorKey: string | null;
+  commitErrorKey: TranslationKey | null;
   commitError: string | null;
 }
 
@@ -144,7 +145,7 @@ export const INITIAL_GIT_WORKFLOW_STATE: GitWorkflowDataState = {
 // Maps every commit-submit guard block reason to a localized static i18n key (null only when already pending).
 export function commitBlockReasonToErrorKey(
   reason: CommitSubmitBlockReason | null,
-): string | null {
+): TranslationKey | null {
   switch (reason) {
     case "write_lease_busy":
       return "git.errorWriteLeaseBusy";

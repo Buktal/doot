@@ -14,6 +14,7 @@ import {
   type ProviderSettings,
 } from "@pamu/contracts";
 import { getInstanceExecutablePath } from "@/agent/shell";
+import type { TranslationKey } from "@/lib/i18n";
 
 export { MAX_PROVIDER_INSTANCES };
 
@@ -66,24 +67,24 @@ export const PROVIDER_ACCENT_DOT_CLASS: Readonly<
 
 export interface ProviderCommandHint {
   command: string;
-  labelKey: string;
+  labelKey: TranslationKey;
 }
 
 export interface ProviderDriverMeta {
   id: ProviderDriverKind;
-  nameKey: string;
-  shortNameKey: string;
-  protocolTagKey: string;
-  subtitleKey: string;
-  pathPlaceholderWindowsKey: string;
-  pathPlaceholderUnixKey: string;
-  authUnknownHintKey: string;
+  nameKey: TranslationKey;
+  shortNameKey: TranslationKey;
+  protocolTagKey: TranslationKey;
+  subtitleKey: TranslationKey;
+  pathPlaceholderWindowsKey: TranslationKey;
+  pathPlaceholderUnixKey: TranslationKey;
+  authUnknownHintKey: TranslationKey;
   defaultAccentColor: ProviderAccentColor;
   supportsInstaller: boolean;
   supportsDocs: boolean;
   installCommands: Record<HostPlatform, readonly ProviderCommandHint[]>;
   loginCommand: ProviderCommandHint | null;
-  loginHintKey: string;
+  loginHintKey: TranslationKey;
 }
 
 const CODEX_INSTALL_HINTS: readonly ProviderCommandHint[] = [

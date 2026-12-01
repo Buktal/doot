@@ -28,7 +28,7 @@ import {
   updateProviderInstance as updateHostProviderInstance,
 } from "@/agent/shell";
 import { useComposerAttachmentStore } from "@/features/composer";
-import { applyLanguagePreference } from "@/lib/i18n";
+import { applyLanguagePreference, type TranslationKey } from "@/lib/i18n";
 import { applyThemePreference } from "@/lib/theme";
 import {
   extractErrorMessage,
@@ -154,7 +154,7 @@ interface ShellState {
   diagnosticBundleOpen: boolean;
   settings: DesktopSettings;
   hostInfo: HostInfo;
-  errorKey: string | null;
+  errorKey: TranslationKey | null;
   errorMessage: string | null;
   noticeMessage: string | null;
   bootstrap: () => Promise<void>;
@@ -223,7 +223,7 @@ interface ShellState {
   deleteProviderInstance: (instanceId: string) => Promise<boolean>;
   completeOnboarding: (defaultInstanceId?: string) => Promise<boolean>;
   openLogDir: () => Promise<void>;
-  setErrorKey: (key: string | null) => void;
+  setErrorKey: (key: TranslationKey | null) => void;
   setErrorMessage: (message: string | null) => void;
   dismissError: () => void;
   setNoticeMessage: (message: string | null) => void;

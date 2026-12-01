@@ -6,6 +6,7 @@
 import type { TurnAttachmentSource } from "@pamu/contracts";
 import { create } from "zustand";
 import { cancelStagedAttachment, stageAttachment } from "@/agent/client";
+import type { TranslationKey } from "@/lib/i18n";
 import {
   extractErrorMessage,
   MAX_CACHED_THREADS,
@@ -27,7 +28,7 @@ export const HOME_ATTACHMENT_SCOPE = "home";
 interface ComposerAttachmentStoreState {
   scopes: Record<string, ComposerAttachmentItem[]>;
   scopeOrder: string[];
-  scopeErrors: Record<string, string | null>;
+  scopeErrors: Record<string, TranslationKey | null>;
   enqueueLocalPaths: (
     scopeKey: string,
     paths: readonly string[],
@@ -49,7 +50,7 @@ interface ComposerAttachmentStoreState {
   retryAttachment: (scopeKey: string, id: string) => void;
   clearScope: (scopeKey: string, options?: { cancelRemote?: boolean }) => void;
   handoffScope: (fromScope: string, toScope: string) => void;
-  setScopeError: (scopeKey: string, error: string | null) => void;
+  setScopeError: (scopeKey: string, error: TranslationKey | null) => void;
   resetAll: () => void;
 }
 
@@ -82,10 +83,10 @@ export function getActiveStagingScopeCount(): number {
 
 // Sets or deletes a scope error entry while keeping `scopeErrors` bounded to MAX_CACHED_THREADS.
 function withBoundedScopeError(
-  scopeErrors: Record<string, string | null>,
+  scopeErrors: Record<string, TranslationKey | null>,
   scopeKey: string,
-  error: string | null,
-): Record<string, string | null> {
+  error: TranslationKey | null,
+): Record<string, TranslationKey | null> {
   const next = { ...scopeErrors };
   if (error === null) {
     delete next[scopeKey];

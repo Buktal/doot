@@ -32,6 +32,7 @@ import {
   splitChangePath,
 } from "@/features/git";
 import { WorkspaceFileIcon } from "@/features/workspace-pane/files/WorkspaceFileIcon";
+import type { TranslationKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const SECTION_ROW_HEIGHT = 26;
@@ -52,7 +53,7 @@ export interface GitChangeListProps {
 }
 
 // Resolves the localized status label for one GitChangeKind using static i18n keys.
-function statusLabelKey(kind: GitChangeEntry["kind"]): string {
+function statusLabelKey(kind: GitChangeEntry["kind"]): TranslationKey {
   switch (kind) {
     case "added":
       return "git.statusAdded";
@@ -70,7 +71,7 @@ function statusLabelKey(kind: GitChangeEntry["kind"]): string {
 }
 
 // Resolves the localized section label for an unstaged change group header.
-function sectionLabelKey(section: GitChangeSectionKind): string {
+function sectionLabelKey(section: GitChangeSectionKind): TranslationKey {
   if (section === "conflicted") return "git.sectionConflicted";
   if (section === "untracked") return "git.sectionUntracked";
   return "git.sectionModified";

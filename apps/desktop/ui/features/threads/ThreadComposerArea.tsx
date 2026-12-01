@@ -37,6 +37,7 @@ import {
   SlashCommandPlugin,
 } from "@/features/composer";
 import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
+import type { TranslationKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const THREAD_COMPOSER_EXTRA_NODES = [SlashCommandNode] as const;
@@ -63,7 +64,7 @@ interface ThreadComposerAreaProps {
   draftTruncated: boolean;
   sendError: string | null;
   attachments?: readonly ComposerAttachmentItem[];
-  attachmentError?: string | null;
+  attachmentError?: TranslationKey | null;
   providerWarnings?: readonly ProviderAttachmentWarning[];
   isDragOver?: boolean;
   dropZoneRef?: RefObject<HTMLDivElement | null>;

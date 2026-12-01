@@ -20,6 +20,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { ExitPendingWorkSummary } from "@/features/shell/ExitPendingWorkSummary";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
+import type { TranslationKey } from "@/lib/i18n";
 
 export interface ExitConfirmDialogBodyProps {
   exitPrompt: RuntimeExitSummary | null;
@@ -36,7 +37,7 @@ function resolveExitDialogCopyKeys(params: {
   exitSettling: boolean;
   hasActiveWork: boolean;
   hasUnsavedFiles: boolean;
-}): { titleKey: string; descriptionKey: string } {
+}): { titleKey: TranslationKey; descriptionKey: TranslationKey } {
   if (params.exitSettling) {
     return {
       titleKey: "exit.settlingTitle",

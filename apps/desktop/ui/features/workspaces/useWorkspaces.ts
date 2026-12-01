@@ -48,6 +48,7 @@ import {
   type UnsavedGuardStoreState,
   useUnsavedGuardStore,
 } from "@/features/workspace-pane/files/unsavedGuardStore";
+import type { TranslationKey } from "@/lib/i18n";
 import { extractErrorMessage } from "@/lib/utils";
 import { selectNextActiveThreadAfterRemoval } from "./workspaceUtils";
 
@@ -155,7 +156,7 @@ export function useWorkspaces() {
 
   // Surfaces numbered Rust errors directly or falls back to a localized generic error key.
   const reportError = useCallback(
-    (error: unknown, fallbackKey: string) => {
+    (error: unknown, fallbackKey: TranslationKey) => {
       const message = extractErrorMessage(error);
       if (message) {
         setErrorMessage(message);

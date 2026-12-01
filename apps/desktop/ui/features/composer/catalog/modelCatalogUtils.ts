@@ -7,6 +7,7 @@ import type {
   ModelInfo,
   PermissionMode,
 } from "@pamu/contracts";
+import type { TranslationKey } from "@/lib/i18n";
 
 export interface ProviderExecutionSeed {
   permissionMode: PermissionMode;
@@ -14,7 +15,7 @@ export interface ProviderExecutionSeed {
   reasoningEffort: string | null;
 }
 
-const EFFORT_LABEL_KEYS: Readonly<Record<string, string>> = {
+const EFFORT_LABEL_KEYS: Readonly<Record<string, TranslationKey>> = {
   low: "composer.effortLevelLow",
   medium: "composer.effortLevelMedium",
   high: "composer.effortLevelHigh",
@@ -105,7 +106,9 @@ export function getNextReasoningEffort(
 }
 
 // Maps a reasoning effort identifier to its i18n translation key, or null for custom vendor labels.
-export function effortLevelLabelKey(level: string | null): string | null {
+export function effortLevelLabelKey(
+  level: string | null,
+): TranslationKey | null {
   if (!level) return null;
   return EFFORT_LABEL_KEYS[level.trim().toLowerCase()] ?? null;
 }

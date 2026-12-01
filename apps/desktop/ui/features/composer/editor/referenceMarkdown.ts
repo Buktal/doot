@@ -8,6 +8,7 @@ import type {
   WorkspaceReferenceKind,
   WorkspaceReferenceValidation,
 } from "@pamu/contracts";
+import type { TranslationKey } from "@/lib/i18n";
 
 // Escapes Markdown link-label metacharacters without altering readable display text.
 function escapeMarkdownLabel(label: string): string {
@@ -55,7 +56,7 @@ export function workspaceReferenceLabelFromPath(relativePath: string): string {
 // Maps a backend `WorkspaceReferenceIssue` code to its localized i18n translation key.
 export function workspaceReferenceIssueMessageKey(
   issue: WorkspaceReferenceIssue,
-): string {
+): TranslationKey {
   switch (issue) {
     case "missing":
       return "composer.refIssueMissing";

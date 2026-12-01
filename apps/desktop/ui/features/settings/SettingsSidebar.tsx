@@ -21,12 +21,13 @@ import {
   type SettingsSection,
   useShellStore,
 } from "@/features/shell/shellStore";
+import type { SimpleTranslateFn, TranslationKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 interface SettingsNavItem {
   id: SettingsSection;
   group: "basic" | "data" | "diagnostics";
-  labelKey: string;
+  labelKey: TranslationKey;
   keywords: readonly string[];
   icon: typeof SlidersHorizontal;
 }
@@ -130,7 +131,7 @@ const SETTINGS_NAV_ITEMS: readonly SettingsNavItem[] = [
 // Filters Settings sidebar navigation items against localized labels and curated search keywords.
 export function filterSettingsNavItems(
   rawQuery: string,
-  translate: (key: string) => string,
+  translate: SimpleTranslateFn,
 ): readonly SettingsNavItem[] {
   const query = rawQuery.trim().toLowerCase();
   if (query.length === 0) {

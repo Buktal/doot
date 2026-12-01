@@ -10,7 +10,7 @@ import {
   isCommandFailure,
   isCommandFailureEnvelope,
 } from "@/agent/errors";
-import i18n from "./i18n";
+import i18n, { isTranslationKey } from "./i18n";
 
 // Registers Pamu's semantic text-ui-* scale under font-size so cn() never strips size utilities beside text-* colors.
 export const cn = createCn({
@@ -47,7 +47,7 @@ export function formatCommandFailureParts(
       isCommandFailure(error) || isCommandFailureEnvelope(error)
         ? error.message.trim()
         : "";
-    const localized = i18n.exists(i18nKey)
+    const localized = isTranslationKey(i18nKey)
       ? String(i18n.t(i18nKey)).trim()
       : fallback;
     return {

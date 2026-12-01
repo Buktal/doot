@@ -3,6 +3,7 @@
  * Every shortcut check skips active IME composition so CJK input is never intercepted.
  */
 import type { HostPlatform } from "@pamu/contracts";
+import type { TranslationKey } from "./i18n";
 
 export type ShortcutId =
   | "new-task"
@@ -21,7 +22,7 @@ export type ShortcutId =
 
 export interface ShortcutSpec {
   id: ShortcutId;
-  labelKey: string;
+  labelKey: TranslationKey;
   key: string;
   requiresMod: boolean;
   requiresShift?: boolean;

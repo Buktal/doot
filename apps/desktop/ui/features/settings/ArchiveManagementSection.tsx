@@ -36,6 +36,7 @@ import {
   ARCHIVED_THREADS_QUERY_KEY,
   useWorkspaces,
 } from "@/features/workspaces/useWorkspaces";
+import type { TranslationKey } from "@/lib/i18n";
 import { ArchiveGroupCard } from "./ArchiveGroupCard";
 import {
   type ArchiveWorkspaceGroup,
@@ -49,11 +50,13 @@ interface ArchiveManagementSectionProps {
   headerSlot?: ReactNode;
 }
 
-const SORT_OPTIONS: readonly { value: ArchivedThreadSort; labelKey: string }[] =
-  [
-    { value: "updatedAt", labelKey: "archive.sortUpdated" },
-    { value: "createdAt", labelKey: "archive.sortCreated" },
-  ];
+const SORT_OPTIONS: readonly {
+  value: ArchivedThreadSort;
+  labelKey: TranslationKey;
+}[] = [
+  { value: "updatedAt", labelKey: "archive.sortUpdated" },
+  { value: "createdAt", labelKey: "archive.sortCreated" },
+];
 
 // Renders the Archive Management panel inside SettingsView aligned with zcode-settings-archive-dark.png.
 export function ArchiveManagementSection({

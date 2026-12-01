@@ -12,6 +12,7 @@ import {
   type TurnStatus,
 } from "@pamu/contracts";
 import { getActiveTurn } from "@/agent/projection";
+import type { TranslationKey } from "@/lib/i18n";
 
 export {
   INTERRUPTED_BY_EXIT_REASON,
@@ -34,7 +35,9 @@ export interface ThreadRecoveryBannerModel {
 }
 
 // Maps known Rust-persisted interruption reasons to i18next keys so both zh-CN and en-US localize cleanly.
-export function interruptedReasonKey(error: string | null): string | null {
+export function interruptedReasonKey(
+  error: string | null,
+): TranslationKey | null {
   if (error === INTERRUPTED_BY_RESTART_REASON) {
     return "recovery.interruptedByRestartNotice";
   }

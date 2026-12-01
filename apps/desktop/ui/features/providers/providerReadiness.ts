@@ -12,6 +12,7 @@ import type {
   ProviderUnavailableKind,
 } from "@pamu/contracts";
 import { normalizePathInput } from "@/agent/shell";
+import type { TranslationKey } from "@/lib/i18n";
 
 export { normalizePathInput };
 
@@ -39,7 +40,7 @@ export interface ProviderReadiness {
 export type InstanceReadinessMap = Record<string, ProviderReadiness>;
 
 export interface ReadinessBadgeSpec {
-  labelKey: string;
+  labelKey: TranslationKey;
   dotClass: string;
   pillClass: string;
 }

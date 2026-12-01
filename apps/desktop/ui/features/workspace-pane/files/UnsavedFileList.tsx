@@ -9,6 +9,7 @@ import { cva } from "class-variance-authority";
 import { FilePenLine } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
+import type { TranslationKey } from "@/lib/i18n";
 
 const unsavedFileBadgeVariants = cva(
   "h-5 shrink-0 rounded-md border px-1.5 text-ui-xs font-normal",
@@ -28,9 +29,9 @@ export interface UnsavedFileListProps {
   files: readonly UnsavedFileBufferSummary[];
   headingText: string;
   statusKeys: {
-    modified: string;
-    conflict: string;
-    missing: string;
+    modified: TranslationKey;
+    conflict: TranslationKey;
+    missing: TranslationKey;
   };
   sectionTestId: string;
   getItemTestId: (file: UnsavedFileBufferSummary) => string;

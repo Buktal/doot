@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { UnsavedFileList } from "@/features/workspace-pane/files/UnsavedFileList";
 import { providerDisplayLabel } from "@/features/workspaces/workspaceUtils";
+import type { TranslationKey } from "@/lib/i18n";
 
 const exitStatusPillVariants = cva(
   "h-5 shrink-0 rounded-md border px-1.5 text-ui-xs font-normal",
@@ -36,7 +37,7 @@ const exitStatusPillVariants = cva(
 );
 
 // Maps active turn statuses to localized exit-confirmation badge keys.
-function exitTurnStatusKey(status: TurnStatus): string {
+function exitTurnStatusKey(status: TurnStatus): TranslationKey {
   if (status === "queued") return "thread.statusQueued";
   if (status === "starting") return "thread.statusStarting";
   if (status === "stopping") return "thread.statusStopping";

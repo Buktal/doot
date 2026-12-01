@@ -15,6 +15,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { MarkdownContent } from "@/components/markdown/MarkdownContent";
 import { Button } from "@/components/ui/button";
+import type { TranslationKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useThreadDisclosure } from "../threadViewMemory";
 import {
@@ -38,7 +39,10 @@ import {
 import { useLazyTurnItemDetail } from "./useLazyTurnItemDetail";
 
 /** Ordered ToolKind display priority and summary i18n keys for settled activity groups. */
-const ACTIVITY_GROUP_KIND_ENTRIES: readonly (readonly [ToolKind, string])[] = [
+const ACTIVITY_GROUP_KIND_ENTRIES: readonly (readonly [
+  ToolKind,
+  TranslationKey,
+])[] = [
   ["command", "thread.toolGroupCommands"],
   ["file_change", "thread.toolGroupFileChanges"],
   ["file_read", "thread.toolGroupFileReads"],

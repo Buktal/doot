@@ -32,6 +32,7 @@ import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { openBugReport } from "@/features/shell/bugReportAction";
 import { ExitPendingWorkSummary } from "@/features/shell/ExitPendingWorkSummary";
+import type { TranslationKey } from "@/lib/i18n";
 import { UpdaterErrorBanner } from "./UpdaterErrorBanner";
 import {
   extractUpdateDialogReleaseNotes,
@@ -69,7 +70,7 @@ export interface UpdateStatusDialogBodyProps {
 function resolveDialogCopyKeys(
   state: DesktopUpdateState,
   pendingInstallConfirmation: PendingUpdateInstallConfirmation | null,
-): { titleKey: string; descriptionKey: string } {
+): { titleKey: TranslationKey; descriptionKey: TranslationKey } {
   if (pendingInstallConfirmation) {
     const hasUnsaved =
       pendingInstallConfirmation.unsavedFiles > 0 ||

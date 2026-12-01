@@ -1,0 +1,281 @@
+/**
+ * Bilingual copy for application settings and archived thread management.
+ * Owned alongside `features/settings` and assembled by `lib/i18n.ts`.
+ */
+import { defineLocaleBundle } from "@/lib/i18nBundle";
+
+export const settingsLocale = defineLocaleBundle({
+  "zh-CN": {
+    settings: {
+      backToWorkspace: "返回工作区",
+      searchPlaceholder: "搜索设置",
+      searchLabel: "搜索设置",
+      groupBasic: "基础设置",
+      groupData: "数据与存储",
+      groupDiagnostics: "诊断与信息",
+      navGeneral: "常规",
+      navAppearance: "外观",
+      navProviders: "模型与 Provider",
+      navShortcuts: "键盘快捷键",
+      navArchive: "归档管理",
+      navAbout: "关于与诊断",
+      archiveTitle: "归档管理",
+      archiveDescription:
+        "查看、搜索与整理已归档会话，可随时只读打开、恢复回主列表或永久删除以释放本地空间。",
+      providersTitle: "模型与 Provider",
+      providersDescription:
+        "统一管理五家内置精装 Provider 与自定义通用 ACP 实例，支持多账号隔离、应用内一键安装/升级与诚实能力矩阵。",
+      noSearchMatch: "没有匹配的设置项",
+      generalTitle: "常规",
+      generalDescription: "配置界面语言及基础使用习惯，修改后立即生效。",
+      general: {
+        terminalShell: {
+          label: "默认终端 Shell",
+          description:
+            "指定内置终端默认启动的 Shell 可执行文件路径或名称；留空则自动探测平台默认 Shell。修改仅对后续新建或重启的终端会话生效，不中断当前运行中的终端。",
+          placeholder: "留空以自动探测（当前探测：{{shell}}）",
+          placeholderFallback: "留空以自动探测，例如 pwsh、bash 或 /bin/zsh",
+          browseAction: "浏览…",
+          saveAction: "保存",
+          resetAction: "恢复自动探测",
+          autoDetectedStatus: "当前生效：自动探测（{{shell}}）",
+          configuredStatus:
+            "当前生效：自定义设置（{{shell}}）· 平台自动探测：{{autoShell}}",
+          envOverrideTitle: "环境变量 PAMU_TERMINAL_SHELL 正在生效",
+          envOverrideDescription:
+            "当前进程已设置环境变量 PAMU_TERMINAL_SHELL={{shell}}，其优先级高于此处保存的默认终端 Shell 设置。",
+          savedNotice: "已保存，后续新建或重启终端会话将使用该配置。",
+          errorTooLong: "终端 Shell 路径长度不能超过 {{max}} 个字符。",
+          errorControlChars: "终端 Shell 路径不能包含空字符（NUL）或换行符。",
+          errorSaveFailed:
+            "保存默认终端 Shell 设置失败，已回滚到上次保存的值。",
+        },
+      },
+      languageLabel: "界面语言",
+      languageHint: "跟随系统或手动固定为简体中文 / English。",
+      languageSystem: "跟随系统",
+      languageZh: "简体中文",
+      languageEn: "English",
+      appearanceTitle: "外观",
+      appearanceDescription:
+        "切换浅色、深色或跟随系统，重启后在窗口首帧前恢复。",
+      themeLabel: "主题模式",
+      themeHint: "采用中性舒适灰黑与纯净浅色，适合长时间阅读与编码。",
+      themeSystem: "跟随系统",
+      themeLight: "浅色",
+      themeDark: "深色",
+      shortcutsTitle: "键盘快捷键",
+      shortcutsDescription:
+        "输入法组合态下自动让位给选词，避免误触应用快捷键。",
+      shortcutNewTask: "新建任务",
+      shortcutSearchThreads: "搜索会话与历史消息",
+      shortcutToggleSidebar: "展开或收起侧栏",
+      shortcutToggleSidePane: "展开或收起右侧文件与变更面板",
+      shortcutToggleTerminal: "展开或收起底部集成终端",
+      shortcutFindInThread: "在当前会话内搜索",
+      shortcutSaveFile: "保存当前编辑的文件",
+      shortcutOpenModelPicker: "打开模型与思考强度选择器",
+      shortcutCycleReasoningEffort: "循环切换思考强度",
+      shortcutCyclePermissionMode: "切换当前会话权限模式",
+      shortcutOpenSettings: "打开全局设置",
+      shortcutQuitApp: "退出 Pamu",
+      shortcutCloseView: "返回工作区",
+      aboutTitle: "关于与诊断",
+      aboutDescription:
+        "查看当前版本、版本说明与更新设置，启动与运行故障统一带有错误编号。",
+      versionLabel: "当前版本",
+      packagingLabel: "安装形态",
+      releaseNotesLabel: "当前版本说明",
+      releaseNotesSummary:
+        "在 GitHub Releases 查看当前版本与历史版本的完整变更日志与签名安装包。",
+      viewReleasesAction: "查看 GitHub Releases",
+      feedbackLabel: "问题反馈与建议",
+      feedbackSummary:
+        "遇到安装、Provider 或运行问题时，可附带 Pamu 错误编号与脱敏诊断包提交反馈。",
+      reportBugAction: "反馈问题",
+      autoCheckUpdatesLabel: "启动时自动检查更新",
+      autoCheckUpdatesHint:
+        "应用启动 15 秒后静默检查一次新版本，仅提示状态，绝不静默后台下载或打断当前工作。",
+      logDirLabel: "本地日志目录",
+      logDirUnavailable: "仅在桌面宿主内可用",
+      openLogDir: "打开日志目录",
+      exportDiagnosticBundle: "导出诊断包",
+    },
+    archive: {
+      sectionTitle: "已归档的会话",
+      deleteAllAction: "全部永久删除",
+      deleteFilteredAction: "删除筛选结果",
+      searchPlaceholder: "搜索已归档会话…",
+      sortLabel: "排序方式",
+      sortUpdated: "更新时间",
+      sortCreated: "创建时间",
+      workspaceFilterLabel: "按工作区筛选",
+      allWorkspaces: "所有工作区",
+      groupCount: "{{count}} 个会话",
+      groupActions: "{{name}} 的归档操作",
+      restoreAllInGroup: "全部恢复",
+      deleteAllInGroup: "全部永久删除",
+      restoreAction: "恢复",
+      restoreToContinue: "恢复会话",
+      deleteSingleAria: "永久删除 {{title}}",
+      showMore: "显示更多（剩余 {{count}} 条）",
+      workspaceUnavailableSuffix: "目录已移走",
+      loading: "正在加载已归档会话…",
+      loadFailed: "无法加载已归档会话列表，请重试。",
+      retry: "重试",
+      empty:
+        "暂无已归档会话。在侧栏会话菜单中选择「归档」后，会话会显示在这里。",
+      noMatches: "没有匹配当前筛选条件的已归档会话。",
+      archivedBadge: "已归档",
+      readOnlyBannerTitle: "已归档 · 只读",
+      readOnlyBannerSubtitle: "该会话已归档，当前仅支持只读浏览与搜索。",
+      readOnlyBannerArchivedAt: "归档于 {{time}} · 当前为只读浏览模式",
+      composerReadOnlyNotice:
+        "已归档会话处于只读状态，恢复回主列表后即可继续发送消息。",
+      batchDeleteAllTarget: "全部已归档会话（共 {{count}} 个）",
+      batchDeleteFilteredTarget:
+        "当前筛选结果中的已归档会话（共 {{count}} 个）",
+      batchDeleteGroupTarget:
+        "工作区「{{name}}」下的已归档会话（共 {{count}} 个）",
+    },
+  },
+  "en-US": {
+    settings: {
+      backToWorkspace: "Back to workspace",
+      searchPlaceholder: "Search settings",
+      searchLabel: "Search settings",
+      groupBasic: "General",
+      groupData: "Data & Storage",
+      groupDiagnostics: "Diagnostics",
+      navGeneral: "General",
+      navAppearance: "Appearance",
+      navProviders: "Models & Providers",
+      navShortcuts: "Keyboard shortcuts",
+      navArchive: "Archive",
+      navAbout: "About & Diagnostics",
+      archiveTitle: "Archive Management",
+      archiveDescription:
+        "Browse, search, restore, or permanently delete archived sessions to reclaim local disk space.",
+      providersTitle: "Models & Providers",
+      providersDescription:
+        "Manage all five built-in first-class providers and custom generic ACP instances with isolated accounts, one-click installation, and an honest capability matrix.",
+      noSearchMatch: "No matching settings",
+      generalTitle: "General",
+      generalDescription:
+        "Configure language and core preferences; changes apply immediately.",
+      general: {
+        terminalShell: {
+          label: "Default terminal shell",
+          description:
+            "Specify an executable path or name for the integrated terminal shell; leave blank to auto-detect the platform default. Changes apply to newly created or restarted terminal sessions without interrupting running terminals.",
+          placeholder: "Leave blank to auto-detect (detected: {{shell}})",
+          placeholderFallback:
+            "Leave blank to auto-detect, e.g. pwsh, bash, or /bin/zsh",
+          browseAction: "Browse…",
+          saveAction: "Save",
+          resetAction: "Reset to auto",
+          autoDetectedStatus: "Active shell: auto-detected ({{shell}})",
+          configuredStatus:
+            "Active shell: custom setting ({{shell}}) · Auto-detected: {{autoShell}}",
+          envOverrideTitle:
+            "PAMU_TERMINAL_SHELL environment override is active",
+          envOverrideDescription:
+            "This process has PAMU_TERMINAL_SHELL={{shell}} set, which takes precedence over the saved setting here.",
+          savedNotice:
+            "Saved. Newly created or restarted terminal sessions will use this setting.",
+          errorTooLong: "Terminal shell path cannot exceed {{max}} characters.",
+          errorControlChars:
+            "Terminal shell path cannot contain NUL or newline characters.",
+          errorSaveFailed:
+            "Failed to save default terminal shell setting; reverted to the previous value.",
+        },
+      },
+      languageLabel: "Interface language",
+      languageHint: "Follow OS locale or pin Simplified Chinese / English.",
+      languageSystem: "System",
+      languageZh: "简体中文",
+      languageEn: "English",
+      appearanceTitle: "Appearance",
+      appearanceDescription:
+        "Switch light, dark, or system mode; restored before first paint on launch.",
+      themeLabel: "Theme mode",
+      themeHint:
+        "Comfortable matte neutral charcoal and crisp light surfaces for long sessions.",
+      themeSystem: "System",
+      themeLight: "Light",
+      themeDark: "Dark",
+      shortcutsTitle: "Keyboard shortcuts",
+      shortcutsDescription:
+        "Yields to active IME composition so CJK input is never interrupted.",
+      shortcutNewTask: "New task",
+      shortcutSearchThreads: "Search sessions & history",
+      shortcutToggleSidebar: "Toggle sidebar",
+      shortcutToggleSidePane: "Toggle right files & changes pane",
+      shortcutToggleTerminal: "Toggle bottom integrated terminal",
+      shortcutFindInThread: "Find in thread",
+      shortcutSaveFile: "Save active edited file",
+      shortcutOpenModelPicker: "Open model & reasoning picker",
+      shortcutCycleReasoningEffort: "Cycle reasoning effort",
+      shortcutCyclePermissionMode: "Cycle session permission mode",
+      shortcutOpenSettings: "Open settings",
+      shortcutQuitApp: "Quit Pamu",
+      shortcutCloseView: "Return to workspace",
+      aboutTitle: "About & Diagnostics",
+      aboutDescription:
+        "Inspect the current version, release notes, and update preferences; failures carry a traceable incident number.",
+      versionLabel: "Version",
+      packagingLabel: "Package",
+      releaseNotesLabel: "Current release notes",
+      releaseNotesSummary:
+        "Browse full changelogs and signed desktop installers for this and previous versions on GitHub Releases.",
+      viewReleasesAction: "View GitHub Releases",
+      feedbackLabel: "Feedback & issues",
+      feedbackSummary:
+        "Report bugs with a Pamu Error ID and redacted diagnostic bundle, or share ideas on GitHub.",
+      reportBugAction: "Report a bug",
+      autoCheckUpdatesLabel: "Automatically check for updates on startup",
+      autoCheckUpdatesHint:
+        "Runs one quiet update check 15 seconds after launch. Never auto-downloads in the background or interrupts active work.",
+      logDirLabel: "Local log directory",
+      logDirUnavailable: "Available inside the desktop host",
+      openLogDir: "Open log folder",
+      exportDiagnosticBundle: "Export diagnostic bundle",
+    },
+    archive: {
+      sectionTitle: "Archived sessions",
+      deleteAllAction: "Delete all permanently",
+      deleteFilteredAction: "Delete filtered",
+      searchPlaceholder: "Search archived sessions…",
+      sortLabel: "Sort by",
+      sortUpdated: "Updated",
+      sortCreated: "Created",
+      workspaceFilterLabel: "Filter by workspace",
+      allWorkspaces: "All workspaces",
+      groupCount: "{{count}} session(s)",
+      groupActions: "Archive actions for {{name}}",
+      restoreAllInGroup: "Restore all",
+      deleteAllInGroup: "Delete all permanently",
+      restoreAction: "Restore",
+      restoreToContinue: "Restore session",
+      deleteSingleAria: "Delete {{title}} permanently",
+      showMore: "Show more ({{count}} remaining)",
+      workspaceUnavailableSuffix: "Moved",
+      loading: "Loading archived sessions…",
+      loadFailed: "Could not load archived sessions. Please retry.",
+      retry: "Retry",
+      empty:
+        "No archived sessions yet. Archive a session from the sidebar menu to view it here.",
+      noMatches: "No archived sessions match the current filters.",
+      archivedBadge: "Archived",
+      readOnlyBannerTitle: "Archived · Read-only",
+      readOnlyBannerSubtitle:
+        "This session is archived and can be browsed or searched read-only.",
+      readOnlyBannerArchivedAt: "Archived {{time}} · Read-only preview",
+      composerReadOnlyNotice:
+        "Archived sessions are read-only. Restore this session to continue sending messages.",
+      batchDeleteAllTarget: "All archived sessions ({{count}})",
+      batchDeleteFilteredTarget: "Filtered archived sessions ({{count}})",
+      batchDeleteGroupTarget: "Archived sessions in {{name}} ({{count}})",
+    },
+  },
+});

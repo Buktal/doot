@@ -4,6 +4,7 @@
  * Mirrors Rust adapter capability declarations in `core/adapters/{claude,codex,acp,opencode,pi}`.
  */
 import type { ProviderCapabilities, ProviderDriverKind } from "@pamu/contracts";
+import type { TranslationKey } from "@/lib/i18n";
 
 export type CapabilitySupportState =
   | "supported"
@@ -25,7 +26,7 @@ export interface CapabilityMatrixItem {
     | "hotSwitchModel"
     | "hotSwitchPermission"
   >;
-  labelKey: string;
+  labelKey: TranslationKey;
   state: CapabilitySupportState;
 }
 
@@ -133,7 +134,7 @@ export const DEFAULT_DRIVER_CAPABILITIES: Readonly<
 
 const CAPABILITY_ROWS: readonly {
   key: CapabilityMatrixItem["key"];
-  labelKey: string;
+  labelKey: TranslationKey;
   acpDynamic: boolean;
 }[] = [
   {

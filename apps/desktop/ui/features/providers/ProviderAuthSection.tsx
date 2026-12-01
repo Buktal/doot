@@ -22,6 +22,7 @@ import { openExternalUrl } from "@/agent/shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import type { SimpleTranslateFn, TranslationKey } from "@/lib/i18n";
 import { useCopyFeedback } from "@/lib/useCopyFeedback";
 import { cn } from "@/lib/utils";
 import type { SecretFieldDraft } from "./providerFormModel";
@@ -30,7 +31,7 @@ import type { ProviderInstanceState } from "./useProviderInstances";
 
 const ANTIGRAVITY_AUTH_METHODS: readonly {
   id: AntigravityAuthMethod;
-  labelKey: string;
+  labelKey: TranslationKey;
 }[] = [
   { id: "oauth-personal", labelKey: "provider.agyAuthOauthPersonal" },
   { id: "oauth-business", labelKey: "provider.agyAuthOauthBusiness" },
@@ -70,7 +71,7 @@ export interface ProviderAuthSectionProps {
 // Formats account authentication status summary cleanly across all drivers.
 function summarizeAuth(
   active: ProviderInstanceState,
-  t: (key: string) => string,
+  t: SimpleTranslateFn,
 ): { dotClass: string; title: string; detail: string } {
   const { readiness, meta } = active;
   if (!readiness.cliAvailable) {

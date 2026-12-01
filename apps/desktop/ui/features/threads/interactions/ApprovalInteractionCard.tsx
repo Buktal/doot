@@ -25,6 +25,7 @@ import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import type { TranslationKey } from "@/lib/i18n";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import {
@@ -88,7 +89,7 @@ const optionRowVariants = cva(
 
 const IMPACT_META: Record<
   ApprovalImpactKind,
-  { labelKey: string; icon: typeof Wrench }
+  { labelKey: TranslationKey; icon: typeof Wrench }
 > = {
   command: { labelKey: "thread.approvalImpactCommand", icon: Terminal },
   write: { labelKey: "thread.approvalImpactWrite", icon: FilePenLine },

@@ -37,6 +37,7 @@ import { useStorageQuota } from "@/features/storage/useStorageQuota";
 import { TurnSubmitGuard } from "@/features/threads";
 import { useUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
 import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
+import type { TranslationKey } from "@/lib/i18n";
 import { HomeHeaderControls } from "./HomeHeaderControls";
 import { HomeProviderSwitcher } from "./HomeProviderSwitcher";
 import { HomeStarterChips } from "./HomeStarterChips";
@@ -50,7 +51,7 @@ interface HomeExecutionOverride {
 }
 
 // Picks a natural time-of-day greeting translation key based on local wall-clock hour.
-function greetingKeyForHour(hour: number): string {
+function greetingKeyForHour(hour: number): TranslationKey {
   if (hour < 12) return "home.greetingMorning";
   if (hour < 18) return "home.greetingAfternoon";
   return "home.greetingEvening";

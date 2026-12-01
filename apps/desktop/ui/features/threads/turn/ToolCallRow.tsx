@@ -27,6 +27,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import type { TranslationKey } from "@/lib/i18n";
 import { useCopyFeedback } from "@/lib/useCopyFeedback";
 import { cn } from "@/lib/utils";
 import { useThreadDisclosure } from "../threadViewMemory";
@@ -42,7 +43,7 @@ import {
 import { useLazyTurnItemDetail } from "./useLazyTurnItemDetail";
 
 /** Localized action-label i18n keys indexed exhaustively by ToolKind. */
-export const TOOL_KIND_LABEL_KEYS: Record<ToolKind, string> = {
+export const TOOL_KIND_LABEL_KEYS: Record<ToolKind, TranslationKey> = {
   command: "thread.toolKindCommand",
   file_read: "thread.toolKindFileRead",
   file_change: "thread.toolKindFileChange",

@@ -25,13 +25,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { openBugReport } from "@/features/shell/bugReportAction";
+import type { TranslationKey } from "@/lib/i18n";
 import { useCopyFeedback } from "@/lib/useCopyFeedback";
 import { cn } from "@/lib/utils";
 import type { SearchTargetHighlight } from "../timeline/timelineModel";
 import { formatFailureDiagnosticsText } from "./turnFailureModel";
 
 /** Localized category labels indexed exhaustively by FailureCategory. */
-const FAILURE_CATEGORY_KEYS: Record<FailureCategory, string> = {
+const FAILURE_CATEGORY_KEYS: Record<FailureCategory, TranslationKey> = {
   auth: "thread.failureCategoryAuth",
   rate_limit: "thread.failureCategoryRateLimit",
   network: "thread.failureCategoryNetwork",

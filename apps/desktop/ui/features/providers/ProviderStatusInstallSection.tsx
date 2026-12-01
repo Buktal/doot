@@ -24,6 +24,7 @@ import { useTranslation } from "react-i18next";
 import { isTerminalInstallStage } from "@/agent/installer";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import type { TranslationKey } from "@/lib/i18n";
 import { useCopyFeedback } from "@/lib/useCopyFeedback";
 import { cn } from "@/lib/utils";
 import { readinessBadgeSpec } from "./providerReadiness";
@@ -49,7 +50,7 @@ export interface ProviderStatusInstallSectionProps {
 
 // Resolves localized stage pill text and semantic colors for an installer task.
 function installStageSpec(stage: InstallTaskSummary["stage"]): {
-  labelKey: string;
+  labelKey: TranslationKey;
   pillClass: string;
 } {
   switch (stage) {

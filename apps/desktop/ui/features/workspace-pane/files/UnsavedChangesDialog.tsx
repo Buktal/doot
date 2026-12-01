@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
+import type { TranslationKey, TranslationParams } from "@/lib/i18n";
 import { UnsavedFileList } from "./UnsavedFileList";
 import {
   type UnsavedGuardPrompt,
@@ -38,12 +39,12 @@ function extractLeafFileName(relativePath: string): string {
 
 // Resolves localized title, description, and button copy for the active guard prompt variant.
 function resolveGuardCopy(prompt: UnsavedGuardPrompt): {
-  titleKey: string;
-  titleParams: Record<string, string | number>;
-  descriptionKey: string;
-  descriptionParams: Record<string, string | number>;
-  discardKey: string;
-  saveKey: string;
+  titleKey: TranslationKey;
+  titleParams: TranslationParams;
+  descriptionKey: TranslationKey;
+  descriptionParams: TranslationParams;
+  discardKey: TranslationKey;
+  saveKey: TranslationKey;
   files: UnsavedFileBufferSummary[];
 } {
   if (prompt.kind === "close_tab") {

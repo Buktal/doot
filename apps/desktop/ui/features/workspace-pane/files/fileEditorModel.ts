@@ -14,6 +14,7 @@ import {
   type WriteWorkspaceFileRequest,
 } from "@pamu/contracts";
 import { hasCommandFailureCode } from "@/agent/errors";
+import type { TranslationKey, TranslationParams } from "@/lib/i18n";
 import { formatCommandFailureParts } from "@/lib/utils";
 import {
   classifyWorkspaceFilePreview,
@@ -51,8 +52,8 @@ export type FileEditorLimitReason =
 
 export interface FileEditorNotice {
   kind: FileEditorLimitReason;
-  messageKey: string;
-  params?: Record<string, string | number>;
+  messageKey: TranslationKey;
+  params?: TranslationParams;
 }
 
 export interface FileSaveErrorInfo {

@@ -86,12 +86,12 @@ flowchart TD
 
 ## 组件组织
 
-| 目录                | 职责                                                                                               | 写入方           |
-| ------------------- | -------------------------------------------------------------------------------------------------- | ---------------- |
-| `ui/components/ui/` | shadcn CLI 生成的基础组件（button、dialog、resizable、progress、switch、empty 等，base-nova）      | 仅 `bunx shadcn` |
-| `ui/components/`    | 跨 feature 组合组件：对原语的定制包装、CVA 变体、Markdown 与统一 CodeView 渲染                     | 手写             |
-| `ui/features/<域>/` | 业务界面（terminal、workspace-pane、git、providers、composer、threads、shell、settings、updater…） | 手写             |
-| `ui/lib/`           | `cn()` 类名出口、中英双语 i18n、快捷键与共享工具                                                   | 手写             |
+| 目录                | 职责                                                                                                                                              | 写入方           |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `ui/components/ui/` | shadcn CLI 生成的基础组件（button、dialog、resizable、progress、switch、empty 等，base-nova）                                                     | 仅 `bunx shadcn` |
+| `ui/components/`    | 跨 feature 组合组件：对原语的定制包装、CVA 变体、Markdown 与统一 CodeView 渲染                                                                    | 手写             |
+| `ui/features/<域>/` | 业务界面（terminal、workspace-pane、git、providers、composer、threads、shell、settings、updater…）                                                | 手写             |
+| `ui/lib/`           | `cn()` 类名出口、i18n 域资源装配与编译期键类型增强（各域词条就近归属 `features/<域>/i18n.ts` 与 `components/markdown/i18n.ts`）、快捷键与共享工具 | 手写             |
 
 生成目录视同第三方源码：增、改、删一律经 CLI（`shadcn add`、重新 add 覆盖）；手工编辑在下次生成时丢失，移除官方组件也没有 CLI 入口，需在组合层自行实现替代。ZCode 在 `packages/ui/src/components/ui/README.md` 声明该目录为三方库不需要修改，并以工具排除检查；本仓同构，biome.json 已排除该目录。变体定义用 CVA，条件类名一律经 `cn()`（DESIGN.md 类名出口唯一）。
 

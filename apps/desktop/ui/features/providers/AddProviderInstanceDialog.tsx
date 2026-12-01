@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import type { TranslationKey } from "@/lib/i18n";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import {
@@ -62,7 +63,7 @@ export interface AddProviderInstanceDialogBodyProps {
   draft: AddInstanceDraft;
   argRowIds: readonly string[];
   submitting: boolean;
-  visibleError: string | null;
+  visibleError: TranslationKey | null;
   onSelectDriver: (driver: ProviderDriverKind) => void;
   onDraftChange: (
     updater: (prev: AddInstanceDraft) => AddInstanceDraft,

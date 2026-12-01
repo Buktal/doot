@@ -20,6 +20,7 @@ import type { HostPlatform, WorkspaceLineEnding } from "@pamu/contracts";
 import { basicSetup, EditorView } from "codemirror";
 import { type MutableRefObject, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import type { SimpleTranslateFn } from "@/lib/i18n";
 import { type ResolvedThemeMode, useResolvedThemeMode } from "@/lib/theme";
 import {
   getCodeMirrorBuffer,
@@ -47,7 +48,7 @@ interface EditorLiveRefs {
   platform: MutableRefObject<HostPlatform>;
   themeMode: MutableRefObject<ResolvedThemeMode>;
   wrapLines: MutableRefObject<boolean>;
-  t: MutableRefObject<(key: string) => string>;
+  t: MutableRefObject<SimpleTranslateFn>;
 }
 
 /** Annotation marking programmatic document sync/revert transactions so they never re-trigger draft callbacks. */
@@ -59,9 +60,7 @@ const languageCompartment = new Compartment();
 const phrasesCompartment = new Compartment();
 
 // Builds localized CodeMirror search/fold UI labels from the active i18next translator.
-function buildCodeMirrorPhrases(
-  t: (key: string) => string,
-): Record<string, string> {
+function buildCodeMirrorPhrases(t: SimpleTranslateFn): Record<string, string> {
   return {
     Find: t("files.cmFind"),
     Replace: t("files.cmReplace"),

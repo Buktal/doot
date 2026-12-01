@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Spinner } from "@/components/ui/spinner";
+import type { TranslationKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
   type ComposerAttachmentItem,
@@ -25,7 +26,7 @@ import {
 
 interface AttachmentStripProps {
   items: readonly ComposerAttachmentItem[];
-  scopeError: string | null;
+  scopeError: TranslationKey | null;
   providerWarnings: readonly ProviderAttachmentWarning[];
   providerLabel: string;
   onRemove: (id: string) => void;

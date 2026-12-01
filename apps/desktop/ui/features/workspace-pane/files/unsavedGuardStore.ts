@@ -10,7 +10,7 @@ import type { UnsavedFileBufferSummary } from "@pamu/contracts";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { syncUnsavedBuffers } from "@/agent/shell";
 import { useShellStore } from "@/features/shell/shellStore";
-import i18n from "@/lib/i18n";
+import i18n, { type TranslationKey, type TranslationParams } from "@/lib/i18n";
 import type { SaveFileTabOutcome } from "./fileEditorModel";
 import {
   getWorkspaceFileEditorSlice,
@@ -58,11 +58,16 @@ export type UnsavedGuardActionOutcome =
       outcome: FailedSaveOutcome;
     };
 
+export type UnsavedGuardTranslateFn = (
+  key: TranslationKey,
+  params?: TranslationParams,
+) => string;
+
 export interface UnsavedGuardDeps {
   editorStore?: UseBoundStore<StoreApi<WorkspaceFileEditorStoreState>>;
   shellStore?: typeof useShellStore;
   syncUnsavedFn?: (files: UnsavedFileBufferSummary[]) => Promise<void>;
-  translate?: (key: string, params?: Record<string, string | number>) => string;
+  translate?: UnsavedGuardTranslateFn;
 }
 
 export interface UnsavedGuardStoreState {
@@ -92,10 +97,9 @@ export function focusFailedSaveTab(
 ): void {
   const editorStore = deps.editorStore ?? useWorkspaceFileEditorStore;
   const shellStore = deps.shellStore ?? useShellStore;
-  const translate =
+  const translate: UnsavedGuardTranslateFn =
     deps.translate ??
-    ((key: string, params?: Record<string, string | number>) =>
-      params ? i18n.t(key, params) : i18n.t(key));
+    ((key, params) => (params ? i18n.t(key, params) : i18n.t(key)));
 
   const shell = shellStore.getState();
   if (shell.activeWorkspaceId !== failedTab.workspaceId) {
@@ -135,7 +139,7 @@ export async function saveAllDirtyAndFocusFailure(params: {
   editorStore?: UseBoundStore<StoreApi<WorkspaceFileEditorStoreState>>;
   shellStore?: typeof useShellStore;
   syncUnsavedFn?: (files: UnsavedFileBufferSummary[]) => Promise<void>;
-  translate?: (key: string, params?: Record<string, string | number>) => string;
+  translate?: UnsavedGuardTranslateFn;
   onBeforeFocusFailure?: () => void | Promise<void>;
 }): Promise<SaveAllDirtyAndFocusOutcome> {
   const editorStore = params.editorStore ?? useWorkspaceFileEditorStore;

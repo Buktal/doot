@@ -11,6 +11,7 @@ import {
   type DesktopUpdateStatus,
 } from "@pamu/contracts";
 import { classifyExternalUrl } from "@/lib/externalUrl";
+import type { SimpleTranslateFn, TranslationKey } from "@/lib/i18n";
 
 const BYTES_PER_KIB = 1024;
 const BYTES_PER_MIB = 1024 * 1024;
@@ -41,7 +42,7 @@ export function resolveTargetUpdateVersion(
 // Formats a host packaging kind into a concise badge label for Settings -> About and UpdateStatusDialog.
 export function formatPackagingKindLabel(
   kind: DesktopUpdatePackagingKind,
-  translate: (key: string) => string,
+  translate: SimpleTranslateFn,
 ): string {
   switch (kind) {
     case "nsis":
@@ -149,7 +150,7 @@ export function resolveExternalDownloadUrl(state: DesktopUpdateState): string {
 // Maps an updater failure context into its localized i18n message key.
 export function getUpdateErrorContextKey(
   context: DesktopUpdateErrorContext | null,
-): string {
+): TranslationKey {
   switch (context) {
     case "check":
       return "updater.errorContextCheck";

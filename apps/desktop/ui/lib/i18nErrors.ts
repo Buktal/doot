@@ -1,0 +1,243 @@
+/**
+ * Bilingual copy for cross-cutting command failures and structured IPC error codes.
+ * Shared across UI features and assembled by `lib/i18n.ts`.
+ */
+import { defineLocaleBundle } from "./i18nBundle";
+
+export const errorsLocale = defineLocaleBundle({
+  "zh-CN": {
+    errors: {
+      title: "操作未能完成",
+      dismiss: "关闭提示",
+      exportThreadFailed: "导出会话失败，请检查目标目录写入权限后重试。",
+      sendTurnFailed: "发送消息失败，草稿已保留，请重试。",
+      respondInteractionFailed: "提交交互响应失败，请重试。",
+      interruptTurnFailed: "停止当前轮次失败，请重试。",
+      loadSettingsFailed: "无法读取桌面设置，当前使用默认配置。",
+      saveSettingsFailed: "无法保存设置更改，请检查用户数据目录权限后重试。",
+      openLogDirFailed: "无法打开本地日志目录。",
+      pickExecutableFailed: "无法打开系统文件选择对话框。",
+      pickWorkspaceFailed: "无法打开系统目录选择对话框。",
+      registerWorkspaceFailed: "无法登记所选工作区目录，请确认该目录可访问。",
+      relocateWorkspaceFailed: "无法重新定位该工作区，请确认目标目录有效。",
+      removeWorkspaceFailed: "无法移除工作区。",
+      createThreadFailed: "无法创建会话，请检查工作区与 Provider 配置。",
+      renameThreadFailed: "重命名会话失败，请重试。",
+      pinThreadFailed: "更新会话置顶状态失败，请重试。",
+      archiveThreadFailed: "归档会话失败，请先停止在途任务后重试。",
+      restoreThreadFailed: "恢复会话失败，请重试。",
+      previewDeleteFailed: "无法获取删除影响信息，请重试。",
+      deleteThreadFailed: "删除会话失败，请重试。",
+      openDocsFailed: "无法在系统浏览器中打开官方文档。",
+      withErrorId: "{{message}}\nPamu 错误编号：{{errorId}}",
+      codes: {
+        storage_quota_exceeded:
+          "本地历史存储已达上限，当前处于只读模式，请导出备份或删除旧会话后重试。",
+        git_write_lease_busy:
+          "当前工作区有正在执行的 Agent 写入轮次，请等待完成或停止后再执行 Git 写操作。",
+        git_unavailable: "当前环境未检测到可用的本机 git CLI。",
+        git_not_repository: "当前工作区不在 Git 仓库内。",
+        git_empty_commit_message: "提交说明不能为空。",
+        git_index_locked:
+          "Git 索引正被其他进程占用（index.lock），请稍后重试。",
+        git_invalid_path: "包含无效或越界的 Git 文件路径。",
+        terminal_workspace_limit_reached:
+          "当前工作区终端会话数量已达上限（最多 4 个）。",
+        terminal_global_limit_reached:
+          "全局活跃终端会话数量已达上限（最多 8 个）。",
+        terminal_write_too_large: "单次终端输入不能超过 64 KiB。",
+        terminal_not_found: "终端会话不存在。",
+        terminal_not_running: "终端会话当前未在运行。",
+        terminal_invalid_size: "终端行列尺寸无效。",
+        terminal_invalid_shell: "终端 Shell 配置无效，请检查设置中的路径。",
+        workspace_file_too_large: "单文件编辑保存不能超过 2 MiB。",
+        workspace_entry_not_found: "找不到指定的工作区文件或目录。",
+        workspace_path_not_file: "目标路径不是文件。",
+        workspace_path_not_directory: "目标路径不是目录。",
+        workspace_entry_unreadable: "无法读取指定的工作区文件或目录。",
+        invalid_workspace_path: "工作区路径越界或包含不允许访问的路径。",
+        invalid_workspace_reference:
+          "包含无效的工作区引用，请移除或恢复目标文件后重试。",
+        attachment_count_limit_exceeded: "单次提交最多可附带 8 个附件。",
+        attachment_size_limit_exceeded: "单次提交附件合计体积不能超过 50 MiB。",
+        attachment_not_found: "待发送附件不存在或已过期，请重新添加。",
+        attachment_cancelled: "已取消附件接入。",
+        attachment_invalid: "附件无效或无法读取。",
+        archived_thread_read_only:
+          "已归档会话为只读状态，请先恢复后再发送消息。",
+        archived_thread_cannot_pin: "已归档会话无法置顶。",
+        active_turn_cannot_archive:
+          "会话有正在执行的轮次或待处理交互，请先停止后再归档。",
+        thread_not_found: "会话不存在。",
+        turn_in_progress: "会话已有正在执行的轮次。",
+        turn_not_active: "轮次已经结束或不存在。",
+        turn_not_found: "轮次不存在。",
+        turn_item_not_found: "轮次项不存在或不包含按需详情。",
+        request_closed: "交互请求已经关闭或不存在。",
+        invalid_reply: "回复与交互请求不匹配。",
+        empty_message: "请输入消息。",
+        empty_thread_title: "会话标题不能为空。",
+        thread_title_too_long: "会话标题不能超过 120 个字符。",
+        command_conflict: "命令 ID 已用于其他消息。",
+        workspace_not_found: "请选择有效的工作区目录。",
+        workspace_has_threads: "该工作区仍有会话，无法直接移除。",
+        workspace_limit_reached: "已登记的工作区数量已达上限。",
+        provider_instance_not_found: "找不到指定的 Provider 实例。",
+        provider_instance_deleted:
+          "该会话绑定的 Provider 实例已被删除，历史记录仍可只读查看，但无法继续发送消息。",
+        provider_instance_disabled:
+          "该会话绑定的 Provider 实例当前已禁用，请先在设置中启用后再发送消息。",
+        provider_instance_limit_reached:
+          "Provider 实例数量已达上限（最多 64 个）。",
+        unknown_provider: "当前 Provider 未接入。",
+        invalid_server_url: "请填写此 Provider 支持的 HTTP 或 HTTPS 服务地址。",
+        connection_unavailable: "Provider 连接当前无法接收命令。",
+        invalid_history_cursor: "历史分页游标无效。",
+        database_in_use: "已有一个 Pamu 进程打开此数据库。",
+        unsupported_data_version:
+          "本地数据来自更高版本的 Pamu，请升级 Pamu 后再打开。",
+        shutting_down: "Pamu 正在退出。",
+        main_window_required: "仅主窗口允许调用该宿主能力。",
+        invalid_external_url:
+          "仅允许打开格式有效的 http、https 或 mailto 链接。",
+        updater_unavailable: "更新服务尚未初始化。",
+        diagnostic_bundle_budget_too_small:
+          "诊断包体积上限过小，无法写入基础诊断清单，请清理磁盘或调大上限后重试。",
+      },
+    },
+  },
+  "en-US": {
+    errors: {
+      title: "Action could not be completed",
+      dismiss: "Dismiss",
+      exportThreadFailed:
+        "Could not export this session. Check write permissions and try again.",
+      sendTurnFailed:
+        "Could not send the message. Your draft has been kept so you can retry.",
+      respondInteractionFailed:
+        "Could not submit the interaction response. Please try again.",
+      interruptTurnFailed: "Could not interrupt the active turn.",
+      loadSettingsFailed:
+        "Could not read desktop settings; using defaults for now.",
+      saveSettingsFailed:
+        "Could not save settings; check permissions on your data directory.",
+      openLogDirFailed: "Could not open the local log directory.",
+      pickExecutableFailed: "Could not open the system file picker.",
+      pickWorkspaceFailed: "Could not open the system folder picker.",
+      registerWorkspaceFailed:
+        "Could not register the selected workspace folder.",
+      relocateWorkspaceFailed:
+        "Could not relocate this workspace; check that the target folder exists.",
+      removeWorkspaceFailed: "Could not remove this workspace.",
+      createThreadFailed:
+        "Could not create a thread; check the workspace and provider settings.",
+      renameThreadFailed: "Could not rename this session. Please try again.",
+      pinThreadFailed: "Could not update pin state. Please try again.",
+      archiveThreadFailed:
+        "Could not archive this session. Stop any active turn and try again.",
+      restoreThreadFailed: "Could not restore this session. Please try again.",
+      previewDeleteFailed:
+        "Could not inspect deletion impact. Please try again.",
+      deleteThreadFailed: "Could not delete this session. Please try again.",
+      openDocsFailed:
+        "Could not open the official documentation link in your browser.",
+      withErrorId: "{{message}}\nPamu Error ID: {{errorId}}",
+      codes: {
+        storage_quota_exceeded:
+          "Local history storage quota has been reached. Pamu is now in read-only mode; export backups or delete old sessions to resume.",
+        git_write_lease_busy:
+          "An active agent write turn is running in this workspace. Wait for it to finish or stop it before running Git write operations.",
+        git_unavailable:
+          "No usable local git CLI was detected on this machine.",
+        git_not_repository: "This workspace is not inside a Git repository.",
+        git_empty_commit_message: "Commit message cannot be empty.",
+        git_index_locked:
+          "The Git index is locked by another process (index.lock). Please try again shortly.",
+        git_invalid_path:
+          "The request contains an invalid or out-of-bounds Git file path.",
+        terminal_workspace_limit_reached:
+          "This workspace has reached the maximum of 4 terminal sessions.",
+        terminal_global_limit_reached:
+          "The global limit of 8 active terminal sessions has been reached.",
+        terminal_write_too_large:
+          "A single terminal input write cannot exceed 64 KiB.",
+        terminal_not_found: "The terminal session no longer exists.",
+        terminal_not_running: "The terminal session is not currently running.",
+        terminal_invalid_size: "Terminal dimensions are invalid.",
+        terminal_invalid_shell:
+          "Terminal shell configuration is invalid. Check the shell path in Settings.",
+        workspace_file_too_large:
+          "Edited workspace files cannot exceed the 2 MiB save limit.",
+        workspace_entry_not_found:
+          "The requested workspace file or directory could not be found.",
+        workspace_path_not_file: "The target workspace path is not a file.",
+        workspace_path_not_directory:
+          "The target workspace path is not a directory.",
+        workspace_entry_unreadable:
+          "Unable to read the requested workspace file or directory.",
+        invalid_workspace_path:
+          "The workspace path is outside the allowed workspace boundary.",
+        invalid_workspace_reference:
+          "One or more workspace references are invalid. Remove or restore the target files and try again.",
+        attachment_count_limit_exceeded:
+          "A single turn can include at most 8 attachments.",
+        attachment_size_limit_exceeded:
+          "Total attachment size for a single turn cannot exceed 50 MiB.",
+        attachment_not_found:
+          "A pending attachment is missing or expired. Please attach it again.",
+        attachment_cancelled: "Attachment staging was cancelled.",
+        attachment_invalid: "The attachment is invalid or could not be read.",
+        archived_thread_read_only:
+          "Archived sessions are read-only. Restore the session before sending messages.",
+        archived_thread_cannot_pin: "Archived sessions cannot be pinned.",
+        active_turn_cannot_archive:
+          "This session has an active turn or pending interaction. Stop it before archiving.",
+        thread_not_found: "Session not found.",
+        turn_in_progress: "This session already has a turn in progress.",
+        turn_not_active: "This turn has already ended or does not exist.",
+        turn_not_found: "Turn not found.",
+        turn_item_not_found:
+          "The turn item does not exist or has no on-demand detail.",
+        request_closed:
+          "This interaction request is already closed or no longer exists.",
+        invalid_reply:
+          "The reply does not match the pending interaction request.",
+        empty_message: "Please enter a message.",
+        empty_thread_title: "Session title cannot be empty.",
+        thread_title_too_long: "Session title cannot exceed 120 characters.",
+        command_conflict:
+          "This command ID was already used for another message.",
+        workspace_not_found: "Please choose a valid workspace directory.",
+        workspace_has_threads:
+          "This workspace still has sessions and cannot be removed directly.",
+        workspace_limit_reached:
+          "The maximum number of registered workspaces has been reached.",
+        provider_instance_not_found:
+          "The specified Provider instance could not be found.",
+        provider_instance_deleted:
+          "The Provider instance bound to this session was deleted. History remains read-only, but new messages cannot be sent.",
+        provider_instance_disabled:
+          "The Provider instance bound to this session is disabled. Enable it in Settings before sending messages.",
+        provider_instance_limit_reached:
+          "The maximum limit of 64 Provider instances has been reached.",
+        unknown_provider: "This Provider is not supported.",
+        invalid_server_url:
+          "Please enter a valid HTTP or HTTPS server URL supported by this Provider.",
+        connection_unavailable:
+          "The Provider connection cannot accept commands right now.",
+        invalid_history_cursor: "The history pagination cursor is invalid.",
+        database_in_use: "Another Pamu process already has this database open.",
+        unsupported_data_version:
+          "Local data was created by a newer version of Pamu. Please upgrade Pamu before opening.",
+        shutting_down: "Pamu is shutting down.",
+        main_window_required:
+          "Only the main desktop window may invoke this host capability.",
+        invalid_external_url:
+          "Only well-formed http, https, or mailto links may be opened.",
+        updater_unavailable: "The update service is not initialized yet.",
+        diagnostic_bundle_budget_too_small:
+          "The diagnostic bundle size budget is too small to hold the base manifest. Free disk space or raise the limit and try again.",
+      },
+    },
+  },
+});

@@ -12,6 +12,7 @@ import type {
   GitStatusSnapshot,
   GitStatusSummary,
 } from "@pamu/contracts";
+import type { TranslationKey } from "@/lib/i18n";
 
 export interface ResolvedGitBranchLabel {
   label: string;
@@ -304,7 +305,7 @@ export function buildSwitchAssistContext(params: {
 // Maps structured backend GitBranchMutationKind codes to localized static i18n keys.
 export function resolveBranchMutationErrorKey(
   kind: GitBranchMutationKind,
-): string {
+): TranslationKey {
   switch (kind) {
     case "invalid_branch_name":
       return "git.errorInvalidBranchName";
