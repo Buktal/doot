@@ -120,7 +120,11 @@ export function deriveProviderReadiness(input: {
     const diagnostics = status?.diagnostics ?? [];
     return {
       ...CHECKING_READINESS,
-      kind: classifyUnavailableKind(unavailableKind, hasCustomPath, diagnostics),
+      kind: classifyUnavailableKind(
+        unavailableKind,
+        hasCustomPath,
+        diagnostics,
+      ),
       errorReason: reason || null,
       diagnostics,
     };
