@@ -114,7 +114,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
   savingUnsaved: false,
   pendingInstallConfirmation: null,
 
-  // Hydrates the initial updater snapshot from the desktop host or preview adapter.
+  // Hydrates the initial updater snapshot from the desktop host.
   hydrate: async () => {
     try {
       const next = await getUpdateState();
