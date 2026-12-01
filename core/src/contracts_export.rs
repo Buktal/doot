@@ -453,10 +453,9 @@ fn export_host_types(cfg: &Config) -> BTreeSet<String> {
 }
 
 /// Collects the names of every type exported by the generated `provider.ts` shared contract.
-fn provider_exported_type_names() -> Vec<String> {
+fn provider_exported_type_names(out_dir: &Path) -> Vec<String> {
     let provider_ts =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("bindings/provider.ts"))
-            .expect("read generated provider.ts");
+        fs::read_to_string(out_dir.join("provider.ts")).expect("read generated provider.ts");
     provider_ts
         .lines()
         .filter_map(|line| {
@@ -513,7 +512,7 @@ fn export_bindings() {
             "{file} must import shared provider types from ./provider"
         );
     }
-    let provider_names = provider_exported_type_names();
+    let provider_names = provider_exported_type_names(out_dir);
     assert!(
         !provider_names.is_empty(),
         "provider.ts must export shared provider types"

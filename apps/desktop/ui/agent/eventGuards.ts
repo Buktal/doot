@@ -322,11 +322,6 @@ export function isProviderInstallProgressEvent(
   );
 }
 
-// Returns whether an InstallStage represents a completed, failed, or cancelled terminal task state.
-export function isTerminalInstallStage(stage: InstallStage): boolean {
-  return stage === "succeeded" || stage === "failed" || stage === "cancelled";
-}
-
 // Validates a ProviderAuthStatus payload embedded inside a completed auth event.
 function isProviderAuthStatus(value: unknown): value is ProviderAuthStatus {
   const record = asRecord(value);

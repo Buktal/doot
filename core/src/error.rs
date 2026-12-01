@@ -106,7 +106,7 @@ pub enum TerminalError {
     #[error("终端会话当前未在运行")]
     NotRunning,
     #[error(
-        "当前工作区终端标签数量已达上限（最多 {} 个）",
+        "当前工作区终端会话数量已达上限（最多 {} 个）",
         crate::MAX_TERMINALS_PER_WORKSPACE
     )]
     WorkspaceLimitReached,
@@ -145,7 +145,7 @@ impl TerminalError {
         match self {
             Self::NotFound => "终端会话不存在",
             Self::NotRunning => "终端会话当前未在运行",
-            Self::WorkspaceLimitReached => "当前工作区终端标签数量已达上限",
+            Self::WorkspaceLimitReached => "当前工作区终端会话数量已达上限",
             Self::GlobalLimitReached => "全局活跃终端数量已达上限",
             Self::WriteTooLarge => "单次终端输入超过 64 KiB 上限",
             Self::InvalidSize => "终端行列尺寸无效",

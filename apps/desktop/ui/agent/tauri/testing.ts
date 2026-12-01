@@ -51,25 +51,16 @@ export interface ManualAckTimers {
   fireAll(): void;
 }
 
-// Creates an in-memory TauriBridge that records invokes and exposes manual window/event controls.
-export function createFakeTauriBridge(
-  options: FakeTauriBridgeOptions = {},
-): FakeTauriBridge {
-  const invokes: RecordedInvoke[] = [];
+// Builds the in-memory TauriWindowPort plus its manual resize/drag-drop/maximize controls.
+function createFakeWindowPort(initialMaximized: boolean) {
   const windowCalls: string[] = [];
-  const listeners = new Map<
-    string,
-    Set<(event: { payload: unknown }) => void>
-  >();
   const resizeListeners = new Set<() => void | Promise<void>>();
   const dragDropListeners = new Set<
     (event: TauriWindowDragDropEvent) => void
   >();
-  const handlers = options.handlers ?? {};
-  let maximized = options.initialMaximized ?? false;
-  let uuidSeq = 0;
+  let maximized = initialMaximized;
 
-  const currentWindow: TauriWindowPort = {
+  const port: TauriWindowPort = {
     // Records a minimize call without touching the tracked maximized state.
     async minimize() {
       windowCalls.push("minimize");
@@ -103,6 +94,41 @@ export function createFakeTauriBridge(
     },
   };
 
+  return {
+    port,
+    windowCalls,
+    // Overrides the tracked maximized state reported by the fake window port.
+    setMaximized(next: boolean) {
+      maximized = next;
+    },
+    // Invokes every registered resize listener in registration order.
+    async emitResize() {
+      for (const listener of [...resizeListeners]) {
+        await listener();
+      }
+    },
+    // Delivers one drag-drop event to every registered listener.
+    emitDragDrop(event: TauriWindowDragDropEvent) {
+      for (const listener of [...dragDropListeners]) {
+        listener(event);
+      }
+    },
+  };
+}
+
+// Creates an in-memory TauriBridge that records invokes and exposes manual window/event controls.
+export function createFakeTauriBridge(
+  options: FakeTauriBridgeOptions = {},
+): FakeTauriBridge {
+  const invokes: RecordedInvoke[] = [];
+  const listeners = new Map<
+    string,
+    Set<(event: { payload: unknown }) => void>
+  >();
+  const handlers = options.handlers ?? {};
+  const fakeWindow = createFakeWindowPort(options.initialMaximized ?? false);
+  let uuidSeq = 0;
+
   const bridge: TauriBridge = {
     // Records the invocation in call order and resolves the scripted handler, or undefined when none is scripted.
     async invoke<T>(command: string, args?: Record<string, unknown>) {
@@ -134,7 +160,7 @@ export function createFakeTauriBridge(
       return { onmessage: () => {} };
     },
     // Returns the shared fake window port.
-    getCurrentWindow: () => currentWindow,
+    getCurrentWindow: () => fakeWindow.port,
     // Reports the scripted host detection, defaulting to the desktop host.
     isTauri: () => options.isTauri ?? true,
     // Mints a deterministic sequential subscription identifier.
@@ -144,23 +170,10 @@ export function createFakeTauriBridge(
   return {
     bridge,
     invokes,
-    windowCalls,
-    // Overrides the tracked maximized state reported by the fake window port.
-    setMaximized(next: boolean) {
-      maximized = next;
-    },
-    // Invokes every registered resize listener in registration order.
-    async emitResize() {
-      for (const listener of [...resizeListeners]) {
-        await listener();
-      }
-    },
-    // Delivers one drag-drop event to every registered listener.
-    emitDragDrop(event: TauriWindowDragDropEvent) {
-      for (const listener of [...dragDropListeners]) {
-        listener(event);
-      }
-    },
+    windowCalls: fakeWindow.windowCalls,
+    setMaximized: fakeWindow.setMaximized,
+    emitResize: fakeWindow.emitResize,
+    emitDragDrop: fakeWindow.emitDragDrop,
     // Delivers one payload to every listener registered for the event name.
     emit(event: string, payload: unknown) {
       for (const handler of [...(listeners.get(event) ?? [])]) {

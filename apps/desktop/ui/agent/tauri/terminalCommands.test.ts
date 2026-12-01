@@ -168,4 +168,53 @@ describe("createTerminalCommands", () => {
       },
     ]);
   });
+
+  test("disposes pending ack timers and ignores late frames when agent_terminal_attach rejects", async () => {
+    const timers = createManualAckTimers();
+    const channelRef: { current: TauriChannel<TerminalStreamEvent> | null } = {
+      current: null,
+    };
+    const fake = createFakeTauriBridge({
+      handlers: {
+        agent_terminal_attach: (args) => {
+          channelRef.current =
+            args?.events as TauriChannel<TerminalStreamEvent>;
+          channelRef.current.onmessage({
+            type: "output",
+            terminalId: "term-9",
+            seq: 1,
+            data: "early-frame",
+          });
+          throw {
+            code: "terminal_not_found",
+            errorId: "PAMU_TERM_404",
+            message: "终端会话不存在",
+          };
+        },
+      },
+    });
+    const commands = createTerminalCommands(fake.bridge, {
+      ackTimers: timers.driver,
+    });
+
+    const events: TerminalStreamEvent[] = [];
+    await expect(
+      commands.attachTerminal("term-9", (event) => {
+        events.push(event);
+      }),
+    ).rejects.toMatchObject({ code: "terminal_not_found" });
+
+    expect(timers.pendingCount).toBe(0);
+    timers.fireAll();
+    channelRef.current?.onmessage({
+      type: "output",
+      terminalId: "term-9",
+      seq: 2,
+      data: "late-frame",
+    });
+    expect(events).toHaveLength(1);
+    expect(
+      fake.invokes.filter((entry) => entry.command === "agent_terminal_ack"),
+    ).toHaveLength(0);
+  });
 });

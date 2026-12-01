@@ -78,11 +78,18 @@ export function createTerminalCommands(
           ackBatcher.reset();
         }
       };
-      const snapshot = await invoke<TerminalSnapshot>("agent_terminal_attach", {
-        terminalId,
-        subscriptionId,
-        events: channel,
-      });
+      let snapshot: TerminalSnapshot;
+      try {
+        snapshot = await invoke<TerminalSnapshot>("agent_terminal_attach", {
+          terminalId,
+          subscriptionId,
+          events: channel,
+        });
+      } catch (error) {
+        closed = true;
+        ackBatcher.dispose();
+        throw error;
+      }
       return {
         subscriptionId,
         snapshot,
