@@ -8,6 +8,7 @@ mod history;
 mod migrations;
 mod search_index;
 mod search_query;
+mod search_types;
 mod threads;
 
 use std::{
@@ -38,6 +39,10 @@ pub use self::migrations::{
 pub use self::search_query::{
     SEARCH_CANDIDATE_LIMIT, SEARCH_FTS_MIN_CHARS, SEARCH_MAX_QUERY_CHARS, SEARCH_MAX_RESULTS,
     SEARCH_SHORT_SCAN_LIMIT, SEARCH_SNIPPET_MAX_CHARS, SearchPolicy,
+};
+pub use self::search_types::{
+    ThreadSearchHit, ThreadSearchMatchKind, ThreadSearchMode, ThreadSearchQuery,
+    ThreadSearchResponse,
 };
 pub(crate) use self::threads::normalize_and_validate_title;
 pub use self::threads::{AUTO_THREAD_TITLE_MAX_CHARS, MAX_THREAD_TITLE_CHARS};

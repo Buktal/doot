@@ -11,9 +11,10 @@ use std::{
 };
 
 use pamu_agent_runtime::{
-    AgentRuntime, CommandFailureCode, TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES, TerminalSubscription,
+    CommandFailureCode, TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES, TerminalManager,
+    TerminalSubscription,
     diagnostics::stage,
-    model::{CreateTerminalInput, TerminalSessionInfo, TerminalSnapshot, TerminalStreamEvent},
+    terminal::{CreateTerminalInput, TerminalSessionInfo, TerminalSnapshot, TerminalStreamEvent},
 };
 use tauri::{State, ipc::Channel};
 use tokio::sync::{Notify, oneshot};
@@ -179,13 +180,13 @@ impl TerminalSubscriptions {
 #[tauri::command]
 pub async fn agent_terminal_create(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    terminals: State<'_, TerminalManager>,
     settings: State<'_, Arc<SettingsStore>>,
     input: CreateTerminalInput,
 ) -> HostResult<TerminalSessionInfo> {
     let configured_shell = settings.current().terminal_shell;
-    runtime
-        .terminal_create(input, configured_shell)
+    terminals
+        .create(input, configured_shell)
         .await
         .map_err(HostCommandError::from)
 }
@@ -194,10 +195,10 @@ pub async fn agent_terminal_create(
 #[tauri::command]
 pub fn agent_terminal_list(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    terminals: State<'_, TerminalManager>,
     workspace_id: Option<Uuid>,
 ) -> HostResult<Vec<TerminalSessionInfo>> {
-    Ok(runtime.terminal_list(workspace_id))
+    Ok(terminals.list(workspace_id))
 }
 
 /// Attaches a live credit-gated channel stream to `terminal_id`, delivering the initial snapshot first
@@ -205,14 +206,14 @@ pub fn agent_terminal_list(
 #[tauri::command]
 pub async fn agent_terminal_attach(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    terminals: State<'_, TerminalManager>,
     subscriptions: State<'_, TerminalSubscriptions>,
     terminal_id: Uuid,
     subscription_id: Uuid,
     events: Channel<TerminalStreamEvent>,
 ) -> HostResult<TerminalSnapshot> {
-    let subscription = runtime
-        .terminal_attach(terminal_id)
+    let subscription = terminals
+        .attach(terminal_id)
         .map_err(HostCommandError::from)?;
     let hub_subscription_id = subscription.subscription_id;
     let snapshot = subscription.snapshot.clone();
@@ -231,7 +232,7 @@ pub async fn agent_terminal_attach(
         snapshot: snapshot.clone(),
     }) {
         subscriptions.finish(subscription_id);
-        let _ = runtime.terminal_detach(terminal_id, hub_subscription_id);
+        let _ = terminals.detach(terminal_id, hub_subscription_id);
         return Err(HostCommandError::host_with_message(
             CommandFailureCode::HostCommandFailed,
             stage::HOST,
@@ -240,7 +241,7 @@ pub async fn agent_terminal_attach(
         ));
     }
 
-    let runtime_handle = runtime.inner().clone();
+    let terminals_handle = terminals.inner().clone();
     let subscriptions_handle = subscriptions.inner().clone();
     tokio::spawn(async move {
         forward_terminal_stream(
@@ -251,7 +252,7 @@ pub async fn agent_terminal_attach(
             |frame| events.send(frame).map_err(|_| ()),
         )
         .await;
-        let _ = runtime_handle.terminal_detach(terminal_id, hub_subscription_id);
+        let _ = terminals_handle.detach(terminal_id, hub_subscription_id);
         subscriptions_handle.finish(subscription_id);
     });
 
@@ -262,12 +263,12 @@ pub async fn agent_terminal_attach(
 #[tauri::command]
 pub fn agent_terminal_detach(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    terminals: State<'_, TerminalManager>,
     subscriptions: State<'_, TerminalSubscriptions>,
     terminal_id: Uuid,
     subscription_id: Uuid,
 ) -> HostResult<()> {
-    detach_registered_terminal(&runtime, &subscriptions, terminal_id, subscription_id)
+    detach_registered_terminal(&terminals, &subscriptions, terminal_id, subscription_id)
 }
 
 /// Acknowledges consumed output bytes from the WebView renderer to release IPC backpressure credit.
@@ -286,12 +287,12 @@ pub fn agent_terminal_ack(
 #[tauri::command]
 pub async fn agent_terminal_write(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    terminals: State<'_, TerminalManager>,
     terminal_id: Uuid,
     data: String,
 ) -> HostResult<()> {
-    runtime
-        .terminal_write(terminal_id, data)
+    terminals
+        .write(terminal_id, data)
         .await
         .map_err(HostCommandError::from)
 }
@@ -300,13 +301,13 @@ pub async fn agent_terminal_write(
 #[tauri::command]
 pub async fn agent_terminal_resize(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    terminals: State<'_, TerminalManager>,
     terminal_id: Uuid,
     cols: u16,
     rows: u16,
 ) -> HostResult<TerminalSessionInfo> {
-    runtime
-        .terminal_resize(terminal_id, cols, rows)
+    terminals
+        .resize(terminal_id, cols, rows)
         .await
         .map_err(HostCommandError::from)
 }
@@ -315,11 +316,11 @@ pub async fn agent_terminal_resize(
 #[tauri::command]
 pub async fn agent_terminal_stop(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    terminals: State<'_, TerminalManager>,
     terminal_id: Uuid,
 ) -> HostResult<TerminalSessionInfo> {
-    runtime
-        .terminal_stop(terminal_id)
+    terminals
+        .stop(terminal_id)
         .await
         .map_err(HostCommandError::from)
 }
@@ -328,13 +329,13 @@ pub async fn agent_terminal_stop(
 #[tauri::command]
 pub async fn agent_terminal_restart(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    terminals: State<'_, TerminalManager>,
     settings: State<'_, Arc<SettingsStore>>,
     terminal_id: Uuid,
 ) -> HostResult<TerminalSessionInfo> {
     let configured_shell = settings.current().terminal_shell;
-    runtime
-        .terminal_restart(terminal_id, configured_shell)
+    terminals
+        .restart(terminal_id, configured_shell)
         .await
         .map_err(HostCommandError::from)
 }
@@ -343,30 +344,28 @@ pub async fn agent_terminal_restart(
 #[tauri::command]
 pub fn agent_terminal_clear(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    terminals: State<'_, TerminalManager>,
     terminal_id: Uuid,
 ) -> HostResult<()> {
-    runtime
-        .terminal_clear(terminal_id)
-        .map_err(HostCommandError::from)
+    terminals.clear(terminal_id).map_err(HostCommandError::from)
 }
 
 /// Terminates and removes one terminal session, reclaiming its entire OS process tree.
 #[tauri::command]
 pub async fn agent_terminal_close(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    terminals: State<'_, TerminalManager>,
     terminal_id: Uuid,
 ) -> HostResult<()> {
-    runtime
-        .terminal_close(terminal_id)
+    terminals
+        .close(terminal_id)
         .await
         .map_err(HostCommandError::from)
 }
 
-/// Cancels a client subscription and detaches its exact `SubscriberHub` subscription ID from `AgentRuntime`.
+/// Cancels a client subscription and detaches its exact `SubscriberHub` subscription ID from `TerminalManager`.
 fn detach_registered_terminal(
-    runtime: &AgentRuntime,
+    terminals: &TerminalManager,
     subscriptions: &TerminalSubscriptions,
     fallback_terminal_id: Uuid,
     subscription_id: Uuid,
@@ -374,9 +373,9 @@ fn detach_registered_terminal(
     if let Some((registered_terminal_id, hub_subscription_id)) =
         subscriptions.remove(subscription_id)?
     {
-        let _ = runtime.terminal_detach(registered_terminal_id, hub_subscription_id);
+        let _ = terminals.detach(registered_terminal_id, hub_subscription_id);
     } else {
-        let _ = runtime.terminal_detach(fallback_terminal_id, subscription_id);
+        let _ = terminals.detach(fallback_terminal_id, subscription_id);
     }
     Ok(())
 }
@@ -448,7 +447,7 @@ crate::define_command_fragment!(
 mod tests {
     use std::time::Duration;
 
-    use pamu_agent_runtime::{RuntimeOptions, TerminalPolicy};
+    use pamu_agent_runtime::{TerminalPolicy, WorkspaceRoots};
     use tokio::sync::mpsc;
 
     use super::*;
@@ -564,22 +563,16 @@ mod tests {
     /// Verifies explicit client detach resolves and detaches the real `SubscriberHub` subscription ID.
     #[tokio::test]
     async fn detach_uses_mapped_hub_subscription_id_rather_than_client_id() {
-        let db_dir = tempfile::tempdir().unwrap();
         let ws_dir = tempfile::tempdir().unwrap();
-        let runtime = AgentRuntime::open_with_options(
-            &db_dir.path().join("agent.sqlite3"),
-            Vec::<Arc<dyn pamu_provider_api::ProviderAdapter>>::new(),
-            RuntimeOptions::default(),
-        )
-        .unwrap();
-        let workspace = runtime
-            .register_workspace(ws_dir.path().to_path_buf())
-            .await
-            .unwrap();
-        let session = runtime
-            .terminal_create(
+        let workspace_id = Uuid::new_v4();
+        let terminals = TerminalManager::new(
+            TerminalPolicy::default(),
+            WorkspaceRoots::in_memory([(workspace_id, ws_dir.path().to_path_buf())]),
+        );
+        let session = terminals
+            .create(
                 CreateTerminalInput {
-                    workspace_id: workspace.id,
+                    workspace_id,
                     cwd: None,
                     shell: Some(test_shell()),
                     label: None,
@@ -591,7 +584,7 @@ mod tests {
             .await
             .unwrap();
 
-        let mut subscription = runtime.terminal_attach(session.terminal_id).unwrap();
+        let mut subscription = terminals.attach(session.terminal_id).unwrap();
         let hub_subscription_id = subscription.subscription_id;
         let client_subscription_id = Uuid::new_v4();
         assert_ne!(client_subscription_id, hub_subscription_id);
@@ -609,7 +602,7 @@ mod tests {
             .unwrap();
 
         detach_registered_terminal(
-            &runtime,
+            &terminals,
             &subscriptions,
             session.terminal_id,
             client_subscription_id,
@@ -623,36 +616,27 @@ mod tests {
             .expect("detached subscription must terminate immediately");
         assert!(next.is_none());
 
-        runtime.terminal_shutdown_all().await;
+        terminals.shutdown_all().await;
     }
 
     /// Verifies the IPC credit gate pauses `Output` forwarding at the unacked ceiling, resumes on ack,
     /// and forwards `ResyncRequired` immediately (resetting unacked credit) when a stalled WebView overflows the hub.
     #[tokio::test]
     async fn credit_gate_pauses_output_wakes_on_ack_and_forwards_resync_without_deadlock() {
-        let db_dir = tempfile::tempdir().unwrap();
         let ws_dir = tempfile::tempdir().unwrap();
+        let workspace_id = Uuid::new_v4();
         let credit_limit = 512usize;
-        let runtime = AgentRuntime::open_with_options(
-            &db_dir.path().join("agent.sqlite3"),
-            Vec::<Arc<dyn pamu_provider_api::ProviderAdapter>>::new(),
-            RuntimeOptions {
-                terminal: TerminalPolicy {
-                    subscriber_max_pending_bytes: credit_limit,
-                    ..TerminalPolicy::default()
-                },
-                ..RuntimeOptions::default()
+        let terminals = TerminalManager::new(
+            TerminalPolicy {
+                subscriber_max_pending_bytes: credit_limit,
+                ..TerminalPolicy::default()
             },
-        )
-        .unwrap();
-        let workspace = runtime
-            .register_workspace(ws_dir.path().to_path_buf())
-            .await
-            .unwrap();
-        let session = runtime
-            .terminal_create(
+            WorkspaceRoots::in_memory([(workspace_id, ws_dir.path().to_path_buf())]),
+        );
+        let session = terminals
+            .create(
                 CreateTerminalInput {
-                    workspace_id: workspace.id,
+                    workspace_id,
                     cwd: None,
                     shell: Some(test_shell()),
                     label: None,
@@ -664,7 +648,7 @@ mod tests {
             .await
             .unwrap();
 
-        let subscription = runtime.terminal_attach(session.terminal_id).unwrap();
+        let subscription = terminals.attach(session.terminal_id).unwrap();
         let credit = Arc::new(TerminalAckCredit::default());
         let (cancel_tx, cancel_rx) = oneshot::channel();
         let (frame_tx, mut frame_rx) = mpsc::unbounded_channel();
@@ -683,8 +667,8 @@ mod tests {
 
         // Emit output larger than `credit_limit`: because `Output` is paused, the hub overflows -> `ResyncRequired`!
         let payload = "X".repeat(credit_limit + 256);
-        runtime
-            .terminal_write(session.terminal_id, format!("echo {payload}{}", nl()))
+        terminals
+            .write(session.terminal_id, format!("echo {payload}{}", nl()))
             .await
             .unwrap();
 
@@ -712,8 +696,8 @@ mod tests {
         // 2. Verify pause -> ack -> wake resumes normal `Output` forwarding cleanly.
         credit.record_sent(credit_limit);
         assert!(credit.is_paused(credit_limit));
-        runtime
-            .terminal_write(session.terminal_id, format!("echo ACK_WAKE_OK{}", nl()))
+        terminals
+            .write(session.terminal_id, format!("echo ACK_WAKE_OK{}", nl()))
             .await
             .unwrap();
         credit.ack(credit_limit);
@@ -741,6 +725,6 @@ mod tests {
 
         let _ = cancel_tx.send(());
         let _ = forward_task.await;
-        runtime.terminal_shutdown_all().await;
+        terminals.shutdown_all().await;
     }
 }

@@ -21,14 +21,15 @@ use std::{
 use pamu_adapter_opencode::OpenCodeAdapter;
 use pamu_adapter_support::process;
 use pamu_agent_runtime::{
-    AgentRuntime,
+    AgentRuntime, RuntimeServices,
+    attachments::StageAttachmentInput,
     model::{
         CreateThread, FailureCategory, Interaction, InteractionReply, OpenCodeInstanceConfig,
         PermissionMode, PlanStepStatus, ProviderAccentColor, ProviderDiagnosticSeverity,
         ProviderDriverConfig, ProviderInstanceResolver, ProviderSettings, ProviderStatus,
-        ResolvedProviderInstance, ResolvedRuntimeContext, SlashCommandSource, StageAttachmentInput,
-        ThreadChange, ToolCallStatus, ToolKind, TurnAttachmentDelivery, TurnAttachmentMeta,
-        TurnAttachmentSource, TurnInput, TurnItem, TurnStatus,
+        ResolvedProviderInstance, ResolvedRuntimeContext, SlashCommandSource, ThreadChange,
+        ToolCallStatus, ToolKind, TurnAttachmentDelivery, TurnAttachmentMeta, TurnAttachmentSource,
+        TurnInput, TurnItem, TurnStatus,
     },
 };
 use pamu_provider_api::{ProviderAdapter, ProviderEvent, SessionContext};
@@ -736,11 +737,12 @@ async fn streams_reasoning_tools_plan_and_structured_failures() {
 #[tokio::test]
 async fn supports_model_hot_switch_slash_commands_and_attachments() {
     let dir = tempfile::tempdir().unwrap();
-    let runtime = AgentRuntime::open(
+    let services = RuntimeServices::open(
         &dir.path().join("runtime.sqlite3"),
         [Arc::new(OpenCodeAdapter::default()) as Arc<dyn ProviderAdapter>],
     )
     .unwrap();
+    let runtime = services.runtime;
 
     let mut provider = ProviderSettings::new("opencode");
     provider.executable_path = Some(v2_fixture());
@@ -832,8 +834,9 @@ async fn supports_model_hot_switch_slash_commands_and_attachments() {
     assert_eq!(compact.response, "compacted");
 
     // Attachments: inline PNG + non-image text file (degrades to path reference).
-    let staged_png = runtime
-        .stage_attachment(
+    let staged_png = services
+        .attachments
+        .stage(
             thread_id.to_string(),
             None,
             StageAttachmentInput::InlineBytes {
@@ -845,8 +848,9 @@ async fn supports_model_hot_switch_slash_commands_and_attachments() {
         )
         .await
         .unwrap();
-    let staged_txt = runtime
-        .stage_attachment(
+    let staged_txt = services
+        .attachments
+        .stage(
             thread_id.to_string(),
             None,
             StageAttachmentInput::Text {

@@ -1,15 +1,43 @@
 //! Measures SQLite history storage usage via page PRAGMAs and enforces the 1 GiB read-only quota gate.
 //! Supports configurable limits (including `PAMU_HISTORY_QUOTA_BYTES`) and broadcasts status transitions.
 
+use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
+use ts_rs::TS;
 
-use crate::{
-    RuntimeError,
-    model::{StorageQuotaLevel, StorageQuotaStatus},
-    storage::SqlitePageMetrics,
-};
+use crate::{RuntimeError, model::CONTRACTS_FILE, storage::SqlitePageMetrics};
 
 use super::{AgentRuntime, state::State};
+
+/// Severity level of local SQLite history storage consumption relative to the configured quota.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = CONTRACTS_FILE)]
+pub enum StorageQuotaLevel {
+    Normal,
+    Warning,
+    Exceeded,
+}
+
+/// Real-time snapshot of local SQLite history storage usage and read-only quota gate state.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = CONTRACTS_FILE)]
+pub struct StorageQuotaStatus {
+    pub level: StorageQuotaLevel,
+    #[ts(type = "number")]
+    pub used_bytes: u64,
+    #[ts(type = "number")]
+    pub limit_bytes: u64,
+    #[ts(type = "number")]
+    pub warning_bytes: u64,
+    #[ts(type = "number")]
+    pub total_file_bytes: u64,
+    #[ts(type = "number")]
+    pub reclaimable_bytes: u64,
+    pub usage_ratio: f64,
+    pub read_only: bool,
+}
 
 /// Default hard cap for local SQLite history storage (1 GiB).
 pub const DEFAULT_HISTORY_QUOTA_BYTES: u64 = 1_073_741_824;

@@ -9,12 +9,12 @@ use std::{
 };
 
 use pamu_agent_runtime::{
-    AgentRuntime, RuntimeError,
+    RuntimeError, RuntimeServices, WorkspaceFilesService, WorkspaceRoots,
     model::{
         PermissionMode, ProviderCapabilities, ProviderDescription, ProviderSettings,
-        ProviderStatus, TurnInput, TurnStatus, WorkspaceReference, WorkspaceReferenceIssue,
-        WorkspaceReferenceKind,
+        ProviderStatus, TurnInput, TurnStatus, WorkspaceReference, WorkspaceReferenceKind,
     },
+    workspace_files::WorkspaceReferenceIssue,
 };
 use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
@@ -120,15 +120,10 @@ async fn runtime_search_workspace_files_excludes_ignored_and_rescans_on_zero_hit
     fs::create_dir_all(workspace.join("src")).unwrap();
     fs::write(workspace.join("src/app.ts"), "export const x = 1;").unwrap();
 
-    let (adapter, _received) = RecordingAdapter::new("fake");
-    let runtime = AgentRuntime::open(
-        &dir.path().join("agent.sqlite3"),
-        [adapter as Arc<dyn ProviderAdapter>],
-    )
-    .unwrap();
+    let workspace_files = WorkspaceFilesService::new(WorkspaceRoots::in_memory([]));
 
-    let initial = runtime
-        .search_workspace_files(workspace.clone(), String::new(), false, Some(50))
+    let initial = workspace_files
+        .search_files(workspace.clone(), String::new(), false, Some(50))
         .await
         .unwrap();
     let paths: Vec<&str> = initial
@@ -142,8 +137,8 @@ async fn runtime_search_workspace_files_excludes_ignored_and_rescans_on_zero_hit
 
     // Create a file after caching; a non-empty zero-hit query must trigger one automatic forced rescan.
     fs::write(workspace.join("src/external_created.ts"), "export {}").unwrap();
-    let rescan = runtime
-        .search_workspace_files(workspace, "external_created".into(), false, Some(50))
+    let rescan = workspace_files
+        .search_files(workspace, "external_created".into(), false, Some(50))
         .await
         .unwrap();
     assert!(rescan.rescanned);
@@ -160,12 +155,13 @@ async fn runtime_send_turn_blocks_invalid_references_and_persists_valid_ones() {
     fs::write(workspace.join("src/main.rs"), "fn main() {}").unwrap();
 
     let (adapter, received) = RecordingAdapter::new("fake");
-    let runtime = AgentRuntime::open(
+    let services = RuntimeServices::open(
         &dir.path().join("agent.sqlite3"),
         [adapter as Arc<dyn ProviderAdapter>],
     )
     .unwrap();
-    let thread_id = new_thread(&runtime, &workspace, "fake").await;
+    let runtime = &services.runtime;
+    let thread_id = new_thread(runtime, &workspace, "fake").await;
 
     // Submitting a turn with a deleted or escaping structured reference must be blocked before creating a turn.
     let invalid_err = runtime
@@ -234,7 +230,7 @@ async fn runtime_send_turn_blocks_invalid_references_and_persists_valid_ones() {
         .await
         .unwrap();
     assert_eq!(
-        wait_turn_terminal(&runtime, thread_id, plain_turn_id).await,
+        wait_turn_terminal(runtime, thread_id, plain_turn_id).await,
         TurnStatus::Completed
     );
 
@@ -244,8 +240,9 @@ async fn runtime_send_turn_blocks_invalid_references_and_persists_valid_ones() {
         label: "main.rs".into(),
         kind: WorkspaceReferenceKind::File,
     };
-    let validated = runtime
-        .validate_workspace_references(workspace.clone(), vec![valid_ref.clone()])
+    let validated = services
+        .workspace_files
+        .validate_references(workspace.clone(), vec![valid_ref.clone()])
         .await
         .unwrap();
     assert_eq!(validated.len(), 1);
@@ -269,7 +266,7 @@ async fn runtime_send_turn_blocks_invalid_references_and_persists_valid_ones() {
         .await
         .unwrap();
     assert_eq!(
-        wait_turn_terminal(&runtime, thread_id, valid_turn_id).await,
+        wait_turn_terminal(runtime, thread_id, valid_turn_id).await,
         TurnStatus::Completed
     );
 
@@ -287,8 +284,9 @@ async fn runtime_send_turn_blocks_invalid_references_and_persists_valid_ones() {
 
     // Deleting the file afterwards causes batch validation to report `Missing`.
     fs::remove_file(workspace.join("src/main.rs")).unwrap();
-    let after_delete = runtime
-        .validate_workspace_references(
+    let after_delete = services
+        .workspace_files
+        .validate_references(
             workspace,
             vec![WorkspaceReference {
                 relative_path: "src/main.rs".into(),

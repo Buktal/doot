@@ -3,10 +3,11 @@ use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use pamu_adapter_codex::CodexAdapter;
 use pamu_agent_runtime::{
-    AgentRuntime,
+    AgentRuntime, RuntimeServices,
+    attachments::{StageAttachmentInput, StagedAttachment},
     model::{
-        CreateThread, StageAttachmentInput, TurnAttachmentDelivery, TurnAttachmentMeta,
-        TurnAttachmentSource, TurnInput, TurnItem,
+        CreateThread, TurnAttachmentDelivery, TurnAttachmentMeta, TurnAttachmentSource, TurnInput,
+        TurnItem,
     },
 };
 use pamu_provider_api::{
@@ -188,7 +189,8 @@ async fn codex_applies_per_turn_permission_policies_and_invalidates_cache_on_swi
     let folder = tempfile::tempdir().unwrap();
     let database = folder.path().join("runtime.sqlite3");
     let adapter: Arc<dyn ProviderAdapter> = Arc::new(CodexAdapter);
-    let runtime = AgentRuntime::open(&database, [adapter]).unwrap();
+    let services = RuntimeServices::open(&database, [adapter]).unwrap();
+    let runtime = services.runtime;
     let limit = Duration::from_secs(25);
 
     let thread = runtime
@@ -263,7 +265,8 @@ async fn codex_discovers_paginated_models_and_passes_model_effort_per_turn() {
     let folder = tempfile::tempdir().unwrap();
     let database = folder.path().join("runtime.sqlite3");
     let adapter: Arc<dyn ProviderAdapter> = Arc::new(CodexAdapter);
-    let runtime = AgentRuntime::open(&database, [adapter]).unwrap();
+    let services = RuntimeServices::open(&database, [adapter]).unwrap();
+    let runtime = services.runtime;
     let limit = Duration::from_secs(25);
     let settings = ProviderSettings {
         provider: "codex".into(),
@@ -336,7 +339,8 @@ async fn codex_delivers_data_url_images_and_degrades_non_images_to_paths() {
     let folder = tempfile::tempdir().unwrap();
     let database = folder.path().join("runtime.sqlite3");
     let adapter: Arc<dyn ProviderAdapter> = Arc::new(CodexAdapter);
-    let runtime = AgentRuntime::open(&database, [adapter]).unwrap();
+    let services = RuntimeServices::open(&database, [adapter]).unwrap();
+    let runtime = services.runtime;
     let limit = Duration::from_secs(25);
 
     let thread = runtime
@@ -359,8 +363,9 @@ async fn codex_delivers_data_url_images_and_degrades_non_images_to_paths() {
     let pdf_path = folder.path().join("spec.pdf");
     std::fs::write(&pdf_path, b"%PDF-1.4\n<< /Type /Page >>\n").unwrap();
 
-    let staged_img = runtime
-        .stage_attachment(
+    let staged_img = services
+        .attachments
+        .stage(
             thread.to_string(),
             None,
             StageAttachmentInput::InlineBytes {
@@ -372,8 +377,9 @@ async fn codex_delivers_data_url_images_and_degrades_non_images_to_paths() {
         )
         .await
         .unwrap();
-    let staged_pdf = runtime
-        .stage_attachment(
+    let staged_pdf = services
+        .attachments
+        .stage(
             thread.to_string(),
             None,
             StageAttachmentInput::LocalFile {
@@ -384,7 +390,7 @@ async fn codex_delivers_data_url_images_and_degrades_non_images_to_paths() {
         .await
         .unwrap();
 
-    let to_meta = |s: &pamu_agent_runtime::model::StagedAttachment| TurnAttachmentMeta {
+    let to_meta = |s: &StagedAttachment| TurnAttachmentMeta {
         id: s.id.clone(),
         file_name: s.file_name.clone(),
         mime_type: s.mime_type.clone(),

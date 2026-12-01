@@ -6,12 +6,13 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use pamu_agent_runtime::{
     AgentRuntime, MAX_TURN_ATTACHMENTS, MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
-    OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, RuntimeError, StorageQuotaConfig,
+    OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, RuntimeError, RuntimeServices, StorageQuotaConfig,
+    StorageQuotaLevel,
+    attachments::{StageAttachmentInput, StagedAttachment},
     model::{
         CreateThread, PermissionMode, ProviderAuthStatus, ProviderCapabilities,
-        ProviderDescription, ProviderSettings, ProviderStatus, StageAttachmentInput,
-        StorageQuotaLevel, TurnAttachmentDelivery, TurnAttachmentMeta, TurnAttachmentSource,
-        TurnInput, TurnStatus,
+        ProviderDescription, ProviderSettings, ProviderStatus, TurnAttachmentDelivery,
+        TurnAttachmentMeta, TurnAttachmentSource, TurnInput, TurnStatus,
     },
 };
 use pamu_provider_api::{
@@ -132,7 +133,7 @@ fn create_thread_input(workspace: PathBuf) -> CreateThread {
 }
 
 /// Converts a `StagedAttachment` into a `TurnAttachmentMeta` ready for `TurnInput`.
-fn staged_to_meta(staged: &pamu_agent_runtime::model::StagedAttachment) -> TurnAttachmentMeta {
+fn staged_to_meta(staged: &StagedAttachment) -> TurnAttachmentMeta {
     TurnAttachmentMeta {
         id: staged.id.clone(),
         file_name: staged.file_name.clone(),
@@ -187,16 +188,18 @@ async fn stages_claims_persists_lightweight_metadata_and_cleans_up_on_delete() {
     .unwrap();
 
     let (adapter, received) = AttachmentTestAdapter::new();
-    let runtime =
-        AgentRuntime::open(&db_path, [Arc::new(adapter) as Arc<dyn ProviderAdapter>]).unwrap();
-    let thread = runtime
+    let services =
+        RuntimeServices::open(&db_path, [Arc::new(adapter) as Arc<dyn ProviderAdapter>]).unwrap();
+    let thread = services
+        .runtime
         .create_thread(create_thread_input(workspace.clone()))
         .await
         .unwrap();
 
     // 1. Stage local file (picker), dropped PDF, clipboard PNG bytes, and >= 15 KiB pasted text.
-    let s1 = runtime
-        .stage_attachment(
+    let s1 = services
+        .attachments
+        .stage(
             thread.id.to_string(),
             None,
             StageAttachmentInput::LocalFile {
@@ -210,8 +213,9 @@ async fn stages_claims_persists_lightweight_metadata_and_cleans_up_on_delete() {
     assert_eq!(s1.file_name, "notes.md");
     assert_eq!(s1.mime_type, "text/markdown");
 
-    let s2 = runtime
-        .stage_attachment(
+    let s2 = services
+        .attachments
+        .stage(
             thread.id.to_string(),
             None,
             StageAttachmentInput::LocalFile {
@@ -223,8 +227,9 @@ async fn stages_claims_persists_lightweight_metadata_and_cleans_up_on_delete() {
         .unwrap();
     assert_eq!(s2.mime_type, "application/pdf");
 
-    let s3 = runtime
-        .stage_attachment(
+    let s3 = services
+        .attachments
+        .stage(
             thread.id.to_string(),
             None,
             StageAttachmentInput::InlineBytes {
@@ -244,8 +249,9 @@ async fn stages_claims_persists_lightweight_metadata_and_cleans_up_on_delete() {
     );
 
     let big_text = "x".repeat(OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES + 256);
-    let s4 = runtime
-        .stage_attachment(
+    let s4 = services
+        .attachments
+        .stage(
             thread.id.to_string(),
             None,
             StageAttachmentInput::Text {
@@ -262,7 +268,8 @@ async fn stages_claims_persists_lightweight_metadata_and_cleans_up_on_delete() {
 
     // 2. Claim all 4 attachments on send_turn (even with empty prompt text).
     let turn_id = Uuid::new_v4();
-    runtime
+    services
+        .runtime
         .send_turn(
             thread.id,
             turn_id,
@@ -283,7 +290,7 @@ async fn stages_claims_persists_lightweight_metadata_and_cleans_up_on_delete() {
         .await
         .unwrap();
     assert_eq!(
-        wait_turn_terminal(&runtime, thread.id, turn_id).await,
+        wait_turn_terminal(&services.runtime, thread.id, turn_id).await,
         TurnStatus::Completed
     );
 
@@ -320,8 +327,9 @@ async fn stages_claims_persists_lightweight_metadata_and_cleans_up_on_delete() {
 
     // Verify image preview IPC works for claimed image.
     let claimed_img_id = &delivered[0].attachments[2].id;
-    let preview = runtime
-        .get_attachment_preview(Some(thread.id), claimed_img_id)
+    let preview = services
+        .attachments
+        .read_preview(Some(thread.id), claimed_img_id)
         .await
         .unwrap();
     assert!(
@@ -332,13 +340,13 @@ async fn stages_claims_persists_lightweight_metadata_and_cleans_up_on_delete() {
     drop(delivered);
 
     // Verify SQLite snapshot preserves lightweight attachment metadata and auto-title fallback.
-    let snap = runtime.snapshot(thread.id).await.unwrap();
+    let snap = services.runtime.snapshot(thread.id).await.unwrap();
     assert_eq!(snap.turns.len(), 1);
     assert_eq!(snap.turns[0].attachments.len(), 4);
     assert!(snap.thread.title.is_some());
 
     // 3. Hard-deleting the thread removes `attachments/<thread_id>/`.
-    runtime.delete_thread(thread.id).await.unwrap();
+    services.runtime.delete_thread(thread.id).await.unwrap();
     assert!(!thread_dir.exists());
 }
 
@@ -351,9 +359,10 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
     std::fs::create_dir_all(&workspace).unwrap();
     let db_path = dir.path().join("agent.sqlite3");
     let (adapter, _received) = AttachmentTestAdapter::new();
-    let runtime =
-        AgentRuntime::open(&db_path, [Arc::new(adapter) as Arc<dyn ProviderAdapter>]).unwrap();
-    let thread = runtime
+    let services =
+        RuntimeServices::open(&db_path, [Arc::new(adapter) as Arc<dyn ProviderAdapter>]).unwrap();
+    let thread = services
+        .runtime
         .create_thread(create_thread_input(workspace.clone()))
         .await
         .unwrap();
@@ -363,8 +372,9 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
     for idx in 0..=MAX_TURN_ATTACHMENTS {
         let file_path = workspace.join(format!("item-{idx}.txt"));
         std::fs::write(&file_path, format!("hello-{idx}")).unwrap();
-        let staged = runtime
-            .stage_attachment(
+        let staged = services
+            .attachments
+            .stage(
                 thread.id.to_string(),
                 None,
                 StageAttachmentInput::LocalFile {
@@ -377,7 +387,8 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
         nine.push(staged);
     }
 
-    let err_nine = runtime
+    let err_nine = services
+        .runtime
         .send_turn(
             thread.id,
             Uuid::new_v4(),
@@ -399,7 +410,8 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
 
     // Submitting exactly 8 succeeds.
     let eight_turn = Uuid::new_v4();
-    runtime
+    services
+        .runtime
         .send_turn(
             thread.id,
             eight_turn,
@@ -419,12 +431,16 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
         .await
         .unwrap();
     assert_eq!(
-        wait_turn_terminal(&runtime, thread.id, eight_turn).await,
+        wait_turn_terminal(&services.runtime, thread.id, eight_turn).await,
         TurnStatus::Completed
     );
 
     // Clean up the 9th staged file.
-    runtime.cancel_staged_attachment(&nine[8].id).await.unwrap();
+    services
+        .attachments
+        .cancel_staged(&nine[8].id)
+        .await
+        .unwrap();
 
     // Single file of 50 MiB + 1 byte is rejected during staging.
     let over_single = workspace.join("over-50m.bin");
@@ -432,8 +448,9 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
         let f = std::fs::File::create(&over_single).unwrap();
         f.set_len(MAX_TURN_ATTACHMENTS_TOTAL_BYTES + 1).unwrap();
     }
-    let stage_over = runtime
-        .stage_attachment(
+    let stage_over = services
+        .attachments
+        .stage(
             thread.id.to_string(),
             None,
             StageAttachmentInput::LocalFile {
@@ -457,8 +474,9 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
     let one_byte = workspace.join("one-byte.txt");
     std::fs::write(&one_byte, b"a").unwrap();
 
-    let staged_50m = runtime
-        .stage_attachment(
+    let staged_50m = services
+        .attachments
+        .stage(
             thread.id.to_string(),
             None,
             StageAttachmentInput::LocalFile {
@@ -468,8 +486,9 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
         )
         .await
         .unwrap();
-    let staged_1b = runtime
-        .stage_attachment(
+    let staged_1b = services
+        .attachments
+        .stage(
             thread.id.to_string(),
             None,
             StageAttachmentInput::LocalFile {
@@ -480,7 +499,8 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
         .await
         .unwrap();
 
-    let err_over_total = runtime
+    let err_over_total = services
+        .runtime
         .send_turn(
             thread.id,
             Uuid::new_v4(),
@@ -502,7 +522,8 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
 
     // Exact 50 MiB succeeds!
     let exact_turn = Uuid::new_v4();
-    runtime
+    services
+        .runtime
         .send_turn(
             thread.id,
             exact_turn,
@@ -518,7 +539,7 @@ async fn enforces_exact_8_count_and_50_mib_boundaries() {
         .await
         .unwrap();
     assert_eq!(
-        wait_turn_terminal(&runtime, thread.id, exact_turn).await,
+        wait_turn_terminal(&services.runtime, thread.id, exact_turn).await,
         TurnStatus::Completed
     );
 }
@@ -532,17 +553,19 @@ async fn supports_cancellation_retry_after_failure_and_expiration_sweep() {
     std::fs::create_dir_all(&workspace).unwrap();
     let db_path = dir.path().join("agent.sqlite3");
     let (adapter, _received) = AttachmentTestAdapter::new();
-    let runtime =
-        AgentRuntime::open(&db_path, [Arc::new(adapter) as Arc<dyn ProviderAdapter>]).unwrap();
-    let thread = runtime
+    let services =
+        RuntimeServices::open(&db_path, [Arc::new(adapter) as Arc<dyn ProviderAdapter>]).unwrap();
+    let thread = services
+        .runtime
         .create_thread(create_thread_input(workspace.clone()))
         .await
         .unwrap();
 
     // 1. Failure then manual retry once source file becomes readable.
     let retry_path = workspace.join("transient.log");
-    let first_err = runtime
-        .stage_attachment(
+    let first_err = services
+        .attachments
+        .stage(
             thread.id.to_string(),
             Some("pending-retry-1".into()),
             StageAttachmentInput::LocalFile {
@@ -558,8 +581,9 @@ async fn supports_cancellation_retry_after_failure_and_expiration_sweep() {
     ));
 
     std::fs::write(&retry_path, "recovered log content").unwrap();
-    let retried = runtime
-        .stage_attachment(
+    let retried = services
+        .attachments
+        .stage(
             thread.id.to_string(),
             Some("pending-retry-1".into()),
             StageAttachmentInput::LocalFile {
@@ -574,14 +598,16 @@ async fn supports_cancellation_retry_after_failure_and_expiration_sweep() {
     // 2. Cancel removes staged file and prevents claiming.
     let staged_dir = dir.path().join("attachments").join("staged");
     assert!(staged_dir.join("pending-retry-1").is_file());
-    runtime
-        .cancel_staged_attachment("pending-retry-1")
+    services
+        .attachments
+        .cancel_staged("pending-retry-1")
         .await
         .unwrap();
     assert!(!staged_dir.join("pending-retry-1").exists());
     assert!(!staged_dir.join("pending-retry-1.meta.json").exists());
 
-    let claim_cancelled = runtime
+    let claim_cancelled = services
+        .runtime
         .send_turn(
             thread.id,
             Uuid::new_v4(),
@@ -611,8 +637,9 @@ async fn supports_cancellation_retry_after_failure_and_expiration_sweep() {
     std::fs::write(&stale_meta, b"{}").unwrap();
 
     // With normal TTLs (1h / 24h), freshly written files are preserved.
-    let noop_report = runtime
-        .sweep_expired_attachments_with_ttl(Duration::from_secs(3600), Duration::from_secs(86_400))
+    let noop_report = services
+        .attachments
+        .sweep_expired_with_ttl(Duration::from_secs(3600), Duration::from_secs(86_400))
         .await
         .unwrap();
     assert_eq!(noop_report.removed_parts, 0);
@@ -622,8 +649,9 @@ async fn supports_cancellation_retry_after_failure_and_expiration_sweep() {
 
     // Wait briefly and sweep with zero TTL to verify expired `.part` and unclaimed staged are removed.
     tokio::time::sleep(Duration::from_millis(25)).await;
-    let swept = runtime
-        .sweep_expired_attachments_with_ttl(Duration::from_millis(10), Duration::from_millis(10))
+    let swept = services
+        .attachments
+        .sweep_expired_with_ttl(Duration::from_millis(10), Duration::from_millis(10))
         .await
         .unwrap();
     assert_eq!(swept.removed_parts, 1);
@@ -657,19 +685,21 @@ async fn integrates_claimed_attachments_with_storage_quota_and_recovers_on_delet
     // Configure a tight limit: baseline + 512 KiB.
     let limit = baseline + 512 * 1024;
     let (adapter, _) = AttachmentTestAdapter::new();
-    let runtime = AgentRuntime::open_with_quota(
+    let services = RuntimeServices::open_with_quota(
         &db_path,
         [Arc::new(adapter) as Arc<dyn ProviderAdapter>],
         StorageQuotaConfig::new(limit, 85),
     )
     .unwrap();
-    let mut quota_rx = runtime.subscribe_storage_quota();
+    let mut quota_rx = services.runtime.subscribe_storage_quota();
 
-    let heavy_thread = runtime
+    let heavy_thread = services
+        .runtime
         .create_thread(create_thread_input(workspace.clone()))
         .await
         .unwrap();
-    let keeper_thread = runtime
+    let keeper_thread = services
+        .runtime
         .create_thread(create_thread_input(workspace.clone()))
         .await
         .unwrap();
@@ -677,8 +707,9 @@ async fn integrates_claimed_attachments_with_storage_quota_and_recovers_on_delet
     // Create a 600 KiB file and stage it: while in `staged/`, quota must NOT count it yet.
     let big_file = workspace.join("payload.bin");
     std::fs::write(&big_file, vec![42u8; 600 * 1024]).unwrap();
-    let staged = runtime
-        .stage_attachment(
+    let staged = services
+        .attachments
+        .stage(
             heavy_thread.id.to_string(),
             None,
             StageAttachmentInput::LocalFile {
@@ -688,7 +719,7 @@ async fn integrates_claimed_attachments_with_storage_quota_and_recovers_on_delet
         )
         .await
         .unwrap();
-    let before_claim = runtime.storage_quota_status().await.unwrap();
+    let before_claim = services.runtime.storage_quota_status().await.unwrap();
     assert!(
         !before_claim.read_only,
         "staged files must not count toward claimed history quota"
@@ -696,7 +727,8 @@ async fn integrates_claimed_attachments_with_storage_quota_and_recovers_on_delet
 
     // Claiming the 600 KiB attachment pushes used_bytes over `limit` -> Exceeded + read_only.
     let turn_id = Uuid::new_v4();
-    runtime
+    services
+        .runtime
         .send_turn(
             heavy_thread.id,
             turn_id,
@@ -712,18 +744,19 @@ async fn integrates_claimed_attachments_with_storage_quota_and_recovers_on_delet
         .await
         .unwrap();
     assert_eq!(
-        wait_turn_terminal(&runtime, heavy_thread.id, turn_id).await,
+        wait_turn_terminal(&services.runtime, heavy_thread.id, turn_id).await,
         TurnStatus::Completed
     );
 
-    let after_claim = runtime.storage_quota_status().await.unwrap();
+    let after_claim = services.runtime.storage_quota_status().await.unwrap();
     assert_eq!(after_claim.level, StorageQuotaLevel::Exceeded);
     assert!(after_claim.read_only);
     assert!(after_claim.used_bytes >= limit);
 
     // Read-only quota gate must block new attachment staging, create_thread, and send_turn.
-    let blocked_stage = runtime
-        .stage_attachment(
+    let blocked_stage = services
+        .attachments
+        .stage(
             keeper_thread.id.to_string(),
             None,
             StageAttachmentInput::Text {
@@ -740,7 +773,8 @@ async fn integrates_claimed_attachments_with_storage_quota_and_recovers_on_delet
     ));
 
     assert!(matches!(
-        runtime
+        services
+            .runtime
             .send(keeper_thread.id, Uuid::new_v4(), "blocked".into())
             .await,
         Err(RuntimeError::Storage(
@@ -756,17 +790,22 @@ async fn integrates_claimed_attachments_with_storage_quota_and_recovers_on_delet
         .join(heavy_thread.id.to_string());
     assert!(thread_attach_dir.is_dir());
 
-    runtime.delete_thread(heavy_thread.id).await.unwrap();
+    services
+        .runtime
+        .delete_thread(heavy_thread.id)
+        .await
+        .unwrap();
     assert!(!thread_attach_dir.exists());
 
-    let recovered = runtime.storage_quota_status().await.unwrap();
+    let recovered = services.runtime.storage_quota_status().await.unwrap();
     assert!(!recovered.read_only);
     assert!(recovered.used_bytes < limit);
     assert!(quota_rx.try_recv().is_ok());
 
-    // Staging and sending work immediately again without restarting the runtime.
-    let ok_stage = runtime
-        .stage_attachment(
+    // Staging and sending work immediately again without restarting the services.runtime.
+    let ok_stage = services
+        .attachments
+        .stage(
             keeper_thread.id.to_string(),
             None,
             StageAttachmentInput::Text {
@@ -778,7 +817,8 @@ async fn integrates_claimed_attachments_with_storage_quota_and_recovers_on_delet
         .await
         .unwrap();
     let recovered_turn = Uuid::new_v4();
-    runtime
+    services
+        .runtime
         .send_turn(
             keeper_thread.id,
             recovered_turn,
@@ -794,7 +834,7 @@ async fn integrates_claimed_attachments_with_storage_quota_and_recovers_on_delet
         .await
         .unwrap();
     assert_eq!(
-        wait_turn_terminal(&runtime, keeper_thread.id, recovered_turn).await,
+        wait_turn_terminal(&services.runtime, keeper_thread.id, recovered_turn).await,
         TurnStatus::Completed
     );
 }

@@ -13,10 +13,15 @@ use std::{
 };
 
 use minisign::{KeyPair, PublicKey, PublicKeyBox, SignatureBox};
-use pamu_agent_runtime::model::{
-    ActiveTurnSummary, DesktopUpdateErrorContext, DesktopUpdateInstallOutcome,
-    DesktopUpdatePackagingKind, DesktopUpdateState, DesktopUpdateStatus, PendingInteractionKind,
-    PendingInteractionSummary, RuntimeExitSummary, TurnStatus, UnsavedFileBufferSummary,
+use pamu_agent_runtime::{
+    model::{
+        ActiveTurnSummary, PendingInteractionKind, PendingInteractionSummary, RuntimeExitSummary,
+        TurnStatus, UnsavedFileBufferSummary,
+    },
+    updater::{
+        DesktopUpdateErrorContext, DesktopUpdateInstallOutcome, DesktopUpdatePackagingKind,
+        DesktopUpdateState, DesktopUpdateStatus,
+    },
 };
 use serde::Deserialize;
 use tauri::Url;

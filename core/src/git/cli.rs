@@ -1,13 +1,15 @@
 //! Local `git` CLI discovery, hardened subprocess execution, streaming bounded output capture,
 //! repository/worktree resolution, and path boundary enforcement.
 
+#[cfg(test)]
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::{
     collections::HashSet,
-    env, fs,
+    env,
     io::{ErrorKind, Read},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::OnceLock,
+    sync::{Mutex, OnceLock},
     thread,
     time::Duration,
 };
@@ -16,13 +18,16 @@ use pamu_provider_api::util::is_within_canonical_root;
 
 use crate::{
     RuntimeError,
-    workspace::identity_key_for_stored_path,
+    workspace::{GitHeadState, identity_key_for_stored_path, read_git_head_state},
     workspace_files::validate::{contains_git_metadata_relative, parse_safe_relative_path},
 };
 
-use super::types::{
-    GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitOperationInProgress,
-    GitUnavailableReason,
+use super::{
+    repo_cache::{RepoResolutionCache, is_cached_repository_valid},
+    types::{
+        GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitOperationInProgress,
+        GitUnavailableReason,
+    },
 };
 
 /// Environment variables inherited from parent shells or hooks that must be stripped from every child `git` invocation.
@@ -58,11 +63,14 @@ pub enum GitBinaryPolicy {
     Disabled,
 }
 
-/// Host `git` CLI runner configured with binary discovery policy and process guardrails.
-#[derive(Clone, Debug, Default)]
+/// Host `git` CLI runner configured with binary discovery policy, process guardrails, and bounded repo geometry caching.
+#[derive(Debug, Default)]
 pub(crate) struct GitCli {
     policy: GitBinaryPolicy,
     cached_binary: OnceLock<Option<PathBuf>>,
+    repo_cache: Mutex<RepoResolutionCache>,
+    #[cfg(test)]
+    rev_parse_count: AtomicU64,
 }
 
 /// Resolved repository geometry for a local workspace directory (including subdirectories and linked worktrees).
@@ -105,7 +113,16 @@ impl GitCli {
         Self {
             policy,
             cached_binary: OnceLock::new(),
+            repo_cache: Mutex::new(RepoResolutionCache::default()),
+            #[cfg(test)]
+            rev_parse_count: AtomicU64::new(0),
         }
+    }
+
+    /// Returns the number of `git rev-parse` invocations executed by this runner in tests.
+    #[cfg(test)]
+    pub(super) fn rev_parse_count(&self) -> u64 {
+        self.rev_parse_count.load(Ordering::Relaxed)
     }
 
     /// Resolves and caches the local `git` executable path, returning `None` when disabled or unavailable.
@@ -117,6 +134,8 @@ impl GitCli {
     }
 
     /// Resolves repository root, subdirectory prefix, `gitDir`, and `gitCommonDir` for `workspace_path`.
+    /// Validates cached geometries against the live enclosing `.git` directory without spawning `git`,
+    /// falling back to `git rev-parse` on cache miss or structural change (and never caching negative results).
     pub(crate) fn resolve_repository(
         &self,
         workspace_path: &Path,
@@ -133,6 +152,23 @@ impl GitCli {
             .filter(|path| path.is_dir())
             .ok_or(GitUnavailableReason::WorkspaceUnavailable)?;
 
+        let cached = self
+            .repo_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&canonical_ws);
+        if let Some(repo) = cached {
+            if is_cached_repository_valid(&canonical_ws, &repo) {
+                return Ok(repo);
+            }
+            self.repo_cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .remove(&canonical_ws);
+        }
+
+        #[cfg(test)]
+        self.rev_parse_count.fetch_add(1, Ordering::Relaxed);
         let output = self
             .run(
                 &canonical_ws,
@@ -158,52 +194,12 @@ impl GitCli {
             return Err(GitUnavailableReason::NotRepository);
         }
 
-        let stdout = output.stdout_lossy();
-        let lines: Vec<&str> = stdout.lines().collect();
-        let raw_root = lines.first().map(|line| line.trim()).unwrap_or("");
-        if raw_root.is_empty() {
-            return Err(GitUnavailableReason::NotRepository);
-        }
-
-        let repo_root =
-            dunce::canonicalize(Path::new(raw_root)).unwrap_or_else(|_| PathBuf::from(raw_root));
-        let repo_root_str = repo_root.to_string_lossy().into_owned();
-        let (_, repo_lock_key, _) = identity_key_for_stored_path(&repo_root_str);
-
-        let raw_prefix = lines.get(1).copied().unwrap_or("").trim();
-        let workspace_prefix = normalize_workspace_prefix(raw_prefix);
-
-        let raw_git_dir = lines.get(2).map(|line| line.trim()).unwrap_or("");
-        let git_dir_path = if raw_git_dir.is_empty() {
-            repo_root.join(".git")
-        } else {
-            PathBuf::from(raw_git_dir)
-        };
-        let git_dir = dunce::canonicalize(&git_dir_path).unwrap_or(git_dir_path);
-
-        // `git rev-parse --git-common-dir` returns a path relative to the command's cwd (`canonical_ws`), NOT `repo_root`.
-        let raw_common_dir = lines.get(3).map(|line| line.trim()).unwrap_or("");
-        let common_dir_path = if raw_common_dir.is_empty() {
-            git_dir.clone()
-        } else {
-            let candidate = Path::new(raw_common_dir);
-            if candidate.is_absolute() {
-                candidate.to_path_buf()
-            } else {
-                canonical_ws.join(candidate)
-            }
-        };
-        let git_common_dir = dunce::canonicalize(&common_dir_path).unwrap_or(common_dir_path);
-
-        Ok(ResolvedRepository {
-            workspace_path: canonical_ws,
-            repo_root,
-            repo_root_str,
-            repo_lock_key,
-            workspace_prefix,
-            git_dir,
-            git_common_dir,
-        })
+        let resolved = parse_rev_parse_repository(canonical_ws.clone(), &output.stdout_lossy())?;
+        self.repo_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(canonical_ws, resolved.clone());
+        Ok(resolved)
     }
 
     /// Executes one `git` subprocess with standardized env isolation, config guardrails, and bounded streaming capture.
@@ -618,32 +614,65 @@ pub(crate) fn detect_operation_in_progress(git_dir: &Path) -> Option<GitOperatio
     None
 }
 
+/// Parses the four-line `git rev-parse` output into a canonical `ResolvedRepository`.
+fn parse_rev_parse_repository(
+    canonical_ws: PathBuf,
+    stdout: &str,
+) -> Result<ResolvedRepository, GitUnavailableReason> {
+    let lines: Vec<&str> = stdout.lines().collect();
+    let raw_root = lines.first().map(|line| line.trim()).unwrap_or("");
+    if raw_root.is_empty() {
+        return Err(GitUnavailableReason::NotRepository);
+    }
+
+    let repo_root =
+        dunce::canonicalize(Path::new(raw_root)).unwrap_or_else(|_| PathBuf::from(raw_root));
+    let repo_root_str = repo_root.to_string_lossy().into_owned();
+    let (_, repo_lock_key, _) = identity_key_for_stored_path(&repo_root_str);
+
+    let raw_prefix = lines.get(1).copied().unwrap_or("").trim();
+    let workspace_prefix = normalize_workspace_prefix(raw_prefix);
+
+    let raw_git_dir = lines.get(2).map(|line| line.trim()).unwrap_or("");
+    let git_dir_path = if raw_git_dir.is_empty() {
+        repo_root.join(".git")
+    } else {
+        PathBuf::from(raw_git_dir)
+    };
+    let git_dir = dunce::canonicalize(&git_dir_path).unwrap_or(git_dir_path);
+
+    // `git rev-parse --git-common-dir` returns a path relative to the command's cwd (`canonical_ws`), NOT `repo_root`.
+    let raw_common_dir = lines.get(3).map(|line| line.trim()).unwrap_or("");
+    let common_dir_path = if raw_common_dir.is_empty() {
+        git_dir.clone()
+    } else {
+        let candidate = Path::new(raw_common_dir);
+        if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            canonical_ws.join(candidate)
+        }
+    };
+    let git_common_dir = dunce::canonicalize(&common_dir_path).unwrap_or(common_dir_path);
+
+    Ok(ResolvedRepository {
+        workspace_path: canonical_ws,
+        repo_root,
+        repo_root_str,
+        repo_lock_key,
+        workspace_prefix,
+        git_dir,
+        git_common_dir,
+    })
+}
+
 /// Reads current branch name and detached-HEAD state directly from `git_dir/HEAD` without spawning a subprocess.
 pub(crate) fn read_head_orientation(git_dir: &Path) -> (Option<String>, bool) {
-    let Ok(content) = fs::read_to_string(git_dir.join("HEAD")) else {
-        return (None, false);
-    };
-    let head = content.trim();
-    if head.is_empty() {
-        return (None, false);
+    match read_git_head_state(git_dir) {
+        GitHeadState::Branch(branch) => (Some(branch), false),
+        GitHeadState::Detached { .. } => (None, true),
+        GitHeadState::Unknown => (None, false),
     }
-    if let Some(branch) = head.strip_prefix("ref: refs/heads/") {
-        let cleaned = branch.trim();
-        if !cleaned.is_empty() {
-            return (Some(cleaned.to_string()), false);
-        }
-    }
-    if let Some(reference) = head.strip_prefix("ref:") {
-        let cleaned = reference.trim();
-        let short = cleaned.rsplit('/').next().unwrap_or(cleaned);
-        if !short.is_empty() {
-            return (Some(short.to_string()), false);
-        }
-    }
-    if head.len() >= 7 && head.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return (None, true);
-    }
-    (None, false)
 }
 
 /// Decodes a potentially mid-codepoint-truncated byte slice as valid UTF-8, dropping any trailing incomplete sequence.

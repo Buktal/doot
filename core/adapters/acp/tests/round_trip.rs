@@ -11,10 +11,11 @@ use std::{
 
 use pamu_adapter_acp::AcpAdapter;
 use pamu_agent_runtime::{
-    AgentRuntime,
+    AgentRuntime, RuntimeServices,
+    attachments::{StageAttachmentInput, StagedAttachment},
     model::{
-        CreateThread, InteractionReply, StageAttachmentInput, ThreadChange, TurnAttachmentDelivery,
-        TurnAttachmentMeta, TurnAttachmentSource, TurnInput, TurnItem,
+        CreateThread, InteractionReply, ThreadChange, TurnAttachmentDelivery, TurnAttachmentMeta,
+        TurnAttachmentSource, TurnInput, TurnItem,
     },
 };
 use pamu_provider_api::{
@@ -483,17 +484,18 @@ async fn acp_negotiates_image_capability_and_degrades_when_unsupported() {
     let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp.js");
     let folder = tempfile::tempdir().unwrap();
     let database = folder.path().join("runtime.sqlite3");
-    let runtime = AgentRuntime::open(
+    let services = RuntimeServices::open(
         &database,
         [Arc::new(AcpAdapter::generic()) as Arc<dyn ProviderAdapter>],
     )
     .unwrap();
+    let runtime = services.runtime;
     let limit = Duration::from_secs(25);
 
     let pdf_path = folder.path().join("doc.pdf");
     std::fs::write(&pdf_path, b"%PDF-1.4\n<< /Type /Page >>\n").unwrap();
 
-    let to_meta = |s: &pamu_agent_runtime::model::StagedAttachment| TurnAttachmentMeta {
+    let to_meta = |s: &StagedAttachment| TurnAttachmentMeta {
         id: s.id.clone(),
         file_name: s.file_name.clone(),
         mime_type: s.mime_type.clone(),
@@ -517,8 +519,9 @@ async fn acp_negotiates_image_capability_and_degrades_when_unsupported() {
         .await
         .unwrap()
         .id;
-    let s_img1 = runtime
-        .stage_attachment(
+    let s_img1 = services
+        .attachments
+        .stage(
             img_thread.to_string(),
             None,
             StageAttachmentInput::InlineBytes {
@@ -530,8 +533,9 @@ async fn acp_negotiates_image_capability_and_degrades_when_unsupported() {
         )
         .await
         .unwrap();
-    let s_pdf1 = runtime
-        .stage_attachment(
+    let s_pdf1 = services
+        .attachments
+        .stage(
             img_thread.to_string(),
             None,
             StageAttachmentInput::LocalFile {
@@ -599,8 +603,9 @@ async fn acp_negotiates_image_capability_and_degrades_when_unsupported() {
         .await
         .unwrap()
         .id;
-    let s_img2 = runtime
-        .stage_attachment(
+    let s_img2 = services
+        .attachments
+        .stage(
             no_img_thread.to_string(),
             None,
             StageAttachmentInput::InlineBytes {

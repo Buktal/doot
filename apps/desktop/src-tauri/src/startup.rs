@@ -16,7 +16,10 @@ pub use pamu_agent_runtime::host_contracts::UiFailure;
 use pamu_agent_runtime::host_contracts::{
     GIT_CHANGED_EVENT, STORAGE_QUOTA_EVENT, WORKSPACE_DIRS_CHANGED_EVENT,
 };
-use pamu_agent_runtime::{AgentRuntime, CommandFailureCode, diagnostics};
+use pamu_agent_runtime::{
+    AgentRuntime, CommandFailureCode, GitService, RuntimeServices, WorkspaceFilesService,
+    diagnostics,
+};
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, path::BaseDirectory,
 };
@@ -125,8 +128,8 @@ pub fn initialize(app: &AppHandle) {
         let result = open_storage(&app, run_id);
         let host = app.clone();
         let _ = app.run_on_main_thread(move || match result {
-            Ok((settings, secrets, resolver, runtime)) => {
-                create_main_window(&host, settings, secrets, resolver, runtime)
+            Ok((settings, secrets, resolver, services)) => {
+                create_main_window(&host, settings, secrets, resolver, services)
             }
             Err(summary) => {
                 fail_startup(
@@ -146,7 +149,7 @@ type OpenedStorage = (
     Arc<SettingsStore>,
     Arc<InstanceSecretStore>,
     Arc<DesktopInstanceResolver>,
-    AgentRuntime,
+    RuntimeServices,
 );
 
 // Opens desktop settings, restricted secret store, and session database, then writes the run marker while locked.
@@ -159,7 +162,7 @@ fn open_storage(app: &AppHandle, run_id: Uuid) -> Result<OpenedStorage, &'static
         .path()
         .resolve("providers/claude-bridge.mjs", BaseDirectory::Resource)
         .map_err(|_| "无法定位随安装包提供的 Provider 资源")?;
-    let (settings, secrets, resolver, runtime) = open_storage_at(&data, bridge)?;
+    let (settings, secrets, resolver, services) = open_storage_at(&data, bridge)?;
     crate::antigravity_auth::sweep_startup_temp_dirs(&data);
 
     match RunMarker::start(&data, run_id) {
@@ -171,7 +174,7 @@ fn open_storage(app: &AppHandle, run_id: Uuid) -> Result<OpenedStorage, &'static
         }
     }
     diagnostics::info(stage::STORAGE, "已打开用户设置与会话数据库");
-    Ok((settings, secrets, resolver, runtime))
+    Ok((settings, secrets, resolver, services))
 }
 
 // Inspects settings read-only, opens SQLite with a deferred instance resolver, and commits settings
@@ -189,7 +192,7 @@ fn open_storage_at(
         settings_slot.clone(),
         secrets.clone(),
     ));
-    let runtime = AgentRuntime::open_with_resolver(
+    let services = RuntimeServices::open_with_resolver(
         &data.join(DATABASE_FILE_NAME),
         builtin_adapters(bridge),
         resolver.clone(),
@@ -197,7 +200,7 @@ fn open_storage_at(
     .map_err(|error| error.summary())?;
     let settings = Arc::new(pending_settings.commit().map_err(|error| error.summary())?);
     let _ = settings_slot.set(settings.clone());
-    Ok((settings, secrets, resolver, runtime))
+    Ok((settings, secrets, resolver, services))
 }
 
 // Builds the configured main window with pre-paint theme, restored bounds, and platform chrome.
@@ -206,23 +209,27 @@ fn create_main_window(
     settings: Arc<SettingsStore>,
     secrets: Arc<InstanceSecretStore>,
     resolver: Arc<DesktopInstanceResolver>,
-    runtime: AgentRuntime,
+    services: RuntimeServices,
 ) {
     let initial = settings.current();
     let monitors = available_monitor_rects(app);
     let placement = resolve_window_placement(initial.window, &monitors);
-    spawn_storage_quota_forwarder(app.clone(), runtime.clone());
-    spawn_workspace_dirs_forwarder(app.clone(), runtime.clone());
-    spawn_git_changed_forwarder(app.clone(), runtime.clone());
+    spawn_storage_quota_forwarder(app.clone(), services.runtime.clone());
+    spawn_workspace_dirs_forwarder(app.clone(), services.workspace_files.clone());
+    spawn_git_changed_forwarder(app.clone(), services.git.clone());
     app.manage(CodexAuthWatcher::start(
         app.clone(),
         settings.clone(),
-        runtime.clone(),
+        services.runtime.clone(),
     ));
     app.manage(settings);
     app.manage(secrets);
     app.manage(resolver);
-    app.manage(runtime);
+    app.manage(services.runtime);
+    app.manage(services.terminals);
+    app.manage(services.git);
+    app.manage(services.workspace_files);
+    app.manage(services.attachments);
     app.manage(IpcSubscriptions::default());
     app.manage(TerminalSubscriptions::default());
     #[cfg(target_os = "macos")]
@@ -290,8 +297,8 @@ fn spawn_storage_quota_forwarder(app: AppHandle, runtime: AgentRuntime) {
 }
 
 // Forwards debounced expanded-directory filesystem change events to the primary WebView.
-fn spawn_workspace_dirs_forwarder(app: AppHandle, runtime: AgentRuntime) {
-    let mut receiver = runtime.subscribe_workspace_directories_changed();
+fn spawn_workspace_dirs_forwarder(app: AppHandle, workspace_files: WorkspaceFilesService) {
+    let mut receiver = workspace_files.subscribe_directories_changed();
     tauri::async_runtime::spawn(async move {
         loop {
             match receiver.recv().await {
@@ -306,8 +313,8 @@ fn spawn_workspace_dirs_forwarder(app: AppHandle, runtime: AgentRuntime) {
 }
 
 // Forwards debounced Git metadata change notifications to the primary WebView.
-fn spawn_git_changed_forwarder(app: AppHandle, runtime: AgentRuntime) {
-    let mut receiver = runtime.subscribe_git_changed();
+fn spawn_git_changed_forwarder(app: AppHandle, git: GitService) {
+    let mut receiver = git.subscribe_changed();
     tauri::async_runtime::spawn(async move {
         loop {
             match receiver.recv().await {

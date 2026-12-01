@@ -4,7 +4,7 @@
 use pamu_agent_runtime::{
     CommandFailureCode,
     diagnostics::stage,
-    model::{DesktopUpdateInstallOutcome, DesktopUpdateState},
+    updater::{DesktopUpdateInstallOutcome, DesktopUpdateState},
 };
 use tauri::Manager;
 

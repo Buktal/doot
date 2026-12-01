@@ -2,7 +2,7 @@
 
 use std::{fs, path::Path};
 
-use crate::model::{WorkspaceReference, WorkspaceReferenceIssue, WorkspaceReferenceKind};
+use pamu_provider_api::{WorkspaceReference, WorkspaceReferenceKind};
 
 use super::*;
 
@@ -413,7 +413,7 @@ fn preview_handles_emoji_boundary_and_invalid_utf8_bytes() {
     fs::write(root.join("emoji.txt"), &emoji_doc).unwrap();
 
     match preview::read_workspace_file_preview_with_limits(root, "emoji.txt", 16, 12).unwrap() {
-        crate::model::WorkspaceFilePreview::Text {
+        WorkspaceFilePreview::Text {
             content,
             truncated,
             byte_length,
@@ -429,7 +429,7 @@ fn preview_handles_emoji_boundary_and_invalid_utf8_bytes() {
     // Small file with invalid UTF-8 sequence (0xFF 0xFE) must be classified as Binary.
     fs::write(root.join("invalid.dat"), [0xff, 0xfe, 0x80]).unwrap();
     match preview::read_workspace_file_preview(root, "invalid.dat").unwrap() {
-        crate::model::WorkspaceFilePreview::Binary { byte_length, .. } => {
+        WorkspaceFilePreview::Binary { byte_length, .. } => {
             assert_eq!(byte_length, 3);
         }
         other => panic!("expected Binary preview for invalid UTF-8 file, got {other:?}"),

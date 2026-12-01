@@ -7,10 +7,10 @@ use tauri::State;
 use uuid::Uuid;
 
 use pamu_agent_runtime::{
-    AgentRuntime,
-    model::{
+    model::WorkspaceReference,
+    workspace_files::{
         WorkspaceDirectoryListing, WorkspaceFilePreview, WorkspaceFileSearchResponse,
-        WorkspaceFileWriteResult, WorkspaceReference, WorkspaceReferenceValidation,
+        WorkspaceFileWriteResult, WorkspaceFilesService, WorkspaceReferenceValidation,
         WriteWorkspaceFileRequest,
     },
 };
@@ -21,14 +21,14 @@ use crate::command_entry::{HostCommandError, HostResult, MainWindow};
 #[tauri::command]
 pub async fn agent_search_workspace_files(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    workspace_files: State<'_, WorkspaceFilesService>,
     workspace_path: PathBuf,
     query: String,
     force_rescan: Option<bool>,
     limit: Option<usize>,
 ) -> HostResult<WorkspaceFileSearchResponse> {
-    runtime
-        .search_workspace_files(workspace_path, query, force_rescan.unwrap_or(false), limit)
+    workspace_files
+        .search_files(workspace_path, query, force_rescan.unwrap_or(false), limit)
         .await
         .map_err(HostCommandError::from)
 }
@@ -37,12 +37,12 @@ pub async fn agent_search_workspace_files(
 #[tauri::command]
 pub async fn agent_validate_workspace_references(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    workspace_files: State<'_, WorkspaceFilesService>,
     workspace_path: PathBuf,
     references: Vec<WorkspaceReference>,
 ) -> HostResult<Vec<WorkspaceReferenceValidation>> {
-    runtime
-        .validate_workspace_references(workspace_path, references)
+    workspace_files
+        .validate_references(workspace_path, references)
         .await
         .map_err(HostCommandError::from)
 }
@@ -51,12 +51,12 @@ pub async fn agent_validate_workspace_references(
 #[tauri::command]
 pub async fn agent_list_workspace_directory(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    workspace_files: State<'_, WorkspaceFilesService>,
     workspace_id: Uuid,
     relative_dir: Option<String>,
 ) -> HostResult<WorkspaceDirectoryListing> {
-    runtime
-        .list_workspace_directory(workspace_id, relative_dir)
+    workspace_files
+        .list_directory(workspace_id, relative_dir)
         .await
         .map_err(HostCommandError::from)
 }
@@ -65,12 +65,12 @@ pub async fn agent_list_workspace_directory(
 #[tauri::command]
 pub async fn agent_read_workspace_file_preview(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    workspace_files: State<'_, WorkspaceFilesService>,
     workspace_id: Uuid,
     relative_path: String,
 ) -> HostResult<WorkspaceFilePreview> {
-    runtime
-        .read_workspace_file_preview(workspace_id, relative_path)
+    workspace_files
+        .read_file_preview(workspace_id, relative_path)
         .await
         .map_err(HostCommandError::from)
 }
@@ -79,11 +79,11 @@ pub async fn agent_read_workspace_file_preview(
 #[tauri::command]
 pub async fn agent_write_workspace_file(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    workspace_files: State<'_, WorkspaceFilesService>,
     request: WriteWorkspaceFileRequest,
 ) -> HostResult<WorkspaceFileWriteResult> {
-    runtime
-        .write_workspace_file(request)
+    workspace_files
+        .write_file(request)
         .await
         .map_err(HostCommandError::from)
 }
@@ -92,12 +92,12 @@ pub async fn agent_write_workspace_file(
 #[tauri::command]
 pub async fn agent_watch_workspace_directories(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    workspace_files: State<'_, WorkspaceFilesService>,
     workspace_id: Option<Uuid>,
     relative_dirs: Vec<String>,
 ) -> HostResult<()> {
-    runtime
-        .watch_workspace_directories(workspace_id, relative_dirs)
+    workspace_files
+        .watch_directories(workspace_id, relative_dirs)
         .await
         .map_err(HostCommandError::from)
 }

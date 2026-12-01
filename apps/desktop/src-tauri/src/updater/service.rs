@@ -11,9 +11,10 @@ use std::{
 use pamu_agent_runtime::{
     diagnostics::{self, stage},
     format_utc_iso8601_timestamp,
-    model::{
+    model::RuntimeExitSummary,
+    updater::{
         DesktopUpdateDownloadProgress, DesktopUpdateErrorContext, DesktopUpdateInstallOutcome,
-        DesktopUpdateState, DesktopUpdateStatus, RuntimeExitSummary,
+        DesktopUpdateState, DesktopUpdateStatus,
     },
 };
 use tokio::sync::Mutex as AsyncMutex;

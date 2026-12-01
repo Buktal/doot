@@ -7,11 +7,11 @@
 use std::{fs, path::Path, sync::Arc, time::Duration};
 
 use pamu_agent_runtime::{
-    AgentRuntime, CommandFailureCode, MAX_ACTIVE_TERMINALS_GLOBAL, MAX_TERMINALS_PER_WORKSPACE,
-    RuntimeError, RuntimeOptions, ScrollbackBuffer, TERMINAL_MAX_WRITE_BYTES,
+    CommandFailureCode, MAX_ACTIVE_TERMINALS_GLOBAL, MAX_TERMINALS_PER_WORKSPACE, RuntimeError,
+    RuntimeServices, RuntimeServicesOptions, ScrollbackBuffer, TERMINAL_MAX_WRITE_BYTES,
     TERMINAL_SCROLLBACK_MAX_BYTES, TERMINAL_SCROLLBACK_MAX_LINES,
     TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES, TerminalPolicy, TerminalSubscription,
-    model::{CreateTerminalInput, TerminalStatus, TerminalStreamEvent},
+    terminal::{CreateTerminalInput, TerminalStatus, TerminalStreamEvent},
 };
 use uuid::Uuid;
 
@@ -29,17 +29,17 @@ fn nl() -> &'static str {
     if cfg!(windows) { "\r\n" } else { "\n" }
 }
 
-/// Opens a fresh `AgentRuntime` backed by a temporary SQLite database with custom terminal policy.
-fn open_runtime(db_dir: &Path, terminal_policy: TerminalPolicy) -> AgentRuntime {
-    AgentRuntime::open_with_options(
+/// Opens a fresh `RuntimeServices` bundle backed by a temporary SQLite database with custom terminal policy.
+fn open_services(db_dir: &Path, terminal_policy: TerminalPolicy) -> RuntimeServices {
+    RuntimeServices::open_with_options(
         &db_dir.join("agent.sqlite3"),
         Vec::<Arc<dyn pamu_provider_api::ProviderAdapter>>::new(),
-        RuntimeOptions {
+        RuntimeServicesOptions {
             terminal: terminal_policy,
-            ..RuntimeOptions::default()
+            ..RuntimeServicesOptions::default()
         },
     )
-    .expect("runtime must open cleanly")
+    .expect("runtime services must open cleanly")
 }
 
 /// Drains live stream events from `sub` until `predicate` matches accumulated output or timeout expires.
@@ -155,15 +155,17 @@ async fn wait_until_pid_dead(pid: u32, timeout: Duration) {
 async fn real_pty_lifecycle_utf8_cjk_resize_exit_codes_stop_and_restart() {
     let db_dir = tempfile::tempdir().unwrap();
     let ws_dir = tempfile::tempdir().unwrap();
-    let runtime = open_runtime(db_dir.path(), TerminalPolicy::default());
-    let workspace = runtime
+    let services = open_services(db_dir.path(), TerminalPolicy::default());
+    let workspace = services
+        .runtime
         .register_workspace(ws_dir.path().to_path_buf())
         .await
         .unwrap();
 
     // 1. Create real PTY session in the registered workspace.
-    let created = runtime
-        .terminal_create(
+    let created = services
+        .terminals
+        .create(
             CreateTerminalInput {
                 workspace_id: workspace.id,
                 cwd: None,
@@ -182,14 +184,15 @@ async fn real_pty_lifecycle_utf8_cjk_resize_exit_codes_stop_and_restart() {
     assert_eq!(created.rows, 30);
 
     // 2. Attach and verify English + CJK UTF-8 echo (force UTF-8 codepage on Windows cmd.exe).
-    let mut sub = runtime.terminal_attach(created.terminal_id).unwrap();
+    let mut sub = services.terminals.attach(created.terminal_id).unwrap();
     let echo_cmd = if cfg!(windows) {
         format!("chcp 65001 >nul && echo PAMU_OK_中文测试{}", nl())
     } else {
         format!("echo PAMU_OK_中文测试{}", nl())
     };
-    runtime
-        .terminal_write(created.terminal_id, echo_cmd)
+    services
+        .terminals
+        .write(created.terminal_id, echo_cmd)
         .await
         .unwrap();
     let output =
@@ -200,59 +203,64 @@ async fn real_pty_lifecycle_utf8_cjk_resize_exit_codes_stop_and_restart() {
     );
 
     // 3. Resize PTY grid and verify persisted metadata.
-    let resized = runtime
-        .terminal_resize(created.terminal_id, 120, 40)
+    let resized = services
+        .terminals
+        .resize(created.terminal_id, 120, 40)
         .await
         .unwrap();
     assert_eq!(resized.cols, 120);
     assert_eq!(resized.rows, 40);
 
     // 4. Clean exit (exitCode = 0) preserves scrollback and reports exact code 0.
-    runtime
-        .terminal_write(created.terminal_id, format!("exit 0{}", nl()))
+    services
+        .terminals
+        .write(created.terminal_id, format!("exit 0{}", nl()))
         .await
         .unwrap();
     let (exit_code, _) = wait_for_exited(&mut sub, Duration::from_secs(10)).await;
     assert_eq!(exit_code, Some(0));
 
-    let reattached = runtime.terminal_attach(created.terminal_id).unwrap();
+    let reattached = services.terminals.attach(created.terminal_id).unwrap();
     assert_eq!(reattached.snapshot.session.status, TerminalStatus::Exited);
     assert_eq!(reattached.snapshot.session.exit_code, Some(0));
     assert!(reattached.snapshot.scrollback.contains("PAMU_OK_中文测试"));
     drop(reattached);
 
     // 5. Restart in place and verify non-zero exit code (42).
-    let restarted = runtime
-        .terminal_restart(created.terminal_id, None)
+    let restarted = services
+        .terminals
+        .restart(created.terminal_id, None)
         .await
         .unwrap();
     assert_eq!(restarted.status, TerminalStatus::Running);
     assert_eq!(restarted.exit_code, None);
     assert!(restarted.pid.is_some());
 
-    runtime
-        .terminal_write(created.terminal_id, format!("exit 42{}", nl()))
+    services
+        .terminals
+        .write(created.terminal_id, format!("exit 42{}", nl()))
         .await
         .unwrap();
     let (nonzero_code, _) = wait_for_exited(&mut sub, Duration::from_secs(10)).await;
     assert_eq!(nonzero_code, Some(42));
 
     // 6. Restart again, test explicit `stop()`, verify `Exited` state + `clear()`, then `close()`.
-    let _ = runtime
-        .terminal_restart(created.terminal_id, None)
+    let _ = services
+        .terminals
+        .restart(created.terminal_id, None)
         .await
         .unwrap();
-    let stopped = runtime.terminal_stop(created.terminal_id).await.unwrap();
+    let stopped = services.terminals.stop(created.terminal_id).await.unwrap();
     assert_eq!(stopped.status, TerminalStatus::Exited);
 
-    runtime.terminal_clear(created.terminal_id).unwrap();
-    let after_clear = runtime.terminal_attach(created.terminal_id).unwrap();
+    services.terminals.clear(created.terminal_id).unwrap();
+    let after_clear = services.terminals.attach(created.terminal_id).unwrap();
     assert!(after_clear.snapshot.scrollback.is_empty());
     drop(after_clear);
     drop(sub);
 
-    runtime.terminal_close(created.terminal_id).await.unwrap();
-    assert!(runtime.terminal_list(Some(workspace.id)).is_empty());
+    services.terminals.close(created.terminal_id).await.unwrap();
+    assert!(services.terminals.list(Some(workspace.id)).is_empty());
 }
 
 /// Verifies invalid/out-of-boundary `cwd`, missing workspace directories, invalid resize dimensions,
@@ -268,15 +276,17 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
     fs::create_dir_all(&dot_git).unwrap();
     fs::write(&plain_file, "hello").unwrap();
 
-    let runtime = open_runtime(db_dir.path(), TerminalPolicy::default());
-    let workspace = runtime
+    let services = open_services(db_dir.path(), TerminalPolicy::default());
+    let workspace = services
+        .runtime
         .register_workspace(ws_dir.path().to_path_buf())
         .await
         .unwrap();
 
     // Unregistered workspace ID fails cleanly.
-    let err = runtime
-        .terminal_create(
+    let err = services
+        .terminals
+        .create(
             CreateTerminalInput {
                 workspace_id: Uuid::new_v4(),
                 cwd: None,
@@ -303,8 +313,9 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
         "readme.txt",
         "does-not-exist",
     ] {
-        let result = runtime
-            .terminal_create(
+        let result = services
+            .terminals
+            .create(
                 CreateTerminalInput {
                     workspace_id: workspace.id,
                     cwd: Some(bad_cwd.into()),
@@ -323,8 +334,9 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
     }
 
     // Valid relative subdirectory succeeds and stays inside workspace boundary.
-    let ok_session = runtime
-        .terminal_create(
+    let ok_session = services
+        .terminals
+        .create(
             CreateTerminalInput {
                 workspace_id: workspace.id,
                 cwd: Some("sub".into()),
@@ -340,8 +352,9 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
     assert!(ok_session.cwd.ends_with("sub"));
 
     // Invalid resize rejected.
-    let bad_size = runtime
-        .terminal_resize(ok_session.terminal_id, 0, 24)
+    let bad_size = services
+        .terminals
+        .resize(ok_session.terminal_id, 0, 24)
         .await
         .unwrap_err();
     assert!(matches!(
@@ -350,8 +363,9 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
     ));
 
     // Write over 64 KiB rejected with structured error code.
-    let too_large = runtime
-        .terminal_write(
+    let too_large = services
+        .terminals
+        .write(
             ok_session.terminal_id,
             "a".repeat(TERMINAL_MAX_WRITE_BYTES + 1),
         )
@@ -363,8 +377,9 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
     ));
     assert_eq!(too_large.code(), CommandFailureCode::TerminalWriteTooLarge);
 
-    runtime
-        .terminal_close(ok_session.terminal_id)
+    services
+        .terminals
+        .close(ok_session.terminal_id)
         .await
         .unwrap();
 
@@ -372,14 +387,16 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
     let moved_dir = tempfile::tempdir().unwrap();
     let moved_path = moved_dir.path().join("vanished");
     fs::create_dir_all(&moved_path).unwrap();
-    let moved_ws = runtime
+    let moved_ws = services
+        .runtime
         .register_workspace(moved_path.clone())
         .await
         .unwrap();
     fs::remove_dir_all(&moved_path).unwrap();
 
-    let vanished_err = runtime
-        .terminal_create(
+    let vanished_err = services
+        .terminals
+        .create(
             CreateTerminalInput {
                 workspace_id: moved_ws.id,
                 cwd: None,
@@ -410,16 +427,17 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
     fs::create_dir_all(&dir2).unwrap();
     fs::create_dir_all(&dir3).unwrap();
 
-    let runtime = open_runtime(db_dir.path(), TerminalPolicy::default());
-    let ws1 = runtime.register_workspace(dir1).await.unwrap();
-    let ws2 = runtime.register_workspace(dir2).await.unwrap();
-    let ws3 = runtime.register_workspace(dir3).await.unwrap();
+    let services = open_services(db_dir.path(), TerminalPolicy::default());
+    let ws1 = services.runtime.register_workspace(dir1).await.unwrap();
+    let ws2 = services.runtime.register_workspace(dir2).await.unwrap();
+    let ws3 = services.runtime.register_workspace(dir3).await.unwrap();
 
     // Workspace 1: 4 succeed, 5th rejected without killing any existing tab.
     let mut ws1_ids = Vec::new();
     for _ in 0..MAX_TERMINALS_PER_WORKSPACE {
-        let info = runtime
-            .terminal_create(
+        let info = services
+            .terminals
+            .create(
                 CreateTerminalInput {
                     workspace_id: ws1.id,
                     cwd: None,
@@ -434,8 +452,9 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
             .unwrap();
         ws1_ids.push(info.terminal_id);
     }
-    let ws1_over = runtime
-        .terminal_create(
+    let ws1_over = services
+        .terminals
+        .create(
             CreateTerminalInput {
                 workspace_id: ws1.id,
                 cwd: None,
@@ -457,8 +476,9 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
         CommandFailureCode::TerminalWorkspaceLimitReached
     );
     assert_eq!(
-        runtime
-            .terminal_list(Some(ws1.id))
+        services
+            .terminals
+            .list(Some(ws1.id))
             .iter()
             .filter(|s| s.status == TerminalStatus::Running)
             .count(),
@@ -467,8 +487,9 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
 
     // Workspace 2: 4 more succeed (reaching global cap of 8 active PTYs).
     for _ in 0..MAX_TERMINALS_PER_WORKSPACE {
-        let _ = runtime
-            .terminal_create(
+        let _ = services
+            .terminals
+            .create(
                 CreateTerminalInput {
                     workspace_id: ws2.id,
                     cwd: None,
@@ -483,13 +504,14 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
             .unwrap();
     }
     assert_eq!(
-        runtime.terminal_list(None).len(),
+        services.terminals.list(None).len(),
         MAX_ACTIVE_TERMINALS_GLOBAL
     );
 
     // Workspace 3: 9th global active PTY rejected without disturbing the 8 running PTYs.
-    let global_over = runtime
-        .terminal_create(
+    let global_over = services
+        .terminals
+        .create(
             CreateTerminalInput {
                 workspace_id: ws3.id,
                 cwd: None,
@@ -511,8 +533,9 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
         CommandFailureCode::TerminalGlobalLimitReached
     );
     assert_eq!(
-        runtime
-            .terminal_list(None)
+        services
+            .terminals
+            .list(None)
             .iter()
             .filter(|s| s.status == TerminalStatus::Running)
             .count(),
@@ -520,9 +543,10 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
     );
 
     // Closing one terminal frees both its workspace and global slot immediately.
-    runtime.terminal_close(ws1_ids[0]).await.unwrap();
-    let replacement = runtime
-        .terminal_create(
+    services.terminals.close(ws1_ids[0]).await.unwrap();
+    let replacement = services
+        .terminals
+        .create(
             CreateTerminalInput {
                 workspace_id: ws3.id,
                 cwd: None,
@@ -537,8 +561,8 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
         .unwrap();
     assert_eq!(replacement.status, TerminalStatus::Running);
 
-    runtime.terminal_shutdown_all().await;
-    assert!(runtime.terminal_list(None).is_empty());
+    services.terminals.shutdown_all().await;
+    assert!(services.terminals.list(None).is_empty());
 }
 
 /// Verifies exact 10,000-line / 4 MiB scrollback boundaries with UTF-8/CSI/OSC safety AND real-PTY
@@ -575,14 +599,16 @@ async fn enforces_scrollback_bounds_and_real_pty_256kib_backpressure_resync() {
     // Part B: Real PTY flood exceeding 256 KiB triggers `ResyncRequired` on an unread slow subscriber.
     let db_dir = tempfile::tempdir().unwrap();
     let ws_dir = tempfile::tempdir().unwrap();
-    let runtime = open_runtime(db_dir.path(), TerminalPolicy::default());
-    let workspace = runtime
+    let services = open_services(db_dir.path(), TerminalPolicy::default());
+    let workspace = services
+        .runtime
         .register_workspace(ws_dir.path().to_path_buf())
         .await
         .unwrap();
 
-    let session = runtime
-        .terminal_create(
+    let session = services
+        .terminals
+        .create(
             CreateTerminalInput {
                 workspace_id: workspace.id,
                 cwd: None,
@@ -619,14 +645,15 @@ pump();
 "#,
     )
     .unwrap();
-    let mut slow_sub = runtime.terminal_attach(session.terminal_id).unwrap();
-    runtime
-        .terminal_write(session.terminal_id, format!("node flood.cjs{}", nl()))
+    let mut slow_sub = services.terminals.attach(session.terminal_id).unwrap();
+    services
+        .terminals
+        .write(session.terminal_id, format!("node flood.cjs{}", nl()))
         .await
         .unwrap();
 
     // Use a separate fast watcher to wait until the flood finishes printing its final marker.
-    let mut fast_sub = runtime.terminal_attach(session.terminal_id).unwrap();
+    let mut fast_sub = services.terminals.attach(session.terminal_id).unwrap();
     let fast_out =
         wait_for_output_contains(&mut fast_sub, "FLOOD_DONE_MARKER", Duration::from_secs(15)).await;
     assert!(fast_out.contains("FLOOD_DONE_MARKER"));
@@ -651,23 +678,24 @@ pump();
     );
 
     // Re-attaching recovers the latest bounded snapshot cleanly including the end marker.
-    let resynced = runtime.terminal_attach(session.terminal_id).unwrap();
+    let resynced = services.terminals.attach(session.terminal_id).unwrap();
     assert!(resynced.snapshot.scrollback.contains("FLOOD_DONE_MARKER"));
 
     drop(resynced);
     drop(fast_sub);
     drop(slow_sub);
-    runtime.terminal_shutdown_all().await;
+    services.terminals.shutdown_all().await;
 }
 
 /// Verifies OS process-tree reclamation leaves ZERO orphan shells or grandchildren on
-/// `terminal_stop`, `terminal_close`, and host exit (`runtime.shutdown()`).
+/// `terminal_stop`, `terminal_close`, and host exit (`services.runtime.shutdown()`).
 #[tokio::test]
 async fn reclaims_entire_pty_process_tree_on_stop_close_and_shutdown_all() {
     let db_dir = tempfile::tempdir().unwrap();
     let ws_dir = tempfile::tempdir().unwrap();
-    let runtime = open_runtime(db_dir.path(), TerminalPolicy::default());
-    let workspace = runtime
+    let services = open_services(db_dir.path(), TerminalPolicy::default());
+    let workspace = services
+        .runtime
         .register_workspace(ws_dir.path().to_path_buf())
         .await
         .unwrap();
@@ -688,8 +716,9 @@ setInterval(() => {}, 60000);
     .unwrap();
 
     // Case 1: `terminal_stop` reclaims both shell and grandchild process tree.
-    let s1 = runtime
-        .terminal_create(
+    let s1 = services
+        .terminals
+        .create(
             CreateTerminalInput {
                 workspace_id: workspace.id,
                 cwd: None,
@@ -704,8 +733,9 @@ setInterval(() => {}, 60000);
         .unwrap();
     let s1_pid = s1.pid.expect("shell pid");
     let pid1_file = ws_dir.path().join("grand1.pid");
-    runtime
-        .terminal_write(
+    services
+        .terminals
+        .write(
             s1.terminal_id,
             format!("node spawn_grandchild.cjs grand1.pid{}", nl()),
         )
@@ -714,15 +744,16 @@ setInterval(() => {}, 60000);
     let grand1_pid = wait_for_pid_file(&pid1_file, Duration::from_secs(10)).await;
     assert!(is_pid_alive(grand1_pid));
 
-    let stopped = runtime.terminal_stop(s1.terminal_id).await.unwrap();
+    let stopped = services.terminals.stop(s1.terminal_id).await.unwrap();
     assert_eq!(stopped.status, TerminalStatus::Exited);
     wait_until_pid_dead(s1_pid, Duration::from_secs(5)).await;
     wait_until_pid_dead(grand1_pid, Duration::from_secs(5)).await;
-    runtime.terminal_close(s1.terminal_id).await.unwrap();
+    services.terminals.close(s1.terminal_id).await.unwrap();
 
     // Case 2: `terminal_close` reclaims running shell and grandchild process tree.
-    let s2 = runtime
-        .terminal_create(
+    let s2 = services
+        .terminals
+        .create(
             CreateTerminalInput {
                 workspace_id: workspace.id,
                 cwd: None,
@@ -737,8 +768,9 @@ setInterval(() => {}, 60000);
         .unwrap();
     let s2_pid = s2.pid.expect("shell pid");
     let pid2_file = ws_dir.path().join("grand2.pid");
-    runtime
-        .terminal_write(
+    services
+        .terminals
+        .write(
             s2.terminal_id,
             format!("node spawn_grandchild.cjs grand2.pid{}", nl()),
         )
@@ -747,13 +779,14 @@ setInterval(() => {}, 60000);
     let grand2_pid = wait_for_pid_file(&pid2_file, Duration::from_secs(10)).await;
     assert!(is_pid_alive(grand2_pid));
 
-    runtime.terminal_close(s2.terminal_id).await.unwrap();
+    services.terminals.close(s2.terminal_id).await.unwrap();
     wait_until_pid_dead(s2_pid, Duration::from_secs(5)).await;
     wait_until_pid_dead(grand2_pid, Duration::from_secs(5)).await;
 
-    // Case 3: `runtime.shutdown()` (desktop host exit path) reclaims all active shells & grandchildren.
-    let s3 = runtime
-        .terminal_create(
+    // Case 3: `services.runtime.shutdown()` (desktop host exit path) reclaims all active shells & grandchildren.
+    let s3 = services
+        .terminals
+        .create(
             CreateTerminalInput {
                 workspace_id: workspace.id,
                 cwd: None,
@@ -768,8 +801,9 @@ setInterval(() => {}, 60000);
         .unwrap();
     let s3_pid = s3.pid.expect("shell pid");
     let pid3_file = ws_dir.path().join("grand3.pid");
-    runtime
-        .terminal_write(
+    services
+        .terminals
+        .write(
             s3.terminal_id,
             format!("node spawn_grandchild.cjs grand3.pid{}", nl()),
         )
@@ -778,7 +812,7 @@ setInterval(() => {}, 60000);
     let grand3_pid = wait_for_pid_file(&pid3_file, Duration::from_secs(10)).await;
     assert!(is_pid_alive(grand3_pid));
 
-    let outcome = runtime.shutdown().await;
+    let outcome = services.runtime.shutdown().await;
     assert!(outcome.graceful);
     wait_until_pid_dead(s3_pid, Duration::from_secs(5)).await;
     wait_until_pid_dead(grand3_pid, Duration::from_secs(5)).await;
@@ -870,14 +904,17 @@ async fn terminal_operations_are_not_blocked_by_active_agent_write_lease() {
         started_tx,
         release_rx: std::sync::Mutex::new(Some(release_rx)),
     });
-    let runtime = AgentRuntime::open(&db_dir.path().join("agent.sqlite3"), vec![provider]).unwrap();
-    let workspace = runtime
+    let services =
+        RuntimeServices::open(&db_dir.path().join("agent.sqlite3"), vec![provider]).unwrap();
+    let workspace = services
+        .runtime
         .register_workspace(ws_dir.path().to_path_buf())
         .await
         .unwrap();
 
     // Start a mutating Agent turn that holds the workspace write lease.
-    let thread = runtime
+    let thread = services
+        .runtime
         .create_thread(pamu_agent_runtime::model::CreateThread {
             workspace: ws_dir.path().to_path_buf(),
             provider: pamu_provider_api::ProviderSettings::new("terminal-lease-test"),
@@ -888,7 +925,8 @@ async fn terminal_operations_are_not_blocked_by_active_agent_write_lease() {
         })
         .await
         .unwrap();
-    runtime
+    services
+        .runtime
         .send(thread.id, Uuid::new_v4(), "hold write lease".into())
         .await
         .unwrap();
@@ -897,15 +935,17 @@ async fn terminal_operations_are_not_blocked_by_active_agent_write_lease() {
         .unwrap()
         .unwrap();
     assert!(
-        runtime
-            .is_workspace_write_lease_busy(workspace.id)
+        services
+            .git
+            .is_write_lease_busy(workspace.id)
             .await
             .unwrap()
     );
 
     // Manual terminal creation + command execution succeeds immediately without waiting on the write lease.
-    let session = runtime
-        .terminal_create(
+    let session = services
+        .terminals
+        .create(
             CreateTerminalInput {
                 workspace_id: workspace.id,
                 cwd: None,
@@ -918,9 +958,10 @@ async fn terminal_operations_are_not_blocked_by_active_agent_write_lease() {
         )
         .await
         .unwrap();
-    let mut sub = runtime.terminal_attach(session.terminal_id).unwrap();
-    runtime
-        .terminal_write(session.terminal_id, format!("echo FREE_FROM_LEASE{}", nl()))
+    let mut sub = services.terminals.attach(session.terminal_id).unwrap();
+    services
+        .terminals
+        .write(session.terminal_id, format!("echo FREE_FROM_LEASE{}", nl()))
         .await
         .unwrap();
     let output =
@@ -929,5 +970,5 @@ async fn terminal_operations_are_not_blocked_by_active_agent_write_lease() {
 
     drop(sub);
     let _ = release_tx.send(());
-    runtime.shutdown().await;
+    services.runtime.shutdown().await;
 }

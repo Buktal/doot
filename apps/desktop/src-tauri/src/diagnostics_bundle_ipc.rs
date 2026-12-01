@@ -17,7 +17,8 @@ use pamu_agent_runtime::{
     DiagnosticBundlePreview, DiagnosticProviderEnvSnapshot, DiagnosticProviderProbeSummary,
     DiagnosticProviderSnapshot, DiagnosticSettingsSnapshot,
     diagnostics::{self, stage},
-    model::{DesktopUpdatePackagingKind, ProviderDriverConfig, ProviderInstanceConfig},
+    model::{ProviderDriverConfig, ProviderInstanceConfig},
+    updater::DesktopUpdatePackagingKind,
 };
 use pamu_provider_api::{ProviderAuthStatus, ProviderStatus};
 use tauri::{AppHandle, Manager, State};

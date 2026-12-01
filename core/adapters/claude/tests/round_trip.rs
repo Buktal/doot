@@ -3,10 +3,11 @@ use std::{path::Path, sync::Arc, time::Duration};
 
 use pamu_adapter_claude::ClaudeAdapter;
 use pamu_agent_runtime::{
-    INTERRUPTED_BY_EXIT_REASON, RuntimeError,
+    INTERRUPTED_BY_EXIT_REASON, RuntimeError, RuntimeServices,
+    attachments::{StageAttachmentInput, StagedAttachment},
     model::{
-        CreateThread, Interaction, InteractionReply, StageAttachmentInput, ThreadChange,
-        TurnAttachmentDelivery, TurnAttachmentMeta, TurnAttachmentSource, TurnInput, TurnItem,
+        CreateThread, Interaction, InteractionReply, ThreadChange, TurnAttachmentDelivery,
+        TurnAttachmentMeta, TurnAttachmentSource, TurnInput, TurnItem,
     },
 };
 use pamu_provider_api::{
@@ -344,7 +345,8 @@ async fn claude_discovers_catalog_switches_model_effort_and_passes_slash_command
     let folder = tempfile::tempdir().unwrap();
     let database = folder.path().join("runtime.sqlite3");
     let adapter: Arc<dyn ProviderAdapter> = Arc::new(ClaudeAdapter::new(bridge));
-    let runtime = pamu_agent_runtime::AgentRuntime::open(&database, [adapter]).unwrap();
+    let services = RuntimeServices::open(&database, [adapter]).unwrap();
+    let runtime = services.runtime;
     let limit = Duration::from_secs(25);
     let settings = ProviderSettings {
         provider: "claude".into(),
@@ -453,7 +455,8 @@ async fn claude_delivers_inline_images_budgeted_pdfs_and_degrades_over_budget_pd
     let folder = tempfile::tempdir().unwrap();
     let database = folder.path().join("runtime.sqlite3");
     let adapter: Arc<dyn ProviderAdapter> = Arc::new(ClaudeAdapter::new(bridge));
-    let runtime = pamu_agent_runtime::AgentRuntime::open(&database, [adapter]).unwrap();
+    let services = RuntimeServices::open(&database, [adapter]).unwrap();
+    let runtime = services.runtime;
     let limit = Duration::from_secs(25);
 
     let thread = runtime
@@ -485,8 +488,9 @@ async fn claude_delivers_inline_images_budgeted_pdfs_and_degrades_over_budget_pd
     let note_txt = folder.path().join("notes.txt");
     std::fs::write(&note_txt, "hello notes").unwrap();
 
-    let staged_img = runtime
-        .stage_attachment(
+    let staged_img = services
+        .attachments
+        .stage(
             thread.to_string(),
             None,
             StageAttachmentInput::InlineBytes {
@@ -498,8 +502,9 @@ async fn claude_delivers_inline_images_budgeted_pdfs_and_degrades_over_budget_pd
         )
         .await
         .unwrap();
-    let staged_pdf = runtime
-        .stage_attachment(
+    let staged_pdf = services
+        .attachments
+        .stage(
             thread.to_string(),
             None,
             StageAttachmentInput::LocalFile {
@@ -509,8 +514,9 @@ async fn claude_delivers_inline_images_budgeted_pdfs_and_degrades_over_budget_pd
         )
         .await
         .unwrap();
-    let staged_txt = runtime
-        .stage_attachment(
+    let staged_txt = services
+        .attachments
+        .stage(
             thread.to_string(),
             None,
             StageAttachmentInput::LocalFile {
@@ -521,7 +527,7 @@ async fn claude_delivers_inline_images_budgeted_pdfs_and_degrades_over_budget_pd
         .await
         .unwrap();
 
-    let to_meta = |s: &pamu_agent_runtime::model::StagedAttachment| TurnAttachmentMeta {
+    let to_meta = |s: &StagedAttachment| TurnAttachmentMeta {
         id: s.id.clone(),
         file_name: s.file_name.clone(),
         mime_type: s.mime_type.clone(),
@@ -590,8 +596,9 @@ async fn claude_delivers_inline_images_budgeted_pdfs_and_degrades_over_budget_pd
     assert_eq!(blocks1[2]["mediaType"], "application/pdf");
 
     // Turn 2: 99-page PDF exceeds remaining 97-page session budget -> degrades cleanly to path-only.
-    let staged_big_pdf = runtime
-        .stage_attachment(
+    let staged_big_pdf = services
+        .attachments
+        .stage(
             thread.to_string(),
             None,
             StageAttachmentInput::LocalFile {

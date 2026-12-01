@@ -4,6 +4,8 @@
 mod directory;
 mod preview;
 mod search;
+mod service;
+mod types;
 pub(crate) mod validate;
 mod watcher;
 mod watcher_identity;
@@ -18,19 +20,23 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{
-    RuntimeError,
-    model::{
-        WorkspaceFileEntry, WorkspaceFileSearchResponse, WorkspaceReference,
-        WorkspaceReferenceValidation,
-    },
-};
+use pamu_provider_api::WorkspaceReference;
+
+use crate::RuntimeError;
 
 pub use self::{
     directory::WORKSPACE_DIR_MAX_ENTRIES,
     preview::{
         WORKSPACE_EDIT_MAX_BYTES, WORKSPACE_PREVIEW_MAX_BYTES,
         WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES,
+    },
+    service::WorkspaceFilesService,
+    types::{
+        WorkspaceDirectoriesChangedEvent, WorkspaceDirectoryEntry, WorkspaceDirectoryListing,
+        WorkspaceFileConflictDiskContent, WorkspaceFileEntry, WorkspaceFilePathChangeReason,
+        WorkspaceFilePreview, WorkspaceFileSearchResponse, WorkspaceFileWriteResult,
+        WorkspaceLineEnding, WorkspaceReferenceIssue, WorkspaceReferenceValidation,
+        WriteWorkspaceFileRequest,
     },
     watcher::MAX_WATCHED_DIRS,
 };

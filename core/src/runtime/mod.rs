@@ -2,22 +2,20 @@
 //! commands, history pagination, turn submission, interruption, interaction replies, export, and shutdown.
 
 mod catalog;
-mod composer_ops;
 mod connection;
 mod dispatch;
-mod git_ops;
+mod hooks;
 mod lifecycle;
 mod quota;
+mod services;
 mod state;
-mod terminal_ops;
 mod thread_ops;
-mod workspace_ops;
 mod write_lease;
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex as StdMutex},
     time::Duration,
 };
 
@@ -31,16 +29,19 @@ use crate::{
     RuntimeError,
     attachments::{AttachmentManager, PERIODIC_SWEEP_INTERVAL, STAGED_FILE_TTL, STAGED_PART_TTL},
     diagnostics,
-    export::{format_thread_json, format_thread_markdown, sanitize_export_file_name},
-    git::{GIT_EVENT_CAPACITY, GitBinaryPolicy, GitService},
+    export::{
+        ExportedThreadContent, ThreadExportFormat, format_thread_json, format_thread_markdown,
+        sanitize_export_file_name,
+    },
     model::*,
-    storage::{HistoryPagePolicy, SearchPolicy, Store, StoredWorkspace},
-    terminal::{TerminalManager, TerminalPolicy},
+    storage::{
+        HistoryPagePolicy, SearchPolicy, Store, StoredWorkspace, ThreadSearchQuery,
+        ThreadSearchResponse,
+    },
     time::now_epoch_millis,
     turn::live::{LiveTurnState, StreamingConfig},
     workspace::{canonicalize_local_workspace, inspect_workspace},
     workspace_files::{
-        WORKSPACE_DIR_EVENT_CAPACITY, WorkspaceDirectoryWatcher, WorkspaceFileIndexCache,
         validate_remote_workspace_references,
         validate_workspace_references as validate_workspace_references_sync,
     },
@@ -52,11 +53,13 @@ pub use self::catalog::{
 pub use self::connection::INTERRUPT_DEADLINE;
 pub use self::quota::{
     DEFAULT_HISTORY_QUOTA_BYTES, DEFAULT_WARNING_THRESHOLD_PERCENT, HISTORY_QUOTA_ENV_VAR,
-    StorageQuotaConfig,
+    StorageQuotaConfig, StorageQuotaLevel, StorageQuotaStatus,
 };
+pub use self::services::{RuntimeServices, RuntimeServicesOptions};
 use self::{
     catalog::ProviderCatalogCache,
     connection::stop_watchdog,
+    hooks::LifecycleHooks,
     quota::QUOTA_EVENT_CAPACITY,
     state::{RuntimeInner, State},
     write_lease::{LeaseAcquisition, WriteLeaseRegistry, lease_key_for_thread},
@@ -76,7 +79,7 @@ pub struct ShutdownOutcome {
     pub forced_turns: usize,
 }
 
-/// Configurable policies injected when opening `AgentRuntime`.
+/// Configurable conversation-core policies injected when opening `AgentRuntime`.
 /// Production hosts use `Default` (or `open` / `open_with_quota`); tests configure tighter limits
 /// through the same public seam without touching internal state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,8 +89,6 @@ pub struct RuntimeOptions {
     pub history_page: HistoryPagePolicy,
     pub search: SearchPolicy,
     pub catalog: CatalogCachePolicy,
-    pub git_binary: GitBinaryPolicy,
-    pub terminal: TerminalPolicy,
 }
 
 impl Default for RuntimeOptions {
@@ -99,8 +100,6 @@ impl Default for RuntimeOptions {
             history_page: HistoryPagePolicy::default(),
             search: SearchPolicy::default(),
             catalog: CatalogCachePolicy::default(),
-            git_binary: GitBinaryPolicy::Auto,
-            terminal: TerminalPolicy::default(),
         }
     }
 }
@@ -177,13 +176,6 @@ impl AgentRuntime {
         // Perform a non-fatal startup sweep of expired `.part` (>1h) and unclaimed staged (>24h) files.
         let _ = attachments.sweep_expired(STAGED_PART_TTL, STAGED_FILE_TTL);
         let (quota_events, _) = broadcast::channel(QUOTA_EVENT_CAPACITY);
-        let (workspace_dir_events, _) = broadcast::channel(WORKSPACE_DIR_EVENT_CAPACITY);
-        let workspace_dir_watcher = Arc::new(std::sync::Mutex::new(
-            WorkspaceDirectoryWatcher::new(workspace_dir_events.clone()),
-        ));
-        let (git_events, _) = broadcast::channel(GIT_EVENT_CAPACITY);
-        let git = GitService::new(options.git_binary, git_events.clone());
-        let terminals = TerminalManager::new(options.terminal);
         let providers = providers
             .into_iter()
             .map(|provider| (provider.description().id, provider))
@@ -195,15 +187,7 @@ impl AgentRuntime {
             streaming: options.streaming,
             attachments: attachments.clone(),
             quota_events: quota_events.clone(),
-            workspace_dir_events,
-            workspace_dir_watcher,
-            git_events,
-            git,
-            terminals,
-            workspace_file_index: Arc::new(std::sync::Mutex::new(
-                WorkspaceFileIndexCache::default(),
-            )),
-            workspace_file_locks: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            lifecycle_hooks: StdMutex::new(LifecycleHooks::default()),
             state: Mutex::new(State {
                 weak_inner: weak_inner.clone(),
                 store,
@@ -378,7 +362,7 @@ impl AgentRuntime {
             .await
             .store
             .remove_workspace(workspace_id)?;
-        self.inner.git.stop_watcher_if_watching(workspace_id).await;
+        self.run_workspace_removed_hooks(workspace_id).await;
         Ok(())
     }
 

@@ -10,8 +10,7 @@ use std::{
 };
 
 use pamu_agent_runtime::{
-    AgentRuntime, UPDATER_STATE_EVENT,
-    model::{DesktopUpdateState, RuntimeExitSummary},
+    AgentRuntime, UPDATER_STATE_EVENT, model::RuntimeExitSummary, updater::DesktopUpdateState,
 };
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::UpdaterExt;

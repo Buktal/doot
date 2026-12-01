@@ -49,28 +49,6 @@ pub(crate) struct PorcelainEntry {
     pub is_conflicted: bool,
 }
 
-/// Collects a full `GitStatusSnapshot` for a registered workspace directory.
-pub(crate) fn collect_status_snapshot(
-    cli: &GitCli,
-    workspace_id: Uuid,
-    workspace_path: &Path,
-    write_lease_busy: bool,
-) -> Result<GitStatusSnapshot, RuntimeError> {
-    let repo = match cli.resolve_repository(workspace_path) {
-        Ok(resolved) => resolved,
-        Err(reason) => {
-            return Ok(GitStatusSnapshot {
-                workspace_id,
-                summary: GitStatusSummary::unavailable(reason, write_lease_busy),
-                unstaged: Vec::new(),
-                staged: Vec::new(),
-            });
-        }
-    };
-
-    collect_status_for_resolved(cli, workspace_id, &repo, write_lease_busy)
-}
-
 /// Collects a full `GitStatusSnapshot` for an already-resolved repository.
 pub(crate) fn collect_status_for_resolved(
     cli: &GitCli,

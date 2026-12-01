@@ -5,7 +5,9 @@
 
 mod claim;
 pub(crate) mod encoding;
+mod service;
 mod staging;
+mod types;
 
 #[cfg(test)]
 mod tests;
@@ -25,7 +27,10 @@ use std::{
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use crate::{RuntimeError, model::AttachmentSweepReport};
+use crate::RuntimeError;
+
+pub use self::service::{AttachmentGateFuture, AttachmentService, AttachmentWriteGate};
+pub use self::types::{AttachmentSweepReport, StageAttachmentInput, StagedAttachment};
 
 use self::encoding::{
     detect_mime_type, encode_base64, is_native_inline_image, is_safe_attachment_id,

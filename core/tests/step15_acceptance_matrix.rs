@@ -8,7 +8,7 @@
 //! 3. High-volume real-PTY flood triggering 256 KiB slow-subscriber `ResyncRequired` resync while
 //!    proving concurrent Agent conversation timeline projection events remain completely unblocked.
 //! 4. Host 15-second exit watchdog reclamation (`reclaim_all_managed_processes`) killing live PTY
-//!    shells and grandchildren with zero orphans even if `runtime.shutdown()` is bypassed.
+//!    shells and grandchildren with zero orphans even if `services.runtime.shutdown()` is bypassed.
 
 mod common;
 
@@ -24,15 +24,15 @@ use std::{
 
 use pamu_adapter_support::process::reclaim_all_managed_processes;
 use pamu_agent_runtime::{
-    AgentRuntime, CommandFailureCode, MAX_ACTIVE_TERMINALS_GLOBAL, MAX_TERMINALS_PER_WORKSPACE,
-    RuntimeError, RuntimeOptions, ScrollbackBuffer, TERMINAL_MAX_WRITE_BYTES,
+    CommandFailureCode, MAX_ACTIVE_TERMINALS_GLOBAL, MAX_TERMINALS_PER_WORKSPACE, RuntimeError,
+    RuntimeServices, RuntimeServicesOptions, ScrollbackBuffer, TERMINAL_MAX_WRITE_BYTES,
     TERMINAL_SCROLLBACK_MAX_BYTES, TERMINAL_SCROLLBACK_MAX_LINES,
     TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES, TerminalPolicy, TerminalSubscription,
     model::{
-        CreateTerminalInput, ProviderAuthStatus, ProviderCapabilities, ProviderDescription,
-        ProviderSettings, ProviderStatus, TerminalStatus, TerminalStreamEvent, ThreadChange,
-        TurnStatus,
+        ProviderAuthStatus, ProviderCapabilities, ProviderDescription, ProviderSettings,
+        ProviderStatus, ThreadChange, TurnStatus,
     },
+    terminal::{CreateTerminalInput, TerminalStatus, TerminalStreamEvent},
 };
 use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
@@ -61,21 +61,21 @@ fn nl() -> &'static str {
     if cfg!(windows) { "\r\n" } else { "\n" }
 }
 
-/// Opens a fresh `AgentRuntime` backed by a temporary SQLite database with the given providers and policy.
-fn open_runtime(
+/// Opens a fresh `RuntimeServices` bundle backed by a temporary SQLite database with the given providers and policy.
+fn open_services(
     db_dir: &Path,
     providers: Vec<Arc<dyn ProviderAdapter>>,
     terminal: TerminalPolicy,
-) -> AgentRuntime {
-    AgentRuntime::open_with_options(
+) -> RuntimeServices {
+    RuntimeServices::open_with_options(
         &db_dir.join("agent.sqlite3"),
         providers,
-        RuntimeOptions {
+        RuntimeServicesOptions {
             terminal,
-            ..RuntimeOptions::default()
+            ..RuntimeServicesOptions::default()
         },
     )
-    .expect("runtime must open cleanly")
+    .expect("runtime services must open cleanly")
 }
 
 /// Builds a standard `CreateTerminalInput` targeting `workspace_id` using the deterministic test shell.
@@ -277,17 +277,18 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
     fs::create_dir_all(&dir2).unwrap();
     fs::create_dir_all(&dir3).unwrap();
 
-    let runtime = open_runtime(db_dir.path(), Vec::new(), TerminalPolicy::default());
-    let ws1 = runtime.register_workspace(dir1).await.unwrap();
-    let ws2 = runtime.register_workspace(dir2).await.unwrap();
-    let ws3 = runtime.register_workspace(dir3).await.unwrap();
+    let services = open_services(db_dir.path(), Vec::new(), TerminalPolicy::default());
+    let ws1 = services.runtime.register_workspace(dir1).await.unwrap();
+    let ws2 = services.runtime.register_workspace(dir2).await.unwrap();
+    let ws3 = services.runtime.register_workspace(dir3).await.unwrap();
 
     // Fill ws1 to exact limit (4) and verify stable sequential labels.
     let mut ws1_sessions = Vec::new();
     for _ in 0..MAX_TERMINALS_PER_WORKSPACE {
         ws1_sessions.push(
-            runtime
-                .terminal_create(shell_input(ws1.id), None)
+            services
+                .terminals
+                .create(shell_input(ws1.id), None)
                 .await
                 .unwrap(),
         );
@@ -301,8 +302,9 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
     );
 
     // Over workspace limit (5th tab) rejected without harming existing 4 running tabs.
-    let ws_over = runtime
-        .terminal_create(shell_input(ws1.id), None)
+    let ws_over = services
+        .terminals
+        .create(shell_input(ws1.id), None)
         .await
         .unwrap_err();
     assert!(matches!(
@@ -318,20 +320,22 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
     let mut ws2_sessions = Vec::new();
     for _ in 0..MAX_TERMINALS_PER_WORKSPACE {
         ws2_sessions.push(
-            runtime
-                .terminal_create(shell_input(ws2.id), None)
+            services
+                .terminals
+                .create(shell_input(ws2.id), None)
                 .await
                 .unwrap(),
         );
     }
     assert_eq!(
-        runtime.terminal_list(None).len(),
+        services.terminals.list(None).len(),
         MAX_ACTIVE_TERMINALS_GLOBAL
     );
 
     // Over global limit (9th active PTY) rejected cleanly without evicting existing 8.
-    let global_over = runtime
-        .terminal_create(shell_input(ws3.id), None)
+    let global_over = services
+        .terminals
+        .create(shell_input(ws3.id), None)
         .await
         .unwrap_err();
     assert!(matches!(
@@ -344,11 +348,13 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
     );
 
     // Exiting ws1[0] keeps ws1 at 4 tabs (workspace cap still full) while freeing 1 global active PTY slot.
-    let mut exit_sub = runtime
-        .terminal_attach(ws1_sessions[0].terminal_id)
+    let mut exit_sub = services
+        .terminals
+        .attach(ws1_sessions[0].terminal_id)
         .unwrap();
-    runtime
-        .terminal_write(ws1_sessions[0].terminal_id, format!("exit 0{}", nl()))
+    services
+        .terminals
+        .write(ws1_sessions[0].terminal_id, format!("exit 0{}", nl()))
         .await
         .unwrap();
     let (exit_code, _) = wait_for_exited(&mut exit_sub, Duration::from_secs(10)).await;
@@ -356,61 +362,68 @@ async fn four_class_concurrency_caps_exited_semantics_and_recovery() {
     drop(exit_sub);
 
     assert!(matches!(
-        runtime.terminal_create(shell_input(ws1.id), None).await,
+        services.terminals.create(shell_input(ws1.id), None).await,
         Err(RuntimeError::Terminal(
             pamu_agent_runtime::TerminalError::WorkspaceLimitReached
         ))
     ));
 
     // ws3 can now spawn a running PTY (global active returns to 8).
-    let ws3_session = runtime
-        .terminal_create(shell_input(ws3.id), None)
+    let ws3_session = services
+        .terminals
+        .create(shell_input(ws3.id), None)
         .await
         .unwrap();
     assert_eq!(ws3_session.status, TerminalStatus::Running);
 
     // Restarting exited ws1[0] while global active == 8 must be rejected without corrupting its Exited state.
-    let restart_over = runtime
-        .terminal_restart(ws1_sessions[0].terminal_id, None)
+    let restart_over = services
+        .terminals
+        .restart(ws1_sessions[0].terminal_id, None)
         .await
         .unwrap_err();
     assert!(matches!(
         restart_over,
         RuntimeError::Terminal(pamu_agent_runtime::TerminalError::GlobalLimitReached)
     ));
-    let preserved = runtime
-        .terminal_attach(ws1_sessions[0].terminal_id)
+    let preserved = services
+        .terminals
+        .attach(ws1_sessions[0].terminal_id)
         .unwrap();
     assert_eq!(preserved.snapshot.session.status, TerminalStatus::Exited);
     assert_eq!(preserved.snapshot.session.exit_code, Some(0));
     drop(preserved);
 
     // Closing one ws2 session frees a global slot -> restarting exited ws1[0] now succeeds!
-    runtime
-        .terminal_close(ws2_sessions[0].terminal_id)
+    services
+        .terminals
+        .close(ws2_sessions[0].terminal_id)
         .await
         .unwrap();
-    let restarted = runtime
-        .terminal_restart(ws1_sessions[0].terminal_id, None)
+    let restarted = services
+        .terminals
+        .restart(ws1_sessions[0].terminal_id, None)
         .await
         .unwrap();
     assert_eq!(restarted.status, TerminalStatus::Running);
     assert_eq!(restarted.exit_code, None);
 
     // Closing ws1[1] ("alpha 2") frees a workspace slot -> creating a new tab in ws1 recovers & reuses "alpha 2".
-    runtime
-        .terminal_close(ws1_sessions[1].terminal_id)
+    services
+        .terminals
+        .close(ws1_sessions[1].terminal_id)
         .await
         .unwrap();
-    let recovered = runtime
-        .terminal_create(shell_input(ws1.id), None)
+    let recovered = services
+        .terminals
+        .create(shell_input(ws1.id), None)
         .await
         .unwrap();
     assert_eq!(recovered.label, "alpha 2");
     assert_eq!(recovered.status, TerminalStatus::Running);
 
-    runtime.terminal_shutdown_all().await;
-    assert!(runtime.terminal_list(None).is_empty());
+    services.terminals.shutdown_all().await;
+    assert!(services.terminals.list(None).is_empty());
 }
 
 /// Verifies exact 10,000-line and exact 4 MiB scrollback boundaries with +1 line / +1 byte eviction
@@ -506,19 +519,22 @@ async fn four_class_scrollback_and_write_limits_with_cjk_ansi_replay_integrity()
     // 4. Real PTY exact 64 KiB write accepted vs 64 KiB + 1 byte rejected, and exited write rejected.
     let db_dir = tempfile::tempdir().unwrap();
     let ws_dir = tempfile::tempdir().unwrap();
-    let runtime = open_runtime(db_dir.path(), Vec::new(), TerminalPolicy::default());
-    let ws = runtime
+    let services = open_services(db_dir.path(), Vec::new(), TerminalPolicy::default());
+    let ws = services
+        .runtime
         .register_workspace(ws_dir.path().to_path_buf())
         .await
         .unwrap();
-    let session = runtime
-        .terminal_create(shell_input(ws.id), None)
+    let session = services
+        .terminals
+        .create(shell_input(ws.id), None)
         .await
         .unwrap();
 
     // 64 KiB + 1 byte rejected immediately at validation boundary.
-    let over_write = runtime
-        .terminal_write(
+    let over_write = services
+        .terminals
+        .write(
             session.terminal_id,
             "x".repeat(TERMINAL_MAX_WRITE_BYTES + 1),
         )
@@ -532,16 +548,18 @@ async fn four_class_scrollback_and_write_limits_with_cjk_ansi_replay_integrity()
 
     // Exact 64 KiB valid UTF-8 write is accepted by the validation boundary (non-blocking comment/spaces).
     let exact_payload = " ".repeat(TERMINAL_MAX_WRITE_BYTES);
-    runtime
-        .terminal_write(session.terminal_id, exact_payload)
+    services
+        .terminals
+        .write(session.terminal_id, exact_payload)
         .await
         .unwrap();
 
     // After stopping, writing to the exited session returns `TerminalNotRunning`.
-    let stopped = runtime.terminal_stop(session.terminal_id).await.unwrap();
+    let stopped = services.terminals.stop(session.terminal_id).await.unwrap();
     assert_eq!(stopped.status, TerminalStatus::Exited);
-    let after_stop_write = runtime
-        .terminal_write(session.terminal_id, format!("echo nope{}", nl()))
+    let after_stop_write = services
+        .terminals
+        .write(session.terminal_id, format!("echo nope{}", nl()))
         .await
         .unwrap_err();
     assert!(matches!(
@@ -549,26 +567,28 @@ async fn four_class_scrollback_and_write_limits_with_cjk_ansi_replay_integrity()
         RuntimeError::Terminal(pamu_agent_runtime::TerminalError::NotRunning)
     ));
 
-    runtime.terminal_shutdown_all().await;
+    services.terminals.shutdown_all().await;
 }
 
 /// Verifies that a sustained high-speed real-PTY flood triggering 256 KiB slow-subscriber backpressure
-/// resync NEVER blocks or drops live Agent conversation timeline projection events on the same runtime.
+/// resync NEVER blocks or drops live Agent conversation timeline projection events on the same services.runtime.
 #[tokio::test]
 async fn real_pty_flood_256kib_backpressure_isolates_agent_conversation_projection() {
     let _guard = process_registry_lock().read().await;
     let db_dir = tempfile::tempdir().unwrap();
     let ws_dir = tempfile::tempdir().unwrap();
     let provider: Arc<dyn ProviderAdapter> = Arc::new(StreamingConversationProvider);
-    let runtime = open_runtime(db_dir.path(), vec![provider], TerminalPolicy::default());
-    let ws = runtime
+    let services = open_services(db_dir.path(), vec![provider], TerminalPolicy::default());
+    let ws = services
+        .runtime
         .register_workspace(ws_dir.path().to_path_buf())
         .await
         .unwrap();
 
     // Set up an Agent thread and subscribe to its live conversation projection stream.
-    let thread_id = common::new_thread(&runtime, ws_dir.path(), "step15-flood-isolation").await;
-    let mut thread_sub = runtime.subscribe(thread_id).await.unwrap();
+    let thread_id =
+        common::new_thread(&services.runtime, ws_dir.path(), "step15-flood-isolation").await;
+    let mut thread_sub = services.runtime.subscribe(thread_id).await.unwrap();
 
     // Prepare a real PTY flood script emitting > 400 KiB of unique CJK + ANSI lines.
     let flood_js = ws_dir.path().join("flood_isolation.cjs");
@@ -593,17 +613,19 @@ pump();
     )
     .unwrap();
 
-    let session = runtime
-        .terminal_create(shell_input(ws.id), None)
+    let session = services
+        .terminals
+        .create(shell_input(ws.id), None)
         .await
         .unwrap();
-    let mut slow_sub = runtime.terminal_attach(session.terminal_id).unwrap();
-    let dropped_mid_flood = runtime.terminal_attach(session.terminal_id).unwrap();
-    let mut fast_sub = runtime.terminal_attach(session.terminal_id).unwrap();
+    let mut slow_sub = services.terminals.attach(session.terminal_id).unwrap();
+    let dropped_mid_flood = services.terminals.attach(session.terminal_id).unwrap();
+    let mut fast_sub = services.terminals.attach(session.terminal_id).unwrap();
 
     // Start the terminal flood AND immediately drop one subscriber mid-stream (Interrupted category).
-    runtime
-        .terminal_write(
+    services
+        .terminals
+        .write(
             session.terminal_id,
             format!("node flood_isolation.cjs{}", nl()),
         )
@@ -625,7 +647,8 @@ pump();
     // WHILE the PTY is actively flooding output and overflowing `slow_sub`, run an Agent turn and
     // verify its contiguous timeline projection stream completes promptly without blocking!
     let turn_id = Uuid::new_v4();
-    runtime
+    services
+        .runtime
         .send(thread_id, turn_id, "verify conversation isolation".into())
         .await
         .unwrap();
@@ -660,7 +683,7 @@ pump();
         "conversation timeline must stream items during PTY flood"
     );
     assert_eq!(
-        common::wait_turn_terminal(&runtime, thread_id, turn_id).await,
+        common::wait_turn_terminal(&services.runtime, thread_id, turn_id).await,
         TurnStatus::Completed
     );
 
@@ -689,7 +712,7 @@ pump();
         "slow subscriber must observe ResyncRequired under flood"
     );
 
-    let resynced = runtime.terminal_attach(session.terminal_id).unwrap();
+    let resynced = services.terminals.attach(session.terminal_id).unwrap();
     assert!(
         resynced
             .snapshot
@@ -701,7 +724,7 @@ pump();
     drop(resynced);
     drop(slow_sub);
     drop(thread_sub);
-    runtime.shutdown().await;
+    services.runtime.shutdown().await;
 }
 
 /// Simulates the desktop host's 15-second exit watchdog path (`exit.rs` calling
@@ -712,8 +735,9 @@ async fn watchdog_reclamation_reclaims_pty_shell_and_grandchild_without_runtime_
     let _guard = process_registry_lock().write().await;
     let db_dir = tempfile::tempdir().unwrap();
     let ws_dir = tempfile::tempdir().unwrap();
-    let runtime = open_runtime(db_dir.path(), Vec::new(), TerminalPolicy::default());
-    let ws = runtime
+    let services = open_services(db_dir.path(), Vec::new(), TerminalPolicy::default());
+    let ws = services
+        .runtime
         .register_workspace(ws_dir.path().to_path_buf())
         .await
         .unwrap();
@@ -732,14 +756,16 @@ setInterval(() => {}, 60000);
     )
     .unwrap();
 
-    let session = runtime
-        .terminal_create(shell_input(ws.id), None)
+    let session = services
+        .terminals
+        .create(shell_input(ws.id), None)
         .await
         .unwrap();
     let shell_pid = session.pid.expect("spawned shell must expose pid");
     let pid_file = ws_dir.path().join("watchdog.pid");
-    runtime
-        .terminal_write(
+    services
+        .terminals
+        .write(
             session.terminal_id,
             format!("node watchdog_grandchild.cjs watchdog.pid{}", nl()),
         )
@@ -751,7 +777,7 @@ setInterval(() => {}, 60000);
     assert!(is_pid_alive(grandchild_pid));
 
     // Trigger the exact global process-tree reclamation helper invoked by the 15-second exit watchdog
-    // in `apps/desktop/src-tauri/src/exit.rs` without calling `runtime.shutdown()` first.
+    // in `apps/desktop/src-tauri/src/exit.rs` without calling `services.runtime.shutdown()` first.
     let reclaimed = reclaim_all_managed_processes();
     assert!(
         reclaimed >= 1,
@@ -761,5 +787,5 @@ setInterval(() => {}, 60000);
     wait_until_pid_dead(grandchild_pid, Duration::from_secs(5)).await;
 
     // Subsequent runtime cleanup remains completely safe and idempotent.
-    runtime.terminal_shutdown_all().await;
+    services.terminals.shutdown_all().await;
 }

@@ -13,11 +13,11 @@ use std::{
 };
 
 use pamu_agent_runtime::{
-    AgentRuntime, MAX_THREAD_TITLE_CHARS, RuntimeError, ThreadSubscription,
+    AgentRuntime, MAX_THREAD_TITLE_CHARS, RuntimeError, ThreadSearchQuery, ThreadSubscription,
     model::{
         ArchivedThreadSort, ArchivedThreadsQuery, Interaction, InteractionOption,
         InteractionRequest, ProviderAuthStatus, ProviderCapabilities, ProviderDescription,
-        ProviderSettings, ProviderStatus, ThreadChange, ThreadEvent, ThreadSearchQuery, TurnStatus,
+        ProviderSettings, ProviderStatus, ThreadChange, ThreadEvent, TurnStatus,
     },
 };
 use pamu_provider_api::{

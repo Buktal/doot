@@ -10,17 +10,16 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use pamu_provider_api::util::is_within_canonical_root;
-
-use crate::{
-    RuntimeError,
-    model::{
-        WorkspaceFilePathChangeReason, WorkspaceReference, WorkspaceReferenceIssue,
-        WorkspaceReferenceKind, WorkspaceReferenceValidation,
-    },
+use pamu_provider_api::{
+    WorkspaceReference, WorkspaceReferenceKind, util::is_within_canonical_root,
 };
 
-use super::canonicalize_workspace_root;
+use crate::RuntimeError;
+
+use super::{
+    WorkspaceFilePathChangeReason, WorkspaceReferenceIssue, WorkspaceReferenceValidation,
+    canonicalize_workspace_root,
+};
 
 /// Maximum symlink indirection hops inspected when diagnosing a broken or cyclic symlink.
 const MAX_SYMLINK_DIAGNOSTIC_HOPS: usize = 40;

@@ -17,7 +17,8 @@ use std::{
 use common::{next_change, wait_turn_terminal};
 use pamu_agent_runtime::{
     AgentRuntime, RuntimeError,
-    model::{CreateThread, ThreadChange, ThreadExportFormat, TurnStatus},
+    export::ThreadExportFormat,
+    model::{CreateThread, ThreadChange, TurnStatus},
 };
 use pamu_provider_api::{
     ClaudeInstanceConfig, ModelInfo, ProviderAccentColor, ProviderAdapter, ProviderAuthStatus,

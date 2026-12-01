@@ -86,14 +86,10 @@ impl AgentRuntime {
         }
     }
 
-    /// Stops accepting new work, closes pending interactions, waits up to `RUNTIME_SHUTDOWN_DEADLINE`
-    /// for active sessions to exit cleanly, and forcefully settles any remaining turns on timeout.
+    /// Stops accepting new work, drains queued turns and pending interactions, runs registered
+    /// sibling shutdown hooks, waits up to `RUNTIME_SHUTDOWN_DEADLINE` for active sessions to exit
+    /// cleanly, and forcefully settles any remaining turns on timeout.
     pub async fn shutdown(&self) -> ShutdownOutcome {
-        if let Ok(mut watcher) = self.inner.workspace_dir_watcher.lock() {
-            watcher.clear();
-        }
-        self.inner.git.stop_watcher().await;
-        self.inner.terminals.shutdown_all().await;
         let connections = {
             let mut state = self.inner.state.lock().await;
             state.shutting_down = true;
@@ -121,6 +117,9 @@ impl AgentRuntime {
                 .map(|connection| (connection.commands.clone(), connection.closed.clone()))
                 .collect::<Vec<_>>()
         };
+
+        // Run sibling shutdown hooks after `shutting_down = true` so no new mutations or watches can slip in.
+        self.run_shutdown_hooks().await;
 
         let graceful = tokio::time::timeout(RUNTIME_SHUTDOWN_DEADLINE, async {
             let mut handles = Vec::with_capacity(connections.len());

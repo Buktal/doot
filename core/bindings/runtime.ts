@@ -118,7 +118,7 @@ export type GitBranchListResult = { available: boolean, reason: GitUnavailableRe
 export type GitBranchMutationKind = "ok" | "tracked_changes_would_be_overwritten" | "untracked_changes_would_be_overwritten" | "conflicts_present" | "operation_in_progress" | "branch_already_exists" | "target_branch_not_found" | "branch_in_other_worktree" | "invalid_branch_name" | "write_lease_busy" | "error";
 
 /**
- * Structured result returned by `git_switch_branch` and `git_create_branch`, including conflict paths.
+ * Structured result returned by `GitService::switch_branch` and `GitService::create_branch`, including conflict paths.
  */
 export type GitBranchMutationResult = { ok: boolean, kind: GitBranchMutationKind, branchName: string | null, created: boolean, didChange: boolean, affectedPaths: Array<string>, message: string | null, detail: string | null, summary: GitStatusSummary, };
 
@@ -158,7 +158,7 @@ export type GitDiffResult = { path: string, scope: GitDiffScope, patch: string, 
 export type GitDiffScope = "unstaged" | "staged";
 
 /**
- * Metadata for one local Git branch returned by `git_list_branches`.
+ * Metadata for one local Git branch returned by `GitService::list_branches`.
  */
 export type GitLocalBranch = { name: string, isCurrent: boolean, headOid: string | null, lastCommitTimestamp: number | null, };
 
@@ -392,7 +392,7 @@ export type WorkspaceFilePathChangeReason = "deleted" | "replaced_by_directory" 
 export type WorkspaceFilePreview = { "kind": "text", relativePath: string, content: string, byteLength: number, lineCount: number, truncated: boolean, limitBytes: number, extension: string | null, revision: string | null, modifiedUnixMs: number | null, hasUtf8Bom: boolean, lineEnding: WorkspaceLineEnding, } | { "kind": "image", relativePath: string, mimeType: string, byteLength: number, dataBase64: string, } | { "kind": "too_large_image", relativePath: string, mimeType: string, byteLength: number, limitBytes: number, } | { "kind": "binary", relativePath: string, byteLength: number, extension: string | null, mimeType: string | null, };
 
 /**
- * Bounded response returned by `AgentRuntime::search_workspace_files`.
+ * Bounded response returned by `WorkspaceFilesService::search_files`.
  */
 export type WorkspaceFileSearchResponse = { query: string, entries: Array<WorkspaceFileEntry>, truncated: boolean, rescanned: boolean, };
 

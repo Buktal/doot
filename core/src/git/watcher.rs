@@ -42,7 +42,7 @@ impl Drop for ActiveGitWatch {
     }
 }
 
-/// Manages the single active workspace Git metadata watcher inside `AgentRuntime`.
+/// Manages the single active workspace Git metadata watcher inside `GitService`.
 pub(crate) struct GitMetadataWatcher {
     active: Mutex<Option<ActiveGitWatch>>,
     revision: Arc<AtomicU64>,
@@ -50,7 +50,7 @@ pub(crate) struct GitMetadataWatcher {
 }
 
 impl GitMetadataWatcher {
-    /// Creates an idle watcher wired to the runtime's `GitChangedEvent` broadcast channel.
+    /// Creates an idle watcher wired to `GitService`'s `GitChangedEvent` broadcast channel.
     pub(crate) fn new(events_tx: broadcast::Sender<GitChangedEvent>) -> Self {
         Self {
             active: Mutex::new(None),

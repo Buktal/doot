@@ -20,23 +20,20 @@ use uuid::Uuid;
 use crate::{
     RuntimeError,
     attachments::AttachmentManager,
-    git::GitService,
     model::{
-        FailureDetail, GitChangedEvent, InteractionRequest, ReconciledTurn, StorageQuotaStatus,
-        Thread, ThreadChange, ThreadEvent, ThreadSnapshot, TurnQueueSummary, TurnStatus,
-        WorkspaceDirectoriesChangedEvent,
+        FailureDetail, InteractionRequest, ReconciledTurn, Thread, ThreadChange, ThreadEvent,
+        ThreadSnapshot, TurnQueueSummary, TurnStatus,
     },
     storage::{HistoryPagePolicy, SearchPolicy, Store, TurnCheckpoint},
-    terminal::TerminalManager,
     time::now_epoch_millis,
     turn::live::{LiveTurnState, StreamingConfig},
-    workspace_files::{WorkspaceDirectoryWatcher, WorkspaceFileIndexCache},
 };
 
 use super::{
     catalog::ProviderCatalogCache,
     connection::{ConnectionTask, run_connection, teardown_provider_connection},
-    quota::StorageQuotaConfig,
+    hooks::LifecycleHooks,
+    quota::{StorageQuotaConfig, StorageQuotaStatus},
     write_lease::{QueuePositionUpdate, WriteLeaseRegistry},
 };
 
@@ -48,13 +45,7 @@ pub(super) struct RuntimeInner {
     pub streaming: StreamingConfig,
     pub attachments: AttachmentManager,
     pub quota_events: broadcast::Sender<StorageQuotaStatus>,
-    pub workspace_dir_events: broadcast::Sender<WorkspaceDirectoriesChangedEvent>,
-    pub workspace_dir_watcher: Arc<StdMutex<WorkspaceDirectoryWatcher>>,
-    pub git_events: broadcast::Sender<GitChangedEvent>,
-    pub git: GitService,
-    pub terminals: TerminalManager,
-    pub workspace_file_index: Arc<StdMutex<WorkspaceFileIndexCache>>,
-    pub workspace_file_locks: Arc<StdMutex<HashMap<PathBuf, Weak<StdMutex<()>>>>>,
+    pub lifecycle_hooks: StdMutex<LifecycleHooks>,
     pub state: Mutex<State>,
 }
 

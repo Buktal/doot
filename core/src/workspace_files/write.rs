@@ -17,15 +17,12 @@ use uuid::Uuid;
 use crate::{
     RuntimeError,
     fs_atomic::{DEFAULT_RENAME_RETRY_DELAYS_MS, rename_with_retry_fn},
-    model::{
-        WorkspaceFileConflictDiskContent, WorkspaceFilePathChangeReason, WorkspaceFileWriteResult,
-        WorkspaceLineEnding, WriteWorkspaceFileRequest,
-    },
     time::now_epoch_millis,
 };
 
 use super::{
-    canonicalize_workspace_root,
+    WorkspaceFileConflictDiskContent, WorkspaceFilePathChangeReason, WorkspaceFileWriteResult,
+    WorkspaceLineEnding, WriteWorkspaceFileRequest, canonicalize_workspace_root,
     preview::{
         UTF8_BOM_BYTES, WORKSPACE_EDIT_MAX_BYTES, detect_line_ending, format_sha256_digest,
         metadata_modified_unix_ms, sha256_hex,

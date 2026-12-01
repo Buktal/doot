@@ -7,18 +7,16 @@ use std::collections::HashMap;
 use rusqlite::{OptionalExtension, Row, params};
 use uuid::Uuid;
 
-use crate::{
-    RuntimeError,
-    model::{
-        ThreadSearchHit, ThreadSearchMatchKind, ThreadSearchMode, ThreadSearchQuery,
-        ThreadSearchResponse,
-    },
-};
+use crate::RuntimeError;
 
 use super::{
     Store, THREAD_TITLE_SQL,
     search_index::{
         DOC_KIND_ASSISTANT, DOC_KIND_PROMPT, DOC_KIND_TITLE, extract_assistant_text_for_turn,
+    },
+    search_types::{
+        ThreadSearchHit, ThreadSearchMatchKind, ThreadSearchMode, ThreadSearchQuery,
+        ThreadSearchResponse,
     },
 };
 

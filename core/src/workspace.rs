@@ -18,6 +18,14 @@ pub(crate) struct CanonicalWorkspace {
     pub name: String,
 }
 
+/// Parsed Git `HEAD` orientation shared by workspace probing and Git metadata watchers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum GitHeadState {
+    Branch(String),
+    Detached { short_oid: String },
+    Unknown,
+}
+
 /// Live read-only filesystem and Git metadata probed for a stored workspace path.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct WorkspaceProbe {
@@ -90,7 +98,7 @@ pub(crate) fn inspect_workspace(path: &Path) -> WorkspaceProbe {
 }
 
 /// Normalizes a canonical UTF-8 path into a case-aware deduplication key for the host platform.
-fn normalize_identity_key(path: &str) -> String {
+pub(crate) fn normalize_identity_key(path: &str) -> String {
     let trimmed = trim_trailing_separators(path);
     #[cfg(windows)]
     {
@@ -131,12 +139,12 @@ fn trim_trailing_separators(path: &str) -> &str {
     }
 }
 
-/// Walks parent directories to locate the enclosing `.git` directory or linked worktree `gitdir`.
-fn find_git_dir(start: &Path) -> Option<PathBuf> {
+/// Walks parent directories to locate the canonical enclosing `.git` directory or linked worktree `gitdir`.
+pub(crate) fn find_git_dir(start: &Path) -> Option<PathBuf> {
     for ancestor in start.ancestors() {
         let dot_git = ancestor.join(".git");
         if dot_git.is_dir() {
-            return Some(dot_git);
+            return Some(dunce::canonicalize(&dot_git).unwrap_or(dot_git));
         }
         if dot_git.is_file() {
             let content = fs::read_to_string(&dot_git).ok()?;
@@ -154,33 +162,54 @@ fn find_git_dir(start: &Path) -> Option<PathBuf> {
                 ancestor.join(target_path)
             };
             if resolved.is_dir() {
-                return Some(resolved);
+                return Some(dunce::canonicalize(&resolved).unwrap_or(resolved));
             }
+            // Stop at a broken `.git` file just like `git rev-parse` instead of climbing to an outer parent repo.
+            return None;
         }
     }
     None
 }
 
-/// Reads a Git `HEAD` file into a branch name or short detached commit SHA.
-fn read_git_head_label(git_dir: &Path) -> Option<String> {
-    let content = fs::read_to_string(git_dir.join("HEAD")).ok()?;
+/// Parses a Git `HEAD` file without spawning a subprocess into a branch name, detached commit OID, or unknown state.
+pub(crate) fn read_git_head_state(git_dir: &Path) -> GitHeadState {
+    let Ok(content) = fs::read_to_string(git_dir.join("HEAD")) else {
+        return GitHeadState::Unknown;
+    };
     let head = content.trim();
     if head.is_empty() {
-        return None;
+        return GitHeadState::Unknown;
     }
     if let Some(branch) = head.strip_prefix("ref: refs/heads/") {
         let cleaned = branch.trim();
-        return (!cleaned.is_empty()).then(|| cleaned.to_string());
+        if !cleaned.is_empty() {
+            return GitHeadState::Branch(cleaned.to_string());
+        }
+        return GitHeadState::Unknown;
     }
     if let Some(reference) = head.strip_prefix("ref:") {
         let cleaned = reference.trim();
         let short = cleaned.rsplit('/').next().unwrap_or(cleaned);
-        return (!short.is_empty()).then(|| short.to_string());
+        if !short.is_empty() {
+            return GitHeadState::Branch(short.to_string());
+        }
+        return GitHeadState::Unknown;
     }
     if head.len() >= 7 && head.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Some(head[..7].to_string());
+        return GitHeadState::Detached {
+            short_oid: head[..7].to_string(),
+        };
     }
-    None
+    GitHeadState::Unknown
+}
+
+/// Reads a Git `HEAD` file into a branch name or short detached commit SHA.
+fn read_git_head_label(git_dir: &Path) -> Option<String> {
+    match read_git_head_state(git_dir) {
+        GitHeadState::Branch(branch) => Some(branch),
+        GitHeadState::Detached { short_oid } => Some(short_oid),
+        GitHeadState::Unknown => None,
+    }
 }
 
 #[cfg(test)]

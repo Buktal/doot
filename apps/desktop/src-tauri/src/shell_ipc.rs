@@ -7,8 +7,8 @@ pub use pamu_agent_runtime::host_contracts::{
     DesktopSettingsPatch, HostInfo, HostPlatform, ProviderDefaultsPatch, ProviderPathPatch,
 };
 use pamu_agent_runtime::{
-    AgentRuntime, CommandFailureCode, diagnostics::stage, model::TerminalShellInfo,
-    normalize_terminal_shell_input, resolve_terminal_shell, strip_outer_quotes,
+    CommandFailureCode, WorkspaceFilesService, diagnostics::stage, normalize_terminal_shell_input,
+    resolve_terminal_shell, strip_outer_quotes, terminal::TerminalShellInfo,
 };
 use tauri::{Manager, State, Theme, window::Color};
 use tauri_plugin_opener::OpenerExt;
@@ -177,12 +177,12 @@ pub fn shell_open_log_dir(main: MainWindow) -> HostResult<()> {
 #[tauri::command]
 pub async fn shell_open_workspace_path(
     main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    workspace_files: State<'_, WorkspaceFilesService>,
     workspace_id: Uuid,
     relative_path: String,
 ) -> HostResult<()> {
-    let canonical = runtime
-        .resolve_workspace_entry_path(workspace_id, relative_path)
+    let canonical = workspace_files
+        .resolve_entry_path(workspace_id, relative_path)
         .await
         .map_err(HostCommandError::from)?;
     main.app_handle()
@@ -201,12 +201,12 @@ pub async fn shell_open_workspace_path(
 #[tauri::command]
 pub async fn shell_reveal_workspace_path(
     main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    workspace_files: State<'_, WorkspaceFilesService>,
     workspace_id: Uuid,
     relative_path: String,
 ) -> HostResult<()> {
-    let canonical = runtime
-        .resolve_workspace_entry_path(workspace_id, relative_path)
+    let canonical = workspace_files
+        .resolve_entry_path(workspace_id, relative_path)
         .await
         .map_err(HostCommandError::from)?;
     main.app_handle()

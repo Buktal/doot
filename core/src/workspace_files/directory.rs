@@ -10,15 +10,12 @@ use std::{
     path::Path,
 };
 
-use pamu_provider_api::util::is_within_canonical_root;
+use pamu_provider_api::{WorkspaceReferenceKind, util::is_within_canonical_root};
 
-use crate::{
-    RuntimeError,
-    model::{WorkspaceDirectoryEntry, WorkspaceDirectoryListing, WorkspaceReferenceKind},
-};
+use crate::RuntimeError;
 
 use super::{
-    canonicalize_workspace_root,
+    WorkspaceDirectoryEntry, WorkspaceDirectoryListing, canonicalize_workspace_root,
     search::is_common_ignored_name,
     validate::{
         contains_git_metadata_relative, is_git_metadata_name, resolve_workspace_directory_path,

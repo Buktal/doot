@@ -73,7 +73,7 @@ enum PendingDelta {
 }
 
 /// Holds the authoritative live in-memory state of one active turn prior to settlement.
-/// All mutable fields stay encapsulated so status transitions, dirty tracking, and timer flags
+/// All mutable fields stay encapsulated so status transitions and dirty tracking
 /// cannot drift out of sync across callers.
 pub(crate) struct LiveTurnState {
     turn_id: Uuid,
@@ -100,8 +100,6 @@ pub(crate) struct LiveTurnState {
     dirty_item_indices: BTreeSet<usize>,
     dirty_for_disk: bool,
     latest_plan: Option<ExecutionPlan>,
-    batch_timer_scheduled: bool,
-    checkpoint_timer_scheduled: bool,
 }
 
 impl LiveTurnState {
@@ -132,8 +130,6 @@ impl LiveTurnState {
             dirty_item_indices: BTreeSet::new(),
             dirty_for_disk: false,
             latest_plan: None,
-            batch_timer_scheduled: false,
-            checkpoint_timer_scheduled: false,
         }
     }
 
@@ -177,37 +173,6 @@ impl LiveTurnState {
         self.failure = failure;
         self.completed_at = completed_at;
         self.dirty_for_disk = true;
-    }
-
-    /// Arms the batch flush timer if deltas are queued and no timer is already scheduled.
-    pub fn try_arm_batch_timer(&mut self) -> bool {
-        if !self.batch_timer_scheduled && !self.pending_deltas.is_empty() {
-            self.batch_timer_scheduled = true;
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Marks the pending batch flush timer as fired.
-    pub fn clear_batch_timer(&mut self) {
-        self.batch_timer_scheduled = false;
-    }
-
-    /// Arms the periodic checkpoint timer if state is dirty and no timer is already scheduled.
-    pub fn try_arm_checkpoint_timer(&mut self) -> bool {
-        if !self.checkpoint_timer_scheduled && self.dirty_for_disk {
-            self.checkpoint_timer_scheduled = true;
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Marks the pending checkpoint timer as fired and returns whether a flush is still needed.
-    pub fn clear_checkpoint_timer(&mut self) -> bool {
-        self.checkpoint_timer_scheduled = false;
-        self.dirty_for_disk
     }
 
     /// Appends assistant response text into the trailing `AssistantText` item (creating one if needed).

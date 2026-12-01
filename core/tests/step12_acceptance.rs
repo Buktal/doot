@@ -26,13 +26,15 @@ use pamu_agent_runtime::{
     AgentRuntime, DEFAULT_HISTORY_QUOTA_BYTES, INTERRUPTED_UNSTARTED_BY_EXIT_REASON,
     INTERRUPTED_UNSTARTED_BY_RESTART_REASON, MAX_TURN_ATTACHMENTS,
     MAX_TURN_ATTACHMENTS_TOTAL_BYTES, OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, RuntimeError,
-    StorageQuotaConfig,
+    RuntimeServices, StorageQuotaConfig, StorageQuotaLevel,
+    attachments::StageAttachmentInput,
     model::{
         CreateThread, PermissionMode, ProviderAuthStatus, ProviderCapabilities,
-        ProviderDescription, ProviderSettings, ProviderStatus, StageAttachmentInput,
-        StorageQuotaLevel, TurnAttachmentDelivery, TurnAttachmentMeta, TurnAttachmentSource,
-        TurnInput, TurnStatus, WorkspaceReference, WorkspaceReferenceIssue, WorkspaceReferenceKind,
+        ProviderDescription, ProviderSettings, ProviderStatus, TurnAttachmentDelivery,
+        TurnAttachmentMeta, TurnAttachmentSource, TurnInput, TurnStatus, WorkspaceReference,
+        WorkspaceReferenceKind,
     },
+    workspace_files::WorkspaceReferenceIssue,
 };
 use pamu_provider_api::{
     ProviderAdapter, ProviderCommand, ProviderEvent, ProviderFuture, ProviderSession,
@@ -238,7 +240,9 @@ impl ProviderAdapter for Step12FixtureAdapter {
 }
 
 /// Converts a `StagedAttachment` into a `TurnAttachmentMeta` suitable for `TurnInput`.
-fn staged_to_meta(staged: &pamu_agent_runtime::model::StagedAttachment) -> TurnAttachmentMeta {
+fn staged_to_meta(
+    staged: &pamu_agent_runtime::attachments::StagedAttachment,
+) -> TurnAttachmentMeta {
     TurnAttachmentMeta {
         id: staged.id.clone(),
         file_name: staged.file_name.clone(),
@@ -293,10 +297,11 @@ async fn step12_attachments_four_class_acceptance_matrix() {
 
     // Provider with 28 MiB inline cap (< 50 MiB) matching Claude Code budget.
     let (adapter, _rx) = Step12FixtureAdapter::new("step12-attach", Some(28 * 1024 * 1024), false);
-    let runtime =
-        AgentRuntime::open(&db_path, [Arc::clone(&adapter) as Arc<dyn ProviderAdapter>]).unwrap();
+    let services =
+        RuntimeServices::open(&db_path, [Arc::clone(&adapter) as Arc<dyn ProviderAdapter>])
+            .unwrap();
     let thread = create_bound_thread(
-        &runtime,
+        &services.runtime,
         &workspace,
         "step12-attach",
         PermissionMode::ReadOnly,
@@ -304,8 +309,9 @@ async fn step12_attachments_four_class_acceptance_matrix() {
     .await;
 
     // 1. Normal: stage image + oversized text, claim, verify claimed files & lightweight SQLite metadata.
-    let staged_img = runtime
-        .stage_attachment(
+    let staged_img = services
+        .attachments
+        .stage(
             thread.to_string(),
             None,
             StageAttachmentInput::InlineBytes {
@@ -317,8 +323,9 @@ async fn step12_attachments_four_class_acceptance_matrix() {
         )
         .await
         .unwrap();
-    let staged_txt = runtime
-        .stage_attachment(
+    let staged_txt = services
+        .attachments
+        .stage(
             thread.to_string(),
             None,
             StageAttachmentInput::Text {
@@ -330,7 +337,8 @@ async fn step12_attachments_four_class_acceptance_matrix() {
         .await
         .unwrap();
     let normal_turn = Uuid::new_v4();
-    runtime
+    services
+        .runtime
         .send_turn(
             thread,
             normal_turn,
@@ -346,7 +354,7 @@ async fn step12_attachments_four_class_acceptance_matrix() {
         .await
         .unwrap();
     assert_eq!(
-        wait_turn_terminal(&runtime, thread, normal_turn).await,
+        wait_turn_terminal(&services.runtime, thread, normal_turn).await,
         TurnStatus::Completed
     );
 
@@ -354,8 +362,9 @@ async fn step12_attachments_four_class_acceptance_matrix() {
     let staged_dir = dir.path().join("attachments").join("staged");
     let cancel_src = workspace.join("cancel-me.txt");
     fs::write(&cancel_src, "temp").unwrap();
-    let staged_cancel = runtime
-        .stage_attachment(
+    let staged_cancel = services
+        .attachments
+        .stage(
             thread.to_string(),
             Some("pending-step12-cancel".into()),
             StageAttachmentInput::LocalFile {
@@ -368,16 +377,18 @@ async fn step12_attachments_four_class_acceptance_matrix() {
     // Simulate a leftover `.part` alongside the staged artifact; cancel must delete both.
     let part_file = staged_dir.join(format!("{}.part", staged_cancel.id));
     fs::write(&part_file, b"partial-bytes").unwrap();
-    runtime
-        .cancel_staged_attachment(&staged_cancel.id)
+    services
+        .attachments
+        .cancel_staged(&staged_cancel.id)
         .await
         .unwrap();
     assert!(!staged_dir.join(&staged_cancel.id).exists());
     assert!(!part_file.exists());
 
     let retry_file = workspace.join("retry-source.txt");
-    let err = runtime
-        .stage_attachment(
+    let err = services
+        .attachments
+        .stage(
             thread.to_string(),
             Some("pending-step12-retry".into()),
             StageAttachmentInput::LocalFile {
@@ -392,8 +403,9 @@ async fn step12_attachments_four_class_acceptance_matrix() {
         RuntimeError::Attachment(pamu_agent_runtime::AttachmentError::Invalid(_))
     ));
     fs::write(&retry_file, "now readable").unwrap();
-    let recovered_stage = runtime
-        .stage_attachment(
+    let recovered_stage = services
+        .attachments
+        .stage(
             thread.to_string(),
             Some("pending-step12-retry".into()),
             StageAttachmentInput::LocalFile {
@@ -404,8 +416,9 @@ async fn step12_attachments_four_class_acceptance_matrix() {
         .await
         .unwrap();
     assert_eq!(recovered_stage.id, "pending-step12-retry");
-    runtime
-        .cancel_staged_attachment(&recovered_stage.id)
+    services
+        .attachments
+        .cancel_staged(&recovered_stage.id)
         .await
         .unwrap();
 
@@ -414,8 +427,9 @@ async fn step12_attachments_four_class_acceptance_matrix() {
     for idx in 0..=MAX_TURN_ATTACHMENTS {
         let path = workspace.join(format!("count-{idx}.txt"));
         fs::write(&path, format!("v{idx}")).unwrap();
-        let staged = runtime
-            .stage_attachment(
+        let staged = services
+            .attachments
+            .stage(
                 thread.to_string(),
                 None,
                 StageAttachmentInput::LocalFile {
@@ -428,7 +442,8 @@ async fn step12_attachments_four_class_acceptance_matrix() {
         nine.push(staged);
     }
     assert!(matches!(
-        runtime
+        services
+            .runtime
             .send_turn(
                 thread,
                 Uuid::new_v4(),
@@ -447,7 +462,8 @@ async fn step12_attachments_four_class_acceptance_matrix() {
         ))
     ));
     let exact_8_turn = Uuid::new_v4();
-    runtime
+    services
+        .runtime
         .send_turn(
             thread,
             exact_8_turn,
@@ -467,10 +483,14 @@ async fn step12_attachments_four_class_acceptance_matrix() {
         .await
         .unwrap();
     assert_eq!(
-        wait_turn_terminal(&runtime, thread, exact_8_turn).await,
+        wait_turn_terminal(&services.runtime, thread, exact_8_turn).await,
         TurnStatus::Completed
     );
-    runtime.cancel_staged_attachment(&nine[8].id).await.unwrap();
+    services
+        .attachments
+        .cancel_staged(&nine[8].id)
+        .await
+        .unwrap();
 
     // 4. Exact 50 MiB (52,428,800 B) vs 50 MiB + 1B + Provider inline cap (< 50 MiB) path degrade.
     let exact_50m_pdf = workspace.join("exact-50m.pdf");
@@ -481,8 +501,9 @@ async fn step12_attachments_four_class_acceptance_matrix() {
     let one_byte = workspace.join("extra-1b.txt");
     fs::write(&one_byte, b"1").unwrap();
 
-    let s_50m = runtime
-        .stage_attachment(
+    let s_50m = services
+        .attachments
+        .stage(
             thread.to_string(),
             None,
             StageAttachmentInput::LocalFile {
@@ -492,8 +513,9 @@ async fn step12_attachments_four_class_acceptance_matrix() {
         )
         .await
         .unwrap();
-    let s_1b = runtime
-        .stage_attachment(
+    let s_1b = services
+        .attachments
+        .stage(
             thread.to_string(),
             None,
             StageAttachmentInput::LocalFile {
@@ -506,7 +528,8 @@ async fn step12_attachments_four_class_acceptance_matrix() {
 
     // 50 MiB + 1 B combined must be rejected.
     assert!(matches!(
-        runtime
+        services
+            .runtime
             .send_turn(
                 thread,
                 Uuid::new_v4(),
@@ -524,11 +547,12 @@ async fn step12_attachments_four_class_acceptance_matrix() {
             pamu_agent_runtime::AttachmentError::SizeLimitExceeded
         ))
     ));
-    runtime.cancel_staged_attachment(&s_1b.id).await.unwrap();
+    services.attachments.cancel_staged(&s_1b.id).await.unwrap();
 
     // Exact 50 MiB PDF succeeds and degrades from InlinePdf -> PathReference because provider inline cap is 28 MiB!
     let exact_50m_turn = Uuid::new_v4();
-    runtime
+    services
+        .runtime
         .send_turn(
             thread,
             exact_50m_turn,
@@ -544,7 +568,7 @@ async fn step12_attachments_four_class_acceptance_matrix() {
         .await
         .unwrap();
     assert_eq!(
-        wait_turn_terminal(&runtime, thread, exact_50m_turn).await,
+        wait_turn_terminal(&services.runtime, thread, exact_50m_turn).await,
         TurnStatus::Completed
     );
     let delivered = adapter.received_inputs.lock().await;
@@ -560,8 +584,8 @@ async fn step12_attachments_four_class_acceptance_matrix() {
         "50 MiB PDF must degrade to PathReference when provider inline cap is 28 MiB"
     );
     drop(delivered);
-    runtime.shutdown().await;
-    drop(runtime);
+    services.runtime.shutdown().await;
+    drop(services);
 
     // 5. Quota accounting with claimed attachments: hitting limit blocks staging/sending; hard-delete restores writability.
     let quota_dir = tempfile::tempdir().unwrap();
@@ -580,21 +604,32 @@ async fn step12_attachments_four_class_acceptance_matrix() {
 
     let tight_limit = base_used + 256 * 1024;
     let (q_adapter, _) = Step12FixtureAdapter::new("step12-q", None, false);
-    let q_rt = AgentRuntime::open_with_quota(
+    let q_services = RuntimeServices::open_with_quota(
         &quota_db,
         [q_adapter as Arc<dyn ProviderAdapter>],
         StorageQuotaConfig::new(tight_limit, 85),
     )
     .unwrap();
-    let heavy_thread =
-        create_bound_thread(&q_rt, &quota_ws, "step12-q", PermissionMode::ReadOnly).await;
-    let peer_thread =
-        create_bound_thread(&q_rt, &quota_ws, "step12-q", PermissionMode::ReadOnly).await;
+    let heavy_thread = create_bound_thread(
+        &q_services.runtime,
+        &quota_ws,
+        "step12-q",
+        PermissionMode::ReadOnly,
+    )
+    .await;
+    let peer_thread = create_bound_thread(
+        &q_services.runtime,
+        &quota_ws,
+        "step12-q",
+        PermissionMode::ReadOnly,
+    )
+    .await;
 
     let heavy_bin = quota_ws.join("heavy.bin");
     fs::write(&heavy_bin, vec![7u8; 320 * 1024]).unwrap();
-    let staged_heavy = q_rt
-        .stage_attachment(
+    let staged_heavy = q_services
+        .attachments
+        .stage(
             heavy_thread.to_string(),
             None,
             StageAttachmentInput::LocalFile {
@@ -605,58 +640,68 @@ async fn step12_attachments_four_class_acceptance_matrix() {
         .await
         .unwrap();
     let heavy_turn = Uuid::new_v4();
-    q_rt.send_turn(
-        heavy_thread,
-        heavy_turn,
-        TurnInput {
-            prompt: "push over quota".into(),
-            attachments: vec![staged_to_meta(&staged_heavy)],
-            references: vec![],
-            permission_mode: PermissionMode::ReadOnly,
-            model_id: None,
-            reasoning_effort: None,
-        },
-    )
-    .await
-    .unwrap();
+    q_services
+        .runtime
+        .send_turn(
+            heavy_thread,
+            heavy_turn,
+            TurnInput {
+                prompt: "push over quota".into(),
+                attachments: vec![staged_to_meta(&staged_heavy)],
+                references: vec![],
+                permission_mode: PermissionMode::ReadOnly,
+                model_id: None,
+                reasoning_effort: None,
+            },
+        )
+        .await
+        .unwrap();
     assert_eq!(
-        wait_turn_terminal(&q_rt, heavy_thread, heavy_turn).await,
+        wait_turn_terminal(&q_services.runtime, heavy_thread, heavy_turn).await,
         TurnStatus::Completed
     );
 
-    let exceeded = q_rt.storage_quota_status().await.unwrap();
+    let exceeded = q_services.runtime.storage_quota_status().await.unwrap();
     assert_eq!(exceeded.level, StorageQuotaLevel::Exceeded);
     assert!(exceeded.read_only);
     assert!(matches!(
-        q_rt.stage_attachment(
-            peer_thread.to_string(),
-            None,
-            StageAttachmentInput::Text {
-                file_name: Some("blocked.txt".into()),
-                text: "blocked".into(),
-                source: TurnAttachmentSource::OversizedText,
-            },
-        )
-        .await,
+        q_services
+            .attachments
+            .stage(
+                peer_thread.to_string(),
+                None,
+                StageAttachmentInput::Text {
+                    file_name: Some("blocked.txt".into()),
+                    text: "blocked".into(),
+                    source: TurnAttachmentSource::OversizedText,
+                },
+            )
+            .await,
         Err(RuntimeError::Storage(
             pamu_agent_runtime::StorageError::QuotaExceeded
         ))
     ));
 
     // Hard-deleting heavy_thread deletes attachments/<heavy_thread>/ and immediately restores writability.
-    q_rt.delete_thread(heavy_thread).await.unwrap();
-    let recovered = q_rt.storage_quota_status().await.unwrap();
+    q_services
+        .runtime
+        .delete_thread(heavy_thread)
+        .await
+        .unwrap();
+    let recovered = q_services.runtime.storage_quota_status().await.unwrap();
     assert!(!recovered.read_only);
     assert!(recovered.used_bytes < tight_limit);
     let ok_turn = Uuid::new_v4();
-    q_rt.send(peer_thread, ok_turn, "writable again".into())
+    q_services
+        .runtime
+        .send(peer_thread, ok_turn, "writable again".into())
         .await
         .unwrap();
     assert_eq!(
-        wait_turn_terminal(&q_rt, peer_thread, ok_turn).await,
+        wait_turn_terminal(&q_services.runtime, peer_thread, ok_turn).await,
         TurnStatus::Completed
     );
-    q_rt.shutdown().await;
+    q_services.runtime.shutdown().await;
 }
 
 /// Invalid workspace reference acceptance matrix: valid file & dir, deleted before submit,
@@ -681,13 +726,18 @@ async fn step12_invalid_references_four_class_acceptance_matrix() {
     let created_escape_link = create_dir_link(&escape_link, &outside);
 
     let (adapter, _) = Step12FixtureAdapter::new("step12-ref", None, false);
-    let runtime = AgentRuntime::open(
+    let services = RuntimeServices::open(
         &dir.path().join("agent.sqlite3"),
         [adapter as Arc<dyn ProviderAdapter>],
     )
     .unwrap();
-    let thread =
-        create_bound_thread(&runtime, &workspace, "step12-ref", PermissionMode::ReadOnly).await;
+    let thread = create_bound_thread(
+        &services.runtime,
+        &workspace,
+        "step12-ref",
+        PermissionMode::ReadOnly,
+    )
+    .await;
 
     // 1. Valid file & directory references pass validation and submit cleanly.
     let valid_file = WorkspaceReference {
@@ -700,8 +750,9 @@ async fn step12_invalid_references_four_class_acceptance_matrix() {
         label: "src".into(),
         kind: WorkspaceReferenceKind::Directory,
     };
-    let ok_vals = runtime
-        .validate_workspace_references(
+    let ok_vals = services
+        .workspace_files
+        .validate_references(
             workspace.clone(),
             vec![valid_file.clone(), valid_dir.clone()],
         )
@@ -710,7 +761,8 @@ async fn step12_invalid_references_four_class_acceptance_matrix() {
     assert!(ok_vals.iter().all(|v| v.valid && v.issue.is_none()));
 
     let valid_turn = Uuid::new_v4();
-    runtime
+    services
+        .runtime
         .send_turn(
             thread,
             valid_turn,
@@ -726,13 +778,14 @@ async fn step12_invalid_references_four_class_acceptance_matrix() {
         .await
         .unwrap();
     assert_eq!(
-        wait_turn_terminal(&runtime, thread, valid_turn).await,
+        wait_turn_terminal(&services.runtime, thread, valid_turn).await,
         TurnStatus::Completed
     );
 
     // 2. Plain-text `@everyone`, `user@example.com`, `@decorator` with empty `references` pass unhindered.
     let plain_turn = Uuid::new_v4();
-    runtime
+    services
+        .runtime
         .send_turn(
             thread,
             plain_turn,
@@ -748,7 +801,7 @@ async fn step12_invalid_references_four_class_acceptance_matrix() {
         .await
         .unwrap();
     assert_eq!(
-        wait_turn_terminal(&runtime, thread, plain_turn).await,
+        wait_turn_terminal(&services.runtime, thread, plain_turn).await,
         TurnStatus::Completed
     );
 
@@ -786,8 +839,9 @@ async fn step12_invalid_references_four_class_acceptance_matrix() {
         });
     }
 
-    let issues = runtime
-        .validate_workspace_references(workspace.clone(), invalid_refs.clone())
+    let issues = services
+        .workspace_files
+        .validate_references(workspace.clone(), invalid_refs.clone())
         .await
         .unwrap();
     assert_eq!(issues[0].issue, Some(WorkspaceReferenceIssue::Missing));
@@ -811,7 +865,8 @@ async fn step12_invalid_references_four_class_acceptance_matrix() {
 
     // Submitting while any invalid reference remains must be rejected at the runtime boundary.
     assert!(matches!(
-        runtime
+        services
+            .runtime
             .send_turn(
                 thread,
                 Uuid::new_v4(),
@@ -832,7 +887,8 @@ async fn step12_invalid_references_four_class_acceptance_matrix() {
 
     // Removing the invalid reference unblocks submit immediately.
     let unblocked_turn = Uuid::new_v4();
-    runtime
+    services
+        .runtime
         .send_turn(
             thread,
             unblocked_turn,
@@ -848,13 +904,13 @@ async fn step12_invalid_references_four_class_acceptance_matrix() {
         .await
         .unwrap();
     assert_eq!(
-        wait_turn_terminal(&runtime, thread, unblocked_turn).await,
+        wait_turn_terminal(&services.runtime, thread, unblocked_turn).await,
         TurnStatus::Completed
     );
 
     drop(_exclusive_lock);
     restore_file_readable(&workspace.join("src/locked.rs"));
-    runtime.shutdown().await;
+    services.runtime.shutdown().await;
 }
 
 /// Same-physical-directory FIFO Write Lease + crash-restart reconciliation matrix:

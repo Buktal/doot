@@ -12,16 +12,17 @@ use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
 use pamu_agent_runtime::{
-    AgentRuntime, CommandFailureCode, RuntimeError,
+    AgentRuntime, AttachmentService, CommandFailureCode, RuntimeError, StorageQuotaStatus,
+    ThreadSearchQuery, ThreadSearchResponse,
+    attachments::{StageAttachmentInput, StagedAttachment},
     diagnostics::stage,
+    export::{ThreadExportFormat, ThreadExportResult},
     model::{
         ArchivedThreadsQuery, BatchDeleteThreadsResult, BatchThreadDeletePreview, CreateThread,
         DeleteThreadResult, HistoryPageDirection, InteractionReply, PermissionMode,
         ProviderCatalogSnapshot, ProviderDescription, ProviderSettings, ProviderStatus,
-        StageAttachmentInput, StagedAttachment, StorageQuotaStatus, StreamMessage, Thread,
-        ThreadDeletePreview, ThreadExportFormat, ThreadExportResult, ThreadHistoryPage,
-        ThreadSearchQuery, ThreadSearchResponse, ThreadSnapshot, TurnInput, TurnItemDetail,
-        Workspace,
+        StreamMessage, Thread, ThreadDeletePreview, ThreadHistoryPage, ThreadSnapshot, TurnInput,
+        TurnItemDetail, Workspace,
     },
 };
 
@@ -438,13 +439,13 @@ pub async fn agent_set_thread_execution_settings(
 #[tauri::command]
 pub async fn agent_stage_attachment(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    attachments: State<'_, AttachmentService>,
     scope_key: String,
     staging_id: Option<String>,
     input: StageAttachmentInput,
 ) -> HostResult<StagedAttachment> {
-    runtime
-        .stage_attachment(scope_key, staging_id, input)
+    attachments
+        .stage(scope_key, staging_id, input)
         .await
         .map_err(HostCommandError::from)
 }
@@ -453,11 +454,11 @@ pub async fn agent_stage_attachment(
 #[tauri::command]
 pub async fn agent_cancel_staged_attachment(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    attachments: State<'_, AttachmentService>,
     attachment_id: String,
 ) -> HostResult<()> {
-    runtime
-        .cancel_staged_attachment(&attachment_id)
+    attachments
+        .cancel_staged(&attachment_id)
         .await
         .map_err(HostCommandError::from)
 }
@@ -466,12 +467,12 @@ pub async fn agent_cancel_staged_attachment(
 #[tauri::command]
 pub async fn agent_get_attachment_preview(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    attachments: State<'_, AttachmentService>,
     thread_id: Option<Uuid>,
     attachment_id: String,
 ) -> HostResult<Option<String>> {
-    runtime
-        .get_attachment_preview(thread_id, &attachment_id)
+    attachments
+        .read_preview(thread_id, &attachment_id)
         .await
         .map_err(HostCommandError::from)
 }

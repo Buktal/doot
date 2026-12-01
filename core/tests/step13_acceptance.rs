@@ -28,6 +28,7 @@ use std::{
 use common::{next_change, wait_turn_terminal};
 use pamu_agent_runtime::{
     AgentRuntime, INTERRUPTED_BY_RESTART_REASON, RuntimeError,
+    export::ThreadExportFormat,
     model::{
         AcpInstanceConfig, AcpSourceKind, AntigravityAuthMethod, AntigravityInstanceConfig,
         BUILTIN_DRIVER_KINDS, ClaudeInstanceConfig, CreateThread, MAX_PROVIDER_INSTANCES,
@@ -35,8 +36,7 @@ use pamu_agent_runtime::{
         ProviderCapabilities, ProviderCatalog, ProviderDescription, ProviderDriverConfig,
         ProviderDriverKind, ProviderInstanceConfig, ProviderInstanceResolver, ProviderSettings,
         ProviderStatus, ResolvedProviderInstance, ResolvedRuntimeContext, SECRET_REF_PREFIX,
-        ThreadChange, ThreadExportFormat, TurnStatus, compute_config_fingerprint,
-        default_builtin_instances,
+        ThreadChange, TurnStatus, compute_config_fingerprint, default_builtin_instances,
     },
 };
 use pamu_provider_api::{

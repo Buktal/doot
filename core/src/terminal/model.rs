@@ -29,7 +29,7 @@ pub const TERMINAL_SCROLLBACK_MAX_BYTES: usize = 4 * 1024 * 1024;
 /// Generated into the `constants.ts` contract consumed by the frontend.
 pub const TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES: usize = 256 * 1024;
 
-/// Maximum UTF-8 byte length (64 KiB) accepted by a single `terminal_write` invocation.
+/// Maximum UTF-8 byte length (64 KiB) accepted by a single `TerminalManager::write` invocation.
 /// Generated into the `constants.ts` contract consumed by the frontend.
 pub const TERMINAL_MAX_WRITE_BYTES: usize = 64 * 1024;
 

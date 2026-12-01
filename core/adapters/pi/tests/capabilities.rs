@@ -425,7 +425,8 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
     let adapter: Arc<dyn ProviderAdapter> = Arc::new(PiAdapter);
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("runtime.sqlite3");
-    let runtime = AgentRuntime::open(&db, [adapter]).unwrap();
+    let services = pamu_agent_runtime::RuntimeServices::open(&db, [adapter]).unwrap();
+    let runtime = services.runtime;
     let settings = pi_settings(None, vec![], vec![]);
 
     let thread = runtime
@@ -511,11 +512,12 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
 
     // 2. Inline image attachment + non-image path reference attachment.
     let tiny_png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-    let staged_img = runtime
-        .stage_attachment(
+    let staged_img = services
+        .attachments
+        .stage(
             "pi-attach".into(),
             None,
-            pamu_agent_runtime::model::StageAttachmentInput::InlineBytes {
+            pamu_agent_runtime::attachments::StageAttachmentInput::InlineBytes {
                 file_name: "pixel.png".into(),
                 mime_type: Some("image/png".into()),
                 data_base64: tiny_png_b64.into(),
@@ -526,11 +528,12 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
         .unwrap();
     let txt_path = dir.path().join("notes.txt");
     std::fs::write(&txt_path, "hello text attachment").unwrap();
-    let staged_txt = runtime
-        .stage_attachment(
+    let staged_txt = services
+        .attachments
+        .stage(
             "pi-attach".into(),
             None,
-            pamu_agent_runtime::model::StageAttachmentInput::LocalFile {
+            pamu_agent_runtime::attachments::StageAttachmentInput::LocalFile {
                 path: txt_path.to_string_lossy().into_owned(),
                 source: pamu_provider_api::TurnAttachmentSource::Picker,
             },

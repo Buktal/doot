@@ -1,23 +1,23 @@
-//! Integration tests exercising `AgentRuntime`'s unified workspace path boundary,
+//! Integration tests exercising `WorkspaceFilesService`'s unified workspace path boundary,
 //! single-level lazy directory listing, 8 MiB read-only file preview, and controlled path resolution
 //! across both Git repositories and ordinary non-Git directories.
 
 use std::{fs, path::Path};
 
 use pamu_agent_runtime::{
-    AgentRuntime, CommandFailureCode, RuntimeError, WORKSPACE_EDIT_MAX_BYTES,
+    CommandFailureCode, RuntimeError, RuntimeServices, WORKSPACE_EDIT_MAX_BYTES,
     WORKSPACE_PREVIEW_MAX_BYTES, WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES,
-    model::{
+    model::WorkspaceReferenceKind,
+    workspace_files::{
         WorkspaceFileConflictDiskContent, WorkspaceFilePathChangeReason, WorkspaceFilePreview,
-        WorkspaceFileWriteResult, WorkspaceLineEnding, WorkspaceReferenceKind,
-        WriteWorkspaceFileRequest,
+        WorkspaceFileWriteResult, WorkspaceLineEnding, WriteWorkspaceFileRequest,
     },
 };
 
-/// Creates a minimal `AgentRuntime` backed by a temporary SQLite database.
-fn open_test_runtime(dir: &Path) -> AgentRuntime {
+/// Opens a `RuntimeServices` bundle backed by a temporary SQLite database.
+fn open_test_services(dir: &Path) -> RuntimeServices {
     let db_path = dir.join("agent.sqlite3");
-    AgentRuntime::open(&db_path, []).expect("open runtime")
+    RuntimeServices::open(&db_path, []).expect("open runtime services")
 }
 
 /// Verifies single-level lazy directory listing works identically on plain directories and Git repos,
@@ -25,7 +25,8 @@ fn open_test_runtime(dir: &Path) -> AgentRuntime {
 #[tokio::test]
 async fn lazy_directory_listing_works_for_plain_and_git_workspaces_without_recursing() {
     let temp = tempfile::tempdir().unwrap();
-    let runtime = open_test_runtime(temp.path());
+    let services = open_test_services(temp.path());
+    let runtime = &services.runtime;
 
     // 1. Plain non-Git workspace.
     let plain_root = temp.path().join("plain-folder");
@@ -43,8 +44,9 @@ async fn lazy_directory_listing_works_for_plain_and_git_workspaces_without_recur
         .unwrap();
     assert!(!plain_ws.is_git_repo);
 
-    let listing = runtime
-        .list_workspace_directory(plain_ws.id, None)
+    let listing = services
+        .workspace_files
+        .list_directory(plain_ws.id, None)
         .await
         .unwrap();
     assert_eq!(listing.relative_dir, "");
@@ -91,8 +93,9 @@ async fn lazy_directory_listing_works_for_plain_and_git_workspaces_without_recur
     assert_eq!(nm_entry.size_bytes, None);
 
     // Expanding `src` returns ONLY direct child `nested`, not `deep`.
-    let sub_listing = runtime
-        .list_workspace_directory(plain_ws.id, Some("src".into()))
+    let sub_listing = services
+        .workspace_files
+        .list_directory(plain_ws.id, Some("src".into()))
         .await
         .unwrap();
     assert_eq!(sub_listing.relative_dir, "src");
@@ -111,8 +114,9 @@ async fn lazy_directory_listing_works_for_plain_and_git_workspaces_without_recur
     let git_ws = runtime.register_workspace(git_root.clone()).await.unwrap();
     assert!(git_ws.is_git_repo);
 
-    let git_listing = runtime
-        .list_workspace_directory(git_ws.id, Some(".".into()))
+    let git_listing = services
+        .workspace_files
+        .list_directory(git_ws.id, Some(".".into()))
         .await
         .unwrap();
     assert!(
@@ -147,7 +151,8 @@ async fn lazy_directory_listing_works_for_plain_and_git_workspaces_without_recur
 #[tokio::test]
 async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_escaped_links() {
     let temp = tempfile::tempdir().unwrap();
-    let runtime = open_test_runtime(temp.path());
+    let services = open_test_services(temp.path());
+    let runtime = &services.runtime;
 
     let ws_root = temp.path().join("repo");
     let outside = temp.path().join("outside");
@@ -181,8 +186,9 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
     ];
 
     for bad in forbidden_paths {
-        let dir_err = runtime
-            .list_workspace_directory(ws.id, Some(bad.to_string()))
+        let dir_err = services
+            .workspace_files
+            .list_directory(ws.id, Some(bad.to_string()))
             .await
             .unwrap_err();
         assert!(
@@ -193,8 +199,9 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
             "list_workspace_directory should reject {bad:?} with InvalidWorkspacePath, got {dir_err:?}"
         );
 
-        let preview_err = runtime
-            .read_workspace_file_preview(ws.id, bad.to_string())
+        let preview_err = services
+            .workspace_files
+            .read_file_preview(ws.id, bad.to_string())
             .await
             .unwrap_err();
         assert!(
@@ -205,8 +212,9 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
             "read_workspace_file_preview should reject {bad:?} with InvalidWorkspacePath, got {preview_err:?}"
         );
 
-        let resolve_err = runtime
-            .resolve_workspace_entry_path(ws.id, bad.to_string())
+        let resolve_err = services
+            .workspace_files
+            .resolve_entry_path(ws.id, bad.to_string())
             .await
             .unwrap_err();
         assert!(
@@ -219,8 +227,9 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
     }
 
     // Valid relative path resolves cleanly inside the canonical root.
-    let resolved = runtime
-        .resolve_workspace_entry_path(ws.id, "src/ok.txt".into())
+    let resolved = services
+        .workspace_files
+        .resolve_entry_path(ws.id, "src/ok.txt".into())
         .await
         .unwrap();
     assert_eq!(
@@ -233,21 +242,27 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
     let link_ok = create_dir_link(&outside, &escape_link);
     assert!(link_ok, "expected symlink or Windows junction to succeed");
 
-    let listing = runtime.list_workspace_directory(ws.id, None).await.unwrap();
+    let listing = services
+        .workspace_files
+        .list_directory(ws.id, None)
+        .await
+        .unwrap();
     assert!(
         !listing.entries.iter().any(|e| e.name == "escape_outside"),
         "escaped symlink/junction must be excluded from directory listing"
     );
-    let escaped_preview = runtime
-        .read_workspace_file_preview(ws.id, "escape_outside/secret.txt".into())
+    let escaped_preview = services
+        .workspace_files
+        .read_file_preview(ws.id, "escape_outside/secret.txt".into())
         .await
         .unwrap_err();
     assert!(matches!(
         escaped_preview,
         RuntimeError::WorkspaceFile(pamu_agent_runtime::WorkspaceFileError::InvalidPath)
     ));
-    let escaped_resolve = runtime
-        .resolve_workspace_entry_path(ws.id, "escape_outside/secret.txt".into())
+    let escaped_resolve = services
+        .workspace_files
+        .resolve_entry_path(ws.id, "escape_outside/secret.txt".into())
         .await
         .unwrap_err();
     assert!(matches!(
@@ -261,7 +276,8 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
 #[tokio::test]
 async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_image_contracts() {
     let temp = tempfile::tempdir().unwrap();
-    let runtime = open_test_runtime(temp.path());
+    let services = open_test_services(temp.path());
+    let runtime = &services.runtime;
     let ws_root = temp.path().join("preview-ws");
     fs::create_dir_all(&ws_root).unwrap();
 
@@ -304,8 +320,9 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
     let ws = runtime.register_workspace(ws_root.clone()).await.unwrap();
 
     // Check 1: Normal text.
-    match runtime
-        .read_workspace_file_preview(ws.id, "hello.rs".into())
+    match services
+        .workspace_files
+        .read_file_preview(ws.id, "hello.rs".into())
         .await
         .unwrap()
     {
@@ -332,8 +349,9 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
     }
 
     // Check 2: Exact 8 MiB text -> NOT truncated.
-    match runtime
-        .read_workspace_file_preview(ws.id, "exact_8m.txt".into())
+    match services
+        .workspace_files
+        .read_file_preview(ws.id, "exact_8m.txt".into())
         .await
         .unwrap()
     {
@@ -351,8 +369,9 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
     }
 
     // Check 3: 8 MiB + 1 byte with split CJK char at 256 KiB -> truncated Text, NOT Binary!
-    match runtime
-        .read_workspace_file_preview(ws.id, "over_8m_cjk.txt".into())
+    match services
+        .workspace_files
+        .read_file_preview(ws.id, "over_8m_cjk.txt".into())
         .await
         .unwrap()
     {
@@ -375,8 +394,9 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
     }
 
     // Check 4: Binary NUL file -> Binary.
-    match runtime
-        .read_workspace_file_preview(ws.id, "blob.bin".into())
+    match services
+        .workspace_files
+        .read_file_preview(ws.id, "blob.bin".into())
         .await
         .unwrap()
     {
@@ -392,8 +412,9 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
     }
 
     // Check 5: Small PNG -> Image with base64 payload.
-    match runtime
-        .read_workspace_file_preview(ws.id, "logo.png".into())
+    match services
+        .workspace_files
+        .read_file_preview(ws.id, "logo.png".into())
         .await
         .unwrap()
     {
@@ -411,8 +432,9 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
     }
 
     // Check 6: Oversized PNG -> TooLargeImage without body.
-    match runtime
-        .read_workspace_file_preview(ws.id, "huge.png".into())
+    match services
+        .workspace_files
+        .read_file_preview(ws.id, "huge.png".into())
         .await
         .unwrap()
     {
@@ -430,8 +452,9 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
     }
 
     // Check 7: SVG <= 8 MiB -> Text with svg extension.
-    match runtime
-        .read_workspace_file_preview(ws.id, "icon.svg".into())
+    match services
+        .workspace_files
+        .read_file_preview(ws.id, "icon.svg".into())
         .await
         .unwrap()
     {
@@ -456,16 +479,18 @@ async fn runtime_watch_workspace_directories_emits_only_for_watched_expanded_dir
     use std::time::Duration;
 
     let temp = tempfile::tempdir().unwrap();
-    let runtime = open_test_runtime(temp.path());
+    let services = open_test_services(temp.path());
+    let runtime = &services.runtime;
     let ws_root = temp.path().join("watch-ws");
     fs::create_dir_all(ws_root.join("expanded")).unwrap();
     fs::create_dir_all(ws_root.join("sibling")).unwrap();
 
     let ws = runtime.register_workspace(ws_root.clone()).await.unwrap();
-    let mut events = runtime.subscribe_workspace_directories_changed();
+    let mut events = services.workspace_files.subscribe_directories_changed();
 
-    runtime
-        .watch_workspace_directories(Some(ws.id), vec!["expanded".into()])
+    services
+        .workspace_files
+        .watch_directories(Some(ws.id), vec!["expanded".into()])
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_millis(120)).await;
@@ -502,8 +527,9 @@ async fn runtime_watch_workspace_directories_emits_only_for_watched_expanded_dir
     );
 
     // Clearing watches stops further notifications.
-    runtime
-        .watch_workspace_directories(None, Vec::new())
+    services
+        .workspace_files
+        .watch_directories(None, Vec::new())
         .await
         .unwrap();
 }
@@ -516,7 +542,8 @@ async fn text_preview_reports_sha256_revision_bom_line_ending_and_edit_bound() {
     assert_eq!(WORKSPACE_EDIT_MAX_BYTES, 2 * 1024 * 1024);
 
     let temp = tempfile::tempdir().unwrap();
-    let runtime = open_test_runtime(temp.path());
+    let services = open_test_services(temp.path());
+    let runtime = &services.runtime;
     let ws_root = temp.path().join("meta-ws");
     fs::create_dir_all(&ws_root).unwrap();
 
@@ -536,8 +563,9 @@ async fn text_preview_reports_sha256_revision_bom_line_ending_and_edit_bound() {
 
     let ws = runtime.register_workspace(ws_root).await.unwrap();
 
-    match runtime
-        .read_workspace_file_preview(ws.id, "lf.txt".into())
+    match services
+        .workspace_files
+        .read_file_preview(ws.id, "lf.txt".into())
         .await
         .unwrap()
     {
@@ -565,8 +593,9 @@ async fn text_preview_reports_sha256_revision_bom_line_ending_and_edit_bound() {
         other => panic!("expected Text preview for lf.txt, got {other:?}"),
     }
 
-    match runtime
-        .read_workspace_file_preview(ws.id, "bom_crlf.txt".into())
+    match services
+        .workspace_files
+        .read_file_preview(ws.id, "bom_crlf.txt".into())
         .await
         .unwrap()
     {
@@ -589,8 +618,9 @@ async fn text_preview_reports_sha256_revision_bom_line_ending_and_edit_bound() {
         other => panic!("expected Text preview for bom_crlf.txt, got {other:?}"),
     }
 
-    match runtime
-        .read_workspace_file_preview(ws.id, "huge.txt".into())
+    match services
+        .workspace_files
+        .read_file_preview(ws.id, "huge.txt".into())
         .await
         .unwrap()
     {
@@ -615,7 +645,8 @@ async fn text_preview_reports_sha256_revision_bom_line_ending_and_edit_bound() {
 #[tokio::test]
 async fn write_workspace_file_preserves_bom_line_endings_permissions_and_avoids_index_rescan() {
     let temp = tempfile::tempdir().unwrap();
-    let runtime = open_test_runtime(temp.path());
+    let services = open_test_services(temp.path());
+    let runtime = &services.runtime;
     let ws_root = temp.path().join("write-preserve-ws");
     fs::create_dir_all(&ws_root).unwrap();
 
@@ -634,8 +665,9 @@ async fn write_workspace_file_preserves_bom_line_endings_permissions_and_avoids_
     let ws = runtime.register_workspace(ws_root.clone()).await.unwrap();
 
     // Prime the workspace search index cache BEFORE writing, then verify overwrite never rescans it.
-    let primed = runtime
-        .search_workspace_files(ws_root.clone(), "script".into(), false, None)
+    let primed = services
+        .workspace_files
+        .search_files(ws_root.clone(), "script".into(), false, None)
         .await
         .unwrap();
     assert!(!primed.rescanned);
@@ -644,8 +676,9 @@ async fn write_workspace_file_preserves_bom_line_endings_permissions_and_avoids_
     // a subsequent empty-query search would discover it immediately!
     fs::write(ws_root.join("canary_unindexed.txt"), "x").unwrap();
 
-    let preview = runtime
-        .read_workspace_file_preview(ws.id, "bom_crlf.txt".into())
+    let preview = services
+        .workspace_files
+        .read_file_preview(ws.id, "bom_crlf.txt".into())
         .await
         .unwrap();
     let (rev, has_bom, line_ending) = match preview {
@@ -661,8 +694,9 @@ async fn write_workspace_file_preserves_bom_line_endings_permissions_and_avoids_
     assert_eq!(line_ending, WorkspaceLineEnding::Crlf);
 
     // Editor sends LF-normalized text without BOM; writer must restore BOTH UTF-8 BOM and CRLF.
-    let saved = runtime
-        .write_workspace_file(WriteWorkspaceFileRequest {
+    let saved = services
+        .workspace_files
+        .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
             relative_path: "bom_crlf.txt".into(),
             content: "alpha\nbeta\n".into(),
@@ -697,16 +731,18 @@ async fn write_workspace_file_preserves_bom_line_endings_permissions_and_avoids_
     }
 
     // Overwriting script.sh preserves Unix executable permission bits and LF endings.
-    let script_rev = match runtime
-        .read_workspace_file_preview(ws.id, "script.sh".into())
+    let script_rev = match services
+        .workspace_files
+        .read_file_preview(ws.id, "script.sh".into())
         .await
         .unwrap()
     {
         WorkspaceFilePreview::Text { revision, .. } => revision.unwrap(),
         other => panic!("expected Text preview, got {other:?}"),
     };
-    let script_saved = runtime
-        .write_workspace_file(WriteWorkspaceFileRequest {
+    let script_saved = services
+        .workspace_files
+        .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
             relative_path: "script.sh".into(),
             content: "#!/bin/sh\r\necho updated\r\n".into(),
@@ -738,8 +774,9 @@ async fn write_workspace_file_preserves_bom_line_endings_permissions_and_avoids_
     }
 
     // Confirm no full workspace index rescan occurred (empty query serves the primed cache without canary).
-    let after_search = runtime
-        .search_workspace_files(ws_root.clone(), String::new(), false, None)
+    let after_search = services
+        .workspace_files
+        .search_files(ws_root.clone(), String::new(), false, None)
         .await
         .unwrap();
     assert!(!after_search.rescanned);
@@ -758,7 +795,8 @@ async fn write_workspace_file_preserves_bom_line_endings_permissions_and_avoids_
 #[tokio::test]
 async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_boundary() {
     let temp = tempfile::tempdir().unwrap();
-    let runtime = open_test_runtime(temp.path());
+    let services = open_test_services(temp.path());
+    let runtime = &services.runtime;
     let ws_root = temp.path().join("boundary-write-ws");
     let outside = temp.path().join("outside");
     fs::create_dir_all(ws_root.join(".git")).unwrap();
@@ -771,16 +809,18 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
     let ws = runtime.register_workspace(ws_root.clone()).await.unwrap();
 
     // Category 1: Normal write succeeds.
-    let rev0 = match runtime
-        .read_workspace_file_preview(ws.id, "src/target.txt".into())
+    let rev0 = match services
+        .workspace_files
+        .read_file_preview(ws.id, "src/target.txt".into())
         .await
         .unwrap()
     {
         WorkspaceFilePreview::Text { revision, .. } => revision.unwrap(),
         other => panic!("expected Text preview, got {other:?}"),
     };
-    let rev1 = match runtime
-        .write_workspace_file(WriteWorkspaceFileRequest {
+    let rev1 = match services
+        .workspace_files
+        .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
             relative_path: "src/target.txt".into(),
             content: "normal ok".into(),
@@ -818,8 +858,9 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
         "src/bad\0name.txt",
     ];
     for bad in forbidden {
-        let err = runtime
-            .write_workspace_file(WriteWorkspaceFileRequest {
+        let err = services
+            .workspace_files
+            .write_file(WriteWorkspaceFileRequest {
                 workspace_id: ws.id,
                 relative_path: bad.into(),
                 content: "pwn".into(),
@@ -843,8 +884,9 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
     // Escaped symlink/junction write must be rejected.
     let escape_link = ws_root.join("escape_out");
     assert!(create_dir_link(&outside, &escape_link));
-    let escaped_err = runtime
-        .write_workspace_file(WriteWorkspaceFileRequest {
+    let escaped_err = services
+        .workspace_files
+        .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
             relative_path: "escape_out/secret.txt".into(),
             content: "escaped".into(),
@@ -868,8 +910,9 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
     // Dangling symlink (when OS privileges allow creating file/dir symlinks) must be rejected even with allow_create_if_missing.
     let dangling_link = ws_root.join("dangling.txt");
     if create_dangling_file_symlink(&outside.join("nonexistent.txt"), &dangling_link) {
-        let dangling_err = runtime
-            .write_workspace_file(WriteWorkspaceFileRequest {
+        let dangling_err = services
+            .workspace_files
+            .write_file(WriteWorkspaceFileRequest {
                 workspace_id: ws.id,
                 relative_path: "dangling.txt".into(),
                 content: "should-not-create".into(),
@@ -893,8 +936,9 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
 
     // Category 3: Exact 2 MiB (2,097,152 bytes) succeeds.
     let exact_2m = "a".repeat(WORKSPACE_EDIT_MAX_BYTES as usize);
-    let exact_result = runtime
-        .write_workspace_file(WriteWorkspaceFileRequest {
+    let exact_result = services
+        .workspace_files
+        .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
             relative_path: "src/target.txt".into(),
             content: exact_2m,
@@ -924,8 +968,9 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
 
     // Category 4: 2 MiB + 1 byte (2,097,153 bytes) is rejected without clobbering disk.
     let over_2m = "b".repeat(WORKSPACE_EDIT_MAX_BYTES as usize + 1);
-    let over_err = runtime
-        .write_workspace_file(WriteWorkspaceFileRequest {
+    let over_err = services
+        .workspace_files
+        .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
             relative_path: "src/target.txt".into(),
             content: over_2m,
@@ -953,8 +998,9 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
     let mut bom_seed = vec![0xEF, 0xBB, 0xBF];
     bom_seed.extend_from_slice(b"seed\r\n");
     fs::write(ws_root.join("src/bom_limit.txt"), &bom_seed).unwrap();
-    let bom_rev0 = match runtime
-        .read_workspace_file_preview(ws.id, "src/bom_limit.txt".into())
+    let bom_rev0 = match services
+        .workspace_files
+        .read_file_preview(ws.id, "src/bom_limit.txt".into())
         .await
         .unwrap()
     {
@@ -973,8 +1019,9 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
 
     // 3 bytes BOM + (2 MiB - 5 bytes 'a') + "\r\n" (2 bytes) == exact 2 MiB (2,097,152 bytes).
     let exact_bom_crlf_input = format!("{}\n", "a".repeat(WORKSPACE_EDIT_MAX_BYTES as usize - 5));
-    let exact_bom_res = runtime
-        .write_workspace_file(WriteWorkspaceFileRequest {
+    let exact_bom_res = services
+        .workspace_files
+        .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
             relative_path: "src/bom_limit.txt".into(),
             content: exact_bom_crlf_input.clone(),
@@ -1005,8 +1052,9 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
     // Adding 1 byte causes BOM+CRLF encoded payload to reach 2 MiB + 1 B -> rejected without clobbering disk,
     // and a subsequent valid retry using unchanged `bom_rev1` succeeds cleanly.
     let over_bom_crlf_input = format!("x{exact_bom_crlf_input}");
-    let over_bom_err = runtime
-        .write_workspace_file(WriteWorkspaceFileRequest {
+    let over_bom_err = services
+        .workspace_files
+        .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
             relative_path: "src/bom_limit.txt".into(),
             content: over_bom_crlf_input,
@@ -1029,8 +1077,9 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
         WORKSPACE_EDIT_MAX_BYTES
     );
 
-    let retry_ok = runtime
-        .write_workspace_file(WriteWorkspaceFileRequest {
+    let retry_ok = services
+        .workspace_files
+        .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
             relative_path: "src/bom_limit.txt".into(),
             content: "recovered\n".into(),
@@ -1055,8 +1104,9 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
         vec![b'q'; WORKSPACE_EDIT_MAX_BYTES as usize + 1],
     )
     .unwrap();
-    match runtime
-        .read_workspace_file_preview(ws.id, "src/over_edit_preview.txt".into())
+    match services
+        .workspace_files
+        .read_file_preview(ws.id, "src/over_edit_preview.txt".into())
         .await
         .unwrap()
     {
@@ -1079,14 +1129,16 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
 #[tokio::test]
 async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_changes() {
     let temp = tempfile::tempdir().unwrap();
-    let runtime = open_test_runtime(temp.path());
+    let services = open_test_services(temp.path());
+    let runtime = &services.runtime;
     let ws_root = temp.path().join("cas-ws");
     fs::create_dir_all(&ws_root).unwrap();
     fs::write(ws_root.join("doc.txt"), "v1\n").unwrap();
 
     let ws = runtime.register_workspace(ws_root.clone()).await.unwrap();
-    let v1_rev = match runtime
-        .read_workspace_file_preview(ws.id, "doc.txt".into())
+    let v1_rev = match services
+        .workspace_files
+        .read_file_preview(ws.id, "doc.txt".into())
         .await
         .unwrap()
     {
@@ -1098,8 +1150,9 @@ async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_cha
     fs::write(ws_root.join("doc.txt"), "v2 from agent\r\n").unwrap();
 
     // 1. Non-forced write with stale v1_rev MUST return Conflict and preserve v2 on disk.
-    let conflict = runtime
-        .write_workspace_file(WriteWorkspaceFileRequest {
+    let conflict = services
+        .workspace_files
+        .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
             relative_path: "doc.txt".into(),
             content: "user draft\n".into(),
@@ -1145,8 +1198,9 @@ async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_cha
         vec![b'x'; WORKSPACE_EDIT_MAX_BYTES as usize + 5],
     )
     .unwrap();
-    let too_large_conflict = runtime
-        .write_workspace_file(WriteWorkspaceFileRequest {
+    let too_large_conflict = services
+        .workspace_files
+        .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
             relative_path: "doc.txt".into(),
             content: "user draft\n".into(),
@@ -1168,8 +1222,9 @@ async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_cha
 
     // 3. Conflict against an externally replaced binary file reports Binary disk_content.
     fs::write(ws_root.join("doc.txt"), b"\x00\xffBIN").unwrap();
-    let bin_conflict = runtime
-        .write_workspace_file(WriteWorkspaceFileRequest {
+    let bin_conflict = services
+        .workspace_files
+        .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
             relative_path: "doc.txt".into(),
             content: "user draft\n".into(),
@@ -1190,8 +1245,9 @@ async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_cha
     ));
 
     // 4. Forced overwrite succeeds despite stale expected_revision.
-    let forced = runtime
-        .write_workspace_file(WriteWorkspaceFileRequest {
+    let forced = services
+        .workspace_files
+        .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
             relative_path: "doc.txt".into(),
             content: "forced user text\n".into(),
@@ -1211,8 +1267,9 @@ async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_cha
 
     // 5. External deletion -> PathChanged::Deleted when allow_create_if_missing is false.
     fs::remove_file(ws_root.join("doc.txt")).unwrap();
-    let deleted = runtime
-        .write_workspace_file(WriteWorkspaceFileRequest {
+    let deleted = services
+        .workspace_files
+        .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
             relative_path: "doc.txt".into(),
             content: "recover me\n".into(),
@@ -1233,8 +1290,9 @@ async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_cha
     );
 
     // 6. Explicit re-save to original path (`allow_create_if_missing: true`) recreates the file safely.
-    let recreated = runtime
-        .write_workspace_file(WriteWorkspaceFileRequest {
+    let recreated = services
+        .workspace_files
+        .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
             relative_path: "doc.txt".into(),
             content: "recreated safely\n".into(),
@@ -1255,8 +1313,9 @@ async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_cha
     // 7. External replacement by directory -> PathChanged::ReplacedByDirectory (even with force: true!).
     fs::remove_file(ws_root.join("doc.txt")).unwrap();
     fs::create_dir(ws_root.join("doc.txt")).unwrap();
-    let replaced_by_dir = runtime
-        .write_workspace_file(WriteWorkspaceFileRequest {
+    let replaced_by_dir = services
+        .workspace_files
+        .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
             relative_path: "doc.txt".into(),
             content: "nope\n".into(),

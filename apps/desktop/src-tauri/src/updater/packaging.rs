@@ -3,7 +3,7 @@
 
 use std::ffi::OsStr;
 
-use pamu_agent_runtime::model::DesktopUpdatePackagingKind;
+use pamu_agent_runtime::updater::DesktopUpdatePackagingKind;
 
 /// Environment variable set automatically by the AppImage runtime on Linux.
 const APPIMAGE_ENV_VAR: &str = "APPIMAGE";

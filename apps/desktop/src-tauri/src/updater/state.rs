@@ -2,12 +2,11 @@
 //! and ZCode's `preparing -> installing` safe-exit handoff.
 
 use pamu_agent_runtime::{
-    DEFAULT_RELEASES_PAGE_URL,
-    model::{
+    DEFAULT_RELEASES_PAGE_URL, redact_secrets, truncate_utf8_head,
+    updater::{
         DesktopUpdateDownloadProgress, DesktopUpdateErrorContext, DesktopUpdatePackagingKind,
         DesktopUpdateState, DesktopUpdateStatus,
     },
-    redact_secrets, truncate_utf8_head,
 };
 
 use super::packaging::PackagingCapabilities;
@@ -400,7 +399,7 @@ pub fn sanitize_updater_error(raw: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use pamu_agent_runtime::model::DesktopUpdatePackagingKind;
+    use pamu_agent_runtime::updater::DesktopUpdatePackagingKind;
 
     use super::*;
 

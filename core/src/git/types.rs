@@ -177,7 +177,7 @@ pub struct GitCommitResult {
     pub summary: GitStatusSummary,
 }
 
-/// Metadata for one local Git branch returned by `git_list_branches`.
+/// Metadata for one local Git branch returned by `GitService::list_branches`.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = CONTRACTS_FILE)]
@@ -219,7 +219,7 @@ pub enum GitBranchMutationKind {
     Error,
 }
 
-/// Structured result returned by `git_switch_branch` and `git_create_branch`, including conflict paths.
+/// Structured result returned by `GitService::switch_branch` and `GitService::create_branch`, including conflict paths.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = CONTRACTS_FILE)]

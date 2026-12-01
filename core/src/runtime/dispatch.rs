@@ -20,19 +20,19 @@ use crate::{
 
 use super::{
     catalog::build_catalog_cache_key,
-    state::{RuntimeInner, State},
+    state::{ActiveTurn, RuntimeInner, State},
 };
 
 impl State {
     /// Handles the periodic ~90ms batch timer callback by broadcasting coalesced streaming deltas.
     fn on_batch_timer(&mut self, thread_id: Uuid, turn_id: Uuid) {
-        let Some(live) = self.live_turns.get_mut(&thread_id) else {
-            return;
-        };
-        if live.turn_id() != turn_id {
+        if self
+            .live_turns
+            .get(&thread_id)
+            .is_none_or(|live| live.turn_id() != turn_id)
+        {
             return;
         }
-        live.clear_batch_timer();
         if let Some(timers) = self.live_turn_timers.get_mut(&thread_id) {
             timers.batch = None;
         }
@@ -41,16 +41,18 @@ impl State {
 
     /// Handles the periodic ~2s checkpoint timer callback by persisting dirty live turn state to SQLite.
     fn on_checkpoint_timer(&mut self, thread_id: Uuid, turn_id: Uuid) {
-        let Some(live) = self.live_turns.get_mut(&thread_id) else {
+        let still_dirty = self
+            .live_turns
+            .get(&thread_id)
+            .filter(|live| live.turn_id() == turn_id)
+            .map(LiveTurnState::is_dirty_for_disk);
+        let Some(dirty) = still_dirty else {
             return;
         };
-        if live.turn_id() != turn_id {
-            return;
-        }
         if let Some(timers) = self.live_turn_timers.get_mut(&thread_id) {
             timers.checkpoint = None;
         }
-        if live.clear_checkpoint_timer() {
+        if dirty {
             let _ = self.persist_live_turn(thread_id);
         }
     }
@@ -63,24 +65,29 @@ impl State {
         thread_id: Uuid,
         turn_id: Uuid,
     ) {
-        let (arm_batch, arm_checkpoint) = {
-            let Some(live) = self.live_turns.get_mut(&thread_id) else {
-                return;
-            };
-            if live.turn_id() != turn_id {
-                return;
-            }
-            (live.try_arm_batch_timer(), live.try_arm_checkpoint_timer())
+        let Some(live) = self
+            .live_turns
+            .get(&thread_id)
+            .filter(|live| live.turn_id() == turn_id)
+        else {
+            return;
         };
+        let (has_batch, has_checkpoint) = self
+            .live_turn_timers
+            .get(&thread_id)
+            .map(|timers| (timers.batch.is_some(), timers.checkpoint.is_some()))
+            .unwrap_or((false, false));
+        let arm_batch = !has_batch && live.has_pending_deltas();
+        let arm_checkpoint = !has_checkpoint && live.is_dirty_for_disk();
+
         if arm_batch {
             let weak = weak_inner.clone();
             let delay = streaming.batch_interval;
             let handle = tokio::spawn(async move {
                 tokio::time::sleep(delay).await;
-                let Some(inner) = weak.upgrade() else {
-                    return;
-                };
-                inner.state.lock().await.on_batch_timer(thread_id, turn_id);
+                if let Some(inner) = weak.upgrade() {
+                    inner.state.lock().await.on_batch_timer(thread_id, turn_id);
+                }
             })
             .abort_handle();
             self.live_turn_timers
@@ -93,14 +100,13 @@ impl State {
             let delay = streaming.checkpoint_interval;
             let handle = tokio::spawn(async move {
                 tokio::time::sleep(delay).await;
-                let Some(inner) = weak.upgrade() else {
-                    return;
-                };
-                inner
-                    .state
-                    .lock()
-                    .await
-                    .on_checkpoint_timer(thread_id, turn_id);
+                if let Some(inner) = weak.upgrade() {
+                    inner
+                        .state
+                        .lock()
+                        .await
+                        .on_checkpoint_timer(thread_id, turn_id);
+                }
             })
             .abort_handle();
             self.live_turn_timers
@@ -165,26 +171,33 @@ impl State {
         };
         let now_ms = now_epoch_millis();
         match event {
-            ProviderEvent::SessionBound {
-                turn_id,
-                native_session,
-            } if turn_id == turn.id => {
-                self.store.bind_session(thread_id, &native_session)?;
+            ProviderEvent::TextDelta { .. }
+            | ProviderEvent::ReasoningDelta { .. }
+            | ProviderEvent::ReasoningCompleted { .. }
+            | ProviderEvent::PlanUpdated { .. } => self.receive_stream_content_event(
+                weak_inner, streaming, thread_id, turn, event, now_ms,
+            ),
+            ProviderEvent::ToolCallStarted { .. }
+            | ProviderEvent::ToolCallUpdated { .. }
+            | ProviderEvent::ToolCallOutputDelta { .. }
+            | ProviderEvent::ToolCallCompleted { .. } => {
+                self.receive_tool_call_event(weak_inner, streaming, thread_id, turn, event, now_ms)
             }
-            ProviderEvent::TurnStarted { turn_id }
-                if turn_id == turn.id && turn.status == TurnStatus::Starting =>
-            {
-                self.flush_pending_deltas(thread_id)?;
-                self.set_status(
-                    thread_id,
-                    turn_id,
-                    TurnStatus::Running,
-                    None,
-                    None,
-                    None,
-                    None,
-                )?;
-            }
+            other => self.receive_turn_lifecycle_event(thread_id, turn, other, now_ms),
+        }
+    }
+
+    /// Applies assistant text, reasoning, and execution-plan update events onto the active live turn.
+    fn receive_stream_content_event(
+        &mut self,
+        weak_inner: &Weak<RuntimeInner>,
+        streaming: StreamingConfig,
+        thread_id: Uuid,
+        turn: ActiveTurn,
+        event: ProviderEvent,
+        now_ms: i64,
+    ) -> Result<(), RuntimeError> {
+        match event {
             ProviderEvent::TextDelta { turn_id, text }
                 if turn_id == turn.id && !text.is_empty() =>
             {
@@ -217,6 +230,41 @@ impl State {
                     self.upsert_turn_item_and_persist(thread_id, turn_id, item)?;
                 }
             }
+            ProviderEvent::PlanUpdated {
+                turn_id,
+                explanation,
+                steps,
+            } if turn_id == turn.id => {
+                let recorded = self
+                    .live_turns
+                    .get_mut(&thread_id)
+                    .map(|live| live.record_plan_update(explanation, steps, now_ms));
+                if let Some((plan, item)) = recorded {
+                    self.flush_pending_deltas(thread_id)?;
+                    self.broadcast_change(
+                        thread_id,
+                        ThreadChange::TurnItemUpserted { turn_id, item },
+                    )?;
+                    self.broadcast_change(thread_id, ThreadChange::PlanUpdated { plan })?;
+                    self.persist_live_turn(thread_id)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Applies structured tool-call lifecycle and output-delta events onto the active live turn.
+    fn receive_tool_call_event(
+        &mut self,
+        weak_inner: &Weak<RuntimeInner>,
+        streaming: StreamingConfig,
+        thread_id: Uuid,
+        turn: ActiveTurn,
+        event: ProviderEvent,
+        now_ms: i64,
+    ) -> Result<(), RuntimeError> {
+        match event {
             ProviderEvent::ToolCallStarted {
                 turn_id,
                 call_id,
@@ -280,33 +328,50 @@ impl State {
                     self.upsert_turn_item_and_persist(thread_id, turn_id, item)?;
                 }
             }
-            ProviderEvent::PlanUpdated {
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Applies session binding, turn lifecycle transitions, and interaction request events.
+    fn receive_turn_lifecycle_event(
+        &mut self,
+        thread_id: Uuid,
+        turn: ActiveTurn,
+        event: ProviderEvent,
+        now_ms: i64,
+    ) -> Result<(), RuntimeError> {
+        match event {
+            ProviderEvent::SessionBound {
                 turn_id,
-                explanation,
-                steps,
+                native_session,
             } if turn_id == turn.id => {
-                let recorded = self
-                    .live_turns
-                    .get_mut(&thread_id)
-                    .map(|live| live.record_plan_update(explanation, steps, now_ms));
-                if let Some((plan, item)) = recorded {
-                    self.flush_pending_deltas(thread_id)?;
-                    self.broadcast_change(
-                        thread_id,
-                        ThreadChange::TurnItemUpserted { turn_id, item },
-                    )?;
-                    self.broadcast_change(thread_id, ThreadChange::PlanUpdated { plan })?;
-                    self.persist_live_turn(thread_id)?;
-                }
+                self.store.bind_session(thread_id, &native_session)?;
+            }
+            ProviderEvent::TurnStarted { turn_id }
+                if turn_id == turn.id && turn.status == TurnStatus::Starting =>
+            {
+                self.flush_pending_deltas(thread_id)?;
+                self.set_status(
+                    thread_id,
+                    turn_id,
+                    TurnStatus::Running,
+                    None,
+                    None,
+                    None,
+                    None,
+                )?;
             }
             ProviderEvent::InteractionOpened { request }
                 if request.turn_id == turn.id
                     && !self.shutting_down
                     && turn.status != TurnStatus::Stopping
-                    && !connection
-                        .requests
-                        .iter()
-                        .any(|existing| existing.id == request.id) =>
+                    && self.connections.get(&thread_id).is_some_and(|conn| {
+                        !conn
+                            .requests
+                            .iter()
+                            .any(|existing| existing.id == request.id)
+                    }) =>
             {
                 self.flush_pending_deltas(thread_id)?;
                 let seq = self.broadcast_change(
@@ -324,11 +389,9 @@ impl State {
                 } else {
                     self.store.persist_seq_only(thread_id, seq, now_ms)?;
                 }
-                self.connections
-                    .get_mut(&thread_id)
-                    .unwrap()
-                    .requests
-                    .push(request);
+                if let Some(connection) = self.connections.get_mut(&thread_id) {
+                    connection.requests.push(request);
+                }
             }
             ProviderEvent::InteractionClosed { request_id } => {
                 self.close_request(thread_id, request_id)?;

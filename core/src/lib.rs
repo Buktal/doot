@@ -1,30 +1,33 @@
 //! Host-independent Rust agent runtime crate owning workspace registration, thread orchestration,
-//! live turn streaming, SQLite persistence, FTS5 search, storage quota gating, and thread export.
+//! live turn streaming, SQLite persistence, FTS5 search, storage quota gating, thread export,
+//! and sibling services for integrated terminals, local Git, workspace files, and attachments.
 
-mod attachments;
+pub mod attachments;
 #[cfg(test)]
 mod contracts_export;
 pub mod diagnostics;
 pub mod diagnostics_bundle;
 mod error;
-mod export;
+pub mod export;
 pub mod fs_atomic;
-mod git;
+pub mod git;
 pub mod host_contracts;
 pub mod model;
 pub mod redaction;
 mod runtime;
 mod storage;
-mod terminal;
+pub mod terminal;
 mod time;
 mod turn;
 pub mod updater;
 mod workspace;
-mod workspace_files;
+pub mod workspace_files;
+pub mod workspace_roots;
 
 pub use attachments::{
-    MAX_STAGING_CONCURRENCY_PER_SCOPE, MAX_TURN_ATTACHMENTS, MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
-    OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, STAGED_FILE_TTL, STAGED_PART_TTL,
+    AttachmentService, MAX_STAGING_CONCURRENCY_PER_SCOPE, MAX_TURN_ATTACHMENTS,
+    MAX_TURN_ATTACHMENTS_TOTAL_BYTES, OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, STAGED_FILE_TTL,
+    STAGED_PART_TTL,
 };
 pub use diagnostics_bundle::{
     BuiltDiagnosticBundle, DIAGNOSTIC_BUNDLE_EXCLUDED_STORES, DIAGNOSTIC_BUNDLE_MAX_BYTES,
@@ -39,7 +42,7 @@ pub use error::{
     AttachmentError, GitError, RuntimeCoreError, RuntimeError, StorageError, TerminalError,
     WorkspaceFileError,
 };
-pub use git::{GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy};
+pub use git::{GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy, GitService};
 pub use host_contracts::{CommandFailureCode, CommandFailureEnvelope};
 pub use model::MAX_UNSAVED_EXIT_BUFFERS;
 pub use redaction::{
@@ -50,7 +53,8 @@ pub use runtime::{
     AgentRuntime, CatalogCachePolicy, DEFAULT_CATALOG_TTL, DEFAULT_HISTORY_QUOTA_BYTES,
     DEFAULT_WARNING_THRESHOLD_PERCENT, HISTORY_QUOTA_ENV_VAR, INTERRUPT_DEADLINE,
     MAX_CATALOG_WORKSPACES_PER_PROVIDER, RUNTIME_SHUTDOWN_DEADLINE, RuntimeOptions,
-    SUBSCRIPTION_BUFFER_CAPACITY, ShutdownOutcome, StorageQuotaConfig, ThreadSubscription,
+    RuntimeServices, RuntimeServicesOptions, SUBSCRIPTION_BUFFER_CAPACITY, ShutdownOutcome,
+    StorageQuotaConfig, StorageQuotaLevel, StorageQuotaStatus, ThreadSubscription,
 };
 pub use storage::{
     AUTO_THREAD_TITLE_MAX_CHARS, HISTORY_PAGE_MAX_BYTES, HISTORY_PAGE_MAX_TURNS, HistoryPagePolicy,
@@ -58,6 +62,8 @@ pub use storage::{
     INTERRUPTED_UNSTARTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
     MAX_THREAD_TITLE_CHARS, SEARCH_CANDIDATE_LIMIT, SEARCH_FTS_MIN_CHARS, SEARCH_MAX_QUERY_CHARS,
     SEARCH_MAX_RESULTS, SEARCH_SHORT_SCAN_LIMIT, SEARCH_SNIPPET_MAX_CHARS, SearchPolicy,
+    ThreadSearchHit, ThreadSearchMatchKind, ThreadSearchMode, ThreadSearchQuery,
+    ThreadSearchResponse,
 };
 pub use terminal::{
     MAX_ACTIVE_TERMINALS_GLOBAL, MAX_TERMINAL_SHELL_CHARS, MAX_TERMINALS_PER_WORKSPACE,
@@ -82,5 +88,6 @@ pub use workspace_files::{
     MAX_WATCHED_DIRS, WORKSPACE_DIR_MAX_ENTRIES, WORKSPACE_EDIT_MAX_BYTES,
     WORKSPACE_INDEX_MAX_CACHED_WORKSPACES, WORKSPACE_INDEX_MAX_ENTRIES, WORKSPACE_INDEX_TTL,
     WORKSPACE_PREVIEW_MAX_BYTES, WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES,
-    WORKSPACE_SEARCH_DEFAULT_LIMIT, WORKSPACE_SEARCH_MAX_LIMIT,
+    WORKSPACE_SEARCH_DEFAULT_LIMIT, WORKSPACE_SEARCH_MAX_LIMIT, WorkspaceFilesService,
 };
+pub use workspace_roots::{InMemoryWorkspaceRoots, WorkspaceRootResolver, WorkspaceRoots};

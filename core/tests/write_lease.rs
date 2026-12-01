@@ -15,10 +15,12 @@ use std::{
 };
 
 use pamu_agent_runtime::{
-    AgentRuntime, INTERRUPTED_UNSTARTED_BY_EXIT_REASON, RuntimeError,
+    AgentRuntime, INTERRUPTED_UNSTARTED_BY_EXIT_REASON, RuntimeError, RuntimeServices,
     model::{
         CreateThread, PermissionMode, ProviderAuthStatus, ProviderCapabilities,
         ProviderDescription, ProviderSettings, ProviderStatus, ThreadChange, TurnStatus,
+    },
+    workspace_files::{
         WorkspaceFilePreview, WorkspaceFileWriteResult, WorkspaceLineEnding,
         WriteWorkspaceFileRequest,
     },
@@ -732,15 +734,16 @@ async fn write_workspace_file_is_not_blocked_by_active_agent_write_lease() {
     std::fs::write(repo.join("notes.txt"), "initial\n").unwrap();
 
     let (adapter, mut started_rx) = ControlledLeaseAdapter::new();
-    let runtime = AgentRuntime::open(
+    let services = RuntimeServices::open(
         &dir.path().join("runtime.sqlite3"),
         [Arc::clone(&adapter) as Arc<dyn ProviderAdapter>],
     )
     .unwrap();
+    let runtime = &services.runtime;
     let ws = runtime.register_workspace(repo.clone()).await.unwrap();
 
     // Start an AutoEdit Agent turn that holds the workspace Write Lease open.
-    let holder_thread = create_thread_with_mode(&runtime, &repo, PermissionMode::AutoEdit).await;
+    let holder_thread = create_thread_with_mode(runtime, &repo, PermissionMode::AutoEdit).await;
     let holder_turn = Uuid::new_v4();
     runtime
         .send(holder_thread, holder_turn, "hold write lease".into())
@@ -755,8 +758,9 @@ async fn write_workspace_file_is_not_blocked_by_active_agent_write_lease() {
     );
 
     // While the Agent turn still holds the workspace Write Lease, file save completes immediately via CAS.
-    let initial_rev = match runtime
-        .read_workspace_file_preview(ws.id, "notes.txt".into())
+    let initial_rev = match services
+        .workspace_files
+        .read_file_preview(ws.id, "notes.txt".into())
         .await
         .unwrap()
     {
@@ -765,16 +769,18 @@ async fn write_workspace_file_is_not_blocked_by_active_agent_write_lease() {
     };
     let write_outcome = tokio::time::timeout(
         Duration::from_secs(2),
-        runtime.write_workspace_file(WriteWorkspaceFileRequest {
-            workspace_id: ws.id,
-            relative_path: "notes.txt".into(),
-            content: "saved during active agent turn\n".into(),
-            expected_revision: Some(initial_rev),
-            has_utf8_bom: false,
-            line_ending: WorkspaceLineEnding::Lf,
-            force: false,
-            allow_create_if_missing: false,
-        }),
+        services
+            .workspace_files
+            .write_file(WriteWorkspaceFileRequest {
+                workspace_id: ws.id,
+                relative_path: "notes.txt".into(),
+                content: "saved during active agent turn\n".into(),
+                expected_revision: Some(initial_rev),
+                has_utf8_bom: false,
+                line_ending: WorkspaceLineEnding::Lf,
+                force: false,
+                allow_create_if_missing: false,
+            }),
     )
     .await
     .expect("write_workspace_file must not block on the workspace Write Lease")
@@ -790,7 +796,7 @@ async fn write_workspace_file_is_not_blocked_by_active_agent_write_lease() {
 
     adapter.release(holder_turn, "complete").await;
     assert_eq!(
-        wait_turn_terminal(&runtime, holder_thread, holder_turn).await,
+        wait_turn_terminal(runtime, holder_thread, holder_turn).await,
         TurnStatus::Completed
     );
     runtime.shutdown().await;

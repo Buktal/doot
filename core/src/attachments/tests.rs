@@ -5,7 +5,7 @@ use pamu_provider_api::{
 };
 use uuid::Uuid;
 
-use crate::model::{StageAttachmentInput, StagedAttachment};
+use super::{StageAttachmentInput, StagedAttachment};
 
 use super::*;
 

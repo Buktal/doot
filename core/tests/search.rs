@@ -14,8 +14,9 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use pamu_agent_runtime::{
-    AgentRuntime, RuntimeOptions, SEARCH_SNIPPET_MAX_CHARS, SearchPolicy,
-    model::{CreateThread, Thread, ThreadSearchMatchKind, ThreadSearchMode, ThreadSearchQuery},
+    AgentRuntime, RuntimeOptions, SEARCH_SNIPPET_MAX_CHARS, SearchPolicy, ThreadSearchMatchKind,
+    ThreadSearchMode, ThreadSearchQuery,
+    model::{CreateThread, Thread},
 };
 
 /// Deterministic provider fixture emitting assistant prose alongside excluded tool, reasoning, plan, and failure items.

@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use pamu_agent_runtime::{
     diagnostics::{self, stage},
-    model::{DesktopUpdateInstallOutcome, DesktopUpdateState},
+    updater::{DesktopUpdateInstallOutcome, DesktopUpdateState},
 };
 use tauri::AppHandle;
 

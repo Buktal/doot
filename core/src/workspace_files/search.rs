@@ -11,7 +11,9 @@ use std::{
 
 use pamu_provider_api::util::is_within_canonical_root;
 
-use crate::model::{WorkspaceFileEntry, WorkspaceReferenceKind};
+use pamu_provider_api::WorkspaceReferenceKind;
+
+use super::WorkspaceFileEntry;
 
 use super::{
     CachedWorkspaceIndex, WORKSPACE_INDEX_MAX_ENTRIES,

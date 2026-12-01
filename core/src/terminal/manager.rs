@@ -4,7 +4,9 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    future::Future,
     path::{Path, PathBuf},
+    pin::Pin,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -13,7 +15,10 @@ use std::{
 
 use uuid::Uuid;
 
-use crate::{RuntimeError, workspace_files::resolve_workspace_directory_path};
+use crate::{
+    RuntimeError, workspace_files::resolve_workspace_directory_path,
+    workspace_roots::WorkspaceRoots,
+};
 
 use super::{
     backpressure::TerminalSubscription,
@@ -35,38 +40,52 @@ pub struct TerminalManager {
 /// Shared interior state of `TerminalManager` guarding the session registry, policy, and shutdown flag.
 struct TerminalManagerInner {
     policy: TerminalPolicy,
+    workspace_roots: WorkspaceRoots,
     sessions: Mutex<HashMap<Uuid, Arc<SessionHandle>>>,
     shutting_down: AtomicBool,
 }
 
-impl Default for TerminalManager {
-    /// Creates a `TerminalManager` configured with the production ADR 0008 bounds.
-    fn default() -> Self {
-        Self::new(TerminalPolicy::default())
-    }
-}
-
 impl TerminalManager {
-    /// Creates a `TerminalManager` enforcing the supplied `TerminalPolicy`.
-    pub fn new(policy: TerminalPolicy) -> Self {
+    /// Creates a `TerminalManager` enforcing `policy` and resolving registered workspaces through `workspace_roots`.
+    pub fn new(policy: TerminalPolicy, workspace_roots: WorkspaceRoots) -> Self {
         Self {
             inner: Arc::new(TerminalManagerInner {
                 policy,
+                workspace_roots,
                 sessions: Mutex::new(HashMap::new()),
                 shutting_down: AtomicBool::new(false),
             }),
         }
     }
 
-    /// Validates `cwd` within `workspace_root`, enforces concurrency caps (4/workspace, 8/global),
+    /// Returns a weak async shutdown callback reclaiming all PTY sessions without retaining a strong cycle.
+    pub(crate) fn weak_shutdown_callback(
+        &self,
+    ) -> impl Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync + 'static {
+        let weak = Arc::downgrade(&self.inner);
+        move || {
+            let upgraded = weak.upgrade().map(|inner| TerminalManager { inner });
+            Box::pin(async move {
+                if let Some(manager) = upgraded {
+                    manager.shutdown_all().await;
+                }
+            })
+        }
+    }
+
+    /// Validates `cwd` within the registered workspace root, enforces concurrency caps (4/workspace, 8/global),
     /// resolves the target shell, and spawns a new PTY session.
     pub async fn create(
         &self,
-        workspace_root: PathBuf,
         input: CreateTerminalInput,
         configured_shell: Option<String>,
     ) -> Result<TerminalSessionInfo, RuntimeError> {
         self.ensure_not_shutting_down()?;
+        let workspace_root = self
+            .inner
+            .workspace_roots
+            .resolve_for_write(input.workspace_id)
+            .await?;
 
         let cols = validate_cols(input.cols.unwrap_or(TERMINAL_DEFAULT_COLS))?;
         let rows = validate_rows(input.rows.unwrap_or(TERMINAL_DEFAULT_ROWS))?;
@@ -175,8 +194,8 @@ impl TerminalManager {
         items
     }
 
-    /// Returns the workspace identifier owning `terminal_id` (used by `AgentRuntime` on restart).
-    pub fn session_workspace_id(&self, terminal_id: Uuid) -> Result<Uuid, RuntimeError> {
+    /// Returns the workspace identifier owning `terminal_id` (used internally on restart).
+    fn session_workspace_id(&self, terminal_id: Uuid) -> Result<Uuid, RuntimeError> {
         Ok(self.get_session(terminal_id)?.workspace_id())
     }
 
@@ -235,15 +254,20 @@ impl TerminalManager {
         session.stop().await
     }
 
-    /// Stops any active process in `terminal_id`, re-validates `cwd`, atomically reserves a `Starting`
-    /// global active slot under the session-registry lock, and spawns a fresh PTY in place.
+    /// Stops any active process in `terminal_id`, re-validates `cwd` against the registered workspace root,
+    /// atomically reserves a `Starting` global active slot under the session-registry lock, and spawns a fresh PTY.
     pub async fn restart(
         &self,
         terminal_id: Uuid,
-        workspace_root: PathBuf,
         configured_shell: Option<String>,
     ) -> Result<TerminalSessionInfo, RuntimeError> {
         self.ensure_not_shutting_down()?;
+        let workspace_id = self.session_workspace_id(terminal_id)?;
+        let workspace_root = self
+            .inner
+            .workspace_roots
+            .resolve_for_write(workspace_id)
+            .await?;
         let session = self.get_session(terminal_id)?;
         // Serialize concurrent restarts on the same terminal so two spawns can never race on `*live_slot`.
         let _restart_guard = session.lock_restart().await;
@@ -516,14 +540,18 @@ mod tests {
         let ws1 = Uuid::new_v4();
         let ws2 = Uuid::new_v4();
         let ws3 = Uuid::new_v4();
-        let manager = TerminalManager::default();
+        let roots = WorkspaceRoots::in_memory([
+            (ws1, ws1_dir.clone()),
+            (ws2, ws2_dir.clone()),
+            (ws3, ws3_dir.clone()),
+        ]);
+        let manager = TerminalManager::new(TerminalPolicy::default(), roots);
 
         // Spawn 8 active PTYs across 2 workspaces, then stop 1 so exactly 7 are active and 1 is Exited.
         let mut ws1_ids = Vec::new();
         for _ in 0..4 {
             let info = manager
                 .create(
-                    ws1_dir.clone(),
                     CreateTerminalInput {
                         workspace_id: ws1,
                         cwd: None,
@@ -541,7 +569,6 @@ mod tests {
         for _ in 0..4 {
             let _ = manager
                 .create(
-                    ws2_dir.clone(),
                     CreateTerminalInput {
                         workspace_id: ws2,
                         cwd: None,
@@ -560,9 +587,8 @@ mod tests {
 
         // Race `restart(ws1_ids[0])` against `create(ws3)` at 7 active PTYs: strictly 1 succeeds, 1 hits global cap.
         let (restart_res, create_res) = tokio::join!(
-            manager.restart(ws1_ids[0], ws1_dir.clone(), None),
+            manager.restart(ws1_ids[0], None),
             manager.create(
-                ws3_dir.clone(),
                 CreateTerminalInput {
                     workspace_id: ws3,
                     cwd: None,
@@ -606,8 +632,8 @@ mod tests {
         manager.close(ws1_ids[1]).await.unwrap();
         let target_id = ws1_ids[2];
         let (r1, r2) = tokio::join!(
-            manager.restart(target_id, ws1_dir.clone(), None),
-            manager.restart(target_id, ws1_dir.clone(), None),
+            manager.restart(target_id, None),
+            manager.restart(target_id, None),
         );
         let info1 = r1.expect("first serialized restart must succeed");
         let info2 = r2.expect("second serialized restart must succeed");

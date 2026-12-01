@@ -18,7 +18,9 @@ use notify::{Event, EventKind, event::ModifyKind};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::{RuntimeError, model::WorkspaceDirectoriesChangedEvent};
+use crate::RuntimeError;
+
+use super::WorkspaceDirectoriesChangedEvent;
 
 use super::{
     canonicalize_workspace_root,
