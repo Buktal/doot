@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { previewThreadDelete } from "@/agent/client";
+import { isDesktopHost } from "@/agent/shell";
 import { BrandBadge } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,7 +36,21 @@ import {
   useThreadExport,
 } from "@/features/storage/useStorageQuota";
 import { useUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
-import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
+import {
+  useArchivedThreadsQuery,
+  useThreadsQuery,
+  useWorkspacesQuery,
+} from "@/features/workspaces/useWorkspaces";
+import {
+  archiveWorkspaceThread,
+  createWorkspaceThread,
+  deleteWorkspaceThread,
+  openWorkspaceWithPicker,
+  relocateWorkspaceWithPicker,
+  removeEmptyWorkspace,
+  renameWorkspaceThread,
+  toggleThreadPinned,
+} from "@/features/workspaces/workspaceCommands";
 import {
   collectArchivedWorkspaceIds,
   groupThreadsByWorkspace,
@@ -79,21 +95,10 @@ export function Sidebar() {
   const { activeInstance } = useProviderInstances();
   const { isReadOnly: quotaReadOnly } = useStorageQuota();
   const { runExport } = useThreadExport();
-  const {
-    workspaces,
-    threads,
-    archivedThreads,
-    hostActionsAvailable,
-    openWorkspaceWithPicker,
-    relocateWorkspaceWithPicker,
-    removeEmptyWorkspace,
-    createWorkspaceThread,
-    renameWorkspaceThread,
-    toggleThreadPinned,
-    archiveWorkspaceThread,
-    inspectThreadDeleteImpact,
-    deleteWorkspaceThread,
-  } = useWorkspaces();
+  const { workspaces } = useWorkspacesQuery();
+  const { threads } = useThreadsQuery();
+  const { archivedThreads } = useArchivedThreadsQuery();
+  const hostActionsAvailable = isDesktopHost();
 
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
   const [pendingDeleteThread, setPendingDeleteThread] = useState<Thread | null>(
@@ -148,7 +153,7 @@ export function Sidebar() {
       const updated = await renameWorkspaceThread(thread.id, title);
       return updated !== null;
     },
-    [renameWorkspaceThread],
+    [],
   );
 
   // Toggles pin state for a thread row.
@@ -156,7 +161,7 @@ export function Sidebar() {
     async (thread: Thread, pinned: boolean): Promise<void> => {
       await toggleThreadPinned(thread.id, pinned);
     },
-    [toggleThreadPinned],
+    [],
   );
 
   // Archives an idle thread from the sidebar row menu.
@@ -164,7 +169,7 @@ export function Sidebar() {
     async (thread: Thread): Promise<void> => {
       await archiveWorkspaceThread(thread);
     },
-    [archiveWorkspaceThread],
+    [],
   );
 
   // Exports a single thread's full history as Markdown or JSON from the sidebar menu.
@@ -181,7 +186,7 @@ export function Sidebar() {
       const result = await deleteWorkspaceThread(thread);
       return result !== null;
     },
-    [deleteWorkspaceThread],
+    [],
   );
 
   return (
@@ -429,7 +434,7 @@ export function Sidebar() {
 
       <ThreadDeleteDialog
         thread={pendingDeleteThread}
-        onInspectImpact={inspectThreadDeleteImpact}
+        onInspectImpact={previewThreadDelete}
         onConfirmDelete={handleConfirmDeleteThread}
         onClose={() => setPendingDeleteThread(null)}
       />

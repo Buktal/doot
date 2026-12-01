@@ -44,6 +44,10 @@ flowchart TD
 - `ui/state/` 将原全局壳层状态按变化频率与职责拆分为 `noticeStore`、`navigationStore`、`settingsStore`、`layoutStore`、`dialogStore`（含 `useModalScope` / `registerModalPredicate` / `isBlockingModalOpen` 统一模态拦截源，零 DOM `data-slot` 嗅探）、`draftStore`（内聚 64 线程 LRU / 256 KiB UTF-8 草稿内存上限与清理器注册点）与 `threadNavigationStore`（单调用 `openSearchHit` 原子完成关闭搜索框、退出设置、选中线程、投影锚定与预填线程内搜索，消除跨模块 `pendingSearchJump` 接力）。`ui/state/` 仅依赖 `@pamu/contracts`、`ui/agent/` 与 `ui/lib/`，彻底断开 `features/* ↔ features/shell` 循环依赖。
 - `ui/lib/shortcuts.ts` 为全应用唯一 `window` `keydown` 注册与分发中枢（`createShortcutRegistry` / `appShortcutRegistry` / `useShortcut`），声明 `scope`（`editor` > `composer` > `thread` > `global`）、优先级与 LIFO 顺序、返回 `false` 透传、IME 组合态保护与 `allowWhenModalOpen` / `modalOpen` 统一模态门控；终端快捷键冒泡集合经 `getTerminalBubbledShortcuts()` 由同一注册表派生，避免双重硬编码。
 - `ui/features/shell/shellRuntime.ts` 集中托管启动水合、宿主事件订阅（`updaterStore.subscribe()`、`lifecycleStore.subscribe()`、原生菜单与系统主题同步）、全局快捷键绑定与模态谓词注册，使 `App.tsx` 保持纯布局装配与视图挂载职责。
+- 轮次提交、活动态派生与工作区/线程命令无头分层：
+  - `features/threads/threadActivityModel.ts` 作为单一事实来源，将线程投影、待处理 `交互请求`、重启恢复态、`历史存储配额`、工作区缺失、退出结算与动作在途态统一派生为单一阶段、`composerMode`、横幅显隐与提交/重试/恢复/中断准入守卫，供 `ThreadView` 与 `useThreadActions` 共享；
+  - `features/threads/turnSubmission.ts` 统一承载 Home 首轮提交、Thread 后续提交、失败轮次重试与重启恢复确认的无头流水线（覆盖异步 `@` 引用校验期间的前置防重入锁、历史尾重附、失败交接 `handoffFailedHomeSubmission` 与成功后单点持久化 Provider 实例执行默认值），消除 `shell ↔ composer ↔ threads` 环形依赖；
+  - `features/workspaces/workspaceCommands.ts` 以共享 `lib/queryClient.ts` 的 `appQueryClient` 为底层实现无 React 依赖的工作区与线程生命周期命令（统一清理已注册的临时态回调、归档/删除回退选下一个线程、未保存切工作区守卫、查询失效与全局 `useWorkspaceCommandStore` 忙碌态），`useWorkspaces.ts` 收缩为按需订阅的只读查询 hooks 与单点 `useActiveWorkspaceSync`。
 
 投影 store 的纪律（ZCode v4 同款契约，见 `D:\GitHub\ZCode\packages\ui\src\v4\conversationProjectionStore.ts` 文件头）：
 

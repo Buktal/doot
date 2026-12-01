@@ -44,6 +44,7 @@ import { InteractionDock } from "./interactions/InteractionDock";
 import { findPendingThreadRecovery } from "./recoveryModel";
 import { ThreadComposerArea } from "./ThreadComposerArea";
 import { ThreadRecoveryBanner } from "./ThreadRecoveryBanner";
+import { isThreadComposerAttachmentsDisabled } from "./threadActivityModel";
 import { ConversationTimeline } from "./timeline/ConversationTimeline";
 import { ThreadSearchBar } from "./timeline/ThreadSearchBar";
 import { buildTimelineRows } from "./timeline/timelineModel";
@@ -136,9 +137,6 @@ export function ThreadView({
   const pendingRequests = snapshot?.requests ?? [];
   const executionPlan = snapshot?.plan ?? null;
   const activeTurn = getActiveTurn(snapshot);
-  const activeTurnRunning = activeTurn !== null;
-  const activeTurnStopping = activeTurn?.status === "stopping";
-  const activeTurnInterruptible = activeTurn !== null && !activeTurnStopping;
   const latestTurnId = turns[turns.length - 1]?.id ?? null;
 
   const providerLabel =
@@ -162,20 +160,6 @@ export function ThreadView({
 
   const resolvedWorkspacePath = workspace?.path ?? projectedThread.workspace;
   const effectiveInstanceId = resolveThreadExecutionInstanceId(projectedThread);
-  const composerEditable =
-    !isArchived &&
-    !isInstanceDeleted &&
-    !quotaReadOnly &&
-    !exitSettling &&
-    pendingRequests.length === 0;
-
-  // Registers the active thread's Lexical composer so the File Explorer can insert `@` references into it.
-  useEffect(() => {
-    if (!composerEditable) return;
-    return registerActiveComposerReferenceInserter((reference) => {
-      composerEditorRef.current?.insertWorkspaceReference(reference);
-    });
-  }, [composerEditable]);
   const resolvedCapabilities = useMemo(
     () => resolveThreadComposerCapabilities(projectedThread, snapshot),
     [projectedThread, snapshot],
@@ -190,18 +174,24 @@ export function ThreadView({
         composerEditorRef.current?.insertWorkspaceReference(ref);
       }
     },
-    disabled:
-      isArchived ||
-      isInstanceDeleted ||
-      quotaReadOnly ||
-      activeTurnRunning ||
+    disabled: isThreadComposerAttachmentsDisabled({
+      isArchived,
+      isInstanceDeleted,
+      quotaReadOnly,
+      activeTurnRunning: activeTurn !== null,
       exitSettling,
+    }),
   });
 
   const readReadyAttachments = useCallback(() => {
     const items = useComposerAttachmentStore.getState().scopes[thread.id] ?? [];
     return toTurnAttachmentMetas(items);
   }, [thread.id]);
+
+  const hasSubmitContent =
+    draft.trim().length > 0 ||
+    (richDraft?.references.length ?? 0) > 0 ||
+    attachments.readyMetas.length > 0;
 
   const actions = useThreadActions({
     threadId: thread.id,
@@ -214,9 +204,12 @@ export function ThreadView({
     activeTurn,
     latestTurnId,
     isArchived,
+    isInstanceDeleted,
+    hasPendingInteraction: pendingRequests.length > 0,
     quotaReadOnly,
     workspaceMissing,
     exitSettling,
+    hasSubmitContent,
     attachmentsCanSubmit: attachments.guard.canSubmit,
     readReadyAttachments,
     onClearSubmittedAttachments: attachments.clearSubmittedAttachments,
@@ -226,11 +219,21 @@ export function ThreadView({
     onRestoreThread,
   });
 
+  const { activity } = actions;
+
+  // Registers the active thread's Lexical composer so the File Explorer can insert `@` references into it.
+  useEffect(() => {
+    if (!activity.composerEditable) return;
+    return registerActiveComposerReferenceInserter((reference) => {
+      composerEditorRef.current?.insertWorkspaceReference(reference);
+    });
+  }, [activity.composerEditable]);
+
   const search = useThreadSearch({
     rows,
     anchorNonce,
     hasPendingInteraction: pendingRequests.length > 0,
-    activeTurnInterruptible,
+    activeTurnInterruptible: activity.activeTurnInterruptible,
     onInterrupt: actions.handleInterrupt,
   });
 
@@ -250,22 +253,6 @@ export function ThreadView({
     void threadProjectionStore.getState().jumpToLatestHistory(thread.id);
   }, [thread.id]);
 
-  const hasSubmitContent =
-    draft.trim().length > 0 ||
-    (richDraft?.references.length ?? 0) > 0 ||
-    attachments.readyMetas.length > 0;
-  const sendDisabled =
-    !hasSubmitContent ||
-    !attachments.guard.canSubmit ||
-    isArchived ||
-    isInstanceDeleted ||
-    quotaReadOnly ||
-    workspaceMissing ||
-    actions.isSubmitting ||
-    actions.isConfirmingRecovery ||
-    activeTurnRunning ||
-    exitSettling;
-
   const streamConnecting =
     projection === null ||
     (projection.status === "connecting" && snapshot === null);
@@ -273,7 +260,6 @@ export function ThreadView({
     projection?.status === "error"
       ? (projection.error ?? t("thread.streamErrorFallback"))
       : null;
-  const isStopping = activeTurnStopping || actions.isInterrupting;
 
   const gitStatus = useWorkspaceGitStore((state) => state.status);
   const gitWorkspaceId = useWorkspaceGitStore((state) => state.workspaceId);
@@ -287,7 +273,10 @@ export function ThreadView({
     executionPlan !== null && executionPlan.steps.length > 0;
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div
+      data-thread-phase={activity.phase}
+      className="relative flex min-h-0 flex-1 flex-col"
+    >
       {search.searchOpen && (
         <div className="pointer-events-none absolute top-2 right-6 z-20 flex justify-end">
           <div className="pointer-events-auto">
@@ -418,19 +407,8 @@ export function ThreadView({
         <ConversationTimeline
           threadId={thread.id}
           rows={rows}
-          isStreaming={activeTurnRunning}
-          retryDisabled={
-            isArchived ||
-            isInstanceDeleted ||
-            quotaReadOnly ||
-            workspaceMissing ||
-            actions.isSubmitting ||
-            actions.isConfirmingRecovery ||
-            activeTurnRunning ||
-            exitSettling ||
-            (latestTurnId !== null &&
-              actions.retriedFailedTurnId === latestTurnId)
-          }
+          isStreaming={activity.activeTurnRunning}
+          retryDisabled={activity.retryDisabled}
           onRetryTurn={(turnId, prompt) =>
             void actions.handleRetryTurn(turnId, prompt)
           }
@@ -464,20 +442,17 @@ export function ThreadView({
         />
       )}
 
-      {!isArchived &&
-        !quotaReadOnly &&
-        pendingRecovery &&
-        pendingRequests.length === 0 && (
-          <ThreadRecoveryBanner
-            recovery={pendingRecovery}
-            workspaceMissing={workspaceMissing}
-            isConfirming={actions.isConfirmingRecovery}
-            onConfirmContinue={() => void actions.handleConfirmRecovery()}
-            onDismiss={() => dismissRecoveryTurn(pendingRecovery.turnId)}
-          />
-        )}
+      {activity.showRecoveryBanner && pendingRecovery && (
+        <ThreadRecoveryBanner
+          recovery={pendingRecovery}
+          workspaceMissing={workspaceMissing}
+          isConfirming={actions.isConfirmingRecovery}
+          onConfirmContinue={() => void actions.handleConfirmRecovery()}
+          onDismiss={() => dismissRecoveryTurn(pendingRecovery.turnId)}
+        />
+      )}
 
-      {!isArchived && (
+      {activity.showInteractionDock && (
         <InteractionDock
           threadId={thread.id}
           requests={pendingRequests}
@@ -499,10 +474,10 @@ export function ThreadView({
         </div>
       )}
 
-      {!isArchived && activeTurn?.status === "queued" && (
+      {activity.showQueuedBanner && activeTurn && (
         <QueuedTurnBanner
           turn={activeTurn}
-          cancelling={isStopping}
+          cancelling={activity.isStopping}
           disabled={exitSettling}
           onCancel={() => void actions.handleInterrupt()}
         />
@@ -513,18 +488,19 @@ export function ThreadView({
         workspacePath={workspace?.path ?? projectedThread.workspace}
         providerLabel={providerLabel}
         providerCapabilities={resolvedCapabilities}
-        isArchived={isArchived}
-        isInstanceDeleted={isInstanceDeleted}
+        composerMode={activity.composerMode}
+        isArchived={activity.isArchived}
+        isInstanceDeleted={activity.isInstanceDeleted}
         isRestoringArchive={actions.isRestoringArchive}
         quotaReadOnly={quotaReadOnly}
-        hiddenByInteraction={!isArchived && pendingRequests.length > 0}
-        activeTurnRunning={activeTurnRunning}
-        isStopping={isStopping}
+        hiddenByInteraction={activity.composerMode === "hidden_by_interaction"}
+        activeTurnRunning={activity.activeTurnRunning}
+        isStopping={activity.isStopping}
         exitSettling={exitSettling}
         isSubmitting={actions.isSubmitting}
         permissionModeUpdating={actions.isUpdatingPermissionMode}
         executionSettingsUpdating={actions.isUpdatingExecutionSettings}
-        sendDisabled={sendDisabled}
+        sendDisabled={activity.sendDisabled}
         draft={draft}
         richDraft={richDraft}
         draftTruncated={draftTruncated}

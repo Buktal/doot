@@ -16,7 +16,11 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { listArchivedThreads } from "@/agent/client";
+import {
+  listArchivedThreads,
+  previewBatchThreadDelete,
+  previewThreadDelete,
+} from "@/agent/client";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -33,8 +37,14 @@ import { ThreadDeleteDialog } from "@/features/shell/ThreadDeleteDialog";
 import { useUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
 import {
   ARCHIVED_THREADS_QUERY_KEY,
-  useWorkspaces,
+  useArchivedThreadsQuery,
+  useWorkspacesQuery,
 } from "@/features/workspaces/useWorkspaces";
+import {
+  deleteArchivedWorkspaceThreads,
+  deleteWorkspaceThread,
+  restoreWorkspaceThread,
+} from "@/features/workspaces/workspaceCommands";
 import type { TranslationKey } from "@/lib/i18n";
 import { useNavigationStore } from "@/state";
 import { ArchiveGroupCard } from "./ArchiveGroupCard";
@@ -72,15 +82,8 @@ export function ArchiveManagementSection({
     (state) => state.requestWorkspaceSwitch,
   );
 
-  const {
-    workspaces,
-    archivedThreads: allArchivedThreads,
-    restoreWorkspaceThread,
-    inspectThreadDeleteImpact,
-    inspectBatchThreadDeleteImpact,
-    deleteWorkspaceThread,
-    deleteArchivedWorkspaceThreads,
-  } = useWorkspaces();
+  const { workspaces } = useWorkspacesQuery();
+  const { archivedThreads: allArchivedThreads } = useArchivedThreadsQuery();
 
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<ArchivedThreadSort>("updatedAt");
@@ -151,27 +154,21 @@ export function ArchiveManagementSection({
   );
 
   // Restores one archived thread back into its workspace's active list.
-  const handleRestoreThread = useCallback(
-    async (thread: Thread) => {
-      await restoreWorkspaceThread(thread.id);
-    },
-    [restoreWorkspaceThread],
-  );
+  const handleRestoreThread = useCallback(async (thread: Thread) => {
+    await restoreWorkspaceThread(thread.id);
+  }, []);
 
   // Restores every archived thread belonging to one workspace group.
-  const handleRestoreGroup = useCallback(
-    async (groupThreads: Thread[]) => {
-      setBusyRestoringGroup(true);
-      try {
-        for (const thread of groupThreads) {
-          await restoreWorkspaceThread(thread.id);
-        }
-      } finally {
-        setBusyRestoringGroup(false);
+  const handleRestoreGroup = useCallback(async (groupThreads: Thread[]) => {
+    setBusyRestoringGroup(true);
+    try {
+      for (const thread of groupThreads) {
+        await restoreWorkspaceThread(thread.id);
       }
-    },
-    [restoreWorkspaceThread],
-  );
+    } finally {
+      setBusyRestoringGroup(false);
+    }
+  }, []);
 
   // Executes confirmed permanent deletion of one archived thread.
   const handleConfirmSingleDelete = useCallback(
@@ -179,7 +176,7 @@ export function ArchiveManagementSection({
       const result = await deleteWorkspaceThread(thread);
       return result !== null;
     },
-    [deleteWorkspaceThread],
+    [],
   );
 
   // Executes confirmed permanent batch deletion of archived threads.
@@ -188,7 +185,7 @@ export function ArchiveManagementSection({
       const result = await deleteArchivedWorkspaceThreads(threadIds);
       return result !== null;
     },
-    [deleteArchivedWorkspaceThreads],
+    [],
   );
 
   // Opens batch delete confirmation for all currently visible archived threads.
@@ -445,14 +442,14 @@ export function ArchiveManagementSection({
 
       <ThreadDeleteDialog
         thread={pendingSingleDelete}
-        onInspectImpact={inspectThreadDeleteImpact}
+        onInspectImpact={previewThreadDelete}
         onConfirmDelete={handleConfirmSingleDelete}
         onClose={() => setPendingSingleDelete(null)}
       />
 
       <BatchThreadDeleteDialog
         target={pendingBatchDelete}
-        onInspectImpact={inspectBatchThreadDeleteImpact}
+        onInspectImpact={previewBatchThreadDelete}
         onConfirmDelete={handleConfirmBatchDelete}
         onClose={() => setPendingBatchDelete(null)}
       />

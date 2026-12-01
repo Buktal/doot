@@ -51,10 +51,6 @@ export {
   type FullAccessConfirmDialogProps,
 } from "./FullAccessConfirmDialog";
 export {
-  type HandoffFailedHomeSubmissionParams,
-  handoffFailedHomeSubmission,
-} from "./homeHandoff";
-export {
   PermissionModeSelector,
   type PermissionModeSelectorProps,
 } from "./PermissionModeSelector";

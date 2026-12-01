@@ -23,6 +23,7 @@ import type {
 } from "@pamu/contracts";
 import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
+import { handoffFailedHomeSubmission } from "@/features/threads/turnSubmission";
 import {
   dispatchIdempotentTurn,
   TurnSubmitGuard,
@@ -56,7 +57,6 @@ import {
   validateReferencesBeforeSubmit,
   WorkspaceReferenceNode,
 } from "./editor";
-import { handoffFailedHomeSubmission } from "./homeHandoff";
 import {
   MUTATING_PERMISSION_SPECS,
   READ_ONLY_PERMISSION_SPEC,

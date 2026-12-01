@@ -1,32 +1,30 @@
 /**
- * Hook encapsulating Home composer thread creation and first-turn submission:
- * pre-submit `@` reference validation, idempotent dispatch, failure handoff to ThreadView,
- * and post-submit provider execution default persistence.
+ * Thin React hook wiring HomeView first-turn submission onto the shared headless
+ * `submitComposerTurn` pipeline and `workspaceCommands` lifecycle module.
  */
 
-import type {
-  PermissionMode,
-  Thread,
-  Workspace,
-  WorkspaceReference,
-} from "@pamu/contracts";
+import type { PermissionMode, Workspace } from "@pamu/contracts";
 import { type MutableRefObject, type RefObject, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { sendTurn } from "@/agent/client";
 import {
   type ComposerEditorHandle,
   type ComposerRichDraftPayload,
   HOME_ATTACHMENT_SCOPE,
-  handoffFailedHomeSubmission,
   toTurnAttachmentMetas,
   useComposerAttachmentStore,
-  validateReferencesBeforeSubmit,
 } from "@/features/composer";
 import {
-  dispatchIdempotentTurn,
+  handoffFailedHomeSubmission,
+  readComposerSubmissionSnapshot,
+  submitComposerTurn,
   type TurnSubmitGuard,
 } from "@/features/threads";
-import { extractErrorMessage } from "@/lib/utils";
+import {
+  createWorkspaceThread,
+  openWorkspaceWithPicker,
+  refreshWorkspaces,
+} from "@/features/workspaces/workspaceCommands";
+import { useDraftStore } from "@/state";
 
 export interface UseHomeSubmissionParams {
   busy: boolean;
@@ -44,24 +42,6 @@ export interface UseHomeSubmissionParams {
   reasoningEffort: string | null;
   submitGuardRef: MutableRefObject<TurnSubmitGuard>;
   composerEditorRef: RefObject<ComposerEditorHandle | null>;
-  openWorkspaceWithPicker: () => Promise<unknown>;
-  createWorkspaceThread: (params: {
-    workspace: Workspace;
-    instanceId: string;
-    permissionMode: PermissionMode;
-    modelId: string | null;
-    reasoningEffort: string | null;
-  }) => Promise<Thread | null>;
-  refreshWorkspaces: () => Promise<unknown>;
-  setProviderExecutionDefaults: (
-    provider: string,
-    defaults: {
-      lastPermissionMode?: PermissionMode | null;
-      lastModelId?: string | null;
-      lastReasoningEffort?: string | null;
-    },
-  ) => Promise<boolean>;
-  setThreadSendError: (threadId: string, error: string | null) => void;
   clearSubmittedAttachments: () => void;
   setDraft: (draft: string) => void;
   setRichDraft: (richDraft: ComposerRichDraftPayload | null) => void;
@@ -91,11 +71,6 @@ export function useHomeSubmission(params: UseHomeSubmissionParams) {
       reasoningEffort,
       submitGuardRef,
       composerEditorRef,
-      openWorkspaceWithPicker,
-      createWorkspaceThread,
-      refreshWorkspaces,
-      setProviderExecutionDefaults,
-      setThreadSendError,
       clearSubmittedAttachments,
       setDraft,
       setRichDraft,
@@ -129,111 +104,78 @@ export function useHomeSubmission(params: UseHomeSubmissionParams) {
       return;
     }
 
-    const liveSnapshot = composerEditorRef.current?.getSnapshot();
-    const promptToSend = liveSnapshot?.text ?? draft;
-    const rawReferences: WorkspaceReference[] =
-      liveSnapshot?.references ?? richDraft?.references ?? [];
-    const richDraftSnapshot: ComposerRichDraftPayload | null = liveSnapshot
-      ? {
-          editorStateJson: liveSnapshot.editorStateJson,
-          references: liveSnapshot.references,
-        }
-      : richDraft;
-    const attachmentsToSend = toTurnAttachmentMetas(
-      useComposerAttachmentStore.getState().scopes[HOME_ATTACHMENT_SCOPE] ?? [],
-    );
-
-    setIsSubmitting(true);
     setComposerError(null);
-    try {
-      let validatedReferences: WorkspaceReference[] = [];
-      if (rawReferences.length > 0) {
-        const validation = await validateReferencesBeforeSubmit({
-          workspacePath: activeWorkspace.path,
-          references: rawReferences,
-          applyValidations: (validations) =>
-            composerEditorRef.current?.applyReferenceValidations(validations) ??
-            0,
-        });
-        if (!validation.ok) {
-          setComposerError(
-            t("composer.invalidReferencesBlocked", {
-              count: validation.invalidCount,
-            }),
-          );
-          return;
-        }
-        validatedReferences = validation.references;
-      }
-
-      const created = await createWorkspaceThread({
-        workspace: activeWorkspace,
+    await submitComposerTurn({
+      canSubmit: true,
+      guard: submitGuardRef.current,
+      workspacePath: activeWorkspace.path,
+      execution: {
         instanceId,
         permissionMode,
         modelId,
         reasoningEffort,
-      });
-      if (!created) return;
-
-      const sent = await dispatchIdempotentTurn({
-        guard: submitGuardRef.current,
-        threadId: created.id,
-        readDraft: () => promptToSend,
-        allowEmptyPrompt:
-          attachmentsToSend.length > 0 || validatedReferences.length > 0,
-        send: (sendParams) =>
-          sendTurn({
-            ...sendParams,
-            input: {
-              prompt: sendParams.prompt,
-              attachments: attachmentsToSend,
-              references: validatedReferences,
-              permissionMode,
-              modelId,
-              reasoningEffort,
-            },
-          }),
-        onSubmittingChange: () => {},
-        onBeforeSend: () => {
-          setDraft("");
-          setRichDraft(null);
-          setComposerError(null);
-          composerEditorRef.current?.clear();
-          setNoticeVisible(false);
-          setThreadSendError(created.id, null);
-        },
-        onSuccess: () => {
-          if (attachmentsToSend.length > 0) {
-            clearSubmittedAttachments();
-          }
-          // Persist the provider instance's execution defaults only after a turn submits successfully.
-          void setProviderExecutionDefaults(instanceId, {
-            lastPermissionMode: permissionMode,
-            lastModelId: modelId,
-            lastReasoningEffort: reasoningEffort,
-          });
-        },
-        onFailure: (message, submission) => {
-          // Hand off failed prompt, Lexical rich draft, staged attachments, and original turnId to ThreadView.
+      },
+      readSnapshot: () =>
+        readComposerSubmissionSnapshot({
+          editorHandle: composerEditorRef.current,
+          fallbackText: draft,
+          fallbackRichDraft: richDraft,
+        }),
+      readReadyAttachments: () =>
+        toTurnAttachmentMetas(
+          useComposerAttachmentStore.getState().scopes[HOME_ATTACHMENT_SCOPE] ??
+            [],
+        ),
+      applyReferenceValidations: (validations) =>
+        composerEditorRef.current?.applyReferenceValidations(validations) ?? 0,
+      resolveTargetThreadId: async () => {
+        const created = await createWorkspaceThread({
+          workspace: activeWorkspace,
+          instanceId,
+          permissionMode,
+          modelId,
+          reasoningEffort,
+        });
+        return created?.id ?? null;
+      },
+      onSubmittingChange: setIsSubmitting,
+      onBeforeSend: (threadId) => {
+        // Creating the thread already navigates out of HomeView; clear Home's local draft immediately so returning
+        // to Home while the first turn is in flight never shows a stale prompt (failures hand off to ThreadView).
+        setDraft("");
+        setRichDraft(null);
+        setComposerError(null);
+        composerEditorRef.current?.clear();
+        setNoticeVisible(false);
+        useDraftStore.getState().setThreadSendError(threadId, null);
+      },
+      onSuccess: (_threadId, hasAttachments) => {
+        if (hasAttachments) {
+          clearSubmittedAttachments();
+        }
+      },
+      onInvalidReferences: (invalidCount) => {
+        setComposerError(
+          t("composer.invalidReferencesBlocked", { count: invalidCount }),
+        );
+      },
+      onFailure: (message, ctx) => {
+        if (ctx.threadId && ctx.submission) {
           handoffFailedHomeSubmission({
-            threadId: created.id,
-            submission,
-            richDraft: richDraftSnapshot,
-            hasAttachments: attachmentsToSend.length > 0,
+            threadId: ctx.threadId,
+            submission: ctx.submission,
+            richDraft: ctx.richDraft,
+            hasAttachments: ctx.hasAttachments,
             errorMessage: message,
           });
-        },
-        fallbackError: t("errors.sendTurnFailed"),
-      });
-      if (sent) {
+        } else {
+          setComposerError(message);
+        }
+      },
+      onAfterSuccess: async () => {
         await refreshWorkspaces();
-      }
-    } catch (error) {
-      setComposerError(
-        extractErrorMessage(error) || t("errors.sendTurnFailed"),
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
+      },
+      fallbackError: t("errors.sendTurnFailed"),
+    });
   }, [params, t]);
 }

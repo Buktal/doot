@@ -8,6 +8,7 @@ import type { PermissionMode, ProviderSettings } from "@pamu/contracts";
 import { ArrowRight, ArrowUp, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { isDesktopHost } from "@/agent/shell";
 import { BrandWatermark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -35,9 +36,17 @@ import { useProviderInstances } from "@/features/providers/useProviderInstances"
 import { useStorageQuota } from "@/features/storage/useStorageQuota";
 import { TurnSubmitGuard } from "@/features/threads";
 import { useUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
-import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
+import {
+  useActiveWorkspace,
+  useWorkspaceCommandBusy,
+  useWorkspacesQuery,
+} from "@/features/workspaces/useWorkspaces";
+import {
+  openWorkspaceWithPicker,
+  relocateWorkspaceWithPicker,
+} from "@/features/workspaces/workspaceCommands";
 import type { TranslationKey } from "@/lib/i18n";
-import { useDraftStore, useNavigationStore, useSettingsStore } from "@/state";
+import { useNavigationStore, useSettingsStore } from "@/state";
 import { HomeHeaderControls } from "./HomeHeaderControls";
 import { HomeProviderSwitcher } from "./HomeProviderSwitcher";
 import { HomeStarterChips } from "./HomeStarterChips";
@@ -63,10 +72,6 @@ export function HomeView() {
   const setActiveView = useNavigationStore((state) => state.setActiveView);
   const selectWorkspace = useNavigationStore((state) => state.selectWorkspace);
   const settings = useSettingsStore((state) => state.settings);
-  const setProviderExecutionDefaults = useSettingsStore(
-    (state) => state.setProviderExecutionDefaults,
-  );
-  const setThreadSendError = useDraftStore((state) => state.setThreadSendError);
   const openProviderSettings = useSettingsStore(
     (state) => state.openProviderSettings,
   );
@@ -79,16 +84,10 @@ export function HomeView() {
   const { isReadOnly: quotaReadOnly } = useStorageQuota();
   const { enabledInstances, activeInstance, selectDefaultInstance } =
     useProviderInstances();
-  const {
-    workspaces,
-    activeWorkspace,
-    isBusy,
-    hostActionsAvailable,
-    openWorkspaceWithPicker,
-    relocateWorkspaceWithPicker,
-    createWorkspaceThread,
-    refreshWorkspaces,
-  } = useWorkspaces();
+  const { workspaces } = useWorkspacesQuery();
+  const activeWorkspace = useActiveWorkspace(workspaces);
+  const isBusy = useWorkspaceCommandBusy();
+  const hostActionsAvailable = isDesktopHost();
 
   const [draft, setDraft] = useState("");
   const [richDraft, setRichDraft] = useState<ComposerRichDraftPayload | null>(
@@ -209,11 +208,6 @@ export function HomeView() {
     reasoningEffort: selectedReasoningEffort,
     submitGuardRef,
     composerEditorRef,
-    openWorkspaceWithPicker,
-    createWorkspaceThread,
-    refreshWorkspaces,
-    setProviderExecutionDefaults,
-    setThreadSendError,
     clearSubmittedAttachments: attachments.clearSubmittedAttachments,
     setDraft,
     setRichDraft,

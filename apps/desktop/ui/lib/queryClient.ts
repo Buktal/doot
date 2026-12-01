@@ -1,11 +1,11 @@
 /**
- * Shared React Query client lookup helper that honors the app root `QueryClientProvider`
- * while providing a clean bounded fallback client for standalone `renderToStaticMarkup` unit tests.
+ * Shared React Query client singleton used by both the desktop root `QueryClientProvider`
+ * and headless command modules (with a clean reset helper for isolated unit tests).
  */
 import { QueryClient, QueryClientContext } from "@tanstack/react-query";
 import { useContext } from "react";
 
-const fallbackQueryClient = new QueryClient({
+export const appQueryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: false,
@@ -14,12 +14,12 @@ const fallbackQueryClient = new QueryClient({
   },
 });
 
-// Returns the active context QueryClient when mounted inside QueryClientProvider, else the fallback client.
+// Returns the active context QueryClient when mounted inside QueryClientProvider, else the shared appQueryClient.
 export function useSafeQueryClient(): QueryClient {
-  return useContext(QueryClientContext) ?? fallbackQueryClient;
+  return useContext(QueryClientContext) ?? appQueryClient;
 }
 
-// Clears cached entries on the fallback QueryClient between isolated unit tests.
-export function clearFallbackQueryClient(): void {
-  fallbackQueryClient.clear();
+// Clears cached entries on the shared QueryClient between isolated unit tests.
+export function clearAppQueryClient(): void {
+  appQueryClient.clear();
 }

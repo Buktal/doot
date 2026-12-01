@@ -17,6 +17,7 @@ export interface PreparedSubmission {
  * Coordinates in-flight submission locking and stable turnId assignment for one composer or thread.
  */
 export class TurnSubmitGuard {
+  private preparing = false;
   private inFlight = false;
   private pendingPrompt: string | null = null;
   private pendingTurnId: string | null = null;
@@ -25,19 +26,33 @@ export class TurnSubmitGuard {
     private readonly createTurnId: () => string = () => crypto.randomUUID(),
   ) {}
 
+  // Acquires the pre-dispatch preparation lock (covering async reference validation and thread creation) against rapid double submits.
+  tryEnterPreparation(): boolean {
+    if (this.preparing || this.inFlight) return false;
+    this.preparing = true;
+    return true;
+  }
+
+  // Releases the pre-dispatch preparation lock without touching any active dispatch lock.
+  leavePreparation(): void {
+    this.preparing = false;
+  }
+
   // Seeds an existing failed prompt and turnId so retrying in another view reuses the same idempotent turnId.
   seedPending(prompt: string, turnId: string): void {
-    if (this.inFlight) return;
+    if (this.inFlight || this.preparing) return;
     this.pendingPrompt = prompt;
     this.pendingTurnId = turnId;
   }
 
-  // Begins one submission, returning null when blank (unless attachments exist) or already in flight, or a stable turnId otherwise.
+  // Begins one submission, returning null when blank (unless attachments exist), already in flight, or locked in another preparation phase.
   begin(
     rawPrompt: string,
     allowEmptyPrompt = false,
+    options?: { fromPreparation?: boolean },
   ): PreparedSubmission | null {
     if (this.inFlight) return null;
+    if (this.preparing && !options?.fromPreparation) return null;
     if (!allowEmptyPrompt && rawPrompt.trim().length === 0) return null;
 
     if (this.pendingPrompt !== rawPrompt || this.pendingTurnId === null) {
@@ -45,6 +60,7 @@ export class TurnSubmitGuard {
       this.pendingTurnId = this.createTurnId();
     }
 
+    this.preparing = false;
     this.inFlight = true;
     return {
       turnId: this.pendingTurnId,
@@ -116,6 +132,8 @@ export interface DispatchIdempotentTurnOptions {
   threadId: string;
   readDraft: () => string;
   allowEmptyPrompt?: boolean;
+  /** Set true when the caller already acquired `guard.tryEnterPreparation()` for this exact dispatch. */
+  fromPreparation?: boolean;
   send: (params: {
     threadId: string;
     turnId: string;
@@ -135,6 +153,7 @@ export async function dispatchIdempotentTurn(
   const submission = options.guard.begin(
     options.readDraft(),
     Boolean(options.allowEmptyPrompt),
+    { fromPreparation: options.fromPreparation },
   );
   if (!submission) return false;
 

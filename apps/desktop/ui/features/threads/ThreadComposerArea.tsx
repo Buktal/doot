@@ -39,6 +39,7 @@ import {
 import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
 import type { TranslationKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import type { ThreadComposerMode } from "./threadActivityModel";
 
 const THREAD_COMPOSER_EXTRA_NODES = [SlashCommandNode] as const;
 
@@ -47,6 +48,8 @@ interface ThreadComposerAreaProps {
   workspacePath: string | null;
   providerLabel: string;
   providerCapabilities?: ProviderCapabilities | null;
+  /** Pre-derived mutually exclusive composer presentation mode from `deriveThreadActivity`. */
+  composerMode?: ThreadComposerMode;
   isArchived: boolean;
   isInstanceDeleted?: boolean;
   isRestoringArchive: boolean;
@@ -102,6 +105,7 @@ export function ThreadComposerArea({
   workspacePath,
   providerLabel,
   providerCapabilities = null,
+  composerMode,
   isArchived,
   isInstanceDeleted = false,
   isRestoringArchive,
@@ -165,13 +169,27 @@ export function ThreadComposerArea({
     [activeTurnRunning, exitSettling, permissionModeUpdating],
   );
 
+  const resolvedComposerMode: ThreadComposerMode =
+    composerMode ??
+    (hiddenByInteraction
+      ? "hidden_by_interaction"
+      : isArchived
+        ? "archived"
+        : isInstanceDeleted
+          ? "instance_deleted"
+          : quotaReadOnly && !activeTurnRunning
+            ? "quota_readonly"
+            : "interactive");
+  const isHiddenByInteraction =
+    resolvedComposerMode === "hidden_by_interaction";
+
   return (
     <div
       data-testid="thread-composer-area"
-      aria-hidden={hiddenByInteraction || undefined}
-      className={cn("shrink-0 px-6 pb-5", hiddenByInteraction && "hidden")}
+      aria-hidden={isHiddenByInteraction || undefined}
+      className={cn("shrink-0 px-6 pb-5", isHiddenByInteraction && "hidden")}
     >
-      {isArchived ? (
+      {resolvedComposerMode === "archived" ? (
         <div
           data-testid="archived-composer-readonly"
           className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-panel px-4 py-3"
@@ -198,7 +216,7 @@ export function ThreadComposerArea({
             </Button>
           )}
         </div>
-      ) : isInstanceDeleted ? (
+      ) : resolvedComposerMode === "instance_deleted" ? (
         <div
           data-testid="deleted-instance-composer-readonly"
           className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning bg-warning-surface px-4 py-3 text-warning-surface-foreground"
@@ -223,7 +241,7 @@ export function ThreadComposerArea({
             </Button>
           )}
         </div>
-      ) : quotaReadOnly && !activeTurnRunning ? (
+      ) : resolvedComposerMode === "quota_readonly" ? (
         <div
           data-testid="quota-composer-readonly"
           className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive bg-destructive-surface px-4 py-3 text-destructive-surface-foreground"

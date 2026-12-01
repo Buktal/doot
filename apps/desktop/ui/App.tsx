@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { previewThreadDelete } from "@/agent/client";
 import { useThreadProjection } from "@/agent/projection";
 import { DiffWorkerPoolProvider } from "@/components/code-view";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -69,7 +70,18 @@ import {
   WorkspaceFilesPane,
   WorkspaceSidePane,
 } from "@/features/workspace-pane";
-import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
+import {
+  useActiveThread,
+  useActiveWorkspaceSync,
+  useArchivedThreadsQuery,
+  useThreadsQuery,
+  useWorkspacesQuery,
+} from "@/features/workspaces/useWorkspaces";
+import {
+  deleteWorkspaceThread,
+  relocateWorkspaceWithPicker,
+  restoreWorkspaceThread,
+} from "@/features/workspaces/workspaceCommands";
 import { truncatePathMiddle } from "@/features/workspaces/workspaceUtils";
 import { cn } from "@/lib/utils";
 import {
@@ -348,9 +360,7 @@ function ShellGlobalDialogs({
   onCloseBannerDelete,
 }: {
   pendingBannerDelete: Thread | null;
-  onInspectDeleteImpact: ReturnType<
-    typeof useWorkspaces
-  >["inspectThreadDeleteImpact"];
+  onInspectDeleteImpact: typeof previewThreadDelete;
   onConfirmBannerDelete: (thread: Thread) => Promise<boolean>;
   onCloseBannerDelete: () => void;
 }) {
@@ -402,14 +412,11 @@ function App() {
   );
 
   const { orderedConfigs, readinessMap } = useProviderInstances();
-  const {
-    workspaces,
-    activeThread,
-    relocateWorkspaceWithPicker,
-    restoreWorkspaceThread,
-    inspectThreadDeleteImpact,
-    deleteWorkspaceThread,
-  } = useWorkspaces();
+  const { workspaces } = useWorkspacesQuery();
+  const { threads } = useThreadsQuery();
+  const { archivedThreads } = useArchivedThreadsQuery();
+  const activeThread = useActiveThread(threads, archivedThreads);
+  useActiveWorkspaceSync(workspaces);
 
   const [onboardingEngaged, setOnboardingEngaged] = useState(false);
   const [pendingBannerDelete, setPendingBannerDelete] = useState<Thread | null>(
@@ -422,7 +429,7 @@ function App() {
       const result = await deleteWorkspaceThread(thread);
       return result !== null;
     },
-    [deleteWorkspaceThread],
+    [],
   );
 
   const initialProbing = isInitialOnboardingProbing({
@@ -595,7 +602,7 @@ function App() {
 
         <ShellGlobalDialogs
           pendingBannerDelete={pendingBannerDelete}
-          onInspectDeleteImpact={inspectThreadDeleteImpact}
+          onInspectDeleteImpact={previewThreadDelete}
           onConfirmBannerDelete={handleConfirmBannerDelete}
           onCloseBannerDelete={() => setPendingBannerDelete(null)}
         />

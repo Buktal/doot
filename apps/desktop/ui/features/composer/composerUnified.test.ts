@@ -19,6 +19,7 @@ import "@/lib/i18n";
 import type { Thread, WorkspaceReference } from "@pamu/contracts";
 import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
+import { handoffFailedHomeSubmission } from "@/features/threads/turnSubmission";
 import {
   dispatchIdempotentTurn,
   TurnSubmitGuard,
@@ -45,7 +46,6 @@ import {
   $createWorkspaceReferenceNode,
   WorkspaceReferenceNode,
 } from "./editor/WorkspaceReferenceNode";
-import { handoffFailedHomeSubmission } from "./homeHandoff";
 
 // Creates a headless Lexical editor with WorkspaceReferenceNode + SlashCommandNode for trigger insertion tests.
 function createTestEditor() {

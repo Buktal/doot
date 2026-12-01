@@ -1,6 +1,8 @@
 /**
- * Thread turn-execution actions (idempotent send, retry latch, recovery confirmation,
- * turn interruption, archive restore) and pure Escape-to-stop / turn-not-active guards.
+ * Thin React adapter over `threadActivityModel.ts` and `turnSubmission.ts`:
+ * owns per-thread action busy flags, derives single-source `activity` gates, and wires
+ * turn submission, failed-turn retry, recovery continuation, interruption, execution settings,
+ * permission mode updates, archive restoration, and pure Escape-to-stop gating.
  */
 
 import type {
@@ -8,36 +10,38 @@ import type {
   Thread,
   Turn,
   TurnAttachmentMeta,
-  TurnInput,
-  WorkspaceReference,
 } from "@pamu/contracts";
 import {
   type RefObject,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
   interruptTurn,
-  sendTurn,
   setThreadExecutionSettings,
   setThreadPermissionMode,
 } from "@/agent/client";
 import { hasCommandFailureCode } from "@/agent/errors";
 import { threadProjectionStore } from "@/agent/projection";
-import {
-  type ComposerEditorHandle,
-  validateReferencesBeforeSubmit,
-} from "@/features/composer";
+import type { ComposerEditorHandle } from "@/features/composer";
 import { extractErrorMessage } from "@/lib/utils";
-import { useDraftStore, useSettingsStore } from "@/state";
+import { useDraftStore } from "@/state";
 import type { ThreadRecoveryBannerModel } from "./recoveryModel";
 import {
-  dispatchIdempotentTurn,
-  threadSubmitRegistry,
-} from "./turnSubmitGuard";
+  deriveThreadActivity,
+  type ThreadActivityState,
+} from "./threadActivityModel";
+import {
+  readComposerSubmissionSnapshot,
+  submitComposerTurn,
+  submitRecoveryContinuation,
+  submitRetryTurn,
+} from "./turnSubmission";
+import { threadSubmitRegistry } from "./turnSubmitGuard";
 
 export interface EscapeStopContext {
   defaultPrevented: boolean;
@@ -97,9 +101,12 @@ interface UseThreadActionsParams {
   activeTurn: Turn | null;
   latestTurnId: string | null;
   isArchived: boolean;
+  isInstanceDeleted: boolean;
+  hasPendingInteraction: boolean;
   quotaReadOnly: boolean;
   workspaceMissing: boolean;
   exitSettling: boolean;
+  hasSubmitContent: boolean;
   attachmentsCanSubmit: boolean;
   readReadyAttachments: () => TurnAttachmentMeta[];
   onClearSubmittedAttachments: () => void;
@@ -109,7 +116,7 @@ interface UseThreadActionsParams {
   onRestoreThread?: (threadId: string) => Promise<Thread | null>;
 }
 
-// Coordinates idempotent turn send, failed-turn retry latching, recovery resume, interruption, and archive restore.
+// Coordinates single-source thread activity derivation and turn/thread action handlers.
 export function useThreadActions({
   threadId,
   projectedThreadId,
@@ -121,9 +128,12 @@ export function useThreadActions({
   activeTurn,
   latestTurnId,
   isArchived,
+  isInstanceDeleted,
+  hasPendingInteraction,
   quotaReadOnly,
   workspaceMissing,
   exitSettling,
+  hasSubmitContent,
   attachmentsCanSubmit,
   readReadyAttachments,
   onClearSubmittedAttachments,
@@ -135,9 +145,6 @@ export function useThreadActions({
   const { t } = useTranslation();
   const setThreadDraft = useDraftStore((state) => state.setThreadDraft);
   const setThreadSendError = useDraftStore((state) => state.setThreadSendError);
-  const setProviderExecutionDefaults = useSettingsStore(
-    (state) => state.setProviderExecutionDefaults,
-  );
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isConfirmingRecovery, setIsConfirmingRecovery] = useState(false);
@@ -154,7 +161,48 @@ export function useThreadActions({
   const interruptInFlightRef = useRef<string | null>(null);
 
   const submitGuard = threadSubmitRegistry.get(threadId);
-  const activeTurnRunning = activeTurn !== null;
+  const execution = useMemo(
+    () => ({ instanceId, permissionMode, modelId, reasoningEffort }),
+    [instanceId, modelId, permissionMode, reasoningEffort],
+  );
+
+  const activity: ThreadActivityState = useMemo(
+    () =>
+      deriveThreadActivity({
+        isArchived,
+        isInstanceDeleted,
+        activeTurn,
+        hasPendingInteraction,
+        hasPendingRecovery: pendingRecovery !== null,
+        quotaReadOnly,
+        workspaceMissing,
+        exitSettling,
+        isSubmitting,
+        isConfirmingRecovery,
+        isInterrupting,
+        latestTurnId,
+        retriedFailedTurnId,
+        hasSubmitContent,
+        attachmentsCanSubmit,
+      }),
+    [
+      activeTurn,
+      attachmentsCanSubmit,
+      exitSettling,
+      hasPendingInteraction,
+      hasSubmitContent,
+      isArchived,
+      isConfirmingRecovery,
+      isInstanceDeleted,
+      isInterrupting,
+      isSubmitting,
+      latestTurnId,
+      pendingRecovery,
+      quotaReadOnly,
+      retriedFailedTurnId,
+      workspaceMissing,
+    ],
+  );
 
   // Clears the retry latch once the thread advances past that failed turn or switches threads.
   useEffect(() => {
@@ -167,30 +215,9 @@ export function useThreadActions({
     }
   }, [latestTurnId]);
 
-  // Re-attaches the live history tail before sending a turn so new turns stream visibly even from an anchored older window.
-  const sendTurnOnLatestTail = useCallback(
-    async (params: {
-      threadId: string;
-      turnId: string;
-      prompt: string;
-      input?: TurnInput;
-    }) => {
-      if (
-        threadProjectionStore.getState().projections[params.threadId]
-          ?.hasNewerHistory
-      ) {
-        await threadProjectionStore
-          .getState()
-          .jumpToLatestHistory(params.threadId);
-      }
-      await sendTurn(params);
-    },
-    [],
-  );
-
   // Interrupts the active turn once per turnId, settling cleanly if the turn already finished.
   const handleInterrupt = useCallback(async () => {
-    if (!activeTurn || activeTurn.status === "stopping") return;
+    if (!activeTurn || !activity.canInterrupt) return;
     if (interruptInFlightRef.current === activeTurn.id) return;
 
     interruptInFlightRef.current = activeTurn.id;
@@ -213,7 +240,7 @@ export function useThreadActions({
       }
       setIsInterrupting(false);
     }
-  }, [activeTurn, setThreadSendError, t, threadId]);
+  }, [activeTurn, activity.canInterrupt, setThreadSendError, t, threadId]);
 
   // Restores an archived thread in place so the user can resume sending turns immediately.
   const handleRestoreArchived = useCallback(async () => {
@@ -304,245 +331,123 @@ export function useThreadActions({
 
   // Explicitly resumes an interrupted thread only after the user confirms via the recovery card.
   const handleConfirmRecovery = useCallback(async () => {
-    if (
-      !pendingRecovery ||
-      isArchived ||
-      quotaReadOnly ||
-      workspaceMissing ||
-      activeTurnRunning ||
-      isConfirmingRecovery ||
-      exitSettling
-    ) {
-      return;
-    }
-    setIsConfirmingRecovery(true);
-    setThreadSendError(threadId, null);
-    try {
-      await sendTurnOnLatestTail({
-        threadId,
-        turnId: crypto.randomUUID(),
-        prompt: pendingRecovery.resumePrompt,
-      });
-      void setProviderExecutionDefaults(instanceId, {
-        lastPermissionMode: permissionMode,
-        lastModelId: modelId,
-        lastReasoningEffort: reasoningEffort,
-      });
-      dismissRecoveryTurn(pendingRecovery.turnId);
-    } catch (error) {
-      setThreadSendError(
-        threadId,
-        extractErrorMessage(error) || t("errors.sendTurnFailed"),
-      );
-    } finally {
-      setIsConfirmingRecovery(false);
-    }
+    await submitRecoveryContinuation({
+      canConfirm: activity.canConfirmRecovery,
+      guard: submitGuard,
+      threadId,
+      pendingRecovery,
+      execution,
+      onConfirmingChange: setIsConfirmingRecovery,
+      onBeforeSend: () => setThreadSendError(threadId, null),
+      onDismissRecovery: dismissRecoveryTurn,
+      onFailure: (message) => setThreadSendError(threadId, message),
+      fallbackError: t("errors.sendTurnFailed"),
+    });
   }, [
-    activeTurnRunning,
+    activity.canConfirmRecovery,
     dismissRecoveryTurn,
-    exitSettling,
-    instanceId,
-    isArchived,
-    isConfirmingRecovery,
-    modelId,
+    execution,
     pendingRecovery,
-    permissionMode,
-    quotaReadOnly,
-    reasoningEffort,
-    sendTurnOnLatestTail,
-    setProviderExecutionDefaults,
     setThreadSendError,
+    submitGuard,
     t,
     threadId,
-    workspaceMissing,
   ]);
 
-  // Retries the latest failed turn by submitting its original prompt as a new appended turn under the same idempotent guard.
+  // Retries the latest failed turn via the headless retry pipeline under the same idempotent guard.
   const handleRetryTurn = useCallback(
     async (failedTurnId: string, failedPrompt: string) => {
-      if (
-        isArchived ||
-        quotaReadOnly ||
-        workspaceMissing ||
-        activeTurnRunning ||
-        isConfirmingRecovery ||
-        exitSettling ||
-        retriedFailedTurnIdRef.current === failedTurnId
-      ) {
-        return;
-      }
-      await dispatchIdempotentTurn({
+      await submitRetryTurn({
+        canRetry:
+          activity.canRetryLatestFailedTurn &&
+          retriedFailedTurnIdRef.current !== failedTurnId,
         guard: submitGuard,
         threadId,
-        readDraft: () => failedPrompt,
-        send: sendTurnOnLatestTail,
+        failedTurnId,
+        failedPrompt,
+        execution,
+        pendingRecoveryTurnId: pendingRecovery?.turnId ?? null,
         onSubmittingChange: setIsSubmitting,
         onBeforeSend: () => setThreadSendError(threadId, null),
-        onSuccess: () => {
-          // Latch the retried turnId BEFORE unlocking submitGuard so rapid clicks before turnAdded cannot fire a duplicate turn.
-          retriedFailedTurnIdRef.current = failedTurnId;
-          setRetriedFailedTurnId(failedTurnId);
-          void setProviderExecutionDefaults(instanceId, {
-            lastPermissionMode: permissionMode,
-            lastModelId: modelId,
-            lastReasoningEffort: reasoningEffort,
-          });
-          if (pendingRecovery) dismissRecoveryTurn(pendingRecovery.turnId);
+        onLatchRetriedTurn: (latchedId) => {
+          retriedFailedTurnIdRef.current = latchedId;
+          setRetriedFailedTurnId(latchedId);
         },
+        onDismissRecovery: dismissRecoveryTurn,
         onFailure: (message) => setThreadSendError(threadId, message),
         fallbackError: t("errors.sendTurnFailed"),
       });
     },
     [
-      activeTurnRunning,
+      activity.canRetryLatestFailedTurn,
       dismissRecoveryTurn,
-      exitSettling,
-      instanceId,
-      isArchived,
-      isConfirmingRecovery,
-      modelId,
+      execution,
       pendingRecovery,
-      permissionMode,
-      quotaReadOnly,
-      reasoningEffort,
-      sendTurnOnLatestTail,
-      setProviderExecutionDefaults,
       setThreadSendError,
       submitGuard,
       t,
       threadId,
-      workspaceMissing,
     ],
   );
 
-  // Validates structured `@` workspace references and ready attachments before dispatching one idempotent turn.
+  // Validates structured `@` workspace references and ready attachments via the shared headless submission pipeline.
   const handleSend = useCallback(async () => {
-    if (
-      isArchived ||
-      quotaReadOnly ||
-      workspaceMissing ||
-      activeTurnRunning ||
-      exitSettling ||
-      !attachmentsCanSubmit
-    ) {
-      return;
-    }
-
-    const attachments = readReadyAttachments();
-    const liveSnapshot = composerEditorRef?.current?.getSnapshot();
-    const rawPrompt =
-      liveSnapshot?.text ??
-      useDraftStore.getState().threadDrafts[threadId] ??
-      "";
-    const structuredReferences: WorkspaceReference[] =
-      liveSnapshot?.references ??
-      useDraftStore.getState().threadRichDrafts[threadId]?.references ??
-      [];
-
-    if (
-      rawPrompt.trim().length === 0 &&
-      structuredReferences.length === 0 &&
-      attachments.length === 0
-    ) {
-      return;
-    }
-
-    let validatedReferences: WorkspaceReference[] = [];
-    if (structuredReferences.length > 0) {
-      setIsSubmitting(true);
-      try {
-        const result = await validateReferencesBeforeSubmit({
-          workspacePath,
-          references: structuredReferences,
-          applyValidations: (validations) =>
-            composerEditorRef?.current?.applyReferenceValidations(
-              validations,
-            ) ?? 0,
-        });
-        if (!result.ok) {
-          setThreadSendError(
-            threadId,
-            t("composer.invalidReferencesBlocked", {
-              count: result.invalidCount,
-            }),
-          );
-          return;
-        }
-        validatedReferences = result.references;
-      } catch (error) {
-        setThreadSendError(
-          threadId,
-          extractErrorMessage(error) || t("errors.sendTurnFailed"),
-        );
-        return;
-      } finally {
-        setIsSubmitting(false);
-      }
-    }
-
-    await dispatchIdempotentTurn({
+    await submitComposerTurn({
+      canSubmit: activity.canAcceptTurnSubmission,
       guard: submitGuard,
-      threadId,
-      readDraft: () => rawPrompt,
-      allowEmptyPrompt:
-        attachments.length > 0 || validatedReferences.length > 0,
-      send: (params) =>
-        sendTurnOnLatestTail({
-          ...params,
-          input: {
-            prompt: params.prompt,
-            attachments,
-            references: validatedReferences,
-            permissionMode,
-            modelId,
-            reasoningEffort,
-          },
-        }),
+      workspacePath,
+      execution,
+      readSnapshot: () => {
+        const drafts = useDraftStore.getState();
+        return readComposerSubmissionSnapshot({
+          editorHandle: composerEditorRef?.current,
+          fallbackText: drafts.threadDrafts[threadId] ?? "",
+          fallbackRichDraft: drafts.threadRichDrafts[threadId] ?? null,
+        });
+      },
+      readReadyAttachments,
+      applyReferenceValidations: (validations) =>
+        composerEditorRef?.current?.applyReferenceValidations(validations) ?? 0,
+      resolveTargetThreadId: async () => threadId,
       onSubmittingChange: setIsSubmitting,
       onBeforeSend: () => setThreadSendError(threadId, null),
-      onSuccess: () => {
+      onSuccess: (_sentThreadId, hasAttachments) => {
         setThreadDraft(threadId, "", null);
         composerEditorRef?.current?.clear();
-        if (attachments.length > 0) {
+        if (hasAttachments) {
           onClearSubmittedAttachments();
         }
-        void setProviderExecutionDefaults(instanceId, {
-          lastPermissionMode: permissionMode,
-          lastModelId: modelId,
-          lastReasoningEffort: reasoningEffort,
-        });
-        if (pendingRecovery) dismissRecoveryTurn(pendingRecovery.turnId);
+        if (pendingRecovery) {
+          dismissRecoveryTurn(pendingRecovery.turnId);
+        }
+      },
+      onInvalidReferences: (invalidCount) => {
+        setThreadSendError(
+          threadId,
+          t("composer.invalidReferencesBlocked", { count: invalidCount }),
+        );
       },
       onFailure: (message) => setThreadSendError(threadId, message),
       fallbackError: t("errors.sendTurnFailed"),
     });
   }, [
-    activeTurnRunning,
-    attachmentsCanSubmit,
+    activity.canAcceptTurnSubmission,
     composerEditorRef,
     dismissRecoveryTurn,
-    exitSettling,
-    instanceId,
-    isArchived,
-    modelId,
+    execution,
     onClearSubmittedAttachments,
     pendingRecovery,
-    permissionMode,
-    quotaReadOnly,
     readReadyAttachments,
-    reasoningEffort,
-    sendTurnOnLatestTail,
-    setProviderExecutionDefaults,
     setThreadDraft,
     setThreadSendError,
     submitGuard,
     t,
     threadId,
-    workspaceMissing,
     workspacePath,
   ]);
 
   return {
+    activity,
     submitGuard,
     isSubmitting,
     isConfirmingRecovery,

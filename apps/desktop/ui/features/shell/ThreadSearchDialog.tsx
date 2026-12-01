@@ -33,7 +33,11 @@ import {
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { useUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
-import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
+import {
+  useActiveWorkspace,
+  useThreadsQuery,
+  useWorkspacesQuery,
+} from "@/features/workspaces/useWorkspaces";
 import {
   formatRelativeTime,
   providerDisplayLabel,
@@ -156,7 +160,9 @@ export function ThreadSearchDialog() {
   const requestWorkspaceSwitch = useUnsavedGuardStore(
     (state) => state.requestWorkspaceSwitch,
   );
-  const { workspaces, threads, activeWorkspace } = useWorkspaces();
+  const { workspaces } = useWorkspacesQuery();
+  const { threads } = useThreadsQuery();
+  const activeWorkspace = useActiveWorkspace(workspaces);
 
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<ThreadSearchScope>(() =>
