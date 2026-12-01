@@ -23,16 +23,10 @@ import type {
   ProviderDriverKind,
   ProviderInstanceConfig,
 } from "@pamu/contracts";
-import {
-  createDefaultBuiltinInstances,
-  DEFAULT_DESKTOP_SETTINGS,
-} from "@/agent/shell";
-import {
-  createCommandFailure,
-  installTestTransports,
-  resetTestTransports,
-} from "@/agent/testing";
+import { createDefaultBuiltinInstances } from "@/agent/shell";
+import { createCommandFailure, installTestTransports } from "@/agent/testing";
 import { useShellStore } from "@/features/shell/shellStore";
+import { resetShellStoreForTests } from "@/features/shell/testing";
 import { AddProviderInstanceDialogBody } from "./AddProviderInstanceDialog";
 import { ProviderAuthSection } from "./ProviderAuthSection";
 import { ProviderCapabilityMatrix } from "./ProviderCapabilityMatrix";
@@ -121,21 +115,6 @@ function installScopedCreateInstanceTransport(): void {
   });
 }
 
-// Resets per-test transport overrides and Zustand shell store cleanly between acceptance samples.
-function resetAcceptanceState(): void {
-  resetTestTransports();
-  useShellStore.setState({
-    hydrated: true,
-    selectedSettingsInstanceId: "claude",
-    settings: {
-      ...DEFAULT_DESKTOP_SETTINGS,
-      providerInstances: createDefaultBuiltinInstances(),
-    },
-    errorKey: null,
-    errorMessage: null,
-  });
-}
-
 // Builds a ProviderInstanceState fixture for deterministic SSR component assertions.
 function buildInstanceState(
   instance: ProviderInstanceConfig,
@@ -167,7 +146,7 @@ function buildInstanceState(
 }
 
 afterEach(() => {
-  resetAcceptanceState();
+  resetShellStoreForTests();
 });
 
 describe("Step 13 Release Matrix — 5 Built-in Drivers + Generic ACP & Honest Capabilities", () => {
@@ -237,7 +216,7 @@ describe("Step 13 Release Matrix — 5 Built-in Drivers + Generic ACP & Honest C
 
 describe("Step 13 Four-Class Boundary Samples — 64/65 Instances & Installer Log/Timeout/Cancel", () => {
   test("accepts exact 64 instances, blocks 65th in store and dialog, and keeps state intact", async () => {
-    resetAcceptanceState();
+    resetShellStoreForTests();
     installScopedCreateInstanceTransport();
     const store = useShellStore.getState();
 
@@ -386,7 +365,7 @@ describe("Step 13 Four-Class Boundary Samples — 64/65 Instances & Installer Lo
 
 describe("Step 13 Zero-Secret-Leakage Audit — Frontend Store & DOM Across All 3 Secret Channels", () => {
   test("never leaks Antigravity apiKey, OpenCode serverPassword, or sensitive environment secrets into store state or DOM", async () => {
-    resetAcceptanceState();
+    resetShellStoreForTests();
     installScopedCreateInstanceTransport();
     const apiSecret = "AIzaFrontendZeroLeakKey1234567";
     const pwSecret = "FrontendZeroLeakServerPass7654";
