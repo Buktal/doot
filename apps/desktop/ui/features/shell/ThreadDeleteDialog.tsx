@@ -20,6 +20,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { providerDisplayLabel } from "@/features/workspaces/workspaceUtils";
 import { extractErrorMessage } from "@/lib/utils";
+import { useModalScope } from "@/state";
 
 interface ThreadDeleteDialogProps {
   thread: Thread | null;
@@ -36,6 +37,7 @@ export function ThreadDeleteDialog({
   onClose,
 }: ThreadDeleteDialogProps) {
   const { t } = useTranslation();
+  useModalScope("thread-delete-dialog", thread !== null);
   const [preview, setPreview] = useState<ThreadDeletePreview | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);

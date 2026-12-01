@@ -17,8 +17,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import { CommandFailure } from "@/agent/errors";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useShellStore } from "@/features/shell/shellStore";
 import i18n from "@/lib/i18n";
+import { useLayoutStore, useNavigationStore } from "@/state";
 import {
   getFileEditEligibility,
   type WorkspaceFileTabState,
@@ -108,9 +108,11 @@ function makeTab(
 }
 
 afterEach(() => {
-  useShellStore.setState({
+  useNavigationStore.setState({
     activeWorkspaceId: null,
     activeThreadId: null,
+  });
+  useLayoutStore.setState({
     sidePaneOpen: false,
     sidePaneTab: "files",
   });
@@ -324,13 +326,13 @@ describe("WorkspaceFileEditorBanners & memory persistence across shell transitio
     expect(limitHtml).toContain("16");
 
     // Simulate same-workspace thread switch, right-pane tab switch, and collapsing/reopening side pane.
-    useShellStore.getState().selectThread("thread-1", TEST_WORKSPACE.id);
-    useShellStore.getState().setSidePaneOpen(true);
-    useShellStore.getState().setSidePaneTab("changes");
-    useShellStore.getState().selectThread("thread-2", TEST_WORKSPACE.id);
-    useShellStore.getState().setSidePaneOpen(false);
-    useShellStore.getState().setSidePaneOpen(true);
-    useShellStore.getState().setSidePaneTab("files");
+    useNavigationStore.getState().selectThread("thread-1", TEST_WORKSPACE.id);
+    useLayoutStore.getState().setSidePaneOpen(true);
+    useLayoutStore.getState().setSidePaneTab("changes");
+    useNavigationStore.getState().selectThread("thread-2", TEST_WORKSPACE.id);
+    useLayoutStore.getState().setSidePaneOpen(false);
+    useLayoutStore.getState().setSidePaneOpen(true);
+    useLayoutStore.getState().setSidePaneTab("files");
 
     // Open tabs, active tab, edit mode, and unsaved draft survive intact in memory.
     const slice = store.getState().byWorkspace[TEST_WORKSPACE.id];

@@ -18,13 +18,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
 import type { Thread, WorkspaceReference } from "@pamu/contracts";
 import { installTestTransports, resetTestTransports } from "@/agent/testing";
-import { useShellStore } from "@/features/shell/shellStore";
 import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
 import {
   dispatchIdempotentTurn,
   TurnSubmitGuard,
   threadSubmitRegistry,
 } from "@/features/threads/turnSubmitGuard";
+import { useDraftStore } from "@/state";
 import {
   HOME_ATTACHMENT_SCOPE,
   useComposerAttachmentStore,
@@ -82,9 +82,9 @@ function readFirstBlockTextAndCaret(
 afterEach(() => {
   useComposerAttachmentStore.getState().resetAll();
   resetTestTransports();
-  const state = useShellStore.getState();
+  const state = useDraftStore.getState();
   for (const id of Object.keys(state.threadDrafts)) {
-    useShellStore.getState().clearThreadEphemeralState(id);
+    useDraftStore.getState().clearThreadEphemeralState(id);
   }
 });
 
@@ -390,12 +390,12 @@ describe("Home -> Thread first-turn failure handoff", () => {
     expect(attempts).toBe(1);
 
     // Verify all state transferred cleanly to ThreadView stores.
-    const shell = useShellStore.getState();
-    expect(shell.threadDrafts[createdThreadId]).toBe(
+    const drafts = useDraftStore.getState();
+    expect(drafts.threadDrafts[createdThreadId]).toBe(
       "Audit [main.rs](./src/main.rs)",
     );
-    expect(shell.threadRichDrafts[createdThreadId]).toEqual(richDraft);
-    expect(shell.threadSendErrors[createdThreadId]).toBe(
+    expect(drafts.threadRichDrafts[createdThreadId]).toEqual(richDraft);
+    expect(drafts.threadSendErrors[createdThreadId]).toBe(
       "Simulated transient network error",
     );
     expect(
@@ -411,7 +411,7 @@ describe("Home -> Thread first-turn failure handoff", () => {
       guard: threadGuard,
       threadId: createdThreadId,
       readDraft: () =>
-        useShellStore.getState().threadDrafts[createdThreadId] ?? "",
+        useDraftStore.getState().threadDrafts[createdThreadId] ?? "",
       allowEmptyPrompt: true,
       send: async ({ turnId }) => {
         attempts += 1;

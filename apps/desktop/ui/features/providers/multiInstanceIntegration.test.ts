@@ -30,7 +30,7 @@ import {
 import { deriveProviderReadiness } from "@/features/providers/providerReadiness";
 import type { ProviderInstanceState } from "@/features/providers/useProviderInstances";
 import { HomeProviderSwitcher } from "@/features/shell/HomeProviderSwitcher";
-import { resetShellStoreForTests } from "@/features/shell/testing";
+import { resetAppStateForTests } from "@/features/shell/testing";
 import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
 
 function makeReadyState(
@@ -59,12 +59,12 @@ function makeReadyState(
 }
 
 afterEach(() => {
-  resetShellStoreForTests();
+  resetAppStateForTests();
 });
 
 describe("AC #4 — Onboarding, Home Switcher, Thread instanceId Binding & Composer Capability Enforcement", () => {
   test("OnboardingView displays all 5 built-in first-class providers instead of a hardcoded 3-provider list", () => {
-    resetShellStoreForTests();
+    resetAppStateForTests();
     const html = renderToStaticMarkup(createElement(OnboardingView));
     expect(html).toContain("onboarding-provider-card-claude");
     expect(html).toContain("onboarding-provider-card-codex");
@@ -143,7 +143,7 @@ describe("AC #4 — Onboarding, Home Switcher, Thread instanceId Binding & Compo
   });
 
   test("binds newly created threads to the selected multi-account instanceId and isolates catalog query keys by instanceId", async () => {
-    resetShellStoreForTests();
+    resetAppStateForTests();
     const workClaude: ProviderInstanceConfig = {
       id: "claude-work",
       driver: "claude",

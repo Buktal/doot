@@ -7,7 +7,7 @@ import type { Workspace } from "@pamu/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { StoreApi, UseBoundStore } from "zustand";
-import { useShellStore } from "@/features/shell/shellStore";
+import { useSettingsStore } from "@/state";
 import {
   TerminalEmptyBody,
   TerminalInlineNoticeBanner,
@@ -36,7 +36,7 @@ export function TerminalDrawer({
   terminalStore = useTerminalStore,
 }: TerminalDrawerProps) {
   const { t } = useTranslation();
-  const platform = useShellStore((state) => state.hostInfo.platform);
+  const platform = useSettingsStore((state) => state.hostInfo.platform);
   const byWorkspace = terminalStore((state) => state.byWorkspace);
   const setDrawerOpen = terminalStore((state) => state.setDrawerOpen);
   const syncWorkspaceTerminals = terminalStore(

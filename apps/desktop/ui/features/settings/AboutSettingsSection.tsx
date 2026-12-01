@@ -28,7 +28,6 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { openBugReport } from "@/features/shell/bugReportAction";
-import { useShellStore } from "@/features/shell/shellStore";
 import { VersionCopyButton } from "@/features/shell/VersionCopyButton";
 import {
   formatDownloadProgressSummary,
@@ -39,6 +38,7 @@ import {
   UpdaterErrorBanner,
   useUpdaterStore,
 } from "@/features/updater";
+import { useSettingsStore } from "@/state";
 
 export interface AboutSettingsSectionViewProps {
   hostInfo: HostInfo;
@@ -580,14 +580,14 @@ export function AboutSettingsSection({
 }: {
   diagnosticActionsSlot?: ReactNode;
 }) {
-  const hostInfo = useShellStore((state) => state.hostInfo);
-  const autoCheckUpdates = useShellStore(
+  const hostInfo = useSettingsStore((state) => state.hostInfo);
+  const autoCheckUpdates = useSettingsStore(
     (state) => state.settings.autoCheckUpdates,
   );
-  const setAutoCheckUpdates = useShellStore(
+  const setAutoCheckUpdates = useSettingsStore(
     (state) => state.setAutoCheckUpdates,
   );
-  const openLogDir = useShellStore((state) => state.openLogDir);
+  const openLogDir = useSettingsStore((state) => state.openLogDir);
   const updateState = useUpdaterStore((state) => state.state);
   const actionPending = useUpdaterStore((state) => state.actionPending);
   const checkForUpdates = useUpdaterStore((state) => state.checkForUpdates);

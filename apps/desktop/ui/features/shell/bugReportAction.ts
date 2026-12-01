@@ -5,9 +5,9 @@
  */
 import type { DesktopUpdatePackagingKind, HostPlatform } from "@pamu/contracts";
 import { openExternalUrl } from "@/agent/shell";
-import { useShellStore } from "@/features/shell/shellStore";
 import { useUpdaterStore } from "@/features/updater/updaterStore";
 import { type BugReportArea, buildBugReportUrl } from "@/lib/feedbackLinks";
+import { useSettingsStore } from "@/state";
 
 export interface BugReportActionOptions {
   area?: BugReportArea;
@@ -31,11 +31,13 @@ export function buildCurrentBugReportUrl(
   options: BugReportActionOptions = {},
   snapshot?: BugReportHostSnapshot,
 ): string {
-  const needsShellStore =
+  const needsSettingsStore =
     snapshot?.version === undefined || snapshot?.platform === undefined;
   const needsUpdaterStore =
     snapshot?.version === undefined || snapshot?.packagingKind === undefined;
-  const hostInfo = needsShellStore ? useShellStore.getState().hostInfo : null;
+  const hostInfo = needsSettingsStore
+    ? useSettingsStore.getState().hostInfo
+    : null;
   const updateState = needsUpdaterStore
     ? useUpdaterStore.getState().state
     : null;

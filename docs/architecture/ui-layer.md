@@ -32,11 +32,18 @@ flowchart TD
 
 ## 状态分层
 
-| 轨道      | 承载内容                                                                                                                         | 落点                                      |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| 订阅投影  | 线程快照、增量事件、会话时间线、动态协商能力、工作区/Git 监听变更及自动更新状态事件                                              | zustand 只读投影 store / 事件订阅桥       |
-| 请求响应  | Provider 实例探测、安装计划、模型与斜杠命令目录、工作区列表                                                                      | react-query（缓存键按 `instanceId` 隔离） |
-| UI 临时态 | 输入草稿、面板开合、按工作区隔离的多文件标签/编辑缓冲（16 标签 / 16 MiB 预算）与未保存拦截态、Git 变更/LRU Diff 缓存与弹窗草稿态 | 组件局部 state 或领域 zustand store       |
+| 轨道       | 承载内容                                                                                                                                                  | 落点                                                 |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| 订阅投影   | 线程快照、增量事件、会话时间线、动态协商能力、工作区/Git 监听变更及自动更新状态事件                                                                       | zustand 只读投影 store / 事件订阅桥                  |
+| 请求响应   | Provider 实例探测、安装计划、模型与斜杠命令目录、工作区列表                                                                                               | react-query（缓存键按 `instanceId` 隔离）            |
+| 壳层领域态 | 顶栏提示/错误横幅与 5 秒自动消退、视图/工作区/线程导航、持久化桌面设置与 OS 主题同步、侧栏/右侧面板布局、统一弹窗作用域、有界草稿缓存及单调用线程搜索跳转 | `ui/state/` 独立领域 store（零反向依赖 `features/`） |
+| UI 临时态  | 按工作区隔离的多文件标签/编辑缓冲（16 标签 / 16 MiB 预算）与未保存拦截态、Git 变更/LRU Diff 缓存与弹窗草稿态                                              | 组件局部 state 或 feature 领域 store                 |
+
+壳层运行期与快捷键分发纪律：
+
+- `ui/state/` 将原全局壳层状态按变化频率与职责拆分为 `noticeStore`、`navigationStore`、`settingsStore`、`layoutStore`、`dialogStore`（含 `useModalScope` / `registerModalPredicate` / `isBlockingModalOpen` 统一模态拦截源，零 DOM `data-slot` 嗅探）、`draftStore`（内聚 64 线程 LRU / 256 KiB UTF-8 草稿内存上限与清理器注册点）与 `threadNavigationStore`（单调用 `openSearchHit` 原子完成关闭搜索框、退出设置、选中线程、投影锚定与预填线程内搜索，消除跨模块 `pendingSearchJump` 接力）。`ui/state/` 仅依赖 `@pamu/contracts`、`ui/agent/` 与 `ui/lib/`，彻底断开 `features/* ↔ features/shell` 循环依赖。
+- `ui/lib/shortcuts.ts` 为全应用唯一 `window` `keydown` 注册与分发中枢（`createShortcutRegistry` / `appShortcutRegistry` / `useShortcut`），声明 `scope`（`editor` > `composer` > `thread` > `global`）、优先级与 LIFO 顺序、返回 `false` 透传、IME 组合态保护与 `allowWhenModalOpen` / `modalOpen` 统一模态门控；终端快捷键冒泡集合经 `getTerminalBubbledShortcuts()` 由同一注册表派生，避免双重硬编码。
+- `ui/features/shell/shellRuntime.ts` 集中托管启动水合、宿主事件订阅（`updaterStore.subscribe()`、`lifecycleStore.subscribe()`、原生菜单与系统主题同步）、全局快捷键绑定与模态谓词注册，使 `App.tsx` 保持纯布局装配与视图挂载职责。
 
 投影 store 的纪律（ZCode v4 同款契约，见 `D:\GitHub\ZCode\packages\ui\src\v4\conversationProjectionStore.ts` 文件头）：
 
@@ -86,12 +93,13 @@ flowchart TD
 
 ## 组件组织
 
-| 目录                | 职责                                                                                                                                              | 写入方           |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `ui/components/ui/` | shadcn CLI 生成的基础组件（button、dialog、resizable、progress、switch、empty 等，base-nova）                                                     | 仅 `bunx shadcn` |
-| `ui/components/`    | 跨 feature 组合组件：对原语的定制包装、CVA 变体、Markdown 与统一 CodeView 渲染                                                                    | 手写             |
-| `ui/features/<域>/` | 业务界面（terminal、workspace-pane、git、providers、composer、threads、shell、settings、updater…）                                                | 手写             |
-| `ui/lib/`           | `cn()` 类名出口、i18n 域资源装配与编译期键类型增强（各域词条就近归属 `features/<域>/i18n.ts` 与 `components/markdown/i18n.ts`）、快捷键与共享工具 | 手写             |
+| 目录                | 职责                                                                                                                                                          | 写入方           |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `ui/components/ui/` | shadcn CLI 生成的基础组件（button、dialog、resizable、progress、switch、empty 等，base-nova）                                                                 | 仅 `bunx shadcn` |
+| `ui/components/`    | 跨 feature 组合组件：对原语的定制包装、CVA 变体、Markdown 与统一 CodeView 渲染                                                                                | 手写             |
+| `ui/features/<域>/` | 业务界面（terminal、workspace-pane、git、providers、composer、threads、shell、settings、updater…）                                                            | 手写             |
+| `ui/state/`         | 跨 feature 应用级领域 store（notice、navigation、settings、layout、dialog、draft、threadNavigation），严禁反向导入 `features/`                                | 手写             |
+| `ui/lib/`           | `cn()` 类名出口、i18n 域资源装配与编译期键类型增强（各域词条就近归属 `features/<域>/i18n.ts` 与 `components/markdown/i18n.ts`）、作用域快捷键注册表与共享工具 | 手写             |
 
 生成目录视同第三方源码：增、改、删一律经 CLI（`shadcn add`、重新 add 覆盖）；手工编辑在下次生成时丢失，移除官方组件也没有 CLI 入口，需在组合层自行实现替代。ZCode 在 `packages/ui/src/components/ui/README.md` 声明该目录为三方库不需要修改，并以工具排除检查；本仓同构，biome.json 已排除该目录。变体定义用 CVA，条件类名一律经 `cn()`（DESIGN.md 类名出口唯一）。
 

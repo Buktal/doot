@@ -3,11 +3,11 @@
  * Preserves the original idempotent `turnId`, Lexical rich draft, structured `@` workspace
  * references, staged attachments, and error message so retrying in ThreadView never duplicates work.
  */
-import { useShellStore } from "@/features/shell/shellStore";
 import {
   type PreparedSubmission,
   threadSubmitRegistry,
 } from "@/features/threads/turnSubmitGuard";
+import { useDraftStore } from "@/state";
 import {
   HOME_ATTACHMENT_SCOPE,
   useComposerAttachmentStore,
@@ -40,7 +40,7 @@ export function handoffFailedHomeSubmission({
     submission.prompt,
     submission.turnId,
   );
-  const shell = useShellStore.getState();
-  shell.setThreadDraft(threadId, submission.prompt, richDraft);
-  shell.setThreadSendError(threadId, errorMessage);
+  const drafts = useDraftStore.getState();
+  drafts.setThreadDraft(threadId, submission.prompt, richDraft);
+  drafts.setThreadSendError(threadId, errorMessage);
 }

@@ -29,7 +29,6 @@ import {
   type BatchDeleteTarget,
   BatchThreadDeleteDialog,
 } from "@/features/shell/BatchThreadDeleteDialog";
-import { useShellStore } from "@/features/shell/shellStore";
 import { ThreadDeleteDialog } from "@/features/shell/ThreadDeleteDialog";
 import { useUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
 import {
@@ -37,6 +36,7 @@ import {
   useWorkspaces,
 } from "@/features/workspaces/useWorkspaces";
 import type { TranslationKey } from "@/lib/i18n";
+import { useNavigationStore } from "@/state";
 import { ArchiveGroupCard } from "./ArchiveGroupCard";
 import {
   type ArchiveWorkspaceGroup,
@@ -64,8 +64,10 @@ export function ArchiveManagementSection({
 }: ArchiveManagementSectionProps) {
   const { t, i18n } = useTranslation();
   const sortLabelId = useId();
-  const activeWorkspaceId = useShellStore((state) => state.activeWorkspaceId);
-  const selectThread = useShellStore((state) => state.selectThread);
+  const activeWorkspaceId = useNavigationStore(
+    (state) => state.activeWorkspaceId,
+  );
+  const selectThread = useNavigationStore((state) => state.selectThread);
   const requestWorkspaceSwitch = useUnsavedGuardStore(
     (state) => state.requestWorkspaceSwitch,
   );

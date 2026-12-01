@@ -19,8 +19,8 @@ import {
 import { useTranslation } from "react-i18next";
 import type { StoreApi, UseBoundStore } from "zustand";
 import { Spinner } from "@/components/ui/spinner";
-import { useShellStore } from "@/features/shell/shellStore";
 import { matchAppShortcut } from "@/lib/shortcuts";
+import { useSettingsStore } from "@/state";
 import { useWorkspacePathActions } from "../useWorkspacePathActions";
 import { FileTreeToggleButton } from "./FileTreeToggleButton";
 import {
@@ -390,7 +390,7 @@ export function WorkspaceFilePreviewPane({
   onError,
 }: WorkspaceFilePreviewPaneProps) {
   const { t } = useTranslation();
-  const platform = useShellStore((state) => state.hostInfo.platform);
+  const platform = useSettingsStore((state) => state.hostInfo.platform);
   const fileTreeCollapsed = editorStore((state) => state.fileTreeCollapsed);
   const byWorkspace = editorStore((state) => state.byWorkspace);
   const [imageDimensions, setImageDimensions] = useState<{

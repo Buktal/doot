@@ -1,15 +1,17 @@
 /**
  * Encapsulates in-thread Mod+F search state, primed cross-page search jump alignment,
- * match stepping, and global Mod+F / Escape-to-close / Escape-to-stop keyboard shortcuts.
+ * match stepping, and scoped Mod+F / Escape-to-close / Escape-to-stop keyboard shortcuts
+ * registered via the central `appShortcutRegistry` (zero standalone window keydown listeners).
  */
 
-import type { HostPlatform } from "@pamu/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLifecycleStore } from "@/features/shell/lifecycleStore";
-import { useShellStore } from "@/features/shell/shellStore";
 import { isTargetInsideCodeEditor } from "@/features/workspace-pane/files/codeMirrorUtils";
-import { isImeComposing, matchAppShortcut } from "@/lib/shortcuts";
-import type { PrimedThreadSearch } from "./ThreadView";
+import { isImeComposing, useShortcut } from "@/lib/shortcuts";
+import {
+  isBlockingModalOpen,
+  type PrimedThreadSearch,
+  useThreadNavigationStore,
+} from "@/state";
 import {
   findTimelineMatches,
   stepSearchMatchIndex,
@@ -19,28 +21,29 @@ import { shouldEscapeTriggerStop } from "./useThreadActions";
 
 interface UseThreadSearchParams {
   rows: readonly TimelineRow[];
-  searchOpen: boolean;
-  primedSearch: PrimedThreadSearch | null;
   anchorNonce: number;
-  platform: HostPlatform;
   hasPendingInteraction: boolean;
   activeTurnInterruptible: boolean;
-  onSearchOpenChange: (open: boolean) => void;
   onInterrupt: () => Promise<void>;
 }
 
-// Manages in-thread Mod+F search query, match navigation, primed workspace-search jump alignment, and keyboard shortcuts.
+// Manages in-thread Mod+F search query, match navigation, primed workspace-search jump alignment, and scoped shortcuts.
 export function useThreadSearch({
   rows,
-  searchOpen,
-  primedSearch,
   anchorNonce,
-  platform,
   hasPendingInteraction,
   activeTurnInterruptible,
-  onSearchOpenChange,
   onInterrupt,
 }: UseThreadSearchParams) {
+  const searchOpen = useThreadNavigationStore((state) => state.searchOpen);
+  const searchFocusNonce = useThreadNavigationStore(
+    (state) => state.searchFocusNonce,
+  );
+  const primedSearch = useThreadNavigationStore((state) => state.primedSearch);
+  const setSearchOpen = useThreadNavigationStore(
+    (state) => state.setSearchOpen,
+  );
+
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
   const [searchJumpNonce, setSearchJumpNonce] = useState(0);
@@ -57,13 +60,15 @@ export function useThreadSearch({
         ? activeMatchIndex
         : 0;
 
+  // Opens the active thread's in-thread search bar.
   const openSearch = useCallback(() => {
-    onSearchOpenChange(true);
-  }, [onSearchOpenChange]);
+    setSearchOpen(true);
+  }, [setSearchOpen]);
 
+  // Closes the active thread's in-thread search bar and clears primed jump state.
   const closeSearch = useCallback(() => {
-    onSearchOpenChange(false);
-  }, [onSearchOpenChange]);
+    setSearchOpen(false);
+  }, [setSearchOpen]);
 
   // Clears query and match selection whenever search closes from any trigger (TitleBar, X, Esc, or thread switch).
   useEffect(() => {
@@ -133,29 +138,27 @@ export function useThreadSearch({
     }
   }, []);
 
-  // Registers centralized Mod+F shortcut, Escape-to-close search, and guarded Escape-to-stop generation.
-  useEffect(() => {
-    const handleGlobalKeyDown = (event: KeyboardEvent) => {
-      const matched = matchAppShortcut(event, platform);
-      if (matched === "find-in-thread") {
-        // Let the mounted CodeMirror 6 editor handle Mod+F find/replace when focus is inside it.
-        if (isTargetInsideCodeEditor(event.target)) {
-          return;
-        }
-        event.preventDefault();
-        openSearch();
-        return;
+  // Registers scoped Mod+F shortcut while yielding to focused CodeMirror 6 editors.
+  useShortcut(
+    "find-in-thread",
+    (event) => {
+      if (isTargetInsideCodeEditor(event.target)) {
+        return false;
       }
-      if (matched !== "close-view") return;
+      openSearch();
+      return true;
+    },
+    { scope: "thread", allowWhenModalOpen: false },
+  );
 
-      const blockingModalOpen =
-        useShellStore.getState().aboutOpen ||
-        useShellStore.getState().searchDialogOpen ||
-        useLifecycleStore.getState().exitPrompt !== null;
+  // Registers scoped Escape handling: closes in-thread search first, otherwise stops an active interruptible turn.
+  useShortcut(
+    "close-view",
+    (event) => {
+      const blockingModalOpen = isBlockingModalOpen();
       if (searchOpen && !blockingModalOpen) {
-        event.preventDefault();
         closeSearch();
-        return;
+        return true;
       }
 
       if (
@@ -169,23 +172,18 @@ export function useThreadSearch({
           composedPath: event.composedPath(),
         })
       ) {
-        event.preventDefault();
         void onInterrupt();
+        return true;
       }
-    };
-    window.addEventListener("keydown", handleGlobalKeyDown);
-    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [
-    activeTurnInterruptible,
-    closeSearch,
-    hasPendingInteraction,
-    onInterrupt,
-    openSearch,
-    platform,
-    searchOpen,
-  ]);
+      return false;
+    },
+    { scope: "thread", allowWhenModalOpen: false },
+  );
 
   return {
+    searchOpen,
+    searchFocusNonce,
+    primedSearch: primedSearch as PrimedThreadSearch | null,
     searchQuery,
     matches,
     effectiveActiveMatchIndex,

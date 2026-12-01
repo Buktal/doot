@@ -25,6 +25,7 @@ import { Spinner } from "@/components/ui/spinner";
 import type { TranslationKey } from "@/lib/i18n";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+import { useModalScope } from "@/state";
 import {
   ALL_DRIVER_IDS,
   MAX_PROVIDER_INSTANCES,
@@ -396,6 +397,7 @@ export function AddProviderInstanceDialog({
   onCreate,
 }: AddProviderInstanceDialogProps) {
   const { t } = useTranslation();
+  useModalScope("add-provider-instance", open);
   const [draft, setDraft] = useState<AddInstanceDraft>(() =>
     createInitialDraft("claude"),
   );

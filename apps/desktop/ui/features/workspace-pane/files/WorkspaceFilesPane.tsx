@@ -21,9 +21,9 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { insertWorkspaceReferenceIntoActiveComposer } from "@/features/composer";
-import { useShellStore } from "@/features/shell/shellStore";
 import { cn } from "@/lib/utils";
 import type { GitFileStatusKind } from "@/lib/workspacePath";
+import { useNoticeStore } from "@/state";
 import { useWideSplitPane } from "../useWideSplitPane";
 import { useWorkspacePathActions } from "../useWorkspacePathActions";
 import {
@@ -56,8 +56,8 @@ export function WorkspaceFilesPane({
   onRequestCloseTab,
 }: WorkspaceFilesPaneProps) {
   const { t } = useTranslation();
-  const setNoticeMessage = useShellStore((state) => state.setNoticeMessage);
-  const setErrorMessage = useShellStore((state) => state.setErrorMessage);
+  const setNoticeMessage = useNoticeStore((state) => state.setNoticeMessage);
+  const setErrorMessage = useNoticeStore((state) => state.setErrorMessage);
 
   const fileTreeCollapsed = editorStore((state) => state.fileTreeCollapsed);
   const byWorkspace = editorStore((state) => state.byWorkspace);

@@ -23,13 +23,13 @@ import type {
 } from "@pamu/contracts";
 import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
-import { useShellStore } from "@/features/shell/shellStore";
 import {
   dispatchIdempotentTurn,
   TurnSubmitGuard,
   threadSubmitRegistry,
 } from "@/features/threads/turnSubmitGuard";
 import { matchAppShortcut } from "@/lib/shortcuts";
+import { useDraftStore } from "@/state";
 import {
   type ComposerAttachmentItem,
   evaluateAttachmentSubmissionGuard,
@@ -95,9 +95,9 @@ async function flushAsync(ms = 25): Promise<void> {
 afterEach(() => {
   useComposerAttachmentStore.getState().resetAll();
   resetTestTransports();
-  const state = useShellStore.getState();
+  const state = useDraftStore.getState();
   for (const id of Object.keys(state.threadDrafts)) {
-    useShellStore.getState().clearThreadEphemeralState(id);
+    useDraftStore.getState().clearThreadEphemeralState(id);
   }
 });
 
@@ -610,7 +610,7 @@ describe("Step 12 Acceptance Matrix — Permissions, Slash, Shortcuts, Narrow Co
     await dispatchIdempotentTurn({
       guard: threadSubmitRegistry.get(tid),
       threadId: tid,
-      readDraft: () => useShellStore.getState().threadDrafts[tid] ?? "",
+      readDraft: () => useDraftStore.getState().threadDrafts[tid] ?? "",
       allowEmptyPrompt: true,
       send: async ({ turnId }) => {
         observedTurnIds.push(turnId);

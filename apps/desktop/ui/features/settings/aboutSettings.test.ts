@@ -1,6 +1,6 @@
 /**
  * Tests for Settings -> About (`AboutSettingsSectionView`), `autoCheckUpdates`
- * optimistic toggle & rollback via `shellStore`, manual update check states,
+ * optimistic toggle & rollback via `settingsStore`, manual update check states,
  * Linux `.deb` manual download guidance, and SettingsSidebar keyword search.
  */
 
@@ -27,11 +27,14 @@ import {
 import { Dialog } from "@/components/ui/dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AboutDialogBody } from "@/features/shell/AboutDialog";
+import i18n from "@/lib/i18n";
 import {
   type SettingsSection,
-  useShellStore,
-} from "@/features/shell/shellStore";
-import i18n from "@/lib/i18n";
+  useDialogStore,
+  useNavigationStore,
+  useNoticeStore,
+  useSettingsStore,
+} from "@/state";
 import { AboutSettingsSectionView } from "./AboutSettingsSection";
 import { filterSettingsNavItems } from "./SettingsSidebar";
 import { SettingsView } from "./SettingsView";
@@ -82,17 +85,13 @@ async function renderInLocale(
 
 afterEach(() => {
   resetTestTransports();
-  useShellStore.setState({
-    settings: DEFAULT_DESKTOP_SETTINGS,
-    settingsSection: "general",
-    aboutOpen: false,
-    diagnosticBundleOpen: false,
-    errorKey: null,
-    errorMessage: null,
-  });
+  useSettingsStore.setState({ settings: DEFAULT_DESKTOP_SETTINGS });
+  useNavigationStore.setState({ settingsSection: "general" });
+  useDialogStore.setState({ aboutOpen: false, diagnosticBundleOpen: false });
+  useNoticeStore.getState().reset();
 });
 
-describe("shellStore.setAutoCheckUpdates optimistic update and rollback", () => {
+describe("settingsStore.setAutoCheckUpdates optimistic update and rollback", () => {
   test("persists toggled autoCheckUpdates and rolls back cleanly when host persistence rejects", async () => {
     let persisted: DesktopSettings = DEFAULT_DESKTOP_SETTINGS;
     let shouldFail = false;
@@ -104,7 +103,7 @@ describe("shellStore.setAutoCheckUpdates optimistic update and rollback", () => 
         updateDesktopSettings: async (patch) => {
           if (shouldFail) {
             sawOptimisticValue =
-              useShellStore.getState().settings.autoCheckUpdates;
+              useSettingsStore.getState().settings.autoCheckUpdates;
             throw createCommandFailure(
               "settings_io_error",
               "read-only filesystem",
@@ -116,22 +115,28 @@ describe("shellStore.setAutoCheckUpdates optimistic update and rollback", () => 
       },
     });
 
-    expect(useShellStore.getState().settings.autoCheckUpdates).toBe(true);
+    expect(useSettingsStore.getState().settings.autoCheckUpdates).toBe(true);
 
     // 1. Toggle off persists cleanly.
-    const savedOff = await useShellStore.getState().setAutoCheckUpdates(false);
+    const savedOff = await useSettingsStore
+      .getState()
+      .setAutoCheckUpdates(false);
     expect(savedOff).toBe(true);
-    expect(useShellStore.getState().settings.autoCheckUpdates).toBe(false);
+    expect(useSettingsStore.getState().settings.autoCheckUpdates).toBe(false);
     expect((await getDesktopSettings()).autoCheckUpdates).toBe(false);
 
     // 2. Host failure observes optimistic true, then rolls back to false with errorKey.
     shouldFail = true;
 
-    const failedOn = await useShellStore.getState().setAutoCheckUpdates(true);
+    const failedOn = await useSettingsStore
+      .getState()
+      .setAutoCheckUpdates(true);
     expect(sawOptimisticValue).toBe(true);
     expect(failedOn).toBe(false);
-    expect(useShellStore.getState().settings.autoCheckUpdates).toBe(false);
-    expect(useShellStore.getState().errorKey).toBe("errors.saveSettingsFailed");
+    expect(useSettingsStore.getState().settings.autoCheckUpdates).toBe(false);
+    expect(useNoticeStore.getState().errorKey).toBe(
+      "errors.saveSettingsFailed",
+    );
   });
 });
 
@@ -304,8 +309,8 @@ describe("SettingsView integrated About acceptance & SettingsSidebar About keywo
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
-    useShellStore.setState({
-      settingsSection: "about",
+    useNavigationStore.setState({ settingsSection: "about" });
+    useSettingsStore.setState({
       hostInfo: makeHostInfo(),
       settings: DEFAULT_DESKTOP_SETTINGS,
     });

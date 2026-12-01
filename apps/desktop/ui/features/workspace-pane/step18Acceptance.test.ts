@@ -54,12 +54,12 @@ import {
 import { resolveCodeViewThemeName } from "@/components/code-view/codeViewModel";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
-import { useShellStore } from "@/features/shell/shellStore";
 import {
   resetUpdaterStoreForTesting,
   useUpdaterStore,
 } from "@/features/updater/updaterStore";
 import i18n from "@/lib/i18n";
+import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 import { createPamuCodeMirrorTheme } from "./files/codeMirrorTheme";
 import {
   handleCodeEditorKeydown,
@@ -435,16 +435,16 @@ afterEach(() => {
     exitSettling: false,
     exitSaving: false,
   });
-  useShellStore.setState({
+  useNavigationStore.setState({
     activeView: "home",
     activeWorkspaceId: null,
     activeThreadId: null,
+  });
+  useLayoutStore.setState({
     sidePaneOpen: false,
     sidePaneTab: "files",
-    errorKey: null,
-    errorMessage: null,
-    noticeMessage: null,
   });
+  useNoticeStore.getState().reset();
 });
 
 describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
@@ -1408,25 +1408,27 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       ]);
 
       // 1. Same-workspace thread switch & side-pane collapse NEVER interrupt and preserve all buffers.
-      useShellStore.getState().selectThread("thread-1", WORKSPACE_ALPHA.id);
-      useShellStore.getState().setSidePaneOpen(true);
+      useNavigationStore
+        .getState()
+        .selectThread("thread-1", WORKSPACE_ALPHA.id);
+      useLayoutStore.getState().setSidePaneOpen(true);
       let switchedSameWs = false;
       expect(
         guardStore.getState().requestWorkspaceSwitch({
           fromWorkspaceId: WORKSPACE_ALPHA.id,
           toWorkspaceId: WORKSPACE_ALPHA.id,
           onProceed: () => {
-            useShellStore
+            useNavigationStore
               .getState()
               .selectThread("thread-2", WORKSPACE_ALPHA.id);
             switchedSameWs = true;
           },
         }),
       ).toBe(true);
-      useShellStore.getState().setSidePaneOpen(false);
+      useLayoutStore.getState().setSidePaneOpen(false);
       expect(switchedSameWs).toBe(true);
       expect(guardStore.getState().prompt).toBeNull();
-      expect(useShellStore.getState().activeThreadId).toBe("thread-2");
+      expect(useNavigationStore.getState().activeThreadId).toBe("thread-2");
       expect(
         editorStore.getState().getDirtyPathsForWorkspace(WORKSPACE_ALPHA.id),
       ).toEqual(["src/a.ts", "src/conflict.ts"]);
@@ -1468,15 +1470,15 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
         expect(switchAbort.outcome.kind).toBe("conflict");
       }
       expect(switchedCrossWs).toBe(false);
-      expect(useShellStore.getState().sidePaneOpen).toBe(true);
-      expect(useShellStore.getState().sidePaneTab).toBe("files");
+      expect(useLayoutStore.getState().sidePaneOpen).toBe(true);
+      expect(useLayoutStore.getState().sidePaneTab).toBe("files");
       expect(
         editorStore.getState().byWorkspace[WORKSPACE_ALPHA.id]?.activeTabPath,
       ).toBe("src/conflict.ts");
 
       // 4. Safe exit with ZERO active turns + unsaved src/conflict.ts intercepts; Save all & quit aborts on conflict & jumps to offending tab.
-      useShellStore.setState({
-        activeWorkspaceId: WORKSPACE_BETA.id,
+      useNavigationStore.setState({ activeWorkspaceId: WORKSPACE_BETA.id });
+      useLayoutStore.setState({
         sidePaneOpen: false,
         sidePaneTab: "changes",
       });
@@ -1506,11 +1508,11 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       }
       expect(exitConfirmed).toBe(0);
       expect(useLifecycleStore.getState().exitSettling).toBe(false);
-      expect(useShellStore.getState().activeWorkspaceId).toBe(
+      expect(useNavigationStore.getState().activeWorkspaceId).toBe(
         WORKSPACE_ALPHA.id,
       );
-      expect(useShellStore.getState().sidePaneOpen).toBe(true);
-      expect(useShellStore.getState().sidePaneTab).toBe("files");
+      expect(useLayoutStore.getState().sidePaneOpen).toBe(true);
+      expect(useLayoutStore.getState().sidePaneTab).toBe("files");
       expect(
         editorStore.getState().byWorkspace[WORKSPACE_ALPHA.id]?.activeTabPath,
       ).toBe("src/conflict.ts");
@@ -1552,7 +1554,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
         expect(updateGate.unsavedFiles).toBe(1);
       }
 
-      useShellStore.setState({ sidePaneOpen: false, sidePaneTab: "changes" });
+      useLayoutStore.setState({ sidePaneOpen: false, sidePaneTab: "changes" });
       const updateAbort = await useUpdaterStore
         .getState()
         .saveAllAndInstallUpdate({ editorStore });
@@ -1566,8 +1568,8 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       }
       expect(confirmedInstalls).toBe(0);
       expect(useUpdaterStore.getState().dialogOpen).toBe(false);
-      expect(useShellStore.getState().sidePaneOpen).toBe(true);
-      expect(useShellStore.getState().sidePaneTab).toBe("files");
+      expect(useLayoutStore.getState().sidePaneOpen).toBe(true);
+      expect(useLayoutStore.getState().sidePaneTab).toBe("files");
 
       // Discard & restart clears dirty buffers and completes confirmed update install.
       useUpdaterStore.setState({ state: downloadedState, dialogOpen: true });

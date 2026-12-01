@@ -13,8 +13,8 @@ import {
   type WorkspaceFilePreview,
   type WorkspaceFileWriteResult,
 } from "@pamu/contracts";
-import { useShellStore } from "@/features/shell/shellStore";
 import { selectRelocatedWorkspace } from "@/features/workspaces/useWorkspaces";
+import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 import { createWorkspaceFileEditorStore } from "./fileEditorStore";
 import { createUnsavedGuardStore } from "./unsavedGuardStore";
 
@@ -60,15 +60,16 @@ async function seedDirtyFile(
 }
 
 afterEach(() => {
-  useShellStore.setState({
+  useNavigationStore.setState({
     activeView: "home",
     activeWorkspaceId: null,
     activeThreadId: null,
+  });
+  useLayoutStore.setState({
     sidePaneOpen: false,
     sidePaneTab: "files",
-    errorKey: null,
-    errorMessage: null,
   });
+  useNoticeStore.getState().reset();
 });
 
 describe("unsavedGuardStore — close dirty tab", () => {
@@ -183,7 +184,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
       syncUnsavedFn: async () => {},
     });
 
-    useShellStore.getState().selectThread("thread-1", "ws-1");
+    useNavigationStore.getState().selectThread("thread-1", "ws-1");
     await seedDirtyFile(
       editorStore,
       "ws-1",
@@ -197,7 +198,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
       fromWorkspaceId: "ws-1",
       toWorkspaceId: "ws-1",
       onProceed: () => {
-        useShellStore.getState().selectThread("thread-2", "ws-1");
+        useNavigationStore.getState().selectThread("thread-2", "ws-1");
         switched = true;
       },
     });
@@ -205,7 +206,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
     expect(immediate).toBe(true);
     expect(switched).toBe(true);
     expect(guardStore.getState().prompt).toBeNull();
-    expect(useShellStore.getState().activeThreadId).toBe("thread-2");
+    expect(useNavigationStore.getState().activeThreadId).toBe("thread-2");
     expect(
       editorStore.getState().byWorkspace["ws-1"]?.tabs[0]?.draftContent,
     ).toBe("in-progress\n");
@@ -237,7 +238,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
       syncUnsavedFn: async () => {},
     });
 
-    useShellStore.getState().selectWorkspace("ws-1");
+    useNavigationStore.getState().selectWorkspace("ws-1");
     await seedDirtyFile(
       editorStore,
       "ws-1",
@@ -256,7 +257,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
     let activeTarget = "ws-1";
     const switchToWs2 = () => {
       activeTarget = "ws-2";
-      useShellStore.getState().selectWorkspace("ws-2");
+      useNavigationStore.getState().selectWorkspace("ws-2");
     };
 
     // 1. Cancel aborts switch and keeps ws-1 dirty.
@@ -311,7 +312,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
         toWorkspaceId: "ws-1",
         onProceed: () => {
           activeTarget = "ws-1";
-          useShellStore.getState().selectWorkspace("ws-1");
+          useNavigationStore.getState().selectWorkspace("ws-1");
         },
       }),
     ).toBe(false);
@@ -439,9 +440,11 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
       syncUnsavedFn: async () => {},
     });
 
-    useShellStore.setState({
+    useNavigationStore.setState({
       activeView: "settings",
       activeWorkspaceId: "ws-1",
+    });
+    useLayoutStore.setState({
       sidePaneOpen: false,
       sidePaneTab: "changes",
     });
@@ -476,21 +479,21 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
     }
     expect(switched).toBe(false);
     expect(guardStore.getState().prompt).toBeNull();
-    expect(useShellStore.getState().activeView).toBe("home");
-    expect(useShellStore.getState().sidePaneOpen).toBe(true);
-    expect(useShellStore.getState().sidePaneTab).toBe("files");
+    expect(useNavigationStore.getState().activeView).toBe("home");
+    expect(useLayoutStore.getState().sidePaneOpen).toBe(true);
+    expect(useLayoutStore.getState().sidePaneTab).toBe("files");
     expect(editorStore.getState().byWorkspace["ws-1"]?.activeTabPath).toBe(
       "src/bad.ts",
     );
-    expect(useShellStore.getState().errorMessage).toContain("src/bad.ts");
+    expect(useNoticeStore.getState().errorMessage).toContain("src/bad.ts");
 
     // Also test write error abort on tab close.
     mode = "error";
-    useShellStore.setState({
+    useLayoutStore.setState({
       sidePaneOpen: false,
       sidePaneTab: "changes",
-      errorMessage: null,
     });
+    useNoticeStore.getState().dismissError();
     guardStore.getState().requestCloseTab("ws-1", "src/bad.ts");
     const errorAbort = await guardStore.getState().saveAndContinue();
     expect(errorAbort.status).toBe("aborted");
@@ -502,8 +505,8 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
         .getState()
         .byWorkspace["ws-1"]?.tabs.some((t) => t.relativePath === "src/bad.ts"),
     ).toBe(true);
-    expect(useShellStore.getState().sidePaneOpen).toBe(true);
-    expect(useShellStore.getState().sidePaneTab).toBe("files");
+    expect(useLayoutStore.getState().sidePaneOpen).toBe(true);
+    expect(useLayoutStore.getState().sidePaneTab).toBe("files");
     expect(
       editorStore
         .getState()
@@ -531,7 +534,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
       syncUnsavedFn: async () => {},
     });
 
-    useShellStore.getState().selectWorkspace("ws-1");
+    useNavigationStore.getState().selectWorkspace("ws-1");
     await seedDirtyFile(
       editorStore,
       "ws-1",
@@ -543,7 +546,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
     const selectedCalls: Array<string | null> = [];
     const selectStub = (id: string | null) => {
       selectedCalls.push(id);
-      useShellStore.getState().selectWorkspace(id);
+      useNavigationStore.getState().selectWorkspace(id);
     };
 
     // Relocating the currently active workspace stays on ws-1 and proceeds immediately without prompting.
@@ -566,11 +569,11 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
       }),
     ).toBe(false);
     expect(guardStore.getState().prompt?.kind).toBe("switch_workspace");
-    expect(useShellStore.getState().activeWorkspaceId).toBe("ws-1");
+    expect(useNavigationStore.getState().activeWorkspaceId).toBe("ws-1");
 
     // Cancelling keeps ws-1 active; saving and continuing switches cleanly to ws-2.
     guardStore.getState().cancel();
-    expect(useShellStore.getState().activeWorkspaceId).toBe("ws-1");
+    expect(useNavigationStore.getState().activeWorkspaceId).toBe("ws-1");
 
     expect(
       selectRelocatedWorkspace("ws-2", {
@@ -581,7 +584,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
     ).toBe(false);
     const outcome = await guardStore.getState().saveAndContinue();
     expect(outcome).toEqual({ status: "completed" });
-    expect(useShellStore.getState().activeWorkspaceId).toBe("ws-2");
+    expect(useNavigationStore.getState().activeWorkspaceId).toBe("ws-2");
     expect(selectedCalls).toEqual(["ws-1", "ws-2"]);
   });
 });

@@ -16,12 +16,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import "@/lib/i18n";
 import type { Thread, WorkspaceReference } from "@pamu/contracts";
 import { installTestTransports, resetTestTransports } from "@/agent/testing";
-import {
-  MAX_THREAD_DRAFT_BYTES,
-  MAX_THREAD_DRAFTS,
-  utf8ByteLength,
-} from "@/features/shell/draftMemory";
-import { useShellStore } from "@/features/shell/shellStore";
 import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
 import {
   buildTimelineRows,
@@ -29,6 +23,12 @@ import {
 } from "@/features/threads/timeline/timelineModel";
 import { UserMessageRow } from "@/features/threads/turn/TurnMessageRows";
 import { isImeComposing } from "@/lib/shortcuts";
+import {
+  MAX_THREAD_DRAFT_BYTES,
+  MAX_THREAD_DRAFTS,
+  useDraftStore,
+  utf8ByteLength,
+} from "@/state";
 import { ComposerTokenPopover } from "./ComposerTokenPopover";
 import {
   buildInvalidReferenceIssueMap,
@@ -70,7 +70,7 @@ function createHeadlessComposerEditor() {
 // Resets scoped transport overrides and ephemeral shell drafts between test cases.
 function cleanupTestState() {
   resetTestTransports();
-  const state = useShellStore.getState();
+  const state = useDraftStore.getState();
   const ids = new Set([
     ...Object.keys(state.threadDrafts),
     ...Object.keys(state.threadRichDrafts),
@@ -78,7 +78,7 @@ function cleanupTestState() {
     ...Object.keys(state.threadSendErrors),
   ]);
   for (const id of ids) {
-    useShellStore.getState().clearThreadEphemeralState(id);
+    useDraftStore.getState().clearThreadEphemeralState(id);
   }
 }
 
@@ -460,47 +460,47 @@ describe("Bounded in-memory rich drafts, hide-not-unmount composer, popover, and
     };
 
     for (let i = 1; i <= MAX_THREAD_DRAFTS; i += 1) {
-      useShellStore.getState().setThreadDraft(`rich-${i}`, `Prompt ${i}`, {
+      useDraftStore.getState().setThreadDraft(`rich-${i}`, `Prompt ${i}`, {
         editorStateJson: JSON.stringify({ id: i }),
         references: [sampleRef],
       });
     }
     // Refresh rich-1 so rich-2 becomes the LRU eviction candidate on the 65th thread.
-    useShellStore.getState().setThreadDraft("rich-1", "Updated 1", {
+    useDraftStore.getState().setThreadDraft("rich-1", "Updated 1", {
       editorStateJson: JSON.stringify({ id: "1-updated" }),
       references: [sampleRef],
     });
-    useShellStore
+    useDraftStore
       .getState()
       .setThreadDraft(`rich-${MAX_THREAD_DRAFTS + 1}`, "Prompt 65", {
         editorStateJson: JSON.stringify({ id: 65 }),
         references: [sampleRef],
       });
 
-    const state = useShellStore.getState();
+    const state = useDraftStore.getState();
     expect(Object.keys(state.threadRichDrafts)).toHaveLength(MAX_THREAD_DRAFTS);
     expect(state.threadRichDrafts["rich-1"]?.references).toEqual([sampleRef]);
     expect(state.threadRichDrafts["rich-2"]).toBeUndefined();
 
     // Over-256 KiB draft truncates text and drops oversized rich JSON to honor the memory cap.
     const oversized = "x".repeat(MAX_THREAD_DRAFT_BYTES + 64);
-    useShellStore.getState().setThreadDraft("cap-rich", oversized, {
+    useDraftStore.getState().setThreadDraft("cap-rich", oversized, {
       editorStateJson: oversized,
       references: [sampleRef],
     });
     expect(
-      utf8ByteLength(useShellStore.getState().threadDrafts["cap-rich"] ?? ""),
+      utf8ByteLength(useDraftStore.getState().threadDrafts["cap-rich"] ?? ""),
     ).toBe(MAX_THREAD_DRAFT_BYTES);
     expect(
-      useShellStore.getState().threadRichDrafts["cap-rich"],
+      useDraftStore.getState().threadRichDrafts["cap-rich"],
     ).toBeUndefined();
-    expect(useShellStore.getState().threadDraftTruncated["cap-rich"]).toBe(
+    expect(useDraftStore.getState().threadDraftTruncated["cap-rich"]).toBe(
       true,
     );
 
     // Archive/delete cleanup removes rich draft immediately.
-    useShellStore.getState().clearThreadEphemeralState("rich-1");
-    expect(useShellStore.getState().threadRichDrafts["rich-1"]).toBeUndefined();
+    useDraftStore.getState().clearThreadEphemeralState("rich-1");
+    expect(useDraftStore.getState().threadRichDrafts["rich-1"]).toBeUndefined();
   });
 
   test("hides ThreadComposerArea via CSS hidden instead of unmounting when InteractionDock is active", () => {

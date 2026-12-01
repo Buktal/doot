@@ -30,10 +30,10 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
-import { useShellStore } from "@/features/shell/shellStore";
 import type { TranslationKey } from "@/lib/i18n";
 import { isModEnterSubmit } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+import { useSettingsStore } from "@/state";
 import { GitCommitPreconditionAlerts } from "./GitCommitDialog";
 import { getGitChangeBadgeMeta, splitChangePath } from "./gitModel";
 import {
@@ -583,7 +583,7 @@ export function GitBranchSwitchAssistDialogBody(
 
 // Renders the 2-step blocked-branch-switch assistant (`blocked` -> `commit` + automatic retry).
 export function GitBranchSwitchAssistDialog() {
-  const platform = useShellStore((state) => state.hostInfo.platform);
+  const platform = useSettingsStore((state) => state.hostInfo.platform);
   const status = useWorkspaceGitStore((state) => state.status);
   const writeLeaseBusy = useWriteLeaseBusy();
   const step = useGitWorkflowStore((state) => state.switchAssistStep);

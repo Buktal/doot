@@ -17,8 +17,7 @@ import {
   getStorageQuota,
   subscribeStorageQuota,
 } from "@/agent/client";
-import { useShellStore } from "@/features/shell/shellStore";
-import { extractErrorMessage } from "@/lib/utils";
+import { useNoticeStore } from "@/state";
 
 /** Shared React Query cache key for live local history storage quota metrics. */
 export const STORAGE_QUOTA_QUERY_KEY = ["storage-quota"] as const;
@@ -76,9 +75,10 @@ export function useStorageQuota() {
 // Dispatches single-thread Markdown/JSON export via host Save dialog and surfaces controlled feedback.
 export function useThreadExport() {
   const { t } = useTranslation();
-  const setNoticeMessage = useShellStore((state) => state.setNoticeMessage);
-  const setErrorMessage = useShellStore((state) => state.setErrorMessage);
-  const setErrorKey = useShellStore((state) => state.setErrorKey);
+  const setNoticeMessage = useNoticeStore((state) => state.setNoticeMessage);
+  const setErrorFromUnknown = useNoticeStore(
+    (state) => state.setErrorFromUnknown,
+  );
   const [exportingThreadId, setExportingThreadId] = useState<string | null>(
     null,
   );
@@ -103,18 +103,13 @@ export function useThreadExport() {
         }
         return result;
       } catch (error) {
-        const message = extractErrorMessage(error);
-        if (message) {
-          setErrorMessage(message);
-        } else {
-          setErrorKey("errors.exportThreadFailed");
-        }
+        setErrorFromUnknown(error, "errors.exportThreadFailed");
         return null;
       } finally {
         setExportingThreadId(null);
       }
     },
-    [exportingThreadId, setErrorKey, setErrorMessage, setNoticeMessage, t],
+    [exportingThreadId, setErrorFromUnknown, setNoticeMessage, t],
   );
 
   return {

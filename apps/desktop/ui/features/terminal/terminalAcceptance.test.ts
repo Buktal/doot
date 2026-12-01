@@ -43,6 +43,10 @@ import {
 } from "@/agent/testing";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import i18n from "@/lib/i18n";
+import {
+  computeShellPaneVisibility,
+  WORKSPACE_LAYOUT_CONSTRAINTS,
+} from "@/state";
 import { TerminalDrawer } from "./TerminalDrawer";
 import {
   clampTerminalDrawerSize,
@@ -726,27 +730,53 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
       DEFAULT_TERMINAL_DRAWER_SIZE,
     );
 
-    // 2. Verify App.tsx layout contracts: orthogonal vertical drawer inside mainWorkspaceSheet,
-    //    coexisting beside right WorkspaceSidePane, hidden in Settings, and fitting cleanly in 800x560.
-    const appSource = fs.readFileSync(
-      path.resolve(import.meta.dir, "..", "..", "App.tsx"),
-      "utf8",
-    );
-    expect(appSource).toContain('id="workspace-stage"');
-    expect(appSource).toContain('id="workspace-terminal"');
-    expect(appSource).toContain('id="workspace-main"');
-    expect(appSource).toContain('id="workspace-side-pane"');
-    expect(appSource).toContain('activeView === "home"');
+    // 2. Verify orthogonal layout visibility and 800x560 geometry contracts via layoutStore exports.
+    expect(
+      computeShellPaneVisibility({
+        activeView: "home",
+        showOnboarding: false,
+        initialProbing: false,
+        onboardingEngaged: false,
+        sidePaneOpen: true,
+        terminalDrawerOpen: true,
+      }),
+    ).toEqual({
+      canShowSidePane: true,
+      showRightSidePane: true,
+      showTerminalDrawer: true,
+    });
+    expect(
+      computeShellPaneVisibility({
+        activeView: "settings",
+        showOnboarding: false,
+        initialProbing: false,
+        onboardingEngaged: false,
+        sidePaneOpen: true,
+        terminalDrawerOpen: true,
+      }),
+    ).toEqual({
+      canShowSidePane: false,
+      showRightSidePane: false,
+      showTerminalDrawer: false,
+    });
 
-    // Narrow 800x560 geometry budget:
-    // Top titlebar (44px) + outer frame p-1.5 (12px) leaves 504px vertical stage height.
-    // Stage minSize (160) + Terminal minSize (140) + handle (6) = 306px <= 504px.
-    // Main minSize (280) + Side pane minSize (240) + handle (6) = 526px <= 800px.
-    const narrowHeightAvailable = 560 - 44 - 12;
-    const verticalMinSum = 160 + 140 + 6;
-    const horizontalMinSum = 280 + 240 + 6;
+    // Narrow 800x560 geometry budget derived directly from WORKSPACE_LAYOUT_CONSTRAINTS.
+    const narrowHeightAvailable =
+      WORKSPACE_LAYOUT_CONSTRAINTS.narrowViewportHeight -
+      WORKSPACE_LAYOUT_CONSTRAINTS.topBarHeight -
+      WORKSPACE_LAYOUT_CONSTRAINTS.outerFrameVerticalPadding;
+    const verticalMinSum =
+      WORKSPACE_LAYOUT_CONSTRAINTS.minStageHeight +
+      WORKSPACE_LAYOUT_CONSTRAINTS.minTerminalHeight +
+      WORKSPACE_LAYOUT_CONSTRAINTS.resizeHandleSize;
+    const horizontalMinSum =
+      WORKSPACE_LAYOUT_CONSTRAINTS.minMainWidth +
+      WORKSPACE_LAYOUT_CONSTRAINTS.minSidePaneWidth +
+      WORKSPACE_LAYOUT_CONSTRAINTS.resizeHandleSize;
     expect(verticalMinSum).toBeLessThanOrEqual(narrowHeightAvailable);
-    expect(horizontalMinSum).toBeLessThanOrEqual(800);
+    expect(horizontalMinSum).toBeLessThanOrEqual(
+      WORKSPACE_LAYOUT_CONSTRAINTS.narrowViewportWidth,
+    );
 
     // 3. Verify App.css defines all 22 Light & Dark semantic terminal tokens cleanly.
     const appCss = fs.readFileSync(

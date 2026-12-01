@@ -14,8 +14,8 @@ import { useTranslation } from "react-i18next";
 import { ToggleSwitch } from "@/components/ToggleSwitch";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { useShellStore } from "@/features/shell/shellStore";
 import { cn } from "@/lib/utils";
+import { useNavigationStore } from "@/state";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
 import { DeleteProviderInstanceDialog } from "./DeleteProviderInstanceDialog";
 import { ProviderDetailSection } from "./ProviderDetailSection";
@@ -278,8 +278,10 @@ export function ProviderSetupPanel({
   addDialogOpen: controlledAddOpen,
   onAddDialogOpenChange,
 }: ProviderSetupPanelProps) {
-  const selectedId = useShellStore((state) => state.selectedSettingsInstanceId);
-  const setSelectedId = useShellStore(
+  const selectedId = useNavigationStore(
+    (state) => state.selectedSettingsInstanceId,
+  );
+  const setSelectedId = useNavigationStore(
     (state) => state.setSelectedSettingsInstanceId,
   );
   const [internalAddOpen, setInternalAddOpen] = useState(false);

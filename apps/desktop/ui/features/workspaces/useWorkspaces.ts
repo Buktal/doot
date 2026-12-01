@@ -40,7 +40,6 @@ import {
   pickWorkspaceDirectory,
 } from "@/agent/shell";
 import { buildInstanceProviderSettings } from "@/features/providers/providerCatalog";
-import { useShellStore } from "@/features/shell/shellStore";
 import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage/useStorageQuota";
 import { clearThreadUiState } from "@/features/threads";
 import { useWorkspaceFileEditorStore } from "@/features/workspace-pane/files/fileEditorStore";
@@ -48,8 +47,12 @@ import {
   type UnsavedGuardStoreState,
   useUnsavedGuardStore,
 } from "@/features/workspace-pane/files/unsavedGuardStore";
-import type { TranslationKey } from "@/lib/i18n";
-import { extractErrorMessage } from "@/lib/utils";
+import {
+  useDraftStore,
+  useNavigationStore,
+  useNoticeStore,
+  useSettingsStore,
+} from "@/state";
 import { selectNextActiveThreadAfterRemoval } from "./workspaceUtils";
 
 export const WORKSPACES_QUERY_KEY = ["workspaces"] as const;
@@ -68,9 +71,9 @@ export function selectRelocatedWorkspace(
   const fromWorkspaceId =
     deps?.fromWorkspaceId !== undefined
       ? deps.fromWorkspaceId
-      : useShellStore.getState().activeWorkspaceId;
+      : useNavigationStore.getState().activeWorkspaceId;
   const select =
-    deps?.selectWorkspace ?? useShellStore.getState().selectWorkspace;
+    deps?.selectWorkspace ?? useNavigationStore.getState().selectWorkspace;
   const guard = deps?.guardStore ?? useUnsavedGuardStore;
   return guard.getState().requestWorkspaceSwitch({
     fromWorkspaceId,
@@ -82,22 +85,25 @@ export function selectRelocatedWorkspace(
 // Purges renderer-side projection caches, shell drafts, and thread UI memory for a single removed or archived thread.
 async function purgeThreadRendererState(threadId: string): Promise<void> {
   await threadProjectionStore.getState().evictThread(threadId);
-  useShellStore.getState().clearThreadEphemeralState(threadId);
+  useDraftStore.getState().clearThreadEphemeralState(threadId);
   clearThreadUiState(threadId);
 }
 
 // Provides recent workspaces, bound threads, and mutations for opening, relocating, and creating threads.
 export function useWorkspaces() {
   const queryClient = useQueryClient();
-  const settings = useShellStore((state) => state.settings);
-  const activeWorkspaceId = useShellStore((state) => state.activeWorkspaceId);
-  const activeThreadId = useShellStore((state) => state.activeThreadId);
-  const selectWorkspace = useShellStore((state) => state.selectWorkspace);
-  const selectThread = useShellStore((state) => state.selectThread);
-  const startNewTask = useShellStore((state) => state.startNewTask);
-  const setThreadDraft = useShellStore((state) => state.setThreadDraft);
-  const setErrorKey = useShellStore((state) => state.setErrorKey);
-  const setErrorMessage = useShellStore((state) => state.setErrorMessage);
+  const settings = useSettingsStore((state) => state.settings);
+  const activeWorkspaceId = useNavigationStore(
+    (state) => state.activeWorkspaceId,
+  );
+  const activeThreadId = useNavigationStore((state) => state.activeThreadId);
+  const selectWorkspace = useNavigationStore((state) => state.selectWorkspace);
+  const selectThread = useNavigationStore((state) => state.selectThread);
+  const startNewTask = useNavigationStore((state) => state.startNewTask);
+  const setThreadDraft = useDraftStore((state) => state.setThreadDraft);
+  const setErrorFromUnknown = useNoticeStore(
+    (state) => state.setErrorFromUnknown,
+  );
 
   const workspacesQuery = useQuery({
     queryKey: WORKSPACES_QUERY_KEY,
@@ -155,17 +161,7 @@ export function useWorkspaces() {
   );
 
   // Surfaces numbered Rust errors directly or falls back to a localized generic error key.
-  const reportError = useCallback(
-    (error: unknown, fallbackKey: TranslationKey) => {
-      const message = extractErrorMessage(error);
-      if (message) {
-        setErrorMessage(message);
-      } else {
-        setErrorKey(fallbackKey);
-      }
-    },
-    [setErrorKey, setErrorMessage],
-  );
+  const reportError = setErrorFromUnknown;
 
   const registerMutation = useMutation({
     mutationFn: registerWorkspace,
@@ -292,7 +288,7 @@ export function useWorkspaces() {
     onSuccess: async ({ thread }) => {
       await purgeThreadRendererState(thread.id);
 
-      if (useShellStore.getState().activeThreadId === thread.id) {
+      if (useNavigationStore.getState().activeThreadId === thread.id) {
         const currentThreads =
           queryClient.getQueryData<Thread[]>(THREADS_QUERY_KEY) ?? threads;
         const fallback = selectNextActiveThreadAfterRemoval(
@@ -323,7 +319,7 @@ export function useWorkspaces() {
         queryClient.invalidateQueries({ queryKey: ARCHIVED_THREADS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: WORKSPACES_QUERY_KEY }),
       ]);
-      if (useShellStore.getState().activeThreadId === restored.id) {
+      if (useNavigationStore.getState().activeThreadId === restored.id) {
         await threadProjectionStore.getState().syncActiveThreadSnapshot();
       }
     },
@@ -339,7 +335,7 @@ export function useWorkspaces() {
       // Purge all renderer-side caches and ephemeral drafts for the deleted thread before switching focus.
       await purgeThreadRendererState(thread.id);
 
-      if (useShellStore.getState().activeThreadId === thread.id) {
+      if (useNavigationStore.getState().activeThreadId === thread.id) {
         const currentThreads =
           queryClient.getQueryData<Thread[]>(THREADS_QUERY_KEY) ?? threads;
         const fallback = selectNextActiveThreadAfterRemoval(
@@ -371,9 +367,12 @@ export function useWorkspaces() {
         await purgeThreadRendererState(id);
       }
 
-      const currentActiveId = useShellStore.getState().activeThreadId;
-      if (currentActiveId !== null && deletedSet.has(currentActiveId)) {
-        startNewTask(useShellStore.getState().activeWorkspaceId);
+      const navState = useNavigationStore.getState();
+      if (
+        navState.activeThreadId !== null &&
+        deletedSet.has(navState.activeThreadId)
+      ) {
+        startNewTask(navState.activeWorkspaceId);
       }
 
       await Promise.all([
@@ -393,7 +392,7 @@ export function useWorkspaces() {
       if (!picked) return null;
       const registered = await registerMutation.mutateAsync(picked);
       useUnsavedGuardStore.getState().requestWorkspaceSwitch({
-        fromWorkspaceId: useShellStore.getState().activeWorkspaceId,
+        fromWorkspaceId: useNavigationStore.getState().activeWorkspaceId,
         toWorkspaceId: registered.id,
         onProceed: () => startNewTask(registered.id),
       });

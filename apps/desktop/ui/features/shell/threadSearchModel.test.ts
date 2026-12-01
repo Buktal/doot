@@ -1,6 +1,6 @@
 /**
  * Unit tests for workspace full-text search transport delegation, highlight segmentation,
- * keyboard navigation stepping, shellStore jump staging, and race-free cross-page anchor jumps.
+ * keyboard navigation stepping, threadNavigationStore jump staging, and race-free cross-page anchor jumps.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
@@ -19,7 +19,11 @@ import {
   type ThreadStreamTransport,
 } from "@/agent/projection";
 import { installTestTransports, resetTestTransports } from "@/agent/testing";
-import { useShellStore } from "./shellStore";
+import {
+  useDialogStore,
+  useNavigationStore,
+  useThreadNavigationStore,
+} from "@/state";
 import {
   buildSearchHighlightSegments,
   groupSearchHits,
@@ -84,13 +88,13 @@ function makeTurn(
 
 afterEach(() => {
   resetTestTransports();
-  useShellStore.setState({
+  useNavigationStore.setState({
     activeView: "home",
     activeWorkspaceId: null,
     activeThreadId: null,
-    searchDialogOpen: false,
-    pendingSearchJump: null,
   });
+  useDialogStore.setState({ searchDialogOpen: false });
+  useThreadNavigationStore.getState().reset();
 });
 
 describe("threadSearchModel helpers", () => {
@@ -257,24 +261,27 @@ describe("searchThreads transport seam and response grouping", () => {
 });
 
 describe("cross-page search jump coordination", () => {
-  test("openSearchHit exits Settings, selects the hit thread, and stages pendingSearchJump for message hits", () => {
-    useShellStore.getState().setActiveView("settings");
-    useShellStore.getState().setSearchDialogOpen(true);
+  test("openSearchHit exits Settings, selects the hit thread, and primes thread search directly without relay", () => {
+    useNavigationStore.getState().setActiveView("settings");
+    useDialogStore.getState().setSearchDialogOpen(true);
 
-    useShellStore.getState().openSearchHit({
+    useThreadNavigationStore.getState().openSearchHit({
       threadId: "t-target",
       workspaceId: "ws-2",
       turnId: "turn-5",
       query: "认证",
     });
 
-    const state = useShellStore.getState();
-    expect(state.activeView).toBe("home");
-    expect(state.activeThreadId).toBe("t-target");
-    expect(state.activeWorkspaceId).toBe("ws-2");
-    expect(state.searchDialogOpen).toBe(false);
-    expect(state.pendingSearchJump).toMatchObject({
-      threadId: "t-target",
+    const nav = useNavigationStore.getState();
+    const dialogs = useDialogStore.getState();
+    const threadNav = useThreadNavigationStore.getState();
+    expect(nav.activeView).toBe("home");
+    expect(nav.activeThreadId).toBe("t-target");
+    expect(nav.activeWorkspaceId).toBe("ws-2");
+    expect(dialogs.searchDialogOpen).toBe(false);
+    expect(threadNav.subscribedThreadId).toBe("t-target");
+    expect(threadNav.searchOpen).toBe(true);
+    expect(threadNav.primedSearch).toMatchObject({
       turnId: "turn-5",
       query: "认证",
     });

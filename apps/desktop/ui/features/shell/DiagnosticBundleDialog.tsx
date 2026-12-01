@@ -33,9 +33,9 @@ import {
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { openBugReport } from "@/features/shell/bugReportAction";
-import { useShellStore } from "@/features/shell/shellStore";
 import { formatStorageBytes } from "@/features/storage/storageUtils";
 import { cn } from "@/lib/utils";
+import { useDialogStore } from "@/state";
 import {
   countTotalRedactions,
   createDiagnosticBundleController,
@@ -519,11 +519,11 @@ function DiagnosticBundleDialogFooter({
   );
 }
 
-// Top-level dialog connected to `useShellStore.diagnosticBundleOpen` and host diagnostic bundle IPC.
+// Top-level dialog connected to `useDialogStore.diagnosticBundleOpen` and host diagnostic bundle IPC.
 export function DiagnosticBundleDialog() {
   const { t } = useTranslation();
-  const open = useShellStore((state) => state.diagnosticBundleOpen);
-  const setDiagnosticBundleOpen = useShellStore(
+  const open = useDialogStore((state) => state.diagnosticBundleOpen);
+  const setDiagnosticBundleOpen = useDialogStore(
     (state) => state.setDiagnosticBundleOpen,
   );
   const [dialogState, setDialogState] = useState<DiagnosticBundleDialogState>(

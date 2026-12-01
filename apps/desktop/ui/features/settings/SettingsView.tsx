@@ -27,14 +27,16 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { ProviderSetupPanel } from "@/features/providers/ProviderSetupPanel";
 import { useProviderInstances } from "@/features/providers/useProviderInstances";
-import {
-  type SettingsSection,
-  useShellStore,
-} from "@/features/shell/shellStore";
 import { StorageQuotaCard } from "@/features/storage/StorageQuotaCard";
 import type { TranslationKey } from "@/lib/i18n";
 import { APP_SHORTCUTS, formatShortcutKeys } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+import {
+  type SettingsSection,
+  useDialogStore,
+  useNavigationStore,
+  useSettingsStore,
+} from "@/state";
 import { AboutSettingsSection } from "./AboutSettingsSection";
 import { ArchiveManagementSection } from "./ArchiveManagementSection";
 import { TerminalShellSettingRow } from "./TerminalShellSettingRow";
@@ -128,8 +130,8 @@ function SettingsSelectDropdown<T extends string>({
 // Renders the General settings section (interface language and default terminal shell).
 export function GeneralSettingsSection() {
   const { t } = useTranslation();
-  const settings = useShellStore((state) => state.settings);
-  const setLanguage = useShellStore((state) => state.setLanguage);
+  const settings = useSettingsStore((state) => state.settings);
+  const setLanguage = useSettingsStore((state) => state.setLanguage);
 
   return (
     <>
@@ -174,12 +176,12 @@ export function SettingsView({
   section?: SettingsSection;
 } = {}) {
   const { t } = useTranslation();
-  const storeSection = useShellStore((state) => state.settingsSection);
+  const storeSection = useNavigationStore((state) => state.settingsSection);
   const section = sectionOverride ?? storeSection;
-  const settings = useShellStore((state) => state.settings);
-  const hostInfo = useShellStore((state) => state.hostInfo);
-  const setTheme = useShellStore((state) => state.setTheme);
-  const setDiagnosticBundleOpen = useShellStore(
+  const settings = useSettingsStore((state) => state.settings);
+  const hostInfo = useSettingsStore((state) => state.hostInfo);
+  const setTheme = useSettingsStore((state) => state.setTheme);
+  const setDiagnosticBundleOpen = useDialogStore(
     (state) => state.setDiagnosticBundleOpen,
   );
   const { anyProbing, recheckAll } = useProviderInstances();

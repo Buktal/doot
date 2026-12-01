@@ -1,6 +1,6 @@
 /**
  * Tests for Settings -> General default terminal shell validation, controller lifecycle,
- * optimistic save/rollback via shellStore, PAMU_TERMINAL_SHELL env override rendering, and i18n parity.
+ * optimistic save/rollback via settingsStore, PAMU_TERMINAL_SHELL env override rendering, and i18n parity.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
@@ -23,8 +23,8 @@ import {
   installTestTransports,
   resetTestTransports,
 } from "@/agent/testing";
-import { useShellStore } from "@/features/shell/shellStore";
 import i18n from "@/lib/i18n";
+import { useNoticeStore, useSettingsStore } from "@/state";
 import { filterSettingsNavItems } from "./SettingsSidebar";
 import { GeneralSettingsSection } from "./SettingsView";
 import { TerminalShellSettingRowView } from "./TerminalShellSettingRow";
@@ -118,11 +118,8 @@ function installTerminalShellTestHarness(options?: {
 
 afterEach(() => {
   resetTestTransports();
-  useShellStore.setState({
-    settings: DEFAULT_DESKTOP_SETTINGS,
-    errorKey: null,
-    errorMessage: null,
-  });
+  useSettingsStore.setState({ settings: DEFAULT_DESKTOP_SETTINGS });
+  useNoticeStore.getState().reset();
 });
 
 describe("validateTerminalShellInput", () => {
@@ -199,16 +196,16 @@ describe("validateTerminalShellInput", () => {
   });
 });
 
-describe("shellStore.setTerminalShell optimistic update and rollback", () => {
+describe("settingsStore.setTerminalShell optimistic update and rollback", () => {
   test("saves a custom terminal shell, clears back to null, and rolls back cleanly on host failure", async () => {
     const harness = installTerminalShellTestHarness();
 
     // 1. Save custom terminal shell
-    const savedOk = await useShellStore
+    const savedOk = await useSettingsStore
       .getState()
       .setTerminalShell('  "C:\\Program Files\\Git\\bin\\bash.exe"  ');
     expect(savedOk).toBe(true);
-    expect(useShellStore.getState().settings.terminalShell).toBe(
+    expect(useSettingsStore.getState().settings.terminalShell).toBe(
       "C:\\Program Files\\Git\\bin\\bash.exe",
     );
     expect((await getDesktopSettings()).terminalShell).toBe(
@@ -218,35 +215,37 @@ describe("shellStore.setTerminalShell optimistic update and rollback", () => {
     // 2. Host failure during optimistic update rolls back to previous saved value and records errorKey
     let sawOptimisticValue: string | null | undefined;
     harness.setUpdateOverride(async () => {
-      sawOptimisticValue = useShellStore.getState().settings.terminalShell;
+      sawOptimisticValue = useSettingsStore.getState().settings.terminalShell;
       throw createCommandFailure("settings_io_error", "disk full");
     });
 
-    const failedOk = await useShellStore
+    const failedOk = await useSettingsStore
       .getState()
       .setTerminalShell("/bin/zsh");
     expect(sawOptimisticValue).toBe("/bin/zsh");
     expect(failedOk).toBe(false);
-    expect(useShellStore.getState().settings.terminalShell).toBe(
+    expect(useSettingsStore.getState().settings.terminalShell).toBe(
       "C:\\Program Files\\Git\\bin\\bash.exe",
     );
-    expect(useShellStore.getState().errorKey).toBe("errors.saveSettingsFailed");
+    expect(useNoticeStore.getState().errorKey).toBe(
+      "errors.saveSettingsFailed",
+    );
 
     // 3. Clearing back to automatic platform detection persists null
     harness.setUpdateOverride(null);
-    const clearedOk = await useShellStore.getState().setTerminalShell(null);
+    const clearedOk = await useSettingsStore.getState().setTerminalShell(null);
     expect(clearedOk).toBe(true);
-    expect(useShellStore.getState().settings.terminalShell).toBeNull();
+    expect(useSettingsStore.getState().settings.terminalShell).toBeNull();
     expect((await getDesktopSettings()).terminalShell).toBeNull();
   });
 });
 
 describe("createTerminalShellSettingController", () => {
-  // Creates a controller wired directly to the real shellStore + scoped ShellTransport seam.
+  // Creates a controller wired directly to the real settingsStore + scoped ShellTransport seam.
   function createWiredController() {
     return createTerminalShellSettingController({
-      getSavedShell: () => useShellStore.getState().settings.terminalShell,
-      saveShell: (shell) => useShellStore.getState().setTerminalShell(shell),
+      getSavedShell: () => useSettingsStore.getState().settings.terminalShell,
+      saveShell: (shell) => useSettingsStore.getState().setTerminalShell(shell),
       getTerminalShellInfo,
       pickTerminalShell,
     });
@@ -273,7 +272,7 @@ describe("createTerminalShellSettingController", () => {
     expect(controller.getState().isDirty).toBe(true);
     const saved = await controller.save();
     expect(saved).toBe(true);
-    expect(useShellStore.getState().settings.terminalShell).toBe(
+    expect(useSettingsStore.getState().settings.terminalShell).toBe(
       "/usr/local/bin/zsh",
     );
     expect(controller.getState().draft).toBe("/usr/local/bin/zsh");
@@ -288,7 +287,7 @@ describe("createTerminalShellSettingController", () => {
     // Reset back to automatic platform detection
     const reset = await controller.resetToAuto();
     expect(reset).toBe(true);
-    expect(useShellStore.getState().settings.terminalShell).toBeNull();
+    expect(useSettingsStore.getState().settings.terminalShell).toBeNull();
     expect(controller.getState().draft).toBe("");
     expect(controller.getState().shellInfo?.source).toBe("autoDetected");
     expect(controller.getState().shellInfo?.effectiveShell).toBe("pwsh");
@@ -298,7 +297,7 @@ describe("createTerminalShellSettingController", () => {
     const harness = installTerminalShellTestHarness({
       initialTerminalShell: "pwsh",
     });
-    useShellStore.setState({
+    useSettingsStore.setState({
       settings: await getDesktopSettings(),
     });
     const controller = createWiredController();
@@ -309,14 +308,14 @@ describe("createTerminalShellSettingController", () => {
     harness.setPickHandler(async () => null);
     const canceled = await controller.browse();
     expect(canceled).toBe(false);
-    expect(useShellStore.getState().settings.terminalShell).toBe("pwsh");
+    expect(useSettingsStore.getState().settings.terminalShell).toBe("pwsh");
     expect(controller.getState().draft).toBe("pwsh");
 
     // Selected path updates draft, saves, and refreshes shell info
     harness.setPickHandler(async () => "C:\\Program Files\\Git\\bin\\bash.exe");
     const picked = await controller.browse();
     expect(picked).toBe(true);
-    expect(useShellStore.getState().settings.terminalShell).toBe(
+    expect(useSettingsStore.getState().settings.terminalShell).toBe(
       "C:\\Program Files\\Git\\bin\\bash.exe",
     );
     expect(controller.getState().draft).toBe(
@@ -365,7 +364,7 @@ describe("createTerminalShellSettingController", () => {
     const harness = installTerminalShellTestHarness({
       initialTerminalShell: "pwsh",
     });
-    useShellStore.setState({ settings: await getDesktopSettings() });
+    useSettingsStore.setState({ settings: await getDesktopSettings() });
     harness.setUpdateOverride(async () => {
       throw createCommandFailure("settings_io_error", "EACCES");
     });
@@ -376,7 +375,7 @@ describe("createTerminalShellSettingController", () => {
 
     const ok = await controller.save();
     expect(ok).toBe(false);
-    expect(useShellStore.getState().settings.terminalShell).toBe("pwsh");
+    expect(useSettingsStore.getState().settings.terminalShell).toBe("pwsh");
     expect(controller.getState().errorKey).toBe(
       "settings.general.terminalShell.errorSaveFailed",
     );
@@ -404,7 +403,7 @@ describe("createTerminalShellSettingController", () => {
     controller.setDraft("/bin/zsh");
     expect(await controller.save()).toBe(true);
     // Saved setting persists, while env override remains reported as active effective shell.
-    expect(useShellStore.getState().settings.terminalShell).toBe("/bin/zsh");
+    expect(useSettingsStore.getState().settings.terminalShell).toBe("/bin/zsh");
     expect(controller.getState().shellInfo?.source).toBe("envOverride");
     expect(controller.getState().shellInfo?.envOverride).toBe(
       "C:\\Env\\git-bash.exe",

@@ -18,12 +18,12 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { useShellStore } from "@/features/shell/shellStore";
 import {
   formatShortcutKeys,
   getShortcutSpec,
-  matchAppShortcut,
+  useShortcut,
 } from "@/lib/shortcuts";
+import { useSettingsStore } from "@/state";
 import {
   ModelOptionList,
   ModelPickerErrorBanner,
@@ -211,7 +211,7 @@ export function ModelPickerPopover({
   onCatalogChange,
 }: ModelPickerPopoverProps) {
   const { t } = useTranslation();
-  const platform = useShellStore((state) => state.hostInfo.platform);
+  const platform = useSettingsStore((state) => state.hostInfo.platform);
   const [internalOpen, setInternalOpen] = useState(false);
   const isOpen = controlledOpen ?? internalOpen;
 
@@ -259,40 +259,33 @@ export function ModelPickerPopover({
     [platform],
   );
 
-  // Registers Mod+M (toggle picker) and Mod+T (cycle reasoning effort) while honoring IME and open dialogs.
-  useEffect(() => {
-    if (!shortcutEnabled || disabled) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (document.querySelector('[data-slot="dialog-content"]')) return;
-      const shortcut = matchAppShortcut(event, platform);
-      if (shortcut === "open-model-picker") {
-        event.preventDefault();
-        setOpen(!isOpen);
-        return;
-      }
-      if (shortcut === "cycle-reasoning-effort") {
-        const nextEffort = getNextReasoningEffort(
-          selectedModel,
-          reasoningEffort,
-        );
-        if (!nextEffort) return;
-        event.preventDefault();
-        onChange({ modelId, reasoningEffort: nextEffort });
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [
-    disabled,
-    isOpen,
-    modelId,
-    onChange,
-    platform,
-    reasoningEffort,
-    selectedModel,
-    setOpen,
-    shortcutEnabled,
-  ]);
+  // Registers scoped Mod+M (toggle picker) and Mod+T (cycle reasoning effort) via `appShortcutRegistry`.
+  useShortcut(
+    "open-model-picker",
+    () => {
+      setOpen(!isOpen);
+      return true;
+    },
+    {
+      scope: "composer",
+      enabled: shortcutEnabled && !disabled,
+      allowWhenModalOpen: false,
+    },
+  );
+  useShortcut(
+    "cycle-reasoning-effort",
+    () => {
+      const nextEffort = getNextReasoningEffort(selectedModel, reasoningEffort);
+      if (!nextEffort) return false;
+      onChange({ modelId, reasoningEffort: nextEffort });
+      return true;
+    },
+    {
+      scope: "composer",
+      enabled: shortcutEnabled && !disabled,
+      allowWhenModalOpen: false,
+    },
+  );
 
   const triggerLabel =
     selectedModel?.displayName ??

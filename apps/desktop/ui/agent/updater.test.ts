@@ -1,6 +1,6 @@
 /**
  * Verifies desktop auto-updater transport seam, runtime event guard, scoped transport routing,
- * and `autoCheckUpdates` persistence/rollback in `shellStore`.
+ * and `autoCheckUpdates` persistence/rollback in `settingsStore`.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import {
@@ -27,15 +27,12 @@ import {
   installTestTransports,
   resetTestTransports,
 } from "@/agent/testing";
-import { useShellStore } from "@/features/shell/shellStore";
+import { useNoticeStore, useSettingsStore } from "@/state";
 
 afterEach(() => {
   resetTestTransports();
-  useShellStore.setState({
-    settings: DEFAULT_DESKTOP_SETTINGS,
-    errorKey: null,
-    errorMessage: null,
-  });
+  useSettingsStore.setState({ settings: DEFAULT_DESKTOP_SETTINGS });
+  useNoticeStore.getState().reset();
 });
 
 describe("updater transport seam and type guards", () => {
@@ -209,15 +206,17 @@ describe("autoCheckUpdates setting persistence and rollback", () => {
       },
     });
 
-    const saved = await useShellStore.getState().setAutoCheckUpdates(false);
+    const saved = await useSettingsStore.getState().setAutoCheckUpdates(false);
     expect(saved).toBe(true);
-    expect(useShellStore.getState().settings.autoCheckUpdates).toBe(false);
+    expect(useSettingsStore.getState().settings.autoCheckUpdates).toBe(false);
     expect((await getDesktopSettings()).autoCheckUpdates).toBe(false);
 
     shouldFailSave = true;
-    const failed = await useShellStore.getState().setAutoCheckUpdates(true);
+    const failed = await useSettingsStore.getState().setAutoCheckUpdates(true);
     expect(failed).toBe(false);
-    expect(useShellStore.getState().settings.autoCheckUpdates).toBe(false);
-    expect(useShellStore.getState().errorKey).toBe("errors.saveSettingsFailed");
+    expect(useSettingsStore.getState().settings.autoCheckUpdates).toBe(false);
+    expect(useNoticeStore.getState().errorKey).toBe(
+      "errors.saveSettingsFailed",
+    );
   });
 });

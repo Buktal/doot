@@ -35,9 +35,9 @@ import {
 } from "@/features/git";
 import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
-import { useShellStore } from "@/features/shell/shellStore";
 import { useStorageQuota } from "@/features/storage/useStorageQuota";
 import { providerDisplayLabel } from "@/features/workspaces/workspaceUtils";
+import { useDraftStore, useNavigationStore, useSettingsStore } from "@/state";
 import { ArchivedThreadBanner } from "./ArchivedThreadBanner";
 import { EmptyThreadOverview } from "./EmptyThreadOverview";
 import { InteractionDock } from "./interactions/InteractionDock";
@@ -51,20 +51,9 @@ import { ExecutionPlanCapsule } from "./turn/ExecutionPlanCapsule";
 import { useThreadActions } from "./useThreadActions";
 import { useThreadSearch } from "./useThreadSearch";
 
-export interface PrimedThreadSearch {
-  query: string;
-  turnId: string;
-  matchKind?: "user" | "assistant";
-  nonce: number;
-}
-
 interface ThreadViewProps {
   thread: Thread;
   workspace: Workspace | null;
-  searchOpen: boolean;
-  searchFocusNonce: number;
-  primedSearch?: PrimedThreadSearch | null;
-  onSearchOpenChange: (open: boolean) => void;
   onRelocateWorkspace: (workspaceId: string) => Promise<Workspace | null>;
   onRestoreThread?: (threadId: string) => Promise<Thread | null>;
   onRequestDeleteThread?: (thread: Thread) => void;
@@ -92,37 +81,32 @@ export function resolveThreadComposerCapabilities(
 export function ThreadView({
   thread,
   workspace,
-  searchOpen,
-  searchFocusNonce,
-  primedSearch = null,
-  onSearchOpenChange,
   onRelocateWorkspace,
   onRestoreThread,
   onRequestDeleteThread,
   archivedBannerExtraActions,
 }: ThreadViewProps) {
   const { t, i18n } = useTranslation();
-  const platform = useShellStore((state) => state.hostInfo.platform);
-  const draft = useShellStore((state) => state.threadDrafts[thread.id] ?? "");
-  const richDraft = useShellStore(
+  const draft = useDraftStore((state) => state.threadDrafts[thread.id] ?? "");
+  const richDraft = useDraftStore(
     (state) => state.threadRichDrafts[thread.id] ?? null,
   );
-  const draftTruncated = useShellStore((state) =>
+  const draftTruncated = useDraftStore((state) =>
     Boolean(state.threadDraftTruncated[thread.id]),
   );
   const composerEditorRef = useRef<ComposerEditorHandle | null>(null);
-  const setThreadDraft = useShellStore((state) => state.setThreadDraft);
-  const dismissThreadDraftTruncated = useShellStore(
+  const setThreadDraft = useDraftStore((state) => state.setThreadDraft);
+  const dismissThreadDraftTruncated = useDraftStore(
     (state) => state.dismissThreadDraftTruncated,
   );
-  const sendError = useShellStore(
+  const sendError = useDraftStore(
     (state) => state.threadSendErrors[thread.id] ?? null,
   );
-  const setThreadSendError = useShellStore((state) => state.setThreadSendError);
-  const openArchiveSettings = useShellStore(
+  const setThreadSendError = useDraftStore((state) => state.setThreadSendError);
+  const openArchiveSettings = useNavigationStore(
     (state) => state.openArchiveSettings,
   );
-  const openProviderSettings = useShellStore(
+  const openProviderSettings = useSettingsStore(
     (state) => state.openProviderSettings,
   );
   const { isReadOnly: quotaReadOnly } = useStorageQuota();
@@ -244,13 +228,9 @@ export function ThreadView({
 
   const search = useThreadSearch({
     rows,
-    searchOpen,
-    primedSearch,
     anchorNonce,
-    platform,
     hasPendingInteraction: pendingRequests.length > 0,
     activeTurnInterruptible,
-    onSearchOpenChange,
     onInterrupt: actions.handleInterrupt,
   });
 
@@ -308,14 +288,14 @@ export function ThreadView({
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      {searchOpen && (
+      {search.searchOpen && (
         <div className="pointer-events-none absolute top-2 right-6 z-20 flex justify-end">
           <div className="pointer-events-auto">
             <ThreadSearchBar
               query={search.searchQuery}
               matchCount={search.matches.length}
               activeMatchIndex={search.effectiveActiveMatchIndex}
-              focusNonce={searchFocusNonce}
+              focusNonce={search.searchFocusNonce}
               loadedTurnCount={turns.length}
               totalTurnCount={totalTurnCount}
               hasMoreHistory={hasMoreHistory}
@@ -454,7 +434,7 @@ export function ThreadView({
           onRetryTurn={(turnId, prompt) =>
             void actions.handleRetryTurn(turnId, prompt)
           }
-          searchQuery={searchOpen ? search.searchQuery : ""}
+          searchQuery={search.searchOpen ? search.searchQuery : ""}
           matches={search.matches}
           activeMatchIndex={search.effectiveActiveMatchIndex}
           jumpNonce={search.searchJumpNonce}
@@ -468,8 +448,8 @@ export function ThreadView({
           anchoredTurnId={anchoredTurnId}
           anchorNonce={anchorNonce}
           anchoredRowKind={
-            primedSearch?.turnId === anchoredTurnId
-              ? primedSearch.matchKind
+            search.primedSearch?.turnId === anchoredTurnId
+              ? search.primedSearch.matchKind
               : undefined
           }
           onClearAnchoredTurn={handleClearAnchoredTurn}

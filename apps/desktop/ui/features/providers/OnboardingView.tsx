@@ -9,8 +9,8 @@ import { useTranslation } from "react-i18next";
 import { BrandWatermark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { useShellStore } from "@/features/shell/shellStore";
 import { cn } from "@/lib/utils";
+import { useSettingsStore } from "@/state";
 import { ProviderStatusInstallSection } from "./ProviderStatusInstallSection";
 import { resolveAccentDotClass } from "./providerCatalog";
 import { readinessBadgeSpec } from "./providerReadiness";
@@ -20,8 +20,10 @@ import { useProviderInstances } from "./useProviderInstances";
 // Centered first-launch onboarding canvas covering all 5 built-in Coding Agents with one-click install.
 export function OnboardingView() {
   const { t } = useTranslation();
-  const completeOnboarding = useShellStore((state) => state.completeOnboarding);
-  const openProviderSettings = useShellStore(
+  const completeOnboarding = useSettingsStore(
+    (state) => state.completeOnboarding,
+  );
+  const openProviderSettings = useSettingsStore(
     (state) => state.openProviderSettings,
   );
   const {

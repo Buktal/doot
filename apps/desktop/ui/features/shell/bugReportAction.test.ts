@@ -27,7 +27,6 @@ import {
   DiagnosticBundleDialog,
   DiagnosticBundleDialogBody,
 } from "@/features/shell/DiagnosticBundleDialog";
-import { useShellStore } from "@/features/shell/shellStore";
 import { TitleBarHelpMenu } from "@/features/shell/TitleBarHelpMenu";
 import { TurnFailureCard } from "@/features/threads/turn/TurnFailureCard";
 import { UpdaterErrorBanner } from "@/features/updater/UpdaterErrorBanner";
@@ -39,6 +38,7 @@ import {
 } from "@/features/updater/updaterStore";
 import { PAMU_BUG_REPORT_BASE_URL } from "@/lib/feedbackLinks";
 import i18n from "@/lib/i18n";
+import { useDialogStore, useSettingsStore } from "@/state";
 
 type AnyElement = ReactElement<Record<string, unknown>>;
 
@@ -131,12 +131,14 @@ function findByTestId(node: ReactNode, testId: string): AnyElement | null {
 function seedHostMetadata(
   updateOverrides: Partial<DesktopUpdateState> = {},
 ): void {
-  useShellStore.setState({
+  useSettingsStore.setState({
     hostInfo: {
       version: "0.1.0",
       platform: "windows",
       logDir: "C:\\Users\\demo\\AppData\\Local\\Pamu\\logs",
     },
+  });
+  useDialogStore.setState({
     aboutOpen: true,
     diagnosticBundleOpen: true,
   });
@@ -154,8 +156,10 @@ function seedHostMetadata(
 afterEach(() => {
   resetTestTransports();
   resetUpdaterStoreForTesting();
-  useShellStore.setState({
+  useSettingsStore.setState({
     hostInfo: { version: "0.1.0", platform: "windows", logDir: null },
+  });
+  useDialogStore.setState({
     aboutOpen: false,
     diagnosticBundleOpen: false,
   });
@@ -185,7 +189,7 @@ describe("buildCurrentBugReportUrl and openBugReport", () => {
 
   test("reads live Zustand hostInfo and updater state by default and falls back to hostInfo.version", () => {
     seedHostMetadata({ currentVersion: "", packagingKind: "dmg" });
-    useShellStore.setState({
+    useSettingsStore.setState({
       hostInfo: { version: "0.2.3", platform: "macos", logDir: null },
     });
 

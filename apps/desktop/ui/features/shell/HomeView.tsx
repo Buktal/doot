@@ -32,12 +32,12 @@ import {
 } from "@/features/providers/providerCatalog";
 import { readinessBadgeSpec } from "@/features/providers/providerReadiness";
 import { useProviderInstances } from "@/features/providers/useProviderInstances";
-import { useShellStore } from "@/features/shell/shellStore";
 import { useStorageQuota } from "@/features/storage/useStorageQuota";
 import { TurnSubmitGuard } from "@/features/threads";
 import { useUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
 import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
 import type { TranslationKey } from "@/lib/i18n";
+import { useDraftStore, useNavigationStore, useSettingsStore } from "@/state";
 import { HomeHeaderControls } from "./HomeHeaderControls";
 import { HomeProviderSwitcher } from "./HomeProviderSwitcher";
 import { HomeStarterChips } from "./HomeStarterChips";
@@ -60,17 +60,17 @@ function greetingKeyForHour(hour: number): TranslationKey {
 // Primary workspace home stage hosting the greeting, layered composer, and quick starter pills.
 export function HomeView() {
   const { t } = useTranslation();
-  const setActiveView = useShellStore((state) => state.setActiveView);
-  const selectWorkspace = useShellStore((state) => state.selectWorkspace);
-  const settings = useShellStore((state) => state.settings);
-  const setProviderExecutionDefaults = useShellStore(
+  const setActiveView = useNavigationStore((state) => state.setActiveView);
+  const selectWorkspace = useNavigationStore((state) => state.selectWorkspace);
+  const settings = useSettingsStore((state) => state.settings);
+  const setProviderExecutionDefaults = useSettingsStore(
     (state) => state.setProviderExecutionDefaults,
   );
-  const setThreadSendError = useShellStore((state) => state.setThreadSendError);
-  const openProviderSettings = useShellStore(
+  const setThreadSendError = useDraftStore((state) => state.setThreadSendError);
+  const openProviderSettings = useSettingsStore(
     (state) => state.openProviderSettings,
   );
-  const openArchiveSettings = useShellStore(
+  const openArchiveSettings = useNavigationStore(
     (state) => state.openArchiveSettings,
   );
   const requestWorkspaceSwitch = useUnsavedGuardStore(

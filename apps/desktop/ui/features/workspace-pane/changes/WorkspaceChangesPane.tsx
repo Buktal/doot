@@ -19,7 +19,7 @@ import {
   useWriteLeaseBusy,
   workspaceGitStore,
 } from "@/features/git";
-import { useShellStore } from "@/features/shell/shellStore";
+import { useLayoutStore, useNoticeStore } from "@/state";
 import { fileTreeRevealStore } from "../files/fileTreeRevealStore";
 import { useWideSplitPane } from "../useWideSplitPane";
 import { useWorkspacePathActions } from "../useWorkspacePathActions";
@@ -42,8 +42,8 @@ export interface WorkspaceChangesPaneProps {
 // Mounts the local Git changes list and unified `<CodeView>` diff workbench inside the right sibling sheet.
 export function WorkspaceChangesPane({ workspace }: WorkspaceChangesPaneProps) {
   const { t } = useTranslation();
-  const setNoticeMessage = useShellStore((state) => state.setNoticeMessage);
-  const setErrorMessage = useShellStore((state) => state.setErrorMessage);
+  const setNoticeMessage = useNoticeStore((state) => state.setNoticeMessage);
+  const setErrorMessage = useNoticeStore((state) => state.setErrorMessage);
 
   const status = useWorkspaceGitStore((state) => state.status);
   const loading = useWorkspaceGitStore((state) => state.loading);
@@ -131,7 +131,7 @@ export function WorkspaceChangesPane({ workspace }: WorkspaceChangesPaneProps) {
       fileTreeRevealStore
         .getState()
         .requestReveal(workspace.id, entry.workspaceRelativePath);
-      useShellStore.getState().openSidePaneTab("files");
+      useLayoutStore.getState().openSidePaneTab("files");
     },
     [workspace],
   );

@@ -23,8 +23,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
-import { useShellStore } from "@/features/shell/shellStore";
 import { cn } from "@/lib/utils";
+import { useLayoutStore } from "@/state";
 import { GitBranchListPanel } from "./GitBranchListPanel";
 import { splitChangePath } from "./gitModel";
 import {
@@ -102,14 +102,14 @@ export function ComposerGitChangesPill() {
     preferredScope: "unstaged" | "staged",
   ) => {
     setOpen(false);
-    useShellStore.getState().openSidePaneTab("changes");
+    useLayoutStore.getState().openSidePaneTab("changes");
     void workspaceGitStore.getState().selectChange(path, preferredScope);
   };
 
   // Opens the right side pane on the Changes tab without overriding the active selection.
   const handleViewAllChanges = () => {
     setOpen(false);
-    useShellStore.getState().openSidePaneTab("changes");
+    useLayoutStore.getState().openSidePaneTab("changes");
   };
 
   // Switches the popover to the searchable local branch picker view and fetches fresh branches.

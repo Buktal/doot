@@ -41,8 +41,8 @@ import {
   installTestTransports,
 } from "@/agent/testing";
 import type { ShellTransport } from "@/agent/transport";
-import { useShellStore } from "@/features/shell/shellStore";
-import { resetShellStoreForTests } from "@/features/shell/testing";
+import { resetAppStateForTests } from "@/features/shell/testing";
+import { useNoticeStore, useSettingsStore } from "@/state";
 import { AddProviderInstanceDialogBody } from "./AddProviderInstanceDialog";
 import { DeleteProviderInstanceDialogBody } from "./DeleteProviderInstanceDialog";
 import { ProviderAuthSection } from "./ProviderAuthSection";
@@ -265,14 +265,14 @@ function makeInstanceState(
 }
 
 afterEach(() => {
-  resetShellStoreForTests();
+  resetAppStateForTests();
 });
 
 describe("AC #1 — Multi-Instance CRUD, Enable/Disable, Delete Confirmation & 64-Instance Cap", () => {
   test("creates built-in multi-account Claude, remote OpenCode, and generic ACP local command instances, edits, toggles, and deletes cleanly", async () => {
-    resetShellStoreForTests();
+    resetAppStateForTests();
     installTestTransports({ shell: createScopedInstanceCrudStub() });
-    const store = useShellStore.getState();
+    const store = useSettingsStore.getState();
 
     // 1. Create a second Claude work account with isolated homePath
     const workClaude = await store.createProviderInstance(
@@ -341,7 +341,7 @@ describe("AC #1 — Multi-Instance CRUD, Enable/Disable, Delete Confirmation & 6
 
     // Verify ProviderSetupPanelView renders both groups + all newly added instances
     const allStored = Object.values(
-      useShellStore.getState().settings.providerInstances,
+      useSettingsStore.getState().settings.providerInstances,
     );
     const groupedConfigs = groupProviderInstances(allStored);
     const builtinStates = groupedConfigs.builtin.map((inst) =>
@@ -374,7 +374,7 @@ describe("AC #1 — Multi-Instance CRUD, Enable/Disable, Delete Confirmation & 6
     expect(panelHtml).toContain("DeepSeek Harness");
 
     // Disable instance & verify persisted toggle
-    const toggled = await useShellStore.getState().updateProviderInstance({
+    const toggled = await useSettingsStore.getState().updateProviderInstance({
       id: workClaude.id,
       enabled: false,
     });
@@ -393,24 +393,24 @@ describe("AC #1 — Multi-Instance CRUD, Enable/Disable, Delete Confirmation & 6
     expect(deleteHtml).toContain("delete-instance-confirm-button");
 
     // Built-in default instance cannot be deleted; custom instance deletes cleanly
-    const builtInDeleted = await useShellStore
+    const builtInDeleted = await useSettingsStore
       .getState()
       .deleteProviderInstance("claude");
     expect(builtInDeleted).toBe(false);
 
-    const customDeleted = await useShellStore
+    const customDeleted = await useSettingsStore
       .getState()
       .deleteProviderInstance(customAcp.id);
     expect(customDeleted).toBe(true);
     expect(
-      useShellStore.getState().settings.providerInstances[customAcp.id],
+      useSettingsStore.getState().settings.providerInstances[customAcp.id],
     ).toBeUndefined();
   });
 
   test("enforces exact 64-instance ceiling in store and AddProviderInstanceDialog", async () => {
-    resetShellStoreForTests();
+    resetAppStateForTests();
     installTestTransports({ shell: createScopedInstanceCrudStub() });
-    const store = useShellStore.getState();
+    const store = useSettingsStore.getState();
 
     // Seed up to exact 64 instances (5 built-in defaults + 59 custom instances).
     for (let i = 6; i <= MAX_PROVIDER_INSTANCES; i += 1) {
@@ -428,7 +428,7 @@ describe("AC #1 — Multi-Instance CRUD, Enable/Disable, Delete Confirmation & 6
       expect(created).not.toBeNull();
     }
     expect(
-      Object.keys(useShellStore.getState().settings.providerInstances),
+      Object.keys(useSettingsStore.getState().settings.providerInstances),
     ).toHaveLength(MAX_PROVIDER_INSTANCES);
 
     // Attempting 65th instance is rejected cleanly without mutating the 64 stored instances
@@ -445,9 +445,9 @@ describe("AC #1 — Multi-Instance CRUD, Enable/Disable, Delete Confirmation & 6
     );
     expect(rejected).toBeNull();
     expect(
-      Object.keys(useShellStore.getState().settings.providerInstances),
+      Object.keys(useSettingsStore.getState().settings.providerInstances),
     ).toHaveLength(MAX_PROVIDER_INSTANCES);
-    expect(useShellStore.getState().errorMessage).toContain("64");
+    expect(useNoticeStore.getState().errorMessage).toContain("64");
 
     // Dialog body renders explicit limit warning and disables submit button at 64 instances
     const dialogHtml = renderToStaticMarkup(
@@ -837,12 +837,12 @@ describe("AC #2 — One-Click Installer Lifecycle, Manual-Only Fallback, Diagnos
 
 describe("AC #3 — Secret Redaction (Zero Plaintext Echo) & Honest Capability Matrix", () => {
   test("never echoes stored secrets in config form DOM and supports keep/set/clear updates via store", async () => {
-    resetShellStoreForTests();
+    resetAppStateForTests();
     installTestTransports({ shell: createScopedInstanceCrudStub() });
     const secretPlaintext = "SUPER_SECRET_PASSWORD_999";
     const envSecretPlaintext = "MY_PRIVATE_API_TOKEN_888";
 
-    const created = await useShellStore.getState().createProviderInstance({
+    const created = await useSettingsStore.getState().createProviderInstance({
       driver: "opencode",
       displayName: "Remote Secure OC",
       accentColor: "violet",
@@ -905,7 +905,7 @@ describe("AC #3 — Secret Redaction (Zero Plaintext Echo) & Honest Capability M
         secretMode: "clear" as const,
       })),
     };
-    const cleared = await useShellStore
+    const cleared = await useSettingsStore
       .getState()
       .updateProviderInstance(
         compileUpdateInstanceInput(created, clearedDraft),
@@ -981,7 +981,7 @@ describe("AC #3 — Secret Redaction (Zero Plaintext Echo) & Honest Capability M
   });
 
   test("persists unsaved Antigravity auth draft before Sign In / Refresh Models and aborts on save failure", async () => {
-    resetShellStoreForTests();
+    resetAppStateForTests();
     installTestTransports({ shell: createScopedInstanceCrudStub() });
     const agyInstance = createDefaultBuiltinInstances().antigravity;
     if (!agyInstance) throw new Error("expected default antigravity instance");
@@ -1010,7 +1010,7 @@ describe("AC #3 — Secret Redaction (Zero Plaintext Echo) & Honest Capability M
           expect(input.config.gcpProject).toBe("corp-prod-gcp");
           expect(input.config.gcpLocation).toBe("us-central1");
         }
-        return useShellStore.getState().updateProviderInstance(input);
+        return useSettingsStore.getState().updateProviderInstance(input);
       },
       onSaved: () => callOrder.push("synced-draft"),
     });

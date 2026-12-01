@@ -31,9 +31,9 @@ import { Dialog } from "@/components/ui/dialog";
 import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/files/fileEditorStore";
 import { createUnsavedBuffersHostSync } from "@/features/workspace-pane/files/unsavedBuffersSync";
 import i18n from "@/lib/i18n";
+import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 import { ExitConfirmDialogBody } from "./ExitConfirmDialog";
 import { useLifecycleStore } from "./lifecycleStore";
-import { useShellStore } from "./shellStore";
 
 // Builds a deterministic editable text file preview for exit guard tests.
 function makeTextPreview(
@@ -96,15 +96,16 @@ afterEach(() => {
     exitSettling: false,
     exitSaving: false,
   });
-  useShellStore.setState({
+  useNavigationStore.setState({
     activeView: "home",
     activeWorkspaceId: null,
     activeThreadId: null,
+  });
+  useLayoutStore.setState({
     sidePaneOpen: false,
     sidePaneTab: "files",
-    errorKey: null,
-    errorMessage: null,
   });
+  useNoticeStore.getState().reset();
 });
 
 describe("useLifecycleStore unsaved-buffer exit barrier", () => {
@@ -260,10 +261,12 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
       },
     });
 
-    useShellStore.setState({
+    useNavigationStore.setState({
       activeView: "home",
       activeWorkspaceId: "ws-1",
       activeThreadId: "th-in-ws-1",
+    });
+    useLayoutStore.setState({
       sidePaneOpen: false,
       sidePaneTab: "changes",
     });
@@ -315,14 +318,14 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
     expect(useLifecycleStore.getState().exitPrompt).toBeNull();
 
     // Shell switched to ws-2, opened Files pane, focused src/conflict.ts, and surfaced abort message.
-    expect(useShellStore.getState().activeWorkspaceId).toBe("ws-2");
-    expect(useShellStore.getState().activeThreadId).toBeNull();
-    expect(useShellStore.getState().sidePaneOpen).toBe(true);
-    expect(useShellStore.getState().sidePaneTab).toBe("files");
+    expect(useNavigationStore.getState().activeWorkspaceId).toBe("ws-2");
+    expect(useNavigationStore.getState().activeThreadId).toBeNull();
+    expect(useLayoutStore.getState().sidePaneOpen).toBe(true);
+    expect(useLayoutStore.getState().sidePaneTab).toBe("files");
     expect(editorStore.getState().byWorkspace["ws-2"]?.activeTabPath).toBe(
       "src/conflict.ts",
     );
-    expect(useShellStore.getState().errorMessage).toContain("src/conflict.ts");
+    expect(useNoticeStore.getState().errorMessage).toContain("src/conflict.ts");
   });
 
   test("end-to-end host sync -> requestAppExit -> openExitPrompt -> path_changed safe abort", async () => {
@@ -392,8 +395,8 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
       }
       expect(hostConfirmed).toBe(0);
       expect(useLifecycleStore.getState().exitSettling).toBe(false);
-      expect(useShellStore.getState().sidePaneOpen).toBe(true);
-      expect(useShellStore.getState().sidePaneTab).toBe("files");
+      expect(useLayoutStore.getState().sidePaneOpen).toBe(true);
+      expect(useLayoutStore.getState().sidePaneTab).toBe("files");
       expect(editorStore.getState().byWorkspace["ws-1"]?.activeTabPath).toBe(
         "src/gone.ts",
       );

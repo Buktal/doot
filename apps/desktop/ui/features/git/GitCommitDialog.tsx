@@ -35,10 +35,10 @@ import {
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import { useShellStore } from "@/features/shell/shellStore";
 import type { TranslationKey } from "@/lib/i18n";
 import { isModEnterSubmit } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+import { useSettingsStore } from "@/state";
 import { GitBranchSwitcher } from "./GitBranchSwitcher";
 import {
   computeCommitScopeSummary,
@@ -323,7 +323,7 @@ export function GitCommitDialogBody({
 
 // Renders the shared local Git Commit dialog managed by `GitWorkflowHost`.
 export function GitCommitDialog() {
-  const platform = useShellStore((state) => state.hostInfo.platform);
+  const platform = useSettingsStore((state) => state.hostInfo.platform);
   const status = useWorkspaceGitStore((state) => state.status);
   const writeLeaseBusy = useWriteLeaseBusy();
 

@@ -20,12 +20,12 @@ import { I18nextProvider } from "react-i18next";
 import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { Dialog } from "@/components/ui/dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useShellStore } from "@/features/shell/shellStore";
 import {
   createWorkspaceFileEditorStore,
   useWorkspaceFileEditorStore,
 } from "@/features/workspace-pane/files/fileEditorStore";
 import i18n from "@/lib/i18n";
+import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 import { UpdateStatusDialogBody } from "./UpdateStatusDialog";
 import {
   type PendingUpdateInstallConfirmation,
@@ -120,15 +120,16 @@ afterEach(() => {
   resetTestTransports();
   resetUpdaterStoreForTesting();
   useWorkspaceFileEditorStore.getState().resetForTests();
-  useShellStore.setState({
+  useNavigationStore.setState({
     activeView: "home",
     activeWorkspaceId: null,
     activeThreadId: null,
+  });
+  useLayoutStore.setState({
     sidePaneOpen: false,
     sidePaneTab: "files",
-    errorKey: null,
-    errorMessage: null,
   });
+  useNoticeStore.getState().reset();
 });
 
 describe("useUpdaterStore unsaved-buffer restart guard", () => {
@@ -283,8 +284,8 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
       },
     });
 
-    useShellStore.setState({
-      activeWorkspaceId: "ws-1",
+    useNavigationStore.setState({ activeWorkspaceId: "ws-1" });
+    useLayoutStore.setState({
       sidePaneOpen: false,
       sidePaneTab: "changes",
     });
@@ -305,8 +306,8 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
     expect(installConfirmedCalls).toEqual([]);
     expect(useUpdaterStore.getState().dialogOpen).toBe(false);
     expect(useUpdaterStore.getState().pendingInstallConfirmation).toBeNull();
-    expect(useShellStore.getState().sidePaneOpen).toBe(true);
-    expect(useShellStore.getState().sidePaneTab).toBe("files");
+    expect(useLayoutStore.getState().sidePaneOpen).toBe(true);
+    expect(useLayoutStore.getState().sidePaneTab).toBe("files");
     expect(editorStore.getState().byWorkspace["ws-1"]?.activeTabPath).toBe(
       "src/fail.ts",
     );

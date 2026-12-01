@@ -13,7 +13,7 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   DropdownMenu,
@@ -22,8 +22,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useShellStore } from "@/features/shell/shellStore";
-import { matchAppShortcut } from "@/lib/shortcuts";
+import { useShortcut } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { FullAccessConfirmDialog } from "./FullAccessConfirmDialog";
 import {
@@ -73,7 +72,6 @@ export function PermissionModeSelector({
   onChange,
 }: PermissionModeSelectorProps) {
   const { t } = useTranslation();
-  const platform = useShellStore((state) => state.hostInfo.platform);
   const [confirmFullAccessOpen, setConfirmFullAccessOpen] = useState(false);
 
   const activeSpec = getPermissionModeSpec(value);
@@ -91,26 +89,20 @@ export function PermissionModeSelector({
     [disabled, onChange, value],
   );
 
-  // Handles Ctrl+Shift+M (Cmd+Shift+M on macOS) to cycle modes while respecting IME and modal dialogs.
-  useEffect(() => {
-    if (!shortcutEnabled || disabled) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (confirmFullAccessOpen) return;
-      if (document.querySelector('[data-slot="dialog-content"]')) return;
-      if (matchAppShortcut(event, platform) !== "cycle-permission-mode") return;
-      event.preventDefault();
+  // Registers scoped Ctrl+Shift+M (Cmd+Shift+M on macOS) via `appShortcutRegistry`, yielding to open modals.
+  useShortcut(
+    "cycle-permission-mode",
+    () => {
+      if (confirmFullAccessOpen) return false;
       requestModeChange(getNextPermissionMode(value));
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [
-    confirmFullAccessOpen,
-    disabled,
-    platform,
-    requestModeChange,
-    shortcutEnabled,
-    value,
-  ]);
+      return true;
+    },
+    {
+      scope: "composer",
+      enabled: shortcutEnabled && !disabled,
+      allowWhenModalOpen: false,
+    },
+  );
 
   const renderOption = (spec: PermissionModeSpec) => {
     const isSelected = spec.id === value;

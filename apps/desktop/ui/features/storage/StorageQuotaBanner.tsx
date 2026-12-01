@@ -8,8 +8,8 @@ import { AlertCircle, AlertTriangle, ArrowRight, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { useShellStore } from "@/features/shell/shellStore";
 import { cn } from "@/lib/utils";
+import { useNavigationStore } from "@/state";
 import { computeStorageUsagePercent, formatStorageBytes } from "./storageUtils";
 import { ThreadExportMenu } from "./ThreadExportMenu";
 import { useStorageQuota } from "./useStorageQuota";
@@ -21,9 +21,9 @@ interface StorageQuotaBannerProps {
 // Displays a gentle 85% warning banner or persistent 100% read-only banner across the main workspace canvas.
 export function StorageQuotaBanner({ activeThread }: StorageQuotaBannerProps) {
   const { t } = useTranslation();
-  const activeView = useShellStore((state) => state.activeView);
-  const settingsSection = useShellStore((state) => state.settingsSection);
-  const openArchiveSettings = useShellStore(
+  const activeView = useNavigationStore((state) => state.activeView);
+  const settingsSection = useNavigationStore((state) => state.settingsSection);
+  const openArchiveSettings = useNavigationStore(
     (state) => state.openArchiveSettings,
   );
   const { status } = useStorageQuota();

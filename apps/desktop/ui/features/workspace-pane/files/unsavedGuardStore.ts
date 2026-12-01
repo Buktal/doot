@@ -9,8 +9,8 @@
 import type { UnsavedFileBufferSummary } from "@pamu/contracts";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { syncUnsavedBuffers } from "@/agent/shell";
-import { useShellStore } from "@/features/shell/shellStore";
 import i18n, { type TranslationKey, type TranslationParams } from "@/lib/i18n";
+import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 import type { SaveFileTabOutcome } from "./fileEditorModel";
 import {
   getWorkspaceFileEditorSlice,
@@ -65,7 +65,9 @@ export type UnsavedGuardTranslateFn = (
 
 export interface UnsavedGuardDeps {
   editorStore?: UseBoundStore<StoreApi<WorkspaceFileEditorStoreState>>;
-  shellStore?: typeof useShellStore;
+  navigationStore?: typeof useNavigationStore;
+  layoutStore?: typeof useLayoutStore;
+  noticeStore?: typeof useNoticeStore;
   syncUnsavedFn?: (files: UnsavedFileBufferSummary[]) => Promise<void>;
   translate?: UnsavedGuardTranslateFn;
 }
@@ -93,22 +95,31 @@ export interface UnsavedGuardStoreState {
 export function focusFailedSaveTab(
   failedTab: FailedSaveTabTarget,
   outcome: FailedSaveOutcome,
-  deps: Pick<UnsavedGuardDeps, "editorStore" | "shellStore" | "translate"> = {},
+  deps: Pick<
+    UnsavedGuardDeps,
+    | "editorStore"
+    | "navigationStore"
+    | "layoutStore"
+    | "noticeStore"
+    | "translate"
+  > = {},
 ): void {
   const editorStore = deps.editorStore ?? useWorkspaceFileEditorStore;
-  const shellStore = deps.shellStore ?? useShellStore;
+  const navigationStore = deps.navigationStore ?? useNavigationStore;
+  const layoutStore = deps.layoutStore ?? useLayoutStore;
+  const noticeStore = deps.noticeStore ?? useNoticeStore;
   const translate: UnsavedGuardTranslateFn =
     deps.translate ??
     ((key, params) => (params ? i18n.t(key, params) : i18n.t(key)));
 
-  const shell = shellStore.getState();
-  if (shell.activeWorkspaceId !== failedTab.workspaceId) {
-    shell.startNewTask(failedTab.workspaceId);
-  } else if (shell.activeView !== "home") {
-    shell.setActiveView("home");
+  const nav = navigationStore.getState();
+  if (nav.activeWorkspaceId !== failedTab.workspaceId) {
+    nav.startNewTask(failedTab.workspaceId);
+  } else if (nav.activeView !== "home") {
+    nav.setActiveView("home");
   }
 
-  shellStore.getState().openSidePaneTab("files");
+  layoutStore.getState().openSidePaneTab("files");
   editorStore
     .getState()
     .selectTab(failedTab.workspaceId, failedTab.relativePath);
@@ -119,7 +130,7 @@ export function focusFailedSaveTab(
       : outcome.kind === "path_changed"
         ? "files.unsavedGuardSaveAbortedPathChanged"
         : "files.unsavedGuardSaveAbortedError";
-  shellStore
+  noticeStore
     .getState()
     .setErrorMessage(translate(messageKey, { path: failedTab.relativePath }));
 }
@@ -137,13 +148,17 @@ export type SaveAllDirtyAndFocusOutcome =
 export async function saveAllDirtyAndFocusFailure(params: {
   workspaceId?: string;
   editorStore?: UseBoundStore<StoreApi<WorkspaceFileEditorStoreState>>;
-  shellStore?: typeof useShellStore;
+  navigationStore?: typeof useNavigationStore;
+  layoutStore?: typeof useLayoutStore;
+  noticeStore?: typeof useNoticeStore;
   syncUnsavedFn?: (files: UnsavedFileBufferSummary[]) => Promise<void>;
   translate?: UnsavedGuardTranslateFn;
   onBeforeFocusFailure?: () => void | Promise<void>;
 }): Promise<SaveAllDirtyAndFocusOutcome> {
   const editorStore = params.editorStore ?? useWorkspaceFileEditorStore;
-  const shellStore = params.shellStore ?? useShellStore;
+  const navigationStore = params.navigationStore ?? useNavigationStore;
+  const layoutStore = params.layoutStore ?? useLayoutStore;
+  const noticeStore = params.noticeStore ?? useNoticeStore;
   const syncUnsavedFn = params.syncUnsavedFn ?? syncUnsavedBuffers;
 
   const batchOutcome = await editorStore
@@ -157,7 +172,9 @@ export async function saveAllDirtyAndFocusFailure(params: {
     await params.onBeforeFocusFailure?.();
     focusFailedSaveTab(batchOutcome.failedTab, batchOutcome.outcome, {
       editorStore,
-      shellStore,
+      navigationStore,
+      layoutStore,
+      noticeStore,
       translate: params.translate,
     });
   }
@@ -170,7 +187,9 @@ export function createUnsavedGuardStore(
   deps: UnsavedGuardDeps = {},
 ): UseBoundStore<StoreApi<UnsavedGuardStoreState>> {
   const editorStore = deps.editorStore ?? useWorkspaceFileEditorStore;
-  const shellStore = deps.shellStore ?? useShellStore;
+  const navigationStore = deps.navigationStore ?? useNavigationStore;
+  const layoutStore = deps.layoutStore ?? useLayoutStore;
+  const noticeStore = deps.noticeStore ?? useNoticeStore;
   const syncUnsavedFn = deps.syncUnsavedFn ?? syncUnsavedBuffers;
 
   // Flushes current unsaved buffer summaries to the host, ignoring transient transport errors.
@@ -289,7 +308,9 @@ export function createUnsavedGuardStore(
           set({ prompt: null, saving: false });
           focusFailedSaveTab(failedTab, outcome, {
             editorStore,
-            shellStore,
+            navigationStore,
+            layoutStore,
+            noticeStore,
             translate: deps.translate,
           });
           return { status: "aborted", failedTab, outcome };
@@ -304,7 +325,9 @@ export function createUnsavedGuardStore(
       const batchOutcome = await saveAllDirtyAndFocusFailure({
         workspaceId: current.workspaceId,
         editorStore,
-        shellStore,
+        navigationStore,
+        layoutStore,
+        noticeStore,
         syncUnsavedFn,
         translate: deps.translate,
         onBeforeFocusFailure: () => {

@@ -11,7 +11,8 @@ import {
   threadSubmitRegistry,
 } from "./turnSubmitGuard";
 
-export { type PrimedThreadSearch, ThreadView } from "./ThreadView";
+export type { PrimedThreadSearch } from "@/state";
+export { ThreadView } from "./ThreadView";
 export { dispatchIdempotentTurn, TurnSubmitGuard, threadSubmitRegistry };
 
 // Purges all renderer-local UI state owned by features/threads (scroll/disclosure memory, question drafts, submit guard).

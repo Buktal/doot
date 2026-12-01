@@ -17,6 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
+import { useModalScope } from "@/state";
 
 export interface DeleteProviderInstanceDialogProps {
   instance: ProviderInstanceConfig | null;
@@ -93,6 +94,7 @@ export function DeleteProviderInstanceDialog({
   onConfirm,
 }: DeleteProviderInstanceDialogProps) {
   const { t } = useTranslation();
+  useModalScope("delete-provider-instance", instance !== null);
   const [deleting, setDeleting] = useState(false);
 
   const handleConfirm = async () => {

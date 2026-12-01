@@ -12,12 +12,12 @@ import {
   subscribeWindowMaximized,
   toggleMaximizeWindow,
 } from "@/agent/shell";
-import { useShellStore } from "@/features/shell/shellStore";
+import { useSettingsStore } from "@/state";
 
 // Renders custom Win/Linux window caption buttons synchronized with native maximize state.
 export function WindowControls() {
   const { t } = useTranslation();
-  const platform = useShellStore((state) => state.hostInfo.platform);
+  const platform = useSettingsStore((state) => state.hostInfo.platform);
   const [maximized, setMaximized] = useState(false);
 
   const isMac = platform === "macos";

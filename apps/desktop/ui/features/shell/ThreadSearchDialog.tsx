@@ -32,7 +32,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
-import { useShellStore } from "@/features/shell/shellStore";
 import { useUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
 import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
 import {
@@ -41,6 +40,11 @@ import {
 } from "@/features/workspaces/workspaceUtils";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn, extractErrorMessage } from "@/lib/utils";
+import {
+  useDialogStore,
+  useNavigationStore,
+  useThreadNavigationStore,
+} from "@/state";
 import {
   buildSearchHighlightSegments,
   groupSearchHits,
@@ -139,12 +143,16 @@ function recentThreadToHit(
 // Global command-style dialog for searching active thread titles and conversation history.
 export function ThreadSearchDialog() {
   const { t, i18n } = useTranslation();
-  const open = useShellStore((state) => state.searchDialogOpen);
-  const setSearchDialogOpen = useShellStore(
+  const open = useDialogStore((state) => state.searchDialogOpen);
+  const setSearchDialogOpen = useDialogStore(
     (state) => state.setSearchDialogOpen,
   );
-  const activeWorkspaceId = useShellStore((state) => state.activeWorkspaceId);
-  const openSearchHit = useShellStore((state) => state.openSearchHit);
+  const activeWorkspaceId = useNavigationStore(
+    (state) => state.activeWorkspaceId,
+  );
+  const openSearchHit = useThreadNavigationStore(
+    (state) => state.openSearchHit,
+  );
   const requestWorkspaceSwitch = useUnsavedGuardStore(
     (state) => state.requestWorkspaceSwitch,
   );

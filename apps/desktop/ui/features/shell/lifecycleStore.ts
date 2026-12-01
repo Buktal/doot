@@ -14,6 +14,8 @@ import {
   cancelAppExit,
   confirmAppExit,
   getStartupRecovery,
+  subscribeExitPrompt,
+  subscribeExitSettling,
   syncUnsavedBuffers,
 } from "@/agent/shell";
 import {
@@ -54,6 +56,7 @@ interface LifecycleState {
   dismissedRecoveryOrder: string[];
   dismissedRecoveryTurnIds: Record<string, true>;
   loadStartupRecovery: () => Promise<void>;
+  subscribe: () => Promise<() => void>;
   openExitPrompt: (summary: RuntimeExitSummary) => void;
   markExitSettling: () => void;
   clearExitSettling: () => void;
@@ -92,6 +95,29 @@ export const useLifecycleStore = create<LifecycleState>((set, get) => ({
     } catch {
       set({ reconciledTurns: [] });
     }
+  },
+
+  // Subscribes to desktop host exit confirmation and settling lifecycle events with disposal race safety.
+  subscribe: async () => {
+    let active = true;
+    const results = await Promise.allSettled([
+      subscribeExitPrompt((summary) => {
+        if (active) get().openExitPrompt(summary);
+      }),
+      subscribeExitSettling(() => {
+        if (active) get().markExitSettling();
+      }),
+    ]);
+    const unlisteners = results
+      .filter(
+        (result): result is PromiseFulfilledResult<() => void> =>
+          result.status === "fulfilled",
+      )
+      .map((result) => result.value);
+    return () => {
+      active = false;
+      for (const dispose of unlisteners) dispose();
+    };
   },
 
   // Opens the exit confirmation modal with the host-reported active turns, pending interactions, and unsaved files.

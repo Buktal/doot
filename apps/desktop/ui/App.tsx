@@ -1,21 +1,20 @@
 /**
  * Desktop app root shell implementing ZCode's framed floating-canvas layout.
- * Switches the left rail between workspace mode and settings mode while floating the main sheet.
+ * Pure layout and view-mounting shell; startup hydration, host subscriptions, shortcut dispatch,
+ * theme watching, and notice auto-dismiss live in their dedicated `state/` and `shellRuntime` modules.
  */
 import "./App.css";
-import type { Thread } from "@pamu/contracts";
-import { useQueryClient } from "@tanstack/react-query";
+import type { Thread, Workspace } from "@pamu/contracts";
 import { AlertCircle, CheckCircle2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { threadProjectionStore, useThreadProjection } from "@/agent/projection";
 import {
-  requestAppExit,
-  subscribeExitPrompt,
-  subscribeExitSettling,
-  subscribeMenuActions,
-} from "@/agent/shell";
-import { notifyMainWindowReady } from "@/agent/startup";
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { useTranslation } from "react-i18next";
+import { useThreadProjection } from "@/agent/projection";
 import { DiffWorkerPoolProvider } from "@/components/code-view";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -43,21 +42,19 @@ import { AboutDialog } from "@/features/shell/AboutDialog";
 import { DiagnosticBundleDialog } from "@/features/shell/DiagnosticBundleDialog";
 import { ExitConfirmDialog } from "@/features/shell/ExitConfirmDialog";
 import { HomeView } from "@/features/shell/HomeView";
-import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import { Sidebar } from "@/features/shell/Sidebar";
-import { useShellStore } from "@/features/shell/shellStore";
+import { useShellRuntime } from "@/features/shell/shellRuntime";
 import { ThreadDeleteDialog } from "@/features/shell/ThreadDeleteDialog";
 import { ThreadSearchDialog } from "@/features/shell/ThreadSearchDialog";
 import { TitleBar, type TitleBarThreadChrome } from "@/features/shell/TitleBar";
 import { StorageQuotaBanner } from "@/features/storage/StorageQuotaBanner";
 import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
-import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage/useStorageQuota";
 import {
   MAX_TERMINAL_DRAWER_SIZE,
   TerminalDrawer,
   useTerminalStore,
 } from "@/features/terminal";
-import { type PrimedThreadSearch, ThreadView } from "@/features/threads";
+import { ThreadView } from "@/features/threads";
 import {
   UpdateStatusDialog,
   useStartupUpdateCheck,
@@ -72,422 +69,31 @@ import {
   WorkspaceFilesPane,
   WorkspaceSidePane,
 } from "@/features/workspace-pane";
-import {
-  ARCHIVED_THREADS_QUERY_KEY,
-  THREADS_QUERY_KEY,
-  useWorkspaces,
-} from "@/features/workspaces/useWorkspaces";
+import { useWorkspaces } from "@/features/workspaces/useWorkspaces";
 import { truncatePathMiddle } from "@/features/workspaces/workspaceUtils";
-import { matchAppShortcut } from "@/lib/shortcuts";
-import { watchSystemTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import {
+  computeShellPaneVisibility,
+  useLayoutStore,
+  useNavigationStore,
+  useNoticeStore,
+  useSettingsStore,
+  useThreadNavigationStore,
+  WORKSPACE_LAYOUT_CONSTRAINTS,
+} from "@/state";
 
-// Root desktop shell mounting the full-height sidebar and inset rounded work canvas.
-function App() {
+// Renders inline top-level confirmation notice and recoverable error banners from `noticeStore`.
+function ShellNoticeBanners() {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
-  const hydrated = useShellStore((state) => state.hydrated);
-  const activeView = useShellStore((state) => state.activeView);
-  const activeWorkspaceId = useShellStore((state) => state.activeWorkspaceId);
-  const sidebarOpen = useShellStore((state) => state.sidebarOpen);
-  const sidePaneOpen = useShellStore((state) => state.sidePaneOpen);
-  const sidePaneSize = useShellStore((state) => state.sidePaneSize);
-  const setSidePaneSize = useShellStore((state) => state.setSidePaneSize);
-  const terminalDrawerOpen = useTerminalStore((state) => state.drawerOpen);
-  const terminalDrawerSize = useTerminalStore((state) => state.drawerSize);
-  const setTerminalDrawerSize = useTerminalStore(
-    (state) => state.setDrawerSize,
-  );
-  const toggleTerminalDrawer = useTerminalStore(
-    (state) => state.toggleDrawerForWorkspace,
-  );
-  const theme = useShellStore((state) => state.settings.theme);
-  const autoCheckUpdates = useShellStore(
-    (state) => state.settings.autoCheckUpdates,
-  );
-  const updaterStatus = useUpdaterStore((state) => state.state.status);
-  const onboardingDismissed = useShellStore(
-    (state) => state.settings.onboardingDismissed,
-  );
-  const platform = useShellStore((state) => state.hostInfo.platform);
-  const errorKey = useShellStore((state) => state.errorKey);
-  const errorMessage = useShellStore((state) => state.errorMessage);
-  const noticeMessage = useShellStore((state) => state.noticeMessage);
-  const bootstrap = useShellStore((state) => state.bootstrap);
-  const dismissError = useShellStore((state) => state.dismissError);
-  const dismissNotice = useShellStore((state) => state.dismissNotice);
-  const { orderedConfigs, readinessMap } = useProviderInstances();
-  const {
-    workspaces,
-    activeThread,
-    relocateWorkspaceWithPicker,
-    restoreWorkspaceThread,
-    inspectThreadDeleteImpact,
-    deleteWorkspaceThread,
-  } = useWorkspaces();
-  const [onboardingEngaged, setOnboardingEngaged] = useState(false);
-  const [threadSearchOpen, setThreadSearchOpen] = useState(false);
-  const [threadSearchFocusNonce, setThreadSearchFocusNonce] = useState(0);
-  const [primedThreadSearch, setPrimedThreadSearch] =
-    useState<PrimedThreadSearch | null>(null);
-  const [pendingBannerDelete, setPendingBannerDelete] = useState<Thread | null>(
-    null,
-  );
-  const [isDraggingTerminalResize, setIsDraggingTerminalResize] =
-    useState(false);
-  const pendingSearchJump = useShellStore((state) => state.pendingSearchJump);
-  const clearPendingSearchJump = useShellStore(
-    (state) => state.clearPendingSearchJump,
-  );
-
-  // Confirms permanent deletion triggered from an archived thread's read-only banner.
-  const handleConfirmBannerDelete = useCallback(
-    async (thread: Thread): Promise<boolean> => {
-      const result = await deleteWorkspaceThread(thread);
-      return result !== null;
-    },
-    [deleteWorkspaceThread],
-  );
-
-  const initialProbing = isInitialOnboardingProbing({
-    hydrated,
-    onboardingDismissed,
-    instances: orderedConfigs,
-    readinessMap,
-  });
-  const needsOnboarding = shouldShowFirstLaunchOnboarding({
-    hydrated,
-    onboardingDismissed,
-    instances: orderedConfigs,
-    readinessMap,
-  });
-
-  useEffect(() => {
-    if (onboardingDismissed) {
-      setOnboardingEngaged(false);
-    } else if (needsOnboarding) {
-      setOnboardingEngaged(true);
-    }
-  }, [needsOnboarding, onboardingDismissed]);
-
-  const showOnboarding =
-    !onboardingDismissed && (needsOnboarding || onboardingEngaged);
-
-  const activeThreadWorkspace = activeThread
-    ? (workspaces.find(
-        (ws) =>
-          ws.id === activeThread.workspaceId ||
-          ws.path === activeThread.workspace,
-      ) ?? null)
-    : null;
-  const activeSidePaneWorkspace =
-    activeThreadWorkspace ??
-    workspaces.find((ws) => ws.id === activeWorkspaceId) ??
-    null;
-  const { gitStatusByPath } = useWorkspaceGitSync(activeSidePaneWorkspace);
-  const canShowSidePane =
-    activeView === "home" &&
-    !showOnboarding &&
-    !(initialProbing && !onboardingEngaged);
-  const showRightSidePane = canShowSidePane && sidePaneOpen;
-  const showTerminalDrawer = canShowSidePane && terminalDrawerOpen;
-  const activeWorkspaceRef = useRef(activeSidePaneWorkspace);
-  activeWorkspaceRef.current = activeSidePaneWorkspace;
-  const canShowTerminalRef = useRef(canShowSidePane);
-  canShowTerminalRef.current = canShowSidePane;
-
-  // Toggles the bottom integrated terminal drawer for the active workspace.
-  const handleToggleTerminal = useCallback(() => {
-    if (!canShowTerminalRef.current) return;
-    void toggleTerminalDrawer(activeWorkspaceRef.current);
-  }, [toggleTerminalDrawer]);
-
-  // Releases drag-resizing throttle state as soon as the pointer releases anywhere on the window.
-  useEffect(() => {
-    if (!isDraggingTerminalResize) return;
-    const handlePointerUp = () => setIsDraggingTerminalResize(false);
-    window.addEventListener("pointerup", handlePointerUp);
-    window.addEventListener("pointercancel", handlePointerUp);
-    return () => {
-      window.removeEventListener("pointerup", handlePointerUp);
-      window.removeEventListener("pointercancel", handlePointerUp);
-    };
-  }, [isDraggingTerminalResize]);
+  const errorKey = useNoticeStore((state) => state.errorKey);
+  const errorMessage = useNoticeStore((state) => state.errorMessage);
+  const noticeMessage = useNoticeStore((state) => state.noticeMessage);
+  const dismissError = useNoticeStore((state) => state.dismissError);
+  const dismissNotice = useNoticeStore((state) => state.dismissNotice);
   const visibleError = errorMessage ?? (errorKey ? t(errorKey) : null);
 
-  useEffect(() => {
-    notifyMainWindowReady();
-    void bootstrap();
-    void useLifecycleStore.getState().loadStartupRecovery();
-    void useUpdaterStore.getState().hydrate();
-  }, [bootstrap]);
-
-  // Subscribes to live desktop auto-updater state transitions and streaming progress events.
-  useEffect(() => {
-    let active = true;
-    let unlisten: (() => void) | null = null;
-    void useUpdaterStore
-      .getState()
-      .subscribe()
-      .then((dispose) => {
-        if (active) {
-          unlisten = dispose;
-        } else {
-          dispose();
-        }
-      });
-    return () => {
-      active = false;
-      unlisten?.();
-    };
-  }, []);
-
-  // Performs a single 15-second delayed silent update check after startup settings hydrate.
-  useStartupUpdateCheck({
-    hydrated,
-    autoCheckUpdates,
-    updaterStatus,
-  });
-
-  // Keeps the host exit coordinator and auto-updater barrier synced with live unsaved editor buffers.
-  useUnsavedBuffersHostSync();
-
-  // Keeps open/dirty file watching and external rechecks active even when the right Files pane is hidden.
-  useWorkspaceFileExternalSync(activeSidePaneWorkspace?.id ?? null);
-
-  const requestCloseFileTab = useUnsavedGuardStore(
-    (state) => state.requestCloseTab,
-  );
-
-  // Subscribes to desktop host exit confirmation and settling lifecycle events.
-  useEffect(() => {
-    let active = true;
-    const unlisteners: Array<() => void> = [];
-    void Promise.all([
-      subscribeExitPrompt((summary) => {
-        if (active) useLifecycleStore.getState().openExitPrompt(summary);
-      }),
-      subscribeExitSettling(() => {
-        if (active) useLifecycleStore.getState().markExitSettling();
-      }),
-    ]).then((disposers) => {
-      if (active) {
-        unlisteners.push(...disposers);
-      } else {
-        for (const dispose of disposers) dispose();
-      }
-    });
-    return () => {
-      active = false;
-      for (const dispose of unlisteners) dispose();
-    };
-  }, []);
-
-  useEffect(() => watchSystemTheme(theme), [theme]);
-
-  // Automatically dismisses transient export/status notices after 5 seconds.
-  useEffect(() => {
-    if (!noticeMessage) return;
-    const timer = window.setTimeout(() => {
-      dismissNotice();
-    }, 5_000);
-    return () => window.clearTimeout(timer);
-  }, [dismissNotice, noticeMessage]);
-
-  // Synchronizes the single active runtime stream subscription with the visible thread stage.
-  const subscribedThreadId =
-    activeView === "home" && !showOnboarding && activeThread
-      ? activeThread.id
-      : null;
-  const activeThreadProjection = useThreadProjection(subscribedThreadId);
-
-  const prevSubscribedThreadIdRef = useRef<string | null>(null);
-  useEffect(() => {
-    const matchingJump =
-      subscribedThreadId !== null &&
-      pendingSearchJump !== null &&
-      pendingSearchJump.threadId === subscribedThreadId
-        ? pendingSearchJump
-        : null;
-
-    if (matchingJump) {
-      prevSubscribedThreadIdRef.current = subscribedThreadId;
-      clearPendingSearchJump(matchingJump.nonce);
-      void threadProjectionStore.getState().activateThread(subscribedThreadId, {
-        anchorTurnId: matchingJump.turnId,
-      });
-      if (matchingJump.query.length > 0) {
-        setPrimedThreadSearch({
-          query: matchingJump.query,
-          turnId: matchingJump.turnId,
-          matchKind: matchingJump.matchKind,
-          nonce: matchingJump.nonce,
-        });
-        setThreadSearchOpen(true);
-      } else {
-        setPrimedThreadSearch(null);
-      }
-      return;
-    }
-
-    if (prevSubscribedThreadIdRef.current === subscribedThreadId) {
-      return;
-    }
-    prevSubscribedThreadIdRef.current = subscribedThreadId;
-    void threadProjectionStore.getState().activateThread(subscribedThreadId);
-    setThreadSearchOpen(false);
-    setPrimedThreadSearch(null);
-  }, [clearPendingSearchJump, pendingSearchJump, subscribedThreadId]);
-
-  // Opens or closes the active thread search bar and bumps focus when opening.
-  const setThreadSearchState = (open: boolean) => {
-    setThreadSearchOpen(open);
-    if (open) setThreadSearchFocusNonce((value) => value + 1);
-  };
-
-  const projectedActiveThread =
-    activeThreadProjection?.snapshot?.thread ?? activeThread;
-  const titleBarThreadChrome: TitleBarThreadChrome | null =
-    subscribedThreadId && projectedActiveThread
-      ? {
-          title: projectedActiveThread.title ?? t("thread.untitled"),
-          workspaceName:
-            activeThreadWorkspace?.name ??
-            truncatePathMiddle(projectedActiveThread.workspace, 24),
-          workspacePath: projectedActiveThread.workspace,
-          gitBranch: null,
-          gitBranchSlot: <GitBranchSwitcher variant="titlebar" />,
-          isArchived: projectedActiveThread.archivedAt !== null,
-          isRecovering: activeThreadProjection?.status === "recovering",
-          searchOpen: threadSearchOpen,
-          onToggleSearch: () => setThreadSearchState(!threadSearchOpen),
-          extraActions: (
-            <ThreadExportMenu
-              thread={projectedActiveThread}
-              variant="icon"
-              testId="titlebar-thread-export"
-            />
-          ),
-        }
-      : null;
-
-  // Refreshes sidebar thread titles, recency order, storage quota, and native session bindings when turns start or finish.
-  useEffect(() => {
-    return threadProjectionStore.getState().subscribeMetadataChanges(() => {
-      void queryClient.invalidateQueries({ queryKey: THREADS_QUERY_KEY });
-      void queryClient.invalidateQueries({
-        queryKey: ARCHIVED_THREADS_QUERY_KEY,
-      });
-      void queryClient.invalidateQueries({ queryKey: STORAGE_QUOTA_QUERY_KEY });
-    });
-  }, [queryClient]);
-
-  useEffect(() => {
-    let active = true;
-    let unlisten: (() => void) | null = null;
-    void subscribeMenuActions((action) => {
-      if (!active) return;
-      const store = useShellStore.getState();
-      if (action === "open-settings") store.setActiveView("settings");
-      if (action === "open-about") store.setAboutOpen(true);
-      if (action === "toggle-sidebar") store.toggleSidebar();
-    }).then((dispose) => {
-      if (active) {
-        unlisten = dispose;
-      } else {
-        dispose();
-      }
-    });
-    return () => {
-      active = false;
-      unlisten?.();
-    };
-  }, []);
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const matched = matchAppShortcut(event, platform);
-      if (!matched) return;
-      const store = useShellStore.getState();
-      if (matched === "new-task") {
-        event.preventDefault();
-        store.startNewTask();
-      } else if (matched === "search-threads") {
-        event.preventDefault();
-        store.setSearchDialogOpen(!store.searchDialogOpen);
-      } else if (matched === "toggle-sidebar") {
-        event.preventDefault();
-        store.toggleSidebar();
-      } else if (matched === "toggle-side-pane") {
-        event.preventDefault();
-        store.toggleSidePane();
-      } else if (matched === "toggle-terminal") {
-        if (!canShowTerminalRef.current) return;
-        event.preventDefault();
-        void useTerminalStore
-          .getState()
-          .toggleDrawerForWorkspace(activeWorkspaceRef.current);
-      } else if (matched === "open-settings") {
-        event.preventDefault();
-        store.setActiveView("settings");
-      } else if (matched === "quit-app") {
-        event.preventDefault();
-        void requestAppExit();
-      } else if (
-        matched === "close-view" &&
-        !store.aboutOpen &&
-        !store.diagnosticBundleOpen &&
-        !store.searchDialogOpen &&
-        !useUpdaterStore.getState().dialogOpen &&
-        useLifecycleStore.getState().exitPrompt === null &&
-        useUnsavedGuardStore.getState().prompt === null &&
-        store.activeView === "settings"
-      ) {
-        event.preventDefault();
-        store.setActiveView("home");
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [platform]);
-
-  const workspaceStageContent = activeThread ? (
-    <ThreadView
-      key={activeThread.id}
-      thread={activeThread}
-      workspace={activeThreadWorkspace}
-      searchOpen={threadSearchOpen}
-      searchFocusNonce={threadSearchFocusNonce}
-      primedSearch={primedThreadSearch}
-      onSearchOpenChange={setThreadSearchState}
-      onRelocateWorkspace={relocateWorkspaceWithPicker}
-      onRestoreThread={restoreWorkspaceThread}
-      onRequestDeleteThread={setPendingBannerDelete}
-      archivedBannerExtraActions={
-        <ThreadExportMenu
-          thread={projectedActiveThread ?? activeThread}
-          buttonVariant="outline"
-          testId="archived-banner-export"
-        />
-      }
-    />
-  ) : (
-    <HomeView />
-  );
-
-  const mainWorkspaceSheet = (
-    <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-background text-foreground">
-      <TitleBar
-        threadChrome={titleBarThreadChrome}
-        showSidePaneToggle={canShowSidePane}
-        showTerminalToggle={canShowSidePane}
-        terminalOpen={showTerminalDrawer}
-        onToggleTerminal={handleToggleTerminal}
-        hideWindowControls={showRightSidePane}
-      />
-
-      <StorageQuotaBanner activeThread={projectedActiveThread} />
-
+  return (
+    <>
       {noticeMessage && (
         <div
           data-testid="status-notice-banner"
@@ -543,64 +149,427 @@ function App() {
           </Alert>
         </div>
       )}
+    </>
+  );
+}
 
-      {activeView === "settings" ? (
-        <SettingsView />
-      ) : initialProbing && !onboardingEngaged ? (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 pb-12 text-muted-foreground">
-          <Spinner className="size-5" />
-          <span className="text-ui-control">{t("onboarding.checking")}</span>
-        </div>
-      ) : showOnboarding ? (
-        <OnboardingView />
-      ) : showTerminalDrawer ? (
-        <ResizablePanelGroup
-          orientation="vertical"
-          defaultLayout={{
-            "workspace-stage": 100 - terminalDrawerSize,
-            "workspace-terminal": terminalDrawerSize,
-          }}
-          onLayoutChanged={(layout, meta) => {
-            const next = layout["workspace-terminal"];
-            if (meta.isUserInteraction && typeof next === "number") {
-              setTerminalDrawerSize(next);
+interface ShellWorkspaceBodyProps {
+  activeView: "home" | "settings";
+  initialProbing: boolean;
+  onboardingEngaged: boolean;
+  showOnboarding: boolean;
+  showTerminalDrawer: boolean;
+  activeWorkspace: Workspace | null;
+  stageContent: ReactNode;
+}
+
+// Renders the main workspace body: Settings, first-launch Onboarding, or the Home/Thread stage with optional vertical terminal drawer.
+function ShellWorkspaceBody({
+  activeView,
+  initialProbing,
+  onboardingEngaged,
+  showOnboarding,
+  showTerminalDrawer,
+  activeWorkspace,
+  stageContent,
+}: ShellWorkspaceBodyProps) {
+  const { t } = useTranslation();
+  const terminalDrawerSize = useTerminalStore((state) => state.drawerSize);
+  const setTerminalDrawerSize = useTerminalStore(
+    (state) => state.setDrawerSize,
+  );
+  const [isDraggingTerminalResize, setIsDraggingTerminalResize] =
+    useState(false);
+
+  // Releases drag-resizing throttle state as soon as the pointer releases anywhere on the window.
+  useEffect(() => {
+    if (!isDraggingTerminalResize) return;
+    const handlePointerUp = () => setIsDraggingTerminalResize(false);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
+    return () => {
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
+    };
+  }, [isDraggingTerminalResize]);
+
+  if (activeView === "settings") {
+    return <SettingsView />;
+  }
+  if (initialProbing && !onboardingEngaged) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 pb-12 text-muted-foreground">
+        <Spinner className="size-5" />
+        <span className="text-ui-control">{t("onboarding.checking")}</span>
+      </div>
+    );
+  }
+  if (showOnboarding) {
+    return <OnboardingView />;
+  }
+  if (!showTerminalDrawer) {
+    return stageContent;
+  }
+
+  return (
+    <ResizablePanelGroup
+      orientation="vertical"
+      defaultLayout={{
+        "workspace-stage": 100 - terminalDrawerSize,
+        "workspace-terminal": terminalDrawerSize,
+      }}
+      onLayoutChanged={(layout, meta) => {
+        const next = layout["workspace-terminal"];
+        if (meta.isUserInteraction && typeof next === "number") {
+          setTerminalDrawerSize(next);
+        }
+      }}
+      className="min-h-0 min-w-0 flex-1"
+    >
+      <ResizablePanel
+        id="workspace-stage"
+        defaultSize={`${100 - terminalDrawerSize}%`}
+        minSize={WORKSPACE_LAYOUT_CONSTRAINTS.minStageHeight}
+        className="flex min-h-0 min-w-0 flex-col"
+      >
+        {stageContent}
+      </ResizablePanel>
+
+      <ResizableHandle
+        aria-label={t("terminal.resizeHandleLabel")}
+        onPointerDown={() => setIsDraggingTerminalResize(true)}
+        className="group h-1.5 w-full bg-transparent after:h-2 hover:bg-transparent focus-visible:ring-1 focus-visible:ring-ring"
+      >
+        <div className="h-0.5 w-8 rounded-full bg-transparent transition-colors group-hover:bg-border-hover group-data-[separator=active]:bg-ring" />
+      </ResizableHandle>
+
+      <ResizablePanel
+        id="workspace-terminal"
+        defaultSize={`${terminalDrawerSize}%`}
+        minSize={WORKSPACE_LAYOUT_CONSTRAINTS.minTerminalHeight}
+        maxSize={`${MAX_TERMINAL_DRAWER_SIZE}%`}
+        className="flex min-h-0 min-w-0 flex-col"
+      >
+        <TerminalDrawer
+          workspace={activeWorkspace}
+          isResizing={isDraggingTerminalResize}
+        />
+      </ResizablePanel>
+    </ResizablePanelGroup>
+  );
+}
+
+interface ShellHorizontalCanvasProps {
+  showRightSidePane: boolean;
+  activeWorkspace: Workspace | null;
+  gitStatusByPath: ReturnType<typeof useWorkspaceGitSync>["gitStatusByPath"];
+  mainSheet: ReactNode;
+}
+
+// Renders the floating main sheet optionally paired horizontally beside the sibling WorkspaceSidePane.
+function ShellHorizontalCanvas({
+  showRightSidePane,
+  activeWorkspace,
+  gitStatusByPath,
+  mainSheet,
+}: ShellHorizontalCanvasProps) {
+  const { t } = useTranslation();
+  const sidePaneSize = useLayoutStore((state) => state.sidePaneSize);
+  const setSidePaneSize = useLayoutStore((state) => state.setSidePaneSize);
+  const requestCloseFileTab = useUnsavedGuardStore(
+    (state) => state.requestCloseTab,
+  );
+
+  if (!showRightSidePane) {
+    return mainSheet;
+  }
+
+  return (
+    <ResizablePanelGroup
+      orientation="horizontal"
+      defaultLayout={{
+        "workspace-main": 100 - sidePaneSize,
+        "workspace-side-pane": sidePaneSize,
+      }}
+      onLayoutChanged={(layout, meta) => {
+        const next = layout["workspace-side-pane"];
+        if (meta.isUserInteraction && typeof next === "number") {
+          setSidePaneSize(next);
+        }
+      }}
+      className="min-h-0 min-w-0 flex-1"
+    >
+      <ResizablePanel
+        id="workspace-main"
+        defaultSize={`${100 - sidePaneSize}%`}
+        minSize={WORKSPACE_LAYOUT_CONSTRAINTS.minMainWidth}
+        className="flex min-h-0 min-w-0"
+      >
+        {mainSheet}
+      </ResizablePanel>
+
+      <ResizableHandle
+        aria-label={t("sidePane.resizeHandleLabel")}
+        className="group w-1.5 bg-transparent after:w-2 hover:bg-transparent focus-visible:ring-1 focus-visible:ring-ring"
+      >
+        <div className="h-7 w-0.5 rounded-full bg-transparent transition-colors group-hover:bg-border-hover group-data-[separator=active]:bg-ring" />
+      </ResizableHandle>
+
+      <ResizablePanel
+        id="workspace-side-pane"
+        defaultSize={`${sidePaneSize}%`}
+        minSize={WORKSPACE_LAYOUT_CONSTRAINTS.minSidePaneWidth}
+        maxSize="65%"
+        className="flex min-h-0 min-w-0"
+      >
+        <DiffWorkerPoolProvider>
+          <WorkspaceSidePane
+            workspace={activeWorkspace}
+            filesSlot={
+              <WorkspaceFilesPane
+                workspace={activeWorkspace}
+                gitStatusByPath={gitStatusByPath}
+                onRequestCloseTab={requestCloseFileTab}
+              />
             }
-          }}
-          className="min-h-0 min-w-0 flex-1"
-        >
-          <ResizablePanel
-            id="workspace-stage"
-            defaultSize={`${100 - terminalDrawerSize}%`}
-            minSize={160}
-            className="flex min-h-0 min-w-0 flex-col"
-          >
-            {workspaceStageContent}
-          </ResizablePanel>
+            changesSlot={<WorkspaceChangesPane workspace={activeWorkspace} />}
+          />
+        </DiffWorkerPoolProvider>
+      </ResizablePanel>
+    </ResizablePanelGroup>
+  );
+}
 
-          <ResizableHandle
-            aria-label={t("terminal.resizeHandleLabel")}
-            onPointerDown={() => setIsDraggingTerminalResize(true)}
-            className="group h-1.5 w-full bg-transparent after:h-2 hover:bg-transparent focus-visible:ring-1 focus-visible:ring-ring"
-          >
-            <div className="h-0.5 w-8 rounded-full bg-transparent transition-colors group-hover:bg-border-hover group-data-[separator=active]:bg-ring" />
-          </ResizableHandle>
+// Mounts all shell-level modal hosts alongside the banner-triggered thread delete confirmation dialog.
+function ShellGlobalDialogs({
+  pendingBannerDelete,
+  onInspectDeleteImpact,
+  onConfirmBannerDelete,
+  onCloseBannerDelete,
+}: {
+  pendingBannerDelete: Thread | null;
+  onInspectDeleteImpact: ReturnType<
+    typeof useWorkspaces
+  >["inspectThreadDeleteImpact"];
+  onConfirmBannerDelete: (thread: Thread) => Promise<boolean>;
+  onCloseBannerDelete: () => void;
+}) {
+  return (
+    <>
+      <AboutDialog />
+      <UpdateStatusDialog />
+      <DiagnosticBundleDialog />
+      <ExitConfirmDialog />
+      <UnsavedChangesDialog />
+      <ThreadSearchDialog />
+      <GitWorkflowHost />
+      <ThreadDeleteDialog
+        thread={pendingBannerDelete}
+        onInspectImpact={onInspectDeleteImpact}
+        onConfirmDelete={onConfirmBannerDelete}
+        onClose={onCloseBannerDelete}
+      />
+    </>
+  );
+}
 
-          <ResizablePanel
-            id="workspace-terminal"
-            defaultSize={`${terminalDrawerSize}%`}
-            minSize={140}
-            maxSize={`${MAX_TERMINAL_DRAWER_SIZE}%`}
-            className="flex min-h-0 min-w-0 flex-col"
-          >
-            <TerminalDrawer
-              workspace={activeSidePaneWorkspace}
-              isResizing={isDraggingTerminalResize}
+// Root desktop shell mounting the full-height sidebar, floating workspace canvas, and orthogonal panes.
+function App() {
+  const { t } = useTranslation();
+  const hydrated = useSettingsStore((state) => state.hydrated);
+  const autoCheckUpdates = useSettingsStore(
+    (state) => state.settings.autoCheckUpdates,
+  );
+  const onboardingDismissed = useSettingsStore(
+    (state) => state.settings.onboardingDismissed,
+  );
+  const activeView = useNavigationStore((state) => state.activeView);
+  const activeWorkspaceId = useNavigationStore(
+    (state) => state.activeWorkspaceId,
+  );
+  const sidebarOpen = useLayoutStore((state) => state.sidebarOpen);
+  const sidePaneOpen = useLayoutStore((state) => state.sidePaneOpen);
+  const terminalDrawerOpen = useTerminalStore((state) => state.drawerOpen);
+  const toggleTerminalDrawer = useTerminalStore(
+    (state) => state.toggleDrawerForWorkspace,
+  );
+  const updaterStatus = useUpdaterStore((state) => state.state.status);
+  const threadSearchOpen = useThreadNavigationStore(
+    (state) => state.searchOpen,
+  );
+  const toggleThreadSearch = useThreadNavigationStore(
+    (state) => state.toggleSearch,
+  );
+
+  const { orderedConfigs, readinessMap } = useProviderInstances();
+  const {
+    workspaces,
+    activeThread,
+    relocateWorkspaceWithPicker,
+    restoreWorkspaceThread,
+    inspectThreadDeleteImpact,
+    deleteWorkspaceThread,
+  } = useWorkspaces();
+
+  const [onboardingEngaged, setOnboardingEngaged] = useState(false);
+  const [pendingBannerDelete, setPendingBannerDelete] = useState<Thread | null>(
+    null,
+  );
+
+  // Confirms permanent deletion triggered from an archived thread's read-only banner.
+  const handleConfirmBannerDelete = useCallback(
+    async (thread: Thread): Promise<boolean> => {
+      const result = await deleteWorkspaceThread(thread);
+      return result !== null;
+    },
+    [deleteWorkspaceThread],
+  );
+
+  const initialProbing = isInitialOnboardingProbing({
+    hydrated,
+    onboardingDismissed,
+    instances: orderedConfigs,
+    readinessMap,
+  });
+  const needsOnboarding = shouldShowFirstLaunchOnboarding({
+    hydrated,
+    onboardingDismissed,
+    instances: orderedConfigs,
+    readinessMap,
+  });
+
+  useEffect(() => {
+    if (onboardingDismissed) {
+      setOnboardingEngaged(false);
+    } else if (needsOnboarding) {
+      setOnboardingEngaged(true);
+    }
+  }, [needsOnboarding, onboardingDismissed]);
+
+  const showOnboarding =
+    !onboardingDismissed && (needsOnboarding || onboardingEngaged);
+  const { canShowSidePane, showRightSidePane, showTerminalDrawer } =
+    computeShellPaneVisibility({
+      activeView,
+      showOnboarding,
+      initialProbing,
+      onboardingEngaged,
+      sidePaneOpen,
+      terminalDrawerOpen,
+    });
+
+  const activeThreadWorkspace = activeThread
+    ? (workspaces.find(
+        (ws) =>
+          ws.id === activeThread.workspaceId ||
+          ws.path === activeThread.workspace,
+      ) ?? null)
+    : null;
+  const activeSidePaneWorkspace =
+    activeThreadWorkspace ??
+    workspaces.find((ws) => ws.id === activeWorkspaceId) ??
+    null;
+
+  const activeWorkspaceRef = useRef(activeSidePaneWorkspace);
+  activeWorkspaceRef.current = activeSidePaneWorkspace;
+  const canShowTerminalRef = useRef(canShowSidePane);
+  canShowTerminalRef.current = canShowSidePane;
+
+  // Toggles the bottom integrated terminal drawer for the active workspace.
+  const handleToggleTerminal = useCallback(() => {
+    if (!canShowTerminalRef.current) return;
+    void toggleTerminalDrawer(activeWorkspaceRef.current);
+  }, [toggleTerminalDrawer]);
+
+  // Mounts startup hydration, host event subscriptions, shortcut registry, and sync bridges.
+  useShellRuntime({
+    activeWorkspace: activeSidePaneWorkspace,
+    canShowTerminal: canShowSidePane,
+  });
+  const { gitStatusByPath } = useWorkspaceGitSync(activeSidePaneWorkspace);
+  useStartupUpdateCheck({ hydrated, autoCheckUpdates, updaterStatus });
+  useUnsavedBuffersHostSync();
+  useWorkspaceFileExternalSync(activeSidePaneWorkspace?.id ?? null);
+
+  // Aligns the single active runtime thread projection with the visible workspace stage.
+  const stageForceClear = activeView !== "home" || showOnboarding;
+  const subscribedThreadId =
+    !stageForceClear && activeThread ? activeThread.id : null;
+  useEffect(() => {
+    useThreadNavigationStore
+      .getState()
+      .syncStageThread(subscribedThreadId, { forceClear: stageForceClear });
+  }, [stageForceClear, subscribedThreadId]);
+
+  const activeThreadProjection = useThreadProjection(subscribedThreadId);
+  const projectedActiveThread =
+    activeThreadProjection?.snapshot?.thread ?? activeThread;
+
+  const titleBarThreadChrome: TitleBarThreadChrome | null =
+    subscribedThreadId && projectedActiveThread
+      ? {
+          title: projectedActiveThread.title ?? t("thread.untitled"),
+          workspaceName:
+            activeThreadWorkspace?.name ??
+            truncatePathMiddle(projectedActiveThread.workspace, 24),
+          workspacePath: projectedActiveThread.workspace,
+          gitBranch: null,
+          gitBranchSlot: <GitBranchSwitcher variant="titlebar" />,
+          isArchived: projectedActiveThread.archivedAt !== null,
+          isRecovering: activeThreadProjection?.status === "recovering",
+          searchOpen: threadSearchOpen,
+          onToggleSearch: toggleThreadSearch,
+          extraActions: (
+            <ThreadExportMenu
+              thread={projectedActiveThread}
+              variant="icon"
+              testId="titlebar-thread-export"
             />
-          </ResizablePanel>
-        </ResizablePanelGroup>
-      ) : (
-        workspaceStageContent
-      )}
+          ),
+        }
+      : null;
+
+  const workspaceStageContent = activeThread ? (
+    <ThreadView
+      key={activeThread.id}
+      thread={activeThread}
+      workspace={activeThreadWorkspace}
+      onRelocateWorkspace={relocateWorkspaceWithPicker}
+      onRestoreThread={restoreWorkspaceThread}
+      onRequestDeleteThread={setPendingBannerDelete}
+      archivedBannerExtraActions={
+        <ThreadExportMenu
+          thread={projectedActiveThread ?? activeThread}
+          buttonVariant="outline"
+          testId="archived-banner-export"
+        />
+      }
+    />
+  ) : (
+    <HomeView />
+  );
+
+  const mainWorkspaceSheet = (
+    <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-background text-foreground">
+      <TitleBar
+        threadChrome={titleBarThreadChrome}
+        showSidePaneToggle={canShowSidePane}
+        showTerminalToggle={canShowSidePane}
+        terminalOpen={showTerminalDrawer}
+        onToggleTerminal={handleToggleTerminal}
+        hideWindowControls={showRightSidePane}
+      />
+      <StorageQuotaBanner activeThread={projectedActiveThread} />
+      <ShellNoticeBanners />
+      <ShellWorkspaceBody
+        activeView={activeView}
+        initialProbing={initialProbing}
+        onboardingEngaged={onboardingEngaged}
+        showOnboarding={showOnboarding}
+        showTerminalDrawer={showTerminalDrawer}
+        activeWorkspace={activeSidePaneWorkspace}
+        stageContent={workspaceStageContent}
+      />
     </main>
   );
 
@@ -616,80 +585,19 @@ function App() {
             sidebarOpen && "pl-0",
           )}
         >
-          {showRightSidePane ? (
-            <ResizablePanelGroup
-              orientation="horizontal"
-              defaultLayout={{
-                "workspace-main": 100 - sidePaneSize,
-                "workspace-side-pane": sidePaneSize,
-              }}
-              onLayoutChanged={(layout, meta) => {
-                const next = layout["workspace-side-pane"];
-                if (meta.isUserInteraction && typeof next === "number") {
-                  setSidePaneSize(next);
-                }
-              }}
-              className="min-h-0 min-w-0 flex-1"
-            >
-              <ResizablePanel
-                id="workspace-main"
-                defaultSize={`${100 - sidePaneSize}%`}
-                minSize={280}
-                className="flex min-h-0 min-w-0"
-              >
-                {mainWorkspaceSheet}
-              </ResizablePanel>
-
-              <ResizableHandle
-                aria-label={t("sidePane.resizeHandleLabel")}
-                className="group w-1.5 bg-transparent after:w-2 hover:bg-transparent focus-visible:ring-1 focus-visible:ring-ring"
-              >
-                <div className="h-7 w-0.5 rounded-full bg-transparent transition-colors group-hover:bg-border-hover group-data-[separator=active]:bg-ring" />
-              </ResizableHandle>
-
-              <ResizablePanel
-                id="workspace-side-pane"
-                defaultSize={`${sidePaneSize}%`}
-                minSize={240}
-                maxSize="65%"
-                className="flex min-h-0 min-w-0"
-              >
-                <DiffWorkerPoolProvider>
-                  <WorkspaceSidePane
-                    workspace={activeSidePaneWorkspace}
-                    filesSlot={
-                      <WorkspaceFilesPane
-                        workspace={activeSidePaneWorkspace}
-                        gitStatusByPath={gitStatusByPath}
-                        onRequestCloseTab={requestCloseFileTab}
-                      />
-                    }
-                    changesSlot={
-                      <WorkspaceChangesPane
-                        workspace={activeSidePaneWorkspace}
-                      />
-                    }
-                  />
-                </DiffWorkerPoolProvider>
-              </ResizablePanel>
-            </ResizablePanelGroup>
-          ) : (
-            mainWorkspaceSheet
-          )}
+          <ShellHorizontalCanvas
+            showRightSidePane={showRightSidePane}
+            activeWorkspace={activeSidePaneWorkspace}
+            gitStatusByPath={gitStatusByPath}
+            mainSheet={mainWorkspaceSheet}
+          />
         </div>
 
-        <AboutDialog />
-        <UpdateStatusDialog />
-        <DiagnosticBundleDialog />
-        <ExitConfirmDialog />
-        <UnsavedChangesDialog />
-        <ThreadSearchDialog />
-        <GitWorkflowHost />
-        <ThreadDeleteDialog
-          thread={pendingBannerDelete}
-          onInspectImpact={inspectThreadDeleteImpact}
-          onConfirmDelete={handleConfirmBannerDelete}
-          onClose={() => setPendingBannerDelete(null)}
+        <ShellGlobalDialogs
+          pendingBannerDelete={pendingBannerDelete}
+          onInspectDeleteImpact={inspectThreadDeleteImpact}
+          onConfirmBannerDelete={handleConfirmBannerDelete}
+          onCloseBannerDelete={() => setPendingBannerDelete(null)}
         />
       </div>
     </TooltipProvider>

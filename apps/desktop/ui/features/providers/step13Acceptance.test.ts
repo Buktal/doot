@@ -4,12 +4,12 @@
  *    `opencode`, `pi`) + 1 generic `acp` driver (zero legacy 17-vendor hardcoded IDs) and honest capability
  *    matrix rendering for every driver.
  * 2. Four-Class 64/65 Instance Ceiling: Normal CRUD, Interrupted/Delete preservation, At-limit 64
- *    instances succeeding, and Over-limit 65th rejected in `useShellStore` & `AddProviderInstanceDialogBody`.
+ *    instances succeeding, and Over-limit 65th rejected in `useSettingsStore` & `AddProviderInstanceDialogBody`.
  * 3. Four-Class Installer Lifecycle: Normal install/upgrade -> Interrupted (Cancel) -> At-limit / Over-limit
  *    64 KiB rolling log truncation banner (`logTruncated: true`) & Timeout failure -> Read-only external
  *    package manager manual downgrade.
  * 4. Zero-Secret-Leakage Audit across all 3 secret channels (`apiKey`, `serverPassword`, sensitive
- *    `environment`) inspecting both serialized `useShellStore` state and rendered React DOM.
+ *    `environment`) inspecting both serialized `useSettingsStore` state and rendered React DOM.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
@@ -25,8 +25,8 @@ import type {
 } from "@pamu/contracts";
 import { createDefaultBuiltinInstances } from "@/agent/shell";
 import { createCommandFailure, installTestTransports } from "@/agent/testing";
-import { useShellStore } from "@/features/shell/shellStore";
-import { resetShellStoreForTests } from "@/features/shell/testing";
+import { resetAppStateForTests } from "@/features/shell/testing";
+import { useSettingsStore } from "@/state";
 import { AddProviderInstanceDialogBody } from "./AddProviderInstanceDialog";
 import { ProviderAuthSection } from "./ProviderAuthSection";
 import { ProviderCapabilityMatrix } from "./ProviderCapabilityMatrix";
@@ -146,7 +146,7 @@ function buildInstanceState(
 }
 
 afterEach(() => {
-  resetShellStoreForTests();
+  resetAppStateForTests();
 });
 
 describe("Step 13 Release Matrix — 5 Built-in Drivers + Generic ACP & Honest Capabilities", () => {
@@ -216,9 +216,9 @@ describe("Step 13 Release Matrix — 5 Built-in Drivers + Generic ACP & Honest C
 
 describe("Step 13 Four-Class Boundary Samples — 64/65 Instances & Installer Log/Timeout/Cancel", () => {
   test("accepts exact 64 instances, blocks 65th in store and dialog, and keeps state intact", async () => {
-    resetShellStoreForTests();
+    resetAppStateForTests();
     installScopedCreateInstanceTransport();
-    const store = useShellStore.getState();
+    const store = useSettingsStore.getState();
 
     // Fill from 5 built-in defaults up to exact 64 instances.
     for (let slot = 6; slot <= MAX_PROVIDER_INSTANCES; slot += 1) {
@@ -236,7 +236,7 @@ describe("Step 13 Four-Class Boundary Samples — 64/65 Instances & Installer Lo
       expect(created).not.toBeNull();
     }
     expect(
-      Object.keys(useShellStore.getState().settings.providerInstances),
+      Object.keys(useSettingsStore.getState().settings.providerInstances),
     ).toHaveLength(64);
 
     // 65th instance must be rejected without mutating the 64 stored instances.
@@ -253,7 +253,7 @@ describe("Step 13 Four-Class Boundary Samples — 64/65 Instances & Installer Lo
     );
     expect(rejected).toBeNull();
     expect(
-      Object.keys(useShellStore.getState().settings.providerInstances),
+      Object.keys(useSettingsStore.getState().settings.providerInstances),
     ).toHaveLength(64);
 
     const dialogHtml = renderToStaticMarkup(
@@ -365,13 +365,13 @@ describe("Step 13 Four-Class Boundary Samples — 64/65 Instances & Installer Lo
 
 describe("Step 13 Zero-Secret-Leakage Audit — Frontend Store & DOM Across All 3 Secret Channels", () => {
   test("never leaks Antigravity apiKey, OpenCode serverPassword, or sensitive environment secrets into store state or DOM", async () => {
-    resetShellStoreForTests();
+    resetAppStateForTests();
     installScopedCreateInstanceTransport();
     const apiSecret = "AIzaFrontendZeroLeakKey1234567";
     const pwSecret = "FrontendZeroLeakServerPass7654";
     const envSecret = "FrontendZeroLeakEnvSecret99887";
 
-    const store = useShellStore.getState();
+    const store = useSettingsStore.getState();
     const agyInst = await store.createProviderInstance({
       driver: "antigravity",
       displayName: "Antigravity Secret Audit",
@@ -420,7 +420,9 @@ describe("Step 13 Zero-Secret-Leakage Audit — Frontend Store & DOM Across All 
     }
 
     // 1. Entire Zustand settings snapshot must contain ZERO plaintext secrets.
-    const serializedStore = JSON.stringify(useShellStore.getState().settings);
+    const serializedStore = JSON.stringify(
+      useSettingsStore.getState().settings,
+    );
     for (const secret of [apiSecret, pwSecret, envSecret]) {
       expect(serializedStore).not.toContain(secret);
     }

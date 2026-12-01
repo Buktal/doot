@@ -6,9 +6,9 @@
 import type { HostPlatform } from "@pamu/contracts";
 import { classifyExternalUrl } from "@/lib/externalUrl";
 import {
+  getTerminalBubbledShortcuts,
   isImeComposing,
   matchAppShortcut,
-  type ShortcutId,
 } from "@/lib/shortcuts";
 
 export interface TerminalKeyDecision {
@@ -16,14 +16,6 @@ export interface TerminalKeyDecision {
   preventDefault: boolean;
   action: "none" | "copy" | "paste" | "bubble-app-shortcut";
 }
-
-const BUBBLED_APP_SHORTCUTS = new Set<ShortcutId>([
-  "toggle-terminal",
-  "toggle-sidebar",
-  "toggle-side-pane",
-  "open-settings",
-  "quit-app",
-]);
 
 // Evaluates keyboard events inside xterm.js for IME safety, app shortcut bubbling, Ctrl+C copy/SIGINT, and single Ctrl+V paste.
 export function evaluateTerminalKeyEvent(params: {
@@ -39,7 +31,10 @@ export function evaluateTerminalKeyEvent(params: {
   // Only intercept custom actions on keydown; let keyup/keypress follow without duplicating clipboard calls.
   const isKeyDown = event.type === "keydown";
   const matchedAppShortcut = matchAppShortcut(event, platform);
-  if (matchedAppShortcut && BUBBLED_APP_SHORTCUTS.has(matchedAppShortcut)) {
+  if (
+    matchedAppShortcut &&
+    getTerminalBubbledShortcuts().has(matchedAppShortcut)
+  ) {
     return {
       allowXterm: false,
       preventDefault: false,

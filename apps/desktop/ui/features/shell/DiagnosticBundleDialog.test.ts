@@ -20,8 +20,8 @@ import {
   resetTestTransports,
 } from "@/agent/testing";
 import { filterSettingsNavItems } from "@/features/settings/SettingsSidebar";
-import { useShellStore } from "@/features/shell/shellStore";
 import i18n from "@/lib/i18n";
+import { useDialogStore } from "@/state";
 import { DiagnosticBundleDialogBody } from "./DiagnosticBundleDialog";
 import {
   countTotalRedactions,
@@ -118,7 +118,7 @@ async function renderBody(
 
 afterEach(async () => {
   resetTestTransports();
-  useShellStore.setState({ diagnosticBundleOpen: false, aboutOpen: false });
+  useDialogStore.setState({ diagnosticBundleOpen: false, aboutOpen: false });
   await i18n.changeLanguage("zh-CN");
 });
 

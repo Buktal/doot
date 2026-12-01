@@ -1,26 +1,45 @@
 /**
- * Test-only seam for the module-global `useShellStore`.
- * Imported exclusively by `*.test.ts` suites and never by production code; keeps the between-case
- * reset shape in one place so a store field rename breaks a single call site instead of every suite.
+ * Test-only seam resetting module-global application stores (`useSettingsStore`,
+ * `useNavigationStore`, `useNoticeStore`, `useDialogStore`, `useDraftStore`, `useThreadNavigationStore`).
+ * Imported exclusively by `*.test.ts` suites and never by production code.
  */
 import {
   createDefaultBuiltinInstances,
   DEFAULT_DESKTOP_SETTINGS,
 } from "@/agent/shell";
 import { resetTestTransports } from "@/agent/testing";
-import { useShellStore } from "./shellStore";
+import {
+  DEFAULT_SIDE_PANE_SIZE,
+  INITIAL_HOST_INFO,
+  useDialogStore,
+  useDraftStore,
+  useLayoutStore,
+  useNavigationStore,
+  useNoticeStore,
+  useSettingsStore,
+  useThreadNavigationStore,
+} from "@/state";
 
-// Clears per-test transport overrides and restores the hydrated default store: built-in provider instances, "claude" selected, no error.
-export function resetShellStoreForTests(): void {
+// Clears per-test transport overrides and restores hydrated default application stores.
+export function resetAppStateForTests(): void {
   resetTestTransports();
-  useShellStore.setState({
+  useSettingsStore.setState({
     hydrated: true,
-    selectedSettingsInstanceId: "claude",
+    hostInfo: INITIAL_HOST_INFO,
     settings: {
       ...DEFAULT_DESKTOP_SETTINGS,
       providerInstances: createDefaultBuiltinInstances(),
     },
-    errorKey: null,
-    errorMessage: null,
   });
+  useNavigationStore.getState().reset();
+  useLayoutStore.setState({
+    sidebarOpen: true,
+    sidePaneOpen: false,
+    sidePaneTab: "files",
+    sidePaneSize: DEFAULT_SIDE_PANE_SIZE,
+  });
+  useNoticeStore.getState().reset();
+  useDialogStore.getState().reset();
+  useDraftStore.getState().reset();
+  useThreadNavigationStore.getState().reset();
 }

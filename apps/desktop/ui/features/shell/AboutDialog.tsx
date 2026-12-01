@@ -17,8 +17,8 @@ import {
 } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { openBugReport } from "@/features/shell/bugReportAction";
-import { useShellStore } from "@/features/shell/shellStore";
 import { VersionCopyButton } from "@/features/shell/VersionCopyButton";
+import { useDialogStore, useNavigationStore, useSettingsStore } from "@/state";
 
 // Renders the footer action row inside AboutDialogBody (Open Log Directory, Export Bundle, Go to Settings).
 function AboutDialogFooterActions({
@@ -152,14 +152,14 @@ export function AboutDialogBody({
 
 // Modal presenting version info, feedback access, and direct access to the local diagnostic log directory.
 export function AboutDialog() {
-  const open = useShellStore((state) => state.aboutOpen);
-  const setAboutOpen = useShellStore((state) => state.setAboutOpen);
-  const setDiagnosticBundleOpen = useShellStore(
+  const open = useDialogStore((state) => state.aboutOpen);
+  const setAboutOpen = useDialogStore((state) => state.setAboutOpen);
+  const setDiagnosticBundleOpen = useDialogStore(
     (state) => state.setDiagnosticBundleOpen,
   );
-  const setActiveView = useShellStore((state) => state.setActiveView);
-  const hostInfo = useShellStore((state) => state.hostInfo);
-  const openLogDir = useShellStore((state) => state.openLogDir);
+  const setActiveView = useNavigationStore((state) => state.setActiveView);
+  const hostInfo = useSettingsStore((state) => state.hostInfo);
+  const openLogDir = useSettingsStore((state) => state.openLogDir);
 
   return (
     <Dialog open={open} onOpenChange={setAboutOpen}>

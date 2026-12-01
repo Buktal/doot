@@ -31,8 +31,8 @@ import {
   type ComposerEditorHandle,
   validateReferencesBeforeSubmit,
 } from "@/features/composer";
-import { useShellStore } from "@/features/shell/shellStore";
 import { extractErrorMessage } from "@/lib/utils";
+import { useDraftStore, useSettingsStore } from "@/state";
 import type { ThreadRecoveryBannerModel } from "./recoveryModel";
 import {
   dispatchIdempotentTurn,
@@ -54,7 +54,7 @@ export function isTurnNotActiveError(error: unknown): boolean {
   return hasCommandFailureCode(error, "turn_not_active");
 }
 
-// Checks whether a keyboard event path originates inside a modal dialog or the docked interaction card.
+// Checks whether a keyboard event path originates inside a non-modal popover or the docked interaction card.
 function isInsideProtectedOverlay(
   composedPath: readonly EventTarget[] | undefined,
 ): boolean {
@@ -63,13 +63,10 @@ function isInsideProtectedOverlay(
     if (!target || typeof target !== "object") return false;
     const candidate = target as {
       dataset?: { slot?: string; interactionDock?: string };
-      getAttribute?: (name: string) => string | null;
     };
     return (
-      candidate.dataset?.slot === "dialog-content" ||
       candidate.dataset?.slot === "popover-content" ||
-      candidate.dataset?.interactionDock === "true" ||
-      candidate.getAttribute?.("role") === "dialog"
+      candidate.dataset?.interactionDock === "true"
     );
   });
 }
@@ -136,9 +133,9 @@ export function useThreadActions({
   onRestoreThread,
 }: UseThreadActionsParams) {
   const { t } = useTranslation();
-  const setThreadDraft = useShellStore((state) => state.setThreadDraft);
-  const setThreadSendError = useShellStore((state) => state.setThreadSendError);
-  const setProviderExecutionDefaults = useShellStore(
+  const setThreadDraft = useDraftStore((state) => state.setThreadDraft);
+  const setThreadSendError = useDraftStore((state) => state.setThreadSendError);
+  const setProviderExecutionDefaults = useSettingsStore(
     (state) => state.setProviderExecutionDefaults,
   );
 
@@ -435,11 +432,11 @@ export function useThreadActions({
     const liveSnapshot = composerEditorRef?.current?.getSnapshot();
     const rawPrompt =
       liveSnapshot?.text ??
-      useShellStore.getState().threadDrafts[threadId] ??
+      useDraftStore.getState().threadDrafts[threadId] ??
       "";
     const structuredReferences: WorkspaceReference[] =
       liveSnapshot?.references ??
-      useShellStore.getState().threadRichDrafts[threadId]?.references ??
+      useDraftStore.getState().threadRichDrafts[threadId]?.references ??
       [];
 
     if (

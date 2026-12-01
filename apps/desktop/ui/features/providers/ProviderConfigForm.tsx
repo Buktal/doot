@@ -9,8 +9,8 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { useShellStore } from "@/features/shell/shellStore";
 import { isImeComposing } from "@/lib/shortcuts";
+import { useSettingsStore } from "@/state";
 import { ProviderDriverFields } from "./ProviderDriverFields";
 import { ProviderEnvVarsEditor } from "./ProviderEnvVarsEditor";
 import {
@@ -46,7 +46,7 @@ export function ProviderConfigForm({
   onResetDraft,
 }: ProviderConfigFormProps) {
   const { t } = useTranslation();
-  const platform = useShellStore((state) => state.hostInfo.platform);
+  const platform = useSettingsStore((state) => state.hostInfo.platform);
   const [newModelInput, setNewModelInput] = useState("");
   const driver = active.instance.driver;
 

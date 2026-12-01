@@ -18,9 +18,9 @@ import { getTerminalShellInfo, pickTerminalShell } from "@/agent/shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { useShellStore } from "@/features/shell/shellStore";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+import { useSettingsStore } from "@/state";
 import {
   createTerminalShellSettingController,
   type TerminalShellSettingState,
@@ -242,15 +242,16 @@ export function TerminalShellSettingRowView({
   );
 }
 
-// Stateful Settings -> General row bound to useShellStore and the desktop ShellTransport facade.
+// Stateful Settings -> General row bound to useSettingsStore and the desktop ShellTransport facade.
 export function TerminalShellSettingRow() {
-  const savedShell = useShellStore((state) => state.settings.terminalShell);
+  const savedShell = useSettingsStore((state) => state.settings.terminalShell);
 
   const controller = useMemo(
     () =>
       createTerminalShellSettingController({
-        getSavedShell: () => useShellStore.getState().settings.terminalShell,
-        saveShell: (shell) => useShellStore.getState().setTerminalShell(shell),
+        getSavedShell: () => useSettingsStore.getState().settings.terminalShell,
+        saveShell: (shell) =>
+          useSettingsStore.getState().setTerminalShell(shell),
         getTerminalShellInfo,
         pickTerminalShell,
       }),

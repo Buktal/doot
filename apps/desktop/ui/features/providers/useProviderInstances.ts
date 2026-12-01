@@ -18,8 +18,8 @@ import {
   pickWorkspaceDirectory,
   subscribeProviderAuthChanged,
 } from "@/agent/shell";
-import { useShellStore } from "@/features/shell/shellStore";
 import { useSafeQueryClient } from "@/lib/queryClient";
+import { useNoticeStore, useSettingsStore } from "@/state";
 import { resolveEffectiveCapabilities } from "./providerCapabilitiesModel";
 import {
   groupProviderInstances,
@@ -80,26 +80,26 @@ function computeInstanceProbeFingerprint(
 // Coordinates probing, grouping, capabilities, and CRUD across all configured Provider Instances.
 export function useProviderInstances() {
   const queryClient = useSafeQueryClient();
-  const hydrated = useShellStore((state) => state.hydrated);
-  const providerInstancesRecord = useShellStore(
+  const hydrated = useSettingsStore((state) => state.hydrated);
+  const providerInstancesRecord = useSettingsStore(
     (state) => state.settings.providerInstances,
   );
-  const defaultProviderInstanceId = useShellStore(
+  const defaultProviderInstanceId = useSettingsStore(
     (state) => state.settings.defaultProviderInstanceId,
   );
-  const setDefaultProviderInstance = useShellStore(
+  const setDefaultProviderInstance = useSettingsStore(
     (state) => state.setDefaultProviderInstance,
   );
-  const createProviderInstance = useShellStore(
+  const createProviderInstance = useSettingsStore(
     (state) => state.createProviderInstance,
   );
-  const updateProviderInstance = useShellStore(
+  const updateProviderInstance = useSettingsStore(
     (state) => state.updateProviderInstance,
   );
-  const deleteProviderInstance = useShellStore(
+  const deleteProviderInstance = useSettingsStore(
     (state) => state.deleteProviderInstance,
   );
-  const setErrorKey = useShellStore((state) => state.setErrorKey);
+  const setErrorKey = useNoticeStore((state) => state.setErrorKey);
 
   const groupedConfigs = useMemo(
     () => groupProviderInstances(Object.values(providerInstancesRecord)),

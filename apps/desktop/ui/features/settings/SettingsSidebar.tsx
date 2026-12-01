@@ -17,12 +17,13 @@ import {
 import { useTranslation } from "react-i18next";
 import { BrandBadge } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
-import {
-  type SettingsSection,
-  useShellStore,
-} from "@/features/shell/shellStore";
 import type { SimpleTranslateFn, TranslationKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import {
+  type SettingsSection,
+  useNavigationStore,
+  useSettingsStore,
+} from "@/state";
 
 interface SettingsNavItem {
   id: SettingsSection;
@@ -147,12 +148,16 @@ export function filterSettingsNavItems(
 // Full-height left rail displayed when Settings mode is active, modeled on zcode-settings-dark.png.
 export function SettingsSidebar() {
   const { t } = useTranslation();
-  const platform = useShellStore((state) => state.hostInfo.platform);
-  const settingsSection = useShellStore((state) => state.settingsSection);
-  const setSettingsSection = useShellStore((state) => state.setSettingsSection);
-  const settingsSearch = useShellStore((state) => state.settingsSearch);
-  const setSettingsSearch = useShellStore((state) => state.setSettingsSearch);
-  const setActiveView = useShellStore((state) => state.setActiveView);
+  const platform = useSettingsStore((state) => state.hostInfo.platform);
+  const settingsSection = useNavigationStore((state) => state.settingsSection);
+  const setSettingsSection = useNavigationStore(
+    (state) => state.setSettingsSection,
+  );
+  const settingsSearch = useNavigationStore((state) => state.settingsSearch);
+  const setSettingsSearch = useNavigationStore(
+    (state) => state.setSettingsSearch,
+  );
+  const setActiveView = useNavigationStore((state) => state.setActiveView);
 
   const isMac = platform === "macos";
   const query = settingsSearch.trim().toLowerCase();

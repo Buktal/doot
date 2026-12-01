@@ -19,8 +19,8 @@ import {
 } from "@/agent/shell";
 import { installTestTransports } from "@/agent/testing";
 import { compileCreateInstanceInput } from "@/features/providers/providerFormModel";
-import { useShellStore } from "@/features/shell/shellStore";
-import { resetShellStoreForTests } from "@/features/shell/testing";
+import { resetAppStateForTests } from "@/features/shell/testing";
+import { useSettingsStore } from "@/state";
 import { ThreadComposerArea } from "./ThreadComposerArea";
 import {
   resolveThreadComposerCapabilities,
@@ -58,12 +58,12 @@ function makeThread(overrides: Partial<Thread>): Thread {
 }
 
 afterEach(() => {
-  resetShellStoreForTests();
+  resetAppStateForTests();
 });
 
 describe("Thread instance-bound execution defaults & pre-connect capability fallback", () => {
   test("persists thread execution defaults onto the bound instanceId (secondary built-in & Generic ACP) without overwriting default built-ins", async () => {
-    resetShellStoreForTests();
+    resetAppStateForTests();
     let persisted: DesktopSettings = {
       ...DEFAULT_DESKTOP_SETTINGS,
       providerInstances: createDefaultBuiltinInstances(),
@@ -103,7 +103,7 @@ describe("Thread instance-bound execution defaults & pre-connect capability fall
         },
       },
     });
-    const store = useShellStore.getState();
+    const store = useSettingsStore.getState();
 
     const workClaude = await store.createProviderInstance(
       compileCreateInstanceInput({
@@ -164,18 +164,22 @@ describe("Thread instance-bound execution defaults & pre-connect capability fall
     expect(workTargetId).toBe(workClaude.id);
     expect(acpTargetId).toBe(customAcp.id);
 
-    await useShellStore.getState().setProviderExecutionDefaults(workTargetId, {
-      lastPermissionMode: workThread.permissionMode,
-      lastModelId: workThread.modelId,
-      lastReasoningEffort: workThread.reasoningEffort,
-    });
-    await useShellStore.getState().setProviderExecutionDefaults(acpTargetId, {
-      lastPermissionMode: acpThread.permissionMode,
-      lastModelId: acpThread.modelId,
-      lastReasoningEffort: acpThread.reasoningEffort,
-    });
+    await useSettingsStore
+      .getState()
+      .setProviderExecutionDefaults(workTargetId, {
+        lastPermissionMode: workThread.permissionMode,
+        lastModelId: workThread.modelId,
+        lastReasoningEffort: workThread.reasoningEffort,
+      });
+    await useSettingsStore
+      .getState()
+      .setProviderExecutionDefaults(acpTargetId, {
+        lastPermissionMode: acpThread.permissionMode,
+        lastModelId: acpThread.modelId,
+        lastReasoningEffort: acpThread.reasoningEffort,
+      });
 
-    const instances = useShellStore.getState().settings.providerInstances;
+    const instances = useSettingsStore.getState().settings.providerInstances;
     // Default built-in `claude` instance must remain untouched.
     expect(instances.claude?.lastModelId).toBeNull();
     expect(instances.claude?.lastPermissionMode).toBeNull();

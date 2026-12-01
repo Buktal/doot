@@ -30,12 +30,12 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { openBugReport } from "@/features/shell/bugReportAction";
-import { useShellStore } from "@/features/shell/shellStore";
 import { useUpdaterStore } from "@/features/updater";
 import {
   PAMU_DISCUSSIONS_IDEAS_URL,
   PAMU_INSTALL_GUIDE_URL,
 } from "@/lib/feedbackLinks";
+import { useDialogStore, useNavigationStore, useSettingsStore } from "@/state";
 
 export type HelpMenuUpdateAction =
   | "open-update-dialog"
@@ -198,13 +198,15 @@ export function TitleBarHelpMenuView(props: TitleBarHelpMenuProps) {
 
 // Store-connected Help dropdown mounted in the TitleBar utility cluster.
 export function TitleBarHelpMenu() {
-  const hostInfo = useShellStore((state) => state.hostInfo);
-  const setAboutOpen = useShellStore((state) => state.setAboutOpen);
-  const setDiagnosticBundleOpen = useShellStore(
+  const hostInfo = useSettingsStore((state) => state.hostInfo);
+  const setAboutOpen = useDialogStore((state) => state.setAboutOpen);
+  const setDiagnosticBundleOpen = useDialogStore(
     (state) => state.setDiagnosticBundleOpen,
   );
-  const setSettingsSection = useShellStore((state) => state.setSettingsSection);
-  const openLogDir = useShellStore((state) => state.openLogDir);
+  const setSettingsSection = useNavigationStore(
+    (state) => state.setSettingsSection,
+  );
+  const openLogDir = useSettingsStore((state) => state.openLogDir);
   const updateState = useUpdaterStore((state) => state.state);
   const checkForUpdates = useUpdaterStore((state) => state.checkForUpdates);
   const setUpdateDialogOpen = useUpdaterStore((state) => state.setDialogOpen);

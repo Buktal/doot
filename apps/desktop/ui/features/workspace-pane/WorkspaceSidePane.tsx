@@ -22,10 +22,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { type SidePaneTab, useShellStore } from "@/features/shell/shellStore";
 import { WindowControls } from "@/features/shell/WindowControls";
 import { formatShortcutKeys, getShortcutSpec } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+import { type SidePaneTab, useLayoutStore, useSettingsStore } from "@/state";
 
 const TOGGLE_SIDE_PANE_SPEC = getShortcutSpec("toggle-side-pane");
 
@@ -113,10 +113,10 @@ export function WorkspaceSidePane({
   changesSlot,
 }: WorkspaceSidePaneProps) {
   const { t } = useTranslation();
-  const sidePaneTab = useShellStore((state) => state.sidePaneTab);
-  const setSidePaneTab = useShellStore((state) => state.setSidePaneTab);
-  const setSidePaneOpen = useShellStore((state) => state.setSidePaneOpen);
-  const platform = useShellStore((state) => state.hostInfo.platform);
+  const sidePaneTab = useLayoutStore((state) => state.sidePaneTab);
+  const setSidePaneTab = useLayoutStore((state) => state.setSidePaneTab);
+  const setSidePaneOpen = useLayoutStore((state) => state.setSidePaneOpen);
+  const platform = useSettingsStore((state) => state.hostInfo.platform);
 
   const shortcutLabel = formatShortcutKeys(
     TOGGLE_SIDE_PANE_SPEC,

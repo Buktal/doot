@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { extractErrorMessage } from "@/lib/utils";
+import { useModalScope } from "@/state";
 
 export interface BatchDeleteTarget {
   title: string;
@@ -39,6 +40,7 @@ export function BatchThreadDeleteDialog({
   onClose,
 }: BatchThreadDeleteDialogProps) {
   const { t } = useTranslation();
+  useModalScope("batch-thread-delete-dialog", target !== null);
   const [preview, setPreview] = useState<BatchThreadDeletePreview | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);

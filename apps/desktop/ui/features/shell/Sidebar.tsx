@@ -29,7 +29,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useProviderInstances } from "@/features/providers/useProviderInstances";
-import { useShellStore } from "@/features/shell/shellStore";
 import {
   useStorageQuota,
   useThreadExport,
@@ -42,6 +41,7 @@ import {
 } from "@/features/workspaces/workspaceUtils";
 import { formatShortcutKeys, getShortcutSpec } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+import { useDialogStore, useNavigationStore, useSettingsStore } from "@/state";
 import { ThreadDeleteDialog } from "./ThreadDeleteDialog";
 import { WorkspaceSidebarGroup } from "./WorkspaceSidebarGroup";
 
@@ -55,18 +55,20 @@ function ThemeIcon({ theme }: { theme: ThemePreference }) {
 // Left navigation rail shown in workspace mode, mirroring ZCode's dark and light chrome.
 export function Sidebar() {
   const { t, i18n } = useTranslation();
-  const platform = useShellStore((state) => state.hostInfo.platform);
-  const activeWorkspaceId = useShellStore((state) => state.activeWorkspaceId);
-  const activeThreadId = useShellStore((state) => state.activeThreadId);
-  const setActiveView = useShellStore((state) => state.setActiveView);
-  const selectThread = useShellStore((state) => state.selectThread);
-  const startNewTask = useShellStore((state) => state.startNewTask);
-  const searchDialogOpen = useShellStore((state) => state.searchDialogOpen);
-  const setSearchDialogOpen = useShellStore(
+  const platform = useSettingsStore((state) => state.hostInfo.platform);
+  const activeWorkspaceId = useNavigationStore(
+    (state) => state.activeWorkspaceId,
+  );
+  const activeThreadId = useNavigationStore((state) => state.activeThreadId);
+  const setActiveView = useNavigationStore((state) => state.setActiveView);
+  const selectThread = useNavigationStore((state) => state.selectThread);
+  const startNewTask = useNavigationStore((state) => state.startNewTask);
+  const searchDialogOpen = useDialogStore((state) => state.searchDialogOpen);
+  const setSearchDialogOpen = useDialogStore(
     (state) => state.setSearchDialogOpen,
   );
-  const theme = useShellStore((state) => state.settings.theme);
-  const cycleTheme = useShellStore((state) => state.cycleTheme);
+  const theme = useSettingsStore((state) => state.settings.theme);
+  const cycleTheme = useSettingsStore((state) => state.cycleTheme);
   const requestWorkspaceSwitch = useUnsavedGuardStore(
     (state) => state.requestWorkspaceSwitch,
   );

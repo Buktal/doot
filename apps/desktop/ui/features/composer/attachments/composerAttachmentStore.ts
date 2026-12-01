@@ -12,6 +12,7 @@ import {
   MAX_CACHED_THREADS,
   upsertLruRecord,
 } from "@/lib/utils";
+import { registerThreadEphemeralCleaner } from "@/state";
 import {
   basenameFromPath,
   type ComposerAttachmentItem,
@@ -526,3 +527,10 @@ export const useComposerAttachmentStore = create<ComposerAttachmentStoreState>(
     },
   }),
 );
+
+// Automatically clears staged attachments whenever a thread's ephemeral draft state is purged.
+registerThreadEphemeralCleaner("composer-attachments", (threadId) => {
+  useComposerAttachmentStore
+    .getState()
+    .clearScope(threadId, { cancelRemote: true });
+});

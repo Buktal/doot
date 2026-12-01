@@ -23,12 +23,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useShellStore } from "@/features/shell/shellStore";
 import { TitleBarHelpMenu } from "@/features/shell/TitleBarHelpMenu";
 import { WindowControls } from "@/features/shell/WindowControls";
 import { UpdateStatusButton } from "@/features/updater";
 import { formatShortcutKeys, getShortcutSpec } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+import { useLayoutStore, useNavigationStore, useSettingsStore } from "@/state";
 
 const TOGGLE_SIDEBAR_SPEC = getShortcutSpec("toggle-sidebar");
 const TOGGLE_SIDE_PANE_SPEC = getShortcutSpec("toggle-side-pane");
@@ -103,12 +103,12 @@ export function TitleBar({
   hideWindowControls = false,
 }: TitleBarProps) {
   const { t } = useTranslation();
-  const sidebarOpen = useShellStore((state) => state.sidebarOpen);
-  const toggleSidebar = useShellStore((state) => state.toggleSidebar);
-  const sidePaneOpen = useShellStore((state) => state.sidePaneOpen);
-  const toggleSidePane = useShellStore((state) => state.toggleSidePane);
-  const startNewTask = useShellStore((state) => state.startNewTask);
-  const platform = useShellStore((state) => state.hostInfo.platform);
+  const sidebarOpen = useLayoutStore((state) => state.sidebarOpen);
+  const toggleSidebar = useLayoutStore((state) => state.toggleSidebar);
+  const sidePaneOpen = useLayoutStore((state) => state.sidePaneOpen);
+  const toggleSidePane = useLayoutStore((state) => state.toggleSidePane);
+  const startNewTask = useNavigationStore((state) => state.startNewTask);
+  const platform = useSettingsStore((state) => state.hostInfo.platform);
 
   const isMac = platform === "macos";
   const sidebarShortcutLabel = formatShortcutKeys(
