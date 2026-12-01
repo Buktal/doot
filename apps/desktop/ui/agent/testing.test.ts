@@ -1,7 +1,8 @@
 /**
  * Unit tests for the scoped per-test transport injection seam (`ui/agent/testing.ts`).
- * Verifies facade routing across client/shell/installer/antigravityAuth, fail-loud defaults,
- * structured CommandFailure propagation, isolated event channels, and clean restore/nesting.
+ * Verifies that the single desktop backend entry routes client/shell/installer/antigravityAuth
+ * commands through installed stubs, fails loudly for unmocked methods, propagates structured
+ * CommandFailure errors, isolates event channels, and restores nested overrides cleanly.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import type { DesktopUpdateState } from "@pamu/contracts";
@@ -13,11 +14,10 @@ import { getHostInfo, subscribeUpdateState } from "./shell";
 import {
   createCommandFailure,
   createEventChannel,
-  createStubAgentTransport,
-  createStubShellTransport,
   installTestTransports,
   resetTestTransports,
 } from "./testing";
+import type { AgentTransport, ShellTransport } from "./transport";
 
 afterEach(() => {
   resetTestTransports();
@@ -90,10 +90,10 @@ describe("scoped test transport injection seam", () => {
     });
 
     expect(() => listWorkspaces()).toThrow(
-      /Unexpected AgentTransport\.listWorkspaces\(\) call in test/,
+      /Unexpected DesktopTransport\.listWorkspaces\(\) call in test/,
     );
     expect(() => getHostInfo()).toThrow(
-      /Unexpected ShellTransport\.getHostInfo\(\) call in test/,
+      /Unexpected DesktopTransport\.getHostInfo\(\) call in test/,
     );
   });
 
@@ -126,7 +126,7 @@ describe("scoped test transport injection seam", () => {
 
   test("propagates typed CommandFailure errors and delivers scripted event channel payloads until unlisten", async () => {
     const updateChannel = createEventChannel<DesktopUpdateState>();
-    const agent = createStubAgentTransport({
+    const agent: Partial<AgentTransport> = {
       listWorkspaces: async () => {
         throw createCommandFailure(
           "storage_quota_exceeded",
@@ -134,10 +134,10 @@ describe("scoped test transport injection seam", () => {
           "PAMU-TEST-QUOTA",
         );
       },
-    });
-    const shell = createStubShellTransport({
+    };
+    const shell: Partial<ShellTransport> = {
       subscribeUpdateState: updateChannel.subscribe,
-    });
+    };
     installTestTransports({ agent, shell });
 
     let caught: unknown;

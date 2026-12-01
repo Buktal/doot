@@ -6,37 +6,8 @@ import { describe, expect, test } from "bun:test";
 import {
   createTerminalAckBatcher,
   TERMINAL_ACK_BATCH_BYTES,
-  type TerminalAckTimerDriver,
 } from "./terminalAckBatcher";
-
-// Builds a deterministic manual timer driver for ack batcher unit tests.
-function createManualAckTimers() {
-  let nextId = 1;
-  const tasks = new Map<number, () => void>();
-  const driver: TerminalAckTimerDriver = {
-    setTimeout(callback) {
-      const id = nextId++;
-      tasks.set(id, callback);
-      return id as unknown as ReturnType<typeof setTimeout>;
-    },
-    clearTimeout(handle) {
-      tasks.delete(handle as unknown as number);
-    },
-  };
-  return {
-    driver,
-    get pendingCount() {
-      return tasks.size;
-    },
-    fireAll() {
-      const pending = [...tasks.values()];
-      tasks.clear();
-      for (const callback of pending) {
-        callback();
-      }
-    },
-  };
-}
+import { createManualAckTimers } from "./testing";
 
 describe("createTerminalAckBatcher", () => {
   test("coalesces small output chunks onto one timer and flushes immediately once >= 32 KiB accumulate", () => {

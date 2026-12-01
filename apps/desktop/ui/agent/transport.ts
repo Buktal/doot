@@ -1,5 +1,8 @@
 /**
- * Explicit transport seams separating `agent/` facades from the concrete Tauri IPC and browser-preview adapters.
+ * Desktop transport seams separating `agent/` entry modules from the concrete Tauri IPC adapter.
+ * `AgentTransport` and `ShellTransport` type the Runtime and desktop host command families purely
+ * from `@pamu/contracts`; `DesktopTransport` is their union satisfied by the single production
+ * adapter. The module also owns the per-test override slot read by the binding in `./desktop`.
  */
 import type {
   AntigravityAuthEvent,
@@ -62,6 +65,7 @@ import type {
   ThreadSnapshot,
   TurnInput,
   TurnItemDetail,
+  UiFailure,
   UnsavedFileBufferSummary,
   UpdateProviderInstanceInput,
   Workspace,
@@ -74,7 +78,8 @@ import type {
   WorkspaceReferenceValidation,
   WriteWorkspaceFileRequest,
 } from "@pamu/contracts";
-import type { UnlistenFn } from "@tauri-apps/api/event";
+
+export type UnlistenFn = () => void;
 
 export type WindowDragDropEvent =
   | {
@@ -260,7 +265,7 @@ export interface AgentTransport {
   closeTerminal(terminalId: string): Promise<void>;
 }
 
-/** Host-shell transport seam satisfied by both the Tauri desktop adapter and the browser-preview adapter. */
+/** Host-shell transport seam satisfied by the Tauri desktop adapter and scoped per-test transport stubs. */
 export interface ShellTransport {
   getDesktopSettings(): Promise<DesktopSettings>;
   updateDesktopSettings(patch: DesktopSettingsPatch): Promise<DesktopSettings>;
@@ -356,35 +361,25 @@ export interface ShellTransport {
     onPrompt: (summary: RuntimeExitSummary) => void,
   ): Promise<UnlistenFn>;
   subscribeExitSettling(onSettling: () => void): Promise<UnlistenFn>;
+  reportUiFailure(kind: UiFailure): Promise<string>;
+  notifyMainWindowReady(): Promise<void>;
 }
 
-let agentTransportOverride: AgentTransport | null = null;
-let shellTransportOverride: ShellTransport | null = null;
+/** Full desktop transport contract satisfied by the single production Tauri adapter. */
+export type DesktopTransport = AgentTransport & ShellTransport;
 
-// Returns the active per-test AgentTransport override, or null when using the default adapter.
-export function getAgentTransportOverride(): AgentTransport | null {
-  return agentTransportOverride;
+let desktopTransportOverride: DesktopTransport | null = null;
+
+// Returns the active per-test DesktopTransport override, or null when the production adapter is bound.
+export function getDesktopTransportOverride(): DesktopTransport | null {
+  return desktopTransportOverride;
 }
 
-// Sets or clears the per-test AgentTransport override and returns the previous override.
-export function setAgentTransportOverride(
-  transport: AgentTransport | null,
-): AgentTransport | null {
-  const previous = agentTransportOverride;
-  agentTransportOverride = transport;
-  return previous;
-}
-
-// Returns the active per-test ShellTransport override, or null when using the default adapter.
-export function getShellTransportOverride(): ShellTransport | null {
-  return shellTransportOverride;
-}
-
-// Sets or clears the per-test ShellTransport override and returns the previous override.
-export function setShellTransportOverride(
-  transport: ShellTransport | null,
-): ShellTransport | null {
-  const previous = shellTransportOverride;
-  shellTransportOverride = transport;
+// Sets or clears the per-test DesktopTransport override and returns the previous override.
+export function setDesktopTransportOverride(
+  transport: DesktopTransport | null,
+): DesktopTransport | null {
+  const previous = desktopTransportOverride;
+  desktopTransportOverride = transport;
   return previous;
 }

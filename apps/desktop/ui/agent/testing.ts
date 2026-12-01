@@ -1,20 +1,18 @@
 /**
- * Test-only scoped transport injection seam and scripted stub builders for `ui/agent/`.
+ * Test-only scoped transport injection seam for `ui/agent/`.
  * Imported exclusively by `*.test.ts` suites; never imported by production runtime code.
  * Every unmocked transport method fails loudly with the exact transport and method name
  * so tests stay isolated without sharing any global mutable fake backend state.
  */
 import type { CommandFailureCode } from "@pamu/contracts";
-import type { UnlistenFn } from "@tauri-apps/api/event";
 import { CommandFailure } from "./errors";
 import {
   type AgentTransport,
+  type DesktopTransport,
   type ShellTransport,
-  setAgentTransportOverride,
-  setShellTransportOverride,
+  setDesktopTransportOverride,
+  type UnlistenFn,
 } from "./transport";
-
-const TEST_STUB_MARKER = Symbol("pamu.testTransportStub");
 
 /** Typed per-test event channel supporting transport subscriptions and deterministic emissions. */
 export interface TestEventChannel<T> {
@@ -31,17 +29,11 @@ export interface TestTransportOverrides {
 
 // Wraps partial transport method overrides in a fail-loud Proxy naming any unexpected method call.
 function createFailLoudTransportStub<T extends object>(
-  transportName: "AgentTransport" | "ShellTransport",
-  overrides: Partial<T> = {},
+  transportName: string,
+  overrides: Partial<T>,
 ): T {
-  // Reuse already-wrapped stubs directly to avoid double-proxying.
-  if (Reflect.get(overrides, TEST_STUB_MARKER) === true) {
-    return overrides as T;
-  }
-
   return new Proxy(overrides as Record<PropertyKey, unknown>, {
     get(target, prop, receiver) {
-      if (prop === TEST_STUB_MARKER) return true;
       // Preserve standard JS protocol/inspection properties (Promise resolution, JSON, symbols).
       if (typeof prop === "symbol" || prop === "then" || prop === "toJSON") {
         return Reflect.get(target, prop, receiver);
@@ -58,50 +50,28 @@ function createFailLoudTransportStub<T extends object>(
   }) as T;
 }
 
-// Builds a fail-loud `AgentTransport` test stub honoring only the provided scripted overrides.
-export function createStubAgentTransport(
-  overrides: Partial<AgentTransport> = {},
-): AgentTransport {
-  return createFailLoudTransportStub<AgentTransport>(
-    "AgentTransport",
-    overrides,
-  );
-}
-
-// Builds a fail-loud `ShellTransport` test stub honoring only the provided scripted overrides.
-export function createStubShellTransport(
-  overrides: Partial<ShellTransport> = {},
-): ShellTransport {
-  return createFailLoudTransportStub<ShellTransport>(
-    "ShellTransport",
-    overrides,
-  );
-}
-
-// Installs per-test AgentTransport and ShellTransport stubs and returns a restore callback.
+// Installs one per-test DesktopTransport override merging the agent and shell stubs and returns a restore callback.
 export function installTestTransports(
   overrides: TestTransportOverrides = {},
 ): () => void {
-  const prevAgent = setAgentTransportOverride(
-    createStubAgentTransport(overrides.agent),
-  );
-  const prevShell = setShellTransportOverride(
-    createStubShellTransport(overrides.shell),
+  const previous = setDesktopTransportOverride(
+    createFailLoudTransportStub<DesktopTransport>("DesktopTransport", {
+      ...overrides.agent,
+      ...overrides.shell,
+    }),
   );
 
   let restored = false;
   return () => {
     if (restored) return;
     restored = true;
-    setAgentTransportOverride(prevAgent);
-    setShellTransportOverride(prevShell);
+    setDesktopTransportOverride(previous);
   };
 }
 
-// Clears both active per-test transport overrides so tests leave zero residual hooks behind.
+// Clears the active per-test transport override so tests leave zero residual hooks behind.
 export function resetTestTransports(): void {
-  setAgentTransportOverride(null);
-  setShellTransportOverride(null);
+  setDesktopTransportOverride(null);
 }
 
 // Creates an isolated per-test event channel compatible with `Promise<UnlistenFn>` transport listeners.

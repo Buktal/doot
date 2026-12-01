@@ -1,58 +1,31 @@
 /**
- * Desktop shell facade: settings, host diagnostics info, native pickers, window controls, menu events, and exit/recovery lifecycle.
- * Consumes single-source host and runtime contracts from `@pamu/contracts`.
- * Delegates host calls across the `ShellTransport` seam to the Tauri desktop adapter (or scoped per-test overrides).
+ * Desktop shell command entry destructured from the single desktop backend entry.
+ * Pure pass-through host commands are bound directly from `desktopTransport` without repeating
+ * signatures; this module retains only client-side URL protocol validation and pure settings helpers.
  */
 import {
-  type ActiveTurnSummary,
-  type CreateProviderInstanceInput,
   CURRENT_SETTINGS_VERSION,
   type DesktopSettings,
   type DesktopSettingsPatch,
-  type DesktopUpdateDownloadProgress,
-  type DesktopUpdateErrorContext,
-  type DesktopUpdateInstallOutcome,
-  type DesktopUpdatePackagingKind,
-  type DesktopUpdateState,
-  type DesktopUpdateStatus,
-  type DiagnosticBundleExportResult,
-  type DiagnosticBundlePreview,
-  type HostInfo,
-  type MenuAction,
-  type PendingInteractionKind,
-  type PendingInteractionSummary,
-  type ProviderAuthChangedEvent,
   type ProviderDriverConfig,
   type ProviderInstanceConfig,
-  type ReconciledTurn,
-  type RuntimeExitSummary,
-  type TerminalShellInfo,
-  type TurnStatus,
-  type UnsavedFileBufferSummary,
-  type UpdateProviderInstanceInput,
 } from "@pamu/contracts";
-import { isTauri } from "@tauri-apps/api/core";
-import type { UnlistenFn } from "@tauri-apps/api/event";
 import { classifyExternalUrl } from "@/lib/externalUrl";
-import { tauriShellAdapter } from "./tauri/shellAdapter";
+import { desktopTransport, isDesktopHost } from "./desktop";
 import {
-  getShellTransportOverride,
-  type ShellTransport,
-  type WindowDragDropEvent,
-} from "./transport";
+  isDesktopUpdateState,
+  isProviderAuthChangedEvent,
+  isRuntimeExitSummary,
+} from "./eventGuards";
+import type { WindowDragDropEvent } from "./transport";
 
 export type { WindowDragDropEvent };
-
-// Runtime type guard validating incoming `pamu://provider-auth-changed` payloads.
-export function isProviderAuthChangedEvent(
-  value: unknown,
-): value is ProviderAuthChangedEvent {
-  if (!value || typeof value !== "object") return false;
-  const record = value as Record<string, unknown>;
-  return (
-    typeof record.instanceId === "string" && typeof record.driver === "string"
-  );
-}
+export {
+  isDesktopHost,
+  isDesktopUpdateState,
+  isProviderAuthChangedEvent,
+  isRuntimeExitSummary,
+};
 
 // Builds the 5 default built-in provider instances mirroring core/provider-api::default_builtin_instances (never seeds `acp`).
 export function createDefaultBuiltinInstances(): Record<
@@ -203,7 +176,7 @@ export function normalizePathInput(raw: string): string | null {
   return unquoted.length > 0 ? unquoted : null;
 }
 
-// Applies a DesktopSettingsPatch consistently with shell_ipc.rs for optimistic updates and preview mode.
+// Applies a DesktopSettingsPatch consistently with shell_ipc.rs for optimistic UI updates.
 export function applySettingsPatch(
   current: DesktopSettings,
   patch: DesktopSettingsPatch,
@@ -276,269 +249,46 @@ export function applySettingsPatch(
   };
 }
 
-// Validates a TurnStatus union string delivered across the host event seam.
-function isTurnStatus(value: unknown): value is TurnStatus {
-  return (
-    value === "queued" ||
-    value === "starting" ||
-    value === "running" ||
-    value === "stopping" ||
-    value === "completed" ||
-    value === "interrupted" ||
-    value === "failed"
-  );
-}
-
-// Validates a PendingInteractionKind union string delivered across the host event seam.
-function isPendingInteractionKind(
-  value: unknown,
-): value is PendingInteractionKind {
-  return value === "approval" || value === "question";
-}
-
-// Validates an ActiveTurnSummary item delivered across the host event seam.
-function isActiveTurnSummary(value: unknown): value is ActiveTurnSummary {
-  if (!value || typeof value !== "object") return false;
-  const item = value as Record<string, unknown>;
-  return (
-    typeof item.threadId === "string" &&
-    (item.threadTitle === null || typeof item.threadTitle === "string") &&
-    typeof item.provider === "string" &&
-    typeof item.turnId === "string" &&
-    isTurnStatus(item.status) &&
-    typeof item.pendingRequests === "number"
-  );
-}
-
-// Validates a PendingInteractionSummary item delivered across the host event seam.
-function isPendingInteractionSummary(
-  value: unknown,
-): value is PendingInteractionSummary {
-  if (!value || typeof value !== "object") return false;
-  const item = value as Record<string, unknown>;
-  return (
-    typeof item.threadId === "string" &&
-    (item.threadTitle === null || typeof item.threadTitle === "string") &&
-    typeof item.turnId === "string" &&
-    typeof item.requestId === "string" &&
-    isPendingInteractionKind(item.kind) &&
-    typeof item.summary === "string"
-  );
-}
-
-// Validates a DesktopUpdateStatus literal delivered across the updater event seam.
-function isDesktopUpdateStatus(value: unknown): value is DesktopUpdateStatus {
-  return (
-    value === "disabled" ||
-    value === "idle" ||
-    value === "checking" ||
-    value === "up-to-date" ||
-    value === "available" ||
-    value === "downloading" ||
-    value === "downloaded" ||
-    value === "preparing" ||
-    value === "installing" ||
-    value === "error"
-  );
-}
-
-// Validates a DesktopUpdateErrorContext literal delivered across the updater event seam.
-function isDesktopUpdateErrorContext(
-  value: unknown,
-): value is DesktopUpdateErrorContext {
-  return (
-    value === "check" ||
-    value === "download" ||
-    value === "verify" ||
-    value === "install"
-  );
-}
-
-// Validates a DesktopUpdatePackagingKind literal delivered across the updater event seam.
-function isDesktopUpdatePackagingKind(
-  value: unknown,
-): value is DesktopUpdatePackagingKind {
-  return (
-    value === "nsis" ||
-    value === "dmg" ||
-    value === "appimage" ||
-    value === "deb" ||
-    value === "dev" ||
-    value === "unknown"
-  );
-}
-
-// Validates a DesktopUpdateDownloadProgress object delivered across the updater event seam.
-function isDesktopUpdateDownloadProgress(
-  value: unknown,
-): value is DesktopUpdateDownloadProgress {
-  if (!value || typeof value !== "object") return false;
-  const record = value as Record<string, unknown>;
-  return (
-    typeof record.downloadedBytes === "number" &&
-    (record.totalBytes === null || typeof record.totalBytes === "number") &&
-    (record.percent === null || typeof record.percent === "number")
-  );
-}
-
-// Validates a DesktopUpdateState snapshot emitted over `pamu://updater-state`.
-export function isDesktopUpdateState(
-  value: unknown,
-): value is DesktopUpdateState {
-  if (!value || typeof value !== "object") return false;
-  const record = value as Record<string, unknown>;
-  const isNullableString = (field: unknown) =>
-    field === null || typeof field === "string";
-  return (
-    isDesktopUpdateStatus(record.status) &&
-    typeof record.currentVersion === "string" &&
-    isNullableString(record.availableVersion) &&
-    isNullableString(record.downloadedVersion) &&
-    isNullableString(record.releaseNotes) &&
-    isNullableString(record.releaseDate) &&
-    isNullableString(record.downloadUrl) &&
-    typeof record.inAppUpdateSupported === "boolean" &&
-    isDesktopUpdatePackagingKind(record.packagingKind) &&
-    isNullableString(record.checkedAt) &&
-    (record.downloadProgress === null ||
-      isDesktopUpdateDownloadProgress(record.downloadProgress)) &&
-    isNullableString(record.message) &&
-    (record.errorContext === null ||
-      isDesktopUpdateErrorContext(record.errorContext)) &&
-    isNullableString(record.errorId) &&
-    typeof record.canRetry === "boolean" &&
-    typeof record.endpointOverridden === "boolean"
-  );
-}
-
-// Validates an UnsavedFileBufferSummary item delivered across the host exit barrier seam.
-function isUnsavedFileBufferSummary(
-  value: unknown,
-): value is UnsavedFileBufferSummary {
-  if (!value || typeof value !== "object") return false;
-  const item = value as Record<string, unknown>;
-  return (
-    typeof item.workspaceId === "string" &&
-    (item.workspaceName === null || typeof item.workspaceName === "string") &&
-    typeof item.relativePath === "string" &&
-    typeof item.hasConflict === "boolean" &&
-    typeof item.missingOnDisk === "boolean"
-  );
-}
-
-// Validates a RuntimeExitSummary payload emitted by the desktop host exit coordinator.
-export function isRuntimeExitSummary(
-  value: unknown,
-): value is RuntimeExitSummary {
-  if (!value || typeof value !== "object") return false;
-  const payload = value as Record<string, unknown>;
-  return (
-    typeof payload.shuttingDown === "boolean" &&
-    Array.isArray(payload.activeTurns) &&
-    payload.activeTurns.every(isActiveTurnSummary) &&
-    Array.isArray(payload.pendingInteractions) &&
-    payload.pendingInteractions.every(isPendingInteractionSummary) &&
-    Array.isArray(payload.unsavedFiles) &&
-    payload.unsavedFiles.every(isUnsavedFileBufferSummary)
-  );
-}
-
-// Returns whether the UI is running inside the Tauri desktop WebView.
-export function isDesktopHost(): boolean {
-  return isTauri();
-}
-
-// Resolves the active ShellTransport adapter, honoring per-test overrides first.
-function resolveShellTransport(): ShellTransport {
-  return getShellTransportOverride() ?? tauriShellAdapter;
-}
-
-// Reads current persisted desktop settings from the host or browser fallback.
-export function getDesktopSettings(): Promise<DesktopSettings> {
-  return resolveShellTransport().getDesktopSettings();
-}
-
-// Persists a validated settings patch atomically via the desktop host.
-export function updateDesktopSettings(
-  patch: DesktopSettingsPatch,
-): Promise<DesktopSettings> {
-  return resolveShellTransport().updateDesktopSettings(patch);
-}
-
-// Queries resolved default terminal shell precedence info (PAMU_TERMINAL_SHELL > terminalShell > auto-detect).
-export function getTerminalShellInfo(): Promise<TerminalShellInfo> {
-  return resolveShellTransport().getTerminalShellInfo();
-}
-
-// Opens a native single-file dialog so the user can choose a custom terminal shell executable.
-export function pickTerminalShell(): Promise<string | null> {
-  return resolveShellTransport().pickTerminalShell();
-}
-
-// Lists all configured secret-free provider instances persisted by the desktop host.
-export function listProviderInstances(): Promise<ProviderInstanceConfig[]> {
-  return resolveShellTransport().listProviderInstances();
-}
-
-// Creates a new named provider instance, persisting sensitive fields exclusively in the host secret store.
-export function createProviderInstance(
-  input: CreateProviderInstanceInput,
-): Promise<ProviderInstanceConfig> {
-  return resolveShellTransport().createProviderInstance(input);
-}
-
-// Updates an existing provider instance with 3-state secret patch handling (keep/set/clear).
-export function updateProviderInstance(
-  input: UpdateProviderInstanceInput,
-): Promise<ProviderInstanceConfig> {
-  return resolveShellTransport().updateProviderInstance(input);
-}
-
-// Deletes a custom provider instance and removes all owned host secret files.
-export function deleteProviderInstance(instanceId: string): Promise<void> {
-  return resolveShellTransport().deleteProviderInstance(instanceId);
-}
-
-// Sets or clears the default active provider instance identifier in desktop settings.
-export function setDefaultProviderInstance(
-  instanceId: string | null,
-): Promise<DesktopSettings> {
-  return resolveShellTransport().setDefaultProviderInstance(instanceId);
-}
-
-// Subscribes to external provider credential change notifications (e.g. Codex `auth.json` watcher).
-export function subscribeProviderAuthChanged(
-  onEvent: (event: ProviderAuthChangedEvent) => void,
-): Promise<UnlistenFn> {
-  return resolveShellTransport().subscribeProviderAuthChanged(onEvent);
-}
-
-// Opens a native single-file dialog so the user can choose a local CLI executable.
-export function pickProviderExecutable(): Promise<string | null> {
-  return resolveShellTransport().pickProviderExecutable();
-}
-
-// Opens a native folder dialog so the user can select or relocate a local workspace directory.
-export function pickWorkspaceDirectory(): Promise<string | null> {
-  return resolveShellTransport().pickWorkspaceDirectory();
-}
-
-// Opens a native multi-file dialog so the user can pick one or more files to attach to a turn.
-export function pickAttachments(): Promise<string[]> {
-  return resolveShellTransport().pickAttachments();
-}
-
-// Subscribes to native OS file drag-and-drop events delivered over the primary desktop window.
-export function subscribeDragDrop(
-  onEvent: (event: WindowDragDropEvent) => void,
-): Promise<UnlistenFn> {
-  return resolveShellTransport().subscribeDragDrop(onEvent);
-}
-
-// Opens an allowlisted official provider documentation page in the system browser.
-export function openProviderDocs(providerId: string): Promise<void> {
-  return resolveShellTransport().openProviderDocs(providerId);
-}
+export const {
+  getDesktopSettings,
+  updateDesktopSettings,
+  getTerminalShellInfo,
+  pickTerminalShell,
+  listProviderInstances,
+  createProviderInstance,
+  updateProviderInstance,
+  deleteProviderInstance,
+  setDefaultProviderInstance,
+  subscribeProviderAuthChanged,
+  pickProviderExecutable,
+  pickWorkspaceDirectory,
+  pickAttachments,
+  subscribeDragDrop,
+  openProviderDocs,
+  openWorkspacePath,
+  revealWorkspacePath,
+  getHostInfo,
+  openLocalLogDir,
+  previewDiagnosticBundle,
+  exportDiagnosticBundle,
+  getUpdateState,
+  checkForUpdates,
+  downloadUpdate,
+  installUpdateAndRestart,
+  subscribeUpdateState,
+  minimizeWindow,
+  toggleMaximizeWindow,
+  closeWindow,
+  subscribeWindowMaximized,
+  subscribeMenuActions,
+  getStartupRecovery,
+  requestAppExit,
+  cancelAppExit,
+  confirmAppExit,
+  syncUnsavedBuffers,
+  subscribeExitPrompt,
+  subscribeExitSettling,
+} = desktopTransport;
 
 // Opens a validated http:, https:, or mailto: external URL via the desktop host opener.
 export function openExternalUrl(url: string): Promise<void> {
@@ -546,135 +296,7 @@ export function openExternalUrl(url: string): Promise<void> {
   if (classified.kind !== "allowed") {
     return Promise.reject(new Error("Unsupported external URL protocol"));
   }
-  return resolveShellTransport().openExternalUrl(classified.url);
-}
-
-// Opens a workspace file or directory with the OS default application after enforcing the workspace path boundary.
-export function openWorkspacePath(params: {
-  workspaceId: string;
-  relativePath: string;
-}): Promise<void> {
-  return resolveShellTransport().openWorkspacePath(params);
-}
-
-// Reveals a workspace file or directory in the OS file manager after enforcing the workspace path boundary.
-export function revealWorkspacePath(params: {
-  workspaceId: string;
-  relativePath: string;
-}): Promise<void> {
-  return resolveShellTransport().revealWorkspacePath(params);
-}
-
-// Fetches application version, host OS platform, and writable log directory.
-export function getHostInfo(): Promise<HostInfo> {
-  return resolveShellTransport().getHostInfo();
-}
-
-// Opens the host-owned diagnostic log directory in the system file manager.
-export function openLocalLogDir(): Promise<void> {
-  return resolveShellTransport().openLocalLogDir();
-}
-
-// Generates a redacted offline diagnostic bundle preview without writing any user-facing export file.
-export function previewDiagnosticBundle(): Promise<DiagnosticBundlePreview> {
-  return resolveShellTransport().previewDiagnosticBundle();
-}
-
-// Opens a native save dialog on the host and atomically writes the redacted diagnostic `.zip` offline.
-export function exportDiagnosticBundle(): Promise<DiagnosticBundleExportResult> {
-  return resolveShellTransport().exportDiagnosticBundle();
-}
-
-// Reads the current host-owned desktop auto-updater state snapshot.
-export function getUpdateState(): Promise<DesktopUpdateState> {
-  return resolveShellTransport().getUpdateState();
-}
-
-// Checks the configured update manifest endpoint for a newer signed Pamu release.
-export function checkForUpdates(): Promise<DesktopUpdateState> {
-  return resolveShellTransport().checkForUpdates();
-}
-
-// Downloads the discovered update artifact and verifies its Ed25519 signature before marking it ready.
-export function downloadUpdate(): Promise<DesktopUpdateState> {
-  return resolveShellTransport().downloadUpdate();
-}
-
-// Runs safe-exit confirmation/settlement and launches installation of a verified desktop update.
-export function installUpdateAndRestart(options?: {
-  confirmed?: boolean;
-}): Promise<DesktopUpdateInstallOutcome> {
-  return resolveShellTransport().installUpdateAndRestart(options);
-}
-
-// Subscribes to live desktop auto-updater state transitions and streaming download progress snapshots.
-export function subscribeUpdateState(
-  onState: (state: DesktopUpdateState) => void,
-): Promise<UnlistenFn> {
-  return resolveShellTransport().subscribeUpdateState(onState);
-}
-
-// Minimizes the primary desktop window.
-export function minimizeWindow(): Promise<void> {
-  return resolveShellTransport().minimizeWindow();
-}
-
-// Toggles the primary desktop window between maximized and restored states.
-export function toggleMaximizeWindow(): Promise<boolean> {
-  return resolveShellTransport().toggleMaximizeWindow();
-}
-
-// Closes the primary desktop window.
-export function closeWindow(): Promise<void> {
-  return resolveShellTransport().closeWindow();
-}
-
-// Subscribes to native window resize events so custom window controls reflect maximize state.
-export function subscribeWindowMaximized(
-  onChange: (maximized: boolean) => void,
-): Promise<UnlistenFn> {
-  return resolveShellTransport().subscribeWindowMaximized(onChange);
-}
-
-// Subscribes to native menu commands dispatched by the desktop host (primarily macOS app menu).
-export function subscribeMenuActions(
-  onAction: (action: MenuAction) => void,
-): Promise<UnlistenFn> {
-  return resolveShellTransport().subscribeMenuActions(onAction);
-}
-
-// Fetches turns reconciled from unfinished states to interrupted when this run opened SQLite.
-export function getStartupRecovery(): Promise<ReconciledTurn[]> {
-  return resolveShellTransport().getStartupRecovery();
-}
-
-// Routes an explicit quit command (such as Mod+Q) through the host exit barrier.
-export function requestAppExit(): Promise<void> {
-  return resolveShellTransport().requestAppExit();
-}
-
-// Cancels an open exit confirmation prompt on the desktop host.
-export function cancelAppExit(): Promise<void> {
-  return resolveShellTransport().cancelAppExit();
-}
-
-// Confirms desktop exit and begins bounded 15-second settlement and child process reclamation.
-export function confirmAppExit(): Promise<void> {
-  return resolveShellTransport().confirmAppExit();
-}
-
-// Synchronizes the main window's bounded list of unsaved editor buffers into the host exit and update barriers.
-export function syncUnsavedBuffers(
-  files: UnsavedFileBufferSummary[],
-): Promise<void> {
-  return resolveShellTransport().syncUnsavedBuffers(files);
-}
-
-// Subscribes to host exit confirmation prompts carrying active turns and pending interactions.
-export function subscribeExitPrompt(
-  onPrompt: (summary: RuntimeExitSummary) => void,
-): Promise<UnlistenFn> {
-  return resolveShellTransport().subscribeExitPrompt(onPrompt);
+  return desktopTransport.openExternalUrl(classified.url);
 }
 
 export {
@@ -688,10 +310,3 @@ export {
   startProviderUpgrade,
   subscribeProviderInstallProgress,
 } from "./installer";
-
-// Subscribes to host exit-settling notifications so the UI locks controls during bounded shutdown.
-export function subscribeExitSettling(
-  onSettling: () => void,
-): Promise<UnlistenFn> {
-  return resolveShellTransport().subscribeExitSettling(onSettling);
-}
