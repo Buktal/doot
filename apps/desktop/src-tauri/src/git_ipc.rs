@@ -139,7 +139,7 @@ pub async fn agent_git_watch_workspace(
 }
 
 crate::define_command_fragment!(
-    pub(crate) const COMMAND_FRAGMENT = "git" => [
+    pub(crate) const COMMAND_FRAGMENT => [
         agent_git_status,
         agent_git_diff,
         agent_git_stage_files,

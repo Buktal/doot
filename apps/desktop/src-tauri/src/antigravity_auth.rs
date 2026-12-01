@@ -213,7 +213,7 @@ pub async fn antigravity_refresh_models(
 }
 
 crate::define_command_fragment!(
-    pub(crate) const COMMAND_FRAGMENT = "antigravity_auth" => [
+    pub(crate) const COMMAND_FRAGMENT => [
         antigravity_start_login,
         antigravity_cancel_login,
         antigravity_logout,

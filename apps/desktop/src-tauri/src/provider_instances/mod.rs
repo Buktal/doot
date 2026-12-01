@@ -535,7 +535,7 @@ pub fn shell_set_default_provider_instance(
 }
 
 crate::define_command_fragment!(
-    pub(crate) const COMMAND_FRAGMENT = "provider_instances" => [
+    pub(crate) const COMMAND_FRAGMENT => [
         shell_list_provider_instances,
         shell_create_provider_instance,
         shell_update_provider_instance,

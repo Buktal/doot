@@ -33,6 +33,11 @@ use self::{cli::GitCli, watcher::GitMetadataWatcher};
 /// Broadcast channel capacity for debounced `GitChangedEvent` notifications.
 pub(crate) const GIT_EVENT_CAPACITY: usize = 64;
 
+/// Builds the runtime error reported when a blocking Git task panics or is cancelled before completing.
+fn task_failed(task: &'static str) -> RuntimeError {
+    RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(task)))
+}
+
 /// Host-independent coordinator owning the local `git` CLI runner, per-repo write locks, and active metadata watcher.
 pub(crate) struct GitService {
     cli: Arc<GitCli>,
@@ -96,11 +101,7 @@ impl GitService {
             status::collect_status_snapshot(&cli, workspace_id, &workspace_path, write_lease_busy)
         })
         .await
-        .map_err(|_| {
-            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
-                "git status task failed",
-            )))
-        })?
+        .map_err(|_| task_failed("git status task failed"))?
     }
 
     /// Reads a bounded 8 MiB single-file unified diff for `path` in `scope`.
@@ -115,11 +116,7 @@ impl GitService {
             diff::collect_file_diff(&cli, &workspace_path, &path, scope)
         })
         .await
-        .map_err(|_| {
-            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
-                "git diff task failed",
-            )))
-        })?
+        .map_err(|_| task_failed("git diff task failed"))?
     }
 
     /// Stages one or more files and returns the refreshed status snapshot.
@@ -134,11 +131,7 @@ impl GitService {
             commit::stage_workspace_files(&cli, workspace_id, &workspace_path, &paths)
         })
         .await
-        .map_err(|_| {
-            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
-                "git stage task failed",
-            )))
-        })?
+        .map_err(|_| task_failed("git stage task failed"))?
     }
 
     /// Unstages one or more files (supporting unborn repositories) and returns the refreshed status snapshot.
@@ -153,11 +146,7 @@ impl GitService {
             commit::unstage_workspace_files(&cli, workspace_id, &workspace_path, &paths)
         })
         .await
-        .map_err(|_| {
-            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
-                "git unstage task failed",
-            )))
-        })?
+        .map_err(|_| task_failed("git unstage task failed"))?
     }
 
     /// Commits changes with explicit `include_unstaged` vs `stagedOnly` semantics.
@@ -181,11 +170,7 @@ impl GitService {
             )
         })
         .await
-        .map_err(|_| {
-            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
-                "git commit task failed",
-            )))
-        })?
+        .map_err(|_| task_failed("git commit task failed"))?
     }
 
     /// Lists local branches sorted current-first then by committer timestamp.
@@ -199,11 +184,7 @@ impl GitService {
             branch::list_workspace_branches(&cli, workspace_id, &workspace_path)
         })
         .await
-        .map_err(|_| {
-            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
-                "git list branches task failed",
-            )))
-        })?
+        .map_err(|_| task_failed("git list branches task failed"))?
     }
 
     /// Switches to an existing local branch with structured conflict diagnostics.
@@ -218,11 +199,7 @@ impl GitService {
             branch::switch_workspace_branch(&cli, workspace_id, &workspace_path, &branch_name)
         })
         .await
-        .map_err(|_| {
-            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
-                "git switch branch task failed",
-            )))
-        })?
+        .map_err(|_| task_failed("git switch branch task failed"))?
     }
 
     /// Creates a new local branch and switches to it with structured conflict diagnostics.
@@ -244,11 +221,7 @@ impl GitService {
             )
         })
         .await
-        .map_err(|_| {
-            RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
-                "git create branch task failed",
-            )))
-        })?
+        .map_err(|_| task_failed("git create branch task failed"))?
     }
 
     /// Switches the active `.git` metadata watcher to the specified workspace (or stops watching when `None`).

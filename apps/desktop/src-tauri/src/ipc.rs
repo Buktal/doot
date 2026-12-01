@@ -32,6 +32,24 @@ use crate::{
 
 pub use pamu_agent_runtime::model::ThreadExecutionSettingsPatch;
 
+/// Builds the host error reported when a stream subscription registry lock is poisoned.
+pub(crate) fn subscription_state_unavailable(summary: &'static str) -> HostCommandError {
+    HostCommandError::host(
+        CommandFailureCode::SubscriptionStateUnavailable,
+        stage::HOST,
+        summary,
+    )
+}
+
+/// Builds the host error reported when a stream subscription ID is already registered.
+pub(crate) fn subscription_conflict() -> HostCommandError {
+    HostCommandError::host(
+        CommandFailureCode::SubscriptionConflict,
+        stage::HOST,
+        "订阅 ID 已存在",
+    )
+}
+
 /// Registry owning active thread IPC stream cancellation channels.
 #[derive(Clone, Default)]
 pub struct IpcSubscriptions {
@@ -582,19 +600,12 @@ pub async fn agent_subscribe(
         .map_err(HostCommandError::from)?;
     let (cancel, mut cancelled) = oneshot::channel();
     {
-        let mut cancellations = subscriptions.cancellations.lock().map_err(|_| {
-            HostCommandError::host(
-                CommandFailureCode::SubscriptionStateUnavailable,
-                stage::HOST,
-                "会话订阅状态不可用",
-            )
-        })?;
+        let mut cancellations = subscriptions
+            .cancellations
+            .lock()
+            .map_err(|_| subscription_state_unavailable("会话订阅状态不可用"))?;
         let Entry::Vacant(entry) = cancellations.entry(subscription_id) else {
-            return Err(HostCommandError::host(
-                CommandFailureCode::SubscriptionConflict,
-                stage::HOST,
-                "订阅 ID 已存在",
-            ));
+            return Err(subscription_conflict());
         };
         events
             .send(StreamMessage::Snapshot {
@@ -650,13 +661,10 @@ pub fn agent_unsubscribe(
     subscriptions: State<'_, IpcSubscriptions>,
     subscription_id: Uuid,
 ) -> HostResult<()> {
-    let mut cancellations = subscriptions.cancellations.lock().map_err(|_| {
-        HostCommandError::host(
-            CommandFailureCode::SubscriptionStateUnavailable,
-            stage::HOST,
-            "会话订阅状态不可用",
-        )
-    })?;
+    let mut cancellations = subscriptions
+        .cancellations
+        .lock()
+        .map_err(|_| subscription_state_unavailable("会话订阅状态不可用"))?;
     if let Some(cancel) = cancellations.remove(&subscription_id) {
         let _ = cancel.send(());
     }
@@ -664,7 +672,7 @@ pub fn agent_unsubscribe(
 }
 
 crate::define_command_fragment!(
-    pub(crate) const COMMAND_FRAGMENT = "runtime" => [
+    pub(crate) const COMMAND_FRAGMENT => [
         agent_providers,
         agent_probe,
         agent_probe_instance,

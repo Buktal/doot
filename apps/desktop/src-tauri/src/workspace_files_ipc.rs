@@ -103,7 +103,7 @@ pub async fn agent_watch_workspace_directories(
 }
 
 crate::define_command_fragment!(
-    pub(crate) const COMMAND_FRAGMENT = "workspace_files" => [
+    pub(crate) const COMMAND_FRAGMENT => [
         agent_search_workspace_files,
         agent_validate_workspace_references,
         agent_list_workspace_directory,

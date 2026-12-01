@@ -301,7 +301,7 @@ fn allowlisted_provider_docs_url(provider_id: &str) -> Option<&'static str> {
 }
 
 crate::define_command_fragment!(
-    pub(crate) const COMMAND_FRAGMENT = "shell" => [
+    pub(crate) const COMMAND_FRAGMENT => [
         shell_get_settings,
         shell_update_settings,
         shell_get_terminal_shell_info,

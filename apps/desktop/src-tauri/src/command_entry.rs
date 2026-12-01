@@ -132,15 +132,9 @@ impl HostCommandError {
 }
 
 impl From<RuntimeError> for HostCommandError {
-    /// Logs the runtime error's controlled summary and uses it as the sanitized fallback message.
+    /// Logs the runtime error's controlled summary under `stage::RUNTIME` with its stable failure code.
     fn from(error: RuntimeError) -> Self {
-        let summary = error.summary();
-        let error_id = diagnostics::failure(stage::RUNTIME, summary);
-        Self {
-            error_id,
-            code: error.code(),
-            message: summary.to_string(),
-        }
+        Self::host(error.code(), stage::RUNTIME, error.summary())
     }
 }
 
@@ -167,8 +161,6 @@ impl Serialize for HostCommandError {
 
 /// Descriptor for one domain module's self-owned IPC command registration fragment.
 pub(crate) struct CommandFragment {
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) domain: &'static str,
     pub(crate) names: &'static [&'static str],
     pub(crate) dispatch: fn(Invoke<Wry>) -> bool,
 }
@@ -210,10 +202,9 @@ pub(crate) fn build_invoke_handler(
 /// Declares a domain module's `COMMAND_FRAGMENT` constant owning its command names and Tauri dispatch closure.
 #[macro_export]
 macro_rules! define_command_fragment {
-    ($vis:vis const $ident:ident = $domain:literal => [$($cmd:ident),* $(,)?]) => {
+    ($vis:vis const $ident:ident => [$($cmd:ident),* $(,)?]) => {
         $vis const $ident: $crate::command_entry::CommandFragment =
             $crate::command_entry::CommandFragment {
-                domain: $domain,
                 names: &[$(stringify!($cmd)),*],
                 dispatch: tauri::generate_handler![$($cmd),*],
             };
@@ -515,25 +506,23 @@ mod tests {
         }
 
         const ALPHA: CommandFragment = CommandFragment {
-            domain: "alpha",
             names: &["alpha_one", "alpha_two"],
             dispatch: noop_dispatch,
         };
         const BETA: CommandFragment = CommandFragment {
-            domain: "beta",
             names: &["beta_one"],
             dispatch: noop_dispatch,
         };
         let fragments = [&ALPHA, &BETA];
 
-        assert_eq!(
-            resolve_fragment(&fragments, "alpha_two").map(|f| f.domain),
-            Some("alpha")
-        );
-        assert_eq!(
-            resolve_fragment(&fragments, "beta_one").map(|f| f.domain),
-            Some("beta")
-        );
+        assert!(std::ptr::eq(
+            resolve_fragment(&fragments, "alpha_two").unwrap(),
+            &ALPHA
+        ));
+        assert!(std::ptr::eq(
+            resolve_fragment(&fragments, "beta_one").unwrap(),
+            &BETA
+        ));
         assert!(resolve_fragment(&fragments, "unknown_cmd").is_none());
     }
 }

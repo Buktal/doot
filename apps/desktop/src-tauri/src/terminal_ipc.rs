@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 use crate::{
     command_entry::{HostCommandError, HostResult, MainWindow},
+    ipc::{subscription_conflict, subscription_state_unavailable},
     settings::SettingsStore,
 };
 
@@ -112,19 +113,12 @@ impl TerminalSubscriptions {
         hub_subscription_id: Uuid,
         credit: Arc<TerminalAckCredit>,
     ) -> HostResult<()> {
-        let mut entries = self.entries.lock().map_err(|_| {
-            HostCommandError::host(
-                CommandFailureCode::SubscriptionStateUnavailable,
-                stage::HOST,
-                "终端订阅状态不可用",
-            )
-        })?;
+        let mut entries = self
+            .entries
+            .lock()
+            .map_err(|_| subscription_state_unavailable("终端订阅状态不可用"))?;
         let Entry::Vacant(slot) = entries.entry(subscription_id) else {
-            return Err(HostCommandError::host(
-                CommandFailureCode::SubscriptionConflict,
-                stage::HOST,
-                "订阅 ID 已存在",
-            ));
+            return Err(subscription_conflict());
         };
         slot.insert(TerminalStreamEntry {
             cancel,
@@ -138,13 +132,10 @@ impl TerminalSubscriptions {
     /// Cancels and removes one terminal subscription, returning its registered `(terminal_id, hub_subscription_id)`.
     fn remove(&self, subscription_id: Uuid) -> HostResult<Option<(Uuid, Uuid)>> {
         let entry = {
-            let mut entries = self.entries.lock().map_err(|_| {
-                HostCommandError::host(
-                    CommandFailureCode::SubscriptionStateUnavailable,
-                    stage::HOST,
-                    "终端订阅状态不可用",
-                )
-            })?;
+            let mut entries = self
+                .entries
+                .lock()
+                .map_err(|_| subscription_state_unavailable("终端订阅状态不可用"))?;
             entries.remove(&subscription_id)
         };
         if let Some(item) = entry {
@@ -438,7 +429,7 @@ async fn forward_terminal_stream<F>(
 }
 
 crate::define_command_fragment!(
-    pub(crate) const COMMAND_FRAGMENT = "terminal" => [
+    pub(crate) const COMMAND_FRAGMENT => [
         agent_terminal_create,
         agent_terminal_list,
         agent_terminal_attach,

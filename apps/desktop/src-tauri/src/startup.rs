@@ -594,7 +594,7 @@ pub fn report_ui_failure(main: MainWindow, kind: UiFailure) -> HostResult<Uuid> 
 }
 
 crate::define_command_fragment!(
-    pub(crate) const COMMAND_FRAGMENT = "startup" => [
+    pub(crate) const COMMAND_FRAGMENT => [
         main_window_ready,
         report_ui_failure,
     ]
