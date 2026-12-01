@@ -1,6 +1,5 @@
 /**
- * Unit tests for the top-level non-desktop host notice screen (`DesktopHostRequiredNotice`)
- * and desktop host gating helper (`shouldMountDesktopApp`).
+ * Unit tests for the top-level non-desktop host notice screen (`DesktopHostRequiredNotice`).
  * Verifies bilingual zh-CN / en-US rendering, dev command guidance, and zero backend IPC invocations.
  */
 import { afterEach, describe, expect, test } from "bun:test";
@@ -9,10 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import i18n from "@/lib/i18n";
-import {
-  DesktopHostRequiredNotice,
-  shouldMountDesktopApp,
-} from "./DesktopHostRequiredNotice";
+import { DesktopHostRequiredNotice } from "./DesktopHostRequiredNotice";
 
 // Renders the notice component under a specific bundled locale.
 async function renderNotice(locale: "zh-CN" | "en-US"): Promise<string> {
@@ -47,12 +43,5 @@ describe("DesktopHostRequiredNotice", () => {
     expect(enHtml).toContain("Pamu");
     expect(enHtml).toContain("Desktop App Required");
     expect(enHtml).toContain("bun run tauri dev");
-  });
-
-  test("gates desktop workbench mounting strictly on Tauri runtime detection", () => {
-    expect(shouldMountDesktopApp(() => true)).toBe(true);
-    expect(shouldMountDesktopApp(() => false)).toBe(false);
-    // In Bun test / plain browser runtime without Tauri globals, default detection returns false.
-    expect(shouldMountDesktopApp()).toBe(false);
   });
 });

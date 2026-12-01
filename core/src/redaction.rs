@@ -1,11 +1,177 @@
 //! Shared credential-redaction engine used by turn failure construction, offline diagnostic
-//! bundles, and desktop updater error sanitization.
+//! bundles, desktop host IPC error sanitization, and desktop updater error sanitization.
 //! Scrubs URL userinfo, URL query secrets, Bearer/Basic headers, standalone API keys/JWTs,
-//! sensitive key-value assignments, and transient instance secrets while honoring explicit
-//! LLM token-count/budget allowlist keys.
+//! sensitive key-value assignments, absolute filesystem paths, and transient instance secrets
+//! while honoring explicit LLM token-count/budget allowlist keys.
 
 /// Replacement marker substituted for redacted secret values.
 pub const REDACTED_MARKER: &str = "[REDACTED]";
+
+/// Replacement marker substituted for redacted absolute filesystem paths.
+pub const REDACTED_PATH_MARKER: &str = "[PATH]";
+
+/// Redacts absolute filesystem paths (Win32 extended-prefix, Windows drive-letter, UNC, and
+/// POSIX) so dynamic host error messages never expose raw filesystem locations while keeping
+/// surrounding prose, URLs, and relative fragments readable.
+pub fn redact_absolute_paths(input: &str) -> String {
+    if input.is_empty() {
+        return String::new();
+    }
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut cursor = 0usize;
+    while cursor < bytes.len() {
+        let prev = if cursor == 0 {
+            None
+        } else {
+            Some(bytes[cursor - 1])
+        };
+        if let Some(token_len) = match_absolute_path_at(&input[cursor..], prev) {
+            out.push_str(REDACTED_PATH_MARKER);
+            cursor += token_len;
+            continue;
+        }
+        let ch = input[cursor..].chars().next().expect("char at boundary");
+        out.push(ch);
+        cursor += ch.len_utf8();
+    }
+    out
+}
+
+/// Returns the byte length of an absolute filesystem path token starting at the beginning of
+/// `rest`, given the raw byte immediately before it, or `None` when this is not a path token.
+fn match_absolute_path_at(rest: &str, prev: Option<u8>) -> Option<usize> {
+    let bytes = rest.as_bytes();
+    match bytes[0] {
+        // POSIX absolute path (boundary rules also exclude URL path segments).
+        b'/' if is_posix_path_boundary(prev) => match_posix_path(rest),
+        // UNC share or Win32 extended-prefix path.
+        b'\\' if bytes.len() >= 2 && bytes[1] == b'\\' && is_unc_path_boundary(prev) => {
+            match_unc_path(rest)
+        }
+        // Windows drive-letter path; rejects `scheme://` separators so URLs never match.
+        letter
+            if letter.is_ascii_alphabetic()
+                && bytes.len() >= 4
+                && bytes[1] == b':'
+                && matches!(bytes[2], b'\\' | b'/')
+                && bytes[3] != b'\\'
+                && bytes[3] != b'/'
+                && is_path_byte(bytes[3])
+                && is_drive_path_boundary(prev) =>
+        {
+            consume_path_token(rest, 3)
+        }
+        _ => None,
+    }
+}
+
+/// Returns true when the preceding byte permits the start of a POSIX absolute path token.
+/// Excludes alphanumerics and URL syntax (`scheme:`, `//`, `?`, `&`, `=`) so links stay intact.
+fn is_posix_path_boundary(prev: Option<u8>) -> bool {
+    prev.is_none_or(|byte| {
+        !byte.is_ascii_alphanumeric() && !matches!(byte, b'/' | b':' | b'.' | b'?' | b'&' | b'=')
+    })
+}
+
+/// Returns true when the preceding byte permits the start of a UNC share path token.
+fn is_unc_path_boundary(prev: Option<u8>) -> bool {
+    prev.is_none_or(|byte| !byte.is_ascii_alphanumeric() && !matches!(byte, b'\\' | b':' | b'.'))
+}
+
+/// Returns true when the preceding byte permits the start of a Windows drive-letter path token.
+fn is_drive_path_boundary(prev: Option<u8>) -> bool {
+    prev.is_none_or(|byte| {
+        !byte.is_ascii_alphanumeric() && !matches!(byte, b'/' | b'\\' | b':' | b'.')
+    })
+}
+
+/// Matches a POSIX absolute path, requiring either a second segment or a reasonably long
+/// single segment so short prose fragments such as `/x` never match.
+fn match_posix_path(rest: &str) -> Option<usize> {
+    let bytes = rest.as_bytes();
+    if bytes
+        .get(1)
+        .is_none_or(|byte| !is_path_byte(*byte) || *byte == b'/')
+    {
+        return None;
+    }
+    let end = consume_path_token(rest, 1)?;
+    (end >= 4 || rest[1..end].contains('/')).then_some(end)
+}
+
+/// Matches a UNC path: `\\?\` extended prefixes dispatch onto their drive path, while plain
+/// `\\server\share` tokens require non-empty server and share segments.
+fn match_unc_path(rest: &str) -> Option<usize> {
+    if let Some(after_prefix) = rest.strip_prefix(r"\\?\") {
+        let bytes = after_prefix.as_bytes();
+        if bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && matches!(bytes[2], b'\\' | b'/')
+        {
+            return consume_path_token(rest, r"\\?\C:\".len());
+        }
+        return None;
+    }
+    let bytes = rest.as_bytes();
+    let mut idx = 2;
+    while idx < bytes.len() && bytes[idx] != b'\\' && bytes[idx] != b'/' && is_path_byte(bytes[idx])
+    {
+        idx += 1;
+    }
+    if idx == 2 || idx >= bytes.len() || bytes[idx] != b'\\' {
+        return None;
+    }
+    idx += 1;
+    let share_start = idx;
+    while idx < bytes.len() && bytes[idx] != b'\\' && bytes[idx] != b'/' && is_path_byte(bytes[idx])
+    {
+        idx += 1;
+    }
+    if idx == share_start {
+        return None;
+    }
+    consume_path_token(rest, idx)
+}
+
+/// Consumes the longest path-token run from `start`, joining interior single spaces so spaced
+/// Windows install paths stay fully covered, then trims trailing sentence punctuation.
+/// Returns the exclusive end offset relative to the token start, or `None` when empty.
+fn consume_path_token(text: &str, start: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut end = start;
+    while end < bytes.len() {
+        let byte = bytes[end];
+        if is_path_byte(byte) {
+            end += 1;
+            continue;
+        }
+        if byte == b' '
+            && end > start
+            && is_path_byte(bytes[end - 1])
+            && bytes.get(end + 1).is_some_and(|next| is_path_byte(*next))
+        {
+            end += 1;
+            continue;
+        }
+        break;
+    }
+    while end > start && matches!(bytes[end - 1], b'.' | b',' | b';' | b':' | b'!' | b'?') {
+        end -= 1;
+    }
+    (end > start).then_some(end)
+}
+
+/// Returns true for ASCII characters consumed inside a filesystem path token.
+/// Deliberately excludes quotes, brackets, whitespace, and punctuation terminators.
+fn is_path_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric()
+        || matches!(
+            byte,
+            b'\\' | b'/' | b'.' | b'_' | b'-' | b'~' | b'+' | b'@' | b'#' | b'%' | b'=' | b'$'
+        )
+}
 
 /// Redacts common credential patterns (URL userinfo, URL query secrets, Bearer/Basic headers, API keys, JWTs, and secret key-value pairs).
 pub fn redact_secrets(input: &str) -> String {
@@ -582,6 +748,59 @@ fn is_secret_token_byte(byte: u8) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Verifies Windows drive, UNC, extended-prefix, and POSIX absolute paths are replaced
+    /// with `[PATH]` while surrounding prose, URLs, and relative fragments stay readable.
+    #[test]
+    fn redacts_absolute_filesystem_paths_and_keeps_prose_and_urls_readable() {
+        // Windows drive-letter path with user profile prefix and spaces.
+        let installer = "探测安装状态失败：无法启动安装进程：程序 \"C:\\Program Files\\Vendor App\\claude.exe\" 无法启动（os error 2）";
+        let installer_redacted = redact_absolute_paths(installer);
+        assert!(installer_redacted.contains("探测安装状态失败"));
+        assert!(installer_redacted.contains("[PATH]"));
+        assert!(!installer_redacted.contains("C:\\"));
+        assert!(!installer_redacted.contains("Vendor App"));
+        assert!(!installer_redacted.contains("claude.exe"));
+
+        // Win32 extended prefix is redacted together with the drive path.
+        let extended = format!("读取 {} 失败", r"\\?\C:\Users\Alice\config.toml");
+        let extended_redacted = redact_absolute_paths(&extended);
+        assert!(!extended_redacted.contains("Alice"));
+        assert!(!extended_redacted.contains("C:\\Users"));
+        assert!(extended_redacted.contains("[PATH]"));
+
+        // UNC share paths are redacted.
+        let unc = r"cannot open \\FILESERVER\shared\secrets.txt for reading";
+        let unc_redacted = redact_absolute_paths(unc);
+        assert!(!unc_redacted.contains("FILESERVER"));
+        assert!(unc_redacted.contains("[PATH]"));
+
+        // POSIX absolute paths are redacted including single multi-segment tokens.
+        let posix = "找不到可执行的 claude：/Users/alice/.claude/local/claude";
+        let posix_redacted = redact_absolute_paths(posix);
+        assert!(posix_redacted.starts_with("找不到可执行的 claude："));
+        assert!(posix_redacted.contains("[PATH]"));
+        assert!(!posix_redacted.contains("alice"));
+
+        // POSIX paths remain redacted when followed by sentence punctuation.
+        let posix_trailing = "写入 /var/log/pamu/run.log 失败";
+        assert!(!redact_absolute_paths(posix_trailing).contains("/var/log"));
+
+        // URLs, relative fragments, times, and plain prose stay readable.
+        for readable in [
+            "登录地址 https://accounts.google.com/o/oauth2/auth?client_id=abc 已打开",
+            "请求被拒绝：https://api.example.com/v1/chat 返回 403",
+            "检测到 and/or 组合与 12:30 时间戳",
+            "单文件编辑保存超过 2 MiB 上限",
+            "找不到 Provider 实例：claude-work",
+        ] {
+            assert_eq!(
+                redact_absolute_paths(readable),
+                readable,
+                "readable text must stay unchanged: {readable}"
+            );
+        }
+    }
 
     /// Verifies URL credentials, Bearer/Basic headers, API keys, JWTs, and key-value secrets are redacted cleanly.
     #[test]

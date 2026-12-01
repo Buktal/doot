@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use pamu_adapter_support::process;
+use pamu_adapter_support::process::{self, CliProbeError};
 use pamu_provider_api::{ProviderDriverConfig, ProviderSettings};
 
 use pamu_adapter_acp::flavor::resolve_acp_entry;
@@ -51,7 +51,7 @@ pub fn candidate_search_dirs(
 }
 
 /// Resolves the `agy` executable across explicit overrides, `PATH`, and platform default directories.
-pub fn locate_agy(settings: &ProviderSettings) -> Result<PathBuf, String> {
+pub fn locate_agy(settings: &ProviderSettings) -> Result<PathBuf, CliProbeError> {
     let configured = configured_binary_path(settings);
     let home = current_home_dir();
     let local_app_data = process::local_app_data_dir();
@@ -76,7 +76,7 @@ pub fn locate_agy(settings: &ProviderSettings) -> Result<PathBuf, String> {
                 resolve_acp_entry,
             )
         })
-        .map_err(|_| "在 PATH 及默认安装目录中找不到 agy".to_string())
+        .map_err(|_| CliProbeError::other("在 PATH 及默认安装目录中找不到 agy"))
 }
 
 /// Returns the current user's home directory from `USERPROFILE` (Windows) or `HOME` (Unix).

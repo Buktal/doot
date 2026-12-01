@@ -16,7 +16,7 @@ use std::{path::PathBuf, time::Duration};
 use serde_json::{Value, json};
 use tokio::{sync::mpsc, time::timeout};
 
-use pamu_adapter_support::process::{self, JsonProcess};
+use pamu_adapter_support::process::{self, CliProbeError, JsonProcess};
 use pamu_provider_api::{
     ProviderAdapter, ProviderCapabilities, ProviderCatalog, ProviderCommand, ProviderDescription,
     ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus,
@@ -85,7 +85,7 @@ impl ProviderAdapter for CodexAdapter {
 }
 
 /// Resolves the Codex CLI executable from settings override, PATH, or standard install directories.
-pub(crate) fn locate(settings: &ProviderSettings) -> Result<PathBuf, String> {
+pub(crate) fn locate(settings: &ProviderSettings) -> Result<PathBuf, CliProbeError> {
     let configured = home::configured_binary_path(settings);
     let mut fallbacks = Vec::new();
     if let Some(dir) = process::local_app_data_dir() {

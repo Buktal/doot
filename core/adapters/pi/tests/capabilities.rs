@@ -107,6 +107,7 @@ async fn validates_launch_args_and_forwards_custom_args_and_env() {
         let probe_status = adapter.probe(bad_settings.clone()).await;
         match probe_status {
             ProviderStatus::Unavailable {
+                kind: _,
                 reason,
                 diagnostics,
             } => {

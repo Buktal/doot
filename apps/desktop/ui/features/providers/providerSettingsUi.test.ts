@@ -33,17 +33,16 @@ import {
 } from "@/agent/antigravityAuth";
 import {
   createDefaultBuiltinInstances,
-  DEFAULT_DESKTOP_SETTINGS,
   subscribeProviderAuthChanged,
 } from "@/agent/shell";
 import {
   createCommandFailure,
   createEventChannel,
   installTestTransports,
-  resetTestTransports,
 } from "@/agent/testing";
 import type { ShellTransport } from "@/agent/transport";
 import { useShellStore } from "@/features/shell/shellStore";
+import { resetShellStoreForTests } from "@/features/shell/testing";
 import { AddProviderInstanceDialogBody } from "./AddProviderInstanceDialog";
 import { DeleteProviderInstanceDialogBody } from "./DeleteProviderInstanceDialog";
 import { ProviderAuthSection } from "./ProviderAuthSection";
@@ -233,21 +232,6 @@ function createScopedInstanceCrudStub(): Partial<ShellTransport> {
   };
 }
 
-// Resets shellStore and per-test transport overrides cleanly between test cases.
-function resetState(): void {
-  resetTestTransports();
-  useShellStore.setState({
-    hydrated: true,
-    selectedSettingsInstanceId: "claude",
-    settings: {
-      ...DEFAULT_DESKTOP_SETTINGS,
-      providerInstances: createDefaultBuiltinInstances(),
-    },
-    errorKey: null,
-    errorMessage: null,
-  });
-}
-
 // Builds a ProviderInstanceState test fixture with configurable status and capabilities.
 function makeInstanceState(
   instance: ProviderInstanceConfig,
@@ -281,12 +265,12 @@ function makeInstanceState(
 }
 
 afterEach(() => {
-  resetState();
+  resetShellStoreForTests();
 });
 
 describe("AC #1 — Multi-Instance CRUD, Enable/Disable, Delete Confirmation & 64-Instance Cap", () => {
   test("creates built-in multi-account Claude, remote OpenCode, and generic ACP local command instances, edits, toggles, and deletes cleanly", async () => {
-    resetState();
+    resetShellStoreForTests();
     installTestTransports({ shell: createScopedInstanceCrudStub() });
     const store = useShellStore.getState();
 
@@ -424,7 +408,7 @@ describe("AC #1 — Multi-Instance CRUD, Enable/Disable, Delete Confirmation & 6
   });
 
   test("enforces exact 64-instance ceiling in store and AddProviderInstanceDialog", async () => {
-    resetState();
+    resetShellStoreForTests();
     installTestTransports({ shell: createScopedInstanceCrudStub() });
     const store = useShellStore.getState();
 
@@ -572,6 +556,7 @@ describe("AC #2 — One-Click Installer Lifecycle, Manual-Only Fallback, Diagnos
       readiness: deriveProviderReadiness({
         status: {
           status: "unavailable",
+          kind: "other",
           reason: "Claude SDK 需要 Node.js 24+",
           diagnostics: [
             {
@@ -652,6 +637,7 @@ describe("AC #2 — One-Click Installer Lifecycle, Manual-Only Fallback, Diagnos
       readiness: deriveProviderReadiness({
         status: {
           status: "unavailable",
+          kind: "other",
           reason: "OpenCode 1.x detected; upgrade to 2.x required",
           diagnostics: [
             {
@@ -851,7 +837,7 @@ describe("AC #2 — One-Click Installer Lifecycle, Manual-Only Fallback, Diagnos
 
 describe("AC #3 — Secret Redaction (Zero Plaintext Echo) & Honest Capability Matrix", () => {
   test("never echoes stored secrets in config form DOM and supports keep/set/clear updates via store", async () => {
-    resetState();
+    resetShellStoreForTests();
     installTestTransports({ shell: createScopedInstanceCrudStub() });
     const secretPlaintext = "SUPER_SECRET_PASSWORD_999";
     const envSecretPlaintext = "MY_PRIVATE_API_TOKEN_888";
@@ -995,7 +981,7 @@ describe("AC #3 — Secret Redaction (Zero Plaintext Echo) & Honest Capability M
   });
 
   test("persists unsaved Antigravity auth draft before Sign In / Refresh Models and aborts on save failure", async () => {
-    resetState();
+    resetShellStoreForTests();
     installTestTransports({ shell: createScopedInstanceCrudStub() });
     const agyInstance = createDefaultBuiltinInstances().antigravity;
     if (!agyInstance) throw new Error("expected default antigravity instance");

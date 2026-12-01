@@ -117,7 +117,7 @@ export function createThreadCommands(bridge: TauriBridge): ThreadCommands {
     // Safely stops any active turn, hard-deletes local records, and reclaims SQLite pages.
     deleteThread: (threadId) =>
       invoke<DeleteThreadResult>("agent_delete_thread", { threadId }),
-    // Exports one thread's complete history to Markdown or JSON via native Save dialog (or browser blob download in preview).
+    // Exports one thread's complete history to Markdown or JSON via the native Save dialog.
     exportThread: (params) =>
       invoke<ThreadExportResult>("agent_export_thread", {
         threadId: params.threadId,

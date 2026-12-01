@@ -115,6 +115,7 @@ export const COMMAND_FAILURE_CODES = [
   "terminal_invalid_shell",
   "terminal_spawn_failed",
   "diagnostic_bundle_failed",
+  "diagnostic_bundle_budget_too_small",
   "main_window_required",
   "invalid_settings",
   "settings_io_error",

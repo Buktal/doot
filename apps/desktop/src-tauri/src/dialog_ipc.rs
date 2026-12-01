@@ -140,7 +140,7 @@ fn file_path_to_string(path: FilePath) -> Option<String> {
 }
 
 crate::define_command_fragment!(
-    pub(crate) const COMMAND_FRAGMENT = "dialogs" => [
+    pub(crate) const COMMAND_FRAGMENT => [
         shell_pick_terminal_shell,
         shell_pick_provider_executable,
         shell_pick_workspace_directory,

@@ -9,7 +9,7 @@
 use pamu_agent_runtime::{
     CommandFailureCode, CommandFailureEnvelope, DiagnosticBundleError, RuntimeError,
     diagnostics::{self, stage},
-    redact_secrets,
+    redact_absolute_paths, redact_secrets,
 };
 use serde::{Serialize, Serializer};
 use tauri::{
@@ -88,7 +88,8 @@ impl HostCommandError {
         }
     }
 
-    /// Creates a host error logging a controlled static summary while scrubbing secrets from the fallback message.
+    /// Creates a host error logging a controlled static summary while scrubbing secrets and
+    /// absolute filesystem paths from the fallback message.
     pub(crate) fn host_with_message(
         code: CommandFailureCode,
         stage: &'static str,
@@ -96,7 +97,7 @@ impl HostCommandError {
         message: impl Into<String>,
     ) -> Self {
         let error_id = diagnostics::failure(stage, log_summary);
-        let scrubbed = redact_secrets(&message.into());
+        let scrubbed = redact_absolute_paths(&redact_secrets(&message.into()));
         Self {
             error_id,
             code,
@@ -124,22 +125,16 @@ impl HostCommandError {
     pub(crate) fn envelope(&self) -> CommandFailureEnvelope {
         CommandFailureEnvelope {
             code: self.code,
-            error_id: Some(self.error_id.to_string()),
+            error_id: self.error_id.to_string(),
             message: self.message.clone(),
         }
     }
 }
 
 impl From<RuntimeError> for HostCommandError {
-    /// Logs the runtime error's controlled summary and uses it as the sanitized fallback message.
+    /// Logs the runtime error's controlled summary under `stage::RUNTIME` with its stable failure code.
     fn from(error: RuntimeError) -> Self {
-        let summary = error.summary();
-        let error_id = diagnostics::failure(stage::RUNTIME, summary);
-        Self {
-            error_id,
-            code: error.code(),
-            message: summary.to_string(),
-        }
+        Self::host(error.code(), stage::RUNTIME, error.summary())
     }
 }
 
@@ -166,8 +161,6 @@ impl Serialize for HostCommandError {
 
 /// Descriptor for one domain module's self-owned IPC command registration fragment.
 pub(crate) struct CommandFragment {
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) domain: &'static str,
     pub(crate) names: &'static [&'static str],
     pub(crate) dispatch: fn(Invoke<Wry>) -> bool,
 }
@@ -209,10 +202,9 @@ pub(crate) fn build_invoke_handler(
 /// Declares a domain module's `COMMAND_FRAGMENT` constant owning its command names and Tauri dispatch closure.
 #[macro_export]
 macro_rules! define_command_fragment {
-    ($vis:vis const $ident:ident = $domain:literal => [$($cmd:ident),* $(,)?]) => {
+    ($vis:vis const $ident:ident => [$($cmd:ident),* $(,)?]) => {
         $vis const $ident: $crate::command_entry::CommandFragment =
             $crate::command_entry::CommandFragment {
-                domain: $domain,
                 names: &[$(stringify!($cmd)),*],
                 dispatch: tauri::generate_handler![$($cmd),*],
             };
@@ -324,7 +316,7 @@ mod tests {
 
             let decoded: CommandFailureEnvelope = serde_json::from_value(wire).unwrap();
             assert_eq!(decoded.code, CommandFailureCode::MainWindowRequired);
-            assert_eq!(decoded.error_id, Some(error.error_id().to_string()));
+            assert_eq!(decoded.error_id, error.error_id().to_string());
             assert_eq!(decoded.message, MAIN_WINDOW_REQUIRED_MESSAGE);
 
             let logged = find_logged_failure(error.error_id())
@@ -415,7 +407,7 @@ mod tests {
 
         let diag_err = HostCommandError::from(DiagnosticBundleError::BudgetTooSmall);
         let diag_wire = serde_json::to_value(&diag_err).unwrap();
-        assert_eq!(diag_wire["code"], "diagnostic_bundle_failed");
+        assert_eq!(diag_wire["code"], "diagnostic_bundle_budget_too_small");
         let logged_diag = find_logged_failure(diag_err.error_id()).expect("diag logged");
         assert_eq!(logged_diag.stage.as_deref(), Some(stage::DIAGNOSTICS));
 
@@ -439,6 +431,73 @@ mod tests {
         assert_eq!(logged_ctx.summary, "Provider 认证失败");
     }
 
+    /// Verifies `host_with_message` scrubbing of realistic installer and Antigravity resolver
+    /// messages proves no unredacted dynamic filesystem paths or credentials reach the envelope,
+    /// while static log summaries and non-path identifiers stay readable.
+    #[test]
+    fn dynamic_host_messages_never_leak_raw_paths_or_credentials() {
+        let _ = diagnostic_capture();
+
+        // Installer status probe failure carrying a spaced Windows executable path.
+        let installer_err = HostCommandError::host_with_message(
+            CommandFailureCode::ProviderInstallFailed,
+            stage::PROVIDER,
+            "探测 Provider 安装状态失败",
+            format!(
+                "探测安装状态失败：无法启动安装进程：程序 \"{}\" 无法启动（os error 2）",
+                r"C:\Users\Alice\AppData\Local\Programs\Vendor App\claude.exe"
+            ),
+        );
+        let installer_wire = serde_json::to_value(&installer_err).unwrap();
+        let installer_message = installer_wire["message"].as_str().unwrap();
+        assert!(installer_message.contains("探测安装状态失败"));
+        assert!(!installer_message.contains("Alice"));
+        assert!(!installer_message.contains("C:\\"));
+        assert!(!installer_message.contains("claude.exe"));
+        assert!(!installer_message.contains("Vendor App"));
+
+        // Antigravity resolver / adapter message carrying a POSIX configured executable path.
+        let posix_err = HostCommandError::host_with_message(
+            CommandFailureCode::ProviderAuthFailed,
+            stage::PROVIDER,
+            "Antigravity 实例解析失败",
+            "找不到可执行的 agy：/Users/alice/.local/bin/agy（权限不足）",
+        );
+        let posix_wire = serde_json::to_value(&posix_err).unwrap();
+        let posix_message = posix_wire["message"].as_str().unwrap();
+        assert!(posix_message.contains("[PATH]"));
+        assert!(!posix_message.contains("alice"));
+        assert!(!posix_message.contains(".local/bin"));
+
+        // Auth rejection carrying both a bearer credential and a request URL that must stay readable.
+        let auth_err = HostCommandError::host_with_message(
+            CommandFailureCode::ProviderAuthFailed,
+            stage::PROVIDER,
+            "Provider 认证失败",
+            "请求被拒绝：Authorization: Bearer sk-live-supersecret9876543210 at https://api.example.com/v1/chat",
+        );
+        let auth_wire = serde_json::to_value(&auth_err).unwrap();
+        let auth_message = auth_wire["message"].as_str().unwrap();
+        assert!(!auth_message.contains("sk-live-supersecret9876543210"));
+        assert!(
+            auth_message.contains("https://api.example.com/v1/chat"),
+            "URL must stay readable: {auth_message}"
+        );
+
+        // Non-path instance identifiers stay readable in resolver failures.
+        let resolver_err = HostCommandError::host_with_message(
+            CommandFailureCode::ProviderInstanceNotFound,
+            stage::PROVIDER,
+            "Antigravity 实例解析失败",
+            "找不到 Provider 实例：claude-work",
+        );
+        let resolver_wire = serde_json::to_value(&resolver_err).unwrap();
+        assert_eq!(
+            resolver_wire["message"].as_str().unwrap(),
+            "找不到 Provider 实例：claude-work"
+        );
+    }
+
     /// Verifies modular command fragment lookup routes known commands to their owning domain and rejects unknown names.
     #[test]
     fn resolves_command_fragments_by_command_name() {
@@ -447,25 +506,23 @@ mod tests {
         }
 
         const ALPHA: CommandFragment = CommandFragment {
-            domain: "alpha",
             names: &["alpha_one", "alpha_two"],
             dispatch: noop_dispatch,
         };
         const BETA: CommandFragment = CommandFragment {
-            domain: "beta",
             names: &["beta_one"],
             dispatch: noop_dispatch,
         };
         let fragments = [&ALPHA, &BETA];
 
-        assert_eq!(
-            resolve_fragment(&fragments, "alpha_two").map(|f| f.domain),
-            Some("alpha")
-        );
-        assert_eq!(
-            resolve_fragment(&fragments, "beta_one").map(|f| f.domain),
-            Some("beta")
-        );
+        assert!(std::ptr::eq(
+            resolve_fragment(&fragments, "alpha_two").unwrap(),
+            &ALPHA
+        ));
+        assert!(std::ptr::eq(
+            resolve_fragment(&fragments, "beta_one").unwrap(),
+            &BETA
+        ));
         assert!(resolve_fragment(&fragments, "unknown_cmd").is_none());
     }
 }

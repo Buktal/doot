@@ -17,29 +17,15 @@ import {
   createDefaultBuiltinInstances,
   DEFAULT_DESKTOP_SETTINGS,
 } from "@/agent/shell";
-import { installTestTransports, resetTestTransports } from "@/agent/testing";
+import { installTestTransports } from "@/agent/testing";
 import { compileCreateInstanceInput } from "@/features/providers/providerFormModel";
 import { useShellStore } from "@/features/shell/shellStore";
+import { resetShellStoreForTests } from "@/features/shell/testing";
 import { ThreadComposerArea } from "./ThreadComposerArea";
 import {
   resolveThreadComposerCapabilities,
   resolveThreadExecutionInstanceId,
 } from "./ThreadView";
-
-// Resets per-test transport overrides and shellStore settings cleanly between tests.
-function resetStore(): void {
-  resetTestTransports();
-  useShellStore.setState({
-    hydrated: true,
-    selectedSettingsInstanceId: "claude",
-    settings: {
-      ...DEFAULT_DESKTOP_SETTINGS,
-      providerInstances: createDefaultBuiltinInstances(),
-    },
-    errorKey: null,
-    errorMessage: null,
-  });
-}
 
 function makeThread(overrides: Partial<Thread>): Thread {
   return {
@@ -72,12 +58,12 @@ function makeThread(overrides: Partial<Thread>): Thread {
 }
 
 afterEach(() => {
-  resetStore();
+  resetShellStoreForTests();
 });
 
 describe("Thread instance-bound execution defaults & pre-connect capability fallback", () => {
   test("persists thread execution defaults onto the bound instanceId (secondary built-in & Generic ACP) without overwriting default built-ins", async () => {
-    resetStore();
+    resetShellStoreForTests();
     let persisted: DesktopSettings = {
       ...DEFAULT_DESKTOP_SETTINGS,
       providerInstances: createDefaultBuiltinInstances(),

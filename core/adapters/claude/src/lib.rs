@@ -17,7 +17,7 @@ use tokio::{
     time::{Instant, sleep_until, timeout},
 };
 
-use pamu_adapter_support::process::{self, JsonProcess};
+use pamu_adapter_support::process::{self, CliProbeError, JsonProcess};
 use pamu_provider_api::{
     ProviderAdapter, ProviderCapabilities, ProviderCatalog, ProviderCommand, ProviderDescription,
     ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus,
@@ -147,7 +147,7 @@ async fn run_catalog_probe(
 }
 
 /// Resolves the Claude CLI executable path from typed config, fallback `executable_path`, `PATH`, or `~/.local/bin`.
-pub(crate) fn resolve_claude_binary(settings: &ProviderSettings) -> Result<PathBuf, String> {
+pub(crate) fn resolve_claude_binary(settings: &ProviderSettings) -> Result<PathBuf, CliProbeError> {
     let configured = env::configured_binary_path(settings);
     let fallbacks: Vec<PathBuf> = process::local_bin_dir().into_iter().collect();
     process::resolve_executable_with_fallbacks(
@@ -159,7 +159,7 @@ pub(crate) fn resolve_claude_binary(settings: &ProviderSettings) -> Result<PathB
 }
 
 /// Resolves system Node.js and verifies it meets the Node 24+ minimum required by the Claude Agent SDK.
-pub(crate) async fn resolve_node_runtime() -> Result<(PathBuf, String), String> {
+pub(crate) async fn resolve_node_runtime() -> Result<(PathBuf, String), CliProbeError> {
     let node = process::resolve_executable("node", None, process::native_entry)?;
     let version = process::read_version(process::command(&node), "Node.js").await?;
     let major = version
@@ -168,9 +168,9 @@ pub(crate) async fn resolve_node_runtime() -> Result<(PathBuf, String), String> 
         .next()
         .and_then(|s| s.parse::<u64>().ok());
     if !major.is_some_and(|major| major >= 24) {
-        return Err(format!(
+        return Err(CliProbeError::other(format!(
             "Claude SDK 需要 Node.js 24 或更新的版本，当前为 {version}"
-        ));
+        )));
     }
     Ok((node, version))
 }

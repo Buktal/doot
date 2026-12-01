@@ -94,6 +94,7 @@ pub enum CommandFailureCode {
 
     // Diagnostic bundle and desktop host failures.
     DiagnosticBundleFailed,
+    DiagnosticBundleBudgetTooSmall,
     MainWindowRequired,
     InvalidSettings,
     SettingsIoError,
@@ -104,6 +105,7 @@ pub enum CommandFailureCode {
     SubscriptionStateUnavailable,
     UpdaterUnavailable,
     HostCommandFailed,
+    // Produced only by the frontend decoder when wrapping non-envelope rejections; the backend never emits it.
     UnknownFailure,
 }
 
@@ -174,6 +176,7 @@ impl CommandFailureCode {
         Self::TerminalInvalidShell,
         Self::TerminalSpawnFailed,
         Self::DiagnosticBundleFailed,
+        Self::DiagnosticBundleBudgetTooSmall,
         Self::MainWindowRequired,
         Self::InvalidSettings,
         Self::SettingsIoError,
@@ -254,6 +257,7 @@ impl CommandFailureCode {
             Self::TerminalInvalidShell => "terminal_invalid_shell",
             Self::TerminalSpawnFailed => "terminal_spawn_failed",
             Self::DiagnosticBundleFailed => "diagnostic_bundle_failed",
+            Self::DiagnosticBundleBudgetTooSmall => "diagnostic_bundle_budget_too_small",
             Self::MainWindowRequired => "main_window_required",
             Self::InvalidSettings => "invalid_settings",
             Self::SettingsIoError => "settings_io_error",
@@ -270,12 +274,13 @@ impl CommandFailureCode {
 }
 
 /// Structured wire payload serialized by the desktop host for every rejected IPC command.
-/// Carries a stable `CommandFailureCode`, optional `Pamu 错误编号` (`errorId`), and sanitized fallback text.
+/// Always carries a stable `CommandFailureCode`, the correlated `Pamu 错误编号` (`errorId`),
+/// and sanitized fallback text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = HOST_CONTRACTS_FILE)]
 pub struct CommandFailureEnvelope {
     pub code: CommandFailureCode,
-    pub error_id: Option<String>,
+    pub error_id: String,
     pub message: String,
 }

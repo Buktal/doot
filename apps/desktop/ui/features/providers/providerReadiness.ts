@@ -9,6 +9,7 @@ import type {
   ProviderDiagnosticItem,
   ProviderInstanceConfig,
   ProviderStatus,
+  ProviderUnavailableKind,
 } from "@pamu/contracts";
 import { normalizePathInput } from "@/agent/shell";
 
@@ -55,9 +56,10 @@ export const CHECKING_READINESS: ProviderReadiness = {
   negotiatedCapabilities: null,
 };
 
-// Classifies an Unavailable failure reason + diagnostics into missing CLI, invalid path, or prerequisite failure.
+// Classifies a structured Unavailable probe outcome + diagnostics into missing CLI, invalid
+// custom path, or prerequisite failure, branching solely on the Rust-exported unavailability kind.
 function classifyUnavailableKind(
-  reason: string,
+  kind: ProviderUnavailableKind,
   hasCustomPath: boolean,
   diagnostics: readonly ProviderDiagnosticItem[],
 ): "cli-missing" | "path-invalid" | "cli-unavailable" {
@@ -74,20 +76,16 @@ function classifyUnavailableKind(
   if (codes.has("claude_cli_missing") || codes.has("cli_missing")) {
     return hasCustomPath ? "path-invalid" : "cli-missing";
   }
-  if (
-    reason.includes("找不到可执行的") ||
-    reason.toLowerCase().includes("executable not found at")
-  ) {
-    return "path-invalid";
+  switch (kind) {
+    case "executableNotFound":
+      return "path-invalid";
+    case "notOnPath":
+      return "cli-missing";
+    case "launchFailed":
+      return hasCustomPath ? "path-invalid" : "cli-unavailable";
+    case "other":
+      return "cli-unavailable";
   }
-  if (
-    reason.includes("在 PATH 中找不到") ||
-    reason.toLowerCase().includes("not found on path")
-  ) {
-    return "cli-missing";
-  }
-  if (hasCustomPath && reason.includes("无法启动")) return "path-invalid";
-  return "cli-unavailable";
 }
 
 // Classifies one provider instance probe snapshot into an explicit, UI-ready state model.
@@ -105,19 +103,28 @@ export function deriveProviderReadiness(input: {
   }
 
   if (probeError) {
+    // Transport-level probe command failures carry structured `CommandFailureCode`s unrelated
+    // to CLI readiness, so they always classify as generic unavailability; the message stays
+    // as display text only.
     return {
       ...CHECKING_READINESS,
-      kind: classifyUnavailableKind(probeError, hasCustomPath, []),
+      kind: "cli-unavailable",
       errorReason: probeError,
     };
   }
 
   if (!status || status.status === "unavailable") {
-    const reason = status?.reason ?? "";
+    const reason = status?.status === "unavailable" ? status.reason : "";
+    const unavailableKind =
+      status?.status === "unavailable" ? status.kind : "other";
     const diagnostics = status?.diagnostics ?? [];
     return {
       ...CHECKING_READINESS,
-      kind: classifyUnavailableKind(reason, hasCustomPath, diagnostics),
+      kind: classifyUnavailableKind(
+        unavailableKind,
+        hasCustomPath,
+        diagnostics,
+      ),
       errorReason: reason || null,
       diagnostics,
     };

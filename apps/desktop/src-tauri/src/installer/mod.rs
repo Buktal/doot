@@ -330,7 +330,7 @@ pub fn get_provider_install_status(
 }
 
 crate::define_command_fragment!(
-    pub(crate) const COMMAND_FRAGMENT = "installer" => [
+    pub(crate) const COMMAND_FRAGMENT => [
         inspect_provider_install_plan,
         start_provider_install,
         start_provider_upgrade,

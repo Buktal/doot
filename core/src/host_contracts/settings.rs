@@ -144,9 +144,6 @@ pub struct DesktopSettingsPatch {
     pub provider_defaults: Option<ProviderDefaultsPatch>,
     #[serde(default)]
     #[ts(optional)]
-    pub default_provider: Option<String>,
-    #[serde(default)]
-    #[ts(optional)]
     pub default_provider_instance_id: Option<String>,
     #[serde(default)]
     #[ts(optional)]

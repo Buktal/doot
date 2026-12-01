@@ -6,7 +6,7 @@ use std::{path::Path, process::Stdio, time::Duration};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
-use pamu_adapter_support::process::{self, JsonProcess};
+use pamu_adapter_support::process::{self, CliProbeError, JsonProcess};
 use pamu_provider_api::{ProviderAuthStatus, ProviderSettings, ProviderStatus};
 
 use crate::{
@@ -27,7 +27,7 @@ pub(crate) async fn run_probe(settings: ProviderSettings) -> ProviderStatus {
         let mut command = process::cli_command(&path)?;
         home::apply_codex_env(&mut command, &settings, &resolved_home);
         let version = process::read_version(command, "Codex").await?;
-        Ok::<_, String>((path, version))
+        Ok::<_, CliProbeError>((path, version))
     }
     .await;
 
@@ -44,8 +44,9 @@ pub(crate) async fn run_probe(settings: ProviderSettings) -> ProviderStatus {
                 capabilities: None,
             }
         }
-        Err(reason) => ProviderStatus::Unavailable {
-            reason,
+        Err(error) => ProviderStatus::Unavailable {
+            kind: error.kind,
+            reason: error.message,
             diagnostics,
         },
     }

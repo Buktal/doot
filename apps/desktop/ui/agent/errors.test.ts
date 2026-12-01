@@ -34,6 +34,10 @@ describe("CommandFailure single-point decoder and type guards", () => {
     expect(isCommandFailureEnvelope({ code: "bogus", message: "x" })).toBe(
       false,
     );
+    // The host always assigns an Error ID, so envelope payloads require it.
+    expect(
+      isCommandFailureEnvelope({ code: "terminal_not_found", message: "x" }),
+    ).toBe(false);
 
     const decoded = decodeCommandFailure(rawEnvelope);
     expect(isCommandFailure(decoded)).toBe(true);

@@ -15,10 +15,11 @@ use agent_client_protocol::{
 };
 use tokio::time::timeout;
 
-use pamu_adapter_support::process;
+use pamu_adapter_support::process::{self, CliProbeError};
 use pamu_provider_api::{
     AcpSourceKind, PermissionMode, ProviderAuthStatus, ProviderCapabilities, ProviderCatalog,
     ProviderDriverConfig, ProviderFuture, ProviderSettings, ProviderStatus,
+    ProviderUnavailableKind,
 };
 
 use crate::{HANDSHAKE, transport};
@@ -52,7 +53,10 @@ pub trait AcpFlavor: Send + Sync {
     fn baseline_capabilities(&self) -> ProviderCapabilities;
 
     /// Resolves the concrete executable, literal argument vector, and process environment for `settings`.
-    fn resolve_command(&self, settings: &ProviderSettings) -> Result<ResolvedAcpCommand, String>;
+    fn resolve_command(
+        &self,
+        settings: &ProviderSettings,
+    ) -> Result<ResolvedAcpCommand, CliProbeError>;
 
     /// Probes availability, version, auth status, and optional negotiated capabilities for `settings`.
     fn probe(&self, settings: ProviderSettings) -> ProviderFuture<ProviderStatus>;
@@ -128,7 +132,7 @@ pub fn resolve_acp_entry(path: &Path) -> Option<PathBuf> {
 }
 
 /// Resolves a custom command string that may be either a file path or a bare command name in `PATH`.
-pub(crate) fn resolve_local_command_path(raw: &str) -> Result<PathBuf, String> {
+pub(crate) fn resolve_local_command_path(raw: &str) -> Result<PathBuf, CliProbeError> {
     let cleaned = process::sanitize_configured_path(Some(Path::new(raw)))
         .ok_or_else(|| "请填写有效的本地 ACP 可执行命令路径".to_string())?;
     let looks_like_path = cleaned.is_absolute()
@@ -136,8 +140,10 @@ pub(crate) fn resolve_local_command_path(raw: &str) -> Result<PathBuf, String> {
         || raw.contains('/')
         || raw.contains('\\');
     if looks_like_path {
-        return resolve_acp_entry(&cleaned)
-            .ok_or_else(|| format!("找不到可执行的 ACP 命令：{}", cleaned.display()));
+        return resolve_acp_entry(&cleaned).ok_or_else(|| CliProbeError {
+            kind: ProviderUnavailableKind::ExecutableNotFound,
+            message: format!("找不到可执行的 ACP 命令：{}", cleaned.display()),
+        });
     }
     let fallbacks: Vec<PathBuf> = process::local_bin_dir().into_iter().collect();
     let name = cleaned
@@ -204,7 +210,10 @@ impl AcpFlavor for GenericLocalFlavor {
     }
 
     /// Resolves the configured local command path, literal arguments, and custom environment.
-    fn resolve_command(&self, settings: &ProviderSettings) -> Result<ResolvedAcpCommand, String> {
+    fn resolve_command(
+        &self,
+        settings: &ProviderSettings,
+    ) -> Result<ResolvedAcpCommand, CliProbeError> {
         let (command_str, args) = match &settings.driver_config {
             Some(ProviderDriverConfig::Acp(cfg)) => {
                 if cfg.source == AcpSourceKind::Registry {
@@ -261,7 +270,7 @@ impl AcpFlavor for GenericLocalFlavor {
         Box::pin(async move {
             let resolved = match resolved {
                 Ok(cmd) => cmd,
-                Err(reason) => return ProviderStatus::unavailable(reason),
+                Err(error) => return ProviderStatus::unavailable_kind(error.kind, error.message),
             };
             match probe_via_initialize(&resolved, baseline).await {
                 Ok((version, capabilities)) => ProviderStatus::Available {

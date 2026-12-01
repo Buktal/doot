@@ -462,7 +462,7 @@ pub fn shell_startup_recovery(main: MainWindow) -> HostResult<Vec<ReconciledTurn
 }
 
 crate::define_command_fragment!(
-    pub(crate) const COMMAND_FRAGMENT = "exit" => [
+    pub(crate) const COMMAND_FRAGMENT => [
         shell_request_exit,
         shell_cancel_exit,
         shell_confirm_exit,

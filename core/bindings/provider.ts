@@ -179,7 +179,13 @@ export type ProviderSettings = { provider: string, instanceId?: string | null, e
  * Probe result separating CLI executable availability from account login status.
  * Only `Available` carries version, resolved path, independent auth state, and optional negotiated capabilities.
  */
-export type ProviderStatus = { "status": "available", version: string, executablePath: string | null, auth: ProviderAuthStatus, diagnostics?: Array<ProviderDiagnosticItem> | null, capabilities?: ProviderCapabilities | null, } | { "status": "unavailable", reason: string, diagnostics?: Array<ProviderDiagnosticItem> | null, };
+export type ProviderStatus = { "status": "available", version: string, executablePath: string | null, auth: ProviderAuthStatus, diagnostics?: Array<ProviderDiagnosticItem> | null, capabilities?: ProviderCapabilities | null, } | { "status": "unavailable", kind: ProviderUnavailableKind, reason: string, diagnostics?: Array<ProviderDiagnosticItem> | null, };
+
+/**
+ * Structured classification of an `Unavailable` provider probe outcome, produced where the
+ * failure message is formatted so the frontend branches on machine data instead of matching display text.
+ */
+export type ProviderUnavailableKind = "executableNotFound" | "notOnPath" | "launchFailed" | "other";
 
 export type Question = { id: string, prompt: string, options: Array<InteractionOption>, multiple: boolean, allowsText: boolean, sensitive: boolean, };
 

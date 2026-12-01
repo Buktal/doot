@@ -11,7 +11,7 @@ use std::{
 use serde_json::Value;
 use tokio::time::timeout;
 
-use pamu_adapter_support::process;
+use pamu_adapter_support::process::{self, CliProbeError};
 use pamu_provider_api::{
     ProviderAuthStatus, ProviderDiagnosticItem, ProviderDiagnosticSeverity, ProviderSettings,
     ProviderStatus,
@@ -24,7 +24,7 @@ const AUTH_STATUS_TIMEOUT: Duration = Duration::from_secs(6);
 /// Probes system Node.js, bundled SDK bridge, Claude CLI binary, and isolated account auth status independently.
 pub(crate) async fn run_probe(bridge: &Path, settings: ProviderSettings) -> ProviderStatus {
     let mut diagnostics = Vec::with_capacity(3);
-    let mut first_error: Option<String> = None;
+    let mut first_error: Option<CliProbeError> = None;
 
     // 1. Check system Node.js (>= 24.0.0) independently.
     let node_path = match resolve_node_runtime().await {
@@ -37,15 +37,15 @@ pub(crate) async fn run_probe(bridge: &Path, settings: ProviderSettings) -> Prov
             });
             Some(path)
         }
-        Err(reason) => {
+        Err(error) => {
             diagnostics.push(ProviderDiagnosticItem {
                 code: "claude_node".into(),
                 severity: ProviderDiagnosticSeverity::Error,
-                summary: reason.clone(),
+                summary: error.message.clone(),
                 detail: Some("请安装 Node.js 24 或更新版本并确保 `node` 在 PATH 中可用".into()),
             });
             if first_error.is_none() {
-                first_error = Some(reason);
+                first_error = Some(error);
             }
             None
         }
@@ -69,7 +69,7 @@ pub(crate) async fn run_probe(bridge: &Path, settings: ProviderSettings) -> Prov
                 detail: Some(bridge.to_string_lossy().into_owned()),
             });
             if first_error.is_none() {
-                first_error = Some(reason);
+                first_error = Some(CliProbeError::other(reason));
             }
         }
     }
@@ -86,23 +86,24 @@ pub(crate) async fn run_probe(bridge: &Path, settings: ProviderSettings) -> Prov
             });
             Some((claude_path, version))
         }
-        Err(reason) => {
+        Err(error) => {
             diagnostics.push(ProviderDiagnosticItem {
                 code: "claude_cli".into(),
                 severity: ProviderDiagnosticSeverity::Error,
-                summary: reason.clone(),
+                summary: error.message.clone(),
                 detail: None,
             });
             if first_error.is_none() {
-                first_error = Some(reason);
+                first_error = Some(error);
             }
             None
         }
     };
 
-    if let Some(reason) = first_error {
+    if let Some(error) = first_error {
         return ProviderStatus::Unavailable {
-            reason,
+            kind: error.kind,
+            reason: error.message,
             diagnostics: Some(diagnostics),
         };
     }
@@ -122,9 +123,9 @@ pub(crate) async fn run_probe(bridge: &Path, settings: ProviderSettings) -> Prov
 async fn probe_claude_cli(
     node_path: Option<&Path>,
     settings: &ProviderSettings,
-) -> Result<(PathBuf, String), String> {
+) -> Result<(PathBuf, String), CliProbeError> {
     let claude = resolve_claude_binary(settings)?;
-    let mut command = build_claude_command(&claude, node_path)?;
+    let mut command = build_claude_command(&claude, node_path).map_err(CliProbeError::other)?;
     env::apply_claude_env(&mut command, settings);
     let version = process::read_version(command, "Claude Code").await?;
     Ok((claude, version))

@@ -22,7 +22,7 @@ use uuid::Uuid;
 use pamu_adapter_support::process::{self, ManagedChild};
 use pamu_provider_api::{
     ProviderDiagnosticItem, ProviderDiagnosticSeverity, ProviderDriverConfig, ProviderSettings,
-    util::encode_base64,
+    ProviderUnavailableKind, util::encode_base64,
 };
 
 /// Diagnostic code emitted whenever a local CLI or remote server reports OpenCode 1.x.
@@ -57,6 +57,7 @@ pub(crate) struct LocalServer {
 /// Structured probe failure distinguishing OpenCode 1.x rejection from generic transport or auth errors.
 #[derive(Clone, Debug)]
 pub(crate) struct ProbeError {
+    pub(crate) kind: ProviderUnavailableKind,
     pub(crate) message: String,
     pub(crate) diagnostics: Option<Vec<ProviderDiagnosticItem>>,
 }
@@ -65,7 +66,17 @@ impl ProbeError {
     /// Builds a generic controlled probe error without extra structured diagnostics.
     pub(crate) fn message(text: impl Into<String>) -> Self {
         Self {
+            kind: ProviderUnavailableKind::Other,
             message: text.into(),
+            diagnostics: None,
+        }
+    }
+
+    /// Builds a probe error preserving the structured unavailability kind of a typed CLI failure.
+    pub(crate) fn from_cli_error(error: process::CliProbeError) -> Self {
+        Self {
+            kind: error.kind,
+            message: error.message,
             diagnostics: None,
         }
     }
@@ -90,6 +101,7 @@ impl ProbeError {
             )
         };
         Self {
+            kind: ProviderUnavailableKind::Other,
             message: message.clone(),
             diagnostics: Some(vec![ProviderDiagnosticItem {
                 code: LEGACY_V1_DIAGNOSTIC_CODE.into(),
@@ -382,7 +394,7 @@ pub(crate) fn effective_binary_path(settings: &ProviderSettings) -> Option<PathB
 }
 
 /// Resolves the OpenCode CLI executable from instance overrides, `PATH`, or standard install locations.
-pub(crate) fn locate(settings: &ProviderSettings) -> Result<PathBuf, String> {
+pub(crate) fn locate(settings: &ProviderSettings) -> Result<PathBuf, process::CliProbeError> {
     let configured = effective_binary_path(settings);
     let mut fallbacks = Vec::new();
     if let Some(dir) = opencode_native_bin_dir() {
@@ -412,12 +424,12 @@ pub(crate) fn locate(settings: &ProviderSettings) -> Result<PathBuf, String> {
 pub(crate) async fn probe_local_cli(
     settings: &ProviderSettings,
 ) -> Result<(PathBuf, String), ProbeError> {
-    let path = locate(settings).map_err(ProbeError::message)?;
+    let path = locate(settings).map_err(ProbeError::from_cli_error)?;
     let mut command = process::cli_command(&path).map_err(ProbeError::message)?;
     apply_instance_env(&mut command, &settings.runtime.environment);
     let version = process::read_version(command, "OpenCode")
         .await
-        .map_err(ProbeError::message)?;
+        .map_err(ProbeError::from_cli_error)?;
     let validated = validate_v2_semver(&version, false)?;
     Ok((path, validated))
 }

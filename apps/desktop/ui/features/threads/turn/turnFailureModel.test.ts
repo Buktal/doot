@@ -31,7 +31,7 @@ function makeTurn(overrides: Partial<Turn> = {}): Turn {
 }
 
 describe("turnFailureModel", () => {
-  test("resolves structured failure details and synthesizes a safe fallback for legacy failed turns", () => {
+  test("resolves structured failure details and synthesizes a safe fallback for failed turns without one", () => {
     const detail: FailureDetail = {
       category: "rate_limit",
       code: "429",
@@ -46,7 +46,8 @@ describe("turnFailureModel", () => {
       resolveTurnFailure(makeTurn({ status: "failed", failure: detail })),
     ).toEqual(detail);
 
-    const legacy = resolveTurnFailure(
+    // Persisted error text is parsed only in Rust; the frontend keeps it as raw detail under the turn id.
+    const fallback = resolveTurnFailure(
       makeTurn({
         id: "legacy-1",
         status: "failed",
@@ -55,10 +56,20 @@ describe("turnFailureModel", () => {
         failure: null,
       }),
     );
-    expect(legacy).not.toBeNull();
-    expect(legacy?.summary).toBe("Provider exited unexpectedly");
-    expect(legacy?.errorId).toBe("12345678-1234-1234-1234-1234567890ab");
-    expect(legacy?.category).toBe("unknown");
+    expect(fallback).toEqual({
+      category: "unknown",
+      code: null,
+      summary: "",
+      errorId: "legacy-1",
+      retryable: true,
+      rawDetail:
+        "Provider exited unexpectedly\n错误编号：12345678-1234-1234-1234-1234567890ab",
+      rawDetailTruncated: false,
+    });
+
+    expect(
+      resolveTurnFailure(makeTurn({ id: "silent-1", status: "failed" })),
+    ).toMatchObject({ summary: "", rawDetail: null, errorId: "silent-1" });
 
     expect(resolveTurnFailure(makeTurn({ status: "completed" }))).toBeNull();
   });

@@ -15,7 +15,12 @@ export interface TauriChannel<T> {
   onmessage: (response: T) => void;
 }
 
-/** Drag-and-drop event envelope matching `@tauri-apps/api/window`'s `onDragDropEvent`. */
+/**
+ * Drag-and-drop event envelope mirroring the payload delivered by `@tauri-apps/api/window`'s
+ * `Window.onDragDropEvent` (upstream `DragDropEvent`). Positions are typed as plain `{ x, y }`
+ * because the IPC payload is a deserialized object, not the upstream `PhysicalPosition` class instance.
+ * `defaultTauriBridge` binds the real `Window` to this shape, so a drifting mirror fails type-checking.
+ */
 export interface TauriWindowDragDropEvent {
   payload:
     | {

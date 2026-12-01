@@ -126,6 +126,7 @@ pub(crate) fn summarize_provider_status(status: &ProviderStatus) -> DiagnosticPr
             }
         }
         ProviderStatus::Unavailable {
+            kind: _,
             reason,
             diagnostics: items,
         } => DiagnosticProviderProbeSummary {
@@ -227,7 +228,7 @@ pub async fn shell_export_diagnostic_bundle(
 }
 
 crate::define_command_fragment!(
-    pub(crate) const COMMAND_FRAGMENT = "diagnostics_bundle" => [
+    pub(crate) const COMMAND_FRAGMENT => [
         shell_preview_diagnostic_bundle,
         shell_export_diagnostic_bundle,
     ]

@@ -66,10 +66,7 @@ fn apply_desktop_settings_patch(
     if let Some(defaults_patch) = patch.provider_defaults {
         apply_provider_defaults_patch(settings, defaults_patch);
     }
-    if let Some(default_id) = patch
-        .default_provider_instance_id
-        .or(patch.default_provider)
-    {
+    if let Some(default_id) = patch.default_provider_instance_id {
         let trimmed = default_id.trim();
         settings.default_provider_instance_id = (!trimmed.is_empty()).then(|| trimmed.to_string());
     }
@@ -301,7 +298,7 @@ fn allowlisted_provider_docs_url(provider_id: &str) -> Option<&'static str> {
 }
 
 crate::define_command_fragment!(
-    pub(crate) const COMMAND_FRAGMENT = "shell" => [
+    pub(crate) const COMMAND_FRAGMENT => [
         shell_get_settings,
         shell_update_settings,
         shell_get_terminal_shell_info,

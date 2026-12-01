@@ -43,9 +43,8 @@ export function formatCommandFailureParts(
 
   if (code !== null) {
     const i18nKey = `errors.codes.${code}`;
-    const fallback = isCommandFailure(error)
-      ? error.message.trim()
-      : isCommandFailureEnvelope(error)
+    const fallback =
+      isCommandFailure(error) || isCommandFailureEnvelope(error)
         ? error.message.trim()
         : "";
     const localized = i18n.exists(i18nKey)

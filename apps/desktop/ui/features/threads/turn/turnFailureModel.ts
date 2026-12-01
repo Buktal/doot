@@ -4,9 +4,6 @@
  */
 import type { FailureDetail, Turn } from "@pamu/contracts";
 
-// Delimiter mirrored from core/src/diagnostics.rs::ERROR_ID_PREFIX for legacy plain-error parsing.
-const LEGACY_ERROR_ID_PREFIX = "\n错误编号：";
-
 export interface FailureDiagnosticsLabels {
   heading: string;
   categoryLabel: string;
@@ -18,30 +15,20 @@ export interface FailureDiagnosticsLabels {
   truncatedNotice: string;
 }
 
-// Resolves a Turn's structured FailureDetail, synthesizing a safe fallback for legacy failed turns.
+// Resolves a Turn's structured FailureDetail, synthesizing a safe fallback should a failed turn reach the UI without one.
 export function resolveTurnFailure(turn: Turn): FailureDetail | null {
   if (turn.status !== "failed") return null;
   if (turn.failure) return turn.failure;
 
+  // The runtime attaches `failure` to every failed turn it exposes; persisted rows lacking
+  // `failure_json` are synthesized in Rust by `hydrate_turn_items`, the single parser of that text.
+  // Persisted error text is therefore kept only as raw detail here and never re-parsed.
   const rawError = turn.error?.trim() ?? "";
-  let summary = rawError;
-  let errorId = turn.id;
-  const markerIndex = rawError.indexOf(LEGACY_ERROR_ID_PREFIX);
-  if (markerIndex !== -1) {
-    summary = rawError.slice(0, markerIndex).trim();
-    const extracted = rawError
-      .slice(markerIndex + LEGACY_ERROR_ID_PREFIX.length)
-      .trim();
-    if (extracted.length > 0) {
-      errorId = extracted;
-    }
-  }
-
   return {
     category: "unknown",
     code: null,
-    summary,
-    errorId,
+    summary: "",
+    errorId: turn.id,
     retryable: true,
     rawDetail: rawError.length > 0 ? rawError : null,
     rawDetailTruncated: false,

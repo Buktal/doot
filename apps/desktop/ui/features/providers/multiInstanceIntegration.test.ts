@@ -15,11 +15,8 @@ import type {
   Thread,
 } from "@pamu/contracts";
 import { createThread } from "@/agent/client";
-import {
-  createDefaultBuiltinInstances,
-  DEFAULT_DESKTOP_SETTINGS,
-} from "@/agent/shell";
-import { installTestTransports, resetTestTransports } from "@/agent/testing";
+import { createDefaultBuiltinInstances } from "@/agent/shell";
+import { installTestTransports } from "@/agent/testing";
 import { ComposerToolbar } from "@/features/composer/ComposerToolbar";
 import { buildProviderCatalogQueryKey } from "@/features/composer/catalog/useProviderCatalog";
 import { OnboardingView } from "@/features/providers/OnboardingView";
@@ -33,23 +30,8 @@ import {
 import { deriveProviderReadiness } from "@/features/providers/providerReadiness";
 import type { ProviderInstanceState } from "@/features/providers/useProviderInstances";
 import { HomeProviderSwitcher } from "@/features/shell/HomeProviderSwitcher";
-import { useShellStore } from "@/features/shell/shellStore";
+import { resetShellStoreForTests } from "@/features/shell/testing";
 import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
-
-// Resets per-test transport overrides and shell store settings cleanly between test cases.
-function resetAll(): void {
-  resetTestTransports();
-  useShellStore.setState({
-    hydrated: true,
-    selectedSettingsInstanceId: "claude",
-    settings: {
-      ...DEFAULT_DESKTOP_SETTINGS,
-      providerInstances: createDefaultBuiltinInstances(),
-    },
-    errorKey: null,
-    errorMessage: null,
-  });
-}
 
 function makeReadyState(
   instance: ProviderInstanceConfig,
@@ -77,12 +59,12 @@ function makeReadyState(
 }
 
 afterEach(() => {
-  resetAll();
+  resetShellStoreForTests();
 });
 
 describe("AC #4 — Onboarding, Home Switcher, Thread instanceId Binding & Composer Capability Enforcement", () => {
   test("OnboardingView displays all 5 built-in first-class providers instead of a hardcoded 3-provider list", () => {
-    resetAll();
+    resetShellStoreForTests();
     const html = renderToStaticMarkup(createElement(OnboardingView));
     expect(html).toContain("onboarding-provider-card-claude");
     expect(html).toContain("onboarding-provider-card-codex");
@@ -161,7 +143,7 @@ describe("AC #4 — Onboarding, Home Switcher, Thread instanceId Binding & Compo
   });
 
   test("binds newly created threads to the selected multi-account instanceId and isolates catalog query keys by instanceId", async () => {
-    resetAll();
+    resetShellStoreForTests();
     const workClaude: ProviderInstanceConfig = {
       id: "claude-work",
       driver: "claude",

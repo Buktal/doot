@@ -6,7 +6,8 @@ use std::{fs, path::Path};
 use pamu_adapter_claude::ClaudeAdapter;
 use pamu_provider_api::{
     ClaudeInstanceConfig, ProviderAdapter, ProviderAuthStatus, ProviderDiagnosticSeverity,
-    ProviderDriverConfig, ProviderSettings, ProviderStatus, ResolvedRuntimeContext,
+    ProviderDriverConfig, ProviderSettings, ProviderStatus, ProviderUnavailableKind,
+    ResolvedRuntimeContext,
 };
 
 /// Creates a lightweight JS fixture wrapper pinning PAMU_CLAUDE_AUTH_MODE per test case.
@@ -49,7 +50,8 @@ async fn reports_invalid_custom_path_as_unavailable() {
         .await;
 
     match status {
-        ProviderStatus::Unavailable { reason, .. } => {
+        ProviderStatus::Unavailable { kind, reason, .. } => {
+            assert_eq!(kind, ProviderUnavailableKind::ExecutableNotFound);
             assert!(reason.contains("找不到可执行的 claude"));
         }
         other => panic!("expected Unavailable for invalid custom path, got {other:?}"),

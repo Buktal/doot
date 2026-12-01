@@ -81,6 +81,10 @@ import type {
 
 export type UnlistenFn = () => void;
 
+/**
+ * UI-facing drag-and-drop contract normalized by the Tauri adapter's `subscribeDragDrop` from the
+ * upstream `DragDropEvent` payload: every non-`leave` variant carries `paths` (`over` carries `[]`).
+ */
 export type WindowDragDropEvent =
   | {
       type: "enter" | "over" | "drop";

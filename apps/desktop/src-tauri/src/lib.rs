@@ -78,43 +78,38 @@ mod tests {
     /// Verifies all domain command fragments are non-empty, conflict-free, and register all 103 IPC commands.
     #[test]
     fn modular_command_fragments_cover_all_desktop_commands_without_duplicates() {
-        let mut seen_domains = HashSet::new();
         let mut seen_commands = HashSet::new();
 
-        for fragment in COMMAND_FRAGMENTS {
-            assert!(
-                seen_domains.insert(fragment.domain),
-                "duplicate command fragment domain: {}",
-                fragment.domain
-            );
+        assert_eq!(COMMAND_FRAGMENTS.len(), 13);
+        for (index, fragment) in COMMAND_FRAGMENTS.iter().enumerate() {
             assert!(
                 !fragment.names.is_empty(),
-                "command fragment {} must not be empty",
-                fragment.domain
+                "command fragment #{index} must not be empty"
             );
             for &name in fragment.names {
                 assert!(
                     seen_commands.insert(name),
                     "duplicate command registered across fragments: {name}"
                 );
-                assert_eq!(
-                    command_entry::resolve_fragment(COMMAND_FRAGMENTS, name).map(|f| f.domain),
-                    Some(fragment.domain)
+                let owner = command_entry::resolve_fragment(COMMAND_FRAGMENTS, name);
+                assert!(
+                    owner.is_some_and(|owner| std::ptr::eq(owner, *fragment)),
+                    "command {name} must resolve to its registering fragment"
                 );
             }
         }
 
-        assert_eq!(seen_domains.len(), 13);
         assert_eq!(seen_commands.len(), 103);
-        assert_eq!(
+        let dialogs_owner =
             command_entry::resolve_fragment(COMMAND_FRAGMENTS, "shell_pick_attachments")
-                .map(|f| f.domain),
-            Some("dialogs")
-        );
-        assert_eq!(
+                .expect("shell_pick_attachments must be registered");
+        assert!(std::ptr::eq(dialogs_owner, &dialog_ipc::COMMAND_FRAGMENT));
+        let terminal_owner =
             command_entry::resolve_fragment(COMMAND_FRAGMENTS, "agent_terminal_ack")
-                .map(|f| f.domain),
-            Some("terminal")
-        );
+                .expect("agent_terminal_ack must be registered");
+        assert!(std::ptr::eq(
+            terminal_owner,
+            &terminal_ipc::COMMAND_FRAGMENT
+        ));
     }
 }
