@@ -43,7 +43,8 @@ pub use git::{GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPoli
 pub use host_contracts::{CommandFailureCode, CommandFailureEnvelope};
 pub use model::MAX_UNSAVED_EXIT_BUFFERS;
 pub use redaction::{
-    REDACTED_MARKER, is_sensitive_key, redact_secrets, redact_secrets_with_values,
+    REDACTED_MARKER, is_sensitive_key, redact_absolute_paths, redact_secrets,
+    redact_secrets_with_values,
 };
 pub use runtime::{
     AgentRuntime, CatalogCachePolicy, DEFAULT_CATALOG_TTL, DEFAULT_HISTORY_QUOTA_BYTES,
