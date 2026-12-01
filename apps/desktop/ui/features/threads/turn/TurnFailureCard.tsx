@@ -16,14 +16,15 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  AppDialogContent,
+  AppDialogDescription,
+  AppDialogTitle,
+} from "@/components/Overlays";
+import { StatusAlert } from "@/components/StatusAlert";
+import { StatusBadge } from "@/components/StatusBadge";
+import { Dialog, DialogHeader } from "@/components/ui/dialog";
 import { openBugReport } from "@/features/shell/bugReportAction";
 import type { TranslationKey } from "@/lib/i18n";
 import { useCopyFeedback } from "@/lib/useCopyFeedback";
@@ -63,13 +64,9 @@ function CopyDiagnosticsButton({
       size="xs"
       data-testid={testId}
       onClick={onClick}
-      className="gap-1.5 text-ui-xs"
+      className="gap-1.5"
     >
-      {copied ? (
-        <Check className="size-3 text-success" />
-      ) : (
-        <Copy className="size-3" />
-      )}
+      {copied ? <Check className="text-success" /> : <Copy />}
       <span>
         {copied
           ? t("thread.failureDiagnosticsCopied")
@@ -110,9 +107,9 @@ function TurnFailureActions({
           size="xs"
           data-testid="turn-failure-details-button"
           onClick={onOpenDetails}
-          className="gap-1.5 text-ui-xs"
+          className="gap-1.5"
         >
-          <FileText className="size-3" />
+          <FileText />
           <span>{t("thread.failureViewDetails")}</span>
         </Button>
       )}
@@ -129,9 +126,9 @@ function TurnFailureActions({
         size="xs"
         data-testid="turn-failure-report-issue-button"
         onClick={onReportIssue}
-        className="gap-1.5 text-ui-xs"
+        className="gap-1.5"
       >
-        <Bug className="size-3" />
+        <Bug />
         <span>{t("thread.failureReportIssue")}</span>
       </Button>
 
@@ -143,9 +140,9 @@ function TurnFailureActions({
           data-testid="turn-failure-retry-button"
           disabled={retryDisabled}
           onClick={onRetry}
-          className="gap-1.5 text-ui-xs"
+          className="gap-1.5"
         >
-          <RotateCcw className="size-3" />
+          <RotateCcw />
           <span>{t("thread.failureRetryAction")}</span>
         </Button>
       )}
@@ -176,17 +173,14 @@ function TurnFailureDetailModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        data-testid="turn-failure-modal"
-        className="max-w-2xl rounded-2xl border border-border bg-popover p-5 text-popover-foreground ring-0"
-      >
+      <AppDialogContent data-testid="turn-failure-modal" className="max-w-2xl">
         <DialogHeader className="gap-1.5">
-          <DialogTitle className="text-ui-lg font-semibold text-foreground">
+          <AppDialogTitle className="text-ui-lg">
             {t("thread.failureModalTitle")}
-          </DialogTitle>
-          <DialogDescription className="text-ui-sm text-muted-foreground">
+          </AppDialogTitle>
+          <AppDialogDescription>
             {t("thread.failureModalDescription")}
-          </DialogDescription>
+          </AppDialogDescription>
         </DialogHeader>
 
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface px-3 py-2 text-ui-xs text-muted-foreground">
@@ -201,16 +195,18 @@ function TurnFailureDetailModal({
         </div>
 
         {detail.rawDetailTruncated && (
-          <div className="flex items-center gap-1.5 rounded-lg border border-border-subtle bg-warning-surface px-3 py-1.5 text-ui-xs text-warning-surface-foreground">
-            <AlertTriangle className="size-3.5 shrink-0 text-warning" />
-            <span>{t("thread.failureDetailTruncatedNotice")}</span>
-          </div>
+          <StatusAlert
+            tone="warning"
+            density="compact"
+            icon={<AlertTriangle />}
+            description={t("thread.failureDetailTruncatedNotice")}
+          />
         )}
 
         <pre className="pamu-code-body m-0 max-h-[55vh] overflow-auto rounded-xl border border-border-subtle bg-panel p-3 font-mono whitespace-pre-wrap break-words text-foreground">
           {modalDetailText}
         </pre>
-      </DialogContent>
+      </AppDialogContent>
     </Dialog>
   );
 }
@@ -242,9 +238,9 @@ function TurnFailureHeader({
       <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex items-center rounded-md bg-destructive-surface px-1.5 py-0.5 text-ui-xs font-medium text-destructive-surface-foreground">
+          <StatusBadge tone="destructive" className="border-0">
             {categoryName}
-          </span>
+          </StatusBadge>
           {detail.code && (
             <span className="font-mono text-ui-xs text-muted-foreground">
               {detail.code}

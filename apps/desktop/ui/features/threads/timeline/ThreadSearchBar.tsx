@@ -5,7 +5,8 @@
 import { ChevronDown, ChevronUp, History, Search, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
@@ -136,7 +137,7 @@ export function ThreadSearchBar({
             : ""}
         </span>
 
-        <div className="h-4 w-px bg-border-subtle" />
+        <Separator orientation="vertical" className="h-4 bg-border-subtle" />
 
         <Button
           type="button"
@@ -145,7 +146,7 @@ export function ThreadSearchBar({
           disabled={!hasMatches}
           aria-label={t("thread.searchPrev")}
           onClick={onPrev}
-          className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+          className="text-muted-foreground"
         >
           <ChevronUp />
         </Button>
@@ -156,7 +157,7 @@ export function ThreadSearchBar({
           disabled={!hasMatches}
           aria-label={t("thread.searchNext")}
           onClick={onNext}
-          className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+          className="text-muted-foreground"
         >
           <ChevronDown />
         </Button>
@@ -166,7 +167,7 @@ export function ThreadSearchBar({
           size="icon-xs"
           aria-label={t("thread.searchClose")}
           onClick={onClose}
-          className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+          className="text-muted-foreground"
         >
           <X />
         </Button>
@@ -194,9 +195,9 @@ export function ThreadSearchBar({
               data-testid="thread-search-load-older"
               disabled={loadingOlder}
               onClick={onLoadOlderHistory}
-              className="shrink-0 gap-1 px-1.5 text-ui-xs text-foreground hover:bg-surface-hover"
+              className="shrink-0 gap-1 px-1.5 text-foreground"
             >
-              {loadingOlder && <Spinner className="size-3" />}
+              {loadingOlder && <Spinner />}
               <span>{t("thread.searchLoadOlderAction")}</span>
             </Button>
           )}

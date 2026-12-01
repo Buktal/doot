@@ -15,8 +15,8 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { StatusBadge } from "@/components/StatusBadge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   Tooltip,
@@ -122,12 +122,9 @@ export function GitDiffViewerHeader({
         )}
 
         {highLineMode && (
-          <Badge
-            variant="secondary"
-            className="h-5 shrink-0 rounded-sm border border-border-subtle bg-surface px-1.5 text-ui-xs font-normal text-muted-foreground"
-          >
+          <StatusBadge tone="neutral" className="shrink-0 font-normal">
             {t("files.plainTextHighLineBadge")}
-          </Badge>
+          </StatusBadge>
         )}
       </div>
 
@@ -184,13 +181,13 @@ export function GitDiffViewerHeader({
                   aria-pressed={wrapLines}
                   onClick={onToggleWrapLines}
                   className={cn(
-                    "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                    "text-muted-foreground",
                     wrapLines && "bg-selected text-foreground",
                   )}
                 />
               }
             >
-              <WrapText className="size-3.5" />
+              <WrapText />
             </TooltipTrigger>
             <TooltipContent side="bottom">
               <span className="text-ui-sm">{t("files.toggleWrap")}</span>
@@ -208,15 +205,10 @@ export function GitDiffViewerHeader({
                 data-testid="git-diff-stage-button"
                 disabled={stageDisabled}
                 onClick={() => onToggleStageEntry(entry)}
-                className="gap-1 px-2 text-ui-xs"
               />
             }
           >
-            {isStagedScope ? (
-              <Minus className="size-3" />
-            ) : (
-              <Plus className="size-3" />
-            )}
+            {isStagedScope ? <Minus /> : <Plus />}
             <span>{stageLabel}</span>
           </TooltipTrigger>
           <TooltipContent side="bottom">
@@ -234,11 +226,11 @@ export function GitDiffViewerHeader({
                   size="icon-xs"
                   aria-label={t("files.openExternal")}
                   onClick={() => onOpenExternal(entry)}
-                  className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                  className="text-muted-foreground"
                 />
               }
             >
-              <ExternalLink className="size-3.5" />
+              <ExternalLink />
             </TooltipTrigger>
             <TooltipContent side="bottom">
               <span className="text-ui-sm">{t("files.openExternal")}</span>
@@ -256,11 +248,11 @@ export function GitDiffViewerHeader({
                   size="icon-xs"
                   aria-label={t("git.closeDiff")}
                   onClick={onCloseDiff}
-                  className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                  className="text-muted-foreground"
                 />
               }
             >
-              <X className="size-3.5" />
+              <X />
             </TooltipTrigger>
             <TooltipContent side="bottom">
               <span className="text-ui-sm">{t("git.closeDiff")}</span>

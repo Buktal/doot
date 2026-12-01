@@ -9,7 +9,8 @@ import { FolderOpen, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { StoreApi, UseBoundStore } from "zustand";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { EmptyState } from "@/components/EmptyState";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -182,20 +183,14 @@ export function WorkspaceFilesPane({
 
   if (!workspace) {
     return (
-      <div
+      <EmptyState
+        compact
         data-testid="workspace-files-no-workspace"
-        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center"
-      >
-        <div className="flex size-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-muted-foreground">
-          <FolderOpen className="size-4" />
-        </div>
-        <p className="text-ui-control font-medium text-foreground">
-          {t("sidePane.noWorkspaceTitle")}
-        </p>
-        <p className="max-w-64 text-ui-sm text-muted-foreground">
-          {t("sidePane.noWorkspaceDescription")}
-        </p>
-      </div>
+        icon={<FolderOpen className="size-4" />}
+        title={t("sidePane.noWorkspaceTitle")}
+        description={t("sidePane.noWorkspaceDescription")}
+        className="min-h-0 flex-1"
+      />
     );
   }
 
@@ -217,13 +212,11 @@ export function WorkspaceFilesPane({
                 aria-label={t("files.refresh")}
                 disabled={tree.isRefreshing}
                 onClick={() => void tree.refreshAll()}
-                className="shrink-0 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                className="shrink-0 text-muted-foreground"
               />
             }
           >
-            <RefreshCw
-              className={cn("size-3.5", tree.isRefreshing && "animate-spin")}
-            />
+            <RefreshCw className={cn(tree.isRefreshing && "animate-spin")} />
           </TooltipTrigger>
           <TooltipContent side="bottom">
             <span className="text-ui-sm">{t("files.refresh")}</span>

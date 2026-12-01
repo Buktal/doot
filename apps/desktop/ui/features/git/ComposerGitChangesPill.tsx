@@ -11,11 +11,8 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { AppPopoverContent } from "@/components/Overlays";
+import { Popover, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import {
   Tooltip,
@@ -166,12 +163,12 @@ export function ComposerGitChangesPill() {
         )}
       </PopoverTrigger>
 
-      <PopoverContent
+      <AppPopoverContent
         side="top"
         align="center"
         sideOffset={8}
         data-testid="composer-git-changes-popover"
-        className="w-80 max-w-[calc(100vw-2rem)] gap-0 rounded-xl border border-border bg-popover p-0 text-ui-control text-popover-foreground shadow-composer-soft ring-0"
+        className="w-80 max-w-[calc(100vw-2rem)] gap-0 p-0 shadow-composer-soft"
       >
         {view === "branches" ? (
           <GitBranchListPanel
@@ -310,7 +307,7 @@ export function ComposerGitChangesPill() {
             )}
           </div>
         )}
-      </PopoverContent>
+      </AppPopoverContent>
     </Popover>
   );
 }

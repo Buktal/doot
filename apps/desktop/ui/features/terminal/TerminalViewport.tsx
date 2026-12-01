@@ -16,9 +16,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { attachTerminal, resizeTerminal, writeTerminal } from "@/agent/client";
 import { openExternalUrl } from "@/agent/shell";
+import { AppContextMenuContent } from "@/components/Overlays";
 import {
   ContextMenu,
-  ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
@@ -164,7 +164,7 @@ function TerminalContextMenuItems({
 }) {
   const { t } = useTranslation();
   return (
-    <ContextMenuContent className="text-ui-control">
+    <AppContextMenuContent>
       <ContextMenuItem
         disabled={!menuHasSelection}
         onClick={onCopy}
@@ -196,7 +196,7 @@ function TerminalContextMenuItems({
           {t("terminal.contextRestart")}
         </ContextMenuItem>
       )}
-    </ContextMenuContent>
+    </AppContextMenuContent>
   );
 }
 

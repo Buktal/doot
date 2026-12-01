@@ -22,7 +22,9 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { isTerminalInstallStage } from "@/agent/installer";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { StatusAlert } from "@/components/StatusAlert";
+import { StatusBadge, type StatusBadgeTone } from "@/components/StatusBadge";
 import { Spinner } from "@/components/ui/spinner";
 import type { TranslationKey } from "@/lib/i18n";
 import { useCopyFeedback } from "@/lib/useCopyFeedback";
@@ -48,37 +50,37 @@ export interface ProviderStatusInstallSectionProps {
   onOpenDocs: () => void;
 }
 
-// Resolves localized stage pill text and semantic colors for an installer task.
+// Resolves localized stage pill text and semantic StatusBadge tone for an installer task.
 function installStageSpec(stage: InstallTaskSummary["stage"]): {
   labelKey: TranslationKey;
-  pillClass: string;
+  tone: StatusBadgeTone;
 } {
   switch (stage) {
     case "queued":
       return {
         labelKey: "provider.installStageQueued",
-        pillClass: "bg-surface text-muted-foreground",
+        tone: "neutral",
       };
     case "running":
     case "output":
       return {
         labelKey: "provider.installStageRunning",
-        pillClass: "bg-info-surface text-info-surface-foreground",
+        tone: "info",
       };
     case "succeeded":
       return {
         labelKey: "provider.installStageSucceeded",
-        pillClass: "bg-success-surface text-success-surface-foreground",
+        tone: "success",
       };
     case "cancelled":
       return {
         labelKey: "provider.installStageCancelled",
-        pillClass: "bg-warning-surface text-warning-surface-foreground",
+        tone: "warning",
       };
     case "failed":
       return {
         labelKey: "provider.installStageFailed",
-        pillClass: "bg-destructive-surface text-destructive-surface-foreground",
+        tone: "destructive",
       };
   }
 }
@@ -152,7 +154,7 @@ export function ProviderStatusInstallSection({
               variant="ghost"
               size="xs"
               onClick={onOpenDocs}
-              className="text-ui-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+              className="text-muted-foreground"
             >
               <span>{t("provider.openDocs")}</span>
               <ExternalLink data-icon="inline-end" />
@@ -164,7 +166,6 @@ export function ProviderStatusInstallSection({
             size="xs"
             disabled={active.isProbing || !active.instance.enabled}
             onClick={onRecheck}
-            className="text-ui-xs"
           >
             {active.isProbing ? (
               <Spinner data-icon="inline-start" />
@@ -218,44 +219,53 @@ export function ProviderStatusInstallSection({
           className="flex flex-col gap-1.5"
         >
           {active.readiness.diagnostics.map((diag) => (
-            <div
+            <StatusAlert
               key={`${diag.code}-${diag.summary}`}
               data-diagnostic-code={diag.code}
-              className={cn(
-                "flex items-start gap-2 rounded-lg border px-3 py-2 text-ui-xs",
+              tone={
                 diag.severity === "error"
-                  ? "border-destructive bg-destructive-surface text-destructive-surface-foreground"
+                  ? "destructive"
                   : diag.severity === "warning"
-                    ? "border-warning bg-warning-surface text-warning-surface-foreground"
-                    : "border-border-subtle bg-panel text-muted-foreground",
-              )}
-            >
-              {diag.severity === "error" ? (
-                <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
-              ) : diag.severity === "warning" ? (
-                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-              ) : (
-                <Info className="mt-0.5 size-3.5 shrink-0 text-info" />
-              )}
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="font-medium">{diag.summary}</span>
-                {diag.detail && (
+                    ? "warning"
+                    : "neutral"
+              }
+              density="compact"
+              icon={
+                diag.severity === "error" ? (
+                  <AlertCircle />
+                ) : diag.severity === "warning" ? (
+                  <AlertTriangle />
+                ) : (
+                  <Info className="text-info" />
+                )
+              }
+              title={diag.summary}
+              description={
+                diag.detail ? (
                   <span className="font-mono text-ui-xs">{diag.detail}</span>
-                )}
-              </div>
-            </div>
+                ) : undefined
+              }
+              className={
+                diag.severity !== "error" && diag.severity !== "warning"
+                  ? "bg-panel text-muted-foreground"
+                  : undefined
+              }
+            />
           ))}
         </div>
       )}
 
       {/* Fallback raw probe error when no structured diagnostic already explains it */}
       {errorText && active.readiness.diagnostics.length === 0 && (
-        <div className="flex items-start gap-2 rounded-lg border border-destructive bg-destructive-surface px-3 py-2 text-ui-xs text-destructive-surface-foreground">
-          <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+        <StatusAlert
+          tone="destructive"
+          density="compact"
+          icon={<AlertCircle />}
+        >
           <p className="min-w-0 flex-1 whitespace-pre-line break-words font-mono">
             {errorText}
           </p>
-        </div>
+        </StatusAlert>
       )}
 
       {/* One-click Install / In-Place Upgrade controls for the 5 built-in drivers */}
@@ -292,10 +302,9 @@ export function ProviderStatusInstallSection({
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
+                  size="xs"
                   data-testid="installer-cancel-button"
                   onClick={() => onCancelInstall(currentTask.taskId)}
-                  className="text-ui-xs"
                 >
                   <Square data-icon="inline-start" className="fill-current" />
                   {t("provider.installCancel")}
@@ -305,11 +314,10 @@ export function ProviderStatusInstallSection({
               {plan?.recommendedAction === "install" && (
                 <Button
                   type="button"
-                  size="sm"
+                  size="xs"
                   data-testid="installer-install-button"
                   disabled={taskInFlight || installerSubmitting}
                   onClick={onStartInstall}
-                  className="bg-primary text-ui-xs text-primary-foreground hover:bg-primary-hover"
                 >
                   {installerSubmitting ? (
                     <Spinner data-icon="inline-start" />
@@ -324,11 +332,10 @@ export function ProviderStatusInstallSection({
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
+                  size="xs"
                   data-testid="installer-upgrade-button"
                   disabled={taskInFlight || installerSubmitting}
                   onClick={onStartUpgrade}
-                  className="text-ui-xs"
                 >
                   {installerSubmitting ? (
                     <Spinner data-icon="inline-start" />
@@ -379,9 +386,11 @@ export function ProviderStatusInstallSection({
           )}
 
           {installerError && (
-            <div className="rounded-md border border-destructive bg-destructive-surface px-2.5 py-1.5 text-ui-xs text-destructive-surface-foreground">
-              {installerError}
-            </div>
+            <StatusAlert
+              tone="destructive"
+              density="compact"
+              description={installerError}
+            />
           )}
 
           {/* Live serial progress drawer + bounded monospace output tail */}
@@ -392,11 +401,10 @@ export function ProviderStatusInstallSection({
               className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-card p-3"
             >
               <div className="flex items-center justify-between gap-2">
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-ui-xs font-medium",
-                    stageBadge.pillClass,
-                  )}
+                <StatusBadge
+                  tone={stageBadge.tone}
+                  shape="pill"
+                  className="border-0 py-0.5"
                 >
                   {taskInFlight ? (
                     <Spinner className="size-3" />
@@ -404,7 +412,7 @@ export function ProviderStatusInstallSection({
                     <CheckCircle2 className="size-3" />
                   ) : null}
                   <span>{t(stageBadge.labelKey)}</span>
-                </span>
+                </StatusBadge>
                 {currentTask.error && (
                   <span className="truncate text-ui-xs text-destructive">
                     {currentTask.error}

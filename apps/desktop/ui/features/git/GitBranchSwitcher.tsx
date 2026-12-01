@@ -5,11 +5,8 @@
 import { ChevronDown, GitBranch } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { AppPopoverContent } from "@/components/Overlays";
+import { Popover, PopoverTrigger } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
 import {
   Tooltip,
@@ -148,15 +145,15 @@ export function GitBranchSwitcher({
         </PopoverTrigger>
       )}
 
-      <PopoverContent
+      <AppPopoverContent
         side="bottom"
         align={variant === "home" ? "start" : "end"}
         sideOffset={6}
         data-testid="git-branch-switcher-popover"
-        className="w-76 max-w-[calc(100vw-2rem)] gap-0 rounded-xl border border-border bg-popover p-0 text-ui-control text-popover-foreground shadow-composer-soft ring-0"
+        className="w-76 max-w-[calc(100vw-2rem)] gap-0 p-0 shadow-composer-soft"
       >
         <GitBranchListPanel onSelectComplete={() => setOpen(false)} />
-      </PopoverContent>
+      </AppPopoverContent>
     </Popover>
   );
 }

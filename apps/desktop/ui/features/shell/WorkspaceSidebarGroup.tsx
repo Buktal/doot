@@ -15,6 +15,12 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/Button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   canRemoveWorkspace,
   DEFAULT_VISIBLE_UNPINNED_THREADS,
@@ -82,7 +88,11 @@ export function WorkspaceSidebarGroup({
   );
 
   return (
-    <div className="flex flex-col gap-0.5">
+    <Collapsible
+      open={!isCollapsed}
+      onOpenChange={onToggleCollapse}
+      className="flex flex-col gap-0.5"
+    >
       <div
         className={cn(
           "group flex h-8 items-center justify-between gap-1 rounded-lg px-1.5 transition-colors hover:bg-sidebar-accent",
@@ -90,19 +100,19 @@ export function WorkspaceSidebarGroup({
         )}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1">
-          <button
-            type="button"
-            aria-label={workspace.name}
-            aria-expanded={!isCollapsed}
-            onClick={onToggleCollapse}
-            className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-subtle-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          <CollapsibleTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={workspace.name}
+                className="size-5 shrink-0 rounded-sm text-subtle-foreground hover:bg-transparent hover:text-foreground"
+              />
+            }
           >
-            {isCollapsed ? (
-              <ChevronRight className="size-3" />
-            ) : (
-              <ChevronDown className="size-3" />
-            )}
-          </button>
+            {isCollapsed ? <ChevronRight /> : <ChevronDown />}
+          </CollapsibleTrigger>
 
           <button
             type="button"
@@ -121,20 +131,24 @@ export function WorkspaceSidebarGroup({
 
         <div className="flex shrink-0 items-center gap-0.5">
           {!workspace.available ? (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="xs"
               disabled={!hostActionsAvailable}
               title={t("sidebar.relocateWorkspace")}
               onClick={onRelocate}
-              className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-ui-xs font-medium text-warning hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="gap-1 rounded-md px-1.5 font-medium text-warning hover:text-warning"
             >
-              <RefreshCw className="size-3" />
+              <RefreshCw />
               <span>{t("sidebar.workspaceMissing")}</span>
-            </button>
+            </Button>
           ) : (
             <>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon-xs"
                 disabled={quotaReadOnly}
                 aria-label={t("sidebar.newThreadInWorkspace", {
                   name: workspace.name,
@@ -147,66 +161,68 @@ export function WorkspaceSidebarGroup({
                       })
                 }
                 onClick={onQuickNewThread}
-                className="inline-flex size-6 items-center justify-center rounded-md text-subtle-foreground opacity-0 transition-opacity hover:bg-surface-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 group-hover:opacity-100"
+                className="text-subtle-foreground opacity-0 transition-opacity focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-40 group-hover:opacity-100"
               >
                 <Plus className="size-3.5" />
-              </button>
+              </Button>
               {canRemoveWorkspace(threads.length, hasArchivedThreads) && (
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="icon-xs"
                   aria-label={t("sidebar.removeWorkspace")}
                   title={t("sidebar.removeWorkspace")}
                   onClick={onRemoveEmpty}
-                  className="inline-flex size-6 items-center justify-center rounded-md text-subtle-foreground opacity-0 transition-opacity hover:bg-surface-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+                  className="text-subtle-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
                 >
                   <Trash2 className="size-3.5" />
-                </button>
+                </Button>
               )}
             </>
           )}
         </div>
       </div>
 
-      {!isCollapsed && (
-        <div className="flex flex-col gap-0.5 pl-5">
-          {visible.length === 0 ? (
-            <span className="px-2 py-1 text-ui-xs text-subtle-foreground">
-              {t("sidebar.noThreadsInWorkspace")}
-            </span>
-          ) : (
-            <>
-              {visible.map((thread) => (
-                <SidebarThreadRow
-                  key={thread.id}
-                  thread={thread}
-                  isSelected={activeThreadId === thread.id}
-                  locale={locale}
-                  onSelect={() => onSelectThread(thread)}
-                  onRename={onRenameThread}
-                  onTogglePin={onTogglePinThread}
-                  onArchive={onArchiveThread}
-                  onExport={onExportThread}
-                  onRequestDelete={onRequestDeleteThread}
-                />
-              ))}
+      <CollapsibleContent className="flex flex-col gap-0.5 pl-5">
+        {visible.length === 0 ? (
+          <span className="px-2 py-1 text-ui-xs text-subtle-foreground">
+            {t("sidebar.noThreadsInWorkspace")}
+          </span>
+        ) : (
+          <>
+            {visible.map((thread) => (
+              <SidebarThreadRow
+                key={thread.id}
+                thread={thread}
+                isSelected={activeThreadId === thread.id}
+                locale={locale}
+                onSelect={() => onSelectThread(thread)}
+                onRename={onRenameThread}
+                onTogglePin={onTogglePinThread}
+                onArchive={onArchiveThread}
+                onExport={onExportThread}
+                onRequestDelete={onRequestDeleteThread}
+              />
+            ))}
 
-              {remainingCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setVisibleUnpinnedLimit(
-                      (prev) => prev + SHOW_MORE_THREADS_STEP,
-                    )
-                  }
-                  className="mt-0.5 flex h-7 w-full items-center rounded-lg px-2 text-left text-ui-xs text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {t("sidebar.showMoreThreads", { count: remainingCount })}
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      )}
-    </div>
+            {remainingCount > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() =>
+                  setVisibleUnpinnedLimit(
+                    (prev) => prev + SHOW_MORE_THREADS_STEP,
+                  )
+                }
+                className="mt-0.5 h-7 w-full justify-start rounded-lg px-2 font-normal text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              >
+                {t("sidebar.showMoreThreads", { count: remainingCount })}
+              </Button>
+            )}
+          </>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
   );
 }

@@ -9,32 +9,13 @@ import type {
   TurnStatus,
   UnsavedFileBufferSummary,
 } from "@pamu/contracts";
-import { cva } from "class-variance-authority";
 import { ShieldAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/StatusBadge";
 import { Separator } from "@/components/ui/separator";
 import { UnsavedFileList } from "@/features/workspace-pane/files/UnsavedFileList";
 import { providerDisplayLabel } from "@/features/workspaces/workspaceUtils";
 import type { TranslationKey } from "@/lib/i18n";
-
-const exitStatusPillVariants = cva(
-  "h-5 shrink-0 rounded-md border px-1.5 text-ui-xs font-normal",
-  {
-    variants: {
-      tone: {
-        active:
-          "border-border-subtle bg-info-surface text-info-surface-foreground",
-        stopping:
-          "border-border-subtle bg-warning-surface text-warning-surface-foreground",
-        pending:
-          "border-warning bg-warning-surface text-warning-surface-foreground",
-        alert:
-          "border-destructive bg-destructive-surface text-destructive-surface-foreground",
-      },
-    },
-  },
-);
 
 // Maps active turn statuses to localized exit-confirmation badge keys.
 function exitTurnStatusKey(status: TurnStatus): TranslationKey {
@@ -81,14 +62,12 @@ export function ExitPendingWorkSummary({
                     {providerDisplayLabel(turn.provider)}
                   </span>
                 </div>
-                <Badge
-                  variant="secondary"
-                  className={exitStatusPillVariants({
-                    tone: turn.status === "stopping" ? "stopping" : "active",
-                  })}
+                <StatusBadge
+                  tone={turn.status === "stopping" ? "warning" : "info"}
+                  className="shrink-0 font-normal"
                 >
                   {t(exitTurnStatusKey(turn.status))}
-                </Badge>
+                </StatusBadge>
               </div>
             ))}
           </div>
@@ -123,14 +102,11 @@ export function ExitPendingWorkSummary({
                     {item.threadTitle ?? t("thread.untitled")}
                   </span>
                 </div>
-                <Badge
-                  variant="secondary"
-                  className={exitStatusPillVariants({ tone: "pending" })}
-                >
+                <StatusBadge tone="warning" className="shrink-0 font-normal">
                   {item.kind === "question"
                     ? t("exit.kindQuestion")
                     : t("exit.kindApproval")}
-                </Badge>
+                </StatusBadge>
               </div>
             ))}
           </div>

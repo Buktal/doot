@@ -14,9 +14,10 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { EmptyState } from "@/components/EmptyState";
+import { StatusAlert } from "@/components/StatusAlert";
 import { Spinner } from "@/components/ui/spinner";
-import { cn } from "@/lib/utils";
 import {
   formatExitedBannerText,
   formatTerminalNoticeText,
@@ -38,46 +39,41 @@ export function TerminalInlineNoticeBanner({
     notice.kind === "error" || notice.kind === "writeTooLarge";
 
   return (
-    <div
+    <StatusAlert
       data-testid="terminal-inline-notice"
-      role="status"
-      className={cn(
-        "flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-3 py-1.5 text-ui-sm",
-        isErrorTone
-          ? "bg-destructive-surface text-destructive-surface-foreground"
-          : "bg-warning-surface text-warning-surface-foreground",
-      )}
-    >
-      <div className="flex min-w-0 items-center gap-2">
-        <AlertCircle className="size-3.5 shrink-0" />
+      tone={isErrorTone ? "destructive" : "warning"}
+      icon={<AlertCircle />}
+      description={
         <span className="truncate">{formatTerminalNoticeText(notice, t)}</span>
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
-        {notice.retryable && onRetryCreate && (
+      }
+      action={
+        <>
+          {notice.retryable && onRetryCreate && (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              data-testid="terminal-notice-retry"
+              onClick={onRetryCreate}
+            >
+              <RotateCw />
+              <span>{t("terminal.retryStart")}</span>
+            </Button>
+          )}
           <Button
             type="button"
-            variant="outline"
-            size="xs"
-            data-testid="terminal-notice-retry"
-            onClick={onRetryCreate}
-            className="gap-1"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={t("terminal.dismissNotice")}
+            onClick={onDismiss}
+            className="shrink-0"
           >
-            <RotateCw className="size-3" />
-            <span>{t("terminal.retryStart")}</span>
+            <X />
           </Button>
-        )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label={t("terminal.dismissNotice")}
-          onClick={onDismiss}
-          className="shrink-0 hover:bg-surface-hover"
-        >
-          <X className="size-3" />
-        </Button>
-      </div>
-    </div>
+        </>
+      }
+      className="shrink-0 items-center rounded-none border-0 border-b border-border-subtle px-3 py-1.5"
+    />
   );
 }
 
@@ -85,14 +81,13 @@ export function TerminalInlineNoticeBanner({
 export function TerminalReconnectingBanner() {
   const { t } = useTranslation();
   return (
-    <div
+    <StatusAlert
       data-testid="terminal-reconnecting-banner"
-      role="status"
-      className="flex shrink-0 items-center gap-2 border-b border-border-subtle bg-info-surface px-3 py-1.5 text-ui-sm text-info-surface-foreground"
-    >
-      <Spinner className="size-3" />
-      <span>{t("terminal.reconnectingBanner")}</span>
-    </div>
+      tone="info"
+      icon={<Spinner />}
+      description={t("terminal.reconnectingBanner")}
+      className="shrink-0 items-center rounded-none border-0 border-b border-border-subtle px-3 py-1.5"
+    />
   );
 }
 
@@ -112,20 +107,14 @@ export function TerminalEmptyBody({
 
   if (!hasWorkspace) {
     return (
-      <div
+      <EmptyState
+        compact
         data-testid="terminal-empty-workspace"
-        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center"
-      >
-        <div className="flex size-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-muted-foreground">
-          <FolderOpen className="size-4" />
-        </div>
-        <p className="text-ui-control font-medium text-foreground">
-          {t("terminal.noWorkspaceTitle")}
-        </p>
-        <p className="max-w-80 text-ui-sm text-muted-foreground">
-          {t("terminal.noWorkspaceDescription")}
-        </p>
-      </div>
+        icon={<FolderOpen className="size-4" />}
+        title={t("terminal.noWorkspaceTitle")}
+        description={t("terminal.noWorkspaceDescription")}
+        className="min-h-0 flex-1"
+      />
     );
   }
 
@@ -143,54 +132,49 @@ export function TerminalEmptyBody({
 
   if (creationError) {
     return (
-      <div
+      <EmptyState
+        compact
         data-testid="terminal-creation-error"
-        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center"
-      >
-        <div className="flex size-9 items-center justify-center rounded-lg border border-destructive bg-destructive-surface text-destructive-surface-foreground">
-          <AlertCircle className="size-4" />
-        </div>
-        <p className="text-ui-control font-medium text-foreground">
-          {t("terminal.startFailedTitle")}
-        </p>
-        <p className="max-w-96 text-ui-sm text-muted-foreground">
-          {creationError}
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          data-testid="terminal-retry-start"
-          onClick={onCreateTab}
-          className="mt-1 gap-1.5"
-        >
-          <RotateCw className="size-3.5" />
-          <span>{t("terminal.retryStart")}</span>
-        </Button>
-      </div>
+        icon={<AlertCircle className="size-4 text-destructive" />}
+        title={t("terminal.startFailedTitle")}
+        description={creationError}
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="terminal-retry-start"
+            onClick={onCreateTab}
+          >
+            <RotateCw />
+            <span>{t("terminal.retryStart")}</span>
+          </Button>
+        }
+        className="min-h-0 flex-1"
+      />
     );
   }
 
   return (
-    <div
+    <EmptyState
+      compact
       data-testid="terminal-workspace-no-tabs"
-      className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center"
-    >
-      <div className="flex size-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-muted-foreground">
-        <SquareTerminal className="size-4" />
-      </div>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        data-testid="terminal-launch-first"
-        onClick={onCreateTab}
-        className="gap-1.5"
-      >
-        <Plus className="size-3.5" />
-        <span>{t("terminal.newTab")}</span>
-      </Button>
-    </div>
+      icon={<SquareTerminal className="size-4" />}
+      title={t("terminal.drawerLabel")}
+      action={
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="terminal-launch-first"
+          onClick={onCreateTab}
+        >
+          <Plus />
+          <span>{t("terminal.newTab")}</span>
+        </Button>
+      }
+      className="min-h-0 flex-1"
+    />
   );
 }
 
@@ -213,79 +197,81 @@ export function TerminalSessionFooter({
   return (
     <>
       {session.status === "exited" && (
-        <div
+        <StatusAlert
           data-testid="terminal-exited-banner"
-          className="flex shrink-0 items-center justify-between gap-3 border-t border-border-subtle bg-panel px-3 py-1.5 text-ui-sm"
-        >
-          <span className="min-w-0 truncate text-muted-foreground">
-            {formatExitedBannerText(session, t)}
-          </span>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              data-testid="terminal-exited-restart"
-              onClick={onRestart}
-              className="gap-1"
-            >
-              <RotateCw className="size-3" />
-              <span>{t("terminal.restart")}</span>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              data-testid="terminal-exited-clear"
-              onClick={onClear}
-            >
-              {t("terminal.clear")}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              data-testid="terminal-exited-close"
-              onClick={onClose}
-            >
-              {t("terminal.close")}
-            </Button>
-          </div>
-        </div>
+          tone="neutral"
+          description={
+            <span className="truncate text-muted-foreground">
+              {formatExitedBannerText(session, t)}
+            </span>
+          }
+          action={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                data-testid="terminal-exited-restart"
+                onClick={onRestart}
+              >
+                <RotateCw />
+                <span>{t("terminal.restart")}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                data-testid="terminal-exited-clear"
+                onClick={onClear}
+              >
+                {t("terminal.clear")}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                data-testid="terminal-exited-close"
+                onClick={onClose}
+              >
+                {t("terminal.close")}
+              </Button>
+            </>
+          }
+          className="shrink-0 items-center rounded-none border-0 border-t border-border-subtle bg-panel px-3 py-1.5"
+        />
       )}
 
       {sessionError && (
-        <div
+        <StatusAlert
           data-testid="terminal-session-error-banner"
-          className="flex shrink-0 items-center justify-between gap-3 border-t border-border-subtle bg-destructive-surface px-3 py-1.5 text-ui-sm text-destructive-surface-foreground"
-        >
-          <div className="flex min-w-0 items-center gap-2">
-            <AlertCircle className="size-3.5 shrink-0" />
-            <span className="truncate">{sessionError}</span>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              data-testid="terminal-error-retry"
-              onClick={onRestart}
-              className="gap-1"
-            >
-              <RotateCw className="size-3" />
-              <span>{t("terminal.retryStart")}</span>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              data-testid="terminal-error-close"
-              onClick={onClose}
-            >
-              {t("terminal.close")}
-            </Button>
-          </div>
-        </div>
+          tone="destructive"
+          icon={<AlertCircle />}
+          description={<span className="truncate">{sessionError}</span>}
+          action={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                data-testid="terminal-error-retry"
+                onClick={onRestart}
+              >
+                <RotateCw />
+                <span>{t("terminal.retryStart")}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                data-testid="terminal-error-close"
+                onClick={onClose}
+              >
+                {t("terminal.close")}
+              </Button>
+            </>
+          }
+          className="shrink-0 items-center rounded-none border-0 border-t border-border-subtle px-3 py-1.5"
+        />
       )}
     </>
   );

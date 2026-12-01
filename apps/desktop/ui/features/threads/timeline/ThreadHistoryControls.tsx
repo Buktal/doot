@@ -4,7 +4,7 @@
  */
 import { ArrowDown, ArrowUp, History, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
 import { Spinner } from "@/components/ui/spinner";
 
 interface ThreadHistoryTopBarProps {
@@ -60,14 +60,14 @@ export function ThreadHistoryTopBar({
             data-testid="load-older-history-button"
             disabled={loadingOlder}
             onClick={onLoadOlder}
-            className="gap-1.5 border-border bg-surface text-ui-control text-foreground hover:border-border-hover hover:bg-surface-hover"
+            className="gap-1.5 bg-surface hover:border-border-hover"
           >
             {loadingOlder ? (
-              <Spinner className="size-3.5" />
+              <Spinner />
             ) : historyError ? (
-              <RefreshCw className="size-3.5" />
+              <RefreshCw />
             ) : (
-              <ArrowUp className="size-3.5" />
+              <ArrowUp />
             )}
             <span>
               {loadingOlder
@@ -119,13 +119,9 @@ export function ThreadHistoryBottomBar({
           data-testid="load-newer-history-button"
           disabled={loadingNewer}
           onClick={onLoadNewer}
-          className="gap-1.5 border-border bg-surface text-ui-control text-foreground hover:border-border-hover hover:bg-surface-hover"
+          className="gap-1.5 bg-surface hover:border-border-hover"
         >
-          {loadingNewer ? (
-            <Spinner className="size-3.5" />
-          ) : (
-            <ArrowDown className="size-3.5" />
-          )}
+          {loadingNewer ? <Spinner /> : <ArrowDown />}
           <span>
             {loadingNewer
               ? t("thread.historyLoadingNewer")
@@ -138,7 +134,6 @@ export function ThreadHistoryBottomBar({
           size="sm"
           data-testid="jump-to-latest-history-button"
           onClick={onJumpToLatest}
-          className="text-ui-control"
         >
           {t("thread.historyJumpToLatestAction")}
         </Button>

@@ -14,8 +14,13 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@/components/Button";
+import {
+  AppInputGroup,
+  AppInputGroupInput,
+  InputGroupAddon,
+  InputGroupButton,
+} from "@/components/FormField";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import {
@@ -117,9 +122,9 @@ export function GitBranchListPanel({
             size="icon-xs"
             aria-label={t("git.branchSwitcherBack")}
             onClick={onBack}
-            className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+            className="text-muted-foreground"
           >
-            <ArrowLeft className="size-3.5" />
+            <ArrowLeft />
           </Button>
           <span className="text-ui-sm font-medium text-foreground">
             {t("git.branchSwitcherHeading")}
@@ -128,30 +133,35 @@ export function GitBranchListPanel({
       )}
 
       {/* Search input row */}
-      <div className="flex items-center gap-1.5 border-b border-border-subtle px-2.5 py-2">
-        <Search className="size-3.5 shrink-0 text-subtle-foreground" />
-        <Input
-          ref={searchInputRef}
-          type="text"
-          value={query}
-          data-testid="git-branch-search-input"
-          aria-label={t("git.branchSearchPlaceholder")}
-          placeholder={t("git.branchSearchPlaceholder")}
-          onChange={(event) => setQuery(event.target.value)}
-          className="h-6 border-0 bg-transparent px-0 text-ui-control text-foreground shadow-none placeholder:text-subtle-foreground focus-visible:ring-0"
-        />
-        {query.length > 0 && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t("git.branchClearSearch")}
-            onClick={() => setQuery("")}
-            className="shrink-0 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-          >
-            <X className="size-3" />
-          </Button>
-        )}
+      <div className="border-b border-border-subtle px-2 py-1.5">
+        <AppInputGroup className="h-7 rounded-md">
+          <InputGroupAddon align="inline-start">
+            <Search className="size-3.5 text-subtle-foreground" />
+          </InputGroupAddon>
+          <AppInputGroupInput
+            ref={searchInputRef}
+            type="text"
+            value={query}
+            data-testid="git-branch-search-input"
+            aria-label={t("git.branchSearchPlaceholder")}
+            placeholder={t("git.branchSearchPlaceholder")}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {query.length > 0 && (
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t("git.branchClearSearch")}
+                onClick={() => setQuery("")}
+                className="size-5 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+              >
+                <X className="size-3" />
+              </InputGroupButton>
+            </InputGroupAddon>
+          )}
+        </AppInputGroup>
       </div>
 
       {/* Detached HEAD notice */}
@@ -180,9 +190,8 @@ export function GitBranchListPanel({
               onClick={() =>
                 void gitWorkflowStore.getState().loadBranches({ force: true })
               }
-              className="gap-1"
             >
-              <RefreshCw className="size-3" />
+              <RefreshCw />
               <span>{t("files.retry")}</span>
             </Button>
           </div>
@@ -246,7 +255,7 @@ export function GitBranchListPanel({
                     data-testid="git-branch-create-trigger"
                     className="w-full justify-start gap-2 rounded-lg px-2.5 text-ui-control text-muted-foreground"
                   >
-                    <Plus className="size-3.5" />
+                    <Plus />
                     <span>{t("git.createBranchAction")}</span>
                   </Button>
                 </span>
@@ -266,9 +275,9 @@ export function GitBranchListPanel({
             disabled={mutationPending}
             data-testid="git-branch-create-trigger"
             onClick={handleOpenCreateBranch}
-            className="w-full justify-start gap-2 rounded-lg px-2.5 text-ui-control text-foreground hover:bg-surface-hover"
+            className="w-full justify-start gap-2 rounded-lg px-2.5 text-ui-control text-foreground"
           >
-            <Plus className="size-3.5 text-muted-foreground" />
+            <Plus className="text-muted-foreground" />
             <span>{t("git.createBranchAction")}</span>
           </Button>
         )}

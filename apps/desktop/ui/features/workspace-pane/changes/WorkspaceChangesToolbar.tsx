@@ -13,8 +13,8 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { StatusAlert } from "@/components/StatusAlert";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   Tooltip,
@@ -120,15 +120,10 @@ export function WorkspaceChangesToolbar({
                     data-testid="git-batch-stage-action"
                     disabled={batchDisabled}
                     onClick={onBatchStageAction}
-                    className="gap-1 px-2 text-ui-xs"
                   />
                 }
               >
-                {isStagedSource ? (
-                  <Minus className="size-3" />
-                ) : (
-                  <Plus className="size-3" />
-                )}
+                {isStagedSource ? <Minus /> : <Plus />}
                 <span>{batchLabel}</span>
               </TooltipTrigger>
               <TooltipContent side="bottom">
@@ -147,11 +142,10 @@ export function WorkspaceChangesToolbar({
                   data-testid="git-changes-commit-trigger"
                   disabled={commitDisabled}
                   onClick={onOpenCommitDialog}
-                  className="gap-1 px-2 text-ui-xs"
                 />
               }
             >
-              <GitCommitHorizontal className="size-3" />
+              <GitCommitHorizontal />
               <span>{t("git.commitActionShort")}</span>
             </TooltipTrigger>
             <TooltipContent side="bottom">
@@ -170,13 +164,11 @@ export function WorkspaceChangesToolbar({
                   aria-label={t("git.refresh")}
                   disabled={refreshing}
                   onClick={onManualRefresh}
-                  className="shrink-0 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                  className="shrink-0 text-muted-foreground"
                 />
               }
             >
-              <RefreshCw
-                className={cn("size-3.5", refreshing && "animate-spin")}
-              />
+              <RefreshCw className={cn(refreshing && "animate-spin")} />
             </TooltipTrigger>
             <TooltipContent side="bottom">
               <span className="text-ui-sm">{t("git.refresh")}</span>
@@ -190,17 +182,12 @@ export function WorkspaceChangesToolbar({
           data-testid="git-write-lease-banner"
           className="shrink-0 border-b border-border-subtle px-2.5 py-2"
         >
-          <Alert className="flex items-start gap-2 rounded-lg border border-warning bg-warning-surface py-2 text-warning-surface-foreground">
-            <Lock className="mt-0.5 size-3.5 shrink-0 text-warning" />
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <AlertTitle className="text-ui-sm font-semibold text-warning-surface-foreground">
-                {t("git.writeLeaseBusyTitle")}
-              </AlertTitle>
-              <AlertDescription className="text-ui-xs text-warning-surface-foreground">
-                {t("git.writeLeaseBlockedDescription")}
-              </AlertDescription>
-            </div>
-          </Alert>
+          <StatusAlert
+            tone="warning"
+            icon={<Lock />}
+            title={t("git.writeLeaseBusyTitle")}
+            description={t("git.writeLeaseBlockedDescription")}
+          />
         </div>
       )}
 
@@ -209,27 +196,24 @@ export function WorkspaceChangesToolbar({
           data-testid="git-mutation-error-banner"
           className="shrink-0 border-b border-border-subtle px-2.5 py-2"
         >
-          <Alert
-            variant="destructive"
-            className="flex items-start justify-between gap-2 rounded-lg border border-destructive bg-destructive-surface py-2 text-destructive-surface-foreground"
-          >
-            <div className="flex min-w-0 items-start gap-2">
-              <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
-              <AlertDescription className="text-ui-xs text-destructive-surface-foreground">
-                {displayedMutationError}
-              </AlertDescription>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t("errors.dismiss")}
-              onClick={onDismissMutationError}
-              className="shrink-0 text-destructive-surface-foreground hover:bg-surface-hover"
-            >
-              <X className="size-3" />
-            </Button>
-          </Alert>
+          <StatusAlert
+            tone="destructive"
+            density="compact"
+            icon={<AlertCircle />}
+            description={displayedMutationError}
+            action={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t("errors.dismiss")}
+                onClick={onDismissMutationError}
+                className="text-destructive-surface-foreground"
+              >
+                <X />
+              </Button>
+            }
+          />
         </div>
       )}
     </>

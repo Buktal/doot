@@ -18,6 +18,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { StoreApi, UseBoundStore } from "zustand";
+import { EmptyState } from "@/components/EmptyState";
 import { Spinner } from "@/components/ui/spinner";
 import { matchAppShortcut } from "@/lib/shortcuts";
 import { useSettingsStore } from "@/state";
@@ -84,17 +85,13 @@ function EmptyFilePreviewPane({
         />
       </header>
       {limitNoticeBanner}
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
-        <div className="flex size-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-muted-foreground">
-          <FileCode2 className="size-4" />
-        </div>
-        <p className="text-ui-control font-medium text-foreground">
-          {t("files.previewEmptyTitle")}
-        </p>
-        <p className="max-w-64 text-ui-sm text-muted-foreground">
-          {t("files.previewEmptyDescription")}
-        </p>
-      </div>
+      <EmptyState
+        compact
+        icon={<FileCode2 className="size-4" />}
+        title={t("files.previewEmptyTitle")}
+        description={t("files.previewEmptyDescription")}
+        className="min-h-0 flex-1"
+      />
     </section>
   );
 }

@@ -9,7 +9,8 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { respondInteraction } from "@/agent/client";
 import { threadProjectionStore } from "@/agent/projection";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/Button";
+import { StatusAlert } from "@/components/StatusAlert";
 import { extractErrorMessage } from "@/lib/utils";
 import { ApprovalInteractionCard } from "./ApprovalInteractionCard";
 import {
@@ -117,22 +118,25 @@ export function InteractionDock({
     <div data-interaction-dock="true" className="shrink-0 px-6 pb-2.5">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
         {expiredNoticeVisible && (
-          <Alert className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface px-3 py-2 text-muted-foreground">
-            <div className="flex min-w-0 items-center gap-2">
-              <Info className="size-3.5 shrink-0 text-info" />
-              <AlertDescription className="text-ui-xs text-muted-foreground">
-                {t("thread.interactionExpiredNotice")}
-              </AlertDescription>
-            </div>
-            <button
-              type="button"
-              aria-label={t("errors.dismiss")}
-              onClick={() => setExpiredNoticeVisible(false)}
-              className="shrink-0 rounded-sm p-0.5 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-            >
-              <X className="size-3" />
-            </button>
-          </Alert>
+          <StatusAlert
+            tone="neutral"
+            density="compact"
+            icon={<Info className="text-info" />}
+            description={t("thread.interactionExpiredNotice")}
+            className="rounded-xl text-muted-foreground"
+            action={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t("errors.dismiss")}
+                onClick={() => setExpiredNoticeVisible(false)}
+                className="size-5 text-muted-foreground"
+              >
+                <X />
+              </Button>
+            }
+          />
         )}
 
         {activeRequest &&

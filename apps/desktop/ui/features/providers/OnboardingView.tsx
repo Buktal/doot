@@ -7,7 +7,7 @@ import { ArrowRight, Settings } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BrandWatermark } from "@/components/BrandMark";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/state";
@@ -166,10 +166,9 @@ export function OnboardingView() {
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
+                size="xs"
                 data-testid="onboarding-open-settings-button"
                 onClick={() => openProviderSettings(selectedEntry.instance.id)}
-                className="text-ui-xs"
               >
                 <Settings data-icon="inline-start" />
                 {t("onboarding.configureInSettings")}
@@ -183,7 +182,7 @@ export function OnboardingView() {
             type="button"
             variant="ghost"
             onClick={() => void completeOnboarding()}
-            className="text-ui-control text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+            className="text-muted-foreground"
           >
             {t("onboarding.skipForNow")}
           </Button>
@@ -193,7 +192,6 @@ export function OnboardingView() {
             data-testid="onboarding-enter-workbench"
             disabled={!anyCanEnterWorkbench}
             onClick={() => void handleEnterWorkbench()}
-            className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
           >
             <span>{t("onboarding.enterWorkbench")}</span>
             <ArrowRight data-icon="inline-end" />

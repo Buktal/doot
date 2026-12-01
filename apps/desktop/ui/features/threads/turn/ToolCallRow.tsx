@@ -21,7 +21,8 @@ import {
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TurnItemDetailEntry } from "@/agent/projection";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { StatusAlert } from "@/components/StatusAlert";
 import {
   Tooltip,
   TooltipContent,
@@ -350,21 +351,23 @@ function ToolCallDetailPanel({
       )}
 
       {detailEntry?.status === "error" && (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-destructive bg-destructive-surface px-2.5 py-1.5 text-ui-xs text-destructive-surface-foreground">
-          <span className="min-w-0 truncate">
-            {detailEntry.error || t("thread.toolDetailLoadFailed")}
-          </span>
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            onClick={onRetryDetail}
-            className="shrink-0 gap-1 border-destructive bg-card text-ui-xs text-foreground hover:bg-surface-hover"
-          >
-            <RefreshCw className="size-3" />
-            <span>{t("thread.toolDetailRetry")}</span>
-          </Button>
-        </div>
+        <StatusAlert
+          tone="destructive"
+          density="compact"
+          description={detailEntry.error || t("thread.toolDetailLoadFailed")}
+          action={
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={onRetryDetail}
+              className="gap-1 border-destructive bg-card text-foreground"
+            >
+              <RefreshCw />
+              <span>{t("thread.toolDetailRetry")}</span>
+            </Button>
+          }
+        />
       )}
 
       {item.toolKind === "command" && commandText && (

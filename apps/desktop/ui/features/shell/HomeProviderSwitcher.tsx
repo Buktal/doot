@@ -5,10 +5,14 @@
  */
 import { Check, ChevronDown, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/Button";
+import {
+  AppDropdownMenuContent,
+  AppDropdownMenuItem,
+} from "@/components/Overlays";
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuGroup,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -47,15 +51,17 @@ export function HomeProviderSwitcher({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             data-testid="home-provider-switcher"
             data-active-instance-id={activeInstance.instance.id}
             data-composer-collapse-priority="2"
             data-composer-provider-control=""
             aria-label={`${t("home.switchProviderLabel")}: ${activeLabel}`}
             title={activeLabel}
-            className="group/provider inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-ui-sm text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[composer-compact=true]:w-7 data-[composer-compact=true]:justify-center data-[composer-compact=true]:gap-0 data-[composer-compact=true]:px-0"
+            className="group/provider shrink-0 gap-1.5 rounded-md px-2 font-normal text-muted-foreground data-[composer-compact=true]:w-7 data-[composer-compact=true]:justify-center data-[composer-compact=true]:gap-0 data-[composer-compact=true]:px-0"
           />
         }
       >
@@ -86,77 +92,81 @@ export function HomeProviderSwitcher({
         <ChevronDown className="size-3 shrink-0 text-subtle-foreground group-data-[composer-compact=true]/provider:hidden" />
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent
+      <AppDropdownMenuContent
         align="end"
         side="top"
         sideOffset={6}
-        className="w-64 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground"
+        className="w-64 rounded-xl p-1.5"
       >
-        {instances.map((entry) => {
-          const entryBadge = readinessBadgeSpec(entry.readiness.kind);
-          const isSelected = entry.instance.id === activeInstance.instance.id;
-          const driverShortName = t(entry.meta.shortNameKey);
-          const display = resolveInstanceSwitcherLabel(
-            entry.instance,
-            visibleConfigs,
-            driverShortName,
-          );
-          return (
-            <DropdownMenuItem
-              key={entry.instance.id}
-              data-testid={`home-provider-option-${entry.instance.id}`}
-              onClick={() => onSelectInstance(entry.instance.id)}
-              className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-ui-control"
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                {entry.isProbing ? (
-                  <Spinner className="size-3 shrink-0" />
-                ) : (
-                  <span
-                    className={cn(
-                      "size-2 shrink-0 rounded-full",
-                      display.showAccentDot
-                        ? resolveAccentDotClass(
-                            entry.instance.accentColor,
-                            entry.instance.driver,
-                          )
-                        : entryBadge.dotClass,
-                    )}
-                  />
-                )}
-                <div className="flex min-w-0 flex-col">
-                  <div className="flex items-center gap-1.5">
-                    <span className="truncate font-medium text-foreground">
-                      {display.label}
-                    </span>
-                    {display.showDriverTag && (
-                      <span className="shrink-0 rounded-sm bg-surface px-1 py-0.5 text-ui-xs text-muted-foreground">
-                        {driverShortName}
+        <DropdownMenuGroup>
+          {instances.map((entry) => {
+            const entryBadge = readinessBadgeSpec(entry.readiness.kind);
+            const isSelected = entry.instance.id === activeInstance.instance.id;
+            const driverShortName = t(entry.meta.shortNameKey);
+            const display = resolveInstanceSwitcherLabel(
+              entry.instance,
+              visibleConfigs,
+              driverShortName,
+            );
+            return (
+              <AppDropdownMenuItem
+                key={entry.instance.id}
+                data-testid={`home-provider-option-${entry.instance.id}`}
+                onClick={() => onSelectInstance(entry.instance.id)}
+                className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  {entry.isProbing ? (
+                    <Spinner className="size-3 shrink-0" />
+                  ) : (
+                    <span
+                      className={cn(
+                        "size-2 shrink-0 rounded-full",
+                        display.showAccentDot
+                          ? resolveAccentDotClass(
+                              entry.instance.accentColor,
+                              entry.instance.driver,
+                            )
+                          : entryBadge.dotClass,
+                      )}
+                    />
+                  )}
+                  <div className="flex min-w-0 flex-col">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-medium text-foreground">
+                        {display.label}
                       </span>
-                    )}
+                      {display.showDriverTag && (
+                        <span className="shrink-0 rounded-sm bg-surface px-1 py-0.5 text-ui-xs text-muted-foreground">
+                          {driverShortName}
+                        </span>
+                      )}
+                    </div>
+                    <span className="truncate text-ui-xs text-muted-foreground">
+                      {t(entryBadge.labelKey)}
+                    </span>
                   </div>
-                  <span className="truncate text-ui-xs text-muted-foreground">
-                    {t(entryBadge.labelKey)}
-                  </span>
                 </div>
-              </div>
-              {isSelected && (
-                <Check className="size-3.5 shrink-0 text-foreground" />
-              )}
-            </DropdownMenuItem>
-          );
-        })}
+                {isSelected && (
+                  <Check className="size-3.5 shrink-0 text-foreground" />
+                )}
+              </AppDropdownMenuItem>
+            );
+          })}
+        </DropdownMenuGroup>
 
         <DropdownMenuSeparator className="my-1 bg-border-subtle" />
 
-        <DropdownMenuItem
-          onClick={() => onManageProviders(activeInstance.instance.id)}
-          className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-ui-sm text-muted-foreground"
-        >
-          <Settings className="size-3.5" />
-          <span>{t("home.manageProviders")}</span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
+        <DropdownMenuGroup>
+          <AppDropdownMenuItem
+            onClick={() => onManageProviders(activeInstance.instance.id)}
+            className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-ui-sm text-muted-foreground"
+          >
+            <Settings className="size-3.5" />
+            <span>{t("home.manageProviders")}</span>
+          </AppDropdownMenuItem>
+        </DropdownMenuGroup>
+      </AppDropdownMenuContent>
     </DropdownMenu>
   );
 }

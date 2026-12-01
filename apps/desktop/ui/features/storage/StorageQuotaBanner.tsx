@@ -7,8 +7,8 @@ import type { Thread } from "@pamu/contracts";
 import { AlertCircle, AlertTriangle, ArrowRight, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { Button } from "@/components/Button";
+import { StatusAlert } from "@/components/StatusAlert";
 import { useNavigationStore } from "@/state";
 import { computeStorageUsagePercent, formatStorageBytes } from "./storageUtils";
 import { ThreadExportMenu } from "./ThreadExportMenu";
@@ -58,74 +58,62 @@ export function StorageQuotaBanner({ activeThread }: StorageQuotaBannerProps) {
     <div
       data-testid="storage-quota-banner"
       data-quota-level={level}
-      role={isExceeded ? "alert" : "status"}
       className="shrink-0 px-6 pt-2.5"
     >
-      <div
-        className={cn(
-          "mx-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2.5",
+      <StatusAlert
+        tone={isExceeded ? "destructive" : "warning"}
+        role={isExceeded ? "alert" : "status"}
+        icon={isExceeded ? <AlertCircle /> : <AlertTriangle />}
+        title={
           isExceeded
-            ? "border-destructive bg-destructive-surface text-destructive-surface-foreground"
-            : "border-warning bg-warning-surface text-warning-surface-foreground",
-        )}
-      >
-        <div className="flex min-w-0 flex-1 items-start gap-2.5">
-          {isExceeded ? (
-            <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" />
-          ) : (
-            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
-          )}
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-ui-control font-semibold">
-              {isExceeded
-                ? t("storage.bannerExceededTitle")
-                : t("storage.bannerWarningTitle", { percent })}
-            </span>
-            <span className="text-ui-sm">
-              {isExceeded
-                ? t("storage.bannerExceededDescription", { used, limit })
-                : t("storage.bannerWarningDescription", { used, limit })}
-            </span>
-          </div>
-        </div>
+            ? t("storage.bannerExceededTitle")
+            : t("storage.bannerWarningTitle", { percent })
+        }
+        description={
+          isExceeded
+            ? t("storage.bannerExceededDescription", { used, limit })
+            : t("storage.bannerWarningDescription", { used, limit })
+        }
+        className="mx-auto w-full max-w-4xl items-center rounded-xl px-4 py-2.5"
+        action={
+          <>
+            {isExceeded && activeThread && (
+              <ThreadExportMenu
+                thread={activeThread}
+                label={t("export.exportCurrentSession")}
+                buttonVariant="outline"
+                testId="quota-banner-export"
+              />
+            )}
 
-        <div className="flex shrink-0 items-center gap-2">
-          {isExceeded && activeThread && (
-            <ThreadExportMenu
-              thread={activeThread}
-              label={t("export.exportCurrentSession")}
-              buttonVariant="outline"
-              testId="quota-banner-export"
-            />
-          )}
-
-          <Button
-            type="button"
-            data-testid="quota-banner-cleanup"
-            size="sm"
-            variant="secondary"
-            onClick={openArchiveSettings}
-            className="gap-1.5 text-ui-control"
-          >
-            <span>{t("storage.goToCleanupAction")}</span>
-            <ArrowRight className="size-3.5" />
-          </Button>
-
-          {!isExceeded && (
             <Button
               type="button"
-              data-testid="quota-banner-dismiss"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t("errors.dismiss")}
-              onClick={() => setWarningDismissed(true)}
-              className="text-warning-surface-foreground hover:bg-surface-hover"
+              data-testid="quota-banner-cleanup"
+              size="sm"
+              variant="secondary"
+              onClick={openArchiveSettings}
+              className="gap-1.5"
             >
-              <X className="size-3.5" />
+              <span>{t("storage.goToCleanupAction")}</span>
+              <ArrowRight />
             </Button>
-          )}
-        </div>
-      </div>
+
+            {!isExceeded && (
+              <Button
+                type="button"
+                data-testid="quota-banner-dismiss"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t("errors.dismiss")}
+                onClick={() => setWarningDismissed(true)}
+                className="text-warning-surface-foreground hover:text-warning-surface-foreground"
+              >
+                <X />
+              </Button>
+            )}
+          </>
+        }
+      />
     </div>
   );
 }

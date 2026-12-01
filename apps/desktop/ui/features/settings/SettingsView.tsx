@@ -16,12 +16,21 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import {
+  FieldContent,
+  FormField,
+  FormFieldDescription,
+  FormFieldTitle,
+  ShortcutKbd,
+} from "@/components/FormField";
+import {
+  AppDropdownMenuContent,
+  AppDropdownMenuItem,
+} from "@/components/Overlays";
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuGroup,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
@@ -80,10 +89,11 @@ function SettingsSelectDropdown<T extends string>({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <button
+          <Button
             type="button"
+            variant="outline"
             aria-label={ariaLabel}
-            className="inline-flex h-9 min-w-44 items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 text-ui-control text-foreground transition-colors hover:border-border-hover hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-9 min-w-44 justify-between gap-2 bg-surface px-3 font-normal hover:border-border-hover"
           />
         }
       >
@@ -96,33 +106,35 @@ function SettingsSelectDropdown<T extends string>({
         <ChevronDown className="size-3.5 text-subtle-foreground" />
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent
+      <AppDropdownMenuContent
         align="end"
         side="bottom"
         sideOffset={6}
-        className="w-44 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground"
+        className="w-44 rounded-xl p-1.5"
       >
-        {options.map((option) => {
-          const OptionIcon = option.icon;
-          return (
-            <DropdownMenuItem
-              key={option.value}
-              onClick={() => onSelect(option.value)}
-              className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-ui-control"
-            >
-              <span className="inline-flex items-center gap-2">
-                {OptionIcon && (
-                  <OptionIcon className="size-3.5 text-muted-foreground" />
+        <DropdownMenuGroup>
+          {options.map((option) => {
+            const OptionIcon = option.icon;
+            return (
+              <AppDropdownMenuItem
+                key={option.value}
+                onClick={() => onSelect(option.value)}
+                className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2"
+              >
+                <span className="inline-flex items-center gap-2">
+                  {OptionIcon && (
+                    <OptionIcon className="size-3.5 text-muted-foreground" />
+                  )}
+                  <span>{t(option.labelKey)}</span>
+                </span>
+                {option.value === value && (
+                  <Check className="size-3.5 shrink-0 text-foreground" />
                 )}
-                <span>{t(option.labelKey)}</span>
-              </span>
-              {option.value === value && (
-                <Check className="size-3.5 shrink-0 text-foreground" />
-              )}
-            </DropdownMenuItem>
-          );
-        })}
-      </DropdownMenuContent>
+              </AppDropdownMenuItem>
+            );
+          })}
+        </DropdownMenuGroup>
+      </AppDropdownMenuContent>
     </DropdownMenu>
   );
 }
@@ -145,15 +157,16 @@ export function GeneralSettingsSection() {
       </div>
 
       <div className="flex flex-col divide-y divide-border-subtle rounded-xl border border-border-subtle bg-panel">
-        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-ui-base font-medium text-foreground">
-              {t("settings.languageLabel")}
-            </span>
-            <span className="text-ui-sm text-muted-foreground">
+        <FormField
+          orientation="horizontal"
+          className="flex-wrap items-center justify-between gap-4 px-5 py-4 has-[>[data-slot=field-content]]:items-center"
+        >
+          <FieldContent>
+            <FormFieldTitle>{t("settings.languageLabel")}</FormFieldTitle>
+            <FormFieldDescription>
               {t("settings.languageHint")}
-            </span>
-          </div>
+            </FormFieldDescription>
+          </FieldContent>
 
           <SettingsSelectDropdown
             ariaLabel={t("settings.languageLabel")}
@@ -161,7 +174,7 @@ export function GeneralSettingsSection() {
             options={LANGUAGE_OPTIONS}
             onSelect={(next) => void setLanguage(next)}
           />
-        </div>
+        </FormField>
 
         <TerminalShellSettingRow />
       </div>
@@ -209,15 +222,16 @@ export function SettingsView({
             </div>
 
             <div className="flex flex-col divide-y divide-border-subtle rounded-xl border border-border-subtle bg-panel">
-              <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-ui-base font-medium text-foreground">
-                    {t("settings.themeLabel")}
-                  </span>
-                  <span className="text-ui-sm text-muted-foreground">
+              <FormField
+                orientation="horizontal"
+                className="flex-wrap items-center justify-between gap-4 px-5 py-4 has-[>[data-slot=field-content]]:items-center"
+              >
+                <FieldContent>
+                  <FormFieldTitle>{t("settings.themeLabel")}</FormFieldTitle>
+                  <FormFieldDescription>
                     {t("settings.themeHint")}
-                  </span>
-                </div>
+                  </FormFieldDescription>
+                </FieldContent>
 
                 <SettingsSelectDropdown
                   ariaLabel={t("settings.themeLabel")}
@@ -225,7 +239,7 @@ export function SettingsView({
                   options={THEME_OPTIONS}
                   onSelect={(next) => void setTheme(next)}
                 />
-              </div>
+              </FormField>
             </div>
           </>
         )}
@@ -248,7 +262,6 @@ export function SettingsView({
                   size="sm"
                   disabled={anyProbing}
                   onClick={() => void recheckAll()}
-                  className="text-ui-control"
                 >
                   {anyProbing ? (
                     <Spinner data-icon="inline-start" />
@@ -262,7 +275,6 @@ export function SettingsView({
                   size="sm"
                   data-testid="settings-add-instance-button"
                   onClick={() => setAddInstanceOpen(true)}
-                  className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
                 >
                   <Plus data-icon="inline-start" />
                   {t("provider.addInstanceButton")}
@@ -299,13 +311,7 @@ export function SettingsView({
                   </span>
                   <div className="flex items-center gap-1">
                     {formatShortcutKeys(spec, hostInfo.platform).map((key) => (
-                      <Badge
-                        key={key}
-                        variant="secondary"
-                        className="font-mono text-ui-xs"
-                      >
-                        {key}
-                      </Badge>
+                      <ShortcutKbd key={key}>{key}</ShortcutKbd>
                     ))}
                   </div>
                 </div>
@@ -326,7 +332,6 @@ export function SettingsView({
                 size="sm"
                 data-testid="about-export-diagnostic-bundle-button"
                 onClick={() => setDiagnosticBundleOpen(true)}
-                className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
               >
                 <FileArchive data-icon="inline-start" />
                 {t("settings.exportDiagnosticBundle")}

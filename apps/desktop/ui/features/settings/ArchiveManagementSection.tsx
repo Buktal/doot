@@ -21,11 +21,22 @@ import {
   previewBatchThreadDelete,
   previewThreadDelete,
 } from "@/agent/client";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { EmptyState } from "@/components/EmptyState";
+import {
+  AppInputGroup,
+  AppInputGroupInput,
+  InputGroupAddon,
+  InputGroupButton,
+} from "@/components/FormField";
+import {
+  AppDropdownMenuContent,
+  AppDropdownMenuItem,
+} from "@/components/Overlays";
+import { StatusAlert } from "@/components/StatusAlert";
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuGroup,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
@@ -239,7 +250,7 @@ export function ArchiveManagementSection({
           <Button
             type="button"
             data-testid="archive-delete-all"
-            variant="ghost"
+            variant="destructive-outline"
             size="sm"
             disabled={
               busyRestoringGroup ||
@@ -247,9 +258,9 @@ export function ArchiveManagementSection({
               filteredThreads.length === 0
             }
             onClick={handleRequestDeleteVisible}
-            className="gap-1.5 rounded-lg border border-destructive bg-destructive-surface text-ui-control text-destructive-surface-foreground hover:bg-destructive hover:text-destructive-foreground"
+            className="gap-1.5 hover:bg-destructive hover:text-destructive-foreground"
           >
-            <Trash2 className="size-3.5" />
+            <Trash2 />
             <span>
               {isFiltered
                 ? t("archive.deleteFilteredAction")
@@ -262,28 +273,31 @@ export function ArchiveManagementSection({
           data-testid="archive-filters"
           className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,13rem)]"
         >
-          <div className="relative flex min-w-0 items-center sm:col-span-2 lg:col-span-1">
-            <Search className="pointer-events-none absolute left-3 size-3.5 text-subtle-foreground" />
-            <input
+          <AppInputGroup className="h-9 hover:border-border-hover sm:col-span-2 lg:col-span-1">
+            <InputGroupAddon align="inline-start">
+              <Search className="size-3.5 text-subtle-foreground" />
+            </InputGroupAddon>
+            <AppInputGroupInput
               type="text"
               data-testid="archive-search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={t("archive.searchPlaceholder")}
               aria-label={t("archive.searchPlaceholder")}
-              className="h-9 w-full min-w-0 rounded-lg border border-input-border bg-input pr-8 pl-9 text-ui-control text-foreground placeholder:text-subtle-foreground transition-colors hover:border-border-hover focus-visible:border-ring focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             />
             {query.length > 0 && (
-              <button
-                type="button"
-                aria-label={t("sidebar.clearSearch")}
-                onClick={() => setQuery("")}
-                className="absolute right-2 inline-flex size-5 items-center justify-center rounded-sm text-subtle-foreground hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <X className="size-3" />
-              </button>
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton
+                  size="icon-xs"
+                  aria-label={t("sidebar.clearSearch")}
+                  onClick={() => setQuery("")}
+                  className="text-subtle-foreground hover:bg-surface-hover hover:text-foreground"
+                >
+                  <X className="size-3" />
+                </InputGroupButton>
+              </InputGroupAddon>
             )}
-          </div>
+          </AppInputGroup>
 
           <div className="flex min-w-0 items-center gap-2">
             <span
@@ -295,11 +309,12 @@ export function ArchiveManagementSection({
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <button
+                  <Button
                     type="button"
+                    variant="outline"
                     data-testid="archive-sort"
                     aria-labelledby={sortLabelId}
-                    className="inline-flex h-9 min-w-32 flex-1 items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 text-ui-control text-foreground transition-colors hover:border-border-hover hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="h-9 min-w-32 flex-1 justify-between gap-2 bg-surface px-3 font-normal hover:border-border-hover"
                   />
                 }
               >
@@ -308,37 +323,40 @@ export function ArchiveManagementSection({
                 </span>
                 <ChevronDown className="size-3.5 shrink-0 text-subtle-foreground" />
               </DropdownMenuTrigger>
-              <DropdownMenuContent
+              <AppDropdownMenuContent
                 align="end"
                 side="bottom"
                 sideOffset={6}
-                className="w-40 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground"
+                className="w-40 rounded-xl p-1.5"
               >
-                {SORT_OPTIONS.map((option) => (
-                  <DropdownMenuItem
-                    key={option.value}
-                    data-testid={`archive-sort-${option.value}`}
-                    onClick={() => setSort(option.value)}
-                    className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-ui-control"
-                  >
-                    <span>{t(option.labelKey)}</span>
-                    {option.value === sort && (
-                      <Check className="size-3.5 shrink-0 text-foreground" />
-                    )}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
+                <DropdownMenuGroup>
+                  {SORT_OPTIONS.map((option) => (
+                    <AppDropdownMenuItem
+                      key={option.value}
+                      data-testid={`archive-sort-${option.value}`}
+                      onClick={() => setSort(option.value)}
+                      className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2"
+                    >
+                      <span>{t(option.labelKey)}</span>
+                      {option.value === sort && (
+                        <Check className="size-3.5 shrink-0 text-foreground" />
+                      )}
+                    </AppDropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+              </AppDropdownMenuContent>
             </DropdownMenu>
           </div>
 
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
-                <button
+                <Button
                   type="button"
+                  variant="outline"
                   data-testid="archive-workspace-filter"
                   aria-label={t("archive.workspaceFilterLabel")}
-                  className="inline-flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 text-ui-control text-foreground transition-colors hover:border-border-hover hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-9 w-full min-w-0 justify-between gap-2 bg-surface px-3 font-normal hover:border-border-hover"
                 />
               }
             >
@@ -349,59 +367,62 @@ export function ArchiveManagementSection({
               </span>
               <ChevronDown className="size-3.5 shrink-0 text-subtle-foreground" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent
+            <AppDropdownMenuContent
               align="end"
               side="bottom"
               sideOffset={6}
-              className="w-56 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground"
+              className="w-56 rounded-xl p-1.5"
             >
-              <DropdownMenuItem
-                data-testid="archive-workspace-all"
-                onClick={() => setWorkspaceFilter("all")}
-                className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-ui-control"
-              >
-                <span>{t("archive.allWorkspaces")}</span>
-                {effectiveWorkspaceFilter === "all" && (
-                  <Check className="size-3.5 shrink-0 text-foreground" />
-                )}
-              </DropdownMenuItem>
-              {workspaceOptions.map((option) => (
-                <DropdownMenuItem
-                  key={option.id}
-                  data-testid={`archive-workspace-option-${option.id}`}
-                  onClick={() => setWorkspaceFilter(option.id)}
-                  className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-ui-control"
+              <DropdownMenuGroup>
+                <AppDropdownMenuItem
+                  data-testid="archive-workspace-all"
+                  onClick={() => setWorkspaceFilter("all")}
+                  className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2"
                 >
-                  <span className="min-w-0 truncate">{option.name}</span>
-                  <span className="flex shrink-0 items-center gap-1.5">
-                    <span className="font-mono text-ui-xs tabular-nums text-muted-foreground">
-                      {option.count}
+                  <span>{t("archive.allWorkspaces")}</span>
+                  {effectiveWorkspaceFilter === "all" && (
+                    <Check className="size-3.5 shrink-0 text-foreground" />
+                  )}
+                </AppDropdownMenuItem>
+                {workspaceOptions.map((option) => (
+                  <AppDropdownMenuItem
+                    key={option.id}
+                    data-testid={`archive-workspace-option-${option.id}`}
+                    onClick={() => setWorkspaceFilter(option.id)}
+                    className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2"
+                  >
+                    <span className="min-w-0 truncate">{option.name}</span>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <span className="font-mono text-ui-xs tabular-nums text-muted-foreground">
+                        {option.count}
+                      </span>
+                      {effectiveWorkspaceFilter === option.id && (
+                        <Check className="size-3.5 shrink-0 text-foreground" />
+                      )}
                     </span>
-                    {effectiveWorkspaceFilter === option.id && (
-                      <Check className="size-3.5 shrink-0 text-foreground" />
-                    )}
-                  </span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
+                  </AppDropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
+            </AppDropdownMenuContent>
           </DropdownMenu>
         </div>
 
         {filteredQuery.isError ? (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive bg-destructive-surface px-4 py-3 text-ui-control text-destructive-surface-foreground"
-          >
-            <span>{t("archive.loadFailed")}</span>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => void filteredQuery.refetch()}
-            >
-              {t("archive.retry")}
-            </Button>
-          </div>
+          <StatusAlert
+            tone="destructive"
+            description={t("archive.loadFailed")}
+            className="items-center rounded-xl px-4 py-3"
+            action={
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void filteredQuery.refetch()}
+              >
+                {t("archive.retry")}
+              </Button>
+            }
+          />
         ) : filteredQuery.isLoading ? (
           <div
             role="status"
@@ -411,13 +432,14 @@ export function ArchiveManagementSection({
             <span>{t("archive.loading")}</span>
           </div>
         ) : groups.length === 0 ? (
-          <div className="rounded-xl border border-border-subtle bg-panel px-6 py-12 text-center">
-            <p className="text-ui-base text-muted-foreground">
-              {allArchivedThreads.length > 0
+          <EmptyState
+            title={
+              allArchivedThreads.length > 0
                 ? t("archive.noMatches")
-                : t("archive.empty")}
-            </p>
-          </div>
+                : t("archive.empty")
+            }
+            className="rounded-xl border border-border-subtle bg-panel py-12"
+          />
         ) : (
           <div className="flex flex-col gap-3">
             {groups.map((group) => (

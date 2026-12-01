@@ -13,8 +13,8 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/Button";
 import { MarkdownContent } from "@/components/markdown/MarkdownContent";
-import { Button } from "@/components/ui/button";
 import type { TranslationKey } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useThreadDisclosure } from "../threadViewMemory";
@@ -181,7 +181,7 @@ export function ReasoningRow({ threadId, turnId, item }: ReasoningRowProps) {
                 onClick={handleRetryDetail}
                 className="shrink-0 gap-1"
               >
-                <RefreshCw className="size-3" />
+                <RefreshCw />
                 <span>{t("thread.toolDetailRetry")}</span>
               </Button>
             </div>

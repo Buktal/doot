@@ -22,8 +22,14 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { StatusAlert } from "@/components/StatusAlert";
+import { StatusBadge, type StatusBadgeTone } from "@/components/StatusBadge";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { Spinner } from "@/components/ui/spinner";
 import type { TranslationKey } from "@/lib/i18n";
 import { isImeComposing } from "@/lib/shortcuts";
@@ -44,25 +50,13 @@ interface ApprovalInteractionCardProps {
   onRespond: (reply: InteractionReply) => void;
 }
 
-const impactBadgeVariants = cva(
-  "h-5 gap-1 rounded-md border px-2 text-ui-xs font-medium",
-  {
-    variants: {
-      impact: {
-        command:
-          "border-warning bg-warning-surface text-warning-surface-foreground",
-        write:
-          "border-warning bg-warning-surface text-warning-surface-foreground",
-        network: "border-info bg-info-surface text-info-surface-foreground",
-        read: "border-border-subtle bg-surface text-muted-foreground",
-        tool: "border-border-subtle bg-surface text-muted-foreground",
-      },
-    },
-    defaultVariants: {
-      impact: "tool",
-    },
-  },
-);
+const IMPACT_BADGE_TONE: Record<ApprovalImpactKind, StatusBadgeTone> = {
+  command: "warning",
+  write: "warning",
+  network: "info",
+  read: "neutral",
+  tool: "neutral",
+};
 
 const optionRowVariants = cva(
   "flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
@@ -162,29 +156,20 @@ export function ApprovalInteractionCard({
           <span className="text-ui-control font-semibold text-foreground">
             {t("thread.approvalCardTitle")}
           </span>
-          <Badge
-            variant="secondary"
-            className="h-5 rounded-md border border-border-subtle bg-surface px-2 font-mono text-ui-xs font-medium text-foreground"
-          >
+          <StatusBadge tone="neutral" className="font-mono text-foreground">
             {summary.toolName}
-          </Badge>
-          <Badge
-            variant="secondary"
-            className={cn(impactBadgeVariants({ impact: summary.impactKind }))}
-          >
-            <ImpactIcon className="size-3 shrink-0" />
+          </StatusBadge>
+          <StatusBadge tone={IMPACT_BADGE_TONE[summary.impactKind]}>
+            <ImpactIcon />
             <span>{t(impactMeta.labelKey)}</span>
-          </Badge>
+          </StatusBadge>
           {queueCount > 1 && (
-            <Badge
-              variant="secondary"
-              className="h-5 rounded-md border border-border-subtle bg-surface px-2 text-ui-xs font-normal text-muted-foreground"
-            >
+            <StatusBadge tone="neutral" className="font-normal">
               {t("thread.interactionQueueBadge", {
                 current: 1,
                 total: queueCount,
               })}
-            </Badge>
+            </StatusBadge>
           )}
         </div>
 
@@ -194,9 +179,9 @@ export function ApprovalInteractionCard({
           size="xs"
           disabled={submitting}
           onClick={() => onRespond({ type: "dismiss" })}
-          className="gap-1 text-ui-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+          className="gap-1 text-muted-foreground"
         >
-          <X className="size-3.5" />
+          <X />
           <span>{t("thread.approvalDismissAction")}</span>
         </Button>
       </div>
@@ -226,12 +211,18 @@ export function ApprovalInteractionCard({
           )}
 
           {summary.rawDetail && (
-            <div className="flex flex-col gap-1.5">
-              <button
-                type="button"
-                onClick={() => setShowRawDetail((value) => !value)}
-                aria-expanded={showRawDetail}
-                className="inline-flex w-fit items-center gap-1 text-ui-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+            <Collapsible
+              open={showRawDetail}
+              onOpenChange={setShowRawDetail}
+              className="flex flex-col gap-1.5"
+            >
+              <CollapsibleTrigger
+                render={
+                  <button
+                    type="button"
+                    className="inline-flex w-fit items-center gap-1 text-ui-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  />
+                }
               >
                 {showRawDetail ? (
                   <ChevronDown className="size-3.5" />
@@ -243,13 +234,13 @@ export function ApprovalInteractionCard({
                     ? t("thread.approvalDetailsHide")
                     : t("thread.approvalDetailsShow")}
                 </span>
-              </button>
-              {showRawDetail && (
+              </CollapsibleTrigger>
+              <CollapsibleContent>
                 <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-border-subtle bg-card p-2.5 font-mono text-ui-xs text-muted-foreground">
                   {summary.rawDetail}
                 </pre>
-              )}
-            </div>
+              </CollapsibleContent>
+            </Collapsible>
           )}
         </div>
       )}
@@ -289,12 +280,11 @@ export function ApprovalInteractionCard({
       </div>
 
       {errorMessage && (
-        <p
-          role="alert"
-          className="rounded-lg border border-destructive bg-destructive-surface px-2.5 py-1.5 text-ui-xs text-destructive-surface-foreground"
-        >
-          {errorMessage}
-        </p>
+        <StatusAlert
+          tone="destructive"
+          density="compact"
+          description={errorMessage}
+        />
       )}
 
       <div className="flex items-center justify-between gap-2 text-ui-xs text-muted-foreground">

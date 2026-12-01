@@ -13,10 +13,11 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/Button";
 import { CodeView } from "@/components/code-view";
+import { EmptyState } from "@/components/EmptyState";
 import { MarkdownContent } from "@/components/markdown/MarkdownContent";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { StatusAlert } from "@/components/StatusAlert";
 import { Spinner } from "@/components/ui/spinner";
 import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import type { FileTabPathChangeState } from "./fileEditorModel";
@@ -79,83 +80,85 @@ export function WorkspaceFilePreviewBody({
         data-testid="workspace-file-preview-missing"
         className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-8"
       >
-        <div className="flex w-full max-w-sm flex-col items-center gap-3 rounded-xl border border-border-subtle bg-panel p-6 text-center">
-          <div className="flex size-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-warning">
-            <FileX2 className="size-4" />
-          </div>
-          <div className="flex flex-col gap-1">
-            <p className="text-ui-control font-medium text-foreground">
-              {isDir
-                ? t("files.pathChangedCleanDirectoryTitle")
-                : t("files.pathChangedCleanDeletedTitle")}
-            </p>
-            <p className="text-ui-sm text-muted-foreground">
-              {isDir
-                ? t("files.pathChangedCleanDirectoryDescription")
-                : t("files.pathChangedCleanDeletedDescription")}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            {onCloseTab && (
-              <Button
-                type="button"
-                size="sm"
-                data-testid="workspace-file-missing-close-tab"
-                onClick={onCloseTab}
-                className="gap-1.5"
-              >
-                <X className="size-3.5" />
-                <span>{t("files.pathChangedCloseTab")}</span>
-              </Button>
-            )}
-            {onRetryMissing && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                data-testid="workspace-file-missing-retry"
-                onClick={onRetryMissing}
-                className="gap-1.5"
-              >
-                <RefreshCw className="size-3.5" />
-                <span>{t("files.retry")}</span>
-              </Button>
-            )}
-          </div>
-        </div>
+        <EmptyState
+          compact
+          icon={<FileX2 className="size-4 text-warning" />}
+          title={
+            isDir
+              ? t("files.pathChangedCleanDirectoryTitle")
+              : t("files.pathChangedCleanDeletedTitle")
+          }
+          description={
+            isDir
+              ? t("files.pathChangedCleanDirectoryDescription")
+              : t("files.pathChangedCleanDeletedDescription")
+          }
+          action={
+            onCloseTab || onRetryMissing ? (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {onCloseTab && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-testid="workspace-file-missing-close-tab"
+                    onClick={onCloseTab}
+                  >
+                    <X />
+                    <span>{t("files.pathChangedCloseTab")}</span>
+                  </Button>
+                )}
+                {onRetryMissing && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid="workspace-file-missing-retry"
+                    onClick={onRetryMissing}
+                  >
+                    <RefreshCw />
+                    <span>{t("files.retry")}</span>
+                  </Button>
+                )}
+              </div>
+            ) : undefined
+          }
+          className="w-full max-w-sm flex-none rounded-xl border border-border-subtle bg-panel p-6"
+        />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center">
-        <AlertCircle className="size-5 text-destructive" />
-        <p className="text-ui-control font-medium text-foreground">
-          {t("files.previewErrorTitle")}
-        </p>
-        <p className="max-w-md text-ui-sm text-muted-foreground">{error}</p>
-        <div className="mt-1 flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onRevealInFileManager}
-          >
-            <FolderOpen className="size-3.5" />
-            <span>{t("files.revealInFileManager")}</span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onOpenExternal}
-          >
-            <ExternalLink className="size-3.5" />
-            <span>{t("files.openExternal")}</span>
-          </Button>
-        </div>
-      </div>
+      <EmptyState
+        compact
+        icon={<AlertCircle className="size-4 text-destructive" />}
+        title={t("files.previewErrorTitle")}
+        description={error}
+        action={
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onRevealInFileManager}
+            >
+              <FolderOpen />
+              <span>{t("files.revealInFileManager")}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onOpenExternal}
+            >
+              <ExternalLink />
+              <span>{t("files.openExternal")}</span>
+            </Button>
+          </div>
+        }
+        className="min-h-0 flex-1"
+      />
     );
   }
 
@@ -169,49 +172,44 @@ export function WorkspaceFilePreviewBody({
         data-testid={`workspace-file-preview-${classified.kind}`}
         className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-8"
       >
-        <div className="flex w-full max-w-sm flex-col items-center gap-3 rounded-xl border border-border-subtle bg-panel p-6 text-center">
-          <WorkspaceFileIcon name={fileName} kind="file" className="size-8" />
-          <div className="flex flex-col gap-1">
-            <p className="break-all text-ui-base font-medium text-foreground">
-              {fileName}
-            </p>
-            <p className="text-ui-sm text-muted-foreground">
-              {classified.kind === "too_large_image"
-                ? t("files.tooLargeImageDescription", {
-                    size: formatFileByteSize(classified.byteLength),
-                    limit: formatFileByteSize(classified.limitBytes),
-                  })
-                : t("files.binaryFileDescription", {
-                    size: formatFileByteSize(classified.byteLength),
-                    type:
-                      classified.mimeType ??
-                      classified.extension?.toUpperCase() ??
-                      t("files.binaryUnknownType"),
-                  })}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            <Button
-              type="button"
-              size="sm"
-              onClick={onOpenExternal}
-              className="gap-1.5"
-            >
-              <ExternalLink className="size-3.5" />
-              <span>{t("files.openExternal")}</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onRevealInFileManager}
-              className="gap-1.5"
-            >
-              <FolderOpen className="size-3.5" />
-              <span>{t("files.revealInFileManager")}</span>
-            </Button>
-          </div>
-        </div>
+        <EmptyState
+          icon={
+            <WorkspaceFileIcon name={fileName} kind="file" className="size-5" />
+          }
+          title={<span className="break-all">{fileName}</span>}
+          description={
+            classified.kind === "too_large_image"
+              ? t("files.tooLargeImageDescription", {
+                  size: formatFileByteSize(classified.byteLength),
+                  limit: formatFileByteSize(classified.limitBytes),
+                })
+              : t("files.binaryFileDescription", {
+                  size: formatFileByteSize(classified.byteLength),
+                  type:
+                    classified.mimeType ??
+                    classified.extension?.toUpperCase() ??
+                    t("files.binaryUnknownType"),
+                })
+          }
+          action={
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button type="button" size="sm" onClick={onOpenExternal}>
+                <ExternalLink />
+                <span>{t("files.openExternal")}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onRevealInFileManager}
+              >
+                <FolderOpen />
+                <span>{t("files.revealInFileManager")}</span>
+              </Button>
+            </div>
+          }
+          className="w-full max-w-sm flex-none rounded-xl border border-border-subtle bg-panel p-6"
+        />
       </div>
     );
   }
@@ -257,32 +255,27 @@ export function WorkspaceFilePreviewBody({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {classified.truncated ? (
         <div className="shrink-0 border-b border-border-subtle px-3 py-2">
-          <Alert className="flex items-center justify-between gap-3 rounded-lg border border-warning bg-warning-surface py-2 text-warning-surface-foreground">
-            <div className="flex min-w-0 items-start gap-2">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <AlertTitle className="text-ui-sm font-medium text-warning-surface-foreground">
-                  {t("files.truncatedBannerTitle")}
-                </AlertTitle>
-                <AlertDescription className="text-ui-xs text-warning-surface-foreground">
-                  {t("files.truncatedBannerDescription", {
-                    size: formatFileByteSize(classified.byteLength),
-                    limit: formatFileByteSize(classified.limitBytes),
-                  })}
-                </AlertDescription>
-              </div>
-            </div>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              onClick={onOpenExternal}
-              className="shrink-0 gap-1 border-warning bg-card text-ui-xs text-foreground hover:bg-surface-hover"
-            >
-              <ExternalLink className="size-3" />
-              <span>{t("files.openExternal")}</span>
-            </Button>
-          </Alert>
+          <StatusAlert
+            tone="warning"
+            icon={<AlertTriangle />}
+            title={t("files.truncatedBannerTitle")}
+            description={t("files.truncatedBannerDescription", {
+              size: formatFileByteSize(classified.byteLength),
+              limit: formatFileByteSize(classified.limitBytes),
+            })}
+            action={
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={onOpenExternal}
+                className="border-warning bg-card"
+              >
+                <ExternalLink />
+                <span>{t("files.openExternal")}</span>
+              </Button>
+            }
+          />
         </div>
       ) : overEditLimitReadOnly ? (
         <WorkspaceFileOverEditLimitBanner

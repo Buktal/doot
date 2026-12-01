@@ -16,9 +16,10 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/Button";
 import { CodeView } from "@/components/code-view";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/EmptyState";
+import { StatusBadge } from "@/components/StatusBadge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { buildConflictDiffModel } from "./fileConflictDiff";
@@ -71,12 +72,9 @@ export function WorkspaceFileConflictDiffView({
             {t("files.conflictDiffLegend")}
           </span>
           {classified.kind === "code_diff" && classified.highLineMode && (
-            <Badge
-              variant="secondary"
-              className="h-5 shrink-0 rounded-sm border border-border-subtle bg-surface px-1.5 text-ui-xs font-normal text-muted-foreground"
-            >
+            <StatusBadge tone="neutral" className="shrink-0 font-normal">
               {t("files.plainTextHighLineBadge")}
-            </Badge>
+            </StatusBadge>
           )}
         </div>
 
@@ -124,9 +122,9 @@ export function WorkspaceFileConflictDiffView({
             size="xs"
             data-testid="workspace-file-conflict-back-to-editor"
             onClick={onCloseDiff}
-            className="gap-1 px-2 text-ui-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+            className="text-muted-foreground"
           >
-            <ArrowLeft className="size-3" />
+            <ArrowLeft />
             <span>{t("files.conflictDiffBackToEditor")}</span>
           </Button>
         </div>
@@ -138,56 +136,44 @@ export function WorkspaceFileConflictDiffView({
             data-testid="workspace-file-conflict-diff-binary"
             className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-8"
           >
-            <div className="flex w-full max-w-md flex-col items-center gap-2.5 rounded-xl border border-border-subtle bg-panel p-6 text-center">
-              <div className="flex size-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-warning">
-                <FileCode2 className="size-4" />
-              </div>
-              <p className="text-ui-control font-medium text-foreground">
-                {t("files.conflictDiffBinaryTitle")}
-              </p>
-              <p className="text-ui-sm text-muted-foreground">
-                {t("files.conflictDiffBinaryDescription", {
-                  size: formatFileByteSize(classified.byteLength),
-                })}
-              </p>
-            </div>
+            <EmptyState
+              compact
+              icon={<FileCode2 className="size-4 text-warning" />}
+              title={t("files.conflictDiffBinaryTitle")}
+              description={t("files.conflictDiffBinaryDescription", {
+                size: formatFileByteSize(classified.byteLength),
+              })}
+              className="w-full max-w-md flex-none rounded-xl border border-border-subtle bg-panel p-6"
+            />
           </div>
         ) : classified.kind === "too_large" ? (
           <div
             data-testid="workspace-file-conflict-diff-too-large"
             className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-8"
           >
-            <div className="flex w-full max-w-md flex-col items-center gap-2.5 rounded-xl border border-border-subtle bg-panel p-6 text-center">
-              <div className="flex size-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-warning">
-                <AlertTriangle className="size-4" />
-              </div>
-              <p className="text-ui-control font-medium text-foreground">
-                {t("files.conflictDiffTooLargeTitle")}
-              </p>
-              <p className="text-ui-sm text-muted-foreground">
-                {t("files.conflictDiffTooLargeDescription", {
-                  size: formatFileByteSize(classified.byteLength),
-                  limit: formatFileByteSize(classified.limitBytes),
-                })}
-              </p>
-            </div>
+            <EmptyState
+              compact
+              icon={<AlertTriangle className="size-4 text-warning" />}
+              title={t("files.conflictDiffTooLargeTitle")}
+              description={t("files.conflictDiffTooLargeDescription", {
+                size: formatFileByteSize(classified.byteLength),
+                limit: formatFileByteSize(classified.limitBytes),
+              })}
+              className="w-full max-w-md flex-none rounded-xl border border-border-subtle bg-panel p-6"
+            />
           </div>
         ) : classified.kind === "identical" ? (
           <div
             data-testid="workspace-file-conflict-diff-identical"
             className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-8"
           >
-            <div className="flex w-full max-w-md flex-col items-center gap-2.5 rounded-xl border border-border-subtle bg-panel p-6 text-center">
-              <div className="flex size-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-success">
-                <CheckCircle2 className="size-4" />
-              </div>
-              <p className="text-ui-control font-medium text-foreground">
-                {t("files.conflictDiffIdenticalTitle")}
-              </p>
-              <p className="text-ui-sm text-muted-foreground">
-                {t("files.conflictDiffIdenticalDescription")}
-              </p>
-            </div>
+            <EmptyState
+              compact
+              icon={<CheckCircle2 className="size-4 text-success" />}
+              title={t("files.conflictDiffIdenticalTitle")}
+              description={t("files.conflictDiffIdenticalDescription")}
+              className="w-full max-w-md flex-none rounded-xl border border-border-subtle bg-panel p-6"
+            />
           </div>
         ) : (
           <CodeView

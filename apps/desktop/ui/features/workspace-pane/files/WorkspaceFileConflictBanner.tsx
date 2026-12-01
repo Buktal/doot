@@ -10,8 +10,8 @@ import {
   Upload,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { StatusAlert } from "@/components/StatusAlert";
 import type { FileTabConflictState } from "./fileEditorModel";
 import { formatFileByteSize } from "./filePreviewModel";
 
@@ -46,68 +46,62 @@ export function WorkspaceFileConflictBanner({
       data-testid="workspace-file-conflict-banner"
       className="shrink-0 border-b border-border-subtle px-3 py-2"
     >
-      <Alert className="flex flex-wrap items-start justify-between gap-2.5 rounded-lg border border-warning bg-warning-surface py-2 text-warning-surface-foreground">
-        <div className="flex min-w-0 flex-1 items-start gap-2">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <AlertTitle className="text-ui-sm font-medium text-warning-surface-foreground">
-              {t("files.conflictTitle")}
-            </AlertTitle>
-            <AlertDescription className="text-ui-xs text-warning-surface-foreground">
-              {t("files.conflictDescription")}
-            </AlertDescription>
-            {detailHint && (
-              <span className="text-ui-xs font-medium text-warning-surface-foreground">
-                {detailHint}
+      <StatusAlert
+        tone="warning"
+        icon={<AlertTriangle />}
+        title={t("files.conflictTitle")}
+        description={t("files.conflictDescription")}
+        action={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              data-testid="workspace-file-conflict-toggle-diff"
+              aria-pressed={conflict.showingDiff}
+              disabled={saving}
+              onClick={onToggleDiff}
+              className="border-warning bg-card"
+            >
+              <GitCompareArrows />
+              <span>
+                {conflict.showingDiff
+                  ? t("files.conflictHideDiff")
+                  : t("files.conflictViewDiff")}
               </span>
-            )}
-          </div>
-        </div>
-
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            data-testid="workspace-file-conflict-toggle-diff"
-            aria-pressed={conflict.showingDiff}
-            disabled={saving}
-            onClick={onToggleDiff}
-            className="gap-1 border-warning bg-card text-ui-xs text-foreground hover:bg-surface-hover"
-          >
-            <GitCompareArrows className="size-3" />
-            <span>
-              {conflict.showingDiff
-                ? t("files.conflictHideDiff")
-                : t("files.conflictViewDiff")}
-            </span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            data-testid="workspace-file-conflict-adopt-disk"
-            disabled={saving}
-            onClick={onAdoptDisk}
-            className="gap-1 border-warning bg-card text-ui-xs text-foreground hover:bg-surface-hover"
-          >
-            <Download className="size-3" />
-            <span>{t("files.conflictAdoptDisk")}</span>
-          </Button>
-          <Button
-            type="button"
-            variant="default"
-            size="xs"
-            data-testid="workspace-file-conflict-overwrite"
-            disabled={saving}
-            onClick={onOverwriteDisk}
-            className="gap-1 text-ui-xs"
-          >
-            <Upload className="size-3" />
-            <span>{t("files.conflictOverwriteDisk")}</span>
-          </Button>
-        </div>
-      </Alert>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              data-testid="workspace-file-conflict-adopt-disk"
+              disabled={saving}
+              onClick={onAdoptDisk}
+              className="border-warning bg-card"
+            >
+              <Download />
+              <span>{t("files.conflictAdoptDisk")}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              size="xs"
+              data-testid="workspace-file-conflict-overwrite"
+              disabled={saving}
+              onClick={onOverwriteDisk}
+            >
+              <Upload />
+              <span>{t("files.conflictOverwriteDisk")}</span>
+            </Button>
+          </>
+        }
+      >
+        {detailHint && (
+          <span className="text-ui-xs font-medium text-warning-surface-foreground">
+            {detailHint}
+          </span>
+        )}
+      </StatusAlert>
     </div>
   );
 }

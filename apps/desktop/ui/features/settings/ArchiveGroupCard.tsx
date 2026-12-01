@@ -13,12 +13,20 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import {
+  AppDropdownMenuContent,
+  AppDropdownMenuItem,
+} from "@/components/Overlays";
+import { StatusBadge } from "@/components/StatusBadge";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuGroup,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -77,84 +85,95 @@ export function ArchiveGroupCard({
       data-workspace-id={group.workspaceId ?? ""}
       className="min-w-0"
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <h3 className="min-w-0 flex-1">
-          <button
-            type="button"
-            data-testid="archive-group-toggle"
-            aria-expanded={isExpanded}
-            onClick={() => setOpen((prev) => !prev)}
-            className="flex h-9 w-full min-w-0 items-center justify-start gap-2 rounded-lg px-1 text-left text-ui-base font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Folder
-              aria-hidden="true"
-              className="size-4 shrink-0 text-muted-foreground"
-            />
-            <span className="min-w-0 truncate" title={group.workspacePath}>
-              {groupLabel}
-            </span>
-            <ChevronRight
-              aria-hidden="true"
-              className={cn(
-                "size-3.5 shrink-0 text-subtle-foreground transition-transform",
-                isExpanded && "rotate-90",
-              )}
-            />
-          </button>
-        </h3>
-
-        <span className="shrink-0 font-mono text-ui-sm tabular-nums text-muted-foreground">
-          {t("archive.groupCount", { count: group.threads.length })}
-        </span>
-
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                data-testid="archive-group-menu"
-                size="icon-sm"
-                variant="ghost"
-                disabled={busy}
-                aria-label={t("archive.groupActions", {
-                  name: group.workspaceName,
-                })}
-                className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+      <Collapsible
+        open={isExpanded}
+        onOpenChange={() => setOpen((prev) => !prev)}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <h3 className="min-w-0 flex-1">
+            <CollapsibleTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="lg"
+                  data-testid="archive-group-toggle"
+                  className="w-full min-w-0 justify-start gap-2 px-1 text-left font-medium text-foreground"
+                />
+              }
+            >
+              <Folder
+                aria-hidden="true"
+                className="shrink-0 text-muted-foreground"
               />
-            }
-          >
-            <MoreHorizontal className="size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            side="bottom"
-            sideOffset={4}
-            className="w-44 rounded-lg border border-border bg-popover p-1 text-popover-foreground"
-          >
-            <DropdownMenuItem
-              data-testid="archive-group-restore"
-              onClick={() => void onRestoreGroup(group.threads)}
-              className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-            >
-              <RotateCcw className="size-3.5" />
-              <span>{t("archive.restoreAllInGroup")}</span>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              data-testid="archive-group-delete"
-              variant="destructive"
-              onClick={() => onRequestDeleteGroup(group)}
-              className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-            >
-              <Trash2 className="size-3.5" />
-              <span>{t("archive.deleteAllInGroup")}</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+              <span className="min-w-0 truncate" title={group.workspacePath}>
+                {groupLabel}
+              </span>
+              <ChevronRight
+                aria-hidden="true"
+                className={cn(
+                  "size-3.5 shrink-0 text-subtle-foreground transition-transform",
+                  isExpanded && "rotate-90",
+                )}
+              />
+            </CollapsibleTrigger>
+          </h3>
 
-      {isExpanded && (
-        <div className="pt-2">
+          <span className="shrink-0 font-mono text-ui-sm tabular-nums text-muted-foreground">
+            {t("archive.groupCount", { count: group.threads.length })}
+          </span>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  data-testid="archive-group-menu"
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={busy}
+                  aria-label={t("archive.groupActions", {
+                    name: group.workspaceName,
+                  })}
+                  className="text-muted-foreground"
+                />
+              }
+            >
+              <MoreHorizontal className="size-4" />
+            </DropdownMenuTrigger>
+            <AppDropdownMenuContent
+              align="end"
+              side="bottom"
+              sideOffset={4}
+              className="w-44"
+            >
+              <DropdownMenuGroup>
+                <AppDropdownMenuItem
+                  data-testid="archive-group-restore"
+                  onClick={() => void onRestoreGroup(group.threads)}
+                  className="gap-2 px-2 py-1.5"
+                >
+                  <RotateCcw className="size-3.5" />
+                  <span>{t("archive.restoreAllInGroup")}</span>
+                </AppDropdownMenuItem>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <AppDropdownMenuItem
+                  data-testid="archive-group-delete"
+                  variant="destructive"
+                  onClick={() => onRequestDeleteGroup(group)}
+                  className="gap-2 px-2 py-1.5"
+                >
+                  <Trash2 className="size-3.5" />
+                  <span>{t("archive.deleteAllInGroup")}</span>
+                </AppDropdownMenuItem>
+              </DropdownMenuGroup>
+            </AppDropdownMenuContent>
+          </DropdownMenu>
+        </div>
+
+        <CollapsibleContent className="pt-2">
           <div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-panel px-4">
             {group.threads.slice(0, limit).map((thread) => {
               const providerLabel = providerDisplayLabel(
@@ -187,12 +206,12 @@ export function ArchiveGroupCard({
                       >
                         {displayTitle}
                       </span>
-                      <Badge
-                        variant="secondary"
-                        className="h-5 shrink-0 rounded-md px-1.5 text-ui-xs font-normal"
+                      <StatusBadge
+                        tone="neutral"
+                        className="shrink-0 font-normal"
                       >
                         {providerLabel}
-                      </Badge>
+                      </StatusBadge>
                     </div>
                     <time
                       dateTime={
@@ -221,7 +240,7 @@ export function ArchiveGroupCard({
                         title: displayTitle,
                       })}
                       onClick={() => onRequestDeleteThread(thread)}
-                      className="text-muted-foreground hover:bg-surface-hover hover:text-destructive"
+                      className="text-muted-foreground hover:text-destructive"
                     >
                       <Trash2 className="size-4" />
                     </Button>
@@ -232,7 +251,6 @@ export function ArchiveGroupCard({
                       variant="secondary"
                       disabled={busy}
                       onClick={() => void onRestoreThread(thread)}
-                      className="text-ui-control"
                     >
                       {t("archive.restoreAction")}
                     </Button>
@@ -249,7 +267,7 @@ export function ArchiveGroupCard({
                   variant="ghost"
                   size="sm"
                   onClick={() => setLimit((n) => n + ARCHIVE_GROUP_PAGE_SIZE)}
-                  className="w-full text-ui-control text-muted-foreground hover:text-foreground"
+                  className="w-full text-muted-foreground hover:text-foreground"
                 >
                   {t("archive.showMore", {
                     count: group.threads.length - limit,
@@ -258,8 +276,8 @@ export function ArchiveGroupCard({
               </div>
             )}
           </div>
-        </div>
-      )}
+        </CollapsibleContent>
+      </Collapsible>
     </section>
   );
 }

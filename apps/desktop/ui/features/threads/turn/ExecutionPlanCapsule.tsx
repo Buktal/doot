@@ -8,11 +8,8 @@ import type { ExecutionPlan } from "@pamu/contracts";
 import { ArrowRight, CheckCircle2, Circle, ListTodo } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { AppPopoverContent } from "@/components/Overlays";
+import { Popover, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
 export interface ExecutionPlanSummary {
@@ -117,12 +114,12 @@ export function ExecutionPlanCapsule({
         </span>
       </PopoverTrigger>
 
-      <PopoverContent
+      <AppPopoverContent
         side="top"
         align="center"
         sideOffset={8}
         data-testid="execution-plan-popover"
-        className="w-96 max-w-[calc(100vw-2rem)] gap-1.5 rounded-xl border border-border bg-popover p-2.5 text-ui-control text-popover-foreground shadow-composer-soft ring-0"
+        className="w-96 max-w-[calc(100vw-2rem)] gap-1.5 p-2.5 shadow-composer-soft"
       >
         <div className="flex items-center justify-between gap-2 px-1.5 pb-1">
           <span className="text-ui-sm font-medium text-foreground">
@@ -175,7 +172,7 @@ export function ExecutionPlanCapsule({
             );
           })}
         </ul>
-      </PopoverContent>
+      </AppPopoverContent>
     </Popover>
   );
 

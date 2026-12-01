@@ -10,7 +10,7 @@ import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isDesktopHost } from "@/agent/shell";
 import { BrandWatermark } from "@/components/BrandMark";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
 import { Spinner } from "@/components/ui/spinner";
 import {
   type ComposerEditorHandle,
@@ -250,14 +250,16 @@ export function HomeView() {
                   className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-destructive-surface px-3.5 py-2 text-ui-xs text-destructive-surface-foreground"
                 >
                   <span>{t("storage.homeReadOnlyNotice")}</span>
-                  <button
+                  <Button
                     type="button"
+                    variant="link"
+                    size="xs"
                     onClick={openArchiveSettings}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="h-auto shrink-0 gap-1 px-2 py-0.5 text-current"
                   >
                     <span>{t("storage.goToCleanupAction")}</span>
-                    <ArrowRight className="size-3" />
-                  </button>
+                    <ArrowRight />
+                  </Button>
                 </div>
               ) : noticeVisible && needsSetup ? (
                 <div className="border-b border-border-subtle px-3.5 py-1.5 text-ui-xs text-warning">
@@ -324,9 +326,9 @@ export function HomeView() {
                   (!activeWorkspace && !hasDraft)
                 }
                 onClick={() => void handleCreateOrPrompt()}
-                className="size-7 shrink-0 rounded-full bg-primary text-primary-foreground hover:bg-primary-hover"
+                className="size-7 shrink-0 rounded-full"
               >
-                {busy ? <Spinner className="size-3.5" /> : <ArrowUp />}
+                {busy ? <Spinner /> : <ArrowUp />}
               </Button>
             }
           />

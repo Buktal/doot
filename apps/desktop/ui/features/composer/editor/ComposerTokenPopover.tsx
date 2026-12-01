@@ -5,6 +5,8 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { AlertCircle, FileText, Folder, Terminal } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
+import { StatusAlert } from "@/components/StatusAlert";
+import { StatusBadge } from "@/components/StatusBadge";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import type { ComposerTokenTrigger } from "./tokenTriggers";
@@ -100,13 +102,14 @@ export function ComposerTokenPopover({
       </div>
 
       {errorText ? (
-        <div
+        <StatusAlert
+          tone="destructive"
           data-testid="composer-token-popover-error"
-          className="flex items-center gap-2 px-3 py-2.5 text-ui-sm text-destructive-surface-foreground bg-destructive-surface"
+          icon={<AlertCircle />}
+          className="rounded-none border-0 px-3 py-2.5"
         >
-          <AlertCircle className="size-3.5 shrink-0 text-destructive" />
           <span className="min-w-0 truncate">{errorText}</span>
-        </div>
+        </StatusAlert>
       ) : items.length === 0 ? (
         <div
           data-testid="composer-token-popover-empty"
@@ -179,9 +182,9 @@ export function ComposerTokenPopover({
                       </span>
                     )}
                     {item.badge && (
-                      <span className="shrink-0 rounded-sm bg-surface px-1.5 py-0.5 text-ui-xs text-muted-foreground">
+                      <StatusBadge tone="neutral" className="shrink-0 border-0">
                         {item.badge}
-                      </span>
+                      </StatusBadge>
                     )}
                   </button>
                 </div>

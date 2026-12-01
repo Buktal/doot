@@ -22,17 +22,16 @@ import {
   useMemo,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Button } from "@/components/Button";
+import { FormField, FormFieldLabel } from "@/components/FormField";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  AppDialogContent,
+  AppDialogDescription,
+  AppDialogTitle,
+} from "@/components/Overlays";
+import { StatusAlert } from "@/components/StatusAlert";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import type { TranslationKey } from "@/lib/i18n";
@@ -82,42 +81,39 @@ export function GitCommitPreconditionAlerts({
   return (
     <>
       {writeLeaseBusy && (
-        <Alert className="flex items-start gap-2.5 rounded-xl border border-warning bg-warning-surface py-2.5 text-warning-surface-foreground">
-          <Lock className="mt-0.5 size-4 shrink-0 text-warning" />
-          <AlertDescription className="text-ui-sm text-warning-surface-foreground">
-            {t("git.errorWriteLeaseBusy")}
-          </AlertDescription>
-        </Alert>
+        <StatusAlert
+          tone="warning"
+          icon={<Lock />}
+          description={t("git.errorWriteLeaseBusy")}
+          className="rounded-xl py-2.5"
+        />
       )}
 
       {missingIdentity && (
-        <Alert className="flex items-start gap-2.5 rounded-xl border border-warning bg-warning-surface py-2.5 text-warning-surface-foreground">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
-          <AlertDescription className="text-ui-sm text-warning-surface-foreground">
-            {t("git.commitIdentityMissing")}
-          </AlertDescription>
-        </Alert>
+        <StatusAlert
+          tone="warning"
+          icon={<AlertTriangle />}
+          description={t("git.commitIdentityMissing")}
+          className="rounded-xl py-2.5"
+        />
       )}
 
       {hasConflicts && (
-        <Alert
-          variant="destructive"
-          className="flex items-start gap-2.5 rounded-xl border border-destructive bg-destructive-surface py-2.5 text-destructive-surface-foreground"
-        >
-          <AlertCircle className="mt-0.5 size-4 shrink-0" />
-          <AlertDescription className="text-ui-sm text-destructive-surface-foreground">
-            {t("git.errorConflictsPresent")}
-          </AlertDescription>
-        </Alert>
+        <StatusAlert
+          tone="destructive"
+          icon={<AlertCircle />}
+          description={t("git.errorConflictsPresent")}
+          className="rounded-xl py-2.5"
+        />
       )}
 
       {operationInProgress !== null && (
-        <Alert className="flex items-start gap-2.5 rounded-xl border border-warning bg-warning-surface py-2.5 text-warning-surface-foreground">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
-          <AlertDescription className="text-ui-sm text-warning-surface-foreground">
-            {t("git.errorOperationInProgress")}
-          </AlertDescription>
-        </Alert>
+        <StatusAlert
+          tone="warning"
+          icon={<AlertTriangle />}
+          description={t("git.errorOperationInProgress")}
+          className="rounded-xl py-2.5"
+        />
       )}
     </>
   );
@@ -180,15 +176,15 @@ export function GitCommitDialogBody({
     <>
       <DialogHeader className="gap-1.5 px-6 pt-5 pb-4">
         <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
-          <DialogTitle className="flex items-center gap-2 text-ui-lg font-medium text-foreground">
+          <AppDialogTitle className="flex items-center gap-2 text-ui-lg font-medium">
             <GitCommitHorizontal className="size-4 text-muted-foreground" />
             <span>{t("git.commitDialogTitle")}</span>
-          </DialogTitle>
+          </AppDialogTitle>
           {branchSwitcherSlot}
         </div>
-        <DialogDescription className="text-ui-sm text-muted-foreground">
+        <AppDialogDescription>
           {t("git.commitDialogDescription")}
-        </DialogDescription>
+        </AppDialogDescription>
       </DialogHeader>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-4 px-6 pb-6">
@@ -225,13 +221,13 @@ export function GitCommitDialogBody({
           operationInProgress={summary?.operationInProgress ?? null}
         />
 
-        <div className="flex flex-col gap-1.5">
-          <label
+        <FormField>
+          <FormFieldLabel
             htmlFor="git-local-commit-message"
-            className="text-ui-sm font-medium text-foreground"
+            className="text-ui-sm"
           >
             {t("git.commitMessageLabel")}
-          </label>
+          </FormFieldLabel>
           <Textarea
             id="git-local-commit-message"
             data-testid="git-commit-message-input"
@@ -243,7 +239,7 @@ export function GitCommitDialogBody({
             onChange={(event) => onMessageChange(event.target.value)}
             className="field-sizing-fixed min-h-28 rounded-lg border-input-border bg-input text-ui-control text-foreground placeholder:text-subtle-foreground"
           />
-        </div>
+        </FormField>
 
         <label
           htmlFor="git-commit-include-unstaged"
@@ -280,16 +276,17 @@ export function GitCommitDialogBody({
         )}
 
         {localizedError && (
-          <Alert
-            variant="destructive"
+          <StatusAlert
+            tone="destructive"
             data-testid="git-commit-error"
-            className="flex items-start gap-2 rounded-xl border border-destructive bg-destructive-surface py-2.5 text-destructive-surface-foreground"
-          >
-            <AlertCircle className="mt-0.5 size-4 shrink-0" />
-            <AlertDescription className="text-ui-sm whitespace-pre-wrap break-words text-destructive-surface-foreground">
-              {localizedError}
-            </AlertDescription>
-          </Alert>
+            icon={<AlertCircle />}
+            description={
+              <span className="whitespace-pre-wrap break-words">
+                {localizedError}
+              </span>
+            }
+            className="rounded-xl py-2.5"
+          />
         )}
 
         <DialogFooter className="mx-0 mb-0 flex-row items-center justify-between border-0 bg-transparent p-0 pt-2">
@@ -309,9 +306,8 @@ export function GitCommitDialogBody({
               type="submit"
               data-testid="git-commit-submit"
               disabled={!guard.canSubmit}
-              className="gap-1.5"
             >
-              {mutationPending && <Spinner className="size-3.5" />}
+              {mutationPending && <Spinner />}
               <span>{t("git.commitConfirmAction")}</span>
             </Button>
           </div>
@@ -345,9 +341,9 @@ export function GitCommitDialog() {
         }
       }}
     >
-      <DialogContent
+      <AppDialogContent
         data-testid="git-commit-dialog"
-        className="max-w-lg gap-0 overflow-hidden rounded-2xl border border-border bg-popover p-0 text-popover-foreground ring-0"
+        className="max-w-lg gap-0 overflow-hidden p-0"
       >
         <GitCommitDialogBody
           status={status}
@@ -370,7 +366,7 @@ export function GitCommitDialog() {
             gitWorkflowStore.getState().closeCommitDialog({ clearDraft: true })
           }
         />
-      </DialogContent>
+      </AppDialogContent>
     </Dialog>
   );
 }

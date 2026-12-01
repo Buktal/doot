@@ -24,7 +24,7 @@ import { useTranslation } from "react-i18next";
 import { previewThreadDelete } from "@/agent/client";
 import { isDesktopHost } from "@/agent/shell";
 import { BrandBadge } from "@/components/BrandMark";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
 import {
   Tooltip,
   TooltipContent,
@@ -209,7 +209,7 @@ export function Sidebar() {
           type="button"
           variant="ghost"
           onClick={() => startNewTask()}
-          className="h-9 w-full justify-between rounded-lg px-2.5 text-ui-control text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          className="h-9 w-full justify-between rounded-lg px-2.5 font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
         >
           <span className="flex items-center gap-2.5">
             <PlusCircle className="size-4 text-muted-foreground" />
@@ -225,7 +225,7 @@ export function Sidebar() {
           variant="ghost"
           data-testid="sidebar-search-button"
           onClick={() => setSearchDialogOpen(true)}
-          className="h-9 w-full justify-between rounded-lg px-2.5 text-ui-control text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          className="h-9 w-full justify-between rounded-lg px-2.5 font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
         >
           <span className="flex items-center gap-2.5">
             <Search className="size-4 text-muted-foreground" />
@@ -311,9 +311,9 @@ export function Sidebar() {
                     variant="outline"
                     size="xs"
                     onClick={() => void openWorkspaceWithPicker()}
-                    className="gap-1.5 border-border bg-surface text-ui-xs text-foreground hover:bg-surface-hover"
+                    className="gap-1.5 bg-surface"
                   >
-                    <FolderPlus className="size-3" />
+                    <FolderPlus />
                     <span>{t("sidebar.openWorkspace")}</span>
                   </Button>
                 </div>

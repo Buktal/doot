@@ -6,11 +6,14 @@
 import type { Thread } from "@pamu/contracts";
 import { Download, FileCode2, FileText } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import {
+  AppDropdownMenuContent,
+  AppDropdownMenuItem,
+} from "@/components/Overlays";
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuGroup,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
@@ -19,7 +22,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 import { useThreadExport } from "./useStorageQuota";
 
 interface ThreadExportMenuProps {
@@ -61,13 +63,13 @@ export function ThreadExportMenu({
                   size="icon-sm"
                   disabled={disabled || busy}
                   aria-label={triggerLabel}
-                  className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                  className="text-muted-foreground"
                 />
               }
             />
           }
         >
-          {busy ? <Spinner className="size-3.5" /> : <Download />}
+          {busy ? <Spinner /> : <Download />}
         </TooltipTrigger>
         <TooltipContent side="bottom">
           <span className="text-ui-sm">{triggerLabel}</span>
@@ -82,15 +84,11 @@ export function ThreadExportMenu({
             variant={buttonVariant}
             size="sm"
             disabled={disabled || busy}
-            className={cn("gap-1.5 text-ui-control")}
+            className="gap-1.5"
           />
         }
       >
-        {busy ? (
-          <Spinner className="size-3.5" />
-        ) : (
-          <Download className="size-3.5" />
-        )}
+        {busy ? <Spinner /> : <Download />}
         <span>{busy ? t("export.exporting") : triggerLabel}</span>
       </DropdownMenuTrigger>
     );
@@ -98,31 +96,33 @@ export function ThreadExportMenu({
   return (
     <DropdownMenu>
       {triggerButton}
-      <DropdownMenuContent
+      <AppDropdownMenuContent
         align={align}
         side="bottom"
         sideOffset={4}
-        className="w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground"
+        className="w-48"
       >
-        <DropdownMenuItem
-          data-testid="export-format-markdown"
-          disabled={busy}
-          onClick={() => void runExport(thread, "markdown")}
-          className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-        >
-          <FileText className="size-3.5 text-muted-foreground" />
-          <span>{t("export.markdownOption")}</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          data-testid="export-format-json"
-          disabled={busy}
-          onClick={() => void runExport(thread, "json")}
-          className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-        >
-          <FileCode2 className="size-3.5 text-muted-foreground" />
-          <span>{t("export.jsonOption")}</span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
+        <DropdownMenuGroup>
+          <AppDropdownMenuItem
+            data-testid="export-format-markdown"
+            disabled={busy}
+            onClick={() => void runExport(thread, "markdown")}
+            className="gap-2 px-2 py-1.5"
+          >
+            <FileText className="size-3.5 text-muted-foreground" />
+            <span>{t("export.markdownOption")}</span>
+          </AppDropdownMenuItem>
+          <AppDropdownMenuItem
+            data-testid="export-format-json"
+            disabled={busy}
+            onClick={() => void runExport(thread, "json")}
+            className="gap-2 px-2 py-1.5"
+          >
+            <FileCode2 className="size-3.5 text-muted-foreground" />
+            <span>{t("export.jsonOption")}</span>
+          </AppDropdownMenuItem>
+        </DropdownMenuGroup>
+      </AppDropdownMenuContent>
     </DropdownMenu>
   );
 }

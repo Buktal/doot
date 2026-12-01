@@ -6,16 +6,19 @@
 import { AlertCircle, GitBranch, Lock } from "lucide-react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  FormField,
+  FormFieldDescription,
+  FormFieldLabel,
+} from "@/components/FormField";
+import {
+  AppDialogContent,
+  AppDialogDescription,
+  AppDialogTitle,
+} from "@/components/Overlays";
+import { StatusAlert } from "@/components/StatusAlert";
+import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import type { TranslationKey } from "@/lib/i18n";
@@ -61,32 +64,32 @@ export function GitCreateBranchDialogBody({
   return (
     <>
       <DialogHeader className="gap-1.5 px-6 pt-5 pb-4">
-        <DialogTitle className="flex items-center gap-2 text-ui-lg font-medium text-foreground">
+        <AppDialogTitle className="flex items-center gap-2 text-ui-lg font-medium">
           <GitBranch className="size-4 text-muted-foreground" />
           <span>{t("git.createBranchDialogTitle")}</span>
-        </DialogTitle>
-        <DialogDescription className="text-ui-sm text-muted-foreground">
+        </AppDialogTitle>
+        <AppDialogDescription>
           {t("git.createBranchDialogDescription")}
-        </DialogDescription>
+        </AppDialogDescription>
       </DialogHeader>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-4 px-6 pb-6">
         {writeLeaseBusy && (
-          <Alert className="flex items-start gap-2 rounded-xl border border-warning bg-warning-surface py-2.5 text-warning-surface-foreground">
-            <Lock className="mt-0.5 size-4 shrink-0 text-warning" />
-            <AlertDescription className="text-ui-sm text-warning-surface-foreground">
-              {t("git.errorWriteLeaseBusy")}
-            </AlertDescription>
-          </Alert>
+          <StatusAlert
+            tone="warning"
+            icon={<Lock />}
+            description={t("git.errorWriteLeaseBusy")}
+            className="rounded-xl py-2.5"
+          />
         )}
 
-        <div className="flex flex-col gap-1.5">
-          <label
+        <FormField>
+          <FormFieldLabel
             htmlFor="git-create-branch-name"
-            className="text-ui-sm font-medium text-foreground"
+            className="text-ui-sm"
           >
             {t("git.createBranchNameLabel")}
-          </label>
+          </FormFieldLabel>
           <Input
             id="git-create-branch-name"
             data-testid="git-create-branch-input"
@@ -97,22 +100,19 @@ export function GitCreateBranchDialogBody({
             onChange={(event) => onBranchNameChange(event.target.value)}
             className="h-9 rounded-lg border-input-border bg-input font-mono text-ui-control text-foreground placeholder:text-subtle-foreground"
           />
-          <p className="m-0 text-ui-xs text-muted-foreground">
+          <FormFieldDescription className="text-ui-xs">
             {t("git.createBranchNameHelper")}
-          </p>
-        </div>
+          </FormFieldDescription>
+        </FormField>
 
         {localizedError && (
-          <Alert
-            variant="destructive"
+          <StatusAlert
+            tone="destructive"
             data-testid="git-create-branch-error"
-            className="flex items-start gap-2 rounded-xl border border-destructive bg-destructive-surface py-2.5 text-destructive-surface-foreground"
-          >
-            <AlertCircle className="mt-0.5 size-4 shrink-0" />
-            <AlertDescription className="text-ui-sm text-destructive-surface-foreground">
-              {localizedError}
-            </AlertDescription>
-          </Alert>
+            icon={<AlertCircle />}
+            description={localizedError}
+            className="rounded-xl py-2.5"
+          />
         )}
 
         <DialogFooter className="mx-0 mb-0 border-0 bg-transparent p-0 pt-2">
@@ -128,9 +128,8 @@ export function GitCreateBranchDialogBody({
             type="submit"
             data-testid="git-create-branch-submit"
             disabled={!canSubmit}
-            className="gap-1.5"
           >
-            {mutationPending && <Spinner className="size-3.5" />}
+            {mutationPending && <Spinner />}
             <span>{t("git.createBranchConfirm")}</span>
           </Button>
         </DialogFooter>
@@ -159,9 +158,9 @@ export function GitCreateBranchDialog() {
         }
       }}
     >
-      <DialogContent
+      <AppDialogContent
         data-testid="git-create-branch-dialog"
-        className="max-w-md gap-0 overflow-hidden rounded-2xl border border-border bg-popover p-0 text-popover-foreground ring-0"
+        className="max-w-md gap-0 overflow-hidden p-0"
       >
         <GitCreateBranchDialogBody
           branchName={branchName}
@@ -175,7 +174,7 @@ export function GitCreateBranchDialog() {
           onSubmit={() => void gitWorkflowStore.getState().submitCreateBranch()}
           onCancel={() => gitWorkflowStore.getState().closeCreateBranchDialog()}
         />
-      </DialogContent>
+      </AppDialogContent>
     </Dialog>
   );
 }

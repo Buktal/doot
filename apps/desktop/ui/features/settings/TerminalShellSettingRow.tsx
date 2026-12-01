@@ -15,7 +15,14 @@ import {
 import { useEffect, useId, useMemo, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { getTerminalShellInfo, pickTerminalShell } from "@/agent/shell";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import {
+  FieldContent,
+  FormField,
+  FormFieldDescription,
+  FormFieldLabel,
+} from "@/components/FormField";
+import { StatusAlert } from "@/components/StatusAlert";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { isImeComposing } from "@/lib/shortcuts";
@@ -49,24 +56,20 @@ function TerminalShellStatusFeedback({
   return (
     <>
       {state.shellInfo && state.shellInfo.source === "envOverride" && (
-        <div
-          data-testid="terminal-shell-env-override-notice"
+        <StatusAlert
+          tone="warning"
           role="status"
-          className="flex items-start gap-2 rounded-lg border border-warning bg-warning-surface px-3 py-2 text-ui-sm text-warning-surface-foreground"
+          data-testid="terminal-shell-env-override-notice"
+          icon={<AlertTriangle />}
+          title={t("settings.general.terminalShell.envOverrideTitle")}
         >
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="font-medium">
-              {t("settings.general.terminalShell.envOverrideTitle")}
-            </span>
-            <span className="break-all font-mono text-ui-xs">
-              {t("settings.general.terminalShell.envOverrideDescription", {
-                shell:
-                  state.shellInfo.envOverride ?? state.shellInfo.effectiveShell,
-              })}
-            </span>
-          </div>
-        </div>
+          <span className="break-all font-mono text-ui-xs">
+            {t("settings.general.terminalShell.envOverrideDescription", {
+              shell:
+                state.shellInfo.envOverride ?? state.shellInfo.effectiveShell,
+            })}
+          </span>
+        </StatusAlert>
       )}
 
       {state.shellInfo && state.shellInfo.source !== "envOverride" && (
@@ -86,15 +89,13 @@ function TerminalShellStatusFeedback({
       )}
 
       {errorMessage && (
-        <div
+        <StatusAlert
           id={errorId}
+          tone="destructive"
           data-testid="terminal-shell-error"
-          role="alert"
-          className="flex items-start gap-2 rounded-lg border border-destructive bg-destructive-surface px-3 py-2 text-ui-sm text-destructive-surface-foreground"
-        >
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-          <span>{errorMessage}</span>
-        </div>
+          icon={<AlertTriangle />}
+          description={errorMessage}
+        />
       )}
 
       {state.savedNotice && !errorMessage && (
@@ -141,22 +142,20 @@ export function TerminalShellSettingRowView({
     .join(" ");
 
   return (
-    <div
+    <FormField
       data-testid="settings-terminal-shell-row"
-      className="flex flex-col gap-3 px-5 py-4"
+      data-invalid={errorMessage !== null}
+      className="gap-3 px-5 py-4"
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <label
-            htmlFor={inputId}
-            className="text-ui-base font-medium text-foreground"
-          >
+        <FieldContent className="min-w-0">
+          <FormFieldLabel htmlFor={inputId} className="text-ui-base">
             {t("settings.general.terminalShell.label")}
-          </label>
-          <p id={helperId} className="text-ui-sm text-muted-foreground">
+          </FormFieldLabel>
+          <FormFieldDescription id={helperId}>
             {t("settings.general.terminalShell.description")}
-          </p>
-        </div>
+          </FormFieldDescription>
+        </FieldContent>
 
         <div className="flex shrink-0 items-center gap-2">
           {canReset && (
@@ -167,7 +166,7 @@ export function TerminalShellSettingRowView({
               data-testid="terminal-shell-reset"
               disabled={busy}
               onClick={() => void onResetToAuto()}
-              className="text-ui-control text-muted-foreground hover:text-foreground"
+              className="text-muted-foreground"
             >
               <RotateCcw data-icon="inline-start" />
               {t("settings.general.terminalShell.resetAction")}
@@ -180,11 +179,6 @@ export function TerminalShellSettingRowView({
             data-testid="terminal-shell-save"
             disabled={busy || !state.isDirty}
             onClick={() => void onSave()}
-            className={cn(
-              "text-ui-control",
-              state.isDirty &&
-                "bg-primary text-primary-foreground hover:bg-primary-hover",
-            )}
           >
             {state.saving ? (
               <Spinner data-icon="inline-start" />
@@ -226,7 +220,7 @@ export function TerminalShellSettingRowView({
           data-testid="terminal-shell-browse"
           disabled={busy}
           onClick={() => void onBrowse()}
-          className="h-9 shrink-0 rounded-lg text-ui-control"
+          className="h-9 shrink-0 rounded-lg"
         >
           <FolderSearch data-icon="inline-start" />
           {t("settings.general.terminalShell.browseAction")}
@@ -238,7 +232,7 @@ export function TerminalShellSettingRowView({
         errorId={errorId}
         errorMessage={errorMessage}
       />
-    </div>
+    </FormField>
   );
 }
 

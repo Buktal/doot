@@ -5,11 +5,15 @@
 
 import type { Workspace, WorkspaceFileEntry } from "@pamu/contracts";
 import { Search, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { searchWorkspaceFiles } from "@/agent/client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+  AppInputGroup,
+  AppInputGroupInput,
+  InputGroupAddon,
+  InputGroupButton,
+} from "@/components/FormField";
 import { Spinner } from "@/components/ui/spinner";
 import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import { isImeComposing } from "@/lib/shortcuts";
@@ -35,6 +39,7 @@ export function WorkspaceFileSearchBar({
   onRevealMatch,
 }: WorkspaceFileSearchBarProps) {
   const { t } = useTranslation();
+  const listboxId = useId();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<WorkspaceFileEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -151,11 +156,17 @@ export function WorkspaceFileSearchBar({
 
   return (
     <div ref={containerRef} className="relative min-w-0 flex-1">
-      <div className="relative flex items-center">
-        <Search className="pointer-events-none absolute left-2 size-3.5 text-subtle-foreground" />
-        <Input
+      <AppInputGroup className="h-7 rounded-md">
+        <InputGroupAddon align="inline-start">
+          <Search className="size-3.5 text-subtle-foreground" />
+        </InputGroupAddon>
+        <AppInputGroupInput
           ref={inputRef}
           type="text"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={open ? listboxId : undefined}
+          aria-autocomplete="list"
           value={query}
           data-testid="workspace-files-search-input"
           aria-label={t("files.searchLabel")}
@@ -165,28 +176,30 @@ export function WorkspaceFileSearchBar({
           }}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={handleKeyDown}
-          className="h-7 w-full rounded-md border border-input-border bg-input pr-6 pl-7 text-ui-control text-foreground placeholder:text-subtle-foreground focus-visible:ring-1 focus-visible:ring-ring"
         />
         {query.length > 0 && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t("files.clearSearch")}
-            onClick={() => {
-              setQuery("");
-              setOpen(false);
-              inputRef.current?.focus();
-            }}
-            className="absolute right-1 size-5 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-          >
-            <X className="size-3" />
-          </Button>
+          <InputGroupAddon align="inline-end">
+            <InputGroupButton
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label={t("files.clearSearch")}
+              onClick={() => {
+                setQuery("");
+                setOpen(false);
+                inputRef.current?.focus();
+              }}
+              className="size-5 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+            >
+              <X className="size-3" />
+            </InputGroupButton>
+          </InputGroupAddon>
         )}
-      </div>
+      </AppInputGroup>
 
       {open && (
         <div
+          id={listboxId}
           role="listbox"
           data-testid="workspace-files-search-results"
           aria-label={t("files.searchResultsLabel")}

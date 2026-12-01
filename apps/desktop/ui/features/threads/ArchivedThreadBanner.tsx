@@ -7,7 +7,7 @@ import type { Thread } from "@pamu/contracts";
 import { Archive, RotateCcw, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
 import { Spinner } from "@/components/ui/spinner";
 import { formatArchiveTimestamp } from "@/features/settings/archiveUtils";
 
@@ -61,13 +61,9 @@ export function ArchivedThreadBanner({
             variant="secondary"
             disabled={restoring}
             onClick={onRestore}
-            className="gap-1.5 text-ui-control"
+            className="gap-1.5"
           >
-            {restoring ? (
-              <Spinner className="size-3.5" />
-            ) : (
-              <RotateCcw className="size-3.5" />
-            )}
+            {restoring ? <Spinner /> : <RotateCcw />}
             <span>{t("archive.restoreAction")}</span>
           </Button>
 
@@ -80,9 +76,9 @@ export function ArchivedThreadBanner({
             variant="ghost"
             disabled={restoring}
             onClick={onRequestDelete}
-            className="gap-1.5 text-ui-control text-destructive hover:bg-destructive-surface hover:text-destructive-surface-foreground"
+            className="gap-1.5 text-destructive hover:bg-destructive-surface hover:text-destructive-surface-foreground"
           >
-            <Trash2 className="size-3.5" />
+            <Trash2 />
             <span>{t("sidebar.deleteThread")}</span>
           </Button>
         </div>

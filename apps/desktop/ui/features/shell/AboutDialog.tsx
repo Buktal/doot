@@ -6,15 +6,13 @@
 import type { HostInfo } from "@pamu/contracts";
 import { Bug, FileArchive, FolderOpen, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  AppDialogContent,
+  AppDialogDescription,
+  AppDialogTitle,
+} from "@/components/Overlays";
+import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { openBugReport } from "@/features/shell/bugReportAction";
 import { VersionCopyButton } from "@/features/shell/VersionCopyButton";
@@ -41,7 +39,6 @@ function AboutDialogFooterActions({
         variant="outline"
         disabled={!hasLogDir}
         onClick={onOpenLogDir}
-        className="text-ui-control"
       >
         <FolderOpen data-icon="inline-start" />
         {t("settings.openLogDir")}
@@ -51,16 +48,11 @@ function AboutDialogFooterActions({
         variant="outline"
         data-testid="about-dialog-export-diagnostic-bundle-button"
         onClick={onExportDiagnosticBundle}
-        className="text-ui-control"
       >
         <FileArchive data-icon="inline-start" />
         {t("about.exportDiagnosticBundle")}
       </Button>
-      <Button
-        type="button"
-        onClick={onGoToSettings}
-        className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
-      >
+      <Button type="button" onClick={onGoToSettings}>
         <Settings data-icon="inline-start" />
         {t("about.goToSettings")}
       </Button>
@@ -87,12 +79,10 @@ export function AboutDialogBody({
   return (
     <>
       <DialogHeader>
-        <DialogTitle className="font-serif text-ui-xl font-semibold text-foreground">
+        <AppDialogTitle className="font-serif">
           {t("about.title")}
-        </DialogTitle>
-        <DialogDescription className="text-ui-sm text-muted-foreground">
-          {t("about.description")}
-        </DialogDescription>
+        </AppDialogTitle>
+        <AppDialogDescription>{t("about.description")}</AppDialogDescription>
       </DialogHeader>
 
       <div className="flex flex-col gap-3 py-1">
@@ -132,7 +122,6 @@ export function AboutDialogBody({
             size="xs"
             data-testid="about-dialog-report-bug-button"
             onClick={onReportBug}
-            className="text-ui-xs"
           >
             <Bug data-icon="inline-start" />
             {t("about.reportBugAction")}
@@ -163,7 +152,7 @@ export function AboutDialog() {
 
   return (
     <Dialog open={open} onOpenChange={setAboutOpen}>
-      <DialogContent className="rounded-2xl sm:max-w-md">
+      <AppDialogContent className="sm:max-w-md">
         <AboutDialogBody
           hostInfo={hostInfo}
           onOpenLogDir={() => void openLogDir()}
@@ -177,7 +166,7 @@ export function AboutDialog() {
             setActiveView("settings");
           }}
         />
-      </DialogContent>
+      </AppDialogContent>
     </Dialog>
   );
 }

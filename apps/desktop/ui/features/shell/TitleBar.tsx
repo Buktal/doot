@@ -15,8 +15,8 @@ import {
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { BrandBadge } from "@/components/BrandMark";
+import { Button } from "@/components/Button";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import {
   Tooltip,
@@ -78,7 +78,7 @@ function SidebarToggleButton({
             aria-label={t("titlebar.toggleSidebar")}
             aria-pressed={sidebarOpen}
             onClick={onToggle}
-            className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+            className="text-muted-foreground"
           />
         }
       >
@@ -150,7 +150,7 @@ export function TitleBar({
                     size="icon-sm"
                     aria-label={t("sidebar.newTask")}
                     onClick={() => startNewTask()}
-                    className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                    className="text-muted-foreground"
                   />
                 }
               >
@@ -225,7 +225,7 @@ export function TitleBar({
                     aria-expanded={threadChrome.searchOpen}
                     onClick={threadChrome.onToggleSearch}
                     className={cn(
-                      "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                      "text-muted-foreground",
                       threadChrome.searchOpen && "bg-selected text-foreground",
                     )}
                   />
@@ -267,7 +267,7 @@ export function TitleBar({
                   aria-pressed={terminalOpen}
                   onClick={onToggleTerminal}
                   className={cn(
-                    "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                    "text-muted-foreground",
                     terminalOpen && "bg-selected text-foreground",
                   )}
                 />
@@ -296,7 +296,7 @@ export function TitleBar({
                   aria-pressed={sidePaneOpen}
                   onClick={toggleSidePane}
                   className={cn(
-                    "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                    "text-muted-foreground",
                     sidePaneOpen && "bg-selected text-foreground",
                   )}
                 />

@@ -21,8 +21,8 @@ import {
 } from "lucide-react";
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { StatusBadge } from "@/components/StatusBadge";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
@@ -119,22 +119,19 @@ function FileBreadcrumbStrip({
       </nav>
 
       {highLineMode && !isEditing && (
-        <Badge
-          variant="secondary"
-          className="ml-1.5 h-5 shrink-0 rounded-sm border border-border-subtle bg-surface px-1.5 text-ui-xs font-normal text-muted-foreground"
-        >
+        <StatusBadge tone="neutral" className="ml-1.5 shrink-0 font-normal">
           {t("files.plainTextHighLineBadge")}
-        </Badge>
+        </StatusBadge>
       )}
 
       {overEditLimitReadOnly && !isEditing && (
-        <Badge
-          variant="secondary"
+        <StatusBadge
+          tone="neutral"
           data-testid="workspace-file-over-edit-limit-badge"
-          className="ml-1.5 h-5 shrink-0 rounded-sm border border-border-subtle bg-surface px-1.5 text-ui-xs font-normal text-muted-foreground"
+          className="ml-1.5 shrink-0 font-normal"
         >
           {t("files.readOnlyOverEditLimitBadge")}
-        </Badge>
+        </StatusBadge>
       )}
     </>
   );
@@ -170,15 +167,10 @@ function EditModeToolbarActions({
               data-testid="workspace-file-save-button"
               disabled={!dirty || saving}
               onClick={onSave}
-              className="gap-1 px-2 text-ui-xs"
             />
           }
         >
-          {saving ? (
-            <Spinner className="size-3" />
-          ) : (
-            <Save className="size-3" />
-          )}
+          {saving ? <Spinner /> : <Save />}
           <span>
             {saving ? t("files.savingAction") : t("files.saveAction")}
           </span>
@@ -197,9 +189,9 @@ function EditModeToolbarActions({
         data-testid="workspace-file-discard-button"
         disabled={!dirty || saving}
         onClick={onDiscard}
-        className="gap-1 px-2 text-ui-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+        className="text-muted-foreground"
       >
-        <RotateCcw className="size-3" />
+        <RotateCcw />
         <span>{t("files.discardAction")}</span>
       </Button>
 
@@ -213,11 +205,11 @@ function EditModeToolbarActions({
               data-testid="workspace-file-exit-edit-button"
               disabled={dirty || saving}
               onClick={onExitEdit}
-              className="gap-1 px-2 text-ui-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+              className="text-muted-foreground"
             />
           }
         >
-          <Eye className="size-3" />
+          <Eye />
           <span>{t("files.exitEditAction")}</span>
         </TooltipTrigger>
         <TooltipContent side="bottom">
@@ -292,9 +284,8 @@ function PreviewModeToolbarActions({
           size="xs"
           data-testid="workspace-file-edit-button"
           onClick={onEnterEdit}
-          className="gap-1 px-2 text-ui-xs text-foreground hover:bg-surface-hover"
         >
-          <Pencil className="size-3" />
+          <Pencil />
           <span>{t("files.editAction")}</span>
         </Button>
       )}
@@ -340,13 +331,13 @@ function UtilityIconActions({
                 aria-pressed={wrapLines}
                 onClick={onToggleWrapLines}
                 className={cn(
-                  "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+                  "text-muted-foreground",
                   wrapLines && "bg-selected text-foreground",
                 )}
               />
             }
           >
-            <WrapText className="size-3.5" />
+            <WrapText />
           </TooltipTrigger>
           <TooltipContent side="bottom">
             <span className="text-ui-sm">{t("files.toggleWrap")}</span>
@@ -364,15 +355,11 @@ function UtilityIconActions({
                 size="icon-xs"
                 aria-label={t("files.copyContent")}
                 onClick={onCopyContent}
-                className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                className="text-muted-foreground"
               />
             }
           >
-            {copied ? (
-              <Check className="size-3.5 text-success" />
-            ) : (
-              <Copy className="size-3.5" />
-            )}
+            {copied ? <Check className="text-success" /> : <Copy />}
           </TooltipTrigger>
           <TooltipContent side="bottom">
             <span className="text-ui-sm">{t("files.copyContent")}</span>
@@ -389,11 +376,11 @@ function UtilityIconActions({
               size="icon-xs"
               aria-label={t("files.revealInFileManager")}
               onClick={onRevealInFileManager}
-              className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+              className="text-muted-foreground"
             />
           }
         >
-          <FolderOpen className="size-3.5" />
+          <FolderOpen />
         </TooltipTrigger>
         <TooltipContent side="bottom">
           <span className="text-ui-sm">{t("files.revealInFileManager")}</span>
@@ -409,11 +396,11 @@ function UtilityIconActions({
               size="icon-xs"
               aria-label={t("files.openExternal")}
               onClick={onOpenExternal}
-              className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+              className="text-muted-foreground"
             />
           }
         >
-          <ExternalLink className="size-3.5" />
+          <ExternalLink />
         </TooltipTrigger>
         <TooltipContent side="bottom">
           <span className="text-ui-sm">{t("files.openExternal")}</span>

@@ -6,7 +6,8 @@
 import type { Turn } from "@pamu/contracts";
 import { Clock, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { StatusBadge } from "@/components/StatusBadge";
 import { Spinner } from "@/components/ui/spinner";
 
 export interface QueuedTurnBannerProps {
@@ -42,14 +43,15 @@ export function QueuedTurnBanner({
                 {t("writeLease.queuedTitle")}
               </span>
               {queue && (
-                <span
+                <StatusBadge
+                  tone="warning"
                   data-testid="queued-turn-position"
-                  className="inline-flex items-center rounded-md border border-warning bg-panel px-1.5 py-0.5 text-ui-xs font-medium text-warning-surface-foreground"
+                  className="bg-panel"
                 >
                   {t("writeLease.queuedPosition", {
                     position: queue.position,
                   })}
-                </span>
+                </StatusBadge>
               )}
             </div>
             <span className="text-ui-sm leading-snug">
@@ -67,13 +69,9 @@ export function QueuedTurnBanner({
           disabled={disabled || cancelling}
           data-testid="queued-turn-cancel-button"
           onClick={onCancel}
-          className="shrink-0 gap-1.5 border-warning bg-card text-ui-sm text-foreground hover:bg-surface-hover"
+          className="shrink-0 gap-1.5 border-warning bg-card text-foreground"
         >
-          {cancelling ? (
-            <Spinner className="size-3.5" />
-          ) : (
-            <X className="size-3.5" />
-          )}
+          {cancelling ? <Spinner /> : <X />}
           <span>{t("writeLease.cancelQueuedAction")}</span>
         </Button>
       </div>

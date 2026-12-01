@@ -4,7 +4,7 @@
  */
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
 import {
   Tooltip,
   TooltipContent,
@@ -38,15 +38,11 @@ export function FileTreeToggleButton({
             aria-label={label}
             aria-pressed={collapsed}
             onClick={onToggle}
-            className="shrink-0 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+            className="shrink-0 text-muted-foreground"
           />
         }
       >
-        {collapsed ? (
-          <PanelLeftOpen className="size-3.5" />
-        ) : (
-          <PanelLeftClose className="size-3.5" />
-        )}
+        {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
       </TooltipTrigger>
       <TooltipContent side="bottom">
         <span className="text-ui-sm">{label}</span>

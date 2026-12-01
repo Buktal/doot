@@ -11,8 +11,8 @@ import type {
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/Button";
 import { ToggleSwitch } from "@/components/ToggleSwitch";
-import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useNavigationStore } from "@/state";
@@ -128,7 +128,7 @@ export function ProviderSetupPanelView({
                 size="xs"
                 disabled={atInstanceLimit}
                 onClick={onOpenAddDialog}
-                className="w-fit text-ui-xs"
+                className="w-fit"
               >
                 <Plus data-icon="inline-start" />
                 {t("provider.addAcpCta")}

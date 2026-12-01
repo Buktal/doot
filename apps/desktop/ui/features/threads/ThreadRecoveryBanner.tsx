@@ -4,8 +4,8 @@
  */
 import { History, Play, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { StatusBadge } from "@/components/StatusBadge";
 import { Spinner } from "@/components/ui/spinner";
 import type { ThreadRecoveryBannerModel } from "./recoveryModel";
 
@@ -38,14 +38,14 @@ export function ThreadRecoveryBanner({
                 <span className="text-ui-control font-semibold text-warning-surface-foreground">
                   {t("recovery.bannerTitle")}
                 </span>
-                <Badge
-                  variant="secondary"
-                  className="h-5 rounded-md border border-border-subtle bg-card px-2 text-ui-xs font-normal text-card-foreground"
+                <StatusBadge
+                  tone="neutral"
+                  className="bg-card font-normal text-card-foreground"
                 >
                   {recovery.hasNativeSession
                     ? t("recovery.nativeSessionReady")
                     : t("recovery.nativeSessionPending")}
-                </Badge>
+                </StatusBadge>
               </div>
               <p className="text-ui-sm text-warning-surface-foreground">
                 {recovery.wasNeverStarted
@@ -75,7 +75,7 @@ export function ThreadRecoveryBanner({
             size="sm"
             disabled={isConfirming}
             onClick={onDismiss}
-            className="border-border bg-card text-ui-control text-card-foreground hover:bg-surface-hover"
+            className="bg-card text-card-foreground"
           >
             {t("recovery.laterAction")}
           </Button>
@@ -84,16 +84,16 @@ export function ThreadRecoveryBanner({
             size="sm"
             disabled={workspaceMissing || isConfirming}
             onClick={onConfirmContinue}
-            className="gap-1.5 bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
+            className="gap-1.5"
           >
             {isConfirming ? (
               <>
-                <Spinner className="size-3.5" />
+                <Spinner />
                 <span>{t("recovery.confirmingAction")}</span>
               </>
             ) : (
               <>
-                <Play className="size-3.5 fill-current" />
+                <Play className="fill-current" />
                 <span>
                   {recovery.wasNeverStarted
                     ? t("recovery.resendAction")

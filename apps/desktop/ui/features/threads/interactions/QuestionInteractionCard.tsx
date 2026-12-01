@@ -16,8 +16,9 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { StatusAlert } from "@/components/StatusAlert";
+import { StatusBadge } from "@/components/StatusBadge";
 import { Spinner } from "@/components/ui/spinner";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
@@ -183,26 +184,20 @@ export function QuestionInteractionCard({
             {t("thread.questionCardTitle")}
           </span>
           {questions.length > 1 && (
-            <Badge
-              variant="secondary"
-              className="h-5 rounded-md border border-info bg-info-surface px-2 text-ui-xs font-medium text-info-surface-foreground"
-            >
+            <StatusBadge tone="info">
               {t("thread.questionStepProgress", {
                 current: currentIndex + 1,
                 total: questions.length,
               })}
-            </Badge>
+            </StatusBadge>
           )}
           {queueCount > 1 && (
-            <Badge
-              variant="secondary"
-              className="h-5 rounded-md border border-border-subtle bg-surface px-2 text-ui-xs font-normal text-muted-foreground"
-            >
+            <StatusBadge tone="neutral" className="font-normal">
               {t("thread.interactionQueueBadge", {
                 current: 1,
                 total: queueCount,
               })}
-            </Badge>
+            </StatusBadge>
           )}
         </div>
 
@@ -212,9 +207,9 @@ export function QuestionInteractionCard({
           size="xs"
           disabled={submitting}
           onClick={() => onRespond({ type: "dismiss" })}
-          className="gap-1 text-ui-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+          className="gap-1 text-muted-foreground"
         >
-          <X className="size-3.5" />
+          <X />
           <span>{t("thread.questionDismissAction")}</span>
         </Button>
       </div>
@@ -250,23 +245,17 @@ export function QuestionInteractionCard({
           <p className="text-ui-base font-medium leading-snug text-foreground">
             {currentQuestion.prompt}
           </p>
-          <Badge
-            variant="secondary"
-            className="h-5 rounded-md border border-border-subtle bg-surface px-1.5 text-ui-xs font-normal text-muted-foreground"
-          >
+          <StatusBadge tone="neutral" className="font-normal">
             {currentQuestion.options.length === 0
               ? t("thread.questionTextHint")
               : currentQuestion.multiple
                 ? t("thread.questionMultiHint")
                 : t("thread.questionSingleHint")}
-          </Badge>
+          </StatusBadge>
           {currentQuestion.sensitive && (
-            <Badge
-              variant="secondary"
-              className="h-5 rounded-md border border-warning bg-warning-surface px-1.5 text-ui-xs font-medium text-warning-surface-foreground"
-            >
+            <StatusBadge tone="warning">
               {t("thread.questionSensitiveHint")}
-            </Badge>
+            </StatusBadge>
           )}
         </div>
 
@@ -382,12 +371,11 @@ export function QuestionInteractionCard({
       </div>
 
       {errorMessage && (
-        <p
-          role="alert"
-          className="rounded-lg border border-destructive bg-destructive-surface px-2.5 py-1.5 text-ui-xs text-destructive-surface-foreground"
-        >
-          {errorMessage}
-        </p>
+        <StatusAlert
+          tone="destructive"
+          density="compact"
+          description={errorMessage}
+        />
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
@@ -411,29 +399,29 @@ export function QuestionInteractionCard({
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
+                size="xs"
                 disabled={submitting || currentIndex === 0}
                 onClick={() => setStepIndex((index) => Math.max(0, index - 1))}
-                className="gap-1 text-ui-xs"
+                className="gap-1"
               >
-                <ChevronLeft className="size-3.5" />
+                <ChevronLeft />
                 <span>{t("thread.questionPrevAction")}</span>
               </Button>
               {!isLastStep && (
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
+                  size="xs"
                   disabled={submitting}
                   onClick={() =>
                     setStepIndex((index) =>
                       Math.min(questions.length - 1, index + 1),
                     )
                   }
-                  className="gap-1 text-ui-xs"
+                  className="gap-1"
                 >
                   <span>{t("thread.questionNextAction")}</span>
-                  <ChevronRight className="size-3.5" />
+                  <ChevronRight />
                 </Button>
               )}
             </>
@@ -441,12 +429,12 @@ export function QuestionInteractionCard({
 
           <Button
             type="button"
-            size="sm"
+            size="xs"
             disabled={!canSubmit}
             onClick={handleSubmit}
-            className="gap-1.5 bg-primary text-ui-xs text-primary-foreground hover:bg-primary-hover"
+            className="gap-1.5"
           >
-            {submitting && <Spinner className="size-3" />}
+            {submitting && <Spinner />}
             <span>{t("thread.questionSubmitAction")}</span>
           </Button>
         </div>

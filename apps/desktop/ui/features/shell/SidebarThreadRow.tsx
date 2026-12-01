@@ -20,10 +20,14 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/Button";
+import {
+  AppDropdownMenuContent,
+  AppDropdownMenuItem,
+} from "@/components/Overlays";
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuGroup,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -233,12 +237,14 @@ export function SidebarThreadRow({
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <DropdownMenuTrigger
             render={
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon-xs"
                 aria-label={t("sidebar.threadMoreActions")}
                 onClick={(event) => event.stopPropagation()}
                 className={cn(
-                  "absolute right-0 inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-opacity hover:bg-surface-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "absolute right-0 text-muted-foreground transition-opacity focus-visible:opacity-100",
                   menuOpen
                     ? "opacity-100"
                     : "opacity-0 group-hover/thread:opacity-100 group-focus-within/thread:opacity-100",
@@ -249,76 +255,82 @@ export function SidebarThreadRow({
             <MoreHorizontal className="size-3.5" />
           </DropdownMenuTrigger>
 
-          <DropdownMenuContent
+          <AppDropdownMenuContent
             align="end"
             side="bottom"
             sideOffset={4}
-            className="w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground"
+            className="w-48"
           >
-            <DropdownMenuItem
-              onClick={beginRename}
-              className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-            >
-              <Pencil className="size-3.5" />
-              <span>{t("sidebar.renameThread")}</span>
-            </DropdownMenuItem>
+            <DropdownMenuGroup>
+              <AppDropdownMenuItem
+                onClick={beginRename}
+                className="gap-2 px-2 py-1.5"
+              >
+                <Pencil className="size-3.5" />
+                <span>{t("sidebar.renameThread")}</span>
+              </AppDropdownMenuItem>
 
-            <DropdownMenuItem
-              onClick={() => void onTogglePin(thread, !isPinned)}
-              className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-            >
-              {isPinned ? (
-                <>
-                  <PinOff className="size-3.5" />
-                  <span>{t("sidebar.unpinThread")}</span>
-                </>
-              ) : (
-                <>
-                  <Pin className="size-3.5" />
-                  <span>{t("sidebar.pinThread")}</span>
-                </>
-              )}
-            </DropdownMenuItem>
+              <AppDropdownMenuItem
+                onClick={() => void onTogglePin(thread, !isPinned)}
+                className="gap-2 px-2 py-1.5"
+              >
+                {isPinned ? (
+                  <>
+                    <PinOff className="size-3.5" />
+                    <span>{t("sidebar.unpinThread")}</span>
+                  </>
+                ) : (
+                  <>
+                    <Pin className="size-3.5" />
+                    <span>{t("sidebar.pinThread")}</span>
+                  </>
+                )}
+              </AppDropdownMenuItem>
 
-            <DropdownMenuItem
-              onClick={() => void onArchive(thread)}
-              className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-            >
-              <Archive className="size-3.5" />
-              <span>{t("sidebar.archiveThread")}</span>
-            </DropdownMenuItem>
-
-            <DropdownMenuSeparator />
-
-            <DropdownMenuItem
-              data-testid="sidebar-export-markdown"
-              onClick={() => void onExport(thread, "markdown")}
-              className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-            >
-              <FileText className="size-3.5" />
-              <span>{t("sidebar.exportMarkdown")}</span>
-            </DropdownMenuItem>
-
-            <DropdownMenuItem
-              data-testid="sidebar-export-json"
-              onClick={() => void onExport(thread, "json")}
-              className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-            >
-              <FileCode2 className="size-3.5" />
-              <span>{t("sidebar.exportJson")}</span>
-            </DropdownMenuItem>
+              <AppDropdownMenuItem
+                onClick={() => void onArchive(thread)}
+                className="gap-2 px-2 py-1.5"
+              >
+                <Archive className="size-3.5" />
+                <span>{t("sidebar.archiveThread")}</span>
+              </AppDropdownMenuItem>
+            </DropdownMenuGroup>
 
             <DropdownMenuSeparator />
 
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={() => onRequestDelete(thread)}
-              className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-            >
-              <Trash2 className="size-3.5" />
-              <span>{t("sidebar.deleteThread")}</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
+            <DropdownMenuGroup>
+              <AppDropdownMenuItem
+                data-testid="sidebar-export-markdown"
+                onClick={() => void onExport(thread, "markdown")}
+                className="gap-2 px-2 py-1.5"
+              >
+                <FileText className="size-3.5" />
+                <span>{t("sidebar.exportMarkdown")}</span>
+              </AppDropdownMenuItem>
+
+              <AppDropdownMenuItem
+                data-testid="sidebar-export-json"
+                onClick={() => void onExport(thread, "json")}
+                className="gap-2 px-2 py-1.5"
+              >
+                <FileCode2 className="size-3.5" />
+                <span>{t("sidebar.exportJson")}</span>
+              </AppDropdownMenuItem>
+            </DropdownMenuGroup>
+
+            <DropdownMenuSeparator />
+
+            <DropdownMenuGroup>
+              <AppDropdownMenuItem
+                variant="destructive"
+                onClick={() => onRequestDelete(thread)}
+                className="gap-2 px-2 py-1.5"
+              >
+                <Trash2 className="size-3.5" />
+                <span>{t("sidebar.deleteThread")}</span>
+              </AppDropdownMenuItem>
+            </DropdownMenuGroup>
+          </AppDropdownMenuContent>
         </DropdownMenu>
       </div>
     </div>

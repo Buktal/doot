@@ -17,8 +17,8 @@ import {
   threadProjectionStore,
   useThreadProjection,
 } from "@/agent/projection";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { StatusAlert } from "@/components/StatusAlert";
 import { Spinner } from "@/components/ui/spinner";
 import {
   type ComposerEditorHandle,
@@ -307,86 +307,69 @@ export function ThreadView({
 
       {isInstanceDeleted && (
         <div className="shrink-0 px-6 pt-4">
-          <Alert className="flex items-start justify-between gap-3 rounded-xl border border-warning bg-warning-surface text-warning-surface-foreground">
-            <div className="flex min-w-0 items-start gap-2.5">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <AlertTitle className="text-ui-control font-semibold text-warning-surface-foreground">
-                  {t("thread.instanceDeletedTitle")}
-                </AlertTitle>
-                <AlertDescription className="text-ui-sm text-warning-surface-foreground">
-                  {t("thread.instanceDeletedDescription", {
-                    instance: providerLabel,
-                  })}
-                </AlertDescription>
-              </div>
-            </div>
-          </Alert>
+          <StatusAlert
+            tone="warning"
+            icon={<AlertTriangle />}
+            title={t("thread.instanceDeletedTitle")}
+            description={t("thread.instanceDeletedDescription", {
+              instance: providerLabel,
+            })}
+            className="rounded-xl px-4 py-3"
+          />
         </div>
       )}
 
       {workspaceMissing && workspace && (
         <div className="shrink-0 px-6 pt-4">
-          <Alert className="flex items-start justify-between gap-3 rounded-xl border border-warning bg-warning-surface text-warning-surface-foreground">
-            <div className="flex min-w-0 items-start gap-2.5">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <AlertTitle className="text-ui-control font-semibold text-warning-surface-foreground">
-                  {t("thread.workspaceMissingTitle")}
-                </AlertTitle>
-                <AlertDescription className="text-ui-sm text-warning-surface-foreground">
-                  {t("thread.workspaceMissingDescription", {
-                    path: workspace.path,
-                  })}
-                </AlertDescription>
-              </div>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => void onRelocateWorkspace(workspace.id)}
-              className="shrink-0 gap-1.5 border-warning bg-card text-ui-sm text-foreground hover:bg-surface-hover"
-            >
-              <RefreshCw className="size-3.5" />
-              <span>{t("thread.relocateAction")}</span>
-            </Button>
-          </Alert>
+          <StatusAlert
+            tone="warning"
+            icon={<AlertTriangle />}
+            title={t("thread.workspaceMissingTitle")}
+            description={t("thread.workspaceMissingDescription", {
+              path: workspace.path,
+            })}
+            className="rounded-xl px-4 py-3"
+            action={
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void onRelocateWorkspace(workspace.id)}
+                className="gap-1.5 border-warning bg-card text-foreground"
+              >
+                <RefreshCw />
+                <span>{t("thread.relocateAction")}</span>
+              </Button>
+            }
+          />
         </div>
       )}
 
       {streamError !== null && (
         <div className="shrink-0 px-6 pt-3">
-          <Alert
-            variant="destructive"
-            className="flex items-start justify-between gap-3 rounded-xl border-destructive bg-destructive-surface text-destructive-surface-foreground"
-          >
-            <div className="flex min-w-0 items-start gap-2.5">
-              <AlertCircle className="mt-0.5 size-4 shrink-0" />
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <AlertTitle className="text-ui-control font-semibold text-destructive-surface-foreground">
-                  {t("thread.streamErrorTitle")}
-                </AlertTitle>
-                {streamError.length > 0 && (
-                  <AlertDescription className="text-ui-sm text-destructive-surface-foreground">
-                    {streamError}
-                  </AlertDescription>
-                )}
-              </div>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                void threadProjectionStore.getState().retryActiveSubscription()
-              }
-              className="shrink-0 gap-1.5 border-destructive bg-card text-ui-sm text-foreground hover:bg-surface-hover"
-            >
-              <RefreshCw className="size-3.5" />
-              <span>{t("thread.streamRetryAction")}</span>
-            </Button>
-          </Alert>
+          <StatusAlert
+            tone="destructive"
+            icon={<AlertCircle />}
+            title={t("thread.streamErrorTitle")}
+            description={streamError.length > 0 ? streamError : undefined}
+            className="rounded-xl px-4 py-3"
+            action={
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  void threadProjectionStore
+                    .getState()
+                    .retryActiveSubscription()
+                }
+                className="gap-1.5 border-destructive bg-card text-foreground"
+              >
+                <RefreshCw />
+                <span>{t("thread.streamRetryAction")}</span>
+              </Button>
+            }
+          />
         </div>
       )}
 

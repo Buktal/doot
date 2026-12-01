@@ -10,10 +10,10 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { Copy, FolderOpen, FolderTree, Minus, Plus } from "lucide-react";
 import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { AppContextMenuContent } from "@/components/Overlays";
 import {
   ContextMenu,
-  ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
@@ -197,7 +197,7 @@ function GitChangeRow({
                   onToggleStageEntry(entry);
                 }}
                 className={cn(
-                  "shrink-0 text-muted-foreground transition-opacity hover:bg-surface hover:text-foreground",
+                  "shrink-0 text-muted-foreground transition-opacity hover:bg-surface",
                   !isSelected &&
                     !writeLeaseBusy &&
                     "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
@@ -205,11 +205,7 @@ function GitChangeRow({
               />
             }
           >
-            {isStagedScope ? (
-              <Minus className="size-3.5" />
-            ) : (
-              <Plus className="size-3.5" />
-            )}
+            {isStagedScope ? <Minus /> : <Plus />}
           </TooltipTrigger>
           <TooltipContent side="left">
             <span className="text-ui-sm">{stageTooltip}</span>
@@ -217,7 +213,7 @@ function GitChangeRow({
         </Tooltip>
       </ContextMenuTrigger>
 
-      <ContextMenuContent className="w-52">
+      <AppContextMenuContent className="w-52">
         <ContextMenuItem
           disabled={stageDisabled}
           onClick={() => onToggleStageEntry(entry)}
@@ -262,7 +258,7 @@ function GitChangeRow({
           <Copy className="size-3.5" />
           <span>{t("files.copyAbsolutePath")}</span>
         </ContextMenuItem>
-      </ContextMenuContent>
+      </AppContextMenuContent>
     </ContextMenu>
   );
 }

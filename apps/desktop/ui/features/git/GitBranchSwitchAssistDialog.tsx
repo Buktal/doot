@@ -17,16 +17,19 @@ import {
 } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  FormField,
+  FormFieldDescription,
+  FormFieldLabel,
+} from "@/components/FormField";
+import {
+  AppDialogContent,
+  AppDialogDescription,
+  AppDialogTitle,
+} from "@/components/Overlays";
+import { StatusAlert } from "@/components/StatusAlert";
+import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
@@ -89,10 +92,10 @@ function SwitchAssistBlockedStep({
   return (
     <>
       <DialogHeader className="gap-1.5 px-6 pt-5 pb-4">
-        <DialogTitle className="text-ui-lg font-medium text-foreground">
+        <AppDialogTitle className="text-ui-lg font-medium">
           {t("git.switchAssistBlockedTitle")}
-        </DialogTitle>
-        <DialogDescription className="text-ui-sm text-muted-foreground">
+        </AppDialogTitle>
+        <AppDialogDescription>
           {context.overwriteKind === "untracked_changes_would_be_overwritten"
             ? t("git.switchAssistBlockedUntrackedDescription", {
                 branch: context.targetBranch,
@@ -100,16 +103,16 @@ function SwitchAssistBlockedStep({
             : t("git.switchAssistBlockedTrackedDescription", {
                 branch: context.targetBranch,
               })}
-        </DialogDescription>
+        </AppDialogDescription>
       </DialogHeader>
 
       <div className="flex flex-col gap-4 px-6 pb-6">
-        <Alert className="flex items-start gap-2.5 rounded-xl border border-warning bg-warning-surface py-2.5 text-warning-surface-foreground">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
-          <AlertDescription className="text-ui-sm text-warning-surface-foreground">
-            {t("git.switchAssistBlockedHelper")}
-          </AlertDescription>
-        </Alert>
+        <StatusAlert
+          tone="warning"
+          icon={<AlertTriangle />}
+          description={t("git.switchAssistBlockedHelper")}
+          className="rounded-xl py-2.5"
+        />
 
         <GitCommitPreconditionAlerts
           writeLeaseBusy={writeLeaseBusy}
@@ -287,14 +290,14 @@ function SwitchAssistCommitStep({
   return (
     <>
       <DialogHeader className="gap-1.5 px-6 pt-5 pb-4">
-        <DialogTitle className="text-ui-lg font-medium text-foreground">
+        <AppDialogTitle className="text-ui-lg font-medium">
           {t("git.switchAssistCommitTitle")}
-        </DialogTitle>
-        <DialogDescription className="text-ui-sm text-muted-foreground">
+        </AppDialogTitle>
+        <AppDialogDescription>
           {t("git.switchAssistCommitDescription", {
             branch: context.targetBranch,
           })}
-        </DialogDescription>
+        </AppDialogDescription>
       </DialogHeader>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-4 px-6 pb-6">
@@ -341,13 +344,13 @@ function SwitchAssistCommitStep({
           </p>
         )}
 
-        <div className="flex flex-col gap-1.5">
-          <label
+        <FormField>
+          <FormFieldLabel
             htmlFor="git-switch-assist-commit-message"
-            className="text-ui-sm font-medium text-foreground"
+            className="text-ui-sm"
           >
             {t("git.commitMessageLabel")}
-          </label>
+          </FormFieldLabel>
           <Textarea
             id="git-switch-assist-commit-message"
             data-testid="git-switch-assist-commit-input"
@@ -359,22 +362,23 @@ function SwitchAssistCommitStep({
             onChange={(event) => onCommitMessageChange(event.target.value)}
             className="field-sizing-fixed min-h-28 rounded-lg border-input-border bg-input text-ui-control text-foreground placeholder:text-subtle-foreground"
           />
-          <p className="m-0 text-ui-xs text-muted-foreground">
+          <FormFieldDescription className="text-ui-xs">
             {t("git.switchAssistCommitHelper", { shortcut: shortcutHint })}
-          </p>
-        </div>
+          </FormFieldDescription>
+        </FormField>
 
         {localizedError && (
-          <Alert
-            variant="destructive"
+          <StatusAlert
+            tone="destructive"
             data-testid="git-switch-assist-error"
-            className="flex items-start gap-2 rounded-xl border border-destructive bg-destructive-surface py-2.5 text-destructive-surface-foreground"
-          >
-            <AlertCircle className="mt-0.5 size-4 shrink-0" />
-            <AlertDescription className="text-ui-sm whitespace-pre-wrap break-words text-destructive-surface-foreground">
-              {localizedError}
-            </AlertDescription>
-          </Alert>
+            icon={<AlertCircle />}
+            description={
+              <span className="whitespace-pre-wrap break-words">
+                {localizedError}
+              </span>
+            }
+            className="rounded-xl py-2.5"
+          />
         )}
 
         <DialogFooter className="mx-0 mb-0 flex-row items-center justify-between border-0 bg-transparent p-0 pt-2">
@@ -383,9 +387,8 @@ function SwitchAssistCommitStep({
             variant="ghost"
             disabled={mutationPending}
             onClick={onBackToBlocked}
-            className="gap-1.5"
           >
-            <ArrowLeft className="size-3.5" />
+            <ArrowLeft />
             <span>{t("git.switchAssistBack")}</span>
           </Button>
           <div className="flex items-center gap-2">
@@ -401,9 +404,8 @@ function SwitchAssistCommitStep({
               type="submit"
               data-testid="git-switch-assist-commit-submit"
               disabled={!commitGuard.canSubmit}
-              className="gap-1.5"
             >
-              {mutationPending && <Spinner className="size-3.5" />}
+              {mutationPending && <Spinner />}
               <span>{t("git.switchAssistCommitAndSwitch")}</span>
             </Button>
           </div>
@@ -436,25 +438,25 @@ function SwitchAssistRetryStep({
   return (
     <>
       <DialogHeader className="gap-1.5 px-6 pt-5 pb-4">
-        <DialogTitle className="text-ui-lg font-medium text-foreground">
+        <AppDialogTitle className="text-ui-lg font-medium">
           {t("git.switchAssistRetryTitle")}
-        </DialogTitle>
-        <DialogDescription className="text-ui-sm text-muted-foreground">
+        </AppDialogTitle>
+        <AppDialogDescription>
           {t("git.switchAssistCommitSucceededNotice", {
             branch: context.targetBranch,
           })}
-        </DialogDescription>
+        </AppDialogDescription>
       </DialogHeader>
 
       <div className="flex flex-col gap-4 px-6 pb-6">
-        <Alert className="flex items-start gap-2.5 rounded-xl border border-success bg-success-surface py-2.5 text-success-surface-foreground">
-          <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
-          <AlertDescription className="text-ui-sm text-success-surface-foreground">
-            {t("git.switchAssistCommitSucceededNotice", {
-              branch: context.targetBranch,
-            })}
-          </AlertDescription>
-        </Alert>
+        <StatusAlert
+          tone="success"
+          icon={<CheckCircle2 />}
+          description={t("git.switchAssistCommitSucceededNotice", {
+            branch: context.targetBranch,
+          })}
+          className="rounded-xl py-2.5"
+        />
 
         <div className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-panel px-3.5 py-2.5 text-ui-sm">
           <span className="text-muted-foreground">
@@ -471,25 +473,26 @@ function SwitchAssistRetryStep({
         </div>
 
         {writeLeaseBusy && (
-          <Alert className="flex items-start gap-2.5 rounded-xl border border-warning bg-warning-surface py-2.5 text-warning-surface-foreground">
-            <Lock className="mt-0.5 size-4 shrink-0 text-warning" />
-            <AlertDescription className="text-ui-sm text-warning-surface-foreground">
-              {t("git.errorWriteLeaseBusy")}
-            </AlertDescription>
-          </Alert>
+          <StatusAlert
+            tone="warning"
+            icon={<Lock />}
+            description={t("git.errorWriteLeaseBusy")}
+            className="rounded-xl py-2.5"
+          />
         )}
 
         {localizedError && (
-          <Alert
-            variant="destructive"
+          <StatusAlert
+            tone="destructive"
             data-testid="git-switch-assist-error"
-            className="flex items-start gap-2 rounded-xl border border-destructive bg-destructive-surface py-2.5 text-destructive-surface-foreground"
-          >
-            <AlertCircle className="mt-0.5 size-4 shrink-0" />
-            <AlertDescription className="text-ui-sm whitespace-pre-wrap break-words text-destructive-surface-foreground">
-              {localizedError}
-            </AlertDescription>
-          </Alert>
+            icon={<AlertCircle />}
+            description={
+              <span className="whitespace-pre-wrap break-words">
+                {localizedError}
+              </span>
+            }
+            className="rounded-xl py-2.5"
+          />
         )}
 
         <DialogFooter className="mx-0 mb-0 border-0 bg-transparent p-0 pt-2">
@@ -506,9 +509,8 @@ function SwitchAssistRetryStep({
             data-testid="git-switch-assist-retry-switch"
             disabled={mutationPending || writeLeaseBusy}
             onClick={onRetrySwitch}
-            className="gap-1.5"
           >
-            {mutationPending && <Spinner className="size-3.5" />}
+            {mutationPending && <Spinner />}
             <span>{t("git.switchAssistRetryAction")}</span>
           </Button>
         </DialogFooter>
@@ -613,9 +615,9 @@ export function GitBranchSwitchAssistDialog() {
       }}
     >
       {step && context && (
-        <DialogContent
+        <AppDialogContent
           data-testid={contentTestId}
-          className="max-w-lg gap-0 overflow-hidden rounded-2xl border border-border bg-popover p-0 text-popover-foreground ring-0"
+          className="max-w-lg gap-0 overflow-hidden p-0"
         >
           <GitBranchSwitchAssistDialogBody
             step={step}
@@ -646,7 +648,7 @@ export function GitBranchSwitchAssistDialog() {
               gitWorkflowStore.getState().closeSwitchAssistDialog()
             }
           />
-        </DialogContent>
+        </AppDialogContent>
       )}
     </Dialog>
   );

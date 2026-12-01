@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
 import { Spinner } from "@/components/ui/spinner";
 import {
   type ComposerEditorChange,
@@ -125,13 +125,9 @@ export function ThreadComposerArea({
               variant="secondary"
               disabled={isRestoringArchive}
               onClick={onRestoreArchived}
-              className="shrink-0 gap-1.5 text-ui-control"
+              className="shrink-0 gap-1.5"
             >
-              {isRestoringArchive ? (
-                <Spinner className="size-3.5" />
-              ) : (
-                <RotateCcw className="size-3.5" />
-              )}
+              {isRestoringArchive ? <Spinner /> : <RotateCcw />}
               <span>{t("archive.restoreToContinue")}</span>
             </Button>
           )}
@@ -152,10 +148,10 @@ export function ThreadComposerArea({
           {onOpenProviderSettings && (
             <Button
               type="button"
-              size="sm"
+              size="xs"
               variant="outline"
               onClick={onOpenProviderSettings}
-              className="shrink-0 border-warning bg-card text-ui-xs text-foreground hover:bg-surface-hover"
+              className="shrink-0 border-warning bg-card text-foreground"
             >
               {t("home.manageProviders")}
             </Button>
@@ -190,10 +186,10 @@ export function ThreadComposerArea({
               size="sm"
               variant="secondary"
               onClick={onOpenArchiveSettings}
-              className="shrink-0 gap-1.5 text-ui-control"
+              className="shrink-0 gap-1.5"
             >
               <span>{t("storage.goToCleanupAction")}</span>
-              <ArrowRight className="size-3.5" />
+              <ArrowRight />
             </Button>
           </div>
         </div>

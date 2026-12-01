@@ -27,9 +27,13 @@ import {
   Virtualizer,
 } from "react-aria-components";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/Button";
+import { EmptyState } from "@/components/EmptyState";
+import { AppContextMenuContent } from "@/components/Overlays";
+import { StatusAlert } from "@/components/StatusAlert";
+import { StatusBadge } from "@/components/StatusBadge";
 import {
   ContextMenu,
-  ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
@@ -274,12 +278,13 @@ export function WorkspaceFileTree({
                     )}
 
                     {node.truncated && (
-                      <span
+                      <StatusBadge
+                        tone="neutral"
                         title={t("files.directoryTruncatedHint")}
-                        className="ml-1 shrink-0 rounded-sm bg-surface px-1 font-mono text-ui-xs text-muted-foreground"
+                        className="ml-1 shrink-0 font-mono"
                       >
                         2000+
-                      </span>
+                      </StatusBadge>
                     )}
 
                     {node.error && (
@@ -317,7 +322,7 @@ export function WorkspaceFileTree({
                     )}
                   </ContextMenuTrigger>
 
-                  <ContextMenuContent className="w-52">
+                  <AppContextMenuContent className="w-52">
                     <ContextMenuItem
                       onClick={() => onCopyRelativePath(entry)}
                       className="text-ui-control"
@@ -355,7 +360,7 @@ export function WorkspaceFileTree({
                       <AtSign className="size-3.5" />
                       <span>{t("files.insertMention")}</span>
                     </ContextMenuItem>
-                  </ContextMenuContent>
+                  </AppContextMenuContent>
                 </ContextMenu>
               );
             }}
@@ -394,44 +399,47 @@ export function WorkspaceFileTree({
 
   if (rootError) {
     return (
-      <div
+      <EmptyState
+        compact
         data-testid="workspace-file-tree-error"
-        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-4 py-8 text-center"
-      >
-        <AlertCircle className="size-5 text-destructive" />
-        <p className="text-ui-sm text-muted-foreground">{rootError}</p>
-        <button
-          type="button"
-          onClick={onRetryRoot}
-          className="rounded-md border border-border bg-surface px-2.5 py-1 text-ui-sm font-medium text-foreground hover:bg-surface-hover"
-        >
-          {t("files.retry")}
-        </button>
-      </div>
+        icon={<AlertCircle className="size-4 text-destructive" />}
+        title={rootError}
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={onRetryRoot}
+          >
+            {t("files.retry")}
+          </Button>
+        }
+        className="min-h-0 flex-1"
+      />
     );
   }
 
   if (nodes.length === 0) {
     return (
-      <div
+      <EmptyState
+        compact
         data-testid="workspace-file-tree-empty"
-        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 px-4 py-8 text-center"
-      >
-        <p className="text-ui-control font-medium text-foreground">
-          {t("files.emptyDirectoryTitle")}
-        </p>
-        <p className="text-ui-sm text-muted-foreground">
-          {t("files.emptyDirectoryDescription")}
-        </p>
-      </div>
+        title={t("files.emptyDirectoryTitle")}
+        description={t("files.emptyDirectoryDescription")}
+        className="min-h-0 flex-1"
+      />
     );
   }
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {rootTruncated && (
-        <div className="shrink-0 border-b border-border-subtle bg-warning-surface px-2.5 py-1 text-ui-xs text-warning-surface-foreground">
-          {t("files.directoryTruncatedHint")}
+        <div className="shrink-0 border-b border-border-subtle px-2 py-1.5">
+          <StatusAlert
+            tone="warning"
+            density="compact"
+            description={t("files.directoryTruncatedHint")}
+          />
         </div>
       )}
       <Virtualizer

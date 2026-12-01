@@ -19,9 +19,10 @@ import {
 } from "lucide-react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/Button";
 import { CodeView } from "@/components/code-view";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/EmptyState";
+import { StatusAlert } from "@/components/StatusAlert";
 import { Spinner } from "@/components/ui/spinner";
 import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import {
@@ -80,20 +81,14 @@ export function GitDiffViewerPane({
 
   if (!entry) {
     return (
-      <div
+      <EmptyState
+        compact
         data-testid="git-diff-empty-selection"
-        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center"
-      >
-        <div className="flex size-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-muted-foreground">
-          <FileDiff className="size-4" />
-        </div>
-        <p className="text-ui-control font-medium text-foreground">
-          {t("git.diffSelectFileTitle")}
-        </p>
-        <p className="max-w-64 text-ui-sm text-muted-foreground">
-          {t("git.diffSelectFileDescription")}
-        </p>
-      </div>
+        icon={<FileDiff className="size-4" />}
+        title={t("git.diffSelectFileTitle")}
+        description={t("git.diffSelectFileDescription")}
+        className="min-h-0 flex-1"
+      />
     );
   }
 
@@ -144,83 +139,78 @@ export function GitDiffViewerPane({
             <span>{t("git.loadingDiff")}</span>
           </div>
         ) : error ? (
-          <div
+          <EmptyState
+            compact
             data-testid="git-diff-error"
-            className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center"
-          >
-            <AlertCircle className="size-5 text-destructive" />
-            <p className="text-ui-control font-medium text-foreground">
-              {t("git.diffErrorTitle")}
-            </p>
-            <p className="max-w-md text-ui-sm text-muted-foreground">{error}</p>
-            <div className="mt-1 flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onRetryDiff}
-                className="gap-1.5"
-              >
-                <RefreshCw className="size-3.5" />
-                <span>{t("files.retry")}</span>
-              </Button>
-              {canOpenWorkspaceFile && (
+            icon={<AlertCircle className="size-4 text-destructive" />}
+            title={t("git.diffErrorTitle")}
+            description={error}
+            action={
+              <div className="flex flex-wrap items-center justify-center gap-2">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => onOpenExternal(entry)}
-                  className="gap-1.5"
+                  onClick={onRetryDiff}
                 >
-                  <ExternalLink className="size-3.5" />
-                  <span>{t("files.openExternal")}</span>
+                  <RefreshCw />
+                  <span>{t("files.retry")}</span>
                 </Button>
-              )}
-            </div>
-          </div>
+                {canOpenWorkspaceFile && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onOpenExternal(entry)}
+                  >
+                    <ExternalLink />
+                    <span>{t("files.openExternal")}</span>
+                  </Button>
+                )}
+              </div>
+            }
+            className="min-h-0 flex-1"
+          />
         ) : !classified ? null : classified.kind === "binary" ? (
           <div
             data-testid="git-diff-binary"
             className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-8"
           >
-            <div className="flex w-full max-w-sm flex-col items-center gap-3 rounded-xl border border-border-subtle bg-panel p-6 text-center">
-              <WorkspaceFileIcon
-                name={fileName}
-                kind="file"
-                className="size-8"
-              />
-              <div className="flex flex-col gap-1">
-                <p className="break-all text-ui-base font-medium text-foreground">
-                  {fileName}
-                </p>
-                <p className="text-ui-sm text-muted-foreground">
-                  {t("git.binaryDiffDescription")}
-                </p>
-              </div>
-              {canOpenWorkspaceFile && (
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => onOpenExternal(entry)}
-                    className="gap-1.5"
-                  >
-                    <ExternalLink className="size-3.5" />
-                    <span>{t("files.openExternal")}</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => onRevealInFileManager(entry)}
-                    className="gap-1.5"
-                  >
-                    <FolderOpen className="size-3.5" />
-                    <span>{t("files.revealInFileManager")}</span>
-                  </Button>
-                </div>
-              )}
-            </div>
+            <EmptyState
+              icon={
+                <WorkspaceFileIcon
+                  name={fileName}
+                  kind="file"
+                  className="size-5"
+                />
+              }
+              title={<span className="break-all">{fileName}</span>}
+              description={t("git.binaryDiffDescription")}
+              action={
+                canOpenWorkspaceFile ? (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => onOpenExternal(entry)}
+                    >
+                      <ExternalLink />
+                      <span>{t("files.openExternal")}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onRevealInFileManager(entry)}
+                    >
+                      <FolderOpen />
+                      <span>{t("files.revealInFileManager")}</span>
+                    </Button>
+                  </div>
+                ) : undefined
+              }
+              className="w-full max-w-sm flex-none rounded-xl border border-border-subtle bg-panel p-6"
+            />
           </div>
         ) : classified.kind === "truncated" ? (
           <div
@@ -228,34 +218,29 @@ export function GitDiffViewerPane({
             className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
           >
             <div className="shrink-0 border-b border-border-subtle px-3 py-2">
-              <Alert className="flex items-center justify-between gap-3 rounded-lg border border-warning bg-warning-surface py-2 text-warning-surface-foreground">
-                <div className="flex min-w-0 items-start gap-2">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    <AlertTitle className="text-ui-sm font-semibold text-warning-surface-foreground">
-                      {t("git.truncatedDiffTitle")}
-                    </AlertTitle>
-                    <AlertDescription className="text-ui-xs text-warning-surface-foreground">
-                      {t("git.truncatedDiffDescription", {
-                        size: formatFileByteSize(classified.byteLength),
-                        limit: formatFileByteSize(classified.limitBytes),
-                      })}
-                    </AlertDescription>
-                  </div>
-                </div>
-                {canOpenWorkspaceFile && (
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    onClick={() => onOpenExternal(entry)}
-                    className="shrink-0 gap-1 border-warning bg-card text-ui-xs text-foreground hover:bg-surface-hover"
-                  >
-                    <ExternalLink className="size-3" />
-                    <span>{t("files.openExternal")}</span>
-                  </Button>
-                )}
-              </Alert>
+              <StatusAlert
+                tone="warning"
+                icon={<AlertTriangle />}
+                title={t("git.truncatedDiffTitle")}
+                description={t("git.truncatedDiffDescription", {
+                  size: formatFileByteSize(classified.byteLength),
+                  limit: formatFileByteSize(classified.limitBytes),
+                })}
+                action={
+                  canOpenWorkspaceFile ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => onOpenExternal(entry)}
+                      className="border-warning bg-card"
+                    >
+                      <ExternalLink />
+                      <span>{t("files.openExternal")}</span>
+                    </Button>
+                  ) : undefined
+                }
+              />
             </div>
             <div className="pamu-code-body min-h-0 flex-1 overflow-auto bg-background px-3.5 py-2.5 font-mono text-foreground">
               <pre
@@ -272,17 +257,13 @@ export function GitDiffViewerPane({
             </div>
           </div>
         ) : classified.kind === "empty" ? (
-          <div
+          <EmptyState
+            compact
             data-testid="git-diff-empty-content"
-            className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center"
-          >
-            <p className="text-ui-control font-medium text-foreground">
-              {t("git.emptyDiffTitle")}
-            </p>
-            <p className="max-w-72 text-ui-sm text-muted-foreground">
-              {t("git.emptyDiffDescription")}
-            </p>
-          </div>
+            title={t("git.emptyDiffTitle")}
+            description={t("git.emptyDiffDescription")}
+            className="min-h-0 flex-1"
+          />
         ) : classified.kind === "raw_fallback" ? (
           <CodeView
             type="diff"
