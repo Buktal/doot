@@ -1,12 +1,17 @@
 /**
- * React hook orchestrating attachment picking, Tauri native OS drag-drop, HTML5 drop fallback,
+ * React hook orchestrating attachment picking, unified OS + HTML5 drag-drop routing,
  * clipboard image/file paste, >= 15 KiB oversized text conversion, and provider inline-limit warnings.
  */
 
-import type { ProviderCapabilities, WorkspaceReference } from "@pamu/contracts";
-import { useCallback, useMemo, useRef, useState } from "react";
+import type { ProviderCapabilities } from "@pamu/contracts";
+import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { pickAttachments } from "@/agent/shell";
 import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
+import {
+  type ComposerDropPayload,
+  routeComposerDrop,
+} from "../composerDropRouter";
+import type { ComposerEditorHandle } from "../editor/ComposerEditor";
 import {
   extractClipboardFiles,
   readFileAsBase64,
@@ -32,18 +37,22 @@ export interface UseComposerAttachmentsOptions {
   providerId: string;
   capabilities?: ProviderCapabilities | null;
   workspacePath?: string | null;
-  onDropWorkspaceReferences?: (references: WorkspaceReference[]) => void;
+  editorRef?: RefObject<ComposerEditorHandle | null>;
+  /** Disables staging new attachments (e.g. while an active turn is streaming). */
   disabled?: boolean;
+  /** Overrides whether in-workspace `@` reference drops remain enabled (defaults to `!disabled`). */
+  allowWorkspaceDrops?: boolean;
 }
 
-// Coordinates composer attachment inputs (picker, OS drag-drop, paste) and submission readiness.
+// Coordinates composer attachment inputs (picker, unified drag-drop, paste) and submission readiness.
 export function useComposerAttachments({
   scopeKey,
   providerId,
   capabilities: explicitCapabilities = null,
   workspacePath = null,
-  onDropWorkspaceReferences,
+  editorRef,
   disabled = false,
+  allowWorkspaceDrops,
 }: UseComposerAttachmentsOptions) {
   const rawItems = useComposerAttachmentStore(
     (state) => state.scopes[scopeKey] ?? EMPTY_ATTACHMENTS,
@@ -75,16 +84,6 @@ export function useComposerAttachments({
   const [isDragOver, setIsDragOver] = useState(false);
   const dropZoneRef = useRef<HTMLDivElement | null>(null);
 
-  useNativeComposerDragDrop({
-    disabled,
-    scopeKey,
-    workspacePath,
-    dropZoneRef,
-    onDropWorkspaceReferences,
-    onDragOverChange: setIsDragOver,
-    enqueueLocalPaths,
-  });
-
   // Stages browser File objects (from clipboard paste or HTML5 drag-drop) via base64 inline staging.
   const stageBrowserFiles = useCallback(
     async (files: readonly File[], source: "paste" | "drop") => {
@@ -115,16 +114,53 @@ export function useComposerAttachments({
     [enqueueInlineFile, scopeKey, setScopeError],
   );
 
-  useHtmlComposerDropZone({
-    disabled,
+  const effectiveWorkspaceDrops = allowWorkspaceDrops ?? !disabled;
+  const dropListenersDisabled = disabled && !effectiveWorkspaceDrops;
+
+  // Routes both Tauri native drops and HTML5 DOM drops through the single validation + staging policy.
+  const handleDropPayload = useCallback(
+    (payload: ComposerDropPayload) => {
+      void routeComposerDrop(payload, {
+        workspacePath,
+        allowWorkspaceDrops: effectiveWorkspaceDrops,
+        allowAttachmentDrops: !disabled,
+        insertWorkspaceReference: editorRef
+          ? (reference) =>
+              editorRef.current?.insertWorkspaceReference(reference)
+          : undefined,
+        applyReferenceValidations: editorRef
+          ? (validations) =>
+              editorRef.current?.applyReferenceValidations(validations) ?? 0
+          : undefined,
+        enqueueLocalPaths: (paths) =>
+          enqueueLocalPaths(scopeKey, paths, "drop"),
+        stageBrowserFiles: (files) => stageBrowserFiles(files, "drop"),
+      });
+    },
+    [
+      disabled,
+      editorRef,
+      effectiveWorkspaceDrops,
+      enqueueLocalPaths,
+      scopeKey,
+      stageBrowserFiles,
+      workspacePath,
+    ],
+  );
+
+  useNativeComposerDragDrop({
+    disabled: dropListenersDisabled,
     dropZoneRef,
     onDragOverChange: setIsDragOver,
-    onDropFiles: useCallback(
-      (files: readonly File[]) => {
-        void stageBrowserFiles(files, "drop");
-      },
-      [stageBrowserFiles],
-    ),
+    onDropPayload: handleDropPayload,
+  });
+
+  useHtmlComposerDropZone({
+    disabled: dropListenersDisabled,
+    workspacePath,
+    dropZoneRef,
+    onDragOverChange: setIsDragOver,
+    onDropPayload: handleDropPayload,
   });
 
   // Opens the native multi-file picker dialog and stages every selected local file.
@@ -139,18 +175,6 @@ export function useComposerAttachments({
       setScopeError(scopeKey, "attachments.pickFailed");
     }
   }, [disabled, enqueueLocalPaths, scopeKey, setScopeError]);
-
-  // Stages a DOM FileList (e.g. from ComposerEditor's onDropNonWorkspaceFiles) via inline base64 staging.
-  const stageFileList = useCallback(
-    (files: FileList, source: "paste" | "drop") => {
-      if (disabled) return;
-      const list = Array.from(files);
-      if (list.length > 0) {
-        void stageBrowserFiles(list, source);
-      }
-    },
-    [disabled, stageBrowserFiles],
-  );
 
   // Extracts clipboard files/images or >= 15 KiB plain text from either React or native ClipboardEvent payloads.
   const processClipboardData = useCallback(
@@ -219,7 +243,6 @@ export function useComposerAttachments({
       },
       [processClipboardData],
     ),
-    stageFileList,
     removeAttachment: useCallback(
       (id: string) => removeAttachment(scopeKey, id),
       [removeAttachment, scopeKey],

@@ -10,7 +10,7 @@ import type {
   Workspace,
 } from "@pamu/contracts";
 import { AlertCircle, AlertTriangle, RefreshCw } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   getActiveTurn,
@@ -23,7 +23,6 @@ import { Spinner } from "@/components/ui/spinner";
 import {
   type ComposerEditorHandle,
   QueuedTurnBanner,
-  registerActiveComposerReferenceInserter,
   toTurnAttachmentMetas,
   useComposerAttachmentStore,
   useComposerAttachments,
@@ -169,11 +168,7 @@ export function ThreadView({
     providerId: projectedThread.provider.provider,
     capabilities: resolvedCapabilities,
     workspacePath: resolvedWorkspacePath,
-    onDropWorkspaceReferences: (refs) => {
-      for (const ref of refs) {
-        composerEditorRef.current?.insertWorkspaceReference(ref);
-      }
-    },
+    editorRef: composerEditorRef,
     disabled: isThreadComposerAttachmentsDisabled({
       isArchived,
       isInstanceDeleted,
@@ -181,6 +176,13 @@ export function ThreadView({
       activeTurnRunning: activeTurn !== null,
       exitSettling,
     }),
+    // Keep in-workspace `@` reference drops enabled while streaming (consistent with typing and File Explorer insertion).
+    allowWorkspaceDrops:
+      !isArchived &&
+      !isInstanceDeleted &&
+      !quotaReadOnly &&
+      !exitSettling &&
+      pendingRequests.length === 0,
   });
 
   const readReadyAttachments = useCallback(() => {
@@ -220,14 +222,6 @@ export function ThreadView({
   });
 
   const { activity } = actions;
-
-  // Registers the active thread's Lexical composer so the File Explorer can insert `@` references into it.
-  useEffect(() => {
-    if (!activity.composerEditable) return;
-    return registerActiveComposerReferenceInserter((reference) => {
-      composerEditorRef.current?.insertWorkspaceReference(reference);
-    });
-  }, [activity.composerEditable]);
 
   const search = useThreadSearch({
     rows,
@@ -488,28 +482,17 @@ export function ThreadView({
         workspacePath={workspace?.path ?? projectedThread.workspace}
         providerLabel={providerLabel}
         providerCapabilities={resolvedCapabilities}
-        composerMode={activity.composerMode}
-        isArchived={activity.isArchived}
-        isInstanceDeleted={activity.isInstanceDeleted}
+        activity={activity}
         isRestoringArchive={actions.isRestoringArchive}
-        quotaReadOnly={quotaReadOnly}
-        hiddenByInteraction={activity.composerMode === "hidden_by_interaction"}
-        activeTurnRunning={activity.activeTurnRunning}
-        isStopping={activity.isStopping}
         exitSettling={exitSettling}
         isSubmitting={actions.isSubmitting}
         permissionModeUpdating={actions.isUpdatingPermissionMode}
         executionSettingsUpdating={actions.isUpdatingExecutionSettings}
-        sendDisabled={activity.sendDisabled}
         draft={draft}
         richDraft={richDraft}
         draftTruncated={draftTruncated}
         sendError={sendError}
-        attachments={attachments.items}
-        attachmentError={attachments.scopeError}
-        providerWarnings={attachments.providerWarnings}
-        isDragOver={attachments.isDragOver}
-        dropZoneRef={attachments.dropZoneRef}
+        attachments={attachments}
         canRestoreArchived={Boolean(onRestoreThread)}
         composerEditorRef={composerEditorRef}
         onRestoreArchived={() => void actions.handleRestoreArchived()}
@@ -533,15 +516,6 @@ export function ThreadView({
             setThreadSendError(thread.id, null);
           }
         }}
-        onComposerPasteFiles={attachments.handleNativePaste}
-        onDropNonWorkspaceFiles={(files) =>
-          attachments.stageFileList(files, "drop")
-        }
-        allowEmptySubmit={attachments.readyMetas.length > 0}
-        onPickAttachments={() => void attachments.handlePickAttachments()}
-        onRemoveAttachment={attachments.removeAttachment}
-        onRetryAttachment={attachments.retryAttachment}
-        onDismissAttachmentError={attachments.dismissError}
         onDismissDraftTruncated={() => dismissThreadDraftTruncated(thread.id)}
         onDismissSendError={() => setThreadSendError(thread.id, null)}
         onInterrupt={() => void actions.handleInterrupt()}

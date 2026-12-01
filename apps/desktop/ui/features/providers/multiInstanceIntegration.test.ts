@@ -32,6 +32,7 @@ import type { ProviderInstanceState } from "@/features/providers/useProviderInst
 import { HomeProviderSwitcher } from "@/features/shell/HomeProviderSwitcher";
 import { resetAppStateForTests } from "@/features/shell/testing";
 import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
+import { deriveThreadActivity } from "@/features/threads/threadActivityModel";
 
 function makeReadyState(
   instance: ProviderInstanceConfig,
@@ -287,16 +288,27 @@ describe("AC #4 — Onboarding, Home Switcher, Thread instanceId Binding & Compo
         thread: deletedThread,
         workspacePath: "/repo/app",
         providerLabel: "Deleted ACP Agent",
-        isArchived: false,
-        isInstanceDeleted: true,
+        activity: deriveThreadActivity({
+          isArchived: false,
+          isInstanceDeleted: true,
+          activeTurn: null,
+          hasPendingInteraction: false,
+          hasPendingRecovery: false,
+          quotaReadOnly: false,
+          workspaceMissing: false,
+          exitSettling: false,
+          isSubmitting: false,
+          isConfirmingRecovery: false,
+          isInterrupting: false,
+          latestTurnId: null,
+          retriedFailedTurnId: null,
+          hasSubmitContent: false,
+          attachmentsCanSubmit: true,
+        }),
         isRestoringArchive: false,
-        quotaReadOnly: false,
-        activeTurnRunning: false,
-        isStopping: false,
         exitSettling: false,
         isSubmitting: false,
         permissionModeUpdating: false,
-        sendDisabled: true,
         draft: "",
         draftTruncated: false,
         sendError: null,

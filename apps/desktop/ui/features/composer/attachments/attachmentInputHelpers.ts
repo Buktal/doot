@@ -1,20 +1,20 @@
 /**
- * Focused helper utilities and sub-hooks supporting `useComposerAttachments`:
+ * Focused helper utilities and thin platform adapters supporting `useComposerAttachments`:
  * React Query provider capabilities lookup, FileReader base64 encoding, clipboard extraction,
- * Tauri native OS drag-drop routing, and HTML5 drop-zone listeners.
+ * and Tauri native + HTML5 drop-zone adapters feeding the single `composerDropRouter`.
  */
 
-import type {
-  ProviderCapabilities,
-  TurnAttachmentSource,
-  WorkspaceReference,
-} from "@pamu/contracts";
+import type { ProviderCapabilities } from "@pamu/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useEffect, useRef } from "react";
 import { listProviders } from "@/agent/client";
 import { subscribeDragDrop } from "@/agent/shell";
 import { useSafeQueryClient } from "@/lib/queryClient";
-import { resolveDroppedWorkspacePaths } from "../editor/tokenTriggers";
+import {
+  type ComposerDropPayload,
+  extractDroppedPathsFromTransfer,
+  shouldInterceptHtmlDrop,
+} from "../composerDropRouter";
 
 /** Shared React Query cache key for runtime-declared provider attachment capabilities. */
 export const PROVIDER_CAPABILITIES_QUERY_KEY = [
@@ -110,31 +110,23 @@ export function extractClipboardFiles(clipboard: DataTransfer): File[] {
   return files;
 }
 
-// Subscribes to native Tauri OS drag-drop events, routing in-workspace paths to `@` mentions and external paths to staging.
+// Checks whether a DOM drag event carries droppable file or URI payloads.
+function hasDroppableFilePayload(dataTransfer: DataTransfer | null): boolean {
+  const types = dataTransfer?.types;
+  if (!types) return false;
+  return types.includes("Files") || types.includes("text/uri-list");
+}
+
+// Thin Tauri OS drag-drop adapter delegating drop payloads to the unified composer drop router.
 export function useNativeComposerDragDrop(params: {
   disabled: boolean;
-  scopeKey: string;
-  workspacePath: string | null;
   dropZoneRef: RefObject<HTMLDivElement | null>;
-  onDropWorkspaceReferences?: (references: WorkspaceReference[]) => void;
   onDragOverChange: (dragOver: boolean) => void;
-  enqueueLocalPaths: (
-    scopeKey: string,
-    paths: readonly string[],
-    source: TurnAttachmentSource,
-  ) => void;
+  onDropPayload: (payload: ComposerDropPayload) => void;
 }): void {
-  const {
-    disabled,
-    scopeKey,
-    workspacePath,
-    dropZoneRef,
-    onDropWorkspaceReferences,
-    onDragOverChange,
-    enqueueLocalPaths,
-  } = params;
-  const onDropRefsRef = useRef(onDropWorkspaceReferences);
-  onDropRefsRef.current = onDropWorkspaceReferences;
+  const { disabled, dropZoneRef, onDragOverChange, onDropPayload } = params;
+  const onDropRef = useRef(onDropPayload);
+  onDropRef.current = onDropPayload;
 
   useEffect(() => {
     if (disabled) {
@@ -162,28 +154,7 @@ export function useNativeComposerDragDrop(params: {
         );
         onDragOverChange(false);
         if (!inside || event.paths.length === 0) return;
-        const workspaceHandler = onDropRefsRef.current;
-        if (!workspacePath || !workspaceHandler) {
-          enqueueLocalPaths(scopeKey, event.paths, "drop");
-          return;
-        }
-        const workspaceRefs: WorkspaceReference[] = [];
-        const externalPaths: string[] = [];
-        for (const rawPath of event.paths) {
-          const matched = resolveDroppedWorkspacePaths(
-            [rawPath],
-            workspacePath,
-          );
-          if (matched.length > 0) {
-            workspaceRefs.push(...matched);
-          } else {
-            externalPaths.push(rawPath);
-          }
-        }
-        if (workspaceRefs.length > 0) workspaceHandler(workspaceRefs);
-        if (externalPaths.length > 0) {
-          enqueueLocalPaths(scopeKey, externalPaths, "drop");
-        }
+        onDropRef.current({ kind: "paths", paths: event.paths });
       }
     }).then((fn) => {
       if (!active) {
@@ -196,43 +167,49 @@ export function useNativeComposerDragDrop(params: {
       active = false;
       unlisten?.();
     };
-  }, [
-    disabled,
-    dropZoneRef,
-    enqueueLocalPaths,
-    onDragOverChange,
-    scopeKey,
-    workspacePath,
-  ]);
+  }, [disabled, dropZoneRef, onDragOverChange]);
 }
 
-// Attaches HTML5 drag-and-drop listeners to `dropZoneRef` for browser preview and DOM test parity.
+// Thin HTML5 drag-and-drop adapter delegating transfer payloads to the unified composer drop router.
 export function useHtmlComposerDropZone(params: {
   disabled: boolean;
+  workspacePath: string | null;
   dropZoneRef: RefObject<HTMLDivElement | null>;
   onDragOverChange: (dragOver: boolean) => void;
-  onDropFiles: (files: readonly File[]) => void;
+  onDropPayload: (payload: ComposerDropPayload) => void;
 }): void {
-  const { disabled, dropZoneRef, onDragOverChange, onDropFiles } = params;
+  const {
+    disabled,
+    workspacePath,
+    dropZoneRef,
+    onDragOverChange,
+    onDropPayload,
+  } = params;
   const htmlDragDepthRef = useRef(0);
+  const onDropRef = useRef(onDropPayload);
+  onDropRef.current = onDropPayload;
 
   useEffect(() => {
     const node = dropZoneRef.current;
-    if (!node || disabled) return;
+    if (!node || disabled) {
+      htmlDragDepthRef.current = 0;
+      onDragOverChange(false);
+      return;
+    }
 
     const onDragEnter = (event: DragEvent) => {
-      if (!event.dataTransfer?.types?.includes("Files")) return;
+      if (!hasDroppableFilePayload(event.dataTransfer)) return;
       event.preventDefault();
       htmlDragDepthRef.current += 1;
       onDragOverChange(true);
     };
     const onDragOver = (event: DragEvent) => {
-      if (!event.dataTransfer?.types?.includes("Files")) return;
+      if (!hasDroppableFilePayload(event.dataTransfer)) return;
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
     };
     const onDragLeave = (event: DragEvent) => {
-      if (!event.dataTransfer?.types?.includes("Files")) return;
+      if (!hasDroppableFilePayload(event.dataTransfer)) return;
       htmlDragDepthRef.current = Math.max(0, htmlDragDepthRef.current - 1);
       if (htmlDragDepthRef.current === 0) {
         onDragOverChange(false);
@@ -241,11 +218,20 @@ export function useHtmlComposerDropZone(params: {
     const onDrop = (event: DragEvent) => {
       htmlDragDepthRef.current = 0;
       onDragOverChange(false);
-      if (event.defaultPrevented) return;
-      const files = Array.from(event.dataTransfer?.files ?? []);
-      if (files.length === 0) return;
+      if (event.defaultPrevented || !event.dataTransfer) return;
+      // Leave ordinary plain-text drags untouched so Lexical native text drop keeps working.
+      if (
+        !shouldInterceptHtmlDrop({
+          dataTransfer: event.dataTransfer,
+          workspacePath,
+        })
+      ) {
+        return;
+      }
+      const paths = extractDroppedPathsFromTransfer(event.dataTransfer);
+      const files = Array.from(event.dataTransfer.files ?? []);
       event.preventDefault();
-      onDropFiles(files);
+      onDropRef.current({ kind: "transfer", paths, files });
     };
 
     node.addEventListener("dragenter", onDragEnter);
@@ -253,10 +239,12 @@ export function useHtmlComposerDropZone(params: {
     node.addEventListener("dragleave", onDragLeave);
     node.addEventListener("drop", onDrop);
     return () => {
+      htmlDragDepthRef.current = 0;
+      onDragOverChange(false);
       node.removeEventListener("dragenter", onDragEnter);
       node.removeEventListener("dragover", onDragOver);
       node.removeEventListener("dragleave", onDragLeave);
       node.removeEventListener("drop", onDrop);
     };
-  }, [disabled, dropZoneRef, onDragOverChange, onDropFiles]);
+  }, [disabled, dropZoneRef, onDragOverChange, workspacePath]);
 }

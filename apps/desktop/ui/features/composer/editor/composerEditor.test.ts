@@ -17,6 +17,7 @@ import "@/lib/i18n";
 import type { Thread, WorkspaceReference } from "@pamu/contracts";
 import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
+import { deriveThreadActivity } from "@/features/threads/threadActivityModel";
 import {
   buildTimelineRows,
   findTimelineMatches,
@@ -529,16 +530,27 @@ describe("Bounded in-memory rich drafts, hide-not-unmount composer, popover, and
         thread,
         workspacePath: "/repo",
         providerLabel: "Codex",
-        isArchived: false,
+        activity: deriveThreadActivity({
+          isArchived: false,
+          isInstanceDeleted: false,
+          activeTurn: null,
+          hasPendingInteraction: true,
+          hasPendingRecovery: false,
+          quotaReadOnly: false,
+          workspaceMissing: false,
+          exitSettling: false,
+          isSubmitting: false,
+          isConfirmingRecovery: false,
+          isInterrupting: false,
+          latestTurnId: null,
+          retriedFailedTurnId: null,
+          hasSubmitContent: true,
+          attachmentsCanSubmit: true,
+        }),
         isRestoringArchive: false,
-        quotaReadOnly: false,
-        hiddenByInteraction: true,
-        activeTurnRunning: true,
-        isStopping: false,
         exitSettling: false,
         isSubmitting: false,
         permissionModeUpdating: false,
-        sendDisabled: true,
         draft: "Keep my unsent draft intact",
         draftTruncated: false,
         sendError: null,

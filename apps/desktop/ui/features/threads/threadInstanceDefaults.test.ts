@@ -26,6 +26,7 @@ import {
   resolveThreadComposerCapabilities,
   resolveThreadExecutionInstanceId,
 } from "./ThreadView";
+import { deriveThreadActivity } from "./threadActivityModel";
 
 function makeThread(overrides: Partial<Thread>): Thread {
   return {
@@ -209,6 +210,24 @@ describe("Thread instance-bound execution defaults & pre-connect capability fall
     expect(fallbackCaps.slashCommands).toBe(false);
     expect(fallbackCaps.hotSwitchModel).toBe(false);
 
+    const idleActivity = deriveThreadActivity({
+      isArchived: false,
+      isInstanceDeleted: false,
+      activeTurn: null,
+      hasPendingInteraction: false,
+      hasPendingRecovery: false,
+      quotaReadOnly: false,
+      workspaceMissing: false,
+      exitSettling: false,
+      isSubmitting: false,
+      isConfirmingRecovery: false,
+      isInterrupting: false,
+      latestTurnId: null,
+      retriedFailedTurnId: null,
+      hasSubmitContent: false,
+      attachmentsCanSubmit: true,
+    });
+
     // Rendering ThreadComposerArea with resolved pre-connect ACP capabilities disables the model picker trigger.
     const preConnectHtml = renderToStaticMarkup(
       createElement(ThreadComposerArea, {
@@ -216,15 +235,11 @@ describe("Thread instance-bound execution defaults & pre-connect capability fall
         workspacePath: "/repo",
         providerLabel: "Custom ACP",
         providerCapabilities: fallbackCaps,
-        isArchived: false,
+        activity: idleActivity,
         isRestoringArchive: false,
-        quotaReadOnly: false,
-        activeTurnRunning: false,
-        isStopping: false,
         exitSettling: false,
         isSubmitting: false,
         permissionModeUpdating: false,
-        sendDisabled: true,
         draft: "",
         draftTruncated: false,
         sendError: null,
@@ -266,15 +281,11 @@ describe("Thread instance-bound execution defaults & pre-connect capability fall
         workspacePath: "/repo",
         providerLabel: "Custom ACP",
         providerCapabilities: negotiatedCaps,
-        isArchived: false,
+        activity: idleActivity,
         isRestoringArchive: false,
-        quotaReadOnly: false,
-        activeTurnRunning: false,
-        isStopping: false,
         exitSettling: false,
         isSubmitting: false,
         permissionModeUpdating: false,
-        sendDisabled: true,
         draft: "",
         draftTruncated: false,
         sendError: null,

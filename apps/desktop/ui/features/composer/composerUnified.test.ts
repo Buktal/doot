@@ -19,6 +19,7 @@ import "@/lib/i18n";
 import type { Thread, WorkspaceReference } from "@pamu/contracts";
 import { installTestTransports, resetTestTransports } from "@/agent/testing";
 import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
+import { deriveThreadActivity } from "@/features/threads/threadActivityModel";
 import { handoffFailedHomeSubmission } from "@/features/threads/turnSubmission";
 import {
   dispatchIdempotentTurn,
@@ -176,15 +177,27 @@ describe("ZCode-style + quick action menu and unified ComposerToolbar", () => {
         thread,
         workspacePath: "/repo",
         providerLabel: "Codex",
-        isArchived: false,
+        activity: deriveThreadActivity({
+          isArchived: false,
+          isInstanceDeleted: false,
+          activeTurn: null,
+          hasPendingInteraction: false,
+          hasPendingRecovery: false,
+          quotaReadOnly: false,
+          workspaceMissing: false,
+          exitSettling: false,
+          isSubmitting: false,
+          isConfirmingRecovery: false,
+          isInterrupting: false,
+          latestTurnId: null,
+          retriedFailedTurnId: null,
+          hasSubmitContent: true,
+          attachmentsCanSubmit: true,
+        }),
         isRestoringArchive: false,
-        quotaReadOnly: false,
-        activeTurnRunning: false,
-        isStopping: false,
         exitSettling: false,
         isSubmitting: false,
         permissionModeUpdating: false,
-        sendDisabled: false,
         draft: "",
         draftTruncated: false,
         sendError: null,

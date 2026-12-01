@@ -48,6 +48,7 @@ flowchart TD
   - `features/threads/threadActivityModel.ts` 作为单一事实来源，将线程投影、待处理 `交互请求`、重启恢复态、`历史存储配额`、工作区缺失、退出结算与动作在途态统一派生为单一阶段、`composerMode`、横幅显隐与提交/重试/恢复/中断准入守卫，供 `ThreadView` 与 `useThreadActions` 共享；
   - `features/threads/turnSubmission.ts` 统一承载 Home 首轮提交、Thread 后续提交、失败轮次重试与重启恢复确认的无头流水线（覆盖异步 `@` 引用校验期间的前置防重入锁、历史尾重附、失败交接 `handoffFailedHomeSubmission` 与成功后单点持久化 Provider 实例执行默认值），消除 `shell ↔ composer ↔ threads` 环形依赖；
   - `features/workspaces/workspaceCommands.ts` 以共享 `lib/queryClient.ts` 的 `appQueryClient` 为底层实现无 React 依赖的工作区与线程生命周期命令（统一清理已注册的临时态回调、归档/删除回退选下一个线程、未保存切工作区守卫、查询失效与全局 `useWorkspaceCommandStore` 忙碌态），`useWorkspaces.ts` 收缩为按需订阅的只读查询 hooks 与单点 `useActiveWorkspaceSync`。
+  - `features/composer/ComposerTray.tsx` 与 `composerDropRouter.ts` 收口 HomeView 与 ThreadComposerArea 共用的输入区托盘装配（拖放蒙层、附件条、错误行、Lexical 富令牌编辑器、斜杠插件、三处弹层开关与文件树 `@` 引用注册）以及 Tauri 原生 / HTML5 双适配器的单一拖放与路径边界校验策略，`features/composer/index.ts` 收缩为窄外部出口。
 
 投影 store 的纪律（ZCode v4 同款契约，见 `D:\GitHub\ZCode\packages\ui\src\v4\conversationProjectionStore.ts` 文件头）：
 

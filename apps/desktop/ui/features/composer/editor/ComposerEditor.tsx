@@ -1,8 +1,7 @@
 /**
  * Shared Lexical rich-token composer editor used by both HomeView and ThreadComposerArea.
  * Supports atomic inline `WorkspaceReferenceNode` tokens, `@` virtualized popover, CJK IME safety,
- * auto-grow scroll, in-workspace drag-drop conversion, bounded in-memory draft hydration, and
- * extension hooks for Ticket #38 slash command nodes/plugins.
+ * auto-grow scroll, bounded in-memory draft hydration, and extension hooks for slash command nodes/plugins.
  */
 
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
@@ -42,18 +41,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { validateWorkspaceReferences } from "@/agent/client";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { ComposerClipboardPlugin } from "./ComposerClipboardPlugin";
-import {
-  buildInvalidReferenceIssueMap,
-  normalizeWorkspaceRelativePath,
-} from "./referenceMarkdown";
-import {
-  resolveDroppedWorkspacePaths,
-  shouldSubmitComposerEnter,
-} from "./tokenTriggers";
+import { buildInvalidReferenceIssueMap } from "./referenceMarkdown";
+import { shouldSubmitComposerEnter } from "./tokenTriggers";
 import { WorkspaceMentionPlugin } from "./WorkspaceMentionPlugin";
 import {
   $applyWorkspaceReferenceIssues,
@@ -107,7 +99,6 @@ export interface ComposerEditorProps {
   extraPopoverOpen?: boolean;
   onChange: (change: ComposerEditorChange) => void;
   onSubmit: () => void;
-  onDropNonWorkspaceFiles?: (files: FileList) => void;
   onPasteFiles?: (event: ClipboardEvent) => void;
 }
 
@@ -240,36 +231,6 @@ function readEditorSnapshot(editor: LexicalEditor): ComposerEditorChange {
     references,
     hasInvalidReferences,
   };
-}
-
-// Extracts candidate filesystem paths from a browser/WebView DragEvent DataTransfer payload.
-function extractDroppedPathsFromTransfer(dataTransfer: DataTransfer): string[] {
-  const paths: string[] = [];
-  const uriList = dataTransfer.getData("text/uri-list");
-  if (uriList) {
-    for (const line of uriList.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (trimmed && !trimmed.startsWith("#")) {
-        paths.push(trimmed);
-      }
-    }
-  }
-  const plainText = dataTransfer.getData("text/plain");
-  if (plainText && paths.length === 0) {
-    for (const line of plainText.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (trimmed) {
-        paths.push(trimmed);
-      }
-    }
-  }
-  for (const file of Array.from(dataTransfer.files)) {
-    const hostPath = (file as File & { path?: unknown }).path;
-    if (typeof hostPath === "string" && hostPath.trim().length > 0) {
-      paths.push(hostPath.trim());
-    }
-  }
-  return paths;
 }
 
 interface ComposerInnerBridgeProps {
@@ -507,7 +468,7 @@ function ComposerInnerBridge({
   return null;
 }
 
-// Shared Lexical rich-token composer editor supporting atomic `@` workspace references, IME safety, and drag-drop.
+// Shared Lexical rich-token composer editor supporting atomic `@` workspace references, IME safety, and slash extensions.
 export const ComposerEditor = forwardRef<
   ComposerEditorHandle,
   ComposerEditorProps
@@ -528,12 +489,10 @@ export const ComposerEditor = forwardRef<
     extraPopoverOpen = false,
     onChange,
     onSubmit,
-    onDropNonWorkspaceFiles,
     onPasteFiles,
   },
   forwardedRef,
 ) {
-  const [dragOver, setDragOver] = useState(false);
   const mentionPopoverOpenRef = useRef(false);
   const extraPopoverOpenRef = useRef(extraPopoverOpen);
   const popoverOpenRef = useRef(extraPopoverOpen);
@@ -584,92 +543,20 @@ export const ComposerEditor = forwardRef<
     popoverOpenRef.current = open || extraPopoverOpenRef.current;
   }, []);
 
-  // Converts dropped in-workspace file/directory paths directly into atomic WorkspaceReferenceNode tokens.
-  const handleNativeDrop = useCallback(
-    async (event: DragEvent) => {
-      setDragOver(false);
-      if (disabled || !event.dataTransfer) return;
-      const rawPaths = extractDroppedPathsFromTransfer(event.dataTransfer);
-      const workspaceCandidates = resolveDroppedWorkspacePaths(
-        rawPaths,
-        workspacePath,
-      );
-
-      if (workspaceCandidates.length > 0 && workspacePath) {
-        event.preventDefault();
-        event.stopPropagation();
-        try {
-          const validations = await validateWorkspaceReferences({
-            workspacePath,
-            references: workspaceCandidates,
-          });
-          const validationByPath = new Map(
-            validations.map((item) => [
-              normalizeWorkspaceRelativePath(item.relativePath),
-              item,
-            ]),
-          );
-          for (const candidate of workspaceCandidates) {
-            const validated = validationByPath.get(
-              normalizeWorkspaceRelativePath(candidate.relativePath),
-            );
-            innerHandleRef.current?.insertWorkspaceReference({
-              relativePath: candidate.relativePath,
-              label: candidate.label,
-              kind: validated?.kind ?? candidate.kind,
-            });
-          }
-          if (validations.some((item) => !item.valid)) {
-            innerHandleRef.current?.applyReferenceValidations(validations);
-          }
-        } catch {
-          for (const candidate of workspaceCandidates) {
-            innerHandleRef.current?.insertWorkspaceReference(candidate);
-          }
-        }
-        return;
-      }
-
-      if (event.dataTransfer.files.length > 0 && onDropNonWorkspaceFiles) {
-        event.preventDefault();
-        onDropNonWorkspaceFiles(event.dataTransfer.files);
-      }
-    },
-    [disabled, onDropNonWorkspaceFiles, workspacePath],
-  );
-
-  // Attaches native drag-drop and paste listeners to the composer wrapper without making the container an interactive role.
+  // Attaches a capture-phase paste listener so attachment handlers intercept files and >= 15 KiB text before Lexical.
   useEffect(() => {
     const node = containerRef.current;
     if (!node) return;
-    const onDragOver = (event: DragEvent) => {
-      if (disabled) return;
-      event.preventDefault();
-      setDragOver(true);
-    };
-    const onDragLeave = () => {
-      setDragOver(false);
-    };
-    const onDrop = (event: DragEvent) => {
-      void handleNativeDrop(event);
-    };
     const onPaste = (event: ClipboardEvent) => {
       if (!disabled && onPasteFiles) {
         onPasteFiles(event);
       }
     };
-    node.addEventListener("dragover", onDragOver);
-    node.addEventListener("dragleave", onDragLeave);
-    node.addEventListener("drop", onDrop);
-    // Capture phase lets attachment paste handlers intercept images/files and >= 15 KiB text before Lexical inserts raw text.
     node.addEventListener("paste", onPaste, true);
     return () => {
-      node.removeEventListener("dragover", onDragOver);
-      node.removeEventListener("dragleave", onDragLeave);
-      node.removeEventListener("drop", onDrop);
       node.removeEventListener("paste", onPaste, true);
     };
-  }, [disabled, handleNativeDrop, onPasteFiles]);
+  }, [disabled, onPasteFiles]);
 
   const minHeightClass = minRows === 3 ? "min-h-20" : "min-h-14";
 
@@ -677,12 +564,7 @@ export const ComposerEditor = forwardRef<
     <div
       ref={containerRef}
       data-testid="composer-editor-container"
-      data-drag-over={dragOver ? "true" : undefined}
-      className={cn(
-        "relative w-full transition-colors",
-        dragOver && "rounded-xl bg-surface-hover",
-        className,
-      )}
+      className={cn("relative w-full transition-colors", className)}
     >
       <LexicalComposer initialConfig={initialConfig}>
         <WorkspaceMentionPlugin

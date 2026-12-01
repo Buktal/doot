@@ -54,6 +54,7 @@ export interface ThreadActivityState {
   activeTurnInterruptible: boolean;
   isStopping: boolean;
   composerEditable: boolean;
+  composerPlusDisabled: boolean;
   attachmentsDisabled: boolean;
   /** Environmental admission gate shared by Enter/submit handlers and the Send button. */
   canAcceptTurnSubmission: boolean;
@@ -161,6 +162,8 @@ export function deriveThreadActivity(
       !input.quotaReadOnly &&
       !input.exitSettling &&
       !input.hasPendingInteraction,
+    composerPlusDisabled:
+      activeTurnRunning || input.exitSettling || input.quotaReadOnly,
     attachmentsDisabled: isThreadComposerAttachmentsDisabled({
       isArchived: input.isArchived,
       isInstanceDeleted: input.isInstanceDeleted,
