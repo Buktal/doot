@@ -9,10 +9,10 @@
   </defs>
   <rect width="256" height="256" rx="39" fill="url(#pamu-base)" />
   <path fill="#FFFFFF" d="
-    M 48 44 H 128
-    A 84 84 0 0 1 128 212
-    H 98 V 178 H 128
-    A 50 50 0 0 0 128 78
-    H 82 V 212 H 48 Z
+    M 64 44 H 138
+    A 56 56 0 0 1 138 156
+    H 114 V 122 H 138
+    A 22 22 0 0 0 138 78
+    H 98 V 212 H 64 Z
   " />
 </svg>
