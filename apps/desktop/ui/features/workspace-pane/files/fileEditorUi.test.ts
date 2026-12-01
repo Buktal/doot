@@ -177,12 +177,21 @@ describe("WorkspaceFileTabBar UI", () => {
     );
 
     expect(html).toContain("workspace-file-tab-bar");
+    expect(html).toContain('data-slot="tabs"');
+    expect(html).toContain('data-slot="tabs-list"');
+    expect(html).toContain('role="tablist"');
     expect(html).toContain("file-tab-src/app.ts");
     expect(html).toContain("file-tab-dirty-dot");
     expect(html).toContain("file-tab-error-indicator");
     expect(html).toContain("file-tab-conflict-indicator");
     expect(html).toContain("file-tab-missing-indicator");
     expect(html).toContain("file-tab-close-src/app.ts");
+    // Ensure tab trigger and close button remain siblings, never nested buttons.
+    const tabTriggerMatch = html.match(
+      /<button[^>]*role="tab"[^>]*>[\s\S]*?<\/button>/,
+    );
+    expect(tabTriggerMatch).not.toBeNull();
+    expect(tabTriggerMatch?.[0].slice(1)).not.toContain("<button");
   });
 });
 

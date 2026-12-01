@@ -6,18 +6,15 @@
  */
 
 import type { RuntimeExitSummary } from "@pamu/contracts";
-import { AlertTriangle, Save } from "lucide-react";
+import { Save } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Button } from "@/components/Button";
+import { ConfirmDialog, ConfirmDialogBody } from "@/components/ConfirmDialog";
 import { Spinner } from "@/components/ui/spinner";
+import {
+  classifyExitContinuationMode,
+  type ExitContinuationMode,
+} from "@/features/shell/continuationBarrier";
 import { ExitPendingWorkSummary } from "@/features/shell/ExitPendingWorkSummary";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
 import type { TranslationKey } from "@/lib/i18n";
@@ -35,8 +32,7 @@ export interface ExitConfirmDialogBodyProps {
 // Resolves localized title and description keys across active-work-only, unsaved-only, and combined exit prompts.
 function resolveExitDialogCopyKeys(params: {
   exitSettling: boolean;
-  hasActiveWork: boolean;
-  hasUnsavedFiles: boolean;
+  mode: ExitContinuationMode;
 }): { titleKey: TranslationKey; descriptionKey: TranslationKey } {
   if (params.exitSettling) {
     return {
@@ -44,13 +40,13 @@ function resolveExitDialogCopyKeys(params: {
       descriptionKey: "exit.settlingDescription",
     };
   }
-  if (params.hasUnsavedFiles && !params.hasActiveWork) {
+  if (params.mode === "unsaved_only") {
     return {
       titleKey: "exit.unsavedOnlyTitle",
       descriptionKey: "exit.unsavedOnlyDescription",
     };
   }
-  if (params.hasUnsavedFiles && params.hasActiveWork) {
+  if (params.mode === "combined") {
     return {
       titleKey: "exit.unsavedWithWorkTitle",
       descriptionKey: "exit.unsavedWithWorkDescription",
@@ -62,7 +58,106 @@ function resolveExitDialogCopyKeys(params: {
   };
 }
 
-// Pure dialog content tree shared between the mounted portal modal and static-markup tests.
+// Renders either the 3-way unsaved-buffer action bar or the 2-way active-work exit footer.
+function ExitConfirmDialogFooter({
+  hasUnsavedFiles,
+  exitSettling,
+  exitSaving,
+  onCancelExit,
+  onConfirmExit,
+  onSaveAllAndExit,
+  onDiscardUnsavedAndExit,
+}: {
+  hasUnsavedFiles: boolean;
+  exitSettling: boolean;
+  exitSaving: boolean;
+  onCancelExit: () => void;
+  onConfirmExit: () => void;
+  onSaveAllAndExit: () => void;
+  onDiscardUnsavedAndExit: () => void;
+}) {
+  const { t } = useTranslation();
+  const busy = exitSettling || exitSaving;
+
+  if (hasUnsavedFiles) {
+    return (
+      <>
+        <Button
+          type="button"
+          variant="outline"
+          data-testid="exit-unsaved-return-button"
+          disabled={busy}
+          onClick={onCancelExit}
+        >
+          {t("exit.unsavedReturnAction")}
+        </Button>
+        <Button
+          type="button"
+          variant="destructive-outline"
+          data-testid="exit-unsaved-discard-button"
+          disabled={busy}
+          onClick={onDiscardUnsavedAndExit}
+        >
+          {t("exit.unsavedDiscardAndExitAction")}
+        </Button>
+        <Button
+          type="button"
+          variant="default"
+          data-testid="exit-unsaved-save-button"
+          disabled={busy}
+          onClick={onSaveAllAndExit}
+        >
+          {exitSettling ? (
+            <>
+              <Spinner className="size-3.5" />
+              <span>{t("exit.settlingButton")}</span>
+            </>
+          ) : exitSaving ? (
+            <>
+              <Spinner className="size-3.5" />
+              <span>{t("exit.unsavedSavingButton")}</span>
+            </>
+          ) : (
+            <>
+              <Save data-icon="inline-start" />
+              <span>{t("exit.unsavedSaveAndExitAction")}</span>
+            </>
+          )}
+        </Button>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={busy}
+        onClick={onCancelExit}
+      >
+        {t("exit.stayAction")}
+      </Button>
+      <Button
+        type="button"
+        variant="destructive"
+        disabled={busy}
+        onClick={onConfirmExit}
+      >
+        {exitSettling ? (
+          <>
+            <Spinner className="size-3.5" />
+            <span>{t("exit.settlingButton")}</span>
+          </>
+        ) : (
+          <span>{t("exit.confirmAction")}</span>
+        )}
+      </Button>
+    </>
+  );
+}
+
+// Pure dialog content tree shared between static-markup tests and the mounted exit confirmation modal.
 export function ExitConfirmDialogBody({
   exitPrompt,
   exitSettling,
@@ -76,37 +171,33 @@ export function ExitConfirmDialogBody({
   const activeTurns = exitPrompt?.activeTurns ?? [];
   const pendingInteractions = exitPrompt?.pendingInteractions ?? [];
   const unsavedFiles = exitPrompt?.unsavedFiles ?? [];
-  const hasActiveWork =
-    activeTurns.length > 0 || pendingInteractions.length > 0;
-  const hasUnsavedFiles = unsavedFiles.length > 0;
+  const mode = classifyExitContinuationMode(exitPrompt);
+  const hasUnsavedFiles = mode === "unsaved_only" || mode === "combined";
   const busy = exitSettling || exitSaving;
 
   const { titleKey, descriptionKey } = resolveExitDialogCopyKeys({
     exitSettling,
-    hasActiveWork,
-    hasUnsavedFiles,
+    mode,
   });
 
   return (
-    <>
-      <DialogHeader>
-        <div className="flex items-center gap-2.5">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-warning bg-warning-surface text-warning">
-            {busy ? (
-              <Spinner className="size-4" />
-            ) : (
-              <AlertTriangle className="size-4" />
-            )}
-          </div>
-          <DialogTitle className="text-ui-xl font-semibold text-foreground">
-            {t(titleKey)}
-          </DialogTitle>
-        </div>
-        <DialogDescription className="text-ui-sm text-muted-foreground">
-          {t(descriptionKey)}
-        </DialogDescription>
-      </DialogHeader>
-
+    <ConfirmDialogBody
+      tone="warning"
+      busy={busy}
+      title={t(titleKey)}
+      description={t(descriptionKey)}
+      footer={
+        <ExitConfirmDialogFooter
+          hasUnsavedFiles={hasUnsavedFiles}
+          exitSettling={exitSettling}
+          exitSaving={exitSaving}
+          onCancelExit={onCancelExit}
+          onConfirmExit={onConfirmExit}
+          onSaveAllAndExit={onSaveAllAndExit}
+          onDiscardUnsavedAndExit={onDiscardUnsavedAndExit}
+        />
+      }
+    >
       {!exitSettling && (
         <div className="flex max-h-64 flex-col gap-3 overflow-y-auto py-1">
           <ExitPendingWorkSummary
@@ -116,90 +207,13 @@ export function ExitConfirmDialogBody({
           />
         </div>
       )}
-
-      <DialogFooter className="flex-wrap gap-2">
-        {hasUnsavedFiles ? (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              data-testid="exit-unsaved-return-button"
-              disabled={busy}
-              onClick={onCancelExit}
-              className="text-ui-control"
-            >
-              {t("exit.unsavedReturnAction")}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              data-testid="exit-unsaved-discard-button"
-              disabled={busy}
-              onClick={onDiscardUnsavedAndExit}
-              className="border-destructive bg-destructive-surface text-ui-control text-destructive-surface-foreground hover:bg-surface-hover"
-            >
-              {t("exit.unsavedDiscardAndExitAction")}
-            </Button>
-            <Button
-              type="button"
-              data-testid="exit-unsaved-save-button"
-              disabled={busy}
-              onClick={onSaveAllAndExit}
-              className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
-            >
-              {exitSettling ? (
-                <>
-                  <Spinner className="size-3.5" />
-                  <span>{t("exit.settlingButton")}</span>
-                </>
-              ) : exitSaving ? (
-                <>
-                  <Spinner className="size-3.5" />
-                  <span>{t("exit.unsavedSavingButton")}</span>
-                </>
-              ) : (
-                <>
-                  <Save data-icon="inline-start" />
-                  <span>{t("exit.unsavedSaveAndExitAction")}</span>
-                </>
-              )}
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={onCancelExit}
-              className="text-ui-control"
-            >
-              {t("exit.stayAction")}
-            </Button>
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={onConfirmExit}
-              className="bg-destructive text-ui-control text-destructive-foreground hover:bg-destructive-hover"
-            >
-              {exitSettling ? (
-                <>
-                  <Spinner className="size-3.5" />
-                  <span>{t("exit.settlingButton")}</span>
-                </>
-              ) : (
-                <span>{t("exit.confirmAction")}</span>
-              )}
-            </Button>
-          </>
-        )}
-      </DialogFooter>
-    </>
+    </ConfirmDialogBody>
   );
 }
 
 // Modal guard presented before quitting while turns, approvals, or unsaved editor buffers remain open.
 export function ExitConfirmDialog() {
+  const { t } = useTranslation();
   const exitPrompt = useLifecycleStore((state) => state.exitPrompt);
   const exitSettling = useLifecycleStore((state) => state.exitSettling);
   const exitSaving = useLifecycleStore((state) => state.exitSaving);
@@ -212,6 +226,15 @@ export function ExitConfirmDialog() {
 
   const open = exitPrompt !== null;
   const locked = exitSettling || exitSaving;
+  const activeTurns = exitPrompt?.activeTurns ?? [];
+  const pendingInteractions = exitPrompt?.pendingInteractions ?? [];
+  const unsavedFiles = exitPrompt?.unsavedFiles ?? [];
+  const mode = classifyExitContinuationMode(exitPrompt);
+  const hasUnsavedFiles = mode === "unsaved_only" || mode === "combined";
+  const { titleKey, descriptionKey } = resolveExitDialogCopyKeys({
+    exitSettling,
+    mode,
+  });
 
   // Prevents dismissing the dialog while sequential file saving or bounded shutdown is actively running.
   const handleOpenChange = (nextOpen: boolean) => {
@@ -221,13 +244,17 @@ export function ExitConfirmDialog() {
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent
-        showCloseButton={!locked}
-        className="rounded-2xl sm:max-w-lg"
-      >
-        <ExitConfirmDialogBody
-          exitPrompt={exitPrompt}
+    <ConfirmDialog
+      open={open}
+      onOpenChange={handleOpenChange}
+      locked={locked}
+      tone="warning"
+      busy={locked}
+      title={t(titleKey)}
+      description={t(descriptionKey)}
+      footer={
+        <ExitConfirmDialogFooter
+          hasUnsavedFiles={hasUnsavedFiles}
           exitSettling={exitSettling}
           exitSaving={exitSaving}
           onCancelExit={() => void cancelExit()}
@@ -235,7 +262,17 @@ export function ExitConfirmDialog() {
           onSaveAllAndExit={() => void saveAllAndExit()}
           onDiscardUnsavedAndExit={() => void discardUnsavedAndExit()}
         />
-      </DialogContent>
-    </Dialog>
+      }
+    >
+      {!exitSettling && (
+        <div className="flex max-h-64 flex-col gap-3 overflow-y-auto py-1">
+          <ExitPendingWorkSummary
+            activeTurns={activeTurns}
+            pendingInteractions={pendingInteractions}
+            unsavedFiles={unsavedFiles}
+          />
+        </div>
+      )}
+    </ConfirmDialog>
   );
 }

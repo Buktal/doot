@@ -6,7 +6,6 @@
 
 import type { PermissionMode } from "@pamu/contracts";
 import {
-  Check,
   ChevronDown,
   Eye,
   PencilLine,
@@ -16,9 +15,12 @@ import {
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  AppDropdownMenuContent,
+  AppDropdownMenuRadioItem,
+} from "@/components/Overlays";
+import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuRadioGroup,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -104,35 +106,28 @@ export function PermissionModeSelector({
     },
   );
 
-  const renderOption = (spec: PermissionModeSpec) => {
-    const isSelected = spec.id === value;
-    return (
-      <DropdownMenuItem
-        key={spec.id}
-        data-testid={`permission-option-${spec.id}`}
-        onClick={() => requestModeChange(spec.id)}
-        className="flex items-start justify-between gap-2.5 rounded-lg px-2.5 py-2 text-ui-control"
-      >
-        <div className="flex min-w-0 items-start gap-2.5">
-          <PermissionModeIcon
-            mode={spec.id}
-            className={cn("mt-0.5 size-4 shrink-0", spec.iconClassName)}
-          />
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className={cn("font-medium", spec.titleClassName)}>
-              {t(spec.titleKey)}
-            </span>
-            <span className="text-ui-xs leading-snug text-muted-foreground">
-              {t(spec.descriptionKey)}
-            </span>
-          </div>
-        </div>
-        {isSelected && (
-          <Check className="mt-0.5 size-3.5 shrink-0 text-foreground" />
-        )}
-      </DropdownMenuItem>
-    );
-  };
+  // Renders a single accessible radio option with icon, localized title, and description.
+  const renderOption = (spec: PermissionModeSpec) => (
+    <AppDropdownMenuRadioItem
+      key={spec.id}
+      value={spec.id}
+      data-testid={`permission-option-${spec.id}`}
+      className="items-start gap-2.5 rounded-lg py-2 pr-8 pl-2.5"
+    >
+      <PermissionModeIcon
+        mode={spec.id}
+        className={cn("mt-0.5 size-4 shrink-0", spec.iconClassName)}
+      />
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className={cn("font-medium", spec.titleClassName)}>
+          {t(spec.titleKey)}
+        </span>
+        <span className="text-ui-xs leading-snug text-muted-foreground">
+          {t(spec.descriptionKey)}
+        </span>
+      </div>
+    </AppDropdownMenuRadioItem>
+  );
 
   return (
     <>
@@ -162,20 +157,34 @@ export function PermissionModeSelector({
           <ChevronDown className="size-3 shrink-0 text-subtle-foreground group-data-[composer-compact=true]/perm:hidden" />
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent
+        <AppDropdownMenuContent
           align="start"
           side="top"
           sideOffset={6}
           data-testid="permission-mode-popover"
-          className="w-72 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground"
+          className="w-72 rounded-xl p-1.5"
         >
-          {renderOption(READ_ONLY_PERMISSION_SPEC)}
-          <DropdownMenuSeparator
-            data-testid="permission-mode-divider"
-            className="my-1 bg-border-subtle"
-          />
-          {MUTATING_PERMISSION_SPECS.map(renderOption)}
-        </DropdownMenuContent>
+          <DropdownMenuRadioGroup
+            value={value}
+            onValueChange={(nextValue) => {
+              if (
+                nextValue === "read_only" ||
+                nextValue === "ask" ||
+                nextValue === "auto_edit" ||
+                nextValue === "full_access"
+              ) {
+                requestModeChange(nextValue);
+              }
+            }}
+          >
+            {renderOption(READ_ONLY_PERMISSION_SPEC)}
+            <DropdownMenuSeparator
+              data-testid="permission-mode-divider"
+              className="my-1 bg-border-subtle"
+            />
+            {MUTATING_PERMISSION_SPECS.map(renderOption)}
+          </DropdownMenuRadioGroup>
+        </AppDropdownMenuContent>
       </DropdownMenu>
 
       <FullAccessConfirmDialog

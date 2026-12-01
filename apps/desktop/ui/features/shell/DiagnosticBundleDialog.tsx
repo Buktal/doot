@@ -21,17 +21,19 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { exportDiagnosticBundle, previewDiagnosticBundle } from "@/agent/shell";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { EmptyState } from "@/components/EmptyState";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  AppDialogContent,
+  AppDialogDescription,
+  AppDialogTitle,
+} from "@/components/Overlays";
+import { SegmentedControl } from "@/components/SegmentedControl";
+import { StatusAlert } from "@/components/StatusAlert";
+import { StatusBadge } from "@/components/StatusBadge";
+import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { openBugReport } from "@/features/shell/bugReportAction";
 import { formatStorageBytes } from "@/features/storage/storageUtils";
 import { cn } from "@/lib/utils";
@@ -74,12 +76,9 @@ function DiagnosticBundlePrivacyCard({
             {t("diagnostics.privacyTitle")}
           </h2>
         </div>
-        <Badge
-          variant="secondary"
-          className="rounded-full bg-surface text-ui-xs font-normal text-muted-foreground"
-        >
+        <StatusBadge tone="neutral" shape="pill" className="font-normal">
           {t("diagnostics.offlineOnlyBadge")}
-        </Badge>
+        </StatusBadge>
       </div>
 
       <ul className="flex flex-col gap-1 text-ui-sm text-muted-foreground">
@@ -93,12 +92,12 @@ function DiagnosticBundlePrivacyCard({
       </ul>
 
       <div className="flex flex-wrap items-center gap-2 pt-0.5">
-        <Badge
-          variant="secondary"
-          className="bg-surface font-mono text-ui-xs tabular-nums text-foreground"
+        <StatusBadge
+          tone="neutral"
+          className="font-mono tabular-nums text-foreground"
         >
           {t("diagnostics.redactionTotalBadge", { count: totalRedactions })}
-        </Badge>
+        </StatusBadge>
         <span className="text-ui-xs text-subtle-foreground">
           {t("diagnostics.redactionBreakdown", {
             secrets:
@@ -158,31 +157,25 @@ function DiagnosticBundleBudgetCard({
       </div>
 
       {preview.truncated && (
-        <div
-          data-testid="diagnostic-bundle-truncated-notice"
+        <StatusAlert
+          tone="warning"
           role="status"
-          className="mt-1 flex items-start gap-2.5 rounded-lg border border-warning bg-warning-surface px-3 py-2.5 text-warning-surface-foreground"
-        >
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-ui-control font-semibold">
-              {t("diagnostics.truncatedTitle")}
-            </span>
-            <span className="text-ui-sm">
-              {t("diagnostics.truncatedDescription", {
-                omitted: preview.omittedEvents,
-                priority: preview.includedErrorWarnEvents,
-                limit: formatStorageBytes(preview.maxBytes),
-              })}
-            </span>
-          </div>
-        </div>
+          data-testid="diagnostic-bundle-truncated-notice"
+          icon={<AlertTriangle />}
+          title={t("diagnostics.truncatedTitle")}
+          description={t("diagnostics.truncatedDescription", {
+            omitted: preview.omittedEvents,
+            priority: preview.includedErrorWarnEvents,
+            limit: formatStorageBytes(preview.maxBytes),
+          })}
+          className="mt-1"
+        />
       )}
     </section>
   );
 }
 
-// Renders the whitelisted archive file manifest and tabbed redacted file excerpts.
+// Renders the whitelisted archive file manifest and keyboard-navigable redacted file excerpts.
 function DiagnosticBundleManifestAndExcerpts({
   preview,
   activeExcerptPath,
@@ -242,32 +235,51 @@ function DiagnosticBundleManifestAndExcerpts({
             )}
           </div>
 
-          <div
-            role="tablist"
-            aria-label={t("diagnostics.excerptTabsLabel")}
-            className="flex flex-wrap gap-1"
-          >
-            {preview.excerpts.map((excerpt) => {
-              const selected = excerpt.path === activeExcerpt.path;
-              return (
-                <button
-                  key={excerpt.path}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => onSelectExcerpt(excerpt.path)}
-                  className={cn(
-                    "rounded-md border px-2.5 py-1 font-mono text-ui-xs transition-colors",
-                    selected
-                      ? "border-border bg-selected font-medium text-foreground"
-                      : "border-transparent bg-surface text-muted-foreground hover:bg-surface-hover hover:text-foreground",
-                  )}
-                >
-                  {excerpt.path}
-                </button>
-              );
-            })}
-          </div>
+          {preview.excerpts.length === 1 ? (
+            <StatusBadge
+              tone="neutral"
+              className="w-fit font-mono text-foreground"
+            >
+              {activeExcerpt.path}
+            </StatusBadge>
+          ) : preview.excerpts.length <= 7 ? (
+            <SegmentedControl
+              value={activeExcerpt.path}
+              onValueChange={onSelectExcerpt}
+              ariaLabel={t("diagnostics.excerptTabsLabel")}
+              size="xs"
+              className="flex-wrap"
+              options={preview.excerpts.map((excerpt) => ({
+                value: excerpt.path,
+                label: <span className="font-mono">{excerpt.path}</span>,
+              }))}
+            />
+          ) : (
+            <Tabs
+              value={activeExcerpt.path}
+              onValueChange={(val) => {
+                if (typeof val === "string" && val.length > 0) {
+                  onSelectExcerpt(val);
+                }
+              }}
+              className="gap-0"
+            >
+              <TabsList
+                aria-label={t("diagnostics.excerptTabsLabel")}
+                className="flex h-auto w-full flex-wrap justify-start gap-1 rounded-none bg-transparent p-0 group-data-horizontal/tabs:h-auto"
+              >
+                {preview.excerpts.map((excerpt) => (
+                  <TabsTrigger
+                    key={excerpt.path}
+                    value={excerpt.path}
+                    className="h-6 flex-none cursor-pointer rounded-md border border-transparent bg-surface px-2.5 py-0.5 font-mono text-ui-xs text-muted-foreground shadow-none after:hidden hover:bg-surface-hover hover:text-foreground data-active:border-border data-active:bg-selected data-active:font-medium data-active:text-foreground data-active:shadow-none dark:data-active:border-border dark:data-active:bg-selected dark:data-active:text-foreground group-data-[variant=default]/tabs-list:data-active:shadow-none"
+                  >
+                    {excerpt.path}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          )}
 
           <pre
             data-testid="diagnostic-bundle-excerpt"
@@ -295,48 +307,42 @@ function DiagnosticBundleSavedCard({
   const { t } = useTranslation();
 
   return (
-    <div
-      data-testid="diagnostic-bundle-export-saved"
+    <StatusAlert
+      tone="success"
       role="status"
-      className="flex flex-col gap-2.5 rounded-xl border border-success bg-success-surface px-3.5 py-2.5 text-success-surface-foreground"
-    >
-      <div className="flex items-start gap-2.5">
-        <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-ui-control font-semibold">
-            {t("diagnostics.exportSavedTitle")}
-          </span>
-          <span className="break-all font-mono text-ui-xs">
-            {result.filePath
-              ? t("diagnostics.exportSavedDetail", {
-                  path: result.filePath,
-                  size: formatStorageBytes(result.bytesWritten),
-                })
-              : t("diagnostics.exportSavedGeneric", {
-                  size: formatStorageBytes(result.bytesWritten),
-                })}
-          </span>
-          <span className="pt-0.5 text-ui-sm">
-            {t("diagnostics.exportSavedAttachHint")}
-          </span>
-        </div>
-      </div>
-      {onReportIssue && (
-        <div className="flex justify-end">
+      data-testid="diagnostic-bundle-export-saved"
+      icon={<CheckCircle2 />}
+      title={t("diagnostics.exportSavedTitle")}
+      action={
+        onReportIssue ? (
           <Button
             type="button"
             variant="outline"
             size="xs"
             data-testid="diagnostic-bundle-report-issue-button"
             onClick={onReportIssue}
-            className="text-ui-xs"
           >
             <Bug data-icon="inline-start" />
             {t("diagnostics.reportIssueOnGitHub")}
           </Button>
-        </div>
-      )}
-    </div>
+        ) : undefined
+      }
+      className="rounded-xl px-3.5 py-2.5"
+    >
+      <span className="break-all font-mono text-ui-xs">
+        {result.filePath
+          ? t("diagnostics.exportSavedDetail", {
+              path: result.filePath,
+              size: formatStorageBytes(result.bytesWritten),
+            })
+          : t("diagnostics.exportSavedGeneric", {
+              size: formatStorageBytes(result.bytesWritten),
+            })}
+      </span>
+      <span className="pt-0.5 text-ui-sm">
+        {t("diagnostics.exportSavedAttachHint")}
+      </span>
+    </StatusAlert>
   );
 }
 
@@ -360,32 +366,28 @@ function DiagnosticBundleExportFeedback({
   }
   if (exportPhase.kind === "cancelled") {
     return (
-      <div
-        data-testid="diagnostic-bundle-export-cancelled"
+      <StatusAlert
+        tone="neutral"
         role="status"
-        className="rounded-xl border border-border-subtle bg-surface px-3.5 py-2 text-ui-sm text-muted-foreground"
-      >
-        {t("diagnostics.exportCancelledNotice")}
-      </div>
+        data-testid="diagnostic-bundle-export-cancelled"
+        description={t("diagnostics.exportCancelledNotice")}
+        className="rounded-xl px-3.5 py-2 text-muted-foreground"
+      />
     );
   }
   if (exportPhase.kind === "error") {
     return (
-      <div
-        data-testid="diagnostic-bundle-export-error"
+      <StatusAlert
+        tone="destructive"
         role="alert"
-        className="flex items-start gap-2.5 rounded-xl border border-destructive bg-destructive-surface px-3.5 py-2.5 text-destructive-surface-foreground"
-      >
-        <AlertCircle className="mt-0.5 size-4 shrink-0" />
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-ui-control font-semibold">
-            {t("diagnostics.exportFailedTitle")}
-          </span>
-          <span className="break-words text-ui-sm">
-            {exportPhase.message || t("diagnostics.exportFailedFallback")}
-          </span>
-        </div>
-      </div>
+        data-testid="diagnostic-bundle-export-error"
+        icon={<AlertCircle />}
+        title={t("diagnostics.exportFailedTitle")}
+        description={
+          exportPhase.message || t("diagnostics.exportFailedFallback")
+        }
+        className="rounded-xl px-3.5 py-2.5"
+      />
     );
   }
   return null;
@@ -408,49 +410,33 @@ export function DiagnosticBundleDialogBody({
 
   if (loading && !preview) {
     return (
-      <div
+      <EmptyState
+        compact
         data-testid="diagnostic-bundle-loading"
-        className="flex min-h-48 flex-col items-center justify-center gap-3 rounded-xl border border-border-subtle bg-panel px-6 py-10 text-muted-foreground"
-      >
-        <Spinner className="size-5" />
-        <span className="text-ui-control">
-          {t("diagnostics.loadingPreview")}
-        </span>
-      </div>
+        icon={<Spinner className="size-4" />}
+        title={t("diagnostics.loadingPreview")}
+        className="min-h-48 rounded-xl border border-border-subtle bg-panel"
+      />
     );
   }
 
   if (loadError) {
     return (
-      <div
-        data-testid="diagnostic-bundle-load-error"
+      <StatusAlert
+        tone="destructive"
         role="alert"
-        className="flex flex-col gap-3 rounded-xl border border-destructive bg-destructive-surface p-4 text-destructive-surface-foreground"
-      >
-        <div className="flex items-start gap-2.5">
-          <AlertCircle className="mt-0.5 size-4 shrink-0" />
-          <div className="flex min-w-0 flex-col gap-1">
-            <span className="text-ui-control font-semibold">
-              {t("diagnostics.previewFailedTitle")}
-            </span>
-            <span className="break-words text-ui-sm">
-              {loadError || t("diagnostics.previewFailedFallback")}
-            </span>
-          </div>
-        </div>
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onRefresh}
-            className="text-ui-control"
-          >
+        data-testid="diagnostic-bundle-load-error"
+        icon={<AlertCircle />}
+        title={t("diagnostics.previewFailedTitle")}
+        description={loadError || t("diagnostics.previewFailedFallback")}
+        action={
+          <Button type="button" variant="outline" size="sm" onClick={onRefresh}>
             <RefreshCw data-icon="inline-start" />
             {t("diagnostics.retryPreview")}
           </Button>
-        </div>
-      </div>
+        }
+        className="rounded-xl p-4"
+      />
     );
   }
 
@@ -496,7 +482,6 @@ function DiagnosticBundleDialogFooter({
         variant="outline"
         disabled={exporting}
         onClick={onClose}
-        className="text-ui-control"
       >
         {t("diagnostics.close")}
       </Button>
@@ -504,7 +489,6 @@ function DiagnosticBundleDialogFooter({
         type="button"
         disabled={!canSave || exporting}
         onClick={onConfirmExport}
-        className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
       >
         {exporting ? (
           <Spinner data-icon="inline-start" />
@@ -554,14 +538,12 @@ export function DiagnosticBundleDialog() {
 
   return (
     <Dialog open={open} onOpenChange={setDiagnosticBundleOpen}>
-      <DialogContent className="flex max-h-[85vh] flex-col rounded-2xl sm:max-w-2xl">
+      <AppDialogContent className="flex max-h-[85vh] flex-col sm:max-w-2xl">
         <DialogHeader className="shrink-0">
           <div className="flex items-center justify-between gap-3 pr-6">
             <div className="flex items-center gap-2">
               <FileArchive className="size-5 shrink-0 text-foreground" />
-              <DialogTitle className="text-ui-xl font-semibold text-foreground">
-                {t("diagnostics.dialogTitle")}
-              </DialogTitle>
+              <AppDialogTitle>{t("diagnostics.dialogTitle")}</AppDialogTitle>
             </div>
             <Button
               type="button"
@@ -570,16 +552,16 @@ export function DiagnosticBundleDialog() {
               aria-label={t("diagnostics.refreshPreview")}
               disabled={dialogState.loading || exporting}
               onClick={() => void controller.loadPreview()}
-              className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+              className="text-muted-foreground hover:text-foreground"
             >
               <RefreshCw
                 className={cn(dialogState.loading && "animate-spin")}
               />
             </Button>
           </div>
-          <DialogDescription className="text-ui-sm text-muted-foreground">
+          <AppDialogDescription>
             {t("diagnostics.dialogDescription")}
-          </DialogDescription>
+          </AppDialogDescription>
         </DialogHeader>
 
         <DiagnosticBundleDialogBody
@@ -595,7 +577,7 @@ export function DiagnosticBundleDialog() {
           onClose={() => setDiagnosticBundleOpen(false)}
           onConfirmExport={() => void controller.confirmExport()}
         />
-      </DialogContent>
+      </AppDialogContent>
     </Dialog>
   );
 }

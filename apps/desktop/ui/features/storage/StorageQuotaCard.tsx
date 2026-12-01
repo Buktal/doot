@@ -1,11 +1,12 @@
 /**
  * ZCode-aligned local history storage quota card rendered at the top of Settings -> Archive Management.
- * Visualizes current SQLite usage against the 1 GiB budget, status badge, progress bar, and cleanup guidance.
+ * Visualizes current SQLite usage against the 1 GiB budget using shadcn Progress, StatusBadge, and cleanup guidance.
  */
 import { AlertTriangle, HardDrive, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { StatusBadge, type StatusBadgeTone } from "@/components/StatusBadge";
+import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { computeStorageUsagePercent, formatStorageBytes } from "./storageUtils";
@@ -20,12 +21,12 @@ export function StorageQuotaCard() {
   const percent = status ? computeStorageUsagePercent(status) : 0;
   const level = status?.level ?? "normal";
 
-  const statusBadgeClass =
+  const statusTone: StatusBadgeTone =
     level === "exceeded"
-      ? "border border-destructive bg-destructive-surface text-destructive-surface-foreground"
+      ? "destructive"
       : level === "warning"
-        ? "border border-warning bg-warning-surface text-warning-surface-foreground"
-        : "border border-border-subtle bg-surface text-muted-foreground";
+        ? "warning"
+        : "neutral";
 
   const statusLabel =
     level === "exceeded"
@@ -34,12 +35,12 @@ export function StorageQuotaCard() {
         ? t("storage.statusWarning")
         : t("storage.statusNormal");
 
-  const barFillClass =
+  const indicatorToneClass =
     level === "exceeded"
-      ? "bg-destructive"
+      ? "[&_[data-slot=progress-indicator]]:bg-destructive"
       : level === "warning"
-        ? "bg-warning"
-        : "bg-primary";
+        ? "[&_[data-slot=progress-indicator]]:bg-warning"
+        : "[&_[data-slot=progress-indicator]]:bg-primary";
 
   const guidanceText =
     level === "exceeded"
@@ -78,16 +79,12 @@ export function StorageQuotaCard() {
                 {t("storage.cardTitle")}
               </h2>
               {status && (
-                <Badge
+                <StatusBadge
                   data-testid="storage-quota-badge"
-                  variant="secondary"
-                  className={cn(
-                    "h-5 rounded-md px-1.5 text-ui-xs font-medium",
-                    statusBadgeClass,
-                  )}
+                  tone={statusTone}
                 >
                   {statusLabel}
-                </Badge>
+                </StatusBadge>
               )}
             </div>
             <p className="text-ui-sm text-muted-foreground">{guidanceText}</p>
@@ -102,7 +99,7 @@ export function StorageQuotaCard() {
           disabled={isFetching}
           aria-label={t("storage.refreshAction")}
           onClick={() => void refreshQuota()}
-          className="shrink-0 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+          className="shrink-0 text-muted-foreground hover:text-foreground"
         >
           {isFetching ? (
             <Spinner className="size-3.5" />
@@ -138,22 +135,20 @@ export function StorageQuotaCard() {
             </span>
           </div>
 
-          <div
-            role="progressbar"
+          <Progress
+            value={Math.round(percent)}
+            min={0}
+            max={100}
             data-testid="storage-quota-bar"
             aria-label={t("storage.cardTitle")}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(percent)}
-            className="h-2 w-full overflow-hidden rounded-full bg-surface"
-          >
-            <div
-              className={cn("h-full rounded-full transition-all", barFillClass)}
-              style={{
-                width: `${Math.max(percent, status.usedBytes > 0 ? 2 : 0)}%`,
-              }}
-            />
-          </div>
+            aria-valuetext={`${percent.toFixed(1)}%`}
+            className={cn(
+              "w-full gap-0 [&_[data-slot=progress-track]]:h-2 [&_[data-slot=progress-track]]:bg-surface [&_[data-slot=progress-indicator]]:rounded-full",
+              indicatorToneClass,
+              status.usedBytes > 0 &&
+                "[&_[data-slot=progress-indicator]]:min-w-1.5",
+            )}
+          />
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-ui-xs text-subtle-foreground">
             <span>

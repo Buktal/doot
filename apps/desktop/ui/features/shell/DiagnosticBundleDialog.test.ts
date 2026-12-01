@@ -331,6 +331,43 @@ describe("DiagnosticBundleDialogBody bilingual rendering", () => {
     );
     expect(enErrorHtml).toContain("diagnostic-bundle-export-error");
     expect(enErrorHtml).toContain("Permission denied");
+
+    // 2 excerpts use SegmentedControl (toggle-group); >7 excerpts switch to Base UI Tabs; loading uses EmptyState.
+    expect(zhHtml).toContain('data-slot="toggle-group"');
+
+    const manyExcerptsPreview = makePreview({
+      excerpts: Array.from({ length: 8 }, (_, idx) => ({
+        path: `logs/part-${idx + 1}.jsonl`,
+        content: `{"part":${idx + 1}}`,
+        truncated: false,
+        totalBytes: 16,
+      })),
+    });
+    const manyExcerptsHtml = await renderBody(
+      {
+        loading: false,
+        preview: manyExcerptsPreview,
+        loadError: null,
+        activeExcerptPath: "logs/part-1.jsonl",
+        exportPhase: { kind: "idle" },
+      },
+      "en-US",
+    );
+    expect(manyExcerptsHtml).toContain('data-slot="tabs"');
+    expect(manyExcerptsHtml).toContain("logs/part-8.jsonl");
+
+    const loadingHtml = await renderBody(
+      {
+        loading: true,
+        preview: null,
+        loadError: null,
+        activeExcerptPath: null,
+        exportPhase: { kind: "idle" },
+      },
+      "en-US",
+    );
+    expect(loadingHtml).toContain('data-testid="diagnostic-bundle-loading"');
+    expect(loadingHtml).toContain('data-slot="empty"');
   });
 
   test("settings sidebar search locates About section via diagnostic bundle keywords", () => {

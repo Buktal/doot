@@ -1,12 +1,14 @@
 /**
- * Header strip for the integrated terminal drawer hosting accessible per-workspace tabs
- * (non-nested tab-select and shadcn close buttons), active shell/status indicators, and actions.
+ * Header strip for the integrated terminal drawer hosting keyboard-navigable Base UI Tabs
+ * (non-nested TabsTrigger and sibling close buttons), active shell/status badges, and actions.
  */
 
 import type { TerminalSessionInfo, Workspace } from "@pamu/contracts";
-import { ChevronDown, Eraser, Plus, RotateCw, Square, X } from "lucide-react";
+import { ChevronDown, Eraser, Plus, RotateCw, Square } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { ClosableTabItem, ClosableTabs } from "@/components/ClosableTabs";
+import { StatusBadge, type StatusBadgeTone } from "@/components/StatusBadge";
 import { Spinner } from "@/components/ui/spinner";
 import {
   Tooltip,
@@ -36,60 +38,53 @@ export interface TerminalTabBarProps {
   onCollapseDrawer: () => void;
 }
 
-// Renders one terminal tab item with sibling select (`role="tab"`) and shadcn close `<Button>` controls.
+// Maps terminal lifecycle and reconnection states to StatusBadge semantic tones.
+function resolveTerminalStatusBadgeTone(
+  session: TerminalSessionInfo,
+  isReconnecting: boolean,
+): StatusBadgeTone {
+  if (isReconnecting) return "info";
+  if (session.status === "starting") return "neutral";
+  if (session.status === "running") return "success";
+  const hasFailureExit =
+    session.status === "error" ||
+    Boolean(session.exitSignal) ||
+    (session.exitCode !== null && session.exitCode !== 0);
+  return hasFailureExit ? "destructive" : "neutral";
+}
+
+// Renders one terminal tab item with a keyboard-navigable TabsTrigger and a sibling close Button.
 function TerminalTabItem({
   tab,
   selected,
   isReconnecting,
-  onSelect,
   onClose,
 }: {
   tab: TerminalSessionInfo;
   selected: boolean;
   isReconnecting: boolean;
-  onSelect: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const { dotClass } = getTerminalStatusTokens(tab, selected && isReconnecting);
 
   return (
-    <div
-      className={cn(
-        "group flex h-7 max-w-44 shrink-0 items-center rounded-md pr-1 text-ui-sm transition-colors",
-        selected
-          ? "bg-selected font-medium text-foreground"
-          : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
-      )}
+    <ClosableTabItem
+      value={tab.terminalId}
+      selected={selected}
+      tabTestId={`terminal-tab-${tab.terminalId}`}
+      closeTestId={`terminal-tab-close-${tab.terminalId}`}
+      closeAriaLabel={t("terminal.closeTab", { label: tab.label })}
+      onClose={onClose}
+      className="max-w-44"
     >
-      <button
-        type="button"
-        role="tab"
-        tabIndex={selected ? 0 : -1}
-        aria-selected={selected}
-        data-testid={`terminal-tab-${tab.terminalId}`}
-        onClick={onSelect}
-        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-l-md pl-2 pr-1 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-      >
-        <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} />
-        <span className="truncate">{tab.label}</span>
-      </button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        data-testid={`terminal-tab-close-${tab.terminalId}`}
-        aria-label={t("terminal.closeTab", { label: tab.label })}
-        onClick={onClose}
-        className="size-4 shrink-0 rounded-sm text-subtle-foreground hover:bg-surface-hover hover:text-foreground"
-      >
-        <X className="size-3" />
-      </Button>
-    </div>
+      <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} />
+      <span className="truncate">{tab.label}</span>
+    </ClosableTabItem>
   );
 }
 
-// Renders shell basename, live status pill, and stop/restart/clear controls for the active terminal session.
+// Renders shell basename, live StatusBadge, and stop/restart/clear controls for the active terminal session.
 function ActiveSessionControls({
   session,
   connectionState,
@@ -111,7 +106,7 @@ function ActiveSessionControls({
     isReconnecting ||
     session.status === "starting" ||
     connectionState === "connecting";
-  const { badgeClass } = getTerminalStatusTokens(session, isReconnecting);
+  const statusTone = resolveTerminalStatusBadgeTone(session, isReconnecting);
 
   return (
     <>
@@ -123,16 +118,14 @@ function ActiveSessionControls({
         {formatShellDisplayName(session.shell)}
       </span>
 
-      <span
+      <StatusBadge
         data-testid="terminal-status-label"
-        className={cn(
-          "inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-ui-xs font-medium",
-          badgeClass,
-        )}
+        tone={statusTone}
+        className="shrink-0 gap-1"
       >
         {showSpinner && <Spinner className="size-3" />}
         <span>{formatSessionStatusLabel(session, connectionState, t)}</span>
-      </span>
+      </StatusBadge>
 
       {isRunning ? (
         <Tooltip>
@@ -144,7 +137,7 @@ function ActiveSessionControls({
                 size="xs"
                 data-testid="terminal-stop-button"
                 onClick={onStop}
-                className="gap-1 text-ui-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                className="gap-1 text-muted-foreground hover:text-foreground"
               />
             }
           >
@@ -162,7 +155,7 @@ function ActiveSessionControls({
           size="xs"
           data-testid="terminal-restart-button"
           onClick={onRestart}
-          className="gap-1 text-ui-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+          className="gap-1 text-muted-foreground hover:text-foreground"
         >
           <RotateCw className="size-3" />
           <span>{t("terminal.restart")}</span>
@@ -179,7 +172,7 @@ function ActiveSessionControls({
               data-testid="terminal-clear-button"
               aria-label={t("terminal.clear")}
               onClick={onClear}
-              className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+              className="text-muted-foreground hover:text-foreground"
             />
           }
         >
@@ -193,7 +186,7 @@ function ActiveSessionControls({
   );
 }
 
-// Top header strip of the bottom terminal drawer combining tablist, create button, session actions, and collapse.
+// Top header strip of the bottom terminal drawer combining Base UI Tabs, create button, session actions, and collapse.
 export function TerminalTabBar({
   workspace,
   tabs,
@@ -214,10 +207,11 @@ export function TerminalTabBar({
   return (
     <header className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-panel px-2.5 select-none">
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-        <div
-          role="tablist"
-          aria-label={t("terminal.tabListLabel")}
-          className="flex min-w-0 items-center gap-1"
+        <ClosableTabs
+          value={activeSession?.terminalId ?? null}
+          onValueChange={onSelectTab}
+          ariaLabel={t("terminal.tabListLabel")}
+          listClassName="w-auto"
         >
           {tabs.map((tab) => (
             <TerminalTabItem
@@ -225,11 +219,10 @@ export function TerminalTabBar({
               tab={tab}
               selected={activeSession?.terminalId === tab.terminalId}
               isReconnecting={isReconnecting}
-              onSelect={() => onSelectTab(tab.terminalId)}
               onClose={() => onCloseTab(tab.terminalId)}
             />
           ))}
-        </div>
+        </ClosableTabs>
 
         {workspace && (
           <Tooltip>
@@ -243,7 +236,7 @@ export function TerminalTabBar({
                   aria-label={t("terminal.newTab")}
                   disabled={creating}
                   onClick={onCreateTab}
-                  className="shrink-0 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                  className="shrink-0 text-muted-foreground hover:text-foreground"
                 />
               }
             >
@@ -281,7 +274,7 @@ export function TerminalTabBar({
                 data-testid="terminal-collapse-drawer"
                 aria-label={t("terminal.collapseDrawer")}
                 onClick={onCollapseDrawer}
-                className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                className="text-muted-foreground hover:text-foreground"
               />
             }
           >

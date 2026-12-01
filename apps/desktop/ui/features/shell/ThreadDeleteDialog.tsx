@@ -7,16 +7,10 @@ import type { Thread, ThreadDeletePreview } from "@pamu/contracts";
 import { AlertTriangle, Info, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Button } from "@/components/Button";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { StatusAlert } from "@/components/StatusAlert";
+import { StatusBadge } from "@/components/StatusBadge";
 import { Spinner } from "@/components/ui/spinner";
 import { providerDisplayLabel } from "@/features/workspaces/workspaceUtils";
 import { extractErrorMessage } from "@/lib/utils";
@@ -112,112 +106,30 @@ export function ThreadDeleteDialog({
     (preview.hasActiveTurn || preview.pendingInteractionCount > 0);
 
   return (
-    <Dialog open={thread !== null} onOpenChange={handleOpenChange}>
-      <DialogContent
-        showCloseButton={!deleting}
-        className="rounded-2xl sm:max-w-md"
-      >
-        <DialogHeader>
-          <div className="flex items-center gap-2.5">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-destructive bg-destructive-surface text-destructive">
-              <Trash2 className="size-4" />
-            </div>
-            <DialogTitle className="text-ui-xl font-semibold text-foreground">
-              {t("deleteThreadDialog.title")}
-            </DialogTitle>
-          </div>
-          <DialogDescription className="text-ui-sm text-muted-foreground">
-            {t("deleteThreadDialog.description")}
-          </DialogDescription>
-        </DialogHeader>
-
-        {thread && (
-          <div className="flex flex-col gap-3 py-1">
-            <div className="flex flex-col gap-1.5 rounded-xl border border-border-subtle bg-card px-3 py-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate text-ui-control font-medium text-card-foreground">
-                  {sessionTitle}
-                </span>
-                <Badge
-                  variant="secondary"
-                  className="h-5 shrink-0 rounded-md px-1.5 text-ui-xs font-normal"
-                >
-                  {providerLabel}
-                </Badge>
-              </div>
-
-              {loadingPreview ? (
-                <div className="flex items-center gap-2 text-ui-sm text-muted-foreground">
-                  <Spinner className="size-3.5" />
-                  <span>{t("deleteThreadDialog.loading")}</span>
-                </div>
-              ) : previewError ? (
-                <p className="text-ui-sm text-destructive">{previewError}</p>
-              ) : preview ? (
-                <p className="text-ui-sm text-muted-foreground">
-                  {preview.localTurnCount > 0
-                    ? t("deleteThreadDialog.localTurnsCount", {
-                        count: preview.localTurnCount,
-                      })
-                    : t("deleteThreadDialog.localTurnsZero")}
-                </p>
-              ) : null}
-            </div>
-
-            {hasLiveWork && preview && (
-              <div className="flex items-start gap-2.5 rounded-xl border border-warning bg-warning-surface px-3 py-2.5 text-warning-surface-foreground">
-                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="text-ui-control font-medium">
-                    {t("deleteThreadDialog.activeTurnTitle")}
-                  </span>
-                  <span className="text-ui-sm">
-                    {t("deleteThreadDialog.activeTurnDescription")}
-                  </span>
-                  {preview.pendingInteractionCount > 0 && (
-                    <span className="text-ui-sm">
-                      {t("deleteThreadDialog.pendingInteractionsDescription", {
-                        count: preview.pendingInteractionCount,
-                      })}
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div className="flex items-start gap-2.5 rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-muted-foreground">
-              <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-ui-control font-medium text-foreground">
-                  {t("deleteThreadDialog.nativeBoundaryTitle")}
-                </span>
-                <span className="text-ui-sm">
-                  {preview?.hasNativeSession
-                    ? t("deleteThreadDialog.nativePreservedDescription", {
-                        provider: providerLabel,
-                      })
-                    : t("deleteThreadDialog.localOnlyDescription")}
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <DialogFooter className="gap-2">
+    <ConfirmDialog
+      open={thread !== null}
+      onOpenChange={handleOpenChange}
+      locked={deleting}
+      tone="destructive"
+      icon={<Trash2 />}
+      contentClassName="sm:max-w-md"
+      title={t("deleteThreadDialog.title")}
+      description={t("deleteThreadDialog.description")}
+      footer={
+        <>
           <Button
             type="button"
             variant="outline"
             disabled={deleting}
             onClick={onClose}
-            className="text-ui-control"
           >
             {t("deleteThreadDialog.cancel")}
           </Button>
           <Button
             type="button"
+            variant="destructive"
             disabled={deleting || loadingPreview || previewError !== null}
             onClick={() => void handleConfirm()}
-            className="bg-destructive text-ui-control text-destructive-foreground hover:bg-destructive-hover"
           >
             {deleting ? (
               <>
@@ -228,8 +140,72 @@ export function ThreadDeleteDialog({
               <span>{t("deleteThreadDialog.confirm")}</span>
             )}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </>
+      }
+    >
+      {thread && (
+        <div className="flex flex-col gap-3 py-1">
+          <div className="flex flex-col gap-1.5 rounded-xl border border-border-subtle bg-card px-3 py-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate text-ui-control font-medium text-card-foreground">
+                {sessionTitle}
+              </span>
+              <StatusBadge tone="neutral" className="shrink-0 font-normal">
+                {providerLabel}
+              </StatusBadge>
+            </div>
+
+            {loadingPreview ? (
+              <div className="flex items-center gap-2 text-ui-sm text-muted-foreground">
+                <Spinner className="size-3.5" />
+                <span>{t("deleteThreadDialog.loading")}</span>
+              </div>
+            ) : previewError ? (
+              <p className="text-ui-sm text-destructive">{previewError}</p>
+            ) : preview ? (
+              <p className="text-ui-sm text-muted-foreground">
+                {preview.localTurnCount > 0
+                  ? t("deleteThreadDialog.localTurnsCount", {
+                      count: preview.localTurnCount,
+                    })
+                  : t("deleteThreadDialog.localTurnsZero")}
+              </p>
+            ) : null}
+          </div>
+
+          {hasLiveWork && preview && (
+            <StatusAlert
+              tone="warning"
+              icon={<AlertTriangle />}
+              title={t("deleteThreadDialog.activeTurnTitle")}
+              description={t("deleteThreadDialog.activeTurnDescription")}
+              className="rounded-xl"
+            >
+              {preview.pendingInteractionCount > 0 && (
+                <span className="text-ui-sm">
+                  {t("deleteThreadDialog.pendingInteractionsDescription", {
+                    count: preview.pendingInteractionCount,
+                  })}
+                </span>
+              )}
+            </StatusAlert>
+          )}
+
+          <StatusAlert
+            tone="neutral"
+            icon={<Info />}
+            title={t("deleteThreadDialog.nativeBoundaryTitle")}
+            description={
+              preview?.hasNativeSession
+                ? t("deleteThreadDialog.nativePreservedDescription", {
+                    provider: providerLabel,
+                  })
+                : t("deleteThreadDialog.localOnlyDescription")
+            }
+            className="rounded-xl"
+          />
+        </div>
+      )}
+    </ConfirmDialog>
   );
 }

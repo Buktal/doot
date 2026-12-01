@@ -324,14 +324,20 @@ describe("ModelPickerContent & ModelPickerPopover rendering", () => {
     );
 
     expect(html).toContain('data-testid="model-picker-search"');
+    expect(html).toContain('data-slot="input-group"');
     expect(html).toContain('data-testid="model-picker-refresh"');
     expect(html).toContain('data-testid="model-picker-error"');
+    expect(html).toContain('role="alert"');
     expect(html).toContain('data-testid="model-picker-retry"');
     expect(html).toContain('data-testid="model-option-default"');
     expect(html).toContain('data-testid="model-option-claude-opus-4-6"');
     expect(html).toContain('data-testid="model-vision-badge"');
     expect(html).toContain('data-testid="reasoning-effort-section"');
     expect(html).toContain('data-testid="reasoning-effort-slider"');
+    expect(html).toContain('data-slot="slider"');
+    expect(html).toContain("aria-valuetext=");
+    // Single-element array value must render exactly one slider thumb (never Base UI's 2-thumb range fallback).
+    expect(html.match(/data-slot="slider-thumb"/g)).toHaveLength(1);
     expect(html).toContain("Ctrl+T");
   });
 

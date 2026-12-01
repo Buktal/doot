@@ -1,40 +1,46 @@
 /**
- * Dedicated Zustand store and startup silent-check scheduler for the desktop auto-updater.
+ * Dedicated Zustand store for the desktop auto-updater.
  * Hydrates from and subscribes to host updater state behind `ui/agent/shell.ts` while coordinating
- * safe-exit confirmation prompts before handing off verified updates to the OS installer.
+ * safe-exit confirmation prompts and unsaved-buffer continuation barriers before handing off
+ * verified updates to the OS installer.
  */
 
-import {
-  AUTO_UPDATE_STARTUP_DELAY_MS,
-  type DesktopUpdateInstallOutcome,
-  type DesktopUpdateState,
-  type DesktopUpdateStatus,
-  type RuntimeExitSummary,
-  type UnsavedFileBufferSummary,
+import type {
+  DesktopUpdateInstallOutcome,
+  DesktopUpdateState,
+  RuntimeExitSummary,
+  UnsavedFileBufferSummary,
 } from "@pamu/contracts";
-import { useEffect, useRef } from "react";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import {
   checkForUpdates as checkHostForUpdates,
   downloadUpdate as downloadHostUpdate,
   getUpdateState,
   installUpdateAndRestart as installHostUpdateAndRestart,
-  isDesktopHost,
   subscribeUpdateState,
   syncUnsavedBuffers,
 } from "@/agent/shell";
-import { useLifecycleStore } from "@/features/shell/lifecycleStore";
+import {
+  type FailedSaveOutcome,
+  type FailedSaveTabTarget,
+  releaseExitSettlingLock,
+  runDiscardAndContinueBarrier,
+  runSaveAndContinueBarrier,
+} from "@/features/shell/continuationBarrier";
 import {
   useWorkspaceFileEditorStore,
   type WorkspaceFileEditorStoreState,
 } from "@/features/workspace-pane/files/fileEditorStore";
-import {
-  type FailedSaveOutcome,
-  type FailedSaveTabTarget,
-  saveAllDirtyAndFocusFailure,
-} from "@/features/workspace-pane/files/unsavedGuardStore";
 import { extractErrorMessage } from "@/lib/utils";
 import { isUpdateDialogLocked } from "./updaterFormat";
+
+export {
+  createStartupUpdateCheckScheduler,
+  type StartupUpdateCheckInput,
+  type StartupUpdateCheckScheduler,
+  type StartupUpdateCheckSchedulerOptions,
+  useStartupUpdateCheck,
+} from "./useStartupUpdateCheck";
 
 export interface PendingUpdateInstallConfirmation {
   activeTurns: number;
@@ -144,7 +150,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
       (isUpdateDialogLocked(prevStatus) || next.errorContext === "install") &&
       !isUpdateDialogLocked(next.status)
     ) {
-      useLifecycleStore.getState().clearExitSettling();
+      releaseExitSettlingLock();
     }
     set((prev) => ({
       hydrated: true,
@@ -286,7 +292,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
       }
 
       if (!isUpdateDialogLocked(outcome.state.status)) {
-        useLifecycleStore.getState().clearExitSettling();
+        releaseExitSettlingLock();
       }
       set({
         hydrated: true,
@@ -297,7 +303,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
       });
       return outcome;
     } catch (error) {
-      useLifecycleStore.getState().clearExitSettling();
+      releaseExitSettlingLock();
       const fallback: DesktopUpdateState = {
         ...get().state,
         message: extractErrorMessage(error) || null,
@@ -319,33 +325,41 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
     if (get().actionPending) {
       return { kind: "failed", state: get().state };
     }
-    const editorStore = overrides?.editorStore ?? useWorkspaceFileEditorStore;
-    const syncUnsavedFn = overrides?.syncUnsavedFn ?? syncUnsavedBuffers;
 
     set({ actionPending: true, savingUnsaved: true });
-    const batchOutcome = await saveAllDirtyAndFocusFailure({
-      editorStore,
-      syncUnsavedFn,
-      onBeforeFocusFailure: () => {
-        set({
-          actionPending: false,
-          savingUnsaved: false,
-          pendingInstallConfirmation: null,
-          dialogOpen: false,
-        });
-      },
-    });
+    try {
+      const barrierOutcome = await runSaveAndContinueBarrier({
+        scope: { kind: "all" },
+        editorStore: overrides?.editorStore,
+        syncUnsavedFn: overrides?.syncUnsavedFn,
+        syncAfterProceed: false,
+        onBeforeFocusFailure: () => {
+          set({
+            actionPending: false,
+            savingUnsaved: false,
+            pendingInstallConfirmation: null,
+            dialogOpen: false,
+          });
+        },
+        onBeforeProceed: () => {
+          set({ actionPending: false, savingUnsaved: false });
+        },
+        onProceed: () => get().installUpdateAndRestart(true, overrides),
+      });
 
-    if (!batchOutcome.ok) {
-      return {
-        kind: "aborted",
-        failedTab: batchOutcome.failedTab,
-        outcome: batchOutcome.outcome,
-      };
+      if (barrierOutcome.status === "aborted") {
+        return {
+          kind: "aborted",
+          failedTab: barrierOutcome.failedTab,
+          outcome: barrierOutcome.outcome,
+        };
+      }
+
+      return barrierOutcome.value;
+    } catch (error) {
+      set({ actionPending: false, savingUnsaved: false });
+      throw error;
     }
-
-    set({ actionPending: false, savingUnsaved: false });
-    return get().installUpdateAndRestart(true, overrides);
   },
 
   // Discards all unsaved editor buffers across every workspace, clears host barrier state, and restarts to install the verified update.
@@ -353,12 +367,21 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
     if (get().actionPending) {
       return { kind: "failed", state: get().state };
     }
-    const editorStore = overrides?.editorStore ?? useWorkspaceFileEditorStore;
-    const syncUnsavedFn = overrides?.syncUnsavedFn ?? syncUnsavedBuffers;
-
-    editorStore.getState().discardAllDirtyTabs();
-    await syncUnsavedFn([]).catch(() => {});
-    return get().installUpdateAndRestart(true, overrides);
+    set({ actionPending: true });
+    try {
+      return await runDiscardAndContinueBarrier({
+        scope: { kind: "all" },
+        editorStore: overrides?.editorStore,
+        syncUnsavedFn: overrides?.syncUnsavedFn,
+        onBeforeProceed: () => {
+          set({ actionPending: false });
+        },
+        onProceed: () => get().installUpdateAndRestart(true, overrides),
+      });
+    } catch (error) {
+      set({ actionPending: false });
+      throw error;
+    }
   },
 
   // Opens or closes the update status modal while keeping it locked during active host settlement/install or batch saving.
@@ -405,104 +428,4 @@ export function resetUpdaterStoreForTesting(): void {
     savingUnsaved: false,
     pendingInstallConfirmation: null,
   });
-}
-
-export interface StartupUpdateCheckInput {
-  hydrated: boolean;
-  autoCheckUpdates: boolean;
-  desktopHost: boolean;
-  updaterStatus: DesktopUpdateStatus;
-}
-
-export interface StartupUpdateCheckSchedulerOptions {
-  delayMs?: number;
-  checkForUpdates: () => Promise<DesktopUpdateState>;
-  setTimeoutFn?: (
-    callback: () => void,
-    ms: number,
-  ) => ReturnType<typeof setTimeout>;
-  clearTimeoutFn?: (handle: ReturnType<typeof setTimeout>) => void;
-}
-
-export interface StartupUpdateCheckScheduler {
-  sync: (input: StartupUpdateCheckInput) => void;
-  dispose: () => void;
-}
-
-// Creates a single-shot 15-second startup silent update check scheduler that cancels cleanly on disable or unmount.
-export function createStartupUpdateCheckScheduler({
-  delayMs = AUTO_UPDATE_STARTUP_DELAY_MS,
-  checkForUpdates,
-  setTimeoutFn = globalThis.setTimeout,
-  clearTimeoutFn = globalThis.clearTimeout,
-}: StartupUpdateCheckSchedulerOptions): StartupUpdateCheckScheduler {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let triggered = false;
-
-  // Cancels any armed startup check timer without marking the session check as executed.
-  const cancelPending = () => {
-    if (timer !== null) {
-      clearTimeoutFn(timer);
-      timer = null;
-    }
-  };
-
-  return {
-    sync(input) {
-      const eligible =
-        input.hydrated &&
-        input.autoCheckUpdates &&
-        input.desktopHost &&
-        input.updaterStatus !== "disabled";
-
-      if (!eligible) {
-        cancelPending();
-        return;
-      }
-      if (triggered || timer !== null) {
-        return;
-      }
-
-      timer = setTimeoutFn(() => {
-        timer = null;
-        triggered = true;
-        void checkForUpdates();
-      }, delayMs);
-    },
-    dispose() {
-      cancelPending();
-    },
-  };
-}
-
-// React hook running a single 15-second delayed silent update check after startup settings hydrate on desktop.
-export function useStartupUpdateCheck(params: {
-  hydrated: boolean;
-  autoCheckUpdates: boolean;
-  updaterStatus: DesktopUpdateStatus;
-}): void {
-  const schedulerRef = useRef<StartupUpdateCheckScheduler | null>(null);
-
-  if (schedulerRef.current === null) {
-    schedulerRef.current = createStartupUpdateCheckScheduler({
-      delayMs: AUTO_UPDATE_STARTUP_DELAY_MS,
-      checkForUpdates: () => useUpdaterStore.getState().checkForUpdates(),
-    });
-  }
-
-  useEffect(() => {
-    schedulerRef.current?.sync({
-      hydrated: params.hydrated,
-      autoCheckUpdates: params.autoCheckUpdates,
-      desktopHost: isDesktopHost(),
-      updaterStatus: params.updaterStatus,
-    });
-  }, [params.autoCheckUpdates, params.hydrated, params.updaterStatus]);
-
-  useEffect(
-    () => () => {
-      schedulerRef.current?.dispose();
-    },
-    [],
-  );
 }

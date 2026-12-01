@@ -23,14 +23,23 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { searchThreads } from "@/agent/client";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { EmptyState } from "@/components/EmptyState";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  AppInputGroup,
+  AppInputGroupInput,
+  InputGroupAddon,
+  InputGroupButton,
+} from "@/components/FormField";
+import {
+  AppDialogContent,
+  AppDialogDescription,
+  AppDialogTitle,
+} from "@/components/Overlays";
+import { SegmentedControl } from "@/components/SegmentedControl";
+import { StatusAlert } from "@/components/StatusAlert";
+import { StatusBadge } from "@/components/StatusBadge";
+import { Dialog } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { useUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
 import {
@@ -85,39 +94,30 @@ function HighlightedSnippet({ text, query }: { text: string; query: string }) {
   );
 }
 
-// Maps a search match kind to its localized badge label and icon.
+// Maps a search match kind to its localized StatusBadge label and icon.
 function MatchKindBadge({ kind }: { kind: ThreadSearchMatchKind }) {
   const { t } = useTranslation();
   if (kind === "title") {
     return (
-      <Badge
-        variant="secondary"
-        className="h-5 shrink-0 gap-1 rounded-md px-1.5 text-ui-xs font-normal text-muted-foreground"
-      >
+      <StatusBadge tone="neutral" className="shrink-0 gap-1 font-normal">
         <MessageSquareText className="size-3" />
         <span>{t("threadSearch.kindTitle")}</span>
-      </Badge>
+      </StatusBadge>
     );
   }
   if (kind === "user") {
     return (
-      <Badge
-        variant="secondary"
-        className="h-5 shrink-0 gap-1 rounded-md px-1.5 text-ui-xs font-normal text-muted-foreground"
-      >
+      <StatusBadge tone="neutral" className="shrink-0 gap-1 font-normal">
         <User className="size-3" />
         <span>{t("threadSearch.kindUser")}</span>
-      </Badge>
+      </StatusBadge>
     );
   }
   return (
-    <Badge
-      variant="secondary"
-      className="h-5 shrink-0 gap-1 rounded-md px-1.5 text-ui-xs font-normal text-muted-foreground"
-    >
+    <StatusBadge tone="neutral" className="shrink-0 gap-1 font-normal">
       <Sparkles className="size-3" />
       <span>{t("threadSearch.kindAssistant")}</span>
-    </Badge>
+    </StatusBadge>
   );
 }
 
@@ -421,19 +421,23 @@ export function ThreadSearchDialog() {
 
   return (
     <Dialog open={open} onOpenChange={setSearchDialogOpen}>
-      <DialogContent
+      <AppDialogContent
         showCloseButton={false}
         data-testid="thread-search-dialog"
-        className="gap-0 overflow-hidden rounded-2xl border border-border bg-popover p-0 text-popover-foreground sm:max-w-2xl"
+        className="gap-0 overflow-hidden p-0 sm:max-w-2xl"
       >
-        <DialogTitle className="sr-only">{t("threadSearch.title")}</DialogTitle>
-        <DialogDescription className="sr-only">
+        <AppDialogTitle className="sr-only">
+          {t("threadSearch.title")}
+        </AppDialogTitle>
+        <AppDialogDescription className="sr-only">
           {t("threadSearch.description")}
-        </DialogDescription>
+        </AppDialogDescription>
 
-        <div className="flex items-center gap-2.5 border-b border-border-subtle px-4 py-3">
-          <Search className="size-4 shrink-0 text-subtle-foreground" />
-          <input
+        <AppInputGroup className="h-auto rounded-none border-0 border-b border-border-subtle bg-transparent px-4 py-2 has-[[data-slot=input-group-control]:focus-visible]:border-border-subtle has-[[data-slot=input-group-control]:focus-visible]:ring-0">
+          <InputGroupAddon align="inline-start" className="pl-0">
+            <Search className="size-4 text-subtle-foreground" />
+          </InputGroupAddon>
+          <AppInputGroupInput
             ref={inputRef}
             type="text"
             value={query}
@@ -442,70 +446,55 @@ export function ThreadSearchDialog() {
             placeholder={t("threadSearch.inputPlaceholder")}
             aria-label={t("threadSearch.inputLabel")}
             data-testid="thread-search-input"
-            className="min-w-0 flex-1 bg-transparent text-ui-base text-foreground placeholder:text-subtle-foreground focus:outline-none"
+            className="text-ui-base"
           />
-          {loading && (
-            <Spinner className="size-3.5 shrink-0 text-muted-foreground" />
+          {(loading || hasQuery) && (
+            <InputGroupAddon align="inline-end" className="pr-0">
+              {loading && (
+                <Spinner className="size-3.5 shrink-0 text-muted-foreground" />
+              )}
+              {hasQuery && (
+                <InputGroupButton
+                  size="icon-xs"
+                  aria-label={t("threadSearch.clearQuery")}
+                  onClick={() => {
+                    setQuery("");
+                    inputRef.current?.focus();
+                  }}
+                  className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </InputGroupButton>
+              )}
+            </InputGroupAddon>
           )}
-          {hasQuery && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t("threadSearch.clearQuery")}
-              onClick={() => {
-                setQuery("");
-                inputRef.current?.focus();
-              }}
-              className="shrink-0 text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-            >
-              <X />
-            </Button>
-          )}
-        </div>
+        </AppInputGroup>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-surface px-4 py-2">
-          <div
-            role="tablist"
-            aria-label={t("threadSearch.scopeLabel")}
-            className="inline-flex items-center gap-1 rounded-lg border border-border-subtle bg-popover p-0.5"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={effectiveScope === "current"}
-              disabled={activeWorkspaceId === null}
-              data-testid="thread-search-scope-current"
-              onClick={() => setScope("current")}
-              className={cn(
-                "rounded-md px-2.5 py-1 text-ui-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
-                effectiveScope === "current"
-                  ? "bg-selected text-foreground"
-                  : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
-              )}
-            >
-              {activeWorkspace
-                ? t("threadSearch.scopeCurrentWorkspaceNamed", {
-                    name: activeWorkspace.name,
-                  })
-                : t("threadSearch.scopeCurrentWorkspace")}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={effectiveScope === "all"}
-              data-testid="thread-search-scope-all"
-              onClick={() => setScope("all")}
-              className={cn(
-                "rounded-md px-2.5 py-1 text-ui-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                effectiveScope === "all"
-                  ? "bg-selected text-foreground"
-                  : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
-              )}
-            >
-              {t("threadSearch.scopeAllWorkspaces")}
-            </button>
-          </div>
+          <SegmentedControl<ThreadSearchScope>
+            value={effectiveScope}
+            onValueChange={setScope}
+            ariaLabel={t("threadSearch.scopeLabel")}
+            size="xs"
+            className="bg-popover"
+            options={[
+              {
+                value: "current",
+                label: activeWorkspace
+                  ? t("threadSearch.scopeCurrentWorkspaceNamed", {
+                      name: activeWorkspace.name,
+                    })
+                  : t("threadSearch.scopeCurrentWorkspace"),
+                disabled: activeWorkspaceId === null,
+                testId: "thread-search-scope-current",
+              },
+              {
+                value: "all",
+                label: t("threadSearch.scopeAllWorkspaces"),
+                testId: "thread-search-scope-all",
+              },
+            ]}
+          />
 
           {hasQuery && response && !loading && (
             <span className="font-mono text-ui-xs tabular-nums text-subtle-foreground">
@@ -521,23 +510,25 @@ export function ThreadSearchDialog() {
         </div>
 
         {hasQuery && response?.degradedShortQuery && (
-          <div
+          <StatusAlert
+            tone="info"
+            density="compact"
             data-testid="thread-search-short-notice"
-            className="flex items-center gap-2 border-b border-border-subtle bg-info-surface px-4 py-1.5 text-ui-xs text-info-surface-foreground"
-          >
-            <Info className="size-3.5 shrink-0" />
-            <span>{t("threadSearch.shortQueryNotice")}</span>
-          </div>
+            icon={<Info />}
+            description={t("threadSearch.shortQueryNotice")}
+            className="rounded-none border-0 border-b border-border-subtle px-4"
+          />
         )}
 
         {hasQuery && response?.truncated && (
-          <div
+          <StatusAlert
+            tone="warning"
+            density="compact"
             data-testid="thread-search-truncated-notice"
-            className="flex items-center gap-2 border-b border-border-subtle bg-warning-surface px-4 py-1.5 text-ui-xs text-warning-surface-foreground"
-          >
-            <AlertTriangle className="size-3.5 shrink-0" />
-            <span>{t("threadSearch.truncatedNotice")}</span>
-          </div>
+            icon={<AlertTriangle />}
+            description={t("threadSearch.truncatedNotice")}
+            className="rounded-none border-0 border-b border-border-subtle px-4"
+          />
         )}
 
         <div
@@ -548,41 +539,40 @@ export function ThreadSearchDialog() {
           className="max-h-96 min-h-40 overflow-y-auto px-2 py-2"
         >
           {searchError ? (
-            <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-10 text-center text-ui-sm text-destructive">
-              <span>{searchError}</span>
-            </div>
+            <StatusAlert
+              tone="destructive"
+              description={searchError}
+              className="m-2"
+            />
           ) : loading && flatHits.length === 0 ? (
             <div className="flex items-center justify-center gap-2 px-4 py-10 text-ui-control text-muted-foreground">
               <Spinner className="size-4" />
               <span>{t("threadSearch.loading")}</span>
             </div>
           ) : flatHits.length === 0 ? (
-            <div
+            <EmptyState
+              compact
               data-testid="thread-search-empty"
-              className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center"
-            >
-              <p className="text-ui-control text-muted-foreground">
-                {hasQuery
+              title={
+                hasQuery
                   ? t("threadSearch.emptyMatches", { query: trimmedQuery })
-                  : t("threadSearch.emptyRecent")}
-              </p>
-              {hasQuery && (
-                <p className="text-ui-xs text-subtle-foreground">
-                  {t("threadSearch.emptyHint")}
-                </p>
-              )}
-              {hasQuery && effectiveScope === "current" && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setScope("all")}
-                  className="mt-1 text-ui-xs"
-                >
-                  {t("threadSearch.switchToAllWorkspaces")}
-                </Button>
-              )}
-            </div>
+                  : t("threadSearch.emptyRecent")
+              }
+              description={hasQuery ? t("threadSearch.emptyHint") : undefined}
+              action={
+                hasQuery && effectiveScope === "current" ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setScope("all")}
+                  >
+                    {t("threadSearch.switchToAllWorkspaces")}
+                  </Button>
+                ) : undefined
+              }
+              className="py-10"
+            />
           ) : !hasQuery ? (
             <div className="flex flex-col gap-0.5">
               <div className="px-2.5 py-1 text-ui-xs font-medium text-subtle-foreground">
@@ -629,7 +619,7 @@ export function ThreadSearchDialog() {
             <span>{t("threadSearch.keyboardHint")}</span>
           </span>
         </div>
-      </DialogContent>
+      </AppDialogContent>
     </Dialog>
   );
 }

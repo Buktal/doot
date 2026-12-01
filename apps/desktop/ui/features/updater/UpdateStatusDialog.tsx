@@ -1,7 +1,7 @@
 /**
  * ZCode-style desktop update modal dialog presenting version metadata, sanitized Markdown release notes,
  * streaming download progress, retryable error details with Pamu Error ID, Linux `.deb` fallback links,
- * and safe-exit confirmation when active Agent turns or pending approvals are present.
+ * and safe-exit confirmation when active Agent turns, pending approvals, or unsaved buffers are present.
  */
 
 import type { DesktopUpdateState } from "@pamu/contracts";
@@ -17,36 +17,35 @@ import {
 import { useTranslation } from "react-i18next";
 import { openExternalUrl } from "@/agent/shell";
 import { BrandBadge } from "@/components/BrandMark";
+import { Button } from "@/components/Button";
 import { MarkdownContent } from "@/components/markdown/MarkdownContent";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  AppDialogContent,
+  AppDialogDescription,
+  AppDialogTitle,
+} from "@/components/Overlays";
+import { StatusAlert } from "@/components/StatusAlert";
+import { StatusBadge } from "@/components/StatusBadge";
+import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { openBugReport } from "@/features/shell/bugReportAction";
 import { ExitPendingWorkSummary } from "@/features/shell/ExitPendingWorkSummary";
-import type { TranslationKey } from "@/lib/i18n";
 import { UpdaterErrorBanner } from "./UpdaterErrorBanner";
 import {
   extractUpdateDialogReleaseNotes,
   formatDownloadProgressSummary,
   formatPackagingKindLabel,
   formatReleaseDate,
-  isUpdateDialogLocked,
-  resolveExternalDownloadUrl,
-  resolveTargetUpdateVersion,
 } from "./updaterFormat";
 import {
   type PendingUpdateInstallConfirmation,
   useUpdaterStore,
 } from "./updaterStore";
+import {
+  deriveUpdateDialogViewModel,
+  type UpdateDialogViewModel,
+} from "./updaterViewModel";
 
 export interface UpdateStatusDialogBodyProps {
   state: DesktopUpdateState;
@@ -64,76 +63,6 @@ export interface UpdateStatusDialogBodyProps {
   onReturnToEditing?: () => void;
   onOpenExternalUrl: (url: string) => void;
   onReportUpdateError: () => void;
-}
-
-// Resolves the dialog title and description i18n keys for the current updater phase or confirmation step.
-function resolveDialogCopyKeys(
-  state: DesktopUpdateState,
-  pendingInstallConfirmation: PendingUpdateInstallConfirmation | null,
-): { titleKey: TranslationKey; descriptionKey: TranslationKey } {
-  if (pendingInstallConfirmation) {
-    const hasUnsaved =
-      pendingInstallConfirmation.unsavedFiles > 0 ||
-      pendingInstallConfirmation.summary.unsavedFiles.length > 0;
-    const hasActiveWork =
-      pendingInstallConfirmation.activeTurns > 0 ||
-      pendingInstallConfirmation.pendingApprovals > 0 ||
-      pendingInstallConfirmation.summary.activeTurns.length > 0 ||
-      pendingInstallConfirmation.summary.pendingInteractions.length > 0;
-    if (hasUnsaved && !hasActiveWork) {
-      return {
-        titleKey: "updater.unsavedDialogTitleOnly",
-        descriptionKey: "updater.unsavedDialogDescriptionOnly",
-      };
-    }
-    if (hasUnsaved && hasActiveWork) {
-      return {
-        titleKey: "updater.unsavedDialogTitleWithWork",
-        descriptionKey: "updater.unsavedDialogDescriptionWithWork",
-      };
-    }
-    return {
-      titleKey: "updater.dialogTitleConfirmExit",
-      descriptionKey: "updater.dialogDescriptionConfirmExit",
-    };
-  }
-  switch (state.status) {
-    case "downloading":
-      return {
-        titleKey: "updater.dialogTitleDownloading",
-        descriptionKey: "updater.dialogDescriptionDownloading",
-      };
-    case "downloaded":
-      return {
-        titleKey: "updater.dialogTitleDownloaded",
-        descriptionKey: "updater.dialogDescriptionDownloaded",
-      };
-    case "preparing":
-      return {
-        titleKey: "updater.dialogTitlePreparing",
-        descriptionKey: "updater.dialogDescriptionPreparing",
-      };
-    case "installing":
-      return {
-        titleKey: "updater.dialogTitleInstalling",
-        descriptionKey: "updater.dialogDescriptionInstalling",
-      };
-    case "error":
-      return {
-        titleKey: "updater.dialogTitleError",
-        descriptionKey: "updater.errorFallbackMessage",
-      };
-    case "available":
-      return {
-        titleKey: "updater.dialogTitleAvailable",
-        descriptionKey: "updater.dialogDescriptionAvailable",
-      };
-    default:
-      return {
-        titleKey: "updater.dialogTitleIdle",
-        descriptionKey: "updater.statusUpToDate",
-      };
-  }
 }
 
 // Renders active turns, pending approvals/questions, and unsaved editor files blocking immediate update restart.
@@ -157,10 +86,12 @@ function UpdateDialogExitConfirmSection({
       className="flex max-h-60 flex-col gap-3 overflow-y-auto py-1"
     >
       {!hasDetailedItems && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-warning bg-warning-surface px-3.5 py-2.5 text-ui-sm text-warning-surface-foreground">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
-          <span>
-            {confirmation.unsavedFiles > 0
+        <StatusAlert
+          tone="warning"
+          icon={<AlertTriangle />}
+          className="rounded-xl px-3.5 py-2.5"
+          description={
+            confirmation.unsavedFiles > 0
               ? t("updater.unsavedConfirmSummary", {
                   turns: confirmation.activeTurns,
                   approvals: confirmation.pendingApprovals,
@@ -169,9 +100,9 @@ function UpdateDialogExitConfirmSection({
               : t("updater.confirmActiveSummary", {
                   turns: confirmation.activeTurns,
                   approvals: confirmation.pendingApprovals,
-                })}
-          </span>
-        </div>
+                })
+          }
+        />
       )}
       <ExitPendingWorkSummary
         activeTurns={activeTurns}
@@ -184,105 +115,83 @@ function UpdateDialogExitConfirmSection({
 
 // Renders the primary action button inside the non-confirmation update dialog footer.
 function UpdateDialogPrimaryAction({
-  state,
+  viewModel,
   actionPending,
   onCheckForUpdates,
   onDownloadUpdate,
   onRequestInstall,
   onOpenExternalUrl,
-}: Pick<
-  UpdateStatusDialogBodyProps,
-  | "state"
-  | "actionPending"
-  | "onCheckForUpdates"
-  | "onDownloadUpdate"
-  | "onRequestInstall"
-  | "onOpenExternalUrl"
->) {
+}: {
+  viewModel: UpdateDialogViewModel;
+  actionPending: boolean;
+  onCheckForUpdates: () => void;
+  onDownloadUpdate: () => void;
+  onRequestInstall: () => void;
+  onOpenExternalUrl: (url: string) => void;
+}) {
   const { t } = useTranslation();
-  const externalUrl = resolveExternalDownloadUrl(state);
-  const isManualOnly =
-    !state.inAppUpdateSupported && state.availableVersion !== null;
+  const { primaryAction, externalDownloadUrl } = viewModel;
 
-  if (isManualOnly) {
+  if (primaryAction.kind === "manual_download") {
     return (
       <Button
         type="button"
-        onClick={() => onOpenExternalUrl(externalUrl)}
-        className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
+        variant="default"
+        onClick={() => onOpenExternalUrl(externalDownloadUrl)}
       >
         <ExternalLink data-icon="inline-start" />
-        <span>{t("updater.manualDownloadAction")}</span>
+        <span>{t(primaryAction.labelKey)}</span>
       </Button>
     );
   }
-  if (state.status === "downloaded") {
+  if (primaryAction.kind === "install") {
     return (
       <Button
         type="button"
+        variant="default"
         disabled={actionPending}
         onClick={onRequestInstall}
-        className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
       >
         {actionPending ? (
           <Spinner className="size-3.5" />
         ) : (
           <RotateCcw data-icon="inline-start" />
         )}
-        <span>
-          {state.errorContext === "install" && state.canRetry
-            ? t("updater.retryInstallAction")
-            : t("updater.restartAndInstallAction")}
-        </span>
+        <span>{t(primaryAction.labelKey)}</span>
       </Button>
     );
   }
-  if (state.status === "available") {
-    const isRetry =
-      state.canRetry &&
-      (state.errorContext === "download" || state.errorContext === "verify");
+  if (primaryAction.kind === "download") {
     return (
       <Button
         type="button"
+        variant="default"
         disabled={actionPending}
         onClick={onDownloadUpdate}
-        className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
       >
         {actionPending ? (
           <Spinner className="size-3.5" />
         ) : (
           <Download data-icon="inline-start" />
         )}
-        <span>
-          {isRetry
-            ? t("updater.retryDownloadAction")
-            : t("updater.downloadAction")}
-        </span>
+        <span>{t(primaryAction.labelKey)}</span>
       </Button>
     );
   }
-  if (
-    state.status === "error" ||
-    state.status === "idle" ||
-    state.status === "up-to-date"
-  ) {
+  if (primaryAction.kind === "check") {
     return (
       <Button
         type="button"
+        variant="default"
         disabled={actionPending}
         onClick={onCheckForUpdates}
-        className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
       >
         {actionPending ? (
           <Spinner className="size-3.5" />
         ) : (
           <RefreshCw data-icon="inline-start" />
         )}
-        <span>
-          {state.status === "error"
-            ? t("updater.retryCheckAction")
-            : t("updater.checkAction")}
-        </span>
+        <span>{t(primaryAction.labelKey)}</span>
       </Button>
     );
   }
@@ -290,78 +199,78 @@ function UpdateDialogPrimaryAction({
 }
 
 // Renders the action footer appropriate for the current update phase or safe-exit confirmation step.
-function UpdateDialogFooter(props: UpdateStatusDialogBodyProps) {
-  const {
-    state,
-    actionPending,
-    savingUnsaved = false,
-    pendingInstallConfirmation,
-    onClose,
-    onConfirmInstall,
-    onSaveAllAndConfirmInstall,
-    onDiscardAndConfirmInstall,
-    onCancelConfirmation,
-    onReturnToEditing,
-  } = props;
+function UpdateDialogFooter({
+  viewModel,
+  actionPending,
+  savingUnsaved = false,
+  onClose,
+  onCheckForUpdates,
+  onDownloadUpdate,
+  onRequestInstall,
+  onConfirmInstall,
+  onSaveAllAndConfirmInstall,
+  onDiscardAndConfirmInstall,
+  onCancelConfirmation,
+  onReturnToEditing,
+  onOpenExternalUrl,
+}: Omit<
+  UpdateStatusDialogBodyProps,
+  "state" | "pendingInstallConfirmation" | "onReportUpdateError"
+> & {
+  viewModel: UpdateDialogViewModel;
+}) {
   const { t } = useTranslation();
-  const locked = isUpdateDialogLocked(state.status);
 
-  if (pendingInstallConfirmation) {
-    const hasUnsaved =
-      pendingInstallConfirmation.unsavedFiles > 0 ||
-      pendingInstallConfirmation.summary.unsavedFiles.length > 0;
+  if (viewModel.footerMode === "confirm_unsaved") {
+    return (
+      <DialogFooter className="flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          data-testid="update-unsaved-return-button"
+          disabled={actionPending}
+          onClick={onReturnToEditing ?? onCancelConfirmation}
+        >
+          {t("updater.unsavedReturnAction")}
+        </Button>
+        <Button
+          type="button"
+          variant="destructive-outline"
+          data-testid="update-unsaved-discard-button"
+          disabled={actionPending}
+          onClick={onDiscardAndConfirmInstall ?? onConfirmInstall}
+        >
+          {t("updater.unsavedDiscardAndRestartAction")}
+        </Button>
+        <Button
+          type="button"
+          variant="default"
+          data-testid="update-unsaved-save-button"
+          disabled={actionPending}
+          onClick={onSaveAllAndConfirmInstall ?? onConfirmInstall}
+        >
+          {savingUnsaved ? (
+            <>
+              <Spinner className="size-3.5" />
+              <span>{t("updater.unsavedSavingAction")}</span>
+            </>
+          ) : actionPending ? (
+            <>
+              <Spinner className="size-3.5" />
+              <span>{t("updater.unsavedSaveAndRestartAction")}</span>
+            </>
+          ) : (
+            <>
+              <Save data-icon="inline-start" />
+              <span>{t("updater.unsavedSaveAndRestartAction")}</span>
+            </>
+          )}
+        </Button>
+      </DialogFooter>
+    );
+  }
 
-    if (hasUnsaved) {
-      return (
-        <DialogFooter className="flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            data-testid="update-unsaved-return-button"
-            disabled={actionPending}
-            onClick={onReturnToEditing ?? onCancelConfirmation}
-            className="text-ui-control"
-          >
-            {t("updater.unsavedReturnAction")}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            data-testid="update-unsaved-discard-button"
-            disabled={actionPending}
-            onClick={onDiscardAndConfirmInstall ?? onConfirmInstall}
-            className="border-destructive bg-destructive-surface text-ui-control text-destructive-surface-foreground hover:bg-surface-hover"
-          >
-            {t("updater.unsavedDiscardAndRestartAction")}
-          </Button>
-          <Button
-            type="button"
-            data-testid="update-unsaved-save-button"
-            disabled={actionPending}
-            onClick={onSaveAllAndConfirmInstall ?? onConfirmInstall}
-            className="bg-primary text-ui-control text-primary-foreground hover:bg-primary-hover"
-          >
-            {savingUnsaved ? (
-              <>
-                <Spinner className="size-3.5" />
-                <span>{t("updater.unsavedSavingAction")}</span>
-              </>
-            ) : actionPending ? (
-              <>
-                <Spinner className="size-3.5" />
-                <span>{t("updater.unsavedSaveAndRestartAction")}</span>
-              </>
-            ) : (
-              <>
-                <Save data-icon="inline-start" />
-                <span>{t("updater.unsavedSaveAndRestartAction")}</span>
-              </>
-            )}
-          </Button>
-        </DialogFooter>
-      );
-    }
-
+  if (viewModel.footerMode === "confirm_active_work") {
     return (
       <DialogFooter className="gap-2">
         <Button
@@ -369,15 +278,14 @@ function UpdateDialogFooter(props: UpdateStatusDialogBodyProps) {
           variant="outline"
           disabled={actionPending}
           onClick={onCancelConfirmation}
-          className="text-ui-control"
         >
           {t("updater.confirmBackAction")}
         </Button>
         <Button
           type="button"
+          variant="destructive"
           disabled={actionPending}
           onClick={onConfirmInstall}
-          className="bg-destructive text-ui-control text-destructive-foreground hover:bg-destructive-hover"
         >
           {actionPending ? (
             <Spinner className="size-3.5" />
@@ -395,21 +303,18 @@ function UpdateDialogFooter(props: UpdateStatusDialogBodyProps) {
       <Button
         type="button"
         variant="outline"
-        disabled={locked}
+        disabled={viewModel.hostLocked}
         onClick={onClose}
-        className="text-ui-control"
       >
-        {state.status === "downloading"
-          ? t("updater.backgroundDownloadAction")
-          : t("updater.laterAction")}
+        {t(viewModel.secondaryActionLabelKey)}
       </Button>
       <UpdateDialogPrimaryAction
-        state={props.state}
-        actionPending={props.actionPending}
-        onCheckForUpdates={props.onCheckForUpdates}
-        onDownloadUpdate={props.onDownloadUpdate}
-        onRequestInstall={props.onRequestInstall}
-        onOpenExternalUrl={props.onOpenExternalUrl}
+        viewModel={viewModel}
+        actionPending={actionPending}
+        onCheckForUpdates={onCheckForUpdates}
+        onDownloadUpdate={onDownloadUpdate}
+        onRequestInstall={onRequestInstall}
+        onOpenExternalUrl={onOpenExternalUrl}
       />
     </DialogFooter>
   );
@@ -418,31 +323,24 @@ function UpdateDialogFooter(props: UpdateStatusDialogBodyProps) {
 // Renders the update dialog header with version transition, packaging badge, and localized release date.
 function UpdateDialogHeaderSection({
   state,
-  pendingInstallConfirmation,
+  viewModel,
   packagingLabel,
 }: {
   state: DesktopUpdateState;
-  pendingInstallConfirmation: PendingUpdateInstallConfirmation | null;
+  viewModel: UpdateDialogViewModel;
   packagingLabel: string;
 }) {
   const { t, i18n } = useTranslation();
-  const targetVersion = resolveTargetUpdateVersion(state);
-  const locked = isUpdateDialogLocked(state.status);
-  const confirmingExit = pendingInstallConfirmation !== null;
-  const { titleKey, descriptionKey } = resolveDialogCopyKeys(
-    state,
-    pendingInstallConfirmation,
-  );
   const releaseDateLabel = formatReleaseDate(state.releaseDate, i18n.language);
 
   return (
     <DialogHeader>
       <div className="flex items-start gap-3">
-        {confirmingExit ? (
+        {viewModel.headerTone === "warning" ? (
           <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-warning bg-warning-surface text-warning">
             <AlertTriangle className="size-4" />
           </div>
-        ) : locked ? (
+        ) : viewModel.headerTone === "info" ? (
           <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-info bg-info-surface text-info">
             <Spinner className="size-4" />
           </div>
@@ -450,24 +348,24 @@ function UpdateDialogHeaderSection({
           <BrandBadge className="mt-0.5 shrink-0" />
         )}
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <DialogTitle className="text-ui-xl font-semibold text-foreground">
-            {t(titleKey, { version: targetVersion ?? state.currentVersion })}
-          </DialogTitle>
+          <AppDialogTitle>
+            {t(viewModel.titleKey, { version: viewModel.headerVersion })}
+          </AppDialogTitle>
           <div className="flex flex-wrap items-center gap-2">
-            {targetVersion && (
-              <Badge
-                variant="secondary"
-                className="font-mono text-ui-xs tabular-nums"
+            {viewModel.targetVersion && (
+              <StatusBadge
+                tone="neutral"
+                className="font-mono text-foreground tabular-nums"
               >
                 {t("updater.versionTransition", {
                   current: state.currentVersion,
-                  target: targetVersion,
+                  target: viewModel.targetVersion,
                 })}
-              </Badge>
+              </StatusBadge>
             )}
-            <Badge variant="outline" className="text-ui-xs font-normal">
+            <StatusBadge tone="neutral" className="font-normal">
               {packagingLabel}
-            </Badge>
+            </StatusBadge>
             {releaseDateLabel && (
               <span className="inline-flex items-center gap-1 text-ui-xs text-muted-foreground">
                 <CalendarDays className="size-3 shrink-0" />
@@ -477,9 +375,7 @@ function UpdateDialogHeaderSection({
           </div>
         </div>
       </div>
-      <DialogDescription className="text-ui-sm text-muted-foreground">
-        {t(descriptionKey)}
-      </DialogDescription>
+      <AppDialogDescription>{t(viewModel.descriptionKey)}</AppDialogDescription>
     </DialogHeader>
   );
 }
@@ -487,10 +383,12 @@ function UpdateDialogHeaderSection({
 // Renders main body content (error banner, manual `.deb` notice, streaming progress bar, or release notes).
 function UpdateDialogMainContent({
   state,
+  viewModel,
   packagingLabel,
   onReportUpdateError,
 }: {
   state: DesktopUpdateState;
+  viewModel: UpdateDialogViewModel;
   packagingLabel: string;
   onReportUpdateError: () => void;
 }) {
@@ -498,8 +396,6 @@ function UpdateDialogMainContent({
   const { percent, detailLabel } = formatDownloadProgressSummary(
     state.downloadProgress,
   );
-  const isManualOnly =
-    !state.inAppUpdateSupported && state.availableVersion !== null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -509,21 +405,17 @@ function UpdateDialogMainContent({
         onReportIssue={onReportUpdateError}
       />
 
-      {isManualOnly && (
-        <div
+      {viewModel.showManualDownloadBanner && (
+        <StatusAlert
+          tone="info"
           data-testid="update-dialog-manual-download"
-          className="flex flex-col gap-1 rounded-xl border border-info bg-info-surface px-3.5 py-3 text-info-surface-foreground"
-        >
-          <span className="text-ui-control font-medium">
-            {t("updater.manualUpdateTitle", { packaging: packagingLabel })}
-          </span>
-          <span className="text-ui-sm">
-            {t("updater.manualUpdateDescription")}
-          </span>
-        </div>
+          title={t("updater.manualUpdateTitle", { packaging: packagingLabel })}
+          description={t("updater.manualUpdateDescription")}
+          className="rounded-xl px-3.5 py-3"
+        />
       )}
 
-      {state.status === "downloading" ? (
+      {viewModel.bodyMode === "downloading" ? (
         <section
           data-testid="update-dialog-progress"
           aria-live="polite"
@@ -568,16 +460,20 @@ function UpdateDialogMainContent({
 
 // Pure dialog content tree shared between the mounted portal dialog and static-markup tests.
 export function UpdateStatusDialogBody(props: UpdateStatusDialogBodyProps) {
-  const { state, pendingInstallConfirmation } = props;
+  const { state, pendingInstallConfirmation, savingUnsaved = false } = props;
   const { t } = useTranslation();
-  const locked = isUpdateDialogLocked(state.status);
   const packagingLabel = formatPackagingKindLabel(state.packagingKind, t);
+  const viewModel = deriveUpdateDialogViewModel({
+    state,
+    pendingInstallConfirmation,
+    savingUnsaved,
+  });
 
   return (
     <>
       <UpdateDialogHeaderSection
         state={state}
-        pendingInstallConfirmation={pendingInstallConfirmation}
+        viewModel={viewModel}
         packagingLabel={packagingLabel}
       />
 
@@ -585,27 +481,38 @@ export function UpdateStatusDialogBody(props: UpdateStatusDialogBodyProps) {
         <UpdateDialogExitConfirmSection
           confirmation={pendingInstallConfirmation}
         />
-      ) : locked ? (
+      ) : viewModel.bodyMode === "settling" ? (
         <div
           data-testid="update-dialog-settling"
           className="flex items-center gap-2.5 rounded-xl border border-border-subtle bg-card px-4 py-3 text-ui-sm text-card-foreground"
         >
           <Spinner className="size-4 shrink-0" />
-          <span>
-            {state.status === "preparing"
-              ? t("updater.statusPreparing")
-              : t("updater.statusInstalling")}
-          </span>
+          <span>{t(viewModel.settlingStatusKey)}</span>
         </div>
       ) : (
         <UpdateDialogMainContent
           state={state}
+          viewModel={viewModel}
           packagingLabel={packagingLabel}
           onReportUpdateError={props.onReportUpdateError}
         />
       )}
 
-      <UpdateDialogFooter {...props} />
+      <UpdateDialogFooter
+        viewModel={viewModel}
+        actionPending={props.actionPending}
+        savingUnsaved={savingUnsaved}
+        onClose={props.onClose}
+        onCheckForUpdates={props.onCheckForUpdates}
+        onDownloadUpdate={props.onDownloadUpdate}
+        onRequestInstall={props.onRequestInstall}
+        onConfirmInstall={props.onConfirmInstall}
+        onSaveAllAndConfirmInstall={props.onSaveAllAndConfirmInstall}
+        onDiscardAndConfirmInstall={props.onDiscardAndConfirmInstall}
+        onCancelConfirmation={props.onCancelConfirmation}
+        onReturnToEditing={props.onReturnToEditing}
+        onOpenExternalUrl={props.onOpenExternalUrl}
+      />
     </>
   );
 }
@@ -636,13 +543,17 @@ export function UpdateStatusDialog() {
   );
   const returnToEditing = useUpdaterStore((store) => store.returnToEditing);
 
-  const locked = isUpdateDialogLocked(state.status) || savingUnsaved;
+  const viewModel = deriveUpdateDialogViewModel({
+    state,
+    pendingInstallConfirmation,
+    savingUnsaved,
+  });
 
   return (
     <Dialog open={open} onOpenChange={setDialogOpen}>
-      <DialogContent
-        showCloseButton={!locked}
-        className="rounded-2xl sm:max-w-lg"
+      <AppDialogContent
+        showCloseButton={!viewModel.locked}
+        className="sm:max-w-lg"
       >
         <UpdateStatusDialogBody
           state={state}
@@ -668,7 +579,7 @@ export function UpdateStatusDialog() {
             })
           }
         />
-      </DialogContent>
+      </AppDialogContent>
     </Dialog>
   );
 }

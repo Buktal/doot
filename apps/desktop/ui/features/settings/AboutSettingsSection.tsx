@@ -23,18 +23,19 @@ import {
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { isDesktopHost, openExternalUrl } from "@/agent/shell";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import { StatusAlert } from "@/components/StatusAlert";
+import { StatusBadge } from "@/components/StatusBadge";
+import { ToggleSwitch } from "@/components/ToggleSwitch";
 import { Spinner } from "@/components/ui/spinner";
-import { Switch } from "@/components/ui/switch";
 import { openBugReport } from "@/features/shell/bugReportAction";
 import { VersionCopyButton } from "@/features/shell/VersionCopyButton";
 import {
-  formatDownloadProgressSummary,
+  type AboutUpdateStatusSummaryModel,
+  type AboutUpdateViewModel,
+  deriveAboutUpdateViewModel,
   formatPackagingKindLabel,
   formatReleaseDate,
-  resolveExternalDownloadUrl,
-  resolveTargetUpdateVersion,
   UpdaterErrorBanner,
   useUpdaterStore,
 } from "@/features/updater";
@@ -56,41 +57,36 @@ export interface AboutSettingsSectionViewProps {
   onOpenLogDir: () => void;
 }
 
-// Renders actionable status badges for `available`, `downloading`, and `downloaded` update states.
-function AboutActionableUpdateStatus({
-  updateState,
-  targetVersion,
+// Renders the inline status summary and contextual CTA for the current updater lifecycle state.
+function AboutUpdateStatusSummary({
+  summary,
+  externalDownloadUrl,
   onOpenUpdateDialog,
   onOpenExternalUrl,
 }: {
-  updateState: DesktopUpdateState;
-  targetVersion: string;
+  summary: AboutUpdateStatusSummaryModel;
+  externalDownloadUrl: string;
   onOpenUpdateDialog: () => void;
   onOpenExternalUrl: (url: string) => void;
 }) {
-  const { t } = useTranslation();
-  const { detailLabel } = formatDownloadProgressSummary(
-    updateState.downloadProgress,
-  );
-  const externalDownloadUrl = resolveExternalDownloadUrl(updateState);
+  const { t, i18n } = useTranslation();
 
-  if (updateState.status === "available") {
+  if (summary.kind === "available") {
     return (
       <div className="flex flex-wrap items-center gap-2">
-        <Badge
-          variant="secondary"
-          className="border border-success bg-success-surface text-ui-xs font-medium text-success-surface-foreground"
+        <StatusBadge
+          tone={summary.tone}
+          className="inline-flex items-center gap-1"
         >
-          <ArrowDownToLine className="mr-1 size-3 shrink-0" />
-          {t("updater.statusAvailable", { version: targetVersion })}
-        </Badge>
-        {updateState.inAppUpdateSupported ? (
+          <ArrowDownToLine className="size-3 shrink-0" />
+          {t("updater.statusAvailable", { version: summary.version })}
+        </StatusBadge>
+        {summary.actionKind === "view_update" ? (
           <Button
             type="button"
             variant="outline"
             size="xs"
             onClick={onOpenUpdateDialog}
-            className="text-ui-xs"
           >
             {t("updater.viewUpdateAction")}
           </Button>
@@ -100,7 +96,6 @@ function AboutActionableUpdateStatus({
             variant="outline"
             size="xs"
             onClick={() => onOpenExternalUrl(externalDownloadUrl)}
-            className="text-ui-xs"
           >
             <ExternalLink data-icon="inline-start" />
             {t("updater.manualDownloadAction")}
@@ -110,18 +105,18 @@ function AboutActionableUpdateStatus({
     );
   }
 
-  if (updateState.status === "downloading") {
+  if (summary.kind === "downloading") {
     return (
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1.5 text-ui-sm text-info-surface-foreground">
           <Spinner className="size-3.5" />
           <span className="tabular-nums">
-            {detailLabel
+            {summary.progressDetail
               ? t("updater.statusDownloadingProgress", {
-                  version: targetVersion,
-                  progress: detailLabel,
+                  version: summary.version,
+                  progress: summary.progressDetail,
                 })
-              : t("updater.statusDownloading", { version: targetVersion })}
+              : t("updater.statusDownloading", { version: summary.version })}
           </span>
         </span>
         <Button
@@ -129,7 +124,6 @@ function AboutActionableUpdateStatus({
           variant="outline"
           size="xs"
           onClick={onOpenUpdateDialog}
-          className="text-ui-xs"
         >
           {t("updater.viewProgressAction")}
         </Button>
@@ -137,70 +131,36 @@ function AboutActionableUpdateStatus({
     );
   }
 
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Badge
-        variant="secondary"
-        className="border border-success bg-success-surface text-ui-xs font-medium text-success-surface-foreground"
-      >
-        {t("updater.statusDownloaded", { version: targetVersion })}
-      </Badge>
-      <Button
-        type="button"
-        size="xs"
-        onClick={onOpenUpdateDialog}
-        className="bg-primary text-ui-xs text-primary-foreground hover:bg-primary-hover"
-      >
-        <RotateCcw data-icon="inline-start" />
-        {t("updater.restartAndInstallAction")}
-      </Button>
-    </div>
-  );
-}
-
-// Renders the inline status summary and contextual CTA for the current updater lifecycle state.
-function AboutUpdateStatusSummary({
-  updateState,
-  desktopHost,
-  onOpenUpdateDialog,
-  onOpenExternalUrl,
-}: {
-  updateState: DesktopUpdateState;
-  desktopHost: boolean;
-  onOpenUpdateDialog: () => void;
-  onOpenExternalUrl: (url: string) => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const targetVersion =
-    resolveTargetUpdateVersion(updateState) ?? updateState.currentVersion;
-  const checkedAtLabel = formatReleaseDate(
-    updateState.checkedAt,
-    i18n.language,
-  );
-
-  if (
-    updateState.status === "available" ||
-    updateState.status === "downloading" ||
-    updateState.status === "downloaded"
-  ) {
+  if (summary.kind === "downloaded") {
     return (
-      <AboutActionableUpdateStatus
-        updateState={updateState}
-        targetVersion={targetVersion}
-        onOpenUpdateDialog={onOpenUpdateDialog}
-        onOpenExternalUrl={onOpenExternalUrl}
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusBadge tone={summary.tone}>
+          {t("updater.statusDownloaded", { version: summary.version })}
+        </StatusBadge>
+        <Button
+          type="button"
+          variant="default"
+          size="xs"
+          onClick={onOpenUpdateDialog}
+        >
+          <RotateCcw data-icon="inline-start" />
+          {t("updater.restartAndInstallAction")}
+        </Button>
+      </div>
     );
   }
-  if (updateState.status === "checking") {
+
+  if (summary.kind === "checking") {
     return (
       <span className="inline-flex items-center gap-1.5 text-ui-sm text-muted-foreground">
         <Spinner className="size-3.5" />
-        <span>{t("updater.statusChecking")}</span>
+        <span>{t(summary.labelKey)}</span>
       </span>
     );
   }
-  if (updateState.status === "up-to-date") {
+
+  if (summary.kind === "up_to_date") {
+    const checkedAtLabel = formatReleaseDate(summary.checkedAt, i18n.language);
     return (
       <span className="inline-flex items-center gap-1.5 text-ui-sm text-success-surface-foreground">
         <CheckCircle2 className="size-3.5 shrink-0 text-success" />
@@ -212,35 +172,21 @@ function AboutUpdateStatusSummary({
       </span>
     );
   }
-  if (
-    updateState.status === "preparing" ||
-    updateState.status === "installing"
-  ) {
+
+  if (summary.kind === "settling") {
     return (
       <span className="inline-flex items-center gap-1.5 text-ui-sm text-info-surface-foreground">
         <Spinner className="size-3.5" />
-        <span>
-          {updateState.status === "preparing"
-            ? t("updater.statusPreparing")
-            : t("updater.statusInstalling")}
-        </span>
+        <span>{t(summary.labelKey)}</span>
       </span>
     );
   }
-  if (updateState.status === "disabled") {
-    return (
-      <span className="text-ui-sm text-muted-foreground">
-        {desktopHost
-          ? t("updater.statusDisabledDesktop")
-          : t("updater.statusDisabledPreview")}
-      </span>
-    );
-  }
-  if (updateState.status === "error") return null;
+
+  if (summary.kind === "error") return null;
 
   return (
     <span className="text-ui-sm text-muted-foreground">
-      {t("updater.statusIdle")}
+      {t(summary.labelKey)}
     </span>
   );
 }
@@ -258,47 +204,37 @@ function AboutManualPackageGuidance({
   const { t } = useTranslation();
 
   return (
-    <div
+    <StatusAlert
+      tone="info"
       data-testid="about-deb-manual-guidance"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-info bg-info-surface px-3.5 py-2.5 text-info-surface-foreground"
-    >
-      <div className="flex min-w-0 flex-1 items-start gap-2">
-        <Info className="mt-0.5 size-4 shrink-0" />
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-ui-control font-medium">
-            {t("updater.manualUpdateTitle", { packaging: packagingLabel })}
-          </span>
-          <span className="text-ui-sm">
-            {t("updater.manualUpdateDescription")}
-          </span>
-        </div>
-      </div>
-      <Button
-        type="button"
-        variant="outline"
-        size="xs"
-        onClick={() => onOpenExternalUrl(downloadUrl)}
-        className="shrink-0 text-ui-xs"
-      >
-        <ExternalLink data-icon="inline-start" />
-        {t("updater.manualDownloadAction")}
-      </Button>
-    </div>
+      icon={<Info />}
+      title={t("updater.manualUpdateTitle", { packaging: packagingLabel })}
+      description={t("updater.manualUpdateDescription")}
+      action={
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          onClick={() => onOpenExternalUrl(downloadUrl)}
+          className="shrink-0"
+        >
+          <ExternalLink data-icon="inline-start" />
+          {t("updater.manualDownloadAction")}
+        </Button>
+      }
+    />
   );
 }
 
 // Renders the manual update check / retry button inside the version header row.
 function AboutCheckUpdatesButton({
-  status,
-  checkBusy,
+  viewModel,
   onCheckForUpdates,
 }: {
-  status: DesktopUpdateState["status"];
-  checkBusy: boolean;
+  viewModel: AboutUpdateViewModel;
   onCheckForUpdates: () => void;
 }) {
   const { t } = useTranslation();
-  const isChecking = status === "checking";
 
   return (
     <Button
@@ -306,22 +242,15 @@ function AboutCheckUpdatesButton({
       variant="outline"
       size="sm"
       data-testid="about-check-updates-button"
-      disabled={checkBusy || status === "disabled"}
+      disabled={viewModel.checkDisabled}
       onClick={onCheckForUpdates}
-      className="text-ui-control"
     >
-      {isChecking ? (
+      {viewModel.isChecking ? (
         <Spinner data-icon="inline-start" />
       ) : (
         <RefreshCw data-icon="inline-start" />
       )}
-      <span>
-        {isChecking
-          ? t("updater.checkingAction")
-          : status === "error"
-            ? t("updater.retryCheckAction")
-            : t("updater.checkAction")}
-      </span>
+      <span>{t(viewModel.checkButtonLabelKey)}</span>
     </Button>
   );
 }
@@ -348,18 +277,13 @@ function AboutVersionAndUpdateRow({
   | "onReportUpdateError"
 >) {
   const { t } = useTranslation();
-  const displayVersion = updateState.currentVersion || hostInfo.version;
   const packagingLabel = formatPackagingKindLabel(updateState.packagingKind, t);
-  const checkBusy =
-    actionPending ||
-    updateState.status === "checking" ||
-    updateState.status === "downloading" ||
-    updateState.status === "preparing" ||
-    updateState.status === "installing";
-  const showManualPackageGuidance =
-    !updateState.inAppUpdateSupported &&
-    (updateState.packagingKind === "deb" ||
-      updateState.availableVersion !== null);
+  const viewModel = deriveAboutUpdateViewModel({
+    hostInfo,
+    updateState,
+    actionPending,
+    desktopHost,
+  });
 
   return (
     <div className="flex flex-col gap-3 px-5 py-4">
@@ -370,24 +294,23 @@ function AboutVersionAndUpdateRow({
               {t("settings.versionLabel")}
             </span>
             <VersionCopyButton
-              version={displayVersion}
+              version={viewModel.displayVersion}
               testId="about-settings-copy-version-button"
             />
-            <Badge variant="secondary" className="text-ui-xs font-normal">
+            <StatusBadge tone="neutral" className="font-normal">
               {packagingLabel}
-            </Badge>
+            </StatusBadge>
           </div>
           <AboutUpdateStatusSummary
-            updateState={updateState}
-            desktopHost={desktopHost}
+            summary={viewModel.statusSummary}
+            externalDownloadUrl={viewModel.externalDownloadUrl}
             onOpenUpdateDialog={onOpenUpdateDialog}
             onOpenExternalUrl={onOpenExternalUrl}
           />
         </div>
 
         <AboutCheckUpdatesButton
-          status={updateState.status}
-          checkBusy={checkBusy}
+          viewModel={viewModel}
           onCheckForUpdates={onCheckForUpdates}
         />
       </div>
@@ -395,20 +318,19 @@ function AboutVersionAndUpdateRow({
       <UpdaterErrorBanner
         state={updateState}
         testId="about-update-error"
-        retryDisabled={checkBusy}
+        retryDisabled={viewModel.checkBusy}
         onRetry={
-          updateState.status === "available" ||
-          updateState.status === "downloaded"
+          viewModel.retryTarget === "dialog"
             ? onOpenUpdateDialog
             : onCheckForUpdates
         }
         onReportIssue={onReportUpdateError}
       />
 
-      {showManualPackageGuidance && (
+      {viewModel.showManualPackageGuidance && (
         <AboutManualPackageGuidance
           packagingLabel={packagingLabel}
-          downloadUrl={resolveExternalDownloadUrl(updateState)}
+          downloadUrl={viewModel.externalDownloadUrl}
           onOpenExternalUrl={onOpenExternalUrl}
         />
       )}
@@ -447,7 +369,7 @@ function AboutLinksAndPreferencesRows({
           variant="outline"
           size="sm"
           onClick={() => onOpenExternalUrl(DEFAULT_RELEASES_PAGE_URL)}
-          className="shrink-0 text-ui-control"
+          className="shrink-0"
         >
           <ExternalLink data-icon="inline-start" />
           {t("settings.viewReleasesAction")}
@@ -469,7 +391,7 @@ function AboutLinksAndPreferencesRows({
           size="sm"
           data-testid="about-report-bug-button"
           onClick={onReportBug}
-          className="shrink-0 text-ui-control"
+          className="shrink-0"
         >
           <Bug data-icon="inline-start" />
           {t("settings.reportBugAction")}
@@ -485,11 +407,11 @@ function AboutLinksAndPreferencesRows({
             {t("settings.autoCheckUpdatesHint")}
           </span>
         </div>
-        <Switch
-          data-testid="about-auto-check-updates-switch"
-          aria-label={t("settings.autoCheckUpdatesLabel")}
+        <ToggleSwitch
+          testId="about-auto-check-updates-switch"
+          ariaLabel={t("settings.autoCheckUpdatesLabel")}
           checked={autoCheckUpdates}
-          onCheckedChange={(checked) => onToggleAutoCheckUpdates(checked)}
+          onCheckedChange={onToggleAutoCheckUpdates}
         />
       </div>
     </>
@@ -529,7 +451,6 @@ export function AboutSettingsSectionView(props: AboutSettingsSectionViewProps) {
             size="sm"
             disabled={!hostInfo.logDir}
             onClick={onOpenLogDir}
-            className="text-ui-control"
           >
             <FolderOpen data-icon="inline-start" />
             {t("settings.openLogDir")}

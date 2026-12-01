@@ -1,6 +1,6 @@
 /**
- * Focused subcomponents backing `ModelPickerContent`: header bar, IME-safe search bar,
- * scrollable model option list, and discrete reasoning effort slider.
+ * Focused subcomponents backing `ModelPickerContent`: header bar, IME-safe search input group,
+ * warning alert banner, scrollable model option list, and discrete shadcn Slider for reasoning effort.
  */
 
 import type { ModelInfo } from "@pamu/contracts";
@@ -12,10 +12,19 @@ import {
   RefreshCw,
   Search,
 } from "lucide-react";
-import type { RefObject } from "react";
+import { type RefObject, useId } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@/components/Button";
+import {
+  AppInputGroup,
+  AppInputGroupInput,
+  InputGroupAddon,
+  InputGroupButton,
+  ShortcutKbd,
+} from "@/components/FormField";
+import { StatusAlert } from "@/components/StatusAlert";
+import { StatusBadge } from "@/components/StatusBadge";
+import { Slider } from "@/components/ui/slider";
 import { Spinner } from "@/components/ui/spinner";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
@@ -78,7 +87,7 @@ export function ModelPickerHeader({
   );
 }
 
-// Renders the model search filter input with full CJK IME guard (`isImeComposing`) on ArrowDown focus transfer.
+// Renders the model search filter input group with full CJK IME guard (`isImeComposing`) on ArrowDown focus transfer.
 export function ModelPickerSearchBar({
   searchQuery,
   searchInputRef,
@@ -96,12 +105,14 @@ export function ModelPickerSearchBar({
       <span className="shrink-0 text-ui-sm font-normal text-muted-foreground">
         {t("composer.modelPickerHeading")}
       </span>
-      <div className="relative min-w-0 flex-1">
-        <Search
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-subtle-foreground"
-        />
-        <Input
+      <AppInputGroup className="h-7 min-w-0 flex-1 rounded-lg border-transparent bg-surface focus-within:border-input-border focus-within:bg-input">
+        <InputGroupAddon align="inline-start">
+          <Search
+            aria-hidden="true"
+            className="size-3.5 text-subtle-foreground"
+          />
+        </InputGroupAddon>
+        <AppInputGroupInput
           ref={searchInputRef}
           type="text"
           role="searchbox"
@@ -121,28 +132,30 @@ export function ModelPickerSearchBar({
                 ?.focus();
             }
           }}
-          className="h-7 rounded-lg border-transparent bg-surface pr-7 pl-7 text-ui-sm text-foreground placeholder:text-subtle-foreground focus-visible:border-input-border focus-visible:bg-input"
+          className="h-7 text-ui-sm"
         />
         {searchQuery && (
-          <button
-            type="button"
-            data-testid="model-picker-search-clear"
-            aria-label={t("composer.modelPickerClearSearch")}
-            onClick={() => {
-              onSearchChange("");
-              searchInputRef.current?.focus();
-            }}
-            className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-full p-0.5 text-subtle-foreground transition-colors hover:text-foreground"
-          >
-            <CircleX className="size-3.5" />
-          </button>
+          <InputGroupAddon align="inline-end">
+            <InputGroupButton
+              size="icon-xs"
+              data-testid="model-picker-search-clear"
+              aria-label={t("composer.modelPickerClearSearch")}
+              onClick={() => {
+                onSearchChange("");
+                searchInputRef.current?.focus();
+              }}
+              className="size-5 rounded-full text-subtle-foreground hover:bg-transparent hover:text-foreground"
+            >
+              <CircleX className="size-3.5" />
+            </InputGroupButton>
+          </InputGroupAddon>
         )}
-      </div>
+      </AppInputGroup>
     </div>
   );
 }
 
-// Renders a warning banner with Retry CTA whenever a provider catalog refresh failed.
+// Renders a semantic warning StatusAlert with Retry CTA whenever a provider catalog refresh failed.
 export function ModelPickerErrorBanner({
   error,
   busy,
@@ -154,28 +167,27 @@ export function ModelPickerErrorBanner({
 }) {
   const { t } = useTranslation();
   return (
-    <div
+    <StatusAlert
+      tone="warning"
+      density="compact"
       data-testid="model-picker-error"
-      className="mx-2 mb-1.5 flex items-start justify-between gap-2 rounded-lg border border-warning bg-warning-surface px-2.5 py-1.5 text-ui-xs text-warning-surface-foreground"
-    >
-      <div className="flex min-w-0 items-start gap-1.5">
-        <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-warning" />
-        <span className="min-w-0 break-words">
-          {error || t("composer.modelPickerErrorFallback")}
-        </span>
-      </div>
-      <Button
-        type="button"
-        size="xs"
-        variant="outline"
-        data-testid="model-picker-retry"
-        disabled={busy}
-        onClick={onRetry}
-        className="shrink-0 border-warning bg-card text-ui-xs text-foreground hover:bg-surface-hover"
-      >
-        {t("composer.modelPickerRetry")}
-      </Button>
-    </div>
+      icon={<AlertCircle />}
+      description={error || t("composer.modelPickerErrorFallback")}
+      action={
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          data-testid="model-picker-retry"
+          disabled={busy}
+          onClick={onRetry}
+          className="border-warning bg-card text-foreground"
+        >
+          {t("composer.modelPickerRetry")}
+        </Button>
+      }
+      className="mx-2 mb-1.5"
+    />
   );
 }
 
@@ -260,12 +272,14 @@ export function ModelOptionList({
                   {model.displayName}
                 </span>
                 {model.supportsVision && (
-                  <span
+                  <StatusBadge
+                    tone="neutral"
+                    shape="pill"
                     data-testid="model-vision-badge"
-                    className="shrink-0 rounded-full border border-border bg-surface px-1.5 py-0.5 text-ui-xs leading-none text-muted-foreground"
+                    className="shrink-0 font-normal"
                   >
                     {t("composer.modelPickerVisionBadge")}
-                  </span>
+                  </StatusBadge>
                 )}
               </div>
               {model.description && (
@@ -303,7 +317,7 @@ export function ModelOptionList({
   );
 }
 
-// Renders the discrete reasoning effort slider section when the active model exposes >= 2 effort levels.
+// Renders the discrete reasoning effort shadcn Slider section when the active model exposes >= 2 effort levels.
 export function ReasoningEffortSlider({
   effortLevels,
   activeEffort,
@@ -320,10 +334,8 @@ export function ReasoningEffortSlider({
   onSelectEffort: (nextEffort: string) => void;
 }) {
   const { t } = useTranslation();
-  const sliderProgress =
-    effortLevels.length > 1
-      ? (activeEffortIndex / (effortLevels.length - 1)) * 100
-      : 0;
+  const headingId = useId();
+  const maxIndex = Math.max(0, effortLevels.length - 1);
 
   return (
     <div
@@ -332,74 +344,69 @@ export function ReasoningEffortSlider({
     >
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="text-ui-sm text-muted-foreground">
+          <span id={headingId} className="text-ui-sm text-muted-foreground">
             {t("composer.effortHeading")}
           </span>
-          <span
+          <StatusBadge
+            tone="neutral"
             data-testid="reasoning-effort-active-label"
-            className="text-ui-control font-medium text-foreground"
+            className="text-foreground"
           >
             {activeEffortLabel}
-          </span>
+          </StatusBadge>
         </div>
-        <kbd
+        <ShortcutKbd
           data-testid="reasoning-effort-shortcut"
-          className="shrink-0 rounded-md border border-border-subtle bg-surface px-1.5 py-0.5 font-mono text-ui-xs text-muted-foreground"
+          className="shrink-0"
         >
           {effortShortcutLabel}
-        </kbd>
+        </ShortcutKbd>
       </div>
 
-      <div className="relative flex h-7 w-full items-center">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none relative h-5 w-full overflow-hidden rounded-full border border-border bg-surface"
-        >
-          <div
-            data-testid="reasoning-effort-fill"
-            className="pamu-effort-slider-fill absolute inset-y-0 left-0 rounded-full transition-all"
-            style={{
-              width: `calc(12px + (100% - 24px) * ${sliderProgress / 100})`,
-            }}
-          />
-          <div className="absolute inset-x-3 inset-y-0 flex items-center justify-between">
-            {effortLevels.map((level, index) => (
-              <span
-                key={level}
-                className={cn(
-                  "size-1 rounded-full",
-                  index <= activeEffortIndex
-                    ? "bg-primary-foreground"
-                    : "bg-subtle-foreground",
-                )}
-              />
-            ))}
-          </div>
-        </div>
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 size-6 -translate-y-1/2 rounded-full border border-border bg-card shadow-composer-soft transition-all"
-          style={{
-            left: `calc((100% - 24px) * ${sliderProgress / 100})`,
-          }}
-        />
-        <input
-          type="range"
+      <div className="relative isolate flex h-7 w-full items-center">
+        {/* Pass a 1-element array value so shadcn Slider renders a single thumb with edge alignment. */}
+        <Slider
           min={0}
-          max={effortLevels.length - 1}
+          max={maxIndex}
           step={1}
-          value={activeEffortIndex}
+          value={[activeEffortIndex]}
+          aria-labelledby={headingId}
           aria-label={t("composer.effortHeading")}
           aria-valuetext={activeEffortLabel}
           data-testid="reasoning-effort-slider"
-          onChange={(event) => {
-            const nextLevel = effortLevels[Number(event.target.value)];
+          onValueChange={(nextValue) => {
+            const nextIndex = Array.isArray(nextValue)
+              ? nextValue[0]
+              : nextValue;
+            if (typeof nextIndex !== "number") return;
+            const nextLevel = effortLevels[nextIndex];
             if (nextLevel && nextLevel !== activeEffort) {
               onSelectEffort(nextLevel);
             }
           }}
-          className="pamu-effort-slider-range absolute inset-0 m-0 h-7 w-full cursor-pointer appearance-none bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={cn(
+            "w-full",
+            "[&_[data-slot=slider-track]]:h-5 [&_[data-slot=slider-track]]:border [&_[data-slot=slider-track]]:border-border [&_[data-slot=slider-track]]:bg-surface",
+            "[&_[data-slot=slider-range]]:rounded-full [&_[data-slot=slider-range]]:bg-linear-to-r [&_[data-slot=slider-range]]:from-success [&_[data-slot=slider-range]]:to-info",
+            "[&_[data-slot=slider-thumb]]:z-10 [&_[data-slot=slider-thumb]]:size-6 [&_[data-slot=slider-thumb]]:border-border [&_[data-slot=slider-thumb]]:bg-card [&_[data-slot=slider-thumb]]:shadow-composer-soft [&_[data-slot=slider-thumb]]:ring-ring",
+          )}
         />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-3 inset-y-0 flex items-center justify-between"
+        >
+          {effortLevels.map((level, index) => (
+            <span
+              key={level}
+              className={cn(
+                "size-1 rounded-full",
+                index <= activeEffortIndex
+                  ? "bg-primary-foreground"
+                  : "bg-subtle-foreground",
+              )}
+            />
+          ))}
+        </div>
       </div>
     </div>
   );

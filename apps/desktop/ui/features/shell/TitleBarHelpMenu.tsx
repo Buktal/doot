@@ -16,11 +16,14 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { openExternalUrl } from "@/agent/shell";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/Button";
+import {
+  AppDropdownMenuContent,
+  AppDropdownMenuItem,
+} from "@/components/Overlays";
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuGroup,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -87,69 +90,75 @@ export function TitleBarHelpMenuItems({
 
   return (
     <>
-      <DropdownMenuItem
-        data-testid="help-menu-install-guide"
-        onClick={onOpenInstallGuide}
-        className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-      >
-        <BookOpen className="size-3.5 text-muted-foreground" />
-        <span>{t("titlebar.helpMenuGuide")}</span>
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        data-testid="help-menu-report-bug"
-        onClick={onReportBug}
-        className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-      >
-        <Bug className="size-3.5 text-muted-foreground" />
-        <span>{t("titlebar.helpMenuReportBug")}</span>
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        data-testid="help-menu-feature-ideas"
-        onClick={onOpenFeatureIdeas}
-        className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-      >
-        <Lightbulb className="size-3.5 text-muted-foreground" />
-        <span>{t("titlebar.helpMenuFeatureIdeas")}</span>
-      </DropdownMenuItem>
+      <DropdownMenuGroup>
+        <AppDropdownMenuItem
+          data-testid="help-menu-install-guide"
+          onClick={onOpenInstallGuide}
+          className="gap-2 px-2 py-1.5"
+        >
+          <BookOpen className="size-3.5 text-muted-foreground" />
+          <span>{t("titlebar.helpMenuGuide")}</span>
+        </AppDropdownMenuItem>
+        <AppDropdownMenuItem
+          data-testid="help-menu-report-bug"
+          onClick={onReportBug}
+          className="gap-2 px-2 py-1.5"
+        >
+          <Bug className="size-3.5 text-muted-foreground" />
+          <span>{t("titlebar.helpMenuReportBug")}</span>
+        </AppDropdownMenuItem>
+        <AppDropdownMenuItem
+          data-testid="help-menu-feature-ideas"
+          onClick={onOpenFeatureIdeas}
+          className="gap-2 px-2 py-1.5"
+        >
+          <Lightbulb className="size-3.5 text-muted-foreground" />
+          <span>{t("titlebar.helpMenuFeatureIdeas")}</span>
+        </AppDropdownMenuItem>
+      </DropdownMenuGroup>
 
       <DropdownMenuSeparator />
 
-      <DropdownMenuItem
-        data-testid="help-menu-export-diagnostics"
-        onClick={onExportDiagnosticBundle}
-        className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-      >
-        <FileArchive className="size-3.5 text-muted-foreground" />
-        <span>{t("titlebar.helpMenuExportDiagnostics")}</span>
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        data-testid="help-menu-check-updates"
-        onClick={onCheckForUpdates}
-        className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-      >
-        <RefreshCw className="size-3.5 text-muted-foreground" />
-        <span>{t("titlebar.helpMenuCheckUpdates")}</span>
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        data-testid="help-menu-open-log-dir"
-        disabled={!hasLogDir}
-        onClick={onOpenLogDir}
-        className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-      >
-        <FolderOpen className="size-3.5 text-muted-foreground" />
-        <span>{t("titlebar.helpMenuOpenLogDir")}</span>
-      </DropdownMenuItem>
+      <DropdownMenuGroup>
+        <AppDropdownMenuItem
+          data-testid="help-menu-export-diagnostics"
+          onClick={onExportDiagnosticBundle}
+          className="gap-2 px-2 py-1.5"
+        >
+          <FileArchive className="size-3.5 text-muted-foreground" />
+          <span>{t("titlebar.helpMenuExportDiagnostics")}</span>
+        </AppDropdownMenuItem>
+        <AppDropdownMenuItem
+          data-testid="help-menu-check-updates"
+          onClick={onCheckForUpdates}
+          className="gap-2 px-2 py-1.5"
+        >
+          <RefreshCw className="size-3.5 text-muted-foreground" />
+          <span>{t("titlebar.helpMenuCheckUpdates")}</span>
+        </AppDropdownMenuItem>
+        <AppDropdownMenuItem
+          data-testid="help-menu-open-log-dir"
+          disabled={!hasLogDir}
+          onClick={onOpenLogDir}
+          className="gap-2 px-2 py-1.5"
+        >
+          <FolderOpen className="size-3.5 text-muted-foreground" />
+          <span>{t("titlebar.helpMenuOpenLogDir")}</span>
+        </AppDropdownMenuItem>
+      </DropdownMenuGroup>
 
       <DropdownMenuSeparator />
 
-      <DropdownMenuItem
-        data-testid="help-menu-about"
-        onClick={onOpenAbout}
-        className="gap-2 rounded-md px-2 py-1.5 text-ui-control"
-      >
-        <Info className="size-3.5 text-muted-foreground" />
-        <span>{t("titlebar.helpMenuAbout")}</span>
-      </DropdownMenuItem>
+      <DropdownMenuGroup>
+        <AppDropdownMenuItem
+          data-testid="help-menu-about"
+          onClick={onOpenAbout}
+          className="gap-2 px-2 py-1.5"
+        >
+          <Info className="size-3.5 text-muted-foreground" />
+          <span>{t("titlebar.helpMenuAbout")}</span>
+        </AppDropdownMenuItem>
+      </DropdownMenuGroup>
     </>
   );
 }
@@ -171,7 +180,7 @@ export function TitleBarHelpMenuView(props: TitleBarHelpMenuProps) {
                   variant="ghost"
                   size="icon-sm"
                   aria-label={t("titlebar.help")}
-                  className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                  className="text-muted-foreground hover:text-foreground"
                 />
               }
             />
@@ -184,14 +193,14 @@ export function TitleBarHelpMenuView(props: TitleBarHelpMenuProps) {
         </TooltipContent>
       </Tooltip>
 
-      <DropdownMenuContent
+      <AppDropdownMenuContent
         align="end"
         side="bottom"
         sideOffset={4}
-        className="min-w-52 w-max rounded-lg border border-border bg-popover p-1 text-popover-foreground"
+        className="min-w-52 w-max"
       >
         <TitleBarHelpMenuItems {...props} />
-      </DropdownMenuContent>
+      </AppDropdownMenuContent>
     </DropdownMenu>
   );
 }

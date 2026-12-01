@@ -1,7 +1,8 @@
 /**
  * Dedicated Zustand store tracking desktop exit confirmation, unsaved-buffer settlement,
  * settling lock state, and startup recovery reconciliation.
- * Keeps lifecycle state bounded and isolated from general shell navigation state.
+ * Keeps lifecycle state bounded, registers its exit-settling releaser with `continuationBarrier.ts`,
+ * and delegates save/discard exit barriers without reverse dependencies from other feature stores.
  */
 
 import type {
@@ -16,17 +17,15 @@ import {
   getStartupRecovery,
   subscribeExitPrompt,
   subscribeExitSettling,
-  syncUnsavedBuffers,
 } from "@/agent/shell";
-import {
-  useWorkspaceFileEditorStore,
-  type WorkspaceFileEditorStoreState,
-} from "@/features/workspace-pane/files/fileEditorStore";
+import type { WorkspaceFileEditorStoreState } from "@/features/workspace-pane/files/fileEditorStore";
 import {
   type FailedSaveOutcome,
   type FailedSaveTabTarget,
-  saveAllDirtyAndFocusFailure,
-} from "@/features/workspace-pane/files/unsavedGuardStore";
+  registerExitSettlingReleaser,
+  runDiscardAndContinueBarrier,
+  runSaveAndContinueBarrier,
+} from "./continuationBarrier";
 
 /** Maximum number of dismissed recovery turn IDs retained in memory during one run. */
 export const MAX_DISMISSED_RECOVERY_IDS = 200;
@@ -179,46 +178,56 @@ export const useLifecycleStore = create<LifecycleState>((set, get) => ({
     if (get().exitSettling || get().exitSaving) {
       return { ok: false, aborted: false };
     }
-    const editorStore = overrides?.editorStore ?? useWorkspaceFileEditorStore;
-    const syncUnsavedFn = overrides?.syncUnsavedFn ?? syncUnsavedBuffers;
     const cancelHost = overrides?.cancelHostExitFn ?? cancelAppExit;
 
     set({ exitSaving: true });
-    const batchOutcome = await saveAllDirtyAndFocusFailure({
-      editorStore,
-      syncUnsavedFn,
-      onBeforeFocusFailure: async () => {
-        set({ exitSaving: false, exitPrompt: null });
-        await cancelHost().catch(() => {});
-      },
-    });
+    try {
+      const barrierOutcome = await runSaveAndContinueBarrier({
+        scope: { kind: "all" },
+        editorStore: overrides?.editorStore,
+        syncUnsavedFn: overrides?.syncUnsavedFn,
+        syncAfterProceed: false,
+        onBeforeFocusFailure: async () => {
+          set({ exitSaving: false, exitPrompt: null });
+          await cancelHost().catch(() => {});
+        },
+        onBeforeProceed: () => {
+          set({ exitSaving: false });
+        },
+        onProceed: () =>
+          get().confirmExit({
+            confirmHostExitFn: overrides?.confirmHostExitFn,
+          }),
+      });
 
-    if (!batchOutcome.ok) {
-      return {
-        ok: false,
-        aborted: true,
-        failedTab: batchOutcome.failedTab,
-        outcome: batchOutcome.outcome,
-      };
+      if (barrierOutcome.status === "aborted") {
+        return {
+          ok: false,
+          aborted: true,
+          failedTab: barrierOutcome.failedTab,
+          outcome: barrierOutcome.outcome,
+        };
+      }
+
+      return { ok: true };
+    } finally {
+      if (get().exitSaving) {
+        set({ exitSaving: false });
+      }
     }
-
-    set({ exitSaving: false });
-    await get().confirmExit({
-      confirmHostExitFn: overrides?.confirmHostExitFn,
-    });
-    return { ok: true };
   },
 
   // Discards all unsaved editor buffers across every workspace, clears host barrier state, and confirms desktop exit.
   discardUnsavedAndExit: async (overrides) => {
     if (get().exitSettling || get().exitSaving) return;
-    const editorStore = overrides?.editorStore ?? useWorkspaceFileEditorStore;
-    const syncUnsavedFn = overrides?.syncUnsavedFn ?? syncUnsavedBuffers;
-
-    editorStore.getState().discardAllDirtyTabs();
-    await syncUnsavedFn([]).catch(() => {});
-    await get().confirmExit({
-      confirmHostExitFn: overrides?.confirmHostExitFn,
+    await runDiscardAndContinueBarrier({
+      scope: { kind: "all" },
+      editorStore: overrides?.editorStore,
+      syncUnsavedFn: overrides?.syncUnsavedFn,
+      onProceed: () =>
+        get().confirmExit({
+          confirmHostExitFn: overrides?.confirmHostExitFn,
+        }),
     });
   },
 
@@ -241,3 +250,8 @@ export const useLifecycleStore = create<LifecycleState>((set, get) => ({
       };
     }),
 }));
+
+// Register the settling-lock releaser on module load so updater recovery never imports lifecycleStore directly.
+registerExitSettlingReleaser(() => {
+  useLifecycleStore.getState().clearExitSettling();
+});

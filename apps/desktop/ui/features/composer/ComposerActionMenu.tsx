@@ -6,13 +6,19 @@
 import { AtSign, Paperclip, Plus, Terminal } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/Button";
+import { ShortcutKbd } from "@/components/FormField";
+import {
+  AppDropdownMenuContent,
+  AppDropdownMenuItem,
+} from "@/components/Overlays";
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuGroup,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Separator } from "@/components/ui/separator";
 
 export interface ComposerActionMenuBodyProps {
   workspaceAvailable: boolean;
@@ -34,9 +40,6 @@ export function ComposerActionMenuBody({
 }: ComposerActionMenuBodyProps) {
   const { t } = useTranslation();
 
-  const itemClass =
-    "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-ui-control text-popover-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
-
   const renderActionRow = (
     testId: string,
     icon: ReactNode,
@@ -46,32 +49,34 @@ export function ComposerActionMenuBody({
   ) => {
     if (asMenuItems) {
       return (
-        <DropdownMenuItem
+        <AppDropdownMenuItem
           data-testid={testId}
           disabled={disabled}
           onClick={onClick}
-          className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-ui-control"
+          className="gap-2 px-2.5 py-1.5"
         >
           {icon}
           <span className="truncate">{label}</span>
-        </DropdownMenuItem>
+        </AppDropdownMenuItem>
       );
     }
     return (
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="sm"
         data-testid={testId}
         disabled={disabled}
         onClick={onClick}
-        className={itemClass}
+        className="w-full justify-start gap-2 rounded-md px-2.5 text-ui-control font-normal text-popover-foreground"
       >
         {icon}
         <span className="truncate">{label}</span>
-      </button>
+      </Button>
     );
   };
 
-  return (
+  const actionRows = (
     <>
       {renderActionRow(
         "composer-plus-add-attachments",
@@ -93,25 +98,31 @@ export function ComposerActionMenuBody({
         onInsertSlash,
       )}
       {extraItems}
+    </>
+  );
+
+  return (
+    <>
+      {asMenuItems ? (
+        <DropdownMenuGroup>{actionRows}</DropdownMenuGroup>
+      ) : (
+        actionRows
+      )}
       {asMenuItems ? (
         <DropdownMenuSeparator className="my-1 bg-border-subtle" />
       ) : (
-        <div className="my-1 h-px bg-border-subtle" />
+        <Separator className="my-1 bg-border-subtle" />
       )}
       <div
         data-testid="composer-plus-shortcut-hints"
         className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2.5 py-1.5 text-ui-xs text-muted-foreground"
       >
         <span className="inline-flex shrink-0 items-center gap-1.5">
-          <kbd className="inline-flex size-4 items-center justify-center rounded-sm border border-border-subtle bg-surface font-mono text-ui-xs text-foreground">
-            @
-          </kbd>
+          <ShortcutKbd className="size-4 p-0 text-foreground">@</ShortcutKbd>
           <span>{t("composer.plusHintMention")}</span>
         </span>
         <span className="inline-flex shrink-0 items-center gap-1.5">
-          <kbd className="inline-flex size-4 items-center justify-center rounded-sm border border-border-subtle bg-surface font-mono text-ui-xs text-foreground">
-            /
-          </kbd>
+          <ShortcutKbd className="size-4 p-0 text-foreground">/</ShortcutKbd>
           <span>{t("composer.plusHintSlash")}</span>
         </span>
       </div>
@@ -146,24 +157,26 @@ export function ComposerActionMenu({
       <DropdownMenuTrigger
         disabled={disabled}
         render={
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon-sm"
             disabled={disabled}
             data-testid={triggerTestId}
             aria-label={t("composer.plusMenuLabel")}
             title={t("composer.plusMenuLabel")}
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+            className="shrink-0 text-muted-foreground hover:text-foreground"
           />
         }
       >
         <Plus className="size-4" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent
+      <AppDropdownMenuContent
         align="start"
         side="top"
         sideOffset={6}
         data-testid="composer-plus-menu-content"
-        className="w-60 rounded-lg border border-border bg-popover p-1 text-popover-foreground"
+        className="w-60"
       >
         <ComposerActionMenuBody
           asMenuItems
@@ -173,7 +186,7 @@ export function ComposerActionMenu({
           onInsertMention={onInsertMention}
           onInsertSlash={onInsertSlash}
         />
-      </DropdownMenuContent>
+      </AppDropdownMenuContent>
     </DropdownMenu>
   );
 }

@@ -74,6 +74,8 @@ describe("TitleBarHelpMenu", () => {
       ),
     );
 
+    expect(zhHtml).toContain('data-slot="dropdown-menu-group"');
+    expect(zhHtml).toContain('role="group"');
     expect(zhHtml).toContain('data-testid="help-menu-install-guide"');
     expect(zhHtml).toContain("安装与预览指南");
     expect(zhHtml).toContain('data-testid="help-menu-report-bug"');

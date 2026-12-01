@@ -7,15 +7,9 @@ import type { BatchThreadDeletePreview } from "@pamu/contracts";
 import { Info, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Button } from "@/components/Button";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { StatusAlert } from "@/components/StatusAlert";
 import { Spinner } from "@/components/ui/spinner";
 import { extractErrorMessage } from "@/lib/utils";
 import { useModalScope } from "@/state";
@@ -105,77 +99,28 @@ export function BatchThreadDeleteDialog({
   const sessionCount = preview?.threadCount ?? target?.threadIds.length ?? 0;
 
   return (
-    <Dialog open={target !== null} onOpenChange={handleOpenChange}>
-      <DialogContent
-        showCloseButton={!deleting}
-        className="rounded-2xl sm:max-w-md"
-      >
-        <DialogHeader>
-          <div className="flex items-center gap-2.5">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-destructive bg-destructive-surface text-destructive">
-              <Trash2 className="size-4" />
-            </div>
-            <DialogTitle className="text-ui-xl font-semibold text-foreground">
-              {t("batchDeleteDialog.title")}
-            </DialogTitle>
-          </div>
-          <DialogDescription className="text-ui-sm text-muted-foreground">
-            {t("batchDeleteDialog.description")}
-          </DialogDescription>
-        </DialogHeader>
-
-        {target && (
-          <div className="flex flex-col gap-3 py-1">
-            <div className="flex flex-col gap-1.5 rounded-xl border border-border-subtle bg-card px-3 py-2.5">
-              <span className="text-ui-control font-medium text-card-foreground">
-                {target.title}
-              </span>
-
-              {loadingPreview ? (
-                <div className="flex items-center gap-2 text-ui-sm text-muted-foreground">
-                  <Spinner className="size-3.5" />
-                  <span>{t("deleteThreadDialog.loading")}</span>
-                </div>
-              ) : previewError ? (
-                <p className="text-ui-sm text-destructive">{previewError}</p>
-              ) : preview ? (
-                <div className="flex flex-col gap-0.5 text-ui-sm text-muted-foreground">
-                  <span>
-                    {t("batchDeleteDialog.summaryCounts", {
-                      threads: sessionCount,
-                      turns: preview.totalLocalTurnCount,
-                    })}
-                  </span>
-                </div>
-              ) : null}
-            </div>
-
-            <div className="flex items-start gap-2.5 rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-muted-foreground">
-              <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-ui-control font-medium text-foreground">
-                  {t("deleteThreadDialog.nativeBoundaryTitle")}
-                </span>
-                <span className="text-ui-sm">
-                  {t("deleteThreadDialog.localOnlyDescription")}
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <DialogFooter className="gap-2">
+    <ConfirmDialog
+      open={target !== null}
+      onOpenChange={handleOpenChange}
+      locked={deleting}
+      tone="destructive"
+      icon={<Trash2 />}
+      contentClassName="sm:max-w-md"
+      title={t("batchDeleteDialog.title")}
+      description={t("batchDeleteDialog.description")}
+      footer={
+        <>
           <Button
             type="button"
             variant="outline"
             disabled={deleting}
             onClick={onClose}
-            className="text-ui-control"
           >
             {t("deleteThreadDialog.cancel")}
           </Button>
           <Button
             type="button"
+            variant="destructive"
             disabled={
               deleting ||
               loadingPreview ||
@@ -183,7 +128,6 @@ export function BatchThreadDeleteDialog({
               sessionCount === 0
             }
             onClick={() => void handleConfirm()}
-            className="bg-destructive text-ui-control text-destructive-foreground hover:bg-destructive-hover"
           >
             {deleting ? (
               <>
@@ -196,8 +140,44 @@ export function BatchThreadDeleteDialog({
               </span>
             )}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </>
+      }
+    >
+      {target && (
+        <div className="flex flex-col gap-3 py-1">
+          <div className="flex flex-col gap-1.5 rounded-xl border border-border-subtle bg-card px-3 py-2.5">
+            <span className="text-ui-control font-medium text-card-foreground">
+              {target.title}
+            </span>
+
+            {loadingPreview ? (
+              <div className="flex items-center gap-2 text-ui-sm text-muted-foreground">
+                <Spinner className="size-3.5" />
+                <span>{t("deleteThreadDialog.loading")}</span>
+              </div>
+            ) : previewError ? (
+              <p className="text-ui-sm text-destructive">{previewError}</p>
+            ) : preview ? (
+              <div className="flex flex-col gap-0.5 text-ui-sm text-muted-foreground">
+                <span>
+                  {t("batchDeleteDialog.summaryCounts", {
+                    threads: sessionCount,
+                    turns: preview.totalLocalTurnCount,
+                  })}
+                </span>
+              </div>
+            ) : null}
+          </div>
+
+          <StatusAlert
+            tone="neutral"
+            icon={<Info />}
+            title={t("deleteThreadDialog.nativeBoundaryTitle")}
+            description={t("deleteThreadDialog.localOnlyDescription")}
+            className="rounded-xl"
+          />
+        </div>
+      )}
+    </ConfirmDialog>
   );
 }

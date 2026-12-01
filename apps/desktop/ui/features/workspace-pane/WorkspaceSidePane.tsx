@@ -1,7 +1,7 @@
 /**
  * ZCode-style right sibling sheet shell hosting the top-level Files and Changes workbench tabs.
  * Renders as a sibling `rounded-xl border border-border-subtle bg-background` sheet beside `<main>`,
- * owns Win/Linux window caption buttons while open, and exposes clean slots for Tickets #52 and #53.
+ * owns Win/Linux window caption buttons while open, and uses SegmentedControl + EmptyState compositions.
  */
 
 import type { Workspace } from "@pamu/contracts";
@@ -14,9 +14,10 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Button } from "@/components/Button";
+import { EmptyState } from "@/components/EmptyState";
+import { SegmentedControl } from "@/components/SegmentedControl";
+import { StatusBadge } from "@/components/StatusBadge";
 import {
   Tooltip,
   TooltipContent,
@@ -24,7 +25,6 @@ import {
 } from "@/components/ui/tooltip";
 import { WindowControls } from "@/features/shell/WindowControls";
 import { formatShortcutKeys, getShortcutSpec } from "@/lib/shortcuts";
-import { cn } from "@/lib/utils";
 import { type SidePaneTab, useLayoutStore, useSettingsStore } from "@/state";
 
 const TOGGLE_SIDE_PANE_SPEC = getShortcutSpec("toggle-side-pane");
@@ -35,7 +35,7 @@ export interface WorkspaceSidePaneProps {
   changesSlot?: ReactNode;
 }
 
-// Placeholder empty body rendered for Files / Changes tabs before Tickets #52 and #53 mount their views.
+// Placeholder empty body rendered for Files / Changes tabs when no workspace or slot view is mounted.
 function SidePanePlaceholder({
   tab,
   workspace,
@@ -48,61 +48,55 @@ function SidePanePlaceholder({
 
   if (!workspace) {
     return (
-      <div
+      <EmptyState
+        compact
         data-testid="side-pane-empty-workspace"
-        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center"
-      >
-        <div className="flex size-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-muted-foreground">
-          <FolderOpen className="size-4" />
-        </div>
-        <p className="text-ui-control font-medium text-foreground">
-          {t("sidePane.noWorkspaceTitle")}
-        </p>
-        <p className="max-w-64 text-ui-sm text-muted-foreground">
-          {t("sidePane.noWorkspaceDescription")}
-        </p>
-      </div>
+        icon={<FolderOpen className="size-4" />}
+        title={t("sidePane.noWorkspaceTitle")}
+        description={t("sidePane.noWorkspaceDescription")}
+        className="min-h-0 flex-1"
+      />
     );
   }
 
   return (
-    <div
+    <EmptyState
+      compact
       data-testid={`side-pane-placeholder-${tab}`}
-      className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center"
-    >
-      <div className="flex size-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-muted-foreground">
-        <Icon className="size-4" />
-      </div>
-      <p className="text-ui-control font-medium text-foreground">
-        {tab === "files"
+      icon={<Icon className="size-4" />}
+      title={
+        tab === "files"
           ? t("sidePane.filesEmptyTitle")
-          : t("sidePane.changesEmptyTitle")}
-      </p>
-      <p className="max-w-72 text-ui-sm text-muted-foreground">
-        {tab === "files"
+          : t("sidePane.changesEmptyTitle")
+      }
+      description={
+        tab === "files"
           ? t("sidePane.filesEmptyDescription", { name: workspace.name })
-          : t("sidePane.changesEmptyDescription", { name: workspace.name })}
-      </p>
-      <Badge
-        variant="secondary"
-        title={workspace.path}
-        className="mt-1 h-6 max-w-full gap-1.5 rounded-md border border-border-subtle bg-surface px-2 text-ui-xs font-normal text-muted-foreground"
-      >
-        <span className="truncate">{workspace.name}</span>
-        {workspace.isGitRepo && workspace.gitBranch ? (
-          <>
-            <span className="text-subtle-foreground">/</span>
-            <GitBranch className="size-3 shrink-0" />
-            <span className="truncate font-mono">{workspace.gitBranch}</span>
-          </>
-        ) : (
-          <>
-            <span className="text-subtle-foreground">·</span>
-            <span className="shrink-0">{t("sidePane.plainFolderHint")}</span>
-          </>
-        )}
-      </Badge>
-    </div>
+          : t("sidePane.changesEmptyDescription", { name: workspace.name })
+      }
+      action={
+        <StatusBadge
+          tone="neutral"
+          title={workspace.path}
+          className="max-w-full gap-1.5 px-2 py-1 font-normal"
+        >
+          <span className="truncate">{workspace.name}</span>
+          {workspace.isGitRepo && workspace.gitBranch ? (
+            <>
+              <span className="text-subtle-foreground">/</span>
+              <GitBranch className="size-3 shrink-0" />
+              <span className="truncate font-mono">{workspace.gitBranch}</span>
+            </>
+          ) : (
+            <>
+              <span className="text-subtle-foreground">·</span>
+              <span className="shrink-0">{t("sidePane.plainFolderHint")}</span>
+            </>
+          )}
+        </StatusBadge>
+      }
+      className="min-h-0 flex-1"
+    />
   );
 }
 
@@ -123,14 +117,6 @@ export function WorkspaceSidePane({
     platform,
   ).join("+");
 
-  // Handles Base UI ToggleGroup array value updates while ignoring empty deselection.
-  const handleTabChange = (nextValues: string[]) => {
-    const next = nextValues[0];
-    if (next === "files" || next === "changes") {
-      setSidePaneTab(next);
-    }
-  };
-
   return (
     <aside
       data-testid="workspace-side-pane"
@@ -138,35 +124,26 @@ export function WorkspaceSidePane({
       className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-subtle bg-background text-foreground"
     >
       <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-3 select-none">
-        <ToggleGroup
-          value={[sidePaneTab]}
-          onValueChange={handleTabChange}
-          spacing={1}
-          className="rounded-lg border border-border-subtle bg-surface p-0.5"
-        >
-          <ToggleGroupItem
-            value="files"
-            data-testid="side-pane-tab-files"
-            className={cn(
-              "h-7 gap-1.5 rounded-md px-2.5 text-ui-control font-medium text-muted-foreground transition-colors hover:text-foreground",
-              sidePaneTab === "files" && "bg-selected text-foreground",
-            )}
-          >
-            <FolderTree className="size-3.5 shrink-0" />
-            <span>{t("sidePane.tabFiles")}</span>
-          </ToggleGroupItem>
-          <ToggleGroupItem
-            value="changes"
-            data-testid="side-pane-tab-changes"
-            className={cn(
-              "h-7 gap-1.5 rounded-md px-2.5 text-ui-control font-medium text-muted-foreground transition-colors hover:text-foreground",
-              sidePaneTab === "changes" && "bg-selected text-foreground",
-            )}
-          >
-            <GitCompareArrows className="size-3.5 shrink-0" />
-            <span>{t("sidePane.tabChanges")}</span>
-          </ToggleGroupItem>
-        </ToggleGroup>
+        <SegmentedControl<SidePaneTab>
+          value={sidePaneTab}
+          onValueChange={setSidePaneTab}
+          ariaLabel={t("titlebar.toggleSidePane")}
+          size="sm"
+          options={[
+            {
+              value: "files",
+              label: t("sidePane.tabFiles"),
+              icon: <FolderTree className="size-3.5 shrink-0" />,
+              testId: "side-pane-tab-files",
+            },
+            {
+              value: "changes",
+              label: t("sidePane.tabChanges"),
+              icon: <GitCompareArrows className="size-3.5 shrink-0" />,
+              testId: "side-pane-tab-changes",
+            },
+          ]}
+        />
 
         {/* Native Tauri drag region spans the right sibling sheet header gap. */}
         <div data-tauri-drag-region className="h-full min-w-4 flex-1" />
@@ -182,7 +159,7 @@ export function WorkspaceSidePane({
                   data-testid="side-pane-close"
                   aria-label={t("sidePane.close")}
                   onClick={() => setSidePaneOpen(false)}
-                  className="text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                  className="text-muted-foreground hover:text-foreground"
                 />
               }
             >

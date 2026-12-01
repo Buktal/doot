@@ -13,11 +13,8 @@ import type {
 import { ChevronDown, Cpu } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { AppPopoverContent } from "@/components/Overlays";
+import { Popover, PopoverTrigger } from "@/components/ui/popover";
 import {
   formatShortcutKeys,
   getShortcutSpec,
@@ -333,12 +330,12 @@ export function ModelPickerPopover({
         <ChevronDown className="size-3 shrink-0 text-subtle-foreground group-data-[composer-compact=true]/model:hidden" />
       </PopoverTrigger>
 
-      <PopoverContent
+      <AppPopoverContent
         align="end"
         side="top"
         sideOffset={6}
         data-testid="model-picker-popover"
-        className="w-auto rounded-xl border border-border bg-popover p-0 text-popover-foreground shadow-composer-soft"
+        className="w-auto p-0 shadow-composer-soft"
       >
         <ModelPickerContent
           providerLabel={providerLabel}
@@ -366,7 +363,7 @@ export function ModelPickerPopover({
               : undefined
           }
         />
-      </PopoverContent>
+      </AppPopoverContent>
     </Popover>
   );
 }
