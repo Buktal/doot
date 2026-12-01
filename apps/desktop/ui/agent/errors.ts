@@ -49,19 +49,16 @@ export function isCommandFailureCode(
   return typeof value === "string" && COMMAND_FAILURE_CODE_SET.has(value);
 }
 
-// Validates that an unknown rejection payload conforms to `CommandFailureEnvelope`.
+// Validates that an unknown rejection payload conforms to `CommandFailureEnvelope`,
+// whose host-assigned `errorId` is always present.
 export function isCommandFailureEnvelope(
   value: unknown,
 ): value is CommandFailureEnvelope {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
-  const validErrorId =
-    candidate.errorId === undefined ||
-    candidate.errorId === null ||
-    typeof candidate.errorId === "string";
   return (
     isCommandFailureCode(candidate.code) &&
-    validErrorId &&
+    typeof candidate.errorId === "string" &&
     typeof candidate.message === "string"
   );
 }

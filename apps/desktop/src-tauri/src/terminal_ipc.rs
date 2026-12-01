@@ -557,7 +557,7 @@ mod tests {
             )
             .expect_err("duplicate subscription ID must fail");
         assert_eq!(dup_err.code(), CommandFailureCode::SubscriptionConflict);
-        assert!(dup_err.envelope().error_id.is_some());
+        assert!(!dup_err.envelope().error_id.is_empty());
 
         // Ack routes exclusively to `sub_a`, leaving `sub_b` untouched.
         registry.ack(sub_a, 200);

@@ -27,9 +27,10 @@ export type CommandFailureCode = "unknown_provider" | "provider_instance_not_fou
 
 /**
  * Structured wire payload serialized by the desktop host for every rejected IPC command.
- * Carries a stable `CommandFailureCode`, optional `Pamu 错误编号` (`errorId`), and sanitized fallback text.
+ * Always carries a stable `CommandFailureCode`, the correlated `Pamu 错误编号` (`errorId`),
+ * and sanitized fallback text.
  */
-export type CommandFailureEnvelope = { code: CommandFailureCode, errorId: string | null, message: string, };
+export type CommandFailureEnvelope = { code: CommandFailureCode, errorId: string, message: string, };
 
 /**
  * Versioned desktop shell preferences stored in `settings.json` (schema v4).

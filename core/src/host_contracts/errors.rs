@@ -273,12 +273,13 @@ impl CommandFailureCode {
 }
 
 /// Structured wire payload serialized by the desktop host for every rejected IPC command.
-/// Carries a stable `CommandFailureCode`, optional `Pamu 错误编号` (`errorId`), and sanitized fallback text.
+/// Always carries a stable `CommandFailureCode`, the correlated `Pamu 错误编号` (`errorId`),
+/// and sanitized fallback text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = HOST_CONTRACTS_FILE)]
 pub struct CommandFailureEnvelope {
     pub code: CommandFailureCode,
-    pub error_id: Option<String>,
+    pub error_id: String,
     pub message: String,
 }

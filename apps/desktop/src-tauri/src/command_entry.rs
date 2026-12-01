@@ -124,7 +124,7 @@ impl HostCommandError {
     pub(crate) fn envelope(&self) -> CommandFailureEnvelope {
         CommandFailureEnvelope {
             code: self.code,
-            error_id: Some(self.error_id.to_string()),
+            error_id: self.error_id.to_string(),
             message: self.message.clone(),
         }
     }
@@ -324,7 +324,7 @@ mod tests {
 
             let decoded: CommandFailureEnvelope = serde_json::from_value(wire).unwrap();
             assert_eq!(decoded.code, CommandFailureCode::MainWindowRequired);
-            assert_eq!(decoded.error_id, Some(error.error_id().to_string()));
+            assert_eq!(decoded.error_id, error.error_id().to_string());
             assert_eq!(decoded.message, MAIN_WINDOW_REQUIRED_MESSAGE);
 
             let logged = find_logged_failure(error.error_id())

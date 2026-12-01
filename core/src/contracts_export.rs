@@ -584,7 +584,7 @@ fn host_contract_wire_formats_match_frontend_protocol() {
 
     let envelope = CommandFailureEnvelope {
         code: CommandFailureCode::GitWriteLeaseBusy,
-        error_id: Some("550e8400-e29b-41d4-a716-446655440000".into()),
+        error_id: "550e8400-e29b-41d4-a716-446655440000".into(),
         message: "当前工作区有正在执行的 Agent 写入轮次，暂不可执行 Git 写操作".into(),
     };
     let env_json = serde_json::to_value(&envelope).unwrap();
