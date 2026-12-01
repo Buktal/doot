@@ -42,7 +42,7 @@ export type DesktopSettings = { version: number, theme: ThemePreference, languag
  * Partial update sent by the UI when the user changes preferences or provider CLI overrides.
  * Only desktop shell fields are accepted; window geometry is tracked exclusively by the host.
  */
-export type DesktopSettingsPatch = { theme?: ThemePreference, language?: LanguagePreference, providerPath?: ProviderPathPatch, providerDefaults?: ProviderDefaultsPatch, defaultProvider?: string, defaultProviderInstanceId?: string, onboardingDismissed?: boolean, terminalShell?: string | null, autoCheckUpdates?: boolean, };
+export type DesktopSettingsPatch = { theme?: ThemePreference, language?: LanguagePreference, providerPath?: ProviderPathPatch, providerDefaults?: ProviderDefaultsPatch, defaultProviderInstanceId?: string, onboardingDismissed?: boolean, terminalShell?: string | null, autoCheckUpdates?: boolean, };
 
 /**
  * Read-only host diagnostics metadata surfaced in Settings and the About dialog.

@@ -224,17 +224,13 @@ export function applySettingsPatch(
       };
     }
   }
-  const nextDefaultRaw =
-    patch.defaultProviderInstanceId !== undefined
-      ? patch.defaultProviderInstanceId
-      : patch.defaultProvider;
   return {
     ...current,
     theme: patch.theme ?? current.theme,
     language: patch.language ?? current.language,
     defaultProviderInstanceId:
-      nextDefaultRaw !== undefined
-        ? nextDefaultRaw.trim() || null
+      patch.defaultProviderInstanceId !== undefined
+        ? patch.defaultProviderInstanceId.trim() || null
         : current.defaultProviderInstanceId,
     onboardingDismissed:
       patch.onboardingDismissed ?? current.onboardingDismissed,
