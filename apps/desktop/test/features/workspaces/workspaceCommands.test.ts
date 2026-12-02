@@ -54,6 +54,9 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
     id: "thread-1",
     workspaceId: "ws-1",
     workspace: "/repo/a",
+    worktreePath: null,
+    worktreeBranch: null,
+    executionRootAvailable: true,
     title: "Thread 1",
     titleLocked: false,
     provider: {

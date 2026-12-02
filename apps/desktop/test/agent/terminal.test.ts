@@ -65,6 +65,8 @@ describe("frontend terminal transport facade", () => {
           sessionRef.current = {
             terminalId: "term-1",
             workspaceId: input.workspaceId,
+            worktreePath: input.worktreePath ?? null,
+            executionRootKey: input.worktreePath ?? "",
             cwd: input.cwd ?? "/work/pamu",
             shell: input.shell ?? "/bin/zsh",
             label: input.label ?? "pamu",
@@ -274,6 +276,8 @@ describe("frontend terminal transport facade", () => {
           const info: TerminalSessionInfo = {
             terminalId: `term-${seqId}`,
             workspaceId: input.workspaceId,
+            worktreePath: input.worktreePath ?? null,
+            executionRootKey: input.worktreePath ?? "",
             cwd: input.cwd ?? "/work",
             shell: "/bin/sh",
             label: input.label ?? `term-${seqId}`,

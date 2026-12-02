@@ -322,16 +322,17 @@ describe("worktreeCreationModel", () => {
 
 describe("worktreeEvents", () => {
   test("dispatches pamu:open-manage-worktrees with workspaceId detail", () => {
-    let received: string | null = null;
+    const received: Array<string | null> = [];
     const listener = (event: Event) => {
-      received =
+      received.push(
         (event as CustomEvent<{ workspaceId?: string }>).detail?.workspaceId ??
-        null;
+          null,
+      );
     };
     globalThis.addEventListener(OPEN_MANAGE_WORKTREES_EVENT, listener);
     try {
       dispatchOpenManageWorktrees("ws-42");
-      expect(received).toBe("ws-42");
+      expect(received).toEqual(["ws-42"]);
     } finally {
       globalThis.removeEventListener(OPEN_MANAGE_WORKTREES_EVENT, listener);
     }

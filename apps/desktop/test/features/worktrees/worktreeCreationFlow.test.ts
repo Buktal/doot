@@ -82,15 +82,15 @@ afterEach(() => {
 describe("worktreeCreationFlow", () => {
   test("streams progress events, creates new-worktree thread, sends first turn, and selects thread", async () => {
     const progressChannel = createEventChannel<WorktreeCreationProgressEvent>();
-    let capturedCreateInput: CreateThreadInput | null = null;
-    let capturedSentPrompt: string | null = null;
+    const capturedCreateInputs: CreateThreadInput[] = [];
+    const capturedSentPrompts: string[] = [];
     const createdThread = makeThread();
 
     const restore = installTestTransports({
       agent: {
         onWorktreeCreationProgress: progressChannel.subscribe,
         createThread: async (input) => {
-          capturedCreateInput = input;
+          capturedCreateInputs.push(input);
           progressChannel.emit({
             record: {
               operationId: "op-1",
@@ -110,7 +110,7 @@ describe("worktreeCreationFlow", () => {
           return createdThread;
         },
         sendTurn: async (params) => {
-          capturedSentPrompt = params.prompt;
+          capturedSentPrompts.push(params.prompt);
         },
       },
       shell: {
@@ -145,7 +145,7 @@ describe("worktreeCreationFlow", () => {
       });
 
       expect(outcome.status).toBe("completed");
-      expect(capturedCreateInput?.worktreeStrategy).toEqual({
+      expect(capturedCreateInputs[0]?.worktreeStrategy).toEqual({
         mode: "new_worktree",
         operationId: "op-1",
         startRef: "main",
@@ -155,7 +155,7 @@ describe("worktreeCreationFlow", () => {
         "Preparing worktree (new branch 'feat/my-wt')\n",
       ]);
       expect(seenPhases).toEqual(["starting_session"]);
-      expect(capturedSentPrompt).toBe("Build worktree UI");
+      expect(capturedSentPrompts[0]).toBe("Build worktree UI");
       expect(useNavigationStore.getState().activeThreadId).toBe("thread-wt-1");
       // Subscription must be cleaned up after completion.
       expect(progressChannel.listenerCount()).toBe(0);
@@ -225,8 +225,8 @@ describe("worktreeCreationFlow", () => {
   });
 
   test("continues in main workspace root cleanly when recovering from failed worktree creation", async () => {
-    let capturedStrategy: unknown = null;
-    let sentThreadId: string | null = null;
+    const capturedStrategies: unknown[] = [];
+    const sentThreadIds: string[] = [];
     const mainThread = makeThread({
       id: "thread-main-1",
       worktreePath: null,
@@ -236,11 +236,11 @@ describe("worktreeCreationFlow", () => {
     const restore = installTestTransports({
       agent: {
         createThread: async (input) => {
-          capturedStrategy = input.worktreeStrategy;
+          capturedStrategies.push(input.worktreeStrategy);
           return mainThread;
         },
         sendTurn: async (params) => {
-          sentThreadId = params.threadId;
+          sentThreadIds.push(params.threadId);
         },
       },
       shell: {
@@ -266,8 +266,8 @@ describe("worktreeCreationFlow", () => {
       });
 
       expect(outcome.status).toBe("completed");
-      expect(capturedStrategy).toEqual({ mode: "workspace_root" });
-      expect(sentThreadId).toBe("thread-main-1");
+      expect(capturedStrategies[0]).toEqual({ mode: "workspace_root" });
+      expect(sentThreadIds[0]).toBe("thread-main-1");
       expect(useNavigationStore.getState().activeThreadId).toBe(
         "thread-main-1",
       );

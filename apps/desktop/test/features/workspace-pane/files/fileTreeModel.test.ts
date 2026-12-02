@@ -123,7 +123,11 @@ describe("fileTreeModel", () => {
   });
 
   test("prunes removed subdirectories when a parent directory refreshes", () => {
-    let state = createEmptyFileTreeState("ws-1");
+    let state = createEmptyFileTreeState({
+      workspaceId: "ws-1",
+      worktreePath: null,
+      rootKey: "ws-1::",
+    });
     state = markDirectoryLoading(state, "");
     state = applyDirectoryListing(state, {
       relativeDir: "",
@@ -176,7 +180,11 @@ describe("fileTreeModel", () => {
   });
 
   test("records and clears directory errors cleanly", () => {
-    let state = createEmptyFileTreeState("ws-1");
+    let state = createEmptyFileTreeState({
+      workspaceId: "ws-1",
+      worktreePath: null,
+      rootKey: "ws-1::",
+    });
     state = markDirectoryLoading(state, "src");
     state = applyDirectoryError(state, "src", "permission denied");
     expect(state.loadingDirs.has("src")).toBe(false);
@@ -240,7 +248,11 @@ describe("fileTreeModel", () => {
     };
 
     const loadOrder: string[] = [];
-    const initial = createEmptyFileTreeState("ws-1");
+    const initial = createEmptyFileTreeState({
+      workspaceId: "ws-1",
+      worktreePath: null,
+      rootKey: "ws-1::",
+    });
     const revealed = await revealPathInTreeState({
       state: initial,
       targetRelativePath: "apps/desktop/App.tsx",

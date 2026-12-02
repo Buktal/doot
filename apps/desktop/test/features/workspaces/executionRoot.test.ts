@@ -44,7 +44,7 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
     title: "Test thread",
     titleLocked: false,
     nativeSession: null,
-    permissionMode: "workspace_write",
+    permissionMode: "auto_edit",
     modelId: null,
     reasoningEffort: null,
     pinnedAt: null,

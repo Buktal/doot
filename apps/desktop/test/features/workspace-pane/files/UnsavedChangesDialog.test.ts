@@ -32,6 +32,9 @@ describe("UnsavedChangesDialogBody", () => {
     const prompt = {
       kind: "close_tab" as const,
       workspaceId: "ws-1",
+      worktreePath: null,
+      rootKey: "ws-1::",
+      executionRootKey: "",
       file: {
         workspaceId: "ws-1",
         workspaceName: "Pamu",

@@ -113,6 +113,8 @@ function makeStatusSnapshot(params: {
   const staged = params.staged ?? [];
   return {
     workspaceId: params.workspaceId,
+    worktreePath: null,
+    executionRootKey: "",
     summary: {
       available: true,
       reason: null,
@@ -577,6 +579,8 @@ describe("Step 14 Four-Category 8 MiB Capacity Boundary — Single-File Git Diff
     revisionTag = "rev2";
     await store.getState().handleGitChangedEvent({
       workspaceId: "ws-diff",
+      worktreePath: null,
+      executionRootKey: "",
       repoRoot: "/workspace/repo",
       currentBranch: "main",
       detachedHead: false,

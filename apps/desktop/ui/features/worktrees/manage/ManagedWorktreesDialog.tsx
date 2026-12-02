@@ -35,8 +35,7 @@ import { RemoveWorktreeConfirmDialog } from "./RemoveWorktreeConfirmDialog";
 import { WorktreeManageRow } from "./WorktreeManageRow";
 import {
   dispatchStartThreadInWorktree,
-  OPEN_MANAGE_WORKTREES_EVENT,
-  type OpenManageWorktreesEventDetail,
+  subscribeOpenManageWorktrees,
 } from "./worktreeManageModel";
 
 export interface ManagedWorktreesDialogBodyProps {
@@ -236,22 +235,9 @@ export function ManagedWorktreesDialog() {
 
   // Listens for the cross-feature `pamu:open-manage-worktrees` custom event dispatched by TitleBar popover.
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const handleOpenEvent = (event: Event) => {
-      const detail = (event as CustomEvent<OpenManageWorktreesEventDetail>)
-        .detail;
-      if (
-        detail &&
-        typeof detail.workspaceId === "string" &&
-        detail.workspaceId
-      ) {
-        void openDialog(detail.workspaceId);
-      }
-    };
-    window.addEventListener(OPEN_MANAGE_WORKTREES_EVENT, handleOpenEvent);
-    return () => {
-      window.removeEventListener(OPEN_MANAGE_WORKTREES_EVENT, handleOpenEvent);
-    };
+    return subscribeOpenManageWorktrees((targetWorkspaceId) => {
+      void openDialog(targetWorkspaceId);
+    });
   }, [openDialog]);
 
   const workspace = workspaces.find((item) => item.id === workspaceId) ?? null;

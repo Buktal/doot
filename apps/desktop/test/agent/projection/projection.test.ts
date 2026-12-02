@@ -42,6 +42,9 @@ function makeSnapshot(
       id: threadId,
       workspaceId: "ws-1",
       workspace: "D:\\Project\\Pamu",
+      worktreePath: null,
+      worktreeBranch: null,
+      executionRootAvailable: true,
       provider: {
         provider: "claude",
         instanceId: "claude",

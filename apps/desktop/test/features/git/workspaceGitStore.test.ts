@@ -81,6 +81,8 @@ function buildGitSnapshot(
   const staged = options?.staged ?? [];
   return {
     workspaceId,
+    worktreePath: null,
+    executionRootKey: "",
     summary: {
       available: true,
       reason: null,
@@ -211,6 +213,8 @@ describe("workspaceGitStore", () => {
 
     const snapshot: GitStatusSnapshot = {
       workspaceId: "ws-1",
+      worktreePath: null,
+      executionRootKey: "",
       summary: {
         available: true,
         reason: null,
@@ -285,6 +289,8 @@ describe("workspaceGitStore", () => {
     const revisionBefore = store.getState().revision;
     await store.getState().handleGitChangedEvent({
       workspaceId: "ws-1",
+      worktreePath: null,
+      executionRootKey: "",
       repoRoot: "/repo",
       currentBranch: "main",
       detachedHead: false,
@@ -300,6 +306,8 @@ describe("workspaceGitStore", () => {
     );
     const snapshot: GitStatusSnapshot = {
       workspaceId: "ws-lru",
+      worktreePath: null,
+      executionRootKey: "",
       summary: {
         available: true,
         reason: null,

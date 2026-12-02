@@ -22,6 +22,8 @@ function makeSnapshot(
 ): GitStatusSnapshot {
   return {
     workspaceId,
+    worktreePath: null,
+    executionRootKey: "",
     summary: {
       available: true,
       reason: null,
@@ -135,6 +137,8 @@ describe("createWorkspaceGitSyncController", () => {
     // Events for another workspace are ignored.
     handlers.gitEvent?.({
       workspaceId: "ws-other",
+      worktreePath: null,
+      executionRootKey: "",
       repoRoot: "/tmp/other",
       currentBranch: "main",
       detachedHead: false,
@@ -148,6 +152,8 @@ describe("createWorkspaceGitSyncController", () => {
     leaseBusy = true;
     handlers.gitEvent?.({
       workspaceId: "ws-sync",
+      worktreePath: null,
+      executionRootKey: "",
       repoRoot: "/tmp/sync-repo",
       currentBranch: "main",
       detachedHead: false,

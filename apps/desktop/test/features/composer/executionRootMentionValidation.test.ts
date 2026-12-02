@@ -109,7 +109,7 @@ describe("ExecutionRoot composer @ reference & drop forwarding", () => {
       worktreePath: "/wt/a/pamu",
       execution: {
         instanceId: "claude",
-        permissionMode: "workspace_write",
+        permissionMode: "auto_edit",
         modelId: null,
         reasoningEffort: null,
       },

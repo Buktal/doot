@@ -70,11 +70,15 @@ describe("expanded-directory watcher transport & composer bridge", () => {
 
     dirChannel.emit({
       workspaceId: "ws-1",
+      worktreePath: null,
+      executionRootKey: "",
       relativeDirs: ["src"],
     });
     expect(received).toEqual([
       {
         workspaceId: "ws-1",
+        worktreePath: null,
+        executionRootKey: "",
         relativeDirs: ["src"],
       },
     ]);

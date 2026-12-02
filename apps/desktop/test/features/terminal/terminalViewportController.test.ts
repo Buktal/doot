@@ -110,6 +110,8 @@ function makeSession(
   return {
     terminalId: "term-1",
     workspaceId: "ws-1",
+    worktreePath: null,
+    executionRootKey: "",
     cwd: "/workspace/pamu",
     shell: "pwsh.exe",
     label: "Pamu",

@@ -467,7 +467,7 @@ describe("ExecutionRoot editor & unsaved-guard isolation", () => {
       title: id,
       titleLocked: false,
       nativeSession: null,
-      permissionMode: "workspace_write",
+      permissionMode: "auto_edit",
       modelId: null,
       reasoningEffort: null,
       pinnedAt: null,

@@ -34,10 +34,23 @@ export interface ForceConfirmationInput {
   serverRequiresForce?: boolean;
 }
 
+// Resolves the default event target (`window` in WebViews, `globalThis` when EventTarget-capable).
+function getDefaultEventTarget(): EventTarget | null {
+  if (typeof window !== "undefined") return window;
+  if (
+    typeof globalThis !== "undefined" &&
+    typeof globalThis.addEventListener === "function" &&
+    typeof globalThis.dispatchEvent === "function"
+  ) {
+    return globalThis;
+  }
+  return null;
+}
+
 // Dispatches `pamu:open-manage-worktrees` to open the Managed Worktrees dialog for `workspaceId`.
 export function dispatchOpenManageWorktrees(
   workspaceId: string,
-  target: EventTarget | null = typeof window !== "undefined" ? window : null,
+  target: EventTarget | null = getDefaultEventTarget(),
 ): void {
   if (!target) return;
   target.dispatchEvent(
@@ -48,11 +61,33 @@ export function dispatchOpenManageWorktrees(
   );
 }
 
+// Subscribes to `pamu:open-manage-worktrees` events and invokes `onOpen` with each non-empty workspace ID.
+export function subscribeOpenManageWorktrees(
+  onOpen: (workspaceId: string) => void,
+  target: EventTarget | null = getDefaultEventTarget(),
+): () => void {
+  if (!target) return () => {};
+  const handleEvent = (event: Event) => {
+    const detail = (
+      event as CustomEvent<Partial<OpenManageWorktreesEventDetail>>
+    ).detail;
+    const workspaceId =
+      typeof detail?.workspaceId === "string" ? detail.workspaceId.trim() : "";
+    if (workspaceId) {
+      onOpen(workspaceId);
+    }
+  };
+  target.addEventListener(OPEN_MANAGE_WORKTREES_EVENT, handleEvent);
+  return () => {
+    target.removeEventListener(OPEN_MANAGE_WORKTREES_EVENT, handleEvent);
+  };
+}
+
 // Dispatches `pamu:start-thread-in-worktree` so the Home composer pre-selects `existing_worktree`.
 export function dispatchStartThreadInWorktree(
   workspaceId: string,
   worktreePath: string,
-  target: EventTarget | null = typeof window !== "undefined" ? window : null,
+  target: EventTarget | null = getDefaultEventTarget(),
 ): void {
   if (!target) return;
   target.dispatchEvent(

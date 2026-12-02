@@ -99,6 +99,8 @@ function createFakeTerminalBackend(): FakeTerminalBackend {
         const session: TerminalSessionInfo = {
           terminalId: id,
           workspaceId: input.workspaceId,
+          worktreePath: input.worktreePath ?? null,
+          executionRootKey: input.worktreePath ?? "",
           cwd: `/workspaces/${input.workspaceId}`,
           shell: input.shell ?? "pwsh.exe",
           label: input.label ?? input.workspaceId,
