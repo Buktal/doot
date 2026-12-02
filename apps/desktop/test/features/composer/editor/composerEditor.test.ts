@@ -41,8 +41,8 @@ import {
   $getComposerPromptMarkdown,
   WorkspaceReferenceNode,
 } from "@/features/composer/editor/WorkspaceReferenceNode";
+import { deriveThreadActivity } from "@/features/threads/submission/threadActivityModel";
 import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
-import { deriveThreadActivity } from "@/features/threads/threadActivityModel";
 import {
   buildTimelineRows,
   findTimelineMatches,

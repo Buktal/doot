@@ -7,7 +7,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import { Dialog } from "@/components/ui/dialog";
-import { UnsavedChangesDialogBody } from "@/features/workspace-pane/files/UnsavedChangesDialog";
+import { UnsavedChangesDialogBody } from "@/features/workspace-pane/unsaved-guard/UnsavedChangesDialog";
 import i18n from "@/i18n";
 
 // Renders a React element under I18nextProvider and Dialog root in the target locale.

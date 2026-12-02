@@ -17,11 +17,11 @@ import { CommandFailure } from "@/agent/errors";
 import {
   MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE,
   MAX_OPEN_FILE_TABS_PER_WORKSPACE,
-} from "@/features/workspace-pane/files/fileEditorModel";
+} from "@/features/workspace-pane/file-editor/fileEditorModel";
 import {
   createWorkspaceFileEditorStore,
   type WorkspaceFileEditorTransport,
-} from "@/features/workspace-pane/files/fileEditorStore";
+} from "@/features/workspace-pane/file-editor/fileEditorStore";
 
 function createDeferred<T>() {
   let resolve!: (value: T) => void;

@@ -16,7 +16,7 @@ import type {
 import {
   createGitWorkflowStore,
   type GitWorkflowTransport,
-} from "@/features/git/gitWorkflowStore";
+} from "@/features/git/workflow/gitWorkflowStore";
 import {
   createWorkspaceGitStore,
   type WorkspaceGitTransport,

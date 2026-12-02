@@ -11,11 +11,11 @@ import { Button } from "@/components/Button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/state";
-import { ProviderStatusInstallSection } from "./ProviderStatusInstallSection";
-import { resolveAccentDotClass } from "./providerCatalog";
-import { readinessBadgeSpec } from "./providerReadiness";
-import { useProviderInstaller } from "./useProviderInstaller";
-import { useProviderInstances } from "./useProviderInstances";
+import { resolveAccentDotClass } from "./providerDrivers";
+import { ProviderStatusInstallSection } from "./status/ProviderStatusInstallSection";
+import { readinessBadgeSpec } from "./status/providerReadiness";
+import { useProviderInstaller } from "./status/useProviderInstaller";
+import { useProviderInstances } from "./status/useProviderInstances";
 
 // Centered first-launch onboarding canvas covering all 5 built-in Coding Agents with one-click install.
 export function OnboardingView() {

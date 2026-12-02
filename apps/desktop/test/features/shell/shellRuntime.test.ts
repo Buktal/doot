@@ -4,19 +4,19 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import type { RuntimeExitSummary } from "@pamu/contracts";
-import { gitWorkflowStore } from "@/features/git/gitWorkflowStore";
-import { useLifecycleStore } from "@/features/shell/lifecycleStore";
+import { gitWorkflowStore } from "@/features/git/workflow/gitWorkflowStore";
+import { useLifecycleStore } from "@/features/shell/lifecycle/lifecycleStore";
 import {
   registerGlobalShellShortcuts,
   registerShellModalPredicates,
   subscribeHostMenuActions,
-} from "@/features/shell/shellRuntime";
+} from "@/features/shell/lifecycle/shellRuntime";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import {
   resetUpdaterStoreForTesting,
   useUpdaterStore,
 } from "@/features/updater/updaterStore";
-import { useUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
+import { useUnsavedGuardStore } from "@/features/workspace-pane/unsaved-guard/unsavedGuardStore";
 import { createShortcutRegistry } from "@/lib/shortcuts";
 import {
   isBlockingModalOpen,

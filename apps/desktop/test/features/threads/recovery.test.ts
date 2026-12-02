@@ -7,7 +7,7 @@ import { isRuntimeExitSummary } from "@/agent/shell";
 import {
   MAX_DISMISSED_RECOVERY_IDS,
   useLifecycleStore,
-} from "@/features/shell/lifecycleStore";
+} from "@/features/shell/lifecycle/lifecycleStore";
 import {
   findPendingThreadRecovery,
   INTERRUPTED_BY_EXIT_REASON,
@@ -16,7 +16,7 @@ import {
   INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
   interruptedReasonKey,
   RESTART_CONTINUATION_PROMPT,
-} from "@/features/threads/recoveryModel";
+} from "@/features/threads/submission/recoveryModel";
 
 // Builds a Turn fixture with Step 10 defaults for recovery tests.
 function makeTurn(overrides: Partial<Turn> = {}): Turn {

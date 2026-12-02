@@ -15,12 +15,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import { exportDiagnosticBundle, previewDiagnosticBundle } from "@/agent/shell";
 import { filterSettingsNavItems } from "@/features/settings/SettingsSidebar";
-import { DiagnosticBundleDialogBody } from "@/features/shell/DiagnosticBundleDialog";
+import { DiagnosticBundleDialogBody } from "@/features/shell/diagnostics/DiagnosticBundleDialog";
 import {
   countTotalRedactions,
   createDiagnosticBundleController,
   type DiagnosticBundleDialogState,
-} from "@/features/shell/diagnosticBundleModel";
+} from "@/features/shell/diagnostics/diagnosticBundleModel";
 import i18n from "@/i18n";
 import { useDialogStore } from "@/state";
 import {

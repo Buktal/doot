@@ -28,8 +28,11 @@ import {
   buildCombinedChangedFiles,
   isGitWorkflowAvailable,
   resolveGitBranchLabel,
-} from "./gitWorkflowModel";
-import { gitWorkflowStore, useGitWorkflowStore } from "./gitWorkflowStore";
+} from "./workflow/gitWorkflowModel";
+import {
+  gitWorkflowStore,
+  useGitWorkflowStore,
+} from "./workflow/gitWorkflowStore";
 import { useWorkspaceGitStore, workspaceGitStore } from "./workspaceGitStore";
 import { useWriteLeaseBusy } from "./writeLeaseStore";
 

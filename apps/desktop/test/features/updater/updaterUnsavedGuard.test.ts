@@ -28,7 +28,7 @@ import {
 import {
   createWorkspaceFileEditorStore,
   useWorkspaceFileEditorStore,
-} from "@/features/workspace-pane/files/fileEditorStore";
+} from "@/features/workspace-pane/file-editor/fileEditorStore";
 import i18n from "@/i18n";
 import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 import {

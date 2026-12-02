@@ -3,7 +3,7 @@
  * Kept React-free so workspace grouping, sorting, and option derivation stay directly unit-testable.
  */
 import type { ArchivedThreadSort, Thread, Workspace } from "@pamu/contracts";
-import { extractPathBasename } from "@/features/workspaces/workspacePath";
+import { extractPathBasename } from "@/features/workspaces";
 
 export interface ArchiveWorkspaceGroup {
   key: string;

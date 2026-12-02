@@ -9,8 +9,8 @@ import "@/i18n";
 import type { Thread, Workspace } from "@pamu/contracts";
 import { QueryClient } from "@tanstack/react-query";
 import { threadSubmitRegistry } from "@/features/threads";
-import { useWorkspaceFileEditorStore } from "@/features/workspace-pane/files/fileEditorStore";
-import { useUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
+import { useWorkspaceFileEditorStore } from "@/features/workspace-pane/file-editor/fileEditorStore";
+import { useUnsavedGuardStore } from "@/features/workspace-pane/unsaved-guard/unsavedGuardStore";
 import {
   ARCHIVED_THREADS_QUERY_KEY,
   archiveWorkspaceThread,

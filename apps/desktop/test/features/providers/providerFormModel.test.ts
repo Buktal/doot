@@ -5,7 +5,6 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { ProviderInstanceConfig } from "@pamu/contracts";
-import { MAX_PROVIDER_INSTANCES } from "@/features/providers/providerCatalog";
 import {
   compileCreateInstanceInput,
   compileEnvVarPatches,
@@ -13,7 +12,8 @@ import {
   compileUpdateInstanceInput,
   createInstanceFormDraft,
   validateAddInstanceDraft,
-} from "@/features/providers/providerFormModel";
+} from "@/features/providers/config/providerFormModel";
+import { MAX_PROVIDER_INSTANCES } from "@/features/providers/providerDrivers";
 
 describe("SecretFieldPatch zero-plaintext-echo invariant", () => {
   test("never echoes stored secret refs into form values and compiles keep/set/clear cleanly", () => {

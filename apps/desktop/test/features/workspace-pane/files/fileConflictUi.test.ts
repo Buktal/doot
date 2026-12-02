@@ -16,10 +16,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { FileTabConflictState } from "@/features/workspace-pane/files/fileEditorModel";
-import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/files/fileEditorStore";
-import { WorkspaceFileConflictBanner } from "@/features/workspace-pane/files/WorkspaceFileConflictBanner";
-import { WorkspaceFilePathChangedBanner } from "@/features/workspace-pane/files/WorkspaceFilePathChangedBanner";
+import type { FileTabConflictState } from "@/features/workspace-pane/file-editor/fileEditorModel";
+import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/file-editor/fileEditorStore";
+import { WorkspaceFileConflictBanner } from "@/features/workspace-pane/unsaved-guard/WorkspaceFileConflictBanner";
+import { WorkspaceFilePathChangedBanner } from "@/features/workspace-pane/unsaved-guard/WorkspaceFilePathChangedBanner";
 import i18n from "@/i18n";
 
 // Shim Vite's `?worker` query import so Bun SSR tests can mount the real `<CodeView>` pipeline.
@@ -28,13 +28,13 @@ mock.module("@pierre/diffs/worker/worker.js?worker", () => ({
 }));
 
 const { WorkspaceFileConflictDiffView } = await import(
-  "@/features/workspace-pane/files/WorkspaceFileConflictDiffView"
+  "@/features/workspace-pane/unsaved-guard/WorkspaceFileConflictDiffView"
 );
 const { WorkspaceFilePreviewBody } = await import(
-  "@/features/workspace-pane/files/WorkspaceFilePreviewBody"
+  "@/features/workspace-pane/file-preview/WorkspaceFilePreviewBody"
 );
 const { WorkspaceFilePreviewPane } = await import(
-  "@/features/workspace-pane/files/WorkspaceFilePreviewPane"
+  "@/features/workspace-pane/file-preview/WorkspaceFilePreviewPane"
 );
 
 const TEST_WORKSPACE: Workspace = {

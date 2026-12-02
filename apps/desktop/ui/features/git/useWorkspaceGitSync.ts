@@ -9,12 +9,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import type { StoreApi } from "zustand/vanilla";
 import { onGitChanged, watchWorkspaceGit } from "@/agent/client";
-import { WORKSPACES_QUERY_KEY } from "@/features/workspaces/useWorkspaces";
+import type { GitFileStatusKind } from "@/features/workspaces";
 import {
   createWorkspaceExternalChangeSubscription,
+  WORKSPACES_QUERY_KEY,
   type WorkspaceExternalSignalSources,
-} from "@/features/workspaces/workspaceExternalChange";
-import type { GitFileStatusKind } from "@/features/workspaces/workspacePath";
+} from "@/features/workspaces";
 import { projectGitStatusByPath } from "./gitModel";
 import {
   useWorkspaceGitStore,

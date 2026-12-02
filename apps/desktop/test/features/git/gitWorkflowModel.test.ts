@@ -24,7 +24,7 @@ import {
   resolveBranchMutationErrorKey,
   resolveDefaultIncludeUnstaged,
   resolveGitBranchLabel,
-} from "@/features/git/gitWorkflowModel";
+} from "@/features/git/workflow/gitWorkflowModel";
 
 // Creates a customizable GitStatusSummary fixture for domain unit tests.
 function makeSummary(

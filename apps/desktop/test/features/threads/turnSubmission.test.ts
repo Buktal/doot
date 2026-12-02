@@ -16,11 +16,11 @@ import {
   submitRecoveryContinuation,
   submitRetryTurn,
   type TurnExecutionSettings,
-} from "@/features/threads/turnSubmission";
+} from "@/features/threads/submission/turnSubmission";
 import {
   TurnSubmitGuard,
   threadSubmitRegistry,
-} from "@/features/threads/turnSubmitGuard";
+} from "@/features/threads/submission/turnSubmitGuard";
 import { useDraftStore } from "@/state";
 import { resetAppStateForTests } from "../../support/resetAppState";
 

@@ -21,8 +21,7 @@ import {
   moveLiteralArg,
   removeLiteralArg,
   updateLiteralArg,
-} from "@/features/providers/AcpCommandArgsEditor";
-import { AddProviderInstanceDialogBody } from "@/features/providers/AddProviderInstanceDialog";
+} from "@/features/providers/config/AcpCommandArgsEditor";
 import {
   buildDriverConfigFromDraft,
   compileCreateInstanceInput,
@@ -34,17 +33,10 @@ import {
   getDriverExecutableField,
   validateAddInstanceDraft,
   validateEditInstanceDraft,
-} from "@/features/providers/driverFieldSchema";
-import { ProviderConfigForm } from "@/features/providers/ProviderConfigForm";
-import { ProviderDriverFields } from "@/features/providers/ProviderDriverFields";
-import { ProviderEnvVarsEditor } from "@/features/providers/ProviderEnvVarsEditor";
-import { DEFAULT_DRIVER_CAPABILITIES } from "@/features/providers/providerCapabilitiesModel";
-import {
-  ALL_DRIVER_IDS,
-  createDefaultDriverConfig,
-  PROVIDER_DRIVER_CATALOG,
-} from "@/features/providers/providerCatalog";
-import { deriveProviderReadiness } from "@/features/providers/providerReadiness";
+} from "@/features/providers/config/driverFieldSchema";
+import { ProviderConfigForm } from "@/features/providers/config/ProviderConfigForm";
+import { ProviderDriverFields } from "@/features/providers/config/ProviderDriverFields";
+import { ProviderEnvVarsEditor } from "@/features/providers/config/ProviderEnvVarsEditor";
 import {
   beginReplaceSecret,
   cancelSecretEdit,
@@ -53,8 +45,16 @@ import {
   markClearSecret,
   SecretField,
   updateSecretInputValue,
-} from "@/features/providers/SecretField";
-import type { ProviderInstanceState } from "@/features/providers/useProviderInstances";
+} from "@/features/providers/config/SecretField";
+import { AddProviderInstanceDialogBody } from "@/features/providers/dialogs/AddProviderInstanceDialog";
+import {
+  ALL_DRIVER_IDS,
+  createDefaultDriverConfig,
+  PROVIDER_DRIVER_CATALOG,
+} from "@/features/providers/providerDrivers";
+import { DEFAULT_DRIVER_CAPABILITIES } from "@/features/providers/status/providerCapabilitiesModel";
+import { deriveProviderReadiness } from "@/features/providers/status/providerReadiness";
+import type { ProviderInstanceState } from "@/features/providers/status/useProviderInstances";
 
 // Builds a minimal ProviderInstanceState fixture for deterministic form SSR tests.
 function makeInstanceState(

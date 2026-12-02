@@ -26,11 +26,11 @@ import {
   releaseExitSettlingLock,
   runDiscardAndContinueBarrier,
   runSaveAndContinueBarrier,
-} from "@/features/shell/continuationBarrier";
+} from "@/features/shell/lifecycle";
 import {
   useWorkspaceFileEditorStore,
   type WorkspaceFileEditorStoreState,
-} from "@/features/workspace-pane/files/fileEditorStore";
+} from "@/features/workspace-pane/file-editor";
 import { extractErrorMessage } from "@/lib/utils";
 import { isUpdateDialogLocked } from "./updaterFormat";
 

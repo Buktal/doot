@@ -16,18 +16,18 @@ import { ToggleSwitch } from "@/components/ToggleSwitch";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useNavigationStore } from "@/state";
-import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
-import { DeleteProviderInstanceDialog } from "./DeleteProviderInstanceDialog";
+import { AddProviderInstanceDialog } from "./dialogs/AddProviderInstanceDialog";
+import { DeleteProviderInstanceDialog } from "./dialogs/DeleteProviderInstanceDialog";
 import { ProviderDetailSection } from "./ProviderDetailSection";
 import {
   MAX_PROVIDER_INSTANCES,
   resolveAccentDotClass,
-} from "./providerCatalog";
-import { readinessBadgeSpec } from "./providerReadiness";
+} from "./providerDrivers";
+import { readinessBadgeSpec } from "./status/providerReadiness";
 import {
   type ProviderInstanceState,
   useProviderInstances,
-} from "./useProviderInstances";
+} from "./status/useProviderInstances";
 
 export interface ProviderSetupPanelProps {
   addDialogOpen?: boolean;

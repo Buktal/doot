@@ -36,7 +36,7 @@ import {
   HOME_ATTACHMENT_SCOPE,
   useComposerAttachmentStore,
 } from "@/features/composer/attachments/composerAttachmentStore";
-import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
+import { getDefaultDriverCapabilities } from "@/features/providers/status/providerCapabilitiesModel";
 import { UserMessageRow } from "@/features/threads/turn/TurnMessageRows";
 import { MAX_CACHED_THREADS } from "@/lib/utils";
 import {

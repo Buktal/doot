@@ -36,19 +36,7 @@ import {
   subscribeProviderAuthChanged,
 } from "@/agent/shell";
 import type { ShellTransport } from "@/agent/transport";
-import { AddProviderInstanceDialogBody } from "@/features/providers/AddProviderInstanceDialog";
-import { DeleteProviderInstanceDialogBody } from "@/features/providers/DeleteProviderInstanceDialog";
-import { ProviderAuthSection } from "@/features/providers/ProviderAuthSection";
-import { ProviderCapabilityMatrix } from "@/features/providers/ProviderCapabilityMatrix";
-import { ProviderConfigForm } from "@/features/providers/ProviderConfigForm";
-import { ProviderSetupPanelView } from "@/features/providers/ProviderSetupPanel";
-import { ProviderStatusInstallSection } from "@/features/providers/ProviderStatusInstallSection";
-import { DEFAULT_DRIVER_CAPABILITIES } from "@/features/providers/providerCapabilitiesModel";
-import {
-  groupProviderInstances,
-  MAX_PROVIDER_INSTANCES,
-  PROVIDER_DRIVER_CATALOG,
-} from "@/features/providers/providerCatalog";
+import { ProviderConfigForm } from "@/features/providers/config/ProviderConfigForm";
 import {
   compileCreateInstanceInput,
   compileUpdateInstanceInput,
@@ -56,10 +44,22 @@ import {
   isInstanceDraftDirty,
   persistDraftBeforeAction,
   validateAddInstanceDraft,
-} from "@/features/providers/providerFormModel";
-import { deriveProviderReadiness } from "@/features/providers/providerReadiness";
-import { applyInstallProgressEvent } from "@/features/providers/useProviderInstaller";
-import type { ProviderInstanceState } from "@/features/providers/useProviderInstances";
+} from "@/features/providers/config/providerFormModel";
+import { AddProviderInstanceDialogBody } from "@/features/providers/dialogs/AddProviderInstanceDialog";
+import { DeleteProviderInstanceDialogBody } from "@/features/providers/dialogs/DeleteProviderInstanceDialog";
+import { ProviderSetupPanelView } from "@/features/providers/ProviderSetupPanel";
+import {
+  groupProviderInstances,
+  MAX_PROVIDER_INSTANCES,
+  PROVIDER_DRIVER_CATALOG,
+} from "@/features/providers/providerDrivers";
+import { ProviderAuthSection } from "@/features/providers/status/ProviderAuthSection";
+import { ProviderCapabilityMatrix } from "@/features/providers/status/ProviderCapabilityMatrix";
+import { ProviderStatusInstallSection } from "@/features/providers/status/ProviderStatusInstallSection";
+import { DEFAULT_DRIVER_CAPABILITIES } from "@/features/providers/status/providerCapabilitiesModel";
+import { deriveProviderReadiness } from "@/features/providers/status/providerReadiness";
+import { applyInstallProgressEvent } from "@/features/providers/status/useProviderInstaller";
+import type { ProviderInstanceState } from "@/features/providers/status/useProviderInstances";
 import { useNoticeStore, useSettingsStore } from "@/state";
 import { resetAppStateForTests } from "../../support/resetAppState";
 import {

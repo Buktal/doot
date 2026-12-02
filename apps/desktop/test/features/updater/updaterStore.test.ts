@@ -9,7 +9,7 @@ import {
   type DesktopUpdateState,
   type RuntimeExitSummary,
 } from "@pamu/contracts";
-import { useLifecycleStore } from "@/features/shell/lifecycleStore";
+import { useLifecycleStore } from "@/features/shell/lifecycle/lifecycleStore";
 import {
   formatDownloadBytes,
   formatDownloadProgressSummary,

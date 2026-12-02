@@ -17,7 +17,7 @@ import {
   MAX_OPEN_FILE_TABS_PER_WORKSPACE,
   measureUtf8ByteLength,
   parseFileSaveError,
-} from "@/features/workspace-pane/files/fileEditorModel";
+} from "@/features/workspace-pane/file-editor/fileEditorModel";
 import i18n from "@/i18n";
 
 const BASE_TEXT_META = {

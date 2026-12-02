@@ -19,18 +19,18 @@ import { createDefaultBuiltinInstances } from "@/agent/shell";
 import { ComposerToolbar } from "@/features/composer/ComposerToolbar";
 import { buildProviderCatalogQueryKey } from "@/features/composer/catalog/useProviderCatalog";
 import { OnboardingView } from "@/features/providers/OnboardingView";
-import { DEFAULT_DRIVER_CAPABILITIES } from "@/features/providers/providerCapabilitiesModel";
 import {
   buildInstanceProviderSettings,
   createDefaultDriverConfig,
   PROVIDER_DRIVER_CATALOG,
   resolveInstanceSwitcherLabel,
-} from "@/features/providers/providerCatalog";
-import { deriveProviderReadiness } from "@/features/providers/providerReadiness";
-import type { ProviderInstanceState } from "@/features/providers/useProviderInstances";
-import { HomeProviderSwitcher } from "@/features/shell/HomeProviderSwitcher";
+} from "@/features/providers/providerDrivers";
+import { DEFAULT_DRIVER_CAPABILITIES } from "@/features/providers/status/providerCapabilitiesModel";
+import { deriveProviderReadiness } from "@/features/providers/status/providerReadiness";
+import type { ProviderInstanceState } from "@/features/providers/status/useProviderInstances";
+import { HomeProviderSwitcher } from "@/features/shell/home/HomeProviderSwitcher";
+import { deriveThreadActivity } from "@/features/threads/submission/threadActivityModel";
 import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
-import { deriveThreadActivity } from "@/features/threads/threadActivityModel";
 import { resetAppStateForTests } from "../../support/resetAppState";
 import { installTestTransports } from "../../support/transportHarness";
 

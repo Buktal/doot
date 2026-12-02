@@ -7,8 +7,8 @@ import type { Workspace } from "@pamu/contracts";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { openWorkspacePath, revealWorkspacePath } from "@/agent/shell";
-import { sanitizePreviewErrorMessage } from "./files/filePreviewModel";
-import { joinWorkspaceAbsolutePath } from "./files/fileTreeModel";
+import { sanitizePreviewErrorMessage } from "./file-preview/filePreviewModel";
+import { joinWorkspaceAbsolutePath } from "./file-tree/fileTreeModel";
 
 export interface UseWorkspacePathActionsOptions {
   workspace: Workspace | null;

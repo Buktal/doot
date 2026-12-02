@@ -12,7 +12,7 @@ import {
   PAMU_BUG_REPORT_BASE_URL,
   PAMU_DISCUSSIONS_IDEAS_URL,
   PAMU_INSTALL_GUIDE_URL,
-} from "@/features/shell/feedbackLinks";
+} from "@/features/shell/diagnostics/feedbackLinks";
 import { classifyExternalUrl } from "@/lib/externalUrl";
 
 describe("canonical feedback URLs", () => {

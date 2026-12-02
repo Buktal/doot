@@ -17,17 +17,17 @@ import React, {
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import { AboutSettingsSection } from "@/features/settings/AboutSettingsSection";
-import { AboutDialog } from "@/features/shell/AboutDialog";
 import {
   buildCurrentBugReportUrl,
   openBugReport,
-} from "@/features/shell/bugReportAction";
+} from "@/features/shell/diagnostics/bugReportAction";
 import {
   DiagnosticBundleDialog,
   DiagnosticBundleDialogBody,
-} from "@/features/shell/DiagnosticBundleDialog";
-import { PAMU_BUG_REPORT_BASE_URL } from "@/features/shell/feedbackLinks";
-import { TitleBarHelpMenu } from "@/features/shell/TitleBarHelpMenu";
+} from "@/features/shell/diagnostics/DiagnosticBundleDialog";
+import { PAMU_BUG_REPORT_BASE_URL } from "@/features/shell/diagnostics/feedbackLinks";
+import { AboutDialog } from "@/features/shell/titlebar/AboutDialog";
+import { TitleBarHelpMenu } from "@/features/shell/titlebar/TitleBarHelpMenu";
 import { TurnFailureCard } from "@/features/threads/turn/TurnFailureCard";
 import { UpdaterErrorBanner } from "@/features/updater/UpdaterErrorBanner";
 import { UpdateStatusDialog } from "@/features/updater/UpdateStatusDialog";

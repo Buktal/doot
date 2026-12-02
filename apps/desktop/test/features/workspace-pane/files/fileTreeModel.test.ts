@@ -27,7 +27,7 @@ import {
   resolveTreeEntryColorClass,
   revealPathInTreeState,
   toggleExpandedDirectorySet,
-} from "@/features/workspace-pane/files/fileTreeModel";
+} from "@/features/workspace-pane/file-tree/fileTreeModel";
 
 describe("fileTreeModel", () => {
   test("computes ordered ancestor directories from workspace root to parent", () => {

@@ -10,10 +10,6 @@ import type {
 } from "@pamu/contracts";
 import { createDefaultBuiltinInstances } from "@/agent/shell";
 import {
-  buildCapabilityMatrix,
-  DEFAULT_DRIVER_CAPABILITIES,
-} from "@/features/providers/providerCapabilitiesModel";
-import {
   BUILTIN_DRIVER_IDS,
   createDefaultDriverConfig,
   groupProviderInstances,
@@ -21,7 +17,11 @@ import {
   PROVIDER_ACCENT_COLORS,
   PROVIDER_ACCENT_DOT_CLASS,
   resolveInstanceSwitcherLabel,
-} from "@/features/providers/providerCatalog";
+} from "@/features/providers/providerDrivers";
+import {
+  buildCapabilityMatrix,
+  DEFAULT_DRIVER_CAPABILITIES,
+} from "@/features/providers/status/providerCapabilitiesModel";
 import {
   deriveProviderReadiness,
   hasAnyWorkbenchReadyInstance,
@@ -30,7 +30,7 @@ import {
   normalizePathInput,
   resolveActiveInstanceId,
   shouldShowFirstLaunchOnboarding,
-} from "@/features/providers/providerReadiness";
+} from "@/features/providers/status/providerReadiness";
 
 const DEFAULT_INSTANCES = Object.values(createDefaultBuiltinInstances());
 

@@ -13,8 +13,8 @@ import {
   type WorkspaceFilePreview,
   type WorkspaceFileWriteResult,
 } from "@pamu/contracts";
-import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/files/fileEditorStore";
-import { createUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
+import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/file-editor/fileEditorStore";
+import { createUnsavedGuardStore } from "@/features/workspace-pane/unsaved-guard/unsavedGuardStore";
 import { selectRelocatedWorkspace } from "@/features/workspaces/useWorkspaces";
 import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 

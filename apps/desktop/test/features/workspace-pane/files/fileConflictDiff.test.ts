@@ -5,8 +5,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import { WORKSPACE_EDIT_MAX_BYTES } from "@pamu/contracts";
-import { buildConflictDiffModel } from "@/features/workspace-pane/files/fileConflictDiff";
-import type { FileTabConflictState } from "@/features/workspace-pane/files/fileEditorModel";
+import type { FileTabConflictState } from "@/features/workspace-pane/file-editor/fileEditorModel";
+import { buildConflictDiffModel } from "@/features/workspace-pane/unsaved-guard/fileConflictDiff";
 
 function makeConflict(
   diskContent: FileTabConflictState["diskContent"],

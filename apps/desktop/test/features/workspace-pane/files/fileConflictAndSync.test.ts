@@ -17,12 +17,12 @@ import { CommandFailure } from "@/agent/errors";
 import {
   getCodeMirrorBuffer,
   setCodeMirrorBuffer,
-} from "@/features/workspace-pane/files/codeMirrorBufferRegistry";
+} from "@/features/workspace-pane/file-editor/codeMirrorBufferRegistry";
 import {
   createWorkspaceFileEditorStore,
   type WorkspaceFileEditorTransport,
-} from "@/features/workspace-pane/files/fileEditorStore";
-import { createWorkspaceFileExternalSyncController } from "@/features/workspace-pane/files/fileExternalSync";
+} from "@/features/workspace-pane/file-editor/fileEditorStore";
+import { createWorkspaceFileExternalSyncController } from "@/features/workspace-pane/unsaved-guard/fileExternalSync";
 
 function makeTextPreview(
   relativePath: string,

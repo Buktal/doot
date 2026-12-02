@@ -37,14 +37,14 @@ import {
   $createWorkspaceReferenceNode,
   WorkspaceReferenceNode,
 } from "@/features/composer/editor/WorkspaceReferenceNode";
-import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
-import { deriveThreadActivity } from "@/features/threads/threadActivityModel";
-import { handoffFailedHomeSubmission } from "@/features/threads/turnSubmission";
+import { deriveThreadActivity } from "@/features/threads/submission/threadActivityModel";
+import { handoffFailedHomeSubmission } from "@/features/threads/submission/turnSubmission";
 import {
   dispatchIdempotentTurn,
   TurnSubmitGuard,
   threadSubmitRegistry,
-} from "@/features/threads/turnSubmitGuard";
+} from "@/features/threads/submission/turnSubmitGuard";
+import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
 import { useDraftStore } from "@/state";
 import {
   installTestTransports,

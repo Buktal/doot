@@ -29,8 +29,8 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
-import { openBugReport } from "@/features/shell/bugReportAction";
-import { ExitPendingWorkSummary } from "@/features/shell/ExitPendingWorkSummary";
+import { openBugReport } from "@/features/shell/diagnostics";
+import { ExitPendingWorkSummary } from "@/features/shell/lifecycle";
 import { UpdaterErrorBanner } from "./UpdaterErrorBanner";
 import {
   extractUpdateDialogReleaseNotes,

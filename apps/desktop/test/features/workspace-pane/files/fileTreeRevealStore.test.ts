@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { createFileTreeRevealStore } from "@/features/workspace-pane/files/fileTreeRevealStore";
+import { createFileTreeRevealStore } from "@/features/workspace-pane/file-tree/fileTreeRevealStore";
 
 describe("fileTreeRevealStore", () => {
   test("queues reveals with monotonic nonces and guards clear against stale nonces", () => {

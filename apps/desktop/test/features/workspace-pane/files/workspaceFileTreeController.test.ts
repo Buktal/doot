@@ -14,7 +14,7 @@ import type {
 import {
   createWorkspaceFileTreeController,
   type WorkspaceFileTreeTransport,
-} from "@/features/workspace-pane/files/workspaceFileTreeController";
+} from "@/features/workspace-pane/file-tree/workspaceFileTreeController";
 
 // Builds a deferred promise with explicit resolve/reject handles for race and cancellation tests.
 function createDeferred<T>() {

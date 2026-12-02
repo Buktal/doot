@@ -17,13 +17,13 @@ import {
   createDefaultBuiltinInstances,
   DEFAULT_DESKTOP_SETTINGS,
 } from "@/agent/shell";
-import { compileCreateInstanceInput } from "@/features/providers/providerFormModel";
+import { compileCreateInstanceInput } from "@/features/providers/config/providerFormModel";
+import { deriveThreadActivity } from "@/features/threads/submission/threadActivityModel";
 import { ThreadComposerArea } from "@/features/threads/ThreadComposerArea";
 import {
   resolveThreadComposerCapabilities,
   resolveThreadExecutionInstanceId,
 } from "@/features/threads/ThreadView";
-import { deriveThreadActivity } from "@/features/threads/threadActivityModel";
 import { useSettingsStore } from "@/state";
 import { resetAppStateForTests } from "../../support/resetAppState";
 import { installTestTransports } from "../../support/transportHarness";

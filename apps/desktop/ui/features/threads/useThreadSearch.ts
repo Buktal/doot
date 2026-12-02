@@ -5,7 +5,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isTargetInsideCodeEditor } from "@/features/workspace-pane/files/codeMirrorUtils";
+import { isTargetInsideCodeEditor } from "@/features/workspace-pane/file-editor";
 import { isImeComposing, useShortcut } from "@/lib/shortcuts";
 import {
   isBlockingModalOpen,

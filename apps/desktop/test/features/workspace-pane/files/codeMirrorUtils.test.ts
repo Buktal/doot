@@ -8,11 +8,11 @@ import {
   clearWorkspaceCodeMirrorBuffers,
   getCodeMirrorBuffer,
   setCodeMirrorBuffer,
-} from "@/features/workspace-pane/files/codeMirrorBufferRegistry";
+} from "@/features/workspace-pane/file-editor/codeMirrorBufferRegistry";
 import {
   handleCodeEditorKeydown,
   isTargetInsideCodeEditor,
-} from "@/features/workspace-pane/files/codeMirrorUtils";
+} from "@/features/workspace-pane/file-editor/codeMirrorUtils";
 
 function makeKeyEvent(overrides: Partial<KeyboardEvent> = {}) {
   let prevented = false;

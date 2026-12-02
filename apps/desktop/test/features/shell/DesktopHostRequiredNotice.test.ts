@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
-import { DesktopHostRequiredNotice } from "@/features/shell/DesktopHostRequiredNotice";
+import { DesktopHostRequiredNotice } from "@/features/shell/lifecycle/DesktopHostRequiredNotice";
 import i18n from "@/i18n";
 import {
   installTestTransports,

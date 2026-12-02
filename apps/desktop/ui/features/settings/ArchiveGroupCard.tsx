@@ -30,8 +30,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
-import { providerDisplayLabel } from "@/features/workspaces/workspaceUtils";
+import { ThreadExportMenu } from "@/features/threads";
+import { providerDisplayLabel } from "@/features/workspaces";
 import { cn } from "@/lib/utils";
 import {
   type ArchiveWorkspaceGroup,

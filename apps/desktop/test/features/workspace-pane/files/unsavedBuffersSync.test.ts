@@ -9,8 +9,8 @@ import {
   WORKSPACE_PREVIEW_MAX_BYTES,
   type WorkspaceFilePreview,
 } from "@pamu/contracts";
-import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/files/fileEditorStore";
-import { createUnsavedBuffersHostSync } from "@/features/workspace-pane/files/unsavedBuffersSync";
+import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/file-editor/fileEditorStore";
+import { createUnsavedBuffersHostSync } from "@/features/workspace-pane/unsaved-guard/unsavedBuffersSync";
 
 // Builds a deterministic editable text file preview for unit tests.
 function makeTextPreview(

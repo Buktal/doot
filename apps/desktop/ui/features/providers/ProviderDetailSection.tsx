@@ -17,19 +17,19 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { ToggleSwitch } from "@/components/ToggleSwitch";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { ProviderAuthSection } from "./ProviderAuthSection";
-import { ProviderCapabilityMatrix } from "./ProviderCapabilityMatrix";
-import { ProviderConfigForm } from "./ProviderConfigForm";
-import { ProviderStatusInstallSection } from "./ProviderStatusInstallSection";
+import { ProviderConfigForm } from "./config/ProviderConfigForm";
+import { useProviderInstanceForm } from "./config/useProviderInstanceForm";
 import {
   PROVIDER_ACCENT_COLORS,
   PROVIDER_ACCENT_DOT_CLASS,
   resolveAccentDotClass,
-} from "./providerCatalog";
-import { useAntigravityAuth } from "./useAntigravityAuth";
-import { useProviderInstaller } from "./useProviderInstaller";
-import { useProviderInstanceForm } from "./useProviderInstanceForm";
-import type { ProviderInstanceState } from "./useProviderInstances";
+} from "./providerDrivers";
+import { ProviderAuthSection } from "./status/ProviderAuthSection";
+import { ProviderCapabilityMatrix } from "./status/ProviderCapabilityMatrix";
+import { ProviderStatusInstallSection } from "./status/ProviderStatusInstallSection";
+import { useAntigravityAuth } from "./status/useAntigravityAuth";
+import { useProviderInstaller } from "./status/useProviderInstaller";
+import type { ProviderInstanceState } from "./status/useProviderInstances";
 
 export interface ProviderDetailSectionProps {
   active: ProviderInstanceState;

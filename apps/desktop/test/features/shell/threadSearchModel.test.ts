@@ -24,7 +24,7 @@ import {
   resolveDefaultSearchScope,
   searchHitKey,
   stepSearchSelectionIndex,
-} from "@/features/shell/threadSearchModel";
+} from "@/features/shell/sidebar/threadSearchModel";
 import {
   useDialogStore,
   useNavigationStore,

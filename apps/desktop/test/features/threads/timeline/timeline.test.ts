@@ -5,6 +5,11 @@ import { describe, expect, test } from "bun:test";
 import type { Turn, TurnItem } from "@pamu/contracts";
 import { computeTextRunMatchRanges } from "@/components/markdown";
 import {
+  dispatchIdempotentTurn,
+  TurnSubmitGuard,
+  TurnSubmitRegistry,
+} from "@/features/threads/submission/turnSubmitGuard";
+import {
   MAX_DISCLOSURE_KEYS_PER_THREAD,
   ThreadViewMemory,
 } from "@/features/threads/threadViewMemory";
@@ -31,11 +36,6 @@ import {
   TimelineRowHeightCache,
 } from "@/features/threads/timeline/timelineRowHeightCache";
 import { toolDisclosureKey } from "@/features/threads/turn/turnWorkModel";
-import {
-  dispatchIdempotentTurn,
-  TurnSubmitGuard,
-  TurnSubmitRegistry,
-} from "@/features/threads/turnSubmitGuard";
 
 // Builds a Turn fixture for timeline and search tests.
 function turn(id: string, prompt: string, response: string): Turn {

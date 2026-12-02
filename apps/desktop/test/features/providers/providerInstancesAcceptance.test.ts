@@ -24,25 +24,25 @@ import type {
   ProviderInstanceConfig,
 } from "@pamu/contracts";
 import { createDefaultBuiltinInstances } from "@/agent/shell";
-import { AddProviderInstanceDialogBody } from "@/features/providers/AddProviderInstanceDialog";
-import { ProviderAuthSection } from "@/features/providers/ProviderAuthSection";
-import { ProviderCapabilityMatrix } from "@/features/providers/ProviderCapabilityMatrix";
-import { ProviderConfigForm } from "@/features/providers/ProviderConfigForm";
-import { ProviderStatusInstallSection } from "@/features/providers/ProviderStatusInstallSection";
-import { DEFAULT_DRIVER_CAPABILITIES } from "@/features/providers/providerCapabilitiesModel";
+import { ProviderConfigForm } from "@/features/providers/config/ProviderConfigForm";
+import {
+  compileCreateInstanceInput,
+  createInstanceFormDraft,
+} from "@/features/providers/config/providerFormModel";
+import { AddProviderInstanceDialogBody } from "@/features/providers/dialogs/AddProviderInstanceDialog";
 import {
   ALL_DRIVER_IDS,
   BUILTIN_DRIVER_IDS,
   MAX_PROVIDER_INSTANCES,
   PROVIDER_DRIVER_CATALOG,
-} from "@/features/providers/providerCatalog";
-import {
-  compileCreateInstanceInput,
-  createInstanceFormDraft,
-} from "@/features/providers/providerFormModel";
-import { deriveProviderReadiness } from "@/features/providers/providerReadiness";
-import { applyInstallProgressEvent } from "@/features/providers/useProviderInstaller";
-import type { ProviderInstanceState } from "@/features/providers/useProviderInstances";
+} from "@/features/providers/providerDrivers";
+import { ProviderAuthSection } from "@/features/providers/status/ProviderAuthSection";
+import { ProviderCapabilityMatrix } from "@/features/providers/status/ProviderCapabilityMatrix";
+import { ProviderStatusInstallSection } from "@/features/providers/status/ProviderStatusInstallSection";
+import { DEFAULT_DRIVER_CAPABILITIES } from "@/features/providers/status/providerCapabilitiesModel";
+import { deriveProviderReadiness } from "@/features/providers/status/providerReadiness";
+import { applyInstallProgressEvent } from "@/features/providers/status/useProviderInstaller";
+import type { ProviderInstanceState } from "@/features/providers/status/useProviderInstances";
 import { useSettingsStore } from "@/state";
 import { resetAppStateForTests } from "../../support/resetAppState";
 import {

@@ -43,19 +43,17 @@ import { Spinner } from "@/components/ui/spinner";
 import {
   type BatchDeleteTarget,
   BatchThreadDeleteDialog,
-} from "@/features/shell/BatchThreadDeleteDialog";
-import { ThreadDeleteDialog } from "@/features/shell/ThreadDeleteDialog";
-import { useUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
+  ThreadDeleteDialog,
+} from "@/features/shell/sidebar";
+import { useUnsavedGuardStore } from "@/features/workspace-pane/unsaved-guard";
 import {
   ARCHIVED_THREADS_QUERY_KEY,
-  useArchivedThreadsQuery,
-  useWorkspacesQuery,
-} from "@/features/workspaces/useWorkspaces";
-import {
   deleteArchivedWorkspaceThreads,
   deleteWorkspaceThread,
   restoreWorkspaceThread,
-} from "@/features/workspaces/workspaceCommands";
+  useArchivedThreadsQuery,
+  useWorkspacesQuery,
+} from "@/features/workspaces";
 import type { TranslationKey } from "@/i18n";
 import { useNavigationStore } from "@/state";
 import { ArchiveGroupCard } from "./ArchiveGroupCard";

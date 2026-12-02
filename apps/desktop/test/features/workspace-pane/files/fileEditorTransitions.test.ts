@@ -7,8 +7,8 @@ import {
   WORKSPACE_PREVIEW_MAX_BYTES,
   type WorkspaceFilePreview,
 } from "@pamu/contracts";
-import { buildTabEditLifecycle } from "@/features/workspace-pane/files/fileEditorModel";
-import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/files/fileEditorStore";
+import { buildTabEditLifecycle } from "@/features/workspace-pane/file-editor/fileEditorModel";
+import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/file-editor/fileEditorStore";
 import {
   applyAdoptDiskToTab,
   applyConflictWriteToTab,
@@ -28,7 +28,7 @@ import {
   applySaveStartedToTab,
   applyToggleConflictDiffToTab,
   createInitialTab,
-} from "@/features/workspace-pane/files/fileEditorTransitions";
+} from "@/features/workspace-pane/file-editor/fileEditorTransitions";
 
 // Creates a minimal editable text preview fixture for transition tests.
 function makeTextPreview(

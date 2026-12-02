@@ -23,10 +23,10 @@ import {
   syncUnsavedBuffers,
 } from "@/agent/shell";
 import { Dialog } from "@/components/ui/dialog";
-import { ExitConfirmDialogBody } from "@/features/shell/ExitConfirmDialog";
-import { useLifecycleStore } from "@/features/shell/lifecycleStore";
-import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/files/fileEditorStore";
-import { createUnsavedBuffersHostSync } from "@/features/workspace-pane/files/unsavedBuffersSync";
+import { ExitConfirmDialogBody } from "@/features/shell/lifecycle/ExitConfirmDialog";
+import { useLifecycleStore } from "@/features/shell/lifecycle/lifecycleStore";
+import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/file-editor/fileEditorStore";
+import { createUnsavedBuffersHostSync } from "@/features/workspace-pane/unsaved-guard/unsavedBuffersSync";
 import i18n from "@/i18n";
 import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 import {

@@ -15,7 +15,7 @@ import {
 } from "@pamu/contracts";
 import { attachTerminal, resizeTerminal, writeTerminal } from "@/agent/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { TitleBar } from "@/features/shell/TitleBar";
+import { TitleBar } from "@/features/shell/titlebar/TitleBar";
 import { TerminalDrawer } from "@/features/terminal/TerminalDrawer";
 import {
   createTerminalStore,

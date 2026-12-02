@@ -13,8 +13,8 @@ import {
   resolveHelpMenuUpdateAction,
   TitleBarHelpMenuItems,
   TitleBarHelpMenuView,
-} from "@/features/shell/TitleBarHelpMenu";
-import { VersionCopyButton } from "@/features/shell/VersionCopyButton";
+} from "@/features/shell/titlebar/TitleBarHelpMenu";
+import { VersionCopyButton } from "@/features/shell/titlebar/VersionCopyButton";
 import i18n from "@/i18n";
 
 // Renders a React element under I18nextProvider and TooltipProvider in the requested locale.

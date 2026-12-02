@@ -23,15 +23,15 @@ import {
   getFileEditEligibility,
   type WorkspaceFileTabBase,
   type WorkspaceFileTabState,
-} from "@/features/workspace-pane/files/fileEditorModel";
-import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/files/fileEditorStore";
+} from "@/features/workspace-pane/file-editor/fileEditorModel";
+import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/file-editor/fileEditorStore";
 import {
   WorkspaceFileLimitNoticeBanner,
   WorkspaceFileOverEditLimitBanner,
   WorkspaceFileSaveErrorBanner,
-} from "@/features/workspace-pane/files/WorkspaceFileEditorBanners";
-import { WorkspaceFilePreviewHeader } from "@/features/workspace-pane/files/WorkspaceFilePreviewHeader";
-import { WorkspaceFileTabBar } from "@/features/workspace-pane/files/WorkspaceFileTabBar";
+} from "@/features/workspace-pane/file-editor/WorkspaceFileEditorBanners";
+import { WorkspaceFilePreviewHeader } from "@/features/workspace-pane/file-preview/WorkspaceFilePreviewHeader";
+import { WorkspaceFileTabBar } from "@/features/workspace-pane/file-preview/WorkspaceFileTabBar";
 import i18n from "@/i18n";
 import { useLayoutStore, useNavigationStore } from "@/state";
 

@@ -21,8 +21,8 @@ import {
   releaseExitSettlingLock,
   runDiscardAndContinueBarrier,
   runSaveAndContinueBarrier,
-} from "@/features/shell/continuationBarrier";
-import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/files/fileEditorStore";
+} from "@/features/shell/lifecycle/continuationBarrier";
+import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/file-editor/fileEditorStore";
 import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 
 // Builds a deterministic text preview fixture for barrier unit tests.

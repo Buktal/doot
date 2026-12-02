@@ -9,25 +9,9 @@ export {
   type GitBranchListPanelProps,
 } from "./GitBranchListPanel";
 export {
-  GitBranchSwitchAssistDialog,
-  GitBranchSwitchAssistDialogBody,
-  type GitBranchSwitchAssistDialogBodyProps,
-} from "./GitBranchSwitchAssistDialog";
-export {
   GitBranchSwitcher,
   type GitBranchSwitcherProps,
 } from "./GitBranchSwitcher";
-export {
-  GitCommitDialog,
-  GitCommitDialogBody,
-  type GitCommitDialogBodyProps,
-} from "./GitCommitDialog";
-export {
-  GitCreateBranchDialog,
-  GitCreateBranchDialogBody,
-  type GitCreateBranchDialogBodyProps,
-} from "./GitCreateBranchDialog";
-export { GitWorkflowHost } from "./GitWorkflowHost";
 export {
   buildGitDiffCacheKey,
   buildStagedChangeRows,
@@ -45,18 +29,41 @@ export {
   splitChangePath,
 } from "./gitModel";
 export {
+  createWorkspaceGitSyncController,
+  type UseWorkspaceGitSyncResult,
+  useWorkspaceGitSync,
+  type WorkspaceGitSyncController,
+  type WorkspaceGitSyncControllerParams,
+} from "./useWorkspaceGitSync";
+export {
   buildCombinedChangedFiles,
   buildSwitchAssistContext,
   type CombinedGitChangeEntry,
   type CommitScopeSummary,
   type CommitSubmitBlockReason,
   type CommitSubmitGuard,
+  commitBlockReasonToErrorKey,
   computeCommitScopeSummary,
   countUniqueChangedFiles,
+  createGitWorkflowStore,
   evaluateCommitSubmitGuard,
   filterAndSortLocalBranches,
+  GitBranchSwitchAssistDialog,
+  GitBranchSwitchAssistDialogBody,
+  type GitBranchSwitchAssistDialogBodyProps,
+  GitCommitDialog,
+  GitCommitDialogBody,
+  type GitCommitDialogBodyProps,
+  GitCreateBranchDialog,
+  GitCreateBranchDialogBody,
+  type GitCreateBranchDialogBodyProps,
   type GitSwitchAssistAffectedFile,
   type GitSwitchAssistContext,
+  type GitWorkflowCallbacks,
+  GitWorkflowHost,
+  type GitWorkflowStoreState,
+  type GitWorkflowTransport,
+  gitWorkflowStore,
   hasGitIdentity,
   isGitWorkflowAvailable,
   isSwitchAssistOverwriteKind,
@@ -65,24 +72,9 @@ export {
   resolveDefaultIncludeUnstaged,
   resolveGitBranchLabel,
   type SwitchAssistOverwriteKind,
-} from "./gitWorkflowModel";
-export {
-  commitBlockReasonToErrorKey,
-  createGitWorkflowStore,
-  type GitWorkflowCallbacks,
-  type GitWorkflowStoreState,
-  type GitWorkflowTransport,
-  gitWorkflowStore,
   type SwitchAssistStep,
   useGitWorkflowStore,
-} from "./gitWorkflowStore";
-export {
-  createWorkspaceGitSyncController,
-  type UseWorkspaceGitSyncResult,
-  useWorkspaceGitSync,
-  type WorkspaceGitSyncController,
-  type WorkspaceGitSyncControllerParams,
-} from "./useWorkspaceGitSync";
+} from "./workflow";
 export {
   createWorkspaceGitStore,
   type GitDiffViewStyle,

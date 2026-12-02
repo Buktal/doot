@@ -47,29 +47,29 @@ import {
 } from "@/agent/shell";
 import { resolveCodeViewThemeName } from "@/components/code-view/codeViewModel";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useLifecycleStore } from "@/features/shell/lifecycleStore";
+import { useLifecycleStore } from "@/features/shell/lifecycle/lifecycleStore";
 import {
   resetUpdaterStoreForTesting,
   useUpdaterStore,
 } from "@/features/updater/updaterStore";
-import { createPamuCodeMirrorTheme } from "@/features/workspace-pane/files/codeMirrorTheme";
+import { createPamuCodeMirrorTheme } from "@/features/workspace-pane/file-editor/codeMirrorTheme";
 import {
   handleCodeEditorKeydown,
   isTargetInsideCodeEditor,
-} from "@/features/workspace-pane/files/codeMirrorUtils";
-import { buildConflictDiffModel } from "@/features/workspace-pane/files/fileConflictDiff";
+} from "@/features/workspace-pane/file-editor/codeMirrorUtils";
 import {
   getFileEditEligibility,
   MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE,
   MAX_OPEN_FILE_TABS_PER_WORKSPACE,
-} from "@/features/workspace-pane/files/fileEditorModel";
+} from "@/features/workspace-pane/file-editor/fileEditorModel";
 import {
   createWorkspaceFileEditorStore,
   useWorkspaceFileEditorStore,
-} from "@/features/workspace-pane/files/fileEditorStore";
-import { createWorkspaceFileExternalSyncController } from "@/features/workspace-pane/files/fileExternalSync";
-import { createUnsavedBuffersHostSync } from "@/features/workspace-pane/files/unsavedBuffersSync";
-import { createUnsavedGuardStore } from "@/features/workspace-pane/files/unsavedGuardStore";
+} from "@/features/workspace-pane/file-editor/fileEditorStore";
+import { buildConflictDiffModel } from "@/features/workspace-pane/unsaved-guard/fileConflictDiff";
+import { createWorkspaceFileExternalSyncController } from "@/features/workspace-pane/unsaved-guard/fileExternalSync";
+import { createUnsavedBuffersHostSync } from "@/features/workspace-pane/unsaved-guard/unsavedBuffersSync";
+import { createUnsavedGuardStore } from "@/features/workspace-pane/unsaved-guard/unsavedGuardStore";
 import i18n from "@/i18n";
 import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 import {
@@ -85,10 +85,10 @@ mock.module("@pierre/diffs/worker/worker.js?worker", () => ({
 }));
 
 const { WorkspaceFilePreviewPane } = await import(
-  "@/features/workspace-pane/files/WorkspaceFilePreviewPane"
+  "@/features/workspace-pane/file-preview/WorkspaceFilePreviewPane"
 );
 const { WorkspaceFilesPane } = await import(
-  "@/features/workspace-pane/files/WorkspaceFilesPane"
+  "@/features/workspace-pane/WorkspaceFilesPane"
 );
 
 const TWO_MIB = 2 * 1024 * 1024;
@@ -1059,7 +1059,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
     const cmThemeSrc = readFileSync(
       resolve(
         import.meta.dir,
-        "../../../ui/features/workspace-pane/files/codeMirrorTheme.ts",
+        "../../../ui/features/workspace-pane/file-editor/codeMirrorTheme.ts",
       ),
       "utf8",
     );

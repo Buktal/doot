@@ -24,7 +24,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AboutSettingsSectionView } from "@/features/settings/AboutSettingsSection";
 import { filterSettingsNavItems } from "@/features/settings/SettingsSidebar";
 import { SettingsView } from "@/features/settings/SettingsView";
-import { AboutDialogBody } from "@/features/shell/AboutDialog";
+import { AboutDialogBody } from "@/features/shell/titlebar/AboutDialog";
 import i18n from "@/i18n";
 import {
   type SettingsSection,

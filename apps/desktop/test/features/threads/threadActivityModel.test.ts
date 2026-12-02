@@ -8,7 +8,7 @@ import type { Turn } from "@pamu/contracts";
 import {
   deriveThreadActivity,
   type ThreadActivityInput,
-} from "@/features/threads/threadActivityModel";
+} from "@/features/threads/submission/threadActivityModel";
 
 // Creates a minimal Turn fixture with a caller-specified lifecycle status.
 function makeTurn(status: Turn["status"]): Turn {

@@ -28,11 +28,11 @@ import {
   resolveDiffWorkerPoolSize,
 } from "@/components/code-view/codeViewModel";
 import { classifyGitDiffView } from "@/features/git/gitModel";
-import { isGitWorkflowAvailable } from "@/features/git/gitWorkflowModel";
+import { isGitWorkflowAvailable } from "@/features/git/workflow/gitWorkflowModel";
 import {
   createGitWorkflowStore,
   type GitWorkflowTransport,
-} from "@/features/git/gitWorkflowStore";
+} from "@/features/git/workflow/gitWorkflowStore";
 import {
   createWorkspaceGitStore,
   type WorkspaceGitTransport,
@@ -42,18 +42,18 @@ import {
   createWorkspaceFileEditorStore,
   getWorkspaceFileEditorSlice,
   type WorkspaceFileEditorTransport,
-} from "@/features/workspace-pane/files/fileEditorStore";
+} from "@/features/workspace-pane/file-editor/fileEditorStore";
 import {
   classifyWorkspaceFilePreview,
   formatFileByteSize,
-} from "@/features/workspace-pane/files/filePreviewModel";
+} from "@/features/workspace-pane/file-preview/filePreviewModel";
 import {
   applyDirectoryListing,
   createEmptyFileTreeState,
   getWatchedExpandedDirs,
   MAX_WATCHED_EXPANDED_DIRS,
   revealPathInTreeState,
-} from "@/features/workspace-pane/files/fileTreeModel";
+} from "@/features/workspace-pane/file-tree/fileTreeModel";
 import {
   installTestTransports,
   resetTestTransports,

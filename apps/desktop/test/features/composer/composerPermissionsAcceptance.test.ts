@@ -56,13 +56,13 @@ import {
   fitComposerToolbar,
   measureComposerToolbarOverflow,
 } from "@/features/composer/useComposerToolbarFit";
-import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
-import { handoffFailedHomeSubmission } from "@/features/threads/turnSubmission";
+import { getDefaultDriverCapabilities } from "@/features/providers/status/providerCapabilitiesModel";
+import { handoffFailedHomeSubmission } from "@/features/threads/submission/turnSubmission";
 import {
   dispatchIdempotentTurn,
   TurnSubmitGuard,
   threadSubmitRegistry,
-} from "@/features/threads/turnSubmitGuard";
+} from "@/features/threads/submission/turnSubmitGuard";
 import { matchAppShortcut } from "@/lib/shortcuts";
 import { useDraftStore } from "@/state";
 import {

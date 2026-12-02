@@ -1,23 +1,12 @@
 /**
- * React Query hooks for live SQLite history storage quota status and single-thread export actions.
+ * React Query hook for live SQLite history storage quota status.
  * Keeps UI banners, settings cards, and composer gates synchronized with Rust runtime events.
  */
 
-import type {
-  StorageQuotaStatus,
-  Thread,
-  ThreadExportFormat,
-  ThreadExportResult,
-} from "@pamu/contracts";
+import type { StorageQuotaStatus } from "@pamu/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
-import { useTranslation } from "react-i18next";
-import {
-  exportThread,
-  getStorageQuota,
-  subscribeStorageQuota,
-} from "@/agent/client";
-import { useNoticeStore } from "@/state";
+import { useCallback, useEffect } from "react";
+import { getStorageQuota, subscribeStorageQuota } from "@/agent/client";
 
 /** Shared React Query cache key for live local history storage quota metrics. */
 export const STORAGE_QUOTA_QUERY_KEY = ["storage-quota"] as const;
@@ -69,52 +58,5 @@ export function useStorageQuota() {
     isWarning,
     isReadOnly,
     refreshQuota,
-  };
-}
-
-// Dispatches single-thread Markdown/JSON export via host Save dialog and surfaces controlled feedback.
-export function useThreadExport() {
-  const { t } = useTranslation();
-  const setNoticeMessage = useNoticeStore((state) => state.setNoticeMessage);
-  const setErrorFromUnknown = useNoticeStore(
-    (state) => state.setErrorFromUnknown,
-  );
-  const [exportingThreadId, setExportingThreadId] = useState<string | null>(
-    null,
-  );
-
-  const runExport = useCallback(
-    async (
-      thread: Thread,
-      format: ThreadExportFormat,
-    ): Promise<ThreadExportResult | null> => {
-      if (exportingThreadId !== null) return null;
-      setExportingThreadId(thread.id);
-      try {
-        const result = await exportThread({ threadId: thread.id, format });
-        if (result.saved) {
-          const formatLabel = format === "markdown" ? "Markdown" : "JSON";
-          setNoticeMessage(
-            t("export.savedSuccess", {
-              format: formatLabel,
-              turns: result.turnCount,
-            }),
-          );
-        }
-        return result;
-      } catch (error) {
-        setErrorFromUnknown(error, "errors.exportThreadFailed");
-        return null;
-      } finally {
-        setExportingThreadId(null);
-      }
-    },
-    [exportingThreadId, setErrorFromUnknown, setNoticeMessage, t],
-  );
-
-  return {
-    exportingThreadId,
-    isExporting: exportingThreadId !== null,
-    runExport,
   };
 }
