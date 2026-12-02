@@ -30,7 +30,7 @@ import {
   type GitDiffViewStyle,
   splitChangePath,
 } from "@/features/git";
-import { formatFileByteSize } from "@/features/workspace-pane/file-preview/filePreviewModel";
+import { formatFileByteSize } from "@/features/workspace-pane/file-preview";
 import { cn } from "@/lib/utils";
 import { GitDiffViewerHeader } from "./GitDiffViewerHeader";
 

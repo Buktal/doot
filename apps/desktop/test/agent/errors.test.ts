@@ -13,8 +13,7 @@ import {
   isCommandFailureCode,
   isCommandFailureEnvelope,
 } from "@/agent/errors";
-import i18n from "@/i18n";
-import { extractErrorMessage, formatCommandFailureParts } from "@/lib/utils";
+import i18n, { extractErrorMessage, formatCommandFailureParts } from "@/i18n";
 
 describe("CommandFailure single-point decoder and type guards", () => {
   afterEach(async () => {

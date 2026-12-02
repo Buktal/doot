@@ -7,7 +7,7 @@ import type {
   DiagnosticBundlePreview,
   DiagnosticBundleTimeRange,
 } from "@pamu/contracts";
-import { extractErrorMessage } from "@/lib/utils";
+import { extractErrorMessage } from "@/i18n";
 
 /** Export completion phase displayed inside the diagnostic bundle dialog footer/banner. */
 export type DiagnosticBundleExportPhase =

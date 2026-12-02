@@ -28,7 +28,6 @@ import {
   updateDesktopSettings,
   updateProviderInstance as updateHostProviderInstance,
 } from "@/agent/shell";
-import { applyLanguagePreference } from "@/i18n";
 import { applyThemePreference, watchSystemTheme } from "@/lib/theme";
 import { useNavigationStore } from "./navigationStore";
 import { useNoticeStore } from "./noticeStore";
@@ -104,19 +103,16 @@ async function commitSettingsPatch(
   const previous = get().settings;
   const optimistic = applySettingsPatch(previous, patch);
   applyThemePreference(optimistic.theme);
-  applyLanguagePreference(optimistic.language);
   set({ settings: optimistic });
   useNoticeStore.getState().dismissError();
 
   try {
     const saved = await updateDesktopSettings(patch);
     applyThemePreference(saved.theme);
-    applyLanguagePreference(saved.language);
     set({ settings: saved });
     return true;
   } catch {
     applyThemePreference(previous.theme);
-    applyLanguagePreference(previous.language);
     set({ settings: previous });
     useNoticeStore.getState().setErrorKey("errors.saveSettingsFailed");
     return false;
@@ -137,7 +133,6 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
         getHostInfo(),
       ]);
       applyThemePreference(settings.theme);
-      applyLanguagePreference(settings.language);
       set({
         hydrated: true,
         settings,
@@ -146,7 +141,6 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       useNoticeStore.getState().dismissError();
     } catch {
       applyThemePreference(DEFAULT_DESKTOP_SETTINGS.theme);
-      applyLanguagePreference(DEFAULT_DESKTOP_SETTINGS.language);
       set({ hydrated: true });
       useNoticeStore.getState().setErrorKey("errors.loadSettingsFailed");
     }

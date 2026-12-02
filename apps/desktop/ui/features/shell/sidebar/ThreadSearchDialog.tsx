@@ -57,8 +57,9 @@ import {
   useThreadsQuery,
   useWorkspacesQuery,
 } from "@/features/workspaces";
+import { extractErrorMessage } from "@/i18n";
 import { isImeComposing } from "@/lib/shortcuts";
-import { cn, extractErrorMessage } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import {
   useDialogStore,
   useNavigationStore,

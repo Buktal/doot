@@ -1,7 +1,7 @@
 /**
  * Pure desktop settings model and optimistic patch helpers.
- * Mirrors `core/provider-api` default built-in provider instances and `shell_ipc.rs`
- * settings patching rules without touching any desktop host transport.
+ * Mirrors `core/provider-api` default built-in provider instances and
+ * `apps/desktop/src-tauri/src/commands/shell.rs` settings patching rules without touching any desktop host transport.
  */
 import {
   CURRENT_SETTINGS_VERSION,
@@ -160,7 +160,7 @@ export function normalizePathInput(raw: string): string | null {
   return unquoted.length > 0 ? unquoted : null;
 }
 
-// Applies a DesktopSettingsPatch consistently with shell_ipc.rs for optimistic UI updates.
+// Applies a DesktopSettingsPatch consistently with apps/desktop/src-tauri/src/commands/shell.rs for optimistic UI updates.
 export function applySettingsPatch(
   current: DesktopSettings,
   patch: DesktopSettingsPatch,

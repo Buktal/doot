@@ -34,7 +34,7 @@ import {
 } from "@/features/git";
 import { getDefaultDriverCapabilities } from "@/features/providers";
 import { useLifecycleStore } from "@/features/shell/lifecycle";
-import { useStorageQuota } from "@/features/storage/useStorageQuota";
+import { useStorageQuota } from "@/features/storage";
 import { providerDisplayLabel } from "@/features/workspaces";
 import { useDraftStore, useNavigationStore, useSettingsStore } from "@/state";
 import { ArchivedThreadBanner } from "./ArchivedThreadBanner";

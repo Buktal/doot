@@ -19,7 +19,7 @@ import {
   startProviderUpgrade,
   subscribeProviderInstallProgress,
 } from "@/agent/installer";
-import { extractErrorMessage } from "@/lib/utils";
+import { extractErrorMessage } from "@/i18n";
 import { isBuiltinDriverId } from "../providerDrivers";
 
 const MAX_RENDERED_LOG_LINES = 200;

@@ -215,13 +215,15 @@ function resolveUiRelativeTarget(relPosixFile, specifier) {
   return null;
 }
 
-// Checks whether a UI-relative import target points into `features/` or `components/`.
-function targetsFeaturesOrComponents(uiRelTarget) {
+// Checks whether a UI-relative import target points into `features/`, `components/`, or `i18n/`.
+function targetsForbiddenUiLayer(uiRelTarget) {
   return (
     uiRelTarget === "features" ||
     uiRelTarget.startsWith("features/") ||
     uiRelTarget === "components" ||
-    uiRelTarget.startsWith("components/")
+    uiRelTarget.startsWith("components/") ||
+    uiRelTarget === "i18n" ||
+    uiRelTarget.startsWith("i18n/")
   );
 }
 
@@ -233,7 +235,7 @@ function checkUiLayerImports(relPosixFile, content, violations) {
 
   for (const { specifier, line } of extractTsImports(content)) {
     const uiTarget = resolveUiRelativeTarget(relPosixFile, specifier);
-    if (!uiTarget || !targetsFeaturesOrComponents(uiTarget)) continue;
+    if (!uiTarget || !targetsForbiddenUiLayer(uiTarget)) continue;
 
     violations.push(
       `${relPosixFile}:${line} [unidirectional-dep] disallowed import "${specifier}"`,
@@ -246,6 +248,8 @@ function isForbiddenProviderApiDep(crateName) {
   return (
     crateName === "pamu-agent-runtime" ||
     crateName === "pamu" ||
+    crateName === "pamu-adapters" ||
+    crateName === "pamu-runtime-testing" ||
     crateName.startsWith("pamu-adapter-")
   );
 }

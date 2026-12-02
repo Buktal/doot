@@ -9,7 +9,7 @@ import type {
 } from "@pamu/contracts";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { listWorkspaceDirectory } from "@/agent/client";
-import { extractErrorMessage } from "@/lib/utils";
+import { extractErrorMessage } from "@/i18n";
 import {
   applyDirectoryError,
   applyDirectoryListing,

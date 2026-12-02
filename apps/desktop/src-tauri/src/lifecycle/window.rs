@@ -93,14 +93,140 @@ pub(super) fn build_main_window(
     builder.build().ok()
 }
 
+/// Localized labels for the native macOS application menu bar.
+#[cfg(target_os = "macos")]
+struct MacOsMenuLabels {
+    about: &'static str,
+    settings: &'static str,
+    quit: &'static str,
+    edit: &'static str,
+    view: &'static str,
+    toggle_sidebar: &'static str,
+    window: &'static str,
+}
+
+/// Selects English or Chinese labels for the native macOS menu bar.
+#[cfg(target_os = "macos")]
+fn macos_menu_labels(english: bool) -> MacOsMenuLabels {
+    if english {
+        MacOsMenuLabels {
+            about: "About Pamu",
+            settings: "Settings…",
+            quit: "Quit Pamu",
+            edit: "Edit",
+            view: "View",
+            toggle_sidebar: "Toggle Sidebar",
+            window: "Window",
+        }
+    } else {
+        MacOsMenuLabels {
+            about: "关于 Pamu",
+            settings: "设置…",
+            quit: "退出 Pamu",
+            edit: "编辑",
+            view: "视图",
+            toggle_sidebar: "切换侧栏",
+            window: "窗口",
+        }
+    }
+}
+
+/// Builds the top-level Pamu application submenu on macOS.
+#[cfg(target_os = "macos")]
+fn build_macos_app_submenu(
+    app: &AppHandle,
+    labels: &MacOsMenuLabels,
+    quit_action_id: &str,
+) -> tauri::Result<tauri::menu::Submenu<tauri::Wry>> {
+    use pamu_agent_runtime::host_contracts::MenuAction;
+    use tauri::menu::{MenuItem, PredefinedMenuItem, Submenu};
+
+    let about = MenuItem::with_id(
+        app,
+        MenuAction::OpenAbout.as_str(),
+        labels.about,
+        true,
+        None::<&str>,
+    )?;
+    let settings = MenuItem::with_id(
+        app,
+        MenuAction::OpenSettings.as_str(),
+        labels.settings,
+        true,
+        Some("CmdOrCtrl+,"),
+    )?;
+    let quit = MenuItem::with_id(app, quit_action_id, labels.quit, true, Some("CmdOrCtrl+Q"))?;
+    let sep1 = PredefinedMenuItem::separator(app)?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let hide = PredefinedMenuItem::hide(app, None)?;
+    Submenu::with_items(
+        app,
+        "Pamu",
+        true,
+        &[&about, &sep1, &settings, &sep2, &hide, &quit],
+    )
+}
+
+/// Builds the standard macOS Edit submenu so native clipboard and undo shortcuts work in WebViews.
+#[cfg(target_os = "macos")]
+fn build_macos_edit_submenu(
+    app: &AppHandle,
+    edit_label: &str,
+) -> tauri::Result<tauri::menu::Submenu<tauri::Wry>> {
+    use tauri::menu::{PredefinedMenuItem, Submenu};
+
+    let undo = PredefinedMenuItem::undo(app, None)?;
+    let redo = PredefinedMenuItem::redo(app, None)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let cut = PredefinedMenuItem::cut(app, None)?;
+    let copy = PredefinedMenuItem::copy(app, None)?;
+    let paste = PredefinedMenuItem::paste(app, None)?;
+    let select_all = PredefinedMenuItem::select_all(app, None)?;
+    Submenu::with_items(
+        app,
+        edit_label,
+        true,
+        &[&undo, &redo, &sep, &cut, &copy, &paste, &select_all],
+    )
+}
+
+/// Builds the macOS View submenu containing the sidebar toggle action.
+#[cfg(target_os = "macos")]
+fn build_macos_view_submenu(
+    app: &AppHandle,
+    labels: &MacOsMenuLabels,
+) -> tauri::Result<tauri::menu::Submenu<tauri::Wry>> {
+    use pamu_agent_runtime::host_contracts::MenuAction;
+    use tauri::menu::{MenuItem, Submenu};
+
+    let toggle = MenuItem::with_id(
+        app,
+        MenuAction::ToggleSidebar.as_str(),
+        labels.toggle_sidebar,
+        true,
+        Some("CmdOrCtrl+B"),
+    )?;
+    Submenu::with_items(app, labels.view, true, &[&toggle])
+}
+
+/// Builds the standard macOS Window submenu with minimize and close-window items.
+#[cfg(target_os = "macos")]
+fn build_macos_window_submenu(
+    app: &AppHandle,
+    window_label: &str,
+) -> tauri::Result<tauri::menu::Submenu<tauri::Wry>> {
+    use tauri::menu::{PredefinedMenuItem, Submenu};
+
+    let minimize = PredefinedMenuItem::minimize(app, None)?;
+    let close_window = PredefinedMenuItem::close_window(app, None)?;
+    Submenu::with_items(app, window_label, true, &[&minimize, &close_window])
+}
+
 /// Installs the native macOS menu bar (including standard Edit shortcuts) and forwards actions to the main window.
 #[cfg(target_os = "macos")]
 pub(super) fn install_macos_menu(app: &AppHandle) {
     use pamu_agent_runtime::host_contracts::{MENU_ACTION_EVENT, MenuAction};
-    use tauri::{
-        Emitter,
-        menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
-    };
+    use tauri::{Emitter, menu::Menu};
     const ACTION_ABOUT: &str = MenuAction::OpenAbout.as_str();
     const ACTION_SETTINGS: &str = MenuAction::OpenSettings.as_str();
     const ACTION_TOGGLE_SIDEBAR: &str = MenuAction::ToggleSidebar.as_str();
@@ -110,106 +236,17 @@ pub(super) fn install_macos_menu(app: &AppHandle) {
         app.state::<Arc<SettingsStore>>().current().language,
         crate::host_store::settings::LanguagePreference::EnUs
     );
-    let (
-        about_label,
-        settings_label,
-        quit_label,
-        edit_label,
-        view_label,
-        toggle_label,
-        window_label,
-    ) = if english {
-        (
-            "About Pamu",
-            "Settings…",
-            "Quit Pamu",
-            "Edit",
-            "View",
-            "Toggle Sidebar",
-            "Window",
-        )
-    } else {
-        (
-            "关于 Pamu",
-            "设置…",
-            "退出 Pamu",
-            "编辑",
-            "视图",
-            "切换侧栏",
-            "窗口",
-        )
-    };
-
-    let Ok(about) = MenuItem::with_id(app, ACTION_ABOUT, about_label, true, None::<&str>) else {
+    let labels = macos_menu_labels(english);
+    let Ok(app_menu) = build_macos_app_submenu(app, &labels, ACTION_QUIT) else {
         return;
     };
-    let Ok(settings) = MenuItem::with_id(
-        app,
-        ACTION_SETTINGS,
-        settings_label,
-        true,
-        Some("CmdOrCtrl+,"),
-    ) else {
+    let Ok(edit_menu) = build_macos_edit_submenu(app, labels.edit) else {
         return;
     };
-    let Ok(quit) = MenuItem::with_id(app, ACTION_QUIT, quit_label, true, Some("CmdOrCtrl+Q"))
-    else {
+    let Ok(view_menu) = build_macos_view_submenu(app, &labels) else {
         return;
     };
-    let Ok(toggle) = MenuItem::with_id(
-        app,
-        ACTION_TOGGLE_SIDEBAR,
-        toggle_label,
-        true,
-        Some("CmdOrCtrl+B"),
-    ) else {
-        return;
-    };
-    let (Ok(sep1), Ok(sep2), Ok(hide)) = (
-        PredefinedMenuItem::separator(app),
-        PredefinedMenuItem::separator(app),
-        PredefinedMenuItem::hide(app, None),
-    ) else {
-        return;
-    };
-    let (Ok(undo), Ok(redo), Ok(edit_sep), Ok(cut), Ok(copy), Ok(paste), Ok(select_all)) = (
-        PredefinedMenuItem::undo(app, None),
-        PredefinedMenuItem::redo(app, None),
-        PredefinedMenuItem::separator(app),
-        PredefinedMenuItem::cut(app, None),
-        PredefinedMenuItem::copy(app, None),
-        PredefinedMenuItem::paste(app, None),
-        PredefinedMenuItem::select_all(app, None),
-    ) else {
-        return;
-    };
-    let Ok(app_menu) = Submenu::with_items(
-        app,
-        "Pamu",
-        true,
-        &[&about, &sep1, &settings, &sep2, &hide, &quit],
-    ) else {
-        return;
-    };
-    let Ok(edit_menu) = Submenu::with_items(
-        app,
-        edit_label,
-        true,
-        &[&undo, &redo, &edit_sep, &cut, &copy, &paste, &select_all],
-    ) else {
-        return;
-    };
-    let Ok(view_menu) = Submenu::with_items(app, view_label, true, &[&toggle]) else {
-        return;
-    };
-    let (Ok(minimize), Ok(close_window)) = (
-        PredefinedMenuItem::minimize(app, None),
-        PredefinedMenuItem::close_window(app, None),
-    ) else {
-        return;
-    };
-    let Ok(window_menu) = Submenu::with_items(app, window_label, true, &[&minimize, &close_window])
-    else {
+    let Ok(window_menu) = build_macos_window_submenu(app, labels.window) else {
         return;
     };
     let Ok(menu) = Menu::with_items(app, &[&app_menu, &edit_menu, &view_menu, &window_menu]) else {

@@ -6,12 +6,8 @@
 import type { TurnAttachmentSource } from "@pamu/contracts";
 import { create } from "zustand";
 import { cancelStagedAttachment, stageAttachment } from "@/agent/client";
-import type { TranslationKey } from "@/i18n";
-import {
-  extractErrorMessage,
-  MAX_CACHED_THREADS,
-  upsertLruRecord,
-} from "@/lib/utils";
+import { extractErrorMessage, type TranslationKey } from "@/i18n";
+import { MAX_CACHED_THREADS, upsertLruRecord } from "@/lib/utils";
 import { registerThreadEphemeralCleaner } from "@/state";
 import {
   basenameFromPath,

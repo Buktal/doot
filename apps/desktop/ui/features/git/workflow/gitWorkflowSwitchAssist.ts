@@ -6,7 +6,7 @@
 
 import type { GitBranchMutationResult } from "@pamu/contracts";
 import type { StoreApi } from "zustand/vanilla";
-import { extractErrorMessage } from "@/lib/utils";
+import { extractErrorMessage } from "@/i18n";
 import { isWriteLeaseBusyError } from "../gitModel";
 import type { WorkspaceGitStoreState } from "../workspaceGitStoreHelpers";
 import {

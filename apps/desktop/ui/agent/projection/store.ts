@@ -11,7 +11,8 @@ import type {
 } from "@pamu/contracts";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { extractErrorMessage, upsertLruRecord } from "@/lib/utils";
+import { extractErrorMessage } from "@/i18n";
+import { upsertLruRecord } from "@/lib/utils";
 import {
   fetchThreadSnapshot,
   getThreadHistoryAroundTurn,

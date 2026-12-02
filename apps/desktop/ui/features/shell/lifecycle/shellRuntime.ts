@@ -20,10 +20,12 @@ import {
   ARCHIVED_THREADS_QUERY_KEY,
   THREADS_QUERY_KEY,
 } from "@/features/workspaces";
+import { applyLanguagePreference, extractErrorMessage } from "@/i18n";
 import { appShortcutRegistry, type ShortcutRegistry } from "@/lib/shortcuts";
 import {
   isBlockingModalOpen,
   registerModalPredicate,
+  registerNoticeErrorFormatter,
   subscribeSettingsThemeSync,
   useDialogStore,
   useLayoutStore,
@@ -145,6 +147,16 @@ export function subscribeHostMenuActions(): () => void {
   };
 }
 
+// Synchronizes i18next locale and document lang with `useSettingsStore.settings.language` and returns a disposer.
+export function subscribeSettingsLanguageSync(): () => void {
+  applyLanguagePreference(useSettingsStore.getState().settings.language);
+  return useSettingsStore.subscribe((next, prev) => {
+    if (next.settings.language !== prev.settings.language) {
+      applyLanguagePreference(next.settings.language);
+    }
+  });
+}
+
 // Mounts startup hydration, host subscriptions, query invalidation, modal predicates, and the single shortcut listener.
 export function useShellRuntime(params: {
   activeWorkspace: Workspace | null;
@@ -182,6 +194,9 @@ export function useShellRuntime(params: {
     attachAsync(useLifecycleStore.getState().subscribe());
 
     const stopThemeSync = subscribeSettingsThemeSync();
+    const stopLanguageSync = subscribeSettingsLanguageSync();
+    const stopErrorFormatter =
+      registerNoticeErrorFormatter(extractErrorMessage);
     const stopMenu = subscribeHostMenuActions();
     const stopModalPredicates = registerShellModalPredicates();
     const stopShortcuts = registerGlobalShellShortcuts({
@@ -197,6 +212,8 @@ export function useShellRuntime(params: {
       active = false;
       for (const dispose of asyncDisposers) dispose();
       stopThemeSync();
+      stopLanguageSync();
+      stopErrorFormatter();
       stopMenu();
       stopModalPredicates();
       stopShortcuts();

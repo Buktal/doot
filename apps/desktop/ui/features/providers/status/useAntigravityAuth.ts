@@ -12,7 +12,7 @@ import {
   startAntigravityLogin,
   subscribeAntigravityAuthEvents,
 } from "@/agent/antigravityAuth";
-import { extractErrorMessage } from "@/lib/utils";
+import { extractErrorMessage } from "@/i18n";
 
 export type AntigravityLoginPhase =
   | "idle"

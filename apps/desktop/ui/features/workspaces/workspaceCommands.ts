@@ -39,9 +39,9 @@ import {
   type UnsavedGuardStoreState,
   useUnsavedGuardStore,
 } from "@/features/workspace-pane/unsaved-guard";
-import type { TranslationKey } from "@/i18n";
 import { appQueryClient } from "@/lib/queryClient";
 import {
+  type NoticeErrorKey,
   useDraftStore,
   useNavigationStore,
   useNoticeStore,
@@ -87,7 +87,7 @@ export const useWorkspaceCommandStore = create<WorkspaceCommandStoreState>(
 
 // Runs one workspace/thread command while maintaining global busy count and unified error reporting.
 async function runWorkspaceCommand<T>(
-  fallbackErrorKey: TranslationKey,
+  fallbackErrorKey: NoticeErrorKey,
   task: () => Promise<T>,
 ): Promise<T | null> {
   const store = useWorkspaceCommandStore.getState();

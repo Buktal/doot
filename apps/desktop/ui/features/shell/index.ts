@@ -49,3 +49,4 @@ export {
   VersionCopyButton,
   WindowControls,
 } from "./titlebar";
+export { useAppShellStage } from "./useAppShellStage";

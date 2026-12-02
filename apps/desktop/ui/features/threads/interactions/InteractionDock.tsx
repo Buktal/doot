@@ -11,7 +11,7 @@ import { respondInteraction } from "@/agent/client";
 import { threadProjectionStore } from "@/agent/projection";
 import { Button } from "@/components/Button";
 import { StatusAlert } from "@/components/StatusAlert";
-import { extractErrorMessage } from "@/lib/utils";
+import { extractErrorMessage } from "@/i18n";
 import { ApprovalInteractionCard } from "./ApprovalInteractionCard";
 import {
   InteractionResponseGuard,

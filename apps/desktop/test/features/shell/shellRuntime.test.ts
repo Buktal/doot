@@ -10,6 +10,7 @@ import {
   registerGlobalShellShortcuts,
   registerShellModalPredicates,
   subscribeHostMenuActions,
+  subscribeSettingsLanguageSync,
 } from "@/features/shell/lifecycle/shellRuntime";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
 import {
@@ -17,12 +18,16 @@ import {
   useUpdaterStore,
 } from "@/features/updater/updaterStore";
 import { useUnsavedGuardStore } from "@/features/workspace-pane/unsaved-guard/unsavedGuardStore";
+import i18n, { extractErrorMessage } from "@/i18n";
 import { createShortcutRegistry } from "@/lib/shortcuts";
 import {
   isBlockingModalOpen,
+  registerNoticeErrorFormatter,
   useDialogStore,
   useLayoutStore,
   useNavigationStore,
+  useNoticeStore,
+  useSettingsStore,
 } from "@/state";
 import {
   createEventChannel,
@@ -273,5 +278,60 @@ describe("useLifecycleStore.subscribe disposal safety", () => {
     settlingChannel.emit(undefined);
     expect(useLifecycleStore.getState().exitPrompt).toBeNull();
     expect(useLifecycleStore.getState().exitSettling).toBe(false);
+  });
+});
+
+describe("subscribeSettingsLanguageSync & notice error formatter wiring", () => {
+  test("syncs i18next locale from useSettingsStore.settings.language and stops after dispose", async () => {
+    const previousSettings = useSettingsStore.getState().settings;
+    const dispose = subscribeSettingsLanguageSync();
+    try {
+      useSettingsStore.setState({
+        settings: { ...previousSettings, language: "en-us" },
+      });
+      await Promise.resolve();
+      expect(i18n.language).toBe("en-US");
+
+      useSettingsStore.setState({
+        settings: { ...previousSettings, language: "zh-cn" },
+      });
+      await Promise.resolve();
+      expect(i18n.language).toBe("zh-CN");
+
+      dispose();
+      useSettingsStore.setState({
+        settings: { ...previousSettings, language: "en-us" },
+      });
+      await Promise.resolve();
+      expect(i18n.language).toBe("zh-CN");
+    } finally {
+      dispose();
+      useSettingsStore.setState({ settings: previousSettings });
+      await i18n.changeLanguage("zh-CN");
+    }
+  });
+
+  test("formats structured CommandFailure errors via registered localized notice formatter", async () => {
+    const { CommandFailure } = await import("@/agent/errors");
+    const dispose = registerNoticeErrorFormatter(extractErrorMessage);
+    try {
+      await i18n.changeLanguage("en-US");
+      useNoticeStore.getState().setErrorFromUnknown(
+        new CommandFailure({
+          code: "storage_quota_exceeded",
+          errorId: "123e4567-e89b-12d3-a456-426614174000",
+          message: "后端中文兜底",
+        }),
+        "errors.saveSettingsFailed",
+      );
+      expect(useNoticeStore.getState().errorMessage).toContain("storage quota");
+      expect(useNoticeStore.getState().errorMessage).toContain(
+        "Pamu Error ID: 123e4567-e89b-12d3-a456-426614174000",
+      );
+    } finally {
+      dispose();
+      useNoticeStore.getState().reset();
+      await i18n.changeLanguage("zh-CN");
+    }
   });
 });

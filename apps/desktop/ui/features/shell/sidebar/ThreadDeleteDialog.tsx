@@ -13,7 +13,7 @@ import { StatusAlert } from "@/components/StatusAlert";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Spinner } from "@/components/ui/spinner";
 import { providerDisplayLabel } from "@/features/workspaces";
-import { extractErrorMessage } from "@/lib/utils";
+import { extractErrorMessage } from "@/i18n";
 import { useModalScope } from "@/state";
 
 interface ThreadDeleteDialogProps {

@@ -31,7 +31,7 @@ import {
   useWorkspaceFileEditorStore,
   type WorkspaceFileEditorStoreState,
 } from "@/features/workspace-pane/file-editor";
-import { extractErrorMessage } from "@/lib/utils";
+import { extractErrorMessage } from "@/i18n";
 import { isUpdateDialogLocked } from "./updaterFormat";
 
 export {

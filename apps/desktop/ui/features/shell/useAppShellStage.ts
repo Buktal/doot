@@ -1,0 +1,201 @@
+/**
+ * Orchestrates top-level desktop shell state: first-launch onboarding gating, workspace/thread
+ * selection, pane visibility, runtime side-effect bridges, and active thread projection sync.
+ * Keeps `App.tsx` focused strictly on layout composition and view mounting.
+ */
+
+import type { Thread, Workspace } from "@pamu/contracts";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useThreadProjection } from "@/agent/projection";
+import { useWorkspaceGitSync } from "@/features/git";
+import {
+  isInitialOnboardingProbing,
+  shouldShowFirstLaunchOnboarding,
+  useProviderInstances,
+} from "@/features/providers";
+import { useTerminalStore } from "@/features/terminal";
+import { useStartupUpdateCheck, useUpdaterStore } from "@/features/updater";
+import {
+  useUnsavedBuffersHostSync,
+  useWorkspaceFileExternalSync,
+} from "@/features/workspace-pane";
+import {
+  useActiveThread,
+  useActiveWorkspaceSync,
+  useArchivedThreadsQuery,
+  useThreadsQuery,
+  useWorkspacesQuery,
+} from "@/features/workspaces";
+import {
+  computeShellPaneVisibility,
+  useLayoutStore,
+  useNavigationStore,
+  useSettingsStore,
+  useThreadNavigationStore,
+} from "@/state";
+import { useShellRuntime } from "./lifecycle";
+
+// Derives first-launch onboarding engagement state from hydrated settings and provider readiness.
+function useShellOnboardingState(
+  hydrated: boolean,
+  onboardingDismissed: boolean,
+) {
+  const { orderedConfigs, readinessMap } = useProviderInstances();
+  const [onboardingEngaged, setOnboardingEngaged] = useState(false);
+
+  const initialProbing = isInitialOnboardingProbing({
+    hydrated,
+    onboardingDismissed,
+    instances: orderedConfigs,
+    readinessMap,
+  });
+  const needsOnboarding = shouldShowFirstLaunchOnboarding({
+    hydrated,
+    onboardingDismissed,
+    instances: orderedConfigs,
+    readinessMap,
+  });
+
+  useEffect(() => {
+    if (onboardingDismissed) {
+      setOnboardingEngaged(false);
+    } else if (needsOnboarding) {
+      setOnboardingEngaged(true);
+    }
+  }, [needsOnboarding, onboardingDismissed]);
+
+  const showOnboarding =
+    !onboardingDismissed && (needsOnboarding || onboardingEngaged);
+
+  return { initialProbing, onboardingEngaged, showOnboarding };
+}
+
+// Synchronizes the single active runtime thread projection with the currently visible stage.
+function useProjectedStageThread(
+  activeView: "home" | "settings",
+  showOnboarding: boolean,
+  activeThread: Thread | null,
+) {
+  const stageForceClear = activeView !== "home" || showOnboarding;
+  const subscribedThreadId =
+    !stageForceClear && activeThread ? activeThread.id : null;
+
+  useEffect(() => {
+    useThreadNavigationStore
+      .getState()
+      .syncStageThread(subscribedThreadId, { forceClear: stageForceClear });
+  }, [stageForceClear, subscribedThreadId]);
+
+  const activeThreadProjection = useThreadProjection(subscribedThreadId);
+  const projectedActiveThread =
+    activeThreadProjection?.snapshot?.thread ?? activeThread;
+
+  return {
+    subscribedThreadId,
+    activeThreadProjection,
+    projectedActiveThread,
+  };
+}
+
+// Resolves active workspace, pane visibility, runtime subscriptions, and thread projection for `App`.
+export function useAppShellStage() {
+  const hydrated = useSettingsStore((state) => state.hydrated);
+  const autoCheckUpdates = useSettingsStore(
+    (state) => state.settings.autoCheckUpdates,
+  );
+  const onboardingDismissed = useSettingsStore(
+    (state) => state.settings.onboardingDismissed,
+  );
+  const activeView = useNavigationStore((state) => state.activeView);
+  const activeWorkspaceId = useNavigationStore(
+    (state) => state.activeWorkspaceId,
+  );
+  const sidebarOpen = useLayoutStore((state) => state.sidebarOpen);
+  const sidePaneOpen = useLayoutStore((state) => state.sidePaneOpen);
+  const terminalDrawerOpen = useTerminalStore((state) => state.drawerOpen);
+  const toggleTerminalDrawer = useTerminalStore(
+    (state) => state.toggleDrawerForWorkspace,
+  );
+  const updaterStatus = useUpdaterStore((state) => state.state.status);
+  const threadSearchOpen = useThreadNavigationStore(
+    (state) => state.searchOpen,
+  );
+  const toggleThreadSearch = useThreadNavigationStore(
+    (state) => state.toggleSearch,
+  );
+
+  const { workspaces } = useWorkspacesQuery();
+  const { threads } = useThreadsQuery();
+  const { archivedThreads } = useArchivedThreadsQuery();
+  const activeThread = useActiveThread(threads, archivedThreads);
+  useActiveWorkspaceSync(workspaces);
+
+  const { initialProbing, onboardingEngaged, showOnboarding } =
+    useShellOnboardingState(hydrated, onboardingDismissed);
+  const { canShowSidePane, showRightSidePane, showTerminalDrawer } =
+    computeShellPaneVisibility({
+      activeView,
+      showOnboarding,
+      initialProbing,
+      onboardingEngaged,
+      sidePaneOpen,
+      terminalDrawerOpen,
+    });
+
+  const activeThreadWorkspace: Workspace | null = activeThread
+    ? (workspaces.find(
+        (ws) =>
+          ws.id === activeThread.workspaceId ||
+          ws.path === activeThread.workspace,
+      ) ?? null)
+    : null;
+  const activeSidePaneWorkspace: Workspace | null =
+    activeThreadWorkspace ??
+    workspaces.find((ws) => ws.id === activeWorkspaceId) ??
+    null;
+
+  const activeWorkspaceRef = useRef(activeSidePaneWorkspace);
+  activeWorkspaceRef.current = activeSidePaneWorkspace;
+  const canShowTerminalRef = useRef(canShowSidePane);
+  canShowTerminalRef.current = canShowSidePane;
+
+  // Toggles the bottom integrated terminal drawer for the active workspace.
+  const handleToggleTerminal = useCallback(() => {
+    if (!canShowTerminalRef.current) return;
+    void toggleTerminalDrawer(activeWorkspaceRef.current);
+  }, [toggleTerminalDrawer]);
+
+  useShellRuntime({
+    activeWorkspace: activeSidePaneWorkspace,
+    canShowTerminal: canShowSidePane,
+  });
+  const { gitStatusByPath } = useWorkspaceGitSync(activeSidePaneWorkspace);
+  useStartupUpdateCheck({ hydrated, autoCheckUpdates, updaterStatus });
+  useUnsavedBuffersHostSync();
+  useWorkspaceFileExternalSync(activeSidePaneWorkspace?.id ?? null);
+
+  const projection = useProjectedStageThread(
+    activeView,
+    showOnboarding,
+    activeThread,
+  );
+
+  return {
+    activeView,
+    sidebarOpen,
+    initialProbing,
+    onboardingEngaged,
+    showOnboarding,
+    canShowSidePane,
+    showRightSidePane,
+    showTerminalDrawer,
+    activeThread,
+    activeThreadWorkspace,
+    activeSidePaneWorkspace,
+    gitStatusByPath,
+    threadSearchOpen,
+    toggleThreadSearch,
+    handleToggleTerminal,
+    ...projection,
+  };
+}

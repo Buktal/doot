@@ -23,7 +23,7 @@ import type {
   ComposerRichDraftPayload,
 } from "@/features/composer/editor/ComposerEditor";
 import { validateReferencesBeforeSubmit } from "@/features/composer/editor/validateReferencesBeforeSubmit";
-import { extractErrorMessage } from "@/lib/utils";
+import { extractErrorMessage } from "@/i18n";
 import { useDraftStore, useSettingsStore } from "@/state";
 import type { ThreadRecoveryBannerModel } from "./recoveryModel";
 import {

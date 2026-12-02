@@ -2,11 +2,8 @@
  * Idempotent turn submission guard, bounded per-thread guard registry, and shared send dispatcher.
  * Prevents duplicate execution on rapid clicks/Enter and preserves the original turnId across Home-to-Thread retry handoffs.
  */
-import {
-  extractErrorMessage,
-  MAX_CACHED_THREADS,
-  setBoundedMapEntry,
-} from "@/lib/utils";
+import { extractErrorMessage } from "@/i18n";
+import { MAX_CACHED_THREADS, setBoundedMapEntry } from "@/lib/utils";
 
 export interface PreparedSubmission {
   turnId: string;

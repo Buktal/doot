@@ -19,7 +19,7 @@ import {
   stopTerminal,
 } from "@/agent/client";
 import { hasCommandFailureCode } from "@/agent/errors";
-import { extractErrorMessage } from "@/lib/utils";
+import { extractErrorMessage } from "@/i18n";
 
 export const DEFAULT_TERMINAL_DRAWER_SIZE = 32;
 export const MIN_TERMINAL_DRAWER_SIZE = 18;

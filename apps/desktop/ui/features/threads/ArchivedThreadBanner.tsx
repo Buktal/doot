@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/Button";
 import { Spinner } from "@/components/ui/spinner";
-import { formatArchiveTimestamp } from "@/features/settings/archiveUtils";
+import { formatArchiveTimestamp } from "@/features/settings";
 
 interface ArchivedThreadBannerProps {
   thread: Thread;

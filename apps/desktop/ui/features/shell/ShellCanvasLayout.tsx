@@ -15,7 +15,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import type { useWorkspaceGitSync } from "@/features/git";
 import { OnboardingView } from "@/features/providers";
-import { SettingsView } from "@/features/settings/SettingsView";
+import { SettingsView } from "@/features/settings";
 import {
   MAX_TERMINAL_DRAWER_SIZE,
   TerminalDrawer,

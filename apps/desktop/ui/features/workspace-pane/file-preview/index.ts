@@ -4,6 +4,7 @@
 export {
   type ClassifiedFilePreview,
   classifyWorkspaceFilePreview,
+  formatFileByteSize,
   splitBreadcrumbSegments,
 } from "./filePreviewModel";
 export {

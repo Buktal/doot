@@ -37,5 +37,6 @@ export {
   registerGlobalShellShortcuts,
   registerShellModalPredicates,
   subscribeHostMenuActions,
+  subscribeSettingsLanguageSync,
   useShellRuntime,
 } from "./shellRuntime";

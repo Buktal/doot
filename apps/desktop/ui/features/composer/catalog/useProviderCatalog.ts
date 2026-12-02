@@ -12,8 +12,8 @@ import type {
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import { listProviderCatalog } from "@/agent/client";
+import { extractErrorMessage } from "@/i18n";
 import { clearAppQueryClient, useSafeQueryClient } from "@/lib/queryClient";
-import { extractErrorMessage } from "@/lib/utils";
 
 const EMPTY_CATALOG_SNAPSHOT: ProviderCatalogSnapshot = {
   models: [],

@@ -12,7 +12,7 @@ import {
   listGitBranches,
   switchGitBranch,
 } from "@/agent/client";
-import { extractErrorMessage } from "@/lib/utils";
+import { extractErrorMessage } from "@/i18n";
 import { isWriteLeaseBusyError } from "../gitModel";
 import {
   type WorkspaceGitStoreState,

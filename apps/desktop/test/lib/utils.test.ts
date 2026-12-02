@@ -3,10 +3,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { CommandFailure } from "@/agent/errors";
-import i18n from "@/i18n";
+import i18n, { extractErrorMessage } from "@/i18n";
 import {
   cn,
-  extractErrorMessage,
   MAX_CACHED_THREADS,
   setBoundedMapEntry,
   upsertLruRecord,

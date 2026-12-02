@@ -336,7 +336,13 @@ describe("check-structure.mjs", () => {
     writeFixture(
       libFailRoot,
       "apps/desktop/ui/lib/helper.ts",
-      'import { foo } from "@/features/foo";\nexport const x = foo;\n',
+      [
+        'import { foo } from "@/features/foo";',
+        'import i18n from "@/i18n";',
+        'import { resolveLocale } from "../i18n/runtime";',
+        "export const x = { foo, i18n, resolveLocale };",
+        "",
+      ].join("\n"),
     );
     writeFixture(
       libFailRoot,
@@ -350,13 +356,17 @@ describe("check-structure.mjs", () => {
     );
     const libFail = validateStructure(libFailRoot);
     expect(libFail.ok).toBe(false);
-    expect(libFail.violations).toHaveLength(3);
+    expect(libFail.violations).toHaveLength(5);
     expect(libFail.violations[0]).toContain("[unidirectional-dep]");
     expect(
       libFail.violations.some((v) => v.includes("@/features/foo/i18n")),
     ).toBe(true);
     expect(
       libFail.violations.some((v) => v.includes("../components/markdown/i18n")),
+    ).toBe(true);
+    expect(libFail.violations.some((v) => v.includes('"@/i18n"'))).toBe(true);
+    expect(
+      libFail.violations.some((v) => v.includes('"../i18n/runtime"')),
     ).toBe(true);
 
     const stateFailRoot = makeTempDir("pamu-struct-state-fail-");
@@ -366,22 +376,27 @@ describe("check-structure.mjs", () => {
       [
         'import { foo } from "@/features/foo";',
         'import { Button } from "../components/Button";',
-        "export const s = { foo, Button };",
+        'import { applyLanguagePreference } from "@/i18n";',
+        'import type { TranslationKey } from "../i18n";',
+        "export const s = { foo, Button, applyLanguagePreference };",
+        "export type K = TranslationKey;",
         "",
       ].join("\n"),
     );
     const stateFail = validateStructure(stateFailRoot);
     expect(stateFail.ok).toBe(false);
-    expect(stateFail.violations).toHaveLength(2);
+    expect(stateFail.violations).toHaveLength(4);
     expect(stateFail.violations[0]).toContain("[unidirectional-dep]");
     expect(stateFail.violations[0]).toContain("@/features/foo");
     expect(stateFail.violations[1]).toContain("../components/Button");
+    expect(stateFail.violations[2]).toContain("@/i18n");
+    expect(stateFail.violations[3]).toContain("../i18n");
 
     // Top-level `ui/i18n/` is allowed to aggregate feature and component locale dictionaries.
     const i18nTopLevelRoot = makeTempDir("pamu-struct-ui-i18n-pass-");
     writeFixture(
       i18nTopLevelRoot,
-      "apps/desktop/ui/i18n/bundle.ts",
+      "apps/desktop/ui/i18n/runtime.ts",
       [
         'import { fooLocale } from "@/features/foo/i18n";',
         'import { mdLocale } from "@/components/markdown/i18n";',
@@ -392,7 +407,7 @@ describe("check-structure.mjs", () => {
     expect(validateStructure(i18nTopLevelRoot).ok).toBe(true);
   });
 
-  test("forbids runtime, adapter, or desktop dependencies in core/provider-api/Cargo.toml", () => {
+  test("forbids runtime, adapter, testing, or desktop dependencies in core/provider-api/Cargo.toml", () => {
     const cleanManifest = [
       "[package]",
       'name = "pamu-provider-api"',
@@ -417,15 +432,21 @@ describe("check-structure.mjs", () => {
         "[dependencies]",
         'pamu-agent-runtime = { path = ".." }',
         'pamu-adapter-acp = { path = "../adapters/acp" }',
+        'pamu-adapters = { path = "../adapters" }',
         'pamu = { path = "../../apps/desktop/src-tauri" }',
+        "",
+        "[dev-dependencies]",
+        'pamu-runtime-testing = { path = "../runtime-testing" }',
         "",
       ].join("\n"),
     );
     const result = validateStructure(root);
     expect(result.ok).toBe(false);
-    expect(result.violations).toHaveLength(3);
+    expect(result.violations).toHaveLength(5);
     expect(result.violations[0]).toContain("pamu-agent-runtime");
     expect(result.violations[1]).toContain("pamu-adapter-acp");
-    expect(result.violations[2]).toContain("pamu");
+    expect(result.violations[2]).toContain("pamu-adapters");
+    expect(result.violations[3]).toContain("pamu");
+    expect(result.violations[4]).toContain("pamu-runtime-testing");
   });
 });

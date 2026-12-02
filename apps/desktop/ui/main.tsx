@@ -2,10 +2,10 @@ import "./App.css";
 import { QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { DesktopHostRequiredNotice } from "@/features/shell";
 import App from "./App";
 import { isDesktopHost } from "./agent/desktop";
 import { reportUiFailure, watchUiFailures } from "./agent/startup";
-import { DesktopHostRequiredNotice } from "./features/shell/lifecycle/DesktopHostRequiredNotice";
 import "./i18n";
 import { appQueryClient } from "./lib/queryClient";
 // Local variable fonts for UI body, monospace code, and brand wordmark; Chinese falls back to system fonts.

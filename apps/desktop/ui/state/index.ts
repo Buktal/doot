@@ -44,7 +44,10 @@ export {
 } from "./navigationStore";
 export {
   NOTICE_AUTO_DISMISS_MS,
+  type NoticeErrorFormatter,
+  type NoticeErrorKey,
   type NoticeStoreState,
+  registerNoticeErrorFormatter,
   useNoticeStore,
 } from "./noticeStore";
 export {

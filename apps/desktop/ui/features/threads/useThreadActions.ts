@@ -28,7 +28,7 @@ import {
 import { hasCommandFailureCode } from "@/agent/errors";
 import { threadProjectionStore } from "@/agent/projection";
 import type { ComposerEditorHandle } from "@/features/composer";
-import { extractErrorMessage } from "@/lib/utils";
+import { extractErrorMessage } from "@/i18n";
 import { useDraftStore } from "@/state";
 import type { ThreadRecoveryBannerModel } from "./submission/recoveryModel";
 import {

@@ -7,7 +7,7 @@ import { useCallback } from "react";
 import { previewThreadDelete } from "@/agent/client";
 import { GitWorkflowHost } from "@/features/git";
 import { UpdateStatusDialog } from "@/features/updater";
-import { UnsavedChangesDialog } from "@/features/workspace-pane/unsaved-guard";
+import { UnsavedChangesDialog } from "@/features/workspace-pane";
 import { deleteWorkspaceThread } from "@/features/workspaces";
 import { DiagnosticBundleDialog } from "./diagnostics";
 import { ExitConfirmDialog } from "./lifecycle";

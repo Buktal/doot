@@ -14,7 +14,8 @@ import {
   stageGitFiles,
   unstageGitFiles,
 } from "@/agent/client";
-import { extractErrorMessage, upsertLruRecord } from "@/lib/utils";
+import { extractErrorMessage } from "@/i18n";
+import { upsertLruRecord } from "@/lib/utils";
 import {
   buildGitDiffCacheKey,
   isWriteLeaseBusyError,

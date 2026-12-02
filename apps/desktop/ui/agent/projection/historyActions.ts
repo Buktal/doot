@@ -8,7 +8,7 @@ import type {
   ThreadHistoryPage,
   ThreadSnapshot,
 } from "@pamu/contracts";
-import { extractErrorMessage } from "@/lib/utils";
+import { extractErrorMessage } from "@/i18n";
 import {
   appendHistoryPage,
   applyAnchoredHistoryPage,
