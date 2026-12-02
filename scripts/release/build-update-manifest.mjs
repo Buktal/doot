@@ -269,6 +269,7 @@ export async function buildUpdateManifest({
     throw new Error("artifactsDir is required");
   }
 
+  /** @type {Record<string, { signature: string; url: string }>} */
   const platforms = {};
   const checksums = [];
   const seenAssetNames = new Map();
@@ -307,7 +308,18 @@ export async function buildUpdateManifest({
   return { manifest, json, checksums };
 }
 
-// Builds and writes `latest.json` plus an optional combined `SHA256SUMS` file.
+/**
+ * Builds and writes `latest.json` plus an optional combined `SHA256SUMS` file.
+ * @param {{
+ *   version: string;
+ *   notes?: string;
+ *   pubDate: string;
+ *   baseUrl: string;
+ *   artifactsDir: string;
+ *   outputPath: string;
+ *   checksumsOutputPath?: string | null;
+ * }} options
+ */
 export async function writeUpdateManifest({
   version,
   notes = "",

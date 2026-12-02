@@ -54,6 +54,11 @@ const CI_STEPS = [
     args: ["--no-install", "tsc", "-p", "apps/desktop/tsconfig.test.json"],
   },
   {
+    name: "Type-check scripts and tests",
+    command: "bunx",
+    args: ["--no-install", "tsc", "-p", "scripts/tsconfig.json"],
+  },
+  {
     name: "Run TypeScript tests",
     command: "bun",
     args: ["test"],

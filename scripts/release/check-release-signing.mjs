@@ -255,6 +255,7 @@ export function validateReleaseSigning({
   env = process.env,
   tauriConfig,
 }) {
+  /** @type {string[]} */
   const errors = [];
   if (!VALID_MODES.has(mode)) {
     errors.push(
@@ -290,7 +291,7 @@ export function validateReleaseSigning({
         "TAURI_SIGNING_PRIVATE_KEY is required in release mode to generate Ed25519 updater signatures.",
       );
     }
-    if (!pubkeyCheck.valid) {
+    if (!pubkeyCheck.valid && pubkeyCheck.reason) {
       errors.push(pubkeyCheck.reason);
     }
   }
