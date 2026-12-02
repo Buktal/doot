@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-const REPO_ROOT = resolve(import.meta.dir, "..");
+const REPO_ROOT = resolve(import.meta.dir, "..", "..");
 
 // Extracts local relative Markdown link targets (excluding URLs, mailto, and pure fragment anchors).
 function extractRelativeMarkdownLinks(markdown: string): string[] {

@@ -6,8 +6,8 @@ set -euo pipefail
 usage() {
   cat <<'USAGE'
 Usage:
-  PAMU_ENABLE_MAC_SIGN=1 bash .github/scripts/doctor-macos-release.sh <app-path> [dmg-path]
-  bash .github/scripts/doctor-macos-release.sh --require-signed <app-path> [dmg-path]
+  PAMU_ENABLE_MAC_SIGN=1 bash scripts/release/doctor-macos-release.sh <app-path> [dmg-path]
+  bash scripts/release/doctor-macos-release.sh --require-signed <app-path> [dmg-path]
 
 Checks performed when signing verification is enabled:
   1. codesign --verify --deep --strict <app-path>

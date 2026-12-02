@@ -53,6 +53,6 @@ async fn generic_acp_driver_serves_runtime_and_completes_protocol_round_trip() {
 
     // Probing, two-stage interactions, interrupt, and restart recovery complete under generic `acp`.
     let acp: Arc<dyn ProviderAdapter> = Arc::new(AcpAdapter::generic());
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("acp/tests/fixtures/acp.js");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../acp/tests/fixtures/acp.js");
     protocol_round_trip(acp, &fixture).await;
 }

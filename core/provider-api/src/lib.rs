@@ -13,7 +13,7 @@ pub mod util;
 #[cfg(test)]
 mod contracts_export;
 
-/// Contract export file name consumed by `ts-rs` attributes across this crate to emit `core/bindings/provider.ts`.
+/// Contract export file name consumed by `ts-rs` attributes across this crate to emit `packages/contracts/provider.ts`.
 pub(crate) const CONTRACTS_FILE: &str = "provider.ts";
 
 pub use adapter::{

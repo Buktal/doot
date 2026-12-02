@@ -92,7 +92,7 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          node .github/scripts/check-release-signing.mjs \
+          node scripts/release/check-release-signing.mjs \
             --mode release \
             --expected-version "${{ steps.resolve.outputs.version }}"
 
@@ -131,7 +131,7 @@ jobs:
           persist-credentials: false
       - name: Install Ubuntu build dependencies
         if: runner.os == 'Linux'
-        run: bash .github/scripts/install-ubuntu-build-dependencies.sh
+        run: bash scripts/release/install-ubuntu-build-dependencies.sh
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
@@ -288,7 +288,7 @@ jobs:
           test "${#tarballs[@]}" -eq 1
           test -f "${tarballs[0]}.sig"
 
-          bash .github/scripts/doctor-macos-release.sh "${apps[0]}" "${dmgs[0]}"
+          bash scripts/release/doctor-macos-release.sh "${apps[0]}" "${dmgs[0]}"
 
           stage_dir="release-bundle/${{ matrix.updater_platform }}"
           mkdir -p "$stage_dir"
@@ -385,7 +385,7 @@ jobs:
           fi
 
           release_notes_args=(
-            .github/scripts/build-release-notes.mjs
+            scripts/release/build-release-notes.mjs
             --tag "$tag"
             --version "${{ needs.preflight.outputs.version }}"
             --tag-notes-file release-tag-notes.txt
@@ -399,7 +399,7 @@ jobs:
           node "${release_notes_args[@]}"
 
           mkdir -p release-publish
-          node .github/scripts/build-update-manifest.mjs \
+          node scripts/release/build-update-manifest.mjs \
             --version "${{ needs.preflight.outputs.version }}" \
             --pub-date "${{ needs.preflight.outputs.pub_date }}" \
             --base-url "https://github.com/${{ github.repository }}/releases/download/${tag}" \

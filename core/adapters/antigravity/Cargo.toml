@@ -15,7 +15,7 @@ tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "sync
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
-pamu-agent-runtime = { path = "../.." }
+pamu-agent-runtime = { path = "../../runtime" }
 pamu-runtime-testing = { path = "../../testing" }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt"] }

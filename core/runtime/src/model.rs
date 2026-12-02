@@ -26,7 +26,7 @@ pub use pamu_provider_api::{
     validate_provider_instance_config,
 };
 
-// Contract export file name: UI-facing projection types from this crate export into core/bindings/runtime.ts.
+// Contract export file name: UI-facing projection types from this crate export into packages/contracts/runtime.ts.
 pub(crate) const CONTRACTS_FILE: &str = "runtime.ts";
 
 /// Payload sent over `agent_create_thread` to open a new thread in a workspace with optional overrides.

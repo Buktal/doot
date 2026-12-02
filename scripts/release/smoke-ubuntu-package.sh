@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs the Ubuntu .deb package in a fresh container, validates the staged .AppImage binary header,
 # and opens the installed desktop entry to verify startup and single-instance activation.
-# The "stage" tokens matched in the startup log mirror core/src/diagnostics.rs.
+# The "stage" tokens matched in the startup log mirror core/runtime/src/diagnostics.rs.
 set -euo pipefail
 
 cd /package

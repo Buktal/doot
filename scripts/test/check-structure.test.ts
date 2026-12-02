@@ -13,7 +13,7 @@ import {
   MAX_DIR_PROD_FILES,
   MAX_PROD_FILE_LINES,
   validateStructure,
-} from "./check-structure.mjs";
+} from "../check-structure.mjs";
 
 const tempDirs: string[] = [];
 
@@ -84,7 +84,7 @@ describe("check-structure.mjs", () => {
     expect(countProductionLines(rustSource, true)).toBe(700);
 
     const root = makeTempDir("pamu-struct-rust-inline-tests-");
-    writeFixture(root, "core/src/sample.rs", rustSource);
+    writeFixture(root, "core/runtime/src/sample.rs", rustSource);
     const result = validateStructure(root);
     expect(result.ok).toBe(true);
     expect(result.violations).toEqual([]);
@@ -105,10 +105,10 @@ describe("check-structure.mjs", () => {
     const oversized = repeatLines(MAX_PROD_FILE_LINES + 100);
     writeFixture(root, "apps/desktop/ui/components/ui/button.tsx", oversized);
     writeFixture(root, "apps/desktop/ui/features/demo/demo.test.ts", oversized);
-    writeFixture(root, "core/bindings/index.ts", oversized);
-    writeFixture(root, "core/src/tests.rs", oversized);
-    writeFixture(root, "core/src/foo_tests.rs", oversized);
-    writeFixture(root, "core/tests/integration.rs", oversized);
+    writeFixture(root, "packages/contracts/index.ts", oversized);
+    writeFixture(root, "core/runtime/src/tests.rs", oversized);
+    writeFixture(root, "core/runtime/src/foo_tests.rs", oversized);
+    writeFixture(root, "core/runtime/tests/integration.rs", oversized);
     writeFixture(root, "core/target/debug/gen.rs", oversized);
 
     const result = validateStructure(root);

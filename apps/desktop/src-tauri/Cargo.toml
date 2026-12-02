@@ -18,8 +18,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 pamu-adapter-support = { path = "../../../core/adapters/support" }
-pamu-adapters = { path = "../../../core/adapters" }
-pamu-agent-runtime = { path = "../../../core" }
+pamu-adapters = { path = "../../../core/adapters/registry" }
+pamu-agent-runtime = { path = "../../../core/runtime" }
 pamu-provider-api = { path = "../../../core/provider-api" }
 dunce = "1"
 log = { version = "0.4", features = ["kv", "std"] }

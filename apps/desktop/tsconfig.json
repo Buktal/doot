@@ -6,10 +6,10 @@
     "types": ["vite/client"],
     "paths": {
       "@/*": ["./ui/*"],
-      "@pamu/contracts": ["../../core/bindings/index.ts"]
+      "@pamu/contracts": ["../../packages/contracts/index.ts"]
     },
     "jsx": "react-jsx"
   },
-  "include": ["ui", "../../core/bindings/*.ts"],
+  "include": ["ui", "../../packages/contracts/*.ts"],
   "exclude": ["**/*.test.ts"]
 }

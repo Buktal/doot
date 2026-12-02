@@ -1,5 +1,5 @@
 //! Wire contracts for Google Antigravity in-app OAuth login initiation and streamed lifecycle events.
-//! Exported into `@pamu/contracts` (`core/bindings/host.ts`) as the single source of truth.
+//! Exported into `@pamu/contracts` (`packages/contracts/host.ts`) as the single source of truth.
 
 use pamu_provider_api::ProviderAuthStatus;
 use serde::{Deserialize, Serialize};

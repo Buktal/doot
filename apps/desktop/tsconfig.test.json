@@ -5,7 +5,7 @@
     "types": ["@types/bun", "vite/client"],
     "paths": {
       "@/*": ["./ui/*"],
-      "@pamu/contracts": ["../../core/bindings/index.ts"]
+      "@pamu/contracts": ["../../packages/contracts/index.ts"]
     },
     "jsx": "react-jsx"
   },

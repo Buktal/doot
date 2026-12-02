@@ -1,6 +1,6 @@
 //! Deterministic TypeScript contract and constant exporter for `pamu-agent-runtime`.
-//! Calls `TS::export` per type into `core/bindings/runtime.ts` and `core/bindings/host.ts`
-//! (never `export_all`) and generates `core/bindings/constants.ts` from Rust single sources
+//! Calls `TS::export` per type into `packages/contracts/runtime.ts` and `packages/contracts/host.ts`
+//! (never `export_all`) and generates `packages/contracts/constants.ts` from Rust single sources
 //! so cross-crate workspace test runs never truncate sibling contract files.
 
 use std::{
@@ -125,7 +125,7 @@ fn push_string_const(out: &mut String, name: &str, value: &str) {
     writeln!(out, "export const {name} = {encoded};").expect("write string constant");
 }
 
-/// Renders `core/bindings/constants.ts` from Rust single-source capacity bounds,
+/// Renders `packages/contracts/constants.ts` from Rust single-source capacity bounds,
 /// interruption reasons, and IPC event channel names.
 fn render_constants_ts() -> String {
     let mut out = String::from(
@@ -499,12 +499,12 @@ fn export_bindings() {
     assert_eq!(
         runtime_exported.len(),
         count_ts_annotations(&src_dir, "export_to = CONTRACTS_FILE"),
-        "every #[ts(export_to = CONTRACTS_FILE)] type in core/src must be registered in export_bindings"
+        "every #[ts(export_to = CONTRACTS_FILE)] type in core/runtime/src must be registered in export_bindings"
     );
     assert_eq!(
         host_exported.len(),
         count_ts_annotations(&src_dir, "export_to = HOST_CONTRACTS_FILE"),
-        "every #[ts(export_to = HOST_CONTRACTS_FILE)] type in core/src must be registered in export_bindings"
+        "every #[ts(export_to = HOST_CONTRACTS_FILE)] type in core/runtime/src must be registered in export_bindings"
     );
     let runtime_ts = fs::read_to_string(out_dir.join(CONTRACTS_FILE)).expect("read runtime.ts");
     let host_ts = fs::read_to_string(out_dir.join(HOST_CONTRACTS_FILE)).expect("read host.ts");

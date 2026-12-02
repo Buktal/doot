@@ -1,7 +1,7 @@
 [workspace]
 members = [
-    "core",
-    "core/adapters",
+    "core/runtime",
+    "core/adapters/registry",
     "core/adapters/acp",
     "core/adapters/antigravity",
     "core/adapters/claude",

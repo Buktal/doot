@@ -5,7 +5,7 @@
     "moduleResolution": "Bundler",
     "types": ["node"],
     "paths": {
-      "@pamu/contracts": ["../../../bindings/index.ts"]
+      "@pamu/contracts": ["../../../../packages/contracts/index.ts"]
     },
     "strict": true,
     "noEmit": true,

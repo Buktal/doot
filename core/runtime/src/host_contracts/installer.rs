@@ -1,5 +1,5 @@
 //! Wire DTOs and domain enums for the built-in provider installer and in-place updater engine.
-//! Single source of truth exported into `@pamu/contracts` (`core/bindings/host.ts`).
+//! Single source of truth exported into `@pamu/contracts` (`packages/contracts/host.ts`).
 
 use pamu_provider_api::{ProviderDriverKind, ProviderStatus};
 use serde::{Deserialize, Serialize};

@@ -24,6 +24,7 @@ export const LEGACY_DIR_PROD_FILE_CAPS = Object.freeze({
 });
 export const SCAN_ROOTS = [
   "apps/desktop/ui",
+  "packages",
   "core",
   "apps/desktop/src-tauri/src",
 ];
@@ -36,7 +37,7 @@ const EXCLUDED_DIR_NAMES = new Set([
   "test",
 ]);
 const EXCLUDED_REL_DIRS = new Set([
-  "core/bindings",
+  "packages/contracts",
   "apps/desktop/ui/components/ui",
 ]);
 const PROD_EXTENSIONS = new Set([".ts", ".tsx", ".rs"]);

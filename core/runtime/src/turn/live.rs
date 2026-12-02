@@ -47,7 +47,7 @@ impl Default for StreamingConfig {
 }
 
 /// Holds the authoritative live in-memory state of one active turn prior to settlement.
-/// All mutable fields stay encapsulated within `core/src/turn/` so status transitions and
+/// All mutable fields stay encapsulated within `core/runtime/src/turn/` so status transitions and
 /// dirty tracking cannot drift out of sync across callers.
 pub(crate) struct LiveTurnState {
     pub(super) turn_id: Uuid,

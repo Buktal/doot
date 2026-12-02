@@ -1,5 +1,5 @@
 //! Single-source IPC failure protocol contracts shared by `pamu-agent-runtime`,
-//! `apps/desktop/src-tauri`, and `@pamu/contracts` (`core/bindings/host.ts` and `constants.ts`).
+//! `apps/desktop/src-tauri`, and `@pamu/contracts` (`packages/contracts/host.ts` and `constants.ts`).
 //! Distinguishes stable machine-readable `CommandFailureCode` values from per-incident `Pamu 错误编号` (`errorId`).
 
 use serde::{Deserialize, Serialize};

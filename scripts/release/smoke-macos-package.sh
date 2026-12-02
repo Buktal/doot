@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks and opens an app copied from its DMG, as Finder does.
-# The "stage" token matched in the startup log mirrors core/src/diagnostics.rs.
+# The "stage" token matched in the startup log mirrors core/runtime/src/diagnostics.rs.
 set -euo pipefail
 
 architecture="$1"

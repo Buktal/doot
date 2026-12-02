@@ -1,6 +1,6 @@
 /**
  * Unit tests for desktop packaging, signing preflight, update manifest generation,
- * and release workflow invariants under `.github/`.
+ * and release workflow invariants under `scripts/release/` and `.github/`.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -21,19 +21,19 @@ import {
   REQUIRED_PLATFORMS,
   validateMinisignSignature,
   writeUpdateManifest,
-} from "../.github/scripts/build-update-manifest.mjs";
+} from "../release/build-update-manifest.mjs";
 import {
   parseExplicitBooleanFlag,
   validateReleaseSigning,
   validateReleaseVersionAlignment,
   validateTauriPubkey,
-} from "../.github/scripts/check-release-signing.mjs";
+} from "../release/check-release-signing.mjs";
 import {
   collectDesktopPackage,
   parseBundleFormats,
-} from "../.github/scripts/collect-desktop-package.mjs";
+} from "../release/collect-desktop-package.mjs";
 
-const REPO_ROOT = resolve(import.meta.dir, "..");
+const REPO_ROOT = resolve(import.meta.dir, "..", "..");
 const REPO_TAURI_CONFIG_PATH = join(
   REPO_ROOT,
   "apps",
@@ -555,7 +555,7 @@ describe("check-release-signing.mjs", () => {
     const cliFail = spawnSync(
       process.execPath,
       [
-        join(REPO_ROOT, ".github", "scripts", "check-release-signing.mjs"),
+        join(REPO_ROOT, "scripts", "release", "check-release-signing.mjs"),
         "--mode",
         "release",
       ],
@@ -571,7 +571,7 @@ describe("check-release-signing.mjs", () => {
     const cliPass = spawnSync(
       process.execPath,
       [
-        join(REPO_ROOT, ".github", "scripts", "check-release-signing.mjs"),
+        join(REPO_ROOT, "scripts", "release", "check-release-signing.mjs"),
         "--mode",
         "release",
         "--expected-version",
@@ -928,7 +928,7 @@ describe("build-update-manifest.mjs", () => {
     const run = spawnSync(
       process.execPath,
       [
-        join(REPO_ROOT, ".github", "scripts", "build-update-manifest.mjs"),
+        join(REPO_ROOT, "scripts", "release", "build-update-manifest.mjs"),
         "--version",
         "0.2.0",
         "--pub-date",
@@ -975,8 +975,8 @@ describe("workflows, packaging config, and release docs invariants", () => {
     const depsScript = readFileSync(
       join(
         REPO_ROOT,
-        ".github",
         "scripts",
+        "release",
         "install-ubuntu-build-dependencies.sh",
       ),
       "utf8",
@@ -985,7 +985,7 @@ describe("workflows, packaging config, and release docs invariants", () => {
     expect(depsScript).toContain("xdg-utils");
 
     const smokeScript = readFileSync(
-      join(REPO_ROOT, ".github", "scripts", "smoke-ubuntu-package.sh"),
+      join(REPO_ROOT, "scripts", "release", "smoke-ubuntu-package.sh"),
       "utf8",
     );
     expect(smokeScript).toContain(".AppImage");
@@ -1011,7 +1011,7 @@ describe("workflows, packaging config, and release docs invariants", () => {
   test("release.yml and desktop-packages.yml pin all Actions by commit SHA and reference existing scripts", () => {
     const pinnedActionPattern =
       /^\s*-?\s*uses:\s*([^@\s]+)@([0-9a-f]{40})(?:\s+#.*)?$/;
-    const scriptRefPattern = /\.github\/scripts\/[A-Za-z0-9._-]+/g;
+    const scriptRefPattern = /scripts\/release\/[A-Za-z0-9._-]+/g;
 
     for (const workflowName of [
       "ci.yml",
@@ -1041,6 +1041,7 @@ describe("workflows, packaging config, and release docs invariants", () => {
         expect(pinnedActionPattern.test(line)).toBe(true);
       }
 
+      expect(content).not.toContain(".github/scripts/");
       for (const match of content.matchAll(scriptRefPattern)) {
         expect(existsSync(join(REPO_ROOT, match[0]))).toBe(true);
       }
@@ -1067,8 +1068,8 @@ describe("workflows, packaging config, and release docs invariants", () => {
   test("doctor-macos-release.sh enforces codesign, spctl, and stapler validate", () => {
     const doctorPath = join(
       REPO_ROOT,
-      ".github",
       "scripts",
+      "release",
       "doctor-macos-release.sh",
     );
     const content = readFileSync(doctorPath, "utf8");

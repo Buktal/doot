@@ -1,7 +1,7 @@
-<#
+﻿<#
   Installs a Windows package under a disposable user profile and exercises
   default installation, a custom path, the shell shortcut, and a reinstall.
-  The "stage" token matched in the startup log mirrors core/src/diagnostics.rs.
+  The "stage" token matched in the startup log mirrors core/runtime/src/diagnostics.rs.
 #>
 param(
     [Parameter(Mandatory)]

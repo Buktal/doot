@@ -46,7 +46,7 @@ jobs:
       - name: Verify generated TypeScript contracts
         run: |
           bun run build:contracts
-          git diff --exit-code -- core/bindings
+          git diff --exit-code -- packages/contracts
       - name: Build Claude bridge
         run: bun run build:claude
       - name: Type-check the app and its tests
@@ -56,7 +56,7 @@ jobs:
       - name: Run TypeScript tests
         run: bun test
       - name: Install Ubuntu build dependencies
-        run: bash .github/scripts/install-ubuntu-build-dependencies.sh
+        run: bash scripts/release/install-ubuntu-build-dependencies.sh
       - name: Check Rust lints
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Run Rust tests

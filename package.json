@@ -1,7 +1,7 @@
 {
   "workspaces": [
     "apps/desktop",
-    "core/bindings"
+    "packages/contracts"
   ],
   "name": "pamu",
   "private": true,

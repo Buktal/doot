@@ -1,5 +1,5 @@
 //! Deterministic TypeScript contract exporter for `pamu-provider-api`.
-//! Calls `TS::export` per type into `core/bindings/provider.ts` (never `export_all`)
+//! Calls `TS::export` per type into `packages/contracts/provider.ts` (never `export_all`)
 //! so cross-crate workspace test runs never truncate sibling contract files.
 
 use std::{
@@ -57,7 +57,7 @@ fn count_declared_ts_exports(src_dir: &Path) -> usize {
         .sum()
 }
 
-/// Exports all shared provider contract types deterministically into `core/bindings/provider.ts`
+/// Exports all shared provider contract types deterministically into `packages/contracts/provider.ts`
 /// and verifies every annotated type in `core/provider-api/src/` is present without duplicates.
 #[test]
 fn export_bindings() {

@@ -1,5 +1,5 @@
 //! Host-independent desktop IPC contract definitions shared by `apps/desktop/src-tauri`
-//! and generated directly into `@pamu/contracts` (`core/bindings/host.ts` and `constants.ts`).
+//! and generated directly into `@pamu/contracts` (`packages/contracts/host.ts` and `constants.ts`).
 //! Keeps desktop host DTOs and event channel names decoupled from Tauri compilation so contract
 //! generation and CI verification stay fast without native WebView dependencies.
 

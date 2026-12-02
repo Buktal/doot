@@ -5,8 +5,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
-pamu-adapter-support = { path = "adapters/support" }
-pamu-provider-api = { path = "provider-api" }
+pamu-adapter-support = { path = "../adapters/support" }
+pamu-provider-api = { path = "../provider-api" }
 dunce = "1"
 log = { version = "0.4", features = ["kv"] }
 notify = "8"

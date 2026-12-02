@@ -71,7 +71,7 @@
         "vite": "^8.0.16",
       },
     },
-    "core/bindings": {
+    "packages/contracts": {
       "name": "@pamu/contracts",
       "version": "0.1.0",
     },
@@ -283,7 +283,7 @@
 
     "@oxc-project/types": ["@oxc-project/types@0.160.0", "", {}, "sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA=="],
 
-    "@pamu/contracts": ["@pamu/contracts@workspace:core/bindings"],
+    "@pamu/contracts": ["@pamu/contracts@workspace:packages/contracts"],
 
     "@pamu/desktop": ["@pamu/desktop@workspace:apps/desktop"],
 

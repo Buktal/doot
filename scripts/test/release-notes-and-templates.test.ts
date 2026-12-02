@@ -15,15 +15,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-
+import { BUG_REPORT_AREAS } from "../../apps/desktop/ui/lib/feedbackLinks.ts";
 import {
   buildReleaseNotes,
   stripPgpSignature,
-} from "../.github/scripts/build-release-notes.mjs";
-import { REQUIRED_PLATFORMS } from "../.github/scripts/build-update-manifest.mjs";
-import { BUG_REPORT_AREAS } from "../apps/desktop/ui/lib/feedbackLinks.ts";
+} from "../release/build-release-notes.mjs";
+import { REQUIRED_PLATFORMS } from "../release/build-update-manifest.mjs";
 
-const REPO_ROOT = resolve(import.meta.dir, "..");
+const REPO_ROOT = resolve(import.meta.dir, "..", "..");
 const ISSUE_TEMPLATE_DIR = join(REPO_ROOT, ".github", "ISSUE_TEMPLATE");
 
 const tempDirs: string[] = [];
@@ -404,7 +403,7 @@ describe("build-release-notes.mjs", () => {
     const notesRun = spawnSync(
       process.execPath,
       [
-        join(REPO_ROOT, ".github", "scripts", "build-release-notes.mjs"),
+        join(REPO_ROOT, "scripts", "release", "build-release-notes.mjs"),
         "--tag",
         "v0.1.0",
         "--version",
@@ -432,7 +431,7 @@ describe("build-release-notes.mjs", () => {
     const manifestRun = spawnSync(
       process.execPath,
       [
-        join(REPO_ROOT, ".github", "scripts", "build-update-manifest.mjs"),
+        join(REPO_ROOT, "scripts", "release", "build-update-manifest.mjs"),
         "--version",
         "0.1.0",
         "--pub-date",
@@ -478,7 +477,7 @@ describe("build-release-notes.mjs", () => {
       "utf8",
     );
     expect(releaseWorkflow).toContain(
-      ".github/scripts/build-release-notes.mjs",
+      "scripts/release/build-release-notes.mjs",
     );
     expect(releaseWorkflow).toContain('git cat-file -t "refs/tags/$tag"');
     expect(releaseWorkflow).toContain('--title "Pamu $tag"');

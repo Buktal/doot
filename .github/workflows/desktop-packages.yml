@@ -46,7 +46,7 @@ jobs:
           persist-credentials: false
       - name: Install Ubuntu build dependencies
         if: runner.os == 'Linux'
-        run: bash .github/scripts/install-ubuntu-build-dependencies.sh
+        run: bash scripts/release/install-ubuntu-build-dependencies.sh
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
@@ -75,23 +75,23 @@ jobs:
       - name: Verify locked dependencies
         run: git diff --exit-code -- Cargo.lock bun.lock core/adapters/claude/bridge/bun.lock
       - name: Record package and checksum
-        run: node .github/scripts/collect-desktop-package.mjs ${{ matrix.target }} ${{ matrix.format }}
+        run: node scripts/release/collect-desktop-package.mjs ${{ matrix.target }} ${{ matrix.format }}
       - name: Install and start on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $build = Get-Content -LiteralPath desktop-package/build.json -Raw | ConvertFrom-Json
-          & .github/scripts/smoke-windows-package.ps1 -SetupPath (Join-Path desktop-package $build.artifact)
+          & scripts/release/smoke-windows-package.ps1 -SetupPath (Join-Path desktop-package $build.artifact)
       - name: Open the installed macOS app
         if: runner.os == 'macOS'
-        run: bash .github/scripts/smoke-macos-package.sh ${{ matrix.architecture }}
+        run: bash scripts/release/smoke-macos-package.sh ${{ matrix.architecture }}
       - name: Install and start on Ubuntu 24.04 and 26.04
         if: runner.os == 'Linux'
         run: |
           for release in 24.04 26.04; do
             docker run --rm \
               --mount "type=bind,src=$PWD/desktop-package,dst=/package,readonly" \
-              --mount "type=bind,src=$PWD/.github/scripts/smoke-ubuntu-package.sh,dst=/smoke.sh,readonly" \
+              --mount "type=bind,src=$PWD/scripts/release/smoke-ubuntu-package.sh,dst=/smoke.sh,readonly" \
               "ubuntu:$release" bash /smoke.sh
           done
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

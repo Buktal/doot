@@ -11,7 +11,7 @@
       "**",
       "!apps/desktop/ui/components/ui",
       "!core/adapters/*/tests/fixtures",
-      "!core/bindings",
+      "!packages/contracts",
       "!bun.lock"
     ]
   },
