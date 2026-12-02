@@ -152,6 +152,8 @@ async fn validates_launch_args_and_forwards_custom_args_and_env() {
     let thread = runtime
         .create_thread(CreateThread {
             workspace: dir.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: valid_settings.clone(),
             instance_id: None,
             permission_mode: Some(PermissionMode::ReadOnly),
@@ -323,6 +325,8 @@ async fn discovers_catalog_and_hot_switches_models_and_compact() {
     let thread = runtime
         .create_thread(CreateThread {
             workspace: dir.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: settings,
             instance_id: None,
             permission_mode: Some(PermissionMode::ReadOnly),
@@ -432,6 +436,8 @@ async fn streams_reasoning_tool_calls_attachments_and_structured_failures() {
     let thread = runtime
         .create_thread(CreateThread {
             workspace: dir.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: settings,
             instance_id: None,
             permission_mode: Some(PermissionMode::ReadOnly),
@@ -786,6 +792,8 @@ async fn embedded_extension_enforces_all_four_permission_modes() {
     let thread = runtime
         .create_thread(CreateThread {
             workspace: workspace.clone(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: settings,
             instance_id: None,
             permission_mode: Some(PermissionMode::ReadOnly),
@@ -962,6 +970,8 @@ async fn preserves_native_session_file_across_restarts_and_fails_when_missing() 
     let thread = runtime
         .create_thread(CreateThread {
             workspace: dir.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: settings,
             instance_id: None,
             permission_mode: Some(PermissionMode::ReadOnly),

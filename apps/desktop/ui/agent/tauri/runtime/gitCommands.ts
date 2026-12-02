@@ -39,41 +39,49 @@ export function createGitCommands(bridge: TauriBridge): GitCommands {
   const invoke = createBridgeInvoker(bridge);
 
   return {
-    // Fetches an aggregated local Git status snapshot (summary, unstaged, staged) for one workspace.
-    getGitStatus: (workspaceId) =>
-      invoke<GitStatusSnapshot>("agent_git_status", { workspaceId }),
-    // Fetches a bounded 8 MiB single-file unified diff for one workspace path and scope.
+    // Fetches an aggregated local Git status snapshot (summary, unstaged, staged) for one execution root.
+    getGitStatus: (workspaceId, worktreePath) =>
+      invoke<GitStatusSnapshot>("agent_git_status", {
+        workspaceId,
+        worktreePath: worktreePath ?? null,
+      }),
+    // Fetches a bounded 8 MiB single-file unified diff for one execution-root path and scope.
     getGitDiff: (params) =>
       invoke<GitDiffResult>("agent_git_diff", {
         workspaceId: params.workspaceId,
         path: params.path,
         scope: params.scope,
+        worktreePath: params.worktreePath ?? null,
       }),
-    // Stages one or more workspace files and returns the refreshed Git status snapshot.
+    // Stages one or more execution-root files and returns the refreshed Git status snapshot.
     stageGitFiles: (params) =>
       invoke<GitStatusSnapshot>("agent_git_stage_files", {
         workspaceId: params.workspaceId,
         paths: params.paths,
+        worktreePath: params.worktreePath ?? null,
       }),
-    // Unstages one or more workspace files and returns the refreshed Git status snapshot.
+    // Unstages one or more execution-root files and returns the refreshed Git status snapshot.
     unstageGitFiles: (params) =>
       invoke<GitStatusSnapshot>("agent_git_unstage_files", {
         workspaceId: params.workspaceId,
         paths: params.paths,
+        worktreePath: params.worktreePath ?? null,
       }),
     // Creates a local Git commit honoring staged-only vs include-unstaged scope and optional file subset.
     commitGitChanges: (request) =>
       invoke<GitCommitResult>("agent_git_commit", { request }),
-    // Lists local Git branches for a workspace sorted current-first then by committer timestamp.
-    listGitBranches: (workspaceId) =>
+    // Lists local Git branches for an execution root sorted current-first then by committer timestamp.
+    listGitBranches: (workspaceId, worktreePath) =>
       invoke<GitBranchListResult>("agent_git_list_branches", {
         workspaceId,
+        worktreePath: worktreePath ?? null,
       }),
     // Switches HEAD to an existing local branch and returns structured overwrite/conflict diagnostics on failure.
     switchGitBranch: (params) =>
       invoke<GitBranchMutationResult>("agent_git_switch_branch", {
         workspaceId: params.workspaceId,
         branchName: params.branchName,
+        worktreePath: params.worktreePath ?? null,
       }),
     // Creates a new local branch (optionally from startPoint) and switches HEAD to it.
     createGitBranch: (params) =>
@@ -81,10 +89,14 @@ export function createGitCommands(bridge: TauriBridge): GitCommands {
         workspaceId: params.workspaceId,
         branchName: params.branchName,
         startPoint: params.startPoint ?? null,
+        worktreePath: params.worktreePath ?? null,
       }),
-    // Switches the active backend `.git` metadata watcher to the specified workspace (or stops watching when null).
-    watchWorkspaceGit: async (workspaceId) => {
-      await invoke("agent_git_watch_workspace", { workspaceId });
+    // Switches the active backend `.git` metadata watcher to the specified execution root (or stops when null).
+    watchWorkspaceGit: async (workspaceId, worktreePath) => {
+      await invoke("agent_git_watch_workspace", {
+        workspaceId,
+        worktreePath: worktreePath ?? null,
+      });
     },
     // Subscribes to debounced local/external Git metadata change notifications emitted by the runtime host.
     onGitChanged: (onEvent) =>

@@ -428,6 +428,8 @@ async fn shares_single_local_server_across_threads_and_isolates_instances() {
     let thread_a1 = runtime
         .create_thread(CreateThread {
             workspace: dir.path().to_path_buf(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("opencode"),
             instance_id: Some("opencode-local-a".into()),
             permission_mode: Some(PermissionMode::ReadOnly),
@@ -440,6 +442,8 @@ async fn shares_single_local_server_across_threads_and_isolates_instances() {
     let thread_a2 = runtime
         .create_thread(CreateThread {
             workspace: dir.path().to_path_buf(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("opencode"),
             instance_id: Some("opencode-local-a".into()),
             permission_mode: Some(PermissionMode::ReadOnly),
@@ -452,6 +456,8 @@ async fn shares_single_local_server_across_threads_and_isolates_instances() {
     let thread_b = runtime
         .create_thread(CreateThread {
             workspace: dir.path().to_path_buf(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("opencode"),
             instance_id: Some("opencode-local-b".into()),
             permission_mode: Some(PermissionMode::ReadOnly),
@@ -547,6 +553,8 @@ async fn connects_to_remote_v2_server_with_basic_auth_and_remote_workspace() {
     let thread_id = runtime
         .create_thread(CreateThread {
             workspace: remote_workspace,
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("opencode"),
             instance_id: Some("opencode-remote".into()),
             permission_mode: Some(PermissionMode::Ask),
@@ -592,6 +600,8 @@ async fn streams_reasoning_tools_plan_and_structured_failures() {
     let thread_id = runtime
         .create_thread(CreateThread {
             workspace: dir.path().to_path_buf(),
+            worktree_path: None,
+            worktree_branch: None,
             provider,
             instance_id: None,
             permission_mode: Some(PermissionMode::FullAccess),
@@ -762,6 +772,8 @@ async fn supports_model_hot_switch_slash_commands_and_attachments() {
     let thread_id = runtime
         .create_thread(CreateThread {
             workspace: dir.path().to_path_buf(),
+            worktree_path: None,
+            worktree_branch: None,
             provider,
             instance_id: None,
             permission_mode: Some(PermissionMode::Ask),
@@ -929,6 +941,8 @@ async fn enforces_four_tier_permission_modes_and_hot_switching() {
     let thread_id = runtime
         .create_thread(CreateThread {
             workspace: dir.path().to_path_buf(),
+            worktree_path: None,
+            worktree_branch: None,
             provider,
             instance_id: None,
             permission_mode: Some(PermissionMode::ReadOnly),

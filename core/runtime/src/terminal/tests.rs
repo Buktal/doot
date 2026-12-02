@@ -15,6 +15,8 @@ mod backpressure {
             session: TerminalSessionInfo {
                 terminal_id,
                 workspace_id: Uuid::new_v4(),
+                worktree_path: None,
+                execution_root_key: String::new(),
                 cwd: "/tmp".into(),
                 shell: "sh".into(),
                 label: "term".into(),
@@ -203,6 +205,7 @@ mod manager {
                 .create(
                     CreateTerminalInput {
                         workspace_id: ws1,
+                        worktree_path: None,
                         cwd: None,
                         shell: Some(test_shell()),
                         label: None,
@@ -220,6 +223,7 @@ mod manager {
                 .create(
                     CreateTerminalInput {
                         workspace_id: ws2,
+                        worktree_path: None,
                         cwd: None,
                         shell: Some(test_shell()),
                         label: None,
@@ -240,6 +244,7 @@ mod manager {
             manager.create(
                 CreateTerminalInput {
                     workspace_id: ws3,
+                    worktree_path: None,
                     cwd: None,
                     shell: Some(test_shell()),
                     label: None,

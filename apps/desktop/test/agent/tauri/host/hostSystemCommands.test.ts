@@ -18,11 +18,28 @@ describe("createHostSystemCommands", () => {
       workspaceId: "ws-1",
       relativePath: "README.md",
     });
+    await commands.openWorkspacePath({
+      workspaceId: "ws-1",
+      worktreePath: "/wt/a1b2c3d4/pamu",
+      relativePath: "README.md",
+    });
 
     expect(fake.invokes).toEqual([
       {
         command: "shell_open_workspace_path",
-        args: { workspaceId: "ws-1", relativePath: "README.md" },
+        args: {
+          workspaceId: "ws-1",
+          worktreePath: null,
+          relativePath: "README.md",
+        },
+      },
+      {
+        command: "shell_open_workspace_path",
+        args: {
+          workspaceId: "ws-1",
+          worktreePath: "/wt/a1b2c3d4/pamu",
+          relativePath: "README.md",
+        },
       },
     ]);
   });
@@ -35,6 +52,11 @@ describe("createHostSystemCommands", () => {
     await commands.openExternalUrl("https://github.com/Buktal/pamu");
     await commands.revealWorkspacePath({
       workspaceId: "ws-1",
+      relativePath: "README.md",
+    });
+    await commands.revealWorkspacePath({
+      workspaceId: "ws-1",
+      worktreePath: "/wt/a1b2c3d4/pamu",
       relativePath: "README.md",
     });
     await commands.getHostInfo();
@@ -50,7 +72,19 @@ describe("createHostSystemCommands", () => {
       },
       {
         command: "shell_reveal_workspace_path",
-        args: { workspaceId: "ws-1", relativePath: "README.md" },
+        args: {
+          workspaceId: "ws-1",
+          worktreePath: null,
+          relativePath: "README.md",
+        },
+      },
+      {
+        command: "shell_reveal_workspace_path",
+        args: {
+          workspaceId: "ws-1",
+          worktreePath: "/wt/a1b2c3d4/pamu",
+          relativePath: "README.md",
+        },
       },
       { command: "shell_host_info", args: undefined },
       { command: "shell_open_log_dir", args: undefined },

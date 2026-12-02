@@ -59,13 +59,15 @@ export function createWorkspaceFileCommands(
     removeWorkspace: async (workspaceId) => {
       await invoke("agent_remove_workspace", { workspaceId });
     },
-    // Searches files and directories inside a local workspace for `@` reference completion.
+    // Searches files and directories inside a local workspace or execution root for `@` reference completion.
     searchWorkspaceFiles: (params) =>
       invoke<WorkspaceFileSearchResponse>("agent_search_workspace_files", {
         workspacePath: params.workspacePath,
         query: params.query,
         forceRescan: params.forceRescan ?? false,
         limit: params.limit ?? null,
+        workspaceId: params.workspaceId ?? null,
+        worktreePath: params.worktreePath ?? null,
       }),
     // Batch-validates structured workspace references before turn submission.
     validateWorkspaceReferences: (params) =>
@@ -74,30 +76,35 @@ export function createWorkspaceFileCommands(
         {
           workspacePath: params.workspacePath,
           references: params.references,
+          workspaceId: params.workspaceId ?? null,
+          worktreePath: params.worktreePath ?? null,
         },
       ),
-    // Lists direct children of one directory inside a registered local workspace under the unified path boundary.
+    // Lists direct children of one directory inside a validated execution root under the unified path boundary.
     listWorkspaceDirectory: (params) =>
       invoke<WorkspaceDirectoryListing>("agent_list_workspace_directory", {
         workspaceId: params.workspaceId,
         relativeDir: params.relativeDir ?? null,
+        worktreePath: params.worktreePath ?? null,
       }),
-    // Reads an 8 MiB hard-bounded read-only file preview inside a registered local workspace.
+    // Reads an 8 MiB hard-bounded read-only file preview inside a validated execution root.
     readWorkspaceFilePreview: (params) =>
       invoke<WorkspaceFilePreview>("agent_read_workspace_file_preview", {
         workspaceId: params.workspaceId,
         relativePath: params.relativePath,
+        worktreePath: params.worktreePath ?? null,
       }),
-    // Atomically writes one UTF-8 text file (<= 2 MiB) inside a registered local workspace with CAS revision validation.
+    // Atomically writes one UTF-8 text file (<= 2 MiB) inside a validated execution root with CAS revision validation.
     writeWorkspaceFile: (request) =>
       invoke<WorkspaceFileWriteResult>("agent_write_workspace_file", {
         request,
       }),
-    // Synchronizes non-recursive OS directory watches strictly for currently expanded workspace directories.
+    // Synchronizes non-recursive OS directory watches strictly for currently expanded execution-root directories.
     watchWorkspaceDirectories: async (params) => {
       await invoke("agent_watch_workspace_directories", {
         workspaceId: params.workspaceId,
         relativeDirs: params.relativeDirs,
+        worktreePath: params.worktreePath ?? null,
       });
     },
     // Subscribes to debounced change notifications for watched expanded workspace directories.

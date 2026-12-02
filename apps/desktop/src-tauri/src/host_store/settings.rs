@@ -14,16 +14,19 @@ use std::{
 use pamu_agent_runtime::fs_atomic::rename_with_retry;
 
 pub use pamu_agent_runtime::host_contracts::{
-    CURRENT_SETTINGS_VERSION, DesktopSettings, LanguagePreference, ThemePreference, WindowState,
+    CURRENT_SETTINGS_VERSION, DesktopSettings, LanguagePreference, ManagedWorktreeRootsInfo,
+    ThemePreference, WindowState,
 };
 use pamu_agent_runtime::{
+    MAX_PREVIOUS_WORKTREE_DIRS, default_worktrees_directory,
     diagnostics::{self, UNSUPPORTED_DATA_VERSION_SUMMARY, stage},
     host_contracts::settings::default_auto_check_updates,
-    is_valid_terminal_shell,
+    is_valid_terminal_shell, is_valid_worktrees_directory, managed_worktree_roots_union,
     model::{
         MAX_PROVIDER_INSTANCES, default_builtin_instances, is_valid_instance_id,
         validate_provider_instance_config,
     },
+    normalize_and_validate_worktrees_directory,
 };
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -42,6 +45,7 @@ pub enum SettingsError {
     UnsupportedVersion,
     InstanceLimitReached,
     InvalidSettings,
+    InvalidWorktreeDirectory,
     Io,
 }
 
@@ -56,6 +60,9 @@ impl SettingsError {
                 pamu_agent_runtime::CommandFailureCode::ProviderInstanceLimitReached
             }
             Self::InvalidSettings => pamu_agent_runtime::CommandFailureCode::InvalidSettings,
+            Self::InvalidWorktreeDirectory => {
+                pamu_agent_runtime::CommandFailureCode::InvalidWorktreeDirectory
+            }
             Self::Io => pamu_agent_runtime::CommandFailureCode::SettingsIoError,
         }
     }
@@ -66,6 +73,7 @@ impl SettingsError {
             Self::UnsupportedVersion => UNSUPPORTED_DATA_VERSION_SUMMARY,
             Self::InstanceLimitReached => "Provider 实例数量已达上限（最多 64 个）",
             Self::InvalidSettings => "Pamu 设置内容无效",
+            Self::InvalidWorktreeDirectory => "受管 Worktree 根目录无效，请使用非根目录的绝对路径",
             Self::Io => "无法读写 Pamu 设置文件",
         }
     }
@@ -150,6 +158,43 @@ impl SettingsStore {
     #[allow(dead_code)]
     pub fn load(data_directory: &Path) -> Result<Self, SettingsError> {
         PendingSettings::inspect(data_directory)?.commit()
+    }
+
+    /// Returns the Pamu user data directory containing `settings.json`.
+    pub fn data_directory(&self) -> PathBuf {
+        self.path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default()
+    }
+
+    /// Returns the resolved managed worktree root directory summary for Settings -> General.
+    pub fn managed_worktree_roots_info(&self) -> ManagedWorktreeRootsInfo {
+        let settings = self.current();
+        let default_dir = default_worktrees_directory(&self.data_directory());
+        let default_directory = default_dir.to_string_lossy().into_owned();
+        let effective_directory = settings
+            .worktrees_directory
+            .clone()
+            .unwrap_or_else(|| default_directory.clone());
+        ManagedWorktreeRootsInfo {
+            default_directory,
+            configured_directory: settings.worktrees_directory,
+            effective_directory,
+            previous_directories: settings.previous_worktrees_directories,
+        }
+    }
+
+    /// Returns the live deduplicated union of recognized managed worktree root directories
+    /// (`[default, active?, ...previous]`).
+    pub fn managed_worktree_roots(&self) -> Vec<PathBuf> {
+        let settings = self.current();
+        let default_dir = default_worktrees_directory(&self.data_directory());
+        managed_worktree_roots_union(
+            &default_dir,
+            settings.worktrees_directory.as_deref(),
+            &settings.previous_worktrees_directories,
+        )
     }
 
     /// Returns a snapshot of the current desktop settings.
@@ -293,7 +338,58 @@ fn upgrade_prerelease_to_v4(value: Value) -> Option<DesktopSettings> {
         onboarding_dismissed,
         terminal_shell: None,
         auto_check_updates: default_auto_check_updates(),
+        worktrees_directory: None,
+        previous_worktrees_directories: Vec::new(),
     })
+}
+
+/// Computes a platform-aware deduplication key for comparing managed worktree root strings.
+fn normalize_worktree_dir_key(path: &str) -> String {
+    let unified = path.trim().replace('\\', "/");
+    let stripped = unified.trim_end_matches('/');
+    #[cfg(windows)]
+    {
+        stripped.to_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        stripped.to_string()
+    }
+}
+
+/// Validates and applies a custom `worktreesDirectory` update, archiving the previously configured
+/// non-empty directory into `previousWorktreesDirectories` (deduplicated, bounded to 16 entries).
+pub(crate) fn apply_worktrees_directory_update(
+    settings: &mut DesktopSettings,
+    next_raw: Option<&str>,
+) -> Result<(), SettingsError> {
+    let next = normalize_and_validate_worktrees_directory(next_raw)
+        .map_err(|_| SettingsError::InvalidWorktreeDirectory)?;
+    let prev = settings.worktrees_directory.clone();
+    let changed = match (&prev, &next) {
+        (Some(a), Some(b)) => normalize_worktree_dir_key(a) != normalize_worktree_dir_key(b),
+        (None, None) => false,
+        _ => true,
+    };
+    if changed && let Some(old_dir) = prev {
+        let old_key = normalize_worktree_dir_key(&old_dir);
+        settings
+            .previous_worktrees_directories
+            .retain(|entry| normalize_worktree_dir_key(entry) != old_key);
+        settings.previous_worktrees_directories.push(old_dir);
+    }
+    if let Some(active) = &next {
+        let active_key = normalize_worktree_dir_key(active);
+        settings
+            .previous_worktrees_directories
+            .retain(|entry| normalize_worktree_dir_key(entry) != active_key);
+    }
+    if settings.previous_worktrees_directories.len() > MAX_PREVIOUS_WORKTREE_DIRS {
+        let overflow = settings.previous_worktrees_directories.len() - MAX_PREVIOUS_WORKTREE_DIRS;
+        settings.previous_worktrees_directories.drain(0..overflow);
+    }
+    settings.worktrees_directory = next;
+    Ok(())
 }
 
 /// Ensures the five built-in default provider instances exist when loading a v4 settings file.
@@ -330,6 +426,21 @@ pub(crate) fn validate_settings(settings: &DesktopSettings) -> Result<(), Settin
         .is_none_or(is_valid_terminal_shell)
     {
         return Err(SettingsError::InvalidSettings);
+    }
+    if !settings
+        .worktrees_directory
+        .as_deref()
+        .is_none_or(is_valid_worktrees_directory)
+    {
+        return Err(SettingsError::InvalidWorktreeDirectory);
+    }
+    if settings.previous_worktrees_directories.len() > MAX_PREVIOUS_WORKTREE_DIRS
+        || settings
+            .previous_worktrees_directories
+            .iter()
+            .any(|dir| !is_valid_worktrees_directory(dir))
+    {
+        return Err(SettingsError::InvalidWorktreeDirectory);
     }
 
     let mut seen_secret_refs = HashSet::new();

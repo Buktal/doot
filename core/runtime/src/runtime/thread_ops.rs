@@ -47,7 +47,7 @@ impl AgentRuntime {
             ));
         }
         let next_seq = state.current_seq(thread_id)? + 1;
-        let updated = state.store.update_thread_execution_settings(
+        let mut updated = state.store.update_thread_execution_settings(
             thread_id,
             permission_mode,
             existing.model_id.as_deref(),
@@ -61,6 +61,8 @@ impl AgentRuntime {
             connection.needs_restart = true;
         }
         state.publish_metadata_update(thread_id, next_seq, metadata_update_change(&updated));
+        drop(state);
+        self.annotate_thread_instance_status(&mut updated);
         Ok(updated)
     }
 
@@ -99,7 +101,7 @@ impl AgentRuntime {
             None => existing.reasoning_effort,
         };
         let next_seq = state.current_seq(thread_id)? + 1;
-        let updated = state.store.update_thread_execution_settings(
+        let mut updated = state.store.update_thread_execution_settings(
             thread_id,
             next_mode,
             next_model.as_deref(),
@@ -117,6 +119,8 @@ impl AgentRuntime {
             }
         }
         state.publish_metadata_update(thread_id, next_seq, metadata_update_change(&updated));
+        drop(state);
+        self.annotate_thread_instance_status(&mut updated);
         Ok(updated)
     }
 
@@ -131,10 +135,12 @@ impl AgentRuntime {
         state.ensure_thread_mutable(thread_id)?;
         let _existing = state.store.thread(thread_id)?;
         let next_seq = state.current_seq(thread_id)? + 1;
-        let updated = state
+        let mut updated = state
             .store
             .rename_thread(thread_id, &normalized, next_seq)?;
         state.publish_metadata_update(thread_id, next_seq, metadata_update_change(&updated));
+        drop(state);
+        self.annotate_thread_instance_status(&mut updated);
         Ok(updated)
     }
 
@@ -148,17 +154,19 @@ impl AgentRuntime {
         state.ensure_thread_mutable(thread_id)?;
         let pinned_at = pinned.then(now_epoch_millis);
         let next_seq = state.current_seq(thread_id)? + 1;
-        let updated = state
+        let mut updated = state
             .store
             .set_thread_pinned(thread_id, pinned_at, next_seq)?;
         state.publish_metadata_update(thread_id, next_seq, metadata_update_change(&updated));
+        drop(state);
+        self.annotate_thread_instance_status(&mut updated);
         Ok(updated)
     }
 
     /// Archives an idle thread (auto-unpinning it and tearing down any idle provider session)
     /// while rejecting threads that still have an active/queued turn or pending interaction request.
     pub async fn archive_thread(&self, thread_id: Uuid) -> Result<Thread, RuntimeError> {
-        let (updated, idle_connection) = {
+        let (mut updated, idle_connection) = {
             let mut state = self.inner.state.lock().await;
             state.ensure_thread_mutable(thread_id)?;
             let _ = state.store.thread(thread_id)?;
@@ -193,6 +201,7 @@ impl AgentRuntime {
             teardown_provider_connection(None, commands, closed).await;
         }
 
+        self.annotate_thread_instance_status(&mut updated);
         Ok(updated)
     }
 
@@ -201,8 +210,10 @@ impl AgentRuntime {
         let mut state = self.inner.state.lock().await;
         state.ensure_thread_mutable(thread_id)?;
         let next_seq = state.current_seq(thread_id)? + 1;
-        let updated = state.store.restore_thread(thread_id, next_seq)?;
+        let mut updated = state.store.restore_thread(thread_id, next_seq)?;
         state.publish_metadata_update(thread_id, next_seq, metadata_update_change(&updated));
+        drop(state);
+        self.annotate_thread_instance_status(&mut updated);
         Ok(updated)
     }
 

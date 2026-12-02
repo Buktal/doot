@@ -16,8 +16,8 @@ mod write_lease;
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    path::Path,
-    sync::{Arc, Mutex as StdMutex},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock},
     time::Duration,
 };
 
@@ -181,9 +181,17 @@ impl AgentRuntime {
         // Perform a non-fatal startup sweep of expired `.part` (>1h) and unclaimed staged (>24h) files.
         let _ = attachments.sweep_expired(STAGED_PART_TTL, STAGED_FILE_TTL);
         let (quota_events, _) = broadcast::channel(QUOTA_EVENT_CAPACITY);
+        let default_worktree_roots: Arc<dyn crate::workspace::ManagedWorktreeRootsProvider> =
+            Arc::new(crate::workspace::StaticManagedWorktreeRoots::new(
+                database_path
+                    .parent()
+                    .filter(|parent| !parent.as_os_str().is_empty())
+                    .map(crate::workspace::default_worktrees_directory),
+            ));
         let inner = Arc::new_cyclic(|weak_inner| RuntimeInner {
             providers,
             instance_resolver,
+            worktree_roots_provider: StdRwLock::new(default_worktree_roots),
             reconciled_turns,
             streaming: options.streaming,
             attachments: attachments.clone(),
@@ -261,12 +269,90 @@ impl AgentRuntime {
         self.inner.instance_resolver.hydrate_settings(settings)
     }
 
-    /// Marks `thread.instance_deleted` by checking `instance_resolver`.
+    /// Installs a dynamic provider supplying the current deduplicated managed worktree root directories.
+    pub fn set_worktree_roots_provider(
+        &self,
+        provider: Arc<dyn crate::workspace::ManagedWorktreeRootsProvider>,
+    ) {
+        *self
+            .inner
+            .worktree_roots_provider
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = provider;
+    }
+
+    /// Returns the currently recognized managed worktree root directories from the active provider.
+    pub fn managed_worktree_roots(&self) -> Vec<PathBuf> {
+        self.inner
+            .worktree_roots_provider
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .managed_worktree_roots()
+    }
+
+    /// Finds all persisted threads (active and archived) bound to `worktree_path`.
+    pub async fn find_threads_by_worktree_path(
+        &self,
+        worktree_path: &Path,
+    ) -> Result<Vec<Thread>, RuntimeError> {
+        let mut threads = self
+            .inner
+            .state
+            .lock()
+            .await
+            .store
+            .find_threads_by_worktree_path(worktree_path)?;
+        for thread in &mut threads {
+            self.annotate_thread_instance_status(thread);
+        }
+        Ok(threads)
+    }
+
+    /// Returns whether any active or queued turn targets an execution root matching `execution_root_key`.
+    pub async fn has_active_or_queued_turn_for_execution_root(
+        &self,
+        execution_root_key: &str,
+    ) -> bool {
+        let state = self.inner.state.lock().await;
+        if state
+            .write_leases
+            .has_overlapping_agent_holder(execution_root_key)
+        {
+            return true;
+        }
+        for (&thread_id, conn) in &state.connections {
+            if conn.turn.is_some()
+                && let Ok(thread) = state.store.thread(thread_id)
+                && crate::workspace::normalize_identity_key(
+                    &thread.execution_root().to_string_lossy(),
+                ) == execution_root_key
+            {
+                return true;
+            }
+        }
+        for (thread_id, _) in state.write_leases.all_queued() {
+            if let Ok(thread) = state.store.thread(thread_id)
+                && crate::workspace::normalize_identity_key(
+                    &thread.execution_root().to_string_lossy(),
+                ) == execution_root_key
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Marks `thread.instance_deleted` and live `thread.execution_root_available` status.
     pub(in crate::runtime) fn annotate_thread_instance_status(&self, thread: &mut Thread) {
         thread.instance_deleted = !self
             .inner
             .instance_resolver
             .instance_exists(&thread.instance_id);
+        thread.execution_root_available = if thread.provider.server_url.is_some() {
+            true
+        } else {
+            thread.execution_root().is_dir()
+        };
     }
 
     /// Resolves a registered provider adapter by identifier.

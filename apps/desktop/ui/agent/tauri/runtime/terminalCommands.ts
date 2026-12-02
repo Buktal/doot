@@ -46,10 +46,11 @@ export function createTerminalCommands(
     // Creates and spawns a new interactive PTY terminal session bound to a registered local workspace.
     createTerminal: (input) =>
       invoke<TerminalSessionInfo>("agent_terminal_create", { input }),
-    // Lists all open terminal sessions (optionally filtered to one workspace).
-    listTerminals: (workspaceId) =>
+    // Lists all open terminal sessions (optionally filtered to one workspace and/or worktree).
+    listTerminals: (workspaceId, worktreePath) =>
       invoke<TerminalSessionInfo[]>("agent_terminal_list", {
         workspaceId: workspaceId ?? null,
+        worktreePath: worktreePath ?? null,
       }),
     // Attaches a live bounded event stream to one terminal session and returns its initial snapshot + detach handle.
     attachTerminal: async (terminalId, onEvent) => {

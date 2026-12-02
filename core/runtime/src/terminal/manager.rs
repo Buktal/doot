@@ -16,7 +16,9 @@ use std::{
 use uuid::Uuid;
 
 use crate::{
-    RuntimeError, workspace::WorkspaceRoots, workspace_files::resolve_workspace_directory_path,
+    RuntimeError,
+    workspace::{ExecutionRoot, WorkspaceRoots, normalize_identity_key},
+    workspace_files::resolve_workspace_directory_path,
 };
 
 use super::{
@@ -72,19 +74,25 @@ impl TerminalManager {
         }
     }
 
-    /// Validates `cwd` within the registered workspace root, enforces concurrency caps (4/workspace, 8/global),
-    /// resolves the target shell, and spawns a new PTY session.
+    /// Validates `cwd` within the resolved `ExecutionRoot`, enforces concurrency caps
+    /// (4/execution-root, 8/global active), resolves the target shell, and spawns a new PTY session.
     pub async fn create(
         &self,
         input: CreateTerminalInput,
         configured_shell: Option<String>,
     ) -> Result<TerminalSessionInfo, RuntimeError> {
         self.ensure_not_shutting_down()?;
-        let workspace_root = self
+        let resolved_root = self
             .inner
             .workspace_roots
-            .resolve_for_write(input.workspace_id)
+            .resolve_execution_root_for_write(ExecutionRoot::new(
+                input.workspace_id,
+                input.worktree_path.clone(),
+            ))
             .await?;
+        let execution_path = resolved_root.execution_path.clone();
+        let validated_worktree_path = resolved_root.worktree_path.clone();
+        let execution_root_key = resolved_root.execution_root_key.clone();
 
         let cols = validate_cols(input.cols.unwrap_or(TERMINAL_DEFAULT_COLS))?;
         let rows = validate_rows(input.rows.unwrap_or(TERMINAL_DEFAULT_ROWS))?;
@@ -104,7 +112,7 @@ impl TerminalManager {
             .map(str::to_string);
         let relative_for_validate = relative_cwd.clone();
         let canonical_cwd = tokio::task::spawn_blocking(move || {
-            validate_terminal_cwd(&workspace_root, relative_for_validate.as_deref())
+            validate_terminal_cwd(&execution_path, relative_for_validate.as_deref())
         })
         .await
         .map_err(|_| {
@@ -122,7 +130,7 @@ impl TerminalManager {
             .filter(|value| !value.is_empty())
             .map(str::to_string);
 
-        // Reserve the workspace tab and global active PTY slots atomically before spawning OS processes.
+        // Reserve the execution-root tab and global active PTY slots atomically before spawning OS processes.
         let session = {
             let mut sessions = self
                 .inner
@@ -130,14 +138,17 @@ impl TerminalManager {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             self.ensure_not_shutting_down()?;
-            self.check_workspace_cap(&sessions, workspace_id)?;
+            self.check_execution_root_cap(&sessions, workspace_id, &execution_root_key)?;
             self.check_global_active_cap(&sessions)?;
 
-            let label = requested_label
-                .unwrap_or_else(|| allocate_stable_label(&sessions, workspace_id, &canonical_cwd));
+            let label = requested_label.unwrap_or_else(|| {
+                allocate_stable_label(&sessions, workspace_id, &execution_root_key, &canonical_cwd)
+            });
             let session = SessionHandle::new(SessionSpawnSpec {
                 terminal_id,
                 workspace_id,
+                worktree_path: validated_worktree_path,
+                execution_root_key,
                 cwd: canonical_cwd.to_string_lossy().into_owned(),
                 relative_cwd,
                 shell: effective_shell.clone(),
@@ -180,6 +191,25 @@ impl TerminalManager {
 
     /// Lists all open terminal sessions (optionally filtered by `workspace_id`) in creation order.
     pub fn list(&self, workspace_id: Option<Uuid>) -> Vec<TerminalSessionInfo> {
+        self.list_for_execution_root(workspace_id, None)
+    }
+
+    /// Lists open terminal sessions filtered by optional `workspace_id` and optional `worktree_path`
+    /// (passing `Some(path)` returns only terminals bound to that worktree execution root).
+    pub fn list_for_execution_root(
+        &self,
+        workspace_id: Option<Uuid>,
+        worktree_path: Option<&str>,
+    ) -> Vec<TerminalSessionInfo> {
+        let filter_wt_key = worktree_path
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|raw| {
+                dunce::canonicalize(raw)
+                    .ok()
+                    .map(|p| normalize_identity_key(&p.to_string_lossy().replace('\\', "/")))
+                    .unwrap_or_else(|| normalize_identity_key(&raw.replace('\\', "/")))
+            });
         let mut items: Vec<TerminalSessionInfo> = self
             .inner
             .sessions
@@ -187,15 +217,43 @@ impl TerminalManager {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .values()
             .filter(|session| workspace_id.is_none_or(|id| session.workspace_id() == id))
+            .filter(|session| match filter_wt_key.as_deref() {
+                Some(wanted_key) => session.worktree_path().is_some_and(|stored| {
+                    normalize_identity_key(&stored.replace('\\', "/")) == wanted_key
+                }),
+                None => true,
+            })
             .map(|session| session.info())
             .collect();
         items.sort_by_key(|info| (info.created_at, info.terminal_id));
         items
     }
 
-    /// Returns the workspace identifier owning `terminal_id` (used internally on restart).
-    fn session_workspace_id(&self, terminal_id: Uuid) -> Result<Uuid, RuntimeError> {
-        Ok(self.get_session(terminal_id)?.workspace_id())
+    /// Returns whether any active (`starting` or `running`) terminal session belongs to `execution_root_key`.
+    pub fn has_active_for_execution_root(
+        &self,
+        workspace_id: Uuid,
+        execution_root_key: &str,
+    ) -> bool {
+        self.inner
+            .sessions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .values()
+            .any(|session| {
+                session.workspace_id() == workspace_id
+                    && session.execution_root_key() == execution_root_key
+                    && session.is_active_pty()
+            })
+    }
+
+    /// Returns the workspace identifier and optional worktree path owning `terminal_id` (used internally on restart).
+    fn session_execution_root(&self, terminal_id: Uuid) -> Result<ExecutionRoot, RuntimeError> {
+        let session = self.get_session(terminal_id)?;
+        Ok(ExecutionRoot::new(
+            session.workspace_id(),
+            session.worktree_path(),
+        ))
     }
 
     /// Attaches a subscriber to `terminal_id`, returning an atomic snapshot + live bounded event stream.
@@ -261,12 +319,13 @@ impl TerminalManager {
         configured_shell: Option<String>,
     ) -> Result<TerminalSessionInfo, RuntimeError> {
         self.ensure_not_shutting_down()?;
-        let workspace_id = self.session_workspace_id(terminal_id)?;
-        let workspace_root = self
+        let target_root = self.session_execution_root(terminal_id)?;
+        let resolved_root = self
             .inner
             .workspace_roots
-            .resolve_for_write(workspace_id)
+            .resolve_execution_root_for_write(target_root)
             .await?;
+        let execution_path = resolved_root.execution_path;
         let session = self.get_session(terminal_id)?;
         // Serialize concurrent restarts on the same terminal so two spawns can never race on `*live_slot`.
         let _restart_guard = session.lock_restart().await;
@@ -275,7 +334,7 @@ impl TerminalManager {
 
         let relative_cwd = session.relative_cwd();
         let canonical_cwd = match tokio::task::spawn_blocking(move || {
-            validate_terminal_cwd(&workspace_root, relative_cwd.as_deref())
+            validate_terminal_cwd(&execution_path, relative_cwd.as_deref())
         })
         .await
         .map_err(|_| {
@@ -400,15 +459,19 @@ impl TerminalManager {
             ))
     }
 
-    /// Enforces the per-workspace open tab ceiling without evicting existing sessions.
-    fn check_workspace_cap(
+    /// Enforces the per-execution-root open tab ceiling without evicting existing sessions.
+    fn check_execution_root_cap(
         &self,
         sessions: &HashMap<Uuid, Arc<SessionHandle>>,
         workspace_id: Uuid,
+        execution_root_key: &str,
     ) -> Result<(), RuntimeError> {
         let count = sessions
             .values()
-            .filter(|session| session.workspace_id() == workspace_id)
+            .filter(|session| {
+                session.workspace_id() == workspace_id
+                    && session.execution_root_key() == execution_root_key
+            })
             .count();
         if count >= self.inner.policy.max_per_workspace {
             return Err(RuntimeError::Terminal(
@@ -479,10 +542,11 @@ fn validate_rows(rows: u16) -> Result<u16, RuntimeError> {
     Ok(rows)
 }
 
-/// Computes the smallest available stable tab label (`<workspace>`, `<workspace> 2`, ...) in `workspace_id`.
+/// Computes the smallest available stable tab label (`<dir>`, `<dir> 2`, ...) in one execution root.
 fn allocate_stable_label(
     sessions: &HashMap<Uuid, Arc<SessionHandle>>,
     workspace_id: Uuid,
+    execution_root_key: &str,
     canonical_cwd: &Path,
 ) -> String {
     let base = canonical_cwd
@@ -492,7 +556,10 @@ fn allocate_stable_label(
         .unwrap_or("terminal");
     let used: HashSet<String> = sessions
         .values()
-        .filter(|session| session.workspace_id() == workspace_id)
+        .filter(|session| {
+            session.workspace_id() == workspace_id
+                && session.execution_root_key() == execution_root_key
+        })
         .map(|session| session.info().label)
         .collect();
     if !used.contains(base) {

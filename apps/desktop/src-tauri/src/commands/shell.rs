@@ -3,11 +3,13 @@
 use std::sync::Arc;
 
 pub use pamu_agent_runtime::host_contracts::{
-    DesktopSettingsPatch, HostInfo, HostPlatform, ProviderDefaultsPatch, ProviderPathPatch,
+    DesktopSettingsPatch, HostInfo, HostPlatform, ManagedWorktreeRootsInfo, ProviderDefaultsPatch,
+    ProviderPathPatch,
 };
 use pamu_agent_runtime::{
-    CommandFailureCode, WorkspaceFilesService, diagnostics::stage, normalize_terminal_shell_input,
-    resolve_terminal_shell, strip_outer_quotes, terminal::TerminalShellInfo,
+    CommandFailureCode, ExecutionRoot, WorkspaceFilesService, diagnostics::stage,
+    normalize_terminal_shell_input, resolve_terminal_shell, strip_outer_quotes,
+    terminal::TerminalShellInfo,
 };
 use tauri::{Manager, State};
 use tauri_plugin_opener::OpenerExt;
@@ -15,7 +17,9 @@ use uuid::Uuid;
 
 use super::{HostCommandError, HostResult, MainWindow};
 use crate::{
-    host_store::settings::{DesktopSettings, SettingsError, SettingsStore},
+    host_store::settings::{
+        DesktopSettings, SettingsError, SettingsStore, apply_worktrees_directory_update,
+    },
     lifecycle::{local_logs::LocalLogs, window::to_tauri_theme},
 };
 
@@ -73,7 +77,21 @@ pub(super) fn apply_desktop_settings_patch(
     if let Some(auto_check_updates) = patch.auto_check_updates {
         settings.auto_check_updates = auto_check_updates;
     }
+    if let Some(worktrees_dir_update) = patch.worktrees_directory {
+        apply_worktrees_directory_update(settings, worktrees_dir_update.as_deref())?;
+    }
     Ok(())
+}
+
+/// Returns resolved managed worktree root directory info (default, configured, effective, and history).
+#[tauri::command]
+pub fn shell_get_worktrees_directory_info(
+    main: MainWindow,
+) -> HostResult<ManagedWorktreeRootsInfo> {
+    Ok(main
+        .app_handle()
+        .state::<Arc<SettingsStore>>()
+        .managed_worktree_roots_info())
 }
 
 /// Returns resolved default terminal shell precedence info (env override, setting, and auto-detect).
@@ -169,16 +187,20 @@ pub fn shell_open_log_dir(main: MainWindow) -> HostResult<()> {
         })
 }
 
-/// Opens a registered workspace file or directory with the OS default application after enforcing the workspace path boundary.
+/// Opens a workspace file or directory inside a validated execution root with the OS default application.
 #[tauri::command]
 pub async fn shell_open_workspace_path(
     main: MainWindow,
     workspace_files: State<'_, WorkspaceFilesService>,
     workspace_id: Uuid,
     relative_path: String,
+    worktree_path: Option<String>,
 ) -> HostResult<()> {
     let canonical = workspace_files
-        .resolve_entry_path(workspace_id, relative_path)
+        .resolve_entry_path(
+            ExecutionRoot::new(workspace_id, worktree_path),
+            relative_path,
+        )
         .await
         .map_err(HostCommandError::from)?;
     main.app_handle()
@@ -193,16 +215,20 @@ pub async fn shell_open_workspace_path(
         })
 }
 
-/// Reveals a registered workspace file or directory in the OS file manager after enforcing the workspace path boundary.
+/// Reveals a workspace file or directory inside a validated execution root in the OS file manager.
 #[tauri::command]
 pub async fn shell_reveal_workspace_path(
     main: MainWindow,
     workspace_files: State<'_, WorkspaceFilesService>,
     workspace_id: Uuid,
     relative_path: String,
+    worktree_path: Option<String>,
 ) -> HostResult<()> {
     let canonical = workspace_files
-        .resolve_entry_path(workspace_id, relative_path)
+        .resolve_entry_path(
+            ExecutionRoot::new(workspace_id, worktree_path),
+            relative_path,
+        )
         .await
         .map_err(HostCommandError::from)?;
     main.app_handle()
@@ -298,6 +324,7 @@ crate::define_command_fragment!(
         shell_get_settings,
         shell_update_settings,
         shell_get_terminal_shell_info,
+        shell_get_worktrees_directory_info,
         shell_host_info,
         shell_open_log_dir,
         shell_open_provider_docs,

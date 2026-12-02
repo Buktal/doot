@@ -189,6 +189,8 @@ impl ProviderAdapter for ExportFixtureAdapter {
 fn export_thread_input(workspace: PathBuf) -> CreateThread {
     CreateThread {
         workspace,
+        worktree_path: None,
+        worktree_branch: None,
         provider: ProviderSettings::new("export-fixture"),
         instance_id: None,
         permission_mode: None,

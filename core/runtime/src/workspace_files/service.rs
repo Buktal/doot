@@ -12,7 +12,10 @@ use pamu_provider_api::WorkspaceReference;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::{RuntimeError, workspace::WorkspaceRoots, workspace::normalize_identity_key};
+use crate::{
+    RuntimeError,
+    workspace::{ExecutionRoot, WorkspaceRoots, normalize_identity_key},
+};
 
 use super::{
     WORKSPACE_DIR_EVENT_CAPACITY, WorkspaceDirectoryWatcher, WorkspaceFileIndexCache,
@@ -109,66 +112,117 @@ impl WorkspaceFilesService {
         .map_err(|_| task_failed("workspace reference validation task failed"))?
     }
 
-    /// Lists direct children of one directory inside a registered local workspace under the unified path boundary.
+    /// Searches files and directories inside a validated `ExecutionRoot` for `@` reference completion.
+    pub async fn search_files_in_root(
+        &self,
+        target: impl Into<ExecutionRoot>,
+        query: String,
+        force_rescan: bool,
+        limit: Option<usize>,
+    ) -> Result<WorkspaceFileSearchResponse, RuntimeError> {
+        let resolved = self
+            .inner
+            .workspace_roots
+            .resolve_execution_root(target.into())
+            .await?;
+        self.search_files(resolved.execution_path, query, force_rescan, limit)
+            .await
+    }
+
+    /// Batch-validates structured workspace references inside a validated `ExecutionRoot`.
+    pub async fn validate_references_in_root(
+        &self,
+        target: impl Into<ExecutionRoot>,
+        references: Vec<WorkspaceReference>,
+    ) -> Result<Vec<WorkspaceReferenceValidation>, RuntimeError> {
+        let resolved = self
+            .inner
+            .workspace_roots
+            .resolve_execution_root(target.into())
+            .await?;
+        self.validate_references(resolved.execution_path, references)
+            .await
+    }
+
+    /// Lists direct children of one directory inside a validated `ExecutionRoot` under the unified path boundary.
     pub async fn list_directory(
         &self,
-        workspace_id: Uuid,
+        target: impl Into<ExecutionRoot>,
         relative_dir: Option<String>,
     ) -> Result<WorkspaceDirectoryListing, RuntimeError> {
-        let workspace_root = self.inner.workspace_roots.resolve(workspace_id).await?;
+        let resolved = self
+            .inner
+            .workspace_roots
+            .resolve_execution_root(target.into())
+            .await?;
+        let execution_root = resolved.execution_path;
         tokio::task::spawn_blocking(move || {
-            list_workspace_directory(&workspace_root, relative_dir.as_deref())
+            list_workspace_directory(&execution_root, relative_dir.as_deref())
         })
         .await
         .map_err(|_| task_failed("workspace directory listing task failed"))?
     }
 
-    /// Reads a bounded 8 MiB read-only preview for one file inside a registered local workspace.
+    /// Reads a bounded 8 MiB read-only preview for one file inside a validated `ExecutionRoot`.
     pub async fn read_file_preview(
         &self,
-        workspace_id: Uuid,
+        target: impl Into<ExecutionRoot>,
         relative_path: String,
     ) -> Result<WorkspaceFilePreview, RuntimeError> {
-        let workspace_root = self.inner.workspace_roots.resolve(workspace_id).await?;
+        let resolved = self
+            .inner
+            .workspace_roots
+            .resolve_execution_root(target.into())
+            .await?;
+        let execution_root = resolved.execution_path;
         tokio::task::spawn_blocking(move || {
-            read_workspace_file_preview(&workspace_root, &relative_path)
+            read_workspace_file_preview(&execution_root, &relative_path)
         })
         .await
         .map_err(|_| task_failed("workspace file preview task failed"))?
     }
 
-    /// Atomically writes one UTF-8 text file inside a registered local workspace under the unified
+    /// Atomically writes one UTF-8 text file inside a validated `ExecutionRoot` under the unified
     /// path boundary and single-file optimistic locking (CAS), without acquiring the workspace write lease.
     pub async fn write_file(
         &self,
         request: WriteWorkspaceFileRequest,
     ) -> Result<WorkspaceFileWriteResult, RuntimeError> {
-        let workspace_root = self
+        let resolved = self
             .inner
             .workspace_roots
-            .resolve(request.workspace_id)
+            .resolve_execution_root_for_write(ExecutionRoot::new(
+                request.workspace_id,
+                request.worktree_path.clone(),
+            ))
             .await?;
-        let file_lock = self.acquire_file_lock(&workspace_root, &request.relative_path);
+        let execution_root = resolved.execution_path;
+        let file_lock = self.acquire_file_lock(&execution_root, &request.relative_path);
         tokio::task::spawn_blocking(move || {
             let _guard = file_lock
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            write_workspace_file(&workspace_root, &request)
+            write_workspace_file(&execution_root, &request)
         })
         .await
         .map_err(|_| task_failed("workspace file write task failed"))?
     }
 
-    /// Resolves a registered workspace entry to its canonical host path under the unified path boundary
-    /// for controlled OS default-app open and file-manager reveal operations.
+    /// Resolves an entry inside a validated `ExecutionRoot` to its canonical host path under the
+    /// unified path boundary for controlled OS default-app open and file-manager reveal operations.
     pub async fn resolve_entry_path(
         &self,
-        workspace_id: Uuid,
+        target: impl Into<ExecutionRoot>,
         relative_path: String,
     ) -> Result<PathBuf, RuntimeError> {
-        let workspace_root = self.inner.workspace_roots.resolve(workspace_id).await?;
+        let resolved_root = self
+            .inner
+            .workspace_roots
+            .resolve_execution_root(target.into())
+            .await?;
+        let execution_root = resolved_root.execution_path;
         let resolved = tokio::task::spawn_blocking(move || {
-            resolve_workspace_entry(&workspace_root, &relative_path)
+            resolve_workspace_entry(&execution_root, &relative_path)
         })
         .await
         .map_err(|_| task_failed("workspace path resolution task failed"))??;
@@ -182,11 +236,24 @@ impl WorkspaceFilesService {
         workspace_id: Option<Uuid>,
         relative_dirs: Vec<String>,
     ) -> Result<(), RuntimeError> {
-        let target = match workspace_id {
-            Some(id) if !relative_dirs.is_empty() => {
-                let root = self.inner.workspace_roots.resolve(id).await?;
-                Some((id, root))
-            }
+        self.watch_execution_root_directories(workspace_id.map(ExecutionRoot::main), relative_dirs)
+            .await
+    }
+
+    /// Updates the active non-recursive OS watch set for expanded directories of a validated `ExecutionRoot`.
+    /// Passing `None` or an empty directory list releases all active watches immediately.
+    pub async fn watch_execution_root_directories(
+        &self,
+        target: Option<ExecutionRoot>,
+        relative_dirs: Vec<String>,
+    ) -> Result<(), RuntimeError> {
+        let resolved = match target {
+            Some(root) if !relative_dirs.is_empty() => Some(
+                self.inner
+                    .workspace_roots
+                    .resolve_execution_root(root)
+                    .await?,
+            ),
             _ => None,
         };
         let watcher = self.inner.dir_watcher.clone();
@@ -194,7 +261,7 @@ impl WorkspaceFilesService {
             let mut guard = watcher
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            guard.sync_watches(target, &relative_dirs)?;
+            guard.sync_watches_for_root(resolved, &relative_dirs)?;
             Ok(())
         })
         .await

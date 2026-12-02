@@ -491,6 +491,8 @@ async fn step13_multi_instance_four_class_and_zero_secret_leakage_matrix() {
     let secure_thread = runtime
         .create_thread(CreateThread {
             workspace: workspace.clone(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("opencode"),
             instance_id: Some("opencode-secure".into()),
             permission_mode: None,
@@ -581,6 +583,8 @@ async fn step13_multi_instance_four_class_and_zero_secret_leakage_matrix() {
     let acp_thread = runtime
         .create_thread(CreateThread {
             workspace: workspace.clone(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("acp"),
             instance_id: Some("acp-local-57".into()),
             permission_mode: None,

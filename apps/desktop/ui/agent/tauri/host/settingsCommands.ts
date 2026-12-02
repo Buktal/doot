@@ -5,19 +5,22 @@
  */
 import type {
   DesktopSettings,
+  ManagedWorktreeRootsInfo,
   ProviderInstanceConfig,
   TerminalShellInfo,
 } from "@pamu/contracts";
 import type { ShellTransport } from "../../transport";
 import { createBridgeInvoker, type TauriBridge } from "../bridge";
 
-/** Desktop settings, terminal shell preference, and provider instance commands of the host seam. */
+/** Desktop settings, terminal shell, managed worktree root, and provider instance commands of the host seam. */
 export type SettingsCommands = Pick<
   ShellTransport,
   | "getDesktopSettings"
   | "updateDesktopSettings"
   | "getTerminalShellInfo"
   | "pickTerminalShell"
+  | "getWorktreesDirectoryInfo"
+  | "pickWorktreesDirectory"
   | "listProviderInstances"
   | "createProviderInstance"
   | "updateProviderInstance"
@@ -40,6 +43,12 @@ export function createSettingsCommands(bridge: TauriBridge): SettingsCommands {
       invoke<TerminalShellInfo>("shell_get_terminal_shell_info"),
     // Opens a native single-file dialog so the user can choose a custom terminal shell executable.
     pickTerminalShell: () => invoke<string | null>("shell_pick_terminal_shell"),
+    // Queries resolved managed worktree root directories (default, configured, effective, and history).
+    getWorktreesDirectoryInfo: () =>
+      invoke<ManagedWorktreeRootsInfo>("shell_get_worktrees_directory_info"),
+    // Opens a native folder dialog so the user can choose a custom managed worktree root directory.
+    pickWorktreesDirectory: () =>
+      invoke<string | null>("shell_pick_worktrees_directory"),
     // Lists all configured secret-free provider instances persisted by the desktop host.
     listProviderInstances: () =>
       invoke<ProviderInstanceConfig[]>("shell_list_provider_instances"),

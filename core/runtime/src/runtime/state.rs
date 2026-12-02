@@ -4,7 +4,7 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::PathBuf,
-    sync::{Arc, Mutex as StdMutex, Weak},
+    sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock, Weak},
 };
 
 use pamu_provider_api::{
@@ -42,6 +42,7 @@ use super::{
 pub(super) struct RuntimeInner {
     pub providers: BTreeMap<&'static str, Arc<dyn ProviderAdapter>>,
     pub instance_resolver: Arc<dyn RuntimeInstanceResolver>,
+    pub worktree_roots_provider: StdRwLock<Arc<dyn crate::workspace::ManagedWorktreeRootsProvider>>,
     pub reconciled_turns: Vec<ReconciledTurn>,
     pub streaming: StreamingConfig,
     pub attachments: AttachmentManager,
@@ -440,10 +441,10 @@ impl State {
             cached_settings.runtime.config_fingerprint =
                 runtime_settings.runtime.config_fingerprint.clone();
             let active_secret_values = runtime_settings.runtime.secret_values.clone();
-            let workspace = record.workspace.clone();
+            let workspace = record.execution_root().to_path_buf();
             let context = SessionContext {
                 settings: runtime_settings,
-                workspace: record.workspace,
+                workspace: workspace.clone(),
                 native_session: record.native_session,
                 permission_mode: input.permission_mode,
                 model_id: input.model_id.clone(),

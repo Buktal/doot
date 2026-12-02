@@ -59,22 +59,26 @@ impl GitMetadataWatcher {
         }
     }
 
-    /// Switches active watching to `target`, tearing down any previous watcher first.
+    /// Switches active watching to `target` execution root, tearing down any previous watcher first.
     /// Leaves the watcher idle without error when `target` is `None` or is not a Git repository.
     pub(crate) async fn watch(
         &self,
-        target: Option<(Uuid, PathBuf)>,
+        target: Option<crate::workspace::ResolvedExecutionRoot>,
         cli: Arc<GitCli>,
     ) -> Result<(), RuntimeError> {
         let mut guard = self.active.lock().await;
         // Always tear down the previous watcher before setting up the next target.
         *guard = None;
 
-        let Some((workspace_id, workspace_path)) = target else {
+        let Some(resolved_root) = target else {
             return Ok(());
         };
+        let workspace_id = resolved_root.workspace_id;
+        let worktree_path = resolved_root.worktree_path;
+        let execution_root_key = resolved_root.execution_root_key;
+        let execution_path = resolved_root.execution_path;
 
-        let resolved = tokio::task::spawn_blocking(move || cli.resolve_repository(&workspace_path))
+        let resolved = tokio::task::spawn_blocking(move || cli.resolve_repository(&execution_path))
             .await
             .map_err(|_| {
                 RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
@@ -157,6 +161,8 @@ impl GitMetadataWatcher {
                 let revision = revision_counter.fetch_add(1, Ordering::Relaxed) + 1;
                 let _ = events_tx.send(GitChangedEvent {
                     workspace_id,
+                    worktree_path: worktree_path.clone(),
+                    execution_root_key: execution_root_key.clone(),
                     repo_root: repo_root.clone(),
                     current_branch,
                     detached_head,

@@ -205,6 +205,8 @@ async fn antigravity_two_instances_isolate_profiles_auth_env_and_clean_temp_dirs
     let t_personal = runtime
         .create_thread(CreateThread {
             workspace: workspace.clone(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("antigravity"),
             instance_id: Some("agy-personal".into()),
             permission_mode: Some(PermissionMode::AutoEdit),
@@ -218,6 +220,8 @@ async fn antigravity_two_instances_isolate_profiles_auth_env_and_clean_temp_dirs
     let t_business = runtime
         .create_thread(CreateThread {
             workspace: workspace.clone(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("antigravity"),
             instance_id: Some("agy-business".into()),
             permission_mode: Some(PermissionMode::ReadOnly),
@@ -422,6 +426,8 @@ async fn antigravity_catalog_refresh_probes_per_model_thought_levels_and_persist
     let ro_thread = runtime
         .create_thread(CreateThread {
             workspace: dir.path().join("workspace"),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("antigravity"),
             instance_id: Some("agy-cat".into()),
             permission_mode: Some(PermissionMode::ReadOnly),

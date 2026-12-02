@@ -4,21 +4,25 @@
 use tauri::State;
 use uuid::Uuid;
 
-use pamu_agent_runtime::git::{
-    GitBranchListResult, GitBranchMutationResult, GitCommitRequest, GitCommitResult, GitDiffResult,
-    GitDiffScope, GitService, GitStatusSnapshot,
+use pamu_agent_runtime::{
+    ExecutionRoot,
+    git::{
+        GitBranchListResult, GitBranchMutationResult, GitCommitRequest, GitCommitResult,
+        GitDiffResult, GitDiffScope, GitService, GitStatusSnapshot,
+    },
 };
 
 use super::{HostCommandError, HostResult, MainWindow};
 
-/// Returns an aggregated local Git status snapshot (summary, unstaged, staged) for `workspace_id`.
+/// Returns an aggregated local Git status snapshot (summary, unstaged, staged) for `(workspace_id, worktree_path?)`.
 #[tauri::command]
 pub async fn agent_git_status(
     _main: MainWindow,
     git: State<'_, GitService>,
     workspace_id: Uuid,
+    worktree_path: Option<String>,
 ) -> HostResult<GitStatusSnapshot> {
-    git.status(workspace_id)
+    git.status(ExecutionRoot::new(workspace_id, worktree_path))
         .await
         .map_err(HostCommandError::from)
 }
@@ -31,8 +35,9 @@ pub async fn agent_git_diff(
     workspace_id: Uuid,
     path: String,
     scope: GitDiffScope,
+    worktree_path: Option<String>,
 ) -> HostResult<GitDiffResult> {
-    git.diff(workspace_id, path, scope)
+    git.diff(ExecutionRoot::new(workspace_id, worktree_path), path, scope)
         .await
         .map_err(HostCommandError::from)
 }
@@ -44,8 +49,9 @@ pub async fn agent_git_stage_files(
     git: State<'_, GitService>,
     workspace_id: Uuid,
     paths: Vec<String>,
+    worktree_path: Option<String>,
 ) -> HostResult<GitStatusSnapshot> {
-    git.stage_files(workspace_id, paths)
+    git.stage_files(ExecutionRoot::new(workspace_id, worktree_path), paths)
         .await
         .map_err(HostCommandError::from)
 }
@@ -57,8 +63,9 @@ pub async fn agent_git_unstage_files(
     git: State<'_, GitService>,
     workspace_id: Uuid,
     paths: Vec<String>,
+    worktree_path: Option<String>,
 ) -> HostResult<GitStatusSnapshot> {
-    git.unstage_files(workspace_id, paths)
+    git.unstage_files(ExecutionRoot::new(workspace_id, worktree_path), paths)
         .await
         .map_err(HostCommandError::from)
 }
@@ -79,8 +86,9 @@ pub async fn agent_git_list_branches(
     _main: MainWindow,
     git: State<'_, GitService>,
     workspace_id: Uuid,
+    worktree_path: Option<String>,
 ) -> HostResult<GitBranchListResult> {
-    git.list_branches(workspace_id)
+    git.list_branches(ExecutionRoot::new(workspace_id, worktree_path))
         .await
         .map_err(HostCommandError::from)
 }
@@ -92,8 +100,9 @@ pub async fn agent_git_switch_branch(
     git: State<'_, GitService>,
     workspace_id: Uuid,
     branch_name: String,
+    worktree_path: Option<String>,
 ) -> HostResult<GitBranchMutationResult> {
-    git.switch_branch(workspace_id, branch_name)
+    git.switch_branch(ExecutionRoot::new(workspace_id, worktree_path), branch_name)
         .await
         .map_err(HostCommandError::from)
 }
@@ -106,20 +115,26 @@ pub async fn agent_git_create_branch(
     workspace_id: Uuid,
     branch_name: String,
     start_point: Option<String>,
+    worktree_path: Option<String>,
 ) -> HostResult<GitBranchMutationResult> {
-    git.create_branch(workspace_id, branch_name, start_point)
-        .await
-        .map_err(HostCommandError::from)
+    git.create_branch(
+        ExecutionRoot::new(workspace_id, worktree_path),
+        branch_name,
+        start_point,
+    )
+    .await
+    .map_err(HostCommandError::from)
 }
 
-/// Switches the active `.git` metadata watcher to `workspace_id`, or tears down watching when `None`.
+/// Switches the active `.git` metadata watcher to `(workspace_id, worktree_path?)`, or stops when `None`.
 #[tauri::command]
 pub async fn agent_git_watch_workspace(
     _main: MainWindow,
     git: State<'_, GitService>,
     workspace_id: Option<Uuid>,
+    worktree_path: Option<String>,
 ) -> HostResult<()> {
-    git.watch_workspace(workspace_id)
+    git.watch_execution_root(workspace_id.map(|id| ExecutionRoot::new(id, worktree_path)))
         .await
         .map_err(HostCommandError::from)
 }

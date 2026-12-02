@@ -307,14 +307,18 @@ mod exit_tests {
         coordinator.set_unsaved_files(vec![
             UnsavedFileBufferSummary {
                 workspace_id: ws_id,
+                worktree_path: None,
+                execution_root_key: None,
                 workspace_name: Some("Pamu".into()),
                 relative_path: "src/main.rs".into(),
                 has_conflict: false,
                 missing_on_disk: false,
             },
-            // Duplicate path must be deduplicated cleanly.
+            // Duplicate path in the same execution root must be deduplicated cleanly.
             UnsavedFileBufferSummary {
                 workspace_id: ws_id,
+                worktree_path: None,
+                execution_root_key: None,
                 workspace_name: Some("Pamu".into()),
                 relative_path: "src\\main.rs".into(),
                 has_conflict: true,
@@ -353,6 +357,8 @@ mod exit_tests {
         let overflow: Vec<UnsavedFileBufferSummary> = (0..(MAX_UNSAVED_EXIT_BUFFERS + 20))
             .map(|idx| UnsavedFileBufferSummary {
                 workspace_id: ws_id,
+                worktree_path: None,
+                execution_root_key: None,
                 workspace_name: Some("Pamu".into()),
                 relative_path: format!("file-{idx}.txt"),
                 has_conflict: false,
@@ -367,6 +373,70 @@ mod exit_tests {
         assert_eq!(
             fresh.evaluate_exit_request(RuntimeExitSummary::default(), true),
             ExitRequestDecision::ShutdownImmediately
+        );
+    }
+
+    // Verifies ExitCoordinator deduplicates unsaved buffers by `(workspace_id, execution_root_key, relative_path)`
+    // so identical relative paths across main workspace and distinct worktrees stay isolated.
+    #[test]
+    fn exit_coordinator_isolates_unsaved_buffers_by_execution_root_key() {
+        let coordinator = ExitCoordinator::default();
+        let ws_id = uuid::Uuid::new_v4();
+        let wt_a = r"D:\Worktrees\1111aaaa\repo";
+        let wt_b = r"D:\Worktrees\2222bbbb\repo";
+
+        coordinator.set_unsaved_files(vec![
+            UnsavedFileBufferSummary {
+                workspace_id: ws_id,
+                worktree_path: None,
+                execution_root_key: None,
+                workspace_name: Some("repo".into()),
+                relative_path: "src/lib.rs".into(),
+                has_conflict: false,
+                missing_on_disk: false,
+            },
+            UnsavedFileBufferSummary {
+                workspace_id: ws_id,
+                worktree_path: Some(wt_a.into()),
+                execution_root_key: None,
+                workspace_name: Some("repo".into()),
+                relative_path: "src/lib.rs".into(),
+                has_conflict: false,
+                missing_on_disk: false,
+            },
+            // Duplicate within wt_a using alternate slash/trailing separator must deduplicate.
+            UnsavedFileBufferSummary {
+                workspace_id: ws_id,
+                worktree_path: Some("D:/Worktrees/1111aaaa/repo/".into()),
+                execution_root_key: None,
+                workspace_name: Some("repo".into()),
+                relative_path: "src\\lib.rs".into(),
+                has_conflict: true,
+                missing_on_disk: false,
+            },
+            UnsavedFileBufferSummary {
+                workspace_id: ws_id,
+                worktree_path: Some(wt_b.into()),
+                execution_root_key: None,
+                workspace_name: Some("repo".into()),
+                relative_path: "src/lib.rs".into(),
+                has_conflict: false,
+                missing_on_disk: false,
+            },
+        ]);
+
+        let all = coordinator.unsaved_files();
+        assert_eq!(all.len(), 3);
+        assert_eq!(
+            coordinator
+                .unsaved_files_for_execution_root(ws_id, "")
+                .len(),
+            1
+        );
+        assert!(coordinator.has_unsaved_files_for_execution_root(ws_id, wt_a));
+        assert!(coordinator.has_unsaved_files_for_execution_root(ws_id, wt_b));
+        assert!(
+            !coordinator.has_unsaved_files_for_execution_root(ws_id, r"D:\Worktrees\3333cccc\repo")
         );
     }
 }

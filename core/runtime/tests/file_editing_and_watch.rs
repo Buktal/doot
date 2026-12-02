@@ -698,6 +698,7 @@ async fn write_workspace_file_preserves_bom_line_endings_permissions_and_avoids_
         .workspace_files
         .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             relative_path: "bom_crlf.txt".into(),
             content: "alpha\nbeta\n".into(),
             expected_revision: Some(rev),
@@ -744,6 +745,7 @@ async fn write_workspace_file_preserves_bom_line_endings_permissions_and_avoids_
         .workspace_files
         .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             relative_path: "script.sh".into(),
             content: "#!/bin/sh\r\necho updated\r\n".into(),
             expected_revision: Some(script_rev),
@@ -822,6 +824,7 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
         .workspace_files
         .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             relative_path: "src/target.txt".into(),
             content: "normal ok".into(),
             expected_revision: Some(rev0),
@@ -862,6 +865,7 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
             .workspace_files
             .write_file(WriteWorkspaceFileRequest {
                 workspace_id: ws.id,
+                worktree_path: None,
                 relative_path: bad.into(),
                 content: "pwn".into(),
                 expected_revision: None,
@@ -888,6 +892,7 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
         .workspace_files
         .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             relative_path: "escape_out/secret.txt".into(),
             content: "escaped".into(),
             expected_revision: None,
@@ -914,6 +919,7 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
             .workspace_files
             .write_file(WriteWorkspaceFileRequest {
                 workspace_id: ws.id,
+                worktree_path: None,
                 relative_path: "dangling.txt".into(),
                 content: "should-not-create".into(),
                 expected_revision: None,
@@ -940,6 +946,7 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
         .workspace_files
         .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             relative_path: "src/target.txt".into(),
             content: exact_2m,
             expected_revision: Some(rev1),
@@ -972,6 +979,7 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
         .workspace_files
         .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             relative_path: "src/target.txt".into(),
             content: over_2m,
             expected_revision: Some(rev2),
@@ -1023,6 +1031,7 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
         .workspace_files
         .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             relative_path: "src/bom_limit.txt".into(),
             content: exact_bom_crlf_input.clone(),
             expected_revision: Some(bom_rev0),
@@ -1056,6 +1065,7 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
         .workspace_files
         .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             relative_path: "src/bom_limit.txt".into(),
             content: over_bom_crlf_input,
             expected_revision: Some(bom_rev1.clone()),
@@ -1081,6 +1091,7 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
         .workspace_files
         .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             relative_path: "src/bom_limit.txt".into(),
             content: "recovered\n".into(),
             expected_revision: Some(bom_rev1),
@@ -1154,6 +1165,7 @@ async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_cha
         .workspace_files
         .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             relative_path: "doc.txt".into(),
             content: "user draft\n".into(),
             expected_revision: Some(v1_rev.clone()),
@@ -1202,6 +1214,7 @@ async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_cha
         .workspace_files
         .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             relative_path: "doc.txt".into(),
             content: "user draft\n".into(),
             expected_revision: Some(v1_rev.clone()),
@@ -1226,6 +1239,7 @@ async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_cha
         .workspace_files
         .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             relative_path: "doc.txt".into(),
             content: "user draft\n".into(),
             expected_revision: Some(v1_rev.clone()),
@@ -1249,6 +1263,7 @@ async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_cha
         .workspace_files
         .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             relative_path: "doc.txt".into(),
             content: "forced user text\n".into(),
             expected_revision: Some(v1_rev.clone()),
@@ -1271,6 +1286,7 @@ async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_cha
         .workspace_files
         .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             relative_path: "doc.txt".into(),
             content: "recover me\n".into(),
             expected_revision: Some(v1_rev.clone()),
@@ -1294,6 +1310,7 @@ async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_cha
         .workspace_files
         .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             relative_path: "doc.txt".into(),
             content: "recreated safely\n".into(),
             expected_revision: None,
@@ -1317,6 +1334,7 @@ async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_cha
         .workspace_files
         .write_file(WriteWorkspaceFileRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             relative_path: "doc.txt".into(),
             content: "nope\n".into(),
             expected_revision: None,

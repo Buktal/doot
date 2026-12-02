@@ -41,6 +41,8 @@ const RAW_CHUNK_CHANNEL_DEPTH: usize = 64;
 pub(crate) struct SessionSpawnSpec {
     pub(crate) terminal_id: Uuid,
     pub(crate) workspace_id: Uuid,
+    pub(crate) worktree_path: Option<String>,
+    pub(crate) execution_root_key: String,
     pub(crate) cwd: String,
     pub(crate) relative_cwd: Option<String>,
     pub(crate) shell: String,
@@ -67,6 +69,8 @@ struct SessionState {
 pub(crate) struct SessionHandle {
     terminal_id: Uuid,
     workspace_id: Uuid,
+    worktree_path: Option<String>,
+    execution_root_key: String,
     policy: TerminalPolicy,
     state: Mutex<SessionState>,
     live: Mutex<Option<Arc<LivePty>>>,
@@ -82,6 +86,8 @@ impl SessionHandle {
         let info = TerminalSessionInfo {
             terminal_id: spec.terminal_id,
             workspace_id: spec.workspace_id,
+            worktree_path: spec.worktree_path.clone(),
+            execution_root_key: spec.execution_root_key.clone(),
             cwd: spec.cwd,
             shell: spec.shell,
             label: spec.label,
@@ -98,6 +104,8 @@ impl SessionHandle {
         Arc::new(Self {
             terminal_id: spec.terminal_id,
             workspace_id: spec.workspace_id,
+            worktree_path: spec.worktree_path,
+            execution_root_key: spec.execution_root_key,
             policy: spec.policy,
             state: Mutex::new(SessionState {
                 info,
@@ -127,6 +135,16 @@ impl SessionHandle {
     /// Returns the workspace identifier owning this terminal session.
     pub(crate) fn workspace_id(&self) -> Uuid {
         self.workspace_id
+    }
+
+    /// Returns the optional validated worktree path owning this terminal session.
+    pub(crate) fn worktree_path(&self) -> Option<String> {
+        self.worktree_path.clone()
+    }
+
+    /// Returns the normalized execution root key isolating this terminal's tab cap and deletion gate.
+    pub(crate) fn execution_root_key(&self) -> &str {
+        &self.execution_root_key
     }
 
     /// Returns the stored workspace-relative working directory specification used on restarts.

@@ -86,9 +86,40 @@ pub struct ExitCoordinator {
     unsaved_files: Mutex<Vec<UnsavedFileBufferSummary>>,
 }
 
+/// Normalizes an optional execution root key or worktree path into a deterministic deduplication key.
+/// Empty string represents the workspace's main directory.
+fn normalize_execution_root_dedup_key(
+    execution_root_key: Option<&str>,
+    worktree_path: Option<&str>,
+) -> String {
+    let source = execution_root_key
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            worktree_path
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+        });
+    let Some(raw) = source else {
+        return String::new();
+    };
+    let unified = raw.replace('\\', "/");
+    let stripped = unified.trim_end_matches('/');
+    #[cfg(windows)]
+    {
+        stripped.to_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        stripped.to_string()
+    }
+}
+
 impl ExitCoordinator {
     /// Replaces the bounded list of unsaved editor buffers registered by the main window.
-    /// Deduplicates by `(workspace_id, relative_path)` and caps total entries at `MAX_UNSAVED_EXIT_BUFFERS`.
+    /// Deduplicates by `(workspace_id, execution_root_key, relative_path)` so identical relative paths
+    /// across distinct worktrees of the same workspace never overwrite each other, and caps total
+    /// entries at `MAX_UNSAVED_EXIT_BUFFERS`.
     pub fn set_unsaved_files(&self, files: Vec<UnsavedFileBufferSummary>) {
         let mut seen = HashSet::new();
         let mut bounded = Vec::with_capacity(files.len().min(MAX_UNSAVED_EXIT_BUFFERS));
@@ -98,9 +129,27 @@ impl ExitCoordinator {
                 continue;
             }
             let clean_path: String = trimmed_path.chars().take(MAX_UNSAVED_PATH_CHARS).collect();
-            if !seen.insert((item.workspace_id, clean_path.clone())) {
+            item.worktree_path = item
+                .worktree_path
+                .map(|wt| {
+                    wt.trim()
+                        .chars()
+                        .take(MAX_UNSAVED_PATH_CHARS)
+                        .collect::<String>()
+                })
+                .filter(|wt| !wt.is_empty());
+            let clean_root_key = normalize_execution_root_dedup_key(
+                item.execution_root_key.as_deref(),
+                item.worktree_path.as_deref(),
+            );
+            if !seen.insert((
+                item.workspace_id,
+                clean_root_key.clone(),
+                clean_path.clone(),
+            )) {
                 continue;
             }
+            item.execution_root_key = (!clean_root_key.is_empty()).then_some(clean_root_key);
             item.relative_path = clean_path;
             item.workspace_name = item
                 .workspace_name
@@ -129,6 +178,42 @@ impl ExitCoordinator {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
+    }
+
+    /// Returns registered unsaved editor buffers scoped to `(workspace_id, execution_root_key)`
+    /// (passing an empty `execution_root_key` matches the workspace main directory).
+    #[allow(dead_code)]
+    pub fn unsaved_files_for_execution_root(
+        &self,
+        workspace_id: uuid::Uuid,
+        execution_root_key: &str,
+    ) -> Vec<UnsavedFileBufferSummary> {
+        let wanted = normalize_execution_root_dedup_key(Some(execution_root_key), None);
+        self.unsaved_files
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .filter(|item| {
+                item.workspace_id == workspace_id
+                    && normalize_execution_root_dedup_key(
+                        item.execution_root_key.as_deref(),
+                        item.worktree_path.as_deref(),
+                    ) == wanted
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Returns whether any unsaved editor buffer is currently registered for `(workspace_id, execution_root_key)`.
+    #[allow(dead_code)]
+    pub fn has_unsaved_files_for_execution_root(
+        &self,
+        workspace_id: uuid::Uuid,
+        execution_root_key: &str,
+    ) -> bool {
+        !self
+            .unsaved_files_for_execution_root(workspace_id, execution_root_key)
+            .is_empty()
     }
 
     /// Merges the main window's registered unsaved editor buffers into a runtime exit summary.

@@ -33,6 +33,8 @@ export const {
   updateDesktopSettings,
   getTerminalShellInfo,
   pickTerminalShell,
+  getWorktreesDirectoryInfo,
+  pickWorktreesDirectory,
   listProviderInstances,
   createProviderInstance,
   updateProviderInstance,

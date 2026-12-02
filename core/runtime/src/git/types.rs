@@ -121,12 +121,16 @@ impl GitStatusSummary {
     }
 }
 
-/// Complete aggregated status snapshot returned by a single workspace Git refresh.
+/// Complete aggregated status snapshot returned by a single execution-root Git refresh.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = CONTRACTS_FILE)]
 pub struct GitStatusSnapshot {
     pub workspace_id: Uuid,
+    #[serde(default)]
+    pub worktree_path: Option<String>,
+    #[serde(default)]
+    pub execution_root_key: String,
     pub summary: GitStatusSummary,
     pub unstaged: Vec<GitChangeEntry>,
     pub staged: Vec<GitChangeEntry>,
@@ -165,6 +169,9 @@ pub struct GitDiffResult {
 #[ts(export_to = CONTRACTS_FILE)]
 pub struct GitCommitRequest {
     pub workspace_id: Uuid,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub worktree_path: Option<String>,
     pub message: String,
     pub include_unstaged: bool,
     pub paths: Option<Vec<String>>,
@@ -244,6 +251,10 @@ pub struct GitBranchMutationResult {
 #[ts(export_to = CONTRACTS_FILE)]
 pub struct GitChangedEvent {
     pub workspace_id: Uuid,
+    #[serde(default)]
+    pub worktree_path: Option<String>,
+    #[serde(default)]
+    pub execution_root_key: String,
     pub repo_root: String,
     pub current_branch: Option<String>,
     pub detached_head: bool,

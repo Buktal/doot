@@ -31,6 +31,11 @@ export const WORKSPACE_DIR_MAX_ENTRIES = 2000;
 export const WORKSPACE_PREVIEW_MAX_BYTES = 8388608;
 export const WORKSPACE_EDIT_MAX_BYTES = 2097152;
 export const MAX_WATCHED_DIRS = 64;
+export const MAX_MANAGED_WORKTREES_PER_WORKSPACE = 16;
+export const MAX_MANAGED_WORKTREES_GLOBAL = 64;
+export const WORKTREE_CREATE_TIMEOUT_SECS = 120;
+export const MAX_PREVIOUS_WORKTREE_DIRS = 16;
+export const MAX_WORKTREE_DIRECTORY_CHARS = 1024;
 export const DIAGNOSTIC_BUNDLE_MAX_BYTES = 10485760;
 export const DIAGNOSTIC_BUNDLE_PREVIEW_MAX_EXCERPT_BYTES = 32768;
 export const MAX_UNSAVED_EXIT_BUFFERS = 128;
@@ -81,6 +86,9 @@ export const COMMAND_FAILURE_CODES = [
   "workspace_not_found",
   "workspace_has_threads",
   "workspace_limit_reached",
+  "invalid_worktree_directory",
+  "invalid_execution_root",
+  "worktree_root_unavailable",
   "storage_quota_exceeded",
   "invalid_history_cursor",
   "database_in_use",

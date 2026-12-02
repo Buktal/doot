@@ -35,6 +35,9 @@ fn sample_thread(workspace: PathBuf, provider: &str) -> Thread {
         id: Uuid::new_v4(),
         workspace_id: None,
         workspace,
+        worktree_path: None,
+        worktree_branch: None,
+        execution_root_available: true,
         provider: ProviderSettings::new(provider),
         instance_id: provider.into(),
         instance_display_name: None,
@@ -1267,4 +1270,206 @@ fn search_query_deduplicates_turn_hits_and_orders_titles_before_turns() {
     assert_eq!(hits[0].snippet, "newer-title");
     assert_eq!(hits[1].snippet, "older-title");
     assert_eq!(hits[2].snippet, "newer-turn");
+}
+
+/// Verifies a v6 SQLite database migrates losslessly to v7 with null `worktree_path`/`worktree_branch`
+/// on existing threads, creates the normalized worktree path expression index, and resolves associated
+/// threads across path separator and trailing-slash variations (including archived threads).
+#[test]
+fn migrates_v6_database_to_v7_with_null_worktree_columns_and_normalized_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agent.sqlite3");
+    let ws_id = Uuid::new_v4();
+    let legacy_thread_id = Uuid::new_v4();
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL;")
+            .unwrap();
+        // Run migrations 1..=6 to build an authentic v6 database without v7 columns.
+        let tx = conn.unchecked_transaction().unwrap();
+        for migration in MIGRATIONS.iter().take(6) {
+            (migration.apply)(&tx).unwrap();
+            tx.pragma_update(None, "user_version", migration.target_version)
+                .unwrap();
+        }
+        tx.execute(
+            "INSERT INTO workspaces (id, path, identity_key, name, last_opened_at) VALUES (?, ?, ?, ?, ?)",
+            params![ws_id, "/tmp/v6-repo", "/tmp/v6-repo", "v6-repo", 100_i64],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO threads (id, workspace_id, workspace, provider, instance_id, permission_mode, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            params![
+                legacy_thread_id,
+                ws_id,
+                "/tmp/v6-repo",
+                "codex",
+                "codex",
+                "read_only",
+                100_i64,
+                100_i64
+            ],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+    }
+
+    let (mut store, reconciled) = Store::open(&path).unwrap();
+    assert!(reconciled.is_empty());
+    assert_eq!(read_schema_version(&store.connection).unwrap(), 7);
+
+    // Existing v6 thread retains null worktree metadata.
+    let legacy = store.thread(legacy_thread_id).unwrap();
+    assert_eq!(legacy.worktree_path, None);
+    assert_eq!(legacy.worktree_branch, None);
+
+    // Insert active + archived worktree threads under the same workspace and verify indexed reverse lookup.
+    let wt_dir = dir
+        .path()
+        .join("worktrees")
+        .join("a1b2c3d4")
+        .join("v6-repo");
+    std::fs::create_dir_all(&wt_dir).unwrap();
+    let wt_canonical = dunce::canonicalize(&wt_dir).unwrap();
+    let ws_canonical = CanonicalWorkspace {
+        path: PathBuf::from("/tmp/v6-repo"),
+        path_str: "/tmp/v6-repo".into(),
+        identity_key: "/tmp/v6-repo".into(),
+        name: "v6-repo".into(),
+    };
+
+    let mut active_wt = sample_thread(wt_canonical.clone(), "codex");
+    active_wt.worktree_path = Some(wt_canonical.clone());
+    active_wt.worktree_branch = Some("pamu/a1b2c3d4".into());
+    store
+        .insert_thread_with_workspace(Some(&ws_canonical), &mut active_wt, 200)
+        .unwrap();
+
+    let mut archived_wt = sample_thread(wt_canonical.clone(), "claude");
+    archived_wt.worktree_path = Some(wt_canonical.clone());
+    archived_wt.worktree_branch = Some("pamu/a1b2c3d4".into());
+    store
+        .insert_thread_with_workspace(Some(&ws_canonical), &mut archived_wt, 250)
+        .unwrap();
+    store.archive_thread(archived_wt.id, 300, 1).unwrap();
+
+    // Reverse lookup with trailing slash and alternate separators hits both active & archived threads.
+    let alt_query = format!("{}/", wt_canonical.to_string_lossy().replace('\\', "/"));
+    let found = store
+        .find_threads_by_worktree_path(std::path::Path::new(&alt_query))
+        .unwrap();
+    let found_ids: Vec<Uuid> = found.iter().map(|t| t.id).collect();
+    assert_eq!(found_ids.len(), 2);
+    assert!(found_ids.contains(&active_wt.id));
+    assert!(found_ids.contains(&archived_wt.id));
+    assert!(
+        store
+            .has_thread_for_workspace_worktree(ws_id, std::path::Path::new(&alt_query))
+            .unwrap()
+    );
+    assert!(
+        !store
+            .has_thread_for_workspace_worktree(Uuid::new_v4(), std::path::Path::new(&alt_query))
+            .unwrap()
+    );
+
+    // Verify SQLite query planner uses the normalized worktree path index.
+    let plan: Vec<String> = store
+        .connection
+        .prepare(
+            "EXPLAIN QUERY PLAN
+             SELECT id FROM threads
+             WHERE CASE WHEN worktree_path IS NOT NULL
+                        THEN lower(rtrim(replace(trim(worktree_path), '\\', '/'), '/'))
+                   END = ?",
+        )
+        .unwrap()
+        .query_map(["/tmp/example"], |row| row.get::<_, String>(3))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(
+        plan.iter()
+            .any(|detail| detail.contains("idx_threads_worktree_path_norm")),
+        "expected query plan to use idx_threads_worktree_path_norm, got: {plan:?}"
+    );
+}
+
+/// Verifies `relocate_workspace` updates only main-directory threads (`worktree_path IS NULL`)
+/// and never overwrites `workspace` or `worktree_path` on worktree-bound threads (both in-place and on merge).
+#[test]
+fn relocate_workspace_updates_only_main_threads_preserving_worktree_threads() {
+    let dir = tempfile::tempdir().unwrap();
+    let old_dir = dir.path().join("OldRepo");
+    let moved_dir = dir.path().join("MovedRepo");
+    let merge_target_dir = dir.path().join("MergeTargetRepo");
+    let wt_dir = dir
+        .path()
+        .join("worktrees")
+        .join("11223344")
+        .join("OldRepo");
+    std::fs::create_dir_all(&old_dir).unwrap();
+    std::fs::create_dir_all(&moved_dir).unwrap();
+    std::fs::create_dir_all(&merge_target_dir).unwrap();
+    std::fs::create_dir_all(&wt_dir).unwrap();
+
+    let (mut store, _) = Store::open(&dir.path().join("agent.sqlite3")).unwrap();
+    let old_canonical = canonicalize_local_workspace(&old_dir).unwrap();
+    let wt_canonical = dunce::canonicalize(&wt_dir).unwrap();
+
+    let mut main_thread = sample_thread(old_canonical.path.clone(), "codex");
+    store
+        .insert_thread_with_workspace(Some(&old_canonical), &mut main_thread, 100)
+        .unwrap();
+    let ws_id = main_thread.workspace_id.unwrap();
+
+    let mut wt_thread = sample_thread(wt_canonical.clone(), "codex");
+    wt_thread.worktree_path = Some(wt_canonical.clone());
+    wt_thread.worktree_branch = Some("pamu/11223344".into());
+    store
+        .insert_thread_with_workspace(Some(&old_canonical), &mut wt_thread, 110)
+        .unwrap();
+    assert_eq!(wt_thread.workspace_id, Some(ws_id));
+
+    // In-place relocation updates main_thread.workspace only; wt_thread stays bound to wt_canonical.
+    let moved_canonical = canonicalize_local_workspace(&moved_dir).unwrap();
+    store
+        .relocate_workspace(ws_id, &moved_canonical, 200)
+        .unwrap();
+    assert_eq!(
+        store.thread(main_thread.id).unwrap().workspace,
+        moved_canonical.path
+    );
+    let wt_after_move = store.thread(wt_thread.id).unwrap();
+    assert_eq!(wt_after_move.workspace_id, Some(ws_id));
+    assert_eq!(wt_after_move.workspace, wt_canonical);
+    assert_eq!(
+        wt_after_move.worktree_path.as_deref(),
+        Some(wt_canonical.as_path())
+    );
+    assert_eq!(
+        wt_after_move.worktree_branch.as_deref(),
+        Some("pamu/11223344")
+    );
+
+    // Relocating onto an existing workspace merges workspace_id for both threads while keeping wt_thread paths intact.
+    let merge_canonical = canonicalize_local_workspace(&merge_target_dir).unwrap();
+    let existing_ws = store.upsert_workspace(&merge_canonical, 250).unwrap();
+    let merged = store
+        .relocate_workspace(ws_id, &merge_canonical, 300)
+        .unwrap();
+    assert_eq!(merged.id, existing_ws.id);
+
+    let main_after_merge = store.thread(main_thread.id).unwrap();
+    assert_eq!(main_after_merge.workspace_id, Some(existing_ws.id));
+    assert_eq!(main_after_merge.workspace, merge_canonical.path);
+
+    let wt_after_merge = store.thread(wt_thread.id).unwrap();
+    assert_eq!(wt_after_merge.workspace_id, Some(existing_ws.id));
+    assert_eq!(wt_after_merge.workspace, wt_canonical);
+    assert_eq!(
+        wt_after_merge.worktree_path.as_deref(),
+        Some(wt_canonical.as_path())
+    );
 }

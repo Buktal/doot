@@ -122,6 +122,10 @@ impl TerminalStatus {
 pub struct TerminalSessionInfo {
     pub terminal_id: Uuid,
     pub workspace_id: Uuid,
+    #[serde(default)]
+    pub worktree_path: Option<String>,
+    #[serde(default)]
+    pub execution_root_key: String,
     pub cwd: String,
     pub shell: String,
     pub label: String,
@@ -138,12 +142,15 @@ pub struct TerminalSessionInfo {
     pub updated_at: i64,
 }
 
-/// Request payload for spawning a new terminal session inside a registered workspace.
+/// Request payload for spawning a new terminal session inside a validated execution root.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = CONTRACTS_FILE)]
 pub struct CreateTerminalInput {
     pub workspace_id: Uuid,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub worktree_path: Option<String>,
     #[serde(default)]
     pub cwd: Option<String>,
     #[serde(default)]

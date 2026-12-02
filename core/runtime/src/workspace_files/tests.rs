@@ -846,6 +846,7 @@ mod write {
         let rev = sha256_hex(b"{\"v\":1}\n");
         let req = WriteWorkspaceFileRequest {
             workspace_id: Uuid::new_v4(),
+            worktree_path: None,
             relative_path: "config.json".into(),
             content: "{\"v\":2}\n".into(),
             expected_revision: Some(rev),
@@ -917,6 +918,7 @@ mod write {
         let rev = sha256_hex(b"before\n");
         let req = WriteWorkspaceFileRequest {
             workspace_id: Uuid::new_v4(),
+            worktree_path: None,
             relative_path: "notes.md".into(),
             content: "after retry\n".into(),
             expected_revision: Some(rev),

@@ -29,6 +29,7 @@ describe("createTerminalCommands", () => {
       rows: 30,
     });
     await commands.listTerminals();
+    await commands.listTerminals("ws-1", "/wt/a1b2c3d4/pamu");
     await commands.writeTerminal({ terminalId: "term-1", data: "ls\n" });
 
     expect(fake.invokes).toEqual([
@@ -47,7 +48,11 @@ describe("createTerminalCommands", () => {
       },
       {
         command: "agent_terminal_list",
-        args: { workspaceId: null },
+        args: { workspaceId: null, worktreePath: null },
+      },
+      {
+        command: "agent_terminal_list",
+        args: { workspaceId: "ws-1", worktreePath: "/wt/a1b2c3d4/pamu" },
       },
       {
         command: "agent_terminal_write",
@@ -65,6 +70,8 @@ describe("createTerminalCommands", () => {
       session: {
         terminalId: "term-7",
         workspaceId: "ws-1",
+        worktreePath: null,
+        executionRootKey: "/repo/pamu",
         cwd: "/repo/pamu",
         shell: "/bin/zsh",
         label: "pamu",

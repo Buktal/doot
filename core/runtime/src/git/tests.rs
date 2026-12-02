@@ -134,6 +134,8 @@ mod service {
             .runtime
             .create_thread(CreateThread {
                 workspace: app_dir.clone(),
+                worktree_path: None,
+                worktree_branch: None,
                 provider: ProviderSettings::new("transient-lease-fixture"),
                 instance_id: None,
                 permission_mode: Some(PermissionMode::AutoEdit),

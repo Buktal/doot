@@ -15,6 +15,8 @@ async fn new_thread(runtime: &AgentRuntime, workspace: &Path, provider: &str) ->
     runtime
         .create_thread(CreateThread {
             workspace: workspace.to_path_buf(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new(provider),
             instance_id: None,
             permission_mode: None,
@@ -113,6 +115,9 @@ mod resolver {
             id: Uuid::new_v4(),
             workspace_id: None,
             workspace: PathBuf::from("/tmp/ws"),
+            worktree_path: None,
+            worktree_branch: None,
+            execution_root_available: true,
             provider: ProviderSettings {
                 provider: "claude".into(),
                 instance_id: Some(instance_id.into()),

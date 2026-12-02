@@ -82,6 +82,7 @@ fn open_services(
 fn shell_input(workspace_id: Uuid) -> CreateTerminalInput {
     CreateTerminalInput {
         workspace_id,
+        worktree_path: None,
         cwd: None,
         shell: Some(test_shell()),
         label: None,

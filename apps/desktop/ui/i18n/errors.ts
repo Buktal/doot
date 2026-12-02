@@ -82,6 +82,11 @@ export const errorsLocale = defineLocaleBundle({
         workspace_not_found: "请选择有效的工作区目录。",
         workspace_has_threads: "该工作区仍有会话，无法直接移除。",
         workspace_limit_reached: "已登记的工作区数量已达上限。",
+        invalid_worktree_directory:
+          "受管 Worktree 根目录无效，请选择非磁盘或文件系统根目录的绝对路径。",
+        invalid_execution_root: "执行根目录无效或不属于当前工作区。",
+        worktree_root_unavailable:
+          "该会话关联的 Worktree 目录在磁盘上已不可用。",
         provider_instance_not_found: "找不到指定的 Provider 实例。",
         provider_instance_deleted:
           "该会话绑定的 Provider 实例已被删除，历史记录仍可只读查看，但无法继续发送消息。",
@@ -212,6 +217,12 @@ export const errorsLocale = defineLocaleBundle({
           "This workspace still has sessions and cannot be removed directly.",
         workspace_limit_reached:
           "The maximum number of registered workspaces has been reached.",
+        invalid_worktree_directory:
+          "The managed worktree root directory is invalid. Choose a non-root absolute path.",
+        invalid_execution_root:
+          "The execution root is invalid or does not belong to this workspace.",
+        worktree_root_unavailable:
+          "The worktree directory bound to this thread is no longer available on disk.",
         provider_instance_not_found:
           "The specified Provider instance could not be found.",
         provider_instance_deleted:

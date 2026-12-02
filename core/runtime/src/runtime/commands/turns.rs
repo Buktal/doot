@@ -93,11 +93,21 @@ impl AgentRuntime {
                 crate::error::RuntimeCoreError::TurnInProgress,
             ));
         }
+        if provider.workspace_binding(&runtime_settings) == WorkspaceBinding::Local
+            && record.worktree_path.is_some()
+            && !record.execution_root().is_dir()
+        {
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::WorktreeRootUnavailable,
+            ));
+        }
         if !input.references.is_empty() {
             match provider.workspace_binding(&runtime_settings) {
                 WorkspaceBinding::Local => {
-                    let results =
-                        validate_workspace_references_sync(&record.workspace, &input.references)?;
+                    let results = validate_workspace_references_sync(
+                        record.execution_root(),
+                        &input.references,
+                    )?;
                     if results.iter().any(|item| !item.valid) {
                         return Err(RuntimeError::WorkspaceFile(
                             crate::error::WorkspaceFileError::InvalidReference,

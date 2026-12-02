@@ -1,6 +1,8 @@
 //! Core thread table CRUD, active listing, sequence lookup, native session binding,
 //! and shared SQL thread row projection/decoding.
 
+use std::path::Path;
+
 use rusqlite::{OptionalExtension, Row, params};
 use uuid::Uuid;
 
@@ -10,10 +12,10 @@ use crate::{
         PermissionMode, ProviderAccentColor, ProviderDriverConfig, ProviderSettings,
         ResolvedRuntimeContext, Thread,
     },
-    workspace::CanonicalWorkspace,
+    workspace::{CanonicalWorkspace, normalize_identity_key},
 };
 
-use super::{Store, workspaces::upsert_workspace_in_tx};
+use super::{Store, advance_thread_seq_preserving_recency, workspaces::upsert_workspace_in_tx};
 
 /// Shared SQL expression computing a thread's display title with first-prompt fallback.
 pub(super) const THREAD_TITLE_SQL: &str = "COALESCE(
@@ -21,8 +23,14 @@ pub(super) const THREAD_TITLE_SQL: &str = "COALESCE(
     (SELECT substr(prompt, 1, 80) FROM turns WHERE thread_id = t.id ORDER BY rowid LIMIT 1)
 )";
 
+/// Shared SQL expression mirroring `idx_threads_worktree_path_norm` for indexed worktree reverse lookups.
+const WORKTREE_PATH_NORM_SQL: &str = "CASE WHEN t.worktree_path IS NOT NULL
+     THEN lower(rtrim(replace(trim(t.worktree_path), '\\', '/'), '/'))
+END";
+
 /// Shared SQL projection selecting all `Thread` columns from `threads t`.
-pub(super) const THREAD_SELECT: &str = "SELECT t.id, t.workspace_id, t.workspace, t.provider, t.executable_path, t.native_session,
+pub(super) const THREAD_SELECT: &str = "SELECT t.id, t.workspace_id, t.workspace, t.worktree_path, t.worktree_branch,
+     t.provider, t.executable_path, t.native_session,
      t.server_url, t.instance_id, t.instance_display_name, t.instance_accent_color, t.instance_config_snapshot,
      t.permission_mode, t.model_id, t.reasoning_effort,
      t.title_locked, t.pinned_at, t.archived_at, t.created_at, t.updated_at,
@@ -31,6 +39,28 @@ pub(super) const THREAD_SELECT: &str = "SELECT t.id, t.workspace_id, t.workspace
          (SELECT substr(prompt, 1, 80) FROM turns WHERE thread_id = t.id ORDER BY rowid LIMIT 1)
      ) AS title
   FROM threads t";
+
+/// Computes the exact SQLite index lookup key matching `idx_threads_worktree_path_norm`.
+fn normalize_worktree_sql_key(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let unified = raw.trim().replace('\\', "/");
+    let stripped = unified.trim_end_matches('/');
+    stripped.to_lowercase()
+}
+
+/// Checks whether a stored `worktree_path` matches `target` using platform-aware canonical normalization.
+fn matches_worktree_identity(stored: &Path, target: &Path) -> bool {
+    let stored_key = normalize_identity_key(&stored.to_string_lossy().replace('\\', "/"));
+    let target_key = normalize_identity_key(&target.to_string_lossy().replace('\\', "/"));
+    if stored_key == target_key {
+        return true;
+    }
+    if let (Ok(a), Ok(b)) = (dunce::canonicalize(stored), dunce::canonicalize(target)) {
+        return normalize_identity_key(&a.to_string_lossy().replace('\\', "/"))
+            == normalize_identity_key(&b.to_string_lossy().replace('\\', "/"));
+    }
+    false
+}
 
 impl Store {
     /// Persists a newly created thread, optionally registering its local workspace in the same transaction.
@@ -52,9 +82,18 @@ impl Store {
             .map(|cfg| serde_json::to_string(&cfg.without_secret_refs()))
             .transpose()
             .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
+        let worktree_path_str = thread
+            .worktree_path
+            .as_deref()
+            .map(|path| {
+                path.to_str().ok_or(RuntimeError::Core(
+                    crate::error::RuntimeCoreError::InvalidPath,
+                ))
+            })
+            .transpose()?;
         tx.execute(
-            "INSERT INTO threads (id, workspace_id, workspace, provider, executable_path, server_url, instance_id, instance_display_name, instance_accent_color, instance_config_snapshot, permission_mode, model_id, reasoning_effort, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO threads (id, workspace_id, workspace, worktree_path, worktree_branch, provider, executable_path, server_url, instance_id, instance_display_name, instance_accent_color, instance_config_snapshot, permission_mode, model_id, reasoning_effort, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 thread.id,
                 thread.workspace_id,
@@ -62,6 +101,8 @@ impl Store {
                     .workspace
                     .to_str()
                     .ok_or(RuntimeError::Core(crate::error::RuntimeCoreError::InvalidPath))?,
+                worktree_path_str,
+                thread.worktree_branch,
                 thread.provider.provider,
                 thread
                     .provider
@@ -86,6 +127,112 @@ impl Store {
         tx.commit()?;
         self.record_write_tx();
         Ok(())
+    }
+
+    /// Finds all threads (active and archived) whose persisted `worktree_path` matches `worktree_path`
+    /// via the normalized `idx_threads_worktree_path_norm` index plus platform-aware identity filtering.
+    pub fn find_threads_by_worktree_path(
+        &self,
+        worktree_path: &Path,
+    ) -> Result<Vec<Thread>, RuntimeError> {
+        let lookup_key = normalize_worktree_sql_key(worktree_path);
+        if lookup_key.is_empty() {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "{THREAD_SELECT}
+             WHERE {WORKTREE_PATH_NORM_SQL} = ?
+             ORDER BY t.updated_at DESC, t.rowid DESC"
+        );
+        let mut stmt = self.connection.prepare(&sql)?;
+        let candidates: Vec<Thread> = stmt
+            .query_map([lookup_key], read_thread)?
+            .collect::<Result<_, _>>()?;
+        Ok(candidates
+            .into_iter()
+            .filter(|thread| {
+                thread
+                    .worktree_path
+                    .as_deref()
+                    .is_some_and(|stored| matches_worktree_identity(stored, worktree_path))
+            })
+            .collect())
+    }
+
+    /// Returns whether `workspace_id` owns at least one thread (active or archived) bound to `worktree_path`.
+    pub fn has_thread_for_workspace_worktree(
+        &self,
+        workspace_id: Uuid,
+        worktree_path: &Path,
+    ) -> Result<bool, RuntimeError> {
+        Ok(self
+            .find_threads_by_worktree_path(worktree_path)?
+            .into_iter()
+            .any(|thread| thread.workspace_id == Some(workspace_id)))
+    }
+
+    /// Updates a thread's bound execution directory, worktree path, and worktree branch (e.g. on rebuild).
+    #[allow(dead_code)]
+    pub fn update_thread_worktree(
+        &mut self,
+        thread_id: Uuid,
+        execution_root: &Path,
+        worktree_path: Option<&Path>,
+        worktree_branch: Option<&str>,
+        seq: i64,
+    ) -> Result<Thread, RuntimeError> {
+        let exec_str = execution_root.to_str().ok_or(RuntimeError::Core(
+            crate::error::RuntimeCoreError::InvalidPath,
+        ))?;
+        let wt_str = worktree_path
+            .map(|path| {
+                path.to_str().ok_or(RuntimeError::Core(
+                    crate::error::RuntimeCoreError::InvalidPath,
+                ))
+            })
+            .transpose()?;
+        let tx = self.connection.transaction()?;
+        let updated = tx.execute(
+            "UPDATE threads SET workspace = ?, worktree_path = ?, worktree_branch = ? WHERE id = ?",
+            params![exec_str, wt_str, worktree_branch, thread_id],
+        )?;
+        if updated == 0 {
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ThreadNotFound,
+            ));
+        }
+        advance_thread_seq_preserving_recency(&tx, thread_id, seq)?;
+        tx.commit()?;
+        self.record_write_tx();
+        self.thread(thread_id)
+    }
+
+    /// Refreshes cached `worktree_branch` across all threads bound to `worktree_path`.
+    #[allow(dead_code)]
+    pub fn update_worktree_branch_for_path(
+        &mut self,
+        worktree_path: &Path,
+        branch: Option<&str>,
+    ) -> Result<usize, RuntimeError> {
+        let matching_ids: Vec<Uuid> = self
+            .find_threads_by_worktree_path(worktree_path)?
+            .into_iter()
+            .map(|thread| thread.id)
+            .collect();
+        if matching_ids.is_empty() {
+            return Ok(0);
+        }
+        let tx = self.connection.transaction()?;
+        let mut updated = 0usize;
+        for id in matching_ids {
+            updated += tx.execute(
+                "UPDATE threads SET worktree_branch = ? WHERE id = ?",
+                params![branch, id],
+            )?;
+        }
+        tx.commit()?;
+        self.record_write_tx();
+        Ok(updated)
     }
 
     /// Lists all active (non-archived) threads ordered pinned-first (most recently pinned first), then by recency.
@@ -159,6 +306,14 @@ pub(super) fn read_thread(row: &Row<'_>) -> rusqlite::Result<Thread> {
         id: row.get("id")?,
         workspace_id: row.get("workspace_id")?,
         workspace: row.get::<_, String>("workspace")?.into(),
+        worktree_path: row
+            .get::<_, Option<String>>("worktree_path")?
+            .filter(|value| !value.trim().is_empty())
+            .map(Into::into),
+        worktree_branch: row
+            .get::<_, Option<String>>("worktree_branch")?
+            .filter(|value| !value.trim().is_empty()),
+        execution_root_available: true,
         provider: ProviderSettings {
             provider: provider_id,
             instance_id: Some(instance_id.clone()),

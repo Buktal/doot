@@ -17,17 +17,24 @@ describe("createSettingsCommands", () => {
     await commands.updateDesktopSettings({
       theme: "dark",
       autoCheckUpdates: false,
+      worktreesDirectory: "/data/worktrees",
     });
 
     expect(fake.invokes).toEqual([
       {
         command: "shell_update_settings",
-        args: { patch: { theme: "dark", autoCheckUpdates: false } },
+        args: {
+          patch: {
+            theme: "dark",
+            autoCheckUpdates: false,
+            worktreesDirectory: "/data/worktrees",
+          },
+        },
       },
     ]);
   });
 
-  test("sends the exact host command names for settings, terminal shell, and provider instance commands", async () => {
+  test("sends the exact host command names for settings, terminal shell, worktrees directory, and provider instance commands", async () => {
     const fake = createFakeTauriBridge();
     const commands = createSettingsCommands(fake.bridge);
     const claudeConfig: ProviderDriverConfig = {
@@ -40,6 +47,8 @@ describe("createSettingsCommands", () => {
     await commands.getDesktopSettings();
     await commands.getTerminalShellInfo();
     await commands.pickTerminalShell();
+    await commands.getWorktreesDirectoryInfo();
+    await commands.pickWorktreesDirectory();
     await commands.listProviderInstances();
     await commands.createProviderInstance({
       driver: "claude",
@@ -59,6 +68,8 @@ describe("createSettingsCommands", () => {
       { command: "shell_get_settings", args: undefined },
       { command: "shell_get_terminal_shell_info", args: undefined },
       { command: "shell_pick_terminal_shell", args: undefined },
+      { command: "shell_get_worktrees_directory_info", args: undefined },
+      { command: "shell_pick_worktrees_directory", args: undefined },
       { command: "shell_list_provider_instances", args: undefined },
       {
         command: "shell_create_provider_instance",

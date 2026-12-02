@@ -318,6 +318,97 @@ mod settings_tests {
             assert_eq!(err, SettingsError::InvalidSettings);
         }
     }
+
+    /// Verifies `worktreesDirectory` validation, automatic deduplicated archiving into
+    /// `previousWorktreesDirectories` (capped at 16), reset to default, and `managed_worktree_roots_info`.
+    #[test]
+    fn validates_and_archives_custom_worktrees_directory_with_16_entry_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SettingsStore::load(dir.path()).unwrap();
+
+        let initial_info = store.managed_worktree_roots_info();
+        assert_eq!(initial_info.configured_directory, None);
+        assert_eq!(
+            initial_info.effective_directory,
+            initial_info.default_directory
+        );
+        assert!(initial_info.previous_directories.is_empty());
+
+        // Reject invalid worktree directories with stable InvalidWorktreeDirectory code.
+        for bad in [
+            "relative/path",
+            "dir\0bad",
+            "dir\nbad",
+            #[cfg(windows)]
+            r"C:\",
+            #[cfg(windows)]
+            "C:/",
+            #[cfg(not(windows))]
+            "/",
+        ] {
+            let err = store
+                .try_update::<(), SettingsError>(|settings| {
+                    apply_worktrees_directory_update(settings, Some(bad))
+                })
+                .unwrap_err();
+            assert_eq!(err, SettingsError::InvalidWorktreeDirectory);
+            assert_eq!(
+                err.code(),
+                pamu_agent_runtime::CommandFailureCode::InvalidWorktreeDirectory
+            );
+        }
+
+        // Rotate through 18 distinct custom directories; previous history stays bounded at 16 most recent.
+        let mut dirs = Vec::new();
+        for idx in 0..18 {
+            let custom = dir.path().join(format!("wt-root-{idx}"));
+            let custom_str = custom.to_string_lossy().into_owned();
+            store
+                .try_update::<(), SettingsError>(|settings| {
+                    apply_worktrees_directory_update(settings, Some(&custom_str))
+                })
+                .unwrap();
+            dirs.push(custom_str);
+        }
+
+        let current = store.current();
+        assert_eq!(
+            current.worktrees_directory.as_deref(),
+            Some(dirs[17].as_str())
+        );
+        assert_eq!(
+            current.previous_worktrees_directories.len(),
+            pamu_agent_runtime::MAX_PREVIOUS_WORKTREE_DIRS
+        );
+        // Oldest directory (`dirs[0]`) was evicted; `dirs[1..17]` remain in chronological order.
+        assert_eq!(current.previous_worktrees_directories[0], dirs[1]);
+        assert_eq!(current.previous_worktrees_directories[15], dirs[16]);
+
+        // Clearing back to default (`None`) preserves the previously active custom directory (`dirs[17]`).
+        let cleared = store
+            .try_update::<(), SettingsError>(|settings| {
+                apply_worktrees_directory_update(settings, None)
+            })
+            .unwrap()
+            .0;
+        assert_eq!(cleared.worktrees_directory, None);
+        assert_eq!(
+            cleared.previous_worktrees_directories.len(),
+            pamu_agent_runtime::MAX_PREVIOUS_WORKTREE_DIRS
+        );
+        assert_eq!(cleared.previous_worktrees_directories[15], dirs[17]);
+
+        // Reloading from disk preserves everything and exposes the full managed roots union.
+        let reloaded = SettingsStore::load(dir.path()).unwrap();
+        assert_eq!(reloaded.current().worktrees_directory, None);
+        assert_eq!(
+            reloaded.current().previous_worktrees_directories,
+            cleared.previous_worktrees_directories
+        );
+        let union = reloaded.managed_worktree_roots();
+        // Default root + 16 historical roots = 17 distinct roots.
+        assert_eq!(union.len(), 17);
+    }
 }
 
 mod secrets_tests {

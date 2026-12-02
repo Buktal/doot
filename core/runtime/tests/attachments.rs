@@ -124,6 +124,8 @@ impl ProviderAdapter for AttachmentTestAdapter {
 fn create_thread_input(workspace: PathBuf) -> CreateThread {
     CreateThread {
         workspace,
+        worktree_path: None,
+        worktree_branch: None,
         provider: ProviderSettings::new("attach-fixture"),
         instance_id: None,
         permission_mode: Some(PermissionMode::ReadOnly),
