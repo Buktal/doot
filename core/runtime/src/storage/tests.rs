@@ -1272,11 +1272,11 @@ fn search_query_deduplicates_turn_hits_and_orders_titles_before_turns() {
     assert_eq!(hits[2].snippet, "newer-turn");
 }
 
-/// Verifies a v6 SQLite database migrates losslessly to v7 with null `worktree_path`/`worktree_branch`
+/// Verifies a v5 SQLite database migrates cleanly to v6 with null `worktree_path`/`worktree_branch`
 /// on existing threads, creates the normalized worktree path expression index, and resolves associated
 /// threads across path separator and trailing-slash variations (including archived threads).
 #[test]
-fn migrates_v6_database_to_v7_with_null_worktree_columns_and_normalized_index() {
+fn migrates_v5_database_to_v6_with_null_worktree_columns_and_normalized_index() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("agent.sqlite3");
     let ws_id = Uuid::new_v4();
@@ -1285,9 +1285,9 @@ fn migrates_v6_database_to_v7_with_null_worktree_columns_and_normalized_index() 
         let conn = Connection::open(&path).unwrap();
         conn.execute_batch("PRAGMA auto_vacuum = INCREMENTAL;")
             .unwrap();
-        // Run migrations 1..=6 to build an authentic v6 database without v7 columns.
+        // Run migrations 1..=5 to build a v5 database prior to v6 columns.
         let tx = conn.unchecked_transaction().unwrap();
-        for migration in MIGRATIONS.iter().take(6) {
+        for migration in MIGRATIONS.iter().take(5) {
             (migration.apply)(&tx).unwrap();
             tx.pragma_update(None, "user_version", migration.target_version)
                 .unwrap();
@@ -1298,13 +1298,12 @@ fn migrates_v6_database_to_v7_with_null_worktree_columns_and_normalized_index() 
         )
         .unwrap();
         tx.execute(
-            "INSERT INTO threads (id, workspace_id, workspace, provider, instance_id, permission_mode, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO threads (id, workspace_id, workspace, provider, permission_mode, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
             params![
                 legacy_thread_id,
                 ws_id,
                 "/tmp/v6-repo",
-                "codex",
                 "codex",
                 "read_only",
                 100_i64,
@@ -1317,7 +1316,10 @@ fn migrates_v6_database_to_v7_with_null_worktree_columns_and_normalized_index() 
 
     let (mut store, reconciled) = Store::open(&path).unwrap();
     assert!(reconciled.is_empty());
-    assert_eq!(read_schema_version(&store.connection).unwrap(), 7);
+    assert_eq!(
+        read_schema_version(&store.connection).unwrap(),
+        CURRENT_SCHEMA_VERSION
+    );
 
     // Existing v6 thread retains null worktree metadata.
     let legacy = store.thread(legacy_thread_id).unwrap();

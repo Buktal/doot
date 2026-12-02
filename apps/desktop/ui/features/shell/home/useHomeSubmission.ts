@@ -137,7 +137,6 @@ export function useHomeSubmission(params: UseHomeSubmissionParams) {
       let validatedReferences = snapshot.references;
       if (hasDraft && snapshot.references.length > 0) {
         const refCheck = await validateReferencesBeforeSubmit({
-          workspacePath: activeWorkspace.path,
           workspaceId: activeWorkspace.id,
           worktreePath: null,
           references: snapshot.references,

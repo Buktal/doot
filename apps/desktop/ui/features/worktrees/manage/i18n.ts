@@ -97,7 +97,7 @@ export const worktreeManageLocale = defineLocaleBundle({
         "Enable the Worktree toggle when starting a new task to create an isolated managed worktree for this workspace.",
       badgeCreating: "Creating",
       badgeCrashLeftover: "Interrupted creation",
-      badgeOrphan: "Orphan (no sessions)",
+      badgeOrphan: "Orphan (no threads)",
       badgeMissing: "Missing on disk",
       badgeLocked: "Locked",
       badgeSubmodules: "Submodules",
@@ -105,13 +105,13 @@ export const worktreeManageLocale = defineLocaleBundle({
       dirtyBreakdown:
         "{{staged}} staged · {{unstaged}} unstaged · {{untracked}} untracked",
       detachedHead: "Detached HEAD ({{sha}})",
-      noThreads: "No linked sessions",
-      untitledThread: "Untitled session",
+      noThreads: "No linked threads",
+      untitledThread: "Untitled thread",
       archivedTag: "Archived",
-      openThread: "Open session",
-      openThreadsCount: "Open session ({{count}})",
-      newThreadInWorktree: "New session here",
-      newThreadInWorktreeTooltip: "Start a new session in this worktree",
+      openThread: "Open thread",
+      openThreadsCount: "Open thread ({{count}})",
+      newThreadInWorktree: "New thread here",
+      newThreadInWorktreeTooltip: "Start a new thread in this worktree",
       copyPath: "Copy path",
       copiedPath: "Path copied",
       revealInFileManager: "Reveal in file manager",
@@ -133,7 +133,7 @@ export const worktreeManageLocale = defineLocaleBundle({
         impactBranchPreservedGeneric:
           "Preserves the local Git branch and never deletes local commits.",
         impactThreadsReadOnly:
-          "Linked sessions remain readable as read-only history and can be rebuilt from the preserved branch anytime.",
+          "Linked threads remain readable as read-only history and can be rebuilt from the preserved branch anytime.",
         dirtyWarningTitle: "Uncommitted changes or protection detected",
         dirtyWarningCounts:
           "{{total}} uncommitted change(s): {{staged}} staged, {{unstaged}} unstaged, {{untracked}} untracked.",

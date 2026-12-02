@@ -149,7 +149,9 @@ mod service {
         // 1. Hold transient Git write lease on `packages/lib` -> Agent turn in `packages/app` MUST queue!
         let (_ws_path, _repo_guard, lease_guard) = tokio::time::timeout(
             Duration::from_secs(10),
-            services.git.acquire_write_lease(lib_ws.id),
+            services
+                .git
+                .acquire_write_lease(crate::workspace::ExecutionRoot::main(lib_ws.id)),
         )
         .await
         .unwrap()
@@ -183,7 +185,12 @@ mod service {
         // Wait briefly for turn1 to finish before testing RAII drop release.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while tokio::time::Instant::now() < deadline {
-            if !services.git.is_write_lease_busy(lib_ws.id).await.unwrap() {
+            if !services
+                .git
+                .is_write_lease_busy(crate::workspace::ExecutionRoot::main(lib_ws.id))
+                .await
+                .unwrap()
+            {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(15)).await;
@@ -192,7 +199,9 @@ mod service {
         // 2. Dropping the RAII guard without calling `.release().await` ALSO releases and promotes waiters.
         let (_ws_path2, _repo_guard2, dropped_guard) = tokio::time::timeout(
             Duration::from_secs(10),
-            services.git.acquire_write_lease(lib_ws.id),
+            services
+                .git
+                .acquire_write_lease(crate::workspace::ExecutionRoot::main(lib_ws.id)),
         )
         .await
         .unwrap()

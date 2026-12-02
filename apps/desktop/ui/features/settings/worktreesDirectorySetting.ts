@@ -256,6 +256,49 @@ async function runBrowseFlow(params: {
   return commitValue(validated.value, nextDraft);
 }
 
+// Persists one validated worktree directory override, syncing draft/saved state and refreshing host root info.
+async function runCommitValidatedValue(params: {
+  deps: WorktreesDirectorySettingDeps;
+  getState: () => WorktreesDirectorySettingState;
+  updateState: (partial: Partial<WorktreesDirectorySettingState>) => void;
+  refreshInfo: () => Promise<ManagedWorktreeRootsInfo | null>;
+  value: string | null;
+  nextDraftOnSuccess: string;
+}): Promise<boolean> {
+  const {
+    deps,
+    getState,
+    updateState,
+    refreshInfo,
+    value,
+    nextDraftOnSuccess,
+  } = params;
+  updateState({ saving: true, errorKey: null, savedNotice: false });
+  try {
+    const ok = await deps.saveDirectory(value);
+    const currentSaved = deps.getSavedDirectory();
+    if (!ok) {
+      updateState(buildSaveFailurePatch(getState().draft, currentSaved));
+      return false;
+    }
+    updateState({
+      saving: false,
+      savedDirectory: currentSaved,
+      draft: nextDraftOnSuccess,
+      isDirty: false,
+      errorKey: null,
+      savedNotice: true,
+    });
+    await refreshInfo();
+    return true;
+  } catch {
+    updateState(
+      buildSaveFailurePatch(getState().draft, deps.getSavedDirectory()),
+    );
+    return false;
+  }
+}
+
 // Creates a framework-agnostic controller coordinating directory validation, native picking, save/rollback, and info refresh.
 export function createWorktreesDirectorySettingController(
   deps: WorktreesDirectorySettingDeps,
@@ -292,34 +335,19 @@ export function createWorktreesDirectorySettingController(
     }
   };
 
-  // Persists one validated worktree directory override, syncing draft/saved state and refreshing host root info.
-  const commitValidatedValue = async (
+  // Persists one validated worktree directory override through the shared commit runner.
+  const commitValidatedValue = (
     value: string | null,
     nextDraftOnSuccess: string,
-  ): Promise<boolean> => {
-    updateState({ saving: true, errorKey: null, savedNotice: false });
-    try {
-      const ok = await deps.saveDirectory(value);
-      const currentSaved = deps.getSavedDirectory();
-      if (!ok) {
-        updateState(buildSaveFailurePatch(state.draft, currentSaved));
-        return false;
-      }
-      updateState({
-        saving: false,
-        savedDirectory: currentSaved,
-        draft: nextDraftOnSuccess,
-        isDirty: false,
-        errorKey: null,
-        savedNotice: true,
-      });
-      await refreshInfo();
-      return true;
-    } catch {
-      updateState(buildSaveFailurePatch(state.draft, deps.getSavedDirectory()));
-      return false;
-    }
-  };
+  ): Promise<boolean> =>
+    runCommitValidatedValue({
+      deps,
+      getState: () => state,
+      updateState,
+      refreshInfo,
+      value,
+      nextDraftOnSuccess,
+    });
 
   return {
     getState: () => state,

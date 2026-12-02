@@ -241,7 +241,6 @@ async function validateSubmissionReferences(
 > {
   if (references.length === 0) return { ok: true, references: [] };
   const validation = await transport.validateReferences({
-    workspacePath: params.workspacePath,
     workspaceId: params.workspaceId ?? null,
     worktreePath: params.worktreePath ?? null,
     references,

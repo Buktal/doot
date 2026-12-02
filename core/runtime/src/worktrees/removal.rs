@@ -5,21 +5,36 @@
 //! and finally drop Git metadata from `git_common_dir` without ever deleting the local branch.
 
 use std::{
+    collections::HashSet,
     fs, io,
     path::{Path, PathBuf},
+    sync::Arc,
 };
+
+use uuid::Uuid;
 
 use crate::{
     RuntimeError,
     error::WorktreeError,
     git::cli::{DEFAULT_GIT_METADATA_MAX_BYTES, GitCli},
-    workspace::{normalize_identity_key, verify_linked_git_worktree},
+    host_contracts::CommandFailureCode,
+    workspace::{
+        extract_managed_worktree_parts, normalize_identity_key, verify_linked_git_worktree,
+    },
 };
 
-use super::git_ops::{
-    detect_initialized_submodules, probe_dirty_status, prune_worktrees, unlock_worktree_best_effort,
+use super::{
+    git_ops::{
+        PorcelainWorktree, SourceRepo, detect_initialized_submodules, list_porcelain_worktrees,
+        probe_dirty_status, prune_worktrees, unlock_worktree_best_effort,
+    },
+    service::ManagedWorktreeService,
+    types::{
+        PruneManagedWorktreesResult, RemoveManagedWorktreeRequest, RemoveManagedWorktreeResult,
+        RemoveManagedWorktreeStatus, WorktreeDirtySummary, WorktreeRemovalBlocker,
+        WorktreeRemovalBlockerKind,
+    },
 };
-use super::types::WorktreeDirtySummary;
 
 /// Pre-removal safety inspection outcome for an on-disk managed linked worktree.
 #[derive(Clone, Debug)]
@@ -51,12 +66,8 @@ pub(crate) fn inspect_linked_worktree_for_removal(
         .ok_or(RuntimeError::Worktree(WorktreeError::NotManaged))?;
     let canonical_expected_parent =
         dunce::canonicalize(&expected_worktrees_parent).unwrap_or(expected_worktrees_parent);
-    if normalize_identity_key(&actual_parent.to_string_lossy().replace('\\', "/"))
-        != normalize_identity_key(
-            &canonical_expected_parent
-                .to_string_lossy()
-                .replace('\\', "/"),
-        )
+    if normalize_identity_key(&actual_parent.to_string_lossy())
+        != normalize_identity_key(&canonical_expected_parent.to_string_lossy())
     {
         return Err(RuntimeError::Worktree(WorktreeError::NotManaged));
     }
@@ -107,7 +118,7 @@ pub(crate) fn execute_safe_worktree_removal(
 ) -> Result<(), RuntimeError> {
     let canonical_wt =
         dunce::canonicalize(worktree_toplevel).unwrap_or_else(|_| worktree_toplevel.to_path_buf());
-    remove_worktree_directory_git_last(&canonical_wt, None)?;
+    remove_worktree_directory_git_last(&canonical_wt)?;
 
     if locked && force {
         unlock_worktree_best_effort(cli, git_common_dir, &canonical_wt);
@@ -147,9 +158,23 @@ pub(crate) fn execute_safe_worktree_removal(
 /// Removes a linked worktree directory without ever following symlinks or Windows NTFS junctions,
 /// deleting all non-`.git` entries first and removing `.git` last. If removing the outer directory
 /// fails after `.git` is unlinked, `.git` is immediately restored so the worktree stays retryable.
-pub(crate) fn remove_worktree_directory_git_last(
+pub(crate) fn remove_worktree_directory_git_last(worktree_root: &Path) -> Result<(), RuntimeError> {
+    remove_worktree_directory_git_last_with(worktree_root, remove_dir_with_transient_retry)
+}
+
+/// Test-only seam exercising `.git` restoration when removing the outer worktree directory fails.
+#[cfg(test)]
+pub(crate) fn remove_worktree_directory_git_last_with_rmdir(
     worktree_root: &Path,
-    inject_root_rmdir_failure: Option<&dyn Fn() -> io::Result<()>>,
+    rmdir: impl FnOnce(&Path) -> io::Result<()>,
+) -> Result<(), RuntimeError> {
+    remove_worktree_directory_git_last_with(worktree_root, rmdir)
+}
+
+/// Core `.git`-last directory removal accepting a pluggable outer-directory remover.
+fn remove_worktree_directory_git_last_with(
+    worktree_root: &Path,
+    rmdir: impl FnOnce(&Path) -> io::Result<()>,
 ) -> Result<(), RuntimeError> {
     let dot_git = worktree_root.join(".git");
     let git_file_contents = fs::read(&dot_git).map_err(|err| {
@@ -185,11 +210,7 @@ pub(crate) fn remove_worktree_directory_git_last(
         RuntimeError::Worktree(WorktreeError::RemovalFailed(format!("remove .git: {err}")))
     })?;
 
-    let rmdir_outcome = match inject_root_rmdir_failure {
-        Some(hook) => hook(),
-        None => remove_dir_with_transient_retry(worktree_root),
-    };
-    if let Err(err) = rmdir_outcome {
+    if let Err(err) = rmdir(worktree_root) {
         // Restore `.git` so the partially removed worktree remains visible to Git and cleanly retryable.
         let _ = fs::write(&dot_git, &git_file_contents);
         return Err(RuntimeError::Worktree(WorktreeError::RemovalFailed(
@@ -308,5 +329,304 @@ fn clear_readonly_if_needed(path: &Path, meta: &fs::Metadata) {
     if perms.readonly() {
         perms.set_readonly(false);
         let _ = fs::set_permissions(path, perms);
+    }
+}
+
+/// Resolved target metadata validated at the entry of `ManagedWorktreeService::remove`.
+struct RemovalTarget {
+    workspace_id: Uuid,
+    workspace_path: PathBuf,
+    source: SourceRepo,
+    porcelain: PorcelainWorktree,
+    canonical_wt: PathBuf,
+    wt_str: String,
+    execution_root_key: String,
+}
+
+impl ManagedWorktreeService {
+    /// Removes a managed worktree through the synchronous removal gate, enforcing blockers
+    /// (creating, turns, interactions, terminals, unsaved buffers), dirty/locked/submodule confirmation,
+    /// and Windows NTFS junction-safe `.git`-last removal while always preserving the Git local branch.
+    pub async fn remove(
+        &self,
+        request: RemoveManagedWorktreeRequest,
+    ) -> Result<RemoveManagedWorktreeResult, RuntimeError> {
+        self.inner.runtime.ensure_not_shutting_down().await?;
+        let target = self.resolve_removal_target(&request).await?;
+
+        // Synchronously acquire the removal lease BEFORE awaiting anything else.
+        let Some(_lease_guard) = self.inner.removal_gate.try_acquire(&target.canonical_wt) else {
+            return Ok(blocked_removal_result(
+                &target,
+                CommandFailureCode::WorktreeRemoving,
+                vec![WorktreeRemovalBlocker {
+                    kind: WorktreeRemovalBlockerKind::Removing,
+                    count: 1,
+                    labels: Vec::new(),
+                }],
+            ));
+        };
+
+        // Wait for any turn/thread/terminal startup that entered prior to `try_acquire` to finish registering.
+        self.inner.removal_gate.settle().await;
+
+        let blockers = self
+            .collect_blockers(
+                target.workspace_id,
+                &target.canonical_wt,
+                &target.execution_root_key,
+                None,
+            )
+            .await;
+        if !blockers.is_empty() {
+            return Ok(blocked_removal_result(
+                &target,
+                CommandFailureCode::WorktreeBusy,
+                blockers,
+            ));
+        }
+
+        // Serialize shared repository metadata writes by `git_common_dir`.
+        let _common_guard = self
+            .lock_common_dir(&target.source.git_common_dir_key)
+            .await;
+
+        if !target.canonical_wt.exists() || target.porcelain.prunable {
+            return self
+                .remove_missing_or_prunable_target(&target, request.force)
+                .await;
+        }
+        self.remove_existing_target(&target, request.force).await
+    }
+
+    /// Resolves and validates that `request.worktree_path` is a registered Pamu-managed worktree.
+    async fn resolve_removal_target(
+        &self,
+        request: &RemoveManagedWorktreeRequest,
+    ) -> Result<RemovalTarget, RuntimeError> {
+        let workspace_path = self
+            .inner
+            .runtime
+            .workspace_path(request.workspace_id)
+            .await?;
+        let managed_roots = self.inner.runtime.managed_worktree_roots();
+        let source = self.resolve_source_repo_blocking(&workspace_path).await?;
+
+        let raw_path = PathBuf::from(request.worktree_path.trim());
+        let candidate_path = dunce::canonicalize(&raw_path).unwrap_or(raw_path);
+        if extract_managed_worktree_parts(&candidate_path, &managed_roots).is_none() {
+            return Err(RuntimeError::Worktree(WorktreeError::NotManaged));
+        }
+        let porcelain = self
+            .find_registered_porcelain(&source.source_root, &candidate_path)
+            .await?
+            .ok_or(RuntimeError::Worktree(WorktreeError::NotManaged))?;
+
+        let canonical_wt =
+            dunce::canonicalize(&porcelain.path).unwrap_or_else(|_| porcelain.path.clone());
+        let wt_str = canonical_wt.to_string_lossy().into_owned();
+        let execution_path = match source.relative_subdir.as_deref() {
+            Some(subdir) => canonical_wt.join(subdir),
+            None => canonical_wt.clone(),
+        };
+        let execution_root_key = normalize_identity_key(&execution_path.to_string_lossy());
+
+        Ok(RemovalTarget {
+            workspace_id: request.workspace_id,
+            workspace_path,
+            source,
+            porcelain,
+            canonical_wt,
+            wt_str,
+            execution_root_key,
+        })
+    }
+
+    /// Handles removal of a missing or prunable worktree: requires `force` when locked, then unlocks
+    /// and prunes Git admin metadata plus the empty bucket directory.
+    async fn remove_missing_or_prunable_target(
+        &self,
+        target: &RemovalTarget,
+        force: bool,
+    ) -> Result<RemoveManagedWorktreeResult, RuntimeError> {
+        if target.porcelain.locked && !force {
+            return Ok(RemoveManagedWorktreeResult {
+                status: RemoveManagedWorktreeStatus::RequiresForce,
+                worktree_path: target.wt_str.clone(),
+                branch_preserved: target.porcelain.branch.clone(),
+                failure_code: Some(CommandFailureCode::WorktreeLocked),
+                blockers: Vec::new(),
+                dirty: None,
+                locked: true,
+                lock_reason: target.porcelain.lock_reason.clone(),
+                has_submodules: false,
+            });
+        }
+
+        let locked = target.porcelain.locked;
+        self.run_blocking("worktree prune missing failed", {
+            let cli = Arc::clone(&self.inner.cli);
+            let common_dir = target.source.git_common_dir.clone();
+            let wt_clone = target.canonical_wt.clone();
+            move || {
+                if locked && force {
+                    unlock_worktree_best_effort(&cli, &common_dir, &wt_clone);
+                }
+                prune_worktrees(&cli, &common_dir)?;
+                if let Some(bucket_dir) = wt_clone.parent() {
+                    let _ = fs::remove_dir(bucket_dir);
+                }
+                Ok(())
+            }
+        })
+        .await?;
+
+        Ok(RemoveManagedWorktreeResult {
+            status: RemoveManagedWorktreeStatus::Removed,
+            worktree_path: target.wt_str.clone(),
+            branch_preserved: target.porcelain.branch.clone(),
+            failure_code: None,
+            blockers: Vec::new(),
+            dirty: None,
+            locked: false,
+            lock_reason: None,
+            has_submodules: false,
+        })
+    }
+
+    /// Inspects dirty/locked/submodule safety for an on-disk worktree, tears down idle providers, and deletes safely.
+    async fn remove_existing_target(
+        &self,
+        target: &RemovalTarget,
+        force: bool,
+    ) -> Result<RemoveManagedWorktreeResult, RuntimeError> {
+        let safety = self
+            .run_blocking("worktree removal safety inspect failed", {
+                let cli = Arc::clone(&self.inner.cli);
+                let ws_path = target.workspace_path.clone();
+                let wt_clone = target.canonical_wt.clone();
+                move || inspect_linked_worktree_for_removal(&cli, &ws_path, &wt_clone)
+            })
+            .await?;
+
+        if !force && (safety.dirty.is_dirty || safety.locked || safety.has_submodules) {
+            let code = if safety.locked {
+                CommandFailureCode::WorktreeLocked
+            } else if safety.has_submodules {
+                CommandFailureCode::WorktreeHasSubmodules
+            } else {
+                CommandFailureCode::WorktreeDirty
+            };
+            return Ok(RemoveManagedWorktreeResult {
+                status: RemoveManagedWorktreeStatus::RequiresForce,
+                worktree_path: target.wt_str.clone(),
+                branch_preserved: target.porcelain.branch.clone(),
+                failure_code: Some(code),
+                blockers: Vec::new(),
+                dirty: Some(safety.dirty),
+                locked: safety.locked,
+                lock_reason: safety.lock_reason,
+                has_submodules: safety.has_submodules,
+            });
+        }
+
+        // Tear down idle provider subprocesses whose CWD is inside this execution root so Windows releases directory handles.
+        self.inner
+            .runtime
+            .teardown_idle_connections_for_execution_root(&target.execution_root_key)
+            .await;
+
+        self.run_blocking("worktree safe removal failed", {
+            let cli = Arc::clone(&self.inner.cli);
+            let wt_toplevel = safety.worktree_toplevel.clone();
+            let common_dir = safety.git_common_dir.clone();
+            let locked = safety.locked;
+            move || execute_safe_worktree_removal(&cli, &wt_toplevel, &common_dir, locked, force)
+        })
+        .await?;
+
+        Ok(RemoveManagedWorktreeResult {
+            status: RemoveManagedWorktreeStatus::Removed,
+            worktree_path: target.wt_str.clone(),
+            branch_preserved: target.porcelain.branch.clone(),
+            failure_code: None,
+            blockers: Vec::new(),
+            dirty: Some(safety.dirty),
+            locked: false,
+            lock_reason: None,
+            has_submodules: safety.has_submodules,
+        })
+    }
+
+    /// Prunes stale `prunable` worktree metadata entries for `workspace_id` under the `git_common_dir` lock.
+    pub async fn prune(
+        &self,
+        workspace_id: Uuid,
+    ) -> Result<PruneManagedWorktreesResult, RuntimeError> {
+        self.inner.runtime.ensure_not_shutting_down().await?;
+        let workspace_path = self.inner.runtime.workspace_path(workspace_id).await?;
+        let managed_roots = self.inner.runtime.managed_worktree_roots();
+        let source = self.resolve_source_repo_blocking(&workspace_path).await?;
+
+        let _common_guard = self.lock_common_dir(&source.git_common_dir_key).await;
+        let pruned_count = self
+            .run_blocking("worktree prune failed", {
+                let cli = Arc::clone(&self.inner.cli);
+                let source_root = source.source_root.clone();
+                let common_dir = source.git_common_dir.clone();
+                move || {
+                    let before: Vec<PathBuf> = list_porcelain_worktrees(&cli, &source_root)?
+                        .into_iter()
+                        .filter(|entry| {
+                            !entry.bare
+                                && (entry.prunable || !entry.path.is_dir())
+                                && extract_managed_worktree_parts(&entry.path, &managed_roots)
+                                    .is_some()
+                        })
+                        .map(|entry| entry.path)
+                        .collect();
+                    prune_worktrees(&cli, &common_dir)?;
+                    let after: HashSet<String> = list_porcelain_worktrees(&cli, &source_root)?
+                        .into_iter()
+                        .map(|entry| normalize_identity_key(&entry.path.to_string_lossy()))
+                        .collect();
+                    let mut pruned = 0usize;
+                    for old_path in before {
+                        let key = normalize_identity_key(&old_path.to_string_lossy());
+                        if !after.contains(&key) {
+                            pruned += 1;
+                            if let Some(bucket_dir) = old_path.parent() {
+                                let _ = fs::remove_dir(bucket_dir);
+                            }
+                        }
+                    }
+                    Ok(pruned)
+                }
+            })
+            .await?;
+
+        Ok(PruneManagedWorktreesResult {
+            workspace_id,
+            pruned_count,
+        })
+    }
+}
+
+/// Builds a `Blocked` removal outcome sharing metadata from `target`.
+fn blocked_removal_result(
+    target: &RemovalTarget,
+    failure_code: CommandFailureCode,
+    blockers: Vec<WorktreeRemovalBlocker>,
+) -> RemoveManagedWorktreeResult {
+    RemoveManagedWorktreeResult {
+        status: RemoveManagedWorktreeStatus::Blocked,
+        worktree_path: target.wt_str.clone(),
+        branch_preserved: target.porcelain.branch.clone(),
+        failure_code: Some(failure_code),
+        blockers,
+        dirty: None,
+        locked: target.porcelain.locked,
+        lock_reason: target.porcelain.lock_reason.clone(),
+        has_submodules: false,
     }
 }

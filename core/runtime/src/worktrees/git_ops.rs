@@ -668,7 +668,8 @@ pub(crate) fn list_merge_bases(cli: &GitCli, git_common_dir: &Path) -> HashMap<S
     map
 }
 
-/// Unlocks a linked worktree via `git worktree unlock`, ignoring errors when already unlocked.
+/// Unlocks a linked worktree via `git worktree unlock`, falling back to removing `<admin_dir>/locked`
+/// directly when the working directory is already missing on disk and `git worktree unlock` rejects it.
 pub(crate) fn unlock_worktree_best_effort(
     cli: &GitCli,
     git_common_dir: &Path,
@@ -676,13 +677,51 @@ pub(crate) fn unlock_worktree_best_effort(
 ) {
     let git_dir_arg = format!("--git-dir={}", git_common_dir.to_string_lossy());
     let path_str = worktree_path.to_string_lossy().into_owned();
-    let _ = cli.run(
-        git_common_dir,
-        &[&git_dir_arg, "worktree", "unlock", "--", &path_str],
-        &[],
-        DEFAULT_GIT_METADATA_MAX_BYTES,
-        None,
-    );
+    let unlocked = cli
+        .run(
+            git_common_dir,
+            &[&git_dir_arg, "worktree", "unlock", "--", &path_str],
+            &[],
+            DEFAULT_GIT_METADATA_MAX_BYTES,
+            None,
+        )
+        .is_ok_and(|out| out.succeeded());
+    if !unlocked {
+        remove_admin_lock_marker_for_path(git_common_dir, worktree_path);
+    }
+}
+
+/// Removes `<git_common_dir>/worktrees/<admin>/locked` for the admin entry whose `gitdir` points to `worktree_path/.git`.
+fn remove_admin_lock_marker_for_path(git_common_dir: &Path, worktree_path: &Path) {
+    let worktrees_dir = git_common_dir.join("worktrees");
+    let Ok(entries) = std::fs::read_dir(&worktrees_dir) else {
+        return;
+    };
+    let wanted_wt_key = normalize_identity_key(&worktree_path.to_string_lossy());
+    let wanted_dot_git_key = normalize_identity_key(&worktree_path.join(".git").to_string_lossy());
+
+    for entry in entries.flatten() {
+        let admin_dir = entry.path();
+        if !admin_dir.is_dir() {
+            continue;
+        }
+        let Ok(raw_gitdir) = std::fs::read_to_string(admin_dir.join("gitdir")) else {
+            continue;
+        };
+        let trimmed = raw_gitdir.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let gitdir_key = normalize_identity_key(trimmed);
+        let parent_key = Path::new(trimmed)
+            .parent()
+            .map(|parent| normalize_identity_key(&parent.to_string_lossy()));
+        if gitdir_key == wanted_dot_git_key || parent_key.as_deref() == Some(wanted_wt_key.as_str())
+        {
+            let _ = std::fs::remove_file(admin_dir.join("locked"));
+            break;
+        }
+    }
 }
 
 /// Runs `git worktree prune` against `git_common_dir` to drop stale `prunable` worktree metadata.

@@ -763,7 +763,10 @@ async fn write_workspace_file_is_not_blocked_by_active_agent_write_lease() {
     // While the Agent turn still holds the workspace Write Lease, file save completes immediately via CAS.
     let initial_rev = match services
         .workspace_files
-        .read_file_preview(ws.id, "notes.txt".into())
+        .read_file_preview(
+            pamu_agent_runtime::ExecutionRoot::main(ws.id),
+            "notes.txt".into(),
+        )
         .await
         .unwrap()
     {

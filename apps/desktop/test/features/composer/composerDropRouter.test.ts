@@ -57,6 +57,7 @@ describe("routeComposerDrop", () => {
       },
       {
         workspacePath: "/repo",
+        workspaceId: "ws-drop-test",
         insertWorkspaceReference: (ref) => inserted.push(ref),
         applyReferenceValidations: (validations) => {
           appliedValidations = validations;
@@ -97,6 +98,7 @@ describe("routeComposerDrop", () => {
       { kind: "paths", paths: ["/repo/src/lib.rs"] },
       {
         workspacePath: "/repo",
+        workspaceId: "ws-drop-test",
         insertWorkspaceReference: (ref) => inserted.push(ref),
         applyReferenceValidations: () => 0,
         enqueueLocalPaths: () => {},
@@ -126,6 +128,7 @@ describe("routeComposerDrop", () => {
       },
       {
         workspacePath: "/repo",
+        workspaceId: "ws-drop-test",
         insertWorkspaceReference: (ref) => inserted.push(ref),
         applyReferenceValidations: () => 0,
         enqueueLocalPaths: () => {},
@@ -211,6 +214,7 @@ describe("routeComposerDrop", () => {
       },
       {
         workspacePath: "/repo",
+        workspaceId: "ws-drop-test",
         insertWorkspaceReference: (ref) => inserted.push(ref),
         applyReferenceValidations: () => 0,
         enqueueLocalPaths: () => {},

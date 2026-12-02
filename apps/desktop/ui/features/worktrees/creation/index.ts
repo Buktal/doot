@@ -4,6 +4,17 @@
  */
 
 export {
+  consumePendingStartInWorktree,
+  dispatchOpenManageWorktrees,
+  dispatchStartThreadInWorktree,
+  ensureWorktreeWindowEventBridge,
+  OPEN_MANAGE_WORKTREES_EVENT,
+  type OpenManageWorktreesDetail,
+  START_THREAD_IN_WORKTREE_EVENT,
+  type StartThreadInWorktreeDetail,
+  subscribeStartThreadInWorktree,
+} from "../shared";
+export {
   HomeWorktreePicker,
   HomeWorktreePickerPanel,
   type HomeWorktreePickerPanelProps,
@@ -59,14 +70,3 @@ export {
   validateWorktreeCustomBranchName,
   type WorktreeBranchNameValidation,
 } from "./worktreeCreationModel";
-export {
-  consumePendingStartInWorktree,
-  dispatchOpenManageWorktrees,
-  dispatchStartThreadInWorktree,
-  ensureWorktreeWindowEventBridge,
-  OPEN_MANAGE_WORKTREES_EVENT,
-  type OpenManageWorktreesDetail,
-  START_THREAD_IN_WORKTREE_EVENT,
-  type StartThreadInWorktreeDetail,
-  subscribeStartThreadInWorktree,
-} from "./worktreeEvents";

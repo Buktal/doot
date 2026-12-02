@@ -30,6 +30,24 @@ use super::{
     },
 };
 
+/// Shared immutable context passed while reconciling porcelain worktree entries for one workspace.
+struct ReconcileContext<'a> {
+    workspace_id: Uuid,
+    workspace_path: &'a Path,
+    source: &'a SourceRepo,
+    managed_roots: &'a [PathBuf],
+    merge_bases: &'a HashMap<String, String>,
+    active_creations: &'a [WorktreeCreationRecord],
+}
+
+/// Disk-verified geometry and dirty/submodule snapshot for a single porcelain worktree entry.
+struct InspectedDiskWorktree {
+    verified_path: PathBuf,
+    execution_path: PathBuf,
+    dirty: Option<super::types::WorktreeDirtySummary>,
+    has_submodules: bool,
+}
+
 impl ManagedWorktreeService {
     /// Lists available local branches, remote-tracking branches, and `HEAD` for `workspace_id` without fetching.
     pub async fn list_start_refs(
@@ -64,21 +82,7 @@ impl ManagedWorktreeService {
         let workspace_path = self.inner.runtime.workspace_path(workspace_id).await?;
         let managed_roots = self.inner.runtime.managed_worktree_roots();
         let active_creations = self.inner.creations.active_records(Some(workspace_id));
-        let cli = Arc::clone(&self.inner.cli);
-
-        let source_opt = self
-            .run_blocking("worktree resolve repo failed", {
-                let cli = Arc::clone(&cli);
-                let ws_path = workspace_path.clone();
-                move || match resolve_source_repo(&cli, &ws_path) {
-                    Ok(source) => Ok(Some(source)),
-                    Err(RuntimeError::Git(GitError::NotRepository)) => Ok(None),
-                    Err(err) => Err(err),
-                }
-            })
-            .await?;
-
-        let Some(source) = source_opt else {
+        let Some(source) = self.resolve_optional_source_repo(&workspace_path).await? else {
             return Ok(ManagedWorktreeListResult {
                 workspace_id,
                 is_git_repo: false,
@@ -90,91 +94,35 @@ impl ManagedWorktreeService {
             });
         };
 
-        let (entries, merge_bases) = self
-            .run_blocking("worktree list porcelain failed", {
-                let cli = Arc::clone(&cli);
-                let source_root = source.source_root.clone();
-                let common_dir = source.git_common_dir.clone();
-                move || {
-                    let entries = list_porcelain_worktrees(&cli, &source_root)?;
-                    let bases = list_merge_bases(&cli, &common_dir);
-                    Ok((entries, bases))
-                }
-            })
-            .await?;
+        let (entries, merge_bases) = self.load_porcelain_and_merge_bases(&source).await?;
+        let ctx = ReconcileContext {
+            workspace_id,
+            workspace_path: &workspace_path,
+            source: &source,
+            managed_roots: &managed_roots,
+            merge_bases: &merge_bases,
+            active_creations: &active_creations,
+        };
 
         let mut worktrees = Vec::new();
         let mut seen_keys = HashSet::new();
-
-        for entry in entries {
-            if entry.bare {
-                continue;
-            }
-            if let Some(info) = self
-                .reconcile_porcelain_entry(
-                    workspace_id,
-                    &workspace_path,
-                    &source,
-                    &entry,
-                    &managed_roots,
-                    &merge_bases,
-                    &active_creations,
-                )
-                .await?
-            {
-                seen_keys.insert(normalize_identity_key(&info.path.replace('\\', "/")));
+        for entry in entries.into_iter().filter(|entry| !entry.bare) {
+            if let Some(info) = self.reconcile_porcelain_entry(&ctx, &entry).await? {
+                seen_keys.insert(normalize_identity_key(&info.path));
                 worktrees.push(info);
             }
         }
-
-        // Include in-flight creations whose paths have been allocated before `git worktree list` sees them.
-        for creation in &active_creations {
-            let Some(wt_path) = creation.worktree_path.as_deref() else {
-                continue;
-            };
-            let key = normalize_identity_key(&wt_path.replace('\\', "/"));
-            if !seen_keys.insert(key) {
-                continue;
-            }
-            let Some((bucket, repo_name)) =
-                extract_managed_worktree_parts(Path::new(wt_path), &managed_roots)
-            else {
-                continue;
-            };
-            let exec_path = creation
-                .execution_path
-                .clone()
-                .unwrap_or_else(|| wt_path.to_string());
-            let exec_key = normalize_identity_key(&exec_path);
-            worktrees.push(ManagedWorktreeInfo {
-                workspace_id,
-                path: wt_path.to_string(),
-                execution_path: exec_path,
-                execution_root_key: exec_key,
-                bucket,
-                repo_name,
-                branch: creation.branch_name.clone(),
-                head_oid: None,
-                merge_base: creation.start_ref.clone(),
-                health: ManagedWorktreeHealth::Creating,
-                locked: true,
-                lock_reason: Some(format!(
-                    "{PAMU_CREATE_LOCK_REASON_PREFIX}{}",
-                    creation.operation_id
-                )),
-                prunable: false,
-                prunable_reason: None,
-                has_submodules: false,
-                dirty: None,
-                threads: Vec::new(),
-                active_operation_id: Some(creation.operation_id),
-            });
-        }
+        append_in_flight_creation_entries(
+            workspace_id,
+            &active_creations,
+            &managed_roots,
+            &mut seen_keys,
+            &mut worktrees,
+        );
 
         let (workspace_count, global_count) = self
             .count_capacity_usage(&source.git_common_dir_key, workspace_id, &managed_roots)
             .await?;
-
         Ok(ManagedWorktreeListResult {
             workspace_id,
             is_git_repo: true,
@@ -186,18 +134,46 @@ impl ManagedWorktreeService {
         })
     }
 
+    /// Resolves `SourceRepo` for `workspace_path`, returning `Ok(None)` when it is not a Git repository.
+    async fn resolve_optional_source_repo(
+        &self,
+        workspace_path: &Path,
+    ) -> Result<Option<SourceRepo>, RuntimeError> {
+        let cli = Arc::clone(&self.inner.cli);
+        let ws_path = workspace_path.to_path_buf();
+        self.run_blocking(
+            "worktree resolve repo failed",
+            move || match resolve_source_repo(&cli, &ws_path) {
+                Ok(source) => Ok(Some(source)),
+                Err(RuntimeError::Git(GitError::NotRepository)) => Ok(None),
+                Err(err) => Err(err),
+            },
+        )
+        .await
+    }
+
+    /// Loads `git worktree list --porcelain -z` entries alongside `branch.*.pamu-merge-base` config values.
+    async fn load_porcelain_and_merge_bases(
+        &self,
+        source: &SourceRepo,
+    ) -> Result<(Vec<PorcelainWorktree>, HashMap<String, String>), RuntimeError> {
+        let cli = Arc::clone(&self.inner.cli);
+        let source_root = source.source_root.clone();
+        let common_dir = source.git_common_dir.clone();
+        self.run_blocking("worktree list porcelain failed", move || {
+            let entries = list_porcelain_worktrees(&cli, &source_root)?;
+            let bases = list_merge_bases(&cli, &common_dir);
+            Ok((entries, bases))
+        })
+        .await
+    }
+
     /// Reconciles one `PorcelainWorktree` entry against managed roots, bidirectional Git checks,
     /// associated threads, dirty state, and active creation records.
-    #[allow(clippy::too_many_arguments)]
     async fn reconcile_porcelain_entry(
         &self,
-        workspace_id: Uuid,
-        workspace_path: &Path,
-        source: &SourceRepo,
+        ctx: &ReconcileContext<'_>,
         entry: &PorcelainWorktree,
-        managed_roots: &[PathBuf],
-        merge_bases: &HashMap<String, String>,
-        active_creations: &[WorktreeCreationRecord],
     ) -> Result<Option<ManagedWorktreeInfo>, RuntimeError> {
         let exists_on_disk = !entry.prunable && entry.path.is_dir();
         let canonical_candidate = if exists_on_disk {
@@ -205,104 +181,44 @@ impl ManagedWorktreeService {
         } else {
             entry.path.clone()
         };
-
         let Some((bucket, repo_name)) =
-            extract_managed_worktree_parts(&canonical_candidate, managed_roots)
+            extract_managed_worktree_parts(&canonical_candidate, ctx.managed_roots)
+        else {
+            return Ok(None);
+        };
+        let Some(disk) = self
+            .inspect_porcelain_disk_state(ctx, canonical_candidate, exists_on_disk)
+            .await?
         else {
             return Ok(None);
         };
 
-        let (verified_path, execution_path, dirty, has_submodules) = if exists_on_disk {
-            let cli = Arc::clone(&self.inner.cli);
-            let ws_path = workspace_path.to_path_buf();
-            let cand = canonical_candidate.clone();
-            let inspected = self
-                .run_blocking("worktree inspect entry failed", move || {
-                    let Some(verified) = verify_linked_git_worktree(&ws_path, &cand) else {
-                        return Ok(None);
-                    };
-                    let dirty = probe_dirty_status(&cli, &verified.worktree_toplevel).ok();
-                    let submodules = detect_initialized_submodules(
-                        &cli,
-                        &verified.worktree_toplevel,
-                        &verified.git_dir,
-                    );
-                    Ok(Some((verified, dirty, submodules)))
-                })
-                .await?;
-            let Some((verified, dirty, submodules)) = inspected else {
-                return Ok(None);
-            };
-            (
-                verified.worktree_toplevel,
-                verified.execution_path,
-                dirty,
-                submodules,
-            )
-        } else {
-            let exec_path = match source.relative_subdir.as_deref() {
-                Some(subdir) => canonical_candidate.join(subdir),
-                None => canonical_candidate.clone(),
-            };
-            (canonical_candidate, exec_path, None, false)
-        };
-
-        let associated = self
-            .inner
-            .runtime
-            .find_threads_by_worktree_path(&verified_path)
+        let thread_refs = self
+            .associated_thread_refs(ctx.workspace_id, &disk.verified_path)
             .await?;
-        let thread_refs: Vec<ManagedWorktreeThreadRef> = associated
-            .into_iter()
-            .filter(|thread| thread.workspace_id == Some(workspace_id))
-            .map(|thread| ManagedWorktreeThreadRef {
-                thread_id: thread.id,
-                title: thread.title,
-                archived: thread.archived_at.is_some(),
-                updated_at: thread.updated_at,
-            })
-            .collect();
-
-        let path_str = verified_path.to_string_lossy().into_owned();
-        let path_key = normalize_identity_key(&path_str.replace('\\', "/"));
-        let active_op_id = active_creations
+        let path_str = disk.verified_path.to_string_lossy().into_owned();
+        let path_key = normalize_identity_key(&path_str);
+        let active_op_id = ctx
+            .active_creations
             .iter()
             .find(|rec| {
                 rec.worktree_path
                     .as_deref()
-                    .is_some_and(|raw| normalize_identity_key(&raw.replace('\\', "/")) == path_key)
+                    .is_some_and(|raw| normalize_identity_key(raw) == path_key)
             })
             .map(|rec| rec.operation_id);
 
-        let is_crash_leftover = entry.locked
-            && entry
-                .lock_reason
-                .as_deref()
-                .is_some_and(|reason| reason.starts_with(PAMU_CREATE_LOCK_REASON_PREFIX))
-            && active_op_id.is_none();
-
-        let health = if active_op_id.is_some() {
-            ManagedWorktreeHealth::Creating
-        } else if !exists_on_disk {
-            ManagedWorktreeHealth::Missing
-        } else if is_crash_leftover {
-            ManagedWorktreeHealth::CrashLeftover
-        } else if thread_refs.is_empty() {
-            ManagedWorktreeHealth::Orphan
-        } else {
-            ManagedWorktreeHealth::Ready
-        };
-
+        let health = classify_worktree_health(entry, exists_on_disk, active_op_id, &thread_refs);
         let merge_base = entry
             .branch
             .as_deref()
-            .and_then(|branch| merge_bases.get(branch))
+            .and_then(|branch| ctx.merge_bases.get(branch))
             .cloned();
-        let exec_str = execution_path.to_string_lossy().into_owned();
+        let exec_str = disk.execution_path.to_string_lossy().into_owned();
         let exec_key = normalize_identity_key(&exec_str);
 
         Ok(Some(ManagedWorktreeInfo {
-            workspace_id,
+            workspace_id: ctx.workspace_id,
             path: path_str,
             execution_path: exec_str,
             execution_root_key: exec_key,
@@ -316,11 +232,73 @@ impl ManagedWorktreeService {
             lock_reason: entry.lock_reason.clone(),
             prunable: entry.prunable || !exists_on_disk,
             prunable_reason: entry.prunable_reason.clone(),
-            has_submodules,
-            dirty,
+            has_submodules: disk.has_submodules,
+            dirty: disk.dirty,
             threads: thread_refs,
             active_operation_id: active_op_id,
         }))
+    }
+
+    /// Verifies bidirectional Git ownership and probes dirty/submodule state for an on-disk worktree entry.
+    async fn inspect_porcelain_disk_state(
+        &self,
+        ctx: &ReconcileContext<'_>,
+        canonical_candidate: PathBuf,
+        exists_on_disk: bool,
+    ) -> Result<Option<InspectedDiskWorktree>, RuntimeError> {
+        if !exists_on_disk {
+            let execution_path = match ctx.source.relative_subdir.as_deref() {
+                Some(subdir) => canonical_candidate.join(subdir),
+                None => canonical_candidate.clone(),
+            };
+            return Ok(Some(InspectedDiskWorktree {
+                verified_path: canonical_candidate,
+                execution_path,
+                dirty: None,
+                has_submodules: false,
+            }));
+        }
+
+        let cli = Arc::clone(&self.inner.cli);
+        let ws_path = ctx.workspace_path.to_path_buf();
+        self.run_blocking("worktree inspect entry failed", move || {
+            let Some(verified) = verify_linked_git_worktree(&ws_path, &canonical_candidate) else {
+                return Ok(None);
+            };
+            let dirty = probe_dirty_status(&cli, &verified.worktree_toplevel).ok();
+            let has_submodules =
+                detect_initialized_submodules(&cli, &verified.worktree_toplevel, &verified.git_dir);
+            Ok(Some(InspectedDiskWorktree {
+                verified_path: verified.worktree_toplevel,
+                execution_path: verified.execution_path,
+                dirty,
+                has_submodules,
+            }))
+        })
+        .await
+    }
+
+    /// Loads associated active and archived thread references bound to `worktree_path` in `workspace_id`.
+    pub(super) async fn associated_thread_refs(
+        &self,
+        workspace_id: Uuid,
+        worktree_path: &Path,
+    ) -> Result<Vec<ManagedWorktreeThreadRef>, RuntimeError> {
+        let associated = self
+            .inner
+            .runtime
+            .find_threads_by_worktree_path(worktree_path)
+            .await?;
+        Ok(associated
+            .into_iter()
+            .filter(|thread| thread.workspace_id == Some(workspace_id))
+            .map(|thread| ManagedWorktreeThreadRef {
+                thread_id: thread.id,
+                title: thread.title,
+                archived: thread.archived_at.is_some(),
+                updated_at: thread.updated_at,
+            })
+            .collect())
     }
 
     /// Collects all live occupancy blockers for one worktree (`Creating`, `ActiveTurn`, `QueuedTurn`,
@@ -505,16 +483,91 @@ impl ManagedWorktreeService {
     ) -> Result<Option<PorcelainWorktree>, RuntimeError> {
         let cli = Arc::clone(&self.inner.cli);
         let source_root = source_root.to_path_buf();
-        let wanted_key =
-            normalize_identity_key(&candidate_path.to_string_lossy().replace('\\', "/"));
+        let wanted_key = normalize_identity_key(&candidate_path.to_string_lossy());
         self.run_blocking("worktree lookup porcelain failed", move || {
             let entries = list_porcelain_worktrees(&cli, &source_root)?;
             Ok(entries.into_iter().find(|entry| {
                 let real = dunce::canonicalize(&entry.path).unwrap_or_else(|_| entry.path.clone());
-                let key = normalize_identity_key(&real.to_string_lossy().replace('\\', "/"));
-                key == wanted_key
+                normalize_identity_key(&real.to_string_lossy()) == wanted_key
             }))
         })
         .await
+    }
+}
+
+/// Appends in-flight creation entries whose allocated paths are not yet visible in `git worktree list`.
+fn append_in_flight_creation_entries(
+    workspace_id: Uuid,
+    active_creations: &[WorktreeCreationRecord],
+    managed_roots: &[PathBuf],
+    seen_keys: &mut HashSet<String>,
+    worktrees: &mut Vec<ManagedWorktreeInfo>,
+) {
+    for creation in active_creations {
+        let Some(wt_path) = creation.worktree_path.as_deref() else {
+            continue;
+        };
+        if !seen_keys.insert(normalize_identity_key(wt_path)) {
+            continue;
+        }
+        let Some((bucket, repo_name)) =
+            extract_managed_worktree_parts(Path::new(wt_path), managed_roots)
+        else {
+            continue;
+        };
+        let exec_path = creation
+            .execution_path
+            .clone()
+            .unwrap_or_else(|| wt_path.to_string());
+        let exec_key = normalize_identity_key(&exec_path);
+        worktrees.push(ManagedWorktreeInfo {
+            workspace_id,
+            path: wt_path.to_string(),
+            execution_path: exec_path,
+            execution_root_key: exec_key,
+            bucket,
+            repo_name,
+            branch: creation.branch_name.clone(),
+            head_oid: None,
+            merge_base: creation.start_ref.clone(),
+            health: ManagedWorktreeHealth::Creating,
+            locked: true,
+            lock_reason: Some(format!(
+                "{PAMU_CREATE_LOCK_REASON_PREFIX}{}",
+                creation.operation_id
+            )),
+            prunable: false,
+            prunable_reason: None,
+            has_submodules: false,
+            dirty: None,
+            threads: Vec::new(),
+            active_operation_id: Some(creation.operation_id),
+        });
+    }
+}
+
+/// Derives `ManagedWorktreeHealth` from live creation state, on-disk presence, crash-lock marker, and threads.
+fn classify_worktree_health(
+    entry: &PorcelainWorktree,
+    exists_on_disk: bool,
+    active_op_id: Option<Uuid>,
+    thread_refs: &[ManagedWorktreeThreadRef],
+) -> ManagedWorktreeHealth {
+    let is_crash_leftover = entry.locked
+        && entry
+            .lock_reason
+            .as_deref()
+            .is_some_and(|reason| reason.starts_with(PAMU_CREATE_LOCK_REASON_PREFIX))
+        && active_op_id.is_none();
+    if active_op_id.is_some() {
+        ManagedWorktreeHealth::Creating
+    } else if !exists_on_disk {
+        ManagedWorktreeHealth::Missing
+    } else if is_crash_leftover {
+        ManagedWorktreeHealth::CrashLeftover
+    } else if thread_refs.is_empty() {
+        ManagedWorktreeHealth::Orphan
+    } else {
+        ManagedWorktreeHealth::Ready
     }
 }

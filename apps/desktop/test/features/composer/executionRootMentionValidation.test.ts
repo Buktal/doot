@@ -12,14 +12,12 @@ import { TurnSubmitGuard } from "@/features/threads/submission/turnSubmitGuard";
 describe("ExecutionRoot composer @ reference & drop forwarding", () => {
   test("validateReferencesBeforeSubmit forwards workspaceId and worktreePath", async () => {
     const calls: Array<{
-      workspacePath: string;
-      workspaceId?: string | null;
+      workspaceId: string;
       worktreePath?: string | null;
       references: WorkspaceReference[];
     }> = [];
 
     const result = await validateReferencesBeforeSubmit({
-      workspacePath: "/wt/a/pamu",
       workspaceId: "ws-1",
       worktreePath: "/wt/a/pamu",
       references: [{ relativePath: "src/wt.ts", label: "wt.ts", kind: "file" }],
@@ -35,7 +33,6 @@ describe("ExecutionRoot composer @ reference & drop forwarding", () => {
     expect(result.ok).toBe(true);
     expect(calls).toEqual([
       {
-        workspacePath: "/wt/a/pamu",
         workspaceId: "ws-1",
         worktreePath: "/wt/a/pamu",
         references: [
@@ -47,8 +44,7 @@ describe("ExecutionRoot composer @ reference & drop forwarding", () => {
 
   test("routeComposerDrop resolves paths inside worktree execution root and forwards workspaceId/worktreePath", async () => {
     const validatedCalls: Array<{
-      workspacePath: string;
-      workspaceId?: string | null;
+      workspaceId: string;
       worktreePath?: string | null;
     }> = [];
     const inserted: WorkspaceReference[] = [];
@@ -68,7 +64,6 @@ describe("ExecutionRoot composer @ reference & drop forwarding", () => {
         stageBrowserFiles: () => {},
         validateReferences: async (params) => {
           validatedCalls.push({
-            workspacePath: params.workspacePath,
             workspaceId: params.workspaceId,
             worktreePath: params.worktreePath,
           });
@@ -84,7 +79,6 @@ describe("ExecutionRoot composer @ reference & drop forwarding", () => {
 
     expect(validatedCalls).toEqual([
       {
-        workspacePath: "/wt/a/pamu",
         workspaceId: "ws-1",
         worktreePath: "/wt/a/pamu",
       },
@@ -96,8 +90,7 @@ describe("ExecutionRoot composer @ reference & drop forwarding", () => {
 
   test("submitComposerTurn forwards workspaceId and worktreePath to pre-submit reference validator", async () => {
     const received: Array<{
-      workspacePath: string | null;
-      workspaceId?: string | null;
+      workspaceId: string | null | undefined;
       worktreePath?: string | null;
     }> = [];
 
@@ -136,7 +129,6 @@ describe("ExecutionRoot composer @ reference & drop forwarding", () => {
         createTurnId: () => "turn-1",
         validateReferences: async (params) => {
           received.push({
-            workspacePath: params.workspacePath,
             workspaceId: params.workspaceId,
             worktreePath: params.worktreePath,
           });
@@ -148,7 +140,6 @@ describe("ExecutionRoot composer @ reference & drop forwarding", () => {
     expect(outcome).toEqual({ status: "sent", threadId: "thread-wt-a" });
     expect(received).toEqual([
       {
-        workspacePath: "/wt/a/pamu",
         workspaceId: "ws-1",
         worktreePath: "/wt/a/pamu",
       },

@@ -32,7 +32,6 @@ import { useLexicalTokenPopover } from "./useLexicalTokenPopover";
 import { $createWorkspaceReferenceNode } from "./WorkspaceReferenceNode";
 
 export interface WorkspaceMentionPluginProps {
-  workspacePath: string | null;
   workspaceId?: string | null;
   worktreePath?: string | null;
   disabled?: boolean;
@@ -72,7 +71,6 @@ function readCurrentTextSelection(): {
 
 // Lexical plugin managing `@` workspace file search, virtualized popover rendering, and atomic chip insertion.
 export function WorkspaceMentionPlugin({
-  workspacePath,
   workspaceId = null,
   worktreePath = null,
   disabled = false,
@@ -119,29 +117,27 @@ export function WorkspaceMentionPlugin({
 
   const popover = useLexicalTokenPopover({
     trigger: "@",
-    enabled: !disabled && Boolean(workspacePath?.trim()),
+    enabled: !disabled && Boolean(workspaceId?.trim()),
     itemCount: entries.length,
     readNextToken,
     onCommitIndex: (index) => commitEntryRef.current(index),
     onOpenChange,
   });
 
-  // Queries Rust workspace file index whenever the active `@` query or workspacePath changes.
+  // Queries Rust workspace file index whenever the active `@` query or execution root changes.
   const activeQuery = popover.activeToken?.query ?? "";
   const setSelectedIndex = popover.setSelectedIndex;
 
   // Executes one execution-root mention search and reconciles response state against the latest request sequence.
   const runSearch = useCallback(
     (params: {
-      workspacePath: string;
-      workspaceId: string | null;
+      workspaceId: string;
       worktreePath: string | null;
       query: string;
       requestSeq: number;
       errorFallback: string;
     }) => {
       void searchWorkspaceFiles({
-        workspacePath: params.workspacePath,
         workspaceId: params.workspaceId,
         worktreePath: params.worktreePath,
         query: params.query,
@@ -171,7 +167,8 @@ export function WorkspaceMentionPlugin({
   useEffect(() => () => debouncedSearch.cancel(), [debouncedSearch]);
 
   useEffect(() => {
-    if (!popover.isOpen || !workspacePath?.trim()) {
+    const targetWorkspaceId = workspaceId?.trim();
+    if (!popover.isOpen || !targetWorkspaceId) {
       debouncedSearch.cancel();
       requestSeqRef.current += 1;
       setEntries([]);
@@ -184,8 +181,7 @@ export function WorkspaceMentionPlugin({
     setLoading(true);
     setErrorText(null);
     const params = {
-      workspacePath,
-      workspaceId,
+      workspaceId: targetWorkspaceId,
       worktreePath,
       query: activeQuery,
       requestSeq,
@@ -205,7 +201,6 @@ export function WorkspaceMentionPlugin({
     runSearch,
     t,
     workspaceId,
-    workspacePath,
     worktreePath,
   ]);
 

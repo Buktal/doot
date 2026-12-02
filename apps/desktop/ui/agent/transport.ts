@@ -136,17 +136,15 @@ export interface AgentTransport {
   relocateWorkspace(workspaceId: string, path: string): Promise<Workspace>;
   removeWorkspace(workspaceId: string): Promise<void>;
   searchWorkspaceFiles(params: {
-    workspacePath: string;
+    workspaceId: string;
     query: string;
     forceRescan?: boolean;
     limit?: number;
-    workspaceId?: string | null;
     worktreePath?: string | null;
   }): Promise<WorkspaceFileSearchResponse>;
   validateWorkspaceReferences(params: {
-    workspacePath: string;
+    workspaceId: string;
     references: WorkspaceReference[];
-    workspaceId?: string | null;
     worktreePath?: string | null;
   }): Promise<WorkspaceReferenceValidation[]>;
   listWorkspaceDirectory(params: {

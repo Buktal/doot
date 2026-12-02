@@ -95,7 +95,7 @@ pub use workspace::{
     WorkspaceRootResolver, WorkspaceRoots, default_worktrees_directory,
     extract_managed_worktree_parts, is_managed_worktree_layout, is_valid_worktrees_directory,
     managed_worktree_roots_union, normalize_and_validate_worktrees_directory,
-    verify_linked_git_worktree,
+    normalize_identity_key, verify_linked_git_worktree,
 };
 pub use workspace_files::{
     MAX_WATCHED_DIRS, WORKSPACE_DIR_MAX_ENTRIES, WORKSPACE_EDIT_MAX_BYTES,

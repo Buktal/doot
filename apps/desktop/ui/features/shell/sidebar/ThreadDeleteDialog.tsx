@@ -10,7 +10,6 @@ import type {
   ExclusiveWorktreeDeletePreview,
   Thread,
   ThreadDeletePreview,
-  WorktreeRemovalBlocker,
 } from "@pamu/contracts";
 import { AlertTriangle, GitBranch, Info, Trash2 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
@@ -22,7 +21,8 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Spinner } from "@/components/ui/spinner";
 import { providerDisplayLabel } from "@/features/workspaces";
-import { extractErrorMessage, type TranslationKey } from "@/i18n";
+import { worktreeBlockerTranslationKey } from "@/features/worktrees";
+import { extractErrorMessage } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useModalScope } from "@/state";
 
@@ -100,24 +100,123 @@ export function buildDeleteThreadOptions(
   };
 }
 
-// Maps a structured worktree removal blocker kind to its localized summary translation key.
-function blockerLabelKey(kind: WorktreeRemovalBlocker["kind"]): TranslationKey {
-  switch (kind) {
-    case "creating":
-      return "deleteThreadDialog.worktreeBlockerCreating";
-    case "active_turn":
-      return "deleteThreadDialog.worktreeBlockerActiveTurn";
-    case "queued_turn":
-      return "deleteThreadDialog.worktreeBlockerQueuedTurn";
-    case "pending_interaction":
-      return "deleteThreadDialog.worktreeBlockerPendingInteraction";
-    case "active_terminal":
-      return "deleteThreadDialog.worktreeBlockerActiveTerminal";
-    case "unsaved_file":
-      return "deleteThreadDialog.worktreeBlockerUnsavedFile";
-    case "removing":
-      return "deleteThreadDialog.worktreeBlockerRemoving";
-  }
+// Renders branch and status badges inside the exclusive worktree coupled-removal summary.
+function ExclusiveWorktreeBadges({
+  exclusiveWorktree,
+  state,
+}: {
+  exclusiveWorktree: ExclusiveWorktreeDeletePreview;
+  state: ExclusiveWorktreeDeleteState;
+}) {
+  const { t } = useTranslation();
+  const dirty = exclusiveWorktree.dirty;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {exclusiveWorktree.branch && (
+        <span className="inline-flex min-w-0 items-center gap-1 font-mono text-ui-xs text-muted-foreground">
+          <GitBranch className="size-3 shrink-0" />
+          <span className="truncate">{exclusiveWorktree.branch}</span>
+        </span>
+      )}
+      {state.isDirty && dirty ? (
+        <StatusBadge tone="warning">
+          {t("deleteThreadDialog.worktreeDirtyBadge", {
+            count: dirty.totalCount,
+          })}
+        </StatusBadge>
+      ) : exclusiveWorktree.existsOnDisk && !state.requiresForce ? (
+        <StatusBadge tone="success">
+          {t("deleteThreadDialog.worktreeCleanBadge")}
+        </StatusBadge>
+      ) : null}
+      {exclusiveWorktree.locked && (
+        <StatusBadge tone="warning">
+          {t("deleteThreadDialog.worktreeLockedBadge")}
+        </StatusBadge>
+      )}
+      {exclusiveWorktree.hasSubmodules && (
+        <StatusBadge tone="neutral">
+          {t("deleteThreadDialog.worktreeSubmodulesBadge")}
+        </StatusBadge>
+      )}
+    </div>
+  );
+}
+
+// Renders dirty/force warnings, occupancy blockers, and missing-directory notes under the checkbox.
+function ExclusiveWorktreeNotices({
+  exclusiveWorktree,
+  state,
+  warnTone,
+  checked,
+}: {
+  exclusiveWorktree: ExclusiveWorktreeDeletePreview;
+  state: ExclusiveWorktreeDeleteState;
+  warnTone: boolean;
+  checked: boolean;
+}) {
+  const { t } = useTranslation();
+  const dirty = exclusiveWorktree.dirty;
+  return (
+    <>
+      {warnTone && (
+        <div
+          data-testid={
+            checked
+              ? "delete-thread-worktree-force-warning"
+              : "delete-thread-worktree-dirty-warning"
+          }
+          className="flex flex-col gap-1 rounded-lg border border-warning bg-background px-2.5 py-2 text-ui-xs text-foreground"
+        >
+          {dirty?.isDirty && (
+            <p>
+              {t("deleteThreadDialog.worktreeDirtyCounts", {
+                staged: dirty.stagedCount,
+                unstaged: dirty.unstagedCount,
+                untracked: dirty.untrackedCount,
+              })}
+            </p>
+          )}
+          <p
+            className={
+              checked ? "font-medium text-destructive" : "text-muted-foreground"
+            }
+          >
+            {checked
+              ? t("deleteThreadDialog.worktreeForceDiscardWarning")
+              : t("deleteThreadDialog.worktreeDirtyWarning")}
+          </p>
+        </div>
+      )}
+      {state.hasBlockers && (
+        <div
+          data-testid="delete-thread-worktree-blockers"
+          className="flex flex-col gap-1 rounded-lg border border-border-subtle bg-surface px-2.5 py-2 text-ui-xs text-muted-foreground"
+        >
+          <p className="font-medium text-foreground">
+            {t("deleteThreadDialog.worktreeBlockedHeading")}
+          </p>
+          <ul className="list-disc space-y-0.5 pl-4">
+            {exclusiveWorktree.blockers.map((blocker) => (
+              <li key={blocker.kind}>
+                {t(worktreeBlockerTranslationKey(blocker.kind), {
+                  count: blocker.count,
+                })}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!exclusiveWorktree.existsOnDisk && (
+        <p
+          data-testid="delete-thread-worktree-missing"
+          className="text-ui-xs text-muted-foreground"
+        >
+          {t("deleteThreadDialog.worktreeMissingNote")}
+        </p>
+      )}
+    </>
+  );
 }
 
 // Renders the exclusive managed worktree coupled-removal section with dirty warning and blocker explanations.
@@ -135,7 +234,6 @@ function ExclusiveWorktreeDeleteSection({
   const { t } = useTranslation();
   const checkboxId = useId();
   const state = deriveExclusiveWorktreeDeleteState(exclusiveWorktree);
-  const dirty = exclusiveWorktree.dirty;
   const warnTone = state.requiresForce && !state.disabled;
 
   return (
@@ -169,37 +267,10 @@ function ExclusiveWorktreeDeleteSection({
           >
             {t("deleteThreadDialog.worktreeRemoveLabel")}
           </label>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {exclusiveWorktree.branch && (
-              <span className="inline-flex min-w-0 items-center gap-1 font-mono text-ui-xs text-muted-foreground">
-                <GitBranch className="size-3 shrink-0" />
-                <span className="truncate">{exclusiveWorktree.branch}</span>
-              </span>
-            )}
-            {state.isDirty && dirty ? (
-              <StatusBadge tone="warning">
-                {t("deleteThreadDialog.worktreeDirtyBadge", {
-                  count: dirty.totalCount,
-                })}
-              </StatusBadge>
-            ) : exclusiveWorktree.existsOnDisk && !state.requiresForce ? (
-              <StatusBadge tone="success">
-                {t("deleteThreadDialog.worktreeCleanBadge")}
-              </StatusBadge>
-            ) : null}
-            {exclusiveWorktree.locked && (
-              <StatusBadge tone="warning">
-                {t("deleteThreadDialog.worktreeLockedBadge")}
-              </StatusBadge>
-            )}
-            {exclusiveWorktree.hasSubmodules && (
-              <StatusBadge tone="neutral">
-                {t("deleteThreadDialog.worktreeSubmodulesBadge")}
-              </StatusBadge>
-            )}
-          </div>
-
+          <ExclusiveWorktreeBadges
+            exclusiveWorktree={exclusiveWorktree}
+            state={state}
+          />
           <p
             title={exclusiveWorktree.worktreePath}
             className="truncate font-mono text-ui-xs text-muted-foreground"
@@ -212,62 +283,12 @@ function ExclusiveWorktreeDeleteSection({
         </div>
       </div>
 
-      {warnTone && (
-        <div
-          data-testid={
-            checked
-              ? "delete-thread-worktree-force-warning"
-              : "delete-thread-worktree-dirty-warning"
-          }
-          className="flex flex-col gap-1 rounded-lg border border-warning bg-background px-2.5 py-2 text-ui-xs text-foreground"
-        >
-          {dirty?.isDirty && (
-            <p>
-              {t("deleteThreadDialog.worktreeDirtyCounts", {
-                staged: dirty.stagedCount,
-                unstaged: dirty.unstagedCount,
-                untracked: dirty.untrackedCount,
-              })}
-            </p>
-          )}
-          <p
-            className={
-              checked ? "font-medium text-destructive" : "text-muted-foreground"
-            }
-          >
-            {checked
-              ? t("deleteThreadDialog.worktreeForceDiscardWarning")
-              : t("deleteThreadDialog.worktreeDirtyWarning")}
-          </p>
-        </div>
-      )}
-
-      {state.hasBlockers && (
-        <div
-          data-testid="delete-thread-worktree-blockers"
-          className="flex flex-col gap-1 rounded-lg border border-border-subtle bg-surface px-2.5 py-2 text-ui-xs text-muted-foreground"
-        >
-          <p className="font-medium text-foreground">
-            {t("deleteThreadDialog.worktreeBlockedHeading")}
-          </p>
-          <ul className="list-disc space-y-0.5 pl-4">
-            {exclusiveWorktree.blockers.map((blocker) => (
-              <li key={blocker.kind}>
-                {t(blockerLabelKey(blocker.kind), { count: blocker.count })}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {!exclusiveWorktree.existsOnDisk && (
-        <p
-          data-testid="delete-thread-worktree-missing"
-          className="text-ui-xs text-muted-foreground"
-        >
-          {t("deleteThreadDialog.worktreeMissingNote")}
-        </p>
-      )}
+      <ExclusiveWorktreeNotices
+        exclusiveWorktree={exclusiveWorktree}
+        state={state}
+        warnTone={warnTone}
+        checked={checked}
+      />
     </div>
   );
 }

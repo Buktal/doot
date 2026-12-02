@@ -97,9 +97,10 @@ pub(crate) fn inspect_workspace(path: &Path) -> WorkspaceProbe {
     }
 }
 
-/// Normalizes a canonical UTF-8 path into a case-aware deduplication key for the host platform.
-pub(crate) fn normalize_identity_key(path: &str) -> String {
-    let trimmed = trim_trailing_separators(path);
+/// Normalizes a filesystem path into a separator- and case-aware deduplication key for the host platform.
+pub fn normalize_identity_key(path: &str) -> String {
+    let unified = path.trim().replace('\\', "/");
+    let trimmed = trim_trailing_separators(&unified);
     #[cfg(windows)]
     {
         trimmed.to_lowercase()

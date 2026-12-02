@@ -68,14 +68,12 @@ export function WorkspaceFileSearchBar({
         (params: {
           workspaceId: string;
           worktreePath: string | null;
-          workspacePath: string;
           query: string;
           reqId: number;
         }) => {
           void searchWorkspaceFiles({
             workspaceId: params.workspaceId,
             worktreePath: params.worktreePath,
-            workspacePath: params.workspacePath,
             query: params.query,
             limit: SEARCH_RESULT_LIMIT,
           })
@@ -130,13 +128,11 @@ export function WorkspaceFileSearchBar({
     debouncedSearch({
       workspaceId: executionRoot.workspaceId,
       worktreePath: executionRoot.worktreePath,
-      workspacePath: executionRoot.executionPath,
       query: trimmed,
       reqId,
     });
   }, [
     debouncedSearch,
-    executionRoot.executionPath,
     executionRoot.workspaceId,
     executionRoot.worktreePath,
     query,

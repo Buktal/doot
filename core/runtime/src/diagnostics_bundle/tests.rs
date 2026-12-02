@@ -361,7 +361,7 @@ fn enforces_exact_limit_retention_and_one_byte_over_truncation() {
     let initial = DiagnosticBundleBuilder::build(sample_input(log_dir.clone())).unwrap();
     assert!(!initial.preview.truncated);
     let mut exact_bytes = initial.zip_bytes.len() as u64;
-    for _ in 0..16 {
+    for _ in 0..32 {
         let mut probe_input = sample_input(log_dir.clone());
         probe_input.max_bytes = exact_bytes;
         let probe = DiagnosticBundleBuilder::build(probe_input).unwrap();
@@ -369,21 +369,15 @@ fn enforces_exact_limit_retention_and_one_byte_over_truncation() {
             exact_bytes += 1;
             continue;
         }
-        let actual = probe.zip_bytes.len() as u64;
-        if actual == exact_bytes {
-            break;
-        }
-        // Check if shrinking by 1 byte already triggers truncation (deflate Huffman step).
+        // Check if shrinking by 1 byte triggers truncation, accounting for deflate
+        // Huffman steps when `manifest.json` encodes `max_bytes`.
         let mut lower_input = sample_input(log_dir.clone());
         lower_input.max_bytes = exact_bytes - 1;
-        if DiagnosticBundleBuilder::build(lower_input)
-            .unwrap()
-            .preview
-            .truncated
-        {
+        let lower = DiagnosticBundleBuilder::build(lower_input).unwrap();
+        if lower.preview.truncated {
             break;
         }
-        exact_bytes = actual;
+        exact_bytes = (lower.zip_bytes.len() as u64).min(exact_bytes - 1);
     }
 
     // Exact limit: must remain completely untruncated with zip size <= exact_bytes.

@@ -85,7 +85,6 @@ export interface ComposerEditorHandle {
 
 export interface ComposerEditorProps {
   editorKey: string;
-  workspacePath: string | null;
   workspaceId?: string | null;
   worktreePath?: string | null;
   value: string;
@@ -477,7 +476,6 @@ export const ComposerEditor = forwardRef<
 >(function ComposerEditor(
   {
     editorKey,
-    workspacePath,
     workspaceId = null,
     worktreePath = null,
     value,
@@ -572,7 +570,6 @@ export const ComposerEditor = forwardRef<
     >
       <LexicalComposer initialConfig={initialConfig}>
         <WorkspaceMentionPlugin
-          workspacePath={workspacePath}
           workspaceId={workspaceId}
           worktreePath={worktreePath}
           disabled={disabled}

@@ -7,8 +7,8 @@ mod common;
 use std::{collections::HashMap, fs, path::Path, process::Command, sync::Arc, time::Duration};
 
 use pamu_agent_runtime::{
-    GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy, RuntimeError,
-    RuntimeServices, RuntimeServicesOptions,
+    ExecutionRoot, GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy,
+    RuntimeError, RuntimeServices, RuntimeServicesOptions,
     git::{
         GitBranchMutationKind, GitChangeKind, GitCommitRequest, GitDiffScope,
         GitOperationInProgress, GitUnavailableReason,
@@ -176,7 +176,11 @@ async fn status_handles_plain_dir_missing_git_subdir_and_unborn_repo() {
         .register_workspace(plain_dir.path().to_path_buf())
         .await
         .unwrap();
-    let plain_status = services.git.status(plain_ws.id).await.unwrap();
+    let plain_status = services
+        .git
+        .status(ExecutionRoot::main(plain_ws.id))
+        .await
+        .unwrap();
     assert!(!plain_status.summary.available);
     assert_eq!(
         plain_status.summary.reason,
@@ -200,7 +204,11 @@ async fn status_handles_plain_dir_missing_git_subdir_and_unborn_repo() {
         .register_workspace(repo_dir.path().to_path_buf())
         .await
         .unwrap();
-    let unavailable_status = no_git_services.git.status(no_git_ws.id).await.unwrap();
+    let unavailable_status = no_git_services
+        .git
+        .status(ExecutionRoot::main(no_git_ws.id))
+        .await
+        .unwrap();
     assert!(!unavailable_status.summary.available);
     assert_eq!(
         unavailable_status.summary.reason,
@@ -214,7 +222,11 @@ async fn status_handles_plain_dir_missing_git_subdir_and_unborn_repo() {
         .await
         .unwrap();
     fs::write(sub_dir.join("hello.txt"), "line1\nline2\n").unwrap();
-    let unborn_status = services.git.status(sub_ws.id).await.unwrap();
+    let unborn_status = services
+        .git
+        .status(ExecutionRoot::main(sub_ws.id))
+        .await
+        .unwrap();
     assert!(unborn_status.summary.available);
     assert_eq!(
         unborn_status.summary.workspace_prefix.as_deref(),
@@ -237,7 +249,10 @@ async fn status_handles_plain_dir_missing_git_subdir_and_unborn_repo() {
     // Stage using workspace-relative path, verify staged, then unstage on unborn repo.
     let after_stage = services
         .git
-        .stage_files(sub_ws.id, vec!["hello.txt".to_string()])
+        .stage_files(
+            ExecutionRoot::main(sub_ws.id),
+            vec!["hello.txt".to_string()],
+        )
         .await
         .unwrap();
     assert_eq!(after_stage.staged.len(), 1);
@@ -246,7 +261,10 @@ async fn status_handles_plain_dir_missing_git_subdir_and_unborn_repo() {
 
     let after_unstage = services
         .git
-        .unstage_files(sub_ws.id, vec!["packages/app/hello.txt".to_string()])
+        .unstage_files(
+            ExecutionRoot::main(sub_ws.id),
+            vec!["packages/app/hello.txt".to_string()],
+        )
         .await
         .unwrap();
     assert!(after_unstage.staged.is_empty());
@@ -283,7 +301,11 @@ async fn diff_enforces_exact_8mib_cap_truncation_binary_and_path_guards() {
     fs::write(repo_dir.path().join("bin.dat"), [0u8, 9, 8, 7, 6, 5]).unwrap();
     fs::write(repo_dir.path().join("new.txt"), "one\ntwo\nthree\n").unwrap();
 
-    let status = services.git.status(ws.id).await.unwrap();
+    let status = services
+        .git
+        .status(ExecutionRoot::main(ws.id))
+        .await
+        .unwrap();
     assert!(status.summary.dirty);
     let tracked = status
         .unstaged
@@ -303,7 +325,11 @@ async fn diff_enforces_exact_8mib_cap_truncation_binary_and_path_guards() {
     // Tracked diff has full patch and context pair.
     let tracked_diff = services
         .git
-        .diff(ws.id, "tracked.txt".into(), GitDiffScope::Unstaged)
+        .diff(
+            ExecutionRoot::main(ws.id),
+            "tracked.txt".into(),
+            GitDiffScope::Unstaged,
+        )
         .await
         .unwrap();
     assert!(!tracked_diff.truncated);
@@ -318,7 +344,11 @@ async fn diff_enforces_exact_8mib_cap_truncation_binary_and_path_guards() {
     // Untracked diff builds a valid unified patch.
     let untracked_diff = services
         .git
-        .diff(ws.id, "new.txt".into(), GitDiffScope::Unstaged)
+        .diff(
+            ExecutionRoot::main(ws.id),
+            "new.txt".into(),
+            GitDiffScope::Unstaged,
+        )
         .await
         .unwrap();
     assert!(!untracked_diff.truncated);
@@ -334,7 +364,11 @@ async fn diff_enforces_exact_8mib_cap_truncation_binary_and_path_guards() {
     // Binary file returns `is_binary: true` with empty patch.
     let bin_diff = services
         .git
-        .diff(ws.id, "bin.dat".into(), GitDiffScope::Unstaged)
+        .diff(
+            ExecutionRoot::main(ws.id),
+            "bin.dat".into(),
+            GitDiffScope::Unstaged,
+        )
         .await
         .unwrap();
     assert!(bin_diff.is_binary);
@@ -350,7 +384,11 @@ async fn diff_enforces_exact_8mib_cap_truncation_binary_and_path_guards() {
     ] {
         let err = services
             .git
-            .diff(ws.id, bad.into(), GitDiffScope::Unstaged)
+            .diff(
+                ExecutionRoot::main(ws.id),
+                bad.into(),
+                GitDiffScope::Unstaged,
+            )
             .await
             .unwrap_err();
         assert!(
@@ -366,7 +404,11 @@ async fn diff_enforces_exact_8mib_cap_truncation_binary_and_path_guards() {
     fs::write(repo_dir.path().join("big.txt"), "X\n").unwrap();
     let probe_diff = services
         .git
-        .diff(ws.id, "big.txt".into(), GitDiffScope::Unstaged)
+        .diff(
+            ExecutionRoot::main(ws.id),
+            "big.txt".into(),
+            GitDiffScope::Unstaged,
+        )
         .await
         .unwrap();
     let overhead = probe_diff.byte_length - 1; // 1 byte for 'X'
@@ -376,7 +418,11 @@ async fn diff_enforces_exact_8mib_cap_truncation_binary_and_path_guards() {
 
     let exact_diff = services
         .git
-        .diff(ws.id, "big.txt".into(), GitDiffScope::Unstaged)
+        .diff(
+            ExecutionRoot::main(ws.id),
+            "big.txt".into(),
+            GitDiffScope::Unstaged,
+        )
         .await
         .unwrap();
     assert_eq!(exact_diff.byte_length, GIT_DIFF_MAX_BYTES);
@@ -396,7 +442,11 @@ async fn diff_enforces_exact_8mib_cap_truncation_binary_and_path_guards() {
 
     let overflow_diff = services
         .git
-        .diff(ws.id, "big.txt".into(), GitDiffScope::Unstaged)
+        .diff(
+            ExecutionRoot::main(ws.id),
+            "big.txt".into(),
+            GitDiffScope::Unstaged,
+        )
         .await
         .unwrap();
     assert!(overflow_diff.truncated, "8 MiB + 1 byte diff must truncate");
@@ -434,7 +484,10 @@ async fn mixed_staged_and_unstaged_commits_preserve_unselected_work() {
     fs::write(repo_dir.path().join("b.txt"), "b-staged-v1\n").unwrap();
     services
         .git
-        .stage_files(ws.id, vec!["a.txt".into(), "b.txt".into()])
+        .stage_files(
+            ExecutionRoot::main(ws.id),
+            vec!["a.txt".into(), "b.txt".into()],
+        )
         .await
         .unwrap();
     fs::write(repo_dir.path().join("a.txt"), "a-worktree-v2\n").unwrap();
@@ -481,7 +534,11 @@ async fn mixed_staged_and_unstaged_commits_preserve_unselected_work() {
     );
 
     // Verify b.txt is STILL staged, a.txt still has unstaged v2, and c.txt is STILL unstaged.
-    let mid_status = services.git.status(ws.id).await.unwrap();
+    let mid_status = services
+        .git
+        .status(ExecutionRoot::main(ws.id))
+        .await
+        .unwrap();
     assert_eq!(mid_status.staged.len(), 1);
     assert_eq!(mid_status.staged[0].path, "b.txt");
     let unstaged_paths: Vec<&str> = mid_status
@@ -525,7 +582,11 @@ async fn mixed_staged_and_unstaged_commits_preserve_unselected_work() {
     assert!(stat3.contains("c.txt"));
     assert!(!stat3.contains("a.txt"));
 
-    let final_status = services.git.status(ws.id).await.unwrap();
+    let final_status = services
+        .git
+        .status(ExecutionRoot::main(ws.id))
+        .await
+        .unwrap();
     assert!(final_status.staged.is_empty());
     assert_eq!(final_status.unstaged.len(), 1);
     assert_eq!(final_status.unstaged[0].path, "a.txt");
@@ -553,7 +614,7 @@ async fn branch_operations_cover_switch_create_and_conflict_diagnostics() {
     // Create feature branch and switch to it.
     let created = services
         .git
-        .create_branch(ws.id, "feature/one".into(), None)
+        .create_branch(ExecutionRoot::main(ws.id), "feature/one".into(), None)
         .await
         .unwrap();
     assert!(created.ok);
@@ -571,7 +632,11 @@ async fn branch_operations_cover_switch_create_and_conflict_diagnostics() {
     run_git(repo_dir.path(), &["commit", "-m", "feature commit"]);
 
     // List branches: current (`feature/one`) must appear first.
-    let listed = services.git.list_branches(ws.id).await.unwrap();
+    let listed = services
+        .git
+        .list_branches(ExecutionRoot::main(ws.id))
+        .await
+        .unwrap();
     assert!(listed.available);
     assert_eq!(listed.current_branch.as_deref(), Some("feature/one"));
     assert_eq!(listed.branches[0].name, "feature/one");
@@ -581,7 +646,7 @@ async fn branch_operations_cover_switch_create_and_conflict_diagnostics() {
     // Invalid branch name & duplicate branch name & missing target branch.
     let invalid = services
         .git
-        .create_branch(ws.id, "bad..branch".into(), None)
+        .create_branch(ExecutionRoot::main(ws.id), "bad..branch".into(), None)
         .await
         .unwrap();
     assert!(!invalid.ok);
@@ -589,7 +654,7 @@ async fn branch_operations_cover_switch_create_and_conflict_diagnostics() {
 
     let duplicate = services
         .git
-        .create_branch(ws.id, "main".into(), None)
+        .create_branch(ExecutionRoot::main(ws.id), "main".into(), None)
         .await
         .unwrap();
     assert!(!duplicate.ok);
@@ -597,7 +662,7 @@ async fn branch_operations_cover_switch_create_and_conflict_diagnostics() {
 
     let missing = services
         .git
-        .switch_branch(ws.id, "does-not-exist".into())
+        .switch_branch(ExecutionRoot::main(ws.id), "does-not-exist".into())
         .await
         .unwrap();
     assert!(!missing.ok);
@@ -607,7 +672,7 @@ async fn branch_operations_cover_switch_create_and_conflict_diagnostics() {
     fs::write(repo_dir.path().join("shared.txt"), "dirty-tracked-edit\n").unwrap();
     let tracked_conflict = services
         .git
-        .switch_branch(ws.id, "main".into())
+        .switch_branch(ExecutionRoot::main(ws.id), "main".into())
         .await
         .unwrap();
     assert!(!tracked_conflict.ok);
@@ -621,7 +686,7 @@ async fn branch_operations_cover_switch_create_and_conflict_diagnostics() {
     run_git(repo_dir.path(), &["restore", "shared.txt"]);
     let switched = services
         .git
-        .switch_branch(ws.id, "main".into())
+        .switch_branch(ExecutionRoot::main(ws.id), "main".into())
         .await
         .unwrap();
     assert!(switched.ok);
@@ -634,7 +699,7 @@ async fn branch_operations_cover_switch_create_and_conflict_diagnostics() {
     .unwrap();
     let untracked_conflict = services
         .git
-        .switch_branch(ws.id, "feature/one".into())
+        .switch_branch(ExecutionRoot::main(ws.id), "feature/one".into())
         .await
         .unwrap();
     assert!(!untracked_conflict.ok);
@@ -656,7 +721,11 @@ async fn branch_operations_cover_switch_create_and_conflict_diagnostics() {
         .unwrap();
     assert!(!merge_output.status.success());
 
-    let conflict_status = services.git.status(ws.id).await.unwrap();
+    let conflict_status = services
+        .git
+        .status(ExecutionRoot::main(ws.id))
+        .await
+        .unwrap();
     assert_eq!(conflict_status.summary.conflicted_count, 1);
     assert_eq!(
         conflict_status.summary.operation_in_progress,
@@ -664,7 +733,7 @@ async fn branch_operations_cover_switch_create_and_conflict_diagnostics() {
     );
     let conflict_switch = services
         .git
-        .switch_branch(ws.id, "feature/one".into())
+        .switch_branch(ExecutionRoot::main(ws.id), "feature/one".into())
         .await
         .unwrap();
     assert!(!conflict_switch.ok);
@@ -677,14 +746,18 @@ async fn branch_operations_cover_switch_create_and_conflict_diagnostics() {
     run_git(repo_dir.path(), &["merge", "--abort"]);
     let rebase_dir = repo_dir.path().join(".git").join("rebase-merge");
     fs::create_dir_all(&rebase_dir).unwrap();
-    let rebase_status = services.git.status(ws.id).await.unwrap();
+    let rebase_status = services
+        .git
+        .status(ExecutionRoot::main(ws.id))
+        .await
+        .unwrap();
     assert_eq!(
         rebase_status.summary.operation_in_progress,
         Some(GitOperationInProgress::Rebase)
     );
     let rebase_switch = services
         .git
-        .switch_branch(ws.id, "feature/one".into())
+        .switch_branch(ExecutionRoot::main(ws.id), "feature/one".into())
         .await
         .unwrap();
     assert!(!rebase_switch.ok);
@@ -747,26 +820,44 @@ async fn active_agent_write_lease_blocks_git_writes_while_allowing_reads() {
     assert_eq!(started_id, turn_id);
 
     // Reads must succeed while lease is held, and report `write_lease_busy: true`.
-    assert!(services.git.is_write_lease_busy(ws.id).await.unwrap());
-    let status = services.git.status(ws.id).await.unwrap();
+    assert!(
+        services
+            .git
+            .is_write_lease_busy(ExecutionRoot::main(ws.id))
+            .await
+            .unwrap()
+    );
+    let status = services
+        .git
+        .status(ExecutionRoot::main(ws.id))
+        .await
+        .unwrap();
     assert!(status.summary.available);
     assert!(status.summary.write_lease_busy);
 
     let diff = services
         .git
-        .diff(ws.id, "file.txt".into(), GitDiffScope::Unstaged)
+        .diff(
+            ExecutionRoot::main(ws.id),
+            "file.txt".into(),
+            GitDiffScope::Unstaged,
+        )
         .await
         .unwrap();
     assert!(diff.patch.contains("+v2"));
 
-    let branches = services.git.list_branches(ws.id).await.unwrap();
+    let branches = services
+        .git
+        .list_branches(ExecutionRoot::main(ws.id))
+        .await
+        .unwrap();
     assert!(branches.available);
 
     // All Git writes must immediately fail with `RuntimeError::Git(pamu_agent_runtime::GitError::WriteLeaseBusy)`.
     assert!(matches!(
         services
             .git
-            .stage_files(ws.id, vec!["file.txt".into()])
+            .stage_files(ExecutionRoot::main(ws.id), vec!["file.txt".into()])
             .await,
         Err(RuntimeError::Git(
             pamu_agent_runtime::GitError::WriteLeaseBusy
@@ -775,7 +866,7 @@ async fn active_agent_write_lease_blocks_git_writes_while_allowing_reads() {
     assert!(matches!(
         services
             .git
-            .unstage_files(ws.id, vec!["file.txt".into()])
+            .unstage_files(ExecutionRoot::main(ws.id), vec!["file.txt".into()])
             .await,
         Err(RuntimeError::Git(
             pamu_agent_runtime::GitError::WriteLeaseBusy
@@ -797,7 +888,10 @@ async fn active_agent_write_lease_blocks_git_writes_while_allowing_reads() {
         ))
     ));
     assert!(matches!(
-        services.git.switch_branch(ws.id, "main".into()).await,
+        services
+            .git
+            .switch_branch(ExecutionRoot::main(ws.id), "main".into())
+            .await,
         Err(RuntimeError::Git(
             pamu_agent_runtime::GitError::WriteLeaseBusy
         ))
@@ -805,7 +899,7 @@ async fn active_agent_write_lease_blocks_git_writes_while_allowing_reads() {
     assert!(matches!(
         services
             .git
-            .create_branch(ws.id, "blocked-branch".into(), None)
+            .create_branch(ExecutionRoot::main(ws.id), "blocked-branch".into(), None)
             .await,
         Err(RuntimeError::Git(
             pamu_agent_runtime::GitError::WriteLeaseBusy
@@ -816,11 +910,17 @@ async fn active_agent_write_lease_blocks_git_writes_while_allowing_reads() {
     adapter.release(turn_id).await;
     let terminal = common::wait_turn_terminal(&services.runtime, thread.id, turn_id).await;
     assert_eq!(terminal, pamu_agent_runtime::model::TurnStatus::Completed);
-    assert!(!services.git.is_write_lease_busy(ws.id).await.unwrap());
+    assert!(
+        !services
+            .git
+            .is_write_lease_busy(ExecutionRoot::main(ws.id))
+            .await
+            .unwrap()
+    );
 
     let staged = services
         .git
-        .stage_files(ws.id, vec!["file.txt".into()])
+        .stage_files(ExecutionRoot::main(ws.id), vec!["file.txt".into()])
         .await
         .unwrap();
     assert_eq!(staged.staged.len(), 1);
@@ -844,7 +944,11 @@ async fn metadata_watcher_emits_branch_change_within_debounce_window() {
         .unwrap();
 
     let mut rx = services.git.subscribe_changed();
-    services.git.watch_workspace(Some(ws.id)).await.unwrap();
+    services
+        .git
+        .watch_execution_root(Some(ExecutionRoot::main(ws.id)))
+        .await
+        .unwrap();
 
     // Give the OS filesystem watcher a brief moment to arm before external mutation.
     tokio::time::sleep(Duration::from_millis(120)).await;
@@ -873,7 +977,7 @@ async fn metadata_watcher_emits_branch_change_within_debounce_window() {
     assert_eq!(updated_ws.git_branch.as_deref(), Some("external-branch"));
 
     // Cleanly tear down watcher.
-    services.git.watch_workspace(None).await.unwrap();
+    services.git.watch_execution_root(None).await.unwrap();
 }
 
 /// Verifies linked worktree resolution, `branch_in_other_worktree` detection, staged diffs,
@@ -917,7 +1021,11 @@ async fn linked_worktree_staged_diff_and_concurrent_writes_are_serialized() {
         .unwrap();
 
     // Linked worktree resolves status cleanly on `wt-branch`.
-    let wt_status = services.git.status(wt_ws.id).await.unwrap();
+    let wt_status = services
+        .git
+        .status(ExecutionRoot::main(wt_ws.id))
+        .await
+        .unwrap();
     assert!(wt_status.summary.available);
     assert_eq!(
         wt_status.summary.current_branch.as_deref(),
@@ -927,7 +1035,7 @@ async fn linked_worktree_staged_diff_and_concurrent_writes_are_serialized() {
     // Switching main repo to `wt-branch` detects `branch_in_other_worktree`.
     let blocked = services
         .git
-        .switch_branch(main_ws.id, "wt-branch".into())
+        .switch_branch(ExecutionRoot::main(main_ws.id), "wt-branch".into())
         .await
         .unwrap();
     assert!(!blocked.ok);
@@ -937,19 +1045,31 @@ async fn linked_worktree_staged_diff_and_concurrent_writes_are_serialized() {
     fs::write(main_repo.join("one.txt"), "one-edited\n").unwrap();
     fs::write(main_repo.join("two.txt"), "two-edited\n").unwrap();
     let (res_a, res_b) = tokio::join!(
-        services.git.stage_files(main_ws.id, vec!["one.txt".into()]),
-        services.git.stage_files(main_ws.id, vec!["two.txt".into()]),
+        services
+            .git
+            .stage_files(ExecutionRoot::main(main_ws.id), vec!["one.txt".into()]),
+        services
+            .git
+            .stage_files(ExecutionRoot::main(main_ws.id), vec!["two.txt".into()]),
     );
     res_a.unwrap();
     res_b.unwrap();
 
-    let after = services.git.status(main_ws.id).await.unwrap();
+    let after = services
+        .git
+        .status(ExecutionRoot::main(main_ws.id))
+        .await
+        .unwrap();
     assert_eq!(after.staged.len(), 2);
 
     // Staged diff returns full patch and old/new content pair.
     let staged_diff = services
         .git
-        .diff(main_ws.id, "one.txt".into(), GitDiffScope::Staged)
+        .diff(
+            ExecutionRoot::main(main_ws.id),
+            "one.txt".into(),
+            GitDiffScope::Staged,
+        )
         .await
         .unwrap();
     assert!(!staged_diff.truncated);
@@ -1024,7 +1144,11 @@ async fn staged_rename_commits_cleanly_in_staged_only_subset() {
 
     // Real index must contain ONLY `other.txt` staged (no dangling deletion of `old.txt`),
     // and working tree must keep `edit.txt` unstaged.
-    let post = services.git.status(ws.id).await.unwrap();
+    let post = services
+        .git
+        .status(ExecutionRoot::main(ws.id))
+        .await
+        .unwrap();
     assert_eq!(
         post.staged
             .iter()
@@ -1107,12 +1231,24 @@ async fn active_agent_write_lease_blocks_git_writes_across_sibling_repo_workspac
     assert_eq!(started_id, turn_id);
 
     // Sibling workspace `packages/lib` and repo root must both see `write_lease_busy: true` and reject Git writes.
-    assert!(services.git.is_write_lease_busy(lib_ws.id).await.unwrap());
-    assert!(services.git.is_write_lease_busy(root_ws.id).await.unwrap());
     assert!(
         services
             .git
-            .status(lib_ws.id)
+            .is_write_lease_busy(ExecutionRoot::main(lib_ws.id))
+            .await
+            .unwrap()
+    );
+    assert!(
+        services
+            .git
+            .is_write_lease_busy(ExecutionRoot::main(root_ws.id))
+            .await
+            .unwrap()
+    );
+    assert!(
+        services
+            .git
+            .status(ExecutionRoot::main(lib_ws.id))
             .await
             .unwrap()
             .summary
@@ -1121,14 +1257,17 @@ async fn active_agent_write_lease_blocks_git_writes_across_sibling_repo_workspac
     assert!(matches!(
         services
             .git
-            .stage_files(lib_ws.id, vec!["lib.txt".into()])
+            .stage_files(ExecutionRoot::main(lib_ws.id), vec!["lib.txt".into()])
             .await,
         Err(RuntimeError::Git(
             pamu_agent_runtime::GitError::WriteLeaseBusy
         ))
     ));
     assert!(matches!(
-        services.git.switch_branch(root_ws.id, "main".into()).await,
+        services
+            .git
+            .switch_branch(ExecutionRoot::main(root_ws.id), "main".into())
+            .await,
         Err(RuntimeError::Git(
             pamu_agent_runtime::GitError::WriteLeaseBusy
         ))
@@ -1143,11 +1282,17 @@ async fn active_agent_write_lease_blocks_git_writes_across_sibling_repo_workspac
     .await
     .unwrap();
     assert_eq!(terminal, pamu_agent_runtime::model::TurnStatus::Completed);
-    assert!(!services.git.is_write_lease_busy(lib_ws.id).await.unwrap());
+    assert!(
+        !services
+            .git
+            .is_write_lease_busy(ExecutionRoot::main(lib_ws.id))
+            .await
+            .unwrap()
+    );
 
     let staged = services
         .git
-        .stage_files(lib_ws.id, vec!["lib.txt".into()])
+        .stage_files(ExecutionRoot::main(lib_ws.id), vec!["lib.txt".into()])
         .await
         .unwrap();
     assert_eq!(staged.staged.len(), 1);

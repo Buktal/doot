@@ -204,4 +204,60 @@ describe("ExecutionRoot integrated terminal isolation", () => {
       createdInputs.filter((i) => i.worktreePath === "/wt/a/pamu"),
     ).toHaveLength(4);
   });
+
+  test("defensively filters out worktree terminals when syncing the workspace main execution root", async () => {
+    const mainRoot = createExecutionRootTarget({
+      workspaceId: "ws-1",
+      workspaceName: "Pamu",
+      workspacePath: "/repos/pamu",
+      worktreePath: null,
+    });
+    const mainSession: TerminalSessionInfo = {
+      terminalId: "term-main",
+      workspaceId: "ws-1",
+      worktreePath: null,
+      executionRootKey: "/repos/pamu",
+      cwd: "/repos/pamu",
+      shell: "/bin/bash",
+      label: "Pamu",
+      status: "running",
+      pid: 1001,
+      exitCode: null,
+      exitSignal: null,
+      cols: 80,
+      rows: 24,
+      error: null,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const leakedWorktreeSession: TerminalSessionInfo = {
+      ...mainSession,
+      terminalId: "term-wt",
+      worktreePath: "/wt/a1b2c3d4/pamu",
+      executionRootKey: "/wt/a1b2c3d4/pamu",
+      cwd: "/wt/a1b2c3d4/pamu",
+      label: "Pamu WT",
+      pid: 1002,
+      createdAt: 2,
+      updatedAt: 2,
+    };
+
+    const store = createTerminalStore({
+      createTerminal: async () => mainSession,
+      listTerminals: async () => [mainSession, leakedWorktreeSession],
+      stopTerminal: async () => mainSession,
+      restartTerminal: async () => mainSession,
+      clearTerminal: async () => {},
+      closeTerminal: async () => {},
+    });
+
+    const synced = await store.getState().syncTerminalsForRoot(mainRoot);
+    expect(synced.map((s) => s.terminalId)).toEqual(["term-main"]);
+    expect(
+      getExecutionRootTerminalState(
+        store.getState().byRoot,
+        mainRoot.rootKey,
+      ).tabs.map((s) => s.terminalId),
+    ).toEqual(["term-main"]);
+  });
 });

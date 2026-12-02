@@ -1,8 +1,6 @@
 //! Tauri IPC command handlers for local workspace file search, `@` reference validation,
 //! single-level lazy directory listing, 8 MiB read-only file preview, and expanded-directory watching.
 
-use std::path::PathBuf;
-
 use tauri::State;
 use uuid::Uuid;
 
@@ -18,54 +16,39 @@ use pamu_agent_runtime::{
 
 use super::{HostCommandError, HostResult, MainWindow};
 
-/// Searches files and directories inside a validated execution root (or workspace path) for `@` completion.
+/// Searches files and directories inside a validated execution root for `@` completion.
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
 pub async fn agent_search_workspace_files(
     _main: MainWindow,
     workspace_files: State<'_, WorkspaceFilesService>,
-    workspace_path: PathBuf,
+    workspace_id: Uuid,
     query: String,
     force_rescan: Option<bool>,
     limit: Option<usize>,
-    workspace_id: Option<Uuid>,
     worktree_path: Option<String>,
 ) -> HostResult<WorkspaceFileSearchResponse> {
-    if let Some(id) = workspace_id {
-        return workspace_files
-            .search_files_in_root(
-                ExecutionRoot::new(id, worktree_path),
-                query,
-                force_rescan.unwrap_or(false),
-                limit,
-            )
-            .await
-            .map_err(HostCommandError::from);
-    }
     workspace_files
-        .search_files(workspace_path, query, force_rescan.unwrap_or(false), limit)
+        .search_files_in_root(
+            ExecutionRoot::new(workspace_id, worktree_path),
+            query,
+            force_rescan.unwrap_or(false),
+            limit,
+        )
         .await
         .map_err(HostCommandError::from)
 }
 
-/// Batch-validates structured workspace references before turn submission.
+/// Batch-validates structured workspace references inside a validated execution root before turn submission.
 #[tauri::command]
 pub async fn agent_validate_workspace_references(
     _main: MainWindow,
     workspace_files: State<'_, WorkspaceFilesService>,
-    workspace_path: PathBuf,
+    workspace_id: Uuid,
     references: Vec<WorkspaceReference>,
-    workspace_id: Option<Uuid>,
     worktree_path: Option<String>,
 ) -> HostResult<Vec<WorkspaceReferenceValidation>> {
-    if let Some(id) = workspace_id {
-        return workspace_files
-            .validate_references_in_root(ExecutionRoot::new(id, worktree_path), references)
-            .await
-            .map_err(HostCommandError::from);
-    }
     workspace_files
-        .validate_references(workspace_path, references)
+        .validate_references_in_root(ExecutionRoot::new(workspace_id, worktree_path), references)
         .await
         .map_err(HostCommandError::from)
 }

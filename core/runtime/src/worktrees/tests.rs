@@ -17,7 +17,10 @@ use super::{
         PorcelainWorktree, parse_porcelain_v1_z_dirty, parse_worktree_list_porcelain_z,
         resolve_branch_name_against_existing,
     },
-    removal::{remove_entry_no_follow, remove_worktree_directory_git_last},
+    removal::{
+        remove_entry_no_follow, remove_worktree_directory_git_last,
+        remove_worktree_directory_git_last_with_rmdir,
+    },
     removal_gate::WorktreeRemovalGate,
     types::WorktreeDirtySummary,
 };
@@ -224,14 +227,13 @@ fn git_last_removal_restores_dot_git_on_partial_failure_and_allows_retry() {
     fs::write(wt_root.join(".git"), dot_git_content).unwrap();
 
     // Simulate OS failure when removing the outer worktree directory after `.git` was unlinked.
-    let fail_hook = || {
+    let err = remove_worktree_directory_git_last_with_rmdir(&wt_root, |_| {
         Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "busy handle",
         ))
-    };
-    let err = remove_worktree_directory_git_last(&wt_root, Some(&fail_hook))
-        .expect_err("injected rmdir failure must return error");
+    })
+    .expect_err("injected rmdir failure must return error");
     assert!(matches!(
         err,
         RuntimeError::Worktree(WorktreeError::RemovalFailed(_))
@@ -244,7 +246,7 @@ fn git_last_removal_restores_dot_git_on_partial_failure_and_allows_retry() {
     assert!(!wt_root.join("src").exists());
 
     // Retrying without the failure removes the worktree directory completely.
-    remove_worktree_directory_git_last(&wt_root, None).unwrap();
+    remove_worktree_directory_git_last(&wt_root).unwrap();
     assert!(!wt_root.exists());
 }
 

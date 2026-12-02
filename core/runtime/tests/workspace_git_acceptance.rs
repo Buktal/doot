@@ -19,8 +19,8 @@ mod common;
 use std::{collections::HashMap, fs, path::Path, process::Command, sync::Arc, time::Duration};
 
 use pamu_agent_runtime::{
-    GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy, RuntimeError,
-    RuntimeServices, RuntimeServicesOptions, WORKSPACE_DIR_MAX_ENTRIES,
+    ExecutionRoot, GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy,
+    RuntimeError, RuntimeServices, RuntimeServicesOptions, WORKSPACE_DIR_MAX_ENTRIES,
     WORKSPACE_PREVIEW_MAX_BYTES, WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES,
     git::{GitCommitRequest, GitDiffScope, GitUnavailableReason},
     model::{
@@ -253,7 +253,7 @@ async fn capacity_four_class_single_file_preview_matrix() {
     // Category 1 — Normal.
     match services
         .workspace_files
-        .read_file_preview(ws.id, "normal.rs".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "normal.rs".into())
         .await
         .unwrap()
     {
@@ -280,7 +280,7 @@ async fn capacity_four_class_single_file_preview_matrix() {
     let files_clone = services.workspace_files.clone();
     let aborted_handle = tokio::spawn(async move {
         files_clone
-            .read_file_preview(ws.id, "exact_8m.txt".into())
+            .read_file_preview(ExecutionRoot::main(ws.id), "exact_8m.txt".into())
             .await
     });
     aborted_handle.abort();
@@ -289,13 +289,13 @@ async fn capacity_four_class_single_file_preview_matrix() {
     tokio::select! {
         biased;
         _ = std::future::ready(()) => {}
-        _ = services.workspace_files.read_file_preview(ws.id, "exact_8m.txt".into()) => {}
+        _ = services.workspace_files.read_file_preview(ExecutionRoot::main(ws.id), "exact_8m.txt".into()) => {}
     }
 
     // Runtime & subsequent requests must remain completely healthy after aborted/dropped previews.
     match services
         .workspace_files
-        .read_file_preview(ws.id, "normal.rs".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "normal.rs".into())
         .await
         .unwrap()
     {
@@ -306,7 +306,7 @@ async fn capacity_four_class_single_file_preview_matrix() {
     // Category 3 — Exact Upper Bound (8,388,608 bytes): complete readable UTF-8 text & raster image.
     match services
         .workspace_files
-        .read_file_preview(ws.id, "exact_8m.txt".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "exact_8m.txt".into())
         .await
         .unwrap()
     {
@@ -328,7 +328,7 @@ async fn capacity_four_class_single_file_preview_matrix() {
 
     match services
         .workspace_files
-        .read_file_preview(ws.id, "exact_8m.png".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "exact_8m.png".into())
         .await
         .unwrap()
     {
@@ -352,7 +352,7 @@ async fn capacity_four_class_single_file_preview_matrix() {
     ] {
         match services
             .workspace_files
-            .read_file_preview(ws.id, filename.into())
+            .read_file_preview(ExecutionRoot::main(ws.id), filename.into())
             .await
             .unwrap()
         {
@@ -376,7 +376,7 @@ async fn capacity_four_class_single_file_preview_matrix() {
 
     match services
         .workspace_files
-        .read_file_preview(ws.id, "over_8m.png".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "over_8m.png".into())
         .await
         .unwrap()
     {
@@ -425,7 +425,11 @@ async fn capacity_four_class_single_file_diff_matrix() {
     .unwrap();
     let normal_diff = services
         .git
-        .diff(ws.id, "normal.rs".into(), GitDiffScope::Unstaged)
+        .diff(
+            ExecutionRoot::main(ws.id),
+            "normal.rs".into(),
+            GitDiffScope::Unstaged,
+        )
         .await
         .unwrap();
     assert!(!normal_diff.truncated);
@@ -438,7 +442,11 @@ async fn capacity_four_class_single_file_diff_matrix() {
     fs::write(repo_dir.path().join("big.txt"), "X\n").unwrap();
     let probe = services
         .git
-        .diff(ws.id, "big.txt".into(), GitDiffScope::Unstaged)
+        .diff(
+            ExecutionRoot::main(ws.id),
+            "big.txt".into(),
+            GitDiffScope::Unstaged,
+        )
         .await
         .unwrap();
     let header_overhead = probe.byte_length - 1; // subtract 'X'
@@ -452,7 +460,11 @@ async fn capacity_four_class_single_file_diff_matrix() {
     let git_clone = services.git.clone();
     let aborted_diff = tokio::spawn(async move {
         git_clone
-            .diff(ws.id, "big.txt".into(), GitDiffScope::Unstaged)
+            .diff(
+                ExecutionRoot::main(ws.id),
+                "big.txt".into(),
+                GitDiffScope::Unstaged,
+            )
             .await
     });
     aborted_diff.abort();
@@ -461,13 +473,17 @@ async fn capacity_four_class_single_file_diff_matrix() {
     tokio::select! {
         biased;
         _ = std::future::ready(()) => {}
-        _ = services.git.diff(ws.id, "big.txt".into(), GitDiffScope::Unstaged) => {}
+        _ = services.git.diff(ExecutionRoot::main(ws.id), "big.txt".into(), GitDiffScope::Unstaged) => {}
     }
 
     // Subsequent exact 8 MiB diff and status calls succeed cleanly with zero poisoned state.
     let exact_diff = services
         .git
-        .diff(ws.id, "big.txt".into(), GitDiffScope::Unstaged)
+        .diff(
+            ExecutionRoot::main(ws.id),
+            "big.txt".into(),
+            GitDiffScope::Unstaged,
+        )
         .await
         .unwrap();
     assert!(!exact_diff.truncated, "exact 8 MiB diff must not truncate");
@@ -494,7 +510,11 @@ async fn capacity_four_class_single_file_diff_matrix() {
 
     let over_diff = services
         .git
-        .diff(ws.id, "big.txt".into(), GitDiffScope::Unstaged)
+        .diff(
+            ExecutionRoot::main(ws.id),
+            "big.txt".into(),
+            GitDiffScope::Unstaged,
+        )
         .await
         .unwrap();
     assert!(
@@ -521,7 +541,11 @@ async fn capacity_four_class_single_file_diff_matrix() {
 
     let untracked_diff = services
         .git
-        .diff(ws.id, "huge_untracked.txt".into(), GitDiffScope::Unstaged)
+        .diff(
+            ExecutionRoot::main(ws.id),
+            "huge_untracked.txt".into(),
+            GitDiffScope::Unstaged,
+        )
         .await
         .unwrap();
     assert!(untracked_diff.truncated);
@@ -536,7 +560,7 @@ async fn capacity_four_class_single_file_diff_matrix() {
     // Verify repo stays healthy for follow-up staging after cancellations & oversized diffs.
     let staged = services
         .git
-        .stage_files(ws.id, vec!["normal.rs".into()])
+        .stage_files(ExecutionRoot::main(ws.id), vec!["normal.rs".into()])
         .await
         .unwrap();
     assert_eq!(staged.staged.len(), 1);
@@ -571,7 +595,7 @@ async fn large_directory_2500_files_lazy_listing_caps_at_2000_while_search_finds
         .unwrap();
     let listing = services
         .workspace_files
-        .list_directory(ws.id, None)
+        .list_directory(ExecutionRoot::main(ws.id), None)
         .await
         .unwrap();
     assert!(
@@ -660,24 +684,32 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
     assert!(git_ws.is_git_repo);
 
     // Git status distinguishes plain folder (`not_repository`) from Git repo (`available: true`).
-    let plain_git = services.git.status(plain_ws.id).await.unwrap();
+    let plain_git = services
+        .git
+        .status(ExecutionRoot::main(plain_ws.id))
+        .await
+        .unwrap();
     assert!(!plain_git.summary.available);
     assert_eq!(
         plain_git.summary.reason,
         Some(GitUnavailableReason::NotRepository)
     );
-    let repo_git = services.git.status(git_ws.id).await.unwrap();
+    let repo_git = services
+        .git
+        .status(ExecutionRoot::main(git_ws.id))
+        .await
+        .unwrap();
     assert!(repo_git.summary.available);
 
     // Both workspaces produce identical visible root listings (hiding `.git`, `escape_outside`, `dangling_link`).
     let plain_listing = services
         .workspace_files
-        .list_directory(plain_ws.id, None)
+        .list_directory(ExecutionRoot::main(plain_ws.id), None)
         .await
         .unwrap();
     let git_listing = services
         .workspace_files
-        .list_directory(git_ws.id, None)
+        .list_directory(ExecutionRoot::main(git_ws.id), None)
         .await
         .unwrap();
     let plain_names: Vec<&str> = plain_listing
@@ -696,12 +728,12 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
     // Both workspaces produce identical read-only file previews (ignoring independent file creation timestamps).
     let mut plain_preview = services
         .workspace_files
-        .read_file_preview(plain_ws.id, "src/app.rs".into())
+        .read_file_preview(ExecutionRoot::main(plain_ws.id), "src/app.rs".into())
         .await
         .unwrap();
     let mut git_preview = services
         .workspace_files
-        .read_file_preview(git_ws.id, "src/app.rs".into())
+        .read_file_preview(ExecutionRoot::main(git_ws.id), "src/app.rs".into())
         .await
         .unwrap();
     if let (
@@ -767,7 +799,7 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
                 matches!(
                     services
                         .workspace_files
-                        .list_directory(ws_id, Some(bad.into()))
+                        .list_directory(ExecutionRoot::main(ws_id), Some(bad.into()))
                         .await,
                     Err(RuntimeError::WorkspaceFile(
                         pamu_agent_runtime::WorkspaceFileError::InvalidPath
@@ -779,7 +811,7 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
                 matches!(
                     services
                         .workspace_files
-                        .read_file_preview(ws_id, bad.into())
+                        .read_file_preview(ExecutionRoot::main(ws_id), bad.into())
                         .await,
                     Err(RuntimeError::WorkspaceFile(
                         pamu_agent_runtime::WorkspaceFileError::InvalidPath
@@ -791,7 +823,7 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
                 matches!(
                     services
                         .workspace_files
-                        .resolve_entry_path(ws_id, bad.into())
+                        .resolve_entry_path(ExecutionRoot::main(ws_id), bad.into())
                         .await,
                     Err(RuntimeError::WorkspaceFile(
                         pamu_agent_runtime::WorkspaceFileError::InvalidPath
@@ -803,7 +835,10 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
                 matches!(
                     services
                         .workspace_files
-                        .watch_directories(Some(ws_id), vec![bad.into()])
+                        .watch_execution_root_directories(
+                            Some(ExecutionRoot::main(ws_id)),
+                            vec![bad.into()]
+                        )
                         .await,
                     Err(RuntimeError::WorkspaceFile(
                         pamu_agent_runtime::WorkspaceFileError::InvalidPath
@@ -817,14 +852,14 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
         assert!(
             services
                 .workspace_files
-                .read_file_preview(ws_id, "dangling_link/file.txt".into())
+                .read_file_preview(ExecutionRoot::main(ws_id), "dangling_link/file.txt".into())
                 .await
                 .is_err()
         );
         assert!(
             services
                 .workspace_files
-                .resolve_entry_path(ws_id, "dangling_link".into())
+                .resolve_entry_path(ExecutionRoot::main(ws_id), "dangling_link".into())
                 .await
                 .is_err()
         );
@@ -846,7 +881,11 @@ async fn plain_and_git_workspaces_share_browsing_and_enforce_full_path_boundary_
             matches!(
                 services
                     .git
-                    .diff(git_ws.id, bad.into(), GitDiffScope::Unstaged)
+                    .diff(
+                        ExecutionRoot::main(git_ws.id),
+                        bad.into(),
+                        GitDiffScope::Unstaged
+                    )
                     .await,
                 Err(RuntimeError::Git(
                     pamu_agent_runtime::GitError::InvalidPath(_)
@@ -883,7 +922,10 @@ async fn mixed_staged_and_unstaged_commit_scopes_keep_unselected_changes_untouch
     fs::write(repo_dir.path().join("b.txt"), "b-staged-v1\n").unwrap();
     services
         .git
-        .stage_files(ws.id, vec!["a.txt".into(), "b.txt".into()])
+        .stage_files(
+            ExecutionRoot::main(ws.id),
+            vec!["a.txt".into(), "b.txt".into()],
+        )
         .await
         .unwrap();
     fs::write(repo_dir.path().join("a.txt"), "a-unstaged-v2\n").unwrap();
@@ -912,7 +954,11 @@ async fn mixed_staged_and_unstaged_commit_scopes_keep_unselected_changes_untouch
         "a-staged-v1\n"
     );
 
-    let status1 = services.git.status(ws.id).await.unwrap();
+    let status1 = services
+        .git
+        .status(ExecutionRoot::main(ws.id))
+        .await
+        .unwrap();
     assert_eq!(
         status1
             .staged
@@ -960,7 +1006,11 @@ async fn mixed_staged_and_unstaged_commit_scopes_keep_unselected_changes_untouch
     assert!(stat3.contains("d.txt"));
     assert!(!stat3.contains("a.txt"));
 
-    let final_status = services.git.status(ws.id).await.unwrap();
+    let final_status = services
+        .git
+        .status(ExecutionRoot::main(ws.id))
+        .await
+        .unwrap();
     assert!(final_status.staged.is_empty());
     assert_eq!(
         final_status
@@ -994,7 +1044,11 @@ async fn external_git_switch_emits_debounced_metadata_watcher_event() {
         .unwrap();
 
     let mut events = services.git.subscribe_changed();
-    services.git.watch_workspace(Some(ws.id)).await.unwrap();
+    services
+        .git
+        .watch_execution_root(Some(ExecutionRoot::main(ws.id)))
+        .await
+        .unwrap();
     tokio::time::sleep(Duration::from_millis(120)).await;
 
     run_git(repo_dir.path(), &["switch", "-c", "feat/external-sync"]);
@@ -1020,7 +1074,7 @@ async fn external_git_switch_emits_debounced_metadata_watcher_event() {
     let live = workspaces.iter().find(|item| item.id == ws.id).unwrap();
     assert_eq!(live.git_branch.as_deref(), Some("feat/external-sync"));
 
-    services.git.watch_workspace(None).await.unwrap();
+    services.git.watch_execution_root(None).await.unwrap();
 }
 
 /// Verifies active Agent `Write Lease` rejects all 5 Git writes while permitting all file & Git reads,
@@ -1087,13 +1141,13 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
     // All read-only file & Git operations MUST remain permitted during active Write Lease.
     let listing = services
         .workspace_files
-        .list_directory(ws.id, None)
+        .list_directory(ExecutionRoot::main(ws.id), None)
         .await
         .unwrap();
     assert!(listing.entries.iter().any(|e| e.name == "tracked.rs"));
     let preview = services
         .workspace_files
-        .read_file_preview(ws.id, "tracked.rs".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "tracked.rs".into())
         .await
         .unwrap();
     assert!(matches!(preview, WorkspaceFilePreview::Text { .. }));
@@ -1108,23 +1162,35 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
         .await
         .unwrap();
     assert_eq!(search.entries.len(), 1);
-    let status = services.git.status(ws.id).await.unwrap();
+    let status = services
+        .git
+        .status(ExecutionRoot::main(ws.id))
+        .await
+        .unwrap();
     assert!(status.summary.available);
     assert!(status.summary.write_lease_busy);
     let diff = services
         .git
-        .diff(ws.id, "tracked.rs".into(), GitDiffScope::Unstaged)
+        .diff(
+            ExecutionRoot::main(ws.id),
+            "tracked.rs".into(),
+            GitDiffScope::Unstaged,
+        )
         .await
         .unwrap();
     assert!(diff.patch.contains("+pub fn v() -> u8 { 2 }"));
-    let branches = services.git.list_branches(ws.id).await.unwrap();
+    let branches = services
+        .git
+        .list_branches(ExecutionRoot::main(ws.id))
+        .await
+        .unwrap();
     assert!(branches.available);
 
     // All 5 Git write operations MUST be rejected immediately with `GitWriteLeaseBusy`.
     assert!(matches!(
         services
             .git
-            .stage_files(ws.id, vec!["tracked.rs".into()])
+            .stage_files(ExecutionRoot::main(ws.id), vec!["tracked.rs".into()])
             .await,
         Err(RuntimeError::Git(
             pamu_agent_runtime::GitError::WriteLeaseBusy
@@ -1133,7 +1199,7 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
     assert!(matches!(
         services
             .git
-            .unstage_files(ws.id, vec!["tracked.rs".into()])
+            .unstage_files(ExecutionRoot::main(ws.id), vec!["tracked.rs".into()])
             .await,
         Err(RuntimeError::Git(
             pamu_agent_runtime::GitError::WriteLeaseBusy
@@ -1155,7 +1221,10 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
         ))
     ));
     assert!(matches!(
-        services.git.switch_branch(ws.id, "main".into()).await,
+        services
+            .git
+            .switch_branch(ExecutionRoot::main(ws.id), "main".into())
+            .await,
         Err(RuntimeError::Git(
             pamu_agent_runtime::GitError::WriteLeaseBusy
         ))
@@ -1163,7 +1232,7 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
     assert!(matches!(
         services
             .git
-            .create_branch(ws.id, "blocked-branch".into(), None)
+            .create_branch(ExecutionRoot::main(ws.id), "blocked-branch".into(), None)
             .await,
         Err(RuntimeError::Git(
             pamu_agent_runtime::GitError::WriteLeaseBusy
@@ -1178,7 +1247,7 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
     );
     let staged = services
         .git
-        .stage_files(ws.id, vec!["tracked.rs".into()])
+        .stage_files(ExecutionRoot::main(ws.id), vec!["tracked.rs".into()])
         .await
         .unwrap();
     assert_eq!(staged.staged.len(), 1);
@@ -1199,7 +1268,11 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
         .await
         .unwrap();
 
-    let unavailable_status = no_git_services.git.status(no_git_ws.id).await.unwrap();
+    let unavailable_status = no_git_services
+        .git
+        .status(ExecutionRoot::main(no_git_ws.id))
+        .await
+        .unwrap();
     assert!(!unavailable_status.summary.available);
     assert_eq!(
         unavailable_status.summary.reason,
@@ -1207,7 +1280,7 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
     );
     let unavailable_branches = no_git_services
         .git
-        .list_branches(no_git_ws.id)
+        .list_branches(ExecutionRoot::main(no_git_ws.id))
         .await
         .unwrap();
     assert!(!unavailable_branches.available);
@@ -1219,7 +1292,7 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
     // File browsing, search, and read-only preview remain completely intact without `git`.
     let browse = no_git_services
         .workspace_files
-        .list_directory(no_git_ws.id, None)
+        .list_directory(ExecutionRoot::main(no_git_ws.id), None)
         .await
         .unwrap();
     assert!(browse.entries.iter().any(|e| e.name == "tracked.rs"));
@@ -1236,7 +1309,7 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
     assert_eq!(search_no_git.entries.len(), 1);
     let preview_no_git = no_git_services
         .workspace_files
-        .read_file_preview(no_git_ws.id, "tracked.rs".into())
+        .read_file_preview(ExecutionRoot::main(no_git_ws.id), "tracked.rs".into())
         .await
         .unwrap();
     assert!(matches!(preview_no_git, WorkspaceFilePreview::Text { .. }));

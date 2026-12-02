@@ -2,7 +2,7 @@
 
 ## 当前实现
 
-`core/` 为平级 Rust 核心包容器：`core/provider-api/`（`pamu-provider-api`）定义统一的 `ProviderAdapter` 与 `ProviderInstanceResolver` 契约并保持零上游依赖；`core/runtime/`（`pamu-agent-runtime`）持有工作区、线程、轮次、附件、写租约、工作区文件、本地 Git、受管 Worktree（`ManagedWorktreeService`）、集成终端、诊断包与 SQLite（当前 schema `user_version = 7`，`threads` 表直接定义可空 `worktree_path` 与 `worktree_branch` 及归一化路径索引，不建独立 `managed_worktrees` 登记表，详见 [ADR 0011](../adr/0011-managed-worktree-isolation-and-execution-root.md)）；`core/adapters/registry/`（`pamu-adapters`）的 `catalog.rs` 收敛为 **6 个已注册驱动**：**5 家内置精装 Provider**（`claude`、`codex`、`antigravity`、`opencode`、`pi`）与 **1 个通用 ACP 入口**（`acp`），已彻底移除旧的 17 家硬编码 ACP 静态厂商声明。
+`core/` 为平级 Rust 核心包容器：`core/provider-api/`（`pamu-provider-api`）定义统一的 `ProviderAdapter` 与 `ProviderInstanceResolver` 契约并保持零上游依赖；`core/runtime/`（`pamu-agent-runtime`）持有工作区、线程、轮次、附件、写租约、工作区文件、本地 Git、受管 Worktree（`ManagedWorktreeService`）、集成终端、诊断包与 SQLite（当前 schema `user_version = 6`，`threads` 表直接定义可空 `worktree_path` 与 `worktree_branch` 及归一化路径索引，不建独立 `managed_worktrees` 登记表，详见 [ADR 0011](../adr/0011-managed-worktree-isolation-and-execution-root.md)）；`core/adapters/registry/`（`pamu-adapters`）的 `catalog.rs` 收敛为 **6 个已注册驱动**：**5 家内置精装 Provider**（`claude`、`codex`、`antigravity`、`opencode`、`pi`）与 **1 个通用 ACP 入口**（`acp`），已彻底移除旧的 17 家硬编码 ACP 静态厂商声明。
 
 桌面宿主（`apps/desktop/src-tauri`）维护：
 
@@ -10,7 +10,7 @@
 - **串行一键安装与原地升级引擎**：`providers/installer/` 维护全局单写 FIFO 队列，以 150 ms 节流经 `pamu://provider-install-progress` 推送阶段与清洗后日志（单行上限 200 字符、总滚动缓冲上限 64 KiB、单次超时预算 20 分钟），取消或退出时回收整棵子进程树；支持 5 类高把握原地升级（CLI 自带更新命令、`npm`/`pnpm`/`bun` 全局与 macOS Homebrew，npm/pnpm 前置校验 `engines.node`），遇到 Nix、WinGet、Chocolatey、MacPorts 或只读外部路径时诚实返回手动更新命令，绝不重复装出冲突副本。
 - **Antigravity 登录控制面**：`providers/antigravity_auth.rs` 桥接应用内 OAuth 登录/取消/登出与显式模型目录刷新，经 `pamu://antigravity-auth-event` 推送经严格校验的 Google OAuth 链接与状态。
 
-轮次骨架（文本累积与对账、有界 32 KiB 思考追踪与 64 KiB 工具输出对账、待决交互登记、`TurnStarted` 单次语义、终态唯一规则、有界 256 帧 `NdjsonChannel` 交错通知缓冲、内联附件准备与进程树回收）由 `core/adapters/support/` 提供，跨 crate 基础原语与事件顺序契约定义于 `core/provider-api/`。`AgentRuntime` 始终通过非可选 `ProviderInstanceResolver` 解析实例上下文（独立测试/默认入口自动装配 `DefaultProviderInstanceResolver`，全部解析均在全局状态锁外执行）。跨语言 DTO 与常量由 `ts-rs` 从 `core/provider-api/` 与 `core/runtime/` 单源生成至 `packages/contracts/`（`@pamu/contracts`），前端经 `apps/desktop/ui/agent/` 唯一入口消费（[桌面 UI 层架构](ui-layer.md)）。SQLite `threads` 表（v7）持久化 `instance_id`、显示名/色标快照、脱敏连接快照以及可空 `worktree_path` / `worktree_branch`（`relocate_workspace` 仅更新 `worktree_path IS NULL` 的主目录线程，绝不误改 Worktree 线程路径），确保实例删除或 Worktree 移除后历史线程仍可只读回看与导出；重启时未结束轮次统一结算为 `interrupted`。
+轮次骨架（文本累积与对账、有界 32 KiB 思考追踪与 64 KiB 工具输出对账、待决交互登记、`TurnStarted` 单次语义、终态唯一规则、有界 256 帧 `NdjsonChannel` 交错通知缓冲、内联附件准备与进程树回收）由 `core/adapters/support/` 提供，跨 crate 基础原语与事件顺序契约定义于 `core/provider-api/`。`AgentRuntime` 始终通过非可选 `ProviderInstanceResolver` 解析实例上下文（独立测试/默认入口自动装配 `DefaultProviderInstanceResolver`，全部解析均在全局状态锁外执行）。跨语言 DTO 与常量由 `ts-rs` 从 `core/provider-api/` 与 `core/runtime/` 单源生成至 `packages/contracts/`（`@pamu/contracts`），前端经 `apps/desktop/ui/agent/` 唯一入口消费（[桌面 UI 层架构](ui-layer.md)）。SQLite `threads` 表（v6）持久化 `instance_id`、显示名/色标快照、脱敏连接快照以及可空 `worktree_path` / `worktree_branch`（`relocate_workspace` 仅更新 `worktree_path IS NULL` 的主目录线程，绝不误改 Worktree 线程路径），确保实例删除或 Worktree 移除后历史线程仍可只读回看与导出；重启时未结束轮次统一结算为 `interrupted`。
 
 ## Provider 接入设计
 
