@@ -2,13 +2,14 @@
  * Centralized host mounting all shell-level modal dialogs (About, Updater, Diagnostics, Exit,
  * Unsaved Changes, Thread Search, Git Workflow, and banner-triggered Thread Delete confirmation).
  */
-import type { Thread } from "@pamu/contracts";
+import type { DeleteThreadOptions, Thread } from "@pamu/contracts";
 import { useCallback } from "react";
 import { previewThreadDelete } from "@/agent/client";
 import { GitWorkflowHost } from "@/features/git";
 import { UpdateStatusDialog } from "@/features/updater";
 import { UnsavedChangesDialog } from "@/features/workspace-pane";
 import { deleteWorkspaceThread } from "@/features/workspaces";
+import { ManagedWorktreesDialog } from "@/features/worktrees/manage";
 import { DiagnosticBundleDialog } from "./diagnostics";
 import { ExitConfirmDialog } from "./lifecycle";
 import { ThreadDeleteDialog, ThreadSearchDialog } from "./sidebar";
@@ -25,8 +26,8 @@ export function ShellDialogsHost({
   onCloseBannerDelete,
 }: ShellDialogsHostProps) {
   const handleConfirmBannerDelete = useCallback(
-    async (thread: Thread): Promise<boolean> => {
-      const result = await deleteWorkspaceThread(thread);
+    async (thread: Thread, options?: DeleteThreadOptions): Promise<boolean> => {
+      const result = await deleteWorkspaceThread(thread, { options });
       return result !== null;
     },
     [],
@@ -41,6 +42,7 @@ export function ShellDialogsHost({
       <UnsavedChangesDialog />
       <ThreadSearchDialog />
       <GitWorkflowHost />
+      <ManagedWorktreesDialog />
       <ThreadDeleteDialog
         thread={pendingBannerDelete}
         onInspectImpact={previewThreadDelete}

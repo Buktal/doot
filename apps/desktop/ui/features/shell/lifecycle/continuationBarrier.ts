@@ -103,6 +103,7 @@ export interface ExitContinuationSummaryInput {
   activeTurns?: readonly unknown[] | number;
   pendingInteractions?: readonly unknown[] | number;
   pendingApprovals?: number;
+  activeWorktreeCreations?: readonly unknown[] | number;
   unsavedFiles?: readonly unknown[] | number;
   summary?: RuntimeExitSummary | null;
 }
@@ -148,8 +149,10 @@ export function classifyExitContinuationMode(
     countSummaryField(input.activeTurns) > 0 ||
     countSummaryField(input.pendingInteractions) > 0 ||
     (input.pendingApprovals ?? 0) > 0 ||
+    countSummaryField(input.activeWorktreeCreations) > 0 ||
     (input.summary?.activeTurns.length ?? 0) > 0 ||
-    (input.summary?.pendingInteractions.length ?? 0) > 0;
+    (input.summary?.pendingInteractions.length ?? 0) > 0 ||
+    (input.summary?.activeWorktreeCreations?.length ?? 0) > 0;
 
   if (hasUnsaved && hasActiveWork) return "combined";
   if (hasUnsaved) return "unsaved_only";

@@ -22,6 +22,7 @@ import {
   ARCHIVED_THREADS_QUERY_KEY,
   THREADS_QUERY_KEY,
 } from "@/features/workspaces";
+import { useManagedWorktreesDialogStore } from "@/features/worktrees/manage";
 import { applyLanguagePreference, extractErrorMessage } from "@/i18n";
 import { appShortcutRegistry, type ShortcutRegistry } from "@/lib/shortcuts";
 import {
@@ -114,6 +115,10 @@ export function registerShellModalPredicates(): () => void {
         (git.switchAssistStep !== null && git.switchAssistContext !== null)
       );
     }),
+    registerModalPredicate(
+      "managed-worktrees-dialog",
+      () => useManagedWorktreesDialogStore.getState().open,
+    ),
   ];
   return () => {
     for (const dispose of disposers) dispose();

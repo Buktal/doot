@@ -4,7 +4,11 @@
  * read-only thread opening, single/group restore, and impact-confirmed single/batch permanent deletion.
  */
 
-import type { ArchivedThreadSort, Thread } from "@pamu/contracts";
+import type {
+  ArchivedThreadSort,
+  DeleteThreadOptions,
+  Thread,
+} from "@pamu/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, Search, Trash2, X } from "lucide-react";
 import {
@@ -181,8 +185,8 @@ export function ArchiveManagementSection({
 
   // Executes confirmed permanent deletion of one archived thread.
   const handleConfirmSingleDelete = useCallback(
-    async (thread: Thread): Promise<boolean> => {
-      const result = await deleteWorkspaceThread(thread);
+    async (thread: Thread, options?: DeleteThreadOptions): Promise<boolean> => {
+      const result = await deleteWorkspaceThread(thread, { options });
       return result !== null;
     },
     [],

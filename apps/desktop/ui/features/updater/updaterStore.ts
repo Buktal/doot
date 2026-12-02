@@ -240,6 +240,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
               activeTurns: [],
               pendingInteractions: [],
               unsavedFiles: localUnsaved,
+              activeWorktreeCreations: [],
             };
             const localOutcome: DesktopUpdateInstallOutcome = {
               kind: "needs_confirmation",

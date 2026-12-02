@@ -7,6 +7,7 @@
 
 import type {
   BatchDeleteThreadsResult,
+  DeleteThreadOptions,
   DeleteThreadResult,
   PermissionMode,
   ProviderSettings,
@@ -39,6 +40,7 @@ import {
   type UnsavedGuardStoreState,
   useUnsavedGuardStore,
 } from "@/features/workspace-pane/unsaved-guard";
+import { buildExecutionRootKey } from "@/lib/executionRoot";
 import { appQueryClient } from "@/lib/queryClient";
 import {
   type NoticeErrorKey,
@@ -365,14 +367,25 @@ export async function restoreWorkspaceThread(
   });
 }
 
-// Permanently deletes a local thread, cleans up renderer caches, selects the next active fallback, and refreshes quota.
+// Permanently deletes a local thread, optionally removes its exclusive managed worktree, cleans up caches, and refreshes quota.
 export async function deleteWorkspaceThread(
   thread: Thread,
-  deps?: WorkspaceCommandDeps,
+  deps?: WorkspaceCommandDeps & { options?: DeleteThreadOptions },
 ): Promise<DeleteThreadResult | null> {
   const queryClient = resolveQueryClient(deps);
   return runWorkspaceCommand("errors.deleteThreadFailed", async () => {
-    const result = await deleteThread(thread.id);
+    const result = await deleteThread(thread.id, deps?.options);
+    if (
+      result.worktreeRemoval?.status === "removed" &&
+      thread.workspaceId &&
+      thread.worktreePath
+    ) {
+      useWorkspaceFileEditorStore
+        .getState()
+        .closeExecutionRootTabs(
+          buildExecutionRootKey(thread.workspaceId, thread.worktreePath),
+        );
+    }
     await purgeThreadAndSelectFallback(thread, queryClient);
     await invalidateWorkspaceThreadQueries(queryClient, true);
     return result;
