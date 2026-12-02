@@ -5,7 +5,6 @@
  * Keeps `App.tsx` strictly focused on layout composition and view mounting.
  */
 
-import type { Workspace } from "@pamu/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { threadProjectionStore } from "@/agent/projection";
@@ -13,7 +12,10 @@ import { requestAppExit, subscribeMenuActions } from "@/agent/shell";
 import { notifyMainWindowReady } from "@/agent/startup";
 import { gitWorkflowStore } from "@/features/git";
 import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage";
-import { useTerminalStore } from "@/features/terminal/terminalStore";
+import {
+  type TerminalExecutionRootRef,
+  useTerminalStore,
+} from "@/features/terminal/terminalStore";
 import { useUpdaterStore } from "@/features/updater/updaterStore";
 import { useUnsavedGuardStore } from "@/features/workspace-pane/unsaved-guard";
 import {
@@ -37,7 +39,7 @@ import { useLifecycleStore } from "./lifecycleStore";
 export interface RegisterGlobalShellShortcutsParams {
   registry?: ShortcutRegistry;
   canShowTerminal: () => boolean;
-  getActiveWorkspace: () => Workspace | null;
+  getActiveExecutionRoot: () => TerminalExecutionRootRef | null;
   onRequestExit?: () => Promise<void>;
 }
 
@@ -65,7 +67,7 @@ export function registerGlobalShellShortcuts(
       if (!params.canShowTerminal()) return false;
       void useTerminalStore
         .getState()
-        .toggleDrawerForWorkspace(params.getActiveWorkspace());
+        .toggleDrawerForRoot(params.getActiveExecutionRoot());
     }),
     registry.register("open-settings", () => {
       useNavigationStore.getState().setActiveView("settings");
@@ -159,12 +161,12 @@ export function subscribeSettingsLanguageSync(): () => void {
 
 // Mounts startup hydration, host subscriptions, query invalidation, modal predicates, and the single shortcut listener.
 export function useShellRuntime(params: {
-  activeWorkspace: Workspace | null;
+  activeExecutionRoot: TerminalExecutionRootRef | null;
   canShowTerminal: boolean;
 }): void {
   const queryClient = useQueryClient();
-  const activeWorkspaceRef = useRef(params.activeWorkspace);
-  activeWorkspaceRef.current = params.activeWorkspace;
+  const activeExecutionRootRef = useRef(params.activeExecutionRoot);
+  activeExecutionRootRef.current = params.activeExecutionRoot;
   const canShowTerminalRef = useRef(params.canShowTerminal);
   canShowTerminalRef.current = params.canShowTerminal;
 
@@ -201,7 +203,7 @@ export function useShellRuntime(params: {
     const stopModalPredicates = registerShellModalPredicates();
     const stopShortcuts = registerGlobalShellShortcuts({
       canShowTerminal: () => canShowTerminalRef.current,
-      getActiveWorkspace: () => activeWorkspaceRef.current,
+      getActiveExecutionRoot: () => activeExecutionRootRef.current,
     });
     const stopWindowKeydown = appShortcutRegistry.attachWindowListener(() => ({
       platform: useSettingsStore.getState().hostInfo.platform,

@@ -19,6 +19,7 @@ import {
   type TranslationKey,
   type TranslationParams,
 } from "@/i18n";
+import type { ExecutionRootTarget } from "@/lib/executionRoot";
 import { utf8ByteLength } from "@/lib/utils";
 import {
   classifyWorkspaceFilePreview,
@@ -27,11 +28,11 @@ import {
 } from "../file-preview/filePreviewModel";
 import type { SaveQueueOptions } from "./fileSaveQueue";
 
-/** Hard upper bound on simultaneously open file tabs per workspace (Spec #71). */
-export const MAX_OPEN_FILE_TABS_PER_WORKSPACE = 16;
+/** Hard upper bound on simultaneously open file tabs per execution root (ADR 0011). */
+export const MAX_OPEN_FILE_TABS_PER_EXECUTION_ROOT = 16;
 
-/** Hard upper bound on combined UTF-8 dirty edit buffer bytes per workspace (16 MiB, Spec #71). */
-export const MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE = 16 * 1024 * 1024;
+/** Hard upper bound on combined UTF-8 dirty edit buffer bytes per execution root (16 MiB, ADR 0011). */
+export const MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_EXECUTION_ROOT = 16 * 1024 * 1024;
 
 export type FileTabMode = "preview" | "edit";
 
@@ -274,8 +275,13 @@ export function withTabEditState(
 }
 
 export interface WorkspaceFileEditorSlice {
+  rootKey: string;
+  workspaceId: string;
+  worktreePath: string | null;
+  executionRootKey: string;
   workspaceName: string | null;
   workspacePath: string | null;
+  executionPath: string | null;
   tabs: WorkspaceFileTabState[];
   activeTabPath: string | null;
   notice: FileEditorNotice | null;
@@ -285,6 +291,7 @@ export interface WorkspaceFileEditorTransport {
   readWorkspaceFilePreview(params: {
     workspaceId: string;
     relativePath: string;
+    worktreePath?: string | null;
   }): Promise<WorkspaceFilePreview>;
   writeWorkspaceFile(
     request: WriteWorkspaceFileRequest,
@@ -293,9 +300,19 @@ export interface WorkspaceFileEditorTransport {
 
 export interface OpenFileTabParams {
   workspaceId: string;
+  worktreePath?: string | null;
+  rootKey?: string;
+  executionRootKey?: string;
   workspaceName?: string | null;
   workspacePath?: string | null;
+  executionPath?: string | null;
   relativePath: string;
+}
+
+/** Optional filter targeting one execution root, all roots of a workspace, or all workspaces. */
+export interface EditorDirtyScope {
+  workspaceId?: string;
+  rootKey?: string;
 }
 
 export type OpenFileTabOutcome =
@@ -326,106 +343,113 @@ export type SaveFileTabOutcome =
   | { kind: "error"; error: FileSaveErrorInfo }
   | { kind: "noop" };
 
+export interface FailedEditorSaveTarget {
+  workspaceId: string;
+  worktreePath: string | null;
+  rootKey: string;
+  executionRootKey: string;
+  relativePath: string;
+}
+
 export type SaveAllDirtyTabsOutcome =
   | { ok: true; savedCount: number }
   | {
       ok: false;
       savedCount: number;
-      failedTab: { workspaceId: string; relativePath: string };
+      failedTab: FailedEditorSaveTarget;
       outcome: Exclude<SaveFileTabOutcome, { kind: "saved" | "noop" }>;
     };
 
 export interface WorkspaceFileEditorStoreState {
   fileTreeCollapsed: boolean;
-  byWorkspace: Record<string, WorkspaceFileEditorSlice>;
+  byRoot: Record<string, WorkspaceFileEditorSlice>;
   toggleFileTreeCollapsed: () => void;
   setFileTreeCollapsed: (collapsed: boolean) => void;
-  setWorkspaceMetadata: (
-    workspaceId: string,
-    meta: { name?: string | null; path?: string | null },
-  ) => void;
+  setExecutionRootMetadata: (root: ExecutionRootTarget) => void;
   openFileTab: (params: OpenFileTabParams) => Promise<OpenFileTabOutcome>;
-  selectTab: (workspaceId: string, relativePath: string) => void;
-  closeTab: (workspaceId: string, relativePath: string) => void;
+  selectTab: (rootKey: string, relativePath: string) => void;
+  closeTab: (rootKey: string, relativePath: string) => void;
+  closeExecutionRootTabs: (rootKey: string) => void;
   closeWorkspaceTabs: (workspaceId: string) => void;
   setTabViewMode: (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
     viewMode: PreviewViewMode,
   ) => void;
-  toggleTabWrapLines: (workspaceId: string, relativePath: string) => void;
+  toggleTabWrapLines: (rootKey: string, relativePath: string) => void;
   enterEditMode: (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
   ) => EnterEditModeOutcome;
   updateDraftContent: (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
     content: string,
   ) => boolean;
   saveTab: (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
     options?: SaveQueueOptions,
   ) => Promise<SaveFileTabOutcome>;
-  discardTabChanges: (
-    workspaceId: string,
-    relativePath: string,
-  ) => Promise<void>;
+  discardTabChanges: (rootKey: string, relativePath: string) => Promise<void>;
   exitEditMode: (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
     options?: { discardDirty?: boolean },
   ) => ExitEditModeOutcome;
-  dismissSaveError: (workspaceId: string, relativePath: string) => void;
-  dismissNotice: (workspaceId: string) => void;
+  dismissSaveError: (rootKey: string, relativePath: string) => void;
+  dismissNotice: (rootKey: string) => void;
   refreshTabFromDisk: (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
     options?: { silent?: boolean },
   ) => Promise<void>;
-  recheckWorkspaceTabsFromDisk: (
-    workspaceId: string,
+  recheckExecutionRootTabsFromDisk: (
+    rootKey: string,
     filterPaths?: readonly string[],
   ) => Promise<void>;
   applyExternalConflict: (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
     conflict: Omit<FileTabConflictState, "detectedAt" | "showingDiff">,
   ) => void;
   applyExternalPathChange: (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
     reason: WorkspaceFilePathChangeReason,
   ) => void;
   setTabShowingConflictDiff: (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
     showingDiff: boolean,
   ) => void;
   adoptDiskVersion: (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
     preview: WorkspaceFilePreview,
   ) => void;
   resolveConflictWithDisk: (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
   ) => Promise<void>;
   overwriteConflictWithDraft: (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
   ) => Promise<SaveFileTabOutcome>;
   recreateMissingFileFromDraft: (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
   ) => Promise<SaveFileTabOutcome>;
-  saveAllDirtyTabs: (workspaceId?: string) => Promise<SaveAllDirtyTabsOutcome>;
-  discardAllDirtyTabs: (workspaceId?: string) => void;
-  getDirtyPathsForWorkspace: (workspaceId: string) => string[];
-  getOpenAndDirtyPaths: (workspaceId: string) => string[];
-  getTotalDirtyBytesForWorkspace: (workspaceId: string) => number;
-  getUnsavedFileSummaries: (workspaceId?: string) => UnsavedFileBufferSummary[];
+  saveAllDirtyTabs: (
+    scope?: EditorDirtyScope,
+  ) => Promise<SaveAllDirtyTabsOutcome>;
+  discardAllDirtyTabs: (scope?: EditorDirtyScope) => void;
+  getDirtyPathsForRoot: (rootKey: string) => string[];
+  getOpenAndDirtyPathsForRoot: (rootKey: string) => string[];
+  getTotalDirtyBytesForRoot: (rootKey: string) => number;
+  getUnsavedFileSummaries: (
+    scope?: EditorDirtyScope,
+  ) => UnsavedFileBufferSummary[];
   resetForTests: () => void;
 }
 

@@ -80,6 +80,8 @@ export interface SubmitComposerTurnParams {
   canSubmit: boolean;
   guard: TurnSubmitGuard;
   workspacePath: string | null;
+  workspaceId?: string | null;
+  worktreePath?: string | null;
   execution: TurnExecutionSettings;
   readSnapshot: () => ComposerSubmissionSnapshot;
   readReadyAttachments: () => TurnAttachmentMeta[];
@@ -240,6 +242,8 @@ async function validateSubmissionReferences(
   if (references.length === 0) return { ok: true, references: [] };
   const validation = await transport.validateReferences({
     workspacePath: params.workspacePath,
+    workspaceId: params.workspaceId ?? null,
+    worktreePath: params.worktreePath ?? null,
     references,
     applyValidations: params.applyReferenceValidations,
   });

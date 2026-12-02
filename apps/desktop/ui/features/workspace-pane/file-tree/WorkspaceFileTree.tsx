@@ -4,7 +4,7 @@
  * `<ContextMenu>` actions (copy relative/absolute path, reveal, external open, insert `@` mention).
  */
 
-import type { Workspace, WorkspaceDirectoryEntry } from "@pamu/contracts";
+import type { WorkspaceDirectoryEntry } from "@pamu/contracts";
 import {
   AlertCircle,
   AtSign,
@@ -55,7 +55,7 @@ const INDENT_PX = 14;
 const BASE_PADDING_PX = 8;
 
 export interface WorkspaceFileTreeProps {
-  workspace: Workspace;
+  workspaceName: string;
   nodes: WorkspaceFileTreeNode[];
   expandedDirs: ReadonlySet<string>;
   selectedPath: string | null;
@@ -90,7 +90,7 @@ function gitStatusBadgeLetter(status?: GitFileStatusKind): string | null {
 
 // Virtualized ARIA tree rendering lazy-loaded workspace folders and files with context menus.
 export function WorkspaceFileTree({
-  workspace,
+  workspaceName,
   nodes,
   expandedDirs,
   selectedPath,
@@ -448,7 +448,7 @@ export function WorkspaceFileTree({
       >
         <Tree
           ref={treeRef}
-          aria-label={t("files.treeAriaLabel", { name: workspace.name })}
+          aria-label={t("files.treeAriaLabel", { name: workspaceName })}
           data-testid="workspace-file-tree"
           selectionMode="single"
           selectedKeys={selectedKeys}

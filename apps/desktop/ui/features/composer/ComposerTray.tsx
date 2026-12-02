@@ -63,6 +63,8 @@ export interface ComposerTrayProps {
   editorKey: string;
   editorRef?: RefObject<ComposerEditorHandle | null>;
   workspacePath: string | null;
+  workspaceId?: string | null;
+  worktreePath?: string | null;
   workspaceAvailable: boolean;
   providerSettings: ProviderSettings;
   providerCapabilities?: ProviderCapabilities | null;
@@ -108,6 +110,8 @@ export function ComposerTray({
   editorKey,
   editorRef,
   workspacePath,
+  workspaceId = null,
+  worktreePath = null,
   workspaceAvailable,
   providerSettings,
   providerCapabilities = null,
@@ -214,6 +218,8 @@ export function ComposerTray({
         ref={editorRef}
         editorKey={editorKey}
         workspacePath={workspacePath}
+        workspaceId={workspaceId}
+        worktreePath={worktreePath}
         value={draft}
         richDraft={richDraft}
         placeholder={placeholder}

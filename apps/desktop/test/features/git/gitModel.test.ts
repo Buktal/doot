@@ -19,11 +19,12 @@ import {
   buildUnstagedChangeRows,
   classifyGitDiffView,
   getGitChangeBadgeMeta,
-  hasActiveMutatingTurnForWorkspace,
+  hasActiveMutatingTurnForExecutionRoot,
   isWriteLeaseBusyError,
   projectGitStatusByPath,
   splitChangePath,
 } from "@/features/git/gitModel";
+import { createExecutionRootTarget } from "@/lib/executionRoot";
 
 // Creates a minimal GitChangeEntry fixture for unit tests.
 function makeEntry(
@@ -459,6 +460,11 @@ describe("gitModel", () => {
       lastOpenedAt: 1,
     };
 
+    const root = createExecutionRootTarget({
+      workspaceId: workspace.id,
+      workspacePath: workspace.path,
+    });
+
     const readOnlyRunning = {
       t1: makeProjection({
         threadId: "t1",
@@ -468,7 +474,7 @@ describe("gitModel", () => {
         turnStatus: "running",
       }),
     };
-    expect(hasActiveMutatingTurnForWorkspace(readOnlyRunning, workspace)).toBe(
+    expect(hasActiveMutatingTurnForExecutionRoot(readOnlyRunning, root)).toBe(
       false,
     );
 
@@ -481,9 +487,9 @@ describe("gitModel", () => {
         turnStatus: "completed",
       }),
     };
-    expect(
-      hasActiveMutatingTurnForWorkspace(completedMutating, workspace),
-    ).toBe(false);
+    expect(hasActiveMutatingTurnForExecutionRoot(completedMutating, root)).toBe(
+      false,
+    );
 
     const activeMutating = {
       t3: makeProjection({
@@ -494,7 +500,7 @@ describe("gitModel", () => {
         turnStatus: "running",
       }),
     };
-    expect(hasActiveMutatingTurnForWorkspace(activeMutating, workspace)).toBe(
+    expect(hasActiveMutatingTurnForExecutionRoot(activeMutating, root)).toBe(
       true,
     );
 

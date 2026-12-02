@@ -5,7 +5,7 @@
  */
 
 import type { Thread, Workspace } from "@pamu/contracts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useThreadProjection } from "@/agent/projection";
 import { useWorkspaceGitSync } from "@/features/git";
 import {
@@ -26,6 +26,7 @@ import {
   useThreadsQuery,
   useWorkspacesQuery,
 } from "@/features/workspaces";
+import { deriveExecutionRootContext } from "@/lib/executionRoot";
 import {
   computeShellPaneVisibility,
   useLayoutStore,
@@ -114,7 +115,7 @@ export function useAppShellStage() {
   const sidePaneOpen = useLayoutStore((state) => state.sidePaneOpen);
   const terminalDrawerOpen = useTerminalStore((state) => state.drawerOpen);
   const toggleTerminalDrawer = useTerminalStore(
-    (state) => state.toggleDrawerForWorkspace,
+    (state) => state.toggleDrawerForRoot,
   );
   const updaterStatus = useUpdaterStore((state) => state.state.status);
   const threadSearchOpen = useThreadNavigationStore(
@@ -142,6 +143,12 @@ export function useAppShellStage() {
       terminalDrawerOpen,
     });
 
+  const projection = useProjectedStageThread(
+    activeView,
+    showOnboarding,
+    activeThread,
+  );
+
   const activeThreadWorkspace: Workspace | null = activeThread
     ? (workspaces.find(
         (ws) =>
@@ -154,31 +161,34 @@ export function useAppShellStage() {
     workspaces.find((ws) => ws.id === activeWorkspaceId) ??
     null;
 
-  const activeWorkspaceRef = useRef(activeSidePaneWorkspace);
-  activeWorkspaceRef.current = activeSidePaneWorkspace;
+  const activeExecutionRoot = useMemo(
+    () =>
+      deriveExecutionRootContext({
+        workspace: activeSidePaneWorkspace,
+        thread: projection.projectedActiveThread,
+      }),
+    [activeSidePaneWorkspace, projection.projectedActiveThread],
+  );
+
+  const activeExecutionRootRef = useRef(activeExecutionRoot);
+  activeExecutionRootRef.current = activeExecutionRoot;
   const canShowTerminalRef = useRef(canShowSidePane);
   canShowTerminalRef.current = canShowSidePane;
 
-  // Toggles the bottom integrated terminal drawer for the active workspace.
+  // Toggles the bottom integrated terminal drawer for the active execution root.
   const handleToggleTerminal = useCallback(() => {
     if (!canShowTerminalRef.current) return;
-    void toggleTerminalDrawer(activeWorkspaceRef.current);
+    void toggleTerminalDrawer(activeExecutionRootRef.current);
   }, [toggleTerminalDrawer]);
 
   useShellRuntime({
-    activeWorkspace: activeSidePaneWorkspace,
+    activeExecutionRoot,
     canShowTerminal: canShowSidePane,
   });
-  const { gitStatusByPath } = useWorkspaceGitSync(activeSidePaneWorkspace);
+  const { gitStatusByPath } = useWorkspaceGitSync(activeExecutionRoot);
   useStartupUpdateCheck({ hydrated, autoCheckUpdates, updaterStatus });
   useUnsavedBuffersHostSync();
-  useWorkspaceFileExternalSync(activeSidePaneWorkspace?.id ?? null);
-
-  const projection = useProjectedStageThread(
-    activeView,
-    showOnboarding,
-    activeThread,
-  );
+  useWorkspaceFileExternalSync(activeExecutionRoot);
 
   return {
     activeView,
@@ -192,6 +202,7 @@ export function useAppShellStage() {
     activeThread,
     activeThreadWorkspace,
     activeSidePaneWorkspace,
+    activeExecutionRoot,
     gitStatusByPath,
     threadSearchOpen,
     toggleThreadSearch,

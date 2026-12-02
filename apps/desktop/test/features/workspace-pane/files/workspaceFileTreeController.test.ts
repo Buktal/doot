@@ -15,6 +15,16 @@ import {
   createWorkspaceFileTreeController,
   type WorkspaceFileTreeTransport,
 } from "@/features/workspace-pane/file-tree/workspaceFileTreeController";
+import { buildExecutionRootKey } from "@/lib/executionRoot";
+
+// Builds a main-directory execution root descriptor for workspace file tree tests.
+function mainRoot(workspaceId: string) {
+  return {
+    workspaceId,
+    worktreePath: null,
+    rootKey: buildExecutionRootKey(workspaceId, null),
+  };
+}
 
 // Builds a deferred promise with explicit resolve/reject handles for race and cancellation tests.
 function createDeferred<T>() {
@@ -78,21 +88,23 @@ describe("workspaceFileTreeController — headless directory-loading state machi
 
     const controller = createWorkspaceFileTreeController({
       transport,
-      onRecheckWorkspaceTabs: (wsId) => {
-        rechecked.push(wsId);
+      onRecheckExecutionRootTabs: (rootKey) => {
+        rechecked.push(rootKey);
       },
     });
 
-    const bindWs1 = controller.getState().bindWorkspace("ws-1");
-    const staleChild = controller.getState().loadDirectory("ws-1", "src");
+    const root1 = mainRoot("ws-1");
+    const root2 = mainRoot("ws-2");
+    const bindWs1 = controller.getState().bindExecutionRoot(root1);
+    const staleChild = controller.getState().loadDirectory(root1, "src");
 
     // Switch to ws-2 before ws-1 resolves.
-    await controller.getState().bindWorkspace("ws-2");
+    await controller.getState().bindExecutionRoot(root2);
     expect(controller.getState().tree.workspaceId).toBe("ws-2");
     expect(controller.getState().tree.childrenByDir[""]?.[0]?.name).toBe(
       "README.md",
     );
-    expect(rechecked).toEqual(["ws-1", "ws-2"]);
+    expect(rechecked).toEqual([root1.rootKey, root2.rootKey]);
 
     // Late resolve and late rejection from ws-1 MUST be discarded completely.
     ws1Root.resolve(makeListing("", [makeEntry("stale.ts", "file")]));
@@ -125,14 +137,15 @@ describe("workspaceFileTreeController — headless directory-loading state machi
     };
 
     const controller = createWorkspaceFileTreeController({ transport });
-    await controller.getState().bindWorkspace("ws-1");
+    const root1 = mainRoot("ws-1");
+    await controller.getState().bindExecutionRoot(root1);
 
     const firstReq = controller
       .getState()
-      .loadDirectory("ws-1", "src", { force: true });
+      .loadDirectory(root1, "src", { force: true });
     const secondReq = controller
       .getState()
-      .loadDirectory("ws-1", "src", { force: true });
+      .loadDirectory(root1, "src", { force: true });
 
     // Newer request settles first with fresh contents.
     fastSecond.resolve(makeListing("src", [makeEntry("src/fresh.ts", "file")]));
@@ -165,10 +178,11 @@ describe("workspaceFileTreeController — headless directory-loading state machi
 
     const controller = createWorkspaceFileTreeController({
       transport,
-      onExpandedDirsChanged: (wsId) => expandedNotified.push(wsId),
+      onExpandedDirsChanged: (rootKey) => expandedNotified.push(rootKey),
     });
 
-    await controller.getState().bindWorkspace("ws-1");
+    const root1 = mainRoot("ws-1");
+    await controller.getState().bindExecutionRoot(root1);
     expect(fetchedDirs).toEqual([null]);
 
     // First expand loads `src` lazily.
@@ -178,7 +192,7 @@ describe("workspaceFileTreeController — headless directory-loading state machi
     expect(controller.getState().tree.expandedDirs.has("src")).toBe(true);
     expect(controller.getState().tree.loadedDirs.has("src")).toBe(true);
     expect(fetchedDirs).toEqual([null, "src"]);
-    expect(expandedNotified).toEqual(["ws-1"]);
+    expect(expandedNotified).toEqual([root1.rootKey]);
 
     // Collapsing and re-expanding an already-loaded directory must NOT trigger a redundant fetch.
     controller.getState().toggleDirectory("src");
@@ -225,7 +239,7 @@ describe("workspaceFileTreeController — headless directory-loading state machi
       onSelectFile: (path) => selectedFiles.push(path),
     });
 
-    await controller.getState().bindWorkspace("ws-1");
+    await controller.getState().bindExecutionRoot(mainRoot("ws-1"));
     loadOrder.length = 0;
 
     // Root is already loaded, so reveal fetches `apps` then `apps/ui` in order.
@@ -262,7 +276,7 @@ describe("workspaceFileTreeController — headless directory-loading state machi
 
     // Mid-reveal workspace switch cancels the old reveal before it can update selection or open files.
     blockDeepNested = true;
-    await controller.getState().bindWorkspace("ws-2");
+    await controller.getState().bindExecutionRoot(mainRoot("ws-2"));
     const pendingReveal = controller.getState().revealMatch({
       relativePath: "apps/ui/App.tsx",
       label: "App.tsx",
@@ -271,7 +285,7 @@ describe("workspaceFileTreeController — headless directory-loading state machi
     await Promise.resolve();
     await Promise.resolve();
 
-    await controller.getState().bindWorkspace("ws-3");
+    await controller.getState().bindExecutionRoot(mainRoot("ws-3"));
     slowNested.resolve(listings["apps/ui"] ?? makeListing("apps/ui", []));
     await pendingReveal;
 
@@ -309,15 +323,16 @@ describe("workspaceFileTreeController — headless directory-loading state machi
       onFilesRefreshed: () => {
         filesRefreshedCount += 1;
       },
-      onRecheckWorkspaceTabs: (wsId) => {
-        recheckedWorkspaces.push(wsId);
+      onRecheckExecutionRootTabs: (rootKey) => {
+        recheckedWorkspaces.push(rootKey);
       },
-      onExpandedDirsChanged: (wsId) => {
-        expandedChangedCalls.push(wsId);
+      onExpandedDirsChanged: (rootKey) => {
+        expandedChangedCalls.push(rootKey);
       },
     });
 
-    await controller.getState().bindWorkspace("ws-1");
+    const root1 = mainRoot("ws-1");
+    await controller.getState().bindExecutionRoot(root1);
     controller.getState().setExpandedDirs(new Set(["src", "docs"]));
     await Promise.resolve();
     await Promise.resolve();
@@ -331,7 +346,7 @@ describe("workspaceFileTreeController — headless directory-loading state machi
     // Retry loading `docs` after permission recovers.
     shouldFailDocs = false;
     expect(
-      await controller.getState().loadDirectory("ws-1", "docs", {
+      await controller.getState().loadDirectory(root1, "docs", {
         force: true,
       }),
     ).toBe(true);
@@ -358,7 +373,7 @@ describe("workspaceFileTreeController — headless directory-loading state machi
     expect(observedRefreshing).toContain(true);
     expect(controller.getState().isRefreshing).toBe(false);
     expect(filesRefreshedCount).toBe(2);
-    expect(recheckedWorkspaces).toEqual(["ws-1", "ws-1"]);
+    expect(recheckedWorkspaces).toEqual([root1.rootKey, root1.rootKey]);
 
     // `dispose()` cancels any subsequent in-flight response.
     const afterDispose = createDeferred<WorkspaceDirectoryListing>();
@@ -367,7 +382,9 @@ describe("workspaceFileTreeController — headless directory-loading state machi
         listWorkspaceDirectory: async () => afterDispose.promise,
       },
     });
-    const pendingBind = disposableController.getState().bindWorkspace("ws-x");
+    const pendingBind = disposableController
+      .getState()
+      .bindExecutionRoot(mainRoot("ws-x"));
     disposableController.getState().dispose();
     afterDispose.resolve(makeListing("", [makeEntry("late.ts", "file")]));
     await pendingBind;

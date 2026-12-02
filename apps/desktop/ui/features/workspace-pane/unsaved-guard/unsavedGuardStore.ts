@@ -1,8 +1,9 @@
 /**
  * Unified unsaved-changes guard store coordinating tab-close and workspace navigation prompts.
- * Intercepts closing dirty file tabs, switching workspaces, and removing workspaces with
- * unsaved buffers while leaving same-workspace thread switches uninterrupted. Delegates
- * save/discard execution, host sync, and first-failure tab focusing to `continuationBarrier.ts`.
+ * Intercepts closing dirty file tabs (scoped by execution `rootKey`), switching workspaces, and
+ * removing workspaces across all execution roots while leaving same-workspace thread switches across
+ * worktrees uninterrupted. Delegates save/discard execution, host sync, and first-failure tab focusing
+ * to `continuationBarrier.ts`.
  */
 
 import type { UnsavedFileBufferSummary } from "@pamu/contracts";
@@ -20,7 +21,7 @@ import {
   saveAllDirtyAndFocusFailure,
 } from "@/features/shell/lifecycle";
 import {
-  getWorkspaceFileEditorSlice,
+  getExecutionRootFileEditorSlice,
   useWorkspaceFileEditorStore,
 } from "../file-editor/fileEditorStore";
 import { normalizeRelativePath } from "../file-tree/fileTreeModel";
@@ -37,6 +38,9 @@ export type UnsavedGuardPrompt =
   | {
       kind: "close_tab";
       workspaceId: string;
+      worktreePath: string | null;
+      rootKey: string;
+      executionRootKey: string;
       file: UnsavedFileBufferSummary;
       onProceed: () => void | Promise<void>;
     }
@@ -69,7 +73,7 @@ export type UnsavedGuardDeps = ContinuationBarrierDeps;
 export interface UnsavedGuardStoreState {
   prompt: UnsavedGuardPrompt | null;
   saving: boolean;
-  requestCloseTab: (workspaceId: string, relativePath: string) => boolean;
+  requestCloseTab: (rootKey: string, relativePath: string) => boolean;
   requestWorkspaceSwitch: (params: {
     fromWorkspaceId: string | null;
     toWorkspaceId: string | null;
@@ -93,6 +97,9 @@ function promptToBarrierScope(
     return {
       kind: "single_tab",
       workspaceId: prompt.workspaceId,
+      worktreePath: prompt.worktreePath,
+      rootKey: prompt.rootKey,
+      executionRootKey: prompt.executionRootKey,
       relativePath: prompt.file.relativePath,
     };
   }
@@ -113,34 +120,39 @@ export function createUnsavedGuardStore(
     prompt: null,
     saving: false,
 
-    // Closes a clean tab immediately or opens the 3-choice confirmation prompt for a dirty tab.
-    requestCloseTab: (workspaceId, rawPath) => {
+    // Closes a clean tab immediately or opens the 3-choice confirmation prompt for a dirty tab in `rootKey`.
+    requestCloseTab: (rootKey, rawPath) => {
       const relativePath = normalizeRelativePath(rawPath);
-      const slice = getWorkspaceFileEditorSlice(
-        editorStore.getState().byWorkspace,
-        workspaceId,
+      const slice = getExecutionRootFileEditorSlice(
+        editorStore.getState().byRoot,
+        rootKey,
       );
       const tab = slice.tabs.find(
         (entry) => entry.relativePath === relativePath,
       );
       if (!tab?.dirty) {
-        editorStore.getState().closeTab(workspaceId, relativePath);
+        editorStore.getState().closeTab(rootKey, relativePath);
         return true;
       }
 
       set({
         prompt: {
           kind: "close_tab",
-          workspaceId,
+          workspaceId: slice.workspaceId,
+          worktreePath: slice.worktreePath,
+          rootKey: slice.rootKey || rootKey,
+          executionRootKey: slice.executionRootKey,
           file: {
-            workspaceId,
+            workspaceId: slice.workspaceId,
+            worktreePath: slice.worktreePath,
+            executionRootKey: slice.executionRootKey,
             workspaceName: slice.workspaceName,
             relativePath: tab.relativePath,
             hasConflict: tab.editState.kind === "conflict",
             missingOnDisk: tab.editState.kind === "missing",
           },
           onProceed: () => {
-            editorStore.getState().closeTab(workspaceId, relativePath);
+            editorStore.getState().closeTab(rootKey, relativePath);
           },
         },
         saving: false,
@@ -148,7 +160,7 @@ export function createUnsavedGuardStore(
       return false;
     },
 
-    // Guards switching to a different workspace when the current workspace has unsaved buffers; never interrupts same-workspace transitions.
+    // Guards switching to a different workspace when any execution root of the current workspace has unsaved buffers; never interrupts same-workspace thread/worktree switches.
     requestWorkspaceSwitch: ({ fromWorkspaceId, toWorkspaceId, onProceed }) => {
       if (!fromWorkspaceId || fromWorkspaceId === toWorkspaceId) {
         void onProceed();
@@ -156,7 +168,7 @@ export function createUnsavedGuardStore(
       }
       const dirtyFiles = editorStore
         .getState()
-        .getUnsavedFileSummaries(fromWorkspaceId);
+        .getUnsavedFileSummaries({ workspaceId: fromWorkspaceId });
       if (dirtyFiles.length === 0) {
         void onProceed();
         return true;
@@ -174,11 +186,11 @@ export function createUnsavedGuardStore(
       return false;
     },
 
-    // Guards removing a workspace that holds unsaved buffers so user edits cannot be silently discarded.
+    // Guards removing a workspace that holds unsaved buffers across any of its execution roots.
     requestRemoveWorkspace: ({ workspaceId, onProceed }) => {
       const dirtyFiles = editorStore
         .getState()
-        .getUnsavedFileSummaries(workspaceId);
+        .getUnsavedFileSummaries({ workspaceId });
       if (dirtyFiles.length === 0) {
         void onProceed();
         return true;
@@ -212,6 +224,7 @@ export function createUnsavedGuardStore(
         noticeStore: deps.noticeStore,
         syncUnsavedFn: deps.syncUnsavedFn,
         translate: deps.translate,
+        resolveThreadIdForExecutionRoot: deps.resolveThreadIdForExecutionRoot,
         onBeforeFocusFailure: () => {
           set({ prompt: null, saving: false });
         },

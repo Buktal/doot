@@ -13,12 +13,16 @@ import { normalizeWorkspaceRelativePath } from "./referenceMarkdown";
 
 export interface PreSubmitReferenceValidationParams {
   workspacePath: string | null;
+  workspaceId?: string | null;
+  worktreePath?: string | null;
   references: readonly WorkspaceReference[];
   applyValidations: (
     validations: readonly WorkspaceReferenceValidation[],
   ) => number;
   validator?: (params: {
     workspacePath: string;
+    workspaceId?: string | null;
+    worktreePath?: string | null;
     references: WorkspaceReference[];
   }) => Promise<WorkspaceReferenceValidation[]>;
 }
@@ -37,6 +41,8 @@ export type PreSubmitReferenceValidationResult =
 // Validates structured workspace references before turn submission, blocking silent send on any invalid entry.
 export async function validateReferencesBeforeSubmit({
   workspacePath,
+  workspaceId,
+  worktreePath,
   references,
   applyValidations,
   validator = validateWorkspaceReferences,
@@ -62,10 +68,23 @@ export async function validateReferencesBeforeSubmit({
     };
   }
 
-  const validations = await validator({
+  const validationPayload: {
+    workspacePath: string;
+    references: WorkspaceReference[];
+    workspaceId?: string | null;
+    worktreePath?: string | null;
+  } = {
     workspacePath,
     references: references.map((ref) => ({ ...ref })),
-  });
+  };
+  if (workspaceId !== undefined) {
+    validationPayload.workspaceId = workspaceId;
+  }
+  if (worktreePath !== undefined) {
+    validationPayload.worktreePath = worktreePath;
+  }
+
+  const validations = await validator(validationPayload);
   const markedInvalid = applyValidations(validations);
   const failedCount = validations.filter((item) => !item.valid).length;
 

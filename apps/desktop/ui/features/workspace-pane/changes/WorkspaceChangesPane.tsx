@@ -4,7 +4,7 @@
  * unified `<CodeView>` diff viewer, active write-lease protection, and graceful empty states.
  */
 
-import type { GitChangeEntry, Workspace } from "@pamu/contracts";
+import type { GitChangeEntry } from "@pamu/contracts";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -19,6 +19,7 @@ import {
   useWriteLeaseBusy,
   workspaceGitStore,
 } from "@/features/git";
+import type { ExecutionRootContext } from "@/lib/executionRoot";
 import { useLayoutStore, useNoticeStore } from "@/state";
 import { fileTreeRevealStore } from "../file-tree/fileTreeRevealStore";
 import { useWideSplitPane } from "../useWideSplitPane";
@@ -36,11 +37,13 @@ import {
 import { WorkspaceChangesToolbar } from "./WorkspaceChangesToolbar";
 
 export interface WorkspaceChangesPaneProps {
-  workspace: Workspace | null;
+  executionRoot: ExecutionRootContext | null;
 }
 
 // Mounts the local Git changes list and unified `<CodeView>` diff workbench inside the right sibling sheet.
-export function WorkspaceChangesPane({ workspace }: WorkspaceChangesPaneProps) {
+export function WorkspaceChangesPane({
+  executionRoot,
+}: WorkspaceChangesPaneProps) {
   const { t } = useTranslation();
   const setNoticeMessage = useNoticeStore((state) => state.setNoticeMessage);
   const setErrorMessage = useNoticeStore((state) => state.setErrorMessage);
@@ -63,7 +66,7 @@ export function WorkspaceChangesPane({ workspace }: WorkspaceChangesPaneProps) {
 
   const { containerRef, isWideLayout } = useWideSplitPane();
   const pathActions = useWorkspacePathActions({
-    workspace,
+    executionRoot,
     onNotice: setNoticeMessage,
     onError: setErrorMessage,
   });
@@ -127,13 +130,13 @@ export function WorkspaceChangesPane({ workspace }: WorkspaceChangesPaneProps) {
   // Jumps to the Files tab and expands/highlights the changed file inside `WorkspaceFilesPane`.
   const handleRevealInTree = useCallback(
     (entry: GitChangeEntry) => {
-      if (!workspace || !entry.workspaceRelativePath) return;
+      if (!executionRoot || !entry.workspaceRelativePath) return;
       fileTreeRevealStore
         .getState()
-        .requestReveal(workspace.id, entry.workspaceRelativePath);
+        .requestReveal(executionRoot, entry.workspaceRelativePath);
       useLayoutStore.getState().openSidePaneTab("files");
     },
-    [workspace],
+    [executionRoot],
   );
 
   // Opens the changed file in the OS default application via the host path boundary.
@@ -150,27 +153,27 @@ export function WorkspaceChangesPane({ workspace }: WorkspaceChangesPaneProps) {
     [pathActions],
   );
 
-  // Copies the workspace-relative (or repo-relative fallback) POSIX path to clipboard.
+  // Copies the execution-root-relative (or repo-relative fallback) POSIX path to clipboard.
   const handleCopyRelativePath = useCallback(
     (entry: GitChangeEntry) =>
       pathActions.copyRelativePath(entry.workspaceRelativePath ?? entry.path),
     [pathActions],
   );
 
-  // Copies the native absolute path to clipboard using repoRoot or workspace path.
+  // Copies the native absolute path to clipboard using executionPath or repoRoot.
   const handleCopyAbsolutePath = useCallback(
     (entry: GitChangeEntry) => {
-      if (!workspace) return;
+      if (!executionRoot) return;
       const baseRoot =
         entry.workspaceRelativePath !== null
-          ? workspace.path
-          : (status?.summary.repoRoot ?? workspace.path);
+          ? executionRoot.executionPath
+          : (status?.summary.repoRoot ?? executionRoot.executionPath);
       pathActions.copyAbsolutePath(
         entry.workspaceRelativePath ?? entry.path,
         baseRoot,
       );
     },
-    [pathActions, status?.summary.repoRoot, workspace],
+    [executionRoot, pathActions, status?.summary.repoRoot],
   );
 
   // Retries loading the currently selected file's diff.
@@ -181,7 +184,7 @@ export function WorkspaceChangesPane({ workspace }: WorkspaceChangesPaneProps) {
       .refreshStatus({ silent: true, invalidateDiffs: true });
   }, [selectedPath]);
 
-  if (!workspace) return <ChangesNoWorkspaceState />;
+  if (!executionRoot) return <ChangesNoWorkspaceState />;
   if (loading && !status) return <ChangesLoadingState />;
   if (error && !status) {
     return <ChangesErrorState error={error} onRetry={handleManualRefresh} />;
@@ -190,7 +193,7 @@ export function WorkspaceChangesPane({ workspace }: WorkspaceChangesPaneProps) {
     return (
       <ChangesUnavailableState
         reason={status.summary.reason}
-        workspaceName={workspace.name}
+        workspaceName={executionRoot.workspaceName}
         onRefresh={handleManualRefresh}
       />
     );

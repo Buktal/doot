@@ -8,28 +8,38 @@ import type {
   GitDiffScope,
   GitStatusSnapshot,
 } from "@pamu/contracts";
+import type { ExecutionRootTarget } from "@/lib/executionRoot";
 
 export type GitDiffViewStyle = "unified" | "split";
 
 export interface WorkspaceGitTransport {
-  getGitStatus: (workspaceId: string) => Promise<GitStatusSnapshot>;
+  getGitStatus: (
+    workspaceId: string,
+    worktreePath?: string | null,
+  ) => Promise<GitStatusSnapshot>;
   getGitDiff: (params: {
     workspaceId: string;
     path: string;
     scope: GitDiffScope;
+    worktreePath?: string | null;
   }) => Promise<GitDiffResult>;
   stageGitFiles: (params: {
     workspaceId: string;
     paths: string[];
+    worktreePath?: string | null;
   }) => Promise<GitStatusSnapshot>;
   unstageGitFiles: (params: {
     workspaceId: string;
     paths: string[];
+    worktreePath?: string | null;
   }) => Promise<GitStatusSnapshot>;
 }
 
 export interface WorkspaceGitDataState {
   workspaceId: string | null;
+  worktreePath: string | null;
+  rootKey: string | null;
+  executionRootKey: string | null;
   status: GitStatusSnapshot | null;
   loading: boolean;
   refreshing: boolean;
@@ -50,7 +60,12 @@ export interface WorkspaceGitDataState {
 }
 
 export interface WorkspaceGitStoreState extends WorkspaceGitDataState {
-  bindWorkspace: (workspaceId: string | null) => Promise<void>;
+  bindExecutionRoot: (
+    executionRoot: Pick<
+      ExecutionRootTarget,
+      "workspaceId" | "worktreePath" | "rootKey" | "executionRootKey"
+    > | null,
+  ) => Promise<void>;
   refreshStatus: (options?: {
     silent?: boolean;
     invalidateDiffs?: boolean;
@@ -76,6 +91,9 @@ export const DEFAULT_WRITE_LEASE_BLOCKED_MESSAGE =
 
 export const INITIAL_WORKSPACE_GIT_STATE: WorkspaceGitDataState = {
   workspaceId: null,
+  worktreePath: null,
+  rootKey: null,
+  executionRootKey: null,
   status: null,
   loading: false,
   refreshing: false,

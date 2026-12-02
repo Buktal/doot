@@ -35,7 +35,12 @@ import {
 import { getDefaultDriverCapabilities } from "@/features/providers";
 import { useLifecycleStore } from "@/features/shell/lifecycle";
 import { useStorageQuota } from "@/features/storage";
-import { providerDisplayLabel } from "@/features/workspaces";
+import {
+  buildExecutionRootKey,
+  normalizeWorktreePath,
+  providerDisplayLabel,
+  resolveThreadExecutionPath,
+} from "@/features/workspaces";
 import { useDraftStore, useNavigationStore, useSettingsStore } from "@/state";
 import { ArchivedThreadBanner } from "./ArchivedThreadBanner";
 import { EmptyThreadOverview } from "./EmptyThreadOverview";
@@ -157,7 +162,18 @@ export function ThreadView({
     [dismissedRecoveryTurnIds, reconciledTurns, snapshot],
   );
 
-  const resolvedWorkspacePath = workspace?.path ?? projectedThread.workspace;
+  const threadWorktreePath = normalizeWorktreePath(
+    projectedThread.worktreePath,
+  );
+  const threadWorkspaceId =
+    workspace?.id ?? projectedThread.workspaceId ?? null;
+  const threadRootKey = threadWorkspaceId
+    ? buildExecutionRootKey(threadWorkspaceId, threadWorktreePath)
+    : null;
+  const resolvedExecutionPath = resolveThreadExecutionPath(
+    projectedThread,
+    workspace,
+  );
   const effectiveInstanceId = resolveThreadExecutionInstanceId(projectedThread);
   const resolvedCapabilities = useMemo(
     () => resolveThreadComposerCapabilities(projectedThread, snapshot),
@@ -167,7 +183,9 @@ export function ThreadView({
     scopeKey: thread.id,
     providerId: projectedThread.provider.provider,
     capabilities: resolvedCapabilities,
-    workspacePath: resolvedWorkspacePath,
+    workspacePath: resolvedExecutionPath,
+    workspaceId: threadWorkspaceId,
+    worktreePath: threadWorktreePath,
     editorRef: composerEditorRef,
     disabled: isThreadComposerAttachmentsDisabled({
       isArchived,
@@ -198,7 +216,9 @@ export function ThreadView({
   const actions = useThreadActions({
     threadId: thread.id,
     projectedThreadId: projectedThread.id,
-    workspacePath: workspace?.path ?? projectedThread.workspace,
+    workspacePath: resolvedExecutionPath,
+    workspaceId: threadWorkspaceId,
+    worktreePath: threadWorktreePath,
     instanceId: effectiveInstanceId,
     permissionMode: projectedThread.permissionMode,
     modelId: projectedThread.modelId,
@@ -256,12 +276,13 @@ export function ThreadView({
       : null;
 
   const gitStatus = useWorkspaceGitStore((state) => state.status);
-  const gitWorkspaceId = useWorkspaceGitStore((state) => state.workspaceId);
+  const gitRootKey = useWorkspaceGitStore((state) => state.rootKey);
   const showComposerGitPill =
     !isArchived &&
     !workspaceMissing &&
     workspace !== null &&
-    gitWorkspaceId === workspace.id &&
+    threadRootKey !== null &&
+    gitRootKey === threadRootKey &&
     isGitWorkflowAvailable(gitStatus);
   const showExecutionPlanCapsule =
     executionPlan !== null && executionPlan.steps.length > 0;
@@ -462,7 +483,9 @@ export function ThreadView({
 
       <ThreadComposerArea
         thread={projectedThread}
-        workspacePath={workspace?.path ?? projectedThread.workspace}
+        workspacePath={resolvedExecutionPath}
+        workspaceId={threadWorkspaceId}
+        worktreePath={threadWorktreePath}
         providerLabel={providerLabel}
         providerCapabilities={resolvedCapabilities}
         activity={activity}

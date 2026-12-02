@@ -1,5 +1,5 @@
 /**
- * Shared Zustand store acting as the single source of truth for the active workspace's
+ * Shared Zustand store acting as the single source of truth for the active execution root's
  * local Git status, staged/unstaged selection, lazy single-file diffs, bounded LRU diff cache,
  * watcher revision invalidation, and file-level staging/unstaging mutations.
  * Delegates write-lease occupancy checks exclusively to `writeLeaseStore`.
@@ -15,6 +15,10 @@ import {
   unstageGitFiles,
 } from "@/agent/client";
 import { extractErrorMessage } from "@/i18n";
+import {
+  type ExecutionRootTarget,
+  matchesExecutionRootEvent,
+} from "@/lib/executionRoot";
 import { upsertLruRecord } from "@/lib/utils";
 import {
   buildGitDiffCacheKey,
@@ -48,25 +52,42 @@ const defaultTransport: WorkspaceGitTransport = {
   unstageGitFiles,
 };
 
-// Creates an isolated workspace Git store backed by the given transport, bounded LRU diff cache, and write-lease store.
+type BoundGitRoot = Pick<
+  ExecutionRootTarget,
+  "workspaceId" | "worktreePath" | "rootKey" | "executionRootKey"
+>;
+
+// Creates an isolated execution-root Git store backed by the given transport, LRU diff cache, and write-lease store.
 export function createWorkspaceGitStore(
   transport: WorkspaceGitTransport = defaultTransport,
   maxCachedDiffs: number = MAX_CACHED_GIT_DIFFS,
   writeLeaseStore: StoreApi<WorkspaceWriteLeaseStoreState> = createWorkspaceWriteLeaseStore(),
 ) {
-  let workspaceGen = 0;
+  let rootGen = 0;
   let statusRequestGen = 0;
   let diffRequestGen = 0;
 
   return createStore<WorkspaceGitStoreState>((set, get) => {
+    // Returns the currently bound execution root descriptor, or null when unbound.
+    function currentBoundRoot(): BoundGitRoot | null {
+      const state = get();
+      if (!state.workspaceId || !state.rootKey) return null;
+      return {
+        workspaceId: state.workspaceId,
+        worktreePath: state.worktreePath,
+        rootKey: state.rootKey,
+        executionRootKey: state.executionRootKey ?? "",
+      };
+    }
+
     // Lazily loads or serves from LRU cache the single-file diff for `(path, scope)` with generation cancellation.
     async function loadDiffForSelection(
-      targetWorkspaceId: string,
+      targetRoot: BoundGitRoot,
       path: string | null,
       scope: GitDiffScope,
       options?: { force?: boolean },
     ): Promise<void> {
-      const expectedWsGen = workspaceGen;
+      const expectedRootGen = rootGen;
       diffRequestGen += 1;
       const expectedDiffGen = diffRequestGen;
 
@@ -81,7 +102,7 @@ export function createWorkspaceGitStore(
 
       const currentRevision = get().revision;
       const cacheKey = buildGitDiffCacheKey({
-        workspaceId: targetWorkspaceId,
+        rootKey: targetRoot.rootKey,
         revision: currentRevision,
         scope,
         path,
@@ -103,14 +124,12 @@ export function createWorkspaceGitStore(
 
       try {
         const diff = await transport.getGitDiff({
-          workspaceId: targetWorkspaceId,
+          workspaceId: targetRoot.workspaceId,
+          worktreePath: targetRoot.worktreePath,
           path,
           scope,
         });
-        if (
-          workspaceGen !== expectedWsGen ||
-          diffRequestGen !== expectedDiffGen
-        ) {
+        if (rootGen !== expectedRootGen || diffRequestGen !== expectedDiffGen) {
           return;
         }
         set((state) => {
@@ -131,10 +150,7 @@ export function createWorkspaceGitStore(
           };
         });
       } catch (error) {
-        if (
-          workspaceGen !== expectedWsGen ||
-          diffRequestGen !== expectedDiffGen
-        ) {
+        if (rootGen !== expectedRootGen || diffRequestGen !== expectedDiffGen) {
           return;
         }
         set({
@@ -147,7 +163,7 @@ export function createWorkspaceGitStore(
 
     // Commits a newly fetched or mutation-returned snapshot, syncing write-lease state and refreshing the diff.
     async function commitSnapshot(
-      targetWorkspaceId: string,
+      targetRoot: BoundGitRoot,
       snapshot: GitStatusSnapshot,
       options: {
         bumpRevision: boolean;
@@ -186,12 +202,9 @@ export function createWorkspaceGitStore(
       }));
 
       if (nextSelectedPath && (options.reloadDiff || selectionChanged)) {
-        await loadDiffForSelection(
-          targetWorkspaceId,
-          nextSelectedPath,
-          activeSource,
-          { force: options.clearDiffCache },
-        );
+        await loadDiffForSelection(targetRoot, nextSelectedPath, activeSource, {
+          force: options.clearDiffCache,
+        });
       }
     }
 
@@ -200,8 +213,8 @@ export function createWorkspaceGitStore(
       action: "stage" | "unstage",
       paths: string[],
     ): Promise<boolean> {
-      const targetWorkspaceId = get().workspaceId;
-      if (!targetWorkspaceId || paths.length === 0) return false;
+      const targetRoot = currentBoundRoot();
+      if (!targetRoot || paths.length === 0) return false;
 
       if (writeLeaseStore.getState().writeLeaseBusy) {
         set({
@@ -210,7 +223,7 @@ export function createWorkspaceGitStore(
         return false;
       }
 
-      const expectedWsGen = workspaceGen;
+      const expectedRootGen = rootGen;
       writeLeaseStore.getState().markMutationBlocked(false);
       set({
         mutating: true,
@@ -221,23 +234,25 @@ export function createWorkspaceGitStore(
         const nextSnapshot =
           action === "stage"
             ? await transport.stageGitFiles({
-                workspaceId: targetWorkspaceId,
+                workspaceId: targetRoot.workspaceId,
+                worktreePath: targetRoot.worktreePath,
                 paths,
               })
             : await transport.unstageGitFiles({
-                workspaceId: targetWorkspaceId,
+                workspaceId: targetRoot.workspaceId,
+                worktreePath: targetRoot.worktreePath,
                 paths,
               });
-        if (workspaceGen !== expectedWsGen) return false;
+        if (rootGen !== expectedRootGen) return false;
         set({ mutating: false });
-        await commitSnapshot(targetWorkspaceId, nextSnapshot, {
+        await commitSnapshot(targetRoot, nextSnapshot, {
           bumpRevision: true,
           clearDiffCache: true,
           reloadDiff: true,
         });
         return true;
       } catch (error) {
-        if (workspaceGen !== expectedWsGen) return false;
+        if (rootGen !== expectedRootGen) return false;
         writeLeaseStore
           .getState()
           .markMutationBlocked(isWriteLeaseBusyError(error));
@@ -252,42 +267,48 @@ export function createWorkspaceGitStore(
     return {
       ...INITIAL_WORKSPACE_GIT_STATE,
 
-      // Switches the bound workspace, clears prior cache/selection, and loads fresh Git status.
-      bindWorkspace: async (workspaceId) => {
-        workspaceGen += 1;
+      // Switches the bound execution root, clears prior cache/selection, and loads fresh Git status.
+      bindExecutionRoot: async (executionRoot) => {
+        rootGen += 1;
         statusRequestGen += 1;
         diffRequestGen += 1;
-        const expectedWsGen = workspaceGen;
+        const expectedRootGen = rootGen;
         const expectedStatusGen = statusRequestGen;
 
         writeLeaseStore.getState().resetWorkspaceSnapshot();
         set((state) => ({
           ...INITIAL_WORKSPACE_GIT_STATE,
-          workspaceId,
-          loading: workspaceId !== null,
+          workspaceId: executionRoot?.workspaceId ?? null,
+          worktreePath: executionRoot?.worktreePath ?? null,
+          rootKey: executionRoot?.rootKey ?? null,
+          executionRootKey: executionRoot?.executionRootKey ?? null,
+          loading: executionRoot !== null,
           revision: state.revision + 1,
           diffStyle: state.diffStyle,
           wrapLines: state.wrapLines,
         }));
 
-        if (!workspaceId) return;
+        if (!executionRoot) return;
 
         try {
-          const snapshot = await transport.getGitStatus(workspaceId);
+          const snapshot = await transport.getGitStatus(
+            executionRoot.workspaceId,
+            executionRoot.worktreePath,
+          );
           if (
-            workspaceGen !== expectedWsGen ||
+            rootGen !== expectedRootGen ||
             statusRequestGen !== expectedStatusGen
           ) {
             return;
           }
-          await commitSnapshot(workspaceId, snapshot, {
+          await commitSnapshot(executionRoot, snapshot, {
             bumpRevision: false,
             clearDiffCache: false,
             reloadDiff: true,
           });
         } catch (error) {
           if (
-            workspaceGen !== expectedWsGen ||
+            rootGen !== expectedRootGen ||
             statusRequestGen !== expectedStatusGen
           ) {
             return;
@@ -300,12 +321,12 @@ export function createWorkspaceGitStore(
         }
       },
 
-      // Refreshes Git status for the currently bound workspace, optionally invalidating cached diffs.
+      // Refreshes Git status for the currently bound execution root, optionally invalidating cached diffs.
       refreshStatus: async (options) => {
-        const targetWorkspaceId = get().workspaceId;
-        if (!targetWorkspaceId) return null;
+        const targetRoot = currentBoundRoot();
+        if (!targetRoot) return null;
 
-        const expectedWsGen = workspaceGen;
+        const expectedRootGen = rootGen;
         statusRequestGen += 1;
         const expectedStatusGen = statusRequestGen;
         const invalidate = options?.invalidateDiffs ?? true;
@@ -315,14 +336,17 @@ export function createWorkspaceGitStore(
         }
 
         try {
-          const snapshot = await transport.getGitStatus(targetWorkspaceId);
+          const snapshot = await transport.getGitStatus(
+            targetRoot.workspaceId,
+            targetRoot.worktreePath,
+          );
           if (
-            workspaceGen !== expectedWsGen ||
+            rootGen !== expectedRootGen ||
             statusRequestGen !== expectedStatusGen
           ) {
             return null;
           }
-          await commitSnapshot(targetWorkspaceId, snapshot, {
+          await commitSnapshot(targetRoot, snapshot, {
             bumpRevision: invalidate,
             clearDiffCache: invalidate,
             reloadDiff: invalidate,
@@ -330,7 +354,7 @@ export function createWorkspaceGitStore(
           return snapshot;
         } catch (error) {
           if (
-            workspaceGen !== expectedWsGen ||
+            rootGen !== expectedRootGen ||
             statusRequestGen !== expectedStatusGen
           ) {
             return null;
@@ -344,15 +368,15 @@ export function createWorkspaceGitStore(
         }
       },
 
-      // Reacts to backend `.git` watcher notifications by invalidating stale diffs and refreshing status.
+      // Reacts to backend `.git` watcher notifications strictly matching the bound execution root.
       handleGitChangedEvent: async (event) => {
-        if (event.workspaceId !== get().workspaceId) return;
+        if (!matchesExecutionRootEvent(currentBoundRoot(), event)) return;
         await get().refreshStatus({ silent: true, invalidateDiffs: true });
       },
 
       // Switches the Changes pane list between `unstaged` and `staged`, reconciling selection and diff.
       setActiveSource: async (source) => {
-        const targetWorkspaceId = get().workspaceId;
+        const targetRoot = currentBoundRoot();
         const currentPath = get().selectedPath;
         const nextEntries = entriesForScope(get().status, source);
         const nextSelectedPath = reconcileSelection(nextEntries, currentPath);
@@ -363,36 +387,36 @@ export function createWorkspaceGitStore(
           selectedScope: source,
         });
 
-        if (!targetWorkspaceId) return;
-        await loadDiffForSelection(targetWorkspaceId, nextSelectedPath, source);
+        if (!targetRoot) return;
+        await loadDiffForSelection(targetRoot, nextSelectedPath, source);
       },
 
       // Selects one changed file path in the specified scope and lazily loads its single-file diff.
       selectChange: async (path, scope) => {
-        const targetWorkspaceId = get().workspaceId;
+        const targetRoot = currentBoundRoot();
         const nextScope = scope ?? get().activeSource;
         set({
           activeSource: nextScope,
           selectedPath: path,
           selectedScope: nextScope,
         });
-        if (!targetWorkspaceId) return;
-        await loadDiffForSelection(targetWorkspaceId, path, nextScope);
+        if (!targetRoot) return;
+        await loadDiffForSelection(targetRoot, path, nextScope);
       },
 
-      // Stages one or more workspace files while enforcing active write-lease protection.
+      // Stages one or more execution-root files while enforcing active write-lease protection.
       stageFiles: (paths) => runStagingMutation("stage", paths),
 
-      // Unstages one or more workspace files while enforcing active write-lease protection.
+      // Unstages one or more execution-root files while enforcing active write-lease protection.
       unstageFiles: (paths) => runStagingMutation("unstage", paths),
 
-      // Stages every currently unstaged file in the bound workspace.
+      // Stages every currently unstaged file in the bound execution root.
       stageAll: () => {
         const paths = (get().status?.unstaged ?? []).map((entry) => entry.path);
         return runStagingMutation("stage", paths);
       },
 
-      // Unstages every currently staged file in the bound workspace.
+      // Unstages every currently staged file in the bound execution root.
       unstageAll: () => {
         const paths = (get().status?.staged ?? []).map((entry) => entry.path);
         return runStagingMutation("unstage", paths);
@@ -404,7 +428,7 @@ export function createWorkspaceGitStore(
       // Toggles soft line wrapping inside the `<CodeView>` diff viewer.
       toggleWrapLines: () => set((state) => ({ wrapLines: !state.wrapLines })),
 
-      // Returns the authoritative live write-lease busy state for this Git store's workspace.
+      // Returns the authoritative live write-lease busy state for this Git store's execution root.
       isWriteLeaseBusy: () => writeLeaseStore.getState().writeLeaseBusy,
 
       // Marks or clears transient write-lease rejection state in the backing write-lease store.
@@ -418,10 +442,13 @@ export function createWorkspaceGitStore(
         set({ mutationError: null });
       },
 
-      // Commits a refreshed snapshot produced by sibling Git flows (e.g. commit or branch switch).
+      // Commits a refreshed snapshot produced by sibling Git flows only when it matches the bound execution root.
       applyExternalSnapshot: async (snapshot) => {
-        if (snapshot.workspaceId !== get().workspaceId) return;
-        await commitSnapshot(snapshot.workspaceId, snapshot, {
+        const targetRoot = currentBoundRoot();
+        if (!targetRoot || !matchesExecutionRootEvent(targetRoot, snapshot)) {
+          return;
+        }
+        await commitSnapshot(targetRoot, snapshot, {
           bumpRevision: true,
           clearDiffCache: true,
           reloadDiff: true,
@@ -430,7 +457,7 @@ export function createWorkspaceGitStore(
 
       // Resets all workspace Git state cleanly (primarily for test isolation).
       reset: () => {
-        workspaceGen += 1;
+        rootGen += 1;
         statusRequestGen += 1;
         diffRequestGen += 1;
         writeLeaseStore.getState().resetWorkspaceSnapshot();
@@ -440,7 +467,7 @@ export function createWorkspaceGitStore(
   });
 }
 
-/** Singleton workspace Git store shared across Changes pane, Files tree, Branch Switcher, and Commit dialog. */
+/** Singleton execution-root Git store shared across Changes pane, Files tree, Branch Switcher, and Commit dialog. */
 export const workspaceGitStore = createWorkspaceGitStore(
   defaultTransport,
   MAX_CACHED_GIT_DIFFS,

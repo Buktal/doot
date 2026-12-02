@@ -13,8 +13,8 @@ import {
   areEditorContentsEquivalent,
   classifyPreviewPathChangeError,
   getFileEditEligibility,
-  MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE,
-  MAX_OPEN_FILE_TABS_PER_WORKSPACE,
+  MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_EXECUTION_ROOT,
+  MAX_OPEN_FILE_TABS_PER_EXECUTION_ROOT,
   measureUtf8ByteLength,
   parseFileSaveError,
 } from "@/features/workspace-pane/file-editor/fileEditorModel";
@@ -45,9 +45,11 @@ function makeTextPreview(
 }
 
 describe("fileEditorModel", () => {
-  test("exports the Step 18 explicit capacity upper bounds", () => {
-    expect(MAX_OPEN_FILE_TABS_PER_WORKSPACE).toBe(16);
-    expect(MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE).toBe(16 * 1024 * 1024);
+  test("exports the Step 19 per-execution-root explicit capacity upper bounds", () => {
+    expect(MAX_OPEN_FILE_TABS_PER_EXECUTION_ROOT).toBe(16);
+    expect(MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_EXECUTION_ROOT).toBe(
+      16 * 1024 * 1024,
+    );
     expect(WORKSPACE_EDIT_MAX_BYTES).toBe(2 * 1024 * 1024);
   });
 

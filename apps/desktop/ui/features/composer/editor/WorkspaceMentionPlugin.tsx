@@ -33,6 +33,8 @@ import { $createWorkspaceReferenceNode } from "./WorkspaceReferenceNode";
 
 export interface WorkspaceMentionPluginProps {
   workspacePath: string | null;
+  workspaceId?: string | null;
+  worktreePath?: string | null;
   disabled?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
@@ -71,6 +73,8 @@ function readCurrentTextSelection(): {
 // Lexical plugin managing `@` workspace file search, virtualized popover rendering, and atomic chip insertion.
 export function WorkspaceMentionPlugin({
   workspacePath,
+  workspaceId = null,
+  worktreePath = null,
   disabled = false,
   onOpenChange,
 }: WorkspaceMentionPluginProps) {
@@ -126,16 +130,20 @@ export function WorkspaceMentionPlugin({
   const activeQuery = popover.activeToken?.query ?? "";
   const setSelectedIndex = popover.setSelectedIndex;
 
-  // Executes one workspace mention search and reconciles response state against the latest request sequence.
+  // Executes one execution-root mention search and reconciles response state against the latest request sequence.
   const runSearch = useCallback(
     (params: {
       workspacePath: string;
+      workspaceId: string | null;
+      worktreePath: string | null;
       query: string;
       requestSeq: number;
       errorFallback: string;
     }) => {
       void searchWorkspaceFiles({
         workspacePath: params.workspacePath,
+        workspaceId: params.workspaceId,
+        worktreePath: params.worktreePath,
         query: params.query,
       })
         .then((response) => {
@@ -177,6 +185,8 @@ export function WorkspaceMentionPlugin({
     setErrorText(null);
     const params = {
       workspacePath,
+      workspaceId,
+      worktreePath,
       query: activeQuery,
       requestSeq,
       errorFallback: t("composer.mentionSearchFailed"),
@@ -194,7 +204,9 @@ export function WorkspaceMentionPlugin({
     popover.isOpen,
     runSearch,
     t,
+    workspaceId,
     workspacePath,
+    worktreePath,
   ]);
 
   // Replaces the active `@query` span with an atomic WorkspaceReferenceNode followed by a trailing space.

@@ -4,7 +4,6 @@
  * owns Win/Linux window caption buttons while open, and uses SegmentedControl + EmptyState compositions.
  */
 
-import type { Workspace } from "@pamu/contracts";
 import {
   FolderOpen,
   FolderTree,
@@ -24,13 +23,14 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { WindowControls } from "@/features/shell/titlebar";
+import type { ExecutionRootContext } from "@/lib/executionRoot";
 import { formatShortcutKeys, getShortcutSpec } from "@/lib/shortcuts";
 import { type SidePaneTab, useLayoutStore, useSettingsStore } from "@/state";
 
 const TOGGLE_SIDE_PANE_SPEC = getShortcutSpec("toggle-side-pane");
 
 export interface WorkspaceSidePaneProps {
-  workspace: Workspace | null;
+  executionRoot: ExecutionRootContext | null;
   filesSlot?: ReactNode;
   changesSlot?: ReactNode;
 }
@@ -38,15 +38,15 @@ export interface WorkspaceSidePaneProps {
 // Placeholder empty body rendered for Files / Changes tabs when no workspace or slot view is mounted.
 function SidePanePlaceholder({
   tab,
-  workspace,
+  executionRoot,
 }: {
   tab: SidePaneTab;
-  workspace: Workspace | null;
+  executionRoot: ExecutionRootContext | null;
 }) {
   const { t } = useTranslation();
   const Icon = tab === "files" ? FolderTree : GitCompareArrows;
 
-  if (!workspace) {
+  if (!executionRoot) {
     return (
       <EmptyState
         compact
@@ -71,21 +71,27 @@ function SidePanePlaceholder({
       }
       description={
         tab === "files"
-          ? t("sidePane.filesEmptyDescription", { name: workspace.name })
-          : t("sidePane.changesEmptyDescription", { name: workspace.name })
+          ? t("sidePane.filesEmptyDescription", {
+              name: executionRoot.workspaceName,
+            })
+          : t("sidePane.changesEmptyDescription", {
+              name: executionRoot.workspaceName,
+            })
       }
       action={
         <StatusBadge
           tone="neutral"
-          title={workspace.path}
+          title={executionRoot.executionPath}
           className="max-w-full gap-1.5 px-2 py-1 font-normal"
         >
-          <span className="truncate">{workspace.name}</span>
-          {workspace.isGitRepo && workspace.gitBranch ? (
+          <span className="truncate">{executionRoot.workspaceName}</span>
+          {executionRoot.isGitRepo && executionRoot.gitBranch ? (
             <>
               <span className="text-subtle-foreground">/</span>
               <GitBranch className="size-3 shrink-0" />
-              <span className="truncate font-mono">{workspace.gitBranch}</span>
+              <span className="truncate font-mono">
+                {executionRoot.gitBranch}
+              </span>
             </>
           ) : (
             <>
@@ -102,7 +108,7 @@ function SidePanePlaceholder({
 
 // Right sibling rounded workspace sheet hosting Files and Changes tabs plus top-right Win/Linux caption controls.
 export function WorkspaceSidePane({
-  workspace,
+  executionRoot,
   filesSlot,
   changesSlot,
 }: WorkspaceSidePaneProps) {
@@ -179,10 +185,13 @@ export function WorkspaceSidePane({
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {sidePaneTab === "files"
           ? (filesSlot ?? (
-              <SidePanePlaceholder tab="files" workspace={workspace} />
+              <SidePanePlaceholder tab="files" executionRoot={executionRoot} />
             ))
           : (changesSlot ?? (
-              <SidePanePlaceholder tab="changes" workspace={workspace} />
+              <SidePanePlaceholder
+                tab="changes"
+                executionRoot={executionRoot}
+              />
             ))}
       </div>
     </aside>

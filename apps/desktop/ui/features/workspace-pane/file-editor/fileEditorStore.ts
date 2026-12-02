@@ -1,25 +1,32 @@
 /**
- * Independent per-workspace Zustand store managing multi-file tabs, collapsible file tree state,
- * CodeMirror 6 edit buffers, 16-tab clean LRU eviction, 16 MiB total dirty buffer budget,
- * single-file ordered saving, and external disk synchronization.
+ * Independent per-execution-root Zustand store managing multi-file tabs, collapsible file tree state,
+ * CodeMirror 6 edit buffers, 16-tab clean LRU eviction per execution root, 16 MiB total dirty buffer
+ * budget per execution root, single-file ordered saving, and external disk synchronization.
  */
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { readWorkspaceFilePreview, writeWorkspaceFile } from "@/agent/client";
+import {
+  buildExecutionRootKey,
+  normalizeExecutionRootPathKey,
+  normalizeWorktreePath,
+} from "@/lib/executionRoot";
 import { normalizeRelativePath } from "../file-tree/fileTreeModel";
 import {
   clearAllCodeMirrorBuffers,
   clearCodeMirrorBuffer,
-  clearWorkspaceCodeMirrorBuffers,
+  clearExecutionRootCodeMirrorBuffers,
 } from "./codeMirrorBufferRegistry";
 import { createFileEditorActions } from "./fileEditorActions";
 import {
   areEditorContentsEquivalent,
+  type EditorDirtyScope,
   type EnterEditModeOutcome,
   type ExitEditModeOutcome,
+  type FailedEditorSaveTarget,
   type FileEditorNotice,
   getFileEditEligibility,
-  MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE,
-  MAX_OPEN_FILE_TABS_PER_WORKSPACE,
+  MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_EXECUTION_ROOT,
+  MAX_OPEN_FILE_TABS_PER_EXECUTION_ROOT,
   measureUtf8ByteLength,
   type OpenFileTabOutcome,
   type OpenFileTabParams,
@@ -39,16 +46,18 @@ import {
   deriveUnsavedFileSummaries,
   EMPTY_WORKSPACE_FILE_EDITOR_SLICE,
   findLruCleanTabToEvict,
-  getWorkspaceFileEditorSlice,
+  getExecutionRootFileEditorSlice,
   sumDirtyBytes,
 } from "./fileEditorTransitions";
 import { WorkspaceFileSaveQueue } from "./fileSaveQueue";
 
 export {
+  type EditorDirtyScope,
   EMPTY_WORKSPACE_FILE_EDITOR_SLICE,
   type EnterEditModeOutcome,
   type ExitEditModeOutcome,
-  getWorkspaceFileEditorSlice,
+  type FailedEditorSaveTarget,
+  getExecutionRootFileEditorSlice,
   type OpenFileTabOutcome,
   type OpenFileTabParams,
   type SaveAllDirtyTabsOutcome,
@@ -108,15 +117,38 @@ function savePersistedFileTreeCollapsed(collapsed: boolean): void {
 }
 
 // Builds a composite lookup key for per-file request generations and save queues.
-function fileKey(workspaceId: string, relativePath: string): string {
-  return `${workspaceId}\0${relativePath}`;
+function fileKey(rootKey: string, relativePath: string): string {
+  return `${rootKey}\0${relativePath}`;
 }
 
-// Builds a testable per-workspace multi-file editor store backed by an injectable transport.
+// Resolves canonical execution-root metadata from an `openFileTab` parameter payload.
+function resolveOpenTabRootMeta(params: OpenFileTabParams) {
+  const worktreePath = normalizeWorktreePath(params.worktreePath);
+  const rootKey =
+    params.rootKey ?? buildExecutionRootKey(params.workspaceId, worktreePath);
+  const executionPath =
+    params.executionPath ?? worktreePath ?? params.workspacePath ?? null;
+  const executionRootKey = params.executionRootKey?.trim()
+    ? normalizeExecutionRootPathKey(params.executionRootKey)
+    : executionPath
+      ? normalizeExecutionRootPathKey(executionPath)
+      : "";
+  return {
+    rootKey,
+    workspaceId: params.workspaceId,
+    worktreePath,
+    executionRootKey,
+    workspaceName: params.workspaceName ?? null,
+    workspacePath: params.workspacePath ?? null,
+    executionPath,
+  };
+}
+
+// Builds a testable per-execution-root multi-file editor store backed by an injectable transport.
 export function createWorkspaceFileEditorStore(
   transport: WorkspaceFileEditorTransport = defaultTransport,
   initialState?: Partial<
-    Pick<WorkspaceFileEditorStoreState, "fileTreeCollapsed" | "byWorkspace">
+    Pick<WorkspaceFileEditorStoreState, "fileTreeCollapsed" | "byRoot">
   >,
 ): UseBoundStore<StoreApi<WorkspaceFileEditorStoreState>> {
   let accessClock = 0;
@@ -130,31 +162,33 @@ export function createWorkspaceFileEditorStore(
   };
 
   return create<WorkspaceFileEditorStoreState>((set, get) => {
-    // Updates one workspace slice immutably without affecting other workspaces.
+    // Updates one execution-root slice immutably without affecting sibling worktrees or workspaces.
     const updateSlice = (
-      workspaceId: string,
+      rootKey: string,
       updater: (slice: WorkspaceFileEditorSlice) => WorkspaceFileEditorSlice,
     ) => {
       set((state) => {
-        const current =
-          state.byWorkspace[workspaceId] ?? EMPTY_WORKSPACE_FILE_EDITOR_SLICE;
+        const current = state.byRoot[rootKey] ?? {
+          ...EMPTY_WORKSPACE_FILE_EDITOR_SLICE,
+          rootKey,
+        };
         return {
-          byWorkspace: {
-            ...state.byWorkspace,
-            [workspaceId]: updater(current),
+          byRoot: {
+            ...state.byRoot,
+            [rootKey]: updater(current),
           },
         };
       });
     };
 
-    // Updates a single tab inside a workspace slice and disposes cached CodeMirror state whenever `editorResetNonce` advances.
+    // Updates a single tab inside an execution-root slice and disposes cached CodeMirror state whenever `editorResetNonce` advances.
     const updateTab = (
-      workspaceId: string,
+      rootKey: string,
       relativePath: string,
       updater: (tab: WorkspaceFileTabState) => WorkspaceFileTabState,
     ) => {
       let shouldClearCodeMirror = false;
-      updateSlice(workspaceId, (slice) => {
+      updateSlice(rootKey, (slice) => {
         const idx = slice.tabs.findIndex(
           (tab) => tab.relativePath === relativePath,
         );
@@ -171,7 +205,7 @@ export function createWorkspaceFileEditorStore(
         return { ...slice, tabs: nextTabs };
       });
       if (shouldClearCodeMirror) {
-        clearCodeMirrorBuffer(workspaceId, relativePath);
+        clearCodeMirrorBuffer(rootKey, relativePath);
       }
     };
 
@@ -180,15 +214,24 @@ export function createWorkspaceFileEditorStore(
       previewLoadGen,
       saveQueue,
       fileKey,
-      getByWorkspace: () => get().byWorkspace,
+      getByRoot: () => get().byRoot,
       updateSlice,
       updateTab,
     });
 
+    // Clears cached CodeMirror buffers and preview load generations for one execution root.
+    const purgeRootRuntimeCaches = (rootKey: string) => {
+      clearExecutionRootCodeMirrorBuffers(rootKey);
+      const prefix = `${rootKey}\0`;
+      for (const key of [...previewLoadGen.keys()]) {
+        if (key.startsWith(prefix)) previewLoadGen.delete(key);
+      }
+    };
+
     return {
       fileTreeCollapsed:
         initialState?.fileTreeCollapsed ?? loadPersistedFileTreeCollapsed(),
-      byWorkspace: initialState?.byWorkspace ?? {},
+      byRoot: initialState?.byRoot ?? {},
 
       // Toggles whether the workspace file tree panel is collapsed so the editor can take full width.
       toggleFileTreeCollapsed: () => {
@@ -203,39 +246,53 @@ export function createWorkspaceFileEditorStore(
         set({ fileTreeCollapsed: collapsed });
       },
 
-      // Records the latest workspace display name and root path for summaries and error sanitization.
-      setWorkspaceMetadata: (workspaceId, meta) => {
-        updateSlice(workspaceId, (slice) => ({
+      // Records the latest execution-root identity and paths for summaries and error sanitization.
+      setExecutionRootMetadata: (root) => {
+        updateSlice(root.rootKey, (slice) => ({
           ...slice,
+          rootKey: root.rootKey,
+          workspaceId: root.workspaceId,
+          worktreePath: normalizeWorktreePath(root.worktreePath),
+          executionRootKey: root.executionRootKey || slice.executionRootKey,
           workspaceName:
-            meta.name !== undefined ? meta.name : slice.workspaceName,
+            root.workspaceName !== undefined
+              ? root.workspaceName
+              : slice.workspaceName,
           workspacePath:
-            meta.path !== undefined ? meta.path : slice.workspacePath,
+            root.workspacePath !== undefined
+              ? root.workspacePath
+              : slice.workspacePath,
+          executionPath:
+            root.executionPath !== undefined
+              ? root.executionPath
+              : slice.executionPath,
         }));
       },
 
-      // Opens or activates one file tab while enforcing the 16-tab cap via LRU clean-tab eviction.
-      openFileTab: async ({
-        workspaceId,
-        workspaceName,
-        workspacePath,
-        relativePath: rawPath,
-      }) => {
-        const relativePath = normalizeRelativePath(rawPath);
+      // Opens or activates one file tab while enforcing the per-execution-root 16-tab cap via LRU clean-tab eviction.
+      openFileTab: async (params) => {
+        const meta = resolveOpenTabRootMeta(params);
+        const { rootKey } = meta;
+        const relativePath = normalizeRelativePath(params.relativePath);
         const now = tickAccess();
-        const currentSlice = getWorkspaceFileEditorSlice(
-          get().byWorkspace,
-          workspaceId,
+        const currentSlice = getExecutionRootFileEditorSlice(
+          get().byRoot,
+          rootKey,
         );
         const existing = currentSlice.tabs.find(
           (tab) => tab.relativePath === relativePath,
         );
 
         if (existing) {
-          updateSlice(workspaceId, (slice) => ({
+          updateSlice(rootKey, (slice) => ({
             ...slice,
-            workspaceName: workspaceName ?? slice.workspaceName,
-            workspacePath: workspacePath ?? slice.workspacePath,
+            rootKey,
+            workspaceId: meta.workspaceId,
+            worktreePath: meta.worktreePath,
+            executionRootKey: meta.executionRootKey || slice.executionRootKey,
+            workspaceName: meta.workspaceName ?? slice.workspaceName,
+            workspacePath: meta.workspacePath ?? slice.workspacePath,
+            executionPath: meta.executionPath ?? slice.executionPath,
             activeTabPath: relativePath,
             notice: null,
             tabs: slice.tabs.map((tab) =>
@@ -245,7 +302,7 @@ export function createWorkspaceFileEditorStore(
             ),
           }));
           if (!existing.preview && !existing.loading) {
-            await loadTabPreview(workspaceId, relativePath, {
+            await loadTabPreview(rootKey, relativePath, {
               silent: false,
               preserveViewMode: false,
             });
@@ -254,31 +311,41 @@ export function createWorkspaceFileEditorStore(
         }
 
         let evictedPath: string | undefined;
-        if (currentSlice.tabs.length >= MAX_OPEN_FILE_TABS_PER_WORKSPACE) {
+        if (currentSlice.tabs.length >= MAX_OPEN_FILE_TABS_PER_EXECUTION_ROOT) {
           const lruCandidate = findLruCleanTabToEvict(currentSlice.tabs);
           if (!lruCandidate) {
-            updateSlice(workspaceId, (slice) => ({
+            updateSlice(rootKey, (slice) => ({
               ...slice,
-              workspaceName: workspaceName ?? slice.workspaceName,
-              workspacePath: workspacePath ?? slice.workspacePath,
+              rootKey,
+              workspaceId: meta.workspaceId,
+              worktreePath: meta.worktreePath,
+              executionRootKey: meta.executionRootKey || slice.executionRootKey,
+              workspaceName: meta.workspaceName ?? slice.workspaceName,
+              workspacePath: meta.workspacePath ?? slice.workspacePath,
+              executionPath: meta.executionPath ?? slice.executionPath,
               notice: {
                 kind: "all_tabs_dirty",
                 messageKey: "files.editorAllTabsDirtyNotice",
-                params: { maxTabs: MAX_OPEN_FILE_TABS_PER_WORKSPACE },
+                params: { maxTabs: MAX_OPEN_FILE_TABS_PER_EXECUTION_ROOT },
               },
             }));
             return { opened: false, reason: "all_tabs_dirty" };
           }
           evictedPath = lruCandidate.relativePath;
-          clearCodeMirrorBuffer(workspaceId, evictedPath);
-          previewLoadGen.delete(fileKey(workspaceId, evictedPath));
+          clearCodeMirrorBuffer(rootKey, evictedPath);
+          previewLoadGen.delete(fileKey(rootKey, evictedPath));
         }
 
         const newTab = createInitialTab(relativePath, now);
-        updateSlice(workspaceId, (slice) => ({
+        updateSlice(rootKey, (slice) => ({
           ...slice,
-          workspaceName: workspaceName ?? slice.workspaceName,
-          workspacePath: workspacePath ?? slice.workspacePath,
+          rootKey,
+          workspaceId: meta.workspaceId,
+          worktreePath: meta.worktreePath,
+          executionRootKey: meta.executionRootKey || slice.executionRootKey,
+          workspaceName: meta.workspaceName ?? slice.workspaceName,
+          workspacePath: meta.workspacePath ?? slice.workspacePath,
+          executionPath: meta.executionPath ?? slice.executionPath,
           activeTabPath: relativePath,
           notice: null,
           tabs: [
@@ -287,18 +354,18 @@ export function createWorkspaceFileEditorStore(
           ],
         }));
 
-        await loadTabPreview(workspaceId, relativePath, {
+        await loadTabPreview(rootKey, relativePath, {
           silent: false,
           preserveViewMode: false,
         });
         return { opened: true, relativePath, evictedPath };
       },
 
-      // Activates an existing open tab and refreshes its LRU timestamp.
-      selectTab: (workspaceId, rawPath) => {
+      // Activates an existing open tab inside `rootKey` and refreshes its LRU timestamp.
+      selectTab: (rootKey, rawPath) => {
         const relativePath = normalizeRelativePath(rawPath);
         const now = tickAccess();
-        updateSlice(workspaceId, (slice) => {
+        updateSlice(rootKey, (slice) => {
           if (!slice.tabs.some((tab) => tab.relativePath === relativePath)) {
             return slice;
           }
@@ -316,53 +383,69 @@ export function createWorkspaceFileEditorStore(
       },
 
       // Unconditionally closes one open tab, disposes its cached CodeMirror buffer, and focuses the nearest tab.
-      closeTab: (workspaceId, rawPath) => {
+      closeTab: (rootKey, rawPath) => {
         const relativePath = normalizeRelativePath(rawPath);
-        clearCodeMirrorBuffer(workspaceId, relativePath);
-        previewLoadGen.delete(fileKey(workspaceId, relativePath));
-        updateSlice(workspaceId, (slice) =>
+        clearCodeMirrorBuffer(rootKey, relativePath);
+        previewLoadGen.delete(fileKey(rootKey, relativePath));
+        updateSlice(rootKey, (slice) =>
           computeClosedFileTabSlice(slice, relativePath),
         );
       },
 
-      // Closes all open tabs and disposes cached CodeMirror buffers for one workspace.
+      // Closes all open tabs and disposes cached CodeMirror buffers for a single execution root.
+      closeExecutionRootTabs: (rootKey) => {
+        purgeRootRuntimeCaches(rootKey);
+        set((state) => {
+          if (!(rootKey in state.byRoot)) return state;
+          const next = { ...state.byRoot };
+          delete next[rootKey];
+          return { byRoot: next };
+        });
+      },
+
+      // Closes all open tabs and disposes cached CodeMirror buffers across every execution root of `workspaceId`.
       closeWorkspaceTabs: (workspaceId) => {
-        clearWorkspaceCodeMirrorBuffers(workspaceId);
-        const prefix = `${workspaceId}\0`;
-        for (const key of [...previewLoadGen.keys()]) {
-          if (key.startsWith(prefix)) previewLoadGen.delete(key);
+        const currentByRoot = get().byRoot;
+        const matchingKeys = Object.keys(currentByRoot).filter(
+          (key) => currentByRoot[key]?.workspaceId === workspaceId,
+        );
+        if (matchingKeys.length === 0) return;
+        for (const key of matchingKeys) {
+          purgeRootRuntimeCaches(key);
         }
         set((state) => {
-          if (!(workspaceId in state.byWorkspace)) return state;
-          const next = { ...state.byWorkspace };
-          delete next[workspaceId];
-          return { byWorkspace: next };
+          const next = { ...state.byRoot };
+          let mutated = false;
+          for (const key of matchingKeys) {
+            if (key in next) {
+              delete next[key];
+              mutated = true;
+            }
+          }
+          return mutated ? { byRoot: next } : state;
         });
       },
 
       // Switches rendered vs source preview mode for Markdown or safe SVG tabs.
-      setTabViewMode: (workspaceId, rawPath, viewMode) => {
-        updateTab(workspaceId, normalizeRelativePath(rawPath), (tab) => ({
+      setTabViewMode: (rootKey, rawPath, viewMode) => {
+        updateTab(rootKey, normalizeRelativePath(rawPath), (tab) => ({
           ...tab,
           viewMode,
         }));
       },
 
       // Toggles soft line wrapping for one tab across both read-only CodeView and CodeMirror 6.
-      toggleTabWrapLines: (workspaceId, rawPath) => {
-        updateTab(workspaceId, normalizeRelativePath(rawPath), (tab) => ({
+      toggleTabWrapLines: (rootKey, rawPath) => {
+        updateTab(rootKey, normalizeRelativePath(rawPath), (tab) => ({
           ...tab,
           wrapLines: !tab.wrapLines,
         }));
       },
 
-      // Transitions an eligible read-only text tab into CodeMirror 6 edit mode while enforcing the 16 MiB budget.
-      enterEditMode: (workspaceId, rawPath) => {
+      // Transitions an eligible read-only text tab into CodeMirror 6 edit mode while enforcing the per-root 16 MiB budget.
+      enterEditMode: (rootKey, rawPath) => {
         const relativePath = normalizeRelativePath(rawPath);
-        const slice = getWorkspaceFileEditorSlice(
-          get().byWorkspace,
-          workspaceId,
-        );
+        const slice = getExecutionRootFileEditorSlice(get().byRoot, rootKey);
         const tab = slice.tabs.find((t) => t.relativePath === relativePath);
         if (!tab) return { ok: false, reason: "not_editable" };
         if (tab.mode === "edit") return { ok: true };
@@ -377,16 +460,16 @@ export function createWorkspaceFileEditorStore(
         if (
           !tab.dirty &&
           sumDirtyBytes(slice.tabs, relativePath) + incomingBytes >
-            MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE
+            MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_EXECUTION_ROOT
         ) {
-          updateSlice(workspaceId, (current) => ({
+          updateSlice(rootKey, (current) => ({
             ...current,
             notice: createDirtyBudgetExceededNotice(),
           }));
           return { ok: false, reason: "dirty_budget_exceeded" };
         }
 
-        updateSlice(workspaceId, (current) => ({
+        updateSlice(rootKey, (current) => ({
           ...current,
           notice: null,
           tabs: current.tabs.map((entry) =>
@@ -398,13 +481,10 @@ export function createWorkspaceFileEditorStore(
         return { ok: true };
       },
 
-      // Updates an open tab's in-memory edit draft while enforcing the 16 MiB per-workspace dirty budget.
-      updateDraftContent: (workspaceId, rawPath, content) => {
+      // Updates an open tab's in-memory edit draft while enforcing the 16 MiB per-execution-root dirty budget.
+      updateDraftContent: (rootKey, rawPath, content) => {
         const relativePath = normalizeRelativePath(rawPath);
-        const slice = getWorkspaceFileEditorSlice(
-          get().byWorkspace,
-          workspaceId,
-        );
+        const slice = getExecutionRootFileEditorSlice(get().byRoot, rootKey);
         const tab = slice.tabs.find((t) => t.relativePath === relativePath);
         if (!tab || tab.baseContent === null) return false;
 
@@ -414,16 +494,16 @@ export function createWorkspaceFileEditorStore(
         const nextBytes = effectiveDirty ? measureUtf8ByteLength(content) : 0;
         if (
           sumDirtyBytes(slice.tabs, relativePath) + nextBytes >
-          MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE
+          MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_EXECUTION_ROOT
         ) {
-          updateSlice(workspaceId, (current) => ({
+          updateSlice(rootKey, (current) => ({
             ...current,
             notice: createDirtyBudgetExceededNotice(),
           }));
           return false;
         }
 
-        updateSlice(workspaceId, (current) => ({
+        updateSlice(rootKey, (current) => ({
           ...current,
           notice:
             current.notice?.kind === "dirty_budget_exceeded"
@@ -439,21 +519,18 @@ export function createWorkspaceFileEditorStore(
       },
 
       // Returns a clean edit tab to read-only preview (or discards dirty edits when explicitly requested).
-      exitEditMode: (workspaceId, rawPath, options) => {
+      exitEditMode: (rootKey, rawPath, options) => {
         const relativePath = normalizeRelativePath(rawPath);
-        const slice = getWorkspaceFileEditorSlice(
-          get().byWorkspace,
-          workspaceId,
-        );
+        const slice = getExecutionRootFileEditorSlice(get().byRoot, rootKey);
         const tab = slice.tabs.find((t) => t.relativePath === relativePath);
         if (!tab) return { exited: true };
         if (tab.dirty && !options?.discardDirty) {
           return { exited: false, reason: "dirty" };
         }
         if (tab.dirty && options?.discardDirty) {
-          void lifecycleActions.discardTabChanges(workspaceId, relativePath);
+          void lifecycleActions.discardTabChanges(rootKey, relativePath);
         }
-        updateTab(workspaceId, relativePath, (entry) => ({
+        updateTab(rootKey, relativePath, (entry) => ({
           ...entry,
           mode: "preview",
         }));
@@ -461,40 +538,40 @@ export function createWorkspaceFileEditorStore(
       },
 
       // Dismisses the inline save error banner for one tab without altering its unsaved draft.
-      dismissSaveError: (workspaceId, rawPath) => {
-        updateTab(workspaceId, normalizeRelativePath(rawPath), (tab) =>
+      dismissSaveError: (rootKey, rawPath) => {
+        updateTab(rootKey, normalizeRelativePath(rawPath), (tab) =>
           applyDismissSaveErrorToTab(tab),
         );
       },
 
-      // Dismisses any workspace-level capacity or dirty-budget notice banner.
-      dismissNotice: (workspaceId) => {
-        updateSlice(workspaceId, (slice) => ({ ...slice, notice: null }));
+      // Dismisses any execution-root capacity or dirty-budget notice banner.
+      dismissNotice: (rootKey) => {
+        updateSlice(rootKey, (slice) => ({ ...slice, notice: null }));
       },
 
       ...lifecycleActions,
 
-      // Returns all workspace-relative file paths currently holding unsaved edits in `workspaceId`.
-      getDirtyPathsForWorkspace: (workspaceId) =>
-        getWorkspaceFileEditorSlice(get().byWorkspace, workspaceId)
+      // Returns all relative file paths currently holding unsaved edits in `rootKey`.
+      getDirtyPathsForRoot: (rootKey) =>
+        getExecutionRootFileEditorSlice(get().byRoot, rootKey)
           .tabs.filter((tab) => tab.dirty)
           .map((tab) => tab.relativePath),
 
-      // Returns all open and/or dirty file paths in `workspaceId` so their parent directories stay watched.
-      getOpenAndDirtyPaths: (workspaceId) =>
-        getWorkspaceFileEditorSlice(get().byWorkspace, workspaceId).tabs.map(
+      // Returns all open and/or dirty file paths in `rootKey` so their parent directories stay watched.
+      getOpenAndDirtyPathsForRoot: (rootKey) =>
+        getExecutionRootFileEditorSlice(get().byRoot, rootKey).tabs.map(
           (tab) => tab.relativePath,
         ),
 
-      // Returns total UTF-8 byte usage across all dirty buffers in `workspaceId`.
-      getTotalDirtyBytesForWorkspace: (workspaceId) =>
+      // Returns total UTF-8 byte usage across all dirty buffers in `rootKey`.
+      getTotalDirtyBytesForRoot: (rootKey) =>
         sumDirtyBytes(
-          getWorkspaceFileEditorSlice(get().byWorkspace, workspaceId).tabs,
+          getExecutionRootFileEditorSlice(get().byRoot, rootKey).tabs,
         ),
 
-      // Derives host-compatible `UnsavedFileBufferSummary[]` snapshots across one or all workspaces.
-      getUnsavedFileSummaries: (targetWorkspaceId) =>
-        deriveUnsavedFileSummaries(get().byWorkspace, targetWorkspaceId),
+      // Derives host-compatible `UnsavedFileBufferSummary[]` snapshots scoped to one root, one workspace, or all workspaces.
+      getUnsavedFileSummaries: (scope) =>
+        deriveUnsavedFileSummaries(get().byRoot, scope),
 
       // Resets in-memory editor state, queues, and cached CodeMirror buffers cleanly between unit tests.
       resetForTests: () => {
@@ -502,7 +579,7 @@ export function createWorkspaceFileEditorStore(
         previewLoadGen.clear();
         saveQueue.reset();
         clearAllCodeMirrorBuffers();
-        set({ fileTreeCollapsed: false, byWorkspace: {} });
+        set({ fileTreeCollapsed: false, byRoot: {} });
       },
     };
   });

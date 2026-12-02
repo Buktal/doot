@@ -1,6 +1,6 @@
 /**
  * Lightweight runtime cache storing opaque CodeMirror 6 buffer snapshots (EditorState + scroll snapshot)
- * outside React component state so switching tabs, switching threads, or collapsing the side pane
+ * outside React component state so switching tabs, switching threads/worktrees, or collapsing the side pane
  * preserves undo/redo history, cursor selection, and scroll position without statically importing CodeMirror.
  */
 
@@ -12,39 +12,39 @@ export interface CodeMirrorBufferEntry {
 
 const bufferMap = new Map<string, CodeMirrorBufferEntry>();
 
-// Builds the composite cache key identifying one open file buffer inside a workspace.
-function makeBufferKey(workspaceId: string, relativePath: string): string {
-  return `${workspaceId}\0${relativePath}`;
+// Builds the composite cache key identifying one open file buffer inside an execution root.
+function makeBufferKey(rootKey: string, relativePath: string): string {
+  return `${rootKey}\0${relativePath}`;
 }
 
-// Reads a cached CodeMirror buffer snapshot for one workspace file if present.
+// Reads a cached CodeMirror buffer snapshot for one execution-root file if present.
 export function getCodeMirrorBuffer(
-  workspaceId: string,
+  rootKey: string,
   relativePath: string,
 ): CodeMirrorBufferEntry | undefined {
-  return bufferMap.get(makeBufferKey(workspaceId, relativePath));
+  return bufferMap.get(makeBufferKey(rootKey, relativePath));
 }
 
-// Stores or updates the cached CodeMirror buffer snapshot for one workspace file.
+// Stores or updates the cached CodeMirror buffer snapshot for one execution-root file.
 export function setCodeMirrorBuffer(
-  workspaceId: string,
+  rootKey: string,
   relativePath: string,
   entry: CodeMirrorBufferEntry,
 ): void {
-  bufferMap.set(makeBufferKey(workspaceId, relativePath), entry);
+  bufferMap.set(makeBufferKey(rootKey, relativePath), entry);
 }
 
 // Removes one cached CodeMirror buffer entry (e.g. on tab close, LRU eviction, or discard).
 export function clearCodeMirrorBuffer(
-  workspaceId: string,
+  rootKey: string,
   relativePath: string,
 ): void {
-  bufferMap.delete(makeBufferKey(workspaceId, relativePath));
+  bufferMap.delete(makeBufferKey(rootKey, relativePath));
 }
 
-// Clears every cached CodeMirror buffer belonging to a workspace.
-export function clearWorkspaceCodeMirrorBuffers(workspaceId: string): void {
-  const prefix = `${workspaceId}\0`;
+// Clears every cached CodeMirror buffer belonging to a single execution root.
+export function clearExecutionRootCodeMirrorBuffers(rootKey: string): void {
+  const prefix = `${rootKey}\0`;
   for (const key of [...bufferMap.keys()]) {
     if (key.startsWith(prefix)) {
       bufferMap.delete(key);

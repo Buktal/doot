@@ -1,10 +1,10 @@
 /**
- * Single source of truth for workspace write-lease occupancy across Git stores and UI views.
- * Combines live mutating Agent turn projections, backend Git status snapshots, and transient
- * write-lease mutation rejections so callers subscribe reactively instead of prop-drilling.
+ * Single source of truth for execution-root write-lease occupancy across Git stores and UI views.
+ * Combines live mutating Agent turn projections (matched strictly by physical execution root),
+ * backend Git status snapshots, and transient write-lease mutation rejections so sibling worktrees
+ * in the same workspace never falsely block each other's local Git actions.
  */
 
-import type { Workspace } from "@pamu/contracts";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import {
@@ -12,10 +12,11 @@ import {
   type ThreadProjectionStoreState,
   threadProjectionStore,
 } from "@/agent/projection";
-import { hasActiveMutatingTurnForWorkspace } from "./gitModel";
+import type { ExecutionRootTarget } from "@/lib/executionRoot";
+import { hasActiveMutatingTurnForExecutionRoot } from "./gitModel";
 
 export interface WorkspaceWriteLeaseDataState {
-  workspace: Workspace | null;
+  executionRoot: ExecutionRootTarget | null;
   activeMutatingTurn: boolean;
   snapshotWriteLeaseBusy: boolean;
   mutationWriteLeaseBlocked: boolean;
@@ -24,7 +25,7 @@ export interface WorkspaceWriteLeaseDataState {
 
 export interface WorkspaceWriteLeaseStoreState
   extends WorkspaceWriteLeaseDataState {
-  bindWorkspace: (workspace: Workspace | null) => void;
+  bindExecutionRoot: (executionRoot: ExecutionRootTarget | null) => void;
   syncProjections: (
     projections: Readonly<Record<string, ThreadProjection>>,
   ) => void;
@@ -43,7 +44,7 @@ export interface CreateWorkspaceWriteLeaseStoreOptions {
 }
 
 const INITIAL_WRITE_LEASE_STATE: WorkspaceWriteLeaseDataState = {
-  workspace: null,
+  executionRoot: null,
   activeMutatingTurn: false,
   snapshotWriteLeaseBusy: false,
   mutationWriteLeaseBlocked: false,
@@ -73,22 +74,23 @@ export function createWorkspaceWriteLeaseStore(
   const store = createStore<WorkspaceWriteLeaseStoreState>((set, get) => ({
     ...INITIAL_WRITE_LEASE_STATE,
 
-    // Binds the active workspace metadata and recomputes live turn occupancy immediately.
-    bindWorkspace: (workspace) => {
+    // Binds the active execution root and recomputes live turn occupancy for that exact physical directory.
+    bindExecutionRoot: (executionRoot) => {
       const current = get();
-      const workspaceChanged = current.workspace?.id !== workspace?.id;
-      const nextSnapshotBusy = workspaceChanged
+      const rootChanged =
+        current.executionRoot?.rootKey !== executionRoot?.rootKey;
+      const nextSnapshotBusy = rootChanged
         ? false
         : current.snapshotWriteLeaseBusy;
-      const nextMutationBlocked = workspaceChanged
+      const nextMutationBlocked = rootChanged
         ? false
         : current.mutationWriteLeaseBlocked;
       const nextActiveTurn = projectionStore
-        ? hasActiveMutatingTurnForWorkspace(
+        ? hasActiveMutatingTurnForExecutionRoot(
             projectionStore.getState().projections,
-            workspace,
+            executionRoot,
           )
-        : workspaceChanged
+        : rootChanged
           ? false
           : current.activeMutatingTurn;
       const nextBusy = computeBusy({
@@ -98,8 +100,8 @@ export function createWorkspaceWriteLeaseStore(
       });
 
       if (
-        !workspaceChanged &&
-        current.workspace === workspace &&
+        !rootChanged &&
+        current.executionRoot === executionRoot &&
         current.activeMutatingTurn === nextActiveTurn &&
         current.snapshotWriteLeaseBusy === nextSnapshotBusy &&
         current.mutationWriteLeaseBlocked === nextMutationBlocked &&
@@ -109,7 +111,7 @@ export function createWorkspaceWriteLeaseStore(
       }
 
       set({
-        workspace,
+        executionRoot,
         activeMutatingTurn: nextActiveTurn,
         snapshotWriteLeaseBusy: nextSnapshotBusy,
         mutationWriteLeaseBlocked: nextMutationBlocked,
@@ -120,9 +122,9 @@ export function createWorkspaceWriteLeaseStore(
     // Recomputes active mutating turn occupancy from an explicit projection snapshot.
     syncProjections: (projections) => {
       const current = get();
-      const nextActiveTurn = hasActiveMutatingTurnForWorkspace(
+      const nextActiveTurn = hasActiveMutatingTurnForExecutionRoot(
         projections,
-        current.workspace,
+        current.executionRoot,
       );
       // Clear stale mutation-blocked latch once an active mutating turn finishes.
       const nextMutationBlocked =
@@ -193,7 +195,7 @@ export function createWorkspaceWriteLeaseStore(
       });
     },
 
-    // Clears snapshot and mutation-rejection lease flags while preserving live workspace turn tracking.
+    // Clears snapshot and mutation-rejection lease flags while preserving live turn tracking.
     resetWorkspaceSnapshot: () => {
       const current = get();
       const nextBusy = computeBusy({
@@ -248,7 +250,7 @@ export function useWorkspaceWriteLeaseStore<T>(
   return useStore(workspaceWriteLeaseStore, selector);
 }
 
-// React hook returning the live derived write-lease occupancy flag for the active workspace.
+// React hook returning the live derived write-lease occupancy flag for the active execution root.
 export function useWriteLeaseBusy(): boolean {
   return useWorkspaceWriteLeaseStore((state) => state.writeLeaseBusy);
 }

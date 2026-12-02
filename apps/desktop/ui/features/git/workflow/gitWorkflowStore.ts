@@ -13,6 +13,10 @@ import {
   switchGitBranch,
 } from "@/agent/client";
 import { extractErrorMessage } from "@/i18n";
+import {
+  buildExecutionRootKey,
+  normalizeWorktreePath,
+} from "@/lib/executionRoot";
 import { isWriteLeaseBusyError } from "../gitModel";
 import {
   type WorkspaceGitStoreState,
@@ -61,9 +65,18 @@ export function createGitWorkflowStore(
   let branchRequestGen = 0;
 
   return createStore<GitWorkflowStoreState>((set, get) => {
-    // Resolves the currently active workspace identifier from the workflow or backing Git status store.
-    function activeWorkspaceId(): string | null {
-      return get().workspaceId ?? gitStore.getState().workspaceId;
+    // Resolves the currently active execution root from the workflow or backing Git status store.
+    function activeExecutionRoot(): {
+      workspaceId: string;
+      worktreePath: string | null;
+    } | null {
+      const state = get();
+      const gitState = gitStore.getState();
+      const workspaceId = state.workspaceId ?? gitState.workspaceId;
+      if (!workspaceId) return null;
+      const worktreePath =
+        state.workspaceId !== null ? state.worktreePath : gitState.worktreePath;
+      return { workspaceId, worktreePath };
     }
 
     const switchAssistActions = createSwitchAssistActions({
@@ -71,7 +84,7 @@ export function createGitWorkflowStore(
       get,
       transport,
       gitStore,
-      activeWorkspaceId,
+      activeExecutionRoot,
       getWorkspaceGen: () => workspaceGen,
       getCallbacks: () => callbacks,
     });
@@ -85,15 +98,30 @@ export function createGitWorkflowStore(
         callbacks = { ...nextCallbacks };
       },
 
-      // Syncs workspace binding and invalidates stale cached branch snapshots whenever external Git state changes.
-      syncWorkspaceGitSnapshot: ({ workspaceId, revision, currentBranch }) => {
+      // Syncs execution-root binding and invalidates stale cached branch snapshots whenever external Git state changes.
+      syncWorkspaceGitSnapshot: ({
+        workspaceId,
+        worktreePath,
+        rootKey,
+        revision,
+        currentBranch,
+      }) => {
         const current = get();
-        if (current.workspaceId !== workspaceId) {
+        const normalizedWorktree = normalizeWorktreePath(worktreePath);
+        const resolvedRootKey =
+          rootKey !== undefined
+            ? rootKey
+            : workspaceId
+              ? buildExecutionRootKey(workspaceId, normalizedWorktree)
+              : null;
+        if (current.rootKey !== resolvedRootKey) {
           workspaceGen += 1;
           branchRequestGen += 1;
           set({
             ...INITIAL_GIT_WORKFLOW_STATE,
             workspaceId,
+            worktreePath: normalizedWorktree,
+            rootKey: resolvedRootKey,
             syncedRevision: revision,
             syncedBranch: currentBranch,
           });
@@ -113,10 +141,10 @@ export function createGitWorkflowStore(
         }
       },
 
-      // Fetches local branches for the active workspace with generation guards against stale workspace responses.
+      // Fetches local branches for the active execution root with generation guards against stale responses.
       loadBranches: async (options) => {
-        const wsId = activeWorkspaceId();
-        if (!wsId) {
+        const root = activeExecutionRoot();
+        if (!root) {
           set({
             branchesResult: null,
             loadingBranches: false,
@@ -134,7 +162,10 @@ export function createGitWorkflowStore(
         set({ loadingBranches: true, branchesError: null });
 
         try {
-          const result = await transport.listGitBranches(wsId);
+          const result = await transport.listGitBranches(
+            root.workspaceId,
+            root.worktreePath,
+          );
           if (
             workspaceGen !== expectedWsGen ||
             branchRequestGen !== expectedBranchGen
@@ -160,11 +191,11 @@ export function createGitWorkflowStore(
         }
       },
 
-      // Switches HEAD to an existing local branch, launching the 2-step switch-assist dialog on overwrite blocks.
+      // Switches HEAD to an existing local branch in the active execution root, launching switch-assist on overwrite blocks.
       requestSwitchBranch: async (branchName) => {
-        const wsId = activeWorkspaceId();
+        const root = activeExecutionRoot();
         const trimmedTarget = branchName.trim();
-        if (!wsId || !trimmedTarget) return false;
+        if (!root || !trimmedTarget) return false;
 
         if (gitStore.getState().isWriteLeaseBusy()) {
           callbacks.onErrorFeedback?.("git.errorWriteLeaseBusy", null);
@@ -176,7 +207,8 @@ export function createGitWorkflowStore(
 
         try {
           const result = await transport.switchGitBranch({
-            workspaceId: wsId,
+            workspaceId: root.workspaceId,
+            worktreePath: root.worktreePath,
             branchName: trimmedTarget,
           });
           if (workspaceGen !== expectedWsGen) return false;
@@ -277,11 +309,11 @@ export function createGitWorkflowStore(
           createBranchErrorDetail: null,
         }),
 
-      // Validates and creates a new local branch, switching HEAD and surfacing structured errors on failure.
+      // Validates and creates a new local branch in the active execution root, switching HEAD on success.
       submitCreateBranch: async () => {
-        const wsId = activeWorkspaceId();
+        const root = activeExecutionRoot();
         const trimmedName = get().createBranchName.trim();
-        if (!wsId) return false;
+        if (!root) return false;
         if (!trimmedName) {
           set({
             createBranchErrorKey: "git.errorInvalidBranchName",
@@ -307,7 +339,8 @@ export function createGitWorkflowStore(
 
         try {
           const result = await transport.createGitBranch({
-            workspaceId: wsId,
+            workspaceId: root.workspaceId,
+            worktreePath: root.worktreePath,
             branchName: trimmedName,
           });
           if (workspaceGen !== expectedWsGen) return false;
@@ -395,10 +428,10 @@ export function createGitWorkflowStore(
           commitError: null,
         }),
 
-      // Submits a local Git commit, preserving the user's draft on failure and clearing it after success.
+      // Submits a local Git commit in the active execution root, preserving the draft on failure.
       submitCommit: async () => {
-        const wsId = activeWorkspaceId();
-        if (!wsId) return false;
+        const root = activeExecutionRoot();
+        if (!root) return false;
 
         const state = get();
         const gitState = gitStore.getState();
@@ -426,7 +459,8 @@ export function createGitWorkflowStore(
 
         try {
           const result = await transport.commitGitChanges({
-            workspaceId: wsId,
+            workspaceId: root.workspaceId,
+            worktreePath: root.worktreePath,
             message: state.commitMessageDraft,
             includeUnstaged: state.commitIncludeUnstaged,
             paths: null,
