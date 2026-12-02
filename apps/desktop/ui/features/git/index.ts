@@ -22,7 +22,7 @@ export {
   type GitChangeSectionKind,
   type GitChangeVirtualRow,
   getGitChangeBadgeMeta,
-  hasActiveMutatingTurnForWorkspace,
+  hasActiveMutatingTurnForExecutionRoot,
   isWriteLeaseBusyError,
   MAX_CACHED_GIT_DIFFS,
   projectGitStatusByPath,

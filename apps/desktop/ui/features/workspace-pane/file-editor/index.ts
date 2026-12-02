@@ -4,15 +4,17 @@
  */
 export { isTargetInsideCodeEditor } from "./codeMirrorUtils";
 export {
+  type EditorDirtyScope,
+  type FailedEditorSaveTarget,
   type FileTabEditState,
   getFileEditEligibility,
-  MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE,
-  MAX_OPEN_FILE_TABS_PER_WORKSPACE,
+  MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_EXECUTION_ROOT,
+  MAX_OPEN_FILE_TABS_PER_EXECUTION_ROOT,
   type WorkspaceFileTabState,
 } from "./fileEditorModel";
 export {
   createWorkspaceFileEditorStore,
-  getWorkspaceFileEditorSlice,
+  getExecutionRootFileEditorSlice,
   type SaveAllDirtyTabsOutcome,
   type SaveFileTabOutcome,
   useWorkspaceFileEditorStore,

@@ -1,20 +1,27 @@
 /**
  * Lightweight store queuing cross-tab "Reveal in File Tree" requests within `workspace-pane`
- * so the Changes view can jump into `WorkspaceFilesPane` without coupling `workspaceGitStore` to shell tabs.
+ * scoped by execution `rootKey` so the Changes view jumps into the exact active execution root
+ * without coupling `workspaceGitStore` to shell tabs.
  */
 
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
+import type { ExecutionRootTarget } from "@/lib/executionRoot";
 
 export interface PendingFileTreeReveal {
   workspaceId: string;
+  worktreePath: string | null;
+  rootKey: string;
   path: string;
   nonce: number;
 }
 
 export interface FileTreeRevealStoreState {
   pendingReveal: PendingFileTreeReveal | null;
-  requestReveal: (workspaceId: string, relativePath: string) => void;
+  requestReveal: (
+    root: Pick<ExecutionRootTarget, "workspaceId" | "worktreePath" | "rootKey">,
+    relativePath: string,
+  ) => void;
   clearPendingReveal: (nonce?: number) => void;
   reset: () => void;
 }
@@ -25,14 +32,16 @@ export function createFileTreeRevealStore() {
   return createStore<FileTreeRevealStoreState>((set) => ({
     pendingReveal: null,
 
-    // Enqueues an ancestor-expanding file-tree reveal for one workspace-relative path.
-    requestReveal: (workspaceId, relativePath) => {
-      if (!workspaceId || !relativePath) return;
+    // Enqueues an ancestor-expanding file-tree reveal for one execution-root relative path.
+    requestReveal: (root, relativePath) => {
+      if (!root.workspaceId || !root.rootKey || !relativePath) return;
       nextNonce += 1;
       const nonce = nextNonce;
       set({
         pendingReveal: {
-          workspaceId,
+          workspaceId: root.workspaceId,
+          worktreePath: root.worktreePath,
+          rootKey: root.rootKey,
           path: relativePath,
           nonce,
         },

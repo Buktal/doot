@@ -17,6 +17,7 @@ import {
   areEditorContentsEquivalent,
   buildTabEditLifecycle,
   countEditorTextLines,
+  type EditorDirtyScope,
   type FileSaveErrorInfo,
   type FileTabConflictState,
   type FileTabEditState,
@@ -30,20 +31,25 @@ import {
 export type { WorkspaceFileEditorSlice };
 
 export const EMPTY_WORKSPACE_FILE_EDITOR_SLICE: WorkspaceFileEditorSlice = {
+  rootKey: "",
+  workspaceId: "",
+  worktreePath: null,
+  executionRootKey: "",
   workspaceName: null,
   workspacePath: null,
+  executionPath: null,
   tabs: [],
   activeTabPath: null,
   notice: null,
 };
 
-// Returns the workspace file-editor slice or an immutable empty default.
-export function getWorkspaceFileEditorSlice(
-  byWorkspace: Record<string, WorkspaceFileEditorSlice>,
-  workspaceId: string | null,
+// Returns the execution-root file-editor slice or an immutable empty default.
+export function getExecutionRootFileEditorSlice(
+  byRoot: Record<string, WorkspaceFileEditorSlice>,
+  rootKey: string | null,
 ): WorkspaceFileEditorSlice {
-  if (!workspaceId) return EMPTY_WORKSPACE_FILE_EDITOR_SLICE;
-  return byWorkspace[workspaceId] ?? EMPTY_WORKSPACE_FILE_EDITOR_SLICE;
+  if (!rootKey) return EMPTY_WORKSPACE_FILE_EDITOR_SLICE;
+  return byRoot[rootKey] ?? EMPTY_WORKSPACE_FILE_EDITOR_SLICE;
 }
 
 // Sums UTF-8 byte lengths across all dirty tabs in a workspace, optionally excluding one path.
@@ -660,22 +666,38 @@ export function computeClosedFileTabSlice(
   };
 }
 
-// Derives host-compatible `UnsavedFileBufferSummary[]` records across one or all workspaces.
-export function deriveUnsavedFileSummaries(
-  byWorkspace: Record<string, WorkspaceFileEditorSlice>,
-  targetWorkspaceId?: string,
-): UnsavedFileBufferSummary[] {
-  const summaries: UnsavedFileBufferSummary[] = [];
-  const workspaceIds = targetWorkspaceId
-    ? [targetWorkspaceId]
-    : Object.keys(byWorkspace);
-  for (const wsId of workspaceIds) {
-    const slice = byWorkspace[wsId];
+/** Detailed dirty tab descriptor carrying both frontend `rootKey` and host summary metadata. */
+export interface DirtyEditorTabEntry {
+  rootKey: string;
+  workspaceId: string;
+  worktreePath: string | null;
+  executionRootKey: string;
+  workspaceName: string | null;
+  relativePath: string;
+  hasConflict: boolean;
+  missingOnDisk: boolean;
+}
+
+// Collects dirty tabs matching an optional execution-root or workspace scope across all roots.
+export function collectDirtyEditorTabEntries(
+  byRoot: Record<string, WorkspaceFileEditorSlice>,
+  scope?: EditorDirtyScope,
+): DirtyEditorTabEntry[] {
+  const entries: DirtyEditorTabEntry[] = [];
+  const rootKeys = scope?.rootKey ? [scope.rootKey] : Object.keys(byRoot);
+  for (const key of rootKeys) {
+    const slice = byRoot[key];
     if (!slice) continue;
+    if (scope?.workspaceId && slice.workspaceId !== scope.workspaceId) {
+      continue;
+    }
     for (const tab of slice.tabs) {
       if (!tab.dirty) continue;
-      summaries.push({
-        workspaceId: wsId,
+      entries.push({
+        rootKey: slice.rootKey || key,
+        workspaceId: slice.workspaceId,
+        worktreePath: slice.worktreePath,
+        executionRootKey: slice.executionRootKey,
         workspaceName: slice.workspaceName,
         relativePath: tab.relativePath,
         hasConflict: tab.editState.kind === "conflict",
@@ -683,5 +705,21 @@ export function deriveUnsavedFileSummaries(
       });
     }
   }
-  return summaries;
+  return entries;
+}
+
+// Derives host-compatible `UnsavedFileBufferSummary[]` records scoped to one root, one workspace, or all workspaces.
+export function deriveUnsavedFileSummaries(
+  byRoot: Record<string, WorkspaceFileEditorSlice>,
+  scope?: EditorDirtyScope,
+): UnsavedFileBufferSummary[] {
+  return collectDirtyEditorTabEntries(byRoot, scope).map((entry) => ({
+    workspaceId: entry.workspaceId,
+    worktreePath: entry.worktreePath,
+    executionRootKey: entry.executionRootKey,
+    workspaceName: entry.workspaceName,
+    relativePath: entry.relativePath,
+    hasConflict: entry.hasConflict,
+    missingOnDisk: entry.missingOnDisk,
+  }));
 }

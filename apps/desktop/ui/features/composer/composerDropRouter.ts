@@ -19,6 +19,8 @@ export type ComposerDropPayload =
 
 export interface ComposerDropRouterDeps {
   workspacePath: string | null;
+  workspaceId?: string | null;
+  worktreePath?: string | null;
   allowWorkspaceDrops?: boolean;
   allowAttachmentDrops?: boolean;
   insertWorkspaceReference?: (reference: WorkspaceReference) => void;
@@ -161,6 +163,8 @@ async function insertValidatedWorkspaceCandidates(
   try {
     const validations = await validator({
       workspacePath,
+      workspaceId: deps.workspaceId ?? null,
+      worktreePath: deps.worktreePath ?? null,
       references: [...candidates],
     });
     const validationByPath = new Map(

@@ -16,15 +16,20 @@ import type {
 export type SwitchAssistStep = "blocked" | "commit" | "retry-switch";
 
 export interface GitWorkflowTransport {
-  listGitBranches: (workspaceId: string) => Promise<GitBranchListResult>;
+  listGitBranches: (
+    workspaceId: string,
+    worktreePath?: string | null,
+  ) => Promise<GitBranchListResult>;
   switchGitBranch: (params: {
     workspaceId: string;
     branchName: string;
+    worktreePath?: string | null;
   }) => Promise<GitBranchMutationResult>;
   createGitBranch: (params: {
     workspaceId: string;
     branchName: string;
     startPoint?: string | null;
+    worktreePath?: string | null;
   }) => Promise<GitBranchMutationResult>;
   commitGitChanges: (request: GitCommitRequest) => Promise<GitCommitResult>;
 }
@@ -44,6 +49,8 @@ export interface GitWorkflowCallbacks {
 
 export interface GitWorkflowDataState {
   workspaceId: string | null;
+  worktreePath: string | null;
+  rootKey: string | null;
   syncedRevision: number;
   syncedBranch: string | null;
 
@@ -74,6 +81,8 @@ export interface GitWorkflowStoreState extends GitWorkflowDataState {
   setCallbacks: (callbacks: GitWorkflowCallbacks) => void;
   syncWorkspaceGitSnapshot: (params: {
     workspaceId: string | null;
+    worktreePath?: string | null;
+    rootKey?: string | null;
     revision: number;
     currentBranch: string | null;
   }) => void;
@@ -111,6 +120,8 @@ export const EMPTY_SWITCH_ASSIST_STATE = {
 
 export const INITIAL_GIT_WORKFLOW_STATE: GitWorkflowDataState = {
   workspaceId: null,
+  worktreePath: null,
+  rootKey: null,
   syncedRevision: 0,
   syncedBranch: null,
 

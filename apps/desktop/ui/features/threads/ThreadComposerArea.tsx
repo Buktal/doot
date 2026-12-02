@@ -36,6 +36,8 @@ import type { ThreadActivityState } from "./submission/threadActivityModel";
 export interface ThreadComposerAreaProps {
   thread: Thread;
   workspacePath: string | null;
+  workspaceId?: string | null;
+  worktreePath?: string | null;
   providerLabel: string;
   providerCapabilities?: ProviderCapabilities | null;
   activity: ThreadActivityState;
@@ -70,6 +72,8 @@ export interface ThreadComposerAreaProps {
 export function ThreadComposerArea({
   thread,
   workspacePath,
+  workspaceId = null,
+  worktreePath = null,
   providerLabel,
   providerCapabilities = null,
   activity,
@@ -198,6 +202,8 @@ export function ThreadComposerArea({
           editorKey={thread.id}
           editorRef={composerEditorRef}
           workspacePath={workspacePath}
+          workspaceId={workspaceId}
+          worktreePath={worktreePath}
           workspaceAvailable={Boolean(workspacePath?.trim())}
           providerSettings={thread.provider}
           providerCapabilities={providerCapabilities}

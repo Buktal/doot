@@ -1,10 +1,10 @@
 /**
- * Multi-signal external synchronization controller and shell-level React hook for workspace file tabs.
+ * Multi-signal external synchronization controller and shell-level React hook for execution-root file tabs.
  * Keeps directory watching, window-focus recheck, and Agent turn-terminal recheck active at the
- * app shell level whenever a workspace has open/dirty file tabs—even while the Files pane is
+ * app shell level whenever an execution root has open/dirty file tabs—even while the Files pane is
  * collapsed or switched to Changes—and unions with expanded tree folders whenever `WorkspaceFilesPane`
- * is mounted. Releases OS watches cleanly when no workspace is active or neither the mounted file
- * tree nor open/dirty tabs require watching.
+ * is mounted. Filters incoming watcher events strictly by `ExecutionRoot` identity so stale events
+ * from sibling worktrees never refresh the active view.
  */
 
 import type { WorkspaceDirectoriesChangedEvent } from "@pamu/contracts";
@@ -14,7 +14,11 @@ import {
   onWorkspaceDirectoriesChanged,
   watchWorkspaceDirectories,
 } from "@/agent/client";
-import { createWorkspaceExternalChangeSubscription } from "@/features/workspaces";
+import { createWorkspaceExternalChangeSubscription } from "@/features/workspaces/workspaceExternalChange";
+import {
+  type ExecutionRootTarget,
+  matchesExecutionRootEvent,
+} from "@/lib/executionRoot";
 import type { WorkspaceFileEditorStoreState } from "../file-editor/fileEditorModel";
 import { useWorkspaceFileEditorStore } from "../file-editor/fileEditorStore";
 import {
@@ -25,7 +29,10 @@ import {
 } from "../file-tree/fileTreeModel";
 
 export interface WorkspaceFileExternalSyncControllerParams {
-  workspaceId: string;
+  executionRoot: Pick<
+    ExecutionRootTarget,
+    "workspaceId" | "worktreePath" | "rootKey" | "executionRootKey"
+  >;
   editorStore: StoreApi<WorkspaceFileEditorStoreState>;
   getExpandedDirs: () => ReadonlySet<string>;
   /** Returns whether the file tree UI is currently mounted (defaults to true for standalone controllers). */
@@ -35,6 +42,7 @@ export interface WorkspaceFileExternalSyncControllerParams {
   watchDirectories?: (params: {
     workspaceId: string | null;
     relativeDirs: string[];
+    worktreePath?: string | null;
   }) => Promise<void>;
   subscribeDirectoriesChanged?: (
     listener: (event: WorkspaceDirectoriesChangedEvent) => void,
@@ -57,11 +65,8 @@ export interface FileTreeSyncBridgeCallbacks {
 }
 
 const EMPTY_DIR_SET: ReadonlySet<string> = new Set();
-const activeTreeBridgeByWorkspace = new Map<
-  string,
-  FileTreeSyncBridgeCallbacks
->();
-const activeShellControllerByWorkspace = new Map<
+const activeTreeBridgeByRoot = new Map<string, FileTreeSyncBridgeCallbacks>();
+const activeShellControllerByRoot = new Map<
   string,
   WorkspaceFileExternalSyncController
 >();
@@ -69,14 +74,20 @@ const activeShellControllerByWorkspace = new Map<
 // Computes the bounded watch registration payload based on mounted tree folders and open/dirty file tabs.
 export function computeWorkspaceWatchTarget(params: {
   workspaceId: string;
+  worktreePath?: string | null;
   treeMounted: boolean;
   expandedDirs: ReadonlySet<string>;
   openFilePaths: readonly string[];
   dirtyFilePaths: readonly string[];
   maxWatched?: number;
-}): { workspaceId: string | null; relativeDirs: string[] } {
+}): {
+  workspaceId: string | null;
+  worktreePath: string | null;
+  relativeDirs: string[];
+} {
   const {
     workspaceId,
+    worktreePath = null,
     treeMounted,
     expandedDirs,
     openFilePaths,
@@ -85,6 +96,7 @@ export function computeWorkspaceWatchTarget(params: {
   if (treeMounted) {
     return {
       workspaceId,
+      worktreePath,
       relativeDirs: getWatchedWorkspaceDirs({
         expandedDirs,
         openFilePaths,
@@ -95,7 +107,7 @@ export function computeWorkspaceWatchTarget(params: {
   }
 
   if (openFilePaths.length === 0 && dirtyFilePaths.length === 0) {
-    return { workspaceId: null, relativeDirs: [] };
+    return { workspaceId: null, worktreePath: null, relativeDirs: [] };
   }
 
   const limit = Math.max(1, params.maxWatched ?? MAX_WATCHED_EXPANDED_DIRS);
@@ -116,35 +128,35 @@ export function computeWorkspaceWatchTarget(params: {
   appendSortedParents(dirtyFilePaths);
   appendSortedParents(openFilePaths);
 
-  return { workspaceId, relativeDirs: ordered };
+  return { workspaceId, worktreePath, relativeDirs: ordered };
 }
 
-// Registers the mounted file tree's callbacks for `workspaceId` so the shell controller unions expanded dirs.
+// Registers the mounted file tree's callbacks for `rootKey` so the shell controller unions expanded dirs.
 export function registerActiveFileTreeSyncBridge(
-  workspaceId: string,
+  rootKey: string,
   callbacks: FileTreeSyncBridgeCallbacks,
 ): () => void {
-  activeTreeBridgeByWorkspace.set(workspaceId, callbacks);
-  void activeShellControllerByWorkspace.get(workspaceId)?.syncWatchedDirs();
+  activeTreeBridgeByRoot.set(rootKey, callbacks);
+  void activeShellControllerByRoot.get(rootKey)?.syncWatchedDirs();
   return () => {
-    if (activeTreeBridgeByWorkspace.get(workspaceId) === callbacks) {
-      activeTreeBridgeByWorkspace.delete(workspaceId);
-      void activeShellControllerByWorkspace.get(workspaceId)?.syncWatchedDirs();
+    if (activeTreeBridgeByRoot.get(rootKey) === callbacks) {
+      activeTreeBridgeByRoot.delete(rootKey);
+      void activeShellControllerByRoot.get(rootKey)?.syncWatchedDirs();
     }
   };
 }
 
 // Notifies the active shell sync controller that the mounted file tree's expanded directory set changed.
-export function notifyFileTreeExpandedDirsChanged(workspaceId: string): void {
-  void activeShellControllerByWorkspace.get(workspaceId)?.syncWatchedDirs();
+export function notifyFileTreeExpandedDirsChanged(rootKey: string): void {
+  void activeShellControllerByRoot.get(rootKey)?.syncWatchedDirs();
 }
 
-// Creates a lifecycle-managed multi-signal external sync bridge for one active workspace.
+// Creates a lifecycle-managed multi-signal external sync bridge for one active execution root.
 export function createWorkspaceFileExternalSyncController(
   params: WorkspaceFileExternalSyncControllerParams,
 ): WorkspaceFileExternalSyncController {
   const {
-    workspaceId,
+    executionRoot,
     editorStore,
     getExpandedDirs,
     isTreeMounted = () => true,
@@ -155,6 +167,7 @@ export function createWorkspaceFileExternalSyncController(
     subscribeWindowFocus,
     subscribeTurnTerminal,
   } = params;
+  const { workspaceId, worktreePath, rootKey } = executionRoot;
 
   let started = false;
   let disposed = false;
@@ -176,13 +189,14 @@ export function createWorkspaceFileExternalSyncController(
     const state = editorStore.getState();
     const target = computeWorkspaceWatchTarget({
       workspaceId,
+      worktreePath,
       treeMounted: isTreeMounted(),
       expandedDirs: getExpandedDirs(),
-      openFilePaths: state.getOpenAndDirtyPaths(workspaceId),
-      dirtyFilePaths: state.getDirtyPathsForWorkspace(workspaceId),
+      openFilePaths: state.getOpenAndDirtyPathsForRoot(rootKey),
+      dirtyFilePaths: state.getDirtyPathsForRoot(rootKey),
     });
     const nextKey = target.workspaceId
-      ? `${target.workspaceId}\u0000${target.relativeDirs.join("\u0000")}`
+      ? `${rootKey}\u0000${target.relativeDirs.join("\u0000")}`
       : "__cleared__";
     if (nextKey === lastWatchedKey) return;
     lastWatchedKey = nextKey;
@@ -196,12 +210,14 @@ export function createWorkspaceFileExternalSyncController(
     }
   };
 
-  // Handles one debounced directory-change watcher event for both tree refreshes and open/dirty tabs.
+  // Handles one debounced directory-change watcher event strictly when it matches this execution root.
   const handleWatchEvent = (event: WorkspaceDirectoriesChangedEvent) => {
-    if (disposed || event.workspaceId !== workspaceId) return;
+    if (disposed || !matchesExecutionRootEvent(executionRoot, event)) return;
     onWatchDirsChanged?.(event.relativeDirs);
 
-    const openPaths = editorStore.getState().getOpenAndDirtyPaths(workspaceId);
+    const openPaths = editorStore
+      .getState()
+      .getOpenAndDirtyPathsForRoot(rootKey);
     const affectedTabs = computeTabsToRefreshOnWatchEvent(
       openPaths,
       event.relativeDirs,
@@ -210,7 +226,7 @@ export function createWorkspaceFileExternalSyncController(
       trackRecheck(
         editorStore
           .getState()
-          .recheckWorkspaceTabsFromDisk(workspaceId, affectedTabs),
+          .recheckExecutionRootTabsFromDisk(rootKey, affectedTabs),
       );
     }
   };
@@ -220,7 +236,7 @@ export function createWorkspaceFileExternalSyncController(
     if (disposed) return;
     onFullExternalSignal?.();
     trackRecheck(
-      editorStore.getState().recheckWorkspaceTabsFromDisk(workspaceId),
+      editorStore.getState().recheckExecutionRootTabsFromDisk(rootKey),
     );
   };
 
@@ -265,7 +281,7 @@ export function createWorkspaceFileExternalSyncController(
       }
     },
 
-    // Releases every active subscription without clearing another workspace's watch registration.
+    // Releases every active subscription without clearing another execution root's watch registration.
     dispose: () => {
       if (disposed) return;
       disposed = true;
@@ -276,50 +292,59 @@ export function createWorkspaceFileExternalSyncController(
   };
 }
 
-// Root shell hook keeping open/dirty tab watching and external recheck live even while the Files pane is hidden.
+// Root shell hook keeping open/dirty tab watching and external recheck live for the active execution root.
 export function useWorkspaceFileExternalSync(
-  workspaceId: string | null,
+  executionRoot: Pick<
+    ExecutionRootTarget,
+    "workspaceId" | "worktreePath" | "rootKey" | "executionRootKey"
+  > | null,
   editorStore: StoreApi<WorkspaceFileEditorStoreState> = useWorkspaceFileEditorStore,
 ): void {
+  const workspaceId = executionRoot?.workspaceId ?? null;
+  const worktreePath = executionRoot?.worktreePath ?? null;
+  const rootKey = executionRoot?.rootKey ?? null;
+  const executionRootKey = executionRoot?.executionRootKey ?? "";
+
   useEffect(() => {
-    if (!workspaceId) {
+    if (!workspaceId || !rootKey) {
       void watchWorkspaceDirectories({
         workspaceId: null,
+        worktreePath: null,
         relativeDirs: [],
       }).catch(() => {});
       return;
     }
 
     const controller = createWorkspaceFileExternalSyncController({
-      workspaceId,
+      executionRoot: { workspaceId, worktreePath, rootKey, executionRootKey },
       editorStore,
-      isTreeMounted: () => activeTreeBridgeByWorkspace.has(workspaceId),
+      isTreeMounted: () => activeTreeBridgeByRoot.has(rootKey),
       getExpandedDirs: () =>
-        activeTreeBridgeByWorkspace.get(workspaceId)?.getExpandedDirs() ??
-        EMPTY_DIR_SET,
+        activeTreeBridgeByRoot.get(rootKey)?.getExpandedDirs() ?? EMPTY_DIR_SET,
       onWatchDirsChanged: (dirs) => {
-        activeTreeBridgeByWorkspace.get(workspaceId)?.onWatchDirsChanged(dirs);
+        activeTreeBridgeByRoot.get(rootKey)?.onWatchDirsChanged(dirs);
       },
       onFullExternalSignal: () => {
-        activeTreeBridgeByWorkspace.get(workspaceId)?.onFullExternalSignal();
+        activeTreeBridgeByRoot.get(rootKey)?.onFullExternalSignal();
       },
     });
-    activeShellControllerByWorkspace.set(workspaceId, controller);
+    activeShellControllerByRoot.set(rootKey, controller);
     void controller.start();
 
     return () => {
-      if (activeShellControllerByWorkspace.get(workspaceId) === controller) {
-        activeShellControllerByWorkspace.delete(workspaceId);
+      if (activeShellControllerByRoot.get(rootKey) === controller) {
+        activeShellControllerByRoot.delete(rootKey);
       }
       controller.dispose();
     };
-  }, [editorStore, workspaceId]);
+  }, [editorStore, executionRootKey, rootKey, workspaceId, worktreePath]);
 
   // Releases OS directory watches cleanly if the entire app shell unmounts.
   useEffect(
     () => () => {
       void watchWorkspaceDirectories({
         workspaceId: null,
+        worktreePath: null,
         relativeDirs: [],
       }).catch(() => {});
     },

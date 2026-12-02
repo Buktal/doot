@@ -1,33 +1,42 @@
 /**
  * Shared continuation barrier module coordinating unsaved-buffer save/discard flows,
- * first-failure abort with failed-tab focus recovery, host unsaved-summary synchronization,
- * exit-continuation classification, and decoupled exit-settling lock release across shell,
- * workspace-pane, and desktop updater stores.
+ * first-failure abort with failed-tab focus recovery across execution roots, host unsaved-summary
+ * synchronization, exit-continuation classification, and decoupled exit-settling lock release
+ * across shell, workspace-pane, and desktop updater stores.
  */
 
 import type {
   RuntimeExitSummary,
+  Thread,
   UnsavedFileBufferSummary,
 } from "@pamu/contracts";
 import type { StoreApi, UseBoundStore } from "zustand";
 import { syncUnsavedBuffers } from "@/agent/shell";
-import type { SaveFileTabOutcome } from "@/features/workspace-pane/file-editor";
+import type {
+  FailedEditorSaveTarget,
+  SaveFileTabOutcome,
+} from "@/features/workspace-pane/file-editor";
 import {
   useWorkspaceFileEditorStore,
   type WorkspaceFileEditorStoreState,
 } from "@/features/workspace-pane/file-editor";
 import i18n, { type TranslationKey, type TranslationParams } from "@/i18n";
+import {
+  normalizeExecutionRootPathKey,
+  normalizeWorktreePath,
+} from "@/lib/executionRoot";
+import { appQueryClient } from "@/lib/queryClient";
 import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
+
+const THREADS_CACHE_KEY = ["threads"] as const;
+const ARCHIVED_THREADS_CACHE_KEY = ["archived-threads"] as const;
 
 export type FailedSaveOutcome = Exclude<
   SaveFileTabOutcome,
   { kind: "saved" | "noop" }
 >;
 
-export interface FailedSaveTabTarget {
-  workspaceId: string;
-  relativePath: string;
-}
+export type FailedSaveTabTarget = FailedEditorSaveTarget;
 
 export type BarrierTranslateFn = (
   key: TranslationKey,
@@ -41,10 +50,29 @@ export interface ContinuationBarrierDeps {
   noticeStore?: typeof useNoticeStore;
   syncUnsavedFn?: (files: UnsavedFileBufferSummary[]) => Promise<void>;
   translate?: BarrierTranslateFn;
+  /** Optional resolver mapping a failed execution root back to a thread ID so Files pane focuses its worktree. */
+  resolveThreadIdForExecutionRoot?: (
+    workspaceId: string,
+    worktreePath: string | null,
+  ) => string | null;
 }
 
 export type ContinuationBarrierScope =
-  | { kind: "single_tab"; workspaceId: string; relativePath: string }
+  | {
+      kind: "single_tab";
+      workspaceId: string;
+      worktreePath: string | null;
+      rootKey: string;
+      executionRootKey: string;
+      relativePath: string;
+    }
+  | {
+      kind: "execution_root";
+      workspaceId: string;
+      worktreePath: string | null;
+      rootKey: string;
+      closeRootTabs?: boolean;
+    }
   | { kind: "workspace"; workspaceId: string; closeWorkspaceTabs?: boolean }
   | { kind: "all" };
 
@@ -138,7 +166,50 @@ async function flushHostUnsavedSummaries(
   await syncUnsavedFn(summaries).catch(() => {});
 }
 
-// Opens the right Files pane, aligns the active workspace, focuses the offending tab, and surfaces a localized abort notice.
+// Looks up a cached active or archived thread bound to `(workspaceId, worktreePath)` so focus jumps to the right root.
+function defaultResolveThreadIdForExecutionRoot(
+  workspaceId: string,
+  worktreePath: string | null,
+): string | null {
+  const activeThreads =
+    appQueryClient.getQueryData<Thread[]>(THREADS_CACHE_KEY) ?? [];
+  const archivedThreads =
+    appQueryClient.getQueryData<Thread[]>(ARCHIVED_THREADS_CACHE_KEY) ?? [];
+  const candidates = [...activeThreads, ...archivedThreads];
+  const targetWt = normalizeWorktreePath(worktreePath);
+  const targetWtKey = targetWt ? normalizeExecutionRootPathKey(targetWt) : null;
+
+  for (const thread of candidates) {
+    if (thread.workspaceId !== workspaceId) continue;
+    const threadWt = normalizeWorktreePath(thread.worktreePath);
+    if (targetWtKey === null && threadWt === null) {
+      return thread.id;
+    }
+    if (
+      targetWtKey !== null &&
+      threadWt !== null &&
+      normalizeExecutionRootPathKey(threadWt) === targetWtKey
+    ) {
+      return thread.id;
+    }
+  }
+  return null;
+}
+
+// Returns true when the currently active thread is bound to a worktree rather than the workspace main directory.
+function isActiveThreadOnWorktree(threadId: string | null): boolean {
+  if (!threadId) return false;
+  const activeThreads =
+    appQueryClient.getQueryData<Thread[]>(THREADS_CACHE_KEY) ?? [];
+  const archivedThreads =
+    appQueryClient.getQueryData<Thread[]>(ARCHIVED_THREADS_CACHE_KEY) ?? [];
+  const thread =
+    activeThreads.find((entry) => entry.id === threadId) ??
+    archivedThreads.find((entry) => entry.id === threadId);
+  return thread ? normalizeWorktreePath(thread.worktreePath) !== null : false;
+}
+
+// Opens the right Files pane, aligns workspace/thread execution root, focuses the offending tab, and shows an abort notice.
 export function focusFailedSaveTab(
   failedTab: FailedSaveTabTarget,
   outcome: FailedSaveOutcome,
@@ -149,6 +220,7 @@ export function focusFailedSaveTab(
     | "layoutStore"
     | "noticeStore"
     | "translate"
+    | "resolveThreadIdForExecutionRoot"
   > = {},
 ): void {
   const editorStore = deps.editorStore ?? useWorkspaceFileEditorStore;
@@ -158,18 +230,39 @@ export function focusFailedSaveTab(
   const translate: BarrierTranslateFn =
     deps.translate ??
     ((key, params) => (params ? i18n.t(key, params) : i18n.t(key)));
+  const resolveThreadId =
+    deps.resolveThreadIdForExecutionRoot ??
+    defaultResolveThreadIdForExecutionRoot;
 
   const nav = navigationStore.getState();
-  if (nav.activeWorkspaceId !== failedTab.workspaceId) {
+  const targetWorktree = normalizeWorktreePath(failedTab.worktreePath);
+  if (targetWorktree !== null) {
+    const matchingThreadId = resolveThreadId(
+      failedTab.workspaceId,
+      targetWorktree,
+    );
+    if (matchingThreadId && nav.activeThreadId !== matchingThreadId) {
+      nav.selectThread(matchingThreadId, failedTab.workspaceId);
+    } else if (nav.activeWorkspaceId !== failedTab.workspaceId) {
+      nav.startNewTask(failedTab.workspaceId);
+    } else if (nav.activeView !== "home") {
+      nav.setActiveView("home");
+    }
+  } else if (nav.activeWorkspaceId !== failedTab.workspaceId) {
     nav.startNewTask(failedTab.workspaceId);
+  } else if (isActiveThreadOnWorktree(nav.activeThreadId)) {
+    const mainThreadId = resolveThreadId(failedTab.workspaceId, null);
+    if (mainThreadId) {
+      nav.selectThread(mainThreadId, failedTab.workspaceId);
+    } else {
+      nav.startNewTask(failedTab.workspaceId);
+    }
   } else if (nav.activeView !== "home") {
     nav.setActiveView("home");
   }
 
   layoutStore.getState().openSidePaneTab("files");
-  editorStore
-    .getState()
-    .selectTab(failedTab.workspaceId, failedTab.relativePath);
+  editorStore.getState().selectTab(failedTab.rootKey, failedTab.relativePath);
 
   const messageKey =
     outcome.kind === "conflict"
@@ -186,6 +279,7 @@ export function focusFailedSaveTab(
 export async function saveAllDirtyAndFocusFailure(
   params: ContinuationBarrierDeps & {
     workspaceId?: string;
+    rootKey?: string;
     onBeforeFocusFailure?: () => void | Promise<void>;
   } = {},
 ): Promise<SaveAllDirtyAndFocusOutcome> {
@@ -195,9 +289,13 @@ export async function saveAllDirtyAndFocusFailure(
   const noticeStore = params.noticeStore ?? useNoticeStore;
   const syncUnsavedFn = params.syncUnsavedFn ?? syncUnsavedBuffers;
 
-  const batchOutcome = await editorStore
-    .getState()
-    .saveAllDirtyTabs(params.workspaceId);
+  const scope =
+    params.rootKey !== undefined
+      ? { rootKey: params.rootKey }
+      : params.workspaceId !== undefined
+        ? { workspaceId: params.workspaceId }
+        : undefined;
+  const batchOutcome = await editorStore.getState().saveAllDirtyTabs(scope);
   await flushHostUnsavedSummaries(editorStore, syncUnsavedFn);
 
   if (!batchOutcome.ok) {
@@ -208,13 +306,14 @@ export async function saveAllDirtyAndFocusFailure(
       layoutStore,
       noticeStore,
       translate: params.translate,
+      resolveThreadIdForExecutionRoot: params.resolveThreadIdForExecutionRoot,
     });
   }
 
   return batchOutcome;
 }
 
-// Runs the shared save-and-continue barrier for a single tab, one workspace, or all workspaces with first-failure abort.
+// Runs the shared save-and-continue barrier for one tab, one execution root, one workspace, or all workspaces.
 export async function runSaveAndContinueBarrier<TProceed = void>(
   params: ContinuationBarrierDeps & {
     scope: ContinuationBarrierScope;
@@ -233,12 +332,15 @@ export async function runSaveAndContinueBarrier<TProceed = void>(
   if (params.scope.kind === "single_tab") {
     const outcome = await editorStore
       .getState()
-      .saveTab(params.scope.workspaceId, params.scope.relativePath);
+      .saveTab(params.scope.rootKey, params.scope.relativePath);
     await flushHostUnsavedSummaries(editorStore, syncUnsavedFn);
 
     if (outcome.kind !== "saved" && outcome.kind !== "noop") {
       const failedTab: FailedSaveTabTarget = {
         workspaceId: params.scope.workspaceId,
+        worktreePath: params.scope.worktreePath,
+        rootKey: params.scope.rootKey,
+        executionRootKey: params.scope.executionRootKey,
         relativePath: params.scope.relativePath,
       };
       await params.onBeforeFocusFailure?.();
@@ -248,6 +350,7 @@ export async function runSaveAndContinueBarrier<TProceed = void>(
         layoutStore,
         noticeStore,
         translate: params.translate,
+        resolveThreadIdForExecutionRoot: params.resolveThreadIdForExecutionRoot,
       });
       return { status: "aborted", failedTab, outcome };
     }
@@ -257,12 +360,17 @@ export async function runSaveAndContinueBarrier<TProceed = void>(
         params.scope.kind === "workspace"
           ? params.scope.workspaceId
           : undefined,
+      rootKey:
+        params.scope.kind === "execution_root"
+          ? params.scope.rootKey
+          : undefined,
       editorStore,
       navigationStore,
       layoutStore,
       noticeStore,
       syncUnsavedFn,
       translate: params.translate,
+      resolveThreadIdForExecutionRoot: params.resolveThreadIdForExecutionRoot,
       onBeforeFocusFailure: params.onBeforeFocusFailure,
     });
 
@@ -278,6 +386,11 @@ export async function runSaveAndContinueBarrier<TProceed = void>(
   await params.onBeforeProceed?.();
   if (params.scope.kind === "workspace" && params.scope.closeWorkspaceTabs) {
     editorStore.getState().closeWorkspaceTabs(params.scope.workspaceId);
+  } else if (
+    params.scope.kind === "execution_root" &&
+    params.scope.closeRootTabs
+  ) {
+    editorStore.getState().closeExecutionRootTabs(params.scope.rootKey);
   }
   const value = await params.onProceed();
   if (params.syncAfterProceed !== false) {
@@ -286,7 +399,7 @@ export async function runSaveAndContinueBarrier<TProceed = void>(
   return { status: "completed", value };
 }
 
-// Runs the shared discard-and-continue barrier, clearing scoped dirty buffers, syncing host summaries, and executing the continuation.
+// Runs the shared discard-and-continue barrier, clearing scoped dirty buffers, syncing host summaries, and continuing.
 export async function runDiscardAndContinueBarrier<TProceed = void>(
   params: Pick<ContinuationBarrierDeps, "editorStore" | "syncUnsavedFn"> & {
     scope: ContinuationBarrierScope;
@@ -304,8 +417,23 @@ export async function runDiscardAndContinueBarrier<TProceed = void>(
     return value;
   }
 
+  if (params.scope.kind === "execution_root") {
+    editorStore
+      .getState()
+      .discardAllDirtyTabs({ rootKey: params.scope.rootKey });
+    if (params.scope.closeRootTabs) {
+      editorStore.getState().closeExecutionRootTabs(params.scope.rootKey);
+    }
+    await params.onBeforeProceed?.();
+    const value = await params.onProceed();
+    await flushHostUnsavedSummaries(editorStore, syncUnsavedFn);
+    return value;
+  }
+
   if (params.scope.kind === "workspace") {
-    editorStore.getState().discardAllDirtyTabs(params.scope.workspaceId);
+    editorStore
+      .getState()
+      .discardAllDirtyTabs({ workspaceId: params.scope.workspaceId });
     if (params.scope.closeWorkspaceTabs) {
       editorStore.getState().closeWorkspaceTabs(params.scope.workspaceId);
     }

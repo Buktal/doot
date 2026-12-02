@@ -1,6 +1,6 @@
 /**
- * React-free headless directory-loading state machine for the lazy-loaded workspace file tree.
- * Owns workspace-switch generation cancellation, per-directory monotonic request versioning,
+ * React-free headless directory-loading state machine for the lazy-loaded execution-root file tree.
+ * Owns execution-root-switch generation cancellation, per-directory monotonic request versioning,
  * lazy expand/collapse, manual & watcher-driven refresh with pruning, and sequential ancestor reveal.
  */
 import type {
@@ -10,6 +10,7 @@ import type {
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { listWorkspaceDirectory } from "@/agent/client";
 import { extractErrorMessage } from "@/i18n";
+import type { ExecutionRootTarget } from "@/lib/executionRoot";
 import {
   applyDirectoryError,
   applyDirectoryListing,
@@ -32,20 +33,24 @@ export interface WorkspaceFileTreeTransport {
   listWorkspaceDirectory(params: {
     workspaceId: string;
     relativeDir: string | null;
+    worktreePath?: string | null;
   }): Promise<WorkspaceDirectoryListing>;
 }
 
 export interface WorkspaceFileTreeControllerCallbacks {
   onSelectFile?: (relativePath: string) => void;
   onFilesRefreshed?: () => void;
-  onRecheckWorkspaceTabs?: (workspaceId: string) => Promise<void> | void;
-  onExpandedDirsChanged?: (workspaceId: string) => void;
+  onRecheckExecutionRootTabs?: (rootKey: string) => Promise<void> | void;
+  onExpandedDirsChanged?: (rootKey: string) => void;
 }
 
 export interface WorkspaceFileTreeControllerOptions
   extends WorkspaceFileTreeControllerCallbacks {
   transport?: WorkspaceFileTreeTransport;
-  initialWorkspaceId?: string | null;
+  initialExecutionRoot?: Pick<
+    ExecutionRootTarget,
+    "workspaceId" | "worktreePath" | "rootKey"
+  > | null;
   /** Optional dynamic callback accessor used by thin React bindings to avoid recreating the controller. */
   getCallbacks?: () => WorkspaceFileTreeControllerCallbacks;
 }
@@ -54,9 +59,17 @@ export interface WorkspaceFileTreeControllerState {
   tree: WorkspaceFileTreeState;
   isRefreshing: boolean;
   revealTarget: RevealTarget | null;
-  bindWorkspace: (workspaceId: string | null) => Promise<void>;
+  bindExecutionRoot: (
+    executionRoot: Pick<
+      ExecutionRootTarget,
+      "workspaceId" | "worktreePath" | "rootKey"
+    > | null,
+  ) => Promise<void>;
   loadDirectory: (
-    targetWorkspaceId: string,
+    targetRoot: Pick<
+      ExecutionRootTarget,
+      "workspaceId" | "worktreePath" | "rootKey"
+    >,
     relativeDir: string,
     options?: {
       force?: boolean;
@@ -98,9 +111,19 @@ export function createWorkspaceFileTreeController(
     options.getCallbacks ? options.getCallbacks() : options;
 
   return createStore<WorkspaceFileTreeControllerState>((set, get) => {
-    // Fetches one directory level lazily while discarding stale responses across switches or concurrent refreshes.
+    // Resolves the currently bound execution root target from tree state, or null when unbound.
+    const currentBoundRoot = (): Pick<
+      ExecutionRootTarget,
+      "workspaceId" | "worktreePath" | "rootKey"
+    > | null => {
+      const { workspaceId, worktreePath, rootKey } = get().tree;
+      if (!workspaceId || !rootKey) return null;
+      return { workspaceId, worktreePath, rootKey };
+    };
+
+    // Fetches one directory level lazily while discarding stale responses across root switches or concurrent refreshes.
     const loadDirectory: WorkspaceFileTreeControllerState["loadDirectory"] =
-      async (targetWorkspaceId, relativeDir, loadOptions) => {
+      async (targetRoot, relativeDir, loadOptions) => {
         const dir = normalizeRelativePath(relativeDir);
         const expectedGen = loadOptions?.expectedGeneration ?? generation;
         if (generation !== expectedGen) return false;
@@ -124,7 +147,8 @@ export function createWorkspaceFileTreeController(
 
         try {
           const listing = await transport.listWorkspaceDirectory({
-            workspaceId: targetWorkspaceId,
+            workspaceId: targetRoot.workspaceId,
+            worktreePath: targetRoot.worktreePath,
             relativeDir: dir.length > 0 ? dir : null,
           });
           if (
@@ -138,7 +162,7 @@ export function createWorkspaceFileTreeController(
             tree: applyDirectoryListing(prev.tree, listing),
           }));
           if (get().tree.expandedDirs.size !== prevExpandedSize) {
-            resolveCallbacks().onExpandedDirsChanged?.(targetWorkspaceId);
+            resolveCallbacks().onExpandedDirsChanged?.(targetRoot.rootKey);
           }
           return true;
         } catch (error) {
@@ -159,11 +183,11 @@ export function createWorkspaceFileTreeController(
         }
       };
 
-    // Refreshes a deduplicated list of directories concurrently under the current workspace generation.
+    // Refreshes a deduplicated list of directories concurrently under the current execution-root generation.
     const refreshDirectories: WorkspaceFileTreeControllerState["refreshDirectories"] =
       async (dirs, silent) => {
-        const workspaceId = get().tree.workspaceId;
-        if (!workspaceId || dirs.length === 0) return;
+        const bound = currentBoundRoot();
+        if (!bound || dirs.length === 0) return;
         const gen = generation;
         if (!silent) {
           set({ isRefreshing: true });
@@ -171,7 +195,7 @@ export function createWorkspaceFileTreeController(
         try {
           await Promise.all(
             dirs.map((dir) =>
-              loadDirectory(workspaceId, dir, {
+              loadDirectory(bound, dir, {
                 force: true,
                 silent,
                 expectedGeneration: gen,
@@ -211,39 +235,41 @@ export function createWorkspaceFileTreeController(
           },
         }));
 
-        const workspaceId = prevTree.workspaceId;
-        if (!workspaceId) return;
-        resolveCallbacks().onExpandedDirsChanged?.(workspaceId);
+        const bound = currentBoundRoot();
+        if (!bound) return;
+        resolveCallbacks().onExpandedDirsChanged?.(bound.rootKey);
         const gen = generation;
         for (const dir of newlyExpanded) {
-          void loadDirectory(workspaceId, dir, { expectedGeneration: gen });
+          void loadDirectory(bound, dir, { expectedGeneration: gen });
         }
       };
 
     return {
-      tree: createEmptyFileTreeState(options.initialWorkspaceId ?? null),
+      tree: createEmptyFileTreeState(options.initialExecutionRoot ?? null),
       isRefreshing: false,
       revealTarget: null,
 
       // Resets tree state, invalidates prior in-flight fetches, loads the new root directory, and rechecks open tabs.
-      bindWorkspace: async (workspaceId) => {
+      bindExecutionRoot: async (executionRoot) => {
         generation += 1;
         const gen = generation;
         dirRequestVersion.clear();
         set({
-          tree: createEmptyFileTreeState(workspaceId),
+          tree: createEmptyFileTreeState(executionRoot),
           isRefreshing: false,
           revealTarget: null,
         });
 
-        if (!workspaceId) return;
+        if (!executionRoot) return;
 
-        const rootLoad = loadDirectory(workspaceId, "", {
+        const rootLoad = loadDirectory(executionRoot, "", {
           force: true,
           expectedGeneration: gen,
         });
         const tabRecheck = Promise.resolve(
-          resolveCallbacks().onRecheckWorkspaceTabs?.(workspaceId),
+          resolveCallbacks().onRecheckExecutionRootTabs?.(
+            executionRoot.rootKey,
+          ),
         ).catch(() => {});
         await Promise.all([rootLoad, tabRecheck]);
       },
@@ -254,16 +280,16 @@ export function createWorkspaceFileTreeController(
       // Refreshes all currently visible loaded directories (root + expanded folders) and silently rechecks open tabs.
       refreshAll: async () => {
         const currentTree = get().tree;
-        const workspaceId = currentTree.workspaceId;
+        const rootKey = currentTree.rootKey;
         const visibleDirs = getVisibleLoadedDirs(
           currentTree.loadedDirs,
           currentTree.expandedDirs,
         );
         const targets = visibleDirs.length > 0 ? visibleDirs : [""];
         await refreshDirectories(targets, false);
-        if (workspaceId) {
+        if (rootKey) {
           await Promise.resolve(
-            resolveCallbacks().onRecheckWorkspaceTabs?.(workspaceId),
+            resolveCallbacks().onRecheckExecutionRootTabs?.(rootKey),
           ).catch(() => {});
         }
       },
@@ -318,8 +344,8 @@ export function createWorkspaceFileTreeController(
 
       // Sequentially loads and expands every unloaded ancestor for a match, highlights it, and opens files.
       revealMatch: async (entry) => {
-        const workspaceId = get().tree.workspaceId;
-        if (!workspaceId) return;
+        const bound = currentBoundRoot();
+        if (!bound) return;
         const gen = generation;
         const target = normalizeRelativePath(entry.relativePath);
         const ancestors = getAncestorDirs(target);
@@ -327,7 +353,7 @@ export function createWorkspaceFileTreeController(
         for (const dir of ancestors) {
           if (generation !== gen) return;
           if (!get().tree.loadedDirs.has(dir)) {
-            await loadDirectory(workspaceId, dir, { expectedGeneration: gen });
+            await loadDirectory(bound, dir, { expectedGeneration: gen });
           }
         }
         if (generation !== gen) return;
@@ -352,7 +378,7 @@ export function createWorkspaceFileTreeController(
             },
           };
         });
-        resolveCallbacks().onExpandedDirsChanged?.(workspaceId);
+        resolveCallbacks().onExpandedDirsChanged?.(bound.rootKey);
 
         if (entry.kind === "file") {
           resolveCallbacks().onSelectFile?.(target);

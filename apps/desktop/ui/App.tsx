@@ -37,6 +37,7 @@ function buildTitleBarThreadChrome(params: {
   subscribedThreadId: string | null;
   projectedActiveThread: Thread | null;
   activeThreadWorkspace: Workspace | null;
+  activeExecutionPath: string | null;
   isRecovering: boolean;
   threadSearchOpen: boolean;
   toggleThreadSearch: () => void;
@@ -46,6 +47,7 @@ function buildTitleBarThreadChrome(params: {
     subscribedThreadId,
     projectedActiveThread,
     activeThreadWorkspace,
+    activeExecutionPath,
     isRecovering,
     threadSearchOpen,
     toggleThreadSearch,
@@ -53,12 +55,12 @@ function buildTitleBarThreadChrome(params: {
   } = params;
   if (!subscribedThreadId || !projectedActiveThread) return null;
 
+  const resolvedPath = activeExecutionPath ?? projectedActiveThread.workspace;
   return {
     title: projectedActiveThread.title ?? t("thread.untitled"),
     workspaceName:
-      activeThreadWorkspace?.name ??
-      truncatePathMiddle(projectedActiveThread.workspace, 24),
-    workspacePath: projectedActiveThread.workspace,
+      activeThreadWorkspace?.name ?? truncatePathMiddle(resolvedPath, 24),
+    workspacePath: resolvedPath,
     gitBranch: null,
     gitBranchSlot: <GitBranchSwitcher variant="titlebar" />,
     isArchived: projectedActiveThread.archivedAt !== null,
@@ -87,6 +89,7 @@ function App() {
     subscribedThreadId: stage.subscribedThreadId,
     projectedActiveThread: stage.projectedActiveThread,
     activeThreadWorkspace: stage.activeThreadWorkspace,
+    activeExecutionPath: stage.activeExecutionRoot?.executionPath ?? null,
     isRecovering: stage.activeThreadProjection?.status === "recovering",
     threadSearchOpen: stage.threadSearchOpen,
     toggleThreadSearch: stage.toggleThreadSearch,
@@ -131,7 +134,7 @@ function App() {
         onboardingEngaged={stage.onboardingEngaged}
         showOnboarding={stage.showOnboarding}
         showTerminalDrawer={stage.showTerminalDrawer}
-        activeWorkspace={stage.activeSidePaneWorkspace}
+        activeExecutionRoot={stage.activeExecutionRoot}
         stageContent={workspaceStageContent}
       />
     </main>
@@ -151,7 +154,7 @@ function App() {
         >
           <ShellHorizontalCanvas
             showRightSidePane={stage.showRightSidePane}
-            activeWorkspace={stage.activeSidePaneWorkspace}
+            activeExecutionRoot={stage.activeExecutionRoot}
             gitStatusByPath={stage.gitStatusByPath}
             mainSheet={mainWorkspaceSheet}
           />

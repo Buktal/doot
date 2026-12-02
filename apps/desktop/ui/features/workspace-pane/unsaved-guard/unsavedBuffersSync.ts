@@ -32,7 +32,7 @@ export function serializeUnsavedSummariesKey(
   return files
     .map(
       (item) =>
-        `${item.workspaceId}\0${item.workspaceName ?? ""}\0${item.relativePath}\0${item.hasConflict ? 1 : 0}\0${item.missingOnDisk ? 1 : 0}`,
+        `${item.workspaceId}\0${item.executionRootKey ?? ""}\0${item.worktreePath ?? ""}\0${item.workspaceName ?? ""}\0${item.relativePath}\0${item.hasConflict ? 1 : 0}\0${item.missingOnDisk ? 1 : 0}`,
     )
     .join("\n");
 }

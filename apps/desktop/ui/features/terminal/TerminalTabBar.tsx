@@ -3,7 +3,7 @@
  * (non-nested TabsTrigger and sibling close buttons), active shell/status badges, and actions.
  */
 
-import type { TerminalSessionInfo, Workspace } from "@pamu/contracts";
+import type { TerminalSessionInfo } from "@pamu/contracts";
 import { ChevronDown, Eraser, Plus, RotateCw, Square } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/Button";
@@ -24,7 +24,7 @@ import { formatShellDisplayName } from "./terminalStore";
 import type { TerminalConnectionState } from "./terminalViewportController";
 
 export interface TerminalTabBarProps {
-  workspace: Workspace | null;
+  hasExecutionRoot: boolean;
   tabs: TerminalSessionInfo[];
   activeSession: TerminalSessionInfo | null;
   creating: boolean;
@@ -188,7 +188,7 @@ function ActiveSessionControls({
 
 // Top header strip of the bottom terminal drawer combining Base UI Tabs, create button, session actions, and collapse.
 export function TerminalTabBar({
-  workspace,
+  hasExecutionRoot,
   tabs,
   activeSession,
   creating,
@@ -224,7 +224,7 @@ export function TerminalTabBar({
           ))}
         </ClosableTabs>
 
-        {workspace && (
+        {hasExecutionRoot && (
           <Tooltip>
             <TooltipTrigger
               render={

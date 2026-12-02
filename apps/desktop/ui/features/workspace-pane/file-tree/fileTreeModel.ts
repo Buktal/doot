@@ -14,7 +14,8 @@ import {
   getParentRelativeDir,
   joinWorkspaceAbsolutePath,
   normalizeRelativePath,
-} from "@/features/workspaces";
+} from "@/features/workspaces/workspacePath";
+import type { ExecutionRootTarget } from "@/lib/executionRoot";
 
 export {
   type GitFileStatusKind,
@@ -44,6 +45,8 @@ export interface WorkspaceFileTreeNode {
 /** Pure immutable snapshot of lazy-loaded directory children, expansion state, and selection. */
 export interface WorkspaceFileTreeState {
   workspaceId: string | null;
+  worktreePath: string | null;
+  rootKey: string | null;
   childrenByDir: Record<string, WorkspaceDirectoryEntry[]>;
   truncatedByDir: Record<string, boolean>;
   loadedDirs: ReadonlySet<string>;
@@ -54,12 +57,17 @@ export interface WorkspaceFileTreeState {
   highlightedPath: string | null;
 }
 
-// Creates a clean initial file-tree state bound to `workspaceId`.
+// Creates a clean initial file-tree state bound to `executionRoot`.
 export function createEmptyFileTreeState(
-  workspaceId: string | null,
+  executionRoot: Pick<
+    ExecutionRootTarget,
+    "workspaceId" | "worktreePath" | "rootKey"
+  > | null,
 ): WorkspaceFileTreeState {
   return {
-    workspaceId,
+    workspaceId: executionRoot?.workspaceId ?? null,
+    worktreePath: executionRoot?.worktreePath ?? null,
+    rootKey: executionRoot?.rootKey ?? null,
     childrenByDir: {},
     truncatedByDir: {},
     loadedDirs: new Set<string>(),

@@ -9,6 +9,17 @@ import type { PermissionMode, TurnStatus, Workspace } from "@pamu/contracts";
 import { createStore } from "zustand/vanilla";
 import type { ThreadProjection } from "@/agent/projection";
 import { createWorkspaceWriteLeaseStore } from "@/features/git/writeLeaseStore";
+import { createExecutionRootTarget } from "@/lib/executionRoot";
+
+const ROOT_A = createExecutionRootTarget({
+  workspaceId: "ws-a",
+  workspacePath: "D:\\Project\\RepoA",
+});
+
+const ROOT_B = createExecutionRootTarget({
+  workspaceId: "ws-b",
+  workspacePath: "D:\\Project\\RepoB",
+});
 
 const WORKSPACE_A: Workspace = {
   id: "ws-a",
@@ -18,16 +29,6 @@ const WORKSPACE_A: Workspace = {
   isGitRepo: true,
   gitBranch: "main",
   lastOpenedAt: 1,
-};
-
-const WORKSPACE_B: Workspace = {
-  id: "ws-b",
-  name: "Repo B",
-  path: "D:\\Project\\RepoB",
-  available: true,
-  isGitRepo: true,
-  gitBranch: "develop",
-  lastOpenedAt: 2,
 };
 
 // Builds a minimal thread projection fixture for write-lease reactivity tests.
@@ -127,7 +128,7 @@ describe("writeLeaseStore", () => {
     }>(() => ({ projections: {} }));
 
     const leaseStore = createWorkspaceWriteLeaseStore({ projectionStore });
-    leaseStore.getState().bindWorkspace(WORKSPACE_A);
+    leaseStore.getState().bindExecutionRoot(ROOT_A);
     expect(leaseStore.getState().writeLeaseBusy).toBe(false);
 
     // Read-only turn on the same workspace does NOT occupy the write lease.
@@ -160,12 +161,10 @@ describe("writeLeaseStore", () => {
     expect(leaseStore.getState().activeMutatingTurn).toBe(true);
     expect(leaseStore.getState().writeLeaseBusy).toBe(true);
 
-    // Same-id workspace metadata updates preserve snapshot & turn occupancy; resetWorkspaceSnapshot keeps active turn.
+    // Rebinding the same execution root preserves snapshot & turn occupancy; resetWorkspaceSnapshot keeps active turn.
     leaseStore.getState().markMutationBlocked(true);
-    leaseStore.getState().bindWorkspace({
-      ...WORKSPACE_A,
-      gitBranch: "feat/refreshed",
-      lastOpenedAt: 99,
+    leaseStore.getState().bindExecutionRoot({
+      ...ROOT_A,
     });
     expect(leaseStore.getState().activeMutatingTurn).toBe(true);
     expect(leaseStore.getState().mutationWriteLeaseBlocked).toBe(true);
@@ -191,12 +190,12 @@ describe("writeLeaseStore", () => {
     expect(leaseStore.getState().mutationWriteLeaseBlocked).toBe(false);
     expect(leaseStore.getState().writeLeaseBusy).toBe(false);
 
-    // Binding null clears workspace and write-lease state; dispose detaches live projection subscription.
-    leaseStore.getState().bindWorkspace(null);
-    expect(leaseStore.getState().workspace).toBeNull();
+    // Binding null clears execution root and write-lease state; dispose detaches live projection subscription.
+    leaseStore.getState().bindExecutionRoot(null);
+    expect(leaseStore.getState().executionRoot).toBeNull();
     expect(leaseStore.getState().writeLeaseBusy).toBe(false);
 
-    leaseStore.getState().bindWorkspace(WORKSPACE_A);
+    leaseStore.getState().bindExecutionRoot(ROOT_A);
     leaseStore.getState().dispose();
     projectionStore.setState({
       projections: {
@@ -212,9 +211,9 @@ describe("writeLeaseStore", () => {
     expect(leaseStore.getState().activeMutatingTurn).toBe(false);
   });
 
-  test("combines snapshot busy and mutation rejection flags and resets cleanly on workspace switch", () => {
+  test("combines snapshot busy and mutation rejection flags and resets cleanly on execution root switch", () => {
     const leaseStore = createWorkspaceWriteLeaseStore();
-    leaseStore.getState().bindWorkspace(WORKSPACE_A);
+    leaseStore.getState().bindExecutionRoot(ROOT_A);
 
     leaseStore.getState().markMutationBlocked(true);
     expect(leaseStore.getState().writeLeaseBusy).toBe(true);
@@ -225,11 +224,11 @@ describe("writeLeaseStore", () => {
     expect(leaseStore.getState().writeLeaseBusy).toBe(false);
     expect(leaseStore.getState().mutationWriteLeaseBlocked).toBe(false);
 
-    // Snapshot busy keeps writeLeaseBusy true until cleared or workspace switches.
+    // Snapshot busy keeps writeLeaseBusy true until cleared or execution root switches.
     leaseStore.getState().syncFromSnapshot(true);
     expect(leaseStore.getState().writeLeaseBusy).toBe(true);
 
-    leaseStore.getState().bindWorkspace(WORKSPACE_B);
+    leaseStore.getState().bindExecutionRoot(ROOT_B);
     expect(leaseStore.getState().snapshotWriteLeaseBusy).toBe(false);
     expect(leaseStore.getState().writeLeaseBusy).toBe(false);
   });

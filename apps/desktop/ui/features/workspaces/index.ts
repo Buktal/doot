@@ -3,6 +3,18 @@
  * path normalization helpers, external change subscriptions, and sidebar grouping utilities.
  */
 export {
+  buildExecutionRootKey,
+  createExecutionRootTarget,
+  deriveExecutionRootContext,
+  type ExecutionRootContext,
+  type ExecutionRootScopedEvent,
+  type ExecutionRootTarget,
+  matchesExecutionRootEvent,
+  normalizeExecutionRootPathKey,
+  normalizeWorktreePath,
+  resolveThreadExecutionPath,
+} from "@/lib/executionRoot";
+export {
   useActiveThread,
   useActiveWorkspace,
   useActiveWorkspaceSync,

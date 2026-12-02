@@ -3,7 +3,7 @@
  * keyboard Up/Down/Enter/Escape navigation, and instant tree reveal + preview opening.
  */
 
-import type { Workspace, WorkspaceFileEntry } from "@pamu/contracts";
+import type { WorkspaceFileEntry } from "@pamu/contracts";
 import { debounce } from "es-toolkit";
 import { Search, X } from "lucide-react";
 import {
@@ -24,6 +24,7 @@ import {
 } from "@/components/FormField";
 import { WorkspaceFileIcon } from "@/components/file-icon";
 import { Spinner } from "@/components/ui/spinner";
+import type { ExecutionRootContext } from "@/lib/executionRoot";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
@@ -31,7 +32,10 @@ const SEARCH_DEBOUNCE_MS = 140;
 const SEARCH_RESULT_LIMIT = 50;
 
 export interface WorkspaceFileSearchBarProps {
-  workspace: Workspace;
+  executionRoot: Pick<
+    ExecutionRootContext,
+    "workspaceId" | "worktreePath" | "executionPath" | "rootKey"
+  >;
   onRevealMatch: (entry: WorkspaceFileEntry) => Promise<void> | void;
 }
 
@@ -43,7 +47,7 @@ function parentDirectoryLabel(relativePath: string): string | null {
 
 // Renders a compact path-search input with keyboard-navigable results popover anchored above the file tree.
 export function WorkspaceFileSearchBar({
-  workspace,
+  executionRoot,
   onRevealMatch,
 }: WorkspaceFileSearchBarProps) {
   const { t } = useTranslation();
@@ -61,8 +65,16 @@ export function WorkspaceFileSearchBar({
   const debouncedSearch = useMemo(
     () =>
       debounce(
-        (params: { workspacePath: string; query: string; reqId: number }) => {
+        (params: {
+          workspaceId: string;
+          worktreePath: string | null;
+          workspacePath: string;
+          query: string;
+          reqId: number;
+        }) => {
           void searchWorkspaceFiles({
+            workspaceId: params.workspaceId,
+            worktreePath: params.worktreePath,
             workspacePath: params.workspacePath,
             query: params.query,
             limit: SEARCH_RESULT_LIMIT,
@@ -87,8 +99,8 @@ export function WorkspaceFileSearchBar({
   // Cancels any pending debounced workspace file search on unmount.
   useEffect(() => () => debouncedSearch.cancel(), [debouncedSearch]);
 
-  // Resets search state whenever the active workspace switches.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: workspace.id intentionally resets local search state.
+  // Resets search state whenever the active execution root switches (across workspaces or worktrees).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: executionRoot.rootKey intentionally resets local search state.
   useEffect(() => {
     debouncedSearch.cancel();
     requestIdRef.current += 1;
@@ -97,9 +109,9 @@ export function WorkspaceFileSearchBar({
     setLoading(false);
     setOpen(false);
     setActiveIndex(0);
-  }, [debouncedSearch, workspace.id]);
+  }, [debouncedSearch, executionRoot.rootKey]);
 
-  // Runs debounced workspace file search whenever the user edits the query.
+  // Runs debounced execution-root file search whenever the user edits the query.
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
@@ -116,11 +128,19 @@ export function WorkspaceFileSearchBar({
     setLoading(true);
     const reqId = ++requestIdRef.current;
     debouncedSearch({
-      workspacePath: workspace.path,
+      workspaceId: executionRoot.workspaceId,
+      worktreePath: executionRoot.worktreePath,
+      workspacePath: executionRoot.executionPath,
       query: trimmed,
       reqId,
     });
-  }, [debouncedSearch, query, workspace.path]);
+  }, [
+    debouncedSearch,
+    executionRoot.executionPath,
+    executionRoot.workspaceId,
+    executionRoot.worktreePath,
+    query,
+  ]);
 
   // Closes the search dropdown when clicking outside the search container.
   useEffect(() => {

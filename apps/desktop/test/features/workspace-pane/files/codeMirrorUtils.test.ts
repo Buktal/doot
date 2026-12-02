@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   clearCodeMirrorBuffer,
-  clearWorkspaceCodeMirrorBuffers,
+  clearExecutionRootCodeMirrorBuffers,
   getCodeMirrorBuffer,
   setCodeMirrorBuffer,
 } from "@/features/workspace-pane/file-editor/codeMirrorBufferRegistry";
@@ -142,30 +142,31 @@ describe("codeMirrorUtils & codeMirrorBufferRegistry", () => {
     expect(isTargetInsideCodeEditor(null)).toBe(false);
   });
 
-  test("manages per-workspace opaque CodeMirror buffer cache entries cleanly", () => {
-    clearWorkspaceCodeMirrorBuffers("ws-buf");
-    setCodeMirrorBuffer("ws-buf", "src/a.ts", {
+  test("manages per-execution-root opaque CodeMirror buffer cache entries cleanly", () => {
+    const rootKey = "ws-buf::main";
+    clearExecutionRootCodeMirrorBuffers(rootKey);
+    setCodeMirrorBuffer(rootKey, "src/a.ts", {
       state: { id: "state-a" },
       scroll: null,
       resetNonce: 0,
     });
-    setCodeMirrorBuffer("ws-buf", "src/b.ts", {
+    setCodeMirrorBuffer(rootKey, "src/b.ts", {
       state: { id: "state-b" },
       scroll: null,
       resetNonce: 0,
     });
 
-    expect(getCodeMirrorBuffer("ws-buf", "src/a.ts")?.state).toEqual({
+    expect(getCodeMirrorBuffer(rootKey, "src/a.ts")?.state).toEqual({
       id: "state-a",
     });
 
-    clearCodeMirrorBuffer("ws-buf", "src/a.ts");
-    expect(getCodeMirrorBuffer("ws-buf", "src/a.ts")).toBeUndefined();
-    expect(getCodeMirrorBuffer("ws-buf", "src/b.ts")?.state).toEqual({
+    clearCodeMirrorBuffer(rootKey, "src/a.ts");
+    expect(getCodeMirrorBuffer(rootKey, "src/a.ts")).toBeUndefined();
+    expect(getCodeMirrorBuffer(rootKey, "src/b.ts")?.state).toEqual({
       id: "state-b",
     });
 
-    clearWorkspaceCodeMirrorBuffers("ws-buf");
-    expect(getCodeMirrorBuffer("ws-buf", "src/b.ts")).toBeUndefined();
+    clearExecutionRootCodeMirrorBuffers(rootKey);
+    expect(getCodeMirrorBuffer(rootKey, "src/b.ts")).toBeUndefined();
   });
 });

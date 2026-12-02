@@ -11,6 +11,7 @@ import {
 } from "@pamu/contracts";
 import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/file-editor/fileEditorStore";
 import { createUnsavedBuffersHostSync } from "@/features/workspace-pane/unsaved-guard/unsavedBuffersSync";
+import { buildExecutionRootKey } from "@/lib/executionRoot";
 
 // Builds a deterministic editable text file preview for unit tests.
 function makeTextPreview(
@@ -61,6 +62,9 @@ describe("createUnsavedBuffersHostSync", () => {
     await sync.flushNow();
     expect(syncedSnapshots).toEqual([[]]);
 
+    const root1 = buildExecutionRootKey("ws-1", null);
+    const root2 = buildExecutionRootKey("ws-2", null);
+
     // Opening clean tabs does not trigger extra IPC calls.
     await store.getState().openFileTab({
       workspaceId: "ws-1",
@@ -68,17 +72,19 @@ describe("createUnsavedBuffersHostSync", () => {
       workspacePath: "/repo/alpha",
       relativePath: "src/a.ts",
     });
-    store.getState().enterEditMode("ws-1", "src/a.ts");
+    store.getState().enterEditMode(root1, "src/a.ts");
     await sync.flushNow();
     expect(syncedSnapshots).toHaveLength(1);
 
     // First edit transitions clean -> dirty and triggers exactly one sync.
-    store.getState().updateDraftContent("ws-1", "src/a.ts", "const a = 2;\n");
+    store.getState().updateDraftContent(root1, "src/a.ts", "const a = 2;\n");
     await sync.flushNow();
     expect(syncedSnapshots).toHaveLength(2);
     expect(syncedSnapshots[1]).toEqual([
       {
         workspaceId: "ws-1",
+        worktreePath: null,
+        executionRootKey: "/repo/alpha",
         workspaceName: "Alpha",
         relativePath: "src/a.ts",
         hasConflict: false,
@@ -87,8 +93,8 @@ describe("createUnsavedBuffersHostSync", () => {
     ]);
 
     // Additional keystrokes in the same already-dirty buffer must NOT trigger redundant IPC.
-    store.getState().updateDraftContent("ws-1", "src/a.ts", "const a = 23;\n");
-    store.getState().updateDraftContent("ws-1", "src/a.ts", "const a = 234;\n");
+    store.getState().updateDraftContent(root1, "src/a.ts", "const a = 23;\n");
+    store.getState().updateDraftContent(root1, "src/a.ts", "const a = 234;\n");
     await sync.flushNow();
     expect(syncedSnapshots).toHaveLength(2);
 
@@ -99,9 +105,9 @@ describe("createUnsavedBuffersHostSync", () => {
       workspacePath: "/repo/beta",
       relativePath: "README.md",
     });
-    store.getState().setTabViewMode("ws-2", "README.md", "source");
-    store.getState().enterEditMode("ws-2", "README.md");
-    store.getState().updateDraftContent("ws-2", "README.md", "# Updated\n");
+    store.getState().setTabViewMode(root2, "README.md", "source");
+    store.getState().enterEditMode(root2, "README.md");
+    store.getState().updateDraftContent(root2, "README.md", "# Updated\n");
     await sync.flushNow();
     expect(syncedSnapshots).toHaveLength(3);
     expect(syncedSnapshots[2]).toHaveLength(2);
@@ -110,7 +116,7 @@ describe("createUnsavedBuffersHostSync", () => {
     ).toEqual(["ws-1:src/a.ts", "ws-2:README.md"]);
 
     // Marking a conflict updates hasConflict flag on the host.
-    store.getState().applyExternalConflict("ws-1", "src/a.ts", {
+    store.getState().applyExternalConflict(root1, "src/a.ts", {
       currentRevision: "rev-external",
       currentByteLength: 10,
       currentModifiedUnixMs: 1_700_000_002_000,
@@ -126,20 +132,20 @@ describe("createUnsavedBuffersHostSync", () => {
     expect(syncedSnapshots[3]?.[0]?.hasConflict).toBe(true);
 
     // Marking missingOnDisk updates missingOnDisk flag on the host.
-    store.getState().applyExternalPathChange("ws-2", "README.md", "deleted");
+    store.getState().applyExternalPathChange(root2, "README.md", "deleted");
     await sync.flushNow();
     expect(syncedSnapshots).toHaveLength(5);
     expect(syncedSnapshots[4]?.[1]?.missingOnDisk).toBe(true);
 
     // Saving ws-1 clears it from host summaries; discarding ws-2 clears the last dirty entry.
-    await store.getState().saveTab("ws-1", "src/a.ts");
+    await store.getState().saveTab(root1, "src/a.ts");
     await sync.flushNow();
     expect(syncedSnapshots).toHaveLength(6);
     expect(syncedSnapshots[5]?.map((f) => f.relativePath)).toEqual([
       "README.md",
     ]);
 
-    store.getState().discardTabChanges("ws-2", "README.md");
+    store.getState().discardTabChanges(root2, "README.md");
     await sync.flushNow();
     expect(syncedSnapshots).toHaveLength(7);
     expect(syncedSnapshots[6]).toEqual([]);
@@ -149,7 +155,7 @@ describe("createUnsavedBuffersHostSync", () => {
     // After dispose, further mutations do not call syncFn.
     store
       .getState()
-      .updateDraftContent("ws-2", "README.md", "# After dispose\n");
+      .updateDraftContent(root2, "README.md", "# After dispose\n");
     expect(syncedSnapshots).toHaveLength(7);
   });
 
@@ -161,6 +167,7 @@ describe("createUnsavedBuffersHostSync", () => {
         throw new Error("unused");
       },
     });
+    const root1 = buildExecutionRootKey("ws-1", null);
 
     await store.getState().openFileTab({
       workspaceId: "ws-1",
@@ -168,7 +175,7 @@ describe("createUnsavedBuffersHostSync", () => {
       workspacePath: "/repo/alpha",
       relativePath: "a.ts",
     });
-    store.getState().enterEditMode("ws-1", "a.ts");
+    store.getState().enterEditMode(root1, "a.ts");
 
     const releaseFirstRef: { current: (() => void) | null } = { current: null };
     const delivered: UnsavedFileBufferSummary[][] = [];
@@ -188,9 +195,9 @@ describe("createUnsavedBuffersHostSync", () => {
     });
 
     // While initial empty sync is still in flight, dirty then discard then dirty again.
-    store.getState().updateDraftContent("ws-1", "a.ts", "v1\n");
-    store.getState().discardTabChanges("ws-1", "a.ts");
-    store.getState().updateDraftContent("ws-1", "a.ts", "v2\n");
+    store.getState().updateDraftContent(root1, "a.ts", "v1\n");
+    store.getState().discardTabChanges(root1, "a.ts");
+    store.getState().updateDraftContent(root1, "a.ts", "v2\n");
 
     releaseFirstRef.current?.();
     await sync.flushNow();

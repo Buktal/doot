@@ -12,11 +12,13 @@ export {
 } from "./changes";
 export {
   createWorkspaceFileEditorStore,
+  type EditorDirtyScope,
+  type FailedEditorSaveTarget,
   type FileTabEditState,
-  getWorkspaceFileEditorSlice,
+  getExecutionRootFileEditorSlice,
   isTargetInsideCodeEditor,
-  MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE,
-  MAX_OPEN_FILE_TABS_PER_WORKSPACE,
+  MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_EXECUTION_ROOT,
+  MAX_OPEN_FILE_TABS_PER_EXECUTION_ROOT,
   type SaveAllDirtyTabsOutcome,
   type SaveFileTabOutcome,
   useWorkspaceFileEditorStore,

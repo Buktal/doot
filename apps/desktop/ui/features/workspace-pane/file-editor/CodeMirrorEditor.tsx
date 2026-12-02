@@ -30,7 +30,7 @@ import { createPamuCodeMirrorTheme } from "./codeMirrorTheme";
 import { handleCodeEditorKeydown } from "./codeMirrorUtils";
 
 export interface CodeMirrorEditorProps {
-  workspaceId: string;
+  rootKey: string;
   relativePath: string;
   fileName: string;
   value: string;
@@ -110,14 +110,14 @@ function createAsyncLanguageLoader(
 
 // Builds the CodeMirror 6 extension array binding shortcuts, compartments, language loading, and budget enforcement.
 function createEditorExtensions(params: {
-  workspaceId: string;
+  rootKey: string;
   relativePath: string;
   fileName: string;
   lineEnding: WorkspaceLineEnding;
   resetNonce: number;
   refs: EditorLiveRefs;
 }): Extension[] {
-  const { workspaceId, relativePath, fileName, lineEnding, resetNonce, refs } =
+  const { rootKey, relativePath, fileName, lineEnding, resetNonce, refs } =
     params;
   const description = LanguageDescription.matchFilename(languages, fileName);
 
@@ -146,8 +146,8 @@ function createEditorExtensions(params: {
         }),
     }),
     EditorView.updateListener.of((update) => {
-      const currentCached = getCodeMirrorBuffer(workspaceId, relativePath);
-      setCodeMirrorBuffer(workspaceId, relativePath, {
+      const currentCached = getCodeMirrorBuffer(rootKey, relativePath);
+      setCodeMirrorBuffer(rootKey, relativePath, {
         state: update.state,
         scroll: currentCached?.scroll ?? null,
         resetNonce,
@@ -160,7 +160,7 @@ function createEditorExtensions(params: {
       }
       const accepted = refs.onDraftChange.current(update.state.doc.toString());
       if (!accepted) {
-        // Strictly enforce the 16 MiB workspace dirty budget by reverting the rejected transaction.
+        // Strictly enforce the 16 MiB per-execution-root dirty budget by reverting the rejected transaction.
         update.view.dispatch({
           changes: {
             from: 0,
@@ -177,7 +177,7 @@ function createEditorExtensions(params: {
 
 // Reuses a cached per-file EditorState (preserving undo history & scroll) or creates a fresh one when reset.
 function resolveEditorState(params: {
-  workspaceId: string;
+  rootKey: string;
   relativePath: string;
   fileName: string;
   lineEnding: WorkspaceLineEnding;
@@ -185,8 +185,8 @@ function resolveEditorState(params: {
   initialValue: string;
   refs: EditorLiveRefs;
 }): { state: EditorState; scrollSnapshot: unknown } {
-  const { workspaceId, relativePath, resetNonce, initialValue } = params;
-  const existing = getCodeMirrorBuffer(workspaceId, relativePath);
+  const { rootKey, relativePath, resetNonce, initialValue } = params;
+  const existing = getCodeMirrorBuffer(rootKey, relativePath);
   const cachedState =
     existing &&
     existing.resetNonce === resetNonce &&
@@ -202,7 +202,7 @@ function resolveEditorState(params: {
     doc: initialValue,
     extensions: createEditorExtensions(params),
   });
-  setCodeMirrorBuffer(workspaceId, relativePath, {
+  setCodeMirrorBuffer(rootKey, relativePath, {
     state,
     scroll: null,
     resetNonce,
@@ -212,7 +212,7 @@ function resolveEditorState(params: {
 
 // Lazily loaded CodeMirror 6 editor component mounted only when a file enters explicit edit mode.
 export default function CodeMirrorEditor({
-  workspaceId,
+  rootKey,
   relativePath,
   fileName,
   value,
@@ -243,13 +243,13 @@ export default function CodeMirrorEditor({
   const tRef = useRef(t);
   tRef.current = t;
 
-  // Mounts one EditorView per open file identity, reusing cached EditorState + scroll when intact.
+  // Mounts one EditorView per open execution-root file identity, reusing cached EditorState + scroll when intact.
   useEffect(() => {
     const parent = hostRef.current;
     if (!parent) return;
 
     const { state, scrollSnapshot } = resolveEditorState({
-      workspaceId,
+      rootKey,
       relativePath,
       fileName,
       lineEnding,
@@ -284,7 +284,7 @@ export default function CodeMirrorEditor({
 
     // Record scroll snapshots continuously while scrolling so cleanup after hidden DOM never reads 0.
     const handleScroll = () => {
-      setCodeMirrorBuffer(workspaceId, relativePath, {
+      setCodeMirrorBuffer(rootKey, relativePath, {
         state: view.state,
         scroll: view.scrollSnapshot(),
         resetNonce,
@@ -294,17 +294,17 @@ export default function CodeMirrorEditor({
 
     return () => {
       view.scrollDOM.removeEventListener("scroll", handleScroll);
-      setCodeMirrorBuffer(workspaceId, relativePath, {
+      setCodeMirrorBuffer(rootKey, relativePath, {
         state: view.state,
         scroll:
-          getCodeMirrorBuffer(workspaceId, relativePath)?.scroll ??
+          getCodeMirrorBuffer(rootKey, relativePath)?.scroll ??
           view.scrollSnapshot(),
         resetNonce,
       });
       view.destroy();
       viewRef.current = null;
     };
-  }, [fileName, lineEnding, relativePath, resetNonce, workspaceId]);
+  }, [fileName, lineEnding, relativePath, resetNonce, rootKey]);
 
   // Synchronizes Light/Dark semantic theme changes live without recreating the EditorView.
   useEffect(() => {

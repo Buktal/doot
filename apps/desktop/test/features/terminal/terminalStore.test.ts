@@ -18,11 +18,26 @@ import {
   createTerminalStore,
   DEFAULT_TERMINAL_DRAWER_SIZE,
   formatShellDisplayName,
-  getWorkspaceTerminalState,
+  getExecutionRootTerminalState,
   MAX_TERMINAL_DRAWER_SIZE,
   MIN_TERMINAL_DRAWER_SIZE,
+  type TerminalExecutionRootRef,
   type TerminalStoreTransport,
 } from "@/features/terminal/terminalStore";
+import { buildExecutionRootKey } from "@/lib/executionRoot";
+
+// Creates a main execution-root terminal ref fixture.
+function mainRootRef(
+  workspaceId: string,
+  workspaceName: string,
+): TerminalExecutionRootRef {
+  return {
+    workspaceId,
+    worktreePath: null,
+    rootKey: buildExecutionRootKey(workspaceId, null),
+    workspaceName,
+  };
+}
 
 interface FakeTerminalBackend {
   transport: TerminalStoreTransport;
@@ -164,12 +179,12 @@ describe("terminalStore lifecycle & workspace isolation", () => {
     expect(backend.createCalls).toHaveLength(0);
 
     // Opening with no workspace selected opens the empty state without calling createTerminal.
-    await store.getState().openDrawerForWorkspace(null);
+    await store.getState().openDrawerForRoot(null);
     expect(store.getState().drawerOpen).toBe(true);
     expect(backend.createCalls).toHaveLength(0);
 
     // Toggling closes cleanly.
-    await store.getState().toggleDrawerForWorkspace(null);
+    await store.getState().toggleDrawerForRoot(null);
     expect(store.getState().drawerOpen).toBe(false);
     expect(backend.createCalls).toHaveLength(0);
   });
@@ -177,62 +192,68 @@ describe("terminalStore lifecycle & workspace isolation", () => {
   test("lazily creates the first tab on open, keeps PTYs alive on collapse and workspace switch, and collapses on closing last tab", async () => {
     const backend = createFakeTerminalBackend();
     const store = createTerminalStore(backend.transport);
-    const wsA = { id: "ws-a", name: "Pamu" };
-    const wsB = { id: "ws-b", name: "Docs" };
+    const rootA = mainRootRef("ws-a", "Pamu");
+    const rootB = mainRootRef("ws-b", "Docs");
 
     // Opening for Workspace A lazily creates its first tab.
-    await store.getState().openDrawerForWorkspace(wsA);
+    await store.getState().openDrawerForRoot(rootA);
     expect(store.getState().drawerOpen).toBe(true);
     expect(backend.createCalls).toHaveLength(1);
-    const sliceA = getWorkspaceTerminalState(
-      store.getState().byWorkspace,
-      "ws-a",
+    const sliceA = getExecutionRootTerminalState(
+      store.getState().byRoot,
+      rootA.rootKey,
     );
     expect(sliceA.tabs.map((t) => t.label)).toEqual(["Pamu"]);
     expect(sliceA.activeTerminalId).toBe(sliceA.tabs[0]?.terminalId ?? null);
 
     // Collapsing drawer does NOT call closeTerminal — PTY stays alive in backend.
-    await store.getState().toggleDrawerForWorkspace(wsA);
+    await store.getState().toggleDrawerForRoot(rootA);
     expect(store.getState().drawerOpen).toBe(false);
     expect(backend.closeCalls).toHaveLength(0);
     expect(backend.sessions.size).toBe(1);
 
     // Re-opening drawer reuses existing tab instead of spawning a second PTY.
-    await store.getState().openDrawerForWorkspace(wsA);
+    await store.getState().openDrawerForRoot(rootA);
     expect(store.getState().drawerOpen).toBe(true);
     expect(backend.createCalls).toHaveLength(1);
 
     // Switching to blank Workspace B (sync only) never auto-spawns a PTY and leaves Workspace A alive.
-    await store.getState().syncWorkspaceTerminals(wsB.id);
+    await store.getState().syncTerminalsForRoot(rootB);
     expect(backend.createCalls).toHaveLength(1);
     expect(
-      getWorkspaceTerminalState(store.getState().byWorkspace, "ws-b").tabs,
+      getExecutionRootTerminalState(store.getState().byRoot, rootB.rootKey)
+        .tabs,
     ).toHaveLength(0);
     expect(
-      getWorkspaceTerminalState(store.getState().byWorkspace, "ws-a").tabs,
+      getExecutionRootTerminalState(store.getState().byRoot, rootA.rootKey)
+        .tabs,
     ).toHaveLength(1);
 
     // Explicitly creating a tab in Workspace B isolates it from Workspace A.
-    const tabB = await store.getState().createTab(wsB);
+    const tabB = await store.getState().createTab(rootB);
     expect(tabB?.label).toBe("Docs");
     expect(
-      getWorkspaceTerminalState(store.getState().byWorkspace, "ws-a").tabs,
+      getExecutionRootTerminalState(store.getState().byRoot, rootA.rootKey)
+        .tabs,
     ).toHaveLength(1);
     expect(
-      getWorkspaceTerminalState(store.getState().byWorkspace, "ws-b").tabs,
+      getExecutionRootTerminalState(store.getState().byRoot, rootB.rootKey)
+        .tabs,
     ).toHaveLength(1);
 
     // Closing the only tab in Workspace B calls closeTerminal and collapses the drawer.
     if (!tabB) throw new Error("Expected tabB");
-    await store.getState().closeTab("ws-b", tabB.terminalId);
+    await store.getState().closeTab(rootB.rootKey, tabB.terminalId);
     expect(backend.closeCalls).toEqual([tabB.terminalId]);
     expect(
-      getWorkspaceTerminalState(store.getState().byWorkspace, "ws-b").tabs,
+      getExecutionRootTerminalState(store.getState().byRoot, rootB.rootKey)
+        .tabs,
     ).toHaveLength(0);
     expect(store.getState().drawerOpen).toBe(false);
     // Workspace A's terminal remains untouched and alive in backend.
     expect(
-      getWorkspaceTerminalState(store.getState().byWorkspace, "ws-a").tabs,
+      getExecutionRootTerminalState(store.getState().byRoot, rootA.rootKey)
+        .tabs,
     ).toHaveLength(1);
     expect(backend.sessions.size).toBe(1);
   });
@@ -249,11 +270,11 @@ describe("terminalStore lifecycle & workspace isolation", () => {
 
     const backend = createFakeTerminalBackend();
     const store = createTerminalStore(backend.transport);
-    const ws = { id: "ws-num", name: "Pamu" };
+    const root = mainRootRef("ws-num", "Pamu");
 
-    const t1 = await store.getState().createTab(ws);
-    const t2 = await store.getState().createTab(ws);
-    const t3 = await store.getState().createTab(ws);
+    const t1 = await store.getState().createTab(root);
+    const t2 = await store.getState().createTab(root);
+    const t3 = await store.getState().createTab(root);
     expect([t1?.label, t2?.label, t3?.label]).toEqual([
       "Pamu",
       "Pamu 2",
@@ -263,26 +284,28 @@ describe("terminalStore lifecycle & workspace isolation", () => {
     // Close tab #2 ("Pamu 2"): remaining tabs keep exact names ("Pamu", "Pamu 3").
     if (!t1 || !t2 || !t3) throw new Error("Expected 3 tabs");
     store.getState().setDrawerOpen(true);
-    await store.getState().closeTab(ws.id, t2.terminalId);
+    await store.getState().closeTab(root.rootKey, t2.terminalId);
     expect(
-      getWorkspaceTerminalState(store.getState().byWorkspace, ws.id).tabs.map(
-        (t) => t.label,
-      ),
+      getExecutionRootTerminalState(
+        store.getState().byRoot,
+        root.rootKey,
+      ).tabs.map((t) => t.label),
     ).toEqual(["Pamu", "Pamu 3"]);
     expect(store.getState().drawerOpen).toBe(true);
 
     // Close tab #1 ("Pamu"): remaining tab stays "Pamu 3".
-    await store.getState().closeTab(ws.id, t1.terminalId);
+    await store.getState().closeTab(root.rootKey, t1.terminalId);
     expect(
-      getWorkspaceTerminalState(store.getState().byWorkspace, ws.id).tabs.map(
-        (t) => t.label,
-      ),
+      getExecutionRootTerminalState(
+        store.getState().byRoot,
+        root.rootKey,
+      ).tabs.map((t) => t.label),
     ).toEqual(["Pamu 3"]);
 
     // Creating new tabs reuses 1 ("Pamu") then 2 ("Pamu 2") before 4 ("Pamu 4").
-    const reused1 = await store.getState().createTab(ws);
-    const reused2 = await store.getState().createTab(ws);
-    const next4 = await store.getState().createTab(ws);
+    const reused1 = await store.getState().createTab(root);
+    const reused2 = await store.getState().createTab(root);
+    const next4 = await store.getState().createTab(root);
     expect([reused1?.label, reused2?.label, next4?.label]).toEqual([
       "Pamu",
       "Pamu 2",
@@ -293,25 +316,25 @@ describe("terminalStore lifecycle & workspace isolation", () => {
   test("surfaces inline workspace-limit and global-limit notices without closing existing tabs", async () => {
     const backend = createFakeTerminalBackend();
     const store = createTerminalStore(backend.transport);
-    const ws1 = { id: "ws-1", name: "Alpha" };
-    const ws2 = { id: "ws-2", name: "Beta" };
-    const ws3 = { id: "ws-3", name: "Gamma" };
+    const root1 = mainRootRef("ws-1", "Alpha");
+    const root2 = mainRootRef("ws-2", "Beta");
+    const root3 = mainRootRef("ws-3", "Gamma");
 
     // Fill workspace 1 to exact limit (4 tabs).
     for (let i = 0; i < MAX_TERMINALS_PER_WORKSPACE; i += 1) {
-      expect(await store.getState().createTab(ws1)).not.toBeNull();
+      expect(await store.getState().createTab(root1)).not.toBeNull();
     }
-    const existingIds = getWorkspaceTerminalState(
-      store.getState().byWorkspace,
-      ws1.id,
+    const existingIds = getExecutionRootTerminalState(
+      store.getState().byRoot,
+      root1.rootKey,
     ).tabs.map((t) => t.terminalId);
     expect(existingIds).toHaveLength(4);
 
     // 5th tab in workspace 1 triggers workspaceLimit inline notice without closing existing tabs.
-    expect(await store.getState().createTab(ws1)).toBeNull();
-    const slice1 = getWorkspaceTerminalState(
-      store.getState().byWorkspace,
-      ws1.id,
+    expect(await store.getState().createTab(root1)).toBeNull();
+    const slice1 = getExecutionRootTerminalState(
+      store.getState().byRoot,
+      root1.rootKey,
     );
     expect(slice1.notice?.kind).toBe("workspaceLimit");
     expect(slice1.tabs.map((t) => t.terminalId)).toEqual(existingIds);
@@ -319,15 +342,15 @@ describe("terminalStore lifecycle & workspace isolation", () => {
 
     // Fill workspace 2 with 4 tabs (reaching exact global cap of 8 active PTYs).
     for (let i = 0; i < MAX_TERMINALS_PER_WORKSPACE; i += 1) {
-      expect(await store.getState().createTab(ws2)).not.toBeNull();
+      expect(await store.getState().createTab(root2)).not.toBeNull();
     }
     expect(backend.sessions.size).toBe(MAX_ACTIVE_TERMINALS_GLOBAL);
 
     // 9th global PTY in workspace 3 triggers globalLimit inline notice without evicting any existing tab.
-    expect(await store.getState().createTab(ws3)).toBeNull();
-    const slice3 = getWorkspaceTerminalState(
-      store.getState().byWorkspace,
-      ws3.id,
+    expect(await store.getState().createTab(root3)).toBeNull();
+    const slice3 = getExecutionRootTerminalState(
+      store.getState().byRoot,
+      root3.rootKey,
     );
     expect(slice3.notice?.kind).toBe("globalLimit");
     expect(backend.sessions.size).toBe(MAX_ACTIVE_TERMINALS_GLOBAL);
@@ -337,23 +360,23 @@ describe("terminalStore lifecycle & workspace isolation", () => {
   test("retains actionable creationError on initial start failure and clears it on retry", async () => {
     const backend = createFakeTerminalBackend();
     const store = createTerminalStore(backend.transport);
-    const ws = { id: "ws-err", name: "MovedRepo" };
+    const root = mainRootRef("ws-err", "MovedRepo");
 
     backend.failNextCreateWith = new Error("工作区目录不存在或已移动");
-    await store.getState().openDrawerForWorkspace(ws);
-    const failedSlice = getWorkspaceTerminalState(
-      store.getState().byWorkspace,
-      ws.id,
+    await store.getState().openDrawerForRoot(root);
+    const failedSlice = getExecutionRootTerminalState(
+      store.getState().byRoot,
+      root.rootKey,
     );
     expect(failedSlice.tabs).toHaveLength(0);
     expect(failedSlice.creationError).toContain("工作区目录不存在");
 
     // Retry succeeds and clears creationError.
-    const retried = await store.getState().createTab(ws);
+    const retried = await store.getState().createTab(root);
     expect(retried).not.toBeNull();
-    const recoveredSlice = getWorkspaceTerminalState(
-      store.getState().byWorkspace,
-      ws.id,
+    const recoveredSlice = getExecutionRootTerminalState(
+      store.getState().byRoot,
+      root.rootKey,
     );
     expect(recoveredSlice.creationError).toBeNull();
     expect(recoveredSlice.tabs).toHaveLength(1);
@@ -376,9 +399,9 @@ describe("terminalStore lifecycle & workspace isolation", () => {
   test("classifies >64 KiB write rejection, preserves retryable create error with existing tabs, and matches terminal_not_found on closeTab", async () => {
     const backend = createFakeTerminalBackend();
     const store = createTerminalStore(backend.transport);
-    const ws = { id: "ws-codes", name: "Codes" };
+    const root = mainRootRef("ws-codes", "Codes");
 
-    const first = await store.getState().createTab(ws);
+    const first = await store.getState().createTab(root);
     expect(first).not.toBeNull();
 
     // Oversized paste error (>64 KiB) classifies cleanly as `writeTooLarge` and surfaces inline notice.
@@ -387,18 +410,18 @@ describe("terminalStore lifecycle & workspace isolation", () => {
       message: "单次终端输入超过 64 KiB 上限",
     });
     expect(classifyTerminalError(writeErr).kind).toBe("writeTooLarge");
-    store.getState().reportWriteError(ws.id, writeErr);
+    store.getState().reportWriteError(root.rootKey, writeErr);
     expect(
-      getWorkspaceTerminalState(store.getState().byWorkspace, ws.id).notice
-        ?.kind,
+      getExecutionRootTerminalState(store.getState().byRoot, root.rootKey)
+        .notice?.kind,
     ).toBe("writeTooLarge");
 
     // Create failure when workspace already has existing tabs sets a retryable inline notice without losing existing tabs.
     backend.failNextCreateWith = new Error("工作区目录已被移动");
-    expect(await store.getState().createTab(ws)).toBeNull();
-    const afterFailedSecond = getWorkspaceTerminalState(
-      store.getState().byWorkspace,
-      ws.id,
+    expect(await store.getState().createTab(root)).toBeNull();
+    const afterFailedSecond = getExecutionRootTerminalState(
+      store.getState().byRoot,
+      root.rootKey,
     );
     expect(afterFailedSecond.tabs).toHaveLength(1);
     expect(afterFailedSecond.notice?.kind).toBe("error");
@@ -414,14 +437,15 @@ describe("terminalStore lifecycle & workspace isolation", () => {
         throw new Error("permission denied");
       },
     });
-    await flakyStore.getState().syncWorkspaceTerminals(ws.id);
-    await flakyStore.getState().closeTab(ws.id, first.terminalId);
+    await flakyStore.getState().syncTerminalsForRoot(root);
+    await flakyStore.getState().closeTab(root.rootKey, first.terminalId);
     expect(
-      getWorkspaceTerminalState(flakyStore.getState().byWorkspace, ws.id).tabs,
+      getExecutionRootTerminalState(flakyStore.getState().byRoot, root.rootKey)
+        .tabs,
     ).toHaveLength(1);
     expect(
-      getWorkspaceTerminalState(flakyStore.getState().byWorkspace, ws.id).notice
-        ?.kind,
+      getExecutionRootTerminalState(flakyStore.getState().byRoot, root.rootKey)
+        .notice?.kind,
     ).toBe("error");
 
     const goneStore = createTerminalStore({
@@ -433,10 +457,11 @@ describe("terminalStore lifecycle & workspace isolation", () => {
         });
       },
     });
-    await goneStore.getState().syncWorkspaceTerminals(ws.id);
-    await goneStore.getState().closeTab(ws.id, first.terminalId);
+    await goneStore.getState().syncTerminalsForRoot(root);
+    await goneStore.getState().closeTab(root.rootKey, first.terminalId);
     expect(
-      getWorkspaceTerminalState(goneStore.getState().byWorkspace, ws.id).tabs,
+      getExecutionRootTerminalState(goneStore.getState().byRoot, root.rootKey)
+        .tabs,
     ).toHaveLength(0);
   });
 });

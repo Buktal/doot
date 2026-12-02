@@ -92,7 +92,7 @@ describe("registerGlobalShellShortcuts", () => {
     const dispose = registerGlobalShellShortcuts({
       registry,
       canShowTerminal: () => canShowTerminal,
-      getActiveWorkspace: () => null,
+      getActiveExecutionRoot: () => null,
       onRequestExit: async () => {
         exitCalls += 1;
       },

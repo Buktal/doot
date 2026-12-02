@@ -59,8 +59,8 @@ import {
 } from "@/features/workspace-pane/file-editor/codeMirrorUtils";
 import {
   getFileEditEligibility,
-  MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE,
-  MAX_OPEN_FILE_TABS_PER_WORKSPACE,
+  MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_EXECUTION_ROOT,
+  MAX_OPEN_FILE_TABS_PER_EXECUTION_ROOT,
 } from "@/features/workspace-pane/file-editor/fileEditorModel";
 import {
   createWorkspaceFileEditorStore,
@@ -71,6 +71,10 @@ import { createWorkspaceFileExternalSyncController } from "@/features/workspace-
 import { createUnsavedBuffersHostSync } from "@/features/workspace-pane/unsaved-guard/unsavedBuffersSync";
 import { createUnsavedGuardStore } from "@/features/workspace-pane/unsaved-guard/unsavedGuardStore";
 import i18n from "@/i18n";
+import {
+  deriveExecutionRootContext,
+  type ExecutionRootContext,
+} from "@/lib/executionRoot";
 import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 import {
   createCommandFailure,
@@ -113,6 +117,15 @@ const WORKSPACE_BETA: Workspace = {
   gitBranch: null,
   lastOpenedAt: 1_700_000_000_100,
 };
+
+function makeMainExecutionRoot(workspace: Workspace): ExecutionRootContext {
+  const ctx = deriveExecutionRootContext({ workspace, thread: null });
+  if (!ctx) throw new Error("Expected execution root");
+  return ctx;
+}
+
+const ROOT_ALPHA = makeMainExecutionRoot(WORKSPACE_ALPHA);
+const ROOT_BETA = makeMainExecutionRoot(WORKSPACE_BETA);
 
 // Builds a deterministic text WorkspaceFilePreview fixture matching Rust preview metadata.
 function makeTextPreview(
@@ -480,28 +493,27 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
       workspacePath: WORKSPACE_ALPHA.path,
       relativePath: "src/bom_crlf.ts",
     });
-    const initialTab =
-      store.getState().byWorkspace[WORKSPACE_ALPHA.id]?.tabs[0];
+    const initialTab = store.getState().byRoot[ROOT_ALPHA.rootKey]?.tabs[0];
     expect(initialTab?.mode).toBe("preview");
     expect(initialTab?.hasUtf8Bom).toBe(true);
     expect(initialTab?.lineEnding).toBe("crlf");
 
     expect(
-      store.getState().enterEditMode(WORKSPACE_ALPHA.id, "src/bom_crlf.ts"),
+      store.getState().enterEditMode(ROOT_ALPHA.rootKey, "src/bom_crlf.ts"),
     ).toEqual({ ok: true });
     // Editor emits LF-normalized text; writer restores UTF-8 BOM and CRLF.
     expect(
       store
         .getState()
         .updateDraftContent(
-          WORKSPACE_ALPHA.id,
+          ROOT_ALPHA.rootKey,
           "src/bom_crlf.ts",
           "export const greeting = '你好，世界';\nexport const v = 2;\n",
         ),
     ).toBe(true);
     const saved = await store
       .getState()
-      .saveTab(WORKSPACE_ALPHA.id, "src/bom_crlf.ts");
+      .saveTab(ROOT_ALPHA.rootKey, "src/bom_crlf.ts");
     expect(saved.kind).toBe("saved");
     if (saved.kind === "saved") {
       expect(saved.result.hasUtf8Bom).toBe(true);
@@ -530,11 +542,11 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
         relativePath: relPath,
       });
       expect(
-        store.getState().enterEditMode(WORKSPACE_ALPHA.id, relPath),
+        store.getState().enterEditMode(ROOT_ALPHA.rootKey, relPath),
       ).toEqual({ ok: false, reason: "not_editable" });
-      store.getState().setTabViewMode(WORKSPACE_ALPHA.id, relPath, "source");
+      store.getState().setTabViewMode(ROOT_ALPHA.rootKey, relPath, "source");
       expect(
-        store.getState().enterEditMode(WORKSPACE_ALPHA.id, relPath),
+        store.getState().enterEditMode(ROOT_ALPHA.rootKey, relPath),
       ).toEqual({ ok: true });
     }
   });
@@ -573,11 +585,11 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
       workspacePath: WORKSPACE_ALPHA.path,
       relativePath: "src/retry.ts",
     });
-    store.getState().enterEditMode(WORKSPACE_ALPHA.id, "src/retry.ts");
+    store.getState().enterEditMode(ROOT_ALPHA.rootKey, "src/retry.ts");
     store
       .getState()
       .updateDraftContent(
-        WORKSPACE_ALPHA.id,
+        ROOT_ALPHA.rootKey,
         "src/retry.ts",
         "export const n = 99;\n",
       );
@@ -585,10 +597,10 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
     // First save fails: draft content, edit mode, and dirty flag stay intact alongside traceable Error ID.
     const failedOutcome = await store
       .getState()
-      .saveTab(WORKSPACE_ALPHA.id, "src/retry.ts");
+      .saveTab(ROOT_ALPHA.rootKey, "src/retry.ts");
     expect(failedOutcome.kind).toBe("error");
     const tabAfterFailure =
-      store.getState().byWorkspace[WORKSPACE_ALPHA.id]?.tabs[0];
+      store.getState().byRoot[ROOT_ALPHA.rootKey]?.tabs[0];
     expect(tabAfterFailure?.dirty).toBe(true);
     expect(tabAfterFailure?.mode).toBe("edit");
     expect(tabAfterFailure?.draftContent).toBe("export const n = 99;\n");
@@ -599,10 +611,9 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
     // In-place retry succeeds and clears dirty state & error banner.
     const retryOutcome = await store
       .getState()
-      .saveTab(WORKSPACE_ALPHA.id, "src/retry.ts");
+      .saveTab(ROOT_ALPHA.rootKey, "src/retry.ts");
     expect(retryOutcome.kind).toBe("saved");
-    const tabAfterRetry =
-      store.getState().byWorkspace[WORKSPACE_ALPHA.id]?.tabs[0];
+    const tabAfterRetry = store.getState().byRoot[ROOT_ALPHA.rootKey]?.tabs[0];
     expect(tabAfterRetry?.dirty).toBe(false);
     expect(tabAfterRetry?.saveError).toBeNull();
     expect(tabAfterRetry?.baseContent).toBe("export const n = 99;\n");
@@ -648,27 +659,27 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
       workspacePath: WORKSPACE_ALPHA.path,
       relativePath: "data/exact_2m.txt",
     });
-    const exactTab = store.getState().byWorkspace[WORKSPACE_ALPHA.id]?.tabs[0];
+    const exactTab = store.getState().byRoot[ROOT_ALPHA.rootKey]?.tabs[0];
     expect(getFileEditEligibility(exactTab?.preview ?? null, "source")).toEqual(
       {
         editable: true,
       },
     );
     expect(
-      store.getState().enterEditMode(WORKSPACE_ALPHA.id, "data/exact_2m.txt"),
+      store.getState().enterEditMode(ROOT_ALPHA.rootKey, "data/exact_2m.txt"),
     ).toEqual({ ok: true });
     expect(
       store
         .getState()
         .updateDraftContent(
-          WORKSPACE_ALPHA.id,
+          ROOT_ALPHA.rootKey,
           "data/exact_2m.txt",
           exact2MEdited,
         ),
     ).toBe(true);
     const savedExact = await store
       .getState()
-      .saveTab(WORKSPACE_ALPHA.id, "data/exact_2m.txt");
+      .saveTab(ROOT_ALPHA.rootKey, "data/exact_2m.txt");
     expect(savedExact.kind).toBe("saved");
     if (savedExact.kind === "saved") {
       expect(savedExact.result.byteLength).toBe(TWO_MIB);
@@ -684,18 +695,18 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
     expect(
       store
         .getState()
-        .enterEditMode(WORKSPACE_ALPHA.id, "data/exact_2m_bom.txt"),
+        .enterEditMode(ROOT_ALPHA.rootKey, "data/exact_2m_bom.txt"),
     ).toEqual({ ok: true });
     store
       .getState()
       .updateDraftContent(
-        WORKSPACE_ALPHA.id,
+        ROOT_ALPHA.rootKey,
         "data/exact_2m_bom.txt",
         exact2MBomEdited,
       );
     const savedExactBom = await store
       .getState()
-      .saveTab(WORKSPACE_ALPHA.id, "data/exact_2m_bom.txt");
+      .saveTab(ROOT_ALPHA.rootKey, "data/exact_2m_bom.txt");
     expect(savedExactBom.kind).toBe("saved");
     if (savedExactBom.kind === "saved") {
       expect(savedExactBom.result.byteLength).toBe(TWO_MIB);
@@ -706,13 +717,13 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
     store
       .getState()
       .updateDraftContent(
-        WORKSPACE_ALPHA.id,
+        ROOT_ALPHA.rootKey,
         "data/exact_2m_bom.txt",
         `${exact2MBomEdited}!`,
       );
     const rejectedOver = await store
       .getState()
-      .saveTab(WORKSPACE_ALPHA.id, "data/exact_2m_bom.txt");
+      .saveTab(ROOT_ALPHA.rootKey, "data/exact_2m_bom.txt");
     expect(rejectedOver.kind).toBe("error");
     if (rejectedOver.kind === "error") {
       expect(rejectedOver.error.code).toBe("workspace_file_too_large");
@@ -732,7 +743,7 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
     });
     const overTab = store
       .getState()
-      .byWorkspace[WORKSPACE_ALPHA.id]?.tabs.find(
+      .byRoot[ROOT_ALPHA.rootKey]?.tabs.find(
         (t) => t.relativePath === "data/over_2m_plus_1.txt",
       );
     expect(overTab?.preview?.kind).toBe("text");
@@ -744,18 +755,18 @@ describe("Step 18 Four-Category 2 MiB Single-File Edit Limit Matrix", () => {
     expect(
       store
         .getState()
-        .enterEditMode(WORKSPACE_ALPHA.id, "data/over_2m_plus_1.txt"),
+        .enterEditMode(ROOT_ALPHA.rootKey, "data/over_2m_plus_1.txt"),
     ).toEqual({ ok: false, reason: "not_editable" });
 
     // Static markup confirms read-only (>2 MiB) badge is shown and Edit button is absent.
     const snapshotStore = createWorkspaceFileEditorStore(
       { readWorkspaceFilePreview, writeWorkspaceFile },
-      { byWorkspace: store.getState().byWorkspace },
+      { byRoot: store.getState().byRoot },
     );
     const overHtml = await renderMarkup(
       "en-US",
       createElement(WorkspaceFilePreviewPane, {
-        workspace: WORKSPACE_ALPHA,
+        executionRoot: ROOT_ALPHA,
         editorStore: snapshotStore,
       }),
     );
@@ -796,13 +807,13 @@ describe("Step 18 Four-Category 16-Tab & 16 MiB Dirty-Buffer Budget Matrix", () 
       { readWorkspaceFilePreview, writeWorkspaceFile },
       {
         fileTreeCollapsed: store.getState().fileTreeCollapsed,
-        byWorkspace: store.getState().byWorkspace,
+        byRoot: store.getState().byRoot,
       },
     );
     const collapsedHtml = await renderMarkup(
       "zh-CN",
       createElement(WorkspaceFilesPane, {
-        workspace: WORKSPACE_ALPHA,
+        executionRoot: ROOT_ALPHA,
         editorStore: collapsedSnapshotStore,
       }),
     );
@@ -814,8 +825,8 @@ describe("Step 18 Four-Category 16-Tab & 16 MiB Dirty-Buffer Budget Matrix", () 
   });
 
   test("Exact 16 clean tabs LRU eviction, 16 all-dirty rejection + recovery, and exact 16 MiB vs 16 MiB + 1 B dirty budget", async () => {
-    expect(MAX_OPEN_FILE_TABS_PER_WORKSPACE).toBe(16);
-    expect(MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE).toBe(SIXTEEN_MIB);
+    expect(MAX_OPEN_FILE_TABS_PER_EXECUTION_ROOT).toBe(16);
+    expect(MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_EXECUTION_ROOT).toBe(SIXTEEN_MIB);
 
     const fixtures: Record<string, WorkspaceFilePreview> = {};
     for (let i = 0; i < 18; i += 1) {
@@ -840,7 +851,7 @@ describe("Step 18 Four-Category 16-Tab & 16 MiB Dirty-Buffer Budget Matrix", () 
       });
       expect(opened.opened).toBe(true);
     }
-    store.getState().selectTab(WORKSPACE_ALPHA.id, "src/tab-00.ts");
+    store.getState().selectTab(ROOT_ALPHA.rootKey, "src/tab-00.ts");
 
     const tab17 = await store.getState().openFileTab({
       workspaceId: WORKSPACE_ALPHA.id,
@@ -856,7 +867,7 @@ describe("Step 18 Four-Category 16-Tab & 16 MiB Dirty-Buffer Budget Matrix", () 
     const currentTabs =
       store
         .getState()
-        .byWorkspace[WORKSPACE_ALPHA.id]?.tabs.map((t) => t.relativePath) ?? [];
+        .byRoot[ROOT_ALPHA.rootKey]?.tabs.map((t) => t.relativePath) ?? [];
     expect(currentTabs).toHaveLength(16);
     expect(currentTabs).toContain("src/tab-00.ts");
     expect(currentTabs).toContain("src/tab-16.ts");
@@ -864,13 +875,13 @@ describe("Step 18 Four-Category 16-Tab & 16 MiB Dirty-Buffer Budget Matrix", () 
 
     // 2. All 16 tabs dirty -> opening tab #17 is rejected with clear notice; saving one recovers cleanly.
     for (const path of currentTabs) {
-      expect(store.getState().enterEditMode(WORKSPACE_ALPHA.id, path).ok).toBe(
+      expect(store.getState().enterEditMode(ROOT_ALPHA.rootKey, path).ok).toBe(
         true,
       );
       expect(
         store
           .getState()
-          .updateDraftContent(WORKSPACE_ALPHA.id, path, `// dirty ${path}\n`),
+          .updateDraftContent(ROOT_ALPHA.rootKey, path, `// dirty ${path}\n`),
       ).toBe(true);
     }
     const rejected17 = await store.getState().openFileTab({
@@ -880,7 +891,7 @@ describe("Step 18 Four-Category 16-Tab & 16 MiB Dirty-Buffer Budget Matrix", () 
       relativePath: "src/tab-17.ts",
     });
     expect(rejected17).toEqual({ opened: false, reason: "all_tabs_dirty" });
-    expect(store.getState().byWorkspace[WORKSPACE_ALPHA.id]?.notice).toEqual({
+    expect(store.getState().byRoot[ROOT_ALPHA.rootKey]?.notice).toEqual({
       kind: "all_tabs_dirty",
       messageKey: "files.editorAllTabsDirtyNotice",
       params: { maxTabs: 16 },
@@ -888,7 +899,7 @@ describe("Step 18 Four-Category 16-Tab & 16 MiB Dirty-Buffer Budget Matrix", () 
 
     // Interrupted recovery: saving tab-02 makes it clean so tab-17 can now open cleanly by evicting tab-02.
     expect(
-      (await store.getState().saveTab(WORKSPACE_ALPHA.id, "src/tab-02.ts"))
+      (await store.getState().saveTab(ROOT_ALPHA.rootKey, "src/tab-02.ts"))
         .kind,
     ).toBe("saved");
     const recovered17 = await store.getState().openFileTab({
@@ -928,7 +939,7 @@ describe("Step 18 Four-Category 16-Tab & 16 MiB Dirty-Buffer Budget Matrix", () 
         relativePath: path,
       });
       expect(
-        budgetStore.getState().enterEditMode(WORKSPACE_BETA.id, path),
+        budgetStore.getState().enterEditMode(ROOT_BETA.rootKey, path),
       ).toEqual({
         ok: true,
       });
@@ -936,25 +947,25 @@ describe("Step 18 Four-Category 16-Tab & 16 MiB Dirty-Buffer Budget Matrix", () 
         budgetStore
           .getState()
           .updateDraftContent(
-            WORKSPACE_BETA.id,
+            ROOT_BETA.rootKey,
             path,
             `n${twoMChunk.slice(1)}`,
           ),
       ).toBe(true);
     }
     expect(
-      budgetStore.getState().getTotalDirtyBytesForWorkspace(WORKSPACE_BETA.id),
+      budgetStore.getState().getTotalDirtyBytesForRoot(ROOT_BETA.rootKey),
     ).toBe(SIXTEEN_MIB);
 
     // 16 MiB + 1 byte edit rejected without corrupting existing 16 MiB drafts.
     expect(
       budgetStore
         .getState()
-        .updateDraftContent(WORKSPACE_BETA.id, "buf/b-0.txt", `${twoMChunk}1`),
+        .updateDraftContent(ROOT_BETA.rootKey, "buf/b-0.txt", `${twoMChunk}1`),
     ).toBe(false);
-    expect(
-      budgetStore.getState().byWorkspace[WORKSPACE_BETA.id]?.notice?.kind,
-    ).toBe("dirty_budget_exceeded");
+    expect(budgetStore.getState().byRoot[ROOT_BETA.rootKey]?.notice?.kind).toBe(
+      "dirty_budget_exceeded",
+    );
 
     // Entering edit mode on a 9th 2 MiB file is rejected with `dirty_budget_exceeded`.
     await budgetStore.getState().openFileTab({
@@ -964,13 +975,13 @@ describe("Step 18 Four-Category 16-Tab & 16 MiB Dirty-Buffer Budget Matrix", () 
       relativePath: "buf/b-8.txt",
     });
     expect(
-      budgetStore.getState().enterEditMode(WORKSPACE_BETA.id, "buf/b-8.txt"),
+      budgetStore.getState().enterEditMode(ROOT_BETA.rootKey, "buf/b-8.txt"),
     ).toEqual({ ok: false, reason: "dirty_budget_exceeded" });
 
     // Discarding one 2 MiB dirty buffer frees budget so the 9th file can enter edit mode cleanly.
-    budgetStore.getState().discardTabChanges(WORKSPACE_BETA.id, "buf/b-0.txt");
+    budgetStore.getState().discardTabChanges(ROOT_BETA.rootKey, "buf/b-0.txt");
     expect(
-      budgetStore.getState().enterEditMode(WORKSPACE_BETA.id, "buf/b-8.txt"),
+      budgetStore.getState().enterEditMode(ROOT_BETA.rootKey, "buf/b-8.txt"),
     ).toEqual({ ok: true });
   });
 });
@@ -1115,11 +1126,11 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       workspacePath: WORKSPACE_ALPHA.path,
       relativePath: "src/shared.ts",
     });
-    store.getState().enterEditMode(WORKSPACE_ALPHA.id, "src/shared.ts");
+    store.getState().enterEditMode(ROOT_ALPHA.rootKey, "src/shared.ts");
     store
       .getState()
       .updateDraftContent(
-        WORKSPACE_ALPHA.id,
+        ROOT_ALPHA.rootKey,
         "src/shared.ts",
         "export const owner = 'user';\nexport const n = 1;\n",
       );
@@ -1129,7 +1140,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       current: null,
     };
     const controller = createWorkspaceFileExternalSyncController({
-      workspaceId: WORKSPACE_ALPHA.id,
+      executionRoot: ROOT_ALPHA,
       editorStore: store,
       getExpandedDirs: () => new Set<string>(),
       watchDirectories: watchWorkspaceDirectories,
@@ -1170,7 +1181,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
 
     const cleanTab = store
       .getState()
-      .byWorkspace[WORKSPACE_ALPHA.id]?.tabs.find(
+      .byRoot[ROOT_ALPHA.rootKey]?.tabs.find(
         (t) => t.relativePath === "nested/clean.ts",
       );
     expect(cleanTab?.baseContent).toBe("export const c = 2;\n");
@@ -1178,7 +1189,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
 
     const conflictedTab = store
       .getState()
-      .byWorkspace[WORKSPACE_ALPHA.id]?.tabs.find(
+      .byRoot[ROOT_ALPHA.rootKey]?.tabs.find(
         (t) => t.relativePath === "src/shared.ts",
       );
     expect(conflictedTab?.dirty).toBe(true);
@@ -1213,15 +1224,15 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
 
     store
       .getState()
-      .setTabShowingConflictDiff(WORKSPACE_ALPHA.id, "src/shared.ts", true);
+      .setTabShowingConflictDiff(ROOT_ALPHA.rootKey, "src/shared.ts", true);
     const conflictSnapshotStore = createWorkspaceFileEditorStore(
       { readWorkspaceFilePreview, writeWorkspaceFile },
-      { byWorkspace: store.getState().byWorkspace },
+      { byRoot: store.getState().byRoot },
     );
     const conflictDiffHtml = await renderMarkup(
       "zh-CN",
       createElement(WorkspaceFilePreviewPane, {
-        workspace: WORKSPACE_ALPHA,
+        executionRoot: ROOT_ALPHA,
         editorStore: conflictSnapshotStore,
       }),
     );
@@ -1232,10 +1243,10 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
     // Resolution A: Adopt Disk Version discards user draft and adopts Agent's disk revision.
     await store
       .getState()
-      .resolveConflictWithDisk(WORKSPACE_ALPHA.id, "src/shared.ts");
+      .resolveConflictWithDisk(ROOT_ALPHA.rootKey, "src/shared.ts");
     const adoptedTab = store
       .getState()
-      .byWorkspace[WORKSPACE_ALPHA.id]?.tabs.find(
+      .byRoot[ROOT_ALPHA.rootKey]?.tabs.find(
         (t) => t.relativePath === "src/shared.ts",
       );
     expect(adoptedTab?.dirty).toBe(false);
@@ -1248,7 +1259,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
     store
       .getState()
       .updateDraftContent(
-        WORKSPACE_ALPHA.id,
+        ROOT_ALPHA.rootKey,
         "src/shared.ts",
         "export const owner = 'user-final';\nexport const n = 3;\n",
       );
@@ -1265,12 +1276,12 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
 
     const casConflict = await store
       .getState()
-      .saveTab(WORKSPACE_ALPHA.id, "src/shared.ts");
+      .saveTab(ROOT_ALPHA.rootKey, "src/shared.ts");
     expect(casConflict.kind).toBe("conflict");
 
     const forced = await store
       .getState()
-      .overwriteConflictWithDraft(WORKSPACE_ALPHA.id, "src/shared.ts");
+      .overwriteConflictWithDraft(ROOT_ALPHA.rootKey, "src/shared.ts");
     expect(forced.kind).toBe("saved");
     const finalDisk = await readWorkspaceFilePreview({
       workspaceId: WORKSPACE_ALPHA.id,
@@ -1303,11 +1314,11 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       workspacePath: WORKSPACE_ALPHA.path,
       relativePath: "src/ephemeral.ts",
     });
-    store.getState().enterEditMode(WORKSPACE_ALPHA.id, "src/ephemeral.ts");
+    store.getState().enterEditMode(ROOT_ALPHA.rootKey, "src/ephemeral.ts");
     store
       .getState()
       .updateDraftContent(
-        WORKSPACE_ALPHA.id,
+        ROOT_ALPHA.rootKey,
         "src/ephemeral.ts",
         "export const keep = 42;\n",
       );
@@ -1316,10 +1327,11 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
     harness.setWorkspaceFiles(WORKSPACE_ALPHA.id, {});
     await store
       .getState()
-      .recheckWorkspaceTabsFromDisk(WORKSPACE_ALPHA.id, ["src/ephemeral.ts"]);
+      .recheckExecutionRootTabsFromDisk(ROOT_ALPHA.rootKey, [
+        "src/ephemeral.ts",
+      ]);
 
-    const deletedTab =
-      store.getState().byWorkspace[WORKSPACE_ALPHA.id]?.tabs[0];
+    const deletedTab = store.getState().byRoot[ROOT_ALPHA.rootKey]?.tabs[0];
     expect(deletedTab?.dirty).toBe(true);
     expect(deletedTab?.draftContent).toBe("export const keep = 42;\n");
     expect(deletedTab?.missingOnDisk?.reason).toBe("deleted");
@@ -1327,7 +1339,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
     // Recovery A: Recreate at original path restores the file on disk.
     const recreated = await store
       .getState()
-      .recreateMissingFileFromDraft(WORKSPACE_ALPHA.id, "src/ephemeral.ts");
+      .recreateMissingFileFromDraft(ROOT_ALPHA.rootKey, "src/ephemeral.ts");
     expect(recreated.kind).toBe("saved");
     const diskAfterRecreate = await readWorkspaceFilePreview({
       workspaceId: WORKSPACE_ALPHA.id,
@@ -1341,17 +1353,18 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
     store
       .getState()
       .updateDraftContent(
-        WORKSPACE_ALPHA.id,
+        ROOT_ALPHA.rootKey,
         "src/ephemeral.ts",
         "export const keep = 99;\n",
       );
     harness.setWorkspaceFiles(WORKSPACE_ALPHA.id, {});
     await store
       .getState()
-      .recheckWorkspaceTabsFromDisk(WORKSPACE_ALPHA.id, ["src/ephemeral.ts"]);
-    store.getState().discardTabChanges(WORKSPACE_ALPHA.id, "src/ephemeral.ts");
-    const discardedTab =
-      store.getState().byWorkspace[WORKSPACE_ALPHA.id]?.tabs[0];
+      .recheckExecutionRootTabsFromDisk(ROOT_ALPHA.rootKey, [
+        "src/ephemeral.ts",
+      ]);
+    store.getState().discardTabChanges(ROOT_ALPHA.rootKey, "src/ephemeral.ts");
+    const discardedTab = store.getState().byRoot[ROOT_ALPHA.rootKey]?.tabs[0];
     expect(discardedTab?.dirty).toBe(false);
     expect(discardedTab?.mode).toBe("preview");
     expect(discardedTab?.draftContent).toBeNull();
@@ -1401,10 +1414,10 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
           workspacePath: WORKSPACE_ALPHA.path,
           relativePath: path,
         });
-        editorStore.getState().enterEditMode(WORKSPACE_ALPHA.id, path);
+        editorStore.getState().enterEditMode(ROOT_ALPHA.rootKey, path);
         editorStore
           .getState()
-          .updateDraftContent(WORKSPACE_ALPHA.id, path, draft);
+          .updateDraftContent(ROOT_ALPHA.rootKey, path, draft);
       }
       await hostSync.flushNow();
       expect(harness.getUnsavedBuffers().map((f) => f.relativePath)).toEqual([
@@ -1435,12 +1448,12 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       expect(guardStore.getState().prompt).toBeNull();
       expect(useNavigationStore.getState().activeThreadId).toBe("thread-2");
       expect(
-        editorStore.getState().getDirtyPathsForWorkspace(WORKSPACE_ALPHA.id),
+        editorStore.getState().getDirtyPathsForRoot(ROOT_ALPHA.rootKey),
       ).toEqual(["src/a.ts", "src/conflict.ts"]);
 
       // 2. Closing a dirty tab intercepts cleanly (Cancel keeps tab dirty).
       expect(
-        guardStore.getState().requestCloseTab(WORKSPACE_ALPHA.id, "src/a.ts"),
+        guardStore.getState().requestCloseTab(ROOT_ALPHA.rootKey, "src/a.ts"),
       ).toBe(false);
       expect(guardStore.getState().prompt?.kind).toBe("close_tab");
       guardStore.getState().cancel();
@@ -1454,7 +1467,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
           "export const c = 999; // external agent\n",
         ),
       });
-      editorStore.getState().selectTab(WORKSPACE_ALPHA.id, "src/a.ts");
+      editorStore.getState().selectTab(ROOT_ALPHA.rootKey, "src/a.ts");
       let switchedCrossWs = false;
       expect(
         guardStore.getState().requestWorkspaceSwitch({
@@ -1468,8 +1481,10 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       const switchAbort = await guardStore.getState().saveAndContinue();
       expect(switchAbort.status).toBe("aborted");
       if (switchAbort.status === "aborted") {
-        expect(switchAbort.failedTab).toEqual({
+        expect(switchAbort.failedTab).toMatchObject({
           workspaceId: WORKSPACE_ALPHA.id,
+          worktreePath: null,
+          rootKey: ROOT_ALPHA.rootKey,
           relativePath: "src/conflict.ts",
         });
         expect(switchAbort.outcome.kind).toBe("conflict");
@@ -1478,7 +1493,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       expect(useLayoutStore.getState().sidePaneOpen).toBe(true);
       expect(useLayoutStore.getState().sidePaneTab).toBe("files");
       expect(
-        editorStore.getState().byWorkspace[WORKSPACE_ALPHA.id]?.activeTabPath,
+        editorStore.getState().byRoot[ROOT_ALPHA.rootKey]?.activeTabPath,
       ).toBe("src/conflict.ts");
 
       // 4. Safe exit with ZERO active turns + unsaved src/conflict.ts intercepts; Save all & quit aborts on conflict & jumps to offending tab.
@@ -1505,8 +1520,10 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       });
       expect(exitAbort.ok).toBe(false);
       if (!exitAbort.ok && exitAbort.aborted) {
-        expect(exitAbort.failedTab).toEqual({
+        expect(exitAbort.failedTab).toMatchObject({
           workspaceId: WORKSPACE_ALPHA.id,
+          worktreePath: null,
+          rootKey: ROOT_ALPHA.rootKey,
           relativePath: "src/conflict.ts",
         });
         expect(exitAbort.outcome.kind).toBe("conflict");
@@ -1519,7 +1536,7 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
       expect(useLayoutStore.getState().sidePaneOpen).toBe(true);
       expect(useLayoutStore.getState().sidePaneTab).toBe("files");
       expect(
-        editorStore.getState().byWorkspace[WORKSPACE_ALPHA.id]?.activeTabPath,
+        editorStore.getState().byRoot[ROOT_ALPHA.rootKey]?.activeTabPath,
       ).toBe("src/conflict.ts");
 
       // 5. Auto-update restart with ZERO active turns + unsaved src/conflict.ts intercepts;
@@ -1565,8 +1582,10 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
         .saveAllAndInstallUpdate({ editorStore });
       expect(updateAbort.kind).toBe("aborted");
       if (updateAbort.kind === "aborted") {
-        expect(updateAbort.failedTab).toEqual({
+        expect(updateAbort.failedTab).toMatchObject({
           workspaceId: WORKSPACE_ALPHA.id,
+          worktreePath: null,
+          rootKey: ROOT_ALPHA.rootKey,
           relativePath: "src/conflict.ts",
         });
         expect(updateAbort.outcome.kind).toBe("conflict");

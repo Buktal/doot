@@ -41,7 +41,7 @@ import {
   clampTerminalDrawerSize,
   createTerminalStore,
   DEFAULT_TERMINAL_DRAWER_SIZE,
-  getWorkspaceTerminalState,
+  getExecutionRootTerminalState,
   MAX_TERMINAL_DRAWER_SIZE,
   MIN_TERMINAL_DRAWER_SIZE,
   useTerminalStore,
@@ -53,6 +53,10 @@ import {
   type XtermLike,
 } from "@/features/terminal/terminalViewportController";
 import i18n from "@/i18n";
+import {
+  buildExecutionRootKey,
+  deriveExecutionRootContext,
+} from "@/lib/executionRoot";
 import {
   computeShellPaneVisibility,
   WORKSPACE_LAYOUT_CONSTRAINTS,
@@ -93,6 +97,16 @@ const WS_GAMMA: Workspace = {
   gitBranch: "dev",
   lastOpenedAt: 1_700_000_000_200,
 };
+
+function requireMainRoot(workspace: Workspace) {
+  const ctx = deriveExecutionRootContext({ workspace, thread: null });
+  if (!ctx) throw new Error(`Expected execution root for ${workspace.id}`);
+  return ctx;
+}
+
+const ROOT_ALPHA = requireMainRoot(WS_ALPHA);
+const ROOT_BETA = requireMainRoot(WS_BETA);
+const ROOT_GAMMA = requireMainRoot(WS_GAMMA);
 
 const SAMPLE_THREAD: Thread = {
   id: "thread-iso-1",
@@ -273,7 +287,7 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
     // Fill Alpha to exact per-workspace limit (4).
     const alphaTabs: TerminalSessionInfo[] = [];
     for (let i = 0; i < MAX_TERMINALS_PER_WORKSPACE; i += 1) {
-      const created = await store.getState().createTab(WS_ALPHA);
+      const created = await store.getState().createTab(ROOT_ALPHA);
       expect(created).not.toBeNull();
       if (created) alphaTabs.push(created);
     }
@@ -285,10 +299,10 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
     ]);
 
     // Over-limit 5th tab in Alpha rejected with `workspaceLimit` notice without killing existing 4 tabs.
-    expect(await store.getState().createTab(WS_ALPHA)).toBeNull();
-    const alphaOver = getWorkspaceTerminalState(
-      store.getState().byWorkspace,
-      WS_ALPHA.id,
+    expect(await store.getState().createTab(ROOT_ALPHA)).toBeNull();
+    const alphaOver = getExecutionRootTerminalState(
+      store.getState().byRoot,
+      ROOT_ALPHA.rootKey,
     );
     expect(alphaOver.notice?.kind).toBe("workspaceLimit");
     expect(alphaOver.tabs).toHaveLength(MAX_TERMINALS_PER_WORKSPACE);
@@ -296,16 +310,16 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
     // Fill Beta to exact 4 -> global reaches exact 8 active PTYs.
     const betaTabs: TerminalSessionInfo[] = [];
     for (let i = 0; i < MAX_TERMINALS_PER_WORKSPACE; i += 1) {
-      const created = await store.getState().createTab(WS_BETA);
+      const created = await store.getState().createTab(ROOT_BETA);
       expect(created).not.toBeNull();
       if (created) betaTabs.push(created);
     }
     expect(await listTerminals()).toHaveLength(MAX_ACTIVE_TERMINALS_GLOBAL);
 
     // Over-limit 9th global tab in Gamma rejected with `globalLimit` notice without killing existing 8 tabs.
-    expect(await store.getState().createTab(WS_GAMMA)).toBeNull();
+    expect(await store.getState().createTab(ROOT_GAMMA)).toBeNull();
     expect(
-      getWorkspaceTerminalState(store.getState().byWorkspace, WS_GAMMA.id)
+      getExecutionRootTerminalState(store.getState().byRoot, ROOT_GAMMA.rootKey)
         .notice?.kind,
     ).toBe("globalLimit");
     expect(await listTerminals()).toHaveLength(MAX_ACTIVE_TERMINALS_GLOBAL);
@@ -313,19 +327,19 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
     // Recovery after close (global): closing 1 tab in Beta allows Gamma to create cleanly.
     const betaFirst = betaTabs[0];
     if (!betaFirst) throw new Error("Expected Beta tab");
-    await store.getState().closeTab(WS_BETA.id, betaFirst.terminalId);
-    const gammaCreated = await store.getState().createTab(WS_GAMMA);
+    await store.getState().closeTab(ROOT_BETA.rootKey, betaFirst.terminalId);
+    const gammaCreated = await store.getState().createTab(ROOT_GAMMA);
     expect(gammaCreated?.label).toBe("Gamma");
     expect(
-      getWorkspaceTerminalState(store.getState().byWorkspace, WS_GAMMA.id)
+      getExecutionRootTerminalState(store.getState().byRoot, ROOT_GAMMA.rootKey)
         .notice,
     ).toBeNull();
 
     // Recovery after close (workspace + label reuse): closing "Alpha 2" lets Alpha recover with "Alpha 2".
     const alphaSecond = alphaTabs[1];
     if (!alphaSecond) throw new Error("Expected Alpha 2 tab");
-    await store.getState().closeTab(WS_ALPHA.id, alphaSecond.terminalId);
-    const alphaRecovered = await store.getState().createTab(WS_ALPHA);
+    await store.getState().closeTab(ROOT_ALPHA.rootKey, alphaSecond.terminalId);
+    const alphaRecovered = await store.getState().createTab(ROOT_ALPHA);
     expect(alphaRecovered?.label).toBe("Alpha 2");
 
     // Exact 64 KiB write succeeds while 64 KiB + 1 byte is rejected with `terminal_write_too_large`.
@@ -503,9 +517,10 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
     ).toBe("live");
 
     // Open terminal drawer and attach controller.
-    await useTerminalStore.getState().openDrawerForWorkspace(WS_ALPHA);
+    await useTerminalStore.getState().openDrawerForRoot(ROOT_ALPHA);
     const terminalId =
-      useTerminalStore.getState().byWorkspace[WS_ALPHA.id]?.tabs[0]?.terminalId;
+      useTerminalStore.getState().byRoot[ROOT_ALPHA.rootKey]?.tabs[0]
+        ?.terminalId;
     if (!terminalId) throw new Error("Expected active terminal");
 
     const fakeXterm = createFakeXterm();
@@ -517,7 +532,9 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
         useTerminalStore.getState().applySessionUpdate(session),
       onConnectionStateChange: (state) => connectionStates.push(state),
       onClosed: (closedId) =>
-        useTerminalStore.getState().handleSessionClosed(WS_ALPHA.id, closedId),
+        useTerminalStore
+          .getState()
+          .handleSessionClosed(ROOT_ALPHA.rootKey, closedId),
     });
 
     await controller.attach(terminalId);
@@ -603,7 +620,7 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
     // Explicit stop transitions to exited, preserves scrollback, and restart restores running state.
     const stopped = await useTerminalStore
       .getState()
-      .stopSession(WS_ALPHA.id, terminalId);
+      .stopSession(ROOT_ALPHA.rootKey, terminalId);
     expect(stopped?.status).toBe("exited");
     if (terminalRef.current) {
       terminalRef.current = {
@@ -621,11 +638,11 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
       });
     }
     expect(
-      useTerminalStore.getState().byWorkspace[WS_ALPHA.id]?.tabs[0]?.exitCode,
+      useTerminalStore.getState().byRoot[ROOT_ALPHA.rootKey]?.tabs[0]?.exitCode,
     ).toBe(42);
     const restarted = await useTerminalStore
       .getState()
-      .restartSession(WS_ALPHA.id, terminalId);
+      .restartSession(ROOT_ALPHA.rootKey, terminalId);
     expect(restarted?.status).toBe("running");
 
     controller.dispose();
@@ -658,8 +675,8 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
     for (const locale of ["zh-CN", "en-US"] as const) {
       const exitedZeroStore = createTerminalStore(undefined, {
         drawerOpen: true,
-        byWorkspace: {
-          [WS_ALPHA.id]: {
+        byRoot: {
+          [buildExecutionRootKey(WS_ALPHA.id, null)]: {
             tabs: [
               makeSession({
                 terminalId: "term-exit-0",
@@ -678,7 +695,7 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
       const exitZeroHtml = await renderInLocale(
         locale,
         createElement(TerminalDrawer, {
-          workspace: WS_ALPHA,
+          executionRoot: ROOT_ALPHA,
           terminalStore: exitedZeroStore,
         }),
       );
@@ -689,8 +706,8 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
 
       const errorSessionStore = createTerminalStore(undefined, {
         drawerOpen: true,
-        byWorkspace: {
-          [WS_ALPHA.id]: {
+        byRoot: {
+          [buildExecutionRootKey(WS_ALPHA.id, null)]: {
             tabs: [
               makeSession({
                 terminalId: "term-err-state",
@@ -709,7 +726,7 @@ describe("Step 15 four-class frontend acceptance matrix", () => {
       const errorHtml = await renderInLocale(
         locale,
         createElement(TerminalDrawer, {
-          workspace: WS_ALPHA,
+          executionRoot: ROOT_ALPHA,
           terminalStore: errorSessionStore,
         }),
       );

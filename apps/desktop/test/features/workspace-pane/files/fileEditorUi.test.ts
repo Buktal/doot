@@ -33,6 +33,7 @@ import {
 import { WorkspaceFilePreviewHeader } from "@/features/workspace-pane/file-preview/WorkspaceFilePreviewHeader";
 import { WorkspaceFileTabBar } from "@/features/workspace-pane/file-preview/WorkspaceFileTabBar";
 import i18n from "@/i18n";
+import { buildExecutionRootKey } from "@/lib/executionRoot";
 import { useLayoutStore, useNavigationStore } from "@/state";
 
 const TEST_WORKSPACE: Workspace = {
@@ -288,13 +289,14 @@ describe("WorkspaceFileEditorBanners & memory persistence across shell transitio
       },
     });
 
+    const rootKey = buildExecutionRootKey(TEST_WORKSPACE.id, null);
     await store.getState().openFileTab({
       workspaceId: TEST_WORKSPACE.id,
       workspaceName: TEST_WORKSPACE.name,
       workspacePath: TEST_WORKSPACE.path,
       relativePath: "src/huge.ts",
     });
-    const hugeTab = store.getState().byWorkspace[TEST_WORKSPACE.id]?.tabs[0];
+    const hugeTab = store.getState().byRoot[rootKey]?.tabs[0];
     expect(getFileEditEligibility(hugeTab?.preview ?? null, "source")).toEqual({
       editable: false,
       reason: "exceeds_edit_limit",
@@ -306,17 +308,15 @@ describe("WorkspaceFileEditorBanners & memory persistence across shell transitio
       workspacePath: TEST_WORKSPACE.path,
       relativePath: "src/app.ts",
     });
-    store.getState().enterEditMode(TEST_WORKSPACE.id, "src/app.ts");
+    store.getState().enterEditMode(rootKey, "src/app.ts");
     store
       .getState()
-      .updateDraftContent(TEST_WORKSPACE.id, "src/app.ts", "const a = 42;\n");
-    await store.getState().saveTab(TEST_WORKSPACE.id, "src/app.ts");
+      .updateDraftContent(rootKey, "src/app.ts", "const a = 42;\n");
+    await store.getState().saveTab(rootKey, "src/app.ts");
 
     const appTabWithError = store
       .getState()
-      .byWorkspace[TEST_WORKSPACE.id]?.tabs.find(
-        (t) => t.relativePath === "src/app.ts",
-      );
+      .byRoot[rootKey]?.tabs.find((t) => t.relativePath === "src/app.ts");
     if (!appTabWithError?.saveError) {
       throw new Error("expected saveError on src/app.ts");
     }
@@ -359,7 +359,7 @@ describe("WorkspaceFileEditorBanners & memory persistence across shell transitio
     useLayoutStore.getState().setSidePaneTab("files");
 
     // Open tabs, active tab, edit mode, and unsaved draft survive intact in memory.
-    const slice = store.getState().byWorkspace[TEST_WORKSPACE.id];
+    const slice = store.getState().byRoot[rootKey];
     expect(slice?.tabs.map((t) => t.relativePath)).toEqual([
       "src/huge.ts",
       "src/app.ts",

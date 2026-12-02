@@ -15,13 +15,18 @@ import {
 } from "@pamu/contracts";
 import { CommandFailure } from "@/agent/errors";
 import {
-  MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE,
-  MAX_OPEN_FILE_TABS_PER_WORKSPACE,
+  MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_EXECUTION_ROOT,
+  MAX_OPEN_FILE_TABS_PER_EXECUTION_ROOT,
 } from "@/features/workspace-pane/file-editor/fileEditorModel";
 import {
   createWorkspaceFileEditorStore,
   type WorkspaceFileEditorTransport,
 } from "@/features/workspace-pane/file-editor/fileEditorStore";
+import { buildExecutionRootKey } from "@/lib/executionRoot";
+
+function mainRootKey(workspaceId: string): string {
+  return buildExecutionRootKey(workspaceId, null);
+}
 
 function createDeferred<T>() {
   let resolve!: (value: T) => void;
@@ -139,8 +144,10 @@ describe("fileEditorStore — multi-file tabs, collapsible tree, and capacity up
       relativePath: "README.md",
     });
 
-    const ws1 = store.getState().byWorkspace["ws-1"];
-    const ws2 = store.getState().byWorkspace["ws-2"];
+    const root1 = mainRootKey("ws-1");
+    const root2 = mainRootKey("ws-2");
+    const ws1 = store.getState().byRoot[root1];
+    const ws2 = store.getState().byRoot[root2];
     expect(ws1?.tabs.map((t) => t.relativePath)).toEqual([
       "src/a.ts",
       "src/b.ts",
@@ -149,20 +156,17 @@ describe("fileEditorStore — multi-file tabs, collapsible tree, and capacity up
     expect(ws2?.tabs.map((t) => t.relativePath)).toEqual(["README.md"]);
 
     // Switching active tab and closing returns focus to nearest remaining tab.
-    store.getState().selectTab("ws-1", "src/a.ts");
-    expect(store.getState().byWorkspace["ws-1"]?.activeTabPath).toBe(
-      "src/a.ts",
-    );
-    store.getState().closeTab("ws-1", "src/a.ts");
-    expect(store.getState().byWorkspace["ws-1"]?.activeTabPath).toBe(
-      "src/b.ts",
-    );
-    expect(store.getState().byWorkspace["ws-1"]?.tabs.length).toBe(1);
+    store.getState().selectTab(root1, "src/a.ts");
+    expect(store.getState().byRoot[root1]?.activeTabPath).toBe("src/a.ts");
+    store.getState().closeTab(root1, "src/a.ts");
+    expect(store.getState().byRoot[root1]?.activeTabPath).toBe("src/b.ts");
+    expect(store.getState().byRoot[root1]?.tabs.length).toBe(1);
   });
 
   test("enforces 16-tab cap by evicting least-recently-used clean tab and rejecting when all 16 tabs are dirty", async () => {
+    const rootCap = mainRootKey("ws-cap");
     const fixtures: Record<string, WorkspaceFilePreview> = {};
-    for (let i = 0; i <= MAX_OPEN_FILE_TABS_PER_WORKSPACE + 2; i += 1) {
+    for (let i = 0; i <= MAX_OPEN_FILE_TABS_PER_EXECUTION_ROOT + 2; i += 1) {
       const path = `src/file-${String(i).padStart(2, "0")}.ts`;
       fixtures[path] = makeTextPreview(path, `export const n = ${i};\n`);
     }
@@ -170,7 +174,7 @@ describe("fileEditorStore — multi-file tabs, collapsible tree, and capacity up
     const store = createWorkspaceFileEditorStore(transport);
 
     // Open 16 clean tabs (file-00 .. file-15).
-    for (let i = 0; i < MAX_OPEN_FILE_TABS_PER_WORKSPACE; i += 1) {
+    for (let i = 0; i < MAX_OPEN_FILE_TABS_PER_EXECUTION_ROOT; i += 1) {
       const path = `src/file-${String(i).padStart(2, "0")}.ts`;
       const outcome = await store.getState().openFileTab({
         workspaceId: "ws-cap",
@@ -181,7 +185,7 @@ describe("fileEditorStore — multi-file tabs, collapsible tree, and capacity up
     }
 
     // Touch file-00 so file-01 becomes the least-recently-used clean tab.
-    store.getState().selectTab("ws-cap", "src/file-00.ts");
+    store.getState().selectTab(rootCap, "src/file-00.ts");
 
     // Opening the 17th file evicts file-01 (LRU clean) and keeps file-00.
     const outcome17 = await store.getState().openFileTab({
@@ -194,20 +198,17 @@ describe("fileEditorStore — multi-file tabs, collapsible tree, and capacity up
       expect(outcome17.evictedPath).toBe("src/file-01.ts");
     }
     const openPaths =
-      store.getState().byWorkspace["ws-cap"]?.tabs.map((t) => t.relativePath) ??
-      [];
-    expect(openPaths.length).toBe(MAX_OPEN_FILE_TABS_PER_WORKSPACE);
+      store.getState().byRoot[rootCap]?.tabs.map((t) => t.relativePath) ?? [];
+    expect(openPaths.length).toBe(MAX_OPEN_FILE_TABS_PER_EXECUTION_ROOT);
     expect(openPaths).toContain("src/file-00.ts");
     expect(openPaths).toContain("src/file-16.ts");
     expect(openPaths).not.toContain("src/file-01.ts");
 
     // Now make all 16 open tabs dirty.
     for (const path of openPaths) {
-      expect(store.getState().enterEditMode("ws-cap", path).ok).toBe(true);
+      expect(store.getState().enterEditMode(rootCap, path).ok).toBe(true);
       expect(
-        store
-          .getState()
-          .updateDraftContent("ws-cap", path, `// edited ${path}`),
+        store.getState().updateDraftContent(rootCap, path, `// edited ${path}`),
       ).toBe(true);
     }
 
@@ -218,16 +219,17 @@ describe("fileEditorStore — multi-file tabs, collapsible tree, and capacity up
       relativePath: "src/file-17.ts",
     });
     expect(blocked).toEqual({ opened: false, reason: "all_tabs_dirty" });
-    expect(store.getState().byWorkspace["ws-cap"]?.notice?.kind).toBe(
+    expect(store.getState().byRoot[rootCap]?.notice?.kind).toBe(
       "all_tabs_dirty",
     );
-    expect(store.getState().byWorkspace["ws-cap"]?.tabs.length).toBe(16);
-    expect(
-      store.getState().byWorkspace["ws-cap"]?.tabs.every((t) => t.dirty),
-    ).toBe(true);
+    expect(store.getState().byRoot[rootCap]?.tabs.length).toBe(16);
+    expect(store.getState().byRoot[rootCap]?.tabs.every((t) => t.dirty)).toBe(
+      true,
+    );
   });
 
   test("enforces 16 MiB total dirty buffer budget across tabs (allows exact 16 MiB, blocks 16 MiB + 1 byte)", async () => {
+    const rootMem = mainRootKey("ws-mem");
     const twoMiB = 2 * 1024 * 1024;
     const chunk2M = "a".repeat(twoMiB);
     const fixtures: Record<string, WorkspaceFilePreview> = {};
@@ -247,25 +249,25 @@ describe("fileEditorStore — multi-file tabs, collapsible tree, and capacity up
         workspaceId: "ws-mem",
         relativePath: path,
       });
-      expect(store.getState().enterEditMode("ws-mem", path).ok).toBe(true);
+      expect(store.getState().enterEditMode(rootMem, path).ok).toBe(true);
       // Modify 1 byte in place so size stays exact 2 MiB.
       const modified = `b${chunk2M.slice(1)}`;
-      expect(
-        store.getState().updateDraftContent("ws-mem", path, modified),
-      ).toBe(true);
+      expect(store.getState().updateDraftContent(rootMem, path, modified)).toBe(
+        true,
+      );
     }
 
-    expect(store.getState().getTotalDirtyBytesForWorkspace("ws-mem")).toBe(
-      MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE,
+    expect(store.getState().getTotalDirtyBytesForRoot(rootMem)).toBe(
+      MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_EXECUTION_ROOT,
     );
 
     // Growing an existing dirty buffer by 1 byte beyond 16 MiB must be rejected.
     expect(
       store
         .getState()
-        .updateDraftContent("ws-mem", "data/chunk-0.txt", `${chunk2M}x`),
+        .updateDraftContent(rootMem, "data/chunk-0.txt", `${chunk2M}x`),
     ).toBe(false);
-    expect(store.getState().byWorkspace["ws-mem"]?.notice?.kind).toBe(
+    expect(store.getState().byRoot[rootMem]?.notice?.kind).toBe(
       "dirty_budget_exceeded",
     );
 
@@ -274,13 +276,13 @@ describe("fileEditorStore — multi-file tabs, collapsible tree, and capacity up
       workspaceId: "ws-mem",
       relativePath: "data/chunk-8.txt",
     });
-    expect(
-      store.getState().enterEditMode("ws-mem", "data/chunk-8.txt"),
-    ).toEqual({
-      ok: false,
-      reason: "dirty_budget_exceeded",
-    });
-    expect(store.getState().byWorkspace["ws-mem"]?.notice?.kind).toBe(
+    expect(store.getState().enterEditMode(rootMem, "data/chunk-8.txt")).toEqual(
+      {
+        ok: false,
+        reason: "dirty_budget_exceeded",
+      },
+    );
+    expect(store.getState().byRoot[rootMem]?.notice?.kind).toBe(
       "dirty_budget_exceeded",
     );
   });
@@ -311,22 +313,23 @@ describe("fileEditorStore — ordered save queue, discard, exit edit, and failur
       },
     };
 
+    const rootSave = mainRootKey("ws-save");
     const store = createWorkspaceFileEditorStore(transport);
     await store.getState().openFileTab({
       workspaceId: "ws-save",
       relativePath: "src/index.ts",
     });
-    expect(store.getState().enterEditMode("ws-save", "src/index.ts").ok).toBe(
+    expect(store.getState().enterEditMode(rootSave, "src/index.ts").ok).toBe(
       true,
     );
 
     // Edit to v1 and start save #1.
-    store.getState().updateDraftContent("ws-save", "src/index.ts", "v1\n");
-    const save1 = store.getState().saveTab("ws-save", "src/index.ts");
+    store.getState().updateDraftContent(rootSave, "src/index.ts", "v1\n");
+    const save1 = store.getState().saveTab(rootSave, "src/index.ts");
 
     // While save #1 is in flight, user types v2 and triggers save #2.
-    store.getState().updateDraftContent("ws-save", "src/index.ts", "v2\n");
-    const save2 = store.getState().saveTab("ws-save", "src/index.ts");
+    store.getState().updateDraftContent(rootSave, "src/index.ts", "v2\n");
+    const save2 = store.getState().saveTab(rootSave, "src/index.ts");
 
     // Only ONE write must be in flight right now!
     expect(requests.length).toBe(1);
@@ -347,9 +350,7 @@ describe("fileEditorStore — ordered save queue, discard, exit edit, and failur
 
     const midTab = store
       .getState()
-      .byWorkspace["ws-save"]?.tabs.find(
-        (t) => t.relativePath === "src/index.ts",
-      );
+      .byRoot[rootSave]?.tabs.find((t) => t.relativePath === "src/index.ts");
     expect(midTab?.dirty).toBe(true);
     expect(midTab?.baseRevision).toBe("rev-1");
     expect(requests.length).toBe(2);
@@ -371,9 +372,7 @@ describe("fileEditorStore — ordered save queue, discard, exit edit, and failur
     expect(maxConcurrentWrites).toBe(1);
     const finalTab = store
       .getState()
-      .byWorkspace["ws-save"]?.tabs.find(
-        (t) => t.relativePath === "src/index.ts",
-      );
+      .byRoot[rootSave]?.tabs.find((t) => t.relativePath === "src/index.ts");
     expect(finalTab?.dirty).toBe(false);
     expect(finalTab?.saving).toBe(false);
     expect(finalTab?.baseRevision).toBe("rev-2");
@@ -407,24 +406,23 @@ describe("fileEditorStore — ordered save queue, discard, exit edit, and failur
       },
     };
 
+    const rootErr = mainRootKey("ws-err");
     const store = createWorkspaceFileEditorStore(transport);
     await store.getState().openFileTab({
       workspaceId: "ws-err",
       relativePath: "src/config.json",
     });
-    store.getState().enterEditMode("ws-err", "src/config.json");
+    store.getState().enterEditMode(rootErr, "src/config.json");
     store
       .getState()
-      .updateDraftContent("ws-err", "src/config.json", '{"edited":true}\n');
+      .updateDraftContent(rootErr, "src/config.json", '{"edited":true}\n');
 
-    const failed = await store.getState().saveTab("ws-err", "src/config.json");
+    const failed = await store.getState().saveTab(rootErr, "src/config.json");
     expect(failed.kind).toBe("error");
 
     const afterFail = store
       .getState()
-      .byWorkspace["ws-err"]?.tabs.find(
-        (t) => t.relativePath === "src/config.json",
-      );
+      .byRoot[rootErr]?.tabs.find((t) => t.relativePath === "src/config.json");
     expect(afterFail?.dirty).toBe(true);
     expect(afterFail?.draftContent).toBe('{"edited":true}\n');
     expect(afterFail?.saveError?.errorId).toBe(
@@ -434,20 +432,19 @@ describe("fileEditorStore — ordered save queue, discard, exit edit, and failur
 
     // In-place retry succeeds and clears error & dirty state.
     shouldFail = false;
-    const retried = await store.getState().saveTab("ws-err", "src/config.json");
+    const retried = await store.getState().saveTab(rootErr, "src/config.json");
     expect(retried.kind).toBe("saved");
 
     const afterRetry = store
       .getState()
-      .byWorkspace["ws-err"]?.tabs.find(
-        (t) => t.relativePath === "src/config.json",
-      );
+      .byRoot[rootErr]?.tabs.find((t) => t.relativePath === "src/config.json");
     expect(afterRetry?.dirty).toBe(false);
     expect(afterRetry?.saveError).toBeNull();
     expect(afterRetry?.baseRevision).toBe("rev-saved");
   });
 
   test("supports discard changes and clean exit-edit while blocking silent exit while dirty", async () => {
+    const rootEdit = mainRootKey("ws-edit");
     const { transport } = createMemoryTransport({
       "src/note.md": makeTextPreview("src/note.md", "# Title\n"),
     });
@@ -458,40 +455,39 @@ describe("fileEditorStore — ordered save queue, discard, exit edit, and failur
       relativePath: "src/note.md",
     });
     // Markdown starts in rendered preview -> must switch to source first.
-    expect(store.getState().enterEditMode("ws-edit", "src/note.md")).toEqual({
+    expect(store.getState().enterEditMode(rootEdit, "src/note.md")).toEqual({
       ok: false,
       reason: "not_editable",
     });
-    store.getState().setTabViewMode("ws-edit", "src/note.md", "source");
-    expect(store.getState().enterEditMode("ws-edit", "src/note.md").ok).toBe(
+    store.getState().setTabViewMode(rootEdit, "src/note.md", "source");
+    expect(store.getState().enterEditMode(rootEdit, "src/note.md").ok).toBe(
       true,
     );
 
     store
       .getState()
-      .updateDraftContent("ws-edit", "src/note.md", "# Modified\n");
-    expect(store.getState().exitEditMode("ws-edit", "src/note.md")).toEqual({
+      .updateDraftContent(rootEdit, "src/note.md", "# Modified\n");
+    expect(store.getState().exitEditMode(rootEdit, "src/note.md")).toEqual({
       exited: false,
       reason: "dirty",
     });
 
     const beforeDiscardNonce =
-      store.getState().byWorkspace["ws-edit"]?.tabs[0]?.editorResetNonce ?? 0;
-    store.getState().discardTabChanges("ws-edit", "src/note.md");
-    const afterDiscard = store.getState().byWorkspace["ws-edit"]?.tabs[0];
+      store.getState().byRoot[rootEdit]?.tabs[0]?.editorResetNonce ?? 0;
+    store.getState().discardTabChanges(rootEdit, "src/note.md");
+    const afterDiscard = store.getState().byRoot[rootEdit]?.tabs[0];
     expect(afterDiscard?.dirty).toBe(false);
     expect(afterDiscard?.draftContent).toBe("# Title\n");
     expect(afterDiscard?.editorResetNonce).toBe(beforeDiscardNonce + 1);
 
-    expect(store.getState().exitEditMode("ws-edit", "src/note.md")).toEqual({
+    expect(store.getState().exitEditMode(rootEdit, "src/note.md")).toEqual({
       exited: true,
     });
-    expect(store.getState().byWorkspace["ws-edit"]?.tabs[0]?.mode).toBe(
-      "preview",
-    );
+    expect(store.getState().byRoot[rootEdit]?.tabs[0]?.mode).toBe("preview");
   });
 
   test("exposes clean downstream seams for #74 (conflict / path_changed / silent refresh) and #75 (UnsavedFileBufferSummary / saveAllDirtyTabs)", async () => {
+    const rootSeam = mainRootKey("ws-seam");
     let mode: "conflict" | "path_changed" | "saved" = "conflict";
     let diskText = "initial\n";
     let diskRev = "rev-init";
@@ -538,37 +534,42 @@ describe("fileEditorStore — ordered save queue, discard, exit edit, and failur
     await store.getState().openFileTab({
       workspaceId: "ws-seam",
       workspaceName: "Pamu",
+      workspacePath: "/repo/ws-seam",
       relativePath: "src/clean.ts",
     });
     await store.getState().openFileTab({
       workspaceId: "ws-seam",
       workspaceName: "Pamu",
+      workspacePath: "/repo/ws-seam",
       relativePath: "src/conflict.ts",
     });
 
     // Silent refresh updates clean tab without toggling loading.
     diskText = "silently updated\n";
     diskRev = "rev-disk-2";
-    await store.getState().refreshTabFromDisk("ws-seam", "src/clean.ts");
+    await store.getState().refreshTabFromDisk(rootSeam, "src/clean.ts");
     const cleanTab = store
       .getState()
-      .byWorkspace["ws-seam"]?.tabs.find(
-        (t) => t.relativePath === "src/clean.ts",
-      );
+      .byRoot[rootSeam]?.tabs.find((t) => t.relativePath === "src/clean.ts");
     expect(cleanTab?.loading).toBe(false);
     expect(cleanTab?.baseRevision).toBe("rev-disk-2");
     expect(cleanTab?.baseContent).toBe("silently updated\n");
 
     // Dirty tab hitting CAS conflict retains draft and exposes UnsavedFileBufferSummary with hasConflict: true.
-    store.getState().enterEditMode("ws-seam", "src/conflict.ts");
+    store.getState().enterEditMode(rootSeam, "src/conflict.ts");
     store
       .getState()
-      .updateDraftContent("ws-seam", "src/conflict.ts", "user draft\n");
-    const batchResult = await store.getState().saveAllDirtyTabs("ws-seam");
+      .updateDraftContent(rootSeam, "src/conflict.ts", "user draft\n");
+    const batchResult = await store
+      .getState()
+      .saveAllDirtyTabs({ workspaceId: "ws-seam" });
     expect(batchResult.ok).toBe(false);
     if (!batchResult.ok) {
       expect(batchResult.failedTab).toEqual({
         workspaceId: "ws-seam",
+        worktreePath: null,
+        rootKey: rootSeam,
+        executionRootKey: "/repo/ws-seam",
         relativePath: "src/conflict.ts",
       });
     }
@@ -577,20 +578,22 @@ describe("fileEditorStore — ordered save queue, discard, exit edit, and failur
     expect(summaries).toEqual([
       {
         workspaceId: "ws-seam",
+        worktreePath: null,
+        executionRootKey: "/repo/ws-seam",
         workspaceName: "Pamu",
         relativePath: "src/conflict.ts",
         hasConflict: true,
         missingOnDisk: false,
       },
     ]);
-    expect(store.getState().getOpenAndDirtyPaths("ws-seam")).toEqual([
+    expect(store.getState().getOpenAndDirtyPathsForRoot(rootSeam)).toEqual([
       "src/clean.ts",
       "src/conflict.ts",
     ]);
 
     // Path-changed result marks missingOnDisk while keeping draft intact.
     mode = "path_changed";
-    await store.getState().saveTab("ws-seam", "src/conflict.ts");
+    await store.getState().saveTab(rootSeam, "src/conflict.ts");
     expect(store.getState().getUnsavedFileSummaries()[0]?.missingOnDisk).toBe(
       true,
     );

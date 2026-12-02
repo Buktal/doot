@@ -17,11 +17,20 @@ import {
   type WorkspaceGitTransport,
 } from "@/features/git/workspaceGitStore";
 import { createWorkspaceWriteLeaseStore } from "@/features/git/writeLeaseStore";
+import { createExecutionRootTarget } from "@/lib/executionRoot";
 import {
   createCommandFailure,
   installTestTransports,
   resetTestTransports,
 } from "../../support/transportHarness";
+
+// Creates a main execution-root target fixture for Git store tests.
+function mainRoot(workspaceId: string) {
+  return createExecutionRootTarget({
+    workspaceId,
+    workspacePath: `/repo/${workspaceId}`,
+  });
+}
 
 // Creates a minimal GitChangeEntry fixture for store tests.
 function makeEntry(
@@ -153,7 +162,7 @@ describe("workspaceGitStore", () => {
     });
 
     const store = createWorkspaceGitStore();
-    await store.getState().bindWorkspace("ws-1");
+    await store.getState().bindExecutionRoot(mainRoot("ws-1"));
 
     expect(store.getState().status?.unstaged.length).toBe(2);
     expect(store.getState().status?.staged.length).toBe(1);
@@ -249,7 +258,7 @@ describe("workspaceGitStore", () => {
 
     const store = createWorkspaceGitStore(transport);
     // Start binding (triggers slow diff load for src/slow.ts) without awaiting slow diff completion.
-    const bindPromise = store.getState().bindWorkspace("ws-1");
+    const bindPromise = store.getState().bindExecutionRoot(mainRoot("ws-1"));
     await Promise.resolve();
     await Promise.resolve();
 
@@ -322,7 +331,7 @@ describe("workspaceGitStore", () => {
     };
 
     const store = createWorkspaceGitStore(transport, 3);
-    await store.getState().bindWorkspace("ws-lru");
+    await store.getState().bindExecutionRoot(mainRoot("ws-lru"));
     for (const entry of entries) {
       await store.getState().selectChange(entry.path, "unstaged");
     }
@@ -354,7 +363,7 @@ describe("workspaceGitStore", () => {
       MAX_CACHED_GIT_DIFFS,
       writeLease,
     );
-    await store.getState().bindWorkspace("ws-busy");
+    await store.getState().bindExecutionRoot(mainRoot("ws-busy"));
 
     // Read-only status and diff remain fully functional.
     expect(store.getState().status?.summary.writeLeaseBusy).toBe(true);
@@ -395,13 +404,13 @@ describe("workspaceGitStore", () => {
       },
     });
     const store = createWorkspaceGitStore();
-    await store.getState().bindWorkspace("ws-plain");
+    await store.getState().bindExecutionRoot(mainRoot("ws-plain"));
     expect(store.getState().status?.summary.available).toBe(false);
     expect(store.getState().status?.summary.reason).toBe("not_repository");
     expect(store.getState().selectedPath).toBeNull();
     expect(store.getState().activeDiff).toBeNull();
 
-    await store.getState().bindWorkspace("ws-no-git");
+    await store.getState().bindExecutionRoot(mainRoot("ws-no-git"));
     expect(store.getState().status?.summary.reason).toBe("git_unavailable");
   });
 
@@ -419,7 +428,7 @@ describe("workspaceGitStore", () => {
       },
     });
     const store = createWorkspaceGitStore();
-    await store.getState().bindWorkspace("ws-nav");
+    await store.getState().bindExecutionRoot(mainRoot("ws-nav"));
 
     await store.getState().selectChange("src/staged.ts", "staged");
     expect(store.getState().activeSource).toBe("staged");

@@ -16,6 +16,7 @@ import {
 import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/file-editor/fileEditorStore";
 import { createUnsavedGuardStore } from "@/features/workspace-pane/unsaved-guard/unsavedGuardStore";
 import { selectRelocatedWorkspace } from "@/features/workspaces/useWorkspaces";
+import { buildExecutionRootKey } from "@/lib/executionRoot";
 import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 
 // Builds a deterministic editable text file preview for guard tests.
@@ -46,17 +47,19 @@ async function seedDirtyFile(
   workspaceName: string,
   relativePath: string,
   draftContent: string,
-) {
+): Promise<string> {
+  const rootKey = buildExecutionRootKey(workspaceId, null);
   await editorStore.getState().openFileTab({
     workspaceId,
     workspaceName,
     workspacePath: `/repo/${workspaceId}`,
     relativePath,
   });
-  editorStore.getState().enterEditMode(workspaceId, relativePath);
+  editorStore.getState().enterEditMode(rootKey, relativePath);
   editorStore
     .getState()
-    .updateDraftContent(workspaceId, relativePath, draftContent);
+    .updateDraftContent(rootKey, relativePath, draftContent);
+  return rootKey;
 }
 
 afterEach(() => {
@@ -86,6 +89,7 @@ describe("unsavedGuardStore — close dirty tab", () => {
       syncUnsavedFn: async () => {},
     });
 
+    const root1 = buildExecutionRootKey("ws-1", null);
     await editorStore.getState().openFileTab({
       workspaceId: "ws-1",
       workspaceName: "Alpha",
@@ -95,10 +99,10 @@ describe("unsavedGuardStore — close dirty tab", () => {
 
     const proceededImmediately = guardStore
       .getState()
-      .requestCloseTab("ws-1", "src/clean.ts");
+      .requestCloseTab(root1, "src/clean.ts");
     expect(proceededImmediately).toBe(true);
     expect(guardStore.getState().prompt).toBeNull();
-    expect(editorStore.getState().byWorkspace["ws-1"]?.tabs).toHaveLength(0);
+    expect(editorStore.getState().byRoot[root1]?.tabs).toHaveLength(0);
   });
 
   test("intercepts dirty tab close and supports Cancel, Save & close, and Discard & close", async () => {
@@ -127,45 +131,49 @@ describe("unsavedGuardStore — close dirty tab", () => {
       },
     });
 
-    await seedDirtyFile(editorStore, "ws-1", "Alpha", "src/a.ts", "edited a\n");
+    const root1 = await seedDirtyFile(
+      editorStore,
+      "ws-1",
+      "Alpha",
+      "src/a.ts",
+      "edited a\n",
+    );
     await seedDirtyFile(editorStore, "ws-1", "Alpha", "src/b.ts", "edited b\n");
 
     // 1. Cancel path keeps tab open and dirty.
-    expect(guardStore.getState().requestCloseTab("ws-1", "src/a.ts")).toBe(
+    expect(guardStore.getState().requestCloseTab(root1, "src/a.ts")).toBe(
       false,
     );
     expect(guardStore.getState().prompt?.kind).toBe("close_tab");
     guardStore.getState().cancel();
     expect(guardStore.getState().prompt).toBeNull();
-    expect(editorStore.getState().getDirtyPathsForWorkspace("ws-1")).toEqual([
+    expect(editorStore.getState().getDirtyPathsForRoot(root1)).toEqual([
       "src/a.ts",
       "src/b.ts",
     ]);
 
     // 2. Save & close writes file, closes tab, and leaves other dirty tab untouched.
-    expect(guardStore.getState().requestCloseTab("ws-1", "src/a.ts")).toBe(
+    expect(guardStore.getState().requestCloseTab(root1, "src/a.ts")).toBe(
       false,
     );
     const saveOutcome = await guardStore.getState().saveAndContinue();
     expect(saveOutcome).toEqual({ status: "completed" });
     expect(writtenPaths).toEqual(["src/a.ts"]);
     expect(
-      editorStore
-        .getState()
-        .byWorkspace["ws-1"]?.tabs.map((t) => t.relativePath),
+      editorStore.getState().byRoot[root1]?.tabs.map((t) => t.relativePath),
     ).toEqual(["src/b.ts"]);
     expect(
       syncedHistory[syncedHistory.length - 1]?.map((f) => f.relativePath),
     ).toEqual(["src/b.ts"]);
 
     // 3. Discard & close closes dirty tab without writing to disk.
-    expect(guardStore.getState().requestCloseTab("ws-1", "src/b.ts")).toBe(
+    expect(guardStore.getState().requestCloseTab(root1, "src/b.ts")).toBe(
       false,
     );
     const discardOutcome = await guardStore.getState().discardAndContinue();
     expect(discardOutcome).toEqual({ status: "completed" });
     expect(writtenPaths).toEqual(["src/a.ts"]);
-    expect(editorStore.getState().byWorkspace["ws-1"]?.tabs).toHaveLength(0);
+    expect(editorStore.getState().byRoot[root1]?.tabs).toHaveLength(0);
     expect(syncedHistory[syncedHistory.length - 1]).toEqual([]);
   });
 });
@@ -185,7 +193,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
     });
 
     useNavigationStore.getState().selectThread("thread-1", "ws-1");
-    await seedDirtyFile(
+    const root1 = await seedDirtyFile(
       editorStore,
       "ws-1",
       "Alpha",
@@ -207,12 +215,10 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
     expect(switched).toBe(true);
     expect(guardStore.getState().prompt).toBeNull();
     expect(useNavigationStore.getState().activeThreadId).toBe("thread-2");
-    expect(
-      editorStore.getState().byWorkspace["ws-1"]?.tabs[0]?.draftContent,
-    ).toBe("in-progress\n");
-    expect(editorStore.getState().byWorkspace["ws-1"]?.tabs[0]?.dirty).toBe(
-      true,
+    expect(editorStore.getState().byRoot[root1]?.tabs[0]?.draftContent).toBe(
+      "in-progress\n",
     );
+    expect(editorStore.getState().byRoot[root1]?.tabs[0]?.dirty).toBe(true);
   });
 
   test("intercepts cross-workspace switch and covers Cancel, Save all & continue, and Discard & continue", async () => {
@@ -239,7 +245,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
     });
 
     useNavigationStore.getState().selectWorkspace("ws-1");
-    await seedDirtyFile(
+    const root1 = await seedDirtyFile(
       editorStore,
       "ws-1",
       "Alpha",
@@ -278,9 +284,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
     }
     guardStore.getState().cancel();
     expect(activeTarget).toBe("ws-1");
-    expect(
-      editorStore.getState().getDirtyPathsForWorkspace("ws-1"),
-    ).toHaveLength(2);
+    expect(editorStore.getState().getDirtyPathsForRoot(root1)).toHaveLength(2);
 
     // 2. Save all & continue saves both files then switches to ws-2.
     expect(
@@ -294,12 +298,10 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
     expect(saveResult).toEqual({ status: "completed" });
     expect(written).toEqual(["src/one.ts", "src/two.ts"]);
     expect(activeTarget).toBe("ws-2");
-    expect(editorStore.getState().getDirtyPathsForWorkspace("ws-1")).toEqual(
-      [],
-    );
+    expect(editorStore.getState().getDirtyPathsForRoot(root1)).toEqual([]);
 
     // 3. Dirty ws-2 and test Discard & continue back to ws-1.
-    await seedDirtyFile(
+    const root2 = await seedDirtyFile(
       editorStore,
       "ws-2",
       "Beta",
@@ -319,9 +321,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
     const discardResult = await guardStore.getState().discardAndContinue();
     expect(discardResult).toEqual({ status: "completed" });
     expect(activeTarget).toBe("ws-1");
-    expect(editorStore.getState().getDirtyPathsForWorkspace("ws-2")).toEqual(
-      [],
-    );
+    expect(editorStore.getState().getDirtyPathsForRoot(root2)).toEqual([]);
     expect(written).toEqual(["src/one.ts", "src/two.ts"]);
   });
 
@@ -349,8 +349,20 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
       syncUnsavedFn: async () => {},
     });
 
-    await seedDirtyFile(editorStore, "ws-a", "A", "a.ts", "edited-a\n");
-    await seedDirtyFile(editorStore, "ws-b", "B", "b.ts", "edited-b\n");
+    const rootA = await seedDirtyFile(
+      editorStore,
+      "ws-a",
+      "A",
+      "a.ts",
+      "edited-a\n",
+    );
+    const rootB = await seedDirtyFile(
+      editorStore,
+      "ws-b",
+      "B",
+      "b.ts",
+      "edited-b\n",
+    );
 
     // Cancel keeps workspace intact.
     expect(
@@ -379,7 +391,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
     });
     expect(written).toEqual(["ws-a:a.ts"]);
     expect(removedIds).toEqual(["ws-a"]);
-    expect(editorStore.getState().byWorkspace["ws-a"]).toBeUndefined();
+    expect(editorStore.getState().byRoot[rootA]).toBeUndefined();
 
     // Discard & continue discards ws-b without writing, closes tabs, and removes ws-b.
     expect(
@@ -395,7 +407,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
     });
     expect(written).toEqual(["ws-a:a.ts"]);
     expect(removedIds).toEqual(["ws-a", "ws-b"]);
-    expect(editorStore.getState().byWorkspace["ws-b"]).toBeUndefined();
+    expect(editorStore.getState().byRoot[rootB]).toBeUndefined();
   });
 
   test("aborts workspace switch immediately on CAS conflict or write error, opens Files pane, and jumps to offending tab", async () => {
@@ -448,7 +460,13 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
       sidePaneOpen: false,
       sidePaneTab: "changes",
     });
-    await seedDirtyFile(editorStore, "ws-1", "Alpha", "src/ok.ts", "ok-edit\n");
+    const root1 = await seedDirtyFile(
+      editorStore,
+      "ws-1",
+      "Alpha",
+      "src/ok.ts",
+      "ok-edit\n",
+    );
     await seedDirtyFile(
       editorStore,
       "ws-1",
@@ -457,7 +475,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
       "bad-edit\n",
     );
     // Focus the first tab so we verify jumping specifically to src/bad.ts on failure.
-    editorStore.getState().selectTab("ws-1", "src/ok.ts");
+    editorStore.getState().selectTab(root1, "src/ok.ts");
 
     let switched = false;
     guardStore.getState().requestWorkspaceSwitch({
@@ -471,8 +489,10 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
     const conflictAbort = await guardStore.getState().saveAndContinue();
     expect(conflictAbort.status).toBe("aborted");
     if (conflictAbort.status === "aborted") {
-      expect(conflictAbort.failedTab).toEqual({
+      expect(conflictAbort.failedTab).toMatchObject({
         workspaceId: "ws-1",
+        worktreePath: null,
+        rootKey: root1,
         relativePath: "src/bad.ts",
       });
       expect(conflictAbort.outcome.kind).toBe("conflict");
@@ -482,7 +502,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
     expect(useNavigationStore.getState().activeView).toBe("home");
     expect(useLayoutStore.getState().sidePaneOpen).toBe(true);
     expect(useLayoutStore.getState().sidePaneTab).toBe("files");
-    expect(editorStore.getState().byWorkspace["ws-1"]?.activeTabPath).toBe(
+    expect(editorStore.getState().byRoot[root1]?.activeTabPath).toBe(
       "src/bad.ts",
     );
     expect(useNoticeStore.getState().errorMessage).toContain("src/bad.ts");
@@ -494,7 +514,7 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
       sidePaneTab: "changes",
     });
     useNoticeStore.getState().dismissError();
-    guardStore.getState().requestCloseTab("ws-1", "src/bad.ts");
+    guardStore.getState().requestCloseTab(root1, "src/bad.ts");
     const errorAbort = await guardStore.getState().saveAndContinue();
     expect(errorAbort.status).toBe("aborted");
     if (errorAbort.status === "aborted") {
@@ -503,14 +523,14 @@ describe("unsavedGuardStore — workspace switch, thread switch, and workspace r
     expect(
       editorStore
         .getState()
-        .byWorkspace["ws-1"]?.tabs.some((t) => t.relativePath === "src/bad.ts"),
+        .byRoot[root1]?.tabs.some((t) => t.relativePath === "src/bad.ts"),
     ).toBe(true);
     expect(useLayoutStore.getState().sidePaneOpen).toBe(true);
     expect(useLayoutStore.getState().sidePaneTab).toBe("files");
     expect(
       editorStore
         .getState()
-        .byWorkspace["ws-1"]?.tabs.find((t) => t.relativePath === "src/bad.ts")
+        .byRoot[root1]?.tabs.find((t) => t.relativePath === "src/bad.ts")
         ?.saveError,
     ).not.toBeNull();
   });
