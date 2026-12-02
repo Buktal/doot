@@ -84,17 +84,17 @@ struct ActiveTitleRow {
 }
 
 /// Trims outer whitespace and caps the query to `SEARCH_MAX_QUERY_CHARS` Unicode scalar chars.
-fn normalize_search_query(raw: &str) -> String {
+pub(super) fn normalize_search_query(raw: &str) -> String {
     raw.trim().chars().take(SEARCH_MAX_QUERY_CHARS).collect()
 }
 
 /// Quotes one literal phrase safely for FTS5 `MATCH` so operators and punctuation never fail parsing.
-fn quote_fts5_literal(raw: &str) -> String {
+pub(super) fn quote_fts5_literal(raw: &str) -> String {
     format!("\"{}\"", raw.replace('"', "\"\""))
 }
 
 /// Builds an FTS5 trigram `MATCH` expression from a normalized query with length >= 3 chars.
-fn build_fts5_match_expr(trimmed: &str) -> String {
+pub(super) fn build_fts5_match_expr(trimmed: &str) -> String {
     let long_tokens: Vec<String> = trimmed
         .split_whitespace()
         .filter(|token| token.chars().count() >= SEARCH_FTS_MIN_CHARS)
@@ -108,12 +108,12 @@ fn build_fts5_match_expr(trimmed: &str) -> String {
 }
 
 /// Collapses runs of whitespace into single spaces and trims outer whitespace for snippet generation.
-fn collapse_whitespace(text: &str) -> String {
+pub(super) fn collapse_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Finds the earliest case-insensitive character offset of `needle` inside `haystack`.
-fn find_case_insensitive_offset(haystack: &[char], needle: &str) -> Option<usize> {
+pub(super) fn find_case_insensitive_offset(haystack: &[char], needle: &str) -> Option<usize> {
     let needle_lower: Vec<char> = needle.chars().flat_map(char::to_lowercase).collect();
     if needle_lower.is_empty() {
         return None;
@@ -136,7 +136,7 @@ fn find_case_insensitive_offset(haystack: &[char], needle: &str) -> Option<usize
 }
 
 /// Verifies `text` matches `trimmed` (or all whitespace tokens) and builds a <= `max_chars` UTF-8 snippet.
-fn match_and_build_snippet(
+pub(super) fn match_and_build_snippet(
     text: &str,
     trimmed: &str,
     tokens: &[&str],
@@ -181,7 +181,9 @@ fn match_and_build_snippet(
 
     let has_prefix = start > 0;
     let available_after_prefix = max_chars.saturating_sub(usize::from(has_prefix));
-    let has_suffix = start.saturating_add(available_after_prefix) < chars.len();
+    // Only emit a trailing ellipsis when at least one character remains in `max_chars` after the prefix.
+    let has_suffix =
+        available_after_prefix > 0 && start.saturating_add(available_after_prefix) < chars.len();
     let body_len = available_after_prefix.saturating_sub(usize::from(has_suffix));
     let end = (start + body_len).min(chars.len());
 
@@ -212,7 +214,7 @@ fn read_candidate_doc_row(row: &Row<'_>) -> rusqlite::Result<CandidateDocRow> {
 }
 
 /// Inserts a turn hit into `turn_hits`, preferring user prompts over assistant prose for the same turn.
-fn record_turn_hit(
+pub(super) fn record_turn_hit(
     turn_hits: &mut HashMap<(Uuid, Uuid), (i64, ThreadSearchHit)>,
     doc_id: i64,
     hit: ThreadSearchHit,
@@ -270,7 +272,7 @@ fn collect_short_title_hits(
 }
 
 /// Sorts title hits ahead of turn hits (newest first within each group) and enforces `limit`.
-fn finalize_hits(
+pub(super) fn finalize_hits(
     title_hits: HashMap<Uuid, (i64, ThreadSearchHit)>,
     turn_hits: HashMap<(Uuid, Uuid), (i64, ThreadSearchHit)>,
     limit: usize,

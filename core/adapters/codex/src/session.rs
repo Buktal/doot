@@ -1,20 +1,17 @@
 //! Active Codex app-server session loop: per-turn policy/input assembly, JSON-RPC dispatch,
 //! streaming text/reasoning/tool/plan reconciliation, and reverse-request approvals.
 
-use std::{
-    collections::{HashMap, HashSet},
-    path::PathBuf,
-};
+use std::{collections::HashMap, path::PathBuf};
 
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use pamu_adapter_support::{
-    attachments::{append_attachment_paths, read_inline_image_base64},
+    attachments::prepare_prompt_attachments,
     failure::build_provider_failure,
     session,
-    turn::{NativeOutcome, TurnDriver},
+    turn::{NativeOutcome, ToolCallStart, TurnDriver},
 };
 use pamu_provider_api::{
     InteractionReply, PermissionMode, ProviderCommand, ProviderEvent, ProviderFailure, ToolKind,
@@ -38,17 +35,13 @@ enum ReasoningChannel {
     Content,
 }
 
-/// Per-turn streaming and tool deduplication bookkeeping inside a live Codex session.
+/// Per-turn streaming and protocol-specific bookkeeping inside a live Codex session.
 struct Turn {
     driver: TurnDriver<PendingRequest>,
     start_request: u64,
     native: Option<String>,
     interrupt_request: Option<u64>,
-    reasoning_seen: HashMap<String, String>,
     reasoning_channel: HashMap<String, ReasoningChannel>,
-    completed_reasoning: HashSet<String>,
-    started_tools: HashSet<String>,
-    completed_tools: HashSet<String>,
     last_failure: Option<ProviderFailure>,
 }
 
@@ -95,7 +88,7 @@ impl Session {
                     Some(ProviderCommand::Respond { request_id, reply }) => self.respond(request_id, reply).await?,
                     Some(ProviderCommand::Shutdown) | None => return Ok(()),
                 },
-                frame = self.peer.process.receive::<Value>() => {
+                frame = self.peer.next_frame() => {
                     self.receive(frame?.ok_or("Codex 进程已退出")?).await?;
                 },
             }
@@ -152,11 +145,7 @@ impl Session {
             start_request,
             native: None,
             interrupt_request: None,
-            reasoning_seen: HashMap::new(),
             reasoning_channel: HashMap::new(),
-            completed_reasoning: HashSet::new(),
-            started_tools: HashSet::new(),
-            completed_tools: HashSet::new(),
             last_failure: None,
         });
         Ok(())
@@ -203,8 +192,7 @@ impl Session {
             return self.peer.reject(&request.native_id).await;
         };
         self.peer
-            .process
-            .send(&json!({ "id": request.native_id, "result": result }))
+            .send_frame(&json!({ "id": request.native_id, "result": result }))
             .await
     }
 
@@ -469,20 +457,10 @@ impl Session {
                 self.emit_tool_started(started).await?;
             }
             if let Some(completed) = events::parse_completed_tool(item) {
-                let event = self.turn.as_mut().and_then(|turn| {
-                    if !turn.completed_tools.insert(completed.call_id.clone()) {
-                        return None;
-                    }
-                    Some(ProviderEvent::ToolCallCompleted {
-                        turn_id: turn.driver.id(),
-                        call_id: completed.call_id,
-                        status: completed.status,
-                        output: completed.output,
-                        result: completed.result,
-                        exit_code: completed.exit_code,
-                        error: completed.error,
-                    })
-                });
+                let event = self
+                    .turn
+                    .as_mut()
+                    .and_then(|turn| turn.driver.complete_tool(completed));
                 if let Some(event) = event {
                     self.emit(event).await?;
                 }
@@ -492,28 +470,18 @@ impl Session {
     }
 
     /// Emits `ToolCallStarted` once per call ID so late or repeated items never duplicate rows.
-    async fn emit_tool_started(&mut self, started: events::StartedTool) -> Result<(), String> {
-        let event = self.turn.as_mut().and_then(|turn| {
-            if !turn.started_tools.insert(started.call_id.clone()) {
-                return None;
-            }
-            Some(ProviderEvent::ToolCallStarted {
-                turn_id: turn.driver.id(),
-                call_id: started.call_id,
-                kind: started.kind,
-                tool_name: started.tool_name,
-                title: started.title,
-                command: started.command,
-                input: started.input,
-            })
-        });
+    async fn emit_tool_started(&mut self, started: ToolCallStart) -> Result<(), String> {
+        let event = self
+            .turn
+            .as_mut()
+            .and_then(|turn| turn.driver.start_tool(started));
         if let Some(event) = event {
             self.emit(event).await?;
         }
         Ok(())
     }
 
-    /// Appends or reconciles reasoning text for an item, keeping summary/content streams separated within a 32 KiB tracker.
+    /// Appends or reconciles reasoning text for an item, keeping summary/content streams separated.
     async fn push_reasoning(
         &mut self,
         key: &str,
@@ -521,7 +489,6 @@ impl Session {
         delta: bool,
         channel: Option<ReasoningChannel>,
     ) -> Result<(), String> {
-        const MAX_REASONING_TRACK_BYTES: usize = 32 * 1024;
         let event = self.turn.as_mut().and_then(|turn| {
             if let Some(incoming) = channel {
                 match turn.reasoning_channel.get(key).copied() {
@@ -532,32 +499,7 @@ impl Session {
                     _ => {}
                 }
             }
-            let seen = turn.reasoning_seen.entry(key.to_string()).or_default();
-            let addition = if delta {
-                text
-            } else if let Some(tail) = text.strip_prefix(seen.as_str()) {
-                tail
-            } else if seen.is_empty() {
-                text
-            } else {
-                ""
-            };
-            if addition.is_empty() {
-                return None;
-            }
-            if seen.len() < MAX_REASONING_TRACK_BYTES {
-                let remaining = MAX_REASONING_TRACK_BYTES - seen.len();
-                let mut take = remaining.min(addition.len());
-                while take > 0 && !addition.is_char_boundary(take) {
-                    take -= 1;
-                }
-                seen.push_str(&addition[..take]);
-            }
-            Some(ProviderEvent::ReasoningDelta {
-                turn_id: turn.driver.id(),
-                item_id: key.to_string(),
-                text: addition.to_string(),
-            })
+            turn.driver.push_reasoning(key, text, delta)
         });
         if let Some(event) = event {
             self.emit(event).await?;
@@ -567,17 +509,10 @@ impl Session {
 
     /// Emits `ReasoningCompleted` once for a reasoning item that received text.
     async fn complete_reasoning(&mut self, key: &str) -> Result<(), String> {
-        let event = self.turn.as_mut().and_then(|turn| {
-            if !turn.reasoning_seen.contains_key(key)
-                || !turn.completed_reasoning.insert(key.to_string())
-            {
-                return None;
-            }
-            Some(ProviderEvent::ReasoningCompleted {
-                turn_id: turn.driver.id(),
-                item_id: key.to_string(),
-            })
-        });
+        let event = self
+            .turn
+            .as_mut()
+            .and_then(|turn| turn.driver.complete_reasoning(key));
         if let Some(event) = event {
             self.emit(event).await?;
         }
@@ -595,7 +530,7 @@ impl Session {
         if chunk.is_empty() {
             return Ok(());
         }
-        self.emit_tool_started(events::StartedTool {
+        self.emit_tool_started(ToolCallStart {
             call_id: call_id.to_string(),
             kind: fallback_kind,
             tool_name: fallback_name.to_string(),
@@ -604,13 +539,12 @@ impl Session {
             input: None,
         })
         .await?;
-        if let Some(turn_id) = self.turn.as_ref().map(|t| t.driver.id()) {
-            self.emit(ProviderEvent::ToolCallOutputDelta {
-                turn_id,
-                call_id: call_id.to_string(),
-                chunk: chunk.to_string(),
-            })
-            .await?;
+        if let Some(event) = self
+            .turn
+            .as_mut()
+            .and_then(|turn| turn.driver.push_tool_output_delta(call_id, chunk))
+        {
+            self.emit(event).await?;
         }
         Ok(())
     }
@@ -649,28 +583,21 @@ impl Session {
 
 /// Builds Codex `turn/start` `input` items: text with appended claimed paths plus data URL image blocks.
 fn build_codex_turn_input(input: &TurnInput) -> Vec<Value> {
-    let mut remaining_inline = CODEX_MAX_INLINE_TOTAL_BYTES;
-    let mut inlined_ids: HashSet<&str> = HashSet::new();
-    let mut image_items = Vec::new();
-
-    for attachment in &input.attachments {
-        if let Some((mime, b64)) = read_inline_image_base64(
-            attachment,
-            CODEX_MAX_INLINE_IMAGE_BYTES,
-            &mut remaining_inline,
-        ) {
-            inlined_ids.insert(attachment.id.as_str());
-            image_items.push(json!({
-                "type": "image",
-                "url": format!("data:{mime};base64,{b64}"),
-            }));
-        }
+    let prepared = prepare_prompt_attachments(
+        &input.prompt,
+        &input.attachments,
+        true,
+        CODEX_MAX_INLINE_IMAGE_BYTES,
+        CODEX_MAX_INLINE_TOTAL_BYTES,
+    );
+    let mut items = Vec::with_capacity(1 + prepared.inline_images.len());
+    items.push(json!({ "type": "text", "text": prepared.prompt_text }));
+    for image in prepared.inline_images {
+        items.push(json!({
+            "type": "image",
+            "url": image.data_uri(),
+        }));
     }
-
-    let prompt_text = append_attachment_paths(&input.prompt, &input.attachments, &inlined_ids);
-    let mut items = Vec::with_capacity(1 + image_items.len());
-    items.push(json!({ "type": "text", "text": prompt_text }));
-    items.extend(image_items);
     items
 }
 

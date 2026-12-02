@@ -548,3 +548,151 @@ async fn catalog_cache_isolates_instances_and_invalidates_on_config_fingerprint_
 
     runtime.shutdown().await;
 }
+
+/// Verifies `AgentRuntime::open` wires `DefaultProviderInstanceResolver` so `probe_instance`
+/// and `list_instance_catalog` resolve registered provider IDs and reject unknown IDs cleanly.
+#[tokio::test]
+async fn default_runtime_resolves_registered_providers_via_default_instance_resolver() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = dir.path().join("workspace");
+    std::fs::create_dir_all(&ws).unwrap();
+    let db = dir.path().join("runtime.sqlite3");
+
+    let adapter = Arc::new(MultiInstanceFixtureAdapter::new());
+    let runtime = AgentRuntime::open(&db, [adapter.clone() as Arc<dyn ProviderAdapter>]).unwrap();
+
+    assert!(matches!(
+        runtime.probe_instance("claude").await.unwrap(),
+        ProviderStatus::Available { .. }
+    ));
+    let catalog = runtime
+        .list_instance_catalog("claude", ws.clone(), false)
+        .await
+        .unwrap();
+    assert_eq!(catalog.models[0].id, "claude-model-1");
+    assert_eq!(adapter.catalog_probe_count(), 1);
+
+    assert!(matches!(
+        runtime.probe_instance("missing-instance").await,
+        Err(RuntimeError::Core(
+            pamu_agent_runtime::RuntimeCoreError::ProviderInstanceNotFound(id),
+        )) if id == "missing-instance"
+    ));
+    assert!(matches!(
+        runtime
+            .list_instance_catalog("missing-instance", ws, false)
+            .await,
+        Err(RuntimeError::Core(
+            pamu_agent_runtime::RuntimeCoreError::ProviderInstanceNotFound(id),
+        )) if id == "missing-instance"
+    ));
+
+    runtime.shutdown().await;
+}
+
+/// Verifies `send_turn`, `snapshot`, `subscribe`, and `create_thread` invoke `ProviderInstanceResolver`
+/// outside the global `RuntimeInner::state` mutex so synchronous secret I/O never stalls other threads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resolver_calls_in_send_turn_and_snapshot_do_not_hold_runtime_state_lock() {
+    /// Resolver wrapper that proves `RuntimeInner::state` is unlocked by calling `runtime.workspaces()`
+    /// synchronously from inside `resolve` and `exists` (which would deadlock if the mutex were held).
+    struct NonBlockingAssertionResolver {
+        inner: Arc<MemoryInstanceResolver>,
+        runtime_slot: std::sync::OnceLock<AgentRuntime>,
+        checked_calls: AtomicUsize,
+    }
+
+    impl NonBlockingAssertionResolver {
+        /// Asserts `AgentRuntime::workspaces` acquires the runtime mutex without blocking.
+        fn assert_runtime_mutex_unlocked(&self) {
+            if let Some(runtime) = self.runtime_slot.get() {
+                let runtime = runtime.clone();
+                let result = tokio::task::block_in_place(|| {
+                    tokio::runtime::Handle::current().block_on(async move {
+                        tokio::time::timeout(Duration::from_secs(2), runtime.workspaces()).await
+                    })
+                });
+                assert!(
+                    result.is_ok(),
+                    "ProviderInstanceResolver was invoked while holding RuntimeInner::state mutex"
+                );
+                self.checked_calls.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    }
+
+    impl ProviderInstanceResolver for NonBlockingAssertionResolver {
+        /// Checks lock-freedom and delegates `resolve` to the in-memory resolver.
+        fn resolve(&self, instance_id: &str) -> Result<ResolvedProviderInstance, String> {
+            self.assert_runtime_mutex_unlocked();
+            self.inner.resolve(instance_id)
+        }
+
+        /// Checks lock-freedom and delegates `exists` to the in-memory resolver.
+        fn exists(&self, instance_id: &str) -> bool {
+            self.assert_runtime_mutex_unlocked();
+            self.inner.exists(instance_id)
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let ws = dir.path().join("workspace");
+    std::fs::create_dir_all(&ws).unwrap();
+    let db = dir.path().join("runtime.sqlite3");
+
+    let mem = Arc::new(MemoryInstanceResolver::new(dir.path().to_path_buf()));
+    mem.upsert(
+        claude_instance(
+            "claude-lockfree",
+            "Claude Lockfree",
+            ProviderAccentColor::Emerald,
+            None,
+            true,
+        ),
+        None,
+    );
+    let resolver = Arc::new(NonBlockingAssertionResolver {
+        inner: mem,
+        runtime_slot: std::sync::OnceLock::new(),
+        checked_calls: AtomicUsize::new(0),
+    });
+
+    let adapter = Arc::new(MultiInstanceFixtureAdapter::new());
+    let runtime = AgentRuntime::open_with_resolver(
+        &db,
+        [adapter as Arc<dyn ProviderAdapter>],
+        resolver.clone(),
+    )
+    .unwrap();
+    let _ = resolver.runtime_slot.set(runtime.clone());
+
+    let thread = runtime
+        .create_thread(CreateThread {
+            workspace: ws,
+            provider: ProviderSettings::new("claude"),
+            instance_id: Some("claude-lockfree".into()),
+            permission_mode: None,
+            model_id: None,
+            reasoning_effort: None,
+        })
+        .await
+        .unwrap();
+
+    let _sub = runtime.subscribe(thread.id).await.unwrap();
+    let _snap = runtime.snapshot(thread.id).await.unwrap();
+    let turn_id = Uuid::new_v4();
+    runtime
+        .send(thread.id, turn_id, "hello".into())
+        .await
+        .unwrap();
+    assert_eq!(
+        wait_turn_terminal(&runtime, thread.id, turn_id).await,
+        TurnStatus::Completed
+    );
+    assert!(
+        resolver.checked_calls.load(Ordering::SeqCst) >= 4,
+        "expected lock-free assertions across create_thread, subscribe, snapshot, and send_turn"
+    );
+
+    runtime.shutdown().await;
+}

@@ -1,29 +1,25 @@
 //! Turn input dispatch, model switching, prompt payload construction, and SSE event handlers
 //! for an active OpenCode 2.x session.
 
-use std::{collections::HashSet, time::Duration};
+use std::time::Duration;
 
 use reqwest::Method;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use pamu_adapter_support::{
-    attachments::{append_attachment_paths, read_inline_image_base64},
-    turn::NativeOutcome,
+    attachments::prepare_prompt_attachments,
+    turn::{NativeOutcome, ToolCallCompletion, ToolCallStart},
 };
 use pamu_provider_api::{InteractionRequest, ProviderEvent, TurnInput};
 
-use super::{ReasoningTrack, Session};
+use super::Session;
 use crate::{
-    OPENCODE_MAX_INLINE_IMAGE_BYTES, OPENCODE_MAX_INLINE_TOTAL_BYTES, catalog,
-    events::{self, TrackedTool},
+    OPENCODE_MAX_INLINE_IMAGE_BYTES, OPENCODE_MAX_INLINE_TOTAL_BYTES, catalog, events,
     http::{self, Endpoint},
     interaction::{self, PendingRequest},
     policy::{self, PermissionDecision},
 };
-
-/// Upper bound in bytes tracked per reasoning item to deduplicate streamed deltas against `session.reasoning.ended`.
-const MAX_REASONING_TRACK_BYTES: usize = 32 * 1024;
 
 impl Session {
     /// Dispatches a turn either as a native OpenCode 2.x slash command (`/compact` or `/cmd`) or as a prompt.
@@ -136,21 +132,22 @@ impl Session {
                 let fallback_name = self
                     .turn
                     .as_ref()
-                    .and_then(|t| data["id"].as_str().and_then(|id| t.tools.get(id)))
-                    .map(|t| t.name.clone());
+                    .and_then(|t| data["id"].as_str().and_then(|id| t.driver.tracked_tool(id)))
+                    .map(|t| t.tool_name.clone());
                 if let Some(desc) = events::parse_tool_descriptor(data, fallback_name.as_deref()) {
                     if let Some(steps) = events::parse_todo_plan(
                         &desc.tool_name,
                         data.get("input").unwrap_or(&Value::Null),
                     ) {
                         self.started().await?;
-                        let turn_id = self.turn.as_ref().expect("active turn").driver.id();
-                        self.emit(ProviderEvent::PlanUpdated {
-                            turn_id,
-                            explanation: None,
-                            steps,
-                        })
-                        .await?;
+                        if let Some(turn_id) = self.turn.as_ref().map(|t| t.driver.id()) {
+                            self.emit(ProviderEvent::PlanUpdated {
+                                turn_id,
+                                explanation: None,
+                                steps,
+                            })
+                            .await?;
+                        }
                     }
                     self.on_tool_called(desc).await?;
                 }
@@ -167,7 +164,7 @@ impl Session {
                 let tracked = self
                     .turn
                     .as_ref()
-                    .and_then(|t| data["id"].as_str().and_then(|id| t.tools.get(id)))
+                    .and_then(|t| data["id"].as_str().and_then(|id| t.driver.tracked_tool(id)))
                     .cloned();
                 if let Some(done) = events::parse_tool_success(data, tracked.as_ref()) {
                     self.on_tool_completed(done).await?;
@@ -185,14 +182,13 @@ impl Session {
                     .as_str()
                     .or_else(|| data["formID"].as_str())
                     .or_else(|| data["id"].as_str());
-                if let Some(native_id) = native_id {
-                    let turn = self.turn.as_mut().expect("active turn");
-                    if let Some(request_id) = turn.driver.find_request_where(|r| r.id == native_id)
-                    {
-                        turn.driver.take_request(request_id);
-                        self.emit(ProviderEvent::InteractionClosed { request_id })
-                            .await?;
-                    }
+                if let Some(native_id) = native_id
+                    && let Some(turn) = self.turn.as_mut()
+                    && let Some(request_id) = turn.driver.find_request_where(|r| r.id == native_id)
+                {
+                    turn.driver.take_request(request_id);
+                    self.emit(ProviderEvent::InteractionClosed { request_id })
+                        .await?;
                 }
             }
             _ => {}
@@ -255,7 +251,9 @@ impl Session {
         interaction: pamu_provider_api::Interaction,
         pending: PendingRequest,
     ) -> Result<(), String> {
-        let turn = self.turn.as_mut().expect("active turn");
+        let Some(turn) = self.turn.as_mut() else {
+            return Ok(());
+        };
         if turn.driver.is_stopping()
             || turn
                 .driver
@@ -275,94 +273,55 @@ impl Session {
     }
 
     /// Emits `ToolCallStarted` on first sighting of a tool call ID and tracks its classification.
-    async fn on_tool_started(&mut self, desc: events::ToolDescriptor) -> Result<(), String> {
+    async fn on_tool_started(&mut self, desc: ToolCallStart) -> Result<(), String> {
         self.started().await?;
-        let turn = self.turn.as_mut().expect("active turn");
-        let turn_id = turn.driver.id();
-        turn.tools.insert(
-            desc.call_id.clone(),
-            TrackedTool {
-                name: desc.tool_name.clone(),
-                kind: desc.kind,
-            },
-        );
-        if !turn.started_tools.insert(desc.call_id.clone()) {
-            return Ok(());
+        let event = self
+            .turn
+            .as_mut()
+            .and_then(|turn| turn.driver.start_tool(desc));
+        if let Some(event) = event {
+            self.emit(event).await?;
         }
-        self.emit(ProviderEvent::ToolCallStarted {
-            turn_id,
-            call_id: desc.call_id,
-            kind: desc.kind,
-            tool_name: desc.tool_name,
-            title: desc.title,
-            command: desc.command,
-            input: desc.input,
-        })
-        .await
+        Ok(())
     }
 
     /// Emits `ToolCallUpdated` with full input/title/command once arguments arrive (or starts if unseen).
-    async fn on_tool_called(&mut self, desc: events::ToolDescriptor) -> Result<(), String> {
+    async fn on_tool_called(&mut self, desc: ToolCallStart) -> Result<(), String> {
         self.started().await?;
-        let already_started = self
+        let event = self
             .turn
-            .as_ref()
-            .is_some_and(|t| t.started_tools.contains(&desc.call_id));
-        if !already_started {
-            return self.on_tool_started(desc).await;
+            .as_mut()
+            .and_then(|turn| turn.driver.start_or_update_tool(desc));
+        if let Some(event) = event {
+            self.emit(event).await?;
         }
-        let turn = self.turn.as_mut().expect("active turn");
-        let turn_id = turn.driver.id();
-        turn.tools.insert(
-            desc.call_id.clone(),
-            TrackedTool {
-                name: desc.tool_name,
-                kind: desc.kind,
-            },
-        );
-        self.emit(ProviderEvent::ToolCallUpdated {
-            turn_id,
-            call_id: desc.call_id,
-            kind: Some(desc.kind),
-            title: Some(desc.title),
-            command: desc.command,
-            input: desc.input,
-            status: None,
-        })
-        .await
+        Ok(())
     }
 
     /// Emits `ToolCallOutputDelta` for incremental tool progress output.
     async fn on_tool_progress(&mut self, call_id: &str, chunk: String) -> Result<(), String> {
         self.started().await?;
-        let turn_id = self.turn.as_ref().expect("active turn").driver.id();
-        self.emit(ProviderEvent::ToolCallOutputDelta {
-            turn_id,
-            call_id: call_id.to_string(),
-            chunk,
-        })
-        .await
+        let event = self
+            .turn
+            .as_mut()
+            .and_then(|turn| turn.driver.push_tool_output_delta(call_id, &chunk));
+        if let Some(event) = event {
+            self.emit(event).await?;
+        }
+        Ok(())
     }
 
-    /// Emits `ToolCallCompleted` once per tool call ID and cleans up tracking state.
-    async fn on_tool_completed(&mut self, done: events::CompletedTool) -> Result<(), String> {
+    /// Emits `ToolCallCompleted` once per tool call ID.
+    async fn on_tool_completed(&mut self, done: ToolCallCompletion) -> Result<(), String> {
         self.started().await?;
-        let turn = self.turn.as_mut().expect("active turn");
-        if !turn.completed_tools.insert(done.call_id.clone()) {
-            return Ok(());
+        let event = self
+            .turn
+            .as_mut()
+            .and_then(|turn| turn.driver.complete_tool(done));
+        if let Some(event) = event {
+            self.emit(event).await?;
         }
-        turn.tools.remove(&done.call_id);
-        let turn_id = turn.driver.id();
-        self.emit(ProviderEvent::ToolCallCompleted {
-            turn_id,
-            call_id: done.call_id,
-            status: done.status,
-            output: done.output,
-            result: done.result,
-            exit_code: done.exit_code,
-            error: done.error,
-        })
-        .await
+        Ok(())
     }
 
     /// Appends or reconciles an assistant text block and forwards any resulting `TextDelta`.
@@ -392,35 +351,26 @@ impl Session {
             return Ok(());
         }
         self.started().await?;
-        let turn = self.turn.as_mut().expect("active turn");
-        let turn_id = turn.driver.id();
-        let track = turn.reasoning_seen.entry(item_id.to_string()).or_default();
-        let next = reconcile_bounded_reasoning(track, text, delta);
-        if next.is_empty() {
-            return Ok(());
+        let event = self
+            .turn
+            .as_mut()
+            .and_then(|turn| turn.driver.push_reasoning(item_id, text, delta));
+        if let Some(event) = event {
+            self.emit(event).await?;
         }
-        self.emit(ProviderEvent::ReasoningDelta {
-            turn_id,
-            item_id: item_id.to_string(),
-            text: next.to_string(),
-        })
-        .await
+        Ok(())
     }
 
     /// Emits `ReasoningCompleted` once for a finished reasoning block.
     async fn complete_reasoning(&mut self, item_id: &str) -> Result<(), String> {
-        let turn = self.turn.as_mut().expect("active turn");
-        if !turn.reasoning_seen.contains_key(item_id)
-            || !turn.completed_reasoning.insert(item_id.to_string())
-        {
-            return Ok(());
+        let event = self
+            .turn
+            .as_mut()
+            .and_then(|turn| turn.driver.complete_reasoning(item_id));
+        if let Some(event) = event {
+            self.emit(event).await?;
         }
-        let turn_id = turn.driver.id();
-        self.emit(ProviderEvent::ReasoningCompleted {
-            turn_id,
-            item_id: item_id.to_string(),
-        })
-        .await
+        Ok(())
     }
 
     /// Checks whether `name` is advertised by the server's `/api/command` catalog, caching per session.
@@ -466,27 +416,26 @@ pub(super) async fn apply_session_model(
 
 /// Builds the OpenCode 2.x `POST /api/session/{id}/prompt` JSON body with inline data-URI images and path notes.
 fn build_prompt_payload(input: &TurnInput) -> Value {
-    let mut remaining_inline = OPENCODE_MAX_INLINE_TOTAL_BYTES;
-    let mut inlined_ids: HashSet<&str> = HashSet::new();
-    let mut files = Vec::new();
+    let prepared = prepare_prompt_attachments(
+        &input.prompt,
+        &input.attachments,
+        true,
+        OPENCODE_MAX_INLINE_IMAGE_BYTES,
+        OPENCODE_MAX_INLINE_TOTAL_BYTES,
+    );
+    let files: Vec<Value> = prepared
+        .inline_images
+        .into_iter()
+        .map(|image| {
+            json!({
+                "uri": image.data_uri(),
+                "name": image.file_name,
+                "mime": image.mime_type,
+            })
+        })
+        .collect();
 
-    for attachment in &input.attachments {
-        if let Some((mime, b64)) = read_inline_image_base64(
-            attachment,
-            OPENCODE_MAX_INLINE_IMAGE_BYTES,
-            &mut remaining_inline,
-        ) {
-            inlined_ids.insert(attachment.id.as_str());
-            files.push(json!({
-                "uri": format!("data:{mime};base64,{b64}"),
-                "name": attachment.file_name,
-                "mime": mime,
-            }));
-        }
-    }
-
-    let text = append_attachment_paths(&input.prompt, &input.attachments, &inlined_ids);
-    let mut payload = json!({ "text": text });
+    let mut payload = json!({ "text": prepared.prompt_text });
     if !files.is_empty() {
         payload["files"] = Value::Array(files);
     }
@@ -500,40 +449,6 @@ fn block_key(data: &Value) -> String {
     format!("{msg_id}:{ordinal}")
 }
 
-/// Reconciles an incremental (`delta = true`) or final full (`delta = false`) reasoning chunk against
-/// a 32 KiB bounded prefix plus total emitted byte count without re-emitting bytes past the cap.
-fn reconcile_bounded_reasoning<'a>(
-    track: &mut ReasoningTrack,
-    text: &'a str,
-    delta: bool,
-) -> &'a str {
-    let next = if delta || track.emitted_bytes == 0 {
-        text
-    } else if track.emitted_bytes == track.prefix.len() {
-        text.strip_prefix(track.prefix.as_str()).unwrap_or("")
-    } else if text.starts_with(track.prefix.as_str())
-        && text.len() > track.emitted_bytes
-        && text.is_char_boundary(track.emitted_bytes)
-    {
-        &text[track.emitted_bytes..]
-    } else {
-        ""
-    };
-    if next.is_empty() {
-        return "";
-    }
-    if track.prefix.len() < MAX_REASONING_TRACK_BYTES {
-        let remaining = MAX_REASONING_TRACK_BYTES - track.prefix.len();
-        let mut take = remaining.min(next.len());
-        while take > 0 && !next.is_char_boundary(take) {
-            take -= 1;
-        }
-        track.prefix.push_str(&next[..take]);
-    }
-    track.emitted_bytes = track.emitted_bytes.saturating_add(next.len());
-    next
-}
-
 /// Parses a leading `/command [args]` prompt into `(command_name, remaining_text)`.
 fn parse_slash_command(trimmed: &str) -> Option<(&str, &str)> {
     let rest = trimmed.strip_prefix('/')?;
@@ -543,40 +458,5 @@ fn parse_slash_command(trimmed: &str) -> Option<(&str, &str)> {
     match rest.find(char::is_whitespace) {
         Some(idx) => Some((&rest[..idx], rest[idx..].trim_start())),
         None => Some((rest, "")),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Verifies OpenCode reasoning dedup tracking enforces the 32 KiB prefix cap on UTF-8 boundaries
-    /// and does not re-emit already-streamed bytes when `session.reasoning.ended` arrives with full text.
-    #[test]
-    fn reasoning_dedup_buffer_caps_at_32_kib_and_deduplicates_full_ended_text() {
-        let mut track = ReasoningTrack::default();
-        let chunk = "思".repeat(5_000); // 15,000 bytes per chunk (3 bytes/char)
-        assert_eq!(reconcile_bounded_reasoning(&mut track, &chunk, true), chunk);
-        assert_eq!(reconcile_bounded_reasoning(&mut track, &chunk, true), chunk);
-        assert_eq!(reconcile_bounded_reasoning(&mut track, &chunk, true), chunk);
-        assert!(track.prefix.len() <= MAX_REASONING_TRACK_BYTES);
-        assert_eq!(track.prefix.len(), (MAX_REASONING_TRACK_BYTES / 3) * 3);
-        assert_eq!(track.emitted_bytes, 45_000);
-
-        // Full `session.reasoning.ended` payload matching all 45,000 streamed bytes emits nothing.
-        let full_streamed = format!("{chunk}{chunk}{chunk}");
-        assert_eq!(
-            reconcile_bounded_reasoning(&mut track, &full_streamed, false),
-            ""
-        );
-
-        // If `ended` carries an extra unstreamed suffix past 45,000 bytes, only that suffix is emitted.
-        let full_with_tail = format!("{full_streamed}tail");
-        assert_eq!(
-            reconcile_bounded_reasoning(&mut track, &full_with_tail, false),
-            "tail"
-        );
-        assert_eq!(track.emitted_bytes, 45_004);
-        assert_eq!(track.prefix.len(), MAX_REASONING_TRACK_BYTES);
     }
 }

@@ -919,3 +919,344 @@ fn migrates_v4_database_to_v5_and_reconciles_queued_turns_on_startup() {
     );
     assert_eq!(snapshot.turns[1].queue, None);
 }
+
+/// Verifies `ACTIVE_TURN_STATUS_SQL_LIST` matches every non-terminal `TurnStatus` variant 1:1.
+#[test]
+fn active_turn_status_sql_list_matches_all_non_terminal_variants() {
+    let all_variants = [
+        TurnStatus::Queued,
+        TurnStatus::Starting,
+        TurnStatus::Running,
+        TurnStatus::Stopping,
+        TurnStatus::Completed,
+        TurnStatus::Interrupted,
+        TurnStatus::Failed,
+    ];
+
+    // Exhaustive match guarantees adding a new `TurnStatus` variant requires auditing this test.
+    for status in all_variants {
+        let expected_non_terminal = match status {
+            TurnStatus::Queued
+            | TurnStatus::Starting
+            | TurnStatus::Running
+            | TurnStatus::Stopping => true,
+            TurnStatus::Completed | TurnStatus::Interrupted | TurnStatus::Failed => false,
+        };
+        assert_eq!(!status.is_terminal(), expected_non_terminal);
+    }
+
+    let expected_list = format!(
+        "({})",
+        all_variants
+            .into_iter()
+            .filter(|status| !status.is_terminal())
+            .map(|status| format!("'{}'", status.as_str()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    assert_eq!(
+        super::migrations::ACTIVE_TURN_STATUS_SQL_LIST,
+        expected_list
+    );
+}
+
+/// Verifies the ordered migration table covers every version contiguously up to `CURRENT_SCHEMA_VERSION`.
+#[test]
+fn migration_table_is_contiguous_through_current_schema_version() {
+    let versions: Vec<i64> = MIGRATIONS.iter().map(|m| m.target_version).collect();
+    let expected: Vec<i64> = (1..=CURRENT_SCHEMA_VERSION).collect();
+    assert_eq!(versions, expected);
+}
+
+/// Builds a minimal `ThreadSearchHit` for testing hit deduplication and sorting order.
+fn sample_search_hit(
+    thread_id: Uuid,
+    turn_id: Option<Uuid>,
+    kind: ThreadSearchMatchKind,
+    matched_at: i64,
+    thread_updated_at: i64,
+    snippet: &str,
+) -> ThreadSearchHit {
+    ThreadSearchHit {
+        thread_id,
+        workspace_id: None,
+        workspace_name: None,
+        workspace_path: "/tmp/ws".into(),
+        thread_title: Some("Title".into()),
+        turn_id,
+        kind,
+        snippet: snippet.into(),
+        matched_at,
+        thread_updated_at,
+    }
+}
+
+/// Verifies search query trimming, empty inputs, and strict `SEARCH_MAX_QUERY_CHARS` Unicode truncation.
+#[test]
+fn search_query_normalizes_and_caps_on_char_boundaries() {
+    use super::search_query::normalize_search_query;
+
+    assert_eq!(normalize_search_query(""), "");
+    assert_eq!(normalize_search_query("   \t\n  "), "");
+    assert_eq!(normalize_search_query("  hello world  "), "hello world");
+
+    let exact = "中".repeat(SEARCH_MAX_QUERY_CHARS);
+    assert_eq!(
+        normalize_search_query(&exact).chars().count(),
+        SEARCH_MAX_QUERY_CHARS
+    );
+
+    let over = format!("  {}  ", "测".repeat(SEARCH_MAX_QUERY_CHARS + 35));
+    let normalized = normalize_search_query(&over);
+    assert_eq!(normalized.chars().count(), SEARCH_MAX_QUERY_CHARS);
+    assert!(normalized.chars().all(|ch| ch == '测'));
+}
+
+/// Verifies FTS5 literal quoting escapes embedded quotes/operators and handles mixed/CJK token lengths.
+#[test]
+fn search_query_quotes_and_builds_safe_fts5_match_expressions() {
+    use super::search_query::{build_fts5_match_expr, quote_fts5_literal};
+
+    assert_eq!(quote_fts5_literal("plain"), "\"plain\"");
+    assert_eq!(
+        quote_fts5_literal(r#"foo "bar" OR NOT * (baz)"#),
+        r#""foo ""bar"" OR NOT * (baz)""#
+    );
+
+    // Multi-word >= 3 char tokens become space-separated quoted FTS5 literals.
+    assert_eq!(
+        build_fts5_match_expr("rust sqlite \"fts5\""),
+        r#""rust" "sqlite" """fts5""""#
+    );
+    // Mixed short and >= 3 char tokens keep only >= 3 char trigram tokens for FTS5.
+    assert_eq!(build_fts5_match_expr("a to sqlite"), "\"sqlite\"");
+    // All-short multi-word fallback quotes the entire normalized string.
+    assert_eq!(build_fts5_match_expr("ab cd"), "\"ab cd\"");
+    // CJK tokens count Unicode scalar characters (3 CJK chars qualify for trigram FTS5).
+    assert_eq!(
+        build_fts5_match_expr("数据库 索引器"),
+        "\"数据库\" \"索引器\""
+    );
+}
+
+/// Verifies whitespace collapsing and Unicode case-insensitive offset mapping (including multi-char case folding).
+#[test]
+fn search_query_finds_case_insensitive_offsets_for_ascii_cjk_and_unicode_folding() {
+    use super::search_query::{collapse_whitespace, find_case_insensitive_offset};
+
+    assert_eq!(collapse_whitespace("  a\t\nb   c \r\n "), "a b c");
+    assert_eq!(collapse_whitespace(" \t\r\n "), "");
+
+    let ascii: Vec<char> = "Hello Rust World".chars().collect();
+    assert_eq!(find_case_insensitive_offset(&ascii, "rust"), Some(6));
+    assert_eq!(find_case_insensitive_offset(&ascii, "RUST"), Some(6));
+    assert_eq!(find_case_insensitive_offset(&ascii, ""), None);
+    assert_eq!(find_case_insensitive_offset(&ascii, "missing"), None);
+    assert_eq!(
+        find_case_insensitive_offset(&ascii, "Hello Rust World Extended"),
+        None
+    );
+
+    // Turkish dotted capital 'İ' (U+0130) lowercases to two chars ('i' + U+0307); offset must map back to original index.
+    let turkish: Vec<char> = "AİBxyz".chars().collect();
+    assert_eq!(find_case_insensitive_offset(&turkish, "xyz"), Some(3));
+
+    let cjk: Vec<char> = "前缀关键词后缀".chars().collect();
+    assert_eq!(find_case_insensitive_offset(&cjk, "关键词"), Some(2));
+}
+
+/// Verifies snippet matching, multi-token non-adjacent fallback, word-boundary nudging, and CJK UTF-8 bounds.
+#[test]
+fn search_query_builds_bounded_snippets_for_exact_multitoken_and_cjk_matches() {
+    use super::search_query::match_and_build_snippet;
+
+    // Edge cases: zero budget, empty text, empty query, non-matching text.
+    assert_eq!(
+        match_and_build_snippet("hello", "hello", &["hello"], 0),
+        None
+    );
+    assert_eq!(match_and_build_snippet("   \n\t ", "a", &["a"], 40), None);
+    assert_eq!(match_and_build_snippet("hello", "", &[], 40), None);
+    assert_eq!(
+        match_and_build_snippet("alpha beta", "gamma", &["gamma"], 40),
+        None
+    );
+
+    // Short text within budget returns collapsed text with no ellipses.
+    assert_eq!(
+        match_and_build_snippet("  Alpha\n\tBeta  ", "beta", &["beta"], 40),
+        Some("Alpha Beta".into())
+    );
+
+    // Multi-token non-adjacent match succeeds iff every token matches case-insensitively.
+    assert_eq!(
+        match_and_build_snippet("One two three four", "one four", &["one", "four"], 40),
+        Some("One two three four".into())
+    );
+    assert_eq!(
+        match_and_build_snippet("One two three", "one four", &["one", "four"], 40),
+        None
+    );
+
+    // Long ASCII text nudges start to a word boundary and caps strictly at `max_chars` including ellipses.
+    let long_ascii = format!("{} needle_term {}", "word ".repeat(30), "tail ".repeat(30));
+    let snippet =
+        match_and_build_snippet(&long_ascii, "needle_term", &["needle_term"], 48).unwrap();
+    assert!(
+        snippet.starts_with('…'),
+        "expected leading ellipsis: {snippet}"
+    );
+    assert!(
+        snippet.ends_with('…'),
+        "expected trailing ellipsis: {snippet}"
+    );
+    assert!(snippet.contains("needle_term"), "missing match: {snippet}");
+    assert!(snippet.chars().count() <= 48);
+
+    // Long CJK text truncates safely on Unicode char boundaries at start, middle, and end.
+    let cjk_prefix = "甲".repeat(80);
+    let cjk_suffix = "乙".repeat(80);
+    let long_cjk = format!("{cjk_prefix}核心检索词{cjk_suffix}");
+    let mid_snip = match_and_build_snippet(&long_cjk, "核心检索词", &["核心检索词"], 32).unwrap();
+    assert!(mid_snip.starts_with('…'));
+    assert!(mid_snip.ends_with('…'));
+    assert!(mid_snip.contains("核心检索词"));
+    assert_eq!(mid_snip.chars().count(), 32);
+
+    let start_cjk = format!("核心检索词{}", "丙".repeat(80));
+    let start_snip =
+        match_and_build_snippet(&start_cjk, "核心检索词", &["核心检索词"], 20).unwrap();
+    assert!(!start_snip.starts_with('…'));
+    assert!(start_snip.ends_with('…'));
+    assert!(start_snip.starts_with("核心检索词"));
+    assert_eq!(start_snip.chars().count(), 20);
+
+    let end_cjk = format!("{}核心检索词", "丁".repeat(80));
+    let end_snip = match_and_build_snippet(&end_cjk, "核心检索词", &["核心检索词"], 20).unwrap();
+    assert!(end_snip.starts_with('…'));
+    assert!(end_snip.contains("核心检索词"));
+    assert!(end_snip.chars().count() <= 20);
+
+    // Tiny budgets (1 and 2 chars) never panic and respect the char cap.
+    let tiny1 = match_and_build_snippet(&long_cjk, "核心检索词", &["核心检索词"], 1).unwrap();
+    assert!(tiny1.chars().count() <= 1);
+    let tiny2 = match_and_build_snippet(&long_cjk, "核心检索词", &["核心检索词"], 2).unwrap();
+    assert!(tiny2.chars().count() <= 2);
+}
+
+/// Verifies turn-hit deduplication prefers user prompts over assistant prose and sorts titles ahead of turns.
+#[test]
+fn search_query_deduplicates_turn_hits_and_orders_titles_before_turns() {
+    use super::search_query::{finalize_hits, record_turn_hit};
+
+    let t1 = Uuid::new_v4();
+    let t2 = Uuid::new_v4();
+    let turn_a = Uuid::new_v4();
+    let turn_b = Uuid::new_v4();
+
+    let mut turn_hits = HashMap::new();
+    record_turn_hit(
+        &mut turn_hits,
+        10,
+        sample_search_hit(
+            t1,
+            Some(turn_a),
+            ThreadSearchMatchKind::Assistant,
+            100,
+            100,
+            "asst-old",
+        ),
+    );
+    // Higher doc_id of same kind replaces older assistant hit.
+    record_turn_hit(
+        &mut turn_hits,
+        12,
+        sample_search_hit(
+            t1,
+            Some(turn_a),
+            ThreadSearchMatchKind::Assistant,
+            100,
+            100,
+            "asst-new",
+        ),
+    );
+    assert_eq!(turn_hits[&(t1, turn_a)].1.snippet, "asst-new");
+
+    // User hit overrides assistant hit for the same turn, and subsequent assistant hit cannot displace it.
+    record_turn_hit(
+        &mut turn_hits,
+        11,
+        sample_search_hit(
+            t1,
+            Some(turn_a),
+            ThreadSearchMatchKind::User,
+            100,
+            100,
+            "user-prompt",
+        ),
+    );
+    record_turn_hit(
+        &mut turn_hits,
+        99,
+        sample_search_hit(
+            t1,
+            Some(turn_a),
+            ThreadSearchMatchKind::Assistant,
+            100,
+            100,
+            "asst-late",
+        ),
+    );
+    assert_eq!(turn_hits[&(t1, turn_a)].1.kind, ThreadSearchMatchKind::User);
+    assert_eq!(turn_hits[&(t1, turn_a)].1.snippet, "user-prompt");
+
+    record_turn_hit(
+        &mut turn_hits,
+        20,
+        sample_search_hit(
+            t2,
+            Some(turn_b),
+            ThreadSearchMatchKind::User,
+            200,
+            200,
+            "newer-turn",
+        ),
+    );
+
+    let mut title_hits = HashMap::new();
+    title_hits.insert(
+        t1,
+        (
+            1,
+            sample_search_hit(
+                t1,
+                None,
+                ThreadSearchMatchKind::Title,
+                50,
+                50,
+                "older-title",
+            ),
+        ),
+    );
+    title_hits.insert(
+        t2,
+        (
+            2,
+            sample_search_hit(
+                t2,
+                None,
+                ThreadSearchMatchKind::Title,
+                300,
+                300,
+                "newer-title",
+            ),
+        ),
+    );
+
+    let (hits, truncated) = finalize_hits(title_hits, turn_hits, 3);
+    assert!(truncated);
+    assert_eq!(hits.len(), 3);
+    assert_eq!(hits[0].snippet, "newer-title");
+    assert_eq!(hits[1].snippet, "older-title");
+    assert_eq!(hits[2].snippet, "newer-turn");
+}

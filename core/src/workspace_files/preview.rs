@@ -4,15 +4,13 @@
 //! characters are never misclassified as binary), base64 raster image delivery, and UTF-8 SVG text.
 
 use std::{
-    fmt::Write as _,
     fs::{File, Metadata},
     io::{ErrorKind, Read},
     path::Path,
     time::UNIX_EPOCH,
 };
 
-use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
-use sha2::{Digest, Sha256};
+use pamu_provider_api::util::{encode_base64, sha256_hex};
 
 use crate::RuntimeError;
 
@@ -174,7 +172,7 @@ fn read_raster_image_preview(
     }
 
     let byte_length = bytes.len() as u64;
-    let data_base64 = BASE64_STANDARD.encode(&bytes);
+    let data_base64 = encode_base64(&bytes);
     Ok(WorkspaceFilePreview::Image {
         relative_path,
         mime_type,
@@ -251,21 +249,6 @@ fn classify_text_or_binary(
         has_utf8_bom,
         line_ending,
     })
-}
-
-/// Computes the lowercase 64-character SHA-256 hexadecimal digest of `bytes`.
-pub(super) fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    format_sha256_digest(&digest)
-}
-
-/// Formats a raw 32-byte SHA-256 digest as a lowercase hexadecimal string.
-pub(super) fn format_sha256_digest(digest: &[u8]) -> String {
-    let mut out = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
 }
 
 /// Converts a file metadata modification timestamp into UTC epoch milliseconds when available.

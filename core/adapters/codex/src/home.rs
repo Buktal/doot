@@ -292,7 +292,7 @@ fn create_dir_link(link: &Path, target: &Path) -> Result<(), String> {
         use std::os::windows::process::CommandExt;
         let abs_target = std::path::absolute(target).unwrap_or_else(|_| target.to_path_buf());
         let output = std::process::Command::new("cmd")
-            .creation_flags(0x08000000)
+            .creation_flags(pamu_provider_api::util::WINDOWS_CREATE_NO_WINDOW)
             .args([
                 "/C",
                 "mklink",

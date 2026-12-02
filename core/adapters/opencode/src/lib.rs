@@ -11,8 +11,7 @@ mod session;
 
 use std::{path::PathBuf, sync::Arc};
 
-use tokio::sync::mpsc;
-
+use pamu_adapter_support::session as support_session;
 use pamu_provider_api::{
     ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderCatalog,
     ProviderDescription, ProviderDriverConfig, ProviderEvent, ProviderFuture, ProviderSession,
@@ -132,8 +131,7 @@ impl ProviderAdapter for OpenCodeAdapter {
     fn connect(&self, context: SessionContext) -> ProviderFuture<Result<ProviderSession, String>> {
         let servers = self.local_servers.clone();
         Box::pin(async move {
-            let (commands, input) = mpsc::channel(64);
-            let (output, events) = mpsc::channel(128);
+            let (session, input, output) = support_session::session_channels();
             tokio::spawn(async move {
                 let result = match session::open(context, output.clone(), &servers).await {
                     Ok((mut session, _server)) => session.run(input).await,
@@ -142,7 +140,7 @@ impl ProviderAdapter for OpenCodeAdapter {
                 let reason = result.err().unwrap_or_else(|| "OpenCode 会话已关闭".into());
                 let _ = output.send(ProviderEvent::Disconnected { reason }).await;
             });
-            Ok(ProviderSession { commands, events })
+            Ok(session)
         })
     }
 }

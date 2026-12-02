@@ -48,9 +48,7 @@ pub(crate) async fn run_list_catalog(
             CATALOG_PROBE_TIMEOUT,
         )
         .await?;
-        peer.process
-            .send(&json!({ "method": "initialized" }))
-            .await?;
+        peer.send_frame(&json!({ "method": "initialized" })).await?;
 
         let mut models = Vec::new();
         let mut cursor: Option<String> = None;
@@ -78,7 +76,7 @@ pub(crate) async fn run_list_catalog(
     })
     .await;
 
-    peer.process.close().await;
+    peer.close().await;
 
     match result {
         Ok(inner) => inner,

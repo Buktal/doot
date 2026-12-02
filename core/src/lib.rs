@@ -51,10 +51,10 @@ pub use redaction::{
 };
 pub use runtime::{
     AgentRuntime, CatalogCachePolicy, DEFAULT_CATALOG_TTL, DEFAULT_HISTORY_QUOTA_BYTES,
-    DEFAULT_WARNING_THRESHOLD_PERCENT, HISTORY_QUOTA_ENV_VAR, INTERRUPT_DEADLINE,
-    MAX_CATALOG_WORKSPACES_PER_PROVIDER, RUNTIME_SHUTDOWN_DEADLINE, RuntimeOptions,
-    RuntimeServices, RuntimeServicesOptions, SUBSCRIPTION_BUFFER_CAPACITY, ShutdownOutcome,
-    StorageQuotaConfig, StorageQuotaLevel, StorageQuotaStatus, ThreadSubscription,
+    DEFAULT_WARNING_THRESHOLD_PERCENT, DefaultProviderInstanceResolver, HISTORY_QUOTA_ENV_VAR,
+    INTERRUPT_DEADLINE, MAX_CATALOG_WORKSPACES_PER_PROVIDER, RUNTIME_SHUTDOWN_DEADLINE,
+    RuntimeOptions, RuntimeServices, RuntimeServicesOptions, SUBSCRIPTION_BUFFER_CAPACITY,
+    ShutdownOutcome, StorageQuotaConfig, StorageQuotaLevel, StorageQuotaStatus, ThreadSubscription,
 };
 pub use storage::{
     AUTO_THREAD_TITLE_MAX_CHARS, HISTORY_PAGE_MAX_BYTES, HISTORY_PAGE_MAX_TURNS, HistoryPagePolicy,

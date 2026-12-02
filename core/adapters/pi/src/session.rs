@@ -4,12 +4,12 @@
 use std::{path::PathBuf, time::Duration};
 
 use serde_json::{Value, json};
-use tokio::{sync::mpsc, time::timeout};
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use pamu_adapter_support::{
     process::JsonProcess,
-    session,
+    session::{self, NdjsonChannel},
     turn::{NativeOutcome, TurnDriver},
 };
 use pamu_provider_api::{
@@ -33,16 +33,17 @@ const CONTROL_RPC_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Opens a live Pi session, runs its event loop until shutdown or EOF, and emits `Disconnected`.
 pub(crate) async fn run(
-    mut process: JsonProcess,
+    process: JsonProcess,
     context: SessionContext,
     input: mpsc::Receiver<ProviderCommand>,
     events: mpsc::Sender<ProviderEvent>,
 ) {
-    let init = initialize_session(&mut process, &context).await;
+    let mut channel = NdjsonChannel::new(process);
+    let init = initialize_session(&mut channel, &context).await;
     let reason = match init {
         Ok(init_state) => {
             let mut session = Session {
-                process,
+                channel,
                 native_session: init_state.native_session,
                 custom_models: init_state.custom_models,
                 reported_models: Vec::new(),
@@ -54,11 +55,11 @@ pub(crate) async fn run(
                 turn: None,
             };
             let result = session.run(input).await;
-            session.process.close().await;
+            session.channel.close().await;
             result.err().unwrap_or_else(|| "Pi 会话已关闭".into())
         }
         Err(reason) => {
-            process.close().await;
+            channel.close().await;
             reason
         }
     };
@@ -76,15 +77,16 @@ struct InitialSessionState {
 
 /// Verifies `get_state` session file binding and captures baseline model/thinking defaults.
 async fn initialize_session(
-    process: &mut JsonProcess,
+    channel: &mut NdjsonChannel,
     context: &SessionContext,
 ) -> Result<InitialSessionState, String> {
-    let state = timeout(
+    let state = rpc_request(
+        channel,
+        json!({ "type": "get_state" }),
         CONTROL_RPC_TIMEOUT,
-        rpc_request(process, json!({ "type": "get_state" })),
+        "Pi 会话初始化超时",
     )
-    .await
-    .map_err(|_| "Pi 会话初始化超时".to_string())??;
+    .await?;
 
     let file = state["sessionFile"]
         .as_str()
@@ -131,7 +133,7 @@ async fn initialize_session(
 
 /// Active Pi RPC session multiplexing runtime commands against Pi stdout events.
 struct Session {
-    process: JsonProcess,
+    channel: NdjsonChannel,
     native_session: String,
     custom_models: Vec<String>,
     reported_models: Vec<ReportedModel>,
@@ -154,7 +156,7 @@ impl Session {
                     Some(ProviderCommand::Interrupt { turn_id }) => self.interrupt(turn_id).await?,
                     Some(ProviderCommand::Shutdown) | None => return Ok(()),
                 },
-                event = self.process.receive::<Value>() => self.receive(event?.ok_or("Pi 进程已退出")?).await?,
+                event = self.channel.next_frame() => self.receive(event?.ok_or("Pi 进程已退出")?).await?,
             }
         }
     }
@@ -187,13 +189,13 @@ impl Session {
             if let Some(instructions) = custom_instructions {
                 payload["customInstructions"] = Value::String(instructions);
             }
-            self.process.send(&payload).await?;
+            self.channel.send(&payload).await?;
             self.turn = Some(Turn::new(turn_id, prompt_id, true));
             return Ok(());
         }
 
         let payload = build_prompt_payload(&prompt_id, &input);
-        self.process.send(&payload).await?;
+        self.channel.send(&payload).await?;
         self.turn = Some(Turn::new(turn_id, prompt_id, false));
         Ok(())
     }
@@ -269,37 +271,35 @@ impl Session {
         model_id: &str,
         timeout_msg: &str,
     ) -> Result<(), String> {
-        timeout(
+        rpc_request(
+            &mut self.channel,
+            json!({ "type": "set_model", "provider": provider, "modelId": model_id }),
             CONTROL_RPC_TIMEOUT,
-            rpc_request(
-                &mut self.process,
-                json!({ "type": "set_model", "provider": provider, "modelId": model_id }),
-            ),
+            timeout_msg,
         )
-        .await
-        .map_err(|_| timeout_msg.to_string())??;
+        .await?;
         Ok(())
     }
 
     /// Sends one correlated `set_thinking_level` RPC request within the control timeout budget.
     async fn send_set_thinking(&mut self, level: &str, timeout_msg: &str) -> Result<(), String> {
-        timeout(
+        rpc_request(
+            &mut self.channel,
+            json!({ "type": "set_thinking_level", "level": level }),
             CONTROL_RPC_TIMEOUT,
-            rpc_request(
-                &mut self.process,
-                json!({ "type": "set_thinking_level", "level": level }),
-            ),
+            timeout_msg,
         )
-        .await
-        .map_err(|_| timeout_msg.to_string())??;
+        .await?;
         Ok(())
     }
 
     /// Best-effort refreshes `reported_models` from Pi so multi-slash model slugs match accurately.
     async fn refresh_reported_models(&mut self) {
-        if let Ok(Ok(data)) = timeout(
+        if let Ok(data) = rpc_request(
+            &mut self.channel,
+            json!({ "type": "get_available_models" }),
             Duration::from_secs(5),
-            rpc_request(&mut self.process, json!({ "type": "get_available_models" })),
+            "Pi 模型目录刷新超时",
         )
         .await
         {
@@ -326,7 +326,7 @@ impl Session {
             .filter(|turn| turn.driver.id() == id && !turn.driver.is_stopping())
         {
             turn.driver.mark_stopping();
-            self.process
+            self.channel
                 .send(&json!({ "type": "abort", "id": Uuid::new_v4() }))
                 .await?;
         }
@@ -342,7 +342,7 @@ impl Session {
         else {
             return Ok(());
         };
-        self.process.send(&interaction::response(&id, reply)).await
+        self.channel.send(&interaction::response(&id, reply)).await
     }
 
     /// Routes one incoming Pi RPC event line onto `ProviderEvent`s.
@@ -584,7 +584,7 @@ impl Session {
         }
         let id = &event["id"];
         let Some(turn) = self.turn.as_mut().filter(|turn| !turn.driver.is_stopping()) else {
-            return self.process.send(&interaction::cancel(id)).await;
+            return self.channel.send(&interaction::cancel(id)).await;
         };
         let request = InteractionRequest {
             id: Uuid::new_v4(),

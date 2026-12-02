@@ -14,9 +14,12 @@ pub use home::{AuthFileFingerprint, fingerprint_auth_file, resolve_codex_auth_fi
 use std::{path::PathBuf, time::Duration};
 
 use serde_json::{Value, json};
-use tokio::{sync::mpsc, time::timeout};
+use tokio::sync::mpsc;
 
-use pamu_adapter_support::process::{self, CliProbeError, JsonProcess};
+use pamu_adapter_support::{
+    process::{self, CliProbeError, JsonProcess},
+    session::{self as support_session, CorrelationAction, NdjsonChannel},
+};
 use pamu_provider_api::{
     ProviderAdapter, ProviderCapabilities, ProviderCatalog, ProviderCommand, ProviderDescription,
     ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus,
@@ -76,10 +79,9 @@ impl ProviderAdapter for CodexAdapter {
                 .current_dir(&context.workspace);
             home::apply_codex_env(&mut command, &context.settings, &resolved_home);
             let process = JsonProcess::spawn(command)?;
-            let (commands, input) = mpsc::channel(64);
-            let (output, events) = mpsc::channel(128);
+            let (session, input, output) = support_session::session_channels();
             tokio::spawn(run(process, context, input, output));
-            Ok(ProviderSession { commands, events })
+            Ok(session)
         })
     }
 }
@@ -104,9 +106,10 @@ pub(crate) fn locate(settings: &ProviderSettings) -> Result<PathBuf, CliProbeErr
     })
 }
 
-/// Thin JSON-RPC request/response framing wrapper over a spawned `codex app-server` process.
+/// Thin JSON-RPC request/response framing wrapper over a spawned `codex app-server` process,
+/// buffering interleaved notifications in FIFO order while awaiting synchronous control RPCs.
 pub(crate) struct Peer {
-    pub(crate) process: JsonProcess,
+    channel: NdjsonChannel<JsonProcess>,
     next_request: u64,
 }
 
@@ -114,17 +117,27 @@ impl Peer {
     /// Creates a new JSON-RPC peer wrapping an active `codex app-server` process.
     pub(crate) fn new(process: JsonProcess) -> Self {
         Self {
-            process,
+            channel: NdjsonChannel::new(process),
             next_request: 0,
         }
+    }
+
+    /// Sends one raw JSON-RPC frame (notification or server-request reply) to Codex stdin.
+    pub(crate) async fn send_frame(&mut self, frame: &Value) -> Result<(), String> {
+        self.channel.send_json(frame).await
+    }
+
+    /// Receives the next buffered interleaved frame or reads the next live frame from Codex stdout.
+    pub(crate) async fn next_frame(&mut self) -> Result<Option<Value>, String> {
+        self.channel.next_frame().await
     }
 
     /// Sends one JSON-RPC request frame and returns its monotonically allocated request ID.
     pub(crate) async fn send(&mut self, method: &str, params: Value) -> Result<u64, String> {
         self.next_request += 1;
         let id = self.next_request;
-        self.process
-            .send(&json!({ "id": id, "method": method, "params": params }))
+        self.channel
+            .send_json(&json!({ "id": id, "method": method, "params": params }))
             .await?;
         Ok(id)
     }
@@ -135,38 +148,56 @@ impl Peer {
             .await
     }
 
-    /// Sends a JSON-RPC request and awaits its matching response within a caller-supplied deadline.
+    /// Sends a JSON-RPC request and awaits its matching response within a caller-supplied deadline,
+    /// preserving any interleaved notifications in bounded FIFO order for the session loop.
     pub(crate) async fn call_within(
         &mut self,
         method: &str,
         params: Value,
         deadline: Duration,
     ) -> Result<Value, String> {
-        let id = self.send(method, params).await?;
-        timeout(deadline, async {
-            loop {
-                let frame: Value = self.process.receive().await?.ok_or("Codex 进程已退出")?;
-                if frame.get("method").is_none() && frame["id"].as_u64() == Some(id) {
-                    return unpack(frame);
-                }
-                if let Some(id) = frame.get("id").filter(|_| frame.get("method").is_some()) {
-                    self.reject(id).await?;
-                }
-            }
-        })
-        .await
-        .map_err(|_| format!("Codex 的 {method} 请求超时"))?
+        self.next_request += 1;
+        let id = self.next_request;
+        let request = json!({ "id": id, "method": method, "params": params });
+        let timeout_message = format!("Codex 的 {method} 请求超时");
+        self.channel
+            .request_within(
+                &request,
+                deadline,
+                "Codex 进程已退出",
+                &timeout_message,
+                |frame| {
+                    if frame.get("method").is_none() && frame["id"].as_u64() == Some(id) {
+                        CorrelationAction::Matched(unpack(frame.clone()))
+                    } else if let Some(req_id) =
+                        frame.get("id").filter(|_| frame.get("method").is_some())
+                    {
+                        CorrelationAction::ReplyAndDiscard(reject_frame(req_id))
+                    } else {
+                        CorrelationAction::Buffer
+                    }
+                },
+            )
+            .await
     }
 
     /// Rejects an unsupported or out-of-turn server reverse request with JSON-RPC `-32601`.
     pub(crate) async fn reject(&mut self, id: &Value) -> Result<(), String> {
-        self.process
-            .send(&json!({
-                "id": id,
-                "error": { "code": -32601, "message": "This interaction is unavailable" },
-            }))
-            .await
+        self.channel.send_json(&reject_frame(id)).await
     }
+
+    /// Gracefully closes the underlying Codex subprocess.
+    pub(crate) async fn close(self) {
+        self.channel.close().await;
+    }
+}
+
+/// Builds a JSON-RPC `-32601` error frame rejecting an out-of-turn server reverse request.
+fn reject_frame(id: &Value) -> Value {
+    json!({
+        "id": id,
+        "error": { "code": -32601, "message": "This interaction is unavailable" },
+    })
 }
 
 /// Extracts a JSON-RPC response `result` or returns its error message.
@@ -191,11 +222,11 @@ async fn run(
         Ok(native_session) => {
             let mut session = Session::new(peer, workspace, native_session, events.clone());
             let result = session.run(input).await;
-            session.peer.process.close().await;
+            session.peer.close().await;
             result.err().unwrap_or_else(|| "Codex 会话已关闭".into())
         }
         Err(error) => {
-            peer.process.close().await;
+            peer.close().await;
             error
         }
     };
@@ -212,9 +243,7 @@ async fn open(peer: &mut Peer, context: SessionContext) -> Result<String, String
         }),
     )
     .await?;
-    peer.process
-        .send(&json!({ "method": "initialized" }))
-        .await?;
+    peer.send_frame(&json!({ "method": "initialized" })).await?;
     let cwd = context.workspace;
     let result = match context.native_session.as_ref() {
         Some(id) => {

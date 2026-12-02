@@ -1,21 +1,18 @@
-//! Per-turn Pi streaming state: deduplicates assistant text, reasoning deltas, and tool call
-//! lifecycles (start, cumulative output delta extraction, completion) before forwarding events.
+//! Per-turn Pi streaming state: delegates text, bounded reasoning, and tool lifecycle
+//! deduplication to `TurnDriver`, while retaining Pi's `truncation.totalBytes` sliding-window
+//! output offset tracker and deferred `agent_settled` failure capture.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use serde_json::Value;
 use uuid::Uuid;
 
-use pamu_adapter_support::turn::{NativeOutcome, TurnDriver};
+use pamu_adapter_support::turn::{NativeOutcome, ToolCallStart, TurnDriver};
 use pamu_provider_api::{ProviderEvent, ProviderFailure, ToolKind};
 
 use crate::events::{
-    StartedTool, build_pi_failure, extract_incremental_output, parse_completed_tool,
-    parse_started_tool,
+    build_pi_failure, extract_incremental_output, parse_completed_tool, parse_started_tool,
 };
-
-/// Upper bound in bytes tracked per reasoning item to deduplicate streamed deltas against `message_end`.
-const MAX_REASONING_TRACK_BYTES: usize = 32 * 1024;
 
 /// Stateful tracker for one active Pi prompt or `/compact` turn.
 pub(crate) struct Turn {
@@ -23,10 +20,6 @@ pub(crate) struct Turn {
     pub prompt_id: String,
     pub is_compact: bool,
     pub message_ordinal: u64,
-    reasoning_seen: HashMap<String, String>,
-    completed_reasoning: HashSet<String>,
-    started_tools: HashMap<String, ToolKind>,
-    completed_tools: HashSet<String>,
     tool_output_bytes: HashMap<String, usize>,
     error: Option<String>,
     failure: Option<ProviderFailure>,
@@ -40,10 +33,6 @@ impl Turn {
             prompt_id,
             is_compact,
             message_ordinal: 0,
-            reasoning_seen: HashMap::new(),
-            completed_reasoning: HashSet::new(),
-            started_tools: HashMap::new(),
-            completed_tools: HashSet::new(),
             tool_output_bytes: HashMap::new(),
             error: None,
             failure: None,
@@ -84,63 +73,17 @@ impl Turn {
         text: &str,
         delta: bool,
     ) -> Option<ProviderEvent> {
-        let seen = self.reasoning_seen.entry(key.to_string()).or_default();
-        let addition = if delta {
-            text
-        } else if let Some(tail) = text.strip_prefix(seen.as_str()) {
-            tail
-        } else if seen.is_empty() {
-            text
-        } else {
-            ""
-        };
-        if addition.is_empty() {
-            return None;
-        }
-        if seen.len() < MAX_REASONING_TRACK_BYTES {
-            let remaining = MAX_REASONING_TRACK_BYTES - seen.len();
-            let mut take = remaining.min(addition.len());
-            while take > 0 && !addition.is_char_boundary(take) {
-                take -= 1;
-            }
-            seen.push_str(&addition[..take]);
-        }
-        Some(ProviderEvent::ReasoningDelta {
-            turn_id: self.driver.id(),
-            item_id: key.to_string(),
-            text: addition.to_string(),
-        })
+        self.driver.push_reasoning(key, text, delta)
     }
 
     /// Produces `ReasoningCompleted` once for a reasoning block that emitted content.
     pub(crate) fn complete_reasoning(&mut self, key: &str) -> Option<ProviderEvent> {
-        if !self.reasoning_seen.contains_key(key)
-            || !self.completed_reasoning.insert(key.to_string())
-        {
-            return None;
-        }
-        Some(ProviderEvent::ReasoningCompleted {
-            turn_id: self.driver.id(),
-            item_id: key.to_string(),
-        })
+        self.driver.complete_reasoning(key)
     }
 
     /// Registers a started tool call once per ID and returns `ToolCallStarted` on first sight.
-    pub(crate) fn start_tool(&mut self, started: StartedTool) -> Option<ProviderEvent> {
-        if self.started_tools.contains_key(&started.call_id) {
-            return None;
-        }
-        self.started_tools
-            .insert(started.call_id.clone(), started.kind);
-        Some(ProviderEvent::ToolCallStarted {
-            turn_id: self.driver.id(),
-            call_id: started.call_id,
-            kind: started.kind,
-            tool_name: started.tool_name,
-            title: started.title,
-            command: started.command,
-            input: started.input,
-        })
+    pub(crate) fn start_tool(&mut self, started: ToolCallStart) -> Option<ProviderEvent> {
+        self.driver.start_tool(started)
     }
 
     /// Processes `tool_execution_update`, returning optional synthesized start and incremental output delta.
@@ -154,12 +97,10 @@ impl Turn {
             out.push(ev);
         }
         let prev = self.tool_output_bytes.entry(call_id.clone()).or_insert(0);
-        if let Some(chunk) = extract_incremental_output(&event["partialResult"], prev) {
-            out.push(ProviderEvent::ToolCallOutputDelta {
-                turn_id: self.driver.id(),
-                call_id,
-                chunk,
-            });
+        if let Some(chunk) = extract_incremental_output(&event["partialResult"], prev)
+            && let Some(ev) = self.driver.push_tool_output_delta(&call_id, &chunk)
+        {
+            out.push(ev);
         }
         out
     }
@@ -180,23 +121,15 @@ impl Turn {
             return out;
         };
         let kind = self
-            .started_tools
-            .get(call_id)
-            .copied()
+            .driver
+            .tracked_tool(call_id)
+            .map(|tracked| tracked.kind)
             .unwrap_or(ToolKind::Other);
         let Some(completed) = parse_completed_tool(event, kind, self.driver.is_stopping()) else {
             return out;
         };
-        if self.completed_tools.insert(completed.call_id.clone()) {
-            out.push(ProviderEvent::ToolCallCompleted {
-                turn_id: self.driver.id(),
-                call_id: completed.call_id,
-                status: completed.status,
-                output: completed.output,
-                result: completed.result,
-                exit_code: completed.exit_code,
-                error: completed.error,
-            });
+        if let Some(ev) = self.driver.complete_tool(completed) {
+            out.push(ev);
         }
         out
     }

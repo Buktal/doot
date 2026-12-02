@@ -138,6 +138,11 @@ impl LiveTurnState {
         self.turn_id
     }
 
+    /// Returns the current lifecycle status tracked by this live state.
+    pub fn status(&self) -> TurnStatus {
+        self.status
+    }
+
     /// Updates live queue metadata when the turn is waiting on a workspace write lease.
     pub fn set_queue(&mut self, queue: Option<TurnQueueSummary>) {
         self.queue = queue;

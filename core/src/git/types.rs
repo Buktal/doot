@@ -5,13 +5,16 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::model::CONTRACTS_FILE;
+use crate::{
+    model::CONTRACTS_FILE,
+    workspace_files::{WORKSPACE_PREVIEW_MAX_BYTES, WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES},
+};
 
 /// Hard upper bound (8 MiB) for a single-file Git diff payload before truncation.
-pub const GIT_DIFF_MAX_BYTES: u64 = 8 * 1024 * 1024;
+pub const GIT_DIFF_MAX_BYTES: u64 = WORKSPACE_PREVIEW_MAX_BYTES;
 
 /// Maximum UTF-8 prefix retained (256 KiB) when a single-file diff exceeds `GIT_DIFF_MAX_BYTES`.
-pub const GIT_DIFF_TRUNCATED_PREFIX_BYTES: usize = 256 * 1024;
+pub const GIT_DIFF_TRUNCATED_PREFIX_BYTES: usize = WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES;
 
 /// Structured reason explaining why Git status or branch data is unavailable for a workspace.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize, TS)]

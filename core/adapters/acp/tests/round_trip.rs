@@ -2,12 +2,7 @@
 //! resume, crash recovery, AND parallel generic ACP multi-instance local commands with honest
 //! dynamic capability negotiation and environment injection.
 
-use std::{
-    collections::HashMap,
-    path::Path,
-    sync::{Arc, RwLock},
-    time::Duration,
-};
+use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use pamu_adapter_acp::AcpAdapter;
 use pamu_agent_runtime::{
@@ -20,44 +15,15 @@ use pamu_agent_runtime::{
 };
 use pamu_provider_api::{
     AcpInstanceConfig, AcpSourceKind, FailureCategory, PermissionMode, PlanStepStatus,
-    ProviderAccentColor, ProviderAdapter, ProviderDriverConfig, ProviderInstanceResolver,
-    ProviderSettings, ResolvedProviderInstance, ResolvedRuntimeContext, ToolCallStatus, ToolKind,
-    TurnStatus,
+    ProviderAccentColor, ProviderAdapter, ProviderDriverConfig, ProviderSettings,
+    ResolvedProviderInstance, ResolvedRuntimeContext, ToolCallStatus, ToolKind, TurnStatus,
 };
 use pamu_runtime_testing::{
-    crash_scenarios, next_change, protocol_round_trip, reopen_runtime_with_resolver, send_complete,
+    MapInstanceResolver, crash_scenarios, next_change, protocol_round_trip,
+    reopen_runtime_with_resolver, send_complete,
 };
 use tokio::time::timeout;
 use uuid::Uuid;
-
-/// Simple in-memory resolver for parallel multi-instance generic ACP runtime integration tests.
-struct MapInstanceResolver {
-    instances: RwLock<HashMap<String, ResolvedProviderInstance>>,
-}
-
-impl MapInstanceResolver {
-    /// Initializes an in-memory instance table for runtime tests.
-    fn new(entries: Vec<ResolvedProviderInstance>) -> Self {
-        let map = entries
-            .into_iter()
-            .map(|entry| (entry.instance_id.clone(), entry))
-            .collect();
-        Self {
-            instances: RwLock::new(map),
-        }
-    }
-}
-
-impl ProviderInstanceResolver for MapInstanceResolver {
-    fn resolve(&self, instance_id: &str) -> Result<ResolvedProviderInstance, String> {
-        self.instances
-            .read()
-            .unwrap()
-            .get(instance_id)
-            .cloned()
-            .ok_or_else(|| format!("missing instance {instance_id}"))
-    }
-}
 
 /// Builds a `ProviderSettings` targeting the generic ACP `local` fixture with literal `args`.
 fn generic_acp_settings(peer: &Path, instance_id: &str, args: Vec<&str>) -> ProviderSettings {

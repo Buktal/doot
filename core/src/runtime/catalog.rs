@@ -406,28 +406,14 @@ impl AgentRuntime {
             .invalidate(instance_id);
     }
 
-    /// Resolves `instance_id` via the host resolver and returns its cached or freshly probed catalog.
+    /// Resolves `instance_id` via the runtime instance resolver and returns its cached or freshly probed catalog.
     pub async fn list_instance_catalog(
         &self,
         instance_id: &str,
         workspace: PathBuf,
         force_refresh: bool,
     ) -> Result<ProviderCatalogSnapshot, RuntimeError> {
-        let resolved = self
-            .inner
-            .instance_resolver
-            .as_ref()
-            .ok_or_else(|| {
-                RuntimeError::Core(crate::error::RuntimeCoreError::ProviderInstanceNotFound(
-                    instance_id.into(),
-                ))
-            })?
-            .resolve(instance_id)
-            .map_err(|_| {
-                RuntimeError::Core(crate::error::RuntimeCoreError::ProviderInstanceNotFound(
-                    instance_id.into(),
-                ))
-            })?;
+        let resolved = self.inner.instance_resolver.resolve_instance(instance_id)?;
         self.list_provider_catalog_resolved(resolved.runtime_settings, workspace, force_refresh)
             .await
     }

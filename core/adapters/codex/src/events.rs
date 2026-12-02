@@ -11,30 +11,11 @@ use pamu_adapter_support::{
         classify_tool_kind, classify_tool_kind_with_hint, compact_title,
         extract_command_from_input, format_json_payload,
     },
+    turn::{ToolCallCompletion, ToolCallStart},
 };
 use pamu_provider_api::{
     PlanStep, PlanStepStatus, ProviderEvent, ProviderFailure, ToolCallStatus, ToolKind,
 };
-
-/// Normalized fields extracted when a Codex tool item starts or is reconciled.
-pub(super) struct StartedTool {
-    pub call_id: String,
-    pub kind: ToolKind,
-    pub tool_name: String,
-    pub title: String,
-    pub command: Option<String>,
-    pub input: Option<String>,
-}
-
-/// Normalized completion payload extracted from a Codex `item/completed` tool item.
-pub(super) struct CompletedTool {
-    pub call_id: String,
-    pub status: ToolCallStatus,
-    pub output: Option<String>,
-    pub result: Option<String>,
-    pub exit_code: Option<i32>,
-    pub error: Option<String>,
-}
 
 /// Returns whether a Codex item type represents a tool invocation.
 pub(super) fn is_tool_item_type(item_type: &str) -> bool {
@@ -64,8 +45,8 @@ pub(super) fn extract_reasoning_text(item: &Value, prefer_content_only: bool) ->
     join_string_array(&item["content"])
 }
 
-/// Builds a `StartedTool` descriptor from a Codex tool item payload.
-pub(super) fn parse_started_tool(item: &Value) -> Option<StartedTool> {
+/// Builds a `ToolCallStart` descriptor from a Codex tool item payload.
+pub(super) fn parse_started_tool(item: &Value) -> Option<ToolCallStart> {
     let item_type = item["type"].as_str()?;
     if !is_tool_item_type(item_type) {
         return None;
@@ -80,7 +61,7 @@ pub(super) fn parse_started_tool(item: &Value) -> Option<StartedTool> {
                 .filter(|t| !t.is_empty())
                 .unwrap_or_else(|| "Command".into());
             let input = build_command_input(item, command.as_deref());
-            Some(StartedTool {
+            Some(ToolCallStart {
                 call_id,
                 kind: classify_tool_kind("commandExecution"),
                 tool_name: "commandExecution".into(),
@@ -93,7 +74,7 @@ pub(super) fn parse_started_tool(item: &Value) -> Option<StartedTool> {
             let paths = extract_file_change_paths(item);
             let title = summarize_file_paths(&paths);
             let input = format_json_payload(&item["changes"]);
-            Some(StartedTool {
+            Some(ToolCallStart {
                 call_id,
                 kind: classify_tool_kind("fileChange"),
                 tool_name: "fileChange".into(),
@@ -122,7 +103,7 @@ pub(super) fn parse_started_tool(item: &Value) -> Option<StartedTool> {
                 _ => "MCP tool".into(),
             };
             let input = format_json_payload(&item["arguments"]);
-            Some(StartedTool {
+            Some(ToolCallStart {
                 call_id,
                 kind: ToolKind::Mcp,
                 tool_name,
@@ -141,7 +122,7 @@ pub(super) fn parse_started_tool(item: &Value) -> Option<StartedTool> {
                 .map(compact_title)
                 .unwrap_or_else(|| "Web search".into());
             let input = format_json_payload(&item["action"]).or_else(|| query.map(str::to_string));
-            Some(StartedTool {
+            Some(ToolCallStart {
                 call_id,
                 kind: classify_tool_kind("webSearch"),
                 tool_name: "webSearch".into(),
@@ -171,7 +152,7 @@ pub(super) fn parse_started_tool(item: &Value) -> Option<StartedTool> {
                 .as_deref()
                 .map(compact_title)
                 .unwrap_or_else(|| compact_title(&tool_name));
-            Some(StartedTool {
+            Some(ToolCallStart {
                 call_id,
                 kind,
                 tool_name,
@@ -183,8 +164,8 @@ pub(super) fn parse_started_tool(item: &Value) -> Option<StartedTool> {
     }
 }
 
-/// Builds a `CompletedTool` payload from a completed Codex tool item.
-pub(super) fn parse_completed_tool(item: &Value) -> Option<CompletedTool> {
+/// Builds a `ToolCallCompletion` payload from a completed Codex tool item.
+pub(super) fn parse_completed_tool(item: &Value) -> Option<ToolCallCompletion> {
     let item_type = item["type"].as_str()?;
     if !is_tool_item_type(item_type) {
         return None;
@@ -213,7 +194,7 @@ pub(super) fn parse_completed_tool(item: &Value) -> Option<CompletedTool> {
             } else {
                 None
             };
-            Some(CompletedTool {
+            Some(ToolCallCompletion {
                 call_id,
                 status,
                 output,
@@ -234,7 +215,7 @@ pub(super) fn parse_completed_tool(item: &Value) -> Option<CompletedTool> {
             } else {
                 None
             };
-            Some(CompletedTool {
+            Some(ToolCallCompletion {
                 call_id,
                 status,
                 output: None,
@@ -253,7 +234,7 @@ pub(super) fn parse_completed_tool(item: &Value) -> Option<CompletedTool> {
             } else {
                 format_json_payload(&item["result"])
             };
-            Some(CompletedTool {
+            Some(ToolCallCompletion {
                 call_id,
                 status,
                 output: None,
@@ -270,7 +251,7 @@ pub(super) fn parse_completed_tool(item: &Value) -> Option<CompletedTool> {
             let status = map_tool_status(raw_status);
             let result = format_json_payload(&item["results"])
                 .or_else(|| format_json_payload(&item["action"]));
-            Some(CompletedTool {
+            Some(ToolCallCompletion {
                 call_id,
                 status,
                 output: None,
@@ -290,7 +271,7 @@ pub(super) fn parse_completed_tool(item: &Value) -> Option<CompletedTool> {
                 format_json_payload(&item["result"])
                     .or_else(|| format_json_payload(&item["output"]))
             };
-            Some(CompletedTool {
+            Some(ToolCallCompletion {
                 call_id,
                 status,
                 output: None,

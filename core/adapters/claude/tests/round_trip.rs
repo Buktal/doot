@@ -990,21 +990,7 @@ async fn claude_live_session_isolates_config_dir_and_env() {
         .environment
         .push(("PAMU_CLAUDE_CUSTOM_TAG".into(), "work-isolated".into()));
 
-    struct StaticResolver(pamu_provider_api::ResolvedProviderInstance);
-    impl pamu_provider_api::ProviderInstanceResolver for StaticResolver {
-        fn resolve(
-            &self,
-            instance_id: &str,
-        ) -> Result<pamu_provider_api::ResolvedProviderInstance, String> {
-            if instance_id == self.0.instance_id {
-                Ok(self.0.clone())
-            } else {
-                Err(format!("missing {instance_id}"))
-            }
-        }
-    }
-
-    let resolver = Arc::new(StaticResolver(
+    let resolver = Arc::new(pamu_runtime_testing::MapInstanceResolver::single(
         pamu_provider_api::ResolvedProviderInstance {
             instance_id: "claude-work".into(),
             display_name: "Claude Work".into(),

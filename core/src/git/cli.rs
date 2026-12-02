@@ -14,7 +14,9 @@ use std::{
     time::Duration,
 };
 
-use pamu_provider_api::util::is_within_canonical_root;
+use pamu_provider_api::util::{
+    find_executable_in_path, is_within_canonical_root, strip_outer_quotes,
+};
 
 use crate::{
     RuntimeError,
@@ -50,10 +52,6 @@ const MAX_STDERR_BYTES: usize = 256 * 1024;
 
 /// Chunk size used when streaming `git` stdout pipes.
 const STREAM_CHUNK_BYTES: usize = 64 * 1024;
-
-/// Windows process creation flag suppressing transient console windows for background `git.exe` spawns.
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Controls how `GitCli` resolves the host `git` executable (used by tests to simulate missing `git`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -283,7 +281,7 @@ impl GitCli {
 /// Discovers the host `git` binary via `PATH` and platform-standard installation directories.
 fn discover_git_binary() -> Option<PathBuf> {
     if let Ok(override_path) = env::var("PAMU_GIT_BINARY") {
-        let trimmed = override_path.trim();
+        let trimmed = strip_outer_quotes(&override_path);
         if trimmed.is_empty() {
             return None;
         }
@@ -292,13 +290,8 @@ fn discover_git_binary() -> Option<PathBuf> {
     }
 
     let binary_name = if cfg!(windows) { "git.exe" } else { "git" };
-    if let Some(path_env) = env::var_os("PATH") {
-        for dir in env::split_paths(&path_env) {
-            let candidate = dir.join(binary_name);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
+    if let Some(found) = find_executable_in_path(binary_name) {
+        return Some(found);
     }
 
     fallback_git_paths()
@@ -389,7 +382,7 @@ fn build_git_command(
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        command.creation_flags(CREATE_NO_WINDOW);
+        command.creation_flags(pamu_provider_api::util::WINDOWS_CREATE_NO_WINDOW);
     }
 
     command

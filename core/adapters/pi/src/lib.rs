@@ -16,10 +16,12 @@ use std::{
     sync::OnceLock,
 };
 
-use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use pamu_adapter_support::process::{self, CliProbeError, JsonProcess};
+use pamu_adapter_support::{
+    process::{self, CliProbeError, JsonProcess},
+    session as support_session,
+};
 use pamu_provider_api::{
     ProviderAdapter, ProviderAuthStatus, ProviderCapabilities, ProviderCatalog,
     ProviderDescription, ProviderDiagnosticItem, ProviderDiagnosticSeverity, ProviderFuture,
@@ -145,10 +147,9 @@ impl ProviderAdapter for PiAdapter {
                 .env(PERMISSION_MODE_ENV, context.permission_mode.as_str())
                 .env(WORKSPACE_ROOT_ENV, canonical_workspace);
             let process = JsonProcess::spawn(command)?;
-            let (commands, input) = mpsc::channel(64);
-            let (output, events) = mpsc::channel(128);
+            let (session, input, output) = support_session::session_channels();
             tokio::spawn(session::run(process, context, input, output));
-            Ok(ProviderSession { commands, events })
+            Ok(session)
         })
     }
 }

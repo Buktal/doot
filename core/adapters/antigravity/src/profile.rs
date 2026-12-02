@@ -10,10 +10,9 @@ use std::{
 };
 
 use pamu_provider_api::{
-    AntigravityAuthMethod, ModelInfo, ProviderCatalog, ProviderDriverConfig, ProviderSettings,
+    AntigravityAuthMethod, ModelInfo, ProviderCatalog, ProviderDriverConfig, ProviderSettings, util,
 };
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::discovery::current_home_dir;
@@ -43,7 +42,7 @@ impl RunTempGuard {
     /// Creates a fresh short per-run temp directory under `<data_dir>/antigravity-tmp/<hash12>/run-<id8>`.
     pub fn create(data_dir: Option<&Path>, scope_key: &str) -> Result<Self, String> {
         let base = antigravity_tmp_root(data_dir);
-        let short_hash = &sha256_hex(scope_key)[..12];
+        let short_hash = &util::sha256_hex(scope_key.as_bytes())[..12];
         let short_run = &Uuid::new_v4().simple().to_string()[..8];
         let path = base.join(short_hash).join(format!("run-{short_run}"));
         fs::create_dir_all(&path)
@@ -133,7 +132,7 @@ pub fn configured_auth_method(settings: &ProviderSettings) -> AntigravityAuthMet
 
 /// Computes the deterministic per-instance isolated profile directory (`<data_dir>/providers/antigravity/<sha256>`).
 pub fn resolve_profile_dir(settings: &ProviderSettings) -> PathBuf {
-    let digest = sha256_hex(settings.effective_instance_id());
+    let digest = util::sha256_hex(settings.effective_instance_id().as_bytes());
     match settings.runtime.data_dir.as_deref() {
         Some(data_dir) => data_dir.join("providers").join("antigravity").join(digest),
         None => std::env::temp_dir()
@@ -200,7 +199,7 @@ pub fn link_user_skills_into_profile(
         let abs_target =
             std::path::absolute(user_skills_dir).unwrap_or_else(|_| user_skills_dir.to_path_buf());
         let status = std::process::Command::new("cmd")
-            .creation_flags(0x08000000)
+            .creation_flags(util::WINDOWS_CREATE_NO_WINDOW)
             .args([
                 "/C",
                 "mklink",
@@ -390,32 +389,9 @@ fn paths_equal(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Computes the standard FIPS 180-4 SHA-256 hex digest (64 lowercase hex characters) via `sha2`.
-pub fn sha256_hex(input: &str) -> String {
-    let digest = Sha256::digest(input.as_bytes());
-    let mut hex = String::with_capacity(64);
-    for byte in digest {
-        hex.push_str(&format!("{byte:02x}"));
-    }
-    hex
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Verifies SHA-256 matches official NIST test vectors for empty string and `"abc"`.
-    #[test]
-    fn sha256_matches_nist_vectors() {
-        assert_eq!(
-            sha256_hex(""),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-        assert_eq!(
-            sha256_hex("abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-    }
 
     /// Verifies `RunTempGuard` cleans up on drop and `sweep_stale_run_temp_dirs` removes orphaned dirs
     /// without touching active concurrent runs.

@@ -2,78 +2,58 @@
 //! cumulative tool output deltas, reasoning text extraction, inline image attachments, and
 //! structured `ProviderFailure` classification onto Pamu contracts.
 
-use std::collections::HashSet;
-
 use serde_json::{Value, json};
 
 use pamu_adapter_support::{
-    attachments::{append_attachment_paths, read_inline_image_base64},
+    attachments::prepare_prompt_attachments,
     failure::build_provider_failure,
     tools::{classify_tool_kind, compact_title, extract_command_from_input, format_json_payload},
+    turn::{ToolCallCompletion, ToolCallStart},
 };
 use pamu_provider_api::{ProviderFailure, ToolCallStatus, ToolKind, TurnInput};
 
 use crate::{PI_MAX_INLINE_IMAGE_BYTES, PI_MAX_INLINE_TOTAL_BYTES};
 
-/// Normalized fields extracted when a Pi tool execution begins.
-pub(crate) struct StartedTool {
-    pub call_id: String,
-    pub kind: ToolKind,
-    pub tool_name: String,
-    pub title: String,
-    pub command: Option<String>,
-    pub input: Option<String>,
-}
-
-/// Normalized completion payload extracted from a Pi `tool_execution_end` event.
-pub(crate) struct CompletedTool {
-    pub call_id: String,
-    pub status: ToolCallStatus,
-    pub output: Option<String>,
-    pub result: Option<String>,
-    pub exit_code: Option<i32>,
-    pub error: Option<String>,
-}
-
 /// Builds a Pi `prompt` RPC frame with inline raster images (within byte budgets) and appended
 /// local path notes that keep leading `/command` tokens intact.
 pub(crate) fn build_prompt_payload(prompt_id: &str, input: &TurnInput) -> Value {
-    let mut remaining_inline = PI_MAX_INLINE_TOTAL_BYTES;
-    let mut inlined_ids: HashSet<&str> = HashSet::new();
-    let mut images = Vec::new();
-
-    for attachment in &input.attachments {
-        if let Some((mime_type, data)) =
-            read_inline_image_base64(attachment, PI_MAX_INLINE_IMAGE_BYTES, &mut remaining_inline)
-        {
-            inlined_ids.insert(attachment.id.as_str());
-            images.push(json!({
+    let prepared = prepare_prompt_attachments(
+        &input.prompt,
+        &input.attachments,
+        true,
+        PI_MAX_INLINE_IMAGE_BYTES,
+        PI_MAX_INLINE_TOTAL_BYTES,
+    );
+    let images: Vec<Value> = prepared
+        .inline_images
+        .into_iter()
+        .map(|image| {
+            json!({
                 "type": "image",
-                "data": data,
-                "mimeType": mime_type,
-            }));
-        }
-    }
+                "data": image.base64,
+                "mimeType": image.mime_type,
+            })
+        })
+        .collect();
 
-    let message = append_attachment_paths(&input.prompt, &input.attachments, &inlined_ids);
     if images.is_empty() {
         json!({
             "type": "prompt",
             "id": prompt_id,
-            "message": message,
+            "message": prepared.prompt_text,
         })
     } else {
         json!({
             "type": "prompt",
             "id": prompt_id,
-            "message": message,
+            "message": prepared.prompt_text,
             "images": images,
         })
     }
 }
 
-/// Parses a Pi `tool_execution_start` (or fallback `update`/`end`) event into a `StartedTool`.
-pub(crate) fn parse_started_tool(event: &Value) -> Option<StartedTool> {
+/// Parses a Pi `tool_execution_start` (or fallback `update`/`end`) event into a `ToolCallStart`.
+pub(crate) fn parse_started_tool(event: &Value) -> Option<ToolCallStart> {
     let call_id = event["toolCallId"]
         .as_str()
         .map(str::trim)
@@ -94,7 +74,7 @@ pub(crate) fn parse_started_tool(event: &Value) -> Option<StartedTool> {
     };
     let title = derive_tool_title(&tool_name, kind, args, command.as_deref());
     let input = format_json_payload(args);
-    Some(StartedTool {
+    Some(ToolCallStart {
         call_id,
         kind,
         tool_name,
@@ -132,12 +112,12 @@ pub(crate) fn extract_incremental_output(
     (!chunk.is_empty()).then(|| chunk.to_string())
 }
 
-/// Parses a Pi `tool_execution_end` event into a Pamu `CompletedTool` payload.
+/// Parses a Pi `tool_execution_end` event into a Pamu `ToolCallCompletion` payload.
 pub(crate) fn parse_completed_tool(
     event: &Value,
     kind: ToolKind,
     stopping: bool,
-) -> Option<CompletedTool> {
+) -> Option<ToolCallCompletion> {
     let call_id = event["toolCallId"]
         .as_str()
         .map(str::trim)
@@ -186,7 +166,7 @@ pub(crate) fn parse_completed_tool(
         None
     };
 
-    Some(CompletedTool {
+    Some(ToolCallCompletion {
         call_id,
         status,
         output,

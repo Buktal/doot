@@ -4,12 +4,7 @@
 
 mod dispatch;
 
-use std::{
-    collections::{HashMap, HashSet},
-    path::PathBuf,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashSet, path::PathBuf, sync::Arc, time::Duration};
 
 use reqwest::Method;
 use serde_json::json;
@@ -29,27 +24,15 @@ use pamu_provider_api::{
 use self::dispatch::apply_session_model;
 use crate::{
     catalog,
-    events::TrackedTool,
     http::{self, Endpoint, LocalServer, LocalServers, Sse},
     interaction::{self, PendingRequest},
     policy,
 };
 
-/// Bounded per-item reasoning deduplication state retaining at most a 32 KiB prefix plus total emitted byte count.
-#[derive(Default)]
-pub(super) struct ReasoningTrack {
-    pub(super) prefix: String,
-    pub(super) emitted_bytes: usize,
-}
-
-/// Active per-turn streaming, reasoning, and tool deduplication state.
+/// Active per-turn state delegating text, bounded reasoning, tool lifecycle, and pending
+/// interaction tracking to `TurnDriver`.
 pub(super) struct Turn {
     pub(super) driver: TurnDriver<PendingRequest>,
-    pub(super) reasoning_seen: HashMap<String, ReasoningTrack>,
-    pub(super) completed_reasoning: HashSet<String>,
-    pub(super) tools: HashMap<String, TrackedTool>,
-    pub(super) started_tools: HashSet<String>,
-    pub(super) completed_tools: HashSet<String>,
 }
 
 /// Stateful OpenCode 2.x session multiplexing Pamu commands against `/api/event` SSE frames.
@@ -246,11 +229,6 @@ impl Session {
 
         self.turn = Some(Turn {
             driver: TurnDriver::new(turn_id),
-            reasoning_seen: HashMap::new(),
-            completed_reasoning: HashSet::new(),
-            tools: HashMap::new(),
-            started_tools: HashSet::new(),
-            completed_tools: HashSet::new(),
         });
 
         if let Err(err) = self.dispatch_turn_input(&input).await {

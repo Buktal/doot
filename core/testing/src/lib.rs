@@ -1,7 +1,12 @@
 // Runtime integration replay harness: drives adapters through the real AgentRuntime for
 // end-to-end acceptance of probing, thread creation, two-stage interactions, interrupts,
 // and restart recovery; protocol work packages reuse it as a dev-dependency.
-use std::{collections::BTreeMap, path::Path, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::Path,
+    sync::{Arc, RwLock},
+    time::Duration,
+};
 
 use pamu_agent_runtime::{
     AgentRuntime, RuntimeError, ThreadSubscription,
@@ -9,10 +14,60 @@ use pamu_agent_runtime::{
 };
 use pamu_provider_api::{
     Interaction, InteractionReply, PermissionMode, ProviderAdapter, ProviderInstanceResolver,
-    ProviderSettings, ProviderStatus, QuestionAnswer, TurnStatus,
+    ProviderSettings, ProviderStatus, QuestionAnswer, ResolvedProviderInstance, TurnStatus,
 };
 use tokio::time::timeout;
 use uuid::Uuid;
+
+/// Thread-safe in-memory `ProviderInstanceResolver` reused across adapter integration tests.
+pub struct MapInstanceResolver {
+    instances: RwLock<HashMap<String, ResolvedProviderInstance>>,
+}
+
+impl MapInstanceResolver {
+    /// Creates an in-memory resolver seeded with an iterator of resolved provider instances.
+    pub fn new(entries: impl IntoIterator<Item = ResolvedProviderInstance>) -> Self {
+        let map = entries
+            .into_iter()
+            .map(|entry| (entry.instance_id.clone(), entry))
+            .collect();
+        Self {
+            instances: RwLock::new(map),
+        }
+    }
+
+    /// Creates an in-memory resolver from a pre-built map keyed by `instance_id`.
+    pub fn from_map(instances: HashMap<String, ResolvedProviderInstance>) -> Self {
+        Self {
+            instances: RwLock::new(instances),
+        }
+    }
+
+    /// Creates an in-memory resolver containing a single resolved provider instance.
+    pub fn single(instance: ResolvedProviderInstance) -> Self {
+        Self::new([instance])
+    }
+
+    /// Inserts or replaces one resolved provider instance in the resolver table.
+    pub fn insert(&self, instance: ResolvedProviderInstance) {
+        self.instances
+            .write()
+            .expect("instance resolver lock")
+            .insert(instance.instance_id.clone(), instance);
+    }
+}
+
+impl ProviderInstanceResolver for MapInstanceResolver {
+    /// Looks up a configured provider instance by ID.
+    fn resolve(&self, instance_id: &str) -> Result<ResolvedProviderInstance, String> {
+        self.instances
+            .read()
+            .expect("instance resolver lock")
+            .get(instance_id)
+            .cloned()
+            .ok_or_else(|| format!("missing instance {instance_id}"))
+    }
+}
 
 // Reopens a database right after the previous runtime was dropped: detached background tasks may
 // still hold the runtime's file lock for a few milliseconds, so retry `DatabaseInUse` briefly.

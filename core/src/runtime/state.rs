@@ -8,8 +8,8 @@ use std::{
 };
 
 use pamu_provider_api::{
-    PermissionMode, ProviderAdapter, ProviderCapabilities, ProviderCommand,
-    ProviderInstanceResolver, ProviderSettings, SessionContext, TurnInput,
+    PermissionMode, ProviderAdapter, ProviderCapabilities, ProviderCommand, ProviderSettings,
+    SessionContext, TurnInput,
 };
 use tokio::{
     sync::{Mutex, broadcast, mpsc, watch},
@@ -34,13 +34,14 @@ use super::{
     connection::{ConnectionTask, run_connection, teardown_provider_connection},
     hooks::LifecycleHooks,
     quota::{StorageQuotaConfig, StorageQuotaStatus},
+    resolver::RuntimeInstanceResolver,
     write_lease::{QueuePositionUpdate, WriteLeaseRegistry},
 };
 
 /// Shared immutable and mutex-guarded state backing cloned `AgentRuntime` handles.
 pub(super) struct RuntimeInner {
     pub providers: BTreeMap<&'static str, Arc<dyn ProviderAdapter>>,
-    pub instance_resolver: Option<Arc<dyn ProviderInstanceResolver>>,
+    pub instance_resolver: Arc<dyn RuntimeInstanceResolver>,
     pub reconciled_turns: Vec<ReconciledTurn>,
     pub streaming: StreamingConfig,
     pub attachments: AttachmentManager,
@@ -277,11 +278,6 @@ impl State {
         }
         if let Some(connection) = self.connections.get(&thread_id) {
             snapshot.capabilities = connection.negotiated_capabilities;
-        }
-        if let Some(inner) = self.weak_inner.upgrade()
-            && let Some(resolver) = &inner.instance_resolver
-        {
-            snapshot.thread.instance_deleted = !resolver.exists(&snapshot.thread.instance_id);
         }
         Ok(snapshot)
     }
@@ -535,18 +531,50 @@ impl State {
         }
     }
 
-    /// Dispatches a newly promoted queued turn, advancing to subsequent waiters if this turn is no longer runnable.
+    /// Validates thread mutability, archive status, turn-id idempotency, and writable storage quota.
+    /// Returns `Ok(None)` when `turn_id` is an idempotent duplicate retry of the same prompt.
+    pub(super) fn validate_send_turn_state(
+        &mut self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+        prompt: &str,
+    ) -> Result<Option<Thread>, RuntimeError> {
+        self.ensure_thread_mutable(thread_id)?;
+        let record = self.store.thread(thread_id)?;
+        if record.archived_at.is_some() {
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ArchivedThreadReadOnly,
+            ));
+        }
+        if let Some(previous) = self.store.turn(thread_id, turn_id)? {
+            return (previous.prompt == prompt)
+                .then_some(None)
+                .ok_or(RuntimeError::Core(
+                    crate::error::RuntimeCoreError::CommandConflict,
+                ));
+        }
+        self.ensure_writable_quota()?;
+        Ok(Some(record))
+    }
+
+    /// Releases a non-runnable promoted write-lease holder and returns the next promoted waiter, if any.
+    fn release_and_advance_queued_turn(
+        &mut self,
+        next: &super::write_lease::QueuedWriteTurn,
+    ) -> Option<super::write_lease::QueuedWriteTurn> {
+        let outcome = self
+            .write_leases
+            .release_holder(next.thread_id, Some(next.turn_id))?;
+        self.publish_queue_updates(outcome.queue_updates);
+        outcome.promoted
+    }
+
+    /// Transitions a newly promoted queued turn to `Starting` atomically under the write lease,
+    /// advancing past non-runnable waiters, then resolves instance settings outside the runtime mutex.
     fn promote_queued_turn(&mut self, mut next: super::write_lease::QueuedWriteTurn) {
         loop {
             if self.shutting_down || self.deleting_threads.contains(&next.thread_id) {
-                let Some(outcome) = self
-                    .write_leases
-                    .release_holder(next.thread_id, Some(next.turn_id))
-                else {
-                    return;
-                };
-                self.publish_queue_updates(outcome.queue_updates);
-                let Some(following) = outcome.promoted else {
+                let Some(following) = self.release_and_advance_queued_turn(&next) else {
                     return;
                 };
                 next = following;
@@ -555,82 +583,12 @@ impl State {
             let record = match self.store.thread(next.thread_id) {
                 Ok(record) if record.archived_at.is_none() => record,
                 _ => {
-                    let Some(outcome) = self
-                        .write_leases
-                        .release_holder(next.thread_id, Some(next.turn_id))
-                    else {
-                        return;
-                    };
-                    self.publish_queue_updates(outcome.queue_updates);
-                    let Some(following) = outcome.promoted else {
+                    let Some(following) = self.release_and_advance_queued_turn(&next) else {
                         return;
                     };
                     next = following;
                     continue;
                 }
-            };
-            let inner = self.weak_inner.upgrade();
-            let provider = inner.as_ref().and_then(|inner| {
-                inner
-                    .providers
-                    .get(record.provider.provider.as_str())
-                    .cloned()
-            });
-            let Some(provider) = provider else {
-                let _ = self.finish(
-                    next.thread_id,
-                    next.turn_id,
-                    TurnStatus::Failed,
-                    Some("Provider 未接入".into()),
-                    None,
-                );
-                return;
-            };
-            let runtime_settings = if let Some(resolver) = inner
-                .as_ref()
-                .and_then(|inner| inner.instance_resolver.as_ref())
-            {
-                match resolver.resolve(&record.instance_id) {
-                    Ok(resolved) if resolved.enabled => resolved.runtime_settings,
-                    Ok(resolved) => {
-                        let _ = self.finish(
-                            next.thread_id,
-                            next.turn_id,
-                            TurnStatus::Failed,
-                            Some(
-                                RuntimeError::Core(
-                                    crate::error::RuntimeCoreError::ProviderInstanceDisabled(
-                                        resolved.display_name,
-                                    ),
-                                )
-                                .to_string(),
-                            ),
-                            None,
-                        );
-                        return;
-                    }
-                    Err(_) => {
-                        let label = record
-                            .instance_display_name
-                            .clone()
-                            .unwrap_or_else(|| record.instance_id.clone());
-                        let _ = self.finish(
-                            next.thread_id,
-                            next.turn_id,
-                            TurnStatus::Failed,
-                            Some(
-                                RuntimeError::Core(
-                                    crate::error::RuntimeCoreError::ProviderInstanceDeleted(label),
-                                )
-                                .to_string(),
-                            ),
-                            None,
-                        );
-                        return;
-                    }
-                }
-            } else {
-                record.provider.clone()
             };
             if self
                 .set_status(
@@ -644,27 +602,17 @@ impl State {
                 )
                 .is_err()
             {
-                let Some(outcome) = self
-                    .write_leases
-                    .release_holder(next.thread_id, Some(next.turn_id))
-                else {
-                    return;
-                };
-                self.publish_queue_updates(outcome.queue_updates);
-                let Some(following) = outcome.promoted else {
+                let Some(following) = self.release_and_advance_queued_turn(&next) else {
                     return;
                 };
                 next = following;
                 continue;
             }
-            let _ = self.dispatch_turn_to_provider(
-                next.thread_id,
-                next.turn_id,
+            tokio::spawn(finish_promoted_turn_dispatch(
+                self.weak_inner.clone(),
+                next,
                 record,
-                runtime_settings,
-                provider,
-                next.input,
-            );
+            ));
             return;
         }
     }
@@ -717,4 +665,61 @@ impl State {
         }
         Ok(())
     }
+}
+
+/// Resolves provider instance settings for a promoted write-lease turn outside the global runtime mutex,
+/// then re-validates turn liveness and dispatches (or fails and advances the queue) under the lock.
+async fn finish_promoted_turn_dispatch(
+    weak_inner: Weak<RuntimeInner>,
+    next: super::write_lease::QueuedWriteTurn,
+    record: Thread,
+) {
+    let Some(inner) = weak_inner.upgrade() else {
+        return;
+    };
+    let resolved = inner.instance_resolver.resolve_for_turn(&record);
+    let mut state = inner.state.lock().await;
+    if state.shutting_down
+        || state.deleting_threads.contains(&next.thread_id)
+        || !state.live_turns.get(&next.thread_id).is_some_and(|live| {
+            live.turn_id() == next.turn_id && live.status() == TurnStatus::Starting
+        })
+    {
+        return;
+    }
+    let runtime_settings = match resolved {
+        Ok(settings) => settings,
+        Err(error) => {
+            let _ = state.finish(
+                next.thread_id,
+                next.turn_id,
+                TurnStatus::Failed,
+                Some(error.to_string()),
+                None,
+            );
+            return;
+        }
+    };
+    let Some(provider) = inner
+        .providers
+        .get(runtime_settings.provider.as_str())
+        .cloned()
+    else {
+        let _ = state.finish(
+            next.thread_id,
+            next.turn_id,
+            TurnStatus::Failed,
+            Some("Provider 未接入".into()),
+            None,
+        );
+        return;
+    };
+    let _ = state.dispatch_turn_to_provider(
+        next.thread_id,
+        next.turn_id,
+        record,
+        runtime_settings,
+        provider,
+        next.input,
+    );
 }

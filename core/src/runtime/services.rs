@@ -73,25 +73,26 @@ impl RuntimeServices {
             database_path,
             providers,
             RuntimeServicesOptions::default(),
-            Some(instance_resolver),
+            instance_resolver,
         )
     }
 
-    /// Opens the sibling bundle with explicit runtime, Git, and terminal policies.
+    /// Opens the sibling bundle with explicit runtime, Git, and terminal policies using the built-in default resolver.
     pub fn open_with_options(
         database_path: &Path,
         providers: impl IntoIterator<Item = Arc<dyn ProviderAdapter>>,
         options: RuntimeServicesOptions,
     ) -> Result<Self, RuntimeError> {
-        Self::open_with_options_and_resolver(database_path, providers, options, None)
+        let runtime = AgentRuntime::open_with_options(database_path, providers, options.runtime)?;
+        Ok(Self::from_runtime(runtime, options))
     }
 
-    /// Opens the sibling bundle with explicit policies and an optional host `ProviderInstanceResolver`.
+    /// Opens the sibling bundle with explicit policies and a host `ProviderInstanceResolver`.
     pub fn open_with_options_and_resolver(
         database_path: &Path,
         providers: impl IntoIterator<Item = Arc<dyn ProviderAdapter>>,
         options: RuntimeServicesOptions,
-        instance_resolver: Option<Arc<dyn ProviderInstanceResolver>>,
+        instance_resolver: Arc<dyn ProviderInstanceResolver>,
     ) -> Result<Self, RuntimeError> {
         let runtime = AgentRuntime::open_with_options_and_resolver(
             database_path,
@@ -99,6 +100,11 @@ impl RuntimeServices {
             options.runtime,
             instance_resolver,
         )?;
+        Ok(Self::from_runtime(runtime, options))
+    }
+
+    /// Wires all sibling services and lifecycle hooks onto an already-opened `AgentRuntime`.
+    fn from_runtime(runtime: AgentRuntime, options: RuntimeServicesOptions) -> Self {
         let workspace_roots = runtime.workspace_roots();
         let terminals = TerminalManager::new(options.terminal, workspace_roots.clone());
         let git = GitService::with_write_lease_gate(
@@ -121,12 +127,12 @@ impl RuntimeServices {
         runtime.register_shutdown_hook(Arc::new(terminals.weak_shutdown_callback()));
         runtime.register_workspace_removed_hook(Arc::new(git.weak_workspace_removed_callback()));
 
-        Ok(Self {
+        Self {
             runtime,
             terminals,
             git,
             workspace_files,
             attachments,
-        })
+        }
     }
 }

@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use pamu_provider_api::ProviderUnavailableKind;
+use pamu_provider_api::{ProviderUnavailableKind, util};
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
@@ -82,16 +82,7 @@ pub fn non_empty_trimmed(value: Option<&str>) -> Option<String> {
 
 /// Normalizes a manually configured executable path by trimming whitespace and outer quotes.
 pub fn sanitize_configured_path(raw: Option<&Path>) -> Option<PathBuf> {
-    let text = raw?.to_str()?.trim();
-    let unquoted = text
-        .strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
-        .or_else(|| {
-            text.strip_prefix('\'')
-                .and_then(|rest| rest.strip_suffix('\''))
-        })
-        .unwrap_or(text)
-        .trim();
+    let unquoted = util::strip_outer_quotes(raw?.to_str()?);
     (!unquoted.is_empty()).then(|| PathBuf::from(unquoted))
 }
 
@@ -289,7 +280,7 @@ pub fn command(path: &Path) -> Command {
     let mut command = Command::new(path);
     command.kill_on_drop(true).env("MISE_OFFLINE", "1");
     #[cfg(windows)]
-    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    command.creation_flags(util::WINDOWS_CREATE_NO_WINDOW);
     command
 }
 

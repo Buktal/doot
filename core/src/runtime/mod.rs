@@ -7,6 +7,7 @@ mod dispatch;
 mod hooks;
 mod lifecycle;
 mod quota;
+mod resolver;
 mod services;
 mod state;
 mod thread_ops;
@@ -55,12 +56,14 @@ pub use self::quota::{
     DEFAULT_HISTORY_QUOTA_BYTES, DEFAULT_WARNING_THRESHOLD_PERCENT, HISTORY_QUOTA_ENV_VAR,
     StorageQuotaConfig, StorageQuotaLevel, StorageQuotaStatus,
 };
+pub use self::resolver::DefaultProviderInstanceResolver;
 pub use self::services::{RuntimeServices, RuntimeServicesOptions};
 use self::{
     catalog::ProviderCatalogCache,
     connection::stop_watchdog,
     hooks::LifecycleHooks,
     quota::QUOTA_EVENT_CAPACITY,
+    resolver::{HostInstanceResolver, ResolvedThreadInstance, RuntimeInstanceResolver},
     state::{RuntimeInner, State},
     write_lease::{LeaseAcquisition, WriteLeaseRegistry, lease_key_for_thread},
 };
@@ -151,35 +154,48 @@ impl AgentRuntime {
             database_path,
             providers,
             RuntimeOptions::default(),
-            Some(instance_resolver),
+            instance_resolver,
         )
     }
 
-    /// Opens the runtime with explicit streaming, storage quota, pagination, and search policies.
+    /// Opens the runtime with explicit streaming, storage quota, pagination, and search policies
+    /// using `DefaultProviderInstanceResolver`.
     pub fn open_with_options(
         database_path: &Path,
         providers: impl IntoIterator<Item = Arc<dyn ProviderAdapter>>,
         options: RuntimeOptions,
     ) -> Result<Self, RuntimeError> {
-        Self::open_with_options_and_resolver(database_path, providers, options, None)
+        let providers = collect_provider_map(providers);
+        let default_resolver: Arc<dyn RuntimeInstanceResolver> =
+            Arc::new(DefaultProviderInstanceResolver::from_providers(&providers));
+        Self::open_with_runtime_resolver(database_path, providers, options, default_resolver)
     }
 
-    /// Opens the runtime with explicit policies and an optional host `ProviderInstanceResolver`.
+    /// Opens the runtime with explicit policies and a host `ProviderInstanceResolver`.
     pub fn open_with_options_and_resolver(
         database_path: &Path,
         providers: impl IntoIterator<Item = Arc<dyn ProviderAdapter>>,
         options: RuntimeOptions,
-        instance_resolver: Option<Arc<dyn ProviderInstanceResolver>>,
+        instance_resolver: Arc<dyn ProviderInstanceResolver>,
+    ) -> Result<Self, RuntimeError> {
+        let providers = collect_provider_map(providers);
+        let host_resolver: Arc<dyn RuntimeInstanceResolver> =
+            Arc::new(HostInstanceResolver::new(instance_resolver));
+        Self::open_with_runtime_resolver(database_path, providers, options, host_resolver)
+    }
+
+    /// Initializes the session store, attachment sweeper, and `RuntimeInner` with a non-optional resolver.
+    fn open_with_runtime_resolver(
+        database_path: &Path,
+        providers: BTreeMap<&'static str, Arc<dyn ProviderAdapter>>,
+        options: RuntimeOptions,
+        instance_resolver: Arc<dyn RuntimeInstanceResolver>,
     ) -> Result<Self, RuntimeError> {
         let (store, reconciled_turns) = Store::open(database_path)?;
         let attachments = AttachmentManager::for_database(database_path);
         // Perform a non-fatal startup sweep of expired `.part` (>1h) and unclaimed staged (>24h) files.
         let _ = attachments.sweep_expired(STAGED_PART_TTL, STAGED_FILE_TTL);
         let (quota_events, _) = broadcast::channel(QUOTA_EVENT_CAPACITY);
-        let providers = providers
-            .into_iter()
-            .map(|provider| (provider.description().id, provider))
-            .collect::<BTreeMap<_, _>>();
         let inner = Arc::new_cyclic(|weak_inner| RuntimeInner {
             providers,
             instance_resolver,
@@ -252,23 +268,9 @@ impl AgentRuntime {
             .collect()
     }
 
-    /// Resolves `instance_id` via the host resolver and probes its availability, auth, and capabilities.
+    /// Resolves `instance_id` via the runtime instance resolver and probes its availability, auth, and capabilities.
     pub async fn probe_instance(&self, instance_id: &str) -> Result<ProviderStatus, RuntimeError> {
-        let resolved = self
-            .inner
-            .instance_resolver
-            .as_ref()
-            .ok_or_else(|| {
-                RuntimeError::Core(crate::error::RuntimeCoreError::ProviderInstanceNotFound(
-                    instance_id.into(),
-                ))
-            })?
-            .resolve(instance_id)
-            .map_err(|_| {
-                RuntimeError::Core(crate::error::RuntimeCoreError::ProviderInstanceNotFound(
-                    instance_id.into(),
-                ))
-            })?;
+        let resolved = self.inner.instance_resolver.resolve_instance(instance_id)?;
         self.probe_resolved(resolved.runtime_settings).await
     }
 
@@ -298,24 +300,15 @@ impl AgentRuntime {
         &self,
         settings: ProviderSettings,
     ) -> Result<ProviderSettings, RuntimeError> {
-        let Some(resolver) = &self.inner.instance_resolver else {
-            return Ok(settings);
-        };
-        let lookup_id = settings.effective_instance_id();
-        match resolver.resolve(lookup_id) {
-            Ok(resolved) => Ok(resolved.runtime_settings),
-            Err(_) if settings.instance_id.is_some() => Err(RuntimeError::Core(
-                crate::error::RuntimeCoreError::ProviderInstanceNotFound(lookup_id.into()),
-            )),
-            Err(_) => Ok(settings),
-        }
+        self.inner.instance_resolver.hydrate_settings(settings)
     }
 
-    /// Marks `thread.instance_deleted` by checking the host `instance_resolver`, if configured.
+    /// Marks `thread.instance_deleted` by checking `instance_resolver`.
     pub(super) fn annotate_thread_instance_status(&self, thread: &mut Thread) {
-        if let Some(resolver) = &self.inner.instance_resolver {
-            thread.instance_deleted = !resolver.exists(&thread.instance_id);
-        }
+        thread.instance_deleted = !self
+            .inner
+            .instance_resolver
+            .instance_exists(&thread.instance_id);
     }
 
     /// Lists all registered local workspaces enriched with live availability and Git branch metadata.
@@ -384,36 +377,15 @@ impl AgentRuntime {
                     .map(str::to_string)
             });
 
-        let (raw_provider, instance_id, instance_display_name, instance_accent_color) =
-            if let Some(resolver) = &self.inner.instance_resolver {
-                let lookup_id = requested_instance_id
-                    .as_deref()
-                    .unwrap_or(&input.provider.provider);
-                let resolved = resolver.resolve(lookup_id).map_err(|_| {
-                    RuntimeError::Core(crate::error::RuntimeCoreError::ProviderInstanceNotFound(
-                        lookup_id.into(),
-                    ))
-                })?;
-                if !resolved.enabled {
-                    return Err(RuntimeError::Core(
-                        crate::error::RuntimeCoreError::ProviderInstanceDisabled(
-                            resolved.display_name,
-                        ),
-                    ));
-                }
-                (
-                    resolved.sanitized_settings,
-                    resolved.instance_id,
-                    Some(resolved.display_name),
-                    resolved.accent_color,
-                )
-            } else {
-                let fallback_id =
-                    requested_instance_id.unwrap_or_else(|| input.provider.provider.clone());
-                let mut sanitized = input.provider.sanitized();
-                sanitized.instance_id = Some(fallback_id.clone());
-                (sanitized, fallback_id, None, None)
-            };
+        let ResolvedThreadInstance {
+            sanitized_settings: raw_provider,
+            instance_id,
+            display_name: instance_display_name,
+            accent_color: instance_accent_color,
+        } = self
+            .inner
+            .instance_resolver
+            .resolve_for_create_thread(input.provider, requested_instance_id)?;
 
         // Connection rules belong to each adapter: settings normalization failures surface as an invalid server URL, and the workspace follows local or remote semantics.
         let adapter = self.provider(&raw_provider.provider)?;
@@ -506,9 +478,13 @@ impl AgentRuntime {
 
     /// Returns a sequenced snapshot merging SQLite history with any live in-memory active turn state.
     pub async fn snapshot(&self, thread_id: Uuid) -> Result<ThreadSnapshot, RuntimeError> {
-        let mut state = self.inner.state.lock().await;
-        state.ensure_thread_visible(thread_id)?;
-        state.snapshot(thread_id)
+        let mut snapshot = {
+            let mut state = self.inner.state.lock().await;
+            state.ensure_thread_visible(thread_id)?;
+            state.snapshot(thread_id)?
+        };
+        self.annotate_thread_instance_status(&mut snapshot.thread);
+        Ok(snapshot)
     }
 
     /// Loads one bounded historical turn page strictly older or newer than `cursor`.
@@ -624,14 +600,18 @@ impl AgentRuntime {
 
     /// Subscribes to live sequenced thread events starting immediately after the returned snapshot.
     pub async fn subscribe(&self, thread_id: Uuid) -> Result<ThreadSubscription, RuntimeError> {
-        let mut state = self.inner.state.lock().await;
-        state.ensure_thread_visible(thread_id)?;
-        let snapshot = state.snapshot(thread_id)?;
-        let events = state
-            .subscriptions
-            .entry(thread_id)
-            .or_insert_with(|| broadcast::channel(SUBSCRIPTION_BUFFER_CAPACITY).0)
-            .subscribe();
+        let (mut snapshot, events) = {
+            let mut state = self.inner.state.lock().await;
+            state.ensure_thread_visible(thread_id)?;
+            let snapshot = state.snapshot(thread_id)?;
+            let events = state
+                .subscriptions
+                .entry(thread_id)
+                .or_insert_with(|| broadcast::channel(SUBSCRIPTION_BUFFER_CAPACITY).0)
+                .subscribe();
+            (snapshot, events)
+        };
+        self.annotate_thread_instance_status(&mut snapshot.thread);
         Ok(ThreadSubscription { snapshot, events })
     }
 
@@ -683,42 +663,22 @@ impl AgentRuntime {
                 crate::error::RuntimeCoreError::EmptyMessage,
             ));
         }
-        let mut state = self.inner.state.lock().await;
-        state.ensure_thread_mutable(thread_id)?;
-        let record = state.store.thread(thread_id)?;
-        if record.archived_at.is_some() {
-            return Err(RuntimeError::Core(
-                crate::error::RuntimeCoreError::ArchivedThreadReadOnly,
-            ));
-        }
-        if let Some(previous) = state.store.turn(thread_id, turn_id)? {
-            return (previous.prompt == input.prompt)
-                .then_some(())
-                .ok_or(RuntimeError::Core(
-                    crate::error::RuntimeCoreError::CommandConflict,
-                ));
-        }
-        state.ensure_writable_quota()?;
-        let runtime_settings = if let Some(resolver) = &self.inner.instance_resolver {
-            let resolved = resolver.resolve(&record.instance_id).map_err(|_| {
-                let label = record
-                    .instance_display_name
-                    .clone()
-                    .unwrap_or_else(|| record.instance_id.clone());
-                RuntimeError::Core(crate::error::RuntimeCoreError::ProviderInstanceDeleted(
-                    label,
-                ))
-            })?;
-            if !resolved.enabled {
-                return Err(RuntimeError::Core(
-                    crate::error::RuntimeCoreError::ProviderInstanceDisabled(resolved.display_name),
-                ));
-            }
-            resolved.runtime_settings
-        } else {
-            record.provider.clone()
+        // Fetch the thread record and pre-validate idempotency/quota in a brief lock scope, then drop
+        // the runtime mutex before calling `instance_resolver.resolve_for_turn` (which may read secret files).
+        let Some(record) = ({
+            let mut state = self.inner.state.lock().await;
+            state.validate_send_turn_state(thread_id, turn_id, &input.prompt)?
+        }) else {
+            return Ok(());
         };
+        let runtime_settings = self.inner.instance_resolver.resolve_for_turn(&record)?;
         let provider = self.provider(&runtime_settings.provider)?;
+
+        let mut state = self.inner.state.lock().await;
+        let Some(record) = state.validate_send_turn_state(thread_id, turn_id, &input.prompt)?
+        else {
+            return Ok(());
+        };
         if state.has_active_or_queued_turn(thread_id) {
             return Err(RuntimeError::Core(
                 crate::error::RuntimeCoreError::TurnInProgress,
@@ -847,9 +807,23 @@ impl AgentRuntime {
             state.publish_queue_updates(queue_updates);
             return Ok(());
         }
-        let connection = state.connections.get(&thread_id).ok_or(RuntimeError::Core(
-            crate::error::RuntimeCoreError::TurnNotActive,
-        ))?;
+        let connection = match state.connections.get(&thread_id) {
+            Some(connection) if connection.turn.is_some_and(|turn| turn.id == turn_id) => {
+                connection
+            }
+            _ => {
+                // Handle a promoted write-lease turn interrupted while its settings are resolving off-lock.
+                if state.live_turns.get(&thread_id).is_some_and(|live| {
+                    live.turn_id() == turn_id && live.status() == TurnStatus::Starting
+                }) {
+                    state.finish(thread_id, turn_id, TurnStatus::Interrupted, None, None)?;
+                    return Ok(());
+                }
+                return Err(RuntimeError::Core(
+                    crate::error::RuntimeCoreError::TurnNotActive,
+                ));
+            }
+        };
         let turn = connection
             .turn
             .filter(|turn| turn.id == turn_id)
@@ -932,6 +906,16 @@ impl AgentRuntime {
             RuntimeError::Core(crate::error::RuntimeCoreError::UnknownProvider(id.into()))
         })
     }
+}
+
+/// Indexes registered provider adapters by their static provider identifier.
+fn collect_provider_map(
+    providers: impl IntoIterator<Item = Arc<dyn ProviderAdapter>>,
+) -> BTreeMap<&'static str, Arc<dyn ProviderAdapter>> {
+    providers
+        .into_iter()
+        .map(|provider| (provider.description().id, provider))
+        .collect()
 }
 
 /// Combines a persisted workspace record with live directory availability and Git metadata.

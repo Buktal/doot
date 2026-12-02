@@ -1,4 +1,4 @@
-//! Ordered forward SQLite schema migrations (v1..v5), incremental auto-vacuum enablement,
+//! Ordered forward SQLite schema migrations (v1..v6), incremental auto-vacuum enablement,
 //! and startup reconciliation of unfinished turns from prior process exits.
 
 use std::collections::HashMap;
@@ -33,6 +33,10 @@ pub const INTERRUPTED_UNSTARTED_BY_EXIT_REASON: &str = "Pamu 退出时该消息�
 
 /// Current SQLite schema version supported by this runtime build.
 pub(super) const CURRENT_SCHEMA_VERSION: i64 = 6;
+
+/// SQL `IN (...)` tuple matching every non-terminal `TurnStatus` reconciled on startup.
+pub(super) const ACTIVE_TURN_STATUS_SQL_LIST: &str =
+    "('queued', 'starting', 'running', 'stopping')";
 
 /// Describes one forward schema migration step targeting `target_version`.
 /// Migrations run sequentially inside the opening transaction and advance `user_version`.
@@ -307,13 +311,14 @@ fn migrate_to_v6(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
 pub(super) fn reconcile_interrupted_turns(
     tx: &Transaction<'_>,
 ) -> Result<Vec<ReconciledTurn>, rusqlite::Error> {
-    let mut statement = tx.prepare(
+    let select_turns_sql = format!(
         "SELECT turns.thread_id, turns.id, turns.status, threads.native_session
          FROM turns
          JOIN threads ON threads.id = turns.thread_id
-         WHERE turns.status IN ('queued', 'starting', 'running', 'stopping')
-         ORDER BY turns.rowid ASC",
-    )?;
+         WHERE turns.status IN {ACTIVE_TURN_STATUS_SQL_LIST}
+         ORDER BY turns.rowid ASC"
+    );
+    let mut statement = tx.prepare(&select_turns_sql)?;
     let reconciled = statement
         .query_map([], |row| {
             let status_raw: String = row.get(2)?;
@@ -337,69 +342,23 @@ pub(super) fn reconcile_interrupted_turns(
     }
 
     let now_ms = now_epoch_millis();
+    settle_open_turn_items(tx, now_ms)?;
 
-    // Settle any running tool calls or open reasoning items belonging to reconciled turns.
-    let mut item_stmt = tx.prepare(
-        "SELECT ti.thread_id, ti.turn_id, ti.item_id, ti.payload_json
-         FROM turn_items ti
-         JOIN turns t ON t.thread_id = ti.thread_id AND t.id = ti.turn_id
-         WHERE t.status IN ('queued', 'starting', 'running', 'stopping')
-           AND ((ti.kind = 'tool_call' AND ti.status = 'running') OR (ti.kind = 'reasoning' AND ti.completed_at IS NULL))",
-    )?;
-    let open_items: Vec<(Uuid, Uuid, String, String)> = item_stmt
-        .query_map([], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-        })?
-        .collect::<Result<_, _>>()?;
-    drop(item_stmt);
-
-    if !open_items.is_empty() {
-        let mut update_item = tx.prepare(
-            "UPDATE turn_items SET status = ?, payload_json = ?, completed_at = ?
-             WHERE thread_id = ? AND turn_id = ? AND item_id = ?",
-        )?;
-        for (thread_id, turn_id, item_id, payload_json) in open_items {
-            if let Ok(mut item) = serde_json::from_str::<TurnItem>(&payload_json) {
-                match &mut item {
-                    TurnItem::ToolCall {
-                        status,
-                        completed_at,
-                        ..
-                    } => {
-                        *status = ToolCallStatus::Interrupted;
-                        *completed_at = Some(now_ms);
-                    }
-                    TurnItem::Reasoning { completed_at, .. } => {
-                        *completed_at = Some(now_ms);
-                    }
-                    _ => {}
-                }
-                let updated_json = serde_json::to_string(&item)
-                    .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
-                update_item.execute(params![
-                    item.status_str(),
-                    updated_json,
-                    item.completed_at(),
-                    thread_id,
-                    turn_id,
-                    item_id,
-                ])?;
-            }
-        }
-    }
-
-    tx.execute(
+    let bump_seq_sql = format!(
         "UPDATE threads SET seq = seq + 1 WHERE id IN (
-             SELECT DISTINCT thread_id FROM turns WHERE status IN ('queued', 'starting', 'running', 'stopping')
-         )",
-        [],
-    )?;
-    tx.execute(
+             SELECT DISTINCT thread_id FROM turns WHERE status IN {ACTIVE_TURN_STATUS_SQL_LIST}
+         )"
+    );
+    tx.execute(&bump_seq_sql, [])?;
+    let settle_turns_sql = format!(
         "UPDATE turns
          SET status = 'interrupted',
              error = CASE WHEN status IN ('queued', 'starting') THEN ? ELSE ? END,
              completed_at = COALESCE(completed_at, ?)
-         WHERE status IN ('queued', 'starting', 'running', 'stopping')",
+         WHERE status IN {ACTIVE_TURN_STATUS_SQL_LIST}"
+    );
+    tx.execute(
+        &settle_turns_sql,
         params![
             INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
             INTERRUPTED_BY_RESTART_REASON,
@@ -407,4 +366,61 @@ pub(super) fn reconcile_interrupted_turns(
         ],
     )?;
     Ok(reconciled)
+}
+
+/// Settles any running tool calls or open reasoning items belonging to active turns being reconciled.
+fn settle_open_turn_items(tx: &Transaction<'_>, now_ms: i64) -> Result<(), rusqlite::Error> {
+    let select_items_sql = format!(
+        "SELECT ti.thread_id, ti.turn_id, ti.item_id, ti.payload_json
+         FROM turn_items ti
+         JOIN turns t ON t.thread_id = ti.thread_id AND t.id = ti.turn_id
+         WHERE t.status IN {ACTIVE_TURN_STATUS_SQL_LIST}
+           AND ((ti.kind = 'tool_call' AND ti.status = 'running') OR (ti.kind = 'reasoning' AND ti.completed_at IS NULL))"
+    );
+    let mut item_stmt = tx.prepare(&select_items_sql)?;
+    let open_items: Vec<(Uuid, Uuid, String, String)> = item_stmt
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    drop(item_stmt);
+
+    if open_items.is_empty() {
+        return Ok(());
+    }
+
+    let mut update_item = tx.prepare(
+        "UPDATE turn_items SET status = ?, payload_json = ?, completed_at = ?
+         WHERE thread_id = ? AND turn_id = ? AND item_id = ?",
+    )?;
+    for (thread_id, turn_id, item_id, payload_json) in open_items {
+        let Ok(mut item) = serde_json::from_str::<TurnItem>(&payload_json) else {
+            continue;
+        };
+        match &mut item {
+            TurnItem::ToolCall {
+                status,
+                completed_at,
+                ..
+            } => {
+                *status = ToolCallStatus::Interrupted;
+                *completed_at = Some(now_ms);
+            }
+            TurnItem::Reasoning { completed_at, .. } => {
+                *completed_at = Some(now_ms);
+            }
+            _ => {}
+        }
+        let updated_json = serde_json::to_string(&item)
+            .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
+        update_item.execute(params![
+            item.status_str(),
+            updated_json,
+            item.completed_at(),
+            thread_id,
+            turn_id,
+            item_id,
+        ])?;
+    }
+    Ok(())
 }

@@ -2,7 +2,7 @@
 //! prompt block construction, and client-side permission forwarding.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     path::Path,
     sync::{
         Arc,
@@ -27,14 +27,10 @@ use agent_client_protocol::{
 use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
 
-use pamu_adapter_support::{
-    attachments::{append_attachment_paths, read_inline_image_base64},
-    session,
-    turn::{NativeOutcome, terminal_status},
-};
+use pamu_adapter_support::{attachments::prepare_prompt_attachments, session, turn::NativeOutcome};
 use pamu_provider_api::{
     Interaction, InteractionOption, InteractionReply, InteractionRequest, PermissionMode,
-    ProviderCapabilities, ProviderCommand, ProviderEvent, SessionContext, TurnInput, TurnStatus,
+    ProviderCapabilities, ProviderCommand, ProviderEvent, SessionContext, TurnInput,
 };
 
 use crate::{
@@ -538,9 +534,9 @@ impl AcpConversation {
         if let Some(active) = self
             .turn
             .as_mut()
-            .filter(|turn| turn.id == turn_id && !turn.stopping)
+            .filter(|turn| turn.driver.id() == turn_id && !turn.driver.is_stopping())
         {
-            active.stopping = true;
+            active.driver.mark_stopping();
             if let Some(open) = self.session.as_ref() {
                 open.connection()
                     .send_notification(CancelNotification::new(open.session_id().clone()))?;
@@ -625,23 +621,10 @@ impl AcpConversation {
                 (NativeOutcome::Failed(summary), Some(structured))
             }
         };
-        let (status, error) = terminal_status(current.stopping, outcome);
-        session::emit(
-            &self.events,
-            "ACP",
-            ProviderEvent::TurnFinished {
-                turn_id: current.id,
-                status,
-                error,
-                failure: if status == TurnStatus::Failed {
-                    failure
-                } else {
-                    None
-                },
-            },
-        )
-        .await
-        .map_err(|_| agent_client_protocol::Error::internal_error())?;
+        let finished = current.driver.finish_with_failure(outcome, failure);
+        session::emit(&self.events, "ACP", finished)
+            .await
+            .map_err(|_| agent_client_protocol::Error::internal_error())?;
         Ok(true)
     }
 
@@ -705,7 +688,7 @@ impl AcpConversation {
         request: RequestPermissionRequest,
         responder: agent_client_protocol::Responder<RequestPermissionResponse>,
     ) -> Result<(), agent_client_protocol::Error> {
-        let Some(current) = self.turn.as_mut().filter(|turn| !turn.stopping) else {
+        let Some(current) = self.turn.as_mut().filter(|turn| !turn.driver.is_stopping()) else {
             responder.respond(cancelled_response())?;
             return Ok(());
         };
@@ -733,7 +716,7 @@ impl AcpConversation {
             .unwrap_or_default();
         let interaction = InteractionRequest {
             id: Uuid::new_v4(),
-            turn_id: current.id,
+            turn_id: current.driver.id(),
             interaction: Interaction::Approval {
                 title,
                 detail,
@@ -771,27 +754,21 @@ fn trim_non_empty(value: Option<&str>) -> Option<String> {
 
 /// Builds ACP prompt blocks: text with appended claimed paths plus `ContentBlock::Image` when negotiated.
 fn build_acp_prompt_blocks(input: &TurnInput, supports_image: bool) -> Vec<ContentBlock> {
-    let mut remaining_inline = ACP_MAX_INLINE_TOTAL_BYTES;
-    let mut inlined_ids: HashSet<&str> = HashSet::new();
-    let mut image_blocks = Vec::new();
-
-    if supports_image {
-        for attachment in &input.attachments {
-            if let Some((mime, b64)) = read_inline_image_base64(
-                attachment,
-                ACP_MAX_INLINE_IMAGE_BYTES,
-                &mut remaining_inline,
-            ) {
-                inlined_ids.insert(attachment.id.as_str());
-                image_blocks.push(ContentBlock::Image(ImageContent::new(b64, mime)));
-            }
-        }
+    let prepared = prepare_prompt_attachments(
+        &input.prompt,
+        &input.attachments,
+        supports_image,
+        ACP_MAX_INLINE_IMAGE_BYTES,
+        ACP_MAX_INLINE_TOTAL_BYTES,
+    );
+    let mut blocks = Vec::with_capacity(1 + prepared.inline_images.len());
+    blocks.push(ContentBlock::from(prepared.prompt_text));
+    for image in prepared.inline_images {
+        blocks.push(ContentBlock::Image(ImageContent::new(
+            image.base64,
+            image.mime_type,
+        )));
     }
-
-    let prompt_text = append_attachment_paths(&input.prompt, &input.attachments, &inlined_ids);
-    let mut blocks = Vec::with_capacity(1 + image_blocks.len());
-    blocks.push(ContentBlock::from(prompt_text));
-    blocks.extend(image_blocks);
     blocks
 }
 

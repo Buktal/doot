@@ -2,10 +2,10 @@
 //! Precedence: `PAMU_TERMINAL_SHELL` env > desktop settings `terminalShell` > platform auto-detection
 //! (Windows: `pwsh` -> `powershell.exe` -> `cmd.exe`; Unix: `$SHELL` -> `/bin/zsh` -> `/bin/bash`).
 
-use std::{
-    env,
-    path::{Path, PathBuf},
-};
+use std::env;
+
+use pamu_provider_api::util::find_executable_in_path;
+pub use pamu_provider_api::util::strip_outer_quotes;
 
 use super::model::{
     MAX_TERMINAL_SHELL_CHARS, TERMINAL_SHELL_ENV_VAR, TerminalShellInfo, TerminalShellSource,
@@ -18,21 +18,6 @@ pub fn is_valid_terminal_shell(value: &str) -> bool {
         && value == value.trim()
         && value.chars().count() <= MAX_TERMINAL_SHELL_CHARS
         && !value.contains(['\0', '\r', '\n'])
-}
-
-/// Trims outer whitespace and at most one matching pair of outer single or double quotes.
-pub fn strip_outer_quotes(raw: &str) -> &str {
-    let trimmed = raw.trim();
-    trimmed
-        .strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
-        .or_else(|| {
-            trimmed
-                .strip_prefix('\'')
-                .and_then(|rest| rest.strip_suffix('\''))
-        })
-        .unwrap_or(trimmed)
-        .trim()
 }
 
 /// Normalizes an optional user-supplied terminal shell string (trimming outer whitespace and one
@@ -61,7 +46,7 @@ pub fn resolve_terminal_shell(configured_shell: Option<&str>) -> TerminalShellIn
     resolve_terminal_shell_with(
         configured_shell,
         |key| env::var(key).ok(),
-        |candidate| locate_executable_on_host(candidate).is_some(),
+        |candidate| find_executable_in_path(candidate).is_some(),
         cfg!(windows),
     )
 }
@@ -133,47 +118,6 @@ where
         }
     }
     "/bin/sh".to_string()
-}
-
-/// Resolves an executable command or path on the local host (`PATH` / `PATHEXT` on Windows, direct path or `PATH` on Unix).
-pub(crate) fn locate_executable_on_host(candidate: &str) -> Option<PathBuf> {
-    let candidate_path = Path::new(candidate);
-    if candidate_path.is_absolute()
-        || candidate.contains(std::path::MAIN_SEPARATOR)
-        || candidate.contains('/')
-    {
-        return candidate_path
-            .is_file()
-            .then(|| candidate_path.to_path_buf());
-    }
-
-    let path_var = env::var_os("PATH")?;
-    #[cfg(windows)]
-    let extensions: Vec<String> = env::var("PATHEXT")
-        .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string())
-        .split(';')
-        .filter(|ext| !ext.trim().is_empty())
-        .map(|ext| ext.trim().to_string())
-        .collect();
-
-    for dir in env::split_paths(&path_var) {
-        let direct = dir.join(candidate);
-        if direct.is_file() {
-            return Some(direct);
-        }
-        #[cfg(windows)]
-        {
-            if candidate_path.extension().is_none() {
-                for ext in &extensions {
-                    let with_ext = dir.join(format!("{candidate}{ext}"));
-                    if with_ext.is_file() {
-                        return Some(with_ext);
-                    }
-                }
-            }
-        }
-    }
-    None
 }
 
 /// Applies clean interactive terminal environment defaults to a `portable-pty` command while

@@ -11,6 +11,8 @@ use std::{
 };
 
 use pamu_agent_runtime::model::{SECRET_REF_PREFIX, is_valid_secret_ref};
+#[cfg(windows)]
+use pamu_provider_api::util::WINDOWS_CREATE_NO_WINDOW;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -330,7 +332,6 @@ fn harden_windows_acl(path: &Path, is_dir: bool) -> Result<(), SecretStoreError>
     use std::os::windows::process::CommandExt;
     use std::process::Command;
 
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let sid = current_windows_user_sid()?;
     let grant = if is_dir {
         format!("*{sid}:(OI)(CI)F")
@@ -340,7 +341,7 @@ fn harden_windows_acl(path: &Path, is_dir: bool) -> Result<(), SecretStoreError>
     let output = Command::new("icacls")
         .arg(path)
         .args(["/inheritance:r", "/grant:r", &grant])
-        .creation_flags(CREATE_NO_WINDOW)
+        .creation_flags(WINDOWS_CREATE_NO_WINDOW)
         .output()
         .map_err(|_| SecretStoreError::PermissionDenied)?;
     if !output.status.success() {
@@ -358,10 +359,9 @@ fn current_windows_user_sid() -> Result<&'static str, SecretStoreError> {
 
     static CACHED_SID: OnceLock<Result<String, SecretStoreError>> = OnceLock::new();
     let result = CACHED_SID.get_or_init(|| {
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let output = Command::new("whoami")
             .args(["/user", "/fo", "csv", "/nh"])
-            .creation_flags(CREATE_NO_WINDOW)
+            .creation_flags(WINDOWS_CREATE_NO_WINDOW)
             .output()
             .map_err(|_| SecretStoreError::PermissionDenied)?;
         if !output.status.success() {

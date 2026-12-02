@@ -10,7 +10,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use pamu_provider_api::util::is_within_canonical_root;
+use pamu_provider_api::util::{format_hex_lower, is_within_canonical_root, sha256_hex};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -24,8 +24,7 @@ use super::{
     WorkspaceFileConflictDiskContent, WorkspaceFilePathChangeReason, WorkspaceFileWriteResult,
     WorkspaceLineEnding, WriteWorkspaceFileRequest, canonicalize_workspace_root,
     preview::{
-        UTF8_BOM_BYTES, WORKSPACE_EDIT_MAX_BYTES, detect_line_ending, format_sha256_digest,
-        metadata_modified_unix_ms, sha256_hex,
+        UTF8_BOM_BYTES, WORKSPACE_EDIT_MAX_BYTES, detect_line_ending, metadata_modified_unix_ms,
     },
     validate::{
         WritePathResolution, contains_git_metadata_relative, resolve_workspace_write_target,
@@ -303,7 +302,7 @@ fn inspect_existing_file_for_cas(
             }
             let digest = hasher.finalize();
             (
-                format_sha256_digest(&digest),
+                format_hex_lower(&digest),
                 total_bytes,
                 WorkspaceFileConflictDiskContent::TooLarge {
                     limit_bytes: max_edit_bytes,

@@ -91,15 +91,13 @@ async fn probe_auth_via_app_server(
             APP_SERVER_PROBE_TIMEOUT,
         )
         .await?;
-        peer.process
-            .send(&json!({ "method": "initialized" }))
-            .await?;
+        peer.send_frame(&json!({ "method": "initialized" })).await?;
         peer.call_within("account/read", json!({}), APP_SERVER_PROBE_TIMEOUT)
             .await
     })
     .await;
 
-    peer.process.close().await;
+    peer.close().await;
 
     match result {
         Ok(Ok(payload)) => Some(parse_account_read_response(&payload)),

@@ -87,6 +87,20 @@ fn decode_history_cursor(raw: &str) -> Result<HistoryCursor, RuntimeError> {
     Ok(HistoryCursor { rowid, turn_id })
 }
 
+/// Ordering direction for bounded SQLite `turns` rowid scans.
+#[derive(Clone, Copy)]
+enum TurnScanOrder {
+    Desc,
+    Asc,
+}
+
+/// Encodes an edge turn into an opaque cursor string when `has_more` indicates another page exists.
+fn encode_edge_cursor(edge: Option<&(i64, Turn)>, has_more: bool) -> Option<String> {
+    has_more
+        .then(|| edge.map(|(rowid, turn)| encode_history_cursor(*rowid, turn.id)))
+        .flatten()
+}
+
 /// Returns the serialized UTF-8 JSON byte footprint of one turn for page budget enforcement.
 fn encoded_turn_bytes(turn: &Turn) -> usize {
     serde_json::to_vec(turn)
@@ -111,17 +125,11 @@ impl Store {
 
         let max_turns = policy.max_turns.max(1);
         let limit = (max_turns + 1) as i64;
-        let raw_desc = self.load_raw_turns_desc(thread_id, None, limit)?;
+        let raw_desc = self.load_raw_turns(thread_id, TurnScanOrder::Desc, None, limit)?;
         let candidates_desc = self.hydrate_turns_with_rowid(thread_id, raw_desc, live_turn)?;
 
-        let (selected, has_more_history) = select_bounded_turns_desc(candidates_desc, policy);
-        let older_cursor = has_more_history
-            .then(|| {
-                selected
-                    .first()
-                    .map(|(rowid, turn)| encode_history_cursor(*rowid, turn.id))
-            })
-            .flatten();
+        let (selected, has_more_history) = select_bounded_turns(candidates_desc, policy, true);
+        let older_cursor = encode_edge_cursor(selected.first(), has_more_history);
 
         let mut turns: Vec<Turn> = selected.into_iter().map(|(_, turn)| turn).collect();
         // If a live turn exists in memory before its SQLite row was queried, append it to keep live state visible.
@@ -161,77 +169,51 @@ impl Store {
 
         let max_turns = policy.max_turns.max(1);
         let limit = (max_turns + 1) as i64;
+        let (scan_order, reverse) = match direction {
+            HistoryPageDirection::Older => (TurnScanOrder::Desc, true),
+            HistoryPageDirection::Newer => (TurnScanOrder::Asc, false),
+        };
 
-        match direction {
+        let raw_turns = self.load_raw_turns(thread_id, scan_order, Some(boundary_rowid), limit)?;
+        let candidates = self.hydrate_turns_with_rowid(thread_id, raw_turns, live_turn)?;
+        let (selected, has_more_in_scan) = select_bounded_turns(candidates, policy, reverse);
+
+        let (older_cursor, has_more_history, newer_cursor, has_newer_history) = match direction {
             HistoryPageDirection::Older => {
-                let raw_desc = self.load_raw_turns_desc(thread_id, Some(boundary_rowid), limit)?;
-                let candidates_desc =
-                    self.hydrate_turns_with_rowid(thread_id, raw_desc, live_turn)?;
-                let (selected, has_more_history) =
-                    select_bounded_turns_desc(candidates_desc, policy);
-                let older_cursor = has_more_history
-                    .then(|| {
-                        selected
-                            .first()
-                            .map(|(rowid, turn)| encode_history_cursor(*rowid, turn.id))
-                    })
-                    .flatten();
-                let (newer_cursor, has_newer_history) = match selected.last() {
-                    Some((last_rowid, last_turn)) => {
-                        let has_newer = self.exists_turn_after(thread_id, *last_rowid)?;
-                        let next_cursor =
-                            has_newer.then(|| encode_history_cursor(*last_rowid, last_turn.id));
-                        (next_cursor, has_newer)
+                let older_cursor = encode_edge_cursor(selected.first(), has_more_in_scan);
+                let has_newer = match selected.last() {
+                    Some((last_rowid, _)) => {
+                        self.exists_turn_beyond(thread_id, *last_rowid, TurnScanOrder::Asc)?
                     }
-                    None => (None, false),
+                    None => false,
                 };
-                Ok(ThreadHistoryPage {
-                    thread_id,
-                    seq,
-                    turns: selected.into_iter().map(|(_, turn)| turn).collect(),
-                    older_cursor,
-                    has_more_history,
-                    newer_cursor,
-                    has_newer_history,
-                    total_turn_count,
-                    anchor_turn_id: None,
-                })
+                let newer_cursor = encode_edge_cursor(selected.last(), has_newer);
+                (older_cursor, has_more_in_scan, newer_cursor, has_newer)
             }
             HistoryPageDirection::Newer => {
-                let raw_asc = self.load_raw_turns_asc(thread_id, boundary_rowid, limit)?;
-                let candidates_asc =
-                    self.hydrate_turns_with_rowid(thread_id, raw_asc, live_turn)?;
-                let (selected, has_newer_history) =
-                    select_bounded_turns_asc(candidates_asc, policy);
-                let newer_cursor = has_newer_history
-                    .then(|| {
-                        selected
-                            .last()
-                            .map(|(rowid, turn)| encode_history_cursor(*rowid, turn.id))
-                    })
-                    .flatten();
-                let (older_cursor, has_more_history) = match selected.first() {
-                    Some((first_rowid, first_turn)) => {
-                        let has_older = self.exists_turn_before(thread_id, *first_rowid)?;
-                        let prev_cursor =
-                            has_older.then(|| encode_history_cursor(*first_rowid, first_turn.id));
-                        (prev_cursor, has_older)
+                let newer_cursor = encode_edge_cursor(selected.last(), has_more_in_scan);
+                let has_older = match selected.first() {
+                    Some((first_rowid, _)) => {
+                        self.exists_turn_beyond(thread_id, *first_rowid, TurnScanOrder::Desc)?
                     }
-                    None => (None, false),
+                    None => false,
                 };
-                Ok(ThreadHistoryPage {
-                    thread_id,
-                    seq,
-                    turns: selected.into_iter().map(|(_, turn)| turn).collect(),
-                    older_cursor,
-                    has_more_history,
-                    newer_cursor,
-                    has_newer_history,
-                    total_turn_count,
-                    anchor_turn_id: None,
-                })
+                let older_cursor = encode_edge_cursor(selected.first(), has_older);
+                (older_cursor, has_older, newer_cursor, has_more_in_scan)
             }
-        }
+        };
+
+        Ok(ThreadHistoryPage {
+            thread_id,
+            seq,
+            turns: selected.into_iter().map(|(_, turn)| turn).collect(),
+            older_cursor,
+            has_more_history,
+            newer_cursor,
+            has_newer_history,
+            total_turn_count,
+            anchor_turn_id: None,
+        })
     }
 
     /// Loads a contiguous bounded history window centered on `target_turn_id` for cross-page search jumps.
@@ -261,8 +243,18 @@ impl Store {
         let total_turn_count = self.count_turns(thread_id)?;
         let max_turns = policy.max_turns.max(1);
         let side_limit = max_turns as i64;
-        let before_raw = self.load_raw_turns_desc(thread_id, Some(target_rowid), side_limit)?;
-        let after_raw = self.load_raw_turns_asc(thread_id, target_rowid, side_limit)?;
+        let before_raw = self.load_raw_turns(
+            thread_id,
+            TurnScanOrder::Desc,
+            Some(target_rowid),
+            side_limit,
+        )?;
+        let after_raw = self.load_raw_turns(
+            thread_id,
+            TurnScanOrder::Asc,
+            Some(target_rowid),
+            side_limit,
+        )?;
 
         let before_len = before_raw.len();
         let mut combined = Vec::with_capacity(1 + before_len + after_raw.len());
@@ -278,20 +270,8 @@ impl Store {
         let (window, has_more_history, has_newer_history) =
             build_anchor_window(target, before_hydrated, after_hydrated, policy);
 
-        let older_cursor = has_more_history
-            .then(|| {
-                window
-                    .first()
-                    .map(|(rowid, turn)| encode_history_cursor(*rowid, turn.id))
-            })
-            .flatten();
-        let newer_cursor = has_newer_history
-            .then(|| {
-                window
-                    .last()
-                    .map(|(rowid, turn)| encode_history_cursor(*rowid, turn.id))
-            })
-            .flatten();
+        let older_cursor = encode_edge_cursor(window.first(), has_more_history);
+        let newer_cursor = encode_edge_cursor(window.last(), has_newer_history);
 
         Ok(ThreadHistoryPage {
             thread_id,
@@ -323,88 +303,64 @@ impl Store {
         Ok(live_rowid.unwrap_or(cursor.rowid))
     }
 
-    /// Loads up to `limit` turns ordered by `rowid DESC`, optionally strictly older than `before_rowid`.
-    fn load_raw_turns_desc(
+    /// Loads up to `limit` turns ordered by `rowid` in `order`, optionally bounded strictly before/after `boundary_rowid`.
+    fn load_raw_turns(
         &self,
         thread_id: Uuid,
-        before_rowid: Option<i64>,
+        order: TurnScanOrder,
+        boundary_rowid: Option<i64>,
         limit: i64,
     ) -> Result<Vec<(i64, Turn)>, RuntimeError> {
-        match before_rowid {
+        let (cmp_op, order_sql) = match order {
+            TurnScanOrder::Desc => ("<", "DESC"),
+            TurnScanOrder::Asc => (">", "ASC"),
+        };
+        let rows = match boundary_rowid {
             Some(boundary) => {
                 let mut stmt = self.connection.prepare(&format!(
                     "SELECT rowid, {TURN_COLUMNS}
                      FROM turns
-                     WHERE thread_id = ? AND rowid < ?
-                     ORDER BY rowid DESC
+                     WHERE thread_id = ? AND rowid {cmp_op} ?
+                     ORDER BY rowid {order_sql}
                      LIMIT ?"
                 ))?;
-                let rows = stmt
-                    .query_map(params![thread_id, boundary, limit], |row| {
-                        Ok((row.get(0)?, read_turn(row)?))
-                    })?
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(rows)
+                stmt.query_map(params![thread_id, boundary, limit], |row| {
+                    Ok((row.get(0)?, read_turn(row)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?
             }
             None => {
                 let mut stmt = self.connection.prepare(&format!(
                     "SELECT rowid, {TURN_COLUMNS}
                      FROM turns
                      WHERE thread_id = ?
-                     ORDER BY rowid DESC
+                     ORDER BY rowid {order_sql}
                      LIMIT ?"
                 ))?;
-                let rows = stmt
-                    .query_map(params![thread_id, limit], |row| {
-                        Ok((row.get(0)?, read_turn(row)?))
-                    })?
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(rows)
+                stmt.query_map(params![thread_id, limit], |row| {
+                    Ok((row.get(0)?, read_turn(row)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?
             }
-        }
-    }
-
-    /// Loads up to `limit` turns strictly newer than `after_rowid` ordered by `rowid ASC`.
-    fn load_raw_turns_asc(
-        &self,
-        thread_id: Uuid,
-        after_rowid: i64,
-        limit: i64,
-    ) -> Result<Vec<(i64, Turn)>, RuntimeError> {
-        let mut stmt = self.connection.prepare(&format!(
-            "SELECT rowid, {TURN_COLUMNS}
-             FROM turns
-             WHERE thread_id = ? AND rowid > ?
-             ORDER BY rowid ASC
-             LIMIT ?"
-        ))?;
-        let rows = stmt
-            .query_map(params![thread_id, after_rowid, limit], |row| {
-                Ok((row.get(0)?, read_turn(row)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
+        };
         Ok(rows)
     }
 
-    /// Returns whether any turn exists in `thread_id` strictly older than `rowid`.
-    fn exists_turn_before(&self, thread_id: Uuid, rowid: i64) -> Result<bool, RuntimeError> {
+    /// Returns whether any turn exists in `thread_id` strictly beyond `rowid` in `order`.
+    fn exists_turn_beyond(
+        &self,
+        thread_id: Uuid,
+        rowid: i64,
+        order: TurnScanOrder,
+    ) -> Result<bool, RuntimeError> {
+        let cmp_op = match order {
+            TurnScanOrder::Desc => "<",
+            TurnScanOrder::Asc => ">",
+        };
         let found: Option<i64> = self
             .connection
             .query_row(
-                "SELECT 1 FROM turns WHERE thread_id = ? AND rowid < ? LIMIT 1",
-                params![thread_id, rowid],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(found.is_some())
-    }
-
-    /// Returns whether any turn exists in `thread_id` strictly newer than `rowid`.
-    fn exists_turn_after(&self, thread_id: Uuid, rowid: i64) -> Result<bool, RuntimeError> {
-        let found: Option<i64> = self
-            .connection
-            .query_row(
-                "SELECT 1 FROM turns WHERE thread_id = ? AND rowid > ? LIMIT 1",
+                &format!("SELECT 1 FROM turns WHERE thread_id = ? AND rowid {cmp_op} ? LIMIT 1"),
                 params![thread_id, rowid],
                 |row| row.get(0),
             )
@@ -563,13 +519,14 @@ fn try_expand_anchor_side(
     iter.peek().is_some()
 }
 
-/// Selects a chronological page from newest-first candidates under turn-count and byte budgets,
-/// always admitting at least one full turn when non-empty.
-fn select_bounded_turns_desc(
-    candidates_desc: Vec<(i64, Turn)>,
+/// Selects a bounded chronological page from ordered candidates under turn-count and byte budgets,
+/// always admitting at least one full turn when non-empty and reversing into chronological order when `reverse` is true.
+fn select_bounded_turns(
+    candidates: Vec<(i64, Turn)>,
     policy: HistoryPagePolicy,
+    reverse: bool,
 ) -> (Vec<(i64, Turn)>, bool) {
-    let total_candidates = candidates_desc.len();
+    let total_candidates = candidates.len();
     if total_candidates == 0 {
         return (Vec::new(), false);
     }
@@ -578,7 +535,7 @@ fn select_bounded_turns_desc(
     let mut selected = Vec::with_capacity(total_candidates.min(max_turns));
     let mut used_bytes = 0usize;
 
-    for (rowid, turn) in candidates_desc {
+    for (rowid, turn) in candidates {
         if !selected.is_empty() && selected.len() >= max_turns {
             break;
         }
@@ -592,38 +549,8 @@ fn select_bounded_turns_desc(
     }
 
     let has_more = selected.len() < total_candidates;
-    selected.reverse();
+    if reverse {
+        selected.reverse();
+    }
     (selected, has_more)
-}
-
-/// Selects a chronological page from oldest-first candidates under turn-count and byte budgets,
-/// always admitting at least one full turn when non-empty.
-fn select_bounded_turns_asc(
-    candidates_asc: Vec<(i64, Turn)>,
-    policy: HistoryPagePolicy,
-) -> (Vec<(i64, Turn)>, bool) {
-    let total_candidates = candidates_asc.len();
-    if total_candidates == 0 {
-        return (Vec::new(), false);
-    }
-
-    let max_turns = policy.max_turns.max(1);
-    let mut selected = Vec::with_capacity(total_candidates.min(max_turns));
-    let mut used_bytes = 0usize;
-
-    for (rowid, turn) in candidates_asc {
-        if !selected.is_empty() && selected.len() >= max_turns {
-            break;
-        }
-        let turn_bytes = encoded_turn_bytes(&turn);
-        if !selected.is_empty() && used_bytes.saturating_add(turn_bytes) > policy.max_encoded_bytes
-        {
-            break;
-        }
-        used_bytes = used_bytes.saturating_add(turn_bytes);
-        selected.push((rowid, turn));
-    }
-
-    let has_newer = selected.len() < total_candidates;
-    (selected, has_newer)
 }

@@ -12,6 +12,8 @@ use std::{
 };
 
 use pamu_adapter_support::process::ManagedChild;
+#[cfg(windows)]
+use pamu_provider_api::util::WINDOWS_CREATE_NO_WINDOW;
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
     process::Command,
@@ -130,8 +132,7 @@ impl IsolatedChild {
 
         #[cfg(windows)]
         {
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
+            command.creation_flags(WINDOWS_CREATE_NO_WINDOW);
             let inner =
                 ManagedChild::spawn(command).map_err(|err| format!("无法启动安装进程：{err}"))?;
             let pid = inner.id();
@@ -175,10 +176,9 @@ impl IsolatedChild {
 #[cfg(windows)]
 /// Invokes `taskkill /PID <pid> /T /F` silently as a secondary Windows process-tree kill fallback.
 async fn run_taskkill_fallback(pid: u32) -> std::io::Result<()> {
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let mut cmd = Command::new("taskkill");
     cmd.args(["/PID", &pid.to_string(), "/T", "/F"])
-        .creation_flags(CREATE_NO_WINDOW)
+        .creation_flags(WINDOWS_CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

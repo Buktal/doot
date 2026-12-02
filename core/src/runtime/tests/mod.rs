@@ -1,5 +1,6 @@
 //! White-box runtime tests that assert internal SQLite write-transaction coalescing counts.
 
+mod resolver;
 mod streaming;
 
 use std::{path::Path, time::Duration};

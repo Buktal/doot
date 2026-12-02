@@ -5,7 +5,6 @@ edition = "2024"
 publish = false
 
 [dependencies]
-base64 = "0.23"
 pamu-adapter-support = { path = "adapters/support" }
 pamu-provider-api = { path = "provider-api" }
 dunce = "1"

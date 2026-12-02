@@ -9,41 +9,15 @@ use pamu_adapter_support::{
         classify_tool_kind_with_hint, compact_title, extract_command_from_input,
         format_json_payload,
     },
+    turn::{ToolCallCompletion, ToolCallStart, TrackedToolCall},
 };
 use pamu_provider_api::{PlanStep, PlanStepStatus, ProviderFailure, ToolCallStatus, ToolKind};
 
-/// Tracked metadata for an active OpenCode 2.x tool call so updates and completions stay consistent.
-#[derive(Clone, Debug)]
-pub(crate) struct TrackedTool {
-    pub(crate) name: String,
-    pub(crate) kind: ToolKind,
-}
-
-/// Normalized tool start or update fields derived from `session.tool.input.started` / `session.tool.called`.
-pub(crate) struct ToolDescriptor {
-    pub(crate) call_id: String,
-    pub(crate) kind: ToolKind,
-    pub(crate) tool_name: String,
-    pub(crate) title: String,
-    pub(crate) command: Option<String>,
-    pub(crate) input: Option<String>,
-}
-
-/// Normalized completion payload derived from `session.tool.success` or `session.tool.failed`.
-pub(crate) struct CompletedTool {
-    pub(crate) call_id: String,
-    pub(crate) status: ToolCallStatus,
-    pub(crate) output: Option<String>,
-    pub(crate) result: Option<String>,
-    pub(crate) exit_code: Option<i32>,
-    pub(crate) error: Option<String>,
-}
-
-/// Builds a `ToolDescriptor` from an OpenCode 2.x `session.tool.input.started` or `session.tool.called` event.
+/// Builds a `ToolCallStart` from an OpenCode 2.x `session.tool.input.started` or `session.tool.called` event.
 pub(crate) fn parse_tool_descriptor(
     data: &Value,
     fallback_name: Option<&str>,
-) -> Option<ToolDescriptor> {
+) -> Option<ToolCallStart> {
     let call_id = data["id"].as_str()?.trim().to_string();
     if call_id.is_empty() {
         return None;
@@ -64,7 +38,7 @@ pub(crate) fn parse_tool_descriptor(
     };
     let title = derive_tool_title(&tool_name, kind, command.as_deref(), raw_input);
     let input = format_json_payload(raw_input);
-    Some(ToolDescriptor {
+    Some(ToolCallStart {
         call_id,
         kind,
         tool_name,
@@ -86,11 +60,11 @@ pub(crate) fn extract_tool_progress_chunk(data: &Value) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
-/// Builds a `CompletedTool` from an OpenCode 2.x `session.tool.success` event.
+/// Builds a `ToolCallCompletion` from an OpenCode 2.x `session.tool.success` event.
 pub(crate) fn parse_tool_success(
     data: &Value,
-    tracked: Option<&TrackedTool>,
-) -> Option<CompletedTool> {
+    tracked: Option<&TrackedToolCall>,
+) -> Option<ToolCallCompletion> {
     let call_id = data["id"].as_str()?.trim().to_string();
     if call_id.is_empty() {
         return None;
@@ -121,7 +95,7 @@ pub(crate) fn parse_tool_success(
     } else {
         (None, text)
     };
-    Some(CompletedTool {
+    Some(ToolCallCompletion {
         call_id,
         status,
         output,
@@ -131,8 +105,8 @@ pub(crate) fn parse_tool_success(
     })
 }
 
-/// Builds a `CompletedTool` from an OpenCode 2.x `session.tool.failed` event.
-pub(crate) fn parse_tool_failed(data: &Value) -> Option<CompletedTool> {
+/// Builds a `ToolCallCompletion` from an OpenCode 2.x `session.tool.failed` event.
+pub(crate) fn parse_tool_failed(data: &Value) -> Option<ToolCallCompletion> {
     let call_id = data["id"].as_str()?.trim().to_string();
     if call_id.is_empty() {
         return None;
@@ -154,7 +128,7 @@ pub(crate) fn parse_tool_failed(data: &Value) -> Option<CompletedTool> {
         .as_i64()
         .or_else(|| data["metadata"]["exitCode"].as_i64())
         .and_then(|value| i32::try_from(value).ok());
-    Some(CompletedTool {
+    Some(ToolCallCompletion {
         call_id,
         status,
         output: None,

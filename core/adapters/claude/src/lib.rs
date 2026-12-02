@@ -17,7 +17,10 @@ use tokio::{
     time::{Instant, sleep_until, timeout},
 };
 
-use pamu_adapter_support::process::{self, CliProbeError, JsonProcess};
+use pamu_adapter_support::{
+    process::{self, CliProbeError, JsonProcess},
+    session,
+};
 use pamu_provider_api::{
     ProviderAdapter, ProviderCapabilities, ProviderCatalog, ProviderCommand, ProviderDescription,
     ProviderEvent, ProviderFuture, ProviderSession, ProviderSettings, ProviderStatus,
@@ -92,10 +95,9 @@ impl ProviderAdapter for ClaudeAdapter {
                 command.arg(session);
             }
             let bridge = JsonProcess::spawn(command)?;
-            let (commands, input) = mpsc::channel(64);
-            let (output, events) = mpsc::channel(128);
+            let (session, input, output) = session::session_channels();
             tokio::spawn(run_bridge(bridge, input, output));
-            Ok(ProviderSession { commands, events })
+            Ok(session)
         })
     }
 }

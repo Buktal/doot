@@ -9,7 +9,10 @@ use serde_json::{Value, json};
 use tokio::time::timeout;
 use uuid::Uuid;
 
-use pamu_adapter_support::process::{self, JsonProcess};
+use pamu_adapter_support::{
+    process::{self, JsonProcess},
+    session::{CorrelationAction, NdjsonChannel},
+};
 use pamu_provider_api::{
     ModelInfo, PermissionMode, ProviderCatalog, ProviderSettings, SlashCommandInfo,
     SlashCommandSource,
@@ -64,20 +67,35 @@ pub(crate) async fn run_list_catalog(
         .env(PERMISSION_MODE_ENV, PermissionMode::ReadOnly.as_str())
         .env(WORKSPACE_ROOT_ENV, canonical_workspace);
 
-    let mut process = JsonProcess::spawn(command)?;
+    let mut channel = NdjsonChannel::new(JsonProcess::spawn(command)?);
     let custom_models: Vec<String> = pi_config(&settings)
         .map(|cfg| cfg.custom_models.clone())
         .unwrap_or_default();
 
     let result = timeout(CATALOG_PROBE_TIMEOUT, async {
-        let state = rpc_request(&mut process, json!({ "type": "get_state" }))
-            .await
-            .ok();
-        let models_data =
-            rpc_request(&mut process, json!({ "type": "get_available_models" })).await?;
-        let commands_data = rpc_request(&mut process, json!({ "type": "get_commands" }))
-            .await
-            .ok();
+        let state = rpc_request(
+            &mut channel,
+            json!({ "type": "get_state" }),
+            CATALOG_PROBE_TIMEOUT,
+            "Pi 模型与命令目录查询超时",
+        )
+        .await
+        .ok();
+        let models_data = rpc_request(
+            &mut channel,
+            json!({ "type": "get_available_models" }),
+            CATALOG_PROBE_TIMEOUT,
+            "Pi 模型与命令目录查询超时",
+        )
+        .await?;
+        let commands_data = rpc_request(
+            &mut channel,
+            json!({ "type": "get_commands" }),
+            CATALOG_PROBE_TIMEOUT,
+            "Pi 模型与命令目录查询超时",
+        )
+        .await
+        .ok();
         let (models, _) = parse_available_models(&models_data, state.as_ref(), &custom_models);
         let slash_commands = parse_commands(commands_data.as_ref());
         Ok::<ProviderCatalog, String>(ProviderCatalog {
@@ -87,7 +105,7 @@ pub(crate) async fn run_list_catalog(
     })
     .await;
 
-    process.close().await;
+    channel.close().await;
 
     match result {
         Ok(inner) => inner,
@@ -95,28 +113,44 @@ pub(crate) async fn run_list_catalog(
     }
 }
 
-/// Sends one correlated Pi RPC request and waits for its matching `response` frame,
-/// automatically cancelling any unexpected interactive extension UI prompts while waiting.
+/// Sends one correlated Pi RPC request and waits for its matching `response` frame within
+/// `deadline`, cancelling unexpected interactive extension UI prompts and buffering interleaved
+/// events in bounded FIFO order for subsequent session loop reads.
 pub(crate) async fn rpc_request(
-    process: &mut JsonProcess,
+    channel: &mut NdjsonChannel,
     mut payload: Value,
+    deadline: Duration,
+    timeout_message: &str,
 ) -> Result<Value, String> {
     let id = Uuid::new_v4().to_string();
     payload["id"] = Value::String(id.clone());
-    process.send(&payload).await?;
-    loop {
-        let event: Value = process.receive().await?.ok_or("Pi 进程已退出")?;
-        if event["type"] == "response" && event["id"].as_str() == Some(&id) {
-            if event["success"] != true {
-                let message = event["error"].as_str().unwrap_or("Pi RPC 请求失败");
-                return Err(message.into());
-            }
-            return Ok(event.get("data").cloned().unwrap_or(Value::Null));
-        }
-        if event["type"] == "extension_ui_request" && interaction::is_interactive(&event) {
-            process.send(&interaction::cancel(&event["id"])).await?;
-        }
-    }
+    channel
+        .request_within(
+            &payload,
+            deadline,
+            "Pi 进程已退出",
+            timeout_message,
+            |event| {
+                if event["type"] == "response" && event["id"].as_str() == Some(&id) {
+                    if event["success"] != true {
+                        let message = event["error"].as_str().unwrap_or("Pi RPC 请求失败");
+                        CorrelationAction::Matched(Err(message.into()))
+                    } else {
+                        CorrelationAction::Matched(Ok(event
+                            .get("data")
+                            .cloned()
+                            .unwrap_or(Value::Null)))
+                    }
+                } else if event["type"] == "extension_ui_request"
+                    && interaction::is_interactive(event)
+                {
+                    CorrelationAction::ReplyAndDiscard(interaction::cancel(&event["id"]))
+                } else {
+                    CorrelationAction::Buffer
+                }
+            },
+        )
+        .await
 }
 
 /// Parses `get_available_models` and optional `get_state` payloads into Pamu `ModelInfo` items

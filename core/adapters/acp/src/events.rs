@@ -2,8 +2,6 @@
 //! `tool_call`, `tool_call_update`, `plan`, and JSON-RPC `Error` responses into Pamu
 //! `ProviderEvent`s and `ProviderFailure` payloads.
 
-use std::collections::HashMap;
-
 use agent_client_protocol::v1::schema::{
     self, ContentBlock, Plan, PlanEntryStatus, SessionUpdate, ToolCall, ToolCallContent,
     ToolCallLocation, ToolCallUpdate,
@@ -17,53 +15,34 @@ use pamu_adapter_support::{
         classify_tool_kind_with_hint, compact_title, extract_command_from_input,
         format_json_payload,
     },
+    turn::{ToolCallCompletion, ToolCallStart, ToolCallUpdate as DriverToolCallUpdate, TurnDriver},
 };
 use pamu_provider_api::{
     PlanStep, PlanStepStatus, ProviderEvent, ProviderFailure, ToolCallStatus, ToolKind,
 };
 
-/// Upper bound on tracked emitted output prefix per ACP tool call for cumulative diffing (matches ADR 0004 64 KiB cap).
-const MAX_EMITTED_OUTPUT_TRACK_BYTES: usize = 64 * 1024;
-
-/// Per-tool call tracking state used to deduplicate starts, diff streamed output, and settle completions.
-pub(super) struct TrackedTool {
-    pub kind: ToolKind,
-    pub tool_name: String,
-    pub title: String,
-    pub command: Option<String>,
-    pub emitted_output: String,
-    pub emitted_bytes: usize,
-    pub completed: bool,
-}
-
-/// Active turn state carried by the ACP session loop for structured event ordering.
+/// Active turn state carried by the ACP session loop for structured event ordering,
+/// combining `TurnDriver` lifecycle/tool tracking with ACP's unkeyed sequential thought blocks.
 pub(super) struct Turn {
-    pub id: Uuid,
-    pub stopping: bool,
-    pub started: bool,
+    pub driver: TurnDriver<()>,
     pub active_reasoning_id: Option<String>,
     pub reasoning_seq: usize,
-    pub tools: HashMap<String, TrackedTool>,
 }
 
 impl Turn {
     /// Creates fresh per-turn tracking state for a newly submitted prompt.
     pub(super) fn new(id: Uuid) -> Self {
         Self {
-            id,
-            stopping: false,
-            started: false,
+            driver: TurnDriver::new(id),
             active_reasoning_id: None,
             reasoning_seq: 0,
-            tools: HashMap::new(),
         }
     }
 
     /// Emits `TurnStarted` once on the first meaningful event from the agent.
     pub(super) fn ensure_started(&mut self, out: &mut Vec<ProviderEvent>) {
-        if !self.started {
-            self.started = true;
-            out.push(ProviderEvent::TurnStarted { turn_id: self.id });
+        if let Some(event) = self.driver.mark_started() {
+            out.push(event);
         }
     }
 
@@ -71,7 +50,7 @@ impl Turn {
     pub(super) fn close_active_reasoning(&mut self, out: &mut Vec<ProviderEvent>) {
         if let Some(item_id) = self.active_reasoning_id.take() {
             out.push(ProviderEvent::ReasoningCompleted {
-                turn_id: self.id,
+                turn_id: self.driver.id(),
                 item_id,
             });
         }
@@ -97,7 +76,7 @@ pub(super) fn translate_update(turn: &mut Turn, update: SessionUpdate) -> Vec<Pr
                     }
                 };
                 out.push(ProviderEvent::ReasoningDelta {
-                    turn_id: turn.id,
+                    turn_id: turn.driver.id(),
                     item_id,
                     text: text.text,
                 });
@@ -110,7 +89,7 @@ pub(super) fn translate_update(turn: &mut Turn, update: SessionUpdate) -> Vec<Pr
                 turn.close_active_reasoning(&mut out);
                 turn.ensure_started(&mut out);
                 out.push(ProviderEvent::TextDelta {
-                    turn_id: turn.id,
+                    turn_id: turn.driver.id(),
                     text: text.text,
                 });
             }
@@ -184,7 +163,7 @@ fn register_started_tool(
     meta: Option<&serde_json::Map<String, Value>>,
     out: &mut Vec<ProviderEvent>,
 ) {
-    if turn.tools.contains_key(call_id) {
+    if turn.driver.tools().is_started(call_id) {
         return;
     }
     let kind = classify_acp_tool(name, raw_title, kind_hint, raw_input, meta);
@@ -201,27 +180,16 @@ fn register_started_tool(
     };
     let title = resolve_title(raw_title, command.as_deref(), locations, &tool_name);
     let input = build_input_payload(raw_input, locations);
-    turn.tools.insert(
-        call_id.to_string(),
-        TrackedTool {
-            kind,
-            tool_name: tool_name.clone(),
-            title: title.clone(),
-            command: command.clone(),
-            emitted_output: String::new(),
-            emitted_bytes: 0,
-            completed: false,
-        },
-    );
-    out.push(ProviderEvent::ToolCallStarted {
-        turn_id: turn.id,
+    if let Some(event) = turn.driver.start_tool(ToolCallStart {
         call_id: call_id.to_string(),
         kind,
         tool_name,
         title,
         command,
         input,
-    });
+    }) {
+        out.push(event);
+    }
 }
 
 /// Maps an ACP `tool_call` update onto `ToolCallStarted` (plus optional output/completion).
@@ -245,8 +213,10 @@ fn handle_tool_call(turn: &mut Turn, tc: ToolCall, out: &mut Vec<ProviderEvent>)
     let terminal_status = map_terminal_status(tc.status);
     if let Some(status) = terminal_status {
         finalize_tool(turn, &call_id, status, content_text, raw_output, out);
-    } else if let Some(text) = content_text {
-        emit_output_delta(turn, &call_id, &text, out);
+    } else if let Some(text) = content_text
+        && let Some(event) = turn.driver.push_tool_output_snapshot(&call_id, &text)
+    {
+        out.push(event);
     }
 }
 
@@ -257,7 +227,7 @@ fn handle_tool_call_update(turn: &mut Turn, upd: ToolCallUpdate, out: &mut Vec<P
     let kind_hint = fields.kind.map(acp_kind_str);
 
     // Ensure the tool call is registered even if an agent emits `tool_call_update` before `tool_call`.
-    if !turn.tools.contains_key(&call_id) {
+    if !turn.driver.tools().is_started(&call_id) {
         let empty_locations: Vec<ToolCallLocation> = Vec::new();
         let locations = fields.locations.as_deref().unwrap_or(&empty_locations);
         register_started_tool(
@@ -271,7 +241,7 @@ fn handle_tool_call_update(turn: &mut Turn, upd: ToolCallUpdate, out: &mut Vec<P
             upd.meta.as_ref(),
             out,
         );
-    } else if let Some(tracked) = turn.tools.get_mut(&call_id) {
+    } else if let Some(tracked) = turn.driver.tracked_tool(&call_id) {
         let next_kind =
             if fields.kind.is_some() || fields.name.is_some() || fields.raw_input.is_some() {
                 let resolved = classify_acp_tool(
@@ -285,10 +255,8 @@ fn handle_tool_call_update(turn: &mut Turn, upd: ToolCallUpdate, out: &mut Vec<P
             } else {
                 None
             };
-        if let Some(k) = next_kind {
-            tracked.kind = k;
-        }
-        let next_command = if tracked.kind == ToolKind::Command {
+        let effective_kind = next_kind.unwrap_or(tracked.kind);
+        let next_command = if effective_kind == ToolKind::Command {
             fields
                 .raw_input
                 .as_ref()
@@ -297,37 +265,26 @@ fn handle_tool_call_update(turn: &mut Turn, upd: ToolCallUpdate, out: &mut Vec<P
         } else {
             None
         };
-        if let Some(ref c) = next_command {
-            tracked.command = Some(c.clone());
-        }
         let next_title = fields
             .title
             .as_deref()
             .map(compact_title)
             .filter(|t| !t.is_empty() && *t != tracked.title);
-        if let Some(ref t) = next_title {
-            tracked.title = t.clone();
-        }
         let next_input = fields.raw_input.as_ref().and_then(format_json_payload);
         let next_status = match fields.status {
             Some(schema::ToolCallStatus::InProgress) => Some(ToolCallStatus::Running),
             _ => None,
         };
-        if next_kind.is_some()
-            || next_title.is_some()
-            || next_command.is_some()
-            || next_input.is_some()
-            || next_status.is_some()
-        {
-            out.push(ProviderEvent::ToolCallUpdated {
-                turn_id: turn.id,
-                call_id: call_id.clone(),
-                kind: next_kind,
-                title: next_title,
-                command: next_command,
-                input: next_input,
-                status: next_status,
-            });
+        if let Some(event) = turn.driver.update_tool(DriverToolCallUpdate {
+            call_id: call_id.clone(),
+            kind: next_kind,
+            tool_name: None,
+            title: next_title,
+            command: next_command,
+            input: next_input,
+            status: next_status,
+        }) {
+            out.push(event);
         }
     }
 
@@ -342,50 +299,11 @@ fn handle_tool_call_update(turn: &mut Turn, upd: ToolCallUpdate, out: &mut Vec<P
             fields.raw_output.as_ref(),
             out,
         );
-    } else if let Some(text) = content_text {
-        emit_output_delta(turn, &call_id, &text, out);
-    }
-}
-
-/// Emits incremental `ToolCallOutputDelta` by diffing cumulative ACP content against a bounded prefix.
-fn emit_output_delta(
-    turn: &mut Turn,
-    call_id: &str,
-    full_or_chunk: &str,
-    out: &mut Vec<ProviderEvent>,
-) {
-    let Some(tracked) = turn.tools.get_mut(call_id) else {
-        return;
-    };
-    if tracked.completed || full_or_chunk.is_empty() {
-        return;
-    }
-    let chunk = if tracked.emitted_bytes > 0
-        && full_or_chunk.starts_with(tracked.emitted_output.as_str())
-        && full_or_chunk.len() >= tracked.emitted_bytes
-        && full_or_chunk.is_char_boundary(tracked.emitted_bytes)
+    } else if let Some(text) = content_text
+        && let Some(event) = turn.driver.push_tool_output_snapshot(&call_id, &text)
     {
-        &full_or_chunk[tracked.emitted_bytes..]
-    } else {
-        full_or_chunk
-    };
-    if chunk.is_empty() {
-        return;
+        out.push(event);
     }
-    tracked.emitted_bytes = tracked.emitted_bytes.saturating_add(chunk.len());
-    if tracked.emitted_output.len() < MAX_EMITTED_OUTPUT_TRACK_BYTES {
-        let remaining = MAX_EMITTED_OUTPUT_TRACK_BYTES - tracked.emitted_output.len();
-        let mut take = remaining.min(chunk.len());
-        while take > 0 && !chunk.is_char_boundary(take) {
-            take -= 1;
-        }
-        tracked.emitted_output.push_str(&chunk[..take]);
-    }
-    out.push(ProviderEvent::ToolCallOutputDelta {
-        turn_id: turn.id,
-        call_id: call_id.to_string(),
-        chunk: chunk.to_string(),
-    });
 }
 
 /// Emits `ToolCallCompleted` once for a tracked tool call, separating command output and structured results.
@@ -397,27 +315,28 @@ fn finalize_tool(
     raw_output: Option<&Value>,
     out: &mut Vec<ProviderEvent>,
 ) {
-    let Some(tracked) = turn.tools.get_mut(call_id) else {
+    let Some(tracked_kind) = turn
+        .driver
+        .tracked_tool(call_id)
+        .filter(|tracked| !tracked.is_completed())
+        .map(|tracked| tracked.kind)
+    else {
         return;
     };
-    if tracked.completed {
-        return;
-    }
-    tracked.completed = true;
 
     let exit_code = raw_output.and_then(extract_exit_code);
     let raw_error = raw_output.and_then(extract_raw_error);
     let raw_text = raw_output.and_then(extract_raw_output_text);
     let combined_text = content_text.or(raw_text);
 
-    if tracked.kind == ToolKind::Command
+    if tracked_kind == ToolKind::Command
         && status == ToolCallStatus::Completed
         && exit_code.is_some_and(|code| code != 0)
     {
         status = ToolCallStatus::Failed;
     }
 
-    let (output, result, error) = if tracked.kind == ToolKind::Command {
+    let (output, result, error) = if tracked_kind == ToolKind::Command {
         let error = if status == ToolCallStatus::Failed {
             raw_error
                 .or_else(|| combined_text.clone())
@@ -437,19 +356,20 @@ fn finalize_tool(
         (None, result, None)
     };
 
-    out.push(ProviderEvent::ToolCallCompleted {
-        turn_id: turn.id,
+    if let Some(event) = turn.driver.complete_tool(ToolCallCompletion {
         call_id: call_id.to_string(),
         status,
         output,
         result,
-        exit_code: if tracked.kind == ToolKind::Command {
+        exit_code: if tracked_kind == ToolKind::Command {
             exit_code
         } else {
             None
         },
         error,
-    });
+    }) {
+        out.push(event);
+    }
 }
 
 /// Translates an ACP `plan` update into `ProviderEvent::PlanUpdated`.
@@ -476,7 +396,7 @@ fn handle_plan(turn: &Turn, plan: Plan, out: &mut Vec<ProviderEvent>) {
         })
         .collect();
     out.push(ProviderEvent::PlanUpdated {
-        turn_id: turn.id,
+        turn_id: turn.driver.id(),
         explanation: None,
         steps,
     });

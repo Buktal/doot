@@ -1,14 +1,73 @@
-//! Shared attachment delivery helpers for Rust protocol adapters (Codex and Antigravity ACP).
+//! Shared attachment delivery helpers for Rust protocol adapters (Codex, Pi, OpenCode, and ACP).
 //! Formats appended local file path notes without breaking leading native `/command` prefixes,
-//! and reads/base64-encodes natively inlineable images within provider byte caps.
+//! and reads/base64-encodes natively inlineable raster images within provider byte caps.
 
 use std::{collections::HashSet, fs};
 
-use pamu_provider_api::TurnAttachmentMeta;
-pub use pamu_provider_api::util::{encode_base64, is_native_inline_image};
+use pamu_provider_api::{
+    TurnAttachmentMeta,
+    util::{encode_base64, is_native_inline_image},
+};
+
+/// One raster image attachment read from disk and base64-encoded within provider byte caps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreparedInlineImage {
+    pub file_name: String,
+    pub mime_type: String,
+    pub base64: String,
+}
+
+impl PreparedInlineImage {
+    /// Formats this image as an RFC 2397 `data:<mime>;base64,<data>` URI.
+    pub fn data_uri(&self) -> String {
+        format!("data:{};base64,{}", self.mime_type, self.base64)
+    }
+}
+
+/// Prompt text with appended local file path notes paired with all inlined raster images.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreparedPromptAttachments {
+    pub prompt_text: String,
+    pub inline_images: Vec<PreparedInlineImage>,
+}
+
+/// Reads natively inlineable raster images within `max_single_bytes` and `max_total_bytes` when
+/// `allow_inline` is true, and appends claimed local file path notes after `prompt`.
+pub fn prepare_prompt_attachments(
+    prompt: &str,
+    attachments: &[TurnAttachmentMeta],
+    allow_inline: bool,
+    max_single_bytes: u64,
+    max_total_bytes: u64,
+) -> PreparedPromptAttachments {
+    let mut remaining_inline = max_total_bytes;
+    let mut inlined_ids: HashSet<&str> = HashSet::new();
+    let mut inline_images = Vec::new();
+
+    if allow_inline {
+        for attachment in attachments {
+            if let Some((mime_type, base64)) =
+                read_inline_image_base64(attachment, max_single_bytes, &mut remaining_inline)
+            {
+                inlined_ids.insert(attachment.id.as_str());
+                inline_images.push(PreparedInlineImage {
+                    file_name: attachment.file_name.clone(),
+                    mime_type,
+                    base64,
+                });
+            }
+        }
+    }
+
+    let prompt_text = append_attachment_paths(prompt, attachments, &inlined_ids);
+    PreparedPromptAttachments {
+        prompt_text,
+        inline_images,
+    }
+}
 
 /// Reads and base64-encodes a claimed raster image if it fits within single-file and remaining total caps.
-pub fn read_inline_image_base64(
+fn read_inline_image_base64(
     attachment: &TurnAttachmentMeta,
     max_single_bytes: u64,
     remaining_total_bytes: &mut u64,
@@ -30,7 +89,7 @@ pub fn read_inline_image_base64(
 }
 
 /// Appends claimed attachment local file paths cleanly AFTER `prompt` so leading `/command` tokens stay intact.
-pub fn append_attachment_paths(
+fn append_attachment_paths(
     prompt: &str,
     attachments: &[TurnAttachmentMeta],
     inlined_ids: &HashSet<&str>,

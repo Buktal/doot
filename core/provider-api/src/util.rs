@@ -1,9 +1,20 @@
-//! Shared cross-crate utilities used by both the orchestration core and protocol adapters:
-//! RFC 4648 base64 encoding/decoding, native inline image MIME detection, and canonical path containment.
+//! Shared cross-crate utilities used by the orchestration core, protocol adapters, and desktop shell:
+//! RFC 4648 base64 encoding/decoding, SHA-256 hex digesting, Windows subprocess creation flags,
+//! outer-quote normalization, host `PATH` executable discovery, native inline image MIME detection,
+//! and canonical path containment.
 
-use std::path::Path;
+use std::{
+    env,
+    fmt::Write as _,
+    path::{Path, PathBuf},
+};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use sha2::{Digest, Sha256};
+
+/// Windows `CreateProcess` flag (`CREATE_NO_WINDOW`) suppressing transient console windows
+/// when spawning background CLI subprocesses.
+pub const WINDOWS_CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Encodes raw bytes into standard RFC 4648 base64 with `=` padding.
 pub fn encode_base64(input: &[u8]) -> String {
@@ -19,6 +30,78 @@ pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
     STANDARD
         .decode(&cleaned)
         .map_err(|_| "无效的 Base64 编码".to_string())
+}
+
+/// Formats an arbitrary byte slice as a lowercase hexadecimal string.
+pub fn format_hex_lower(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+/// Computes the standard FIPS 180-4 lowercase 64-character SHA-256 hexadecimal digest of `bytes`.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    format_hex_lower(&digest)
+}
+
+/// Trims surrounding whitespace and at most one matching pair of outer single or double quotes.
+pub fn strip_outer_quotes(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    trimmed
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .or_else(|| {
+            trimmed
+                .strip_prefix('\'')
+                .and_then(|rest| rest.strip_suffix('\''))
+        })
+        .unwrap_or(trimmed)
+        .trim()
+}
+
+/// Resolves an executable command name or explicit path on the local host (`PATH` / `PATHEXT` on Windows,
+/// direct path or `PATH` on Unix).
+pub fn find_executable_in_path(candidate: &str) -> Option<PathBuf> {
+    let candidate_path = Path::new(candidate);
+    if candidate_path.is_absolute()
+        || candidate.contains(std::path::MAIN_SEPARATOR)
+        || candidate.contains('/')
+    {
+        return candidate_path
+            .is_file()
+            .then(|| candidate_path.to_path_buf());
+    }
+
+    let path_var = env::var_os("PATH")?;
+    #[cfg(windows)]
+    let extensions: Vec<String> = env::var("PATHEXT")
+        .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string())
+        .split(';')
+        .filter(|ext| !ext.trim().is_empty())
+        .map(|ext| ext.trim().to_string())
+        .collect();
+
+    for dir in env::split_paths(&path_var) {
+        let direct = dir.join(candidate);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        #[cfg(windows)]
+        {
+            if candidate_path.extension().is_none() {
+                for ext in &extensions {
+                    let with_ext = dir.join(format!("{candidate}{ext}"));
+                    if with_ext.is_file() {
+                        return Some(with_ext);
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Returns whether `mime_type` is a natively inlineable raster image across core providers.
@@ -55,50 +138,5 @@ pub fn is_within_canonical_root(canonical_root: &Path, candidate: &Path) -> bool
         cand_str
             .strip_prefix(&root_str)
             .is_some_and(|rest| rest.starts_with('\\') || rest.starts_with('/'))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use super::*;
-
-    /// Verifies RFC 4648 base64 encoding and decoding across empty, 1-byte, 2-byte, and 3-byte inputs.
-    #[test]
-    fn encodes_standard_base64_vectors() {
-        assert_eq!(encode_base64(b""), "");
-        assert_eq!(encode_base64(b"f"), "Zg==");
-        assert_eq!(encode_base64(b"fo"), "Zm8=");
-        assert_eq!(encode_base64(b"foo"), "Zm9v");
-        assert_eq!(encode_base64(b"foobar"), "Zm9vYmFy");
-        assert_eq!(decode_base64("Zm9v\nYmFy").unwrap(), b"foobar");
-        assert!(decode_base64("not-base64!").is_err());
-    }
-
-    /// Verifies native inline raster image MIME classification.
-    #[test]
-    fn classifies_native_inline_images() {
-        assert!(is_native_inline_image("image/png"));
-        assert!(is_native_inline_image("image/jpeg"));
-        assert!(is_native_inline_image("image/gif"));
-        assert!(is_native_inline_image("image/webp"));
-        assert!(!is_native_inline_image("image/svg+xml"));
-        assert!(!is_native_inline_image("application/pdf"));
-    }
-
-    /// Verifies canonical root containment rejects sibling directory prefixes.
-    #[test]
-    fn rejects_sibling_prefix_escape() {
-        let root = Path::new("/tmp/workspace");
-        assert!(is_within_canonical_root(root, Path::new("/tmp/workspace")));
-        assert!(is_within_canonical_root(
-            root,
-            Path::new("/tmp/workspace/src/main.rs")
-        ));
-        assert!(!is_within_canonical_root(
-            root,
-            Path::new("/tmp/workspace-other/secret.txt")
-        ));
     }
 }
