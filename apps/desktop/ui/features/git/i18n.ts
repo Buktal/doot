@@ -1,8 +1,8 @@
 /**
  * Bilingual copy for local Git status, diff viewer, branch switching, and commit workflows.
- * Owned alongside `features/git` and assembled by `lib/i18n.ts`.
+ * Owned alongside `features/git` and assembled by `i18n/index.ts`.
  */
-import { defineLocaleBundle } from "@/lib/i18nBundle";
+import { defineLocaleBundle } from "@/i18n/bundle";
 
 export const gitLocale = defineLocaleBundle({
   "zh-CN": {

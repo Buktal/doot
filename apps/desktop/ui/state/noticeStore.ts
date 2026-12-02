@@ -4,7 +4,7 @@
  */
 
 import { create } from "zustand";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 import { extractErrorMessage } from "@/lib/utils";
 
 /** Duration before a transient status notice automatically dismisses. */

@@ -1,8 +1,8 @@
 /**
  * Bilingual copy for desktop update checks, download progress, and install/restart prompts.
- * Owned alongside `features/updater` and assembled by `lib/i18n.ts`.
+ * Owned alongside `features/updater` and assembled by `i18n/index.ts`.
  */
-import { defineLocaleBundle } from "@/lib/i18nBundle";
+import { defineLocaleBundle } from "@/i18n/bundle";
 
 export const updaterLocale = defineLocaleBundle({
   "zh-CN": {

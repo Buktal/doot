@@ -1,5 +1,6 @@
 /**
- * Public entry point for the right sibling workspace side-pane shell (Files & Changes tabs).
+ * Public entry point for the right sibling workspace side-pane shell (Files & Changes tabs),
+ * multi-file tab editor store, external synchronization, and unsaved-buffer guards.
  */
 export {
   GitChangeList,
@@ -10,29 +11,43 @@ export {
   type WorkspaceChangesPaneProps,
 } from "./changes";
 export {
-  createUnsavedBuffersHostSync,
-  createUnsavedGuardStore,
   createWorkspaceFileEditorStore,
-  focusFailedSaveTab,
-  type GitFileStatusKind,
+  type FileTabEditState,
   getWorkspaceFileEditorSlice,
+  isTargetInsideCodeEditor,
   MAX_DIRTY_BUFFER_TOTAL_BYTES_PER_WORKSPACE,
   MAX_OPEN_FILE_TABS_PER_WORKSPACE,
   type SaveAllDirtyTabsOutcome,
   type SaveFileTabOutcome,
-  UnsavedChangesDialog,
-  UnsavedChangesDialogBody,
-  type UnsavedGuardPrompt,
-  useUnsavedBuffersHostSync,
-  useUnsavedGuardStore,
   useWorkspaceFileEditorStore,
-  useWorkspaceFileExternalSync,
   type WorkspaceFileEditorSlice,
   type WorkspaceFileEditorStoreState,
+  type WorkspaceFileTabState,
+} from "./file-editor";
+export {
+  createWorkspaceFileTreeController,
+  type GitFileStatusKind,
+  type WorkspaceFileTreeController,
+  type WorkspaceFileTreeControllerState,
+  type WorkspaceFileTreeTransport,
+} from "./file-tree";
+export {
+  createUnsavedBuffersHostSync,
+  createUnsavedGuardStore,
+  focusFailedSaveTab,
+  UnsavedChangesDialog,
+  UnsavedChangesDialogBody,
+  UnsavedFileList,
+  type UnsavedGuardPrompt,
+  type UnsavedGuardStoreState,
+  useUnsavedBuffersHostSync,
+  useUnsavedGuardStore,
+  useWorkspaceFileExternalSync,
+} from "./unsaved-guard";
+export {
   WorkspaceFilesPane,
   type WorkspaceFilesPaneProps,
-  type WorkspaceFileTabState,
-} from "./files";
+} from "./WorkspaceFilesPane";
 export {
   WorkspaceSidePane,
   type WorkspaceSidePaneProps,

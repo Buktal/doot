@@ -9,5 +9,5 @@
     },
     "jsx": "react-jsx"
   },
-  "include": ["ui/**/*.test.ts"]
+  "include": ["test/**/*.ts", "test/**/*.tsx"]
 }

@@ -1,8 +1,8 @@
 /**
  * Bilingual copy for the desktop shell, titlebar, sidebar, home workbench, dialogs, and exit flow.
- * Owned alongside `features/shell` and assembled by `lib/i18n.ts`.
+ * Owned alongside `features/shell` and assembled by `i18n/index.ts`.
  */
-import { defineLocaleBundle } from "@/lib/i18nBundle";
+import { defineLocaleBundle } from "@/i18n/bundle";
 
 export const shellLocale = defineLocaleBundle({
   "zh-CN": {

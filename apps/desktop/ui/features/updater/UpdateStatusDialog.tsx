@@ -18,7 +18,7 @@ import { useTranslation } from "react-i18next";
 import { openExternalUrl } from "@/agent/shell";
 import { BrandBadge } from "@/components/BrandMark";
 import { Button } from "@/components/Button";
-import { MarkdownContent } from "@/components/markdown/MarkdownContent";
+import { MarkdownContent } from "@/components/markdown";
 import {
   AppDialogContent,
   AppDialogDescription,
@@ -29,8 +29,8 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
-import { openBugReport } from "@/features/shell/bugReportAction";
-import { ExitPendingWorkSummary } from "@/features/shell/ExitPendingWorkSummary";
+import { openBugReport } from "@/features/shell/diagnostics";
+import { ExitPendingWorkSummary } from "@/features/shell/lifecycle";
 import { UpdaterErrorBanner } from "./UpdaterErrorBanner";
 import {
   extractUpdateDialogReleaseNotes,

@@ -20,7 +20,7 @@ import {
   workspaceGitStore,
 } from "@/features/git";
 import { useLayoutStore, useNoticeStore } from "@/state";
-import { fileTreeRevealStore } from "../files/fileTreeRevealStore";
+import { fileTreeRevealStore } from "../file-tree/fileTreeRevealStore";
 import { useWideSplitPane } from "../useWideSplitPane";
 import { useWorkspacePathActions } from "../useWorkspacePathActions";
 import { GitChangeList } from "./GitChangeList";

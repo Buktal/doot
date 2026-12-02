@@ -32,14 +32,14 @@ import {
   getInstanceExecutablePath,
   pickWorkspaceDirectory,
 } from "@/agent/shell";
-import { buildInstanceProviderSettings } from "@/features/providers/providerCatalog";
-import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage/useStorageQuota";
-import { useWorkspaceFileEditorStore } from "@/features/workspace-pane/files/fileEditorStore";
+import { buildInstanceProviderSettings } from "@/features/providers";
+import { STORAGE_QUOTA_QUERY_KEY } from "@/features/storage";
+import { useWorkspaceFileEditorStore } from "@/features/workspace-pane/file-editor";
 import {
   type UnsavedGuardStoreState,
   useUnsavedGuardStore,
-} from "@/features/workspace-pane/files/unsavedGuardStore";
-import type { TranslationKey } from "@/lib/i18n";
+} from "@/features/workspace-pane/unsaved-guard";
+import type { TranslationKey } from "@/i18n";
 import { appQueryClient } from "@/lib/queryClient";
 import {
   useDraftStore,

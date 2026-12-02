@@ -1,8 +1,8 @@
 /**
  * Bilingual copy for application settings and archived thread management.
- * Owned alongside `features/settings` and assembled by `lib/i18n.ts`.
+ * Owned alongside `features/settings` and assembled by `i18n/index.ts`.
  */
-import { defineLocaleBundle } from "@/lib/i18nBundle";
+import { defineLocaleBundle } from "@/i18n/bundle";
 
 export const settingsLocale = defineLocaleBundle({
   "zh-CN": {

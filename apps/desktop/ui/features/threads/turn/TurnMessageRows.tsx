@@ -15,11 +15,11 @@ import { isTurnStatusActive } from "@/agent/projection";
 import {
   findCaseInsensitiveSpans,
   normalizeSearchNeedle,
-} from "@/components/markdown/markdownFindHighlight";
+} from "@/components/markdown";
 import { Spinner } from "@/components/ui/spinner";
 import { TurnAttachmentsList } from "@/features/composer";
 import { cn } from "@/lib/utils";
-import { interruptedReasonKey } from "../recoveryModel";
+import { interruptedReasonKey } from "../submission/recoveryModel";
 import {
   resolveSearchTargetHighlight,
   splitTextByMatches,

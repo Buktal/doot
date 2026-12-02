@@ -1,8 +1,8 @@
 /**
  * Bilingual copy for the shared Markdown renderer (code blocks, external links, images, and tables).
- * Owned alongside `components/markdown` and assembled by `lib/i18n.ts`.
+ * Owned alongside `components/markdown` and assembled by `i18n/index.ts`.
  */
-import { defineLocaleBundle } from "@/lib/i18nBundle";
+import { defineLocaleBundle } from "@/i18n/bundle";
 
 export const markdownLocale = defineLocaleBundle({
   "zh-CN": {

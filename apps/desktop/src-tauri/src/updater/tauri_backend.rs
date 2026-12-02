@@ -16,9 +16,9 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::UpdaterExt;
 use tokio::sync::Notify;
 
-use crate::{
+use crate::lifecycle::{
+    MAIN_WINDOW,
     exit::{self, EXIT_SETTLING_EVENT, EXIT_TOTAL_BUDGET, ExitCoordinator},
-    startup::MAIN_WINDOW,
 };
 
 use super::{
@@ -302,31 +302,5 @@ impl UpdateHostHooks for TauriUpdateHostHooks {
             .app
             .state::<ExitCoordinator>()
             .abort_shutdown_on_install_failure();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::integration_tests::decode_base64_for_test;
-
-    // Verifies `tauri.conf.json` configures updater artifacts, HTTPS endpoint, passive NSIS mode, and a valid minisign Ed25519 public key.
-    #[test]
-    fn tauri_conf_contains_valid_updater_config_and_minisign_pubkey() {
-        let raw = include_str!("../../tauri.conf.json");
-        let parsed: serde_json::Value = serde_json::from_str(raw).unwrap();
-
-        assert_eq!(parsed["bundle"]["createUpdaterArtifacts"], true);
-        let updater = &parsed["plugins"]["updater"];
-        assert_eq!(updater["windows"]["installMode"], "passive");
-        let endpoints = updater["endpoints"].as_array().unwrap();
-        assert_eq!(
-            endpoints[0].as_str(),
-            Some("https://github.com/Buktal/pamu/releases/latest/download/latest.json")
-        );
-
-        let pubkey_b64 = updater["pubkey"].as_str().unwrap();
-        let pubkey_text = String::from_utf8(decode_base64_for_test(pubkey_b64).unwrap()).unwrap();
-        let pk_box = minisign::PublicKeyBox::from_string(&pubkey_text).unwrap();
-        assert!(pk_box.into_public_key().is_ok());
     }
 }

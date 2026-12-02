@@ -13,9 +13,9 @@ import {
   type TurnAttachmentMeta,
   type TurnAttachmentSource,
 } from "@pamu/contracts";
+import { extractPathBasename } from "@/features/workspaces";
 import { formatByteSize } from "@/lib/format";
 import { utf8ByteLength } from "@/lib/utils";
-import { extractPathBasename } from "@/lib/workspacePath";
 
 export {
   MAX_STAGING_CONCURRENCY_PER_SCOPE,

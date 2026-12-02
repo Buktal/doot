@@ -8,8 +8,8 @@ import type { DesktopUpdateState, HostInfo } from "@pamu/contracts";
 import {
   classifyExitContinuationMode,
   type ExitContinuationMode,
-} from "@/features/shell/continuationBarrier";
-import type { TranslationKey } from "@/lib/i18n";
+} from "@/features/shell/lifecycle";
+import type { TranslationKey } from "@/i18n";
 import {
   formatDownloadProgressSummary,
   isUpdateDialogLocked,

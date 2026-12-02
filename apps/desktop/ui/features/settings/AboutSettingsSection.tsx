@@ -28,8 +28,8 @@ import { StatusAlert } from "@/components/StatusAlert";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ToggleSwitch } from "@/components/ToggleSwitch";
 import { Spinner } from "@/components/ui/spinner";
-import { openBugReport } from "@/features/shell/bugReportAction";
-import { VersionCopyButton } from "@/features/shell/VersionCopyButton";
+import { openBugReport } from "@/features/shell/diagnostics";
+import { VersionCopyButton } from "@/features/shell/titlebar";
 import {
   type AboutUpdateStatusSummaryModel,
   type AboutUpdateViewModel,

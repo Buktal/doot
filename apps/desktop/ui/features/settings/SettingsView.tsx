@@ -34,10 +34,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
-import { ProviderSetupPanel } from "@/features/providers/ProviderSetupPanel";
-import { useProviderInstances } from "@/features/providers/useProviderInstances";
-import { StorageQuotaCard } from "@/features/storage/StorageQuotaCard";
-import type { TranslationKey } from "@/lib/i18n";
+import { ProviderSetupPanel, useProviderInstances } from "@/features/providers";
+import { StorageQuotaCard } from "@/features/storage";
+import type { TranslationKey } from "@/i18n";
 import { APP_SHORTCUTS, formatShortcutKeys } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import {

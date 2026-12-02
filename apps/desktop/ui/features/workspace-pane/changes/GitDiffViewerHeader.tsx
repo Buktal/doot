@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/Button";
+import { WorkspaceFileIcon } from "@/components/file-icon";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
@@ -23,7 +24,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import {
   type GitDiffViewStyle,
   getGitChangeBadgeMeta,

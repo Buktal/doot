@@ -1,8 +1,8 @@
 /**
  * Bilingual copy for the composer, attachments, permission mode selector, and write-lease notices.
- * Owned alongside `features/composer` and assembled by `lib/i18n.ts`.
+ * Owned alongside `features/composer` and assembled by `i18n/index.ts`.
  */
-import { defineLocaleBundle } from "@/lib/i18nBundle";
+import { defineLocaleBundle } from "@/i18n/bundle";
 
 export const composerLocale = defineLocaleBundle({
   "zh-CN": {

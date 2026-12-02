@@ -27,7 +27,7 @@ import {
   type GitFileStatusKind,
   normalizeComparableWorkspacePath,
   normalizeRelativePath,
-} from "@/lib/workspacePath";
+} from "@/features/workspaces";
 
 /** Bounded LRU capacity for cached single-file Git diffs inside renderer memory. */
 export const MAX_CACHED_GIT_DIFFS = 48;

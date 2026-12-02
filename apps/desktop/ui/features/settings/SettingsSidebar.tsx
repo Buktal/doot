@@ -23,7 +23,7 @@ import {
   InputGroupAddon,
   InputGroupButton,
 } from "@/components/FormField";
-import type { SimpleTranslateFn, TranslationKey } from "@/lib/i18n";
+import type { SimpleTranslateFn, TranslationKey } from "@/i18n";
 import { cn } from "@/lib/utils";
 import {
   type SettingsSection,

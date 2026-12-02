@@ -29,9 +29,9 @@ import {
   ComposerTray,
   type ComposerTrayAttachments,
 } from "@/features/composer";
-import { ThreadExportMenu } from "@/features/storage/ThreadExportMenu";
+import { ThreadExportMenu } from "@/features/threads/ThreadExportMenu";
 import { cn } from "@/lib/utils";
-import type { ThreadActivityState } from "./threadActivityModel";
+import type { ThreadActivityState } from "./submission/threadActivityModel";
 
 export interface ThreadComposerAreaProps {
   thread: Thread;

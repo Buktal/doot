@@ -30,18 +30,18 @@ import { threadProjectionStore } from "@/agent/projection";
 import type { ComposerEditorHandle } from "@/features/composer";
 import { extractErrorMessage } from "@/lib/utils";
 import { useDraftStore } from "@/state";
-import type { ThreadRecoveryBannerModel } from "./recoveryModel";
+import type { ThreadRecoveryBannerModel } from "./submission/recoveryModel";
 import {
   deriveThreadActivity,
   type ThreadActivityState,
-} from "./threadActivityModel";
+} from "./submission/threadActivityModel";
 import {
   readComposerSubmissionSnapshot,
   submitComposerTurn,
   submitRecoveryContinuation,
   submitRetryTurn,
-} from "./turnSubmission";
-import { threadSubmitRegistry } from "./turnSubmitGuard";
+} from "./submission/turnSubmission";
+import { threadSubmitRegistry } from "./submission/turnSubmitGuard";
 
 export interface EscapeStopContext {
   defaultPrevented: boolean;

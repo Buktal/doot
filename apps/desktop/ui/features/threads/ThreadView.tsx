@@ -32,18 +32,18 @@ import {
   isGitWorkflowAvailable,
   useWorkspaceGitStore,
 } from "@/features/git";
-import { getDefaultDriverCapabilities } from "@/features/providers/providerCapabilitiesModel";
-import { useLifecycleStore } from "@/features/shell/lifecycleStore";
+import { getDefaultDriverCapabilities } from "@/features/providers";
+import { useLifecycleStore } from "@/features/shell/lifecycle";
 import { useStorageQuota } from "@/features/storage/useStorageQuota";
-import { providerDisplayLabel } from "@/features/workspaces/workspaceUtils";
+import { providerDisplayLabel } from "@/features/workspaces";
 import { useDraftStore, useNavigationStore, useSettingsStore } from "@/state";
 import { ArchivedThreadBanner } from "./ArchivedThreadBanner";
 import { EmptyThreadOverview } from "./EmptyThreadOverview";
 import { InteractionDock } from "./interactions/InteractionDock";
-import { findPendingThreadRecovery } from "./recoveryModel";
+import { findPendingThreadRecovery } from "./submission/recoveryModel";
+import { isThreadComposerAttachmentsDisabled } from "./submission/threadActivityModel";
 import { ThreadComposerArea } from "./ThreadComposerArea";
 import { ThreadRecoveryBanner } from "./ThreadRecoveryBanner";
-import { isThreadComposerAttachmentsDisabled } from "./threadActivityModel";
 import { ConversationTimeline } from "./timeline/ConversationTimeline";
 import { ThreadSearchBar } from "./timeline/ThreadSearchBar";
 import { buildTimelineRows } from "./timeline/timelineModel";

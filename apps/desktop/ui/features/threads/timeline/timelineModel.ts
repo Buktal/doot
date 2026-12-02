@@ -13,7 +13,7 @@ import { isTurnStatusActive } from "@/agent/projection";
 import {
   findCaseInsensitiveSpans,
   normalizeSearchNeedle,
-} from "@/components/markdown/markdownFindHighlight";
+} from "@/components/markdown";
 import {
   isLatestFailedTurn,
   resolveTurnFailure,

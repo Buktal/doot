@@ -11,6 +11,7 @@ import { Copy, FolderOpen, FolderTree, Minus, Plus } from "lucide-react";
 import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/Button";
+import { WorkspaceFileIcon } from "@/components/file-icon";
 import { AppContextMenuContent } from "@/components/Overlays";
 import {
   ContextMenu,
@@ -23,7 +24,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import {
   buildStagedChangeRows,
   buildUnstagedChangeRows,
@@ -32,7 +32,7 @@ import {
   getGitChangeBadgeMeta,
   splitChangePath,
 } from "@/features/git";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 const SECTION_ROW_HEIGHT = 26;

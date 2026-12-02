@@ -1,8 +1,8 @@
 /**
  * Bilingual copy for local history storage quota banners, cards, and thread export actions.
- * Owned alongside `features/storage` and assembled by `lib/i18n.ts`.
+ * Owned alongside `features/storage` and assembled by `i18n/index.ts`.
  */
-import { defineLocaleBundle } from "@/lib/i18nBundle";
+import { defineLocaleBundle } from "@/i18n/bundle";
 
 export const storageLocale = defineLocaleBundle({
   "zh-CN": {

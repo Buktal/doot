@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/Button";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Spinner } from "@/components/ui/spinner";
-import type { ThreadRecoveryBannerModel } from "./recoveryModel";
+import type { ThreadRecoveryBannerModel } from "./submission/recoveryModel";
 
 interface ThreadRecoveryBannerProps {
   recovery: ThreadRecoveryBannerModel;

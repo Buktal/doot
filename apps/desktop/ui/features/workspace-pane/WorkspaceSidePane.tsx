@@ -23,7 +23,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { WindowControls } from "@/features/shell/WindowControls";
+import { WindowControls } from "@/features/shell/titlebar";
 import { formatShortcutKeys, getShortcutSpec } from "@/lib/shortcuts";
 import { type SidePaneTab, useLayoutStore, useSettingsStore } from "@/state";
 

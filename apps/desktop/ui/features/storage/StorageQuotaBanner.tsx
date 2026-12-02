@@ -9,9 +9,9 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/Button";
 import { StatusAlert } from "@/components/StatusAlert";
+import { ThreadExportMenu } from "@/features/threads";
 import { useNavigationStore } from "@/state";
 import { computeStorageUsagePercent, formatStorageBytes } from "./storageUtils";
-import { ThreadExportMenu } from "./ThreadExportMenu";
 import { useStorageQuota } from "./useStorageQuota";
 
 interface StorageQuotaBannerProps {
