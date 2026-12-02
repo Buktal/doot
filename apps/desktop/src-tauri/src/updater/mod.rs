@@ -8,7 +8,7 @@ pub mod state;
 mod tauri_backend;
 
 #[cfg(test)]
-mod integration_tests;
+mod tests;
 
 use std::sync::Arc;
 

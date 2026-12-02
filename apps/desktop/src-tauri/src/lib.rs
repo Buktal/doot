@@ -1,115 +1,60 @@
 //! Assembles the desktop host: plugin registration, managed state, and modular IPC command fragments.
-//! Startup sequencing and window lifecycle are delegated to the `startup` module.
+//! Startup sequencing and window lifecycle are delegated to the `lifecycle` domain.
 
-mod antigravity_auth;
-mod codex_auth_watcher;
-mod command_entry;
-mod diagnostics_bundle_ipc;
-mod dialog_ipc;
-mod exit;
-mod fs_atomic;
-mod git_ipc;
-mod installer;
-mod ipc;
-mod local_logs;
-mod provider_instances;
-mod run_marker;
-mod secrets;
-mod settings;
-mod shell_ipc;
-mod startup;
-mod terminal_ipc;
+mod commands;
+mod diagnostics_bundle;
+mod host_store;
+mod lifecycle;
+mod providers;
 mod updater;
-mod updater_ipc;
-mod window_state;
-mod workspace_files_ipc;
+
+#[cfg(test)]
+mod tests;
 
 /// Aggregated domain IPC command fragments registered into the desktop host invoke router.
-const COMMAND_FRAGMENTS: &[&command_entry::CommandFragment] = &[
-    &startup::COMMAND_FRAGMENT,
-    &exit::COMMAND_FRAGMENT,
-    &shell_ipc::COMMAND_FRAGMENT,
-    &dialog_ipc::COMMAND_FRAGMENT,
-    &provider_instances::COMMAND_FRAGMENT,
-    &antigravity_auth::COMMAND_FRAGMENT,
-    &installer::COMMAND_FRAGMENT,
-    &diagnostics_bundle_ipc::COMMAND_FRAGMENT,
-    &updater_ipc::COMMAND_FRAGMENT,
-    &workspace_files_ipc::COMMAND_FRAGMENT,
-    &git_ipc::COMMAND_FRAGMENT,
-    &terminal_ipc::COMMAND_FRAGMENT,
-    &ipc::COMMAND_FRAGMENT,
+const COMMAND_FRAGMENTS: &[&commands::CommandFragment] = &[
+    &commands::lifecycle::COMMAND_FRAGMENT,
+    &commands::shell::COMMAND_FRAGMENT,
+    &commands::dialogs::COMMAND_FRAGMENT,
+    &providers::instances::COMMAND_FRAGMENT,
+    &providers::antigravity_auth::COMMAND_FRAGMENT,
+    &providers::installer::COMMAND_FRAGMENT,
+    &commands::diagnostics_bundle::COMMAND_FRAGMENT,
+    &commands::updater::COMMAND_FRAGMENT,
+    &commands::workspace_files::COMMAND_FRAGMENT,
+    &commands::git::COMMAND_FRAGMENT,
+    &commands::terminal::COMMAND_FRAGMENT,
+    &commands::runtime::providers::COMMAND_FRAGMENT,
+    &commands::runtime::workspaces::COMMAND_FRAGMENT,
+    &commands::runtime::threads::COMMAND_FRAGMENT,
+    &commands::runtime::turns::COMMAND_FRAGMENT,
+    &commands::runtime::attachments::COMMAND_FRAGMENT,
 ];
 
 /// Builds the desktop host with the single-instance plugin registered before other plugins.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
-        .manage(startup::Startup::default())
-        .manage(exit::ExitCoordinator::default())
-        .manage(antigravity_auth::AntigravityAuthManager::default())
-        .manage(installer::InstallerManager::default())
-        .manage(diagnostics_bundle_ipc::DiagnosticBundlePreviewCache::default())
-        .manage(diagnostics_bundle_ipc::ProviderProbeSummaryCache::default())
+        .manage(lifecycle::startup::Startup::default())
+        .manage(lifecycle::exit::ExitCoordinator::default())
+        .manage(providers::antigravity_auth::AntigravityAuthManager::default())
+        .manage(providers::installer::InstallerManager::default())
+        .manage(diagnostics_bundle::DiagnosticBundlePreviewCache::default())
+        .manage(diagnostics_bundle::ProviderProbeSummaryCache::default())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            startup::activate(app)
+            lifecycle::startup::activate(app)
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            startup::initialize(app.handle());
+            lifecycle::startup::initialize(app.handle());
             Ok(())
         })
-        .invoke_handler(command_entry::build_invoke_handler(COMMAND_FRAGMENTS))
+        .invoke_handler(commands::build_invoke_handler(COMMAND_FRAGMENTS))
         .build(tauri::generate_context!());
     match app {
-        Ok(app) => app.run(startup::on_event),
-        Err(_) => startup::show_host_initialization_failure(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::HashSet;
-
-    use super::*;
-
-    /// Verifies all domain command fragments are non-empty, conflict-free, and register all 103 IPC commands.
-    #[test]
-    fn modular_command_fragments_cover_all_desktop_commands_without_duplicates() {
-        let mut seen_commands = HashSet::new();
-
-        assert_eq!(COMMAND_FRAGMENTS.len(), 13);
-        for (index, fragment) in COMMAND_FRAGMENTS.iter().enumerate() {
-            assert!(
-                !fragment.names.is_empty(),
-                "command fragment #{index} must not be empty"
-            );
-            for &name in fragment.names {
-                assert!(
-                    seen_commands.insert(name),
-                    "duplicate command registered across fragments: {name}"
-                );
-                let owner = command_entry::resolve_fragment(COMMAND_FRAGMENTS, name);
-                assert!(
-                    owner.is_some_and(|owner| std::ptr::eq(owner, *fragment)),
-                    "command {name} must resolve to its registering fragment"
-                );
-            }
-        }
-
-        assert_eq!(seen_commands.len(), 103);
-        let dialogs_owner =
-            command_entry::resolve_fragment(COMMAND_FRAGMENTS, "shell_pick_attachments")
-                .expect("shell_pick_attachments must be registered");
-        assert!(std::ptr::eq(dialogs_owner, &dialog_ipc::COMMAND_FRAGMENT));
-        let terminal_owner =
-            command_entry::resolve_fragment(COMMAND_FRAGMENTS, "agent_terminal_ack")
-                .expect("agent_terminal_ack must be registered");
-        assert!(std::ptr::eq(
-            terminal_owner,
-            &terminal_ipc::COMMAND_FRAGMENT
-        ));
+        Ok(app) => app.run(lifecycle::startup::on_event),
+        Err(_) => lifecycle::startup::show_host_initialization_failure(),
     }
 }
