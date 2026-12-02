@@ -22,9 +22,21 @@ import {
   type WorkspaceGitTransport,
 } from "@/features/git/workspaceGitStore";
 import {
+  buildExecutionRootKey,
+  createExecutionRootTarget,
+} from "@/lib/executionRoot";
+import {
   installTestTransports,
   resetTestTransports,
 } from "../../support/transportHarness";
+
+// Creates a main execution-root target fixture for workflow store tests.
+function mainRoot(workspaceId: string) {
+  return createExecutionRootTarget({
+    workspaceId,
+    workspacePath: `/repo/${workspaceId}`,
+  });
+}
 
 // Creates a minimal GitChangeEntry fixture for workflow store tests.
 function makeEntry(
@@ -156,7 +168,7 @@ describe("gitWorkflowStore", () => {
     const gitStore = createWorkspaceGitStore(gitTransport);
     const workflowStore = createGitWorkflowStore(workflowTransport, gitStore);
 
-    await gitStore.getState().bindWorkspace("ws-1");
+    await gitStore.getState().bindExecutionRoot(mainRoot("ws-1"));
     await workflowStore.getState().loadBranches();
     expect(listBranchCalls).toBe(1);
     expect(workflowStore.getState().branchesResult?.currentBranch).toBe("main");
@@ -172,6 +184,8 @@ describe("gitWorkflowStore", () => {
     });
     workflowStore.getState().syncWorkspaceGitSnapshot({
       workspaceId: "ws-1",
+      worktreePath: null,
+      rootKey: buildExecutionRootKey("ws-1", null),
       revision: gitStore.getState().revision,
       currentBranch: gitStore.getState().status?.summary.currentBranch ?? null,
     });
@@ -292,7 +306,7 @@ describe("gitWorkflowStore", () => {
     const workflowStore = createGitWorkflowStore(workflowTransport, gitStore, {
       onSuccessNotice: (key) => notices.push(key),
     });
-    await gitStore.getState().bindWorkspace("ws-1");
+    await gitStore.getState().bindExecutionRoot(mainRoot("ws-1"));
 
     // Attempt switch -> enters Step 1 ("blocked") with resolved affected files.
     const firstSwitchOk = await workflowStore
@@ -328,6 +342,7 @@ describe("gitWorkflowStore", () => {
     expect(assistResult).toBe(true);
     expect<GitCommitRequest | null>(commitPayload).toEqual({
       workspaceId: "ws-1",
+      worktreePath: null,
       message: "chore: save wip before switch",
       includeUnstaged: true,
       paths: null,
@@ -415,7 +430,7 @@ describe("gitWorkflowStore", () => {
     const workflowStore = createGitWorkflowStore(workflowTransport, gitStore, {
       onErrorFeedback: (key, detail) => errors.push({ key, detail }),
     });
-    await gitStore.getState().bindWorkspace("ws-1");
+    await gitStore.getState().bindExecutionRoot(mainRoot("ws-1"));
 
     // Non-overwrite error surfaces localized error key without entering switch-assist.
     await workflowStore.getState().requestSwitchBranch("blocked-conflict");
@@ -494,7 +509,7 @@ describe("gitWorkflowStore", () => {
     });
 
     const gitStore = createWorkspaceGitStore();
-    await gitStore.getState().bindWorkspace("ws-commit");
+    await gitStore.getState().bindExecutionRoot(mainRoot("ws-commit"));
 
     const workflowTransport: GitWorkflowTransport = {
       listGitBranches: async () => ({
@@ -538,6 +553,7 @@ describe("gitWorkflowStore", () => {
     expect(failedOk).toBe(false);
     expect(receivedRequests[0]).toEqual({
       workspaceId: "ws-commit",
+      worktreePath: null,
       message: "feat: commit staged only\n\nBody details",
       includeUnstaged: false,
       paths: null,
@@ -557,6 +573,7 @@ describe("gitWorkflowStore", () => {
     expect(successOk).toBe(true);
     expect(receivedRequests[1]).toEqual({
       workspaceId: "ws-commit",
+      worktreePath: null,
       message: "feat: commit staged only\n\nBody details",
       includeUnstaged: true,
       paths: null,
@@ -594,7 +611,7 @@ describe("gitWorkflowStore", () => {
       },
     });
     const gitStore = createWorkspaceGitStore();
-    await gitStore.getState().bindWorkspace("ws-busy");
+    await gitStore.getState().bindExecutionRoot(mainRoot("ws-busy"));
 
     const workflowStore = createGitWorkflowStore(undefined, gitStore, {
       onErrorFeedback: (key) => errors.push(key),
@@ -625,6 +642,8 @@ describe("gitWorkflowStore", () => {
     // Switching active workspace resets open dialogs and drafts cleanly.
     workflowStore.getState().syncWorkspaceGitSnapshot({
       workspaceId: "ws-other",
+      worktreePath: null,
+      rootKey: buildExecutionRootKey("ws-other", null),
       revision: 1,
       currentBranch: "develop",
     });
@@ -727,7 +746,7 @@ describe("gitWorkflowStore", () => {
 
     const gitStore = createWorkspaceGitStore(gitTransport);
     const workflowStore = createGitWorkflowStore(workflowTransport, gitStore);
-    await gitStore.getState().bindWorkspace("ws-1");
+    await gitStore.getState().bindExecutionRoot(mainRoot("ws-1"));
 
     await workflowStore.getState().requestSwitchBranch("main");
     expect(workflowStore.getState().switchAssistStep).toBe("blocked");
@@ -796,7 +815,7 @@ describe("gitWorkflowStore", () => {
       },
     });
     const gitStore = createWorkspaceGitStore();
-    await gitStore.getState().bindWorkspace("ws-conflict");
+    await gitStore.getState().bindExecutionRoot(mainRoot("ws-conflict"));
     const workflowStore = createGitWorkflowStore(undefined, gitStore);
 
     workflowStore.getState().openCommitDialog();
@@ -806,7 +825,7 @@ describe("gitWorkflowStore", () => {
       "git.errorConflictsPresent",
     );
 
-    await gitStore.getState().bindWorkspace("ws-rebase");
+    await gitStore.getState().bindExecutionRoot(mainRoot("ws-rebase"));
     workflowStore.getState().openCommitDialog();
     workflowStore.getState().setCommitMessage("chore: during rebase");
     expect(await workflowStore.getState().submitCommit()).toBe(false);

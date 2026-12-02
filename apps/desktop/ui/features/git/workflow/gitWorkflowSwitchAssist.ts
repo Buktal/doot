@@ -29,7 +29,10 @@ export interface SwitchAssistSliceDeps {
   get: StoreApi<GitWorkflowStoreState>["getState"];
   transport: GitWorkflowTransport;
   gitStore: StoreApi<WorkspaceGitStoreState>;
-  activeWorkspaceId: () => string | null;
+  activeExecutionRoot: () => {
+    workspaceId: string;
+    worktreePath: string | null;
+  } | null;
   getWorkspaceGen: () => number;
   getCallbacks: () => GitWorkflowCallbacks;
 }
@@ -80,20 +83,21 @@ export function createSwitchAssistActions(deps: SwitchAssistSliceDeps) {
     get,
     transport,
     gitStore,
-    activeWorkspaceId,
+    activeExecutionRoot,
     getWorkspaceGen,
     getCallbacks,
   } = deps;
 
   // Executes a branch switch attempt during switch-assist (after commit or direct retry) and settles state.
   async function executeSwitchAssistRetry(
-    wsId: string,
+    root: { workspaceId: string; worktreePath: string | null },
     context: GitSwitchAssistContext,
     expectedWsGen: number,
   ): Promise<boolean> {
     try {
       const retryResult = await transport.switchGitBranch({
-        workspaceId: wsId,
+        workspaceId: root.workspaceId,
+        worktreePath: root.worktreePath,
         branchName: context.targetBranch,
       });
       if (getWorkspaceGen() !== expectedWsGen) return false;
@@ -196,10 +200,10 @@ export function createSwitchAssistActions(deps: SwitchAssistSliceDeps) {
 
     // Commits current changes (`includeUnstaged: true`) and automatically retries switching to the target branch.
     submitSwitchAssistCommit: async (): Promise<boolean> => {
-      const wsId = activeWorkspaceId();
+      const root = activeExecutionRoot();
       const state = get();
       const context = state.switchAssistContext;
-      if (!wsId || !context) return false;
+      if (!root || !context) return false;
 
       const gitState = gitStore.getState();
       const guard = evaluateCommitSubmitGuard({
@@ -226,7 +230,8 @@ export function createSwitchAssistActions(deps: SwitchAssistSliceDeps) {
 
       try {
         await transport.commitGitChanges({
-          workspaceId: wsId,
+          workspaceId: root.workspaceId,
+          worktreePath: root.worktreePath,
           message: state.switchAssistCommitDraft,
           includeUnstaged: true,
           paths: null,
@@ -257,15 +262,15 @@ export function createSwitchAssistActions(deps: SwitchAssistSliceDeps) {
       if (getWorkspaceGen() !== expectedWsGen) return false;
       getCallbacks().onMutationSettled?.();
 
-      return executeSwitchAssistRetry(wsId, context, expectedWsGen);
+      return executeSwitchAssistRetry(root, context, expectedWsGen);
     },
 
     // Directly retries switching to the target branch after a switch-assist commit already succeeded.
     retrySwitchAssistBranch: async (): Promise<boolean> => {
-      const wsId = activeWorkspaceId();
+      const root = activeExecutionRoot();
       const state = get();
       const context = state.switchAssistContext;
-      if (!wsId || !context || state.mutationPending) return false;
+      if (!root || !context || state.mutationPending) return false;
 
       if (gitStore.getState().isWriteLeaseBusy()) {
         set({
@@ -282,7 +287,7 @@ export function createSwitchAssistActions(deps: SwitchAssistSliceDeps) {
         switchAssistError: null,
       });
 
-      return executeSwitchAssistRetry(wsId, context, expectedWsGen);
+      return executeSwitchAssistRetry(root, context, expectedWsGen);
     },
   };
 }

@@ -13,6 +13,7 @@ import {
   type WorkspaceGitTransport,
 } from "@/features/git/workspaceGitStore";
 import { createWorkspaceWriteLeaseStore } from "@/features/git/writeLeaseStore";
+import { createExecutionRootTarget } from "@/lib/executionRoot";
 
 // Builds a minimal Git status snapshot fixture for sync controller tests.
 function makeSnapshot(
@@ -87,7 +88,10 @@ describe("createWorkspaceGitSyncController", () => {
     );
 
     const controller = createWorkspaceGitSyncController({
-      workspaceId: "ws-sync",
+      executionRoot: createExecutionRootTarget({
+        workspaceId: "ws-sync",
+        workspacePath: "/tmp/sync-repo",
+      }),
       gitStore,
       watchGit: async (wsId) => {
         watchedIds.push(wsId);
@@ -194,7 +198,7 @@ describe("createWorkspaceGitSyncController", () => {
     });
 
     const nullController = createWorkspaceGitSyncController({
-      workspaceId: null,
+      executionRoot: null,
       gitStore,
       watchGit: async (wsId) => {
         watchedIds.push(wsId);
@@ -225,7 +229,10 @@ describe("createWorkspaceGitSyncController", () => {
     let resolveWatch!: (dispose: () => void) => void;
     let lateDisposed = false;
     const raceController = createWorkspaceGitSyncController({
-      workspaceId: "ws-race",
+      executionRoot: createExecutionRootTarget({
+        workspaceId: "ws-race",
+        workspacePath: "/tmp/race",
+      }),
       gitStore,
       watchGit: async () => {},
       externalSources: {

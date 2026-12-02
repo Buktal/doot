@@ -5,17 +5,30 @@
 
 import { describe, expect, test } from "bun:test";
 import { createFileTreeRevealStore } from "@/features/workspace-pane/file-tree/fileTreeRevealStore";
+import { buildExecutionRootKey } from "@/lib/executionRoot";
 
 describe("fileTreeRevealStore", () => {
   test("queues reveals with monotonic nonces and guards clear against stale nonces", () => {
     const store = createFileTreeRevealStore();
+    const root1 = {
+      workspaceId: "ws-1",
+      worktreePath: null,
+      rootKey: buildExecutionRootKey("ws-1", null),
+    };
 
-    store.getState().requestReveal("", "src/a.ts");
+    store
+      .getState()
+      .requestReveal(
+        { workspaceId: "", worktreePath: null, rootKey: "" },
+        "src/a.ts",
+      );
     expect(store.getState().pendingReveal).toBeNull();
 
-    store.getState().requestReveal("ws-1", "src/a.ts");
+    store.getState().requestReveal(root1, "src/a.ts");
     expect(store.getState().pendingReveal).toEqual({
       workspaceId: "ws-1",
+      worktreePath: null,
+      rootKey: root1.rootKey,
       path: "src/a.ts",
       nonce: 1,
     });
@@ -28,9 +41,11 @@ describe("fileTreeRevealStore", () => {
     store.getState().clearPendingReveal(1);
     expect(store.getState().pendingReveal).toBeNull();
 
-    store.getState().requestReveal("ws-1", "src/b.ts");
+    store.getState().requestReveal(root1, "src/b.ts");
     expect(store.getState().pendingReveal).toEqual({
       workspaceId: "ws-1",
+      worktreePath: null,
+      rootKey: root1.rootKey,
       path: "src/b.ts",
       nonce: 2,
     });

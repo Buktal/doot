@@ -23,6 +23,7 @@ import {
   runSaveAndContinueBarrier,
 } from "@/features/shell/lifecycle/continuationBarrier";
 import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/file-editor/fileEditorStore";
+import { buildExecutionRootKey } from "@/lib/executionRoot";
 import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 
 // Builds a deterministic text preview fixture for barrier unit tests.
@@ -53,15 +54,17 @@ async function seedDirtyTab(
   workspaceName: string,
   relativePath: string,
   draft: string,
-): Promise<void> {
+): Promise<string> {
+  const rootKey = buildExecutionRootKey(workspaceId, null);
   await editorStore.getState().openFileTab({
     workspaceId,
     workspaceName,
     workspacePath: `/repo/${workspaceId}`,
     relativePath,
   });
-  editorStore.getState().enterEditMode(workspaceId, relativePath);
-  editorStore.getState().updateDraftContent(workspaceId, relativePath, draft);
+  editorStore.getState().enterEditMode(rootKey, relativePath);
+  editorStore.getState().updateDraftContent(rootKey, relativePath, draft);
+  return rootKey;
 }
 
 afterEach(() => {
@@ -188,8 +191,17 @@ describe("focusFailedSaveTab", () => {
       sidePaneTab: "changes",
     });
 
+    const root1 = buildExecutionRootKey("ws-1", null);
+    const root2 = buildExecutionRootKey("ws-2", null);
+
     focusFailedSaveTab(
-      { workspaceId: "ws-1", relativePath: "src/a.ts" },
+      {
+        workspaceId: "ws-1",
+        worktreePath: null,
+        rootKey: root1,
+        executionRootKey: "/repo/ws-1",
+        relativePath: "src/a.ts",
+      },
       {
         kind: "path_changed",
         result: {
@@ -208,7 +220,7 @@ describe("focusFailedSaveTab", () => {
     expect(useNavigationStore.getState().activeWorkspaceId).toBe("ws-1");
     expect(useLayoutStore.getState().sidePaneOpen).toBe(true);
     expect(useLayoutStore.getState().sidePaneTab).toBe("files");
-    expect(editorStore.getState().byWorkspace["ws-1"]?.activeTabPath).toBe(
+    expect(editorStore.getState().byRoot[root1]?.activeTabPath).toBe(
       "src/a.ts",
     );
     expect(useNoticeStore.getState().errorMessage).toBe(
@@ -217,7 +229,13 @@ describe("focusFailedSaveTab", () => {
 
     // Cross-workspace failure navigates via startNewTask to the offending workspace.
     focusFailedSaveTab(
-      { workspaceId: "ws-2", relativePath: "src/b.ts" },
+      {
+        workspaceId: "ws-2",
+        worktreePath: null,
+        rootKey: root2,
+        executionRootKey: "/repo/ws-2",
+        relativePath: "src/b.ts",
+      },
       {
         kind: "error",
         error: {
@@ -259,7 +277,13 @@ describe("runSaveAndContinueBarrier and runDiscardAndContinueBarrier", () => {
       },
     });
 
-    await seedDirtyTab(editorStore, "ws-1", "Alpha", "src/a.ts", "edit-a\n");
+    const root1 = await seedDirtyTab(
+      editorStore,
+      "ws-1",
+      "Alpha",
+      "src/a.ts",
+      "edit-a\n",
+    );
     await seedDirtyTab(editorStore, "ws-1", "Alpha", "src/b.ts", "edit-b\n");
     await seedDirtyTab(editorStore, "ws-2", "Beta", "README.md", "edit-r\n");
 
@@ -268,6 +292,9 @@ describe("runSaveAndContinueBarrier and runDiscardAndContinueBarrier", () => {
       scope: {
         kind: "single_tab",
         workspaceId: "ws-1",
+        worktreePath: null,
+        rootKey: root1,
+        executionRootKey: "/repo/ws-1",
         relativePath: "src/a.ts",
       },
       editorStore,
@@ -275,7 +302,7 @@ describe("runSaveAndContinueBarrier and runDiscardAndContinueBarrier", () => {
         synced.push(files);
       },
       onProceed: () => {
-        editorStore.getState().closeTab("ws-1", "src/a.ts");
+        editorStore.getState().closeTab(root1, "src/a.ts");
         return "closed-a";
       },
     });
@@ -297,7 +324,7 @@ describe("runSaveAndContinueBarrier and runDiscardAndContinueBarrier", () => {
     });
     expect(wsOutcome).toEqual({ status: "completed", value: "removed-ws-1" });
     expect(written).toEqual(["ws-1:src/a.ts", "ws-1:src/b.ts"]);
-    expect(editorStore.getState().byWorkspace["ws-1"]).toBeUndefined();
+    expect(editorStore.getState().byRoot[root1]).toBeUndefined();
 
     // 3. all saves ws-2 and runs continuation.
     const allOutcome = await runSaveAndContinueBarrier({
@@ -340,7 +367,7 @@ describe("runSaveAndContinueBarrier and runDiscardAndContinueBarrier", () => {
       }),
     });
 
-    await seedDirtyTab(
+    const root1 = await seedDirtyTab(
       editorStore,
       "ws-1",
       "Alpha",
@@ -352,6 +379,9 @@ describe("runSaveAndContinueBarrier and runDiscardAndContinueBarrier", () => {
       scope: {
         kind: "single_tab",
         workspaceId: "ws-1",
+        worktreePath: null,
+        rootKey: root1,
+        executionRootKey: "/repo/ws-1",
         relativePath: "src/conflict.ts",
       },
       editorStore,
@@ -366,8 +396,10 @@ describe("runSaveAndContinueBarrier and runDiscardAndContinueBarrier", () => {
 
     expect(outcome.status).toBe("aborted");
     if (outcome.status === "aborted") {
-      expect(outcome.failedTab).toEqual({
+      expect(outcome.failedTab).toMatchObject({
         workspaceId: "ws-1",
+        worktreePath: null,
+        rootKey: root1,
         relativePath: "src/conflict.ts",
       });
       expect(outcome.outcome.kind).toBe("conflict");

@@ -3,7 +3,6 @@
  * - `ShellWorkspaceBody`: routes between Settings, first-launch Onboarding, and the workspace stage + terminal drawer.
  * - `ShellHorizontalCanvas`: pairs the floating main sheet beside the sibling `WorkspaceSidePane`.
  */
-import type { Workspace } from "@pamu/contracts";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DiffWorkerPoolProvider } from "@/components/code-view";
@@ -27,6 +26,7 @@ import {
   WorkspaceFilesPane,
   WorkspaceSidePane,
 } from "@/features/workspace-pane";
+import type { ExecutionRootContext } from "@/lib/executionRoot";
 import { useLayoutStore, WORKSPACE_LAYOUT_CONSTRAINTS } from "@/state";
 
 export interface ShellWorkspaceBodyProps {
@@ -35,7 +35,7 @@ export interface ShellWorkspaceBodyProps {
   onboardingEngaged: boolean;
   showOnboarding: boolean;
   showTerminalDrawer: boolean;
-  activeWorkspace: Workspace | null;
+  activeExecutionRoot: ExecutionRootContext | null;
   stageContent: ReactNode;
 }
 
@@ -46,7 +46,7 @@ export function ShellWorkspaceBody({
   onboardingEngaged,
   showOnboarding,
   showTerminalDrawer,
-  activeWorkspace,
+  activeExecutionRoot,
   stageContent,
 }: ShellWorkspaceBodyProps) {
   const { t } = useTranslation();
@@ -127,7 +127,7 @@ export function ShellWorkspaceBody({
         className="flex min-h-0 min-w-0 flex-col"
       >
         <TerminalDrawer
-          workspace={activeWorkspace}
+          executionRoot={activeExecutionRoot}
           isResizing={isDraggingTerminalResize}
         />
       </ResizablePanel>
@@ -137,7 +137,7 @@ export function ShellWorkspaceBody({
 
 export interface ShellHorizontalCanvasProps {
   showRightSidePane: boolean;
-  activeWorkspace: Workspace | null;
+  activeExecutionRoot: ExecutionRootContext | null;
   gitStatusByPath: ReturnType<typeof useWorkspaceGitSync>["gitStatusByPath"];
   mainSheet: ReactNode;
 }
@@ -145,7 +145,7 @@ export interface ShellHorizontalCanvasProps {
 // Renders the floating main sheet optionally paired horizontally beside the sibling WorkspaceSidePane.
 export function ShellHorizontalCanvas({
   showRightSidePane,
-  activeWorkspace,
+  activeExecutionRoot,
   gitStatusByPath,
   mainSheet,
 }: ShellHorizontalCanvasProps) {
@@ -200,15 +200,17 @@ export function ShellHorizontalCanvas({
       >
         <DiffWorkerPoolProvider>
           <WorkspaceSidePane
-            workspace={activeWorkspace}
+            executionRoot={activeExecutionRoot}
             filesSlot={
               <WorkspaceFilesPane
-                workspace={activeWorkspace}
+                executionRoot={activeExecutionRoot}
                 gitStatusByPath={gitStatusByPath}
                 onRequestCloseTab={requestCloseFileTab}
               />
             }
-            changesSlot={<WorkspaceChangesPane workspace={activeWorkspace} />}
+            changesSlot={
+              <WorkspaceChangesPane executionRoot={activeExecutionRoot} />
+            }
           />
         </DiffWorkerPoolProvider>
       </ResizablePanel>

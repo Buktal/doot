@@ -10,7 +10,6 @@ import type {
   GitDiffResult,
   GitDiffScope,
   GitStatusSnapshot,
-  Workspace,
 } from "@pamu/contracts";
 import { type FileDiffMetadata, parseDiffFromFile } from "@pierre/diffs";
 import { hasCommandFailureCode } from "@/agent/errors";
@@ -25,9 +24,14 @@ import {
 } from "@/components/code-view/codeViewModel";
 import {
   type GitFileStatusKind,
-  normalizeComparableWorkspacePath,
   normalizeRelativePath,
-} from "@/features/workspaces";
+} from "@/features/workspaces/workspacePath";
+import {
+  type ExecutionRootTarget,
+  normalizeExecutionRootPathKey,
+  normalizeWorktreePath,
+  resolveThreadExecutionPath,
+} from "@/lib/executionRoot";
 
 /** Bounded LRU capacity for cached single-file Git diffs inside renderer memory. */
 export const MAX_CACHED_GIT_DIFFS = 48;
@@ -234,14 +238,14 @@ export function getGitChangeBadgeMeta(kind: GitChangeKind): GitChangeBadgeMeta {
   }
 }
 
-// Builds a deterministic cache key scoped to workspace, revision, diff scope, and file path.
+// Builds a deterministic cache key scoped to execution root, revision, diff scope, and file path.
 export function buildGitDiffCacheKey(params: {
-  workspaceId: string;
+  rootKey: string;
   revision: number;
   scope: GitDiffScope;
   path: string;
 }): string {
-  return `${params.workspaceId}:${params.revision}:${params.scope}:${params.path}`;
+  return `${params.rootKey}:${params.revision}:${params.scope}:${params.path}`;
 }
 
 // Builds a full-context FileDiffMetadata via `@pierre/diffs` when both before/after file contents are available.
@@ -366,22 +370,51 @@ export function classifyGitDiffView(
   };
 }
 
-// Checks whether any cached thread projection holds an active mutating turn for the target workspace.
-export function hasActiveMutatingTurnForWorkspace(
+// Checks whether any cached thread projection holds an active mutating turn targeting the exact execution root.
+export function hasActiveMutatingTurnForExecutionRoot(
   projections: Readonly<Record<string, ThreadProjection>>,
-  workspace: Workspace | null,
+  executionRoot: Pick<
+    ExecutionRootTarget,
+    "workspaceId" | "worktreePath" | "executionRootKey"
+  > | null,
 ): boolean {
-  if (!workspace) return false;
-  const targetPath = normalizeComparableWorkspacePath(workspace.path);
+  if (!executionRoot) return false;
+  const targetWorktree = normalizeWorktreePath(executionRoot.worktreePath);
+  const targetExecKey = executionRoot.executionRootKey.trim()
+    ? normalizeExecutionRootPathKey(executionRoot.executionRootKey)
+    : targetWorktree
+      ? normalizeExecutionRootPathKey(targetWorktree)
+      : "";
+
   for (const projection of Object.values(projections)) {
     const snapshot = projection.snapshot;
     if (!snapshot) continue;
     if (snapshot.thread.permissionMode === "read_only") continue;
-    const sameWorkspace =
-      snapshot.thread.workspaceId === workspace.id ||
-      normalizeComparableWorkspacePath(snapshot.thread.workspace) ===
-        targetPath;
-    if (!sameWorkspace) continue;
+
+    const threadWorktree = normalizeWorktreePath(snapshot.thread.worktreePath);
+    const threadExecKey = normalizeExecutionRootPathKey(
+      resolveThreadExecutionPath(snapshot.thread),
+    );
+
+    let sameExecutionRoot = false;
+    if (targetWorktree === null && threadWorktree === null) {
+      // Main-root turns match either by workspace ID or by physical main directory path.
+      sameExecutionRoot =
+        snapshot.thread.workspaceId === executionRoot.workspaceId ||
+        (Boolean(targetExecKey) && threadExecKey === targetExecKey);
+    } else if (targetWorktree !== null && threadWorktree !== null) {
+      // Worktree turns match strictly by normalized physical execution root path.
+      sameExecutionRoot =
+        (Boolean(targetExecKey) && threadExecKey === targetExecKey) ||
+        normalizeExecutionRootPathKey(threadWorktree) ===
+          normalizeExecutionRootPathKey(targetWorktree);
+    } else {
+      // Main-root vs worktree turns only collide if both resolve to the exact same physical path.
+      sameExecutionRoot =
+        Boolean(targetExecKey) && threadExecKey === targetExecKey;
+    }
+
+    if (!sameExecutionRoot) continue;
     if (hasActiveTurn(snapshot)) {
       return true;
     }

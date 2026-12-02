@@ -21,6 +21,10 @@ import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/file-e
 import { WorkspaceFileConflictBanner } from "@/features/workspace-pane/unsaved-guard/WorkspaceFileConflictBanner";
 import { WorkspaceFilePathChangedBanner } from "@/features/workspace-pane/unsaved-guard/WorkspaceFilePathChangedBanner";
 import i18n from "@/i18n";
+import {
+  deriveExecutionRootContext,
+  type ExecutionRootContext,
+} from "@/lib/executionRoot";
 
 // Shim Vite's `?worker` query import so Bun SSR tests can mount the real `<CodeView>` pipeline.
 mock.module("@pierre/diffs/worker/worker.js?worker", () => ({
@@ -46,6 +50,15 @@ const TEST_WORKSPACE: Workspace = {
   gitBranch: "main",
   lastOpenedAt: 1_700_000_000_000,
 };
+
+const TEST_EXECUTION_ROOT: ExecutionRootContext = (() => {
+  const derived = deriveExecutionRootContext({
+    workspace: TEST_WORKSPACE,
+    thread: null,
+  });
+  if (!derived) throw new Error("Expected derived execution root");
+  return derived;
+})();
 
 async function renderInLocale(
   locale: "zh-CN" | "en-US",
@@ -265,6 +278,7 @@ describe("Ticket #74 UI — conflict banner, inline CodeView diff, and path-chan
         throw new Error("unused");
       },
     };
+    const rootKey = TEST_EXECUTION_ROOT.rootKey;
     const store = createWorkspaceFileEditorStore(transport);
     await store.getState().openFileTab({
       workspaceId: TEST_WORKSPACE.id,
@@ -272,15 +286,15 @@ describe("Ticket #74 UI — conflict banner, inline CodeView diff, and path-chan
       workspacePath: TEST_WORKSPACE.path,
       relativePath: "src/app.ts",
     });
-    store.getState().enterEditMode(TEST_WORKSPACE.id, "src/app.ts");
+    store.getState().enterEditMode(rootKey, "src/app.ts");
     store
       .getState()
       .updateDraftContent(
-        TEST_WORKSPACE.id,
+        rootKey,
         "src/app.ts",
         "const mode = 'user';\nconst keep = true;\n",
       );
-    store.getState().applyExternalConflict(TEST_WORKSPACE.id, "src/app.ts", {
+    store.getState().applyExternalConflict(rootKey, "src/app.ts", {
       currentRevision: "rev-agent",
       currentByteLength: 40,
       currentModifiedUnixMs: 1_700_000_002_000,
@@ -291,18 +305,16 @@ describe("Ticket #74 UI — conflict banner, inline CodeView diff, and path-chan
         lineEnding: "lf",
       },
     });
-    store
-      .getState()
-      .setTabShowingConflictDiff(TEST_WORKSPACE.id, "src/app.ts", true);
+    store.getState().setTabShowingConflictDiff(rootKey, "src/app.ts", true);
 
     // Zustand v5 `renderToStaticMarkup` reads `getInitialState()`, so snapshot transitioned state for SSR assertions.
     const conflictSnapshotStore = createWorkspaceFileEditorStore(transport, {
-      byWorkspace: store.getState().byWorkspace,
+      byRoot: store.getState().byRoot,
     });
     const paneHtml = await renderInLocale(
       "zh-CN",
       createElement(WorkspaceFilePreviewPane, {
-        workspace: TEST_WORKSPACE,
+        executionRoot: TEST_EXECUTION_ROOT,
         editorStore: conflictSnapshotStore,
       }),
     );
@@ -312,16 +324,14 @@ describe("Ticket #74 UI — conflict banner, inline CodeView diff, and path-chan
     expect(paneHtml).toContain("pamu-code-view-surface");
 
     // Path-changed dirty state renders path-changed banner with Recreate + Discard inside the full pane.
-    store
-      .getState()
-      .applyExternalPathChange(TEST_WORKSPACE.id, "src/app.ts", "deleted");
+    store.getState().applyExternalPathChange(rootKey, "src/app.ts", "deleted");
     const pathChangedSnapshotStore = createWorkspaceFileEditorStore(transport, {
-      byWorkspace: store.getState().byWorkspace,
+      byRoot: store.getState().byRoot,
     });
     const pathChangedHtml = await renderInLocale(
       "zh-CN",
       createElement(WorkspaceFilePreviewPane, {
-        workspace: TEST_WORKSPACE,
+        executionRoot: TEST_EXECUTION_ROOT,
         editorStore: pathChangedSnapshotStore,
       }),
     );
@@ -331,14 +341,14 @@ describe("Ticket #74 UI — conflict banner, inline CodeView diff, and path-chan
     expect(pathChangedHtml).toContain("workspace-file-path-changed-discard");
 
     // Discarding edits on the deleted file transitions cleanly to read-only missing preview without Edit button.
-    store.getState().discardTabChanges(TEST_WORKSPACE.id, "src/app.ts");
+    store.getState().discardTabChanges(rootKey, "src/app.ts");
     const cleanAfterDiscardStore = createWorkspaceFileEditorStore(transport, {
-      byWorkspace: store.getState().byWorkspace,
+      byRoot: store.getState().byRoot,
     });
     const discardedHtml = await renderInLocale(
       "zh-CN",
       createElement(WorkspaceFilePreviewPane, {
-        workspace: TEST_WORKSPACE,
+        executionRoot: TEST_EXECUTION_ROOT,
         editorStore: cleanAfterDiscardStore,
       }),
     );
@@ -369,12 +379,12 @@ describe("Ticket #74 UI — conflict banner, inline CodeView diff, and path-chan
     });
     const overLimitSnapshotStore = createWorkspaceFileEditorStore(
       overLimitTransport,
-      { byWorkspace: overLimitStore.getState().byWorkspace },
+      { byRoot: overLimitStore.getState().byRoot },
     );
     const overLimitPaneHtml = await renderInLocale(
       "zh-CN",
       createElement(WorkspaceFilePreviewPane, {
-        workspace: TEST_WORKSPACE,
+        executionRoot: TEST_EXECUTION_ROOT,
         editorStore: overLimitSnapshotStore,
       }),
     );

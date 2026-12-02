@@ -37,6 +37,8 @@ export interface UseComposerAttachmentsOptions {
   providerId: string;
   capabilities?: ProviderCapabilities | null;
   workspacePath?: string | null;
+  workspaceId?: string | null;
+  worktreePath?: string | null;
   editorRef?: RefObject<ComposerEditorHandle | null>;
   /** Disables staging new attachments (e.g. while an active turn is streaming). */
   disabled?: boolean;
@@ -50,6 +52,8 @@ export function useComposerAttachments({
   providerId,
   capabilities: explicitCapabilities = null,
   workspacePath = null,
+  workspaceId = null,
+  worktreePath = null,
   editorRef,
   disabled = false,
   allowWorkspaceDrops,
@@ -122,6 +126,8 @@ export function useComposerAttachments({
     (payload: ComposerDropPayload) => {
       void routeComposerDrop(payload, {
         workspacePath,
+        workspaceId,
+        worktreePath,
         allowWorkspaceDrops: effectiveWorkspaceDrops,
         allowAttachmentDrops: !disabled,
         insertWorkspaceReference: editorRef
@@ -144,7 +150,9 @@ export function useComposerAttachments({
       enqueueLocalPaths,
       scopeKey,
       stageBrowserFiles,
+      workspaceId,
       workspacePath,
+      worktreePath,
     ],
   );
 

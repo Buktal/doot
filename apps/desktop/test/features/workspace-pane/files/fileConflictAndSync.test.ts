@@ -23,6 +23,20 @@ import {
   type WorkspaceFileEditorTransport,
 } from "@/features/workspace-pane/file-editor/fileEditorStore";
 import { createWorkspaceFileExternalSyncController } from "@/features/workspace-pane/unsaved-guard/fileExternalSync";
+import { buildExecutionRootKey } from "@/lib/executionRoot";
+
+function mainRootKey(workspaceId: string): string {
+  return buildExecutionRootKey(workspaceId, null);
+}
+
+function mainExecRoot(workspaceId: string) {
+  return {
+    workspaceId,
+    worktreePath: null,
+    rootKey: mainRootKey(workspaceId),
+    executionRootKey: `/repo/${workspaceId}`,
+  };
+}
 
 function makeTextPreview(
   relativePath: string,
@@ -83,6 +97,7 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
       },
     };
 
+    const root1 = mainRootKey("ws-1");
     const store = createWorkspaceFileEditorStore(transport);
     await store.getState().openFileTab({
       workspaceId: "ws-1",
@@ -92,10 +107,10 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
       workspaceId: "ws-1",
       relativePath: "src/clean-edit.ts",
     });
-    expect(store.getState().enterEditMode("ws-1", "src/clean-edit.ts").ok).toBe(
+    expect(store.getState().enterEditMode(root1, "src/clean-edit.ts").ok).toBe(
       true,
     );
-    setCodeMirrorBuffer("ws-1", "src/clean-edit.ts", {
+    setCodeMirrorBuffer(root1, "src/clean-edit.ts", {
       state: { fake: "stale-undo-state" },
       scroll: null,
       resetNonce: 0,
@@ -103,22 +118,21 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
 
     const observedLoading: boolean[] = [];
     const unsubscribe = store.subscribe((state) => {
-      for (const tab of state.byWorkspace["ws-1"]?.tabs ?? []) {
+      for (const tab of state.byRoot[root1]?.tabs ?? []) {
         observedLoading.push(tab.loading);
       }
     });
 
     // Unchanged disk revision must not bump editorResetNonce or clear buffer.
-    await store.getState().recheckWorkspaceTabsFromDisk("ws-1");
+    await store.getState().recheckExecutionRootTabsFromDisk(root1);
     expect(observedLoading.every((flag) => flag === false)).toBe(true);
     expect(
       store
         .getState()
-        .byWorkspace["ws-1"]?.tabs.find(
-          (t) => t.relativePath === "src/clean-edit.ts",
-        )?.editorResetNonce,
+        .byRoot[root1]?.tabs.find((t) => t.relativePath === "src/clean-edit.ts")
+        ?.editorResetNonce,
     ).toBe(0);
-    expect(getCodeMirrorBuffer("ws-1", "src/clean-edit.ts")).toBeDefined();
+    expect(getCodeMirrorBuffer(root1, "src/clean-edit.ts")).toBeDefined();
 
     // Update both files on disk and silently recheck.
     disk.set(
@@ -134,7 +148,7 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
       }),
     );
 
-    await store.getState().recheckWorkspaceTabsFromDisk("ws-1");
+    await store.getState().recheckExecutionRootTabsFromDisk(root1);
     unsubscribe();
 
     // Never flashed loading during silent reload.
@@ -142,7 +156,7 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
 
     const previewTab = store
       .getState()
-      .byWorkspace["ws-1"]?.tabs.find(
+      .byRoot[root1]?.tabs.find(
         (t) => t.relativePath === "src/clean-preview.ts",
       );
     expect(previewTab?.baseContent).toBe("const a = 2;\n");
@@ -151,15 +165,13 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
 
     const editTab = store
       .getState()
-      .byWorkspace["ws-1"]?.tabs.find(
-        (t) => t.relativePath === "src/clean-edit.ts",
-      );
+      .byRoot[root1]?.tabs.find((t) => t.relativePath === "src/clean-edit.ts");
     expect(editTab?.mode).toBe("edit");
     expect(editTab?.draftContent).toBe("const b = 2;\n");
     expect(editTab?.baseRevision).toBe("rev-b2");
     expect(editTab?.dirty).toBe(false);
     expect(editTab?.editorResetNonce).toBe(1);
-    expect(getCodeMirrorBuffer("ws-1", "src/clean-edit.ts")).toBeUndefined();
+    expect(getCodeMirrorBuffer(root1, "src/clean-edit.ts")).toBeUndefined();
 
     // If a clean edit file grows beyond 2 MiB on disk, it cleanly downgrades to read-only preview.
     disk.set(
@@ -169,12 +181,10 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
         revision: "rev-b3",
       }),
     );
-    await store.getState().recheckWorkspaceTabsFromDisk("ws-1");
+    await store.getState().recheckExecutionRootTabsFromDisk(root1);
     const downgraded = store
       .getState()
-      .byWorkspace["ws-1"]?.tabs.find(
-        (t) => t.relativePath === "src/clean-edit.ts",
-      );
+      .byRoot[root1]?.tabs.find((t) => t.relativePath === "src/clean-edit.ts");
     expect(downgraded?.mode).toBe("preview");
     expect(downgraded?.draftContent).toBeNull();
   });
@@ -230,27 +240,24 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
       },
     };
 
+    const rootKey = mainRootKey("ws-conflict");
     const store = createWorkspaceFileEditorStore(transport);
     await store.getState().openFileTab({
       workspaceId: "ws-conflict",
       relativePath: "src/shared.ts",
     });
-    store.getState().enterEditMode("ws-conflict", "src/shared.ts");
+    store.getState().enterEditMode(rootKey, "src/shared.ts");
     store
       .getState()
-      .updateDraftContent(
-        "ws-conflict",
-        "src/shared.ts",
-        "export const v = 100;\n",
-      );
+      .updateDraftContent(rootKey, "src/shared.ts", "export const v = 100;\n");
 
     // Path 1: External/Agent edit detected via silent recheck while user is editing.
     diskPreview = makeTextPreview("src/shared.ts", "export const v = 2;\n", {
       revision: "rev-agent-2",
     });
-    await store.getState().recheckWorkspaceTabsFromDisk("ws-conflict");
+    await store.getState().recheckExecutionRootTabsFromDisk(rootKey);
 
-    const afterRecheck = store.getState().byWorkspace["ws-conflict"]?.tabs[0];
+    const afterRecheck = store.getState().byRoot[rootKey]?.tabs[0];
     expect(afterRecheck?.dirty).toBe(true);
     expect(afterRecheck?.draftContent).toBe("export const v = 100;\n");
     expect(afterRecheck?.conflict?.currentRevision).toBe("rev-agent-2");
@@ -262,10 +269,8 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
     });
 
     // Resolution A: Adopt disk version discards local edits and adopts rev-agent-2.
-    await store
-      .getState()
-      .resolveConflictWithDisk("ws-conflict", "src/shared.ts");
-    const afterAdopt = store.getState().byWorkspace["ws-conflict"]?.tabs[0];
+    await store.getState().resolveConflictWithDisk(rootKey, "src/shared.ts");
+    const afterAdopt = store.getState().byRoot[rootKey]?.tabs[0];
     expect(afterAdopt?.dirty).toBe(false);
     expect(afterAdopt?.conflict).toBeNull();
     expect(afterAdopt?.baseRevision).toBe("rev-agent-2");
@@ -275,20 +280,16 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
     // Path 2: Edit again, then Agent updates disk right before explicit Save (CAS conflict).
     store
       .getState()
-      .updateDraftContent(
-        "ws-conflict",
-        "src/shared.ts",
-        "export const v = 300;\n",
-      );
+      .updateDraftContent(rootKey, "src/shared.ts", "export const v = 300;\n");
     diskPreview = makeTextPreview("src/shared.ts", "export const v = 3;\n", {
       revision: "rev-agent-3",
     });
 
     const saveAttempt = await store
       .getState()
-      .saveTab("ws-conflict", "src/shared.ts");
+      .saveTab(rootKey, "src/shared.ts");
     expect(saveAttempt.kind).toBe("conflict");
-    const afterCas = store.getState().byWorkspace["ws-conflict"]?.tabs[0];
+    const afterCas = store.getState().byRoot[rootKey]?.tabs[0];
     expect(afterCas?.dirty).toBe(true);
     expect(afterCas?.draftContent).toBe("export const v = 300;\n");
     expect(afterCas?.conflict?.currentRevision).toBe("rev-agent-3");
@@ -302,13 +303,13 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
     // Resolution B: Overwrite disk with my edits sends force: true and settles cleanly.
     const forced = await store
       .getState()
-      .overwriteConflictWithDraft("ws-conflict", "src/shared.ts");
+      .overwriteConflictWithDraft(rootKey, "src/shared.ts");
     expect(forced.kind).toBe("saved");
     const lastWriteRequest = writeRequests[writeRequests.length - 1];
     expect(lastWriteRequest?.force).toBe(true);
     expect(lastWriteRequest?.content).toBe("export const v = 300;\n");
 
-    const afterForce = store.getState().byWorkspace["ws-conflict"]?.tabs[0];
+    const afterForce = store.getState().byRoot[rootKey]?.tabs[0];
     expect(afterForce?.dirty).toBe(false);
     expect(afterForce?.conflict).toBeNull();
     expect(afterForce?.baseContent).toBe("export const v = 300;\n");
@@ -327,15 +328,16 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
       },
     };
 
+    const rootKey = mainRootKey("ws-bin");
     const store = createWorkspaceFileEditorStore(transport);
     await store.getState().openFileTab({
       workspaceId: "ws-bin",
       relativePath: "assets/data.txt",
     });
-    store.getState().enterEditMode("ws-bin", "assets/data.txt");
+    store.getState().enterEditMode(rootKey, "assets/data.txt");
     store
       .getState()
-      .updateDraftContent("ws-bin", "assets/data.txt", "hello edited\n");
+      .updateDraftContent(rootKey, "assets/data.txt", "hello edited\n");
 
     diskPreview = {
       kind: "binary",
@@ -345,14 +347,14 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
       mimeType: "application/octet-stream",
     };
 
-    await store.getState().recheckWorkspaceTabsFromDisk("ws-bin");
-    const conflicted = store.getState().byWorkspace["ws-bin"]?.tabs[0];
+    await store.getState().recheckExecutionRootTabsFromDisk(rootKey);
+    const conflicted = store.getState().byRoot[rootKey]?.tabs[0];
     expect(conflicted?.dirty).toBe(true);
     expect(conflicted?.draftContent).toBe("hello edited\n");
     expect(conflicted?.conflict?.diskContent).toEqual({ kind: "binary" });
 
-    await store.getState().resolveConflictWithDisk("ws-bin", "assets/data.txt");
-    const adopted = store.getState().byWorkspace["ws-bin"]?.tabs[0];
+    await store.getState().resolveConflictWithDisk(rootKey, "assets/data.txt");
+    const adopted = store.getState().byRoot[rootKey]?.tabs[0];
     expect(adopted?.dirty).toBe(false);
     expect(adopted?.conflict).toBeNull();
     expect(adopted?.mode).toBe("preview");
@@ -414,6 +416,7 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
       },
     };
 
+    const rootKey = mainRootKey("ws-path");
     const store = createWorkspaceFileEditorStore(transport);
     await store.getState().openFileTab({
       workspaceId: "ws-path",
@@ -423,28 +426,24 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
       workspaceId: "ws-path",
       relativePath: "src/dirty.ts",
     });
-    store.getState().enterEditMode("ws-path", "src/dirty.ts");
+    store.getState().enterEditMode(rootKey, "src/dirty.ts");
     store
       .getState()
-      .updateDraftContent("ws-path", "src/dirty.ts", "unsaved buffer\n");
+      .updateDraftContent(rootKey, "src/dirty.ts", "unsaved buffer\n");
 
     // External delete/move detected via recheck.
     diskState = "deleted";
-    await store.getState().recheckWorkspaceTabsFromDisk("ws-path");
+    await store.getState().recheckExecutionRootTabsFromDisk(rootKey);
 
     const cleanTab = store
       .getState()
-      .byWorkspace["ws-path"]?.tabs.find(
-        (t) => t.relativePath === "src/clean.ts",
-      );
+      .byRoot[rootKey]?.tabs.find((t) => t.relativePath === "src/clean.ts");
     expect(cleanTab?.missingOnDisk?.reason).toBe("deleted");
     expect(cleanTab?.mode).toBe("preview");
 
     const dirtyTab = store
       .getState()
-      .byWorkspace["ws-path"]?.tabs.find(
-        (t) => t.relativePath === "src/dirty.ts",
-      );
+      .byRoot[rootKey]?.tabs.find((t) => t.relativePath === "src/dirty.ts");
     expect(dirtyTab?.dirty).toBe(true);
     expect(dirtyTab?.draftContent).toBe("unsaved buffer\n");
     expect(dirtyTab?.missingOnDisk?.reason).toBe("deleted");
@@ -452,16 +451,14 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
     // Recreate file at original path (`allowCreateIfMissing: true`) restores clean state.
     const recreated = await store
       .getState()
-      .recreateMissingFileFromDraft("ws-path", "src/dirty.ts");
+      .recreateMissingFileFromDraft(rootKey, "src/dirty.ts");
     expect(recreated.kind).toBe("saved");
     expect(writeRequests[writeRequests.length - 1]?.allowCreateIfMissing).toBe(
       true,
     );
     const afterRecreate = store
       .getState()
-      .byWorkspace["ws-path"]?.tabs.find(
-        (t) => t.relativePath === "src/dirty.ts",
-      );
+      .byRoot[rootKey]?.tabs.find((t) => t.relativePath === "src/dirty.ts");
     expect(afterRecreate?.dirty).toBe(false);
     expect(afterRecreate?.missingOnDisk).toBeNull();
     expect(afterRecreate?.baseContent).toBe("unsaved buffer\n");
@@ -469,15 +466,13 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
     // Now edit again and replace original path with a directory.
     store
       .getState()
-      .updateDraftContent("ws-path", "src/dirty.ts", "cannot overwrite dir\n");
+      .updateDraftContent(rootKey, "src/dirty.ts", "cannot overwrite dir\n");
     diskState = "directory";
-    await store.getState().recheckWorkspaceTabsFromDisk("ws-path");
+    await store.getState().recheckExecutionRootTabsFromDisk(rootKey);
 
     const replacedTab = store
       .getState()
-      .byWorkspace["ws-path"]?.tabs.find(
-        (t) => t.relativePath === "src/dirty.ts",
-      );
+      .byRoot[rootKey]?.tabs.find((t) => t.relativePath === "src/dirty.ts");
     expect(replacedTab?.dirty).toBe(true);
     expect(replacedTab?.draftContent).toBe("cannot overwrite dir\n");
     expect(replacedTab?.missingOnDisk?.reason).toBe("replaced_by_directory");
@@ -486,17 +481,15 @@ describe("fileEditorStore — silent reload, concurrent conflict, and path-chang
     const writesBefore = writeRequests.length;
     const blockedRecreate = await store
       .getState()
-      .recreateMissingFileFromDraft("ws-path", "src/dirty.ts");
+      .recreateMissingFileFromDraft(rootKey, "src/dirty.ts");
     expect(blockedRecreate.kind).toBe("noop");
     expect(writeRequests.length).toBe(writesBefore);
 
     // Discarding edits clears dirty state and returns to read-only path-changed prompt.
-    store.getState().discardTabChanges("ws-path", "src/dirty.ts");
+    store.getState().discardTabChanges(rootKey, "src/dirty.ts");
     const afterDiscard = store
       .getState()
-      .byWorkspace["ws-path"]?.tabs.find(
-        (t) => t.relativePath === "src/dirty.ts",
-      );
+      .byRoot[rootKey]?.tabs.find((t) => t.relativePath === "src/dirty.ts");
     expect(afterDiscard?.dirty).toBe(false);
     expect(afterDiscard?.draftContent).toBeNull();
     expect(afterDiscard?.mode).toBe("preview");
@@ -537,6 +530,8 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
       },
     });
 
+    const syncRoot = mainExecRoot("ws-sync");
+    const rootKey = syncRoot.rootKey;
     await store.getState().openFileTab({
       workspaceId: "ws-sync",
       relativePath: "deep/collapsed/clean.ts",
@@ -545,10 +540,10 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
       workspaceId: "ws-sync",
       relativePath: "hidden/sub/dirty.ts",
     });
-    store.getState().enterEditMode("ws-sync", "hidden/sub/dirty.ts");
+    store.getState().enterEditMode(rootKey, "hidden/sub/dirty.ts");
     store
       .getState()
-      .updateDraftContent("ws-sync", "hidden/sub/dirty.ts", "my local edit\n");
+      .updateDraftContent(rootKey, "hidden/sub/dirty.ts", "my local edit\n");
 
     const watchedSnapshots: Array<{
       workspaceId: string | null;
@@ -566,13 +561,13 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     const loadingObserved: boolean[] = [];
 
     const unsubStore = store.subscribe((state) => {
-      for (const tab of state.byWorkspace["ws-sync"]?.tabs ?? []) {
+      for (const tab of state.byRoot[rootKey]?.tabs ?? []) {
         loadingObserved.push(tab.loading);
       }
     });
 
     const controller = createWorkspaceFileExternalSyncController({
-      workspaceId: "ws-sync",
+      executionRoot: syncRoot,
       editorStore: store,
       // Neither `deep/collapsed` nor `hidden/sub` is expanded in the tree!
       getExpandedDirs: () => new Set<string>(["src"]),
@@ -626,7 +621,7 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     expect(
       store
         .getState()
-        .byWorkspace["ws-sync"]?.tabs.find(
+        .byRoot[rootKey]?.tabs.find(
           (t) => t.relativePath === "deep/collapsed/clean.ts",
         )?.baseContent,
     ).toBe("v2-watcher\n");
@@ -644,7 +639,7 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     expect(
       store
         .getState()
-        .byWorkspace["ws-sync"]?.tabs.find(
+        .byRoot[rootKey]?.tabs.find(
           (t) => t.relativePath === "deep/collapsed/clean.ts",
         )?.baseContent,
     ).toBe("v3-focus\n");
@@ -668,14 +663,14 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     expect(
       store
         .getState()
-        .byWorkspace["ws-sync"]?.tabs.find(
+        .byRoot[rootKey]?.tabs.find(
           (t) => t.relativePath === "deep/collapsed/clean.ts",
         )?.baseContent,
     ).toBe("v4-turn\n");
 
     const dirtyTab = store
       .getState()
-      .byWorkspace["ws-sync"]?.tabs.find(
+      .byRoot[rootKey]?.tabs.find(
         (t) => t.relativePath === "hidden/sub/dirty.ts",
       );
     expect(dirtyTab?.dirty).toBe(true);
@@ -700,15 +695,16 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
       },
     });
 
+    const rootKey = mainRootKey("ws-discard-conflict");
     await store.getState().openFileTab({
       workspaceId: "ws-discard-conflict",
       relativePath: "src/conflicted.ts",
     });
-    store.getState().enterEditMode("ws-discard-conflict", "src/conflicted.ts");
+    store.getState().enterEditMode(rootKey, "src/conflicted.ts");
     store
       .getState()
       .updateDraftContent(
-        "ws-discard-conflict",
+        rootKey,
         "src/conflicted.ts",
         "const version = 999;\n",
       );
@@ -717,18 +713,14 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     diskPreview = makeTextPreview("src/conflicted.ts", "const version = 2;\n", {
       revision: "rev-2",
     });
-    await store.getState().recheckWorkspaceTabsFromDisk("ws-discard-conflict");
+    await store.getState().recheckExecutionRootTabsFromDisk(rootKey);
     expect(
-      store.getState().byWorkspace["ws-discard-conflict"]?.tabs[0]?.conflict
-        ?.currentRevision,
+      store.getState().byRoot[rootKey]?.tabs[0]?.conflict?.currentRevision,
     ).toBe("rev-2");
 
     // Discarding local edits MUST adopt version = 2 (rev-2), never stale version = 1.
-    await store
-      .getState()
-      .discardTabChanges("ws-discard-conflict", "src/conflicted.ts");
-    const afterTextDiscard =
-      store.getState().byWorkspace["ws-discard-conflict"]?.tabs[0];
+    await store.getState().discardTabChanges(rootKey, "src/conflicted.ts");
+    const afterTextDiscard = store.getState().byRoot[rootKey]?.tabs[0];
     expect(afterTextDiscard?.dirty).toBe(false);
     expect(afterTextDiscard?.conflict).toBeNull();
     expect(afterTextDiscard?.baseRevision).toBe("rev-2");
@@ -739,7 +731,7 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     store
       .getState()
       .updateDraftContent(
-        "ws-discard-conflict",
+        rootKey,
         "src/conflicted.ts",
         "const version = 1000;\n",
       );
@@ -750,17 +742,13 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
       extension: "ts",
       mimeType: "application/octet-stream",
     };
-    await store.getState().recheckWorkspaceTabsFromDisk("ws-discard-conflict");
+    await store.getState().recheckExecutionRootTabsFromDisk(rootKey);
     expect(
-      store.getState().byWorkspace["ws-discard-conflict"]?.tabs[0]?.conflict
-        ?.diskContent,
+      store.getState().byRoot[rootKey]?.tabs[0]?.conflict?.diskContent,
     ).toEqual({ kind: "binary" });
 
-    await store
-      .getState()
-      .discardTabChanges("ws-discard-conflict", "src/conflicted.ts");
-    const afterBinaryDiscard =
-      store.getState().byWorkspace["ws-discard-conflict"]?.tabs[0];
+    await store.getState().discardTabChanges(rootKey, "src/conflicted.ts");
+    const afterBinaryDiscard = store.getState().byRoot[rootKey]?.tabs[0];
     expect(afterBinaryDiscard?.dirty).toBe(false);
     expect(afterBinaryDiscard?.conflict).toBeNull();
     expect(afterBinaryDiscard?.mode).toBe("preview");
@@ -790,15 +778,18 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
       },
     });
 
+    const hiddenRoot = mainExecRoot("ws-hidden");
+    const rootKey = hiddenRoot.rootKey;
     await store.getState().openFileTab({
       workspaceId: "ws-hidden",
       workspaceName: "HiddenPane",
+      workspacePath: "/repo/ws-hidden",
       relativePath: "deep/dirty.ts",
     });
-    store.getState().enterEditMode("ws-hidden", "deep/dirty.ts");
+    store.getState().enterEditMode(rootKey, "deep/dirty.ts");
     store
       .getState()
-      .updateDraftContent("ws-hidden", "deep/dirty.ts", "local edit\n");
+      .updateDraftContent(rootKey, "deep/dirty.ts", "local edit\n");
 
     let treeMounted = true;
     const watchedSnapshots: Array<{
@@ -812,7 +803,7 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     } = { current: null };
 
     const controller = createWorkspaceFileExternalSyncController({
-      workspaceId: "ws-hidden",
+      executionRoot: hiddenRoot,
       editorStore: store,
       isTreeMounted: () => treeMounted,
       getExpandedDirs: () =>
@@ -859,10 +850,14 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     });
     await controller.flushPendingRechecks();
 
-    const summary = store.getState().getUnsavedFileSummaries("ws-hidden");
+    const summary = store
+      .getState()
+      .getUnsavedFileSummaries({ workspaceId: "ws-hidden" });
     expect(summary).toEqual([
       {
         workspaceId: "ws-hidden",
+        worktreePath: null,
+        executionRootKey: "/repo/ws-hidden",
         workspaceName: "HiddenPane",
         relativePath: "deep/dirty.ts",
         hasConflict: true,
@@ -871,7 +866,7 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     ]);
 
     // Closing the last open tab while Files pane is hidden releases all watches cleanly.
-    store.getState().closeTab("ws-hidden", "deep/dirty.ts");
+    store.getState().closeTab(rootKey, "deep/dirty.ts");
     await controller.syncWatchedDirs();
     expect(watchedSnapshots[watchedSnapshots.length - 1]).toEqual({
       workspaceId: null,

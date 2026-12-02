@@ -1,17 +1,20 @@
 /**
- * Shared host-boundary workspace path actions (copy relative/absolute path, reveal in OS file manager,
+ * Shared host-boundary execution-root path actions (copy relative/absolute path, reveal in OS file manager,
  * and open with OS default app) reused across Files explorer, Changes pane, and File Preview pane.
  */
 
-import type { Workspace } from "@pamu/contracts";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { openWorkspacePath, revealWorkspacePath } from "@/agent/shell";
+import type { ExecutionRootContext } from "@/lib/executionRoot";
 import { sanitizePreviewErrorMessage } from "./file-preview/filePreviewModel";
 import { joinWorkspaceAbsolutePath } from "./file-tree/fileTreeModel";
 
 export interface UseWorkspacePathActionsOptions {
-  workspace: Workspace | null;
+  executionRoot: Pick<
+    ExecutionRootContext,
+    "workspaceId" | "worktreePath" | "executionPath"
+  > | null;
   onNotice?: (message: string) => void;
   onError?: (message: string) => void;
 }
@@ -23,9 +26,9 @@ export interface WorkspacePathActions {
   openPathExternal: (relativePath: string | null) => void;
 }
 
-// Provides memoized clipboard and host-boundary OS open/reveal handlers for a bound workspace.
+// Provides memoized clipboard and host-boundary OS open/reveal handlers for a bound execution root.
 export function useWorkspacePathActions({
-  workspace,
+  executionRoot,
   onNotice,
   onError,
 }: UseWorkspacePathActionsOptions): WorkspacePathActions {
@@ -42,10 +45,10 @@ export function useWorkspacePathActions({
     [onError, onNotice, t],
   );
 
-  // Copies the native absolute path constructed from `baseRootOverride ?? workspace.path` to clipboard.
+  // Copies the native absolute path constructed from `baseRootOverride ?? executionRoot.executionPath` to clipboard.
   const copyAbsolutePath = useCallback(
     (relativePath: string, baseRootOverride?: string) => {
-      const baseRoot = baseRootOverride ?? workspace?.path;
+      const baseRoot = baseRootOverride ?? executionRoot?.executionPath;
       if (!baseRoot) return;
       const absolutePath = joinWorkspaceAbsolutePath(baseRoot, relativePath);
       void navigator.clipboard
@@ -53,35 +56,41 @@ export function useWorkspacePathActions({
         .then(() => onNotice?.(t("files.copiedAbsolutePath")))
         .catch(() => onError?.(t("files.copyFailed")));
     },
-    [onError, onNotice, t, workspace?.path],
+    [executionRoot?.executionPath, onError, onNotice, t],
   );
 
-  // Reveals a workspace-relative path in the OS file manager through the host path boundary.
+  // Reveals a relative path inside the bound execution root in the OS file manager through the host boundary.
   const revealPathInFileManager = useCallback(
     (relativePath: string | null) => {
-      if (!workspace || !relativePath) return;
+      if (!executionRoot || !relativePath) return;
       void revealWorkspacePath({
-        workspaceId: workspace.id,
+        workspaceId: executionRoot.workspaceId,
+        worktreePath: executionRoot.worktreePath,
         relativePath,
       }).catch((err) => {
-        onError?.(sanitizePreviewErrorMessage(err, workspace.path));
+        onError?.(
+          sanitizePreviewErrorMessage(err, executionRoot.executionPath),
+        );
       });
     },
-    [onError, workspace],
+    [executionRoot, onError],
   );
 
-  // Opens a workspace-relative path with the OS default application through the host path boundary.
+  // Opens a relative path inside the bound execution root with the OS default app through the host boundary.
   const openPathExternal = useCallback(
     (relativePath: string | null) => {
-      if (!workspace || !relativePath) return;
+      if (!executionRoot || !relativePath) return;
       void openWorkspacePath({
-        workspaceId: workspace.id,
+        workspaceId: executionRoot.workspaceId,
+        worktreePath: executionRoot.worktreePath,
         relativePath,
       }).catch((err) => {
-        onError?.(sanitizePreviewErrorMessage(err, workspace.path));
+        onError?.(
+          sanitizePreviewErrorMessage(err, executionRoot.executionPath),
+        );
       });
     },
-    [onError, workspace],
+    [executionRoot, onError],
   );
 
   return {

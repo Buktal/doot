@@ -5,7 +5,7 @@
  * dynamically imported CodeMirror 6 editing surface.
  */
 
-import type { HostPlatform, Workspace } from "@pamu/contracts";
+import type { HostPlatform } from "@pamu/contracts";
 import { FileCode2 } from "lucide-react";
 import {
   lazy,
@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import type { StoreApi, UseBoundStore } from "zustand";
 import { EmptyState } from "@/components/EmptyState";
 import { Spinner } from "@/components/ui/spinner";
+import type { ExecutionRootContext } from "@/lib/executionRoot";
 import { matchAppShortcut } from "@/lib/shortcuts";
 import { useSettingsStore } from "@/state";
 import {
@@ -27,7 +28,7 @@ import {
   type WorkspaceFileTabState,
 } from "../file-editor/fileEditorModel";
 import {
-  getWorkspaceFileEditorSlice,
+  getExecutionRootFileEditorSlice,
   useWorkspaceFileEditorStore,
   type WorkspaceFileEditorStoreState,
 } from "../file-editor/fileEditorStore";
@@ -55,10 +56,10 @@ const LazyCodeMirrorEditor = lazy(
 );
 
 export interface WorkspaceFilePreviewPaneProps {
-  workspace: Workspace;
+  executionRoot: ExecutionRootContext;
   editorStore?: UseBoundStore<StoreApi<WorkspaceFileEditorStoreState>>;
   /** Optional interception hook before closing an open (possibly dirty) file tab. */
-  onRequestCloseTab?: (workspaceId: string, relativePath: string) => void;
+  onRequestCloseTab?: (rootKey: string, relativePath: string) => void;
   onNotice?: (message: string) => void;
   onError?: (message: string) => void;
 }
@@ -177,7 +178,7 @@ function ActiveFileStatusBanners({
 
 // Routes the active tab body between inline conflict diff, lazy CodeMirror 6 editor, and read-only preview.
 function ActiveFilePreviewContent({
-  workspaceId,
+  rootKey,
   activePath,
   fileName,
   activeTab,
@@ -194,7 +195,7 @@ function ActiveFilePreviewContent({
   onRetryMissing,
   onCloseTab,
 }: {
-  workspaceId: string;
+  rootKey: string;
   activePath: string;
   fileName: string;
   activeTab: WorkspaceFileTabState;
@@ -251,7 +252,7 @@ function ActiveFilePreviewContent({
           }
         >
           <LazyCodeMirrorEditor
-            workspaceId={workspaceId}
+            rootKey={rootKey}
             relativePath={activePath}
             fileName={fileName}
             value={activeTab.draftContent}
@@ -287,18 +288,18 @@ function ActiveFilePreviewContent({
 
 // Encapsulates active-tab save, conflict resolution, copy, close, and keyboard handlers for `WorkspaceFilePreviewPane`.
 function useFilePreviewPaneHandlers(params: {
-  workspace: Workspace;
+  executionRoot: ExecutionRootContext;
   editorStore: UseBoundStore<StoreApi<WorkspaceFileEditorStoreState>>;
   activePath: string | null;
   activeMode: WorkspaceFileTabState["mode"] | null;
   classified: ClassifiedFilePreview | null;
   platform: HostPlatform;
-  onRequestCloseTab?: (workspaceId: string, relativePath: string) => void;
+  onRequestCloseTab?: (rootKey: string, relativePath: string) => void;
   onNotice?: (message: string) => void;
   onError?: (message: string) => void;
 }) {
   const {
-    workspace,
+    executionRoot,
     editorStore,
     activePath,
     activeMode,
@@ -308,47 +309,48 @@ function useFilePreviewPaneHandlers(params: {
     onNotice,
     onError,
   } = params;
+  const { rootKey } = executionRoot;
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
-  const pathActions = useWorkspacePathActions({ workspace, onNotice, onError });
+  const pathActions = useWorkspacePathActions({
+    executionRoot,
+    onNotice,
+    onError,
+  });
 
   const handleSaveActive = useCallback(async () => {
     if (!activePath) return;
-    const outcome = await editorStore
-      .getState()
-      .saveTab(workspace.id, activePath);
+    const outcome = await editorStore.getState().saveTab(rootKey, activePath);
     if (outcome.kind === "saved") {
       onNotice?.(t("files.savedNotice", { path: activePath }));
     }
-  }, [activePath, editorStore, onNotice, t, workspace.id]);
+  }, [activePath, editorStore, onNotice, rootKey, t]);
 
   const handleAdoptDiskActive = useCallback(async () => {
     if (!activePath) return;
-    await editorStore
-      .getState()
-      .resolveConflictWithDisk(workspace.id, activePath);
+    await editorStore.getState().resolveConflictWithDisk(rootKey, activePath);
     onNotice?.(t("files.conflictAdoptedNotice", { path: activePath }));
-  }, [activePath, editorStore, onNotice, t, workspace.id]);
+  }, [activePath, editorStore, onNotice, rootKey, t]);
 
   const handleOverwriteDiskActive = useCallback(async () => {
     if (!activePath) return;
     const outcome = await editorStore
       .getState()
-      .overwriteConflictWithDraft(workspace.id, activePath);
+      .overwriteConflictWithDraft(rootKey, activePath);
     if (outcome.kind === "saved") {
       onNotice?.(t("files.conflictOverwrittenNotice", { path: activePath }));
     }
-  }, [activePath, editorStore, onNotice, t, workspace.id]);
+  }, [activePath, editorStore, onNotice, rootKey, t]);
 
   const handleRecreateMissingActive = useCallback(async () => {
     if (!activePath) return;
     const outcome = await editorStore
       .getState()
-      .recreateMissingFileFromDraft(workspace.id, activePath);
+      .recreateMissingFileFromDraft(rootKey, activePath);
     if (outcome.kind === "saved") {
       onNotice?.(t("files.savedNotice", { path: activePath }));
     }
-  }, [activePath, editorStore, onNotice, t, workspace.id]);
+  }, [activePath, editorStore, onNotice, rootKey, t]);
 
   const handlePaneKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLElement>) => {
@@ -365,12 +367,12 @@ function useFilePreviewPaneHandlers(params: {
   const handleCloseTab = useCallback(
     (relativePath: string) => {
       if (onRequestCloseTab) {
-        onRequestCloseTab(workspace.id, relativePath);
+        onRequestCloseTab(rootKey, relativePath);
         return;
       }
-      editorStore.getState().closeTab(workspace.id, relativePath);
+      editorStore.getState().closeTab(rootKey, relativePath);
     },
-    [editorStore, onRequestCloseTab, workspace.id],
+    [editorStore, onRequestCloseTab, rootKey],
   );
 
   const handleCopyContent = useCallback(async () => {
@@ -412,9 +414,9 @@ function useFilePreviewPaneHandlers(params: {
   };
 }
 
-// Renders the multi-tab file preview & lazy CodeMirror 6 editor workbench pane for one workspace.
+// Renders the multi-tab file preview & lazy CodeMirror 6 editor workbench pane for one execution root.
 export function WorkspaceFilePreviewPane({
-  workspace,
+  executionRoot,
   editorStore = useWorkspaceFileEditorStore,
   onRequestCloseTab,
   onNotice,
@@ -423,13 +425,14 @@ export function WorkspaceFilePreviewPane({
   const { t } = useTranslation();
   const platform = useSettingsStore((state) => state.hostInfo.platform);
   const fileTreeCollapsed = editorStore((state) => state.fileTreeCollapsed);
-  const byWorkspace = editorStore((state) => state.byWorkspace);
+  const byRoot = editorStore((state) => state.byRoot);
   const [imageDimensions, setImageDimensions] = useState<{
     width: number;
     height: number;
   } | null>(null);
 
-  const slice = getWorkspaceFileEditorSlice(byWorkspace, workspace.id);
+  const { rootKey } = executionRoot;
+  const slice = getExecutionRootFileEditorSlice(byRoot, rootKey);
   const activeTab: WorkspaceFileTabState | null =
     slice.tabs.find((tab) => tab.relativePath === slice.activeTabPath) ??
     slice.tabs[0] ??
@@ -440,7 +443,7 @@ export function WorkspaceFilePreviewPane({
   // biome-ignore lint/correctness/useExhaustiveDependencies: activePath intentionally clears stale image dimensions.
   useEffect(() => {
     setImageDimensions(null);
-  }, [activePath]);
+  }, [activePath, rootKey]);
 
   const classified = useMemo(
     () =>
@@ -463,7 +466,7 @@ export function WorkspaceFilePreviewPane({
   );
 
   const handlers = useFilePreviewPaneHandlers({
-    workspace,
+    executionRoot,
     editorStore,
     activePath,
     activeMode: activeTab?.mode ?? null,
@@ -478,7 +481,7 @@ export function WorkspaceFilePreviewPane({
   const limitNoticeBanner = slice.notice ? (
     <WorkspaceFileLimitNoticeBanner
       notice={slice.notice}
-      onDismiss={() => actions.dismissNotice(workspace.id)}
+      onDismiss={() => actions.dismissNotice(rootKey)}
     />
   ) : null;
 
@@ -517,7 +520,7 @@ export function WorkspaceFilePreviewPane({
       <WorkspaceFileTabBar
         tabs={slice.tabs}
         activeTabPath={activePath}
-        onSelectTab={(path) => actions.selectTab(workspace.id, path)}
+        onSelectTab={(path) => actions.selectTab(rootKey, path)}
         onCloseTab={handlers.handleCloseTab}
       />
 
@@ -542,20 +545,18 @@ export function WorkspaceFilePreviewPane({
         copied={handlers.copied}
         platform={platform}
         onViewModeChange={(mode) =>
-          actions.setTabViewMode(workspace.id, activePath, mode)
+          actions.setTabViewMode(rootKey, activePath, mode)
         }
         onEnterEdit={() => {
-          actions.enterEditMode(workspace.id, activePath);
+          actions.enterEditMode(rootKey, activePath);
         }}
         onSave={() => void handlers.handleSaveActive()}
-        onDiscard={() =>
-          void actions.discardTabChanges(workspace.id, activePath)
-        }
+        onDiscard={() => void actions.discardTabChanges(rootKey, activePath)}
         onExitEdit={() => {
-          actions.exitEditMode(workspace.id, activePath);
+          actions.exitEditMode(rootKey, activePath);
         }}
         onToggleWrapLines={() =>
-          actions.toggleTabWrapLines(workspace.id, activePath)
+          actions.toggleTabWrapLines(rootKey, activePath)
         }
         onCopyContent={() => void handlers.handleCopyContent()}
         onRevealInFileManager={handlers.handleRevealInFileManager}
@@ -567,12 +568,10 @@ export function WorkspaceFilePreviewPane({
       <ActiveFileStatusBanners
         activeTab={activeTab}
         onRetrySave={() => void handlers.handleSaveActive()}
-        onDismissSaveError={() =>
-          actions.dismissSaveError(workspace.id, activePath)
-        }
+        onDismissSaveError={() => actions.dismissSaveError(rootKey, activePath)}
         onToggleConflictDiff={() =>
           actions.setTabShowingConflictDiff(
-            workspace.id,
+            rootKey,
             activePath,
             activeTab.editState.kind === "conflict"
               ? !activeTab.editState.conflict.showingDiff
@@ -582,13 +581,11 @@ export function WorkspaceFilePreviewPane({
         onAdoptDisk={() => void handlers.handleAdoptDiskActive()}
         onOverwriteDisk={() => void handlers.handleOverwriteDiskActive()}
         onRecreateMissing={() => void handlers.handleRecreateMissingActive()}
-        onDiscard={() =>
-          void actions.discardTabChanges(workspace.id, activePath)
-        }
+        onDiscard={() => void actions.discardTabChanges(rootKey, activePath)}
       />
 
       <ActiveFilePreviewContent
-        workspaceId={workspace.id}
+        rootKey={rootKey}
         activePath={activePath}
         fileName={fileName}
         activeTab={activeTab}
@@ -598,16 +595,16 @@ export function WorkspaceFilePreviewPane({
         imageDimensions={imageDimensions}
         onImageDimensionsChange={setImageDimensions}
         onCloseConflictDiff={() =>
-          actions.setTabShowingConflictDiff(workspace.id, activePath, false)
+          actions.setTabShowingConflictDiff(rootKey, activePath, false)
         }
         onDraftChange={(nextValue) =>
-          actions.updateDraftContent(workspace.id, activePath, nextValue)
+          actions.updateDraftContent(rootKey, activePath, nextValue)
         }
         onSave={() => void handlers.handleSaveActive()}
         onRevealInFileManager={handlers.handleRevealInFileManager}
         onOpenExternal={handlers.handleOpenExternal}
         onRetryMissing={() =>
-          void actions.refreshTabFromDisk(workspace.id, activePath, {
+          void actions.refreshTabFromDisk(rootKey, activePath, {
             silent: false,
           })
         }

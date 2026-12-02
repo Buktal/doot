@@ -26,6 +26,7 @@ import {
   TerminalViewportController,
   type XtermLike,
 } from "@/features/terminal/terminalViewportController";
+import { deriveExecutionRootContext } from "@/lib/executionRoot";
 import {
   createCommandFailure,
   createEventChannel,
@@ -42,6 +43,15 @@ const SAMPLE_WORKSPACE: Workspace = {
   gitBranch: "main",
   lastOpenedAt: 1_700_000_000_000,
 };
+
+const SAMPLE_ROOT = (() => {
+  const ctx = deriveExecutionRootContext({
+    workspace: SAMPLE_WORKSPACE,
+    thread: null,
+  });
+  if (!ctx) throw new Error("Expected execution root for sample workspace");
+  return ctx;
+})();
 
 // Builds a minimal TerminalSessionInfo fixture for static markup verification.
 function makeSession(
@@ -108,7 +118,7 @@ describe("TitleBar & TerminalDrawer rendered states", () => {
 
   test("renders empty-workspace state when no workspace is selected", () => {
     const html = renderMarkup(
-      createElement(TerminalDrawer, { workspace: null }),
+      createElement(TerminalDrawer, { executionRoot: null }),
     );
     expect(html).toContain('data-testid="terminal-drawer"');
     expect(html).toContain('data-testid="terminal-empty-workspace"');
@@ -124,8 +134,8 @@ describe("TitleBar & TerminalDrawer rendered states", () => {
     );
     const store = createTerminalStore(undefined, {
       drawerOpen: true,
-      byWorkspace: {
-        [SAMPLE_WORKSPACE.id]: {
+      byRoot: {
+        [SAMPLE_ROOT.rootKey]: {
           tabs,
           activeTerminalId: "term-2",
           creating: false,
@@ -140,7 +150,7 @@ describe("TitleBar & TerminalDrawer rendered states", () => {
 
     const html = renderMarkup(
       createElement(TerminalDrawer, {
-        workspace: SAMPLE_WORKSPACE,
+        executionRoot: SAMPLE_ROOT,
         terminalStore: store,
       }),
     );
@@ -156,8 +166,8 @@ describe("TitleBar & TerminalDrawer rendered states", () => {
   test("renders exited status with exact exitCode, Restart/Clear/Close controls, and preserves viewport host", () => {
     const store = createTerminalStore(undefined, {
       drawerOpen: true,
-      byWorkspace: {
-        [SAMPLE_WORKSPACE.id]: {
+      byRoot: {
+        [SAMPLE_ROOT.rootKey]: {
           tabs: [
             makeSession({
               terminalId: "term-exited",
@@ -176,7 +186,7 @@ describe("TitleBar & TerminalDrawer rendered states", () => {
 
     const html = renderMarkup(
       createElement(TerminalDrawer, {
-        workspace: SAMPLE_WORKSPACE,
+        executionRoot: SAMPLE_ROOT,
         terminalStore: store,
       }),
     );
@@ -192,8 +202,8 @@ describe("TitleBar & TerminalDrawer rendered states", () => {
   test("renders start-failure creation error with actionable message and retry entry", () => {
     const store = createTerminalStore(undefined, {
       drawerOpen: true,
-      byWorkspace: {
-        [SAMPLE_WORKSPACE.id]: {
+      byRoot: {
+        [SAMPLE_ROOT.rootKey]: {
           tabs: [],
           activeTerminalId: null,
           creating: false,
@@ -205,7 +215,7 @@ describe("TitleBar & TerminalDrawer rendered states", () => {
 
     const html = renderMarkup(
       createElement(TerminalDrawer, {
-        workspace: SAMPLE_WORKSPACE,
+        executionRoot: SAMPLE_ROOT,
         terminalStore: store,
       }),
     );
@@ -217,8 +227,8 @@ describe("TitleBar & TerminalDrawer rendered states", () => {
   test("renders write-too-large notice, retryable create-error notice with existing tabs, and non-nested accessible tab buttons", () => {
     const store = createTerminalStore(undefined, {
       drawerOpen: true,
-      byWorkspace: {
-        [SAMPLE_WORKSPACE.id]: {
+      byRoot: {
+        [SAMPLE_ROOT.rootKey]: {
           tabs: [makeSession({ terminalId: "term-1", label: "Pamu" })],
           activeTerminalId: "term-1",
           creating: false,
@@ -233,7 +243,7 @@ describe("TitleBar & TerminalDrawer rendered states", () => {
 
     const writeTooLargeHtml = renderMarkup(
       createElement(TerminalDrawer, {
-        workspace: SAMPLE_WORKSPACE,
+        executionRoot: SAMPLE_ROOT,
         terminalStore: store,
       }),
     );
@@ -248,8 +258,8 @@ describe("TitleBar & TerminalDrawer rendered states", () => {
 
     const retryableStore = createTerminalStore(undefined, {
       drawerOpen: true,
-      byWorkspace: {
-        [SAMPLE_WORKSPACE.id]: {
+      byRoot: {
+        [SAMPLE_ROOT.rootKey]: {
           tabs: [makeSession({ terminalId: "term-1", label: "Pamu" })],
           activeTerminalId: "term-1",
           creating: false,
@@ -265,7 +275,7 @@ describe("TitleBar & TerminalDrawer rendered states", () => {
 
     const retryableHtml = renderMarkup(
       createElement(TerminalDrawer, {
-        workspace: SAMPLE_WORKSPACE,
+        executionRoot: SAMPLE_ROOT,
         terminalStore: retryableStore,
       }),
     );
@@ -353,11 +363,9 @@ describe("scripted transport end-to-end terminal store + viewport controller flo
       },
     });
 
-    await useTerminalStore
-      .getState()
-      .openDrawerForWorkspace({ id: SAMPLE_WORKSPACE.id, name: "Pamu" });
+    await useTerminalStore.getState().openDrawerForRoot(SAMPLE_ROOT);
 
-    const slice = useTerminalStore.getState().byWorkspace[SAMPLE_WORKSPACE.id];
+    const slice = useTerminalStore.getState().byRoot[SAMPLE_ROOT.rootKey];
     expect(slice?.tabs).toHaveLength(1);
     const terminalId = slice?.tabs[0]?.terminalId;
     if (!terminalId) throw new Error("Expected terminalId");
@@ -387,7 +395,7 @@ describe("scripted transport end-to-end terminal store + viewport controller flo
       onClosed: (closedId) =>
         useTerminalStore
           .getState()
-          .handleSessionClosed(SAMPLE_WORKSPACE.id, closedId),
+          .handleSessionClosed(SAMPLE_ROOT.rootKey, closedId),
     });
 
     await controller.attach(terminalId);
@@ -427,26 +435,25 @@ describe("scripted transport end-to-end terminal store + viewport controller flo
       });
     }
     expect(
-      useTerminalStore.getState().byWorkspace[SAMPLE_WORKSPACE.id]?.tabs[0]
-        ?.status,
+      useTerminalStore.getState().byRoot[SAMPLE_ROOT.rootKey]?.tabs[0]?.status,
     ).toBe("exited");
     expect(
-      useTerminalStore.getState().byWorkspace[SAMPLE_WORKSPACE.id]?.tabs[0]
+      useTerminalStore.getState().byRoot[SAMPLE_ROOT.rootKey]?.tabs[0]
         ?.exitCode,
     ).toBe(137);
 
     // Restart transitions back to running in place.
     const restarted = await useTerminalStore
       .getState()
-      .restartSession(SAMPLE_WORKSPACE.id, terminalId);
+      .restartSession(SAMPLE_ROOT.rootKey, terminalId);
     expect(restarted?.status).toBe("running");
     expect(restarted?.exitCode).toBeNull();
 
     // Closing the last tab terminates PTY and collapses the drawer.
-    await useTerminalStore.getState().closeTab(SAMPLE_WORKSPACE.id, terminalId);
+    await useTerminalStore.getState().closeTab(SAMPLE_ROOT.rootKey, terminalId);
     expect(useTerminalStore.getState().drawerOpen).toBe(false);
     expect(
-      useTerminalStore.getState().byWorkspace[SAMPLE_WORKSPACE.id]?.tabs,
+      useTerminalStore.getState().byRoot[SAMPLE_ROOT.rootKey]?.tabs,
     ).toHaveLength(0);
 
     controller.dispose();

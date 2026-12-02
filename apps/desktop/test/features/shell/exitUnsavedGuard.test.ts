@@ -28,6 +28,7 @@ import { useLifecycleStore } from "@/features/shell/lifecycle/lifecycleStore";
 import { createWorkspaceFileEditorStore } from "@/features/workspace-pane/file-editor/fileEditorStore";
 import { createUnsavedBuffersHostSync } from "@/features/workspace-pane/unsaved-guard/unsavedBuffersSync";
 import i18n from "@/i18n";
+import { buildExecutionRootKey } from "@/lib/executionRoot";
 import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 import {
   createEventChannel,
@@ -63,15 +64,17 @@ async function seedDirtyFile(
   workspaceName: string,
   relativePath: string,
   draft: string,
-) {
+): Promise<string> {
+  const rootKey = buildExecutionRootKey(workspaceId, null);
   await editorStore.getState().openFileTab({
     workspaceId,
     workspaceName,
     workspacePath: `/repo/${workspaceId}`,
     relativePath,
   });
-  editorStore.getState().enterEditMode(workspaceId, relativePath);
-  editorStore.getState().updateDraftContent(workspaceId, relativePath, draft);
+  editorStore.getState().enterEditMode(rootKey, relativePath);
+  editorStore.getState().updateDraftContent(rootKey, relativePath, draft);
+  return rootKey;
 }
 
 // Renders a React element under I18nextProvider and Dialog root in the target locale.
@@ -201,7 +204,11 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
     });
     editorStore
       .getState()
-      .updateDraftContent("ws-1", "src/a.ts", "dirty-again\n");
+      .updateDraftContent(
+        buildExecutionRootKey("ws-1", null),
+        "src/a.ts",
+        "dirty-again\n",
+      );
     useLifecycleStore.getState().openExitPrompt({
       shuttingDown: false,
       activeTurns: [],
@@ -306,8 +313,10 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
 
     expect(outcome.ok).toBe(false);
     if (!outcome.ok && outcome.aborted) {
-      expect(outcome.failedTab).toEqual({
+      expect(outcome.failedTab).toMatchObject({
         workspaceId: "ws-2",
+        worktreePath: null,
+        rootKey: buildExecutionRootKey("ws-2", null),
         relativePath: "src/conflict.ts",
       });
       expect(outcome.outcome.kind).toBe("conflict");
@@ -322,9 +331,10 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
     expect(useNavigationStore.getState().activeThreadId).toBeNull();
     expect(useLayoutStore.getState().sidePaneOpen).toBe(true);
     expect(useLayoutStore.getState().sidePaneTab).toBe("files");
-    expect(editorStore.getState().byWorkspace["ws-2"]?.activeTabPath).toBe(
-      "src/conflict.ts",
-    );
+    expect(
+      editorStore.getState().byRoot[buildExecutionRootKey("ws-2", null)]
+        ?.activeTabPath,
+    ).toBe("src/conflict.ts");
     expect(useNoticeStore.getState().errorMessage).toContain("src/conflict.ts");
   });
 
@@ -397,9 +407,10 @@ describe("useLifecycleStore unsaved-buffer exit barrier", () => {
       expect(useLifecycleStore.getState().exitSettling).toBe(false);
       expect(useLayoutStore.getState().sidePaneOpen).toBe(true);
       expect(useLayoutStore.getState().sidePaneTab).toBe("files");
-      expect(editorStore.getState().byWorkspace["ws-1"]?.activeTabPath).toBe(
-        "src/gone.ts",
-      );
+      expect(
+        editorStore.getState().byRoot[buildExecutionRootKey("ws-1", null)]
+          ?.activeTabPath,
+      ).toBe("src/gone.ts");
     } finally {
       unlisten();
       hostSync.dispose();

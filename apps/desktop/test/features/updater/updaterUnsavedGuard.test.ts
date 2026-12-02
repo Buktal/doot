@@ -30,6 +30,7 @@ import {
   useWorkspaceFileEditorStore,
 } from "@/features/workspace-pane/file-editor/fileEditorStore";
 import i18n from "@/i18n";
+import { buildExecutionRootKey } from "@/lib/executionRoot";
 import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 import {
   installTestTransports,
@@ -89,15 +90,17 @@ async function seedDirtyFile(
   workspaceName: string,
   relativePath: string,
   draft: string,
-) {
+): Promise<string> {
+  const rootKey = buildExecutionRootKey(workspaceId, null);
   await editorStore.getState().openFileTab({
     workspaceId,
     workspaceName,
     workspacePath: `/repo/${workspaceId}`,
     relativePath,
   });
-  editorStore.getState().enterEditMode(workspaceId, relativePath);
-  editorStore.getState().updateDraftContent(workspaceId, relativePath, draft);
+  editorStore.getState().enterEditMode(rootKey, relativePath);
+  editorStore.getState().updateDraftContent(rootKey, relativePath, draft);
+  return rootKey;
 }
 
 // Renders a React element under I18nextProvider, TooltipProvider, and Dialog root in the target locale.
@@ -236,7 +239,11 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
     });
     editorStore
       .getState()
-      .updateDraftContent("ws-1", "src/index.ts", "discard me\n");
+      .updateDraftContent(
+        buildExecutionRootKey("ws-1", null),
+        "src/index.ts",
+        "discard me\n",
+      );
     await useUpdaterStore
       .getState()
       .installUpdateAndRestart(false, { editorStore });
@@ -298,10 +305,13 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
       .getState()
       .saveAllAndInstallUpdate({ editorStore });
 
+    const root1 = buildExecutionRootKey("ws-1", null);
     expect(outcome.kind).toBe("aborted");
     if (outcome.kind === "aborted") {
-      expect(outcome.failedTab).toEqual({
+      expect(outcome.failedTab).toMatchObject({
         workspaceId: "ws-1",
+        worktreePath: null,
+        rootKey: root1,
         relativePath: "src/fail.ts",
       });
       expect(outcome.outcome.kind).toBe("error");
@@ -311,11 +321,11 @@ describe("useUpdaterStore unsaved-buffer restart guard", () => {
     expect(useUpdaterStore.getState().pendingInstallConfirmation).toBeNull();
     expect(useLayoutStore.getState().sidePaneOpen).toBe(true);
     expect(useLayoutStore.getState().sidePaneTab).toBe("files");
-    expect(editorStore.getState().byWorkspace["ws-1"]?.activeTabPath).toBe(
+    expect(editorStore.getState().byRoot[root1]?.activeTabPath).toBe(
       "src/fail.ts",
     );
     expect(
-      editorStore.getState().byWorkspace["ws-1"]?.tabs[0]?.saveError,
+      editorStore.getState().byRoot[root1]?.tabs[0]?.saveError,
     ).not.toBeNull();
   });
 

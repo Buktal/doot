@@ -109,6 +109,8 @@ export function useHomeSubmission(params: UseHomeSubmissionParams) {
       canSubmit: true,
       guard: submitGuardRef.current,
       workspacePath: activeWorkspace.path,
+      workspaceId: activeWorkspace.id,
+      worktreePath: null,
       execution: {
         instanceId,
         permissionMode,

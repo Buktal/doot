@@ -9,6 +9,7 @@ import { cva } from "class-variance-authority";
 import { FilePenLine } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
+import { extractPathBasename } from "@/features/workspaces";
 import type { TranslationKey } from "@/i18n";
 
 const unsavedFileBadgeVariants = cva(
@@ -72,9 +73,18 @@ export function UnsavedFileList({
           const workspaceLabel = fallbackWorkspaceId
             ? (file.workspaceName ?? file.workspaceId)
             : file.workspaceName;
+          const worktreeSuffix = file.worktreePath
+            ? extractPathBasename(file.worktreePath)
+            : null;
+          const locationLabel =
+            workspaceLabel && worktreeSuffix
+              ? `${workspaceLabel} · ${worktreeSuffix}`
+              : (workspaceLabel ?? worktreeSuffix);
+          const rootScopeKey =
+            file.executionRootKey ?? file.worktreePath ?? "main";
           return (
             <div
-              key={`${file.workspaceId}:${file.relativePath}`}
+              key={`${file.workspaceId}:${rootScopeKey}:${file.relativePath}`}
               data-testid={getItemTestId(file)}
               className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-card px-3 py-2"
             >
@@ -85,9 +95,12 @@ export function UnsavedFileList({
                 >
                   {file.relativePath}
                 </span>
-                {workspaceLabel && (
-                  <span className="truncate text-ui-xs text-muted-foreground">
-                    {workspaceLabel}
+                {locationLabel && (
+                  <span
+                    title={file.worktreePath ?? undefined}
+                    className="truncate text-ui-xs text-muted-foreground"
+                  >
+                    {locationLabel}
                   </span>
                 )}
               </div>

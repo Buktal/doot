@@ -94,6 +94,8 @@ interface UseThreadActionsParams {
   threadId: string;
   projectedThreadId: string;
   workspacePath: string | null;
+  workspaceId?: string | null;
+  worktreePath?: string | null;
   instanceId: string;
   permissionMode: PermissionMode;
   modelId: string | null;
@@ -121,6 +123,8 @@ export function useThreadActions({
   threadId,
   projectedThreadId,
   workspacePath,
+  workspaceId = null,
+  worktreePath = null,
   instanceId,
   permissionMode,
   modelId,
@@ -396,6 +400,8 @@ export function useThreadActions({
       canSubmit: activity.canAcceptTurnSubmission,
       guard: submitGuard,
       workspacePath,
+      workspaceId,
+      worktreePath,
       execution,
       readSnapshot: () => {
         const drafts = useDraftStore.getState();
@@ -443,7 +449,9 @@ export function useThreadActions({
     submitGuard,
     t,
     threadId,
+    workspaceId,
     workspacePath,
+    worktreePath,
   ]);
 
   return {

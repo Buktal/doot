@@ -121,6 +121,8 @@ export function HomeView() {
     providerId: activeInstance.instance.driver,
     capabilities: activeInstance.capabilities,
     workspacePath: activeWorkspace?.path ?? null,
+    workspaceId: activeWorkspace?.id ?? null,
+    worktreePath: null,
     editorRef: composerEditorRef,
     disabled: isSubmitting || quotaReadOnly,
   });
@@ -220,6 +222,8 @@ export function HomeView() {
             editorKey="home-composer"
             editorRef={composerEditorRef}
             workspacePath={activeWorkspace?.path ?? null}
+            workspaceId={activeWorkspace?.id ?? null}
+            worktreePath={null}
             workspaceAvailable={Boolean(activeWorkspace?.available)}
             providerSettings={activeProviderSettings}
             providerCapabilities={activeInstance.capabilities}

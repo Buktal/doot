@@ -1,10 +1,10 @@
 /**
  * Complete Files workbench view mounted in the right sibling sheet's `filesSlot`.
- * Combines workspace path search, virtualized collapsible lazy file tree with unsaved indicators,
- * expanded-directory watching, and persistent per-workspace multi-tab preview & CodeMirror 6 editing.
+ * Combines execution-root path search, virtualized collapsible lazy file tree with unsaved indicators,
+ * expanded-directory watching, and persistent per-execution-root multi-tab preview & CodeMirror 6 editing.
  */
 
-import type { Workspace, WorkspaceDirectoryEntry } from "@pamu/contracts";
+import type { WorkspaceDirectoryEntry } from "@pamu/contracts";
 import { FolderOpen, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,11 +22,12 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { insertWorkspaceReferenceIntoActiveComposer } from "@/features/composer";
-import type { GitFileStatusKind } from "@/features/workspaces";
+import type { GitFileStatusKind } from "@/features/workspaces/workspacePath";
+import type { ExecutionRootContext } from "@/lib/executionRoot";
 import { cn } from "@/lib/utils";
 import { useNoticeStore } from "@/state";
 import {
-  getWorkspaceFileEditorSlice,
+  getExecutionRootFileEditorSlice,
   useWorkspaceFileEditorStore,
   type WorkspaceFileEditorStoreState,
 } from "./file-editor/fileEditorStore";
@@ -42,16 +43,16 @@ import { useWideSplitPane } from "./useWideSplitPane";
 import { useWorkspacePathActions } from "./useWorkspacePathActions";
 
 export interface WorkspaceFilesPaneProps {
-  workspace: Workspace | null;
+  executionRoot: ExecutionRootContext | null;
   editorStore?: UseBoundStore<StoreApi<WorkspaceFileEditorStoreState>>;
   gitStatusByPath?: ReadonlyMap<string, GitFileStatusKind>;
   /** Optional interception hook before closing an open (possibly dirty) file tab. */
-  onRequestCloseTab?: (workspaceId: string, relativePath: string) => void;
+  onRequestCloseTab?: (rootKey: string, relativePath: string) => void;
 }
 
-// Mounts the workspace file explorer + multi-tab preview/editor split inside the right sibling workspace sheet.
+// Mounts the execution-root file explorer + multi-tab preview/editor split inside the right sibling sheet.
 export function WorkspaceFilesPane({
-  workspace,
+  executionRoot,
   editorStore = useWorkspaceFileEditorStore,
   gitStatusByPath,
   onRequestCloseTab,
@@ -61,22 +62,22 @@ export function WorkspaceFilesPane({
   const setErrorMessage = useNoticeStore((state) => state.setErrorMessage);
 
   const fileTreeCollapsed = editorStore((state) => state.fileTreeCollapsed);
-  const byWorkspace = editorStore((state) => state.byWorkspace);
+  const byRoot = editorStore((state) => state.byRoot);
   const openFileTab = editorStore((state) => state.openFileTab);
-  const setWorkspaceMetadata = editorStore(
-    (state) => state.setWorkspaceMetadata,
+  const setExecutionRootMetadata = editorStore(
+    (state) => state.setExecutionRootMetadata,
   );
 
   const { containerRef, isWideLayout } = useWideSplitPane();
   const pathActions = useWorkspacePathActions({
-    workspace,
+    executionRoot,
     onNotice: setNoticeMessage,
     onError: setErrorMessage,
   });
 
-  const editorSlice = getWorkspaceFileEditorSlice(
-    byWorkspace,
-    workspace?.id ?? null,
+  const editorSlice = getExecutionRootFileEditorSlice(
+    byRoot,
+    executionRoot?.rootKey ?? null,
   );
   const hasOpenTabs = editorSlice.tabs.length > 0;
   const dirtyPaths = useMemo(() => {
@@ -87,31 +88,32 @@ export function WorkspaceFilesPane({
     return set;
   }, [editorSlice.tabs]);
 
-  // Keeps workspace display metadata synced inside the editor store for error sanitization and exit summaries.
+  // Keeps execution-root display metadata synced inside the editor store for error sanitization and exit summaries.
   useEffect(() => {
-    if (!workspace) return;
-    setWorkspaceMetadata(workspace.id, {
-      name: workspace.name,
-      path: workspace.path,
-    });
-  }, [setWorkspaceMetadata, workspace]);
+    if (!executionRoot) return;
+    setExecutionRootMetadata(executionRoot);
+  }, [executionRoot, setExecutionRootMetadata]);
 
-  // Opens or focuses a clicked file inside the persistent per-workspace multi-file tab store.
+  // Opens or focuses a clicked file inside the persistent per-execution-root multi-file tab store.
   const handleSelectFile = useCallback(
     (relativePath: string) => {
-      if (!workspace) return;
+      if (!executionRoot) return;
       void openFileTab({
-        workspaceId: workspace.id,
-        workspaceName: workspace.name,
-        workspacePath: workspace.path,
+        workspaceId: executionRoot.workspaceId,
+        worktreePath: executionRoot.worktreePath,
+        rootKey: executionRoot.rootKey,
+        executionRootKey: executionRoot.executionRootKey,
+        workspaceName: executionRoot.workspaceName,
+        workspacePath: executionRoot.workspacePath,
+        executionPath: executionRoot.executionPath,
         relativePath,
       });
     },
-    [openFileTab, workspace],
+    [executionRoot, openFileTab],
   );
 
   const tree = useWorkspaceFileTree({
-    workspace,
+    executionRoot,
     editorStore,
     onSelectFile: handleSelectFile,
   });
@@ -120,10 +122,10 @@ export function WorkspaceFilesPane({
     (state) => state.pendingReveal,
   );
 
-  // Consumes cross-pane "Reveal in File Tree" requests triggered from the Changes tab.
+  // Consumes cross-pane "Reveal in File Tree" requests triggered from the Changes tab for this execution root.
   useEffect(() => {
-    if (!workspace || !pendingFileReveal) return;
-    if (pendingFileReveal.workspaceId !== workspace.id) return;
+    if (!executionRoot || !pendingFileReveal) return;
+    if (pendingFileReveal.rootKey !== executionRoot.rootKey) return;
     fileTreeRevealStore.getState().clearPendingReveal(pendingFileReveal.nonce);
     const leafName =
       pendingFileReveal.path.split("/").pop() ?? pendingFileReveal.path;
@@ -132,16 +134,16 @@ export function WorkspaceFilesPane({
       label: leafName,
       kind: "file",
     });
-  }, [pendingFileReveal, tree.revealMatch, workspace]);
+  }, [executionRoot, pendingFileReveal, tree.revealMatch]);
 
-  // Copies a POSIX workspace-relative path from the tree context menu.
+  // Copies a POSIX relative path from the tree context menu.
   const handleCopyRelativePath = useCallback(
     (entry: WorkspaceDirectoryEntry) =>
       pathActions.copyRelativePath(entry.relativePath),
     [pathActions],
   );
 
-  // Copies the workspace entry's native absolute path from the tree context menu.
+  // Copies the execution-root entry's native absolute path from the tree context menu.
   const handleCopyAbsolutePath = useCallback(
     (entry: WorkspaceDirectoryEntry) =>
       pathActions.copyAbsolutePath(entry.relativePath),
@@ -181,7 +183,7 @@ export function WorkspaceFilesPane({
     [setNoticeMessage, t],
   );
 
-  if (!workspace) {
+  if (!executionRoot) {
     return (
       <EmptyState
         compact
@@ -198,7 +200,7 @@ export function WorkspaceFilesPane({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <div className="flex shrink-0 items-center gap-1.5 border-b border-border-subtle px-2.5 py-2">
         <WorkspaceFileSearchBar
-          workspace={workspace}
+          executionRoot={executionRoot}
           onRevealMatch={tree.revealMatch}
         />
         <Tooltip>
@@ -225,7 +227,7 @@ export function WorkspaceFilesPane({
       </div>
 
       <WorkspaceFileTree
-        workspace={workspace}
+        workspaceName={executionRoot.workspaceName}
         nodes={tree.nodes}
         expandedDirs={tree.state.expandedDirs}
         selectedPath={editorSlice.activeTabPath ?? tree.state.selectedPath}
@@ -252,7 +254,7 @@ export function WorkspaceFilesPane({
 
   const previewSection = (
     <WorkspaceFilePreviewPane
-      workspace={workspace}
+      executionRoot={executionRoot}
       editorStore={editorStore}
       onRequestCloseTab={onRequestCloseTab}
       onNotice={setNoticeMessage}

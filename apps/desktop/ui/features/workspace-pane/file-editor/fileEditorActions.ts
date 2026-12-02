@@ -1,7 +1,7 @@
 /**
  * Cohesive tab-lifecycle orchestration actions for disk preview loading, silent background recheck,
  * conflict/path-change resolution, serialized CAS saving, and unsaved draft discard.
- * Composed into `fileEditorStore.ts` without exposing internal store contexts or circular `get()` calls.
+ * Scoped strictly by execution `rootKey` and forwards `(workspaceId, worktreePath)` to backend IPC.
  */
 import type {
   WorkspaceFilePreview,
@@ -35,8 +35,8 @@ import {
   applySaveStartedToTab,
   applyToggleConflictDiffToTab,
   buildTextPreviewFromConflict,
-  deriveUnsavedFileSummaries,
-  getWorkspaceFileEditorSlice,
+  collectDirtyEditorTabEntries,
+  getExecutionRootFileEditorSlice,
 } from "./fileEditorTransitions";
 import type { SaveQueueOptions, WorkspaceFileSaveQueue } from "./fileSaveQueue";
 
@@ -44,14 +44,14 @@ interface TabLifecyclePort {
   transport: WorkspaceFileEditorTransport;
   previewLoadGen: Map<string, number>;
   saveQueue: WorkspaceFileSaveQueue<SaveFileTabOutcome>;
-  fileKey: (workspaceId: string, relativePath: string) => string;
-  getByWorkspace: () => Record<string, WorkspaceFileEditorSlice>;
+  fileKey: (rootKey: string, relativePath: string) => string;
+  getByRoot: () => Record<string, WorkspaceFileEditorSlice>;
   updateSlice: (
-    workspaceId: string,
+    rootKey: string,
     updater: (slice: WorkspaceFileEditorSlice) => WorkspaceFileEditorSlice,
   ) => void;
   updateTab: (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
     updater: (tab: WorkspaceFileTabState) => WorkspaceFileTabState,
   ) => void;
@@ -60,7 +60,7 @@ interface TabLifecyclePort {
 export type FileEditorLifecycleActions = Pick<
   WorkspaceFileEditorStoreState,
   | "refreshTabFromDisk"
-  | "recheckWorkspaceTabsFromDisk"
+  | "recheckExecutionRootTabsFromDisk"
   | "applyExternalConflict"
   | "applyExternalPathChange"
   | "setTabShowingConflictDiff"
@@ -74,7 +74,7 @@ export type FileEditorLifecycleActions = Pick<
   | "discardAllDirtyTabs"
 > & {
   loadTabPreview: (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
     options: { silent: boolean; preserveViewMode: boolean },
   ) => Promise<void>;
@@ -89,37 +89,41 @@ export function createFileEditorActions(
     previewLoadGen,
     saveQueue,
     fileKey,
-    getByWorkspace,
+    getByRoot,
     updateSlice,
     updateTab,
   } = port;
 
-  // Looks up one open tab snapshot by workspace ID and normalized relative path.
+  // Looks up one open tab snapshot by execution root key and normalized relative path.
   const findTab = (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
   ): WorkspaceFileTabState | undefined =>
-    getWorkspaceFileEditorSlice(getByWorkspace(), workspaceId).tabs.find(
+    getExecutionRootFileEditorSlice(getByRoot(), rootKey).tabs.find(
       (tab) => tab.relativePath === relativePath,
     );
 
   // Loads or silently refreshes one tab's preview with monotonic generation cancellation.
   const loadTabPreview = async (
-    workspaceId: string,
+    rootKey: string,
     relativePath: string,
     options: { silent: boolean; preserveViewMode: boolean },
   ): Promise<void> => {
-    const existingTab = findTab(workspaceId, relativePath);
+    const slice = getByRoot()[rootKey];
+    if (!slice?.workspaceId) return;
+    const existingTab = slice.tabs.find(
+      (tab) => tab.relativePath === relativePath,
+    );
     if (options.silent && existingTab?.saving) {
       return;
     }
 
-    const key = fileKey(workspaceId, relativePath);
+    const key = fileKey(rootKey, relativePath);
     const nextGen = (previewLoadGen.get(key) ?? 0) + 1;
     previewLoadGen.set(key, nextGen);
 
     if (!options.silent) {
-      updateTab(workspaceId, relativePath, (tab) => ({
+      updateTab(rootKey, relativePath, (tab) => ({
         ...tab,
         loading: true,
         previewError: null,
@@ -128,22 +132,24 @@ export function createFileEditorActions(
 
     try {
       const preview = await transport.readWorkspaceFilePreview({
-        workspaceId,
+        workspaceId: slice.workspaceId,
+        worktreePath: slice.worktreePath,
         relativePath,
       });
       if (previewLoadGen.get(key) !== nextGen) return;
-      updateTab(workspaceId, relativePath, (tab) =>
+      updateTab(rootKey, relativePath, (tab) =>
         tab.dirty
           ? applyPreviewToDirtyTab(tab, preview)
           : applyPreviewToCleanTab(tab, preview, options.preserveViewMode),
       );
     } catch (error) {
       if (previewLoadGen.get(key) !== nextGen) return;
-      const workspacePath =
-        getByWorkspace()[workspaceId]?.workspacePath ?? null;
+      const latestSlice = getByRoot()[rootKey];
+      const basePath =
+        latestSlice?.executionPath ?? latestSlice?.workspacePath ?? null;
       const pathChangeReason = classifyPreviewPathChangeError(error);
-      const sanitized = sanitizePreviewErrorMessage(error, workspacePath);
-      updateTab(workspaceId, relativePath, (tab) => {
+      const sanitized = sanitizePreviewErrorMessage(error, basePath);
+      updateTab(rootKey, relativePath, (tab) => {
         if (pathChangeReason) {
           return applyPreviewPathChangeToTab(tab, pathChangeReason);
         }
@@ -162,35 +168,35 @@ export function createFileEditorActions(
 
   // Resolves a conflict by adopting the authoritative disk preview and resetting the CodeMirror buffer.
   const adoptDiskVersion = (
-    workspaceId: string,
+    rootKey: string,
     rawPath: string,
     preview: WorkspaceFilePreview,
   ): void => {
     const relativePath = normalizeRelativePath(rawPath);
-    updateTab(workspaceId, relativePath, (tab) =>
+    updateTab(rootKey, relativePath, (tab) =>
       applyAdoptDiskToTab(tab, preview),
     );
   };
 
   // Resolves an active conflict by adopting reviewed text disk content or reloading non-text/oversized disk previews.
   const resolveConflictWithDisk = async (
-    workspaceId: string,
+    rootKey: string,
     rawPath: string,
   ): Promise<void> => {
     const relativePath = normalizeRelativePath(rawPath);
-    const tab = findTab(workspaceId, relativePath);
+    const tab = findTab(rootKey, relativePath);
     if (tab?.editState.kind !== "conflict") return;
 
     const textPreview = buildTextPreviewFromConflict(tab);
     if (textPreview) {
-      adoptDiskVersion(workspaceId, relativePath, textPreview);
+      adoptDiskVersion(rootKey, relativePath, textPreview);
       return;
     }
 
-    updateTab(workspaceId, relativePath, (entry) =>
+    updateTab(rootKey, relativePath, (entry) =>
       applyResetTabToCleanPreview(entry),
     );
-    await loadTabPreview(workspaceId, relativePath, {
+    await loadTabPreview(rootKey, relativePath, {
       silent: false,
       preserveViewMode: false,
     });
@@ -198,17 +204,19 @@ export function createFileEditorActions(
 
   // Persists one edited tab atomically through the per-file ordered save queue with CAS validation.
   const saveTab = (
-    workspaceId: string,
+    rootKey: string,
     rawPath: string,
     options: SaveQueueOptions = {},
   ): Promise<SaveFileTabOutcome> => {
     const relativePath = normalizeRelativePath(rawPath);
-    const key = fileKey(workspaceId, relativePath);
+    const key = fileKey(rootKey, relativePath);
 
     return saveQueue.enqueue(key, options, async (effectiveOptions) => {
-      const slice = getWorkspaceFileEditorSlice(getByWorkspace(), workspaceId);
+      const slice = getExecutionRootFileEditorSlice(getByRoot(), rootKey);
       const tab = slice.tabs.find((t) => t.relativePath === relativePath);
-      if (!tab || tab.draftContent === null) return { kind: "noop" };
+      if (!slice.workspaceId || !tab || tab.draftContent === null) {
+        return { kind: "noop" };
+      }
       if (
         !tab.dirty &&
         !effectiveOptions.force &&
@@ -219,7 +227,8 @@ export function createFileEditorActions(
 
       const contentToSave = tab.draftContent;
       const request: WriteWorkspaceFileRequest = {
-        workspaceId,
+        workspaceId: slice.workspaceId,
+        worktreePath: slice.worktreePath,
         relativePath,
         content: contentToSave,
         expectedRevision: tab.baseRevision,
@@ -229,31 +238,32 @@ export function createFileEditorActions(
         allowCreateIfMissing: Boolean(effectiveOptions.allowCreateIfMissing),
       };
 
-      updateTab(workspaceId, relativePath, (entry) =>
-        applySaveStartedToTab(entry),
-      );
+      updateTab(rootKey, relativePath, (entry) => applySaveStartedToTab(entry));
 
       try {
         const result = await transport.writeWorkspaceFile(request);
         if (result.kind === "saved") {
-          updateTab(workspaceId, relativePath, (entry) =>
+          updateTab(rootKey, relativePath, (entry) =>
             applySavedWriteToTab(entry, contentToSave, result),
           );
           return { kind: "saved", result };
         }
         if (result.kind === "conflict") {
-          updateTab(workspaceId, relativePath, (entry) =>
+          updateTab(rootKey, relativePath, (entry) =>
             applyConflictWriteToTab(entry, result),
           );
           return { kind: "conflict", result };
         }
-        updateTab(workspaceId, relativePath, (entry) =>
+        updateTab(rootKey, relativePath, (entry) =>
           applyPathChangedWriteToTab(entry, result),
         );
         return { kind: "path_changed", result };
       } catch (error) {
-        const parsedError = parseFileSaveError(error, slice.workspacePath);
-        updateTab(workspaceId, relativePath, (entry) =>
+        const parsedError = parseFileSaveError(
+          error,
+          slice.executionPath ?? slice.workspacePath,
+        );
+        updateTab(rootKey, relativePath, (entry) =>
           applySaveErrorToTab(entry, parsedError),
         );
         return { kind: "error", error: parsedError };
@@ -263,42 +273,40 @@ export function createFileEditorActions(
 
   // Discards unsaved edits: adopts latest disk version on conflict, preserves missing-on-disk state, or restores baseline text.
   const discardTabChanges = async (
-    workspaceId: string,
+    rootKey: string,
     rawPath: string,
   ): Promise<void> => {
     const relativePath = normalizeRelativePath(rawPath);
-    const currentTab = findTab(workspaceId, relativePath);
+    const currentTab = findTab(rootKey, relativePath);
     if (!currentTab) return;
 
     // On an active disk conflict, discarding local edits must adopt the latest disk version rather than stale pre-conflict text.
     if (currentTab.editState.kind === "conflict") {
-      updateSlice(workspaceId, (slice) => ({ ...slice, notice: null }));
-      await resolveConflictWithDisk(workspaceId, relativePath);
+      updateSlice(rootKey, (slice) => ({ ...slice, notice: null }));
+      await resolveConflictWithDisk(rootKey, relativePath);
       return;
     }
 
-    updateSlice(workspaceId, (slice) => ({ ...slice, notice: null }));
-    updateTab(workspaceId, relativePath, (tab) =>
-      applyDiscardChangesToTab(tab),
-    );
+    updateSlice(rootKey, (slice) => ({ ...slice, notice: null }));
+    updateTab(rootKey, relativePath, (tab) => applyDiscardChangesToTab(tab));
   };
 
   return {
     loadTabPreview,
 
     // Silently refreshes an open tab from disk (clean reload without flicker; dirty conflict/missing detection).
-    refreshTabFromDisk: async (workspaceId, rawPath, options) => {
+    refreshTabFromDisk: async (rootKey, rawPath, options) => {
       const relativePath = normalizeRelativePath(rawPath);
-      if (!findTab(workspaceId, relativePath)) return;
-      await loadTabPreview(workspaceId, relativePath, {
+      if (!findTab(rootKey, relativePath)) return;
+      await loadTabPreview(rootKey, relativePath, {
         silent: options?.silent ?? true,
         preserveViewMode: true,
       });
     },
 
-    // Silently rechecks all open tabs (or a filtered subset) in one workspace against disk without loading flicker.
-    recheckWorkspaceTabsFromDisk: async (workspaceId, filterPaths) => {
-      const slice = getWorkspaceFileEditorSlice(getByWorkspace(), workspaceId);
+    // Silently rechecks all open tabs (or a filtered subset) in one execution root against disk without flicker.
+    recheckExecutionRootTabsFromDisk: async (rootKey, filterPaths) => {
+      const slice = getExecutionRootFileEditorSlice(getByRoot(), rootKey);
       if (slice.tabs.length === 0) return;
 
       const filterSet = filterPaths
@@ -313,7 +321,7 @@ export function createFileEditorActions(
 
       await Promise.all(
         targets.map((tab) =>
-          loadTabPreview(workspaceId, tab.relativePath, {
+          loadTabPreview(rootKey, tab.relativePath, {
             silent: true,
             preserveViewMode: true,
           }),
@@ -323,25 +331,25 @@ export function createFileEditorActions(
 
     // Records an externally detected disk revision conflict on a dirty tab.
     applyExternalConflict: (
-      workspaceId,
+      rootKey,
       rawPath,
       conflict: Omit<FileTabConflictState, "detectedAt" | "showingDiff">,
     ) => {
-      updateTab(workspaceId, normalizeRelativePath(rawPath), (tab) =>
+      updateTab(rootKey, normalizeRelativePath(rawPath), (tab) =>
         applyExternalConflictToTab(tab, conflict),
       );
     },
 
     // Records an externally detected file deletion or replacement on an open tab.
-    applyExternalPathChange: (workspaceId, rawPath, reason) => {
-      updateTab(workspaceId, normalizeRelativePath(rawPath), (tab) =>
+    applyExternalPathChange: (rootKey, rawPath, reason) => {
+      updateTab(rootKey, normalizeRelativePath(rawPath), (tab) =>
         applyExternalPathChangeToTab(tab, reason),
       );
     },
 
     // Toggles inline conflict diff display state on one tab.
-    setTabShowingConflictDiff: (workspaceId, rawPath, showingDiff) => {
-      updateTab(workspaceId, normalizeRelativePath(rawPath), (tab) =>
+    setTabShowingConflictDiff: (rootKey, rawPath, showingDiff) => {
+      updateTab(rootKey, normalizeRelativePath(rawPath), (tab) =>
         applyToggleConflictDiffToTab(tab, showingDiff),
       );
     },
@@ -352,13 +360,13 @@ export function createFileEditorActions(
     discardTabChanges,
 
     // Resolves a disk conflict by explicitly force-writing the user's unsaved buffer (`force: true`).
-    overwriteConflictWithDraft: (workspaceId, rawPath) =>
-      saveTab(workspaceId, rawPath, { force: true }),
+    overwriteConflictWithDraft: (rootKey, rawPath) =>
+      saveTab(rootKey, rawPath, { force: true }),
 
     // Recreates a missing file on disk from the preserved unsaved buffer (`allowCreateIfMissing: true`), refusing directory conflicts.
-    recreateMissingFileFromDraft: async (workspaceId, rawPath) => {
+    recreateMissingFileFromDraft: async (rootKey, rawPath) => {
       const relativePath = normalizeRelativePath(rawPath);
-      const tab = findTab(workspaceId, relativePath);
+      const tab = findTab(rootKey, relativePath);
       if (
         !tab ||
         (tab.editState.kind === "missing" &&
@@ -366,20 +374,17 @@ export function createFileEditorActions(
       ) {
         return { kind: "noop" };
       }
-      return saveTab(workspaceId, relativePath, {
+      return saveTab(rootKey, relativePath, {
         allowCreateIfMissing: true,
       });
     },
 
-    // Sequentially saves all dirty tabs (scoped or global), aborting immediately on the first conflict/error.
-    saveAllDirtyTabs: async (targetWorkspaceId) => {
-      const targets = deriveUnsavedFileSummaries(
-        getByWorkspace(),
-        targetWorkspaceId,
-      );
+    // Sequentially saves all dirty tabs (scoped to a root, a workspace, or globally), aborting on first failure.
+    saveAllDirtyTabs: async (scope) => {
+      const targets = collectDirtyEditorTabEntries(getByRoot(), scope);
       let savedCount = 0;
       for (const target of targets) {
-        const outcome = await saveTab(target.workspaceId, target.relativePath);
+        const outcome = await saveTab(target.rootKey, target.relativePath);
         if (outcome.kind === "saved") {
           savedCount += 1;
           continue;
@@ -390,6 +395,9 @@ export function createFileEditorActions(
           savedCount,
           failedTab: {
             workspaceId: target.workspaceId,
+            worktreePath: target.worktreePath,
+            rootKey: target.rootKey,
+            executionRootKey: target.executionRootKey,
             relativePath: target.relativePath,
           },
           outcome,
@@ -398,14 +406,11 @@ export function createFileEditorActions(
       return { ok: true, savedCount };
     },
 
-    // Discards unsaved changes across all dirty tabs in one workspace or across every workspace.
-    discardAllDirtyTabs: (targetWorkspaceId) => {
-      const targets = deriveUnsavedFileSummaries(
-        getByWorkspace(),
-        targetWorkspaceId,
-      );
+    // Discards unsaved changes across all dirty tabs in one root, one workspace, or across every workspace.
+    discardAllDirtyTabs: (scope) => {
+      const targets = collectDirtyEditorTabEntries(getByRoot(), scope);
       for (const target of targets) {
-        void discardTabChanges(target.workspaceId, target.relativePath);
+        void discardTabChanges(target.rootKey, target.relativePath);
       }
     },
   };

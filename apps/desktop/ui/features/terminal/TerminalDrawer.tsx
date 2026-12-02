@@ -1,12 +1,12 @@
 /**
  * ZCode-style bottom integrated terminal drawer composing `TerminalTabBar`,
- * `TerminalStatusBanner`, and `TerminalViewport` for the active workspace.
+ * `TerminalStatusBanner`, and `TerminalViewport` for the active `ExecutionRoot`.
  */
 
-import type { Workspace } from "@pamu/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { StoreApi, UseBoundStore } from "zustand";
+import type { ExecutionRootContext } from "@/lib/executionRoot";
 import { useSettingsStore } from "@/state";
 import {
   TerminalEmptyBody,
@@ -17,30 +17,30 @@ import {
 import { TerminalTabBar } from "./TerminalTabBar";
 import { TerminalViewport } from "./TerminalViewport";
 import {
-  getWorkspaceTerminalState,
+  getExecutionRootTerminalState,
   type TerminalStoreState,
   useTerminalStore,
 } from "./terminalStore";
 import type { TerminalConnectionState } from "./terminalViewportController";
 
 export interface TerminalDrawerProps {
-  workspace: Workspace | null;
+  executionRoot: ExecutionRootContext | null;
   isResizing?: boolean;
   terminalStore?: UseBoundStore<StoreApi<TerminalStoreState>>;
 }
 
-// Bottom integrated terminal drawer scoped to the active workspace without overlapping the right side pane.
+// Bottom integrated terminal drawer scoped to the active execution root without overlapping the right side pane.
 export function TerminalDrawer({
-  workspace,
+  executionRoot,
   isResizing = false,
   terminalStore = useTerminalStore,
 }: TerminalDrawerProps) {
   const { t } = useTranslation();
   const platform = useSettingsStore((state) => state.hostInfo.platform);
-  const byWorkspace = terminalStore((state) => state.byWorkspace);
+  const byRoot = terminalStore((state) => state.byRoot);
   const setDrawerOpen = terminalStore((state) => state.setDrawerOpen);
-  const syncWorkspaceTerminals = terminalStore(
-    (state) => state.syncWorkspaceTerminals,
+  const syncTerminalsForRoot = terminalStore(
+    (state) => state.syncTerminalsForRoot,
   );
   const createTab = terminalStore((state) => state.createTab);
   const selectTab = terminalStore((state) => state.selectTab);
@@ -59,19 +59,21 @@ export function TerminalDrawer({
     useState<TerminalConnectionState>("idle");
   const [attachError, setAttachError] = useState<string | null>(null);
 
-  const workspaceId = workspace?.id ?? null;
-  const slice = getWorkspaceTerminalState(byWorkspace, workspaceId);
+  const workspaceId = executionRoot?.workspaceId ?? null;
+  const worktreePath = executionRoot?.worktreePath ?? null;
+  const rootKey = executionRoot?.rootKey ?? null;
+  const slice = getExecutionRootTerminalState(byRoot, rootKey);
   const activeSession =
     slice.tabs.find((tab) => tab.terminalId === slice.activeTerminalId) ??
     slice.tabs[0] ??
     null;
   const activeTerminalId = activeSession?.terminalId ?? null;
 
-  // Read-only sync when switching workspaces while the drawer is open; never auto-spawns a PTY.
+  // Read-only sync when switching execution roots while the drawer is open; never auto-spawns a PTY.
   useEffect(() => {
-    if (!workspaceId) return;
-    void syncWorkspaceTerminals(workspaceId);
-  }, [syncWorkspaceTerminals, workspaceId]);
+    if (!workspaceId || !rootKey) return;
+    void syncTerminalsForRoot({ workspaceId, worktreePath, rootKey });
+  }, [rootKey, syncTerminalsForRoot, workspaceId, worktreePath]);
 
   // Reset per-viewport transient connection state only when switching to a different terminal tab.
   useEffect(() => {
@@ -94,45 +96,45 @@ export function TerminalDrawer({
 
   const handleClosed = useCallback(
     (closedTerminalId: string) => {
-      if (workspaceId) handleSessionClosed(workspaceId, closedTerminalId);
+      if (rootKey) handleSessionClosed(rootKey, closedTerminalId);
     },
-    [handleSessionClosed, workspaceId],
+    [handleSessionClosed, rootKey],
   );
 
   const handleWriteError = useCallback(
     (error: unknown) => {
-      if (workspaceId) reportWriteError(workspaceId, error);
+      if (rootKey) reportWriteError(rootKey, error);
     },
-    [reportWriteError, workspaceId],
+    [reportWriteError, rootKey],
   );
 
   const handleCreateTab = useCallback(() => {
-    if (workspace) void createTab(workspace);
-  }, [createTab, workspace]);
+    if (executionRoot) void createTab(executionRoot);
+  }, [createTab, executionRoot]);
 
   const handleClearActive = useCallback(() => {
-    if (workspaceId && activeSession) {
-      void clearSession(workspaceId, activeSession.terminalId);
+    if (rootKey && activeSession) {
+      void clearSession(rootKey, activeSession.terminalId);
     }
-  }, [activeSession, clearSession, workspaceId]);
+  }, [activeSession, clearSession, rootKey]);
 
   const handleStopActive = useCallback(() => {
-    if (workspaceId && activeSession) {
-      void stopSession(workspaceId, activeSession.terminalId);
+    if (rootKey && activeSession) {
+      void stopSession(rootKey, activeSession.terminalId);
     }
-  }, [activeSession, stopSession, workspaceId]);
+  }, [activeSession, rootKey, stopSession]);
 
   const handleRestartActive = useCallback(() => {
-    if (workspaceId && activeSession) {
-      void restartSession(workspaceId, activeSession.terminalId);
+    if (rootKey && activeSession) {
+      void restartSession(rootKey, activeSession.terminalId);
     }
-  }, [activeSession, restartSession, workspaceId]);
+  }, [activeSession, restartSession, rootKey]);
 
   const handleCloseActive = useCallback(() => {
-    if (workspaceId && activeSession) {
-      void closeTab(workspaceId, activeSession.terminalId);
+    if (rootKey && activeSession) {
+      void closeTab(rootKey, activeSession.terminalId);
     }
-  }, [activeSession, closeTab, workspaceId]);
+  }, [activeSession, closeTab, rootKey]);
 
   const sessionError =
     activeSession?.status === "error"
@@ -146,16 +148,16 @@ export function TerminalDrawer({
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-t border-border-subtle bg-terminal-background text-foreground"
     >
       <TerminalTabBar
-        workspace={workspace}
+        hasExecutionRoot={executionRoot !== null}
         tabs={slice.tabs}
         activeSession={activeSession}
         creating={slice.creating}
         connectionState={connectionState}
         onSelectTab={(id) => {
-          if (workspaceId) selectTab(workspaceId, id);
+          if (rootKey) selectTab(rootKey, id);
         }}
         onCloseTab={(id) => {
-          if (workspaceId) void closeTab(workspaceId, id);
+          if (rootKey) void closeTab(rootKey, id);
         }}
         onCreateTab={handleCreateTab}
         onStopActive={handleStopActive}
@@ -164,20 +166,20 @@ export function TerminalDrawer({
         onCollapseDrawer={() => setDrawerOpen(false)}
       />
 
-      {slice.notice && workspaceId && (
+      {slice.notice && rootKey && (
         <TerminalInlineNoticeBanner
           notice={slice.notice}
-          onRetryCreate={workspace ? handleCreateTab : undefined}
-          onDismiss={() => dismissNotice(workspaceId)}
+          onRetryCreate={executionRoot ? handleCreateTab : undefined}
+          onDismiss={() => dismissNotice(rootKey)}
         />
       )}
 
       {connectionState === "reconnecting" && <TerminalReconnectingBanner />}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {!workspace || slice.tabs.length === 0 || !activeSession ? (
+        {!executionRoot || slice.tabs.length === 0 || !activeSession ? (
           <TerminalEmptyBody
-            hasWorkspace={workspace !== null}
+            hasWorkspace={executionRoot !== null}
             creating={slice.creating}
             creationError={slice.creationError}
             onCreateTab={handleCreateTab}

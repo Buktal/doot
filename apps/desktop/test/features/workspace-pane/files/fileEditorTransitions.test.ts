@@ -29,6 +29,7 @@ import {
   applyToggleConflictDiffToTab,
   createInitialTab,
 } from "@/features/workspace-pane/file-editor/fileEditorTransitions";
+import { buildExecutionRootKey } from "@/lib/executionRoot";
 
 // Creates a minimal editable text preview fixture for transition tests.
 function makeTextPreview(
@@ -396,6 +397,7 @@ describe("FileTabEditState discriminated-union transitions", () => {
 
   test("retains non-zero draftByteLength when a conflicted tab is undone back to baseContent", async () => {
     const wsId = "ws-conflict-budget";
+    const rootKey = buildExecutionRootKey(wsId, null);
     const preview = makeTextPreview("src/budget.ts", "base content\n", "rev-1");
     const store = createWorkspaceFileEditorStore({
       readWorkspaceFilePreview: async () => preview,
@@ -413,11 +415,11 @@ describe("FileTabEditState discriminated-union transitions", () => {
       workspaceId: wsId,
       relativePath: "src/budget.ts",
     });
-    store.getState().enterEditMode(wsId, "src/budget.ts");
+    store.getState().enterEditMode(rootKey, "src/budget.ts");
     store
       .getState()
-      .updateDraftContent(wsId, "src/budget.ts", "edited content\n");
-    store.getState().applyExternalConflict(wsId, "src/budget.ts", {
+      .updateDraftContent(rootKey, "src/budget.ts", "edited content\n");
+    store.getState().applyExternalConflict(rootKey, "src/budget.ts", {
       currentRevision: "rev-2",
       currentByteLength: 9,
       currentModifiedUnixMs: 1_700_000_009_000,
@@ -427,18 +429,18 @@ describe("FileTabEditState discriminated-union transitions", () => {
     // Undo draft back to `baseContent` while still conflicted against newer disk revision.
     store
       .getState()
-      .updateDraftContent(wsId, "src/budget.ts", "base content\n");
+      .updateDraftContent(rootKey, "src/budget.ts", "base content\n");
 
     const tab = store
       .getState()
-      .byWorkspace[wsId]?.tabs.find(
+      .byRoot[rootKey]?.tabs.find(
         (entry) => entry.relativePath === "src/budget.ts",
       );
     const expectedBytes = new TextEncoder().encode("base content\n").byteLength;
     expect(tab?.editState.kind).toBe("conflict");
     expect(tab?.dirty).toBe(true);
     expect(tab?.draftByteLength).toBe(expectedBytes);
-    expect(store.getState().getTotalDirtyBytesForWorkspace(wsId)).toBe(
+    expect(store.getState().getTotalDirtyBytesForRoot(rootKey)).toBe(
       expectedBytes,
     );
     store.getState().resetForTests();
