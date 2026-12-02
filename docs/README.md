@@ -3,8 +3,6 @@
 ## 架构
 
 - [Pamu 目标架构](architecture/overview.md)
-- [Agent Runtime 的 Provider 接入设计](architecture/agent-runtime.md)
-- [桌面 UI 层架构](architecture/ui-layer.md)
 - [ADR 0001 · Agent CLI 发现优先与受控应用内安装](adr/0001-use-user-agent-cli.md)
 - [ADR 0002 · 内置精装 Provider 与通用 ACP 接入](adr/0002-two-track-provider-access.md)
 - [ADR 0003 · 本地数据所有权与版本保护](adr/0003-local-data-ownership.md)

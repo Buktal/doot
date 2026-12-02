@@ -3,8 +3,8 @@
  * docs/user/install.md, docs/operations/release-and-signing.md, docs/README.md, and docs/ROADMAP.md.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 
 const REPO_ROOT = resolve(import.meta.dir, "..", "..");
 
@@ -29,6 +29,39 @@ function extractRelativeMarkdownLinks(markdown: string): string[] {
     }
   }
   return targets;
+}
+
+// Recursively collects POSIX-normalized relative paths of all `.md` files under `dir`.
+function collectMarkdownFiles(rootDir: string, dir: string): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectMarkdownFiles(rootDir, fullPath));
+    } else if (entry.isFile() && entry.name.endsWith(".md")) {
+      results.push(relative(rootDir, fullPath).split("\\").join("/"));
+    }
+  }
+  return results.sort();
+}
+
+// Extracts direct child doc paths listed in bullet items (`- [...]`) of an index markdown snippet.
+function extractIndexBulletTargets(
+  docsRoot: string,
+  indexRelPath: string,
+  markdownSection: string,
+): string[] {
+  const indexDir = dirname(join(docsRoot, indexRelPath));
+  const bulletLines = markdownSection
+    .split(/\r?\n/)
+    .filter((line) => /^\s*-\s+/.test(line))
+    .join("\n");
+  const targets = extractRelativeMarkdownLinks(bulletLines)
+    .map((target) =>
+      relative(docsRoot, resolve(indexDir, target)).split("\\").join("/"),
+    )
+    .filter((rel) => rel.endsWith(".md") && !rel.startsWith(".."));
+  return [...new Set(targets)];
 }
 
 describe("Early Preview documentation alignment", () => {
@@ -172,5 +205,120 @@ describe("Early Preview documentation alignment", () => {
       .find((line) => line.startsWith("| 17 "));
     expect(step17Line).toBeDefined();
     expect(step17Line).not.toContain("（已完成）");
+  });
+
+  test("docs/ maintains a reachable unique-parent tree index and architecture docs contain zero stale paths", () => {
+    const docsRoot = join(REPO_ROOT, "docs");
+    const allDocs = collectMarkdownFiles(docsRoot, docsRoot);
+
+    // Define each index document's direct-child index section.
+    const indexChildren = new Map<string, string[]>();
+    indexChildren.set(
+      "README.md",
+      extractIndexBulletTargets(
+        docsRoot,
+        "README.md",
+        readFileSync(join(docsRoot, "README.md"), "utf8"),
+      ),
+    );
+    const overviewMd = readFileSync(
+      join(docsRoot, "architecture", "overview.md"),
+      "utf8",
+    );
+    const overviewChildSection = overviewMd.split("## 模块文档")[1] ?? "";
+    indexChildren.set(
+      "architecture/overview.md",
+      extractIndexBulletTargets(
+        docsRoot,
+        "architecture/overview.md",
+        overviewChildSection,
+      ),
+    );
+    indexChildren.set(
+      "research/capabilities/README.md",
+      extractIndexBulletTargets(
+        docsRoot,
+        "research/capabilities/README.md",
+        readFileSync(
+          join(docsRoot, "research", "capabilities", "README.md"),
+          "utf8",
+        ),
+      ),
+    );
+    for (const project of ["kettu", "loopforge", "t3code", "zcode"]) {
+      const readmeRel = `research/capabilities/${project}/README.md`;
+      const content = readFileSync(join(docsRoot, readmeRel), "utf8");
+      const dir = dirname(join(docsRoot, readmeRel));
+      const targets = [
+        ...new Set(
+          extractRelativeMarkdownLinks(content)
+            .map((target) =>
+              relative(docsRoot, resolve(dir, target)).split("\\").join("/"),
+            )
+            .filter(
+              (rel) =>
+                rel.startsWith(`research/capabilities/${project}/`) &&
+                rel !== readmeRel &&
+                rel.endsWith(".md"),
+            ),
+        ),
+      ];
+      indexChildren.set(readmeRel, targets);
+    }
+
+    // Root index must not duplicate architecture child docs owned by `architecture/overview.md`.
+    const rootChildren = indexChildren.get("README.md") ?? [];
+    expect(rootChildren).toContain("architecture/overview.md");
+    expect(rootChildren).not.toContain("architecture/agent-runtime.md");
+    expect(rootChildren).not.toContain("architecture/ui-layer.md");
+
+    // Traverse tree from `README.md` and assert every doc is reachable with a unique parent index.
+    const parents = new Map<string, string[]>();
+    const visited = new Set<string>(["README.md"]);
+    const queue = ["README.md"];
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (!current) continue;
+      for (const child of indexChildren.get(current) ?? []) {
+        expect(existsSync(join(docsRoot, child))).toBe(true);
+        const list = parents.get(child) ?? [];
+        list.push(current);
+        parents.set(child, list);
+        if (!visited.has(child)) {
+          visited.add(child);
+          queue.push(child);
+        }
+      }
+    }
+
+    const unreachable = allDocs.filter((doc) => !visited.has(doc));
+    expect(unreachable).toEqual([]);
+    for (const doc of allDocs) {
+      if (doc === "README.md") continue;
+      expect(parents.get(doc)).toHaveLength(1);
+    }
+
+    // Architecture docs must have valid relative links and zero legacy pre-reorg paths.
+    const stalePatterns = [
+      /(?<![-\w/])core\/bindings\b/,
+      /(?<![-\w/])core\/src\//,
+      /(?<![-\w/])core\/tests\//,
+      /(?<![-\w/])ui\/agent\/testing\.ts\b/,
+      /(?<![-\w/])ui\/lib\/i18n\.ts\b/,
+      /\bstep12_acceptance\.rs\b/,
+      /\bstep13_acceptance\.rs\b/,
+      /\.github\/scripts\b/,
+    ];
+    for (const archFile of ["overview.md", "ui-layer.md", "agent-runtime.md"]) {
+      const archPath = join(docsRoot, "architecture", archFile);
+      const content = readFileSync(archPath, "utf8");
+      const withoutUrls = content.replace(/https?:\/\/\S+/g, "");
+      for (const target of extractRelativeMarkdownLinks(content)) {
+        expect(existsSync(resolve(dirname(archPath), target))).toBe(true);
+      }
+      for (const stale of stalePatterns) {
+        expect(withoutUrls).not.toMatch(stale);
+      }
+    }
   });
 });

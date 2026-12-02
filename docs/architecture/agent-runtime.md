@@ -2,15 +2,15 @@
 
 ## 当前实现
 
-`core/` 子系统提供统一的 `ProviderAdapter` 与 `ProviderInstanceResolver` 契约（`provider-api` crate），编排核心 crate（`pamu-agent-runtime`）持有工作区、线程、轮次、附件、写租约与 SQLite（当前 schema `user_version = 6`）。装配 crate（`pamu-adapters`）的 `catalog.rs` 收敛为 **6 个已注册驱动**：**5 家内置精装 Provider**（`claude`、`codex`、`antigravity`、`opencode`、`pi`）与 **1 个通用 ACP 入口**（`acp`），已彻底移除旧的 17 家硬编码 ACP 静态厂商声明。
+`core/` 为平级 Rust 核心包容器：`core/provider-api/`（`pamu-provider-api`）定义统一的 `ProviderAdapter` 与 `ProviderInstanceResolver` 契约并保持零上游依赖；`core/runtime/`（`pamu-agent-runtime`）持有工作区、线程、轮次、附件、写租约、工作区文件、本地 Git、集成终端、诊断包与 SQLite（当前 schema `user_version = 6`）；`core/adapters/registry/`（`pamu-adapters`）的 `catalog.rs` 收敛为 **6 个已注册驱动**：**5 家内置精装 Provider**（`claude`、`codex`、`antigravity`、`opencode`、`pi`）与 **1 个通用 ACP 入口**（`acp`），已彻底移除旧的 17 家硬编码 ACP 静态厂商声明。
 
 桌面宿主（`apps/desktop/src-tauri`）维护：
 
-- **多实例配置与凭据隔离**：`settings.rs` 持久化版本化桌面设置（`ProviderInstanceConfig` 映射，上限 64 个实例，超限拒收）；`secrets.rs` 在 `<data_dir>/secrets/` 维护独立受限的 **实例凭据存储**（Unix `0700`/`0600`、Windows 当前用户专属 ACL、原子替换），`settings.json`、SQLite 与 IPC DTO 仅存不透明 `sec_*` 引用标识；`provider_instances.rs` 中的 `DesktopInstanceResolver` 仅在调用适配器前于内存中按实例水合敏感凭据，并在 Runtime 错误、失败详情与导出链路全量脱敏（`[REDACTED]`）。
-- **串行一键安装与原地升级引擎**：`installer/` 维护全局单写 FIFO 队列，以 150 ms 节流经 `pamu://provider-install-progress` 推送阶段与清洗后日志（单行上限 200 字符、总滚动缓冲上限 64 KiB、单次超时预算 20 分钟），取消或退出时回收整棵子进程树；支持 5 类高把握原地升级（CLI 自带更新命令、`npm`/`pnpm`/`bun` 全局与 macOS Homebrew，npm/pnpm 前置校验 `engines.node`），遇到 Nix、WinGet、Chocolatey、MacPorts 或只读外部路径时诚实返回手动更新命令，绝不重复装出冲突副本。
-- **Antigravity 登录控制面**：`antigravity_auth.rs` 桥接应用内 OAuth 登录/取消/登出与显式模型目录刷新，经 `pamu://antigravity-auth-event` 推送经严格校验的 Google OAuth 链接与状态。
+- **多实例配置与凭据隔离**：`host_store/settings.rs` 持久化版本化桌面设置（`ProviderInstanceConfig` 映射，上限 64 个实例，超限拒收）；`host_store/secrets.rs` 在 `<data_dir>/secrets/` 维护独立受限的 **实例凭据存储**（Unix `0700`/`0600`、Windows 当前用户专属 ACL、原子替换），`settings.json`、SQLite 与 IPC DTO 仅存不透明 `sec_*` 引用标识；`providers/instances.rs` 中的 `DesktopInstanceResolver` 仅在调用适配器前于内存中按实例水合敏感凭据，并在 Runtime 错误、失败详情与导出链路全量脱敏（`[REDACTED]`）。
+- **串行一键安装与原地升级引擎**：`providers/installer/` 维护全局单写 FIFO 队列，以 150 ms 节流经 `pamu://provider-install-progress` 推送阶段与清洗后日志（单行上限 200 字符、总滚动缓冲上限 64 KiB、单次超时预算 20 分钟），取消或退出时回收整棵子进程树；支持 5 类高把握原地升级（CLI 自带更新命令、`npm`/`pnpm`/`bun` 全局与 macOS Homebrew，npm/pnpm 前置校验 `engines.node`），遇到 Nix、WinGet、Chocolatey、MacPorts 或只读外部路径时诚实返回手动更新命令，绝不重复装出冲突副本。
+- **Antigravity 登录控制面**：`providers/antigravity_auth.rs` 桥接应用内 OAuth 登录/取消/登出与显式模型目录刷新，经 `pamu://antigravity-auth-event` 推送经严格校验的 Google OAuth 链接与状态。
 
-轮次骨架（文本累积与对账、有界 32 KiB 思考追踪与 64 KiB 工具输出对账、待决交互登记、`TurnStarted` 单次语义、终态唯一规则、有界 256 帧 `NdjsonChannel` 交错通知缓冲、内联附件准备与进程树回收）由 `adapters/support` 提供，跨 crate 基础原语与事件顺序契约定义于 `provider-api`。`AgentRuntime` 始终通过非可选 `ProviderInstanceResolver` 解析实例上下文（独立测试/默认入口自动装配 `DefaultProviderInstanceResolver`，全部解析均在全局状态锁外执行）。跨语言 DTO 由 `ts-rs` 从 `provider-api` 与 Runtime 生成至 `core/bindings`（`@pamu/contracts`），前端经 `apps/desktop/ui/agent/` 唯一入口消费（[桌面 UI 层架构](ui-layer.md)）。SQLite `threads` 表（v6）持久化 `instance_id`、显示名/色标快照与脱敏连接快照，确保实例删除后历史线程仍可只读回看与导出；重启时未结束轮次统一结算为 `interrupted`。
+轮次骨架（文本累积与对账、有界 32 KiB 思考追踪与 64 KiB 工具输出对账、待决交互登记、`TurnStarted` 单次语义、终态唯一规则、有界 256 帧 `NdjsonChannel` 交错通知缓冲、内联附件准备与进程树回收）由 `core/adapters/support/` 提供，跨 crate 基础原语与事件顺序契约定义于 `core/provider-api/`。`AgentRuntime` 始终通过非可选 `ProviderInstanceResolver` 解析实例上下文（独立测试/默认入口自动装配 `DefaultProviderInstanceResolver`，全部解析均在全局状态锁外执行）。跨语言 DTO 与常量由 `ts-rs` 从 `core/provider-api/` 与 `core/runtime/` 单源生成至 `packages/contracts/`（`@pamu/contracts`），前端经 `apps/desktop/ui/agent/` 唯一入口消费（[桌面 UI 层架构](ui-layer.md)）。SQLite `threads` 表（v6）持久化 `instance_id`、显示名/色标快照与脱敏连接快照，确保实例删除后历史线程仍可只读回看与导出；重启时未结束轮次统一结算为 `interrupted`。
 
 ## Provider 接入设计
 
@@ -53,7 +53,7 @@ Claude SDK 桥接进程只负责 SDK 调用与双向 NDJSON 转发，Rust 始终
 第 01–13 步后端与适配器能力均已落地，并在同一 `AgentRuntime` 公共入口与桌面宿主测试接缝建立自动化回归矩阵：
 
 - **协议回放与崩溃恢复**：各适配器工作包自带协议回放与能力测试（`core/adapters/*/tests/`），覆盖五家内置精装与通用 ACP（本地命令）的探测、多实例隔离、结构化工具与思考流、审批/问答、中断、崩溃重启恢复、附件、四档权限模式、OpenCode 1.x 拒绝、Pi `launchArgs` 校验与内嵌扩展、Antigravity 零重复解包缓存/4 种认证/模型刷新及通用 ACP 动态能力协商。
-- **跨层边界与容量样本**：`core/tests/step12_acceptance.rs`、`core/tests/step13_acceptance.rs`、`core/tests/multi_instance.rs` 与桌面宿主 `settings.rs` / `secrets.rs` / `provider_instances.rs` / `installer/` 覆盖「正常 / 中断 / 刚到上限 / 超出上限」四类样本（64/65 实例上界与凭据回滚、安装器 200 字符/64 KiB 日志上界与取消/超时进程树回收、高版本设置与数据库只读拒开、设置文件/SQLite 磁盘字节/IPC/日志/导出全链路凭据零泄露）。 [T3 Code 的回放格式与场景][t3-replay]
+- **跨层边界与容量样本**：`core/runtime/tests/` 下的领域语义集成验收套件（`composer_permissions_acceptance.rs`、`provider_instances_acceptance.rs`、`workspace_git_acceptance.rs`、`workspace_files_edit_watch.rs`、`terminal_pty_acceptance.rs`、`terminal_lifecycle_acceptance.rs`、`multi_instance.rs`、`storage_quota.rs` 等）与桌面宿主各模块同级单测（`host_store/tests.rs`、`providers/tests.rs`、`providers/installer/tests.rs`、`commands/tests.rs`、`lifecycle/tests.rs`、`updater/tests.rs`）覆盖「正常 / 中断 / 刚到上限 / 超出上限」四类样本（64/65 实例上界与凭据回滚、安装器 200 字符/64 KiB 日志上界与取消/超时进程树回收、高版本设置与数据库只读拒开、设置文件/SQLite 磁盘字节/IPC/日志/导出全链路凭据零泄露）。 [T3 Code 的回放格式与场景][t3-replay]
 
 [t3-adapter]: https://github.com/pingdotgg/t3code/blob/6ef2c05410b43a06eea6493a0dc66c1c92f5592f/packages/provider-core/src/server/ProviderAdapter.ts#L698-L827
 [t3-provider]: https://github.com/pingdotgg/t3code/blob/6ef2c05410b43a06eea6493a0dc66c1c92f5592f/docs/internals/adding-a-provider.md#L8-L102

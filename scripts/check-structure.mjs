@@ -1,8 +1,9 @@
 /**
  * Enforces statically verifiable architecture and structure constraints from AGENTS.md:
- * 1. Hand-written production file size hard cap (<= 800 lines, excluding trailing Rust `#[cfg(test)] mod ... {` blocks).
- * 2. Flat directory production file hard cap (<= 15 direct production files per directory).
- * 3. Unidirectional dependency boundaries for `apps/desktop/ui/lib/`, `apps/desktop/ui/state/`,
+ * 1. Test physical isolation across TS/JS production trees and Rust `src/` trees.
+ * 2. Hand-written production file size hard cap (<= 800 lines across TS/TSX/RS/JS/MJS/CSS).
+ * 3. Flat directory production file hard cap (<= 15 direct production files per directory).
+ * 4. Unidirectional dependency boundaries for `apps/desktop/ui/lib/`, `apps/desktop/ui/state/`,
  *    and `core/provider-api/Cargo.toml`.
  */
 import fs from "node:fs";
@@ -12,38 +13,27 @@ import { fileURLToPath } from "node:url";
 
 export const MAX_PROD_FILE_LINES = 800;
 export const MAX_DIR_PROD_FILES = 15;
-// Non-growing ratchet caps for pre-existing directories awaiting vertical subdivision.
-// Do not raise these numbers; remove each entry once subdivided to <= 15 direct files.
-export const LEGACY_DIR_PROD_FILE_CAPS = Object.freeze({
-  "apps/desktop/src-tauri/src": 21,
-  "apps/desktop/ui/agent/tauri": 21,
-  "apps/desktop/ui/features/git": 18,
-  "apps/desktop/ui/features/providers": 23,
-  "apps/desktop/ui/features/shell": 28,
-  "apps/desktop/ui/features/workspace-pane/files": 33,
-});
 export const SCAN_ROOTS = [
   "apps/desktop/ui",
   "packages",
   "core",
   "apps/desktop/src-tauri/src",
+  "scripts",
 ];
 
-const EXCLUDED_DIR_NAMES = new Set([
-  "node_modules",
-  "dist",
-  "target",
-  "tests",
-  "test",
-]);
+const EXCLUDED_DIR_NAMES = new Set(["node_modules", "dist", "target"]);
 const EXCLUDED_REL_DIRS = new Set([
   "packages/contracts",
   "apps/desktop/ui/components/ui",
+  "apps/desktop/src-tauri/installer/windows",
+  "scripts/test",
 ]);
-const PROD_EXTENSIONS = new Set([".ts", ".tsx", ".rs"]);
-const UI_I18N_EXCEPTION_FILE = "apps/desktop/ui/lib/i18n.ts";
+const PROD_EXTENSIONS = new Set([".ts", ".tsx", ".rs", ".js", ".mjs", ".css"]);
+const FORBIDDEN_TS_TEST_FILE =
+  /(?:\.(?:test|spec)\.(?:ts|tsx|js|mjs)|^testing\.(?:ts|tsx|js|mjs))$/;
+const RUST_CFG_TEST_ATTR = /^\s*#\[cfg\((?:test|all\(\s*test\b[^)]*\))\)\]/;
 const INLINE_RUST_TEST_MOD =
-  /^(?:pub(?:\([^)]*\))?\s+)?mod\s+[a-zA-Z_][a-zA-Z0-9_]*\s*\{/;
+  /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+[a-zA-Z_][a-zA-Z0-9_]*\s*\{/;
 const CARGO_DEP_SECTION = /(?:^|\.)(?:dev-|build-)?dependencies$/;
 const CARGO_DEP_SUBTABLE =
   /(?:^|\.)(?:dev-|build-)?dependencies\.([a-zA-Z0-9_-]+)$/;
@@ -53,13 +43,25 @@ function toPosixRel(rootDir, fullPath) {
   return path.relative(rootDir, fullPath).split(path.sep).join("/");
 }
 
-// Returns whether a filename is a hand-written production `.ts`, `.tsx`, or `.rs` source file.
+// Returns whether a directory path is an allowed crate-root Rust integration `tests/` directory.
+function isRustCrateTestsDir(relPosixDir) {
+  return (
+    relPosixDir === "apps/desktop/src-tauri/tests" ||
+    (relPosixDir.startsWith("core/") && !isRustSrcPath(relPosixDir))
+  );
+}
+
+// Returns whether a filename is a test or test-helper file forbidden inside production trees.
+export function isForbiddenTsTestFile(fileName) {
+  return FORBIDDEN_TS_TEST_FILE.test(fileName);
+}
+
+// Returns whether a filename is a hand-written production source file.
 export function isProductionSourceFile(fileName) {
   const ext = path.extname(fileName);
   if (!PROD_EXTENSIONS.has(ext)) return false;
   if (
-    fileName.endsWith(".test.ts") ||
-    fileName.endsWith(".test.tsx") ||
+    isForbiddenTsTestFile(fileName) ||
     fileName.endsWith(".d.ts") ||
     fileName === "tests.rs" ||
     fileName.endsWith("_tests.rs")
@@ -69,20 +71,50 @@ export function isProductionSourceFile(fileName) {
   return true;
 }
 
-// Returns whether a directory should be skipped during production structure scans.
-function isExcludedDirectory(relPosixDir, dirName) {
-  return EXCLUDED_DIR_NAMES.has(dirName) || EXCLUDED_REL_DIRS.has(relPosixDir);
+// Returns whether a relative path is inside a Rust crate's `src/` source tree.
+function isRustSrcPath(relPosixPath) {
+  if (
+    relPosixPath === "apps/desktop/src-tauri/src" ||
+    relPosixPath.startsWith("apps/desktop/src-tauri/src/")
+  ) {
+    return true;
+  }
+  return (
+    relPosixPath.startsWith("core/") && /(?:^|\/)src(?:\/|$)/.test(relPosixPath)
+  );
 }
 
-// Counts production lines in a file, ignoring a trailing top-level Rust `#[cfg(test)] mod ... {` block.
-export function countProductionLines(content, isRust) {
+// Returns whether a directory should be skipped during production structure scans.
+function isExcludedDirectory(relPosixDir, dirName) {
+  return (
+    EXCLUDED_DIR_NAMES.has(dirName) ||
+    EXCLUDED_REL_DIRS.has(relPosixDir) ||
+    relPosixDir === "tests/fixtures" ||
+    relPosixDir.endsWith("/tests/fixtures")
+  );
+}
+
+// Counts total lines in a hand-written production source file.
+export function countProductionLines(content) {
   if (content.length === 0) return 0;
+  return content.replace(/\r?\n$/, "").split(/\r?\n/).length;
+}
+
+// Returns the 1-based line number of the first inline Rust `#[cfg(test)] mod <name> {` block, or null.
+export function findInlineRustTestModLine(content) {
+  if (content.length === 0) return null;
   const lines = content.replace(/\r?\n$/, "").split(/\r?\n/);
-  if (!isRust) return lines.length;
 
   for (let i = 0; i < lines.length; i += 1) {
-    // Only top-level (unindented) `#[cfg(test)]` followed by an inline `mod <name> {` starts an inline test module.
-    if (lines[i].trimEnd() !== "#[cfg(test)]") continue;
+    const attrMatch = lines[i].match(RUST_CFG_TEST_ATTR);
+    if (!attrMatch) continue;
+
+    // Detect single-line forms such as `#[cfg(test)] mod tests {`.
+    const remainder = lines[i].slice(attrMatch[0].length);
+    if (INLINE_RUST_TEST_MOD.test(remainder)) {
+      return i + 1;
+    }
+
     let j = i + 1;
     while (j < lines.length) {
       const trimmed = lines[j].trim();
@@ -97,10 +129,10 @@ export function countProductionLines(content, isRust) {
       break;
     }
     if (j < lines.length && INLINE_RUST_TEST_MOD.test(lines[j])) {
-      return i;
+      return i + 1;
     }
   }
-  return lines.length;
+  return null;
 }
 
 // Replaces JS/TS line and block comments with spaces while preserving string literals and newline positions.
@@ -203,14 +235,6 @@ function checkUiLayerImports(relPosixFile, content, violations) {
     const uiTarget = resolveUiRelativeTarget(relPosixFile, specifier);
     if (!uiTarget || !targetsFeaturesOrComponents(uiTarget)) continue;
 
-    // Documented exception: `apps/desktop/ui/lib/i18n.ts` aggregates `*/i18n` locale dictionaries only.
-    if (
-      relPosixFile === UI_I18N_EXCEPTION_FILE &&
-      /^(?:features|components)\/.+\/i18n$/.test(uiTarget)
-    ) {
-      continue;
-    }
-
     violations.push(
       `${relPosixFile}:${line} [unidirectional-dep] disallowed import "${specifier}"`,
     );
@@ -273,8 +297,37 @@ export function checkProviderApiManifest(manifestContent, relPath) {
   return violations;
 }
 
-// Recursively inspects directories for file-size, flat-directory-count, and UI dependency rules.
-function scanDirectory(rootDir, currentDir, violations, stats, legacyDirCaps) {
+// Checks a single production source file against test-isolation, size, and UI layering rules.
+function inspectProductionFile(
+  fullPath,
+  relPath,
+  relDir,
+  fileName,
+  violations,
+) {
+  const content = fs.readFileSync(fullPath, "utf8");
+  const isRust = fileName.endsWith(".rs");
+  if (isRust && isRustSrcPath(relDir)) {
+    const inlineTestLine = findInlineRustTestModLine(content);
+    if (inlineTestLine !== null) {
+      violations.push(
+        `${relPath}:${inlineTestLine} [test-isolation] inline Rust #[cfg(test)] mod block is forbidden; move unit tests to sibling tests.rs`,
+      );
+    }
+  }
+  const prodLines = countProductionLines(content);
+  if (prodLines > MAX_PROD_FILE_LINES) {
+    violations.push(
+      `${relPath} [max-file-lines] ${prodLines} production lines exceeds hard cap of ${MAX_PROD_FILE_LINES}`,
+    );
+  }
+  if (!isRust) {
+    checkUiLayerImports(relPath, content, violations);
+  }
+}
+
+// Recursively inspects directories for test-isolation, file-size, flat-directory-count, and layering rules.
+function scanDirectory(rootDir, currentDir, violations, stats) {
   const relDir = toPosixRel(rootDir, currentDir);
   const entries = fs.readdirSync(currentDir, { withFileTypes: true });
   stats.scannedDirs += 1;
@@ -286,35 +339,47 @@ function scanDirectory(rootDir, currentDir, violations, stats, legacyDirCaps) {
 
     if (entry.isDirectory()) {
       if (isExcludedDirectory(relPath, entry.name)) continue;
-      scanDirectory(rootDir, fullPath, violations, stats, legacyDirCaps);
+      if (entry.name === "tests") {
+        if (isRustSrcPath(relDir)) {
+          violations.push(
+            `${relPath} [test-isolation] nested tests/ directory is forbidden inside Rust src/; use module-level tests.rs or crate-root tests/`,
+          );
+          continue;
+        }
+        if (isRustCrateTestsDir(relPath)) continue;
+      }
+      if (entry.name === "__tests__") {
+        violations.push(
+          `${relPath} [test-isolation] __tests__/ directory is forbidden inside production source tree`,
+        );
+        continue;
+      }
+      scanDirectory(rootDir, fullPath, violations, stats);
       continue;
     }
-    if (!entry.isFile() || !isProductionSourceFile(entry.name)) continue;
+    if (!entry.isFile()) continue;
+    if (isForbiddenTsTestFile(entry.name)) {
+      violations.push(
+        `${relPath} [test-isolation] test or test-helper file is forbidden inside production source tree`,
+      );
+      continue;
+    }
+    if (isRustSrcPath(relDir) && entry.name.endsWith("_tests.rs")) {
+      violations.push(
+        `${relPath} [test-isolation] split Rust test file is forbidden inside src/; consolidate into sibling tests.rs`,
+      );
+      continue;
+    }
+    if (!isProductionSourceFile(entry.name)) continue;
 
     directProdFileCount += 1;
     stats.scannedFiles += 1;
-
-    const content = fs.readFileSync(fullPath, "utf8");
-    const isRust = entry.name.endsWith(".rs");
-    const prodLines = countProductionLines(content, isRust);
-    if (prodLines > MAX_PROD_FILE_LINES) {
-      violations.push(
-        `${relPath} [max-file-lines] ${prodLines} production lines exceeds hard cap of ${MAX_PROD_FILE_LINES}`,
-      );
-    }
-    if (!isRust) {
-      checkUiLayerImports(relPath, content, violations);
-    }
+    inspectProductionFile(fullPath, relPath, relDir, entry.name, violations);
   }
 
-  const dirCap = legacyDirCaps[relDir] ?? MAX_DIR_PROD_FILES;
-  if (directProdFileCount > dirCap) {
-    const capLabel =
-      dirCap > MAX_DIR_PROD_FILES
-        ? `legacy ratchet cap of ${dirCap} (target <= ${MAX_DIR_PROD_FILES})`
-        : `hard cap of ${MAX_DIR_PROD_FILES}`;
+  if (directProdFileCount > MAX_DIR_PROD_FILES) {
     violations.push(
-      `${relDir} [max-dir-files] ${directProdFileCount} direct production files exceeds ${capLabel}`,
+      `${relDir} [max-dir-files] ${directProdFileCount} direct production files exceeds hard cap of ${MAX_DIR_PROD_FILES}`,
     );
   }
 }
@@ -322,14 +387,13 @@ function scanDirectory(rootDir, currentDir, violations, stats, legacyDirCaps) {
 // Runs all static structure checks against `rootDir` and returns a structured validation report.
 export function validateStructure(rootDir = process.cwd(), options = {}) {
   const scanRoots = options.scanRoots ?? SCAN_ROOTS;
-  const legacyDirCaps = options.legacyDirCaps ?? LEGACY_DIR_PROD_FILE_CAPS;
   const violations = [];
   const stats = { scannedFiles: 0, scannedDirs: 0 };
 
   for (const relRoot of scanRoots) {
     const absRoot = path.resolve(rootDir, relRoot);
     if (!fs.existsSync(absRoot)) continue;
-    scanDirectory(rootDir, absRoot, violations, stats, legacyDirCaps);
+    scanDirectory(rootDir, absRoot, violations, stats);
   }
 
   const providerApiManifest = path.resolve(
