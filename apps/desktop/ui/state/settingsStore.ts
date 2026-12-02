@@ -41,6 +41,9 @@ export interface SettingsStoreState {
   cycleTheme: () => Promise<void>;
   setLanguage: (language: LanguagePreference) => Promise<void>;
   setTerminalShell: (terminalShell: string | null) => Promise<boolean>;
+  setWorktreesDirectory: (
+    worktreesDirectory: string | null,
+  ) => Promise<boolean>;
   setAutoCheckUpdates: (autoCheckUpdates: boolean) => Promise<boolean>;
   setProviderExecutablePath: (
     provider: string,
@@ -167,6 +170,10 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   // Persists or clears the optional default terminal shell override with rollback on host failure.
   setTerminalShell: async (terminalShell) =>
     commitSettingsPatch(get, set, { terminalShell }),
+
+  // Persists or clears the optional custom managed worktree root directory with rollback on host failure.
+  setWorktreesDirectory: async (worktreesDirectory) =>
+    commitSettingsPatch(get, set, { worktreesDirectory }),
 
   // Persists the startup auto-check updates preference with rollback on host failure.
   setAutoCheckUpdates: async (autoCheckUpdates) =>

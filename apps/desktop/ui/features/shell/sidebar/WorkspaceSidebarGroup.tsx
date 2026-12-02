@@ -8,7 +8,9 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
+  FolderGit2,
   FolderOpen,
+  MoreHorizontal,
   Plus,
   RefreshCw,
   Trash2,
@@ -17,10 +19,20 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/Button";
 import {
+  AppDropdownMenuContent,
+  AppDropdownMenuItem,
+} from "@/components/Overlays";
+import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuGroup,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   canRemoveWorkspace,
   DEFAULT_VISIBLE_UNPINNED_THREADS,
@@ -44,6 +56,7 @@ export interface WorkspaceSidebarGroupProps {
   onSelectWorkspace: () => void;
   onSelectThread: (thread: Thread) => void;
   onQuickNewThread: () => void;
+  onManageWorktrees?: () => void;
   onRelocate: () => void;
   onRemoveEmpty: () => void;
   onRenameThread: (thread: Thread, title: string) => Promise<boolean>;
@@ -68,6 +81,7 @@ export function WorkspaceSidebarGroup({
   onSelectWorkspace,
   onSelectThread,
   onQuickNewThread,
+  onManageWorktrees,
   onRelocate,
   onRemoveEmpty,
   onRenameThread,
@@ -80,12 +94,20 @@ export function WorkspaceSidebarGroup({
   const [visibleUnpinnedLimit, setVisibleUnpinnedLimit] = useState(
     DEFAULT_VISIBLE_UNPINNED_THREADS,
   );
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const { visible, remainingCount } = sliceVisibleWorkspaceThreads(
     threads,
     visibleUnpinnedLimit,
     false,
   );
+  const showManageWorktrees =
+    workspace.available && workspace.isGitRepo && Boolean(onManageWorktrees);
+  const showRemoveEmpty = canRemoveWorkspace(
+    threads.length,
+    hasArchivedThreads,
+  );
+  const showOverflowMenu = showManageWorktrees || showRemoveEmpty;
 
   return (
     <Collapsible
@@ -165,18 +187,61 @@ export function WorkspaceSidebarGroup({
               >
                 <Plus className="size-3.5" />
               </Button>
-              {canRemoveWorkspace(threads.length, hasArchivedThreads) && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={t("sidebar.removeWorkspace")}
-                  title={t("sidebar.removeWorkspace")}
-                  onClick={onRemoveEmpty}
-                  className="text-subtle-foreground opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
+              {showOverflowMenu && (
+                <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        data-testid="workspace-more-actions"
+                        aria-label={t("sidebar.workspaceMoreActions")}
+                        title={t("sidebar.workspaceMoreActions")}
+                        className={cn(
+                          "text-subtle-foreground transition-opacity focus-visible:opacity-100",
+                          menuOpen
+                            ? "opacity-100"
+                            : "opacity-0 group-hover:opacity-100",
+                        )}
+                      />
+                    }
+                  >
+                    <MoreHorizontal className="size-3.5" />
+                  </DropdownMenuTrigger>
+                  <AppDropdownMenuContent align="end" sideOffset={4}>
+                    <DropdownMenuGroup>
+                      {showManageWorktrees && (
+                        <AppDropdownMenuItem
+                          data-testid="workspace-menu-manage-worktrees"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            onManageWorktrees?.();
+                          }}
+                        >
+                          <FolderGit2 />
+                          <span>{t("sidebar.manageWorktrees")}</span>
+                        </AppDropdownMenuItem>
+                      )}
+                      {showManageWorktrees && showRemoveEmpty && (
+                        <DropdownMenuSeparator />
+                      )}
+                      {showRemoveEmpty && (
+                        <AppDropdownMenuItem
+                          variant="destructive"
+                          data-testid="workspace-menu-remove-workspace"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            onRemoveEmpty();
+                          }}
+                        >
+                          <Trash2 />
+                          <span>{t("sidebar.removeWorkspace")}</span>
+                        </AppDropdownMenuItem>
+                      )}
+                    </DropdownMenuGroup>
+                  </AppDropdownMenuContent>
+                </DropdownMenu>
               )}
             </>
           )}

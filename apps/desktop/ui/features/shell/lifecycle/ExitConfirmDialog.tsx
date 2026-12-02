@@ -170,6 +170,7 @@ export function ExitConfirmDialogBody({
   const { t } = useTranslation();
   const activeTurns = exitPrompt?.activeTurns ?? [];
   const pendingInteractions = exitPrompt?.pendingInteractions ?? [];
+  const activeWorktreeCreations = exitPrompt?.activeWorktreeCreations ?? [];
   const unsavedFiles = exitPrompt?.unsavedFiles ?? [];
   const mode = classifyExitContinuationMode(exitPrompt);
   const hasUnsavedFiles = mode === "unsaved_only" || mode === "combined";
@@ -203,6 +204,7 @@ export function ExitConfirmDialogBody({
           <ExitPendingWorkSummary
             activeTurns={activeTurns}
             pendingInteractions={pendingInteractions}
+            activeWorktreeCreations={activeWorktreeCreations}
             unsavedFiles={unsavedFiles}
           />
         </div>
@@ -228,6 +230,7 @@ export function ExitConfirmDialog() {
   const locked = exitSettling || exitSaving;
   const activeTurns = exitPrompt?.activeTurns ?? [];
   const pendingInteractions = exitPrompt?.pendingInteractions ?? [];
+  const activeWorktreeCreations = exitPrompt?.activeWorktreeCreations ?? [];
   const unsavedFiles = exitPrompt?.unsavedFiles ?? [];
   const mode = classifyExitContinuationMode(exitPrompt);
   const hasUnsavedFiles = mode === "unsaved_only" || mode === "combined";
@@ -269,6 +272,7 @@ export function ExitConfirmDialog() {
           <ExitPendingWorkSummary
             activeTurns={activeTurns}
             pendingInteractions={pendingInteractions}
+            activeWorktreeCreations={activeWorktreeCreations}
             unsavedFiles={unsavedFiles}
           />
         </div>

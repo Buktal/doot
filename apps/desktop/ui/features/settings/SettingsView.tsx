@@ -48,6 +48,7 @@ import {
 import { AboutSettingsSection } from "./AboutSettingsSection";
 import { ArchiveManagementSection } from "./ArchiveManagementSection";
 import { TerminalShellSettingRow } from "./TerminalShellSettingRow";
+import { WorktreesDirectorySettingRow } from "./WorktreesDirectorySettingRow";
 
 interface SelectOption<T extends string> {
   value: T;
@@ -176,6 +177,7 @@ export function GeneralSettingsSection() {
         </FormField>
 
         <TerminalShellSettingRow />
+        <WorktreesDirectorySettingRow />
       </div>
     </>
   );

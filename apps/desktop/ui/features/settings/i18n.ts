@@ -50,6 +50,34 @@ export const settingsLocale = defineLocaleBundle({
           errorSaveFailed:
             "保存默认终端 Shell 设置失败，已回滚到上次保存的值。",
         },
+        worktreesDirectory: {
+          label: "受管 Worktree 目录",
+          description:
+            "可选配置 Pamu 创建受管 Worktree 的本地根目录；留空则使用默认路径（Pamu 用户数据目录/worktrees）。更换目录后，先前目录中的历史受管 Worktree 仍会被持续识别。",
+          placeholder: "留空使用默认目录（{{dir}}）",
+          placeholderFallback:
+            "留空使用默认目录，或输入绝对路径（例如 D:\\PamuWorktrees）",
+          browseAction: "浏览…",
+          saveAction: "保存",
+          resetAction: "恢复默认",
+          defaultStatus: "当前生效：默认目录（{{dir}}）",
+          configuredStatus:
+            "当前生效：自定义目录（{{dir}}）· 默认目录：{{defaultDir}}",
+          previousDirectoriesNotice:
+            "已保留 {{count}} 个历史受管目录记录，旧目录中的受管 Worktree 仍可正常管理。",
+          savedNotice: "已保存，后续新建的受管 Worktree 将创建在此目录下。",
+          errorTooLong: "受管 Worktree 目录路径长度不能超过 {{max}} 个字符。",
+          errorControlChars:
+            "受管 Worktree 目录路径不能包含控制字符或空字符（NUL）。",
+          errorNotAbsolute:
+            "受管 Worktree 目录必须是完整的绝对路径（不支持相对路径）。",
+          errorParentTraversal:
+            "受管 Worktree 目录路径不能包含上级目录跳转（..）。",
+          errorFilesystemRoot:
+            "受管 Worktree 目录不能直接设为磁盘或文件系统根目录。",
+          errorSaveFailed:
+            "保存受管 Worktree 目录失败，请确认路径有效且未指向系统根目录后重试。",
+        },
       },
       languageLabel: "界面语言",
       languageHint: "跟随系统或手动固定为简体中文 / English。",
@@ -188,6 +216,36 @@ export const settingsLocale = defineLocaleBundle({
             "Terminal shell path cannot contain NUL or newline characters.",
           errorSaveFailed:
             "Failed to save default terminal shell setting; reverted to the previous value.",
+        },
+        worktreesDirectory: {
+          label: "Managed worktree directory",
+          description:
+            "Optional local root folder where Pamu creates managed Git worktrees; leave blank to use the default (<Pamu user data directory>/worktrees). Previously created worktrees remain recognized after changing directories.",
+          placeholder: "Leave blank to use default ({{dir}})",
+          placeholderFallback:
+            "Leave blank to use default, or enter an absolute path (e.g. D:\\PamuWorktrees)",
+          browseAction: "Browse…",
+          saveAction: "Save",
+          resetAction: "Reset to default",
+          defaultStatus: "Active directory: default ({{dir}})",
+          configuredStatus:
+            "Active directory: custom ({{dir}}) · Default: {{defaultDir}}",
+          previousDirectoriesNotice:
+            "{{count}} previous directory record(s) retained so existing managed worktrees remain manageable.",
+          savedNotice:
+            "Saved. Newly created managed worktrees will be placed under this directory.",
+          errorTooLong:
+            "Managed worktree directory path cannot exceed {{max}} characters.",
+          errorControlChars:
+            "Managed worktree directory path cannot contain control or NUL characters.",
+          errorNotAbsolute:
+            "Managed worktree directory must be a full absolute path.",
+          errorParentTraversal:
+            "Managed worktree directory path cannot contain parent traversal (..).",
+          errorFilesystemRoot:
+            "Managed worktree directory cannot be a drive or filesystem root.",
+          errorSaveFailed:
+            "Failed to save managed worktree directory; check that the path is valid and not a filesystem root.",
         },
       },
       languageLabel: "Interface language",

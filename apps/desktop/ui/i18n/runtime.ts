@@ -17,6 +17,7 @@ import { terminalLocale } from "@/features/terminal/i18n";
 import { threadsLocale } from "@/features/threads/i18n";
 import { updaterLocale } from "@/features/updater/i18n";
 import { workspacePaneLocale } from "@/features/workspace-pane/i18n";
+import { worktreeManageLocale } from "@/features/worktrees/manage/i18n";
 import type { LocaleShape } from "./bundle";
 import { errorsLocale } from "./errors";
 
@@ -33,6 +34,7 @@ export const DOMAIN_LOCALE_BUNDLES = {
   markdown: markdownLocale,
   storage: storageLocale,
   composer: composerLocale,
+  worktreeManage: worktreeManageLocale,
   errors: errorsLocale,
 } as const;
 
@@ -48,6 +50,7 @@ const zhTranslation = {
   ...DOMAIN_LOCALE_BUNDLES.markdown["zh-CN"],
   ...DOMAIN_LOCALE_BUNDLES.storage["zh-CN"],
   ...DOMAIN_LOCALE_BUNDLES.composer["zh-CN"],
+  ...DOMAIN_LOCALE_BUNDLES.worktreeManage["zh-CN"],
   ...DOMAIN_LOCALE_BUNDLES.errors["zh-CN"],
 };
 
@@ -63,6 +66,7 @@ const enTranslation = {
   ...DOMAIN_LOCALE_BUNDLES.markdown["en-US"],
   ...DOMAIN_LOCALE_BUNDLES.storage["en-US"],
   ...DOMAIN_LOCALE_BUNDLES.composer["en-US"],
+  ...DOMAIN_LOCALE_BUNDLES.worktreeManage["en-US"],
   ...DOMAIN_LOCALE_BUNDLES.errors["en-US"],
 };
 

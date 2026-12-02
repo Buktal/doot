@@ -1,15 +1,16 @@
 /**
- * Shared active-turn, pending-interaction, and unsaved-file summary list rendered inside both
- * `ExitConfirmDialog` and `UpdateStatusDialog` before guarded shutdown or installer handoff.
+ * Shared active-turn, pending-interaction, in-flight worktree creation, and unsaved-file summary list
+ * rendered inside both `ExitConfirmDialog` and `UpdateStatusDialog` before guarded shutdown or installer handoff.
  */
 
 import type {
   ActiveTurnSummary,
+  ActiveWorktreeCreationSummary,
   PendingInteractionSummary,
   TurnStatus,
   UnsavedFileBufferSummary,
 } from "@pamu/contracts";
-import { ShieldAlert } from "lucide-react";
+import { FolderGit2, ShieldAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Separator } from "@/components/ui/separator";
@@ -25,19 +26,23 @@ function exitTurnStatusKey(status: TurnStatus): TranslationKey {
   return "thread.statusRunning";
 }
 
-// Renders active turns, pending approvals/questions, and unsaved files shared by quit and update-restart guards.
+// Renders active turns, pending approvals/questions, active worktree creations, and unsaved files shared by quit and update-restart guards.
 export function ExitPendingWorkSummary({
   activeTurns,
   pendingInteractions,
+  activeWorktreeCreations = [],
   unsavedFiles = [],
 }: {
   activeTurns: readonly ActiveTurnSummary[];
   pendingInteractions: readonly PendingInteractionSummary[];
+  activeWorktreeCreations?: readonly ActiveWorktreeCreationSummary[];
   unsavedFiles?: readonly UnsavedFileBufferSummary[];
 }) {
   const { t } = useTranslation();
-  const hasRuntimeWork =
+  const hasTurnOrInteractionWork =
     activeTurns.length > 0 || pendingInteractions.length > 0;
+  const hasRuntimeWork =
+    hasTurnOrInteractionWork || activeWorktreeCreations.length > 0;
 
   return (
     <>
@@ -106,6 +111,49 @@ export function ExitPendingWorkSummary({
                   {item.kind === "question"
                     ? t("exit.kindQuestion")
                     : t("exit.kindApproval")}
+                </StatusBadge>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {hasTurnOrInteractionWork && activeWorktreeCreations.length > 0 && (
+        <Separator />
+      )}
+
+      {activeWorktreeCreations.length > 0 && (
+        <section
+          data-testid="exit-worktree-creations-section"
+          className="flex flex-col gap-1.5"
+        >
+          <div className="flex items-center gap-1.5">
+            <FolderGit2 className="size-3.5 text-info" />
+            <span className="text-ui-xs font-medium text-muted-foreground">
+              {t("exit.activeWorktreeCreationsHeading", {
+                count: activeWorktreeCreations.length,
+              })}
+            </span>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {activeWorktreeCreations.map((item) => (
+              <div
+                key={item.operationId}
+                data-testid={`exit-worktree-creation-${item.operationId}`}
+                className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-card px-3 py-2"
+              >
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="truncate font-mono text-ui-control font-medium text-card-foreground">
+                    {item.branchName ??
+                      item.worktreePath ??
+                      t("exit.worktreeCreationFallback")}
+                  </span>
+                  <span className="truncate text-ui-xs text-muted-foreground">
+                    {item.workspaceName ?? item.workspaceId}
+                  </span>
+                </div>
+                <StatusBadge tone="info" className="shrink-0 font-normal">
+                  {t("exit.worktreeCreationStatus")}
                 </StatusBadge>
               </div>
             ))}

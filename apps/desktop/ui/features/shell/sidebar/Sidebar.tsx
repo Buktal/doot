@@ -4,6 +4,7 @@
  */
 
 import type {
+  DeleteThreadOptions,
   ThemePreference,
   Thread,
   ThreadExportFormat,
@@ -49,6 +50,7 @@ import {
   useThreadsQuery,
   useWorkspacesQuery,
 } from "@/features/workspaces";
+import { openManagedWorktreesDialog } from "@/features/worktrees/manage";
 import { formatShortcutKeys, getShortcutSpec } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { useDialogStore, useNavigationStore, useSettingsStore } from "@/state";
@@ -176,8 +178,8 @@ export function Sidebar() {
 
   // Executes confirmed deletion for the thread currently staged in the confirmation modal.
   const handleConfirmDeleteThread = useCallback(
-    async (thread: Thread): Promise<boolean> => {
-      const result = await deleteWorkspaceThread(thread);
+    async (thread: Thread, options?: DeleteThreadOptions): Promise<boolean> => {
+      const result = await deleteWorkspaceThread(thread, { options });
       return result !== null;
     },
     [],
@@ -349,6 +351,9 @@ export function Sidebar() {
                       })
                     }
                     onQuickNewThread={() => handleQuickNewThread(workspace)}
+                    onManageWorktrees={() =>
+                      openManagedWorktreesDialog(workspace.id)
+                    }
                     onRelocate={() =>
                       void relocateWorkspaceWithPicker(workspace.id)
                     }

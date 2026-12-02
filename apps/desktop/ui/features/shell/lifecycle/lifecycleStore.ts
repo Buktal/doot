@@ -167,6 +167,7 @@ export const useLifecycleStore = create<LifecycleState>((set, get) => ({
             activeTurns: [],
             pendingInteractions: [],
             unsavedFiles: [],
+            activeWorktreeCreations: [],
           },
     }));
     const confirmHost = overrides?.confirmHostExitFn ?? confirmAppExit;
