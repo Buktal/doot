@@ -10,12 +10,14 @@ import type {
   ThreadHistoryPage,
 } from "@pamu/contracts";
 import { desktopTransport } from "./desktop";
+import { isWorktreeCreationProgressEvent } from "./eventGuards";
 import type {
   TerminalAttachmentHandle,
   ThreadSubscriptionHandle,
 } from "./transport";
 
 export type { TerminalAttachmentHandle, ThreadSubscriptionHandle };
+export { isWorktreeCreationProgressEvent };
 
 export const {
   listProviders,
@@ -70,6 +72,15 @@ export const {
   createGitBranch,
   watchWorkspaceGit,
   onGitChanged,
+  listManagedWorktrees,
+  listWorktreeStartRefs,
+  createManagedWorktree,
+  cancelWorktreeCreation,
+  listWorktreeCreations,
+  removeManagedWorktree,
+  pruneManagedWorktrees,
+  rebuildThreadWorktree,
+  onWorktreeCreationProgress,
   createTerminal,
   listTerminals,
   attachTerminal,

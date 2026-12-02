@@ -4,30 +4,37 @@
  * adapter apply these guards at their event subscriptions, and the `ui/agent/` entry modules re-export
  * them for UI consumers, so both sides share one authoritative validator set with zero circular imports.
  */
-import type {
-  ActiveTurnSummary,
-  AntigravityAuthEvent,
-  DesktopUpdateDownloadProgress,
-  DesktopUpdateErrorContext,
-  DesktopUpdatePackagingKind,
-  DesktopUpdateState,
-  DesktopUpdateStatus,
-  GitChangedEvent,
-  InstallAction,
-  InstallStage,
-  ManualUpdateGuidance,
-  MenuAction,
-  PendingInteractionKind,
-  PendingInteractionSummary,
-  ProviderAuthChangedEvent,
-  ProviderAuthStatus,
-  ProviderInstallProgressEvent,
-  RuntimeExitSummary,
-  StorageQuotaStatus,
-  TurnStatus,
-  UnsavedFileBufferSummary,
-  WorkspaceDirectoriesChangedEvent,
+import {
+  type ActiveTurnSummary,
+  type ActiveWorktreeCreationSummary,
+  type AntigravityAuthEvent,
+  COMMAND_FAILURE_CODES,
+  type DesktopUpdateDownloadProgress,
+  type DesktopUpdateErrorContext,
+  type DesktopUpdatePackagingKind,
+  type DesktopUpdateState,
+  type DesktopUpdateStatus,
+  type GitChangedEvent,
+  type InstallAction,
+  type InstallStage,
+  type ManualUpdateGuidance,
+  type MenuAction,
+  type PendingInteractionKind,
+  type PendingInteractionSummary,
+  type ProviderAuthChangedEvent,
+  type ProviderAuthStatus,
+  type ProviderInstallProgressEvent,
+  type RuntimeExitSummary,
+  type StorageQuotaStatus,
+  type TurnStatus,
+  type UnsavedFileBufferSummary,
+  type WorkspaceDirectoriesChangedEvent,
+  type WorktreeCreationPhase,
+  type WorktreeCreationProgressEvent,
+  type WorktreeCreationRecord,
 } from "@pamu/contracts";
+
+const VALID_COMMAND_FAILURE_CODES = new Set<string>(COMMAND_FAILURE_CODES);
 
 // Narrows an unknown event payload to a string-keyed record, or returns null when it is not an object.
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -266,6 +273,21 @@ function isUnsavedFileBufferSummary(
   );
 }
 
+// Validates an ActiveWorktreeCreationSummary item delivered across the host exit barrier seam.
+function isActiveWorktreeCreationSummary(
+  value: unknown,
+): value is ActiveWorktreeCreationSummary {
+  const item = asRecord(value);
+  return (
+    item !== null &&
+    typeof item.operationId === "string" &&
+    typeof item.workspaceId === "string" &&
+    isNullableString(item.workspaceName) &&
+    isNullableString(item.branchName) &&
+    isNullableString(item.worktreePath)
+  );
+}
+
 // Validates a RuntimeExitSummary payload emitted by the desktop host exit coordinator.
 export function isRuntimeExitSummary(
   value: unknown,
@@ -279,8 +301,55 @@ export function isRuntimeExitSummary(
     Array.isArray(payload.pendingInteractions) &&
     payload.pendingInteractions.every(isPendingInteractionSummary) &&
     Array.isArray(payload.unsavedFiles) &&
-    payload.unsavedFiles.every(isUnsavedFileBufferSummary)
+    payload.unsavedFiles.every(isUnsavedFileBufferSummary) &&
+    (payload.activeWorktreeCreations === undefined ||
+      (Array.isArray(payload.activeWorktreeCreations) &&
+        payload.activeWorktreeCreations.every(isActiveWorktreeCreationSummary)))
   );
+}
+
+// Validates a WorktreeCreationPhase literal delivered over `pamu://worktree-creation-progress`.
+function isWorktreeCreationPhase(
+  value: unknown,
+): value is WorktreeCreationPhase {
+  return (
+    value === "creating" ||
+    value === "completed" ||
+    value === "failed" ||
+    value === "cancelled"
+  );
+}
+
+// Validates a WorktreeCreationRecord embedded in a managed worktree creation progress event.
+function isWorktreeCreationRecord(
+  value: unknown,
+): value is WorktreeCreationRecord {
+  const item = asRecord(value);
+  return (
+    item !== null &&
+    typeof item.operationId === "string" &&
+    typeof item.workspaceId === "string" &&
+    isWorktreeCreationPhase(item.phase) &&
+    isNullableString(item.startRef) &&
+    isNullableString(item.branchName) &&
+    isNullableString(item.worktreePath) &&
+    isNullableString(item.executionPath) &&
+    typeof item.output === "string" &&
+    (item.failureCode === null ||
+      (typeof item.failureCode === "string" &&
+        VALID_COMMAND_FAILURE_CODES.has(item.failureCode))) &&
+    isNullableString(item.errorDetail) &&
+    typeof item.startedAt === "number" &&
+    typeof item.updatedAt === "number"
+  );
+}
+
+// Validates an incoming `pamu://worktree-creation-progress` payload before dispatching to UI state.
+export function isWorktreeCreationProgressEvent(
+  value: unknown,
+): value is WorktreeCreationProgressEvent {
+  const payload = asRecord(value);
+  return payload !== null && isWorktreeCreationRecord(payload.record);
 }
 
 // Validates an InstallAction literal received across the Tauri event seam.

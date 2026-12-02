@@ -62,6 +62,9 @@ pub const STORAGE_QUOTA_EVENT: &str = "pamu://storage-quota-changed";
 /// Tauri event channel emitted when watched expanded workspace directories change on disk.
 pub const WORKSPACE_DIRS_CHANGED_EVENT: &str = "pamu://workspace-dirs-changed";
 
+/// Tauri event channel carrying managed worktree creation progress and terminal outcomes.
+pub const WORKTREE_CREATION_PROGRESS_EVENT: &str = "pamu://worktree-creation-progress";
+
 /// Serde module distinguishing omitted JSON keys (`None`), explicit `null` (`Some(None)`),
 /// and concrete values (`Some(Some(T))`) via `#[serde(with = "...")]` without `ts-rs` warnings.
 pub(crate) mod double_option {

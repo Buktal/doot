@@ -10,9 +10,12 @@ import type {
   ArchivedThreadsQuery,
   BatchDeleteThreadsResult,
   BatchThreadDeletePreview,
+  CreateManagedWorktreeRequest,
+  CreateManagedWorktreeResult,
   CreateProviderInstanceInput,
   CreateTerminalInput,
   CreateThreadInput,
+  DeleteThreadOptions,
   DeleteThreadResult,
   DesktopSettings,
   DesktopSettingsPatch,
@@ -34,6 +37,7 @@ import type {
   InstallPlan,
   InstallTaskHandle,
   InteractionReply,
+  ManagedWorktreeListResult,
   ManagedWorktreeRootsInfo,
   MenuAction,
   PermissionMode,
@@ -45,7 +49,11 @@ import type {
   ProviderInstanceConfig,
   ProviderSettings,
   ProviderStatus,
+  PruneManagedWorktreesResult,
+  RebuildThreadWorktreeResult,
   ReconciledTurn,
+  RemoveManagedWorktreeRequest,
+  RemoveManagedWorktreeResult,
   RuntimeExitSummary,
   StageAttachmentInput,
   StagedAttachment,
@@ -77,6 +85,9 @@ import type {
   WorkspaceFileWriteResult,
   WorkspaceReference,
   WorkspaceReferenceValidation,
+  WorktreeCreationProgressEvent,
+  WorktreeCreationRecord,
+  WorktreeStartRefsResult,
   WriteWorkspaceFileRequest,
 } from "@pamu/contracts";
 
@@ -182,7 +193,10 @@ export interface AgentTransport {
   ): Promise<BatchThreadDeletePreview>;
   deleteArchivedThreads(threadIds: string[]): Promise<BatchDeleteThreadsResult>;
   previewThreadDelete(threadId: string): Promise<ThreadDeletePreview>;
-  deleteThread(threadId: string): Promise<DeleteThreadResult>;
+  deleteThread(
+    threadId: string,
+    options?: DeleteThreadOptions,
+  ): Promise<DeleteThreadResult>;
   stageAttachment(params: {
     scopeKey: string;
     stagingId?: string | null;
@@ -273,6 +287,25 @@ export interface AgentTransport {
     worktreePath?: string | null,
   ): Promise<void>;
   onGitChanged(onEvent: (event: GitChangedEvent) => void): Promise<UnlistenFn>;
+  listManagedWorktrees(workspaceId: string): Promise<ManagedWorktreeListResult>;
+  listWorktreeStartRefs(workspaceId: string): Promise<WorktreeStartRefsResult>;
+  createManagedWorktree(
+    request: CreateManagedWorktreeRequest,
+  ): Promise<CreateManagedWorktreeResult>;
+  cancelWorktreeCreation(operationId: string): Promise<boolean>;
+  listWorktreeCreations(
+    workspaceId?: string | null,
+  ): Promise<WorktreeCreationRecord[]>;
+  removeManagedWorktree(
+    request: RemoveManagedWorktreeRequest,
+  ): Promise<RemoveManagedWorktreeResult>;
+  pruneManagedWorktrees(
+    workspaceId: string,
+  ): Promise<PruneManagedWorktreesResult>;
+  rebuildThreadWorktree(threadId: string): Promise<RebuildThreadWorktreeResult>;
+  onWorktreeCreationProgress(
+    onEvent: (event: WorktreeCreationProgressEvent) => void,
+  ): Promise<UnlistenFn>;
   createTerminal(input: CreateTerminalInput): Promise<TerminalSessionInfo>;
   listTerminals(
     workspaceId?: string | null,

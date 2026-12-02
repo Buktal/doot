@@ -126,6 +126,7 @@ fn create_thread_input(workspace: PathBuf) -> CreateThread {
         workspace,
         worktree_path: None,
         worktree_branch: None,
+        worktree_strategy: None,
         provider: ProviderSettings::new("attach-fixture"),
         instance_id: None,
         permission_mode: Some(PermissionMode::ReadOnly),

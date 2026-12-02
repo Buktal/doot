@@ -54,7 +54,8 @@ use crate::{
         MenuAction, PROVIDER_AUTH_CHANGED_EVENT, PROVIDER_INSTALL_PROGRESS_EVENT,
         ProviderAuthChangedEvent, ProviderDefaultsPatch, ProviderInstallProgressEvent,
         ProviderPathPatch, RecommendedInstallAction, STORAGE_QUOTA_EVENT, ThemePreference,
-        UPDATER_STATE_EVENT, UiFailure, WORKSPACE_DIRS_CHANGED_EVENT, WindowState,
+        UPDATER_STATE_EVENT, UiFailure, WORKSPACE_DIRS_CHANGED_EVENT,
+        WORKTREE_CREATION_PROGRESS_EVENT, WindowState,
     },
     model::{
         ActiveTurnSummary, ArchivedThreadSort, ArchivedThreadsQuery, BatchDeleteThreadsResult,
@@ -80,6 +81,16 @@ use crate::{
         WorkspaceFilePreview, WorkspaceFileSearchResponse, WorkspaceFileWriteResult,
         WorkspaceLineEnding, WorkspaceReferenceIssue, WorkspaceReferenceValidation,
         WriteWorkspaceFileRequest,
+    },
+    worktrees::{
+        ActiveWorktreeCreationSummary, CreateManagedWorktreeRequest, CreateManagedWorktreeResult,
+        DeleteThreadOptions, ExclusiveWorktreeDeletePreview, ManagedWorktreeHealth,
+        ManagedWorktreeInfo, ManagedWorktreeListResult, ManagedWorktreeThreadRef,
+        PruneManagedWorktreesResult, RebuildThreadWorktreeResult, RemoveManagedWorktreeRequest,
+        RemoveManagedWorktreeResult, RemoveManagedWorktreeStatus, ThreadWorktreeStrategy,
+        WorktreeCreationPhase, WorktreeCreationProgressEvent, WorktreeCreationRecord,
+        WorktreeDirtySummary, WorktreeRemovalBlocker, WorktreeRemovalBlockerKind,
+        WorktreeStartHead, WorktreeStartRefsResult,
     },
 };
 
@@ -343,6 +354,11 @@ fn push_event_channels(out: &mut String) {
         "WORKSPACE_DIRS_CHANGED_EVENT",
         WORKSPACE_DIRS_CHANGED_EVENT,
     );
+    push_string_const(
+        out,
+        "WORKTREE_CREATION_PROGRESS_EVENT",
+        WORKTREE_CREATION_PROGRESS_EVENT,
+    );
 }
 
 /// Appends the exhaustive machine-readable IPC command failure codes for runtime envelope validation.
@@ -377,12 +393,16 @@ fn export_runtime_types(cfg: &Config) -> BTreeSet<String> {
     export_types![
         &cfg,
         ActiveTurnSummary,
+        ActiveWorktreeCreationSummary,
         ArchivedThreadSort,
         ArchivedThreadsQuery,
         BatchDeleteThreadsResult,
         BatchThreadDeletePreview,
+        CreateManagedWorktreeRequest,
+        CreateManagedWorktreeResult,
         CreateTerminalInput,
         CreateThread,
+        DeleteThreadOptions,
         DeleteThreadResult,
         DesktopUpdateDownloadProgress,
         DesktopUpdateErrorContext,
@@ -396,6 +416,7 @@ fn export_runtime_types(cfg: &Config) -> BTreeSet<String> {
         DiagnosticBundlePreview,
         DiagnosticBundleRedactionSummary,
         DiagnosticBundleTimeRange,
+        ExclusiveWorktreeDeletePreview,
         ExecutionRoot,
         ExportedThreadContent,
         GitBranchListResult,
@@ -414,9 +435,18 @@ fn export_runtime_types(cfg: &Config) -> BTreeSet<String> {
         GitStatusSummary,
         GitUnavailableReason,
         HistoryPageDirection,
+        ManagedWorktreeHealth,
+        ManagedWorktreeInfo,
+        ManagedWorktreeListResult,
+        ManagedWorktreeThreadRef,
         PendingInteractionKind,
         PendingInteractionSummary,
+        PruneManagedWorktreesResult,
+        RebuildThreadWorktreeResult,
         ReconciledTurn,
+        RemoveManagedWorktreeRequest,
+        RemoveManagedWorktreeResult,
+        RemoveManagedWorktreeStatus,
         RuntimeExitSummary,
         StageAttachmentInput,
         StagedAttachment,
@@ -443,6 +473,7 @@ fn export_runtime_types(cfg: &Config) -> BTreeSet<String> {
         ThreadSearchQuery,
         ThreadSearchResponse,
         ThreadSnapshot,
+        ThreadWorktreeStrategy,
         Turn,
         TurnItem,
         TurnItemDeltaField,
@@ -462,6 +493,14 @@ fn export_runtime_types(cfg: &Config) -> BTreeSet<String> {
         WorkspaceLineEnding,
         WorkspaceReferenceIssue,
         WorkspaceReferenceValidation,
+        WorktreeCreationPhase,
+        WorktreeCreationProgressEvent,
+        WorktreeCreationRecord,
+        WorktreeDirtySummary,
+        WorktreeRemovalBlocker,
+        WorktreeRemovalBlockerKind,
+        WorktreeStartHead,
+        WorktreeStartRefsResult,
         WriteWorkspaceFileRequest,
     ]
 }

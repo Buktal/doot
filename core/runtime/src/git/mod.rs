@@ -3,7 +3,7 @@
 //! across shared `repo_root` paths, status/diff/commit/branch commands, and debounced `.git` watching.
 
 mod branch;
-mod cli;
+pub(crate) mod cli;
 mod commit;
 mod diff;
 pub mod lease;
@@ -17,9 +17,9 @@ mod tests;
 use std::{
     collections::HashMap,
     future::Future,
-    path::Path,
+    path::{Path, PathBuf},
     pin::Pin,
-    sync::{Arc, Weak},
+    sync::{Arc, RwLock as StdRwLock, Weak},
 };
 
 use tokio::sync::{Mutex, OwnedMutexGuard, broadcast};
@@ -46,6 +46,10 @@ use self::{cli::GitCli, lease::NoopWriteLeaseGate, watcher::GitMetadataWatcher};
 /// Broadcast channel capacity for debounced `GitChangedEvent` notifications.
 pub(crate) const GIT_EVENT_CAPACITY: usize = 64;
 
+/// Async callback notified whenever a watched or mutated Git worktree changes its branch orientation.
+pub(crate) type WorktreeBranchSyncHook =
+    Arc<dyn Fn(PathBuf, Option<String>) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
 /// Builds the runtime error reported when a blocking Git task panics or is cancelled before completing.
 fn task_failed(task: &'static str) -> RuntimeError {
     RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(task)))
@@ -58,6 +62,7 @@ struct GitServiceInner {
     write_lease_gate: Arc<dyn GitWriteLeaseGate>,
     repo_write_locks: Mutex<HashMap<String, Weak<Mutex<()>>>>,
     events_tx: broadcast::Sender<GitChangedEvent>,
+    branch_sync_hook: Arc<StdRwLock<Option<WorktreeBranchSyncHook>>>,
     watcher: GitMetadataWatcher,
 }
 
@@ -81,7 +86,8 @@ impl GitService {
         write_lease_gate: Arc<dyn GitWriteLeaseGate>,
     ) -> Self {
         let (events_tx, _) = broadcast::channel(GIT_EVENT_CAPACITY);
-        let watcher = GitMetadataWatcher::new(events_tx.clone());
+        let branch_sync_hook = Arc::new(StdRwLock::new(None));
+        let watcher = GitMetadataWatcher::new(events_tx.clone(), Arc::clone(&branch_sync_hook));
         Self {
             inner: Arc::new(GitServiceInner {
                 cli: Arc::new(GitCli::new(policy)),
@@ -89,9 +95,19 @@ impl GitService {
                 write_lease_gate,
                 repo_write_locks: Mutex::new(HashMap::new()),
                 events_tx,
+                branch_sync_hook,
                 watcher,
             }),
         }
+    }
+
+    /// Registers an async callback synchronizing thread `worktree_branch` records when a worktree changes branches.
+    pub(crate) fn set_worktree_branch_sync_hook(&self, hook: WorktreeBranchSyncHook) {
+        *self
+            .inner
+            .branch_sync_hook
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(hook);
     }
 
     /// Returns a weak async shutdown callback stopping any active metadata watcher without creating a strong cycle.
@@ -333,19 +349,27 @@ impl GitService {
         target: impl Into<ExecutionRoot>,
         branch_name: String,
     ) -> Result<GitBranchMutationResult, RuntimeError> {
-        self.run_write(
-            target.into(),
-            "git switch branch task failed",
-            move |cli, root| {
+        let target = target.into();
+        let wt_path = target.worktree_path.clone();
+        let result = self
+            .run_write(target, "git switch branch task failed", move |cli, root| {
                 branch::switch_workspace_branch(
                     &cli,
                     root.workspace_id,
                     &root.execution_path,
                     &branch_name,
                 )
-            },
-        )
-        .await
+            })
+            .await?;
+        if result.ok
+            && result.did_change
+            && let Some(wt) = wt_path
+            && result.branch_name.is_some()
+        {
+            self.notify_worktree_branch_sync(PathBuf::from(wt), result.branch_name.clone())
+                .await;
+        }
+        Ok(result)
     }
 
     /// Creates and switches to a local branch in `target`, serialized per repo and guarded by a transient write lease.
@@ -355,10 +379,10 @@ impl GitService {
         branch_name: String,
         start_point: Option<String>,
     ) -> Result<GitBranchMutationResult, RuntimeError> {
-        self.run_write(
-            target.into(),
-            "git create branch task failed",
-            move |cli, root| {
+        let target = target.into();
+        let wt_path = target.worktree_path.clone();
+        let result = self
+            .run_write(target, "git create branch task failed", move |cli, root| {
                 branch::create_workspace_branch(
                     &cli,
                     root.workspace_id,
@@ -366,9 +390,30 @@ impl GitService {
                     &branch_name,
                     start_point.as_deref(),
                 )
-            },
-        )
-        .await
+            })
+            .await?;
+        if result.ok
+            && result.did_change
+            && let Some(wt) = wt_path
+            && result.branch_name.is_some()
+        {
+            self.notify_worktree_branch_sync(PathBuf::from(wt), result.branch_name.clone())
+                .await;
+        }
+        Ok(result)
+    }
+
+    /// Invokes the optional worktree branch sync hook without holding any lock across `.await`.
+    async fn notify_worktree_branch_sync(&self, worktree_path: PathBuf, branch: Option<String>) {
+        let hook = self
+            .inner
+            .branch_sync_hook
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if let Some(hook) = hook {
+            hook(worktree_path, branch).await;
+        }
     }
 
     /// Acquires the per-repository write lock and a transient `WriteLeaseRegistry` lease scoped to canonical `repo_root`.

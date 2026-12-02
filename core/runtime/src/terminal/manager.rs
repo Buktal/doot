@@ -19,6 +19,7 @@ use crate::{
     RuntimeError,
     workspace::{ExecutionRoot, WorkspaceRoots, normalize_identity_key},
     workspace_files::resolve_workspace_directory_path,
+    worktrees::WorktreeRemovalGate,
 };
 
 use super::{
@@ -42,6 +43,7 @@ pub struct TerminalManager {
 struct TerminalManagerInner {
     policy: TerminalPolicy,
     workspace_roots: WorkspaceRoots,
+    removal_gate: Arc<WorktreeRemovalGate>,
     sessions: Mutex<HashMap<Uuid, Arc<SessionHandle>>>,
     shutting_down: AtomicBool,
 }
@@ -49,10 +51,24 @@ struct TerminalManagerInner {
 impl TerminalManager {
     /// Creates a `TerminalManager` enforcing `policy` and resolving registered workspaces through `workspace_roots`.
     pub fn new(policy: TerminalPolicy, workspace_roots: WorkspaceRoots) -> Self {
+        Self::with_removal_gate(
+            policy,
+            workspace_roots,
+            Arc::new(WorktreeRemovalGate::default()),
+        )
+    }
+
+    /// Creates a `TerminalManager` coordinated with a shared `WorktreeRemovalGate` (used by `RuntimeServices`).
+    pub(crate) fn with_removal_gate(
+        policy: TerminalPolicy,
+        workspace_roots: WorkspaceRoots,
+        removal_gate: Arc<WorktreeRemovalGate>,
+    ) -> Self {
         Self {
             inner: Arc::new(TerminalManagerInner {
                 policy,
                 workspace_roots,
+                removal_gate,
                 sessions: Mutex::new(HashMap::new()),
                 shutting_down: AtomicBool::new(false),
             }),
@@ -93,6 +109,12 @@ impl TerminalManager {
         let execution_path = resolved_root.execution_path.clone();
         let validated_worktree_path = resolved_root.worktree_path.clone();
         let execution_root_key = resolved_root.execution_root_key.clone();
+        // Register in-flight startup with the synchronous worktree removal gate before checking caps or inserting the session.
+        let _removal_guard = if validated_worktree_path.is_some() {
+            Some(self.inner.removal_gate.enter_operation(&execution_path)?)
+        } else {
+            None
+        };
 
         let cols = validate_cols(input.cols.unwrap_or(TERMINAL_DEFAULT_COLS))?;
         let rows = validate_rows(input.rows.unwrap_or(TERMINAL_DEFAULT_ROWS))?;
@@ -161,6 +183,7 @@ impl TerminalManager {
             sessions.insert(terminal_id, Arc::clone(&session));
             session
         };
+        drop(_removal_guard);
 
         let session_for_spawn = Arc::clone(&session);
         let cwd_for_spawn = canonical_cwd.clone();
@@ -235,16 +258,31 @@ impl TerminalManager {
         workspace_id: Uuid,
         execution_root_key: &str,
     ) -> bool {
+        !self
+            .active_terminal_labels_for_execution_root(workspace_id, execution_root_key)
+            .is_empty()
+    }
+
+    /// Returns the tab labels of all active (`starting` or `running`) terminal sessions bound to `execution_root_key`.
+    pub fn active_terminal_labels_for_execution_root(
+        &self,
+        workspace_id: Uuid,
+        execution_root_key: &str,
+    ) -> Vec<String> {
+        let wanted = normalize_identity_key(&execution_root_key.replace('\\', "/"));
         self.inner
             .sessions
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .values()
-            .any(|session| {
+            .filter(|session| {
                 session.workspace_id() == workspace_id
-                    && session.execution_root_key() == execution_root_key
+                    && normalize_identity_key(&session.execution_root_key().replace('\\', "/"))
+                        == wanted
                     && session.is_active_pty()
             })
+            .map(|session| session.info().label)
+            .collect()
     }
 
     /// Returns the workspace identifier and optional worktree path owning `terminal_id` (used internally on restart).
@@ -326,6 +364,11 @@ impl TerminalManager {
             .resolve_execution_root_for_write(target_root)
             .await?;
         let execution_path = resolved_root.execution_path;
+        let _removal_guard = if resolved_root.worktree_path.is_some() {
+            Some(self.inner.removal_gate.enter_operation(&execution_path)?)
+        } else {
+            None
+        };
         let session = self.get_session(terminal_id)?;
         // Serialize concurrent restarts on the same terminal so two spawns can never race on `*live_slot`.
         let _restart_guard = session.lock_restart().await;

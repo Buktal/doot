@@ -165,6 +165,7 @@ fn capacity_thread_input(workspace: &Path) -> CreateThread {
         workspace: workspace.to_path_buf(),
         worktree_path: None,
         worktree_branch: None,
+        worktree_strategy: None,
         provider: ProviderSettings::new("capacity-fixture"),
         instance_id: None,
         permission_mode: None,

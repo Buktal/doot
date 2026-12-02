@@ -22,6 +22,7 @@ mod tests;
 mod turn;
 mod workspace;
 pub mod workspace_files;
+pub mod worktrees;
 
 pub use attachments::{
     AttachmentService, MAX_STAGING_CONCURRENCY_PER_SCOPE, MAX_TURN_ATTACHMENTS,
@@ -39,7 +40,7 @@ pub use diagnostics_bundle::{
 };
 pub use error::{
     AttachmentError, GitError, RuntimeCoreError, RuntimeError, StorageError, TerminalError,
-    WorkspaceFileError,
+    WorkspaceFileError, WorktreeError,
 };
 pub use git::{GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy, GitService};
 pub use host_contracts::updater;
@@ -91,13 +92,18 @@ pub use workspace::{
     MAX_MANAGED_WORKTREES_GLOBAL, MAX_MANAGED_WORKTREES_PER_WORKSPACE, MAX_PREVIOUS_WORKTREE_DIRS,
     MAX_WORKTREE_DIRECTORY_CHARS, ManagedWorktreeRootsProvider, ResolvedExecutionRoot,
     StaticManagedWorktreeRoots, VerifiedLinkedWorktree, WORKTREE_CREATE_TIMEOUT_SECS,
-    WorkspaceRootResolver, WorkspaceRoots, default_worktrees_directory, is_managed_worktree_layout,
-    is_valid_worktrees_directory, managed_worktree_roots_union,
-    normalize_and_validate_worktrees_directory, verify_linked_git_worktree,
+    WorkspaceRootResolver, WorkspaceRoots, default_worktrees_directory,
+    extract_managed_worktree_parts, is_managed_worktree_layout, is_valid_worktrees_directory,
+    managed_worktree_roots_union, normalize_and_validate_worktrees_directory,
+    verify_linked_git_worktree,
 };
 pub use workspace_files::{
     MAX_WATCHED_DIRS, WORKSPACE_DIR_MAX_ENTRIES, WORKSPACE_EDIT_MAX_BYTES,
     WORKSPACE_INDEX_MAX_CACHED_WORKSPACES, WORKSPACE_INDEX_MAX_ENTRIES, WORKSPACE_INDEX_TTL,
     WORKSPACE_PREVIEW_MAX_BYTES, WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES,
     WORKSPACE_SEARCH_DEFAULT_LIMIT, WORKSPACE_SEARCH_MAX_LIMIT, WorkspaceFilesService,
+};
+pub use worktrees::{
+    ManagedWorktreeService, NoopUnsavedBuffersProvider, WorktreePolicy, WorktreeRemovalGate,
+    WorktreeUnsavedBuffersProvider,
 };

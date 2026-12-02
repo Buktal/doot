@@ -5,12 +5,12 @@ mod command_registry_tests {
 
     use crate::{COMMAND_FRAGMENTS, commands};
 
-    /// Verifies all domain command fragments are non-empty, conflict-free, and register all 105 IPC commands.
+    /// Verifies all domain command fragments are non-empty, conflict-free, and register all 113 IPC commands.
     #[test]
     fn modular_command_fragments_cover_all_desktop_commands_without_duplicates() {
         let mut seen_commands = HashSet::new();
 
-        assert_eq!(COMMAND_FRAGMENTS.len(), 16);
+        assert_eq!(COMMAND_FRAGMENTS.len(), 17);
         for (index, fragment) in COMMAND_FRAGMENTS.iter().enumerate() {
             assert!(
                 !fragment.names.is_empty(),
@@ -29,7 +29,7 @@ mod command_registry_tests {
             }
         }
 
-        assert_eq!(seen_commands.len(), 105);
+        assert_eq!(seen_commands.len(), 113);
         let shell_owner =
             commands::resolve_fragment(COMMAND_FRAGMENTS, "shell_get_worktrees_directory_info")
                 .expect("shell_get_worktrees_directory_info must be registered");
@@ -43,6 +43,13 @@ mod command_registry_tests {
         assert!(std::ptr::eq(
             dialogs_owner,
             &commands::dialogs::COMMAND_FRAGMENT
+        ));
+        let worktrees_owner =
+            commands::resolve_fragment(COMMAND_FRAGMENTS, "agent_list_managed_worktrees")
+                .expect("agent_list_managed_worktrees must be registered");
+        assert!(std::ptr::eq(
+            worktrees_owner,
+            &commands::worktrees::COMMAND_FRAGMENT
         ));
         let terminal_owner = commands::resolve_fragment(COMMAND_FRAGMENTS, "agent_terminal_ack")
             .expect("agent_terminal_ack must be registered");

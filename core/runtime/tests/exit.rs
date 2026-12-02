@@ -281,6 +281,7 @@ async fn exit_summary_and_cooperative_shutdown_block_new_work() {
                 workspace: folder.path().into(),
                 worktree_path: None,
                 worktree_branch: None,
+                worktree_strategy: None,
                 provider: ProviderSettings::new("exit-coop"),
                 instance_id: None,
                 permission_mode: None,

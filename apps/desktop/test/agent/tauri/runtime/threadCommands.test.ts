@@ -16,12 +16,31 @@ describe("createThreadCommands", () => {
     const commands = createThreadCommands(fake.bridge);
 
     await commands.renameThread({ threadId: "thread-1", title: "Rename me" });
+    await commands.deleteThread("thread-1");
+    await commands.deleteThread("thread-2", {
+      removeWorktree: true,
+      forceRemoveWorktree: false,
+    });
     await commands.getStorageQuota();
 
     expect(fake.invokes).toEqual([
       {
         command: "agent_rename_thread",
         args: { threadId: "thread-1", title: "Rename me" },
+      },
+      {
+        command: "agent_delete_thread",
+        args: { threadId: "thread-1" },
+      },
+      {
+        command: "agent_delete_thread",
+        args: {
+          threadId: "thread-2",
+          options: {
+            removeWorktree: true,
+            forceRemoveWorktree: false,
+          },
+        },
       },
       { command: "agent_storage_quota", args: undefined },
     ]);

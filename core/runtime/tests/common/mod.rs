@@ -21,6 +21,7 @@ pub async fn new_thread(runtime: &AgentRuntime, workspace: &Path, provider: &str
             workspace: workspace.to_path_buf(),
             worktree_path: None,
             worktree_branch: None,
+            worktree_strategy: None,
             provider: ProviderSettings::new(provider),
             instance_id: None,
             permission_mode: None,

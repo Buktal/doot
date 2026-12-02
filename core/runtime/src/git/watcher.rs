@@ -4,7 +4,7 @@
 use std::{
     path::{Component, Path, PathBuf},
     sync::{
-        Arc,
+        Arc, RwLock as StdRwLock,
         atomic::{AtomicU64, Ordering},
     },
 };
@@ -20,6 +20,7 @@ use uuid::Uuid;
 use crate::RuntimeError;
 
 use super::{
+    WorktreeBranchSyncHook,
     cli::{GIT_WATCH_DEBOUNCE, GitCli, read_head_orientation},
     types::GitChangedEvent,
 };
@@ -47,15 +48,20 @@ pub(crate) struct GitMetadataWatcher {
     active: Mutex<Option<ActiveGitWatch>>,
     revision: Arc<AtomicU64>,
     events_tx: broadcast::Sender<GitChangedEvent>,
+    branch_sync_hook: Arc<StdRwLock<Option<WorktreeBranchSyncHook>>>,
 }
 
 impl GitMetadataWatcher {
     /// Creates an idle watcher wired to `GitService`'s `GitChangedEvent` broadcast channel.
-    pub(crate) fn new(events_tx: broadcast::Sender<GitChangedEvent>) -> Self {
+    pub(crate) fn new(
+        events_tx: broadcast::Sender<GitChangedEvent>,
+        branch_sync_hook: Arc<StdRwLock<Option<WorktreeBranchSyncHook>>>,
+    ) -> Self {
         Self {
             active: Mutex::new(None),
             revision: Arc::new(AtomicU64::new(0)),
             events_tx,
+            branch_sync_hook,
         }
     }
 
@@ -125,6 +131,7 @@ impl GitMetadataWatcher {
         let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
         let events_tx = self.events_tx.clone();
         let revision_counter = self.revision.clone();
+        let branch_sync_hook = Arc::clone(&self.branch_sync_hook);
         let git_dir = repo.git_dir.clone();
         let repo_root = repo.repo_root_str.clone();
 
@@ -158,6 +165,18 @@ impl GitMetadataWatcher {
                 }
 
                 let (current_branch, detached_head) = read_head_orientation(&git_dir);
+                // Sync thread `worktree_branch` whenever HEAD is readable (skip unreadable/deleted dirs).
+                if let Some(wt) = worktree_path.as_deref()
+                    && (current_branch.is_some() || detached_head)
+                {
+                    let hook = branch_sync_hook
+                        .read()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .clone();
+                    if let Some(hook) = hook {
+                        hook(PathBuf::from(wt), current_branch.clone()).await;
+                    }
+                }
                 let revision = revision_counter.fetch_add(1, Ordering::Relaxed) + 1;
                 let _ = events_tx.send(GitChangedEvent {
                     workspace_id,

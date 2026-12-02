@@ -191,6 +191,7 @@ async fn create_search_thread(runtime: &AgentRuntime, workspace: &Path) -> Threa
             workspace: workspace.to_path_buf(),
             worktree_path: None,
             worktree_branch: None,
+            worktree_strategy: None,
             provider: ProviderSettings::new("search-fixture"),
             instance_id: None,
             permission_mode: None,

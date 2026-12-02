@@ -191,6 +191,7 @@ fn export_thread_input(workspace: PathBuf) -> CreateThread {
         workspace,
         worktree_path: None,
         worktree_branch: None,
+        worktree_strategy: None,
         provider: ProviderSettings::new("export-fixture"),
         instance_id: None,
         permission_mode: None,

@@ -16,6 +16,7 @@ import {
 import { createThreadCommands } from "./threadCommands";
 import { createTurnCommands } from "./turnCommands";
 import { createWorkspaceFileCommands } from "./workspaceFileCommands";
+import { createWorktreeCommands } from "./worktreeCommands";
 
 /** Optional knobs for the Runtime command shards (deterministic ack timers in tests). */
 export type AgentCommandsOptions = TerminalCommandsOptions;
@@ -33,6 +34,7 @@ export function createAgentCommands(
     ...createTurnCommands(bridge),
     ...createAttachmentCommands(bridge),
     ...createGitCommands(bridge),
+    ...createWorktreeCommands(bridge),
     ...createTerminalCommands(bridge, options),
   };
 }

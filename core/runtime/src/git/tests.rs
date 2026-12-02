@@ -136,6 +136,7 @@ mod service {
                 workspace: app_dir.clone(),
                 worktree_path: None,
                 worktree_branch: None,
+                worktree_strategy: None,
                 provider: ProviderSettings::new("transient-lease-fixture"),
                 instance_id: None,
                 permission_mode: Some(PermissionMode::AutoEdit),

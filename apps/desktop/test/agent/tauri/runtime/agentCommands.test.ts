@@ -24,6 +24,7 @@ describe("createAgentCommands", () => {
     });
     await adapter.cancelStagedAttachment("attachment-1");
     await adapter.getGitStatus("ws-1");
+    await adapter.listManagedWorktrees("ws-1");
     await adapter.listTerminals();
 
     expect(fake.invokes.map((entry) => entry.command)).toEqual([
@@ -33,6 +34,7 @@ describe("createAgentCommands", () => {
       "agent_send",
       "agent_cancel_staged_attachment",
       "agent_git_status",
+      "agent_list_managed_worktrees",
       "agent_terminal_list",
     ]);
   });

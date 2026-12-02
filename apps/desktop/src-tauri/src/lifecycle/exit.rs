@@ -182,7 +182,6 @@ impl ExitCoordinator {
 
     /// Returns registered unsaved editor buffers scoped to `(workspace_id, execution_root_key)`
     /// (passing an empty `execution_root_key` matches the workspace main directory).
-    #[allow(dead_code)]
     pub fn unsaved_files_for_execution_root(
         &self,
         workspace_id: uuid::Uuid,

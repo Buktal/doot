@@ -267,6 +267,7 @@ async fn create_bound_thread(
             workspace: workspace.to_path_buf(),
             worktree_path: None,
             worktree_branch: None,
+            worktree_strategy: None,
             provider: ProviderSettings::new(provider_id),
             instance_id: None,
             permission_mode: Some(permission_mode),

@@ -48,6 +48,7 @@ async fn claude_replays_structured_events_subagent_filtering_and_failures() {
             workspace: folder.path().into(),
             worktree_path: None,
             worktree_branch: None,
+            worktree_strategy: None,
             provider: ProviderSettings {
                 provider: "claude".into(),
                 executable_path: Some(fixture),
@@ -206,6 +207,7 @@ async fn claude_enforces_permission_modes_restart_resume_and_bypass_fail_closed(
             workspace: folder.path().into(),
             worktree_path: None,
             worktree_branch: None,
+            worktree_strategy: None,
             provider: ProviderSettings {
                 provider: "claude".into(),
                 executable_path: Some(fixture.clone()),
@@ -308,6 +310,7 @@ async fn claude_enforces_permission_modes_restart_resume_and_bypass_fail_closed(
             workspace: restricted_ws.path().into(),
             worktree_path: None,
             worktree_branch: None,
+            worktree_strategy: None,
             provider: ProviderSettings {
                 provider: "claude".into(),
                 executable_path: Some(fixture),
@@ -389,6 +392,7 @@ async fn claude_discovers_catalog_switches_model_effort_and_passes_slash_command
             workspace: folder.path().into(),
             worktree_path: None,
             worktree_branch: None,
+            worktree_strategy: None,
             provider: settings,
             instance_id: None,
             permission_mode: Some(PermissionMode::ReadOnly),
@@ -474,6 +478,7 @@ async fn claude_delivers_inline_images_budgeted_pdfs_and_degrades_over_budget_pd
             workspace: folder.path().into(),
             worktree_path: None,
             worktree_branch: None,
+            worktree_strategy: None,
             provider: ProviderSettings {
                 provider: "claude".into(),
                 executable_path: Some(fixture),
@@ -1022,6 +1027,7 @@ async fn claude_live_session_isolates_config_dir_and_env() {
             workspace: folder.path().into(),
             worktree_path: None,
             worktree_branch: None,
+            worktree_strategy: None,
             provider: ProviderSettings::new("claude"),
             instance_id: Some("claude-work".into()),
             permission_mode: Some(PermissionMode::ReadOnly),

@@ -82,6 +82,15 @@ impl AgentRuntime {
         };
         let runtime_settings = self.inner.instance_resolver.resolve_for_turn(&record)?;
         let provider = self.provider(&runtime_settings.provider)?;
+        // Register in-flight turn startup with the synchronous worktree removal gate BEFORE checking disk/state.
+        let _removal_guard = if provider.workspace_binding(&runtime_settings)
+            == WorkspaceBinding::Local
+            && let Some(wt_path) = record.worktree_path.as_deref()
+        {
+            Some(self.worktree_removal_gate().enter_operation(wt_path)?)
+        } else {
+            None
+        };
 
         let mut state = self.inner.state.lock().await;
         let Some(record) = state.validate_send_turn_state(thread_id, turn_id, &input.prompt)?
