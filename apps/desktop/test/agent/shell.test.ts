@@ -66,6 +66,7 @@ describe("applySettingsPatch worktreesDirectory", () => {
 
     // Switching back to an archived root removes it from `previousWorktreesDirectories` and records the prior active root.
     const previousActive = settings.worktreesDirectory;
+    expect(previousActive).not.toBeNull();
     settings = applySettingsPatch(settings, {
       worktreesDirectory: "d:/worktrees/root-4/",
     });
@@ -73,13 +74,19 @@ describe("applySettingsPatch worktreesDirectory", () => {
     expect(settings.previousWorktreesDirectories).not.toContain(
       "D:\\Worktrees\\root-4",
     );
-    expect(settings.previousWorktreesDirectories.at(-1)).toBe(previousActive);
+    expect(
+      settings.previousWorktreesDirectories[
+        settings.previousWorktreesDirectories.length - 1
+      ],
+    ).toBe(previousActive as string);
 
     // Resetting back to default (null) archives the previously active custom directory.
     settings = applySettingsPatch(settings, { worktreesDirectory: null });
     expect(settings.worktreesDirectory).toBeNull();
-    expect(settings.previousWorktreesDirectories.at(-1)).toBe(
-      "d:/worktrees/root-4/",
-    );
+    expect(
+      settings.previousWorktreesDirectories[
+        settings.previousWorktreesDirectories.length - 1
+      ],
+    ).toBe("d:/worktrees/root-4/");
   });
 });

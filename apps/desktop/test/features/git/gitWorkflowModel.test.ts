@@ -94,6 +94,8 @@ function makeSnapshot(params?: {
   });
   return {
     workspaceId: "ws-1",
+    worktreePath: null,
+    executionRootKey: "",
     summary,
     staged,
     unstaged,

@@ -61,6 +61,8 @@ function makeSession(
   return {
     terminalId: "term-ui-1",
     workspaceId: SAMPLE_WORKSPACE.id,
+    worktreePath: null,
+    executionRootKey: "",
     cwd: SAMPLE_WORKSPACE.path,
     shell: "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
     label: "Pamu",

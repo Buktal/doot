@@ -38,6 +38,9 @@ function makeArchivedThread(
   return {
     workspaceId: "ws-alpha",
     workspace: "D:\\Project\\Alpha",
+    worktreePath: null,
+    worktreeBranch: null,
+    executionRootAvailable: true,
     provider: { provider: "codex", executablePath: null, serverUrl: null },
     instanceId: "codex",
     instanceDisplayName: "Codex",

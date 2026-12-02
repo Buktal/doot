@@ -598,6 +598,39 @@ async fn signed_loopback_update_completes_and_enforces_safe_exit_barrier() {
     assert_eq!(hooks.settle_calls.load(Ordering::SeqCst), 0);
     assert_eq!(transport.install_calls.load(Ordering::SeqCst), 0);
 
+    // Zero active turns + zero pending interactions + zero unsaved files + active worktree creation MUST still gate update install.
+    let wt_creation = pamu_agent_runtime::worktrees::ActiveWorktreeCreationSummary {
+        operation_id: Uuid::new_v4(),
+        workspace_id: Uuid::new_v4(),
+        workspace_name: Some("Pamu".into()),
+        branch_name: Some("pamu/a1b2c3d4".into()),
+        worktree_path: Some("/data/worktrees/a1b2c3d4/Pamu".into()),
+    };
+    *hooks.exit_summary.lock().unwrap() = RuntimeExitSummary {
+        shutting_down: false,
+        active_turns: Vec::new(),
+        pending_interactions: Vec::new(),
+        unsaved_files: Vec::new(),
+        active_worktree_creations: vec![wt_creation.clone()],
+    };
+    let wt_gated = service.install_update_and_restart(false).await;
+    match wt_gated {
+        DesktopUpdateInstallOutcome::NeedsConfirmation {
+            active_turns,
+            pending_approvals,
+            unsaved_files,
+            summary,
+        } => {
+            assert_eq!(active_turns, 0);
+            assert_eq!(pending_approvals, 0);
+            assert_eq!(unsaved_files, 0);
+            assert_eq!(summary.active_worktree_creations, vec![wt_creation]);
+        }
+        other => panic!("expected NeedsConfirmation for active worktree creation, got {other:?}"),
+    }
+    assert_eq!(hooks.settle_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(transport.install_calls.load(Ordering::SeqCst), 0);
+
     // Confirmed install MUST run safe-exit settlement hook before invoking installer.
     let started = service.install_update_and_restart(true).await;
     match started {

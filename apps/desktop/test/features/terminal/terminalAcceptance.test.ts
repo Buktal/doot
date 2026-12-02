@@ -112,6 +112,9 @@ const SAMPLE_THREAD: Thread = {
   id: "thread-iso-1",
   workspaceId: WS_ALPHA.id,
   workspace: WS_ALPHA.path,
+  worktreePath: null,
+  worktreeBranch: null,
+  executionRootAvailable: true,
   title: "Isolation check",
   titleLocked: false,
   provider: {
@@ -143,6 +146,8 @@ function makeSession(
   return {
     terminalId: "term-accept-1",
     workspaceId: WS_ALPHA.id,
+    worktreePath: null,
+    executionRootKey: "",
     cwd: WS_ALPHA.path,
     shell: "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
     label: "Alpha",

@@ -71,6 +71,8 @@ function makeSnapshot(
   const unstaged = overrides?.unstaged ?? [];
   return {
     workspaceId: "ws-1",
+    worktreePath: null,
+    executionRootKey: "",
     summary: {
       available: true,
       reason: null,
@@ -177,6 +179,8 @@ describe("gitWorkflowStore", () => {
     activeBranch = "feat/external";
     await gitStore.getState().handleGitChangedEvent({
       workspaceId: "ws-1",
+      worktreePath: null,
+      executionRootKey: "",
       repoRoot: "/repo",
       currentBranch: "feat/external",
       detachedHead: false,

@@ -59,6 +59,9 @@ function makeProjection(params: {
         id: params.threadId,
         workspaceId: params.workspaceId,
         workspace: params.workspacePath,
+        worktreePath: null,
+        worktreeBranch: null,
+        executionRootAvailable: true,
         provider: {
           provider: "claude",
           executablePath: null,

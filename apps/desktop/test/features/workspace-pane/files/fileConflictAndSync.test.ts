@@ -551,7 +551,12 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     }> = [];
     const emitWatchEventRef: {
       current:
-        | ((event: { workspaceId: string; relativeDirs: string[] }) => void)
+        | ((event: {
+            workspaceId: string;
+            worktreePath: string | null;
+            executionRootKey: string;
+            relativeDirs: string[];
+          }) => void)
         | null;
     } = { current: null };
     const emitFocusRef: { current: (() => void) | null } = { current: null };
@@ -614,6 +619,8 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     );
     emitWatchEventRef.current?.({
       workspaceId: "ws-sync",
+      worktreePath: null,
+      executionRootKey: "",
       relativeDirs: ["deep/collapsed"],
     });
     await controller.flushPendingRechecks();
@@ -798,7 +805,12 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     }> = [];
     const emitWatchEventRef: {
       current:
-        | ((event: { workspaceId: string; relativeDirs: string[] }) => void)
+        | ((event: {
+            workspaceId: string;
+            worktreePath: string | null;
+            executionRootKey: string;
+            relativeDirs: string[];
+          }) => void)
         | null;
     } = { current: null };
 
@@ -846,6 +858,8 @@ describe("fileExternalSync — multi-signal recheck and unexpanded parent dir wa
     );
     emitWatchEventRef.current?.({
       workspaceId: "ws-hidden",
+      worktreePath: null,
+      executionRootKey: "",
       relativeDirs: ["deep"],
     });
     await controller.flushPendingRechecks();

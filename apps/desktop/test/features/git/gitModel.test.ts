@@ -49,6 +49,8 @@ function makeSnapshot(
 ): GitStatusSnapshot {
   return {
     workspaceId: "ws-1",
+    worktreePath: null,
+    executionRootKey: "",
     summary: {
       available: true,
       reason: null,
@@ -102,6 +104,9 @@ function makeProjection(params: {
         id: params.threadId,
         workspaceId: params.workspaceId,
         workspace: params.workspacePath,
+        worktreePath: null,
+        worktreeBranch: null,
+        executionRootAvailable: true,
         provider: {
           provider: "claude",
           executablePath: null,

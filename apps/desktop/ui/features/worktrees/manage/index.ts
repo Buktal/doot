@@ -35,5 +35,6 @@ export {
   requiresWorktreeForceConfirmation,
   START_THREAD_IN_WORKTREE_EVENT,
   type StartThreadInWorktreeEventDetail,
+  subscribeOpenManageWorktrees,
   worktreeBlockerTranslationKey,
 } from "./worktreeManageModel";

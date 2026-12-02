@@ -1174,6 +1174,8 @@ describe("Step 18 End-to-End Flows — IME, Dual Theme, Conflict Diff, Path Reco
     // Watcher notification reloads clean tab silently; turn terminal detects dirty conflict.
     harness.emitDirsChanged({
       workspaceId: WORKSPACE_ALPHA.id,
+      worktreePath: null,
+      executionRootKey: "",
       relativeDirs: ["nested"],
     });
     fireTurnTerminalRef.current?.();

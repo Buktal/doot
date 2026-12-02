@@ -31,6 +31,8 @@ function makeStatus(overrides?: {
   const conflictedCount = overrides?.conflictedCount ?? 0;
   return {
     workspaceId: "ws-1",
+    worktreePath: null,
+    executionRootKey: "",
     summary: {
       available: true,
       reason: null,

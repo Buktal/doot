@@ -439,6 +439,47 @@ mod exit_tests {
             !coordinator.has_unsaved_files_for_execution_root(ws_id, r"D:\Worktrees\3333cccc\repo")
         );
     }
+
+    // Verifies ExitCoordinator gates exit with Prompt while only worktree creations are in flight.
+    #[test]
+    fn exit_coordinator_blocks_exit_while_worktree_creation_in_flight() {
+        let coordinator = ExitCoordinator::default();
+        let creation = pamu_agent_runtime::worktrees::ActiveWorktreeCreationSummary {
+            operation_id: uuid::Uuid::new_v4(),
+            workspace_id: uuid::Uuid::new_v4(),
+            workspace_name: Some("Pamu".into()),
+            branch_name: Some("pamu/deadbeef".into()),
+            worktree_path: Some(r"D:\Worktrees\deadbeef\Pamu".into()),
+        };
+
+        let decision = coordinator.evaluate_exit_request(
+            RuntimeExitSummary {
+                shutting_down: false,
+                active_turns: Vec::new(),
+                pending_interactions: Vec::new(),
+                unsaved_files: Vec::new(),
+                active_worktree_creations: vec![creation.clone()],
+            },
+            true,
+        );
+        match decision {
+            ExitRequestDecision::Prompt(summary) => {
+                assert!(summary.active_turns.is_empty());
+                assert!(summary.pending_interactions.is_empty());
+                assert!(summary.unsaved_files.is_empty());
+                assert_eq!(summary.active_worktree_creations, vec![creation]);
+            }
+            other => {
+                panic!("expected Prompt for active worktree creation, got {other:?}")
+            }
+        }
+
+        coordinator.cancel_prompt();
+        assert_eq!(
+            coordinator.evaluate_exit_request(RuntimeExitSummary::default(), true),
+            ExitRequestDecision::ShutdownImmediately
+        );
+    }
 }
 
 mod local_logs_tests {

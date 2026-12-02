@@ -2,15 +2,15 @@
 
 ## 当前实现
 
-`core/` 为平级 Rust 核心包容器：`core/provider-api/`（`pamu-provider-api`）定义统一的 `ProviderAdapter` 与 `ProviderInstanceResolver` 契约并保持零上游依赖；`core/runtime/`（`pamu-agent-runtime`）持有工作区、线程、轮次、附件、写租约、工作区文件、本地 Git、集成终端、诊断包与 SQLite（当前 schema `user_version = 6`）；`core/adapters/registry/`（`pamu-adapters`）的 `catalog.rs` 收敛为 **6 个已注册驱动**：**5 家内置精装 Provider**（`claude`、`codex`、`antigravity`、`opencode`、`pi`）与 **1 个通用 ACP 入口**（`acp`），已彻底移除旧的 17 家硬编码 ACP 静态厂商声明。
+`core/` 为平级 Rust 核心包容器：`core/provider-api/`（`pamu-provider-api`）定义统一的 `ProviderAdapter` 与 `ProviderInstanceResolver` 契约并保持零上游依赖；`core/runtime/`（`pamu-agent-runtime`）持有工作区、线程、轮次、附件、写租约、工作区文件、本地 Git、受管 Worktree（`ManagedWorktreeService`）、集成终端、诊断包与 SQLite（当前 schema `user_version = 7`，`threads` 表直接定义可空 `worktree_path` 与 `worktree_branch` 及归一化路径索引，不建独立 `managed_worktrees` 登记表，详见 [ADR 0011](../adr/0011-managed-worktree-isolation-and-execution-root.md)）；`core/adapters/registry/`（`pamu-adapters`）的 `catalog.rs` 收敛为 **6 个已注册驱动**：**5 家内置精装 Provider**（`claude`、`codex`、`antigravity`、`opencode`、`pi`）与 **1 个通用 ACP 入口**（`acp`），已彻底移除旧的 17 家硬编码 ACP 静态厂商声明。
 
 桌面宿主（`apps/desktop/src-tauri`）维护：
 
-- **多实例配置与凭据隔离**：`host_store/settings.rs` 持久化版本化桌面设置（`ProviderInstanceConfig` 映射，上限 64 个实例，超限拒收）；`host_store/secrets.rs` 在 `<data_dir>/secrets/` 维护独立受限的 **实例凭据存储**（Unix `0700`/`0600`、Windows 当前用户专属 ACL、原子替换），`settings.json`、SQLite 与 IPC DTO 仅存不透明 `sec_*` 引用标识；`providers/instances.rs` 中的 `DesktopInstanceResolver` 仅在调用适配器前于内存中按实例水合敏感凭据，并在 Runtime 错误、失败详情与导出链路全量脱敏（`[REDACTED]`）。
+- **多实例配置、凭据隔离与可配置受管 Worktree 根目录**：`host_store/settings.rs` 持久化版本化桌面设置（`ProviderInstanceConfig` 映射上限 64 个实例，超限拒收；同时直接定义可选 `worktreesDirectory` 与 `previousWorktreesDirectories`，上限 16 项，修改目录后自动归档旧根以确保历史受管 Worktree 持续可识别，默认受管根为 `<Pamu 用户数据目录>/worktrees`）；`host_store/secrets.rs` 在 `<data_dir>/secrets/` 维护独立受限的 **实例凭据存储**（Unix `0700`/`0600`、Windows 当前用户专属 ACL、原子替换），`settings.json`、SQLite 与 IPC DTO 仅存不透明 `sec_*` 引用标识；`providers/instances.rs` 中的 `DesktopInstanceResolver` 仅在调用适配器前于内存中按实例水合敏感凭据，并在 Runtime 错误、失败详情与导出链路全量脱敏（`[REDACTED]`）。
 - **串行一键安装与原地升级引擎**：`providers/installer/` 维护全局单写 FIFO 队列，以 150 ms 节流经 `pamu://provider-install-progress` 推送阶段与清洗后日志（单行上限 200 字符、总滚动缓冲上限 64 KiB、单次超时预算 20 分钟），取消或退出时回收整棵子进程树；支持 5 类高把握原地升级（CLI 自带更新命令、`npm`/`pnpm`/`bun` 全局与 macOS Homebrew，npm/pnpm 前置校验 `engines.node`），遇到 Nix、WinGet、Chocolatey、MacPorts 或只读外部路径时诚实返回手动更新命令，绝不重复装出冲突副本。
 - **Antigravity 登录控制面**：`providers/antigravity_auth.rs` 桥接应用内 OAuth 登录/取消/登出与显式模型目录刷新，经 `pamu://antigravity-auth-event` 推送经严格校验的 Google OAuth 链接与状态。
 
-轮次骨架（文本累积与对账、有界 32 KiB 思考追踪与 64 KiB 工具输出对账、待决交互登记、`TurnStarted` 单次语义、终态唯一规则、有界 256 帧 `NdjsonChannel` 交错通知缓冲、内联附件准备与进程树回收）由 `core/adapters/support/` 提供，跨 crate 基础原语与事件顺序契约定义于 `core/provider-api/`。`AgentRuntime` 始终通过非可选 `ProviderInstanceResolver` 解析实例上下文（独立测试/默认入口自动装配 `DefaultProviderInstanceResolver`，全部解析均在全局状态锁外执行）。跨语言 DTO 与常量由 `ts-rs` 从 `core/provider-api/` 与 `core/runtime/` 单源生成至 `packages/contracts/`（`@pamu/contracts`），前端经 `apps/desktop/ui/agent/` 唯一入口消费（[桌面 UI 层架构](ui-layer.md)）。SQLite `threads` 表（v6）持久化 `instance_id`、显示名/色标快照与脱敏连接快照，确保实例删除后历史线程仍可只读回看与导出；重启时未结束轮次统一结算为 `interrupted`。
+轮次骨架（文本累积与对账、有界 32 KiB 思考追踪与 64 KiB 工具输出对账、待决交互登记、`TurnStarted` 单次语义、终态唯一规则、有界 256 帧 `NdjsonChannel` 交错通知缓冲、内联附件准备与进程树回收）由 `core/adapters/support/` 提供，跨 crate 基础原语与事件顺序契约定义于 `core/provider-api/`。`AgentRuntime` 始终通过非可选 `ProviderInstanceResolver` 解析实例上下文（独立测试/默认入口自动装配 `DefaultProviderInstanceResolver`，全部解析均在全局状态锁外执行）。跨语言 DTO 与常量由 `ts-rs` 从 `core/provider-api/` 与 `core/runtime/` 单源生成至 `packages/contracts/`（`@pamu/contracts`），前端经 `apps/desktop/ui/agent/` 唯一入口消费（[桌面 UI 层架构](ui-layer.md)）。SQLite `threads` 表（v7）持久化 `instance_id`、显示名/色标快照、脱敏连接快照以及可空 `worktree_path` / `worktree_branch`（`relocate_workspace` 仅更新 `worktree_path IS NULL` 的主目录线程，绝不误改 Worktree 线程路径），确保实例删除或 Worktree 移除后历史线程仍可只读回看与导出；重启时未结束轮次统一结算为 `interrupted`。
 
 ## Provider 接入设计
 
@@ -29,13 +29,13 @@ Claude SDK 桥接进程只负责 SDK 调用与双向 NDJSON 转发，Rust 始终
 
 ## 适配器接口
 
-| 操作         | 调用契约                                                                                                                                                                                        |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 探测         | 解析实例可执行文件或远端服务地址、读取版本，报告可用性、认证状态与结构化诊断项（`diagnostics`）。认证无法确认时返回未知；后台探测仅执行可验证只读操作（Antigravity 命中指纹缓存不启动子进程）。 |
-| 读取目录     | 按实例标识、工作区与配置指纹缓存查询模型、推理强度选项与原生斜杠命令，合并实例 `customModels`；配置变更或安装升级成功后自动失效缓存。                                                           |
-| 打开或恢复   | 以解析后的 `ProviderSettings`（含水合内存凭据与 `data_dir`）、工作区和可选原生会话引用打开连接，提供有序事件流；通用 ACP 在握手后发 `CapabilitiesUpdated` 同步真实能力。                        |
-| 发送轮次命令 | 统一提交 `TurnInput`（正文、已认领附件、工作区引用、权限模式、模型与推理强度）、取消与回复交互请求；审批选项 ID 原样往返，按轮次、连接代次与原生请求 ID 校验。                                  |
-| 写租约与退出 | 同一物理工作区目录内可能写入的轮次由 Runtime 按 FIFO 写租约串行化；显式退出时停止接新任务、取消在途安装器并回收 Pamu 启动的整棵子进程树。                                                       |
+| 操作         | 调用契约                                                                                                                                                                                                                                                                                                                               |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 探测         | 解析实例可执行文件或远端服务地址、读取版本，报告可用性、认证状态与结构化诊断项（`diagnostics`）。认证无法确认时返回未知；后台探测仅执行可验证只读操作（Antigravity 命中指纹缓存不启动子进程）。                                                                                                                                        |
+| 读取目录     | 按实例标识、工作区与配置指纹缓存查询模型、推理强度选项与原生斜杠命令，合并实例 `customModels`；配置变更或安装升级成功后自动失效缓存。                                                                                                                                                                                                  |
+| 打开或恢复   | 以解析后的 `ProviderSettings`（含水合内存凭据与 `data_dir`）、工作区和可选原生会话引用打开连接，提供有序事件流；通用 ACP 在握手后发 `CapabilitiesUpdated` 同步真实能力。                                                                                                                                                               |
+| 发送轮次命令 | 统一提交 `TurnInput`（正文、已认领附件、工作区引用、权限模式、模型与推理强度）、取消与回复交互请求；审批选项 ID 原样往返，按轮次、连接代次与原生请求 ID 校验。                                                                                                                                                                         |
+| 写租约与退出 | 同一 `执行根目录`（物理目录，工作区主目录或受管 Worktree）内可能写入的轮次由 Runtime 按 FIFO 写租约串行化，同仓库不同受管 Worktree 天然并行写入并各自允许独立本地 Git 写操作；仅跨 Worktree 共享元数据操作按 `git_common_dir` 串行加锁；显式退出时停止接新任务、取消在途安装器与受管 Worktree 创建任务并回收 Pamu 启动的整棵子进程树。 |
 
 能力随可执行文件或服务版本、模型及实例配置变化。所有内置适配器与通用 ACP 均遵循能力诚实原则，界面与编排层仅消费声明或握手协商后的 `ProviderCapabilities`，不硬编码 Provider 名称分支。 [能力定义][t3-capabilities] · [审批约束][t3-provider]
 
@@ -46,14 +46,15 @@ Claude SDK 桥接进程只负责 SDK 调用与双向 NDJSON 转发，Rust 始终
 - **原生绑定与只读留存。** SQLite `threads` 表保存 `instance_id`、显示名/色标快照、脱敏连接配置、工作区与原生会话引用。删除实例后旧线程仍可检索、回看与导出，发送新轮次明确拒收（`ProviderInstanceDeleted`）；禁用实例拒收新建线程与发送（`ProviderInstanceDisabled`）。 [会话调度][t3-session]
 - **事件转换与脱敏。** 统一转换正文、思考、工具调用与 ANSI 输出、执行计划、失败详情、动态能力更新与交互请求；Runtime 在落库、广播与导出前用实例所有活跃凭据值执行全量脱敏。 [事件协议][t3-events]
 - **提交、订阅与分页。** 以命令 ID 判重，事务提交状态并递增线程 `seq` 后派发副作用；订阅返回带序号快照与增量事件（512 条缓冲超限自动重取快照），长历史按页与锚点加载（每页至多 200 轮）。 [事务提交与副作用][t3-outbox] · [快照与增量验证][t3-replay]
-- **资源回收。** Pamu 为自启子进程（适配器会话与安装器任务）维护进程树归属（Windows Job Object / `taskkill /T /F`，Unix 独立进程组 `killpg`），优先协议取消再强杀，确保取消、超时与退出后零孤儿进程。 [Provider 进程约束][t3-process]
+- **受管 Worktree 引擎与同步删除闸门（`core/runtime/src/worktrees/`）。** 实时扫描本机 `git worktree list --porcelain -z` 与双向 `.git` ↔ `git-common-dir` 受管布局（`<worktreesRoot>/<8-hex>/<repoName>`）作为唯一事实源，绝不纳管用户手动创建的外部 worktree；创建期采用 `--lock --reason pamu-create-<opId>` 崩溃标记与 **120 秒**超时看门狗（取消/超时回收子进程树并回滚半成品目录与新建临时分支），强制单工作区 **16** / 全局 **64** 数量上界（超限拒收不淘汰）并写入 `branch.<name>.pamu-merge-base`；移除前经内存 `WorktreeRemovalGate` 同步阻断在途创建、活跃/排队轮次、待审批、活跃终端与宿主未保存编辑缓冲，强制 `-c status.showUntrackedFiles=normal` 探测脏改动，并在 Windows 侧执行不跟随 NTFS junction 的 `.git`-last 安全拆除（删根目录失败自动回写 `.git` 保持可重试）；移除绝不删除 Git 本地分支，支持经 `rebuild_thread_worktree` 从保留分支显式重建。 [ADR 0011](../adr/0011-managed-worktree-isolation-and-execution-root.md)
+- **资源回收。** Pamu 为自启子进程（适配器会话、安装器任务与受管 Worktree 创建子进程）维护进程树归属（Windows Job Object / `taskkill /T /F`，Unix 独立进程组 `killpg`），优先协议取消再强杀，确保取消、超时与退出后零孤儿进程。 [Provider 进程约束][t3-process]
 
 ## 验证与验收基线
 
-第 01–13 步后端与适配器能力均已落地，并在同一 `AgentRuntime` 公共入口与桌面宿主测试接缝建立自动化回归矩阵：
+第 01–16、18–19 步后端与适配器能力均已落地，并在同一 `AgentRuntime` / `RuntimeServices` 公共入口与桌面宿主测试接缝建立自动化回归矩阵：
 
 - **协议回放与崩溃恢复**：各适配器工作包自带协议回放与能力测试（`core/adapters/*/tests/`），覆盖五家内置精装与通用 ACP（本地命令）的探测、多实例隔离、结构化工具与思考流、审批/问答、中断、崩溃重启恢复、附件、四档权限模式、OpenCode 1.x 拒绝、Pi `launchArgs` 校验与内嵌扩展、Antigravity 零重复解包缓存/4 种认证/模型刷新及通用 ACP 动态能力协商。
-- **跨层边界与容量样本**：`core/runtime/tests/` 下的领域语义集成验收套件（`composer_permissions_acceptance.rs`、`provider_instances_acceptance.rs`、`workspace_git_acceptance.rs`、`file_editing_and_watch.rs`、`terminal_pty_acceptance.rs`、`terminal_lifecycle_acceptance.rs`、`multi_instance.rs`、`storage_quota.rs` 等）与桌面宿主各模块同级单测（`host_store/tests.rs`、`providers/tests.rs`、`providers/installer/tests.rs`、`commands/tests.rs`、`lifecycle/tests.rs`、`updater/tests.rs`）覆盖「正常 / 中断 / 刚到上限 / 超出上限」四类样本（64/65 实例上界与凭据回滚、安装器 200 字符/64 KiB 日志上界与取消/超时进程树回收、高版本设置与数据库只读拒开、设置文件/SQLite 磁盘字节/IPC/日志/导出全链路凭据零泄露）。 [T3 Code 的回放格式与场景][t3-replay]
+- **跨层边界与容量样本**：`core/runtime/tests/` 下的领域语义集成验收套件（`composer_permissions_acceptance.rs`、`provider_instances_acceptance.rs`、`workspace_git_acceptance.rs`、`file_editing_and_watch.rs`、`terminal_pty_acceptance.rs`、`terminal_lifecycle_acceptance.rs`、`execution_root_isolation.rs`、`managed_worktrees.rs`、`worktree_boundary_acceptance.rs`、`multi_instance.rs`、`storage_quota.rs`、`capacity.rs` 等）与桌面宿主各模块同级单测（`host_store/tests.rs`、`providers/tests.rs`、`providers/installer/tests.rs`、`commands/tests.rs`、`lifecycle/tests.rs`、`updater/tests.rs`）覆盖「正常 / 中断 / 刚到上限 / 超出上限」四类样本（64/65 实例上界与凭据回滚、受管 Worktree 单工作区 16/17 与全局 64/65 上界及 120s 超时/取消回滚/崩溃锁/孤儿/缺失/Windows junction 安全拆除、安装器 200 字符/64 KiB 日志上界与取消/超时进程树回收、高版本设置与数据库只读拒开、设置文件/SQLite 磁盘字节/IPC/日志/导出全链路凭据零泄露）。 [T3 Code 的回放格式与场景][t3-replay]
 
 [t3-adapter]: https://github.com/pingdotgg/t3code/blob/6ef2c05410b43a06eea6493a0dc66c1c92f5592f/packages/provider-core/src/server/ProviderAdapter.ts#L698-L827
 [t3-provider]: https://github.com/pingdotgg/t3code/blob/6ef2c05410b43a06eea6493a0dc66c1c92f5592f/docs/internals/adding-a-provider.md#L8-L102
