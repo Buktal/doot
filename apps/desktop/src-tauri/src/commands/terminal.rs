@@ -191,14 +191,15 @@ pub async fn agent_terminal_create(
         .map_err(HostCommandError::from)
 }
 
-/// Lists all open terminal sessions (optionally filtered to a single workspace).
+/// Lists all open terminal sessions (optionally filtered to a single workspace and/or worktree).
 #[tauri::command]
 pub fn agent_terminal_list(
     _main: MainWindow,
     terminals: State<'_, TerminalManager>,
     workspace_id: Option<Uuid>,
+    worktree_path: Option<String>,
 ) -> HostResult<Vec<TerminalSessionInfo>> {
-    Ok(terminals.list(workspace_id))
+    Ok(terminals.list_for_execution_root(workspace_id, worktree_path.as_deref()))
 }
 
 /// Attaches a live credit-gated channel stream to `terminal_id`, delivering the initial snapshot first

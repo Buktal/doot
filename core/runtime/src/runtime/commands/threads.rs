@@ -18,7 +18,10 @@ use crate::{
     storage::{ThreadSearchQuery, ThreadSearchResponse},
     support::now_epoch_millis,
     turn::live::LiveTurnState,
-    workspace::canonicalize_local_workspace,
+    workspace::{
+        GitHeadState, canonicalize_local_workspace, is_managed_worktree_layout,
+        read_git_head_state, verify_linked_git_worktree,
+    },
 };
 
 use super::super::{
@@ -60,19 +63,56 @@ impl AgentRuntime {
         let mut provider = adapter
             .normalize_settings(raw_provider)
             .map_err(|_| RuntimeError::Core(crate::error::RuntimeCoreError::InvalidServerUrl))?;
-        let (canonical_workspace, workspace) = match adapter.workspace_binding(&provider) {
+        let (canonical_workspace, workspace, worktree_path, worktree_branch) = match adapter
+            .workspace_binding(&provider)
+        {
             WorkspaceBinding::Remote => {
+                if input.worktree_path.is_some() {
+                    return Err(RuntimeError::Core(
+                        crate::error::RuntimeCoreError::InvalidExecutionRoot,
+                    ));
+                }
                 if input.workspace.as_os_str().is_empty() {
                     return Err(RuntimeError::Core(
                         crate::error::RuntimeCoreError::WorkspaceNotFound,
                     ));
                 }
-                (None, input.workspace)
+                (None, input.workspace, None, None)
             }
             WorkspaceBinding::Local => {
                 let canonical = canonicalize_local_workspace(&input.workspace)?;
-                let path = canonical.path.clone();
-                (Some(canonical), path)
+                if let Some(raw_worktree) = input.worktree_path {
+                    let managed_roots = self.managed_worktree_roots();
+                    let verified = verify_linked_git_worktree(&canonical.path, &raw_worktree)
+                        .ok_or(RuntimeError::Core(
+                            crate::error::RuntimeCoreError::InvalidExecutionRoot,
+                        ))?;
+                    if !is_managed_worktree_layout(&verified.worktree_toplevel, &managed_roots) {
+                        return Err(RuntimeError::Core(
+                            crate::error::RuntimeCoreError::InvalidExecutionRoot,
+                        ));
+                    }
+                    let resolved_branch = input
+                        .worktree_branch
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|v| !v.is_empty())
+                        .map(str::to_string)
+                        .or_else(|| match read_git_head_state(&verified.git_dir) {
+                            GitHeadState::Branch(branch) => Some(branch),
+                            GitHeadState::Detached { short_oid } => Some(short_oid),
+                            GitHeadState::Unknown => None,
+                        });
+                    (
+                        Some(canonical),
+                        verified.execution_path,
+                        Some(verified.worktree_toplevel),
+                        resolved_branch,
+                    )
+                } else {
+                    let path = canonical.path.clone();
+                    (Some(canonical), path, None, None)
+                }
             }
         };
         if let Some(path) = provider.executable_path.as_mut() {
@@ -87,6 +127,9 @@ impl AgentRuntime {
             id: Uuid::new_v4(),
             workspace_id: None,
             workspace,
+            worktree_path,
+            worktree_branch,
+            execution_root_available: true,
             provider,
             instance_id,
             instance_display_name,

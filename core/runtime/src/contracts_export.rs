@@ -15,17 +15,19 @@ use ts_rs::{Config, TS};
 use crate::{
     AUTO_THREAD_TITLE_MAX_CHARS, AUTO_UPDATE_STARTUP_DELAY_MS, DEFAULT_HISTORY_QUOTA_BYTES,
     DEFAULT_RELEASES_PAGE_URL, DEFAULT_WARNING_THRESHOLD_PERCENT, DIAGNOSTIC_BUNDLE_MAX_BYTES,
-    DIAGNOSTIC_BUNDLE_PREVIEW_MAX_EXCERPT_BYTES, HISTORY_PAGE_MAX_BYTES, HISTORY_PAGE_MAX_TURNS,
-    INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_BY_RESTART_REASON,
+    DIAGNOSTIC_BUNDLE_PREVIEW_MAX_EXCERPT_BYTES, ExecutionRoot, HISTORY_PAGE_MAX_BYTES,
+    HISTORY_PAGE_MAX_TURNS, INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_BY_RESTART_REASON,
     INTERRUPTED_UNSTARTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
-    MAX_ACTIVE_TERMINALS_GLOBAL, MAX_STAGING_CONCURRENCY_PER_SCOPE, MAX_TERMINAL_SHELL_CHARS,
+    MAX_ACTIVE_TERMINALS_GLOBAL, MAX_MANAGED_WORKTREES_GLOBAL, MAX_MANAGED_WORKTREES_PER_WORKSPACE,
+    MAX_PREVIOUS_WORKTREE_DIRS, MAX_STAGING_CONCURRENCY_PER_SCOPE, MAX_TERMINAL_SHELL_CHARS,
     MAX_TERMINALS_PER_WORKSPACE, MAX_THREAD_TITLE_CHARS, MAX_TURN_ATTACHMENTS,
     MAX_TURN_ATTACHMENTS_TOTAL_BYTES, MAX_UNSAVED_EXIT_BUFFERS, MAX_WATCHED_DIRS,
-    OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, SEARCH_FTS_MIN_CHARS, SEARCH_MAX_QUERY_CHARS,
-    SEARCH_MAX_RESULTS, SEARCH_SNIPPET_MAX_CHARS, TERMINAL_DEFAULT_COLS, TERMINAL_DEFAULT_ROWS,
-    TERMINAL_MAX_WRITE_BYTES, TERMINAL_MIN_COLS, TERMINAL_MIN_ROWS, TERMINAL_SCROLLBACK_MAX_BYTES,
-    TERMINAL_SCROLLBACK_MAX_LINES, TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES,
-    WORKSPACE_DIR_MAX_ENTRIES, WORKSPACE_EDIT_MAX_BYTES, WORKSPACE_PREVIEW_MAX_BYTES,
+    MAX_WORKTREE_DIRECTORY_CHARS, OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, SEARCH_FTS_MIN_CHARS,
+    SEARCH_MAX_QUERY_CHARS, SEARCH_MAX_RESULTS, SEARCH_SNIPPET_MAX_CHARS, TERMINAL_DEFAULT_COLS,
+    TERMINAL_DEFAULT_ROWS, TERMINAL_MAX_WRITE_BYTES, TERMINAL_MIN_COLS, TERMINAL_MIN_ROWS,
+    TERMINAL_SCROLLBACK_MAX_BYTES, TERMINAL_SCROLLBACK_MAX_LINES,
+    TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES, WORKSPACE_DIR_MAX_ENTRIES, WORKSPACE_EDIT_MAX_BYTES,
+    WORKSPACE_PREVIEW_MAX_BYTES, WORKTREE_CREATE_TIMEOUT_SECS,
     attachments::{StageAttachmentInput, StagedAttachment},
     diagnostics_bundle::{
         DiagnosticBundleExportResult, DiagnosticBundleFileEntry, DiagnosticBundleFileExcerpt,
@@ -48,11 +50,11 @@ use crate::{
         DesktopSettings, DesktopSettingsPatch, EXIT_PROMPT_EVENT, EXIT_SETTLING_EVENT,
         GIT_CHANGED_EVENT, HOST_CONTRACTS_FILE, HostInfo, HostPlatform, InstallAction, InstallPlan,
         InstallSourceKind, InstallStage, InstallTaskHandle, InstallTaskSummary, InstallerSnapshot,
-        LanguagePreference, MENU_ACTION_EVENT, ManualUpdateGuidance, MenuAction,
-        PROVIDER_AUTH_CHANGED_EVENT, PROVIDER_INSTALL_PROGRESS_EVENT, ProviderAuthChangedEvent,
-        ProviderDefaultsPatch, ProviderInstallProgressEvent, ProviderPathPatch,
-        RecommendedInstallAction, STORAGE_QUOTA_EVENT, ThemePreference, UPDATER_STATE_EVENT,
-        UiFailure, WORKSPACE_DIRS_CHANGED_EVENT, WindowState,
+        LanguagePreference, MENU_ACTION_EVENT, ManagedWorktreeRootsInfo, ManualUpdateGuidance,
+        MenuAction, PROVIDER_AUTH_CHANGED_EVENT, PROVIDER_INSTALL_PROGRESS_EVENT,
+        ProviderAuthChangedEvent, ProviderDefaultsPatch, ProviderInstallProgressEvent,
+        ProviderPathPatch, RecommendedInstallAction, STORAGE_QUOTA_EVENT, ThemePreference,
+        UPDATER_STATE_EVENT, UiFailure, WORKSPACE_DIRS_CHANGED_EVENT, WindowState,
     },
     model::{
         ActiveTurnSummary, ArchivedThreadSort, ArchivedThreadsQuery, BatchDeleteThreadsResult,
@@ -136,6 +138,7 @@ fn render_constants_ts() -> String {
     push_attachment_staging_bounds(&mut out);
     push_terminal_bounds(&mut out);
     push_workspace_file_bounds(&mut out);
+    push_worktree_bounds(&mut out);
     push_diagnostic_exit_updater_bounds(&mut out);
     push_interruption_reasons(&mut out);
     push_event_channels(&mut out);
@@ -240,6 +243,35 @@ fn push_workspace_file_bounds(out: &mut String) {
     );
     push_number_const(out, "WORKSPACE_EDIT_MAX_BYTES", WORKSPACE_EDIT_MAX_BYTES);
     push_number_const(out, "MAX_WATCHED_DIRS", MAX_WATCHED_DIRS);
+}
+
+/// Appends the ADR 0011 managed worktree capacity, timeout, and settings history bounds.
+fn push_worktree_bounds(out: &mut String) {
+    push_number_const(
+        out,
+        "MAX_MANAGED_WORKTREES_PER_WORKSPACE",
+        MAX_MANAGED_WORKTREES_PER_WORKSPACE,
+    );
+    push_number_const(
+        out,
+        "MAX_MANAGED_WORKTREES_GLOBAL",
+        MAX_MANAGED_WORKTREES_GLOBAL,
+    );
+    push_number_const(
+        out,
+        "WORKTREE_CREATE_TIMEOUT_SECS",
+        WORKTREE_CREATE_TIMEOUT_SECS,
+    );
+    push_number_const(
+        out,
+        "MAX_PREVIOUS_WORKTREE_DIRS",
+        MAX_PREVIOUS_WORKTREE_DIRS,
+    );
+    push_number_const(
+        out,
+        "MAX_WORKTREE_DIRECTORY_CHARS",
+        MAX_WORKTREE_DIRECTORY_CHARS,
+    );
 }
 
 /// Appends the diagnostic bundle, exit buffer, and auto-updater bounds and defaults.
@@ -364,6 +396,7 @@ fn export_runtime_types(cfg: &Config) -> BTreeSet<String> {
         DiagnosticBundlePreview,
         DiagnosticBundleRedactionSummary,
         DiagnosticBundleTimeRange,
+        ExecutionRoot,
         ExportedThreadContent,
         GitBranchListResult,
         GitBranchMutationKind,
@@ -454,6 +487,7 @@ fn export_host_types(cfg: &Config) -> BTreeSet<String> {
         InstallTaskSummary,
         InstallerSnapshot,
         LanguagePreference,
+        ManagedWorktreeRootsInfo,
         ManualUpdateGuidance,
         MenuAction,
         ProviderAuthChangedEvent,

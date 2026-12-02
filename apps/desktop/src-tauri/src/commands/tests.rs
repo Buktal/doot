@@ -670,6 +670,7 @@ mod terminal_tests {
             .create(
                 CreateTerminalInput {
                     workspace_id,
+                    worktree_path: None,
                     cwd: None,
                     shell: Some(test_shell()),
                     label: None,
@@ -734,6 +735,7 @@ mod terminal_tests {
             .create(
                 CreateTerminalInput {
                     workspace_id,
+                    worktree_path: None,
                     cwd: None,
                     shell: Some(test_shell()),
                     label: None,

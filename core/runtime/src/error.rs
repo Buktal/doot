@@ -282,6 +282,10 @@ pub enum RuntimeCoreError {
     WorkspaceHasThreads,
     #[error("已登记的工作区数量达到上限")]
     WorkspaceLimitReached,
+    #[error("执行根目录无效或不属于当前工作区")]
+    InvalidExecutionRoot,
+    #[error("该 Worktree 执行根目录在磁盘上已不可用")]
+    WorktreeRootUnavailable,
     #[error("请填写此 Provider 支持的 HTTP 或 HTTPS 服务地址")]
     InvalidServerUrl,
     #[error("路径无法用 UTF-8 表示")]
@@ -319,6 +323,8 @@ impl RuntimeCoreError {
             Self::WorkspaceNotFound => CommandFailureCode::WorkspaceNotFound,
             Self::WorkspaceHasThreads => CommandFailureCode::WorkspaceHasThreads,
             Self::WorkspaceLimitReached => CommandFailureCode::WorkspaceLimitReached,
+            Self::InvalidExecutionRoot => CommandFailureCode::InvalidExecutionRoot,
+            Self::WorktreeRootUnavailable => CommandFailureCode::WorktreeRootUnavailable,
             Self::InvalidServerUrl => CommandFailureCode::InvalidServerUrl,
             Self::InvalidPath => CommandFailureCode::InvalidPath,
             Self::UnexpectedSession => CommandFailureCode::UnexpectedSession,
@@ -353,6 +359,8 @@ impl RuntimeCoreError {
             Self::WorkspaceNotFound => "请选择有效的工作目录",
             Self::WorkspaceHasThreads => "该工作区仍有会话，无法直接移除",
             Self::WorkspaceLimitReached => "已登记的工作区数量达到上限",
+            Self::InvalidExecutionRoot => "执行根目录无效或不属于当前工作区",
+            Self::WorktreeRootUnavailable => "该 Worktree 执行根目录在磁盘上已不可用",
             Self::InvalidServerUrl => "请填写此 Provider 支持的 HTTP 或 HTTPS 服务地址",
             Self::InvalidPath => "路径无法用 UTF-8 表示",
             Self::UnexpectedSession => "收到的原生会话与当前会话绑定不一致",

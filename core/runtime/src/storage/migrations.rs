@@ -1,4 +1,4 @@
-//! Ordered forward SQLite schema migrations (v1..v6), incremental auto-vacuum enablement,
+//! Ordered forward SQLite schema migrations (v1..v7), incremental auto-vacuum enablement,
 //! and startup reconciliation of unfinished turns from prior process exits.
 
 use std::collections::HashMap;
@@ -32,7 +32,7 @@ pub const INTERRUPTED_BY_EXIT_REASON: &str = "Pamu 退出时已停止本轮";
 pub const INTERRUPTED_UNSTARTED_BY_EXIT_REASON: &str = "Pamu 退出时该消息尚未送达 Provider";
 
 /// Current SQLite schema version supported by this runtime build.
-pub(super) const CURRENT_SCHEMA_VERSION: i64 = 6;
+pub(super) const CURRENT_SCHEMA_VERSION: i64 = 7;
 
 /// SQL `IN (...)` tuple matching every non-terminal `TurnStatus` reconciled on startup.
 pub(super) const ACTIVE_TURN_STATUS_SQL_LIST: &str =
@@ -42,7 +42,7 @@ pub(super) const ACTIVE_TURN_STATUS_SQL_LIST: &str =
 /// Migrations run sequentially inside the opening transaction and advance `user_version`.
 pub(super) struct Migration {
     pub(super) target_version: i64,
-    apply: fn(&Transaction<'_>) -> Result<(), rusqlite::Error>,
+    pub(super) apply: fn(&Transaction<'_>) -> Result<(), rusqlite::Error>,
 }
 
 pub(super) const MIGRATIONS: &[Migration] = &[
@@ -69,6 +69,10 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     Migration {
         target_version: 6,
         apply: migrate_to_v6,
+    },
+    Migration {
+        target_version: 7,
+        apply: migrate_to_v7,
     },
 ];
 
@@ -302,6 +306,22 @@ fn migrate_to_v6(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
          ALTER TABLE threads ADD COLUMN instance_config_snapshot TEXT;
          UPDATE threads SET instance_id = provider WHERE instance_id IS NULL;
          CREATE INDEX idx_threads_instance_id ON threads(instance_id);",
+    )?;
+    Ok(())
+}
+
+/// Upgrades a v6 database to v7: adds nullable `worktree_path` (with normalized path expression index)
+/// and `worktree_branch` columns to `threads` without creating a redundant worktree registry table (ADR 0011).
+fn migrate_to_v7(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    tx.execute_batch(
+        "ALTER TABLE threads ADD COLUMN worktree_path TEXT;
+         ALTER TABLE threads ADD COLUMN worktree_branch TEXT;
+         CREATE INDEX idx_threads_worktree_path_norm
+             ON threads(
+                 CASE WHEN worktree_path IS NOT NULL
+                      THEN lower(rtrim(replace(trim(worktree_path), '\\', '/'), '/'))
+                 END
+             );",
     )?;
     Ok(())
 }

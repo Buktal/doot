@@ -5,6 +5,7 @@ mod canonical;
 pub mod roots;
 #[cfg(test)]
 mod tests;
+pub mod worktree_roots;
 
 #[cfg(test)]
 pub(crate) use canonical::WorkspaceProbe;
@@ -12,6 +13,16 @@ pub(crate) use canonical::{
     CanonicalWorkspace, GitHeadState, canonicalize_local_workspace, find_git_dir,
     identity_key_for_stored_path, inspect_workspace, normalize_identity_key, read_git_head_state,
 };
+pub(crate) use roots::resolve_validated_execution_root;
 pub use roots::{
-    InMemoryWorkspaceRoots, WorkspaceRootFuture, WorkspaceRootResolver, WorkspaceRoots,
+    ExecutionRoot, ExecutionRootFuture, InMemoryWorkspaceRoots, ResolvedExecutionRoot,
+    WorkspaceRootFuture, WorkspaceRootResolver, WorkspaceRoots,
+};
+pub use worktree_roots::{
+    DEFAULT_WORKTREES_DIR_NAME, MAX_MANAGED_WORKTREES_GLOBAL, MAX_MANAGED_WORKTREES_PER_WORKSPACE,
+    MAX_PREVIOUS_WORKTREE_DIRS, MAX_WORKTREE_DIRECTORY_CHARS, ManagedWorktreeRootsProvider,
+    StaticManagedWorktreeRoots, VerifiedLinkedWorktree, WORKTREE_CREATE_TIMEOUT_SECS,
+    default_worktrees_directory, is_managed_worktree_layout, is_valid_worktrees_directory,
+    managed_worktree_roots_union, normalize_and_validate_worktrees_directory,
+    verify_linked_git_worktree,
 };

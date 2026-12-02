@@ -168,6 +168,7 @@ async fn real_pty_lifecycle_utf8_cjk_resize_exit_codes_stop_and_restart() {
         .create(
             CreateTerminalInput {
                 workspace_id: workspace.id,
+                worktree_path: None,
                 cwd: None,
                 shell: Some(test_shell()),
                 label: None,
@@ -289,6 +290,7 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
         .create(
             CreateTerminalInput {
                 workspace_id: Uuid::new_v4(),
+                worktree_path: None,
                 cwd: None,
                 shell: Some(test_shell()),
                 label: None,
@@ -318,6 +320,7 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
             .create(
                 CreateTerminalInput {
                     workspace_id: workspace.id,
+                    worktree_path: None,
                     cwd: Some(bad_cwd.into()),
                     shell: Some(test_shell()),
                     label: None,
@@ -339,6 +342,7 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
         .create(
             CreateTerminalInput {
                 workspace_id: workspace.id,
+                worktree_path: None,
                 cwd: Some("sub".into()),
                 shell: Some(test_shell()),
                 label: None,
@@ -399,6 +403,7 @@ async fn rejects_invalid_cwd_out_of_boundary_paths_and_oversized_writes() {
         .create(
             CreateTerminalInput {
                 workspace_id: moved_ws.id,
+                worktree_path: None,
                 cwd: None,
                 shell: Some(test_shell()),
                 label: None,
@@ -440,6 +445,7 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
             .create(
                 CreateTerminalInput {
                     workspace_id: ws1.id,
+                    worktree_path: None,
                     cwd: None,
                     shell: Some(test_shell()),
                     label: None,
@@ -457,6 +463,7 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
         .create(
             CreateTerminalInput {
                 workspace_id: ws1.id,
+                worktree_path: None,
                 cwd: None,
                 shell: Some(test_shell()),
                 label: None,
@@ -492,6 +499,7 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
             .create(
                 CreateTerminalInput {
                     workspace_id: ws2.id,
+                    worktree_path: None,
                     cwd: None,
                     shell: Some(test_shell()),
                     label: None,
@@ -514,6 +522,7 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
         .create(
             CreateTerminalInput {
                 workspace_id: ws3.id,
+                worktree_path: None,
                 cwd: None,
                 shell: Some(test_shell()),
                 label: None,
@@ -549,6 +558,7 @@ async fn enforces_4_per_workspace_and_8_global_active_caps_without_evicting_exis
         .create(
             CreateTerminalInput {
                 workspace_id: ws3.id,
+                worktree_path: None,
                 cwd: None,
                 shell: Some(test_shell()),
                 label: None,
@@ -611,6 +621,7 @@ async fn enforces_scrollback_bounds_and_real_pty_256kib_backpressure_resync() {
         .create(
             CreateTerminalInput {
                 workspace_id: workspace.id,
+                worktree_path: None,
                 cwd: None,
                 shell: Some(test_shell()),
                 label: None,
@@ -721,6 +732,7 @@ setInterval(() => {}, 60000);
         .create(
             CreateTerminalInput {
                 workspace_id: workspace.id,
+                worktree_path: None,
                 cwd: None,
                 shell: Some(test_shell()),
                 label: None,
@@ -756,6 +768,7 @@ setInterval(() => {}, 60000);
         .create(
             CreateTerminalInput {
                 workspace_id: workspace.id,
+                worktree_path: None,
                 cwd: None,
                 shell: Some(test_shell()),
                 label: None,
@@ -789,6 +802,7 @@ setInterval(() => {}, 60000);
         .create(
             CreateTerminalInput {
                 workspace_id: workspace.id,
+                worktree_path: None,
                 cwd: None,
                 shell: Some(test_shell()),
                 label: None,
@@ -917,6 +931,8 @@ async fn terminal_operations_are_not_blocked_by_active_agent_write_lease() {
         .runtime
         .create_thread(pamu_agent_runtime::model::CreateThread {
             workspace: ws_dir.path().to_path_buf(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: pamu_provider_api::ProviderSettings::new("terminal-lease-test"),
             instance_id: None,
             permission_mode: Some(pamu_provider_api::PermissionMode::AutoEdit),
@@ -948,6 +964,7 @@ async fn terminal_operations_are_not_blocked_by_active_agent_write_lease() {
         .create(
             CreateTerminalInput {
                 workspace_id: workspace.id,
+                worktree_path: None,
                 cwd: None,
                 shell: Some(test_shell()),
                 label: None,

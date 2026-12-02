@@ -91,10 +91,15 @@ impl Store {
             .optional()?;
 
         let surviving_id = if let Some(existing_id) = conflicting.filter(|id| *id != workspace_id) {
-            // Merge threads into the already-registered physical directory to preserve uniqueness and history.
+            // Merge threads into the already-registered physical directory; update `workspace` ONLY for
+            // main-directory threads (`worktree_path IS NULL`) so worktree-bound threads keep their own paths.
             tx.execute(
-                "UPDATE threads SET workspace_id = ?, workspace = ? WHERE workspace_id = ?",
+                "UPDATE threads SET workspace_id = ?, workspace = ? WHERE workspace_id = ? AND worktree_path IS NULL",
                 params![existing_id, &target.path_str, workspace_id],
+            )?;
+            tx.execute(
+                "UPDATE threads SET workspace_id = ? WHERE workspace_id = ? AND worktree_path IS NOT NULL",
+                params![existing_id, workspace_id],
             )?;
             tx.execute("DELETE FROM workspaces WHERE id = ?", [workspace_id])?;
             tx.execute(
@@ -114,7 +119,7 @@ impl Store {
                 ],
             )?;
             tx.execute(
-                "UPDATE threads SET workspace = ? WHERE workspace_id = ?",
+                "UPDATE threads SET workspace = ? WHERE workspace_id = ? AND worktree_path IS NULL",
                 params![&target.path_str, workspace_id],
             )?;
             workspace_id

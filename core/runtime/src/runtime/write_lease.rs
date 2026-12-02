@@ -57,14 +57,16 @@ struct WorkspaceLeaseSlot {
     queue: VecDeque<QueuedWriteTurn>,
 }
 
-/// Derives the normalized lease key for a thread's workspace.
-/// Local directories share the exact physical `identity_key` used by `workspaces.identity_key`;
-/// remote workspaces scope by server URL + trimmed remote path so distinct servers never collide.
+/// Derives the normalized lease key for a thread's physical execution root.
+/// Local directories share the exact physical `identity_key` of `thread.execution_root()` so
+/// distinct managed worktrees of the same workspace execute concurrently while threads sharing
+/// one execution root serialize in FIFO order; remote workspaces scope by server URL + remote path.
 pub(super) fn lease_key_for_thread(thread: &Thread) -> String {
     if let Some(url) = thread.provider.server_url.as_deref() {
         return format!("remote:{url}:{}", thread.workspace.to_string_lossy().trim());
     }
-    let (_, identity_key, _) = identity_key_for_stored_path(&thread.workspace.to_string_lossy());
+    let (_, identity_key, _) =
+        identity_key_for_stored_path(&thread.execution_root().to_string_lossy());
     identity_key
 }
 

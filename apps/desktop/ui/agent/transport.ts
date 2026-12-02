@@ -34,6 +34,7 @@ import type {
   InstallPlan,
   InstallTaskHandle,
   InteractionReply,
+  ManagedWorktreeRootsInfo,
   MenuAction,
   PermissionMode,
   ProviderAuthChangedEvent,
@@ -128,18 +129,24 @@ export interface AgentTransport {
     query: string;
     forceRescan?: boolean;
     limit?: number;
+    workspaceId?: string | null;
+    worktreePath?: string | null;
   }): Promise<WorkspaceFileSearchResponse>;
   validateWorkspaceReferences(params: {
     workspacePath: string;
     references: WorkspaceReference[];
+    workspaceId?: string | null;
+    worktreePath?: string | null;
   }): Promise<WorkspaceReferenceValidation[]>;
   listWorkspaceDirectory(params: {
     workspaceId: string;
     relativeDir?: string | null;
+    worktreePath?: string | null;
   }): Promise<WorkspaceDirectoryListing>;
   readWorkspaceFilePreview(params: {
     workspaceId: string;
     relativePath: string;
+    worktreePath?: string | null;
   }): Promise<WorkspaceFilePreview>;
   writeWorkspaceFile(
     request: WriteWorkspaceFileRequest,
@@ -147,6 +154,7 @@ export interface AgentTransport {
   watchWorkspaceDirectories(params: {
     workspaceId: string | null;
     relativeDirs: string[];
+    worktreePath?: string | null;
   }): Promise<void>;
   onWorkspaceDirectoriesChanged(
     onEvent: (event: WorkspaceDirectoriesChangedEvent) => void,
@@ -224,35 +232,52 @@ export interface AgentTransport {
     threadId: string;
     format: ThreadExportFormat;
   }): Promise<ThreadExportResult>;
-  getGitStatus(workspaceId: string): Promise<GitStatusSnapshot>;
+  getGitStatus(
+    workspaceId: string,
+    worktreePath?: string | null,
+  ): Promise<GitStatusSnapshot>;
   getGitDiff(params: {
     workspaceId: string;
     path: string;
     scope: GitDiffScope;
+    worktreePath?: string | null;
   }): Promise<GitDiffResult>;
   stageGitFiles(params: {
     workspaceId: string;
     paths: string[];
+    worktreePath?: string | null;
   }): Promise<GitStatusSnapshot>;
   unstageGitFiles(params: {
     workspaceId: string;
     paths: string[];
+    worktreePath?: string | null;
   }): Promise<GitStatusSnapshot>;
   commitGitChanges(request: GitCommitRequest): Promise<GitCommitResult>;
-  listGitBranches(workspaceId: string): Promise<GitBranchListResult>;
+  listGitBranches(
+    workspaceId: string,
+    worktreePath?: string | null,
+  ): Promise<GitBranchListResult>;
   switchGitBranch(params: {
     workspaceId: string;
     branchName: string;
+    worktreePath?: string | null;
   }): Promise<GitBranchMutationResult>;
   createGitBranch(params: {
     workspaceId: string;
     branchName: string;
     startPoint?: string | null;
+    worktreePath?: string | null;
   }): Promise<GitBranchMutationResult>;
-  watchWorkspaceGit(workspaceId: string | null): Promise<void>;
+  watchWorkspaceGit(
+    workspaceId: string | null,
+    worktreePath?: string | null,
+  ): Promise<void>;
   onGitChanged(onEvent: (event: GitChangedEvent) => void): Promise<UnlistenFn>;
   createTerminal(input: CreateTerminalInput): Promise<TerminalSessionInfo>;
-  listTerminals(workspaceId?: string | null): Promise<TerminalSessionInfo[]>;
+  listTerminals(
+    workspaceId?: string | null,
+    worktreePath?: string | null,
+  ): Promise<TerminalSessionInfo[]>;
   attachTerminal(
     terminalId: string,
     onEvent: (event: TerminalStreamEvent) => void,
@@ -275,6 +300,8 @@ export interface ShellTransport {
   updateDesktopSettings(patch: DesktopSettingsPatch): Promise<DesktopSettings>;
   getTerminalShellInfo(): Promise<TerminalShellInfo>;
   pickTerminalShell(): Promise<string | null>;
+  getWorktreesDirectoryInfo(): Promise<ManagedWorktreeRootsInfo>;
+  pickWorktreesDirectory(): Promise<string | null>;
   listProviderInstances(): Promise<ProviderInstanceConfig[]>;
   createProviderInstance(
     input: CreateProviderInstanceInput,
@@ -329,10 +356,12 @@ export interface ShellTransport {
   openWorkspacePath(params: {
     workspaceId: string;
     relativePath: string;
+    worktreePath?: string | null;
   }): Promise<void>;
   revealWorkspacePath(params: {
     workspaceId: string;
     relativePath: string;
+    worktreePath?: string | null;
   }): Promise<void>;
   getHostInfo(): Promise<HostInfo>;
   openLocalLogDir(): Promise<void>;

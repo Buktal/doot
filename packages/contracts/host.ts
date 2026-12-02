@@ -23,7 +23,7 @@ export type BuiltinInstallerDriver = "claude" | "codex" | "antigravity" | "openc
  * Stable machine-readable failure code returned across desktop IPC boundaries.
  * Drives frontend control-flow branching and bilingual i18n lookup without matching error prose.
  */
-export type CommandFailureCode = "unknown_provider" | "provider_instance_not_found" | "provider_instance_deleted" | "provider_instance_disabled" | "provider_instance_limit_reached" | "provider_instance_invalid" | "provider_install_failed" | "provider_auth_failed" | "invalid_server_url" | "invalid_path" | "unexpected_session" | "connection_unavailable" | "command_conflict" | "shutting_down" | "thread_not_found" | "turn_in_progress" | "turn_not_active" | "turn_not_found" | "turn_item_not_found" | "request_closed" | "invalid_reply" | "empty_message" | "empty_thread_title" | "thread_title_too_long" | "archived_thread_cannot_pin" | "active_turn_cannot_archive" | "archived_thread_read_only" | "workspace_not_found" | "workspace_has_threads" | "workspace_limit_reached" | "storage_quota_exceeded" | "invalid_history_cursor" | "database_in_use" | "unsupported_data_version" | "database_error" | "io_error" | "attachment_count_limit_exceeded" | "attachment_size_limit_exceeded" | "attachment_not_found" | "attachment_cancelled" | "attachment_invalid" | "invalid_workspace_reference" | "invalid_workspace_path" | "workspace_entry_not_found" | "workspace_path_not_directory" | "workspace_path_not_file" | "workspace_entry_unreadable" | "workspace_file_too_large" | "git_write_lease_busy" | "git_unavailable" | "git_not_repository" | "git_invalid_path" | "git_empty_commit_message" | "git_index_locked" | "git_command_failed" | "terminal_not_found" | "terminal_not_running" | "terminal_workspace_limit_reached" | "terminal_global_limit_reached" | "terminal_write_too_large" | "terminal_invalid_size" | "terminal_invalid_shell" | "terminal_spawn_failed" | "diagnostic_bundle_failed" | "diagnostic_bundle_budget_too_small" | "main_window_required" | "invalid_settings" | "settings_io_error" | "invalid_external_url" | "host_open_failed" | "dialog_failed" | "subscription_conflict" | "subscription_state_unavailable" | "updater_unavailable" | "host_command_failed" | "unknown_failure";
+export type CommandFailureCode = "unknown_provider" | "provider_instance_not_found" | "provider_instance_deleted" | "provider_instance_disabled" | "provider_instance_limit_reached" | "provider_instance_invalid" | "provider_install_failed" | "provider_auth_failed" | "invalid_server_url" | "invalid_path" | "unexpected_session" | "connection_unavailable" | "command_conflict" | "shutting_down" | "thread_not_found" | "turn_in_progress" | "turn_not_active" | "turn_not_found" | "turn_item_not_found" | "request_closed" | "invalid_reply" | "empty_message" | "empty_thread_title" | "thread_title_too_long" | "archived_thread_cannot_pin" | "active_turn_cannot_archive" | "archived_thread_read_only" | "workspace_not_found" | "workspace_has_threads" | "workspace_limit_reached" | "invalid_worktree_directory" | "invalid_execution_root" | "worktree_root_unavailable" | "storage_quota_exceeded" | "invalid_history_cursor" | "database_in_use" | "unsupported_data_version" | "database_error" | "io_error" | "attachment_count_limit_exceeded" | "attachment_size_limit_exceeded" | "attachment_not_found" | "attachment_cancelled" | "attachment_invalid" | "invalid_workspace_reference" | "invalid_workspace_path" | "workspace_entry_not_found" | "workspace_path_not_directory" | "workspace_path_not_file" | "workspace_entry_unreadable" | "workspace_file_too_large" | "git_write_lease_busy" | "git_unavailable" | "git_not_repository" | "git_invalid_path" | "git_empty_commit_message" | "git_index_locked" | "git_command_failed" | "terminal_not_found" | "terminal_not_running" | "terminal_workspace_limit_reached" | "terminal_global_limit_reached" | "terminal_write_too_large" | "terminal_invalid_size" | "terminal_invalid_shell" | "terminal_spawn_failed" | "diagnostic_bundle_failed" | "diagnostic_bundle_budget_too_small" | "main_window_required" | "invalid_settings" | "settings_io_error" | "invalid_external_url" | "host_open_failed" | "dialog_failed" | "subscription_conflict" | "subscription_state_unavailable" | "updater_unavailable" | "host_command_failed" | "unknown_failure";
 
 /**
  * Structured wire payload serialized by the desktop host for every rejected IPC command.
@@ -36,13 +36,13 @@ export type CommandFailureEnvelope = { code: CommandFailureCode, errorId: string
  * Versioned desktop shell preferences stored in `settings.json` (schema v4).
  * Never stores plaintext secrets; sensitive instance fields carry only opaque `sec_*` references.
  */
-export type DesktopSettings = { version: number, theme: ThemePreference, language: LanguagePreference, window: WindowState | null, providerInstances: { [key in string]: ProviderInstanceConfig }, defaultProviderInstanceId: string | null, onboardingDismissed: boolean, terminalShell: string | null, autoCheckUpdates: boolean, };
+export type DesktopSettings = { version: number, theme: ThemePreference, language: LanguagePreference, window: WindowState | null, providerInstances: { [key in string]: ProviderInstanceConfig }, defaultProviderInstanceId: string | null, onboardingDismissed: boolean, terminalShell: string | null, autoCheckUpdates: boolean, worktreesDirectory: string | null, previousWorktreesDirectories: Array<string>, };
 
 /**
  * Partial update sent by the UI when the user changes preferences or provider CLI overrides.
  * Only desktop shell fields are accepted; window geometry is tracked exclusively by the host.
  */
-export type DesktopSettingsPatch = { theme?: ThemePreference, language?: LanguagePreference, providerPath?: ProviderPathPatch, providerDefaults?: ProviderDefaultsPatch, defaultProviderInstanceId?: string, onboardingDismissed?: boolean, terminalShell?: string | null, autoCheckUpdates?: boolean, };
+export type DesktopSettingsPatch = { theme?: ThemePreference, language?: LanguagePreference, providerPath?: ProviderPathPatch, providerDefaults?: ProviderDefaultsPatch, defaultProviderInstanceId?: string, onboardingDismissed?: boolean, terminalShell?: string | null, autoCheckUpdates?: boolean, worktreesDirectory?: string | null, };
 
 /**
  * Read-only host diagnostics metadata surfaced in Settings and the About dialog.
@@ -103,6 +103,11 @@ export type InstallerSnapshot = { active: InstallTaskSummary | null, queued: Arr
  * Serialized in kebab-case inside `settings.json`.
  */
 export type LanguagePreference = "system" | "zh-cn" | "en-us";
+
+/**
+ * Resolved managed worktree root directory summary surfaced in Settings -> General.
+ */
+export type ManagedWorktreeRootsInfo = { defaultDirectory: string, configuredDirectory: string | null, effectiveDirectory: string, previousDirectories: Array<string>, };
 
 /**
  * Read-only fallback instructions surfaced when an installation is owned by an external manager.

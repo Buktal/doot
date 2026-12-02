@@ -145,6 +145,10 @@ pub enum WorkspaceFilePreview {
 #[ts(export_to = CONTRACTS_FILE)]
 pub struct WorkspaceDirectoriesChangedEvent {
     pub workspace_id: Uuid,
+    #[serde(default)]
+    pub worktree_path: Option<String>,
+    #[serde(default)]
+    pub execution_root_key: String,
     pub relative_dirs: Vec<String>,
 }
 
@@ -154,6 +158,9 @@ pub struct WorkspaceDirectoriesChangedEvent {
 #[ts(export_to = CONTRACTS_FILE)]
 pub struct WriteWorkspaceFileRequest {
     pub workspace_id: Uuid,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub worktree_path: Option<String>,
     pub relative_path: String,
     pub content: String,
     pub expected_revision: Option<String>,

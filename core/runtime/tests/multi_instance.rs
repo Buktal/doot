@@ -314,6 +314,8 @@ async fn deleted_instance_threads_stay_readable_secrets_are_scrubbed_and_capabil
     let thread = runtime
         .create_thread(CreateThread {
             workspace: ws.clone(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("claude"),
             instance_id: Some("claude-work".into()),
             permission_mode: None,
@@ -420,6 +422,8 @@ async fn deleted_instance_threads_stay_readable_secrets_are_scrubbed_and_capabil
         runtime
             .create_thread(CreateThread {
                 workspace: ws.clone(),
+                worktree_path: None,
+                worktree_branch: None,
                 provider: ProviderSettings::new("claude"),
                 instance_id: Some("claude-work".into()),
                 permission_mode: None,
@@ -669,6 +673,8 @@ async fn resolver_calls_in_send_turn_and_snapshot_do_not_hold_runtime_state_lock
     let thread = runtime
         .create_thread(CreateThread {
             workspace: ws,
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("claude"),
             instance_id: Some("claude-lockfree".into()),
             permission_mode: None,

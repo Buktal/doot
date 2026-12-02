@@ -5,7 +5,7 @@ mod command_registry_tests {
 
     use crate::{COMMAND_FRAGMENTS, commands};
 
-    /// Verifies all domain command fragments are non-empty, conflict-free, and register all 103 IPC commands.
+    /// Verifies all domain command fragments are non-empty, conflict-free, and register all 105 IPC commands.
     #[test]
     fn modular_command_fragments_cover_all_desktop_commands_without_duplicates() {
         let mut seen_commands = HashSet::new();
@@ -29,9 +29,17 @@ mod command_registry_tests {
             }
         }
 
-        assert_eq!(seen_commands.len(), 103);
-        let dialogs_owner = commands::resolve_fragment(COMMAND_FRAGMENTS, "shell_pick_attachments")
-            .expect("shell_pick_attachments must be registered");
+        assert_eq!(seen_commands.len(), 105);
+        let shell_owner =
+            commands::resolve_fragment(COMMAND_FRAGMENTS, "shell_get_worktrees_directory_info")
+                .expect("shell_get_worktrees_directory_info must be registered");
+        assert!(std::ptr::eq(
+            shell_owner,
+            &commands::shell::COMMAND_FRAGMENT
+        ));
+        let dialogs_owner =
+            commands::resolve_fragment(COMMAND_FRAGMENTS, "shell_pick_worktrees_directory")
+                .expect("shell_pick_worktrees_directory must be registered");
         assert!(std::ptr::eq(
             dialogs_owner,
             &commands::dialogs::COMMAND_FRAGMENT

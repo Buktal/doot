@@ -374,6 +374,8 @@ async fn workspace_registration_deduplication_and_relocation() {
     let git_thread = runtime
         .create_thread(CreateThread {
             workspace: git_repo.clone(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings {
                 provider: "codex".into(),
                 executable_path: Some(dir.path().join("custom-codex")),
@@ -395,6 +397,8 @@ async fn workspace_registration_deduplication_and_relocation() {
     let plain_thread = runtime
         .create_thread(CreateThread {
             workspace: plain_dir.clone(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("codex"),
             instance_id: None,
             permission_mode: None,

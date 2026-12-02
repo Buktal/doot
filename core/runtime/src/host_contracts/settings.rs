@@ -71,6 +71,10 @@ pub struct DesktopSettings {
     pub terminal_shell: Option<String>,
     #[serde(default = "default_auto_check_updates")]
     pub auto_check_updates: bool,
+    #[serde(default)]
+    pub worktrees_directory: Option<String>,
+    #[serde(default)]
+    pub previous_worktrees_directories: Vec<String>,
 }
 
 impl Default for DesktopSettings {
@@ -86,8 +90,21 @@ impl Default for DesktopSettings {
             onboarding_dismissed: false,
             terminal_shell: None,
             auto_check_updates: default_auto_check_updates(),
+            worktrees_directory: None,
+            previous_worktrees_directories: Vec::new(),
         }
     }
+}
+
+/// Resolved managed worktree root directory summary surfaced in Settings -> General.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = HOST_CONTRACTS_FILE)]
+pub struct ManagedWorktreeRootsInfo {
+    pub default_directory: String,
+    pub configured_directory: Option<String>,
+    pub effective_directory: String,
+    pub previous_directories: Vec<String>,
 }
 
 /// Single-provider executable path update sent from the UI to persist or reset a CLI override.
@@ -154,4 +171,7 @@ pub struct DesktopSettingsPatch {
     #[serde(default)]
     #[ts(optional)]
     pub auto_check_updates: Option<bool>,
+    #[serde(default, with = "double_option")]
+    #[ts(optional, type = "string | null")]
+    pub worktrees_directory: Option<Option<String>>,
 }

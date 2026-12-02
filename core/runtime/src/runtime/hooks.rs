@@ -13,7 +13,10 @@ use crate::{
         ExternalLeaseReleaser, ExternalWriteLeaseGuard, GitWriteLeaseGate, LeaseAcquireFuture,
         LeaseBoolFuture, LeaseCheckFuture, LeaseReleaseFuture,
     },
-    workspace::{WorkspaceRootFuture, WorkspaceRootResolver, WorkspaceRoots},
+    workspace::{
+        ExecutionRoot, ExecutionRootFuture, WorkspaceRootFuture, WorkspaceRootResolver,
+        WorkspaceRoots, resolve_validated_execution_root,
+    },
 };
 
 use super::{AgentRuntime, state::RuntimeInner};
@@ -88,6 +91,61 @@ impl WorkspaceRootResolver for RuntimeWorkspaceRoots {
             Ok(state.store.workspace(workspace_id)?.path)
         })
     }
+
+    /// Validates and resolves `(workspace_id, worktree_path?)` for read operations.
+    fn resolve_execution_root(&self, target: ExecutionRoot) -> ExecutionRootFuture<'_> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move { resolve_runtime_execution_root(&inner, target, false).await })
+    }
+
+    /// Validates and resolves `(workspace_id, worktree_path?)` for writes, rejecting during shutdown.
+    fn resolve_execution_root_for_write(&self, target: ExecutionRoot) -> ExecutionRootFuture<'_> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move { resolve_runtime_execution_root(&inner, target, true).await })
+    }
+}
+
+/// Resolves `(workspace_id, worktree_path?)` against SQLite workspace/thread ownership and managed roots
+/// without holding the runtime mutex across filesystem syscalls.
+async fn resolve_runtime_execution_root(
+    inner: &Arc<RuntimeInner>,
+    target: ExecutionRoot,
+    for_write: bool,
+) -> Result<crate::workspace::ResolvedExecutionRoot, RuntimeError> {
+    let (workspace_main_path, is_known_thread_worktree) = {
+        let state = inner.state.lock().await;
+        if for_write {
+            state.ensure_not_shutting_down()?;
+        }
+        let main_path = state.store.workspace(target.workspace_id)?.path;
+        let is_known = match target.worktree_path.as_deref() {
+            Some(wt) if !wt.trim().is_empty() => state
+                .store
+                .has_thread_for_workspace_worktree(target.workspace_id, std::path::Path::new(wt))?,
+            _ => false,
+        };
+        (main_path, is_known)
+    };
+    let managed_roots = inner
+        .worktree_roots_provider
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .managed_worktree_roots();
+    tokio::task::spawn_blocking(move || {
+        resolve_validated_execution_root(
+            target.workspace_id,
+            workspace_main_path,
+            target.worktree_path.as_deref(),
+            &managed_roots,
+            is_known_thread_worktree,
+        )
+    })
+    .await
+    .map_err(|_| {
+        RuntimeError::Storage(crate::error::StorageError::Io(std::io::Error::other(
+            "execution root resolution task failed",
+        )))
+    })?
 }
 
 /// `GitWriteLeaseGate` and `ExternalLeaseReleaser` backed by `AgentRuntime`'s `WriteLeaseRegistry`.

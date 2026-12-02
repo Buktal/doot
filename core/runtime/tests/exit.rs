@@ -279,6 +279,8 @@ async fn exit_summary_and_cooperative_shutdown_block_new_work() {
         runtime
             .create_thread(CreateThread {
                 workspace: folder.path().into(),
+                worktree_path: None,
+                worktree_branch: None,
                 provider: ProviderSettings::new("exit-coop"),
                 instance_id: None,
                 permission_mode: None,

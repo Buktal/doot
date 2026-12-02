@@ -50,9 +50,11 @@ enum WatcherSignal {
     Shutdown,
 }
 
-/// Active OS watch session bound to a single workspace root and its currently watched directories.
+/// Active OS watch session bound to a single execution root and its currently watched directories.
 struct ActiveWatchSession {
     workspace_id: Uuid,
+    worktree_path: Option<String>,
+    execution_root_key: String,
     canonical_root: PathBuf,
     handle_state: Arc<Mutex<WatchHandleState>>,
     signal_tx: mpsc::Sender<WatcherSignal>,
@@ -60,9 +62,11 @@ struct ActiveWatchSession {
 }
 
 impl ActiveWatchSession {
-    /// Creates a fresh non-recursive `notify` watcher and debounce/`maxWait` worker thread for one workspace.
+    /// Creates a fresh non-recursive `notify` watcher and debounce/`maxWait` worker thread for one execution root.
     fn start(
         workspace_id: Uuid,
+        worktree_path: Option<String>,
+        execution_root_key: String,
         canonical_root: PathBuf,
         debounce: Duration,
         max_wait: Duration,
@@ -107,11 +111,15 @@ impl ActiveWatchSession {
         )));
 
         let worker_handles = handle_state.clone();
+        let worker_worktree = worktree_path.clone();
+        let worker_root_key = execution_root_key.clone();
         let debounce_thread = thread::Builder::new()
             .name("pamu-workspace-dir-debounce".into())
             .spawn(move || {
                 run_debounce_loop(
                     workspace_id,
+                    worker_worktree,
+                    worker_root_key,
                     debounce,
                     max_wait,
                     worker_handles,
@@ -123,6 +131,8 @@ impl ActiveWatchSession {
 
         Ok(Self {
             workspace_id,
+            worktree_path,
+            execution_root_key,
             canonical_root,
             handle_state,
             signal_tx,
@@ -216,14 +226,14 @@ impl WorkspaceDirectoryWatcher {
             .map_or(0, ActiveWatchSession::active_watch_count)
     }
 
-    /// Synchronizes non-recursive watches for `target` workspace and its requested `relative_dirs`.
+    /// Synchronizes non-recursive watches for `target` execution root and its requested `relative_dirs`.
     /// Passing `None` or an empty `relative_dirs` list releases all active watches.
-    pub(crate) fn sync_watches(
+    pub(crate) fn sync_watches_for_root(
         &mut self,
-        target: Option<(Uuid, PathBuf)>,
+        target: Option<crate::workspace::ResolvedExecutionRoot>,
         relative_dirs: &[String],
     ) -> Result<usize, RuntimeError> {
-        let Some((workspace_id, workspace_root)) = target else {
+        let Some(resolved) = target else {
             self.clear();
             return Ok(0);
         };
@@ -232,7 +242,7 @@ impl WorkspaceDirectoryWatcher {
             return Ok(0);
         }
 
-        let canonical_root = canonicalize_workspace_root(&workspace_root)?;
+        let canonical_root = canonicalize_workspace_root(&resolved.execution_path)?;
         let desired = resolve_desired_watch_dirs(&canonical_root, relative_dirs)?;
         if desired.is_empty() {
             self.clear();
@@ -240,12 +250,17 @@ impl WorkspaceDirectoryWatcher {
         }
 
         let reuse_session = self.active.as_ref().is_some_and(|session| {
-            session.workspace_id == workspace_id && session.canonical_root == canonical_root
+            session.workspace_id == resolved.workspace_id
+                && session.worktree_path == resolved.worktree_path
+                && session.execution_root_key == resolved.execution_root_key
+                && session.canonical_root == canonical_root
         });
         if !reuse_session {
             self.active = None;
             let session = ActiveWatchSession::start(
-                workspace_id,
+                resolved.workspace_id,
+                resolved.worktree_path,
+                resolved.execution_root_key,
                 canonical_root,
                 self.debounce,
                 self.max_wait,
@@ -258,6 +273,27 @@ impl WorkspaceDirectoryWatcher {
             return Ok(0);
         };
         Ok(session.sync_paths(desired))
+    }
+
+    /// Synchronizes non-recursive watches for a main workspace directory (test helper wrapper).
+    #[cfg(test)]
+    pub(crate) fn sync_watches(
+        &mut self,
+        target: Option<(Uuid, PathBuf)>,
+        relative_dirs: &[String],
+    ) -> Result<usize, RuntimeError> {
+        let resolved = target.map(|(workspace_id, workspace_path)| {
+            let execution_root_key =
+                crate::workspace::normalize_identity_key(&workspace_path.to_string_lossy());
+            crate::workspace::ResolvedExecutionRoot {
+                workspace_id,
+                execution_path: workspace_path.clone(),
+                workspace_path,
+                worktree_path: None,
+                execution_root_key,
+            }
+        });
+        self.sync_watches_for_root(resolved, relative_dirs)
     }
 }
 
@@ -344,8 +380,11 @@ fn resolve_affected_relative_dirs(
 
 /// Coalesces incoming directory change signals over `debounce` with a `max_wait` anti-starvation ceiling
 /// and batched rename identity verification before publishing one sorted event batch.
+#[allow(clippy::too_many_arguments)]
 fn run_debounce_loop(
     workspace_id: Uuid,
+    worktree_path: Option<String>,
+    execution_root_key: String,
     debounce: Duration,
     max_wait: Duration,
     handle_state: Arc<Mutex<WatchHandleState>>,
@@ -419,6 +458,8 @@ fn run_debounce_loop(
                 let relative_dirs: Vec<String> = dirty.iter().cloned().collect();
                 let _ = events.send(WorkspaceDirectoriesChangedEvent {
                     workspace_id,
+                    worktree_path: worktree_path.clone(),
+                    execution_root_key: execution_root_key.clone(),
                     relative_dirs,
                 });
             }

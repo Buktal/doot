@@ -62,6 +62,8 @@ async fn acp_replays_structured_events_plans_and_failures() {
     let thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: generic_acp_settings(&peer, "acp-structured", vec![]),
             instance_id: Some("acp-structured".into()),
             permission_mode: None,
@@ -200,6 +202,8 @@ async fn acp_enforces_client_permission_gate_and_workspace_realpath_boundary() {
     let ro_thread = runtime
         .create_thread(CreateThread {
             workspace: workspace.clone(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: generic_acp_settings(&peer, "acp-ro", vec![]),
             instance_id: Some("acp-ro".into()),
             permission_mode: Some(PermissionMode::ReadOnly),
@@ -226,6 +230,8 @@ async fn acp_enforces_client_permission_gate_and_workspace_realpath_boundary() {
     let auto_thread = runtime
         .create_thread(CreateThread {
             workspace: workspace.clone(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: generic_acp_settings(&peer, "acp-auto", vec![]),
             instance_id: Some("acp-auto".into()),
             permission_mode: Some(PermissionMode::AutoEdit),
@@ -317,6 +323,8 @@ async fn acp_enforces_client_permission_gate_and_workspace_realpath_boundary() {
     let full_thread = runtime
         .create_thread(CreateThread {
             workspace,
+            worktree_path: None,
+            worktree_branch: None,
             provider: generic_acp_settings(&peer, "acp-full", vec![]),
             instance_id: Some("acp-full".into()),
             permission_mode: Some(PermissionMode::FullAccess),
@@ -374,6 +382,8 @@ async fn acp_discovers_catalog_switches_config_options_and_passes_slash_commands
     let thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: settings,
             instance_id: Some("acp-catalog".into()),
             permission_mode: Some(PermissionMode::ReadOnly),
@@ -476,6 +486,8 @@ async fn acp_negotiates_image_capability_and_degrades_when_unsupported() {
     let img_thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: generic_acp_settings(&peer, "acp-img", vec!["--image-cap"]),
             instance_id: Some("acp-img".into()),
             permission_mode: Some(PermissionMode::ReadOnly),
@@ -560,6 +572,8 @@ async fn acp_negotiates_image_capability_and_degrades_when_unsupported() {
     let no_img_thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: generic_acp_settings(&peer, "acp-no-img", vec![]),
             instance_id: Some("acp-no-img".into()),
             permission_mode: Some(PermissionMode::ReadOnly),
@@ -687,6 +701,8 @@ async fn generic_acp_supports_parallel_local_instances_with_dynamic_capabilities
     let alpha_thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("acp"),
             instance_id: Some("acp-alpha".into()),
             permission_mode: Some(PermissionMode::Ask),
@@ -698,6 +714,8 @@ async fn generic_acp_supports_parallel_local_instances_with_dynamic_capabilities
     let beta_thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("acp"),
             instance_id: Some("acp-beta".into()),
             permission_mode: Some(PermissionMode::Ask),
@@ -935,6 +953,8 @@ async fn acp_wires_authenticate_method_id_and_merges_custom_models() {
     let thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: settings,
             instance_id: Some("acp-auth".into()),
             permission_mode: None,

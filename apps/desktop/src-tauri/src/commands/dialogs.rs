@@ -47,6 +47,12 @@ pub async fn shell_pick_workspace_directory(main: MainWindow) -> HostResult<Opti
     Ok(selection.and_then(file_path_to_string))
 }
 
+/// Opens a native folder dialog so the user can choose a custom managed worktree root directory.
+#[tauri::command]
+pub async fn shell_pick_worktrees_directory(main: MainWindow) -> HostResult<Option<String>> {
+    shell_pick_workspace_directory(main).await
+}
+
 /// Opens a native multi-file dialog so the user can pick one or more local files to stage as turn attachments.
 #[tauri::command]
 pub async fn shell_pick_attachments(main: MainWindow) -> HostResult<Vec<String>> {
@@ -144,6 +150,7 @@ crate::define_command_fragment!(
         shell_pick_terminal_shell,
         shell_pick_provider_executable,
         shell_pick_workspace_directory,
+        shell_pick_worktrees_directory,
         shell_pick_attachments,
     ]
 );

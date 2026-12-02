@@ -111,6 +111,8 @@ pub async fn new_thread(runtime: &AgentRuntime, workspace: &Path, provider: &str
     runtime
         .create_thread(CreateThread {
             workspace: workspace.into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new(provider),
             instance_id: None,
             permission_mode: None,
@@ -188,6 +190,8 @@ pub async fn protocol_round_trip(adapter: Arc<dyn ProviderAdapter>, executable: 
     let thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider,
             instance_id: None,
             permission_mode: Some(PermissionMode::Ask),
@@ -317,6 +321,8 @@ pub async fn crash_scenarios(adapter: Arc<dyn ProviderAdapter>, executable: &Pat
     let thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider,
             instance_id: None,
             permission_mode: Some(PermissionMode::Ask),

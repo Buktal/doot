@@ -40,6 +40,12 @@ pub(crate) const CONTRACTS_FILE: &str = "runtime.ts";
 pub struct CreateThread {
     #[ts(type = "string")]
     pub workspace: PathBuf,
+    #[serde(default)]
+    #[ts(optional = nullable, type = "string | null")]
+    pub worktree_path: Option<PathBuf>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub worktree_branch: Option<String>,
     pub provider: ProviderSettings,
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -95,6 +101,12 @@ pub struct Thread {
     pub workspace_id: Option<Uuid>,
     #[ts(type = "string")]
     pub workspace: PathBuf,
+    #[serde(default)]
+    #[ts(type = "string | null")]
+    pub worktree_path: Option<PathBuf>,
+    #[serde(default)]
+    pub worktree_branch: Option<String>,
+    pub execution_root_available: bool,
     pub provider: ProviderSettings,
     pub instance_id: String,
     pub instance_display_name: Option<String>,
@@ -115,6 +127,22 @@ pub struct Thread {
     pub created_at: i64,
     #[ts(type = "number")]
     pub updated_at: i64,
+}
+
+impl Thread {
+    /// Returns the physical execution root directory where this thread runs (either its bound
+    /// worktree execution path or its workspace main directory).
+    pub fn execution_root(&self) -> &std::path::Path {
+        if let Some(worktree) = self.worktree_path.as_deref() {
+            // Preserve monorepo subdirectory execution path stored in `self.workspace` when it already
+            // sits inside `worktree`, otherwise fall back directly to `worktree`.
+            if self.workspace.starts_with(worktree) {
+                return &self.workspace;
+            }
+            return worktree;
+        }
+        &self.workspace
+    }
 }
 
 /// Impact summary displayed before permanently deleting a local thread.
@@ -545,6 +573,12 @@ pub const MAX_UNSAVED_EXIT_BUFFERS: usize = 128;
 #[ts(export_to = CONTRACTS_FILE)]
 pub struct UnsavedFileBufferSummary {
     pub workspace_id: Uuid,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub worktree_path: Option<String>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub execution_root_key: Option<String>,
     pub workspace_name: Option<String>,
     pub relative_path: String,
     #[serde(default)]

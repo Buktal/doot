@@ -7,6 +7,7 @@ import {
   CURRENT_SETTINGS_VERSION,
   type DesktopSettings,
   type DesktopSettingsPatch,
+  MAX_PREVIOUS_WORKTREE_DIRS,
   type ProviderDriverConfig,
   type ProviderInstanceConfig,
 } from "@pamu/contracts";
@@ -125,6 +126,8 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   onboardingDismissed: false,
   terminalShell: null,
   autoCheckUpdates: true,
+  worktreesDirectory: null,
+  previousWorktreesDirectories: [],
 };
 
 // Extracts the configured executable or command path from a typed driver config block.
@@ -158,6 +161,11 @@ export function normalizePathInput(raw: string): string | null {
       ? trimmed.slice(1, -1).trim()
       : trimmed;
   return unquoted.length > 0 ? unquoted : null;
+}
+
+// Normalizes a managed worktree root path into a slash-normalized deduplication key.
+function normalizeWorktreeRootKey(path: string): string {
+  return path.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 }
 
 // Applies a DesktopSettingsPatch consistently with apps/desktop/src-tauri/src/commands/shell.rs for optimistic UI updates.
@@ -208,6 +216,39 @@ export function applySettingsPatch(
       };
     }
   }
+  let worktreesDirectory = current.worktreesDirectory;
+  let previousWorktreesDirectories = [...current.previousWorktreesDirectories];
+  if (patch.worktreesDirectory !== undefined) {
+    const nextDir =
+      patch.worktreesDirectory !== null
+        ? normalizePathInput(patch.worktreesDirectory)
+        : null;
+    const prevDir = current.worktreesDirectory;
+    const changed =
+      prevDir !== null && nextDir !== null
+        ? normalizeWorktreeRootKey(prevDir) !==
+          normalizeWorktreeRootKey(nextDir)
+        : prevDir !== nextDir;
+    if (changed && prevDir !== null) {
+      const prevKey = normalizeWorktreeRootKey(prevDir);
+      previousWorktreesDirectories = previousWorktreesDirectories.filter(
+        (entry) => normalizeWorktreeRootKey(entry) !== prevKey,
+      );
+      previousWorktreesDirectories.push(prevDir);
+    }
+    if (nextDir !== null) {
+      const nextKey = normalizeWorktreeRootKey(nextDir);
+      previousWorktreesDirectories = previousWorktreesDirectories.filter(
+        (entry) => normalizeWorktreeRootKey(entry) !== nextKey,
+      );
+    }
+    if (previousWorktreesDirectories.length > MAX_PREVIOUS_WORKTREE_DIRS) {
+      previousWorktreesDirectories = previousWorktreesDirectories.slice(
+        previousWorktreesDirectories.length - MAX_PREVIOUS_WORKTREE_DIRS,
+      );
+    }
+    worktreesDirectory = nextDir;
+  }
   return {
     ...current,
     theme: patch.theme ?? current.theme,
@@ -225,6 +266,8 @@ export function applySettingsPatch(
           : null
         : current.terminalShell,
     autoCheckUpdates: patch.autoCheckUpdates ?? current.autoCheckUpdates,
+    worktreesDirectory,
+    previousWorktreesDirectories,
     providerInstances,
   };
 }

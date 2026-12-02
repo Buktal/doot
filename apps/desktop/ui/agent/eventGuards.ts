@@ -40,6 +40,11 @@ function isNullableString(field: unknown): boolean {
   return field === null || typeof field === "string";
 }
 
+// Returns whether an optional payload field is undefined, null, or a string.
+function isOptionalNullableString(field: unknown): boolean {
+  return field === undefined || field === null || typeof field === "string";
+}
+
 // Validates a WorkspaceDirectoriesChangedEvent payload delivered across the Tauri host event seam.
 export function isWorkspaceDirectoriesChangedEvent(
   value: unknown,
@@ -48,6 +53,8 @@ export function isWorkspaceDirectoriesChangedEvent(
   return (
     payload !== null &&
     typeof payload.workspaceId === "string" &&
+    isNullableString(payload.worktreePath) &&
+    typeof payload.executionRootKey === "string" &&
     Array.isArray(payload.relativeDirs) &&
     payload.relativeDirs.every((entry) => typeof entry === "string")
   );
@@ -59,6 +66,8 @@ export function isGitChangedEvent(value: unknown): value is GitChangedEvent {
   return (
     payload !== null &&
     typeof payload.workspaceId === "string" &&
+    isNullableString(payload.worktreePath) &&
+    typeof payload.executionRootKey === "string" &&
     typeof payload.repoRoot === "string" &&
     isNullableString(payload.currentBranch) &&
     typeof payload.detachedHead === "boolean" &&
@@ -248,6 +257,8 @@ function isUnsavedFileBufferSummary(
   return (
     item !== null &&
     typeof item.workspaceId === "string" &&
+    isOptionalNullableString(item.worktreePath) &&
+    isOptionalNullableString(item.executionRootKey) &&
     isNullableString(item.workspaceName) &&
     typeof item.relativePath === "string" &&
     typeof item.hasConflict === "boolean" &&

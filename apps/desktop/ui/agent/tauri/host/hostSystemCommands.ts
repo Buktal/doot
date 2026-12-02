@@ -40,18 +40,20 @@ export function createHostSystemCommands(
     openExternalUrl: async (url) => {
       await invoke("shell_open_external_url", { url });
     },
-    // Opens a workspace file or directory with the OS default application after enforcing the workspace path boundary.
+    // Opens a file or directory inside a validated execution root with the OS default application.
     openWorkspacePath: async (params) => {
       await invoke("shell_open_workspace_path", {
         workspaceId: params.workspaceId,
         relativePath: params.relativePath,
+        worktreePath: params.worktreePath ?? null,
       });
     },
-    // Reveals a workspace file or directory in the OS file manager after enforcing the workspace path boundary.
+    // Reveals a file or directory inside a validated execution root in the OS file manager.
     revealWorkspacePath: async (params) => {
       await invoke("shell_reveal_workspace_path", {
         workspaceId: params.workspaceId,
         relativePath: params.relativePath,
+        worktreePath: params.worktreePath ?? null,
       });
     },
     // Fetches application version, host OS platform, and writable log directory.

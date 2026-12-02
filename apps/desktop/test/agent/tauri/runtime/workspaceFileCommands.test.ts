@@ -34,11 +34,20 @@ describe("createWorkspaceFileCommands", () => {
       query: "app",
     });
     await commands.listWorkspaceDirectory({ workspaceId: "ws-1" });
+    await commands.listWorkspaceDirectory({
+      workspaceId: "ws-1",
+      worktreePath: "/wt/a1b2c3d4/pamu",
+      relativeDir: "src",
+    });
 
     expect(fake.invokes).toEqual([
       {
         command: "agent_watch_workspace_directories",
-        args: { workspaceId: "ws-1", relativeDirs: ["", "src/ui"] },
+        args: {
+          workspaceId: "ws-1",
+          worktreePath: null,
+          relativeDirs: ["", "src/ui"],
+        },
       },
       {
         command: "agent_write_workspace_file",
@@ -59,6 +68,8 @@ describe("createWorkspaceFileCommands", () => {
         command: "agent_search_workspace_files",
         args: {
           workspacePath: "/repo/pamu",
+          workspaceId: null,
+          worktreePath: null,
           query: "app",
           forceRescan: false,
           limit: null,
@@ -66,7 +77,15 @@ describe("createWorkspaceFileCommands", () => {
       },
       {
         command: "agent_list_workspace_directory",
-        args: { workspaceId: "ws-1", relativeDir: null },
+        args: { workspaceId: "ws-1", worktreePath: null, relativeDir: null },
+      },
+      {
+        command: "agent_list_workspace_directory",
+        args: {
+          workspaceId: "ws-1",
+          worktreePath: "/wt/a1b2c3d4/pamu",
+          relativeDir: "src",
+        },
       },
     ]);
   });
@@ -86,12 +105,29 @@ describe("createWorkspaceFileCommands", () => {
       workspaceId: "ws-1",
       relativeDirs: [42],
     });
+    fake.emit(WORKSPACE_DIRS_CHANGED_EVENT, {
+      workspaceId: "ws-1",
+      worktreePath: null,
+      relativeDirs: ["src"],
+    });
     expect(workspaceEvents).toEqual([]);
 
-    // Valid payloads matching Rust contracts are forwarded verbatim.
-    const validWorkspace = { workspaceId: "ws-1", relativeDirs: ["src"] };
+    // Valid payloads matching Rust contracts are forwarded verbatim (main and worktree execution roots).
+    const validWorkspace = {
+      workspaceId: "ws-1",
+      worktreePath: null,
+      executionRootKey: "/repo/pamu",
+      relativeDirs: ["src"],
+    };
+    const validWorktreeWorkspace = {
+      workspaceId: "ws-1",
+      worktreePath: "/wt/a1b2c3d4/pamu",
+      executionRootKey: "/wt/a1b2c3d4/pamu",
+      relativeDirs: ["src"],
+    };
     fake.emit(WORKSPACE_DIRS_CHANGED_EVENT, validWorkspace);
-    expect(workspaceEvents).toEqual([validWorkspace]);
+    fake.emit(WORKSPACE_DIRS_CHANGED_EVENT, validWorktreeWorkspace);
+    expect(workspaceEvents).toEqual([validWorkspace, validWorktreeWorkspace]);
 
     unlistenWorkspace();
     expect(fake.listenerCount(WORKSPACE_DIRS_CHANGED_EVENT)).toBe(0);

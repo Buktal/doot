@@ -445,6 +445,7 @@ async fn mixed_staged_and_unstaged_commits_preserve_unselected_work() {
         .git
         .commit(GitCommitRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             message: "   ".into(),
             include_unstaged: false,
             paths: None,
@@ -461,6 +462,7 @@ async fn mixed_staged_and_unstaged_commits_preserve_unselected_work() {
         .git
         .commit(GitCommitRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             message: "commit staged a only".into(),
             include_unstaged: false,
             paths: Some(vec!["a.txt".into()]),
@@ -495,6 +497,7 @@ async fn mixed_staged_and_unstaged_commits_preserve_unselected_work() {
         .git
         .commit(GitCommitRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             message: "commit remaining staged b".into(),
             include_unstaged: false,
             paths: None,
@@ -511,6 +514,7 @@ async fn mixed_staged_and_unstaged_commits_preserve_unselected_work() {
         .git
         .commit(GitCommitRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             message: "commit unstaged c".into(),
             include_unstaged: true,
             paths: Some(vec!["c.txt".into()]),
@@ -718,6 +722,8 @@ async fn active_agent_write_lease_blocks_git_writes_while_allowing_reads() {
         .runtime
         .create_thread(CreateThread {
             workspace: repo_dir.path().to_path_buf(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("git-lease-fixture"),
             instance_id: None,
             permission_mode: Some(PermissionMode::AutoEdit),
@@ -779,6 +785,7 @@ async fn active_agent_write_lease_blocks_git_writes_while_allowing_reads() {
             .git
             .commit(GitCommitRequest {
                 workspace_id: ws.id,
+                worktree_path: None,
                 message: "blocked".into(),
                 include_unstaged: true,
                 paths: None,
@@ -987,6 +994,7 @@ async fn staged_rename_commits_cleanly_in_staged_only_subset() {
         .git
         .commit(GitCommitRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             message: "commit staged rename only".into(),
             include_unstaged: false,
             paths: Some(vec!["new.txt".into()]),
@@ -1073,6 +1081,8 @@ async fn active_agent_write_lease_blocks_git_writes_across_sibling_repo_workspac
         .runtime
         .create_thread(CreateThread {
             workspace: app_dir.clone(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("git-lease-fixture"),
             instance_id: None,
             permission_mode: Some(PermissionMode::AutoEdit),

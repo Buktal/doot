@@ -86,7 +86,15 @@ pub use turn::{
     STREAM_CHECKPOINT_INTERVAL, StreamingConfig, truncate_utf8_head_str as truncate_utf8_head,
 };
 pub use workspace::roots as workspace_roots;
-pub use workspace::{InMemoryWorkspaceRoots, WorkspaceRootResolver, WorkspaceRoots};
+pub use workspace::{
+    DEFAULT_WORKTREES_DIR_NAME, ExecutionRoot, InMemoryWorkspaceRoots,
+    MAX_MANAGED_WORKTREES_GLOBAL, MAX_MANAGED_WORKTREES_PER_WORKSPACE, MAX_PREVIOUS_WORKTREE_DIRS,
+    MAX_WORKTREE_DIRECTORY_CHARS, ManagedWorktreeRootsProvider, ResolvedExecutionRoot,
+    StaticManagedWorktreeRoots, VerifiedLinkedWorktree, WORKTREE_CREATE_TIMEOUT_SECS,
+    WorkspaceRootResolver, WorkspaceRoots, default_worktrees_directory, is_managed_worktree_layout,
+    is_valid_worktrees_directory, managed_worktree_roots_union,
+    normalize_and_validate_worktrees_directory, verify_linked_git_worktree,
+};
 pub use workspace_files::{
     MAX_WATCHED_DIRS, WORKSPACE_DIR_MAX_ENTRIES, WORKSPACE_EDIT_MAX_BYTES,
     WORKSPACE_INDEX_MAX_CACHED_WORKSPACES, WORKSPACE_INDEX_MAX_ENTRIES, WORKSPACE_INDEX_TTL,

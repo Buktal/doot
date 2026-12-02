@@ -569,6 +569,8 @@ async fn signed_loopback_update_completes_and_enforces_safe_exit_barrier() {
         pending_interactions: Vec::new(),
         unsaved_files: vec![UnsavedFileBufferSummary {
             workspace_id: Uuid::new_v4(),
+            worktree_path: None,
+            execution_root_key: None,
             workspace_name: Some("Pamu".into()),
             relative_path: "src/lib.rs".into(),
             has_conflict: false,

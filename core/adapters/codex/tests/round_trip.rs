@@ -38,6 +38,8 @@ async fn codex_replays_structured_events_plans_and_failures() {
     let thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings {
                 provider: "codex".into(),
                 executable_path: Some(peer),
@@ -198,6 +200,8 @@ async fn codex_applies_per_turn_permission_policies_and_invalidates_cache_on_swi
     let thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings {
                 provider: "codex".into(),
                 executable_path: Some(peer),
@@ -299,6 +303,8 @@ async fn codex_discovers_paginated_models_and_passes_model_effort_per_turn() {
     let thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: settings,
             instance_id: None,
             permission_mode: Some(PermissionMode::ReadOnly),
@@ -348,6 +354,8 @@ async fn codex_delivers_data_url_images_and_degrades_non_images_to_paths() {
     let thread = runtime
         .create_thread(CreateThread {
             workspace: folder.path().into(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings {
                 provider: "codex".into(),
                 executable_path: Some(peer),

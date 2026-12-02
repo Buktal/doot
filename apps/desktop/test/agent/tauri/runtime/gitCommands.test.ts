@@ -41,6 +41,7 @@ describe("createGitCommands", () => {
         command: "agent_git_create_branch",
         args: {
           workspaceId: "ws-1",
+          worktreePath: null,
           branchName: "feat/demo",
           startPoint: null,
         },
@@ -48,7 +49,7 @@ describe("createGitCommands", () => {
     ]);
   });
 
-  test("sends exact command names and expanded payloads for the diff command", async () => {
+  test("sends exact command names and expanded payloads for diff and worktree-scoped git commands", async () => {
     const fake = createFakeTauriBridge();
     const commands = createGitCommands(fake.bridge);
     const scope: GitDiffScope = "staged";
@@ -58,11 +59,39 @@ describe("createGitCommands", () => {
       path: "src/app.ts",
       scope,
     });
+    await commands.getGitDiff({
+      workspaceId: "ws-1",
+      worktreePath: "/wt/a1b2c3d4/pamu",
+      path: "src/app.ts",
+      scope,
+    });
+    await commands.watchWorkspaceGit("ws-1", "/wt/a1b2c3d4/pamu");
 
     expect(fake.invokes).toEqual([
       {
         command: "agent_git_diff",
-        args: { workspaceId: "ws-1", path: "src/app.ts", scope: "staged" },
+        args: {
+          workspaceId: "ws-1",
+          worktreePath: null,
+          path: "src/app.ts",
+          scope: "staged",
+        },
+      },
+      {
+        command: "agent_git_diff",
+        args: {
+          workspaceId: "ws-1",
+          worktreePath: "/wt/a1b2c3d4/pamu",
+          path: "src/app.ts",
+          scope: "staged",
+        },
+      },
+      {
+        command: "agent_git_watch_workspace",
+        args: {
+          workspaceId: "ws-1",
+          worktreePath: "/wt/a1b2c3d4/pamu",
+        },
       },
     ]);
   });
@@ -77,18 +106,39 @@ describe("createGitCommands", () => {
 
     // Malformed payloads are ignored safely without invoking callbacks.
     fake.emit(GIT_CHANGED_EVENT, { workspaceId: "ws-1", revision: "bad" });
+    fake.emit(GIT_CHANGED_EVENT, {
+      workspaceId: "ws-1",
+      worktreePath: 123,
+      executionRootKey: "/repo/pamu",
+      repoRoot: "/repo/pamu",
+      currentBranch: "main",
+      detachedHead: false,
+      revision: 1,
+    });
     expect(gitEvents).toEqual([]);
 
-    // Valid payloads matching Rust contracts are forwarded verbatim.
+    // Valid payloads matching Rust contracts are forwarded verbatim (main and worktree execution roots).
     const validGit = {
       workspaceId: "ws-1",
+      worktreePath: null,
+      executionRootKey: "/repo/pamu",
       repoRoot: "/repo/pamu",
       currentBranch: "main",
       detachedHead: false,
       revision: 3,
     };
+    const validWorktreeGit = {
+      workspaceId: "ws-1",
+      worktreePath: "/wt/a1b2c3d4/pamu",
+      executionRootKey: "/wt/a1b2c3d4/pamu",
+      repoRoot: "/wt/a1b2c3d4/pamu",
+      currentBranch: "pamu/a1b2c3d4",
+      detachedHead: false,
+      revision: 4,
+    };
     fake.emit(GIT_CHANGED_EVENT, validGit);
-    expect(gitEvents).toEqual([validGit]);
+    fake.emit(GIT_CHANGED_EVENT, validWorktreeGit);
+    expect(gitEvents).toEqual([validGit, validWorktreeGit]);
 
     unlistenGit();
     expect(fake.listenerCount(GIT_CHANGED_EVENT)).toBe(0);

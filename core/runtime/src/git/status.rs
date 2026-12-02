@@ -83,6 +83,8 @@ pub(crate) fn collect_status_for_resolved(
 
     Ok(GitStatusSnapshot {
         workspace_id,
+        worktree_path: None,
+        execution_root_key: repo.repo_lock_key.clone(),
         summary,
         unstaged,
         staged,

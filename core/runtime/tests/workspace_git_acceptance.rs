@@ -895,6 +895,7 @@ async fn mixed_staged_and_unstaged_commit_scopes_keep_unselected_changes_untouch
         .git
         .commit(GitCommitRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             message: "feat: staged subset a".into(),
             include_unstaged: false,
             paths: Some(vec!["a.txt".into()]),
@@ -930,6 +931,7 @@ async fn mixed_staged_and_unstaged_commit_scopes_keep_unselected_changes_untouch
         .git
         .commit(GitCommitRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             message: "feat: staged full b".into(),
             include_unstaged: false,
             paths: None,
@@ -946,6 +948,7 @@ async fn mixed_staged_and_unstaged_commit_scopes_keep_unselected_changes_untouch
         .git
         .commit(GitCommitRequest {
             workspace_id: ws.id,
+            worktree_path: None,
             message: "feat: include unstaged c and d".into(),
             include_unstaged: true,
             paths: Some(vec!["c.txt".into(), "d.txt".into()]),
@@ -1057,6 +1060,8 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
         .runtime
         .create_thread(CreateThread {
             workspace: repo_dir.path().to_path_buf(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("step14-lease-fixture"),
             instance_id: None,
             permission_mode: Some(PermissionMode::AutoEdit),
@@ -1138,6 +1143,7 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
             .git
             .commit(GitCommitRequest {
                 workspace_id: ws.id,
+                worktree_path: None,
                 message: "blocked".into(),
                 include_unstaged: true,
                 paths: None,

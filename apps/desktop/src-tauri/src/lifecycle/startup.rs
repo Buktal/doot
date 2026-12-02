@@ -17,8 +17,8 @@ use pamu_agent_runtime::host_contracts::{
     GIT_CHANGED_EVENT, STORAGE_QUOTA_EVENT, WORKSPACE_DIRS_CHANGED_EVENT,
 };
 use pamu_agent_runtime::{
-    AgentRuntime, CommandFailureCode, GitService, RuntimeServices, WorkspaceFilesService,
-    diagnostics,
+    AgentRuntime, CommandFailureCode, GitService, ManagedWorktreeRootsProvider, RuntimeServices,
+    WorkspaceFilesService, default_worktrees_directory, diagnostics,
 };
 use tauri::{AppHandle, Emitter, Manager, RunEvent, path::BaseDirectory};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -175,6 +175,23 @@ fn open_storage(app: &AppHandle, run_id: Uuid) -> Result<OpenedStorage, &'static
     Ok((settings, secrets, resolver, services))
 }
 
+/// Dynamic `ManagedWorktreeRootsProvider` backed by the desktop host's live `SettingsStore`.
+/// Falls back to `<data_dir>/worktrees` until settings commit completes during startup.
+struct DesktopManagedWorktreeRootsProvider {
+    data_dir: std::path::PathBuf,
+    settings: Arc<OnceLock<Arc<SettingsStore>>>,
+}
+
+impl ManagedWorktreeRootsProvider for DesktopManagedWorktreeRootsProvider {
+    /// Returns the live deduplicated managed worktree roots (`[default, active?, ...previous]`).
+    fn managed_worktree_roots(&self) -> Vec<std::path::PathBuf> {
+        if let Some(store) = self.settings.get() {
+            return store.managed_worktree_roots();
+        }
+        vec![default_worktrees_directory(&self.data_dir)]
+    }
+}
+
 /// Inspects settings read-only, opens SQLite with a deferred instance resolver, and commits settings
 /// only after both version gates pass so higher-version files are never modified on disk.
 pub(super) fn open_storage_at(
@@ -196,6 +213,12 @@ pub(super) fn open_storage_at(
         resolver.clone(),
     )
     .map_err(|error| error.summary())?;
+    services
+        .runtime
+        .set_worktree_roots_provider(Arc::new(DesktopManagedWorktreeRootsProvider {
+            data_dir: data.to_path_buf(),
+            settings: settings_slot.clone(),
+        }));
     let settings = Arc::new(pending_settings.commit().map_err(|error| error.summary())?);
     let _ = settings_slot.set(settings.clone());
     Ok((settings, secrets, resolver, services))

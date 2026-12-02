@@ -208,6 +208,8 @@ async fn create_thread_with_mode(
     runtime
         .create_thread(CreateThread {
             workspace: workspace.to_path_buf(),
+            worktree_path: None,
+            worktree_branch: None,
             provider: ProviderSettings::new("lease-fixture"),
             instance_id: None,
             permission_mode: Some(permission_mode),
@@ -773,6 +775,7 @@ async fn write_workspace_file_is_not_blocked_by_active_agent_write_lease() {
             .workspace_files
             .write_file(WriteWorkspaceFileRequest {
                 workspace_id: ws.id,
+                worktree_path: None,
                 relative_path: "notes.txt".into(),
                 content: "saved during active agent turn\n".into(),
                 expected_revision: Some(initial_rev),

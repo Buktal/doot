@@ -22,7 +22,8 @@ pub use installer::{
 };
 pub use settings::{
     CURRENT_SETTINGS_VERSION, DesktopSettings, DesktopSettingsPatch, LanguagePreference,
-    ProviderDefaultsPatch, ProviderPathPatch, ThemePreference, WindowState,
+    ManagedWorktreeRootsInfo, ProviderDefaultsPatch, ProviderPathPatch, ThemePreference,
+    WindowState,
 };
 pub use shell::{HostInfo, HostPlatform, MenuAction, ProviderAuthChangedEvent, UiFailure};
 pub use updater::{

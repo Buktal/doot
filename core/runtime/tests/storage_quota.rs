@@ -21,6 +21,8 @@ use uuid::Uuid;
 fn create_thread_input(workspace: PathBuf, provider: &str) -> CreateThread {
     CreateThread {
         workspace,
+        worktree_path: None,
+        worktree_branch: None,
         provider: ProviderSettings::new(provider),
         instance_id: None,
         permission_mode: None,
