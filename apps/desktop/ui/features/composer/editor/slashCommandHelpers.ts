@@ -4,7 +4,7 @@
  * Guarantees local UI commands (`/model`, `/mode`) never shadow provider-native commands.
  */
 import type { SlashCommandInfo, SlashCommandSource } from "@pamu/contracts";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 import type {
   ActiveComposerTokenSnapshot,
   ActiveComposerTrigger,

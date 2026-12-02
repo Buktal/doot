@@ -5,8 +5,11 @@
  */
 import type { DesktopUpdatePackagingKind, HostPlatform } from "@pamu/contracts";
 import { openExternalUrl } from "@/agent/shell";
+import {
+  type BugReportArea,
+  buildBugReportUrl,
+} from "@/features/shell/feedbackLinks";
 import { useUpdaterStore } from "@/features/updater/updaterStore";
-import { type BugReportArea, buildBugReportUrl } from "@/lib/feedbackLinks";
 import { useSettingsStore } from "@/state";
 
 export interface BugReportActionOptions {

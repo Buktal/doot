@@ -34,7 +34,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 import { isModEnterSubmit } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/state";

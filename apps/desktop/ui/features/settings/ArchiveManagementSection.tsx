@@ -56,7 +56,7 @@ import {
   deleteWorkspaceThread,
   restoreWorkspaceThread,
 } from "@/features/workspaces/workspaceCommands";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 import { useNavigationStore } from "@/state";
 import { ArchiveGroupCard } from "./ArchiveGroupCard";
 import {

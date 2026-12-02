@@ -1,8 +1,8 @@
 /**
  * Bilingual copy for first-run onboarding, Provider setup, authentication, and multi-instance management.
- * Owned alongside `features/providers` and assembled by `lib/i18n.ts`.
+ * Owned alongside `features/providers` and assembled by `i18n/index.ts`.
  */
-import { defineLocaleBundle } from "@/lib/i18nBundle";
+import { defineLocaleBundle } from "@/i18n/bundle";
 
 export const providersLocale = defineLocaleBundle({
   "zh-CN": {

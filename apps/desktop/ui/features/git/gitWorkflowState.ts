@@ -7,7 +7,7 @@ import type {
   GitCommitRequest,
   GitCommitResult,
 } from "@pamu/contracts";
-import type { TranslationKey, TranslationParams } from "@/lib/i18n";
+import type { TranslationKey, TranslationParams } from "@/i18n";
 import type {
   CommitSubmitBlockReason,
   GitSwitchAssistContext,

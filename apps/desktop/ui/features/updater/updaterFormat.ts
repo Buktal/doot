@@ -10,9 +10,9 @@ import {
   type DesktopUpdateState,
   type DesktopUpdateStatus,
 } from "@pamu/contracts";
+import type { SimpleTranslateFn, TranslationKey } from "@/i18n";
 import { classifyExternalUrl } from "@/lib/externalUrl";
 import { formatByteSize } from "@/lib/format";
-import type { SimpleTranslateFn, TranslationKey } from "@/lib/i18n";
 
 // Returns whether the restrained titlebar update pill should be rendered for the given status.
 export function shouldShowTitleBarUpdatePill(

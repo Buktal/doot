@@ -1,8 +1,8 @@
 /**
  * Bilingual copy for the workspace side pane, file tree, preview, and CodeMirror file editor.
- * Owned alongside `features/workspace-pane` and assembled by `lib/i18n.ts`.
+ * Owned alongside `features/workspace-pane` and assembled by `i18n/index.ts`.
  */
-import { defineLocaleBundle } from "@/lib/i18nBundle";
+import { defineLocaleBundle } from "@/i18n/bundle";
 
 export const workspacePaneLocale = defineLocaleBundle({
   "zh-CN": {

@@ -75,10 +75,7 @@ function checkCssFile(file) {
 }
 
 for (const file of walkFiles(UI_ROOT)) {
-  if (
-    file.endsWith(".tsx") ||
-    (file.endsWith(".ts") && !file.endsWith(".test.ts"))
-  ) {
+  if (file.endsWith(".tsx") || file.endsWith(".ts")) {
     checkScriptFile(file);
   } else if (file.endsWith(".css")) {
     checkCssFile(file);

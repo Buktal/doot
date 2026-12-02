@@ -7,7 +7,7 @@
 
 import type { HostPlatform } from "@pamu/contracts";
 import { useEffect, useRef } from "react";
-import type { TranslationKey } from "./i18n";
+import type { TranslationKey } from "@/i18n";
 
 export type ShortcutScope = "global" | "thread" | "composer" | "editor";
 

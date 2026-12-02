@@ -17,7 +17,7 @@ import {
 } from "@/features/shell/continuationBarrier";
 import { ExitPendingWorkSummary } from "@/features/shell/ExitPendingWorkSummary";
 import { useLifecycleStore } from "@/features/shell/lifecycleStore";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 
 export interface ExitConfirmDialogBodyProps {
   exitPrompt: RuntimeExitSummary | null;

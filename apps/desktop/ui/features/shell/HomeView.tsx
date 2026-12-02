@@ -38,7 +38,7 @@ import {
   openWorkspaceWithPicker,
   relocateWorkspaceWithPicker,
 } from "@/features/workspaces/workspaceCommands";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 import { useNavigationStore, useSettingsStore } from "@/state";
 import { HomeHeaderControls } from "./HomeHeaderControls";
 import { HomeProviderSwitcher } from "./HomeProviderSwitcher";

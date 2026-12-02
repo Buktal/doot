@@ -1,8 +1,8 @@
 /**
  * Bilingual copy for thread timeline views, turn items, interactions, and restart recovery.
- * Owned alongside `features/threads` and assembled by `lib/i18n.ts`.
+ * Owned alongside `features/threads` and assembled by `i18n/index.ts`.
  */
-import { defineLocaleBundle } from "@/lib/i18nBundle";
+import { defineLocaleBundle } from "@/i18n/bundle";
 
 export const threadsLocale = defineLocaleBundle({
   "zh-CN": {

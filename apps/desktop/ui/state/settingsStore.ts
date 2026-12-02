@@ -28,7 +28,7 @@ import {
   updateDesktopSettings,
   updateProviderInstance as updateHostProviderInstance,
 } from "@/agent/shell";
-import { applyLanguagePreference } from "@/lib/i18n";
+import { applyLanguagePreference } from "@/i18n";
 import { applyThemePreference, watchSystemTheme } from "@/lib/theme";
 import { useNavigationStore } from "./navigationStore";
 import { useNoticeStore } from "./noticeStore";

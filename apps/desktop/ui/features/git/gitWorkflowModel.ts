@@ -12,7 +12,7 @@ import type {
   GitStatusSnapshot,
   GitStatusSummary,
 } from "@pamu/contracts";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 
 export interface ResolvedGitBranchLabel {
   label: string;

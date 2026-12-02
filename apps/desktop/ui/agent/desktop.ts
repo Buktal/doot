@@ -2,7 +2,7 @@
  * Single desktop backend entry for `ui/agent/`.
  * Binds the one production Tauri desktop adapter instance once and exposes it through a live
  * delegating object, so every entry module destructures its commands from this same binding while
- * automated tests install scoped per-test overrides through `./testing`.
+ * automated tests install scoped per-test overrides through `test/support/transportHarness.ts`.
  */
 import { isDesktopHost } from "./tauri/bridge";
 import { tauriDesktopAdapter } from "./tauri/desktopAdapter";

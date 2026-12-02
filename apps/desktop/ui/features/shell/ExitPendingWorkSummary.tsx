@@ -15,7 +15,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { Separator } from "@/components/ui/separator";
 import { UnsavedFileList } from "@/features/workspace-pane/files/UnsavedFileList";
 import { providerDisplayLabel } from "@/features/workspaces/workspaceUtils";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 
 // Maps active turn statuses to localized exit-confirmation badge keys.
 function exitTurnStatusKey(status: TurnStatus): TranslationKey {

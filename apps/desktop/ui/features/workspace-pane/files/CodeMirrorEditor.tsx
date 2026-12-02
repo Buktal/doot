@@ -20,7 +20,7 @@ import type { HostPlatform, WorkspaceLineEnding } from "@pamu/contracts";
 import { basicSetup, EditorView } from "codemirror";
 import { type MutableRefObject, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { SimpleTranslateFn } from "@/lib/i18n";
+import type { SimpleTranslateFn } from "@/i18n";
 import { type ResolvedThemeMode, useResolvedThemeMode } from "@/lib/theme";
 import {
   getCodeMirrorBuffer,

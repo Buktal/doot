@@ -22,8 +22,8 @@ import {
   InputGroupAddon,
   InputGroupButton,
 } from "@/components/FormField";
+import { WorkspaceFileIcon } from "@/components/file-icon";
 import { Spinner } from "@/components/ui/spinner";
-import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 

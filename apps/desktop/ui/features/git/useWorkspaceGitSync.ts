@@ -13,8 +13,8 @@ import { WORKSPACES_QUERY_KEY } from "@/features/workspaces/useWorkspaces";
 import {
   createWorkspaceExternalChangeSubscription,
   type WorkspaceExternalSignalSources,
-} from "@/lib/workspaceExternalChange";
-import type { GitFileStatusKind } from "@/lib/workspacePath";
+} from "@/features/workspaces/workspaceExternalChange";
+import type { GitFileStatusKind } from "@/features/workspaces/workspacePath";
 import { projectGitStatusByPath } from "./gitModel";
 import {
   useWorkspaceGitStore,

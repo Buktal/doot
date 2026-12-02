@@ -6,8 +6,8 @@
 import { AlertCircle, AlertTriangle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ClosableTabItem, ClosableTabs } from "@/components/ClosableTabs";
-import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
-import { extractPathBasename } from "@/lib/workspacePath";
+import { WorkspaceFileIcon } from "@/components/file-icon";
+import { extractPathBasename } from "@/features/workspaces/workspacePath";
 import type { WorkspaceFileTabState } from "./fileEditorModel";
 
 export interface WorkspaceFileTabBarProps {

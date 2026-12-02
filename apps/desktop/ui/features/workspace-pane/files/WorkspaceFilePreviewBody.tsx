@@ -16,10 +16,10 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/Button";
 import { CodeView } from "@/components/code-view";
 import { EmptyState } from "@/components/EmptyState";
-import { MarkdownContent } from "@/components/markdown/MarkdownContent";
+import { WorkspaceFileIcon } from "@/components/file-icon";
+import { MarkdownContent } from "@/components/markdown";
 import { StatusAlert } from "@/components/StatusAlert";
 import { Spinner } from "@/components/ui/spinner";
-import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import type { FileTabPathChangeState } from "./fileEditorModel";
 import {
   type ClassifiedFilePreview,

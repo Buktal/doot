@@ -18,7 +18,7 @@ import { useTranslation } from "react-i18next";
 import { openExternalUrl } from "@/agent/shell";
 import { BrandBadge } from "@/components/BrandMark";
 import { Button } from "@/components/Button";
-import { MarkdownContent } from "@/components/markdown/MarkdownContent";
+import { MarkdownContent } from "@/components/markdown";
 import {
   AppDialogContent,
   AppDialogDescription,

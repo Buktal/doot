@@ -28,7 +28,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { useModalScope } from "@/state";

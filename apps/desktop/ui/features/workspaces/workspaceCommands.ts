@@ -39,7 +39,7 @@ import {
   type UnsavedGuardStoreState,
   useUnsavedGuardStore,
 } from "@/features/workspace-pane/files/unsavedGuardStore";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 import { appQueryClient } from "@/lib/queryClient";
 import {
   useDraftStore,

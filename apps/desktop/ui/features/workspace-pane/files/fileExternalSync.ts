@@ -14,7 +14,7 @@ import {
   onWorkspaceDirectoriesChanged,
   watchWorkspaceDirectories,
 } from "@/agent/client";
-import { createWorkspaceExternalChangeSubscription } from "@/lib/workspaceExternalChange";
+import { createWorkspaceExternalChangeSubscription } from "@/features/workspaces/workspaceExternalChange";
 import type { WorkspaceFileEditorStoreState } from "./fileEditorModel";
 import { useWorkspaceFileEditorStore } from "./fileEditorStore";
 import {

@@ -9,7 +9,7 @@ import {
   classifyExitContinuationMode,
   type ExitContinuationMode,
 } from "@/features/shell/continuationBarrier";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 import {
   formatDownloadProgressSummary,
   isUpdateDialogLocked,

@@ -3,7 +3,7 @@
  * Uses exclusively semantic color tokens defined in `apps/desktop/ui/App.css`.
  */
 import type { DesktopSettings, PermissionMode } from "@pamu/contracts";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 
 export interface PermissionModeSpec {
   id: PermissionMode;

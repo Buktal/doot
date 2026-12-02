@@ -16,7 +16,7 @@ import {
   useWorkspaceFileEditorStore,
   type WorkspaceFileEditorStoreState,
 } from "@/features/workspace-pane/files/fileEditorStore";
-import i18n, { type TranslationKey, type TranslationParams } from "@/lib/i18n";
+import i18n, { type TranslationKey, type TranslationParams } from "@/i18n";
 import { useLayoutStore, useNavigationStore, useNoticeStore } from "@/state";
 
 export type FailedSaveOutcome = Exclude<

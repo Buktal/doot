@@ -33,11 +33,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { openBugReport } from "@/features/shell/bugReportAction";
-import { useUpdaterStore } from "@/features/updater";
 import {
   PAMU_DISCUSSIONS_IDEAS_URL,
   PAMU_INSTALL_GUIDE_URL,
-} from "@/lib/feedbackLinks";
+} from "@/features/shell/feedbackLinks";
+import { useUpdaterStore } from "@/features/updater";
 import { useDialogStore, useNavigationStore, useSettingsStore } from "@/state";
 
 export type HelpMenuUpdateAction =

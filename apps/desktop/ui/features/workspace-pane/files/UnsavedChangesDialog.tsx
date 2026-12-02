@@ -9,8 +9,8 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/Button";
 import { ConfirmDialog, ConfirmDialogBody } from "@/components/ConfirmDialog";
 import { Spinner } from "@/components/ui/spinner";
-import type { TranslationKey, TranslationParams } from "@/lib/i18n";
-import { extractPathBasename } from "@/lib/workspacePath";
+import { extractPathBasename } from "@/features/workspaces/workspacePath";
+import type { TranslationKey, TranslationParams } from "@/i18n";
 import { UnsavedFileList } from "./UnsavedFileList";
 import {
   type UnsavedGuardPrompt,

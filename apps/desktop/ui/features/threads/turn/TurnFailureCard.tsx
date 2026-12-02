@@ -26,7 +26,7 @@ import { StatusAlert } from "@/components/StatusAlert";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Dialog, DialogHeader } from "@/components/ui/dialog";
 import { openBugReport } from "@/features/shell/bugReportAction";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 import { useCopyFeedback } from "@/lib/useCopyFeedback";
 import { cn } from "@/lib/utils";
 import { useModalScope } from "@/state";

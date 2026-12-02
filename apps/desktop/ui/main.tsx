@@ -6,7 +6,7 @@ import App from "./App";
 import { isDesktopHost } from "./agent/desktop";
 import { reportUiFailure, watchUiFailures } from "./agent/startup";
 import { DesktopHostRequiredNotice } from "./features/shell/DesktopHostRequiredNotice";
-import "./lib/i18n";
+import "./i18n";
 import { appQueryClient } from "./lib/queryClient";
 // Local variable fonts for UI body, monospace code, and brand wordmark; Chinese falls back to system fonts.
 import "@fontsource-variable/inter";

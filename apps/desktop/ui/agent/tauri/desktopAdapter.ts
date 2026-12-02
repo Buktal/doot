@@ -4,10 +4,9 @@
  * UI binds exactly one adapter instance while each command family still evolves in its own module.
  */
 import type { DesktopTransport } from "../transport";
-import { createAgentCommands } from "./agentCommands";
 import { defaultTauriBridge, type TauriBridge } from "./bridge";
-import { createShellCommands } from "./shellCommands";
-import type { TerminalAckTimerDriver } from "./terminalAckBatcher";
+import { createShellCommands } from "./host";
+import { createAgentCommands, type TerminalAckTimerDriver } from "./runtime";
 
 /** Optional configuration for `createTauriDesktopAdapter` (deterministic ack timers in tests). */
 export interface TauriDesktopAdapterOptions {

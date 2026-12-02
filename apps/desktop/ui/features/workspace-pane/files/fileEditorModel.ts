@@ -14,7 +14,7 @@ import {
   type WriteWorkspaceFileRequest,
 } from "@pamu/contracts";
 import { hasCommandFailureCode } from "@/agent/errors";
-import type { TranslationKey, TranslationParams } from "@/lib/i18n";
+import type { TranslationKey, TranslationParams } from "@/i18n";
 import { formatCommandFailureParts, utf8ByteLength } from "@/lib/utils";
 import {
   classifyWorkspaceFilePreview,

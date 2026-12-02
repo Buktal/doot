@@ -14,7 +14,7 @@ import {
   type ProviderSettings,
 } from "@pamu/contracts";
 import { getInstanceExecutablePath } from "@/agent/shell";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 
 export { MAX_PROVIDER_INSTANCES };
 

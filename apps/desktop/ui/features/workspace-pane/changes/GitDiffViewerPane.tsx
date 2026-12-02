@@ -22,9 +22,9 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/Button";
 import { CodeView } from "@/components/code-view";
 import { EmptyState } from "@/components/EmptyState";
+import { WorkspaceFileIcon } from "@/components/file-icon";
 import { StatusAlert } from "@/components/StatusAlert";
 import { Spinner } from "@/components/ui/spinner";
-import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import {
   classifyGitDiffView,
   type GitDiffViewStyle,

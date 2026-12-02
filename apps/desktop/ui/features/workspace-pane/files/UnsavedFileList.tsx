@@ -9,7 +9,7 @@ import { cva } from "class-variance-authority";
 import { FilePenLine } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 
 const unsavedFileBadgeVariants = cva(
   "h-5 shrink-0 rounded-md border px-1.5 text-ui-xs font-normal",

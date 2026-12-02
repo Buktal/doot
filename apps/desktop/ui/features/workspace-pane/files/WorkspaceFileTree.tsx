@@ -29,6 +29,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/Button";
 import { EmptyState } from "@/components/EmptyState";
+import { WorkspaceFileIcon } from "@/components/file-icon";
 import { AppContextMenuContent } from "@/components/Overlays";
 import { StatusAlert } from "@/components/StatusAlert";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -39,7 +40,6 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Spinner } from "@/components/ui/spinner";
-import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import { cn } from "@/lib/utils";
 import {
   dispatchTreeRowClick,

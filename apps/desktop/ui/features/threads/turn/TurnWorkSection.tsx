@@ -14,8 +14,8 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/Button";
-import { MarkdownContent } from "@/components/markdown/MarkdownContent";
-import type { TranslationKey } from "@/lib/i18n";
+import { MarkdownContent } from "@/components/markdown";
+import type { TranslationKey } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useThreadDisclosure } from "../threadViewMemory";
 import {

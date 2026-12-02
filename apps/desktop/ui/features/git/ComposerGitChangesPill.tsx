@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { WorkspaceFileIcon } from "@/components/file-icon";
 import { AppPopoverContent } from "@/components/Overlays";
 import { Popover, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
@@ -19,7 +20,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import { cn } from "@/lib/utils";
 import { useLayoutStore } from "@/state";
 import { GitBranchListPanel } from "./GitBranchListPanel";

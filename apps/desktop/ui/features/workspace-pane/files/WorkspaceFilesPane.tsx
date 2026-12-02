@@ -22,8 +22,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { insertWorkspaceReferenceIntoActiveComposer } from "@/features/composer";
+import type { GitFileStatusKind } from "@/features/workspaces/workspacePath";
 import { cn } from "@/lib/utils";
-import type { GitFileStatusKind } from "@/lib/workspacePath";
 import { useNoticeStore } from "@/state";
 import { useWideSplitPane } from "../useWideSplitPane";
 import { useWorkspacePathActions } from "../useWorkspacePathActions";

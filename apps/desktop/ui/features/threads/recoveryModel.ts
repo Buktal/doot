@@ -12,7 +12,7 @@ import {
   type TurnStatus,
 } from "@pamu/contracts";
 import { getActiveTurn } from "@/agent/projection";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 
 export {
   INTERRUPTED_BY_EXIT_REASON,

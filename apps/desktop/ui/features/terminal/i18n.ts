@@ -1,8 +1,8 @@
 /**
  * Bilingual copy for the integrated PTY terminal drawer, tabs, status banners, and context menu.
- * Owned alongside `features/terminal` and assembled by `lib/i18n.ts`.
+ * Owned alongside `features/terminal` and assembled by `i18n/index.ts`.
  */
-import { defineLocaleBundle } from "@/lib/i18nBundle";
+import { defineLocaleBundle } from "@/i18n/bundle";
 
 export const terminalLocale = defineLocaleBundle({
   "zh-CN": {

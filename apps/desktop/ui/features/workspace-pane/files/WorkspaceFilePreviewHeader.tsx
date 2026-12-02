@@ -22,6 +22,7 @@ import {
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/Button";
+import { WorkspaceFileIcon } from "@/components/file-icon";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -30,7 +31,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
 import { formatShortcutKeys, getShortcutSpec } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { FileTreeToggleButton } from "./FileTreeToggleButton";

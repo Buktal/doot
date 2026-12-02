@@ -16,7 +16,7 @@ import {
   type ActiveMarkdownFindTarget,
   applyMarkdownFindHighlights,
   clearMarkdownFindHighlights,
-} from "@/components/markdown/markdownFindHighlight";
+} from "@/components/markdown";
 import type { TurnContentSegment } from "../turn/turnWorkModel";
 import {
   TIMELINE_ROW_KEY_ATTR,

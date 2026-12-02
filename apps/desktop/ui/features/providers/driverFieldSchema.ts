@@ -14,7 +14,7 @@ import type {
   ProviderInstanceConfig,
 } from "@pamu/contracts";
 import { normalizePathInput } from "@/agent/shell";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 import {
   createDefaultDriverConfig,
   MAX_PROVIDER_INSTANCES,

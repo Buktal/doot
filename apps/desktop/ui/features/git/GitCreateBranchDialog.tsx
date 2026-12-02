@@ -21,7 +21,7 @@ import { StatusAlert } from "@/components/StatusAlert";
 import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 import { gitWorkflowStore, useGitWorkflowStore } from "./gitWorkflowStore";
 import { useWriteLeaseBusy } from "./writeLeaseStore";
 

@@ -23,6 +23,7 @@ import {
   FormFieldDescription,
   FormFieldLabel,
 } from "@/components/FormField";
+import { WorkspaceFileIcon } from "@/components/file-icon";
 import {
   AppDialogContent,
   AppDialogDescription,
@@ -32,8 +33,7 @@ import { StatusAlert } from "@/components/StatusAlert";
 import { Dialog, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import { WorkspaceFileIcon } from "@/components/WorkspaceFileIcon";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 import { isModEnterSubmit } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/state";

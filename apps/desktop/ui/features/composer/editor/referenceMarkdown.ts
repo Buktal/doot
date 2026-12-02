@@ -8,7 +8,7 @@ import type {
   WorkspaceReferenceKind,
   WorkspaceReferenceValidation,
 } from "@pamu/contracts";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 
 // Escapes Markdown link-label metacharacters without altering readable display text.
 function escapeMarkdownLabel(label: string): string {

@@ -4,7 +4,7 @@
  * Mirrors Rust adapter capability declarations in `core/adapters/{claude,codex,acp,opencode,pi}`.
  */
 import type { ProviderCapabilities, ProviderDriverKind } from "@pamu/contracts";
-import type { TranslationKey } from "@/lib/i18n";
+import type { TranslationKey } from "@/i18n";
 
 export type CapabilitySupportState =
   | "supported"

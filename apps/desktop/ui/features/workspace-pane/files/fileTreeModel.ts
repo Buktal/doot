@@ -14,7 +14,7 @@ import {
   getParentRelativeDir,
   joinWorkspaceAbsolutePath,
   normalizeRelativePath,
-} from "@/lib/workspacePath";
+} from "@/features/workspaces/workspacePath";
 
 export {
   type GitFileStatusKind,
