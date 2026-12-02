@@ -13,6 +13,7 @@ import {
   Archive,
   ArrowRight,
   ArrowUp,
+  FolderGit2,
   HardDrive,
   RotateCcw,
   Square,
@@ -42,6 +43,8 @@ export interface ThreadComposerAreaProps {
   providerCapabilities?: ProviderCapabilities | null;
   activity: ThreadActivityState;
   isRestoringArchive: boolean;
+  isRebuildingWorktree?: boolean;
+  canRebuildWorktree?: boolean;
   exitSettling: boolean;
   isSubmitting: boolean;
   permissionModeUpdating: boolean;
@@ -54,6 +57,7 @@ export interface ThreadComposerAreaProps {
   canRestoreArchived: boolean;
   composerEditorRef?: RefObject<ComposerEditorHandle | null>;
   onRestoreArchived: () => void;
+  onRebuildWorktree?: () => void;
   onOpenArchiveSettings: () => void;
   onOpenProviderSettings?: () => void;
   onPermissionModeChange: (nextMode: PermissionMode) => void;
@@ -78,6 +82,8 @@ export function ThreadComposerArea({
   providerCapabilities = null,
   activity,
   isRestoringArchive,
+  isRebuildingWorktree = false,
+  canRebuildWorktree = false,
   exitSettling,
   isSubmitting,
   permissionModeUpdating,
@@ -90,6 +96,7 @@ export function ThreadComposerArea({
   canRestoreArchived,
   composerEditorRef,
   onRestoreArchived,
+  onRebuildWorktree,
   onOpenArchiveSettings,
   onOpenProviderSettings,
   onPermissionModeChange,
@@ -195,6 +202,42 @@ export function ThreadComposerArea({
               <span>{t("storage.goToCleanupAction")}</span>
               <ArrowRight />
             </Button>
+          </div>
+        </div>
+      ) : activity.composerMode === "worktree_missing" ? (
+        <div
+          data-testid="missing-worktree-composer-readonly"
+          className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning bg-warning-surface px-4 py-3 text-warning-surface-foreground"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2 text-ui-control">
+            <FolderGit2 className="size-4 shrink-0 text-warning" />
+            <span>{t("worktreeFlow.missingComposerNotice")}</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <ThreadExportMenu
+              thread={thread}
+              label={t("export.exportCurrentSession")}
+              buttonVariant="outline"
+              testId="missing-worktree-composer-export"
+            />
+            {canRebuildWorktree && onRebuildWorktree && (
+              <Button
+                type="button"
+                data-testid="missing-worktree-composer-rebuild"
+                size="sm"
+                variant="outline"
+                disabled={isRebuildingWorktree}
+                onClick={onRebuildWorktree}
+                className="shrink-0 gap-1.5 border-warning bg-card text-foreground"
+              >
+                {isRebuildingWorktree ? <Spinner /> : <RotateCcw />}
+                <span>
+                  {isRebuildingWorktree
+                    ? t("worktreeFlow.rebuildingAction")
+                    : t("worktreeFlow.rebuildAction")}
+                </span>
+              </Button>
+            )}
           </div>
         </div>
       ) : (

@@ -30,6 +30,7 @@ import {
   truncatePathMiddle,
 } from "@/features/workspaces";
 import type { SimpleTranslateFn } from "@/i18n";
+import type { ExecutionRootContext } from "@/lib/executionRoot";
 import { cn } from "@/lib/utils";
 
 // Builds title-bar thread chrome props when an active thread stage is visible.
@@ -37,7 +38,7 @@ function buildTitleBarThreadChrome(params: {
   subscribedThreadId: string | null;
   projectedActiveThread: Thread | null;
   activeThreadWorkspace: Workspace | null;
-  activeExecutionPath: string | null;
+  activeExecutionRoot: ExecutionRootContext | null;
   isRecovering: boolean;
   threadSearchOpen: boolean;
   toggleThreadSearch: () => void;
@@ -47,7 +48,7 @@ function buildTitleBarThreadChrome(params: {
     subscribedThreadId,
     projectedActiveThread,
     activeThreadWorkspace,
-    activeExecutionPath,
+    activeExecutionRoot,
     isRecovering,
     threadSearchOpen,
     toggleThreadSearch,
@@ -55,13 +56,32 @@ function buildTitleBarThreadChrome(params: {
   } = params;
   if (!subscribedThreadId || !projectedActiveThread) return null;
 
-  const resolvedPath = activeExecutionPath ?? projectedActiveThread.workspace;
+  const resolvedPath =
+    activeExecutionRoot?.executionPath ?? projectedActiveThread.workspace;
   return {
     title: projectedActiveThread.title ?? t("thread.untitled"),
+    workspaceId:
+      activeExecutionRoot?.workspaceId ??
+      projectedActiveThread.workspaceId ??
+      null,
     workspaceName:
       activeThreadWorkspace?.name ?? truncatePathMiddle(resolvedPath, 24),
     workspacePath: resolvedPath,
-    gitBranch: null,
+    worktreePath:
+      activeExecutionRoot?.worktreePath ??
+      projectedActiveThread.worktreePath ??
+      null,
+    executionRootAvailable:
+      activeExecutionRoot?.available ??
+      projectedActiveThread.executionRootAvailable,
+    isGitRepo:
+      activeExecutionRoot?.isGitRepo ??
+      activeThreadWorkspace?.isGitRepo ??
+      false,
+    gitBranch:
+      activeExecutionRoot?.gitBranch ??
+      projectedActiveThread.worktreeBranch ??
+      null,
     gitBranchSlot: <GitBranchSwitcher variant="titlebar" />,
     isArchived: projectedActiveThread.archivedAt !== null,
     isRecovering,
@@ -89,7 +109,7 @@ function App() {
     subscribedThreadId: stage.subscribedThreadId,
     projectedActiveThread: stage.projectedActiveThread,
     activeThreadWorkspace: stage.activeThreadWorkspace,
-    activeExecutionPath: stage.activeExecutionRoot?.executionPath ?? null,
+    activeExecutionRoot: stage.activeExecutionRoot,
     isRecovering: stage.activeThreadProjection?.status === "recovering",
     threadSearchOpen: stage.threadSearchOpen,
     toggleThreadSearch: stage.toggleThreadSearch,

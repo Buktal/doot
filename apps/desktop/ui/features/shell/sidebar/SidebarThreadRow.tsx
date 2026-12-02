@@ -36,6 +36,7 @@ import {
   providerDisplayLabel,
   validateThreadTitleInput,
 } from "@/features/workspaces";
+import { SidebarWorktreeIndicator } from "@/features/worktrees/creation";
 import { isImeComposing } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
@@ -221,6 +222,8 @@ export function SidebarThreadRow({
         )}
         <span className="truncate">{displayTitle}</span>
       </button>
+
+      <SidebarWorktreeIndicator thread={thread} />
 
       <div className="relative flex shrink-0 items-center">
         <span

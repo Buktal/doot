@@ -4,8 +4,8 @@
  * side-pane toggle, and Win/Linux window buttons (when the main sheet is the rightmost sheet).
  */
 import {
+  FolderGit2,
   FolderOpen,
-  GitBranch,
   PanelLeft,
   PanelRight,
   PlusCircle,
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { isDesktopHost } from "@/agent/shell";
 import { BrandBadge } from "@/components/BrandMark";
 import { Button } from "@/components/Button";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +27,8 @@ import {
 import { TitleBarHelpMenu } from "@/features/shell/titlebar/TitleBarHelpMenu";
 import { WindowControls } from "@/features/shell/titlebar/WindowControls";
 import { UpdateStatusButton } from "@/features/updater";
+import { TitleBarWorkspaceBadge } from "@/features/worktrees/creation";
+import { normalizeWorktreePath } from "@/lib/executionRoot";
 import { formatShortcutKeys, getShortcutSpec } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { useLayoutStore, useNavigationStore, useSettingsStore } from "@/state";
@@ -36,14 +39,19 @@ const TOGGLE_TERMINAL_SPEC = getShortcutSpec("toggle-terminal");
 
 export interface TitleBarThreadChrome {
   title: string;
+  workspaceId?: string | null;
   workspaceName: string;
   workspacePath: string;
+  worktreePath?: string | null;
+  executionRootAvailable?: boolean;
+  isGitRepo?: boolean;
   gitBranch: string | null;
   gitBranchSlot?: ReactNode;
   isArchived?: boolean;
   isRecovering: boolean;
   searchOpen: boolean;
   onToggleSearch: () => void;
+  onOpenManageWorktrees?: (workspaceId: string) => void;
   extraActions?: ReactNode;
 }
 
@@ -111,6 +119,9 @@ export function TitleBar({
   const platform = useSettingsStore((state) => state.hostInfo.platform);
 
   const isMac = platform === "macos";
+  const hostActionsAvailable = isDesktopHost();
+  const threadHasWorktree =
+    normalizeWorktreePath(threadChrome?.worktreePath) !== null;
   const sidebarShortcutLabel = formatShortcutKeys(
     TOGGLE_SIDEBAR_SPEC,
     platform,
@@ -165,7 +176,11 @@ export function TitleBar({
 
         {threadChrome && (
           <div className="flex min-w-0 items-center gap-2 pl-1">
-            <FolderOpen className="size-3.5 shrink-0 text-subtle-foreground" />
+            {threadHasWorktree ? (
+              <FolderGit2 className="size-3.5 shrink-0 text-subtle-foreground" />
+            ) : (
+              <FolderOpen className="size-3.5 shrink-0 text-subtle-foreground" />
+            )}
             <h1 className="truncate text-ui-control font-medium text-foreground">
               {threadChrome.title}
             </h1>
@@ -193,24 +208,18 @@ export function TitleBar({
       <div className="flex shrink-0 items-center gap-0.5">
         {threadChrome && (
           <div className="mr-1.5 flex items-center gap-1.5">
-            <Badge
-              variant="secondary"
-              title={threadChrome.workspacePath}
-              className="hidden h-6 gap-1.5 rounded-md border border-border-subtle bg-surface px-2 text-ui-xs font-normal text-muted-foreground sm:inline-flex"
-            >
-              <span className="max-w-32 truncate">
-                {threadChrome.workspaceName}
-              </span>
-              {!threadChrome.gitBranchSlot && threadChrome.gitBranch && (
-                <>
-                  <span className="text-subtle-foreground">/</span>
-                  <GitBranch className="size-3 shrink-0" />
-                  <span className="max-w-28 truncate font-mono">
-                    {threadChrome.gitBranch}
-                  </span>
-                </>
-              )}
-            </Badge>
+            <TitleBarWorkspaceBadge
+              workspaceId={threadChrome.workspaceId ?? null}
+              workspaceName={threadChrome.workspaceName}
+              executionPath={threadChrome.workspacePath}
+              worktreePath={threadChrome.worktreePath ?? null}
+              gitBranch={threadChrome.gitBranch}
+              showFallbackBranch={!threadChrome.gitBranchSlot}
+              available={threadChrome.executionRootAvailable ?? true}
+              isGitRepo={threadChrome.isGitRepo ?? false}
+              hostActionsAvailable={hostActionsAvailable}
+              onOpenManageWorktrees={threadChrome.onOpenManageWorktrees}
+            />
 
             {threadChrome.gitBranchSlot}
 

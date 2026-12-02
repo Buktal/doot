@@ -6,7 +6,7 @@
 
 import type { PermissionMode, ProviderSettings } from "@pamu/contracts";
 import { ArrowRight, ArrowUp } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isDesktopHost } from "@/agent/shell";
 import { BrandWatermark } from "@/components/BrandMark";
@@ -36,6 +36,10 @@ import {
   useWorkspaceCommandBusy,
   useWorkspacesQuery,
 } from "@/features/workspaces";
+import {
+  useHomeWorktreeState,
+  WorktreeCreationStage,
+} from "@/features/worktrees/creation";
 import type { TranslationKey } from "@/i18n";
 import { useNavigationStore, useSettingsStore } from "@/state";
 import { HomeHeaderControls } from "./HomeHeaderControls";
@@ -82,6 +86,7 @@ export function HomeView() {
   const [richDraft, setRichDraft] = useState<ComposerRichDraftPayload | null>(
     null,
   );
+  const [composerRestoreNonce, setComposerRestoreNonce] = useState(0);
   const [composerError, setComposerError] = useState<string | null>(null);
   const [noticeVisible, setNoticeVisible] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -93,6 +98,45 @@ export function HomeView() {
   >({});
   const submitGuardRef = useRef<TurnSubmitGuard>(new TurnSubmitGuard());
   const composerEditorRef = useRef<ComposerEditorHandle | null>(null);
+  const clearAttachmentsRef = useRef<() => void>(() => {});
+
+  // Clears Home draft, rich tokens, and submitted attachments once a new-Worktree thread is handed off.
+  const handleClearSubmittedWorktreeDraft = useCallback(
+    (hasAttachments: boolean) => {
+      setDraft("");
+      setRichDraft(null);
+      setComposerError(null);
+      composerEditorRef.current?.clear();
+      setNoticeVisible(false);
+      if (hasAttachments) {
+        clearAttachmentsRef.current();
+      }
+    },
+    [],
+  );
+
+  // Restores a discarded Worktree launch's prompt and rich tokens back into HomeView's composer.
+  const handleRestoreWorktreeDraft = useCallback(
+    (promptText: string, nextRichDraft: ComposerRichDraftPayload | null) => {
+      setDraft(promptText);
+      setRichDraft(nextRichDraft);
+      setComposerError(null);
+      setComposerRestoreNonce((nonce) => nonce + 1);
+    },
+    [],
+  );
+
+  const worktreeState = useHomeWorktreeState({
+    activeWorkspaceId: activeWorkspace?.id ?? null,
+    onClearSubmittedHomeDraft: handleClearSubmittedWorktreeDraft,
+    onRestoreHomeDraft: handleRestoreWorktreeDraft,
+  });
+
+  const selectedExistingWorktreePath =
+    worktreeState.worktreeSelection.enabled &&
+    worktreeState.worktreeSelection.mode === "existing"
+      ? worktreeState.worktreeSelection.worktreePath
+      : null;
 
   const activeInstanceId = activeInstance.instance.id;
   const seedDefaults = resolveProviderSeedExecutionSettings(
@@ -120,12 +164,14 @@ export function HomeView() {
     scopeKey: HOME_ATTACHMENT_SCOPE,
     providerId: activeInstance.instance.driver,
     capabilities: activeInstance.capabilities,
-    workspacePath: activeWorkspace?.path ?? null,
+    workspacePath:
+      selectedExistingWorktreePath ?? activeWorkspace?.path ?? null,
     workspaceId: activeWorkspace?.id ?? null,
-    worktreePath: null,
+    worktreePath: selectedExistingWorktreePath,
     editorRef: composerEditorRef,
     disabled: isSubmitting || quotaReadOnly,
   });
+  clearAttachmentsRef.current = attachments.clearSubmittedAttachments;
 
   const hasDraft =
     draft.trim().length > 0 ||
@@ -173,15 +219,32 @@ export function HomeView() {
     permissionMode: selectedPermissionMode,
     modelId: selectedModelId,
     reasoningEffort: selectedReasoningEffort,
+    worktreeSelection: worktreeState.worktreeSelection,
     submitGuardRef,
     composerEditorRef,
     clearSubmittedAttachments: attachments.clearSubmittedAttachments,
+    onStartNewWorktreeCreation: worktreeState.startNewWorktreeCreation,
     setDraft,
     setRichDraft,
     setComposerError,
     setNoticeVisible,
     setIsSubmitting,
   });
+
+  if (worktreeState.pendingCreation) {
+    return (
+      <WorktreeCreationStage
+        creation={worktreeState.pendingCreation}
+        busyAction={worktreeState.creationActionBusy}
+        onCancel={worktreeState.cancelPendingCreation}
+        onRetry={worktreeState.retryPendingCreation}
+        onContinueMain={() =>
+          void worktreeState.continuePendingInMainWorkspace()
+        }
+        onDiscardDraft={worktreeState.discardPendingCreationAndRestoreDraft}
+      />
+    );
+  }
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 pb-14">
@@ -203,6 +266,12 @@ export function HomeView() {
             needsSetup={needsSetup}
             noticeVisible={noticeVisible}
             noticeText={noticeText}
+            worktreeSelection={worktreeState.worktreeSelection}
+            worktreeDisabled={busy || quotaReadOnly}
+            onChangeWorktreeSelection={(next) => {
+              worktreeState.setWorktreeSelection(next);
+              if (composerError) setComposerError(null);
+            }}
             onSelectWorkspace={(id) => {
               requestWorkspaceSwitch({
                 fromWorkspaceId: activeWorkspace?.id ?? null,
@@ -219,11 +288,13 @@ export function HomeView() {
           />
 
           <ComposerTray
-            editorKey="home-composer"
+            editorKey={`home-composer-${composerRestoreNonce}`}
             editorRef={composerEditorRef}
-            workspacePath={activeWorkspace?.path ?? null}
+            workspacePath={
+              selectedExistingWorktreePath ?? activeWorkspace?.path ?? null
+            }
             workspaceId={activeWorkspace?.id ?? null}
-            worktreePath={null}
+            worktreePath={selectedExistingWorktreePath}
             workspaceAvailable={Boolean(activeWorkspace?.available)}
             providerSettings={activeProviderSettings}
             providerCapabilities={activeInstance.capabilities}

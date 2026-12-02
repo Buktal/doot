@@ -17,6 +17,7 @@ import { terminalLocale } from "@/features/terminal/i18n";
 import { threadsLocale } from "@/features/threads/i18n";
 import { updaterLocale } from "@/features/updater/i18n";
 import { workspacePaneLocale } from "@/features/workspace-pane/i18n";
+import { worktreeFlowLocale } from "@/features/worktrees/creation/i18n";
 import { worktreeManageLocale } from "@/features/worktrees/manage/i18n";
 import type { LocaleShape } from "./bundle";
 import { errorsLocale } from "./errors";
@@ -26,6 +27,7 @@ export const DOMAIN_LOCALE_BUNDLES = {
   shell: shellLocale,
   terminal: terminalLocale,
   workspacePane: workspacePaneLocale,
+  worktreeFlow: worktreeFlowLocale,
   git: gitLocale,
   settings: settingsLocale,
   updater: updaterLocale,
@@ -42,6 +44,7 @@ const zhTranslation = {
   ...DOMAIN_LOCALE_BUNDLES.shell["zh-CN"],
   ...DOMAIN_LOCALE_BUNDLES.terminal["zh-CN"],
   ...DOMAIN_LOCALE_BUNDLES.workspacePane["zh-CN"],
+  ...DOMAIN_LOCALE_BUNDLES.worktreeFlow["zh-CN"],
   ...DOMAIN_LOCALE_BUNDLES.git["zh-CN"],
   ...DOMAIN_LOCALE_BUNDLES.settings["zh-CN"],
   ...DOMAIN_LOCALE_BUNDLES.updater["zh-CN"],
@@ -58,6 +61,7 @@ const enTranslation = {
   ...DOMAIN_LOCALE_BUNDLES.shell["en-US"],
   ...DOMAIN_LOCALE_BUNDLES.terminal["en-US"],
   ...DOMAIN_LOCALE_BUNDLES.workspacePane["en-US"],
+  ...DOMAIN_LOCALE_BUNDLES.worktreeFlow["en-US"],
   ...DOMAIN_LOCALE_BUNDLES.git["en-US"],
   ...DOMAIN_LOCALE_BUNDLES.settings["en-US"],
   ...DOMAIN_LOCALE_BUNDLES.updater["en-US"],

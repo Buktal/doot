@@ -107,6 +107,7 @@ interface UseThreadActionsParams {
   hasPendingInteraction: boolean;
   quotaReadOnly: boolean;
   workspaceMissing: boolean;
+  worktreeMissing?: boolean;
   exitSettling: boolean;
   hasSubmitContent: boolean;
   attachmentsCanSubmit: boolean;
@@ -136,6 +137,7 @@ export function useThreadActions({
   hasPendingInteraction,
   quotaReadOnly,
   workspaceMissing,
+  worktreeMissing = false,
   exitSettling,
   hasSubmitContent,
   attachmentsCanSubmit,
@@ -180,6 +182,7 @@ export function useThreadActions({
         hasPendingRecovery: pendingRecovery !== null,
         quotaReadOnly,
         workspaceMissing,
+        worktreeMissing,
         exitSettling,
         isSubmitting,
         isConfirmingRecovery,
@@ -205,6 +208,7 @@ export function useThreadActions({
       quotaReadOnly,
       retriedFailedTurnId,
       workspaceMissing,
+      worktreeMissing,
     ],
   );
 

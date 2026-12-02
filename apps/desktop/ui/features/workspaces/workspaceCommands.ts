@@ -12,6 +12,7 @@ import type {
   PermissionMode,
   ProviderSettings,
   Thread,
+  ThreadWorktreeStrategy,
   Workspace,
 } from "@pamu/contracts";
 import type { QueryClient } from "@tanstack/react-query";
@@ -66,6 +67,7 @@ export interface CreateWorkspaceThreadParams {
   permissionMode?: PermissionMode;
   modelId?: string | null;
   reasoningEffort?: string | null;
+  worktreeStrategy?: ThreadWorktreeStrategy | null;
 }
 
 interface WorkspaceCommandStoreState {
@@ -283,6 +285,7 @@ export async function createWorkspaceThread(
         };
     const thread = await createThread({
       workspace: params.workspace.path,
+      worktreeStrategy: params.worktreeStrategy ?? undefined,
       provider,
       instanceId: params.instanceId,
       permissionMode: resolvedPermissionMode,

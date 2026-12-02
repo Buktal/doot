@@ -35,6 +35,12 @@ import {
 } from "@/features/git";
 import type { ProviderInstanceState } from "@/features/providers";
 import { truncatePathMiddle } from "@/features/workspaces";
+import {
+  HomeWorktreePicker,
+  type HomeWorktreeSelection,
+  HomeWorktreeToggle,
+  isWorktreeToggleEligible,
+} from "@/features/worktrees/creation";
 
 export interface HomeHeaderControlsProps {
   workspaces: readonly Workspace[];
@@ -46,13 +52,16 @@ export interface HomeHeaderControlsProps {
   needsSetup: boolean;
   noticeVisible: boolean;
   noticeText: string;
+  worktreeSelection: HomeWorktreeSelection;
+  worktreeDisabled?: boolean;
+  onChangeWorktreeSelection: (next: HomeWorktreeSelection) => void;
   onSelectWorkspace: (workspaceId: string) => void;
   onOpenWorkspacePicker: () => void;
   onRelocateWorkspace: (workspaceId: string) => void;
   onOpenProviderSettings: (instanceId: string) => void;
 }
 
-// Renders the workspace dropdown, branch/missing chip, and setup or notice indicator for HomeView.
+// Renders the workspace dropdown, branch/worktree picker, right-aligned Worktree toggle, and setup CTA for HomeView.
 export function HomeHeaderControls({
   workspaces,
   activeWorkspace,
@@ -63,6 +72,9 @@ export function HomeHeaderControls({
   needsSetup,
   noticeVisible,
   noticeText,
+  worktreeSelection,
+  worktreeDisabled = false,
+  onChangeWorktreeSelection,
   onSelectWorkspace,
   onOpenWorkspacePicker,
   onRelocateWorkspace,
@@ -75,6 +87,13 @@ export function HomeHeaderControls({
     activeWorkspace !== null &&
     gitWorkspaceId === activeWorkspace.id &&
     isGitWorkflowAvailable(gitStatus);
+  const worktreeEligible = isWorktreeToggleEligible(activeWorkspace);
+  const currentBranchLabel =
+    (gitWorkspaceId === activeWorkspace?.id
+      ? gitStatus?.summary.currentBranch
+      : null) ??
+    activeWorkspace?.gitBranch ??
+    t("home.branchPlaceholder");
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 pt-1 pb-2">
@@ -179,7 +198,15 @@ export function HomeHeaderControls({
             <span>{t("home.workspaceMissingChip")}</span>
           </Button>
         ) : activeWorkspace ? (
-          showInteractiveBranchSwitcher ? (
+          worktreeEligible && worktreeSelection.enabled ? (
+            <HomeWorktreePicker
+              workspaceId={activeWorkspace.id}
+              currentBranchLabel={currentBranchLabel}
+              selection={worktreeSelection}
+              disabled={worktreeDisabled}
+              onChangeSelection={onChangeWorktreeSelection}
+            />
+          ) : showInteractiveBranchSwitcher ? (
             <GitBranchSwitcher variant="home" />
           ) : activeWorkspace.isGitRepo && activeWorkspace.gitBranch ? (
             <span
@@ -213,26 +240,49 @@ export function HomeHeaderControls({
         )}
       </div>
 
-      {needsSetup ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          onClick={() => onOpenProviderSettings(activeInstance.instance.id)}
-          className="h-7 gap-1 rounded-md px-2 font-medium text-warning hover:text-warning"
-        >
-          <span>
-            {activeInstance.readiness.kind === "unauthenticated"
-              ? t("home.configureLoginCta", { name: activeShortName })
-              : t("home.configureProviderCta", { name: activeShortName })}
-          </span>
-          <ArrowRight />
-        </Button>
-      ) : (
-        noticeVisible && (
-          <span className="truncate text-ui-xs text-warning">{noticeText}</span>
-        )
-      )}
+      <div className="flex shrink-0 items-center gap-1">
+        {needsSetup ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={() => onOpenProviderSettings(activeInstance.instance.id)}
+            className="h-7 gap-1 rounded-md px-2 font-medium text-warning hover:text-warning"
+          >
+            <span>
+              {activeInstance.readiness.kind === "unauthenticated"
+                ? t("home.configureLoginCta", { name: activeShortName })
+                : t("home.configureProviderCta", { name: activeShortName })}
+            </span>
+            <ArrowRight />
+          </Button>
+        ) : (
+          noticeVisible && (
+            <span className="truncate text-ui-xs text-warning">
+              {noticeText}
+            </span>
+          )
+        )}
+
+        {worktreeEligible && (
+          <HomeWorktreeToggle
+            checked={worktreeSelection.enabled}
+            disabled={worktreeDisabled}
+            onCheckedChange={(checked) => {
+              onChangeWorktreeSelection(
+                checked
+                  ? {
+                      enabled: true,
+                      mode: "new",
+                      startRef: null,
+                      branchName: "",
+                    }
+                  : { enabled: false },
+              );
+            }}
+          />
+        )}
+      </div>
     </div>
   );
 }

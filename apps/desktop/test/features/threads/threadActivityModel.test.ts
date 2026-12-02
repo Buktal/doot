@@ -186,4 +186,26 @@ describe("deriveThreadActivity", () => {
     expect(advanced.canRetryLatestFailedTurn).toBe(true);
     expect(advanced.retryDisabled).toBe(false);
   });
+
+  test("enters read-only worktree_missing phase and composerMode when bound managed worktree is missing", () => {
+    const missing = deriveThreadActivity(
+      makeInput({ worktreeMissing: true, hasPendingRecovery: true }),
+    );
+    expect(missing.phase).toBe("worktree_missing");
+    expect(missing.composerMode).toBe("worktree_missing");
+    expect(missing.composerEditable).toBe(false);
+    expect(missing.attachmentsDisabled).toBe(true);
+    expect(missing.canAcceptTurnSubmission).toBe(false);
+    expect(missing.sendDisabled).toBe(true);
+    expect(missing.retryDisabled).toBe(true);
+    expect(missing.canConfirmRecovery).toBe(false);
+    expect(missing.showRecoveryBanner).toBe(false);
+
+    // Archived and quota_readonly retain higher precedence than worktree_missing.
+    const archived = deriveThreadActivity(
+      makeInput({ isArchived: true, worktreeMissing: true }),
+    );
+    expect(archived.phase).toBe("archived");
+    expect(archived.composerMode).toBe("archived");
+  });
 });
