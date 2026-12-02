@@ -15,6 +15,7 @@ import type {
 } from "@pamu/contracts";
 import type { ComposerRichDraftPayload } from "@/features/composer";
 import { normalizeWorktreePath } from "@/lib/executionRoot";
+import { formatWorktreeLabel } from "../shared";
 
 /** Maximum length permitted for user-entered custom Git branch names in the Home selector. */
 export const MAX_WORKTREE_BRANCH_NAME_CHARS = 120;
@@ -153,17 +154,7 @@ export function filterReusableWorktrees(
 }
 
 // Formats a managed worktree path `<root>/<bucket>/<repoName>` into a compact `<repoName> · <bucket>` label.
-export function formatWorktreeDisplayLabel(
-  worktreePath: string | null | undefined,
-): string | null {
-  const normalized = normalizeWorktreePath(worktreePath);
-  if (!normalized) return null;
-  const segments = normalized.split(/[\\/]+/).filter(Boolean);
-  const repoName = segments[segments.length - 1];
-  const bucket = segments[segments.length - 2];
-  if (!repoName || !bucket) return repoName ?? null;
-  return `${repoName} · ${bucket}`;
-}
+export const formatWorktreeDisplayLabel = formatWorktreeLabel;
 
 // Converts the Home worktree selection into the Rust-exported `ThreadWorktreeStrategy` wire payload.
 export function buildThreadWorktreeStrategy(

@@ -301,7 +301,6 @@ describe("WorkspaceReferenceNode, workspace drag-drop, and pre-submit invalid-re
   });
 
   test("blocks submit on missing/out_of_workspace/unreadable refs, unblocks after one-click remove, and ignores plain-text @", async () => {
-    const workspacePath = "/repo";
     installTestTransports({
       agent: {
         validateWorkspaceReferences: async ({ references }) =>
@@ -387,7 +386,7 @@ describe("WorkspaceReferenceNode, workspace drag-drop, and pre-submit invalid-re
     };
 
     const blocked = await validateReferencesBeforeSubmit({
-      workspacePath,
+      workspaceId: "ws-editor-test",
       references: collectRefs(),
       applyValidations,
     });
@@ -417,7 +416,7 @@ describe("WorkspaceReferenceNode, workspace drag-drop, and pre-submit invalid-re
     );
 
     const unblocked = await validateReferencesBeforeSubmit({
-      workspacePath,
+      workspaceId: "ws-editor-test",
       references: collectRefs(),
       applyValidations,
     });
@@ -430,7 +429,7 @@ describe("WorkspaceReferenceNode, workspace drag-drop, and pre-submit invalid-re
 
     // Plain-text `@everyone`, emails, and `@decorator` have no structured references and never block submit.
     const plainOnly = await validateReferencesBeforeSubmit({
-      workspacePath,
+      workspaceId: "ws-editor-test",
       references: [],
       applyValidations,
     });

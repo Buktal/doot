@@ -217,7 +217,6 @@ export function ComposerTray({
       <ComposerEditor
         ref={editorRef}
         editorKey={editorKey}
-        workspacePath={workspacePath}
         workspaceId={workspaceId}
         worktreePath={worktreePath}
         value={draft}

@@ -1590,3 +1590,199 @@ async fn exclusive_worktree_thread_delete_preview_and_coupled_removal() {
 
     services.runtime.shutdown().await;
 }
+
+/// Verifies `TerminalManager::list_for_execution_root` isolates main-root terminals from worktree
+/// terminals under the same workspace while `list_for_workspace` returns all workspace sessions.
+#[tokio::test]
+async fn terminal_list_for_execution_root_isolates_main_and_worktree_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("term-iso");
+    init_git_repo(&repo);
+    let wt_root = dir.path().join("managed-wt");
+    let (adapter, _rx) = GatedWorktreeAdapter::new();
+    let services = RuntimeServices::open(
+        &dir.path().join("agent.sqlite3"),
+        [Arc::clone(&adapter) as Arc<dyn ProviderAdapter>],
+    )
+    .unwrap();
+    services
+        .runtime
+        .set_worktree_roots_provider(Arc::new(StaticManagedWorktreeRoots::new([wt_root])));
+
+    let ws = services
+        .runtime
+        .register_workspace(repo.clone())
+        .await
+        .unwrap();
+    let created = services
+        .worktrees
+        .create(CreateManagedWorktreeRequest {
+            workspace_id: ws.id,
+            operation_id: None,
+            start_ref: None,
+            branch_name: Some("feat/term-iso".into()),
+        })
+        .await
+        .unwrap();
+    let wt_str = created.worktree.path.clone();
+
+    let main_term = services
+        .terminals
+        .create(
+            CreateTerminalInput {
+                workspace_id: ws.id,
+                worktree_path: None,
+                cwd: None,
+                shell: Some(test_shell()),
+                label: Some("main-shell".into()),
+                cols: Some(80),
+                rows: Some(24),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let wt_term = services
+        .terminals
+        .create(
+            CreateTerminalInput {
+                workspace_id: ws.id,
+                worktree_path: Some(wt_str.clone()),
+                cwd: None,
+                shell: Some(test_shell()),
+                label: Some("wt-shell".into()),
+                cols: Some(80),
+                rows: Some(24),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+
+    let main_only = services
+        .terminals
+        .list_for_execution_root(Some(ws.id), None);
+    assert_eq!(
+        main_only.len(),
+        1,
+        "main-root query must never include worktree terminals"
+    );
+    assert_eq!(main_only[0].terminal_id, main_term.terminal_id);
+    assert_eq!(main_only[0].worktree_path, None);
+
+    let wt_only = services
+        .terminals
+        .list_for_execution_root(Some(ws.id), Some(&wt_str));
+    assert_eq!(wt_only.len(), 1);
+    assert_eq!(wt_only[0].terminal_id, wt_term.terminal_id);
+
+    let all_in_ws = services.terminals.list(Some(ws.id));
+    assert_eq!(all_in_ws.len(), 2);
+
+    services
+        .terminals
+        .close(main_term.terminal_id)
+        .await
+        .unwrap();
+    services.terminals.close(wt_term.terminal_id).await.unwrap();
+    services.runtime.shutdown().await;
+}
+
+/// Verifies a missing + locked managed worktree requires `force: true` on `remove` and is
+/// genuinely unlocked and pruned from Git metadata once forced.
+#[tokio::test]
+async fn missing_locked_worktree_requires_force_and_prunes_cleanly_when_forced() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("missing-locked");
+    init_git_repo(&repo);
+    let wt_root = dir.path().join("managed-wt");
+    let (adapter, _rx) = GatedWorktreeAdapter::new();
+    let services = RuntimeServices::open(
+        &dir.path().join("agent.sqlite3"),
+        [Arc::clone(&adapter) as Arc<dyn ProviderAdapter>],
+    )
+    .unwrap();
+    services
+        .runtime
+        .set_worktree_roots_provider(Arc::new(StaticManagedWorktreeRoots::new([wt_root])));
+
+    let ws = services
+        .runtime
+        .register_workspace(repo.clone())
+        .await
+        .unwrap();
+    let created = services
+        .worktrees
+        .create(CreateManagedWorktreeRequest {
+            workspace_id: ws.id,
+            operation_id: None,
+            start_ref: None,
+            branch_name: Some("feat/missing-locked".into()),
+        })
+        .await
+        .unwrap();
+    let wt_path = std::path::PathBuf::from(&created.worktree.path);
+    let wt_str = created.worktree.path.clone();
+
+    // Lock the worktree and delete its directory externally so Git marks it both `locked` and `prunable`.
+    run_git(&repo, &["worktree", "lock", "--reason", "hold-me", &wt_str]);
+    fs::remove_dir_all(&wt_path).unwrap();
+
+    // Non-forced remove MUST refuse with `RequiresForce` and preserve the locked record.
+    let refused = services
+        .worktrees
+        .remove(RemoveManagedWorktreeRequest {
+            workspace_id: ws.id,
+            worktree_path: wt_str.clone(),
+            force: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(refused.status, RemoveManagedWorktreeStatus::RequiresForce);
+    assert_eq!(
+        refused.failure_code,
+        Some(CommandFailureCode::WorktreeLocked)
+    );
+    assert!(refused.locked);
+    assert_eq!(refused.lock_reason.as_deref(), Some("hold-me"));
+
+    let still_listed = services.worktrees.list(ws.id).await.unwrap();
+    assert_eq!(
+        still_listed.worktrees.len(),
+        1,
+        "locked missing worktree must remain until forced"
+    );
+
+    // Forced remove MUST unlock and genuinely prune the stale record from Git metadata.
+    let forced = services
+        .worktrees
+        .remove(RemoveManagedWorktreeRequest {
+            workspace_id: ws.id,
+            worktree_path: wt_str.clone(),
+            force: true,
+        })
+        .await
+        .unwrap();
+    assert_eq!(forced.status, RemoveManagedWorktreeStatus::Removed);
+    assert_eq!(
+        forced.branch_preserved.as_deref(),
+        Some("feat/missing-locked")
+    );
+
+    let after_prune = services.worktrees.list(ws.id).await.unwrap();
+    assert!(
+        after_prune.worktrees.is_empty(),
+        "forced removal of missing+locked worktree must prune the record cleanly"
+    );
+
+    let porcelain = run_git(&repo, &["worktree", "list", "--porcelain"]);
+    assert!(
+        !porcelain.contains("feat/missing-locked"),
+        "git worktree list must no longer retain pruned locked worktree: {porcelain}"
+    );
+    // Preserved local branch must still exist.
+    let branch_check = run_git(&repo, &["branch", "--list", "feat/missing-locked"]);
+    assert!(branch_check.contains("feat/missing-locked"));
+
+    services.runtime.shutdown().await;
+}

@@ -182,6 +182,201 @@ describe("managedWorktreesDialogStore lifecycle, removal guards, and prune", () 
     expect(invalidatedCount).toBe(1);
   });
 
+  test("refreshes active thread snapshot immediately after removing a worktree and allows removing missing+locked entries", async () => {
+    const missingLocked = makeWorktree({
+      bucket: "9999ffff",
+      health: "missing",
+      prunable: true,
+      locked: true,
+      lockReason: "hold-me",
+    });
+    const missingUnlocked = makeWorktree({
+      bucket: "8888eeee",
+      health: "missing",
+      prunable: true,
+      locked: false,
+      lockReason: null,
+    });
+
+    // Missing + locked worktree MUST expose Remove action for force-unlock & prune, while missing + unlocked hides Remove.
+    const lockedRowHtml = await renderInLocale(
+      "en-US",
+      createElement(ManagedWorktreesDialogBody, {
+        workspaceName: "Pamu",
+        list: makeListResult([missingLocked]),
+        loading: false,
+        loadError: null,
+        pruningPath: null,
+        busy: false,
+        rowErrors: {},
+        onReload: () => {},
+        onOpenThread: () => {},
+        onStartThreadInWorktree: () => {},
+        onRevealPath: () => {},
+        onRequestRemove: () => {},
+        onPrune: () => {},
+      }),
+    );
+    expect(lockedRowHtml).toContain('data-testid="managed-worktree-remove"');
+
+    const unlockedRowHtml = await renderInLocale(
+      "en-US",
+      createElement(ManagedWorktreesDialogBody, {
+        workspaceName: "Pamu",
+        list: makeListResult([missingUnlocked]),
+        loading: false,
+        loadError: null,
+        pruningPath: null,
+        busy: false,
+        rowErrors: {},
+        onReload: () => {},
+        onOpenThread: () => {},
+        onStartThreadInWorktree: () => {},
+        onRevealPath: () => {},
+        onRequestRemove: () => {},
+        onPrune: () => {},
+      }),
+    );
+    expect(unlockedRowHtml).not.toContain(
+      'data-testid="managed-worktree-remove"',
+    );
+    expect(unlockedRowHtml).toContain('data-testid="managed-worktree-prune"');
+
+    // Removing a worktree refreshes active thread projection snapshot so ThreadView flips read-only in place.
+    const syncedRoots: Array<{ workspaceId: string; worktreePath: string }> =
+      [];
+    const store = createManagedWorktreesDialogStore({
+      listManagedWorktrees: async () => makeListResult([missingLocked]),
+      removeManagedWorktree: async (req) => ({
+        status: "removed",
+        worktreePath: req.worktreePath,
+        branchPreserved: missingLocked.branch,
+        failureCode: null,
+        blockers: [],
+        dirty: null,
+        locked: false,
+        lockReason: null,
+        hasSubmodules: false,
+      }),
+      pruneManagedWorktrees: async () => ({
+        workspaceId: "ws-1",
+        prunedCount: 0,
+      }),
+      closeExecutionRootTabs: () => {},
+      invalidateWorkspaceQueries: async () => {},
+      syncRemovedWorktreeActiveThread: async (workspaceId, worktreePath) => {
+        syncedRoots.push({ workspaceId, worktreePath });
+      },
+    });
+
+    await store.getState().openDialog("ws-1");
+    store.getState().requestRemove(missingLocked);
+    store.getState().setForceConfirmed(true);
+    const removed = await store.getState().confirmRemove();
+    expect(removed).toBe(true);
+    expect(syncedRoots).toEqual([
+      { workspaceId: "ws-1", worktreePath: missingLocked.path },
+    ]);
+  });
+
+  test("default production store transitions active ThreadView projection to executionRootAvailable=false in place on worktree removal", async () => {
+    const { threadProjectionStore } = await import("@/agent/projection");
+    const { installTestTransports } = await import(
+      "../../support/transportHarness"
+    );
+    const activeWt = makeWorktree({ bucket: "7777dddd" });
+    let available = true;
+    const makeActiveSnapshot = () => ({
+      seq: available ? 1 : 2,
+      thread: {
+        id: "thread-active-wt",
+        workspaceId: "ws-1",
+        workspace: activeWt.path,
+        worktreePath: activeWt.path,
+        worktreeBranch: activeWt.branch,
+        executionRootAvailable: available,
+        provider: {
+          provider: "claude",
+          instanceId: "claude",
+          executablePath: null,
+          serverUrl: null,
+          driverConfig: null,
+        },
+        instanceId: "claude",
+        instanceDisplayName: "Claude Code",
+        instanceAccentColor: null,
+        instanceDeleted: false,
+        title: "Active WT thread",
+        titleLocked: false,
+        nativeSession: null,
+        permissionMode: "read_only" as const,
+        modelId: null,
+        reasoningEffort: null,
+        pinnedAt: null,
+        archivedAt: null,
+        createdAt: 1_000,
+        updatedAt: 2_000,
+      },
+      turns: [],
+      capabilities: null,
+      olderCursor: null,
+      hasMoreHistory: false,
+      totalTurnCount: 0,
+      plan: null,
+      requests: [],
+    });
+
+    const restore = installTestTransports({
+      agent: {
+        subscribeThread: async (_threadId, onMessage) => {
+          onMessage({ type: "snapshot", snapshot: makeActiveSnapshot() });
+          return {
+            subscriptionId: "sub-active-wt",
+            unsubscribe: async () => {},
+          };
+        },
+        fetchThreadSnapshot: async () => makeActiveSnapshot(),
+        listManagedWorktrees: async () =>
+          makeListResult(available ? [activeWt] : []),
+        removeManagedWorktree: async (req) => {
+          available = false;
+          return {
+            status: "removed",
+            worktreePath: req.worktreePath,
+            branchPreserved: activeWt.branch,
+            failureCode: null,
+            blockers: [],
+            dirty: null,
+            locked: false,
+            lockReason: null,
+            hasSubmodules: false,
+          };
+        },
+      },
+    });
+
+    try {
+      await threadProjectionStore.getState().activateThread("thread-active-wt");
+      expect(
+        threadProjectionStore.getState().projections["thread-active-wt"]
+          ?.snapshot?.thread.executionRootAvailable,
+      ).toBe(true);
+
+      const store = createManagedWorktreesDialogStore();
+      await store.getState().openDialog("ws-1");
+      store.getState().requestRemove(activeWt);
+      const removed = await store.getState().confirmRemove();
+      expect(removed).toBe(true);
+      expect(
+        threadProjectionStore.getState().projections["thread-active-wt"]
+          ?.snapshot?.thread.executionRootAvailable,
+      ).toBe(false);
+    } finally {
+      await threadProjectionStore.getState().activateThread(null);
+      restore();
+    }
+  });
+
   test("gates dirty worktree behind forceConfirmed checkbox and handles server requires_force escalation & blockers", async () => {
     const dirty = makeWorktree({
       bucket: "2222bbbb",

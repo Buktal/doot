@@ -145,12 +145,6 @@ impl GitService {
         self.inner.events_tx.subscribe()
     }
 
-    /// Switches the active Git metadata watcher to `workspace_id`, tearing down any prior watcher.
-    pub async fn watch_workspace(&self, workspace_id: Option<Uuid>) -> Result<(), RuntimeError> {
-        self.watch_execution_root(workspace_id.map(ExecutionRoot::main))
-            .await
-    }
-
     /// Switches the active Git metadata watcher to a validated `ExecutionRoot`, tearing down any prior watcher.
     pub async fn watch_execution_root(
         &self,
@@ -182,28 +176,22 @@ impl GitService {
     }
 
     /// Returns whether an active Agent write turn holds a lease on `target` or any overlapping `repo_root`.
-    pub async fn is_write_lease_busy(
-        &self,
-        target: impl Into<ExecutionRoot>,
-    ) -> Result<bool, RuntimeError> {
+    pub async fn is_write_lease_busy(&self, target: ExecutionRoot) -> Result<bool, RuntimeError> {
         let resolved = self
             .inner
             .workspace_roots
-            .resolve_execution_root(target.into())
+            .resolve_execution_root(target)
             .await?;
         let scope_key = self.resolve_repo_scope_key(&resolved.execution_path).await;
         Ok(self.inner.write_lease_gate.is_repo_busy(&scope_key).await)
     }
 
     /// Reads an aggregated Git status snapshot for `target` (always permitted during active write leases).
-    pub async fn status(
-        &self,
-        target: impl Into<ExecutionRoot>,
-    ) -> Result<GitStatusSnapshot, RuntimeError> {
+    pub async fn status(&self, target: ExecutionRoot) -> Result<GitStatusSnapshot, RuntimeError> {
         let root = self
             .inner
             .workspace_roots
-            .resolve_execution_root(target.into())
+            .resolve_execution_root(target)
             .await?;
         let workspace_id = root.workspace_id;
         let execution_path = root.execution_path.clone();
@@ -249,14 +237,14 @@ impl GitService {
     /// Reads a bounded 8 MiB single-file unified diff for `path` (always permitted during active write leases).
     pub async fn diff(
         &self,
-        target: impl Into<ExecutionRoot>,
+        target: ExecutionRoot,
         path: String,
         scope: GitDiffScope,
     ) -> Result<GitDiffResult, RuntimeError> {
         let root = self
             .inner
             .workspace_roots
-            .resolve_execution_root(target.into())
+            .resolve_execution_root(target)
             .await?;
         let execution_path = root.execution_path;
         self.run_blocking("git diff task failed", move |cli| {
@@ -268,12 +256,12 @@ impl GitService {
     /// Lists local Git branches for `target` (always permitted during active write leases).
     pub async fn list_branches(
         &self,
-        target: impl Into<ExecutionRoot>,
+        target: ExecutionRoot,
     ) -> Result<GitBranchListResult, RuntimeError> {
         let root = self
             .inner
             .workspace_roots
-            .resolve_execution_root(target.into())
+            .resolve_execution_root(target)
             .await?;
         let workspace_id = root.workspace_id;
         let execution_path = root.execution_path;
@@ -286,10 +274,10 @@ impl GitService {
     /// Stages files in `target`, serialized per physical repository and guarded by a transient write lease.
     pub async fn stage_files(
         &self,
-        target: impl Into<ExecutionRoot>,
+        target: ExecutionRoot,
         paths: Vec<String>,
     ) -> Result<GitStatusSnapshot, RuntimeError> {
-        self.run_write(target.into(), "git stage task failed", move |cli, root| {
+        self.run_write(target, "git stage task failed", move |cli, root| {
             let mut snapshot = commit::stage_workspace_files(
                 &cli,
                 root.workspace_id,
@@ -306,24 +294,20 @@ impl GitService {
     /// Unstages files in `target`, serialized per physical repository and guarded by a transient write lease.
     pub async fn unstage_files(
         &self,
-        target: impl Into<ExecutionRoot>,
+        target: ExecutionRoot,
         paths: Vec<String>,
     ) -> Result<GitStatusSnapshot, RuntimeError> {
-        self.run_write(
-            target.into(),
-            "git unstage task failed",
-            move |cli, root| {
-                let mut snapshot = commit::unstage_workspace_files(
-                    &cli,
-                    root.workspace_id,
-                    &root.execution_path,
-                    &paths,
-                )?;
-                snapshot.worktree_path = root.worktree_path;
-                snapshot.execution_root_key = root.execution_root_key;
-                Ok(snapshot)
-            },
-        )
+        self.run_write(target, "git unstage task failed", move |cli, root| {
+            let mut snapshot = commit::unstage_workspace_files(
+                &cli,
+                root.workspace_id,
+                &root.execution_path,
+                &paths,
+            )?;
+            snapshot.worktree_path = root.worktree_path;
+            snapshot.execution_root_key = root.execution_root_key;
+            Ok(snapshot)
+        })
         .await
     }
 
@@ -346,10 +330,9 @@ impl GitService {
     /// Switches branches in `target`, serialized per physical repository and guarded by a transient write lease.
     pub async fn switch_branch(
         &self,
-        target: impl Into<ExecutionRoot>,
+        target: ExecutionRoot,
         branch_name: String,
     ) -> Result<GitBranchMutationResult, RuntimeError> {
-        let target = target.into();
         let wt_path = target.worktree_path.clone();
         let result = self
             .run_write(target, "git switch branch task failed", move |cli, root| {
@@ -375,11 +358,10 @@ impl GitService {
     /// Creates and switches to a local branch in `target`, serialized per repo and guarded by a transient write lease.
     pub async fn create_branch(
         &self,
-        target: impl Into<ExecutionRoot>,
+        target: ExecutionRoot,
         branch_name: String,
         start_point: Option<String>,
     ) -> Result<GitBranchMutationResult, RuntimeError> {
-        let target = target.into();
         let wt_path = target.worktree_path.clone();
         let result = self
             .run_write(target, "git create branch task failed", move |cli, root| {
@@ -419,7 +401,7 @@ impl GitService {
     /// Acquires the per-repository write lock and a transient `WriteLeaseRegistry` lease scoped to canonical `repo_root`.
     pub(crate) async fn acquire_write_lease(
         &self,
-        target: impl Into<ExecutionRoot>,
+        target: ExecutionRoot,
     ) -> Result<
         (
             ResolvedExecutionRoot,
@@ -431,7 +413,7 @@ impl GitService {
         let resolved_root = self
             .inner
             .workspace_roots
-            .resolve_execution_root_for_write(target.into())
+            .resolve_execution_root_for_write(target)
             .await?;
         let (scope_key, repo_lock) = self.resolve_repo_lock(&resolved_root.execution_path).await;
         self.inner

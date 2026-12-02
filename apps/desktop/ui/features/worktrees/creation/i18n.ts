@@ -109,7 +109,7 @@ export const worktreeFlowLocale = defineLocaleBundle({
       existingRequiredError:
         "Select an existing managed Worktree or switch to New Worktree before continuing.",
       creationCreatingTitle: "Creating managed Worktree…",
-      creationStartingSessionTitle: "Worktree ready — starting session…",
+      creationStartingSessionTitle: "Worktree ready — starting thread…",
       creationFailedTitle: "Failed to create managed Worktree",
       creationCancelledTitle: "Managed Worktree creation cancelled",
       creationStartRefMeta: "Start ref: {{ref}}",

@@ -26,7 +26,7 @@ use pamu_agent_runtime::{
         MAX_PROVIDER_INSTANCES, default_builtin_instances, is_valid_instance_id,
         validate_provider_instance_config,
     },
-    normalize_and_validate_worktrees_directory,
+    normalize_and_validate_worktrees_directory, normalize_identity_key,
 };
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -343,20 +343,6 @@ fn upgrade_prerelease_to_v4(value: Value) -> Option<DesktopSettings> {
     })
 }
 
-/// Computes a platform-aware deduplication key for comparing managed worktree root strings.
-fn normalize_worktree_dir_key(path: &str) -> String {
-    let unified = path.trim().replace('\\', "/");
-    let stripped = unified.trim_end_matches('/');
-    #[cfg(windows)]
-    {
-        stripped.to_lowercase()
-    }
-    #[cfg(not(windows))]
-    {
-        stripped.to_string()
-    }
-}
-
 /// Validates and applies a custom `worktreesDirectory` update, archiving the previously configured
 /// non-empty directory into `previousWorktreesDirectories` (deduplicated, bounded to 16 entries).
 pub(crate) fn apply_worktrees_directory_update(
@@ -367,22 +353,22 @@ pub(crate) fn apply_worktrees_directory_update(
         .map_err(|_| SettingsError::InvalidWorktreeDirectory)?;
     let prev = settings.worktrees_directory.clone();
     let changed = match (&prev, &next) {
-        (Some(a), Some(b)) => normalize_worktree_dir_key(a) != normalize_worktree_dir_key(b),
+        (Some(a), Some(b)) => normalize_identity_key(a) != normalize_identity_key(b),
         (None, None) => false,
         _ => true,
     };
     if changed && let Some(old_dir) = prev {
-        let old_key = normalize_worktree_dir_key(&old_dir);
+        let old_key = normalize_identity_key(&old_dir);
         settings
             .previous_worktrees_directories
-            .retain(|entry| normalize_worktree_dir_key(entry) != old_key);
+            .retain(|entry| normalize_identity_key(entry) != old_key);
         settings.previous_worktrees_directories.push(old_dir);
     }
     if let Some(active) = &next {
-        let active_key = normalize_worktree_dir_key(active);
+        let active_key = normalize_identity_key(active);
         settings
             .previous_worktrees_directories
-            .retain(|entry| normalize_worktree_dir_key(entry) != active_key);
+            .retain(|entry| normalize_identity_key(entry) != active_key);
     }
     if settings.previous_worktrees_directories.len() > MAX_PREVIOUS_WORKTREE_DIRS {
         let overflow = settings.previous_worktrees_directories.len() - MAX_PREVIOUS_WORKTREE_DIRS;

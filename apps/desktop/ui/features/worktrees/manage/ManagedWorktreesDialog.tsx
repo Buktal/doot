@@ -1,7 +1,7 @@
 /**
  * Shell-level Managed Worktrees dialog aligned with ZCode's `ManagedWorktreesDialog` layout.
  * Opens from the sidebar workspace overflow menu or the `"pamu:open-manage-worktrees"` custom event,
- * reconciles live managed worktree state from the host, and coordinates session navigation,
+ * reconciles live managed worktree state from the host, and coordinates thread navigation,
  * `"pamu:start-thread-in-worktree"` handoff, stale-record pruning, and safe removal confirmation.
  */
 
@@ -54,6 +54,60 @@ export interface ManagedWorktreesDialogBodyProps {
   onPrune: (worktree: ManagedWorktreeInfo) => void;
 }
 
+// Renders the Managed Worktrees dialog header with workspace capacity usage and refresh trigger.
+function ManagedWorktreesDialogHeader({
+  workspaceName,
+  list,
+  loading,
+  busy,
+  onReload,
+}: {
+  workspaceName: string;
+  list: ManagedWorktreeListResult | null;
+  loading: boolean;
+  busy: boolean;
+  onReload: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <DialogHeader className="pr-8">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <FolderGit2 className="size-5 shrink-0 text-muted-foreground" />
+          <AppDialogTitle className="truncate">
+            {t("worktreeManage.dialogTitle")}
+          </AppDialogTitle>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          data-testid="managed-worktrees-refresh"
+          disabled={loading || busy}
+          aria-label={t("worktreeManage.refreshAria")}
+          onClick={onReload}
+          className="shrink-0 text-muted-foreground hover:text-foreground"
+        >
+          {loading ? <Spinner className="size-3.5" /> : <RefreshCw />}
+        </Button>
+      </div>
+      <AppDialogDescription className="break-words">
+        {list
+          ? t("worktreeManage.dialogDescriptionWithUsage", {
+              workspace: workspaceName,
+              workspaceCount: list.workspaceCount,
+              workspaceLimit: list.workspaceLimit,
+              globalCount: list.globalCount,
+              globalLimit: list.globalLimit,
+            })
+          : t("worktreeManage.dialogDescription", {
+              workspace: workspaceName,
+            })}
+      </AppDialogDescription>
+    </DialogHeader>
+  );
+}
+
 // Pure dialog content tree shared between ManagedWorktreesDialog and static-markup tests.
 export function ManagedWorktreesDialogBody({
   workspaceName,
@@ -75,41 +129,13 @@ export function ManagedWorktreesDialogBody({
 
   return (
     <>
-      <DialogHeader className="pr-8">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <FolderGit2 className="size-5 shrink-0 text-muted-foreground" />
-            <AppDialogTitle className="truncate">
-              {t("worktreeManage.dialogTitle")}
-            </AppDialogTitle>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            data-testid="managed-worktrees-refresh"
-            disabled={loading || busy}
-            aria-label={t("worktreeManage.refreshAria")}
-            onClick={onReload}
-            className="shrink-0 text-muted-foreground hover:text-foreground"
-          >
-            {loading ? <Spinner className="size-3.5" /> : <RefreshCw />}
-          </Button>
-        </div>
-        <AppDialogDescription className="break-words">
-          {list
-            ? t("worktreeManage.dialogDescriptionWithUsage", {
-                workspace: workspaceName,
-                workspaceCount: list.workspaceCount,
-                workspaceLimit: list.workspaceLimit,
-                globalCount: list.globalCount,
-                globalLimit: list.globalLimit,
-              })
-            : t("worktreeManage.dialogDescription", {
-                workspace: workspaceName,
-              })}
-        </AppDialogDescription>
-      </DialogHeader>
+      <ManagedWorktreesDialogHeader
+        workspaceName={workspaceName}
+        list={list}
+        loading={loading}
+        busy={busy}
+        onReload={onReload}
+      />
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
         {loadError && (
@@ -181,49 +207,11 @@ export function ManagedWorktreesDialogBody({
   );
 }
 
-// Store-connected Managed Worktrees dialog mounted at the app shell level and listening for open events.
-export function ManagedWorktreesDialog() {
-  const open = useManagedWorktreesDialogStore((state) => state.open);
-  const workspaceId = useManagedWorktreesDialogStore(
-    (state) => state.workspaceId,
-  );
-  const list = useManagedWorktreesDialogStore((state) => state.list);
-  const loading = useManagedWorktreesDialogStore((state) => state.loading);
-  const loadError = useManagedWorktreesDialogStore((state) => state.loadError);
-  const pruningPath = useManagedWorktreesDialogStore(
-    (state) => state.pruningPath,
-  );
-  const rowErrors = useManagedWorktreesDialogStore((state) => state.rowErrors);
-  const confirmTarget = useManagedWorktreesDialogStore(
-    (state) => state.confirmTarget,
-  );
-  const removing = useManagedWorktreesDialogStore((state) => state.removing);
-  const openDialog = useManagedWorktreesDialogStore(
-    (state) => state.openDialog,
-  );
-  const closeDialog = useManagedWorktreesDialogStore(
-    (state) => state.closeDialog,
-  );
-  const reload = useManagedWorktreesDialogStore((state) => state.reload);
-  const requestRemove = useManagedWorktreesDialogStore(
-    (state) => state.requestRemove,
-  );
-  const cancelRemove = useManagedWorktreesDialogStore(
-    (state) => state.cancelRemove,
-  );
-  const setForceConfirmed = useManagedWorktreesDialogStore(
-    (state) => state.setForceConfirmed,
-  );
-  const confirmRemove = useManagedWorktreesDialogStore(
-    (state) => state.confirmRemove,
-  );
-  const pruneWorktree = useManagedWorktreesDialogStore(
-    (state) => state.pruneWorktree,
-  );
-
-  useModalScope("managed-worktrees-dialog", open);
-
-  const { workspaces } = useWorkspacesQuery();
+// Connects navigation, unsaved-buffer workspace switching, and OS reveal actions for ManagedWorktreesDialog.
+function useManagedWorktreesNavigationHandlers(
+  workspaceId: string | null,
+  closeDialog: () => void,
+) {
   const activeWorkspaceId = useNavigationStore(
     (state) => state.activeWorkspaceId,
   );
@@ -233,18 +221,7 @@ export function ManagedWorktreesDialog() {
     (state) => state.requestWorkspaceSwitch,
   );
 
-  // Listens for the cross-feature `pamu:open-manage-worktrees` custom event dispatched by TitleBar popover.
-  useEffect(() => {
-    return subscribeOpenManageWorktrees((targetWorkspaceId) => {
-      void openDialog(targetWorkspaceId);
-    });
-  }, [openDialog]);
-
-  const workspace = workspaces.find((item) => item.id === workspaceId) ?? null;
-  const workspaceName = workspace?.name ?? workspaceId ?? "";
-  const busy = removing || pruningPath !== null;
-
-  // Navigates to a linked session from the dialog, respecting unsaved-buffer guards across workspaces.
+  // Navigates to a linked thread from the dialog, respecting unsaved-buffer guards across workspaces.
   const handleOpenThread = (thread: ManagedWorktreeThreadRef) => {
     if (!workspaceId) return;
     closeDialog();
@@ -277,13 +254,39 @@ export function ManagedWorktreesDialog() {
     }).catch(() => {});
   };
 
+  return { handleOpenThread, handleStartThreadInWorktree, handleRevealPath };
+}
+
+// Store-connected Managed Worktrees dialog mounted at the app shell level and listening for open events.
+export function ManagedWorktreesDialog() {
+  const dialog = useManagedWorktreesDialogStore();
+  useModalScope("managed-worktrees-dialog", dialog.open);
+
+  const { workspaces } = useWorkspacesQuery();
+  const { handleOpenThread, handleStartThreadInWorktree, handleRevealPath } =
+    useManagedWorktreesNavigationHandlers(
+      dialog.workspaceId,
+      dialog.closeDialog,
+    );
+
+  useEffect(() => {
+    return subscribeOpenManageWorktrees((targetWorkspaceId) => {
+      void dialog.openDialog(targetWorkspaceId);
+    });
+  }, [dialog.openDialog]);
+
+  const workspace =
+    workspaces.find((item) => item.id === dialog.workspaceId) ?? null;
+  const workspaceName = workspace?.name ?? dialog.workspaceId ?? "";
+  const busy = dialog.removing || dialog.pruningPath !== null;
+
   return (
     <>
       <Dialog
-        open={open}
+        open={dialog.open}
         onOpenChange={(nextOpen) => {
           if (!nextOpen && !busy) {
-            closeDialog();
+            dialog.closeDialog();
           }
         }}
       >
@@ -294,28 +297,28 @@ export function ManagedWorktreesDialog() {
         >
           <ManagedWorktreesDialogBody
             workspaceName={workspaceName}
-            list={list}
-            loading={loading}
-            loadError={loadError}
-            pruningPath={pruningPath}
+            list={dialog.list}
+            loading={dialog.loading}
+            loadError={dialog.loadError}
+            pruningPath={dialog.pruningPath}
             busy={busy}
-            rowErrors={rowErrors}
-            onReload={() => void reload()}
+            rowErrors={dialog.rowErrors}
+            onReload={() => void dialog.reload()}
             onOpenThread={handleOpenThread}
             onStartThreadInWorktree={handleStartThreadInWorktree}
             onRevealPath={handleRevealPath}
-            onRequestRemove={requestRemove}
-            onPrune={(worktree) => void pruneWorktree(worktree)}
+            onRequestRemove={dialog.requestRemove}
+            onPrune={(worktree) => void dialog.pruneWorktree(worktree)}
           />
         </AppDialogContent>
       </Dialog>
 
       <RemoveWorktreeConfirmDialog
-        target={confirmTarget}
-        removing={removing}
-        onForceConfirmedChange={setForceConfirmed}
-        onCancel={cancelRemove}
-        onConfirm={() => void confirmRemove()}
+        target={dialog.confirmTarget}
+        removing={dialog.removing}
+        onForceConfirmedChange={dialog.setForceConfirmed}
+        onCancel={dialog.cancelRemove}
+        onConfirm={() => void dialog.confirmRemove()}
       />
     </>
   );

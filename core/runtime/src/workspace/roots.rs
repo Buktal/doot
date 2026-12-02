@@ -62,13 +62,6 @@ impl ExecutionRoot {
     }
 }
 
-impl From<Uuid> for ExecutionRoot {
-    /// Converts a bare workspace UUID into a main-directory `ExecutionRoot` for backward compatibility.
-    fn from(workspace_id: Uuid) -> Self {
-        Self::main(workspace_id)
-    }
-}
-
 /// Validated physical execution root resolved by `WorkspaceRoots` for downstream services.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedExecutionRoot {
@@ -211,19 +204,17 @@ impl WorkspaceRoots {
     /// Resolves and validates an `ExecutionRoot` for read operations.
     pub async fn resolve_execution_root(
         &self,
-        target: impl Into<ExecutionRoot>,
+        target: ExecutionRoot,
     ) -> Result<ResolvedExecutionRoot, RuntimeError> {
-        self.resolver.resolve_execution_root(target.into()).await
+        self.resolver.resolve_execution_root(target).await
     }
 
     /// Resolves and validates an `ExecutionRoot` for mutating operations, failing if shutting down.
     pub async fn resolve_execution_root_for_write(
         &self,
-        target: impl Into<ExecutionRoot>,
+        target: ExecutionRoot,
     ) -> Result<ResolvedExecutionRoot, RuntimeError> {
-        self.resolver
-            .resolve_execution_root_for_write(target.into())
-            .await
+        self.resolver.resolve_execution_root_for_write(target).await
     }
 }
 

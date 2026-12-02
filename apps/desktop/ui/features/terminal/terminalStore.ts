@@ -400,9 +400,16 @@ export function createTerminalStore(
       // Pulls authoritative open terminal sessions for one execution root without auto-spawning.
       syncTerminalsForRoot: async (target) => {
         try {
-          const sessions = await transport.listTerminals(
+          const rawSessions = await transport.listTerminals(
             target.workspaceId,
             target.worktreePath,
+          );
+          const sessions = rawSessions.filter(
+            (session) =>
+              buildExecutionRootKey(
+                session.workspaceId,
+                session.worktreePath,
+              ) === target.rootKey,
           );
           updateRoot(target.rootKey, (current) =>
             reconcileSyncedSlice(current, sessions),

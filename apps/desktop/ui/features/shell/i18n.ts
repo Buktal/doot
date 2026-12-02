@@ -267,13 +267,6 @@ export const shellLocale = defineLocaleBundle({
       worktreeBlockedHeading: "当前被以下占用项阻塞，暂不可联动移除：",
       worktreeMissingNote:
         "该 Worktree 目录在磁盘上已不存在，可在「管理 Worktrees」中清理失效记录。",
-      worktreeBlockerCreating: "正在创建中",
-      worktreeBlockerActiveTurn: "{{count}} 个运行中的轮次",
-      worktreeBlockerQueuedTurn: "{{count}} 个排队中的轮次",
-      worktreeBlockerPendingInteraction: "{{count}} 条待处理交互请求",
-      worktreeBlockerActiveTerminal: "{{count}} 个活跃终端会话",
-      worktreeBlockerUnsavedFile: "{{count}} 个未保存的编辑文件",
-      worktreeBlockerRemoving: "该 Worktree 正在移除中",
     },
     batchDeleteDialog: {
       title: "批量永久删除已归档会话？",
@@ -556,13 +549,6 @@ export const shellLocale = defineLocaleBundle({
         "Coupled removal is disabled while the following resources are active:",
       worktreeMissingNote:
         "This worktree folder is already missing on disk. You can prune stale records in Manage Worktrees.",
-      worktreeBlockerCreating: "Worktree creation in progress",
-      worktreeBlockerActiveTurn: "{{count}} active turn(s)",
-      worktreeBlockerQueuedTurn: "{{count}} queued turn(s)",
-      worktreeBlockerPendingInteraction: "{{count}} pending interaction(s)",
-      worktreeBlockerActiveTerminal: "{{count}} active terminal session(s)",
-      worktreeBlockerUnsavedFile: "{{count}} unsaved editor file(s)",
-      worktreeBlockerRemoving: "Worktree removal already in progress",
     },
     batchDeleteDialog: {
       title: "Delete archived sessions permanently?",

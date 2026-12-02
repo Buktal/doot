@@ -384,6 +384,67 @@ describe("WorktreeCreationStage", () => {
     expect(html).toContain("取消创建");
   });
 
+  test("keeps Cancel button enabled during active creation even when busyAction is true, disabling only while cancelling", async () => {
+    const activeCreation = {
+      operationId: "op-active",
+      workspace: makeWorkspace(),
+      startRef: "main",
+      branchName: "feat/cancel-me",
+      promptText: "Run long checkout",
+      richDraft: null,
+      hasDraft: true,
+      execution: {
+        instanceId: "claude",
+        permissionMode: "read_only" as const,
+        modelId: null,
+        reasoningEffort: null,
+      },
+      phase: "creating" as const,
+      output: "",
+      resolvedBranchName: "feat/cancel-me",
+      errorMessage: null,
+      errorId: null,
+      failureCode: null,
+      cancelling: false,
+    };
+
+    const enabledHtml = await renderInLocale(
+      "en-US",
+      createElement(WorktreeCreationStage, {
+        creation: activeCreation,
+        busyAction: true,
+        onCancel: NOOP,
+        onRetry: NOOP,
+        onContinueMain: NOOP,
+        onDiscardDraft: NOOP,
+      }),
+    );
+    const enabledButtonTag =
+      enabledHtml.match(
+        /<button[^>]*data-testid="worktree-creation-cancel"[^>]*>/,
+      )?.[0] ?? "";
+    expect(enabledButtonTag).not.toBe("");
+    expect(enabledButtonTag).not.toContain(' disabled=""');
+    expect(enabledButtonTag).not.toContain("data-disabled");
+
+    const cancellingHtml = await renderInLocale(
+      "en-US",
+      createElement(WorktreeCreationStage, {
+        creation: { ...activeCreation, cancelling: true },
+        busyAction: true,
+        onCancel: NOOP,
+        onRetry: NOOP,
+        onContinueMain: NOOP,
+        onDiscardDraft: NOOP,
+      }),
+    );
+    const cancellingButtonTag =
+      cancellingHtml.match(
+        /<button[^>]*data-testid="worktree-creation-cancel"[^>]*>/,
+      )?.[0] ?? "";
+    expect(cancellingButtonTag).toContain(' disabled=""');
+  });
+
   test("renders failed phase with localized error, Pamu Error ID, and all 3 recovery actions", async () => {
     const html = await renderInLocale(
       "zh-CN",

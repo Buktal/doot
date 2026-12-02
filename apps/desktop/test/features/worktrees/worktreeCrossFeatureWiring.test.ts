@@ -28,7 +28,6 @@ import {
   START_THREAD_IN_WORKTREE_EVENT,
   subscribeStartThreadInWorktree,
 } from "@/features/worktrees/creation";
-import { resetWorktreeEventStateForTests } from "@/features/worktrees/creation/worktreeEvents";
 import {
   dispatchStartThreadInWorktree as dispatchStartFromManageDialog,
   OPEN_MANAGE_WORKTREES_EVENT as MANAGE_OPEN_EVENT,
@@ -94,7 +93,6 @@ function makeListResult(
 
 afterEach(() => {
   resetAppStateForTests();
-  resetWorktreeEventStateForTests();
   useManagedWorktreesDialogStore.getState().closeDialog();
   useUnsavedGuardStore.getState().resetForTests();
   useWorkspaceFileEditorStore.setState({ byRoot: {} });

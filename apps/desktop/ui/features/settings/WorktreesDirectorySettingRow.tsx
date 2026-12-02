@@ -109,6 +109,73 @@ function WorktreesDirectoryStatusFeedback({
   );
 }
 
+// Renders the title, description, Reset, and Save controls above the directory path input.
+function WorktreesDirectoryHeader({
+  inputId,
+  helperId,
+  busy,
+  canReset,
+  isDirty,
+  saving,
+  onResetToDefault,
+  onSave,
+}: {
+  inputId: string;
+  helperId: string;
+  busy: boolean;
+  canReset: boolean;
+  isDirty: boolean;
+  saving: boolean;
+  onResetToDefault: () => Promise<boolean>;
+  onSave: () => Promise<boolean>;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-4">
+      <FieldContent className="min-w-0">
+        <FormFieldLabel htmlFor={inputId} className="text-ui-base">
+          {t("settings.general.worktreesDirectory.label")}
+        </FormFieldLabel>
+        <FormFieldDescription id={helperId}>
+          {t("settings.general.worktreesDirectory.description")}
+        </FormFieldDescription>
+      </FieldContent>
+
+      <div className="flex shrink-0 items-center gap-2">
+        {canReset && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-testid="worktrees-directory-reset"
+            disabled={busy}
+            onClick={() => void onResetToDefault()}
+            className="text-muted-foreground"
+          >
+            <RotateCcw data-icon="inline-start" />
+            {t("settings.general.worktreesDirectory.resetAction")}
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant={isDirty ? "default" : "secondary"}
+          size="sm"
+          data-testid="worktrees-directory-save"
+          disabled={busy || !isDirty}
+          onClick={() => void onSave()}
+        >
+          {saving ? (
+            <Spinner data-icon="inline-start" />
+          ) : (
+            <Save data-icon="inline-start" />
+          )}
+          {t("settings.general.worktreesDirectory.saveAction")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 // Pure presentational row for Managed Worktree Directory inside Settings -> General (exported for SSR tests).
 export function WorktreesDirectorySettingRowView({
   state,
@@ -127,9 +194,7 @@ export function WorktreesDirectorySettingRowView({
     !busy && (state.savedDirectory !== null || state.draft.trim().length > 0);
   const defaultDir = state.info?.defaultDirectory ?? null;
   const placeholder = defaultDir
-    ? t("settings.general.worktreesDirectory.placeholder", {
-        dir: defaultDir,
-      })
+    ? t("settings.general.worktreesDirectory.placeholder", { dir: defaultDir })
     : t("settings.general.worktreesDirectory.placeholderFallback");
   const errorMessage = state.errorKey
     ? t(state.errorKey, { max: MAX_WORKTREE_DIRECTORY_CHARS })
@@ -144,48 +209,16 @@ export function WorktreesDirectorySettingRowView({
       data-invalid={errorMessage !== null}
       className="gap-3 px-5 py-4"
     >
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <FieldContent className="min-w-0">
-          <FormFieldLabel htmlFor={inputId} className="text-ui-base">
-            {t("settings.general.worktreesDirectory.label")}
-          </FormFieldLabel>
-          <FormFieldDescription id={helperId}>
-            {t("settings.general.worktreesDirectory.description")}
-          </FormFieldDescription>
-        </FieldContent>
-
-        <div className="flex shrink-0 items-center gap-2">
-          {canReset && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-testid="worktrees-directory-reset"
-              disabled={busy}
-              onClick={() => void onResetToDefault()}
-              className="text-muted-foreground"
-            >
-              <RotateCcw data-icon="inline-start" />
-              {t("settings.general.worktreesDirectory.resetAction")}
-            </Button>
-          )}
-          <Button
-            type="button"
-            variant={state.isDirty ? "default" : "secondary"}
-            size="sm"
-            data-testid="worktrees-directory-save"
-            disabled={busy || !state.isDirty}
-            onClick={() => void onSave()}
-          >
-            {state.saving ? (
-              <Spinner data-icon="inline-start" />
-            ) : (
-              <Save data-icon="inline-start" />
-            )}
-            {t("settings.general.worktreesDirectory.saveAction")}
-          </Button>
-        </div>
-      </div>
+      <WorktreesDirectoryHeader
+        inputId={inputId}
+        helperId={helperId}
+        busy={busy}
+        canReset={canReset}
+        isDirty={state.isDirty}
+        saving={state.saving}
+        onResetToDefault={onResetToDefault}
+        onSave={onSave}
+      />
 
       <div className="flex flex-wrap items-center gap-2">
         <Input

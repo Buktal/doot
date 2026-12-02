@@ -145,7 +145,6 @@ function filterExternalBrowserFiles(
 // Validates in-workspace dropped paths via Rust and inserts them with authoritative file/directory kind.
 async function insertValidatedWorkspaceCandidates(
   candidates: readonly WorkspaceReference[],
-  workspacePath: string,
   deps: ComposerDropRouterDeps,
 ): Promise<{
   insertedReferences: WorkspaceReference[];
@@ -156,14 +155,23 @@ async function insertValidatedWorkspaceCandidates(
     return { insertedReferences: [], invalidReferenceCount: 0 };
   }
 
+  const workspaceId = deps.workspaceId?.trim() ?? "";
+  if (workspaceId.length === 0) {
+    const insertedReferences: WorkspaceReference[] = [];
+    for (const candidate of candidates) {
+      insert(candidate);
+      insertedReferences.push(candidate);
+    }
+    return { insertedReferences, invalidReferenceCount: 0 };
+  }
+
   const validator = deps.validateReferences ?? validateWorkspaceReferences;
   const insertedReferences: WorkspaceReference[] = [];
   let invalidReferenceCount = 0;
 
   try {
     const validations = await validator({
-      workspacePath,
-      workspaceId: deps.workspaceId ?? null,
+      workspaceId,
       worktreePath: deps.worktreePath ?? null,
       references: [...candidates],
     });
@@ -217,12 +225,8 @@ export async function routeComposerDrop(
     : { workspaceCandidates: [], externalPaths: [...payload.paths] };
 
   const { insertedReferences, invalidReferenceCount } =
-    workspaceCandidates.length > 0 && deps.workspacePath
-      ? await insertValidatedWorkspaceCandidates(
-          workspaceCandidates,
-          deps.workspacePath,
-          deps,
-        )
+    workspaceCandidates.length > 0
+      ? await insertValidatedWorkspaceCandidates(workspaceCandidates, deps)
       : { insertedReferences: [], invalidReferenceCount: 0 };
 
   if (payload.kind === "paths") {

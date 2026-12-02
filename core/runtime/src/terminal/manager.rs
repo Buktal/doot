@@ -212,13 +212,30 @@ impl TerminalManager {
         }
     }
 
-    /// Lists all open terminal sessions (optionally filtered by `workspace_id`) in creation order.
+    /// Lists all open terminal sessions across all execution roots (optionally filtered by `workspace_id`).
     pub fn list(&self, workspace_id: Option<Uuid>) -> Vec<TerminalSessionInfo> {
-        self.list_for_execution_root(workspace_id, None)
+        let mut items: Vec<TerminalSessionInfo> = self
+            .inner
+            .sessions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .values()
+            .filter(|session| workspace_id.is_none_or(|id| session.workspace_id() == id))
+            .map(|session| session.info())
+            .collect();
+        items.sort_by_key(|info| (info.created_at, info.terminal_id));
+        items
     }
 
-    /// Lists open terminal sessions filtered by optional `workspace_id` and optional `worktree_path`
-    /// (passing `Some(path)` returns only terminals bound to that worktree execution root).
+    /// Lists all open terminal sessions belonging to `workspace_id` across its main root and all worktrees.
+    pub fn list_for_workspace(&self, workspace_id: Uuid) -> Vec<TerminalSessionInfo> {
+        self.list(Some(workspace_id))
+    }
+
+    /// Lists open terminal sessions strictly for one execution root:
+    /// - `(Some(ws), None)` returns ONLY main-root terminals (`worktree_path.is_none()`).
+    /// - `(Some(ws), Some(wt))` returns ONLY terminals bound to `wt`.
+    /// - `(None, None)` returns all open sessions globally.
     pub fn list_for_execution_root(
         &self,
         workspace_id: Option<Uuid>,
@@ -230,8 +247,8 @@ impl TerminalManager {
             .map(|raw| {
                 dunce::canonicalize(raw)
                     .ok()
-                    .map(|p| normalize_identity_key(&p.to_string_lossy().replace('\\', "/")))
-                    .unwrap_or_else(|| normalize_identity_key(&raw.replace('\\', "/")))
+                    .map(|p| normalize_identity_key(&p.to_string_lossy()))
+                    .unwrap_or_else(|| normalize_identity_key(raw))
             });
         let mut items: Vec<TerminalSessionInfo> = self
             .inner
@@ -241,10 +258,10 @@ impl TerminalManager {
             .values()
             .filter(|session| workspace_id.is_none_or(|id| session.workspace_id() == id))
             .filter(|session| match filter_wt_key.as_deref() {
-                Some(wanted_key) => session.worktree_path().is_some_and(|stored| {
-                    normalize_identity_key(&stored.replace('\\', "/")) == wanted_key
-                }),
-                None => true,
+                Some(wanted_key) => session
+                    .worktree_path()
+                    .is_some_and(|stored| normalize_identity_key(&stored) == wanted_key),
+                None => workspace_id.is_none() || session.worktree_path().is_none(),
             })
             .map(|session| session.info())
             .collect();
@@ -269,7 +286,7 @@ impl TerminalManager {
         workspace_id: Uuid,
         execution_root_key: &str,
     ) -> Vec<String> {
-        let wanted = normalize_identity_key(&execution_root_key.replace('\\', "/"));
+        let wanted = normalize_identity_key(execution_root_key);
         self.inner
             .sessions
             .lock()
@@ -277,8 +294,7 @@ impl TerminalManager {
             .values()
             .filter(|session| {
                 session.workspace_id() == workspace_id
-                    && normalize_identity_key(&session.execution_root_key().replace('\\', "/"))
-                        == wanted
+                    && normalize_identity_key(session.execution_root_key()) == wanted
                     && session.is_active_pty()
             })
             .map(|session| session.info().label)

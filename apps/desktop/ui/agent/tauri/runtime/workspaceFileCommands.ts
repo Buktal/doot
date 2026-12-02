@@ -59,24 +59,22 @@ export function createWorkspaceFileCommands(
     removeWorkspace: async (workspaceId) => {
       await invoke("agent_remove_workspace", { workspaceId });
     },
-    // Searches files and directories inside a local workspace or execution root for `@` reference completion.
+    // Searches files and directories inside a validated execution root for `@` reference completion.
     searchWorkspaceFiles: (params) =>
       invoke<WorkspaceFileSearchResponse>("agent_search_workspace_files", {
-        workspacePath: params.workspacePath,
+        workspaceId: params.workspaceId,
         query: params.query,
         forceRescan: params.forceRescan ?? false,
         limit: params.limit ?? null,
-        workspaceId: params.workspaceId ?? null,
         worktreePath: params.worktreePath ?? null,
       }),
-    // Batch-validates structured workspace references before turn submission.
+    // Batch-validates structured workspace references inside a validated execution root before turn submission.
     validateWorkspaceReferences: (params) =>
       invoke<WorkspaceReferenceValidation[]>(
         "agent_validate_workspace_references",
         {
-          workspacePath: params.workspacePath,
+          workspaceId: params.workspaceId,
           references: params.references,
-          workspaceId: params.workspaceId ?? null,
           worktreePath: params.worktreePath ?? null,
         },
       ),

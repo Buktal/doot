@@ -30,8 +30,15 @@ describe("createWorkspaceFileCommands", () => {
       allowCreateIfMissing: false,
     });
     await commands.searchWorkspaceFiles({
-      workspacePath: "/repo/pamu",
+      workspaceId: "ws-1",
       query: "app",
+    });
+    await commands.validateWorkspaceReferences({
+      workspaceId: "ws-1",
+      worktreePath: "/wt/a1b2c3d4/pamu",
+      references: [
+        { relativePath: "src/app.ts", label: "app.ts", kind: "file" },
+      ],
     });
     await commands.listWorkspaceDirectory({ workspaceId: "ws-1" });
     await commands.listWorkspaceDirectory({
@@ -67,12 +74,21 @@ describe("createWorkspaceFileCommands", () => {
       {
         command: "agent_search_workspace_files",
         args: {
-          workspacePath: "/repo/pamu",
-          workspaceId: null,
+          workspaceId: "ws-1",
           worktreePath: null,
           query: "app",
           forceRescan: false,
           limit: null,
+        },
+      },
+      {
+        command: "agent_validate_workspace_references",
+        args: {
+          workspaceId: "ws-1",
+          worktreePath: "/wt/a1b2c3d4/pamu",
+          references: [
+            { relativePath: "src/app.ts", label: "app.ts", kind: "file" },
+          ],
         },
       },
       {

@@ -5,7 +5,7 @@
 use std::{fs, path::Path};
 
 use pamu_agent_runtime::{
-    CommandFailureCode, RuntimeError, RuntimeServices, WORKSPACE_EDIT_MAX_BYTES,
+    CommandFailureCode, ExecutionRoot, RuntimeError, RuntimeServices, WORKSPACE_EDIT_MAX_BYTES,
     WORKSPACE_PREVIEW_MAX_BYTES, WORKSPACE_PREVIEW_TRUNCATED_TEXT_BYTES,
     model::WorkspaceReferenceKind,
     workspace_files::{
@@ -46,7 +46,7 @@ async fn lazy_directory_listing_works_for_plain_and_git_workspaces_without_recur
 
     let listing = services
         .workspace_files
-        .list_directory(plain_ws.id, None)
+        .list_directory(ExecutionRoot::main(plain_ws.id), None)
         .await
         .unwrap();
     assert_eq!(listing.relative_dir, "");
@@ -95,7 +95,7 @@ async fn lazy_directory_listing_works_for_plain_and_git_workspaces_without_recur
     // Expanding `src` returns ONLY direct child `nested`, not `deep`.
     let sub_listing = services
         .workspace_files
-        .list_directory(plain_ws.id, Some("src".into()))
+        .list_directory(ExecutionRoot::main(plain_ws.id), Some("src".into()))
         .await
         .unwrap();
     assert_eq!(sub_listing.relative_dir, "src");
@@ -116,7 +116,7 @@ async fn lazy_directory_listing_works_for_plain_and_git_workspaces_without_recur
 
     let git_listing = services
         .workspace_files
-        .list_directory(git_ws.id, Some(".".into()))
+        .list_directory(ExecutionRoot::main(git_ws.id), Some(".".into()))
         .await
         .unwrap();
     assert!(
@@ -188,7 +188,7 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
     for bad in forbidden_paths {
         let dir_err = services
             .workspace_files
-            .list_directory(ws.id, Some(bad.to_string()))
+            .list_directory(ExecutionRoot::main(ws.id), Some(bad.to_string()))
             .await
             .unwrap_err();
         assert!(
@@ -201,7 +201,7 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
 
         let preview_err = services
             .workspace_files
-            .read_file_preview(ws.id, bad.to_string())
+            .read_file_preview(ExecutionRoot::main(ws.id), bad.to_string())
             .await
             .unwrap_err();
         assert!(
@@ -214,7 +214,7 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
 
         let resolve_err = services
             .workspace_files
-            .resolve_entry_path(ws.id, bad.to_string())
+            .resolve_entry_path(ExecutionRoot::main(ws.id), bad.to_string())
             .await
             .unwrap_err();
         assert!(
@@ -229,7 +229,7 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
     // Valid relative path resolves cleanly inside the canonical root.
     let resolved = services
         .workspace_files
-        .resolve_entry_path(ws.id, "src/ok.txt".into())
+        .resolve_entry_path(ExecutionRoot::main(ws.id), "src/ok.txt".into())
         .await
         .unwrap();
     assert_eq!(
@@ -244,7 +244,7 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
 
     let listing = services
         .workspace_files
-        .list_directory(ws.id, None)
+        .list_directory(ExecutionRoot::main(ws.id), None)
         .await
         .unwrap();
     assert!(
@@ -253,7 +253,10 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
     );
     let escaped_preview = services
         .workspace_files
-        .read_file_preview(ws.id, "escape_outside/secret.txt".into())
+        .read_file_preview(
+            ExecutionRoot::main(ws.id),
+            "escape_outside/secret.txt".into(),
+        )
         .await
         .unwrap_err();
     assert!(matches!(
@@ -262,7 +265,10 @@ async fn workspace_path_boundary_blocks_traversal_absolute_git_variants_and_esca
     ));
     let escaped_resolve = services
         .workspace_files
-        .resolve_entry_path(ws.id, "escape_outside/secret.txt".into())
+        .resolve_entry_path(
+            ExecutionRoot::main(ws.id),
+            "escape_outside/secret.txt".into(),
+        )
         .await
         .unwrap_err();
     assert!(matches!(
@@ -322,7 +328,7 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
     // Check 1: Normal text.
     match services
         .workspace_files
-        .read_file_preview(ws.id, "hello.rs".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "hello.rs".into())
         .await
         .unwrap()
     {
@@ -351,7 +357,7 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
     // Check 2: Exact 8 MiB text -> NOT truncated.
     match services
         .workspace_files
-        .read_file_preview(ws.id, "exact_8m.txt".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "exact_8m.txt".into())
         .await
         .unwrap()
     {
@@ -371,7 +377,7 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
     // Check 3: 8 MiB + 1 byte with split CJK char at 256 KiB -> truncated Text, NOT Binary!
     match services
         .workspace_files
-        .read_file_preview(ws.id, "over_8m_cjk.txt".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "over_8m_cjk.txt".into())
         .await
         .unwrap()
     {
@@ -396,7 +402,7 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
     // Check 4: Binary NUL file -> Binary.
     match services
         .workspace_files
-        .read_file_preview(ws.id, "blob.bin".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "blob.bin".into())
         .await
         .unwrap()
     {
@@ -414,7 +420,7 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
     // Check 5: Small PNG -> Image with base64 payload.
     match services
         .workspace_files
-        .read_file_preview(ws.id, "logo.png".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "logo.png".into())
         .await
         .unwrap()
     {
@@ -434,7 +440,7 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
     // Check 6: Oversized PNG -> TooLargeImage without body.
     match services
         .workspace_files
-        .read_file_preview(ws.id, "huge.png".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "huge.png".into())
         .await
         .unwrap()
     {
@@ -454,7 +460,7 @@ async fn read_workspace_file_preview_enforces_8_mib_utf8_cjk_binary_svg_and_imag
     // Check 7: SVG <= 8 MiB -> Text with svg extension.
     match services
         .workspace_files
-        .read_file_preview(ws.id, "icon.svg".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "icon.svg".into())
         .await
         .unwrap()
     {
@@ -490,7 +496,7 @@ async fn runtime_watch_workspace_directories_emits_only_for_watched_expanded_dir
 
     services
         .workspace_files
-        .watch_directories(Some(ws.id), vec!["expanded".into()])
+        .watch_execution_root_directories(Some(ExecutionRoot::main(ws.id)), vec!["expanded".into()])
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_millis(120)).await;
@@ -529,7 +535,7 @@ async fn runtime_watch_workspace_directories_emits_only_for_watched_expanded_dir
     // Clearing watches stops further notifications.
     services
         .workspace_files
-        .watch_directories(None, Vec::new())
+        .watch_execution_root_directories(None, Vec::new())
         .await
         .unwrap();
 }
@@ -565,7 +571,7 @@ async fn text_preview_reports_sha256_revision_bom_line_ending_and_edit_bound() {
 
     match services
         .workspace_files
-        .read_file_preview(ws.id, "lf.txt".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "lf.txt".into())
         .await
         .unwrap()
     {
@@ -595,7 +601,7 @@ async fn text_preview_reports_sha256_revision_bom_line_ending_and_edit_bound() {
 
     match services
         .workspace_files
-        .read_file_preview(ws.id, "bom_crlf.txt".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "bom_crlf.txt".into())
         .await
         .unwrap()
     {
@@ -620,7 +626,7 @@ async fn text_preview_reports_sha256_revision_bom_line_ending_and_edit_bound() {
 
     match services
         .workspace_files
-        .read_file_preview(ws.id, "huge.txt".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "huge.txt".into())
         .await
         .unwrap()
     {
@@ -678,7 +684,7 @@ async fn write_workspace_file_preserves_bom_line_endings_permissions_and_avoids_
 
     let preview = services
         .workspace_files
-        .read_file_preview(ws.id, "bom_crlf.txt".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "bom_crlf.txt".into())
         .await
         .unwrap();
     let (rev, has_bom, line_ending) = match preview {
@@ -734,7 +740,7 @@ async fn write_workspace_file_preserves_bom_line_endings_permissions_and_avoids_
     // Overwriting script.sh preserves Unix executable permission bits and LF endings.
     let script_rev = match services
         .workspace_files
-        .read_file_preview(ws.id, "script.sh".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "script.sh".into())
         .await
         .unwrap()
     {
@@ -813,7 +819,7 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
     // Category 1: Normal write succeeds.
     let rev0 = match services
         .workspace_files
-        .read_file_preview(ws.id, "src/target.txt".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "src/target.txt".into())
         .await
         .unwrap()
     {
@@ -1008,7 +1014,7 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
     fs::write(ws_root.join("src/bom_limit.txt"), &bom_seed).unwrap();
     let bom_rev0 = match services
         .workspace_files
-        .read_file_preview(ws.id, "src/bom_limit.txt".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "src/bom_limit.txt".into())
         .await
         .unwrap()
     {
@@ -1117,7 +1123,10 @@ async fn write_workspace_file_enforces_2_mib_four_categories_and_unified_path_bo
     .unwrap();
     match services
         .workspace_files
-        .read_file_preview(ws.id, "src/over_edit_preview.txt".into())
+        .read_file_preview(
+            ExecutionRoot::main(ws.id),
+            "src/over_edit_preview.txt".into(),
+        )
         .await
         .unwrap()
     {
@@ -1149,7 +1158,7 @@ async fn write_workspace_file_handles_cas_conflicts_force_overwrite_and_path_cha
     let ws = runtime.register_workspace(ws_root.clone()).await.unwrap();
     let v1_rev = match services
         .workspace_files
-        .read_file_preview(ws.id, "doc.txt".into())
+        .read_file_preview(ExecutionRoot::main(ws.id), "doc.txt".into())
         .await
         .unwrap()
     {

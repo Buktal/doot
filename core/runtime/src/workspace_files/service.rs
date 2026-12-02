@@ -10,7 +10,6 @@ use std::{
 
 use pamu_provider_api::WorkspaceReference;
 use tokio::sync::broadcast;
-use uuid::Uuid;
 
 use crate::{
     RuntimeError,
@@ -115,7 +114,7 @@ impl WorkspaceFilesService {
     /// Searches files and directories inside a validated `ExecutionRoot` for `@` reference completion.
     pub async fn search_files_in_root(
         &self,
-        target: impl Into<ExecutionRoot>,
+        target: ExecutionRoot,
         query: String,
         force_rescan: bool,
         limit: Option<usize>,
@@ -123,7 +122,7 @@ impl WorkspaceFilesService {
         let resolved = self
             .inner
             .workspace_roots
-            .resolve_execution_root(target.into())
+            .resolve_execution_root(target)
             .await?;
         self.search_files(resolved.execution_path, query, force_rescan, limit)
             .await
@@ -132,13 +131,13 @@ impl WorkspaceFilesService {
     /// Batch-validates structured workspace references inside a validated `ExecutionRoot`.
     pub async fn validate_references_in_root(
         &self,
-        target: impl Into<ExecutionRoot>,
+        target: ExecutionRoot,
         references: Vec<WorkspaceReference>,
     ) -> Result<Vec<WorkspaceReferenceValidation>, RuntimeError> {
         let resolved = self
             .inner
             .workspace_roots
-            .resolve_execution_root(target.into())
+            .resolve_execution_root(target)
             .await?;
         self.validate_references(resolved.execution_path, references)
             .await
@@ -147,13 +146,13 @@ impl WorkspaceFilesService {
     /// Lists direct children of one directory inside a validated `ExecutionRoot` under the unified path boundary.
     pub async fn list_directory(
         &self,
-        target: impl Into<ExecutionRoot>,
+        target: ExecutionRoot,
         relative_dir: Option<String>,
     ) -> Result<WorkspaceDirectoryListing, RuntimeError> {
         let resolved = self
             .inner
             .workspace_roots
-            .resolve_execution_root(target.into())
+            .resolve_execution_root(target)
             .await?;
         let execution_root = resolved.execution_path;
         tokio::task::spawn_blocking(move || {
@@ -166,13 +165,13 @@ impl WorkspaceFilesService {
     /// Reads a bounded 8 MiB read-only preview for one file inside a validated `ExecutionRoot`.
     pub async fn read_file_preview(
         &self,
-        target: impl Into<ExecutionRoot>,
+        target: ExecutionRoot,
         relative_path: String,
     ) -> Result<WorkspaceFilePreview, RuntimeError> {
         let resolved = self
             .inner
             .workspace_roots
-            .resolve_execution_root(target.into())
+            .resolve_execution_root(target)
             .await?;
         let execution_root = resolved.execution_path;
         tokio::task::spawn_blocking(move || {
@@ -212,13 +211,13 @@ impl WorkspaceFilesService {
     /// unified path boundary for controlled OS default-app open and file-manager reveal operations.
     pub async fn resolve_entry_path(
         &self,
-        target: impl Into<ExecutionRoot>,
+        target: ExecutionRoot,
         relative_path: String,
     ) -> Result<PathBuf, RuntimeError> {
         let resolved_root = self
             .inner
             .workspace_roots
-            .resolve_execution_root(target.into())
+            .resolve_execution_root(target)
             .await?;
         let execution_root = resolved_root.execution_path;
         let resolved = tokio::task::spawn_blocking(move || {
@@ -227,17 +226,6 @@ impl WorkspaceFilesService {
         .await
         .map_err(|_| task_failed("workspace path resolution task failed"))??;
         Ok(resolved.canonical_path)
-    }
-
-    /// Updates the active non-recursive OS watch set strictly for expanded directories of `workspace_id`.
-    /// Passing `None` or an empty directory list releases all active watches immediately.
-    pub async fn watch_directories(
-        &self,
-        workspace_id: Option<Uuid>,
-        relative_dirs: Vec<String>,
-    ) -> Result<(), RuntimeError> {
-        self.watch_execution_root_directories(workspace_id.map(ExecutionRoot::main), relative_dirs)
-            .await
     }
 
     /// Updates the active non-recursive OS watch set for expanded directories of a validated `ExecutionRoot`.

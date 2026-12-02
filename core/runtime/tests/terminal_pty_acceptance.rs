@@ -954,7 +954,7 @@ async fn terminal_operations_are_not_blocked_by_active_agent_write_lease() {
     assert!(
         services
             .git
-            .is_write_lease_busy(workspace.id)
+            .is_write_lease_busy(pamu_agent_runtime::ExecutionRoot::main(workspace.id))
             .await
             .unwrap()
     );

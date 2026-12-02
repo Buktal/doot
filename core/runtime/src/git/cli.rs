@@ -33,7 +33,7 @@ use super::{
 };
 
 /// Environment variables inherited from parent shells or hooks that must be stripped from every child `git` invocation.
-const STRIPPED_GIT_ENV_VARS: &[&str] = &[
+pub(crate) const STRIPPED_GIT_ENV_VARS: &[&str] = &[
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",
@@ -43,6 +43,28 @@ const STRIPPED_GIT_ENV_VARS: &[&str] = &[
     "GIT_PREFIX",
     "GIT_SUPER_PREFIX",
 ];
+
+/// Non-interactive deterministic environment variables applied to every child `git` invocation.
+pub(crate) const HARDENED_GIT_ENV_OVERRIDES: &[(&str, &str)] = &[
+    ("GIT_OPTIONAL_LOCKS", "0"),
+    ("GIT_PAGER", "cat"),
+    ("PAGER", "cat"),
+    ("TERM", "dumb"),
+    ("LANGUAGE", "C"),
+    ("LC_ALL", "C"),
+    ("LANG", "C"),
+    ("GIT_TERMINAL_PROMPT", "0"),
+];
+
+/// Applies Pamu's stripped Git environment variables and non-interactive overrides to an async `Command`.
+pub(crate) fn apply_hardened_git_env_async(command: &mut tokio::process::Command) {
+    for var in STRIPPED_GIT_ENV_VARS {
+        command.env_remove(var);
+    }
+    for &(key, value) in HARDENED_GIT_ENV_OVERRIDES {
+        command.env(key, value);
+    }
+}
 
 /// Default maximum stdout bytes buffered for non-diff metadata/status commands (16 MiB).
 pub(crate) const DEFAULT_GIT_METADATA_MAX_BYTES: usize = 16 * 1024 * 1024;
@@ -365,15 +387,9 @@ fn build_git_command(
     for var in STRIPPED_GIT_ENV_VARS {
         command.env_remove(var);
     }
-    command
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_PAGER", "cat")
-        .env("PAGER", "cat")
-        .env("TERM", "dumb")
-        .env("LANGUAGE", "C")
-        .env("LC_ALL", "C")
-        .env("LANG", "C")
-        .env("GIT_TERMINAL_PROMPT", "0");
+    for &(key, value) in HARDENED_GIT_ENV_OVERRIDES {
+        command.env(key, value);
+    }
 
     for (key, value) in extra_env {
         command.env(key, value);

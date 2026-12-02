@@ -25,7 +25,7 @@ use uuid::Uuid;
 use crate::{
     RuntimeError,
     error::{GitError, WorktreeError},
-    git::cli::GitCli,
+    git::cli::{GitCli, apply_hardened_git_env_async},
     host_contracts::CommandFailureCode,
     support::now_epoch_millis,
     workspace::normalize_identity_key,
@@ -50,18 +50,6 @@ const MAX_BUCKET_ATTEMPTS: usize = 64;
 /// Spotlight exclusion marker written in the managed worktrees root on macOS (ADR 0011).
 #[cfg(target_os = "macos")]
 const SPOTLIGHT_MARKER_FILE: &str = ".metadata_never_index";
-
-/// Git environment variables stripped from every worktree subprocess (mirroring `git::cli`).
-const STRIPPED_GIT_ENV_VARS: &[&str] = &[
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-    "GIT_PREFIX",
-    "GIT_SUPER_PREFIX",
-];
 
 /// Cancellation signal shared between `ActiveCreationRegistry` and a running `git worktree add` task.
 #[derive(Clone)]
@@ -313,16 +301,15 @@ impl ActiveCreationRegistry {
 
     /// Returns whether any active (`Creating`) creation targets `worktree_path`.
     pub(crate) fn active_for_path(&self, worktree_path: &Path) -> Vec<WorktreeCreationRecord> {
-        let wanted_key =
-            normalize_identity_key(&worktree_path.to_string_lossy().replace('\\', "/"));
+        let wanted_key = normalize_identity_key(&worktree_path.to_string_lossy());
         let canonical_key = dunce::canonicalize(worktree_path)
             .ok()
-            .map(|path| normalize_identity_key(&path.to_string_lossy().replace('\\', "/")));
+            .map(|path| normalize_identity_key(&path.to_string_lossy()));
         self.active_records(None)
             .into_iter()
             .filter(|record| {
                 record.worktree_path.as_deref().is_some_and(|raw| {
-                    let key = normalize_identity_key(&raw.replace('\\', "/"));
+                    let key = normalize_identity_key(raw);
                     key == wanted_key || canonical_key.as_deref() == Some(key.as_str())
                 })
             })
@@ -383,63 +370,70 @@ pub(crate) fn allocate_bucket_dir(
     )))
 }
 
-/// Spawns `git worktree add --no-track --lock --reason pamu-create-<opId> -b <branch> -- <path> <commit>`
-/// inside a `ManagedChild` process tree, streaming progress output and enforcing timeout + cancellation.
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn run_cancellable_worktree_add(
-    cli: &GitCli,
-    source: &SourceRepo,
-    operation_id: Uuid,
-    branch_name: &str,
-    worktree_path: &Path,
-    start_commit: &str,
-    timeout: Duration,
-    cancel: &CreationCancelHandle,
-    registry: &Arc<ActiveCreationRegistry>,
-) -> Result<(), RuntimeError> {
-    if cancel.is_cancelled() {
-        return Err(RuntimeError::Worktree(WorktreeError::CreateCancelled));
-    }
-    let binary = cli
-        .resolve_binary()
-        .ok_or(RuntimeError::Git(GitError::Unavailable))?;
+/// Parameters configuring one cancellable `git worktree add` invocation.
+pub(crate) struct WorktreeAddSpec<'a> {
+    pub cli: &'a GitCli,
+    pub source: &'a SourceRepo,
+    pub operation_id: Uuid,
+    pub branch_name: &'a str,
+    pub worktree_path: &'a Path,
+    pub start_commit: &'a str,
+    pub timeout: Duration,
+    pub cancel: &'a CreationCancelHandle,
+    pub registry: &'a Arc<ActiveCreationRegistry>,
+}
 
-    let lock_reason = format!("{PAMU_CREATE_LOCK_REASON_PREFIX}{operation_id}");
-    let mut command = Command::new(&binary);
+/// Builds the hardened async `git worktree add --lock --reason pamu-create-<opId>` command.
+fn build_worktree_add_command(binary: &Path, spec: &WorktreeAddSpec<'_>) -> Command {
+    let lock_reason = format!("{PAMU_CREATE_LOCK_REASON_PREFIX}{}", spec.operation_id);
+    let mut command = Command::new(binary);
     command
-        .current_dir(&source.checkout_root)
+        .current_dir(&spec.source.checkout_root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .arg("-c")
-        .arg("safe.bareRepository=explicit")
-        .arg("-c")
-        .arg("core.longpaths=true")
-        .arg("worktree")
-        .arg("add")
-        .arg("--no-track")
-        .arg("--lock")
-        .arg("--reason")
-        .arg(&lock_reason)
-        .arg("-b")
-        .arg(branch_name)
-        .arg("--")
-        .arg(worktree_path)
-        .arg(start_commit);
-
-    for var in STRIPPED_GIT_ENV_VARS {
-        command.env_remove(var);
-    }
+        .args([
+            "-c",
+            "safe.bareRepository=explicit",
+            "-c",
+            "core.longpaths=true",
+            "worktree",
+            "add",
+            "--no-track",
+            "--lock",
+            "--reason",
+            &lock_reason,
+            "-b",
+            spec.branch_name,
+            "--",
+        ])
+        .arg(spec.worktree_path)
+        .arg(spec.start_commit);
+    apply_hardened_git_env_async(&mut command);
     command
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_PAGER", "cat")
-        .env("PAGER", "cat")
-        .env("TERM", "dumb")
-        .env("LANGUAGE", "C")
-        .env("LC_ALL", "C")
-        .env("LANG", "C")
-        .env("GIT_TERMINAL_PROMPT", "0");
+}
 
+/// Outcome observed while awaiting a cancellable, time-bounded `git worktree add` child process.
+enum WaitOutcome {
+    Exited(io::Result<std::process::ExitStatus>),
+    TimedOut,
+    Cancelled,
+}
+
+/// Spawns `git worktree add --no-track --lock --reason pamu-create-<opId> -b <branch> -- <path> <commit>`
+/// inside a `ManagedChild` process tree, streaming progress output and enforcing timeout + cancellation.
+pub(crate) async fn run_cancellable_worktree_add(
+    spec: WorktreeAddSpec<'_>,
+) -> Result<(), RuntimeError> {
+    if spec.cancel.is_cancelled() {
+        return Err(RuntimeError::Worktree(WorktreeError::CreateCancelled));
+    }
+    let binary = spec
+        .cli
+        .resolve_binary()
+        .ok_or(RuntimeError::Git(GitError::Unavailable))?;
+
+    let command = build_worktree_add_command(&binary, &spec);
     let mut child = ManagedChild::spawn(command)
         .map_err(|detail| RuntimeError::Git(GitError::CommandFailed(detail)))?;
 
@@ -452,7 +446,8 @@ pub(crate) async fn run_cancellable_worktree_add(
         .map(|pipe| tokio::spawn(drain_pipe_to_channel(pipe, chunk_tx.clone())));
     drop(chunk_tx);
 
-    let registry_for_stream = Arc::clone(registry);
+    let registry_for_stream = Arc::clone(spec.registry);
+    let operation_id = spec.operation_id;
     let stream_task = tokio::spawn(async move {
         let mut collected = String::new();
         while let Some(chunk) = chunk_rx.recv().await {
@@ -462,22 +457,26 @@ pub(crate) async fn run_cancellable_worktree_add(
         collected
     });
 
-    let deadline = tokio::time::sleep(timeout);
+    let deadline = tokio::time::sleep(spec.timeout);
     tokio::pin!(deadline);
-
-    enum WaitOutcome {
-        Exited(io::Result<std::process::ExitStatus>),
-        TimedOut,
-        Cancelled,
-    }
-
     let outcome = tokio::select! {
         biased;
-        _ = cancel.cancelled() => WaitOutcome::Cancelled,
+        _ = spec.cancel.cancelled() => WaitOutcome::Cancelled,
         _ = &mut deadline => WaitOutcome::TimedOut,
         status = child.wait() => WaitOutcome::Exited(status),
     };
 
+    settle_worktree_add_outcome(outcome, &mut child, stdout_task, stderr_task, stream_task).await
+}
+
+/// Translates child wait outcome into `Result`, killing the process tree on cancel/timeout and flushing pipe tasks.
+async fn settle_worktree_add_outcome(
+    outcome: WaitOutcome,
+    child: &mut ManagedChild,
+    stdout_task: Option<tokio::task::JoinHandle<()>>,
+    stderr_task: Option<tokio::task::JoinHandle<()>>,
+    stream_task: tokio::task::JoinHandle<String>,
+) -> Result<(), RuntimeError> {
     let result = match outcome {
         WaitOutcome::Cancelled => {
             let _ = child.kill_tree().await;
@@ -503,7 +502,6 @@ pub(crate) async fn run_cancellable_worktree_add(
         }
         WaitOutcome::Exited(Err(err)) => Err(RuntimeError::from(err)),
     };
-
     let _ = finish_stream_tasks(stdout_task, stderr_task, stream_task).await;
     result
 }

@@ -12,16 +12,14 @@ import { validateWorkspaceReferences } from "@/agent/client";
 import { normalizeWorkspaceRelativePath } from "./referenceMarkdown";
 
 export interface PreSubmitReferenceValidationParams {
-  workspacePath: string | null;
-  workspaceId?: string | null;
+  workspaceId: string | null | undefined;
   worktreePath?: string | null;
   references: readonly WorkspaceReference[];
   applyValidations: (
     validations: readonly WorkspaceReferenceValidation[],
   ) => number;
   validator?: (params: {
-    workspacePath: string;
-    workspaceId?: string | null;
+    workspaceId: string;
     worktreePath?: string | null;
     references: WorkspaceReference[];
   }) => Promise<WorkspaceReferenceValidation[]>;
@@ -40,7 +38,6 @@ export type PreSubmitReferenceValidationResult =
 
 // Validates structured workspace references before turn submission, blocking silent send on any invalid entry.
 export async function validateReferencesBeforeSubmit({
-  workspacePath,
   workspaceId,
   worktreePath,
   references,
@@ -51,7 +48,8 @@ export async function validateReferencesBeforeSubmit({
     return { ok: true, references: [] };
   }
 
-  if (!workspacePath || workspacePath.trim().length === 0) {
+  const trimmedWorkspaceId = workspaceId?.trim() ?? "";
+  if (trimmedWorkspaceId.length === 0) {
     const validations: WorkspaceReferenceValidation[] = references.map(
       (ref) => ({
         relativePath: ref.relativePath,
@@ -69,17 +67,13 @@ export async function validateReferencesBeforeSubmit({
   }
 
   const validationPayload: {
-    workspacePath: string;
+    workspaceId: string;
     references: WorkspaceReference[];
-    workspaceId?: string | null;
     worktreePath?: string | null;
   } = {
-    workspacePath,
+    workspaceId: trimmedWorkspaceId,
     references: references.map((ref) => ({ ...ref })),
   };
-  if (workspaceId !== undefined) {
-    validationPayload.workspaceId = workspaceId;
-  }
   if (worktreePath !== undefined) {
     validationPayload.worktreePath = worktreePath;
   }

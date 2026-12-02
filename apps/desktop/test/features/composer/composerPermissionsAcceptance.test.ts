@@ -251,7 +251,6 @@ describe("Step 12 Acceptance Matrix — Attachments (Normal / Interrupted / At-l
 
 describe("Step 12 Acceptance Matrix — Invalid References & Plain-Text @ Exemption", () => {
   test("blocks missing, out_of_workspace, and unreadable refs, unblocks on remove, and exempts plain text @", async () => {
-    const workspace = "/repo";
     installTestTransports({
       agent: {
         validateWorkspaceReferences: async ({ references }) =>
@@ -367,7 +366,7 @@ describe("Step 12 Acceptance Matrix — Invalid References & Plain-Text @ Exempt
     };
 
     const blocked = await validateReferencesBeforeSubmit({
-      workspacePath: workspace,
+      workspaceId: "ws-perm-test",
       references: readRefs(),
       applyValidations: apply,
     });
@@ -394,7 +393,7 @@ describe("Step 12 Acceptance Matrix — Invalid References & Plain-Text @ Exempt
       { discrete: true },
     );
     const unblocked = await validateReferencesBeforeSubmit({
-      workspacePath: workspace,
+      workspaceId: "ws-perm-test",
       references: readRefs(),
       applyValidations: apply,
     });

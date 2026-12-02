@@ -11,9 +11,14 @@ import type {
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComposerRichDraftPayload } from "@/features/composer";
 import {
+  consumePendingStartInWorktree,
+  subscribeStartThreadInWorktree,
+} from "../shared";
+import {
   continuePendingCreationInMainWorkspace,
   executeNewWorktreeThreadLaunch,
   requestCancelWorktreeCreation,
+  type WorktreeThreadLaunchOutcome,
 } from "./worktreeCreationFlow";
 import {
   applyCreationProgressRecord,
@@ -22,10 +27,6 @@ import {
   type PendingCreationExecutionSettings,
   type PendingWorktreeCreationState,
 } from "./worktreeCreationModel";
-import {
-  consumePendingStartInWorktree,
-  subscribeStartThreadInWorktree,
-} from "./worktreeEvents";
 
 /** Captured Home draft & strategy snapshot handed into the new-Worktree creation stage. */
 export interface StartNewWorktreeCreationRequest {
@@ -49,44 +50,70 @@ export interface UseHomeWorktreeStateParams {
   ) => void;
 }
 
-// Coordinates per-draft Worktree selection, Manage-Worktrees handoff, and new-Worktree creation recovery.
-export function useHomeWorktreeState({
-  activeWorkspaceId,
-  onClearSubmittedHomeDraft,
-  onRestoreHomeDraft,
-}: UseHomeWorktreeStateParams) {
-  const [worktreeSelection, setWorktreeSelection] =
-    useState<HomeWorktreeSelection>(() => {
-      const handoffPath = consumePendingStartInWorktree(activeWorkspaceId);
-      if (handoffPath) {
-        return {
-          enabled: true,
-          mode: "existing",
-          worktreePath: handoffPath,
-        };
-      }
-      return createDefaultHomeWorktreeSelection();
-    });
+// Derives initial Home Worktree selection, honoring any buffered "start thread in worktree" handoff.
+function resolveInitialWorktreeSelection(
+  workspaceId: string | null,
+): HomeWorktreeSelection {
+  const handoffPath = consumePendingStartInWorktree(workspaceId);
+  if (handoffPath) {
+    return { enabled: true, mode: "existing", worktreePath: handoffPath };
+  }
+  return createDefaultHomeWorktreeSelection();
+}
 
-  const [pendingCreation, setPendingCreation] =
-    useState<PendingWorktreeCreationState | null>(null);
-  const [creationActionBusy, setCreationActionBusy] = useState(false);
+// Builds the fresh `creating` stage state snapshot from one Home submission request.
+function createInitialPendingCreation(
+  operationId: string,
+  request: StartNewWorktreeCreationRequest,
+): PendingWorktreeCreationState {
+  return {
+    operationId,
+    workspace: request.workspace,
+    startRef: request.startRef,
+    branchName: request.branchName,
+    promptText: request.promptText,
+    richDraft: request.richDraft,
+    hasDraft: request.hasDraft,
+    execution: request.execution,
+    phase: "creating",
+    output: "",
+    resolvedBranchName: request.branchName,
+    errorMessage: null,
+    errorId: null,
+    failureCode: null,
+    cancelling: false,
+  };
+}
 
-  const pendingPayloadRef = useRef<{
-    attachments: TurnAttachmentMeta[];
-    references: WorkspaceReference[];
-  }>({ attachments: [], references: [] });
+// Applies a failed/cancelled launch outcome onto the matching pending creation state.
+function applyTerminalLaunchOutcome(
+  prev: PendingWorktreeCreationState | null,
+  operationId: string,
+  outcome: Exclude<WorktreeThreadLaunchOutcome, { status: "completed" }>,
+): PendingWorktreeCreationState | null {
+  if (!prev || prev.operationId !== operationId) return prev;
+  return {
+    ...prev,
+    phase: outcome.status,
+    errorMessage: outcome.errorMessage,
+    errorId: outcome.errorId,
+    failureCode: outcome.failureCode,
+    cancelling: false,
+  };
+}
+
+// Keeps Home Worktree selection synchronized with workspace switches and live cross-feature handoff events.
+function useHomeWorktreeSelectionSync(
+  activeWorkspaceId: string | null,
+  setWorktreeSelection: React.Dispatch<
+    React.SetStateAction<HomeWorktreeSelection>
+  >,
+  setPendingCreation: React.Dispatch<
+    React.SetStateAction<PendingWorktreeCreationState | null>
+  >,
+): void {
   const prevWorkspaceIdRef = useRef<string | null>(activeWorkspaceId);
-  const mountedRef = useRef(true);
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  // Resets Worktree selection when switching workspaces, or consumes a pending "start in worktree" handoff.
   useEffect(() => {
     const handoffPath = consumePendingStartInWorktree(activeWorkspaceId);
     if (handoffPath) {
@@ -102,21 +129,53 @@ export function useHomeWorktreeState({
       prevWorkspaceIdRef.current = activeWorkspaceId;
       setWorktreeSelection(createDefaultHomeWorktreeSelection());
     }
-  }, [activeWorkspaceId]);
+  }, [activeWorkspaceId, setWorktreeSelection]);
 
-  // Subscribes to live `pamu:start-thread-in-worktree` events while HomeView stays mounted.
   useEffect(() => {
     return subscribeStartThreadInWorktree((detail) => {
       const consumed = consumePendingStartInWorktree(detail.workspaceId);
-      const targetPath = consumed ?? detail.worktreePath;
       setWorktreeSelection({
         enabled: true,
         mode: "existing",
-        worktreePath: targetPath,
+        worktreePath: consumed ?? detail.worktreePath,
       });
       setPendingCreation(null);
     });
+  }, [setPendingCreation, setWorktreeSelection]);
+}
+
+// Coordinates per-draft Worktree selection, Manage-Worktrees handoff, and new-Worktree creation recovery.
+export function useHomeWorktreeState({
+  activeWorkspaceId,
+  onClearSubmittedHomeDraft,
+  onRestoreHomeDraft,
+}: UseHomeWorktreeStateParams) {
+  const [worktreeSelection, setWorktreeSelection] =
+    useState<HomeWorktreeSelection>(() =>
+      resolveInitialWorktreeSelection(activeWorkspaceId),
+    );
+  const [pendingCreation, setPendingCreation] =
+    useState<PendingWorktreeCreationState | null>(null);
+  const [creationActionBusy, setCreationActionBusy] = useState(false);
+
+  const pendingPayloadRef = useRef<{
+    attachments: TurnAttachmentMeta[];
+    references: WorkspaceReference[];
+  }>({ attachments: [], references: [] });
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
+
+  useHomeWorktreeSelectionSync(
+    activeWorkspaceId,
+    setWorktreeSelection,
+    setPendingCreation,
+  );
 
   // Runs one new-Worktree launch attempt and updates live creation stage progress or terminal recovery state.
   const runCreationAttempt = useCallback(
@@ -129,23 +188,7 @@ export function useHomeWorktreeState({
         references: request.references,
       };
       setCreationActionBusy(true);
-      setPendingCreation({
-        operationId,
-        workspace: request.workspace,
-        startRef: request.startRef,
-        branchName: request.branchName,
-        promptText: request.promptText,
-        richDraft: request.richDraft,
-        hasDraft: request.hasDraft,
-        execution: request.execution,
-        phase: "creating",
-        output: "",
-        resolvedBranchName: request.branchName,
-        errorMessage: null,
-        errorId: null,
-        failureCode: null,
-        cancelling: false,
-      });
+      setPendingCreation(createInitialPendingCreation(operationId, request));
 
       const outcome = await executeNewWorktreeThreadLaunch({
         operationId,
@@ -185,18 +228,8 @@ export function useHomeWorktreeState({
         setWorktreeSelection(createDefaultHomeWorktreeSelection());
         return;
       }
-
       setPendingCreation((prev) =>
-        prev && prev.operationId === operationId
-          ? {
-              ...prev,
-              phase: outcome.status,
-              errorMessage: outcome.errorMessage,
-              errorId: outcome.errorId,
-              failureCode: outcome.failureCode,
-              cancelling: false,
-            }
-          : prev,
+        applyTerminalLaunchOutcome(prev, operationId, outcome),
       );
     },
     [onClearSubmittedHomeDraft],
@@ -212,7 +245,9 @@ export function useHomeWorktreeState({
 
   // Requests backend cancellation of the currently running Worktree creation operation.
   const cancelPendingCreation = useCallback(() => {
-    if (pendingCreation?.phase !== "creating") return;
+    if (pendingCreation?.phase !== "creating" || pendingCreation.cancelling) {
+      return;
+    }
     setPendingCreation((prev) => (prev ? { ...prev, cancelling: true } : prev));
     void requestCancelWorktreeCreation(pendingCreation.operationId);
   }, [pendingCreation]);
@@ -259,7 +294,6 @@ export function useHomeWorktreeState({
       setWorktreeSelection(createDefaultHomeWorktreeSelection());
       return;
     }
-
     setPendingCreation((prev) =>
       prev
         ? {

@@ -4,13 +4,20 @@
  * and cross-feature window event handoffs (`pamu:open-manage-worktrees` / `pamu:start-thread-in-worktree`).
  */
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type {
   ManagedWorktreeInfo,
   Thread,
   Workspace,
   WorktreeCreationRecord,
 } from "@pamu/contracts";
+import {
+  consumePendingStartInWorktree,
+  dispatchOpenManageWorktrees,
+  dispatchStartThreadInWorktree,
+  OPEN_MANAGE_WORKTREES_EVENT,
+  START_THREAD_IN_WORKTREE_EVENT,
+} from "@/features/worktrees";
 import {
   applyCreationProgressRecord,
   buildThreadWorktreeStrategy,
@@ -23,14 +30,6 @@ import {
   type PendingWorktreeCreationState,
   validateWorktreeCustomBranchName,
 } from "@/features/worktrees/creation/worktreeCreationModel";
-import {
-  consumePendingStartInWorktree,
-  dispatchOpenManageWorktrees,
-  dispatchStartThreadInWorktree,
-  OPEN_MANAGE_WORKTREES_EVENT,
-  resetWorktreeEventStateForTests,
-  START_THREAD_IN_WORKTREE_EVENT,
-} from "@/features/worktrees/creation/worktreeEvents";
 
 // Builds a minimal Workspace fixture for eligibility checks.
 function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
@@ -106,10 +105,6 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
     ...overrides,
   };
 }
-
-afterEach(() => {
-  resetWorktreeEventStateForTests();
-});
 
 describe("worktreeCreationModel", () => {
   test("defaults new Home draft selection to disabled and checks local Git eligibility", () => {

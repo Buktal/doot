@@ -1,8 +1,8 @@
 /**
  * Renders one managed worktree row inside `ManagedWorktreesDialog`.
  * Presents `<repo> · <bucket>`, status/anomaly badges, branch or detached HEAD, full path with copy
- * and reveal actions, associated session navigation (single direct jump or multi-session dropdown),
- * quick "New session here", missing-record prune, safe remove trigger, and inline structured errors.
+ * and reveal actions, associated thread navigation (single direct jump or multi-thread dropdown),
+ * quick "New thread here", missing-record prune, safe remove trigger, and inline structured errors.
  */
 
 import type {
@@ -125,7 +125,7 @@ function WorktreeStatusBadges({ worktree }: { worktree: ManagedWorktreeInfo }) {
   );
 }
 
-// Renders single-thread direct open button or multi-thread dropdown menu distinguishing archived sessions.
+// Renders single-thread direct open button or multi-thread dropdown menu distinguishing archived threads.
 function AssociatedThreadsAction({
   threads,
   onOpenThread,
@@ -197,238 +197,281 @@ function AssociatedThreadsAction({
   );
 }
 
-// Renders one managed worktree row with metadata, status badges, actions, and inline error feedback.
-export function WorktreeManageRow({
+// Renders the left metadata column (title, badges, branch, path, dirty summary, thread note, and inline errors).
+function WorktreeRowMetadata({
   worktree,
+  displayPath,
   error,
-  pruning,
-  busy,
-  onOpenThread,
-  onStartThreadInWorktree,
-  onRevealPath,
-  onRequestRemove,
-  onPrune,
-}: WorktreeManageRowProps) {
+}: {
+  worktree: ManagedWorktreeInfo;
+  displayPath: string;
+  error?: WorktreeRowError;
+}) {
   const { t } = useTranslation();
-  const [copied, copyPath] = useCopyFeedback();
-  const displayPath = worktree.executionPath || worktree.path;
   const branchLabel = worktree.branch
     ? worktree.branch
     : worktree.headOid
       ? t("worktreeManage.detachedHead", { sha: worktree.headOid.slice(0, 7) })
       : null;
   const dirty = worktree.dirty;
-  const canStartNewThread = isWorktreeUsableForNewThread(worktree);
-  const canPrune = isWorktreePrunable(worktree);
-  const canRemove = isWorktreeRemovable(worktree);
 
   return (
-    <li
-      data-testid="managed-worktree-row"
-      data-path={worktree.path}
-      data-health={worktree.health}
-      className="flex min-w-0 flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-start sm:gap-3"
-    >
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="min-w-0 break-all text-ui-base font-medium text-foreground">
-            {formatManagedWorktreeLabel(worktree)}
-          </span>
-          <WorktreeStatusBadges worktree={worktree} />
-        </div>
-
-        {branchLabel && (
-          <div className="flex min-w-0 items-center gap-1.5 text-ui-sm text-muted-foreground">
-            <GitBranch className="size-3.5 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 truncate font-mono">{branchLabel}</span>
-          </div>
-        )}
-
-        <span
-          title={displayPath}
-          className="block truncate font-mono text-ui-xs text-subtle-foreground"
-        >
-          {displayPath}
+    <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <span className="min-w-0 break-all text-ui-base font-medium text-foreground">
+          {formatManagedWorktreeLabel(worktree)}
         </span>
-
-        {dirty?.isDirty && (
-          <span className="text-ui-xs text-muted-foreground">
-            {t("worktreeManage.dirtyBreakdown", {
-              staged: dirty.stagedCount,
-              unstaged: dirty.unstagedCount,
-              untracked: dirty.untrackedCount,
-            })}
-          </span>
-        )}
-
-        {worktree.threads.length === 0 && (
-          <span
-            data-testid="managed-worktree-no-threads"
-            className="text-ui-xs text-subtle-foreground"
-          >
-            {t("worktreeManage.noThreads")}
-          </span>
-        )}
-
-        {error && (
-          <div
-            role="alert"
-            data-testid="managed-worktree-row-error"
-            className="mt-1 flex flex-col gap-0.5 text-ui-xs text-destructive"
-          >
-            <span>{error.message}</span>
-            {error.blockers.length > 0 && (
-              <ul className="list-disc pl-4 text-muted-foreground">
-                {error.blockers.map((blocker) => (
-                  <li key={blocker.kind}>
-                    {t(worktreeBlockerTranslationKey(blocker.kind), {
-                      count: blocker.count,
-                    })}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
+        <WorktreeStatusBadges worktree={worktree} />
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-1">
-        <AssociatedThreadsAction
-          threads={worktree.threads}
-          onOpenThread={onOpenThread}
-        />
+      {branchLabel && (
+        <div className="flex min-w-0 items-center gap-1.5 text-ui-sm text-muted-foreground">
+          <GitBranch className="size-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 truncate font-mono">{branchLabel}</span>
+        </div>
+      )}
 
-        {canStartNewThread && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  data-testid="managed-worktree-new-thread"
-                  disabled={busy}
-                  onClick={() => onStartThreadInWorktree(worktree)}
-                  className="rounded-lg"
-                />
-              }
-            >
-              <Plus data-icon="inline-start" />
-              <span>{t("worktreeManage.newThreadInWorktree")}</span>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              <span className="text-ui-xs">
-                {t("worktreeManage.newThreadInWorktreeTooltip")}
-              </span>
-            </TooltipContent>
-          </Tooltip>
-        )}
+      <span
+        title={displayPath}
+        className="block truncate font-mono text-ui-xs text-subtle-foreground"
+      >
+        {displayPath}
+      </span>
 
+      {dirty?.isDirty && (
+        <span className="text-ui-xs text-muted-foreground">
+          {t("worktreeManage.dirtyBreakdown", {
+            staged: dirty.stagedCount,
+            unstaged: dirty.unstagedCount,
+            untracked: dirty.untrackedCount,
+          })}
+        </span>
+      )}
+
+      {worktree.threads.length === 0 && (
+        <span
+          data-testid="managed-worktree-no-threads"
+          className="text-ui-xs text-subtle-foreground"
+        >
+          {t("worktreeManage.noThreads")}
+        </span>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          data-testid="managed-worktree-row-error"
+          className="mt-1 flex flex-col gap-0.5 text-ui-xs text-destructive"
+        >
+          <span>{error.message}</span>
+          {error.blockers.length > 0 && (
+            <ul className="list-disc pl-4 text-muted-foreground">
+              {error.blockers.map((blocker) => (
+                <li key={blocker.kind}>
+                  {t(worktreeBlockerTranslationKey(blocker.kind), {
+                    count: blocker.count,
+                  })}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Renders one compact icon-only tooltip action button inside a managed worktree row.
+function WorktreeRowIconButton({
+  testId,
+  label,
+  disabled = false,
+  destructive = false,
+  onClick,
+  icon,
+}: {
+  testId: string;
+  label: string;
+  disabled?: boolean;
+  destructive?: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            data-testid={testId}
+            disabled={disabled}
+            aria-label={label}
+            onClick={onClick}
+            className={cn(
+              "rounded-lg text-muted-foreground",
+              destructive ? "hover:text-destructive" : "hover:text-foreground",
+            )}
+          />
+        }
+      >
+        {icon}
+      </TooltipTrigger>
+      <TooltipContent side="bottom">
+        <span className="text-ui-xs">{label}</span>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+// Renders the right-side action controls (thread jump, new thread, copy, reveal, prune, remove).
+function WorktreeRowActions({
+  worktree,
+  displayPath,
+  copied,
+  pruning,
+  busy,
+  onCopyPath,
+  onOpenThread,
+  onStartThreadInWorktree,
+  onRevealPath,
+  onRequestRemove,
+  onPrune,
+}: {
+  worktree: ManagedWorktreeInfo;
+  displayPath: string;
+  copied: boolean;
+  pruning: boolean;
+  busy: boolean;
+  onCopyPath: (path: string) => void;
+  onOpenThread: (thread: ManagedWorktreeThreadRef) => void;
+  onStartThreadInWorktree: (worktree: ManagedWorktreeInfo) => void;
+  onRevealPath: (worktree: ManagedWorktreeInfo) => void;
+  onRequestRemove: (worktree: ManagedWorktreeInfo) => void;
+  onPrune: (worktree: ManagedWorktreeInfo) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-1">
+      <AssociatedThreadsAction
+        threads={worktree.threads}
+        onOpenThread={onOpenThread}
+      />
+
+      {isWorktreeUsableForNewThread(worktree) && (
         <Tooltip>
           <TooltipTrigger
             render={
               <Button
                 type="button"
-                variant="ghost"
-                size="icon-sm"
-                data-testid="managed-worktree-copy-path"
-                aria-label={
-                  copied
-                    ? t("worktreeManage.copiedPath")
-                    : t("worktreeManage.copyPath")
-                }
-                onClick={() => void copyPath(displayPath)}
-                className="rounded-lg text-muted-foreground hover:text-foreground"
+                variant="outline"
+                size="sm"
+                data-testid="managed-worktree-new-thread"
+                disabled={busy}
+                onClick={() => onStartThreadInWorktree(worktree)}
+                className="rounded-lg"
               />
             }
           >
-            {copied ? (
-              <Check className="size-3.5 text-success" />
-            ) : (
-              <Copy className="size-3.5" />
-            )}
+            <Plus data-icon="inline-start" />
+            <span>{t("worktreeManage.newThreadInWorktree")}</span>
           </TooltipTrigger>
           <TooltipContent side="bottom">
             <span className="text-ui-xs">
-              {copied
-                ? t("worktreeManage.copiedPath")
-                : t("worktreeManage.copyPath")}
+              {t("worktreeManage.newThreadInWorktreeTooltip")}
             </span>
           </TooltipContent>
         </Tooltip>
+      )}
 
-        {worktree.health !== "missing" && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  data-testid="managed-worktree-reveal"
-                  aria-label={t("worktreeManage.revealInFileManager")}
-                  onClick={() => onRevealPath(worktree)}
-                  className="rounded-lg text-muted-foreground hover:text-foreground"
-                />
-              }
-            >
-              <FolderOpen className="size-3.5" />
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              <span className="text-ui-xs">
-                {t("worktreeManage.revealInFileManager")}
-              </span>
-            </TooltipContent>
-          </Tooltip>
-        )}
+      <WorktreeRowIconButton
+        testId="managed-worktree-copy-path"
+        label={
+          copied ? t("worktreeManage.copiedPath") : t("worktreeManage.copyPath")
+        }
+        onClick={() => onCopyPath(displayPath)}
+        icon={
+          copied ? (
+            <Check className="size-3.5 text-success" />
+          ) : (
+            <Copy className="size-3.5" />
+          )
+        }
+      />
 
-        {canPrune && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid="managed-worktree-prune"
-            disabled={busy}
-            onClick={() => onPrune(worktree)}
-            className="rounded-lg"
-          >
-            {pruning ? <Spinner className="size-3.5" /> : null}
-            <span>
-              {pruning
-                ? t("worktreeManage.pruningAction")
-                : t("worktreeManage.pruneAction")}
-            </span>
-          </Button>
-        )}
+      {worktree.health !== "missing" && (
+        <WorktreeRowIconButton
+          testId="managed-worktree-reveal"
+          label={t("worktreeManage.revealInFileManager")}
+          onClick={() => onRevealPath(worktree)}
+          icon={<FolderOpen className="size-3.5" />}
+        />
+      )}
 
-        {canRemove && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  data-testid="managed-worktree-remove"
-                  disabled={busy}
-                  aria-label={t("worktreeManage.removeAction")}
-                  onClick={() => onRequestRemove(worktree)}
-                  className={cn(
-                    "rounded-lg text-muted-foreground hover:text-destructive",
-                  )}
-                />
-              }
-            >
-              <Trash2 className="size-3.5" />
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              <span className="text-ui-xs">
-                {t("worktreeManage.removeAction")}
-              </span>
-            </TooltipContent>
-          </Tooltip>
-        )}
-      </div>
+      {isWorktreePrunable(worktree) && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="managed-worktree-prune"
+          disabled={busy}
+          onClick={() => onPrune(worktree)}
+          className="rounded-lg"
+        >
+          {pruning ? <Spinner className="size-3.5" /> : null}
+          <span>
+            {pruning
+              ? t("worktreeManage.pruningAction")
+              : t("worktreeManage.pruneAction")}
+          </span>
+        </Button>
+      )}
+
+      {isWorktreeRemovable(worktree) && (
+        <WorktreeRowIconButton
+          testId="managed-worktree-remove"
+          label={t("worktreeManage.removeAction")}
+          disabled={busy}
+          destructive
+          onClick={() => onRequestRemove(worktree)}
+          icon={<Trash2 className="size-3.5" />}
+        />
+      )}
+    </div>
+  );
+}
+
+// Renders one managed worktree row with metadata, status badges, actions, and inline error feedback.
+export function WorktreeManageRow(props: WorktreeManageRowProps) {
+  const [copied, copyPath] = useCopyFeedback();
+  const displayPath = props.worktree.executionPath || props.worktree.path;
+
+  return (
+    <li
+      data-testid="managed-worktree-row"
+      data-path={props.worktree.path}
+      data-health={props.worktree.health}
+      className="flex min-w-0 flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-start sm:gap-3"
+    >
+      <WorktreeRowMetadata
+        worktree={props.worktree}
+        displayPath={displayPath}
+        error={props.error}
+      />
+      <WorktreeRowActions
+        worktree={props.worktree}
+        displayPath={displayPath}
+        copied={copied}
+        pruning={props.pruning}
+        busy={props.busy}
+        onCopyPath={(path) => void copyPath(path)}
+        onOpenThread={props.onOpenThread}
+        onStartThreadInWorktree={props.onStartThreadInWorktree}
+        onRevealPath={props.onRevealPath}
+        onRequestRemove={props.onRequestRemove}
+        onPrune={props.onPrune}
+      />
     </li>
   );
 }

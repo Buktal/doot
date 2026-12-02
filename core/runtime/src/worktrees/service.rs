@@ -2,8 +2,7 @@
 //! `git_common_dir` locking, synchronous removal gating, pruning, and shared synchronization helpers.
 
 use std::{
-    collections::{HashMap, HashSet},
-    fs,
+    collections::HashMap,
     future::Future,
     path::{Path, PathBuf},
     pin::Pin,
@@ -17,32 +16,25 @@ use crate::{
     AgentRuntime, RuntimeError, TerminalManager,
     error::WorktreeError,
     git::{GitBinaryPolicy, cli::GitCli},
-    host_contracts::CommandFailureCode,
-    workspace::{
-        extract_managed_worktree_parts, normalize_identity_key, verify_linked_git_worktree,
-    },
+    workspace::{normalize_identity_key, verify_linked_git_worktree},
 };
 
 use super::{
     NoopUnsavedBuffersProvider, WorktreeExitSummaryProvider, WorktreePolicy,
     WorktreeUnsavedBuffersProvider,
     creation::{
-        ActiveCreationRegistry, allocate_bucket_dir, ensure_active_managed_root,
-        rollback_failed_creation, run_cancellable_worktree_add,
+        ActiveCreationRegistry, CreationCancelHandle, WorktreeAddSpec, allocate_bucket_dir,
+        ensure_active_managed_root, rollback_failed_creation, run_cancellable_worktree_add,
     },
     git_ops::{
-        SourceRepo, choose_worktree_branch_name, list_porcelain_worktrees, probe_dirty_status,
-        prune_worktrees, resolve_source_repo, resolve_start_commit_and_merge_base,
-        set_merge_base_config, unlock_worktree_best_effort,
+        SourceRepo, choose_worktree_branch_name, probe_dirty_status, resolve_source_repo,
+        resolve_start_commit_and_merge_base, set_merge_base_config, unlock_worktree_best_effort,
     },
-    removal::{execute_safe_worktree_removal, inspect_linked_worktree_for_removal},
     removal_gate::WorktreeRemovalGate,
     types::{
         ActiveWorktreeCreationSummary, CreateManagedWorktreeRequest, CreateManagedWorktreeResult,
-        ManagedWorktreeHealth, ManagedWorktreeInfo, PruneManagedWorktreesResult,
-        RemoveManagedWorktreeRequest, RemoveManagedWorktreeResult, RemoveManagedWorktreeStatus,
-        WorktreeCreationPhase, WorktreeCreationProgressEvent, WorktreeCreationRecord,
-        WorktreeRemovalBlocker, WorktreeRemovalBlockerKind,
+        ManagedWorktreeHealth, ManagedWorktreeInfo, WorktreeCreationPhase,
+        WorktreeCreationProgressEvent, WorktreeCreationRecord,
     },
 };
 
@@ -67,6 +59,19 @@ pub(super) struct ManagedWorktreeInner {
 #[derive(Clone)]
 pub struct ManagedWorktreeService {
     pub(super) inner: Arc<ManagedWorktreeInner>,
+}
+
+/// Validated parameters carried into an admitted managed worktree creation attempt.
+struct AdmittedCreationContext<'a> {
+    workspace_id: Uuid,
+    workspace_path: &'a Path,
+    active_root: &'a Path,
+    source: &'a SourceRepo,
+    operation_id: Uuid,
+    start_commit: &'a str,
+    merge_base: &'a str,
+    branch_name: &'a str,
+    cancel: &'a CreationCancelHandle,
 }
 
 /// Weak `WorktreeExitSummaryProvider` bridging `AgentRuntime::exit_summary` to `ManagedWorktreeService`
@@ -183,74 +188,90 @@ impl ManagedWorktreeService {
             .ok_or(RuntimeError::Core(
                 crate::error::RuntimeCoreError::InvalidPath,
             ))?;
-
-        let source = self
-            .run_blocking("worktree resolve repo failed", {
-                let cli = Arc::clone(&self.inner.cli);
-                let ws_path = workspace_path.clone();
-                move || resolve_source_repo(&cli, &ws_path)
-            })
-            .await?;
-
-        // Validate start ref, monorepo subdir, and branch name before admitting a creation slot.
+        let source = self.resolve_source_repo_blocking(&workspace_path).await?;
         let (start_commit, merge_base, branch_name) = self
-            .run_blocking("worktree preflight failed", {
-                let cli = Arc::clone(&self.inner.cli);
-                let source = source.clone();
-                let start_ref = request.start_ref.clone();
-                let custom_branch = request.branch_name.clone();
-                move || {
-                    let (commit, base) =
-                        resolve_start_commit_and_merge_base(&cli, &source, start_ref.as_deref())?;
-                    let branch = choose_worktree_branch_name(
-                        &cli,
-                        &source.source_root,
-                        custom_branch.as_deref(),
-                    )?;
-                    Ok((commit, base, branch))
-                }
-            })
+            .preflight_creation(&source, request.start_ref, request.branch_name)
             .await?;
-
         let operation_id = request.operation_id.unwrap_or_else(Uuid::new_v4);
-        let cancel_handle = {
-            let _admission = self.inner.admission_lock.lock().await;
-            let (ws_count, global_count) = self
-                .count_capacity_usage(
-                    &source.git_common_dir_key,
-                    request.workspace_id,
-                    &managed_roots,
-                )
-                .await?;
-            if ws_count >= self.inner.policy.max_per_workspace {
-                return Err(RuntimeError::Worktree(WorktreeError::WorkspaceLimitReached));
-            }
-            if global_count >= self.inner.policy.max_global {
-                return Err(RuntimeError::Worktree(WorktreeError::GlobalLimitReached));
-            }
-            self.inner.creations.start(
-                operation_id,
+        let cancel_handle = self
+            .admit_creation_slot(
+                &source.git_common_dir_key,
                 request.workspace_id,
-                Some(merge_base.clone()),
-                Some(branch_name.clone()),
-            )
-        };
-
-        let creation_outcome = self
-            .execute_admitted_creation(
-                request.workspace_id,
-                &workspace_path,
-                &active_root,
-                &source,
+                &managed_roots,
                 operation_id,
-                &start_commit,
                 &merge_base,
                 &branch_name,
-                &cancel_handle,
             )
-            .await;
+            .await?;
 
-        match creation_outcome {
+        let ctx = AdmittedCreationContext {
+            workspace_id: request.workspace_id,
+            workspace_path: &workspace_path,
+            active_root: &active_root,
+            source: &source,
+            operation_id,
+            start_commit: &start_commit,
+            merge_base: &merge_base,
+            branch_name: &branch_name,
+            cancel: &cancel_handle,
+        };
+        self.settle_creation_outcome(operation_id, self.execute_admitted_creation(ctx).await)
+    }
+
+    /// Resolves start commit, merge-base label, and collision-free branch name before admitting a slot.
+    async fn preflight_creation(
+        &self,
+        source: &SourceRepo,
+        start_ref: Option<String>,
+        custom_branch: Option<String>,
+    ) -> Result<(String, String, String), RuntimeError> {
+        let cli = Arc::clone(&self.inner.cli);
+        let source = source.clone();
+        self.run_blocking("worktree preflight failed", move || {
+            let (commit, base) =
+                resolve_start_commit_and_merge_base(&cli, &source, start_ref.as_deref())?;
+            let branch =
+                choose_worktree_branch_name(&cli, &source.source_root, custom_branch.as_deref())?;
+            Ok((commit, base, branch))
+        })
+        .await
+    }
+
+    /// Atomically checks per-workspace and global worktree capacity limits and registers an active creation.
+    async fn admit_creation_slot(
+        &self,
+        git_common_dir_key: &str,
+        workspace_id: Uuid,
+        managed_roots: &[PathBuf],
+        operation_id: Uuid,
+        merge_base: &str,
+        branch_name: &str,
+    ) -> Result<CreationCancelHandle, RuntimeError> {
+        let _admission = self.inner.admission_lock.lock().await;
+        let (ws_count, global_count) = self
+            .count_capacity_usage(git_common_dir_key, workspace_id, managed_roots)
+            .await?;
+        if ws_count >= self.inner.policy.max_per_workspace {
+            return Err(RuntimeError::Worktree(WorktreeError::WorkspaceLimitReached));
+        }
+        if global_count >= self.inner.policy.max_global {
+            return Err(RuntimeError::Worktree(WorktreeError::GlobalLimitReached));
+        }
+        Ok(self.inner.creations.start(
+            operation_id,
+            workspace_id,
+            Some(merge_base.to_string()),
+            Some(branch_name.to_string()),
+        ))
+    }
+
+    /// Transitions the in-memory creation record into its terminal phase and wraps the service result.
+    fn settle_creation_outcome(
+        &self,
+        operation_id: Uuid,
+        outcome: Result<ManagedWorktreeInfo, RuntimeError>,
+    ) -> Result<CreateManagedWorktreeResult, RuntimeError> {
+        match outcome {
             Ok(worktree) => {
                 self.inner.creations.finish(
                     operation_id,
@@ -281,337 +302,55 @@ impl ManagedWorktreeService {
         }
     }
 
-    /// Removes a managed worktree through the synchronous removal gate, enforcing blockers
-    /// (creating, turns, interactions, terminals, unsaved buffers), dirty/locked/submodule confirmation,
-    /// and Windows NTFS junction-safe `.git`-last removal while always preserving the Git local branch.
-    pub async fn remove(
-        &self,
-        request: RemoveManagedWorktreeRequest,
-    ) -> Result<RemoveManagedWorktreeResult, RuntimeError> {
-        self.inner.runtime.ensure_not_shutting_down().await?;
-        let workspace_path = self
-            .inner
-            .runtime
-            .workspace_path(request.workspace_id)
-            .await?;
-        let managed_roots = self.inner.runtime.managed_worktree_roots();
-
-        let source = self
-            .run_blocking("worktree resolve repo failed", {
-                let cli = Arc::clone(&self.inner.cli);
-                let ws_path = workspace_path.clone();
-                move || resolve_source_repo(&cli, &ws_path)
-            })
-            .await?;
-
-        let raw_path = PathBuf::from(request.worktree_path.trim());
-        let candidate_path = dunce::canonicalize(&raw_path).unwrap_or(raw_path);
-        if extract_managed_worktree_parts(&candidate_path, &managed_roots).is_none() {
-            return Err(RuntimeError::Worktree(WorktreeError::NotManaged));
-        }
-
-        let matched_porcelain = self
-            .find_registered_porcelain(&source.source_root, &candidate_path)
-            .await?
-            .ok_or(RuntimeError::Worktree(WorktreeError::NotManaged))?;
-
-        let canonical_wt = dunce::canonicalize(&matched_porcelain.path)
-            .unwrap_or_else(|_| matched_porcelain.path.clone());
-        let wt_str = canonical_wt.to_string_lossy().into_owned();
-        let execution_path = match source.relative_subdir.as_deref() {
-            Some(subdir) => canonical_wt.join(subdir),
-            None => canonical_wt.clone(),
-        };
-        let execution_root_key = normalize_identity_key(&execution_path.to_string_lossy());
-
-        // Synchronously acquire the removal lease BEFORE awaiting anything else.
-        let Some(_lease_guard) = self.inner.removal_gate.try_acquire(&canonical_wt) else {
-            return Ok(RemoveManagedWorktreeResult {
-                status: RemoveManagedWorktreeStatus::Blocked,
-                worktree_path: wt_str,
-                branch_preserved: matched_porcelain.branch,
-                failure_code: Some(CommandFailureCode::WorktreeRemoving),
-                blockers: vec![WorktreeRemovalBlocker {
-                    kind: WorktreeRemovalBlockerKind::Removing,
-                    count: 1,
-                    labels: Vec::new(),
-                }],
-                dirty: None,
-                locked: matched_porcelain.locked,
-                lock_reason: matched_porcelain.lock_reason,
-                has_submodules: false,
-            });
-        };
-
-        // Wait for any turn/thread/terminal startup that entered prior to `try_acquire` to finish registering.
-        self.inner.removal_gate.settle().await;
-
-        let blockers = self
-            .collect_blockers(
-                request.workspace_id,
-                &canonical_wt,
-                &execution_root_key,
-                None,
-            )
-            .await;
-        if !blockers.is_empty() {
-            return Ok(RemoveManagedWorktreeResult {
-                status: RemoveManagedWorktreeStatus::Blocked,
-                worktree_path: wt_str,
-                branch_preserved: matched_porcelain.branch,
-                failure_code: Some(CommandFailureCode::WorktreeBusy),
-                blockers,
-                dirty: None,
-                locked: matched_porcelain.locked,
-                lock_reason: matched_porcelain.lock_reason,
-                has_submodules: false,
-            });
-        }
-
-        // Serialize shared repository metadata writes by `git_common_dir`.
-        let _common_guard = self.lock_common_dir(&source.git_common_dir_key).await;
-
-        if !canonical_wt.exists() || matched_porcelain.prunable {
-            self.run_blocking("worktree prune missing failed", {
-                let cli = Arc::clone(&self.inner.cli);
-                let common_dir = source.git_common_dir.clone();
-                let wt_clone = canonical_wt.clone();
-                move || {
-                    if matched_porcelain.locked && request.force {
-                        unlock_worktree_best_effort(&cli, &common_dir, &wt_clone);
-                    }
-                    prune_worktrees(&cli, &common_dir)?;
-                    if let Some(bucket_dir) = wt_clone.parent() {
-                        let _ = fs::remove_dir(bucket_dir);
-                    }
-                    Ok(())
-                }
-            })
-            .await?;
-            return Ok(RemoveManagedWorktreeResult {
-                status: RemoveManagedWorktreeStatus::Removed,
-                worktree_path: wt_str,
-                branch_preserved: matched_porcelain.branch,
-                failure_code: None,
-                blockers: Vec::new(),
-                dirty: None,
-                locked: false,
-                lock_reason: None,
-                has_submodules: false,
-            });
-        }
-
-        let safety = self
-            .run_blocking("worktree removal safety inspect failed", {
-                let cli = Arc::clone(&self.inner.cli);
-                let ws_path = workspace_path.clone();
-                let wt_clone = canonical_wt.clone();
-                move || inspect_linked_worktree_for_removal(&cli, &ws_path, &wt_clone)
-            })
-            .await?;
-
-        if !request.force && (safety.dirty.is_dirty || safety.locked || safety.has_submodules) {
-            let code = if safety.locked {
-                CommandFailureCode::WorktreeLocked
-            } else if safety.has_submodules {
-                CommandFailureCode::WorktreeHasSubmodules
-            } else {
-                CommandFailureCode::WorktreeDirty
-            };
-            return Ok(RemoveManagedWorktreeResult {
-                status: RemoveManagedWorktreeStatus::RequiresForce,
-                worktree_path: wt_str,
-                branch_preserved: matched_porcelain.branch,
-                failure_code: Some(code),
-                blockers: Vec::new(),
-                dirty: Some(safety.dirty),
-                locked: safety.locked,
-                lock_reason: safety.lock_reason,
-                has_submodules: safety.has_submodules,
-            });
-        }
-
-        // Tear down any idle provider subprocesses whose CWD is inside this execution root so Windows
-        // releases open directory handles before `.git`-last removal runs.
-        self.inner
-            .runtime
-            .teardown_idle_connections_for_execution_root(&execution_root_key)
-            .await;
-
-        self.run_blocking("worktree safe removal failed", {
-            let cli = Arc::clone(&self.inner.cli);
-            let wt_toplevel = safety.worktree_toplevel.clone();
-            let common_dir = safety.git_common_dir.clone();
-            let locked = safety.locked;
-            let force = request.force;
-            move || execute_safe_worktree_removal(&cli, &wt_toplevel, &common_dir, locked, force)
-        })
-        .await?;
-
-        Ok(RemoveManagedWorktreeResult {
-            status: RemoveManagedWorktreeStatus::Removed,
-            worktree_path: wt_str,
-            branch_preserved: matched_porcelain.branch,
-            failure_code: None,
-            blockers: Vec::new(),
-            dirty: Some(safety.dirty),
-            locked: false,
-            lock_reason: None,
-            has_submodules: safety.has_submodules,
-        })
-    }
-
-    /// Prunes stale `prunable` worktree metadata entries for `workspace_id` under the `git_common_dir` lock.
-    pub async fn prune(
-        &self,
-        workspace_id: Uuid,
-    ) -> Result<PruneManagedWorktreesResult, RuntimeError> {
-        self.inner.runtime.ensure_not_shutting_down().await?;
-        let workspace_path = self.inner.runtime.workspace_path(workspace_id).await?;
-        let managed_roots = self.inner.runtime.managed_worktree_roots();
-        let source = self
-            .run_blocking("worktree resolve repo failed", {
-                let cli = Arc::clone(&self.inner.cli);
-                let ws_path = workspace_path.clone();
-                move || resolve_source_repo(&cli, &ws_path)
-            })
-            .await?;
-
-        let _common_guard = self.lock_common_dir(&source.git_common_dir_key).await;
-        let pruned_count = self
-            .run_blocking("worktree prune failed", {
-                let cli = Arc::clone(&self.inner.cli);
-                let source_root = source.source_root.clone();
-                let common_dir = source.git_common_dir.clone();
-                move || {
-                    let before: Vec<PathBuf> = list_porcelain_worktrees(&cli, &source_root)?
-                        .into_iter()
-                        .filter(|entry| {
-                            !entry.bare
-                                && (entry.prunable || !entry.path.is_dir())
-                                && extract_managed_worktree_parts(&entry.path, &managed_roots)
-                                    .is_some()
-                        })
-                        .map(|entry| entry.path)
-                        .collect();
-                    prune_worktrees(&cli, &common_dir)?;
-                    let after: HashSet<String> = list_porcelain_worktrees(&cli, &source_root)?
-                        .into_iter()
-                        .map(|entry| {
-                            normalize_identity_key(&entry.path.to_string_lossy().replace('\\', "/"))
-                        })
-                        .collect();
-                    let mut pruned = 0usize;
-                    for old_path in before {
-                        let key =
-                            normalize_identity_key(&old_path.to_string_lossy().replace('\\', "/"));
-                        if !after.contains(&key) {
-                            pruned += 1;
-                            if let Some(bucket_dir) = old_path.parent() {
-                                let _ = fs::remove_dir(bucket_dir);
-                            }
-                        }
-                    }
-                    Ok(pruned)
-                }
-            })
-            .await?;
-
-        Ok(PruneManagedWorktreesResult {
-            workspace_id,
-            pruned_count,
-        })
-    }
-
     /// Executes an admitted creation operation: allocates bucket, runs cancellable `git worktree add`
     /// with `--lock --reason pamu-create-<opId>`, persists `pamu-merge-base`, unlocks, and rolls back cleanly on error.
-    #[allow(clippy::too_many_arguments)]
     async fn execute_admitted_creation(
         &self,
-        workspace_id: Uuid,
-        workspace_path: &Path,
-        active_root: &Path,
-        source: &SourceRepo,
-        operation_id: Uuid,
-        start_commit: &str,
-        merge_base: &str,
-        branch_name: &str,
-        cancel: &super::creation::CreationCancelHandle,
+        ctx: AdmittedCreationContext<'_>,
     ) -> Result<ManagedWorktreeInfo, RuntimeError> {
         let (bucket_dir, bucket, worktree_path, execution_path) = self
-            .run_blocking("worktree allocate bucket failed", {
-                let active_root = active_root.to_path_buf();
-                let repo_name = source.repo_name.clone();
-                let relative_subdir = source.relative_subdir.clone();
-                move || {
-                    let real_root = ensure_active_managed_root(&active_root)?;
-                    let (bucket_dir, bucket) = allocate_bucket_dir(&real_root)?;
-                    let wt_path = bucket_dir.join(&repo_name);
-                    let exec_path = match relative_subdir {
-                        Some(subdir) => wt_path.join(subdir),
-                        None => wt_path.clone(),
-                    };
-                    Ok((bucket_dir, bucket, wt_path, exec_path))
-                }
-            })
+            .allocate_creation_paths(ctx.active_root, ctx.source)
             .await?;
-
         self.inner.creations.set_allocated(
-            operation_id,
-            branch_name.to_string(),
+            ctx.operation_id,
+            ctx.branch_name.to_string(),
             worktree_path.to_string_lossy().into_owned(),
             execution_path.to_string_lossy().into_owned(),
         );
 
-        let _common_guard = self.lock_common_dir(&source.git_common_dir_key).await;
+        let _common_guard = self.lock_common_dir(&ctx.source.git_common_dir_key).await;
 
-        let add_result = run_cancellable_worktree_add(
-            &self.inner.cli,
-            source,
-            operation_id,
-            branch_name,
-            &worktree_path,
-            start_commit,
-            self.inner.policy.create_timeout,
-            cancel,
-            &self.inner.creations,
-        )
+        let add_result = run_cancellable_worktree_add(WorktreeAddSpec {
+            cli: &self.inner.cli,
+            source: ctx.source,
+            operation_id: ctx.operation_id,
+            branch_name: ctx.branch_name,
+            worktree_path: &worktree_path,
+            start_commit: ctx.start_commit,
+            timeout: self.inner.policy.create_timeout,
+            cancel: ctx.cancel,
+            registry: &self.inner.creations,
+        })
         .await;
-
         if let Err(err) = add_result {
-            self.rollback_creation_blocking(source, &bucket_dir, &worktree_path, Some(branch_name))
-                .await;
+            self.rollback_creation_blocking(
+                ctx.source,
+                &bucket_dir,
+                &worktree_path,
+                Some(ctx.branch_name),
+            )
+            .await;
             return Err(err);
         }
 
-        // Write `branch.<name>.pamu-merge-base` and unlock the creation crash-lock.
-        let finalize_result = self
-            .run_blocking("worktree finalize creation failed", {
-                let cli = Arc::clone(&self.inner.cli);
-                let common_dir = source.git_common_dir.clone();
-                let wt_path = worktree_path.clone();
-                let ws_path = workspace_path.to_path_buf();
-                let branch = branch_name.to_string();
-                let base = merge_base.to_string();
-                move || {
-                    set_merge_base_config(&cli, &common_dir, &branch, &base)?;
-                    unlock_worktree_best_effort(&cli, &common_dir, &wt_path);
-                    let verified = verify_linked_git_worktree(&ws_path, &wt_path)
-                        .ok_or(RuntimeError::Worktree(WorktreeError::NotManaged))?;
-                    let dirty = probe_dirty_status(&cli, &verified.worktree_toplevel)?;
-                    Ok((verified, dirty))
-                }
-            })
-            .await;
-
-        let (verified, dirty) = match finalize_result {
+        let (verified, dirty) = match self.finalize_created_worktree(&ctx, &worktree_path).await {
             Ok(data) => data,
             Err(err) => {
                 self.rollback_creation_blocking(
-                    source,
+                    ctx.source,
                     &bucket_dir,
                     &worktree_path,
-                    Some(branch_name),
+                    Some(ctx.branch_name),
                 )
                 .await;
                 return Err(err);
@@ -623,15 +362,15 @@ impl ManagedWorktreeService {
         let exec_key = normalize_identity_key(&exec_str);
 
         Ok(ManagedWorktreeInfo {
-            workspace_id,
+            workspace_id: ctx.workspace_id,
             path: path_str,
             execution_path: exec_str,
             execution_root_key: exec_key,
             bucket,
-            repo_name: source.repo_name.clone(),
-            branch: Some(branch_name.to_string()),
-            head_oid: Some(start_commit.to_string()),
-            merge_base: Some(merge_base.to_string()),
+            repo_name: ctx.source.repo_name.clone(),
+            branch: Some(ctx.branch_name.to_string()),
+            head_oid: Some(ctx.start_commit.to_string()),
+            merge_base: Some(ctx.merge_base.to_string()),
             health: ManagedWorktreeHealth::Orphan,
             locked: false,
             lock_reason: None,
@@ -642,6 +381,70 @@ impl ManagedWorktreeService {
             threads: Vec::new(),
             active_operation_id: None,
         })
+    }
+
+    /// Reserves a fresh `<active_root>/<8-hex>/<repoName>` bucket directory and computes its execution path.
+    async fn allocate_creation_paths(
+        &self,
+        active_root: &Path,
+        source: &SourceRepo,
+    ) -> Result<(PathBuf, String, PathBuf, PathBuf), RuntimeError> {
+        let active_root = active_root.to_path_buf();
+        let repo_name = source.repo_name.clone();
+        let relative_subdir = source.relative_subdir.clone();
+        self.run_blocking("worktree allocate bucket failed", move || {
+            let real_root = ensure_active_managed_root(&active_root)?;
+            let (bucket_dir, bucket) = allocate_bucket_dir(&real_root)?;
+            let wt_path = bucket_dir.join(&repo_name);
+            let exec_path = match relative_subdir {
+                Some(subdir) => wt_path.join(subdir),
+                None => wt_path.clone(),
+            };
+            Ok((bucket_dir, bucket, wt_path, exec_path))
+        })
+        .await
+    }
+
+    /// Persists `pamu-merge-base`, clears the creation crash-lock, verifies ownership, and probes dirty state.
+    async fn finalize_created_worktree(
+        &self,
+        ctx: &AdmittedCreationContext<'_>,
+        worktree_path: &Path,
+    ) -> Result<
+        (
+            crate::workspace::VerifiedLinkedWorktree,
+            super::types::WorktreeDirtySummary,
+        ),
+        RuntimeError,
+    > {
+        let cli = Arc::clone(&self.inner.cli);
+        let common_dir = ctx.source.git_common_dir.clone();
+        let wt_path = worktree_path.to_path_buf();
+        let ws_path = ctx.workspace_path.to_path_buf();
+        let branch = ctx.branch_name.to_string();
+        let base = ctx.merge_base.to_string();
+        self.run_blocking("worktree finalize creation failed", move || {
+            set_merge_base_config(&cli, &common_dir, &branch, &base)?;
+            unlock_worktree_best_effort(&cli, &common_dir, &wt_path);
+            let verified = verify_linked_git_worktree(&ws_path, &wt_path)
+                .ok_or(RuntimeError::Worktree(WorktreeError::NotManaged))?;
+            let dirty = probe_dirty_status(&cli, &verified.worktree_toplevel)?;
+            Ok((verified, dirty))
+        })
+        .await
+    }
+
+    /// Resolves `SourceRepo` metadata for `workspace_path` on Tokio's blocking pool.
+    pub(super) async fn resolve_source_repo_blocking(
+        &self,
+        workspace_path: &Path,
+    ) -> Result<SourceRepo, RuntimeError> {
+        let cli = Arc::clone(&self.inner.cli);
+        let ws_path = workspace_path.to_path_buf();
+        self.run_blocking("worktree resolve repo failed", move || {
+            resolve_source_repo(&cli, &ws_path)
+        })
+        .await
     }
 
     /// Runs `rollback_failed_creation` on Tokio's blocking pool (swallowing join errors during cleanup).
