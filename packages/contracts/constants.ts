@@ -36,6 +36,13 @@ export const MAX_MANAGED_WORKTREES_GLOBAL = 64;
 export const WORKTREE_CREATE_TIMEOUT_SECS = 120;
 export const MAX_PREVIOUS_WORKTREE_DIRS = 16;
 export const MAX_WORKTREE_DIRECTORY_CHARS = 1024;
+export const CHECKPOINT_BASELINE_TIMEOUT_MS = 5000;
+export const CHECKPOINT_GIT_OP_TIMEOUT_MS = 30000;
+export const MAX_CHECKPOINTS_PER_THREAD = 64;
+export const MAX_CAPTURE_INDEXES_PER_REPO = 16;
+export const MAX_CHECKPOINT_FILES_SUMMARY = 500;
+export const CHECKPOINT_DIFF_MAX_BYTES = 8388608;
+export const CHECKPOINT_DIFF_TRUNCATED_MARKER = "\n\n[truncated]";
 export const DIAGNOSTIC_BUNDLE_MAX_BYTES = 10485760;
 export const DIAGNOSTIC_BUNDLE_PREVIEW_MAX_EXCERPT_BYTES = 32768;
 export const MAX_UNSAVED_EXIT_BUFFERS = 128;
@@ -132,6 +139,13 @@ export const COMMAND_FAILURE_CODES = [
   "git_empty_commit_message",
   "git_index_locked",
   "git_command_failed",
+  "checkpoint_not_found",
+  "checkpoint_unavailable",
+  "checkpoint_selection_empty",
+  "checkpoint_conflict_confirmation_required",
+  "checkpoint_restore_blocked",
+  "checkpoint_restore_failed",
+  "checkpoint_interrupted_restore_missing",
   "terminal_not_found",
   "terminal_not_running",
   "terminal_workspace_limit_reached",

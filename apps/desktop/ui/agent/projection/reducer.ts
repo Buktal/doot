@@ -569,6 +569,26 @@ function applyThreadChange(
         capabilities: change.capabilities,
       };
     }
+    case "turnCheckpointUpdated": {
+      return updateTurnById(
+        current,
+        nextSeq,
+        change.turnId,
+        (target) => ({
+          ...target,
+          checkpoint: change.checkpoint,
+        }),
+        undefined,
+        detachedTail,
+      );
+    }
+    case "interruptedRestoreUpdated": {
+      return {
+        ...current,
+        seq: nextSeq,
+        interruptedRestore: change.restore,
+      };
+    }
   }
 }
 

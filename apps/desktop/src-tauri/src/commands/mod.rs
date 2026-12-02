@@ -2,6 +2,7 @@
 //! Re-exports the main-window extractor, structured error boundary, fragment router,
 //! and domain IPC command modules.
 
+pub mod checkpoints;
 pub mod diagnostics_bundle;
 pub mod dialogs;
 mod entry;

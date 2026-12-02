@@ -96,6 +96,7 @@ impl AgentRuntime {
             pending_interactions,
             unsaved_files: Vec::new(),
             active_worktree_creations,
+            active_checkpoint_restores: Vec::new(),
         }
     }
 

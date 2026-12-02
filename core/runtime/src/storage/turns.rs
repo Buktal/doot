@@ -107,11 +107,14 @@ impl Store {
         let raw_turns = turn_stmt
             .query_map([thread_id], read_turn)?
             .collect::<Result<Vec<_>, _>>()?;
+        let turn_ids: Vec<Uuid> = raw_turns.iter().map(|turn| turn.id).collect();
+        let mut checkpoints_by_turn = self.load_turn_checkpoint_summaries(thread_id, &turn_ids)?;
         let turns = raw_turns
             .into_iter()
             .map(|mut turn| {
                 let items = items_by_turn.remove(&turn.id).unwrap_or_default();
                 hydrate_turn_items(&mut turn, items);
+                turn.checkpoint = checkpoints_by_turn.remove(&turn.id).map(Box::new);
                 turn
             })
             .collect();
@@ -363,6 +366,7 @@ pub(super) fn read_turn(row: &Row<'_>) -> rusqlite::Result<Turn> {
         error: row.get("error")?,
         items: Vec::new(),
         failure,
+        checkpoint: None,
         started_at: row.get("started_at")?,
         completed_at: row.get("completed_at")?,
     })

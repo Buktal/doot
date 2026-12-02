@@ -104,6 +104,15 @@ pub enum CommandFailureCode {
     GitIndexLocked,
     GitCommandFailed,
 
+    // Workspace checkpoint capture and restore failures.
+    CheckpointNotFound,
+    CheckpointUnavailable,
+    CheckpointSelectionEmpty,
+    CheckpointConflictConfirmationRequired,
+    CheckpointRestoreBlocked,
+    CheckpointRestoreFailed,
+    CheckpointInterruptedRestoreMissing,
+
     // Integrated terminal session failures.
     TerminalNotFound,
     TerminalNotRunning,
@@ -209,6 +218,13 @@ impl CommandFailureCode {
         Self::GitEmptyCommitMessage,
         Self::GitIndexLocked,
         Self::GitCommandFailed,
+        Self::CheckpointNotFound,
+        Self::CheckpointUnavailable,
+        Self::CheckpointSelectionEmpty,
+        Self::CheckpointConflictConfirmationRequired,
+        Self::CheckpointRestoreBlocked,
+        Self::CheckpointRestoreFailed,
+        Self::CheckpointInterruptedRestoreMissing,
         Self::TerminalNotFound,
         Self::TerminalNotRunning,
         Self::TerminalWorkspaceLimitReached,
@@ -310,6 +326,15 @@ impl CommandFailureCode {
             Self::GitEmptyCommitMessage => "git_empty_commit_message",
             Self::GitIndexLocked => "git_index_locked",
             Self::GitCommandFailed => "git_command_failed",
+            Self::CheckpointNotFound => "checkpoint_not_found",
+            Self::CheckpointUnavailable => "checkpoint_unavailable",
+            Self::CheckpointSelectionEmpty => "checkpoint_selection_empty",
+            Self::CheckpointConflictConfirmationRequired => {
+                "checkpoint_conflict_confirmation_required"
+            }
+            Self::CheckpointRestoreBlocked => "checkpoint_restore_blocked",
+            Self::CheckpointRestoreFailed => "checkpoint_restore_failed",
+            Self::CheckpointInterruptedRestoreMissing => "checkpoint_interrupted_restore_missing",
             Self::TerminalNotFound => "terminal_not_found",
             Self::TerminalNotRunning => "terminal_not_running",
             Self::TerminalWorkspaceLimitReached => "terminal_workspace_limit_reached",

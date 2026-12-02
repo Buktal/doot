@@ -5,12 +5,12 @@ mod command_registry_tests {
 
     use crate::{COMMAND_FRAGMENTS, commands};
 
-    /// Verifies all domain command fragments are non-empty, conflict-free, and register all 113 IPC commands.
+    /// Verifies all domain command fragments are non-empty, conflict-free, and register all 118 IPC commands.
     #[test]
     fn modular_command_fragments_cover_all_desktop_commands_without_duplicates() {
         let mut seen_commands = HashSet::new();
 
-        assert_eq!(COMMAND_FRAGMENTS.len(), 17);
+        assert_eq!(COMMAND_FRAGMENTS.len(), 18);
         for (index, fragment) in COMMAND_FRAGMENTS.iter().enumerate() {
             assert!(
                 !fragment.names.is_empty(),
@@ -29,7 +29,14 @@ mod command_registry_tests {
             }
         }
 
-        assert_eq!(seen_commands.len(), 113);
+        assert_eq!(seen_commands.len(), 118);
+        let checkpoints_owner =
+            commands::resolve_fragment(COMMAND_FRAGMENTS, "agent_get_checkpoint_diff")
+                .expect("agent_get_checkpoint_diff must be registered");
+        assert!(std::ptr::eq(
+            checkpoints_owner,
+            &commands::checkpoints::COMMAND_FRAGMENT
+        ));
         let shell_owner =
             commands::resolve_fragment(COMMAND_FRAGMENTS, "shell_get_worktrees_directory_info")
                 .expect("shell_get_worktrees_directory_info must be registered");

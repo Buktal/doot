@@ -459,6 +459,7 @@ mod exit_tests {
                 pending_interactions: Vec::new(),
                 unsaved_files: Vec::new(),
                 active_worktree_creations: vec![creation.clone()],
+                active_checkpoint_restores: Vec::new(),
             },
             true,
         );

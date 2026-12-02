@@ -3,6 +3,7 @@
 //! and sibling services for integrated terminals, local Git, workspace files, and attachments.
 
 pub mod attachments;
+pub mod checkpoints;
 #[cfg(test)]
 mod contracts_export;
 pub mod diagnostics;
@@ -29,6 +30,14 @@ pub use attachments::{
     MAX_TURN_ATTACHMENTS_TOTAL_BYTES, OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, STAGED_FILE_TTL,
     STAGED_PART_TTL,
 };
+pub use checkpoints::{
+    CAPTURE_INDEX_IDLE_TTL_MS, CHECKPOINT_AUTHOR_EMAIL, CHECKPOINT_AUTHOR_NAME,
+    CHECKPOINT_BASELINE_TIMEOUT_MS, CHECKPOINT_DIFF_MAX_BYTES, CHECKPOINT_DIFF_TRUNCATED_MARKER,
+    CHECKPOINT_GIT_OP_TIMEOUT_MS, CHECKPOINT_HEAD_REFLOG_SCAN_LIMIT,
+    CHECKPOINT_NESTED_REPO_BUDGET_MS, CHECKPOINT_NESTED_REPO_MAX_CANDIDATES,
+    CHECKPOINT_REFS_PREFIX, MAX_CAPTURE_INDEXES_PER_REPO, MAX_CHECKPOINT_FILES_SUMMARY,
+    MAX_CHECKPOINTS_PER_THREAD,
+};
 pub use diagnostics_bundle::{
     BuiltDiagnosticBundle, DIAGNOSTIC_BUNDLE_EXCLUDED_STORES, DIAGNOSTIC_BUNDLE_MAX_BYTES,
     DIAGNOSTIC_BUNDLE_PREVIEW_MAX_EXCERPT_BYTES, DIAGNOSTIC_BUNDLE_SCHEMA_VERSION,
@@ -39,8 +48,8 @@ pub use diagnostics_bundle::{
     DiagnosticProviderProbeSummary, DiagnosticProviderSnapshot, DiagnosticSettingsSnapshot,
 };
 pub use error::{
-    AttachmentError, GitError, RuntimeCoreError, RuntimeError, StorageError, TerminalError,
-    WorkspaceFileError, WorktreeError,
+    AttachmentError, CheckpointError, GitError, RuntimeCoreError, RuntimeError, StorageError,
+    TerminalError, WorkspaceFileError, WorktreeError,
 };
 pub use git::{GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy, GitService};
 pub use host_contracts::updater;

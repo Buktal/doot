@@ -245,6 +245,7 @@ fn projects_lightweight_snapshot_previews_and_loads_full_item_details_and_plan()
         error: None,
         items: Vec::new(),
         failure: None,
+        checkpoint: None,
         started_at: 100,
         completed_at: None,
     };
@@ -1473,5 +1474,260 @@ fn relocate_workspace_updates_only_main_threads_preserving_worktree_threads() {
     assert_eq!(
         wt_after_merge.worktree_path.as_deref(),
         Some(wt_canonical.as_path())
+    );
+}
+
+/// Verifies `turn_checkpoints` and `checkpoint_restore_txs` schema creation under `CURRENT_SCHEMA_VERSION = 6`,
+/// snapshot hydration, ref collection, cascade deletion on thread delete, and restart reconciliation
+/// (`capturing -> error`, `applying -> interrupted`).
+#[test]
+fn checkpoint_tables_support_crud_cascade_delete_and_restart_reconciliation() {
+    use crate::checkpoints::{
+        CheckpointFileChangeKind, CheckpointFileSummary, CheckpointRestoreScope,
+        CheckpointRestoreTxStatus, CheckpointStatus, after_ref_name, before_ref_name,
+        pre_restore_ref_name,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("agent.sqlite3");
+    let ws = CanonicalWorkspace {
+        path: PathBuf::from("/virtual/checkpoints"),
+        path_str: "/virtual/checkpoints".into(),
+        identity_key: "/virtual/checkpoints".into(),
+        name: "checkpoints".into(),
+    };
+
+    let thread_id;
+    let turn_ready_id = Uuid::new_v4();
+    let turn_capturing_id = Uuid::new_v4();
+    let tx_applying_id = Uuid::new_v4();
+    let ws_id;
+
+    {
+        let (mut store, _) = Store::open(&db_path).unwrap();
+        assert_eq!(
+            read_schema_version(&store.connection).unwrap(),
+            CURRENT_SCHEMA_VERSION
+        );
+        let mut thread = sample_thread(ws.path.clone(), "codex");
+        store
+            .insert_thread_with_workspace(Some(&ws), &mut thread, 100)
+            .unwrap();
+        thread_id = thread.id;
+        ws_id = thread.workspace_id.unwrap();
+
+        for (turn_id, prompt, started_at) in [
+            (turn_ready_id, "edit app.ts", 200),
+            (turn_capturing_id, "in flight capture", 300),
+        ] {
+            let turn = Turn {
+                id: turn_id,
+                prompt: prompt.into(),
+                response: "done".into(),
+                status: TurnStatus::Completed,
+                permission_mode: PermissionMode::AutoEdit,
+                attachments: Vec::new(),
+                references: Vec::new(),
+                queue: None,
+                error: None,
+                items: Vec::new(),
+                failure: None,
+                checkpoint: None,
+                started_at,
+                completed_at: Some(started_at + 10),
+            };
+            store.insert_turn(thread_id, &turn, 1, started_at).unwrap();
+        }
+
+        let ready_cp = StoredTurnCheckpoint {
+            turn_id: turn_ready_id,
+            thread_id,
+            workspace_id: Some(ws_id),
+            execution_root: "/virtual/checkpoints".into(),
+            repo_root: Some("/virtual/checkpoints".into()),
+            status: CheckpointStatus::Ready,
+            before_ref: Some(before_ref_name(thread_id, turn_ready_id)),
+            before_commit: Some("1111111111111111111111111111111111111111".into()),
+            before_head: Some("aaaa111111111111111111111111111111111111".into()),
+            after_ref: Some(after_ref_name(thread_id, turn_ready_id)),
+            after_commit: Some("2222222222222222222222222222222222222222".into()),
+            after_head: Some("aaaa111111111111111111111111111111111111".into()),
+            files: vec![CheckpointFileSummary {
+                path: "src/app.ts".into(),
+                old_path: None,
+                kind: CheckpointFileChangeKind::Modified,
+                additions: 12,
+                deletions: 3,
+                is_binary: false,
+                before_blob: Some("bbbb1111".into()),
+                after_blob: Some("cccc2222".into()),
+            }],
+            total_files: 1,
+            total_additions: 12,
+            total_deletions: 3,
+            error_code: None,
+            error_message: None,
+            restored_at: None,
+            created_at: 210,
+            updated_at: 215,
+        };
+        store.upsert_turn_checkpoint(&ready_cp).unwrap();
+
+        let capturing_cp = StoredTurnCheckpoint {
+            turn_id: turn_capturing_id,
+            thread_id,
+            workspace_id: Some(ws_id),
+            execution_root: "/virtual/checkpoints".into(),
+            repo_root: Some("/virtual/checkpoints".into()),
+            status: CheckpointStatus::Capturing,
+            before_ref: Some(before_ref_name(thread_id, turn_capturing_id)),
+            before_commit: Some("3333333333333333333333333333333333333333".into()),
+            before_head: Some("aaaa111111111111111111111111111111111111".into()),
+            after_ref: None,
+            after_commit: None,
+            after_head: None,
+            files: Vec::new(),
+            total_files: 0,
+            total_additions: 0,
+            total_deletions: 0,
+            error_code: None,
+            error_message: None,
+            restored_at: None,
+            created_at: 310,
+            updated_at: 310,
+        };
+        store.upsert_turn_checkpoint(&capturing_cp).unwrap();
+
+        let applying_tx = StoredCheckpointRestoreTx {
+            id: tx_applying_id,
+            thread_id,
+            target_turn_id: turn_ready_id,
+            scope: CheckpointRestoreScope::Turn,
+            execution_root: "/virtual/checkpoints".into(),
+            repo_root: "/virtual/checkpoints".into(),
+            pre_restore_ref: pre_restore_ref_name(thread_id, tx_applying_id),
+            pre_restore_commit: "4444444444444444444444444444444444444444".into(),
+            selected_paths: vec!["src/app.ts".into()],
+            status: CheckpointRestoreTxStatus::Applying,
+            error_code: None,
+            error_message: None,
+            started_at: 400,
+            finished_at: None,
+        };
+        store.insert_checkpoint_restore_tx(&applying_tx).unwrap();
+
+        // Thread and workspace ref collection returns all before, after, and pre-restore refs.
+        let thread_refs = store.collect_thread_checkpoint_refs(thread_id).unwrap();
+        assert_eq!(thread_refs.len(), 4);
+        let ws_refs = store.collect_workspace_checkpoint_refs(ws_id).unwrap();
+        assert_eq!(ws_refs.len(), 4);
+    }
+
+    // Reopen Store to simulate crash restart reconciliation.
+    let (mut reopened, _) = Store::open(&db_path).unwrap();
+    let reconciled_cp = reopened
+        .turn_checkpoint(thread_id, turn_capturing_id)
+        .unwrap()
+        .expect("capturing checkpoint row must exist");
+    assert_eq!(reconciled_cp.status, CheckpointStatus::Error);
+    assert!(reconciled_cp.error_code.is_some());
+
+    let reconciled_tx = reopened
+        .checkpoint_restore_tx(tx_applying_id)
+        .unwrap()
+        .expect("applying tx must exist");
+    assert_eq!(reconciled_tx.status, CheckpointRestoreTxStatus::Interrupted);
+    assert!(reconciled_tx.finished_at.is_some());
+
+    // Snapshot hydrates both Turn.checkpoint and ThreadSnapshot.interrupted_restore.
+    let snapshot = snapshot_default(&reopened, thread_id, Vec::new()).unwrap();
+    let ready_turn = snapshot
+        .turns
+        .iter()
+        .find(|t| t.id == turn_ready_id)
+        .expect("ready turn in snapshot");
+    let cp_summary = ready_turn
+        .checkpoint
+        .as_ref()
+        .expect("hydrated checkpoint summary");
+    assert_eq!(cp_summary.status, CheckpointStatus::Ready);
+    assert_eq!(cp_summary.total_files, 1);
+    assert_eq!(cp_summary.total_additions, 12);
+    assert_eq!(cp_summary.total_deletions, 3);
+
+    let interrupted = snapshot
+        .interrupted_restore
+        .as_ref()
+        .expect("hydrated interrupted restore");
+    assert_eq!(interrupted.tx_id, tx_applying_id);
+    assert_eq!(interrupted.selected_paths, vec!["src/app.ts".to_string()]);
+
+    // Status transitions, pruning, and restore tx dismissal persist cleanly.
+    assert!(
+        reopened
+            .update_turn_checkpoint_status(
+                thread_id,
+                turn_ready_id,
+                CheckpointStatus::Restored,
+                Some(500),
+                None,
+                None,
+                500,
+            )
+            .unwrap()
+    );
+    assert_eq!(
+        reopened
+            .turn_checkpoint(thread_id, turn_ready_id)
+            .unwrap()
+            .unwrap()
+            .status,
+        CheckpointStatus::Restored
+    );
+    assert_eq!(
+        reopened
+            .mark_turn_checkpoints_pruned(&[turn_ready_id], 510)
+            .unwrap(),
+        1
+    );
+    let pruned = reopened
+        .turn_checkpoint(thread_id, turn_ready_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(pruned.status, CheckpointStatus::Pruned);
+    assert!(pruned.before_ref.is_none());
+    assert!(pruned.after_ref.is_none());
+
+    assert!(
+        reopened
+            .update_checkpoint_restore_tx_status(
+                tx_applying_id,
+                CheckpointRestoreTxStatus::Dismissed,
+                None,
+                None,
+                Some(520),
+            )
+            .unwrap()
+    );
+    assert!(
+        reopened
+            .latest_interrupted_restore_for_thread(thread_id)
+            .unwrap()
+            .is_none()
+    );
+
+    // Deleting the thread cascades cleanly to both `turn_checkpoints` and `checkpoint_restore_txs`.
+    reopened.delete_thread(thread_id).unwrap();
+    assert!(
+        reopened
+            .list_thread_checkpoints(thread_id)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        reopened
+            .checkpoint_restore_tx(tx_applying_id)
+            .unwrap()
+            .is_none()
     );
 }

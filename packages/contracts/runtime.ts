@@ -3,6 +3,11 @@ import type { CommandFailureCode } from "./host";
 import type { ExecutionPlan, FailureDetail, InteractionRequest, PermissionMode, PlanStep, ProviderAccentColor, ProviderCapabilities, ProviderSettings, ToolCallStatus, ToolKind, TurnAttachmentMeta, TurnAttachmentSource, TurnStatus, WorkspaceReference, WorkspaceReferenceKind } from "./provider";
 
 /**
+ * Summary of one in-flight checkpoint restore operation reported to the desktop exit and update barriers.
+ */
+export type ActiveCheckpointRestoreSummary = { txId: string, threadId: string, threadTitle: string | null, targetTurnId: string, executionRoot: string, selectedFileCount: number, };
+
+/**
  * Summary of one in-flight turn reported before confirming desktop exit.
  */
 export type ActiveTurnSummary = { threadId: string, threadTitle: string | null, provider: string, turnId: string, status: TurnStatus, pendingRequests: number, };
@@ -31,6 +36,66 @@ export type BatchDeleteThreadsResult = { deletedThreadIds: Array<string>, skippe
  * Aggregated impact summary displayed before permanently deleting a batch of threads.
  */
 export type BatchThreadDeletePreview = { threadCount: number, totalLocalTurnCount: number, nativeSessionCount: number, activeTurnCount: number, pendingInteractionCount: number, };
+
+/**
+ * Diff comparison mode supported by `agent_get_checkpoint_diff`.
+ */
+export type CheckpointDiffMode = "turn" | "restore_preview";
+
+/**
+ * Request payload for `agent_get_checkpoint_diff`.
+ */
+export type CheckpointDiffRequest = { threadId: string, turnId: string, mode: CheckpointDiffMode, scope?: CheckpointRestoreScope | null, path?: string | null, };
+
+/**
+ * Bounded unified diff response returned by `agent_get_checkpoint_diff`.
+ */
+export type CheckpointDiffResult = { threadId: string, turnId: string, mode: CheckpointDiffMode, path: string | null, diff: string, truncated: boolean, totalBytes: number, };
+
+/**
+ * File change classification attributed to a turn between its `before` and `after` snapshots.
+ */
+export type CheckpointFileChangeKind = "added" | "modified" | "deleted" | "renamed";
+
+/**
+ * Per-file summary metadata stored inside `turn_checkpoints.files_json` and projected to the UI.
+ */
+export type CheckpointFileSummary = { path: string, oldPath: string | null, kind: CheckpointFileChangeKind, additions: number, deletions: number, isBinary: boolean, beforeBlob: string | null, afterBlob: string | null, };
+
+/**
+ * Structured reason explaining why a checkpoint restore preview cannot be applied right now.
+ */
+export type CheckpointRestoreBlockedReason = "turn_active" | "turn_queued" | "pending_interaction" | "write_lease_busy" | "restore_in_progress" | "worktree_unavailable" | "checkpoint_unavailable" | "interrupted_restore_pending";
+
+/**
+ * Per-file safety classification computed during `preview_checkpoint_restore` and re-verified before write.
+ */
+export type CheckpointRestoreFileClassification = "safe" | "external_modified" | "unsaved_in_editor" | "unavailable";
+
+/**
+ * Pre-flight classification preview returned by `agent_preview_checkpoint_restore`.
+ */
+export type CheckpointRestorePreview = { threadId: string, turnId: string, scope: CheckpointRestoreScope, executionRoot: string, includedTurnIds: Array<string>, files: Array<CheckpointRestorePreviewFile>, safeCount: number, externalModifiedCount: number, unsavedInEditorCount: number, unavailableCount: number, canApply: boolean, blockedReason: CheckpointRestoreBlockedReason | null, };
+
+/**
+ * Per-file restore preview row carrying classification, default selection, and optional unavailability reason.
+ */
+export type CheckpointRestorePreviewFile = { path: string, oldPath: string | null, kind: CheckpointFileChangeKind, classification: CheckpointRestoreFileClassification, defaultSelected: boolean, additions: number, deletions: number, isBinary: boolean, reason: string | null, sourceTurnId: string, };
+
+/**
+ * Scope of paths considered when previewing or executing a checkpoint restore.
+ */
+export type CheckpointRestoreScope = "turn" | "cumulative";
+
+/**
+ * Lifecycle state of one transactional checkpoint restore persisted in `checkpoint_restore_txs`.
+ */
+export type CheckpointRestoreTxStatus = "applying" | "completed" | "rolled_back" | "interrupted" | "failed" | "dismissed";
+
+/**
+ * Lifecycle state of one turn's workspace checkpoint persisted in `turn_checkpoints`.
+ */
+export type CheckpointStatus = "capturing" | "ready" | "empty" | "non_git" | "skipped_timeout" | "error" | "restored" | "partially_restored" | "pruned";
 
 /**
  * Request payload for creating one new managed worktree inside a registered local Git workspace.
@@ -222,6 +287,11 @@ export type GitUnavailableReason = "git_unavailable" | "not_repository" | "works
 export type HistoryPageDirection = "older" | "newer";
 
 /**
+ * Reconciled interrupted restore transaction surfaced on `ThreadSnapshot` for explicit user resolution.
+ */
+export type InterruptedCheckpointRestore = { txId: string, threadId: string, targetTurnId: string, scope: CheckpointRestoreScope, executionRoot: string, selectedPaths: Array<string>, preRestoreRefAvailable: boolean, errorCode: string | null, errorMessage: string | null, startedAt: number, finishedAt: number | null, };
+
+/**
  * Lifecycle health classification for one managed worktree entry.
  */
 export type ManagedWorktreeHealth = "ready" | "creating" | "crash_leftover" | "orphan" | "missing";
@@ -250,6 +320,11 @@ export type PendingInteractionKind = "approval" | "question";
  * Summary of one pending user approval or question request blocking clean exit.
  */
 export type PendingInteractionSummary = { threadId: string, threadTitle: string | null, turnId: string, requestId: string, kind: PendingInteractionKind, summary: string, };
+
+/**
+ * Request payload for `agent_preview_checkpoint_restore`.
+ */
+export type PreviewCheckpointRestoreRequest = { threadId: string, turnId: string, scope: CheckpointRestoreScope, unsavedPaths: Array<string>, };
 
 /**
  * Outcome returned after pruning stale `prunable` worktree metadata records for a workspace.
@@ -284,10 +359,25 @@ export type RemoveManagedWorktreeResult = { status: RemoveManagedWorktreeStatus,
 export type RemoveManagedWorktreeStatus = "removed" | "blocked" | "requires_force";
 
 /**
+ * Request payload for `agent_restore_checkpoint`.
+ */
+export type RestoreCheckpointRequest = { threadId: string, turnId: string, scope: CheckpointRestoreScope, selectedPaths: Array<string>, allowOverwriteConflicts: boolean, unsavedPaths: Array<string>, };
+
+/**
+ * Outcome returned after a transactional checkpoint restore commits.
+ */
+export type RestoreCheckpointResult = { txId: string, threadId: string, turnId: string, scope: CheckpointRestoreScope, status: CheckpointStatus, restoredPaths: Array<string>, skippedPaths: Array<string>, restoredAt: number, };
+
+/**
+ * Outcome returned after rolling back an interrupted checkpoint restore to its `pre-restore` snapshot.
+ */
+export type RollbackInterruptedRestoreResult = { txId: string, threadId: string, restoredPaths: Array<string>, finishedAt: number, };
+
+/**
  * Snapshot of active turns, pending interactions, unsaved editor buffers, and in-flight worktree
  * creations queried by the desktop exit and update barriers.
  */
-export type RuntimeExitSummary = { shuttingDown: boolean, activeTurns: Array<ActiveTurnSummary>, pendingInteractions: Array<PendingInteractionSummary>, unsavedFiles: Array<UnsavedFileBufferSummary>, activeWorktreeCreations?: Array<ActiveWorktreeCreationSummary>, };
+export type RuntimeExitSummary = { shuttingDown: boolean, activeTurns: Array<ActiveTurnSummary>, pendingInteractions: Array<PendingInteractionSummary>, unsavedFiles: Array<UnsavedFileBufferSummary>, activeWorktreeCreations?: Array<ActiveWorktreeCreationSummary>, activeCheckpointRestores?: Array<ActiveCheckpointRestoreSummary>, };
 
 /**
  * Request payload for Phase-1 staging of one attachment into the managed staging area.
@@ -346,7 +436,7 @@ export type TerminalStreamEvent = { "type": "snapshot", snapshot: TerminalSnapsh
 
 export type Thread = { id: string, workspaceId: string | null, workspace: string, worktreePath: string | null, worktreeBranch: string | null, executionRootAvailable: boolean, provider: ProviderSettings, instanceId: string, instanceDisplayName: string | null, instanceAccentColor: ProviderAccentColor | null, instanceDeleted: boolean, title: string | null, titleLocked: boolean, nativeSession: string | null, permissionMode: PermissionMode, modelId: string | null, reasoningEffort: string | null, pinnedAt: number | null, archivedAt: number | null, createdAt: number, updatedAt: number, };
 
-export type ThreadChange = { "type": "turnAdded", turn: Turn, } | { "type": "textDelta", turnId: string, itemId: string, text: string, } | { "type": "turnItemUpserted", turnId: string, item: TurnItem, } | { "type": "turnItemDelta", turnId: string, itemId: string, field: TurnItemDeltaField, text: string, replace: boolean, truncated: boolean, } | { "type": "planUpdated", plan: ExecutionPlan, } | { "type": "turnState", turnId: string, status: TurnStatus, queue: TurnQueueSummary | null, error: string | null, failure: FailureDetail | null, completedAt: number | null, } | { "type": "interactionOpened", request: InteractionRequest, } | { "type": "interactionClosed", requestId: string, } | { "type": "threadMetadataUpdated", title: string | null, titleLocked: boolean, pinnedAt: number | null, archivedAt: number | null, permissionMode: PermissionMode, modelId: string | null, reasoningEffort: string | null, } | { "type": "capabilitiesUpdated", capabilities: ProviderCapabilities, };
+export type ThreadChange = { "type": "turnAdded", turn: Turn, } | { "type": "textDelta", turnId: string, itemId: string, text: string, } | { "type": "turnItemUpserted", turnId: string, item: TurnItem, } | { "type": "turnItemDelta", turnId: string, itemId: string, field: TurnItemDeltaField, text: string, replace: boolean, truncated: boolean, } | { "type": "planUpdated", plan: ExecutionPlan, } | { "type": "turnState", turnId: string, status: TurnStatus, queue: TurnQueueSummary | null, error: string | null, failure: FailureDetail | null, completedAt: number | null, } | { "type": "interactionOpened", request: InteractionRequest, } | { "type": "interactionClosed", requestId: string, } | { "type": "threadMetadataUpdated", title: string | null, titleLocked: boolean, pinnedAt: number | null, archivedAt: number | null, permissionMode: PermissionMode, modelId: string | null, reasoningEffort: string | null, } | { "type": "capabilitiesUpdated", capabilities: ProviderCapabilities, } | { "type": "turnCheckpointUpdated", turnId: string, checkpoint: TurnCheckpointSummary | null, } | { "type": "interruptedRestoreUpdated", restore: InterruptedCheckpointRestore | null, };
 
 /**
  * Impact summary displayed before permanently deleting a local thread.
@@ -401,7 +491,7 @@ export type ThreadSearchQuery = { query: string, workspaceId: string | null, lim
  */
 export type ThreadSearchResponse = { query: string, mode: ThreadSearchMode, hits: Array<ThreadSearchHit>, truncated: boolean, degradedShortQuery: boolean, };
 
-export type ThreadSnapshot = { thread: Thread, seq: number, turns: Array<Turn>, requests: Array<InteractionRequest>, plan: ExecutionPlan | null, capabilities: ProviderCapabilities | null, olderCursor: string | null, hasMoreHistory: boolean, totalTurnCount: number, };
+export type ThreadSnapshot = { thread: Thread, seq: number, turns: Array<Turn>, requests: Array<InteractionRequest>, plan: ExecutionPlan | null, capabilities: ProviderCapabilities | null, interruptedRestore?: InterruptedCheckpointRestore | null, olderCursor: string | null, hasMoreHistory: boolean, totalTurnCount: number, };
 
 /**
  * Three-mode worktree placement strategy accepted by `CreateThread` (`workspace_root`, `new_worktree`,
@@ -409,7 +499,12 @@ export type ThreadSnapshot = { thread: Thread, seq: number, turns: Array<Turn>, 
  */
 export type ThreadWorktreeStrategy = { "mode": "workspace_root" } | { "mode": "new_worktree", operationId?: string | null, startRef?: string | null, branchName?: string | null, } | { "mode": "existing_worktree", worktreePath: string, };
 
-export type Turn = { id: string, prompt: string, response: string, status: TurnStatus, permissionMode: PermissionMode, attachments: Array<TurnAttachmentMeta>, references: Array<WorkspaceReference>, queue: TurnQueueSummary | null, error: string | null, items: Array<TurnItem>, failure: FailureDetail | null, startedAt: number, completedAt: number | null, };
+export type Turn = { id: string, prompt: string, response: string, status: TurnStatus, permissionMode: PermissionMode, attachments: Array<TurnAttachmentMeta>, references: Array<WorkspaceReference>, queue: TurnQueueSummary | null, error: string | null, items: Array<TurnItem>, failure: FailureDetail | null, checkpoint?: TurnCheckpointSummary | null, startedAt: number, completedAt: number | null, };
+
+/**
+ * UI-facing turn checkpoint summary embedded inside `Turn` and broadcast via `ThreadChange::TurnCheckpointUpdated`.
+ */
+export type TurnCheckpointSummary = { turnId: string, status: CheckpointStatus, executionRoot: string, files: Array<CheckpointFileSummary>, totalFiles: number, totalAdditions: number, totalDeletions: number, filesTruncated: boolean, errorCode: string | null, errorMessage: string | null, restoredAt: number | null, updatedAt: number, };
 
 /**
  * Ordered execution item within a turn.

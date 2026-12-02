@@ -14,6 +14,7 @@
 - [ADR 0009 · 离线脱敏诊断包、三平台签名门禁与 Tauri v2 自动更新](adr/0009-diagnostic-bundle-signing-and-updater.md)
 - [ADR 0010 · 桌面 IPC 单源契约、统一命令入口与结构化失败协议](adr/0010-desktop-ipc-contracts-and-failure-protocol.md)
 - [ADR 0011 · 受管 Worktree 单一事实源、执行根目录寻址与并发写隔离](adr/0011-managed-worktree-isolation-and-execution-root.md)
+- [ADR 0012 · 工作区检查点、隐藏 Git Ref 捕获与安全文件恢复](adr/0012-workspace-checkpoints-and-file-restore.md)
 
 ## 协作
 

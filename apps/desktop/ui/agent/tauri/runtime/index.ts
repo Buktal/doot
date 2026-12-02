@@ -7,6 +7,7 @@
 import type { AgentTransport } from "../../transport";
 import type { TauriBridge } from "../bridge";
 import { createAttachmentCommands } from "./attachmentCommands";
+import { createCheckpointCommands } from "./checkpointCommands";
 import { createGitCommands } from "./gitCommands";
 import { createProviderCommands } from "./providerCommands";
 import {
@@ -35,6 +36,7 @@ export function createAgentCommands(
     ...createAttachmentCommands(bridge),
     ...createGitCommands(bridge),
     ...createWorktreeCommands(bridge),
+    ...createCheckpointCommands(bridge),
     ...createTerminalCommands(bridge, options),
   };
 }

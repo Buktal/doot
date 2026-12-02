@@ -293,7 +293,8 @@ fn migrate_to_v5(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
 }
 
 /// Upgrades a v5 database to v6: adds per-thread `instance_id` binding, secret-free connection snapshot
-/// columns, and nullable `worktree_path` / `worktree_branch` columns with normalized worktree path index (ADR 0011).
+/// columns, nullable `worktree_path` / `worktree_branch` columns with normalized worktree path index
+/// (ADR 0011), and workspace checkpoint + transactional restore tables/indexes (ADR 0012).
 fn migrate_to_v6(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
     tx.execute_batch(
         "ALTER TABLE threads ADD COLUMN instance_id TEXT;
@@ -309,7 +310,90 @@ fn migrate_to_v6(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
                  CASE WHEN worktree_path IS NOT NULL
                       THEN lower(rtrim(replace(trim(worktree_path), '\\', '/'), '/'))
                  END
-             );",
+             );
+         CREATE TABLE turn_checkpoints (
+             turn_id BLOB PRIMARY KEY NOT NULL,
+             thread_id BLOB NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+             workspace_id BLOB,
+             execution_root TEXT NOT NULL,
+             repo_root TEXT,
+             status TEXT NOT NULL,
+             before_ref TEXT,
+             before_commit TEXT,
+             before_head TEXT,
+             after_ref TEXT,
+             after_commit TEXT,
+             after_head TEXT,
+             files_json TEXT NOT NULL DEFAULT '[]',
+             total_files INTEGER NOT NULL DEFAULT 0,
+             total_additions INTEGER NOT NULL DEFAULT 0,
+             total_deletions INTEGER NOT NULL DEFAULT 0,
+             error_code TEXT,
+             error_message TEXT,
+             restored_at INTEGER,
+             created_at INTEGER NOT NULL,
+             updated_at INTEGER NOT NULL,
+             FOREIGN KEY (thread_id, turn_id) REFERENCES turns(thread_id, id) ON DELETE CASCADE
+         );
+         CREATE INDEX idx_turn_checkpoints_thread_created
+             ON turn_checkpoints(thread_id, created_at DESC);
+         CREATE INDEX idx_turn_checkpoints_repo_root
+             ON turn_checkpoints(repo_root);
+         CREATE TABLE checkpoint_restore_txs (
+             id BLOB PRIMARY KEY NOT NULL,
+             thread_id BLOB NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+             target_turn_id BLOB NOT NULL,
+             scope TEXT NOT NULL,
+             execution_root TEXT NOT NULL,
+             repo_root TEXT NOT NULL,
+             pre_restore_ref TEXT NOT NULL,
+             pre_restore_commit TEXT NOT NULL,
+             selected_paths_json TEXT NOT NULL,
+             status TEXT NOT NULL,
+             error_code TEXT,
+             error_message TEXT,
+             started_at INTEGER NOT NULL,
+             finished_at INTEGER
+         );
+         CREATE INDEX idx_checkpoint_restore_txs_thread_status
+             ON checkpoint_restore_txs(thread_id, status);",
+    )?;
+    Ok(())
+}
+
+/// Settles unfinished checkpoint captures (`capturing -> error`) and in-flight restore transactions
+/// (`applying -> interrupted`) left behind by a prior unclean process exit.
+pub(super) fn reconcile_unfinished_checkpoints(
+    tx: &Transaction<'_>,
+) -> Result<(), rusqlite::Error> {
+    let now_ms = now_epoch_millis();
+    tx.execute(
+        "UPDATE threads
+         SET seq = seq + 1
+         WHERE id IN (
+             SELECT DISTINCT thread_id FROM turn_checkpoints WHERE status = 'capturing'
+             UNION
+             SELECT DISTINCT thread_id FROM checkpoint_restore_txs WHERE status = 'applying'
+         )",
+        [],
+    )?;
+    tx.execute(
+        "UPDATE turn_checkpoints
+         SET status = 'error',
+             error_code = COALESCE(error_code, 'checkpoint_capture_interrupted'),
+             error_message = COALESCE(error_message, 'Pamu 重启前检查点捕获未完成'),
+             updated_at = ?
+         WHERE status = 'capturing'",
+        params![now_ms],
+    )?;
+    tx.execute(
+        "UPDATE checkpoint_restore_txs
+         SET status = 'interrupted',
+             error_code = COALESCE(error_code, 'checkpoint_restore_interrupted'),
+             error_message = COALESCE(error_message, 'Pamu 重启前检查点恢复被中断'),
+             finished_at = COALESCE(finished_at, ?)
+         WHERE status = 'applying'",
+        params![now_ms],
     )?;
     Ok(())
 }

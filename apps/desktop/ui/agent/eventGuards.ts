@@ -5,6 +5,7 @@
  * them for UI consumers, so both sides share one authoritative validator set with zero circular imports.
  */
 import {
+  type ActiveCheckpointRestoreSummary,
   type ActiveTurnSummary,
   type ActiveWorktreeCreationSummary,
   type AntigravityAuthEvent,
@@ -288,6 +289,22 @@ function isActiveWorktreeCreationSummary(
   );
 }
 
+// Validates an ActiveCheckpointRestoreSummary item delivered across the host exit barrier seam.
+function isActiveCheckpointRestoreSummary(
+  value: unknown,
+): value is ActiveCheckpointRestoreSummary {
+  const item = asRecord(value);
+  return (
+    item !== null &&
+    typeof item.txId === "string" &&
+    typeof item.threadId === "string" &&
+    isNullableString(item.threadTitle) &&
+    typeof item.targetTurnId === "string" &&
+    typeof item.executionRoot === "string" &&
+    typeof item.selectedFileCount === "number"
+  );
+}
+
 // Validates a RuntimeExitSummary payload emitted by the desktop host exit coordinator.
 export function isRuntimeExitSummary(
   value: unknown,
@@ -304,7 +321,14 @@ export function isRuntimeExitSummary(
     payload.unsavedFiles.every(isUnsavedFileBufferSummary) &&
     (payload.activeWorktreeCreations === undefined ||
       (Array.isArray(payload.activeWorktreeCreations) &&
-        payload.activeWorktreeCreations.every(isActiveWorktreeCreationSummary)))
+        payload.activeWorktreeCreations.every(
+          isActiveWorktreeCreationSummary,
+        ))) &&
+    (payload.activeCheckpointRestores === undefined ||
+      (Array.isArray(payload.activeCheckpointRestores) &&
+        payload.activeCheckpointRestores.every(
+          isActiveCheckpointRestoreSummary,
+        )))
   );
 }
 

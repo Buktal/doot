@@ -543,6 +543,7 @@ async fn signed_loopback_update_completes_and_enforces_safe_exit_barrier() {
         }],
         unsaved_files: Vec::new(),
         active_worktree_creations: Vec::new(),
+        active_checkpoint_restores: Vec::new(),
     };
 
     let gated = service.install_update_and_restart(false).await;
@@ -578,6 +579,7 @@ async fn signed_loopback_update_completes_and_enforces_safe_exit_barrier() {
             missing_on_disk: false,
         }],
         active_worktree_creations: Vec::new(),
+        active_checkpoint_restores: Vec::new(),
     };
     let unsaved_gated = service.install_update_and_restart(false).await;
     match unsaved_gated {
@@ -612,6 +614,7 @@ async fn signed_loopback_update_completes_and_enforces_safe_exit_barrier() {
         pending_interactions: Vec::new(),
         unsaved_files: Vec::new(),
         active_worktree_creations: vec![wt_creation.clone()],
+        active_checkpoint_restores: Vec::new(),
     };
     let wt_gated = service.install_update_and_restart(false).await;
     match wt_gated {

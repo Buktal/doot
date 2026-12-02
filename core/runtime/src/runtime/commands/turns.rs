@@ -176,6 +176,7 @@ impl AgentRuntime {
             error: None,
             items: Vec::new(),
             failure: None,
+            checkpoint: None,
             started_at: now_ms,
             completed_at: None,
         };

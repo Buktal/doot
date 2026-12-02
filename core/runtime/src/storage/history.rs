@@ -139,6 +139,10 @@ impl Store {
             turns.push(live.clone());
         }
 
+        let interrupted_restore = self
+            .latest_interrupted_restore_for_thread(thread_id)?
+            .map(|tx| tx.to_interrupted_summary(true));
+
         Ok(ThreadSnapshot {
             thread,
             seq,
@@ -146,6 +150,7 @@ impl Store {
             requests,
             plan,
             capabilities: None,
+            interrupted_restore,
             older_cursor,
             has_more_history,
             total_turn_count,
@@ -381,17 +386,24 @@ impl Store {
 
         let turn_ids: Vec<Uuid> = raw_turns.iter().map(|(_, turn)| turn.id).collect();
         let mut items_by_turn = self.load_projected_items_for_turns(thread_id, &turn_ids)?;
+        let mut checkpoints_by_turn = self.load_turn_checkpoint_summaries(thread_id, &turn_ids)?;
 
         Ok(raw_turns
             .into_iter()
             .map(|(rowid, mut turn)| {
+                let checkpoint = checkpoints_by_turn.remove(&turn.id).map(Box::new);
                 if let Some(live) = live_turn
                     && live.id == turn.id
                 {
-                    return (rowid, live.clone());
+                    let mut live_clone = live.clone();
+                    if live_clone.checkpoint.is_none() {
+                        live_clone.checkpoint = checkpoint;
+                    }
+                    return (rowid, live_clone);
                 }
                 let items = items_by_turn.remove(&turn.id).unwrap_or_default();
                 hydrate_turn_items(&mut turn, items);
+                turn.checkpoint = checkpoint;
                 (rowid, turn)
             })
             .collect())

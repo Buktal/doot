@@ -13,22 +13,34 @@ use std::{
 use ts_rs::{Config, TS};
 
 use crate::{
-    AUTO_THREAD_TITLE_MAX_CHARS, AUTO_UPDATE_STARTUP_DELAY_MS, DEFAULT_HISTORY_QUOTA_BYTES,
-    DEFAULT_RELEASES_PAGE_URL, DEFAULT_WARNING_THRESHOLD_PERCENT, DIAGNOSTIC_BUNDLE_MAX_BYTES,
-    DIAGNOSTIC_BUNDLE_PREVIEW_MAX_EXCERPT_BYTES, ExecutionRoot, HISTORY_PAGE_MAX_BYTES,
-    HISTORY_PAGE_MAX_TURNS, INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_BY_RESTART_REASON,
-    INTERRUPTED_UNSTARTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_RESTART_REASON,
-    MAX_ACTIVE_TERMINALS_GLOBAL, MAX_MANAGED_WORKTREES_GLOBAL, MAX_MANAGED_WORKTREES_PER_WORKSPACE,
-    MAX_PREVIOUS_WORKTREE_DIRS, MAX_STAGING_CONCURRENCY_PER_SCOPE, MAX_TERMINAL_SHELL_CHARS,
-    MAX_TERMINALS_PER_WORKSPACE, MAX_THREAD_TITLE_CHARS, MAX_TURN_ATTACHMENTS,
-    MAX_TURN_ATTACHMENTS_TOTAL_BYTES, MAX_UNSAVED_EXIT_BUFFERS, MAX_WATCHED_DIRS,
-    MAX_WORKTREE_DIRECTORY_CHARS, OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, SEARCH_FTS_MIN_CHARS,
-    SEARCH_MAX_QUERY_CHARS, SEARCH_MAX_RESULTS, SEARCH_SNIPPET_MAX_CHARS, TERMINAL_DEFAULT_COLS,
-    TERMINAL_DEFAULT_ROWS, TERMINAL_MAX_WRITE_BYTES, TERMINAL_MIN_COLS, TERMINAL_MIN_ROWS,
-    TERMINAL_SCROLLBACK_MAX_BYTES, TERMINAL_SCROLLBACK_MAX_LINES,
-    TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES, WORKSPACE_DIR_MAX_ENTRIES, WORKSPACE_EDIT_MAX_BYTES,
-    WORKSPACE_PREVIEW_MAX_BYTES, WORKTREE_CREATE_TIMEOUT_SECS,
+    AUTO_THREAD_TITLE_MAX_CHARS, AUTO_UPDATE_STARTUP_DELAY_MS, CHECKPOINT_BASELINE_TIMEOUT_MS,
+    CHECKPOINT_DIFF_MAX_BYTES, CHECKPOINT_DIFF_TRUNCATED_MARKER, CHECKPOINT_GIT_OP_TIMEOUT_MS,
+    DEFAULT_HISTORY_QUOTA_BYTES, DEFAULT_RELEASES_PAGE_URL, DEFAULT_WARNING_THRESHOLD_PERCENT,
+    DIAGNOSTIC_BUNDLE_MAX_BYTES, DIAGNOSTIC_BUNDLE_PREVIEW_MAX_EXCERPT_BYTES, ExecutionRoot,
+    HISTORY_PAGE_MAX_BYTES, HISTORY_PAGE_MAX_TURNS, INTERRUPTED_BY_EXIT_REASON,
+    INTERRUPTED_BY_RESTART_REASON, INTERRUPTED_UNSTARTED_BY_EXIT_REASON,
+    INTERRUPTED_UNSTARTED_BY_RESTART_REASON, MAX_ACTIVE_TERMINALS_GLOBAL,
+    MAX_CAPTURE_INDEXES_PER_REPO, MAX_CHECKPOINT_FILES_SUMMARY, MAX_CHECKPOINTS_PER_THREAD,
+    MAX_MANAGED_WORKTREES_GLOBAL, MAX_MANAGED_WORKTREES_PER_WORKSPACE, MAX_PREVIOUS_WORKTREE_DIRS,
+    MAX_STAGING_CONCURRENCY_PER_SCOPE, MAX_TERMINAL_SHELL_CHARS, MAX_TERMINALS_PER_WORKSPACE,
+    MAX_THREAD_TITLE_CHARS, MAX_TURN_ATTACHMENTS, MAX_TURN_ATTACHMENTS_TOTAL_BYTES,
+    MAX_UNSAVED_EXIT_BUFFERS, MAX_WATCHED_DIRS, MAX_WORKTREE_DIRECTORY_CHARS,
+    OVERSIZED_PASTE_TEXT_THRESHOLD_BYTES, SEARCH_FTS_MIN_CHARS, SEARCH_MAX_QUERY_CHARS,
+    SEARCH_MAX_RESULTS, SEARCH_SNIPPET_MAX_CHARS, TERMINAL_DEFAULT_COLS, TERMINAL_DEFAULT_ROWS,
+    TERMINAL_MAX_WRITE_BYTES, TERMINAL_MIN_COLS, TERMINAL_MIN_ROWS, TERMINAL_SCROLLBACK_MAX_BYTES,
+    TERMINAL_SCROLLBACK_MAX_LINES, TERMINAL_SUBSCRIBER_MAX_PENDING_BYTES,
+    WORKSPACE_DIR_MAX_ENTRIES, WORKSPACE_EDIT_MAX_BYTES, WORKSPACE_PREVIEW_MAX_BYTES,
+    WORKTREE_CREATE_TIMEOUT_SECS,
     attachments::{StageAttachmentInput, StagedAttachment},
+    checkpoints::{
+        ActiveCheckpointRestoreSummary, CheckpointDiffMode, CheckpointDiffRequest,
+        CheckpointDiffResult, CheckpointFileChangeKind, CheckpointFileSummary,
+        CheckpointRestoreBlockedReason, CheckpointRestoreFileClassification,
+        CheckpointRestorePreview, CheckpointRestorePreviewFile, CheckpointRestoreScope,
+        CheckpointRestoreTxStatus, CheckpointStatus, InterruptedCheckpointRestore,
+        PreviewCheckpointRestoreRequest, RestoreCheckpointRequest, RestoreCheckpointResult,
+        RollbackInterruptedRestoreResult, TurnCheckpointSummary,
+    },
     diagnostics_bundle::{
         DiagnosticBundleExportResult, DiagnosticBundleFileEntry, DiagnosticBundleFileExcerpt,
         DiagnosticBundlePreview, DiagnosticBundleRedactionSummary, DiagnosticBundleTimeRange,
@@ -150,6 +162,7 @@ fn render_constants_ts() -> String {
     push_terminal_bounds(&mut out);
     push_workspace_file_bounds(&mut out);
     push_worktree_bounds(&mut out);
+    push_checkpoint_bounds(&mut out);
     push_diagnostic_exit_updater_bounds(&mut out);
     push_interruption_reasons(&mut out);
     push_event_channels(&mut out);
@@ -285,6 +298,41 @@ fn push_worktree_bounds(out: &mut String) {
     );
 }
 
+/// Appends the ADR 0012 workspace checkpoint timeout, retention, summary, and diff truncation bounds.
+fn push_checkpoint_bounds(out: &mut String) {
+    push_number_const(
+        out,
+        "CHECKPOINT_BASELINE_TIMEOUT_MS",
+        CHECKPOINT_BASELINE_TIMEOUT_MS,
+    );
+    push_number_const(
+        out,
+        "CHECKPOINT_GIT_OP_TIMEOUT_MS",
+        CHECKPOINT_GIT_OP_TIMEOUT_MS,
+    );
+    push_number_const(
+        out,
+        "MAX_CHECKPOINTS_PER_THREAD",
+        MAX_CHECKPOINTS_PER_THREAD,
+    );
+    push_number_const(
+        out,
+        "MAX_CAPTURE_INDEXES_PER_REPO",
+        MAX_CAPTURE_INDEXES_PER_REPO,
+    );
+    push_number_const(
+        out,
+        "MAX_CHECKPOINT_FILES_SUMMARY",
+        MAX_CHECKPOINT_FILES_SUMMARY,
+    );
+    push_number_const(out, "CHECKPOINT_DIFF_MAX_BYTES", CHECKPOINT_DIFF_MAX_BYTES);
+    push_string_const(
+        out,
+        "CHECKPOINT_DIFF_TRUNCATED_MARKER",
+        CHECKPOINT_DIFF_TRUNCATED_MARKER,
+    );
+}
+
 /// Appends the diagnostic bundle, exit buffer, and auto-updater bounds and defaults.
 fn push_diagnostic_exit_updater_bounds(out: &mut String) {
     push_number_const(
@@ -392,12 +440,25 @@ macro_rules! export_types {
 fn export_runtime_types(cfg: &Config) -> BTreeSet<String> {
     export_types![
         &cfg,
+        ActiveCheckpointRestoreSummary,
         ActiveTurnSummary,
         ActiveWorktreeCreationSummary,
         ArchivedThreadSort,
         ArchivedThreadsQuery,
         BatchDeleteThreadsResult,
         BatchThreadDeletePreview,
+        CheckpointDiffMode,
+        CheckpointDiffRequest,
+        CheckpointDiffResult,
+        CheckpointFileChangeKind,
+        CheckpointFileSummary,
+        CheckpointRestoreBlockedReason,
+        CheckpointRestoreFileClassification,
+        CheckpointRestorePreview,
+        CheckpointRestorePreviewFile,
+        CheckpointRestoreScope,
+        CheckpointRestoreTxStatus,
+        CheckpointStatus,
         CreateManagedWorktreeRequest,
         CreateManagedWorktreeResult,
         CreateTerminalInput,
@@ -435,18 +496,23 @@ fn export_runtime_types(cfg: &Config) -> BTreeSet<String> {
         GitStatusSummary,
         GitUnavailableReason,
         HistoryPageDirection,
+        InterruptedCheckpointRestore,
         ManagedWorktreeHealth,
         ManagedWorktreeInfo,
         ManagedWorktreeListResult,
         ManagedWorktreeThreadRef,
         PendingInteractionKind,
         PendingInteractionSummary,
+        PreviewCheckpointRestoreRequest,
         PruneManagedWorktreesResult,
         RebuildThreadWorktreeResult,
         ReconciledTurn,
         RemoveManagedWorktreeRequest,
         RemoveManagedWorktreeResult,
         RemoveManagedWorktreeStatus,
+        RestoreCheckpointRequest,
+        RestoreCheckpointResult,
+        RollbackInterruptedRestoreResult,
         RuntimeExitSummary,
         StageAttachmentInput,
         StagedAttachment,
@@ -475,6 +541,7 @@ fn export_runtime_types(cfg: &Config) -> BTreeSet<String> {
         ThreadSnapshot,
         ThreadWorktreeStrategy,
         Turn,
+        TurnCheckpointSummary,
         TurnItem,
         TurnItemDeltaField,
         TurnItemDetail,

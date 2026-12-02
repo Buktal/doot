@@ -3,6 +3,7 @@
 //!
 //! `Store.connection` stays `pub(super)` so no module outside `storage/` can issue ad-hoc SQL.
 
+mod checkpoints;
 mod history;
 mod migrations;
 mod search_index;
@@ -23,6 +24,11 @@ use uuid::Uuid;
 
 use crate::{RuntimeError, model::ReconciledTurn};
 
+// Checkpoint storage record types consumed by CheckpointService runtime orchestration (Ticket #106).
+#[allow(dead_code, unused_imports)]
+pub(crate) use self::checkpoints::{
+    StoredCheckpointRef, StoredCheckpointRestoreTx, StoredTurnCheckpoint,
+};
 pub use self::history::{HISTORY_PAGE_MAX_BYTES, HISTORY_PAGE_MAX_TURNS, HistoryPagePolicy};
 pub use self::migrations::{
     INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_BY_RESTART_REASON,
@@ -44,7 +50,7 @@ pub(crate) use self::workspaces::StoredWorkspace;
 use self::{
     migrations::{
         CURRENT_SCHEMA_VERSION, apply_migrations, ensure_incremental_auto_vacuum,
-        read_schema_version, reconcile_interrupted_turns,
+        read_schema_version, reconcile_interrupted_turns, reconcile_unfinished_checkpoints,
     },
     thread_records::{THREAD_SELECT, THREAD_TITLE_SQL, read_thread},
     turns::{TURN_COLUMNS, read_turn},
@@ -86,6 +92,7 @@ impl Store {
         let tx = connection.transaction()?;
         apply_migrations(&tx, version)?;
         let reconciled = reconcile_interrupted_turns(&tx)?;
+        reconcile_unfinished_checkpoints(&tx)?;
         tx.commit()?;
         // Existing databases upgraded from pre-v4 schemas run one VACUUM outside a transaction to activate INCREMENTAL mode.
         if version < CURRENT_SCHEMA_VERSION {

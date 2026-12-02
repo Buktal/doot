@@ -10,6 +10,9 @@ import type {
   ArchivedThreadsQuery,
   BatchDeleteThreadsResult,
   BatchThreadDeletePreview,
+  CheckpointDiffRequest,
+  CheckpointDiffResult,
+  CheckpointRestorePreview,
   CreateManagedWorktreeRequest,
   CreateManagedWorktreeResult,
   CreateProviderInstanceInput,
@@ -41,6 +44,7 @@ import type {
   ManagedWorktreeRootsInfo,
   MenuAction,
   PermissionMode,
+  PreviewCheckpointRestoreRequest,
   ProviderAuthChangedEvent,
   ProviderAuthStatus,
   ProviderCatalogSnapshot,
@@ -54,6 +58,9 @@ import type {
   ReconciledTurn,
   RemoveManagedWorktreeRequest,
   RemoveManagedWorktreeResult,
+  RestoreCheckpointRequest,
+  RestoreCheckpointResult,
+  RollbackInterruptedRestoreResult,
   RuntimeExitSummary,
   StageAttachmentInput,
   StagedAttachment,
@@ -304,6 +311,23 @@ export interface AgentTransport {
   onWorktreeCreationProgress(
     onEvent: (event: WorktreeCreationProgressEvent) => void,
   ): Promise<UnlistenFn>;
+  getCheckpointDiff(
+    request: CheckpointDiffRequest,
+  ): Promise<CheckpointDiffResult>;
+  previewCheckpointRestore(
+    request: PreviewCheckpointRestoreRequest,
+  ): Promise<CheckpointRestorePreview>;
+  restoreCheckpoint(
+    request: RestoreCheckpointRequest,
+  ): Promise<RestoreCheckpointResult>;
+  rollbackInterruptedRestore(params: {
+    threadId: string;
+    txId: string;
+  }): Promise<RollbackInterruptedRestoreResult>;
+  dismissInterruptedRestore(params: {
+    threadId: string;
+    txId: string;
+  }): Promise<void>;
   createTerminal(input: CreateTerminalInput): Promise<TerminalSessionInfo>;
   listTerminals(
     workspaceId?: string | null,

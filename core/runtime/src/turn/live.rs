@@ -280,6 +280,7 @@ impl LiveTurnState {
                 .map(|item| project_item_for_snapshot(item, is_live))
                 .collect(),
             failure: self.failure.clone(),
+            checkpoint: None,
             started_at: self.started_at,
             completed_at: self.completed_at,
         }
@@ -300,6 +301,7 @@ impl LiveTurnState {
             error: self.error.clone(),
             items: self.items.clone(),
             failure: self.failure.clone(),
+            checkpoint: None,
             started_at: self.started_at,
             completed_at: self.completed_at,
         }

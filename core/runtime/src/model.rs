@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::checkpoints::{
+    ActiveCheckpointRestoreSummary, InterruptedCheckpointRestore, TurnCheckpointSummary,
+};
 use crate::worktrees::{
     ActiveWorktreeCreationSummary, ExclusiveWorktreeDeletePreview, RemoveManagedWorktreeResult,
     ThreadWorktreeStrategy,
@@ -409,6 +412,9 @@ pub struct Turn {
     pub error: Option<String>,
     pub items: Vec<TurnItem>,
     pub failure: Option<FailureDetail>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub checkpoint: Option<Box<TurnCheckpointSummary>>,
     #[ts(type = "number")]
     pub started_at: i64,
     #[ts(type = "number | null")]
@@ -428,6 +434,9 @@ pub struct ThreadSnapshot {
     pub plan: Option<ExecutionPlan>,
     #[serde(default)]
     pub capabilities: Option<ProviderCapabilities>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub interrupted_restore: Option<InterruptedCheckpointRestore>,
     pub older_cursor: Option<String>,
     pub has_more_history: bool,
     #[ts(type = "number")]
@@ -522,6 +531,13 @@ pub enum ThreadChange {
     CapabilitiesUpdated {
         capabilities: ProviderCapabilities,
     },
+    TurnCheckpointUpdated {
+        turn_id: Uuid,
+        checkpoint: Option<Box<TurnCheckpointSummary>>,
+    },
+    InterruptedRestoreUpdated {
+        restore: Option<InterruptedCheckpointRestore>,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, TS)]
@@ -615,16 +631,20 @@ pub struct RuntimeExitSummary {
     #[serde(default)]
     #[ts(as = "Option<Vec<ActiveWorktreeCreationSummary>>", optional)]
     pub active_worktree_creations: Vec<ActiveWorktreeCreationSummary>,
+    #[serde(default)]
+    #[ts(as = "Option<Vec<ActiveCheckpointRestoreSummary>>", optional)]
+    pub active_checkpoint_restores: Vec<ActiveCheckpointRestoreSummary>,
 }
 
 impl RuntimeExitSummary {
-    /// Returns whether any active turn, pending interaction, unsaved file buffer, or in-flight
-    /// worktree creation requires user exit confirmation.
+    /// Returns whether any active turn, pending interaction, unsaved file buffer, in-flight
+    /// worktree creation, or active checkpoint restore requires user exit confirmation.
     pub fn has_pending_work(&self) -> bool {
         !self.active_turns.is_empty()
             || !self.pending_interactions.is_empty()
             || !self.unsaved_files.is_empty()
             || !self.active_worktree_creations.is_empty()
+            || !self.active_checkpoint_restores.is_empty()
     }
 }
 

@@ -466,6 +466,59 @@ impl WorktreeError {
     }
 }
 
+/// Failure variants owned by workspace checkpoint inspection, restore preview, and transactional restore.
+#[derive(Debug, thiserror::Error)]
+pub enum CheckpointError {
+    #[error("找不到对应的工作区检查点记录")]
+    NotFound,
+    #[error("该轮次的工作区检查点当前不可用或已被清理")]
+    Unavailable,
+    #[error("请至少选择一个文件后再执行恢复")]
+    SelectionEmpty,
+    #[error("所选文件包含外部修改或编辑器未保存缓冲，需要显式确认覆盖")]
+    ConflictConfirmationRequired,
+    #[error("当前线程或执行根目录存在互斥活动，暂不可执行检查点恢复")]
+    RestoreBlocked,
+    #[error("工作区检查点恢复失败：{0}")]
+    RestoreFailed(String),
+    #[error("找不到对应的中断恢复事务或恢复前快照已失效")]
+    InterruptedRestoreMissing,
+}
+
+impl CheckpointError {
+    /// Maps this checkpoint error exhaustively to its stable `CommandFailureCode`.
+    pub const fn code(&self) -> CommandFailureCode {
+        match self {
+            Self::NotFound => CommandFailureCode::CheckpointNotFound,
+            Self::Unavailable => CommandFailureCode::CheckpointUnavailable,
+            Self::SelectionEmpty => CommandFailureCode::CheckpointSelectionEmpty,
+            Self::ConflictConfirmationRequired => {
+                CommandFailureCode::CheckpointConflictConfirmationRequired
+            }
+            Self::RestoreBlocked => CommandFailureCode::CheckpointRestoreBlocked,
+            Self::RestoreFailed(_) => CommandFailureCode::CheckpointRestoreFailed,
+            Self::InterruptedRestoreMissing => {
+                CommandFailureCode::CheckpointInterruptedRestoreMissing
+            }
+        }
+    }
+
+    /// Returns a controlled static summary dropping dynamic paths and subprocess diagnostics.
+    pub const fn summary(&self) -> &'static str {
+        match self {
+            Self::NotFound => "找不到对应的工作区检查点记录",
+            Self::Unavailable => "该轮次的工作区检查点不可用",
+            Self::SelectionEmpty => "未选择任何需要恢复的文件",
+            Self::ConflictConfirmationRequired => {
+                "所选文件包含外部修改或未保存缓冲，需要显式确认覆盖"
+            }
+            Self::RestoreBlocked => "当前执行根目录忙碌或受阻，暂不可恢复检查点",
+            Self::RestoreFailed(_) => "工作区检查点恢复失败",
+            Self::InterruptedRestoreMissing => "中断恢复事务不存在或快照已失效",
+        }
+    }
+}
+
 /// Top-level runtime error aggregating every subsystem error family exposed by `AgentRuntime`.
 /// Delegates stable `CommandFailureCode` classification and controlled summaries to each subsystem.
 #[derive(Debug, thiserror::Error)]
@@ -476,6 +529,8 @@ pub enum RuntimeError {
     Git(#[from] GitError),
     #[error(transparent)]
     Worktree(#[from] WorktreeError),
+    #[error(transparent)]
+    Checkpoint(#[from] CheckpointError),
     #[error(transparent)]
     Terminal(#[from] TerminalError),
     #[error(transparent)]
@@ -507,6 +562,7 @@ impl RuntimeError {
             Self::WorkspaceFile(error) => error.code(),
             Self::Git(error) => error.code(),
             Self::Worktree(error) => error.code(),
+            Self::Checkpoint(error) => error.code(),
             Self::Terminal(error) => error.code(),
             Self::Attachment(error) => error.code(),
             Self::Storage(error) => error.code(),
@@ -521,6 +577,7 @@ impl RuntimeError {
             Self::WorkspaceFile(error) => error.summary(),
             Self::Git(error) => error.summary(),
             Self::Worktree(error) => error.summary(),
+            Self::Checkpoint(error) => error.summary(),
             Self::Terminal(error) => error.summary(),
             Self::Attachment(error) => error.summary(),
             Self::Storage(error) => error.summary(),

@@ -1339,4 +1339,82 @@ describe("ThreadProjectionStore", () => {
     );
     expect(replaced.turns.map((t) => t.id)).toEqual(["t99"]);
   });
+
+  test("projects turnCheckpointUpdated and interruptedRestoreUpdated events onto snapshot", () => {
+    const base = makeSnapshot("t1", 1, [makeTurn("u1", "Edit app")]);
+
+    const withCheckpoint = applyStreamMessage(base, {
+      type: "event",
+      seq: 2,
+      change: {
+        type: "turnCheckpointUpdated",
+        turnId: "u1",
+        checkpoint: {
+          turnId: "u1",
+          status: "ready",
+          executionRoot: "/virtual/repo",
+          files: [
+            {
+              path: "src/app.ts",
+              oldPath: null,
+              kind: "modified",
+              additions: 4,
+              deletions: 1,
+              isBinary: false,
+              beforeBlob: "1111111111111111111111111111111111111111",
+              afterBlob: "2222222222222222222222222222222222222222",
+            },
+          ],
+          totalFiles: 1,
+          totalAdditions: 4,
+          totalDeletions: 1,
+          filesTruncated: false,
+          errorCode: null,
+          errorMessage: null,
+          restoredAt: null,
+          updatedAt: 2_000,
+        },
+      },
+    });
+    expect(withCheckpoint.kind).toBe("applied");
+    if (withCheckpoint.kind !== "applied") return;
+    expect(withCheckpoint.snapshot.turns[0]?.checkpoint?.status).toBe("ready");
+    expect(withCheckpoint.snapshot.turns[0]?.checkpoint?.totalFiles).toBe(1);
+
+    const withInterrupted = applyStreamMessage(withCheckpoint.snapshot, {
+      type: "event",
+      seq: 3,
+      change: {
+        type: "interruptedRestoreUpdated",
+        restore: {
+          txId: "tx-1",
+          threadId: "t1",
+          targetTurnId: "u1",
+          scope: "turn",
+          executionRoot: "/virtual/repo",
+          selectedPaths: ["src/app.ts"],
+          preRestoreRefAvailable: true,
+          errorCode: "checkpoint_restore_interrupted",
+          errorMessage: "Interrupted",
+          startedAt: 2_100,
+          finishedAt: 2_200,
+        },
+      },
+    });
+    expect(withInterrupted.kind).toBe("applied");
+    if (withInterrupted.kind !== "applied") return;
+    expect(withInterrupted.snapshot.interruptedRestore?.txId).toBe("tx-1");
+
+    const cleared = applyStreamMessage(withInterrupted.snapshot, {
+      type: "event",
+      seq: 4,
+      change: {
+        type: "interruptedRestoreUpdated",
+        restore: null,
+      },
+    });
+    expect(cleared.kind).toBe("applied");
+    if (cleared.kind !== "applied") return;
+    expect(cleared.snapshot.interruptedRestore).toBeNull();
+  });
 });
