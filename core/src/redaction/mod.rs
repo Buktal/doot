@@ -1,5 +1,6 @@
 //! Shared credential-redaction engine used by turn failure construction, offline diagnostic
-//! bundles, desktop host IPC error sanitization, and desktop updater error sanitization.
+//! bundles, desktop host IPC error sanitization, desktop updater error sanitization, and
+//! desktop installer progress/log stream scrubbing.
 //! Scrubs URL userinfo, URL query secrets, Bearer/Basic headers, standalone API keys/JWTs,
 //! sensitive key-value assignments, absolute filesystem paths, and transient instance secrets
 //! while honoring explicit LLM token-count/budget allowlist keys.
@@ -29,10 +30,10 @@ pub fn redact_secrets_with_values(input: &str, known_secrets: &[String]) -> Stri
         return String::new();
     }
     let mut scrubbed = input.to_string();
-    // Replace longer secrets first so substrings never leave partial matches behind.
+    // Trim outer whitespace and replace longer secrets first so substrings never leave partial matches behind.
     let mut sorted: Vec<&str> = known_secrets
         .iter()
-        .map(String::as_str)
+        .map(|value| value.trim())
         .filter(|value| value.len() >= 4)
         .collect();
     sorted.sort_by_key(|value| std::cmp::Reverse(value.len()));
@@ -543,6 +544,12 @@ fn is_known_secret_token(token: &str) -> bool {
     {
         return true;
     }
+    if token.len() >= 20
+        && token.starts_with("npm_")
+        && token[4..].bytes().all(|b| b.is_ascii_alphanumeric())
+    {
+        return true;
+    }
     if token.len() == 20
         && token.starts_with("AKIA")
         && token[4..]
@@ -694,5 +701,24 @@ mod tests {
                 "secret leaked: {leaked} in {redacted}"
             );
         }
+    }
+
+    /// Verifies standalone `npm_` access tokens are scrubbed without touching `npm_config_*` env vars,
+    /// and explicit `known_secrets` entries are trimmed before literal replacement.
+    #[test]
+    fn redacts_npm_tokens_and_trimmed_explicit_secrets_without_false_positives() {
+        let raw = concat!(
+            "npm_config_user_agent=npm/10.0.0 ",
+            "token_leak npm_1234567890abcdef1234567890abcdef1234 ",
+            "custom=my-vault-value    indented"
+        );
+        let redacted = redact_secrets_with_values(
+            raw,
+            &["  my-vault-value  ".to_string(), "     ".to_string()],
+        );
+        assert!(redacted.contains("npm_config_user_agent=npm/10.0.0"));
+        assert!(redacted.contains("    indented"));
+        assert!(!redacted.contains("npm_1234567890abcdef1234567890abcdef1234"));
+        assert!(!redacted.contains("my-vault-value"));
     }
 }

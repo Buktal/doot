@@ -18,6 +18,7 @@
     "build:contracts": "cargo test --locked -p pamu-provider-api -p pamu-agent-runtime --lib export_bindings",
     "check:ci": "node scripts/check-ci.mjs",
     "check:design": "node scripts/check-design-tokens.mjs",
+    "check:structure": "node scripts/check-structure.mjs",
     "lint": "biome check",
     "lint:fix": "biome check --write",
     "test": "bun test"

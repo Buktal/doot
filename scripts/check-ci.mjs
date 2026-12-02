@@ -19,6 +19,11 @@ const CI_STEPS = [
     args: ["run", "check:design"],
   },
   {
+    name: "Check architecture and structure rules",
+    command: "bun",
+    args: ["run", "check:structure"],
+  },
+  {
     name: "Check Rust formatting",
     command: "cargo",
     args: ["fmt", "--all", "--check"],

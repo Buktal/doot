@@ -1,6 +1,7 @@
 //! Active turn execution state, turn-item preview projection, ANSI terminal normalization,
 //! credential-redacted failure construction, and legacy M1 turn hydration.
 
+mod delta;
 pub(crate) mod failure;
 pub(crate) mod live;
 pub(crate) mod terminal;

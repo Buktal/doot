@@ -1,0 +1,106 @@
+//! Provider availability probing and local workspace registration, listing, relocation, and removal.
+
+use std::path::PathBuf;
+
+use uuid::Uuid;
+
+use crate::{
+    RuntimeError, diagnostics,
+    model::{ProviderSettings, ProviderStatus, Workspace},
+    storage::StoredWorkspace,
+    time::now_epoch_millis,
+    workspace::{canonicalize_local_workspace, inspect_workspace},
+};
+
+use super::super::AgentRuntime;
+
+impl AgentRuntime {
+    /// Resolves `instance_id` via the runtime instance resolver and probes its availability, auth, and capabilities.
+    pub async fn probe_instance(&self, instance_id: &str) -> Result<ProviderStatus, RuntimeError> {
+        let resolved = self.inner.instance_resolver.resolve_instance(instance_id)?;
+        self.probe_resolved(resolved.runtime_settings).await
+    }
+
+    /// Preserves the probe result and attaches a diagnostic identifier to an unavailable provider.
+    pub async fn probe(&self, settings: ProviderSettings) -> Result<ProviderStatus, RuntimeError> {
+        let effective = self.hydrate_settings_if_resolved(settings)?;
+        self.probe_resolved(effective).await
+    }
+
+    /// Probes an adapter using already-hydrated runtime settings and scrubs any active secret values from errors.
+    async fn probe_resolved(
+        &self,
+        settings: ProviderSettings,
+    ) -> Result<ProviderStatus, RuntimeError> {
+        let secret_values = settings.runtime.secret_values.clone();
+        let mut status = self.provider(&settings.provider)?.probe(settings).await;
+        if let ProviderStatus::Unavailable { reason, .. } = &mut status {
+            let scrubbed = crate::redaction::redact_secrets_with_values(reason, &secret_values);
+            let id = diagnostics::failure(diagnostics::stage::PROVIDER, "Provider 探测不可用");
+            *reason = diagnostics::numbered_message(scrubbed, id);
+        }
+        Ok(status)
+    }
+
+    /// Lists all registered local workspaces enriched with live availability and Git branch metadata.
+    pub async fn workspaces(&self) -> Result<Vec<Workspace>, RuntimeError> {
+        let stored = self.inner.state.lock().await.store.list_workspaces()?;
+        Ok(stored.into_iter().map(hydrate_workspace).collect())
+    }
+
+    /// Canonicalizes and registers a local workspace directory, deduplicating physical aliases.
+    pub async fn register_workspace(&self, path: PathBuf) -> Result<Workspace, RuntimeError> {
+        let canonical = canonicalize_local_workspace(&path)?;
+        let now_ms = now_epoch_millis();
+        let stored = self
+            .inner
+            .state
+            .lock()
+            .await
+            .store
+            .upsert_workspace(&canonical, now_ms)?;
+        Ok(hydrate_workspace(stored))
+    }
+
+    /// Relocates a registered workspace and all of its threads to a new canonical local directory.
+    pub async fn relocate_workspace(
+        &self,
+        workspace_id: Uuid,
+        path: PathBuf,
+    ) -> Result<Workspace, RuntimeError> {
+        let canonical = canonicalize_local_workspace(&path)?;
+        let now_ms = now_epoch_millis();
+        let stored = self.inner.state.lock().await.store.relocate_workspace(
+            workspace_id,
+            &canonical,
+            now_ms,
+        )?;
+        Ok(hydrate_workspace(stored))
+    }
+
+    /// Removes a registered workspace from the recent list when it has no bound threads.
+    pub async fn remove_workspace(&self, workspace_id: Uuid) -> Result<(), RuntimeError> {
+        self.inner
+            .state
+            .lock()
+            .await
+            .store
+            .remove_workspace(workspace_id)?;
+        self.run_workspace_removed_hooks(workspace_id).await;
+        Ok(())
+    }
+}
+
+/// Combines a persisted workspace record with live directory availability and Git metadata.
+fn hydrate_workspace(stored: StoredWorkspace) -> Workspace {
+    let probe = inspect_workspace(&stored.path);
+    Workspace {
+        id: stored.id,
+        path: stored.path,
+        name: stored.name,
+        available: probe.available,
+        is_git_repo: probe.is_git_repo,
+        git_branch: probe.git_branch,
+        last_opened_at: stored.last_opened_at,
+    }
+}

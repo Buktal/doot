@@ -24,9 +24,11 @@ use pamu_provider_api::{
 use self::dispatch::apply_session_model;
 use crate::{
     catalog,
-    http::{self, Endpoint, LocalServer, LocalServers, Sse},
+    http::{self, Endpoint},
     interaction::{self, PendingRequest},
+    local_server::{self, LocalServer, LocalServers},
     policy,
+    sse::Sse,
 };
 
 /// Active per-turn state delegating text, bounded reasoning, tool lifecycle, and pending
@@ -62,9 +64,10 @@ pub(crate) async fn open(
             .map_err(|error| error.message)?;
         (api, None)
     } else {
-        let server = http::acquire_local_server(servers, &context.settings, &context.workspace)
-            .await
-            .map_err(|error| error.message)?;
+        let server =
+            local_server::acquire_local_server(servers, &context.settings, &context.workspace)
+                .await
+                .map_err(|error| error.message)?;
         (server.endpoint.clone(), Some(server))
     };
 

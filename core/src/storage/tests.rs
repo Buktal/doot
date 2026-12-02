@@ -1,15 +1,23 @@
 //! Unit tests for SQLite session store migrations (v0/v2 -> v3), version safety, workspace caps,
 //! turn item preview bounds, execution plan persistence, and on-demand detail retrieval.
 
-use super::{migrations::MIGRATIONS, threads::SQLITE_AUTO_VACUUM_INCREMENTAL, *};
+use std::{collections::HashMap, path::PathBuf};
+
+use rusqlite::OptionalExtension;
+
+use super::{
+    migrations::MIGRATIONS, threads::SQLITE_AUTO_VACUUM_INCREMENTAL, workspaces::MAX_WORKSPACES, *,
+};
 use crate::{
     model::{
-        InteractionRequest, PlanStep, PlanStepStatus, ThreadSnapshot, ToolCallStatus, ToolKind,
+        ExecutionPlan, InteractionRequest, PermissionMode, PlanStep, PlanStepStatus,
+        ProviderSettings, Thread, ThreadSnapshot, ToolCallStatus, ToolKind, Turn, TurnItem,
+        TurnItemDetail, TurnStatus,
     },
     turn::terminal::{
         MAX_SNAPSHOT_PREVIEW_BYTES, MAX_STRUCTURED_ITEM_BYTES, MAX_TOOL_OUTPUT_BYTES,
     },
-    workspace::canonicalize_local_workspace,
+    workspace::{CanonicalWorkspace, canonicalize_local_workspace},
 };
 
 /// Test helper opening a default-policy snapshot directly through `Store::snapshot_page`.

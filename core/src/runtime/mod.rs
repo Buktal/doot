@@ -1,7 +1,8 @@
-//! Top-level `AgentRuntime` orchestration interface, configuration options, workspace/provider
-//! commands, history pagination, turn submission, interruption, interaction replies, export, and shutdown.
+//! Top-level `AgentRuntime` assembly, configuration options, startup initialization,
+//! shared internal helpers, and submodule re-exports.
 
 mod catalog;
+mod commands;
 mod connection;
 mod dispatch;
 mod hooks;
@@ -15,37 +16,22 @@ mod write_lease;
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    path::{Path, PathBuf},
+    path::Path,
     sync::{Arc, Mutex as StdMutex},
     time::Duration,
 };
 
-use pamu_provider_api::{
-    ProviderAdapter, ProviderCommand, ProviderInstanceResolver, TurnInput, WorkspaceBinding,
-};
+use pamu_provider_api::{ProviderAdapter, ProviderInstanceResolver};
 use tokio::sync::{Mutex, broadcast};
-use uuid::Uuid;
 
 use crate::{
     RuntimeError,
     attachments::{AttachmentManager, PERIODIC_SWEEP_INTERVAL, STAGED_FILE_TTL, STAGED_PART_TTL},
-    diagnostics,
-    export::{
-        ExportedThreadContent, ThreadExportFormat, format_thread_json, format_thread_markdown,
-        sanitize_export_file_name,
+    model::{
+        ProviderDescription, ProviderSettings, ReconciledTurn, Thread, ThreadEvent, ThreadSnapshot,
     },
-    model::*,
-    storage::{
-        HistoryPagePolicy, SearchPolicy, Store, StoredWorkspace, ThreadSearchQuery,
-        ThreadSearchResponse,
-    },
-    time::now_epoch_millis,
-    turn::live::{LiveTurnState, StreamingConfig},
-    workspace::{canonicalize_local_workspace, inspect_workspace},
-    workspace_files::{
-        validate_remote_workspace_references,
-        validate_workspace_references as validate_workspace_references_sync,
-    },
+    storage::{HistoryPagePolicy, SearchPolicy, Store},
+    turn::live::StreamingConfig,
 };
 
 pub use self::catalog::{
@@ -60,12 +46,11 @@ pub use self::resolver::DefaultProviderInstanceResolver;
 pub use self::services::{RuntimeServices, RuntimeServicesOptions};
 use self::{
     catalog::ProviderCatalogCache,
-    connection::stop_watchdog,
     hooks::LifecycleHooks,
     quota::QUOTA_EVENT_CAPACITY,
-    resolver::{HostInstanceResolver, ResolvedThreadInstance, RuntimeInstanceResolver},
+    resolver::{HostInstanceResolver, RuntimeInstanceResolver},
     state::{RuntimeInner, State},
-    write_lease::{LeaseAcquisition, WriteLeaseRegistry, lease_key_for_thread},
+    write_lease::WriteLeaseRegistry,
 };
 
 /// Per-thread broadcast buffer upper bound for live subscribers.
@@ -110,7 +95,7 @@ impl Default for RuntimeOptions {
 /// Primary host-independent runtime handle shared across Tauri IPC and integration tests.
 #[derive(Clone)]
 pub struct AgentRuntime {
-    inner: Arc<RuntimeInner>,
+    pub(in crate::runtime) inner: Arc<RuntimeInner>,
 }
 
 /// Sequenced latest-page snapshot paired with a live broadcast receiver for subsequent thread events.
@@ -268,35 +253,8 @@ impl AgentRuntime {
             .collect()
     }
 
-    /// Resolves `instance_id` via the runtime instance resolver and probes its availability, auth, and capabilities.
-    pub async fn probe_instance(&self, instance_id: &str) -> Result<ProviderStatus, RuntimeError> {
-        let resolved = self.inner.instance_resolver.resolve_instance(instance_id)?;
-        self.probe_resolved(resolved.runtime_settings).await
-    }
-
-    /// Preserves the probe result and attaches a diagnostic identifier to an unavailable provider.
-    pub async fn probe(&self, settings: ProviderSettings) -> Result<ProviderStatus, RuntimeError> {
-        let effective = self.hydrate_settings_if_resolved(settings)?;
-        self.probe_resolved(effective).await
-    }
-
-    /// Probes an adapter using already-hydrated runtime settings and scrubs any active secret values from errors.
-    async fn probe_resolved(
-        &self,
-        settings: ProviderSettings,
-    ) -> Result<ProviderStatus, RuntimeError> {
-        let secret_values = settings.runtime.secret_values.clone();
-        let mut status = self.provider(&settings.provider)?.probe(settings).await;
-        if let ProviderStatus::Unavailable { reason, .. } = &mut status {
-            let scrubbed = crate::redaction::redact_secrets_with_values(reason, &secret_values);
-            let id = diagnostics::failure(diagnostics::stage::PROVIDER, "Provider 探测不可用");
-            *reason = diagnostics::numbered_message(scrubbed, id);
-        }
-        Ok(status)
-    }
-
     /// Hydrates runtime secrets and `data_dir` via `instance_resolver` whenever an instance ID is present.
-    pub(super) fn hydrate_settings_if_resolved(
+    pub(in crate::runtime) fn hydrate_settings_if_resolved(
         &self,
         settings: ProviderSettings,
     ) -> Result<ProviderSettings, RuntimeError> {
@@ -304,604 +262,18 @@ impl AgentRuntime {
     }
 
     /// Marks `thread.instance_deleted` by checking `instance_resolver`.
-    pub(super) fn annotate_thread_instance_status(&self, thread: &mut Thread) {
+    pub(in crate::runtime) fn annotate_thread_instance_status(&self, thread: &mut Thread) {
         thread.instance_deleted = !self
             .inner
             .instance_resolver
             .instance_exists(&thread.instance_id);
     }
 
-    /// Lists all registered local workspaces enriched with live availability and Git branch metadata.
-    pub async fn workspaces(&self) -> Result<Vec<Workspace>, RuntimeError> {
-        let stored = self.inner.state.lock().await.store.list_workspaces()?;
-        Ok(stored.into_iter().map(hydrate_workspace).collect())
-    }
-
-    /// Canonicalizes and registers a local workspace directory, deduplicating physical aliases.
-    pub async fn register_workspace(&self, path: PathBuf) -> Result<Workspace, RuntimeError> {
-        let canonical = canonicalize_local_workspace(&path)?;
-        let now_ms = now_epoch_millis();
-        let stored = self
-            .inner
-            .state
-            .lock()
-            .await
-            .store
-            .upsert_workspace(&canonical, now_ms)?;
-        Ok(hydrate_workspace(stored))
-    }
-
-    /// Relocates a registered workspace and all of its threads to a new canonical local directory.
-    pub async fn relocate_workspace(
-        &self,
-        workspace_id: Uuid,
-        path: PathBuf,
-    ) -> Result<Workspace, RuntimeError> {
-        let canonical = canonicalize_local_workspace(&path)?;
-        let now_ms = now_epoch_millis();
-        let stored = self.inner.state.lock().await.store.relocate_workspace(
-            workspace_id,
-            &canonical,
-            now_ms,
-        )?;
-        Ok(hydrate_workspace(stored))
-    }
-
-    /// Removes a registered workspace from the recent list when it has no bound threads.
-    pub async fn remove_workspace(&self, workspace_id: Uuid) -> Result<(), RuntimeError> {
-        self.inner
-            .state
-            .lock()
-            .await
-            .store
-            .remove_workspace(workspace_id)?;
-        self.run_workspace_removed_hooks(workspace_id).await;
-        Ok(())
-    }
-
-    /// Creates and persists a new thread bound to a workspace and provider instance.
-    pub async fn create_thread(&self, input: CreateThread) -> Result<Thread, RuntimeError> {
-        let requested_instance_id = input
-            .instance_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
-            .map(str::to_string)
-            .or_else(|| {
-                input
-                    .provider
-                    .instance_id
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|id| !id.is_empty())
-                    .map(str::to_string)
-            });
-
-        let ResolvedThreadInstance {
-            sanitized_settings: raw_provider,
-            instance_id,
-            display_name: instance_display_name,
-            accent_color: instance_accent_color,
-        } = self
-            .inner
-            .instance_resolver
-            .resolve_for_create_thread(input.provider, requested_instance_id)?;
-
-        // Connection rules belong to each adapter: settings normalization failures surface as an invalid server URL, and the workspace follows local or remote semantics.
-        let adapter = self.provider(&raw_provider.provider)?;
-        let mut provider = adapter
-            .normalize_settings(raw_provider)
-            .map_err(|_| RuntimeError::Core(crate::error::RuntimeCoreError::InvalidServerUrl))?;
-        let (canonical_workspace, workspace) = match adapter.workspace_binding(&provider) {
-            WorkspaceBinding::Remote => {
-                if input.workspace.as_os_str().is_empty() {
-                    return Err(RuntimeError::Core(
-                        crate::error::RuntimeCoreError::WorkspaceNotFound,
-                    ));
-                }
-                (None, input.workspace)
-            }
-            WorkspaceBinding::Local => {
-                let canonical = canonicalize_local_workspace(&input.workspace)?;
-                let path = canonical.path.clone();
-                (Some(canonical), path)
-            }
-        };
-        if let Some(path) = provider.executable_path.as_mut() {
-            if path.as_os_str().is_empty() {
-                provider.executable_path = None;
-            } else if !path.is_absolute() {
-                *path = std::path::absolute(&*path)?;
-            }
-        }
-        let now_ms = now_epoch_millis();
-        let mut thread = Thread {
-            id: Uuid::new_v4(),
-            workspace_id: None,
-            workspace,
-            provider,
-            instance_id,
-            instance_display_name,
-            instance_accent_color,
-            instance_deleted: false,
-            title: None,
-            title_locked: false,
-            native_session: None,
-            permission_mode: input.permission_mode.unwrap_or_default(),
-            model_id: input
-                .model_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(str::to_string),
-            reasoning_effort: input
-                .reasoning_effort
-                .as_deref()
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(str::to_string),
-            pinned_at: None,
-            archived_at: None,
-            created_at: now_ms,
-            updated_at: now_ms,
-        };
-        let mut state = self.inner.state.lock().await;
-        state.ensure_not_shutting_down()?;
-        state.ensure_writable_quota()?;
-        state.store.insert_thread_with_workspace(
-            canonical_workspace.as_ref(),
-            &mut thread,
-            now_ms,
-        )?;
-        state.publish_quota_if_changed();
-        Ok(thread)
-    }
-
-    /// Lists all persisted threads ordered by most recently updated first.
-    pub async fn threads(&self) -> Result<Vec<Thread>, RuntimeError> {
-        let mut threads = self.inner.state.lock().await.store.list_threads()?;
-        for thread in &mut threads {
-            self.annotate_thread_instance_status(thread);
-        }
-        Ok(threads)
-    }
-
-    /// Searches active (non-archived) threads across titles, user prompts, and assistant responses.
-    /// Uses FTS5 trigram for >= 3-char queries and bounded newest-doc scanning for 1-2-char queries.
-    pub async fn search_threads(
-        &self,
-        query: ThreadSearchQuery,
-    ) -> Result<ThreadSearchResponse, RuntimeError> {
-        let state = self.inner.state.lock().await;
-        state.store.search_threads_with_policy(&query, state.search)
-    }
-
-    /// Returns a sequenced snapshot merging SQLite history with any live in-memory active turn state.
-    pub async fn snapshot(&self, thread_id: Uuid) -> Result<ThreadSnapshot, RuntimeError> {
-        let mut snapshot = {
-            let mut state = self.inner.state.lock().await;
-            state.ensure_thread_visible(thread_id)?;
-            state.snapshot(thread_id)?
-        };
-        self.annotate_thread_instance_status(&mut snapshot.thread);
-        Ok(snapshot)
-    }
-
-    /// Loads one bounded historical turn page strictly older or newer than `cursor`.
-    pub async fn get_thread_history_page(
-        &self,
-        thread_id: Uuid,
-        cursor: String,
-        direction: HistoryPageDirection,
-    ) -> Result<ThreadHistoryPage, RuntimeError> {
-        let mut state = self.inner.state.lock().await;
-        state.ensure_thread_visible(thread_id)?;
-        state.flush_pending_deltas(thread_id)?;
-        let seq = state.current_seq(thread_id)?;
-        let live_turn = state
-            .live_turns
-            .get(&thread_id)
-            .map(LiveTurnState::to_snapshot_turn);
-        let policy = state.history_page;
-        state.store.history_page(
-            thread_id,
-            &cursor,
-            direction,
-            seq,
-            live_turn.as_ref(),
-            policy,
-        )
-    }
-
-    /// Loads a bounded contiguous history window anchored on `turn_id` for cross-page search jumps.
-    pub async fn get_thread_history_around_turn(
-        &self,
-        thread_id: Uuid,
-        turn_id: Uuid,
-    ) -> Result<ThreadHistoryPage, RuntimeError> {
-        let mut state = self.inner.state.lock().await;
-        state.ensure_thread_visible(thread_id)?;
-        state.flush_pending_deltas(thread_id)?;
-        let seq = state.current_seq(thread_id)?;
-        let live_turn = state
-            .live_turns
-            .get(&thread_id)
-            .map(LiveTurnState::to_snapshot_turn);
-        let policy = state.history_page;
-        state
-            .store
-            .history_around_turn(thread_id, turn_id, seq, live_turn.as_ref(), policy)
-    }
-
-    /// Loads the full retained payload (up to 64 KiB / 32 KiB) of one reasoning or tool item on demand.
-    pub async fn get_turn_item_detail(
-        &self,
-        thread_id: Uuid,
-        turn_id: Uuid,
-        item_id: &str,
-    ) -> Result<TurnItemDetail, RuntimeError> {
-        let state = self.inner.state.lock().await;
-        let _ = state.store.thread(thread_id)?;
-        if let Some(live) = state.live_turns.get(&thread_id)
-            && live.turn_id() == turn_id
-            && let Some(detail) = live.get_item_detail(item_id)
-        {
-            return Ok(detail);
-        }
-        state
-            .store
-            .get_turn_item_detail(thread_id, turn_id, item_id)?
-            .ok_or(RuntimeError::Core(
-                crate::error::RuntimeCoreError::TurnItemNotFound,
-            ))
-    }
-
-    /// Exports one thread's complete chronological history (active or archived) as Markdown or JSON.
-    /// Always permitted while storage quota is exceeded so users can back up data before deleting.
-    pub async fn export_thread_content(
-        &self,
-        thread_id: Uuid,
-        format: ThreadExportFormat,
-    ) -> Result<ExportedThreadContent, RuntimeError> {
-        let mut state = self.inner.state.lock().await;
-        state.ensure_thread_visible(thread_id)?;
-        state.flush_pending_deltas(thread_id)?;
-        let mut record = state.store.load_full_thread_for_export(thread_id)?;
-        if let Some(live) = state.live_turns.get(&thread_id) {
-            // Use unprojected `to_full_turn` so completed tool calls/reasoning in a live turn are not capped to 4 KiB previews.
-            let live_turn = live.to_full_turn();
-            if let Some(slot) = record.turns.iter_mut().find(|turn| turn.id == live_turn.id) {
-                *slot = live_turn;
-            } else {
-                record.turns.push(live_turn);
-            }
-            if let Some(plan) = live.latest_plan() {
-                record.plan = Some(plan.clone());
-            }
-        }
-        drop(state);
-
-        let exported_at = now_epoch_millis();
-        let content = match format {
-            ThreadExportFormat::Markdown => format_thread_markdown(&record, exported_at),
-            ThreadExportFormat::Json => format_thread_json(&record, exported_at)?,
-        };
-        let suggested_file_name =
-            sanitize_export_file_name(record.thread.title.as_deref(), thread_id, format);
-
-        Ok(ExportedThreadContent {
-            thread_id,
-            format,
-            suggested_file_name,
-            content,
-            turn_count: record.turns.len() as u64,
-        })
-    }
-
-    /// Subscribes to live sequenced thread events starting immediately after the returned snapshot.
-    pub async fn subscribe(&self, thread_id: Uuid) -> Result<ThreadSubscription, RuntimeError> {
-        let (mut snapshot, events) = {
-            let mut state = self.inner.state.lock().await;
-            state.ensure_thread_visible(thread_id)?;
-            let snapshot = state.snapshot(thread_id)?;
-            let events = state
-                .subscriptions
-                .entry(thread_id)
-                .or_insert_with(|| broadcast::channel(SUBSCRIPTION_BUFFER_CAPACITY).0)
-                .subscribe();
-            (snapshot, events)
-        };
-        self.annotate_thread_instance_status(&mut snapshot.thread);
-        Ok(ThreadSubscription { snapshot, events })
-    }
-
-    /// Submits one idempotent user prompt turn using the thread's persisted execution settings.
-    pub async fn send(
-        &self,
-        thread_id: Uuid,
-        turn_id: Uuid,
-        prompt: String,
-    ) -> Result<(), RuntimeError> {
-        let (permission_mode, model_id, reasoning_effort) = {
-            let state = self.inner.state.lock().await;
-            state.ensure_thread_mutable(thread_id)?;
-            let record = state.store.thread(thread_id)?;
-            (
-                record.permission_mode,
-                record.model_id,
-                record.reasoning_effort,
-            )
-        };
-        self.send_turn(
-            thread_id,
-            turn_id,
-            TurnInput {
-                prompt,
-                attachments: Vec::new(),
-                references: Vec::new(),
-                permission_mode,
-                model_id,
-                reasoning_effort,
-            },
-        )
-        .await
-    }
-
-    /// Submits one idempotent structured turn input, claiming any staged attachments, enforcing per-physical-workspace
-    /// FIFO write leases for mutating permission modes, and rolling back claimed files on persistence failure.
-    pub async fn send_turn(
-        &self,
-        thread_id: Uuid,
-        turn_id: Uuid,
-        mut input: TurnInput,
-    ) -> Result<(), RuntimeError> {
-        if input.prompt.trim().is_empty()
-            && input.attachments.is_empty()
-            && input.references.is_empty()
-        {
-            return Err(RuntimeError::Core(
-                crate::error::RuntimeCoreError::EmptyMessage,
-            ));
-        }
-        // Fetch the thread record and pre-validate idempotency/quota in a brief lock scope, then drop
-        // the runtime mutex before calling `instance_resolver.resolve_for_turn` (which may read secret files).
-        let Some(record) = ({
-            let mut state = self.inner.state.lock().await;
-            state.validate_send_turn_state(thread_id, turn_id, &input.prompt)?
-        }) else {
-            return Ok(());
-        };
-        let runtime_settings = self.inner.instance_resolver.resolve_for_turn(&record)?;
-        let provider = self.provider(&runtime_settings.provider)?;
-
-        let mut state = self.inner.state.lock().await;
-        let Some(record) = state.validate_send_turn_state(thread_id, turn_id, &input.prompt)?
-        else {
-            return Ok(());
-        };
-        if state.has_active_or_queued_turn(thread_id) {
-            return Err(RuntimeError::Core(
-                crate::error::RuntimeCoreError::TurnInProgress,
-            ));
-        }
-        if !input.references.is_empty() {
-            match provider.workspace_binding(&runtime_settings) {
-                WorkspaceBinding::Local => {
-                    let results =
-                        validate_workspace_references_sync(&record.workspace, &input.references)?;
-                    if results.iter().any(|item| !item.valid) {
-                        return Err(RuntimeError::WorkspaceFile(
-                            crate::error::WorkspaceFileError::InvalidReference,
-                        ));
-                    }
-                }
-                WorkspaceBinding::Remote => {
-                    validate_remote_workspace_references(&input.references)?;
-                }
-            }
-        }
-
-        let effective_caps = state
-            .connections
-            .get(&thread_id)
-            .and_then(|conn| conn.negotiated_capabilities)
-            .unwrap_or_else(|| provider.description().capabilities);
-        let claimed_batch =
-            state
-                .attachments
-                .claim_for_turn(thread_id, &input.attachments, effective_caps)?;
-        input.attachments = claimed_batch.attachments.clone();
-
-        let now_ms = now_epoch_millis();
-        let lease_result = if input.permission_mode.requires_write_lease() {
-            let identity_key = lease_key_for_thread(&record);
-            Some(state.write_leases.acquire_or_enqueue(
-                identity_key,
-                thread_id,
-                turn_id,
-                input.clone(),
-            ))
-        } else {
-            None
-        };
-
-        let (initial_status, queue_summary) = match lease_result {
-            Some(LeaseAcquisition::Queued {
-                position,
-                holder_thread_id,
-            }) => (
-                TurnStatus::Queued,
-                Some(state.build_queue_summary(position, holder_thread_id)),
-            ),
-            _ => (TurnStatus::Starting, None),
-        };
-
-        let turn = Turn {
-            id: turn_id,
-            prompt: input.prompt.clone(),
-            response: String::new(),
-            status: initial_status,
-            permission_mode: input.permission_mode,
-            attachments: input.attachments.clone(),
-            references: input.references.clone(),
-            queue: queue_summary,
-            error: None,
-            items: Vec::new(),
-            failure: None,
-            started_at: now_ms,
-            completed_at: None,
-        };
-        let seq =
-            state.broadcast_change(thread_id, ThreadChange::TurnAdded { turn: turn.clone() })?;
-        if let Err(error) = state.store.insert_turn(thread_id, &turn, seq, now_ms) {
-            // Roll back claimed attachment copies and any acquired/queued write lease if SQLite insert failed.
-            state.attachments.rollback_claimed(&claimed_batch);
-            if initial_status == TurnStatus::Queued {
-                if let Some((_, updates)) =
-                    state.write_leases.remove_queued(thread_id, Some(turn_id))
-                {
-                    state.publish_queue_updates(updates);
-                }
-            } else if input.permission_mode.requires_write_lease() {
-                state.release_write_lease_and_promote(thread_id, Some(turn_id));
-            }
-            return Err(error);
-        }
-        state.attachments.commit_claimed(&claimed_batch);
-        state.publish_quota_if_changed();
-        state
-            .live_turns
-            .insert(thread_id, LiveTurnState::new(&turn));
-
-        if initial_status == TurnStatus::Queued {
-            return Ok(());
-        }
-
-        state.dispatch_turn_to_provider(
-            thread_id,
-            turn_id,
-            record,
-            runtime_settings,
-            provider,
-            input,
-        )?;
-        Ok(())
-    }
-
-    /// Requests cancellation of an active or queued turn.
-    /// Queued turns dequeue and settle immediately as `Interrupted` without waiting on a provider.
-    pub async fn interrupt(&self, thread_id: Uuid, turn_id: Uuid) -> Result<(), RuntimeError> {
-        let mut state = self.inner.state.lock().await;
-        if let Some((_, queue_updates)) = state.write_leases.remove_queued(thread_id, Some(turn_id))
-        {
-            let now_ms = now_epoch_millis();
-            state.set_status(
-                thread_id,
-                turn_id,
-                TurnStatus::Interrupted,
-                None,
-                None,
-                None,
-                Some(now_ms),
-            )?;
-            state.publish_queue_updates(queue_updates);
-            return Ok(());
-        }
-        let connection = match state.connections.get(&thread_id) {
-            Some(connection) if connection.turn.is_some_and(|turn| turn.id == turn_id) => {
-                connection
-            }
-            _ => {
-                // Handle a promoted write-lease turn interrupted while its settings are resolving off-lock.
-                if state.live_turns.get(&thread_id).is_some_and(|live| {
-                    live.turn_id() == turn_id && live.status() == TurnStatus::Starting
-                }) {
-                    state.finish(thread_id, turn_id, TurnStatus::Interrupted, None, None)?;
-                    return Ok(());
-                }
-                return Err(RuntimeError::Core(
-                    crate::error::RuntimeCoreError::TurnNotActive,
-                ));
-            }
-        };
-        let turn = connection
-            .turn
-            .filter(|turn| turn.id == turn_id)
-            .ok_or(RuntimeError::Core(
-                crate::error::RuntimeCoreError::TurnNotActive,
-            ))?;
-        if turn.status == TurnStatus::Stopping {
-            return Ok(());
-        }
-        let generation = connection.generation;
-        let commands = connection.commands.clone();
-        state.flush_pending_deltas(thread_id)?;
-        state.set_status(
-            thread_id,
-            turn_id,
-            TurnStatus::Stopping,
-            None,
-            None,
-            None,
-            None,
-        )?;
-        state.close_requests(thread_id)?;
-        if commands
-            .try_send(ProviderCommand::Interrupt { turn_id })
-            .is_err()
-        {
-            state.finish(thread_id, turn_id, TurnStatus::Interrupted, None, None)?;
-        } else {
-            tokio::spawn(stop_watchdog(
-                Arc::downgrade(&self.inner),
-                thread_id,
-                generation,
-                turn_id,
-            ));
-        }
-        Ok(())
-    }
-
-    /// Delivers a validated reply to an open interaction request and closes it.
-    pub async fn respond(
-        &self,
-        thread_id: Uuid,
-        request_id: Uuid,
-        reply: InteractionReply,
-    ) -> Result<(), RuntimeError> {
-        let mut state = self.inner.state.lock().await;
-        state.ensure_thread_mutable(thread_id)?;
-        if state.store.thread(thread_id)?.archived_at.is_some() {
-            return Err(RuntimeError::Core(
-                crate::error::RuntimeCoreError::ArchivedThreadReadOnly,
-            ));
-        }
-        let connection = state.connections.get(&thread_id).ok_or(RuntimeError::Core(
-            crate::error::RuntimeCoreError::RequestClosed,
-        ))?;
-        let request = connection
-            .requests
-            .iter()
-            .find(|request| request.id == request_id)
-            .ok_or(RuntimeError::Core(
-                crate::error::RuntimeCoreError::RequestClosed,
-            ))?;
-        if !request.interaction.accepts(&reply) {
-            return Err(RuntimeError::Core(
-                crate::error::RuntimeCoreError::InvalidReply,
-            ));
-        }
-        connection
-            .commands
-            .try_send(ProviderCommand::Respond { request_id, reply })
-            .map_err(|_| {
-                RuntimeError::Core(crate::error::RuntimeCoreError::ConnectionUnavailable)
-            })?;
-        state.close_request(thread_id, request_id)
-    }
-
     /// Resolves a registered provider adapter by identifier.
-    fn provider(&self, id: &str) -> Result<Arc<dyn ProviderAdapter>, RuntimeError> {
+    pub(in crate::runtime) fn provider(
+        &self,
+        id: &str,
+    ) -> Result<Arc<dyn ProviderAdapter>, RuntimeError> {
         self.inner.providers.get(id).cloned().ok_or_else(|| {
             RuntimeError::Core(crate::error::RuntimeCoreError::UnknownProvider(id.into()))
         })
@@ -916,20 +288,6 @@ fn collect_provider_map(
         .into_iter()
         .map(|provider| (provider.description().id, provider))
         .collect()
-}
-
-/// Combines a persisted workspace record with live directory availability and Git metadata.
-fn hydrate_workspace(stored: StoredWorkspace) -> Workspace {
-    let probe = inspect_workspace(&stored.path);
-    Workspace {
-        id: stored.id,
-        path: stored.path,
-        name: stored.name,
-        available: probe.available,
-        is_git_repo: probe.is_git_repo,
-        git_branch: probe.git_branch,
-        last_opened_at: stored.last_opened_at,
-    }
 }
 
 #[cfg(test)]

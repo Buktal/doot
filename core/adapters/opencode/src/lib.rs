@@ -6,8 +6,10 @@ mod catalog;
 mod events;
 mod http;
 mod interaction;
+mod local_server;
 mod policy;
 mod session;
+mod sse;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -18,7 +20,7 @@ use pamu_provider_api::{
     ProviderSettings, ProviderStatus, SessionContext, WorkspaceBinding,
 };
 
-use http::LocalServers;
+use local_server::LocalServers;
 
 /// Per-image inline byte cap advertised by OpenCode 2.x (10 MiB).
 pub(crate) const OPENCODE_MAX_INLINE_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
@@ -97,7 +99,7 @@ impl ProviderAdapter for OpenCodeAdapter {
                     Err(error) => Err(http::ProbeError::message(error)),
                 }
             } else {
-                http::probe_local_cli(&settings)
+                local_server::probe_local_cli(&settings)
                     .await
                     .map(|(path, version)| (version, Some(path)))
             };

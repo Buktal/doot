@@ -1,0 +1,311 @@
+//! Turn submission with attachment claiming and FIFO workspace write leases, turn interruption,
+//! and validated interaction replies.
+
+use std::sync::Arc;
+
+use pamu_provider_api::{ProviderCommand, TurnInput, WorkspaceBinding};
+use uuid::Uuid;
+
+use crate::{
+    RuntimeError,
+    model::{InteractionReply, ThreadChange, Turn, TurnStatus},
+    time::now_epoch_millis,
+    turn::live::LiveTurnState,
+    workspace_files::{
+        validate_remote_workspace_references,
+        validate_workspace_references as validate_workspace_references_sync,
+    },
+};
+
+use super::super::{
+    AgentRuntime,
+    connection::stop_watchdog,
+    write_lease::{LeaseAcquisition, lease_key_for_thread},
+};
+
+impl AgentRuntime {
+    /// Submits one idempotent user prompt turn using the thread's persisted execution settings.
+    pub async fn send(
+        &self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+        prompt: String,
+    ) -> Result<(), RuntimeError> {
+        let (permission_mode, model_id, reasoning_effort) = {
+            let state = self.inner.state.lock().await;
+            state.ensure_thread_mutable(thread_id)?;
+            let record = state.store.thread(thread_id)?;
+            (
+                record.permission_mode,
+                record.model_id,
+                record.reasoning_effort,
+            )
+        };
+        self.send_turn(
+            thread_id,
+            turn_id,
+            TurnInput {
+                prompt,
+                attachments: Vec::new(),
+                references: Vec::new(),
+                permission_mode,
+                model_id,
+                reasoning_effort,
+            },
+        )
+        .await
+    }
+
+    /// Submits one idempotent structured turn input, claiming any staged attachments, enforcing per-physical-workspace
+    /// FIFO write leases for mutating permission modes, and rolling back claimed files on persistence failure.
+    pub async fn send_turn(
+        &self,
+        thread_id: Uuid,
+        turn_id: Uuid,
+        mut input: TurnInput,
+    ) -> Result<(), RuntimeError> {
+        if input.prompt.trim().is_empty()
+            && input.attachments.is_empty()
+            && input.references.is_empty()
+        {
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::EmptyMessage,
+            ));
+        }
+        // Fetch the thread record and pre-validate idempotency/quota in a brief lock scope, then drop
+        // the runtime mutex before calling `instance_resolver.resolve_for_turn` (which may read secret files).
+        let Some(record) = ({
+            let mut state = self.inner.state.lock().await;
+            state.validate_send_turn_state(thread_id, turn_id, &input.prompt)?
+        }) else {
+            return Ok(());
+        };
+        let runtime_settings = self.inner.instance_resolver.resolve_for_turn(&record)?;
+        let provider = self.provider(&runtime_settings.provider)?;
+
+        let mut state = self.inner.state.lock().await;
+        let Some(record) = state.validate_send_turn_state(thread_id, turn_id, &input.prompt)?
+        else {
+            return Ok(());
+        };
+        if state.has_active_or_queued_turn(thread_id) {
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::TurnInProgress,
+            ));
+        }
+        if !input.references.is_empty() {
+            match provider.workspace_binding(&runtime_settings) {
+                WorkspaceBinding::Local => {
+                    let results =
+                        validate_workspace_references_sync(&record.workspace, &input.references)?;
+                    if results.iter().any(|item| !item.valid) {
+                        return Err(RuntimeError::WorkspaceFile(
+                            crate::error::WorkspaceFileError::InvalidReference,
+                        ));
+                    }
+                }
+                WorkspaceBinding::Remote => {
+                    validate_remote_workspace_references(&input.references)?;
+                }
+            }
+        }
+
+        let effective_caps = state
+            .connections
+            .get(&thread_id)
+            .and_then(|conn| conn.negotiated_capabilities)
+            .unwrap_or_else(|| provider.description().capabilities);
+        let claimed_batch =
+            state
+                .attachments
+                .claim_for_turn(thread_id, &input.attachments, effective_caps)?;
+        input.attachments = claimed_batch.attachments.clone();
+
+        let now_ms = now_epoch_millis();
+        let lease_result = if input.permission_mode.requires_write_lease() {
+            let identity_key = lease_key_for_thread(&record);
+            Some(state.write_leases.acquire_or_enqueue(
+                identity_key,
+                thread_id,
+                turn_id,
+                input.clone(),
+            ))
+        } else {
+            None
+        };
+
+        let (initial_status, queue_summary) = match lease_result {
+            Some(LeaseAcquisition::Queued {
+                position,
+                holder_thread_id,
+            }) => (
+                TurnStatus::Queued,
+                Some(state.build_queue_summary(position, holder_thread_id)),
+            ),
+            _ => (TurnStatus::Starting, None),
+        };
+
+        let turn = Turn {
+            id: turn_id,
+            prompt: input.prompt.clone(),
+            response: String::new(),
+            status: initial_status,
+            permission_mode: input.permission_mode,
+            attachments: input.attachments.clone(),
+            references: input.references.clone(),
+            queue: queue_summary,
+            error: None,
+            items: Vec::new(),
+            failure: None,
+            started_at: now_ms,
+            completed_at: None,
+        };
+        let seq =
+            state.broadcast_change(thread_id, ThreadChange::TurnAdded { turn: turn.clone() })?;
+        if let Err(error) = state.store.insert_turn(thread_id, &turn, seq, now_ms) {
+            // Roll back claimed attachment copies and any acquired/queued write lease if SQLite insert failed.
+            state.attachments.rollback_claimed(&claimed_batch);
+            if initial_status == TurnStatus::Queued {
+                if let Some((_, updates)) =
+                    state.write_leases.remove_queued(thread_id, Some(turn_id))
+                {
+                    state.publish_queue_updates(updates);
+                }
+            } else if input.permission_mode.requires_write_lease() {
+                state.release_write_lease_and_promote(thread_id, Some(turn_id));
+            }
+            return Err(error);
+        }
+        state.attachments.commit_claimed(&claimed_batch);
+        state.publish_quota_if_changed();
+        state
+            .live_turns
+            .insert(thread_id, LiveTurnState::new(&turn));
+
+        if initial_status == TurnStatus::Queued {
+            return Ok(());
+        }
+
+        state.dispatch_turn_to_provider(
+            thread_id,
+            turn_id,
+            record,
+            runtime_settings,
+            provider,
+            input,
+        )?;
+        Ok(())
+    }
+
+    /// Requests cancellation of an active or queued turn.
+    /// Queued turns dequeue and settle immediately as `Interrupted` without waiting on a provider.
+    pub async fn interrupt(&self, thread_id: Uuid, turn_id: Uuid) -> Result<(), RuntimeError> {
+        let mut state = self.inner.state.lock().await;
+        if let Some((_, queue_updates)) = state.write_leases.remove_queued(thread_id, Some(turn_id))
+        {
+            let now_ms = now_epoch_millis();
+            state.set_status(
+                thread_id,
+                turn_id,
+                TurnStatus::Interrupted,
+                None,
+                None,
+                None,
+                Some(now_ms),
+            )?;
+            state.publish_queue_updates(queue_updates);
+            return Ok(());
+        }
+        let connection = match state.connections.get(&thread_id) {
+            Some(connection) if connection.turn.is_some_and(|turn| turn.id == turn_id) => {
+                connection
+            }
+            _ => {
+                // Handle a promoted write-lease turn interrupted while its settings are resolving off-lock.
+                if state.live_turns.get(&thread_id).is_some_and(|live| {
+                    live.turn_id() == turn_id && live.status() == TurnStatus::Starting
+                }) {
+                    state.finish(thread_id, turn_id, TurnStatus::Interrupted, None, None)?;
+                    return Ok(());
+                }
+                return Err(RuntimeError::Core(
+                    crate::error::RuntimeCoreError::TurnNotActive,
+                ));
+            }
+        };
+        let turn = connection
+            .turn
+            .filter(|turn| turn.id == turn_id)
+            .ok_or(RuntimeError::Core(
+                crate::error::RuntimeCoreError::TurnNotActive,
+            ))?;
+        if turn.status == TurnStatus::Stopping {
+            return Ok(());
+        }
+        let generation = connection.generation;
+        let commands = connection.commands.clone();
+        state.flush_pending_deltas(thread_id)?;
+        state.set_status(
+            thread_id,
+            turn_id,
+            TurnStatus::Stopping,
+            None,
+            None,
+            None,
+            None,
+        )?;
+        state.close_requests(thread_id)?;
+        if commands
+            .try_send(ProviderCommand::Interrupt { turn_id })
+            .is_err()
+        {
+            state.finish(thread_id, turn_id, TurnStatus::Interrupted, None, None)?;
+        } else {
+            tokio::spawn(stop_watchdog(
+                Arc::downgrade(&self.inner),
+                thread_id,
+                generation,
+                turn_id,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Delivers a validated reply to an open interaction request and closes it.
+    pub async fn respond(
+        &self,
+        thread_id: Uuid,
+        request_id: Uuid,
+        reply: InteractionReply,
+    ) -> Result<(), RuntimeError> {
+        let mut state = self.inner.state.lock().await;
+        state.ensure_thread_mutable(thread_id)?;
+        if state.store.thread(thread_id)?.archived_at.is_some() {
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ArchivedThreadReadOnly,
+            ));
+        }
+        let connection = state.connections.get(&thread_id).ok_or(RuntimeError::Core(
+            crate::error::RuntimeCoreError::RequestClosed,
+        ))?;
+        let request = connection
+            .requests
+            .iter()
+            .find(|request| request.id == request_id)
+            .ok_or(RuntimeError::Core(
+                crate::error::RuntimeCoreError::RequestClosed,
+            ))?;
+        if !request.interaction.accepts(&reply) {
+            return Err(RuntimeError::Core(
+                crate::error::RuntimeCoreError::InvalidReply,
+            ));
+        }
+        connection
+            .commands
+            .try_send(ProviderCommand::Respond { request_id, reply })
+            .map_err(|_| {
+                RuntimeError::Core(crate::error::RuntimeCoreError::ConnectionUnavailable)
+            })?;
+        state.close_request(thread_id, request_id)
+    }
+}

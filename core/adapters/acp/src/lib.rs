@@ -7,6 +7,7 @@ mod events;
 pub mod flavor;
 pub mod policy;
 mod session;
+mod session_config;
 pub mod transport;
 
 use std::{
