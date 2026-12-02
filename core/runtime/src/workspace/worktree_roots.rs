@@ -45,19 +45,38 @@ pub struct VerifiedLinkedWorktree {
 pub trait ManagedWorktreeRootsProvider: Send + Sync {
     /// Returns all currently recognized managed worktree root directories.
     fn managed_worktree_roots(&self) -> Vec<PathBuf>;
+
+    /// Returns the active managed worktree root directory where newly created worktrees are placed.
+    fn active_worktree_root(&self) -> Option<PathBuf> {
+        self.managed_worktree_roots().into_iter().next()
+    }
 }
 
 /// Static `ManagedWorktreeRootsProvider` used by default runtime instances and unit tests.
 #[derive(Clone, Debug, Default)]
 pub struct StaticManagedWorktreeRoots {
+    active_root: Option<PathBuf>,
     roots: Vec<PathBuf>,
 }
 
 impl StaticManagedWorktreeRoots {
-    /// Builds a static provider wrapping `roots`.
+    /// Builds a static provider wrapping `roots` with the first entry as the active creation root.
     pub fn new(roots: impl IntoIterator<Item = PathBuf>) -> Self {
+        let roots: Vec<PathBuf> = roots.into_iter().collect();
+        let active_root = roots.first().cloned();
+        Self { active_root, roots }
+    }
+
+    /// Builds a static provider with an explicit active creation root plus additional historical roots.
+    pub fn with_active_and_previous(
+        active_root: PathBuf,
+        additional_roots: impl IntoIterator<Item = PathBuf>,
+    ) -> Self {
+        let mut roots = vec![active_root.clone()];
+        roots.extend(additional_roots);
         Self {
-            roots: roots.into_iter().collect(),
+            active_root: Some(active_root),
+            roots,
         }
     }
 }
@@ -66,6 +85,13 @@ impl ManagedWorktreeRootsProvider for StaticManagedWorktreeRoots {
     /// Returns the static managed worktree root list.
     fn managed_worktree_roots(&self) -> Vec<PathBuf> {
         self.roots.clone()
+    }
+
+    /// Returns the active root directory for newly created managed worktrees.
+    fn active_worktree_root(&self) -> Option<PathBuf> {
+        self.active_root
+            .clone()
+            .or_else(|| self.roots.first().cloned())
     }
 }
 
@@ -208,21 +234,46 @@ pub fn managed_worktree_roots_union(
     roots
 }
 
+/// Extracts `(bucket, repo_name)` when `candidate` resides at the exact two-level managed worktree
+/// layout `<managed_root>/<bucket>/<repoName>` under any root in `managed_roots`.
+pub fn extract_managed_worktree_parts(
+    candidate: &Path,
+    managed_roots: &[PathBuf],
+) -> Option<(String, String)> {
+    let real_candidate = resolve_nearest_real_path(candidate);
+    if is_filesystem_root(&real_candidate) {
+        return None;
+    }
+    for root in managed_roots {
+        let real_root = resolve_nearest_real_path(root);
+        if is_filesystem_root(&real_root) {
+            continue;
+        }
+        if let Some(segments) = relative_normal_segments(&real_root, &real_candidate)
+            && segments.len() == 2
+        {
+            // Preserve the original path segment casing for display (`repo_name`, `bucket`).
+            let repo_name = real_candidate
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| segments[1].clone());
+            let bucket = real_candidate
+                .parent()
+                .and_then(|parent| parent.file_name())
+                .and_then(|name| name.to_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| segments[0].clone());
+            return Some((bucket, repo_name));
+        }
+    }
+    None
+}
+
 /// Returns whether `candidate` resides at the exact two-level managed worktree layout
 /// `<managed_root>/<bucket>/<repoName>` under any root in `managed_roots`.
 pub fn is_managed_worktree_layout(candidate: &Path, managed_roots: &[PathBuf]) -> bool {
-    let real_candidate = resolve_nearest_real_path(candidate);
-    if is_filesystem_root(&real_candidate) {
-        return false;
-    }
-    managed_roots.iter().any(|root| {
-        let real_root = resolve_nearest_real_path(root);
-        if is_filesystem_root(&real_root) {
-            return false;
-        }
-        relative_normal_segments(&real_root, &real_candidate)
-            .is_some_and(|segments| segments.len() == 2)
-    })
+    extract_managed_worktree_parts(candidate, managed_roots).is_some()
 }
 
 /// Verifies that `candidate` is a genuine Git linked worktree belonging to `workspace_main_path`'s

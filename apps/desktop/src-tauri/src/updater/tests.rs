@@ -542,6 +542,7 @@ async fn signed_loopback_update_completes_and_enforces_safe_exit_barrier() {
             summary: "Run cargo test".into(),
         }],
         unsaved_files: Vec::new(),
+        active_worktree_creations: Vec::new(),
     };
 
     let gated = service.install_update_and_restart(false).await;
@@ -576,6 +577,7 @@ async fn signed_loopback_update_completes_and_enforces_safe_exit_barrier() {
             has_conflict: false,
             missing_on_disk: false,
         }],
+        active_worktree_creations: Vec::new(),
     };
     let unsaved_gated = service.install_update_and_restart(false).await;
     match unsaved_gated {

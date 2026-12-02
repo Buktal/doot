@@ -2,13 +2,15 @@
 //! execution settings, storage quota inspection, and native file export.
 
 use pamu_agent_runtime::{
-    AgentRuntime, RuntimeError, StorageQuotaStatus, ThreadSearchQuery, ThreadSearchResponse,
+    AgentRuntime, ManagedWorktreeService, RuntimeError, StorageQuotaStatus, ThreadSearchQuery,
+    ThreadSearchResponse,
     diagnostics::stage,
     export::{ThreadExportFormat, ThreadExportResult},
     model::{
         ArchivedThreadsQuery, BatchDeleteThreadsResult, BatchThreadDeletePreview, CreateThread,
         DeleteThreadResult, PermissionMode, Thread, ThreadDeletePreview,
     },
+    worktrees::DeleteThreadOptions,
 };
 use tauri::State;
 use uuid::Uuid;
@@ -39,14 +41,15 @@ pub async fn agent_search_threads(
         .map_err(HostCommandError::from)
 }
 
-/// Creates a new thread bound to a workspace and provider instance.
+/// Creates a new thread bound to a workspace (supporting main directory, new managed worktree,
+/// and existing managed worktree strategies) and provider instance.
 #[tauri::command]
 pub async fn agent_create_thread(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    worktrees: State<'_, ManagedWorktreeService>,
     input: CreateThread,
 ) -> HostResult<Thread> {
-    runtime
+    worktrees
         .create_thread(input)
         .await
         .map_err(HostCommandError::from)
@@ -145,28 +148,31 @@ pub async fn agent_delete_archived_threads(
         .map_err(HostCommandError::from)
 }
 
-/// Returns local turn count, active execution state, and native session binding before thread deletion.
+/// Returns local turn count, active execution state, native session binding, and optional
+/// exclusive managed worktree metadata before thread deletion.
 #[tauri::command]
 pub async fn agent_preview_thread_delete(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    worktrees: State<'_, ManagedWorktreeService>,
     thread_id: Uuid,
 ) -> HostResult<ThreadDeletePreview> {
-    runtime
+    worktrees
         .preview_thread_delete(thread_id)
         .await
         .map_err(HostCommandError::from)
 }
 
-/// Safely stops any active turn/pending interaction, hard-deletes local records, and reclaims SQLite pages.
+/// Safely stops any active turn/pending interaction, hard-deletes local records, reclaims SQLite
+/// pages, and optionally removes an exclusive managed worktree when requested in `options`.
 #[tauri::command]
 pub async fn agent_delete_thread(
     _main: MainWindow,
-    runtime: State<'_, AgentRuntime>,
+    worktrees: State<'_, ManagedWorktreeService>,
     thread_id: Uuid,
+    options: Option<DeleteThreadOptions>,
 ) -> HostResult<DeleteThreadResult> {
-    runtime
-        .delete_thread(thread_id)
+    worktrees
+        .delete_thread(thread_id, options.unwrap_or_default())
         .await
         .map_err(HostCommandError::from)
 }

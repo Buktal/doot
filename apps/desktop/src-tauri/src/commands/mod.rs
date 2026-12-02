@@ -12,6 +12,7 @@ pub mod shell;
 pub mod terminal;
 pub mod updater;
 pub mod workspace_files;
+pub mod worktrees;
 
 #[cfg(test)]
 mod tests;

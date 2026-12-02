@@ -15,10 +15,12 @@ use pamu_agent_runtime::diagnostics::stage;
 pub use pamu_agent_runtime::host_contracts::UiFailure;
 use pamu_agent_runtime::host_contracts::{
     GIT_CHANGED_EVENT, STORAGE_QUOTA_EVENT, WORKSPACE_DIRS_CHANGED_EVENT,
+    WORKTREE_CREATION_PROGRESS_EVENT,
 };
 use pamu_agent_runtime::{
-    AgentRuntime, CommandFailureCode, GitService, ManagedWorktreeRootsProvider, RuntimeServices,
-    WorkspaceFilesService, default_worktrees_directory, diagnostics,
+    AgentRuntime, CommandFailureCode, GitService, ManagedWorktreeRootsProvider,
+    ManagedWorktreeService, RuntimeServices, WorkspaceFilesService, WorktreeUnsavedBuffersProvider,
+    default_worktrees_directory, diagnostics, model::UnsavedFileBufferSummary,
 };
 use tauri::{AppHandle, Emitter, Manager, RunEvent, path::BaseDirectory};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -190,6 +192,35 @@ impl ManagedWorktreeRootsProvider for DesktopManagedWorktreeRootsProvider {
         }
         vec![default_worktrees_directory(&self.data_dir)]
     }
+
+    /// Returns the active root directory where newly created managed worktrees are placed.
+    fn active_worktree_root(&self) -> Option<std::path::PathBuf> {
+        if let Some(store) = self.settings.get() {
+            return Some(std::path::PathBuf::from(
+                store.managed_worktree_roots_info().effective_directory,
+            ));
+        }
+        Some(default_worktrees_directory(&self.data_dir))
+    }
+}
+
+/// Host-side unsaved-buffer bridge allowing `ManagedWorktreeService`'s synchronous removal gate
+/// to inspect registered unsaved editor buffers stored in Tauri's `ExitCoordinator`.
+struct DesktopUnsavedBuffersProvider {
+    app: AppHandle,
+}
+
+impl WorktreeUnsavedBuffersProvider for DesktopUnsavedBuffersProvider {
+    /// Queries `ExitCoordinator` for unsaved buffers registered under `(workspace_id, execution_root_key)`.
+    fn unsaved_files_for_execution_root(
+        &self,
+        workspace_id: Uuid,
+        execution_root_key: &str,
+    ) -> Vec<UnsavedFileBufferSummary> {
+        self.app
+            .state::<exit::ExitCoordinator>()
+            .unsaved_files_for_execution_root(workspace_id, execution_root_key)
+    }
 }
 
 /// Inspects settings read-only, opens SQLite with a deferred instance resolver, and commits settings
@@ -238,6 +269,10 @@ fn create_main_window(
     spawn_storage_quota_forwarder(app.clone(), services.runtime.clone());
     spawn_workspace_dirs_forwarder(app.clone(), services.workspace_files.clone());
     spawn_git_changed_forwarder(app.clone(), services.git.clone());
+    spawn_worktree_creation_progress_forwarder(app.clone(), services.worktrees.clone());
+    services
+        .worktrees
+        .set_unsaved_buffers_provider(Arc::new(DesktopUnsavedBuffersProvider { app: app.clone() }));
     app.manage(CodexAuthWatcher::start(
         app.clone(),
         settings.clone(),
@@ -251,6 +286,7 @@ fn create_main_window(
     app.manage(services.git);
     app.manage(services.workspace_files);
     app.manage(services.attachments);
+    app.manage(services.worktrees);
     app.manage(IpcSubscriptions::default());
     app.manage(TerminalSubscriptions::default());
     #[cfg(target_os = "macos")]
@@ -341,6 +377,22 @@ fn spawn_git_changed_forwarder(app: AppHandle, git: GitService) {
             match receiver.recv().await {
                 Ok(event) => {
                     let _ = app.emit_to(MAIN_WINDOW, GIT_CHANGED_EVENT, event);
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+}
+
+/// Forwards live managed worktree creation progress and terminal outcomes to the primary WebView.
+fn spawn_worktree_creation_progress_forwarder(app: AppHandle, worktrees: ManagedWorktreeService) {
+    let mut receiver = worktrees.subscribe_creation_progress();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match receiver.recv().await {
+                Ok(event) => {
+                    let _ = app.emit_to(MAIN_WINDOW, WORKTREE_CREATION_PROGRESS_EVENT, event);
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,

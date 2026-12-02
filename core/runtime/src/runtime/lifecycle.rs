@@ -78,11 +78,24 @@ impl AgentRuntime {
             });
         }
 
+        let shutting_down = state.shutting_down;
+        drop(state);
+
+        let active_worktree_creations = self
+            .inner
+            .worktree_exit_provider
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .map(|provider| provider.active_worktree_creations())
+            .unwrap_or_default();
+
         RuntimeExitSummary {
-            shutting_down: state.shutting_down,
+            shutting_down,
             active_turns,
             pending_interactions,
             unsaved_files: Vec::new(),
+            active_worktree_creations,
         }
     }
 

@@ -27,6 +27,7 @@ use crate::{
     storage::{HistoryPagePolicy, SearchPolicy, Store, TurnCheckpoint},
     support::now_epoch_millis,
     turn::live::{LiveTurnState, StreamingConfig},
+    worktrees::{WorktreeExitSummaryProvider, WorktreeRemovalGate},
 };
 
 use super::{
@@ -43,6 +44,8 @@ pub(super) struct RuntimeInner {
     pub providers: BTreeMap<&'static str, Arc<dyn ProviderAdapter>>,
     pub instance_resolver: Arc<dyn RuntimeInstanceResolver>,
     pub worktree_roots_provider: StdRwLock<Arc<dyn crate::workspace::ManagedWorktreeRootsProvider>>,
+    pub worktree_removal_gate: StdRwLock<Arc<WorktreeRemovalGate>>,
+    pub worktree_exit_provider: StdRwLock<Option<Arc<dyn WorktreeExitSummaryProvider>>>,
     pub reconciled_turns: Vec<ReconciledTurn>,
     pub streaming: StreamingConfig,
     pub attachments: AttachmentManager,

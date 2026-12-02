@@ -87,6 +87,38 @@ export const errorsLocale = defineLocaleBundle({
         invalid_execution_root: "执行根目录无效或不属于当前工作区。",
         worktree_root_unavailable:
           "该会话关联的 Worktree 目录在磁盘上已不可用。",
+        worktree_not_managed: "目标路径不是当前工作区的受管 Worktree。",
+        worktree_workspace_limit_reached:
+          "当前工作区的受管 Worktree 数量已达上限（最多 16 个），请清理不再使用的 Worktree 后重试。",
+        worktree_global_limit_reached:
+          "全局受管 Worktree 数量已达上限（最多 64 个），请清理不再使用的 Worktree 后重试。",
+        worktree_invalid_start_ref:
+          "所选起点分支或提交无效，请重新选择有效的起点引用。",
+        worktree_start_ref_missing_subdir:
+          "所选起点提交中不存在当前工作区对应的子目录，无法创建 Worktree。",
+        worktree_invalid_branch_name:
+          "自定义分支名不符合 Git 命名规则，请修改后重试。",
+        worktree_branch_already_exists:
+          "目标分支名已存在或与现有分支命名空间冲突，请更换分支名。",
+        worktree_branch_not_found:
+          "该会话记录的本地分支已不存在，无法从分支重建 Worktree。",
+        worktree_branch_in_use:
+          "该本地分支已在其他 Worktree 中检出，无法重复检出。",
+        worktree_create_timeout:
+          "创建受管 Worktree 超时（超过 120 秒），已自动终止并回滚。",
+        worktree_create_cancelled:
+          "已取消创建受管 Worktree，半成品目录已清理。",
+        worktree_removing: "该受管 Worktree 正在移除中，暂不可发起新操作。",
+        worktree_busy:
+          "该受管 Worktree 正被活跃轮次、终端或未保存编辑缓冲占用，请先结束占用后重试。",
+        worktree_dirty:
+          "该受管 Worktree 存在未提交或未跟踪改动，需要勾选强制移除确认后再操作。",
+        worktree_locked:
+          "该受管 Worktree 处于锁定状态，需要勾选强制移除确认后再操作。",
+        worktree_has_submodules:
+          "该受管 Worktree 包含已初始化子模块，需要勾选强制移除确认后再操作。",
+        worktree_removal_failed:
+          "移除受管 Worktree 失败，请关闭占用该目录的程序后重试。",
         provider_instance_not_found: "找不到指定的 Provider 实例。",
         provider_instance_deleted:
           "该会话绑定的 Provider 实例已被删除，历史记录仍可只读查看，但无法继续发送消息。",
@@ -223,6 +255,40 @@ export const errorsLocale = defineLocaleBundle({
           "The execution root is invalid or does not belong to this workspace.",
         worktree_root_unavailable:
           "The worktree directory bound to this thread is no longer available on disk.",
+        worktree_not_managed:
+          "The target path is not a Pamu-managed worktree for this workspace.",
+        worktree_workspace_limit_reached:
+          "This workspace has reached the limit of 16 managed worktrees. Remove unused worktrees and try again.",
+        worktree_global_limit_reached:
+          "The global limit of 64 managed worktrees has been reached. Remove unused worktrees and try again.",
+        worktree_invalid_start_ref:
+          "The selected start branch or commit is invalid. Choose another start ref and try again.",
+        worktree_start_ref_missing_subdir:
+          "The selected start commit does not contain this workspace subdirectory.",
+        worktree_invalid_branch_name:
+          "The custom branch name is not a valid Git branch name.",
+        worktree_branch_already_exists:
+          "A branch with that name already exists or conflicts with an existing branch namespace.",
+        worktree_branch_not_found:
+          "The local branch recorded for this thread no longer exists, so the worktree cannot be rebuilt.",
+        worktree_branch_in_use:
+          "That local branch is already checked out in another worktree.",
+        worktree_create_timeout:
+          "Creating the managed worktree timed out after 120 seconds and was rolled back.",
+        worktree_create_cancelled:
+          "Managed worktree creation was cancelled and partial artifacts were cleaned up.",
+        worktree_removing:
+          "This managed worktree is currently being removed and cannot accept new operations.",
+        worktree_busy:
+          "This managed worktree is busy with an active turn, terminal, or unsaved editor buffer.",
+        worktree_dirty:
+          "This managed worktree has uncommitted or untracked changes. Confirm force removal to discard them.",
+        worktree_locked:
+          "This managed worktree is locked. Confirm force removal to unlock and remove it.",
+        worktree_has_submodules:
+          "This managed worktree contains initialized submodules. Confirm force removal to proceed.",
+        worktree_removal_failed:
+          "Failed to remove the managed worktree. Close any applications using the folder and retry.",
         provider_instance_not_found:
           "The specified Provider instance could not be found.",
         provider_instance_deleted:

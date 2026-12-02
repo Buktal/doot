@@ -1062,6 +1062,7 @@ async fn write_lease_blocks_git_writes_while_allowing_reads_and_missing_git_keep
             workspace: repo_dir.path().to_path_buf(),
             worktree_path: None,
             worktree_branch: None,
+            worktree_strategy: None,
             provider: ProviderSettings::new("step14-lease-fixture"),
             instance_id: None,
             permission_mode: Some(PermissionMode::AutoEdit),

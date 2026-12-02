@@ -933,6 +933,7 @@ async fn terminal_operations_are_not_blocked_by_active_agent_write_lease() {
             workspace: ws_dir.path().to_path_buf(),
             worktree_path: None,
             worktree_branch: None,
+            worktree_strategy: None,
             provider: pamu_provider_api::ProviderSettings::new("terminal-lease-test"),
             instance_id: None,
             permission_mode: Some(pamu_provider_api::PermissionMode::AutoEdit),

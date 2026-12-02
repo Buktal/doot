@@ -172,7 +172,6 @@ impl Store {
     }
 
     /// Updates a thread's bound execution directory, worktree path, and worktree branch (e.g. on rebuild).
-    #[allow(dead_code)]
     pub fn update_thread_worktree(
         &mut self,
         thread_id: Uuid,
@@ -208,7 +207,6 @@ impl Store {
     }
 
     /// Refreshes cached `worktree_branch` across all threads bound to `worktree_path`.
-    #[allow(dead_code)]
     pub fn update_worktree_branch_for_path(
         &mut self,
         worktree_path: &Path,

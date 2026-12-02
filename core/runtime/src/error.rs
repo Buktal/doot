@@ -370,6 +370,102 @@ impl RuntimeCoreError {
     }
 }
 
+/// Failure variants owned by managed Git worktree lifecycle, capacity enforcement, removal gates, and recovery.
+#[derive(Debug, thiserror::Error)]
+pub enum WorktreeError {
+    #[error("目标路径不是当前工作区的受管 Worktree")]
+    NotManaged,
+    #[error(
+        "当前工作区受管 Worktree 数量已达上限（最多 {} 个）",
+        crate::MAX_MANAGED_WORKTREES_PER_WORKSPACE
+    )]
+    WorkspaceLimitReached,
+    #[error(
+        "全局受管 Worktree 数量已达上限（最多 {} 个）",
+        crate::MAX_MANAGED_WORKTREES_GLOBAL
+    )]
+    GlobalLimitReached,
+    #[error("所选起点分支或提交无效，无法创建 Worktree")]
+    InvalidStartRef,
+    #[error("所选起点提交中不存在当前工作区对应的子目录")]
+    StartRefMissingSubdir,
+    #[error("自定义分支名不符合 Git 命名规则")]
+    InvalidBranchName,
+    #[error("目标分支名已存在或与现有分支命名空间冲突")]
+    BranchAlreadyExists,
+    #[error("该线程记录的本地分支已不存在，无法重建 Worktree")]
+    BranchNotFound,
+    #[error("该本地分支已在其他 Worktree 中检出，无法重复检出")]
+    BranchInUse,
+    #[error(
+        "创建受管 Worktree 超时（超过 {} 秒），已终止并回滚",
+        crate::WORKTREE_CREATE_TIMEOUT_SECS
+    )]
+    CreateTimeout,
+    #[error("已取消创建受管 Worktree")]
+    CreateCancelled,
+    #[error("该受管 Worktree 正在移除中，暂不可发起新操作")]
+    Removing,
+    #[error("该受管 Worktree 正被活跃轮次、终端或未保存编辑缓冲占用，无法移除")]
+    Busy,
+    #[error("该受管 Worktree 存在未提交或未跟踪改动，需要强制确认后移除")]
+    Dirty,
+    #[error("该受管 Worktree 处于锁定状态，需要强制确认后移除")]
+    Locked,
+    #[error("该受管 Worktree 包含已初始化子模块，需要强制确认后移除")]
+    HasSubmodules,
+    #[error("移除受管 Worktree 失败：{0}")]
+    RemovalFailed(String),
+}
+
+impl WorktreeError {
+    /// Maps this managed worktree error exhaustively to its stable `CommandFailureCode`.
+    pub const fn code(&self) -> CommandFailureCode {
+        match self {
+            Self::NotManaged => CommandFailureCode::WorktreeNotManaged,
+            Self::WorkspaceLimitReached => CommandFailureCode::WorktreeWorkspaceLimitReached,
+            Self::GlobalLimitReached => CommandFailureCode::WorktreeGlobalLimitReached,
+            Self::InvalidStartRef => CommandFailureCode::WorktreeInvalidStartRef,
+            Self::StartRefMissingSubdir => CommandFailureCode::WorktreeStartRefMissingSubdir,
+            Self::InvalidBranchName => CommandFailureCode::WorktreeInvalidBranchName,
+            Self::BranchAlreadyExists => CommandFailureCode::WorktreeBranchAlreadyExists,
+            Self::BranchNotFound => CommandFailureCode::WorktreeBranchNotFound,
+            Self::BranchInUse => CommandFailureCode::WorktreeBranchInUse,
+            Self::CreateTimeout => CommandFailureCode::WorktreeCreateTimeout,
+            Self::CreateCancelled => CommandFailureCode::WorktreeCreateCancelled,
+            Self::Removing => CommandFailureCode::WorktreeRemoving,
+            Self::Busy => CommandFailureCode::WorktreeBusy,
+            Self::Dirty => CommandFailureCode::WorktreeDirty,
+            Self::Locked => CommandFailureCode::WorktreeLocked,
+            Self::HasSubmodules => CommandFailureCode::WorktreeHasSubmodules,
+            Self::RemovalFailed(_) => CommandFailureCode::WorktreeRemovalFailed,
+        }
+    }
+
+    /// Returns a controlled static summary dropping dynamic paths and OS error strings.
+    pub const fn summary(&self) -> &'static str {
+        match self {
+            Self::NotManaged => "目标路径不是当前工作区的受管 Worktree",
+            Self::WorkspaceLimitReached => "当前工作区受管 Worktree 数量已达上限",
+            Self::GlobalLimitReached => "全局受管 Worktree 数量已达上限",
+            Self::InvalidStartRef => "所选起点分支或提交无效",
+            Self::StartRefMissingSubdir => "所选起点提交中不存在当前工作区对应的子目录",
+            Self::InvalidBranchName => "自定义分支名不符合 Git 命名规则",
+            Self::BranchAlreadyExists => "目标分支名已存在或与现有分支命名空间冲突",
+            Self::BranchNotFound => "该线程记录的本地分支已不存在，无法重建 Worktree",
+            Self::BranchInUse => "该本地分支已在其他 Worktree 中检出",
+            Self::CreateTimeout => "创建受管 Worktree 超时，已终止并回滚",
+            Self::CreateCancelled => "已取消创建受管 Worktree",
+            Self::Removing => "该受管 Worktree 正在移除中",
+            Self::Busy => "该受管 Worktree 正被占用，无法移除",
+            Self::Dirty => "该受管 Worktree 存在未提交改动",
+            Self::Locked => "该受管 Worktree 处于锁定状态",
+            Self::HasSubmodules => "该受管 Worktree 包含已初始化子模块",
+            Self::RemovalFailed(_) => "移除受管 Worktree 失败，请关闭占用后重试",
+        }
+    }
+}
+
 /// Top-level runtime error aggregating every subsystem error family exposed by `AgentRuntime`.
 /// Delegates stable `CommandFailureCode` classification and controlled summaries to each subsystem.
 #[derive(Debug, thiserror::Error)]
@@ -378,6 +474,8 @@ pub enum RuntimeError {
     WorkspaceFile(#[from] WorkspaceFileError),
     #[error(transparent)]
     Git(#[from] GitError),
+    #[error(transparent)]
+    Worktree(#[from] WorktreeError),
     #[error(transparent)]
     Terminal(#[from] TerminalError),
     #[error(transparent)]
@@ -408,6 +506,7 @@ impl RuntimeError {
         match self {
             Self::WorkspaceFile(error) => error.code(),
             Self::Git(error) => error.code(),
+            Self::Worktree(error) => error.code(),
             Self::Terminal(error) => error.code(),
             Self::Attachment(error) => error.code(),
             Self::Storage(error) => error.code(),
@@ -421,6 +520,7 @@ impl RuntimeError {
         match self {
             Self::WorkspaceFile(error) => error.summary(),
             Self::Git(error) => error.summary(),
+            Self::Worktree(error) => error.summary(),
             Self::Terminal(error) => error.summary(),
             Self::Attachment(error) => error.summary(),
             Self::Storage(error) => error.summary(),

@@ -7,6 +7,11 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::worktrees::{
+    ActiveWorktreeCreationSummary, ExclusiveWorktreeDeletePreview, RemoveManagedWorktreeResult,
+    ThreadWorktreeStrategy,
+};
+
 // Transitional re-export: contract types now live in pamu-provider-api; switch to direct imports once the protocol work packages migrate.
 pub use pamu_provider_api::{
     AcpDistributionKind, AcpInstanceConfig, AcpSourceKind, AntigravityAuthMethod,
@@ -46,6 +51,9 @@ pub struct CreateThread {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub worktree_branch: Option<String>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub worktree_strategy: Option<ThreadWorktreeStrategy>,
     pub provider: ProviderSettings,
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -159,6 +167,9 @@ pub struct ThreadDeletePreview {
     pub pending_interaction_count: usize,
     pub has_native_session: bool,
     pub is_archived: bool,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub exclusive_worktree: Option<ExclusiveWorktreeDeletePreview>,
 }
 
 /// Outcome reported after permanently deleting a local thread and running incremental vacuum.
@@ -171,6 +182,9 @@ pub struct DeleteThreadResult {
     pub closed_pending_interactions: usize,
     #[ts(type = "number")]
     pub reclaimed_pages: u64,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub worktree_removal: Option<RemoveManagedWorktreeResult>,
 }
 
 /// Sort order supported when listing archived threads in Archive Management.
@@ -587,7 +601,8 @@ pub struct UnsavedFileBufferSummary {
     pub missing_on_disk: bool,
 }
 
-/// Snapshot of active turns, pending interactions, and unsaved editor buffers queried by the desktop exit barrier.
+/// Snapshot of active turns, pending interactions, unsaved editor buffers, and in-flight worktree
+/// creations queried by the desktop exit and update barriers.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = CONTRACTS_FILE)]
@@ -597,14 +612,19 @@ pub struct RuntimeExitSummary {
     pub pending_interactions: Vec<PendingInteractionSummary>,
     #[serde(default)]
     pub unsaved_files: Vec<UnsavedFileBufferSummary>,
+    #[serde(default)]
+    #[ts(as = "Option<Vec<ActiveWorktreeCreationSummary>>", optional)]
+    pub active_worktree_creations: Vec<ActiveWorktreeCreationSummary>,
 }
 
 impl RuntimeExitSummary {
-    /// Returns whether any active turn, pending interaction, or unsaved file buffer requires user exit confirmation.
+    /// Returns whether any active turn, pending interaction, unsaved file buffer, or in-flight
+    /// worktree creation requires user exit confirmation.
     pub fn has_pending_work(&self) -> bool {
         !self.active_turns.is_empty()
             || !self.pending_interactions.is_empty()
             || !self.unsaved_files.is_empty()
+            || !self.active_worktree_creations.is_empty()
     }
 }
 

@@ -1,5 +1,6 @@
 //! Composition root initializing `AgentRuntime` alongside its sibling deep-module services
-//! (`TerminalManager`, `GitService`, `WorkspaceFilesService`, `AttachmentService`) from one open.
+//! (`TerminalManager`, `GitService`, `WorkspaceFilesService`, `AttachmentService`,
+//! `ManagedWorktreeService`) from one open.
 
 use std::{path::Path, sync::Arc};
 
@@ -11,6 +12,7 @@ use crate::{
     git::{GitBinaryPolicy, GitService},
     terminal::{TerminalManager, TerminalPolicy},
     workspace_files::WorkspaceFilesService,
+    worktrees::{ManagedWorktreeService, WorktreePolicy, WorktreeRemovalGate},
 };
 
 use super::{AgentRuntime, RuntimeOptions, StorageQuotaConfig};
@@ -21,11 +23,13 @@ pub struct RuntimeServicesOptions {
     pub runtime: RuntimeOptions,
     pub git_binary: GitBinaryPolicy,
     pub terminal: TerminalPolicy,
+    pub worktree: WorktreePolicy,
 }
 
 /// Sibling handles opened together from a single SQLite store.
-/// `AgentRuntime` owns conversation core while terminal, Git, workspace files, and attachment
-/// staging operate as independent sibling modules sharing registered workspace roots and shutdown hooks.
+/// `AgentRuntime` owns conversation core while terminal, Git, workspace files, attachment staging,
+/// and managed worktrees operate as independent sibling modules sharing registered workspace roots
+/// and coordinated lifecycle hooks.
 #[derive(Clone)]
 pub struct RuntimeServices {
     pub runtime: AgentRuntime,
@@ -33,6 +37,7 @@ pub struct RuntimeServices {
     pub git: GitService,
     pub workspace_files: WorkspaceFilesService,
     pub attachments: AttachmentService,
+    pub worktrees: ManagedWorktreeService,
 }
 
 impl RuntimeServices {
@@ -106,7 +111,14 @@ impl RuntimeServices {
     /// Wires all sibling services and lifecycle hooks onto an already-opened `AgentRuntime`.
     fn from_runtime(runtime: AgentRuntime, options: RuntimeServicesOptions) -> Self {
         let workspace_roots = runtime.workspace_roots();
-        let terminals = TerminalManager::new(options.terminal, workspace_roots.clone());
+        let removal_gate = Arc::new(WorktreeRemovalGate::default());
+        runtime.set_worktree_removal_gate(Arc::clone(&removal_gate));
+
+        let terminals = TerminalManager::with_removal_gate(
+            options.terminal,
+            workspace_roots.clone(),
+            Arc::clone(&removal_gate),
+        );
         let git = GitService::with_write_lease_gate(
             options.git_binary,
             workspace_roots.clone(),
@@ -117,12 +129,32 @@ impl RuntimeServices {
             runtime.attachment_manager(),
             runtime.attachment_write_gate(),
         );
+        let worktrees = ManagedWorktreeService::new(
+            options.worktree,
+            options.git_binary,
+            runtime.clone(),
+            terminals.clone(),
+            removal_gate,
+        );
+
+        let runtime_for_branch_sync = runtime.clone();
+        git.set_worktree_branch_sync_hook(Arc::new(move |worktree_path, branch| {
+            let runtime = runtime_for_branch_sync.clone();
+            Box::pin(async move {
+                let _ = runtime
+                    .sync_worktree_branch_for_path(&worktree_path, branch.as_deref())
+                    .await;
+            })
+        }));
+
+        runtime.set_worktree_exit_provider(worktrees.weak_exit_summary_provider());
 
         let clear_watches = workspace_files.weak_shutdown_callback();
         runtime.register_shutdown_hook(Arc::new(move || {
             clear_watches();
             Box::pin(async {})
         }));
+        runtime.register_shutdown_hook(Arc::new(worktrees.weak_shutdown_callback()));
         runtime.register_shutdown_hook(Arc::new(git.weak_shutdown_callback()));
         runtime.register_shutdown_hook(Arc::new(terminals.weak_shutdown_callback()));
         runtime.register_workspace_removed_hook(Arc::new(git.weak_workspace_removed_callback()));
@@ -133,6 +165,7 @@ impl RuntimeServices {
             git,
             workspace_files,
             attachments,
+            worktrees,
         }
     }
 }

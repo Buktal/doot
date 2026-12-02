@@ -23,6 +23,7 @@ fn create_thread_input(workspace: PathBuf, provider: &str) -> CreateThread {
         workspace,
         worktree_path: None,
         worktree_branch: None,
+        worktree_strategy: None,
         provider: ProviderSettings::new(provider),
         instance_id: None,
         permission_mode: None,

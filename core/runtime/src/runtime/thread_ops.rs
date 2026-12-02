@@ -390,6 +390,7 @@ impl AgentRuntime {
                 .as_deref()
                 .is_some_and(|session| !session.trim().is_empty()),
             is_archived: thread.archived_at.is_some(),
+            exclusive_worktree: None,
         })
     }
 
@@ -458,6 +459,7 @@ impl AgentRuntime {
             stopped_active_turn,
             closed_pending_interactions,
             reclaimed_pages,
+            worktree_removal: None,
         })
     }
 }

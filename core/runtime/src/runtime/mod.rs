@@ -67,6 +67,14 @@ pub struct ShutdownOutcome {
     pub forced_turns: usize,
 }
 
+/// Thread-level activity summaries blocking removal of one worktree execution root.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ExecutionRootThreadBlockers {
+    pub active_turns: Vec<String>,
+    pub queued_turns: Vec<String>,
+    pub pending_interactions: Vec<String>,
+}
+
 /// Configurable conversation-core policies injected when opening `AgentRuntime`.
 /// Production hosts use `Default` (or `open` / `open_with_quota`); tests configure tighter limits
 /// through the same public seam without touching internal state.
@@ -192,6 +200,10 @@ impl AgentRuntime {
             providers,
             instance_resolver,
             worktree_roots_provider: StdRwLock::new(default_worktree_roots),
+            worktree_removal_gate: StdRwLock::new(Arc::new(
+                crate::worktrees::WorktreeRemovalGate::default(),
+            )),
+            worktree_exit_provider: StdRwLock::new(None),
             reconciled_turns,
             streaming: options.streaming,
             attachments: attachments.clone(),
@@ -288,6 +300,264 @@ impl AgentRuntime {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .managed_worktree_roots()
+    }
+
+    /// Returns the active root directory where newly created managed worktrees should be placed.
+    pub fn active_worktree_root(&self) -> Option<PathBuf> {
+        self.inner
+            .worktree_roots_provider
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .active_worktree_root()
+    }
+
+    /// Installs the shared synchronous worktree removal gate coordinating turn/thread startups with removal.
+    pub(crate) fn set_worktree_removal_gate(
+        &self,
+        gate: Arc<crate::worktrees::WorktreeRemovalGate>,
+    ) {
+        *self
+            .inner
+            .worktree_removal_gate
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = gate;
+    }
+
+    /// Returns a cloned handle to the active synchronous worktree removal gate.
+    pub(in crate::runtime) fn worktree_removal_gate(
+        &self,
+    ) -> Arc<crate::worktrees::WorktreeRemovalGate> {
+        self.inner
+            .worktree_removal_gate
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// Installs the weak provider supplying active worktree creation summaries to `exit_summary()`.
+    pub(crate) fn set_worktree_exit_provider(
+        &self,
+        provider: Arc<dyn crate::worktrees::WorktreeExitSummaryProvider>,
+    ) {
+        *self
+            .inner
+            .worktree_exit_provider
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(provider);
+    }
+
+    /// Rejects mutating operations if runtime shutdown has begun.
+    pub(crate) async fn ensure_not_shutting_down(&self) -> Result<(), RuntimeError> {
+        self.inner.state.lock().await.ensure_not_shutting_down()
+    }
+
+    /// Resolves the registered filesystem root path of `workspace_id`.
+    pub(crate) async fn workspace_path(
+        &self,
+        workspace_id: uuid::Uuid,
+    ) -> Result<PathBuf, RuntimeError> {
+        Ok(self
+            .inner
+            .state
+            .lock()
+            .await
+            .store
+            .workspace(workspace_id)?
+            .path)
+    }
+
+    /// Best-effort non-blocking workspace name lookup used when building exit-barrier summaries.
+    pub(crate) fn cached_workspace_name_sync(&self, workspace_id: uuid::Uuid) -> Option<String> {
+        let state = self.inner.state.try_lock().ok()?;
+        state.store.workspace(workspace_id).ok().map(|ws| ws.name)
+    }
+
+    /// Loads one persisted thread record annotated with live instance and execution-root availability.
+    pub(crate) async fn thread_record(
+        &self,
+        thread_id: uuid::Uuid,
+    ) -> Result<Thread, RuntimeError> {
+        let mut thread = {
+            let state = self.inner.state.lock().await;
+            state.ensure_thread_visible(thread_id)?;
+            state.store.thread(thread_id)?
+        };
+        self.annotate_thread_instance_status(&mut thread);
+        Ok(thread)
+    }
+
+    /// Synchronizes cached `worktree_branch` across all threads bound to `worktree_path`.
+    pub(crate) async fn sync_worktree_branch_for_path(
+        &self,
+        worktree_path: &Path,
+        branch: Option<&str>,
+    ) -> Result<usize, RuntimeError> {
+        let mut state = self.inner.state.lock().await;
+        if state.shutting_down {
+            return Ok(0);
+        }
+        state
+            .store
+            .update_worktree_branch_for_path(worktree_path, branch)
+    }
+
+    /// Rebinds `thread_id` (and any sibling threads still pointing to the same removed `old_worktree_path`)
+    /// to a freshly rebuilt managed worktree and tears down any stale idle provider connections.
+    pub(crate) async fn update_thread_worktree_after_rebuild(
+        &self,
+        thread_id: uuid::Uuid,
+        workspace_id: uuid::Uuid,
+        old_worktree_path: &Path,
+        new_execution_path: &Path,
+        new_worktree_path: &Path,
+        branch: &str,
+    ) -> Result<Thread, RuntimeError> {
+        let (mut primary, stale_connections) = {
+            let mut state = self.inner.state.lock().await;
+            state.ensure_thread_mutable(thread_id)?;
+            let mut target_ids: Vec<uuid::Uuid> = state
+                .store
+                .find_threads_by_worktree_path(old_worktree_path)?
+                .into_iter()
+                .filter(|t| t.workspace_id == Some(workspace_id))
+                .map(|t| t.id)
+                .collect();
+            if !target_ids.contains(&thread_id) {
+                target_ids.push(thread_id);
+            }
+            let mut primary_thread = None;
+            let mut stale = Vec::new();
+            for id in target_ids {
+                let next_seq = state.current_seq(id)? + 1;
+                let updated = state.store.update_thread_worktree(
+                    id,
+                    new_execution_path,
+                    Some(new_worktree_path),
+                    Some(branch),
+                    next_seq,
+                )?;
+                if let Some(conn) = state.connections.remove(&id) {
+                    stale.push((conn.turn, conn.commands, conn.closed));
+                }
+                if id == thread_id {
+                    primary_thread = Some(updated);
+                }
+            }
+            let primary = primary_thread.ok_or(RuntimeError::Core(
+                crate::error::RuntimeCoreError::ThreadNotFound,
+            ))?;
+            (primary, stale)
+        };
+
+        for (turn, commands, closed) in stale_connections {
+            connection::teardown_provider_connection(turn, commands, closed).await;
+        }
+        self.annotate_thread_instance_status(&mut primary);
+        Ok(primary)
+    }
+
+    /// Tears down all idle provider connections (zero active turns and zero pending interactions)
+    /// bound to `execution_root_key` so OS subprocesses release Windows directory handles before removal.
+    pub(crate) async fn teardown_idle_connections_for_execution_root(
+        &self,
+        execution_root_key: &str,
+    ) {
+        let wanted_key =
+            crate::workspace::normalize_identity_key(&execution_root_key.replace('\\', "/"));
+        let idle_connections = {
+            let mut state = self.inner.state.lock().await;
+            let matching_ids: Vec<uuid::Uuid> = state
+                .connections
+                .iter()
+                .filter(|(_, conn)| conn.turn.is_none() && conn.requests.is_empty())
+                .filter(|&(&thread_id, _)| {
+                    state.store.thread(thread_id).ok().is_some_and(|thread| {
+                        crate::workspace::normalize_identity_key(
+                            &thread.execution_root().to_string_lossy().replace('\\', "/"),
+                        ) == wanted_key
+                    })
+                })
+                .map(|(&thread_id, _)| thread_id)
+                .collect();
+            let mut detached = Vec::with_capacity(matching_ids.len());
+            for id in matching_ids {
+                if let Some(conn) = state.connections.remove(&id) {
+                    detached.push((conn.turn, conn.commands, conn.closed));
+                }
+            }
+            detached
+        };
+        for (turn, commands, closed) in idle_connections {
+            connection::teardown_provider_connection(turn, commands, closed).await;
+        }
+    }
+
+    /// Summarizes active turns, queued turns, and pending interactions blocking removal of `execution_root_key`,
+    /// optionally excluding `exclude_thread_id` (used when previewing single-thread deletion).
+    pub(crate) async fn blocking_thread_activity_for_execution_root(
+        &self,
+        execution_root_key: &str,
+        exclude_thread_id: Option<uuid::Uuid>,
+    ) -> ExecutionRootThreadBlockers {
+        let state = self.inner.state.lock().await;
+        let wanted_key =
+            crate::workspace::normalize_identity_key(&execution_root_key.replace('\\', "/"));
+        let mut out = ExecutionRootThreadBlockers::default();
+        let mut active_ids = HashSet::new();
+
+        for (&thread_id, conn) in &state.connections {
+            if exclude_thread_id == Some(thread_id) {
+                continue;
+            }
+            let Ok(thread) = state.store.thread(thread_id) else {
+                continue;
+            };
+            if crate::workspace::normalize_identity_key(
+                &thread.execution_root().to_string_lossy().replace('\\', "/"),
+            ) != wanted_key
+            {
+                continue;
+            }
+            let label = thread.title.unwrap_or_else(|| thread.id.to_string());
+            if conn.turn.is_some() {
+                active_ids.insert(thread_id);
+                out.active_turns.push(label.clone());
+            }
+            if !conn.requests.is_empty() {
+                for _ in &conn.requests {
+                    out.pending_interactions.push(label.clone());
+                }
+            }
+        }
+
+        for (thread_id, _) in state.write_leases.all_queued() {
+            if exclude_thread_id == Some(thread_id) {
+                continue;
+            }
+            let Ok(thread) = state.store.thread(thread_id) else {
+                continue;
+            };
+            if crate::workspace::normalize_identity_key(
+                &thread.execution_root().to_string_lossy().replace('\\', "/"),
+            ) != wanted_key
+            {
+                continue;
+            }
+            let label = thread.title.unwrap_or_else(|| thread.id.to_string());
+            out.queued_turns.push(label);
+        }
+
+        // Catch live turns that hold a write lease before connection dispatch completes.
+        if active_ids.is_empty()
+            && exclude_thread_id.is_none()
+            && state
+                .write_leases
+                .has_overlapping_agent_holder(execution_root_key)
+        {
+            out.active_turns.push("active write turn".to_string());
+        }
+
+        out
     }
 
     /// Finds all persisted threads (active and archived) bound to `worktree_path`.

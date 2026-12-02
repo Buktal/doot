@@ -55,6 +55,7 @@ export const PROVIDER_INSTALL_PROGRESS_EVENT = "pamu://provider-install-progress
 export const STORAGE_QUOTA_EVENT = "pamu://storage-quota-changed";
 export const UPDATER_STATE_EVENT = "pamu://updater-state";
 export const WORKSPACE_DIRS_CHANGED_EVENT = "pamu://workspace-dirs-changed";
+export const WORKTREE_CREATION_PROGRESS_EVENT = "pamu://worktree-creation-progress";
 export const COMMAND_FAILURE_CODES = [
   "unknown_provider",
   "provider_instance_not_found",
@@ -89,6 +90,23 @@ export const COMMAND_FAILURE_CODES = [
   "invalid_worktree_directory",
   "invalid_execution_root",
   "worktree_root_unavailable",
+  "worktree_not_managed",
+  "worktree_workspace_limit_reached",
+  "worktree_global_limit_reached",
+  "worktree_invalid_start_ref",
+  "worktree_start_ref_missing_subdir",
+  "worktree_invalid_branch_name",
+  "worktree_branch_already_exists",
+  "worktree_branch_not_found",
+  "worktree_branch_in_use",
+  "worktree_create_timeout",
+  "worktree_create_cancelled",
+  "worktree_removing",
+  "worktree_busy",
+  "worktree_dirty",
+  "worktree_locked",
+  "worktree_has_submodules",
+  "worktree_removal_failed",
   "storage_quota_exceeded",
   "invalid_history_cursor",
   "database_in_use",

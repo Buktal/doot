@@ -88,17 +88,33 @@ describe("createAppLifecycleCommands", () => {
       }),
     ]);
 
-    // Malformed payloads are ignored safely without invoking callbacks.
+    // Malformed payloads (including invalid activeWorktreeCreations) are ignored safely without invoking callbacks.
     fake.emit(EXIT_PROMPT_EVENT, { shuttingDown: "no" });
+    fake.emit(EXIT_PROMPT_EVENT, {
+      shuttingDown: false,
+      activeTurns: [],
+      pendingInteractions: [],
+      unsavedFiles: [],
+      activeWorktreeCreations: [{ operationId: 123 }],
+    });
     expect(exitPrompts).toEqual([]);
     expect(settlingCount).toBe(0);
 
-    // Valid payloads are delivered verbatim, and the payload-less settling notice is relayed as is.
+    // Valid payloads (with or without activeWorktreeCreations) are delivered verbatim.
     const validExit: RuntimeExitSummary = {
       shuttingDown: false,
       activeTurns: [],
       pendingInteractions: [],
       unsavedFiles: [],
+      activeWorktreeCreations: [
+        {
+          operationId: "op-1",
+          workspaceId: "ws-1",
+          workspaceName: "pamu",
+          branchName: "pamu/12345678",
+          worktreePath: "/wt/12345678/pamu",
+        },
+      ],
     };
     fake.emit(EXIT_PROMPT_EVENT, validExit);
     fake.emit(EXIT_SETTLING_EVENT, null);

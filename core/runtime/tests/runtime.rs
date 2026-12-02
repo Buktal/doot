@@ -376,6 +376,7 @@ async fn workspace_registration_deduplication_and_relocation() {
             workspace: git_repo.clone(),
             worktree_path: None,
             worktree_branch: None,
+            worktree_strategy: None,
             provider: ProviderSettings {
                 provider: "codex".into(),
                 executable_path: Some(dir.path().join("custom-codex")),
@@ -399,6 +400,7 @@ async fn workspace_registration_deduplication_and_relocation() {
             workspace: plain_dir.clone(),
             worktree_path: None,
             worktree_branch: None,
+            worktree_strategy: None,
             provider: ProviderSettings::new("codex"),
             instance_id: None,
             permission_mode: None,
