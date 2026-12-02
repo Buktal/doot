@@ -3,9 +3,13 @@
  */
 
 import type { Thread } from "@pamu/contracts";
-import { FolderOpen, Link2, Terminal } from "lucide-react";
+import { FolderGit2, FolderOpen, Link2, Terminal } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  normalizeWorktreePath,
+  resolveThreadExecutionPath,
+} from "@/lib/executionRoot";
 import { cn } from "@/lib/utils";
 
 interface EmptyThreadOverviewProps {
@@ -19,6 +23,8 @@ export function EmptyThreadOverview({
   providerLabel,
 }: EmptyThreadOverviewProps) {
   const { t } = useTranslation();
+  const hasWorktree = normalizeWorktreePath(thread.worktreePath) !== null;
+  const executionPath = resolveThreadExecutionPath(thread);
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-8">
       <div className="flex w-full max-w-2xl flex-col gap-4 rounded-2xl border border-border bg-panel p-5">
@@ -33,9 +39,19 @@ export function EmptyThreadOverview({
 
         <div className="grid gap-3 rounded-xl border border-border-subtle bg-card p-4 text-ui-sm">
           <BindingRow
-            icon={<FolderOpen className="size-3.5 text-muted-foreground" />}
-            label={t("thread.workspaceLabel")}
-            value={thread.workspace}
+            icon={
+              hasWorktree ? (
+                <FolderGit2 className="size-3.5 text-muted-foreground" />
+              ) : (
+                <FolderOpen className="size-3.5 text-muted-foreground" />
+              )
+            }
+            label={
+              hasWorktree
+                ? t("worktreeFlow.popoverPathLabel")
+                : t("thread.workspaceLabel")
+            }
+            value={executionPath}
             mono
           />
           <BindingRow

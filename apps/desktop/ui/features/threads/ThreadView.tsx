@@ -10,7 +10,14 @@ import type {
   Workspace,
 } from "@pamu/contracts";
 import { AlertCircle, AlertTriangle, RefreshCw } from "lucide-react";
-import { type ReactNode, useCallback, useMemo, useRef } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   getActiveTurn,
@@ -41,6 +48,12 @@ import {
   providerDisplayLabel,
   resolveThreadExecutionPath,
 } from "@/features/workspaces";
+import {
+  canRebuildMissingWorktree,
+  isThreadWorktreeMissing,
+  MissingWorktreeBanner,
+  rebuildMissingThreadWorktree,
+} from "@/features/worktrees/creation";
 import { useDraftStore, useNavigationStore, useSettingsStore } from "@/state";
 import { ArchivedThreadBanner } from "./ArchivedThreadBanner";
 import { EmptyThreadOverview } from "./EmptyThreadOverview";
@@ -147,6 +160,35 @@ export function ThreadView({
     projectedThread.instanceDisplayName?.trim() ||
     providerDisplayLabel(projectedThread.provider.provider);
   const workspaceMissing = workspace !== null && !workspace.available;
+  const worktreeMissing =
+    !workspaceMissing && isThreadWorktreeMissing(projectedThread);
+  const canRebuildWorktree =
+    worktreeMissing && canRebuildMissingWorktree(projectedThread);
+  const [isRebuildingWorktree, setIsRebuildingWorktree] = useState(false);
+  const [rebuildWorktreeError, setRebuildWorktreeError] = useState<
+    string | null
+  >(null);
+
+  useEffect(() => {
+    if (!worktreeMissing) {
+      setRebuildWorktreeError(null);
+    }
+  }, [worktreeMissing]);
+
+  // Explicitly rebuilds the thread's missing managed Worktree from its preserved local branch.
+  const handleRebuildWorktree = useCallback(async () => {
+    if (isRebuildingWorktree || !canRebuildWorktree) return;
+    setIsRebuildingWorktree(true);
+    setRebuildWorktreeError(null);
+    try {
+      const outcome = await rebuildMissingThreadWorktree(projectedThread.id);
+      if (!outcome.ok) {
+        setRebuildWorktreeError(outcome.errorMessage);
+      }
+    } finally {
+      setIsRebuildingWorktree(false);
+    }
+  }, [canRebuildWorktree, isRebuildingWorktree, projectedThread.id]);
   const pendingInteractionTurnId = pendingRequests[0]?.turnId ?? null;
   const rows = useMemo(
     () => buildTimelineRows(turns, pendingInteractionTurnId),
@@ -191,6 +233,7 @@ export function ThreadView({
       isArchived,
       isInstanceDeleted,
       quotaReadOnly,
+      worktreeMissing,
       activeTurnRunning: activeTurn !== null,
       exitSettling,
     }),
@@ -199,6 +242,7 @@ export function ThreadView({
       !isArchived &&
       !isInstanceDeleted &&
       !quotaReadOnly &&
+      !worktreeMissing &&
       !exitSettling &&
       pendingRequests.length === 0,
   });
@@ -230,6 +274,7 @@ export function ThreadView({
     hasPendingInteraction: pendingRequests.length > 0,
     quotaReadOnly,
     workspaceMissing,
+    worktreeMissing,
     exitSettling,
     hasSubmitContent,
     attachmentsCanSubmit: attachments.guard.canSubmit,
@@ -280,6 +325,7 @@ export function ThreadView({
   const showComposerGitPill =
     !isArchived &&
     !workspaceMissing &&
+    !worktreeMissing &&
     workspace !== null &&
     threadRootKey !== null &&
     gitRootKey === threadRootKey &&
@@ -364,6 +410,15 @@ export function ThreadView({
             }
           />
         </div>
+      )}
+
+      {worktreeMissing && (
+        <MissingWorktreeBanner
+          thread={projectedThread}
+          rebuilding={isRebuildingWorktree}
+          rebuildError={rebuildWorktreeError}
+          onRebuild={() => void handleRebuildWorktree()}
+        />
       )}
 
       {streamError !== null && (
@@ -490,6 +545,8 @@ export function ThreadView({
         providerCapabilities={resolvedCapabilities}
         activity={activity}
         isRestoringArchive={actions.isRestoringArchive}
+        isRebuildingWorktree={isRebuildingWorktree}
+        canRebuildWorktree={canRebuildWorktree}
         exitSettling={exitSettling}
         isSubmitting={actions.isSubmitting}
         permissionModeUpdating={actions.isUpdatingPermissionMode}
@@ -502,6 +559,7 @@ export function ThreadView({
         canRestoreArchived={Boolean(onRestoreThread)}
         composerEditorRef={composerEditorRef}
         onRestoreArchived={() => void actions.handleRestoreArchived()}
+        onRebuildWorktree={() => void handleRebuildWorktree()}
         onOpenArchiveSettings={openArchiveSettings}
         onOpenProviderSettings={() => {
           openProviderSettings(projectedThread.instanceId);

@@ -16,6 +16,7 @@ export type ThreadActivityPhase =
   | "streaming"
   | "quota_readonly"
   | "workspace_missing"
+  | "worktree_missing"
   | "recovering"
   | "idle";
 
@@ -23,6 +24,7 @@ export type ThreadComposerMode =
   | "archived"
   | "instance_deleted"
   | "quota_readonly"
+  | "worktree_missing"
   | "hidden_by_interaction"
   | "interactive";
 
@@ -34,6 +36,7 @@ export interface ThreadActivityInput {
   hasPendingRecovery: boolean;
   quotaReadOnly: boolean;
   workspaceMissing: boolean;
+  worktreeMissing?: boolean;
   exitSettling: boolean;
   isSubmitting: boolean;
   isConfirmingRecovery: boolean;
@@ -83,6 +86,7 @@ function derivePhase(
   if (activeTurnRunning) return "streaming";
   if (input.quotaReadOnly) return "quota_readonly";
   if (input.workspaceMissing) return "workspace_missing";
+  if (input.worktreeMissing) return "worktree_missing";
   if (input.hasPendingRecovery) return "recovering";
   return "idle";
 }
@@ -98,6 +102,7 @@ function deriveComposerMode(
   if (input.isArchived) return "archived";
   if (input.isInstanceDeleted) return "instance_deleted";
   if (input.quotaReadOnly && !activeTurnRunning) return "quota_readonly";
+  if (input.worktreeMissing && !activeTurnRunning) return "worktree_missing";
   return "interactive";
 }
 
@@ -106,6 +111,7 @@ export function isThreadComposerAttachmentsDisabled(params: {
   isArchived: boolean;
   isInstanceDeleted: boolean;
   quotaReadOnly: boolean;
+  worktreeMissing?: boolean;
   activeTurnRunning: boolean;
   exitSettling: boolean;
 }): boolean {
@@ -113,6 +119,7 @@ export function isThreadComposerAttachmentsDisabled(params: {
     params.isArchived ||
     params.isInstanceDeleted ||
     params.quotaReadOnly ||
+    Boolean(params.worktreeMissing) ||
     params.activeTurnRunning ||
     params.exitSettling
   );
@@ -122,6 +129,7 @@ export function isThreadComposerAttachmentsDisabled(params: {
 export function deriveThreadActivity(
   input: ThreadActivityInput,
 ): ThreadActivityState {
+  const worktreeMissing = Boolean(input.worktreeMissing);
   const activeTurnRunning = input.activeTurn !== null;
   const activeTurnStopping = input.activeTurn?.status === "stopping";
   const activeTurnInterruptible = activeTurnRunning && !activeTurnStopping;
@@ -133,6 +141,7 @@ export function deriveThreadActivity(
     input.hasPendingInteraction ||
     input.quotaReadOnly ||
     input.workspaceMissing ||
+    worktreeMissing ||
     activeTurnRunning ||
     input.exitSettling ||
     input.isSubmitting ||
@@ -160,14 +169,19 @@ export function deriveThreadActivity(
       !input.isArchived &&
       !input.isInstanceDeleted &&
       !input.quotaReadOnly &&
+      !worktreeMissing &&
       !input.exitSettling &&
       !input.hasPendingInteraction,
     composerPlusDisabled:
-      activeTurnRunning || input.exitSettling || input.quotaReadOnly,
+      activeTurnRunning ||
+      input.exitSettling ||
+      input.quotaReadOnly ||
+      worktreeMissing,
     attachmentsDisabled: isThreadComposerAttachmentsDisabled({
       isArchived: input.isArchived,
       isInstanceDeleted: input.isInstanceDeleted,
       quotaReadOnly: input.quotaReadOnly,
+      worktreeMissing,
       activeTurnRunning,
       exitSettling: input.exitSettling,
     }),
@@ -182,6 +196,7 @@ export function deriveThreadActivity(
       !input.isArchived &&
       !input.isInstanceDeleted &&
       !input.quotaReadOnly &&
+      !worktreeMissing &&
       input.hasPendingRecovery &&
       !input.hasPendingInteraction,
     showQueuedBanner:
