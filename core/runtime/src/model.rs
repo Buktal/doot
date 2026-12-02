@@ -1,3 +1,6 @@
+//! Core runtime domain DTOs, thread snapshots, streaming delta envelopes, workspace metadata,
+//! and TypeScript contract exports shared with `@pamu/contracts`.
+
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};

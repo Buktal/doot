@@ -28,10 +28,6 @@ use super::{
     watcher_identity::{SharedWatchedMap, WatchHandleState, normalize_watch_key},
 };
 
-#[cfg(test)]
-#[path = "watcher_tests.rs"]
-mod tests;
-
 /// Upper bound on simultaneously watched directories for the active workspace.
 pub const MAX_WATCHED_DIRS: usize = 64;
 

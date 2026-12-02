@@ -336,5 +336,5 @@ fn format_epoch_utc(epoch_ms: i64) -> String {
     if epoch_ms <= 0 {
         return "1970-01-01T00:00:00Z".into();
     }
-    crate::time::format_utc_iso8601_timestamp((epoch_ms / 1000) as u64)
+    crate::support::format_utc_iso8601_timestamp((epoch_ms / 1000) as u64)
 }

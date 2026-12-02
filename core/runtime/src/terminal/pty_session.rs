@@ -16,7 +16,7 @@ use pamu_adapter_support::process::ManagedProcessGuard;
 use portable_pty::Child;
 use uuid::Uuid;
 
-use crate::{RuntimeError, time::now_epoch_millis};
+use crate::{RuntimeError, support::now_epoch_millis};
 
 use super::{
     backpressure::{SubscriberHub, TerminalSubscription},

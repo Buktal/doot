@@ -371,7 +371,7 @@ impl AntigravityAuthController {
 
 /// Supervises one `agy acp --login` subprocess, parsing validated Google OAuth URLs, emitting
 /// startup/connectivity hints, enforcing timeout/cancel tree termination, and checking final auth status.
-async fn run_login_task(
+pub(crate) async fn run_login_task(
     instance_id: String,
     settings: ProviderSettings,
     profile_dir: std::path::PathBuf,
@@ -529,103 +529,5 @@ async fn run_login_task(
                 })
                 .await;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Verifies Google OAuth URL validation accepts only strict HTTPS Google domains and rejects phishing/unsafe URLs.
-    #[test]
-    fn validates_strict_google_oauth_urls_only() {
-        assert_eq!(
-            extract_and_validate_oauth_url(
-                "Open https://accounts.google.com/o/oauth2/v2/auth?client_id=123 to continue."
-            ),
-            Some("https://accounts.google.com/o/oauth2/v2/auth?client_id=123".into())
-        );
-        assert_eq!(
-            extract_and_validate_oauth_url("Visit https://antigravity.google/auth/callback"),
-            Some("https://antigravity.google/auth/callback".into())
-        );
-
-        for rejected in [
-            "http://accounts.google.com/o/oauth2/v2/auth",
-            "https://accounts.google.com.evil.example/oauth",
-            "https://accounts.google.com@evil.example/oauth",
-            "javascript:alert(1)",
-            "file:///etc/passwd",
-            "https://evil.example/google.com",
-        ] {
-            assert_eq!(
-                extract_and_validate_oauth_url(rejected),
-                None,
-                "expected URL validator to reject {rejected}"
-            );
-        }
-    }
-
-    /// Verifies `run_login_task` parks cleanly without busy-spinning when stdout/stderr close before process exit.
-    #[tokio::test]
-    async fn login_task_does_not_busy_spin_when_stdio_closes_before_exit() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut command = tokio::process::Command::new("node");
-        command
-            .arg("-e")
-            .arg(
-                "console.log('https://accounts.google.com/o/oauth2/v2/auth?client_id=test'); \
-                 process.stdout.end(); \
-                 process.stderr.end(); \
-                 setTimeout(() => process.exit(0), 250);",
-            )
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-
-        let child = ManagedChild::spawn(command).unwrap();
-        let (_cancel_tx, cancel_rx) = oneshot::channel();
-        let (tx, mut rx) = mpsc::channel(16);
-        let settings = ProviderSettings::new("antigravity");
-
-        let started_at = std::time::Instant::now();
-        let handle = tokio::spawn(run_login_task(
-            "antigravity".into(),
-            settings,
-            dir.path().to_path_buf(),
-            child,
-            cancel_rx,
-            AntigravityLoginTimeouts {
-                overall: Duration::from_secs(5),
-                startup_hint: Duration::from_secs(4),
-                connectivity_hint: Duration::from_secs(4),
-            },
-            tx,
-        ));
-
-        let mut saw_url = false;
-        let mut saw_completed = false;
-        while let Some(event) = rx.recv().await {
-            match event {
-                AntigravityAuthEvent::AuthUrl { url, .. } => {
-                    assert!(url.starts_with("https://accounts.google.com/"));
-                    saw_url = true;
-                }
-                AntigravityAuthEvent::Completed { .. } => {
-                    saw_completed = true;
-                }
-                _ => {}
-            }
-        }
-        handle.await.unwrap();
-        assert!(saw_url, "expected validated OAuth URL before stdio closed");
-        assert!(
-            saw_completed,
-            "expected clean completion after delayed exit"
-        );
-        assert!(
-            started_at.elapsed() < Duration::from_secs(4),
-            "login task took unexpectedly long"
-        );
     }
 }

@@ -13,7 +13,7 @@ use crate::{
         DeleteThreadResult, PermissionMode, Thread, ThreadChange, ThreadDeletePreview,
     },
     storage::normalize_and_validate_title,
-    time::now_epoch_millis,
+    support::now_epoch_millis,
 };
 
 use super::{AgentRuntime, connection::teardown_provider_connection};

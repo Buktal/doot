@@ -24,13 +24,13 @@ static NEXT_PROCESS_ID: AtomicU64 = AtomicU64::new(1);
 /// Internal registry holding termination handles for currently live Pamu-owned child processes.
 /// Entries are pruned automatically when children exit or are dropped.
 #[derive(Default)]
-struct ProcessRegistry {
-    entries: HashMap<u64, Arc<ProcessOwner>>,
+pub(crate) struct ProcessRegistry {
+    pub(crate) entries: HashMap<u64, Arc<ProcessOwner>>,
 }
 
 impl ProcessRegistry {
     // Registers a verified owner handle while enforcing MAX_MANAGED_PROCESSES after pruning dead entries.
-    fn register(&mut self, owner: Arc<ProcessOwner>) -> Result<u64, String> {
+    pub(crate) fn register(&mut self, owner: Arc<ProcessOwner>) -> Result<u64, String> {
         self.prune_reaped();
         if self.entries.len() >= MAX_MANAGED_PROCESSES {
             return Err("受管子进程数量已达上限".into());
@@ -64,14 +64,14 @@ fn global_registry() -> &'static Mutex<ProcessRegistry> {
 }
 
 /// Holds OS-verified process-tree termination state shared between `ManagedChild` and the registry.
-struct ProcessOwner {
-    reaped: AtomicBool,
-    platform: PlatformOwner,
+pub(crate) struct ProcessOwner {
+    pub(crate) reaped: AtomicBool,
+    pub(crate) platform: PlatformOwner,
 }
 
 impl ProcessOwner {
     // Marks the process as reaped so no further termination signal can target a recycled PID.
-    fn mark_reaped(&self) {
+    pub(crate) fn mark_reaped(&self) {
         self.reaped.store(true, Ordering::Release);
     }
 
@@ -329,7 +329,7 @@ mod platform {
     }
 
     /// Windows ownership handle backed by a `KILL_ON_JOB_CLOSE` Job Object with a duplicated process-handle fallback.
-    pub(super) struct PlatformOwner {
+    pub(crate) struct PlatformOwner {
         handle: Mutex<Option<WindowsHandle>>,
     }
 
@@ -400,7 +400,7 @@ mod platform {
 
         #[cfg(test)]
         // Constructs an inert Windows owner handle for deterministic registry cap tests.
-        pub(super) fn empty_for_test() -> Self {
+        pub(crate) fn empty_for_test() -> Self {
             Self {
                 handle: Mutex::new(None),
             }
@@ -459,7 +459,7 @@ mod platform {
     use tokio::process::{Child, Command};
 
     /// Unix ownership handle backed by the child's isolated process group ID (`pgid == pid`).
-    pub(super) struct PlatformOwner {
+    pub(crate) struct PlatformOwner {
         pgid: Option<libc::pid_t>,
     }
 
@@ -506,209 +506,11 @@ mod platform {
 
         #[cfg(test)]
         // Constructs an inert Unix owner handle for deterministic registry cap tests.
-        pub(super) fn empty_for_test() -> Self {
+        pub(crate) fn empty_for_test() -> Self {
             Self { pgid: None }
         }
     }
 }
 
-use platform::{PlatformOwner, prepare_command};
-
-#[cfg(test)]
-mod tests {
-    use std::{process::Stdio, time::Duration};
-
-    use tokio::io::{AsyncBufReadExt, BufReader};
-
-    use super::*;
-    use crate::process;
-
-    // Serializes tests that interact with the process-wide managed-process registry so bulk
-    // reclamation never terminates another concurrent test's live child process.
-    fn global_registry_test_lock() -> &'static tokio::sync::Mutex<()> {
-        static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
-        LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
-    }
-
-    // Verifies the process registry accepts up to MAX_MANAGED_PROCESSES, rejects overflow, and reclaims pruned slots.
-    #[test]
-    fn registry_enforces_upper_bound_and_prunes_reaped_entries() {
-        let mut registry = ProcessRegistry::default();
-        let mut owners = Vec::with_capacity(MAX_MANAGED_PROCESSES);
-
-        for _ in 0..MAX_MANAGED_PROCESSES {
-            let owner = Arc::new(ProcessOwner {
-                reaped: AtomicBool::new(false),
-                platform: PlatformOwner::empty_for_test(),
-            });
-            let id = registry.register(Arc::clone(&owner)).unwrap();
-            owners.push((id, owner));
-        }
-
-        let overflow_owner = Arc::new(ProcessOwner {
-            reaped: AtomicBool::new(false),
-            platform: PlatformOwner::empty_for_test(),
-        });
-        assert!(registry.register(Arc::clone(&overflow_owner)).is_err());
-
-        owners[0].1.mark_reaped();
-        assert!(registry.register(overflow_owner).is_ok());
-        assert_eq!(registry.entries.len(), MAX_MANAGED_PROCESSES);
-    }
-
-    // Checks whether an OS process with the given PID is currently alive.
-    fn is_pid_alive(pid: u32) -> bool {
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::{
-                Foundation::{CloseHandle, STILL_ACTIVE},
-                System::Threading::{
-                    GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-                },
-            };
-            // SAFETY: Standard Win32 query handle opened and closed within this helper.
-            unsafe {
-                let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-                if handle.is_null() {
-                    return false;
-                }
-                let mut exit_code: u32 = 0;
-                let ok = GetExitCodeProcess(handle, &raw mut exit_code) != 0;
-                CloseHandle(handle);
-                ok && exit_code == STILL_ACTIVE as u32
-            }
-        }
-        #[cfg(unix)]
-        {
-            // SAFETY: Signal 0 only tests process existence without delivering a signal.
-            unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
-        }
-    }
-
-    // Verifies reclaiming managed processes kills both the direct child and its grandchild while leaving external processes untouched.
-    #[tokio::test]
-    async fn reclaims_managed_child_and_grandchild_without_touching_external_process() {
-        let _registry_lock = global_registry_test_lock().lock().await;
-        let Ok(node) = process::resolve_executable("node", None, process::native_entry) else {
-            return;
-        };
-
-        // Spawn an independent external process NOT managed by ManagedChild.
-        let mut external_cmd = process::command(&node);
-        external_cmd
-            .args(["-e", "setInterval(() => {}, 10000);"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let mut external_child = external_cmd.spawn().unwrap();
-        let external_pid = external_child.id().unwrap();
-
-        // Spawn a managed child that immediately spawns a sleeping grandchild and prints its PID.
-        let script = r#"
-const { spawn } = require("node:child_process");
-const grand = spawn(process.execPath, ["-e", "setInterval(() => {}, 10000);"], { stdio: "ignore" });
-console.log(String(grand.pid));
-setInterval(() => {}, 10000);
-"#;
-        let mut managed_cmd = process::command(&node);
-        managed_cmd
-            .args(["-e", script])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        let mut managed = ManagedChild::spawn(managed_cmd).unwrap();
-        let managed_pid = managed.id().unwrap();
-        let stdout = managed.take_stdout().unwrap();
-        let mut lines = BufReader::new(stdout).lines();
-        let grandchild_pid: u32 = tokio::time::timeout(Duration::from_secs(5), lines.next_line())
-            .await
-            .expect("timed out waiting for grandchild pid")
-            .expect("failed reading grandchild pid from child stdout")
-            .expect("child closed stdout before printing grandchild pid")
-            .trim()
-            .parse()
-            .unwrap();
-
-        assert!(is_pid_alive(managed_pid));
-        assert!(is_pid_alive(grandchild_pid));
-        assert!(is_pid_alive(external_pid));
-
-        let reclaimed = reclaim_all_managed_processes();
-        assert!(reclaimed >= 1);
-
-        // Wait briefly for OS termination to complete on both managed child and grandchild.
-        let _ = tokio::time::timeout(Duration::from_secs(3), managed.wait()).await;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-        while is_pid_alive(grandchild_pid) && tokio::time::Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-
-        assert!(
-            !is_pid_alive(managed_pid),
-            "managed child {managed_pid} should be terminated"
-        );
-        assert!(
-            !is_pid_alive(grandchild_pid),
-            "managed grandchild {grandchild_pid} should be terminated"
-        );
-        assert!(
-            is_pid_alive(external_pid),
-            "unowned external process {external_pid} must not be terminated"
-        );
-
-        let _ = external_child.kill().await;
-        let _ = external_child.wait().await;
-    }
-
-    // Verifies ManagedProcessGuard::attach_pid reclaims an externally spawned child and its grandchild via the global registry.
-    #[tokio::test]
-    async fn managed_process_guard_attaches_pid_and_reclaims_subtree() {
-        let _registry_lock = global_registry_test_lock().lock().await;
-        let Ok(node) = process::resolve_executable("node", None, process::native_entry) else {
-            return;
-        };
-
-        let script = r#"
-const { spawn } = require("node:child_process");
-const grand = spawn(process.execPath, ["-e", "setInterval(() => {}, 10000);"], { stdio: "ignore" });
-console.log(String(grand.pid));
-setInterval(() => {}, 10000);
-"#;
-        let mut cmd = process::command(&node);
-        cmd.args(["-e", script])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        #[cfg(unix)]
-        cmd.process_group(0);
-
-        let mut child = cmd.spawn().unwrap();
-        let child_pid = child.id().unwrap();
-        let guard = ManagedProcessGuard::attach_pid(child_pid).unwrap();
-
-        let stdout = child.stdout.take().unwrap();
-        let mut lines = BufReader::new(stdout).lines();
-        let grandchild_pid: u32 = tokio::time::timeout(Duration::from_secs(5), lines.next_line())
-            .await
-            .expect("timed out waiting for grandchild pid")
-            .expect("failed reading grandchild pid from child stdout")
-            .expect("child closed stdout before printing grandchild pid")
-            .trim()
-            .parse()
-            .unwrap();
-
-        assert!(is_pid_alive(child_pid));
-        assert!(is_pid_alive(grandchild_pid));
-
-        assert!(guard.terminate_tree());
-        let _ = tokio::time::timeout(Duration::from_secs(3), child.wait()).await;
-        guard.mark_reaped();
-
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-        while is_pid_alive(grandchild_pid) && tokio::time::Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        assert!(!is_pid_alive(child_pid));
-        assert!(!is_pid_alive(grandchild_pid));
-    }
-}
+pub(crate) use platform::PlatformOwner;
+use platform::prepare_command;

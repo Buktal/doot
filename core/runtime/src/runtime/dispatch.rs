@@ -11,7 +11,7 @@ use crate::{
     RuntimeError, diagnostics,
     model::{ThreadChange, TurnItem, TurnStatus},
     storage::{INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_EXIT_REASON},
-    time::now_epoch_millis,
+    support::now_epoch_millis,
     turn::{
         failure::{DEFAULT_TURN_FAILURE_SUMMARY, build_failure_detail_with_secrets},
         live::{LiveTurnState, StreamingConfig},

@@ -8,7 +8,7 @@ use crate::{
     RuntimeError, diagnostics,
     model::{ProviderSettings, ProviderStatus, Workspace},
     storage::StoredWorkspace,
-    time::now_epoch_millis,
+    support::now_epoch_millis,
     workspace::{canonicalize_local_workspace, inspect_workspace},
 };
 

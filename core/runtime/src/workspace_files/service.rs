@@ -12,7 +12,7 @@ use pamu_provider_api::WorkspaceReference;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::{RuntimeError, workspace::normalize_identity_key, workspace_roots::WorkspaceRoots};
+use crate::{RuntimeError, workspace::WorkspaceRoots, workspace::normalize_identity_key};
 
 use super::{
     WORKSPACE_DIR_EVENT_CAPACITY, WorkspaceDirectoryWatcher, WorkspaceFileIndexCache,

@@ -1,9 +1,12 @@
-// Claude Code adapter: locates the system Node and the user-installed Claude CLI, spawns the
-// SDK bridge under bridge/ on demand, and exchanges commands and events over stdio NDJSON;
-// the bridge subproject keeps its own build entry and ships with the desktop package.
+//! Claude Code adapter: locates the system Node and the user-installed Claude CLI, spawns the
+//! SDK bridge under `bridge/` on demand, and exchanges commands and events over stdio NDJSON;
+//! the bridge subproject keeps its own build entry and ships with the desktop package.
+
 mod env;
 mod probe;
 
+#[cfg(test)]
+mod tests;
 use std::{
     fs::File,
     path::{Path, PathBuf},

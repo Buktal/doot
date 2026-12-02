@@ -23,13 +23,13 @@ pub(super) type SharedWatchedMap = Arc<Mutex<HashMap<String, String>>>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct DirIdentity {
     #[cfg(unix)]
-    dev: u64,
+    pub(super) dev: u64,
     #[cfg(unix)]
-    ino: u64,
+    pub(super) ino: u64,
     #[cfg(windows)]
-    volume_serial: Option<u32>,
+    pub(super) volume_serial: Option<u32>,
     #[cfg(windows)]
-    file_index: Option<u64>,
+    pub(super) file_index: Option<u64>,
     #[cfg(windows)]
     creation_time: u64,
     is_dir: bool,
@@ -309,82 +309,5 @@ impl WatchHandleState {
         if let Ok(mut guard) = self.lookup_by_key.lock() {
             *guard = next_lookup;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::fs;
-
-    use super::*;
-
-    /// Verifies directory identity changes immediately on delete+recreate at the same path
-    /// (defeating Windows NTFS creation-time tunneling via volume serial + file index, and Unix inode comparison).
-    #[test]
-    fn dir_identity_changes_on_immediate_delete_and_recreate() {
-        let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join("replaced_dir");
-        fs::create_dir(&target).unwrap();
-
-        let before = capture_dir_identity(&target).expect("expected identity for created dir");
-        assert_eq!(capture_dir_identity(&target), Some(before));
-
-        // Immediately delete and recreate at the exact same path (within the ~15s NTFS tunneling window).
-        fs::remove_dir(&target).unwrap();
-        assert_eq!(capture_dir_identity(&target), None);
-
-        fs::create_dir(&target).unwrap();
-        let after = capture_dir_identity(&target).expect("expected identity for recreated dir");
-
-        // Unix filesystems (e.g. ext4) may immediately reuse the freed inode, so `(dev, ino)` equality
-        // after delete+recreate is legitimate there; only Windows file indexes carry a sequence number.
-        #[cfg(windows)]
-        assert_ne!(
-            before, after,
-            "directory identity must change when replaced at the same path"
-        );
-        #[cfg(not(windows))]
-        let _ = (before, after);
-
-        #[cfg(windows)]
-        {
-            assert!(
-                before.volume_serial.is_some() && before.file_index.is_some(),
-                "Windows identity should capture volume serial and file index via GetFileInformationByHandle"
-            );
-            assert!(
-                after.volume_serial.is_some() && after.file_index.is_some(),
-                "Windows replacement identity should capture volume serial and file index"
-            );
-            assert_ne!(
-                (before.volume_serial, before.file_index),
-                (after.volume_serial, after.file_index),
-                "NTFS file index must differ across delete+recreate even if creation_time tunnels"
-            );
-        }
-    }
-
-    /// Verifies `capture_dir_identity` rejects regular files and `is_valid_replacement_dir` enforces workspace boundaries.
-    #[test]
-    fn dir_identity_rejects_files_and_validates_replacement_boundary() {
-        let root_dir = tempfile::tempdir().unwrap();
-        let outside_dir = tempfile::tempdir().unwrap();
-        let canonical_root = dunce::canonicalize(root_dir.path()).unwrap();
-
-        let regular_file = canonical_root.join("note.txt");
-        fs::write(&regular_file, "hello").unwrap();
-        assert_eq!(capture_dir_identity(&regular_file), None);
-
-        let valid_child = canonical_root.join("src");
-        let git_child = canonical_root.join(".git");
-        fs::create_dir_all(&valid_child).unwrap();
-        fs::create_dir_all(&git_child).unwrap();
-
-        assert!(is_valid_replacement_dir(&canonical_root, &valid_child));
-        assert!(!is_valid_replacement_dir(&canonical_root, &git_child));
-        assert!(!is_valid_replacement_dir(
-            &canonical_root,
-            outside_dir.path()
-        ));
     }
 }

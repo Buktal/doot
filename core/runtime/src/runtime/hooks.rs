@@ -13,7 +13,7 @@ use crate::{
         ExternalLeaseReleaser, ExternalWriteLeaseGuard, GitWriteLeaseGate, LeaseAcquireFuture,
         LeaseBoolFuture, LeaseCheckFuture, LeaseReleaseFuture,
     },
-    workspace_roots::{WorkspaceRootFuture, WorkspaceRootResolver, WorkspaceRoots},
+    workspace::{WorkspaceRootFuture, WorkspaceRootResolver, WorkspaceRoots},
 };
 
 use super::{AgentRuntime, state::RuntimeInner};

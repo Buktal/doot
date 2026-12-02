@@ -33,7 +33,7 @@ use pamu_agent_runtime::{
     },
 };
 use pamu_provider_api::{ProviderAdapter, ProviderEvent, SessionContext};
-use pamu_runtime_testing::{next_change, send_complete};
+use pamu_runtime_testing::{crash_scenarios, next_change, protocol_round_trip, send_complete};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,
@@ -1073,4 +1073,18 @@ async fn enforces_four_tier_permission_modes_and_hot_switching() {
     assert_eq!(fa_shell.response, "decision=once;msg=");
 
     runtime.shutdown().await;
+}
+
+/// Verifies full protocol round trip against the OpenCode 2.x fixture server.
+#[tokio::test]
+async fn opencode_v2_round_trips_http_and_sse_protocol() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/opencode-v2.js");
+    protocol_round_trip(Arc::new(OpenCodeAdapter::default()), &fixture).await;
+}
+
+/// Verifies process death mid-turn and during approval fails cleanly and resumes after restart.
+#[tokio::test]
+async fn opencode_v2_recovers_from_crash_scenarios() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/opencode-v2.js");
+    crash_scenarios(Arc::new(OpenCodeAdapter::default()), &fixture).await;
 }

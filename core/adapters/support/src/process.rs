@@ -1,3 +1,6 @@
+//! Shared CLI discovery, executable resolution, Windows `.cmd`/`.bat` shim parsing,
+//! version probing, and managed subprocess launching for provider adapters.
+
 use std::{
     env, fmt,
     fs::File,
@@ -211,7 +214,7 @@ pub fn cmd_shim_entry(path: &Path) -> Option<PathBuf> {
 }
 
 /// Extracts the last relative `%dp0%...` or `%~dp0...` executable target from a Windows shim.
-fn parse_cmd_shim_target(text: &str, shim: &Path) -> Option<PathBuf> {
+pub(crate) fn parse_cmd_shim_target(text: &str, shim: &Path) -> Option<PathBuf> {
     let base = shim.parent()?;
     let mut candidate: Option<PathBuf> = None;
     let mut rest = text;
@@ -377,77 +380,5 @@ impl JsonProcess {
         if timeout(Duration::from_secs(4), child.wait()).await.is_err() {
             let _ = child.kill_tree().await;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use pamu_provider_api::ProviderUnavailableKind;
-
-    /// Verifies typed CLI resolution failures carry the structured unavailability kinds
-    /// matching their formatted messages.
-    #[test]
-    fn resolve_failures_carry_structured_unavailable_kinds() {
-        // A configured-but-missing executable classifies as `ExecutableNotFound`.
-        let missing = resolve_executable(
-            "claude",
-            Some(Path::new(r"Z:\definitely-missing\claude.exe")),
-            |_| None,
-        )
-        .unwrap_err();
-        assert_eq!(missing.kind, ProviderUnavailableKind::ExecutableNotFound);
-        assert!(missing.message.contains("找不到可执行的 claude"));
-
-        // A `PATH` lookup miss for an unset override classifies as `NotOnPath`.
-        let not_on_path = resolve_executable("pamu-no-such-cli-xyz", None, |_| None).unwrap_err();
-        assert_eq!(not_on_path.kind, ProviderUnavailableKind::NotOnPath);
-        assert!(not_on_path.message.contains("在 PATH 中找不到"));
-    }
-
-    /// Verifies spawn launch failures classify as `LaunchFailed` with the readable message.
-    #[tokio::test]
-    async fn launch_failures_carry_launch_failed_kind() {
-        let error = read_version(
-            command(Path::new(r"Z:\definitely-missing-tool.exe")),
-            "Tool",
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(error.kind, ProviderUnavailableKind::LaunchFailed);
-        assert!(error.message.contains("无法启动"));
-    }
-
-    /// Verifies pasted paths strip surrounding whitespace and one matching quote pair.
-    #[test]
-    fn sanitizes_quoted_and_blank_paths() {
-        assert_eq!(sanitize_configured_path(None), None);
-        assert_eq!(sanitize_configured_path(Some(Path::new("   "))), None);
-        assert_eq!(
-            sanitize_configured_path(Some(Path::new(r#"  "C:\Tools\agy.exe"  "#))),
-            Some(PathBuf::from(r#"C:\Tools\agy.exe"#))
-        );
-        assert_eq!(
-            sanitize_configured_path(Some(Path::new("'/usr/local/bin/claude'"))),
-            Some(PathBuf::from("/usr/local/bin/claude"))
-        );
-    }
-
-    /// Verifies Windows `.cmd`/`.bat` shim parsing handles both `%dp0%\...` and `%~dp0...` formats.
-    #[test]
-    fn parses_npm_cmd_shim_target() {
-        let dir = Path::new("/npm");
-        let shim = dir.join("agy.cmd");
-        let text =
-            "@ECHO off\r\n\"%dp0%\\node.exe\"  \"%dp0%\\node_modules\\agy\\bin\\agy.js\" %*\r\n";
-        assert_eq!(
-            parse_cmd_shim_target(text, &shim),
-            Some(dir.join(r"node_modules\agy\bin\agy.js"))
-        );
-        let direct_bat = "@ECHO off\r\n\"%~dp0agy.exe\" %*\r\n";
-        assert_eq!(
-            parse_cmd_shim_target(direct_bat, &shim),
-            Some(dir.join("agy.exe"))
-        );
     }
 }

@@ -63,27 +63,3 @@ pub fn format_utc_iso8601_timestamp(unix_secs: u64) -> String {
         dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Verifies shared UTC formatting helpers produce deterministic compact and RFC 3339 outputs.
-    #[test]
-    fn formats_unix_seconds_to_compact_and_iso8601_utc() {
-        assert_eq!(format_utc_compact_timestamp(0), "19700101-000000Z");
-        assert_eq!(format_utc_iso8601_timestamp(0), "1970-01-01T00:00:00Z");
-        assert_eq!(
-            format_utc_iso8601_timestamp(1_735_689_600),
-            "2025-01-01T00:00:00Z"
-        );
-        assert_eq!(
-            format_utc_compact_timestamp(1_709_164_800),
-            "20240229-000000Z"
-        );
-        assert_eq!(
-            format_utc_iso8601_timestamp(1_709_164_800),
-            "2024-02-29T00:00:00Z"
-        );
-    }
-}

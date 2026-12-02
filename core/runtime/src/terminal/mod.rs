@@ -10,6 +10,8 @@ mod pty_session;
 mod scrollback;
 mod shell;
 
+#[cfg(test)]
+mod tests;
 pub use backpressure::TerminalSubscription;
 pub use manager::TerminalManager;
 pub use model::{

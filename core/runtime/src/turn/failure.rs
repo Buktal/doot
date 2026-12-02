@@ -15,7 +15,7 @@ pub(crate) use crate::redaction::redact_secrets;
 pub(crate) const DEFAULT_TURN_FAILURE_SUMMARY: &str = "Provider 轮次失败";
 
 /// Maximum byte length for a compact failure summary line.
-const MAX_FAILURE_SUMMARY_BYTES: usize = 1024;
+pub(super) const MAX_FAILURE_SUMMARY_BYTES: usize = 1024;
 
 /// Classifies an unstructured provider error string into a `FailureCategory` and default retryability.
 pub fn classify_failure(raw_message: &str) -> (FailureCategory, bool) {
@@ -155,41 +155,5 @@ pub fn build_failure_detail_with_secrets(
                 raw_detail_truncated,
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Verifies `build_failure_detail` classifies fallback errors, redacts secrets, and caps raw_detail at 32 KiB.
-    #[test]
-    fn builds_classified_redacted_and_bounded_failure_detail() {
-        let error_id = Uuid::new_v4();
-        let huge_detail = format!(
-            "HTTP 401 unauthorized with Bearer secret_token_abcdef123\n{}",
-            "x".repeat(MAX_STRUCTURED_ITEM_BYTES + 2048)
-        );
-        let detail = build_failure_detail(None, Some(&huge_detail), "Provider 轮次失败", error_id);
-        assert_eq!(detail.category, FailureCategory::Auth);
-        assert!(!detail.retryable);
-        assert_eq!(detail.error_id, error_id);
-        assert!(!detail.summary.contains("secret_token_abcdef123"));
-        assert!(detail.raw_detail_truncated);
-        let raw = detail.raw_detail.as_deref().unwrap();
-        assert!(raw.len() <= MAX_STRUCTURED_ITEM_BYTES);
-        assert!(!raw.contains("secret_token_abcdef123"));
-        assert!(raw.contains("Bearer [REDACTED]"));
-
-        // Exact at-limit summary (1024 bytes) stays inline without generating raw_detail.
-        let at_limit_summary = "s".repeat(MAX_FAILURE_SUMMARY_BYTES);
-        let at_limit = build_failure_detail(
-            None,
-            Some(&at_limit_summary),
-            DEFAULT_TURN_FAILURE_SUMMARY,
-            error_id,
-        );
-        assert_eq!(at_limit.summary.len(), MAX_FAILURE_SUMMARY_BYTES);
-        assert_eq!(at_limit.raw_detail, None);
     }
 }

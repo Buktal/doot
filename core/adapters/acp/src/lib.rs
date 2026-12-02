@@ -10,6 +10,8 @@ mod session;
 mod session_config;
 pub mod transport;
 
+#[cfg(test)]
+mod tests;
 use std::{
     sync::{
         Arc,

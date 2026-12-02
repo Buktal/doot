@@ -1,4 +1,6 @@
-// Codex work package replay: app-server protocol approvals, cancellation, structured events, and native session resume.
+//! Codex work package replay: app-server protocol approvals, cancellation, structured events,
+//! and native session resume.
+
 use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use pamu_adapter_codex::CodexAdapter;

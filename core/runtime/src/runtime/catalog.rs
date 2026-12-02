@@ -17,7 +17,7 @@ use pamu_provider_api::{
 
 use crate::{
     RuntimeError,
-    time::now_epoch_millis,
+    support::now_epoch_millis,
     workspace::{canonicalize_local_workspace, identity_key_for_stored_path},
 };
 

@@ -3,6 +3,8 @@
 
 pub mod catalog;
 
+#[cfg(test)]
+mod tests;
 pub use catalog::{ALL_DRIVERS, BUILTIN_DRIVERS, builtin_adapters};
 pub use pamu_adapter_antigravity as antigravity;
 pub use pamu_adapter_codex::{

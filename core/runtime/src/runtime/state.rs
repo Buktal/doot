@@ -25,7 +25,7 @@ use crate::{
         ThreadSnapshot, TurnQueueSummary, TurnStatus,
     },
     storage::{HistoryPagePolicy, SearchPolicy, Store, TurnCheckpoint},
-    time::now_epoch_millis,
+    support::now_epoch_millis,
     turn::live::{LiveTurnState, StreamingConfig},
 };
 

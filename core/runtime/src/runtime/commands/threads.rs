@@ -16,7 +16,7 @@ use crate::{
         TurnItemDetail,
     },
     storage::{ThreadSearchQuery, ThreadSearchResponse},
-    time::now_epoch_millis,
+    support::now_epoch_millis,
     turn::live::LiveTurnState,
     workspace::canonicalize_local_workspace,
 };

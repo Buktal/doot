@@ -9,6 +9,8 @@ mod interaction;
 mod probe;
 mod session;
 
+#[cfg(test)]
+mod tests;
 pub use home::{AuthFileFingerprint, fingerprint_auth_file, resolve_codex_auth_file_path};
 
 use std::{path::PathBuf, time::Duration};

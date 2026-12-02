@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::{
     RuntimeError,
     model::{ReconciledTurn, ToolCallStatus, TurnItem, TurnStatus},
-    time::now_epoch_millis,
+    support::now_epoch_millis,
     turn::legacy_text_item_id,
     workspace::identity_key_for_stored_path,
 };

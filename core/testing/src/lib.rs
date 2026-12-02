@@ -1,6 +1,7 @@
-// Runtime integration replay harness: drives adapters through the real AgentRuntime for
-// end-to-end acceptance of probing, thread creation, two-stage interactions, interrupts,
-// and restart recovery; protocol work packages reuse it as a dev-dependency.
+//! Runtime integration replay harness: drives adapters through the real `AgentRuntime` for
+//! end-to-end acceptance of probing, thread creation, two-stage interactions, interrupts,
+//! and restart recovery; protocol work packages reuse it as a dev-dependency.
+
 use std::{
     collections::{BTreeMap, HashMap},
     path::Path,

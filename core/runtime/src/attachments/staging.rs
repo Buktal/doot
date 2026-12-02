@@ -13,7 +13,7 @@ use pamu_provider_api::TurnAttachmentSource;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{RuntimeError, time::now_epoch_millis};
+use crate::{RuntimeError, support::now_epoch_millis};
 
 use super::{
     AttachmentManager, MAX_INLINE_THUMBNAIL_BYTES, MAX_TURN_ATTACHMENTS_TOTAL_BYTES, META_SUFFIX,

@@ -12,7 +12,7 @@ use crate::{
         PendingInteractionSummary, RuntimeExitSummary, TurnStatus,
     },
     storage::{INTERRUPTED_BY_EXIT_REASON, INTERRUPTED_UNSTARTED_BY_EXIT_REASON},
-    time::now_epoch_millis,
+    support::now_epoch_millis,
 };
 
 use super::{AgentRuntime, RUNTIME_SHUTDOWN_DEADLINE, ShutdownOutcome};

@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::{
     RuntimeError,
     model::{InteractionReply, ThreadChange, Turn, TurnStatus},
-    time::now_epoch_millis,
+    support::now_epoch_millis,
     turn::live::LiveTurnState,
     workspace_files::{
         validate_remote_workspace_references,

@@ -288,7 +288,7 @@ impl AcpFlavor for GenericLocalFlavor {
 
 /// Probes a local ACP command via a short-lived ACP v1 `initialize` handshake to verify protocol
 /// readiness, read `agentInfo.version`, and return honest negotiated capabilities.
-async fn probe_via_initialize(
+pub(crate) async fn probe_via_initialize(
     resolved: &ResolvedAcpCommand,
     baseline: ProviderCapabilities,
 ) -> Result<(String, ProviderCapabilities), CliProbeError> {
@@ -334,29 +334,5 @@ async fn probe_via_initialize(
         }
         Ok(Err(error)) => Err(CliProbeError::other(format!("ACP 握手探测失败：{error}"))),
         Err(_) => Err(CliProbeError::other("ACP 握手探测超时")),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Verifies that subprocess launch failures during generic ACP handshake probing preserve
-    /// `ProviderUnavailableKind::LaunchFailed` rather than collapsing to `Other`.
-    #[tokio::test]
-    async fn probe_via_initialize_reports_launch_failed_when_executable_cannot_spawn() {
-        let missing =
-            std::env::temp_dir().join(format!("pamu-acp-missing-probe-{}", std::process::id()));
-        let resolved = ResolvedAcpCommand {
-            executable: missing,
-            args: Vec::new(),
-            env_set: Vec::new(),
-            env_remove: Vec::new(),
-            temp_guard: None,
-        };
-        let error = probe_via_initialize(&resolved, GenericLocalFlavor.baseline_capabilities())
-            .await
-            .expect_err("missing executable must fail to launch");
-        assert_eq!(error.kind, ProviderUnavailableKind::LaunchFailed);
     }
 }

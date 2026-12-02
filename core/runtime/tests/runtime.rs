@@ -1,3 +1,6 @@
+//! Integration tests covering `AgentRuntime` thread lifecycle, streaming events,
+//! interaction replies, interruption, restart recovery, and subscription backpressure.
+
 mod common;
 
 use std::{collections::BTreeMap, path::Path, sync::Arc, time::Duration};

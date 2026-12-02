@@ -1,3 +1,5 @@
+//! Framed stdio NDJSON transport bridging `tokio::process` child streams to the ACP protocol client.
+
 use std::{
     io,
     pin::Pin,

@@ -6,6 +6,8 @@ pub(crate) mod failure;
 pub(crate) mod live;
 pub(crate) mod terminal;
 
+#[cfg(test)]
+mod tests;
 use uuid::Uuid;
 
 use crate::{

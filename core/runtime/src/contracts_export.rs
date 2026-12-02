@@ -38,6 +38,10 @@ use crate::{
         GitDiffScope, GitLocalBranch, GitOperationInProgress, GitStatusSnapshot, GitStatusSummary,
         GitUnavailableReason,
     },
+    host_contracts::updater::{
+        DesktopUpdateDownloadProgress, DesktopUpdateErrorContext, DesktopUpdateInstallOutcome,
+        DesktopUpdatePackagingKind, DesktopUpdateState, DesktopUpdateStatus,
+    },
     host_contracts::{
         ANTIGRAVITY_AUTH_EVENT, AntigravityAuthEventPayload, AntigravityLoginStartResult,
         BuiltinDriver, CURRENT_SETTINGS_VERSION, CommandFailureCode, CommandFailureEnvelope,
@@ -67,10 +71,6 @@ use crate::{
     terminal::{
         CreateTerminalInput, TerminalSessionInfo, TerminalShellInfo, TerminalShellSource,
         TerminalSnapshot, TerminalStatus, TerminalStreamEvent,
-    },
-    updater::{
-        DesktopUpdateDownloadProgress, DesktopUpdateErrorContext, DesktopUpdateInstallOutcome,
-        DesktopUpdatePackagingKind, DesktopUpdateState, DesktopUpdateStatus,
     },
     workspace_files::{
         WorkspaceDirectoriesChangedEvent, WorkspaceDirectoryEntry, WorkspaceDirectoryListing,

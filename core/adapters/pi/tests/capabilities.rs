@@ -17,7 +17,7 @@ use pamu_provider_api::{
     PermissionMode, PiInstanceConfig, ProviderAdapter, ProviderDriverConfig, ProviderSettings,
     ProviderStatus, ResolvedRuntimeContext,
 };
-use pamu_runtime_testing::{reopen_runtime, send_complete};
+use pamu_runtime_testing::{crash_scenarios, protocol_round_trip, reopen_runtime, send_complete};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -1065,4 +1065,13 @@ async fn preserves_native_session_file_across_restarts_and_fails_when_missing() 
         "missing session file must fail clearly instead of recreating an empty file"
     );
     reopened_missing.shutdown().await;
+}
+
+/// Verifies Pi RPC protocol round trip, approval extension, native session resume, and crash recovery.
+#[tokio::test]
+async fn pi_round_trips_rpc_and_resumes_the_session_file() {
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let fixture = crate_root.join("tests/fixtures/pi.js");
+    protocol_round_trip(Arc::new(PiAdapter), &fixture).await;
+    crash_scenarios(Arc::new(PiAdapter), &fixture).await;
 }

@@ -89,37 +89,3 @@ pub(crate) fn current_home_dir() -> Option<PathBuf> {
     let path = PathBuf::from(raw);
     path.is_absolute().then_some(path)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Verifies Windows and Unix fallback search directories match documented discovery precedence.
-    #[test]
-    fn builds_windows_and_unix_candidate_search_dirs() {
-        let local = PathBuf::from(if cfg!(windows) {
-            r"C:\Users\Dev\AppData\Local"
-        } else {
-            "/Users/dev/AppData/Local"
-        });
-        let home = PathBuf::from(if cfg!(windows) {
-            r"C:\Users\Dev"
-        } else {
-            "/Users/dev"
-        });
-
-        let win_dirs = candidate_search_dirs(Some(&local), Some(&home), true);
-        assert_eq!(win_dirs.len(), 3);
-        assert_eq!(win_dirs[0], local.join("agy").join("bin"));
-        assert_eq!(
-            win_dirs[1],
-            local.join("Programs").join("Antigravity").join("bin")
-        );
-        assert_eq!(win_dirs[2], home.join(".local").join("bin"));
-
-        let unix_dirs = candidate_search_dirs(Some(&local), Some(&home), false);
-        assert_eq!(unix_dirs[0], home.join(".local").join("bin"));
-        assert_eq!(unix_dirs[1], PathBuf::from("/usr/local/bin"));
-        assert_eq!(unix_dirs[2], PathBuf::from("/opt/homebrew/bin"));
-    }
-}

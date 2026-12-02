@@ -1,4 +1,6 @@
-// Claude work package replay: bidirectional round trip through the SDK bridge with restart recovery; the real-CLI case is ignored by default.
+//! Claude work package replay: bidirectional round trip through the SDK bridge with restart
+//! recovery; the real-CLI case is ignored by default.
+
 use std::{path::Path, sync::Arc, time::Duration};
 
 use pamu_adapter_claude::ClaudeAdapter;

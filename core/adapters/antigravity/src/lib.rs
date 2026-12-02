@@ -13,6 +13,8 @@ pub mod env;
 pub mod profile;
 pub mod version_cache;
 
+#[cfg(test)]
+mod tests;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use pamu_adapter_support::process::{self, CliProbeError};

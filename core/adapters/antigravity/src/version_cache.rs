@@ -134,37 +134,3 @@ pub fn invalidate_version_cache(data_dir: &Path, exe_path: Option<&Path>) -> Res
     }
     write_json_atomic(&path, &Value::Object(root))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Verifies disk version cache hits on matching fingerprint, misses on size/mtime change, and supports invalidation.
-    #[test]
-    fn caches_invalidates_and_evicts_by_fingerprint() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_dir = dir.path().join("data");
-        let exe = dir.path().join("agy.exe");
-        fs::write(&exe, b"binary-v1").unwrap();
-
-        assert_eq!(lookup_cached_version(&data_dir, &exe), None);
-        store_cached_version(&data_dir, &exe, "1.5.0").unwrap();
-        assert_eq!(
-            lookup_cached_version(&data_dir, &exe).as_deref(),
-            Some("1.5.0")
-        );
-
-        // Mutating file size invalidates the fingerprint match immediately.
-        fs::write(&exe, b"binary-v2-longer").unwrap();
-        assert_eq!(lookup_cached_version(&data_dir, &exe), None);
-
-        store_cached_version(&data_dir, &exe, "1.6.0").unwrap();
-        assert_eq!(
-            lookup_cached_version(&data_dir, &exe).as_deref(),
-            Some("1.6.0")
-        );
-
-        invalidate_version_cache(&data_dir, Some(&exe)).unwrap();
-        assert_eq!(lookup_cached_version(&data_dir, &exe), None);
-    }
-}

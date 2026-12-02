@@ -1,3 +1,5 @@
+//! Codex app-server interactive approval and question mapping to Pamu `Interaction` replies.
+
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};

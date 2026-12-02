@@ -1,5 +1,5 @@
 //! Roadmap Step 15 four-class capacity and boundary acceptance regression matrix (#60).
-//! Complements `step15_terminal_acceptance.rs` by covering:
+//! Complements `terminal_pty_acceptance.rs` by covering:
 //! 1. Concurrency caps (exact 4/workspace, exact 8/global, over-limit 5 & 9 without evicting
 //!    existing sessions, exited-vs-active global slot semantics, and full slot/label recovery).
 //! 2. Exact 10,000-line and exact 4 MiB scrollback limits + +1 line / +1 byte eviction landing

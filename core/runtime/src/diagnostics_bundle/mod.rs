@@ -15,7 +15,7 @@ use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter, write::SimpleFileO
 
 use crate::{
     redaction::{REDACTED_MARKER, is_sensitive_key},
-    time::format_utc_compact_timestamp,
+    support::format_utc_compact_timestamp,
     turn::terminal::truncate_utf8_head,
 };
 
