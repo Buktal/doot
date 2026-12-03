@@ -262,7 +262,7 @@ pub(super) fn rollback_paths_to_commit(
         }
     }
 
-    let restore_paths: Vec<String> = to_restore.iter().map(|(p, _)| p.clone()).collect();
+    let restore_paths = filter_divergent_restore_paths(cli, repo_root, &to_restore, timeout)?;
     run_git_restore_worktree(cli, repo_root, target_commit, &restore_paths, timeout)?;
     for rel_path in &to_delete {
         safe_delete_worktree_file(repo_root, execution_root, rel_path)?;
@@ -274,6 +274,39 @@ pub(super) fn rollback_paths_to_commit(
         vec![(target_commit.to_string(), to_restore)]
     };
     verify_restored_worktree(cli, repo_root, &groups, &to_delete, timeout)
+}
+
+/// Filters `to_restore` down to paths whose live worktree content differs from `TreeEntry`,
+/// avoiding unnecessary overwrites of already-matching (and potentially read-locked) files during rollback.
+fn filter_divergent_restore_paths(
+    cli: &GitCli,
+    repo_root: &Path,
+    to_restore: &[(String, TreeEntry)],
+    timeout: Duration,
+) -> Result<Vec<String>, RuntimeError> {
+    let mut regular_paths = Vec::new();
+    for (rel_path, expected) in to_restore {
+        if expected.mode == "120000" {
+            continue;
+        }
+        let abs = repo_root.join(rel_path);
+        if let Ok(meta) = fs::symlink_metadata(&abs)
+            && !is_symlink_or_reparse_point(&meta)
+            && meta.is_file()
+        {
+            regular_paths.push(rel_path.clone());
+        }
+    }
+    let actual_hashes = hash_worktree_files_batch(cli, repo_root, &regular_paths, timeout)?;
+    let mut divergent = Vec::new();
+    for (rel_path, expected) in to_restore {
+        let already_matches = expected.mode != "120000"
+            && actual_hashes.get(rel_path).map(String::as_str) == Some(expected.blob_oid.as_str());
+        if !already_matches {
+            divergent.push(rel_path.clone());
+        }
+    }
+    Ok(divergent)
 }
 
 /// Safely deletes one newly created worktree file without ever traversing or following symlinks

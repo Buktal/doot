@@ -454,12 +454,18 @@ impl CheckpointService {
                 .iter()
                 .map(|f| normalize_rel_path(&f.path))
                 .collect();
-            let touched_any = cp_paths.iter().any(|p| selected_set.contains(p.as_str()));
+            let touched_any = cp_paths.iter().any(|p| selected_set.contains(p.as_str()))
+                || plan.entries.iter().any(|e| {
+                    e.source_turn_id == cp.turn_id && selected_set.contains(e.path.as_str())
+                });
             if !touched_any && cp.turn_id != request.turn_id {
                 continue;
             }
-            let all_covered = (cp.total_files as usize) <= cp_paths.len()
-                && cp_paths.iter().all(|p| selected_set.contains(p.as_str()));
+            // When `skipped_logical_paths` is empty, every path in `plan.entries` (including
+            // paths beyond the 500-item persisted summary cap) was restored.
+            let all_covered = ops.skipped_logical_paths.is_empty()
+                || ((cp.total_files as usize) <= cp_paths.len()
+                    && cp_paths.iter().all(|p| selected_set.contains(p.as_str())));
             let next_status = if all_covered && ops.skipped_logical_paths.is_empty() {
                 CheckpointStatus::Restored
             } else {
