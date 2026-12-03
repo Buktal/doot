@@ -18,7 +18,6 @@ import { ExitConfirmDialogBody } from "@/features/shell/lifecycle/ExitConfirmDia
 import { UpdateStatusDialogBody } from "@/features/updater/UpdateStatusDialog";
 import {
   createInitialUpdateState,
-  resetUpdaterStoreForTesting,
   useUpdaterStore,
 } from "@/features/updater/updaterStore";
 import i18n from "@/i18n";
@@ -26,6 +25,7 @@ import {
   installTestTransports,
   resetTestTransports,
 } from "../../support/transportHarness";
+import { resetUpdaterStoreForTesting } from "../updater/resetUpdaterStore";
 
 // Builds one deterministic in-flight checkpoint restore summary for exit/update barrier tests.
 function makeRestoreSummary(

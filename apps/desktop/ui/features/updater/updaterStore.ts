@@ -111,6 +111,27 @@ export function createInitialUpdateState(): DesktopUpdateState {
   };
 }
 
+// Builds a fail-safe local confirmation outcome when host unsaved sync fails while dirty buffers exist.
+function buildLocalUnsavedInstallOutcome(
+  localUnsaved: RuntimeExitSummary["unsavedFiles"],
+): Extract<DesktopUpdateInstallOutcome, { kind: "needs_confirmation" }> {
+  return {
+    kind: "needs_confirmation",
+    activeTurns: 0,
+    pendingApprovals: 0,
+    unsavedFiles: localUnsaved.length,
+    summary: {
+      shuttingDown: false,
+      activeTurns: [],
+      pendingInteractions: [],
+      unsavedFiles: localUnsaved,
+      activeWorktreeCreations: [],
+      activeCheckpointRestores: [],
+      activeGitDeliveries: [],
+    },
+  };
+}
+
 // Zustand store owning host-synced desktop updater state, dialog visibility, and install confirmation handoff.
 export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
   hydrated: false,
@@ -235,22 +256,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
         } catch {
           // Fail safe: if host sync fails while dirty buffers exist, intercept locally instead of risking restart.
           if (localUnsaved.length > 0) {
-            const summary: RuntimeExitSummary = {
-              shuttingDown: false,
-              activeTurns: [],
-              pendingInteractions: [],
-              unsavedFiles: localUnsaved,
-              activeWorktreeCreations: [],
-              activeCheckpointRestores: [],
-              activeGitDeliveries: [],
-            };
-            const localOutcome: DesktopUpdateInstallOutcome = {
-              kind: "needs_confirmation",
-              activeTurns: 0,
-              pendingApprovals: 0,
-              unsavedFiles: localUnsaved.length,
-              summary,
-            };
+            const localOutcome = buildLocalUnsavedInstallOutcome(localUnsaved);
             set({
               actionPending: false,
               dialogOpen: true,
@@ -258,7 +264,7 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
                 activeTurns: 0,
                 pendingApprovals: 0,
                 unsavedFiles: localUnsaved.length,
-                summary,
+                summary: localOutcome.summary,
               },
             });
             return localOutcome;
@@ -420,15 +426,3 @@ export const useUpdaterStore = create<UpdaterStoreState>((set, get) => ({
       };
     }),
 }));
-
-// Resets updater store singleton state between unit tests.
-export function resetUpdaterStoreForTesting(): void {
-  useUpdaterStore.setState({
-    hydrated: false,
-    state: createInitialUpdateState(),
-    dialogOpen: false,
-    actionPending: false,
-    savingUnsaved: false,
-    pendingInstallConfirmation: null,
-  });
-}

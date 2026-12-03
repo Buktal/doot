@@ -48,10 +48,7 @@ import {
 import { resolveCodeViewThemeName } from "@/components/code-view/codeViewModel";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useLifecycleStore } from "@/features/shell/lifecycle/lifecycleStore";
-import {
-  resetUpdaterStoreForTesting,
-  useUpdaterStore,
-} from "@/features/updater/updaterStore";
+import { useUpdaterStore } from "@/features/updater/updaterStore";
 import { createPamuCodeMirrorTheme } from "@/features/workspace-pane/file-editor/codeMirrorTheme";
 import {
   handleCodeEditorKeydown,
@@ -82,6 +79,7 @@ import {
   installTestTransports,
   resetTestTransports,
 } from "../../support/transportHarness";
+import { resetUpdaterStoreForTesting } from "../updater/resetUpdaterStore";
 
 // Shim Vite's `?worker` query import so Bun SSR tests can mount the real `<CodeView>` pipeline.
 mock.module("@pierre/diffs/worker/worker.js?worker", () => ({

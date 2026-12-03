@@ -14,10 +14,7 @@ import {
   subscribeSettingsLanguageSync,
 } from "@/features/shell/lifecycle/shellRuntime";
 import { useTerminalStore } from "@/features/terminal/terminalStore";
-import {
-  resetUpdaterStoreForTesting,
-  useUpdaterStore,
-} from "@/features/updater/updaterStore";
+import { useUpdaterStore } from "@/features/updater/updaterStore";
 import { useUnsavedGuardStore } from "@/features/workspace-pane/unsaved-guard/unsavedGuardStore";
 import i18n, { extractErrorMessage } from "@/i18n";
 import { createShortcutRegistry } from "@/lib/shortcuts";
@@ -36,6 +33,7 @@ import {
   installTestTransports,
   resetTestTransports,
 } from "../../support/transportHarness";
+import { resetUpdaterStoreForTesting } from "../updater/resetUpdaterStore";
 
 // Builds a minimal KeyboardEvent-like object tracking `preventDefault()` calls.
 function keyEvent(

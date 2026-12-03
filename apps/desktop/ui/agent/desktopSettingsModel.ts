@@ -12,58 +12,54 @@ import {
   type ProviderInstanceConfig,
 } from "@pamu/contracts";
 
+// Constructs a default built-in provider instance record with shared base defaults.
+function makeBuiltinInstance(
+  id: string,
+  driver: ProviderInstanceConfig["driver"],
+  displayName: string,
+  accentColor: ProviderInstanceConfig["accentColor"],
+  config: ProviderDriverConfig,
+): ProviderInstanceConfig {
+  return {
+    id,
+    driver,
+    displayName,
+    accentColor,
+    enabled: true,
+    builtinDefault: true,
+    environment: [],
+    config,
+    lastPermissionMode: null,
+    lastModelId: null,
+    lastReasoningEffort: null,
+  };
+}
+
 // Builds the 5 default built-in provider instances mirroring core/provider-api::default_builtin_instances (never seeds `acp`).
 export function createDefaultBuiltinInstances(): Record<
   string,
   ProviderInstanceConfig
 > {
   return {
-    claude: {
-      id: "claude",
+    claude: makeBuiltinInstance("claude", "claude", "Claude Code", "orange", {
       driver: "claude",
-      displayName: "Claude Code",
-      accentColor: "orange",
-      enabled: true,
-      builtinDefault: true,
-      environment: [],
-      config: {
-        driver: "claude",
-        binaryPath: null,
-        homePath: null,
-        customModels: [],
-      },
-      lastPermissionMode: null,
-      lastModelId: null,
-      lastReasoningEffort: null,
-    },
-    codex: {
-      id: "codex",
+      binaryPath: null,
+      homePath: null,
+      customModels: [],
+    }),
+    codex: makeBuiltinInstance("codex", "codex", "Codex", "emerald", {
       driver: "codex",
-      displayName: "Codex",
-      accentColor: "emerald",
-      enabled: true,
-      builtinDefault: true,
-      environment: [],
-      config: {
-        driver: "codex",
-        binaryPath: null,
-        homePath: null,
-        shadowHomePath: null,
-        customModels: [],
-      },
-      lastPermissionMode: null,
-      lastModelId: null,
-      lastReasoningEffort: null,
-    },
-    antigravity: {
-      id: "antigravity",
-      driver: "antigravity",
-      displayName: "Google Antigravity",
-      accentColor: "blue",
-      enabled: true,
-      builtinDefault: true,
-      environment: [],
-      config: {
+      binaryPath: null,
+      homePath: null,
+      shadowHomePath: null,
+      customModels: [],
+    }),
+    antigravity: makeBuiltinInstance(
+      "antigravity",
+      "antigravity",
+      "Google Antigravity",
+      "blue",
+      {
         driver: "antigravity",
         binaryPath: null,
         authMethod: "oauth-personal",
@@ -72,47 +68,26 @@ export function createDefaultBuiltinInstances(): Record<
         gcpLocation: null,
         customModels: [],
       },
-      lastPermissionMode: null,
-      lastModelId: null,
-      lastReasoningEffort: null,
-    },
-    opencode: {
-      id: "opencode",
-      driver: "opencode",
-      displayName: "OpenCode",
-      accentColor: "violet",
-      enabled: true,
-      builtinDefault: true,
-      environment: [],
-      config: {
+    ),
+    opencode: makeBuiltinInstance(
+      "opencode",
+      "opencode",
+      "OpenCode",
+      "violet",
+      {
         driver: "opencode",
         binaryPath: null,
         serverUrl: null,
         serverPasswordSecretRef: null,
         customModels: [],
       },
-      lastPermissionMode: null,
-      lastModelId: null,
-      lastReasoningEffort: null,
-    },
-    pi: {
-      id: "pi",
+    ),
+    pi: makeBuiltinInstance("pi", "pi", "Pi", "cyan", {
       driver: "pi",
-      displayName: "Pi",
-      accentColor: "cyan",
-      enabled: true,
-      builtinDefault: true,
-      environment: [],
-      config: {
-        driver: "pi",
-        binaryPath: null,
-        launchArgs: null,
-        customModels: [],
-      },
-      lastPermissionMode: null,
-      lastModelId: null,
-      lastReasoningEffort: null,
-    },
+      binaryPath: null,
+      launchArgs: null,
+      customModels: [],
+    }),
   };
 }
 
@@ -168,6 +143,46 @@ function normalizeWorktreeRootKey(path: string): string {
   return path.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 }
 
+// Applies a worktreesDirectory patch while maintaining bounded deduplicated history of prior directories.
+function patchWorktreesDirectory(
+  currentDir: string | null,
+  currentHistory: readonly string[],
+  patchedDir: string | null | undefined,
+): {
+  worktreesDirectory: string | null;
+  previousWorktreesDirectories: string[];
+} {
+  let previousWorktreesDirectories = [...currentHistory];
+  if (patchedDir === undefined) {
+    return { worktreesDirectory: currentDir, previousWorktreesDirectories };
+  }
+  const nextDir = patchedDir !== null ? normalizePathInput(patchedDir) : null;
+  const changed =
+    currentDir !== null && nextDir !== null
+      ? normalizeWorktreeRootKey(currentDir) !==
+        normalizeWorktreeRootKey(nextDir)
+      : currentDir !== nextDir;
+  if (changed && currentDir !== null) {
+    const prevKey = normalizeWorktreeRootKey(currentDir);
+    previousWorktreesDirectories = previousWorktreesDirectories.filter(
+      (entry) => normalizeWorktreeRootKey(entry) !== prevKey,
+    );
+    previousWorktreesDirectories.push(currentDir);
+  }
+  if (nextDir !== null) {
+    const nextKey = normalizeWorktreeRootKey(nextDir);
+    previousWorktreesDirectories = previousWorktreesDirectories.filter(
+      (entry) => normalizeWorktreeRootKey(entry) !== nextKey,
+    );
+  }
+  if (previousWorktreesDirectories.length > MAX_PREVIOUS_WORKTREE_DIRS) {
+    previousWorktreesDirectories = previousWorktreesDirectories.slice(
+      previousWorktreesDirectories.length - MAX_PREVIOUS_WORKTREE_DIRS,
+    );
+  }
+  return { worktreesDirectory: nextDir, previousWorktreesDirectories };
+}
+
 // Applies a DesktopSettingsPatch consistently with apps/desktop/src-tauri/src/commands/shell.rs for optimistic UI updates.
 export function applySettingsPatch(
   current: DesktopSettings,
@@ -216,39 +231,12 @@ export function applySettingsPatch(
       };
     }
   }
-  let worktreesDirectory = current.worktreesDirectory;
-  let previousWorktreesDirectories = [...current.previousWorktreesDirectories];
-  if (patch.worktreesDirectory !== undefined) {
-    const nextDir =
-      patch.worktreesDirectory !== null
-        ? normalizePathInput(patch.worktreesDirectory)
-        : null;
-    const prevDir = current.worktreesDirectory;
-    const changed =
-      prevDir !== null && nextDir !== null
-        ? normalizeWorktreeRootKey(prevDir) !==
-          normalizeWorktreeRootKey(nextDir)
-        : prevDir !== nextDir;
-    if (changed && prevDir !== null) {
-      const prevKey = normalizeWorktreeRootKey(prevDir);
-      previousWorktreesDirectories = previousWorktreesDirectories.filter(
-        (entry) => normalizeWorktreeRootKey(entry) !== prevKey,
-      );
-      previousWorktreesDirectories.push(prevDir);
-    }
-    if (nextDir !== null) {
-      const nextKey = normalizeWorktreeRootKey(nextDir);
-      previousWorktreesDirectories = previousWorktreesDirectories.filter(
-        (entry) => normalizeWorktreeRootKey(entry) !== nextKey,
-      );
-    }
-    if (previousWorktreesDirectories.length > MAX_PREVIOUS_WORKTREE_DIRS) {
-      previousWorktreesDirectories = previousWorktreesDirectories.slice(
-        previousWorktreesDirectories.length - MAX_PREVIOUS_WORKTREE_DIRS,
-      );
-    }
-    worktreesDirectory = nextDir;
-  }
+  const { worktreesDirectory, previousWorktreesDirectories } =
+    patchWorktreesDirectory(
+      current.worktreesDirectory,
+      current.previousWorktreesDirectories,
+      patch.worktreesDirectory,
+    );
   return {
     ...current,
     theme: patch.theme ?? current.theme,

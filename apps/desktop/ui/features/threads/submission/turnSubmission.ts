@@ -253,6 +253,18 @@ async function validateSubmissionReferences(
   return { ok: true, references: validation.references };
 }
 
+// Runs optional post-send refresh without letting refresh failures misreport an already-dispatched turn.
+async function runPostSendRefresh(
+  onAfterSuccess: SubmitComposerTurnParams["onAfterSuccess"],
+  threadId: string,
+): Promise<void> {
+  try {
+    await onAfterSuccess?.(threadId);
+  } catch {
+    // Non-fatal post-send refresh error; turn dispatch already succeeded.
+  }
+}
+
 // Executes the unified composer submission pipeline shared by HomeView first-turn and ThreadView sends.
 export async function submitComposerTurn(
   params: SubmitComposerTurnParams,
@@ -331,12 +343,7 @@ export async function submitComposerTurn(
     });
 
     if (sent) {
-      // Isolate post-send refresh so failures never misreport an already-dispatched turn as failed.
-      try {
-        await params.onAfterSuccess?.(threadId);
-      } catch {
-        // Non-fatal post-send refresh error; turn dispatch already succeeded.
-      }
+      await runPostSendRefresh(params.onAfterSuccess, threadId);
       return { status: "sent", threadId };
     }
     return {

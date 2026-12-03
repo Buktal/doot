@@ -712,6 +712,21 @@ async fn creation_branch_naming_merge_base_monorepo_non_git_and_external_rejecti
     services.runtime.shutdown().await;
 }
 
+/// Recursively copies a template Git repository directory to create independent sibling workspaces fast.
+fn copy_dir_recursive(src: &Path, dst: &Path) {
+    fs::create_dir_all(dst).unwrap();
+    for entry in fs::read_dir(src).unwrap() {
+        let entry = entry.unwrap();
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir_recursive(&src_path, &dst_path);
+        } else {
+            fs::copy(&src_path, &dst_path).unwrap();
+        }
+    }
+}
+
 /// Verifies ADR 0011 production capacity upper bounds: 16/17 per-workspace and 64/65 global
 /// rejection without evicting any existing managed worktree.
 #[tokio::test]
@@ -734,11 +749,21 @@ async fn enforces_per_workspace_16_and_global_64_limits_without_eviction() {
             managed_root.clone()
         ])));
 
-    // Register 5 independent Git workspaces (4 * 16 = 64 + 1 workspace to hit 65 global).
-    let mut workspaces = Vec::new();
-    for idx in 0..5 {
+    // Register 5 independent Git workspaces (4 * 16 = 64 + 1 workspace to hit 65 global),
+    // cloning the initial repo directory on disk to avoid 4 redundant `git init` + `commit` cycles.
+    let template_repo = dir.path().join("repo-0");
+    init_git_repo(&template_repo);
+    let mut workspaces = Vec::with_capacity(5);
+    workspaces.push(
+        services
+            .runtime
+            .register_workspace(template_repo.clone())
+            .await
+            .unwrap(),
+    );
+    for idx in 1..5 {
         let repo = dir.path().join(format!("repo-{idx}"));
-        init_git_repo(&repo);
+        copy_dir_recursive(&template_repo, &repo);
         let ws = services.runtime.register_workspace(repo).await.unwrap();
         workspaces.push(ws);
     }
@@ -774,20 +799,33 @@ async fn enforces_per_workspace_16_and_global_64_limits_without_eviction() {
     assert_eq!(listed_ws0.workspace_count, 16);
     assert_eq!(listed_ws0.worktrees.len(), 16);
 
-    // Fill workspaces 1..=3 to 16 each (reaching 64 globally).
-    for ws in &workspaces[1..4] {
-        for _ in 0..MAX_MANAGED_WORKTREES_PER_WORKSPACE {
-            services
-                .worktrees
-                .create(CreateManagedWorktreeRequest {
-                    workspace_id: ws.id,
-                    operation_id: None,
-                    start_ref: None,
-                    branch_name: None,
-                })
-                .await
-                .unwrap();
+    // Fill 15 worktrees per workspace in parallel across independent workspaces 1..=3 (reaching 61
+    // globally with 3 slots of headroom so concurrent in-flight admission never double-counts 64),
+    // then create the final 3 slots (62..=64) sequentially.
+    let fill_workspace = |ws_id: Uuid, count: usize| {
+        let worktrees = services.worktrees.clone();
+        async move {
+            for _ in 0..count {
+                worktrees
+                    .create(CreateManagedWorktreeRequest {
+                        workspace_id: ws_id,
+                        operation_id: None,
+                        start_ref: None,
+                        branch_name: None,
+                    })
+                    .await
+                    .unwrap();
+            }
         }
+    };
+    let parallel_batch = MAX_MANAGED_WORKTREES_PER_WORKSPACE - 1;
+    tokio::join!(
+        fill_workspace(workspaces[1].id, parallel_batch),
+        fill_workspace(workspaces[2].id, parallel_batch),
+        fill_workspace(workspaces[3].id, parallel_batch),
+    );
+    for ws in &workspaces[1..4] {
+        fill_workspace(ws.id, 1).await;
     }
 
     // 65th managed worktree in workspace 4 (which currently has 0) must fail with GlobalLimitReached.

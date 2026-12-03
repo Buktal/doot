@@ -11,6 +11,13 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import {
+  inspectTsCodeRules,
+  MAX_FN_LINES,
+  MAX_UI_INDEX_FN_LINES,
+} from "./structure-code-rules.mjs";
+
+export { MAX_FN_LINES, MAX_UI_INDEX_FN_LINES };
 export const MAX_PROD_FILE_LINES = 800;
 export const MAX_DIR_PROD_FILES = 15;
 export const SCAN_ROOTS = [
@@ -301,12 +308,13 @@ export function checkProviderApiManifest(manifestContent, relPath) {
   return violations;
 }
 
-// Checks a single production source file against test-isolation, size, and UI layering rules.
+// Checks a single production source file against test-isolation, size, UI layering, and AST code rules.
 function inspectProductionFile(
   fullPath,
   relPath,
   relDir,
   fileName,
+  hasSiblingProdFiles,
   violations,
 ) {
   const content = fs.readFileSync(fullPath, "utf8");
@@ -327,6 +335,11 @@ function inspectProductionFile(
   }
   if (!isRust) {
     checkUiLayerImports(relPath, content, violations);
+    if (!fileName.endsWith(".css")) {
+      violations.push(
+        ...inspectTsCodeRules(relPath, fileName, content, hasSiblingProdFiles),
+      );
+    }
   }
 }
 
@@ -336,7 +349,7 @@ function scanDirectory(rootDir, currentDir, violations, stats) {
   const entries = fs.readdirSync(currentDir, { withFileTypes: true });
   stats.scannedDirs += 1;
 
-  let directProdFileCount = 0;
+  const prodFiles = [];
   for (const entry of entries) {
     const fullPath = path.join(currentDir, entry.name);
     const relPath = toPosixRel(rootDir, fullPath);
@@ -376,14 +389,25 @@ function scanDirectory(rootDir, currentDir, violations, stats) {
     }
     if (!isProductionSourceFile(entry.name)) continue;
 
-    directProdFileCount += 1;
-    stats.scannedFiles += 1;
-    inspectProductionFile(fullPath, relPath, relDir, entry.name, violations);
+    prodFiles.push({ fullPath, relPath, fileName: entry.name });
   }
 
-  if (directProdFileCount > MAX_DIR_PROD_FILES) {
+  const hasSiblingProdFiles = prodFiles.length > 1;
+  for (const file of prodFiles) {
+    stats.scannedFiles += 1;
+    inspectProductionFile(
+      file.fullPath,
+      file.relPath,
+      relDir,
+      file.fileName,
+      hasSiblingProdFiles,
+      violations,
+    );
+  }
+
+  if (prodFiles.length > MAX_DIR_PROD_FILES) {
     violations.push(
-      `${relDir} [max-dir-files] ${directProdFileCount} direct production files exceeds hard cap of ${MAX_DIR_PROD_FILES}`,
+      `${relDir} [max-dir-files] ${prodFiles.length} direct production files exceeds hard cap of ${MAX_DIR_PROD_FILES}`,
     );
   }
 }

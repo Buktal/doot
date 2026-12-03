@@ -12,7 +12,9 @@ import {
   checkProviderApiManifest,
   countProductionLines,
   MAX_DIR_PROD_FILES,
+  MAX_FN_LINES,
   MAX_PROD_FILE_LINES,
+  MAX_UI_INDEX_FN_LINES,
   validateStructure,
 } from "../check-structure.mjs";
 
@@ -448,5 +450,92 @@ describe("check-structure.mjs", () => {
     expect(result.violations[2]).toContain("pamu-adapters");
     expect(result.violations[3]).toContain("pamu");
     expect(result.violations[4]).toContain("pamu-runtime-testing");
+  });
+
+  test("enforces max 100-line cap on non-component TS/JS functions while exempting React components, hooks, and store factories", () => {
+    const passRoot = makeTempDir("pamu-struct-fn-pass-");
+    const exactBody = Array.from(
+      { length: MAX_FN_LINES - 2 },
+      (_, i) => `  const v${i} = ${i};`,
+    ).join("\n");
+    writeFixture(
+      passRoot,
+      "apps/desktop/ui/features/demo/helpers.ts",
+      `export function exactLimit(): void {\n${exactBody}\n}\n`,
+    );
+    const componentBody = Array.from(
+      { length: MAX_FN_LINES + 20 },
+      (_, i) => `  const v${i} = ${i};`,
+    ).join("\n");
+    writeFixture(
+      passRoot,
+      "apps/desktop/ui/features/demo/DemoView.tsx",
+      `export function DemoView() {\n${componentBody}\n  return null;\n}\n`,
+    );
+    writeFixture(
+      passRoot,
+      "apps/desktop/ui/features/demo/demoStore.ts",
+      `export function createDemoStore() {\n${componentBody}\n  return {};\n}\n`,
+    );
+    expect(validateStructure(passRoot).ok).toBe(true);
+
+    const failRoot = makeTempDir("pamu-struct-fn-fail-");
+    const overBody = Array.from(
+      { length: MAX_FN_LINES - 1 },
+      (_, i) => `  const v${i} = ${i};`,
+    ).join("\n");
+    writeFixture(
+      failRoot,
+      "apps/desktop/ui/features/demo/over.ts",
+      `export function overLimit(): void {\n${overBody}\n}\n`,
+    );
+    const failResult = validateStructure(failRoot);
+    expect(failResult.ok).toBe(false);
+    expect(failResult.violations).toHaveLength(1);
+    expect(failResult.violations[0]).toContain("[max-fn-lines]");
+    expect(failResult.violations[0]).toContain("overLimit");
+  });
+
+  test("enforces assembly-only multi-file UI index barrels and bans test-only hook identifiers in production", () => {
+    const root = makeTempDir("pamu-struct-assembly-hook-");
+    writeFixture(
+      root,
+      "apps/desktop/ui/features/demo/sibling.ts",
+      "export const ok = true;\n",
+    );
+    const longIndexFn = Array.from(
+      { length: MAX_UI_INDEX_FN_LINES },
+      (_, i) => `  const x${i} = ${i};`,
+    ).join("\n");
+    writeFixture(
+      root,
+      "apps/desktop/ui/features/demo/index.ts",
+      [
+        'export { ok } from "./sibling";',
+        "export class BadClass {}",
+        `export function tooBigInIndex() {\n${longIndexFn}\n}`,
+        "",
+      ].join("\n"),
+    );
+    writeFixture(
+      root,
+      "apps/desktop/ui/features/demo/leaky.ts",
+      "export function resetStateForTesting(): void {}\n",
+    );
+
+    const result = validateStructure(root);
+    expect(result.ok).toBe(false);
+    expect(
+      result.violations.some((v) => v.includes("[assembly-only-entry]")),
+    ).toBe(true);
+    expect(result.violations.some((v) => v.includes("tooBigInIndex"))).toBe(
+      true,
+    );
+    expect(
+      result.violations.some(
+        (v) =>
+          v.includes("[no-test-hook]") && v.includes("resetStateForTesting"),
+      ),
+    ).toBe(true);
   });
 });

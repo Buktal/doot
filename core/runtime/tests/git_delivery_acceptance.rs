@@ -1509,6 +1509,69 @@ async fn interrupted_push_cancellation_and_timeout() {
     );
 }
 
+/// Recursively copies a template Git repository directory to create independent sibling workspaces fast.
+fn copy_dir_recursive(src: &Path, dst: &Path) {
+    fs::create_dir_all(dst).unwrap();
+    for entry in fs::read_dir(src).unwrap() {
+        let entry = entry.unwrap();
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir_recursive(&src_path, &dst_path);
+        } else {
+            fs::copy(&src_path, &dst_path).unwrap();
+        }
+    }
+}
+
+/// Appends `count` real commits onto `branch` in a single `git fast-import` process and syncs the worktree.
+fn fast_import_commits(repo: &Path, branch: &str, count: usize) {
+    let mut script = String::new();
+    for i in 1..=count {
+        let content = format!("commit {i}\n");
+        let msg = format!("chore: commit #{i}");
+        script.push_str(&format!(
+            "commit refs/heads/{branch}\n\
+             committer Pamu Acceptance <acceptance@pamu.local> {} +0000\n\
+             data {}\n{msg}\n",
+            1_700_000_000 + i,
+            msg.len(),
+        ));
+        if i == 1 {
+            script.push_str(&format!("from refs/heads/{branch}^0\n"));
+        }
+        script.push_str(&format!(
+            "M 100644 inline counter.txt\ndata {}\n{content}\n",
+            content.len(),
+        ));
+    }
+    let mut child = Command::new("git")
+        .current_dir(repo)
+        .args(["fast-import", "--quiet"])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn git fast-import");
+    {
+        use std::io::Write;
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(script.as_bytes())
+            .unwrap();
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "git fast-import failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    run_git(repo, &["reset", "--hard", "HEAD"]);
+}
+
 /// 4. Outgoing commit preview ceiling: 50 commits (`commits_truncated == false`) vs 51 commits
 ///    (`commits_truncated == true`, `commits.len() == 50`, `ahead_count == 51`).
 #[tokio::test]
@@ -1517,11 +1580,7 @@ async fn push_preview_commit_ceiling_50_and_51() {
     let (_bare, work) = init_repo_with_bare_remote(dir.path(), None);
     run_git(&work, &["checkout", "-b", "feat/commit-cap"]);
 
-    for i in 1..=GIT_PUSH_PREVIEW_MAX_COMMITS {
-        fs::write(work.join("counter.txt"), format!("commit {i}\n")).unwrap();
-        run_git(&work, &["add", "counter.txt"]);
-        run_git(&work, &["commit", "-m", &format!("chore: commit #{i}")]);
-    }
+    fast_import_commits(&work, "feat/commit-cap", GIT_PUSH_PREVIEW_MAX_COMMITS);
 
     let services = RuntimeServices::open(
         &dir.path().join("agent.sqlite3"),
@@ -1812,8 +1871,9 @@ async fn pr_cache_128_129_lru_eviction_and_failure_backoff() {
         );
     }
 
-    // Populate exact 128 entries (`feat/cache-001` .. `feat/cache-128`).
-    for i in 1..=PR_CACHE_MAX_ENTRIES {
+    // Seed entries #1 and #2 sequentially first so they are deterministically the two oldest cache
+    // entries (`#1` oldest, `#2` second-oldest) regardless of parallel scheduling for `#3..=#128`.
+    for i in 1..=2 {
         let branch = format!("feat/cache-{i:03}");
         fs::write(&git_head_file, format!("ref: refs/heads/{branch}\n")).unwrap();
         let res = pr_service
@@ -1827,6 +1887,47 @@ async fn pr_cache_128_129_lru_eviction_and_failure_backoff() {
             .unwrap();
         assert!(res.available);
         assert!(!res.from_cache);
+    }
+
+    // Populate remaining entries `#3..=#128` concurrently across 8 independent copies of the repo
+    // sharing the same GitHub remote URL so `git status` spawns execute in parallel.
+    const CACHE_WORKERS: usize = 8;
+    let mut worker_workspaces = Vec::with_capacity(CACHE_WORKERS);
+    for worker_idx in 0..CACHE_WORKERS {
+        let worker_repo = dir.path().join(format!("work-cache-{worker_idx}"));
+        copy_dir_recursive(&work, &worker_repo);
+        let worker_ws = services
+            .runtime
+            .register_workspace(worker_repo.clone())
+            .await
+            .unwrap();
+        worker_workspaces.push((worker_ws.id, worker_repo.join(".git").join("HEAD")));
+    }
+
+    let mut join_set = tokio::task::JoinSet::new();
+    for (worker_idx, (worker_ws_id, worker_head_file)) in worker_workspaces.into_iter().enumerate()
+    {
+        let pr_service = pr_service.clone();
+        join_set.spawn(async move {
+            for i in (3 + worker_idx..=PR_CACHE_MAX_ENTRIES).step_by(CACHE_WORKERS) {
+                let branch = format!("feat/cache-{i:03}");
+                fs::write(&worker_head_file, format!("ref: refs/heads/{branch}\n")).unwrap();
+                let res = pr_service
+                    .get_branch_pull_request(BranchPullRequestStatusRequest {
+                        workspace_id: worker_ws_id,
+                        worktree_path: None,
+                        thread_id: None,
+                        force_refresh: false,
+                    })
+                    .await
+                    .unwrap();
+                assert!(res.available);
+                assert!(!res.from_cache);
+            }
+        });
+    }
+    while let Some(joined) = join_set.join_next().await {
+        joined.unwrap();
     }
     assert_eq!(
         provider.find_branch_calls.load(Ordering::SeqCst),

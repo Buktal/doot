@@ -202,11 +202,9 @@ fn capture_once(
     rebuild_index: bool,
     deadline: Instant,
 ) -> Result<CapturedSnapshot, CaptureAttemptError> {
-    let head_oid = resolve_head_commit(runner, &request.cwd, remaining_budget(deadline)?)
-        .map_err(CaptureAttemptError::Fatal)?;
-    let head_mark = head_oid.as_deref().and_then(|head| {
-        read_head_mark(runner, &request.cwd, head, remaining_budget(deadline).ok()?)
-    });
+    let (head_oid, head_mark) =
+        resolve_head_and_mark(runner, &request.cwd, remaining_budget(deadline)?)
+            .map_err(CaptureAttemptError::Fatal)?;
     let scratch = CaptureScratchSpace::prepare(repo)?;
     let commit_env = scratch.commit_env();
 
@@ -264,6 +262,7 @@ fn capture_once(
     .map_err(CaptureAttemptError::Fatal)?;
 
     if let Some(prev_tree) = previous_tree.as_deref()
+        && prev_tree != tree_oid
         && attributes_changed(
             runner,
             &request.cwd,
@@ -397,13 +396,26 @@ pub(crate) fn resolve_head_commit(
     Ok((!trimmed.is_empty()).then_some(trimmed))
 }
 
-/// Reads the newest `HEAD` reflog mark (`<unixSec> <countAtSec>`) matching `head_oid`.
-fn read_head_mark(
+/// Resolves `HEAD` commit OID and its newest reflog mark (`<unixSec> <countAtSec>`) in a single
+/// `git log --walk-reflogs` call when reflog is available, falling back to `rev-parse` otherwise.
+fn resolve_head_and_mark(
     runner: &CheckpointGitRunner<'_>,
     cwd: &Path,
-    head_oid: &str,
     timeout: Duration,
-) -> Option<String> {
+) -> Result<(Option<String>, Option<String>), RuntimeError> {
+    if let Some((head_oid, mark)) = read_head_and_mark_from_reflog(runner, cwd, timeout) {
+        return Ok((Some(head_oid), Some(mark)));
+    }
+    let head_oid = resolve_head_commit(runner, cwd, timeout)?;
+    Ok((head_oid, None))
+}
+
+/// Reads the newest `HEAD` OID and reflog mark (`<unixSec> <countAtSec>`) in one reflog scan.
+fn read_head_and_mark_from_reflog(
+    runner: &CheckpointGitRunner<'_>,
+    cwd: &Path,
+    timeout: Duration,
+) -> Option<(String, String)> {
     let limit = CHECKPOINT_HEAD_REFLOG_SCAN_LIMIT.to_string();
     let args = vec![
         "-c".to_string(),
@@ -445,11 +457,8 @@ fn read_head_mark(
         }
     }
     let (latest_to, latest_ts) = *moves.first()?;
-    if latest_to != head_oid {
-        return None;
-    }
     let count_at_ts = moves.iter().filter(|(_, ts)| *ts == latest_ts).count();
-    Some(format!("{latest_ts} {count_at_ts}"))
+    Some((latest_to.to_string(), format!("{latest_ts} {count_at_ts}")))
 }
 
 /// Reads conversion and filter Git config entries that determine blob hashing for unchanged files.

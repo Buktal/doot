@@ -33,7 +33,6 @@ import { UpdaterErrorBanner } from "@/features/updater/UpdaterErrorBanner";
 import { UpdateStatusDialog } from "@/features/updater/UpdateStatusDialog";
 import {
   createInitialUpdateState,
-  resetUpdaterStoreForTesting,
   useUpdaterStore,
 } from "@/features/updater/updaterStore";
 import i18n from "@/i18n";
@@ -42,6 +41,7 @@ import {
   installTestTransports,
   resetTestTransports,
 } from "../../support/transportHarness";
+import { resetUpdaterStoreForTesting } from "../updater/resetUpdaterStore";
 
 type AnyElement = ReactElement<Record<string, unknown>>;
 

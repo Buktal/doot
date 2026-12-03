@@ -376,6 +376,156 @@ function updateTurnById(
   };
 }
 
+// Appends a streaming text delta to an assistant_text item or creates a new item if absent.
+function applyTextDeltaToTurn(
+  target: Turn,
+  itemId: string,
+  text: string,
+  nowMs?: number,
+): Turn | null {
+  const existingItemIndex = target.items.findIndex(
+    (item) => item.id === itemId && item.kind === "assistant_text",
+  );
+  let nextItems: TurnItem[];
+  if (existingItemIndex === -1) {
+    nextItems = [
+      ...target.items,
+      {
+        kind: "assistant_text",
+        id: itemId,
+        text,
+        createdAt: nowMs ?? target.startedAt,
+      },
+    ];
+  } else {
+    const existingItem = target.items[existingItemIndex];
+    if (existingItem?.kind !== "assistant_text") return null;
+    nextItems = target.items.slice();
+    nextItems[existingItemIndex] = {
+      ...existingItem,
+      text: existingItem.text + text,
+    };
+  }
+  return {
+    ...target,
+    response: target.response + text,
+    items: nextItems,
+  };
+}
+
+// Applies a reasoning_text or tool_output delta onto an existing turn item, returning null if missing or mismatched.
+function applyTurnItemDeltaToTurn(
+  target: Turn,
+  change: Extract<ThreadChange, { type: "turnItemDelta" }>,
+): Turn | null {
+  const itemIndex = target.items.findIndex((item) => item.id === change.itemId);
+  if (itemIndex === -1) return null;
+  const existingItem = target.items[itemIndex];
+  if (!existingItem) return null;
+
+  let updatedItem: TurnItem | null = null;
+  if (change.field === "reasoning_text" && existingItem.kind === "reasoning") {
+    updatedItem = {
+      ...existingItem,
+      text: change.replace ? change.text : existingItem.text + change.text,
+      truncated: change.truncated,
+    };
+  } else if (
+    change.field === "tool_output" &&
+    existingItem.kind === "tool_call"
+  ) {
+    updatedItem = {
+      ...existingItem,
+      output: change.replace
+        ? change.text
+        : (existingItem.output ?? "") + change.text,
+      outputTruncated: change.truncated,
+    };
+  }
+  if (!updatedItem) return null;
+
+  const nextItems = target.items.slice();
+  nextItems[itemIndex] = updatedItem;
+  return { ...target, items: nextItems };
+}
+
+// Applies a turnAdded change onto the current thread snapshot, respecting locked titles and detached tails.
+function applyTurnAddedChange(
+  current: ThreadSnapshot,
+  nextSeq: number,
+  change: Extract<ThreadChange, { type: "turnAdded" }>,
+  nowMs?: number,
+  detachedTail = false,
+): ThreadSnapshot {
+  const exists = current.turns.some((turn) => turn.id === change.turn.id);
+  const turns =
+    exists || detachedTail ? current.turns : [...current.turns, change.turn];
+  // Mirror core/src/store_threads.rs: locked titles never get overwritten by the first prompt.
+  const derivedTitle = current.thread.titleLocked
+    ? current.thread.title
+    : (current.thread.title ??
+      change.turn.prompt.slice(0, AUTO_THREAD_TITLE_MAX_CHARS));
+  return {
+    ...current,
+    seq: nextSeq,
+    thread: {
+      ...current.thread,
+      title: derivedTitle,
+      updatedAt: nowMs ?? current.thread.updatedAt,
+    },
+    turns,
+    totalTurnCount: exists
+      ? current.totalTurnCount
+      : Math.max(current.totalTurnCount + 1, turns.length),
+  };
+}
+
+// Merges a threadMetadataUpdated change payload onto the existing thread metadata record.
+function applyThreadMetadataPatch(
+  thread: ThreadSnapshot["thread"],
+  change: Extract<ThreadChange, { type: "threadMetadataUpdated" }>,
+): ThreadSnapshot["thread"] {
+  return {
+    ...thread,
+    title: change.title,
+    titleLocked: change.titleLocked,
+    pinnedAt: change.pinnedAt,
+    archivedAt: change.archivedAt,
+    permissionMode: change.permissionMode,
+    modelId: change.modelId,
+    reasoningEffort: change.reasoningEffort,
+  };
+}
+
+// Appends an interactionOpened request onto the snapshot when its ID is not already present.
+function applyInteractionOpened(
+  current: ThreadSnapshot,
+  nextSeq: number,
+  request: Extract<ThreadChange, { type: "interactionOpened" }>["request"],
+): ThreadSnapshot {
+  const exists = current.requests.some((req) => req.id === request.id);
+  return {
+    ...current,
+    seq: nextSeq,
+    requests: exists ? current.requests : [...current.requests, request],
+  };
+}
+
+// Applies a turnState transition onto a single turn record.
+function applyTurnStateToTurn(
+  target: Turn,
+  change: Extract<ThreadChange, { type: "turnState" }>,
+): Turn {
+  return {
+    ...target,
+    status: change.status,
+    error: change.error,
+    failure: change.failure ?? target.failure,
+    completedAt: change.completedAt ?? target.completedAt,
+    queue: change.queue,
+  };
+}
+
 // Applies one contiguous ThreadChange onto an existing snapshot, returning null if a target turn or item is missing.
 function applyThreadChange(
   current: ThreadSnapshot,
@@ -385,72 +535,25 @@ function applyThreadChange(
   detachedTail = false,
 ): ThreadSnapshot | null {
   switch (change.type) {
-    case "turnAdded": {
-      const exists = current.turns.some((turn) => turn.id === change.turn.id);
-      const turns =
-        exists || detachedTail
-          ? current.turns
-          : [...current.turns, change.turn];
-      // Mirror core/src/store_threads.rs: locked titles never get overwritten by the first prompt.
-      const derivedTitle = current.thread.titleLocked
-        ? current.thread.title
-        : (current.thread.title ??
-          change.turn.prompt.slice(0, AUTO_THREAD_TITLE_MAX_CHARS));
-      return {
-        ...current,
-        seq: nextSeq,
-        thread: {
-          ...current.thread,
-          title: derivedTitle,
-          updatedAt: nowMs ?? current.thread.updatedAt,
-        },
-        turns,
-        totalTurnCount: exists
-          ? current.totalTurnCount
-          : Math.max(current.totalTurnCount + 1, turns.length),
-      };
-    }
-    case "textDelta": {
+    case "turnAdded":
+      return applyTurnAddedChange(
+        current,
+        nextSeq,
+        change,
+        nowMs,
+        detachedTail,
+      );
+    case "textDelta":
       return updateTurnById(
         current,
         nextSeq,
         change.turnId,
-        (target) => {
-          const existingItemIndex = target.items.findIndex(
-            (item) =>
-              item.id === change.itemId && item.kind === "assistant_text",
-          );
-          let nextItems: TurnItem[];
-          if (existingItemIndex === -1) {
-            nextItems = [
-              ...target.items,
-              {
-                kind: "assistant_text",
-                id: change.itemId,
-                text: change.text,
-                createdAt: nowMs ?? target.startedAt,
-              },
-            ];
-          } else {
-            const existingItem = target.items[existingItemIndex];
-            if (existingItem?.kind !== "assistant_text") return null;
-            nextItems = target.items.slice();
-            nextItems[existingItemIndex] = {
-              ...existingItem,
-              text: existingItem.text + change.text,
-            };
-          }
-          return {
-            ...target,
-            response: target.response + change.text,
-            items: nextItems,
-          };
-        },
+        (target) =>
+          applyTextDeltaToTurn(target, change.itemId, change.text, nowMs),
         undefined,
         detachedTail,
       );
-    }
-    case "turnItemUpserted": {
+    case "turnItemUpserted":
       return updateTurnById(
         current,
         nextSeq,
@@ -462,141 +565,57 @@ function applyThreadChange(
         undefined,
         detachedTail,
       );
-    }
-    case "turnItemDelta": {
+    case "turnItemDelta":
       return updateTurnById(
         current,
         nextSeq,
         change.turnId,
-        (target) => {
-          const itemIndex = target.items.findIndex(
-            (item) => item.id === change.itemId,
-          );
-          if (itemIndex === -1) return null;
-          const existingItem = target.items[itemIndex];
-          if (!existingItem) return null;
-
-          let updatedItem: TurnItem | null = null;
-          if (
-            change.field === "reasoning_text" &&
-            existingItem.kind === "reasoning"
-          ) {
-            updatedItem = {
-              ...existingItem,
-              text: change.replace
-                ? change.text
-                : existingItem.text + change.text,
-              truncated: change.truncated,
-            };
-          } else if (
-            change.field === "tool_output" &&
-            existingItem.kind === "tool_call"
-          ) {
-            updatedItem = {
-              ...existingItem,
-              output: change.replace
-                ? change.text
-                : (existingItem.output ?? "") + change.text,
-              outputTruncated: change.truncated,
-            };
-          }
-          if (!updatedItem) return null;
-
-          const nextItems = target.items.slice();
-          nextItems[itemIndex] = updatedItem;
-          return { ...target, items: nextItems };
-        },
+        (target) => applyTurnItemDeltaToTurn(target, change),
         undefined,
         detachedTail,
       );
-    }
-    case "planUpdated": {
-      return {
-        ...current,
-        seq: nextSeq,
-        plan: change.plan,
-      };
-    }
-    case "turnState": {
+    case "planUpdated":
+      return { ...current, seq: nextSeq, plan: change.plan };
+    case "turnState":
       return updateTurnById(
         current,
         nextSeq,
         change.turnId,
-        (target) => ({
-          ...target,
-          status: change.status,
-          error: change.error,
-          failure: change.failure ?? target.failure,
-          completedAt: change.completedAt ?? target.completedAt,
-          queue: change.queue,
-        }),
+        (target) => applyTurnStateToTurn(target, change),
         nowMs ?? current.thread.updatedAt,
         detachedTail,
       );
-    }
-    case "interactionOpened": {
-      const exists = current.requests.some(
-        (req) => req.id === change.request.id,
-      );
-      const requests = exists
-        ? current.requests
-        : [...current.requests, change.request];
-      return {
-        ...current,
-        seq: nextSeq,
-        requests,
-      };
-    }
-    case "interactionClosed": {
+    case "interactionOpened":
+      return applyInteractionOpened(current, nextSeq, change.request);
+    case "interactionClosed":
       return {
         ...current,
         seq: nextSeq,
         requests: current.requests.filter((req) => req.id !== change.requestId),
       };
-    }
-    case "threadMetadataUpdated": {
+    case "threadMetadataUpdated":
       return {
         ...current,
         seq: nextSeq,
-        thread: {
-          ...current.thread,
-          title: change.title,
-          titleLocked: change.titleLocked,
-          pinnedAt: change.pinnedAt,
-          archivedAt: change.archivedAt,
-          permissionMode: change.permissionMode,
-          modelId: change.modelId,
-          reasoningEffort: change.reasoningEffort,
-        },
+        thread: applyThreadMetadataPatch(current.thread, change),
       };
-    }
-    case "capabilitiesUpdated": {
-      return {
-        ...current,
-        seq: nextSeq,
-        capabilities: change.capabilities,
-      };
-    }
-    case "turnCheckpointUpdated": {
+    case "capabilitiesUpdated":
+      return { ...current, seq: nextSeq, capabilities: change.capabilities };
+    case "turnCheckpointUpdated":
       return updateTurnById(
         current,
         nextSeq,
         change.turnId,
-        (target) => ({
-          ...target,
-          checkpoint: change.checkpoint,
-        }),
+        (target) => ({ ...target, checkpoint: change.checkpoint }),
         undefined,
         detachedTail,
       );
-    }
-    case "interruptedRestoreUpdated": {
+    case "interruptedRestoreUpdated":
       return {
         ...current,
         seq: nextSeq,
         interruptedRestore: change.restore,
       };
-    }
   }
 }
 

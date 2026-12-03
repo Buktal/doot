@@ -242,113 +242,109 @@ export function formatPayload(value: unknown): string | null {
   }
 }
 
-// Classifies a Claude failure code and message into FailureCategory and retryability (exact mirror of core/adapters/support/src/failure.rs).
-export function classifyProviderFailure(
-  code: string | null | undefined,
-  message: string,
-): { category: FailureCategory; retryable: boolean } {
-  const normalizedCode = code?.trim().toLowerCase() ?? "";
-  if (normalizedCode) {
-    if (
-      [
-        "auth",
-        "auth_required",
-        "authentication_failed",
-        "unauthenticated",
-        "unauthorized",
-        "invalid_api_key",
-        "oauth_org_not_allowed",
-        "account_on_hold",
-        "verification_required",
-        "billing_error",
-        "cloud_credential_error",
-        "-32000",
-      ].includes(normalizedCode)
-    ) {
-      return { category: "auth", retryable: false };
-    }
-    if (
-      [
-        "rate_limit",
-        "rate_limit_exceeded",
-        "usage_limit_exceeded",
-        "usagelimitexceeded",
-        "too_many_requests",
-        "overloaded",
-        "quota_exceeded",
-      ].includes(normalizedCode)
-    ) {
-      return { category: "rate_limit", retryable: true };
-    }
-    if (
-      [
-        "network",
-        "network_error",
-        "timeout",
-        "httpconnectionfailed",
-        "http_connection_failed",
-        "responsestreamdisconnected",
-        "response_stream_disconnected",
-        "connection_error",
-      ].includes(normalizedCode)
-    ) {
-      return { category: "network", retryable: true };
-    }
-    if (
-      [
-        "process_exited",
-        "spawn_failed",
-        "sandboxerror",
-        "sandbox_error",
-      ].includes(normalizedCode)
-    ) {
-      return { category: "process", retryable: true };
-    }
-    if (
-      [
-        "internal",
-        "internal_error",
-        "internalservererror",
-        "-32600",
-        "-32601",
-        "-32602",
-        "-32603",
-        "-32700",
-      ].includes(normalizedCode)
-    ) {
-      return { category: "internal", retryable: false };
-    }
-    if (
-      [
-        "error_max_turns",
-        "error_max_budget_usd",
-        "error_max_structured_output_retries",
-        "invalid_request",
-        "model_not_found",
-        "max_output_tokens",
-        "contextwindowexceeded",
-        "context_window_exceeded",
-        "badrequest",
-        "bad_request",
-      ].includes(normalizedCode)
-    ) {
-      return { category: "provider", retryable: false };
-    }
-    if (
-      [
-        "error_during_execution",
-        "server_error",
-        "provider_error",
-        "other",
-        "responsetoomanyfailedattempts",
-      ].includes(normalizedCode)
-    ) {
-      return { category: "provider", retryable: true };
-    }
-  }
+const FAILURE_CODE_TABLE: ReadonlyArray<{
+  codes: readonly string[];
+  category: FailureCategory;
+  retryable: boolean;
+}> = [
+  {
+    codes: [
+      "auth",
+      "auth_required",
+      "authentication_failed",
+      "unauthenticated",
+      "unauthorized",
+      "invalid_api_key",
+      "oauth_org_not_allowed",
+      "account_on_hold",
+      "verification_required",
+      "billing_error",
+      "cloud_credential_error",
+      "-32000",
+    ],
+    category: "auth",
+    retryable: false,
+  },
+  {
+    codes: [
+      "rate_limit",
+      "rate_limit_exceeded",
+      "usage_limit_exceeded",
+      "usagelimitexceeded",
+      "too_many_requests",
+      "overloaded",
+      "quota_exceeded",
+    ],
+    category: "rate_limit",
+    retryable: true,
+  },
+  {
+    codes: [
+      "network",
+      "network_error",
+      "timeout",
+      "httpconnectionfailed",
+      "http_connection_failed",
+      "responsestreamdisconnected",
+      "response_stream_disconnected",
+      "connection_error",
+    ],
+    category: "network",
+    retryable: true,
+  },
+  {
+    codes: ["process_exited", "spawn_failed", "sandboxerror", "sandbox_error"],
+    category: "process",
+    retryable: true,
+  },
+  {
+    codes: [
+      "internal",
+      "internal_error",
+      "internalservererror",
+      "-32600",
+      "-32601",
+      "-32602",
+      "-32603",
+      "-32700",
+    ],
+    category: "internal",
+    retryable: false,
+  },
+  {
+    codes: [
+      "error_max_turns",
+      "error_max_budget_usd",
+      "error_max_structured_output_retries",
+      "invalid_request",
+      "model_not_found",
+      "max_output_tokens",
+      "contextwindowexceeded",
+      "context_window_exceeded",
+      "badrequest",
+      "bad_request",
+    ],
+    category: "provider",
+    retryable: false,
+  },
+  {
+    codes: [
+      "error_during_execution",
+      "server_error",
+      "provider_error",
+      "other",
+      "responsetoomanyfailedattempts",
+    ],
+    category: "provider",
+    retryable: true,
+  },
+];
 
-  const trimmed = message.trim();
-  if (!trimmed) return { category: "unknown", retryable: true };
+// Classifies a trimmed non-empty failure message into FailureCategory and retryability when no structured code matched.
+function classifyFailureMessage(trimmed: string): {
+  category: FailureCategory;
+  retryable: boolean;
+} {
   const lower = trimmed.toLowerCase();
   if (
     lower.includes("401") ||
@@ -401,6 +397,26 @@ export function classifyProviderFailure(
     return { category: "process", retryable: true };
   }
   return { category: "provider", retryable: true };
+}
+
+// Classifies a Claude failure code and message into FailureCategory and retryability (exact mirror of core/adapters/support/src/failure.rs).
+export function classifyProviderFailure(
+  code: string | null | undefined,
+  message: string,
+): { category: FailureCategory; retryable: boolean } {
+  const normalizedCode = code?.trim().toLowerCase() ?? "";
+  if (normalizedCode) {
+    const matched = FAILURE_CODE_TABLE.find((entry) =>
+      entry.codes.includes(normalizedCode),
+    );
+    if (matched) {
+      return { category: matched.category, retryable: matched.retryable };
+    }
+  }
+
+  const trimmed = message.trim();
+  if (!trimmed) return { category: "unknown", retryable: true };
+  return classifyFailureMessage(trimmed);
 }
 
 // Builds a structured ProviderFailure payload from optional code, summary, and detail.

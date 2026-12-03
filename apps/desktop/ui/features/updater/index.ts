@@ -28,7 +28,6 @@ export {
 export {
   createInitialUpdateState,
   type PendingUpdateInstallConfirmation,
-  resetUpdaterStoreForTesting,
   useUpdaterStore,
 } from "./updaterStore";
 export {

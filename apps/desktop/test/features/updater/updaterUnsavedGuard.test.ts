@@ -22,7 +22,6 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { UpdateStatusDialogBody } from "@/features/updater/UpdateStatusDialog";
 import {
   type PendingUpdateInstallConfirmation,
-  resetUpdaterStoreForTesting,
   useUpdaterStore,
 } from "@/features/updater/updaterStore";
 import {
@@ -36,6 +35,7 @@ import {
   installTestTransports,
   resetTestTransports,
 } from "../../support/transportHarness";
+import { resetUpdaterStoreForTesting } from "./resetUpdaterStore";
 
 // Builds a baseline DesktopUpdateState snapshot for updater unsaved-guard tests.
 function makeUpdateState(

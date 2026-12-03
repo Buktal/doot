@@ -13,10 +13,7 @@ import {
   type WriteWorkspaceFileRequest,
 } from "@pamu/contracts";
 import { useLifecycleStore } from "@/features/shell/lifecycle/lifecycleStore";
-import {
-  resetUpdaterStoreForTesting,
-  useUpdaterStore,
-} from "@/features/updater/updaterStore";
+import { useUpdaterStore } from "@/features/updater/updaterStore";
 import {
   clearAllCodeMirrorBuffers,
   getCodeMirrorBuffer,
@@ -42,6 +39,7 @@ import {
   installTestTransports,
   resetTestTransports,
 } from "../../../support/transportHarness";
+import { resetUpdaterStoreForTesting } from "../../updater/resetUpdaterStore";
 
 function makeTextPreview(
   relativePath: string,

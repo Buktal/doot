@@ -1128,11 +1128,14 @@ async fn thread_checkpoint_fifo_pruning_at_64_and_65() {
     for idx in 1..=64 {
         let (turn_id, cp) =
             run_turn_and_wait_checkpoint(&services, &adapter, thread.id, move |ws, _| {
-                fs::write(
-                    ws.join(format!("step_{idx:02}.txt")),
-                    format!("turn {idx}\n"),
-                )
-                .unwrap();
+                // Keep turns #1 and #2 as distinct created files for the restore assertions below,
+                // and mutate the tracked README for turns #3..#64 to avoid O(N^2) untracked scans.
+                let target = match idx {
+                    1 => ws.join("step_01.txt"),
+                    2 => ws.join("step_02.txt"),
+                    _ => ws.join("README.md"),
+                };
+                fs::write(target, format!("turn {idx}\n")).unwrap();
             })
             .await;
         assert_eq!(cp.status, CheckpointStatus::Ready);

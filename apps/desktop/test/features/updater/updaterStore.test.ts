@@ -18,7 +18,6 @@ import {
 } from "@/features/updater/updaterFormat";
 import {
   createStartupUpdateCheckScheduler,
-  resetUpdaterStoreForTesting,
   useUpdaterStore,
 } from "@/features/updater/updaterStore";
 import {
@@ -26,6 +25,7 @@ import {
   installTestTransports,
   resetTestTransports,
 } from "../../support/transportHarness";
+import { resetUpdaterStoreForTesting } from "./resetUpdaterStore";
 
 // Builds a baseline DesktopUpdateState snapshot for deterministic updater store tests.
 function makeUpdateState(
