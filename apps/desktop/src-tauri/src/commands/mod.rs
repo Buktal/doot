@@ -8,6 +8,7 @@ pub mod dialogs;
 mod entry;
 pub mod git;
 pub mod lifecycle;
+pub mod pull_requests;
 pub mod runtime;
 pub mod shell;
 pub mod terminal;

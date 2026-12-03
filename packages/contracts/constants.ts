@@ -43,6 +43,14 @@ export const MAX_CAPTURE_INDEXES_PER_REPO = 16;
 export const MAX_CHECKPOINT_FILES_SUMMARY = 500;
 export const CHECKPOINT_DIFF_MAX_BYTES = 8388608;
 export const CHECKPOINT_DIFF_TRUNCATED_MARKER = "\n\n[truncated]";
+export const GIT_PUSH_TIMEOUT_MS = 300000;
+export const GIT_PUSH_MAX_OUTPUT_BYTES = 2097152;
+export const GIT_PUSH_PREVIEW_MAX_COMMITS = 50;
+export const GH_CLI_TIMEOUT_MS = 30000;
+export const GH_CLI_MAX_CONCURRENCY = 4;
+export const PR_CACHE_MAX_ENTRIES = 128;
+export const PR_CACHE_TTL_MS = 60000;
+export const MAX_PULL_REQUESTS_PER_THREAD = 16;
 export const DIAGNOSTIC_BUNDLE_MAX_BYTES = 10485760;
 export const DIAGNOSTIC_BUNDLE_PREVIEW_MAX_EXCERPT_BYTES = 32768;
 export const MAX_UNSAVED_EXIT_BUFFERS = 128;
@@ -139,6 +147,26 @@ export const COMMAND_FAILURE_CODES = [
   "git_empty_commit_message",
   "git_index_locked",
   "git_command_failed",
+  "git_push_no_remote",
+  "git_push_detached_head",
+  "git_push_default_branch_confirmation_required",
+  "git_push_auth_failed",
+  "git_push_permission_denied",
+  "git_push_non_fast_forward",
+  "git_push_remote_rejected",
+  "git_push_timeout",
+  "git_push_cancelled",
+  "git_push_failed",
+  "thread_pull_request_limit_reached",
+  "pull_request_unsupported_host",
+  "pull_request_gh_not_installed",
+  "pull_request_gh_unauthenticated",
+  "pull_request_permission_denied",
+  "pull_request_branch_not_pushed",
+  "pull_request_head_equals_base",
+  "pull_request_empty_title",
+  "pull_request_timeout",
+  "pull_request_command_failed",
   "checkpoint_not_found",
   "checkpoint_unavailable",
   "checkpoint_selection_empty",

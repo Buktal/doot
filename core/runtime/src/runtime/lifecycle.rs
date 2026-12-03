@@ -106,6 +106,7 @@ impl AgentRuntime {
             unsaved_files: Vec::new(),
             active_worktree_creations,
             active_checkpoint_restores,
+            active_git_deliveries: Vec::new(),
         }
     }
 

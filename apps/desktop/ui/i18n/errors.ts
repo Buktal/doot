@@ -41,6 +41,39 @@ export const errorsLocale = defineLocaleBundle({
         git_index_locked:
           "Git 索引正被其他进程占用（index.lock），请稍后重试。",
         git_invalid_path: "包含无效或越界的 Git 文件路径。",
+        git_push_no_remote: "当前仓库尚未配置任何远端（remote），无法推送。",
+        git_push_detached_head:
+          "当前处于游离 HEAD 状态，请先切换到本地分支后再推送。",
+        git_push_default_branch_confirmation_required:
+          "向默认分支推送前需要显式二次确认。",
+        git_push_auth_failed:
+          "Git 远端身份验证失败，请检查本机 SSH 密钥或 Git 凭据助手登录态。",
+        git_push_permission_denied:
+          "当前账号没有向该远端分支推送的权限，请检查仓库权限设置。",
+        git_push_non_fast_forward:
+          "远端分支已有更新提交（non-fast-forward），请先拉取合并后再推送。",
+        git_push_remote_rejected:
+          "远端仓库拒绝了本次推送，请检查保护分支或服务端钩子规则。",
+        git_push_timeout: "Git 推送超时（超过 5 分钟），已终止进程并清理现场。",
+        git_push_cancelled: "已取消本次 Git 推送。",
+        git_push_failed: "Git 推送失败，请查看诊断信息后重试。",
+        thread_pull_request_limit_reached:
+          "当前会话关联的开放拉取请求数量已达上限（最多 16 个）。",
+        pull_request_unsupported_host:
+          "当前远端托管平台暂不支持内置 PR 集成，请通过浏览器对比链接手动创建。",
+        pull_request_gh_not_installed:
+          "未检测到本机 GitHub CLI（gh），请先安装并登录 gh 后重试。",
+        pull_request_gh_unauthenticated:
+          "本机 GitHub CLI（gh）尚未登录该主机，请先运行 gh auth login 后重试。",
+        pull_request_permission_denied:
+          "当前 GitHub CLI（gh）登录账号缺少执行该 PR 操作的权限。",
+        pull_request_branch_not_pushed:
+          "当前分支尚未推送到远端，请先推送分支后再创建 PR。",
+        pull_request_head_equals_base:
+          "PR 源分支不能与目标基础分支相同，请选择其他目标分支。",
+        pull_request_empty_title: "PR 标题不能为空。",
+        pull_request_timeout: "GitHub CLI（gh）命令执行超时，请稍后重试。",
+        pull_request_command_failed: "执行 PR 操作失败，请查看详情后重试。",
         checkpoint_not_found: "找不到对应的工作区检查点记录。",
         checkpoint_unavailable:
           "该工作区检查点快照已不可用或已被清理，无法查看差异或恢复。",
@@ -204,6 +237,43 @@ export const errorsLocale = defineLocaleBundle({
           "The Git index is locked by another process (index.lock). Please try again shortly.",
         git_invalid_path:
           "The request contains an invalid or out-of-bounds Git file path.",
+        git_push_no_remote:
+          "No Git remote is configured for this repository. Add a remote before pushing.",
+        git_push_detached_head:
+          "Cannot push from a detached HEAD state. Switch to a local branch first.",
+        git_push_default_branch_confirmation_required:
+          "Explicit confirmation is required before pushing directly to the default branch.",
+        git_push_auth_failed:
+          "Git remote authentication failed. Check your local SSH key or Git credential helper.",
+        git_push_permission_denied:
+          "Permission denied while pushing to this remote repository.",
+        git_push_non_fast_forward:
+          "The remote branch contains newer commits (non-fast-forward). Pull or rebase before pushing.",
+        git_push_remote_rejected:
+          "The remote repository rejected this push. Check branch protection rules or server hooks.",
+        git_push_timeout:
+          "Git push timed out after 5 minutes and its subprocess tree was terminated.",
+        git_push_cancelled: "Git push was cancelled.",
+        git_push_failed: "Git push failed. Inspect the details and try again.",
+        thread_pull_request_limit_reached:
+          "This thread has reached the limit of 16 open linked pull requests.",
+        pull_request_unsupported_host:
+          "Built-in pull request integration is not supported for this host. Use the browser compare link instead.",
+        pull_request_gh_not_installed:
+          "GitHub CLI (gh) was not detected on this machine. Install and authenticate gh to continue.",
+        pull_request_gh_unauthenticated:
+          "GitHub CLI (gh) is not logged into this host. Run `gh auth login` and retry.",
+        pull_request_permission_denied:
+          "Your authenticated GitHub CLI (gh) account lacks permission for this pull request operation.",
+        pull_request_branch_not_pushed:
+          "Push the current branch to a remote before creating a pull request.",
+        pull_request_head_equals_base:
+          "The pull request head branch cannot match the target base branch.",
+        pull_request_empty_title: "Pull request title cannot be empty.",
+        pull_request_timeout:
+          "GitHub CLI (gh) command timed out. Please try again.",
+        pull_request_command_failed:
+          "Pull request operation failed. Inspect the details and retry.",
         checkpoint_not_found:
           "The requested workspace checkpoint was not found.",
         checkpoint_unavailable:

@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::checkpoints::{
     ActiveCheckpointRestoreSummary, InterruptedCheckpointRestore, TurnCheckpointSummary,
 };
+use crate::pull_requests::ActiveGitDeliverySummary;
 use crate::worktrees::{
     ActiveWorktreeCreationSummary, ExclusiveWorktreeDeletePreview, RemoveManagedWorktreeResult,
     ThreadWorktreeStrategy,
@@ -617,8 +618,8 @@ pub struct UnsavedFileBufferSummary {
     pub missing_on_disk: bool,
 }
 
-/// Snapshot of active turns, pending interactions, unsaved editor buffers, and in-flight worktree
-/// creations queried by the desktop exit and update barriers.
+/// Snapshot of active turns, pending interactions, unsaved editor buffers, in-flight worktree
+/// creations, checkpoint restores, and remote Git deliveries queried by the desktop exit and update barriers.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = CONTRACTS_FILE)]
@@ -634,17 +635,21 @@ pub struct RuntimeExitSummary {
     #[serde(default)]
     #[ts(as = "Option<Vec<ActiveCheckpointRestoreSummary>>", optional)]
     pub active_checkpoint_restores: Vec<ActiveCheckpointRestoreSummary>,
+    #[serde(default)]
+    #[ts(as = "Option<Vec<ActiveGitDeliverySummary>>", optional)]
+    pub active_git_deliveries: Vec<ActiveGitDeliverySummary>,
 }
 
 impl RuntimeExitSummary {
     /// Returns whether any active turn, pending interaction, unsaved file buffer, in-flight
-    /// worktree creation, or active checkpoint restore requires user exit confirmation.
+    /// worktree creation, checkpoint restore, or remote Git delivery requires exit confirmation.
     pub fn has_pending_work(&self) -> bool {
         !self.active_turns.is_empty()
             || !self.pending_interactions.is_empty()
             || !self.unsaved_files.is_empty()
             || !self.active_worktree_creations.is_empty()
             || !self.active_checkpoint_restores.is_empty()
+            || !self.active_git_deliveries.is_empty()
     }
 }
 

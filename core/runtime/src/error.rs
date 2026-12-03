@@ -68,6 +68,26 @@ pub enum GitError {
     IndexLocked,
     #[error("Git 操作失败：{0}")]
     CommandFailed(String),
+    #[error("No Git remote is configured for this repository")]
+    NoRemote,
+    #[error("Cannot push from a detached HEAD state")]
+    DetachedHead,
+    #[error("Explicit confirmation is required before pushing to the default branch")]
+    PushDefaultBranchConfirmationRequired,
+    #[error("Git remote authentication failed")]
+    PushAuthFailed,
+    #[error("Permission denied while pushing to the Git remote")]
+    PushPermissionDenied,
+    #[error("Remote rejected push because the branch is behind (non-fast-forward)")]
+    PushNonFastForward,
+    #[error("Remote rejected the Git push")]
+    PushRemoteRejected,
+    #[error("Git push timed out")]
+    PushTimeout,
+    #[error("Git push was cancelled")]
+    PushCancelled,
+    #[error("Git push failed: {0}")]
+    PushFailed(String),
 }
 
 impl GitError {
@@ -81,6 +101,18 @@ impl GitError {
             Self::EmptyCommitMessage => CommandFailureCode::GitEmptyCommitMessage,
             Self::IndexLocked => CommandFailureCode::GitIndexLocked,
             Self::CommandFailed(_) => CommandFailureCode::GitCommandFailed,
+            Self::NoRemote => CommandFailureCode::GitPushNoRemote,
+            Self::DetachedHead => CommandFailureCode::GitPushDetachedHead,
+            Self::PushDefaultBranchConfirmationRequired => {
+                CommandFailureCode::GitPushDefaultBranchConfirmationRequired
+            }
+            Self::PushAuthFailed => CommandFailureCode::GitPushAuthFailed,
+            Self::PushPermissionDenied => CommandFailureCode::GitPushPermissionDenied,
+            Self::PushNonFastForward => CommandFailureCode::GitPushNonFastForward,
+            Self::PushRemoteRejected => CommandFailureCode::GitPushRemoteRejected,
+            Self::PushTimeout => CommandFailureCode::GitPushTimeout,
+            Self::PushCancelled => CommandFailureCode::GitPushCancelled,
+            Self::PushFailed(_) => CommandFailureCode::GitPushFailed,
         }
     }
 
@@ -94,6 +126,18 @@ impl GitError {
             Self::EmptyCommitMessage => "提交说明不能为空",
             Self::IndexLocked => "Git 索引被占用（index.lock）",
             Self::CommandFailed(_) => "Git 操作失败",
+            Self::NoRemote => "No Git remote is configured for this repository",
+            Self::DetachedHead => "Cannot push from a detached HEAD state",
+            Self::PushDefaultBranchConfirmationRequired => {
+                "Explicit confirmation is required before pushing to the default branch"
+            }
+            Self::PushAuthFailed => "Git remote authentication failed",
+            Self::PushPermissionDenied => "Permission denied while pushing to the Git remote",
+            Self::PushNonFastForward => "Remote rejected push because the branch is behind",
+            Self::PushRemoteRejected => "Remote rejected the Git push",
+            Self::PushTimeout => "Git push timed out",
+            Self::PushCancelled => "Git push was cancelled",
+            Self::PushFailed(_) => "Git push failed",
         }
     }
 }
@@ -524,6 +568,69 @@ impl CheckpointError {
     }
 }
 
+/// Failure variants owned by pull request delivery, review/check queries, and thread linking.
+#[derive(Debug, thiserror::Error)]
+pub enum PullRequestError {
+    #[error("Thread has reached the limit of 16 open linked pull requests")]
+    ThreadPullRequestLimitReached,
+    #[error("Pull request integration is not supported for this remote host")]
+    UnsupportedHost,
+    #[error("GitHub CLI (gh) is not installed on this machine")]
+    GhNotInstalled,
+    #[error("GitHub CLI (gh) is not authenticated for this host")]
+    GhUnauthenticated,
+    #[error("GitHub CLI (gh) lacks permission for this pull request operation")]
+    PermissionDenied,
+    #[error("Branch must be pushed to a remote before creating a pull request")]
+    BranchNotPushed,
+    #[error("Pull request head branch cannot match the target base branch")]
+    HeadEqualsBase,
+    #[error("Pull request title cannot be empty")]
+    EmptyTitle,
+    #[error("Pull request provider command timed out: {0}")]
+    Timeout(String),
+    #[error("Pull request provider command failed: {0}")]
+    CommandFailed(String),
+}
+
+impl PullRequestError {
+    /// Maps this pull request error exhaustively to its stable `CommandFailureCode`.
+    pub const fn code(&self) -> CommandFailureCode {
+        match self {
+            Self::ThreadPullRequestLimitReached => {
+                CommandFailureCode::ThreadPullRequestLimitReached
+            }
+            Self::UnsupportedHost => CommandFailureCode::PullRequestUnsupportedHost,
+            Self::GhNotInstalled => CommandFailureCode::PullRequestGhNotInstalled,
+            Self::GhUnauthenticated => CommandFailureCode::PullRequestGhUnauthenticated,
+            Self::PermissionDenied => CommandFailureCode::PullRequestPermissionDenied,
+            Self::BranchNotPushed => CommandFailureCode::PullRequestBranchNotPushed,
+            Self::HeadEqualsBase => CommandFailureCode::PullRequestHeadEqualsBase,
+            Self::EmptyTitle => CommandFailureCode::PullRequestEmptyTitle,
+            Self::Timeout(_) => CommandFailureCode::PullRequestTimeout,
+            Self::CommandFailed(_) => CommandFailureCode::PullRequestCommandFailed,
+        }
+    }
+
+    /// Returns a controlled static English summary dropping dynamic paths and subprocess diagnostics.
+    pub const fn summary(&self) -> &'static str {
+        match self {
+            Self::ThreadPullRequestLimitReached => {
+                "Thread has reached the limit of 16 open linked pull requests"
+            }
+            Self::UnsupportedHost => "Pull request integration is not supported for this host",
+            Self::GhNotInstalled => "GitHub CLI (gh) is not installed",
+            Self::GhUnauthenticated => "GitHub CLI (gh) is not authenticated for this host",
+            Self::PermissionDenied => "GitHub CLI (gh) lacks permission for this operation",
+            Self::BranchNotPushed => "Branch must be pushed before creating a pull request",
+            Self::HeadEqualsBase => "Pull request head branch cannot match base branch",
+            Self::EmptyTitle => "Pull request title cannot be empty",
+            Self::Timeout(_) => "Pull request command timed out",
+            Self::CommandFailed(_) => "Pull request command failed",
+        }
+    }
+}
+
 /// Top-level runtime error aggregating every subsystem error family exposed by `AgentRuntime`.
 /// Delegates stable `CommandFailureCode` classification and controlled summaries to each subsystem.
 #[derive(Debug, thiserror::Error)]
@@ -532,6 +639,8 @@ pub enum RuntimeError {
     WorkspaceFile(#[from] WorkspaceFileError),
     #[error(transparent)]
     Git(#[from] GitError),
+    #[error(transparent)]
+    PullRequest(#[from] PullRequestError),
     #[error(transparent)]
     Worktree(#[from] WorktreeError),
     #[error(transparent)]
@@ -566,6 +675,7 @@ impl RuntimeError {
         match self {
             Self::WorkspaceFile(error) => error.code(),
             Self::Git(error) => error.code(),
+            Self::PullRequest(error) => error.code(),
             Self::Worktree(error) => error.code(),
             Self::Checkpoint(error) => error.code(),
             Self::Terminal(error) => error.code(),
@@ -581,6 +691,7 @@ impl RuntimeError {
         match self {
             Self::WorkspaceFile(error) => error.summary(),
             Self::Git(error) => error.summary(),
+            Self::PullRequest(error) => error.summary(),
             Self::Worktree(error) => error.summary(),
             Self::Checkpoint(error) => error.summary(),
             Self::Terminal(error) => error.summary(),

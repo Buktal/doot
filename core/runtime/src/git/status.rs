@@ -12,6 +12,7 @@ use super::{
         DEFAULT_GIT_METADATA_MAX_BYTES, GitCli, ResolvedRepository, detect_operation_in_progress,
         map_git_command_error, normalize_git_posix_path, to_workspace_relative_path,
     },
+    remote_status::{LocalRemoteStatus, collect_local_remote_status},
     types::{GitChangeEntry, GitChangeKind, GitStatusSnapshot, GitStatusSummary},
 };
 
@@ -35,7 +36,26 @@ pub(crate) struct ParsedPorcelainStatus {
     pub branch_name: Option<String>,
     pub detached_head: bool,
     pub head_oid: Option<String>,
+    pub upstream_branch: Option<String>,
+    pub ahead_count: u32,
+    pub behind_count: u32,
     pub entries: Vec<PorcelainEntry>,
+}
+
+/// Compact context struct supplying inputs to `build_status_summary`.
+struct StatusSummaryInputs<'a> {
+    repo: &'a ResolvedRepository,
+    current_branch: Option<String>,
+    detached_head: bool,
+    head_oid: Option<String>,
+    remote: LocalRemoteStatus,
+    staged: &'a [GitChangeEntry],
+    unstaged: &'a [GitChangeEntry],
+    conflicted_count: usize,
+    user_name: Option<String>,
+    user_email: Option<String>,
+    operation_in_progress: Option<super::types::GitOperationInProgress>,
+    write_lease_busy: bool,
 }
 
 /// One parsed entry from `git status --porcelain=v2 -z`.
@@ -64,22 +84,24 @@ pub(crate) fn collect_status_for_resolved(
     let user_name = read_optional_git_config(cli, &repo.repo_root, "user.name");
     let user_email = read_optional_git_config(cli, &repo.repo_root, "user.email");
     let operation_in_progress = detect_operation_in_progress(&repo.git_dir);
+    let remote = collect_local_remote_status(cli, &repo.repo_root, &parsed);
 
     let (staged, unstaged, conflicted_count) =
         classify_porcelain_entries(repo, parsed.entries, &staged_stats, &unstaged_stats);
-    let summary = build_status_summary(
+    let summary = build_status_summary(StatusSummaryInputs {
         repo,
-        parsed.branch_name,
-        parsed.detached_head,
-        parsed.head_oid,
-        &staged,
-        &unstaged,
+        current_branch: parsed.branch_name,
+        detached_head: parsed.detached_head,
+        head_oid: parsed.head_oid,
+        remote,
+        staged: &staged,
+        unstaged: &unstaged,
         conflicted_count,
         user_name,
         user_email,
         operation_in_progress,
         write_lease_busy,
-    );
+    });
 
     Ok(GitStatusSnapshot {
         workspace_id,
@@ -217,49 +239,43 @@ fn classify_porcelain_entries(
 }
 
 /// Builds the aggregated `GitStatusSummary` from resolved repository geometry and classified entries.
-#[allow(clippy::too_many_arguments)]
-fn build_status_summary(
-    repo: &ResolvedRepository,
-    current_branch: Option<String>,
-    detached_head: bool,
-    head_oid: Option<String>,
-    staged: &[GitChangeEntry],
-    unstaged: &[GitChangeEntry],
-    conflicted_count: usize,
-    user_name: Option<String>,
-    user_email: Option<String>,
-    operation_in_progress: Option<super::types::GitOperationInProgress>,
-    write_lease_busy: bool,
-) -> GitStatusSummary {
-    let total_additions = staged
+fn build_status_summary(inputs: StatusSummaryInputs<'_>) -> GitStatusSummary {
+    let total_additions = inputs
+        .staged
         .iter()
-        .chain(unstaged.iter())
+        .chain(inputs.unstaged.iter())
         .map(|entry| entry.additions)
         .sum();
-    let total_deletions = staged
+    let total_deletions = inputs
+        .staged
         .iter()
-        .chain(unstaged.iter())
+        .chain(inputs.unstaged.iter())
         .map(|entry| entry.deletions)
         .sum();
 
     GitStatusSummary {
         available: true,
         reason: None,
-        repo_root: Some(repo.repo_root_str.clone()),
-        workspace_prefix: repo.workspace_prefix.clone(),
-        current_branch,
-        detached_head,
-        head_oid,
-        dirty: !staged.is_empty() || !unstaged.is_empty(),
-        unstaged_count: unstaged.len(),
-        staged_count: staged.len(),
-        conflicted_count,
+        repo_root: Some(inputs.repo.repo_root_str.clone()),
+        workspace_prefix: inputs.repo.workspace_prefix.clone(),
+        current_branch: inputs.current_branch,
+        detached_head: inputs.detached_head,
+        head_oid: inputs.head_oid,
+        upstream_branch: inputs.remote.upstream_branch,
+        ahead_count: inputs.remote.ahead_count,
+        behind_count: inputs.remote.behind_count,
+        default_branch: inputs.remote.default_branch,
+        remotes: inputs.remote.remotes,
+        dirty: !inputs.staged.is_empty() || !inputs.unstaged.is_empty(),
+        unstaged_count: inputs.unstaged.len(),
+        staged_count: inputs.staged.len(),
+        conflicted_count: inputs.conflicted_count,
         total_additions,
         total_deletions,
-        user_name,
-        user_email,
-        operation_in_progress,
-        write_lease_busy,
+        user_name: inputs.user_name,
+        user_email: inputs.user_email,
+        operation_in_progress: inputs.operation_in_progress,
+        write_lease_busy: inputs.write_lease_busy,
     }
 }
 
@@ -347,6 +363,29 @@ pub(crate) fn parse_status_porcelain_v2(stdout: &str) -> ParsedPorcelainStatus {
             } else if !trimmed.is_empty() {
                 parsed.branch_name = Some(trimmed.to_string());
                 parsed.detached_head = false;
+            }
+            continue;
+        }
+        if let Some(upstream) = record.strip_prefix("# branch.upstream ") {
+            let trimmed = upstream.trim();
+            if !trimmed.is_empty() {
+                parsed.upstream_branch = Some(trimmed.to_string());
+            }
+            continue;
+        }
+        if let Some(ab) = record.strip_prefix("# branch.ab ") {
+            let mut parts = ab.split_whitespace();
+            if let Some(ahead_raw) = parts.next()
+                && let Some(ahead_digits) = ahead_raw.strip_prefix('+')
+                && let Ok(ahead) = ahead_digits.parse::<u32>()
+            {
+                parsed.ahead_count = ahead;
+            }
+            if let Some(behind_raw) = parts.next()
+                && let Some(behind_digits) = behind_raw.strip_prefix('-')
+                && let Ok(behind) = behind_digits.parse::<u32>()
+            {
+                parsed.behind_count = behind;
             }
             continue;
         }

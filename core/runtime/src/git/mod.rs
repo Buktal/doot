@@ -7,6 +7,7 @@ pub(crate) mod cli;
 mod commit;
 mod diff;
 pub mod lease;
+pub(crate) mod remote_status;
 mod repo_cache;
 mod status;
 pub(crate) mod types;

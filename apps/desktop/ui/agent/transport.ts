@@ -10,12 +10,16 @@ import type {
   ArchivedThreadsQuery,
   BatchDeleteThreadsResult,
   BatchThreadDeletePreview,
+  BranchPullRequestStatus,
+  BranchPullRequestStatusRequest,
   CheckpointDiffRequest,
   CheckpointDiffResult,
   CheckpointRestorePreview,
   CreateManagedWorktreeRequest,
   CreateManagedWorktreeResult,
   CreateProviderInstanceInput,
+  CreatePullRequestRequest,
+  CreatePullRequestResult,
   CreateTerminalInput,
   CreateThreadInput,
   DeleteThreadOptions,
@@ -33,6 +37,10 @@ import type {
   GitCommitResult,
   GitDiffResult,
   GitDiffScope,
+  GitPushBranchRequest,
+  GitPushBranchResult,
+  GitPushPreview,
+  GitPushPreviewRequest,
   GitStatusSnapshot,
   HistoryPageDirection,
   HostInfo,
@@ -44,6 +52,8 @@ import type {
   ManagedWorktreeRootsInfo,
   MenuAction,
   PermissionMode,
+  PreparePullRequestRequest,
+  PreparePullRequestResult,
   PreviewCheckpointRestoreRequest,
   ProviderAuthChangedEvent,
   ProviderAuthStatus,
@@ -54,6 +64,8 @@ import type {
   ProviderSettings,
   ProviderStatus,
   PruneManagedWorktreesResult,
+  PullRequestLinkedThread,
+  PullRequestLinkedThreadsRequest,
   RebuildThreadWorktreeResult,
   ReconciledTurn,
   RemoveManagedWorktreeRequest,
@@ -76,6 +88,7 @@ import type {
   ThreadExportFormat,
   ThreadExportResult,
   ThreadHistoryPage,
+  ThreadPullRequestLink,
   ThreadSearchQuery,
   ThreadSearchResponse,
   ThreadSnapshot,
@@ -292,6 +305,22 @@ export interface AgentTransport {
     worktreePath?: string | null,
   ): Promise<void>;
   onGitChanged(onEvent: (event: GitChangedEvent) => void): Promise<UnlistenFn>;
+  previewGitPush(request: GitPushPreviewRequest): Promise<GitPushPreview>;
+  pushGitBranch(request: GitPushBranchRequest): Promise<GitPushBranchResult>;
+  cancelGitPush(operationId: string): Promise<boolean>;
+  getBranchPullRequestStatus(
+    request: BranchPullRequestStatusRequest,
+  ): Promise<BranchPullRequestStatus>;
+  preparePullRequest(
+    request: PreparePullRequestRequest,
+  ): Promise<PreparePullRequestResult>;
+  createPullRequest(
+    request: CreatePullRequestRequest,
+  ): Promise<CreatePullRequestResult>;
+  listThreadPullRequests(threadId: string): Promise<ThreadPullRequestLink[]>;
+  listPullRequestLinkedThreads(
+    request: PullRequestLinkedThreadsRequest,
+  ): Promise<PullRequestLinkedThread[]>;
   listManagedWorktrees(workspaceId: string): Promise<ManagedWorktreeListResult>;
   listWorktreeStartRefs(workspaceId: string): Promise<WorktreeStartRefsResult>;
   createManagedWorktree(

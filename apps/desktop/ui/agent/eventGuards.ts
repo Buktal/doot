@@ -6,6 +6,7 @@
  */
 import {
   type ActiveCheckpointRestoreSummary,
+  type ActiveGitDeliverySummary,
   type ActiveTurnSummary,
   type ActiveWorktreeCreationSummary,
   type AntigravityAuthEvent,
@@ -305,6 +306,23 @@ function isActiveCheckpointRestoreSummary(
   );
 }
 
+// Validates an ActiveGitDeliverySummary item delivered across the host exit barrier seam.
+function isActiveGitDeliverySummary(
+  value: unknown,
+): value is ActiveGitDeliverySummary {
+  const item = asRecord(value);
+  return (
+    item !== null &&
+    typeof item.operationId === "string" &&
+    (item.kind === "push" || item.kind === "create_pull_request") &&
+    typeof item.workspaceId === "string" &&
+    isNullableString(item.workspaceName) &&
+    typeof item.executionRoot === "string" &&
+    isNullableString(item.branchName) &&
+    isNullableString(item.remoteName)
+  );
+}
+
 // Validates a RuntimeExitSummary payload emitted by the desktop host exit coordinator.
 export function isRuntimeExitSummary(
   value: unknown,
@@ -328,7 +346,10 @@ export function isRuntimeExitSummary(
       (Array.isArray(payload.activeCheckpointRestores) &&
         payload.activeCheckpointRestores.every(
           isActiveCheckpointRestoreSummary,
-        )))
+        ))) &&
+    (payload.activeGitDeliveries === undefined ||
+      (Array.isArray(payload.activeGitDeliveries) &&
+        payload.activeGitDeliveries.every(isActiveGitDeliverySummary)))
   );
 }
 

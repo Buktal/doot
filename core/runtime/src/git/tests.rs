@@ -441,3 +441,121 @@ mod watcher {
         ));
     }
 }
+
+mod remote_status_tests {
+    use std::{fs, path::Path, process::Command};
+
+    use uuid::Uuid;
+
+    use super::super::{
+        cli::{GitBinaryPolicy, GitCli},
+        status::{collect_status_for_resolved, parse_status_porcelain_v2},
+    };
+
+    /// Runs a git subcommand inside `dir` and asserts exit code 0.
+    fn run_git(dir: &Path, args: &[&str]) {
+        let output = Command::new("git")
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .expect("git must be installed");
+        assert!(
+            output.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    /// Verifies porcelain v2 header parser extracts `upstream_branch`, `ahead_count`, and `behind_count`.
+    #[test]
+    fn parses_porcelain_v2_upstream_and_ahead_behind_headers() {
+        let sample = concat!(
+            "# branch.oid 0123456789abcdef0123456789abcdef01234567\0",
+            "# branch.head feat/delivery\0",
+            "# branch.upstream origin/feat/delivery\0",
+            "# branch.ab +3 -2\0",
+            "? untracked.txt\0",
+        );
+        let parsed = parse_status_porcelain_v2(sample);
+        assert_eq!(parsed.branch_name.as_deref(), Some("feat/delivery"));
+        assert!(!parsed.detached_head);
+        assert_eq!(
+            parsed.upstream_branch.as_deref(),
+            Some("origin/feat/delivery")
+        );
+        assert_eq!(parsed.ahead_count, 3);
+        assert_eq!(parsed.behind_count, 2);
+        assert_eq!(parsed.entries.len(), 1);
+    }
+
+    /// Verifies `GitStatusSummary` reports local remotes, `default_branch` via `refs/remotes/origin/HEAD`
+    /// and fallback, tracked upstream ahead/behind counts, and pure-local `ahead_count` without upstream.
+    #[test]
+    fn collects_remote_status_upstream_default_branch_and_local_ahead_without_network() {
+        let root = tempfile::tempdir().unwrap();
+        let bare = root.path().join("origin.git");
+        let work = root.path().join("work");
+        fs::create_dir_all(&bare).unwrap();
+        fs::create_dir_all(&work).unwrap();
+
+        run_git(&bare, &["init", "--bare", "-b", "main"]);
+        run_git(&work, &["init", "-b", "main"]);
+        run_git(&work, &["config", "user.name", "Pamu Tester"]);
+        run_git(&work, &["config", "user.email", "tester@pamu.local"]);
+
+        fs::write(work.join("README.md"), "initial\n").unwrap();
+        run_git(&work, &["add", "."]);
+        run_git(&work, &["commit", "-m", "init"]);
+
+        run_git(&work, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        run_git(&work, &["push", "-u", "origin", "main"]);
+        run_git(
+            &work,
+            &[
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/main",
+            ],
+        );
+
+        // 1. Tracked branch with 2 local commits ahead of origin/main.
+        fs::write(work.join("a.txt"), "one\n").unwrap();
+        run_git(&work, &["add", "a.txt"]);
+        run_git(&work, &["commit", "-m", "commit 1"]);
+        fs::write(work.join("b.txt"), "two\n").unwrap();
+        run_git(&work, &["add", "b.txt"]);
+        run_git(&work, &["commit", "-m", "commit 2"]);
+
+        let cli = GitCli::new(GitBinaryPolicy::Auto);
+        let resolved = cli.resolve_repository(&work).unwrap();
+        let snap = collect_status_for_resolved(&cli, Uuid::new_v4(), &resolved, false).unwrap();
+        assert_eq!(snap.summary.current_branch.as_deref(), Some("main"));
+        assert_eq!(snap.summary.upstream_branch.as_deref(), Some("origin/main"));
+        assert_eq!(snap.summary.ahead_count, 2);
+        assert_eq!(snap.summary.behind_count, 0);
+        assert_eq!(snap.summary.default_branch.as_deref(), Some("main"));
+        assert_eq!(snap.summary.remotes, vec!["origin"]);
+
+        // 2. New unpushed feature branch without upstream calculates `ahead_count` against `pamu-merge-base`.
+        run_git(&work, &["checkout", "-b", "feat/local-only"]);
+        run_git(
+            &work,
+            &["config", "branch.feat/local-only.pamu-merge-base", "main"],
+        );
+        fs::write(work.join("c.txt"), "three\n").unwrap();
+        run_git(&work, &["add", "c.txt"]);
+        run_git(&work, &["commit", "-m", "feature commit"]);
+
+        let feat_snap =
+            collect_status_for_resolved(&cli, Uuid::new_v4(), &resolved, false).unwrap();
+        assert_eq!(
+            feat_snap.summary.current_branch.as_deref(),
+            Some("feat/local-only")
+        );
+        assert_eq!(feat_snap.summary.upstream_branch, None);
+        assert_eq!(feat_snap.summary.ahead_count, 1);
+        assert_eq!(feat_snap.summary.behind_count, 0);
+        assert_eq!(feat_snap.summary.default_branch.as_deref(), Some("main"));
+    }
+}

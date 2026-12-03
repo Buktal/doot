@@ -5,10 +5,14 @@ use tauri::State;
 use uuid::Uuid;
 
 use pamu_agent_runtime::{
-    ExecutionRoot,
+    CommandFailureCode, ExecutionRoot,
+    diagnostics::stage,
     git::{
         GitBranchListResult, GitBranchMutationResult, GitCommitRequest, GitCommitResult,
         GitDiffResult, GitDiffScope, GitService, GitStatusSnapshot,
+    },
+    pull_requests::{
+        GitPushBranchRequest, GitPushBranchResult, GitPushPreview, GitPushPreviewRequest,
     },
 };
 
@@ -139,6 +143,42 @@ pub async fn agent_git_watch_workspace(
         .map_err(HostCommandError::from)
 }
 
+/// Previews target remote, branch mapping, default-branch warning, and pending commits before pushing.
+#[tauri::command]
+pub async fn git_preview_push(
+    _main: MainWindow,
+    _request: GitPushPreviewRequest,
+) -> HostResult<GitPushPreview> {
+    Err(HostCommandError::host(
+        CommandFailureCode::HostCommandFailed,
+        stage::RUNTIME,
+        "Remote push engine is not yet wired",
+    ))
+}
+
+/// Executes a controlled non-force Git branch push reusing user-native Git/SSH credentials.
+#[tauri::command]
+pub async fn git_push_branch(
+    _main: MainWindow,
+    _request: GitPushBranchRequest,
+) -> HostResult<GitPushBranchResult> {
+    Err(HostCommandError::host(
+        CommandFailureCode::HostCommandFailed,
+        stage::RUNTIME,
+        "Remote push engine is not yet wired",
+    ))
+}
+
+/// Cancels an in-flight controlled Git branch push and reclaims its subprocess tree.
+#[tauri::command]
+pub async fn git_cancel_push(_main: MainWindow, _operation_id: String) -> HostResult<bool> {
+    Err(HostCommandError::host(
+        CommandFailureCode::HostCommandFailed,
+        stage::RUNTIME,
+        "Remote push engine is not yet wired",
+    ))
+}
+
 crate::define_command_fragment!(
     pub(crate) const COMMAND_FRAGMENT => [
         agent_git_status,
@@ -150,5 +190,8 @@ crate::define_command_fragment!(
         agent_git_switch_branch,
         agent_git_create_branch,
         agent_git_watch_workspace,
+        git_preview_push,
+        git_push_branch,
+        git_cancel_push,
     ]
 );

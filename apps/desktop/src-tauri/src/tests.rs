@@ -5,12 +5,12 @@ mod command_registry_tests {
 
     use crate::{COMMAND_FRAGMENTS, commands};
 
-    /// Verifies all domain command fragments are non-empty, conflict-free, and register all 118 IPC commands.
+    /// Verifies all domain command fragments are non-empty, conflict-free, and register all 126 IPC commands.
     #[test]
     fn modular_command_fragments_cover_all_desktop_commands_without_duplicates() {
         let mut seen_commands = HashSet::new();
 
-        assert_eq!(COMMAND_FRAGMENTS.len(), 18);
+        assert_eq!(COMMAND_FRAGMENTS.len(), 19);
         for (index, fragment) in COMMAND_FRAGMENTS.iter().enumerate() {
             assert!(
                 !fragment.names.is_empty(),
@@ -29,7 +29,19 @@ mod command_registry_tests {
             }
         }
 
-        assert_eq!(seen_commands.len(), 118);
+        assert_eq!(seen_commands.len(), 126);
+        let git_push_owner = commands::resolve_fragment(COMMAND_FRAGMENTS, "git_preview_push")
+            .expect("git_preview_push must be registered");
+        assert!(std::ptr::eq(
+            git_push_owner,
+            &commands::git::COMMAND_FRAGMENT
+        ));
+        let pr_owner = commands::resolve_fragment(COMMAND_FRAGMENTS, "pr_get_branch_status")
+            .expect("pr_get_branch_status must be registered");
+        assert!(std::ptr::eq(
+            pr_owner,
+            &commands::pull_requests::COMMAND_FRAGMENT
+        ));
         let checkpoints_owner =
             commands::resolve_fragment(COMMAND_FRAGMENTS, "agent_get_checkpoint_diff")
                 .expect("agent_get_checkpoint_diff must be registered");

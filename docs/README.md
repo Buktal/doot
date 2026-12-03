@@ -15,6 +15,7 @@
 - [ADR 0010 · 桌面 IPC 单源契约、统一命令入口与结构化失败协议](adr/0010-desktop-ipc-contracts-and-failure-protocol.md)
 - [ADR 0011 · 受管 Worktree 单一事实源、执行根目录寻址与并发写隔离](adr/0011-managed-worktree-isolation-and-execution-root.md)
 - [ADR 0012 · 工作区检查点、隐藏 Git Ref 捕获与安全文件恢复](adr/0012-workspace-checkpoints-and-file-restore.md)
+- [ADR 0013 · Git 远端交付、PR 审查检查与关联线程](adr/0013-git-remote-delivery-and-pull-request-review.md)
 
 ## 协作
 

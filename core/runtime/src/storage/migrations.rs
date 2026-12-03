@@ -294,7 +294,8 @@ fn migrate_to_v5(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
 
 /// Upgrades a v5 database to v6: adds per-thread `instance_id` binding, secret-free connection snapshot
 /// columns, nullable `worktree_path` / `worktree_branch` columns with normalized worktree path index
-/// (ADR 0011), and workspace checkpoint + transactional restore tables/indexes (ADR 0012).
+/// (ADR 0011), workspace checkpoint + transactional restore tables/indexes (ADR 0012), and the
+/// bidirectional `thread_pull_requests` association table/indexes (ADR 0013).
 fn migrate_to_v6(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
     tx.execute_batch(
         "ALTER TABLE threads ADD COLUMN instance_id TEXT;
@@ -356,7 +357,31 @@ fn migrate_to_v6(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
              finished_at INTEGER
          );
          CREATE INDEX idx_checkpoint_restore_txs_thread_status
-             ON checkpoint_restore_txs(thread_id, status);",
+             ON checkpoint_restore_txs(thread_id, status);
+         CREATE TABLE thread_pull_requests (
+             thread_id BLOB NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+             workspace_id BLOB,
+             host TEXT NOT NULL,
+             repository_key TEXT NOT NULL,
+             pr_number INTEGER NOT NULL,
+             url TEXT NOT NULL,
+             title TEXT NOT NULL,
+             state TEXT NOT NULL,
+             is_draft INTEGER NOT NULL DEFAULT 0,
+             head_branch TEXT NOT NULL,
+             base_branch TEXT NOT NULL,
+             review_decision TEXT NOT NULL,
+             checks_state TEXT NOT NULL,
+             mergeability TEXT NOT NULL,
+             source TEXT NOT NULL,
+             linked_at INTEGER NOT NULL,
+             updated_at INTEGER NOT NULL,
+             PRIMARY KEY (thread_id, host, repository_key, pr_number)
+         );
+         CREATE INDEX idx_thread_pull_requests_lookup
+             ON thread_pull_requests(host, repository_key, pr_number, updated_at DESC);
+         CREATE INDEX idx_thread_pull_requests_thread
+             ON thread_pull_requests(thread_id, updated_at DESC);",
     )?;
     Ok(())
 }

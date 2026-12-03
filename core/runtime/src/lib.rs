@@ -13,6 +13,7 @@ pub mod export;
 pub mod git;
 pub mod host_contracts;
 pub mod model;
+pub mod pull_requests;
 pub mod redaction;
 mod runtime;
 mod storage;
@@ -48,8 +49,8 @@ pub use diagnostics_bundle::{
     DiagnosticProviderProbeSummary, DiagnosticProviderSnapshot, DiagnosticSettingsSnapshot,
 };
 pub use error::{
-    AttachmentError, CheckpointError, GitError, RuntimeCoreError, RuntimeError, StorageError,
-    TerminalError, WorkspaceFileError, WorktreeError,
+    AttachmentError, CheckpointError, GitError, PullRequestError, RuntimeCoreError, RuntimeError,
+    StorageError, TerminalError, WorkspaceFileError, WorktreeError,
 };
 pub use git::{GIT_DIFF_MAX_BYTES, GIT_DIFF_TRUNCATED_PREFIX_BYTES, GitBinaryPolicy, GitService};
 pub use host_contracts::updater;
@@ -59,6 +60,11 @@ pub use host_contracts::updater::{
 };
 pub use host_contracts::{CommandFailureCode, CommandFailureEnvelope};
 pub use model::MAX_UNSAVED_EXIT_BUFFERS;
+pub use pull_requests::{
+    GH_CLI_MAX_CONCURRENCY, GH_CLI_TIMEOUT_MS, GIT_PUSH_MAX_OUTPUT_BYTES,
+    GIT_PUSH_PREVIEW_MAX_COMMITS, GIT_PUSH_TIMEOUT_MS, MAX_PULL_REQUESTS_PER_THREAD,
+    PR_CACHE_MAX_ENTRIES, PR_CACHE_TTL_MS,
+};
 pub use redaction::{
     REDACTED_MARKER, is_sensitive_key, redact_absolute_paths, redact_secrets,
     redact_secrets_with_values,

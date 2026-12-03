@@ -23,6 +23,7 @@ const COMMAND_FRAGMENTS: &[&commands::CommandFragment] = &[
     &commands::updater::COMMAND_FRAGMENT,
     &commands::workspace_files::COMMAND_FRAGMENT,
     &commands::git::COMMAND_FRAGMENT,
+    &commands::pull_requests::COMMAND_FRAGMENT,
     &commands::worktrees::COMMAND_FRAGMENT,
     &commands::checkpoints::COMMAND_FRAGMENT,
     &commands::terminal::COMMAND_FRAGMENT,

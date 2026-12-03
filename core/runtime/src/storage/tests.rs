@@ -1731,3 +1731,232 @@ fn checkpoint_tables_support_crud_cascade_delete_and_restart_reconciliation() {
             .is_none()
     );
 }
+
+/// Verifies `thread_pull_requests` lives inside v6 schema, preserves `created` provenance on upsert,
+/// enforces the 16/17 cap (evicting oldest `closed`/`merged`, rejecting when all 16 are `open`),
+/// and reverse-looks up non-deleted linked threads cleanly.
+#[test]
+fn thread_pull_requests_enforces_cap_eviction_and_linked_thread_reverse_lookup() {
+    use crate::{
+        CommandFailureCode, PullRequestError,
+        pull_requests::{
+            MAX_PULL_REQUESTS_PER_THREAD, PullRequestChecksState, PullRequestLinkSource,
+            PullRequestMergeability, PullRequestReviewDecision, PullRequestState,
+            ThreadPullRequestLink,
+        },
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let ws_a_dir = dir.path().join("ws-a");
+    let ws_b_dir = dir.path().join("ws-b");
+    std::fs::create_dir_all(&ws_a_dir).unwrap();
+    std::fs::create_dir_all(&ws_b_dir).unwrap();
+
+    let db_path = dir.path().join("agent.sqlite3");
+    let (mut store, _) = Store::open(&db_path).unwrap();
+    assert_eq!(
+        read_schema_version(&store.connection).unwrap(),
+        CURRENT_SCHEMA_VERSION
+    );
+
+    let ws_a = canonicalize_local_workspace(&ws_a_dir).unwrap();
+    let ws_b = canonicalize_local_workspace(&ws_b_dir).unwrap();
+
+    let mut thread_a = sample_thread(ws_a.path.clone(), "codex");
+    thread_a.worktree_path = Some(ws_a_dir.join("wt-alpha"));
+    thread_a.worktree_branch = Some("feat/alpha".into());
+    store
+        .insert_thread_with_workspace(Some(&ws_a), &mut thread_a, 100)
+        .unwrap();
+    store
+        .rename_thread(thread_a.id, "Thread Alpha", 105)
+        .unwrap();
+    let ws_a_id = thread_a.workspace_id.unwrap();
+
+    let mut thread_b = sample_thread(ws_a.path.clone(), "codex");
+    thread_b.title = Some("Thread Beta".into());
+    store
+        .insert_thread_with_workspace(Some(&ws_a), &mut thread_b, 101)
+        .unwrap();
+
+    let mut thread_other_ws = sample_thread(ws_b.path.clone(), "codex");
+    thread_other_ws.title = Some("Other Workspace".into());
+    store
+        .insert_thread_with_workspace(Some(&ws_b), &mut thread_other_ws, 102)
+        .unwrap();
+    let ws_b_id = thread_other_ws.workspace_id.unwrap();
+
+    let make_link = |thread_id: Uuid,
+                     workspace_id: Option<Uuid>,
+                     pr_number: u64,
+                     state: PullRequestState,
+                     source: PullRequestLinkSource,
+                     ts: i64| ThreadPullRequestLink {
+        thread_id,
+        workspace_id,
+        host: "GitHub.com".into(),
+        repository_key: "Buktal/Pamu".into(),
+        pr_number,
+        url: format!("https://github.com/Buktal/pamu/pull/{pr_number}"),
+        title: format!("PR #{pr_number}"),
+        state,
+        is_draft: state == PullRequestState::Draft,
+        head_branch: format!("feat/pr-{pr_number}"),
+        base_branch: "main".into(),
+        review_decision: PullRequestReviewDecision::None,
+        checks_state: PullRequestChecksState::Passing,
+        mergeability: PullRequestMergeability::Mergeable,
+        source,
+        linked_at: ts,
+        updated_at: ts,
+    };
+
+    // 1. Insert exactly 16 open/draft PRs for `thread_a` (boundary sample: at ceiling).
+    for number in 1..=(MAX_PULL_REQUESTS_PER_THREAD as u64) {
+        let state = if number == 1 {
+            PullRequestState::Draft
+        } else {
+            PullRequestState::Open
+        };
+        let source = if number == 1 {
+            PullRequestLinkSource::Created
+        } else {
+            PullRequestLinkSource::Discovered
+        };
+        let saved = store
+            .upsert_thread_pull_request(&make_link(
+                thread_a.id,
+                Some(ws_a_id),
+                number,
+                state,
+                source,
+                1000 + number as i64,
+            ))
+            .unwrap();
+        assert_eq!(saved.host, "github.com");
+        assert_eq!(saved.repository_key, "buktal/pamu");
+    }
+    assert_eq!(
+        store.list_thread_pull_requests(thread_a.id).unwrap().len(),
+        MAX_PULL_REQUESTS_PER_THREAD
+    );
+
+    // 2. Updating an existing link succeeds even at ceiling and preserves `created` provenance + original `linked_at`.
+    let updated_pr1 = store
+        .upsert_thread_pull_request(&make_link(
+            thread_a.id,
+            Some(ws_a_id),
+            1,
+            PullRequestState::Open,
+            PullRequestLinkSource::Discovered,
+            5000,
+        ))
+        .unwrap();
+    assert_eq!(updated_pr1.source, PullRequestLinkSource::Created);
+    assert_eq!(updated_pr1.linked_at, 1001);
+    assert_eq!(updated_pr1.updated_at, 5000);
+
+    // 3. Attempting to link a 17th PR while all 16 are open fails with `ThreadPullRequestLimitReached`.
+    let overflow_err = store
+        .upsert_thread_pull_request(&make_link(
+            thread_a.id,
+            Some(ws_a_id),
+            17,
+            PullRequestState::Open,
+            PullRequestLinkSource::Linked,
+            6000,
+        ))
+        .expect_err("17th open PR must be rejected when all 16 links are open");
+    assert!(matches!(
+        overflow_err,
+        RuntimeError::PullRequest(PullRequestError::ThreadPullRequestLimitReached)
+    ));
+    assert_eq!(
+        overflow_err.code(),
+        CommandFailureCode::ThreadPullRequestLimitReached
+    );
+
+    // 4. Mark PR #3 as merged (updated_at = 2000) and PR #2 as closed (updated_at = 1500).
+    // Inserting PR #17 must evict the oldest closed/merged record (PR #2) while keeping PR #3 and all open PRs.
+    store
+        .upsert_thread_pull_request(&make_link(
+            thread_a.id,
+            Some(ws_a_id),
+            3,
+            PullRequestState::Merged,
+            PullRequestLinkSource::Discovered,
+            2000,
+        ))
+        .unwrap();
+    store
+        .upsert_thread_pull_request(&make_link(
+            thread_a.id,
+            Some(ws_a_id),
+            2,
+            PullRequestState::Closed,
+            PullRequestLinkSource::Discovered,
+            1500,
+        ))
+        .unwrap();
+    store
+        .upsert_thread_pull_request(&make_link(
+            thread_a.id,
+            Some(ws_a_id),
+            17,
+            PullRequestState::Open,
+            PullRequestLinkSource::Created,
+            7000,
+        ))
+        .unwrap();
+
+    let after_eviction = store.list_thread_pull_requests(thread_a.id).unwrap();
+    assert_eq!(after_eviction.len(), MAX_PULL_REQUESTS_PER_THREAD);
+    assert!(after_eviction.iter().all(|item| item.pr_number != 2));
+    assert!(after_eviction.iter().any(|item| item.pr_number == 3));
+    assert_eq!(after_eviction[0].pr_number, 17);
+
+    // 5. Link PR #17 to `thread_b` and `thread_other_ws` and verify reverse lookup + workspace filtering + deletion exclusion.
+    store
+        .upsert_thread_pull_request(&make_link(
+            thread_b.id,
+            Some(ws_a_id),
+            17,
+            PullRequestState::Open,
+            PullRequestLinkSource::Discovered,
+            8000,
+        ))
+        .unwrap();
+    store
+        .upsert_thread_pull_request(&make_link(
+            thread_other_ws.id,
+            Some(ws_b_id),
+            17,
+            PullRequestState::Open,
+            PullRequestLinkSource::Linked,
+            9000,
+        ))
+        .unwrap();
+
+    let all_linked = store
+        .list_pull_request_linked_threads(None, "GITHUB.COM", "Buktal/pamu", 17)
+        .unwrap();
+    assert_eq!(all_linked.len(), 3);
+    assert_eq!(all_linked[0].thread_id, thread_other_ws.id);
+    assert_eq!(all_linked[1].thread_id, thread_b.id);
+    assert_eq!(all_linked[2].thread_id, thread_a.id);
+    assert_eq!(all_linked[2].thread_title.as_deref(), Some("Thread Alpha"));
+    assert_eq!(all_linked[2].worktree_branch.as_deref(), Some("feat/alpha"));
+
+    let ws_a_linked = store
+        .list_pull_request_linked_threads(Some(ws_a_id), "github.com", "buktal/pamu", 17)
+        .unwrap();
+    assert_eq!(ws_a_linked.len(), 2);
+
+    // Deleting `thread_b` cascades and excludes it from reverse lookup immediately.
+    store.delete_thread(thread_b.id).unwrap();
+    let remaining = store
+        .list_pull_request_linked_threads(Some(ws_a_id), "github.com", "buktal/pamu", 17)
+        .unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].thread_id, thread_a.id);
+}

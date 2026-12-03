@@ -6,6 +6,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { GIT_CHANGED_EVENT, type GitDiffScope } from "@pamu/contracts";
+import { CommandFailure } from "@/agent/errors";
 import { createGitCommands } from "@/agent/tauri/runtime/gitCommands";
 import { createFakeTauriBridge } from "../../../support/fakeTauriBridge";
 
@@ -142,5 +143,85 @@ describe("createGitCommands", () => {
 
     unlistenGit();
     expect(fake.listenerCount(GIT_CHANGED_EVENT)).toBe(0);
+  });
+
+  test("sends exact command names, payload shapes, and error decoding for controlled remote push commands", async () => {
+    const fake = createFakeTauriBridge({
+      handlers: {
+        git_cancel_push: () => true,
+        git_push_branch: (args) => {
+          const req = (args as { request: { confirmDefaultBranch?: boolean } })
+            .request;
+          if (!req.confirmDefaultBranch) {
+            throw {
+              code: "git_push_default_branch_confirmation_required",
+              errorId: "err-push-1",
+              message:
+                "Explicit confirmation is required before pushing to the default branch",
+            };
+          }
+          return { ok: true };
+        },
+      },
+    });
+    const commands = createGitCommands(fake.bridge);
+
+    await commands.previewGitPush({
+      workspaceId: "ws-1",
+      worktreePath: "/wt/a1b2/pamu",
+      remoteOverride: "upstream",
+    });
+    const cancelled = await commands.cancelGitPush("op-push-42");
+    expect(cancelled).toBe(true);
+
+    const err = await commands
+      .pushGitBranch({
+        workspaceId: "ws-1",
+        worktreePath: null,
+        operationId: "op-push-99",
+        expectedBranch: "main",
+        remoteName: "origin",
+        setUpstream: false,
+        confirmDefaultBranch: false,
+      })
+      .catch((error: unknown) => error);
+    expect(err).toBeInstanceOf(CommandFailure);
+    expect((err as CommandFailure).code).toBe(
+      "git_push_default_branch_confirmation_required",
+    );
+    expect((err as CommandFailure).errorId).toBe("err-push-1");
+
+    expect(fake.invokes).toEqual([
+      {
+        command: "git_preview_push",
+        args: {
+          request: {
+            workspaceId: "ws-1",
+            worktreePath: "/wt/a1b2/pamu",
+            remoteOverride: "upstream",
+          },
+        },
+      },
+      {
+        command: "git_cancel_push",
+        args: {
+          operationId: "op-push-42",
+        },
+      },
+      {
+        command: "git_push_branch",
+        args: {
+          request: {
+            workspaceId: "ws-1",
+            worktreePath: null,
+            operationId: "op-push-99",
+            expectedBranch: "main",
+            remoteName: "origin",
+            setUpstream: false,
+            confirmDefaultBranch: false,
+          },
+        },
+      },
+    ]);
   });
 });

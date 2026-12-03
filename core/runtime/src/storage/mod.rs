@@ -6,6 +6,7 @@
 mod checkpoints;
 mod history;
 mod migrations;
+mod pull_requests;
 mod search_index;
 mod search_query;
 mod search_types;

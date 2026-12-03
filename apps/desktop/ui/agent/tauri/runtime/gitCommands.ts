@@ -9,6 +9,8 @@ import {
   type GitBranchMutationResult,
   type GitCommitResult,
   type GitDiffResult,
+  type GitPushBranchResult,
+  type GitPushPreview,
   type GitStatusSnapshot,
 } from "@pamu/contracts";
 import { isGitChangedEvent } from "../../eventGuards";
@@ -19,7 +21,7 @@ import {
   type TauriBridge,
 } from "../bridge";
 
-/** Local Git status, diff, staging, commit, branch, and watch commands of the Runtime seam. */
+/** Local Git status, diff, staging, commit, branch, watch, and controlled remote push commands. */
 export type GitCommands = Pick<
   AgentTransport,
   | "getGitStatus"
@@ -32,6 +34,9 @@ export type GitCommands = Pick<
   | "createGitBranch"
   | "watchWorkspaceGit"
   | "onGitChanged"
+  | "previewGitPush"
+  | "pushGitBranch"
+  | "cancelGitPush"
 >;
 
 // Creates the Git command shard bound to `bridge`.
@@ -101,5 +106,14 @@ export function createGitCommands(bridge: TauriBridge): GitCommands {
     // Subscribes to debounced local/external Git metadata change notifications emitted by the runtime host.
     onGitChanged: (onEvent) =>
       listenGuarded(bridge, GIT_CHANGED_EVENT, isGitChangedEvent, onEvent),
+    // Previews target remote, branch mapping, default-branch warning, and pending commits before pushing.
+    previewGitPush: (request) =>
+      invoke<GitPushPreview>("git_preview_push", { request }),
+    // Executes a controlled non-force Git branch push reusing user-native Git/SSH credentials.
+    pushGitBranch: (request) =>
+      invoke<GitPushBranchResult>("git_push_branch", { request }),
+    // Cancels an in-flight controlled Git branch push and reclaims its subprocess tree.
+    cancelGitPush: (operationId) =>
+      invoke<boolean>("git_cancel_push", { operationId }),
   };
 }

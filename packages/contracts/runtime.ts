@@ -8,6 +8,11 @@ import type { ExecutionPlan, FailureDetail, InteractionRequest, PermissionMode, 
 export type ActiveCheckpointRestoreSummary = { txId: string, threadId: string, threadTitle: string | null, targetTurnId: string, executionRoot: string, selectedFileCount: number, };
 
 /**
+ * Summary of one in-flight remote push or pull-request creation blocking clean desktop exit.
+ */
+export type ActiveGitDeliverySummary = { operationId: string, kind: GitDeliveryKind, workspaceId: string, workspaceName: string | null, executionRoot: string, branchName: string | null, remoteName: string | null, };
+
+/**
  * Summary of one in-flight turn reported before confirming desktop exit.
  */
 export type ActiveTurnSummary = { threadId: string, threadTitle: string | null, provider: string, turnId: string, status: TurnStatus, pendingRequests: number, };
@@ -36,6 +41,16 @@ export type BatchDeleteThreadsResult = { deletedThreadIds: Array<string>, skippe
  * Aggregated impact summary displayed before permanently deleting a batch of threads.
  */
 export type BatchThreadDeletePreview = { threadCount: number, totalLocalTurnCount: number, nativeSessionCount: number, activeTurnCount: number, pendingInteractionCount: number, };
+
+/**
+ * Branch pull-request status response with provider readiness, cached snapshot, or fallback compare URL.
+ */
+export type BranchPullRequestStatus = { available: boolean, unavailableReason: PullRequestUnavailableReason | null, message: string | null, forgeKind: PullRequestForgeKind, host: string | null, repositoryKey: string | null, currentBranch: string | null, pullRequest: PullRequestSnapshot | null, compareUrl: string | null, fromCache: boolean, retryAfterMs: number | null, };
+
+/**
+ * Request payload for querying the current branch's pull-request status and CI checks.
+ */
+export type BranchPullRequestStatusRequest = { workspaceId: string, worktreePath?: string | null, threadId?: string | null, forceRefresh: boolean, };
 
 /**
  * Diff comparison mode supported by `agent_get_checkpoint_diff`.
@@ -111,6 +126,21 @@ export type CreateManagedWorktreeRequest = { workspaceId: string, operationId?: 
  * Outcome returned after a managed worktree has been created, configured, and unlocked.
  */
 export type CreateManagedWorktreeResult = { operationId: string, worktree: ManagedWorktreeInfo, };
+
+/**
+ * Outcome returned by `pr_create`, distinguishing freshly created PRs from reused open PRs.
+ */
+export type CreatePullRequestOutcome = "created" | "opened_existing";
+
+/**
+ * Request payload for creating a pull request (or reusing an existing open PR for the branch).
+ */
+export type CreatePullRequestRequest = { workspaceId: string, worktreePath?: string | null, threadId?: string | null, baseBranch: string, title: string, body: string, draft: boolean, };
+
+/**
+ * Outcome returned by `pr_create`, distinguishing new creation from `opened_existing`.
+ */
+export type CreatePullRequestResult = { outcome: CreatePullRequestOutcome, pullRequest: PullRequestSnapshot, };
 
 /**
  * Request payload for spawning a new terminal session inside a validated execution root.
@@ -252,6 +282,11 @@ export type GitCommitRequest = { workspaceId: string, worktreePath?: string | nu
 export type GitCommitResult = { commitOid: string, branch: string | null, summary: GitStatusSummary, };
 
 /**
+ * Discriminates in-flight remote delivery operations tracked by the exit and update barriers.
+ */
+export type GitDeliveryKind = "push" | "create_pull_request";
+
+/**
  * Bounded single-file unified diff payload enforcing the 8 MiB hard cap and optional full-file context pair.
  */
 export type GitDiffResult = { path: string, scope: GitDiffScope, patch: string, oldContent: string | null, newContent: string | null, isBinary: boolean, truncated: boolean, byteLength: number, limitBytes: number, };
@@ -272,6 +307,36 @@ export type GitLocalBranch = { name: string, isCurrent: boolean, headOid: string
 export type GitOperationInProgress = "merge" | "rebase" | "cherry_pick" | "revert" | "bisect";
 
 /**
+ * Request payload for executing a controlled, non-force Git branch push.
+ */
+export type GitPushBranchRequest = { workspaceId: string, worktreePath?: string | null, operationId?: string | null, expectedBranch: string, remoteName?: string | null, setUpstream: boolean, confirmDefaultBranch: boolean, };
+
+/**
+ * Structured result of one controlled `git_push_branch` execution including redacted diagnostics.
+ */
+export type GitPushBranchResult = { ok: boolean, operationId: string, failureKind: GitPushFailureKind | null, remoteName: string | null, remoteUrl: string | null, localBranch: string | null, targetBranch: string | null, upstreamBranch: string | null, setUpstream: boolean, outputExcerpt: string | null, outputTruncated: boolean, message: string | null, summary: GitStatusSummary, };
+
+/**
+ * Summary of one local commit awaiting push in `git_preview_push`.
+ */
+export type GitPushCommitSummary = { oid: string, shortOid: string, subject: string, authorName: string, authoredAt: number, };
+
+/**
+ * Stable structured classification for controlled `git push` preview and execution failures.
+ */
+export type GitPushFailureKind = "auth_failed" | "permission_denied" | "non_fast_forward" | "remote_rejected" | "host_key_unverified" | "remote_unreachable" | "no_remote" | "detached_head" | "hook_failed" | "cancelled" | "timeout" | "branch_changed" | "unknown";
+
+/**
+ * Pre-flight push review payload detailing remote, branch mapping, default-branch warning, and commits.
+ */
+export type GitPushPreview = { available: boolean, failureKind: GitPushFailureKind | null, message: string | null, localBranch: string | null, remoteName: string | null, remoteUrl: string | null, targetBranch: string | null, upstreamBranch: string | null, setUpstream: boolean, isDefaultBranch: boolean, defaultBranch: string | null, availableRemotes: Array<string>, aheadCount: number, behindCount: number, commits: Array<GitPushCommitSummary>, commitsTruncated: boolean, dirty: boolean, forgeKind: PullRequestForgeKind, };
+
+/**
+ * Request payload for previewing push target resolution and pending commits before pushing.
+ */
+export type GitPushPreviewRequest = { workspaceId: string, worktreePath?: string | null, remoteOverride?: string | null, };
+
+/**
  * Complete aggregated status snapshot returned by a single execution-root Git refresh.
  */
 export type GitStatusSnapshot = { workspaceId: string, worktreePath: string | null, executionRootKey: string, summary: GitStatusSummary, unstaged: Array<GitChangeEntry>, staged: Array<GitChangeEntry>, };
@@ -279,7 +344,7 @@ export type GitStatusSnapshot = { workspaceId: string, worktreePath: string | nu
 /**
  * High-level Git repository metadata, counters, identity, and write-lease availability for a workspace.
  */
-export type GitStatusSummary = { available: boolean, reason: GitUnavailableReason | null, repoRoot: string | null, workspacePrefix: string | null, currentBranch: string | null, detachedHead: boolean, headOid: string | null, dirty: boolean, unstagedCount: number, stagedCount: number, conflictedCount: number, totalAdditions: number, totalDeletions: number, userName: string | null, userEmail: string | null, operationInProgress: GitOperationInProgress | null, writeLeaseBusy: boolean, };
+export type GitStatusSummary = { available: boolean, reason: GitUnavailableReason | null, repoRoot: string | null, workspacePrefix: string | null, currentBranch: string | null, detachedHead: boolean, headOid: string | null, upstreamBranch: string | null, aheadCount: number, behindCount: number, defaultBranch: string | null, remotes: Array<string>, dirty: boolean, unstagedCount: number, stagedCount: number, conflictedCount: number, totalAdditions: number, totalDeletions: number, userName: string | null, userEmail: string | null, operationInProgress: GitOperationInProgress | null, writeLeaseBusy: boolean, };
 
 /**
  * Structured reason explaining why Git status or branch data is unavailable for a workspace.
@@ -327,6 +392,16 @@ export type PendingInteractionKind = "approval" | "question";
 export type PendingInteractionSummary = { threadId: string, threadTitle: string | null, turnId: string, requestId: string, kind: PendingInteractionKind, summary: string, };
 
 /**
+ * Request payload for pre-flight pull-request creation checks and default field suggestions.
+ */
+export type PreparePullRequestRequest = { workspaceId: string, worktreePath?: string | null, threadId?: string | null, };
+
+/**
+ * Pre-flight pull-request creation readiness payload including existing open PR detection and defaults.
+ */
+export type PreparePullRequestResult = { ready: boolean, unavailableReason: PullRequestUnavailableReason | null, message: string | null, forgeKind: PullRequestForgeKind, host: string | null, repositoryKey: string | null, headBranch: string | null, defaultBaseBranch: string | null, branchPushed: boolean, aheadCount: number, behindCount: number, headEqualsBase: boolean, existingPullRequest: PullRequestSnapshot | null, suggestedTitle: string, suggestedBody: string, compareUrl: string | null, ghVersion: string | null, ghAccount: string | null, };
+
+/**
  * Request payload for `agent_preview_checkpoint_restore`.
  */
 export type PreviewCheckpointRestoreRequest = { threadId: string, turnId: string, scope: CheckpointRestoreScope, unsavedPaths: Array<string>, };
@@ -335,6 +410,81 @@ export type PreviewCheckpointRestoreRequest = { threadId: string, turnId: string
  * Outcome returned after pruning stale `prunable` worktree metadata records for a workspace.
  */
 export type PruneManagedWorktreesResult = { workspaceId: string, prunedCount: number, };
+
+/**
+ * One deduplicated CI check run or commit status displayed in the pull-request review panel.
+ */
+export type PullRequestCheck = { name: string, workflowName: string | null, status: PullRequestCheckStatus, group: PullRequestCheckGroup, description: string | null, detailsUrl: string | null, isRequired: boolean, startedAt: string | null, completedAt: string | null, };
+
+/**
+ * Visual priority group for sorting and displaying CI checks in the PR review popover.
+ */
+export type PullRequestCheckGroup = "attention" | "running" | "completed";
+
+/**
+ * Normalized execution/conclusion status for one CI check run or commit status context.
+ */
+export type PullRequestCheckStatus = "success" | "failure" | "cancelled" | "timed_out" | "action_required" | "pending" | "in_progress" | "queued" | "neutral" | "skipped";
+
+/**
+ * Rolled-up CI check status across all deduplicated checks on a pull request.
+ */
+export type PullRequestChecksState = "passing" | "failing" | "pending" | "none";
+
+/**
+ * Identifies the remote code-hosting platform inferred from a Git remote URL.
+ */
+export type PullRequestForgeKind = "github" | "github_enterprise" | "gitlab" | "gitea" | "bitbucket" | "unknown";
+
+/**
+ * Records how a pull request became linked to a local thread.
+ */
+export type PullRequestLinkSource = "created" | "discovered" | "linked";
+
+/**
+ * One non-deleted local thread associated with a pull request for one-click navigation.
+ */
+export type PullRequestLinkedThread = { threadId: string, workspaceId: string | null, threadTitle: string | null, archived: boolean, worktreePath: string | null, worktreeBranch: string | null, source: PullRequestLinkSource, linkedAt: number, updatedAt: number, };
+
+/**
+ * Request payload for reverse-looking up all non-deleted local threads linked to a pull request.
+ */
+export type PullRequestLinkedThreadsRequest = { workspaceId?: string | null, host: string, repositoryKey: string, prNumber: number, };
+
+/**
+ * Mergeability status reported by the hosting platform for a pull request.
+ */
+export type PullRequestMergeability = "mergeable" | "conflicting" | "unknown";
+
+/**
+ * Aggregate review verdict reported for a pull request.
+ */
+export type PullRequestReviewDecision = "approved" | "changes_requested" | "review_required" | "none";
+
+/**
+ * Latest review verdict submitted by one reviewer on a pull request.
+ */
+export type PullRequestReviewer = { login: string, name: string | null, state: PullRequestReviewerState, submittedAt: string | null, };
+
+/**
+ * Latest review state submitted by an individual pull-request reviewer.
+ */
+export type PullRequestReviewerState = "approved" | "changes_requested" | "commented" | "dismissed" | "pending";
+
+/**
+ * Complete aggregated pull-request snapshot including reviews, deduplicated checks, and diff counts.
+ */
+export type PullRequestSnapshot = { host: string, repositoryKey: string, number: number, url: string, title: string, state: PullRequestState, isDraft: boolean, headBranch: string, baseBranch: string, authorLogin: string | null, reviewDecision: PullRequestReviewDecision, reviewers: Array<PullRequestReviewer>, checksState: PullRequestChecksState, checks: Array<PullRequestCheck>, mergeability: PullRequestMergeability, mergeStateStatus: string | null, additions: number, deletions: number, changedFiles: number, updatedAt: string, fetchedAt: number, };
+
+/**
+ * Lifecycle state of a pull request displayed in the workspace delivery UI and persisted in SQLite.
+ */
+export type PullRequestState = "open" | "draft" | "merged" | "closed";
+
+/**
+ * Structured reason explaining why pull-request delivery or status is currently unavailable.
+ */
+export type PullRequestUnavailableReason = "not_repository" | "no_remote" | "detached_head" | "unsupported_host" | "gh_not_installed" | "gh_unauthenticated" | "gh_permission_denied" | "gh_timeout" | "gh_failed";
 
 /**
  * Outcome returned after explicitly rebuilding a missing managed worktree from a thread's preserved branch.
@@ -379,10 +529,10 @@ export type RestoreCheckpointResult = { txId: string, threadId: string, turnId: 
 export type RollbackInterruptedRestoreResult = { txId: string, threadId: string, restoredPaths: Array<string>, finishedAt: number, };
 
 /**
- * Snapshot of active turns, pending interactions, unsaved editor buffers, and in-flight worktree
- * creations queried by the desktop exit and update barriers.
+ * Snapshot of active turns, pending interactions, unsaved editor buffers, in-flight worktree
+ * creations, checkpoint restores, and remote Git deliveries queried by the desktop exit and update barriers.
  */
-export type RuntimeExitSummary = { shuttingDown: boolean, activeTurns: Array<ActiveTurnSummary>, pendingInteractions: Array<PendingInteractionSummary>, unsavedFiles: Array<UnsavedFileBufferSummary>, activeWorktreeCreations?: Array<ActiveWorktreeCreationSummary>, activeCheckpointRestores?: Array<ActiveCheckpointRestoreSummary>, };
+export type RuntimeExitSummary = { shuttingDown: boolean, activeTurns: Array<ActiveTurnSummary>, pendingInteractions: Array<PendingInteractionSummary>, unsavedFiles: Array<UnsavedFileBufferSummary>, activeWorktreeCreations?: Array<ActiveWorktreeCreationSummary>, activeCheckpointRestores?: Array<ActiveCheckpointRestoreSummary>, activeGitDeliveries?: Array<ActiveGitDeliverySummary>, };
 
 /**
  * Request payload for Phase-1 staging of one attachment into the managed staging area.
@@ -470,6 +620,11 @@ export type ThreadExportResult = { saved: boolean, filePath: string | null, form
  * One bounded page or target-anchored window of historical turns for a thread.
  */
 export type ThreadHistoryPage = { threadId: string, seq: number, turns: Array<Turn>, olderCursor: string | null, hasMoreHistory: boolean, newerCursor: string | null, hasNewerHistory: boolean, totalTurnCount: number, anchorTurnId: string | null, };
+
+/**
+ * Persisted bidirectional association between a local thread and a remote pull request.
+ */
+export type ThreadPullRequestLink = { threadId: string, workspaceId: string | null, host: string, repositoryKey: string, prNumber: number, url: string, title: string, state: PullRequestState, isDraft: boolean, headBranch: string, baseBranch: string, reviewDecision: PullRequestReviewDecision, checksState: PullRequestChecksState, mergeability: PullRequestMergeability, source: PullRequestLinkSource, linkedAt: number, updatedAt: number, };
 
 /**
  * One title or message hit returned by workspace/global thread full-text search.

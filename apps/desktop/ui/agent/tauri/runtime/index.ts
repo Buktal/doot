@@ -10,6 +10,7 @@ import { createAttachmentCommands } from "./attachmentCommands";
 import { createCheckpointCommands } from "./checkpointCommands";
 import { createGitCommands } from "./gitCommands";
 import { createProviderCommands } from "./providerCommands";
+import { createPullRequestCommands } from "./pullRequestCommands";
 import {
   createTerminalCommands,
   type TerminalCommandsOptions,
@@ -35,6 +36,7 @@ export function createAgentCommands(
     ...createTurnCommands(bridge),
     ...createAttachmentCommands(bridge),
     ...createGitCommands(bridge),
+    ...createPullRequestCommands(bridge),
     ...createWorktreeCommands(bridge),
     ...createCheckpointCommands(bridge),
     ...createTerminalCommands(bridge, options),

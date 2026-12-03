@@ -460,6 +460,7 @@ mod exit_tests {
                 unsaved_files: Vec::new(),
                 active_worktree_creations: vec![creation.clone()],
                 active_checkpoint_restores: Vec::new(),
+                active_git_deliveries: Vec::new(),
             },
             true,
         );
@@ -503,6 +504,7 @@ mod exit_tests {
                 unsaved_files: Vec::new(),
                 active_worktree_creations: Vec::new(),
                 active_checkpoint_restores: vec![restore.clone()],
+                active_git_deliveries: Vec::new(),
             },
             true,
         );
